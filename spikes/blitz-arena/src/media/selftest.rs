@@ -109,10 +109,57 @@ fn bench(app: &mut App, url: &str) {
         println!("  decoder: {f} frames shown, {d} dropped, mean readback+convert {:.2} ms, hw decode {hw}", us / 1000.0);
     }
     println!("  process CPU {cpu:.0} ms over {wall:.0} ms = {:.1}% of one core", cpu / wall * 100.0);
+    // Paused: no decoder wakeups, no page polling; only the app loop's own pumping remains.
+    eval(app, 0, "(v.pause(), 1)");
+    pump(app, 300);
+    let (c1, t1) = (cpu_ms(), Instant::now());
+    let mut repaints = 0;
+    while t1.elapsed() < Duration::from_secs(3) {
+        app.pump_network();
+        app.tick_js();
+        if app.content_dirty {
+            app.content_dirty = false;
+            repaints += 1;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    println!("  paused 3 s: {repaints} repaints requested, process CPU {:.0} ms", cpu_ms() - c1);
 }
 
 pub fn run(app: &mut App, child: bool) -> bool {
     let mut c = Checks(0, 0);
+    if let (Ok(url), Ok(png)) = (std::env::var("MEDIA_SHOT"), std::env::var("MEDIA_PNG")) {
+        // Load any page on the GPU renderer, run it MEDIA_SECS (8) s with painting, save a PNG.
+        app.renderer = Some(crate::render::Renderer::offscreen(crate::render::Want::Gpu, app.w as u32, app.h as u32));
+        app.new_tab(&url);
+        if let Ok(code) = std::env::var("MEDIA_PRE") {
+            // Debug hook: JS run once the page has a JS context (e.g. remove all <video>s).
+            let t = Instant::now();
+            while eval(app, 0, "1") != "1" && t.elapsed() < Duration::from_secs(10) {
+                pump(app, 50);
+            }
+            pump(app, 1500);
+            eval(app, 0, &code);
+        }
+        let t0 = Instant::now();
+        let mut buf = Vec::new();
+        let secs = std::env::var("MEDIA_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(8);
+        while t0.elapsed() < Duration::from_secs(secs) {
+            buf = frame(app);
+            pump(app, 30);
+        }
+        let px: Vec<u8> = buf.iter().flat_map(|&p| [(p >> 16) as u8, (p >> 8) as u8, p as u8]).collect();
+        if let Ok(f) = std::fs::File::create(&png) {
+            let mut enc = png::Encoder::new(std::io::BufWriter::new(f), app.w as u32, app.h as u32);
+            enc.set_color(png::ColorType::Rgb);
+            let _ = enc.write_header().and_then(|mut w| w.write_image_data(&px));
+        }
+        if let Ok(code) = std::env::var("MEDIA_EVAL") {
+            println!("eval: {}", eval(app, 0, &code));
+        }
+        println!("shot {url}: {}", eval(app, 0, "[...document.querySelectorAll('video')].map((v) => (v.paused ? 'p' : 'P') + v.readyState + (v.error ? 'E' + v.error.code : '') + (v.__m ? 'h' + !!v.__m.h : '')).join(' ') + ' in=' + document.querySelectorAll('.in').length + '/' + document.querySelectorAll('.reveal').length + ' vh=' + innerHeight"));
+        return true;
+    }
     if let Ok(url) = std::env::var("MEDIA_BENCH") {
         bench(app, &url);
         return true;
@@ -188,7 +235,12 @@ pub fn run(app: &mut App, child: bool) -> bool {
     // 2. WebM (VP9/Opus) progressive, then MSE (fragmented MP4 appended from JS).
     app.new_tab(&page("webm.html"));
     let webm = wait(app, 1, "v.readyState === 4 && v.videoWidth === 320", 10);
-    c.check("WebM VP9/Opus decodes", webm, eval(app, 1, STATE));
+    if !webm && eval(app, 1, "v.error && v.error.code") == "4" {
+        // Windows Server images ship without the VP9 / WebM store extensions.
+        println!("  SKIP WebM VP9/Opus decodes: no VP9/WebM decoder on this machine (MEDIA_ERR_SRC_NOT_SUPPORTED)");
+    } else {
+        c.check("WebM VP9/Opus decodes", webm, eval(app, 1, STATE));
+    }
     app.new_tab(&page("mse.html"));
     let mse = wait(app, 2, "window.__mse === 'ended' && v.readyState === 4", 10);
     c.check("MSE: sourceopen, appendBuffer, updateend, endOfStream", mse, { let e = format!("[window.__mse, v.buffered.length && v.buffered.end(0).toFixed(2), {}", &STATE[1..]); eval(app, 2, &e) });
@@ -229,6 +281,61 @@ pub fn run(app: &mut App, child: bool) -> bool {
         println!("--- child stderr ---\n{}", String::from_utf8_lossy(&out.stderr).lines().take(20).collect::<Vec<_>>().join("\n"));
     }
     c.check("cross-process revive", child_ok, format!("exit {:?}", out.status.code()));
+    panes(app, &mut c);
     println!("MEDIA {} passed, {} failed", c.0, c.1);
     c.1 == 0
+}
+
+/// Present the active tab with the app's renderer; returns the 0RGB window frame.
+fn frame(app: &mut App) -> Vec<u32> {
+    let mut buf = vec![0u32; app.w * app.h];
+    app.content_dirty = true;
+    app.render_content(&mut buf);
+    if let Some(px) = app.renderer.as_mut().and_then(|r| r.present()) {
+        buf.copy_from_slice(&px[..app.h * app.w]);
+    }
+    buf
+}
+
+fn near(p: u32, rgb: u32, tol: u32) -> bool {
+    [16, 8, 0].iter().all(|&k| ((p >> k) & 255).abs_diff((rgb >> k) & 255) <= tol)
+}
+
+/// tests/media/panes.html (modelled on panes.kabeers.network), on the GPU renderer when there
+/// is one: paint order, clipping, steady frames, IntersectionObserver-driven playback, poster.
+fn panes(app: &mut App, c: &mut Checks) {
+    app.renderer = Some(crate::render::Renderer::offscreen(crate::render::Want::Gpu, app.w as u32, app.h as u32));
+    println!("  panes fixture on {}", app.renderer.as_ref().map_or("-", |r| r.backend()));
+    let i = app.tabs.len();
+    app.new_tab(&page("panes.html"));
+    // Layout (and so IntersectionObserver) needs paints, as in the browser loop.
+    let t0 = Instant::now();
+    let mut started = false;
+    while !started && t0.elapsed() < Duration::from_secs(10) {
+        frame(app);
+        pump(app, 50);
+        started = eval(app, i, "!v.paused && v.currentTime > 0.3") == "true";
+    }
+    println!("  panes v1 started: {started} ({})", eval(app, i, STATE));
+    let w = app.w;
+    let px = move |b: &[u32], x: usize, y: usize| b[(y + CHROME_H) * w + x] & 0xffffff;
+    let mut samples = Vec::new();
+    let mut last = Vec::new();
+    for _ in 0..6 {
+        pump(app, 40);
+        last = frame(app);
+        samples.push(px(&last, 380, 200));
+    }
+    c.check("video frames steady on every repaint", samples.iter().all(|&p| near(p, 0xe0c040, 24)), format!("{samples:06x?}"));
+    c.check("later content paints over the video", near(px(&last, 230, 130), 0xc00000, 8), format!("{:06x}", px(&last, 230, 130)));
+    c.check("rounded overflow clip applies to the video", near(px(&last, 42, 42), 0xf4f1ec, 8), format!("{:06x}", px(&last, 42, 42)));
+    let st = |app: &mut App| eval(app, i, "['v1','v2','v3'].map((id) => { const e = document.getElementById(id); return e.paused + '/' + e.readyState; }).join(' ')");
+    let s0 = st(app);
+    c.check("IntersectionObserver: only the visible clip plays", s0 == "false/4 true/0 true/4", s0);
+    c.check("preload=none shows its poster", near(px(&last, 80, 445 + 60), 0x3366cc, 8), format!("{:06x}", px(&last, 80, 505)));
+    app.scroll_by(1500.0);
+    frame(app); // the viewport scroll reaches the document when it is painted
+    let moved = wait(app, i, "!document.getElementById('v3').paused && document.getElementById('v1').paused", 5);
+    c.check("IntersectionObserver follows scrolling", moved, st(app));
+    app.renderer = None;
 }

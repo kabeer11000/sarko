@@ -228,15 +228,19 @@ impl Renderer {
             return;
         }
         let before = arena.used();
-        arena::outside(|| match &mut self.backend {
+        let slot = arena.slot();
+        arena::outside(|| {
+        // media hook (src/media): <video> frames are lent to their elements as images for this
+        // paint (blitz-paint then draws them in paint order) and taken back afterwards.
+        let lent = crate::media::lend_frames(slot, doc);
+        match &mut self.backend {
             Backend::Gpu(g) => {
                 let mut vp = VelloScenePainter::new(&mut g.scene);
                 let mut p = Outside { inner: &mut vp, mirror: &mut self.mirror };
                 let clip = Rect::new(x as f64, y as f64, (x + w) as f64, (y + h) as f64);
                 p.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
                 blitz_paint::paint_scene(&mut p, doc, 1.0, w, h, x, y);
-                // media hook (src/media): video frames are outside blobs; bypass Mirror.
-                crate::media::paint(p.inner, arena.slot(), doc, x as f64, y as f64);
+                crate::media::controls(p.inner, slot, doc, x as f64, y as f64); // media hook
                 p.pop_layer();
             }
             Backend::Cpu(c) => {
@@ -255,16 +259,17 @@ impl Renderer {
                 c.rgba.resize((w * h * 4) as usize, 0);
                 c.by_size[i].1.reset(); // render() leaves last frame's commands in place
                 let mirror = &mut self.mirror;
-                let slot = arena.slot();
                 c.by_size[i].1.render(
                     |s| {
                         blitz_paint::paint_scene(&mut Outside { inner: s, mirror }, doc, 1.0, w, h, 0, 0);
-                        crate::media::paint(s, slot, doc, 0.0, 0.0); // media hook (src/media)
+                        crate::media::controls(s, slot, doc, 0.0, 0.0); // media hook
                     },
                     &mut c.rgba,
                 );
                 blit(&c.rgba, w, h, &mut self.frame, self.w, self.h, x, y);
             }
+        }
+        crate::media::return_frames(doc, lent);
         });
         debug_assert_eq!(arena.used(), before, "painting allocated in the tab arena");
     }
@@ -524,6 +529,10 @@ impl Mirror {
     fn blob(&mut self, b: &Blob<u8>) -> Blob<u8> {
         let d = b.data();
         let addr = d.as_ptr() as usize;
+        if arena::slot_of(addr).is_none() && !(pack::PACK_BASE..pack::PACK_BASE + pack::FILES.len() * (32 << 20)).contains(&addr) {
+            // Already outside every arena (video frames, posters): use as is, no copy.
+            return b.clone();
+        }
         let pinned = (pack::PACK_BASE..pack::PACK_BASE + pack::FILES.len() * (32 << 20)).contains(&addr);
         // The id tells apart two blobs that reuse an address after a navigation reset.
         let key = (addr, d.len(), if pinned { 0 } else { b.id() });

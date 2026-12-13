@@ -57,6 +57,8 @@ pub struct Shared {
     pub error: u32,
     pub w: u32,
     pub h: u32,
+    /// Size the element is painted at (device px), set by the renderer; frames are scaled to it.
+    pub want: (u32, u32),
     pub seeking: bool,
     /// Media time the next decoded frame is due (NaN if unknown): the page polls then.
     pub next_due: f64,
@@ -134,8 +136,8 @@ struct Decoder {
     out: Option<Audio>,
     dxgi: Option<IMFDXGIDeviceManager>,
     w: u32,
-    /// RGB32 output: force alpha to 255 when copying.
-    opaque: bool,
+    /// Decoded size; `w`/`h` is the output size, scaled towards `Shared::want`.
+    native: (u32, u32),
     /// CPU-readable copy target for hardware frames: (texture, width, height).
     staging: Option<(ID3D11Texture2D, u32, u32)>,
     h: u32,
@@ -155,7 +157,7 @@ struct Decoder {
 
 impl Decoder {
     fn new(sh: Arc<Mutex<Shared>>, rx: Receiver<Cmd>) -> Decoder {
-        Decoder { sh, rx, video: None, audio: None, out: None, dxgi: None, opaque: false, staging: None, w: 0, h: 0, playing: false, volume: 1.0, rate: 1.0, base: 0.0, wall: Instant::now(), mark: 0, audio_clock: false, skip_until: 0.0, next: None }
+        Decoder { sh, rx, video: None, audio: None, out: None, dxgi: None, native: (0, 0), staging: None, w: 0, h: 0, playing: false, volume: 1.0, rate: 1.0, base: 0.0, wall: Instant::now(), mark: 0, audio_clock: false, skip_until: 0.0, next: None }
     }
 
     /// Reader attributes: D3D11 hardware decode + GPU conversion if a device can be made.
@@ -231,7 +233,6 @@ impl Decoder {
                 // The software video processor only outputs RGB32 (alpha byte undefined).
                 let _ = mt.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32);
                 ok = reader.SetCurrentMediaType(first, None, &mt).is_ok();
-                self.opaque = ok;
             }
             if !ok {
                 let _ = reader.SetStreamSelection(first, false);
@@ -242,6 +243,7 @@ impl Decoder {
             if video {
                 let size = cur.GetUINT64(&MF_MT_FRAME_SIZE).unwrap_or(0);
                 (self.w, self.h) = ((size >> 32) as u32, size as u32);
+                self.native = (self.w, self.h);
                 let mut s = self.sh.lock().unwrap();
                 (s.w, s.h, s.hw) = (self.w, self.h, self.dxgi.is_some());
                 self.video = Some(t);
@@ -273,25 +275,31 @@ impl Decoder {
 
     fn run(&mut self) {
         loop {
-            // Playing: wake when the next frame is due (audio is queued 200 ms ahead), at most 10 ms.
-            let wait = if self.playing {
+            // Paused: block until a command (no idle wakeups; the page drops the sender when the
+            // element dies). Playing: wake when the next frame is due (audio is queued 200 ms
+            // ahead), at most 10 ms.
+            if self.playing {
                 let due = self.next.as_ref().map_or(0.004, |(pts, _)| pts - self.clock());
-                Duration::from_secs_f64(due.clamp(0.001, 0.010))
+                match self.rx.recv_timeout(Duration::from_secs_f64(due.clamp(0.001, 0.010))) {
+                    Ok(c) => self.command(c),
+                    Err(RecvTimeoutError::Disconnected) => break,
+                    Err(RecvTimeoutError::Timeout) => {}
+                }
             } else {
-                Duration::from_millis(500)
-            };
-            match self.rx.recv_timeout(wait) {
-                Ok(c) => self.command(c),
-                Err(RecvTimeoutError::Disconnected) => break,
-                Err(RecvTimeoutError::Timeout) => {}
+                match self.rx.recv() {
+                    Ok(c) => self.command(c),
+                    Err(_) => break,
+                }
             }
             while let Ok(c) = self.rx.try_recv() {
                 self.command(c);
             }
-            if self.sh.lock().unwrap().last_poll.is_some_and(|t| t.elapsed() > ORPHAN) {
+            // A playing element is polled by its page; silence means the page is gone.
+            if self.playing && self.sh.lock().unwrap().last_poll.is_some_and(|t| t.elapsed() > ORPHAN) {
                 break;
             }
             if self.playing {
+                self.fit_output();
                 self.step();
             }
         }
@@ -384,6 +392,39 @@ impl Decoder {
         if let Some(o) = &mut self.out {
             let _ = unsafe { o.client.Stop() };
             o.started = false;
+        }
+    }
+
+    /// Scale the video processor's output to the painted size (never above the decoded size,
+    /// aspect kept; enough pixels for object-fit: cover). 4K screen recordings in small boxes
+    /// otherwise cost a 33 MB readback per frame and can overflow the GPU renderer's image
+    /// atlas, which then skips the frame (the box flashes its background).
+    fn fit_output(&mut self) {
+        let (want, (nw, nh)) = (self.sh.lock().unwrap().want, self.native);
+        if want.0 == 0 || want.1 == 0 || nw == 0 || nh == 0 || self.dxgi.is_none() {
+            return;
+        }
+        let s = (want.0 as f64 / nw as f64).max(want.1 as f64 / nh as f64).min(1.0);
+        let even = |v: f64| ((v / 2.0).round() as u32 * 2).max(2);
+        let (tw, th) = (even(nw as f64 * s), even(nh as f64 * s));
+        let off = |a: u32, b: u32| (a as f64 - b as f64).abs() / b as f64 > 0.15;
+        if !(off(tw, self.w) || off(th, self.h)) {
+            return;
+        }
+        let Some(v) = self.video.as_ref() else { return };
+        let ok = unsafe {
+            MFCreateMediaType().is_ok_and(|mt| {
+                let _ = mt.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video);
+                let _ = mt.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_ARGB32);
+                let _ = mt.SetUINT64(&MF_MT_FRAME_SIZE, (tw as u64) << 32 | th as u64);
+                v.reader.SetCurrentMediaType(v.stream, None, &mt).is_ok()
+            })
+        };
+        if ok {
+            (self.w, self.h) = (tw, th);
+            self.next = None; // decoded at the old size
+        } else {
+            self.native = (0, 0); // processor cannot scale: stop trying
         }
     }
 
@@ -525,11 +566,8 @@ impl Decoder {
         let t0 = Instant::now();
         let (w, h) = (self.w as usize, self.h as usize);
         let px = unsafe { self.gpu_pixels(s, w, h) }.or_else(|| unsafe { pixels(s, w, h) });
-        let Some(mut px) = px else { return };
-        if self.opaque {
-            px.chunks_exact_mut(4).for_each(|p| p[3] = 255);
-        }
-        let img = ImageData { data: Blob::from(px), format: ImageFormat::Bgra8, alpha_type: ImageAlphaType::Alpha, width: w as u32, height: h as u32 };
+        let Some(px) = px else { return };
+        let img = ImageData { data: Blob::from(px), format: ImageFormat::Rgba8, alpha_type: ImageAlphaType::Alpha, width: w as u32, height: h as u32 };
         let mut sh = self.sh.lock().unwrap();
         sh.frame = Some(img);
         sh.serial += 1;
@@ -552,7 +590,7 @@ impl Decoder {
             let ctx = dev.GetImmediateContext().ok()?;
             let mut desc = D3D11_TEXTURE2D_DESC::default();
             tex.GetDesc(&mut desc);
-            if desc.Format != windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM || (desc.Width as usize) < w {
+            if desc.Format != windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM || (desc.Width as usize, desc.Height as usize) != (w, h) {
                 return None;
             }
             if self.staging.as_ref().is_none_or(|(_, sw, sh)| (*sw, *sh) != (desc.Width, desc.Height)) {
@@ -577,7 +615,7 @@ impl Decoder {
             let rows = h.min(desc.Height as usize);
             for (y, row) in out.chunks_exact_mut(w * 4).take(rows).enumerate() {
                 // SAFETY: the mapped staging texture has Height rows of RowPitch >= Width * 4 bytes.
-                row.copy_from_slice(std::slice::from_raw_parts((m.pData as *const u8).add(y * m.RowPitch as usize), w * 4));
+                bgra_to_rgba(std::slice::from_raw_parts((m.pData as *const u8).add(y * m.RowPitch as usize), w * 4), row);
             }
             ctx.Unmap(st, 0);
             Some(out)
@@ -606,15 +644,24 @@ fn read(t: &mut Track) -> Option<(f64, IMFSample)> {
 
 /// BGRA rows of a video sample, top-down, `w * 4` bytes per row.
 unsafe fn pixels(s: &IMFSample, w: usize, h: usize) -> Option<Vec<u8>> {
+    if w == 0 || h == 0 {
+        return None;
+    }
     let buf = unsafe { s.GetBufferByIndex(0) }.ok()?;
     let mut out = vec![0u8; w * h * 4];
     if let Ok(b2) = buf.cast::<IMF2DBuffer>() {
+        let len = unsafe { b2.GetContiguousLength() }.ok()? as usize;
         let (mut p, mut pitch) = (std::ptr::null_mut(), 0i32);
         unsafe { b2.Lock2D(&mut p, &mut pitch) }.ok()?;
+        // A sample decoded before an output resize can be smaller than (w, h): skip it.
+        if (pitch.unsigned_abs() as usize) < w * 4 || len < (h - 1) * pitch.unsigned_abs() as usize + w * 4 {
+            let _ = unsafe { b2.Unlock2D() };
+            return None;
+        }
         for (y, row) in out.chunks_exact_mut(w * 4).enumerate() {
             // SAFETY: Lock2D maps h rows of |pitch| >= w * 4 bytes starting at scanline 0.
             let src = unsafe { std::slice::from_raw_parts(p.offset(y as isize * pitch as isize), w * 4) };
-            row.copy_from_slice(src);
+            bgra_to_rgba(src, row);
         }
         let _ = unsafe { b2.Unlock2D() };
     } else {
@@ -622,7 +669,7 @@ unsafe fn pixels(s: &IMFSample, w: usize, h: usize) -> Option<Vec<u8>> {
         unsafe { buf.Lock(&mut p, None, Some(&mut len)) }.ok()?;
         let n = out.len().min(len as usize);
         // SAFETY: Lock maps `len` bytes.
-        out[..n].copy_from_slice(unsafe { std::slice::from_raw_parts(p, n) });
+        bgra_to_rgba(unsafe { std::slice::from_raw_parts(p, n) }, &mut out[..n]);
         let _ = unsafe { buf.Unlock() };
     }
     Some(out)
@@ -695,5 +742,13 @@ fn wasapi(mt: &IMFMediaType) -> Option<Audio> {
         })();
         CoTaskMemFree(Some(wf as *const _));
         res
+    }
+}
+
+/// BGRA (MF ARGB32/RGB32) to opaque RGBA. The alpha byte is forced: RGB32 leaves it undefined,
+/// and some hardware ARGB32 surfaces carry 0 there (frames then blended as near-transparent).
+fn bgra_to_rgba(src: &[u8], dst: &mut [u8]) {
+    for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+        d.copy_from_slice(&[s[2], s[1], s[0], 255]);
     }
 }

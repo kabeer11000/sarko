@@ -107,7 +107,8 @@
     if (!v) { s.h = 0; live.delete(el); return; }
     const [ready, pos, dur, playing, ended, err, w, h, seeking, , due] = v;
     if (err && !s.error) { fail(el, err); return; }
-    if (!s.ms && !(dur === s.duration || (isNaN(dur) && isNaN(s.duration)))) { s.duration = dur; if (s.ready >= 1) fire(el, 'durationchange'); }
+    // NaN = not known yet (a recreated player after revive): keep the saved duration.
+    if (!s.ms && !isNaN(dur) && dur !== s.duration) { s.duration = dur; if (s.ready >= 1) fire(el, 'durationchange'); }
     if (ready >= 1 && s.ready < 1) {
       s.ready = 1; s.w = w; s.ht = h;
       fire(el, 'durationchange'); fire(el, 'loadedmetadata');
@@ -129,7 +130,9 @@
     }
     // Playing: poll when the next frame is due (each poll repaints the page), 8-50 ms.
     const next = due > pos ? ((due - pos) * 1000) / (s.rate || 1) : 16;
-    if (s.h && !s.timer) s.timer = setTimeout(() => poll(el), s.playing ? Math.min(50, Math.max(8, next)) : s.ready < 4 || s.seeking || !s.paused ? 50 : 2000);
+    // Paused and ready: no polling at all (play/seek/load restart it).
+    const busy = s.playing || ready < 4 || s.ready < 4 || s.seeking || !s.paused;
+    if (s.h && !s.timer && busy) s.timer = setTimeout(() => poll(el), s.playing ? Math.min(50, Math.max(8, next)) : 50);
   }
 
   const desc = (o) => Object.assign({ configurable: true, enumerable: true }, o);
@@ -335,13 +338,17 @@
   globalThis.SourceBuffer = SourceBuffer;
   globalThis.SourceBufferList = Array;
 
-  const create = URL.createObjectURL;
-  const revoke = URL.revokeObjectURL;
-  URL.createObjectURL = function (o) {
+  // MediaSource object URLs are ours; anything else goes to whichever implementation is
+  // installed, including ones assigned after this script (web.js runs later and assigns).
+  let create = URL.createObjectURL;
+  let revoke = URL.revokeObjectURL;
+  const createMs = function (o) {
     if (o instanceof MediaSource) { const u = 'blob:' + location.origin + '/mse-' + ++blobId; sources.set(u, o); return u; }
     return create ? create.call(URL, o) : 'blob:' + location.origin + '/' + ++blobId;
   };
-  URL.revokeObjectURL = function (u) { if (!sources.delete(u) && revoke) revoke.call(URL, u); };
+  const revokeMs = function (u) { if (!sources.delete(u) && revoke) revoke.call(URL, u); };
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, get: () => createMs, set: (f) => { create = f; } });
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, get: () => revokeMs, set: (f) => { revoke = f; } });
 
   // --- Native controls: clicks on the bar the renderer paints (geometry in media/mod.rs) ----
   document.addEventListener('click', (e) => {
@@ -375,6 +382,7 @@
       release(el);
       // ponytail: MSE bytes are native and dropped here; the page must re-append after revive.
     }
+    N(212); // drop this tab's posters and leftover players; resume re-registers posters
   });
   document.addEventListener('resume', () => {
     for (const el of document.querySelectorAll('video')) poster(el);
@@ -385,4 +393,69 @@
       if (s.wasPlaying && !document.hidden) { s.wasPlaying = false; el.play().catch(() => {}); }
     }
   });
+
+  // --- IntersectionObserver ------------------------------------------------------------------
+  // Replaces platform.js's always-visible stub (pages gate video playback on it). Rects come
+  // from layout; the engine fires no scroll events, so observed targets are re-checked on a
+  // 250 ms timer, only while some observer has targets.
+  // ponytail: polling; switch to an engine scroll/layout notification when one exists.
+  const observers = new Set();
+  let ioTimer = 0;
+  const ioSchedule = (ms) => {
+    if (ioTimer || ![...observers].some((o) => o._t.size)) return;
+    ioTimer = setTimeout(() => { ioTimer = 0; for (const o of observers) o._check(); ioSchedule(250); }, ms);
+  };
+  const margins = (m) => {
+    const p = String(m || '0px').trim().split(/\s+/).map((v) => parseFloat(v) || 0);
+    const [t, r = t, b = t, l = r] = p;
+    return [t, r, b, l];
+  };
+  class IntersectionObserver {
+    constructor(cb, opts) {
+      opts = opts || {};
+      this._cb = cb;
+      this.root = opts.root || null;
+      this.rootMargin = opts.rootMargin || '0px';
+      const th = opts.threshold === undefined ? [0] : [].concat(opts.threshold);
+      this.thresholds = th.map(Number).sort((a, b) => a - b);
+      this._t = new Map(); // target -> last [isIntersecting, threshold index]
+      observers.add(this);
+    }
+    _entry(el) {
+      const r = el.getBoundingClientRect();
+      const root = this.root ? this.root.getBoundingClientRect() : { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+      const [mt, mr, mb, ml] = margins(this.rootMargin);
+      const rb = { left: root.left - ml, top: root.top - mt, right: root.right + mr, bottom: root.bottom + mb };
+      const x0 = Math.max(r.left, rb.left), y0 = Math.max(r.top, rb.top);
+      const x1 = Math.min(r.left + r.width, rb.right), y1 = Math.min(r.top + r.height, rb.bottom);
+      const shown = el.isConnected !== false && x1 >= x0 && y1 >= y0 && (r.width > 0 || r.height > 0);
+      const area = r.width * r.height;
+      const ratio = !shown ? 0 : area > 0 ? ((x1 - x0) * (y1 - y0)) / area : 1;
+      const isIntersecting = shown && (ratio > 0 || this.thresholds[0] === 0);
+      const rect = { x: x0, y: y0, left: x0, top: y0, right: x1, bottom: y1, width: shown ? x1 - x0 : 0, height: shown ? y1 - y0 : 0 };
+      const rootBounds = { x: rb.left, y: rb.top, left: rb.left, top: rb.top, right: rb.right, bottom: rb.bottom, width: rb.right - rb.left, height: rb.bottom - rb.top };
+      return { target: el, isIntersecting, intersectionRatio: ratio, boundingClientRect: r, intersectionRect: rect, rootBounds, time: Date.now() };
+    }
+    _check(only) {
+      const out = [];
+      for (const [el, last] of this._t) {
+        if (only && el !== only) continue;
+        const e = this._entry(el);
+        const idx = this.thresholds.filter((t) => e.intersectionRatio >= t && (t > 0 || e.isIntersecting)).length;
+        if (!last || last[0] !== e.isIntersecting || last[1] !== idx) { this._t.set(el, [e.isIntersecting, idx]); out.push(e); }
+      }
+      if (out.length) { try { this._cb(out, this); } catch (err) { console.error(String(err)); } }
+    }
+    observe(el) {
+      if (!el || this._t.has(el)) return;
+      this._t.set(el, null);
+      setTimeout(() => { if (this._t.has(el) && this._t.get(el) === null) this._check(el); }, 0);
+      ioSchedule(250);
+    }
+    unobserve(el) { this._t.delete(el); }
+    disconnect() { this._t.clear(); }
+    takeRecords() { return []; }
+  }
+  globalThis.IntersectionObserver = IntersectionObserver;
+  globalThis.IntersectionObserverEntry = globalThis.IntersectionObserverEntry || class IntersectionObserverEntry {};
 })();
