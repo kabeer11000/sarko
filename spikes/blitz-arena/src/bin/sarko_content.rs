@@ -91,7 +91,17 @@ fn probe() -> String {
     let r_docs = std::fs::read_dir(Path::new(&home).join("Documents")).is_ok();
     let w_temp = std::fs::write(std::env::temp_dir().join("sarko-probe.tmp"), b"x").is_ok();
     let net = "1.1.1.1:443".parse().ok().is_some_and(|a| std::net::TcpStream::connect_timeout(&a, Duration::from_secs(2)).is_ok());
-    format!("write profile {}, list Documents {}, write temp {}, tcp connect {}", ok(w_home), ok(r_docs), ok(w_temp), ok(net))
+    // Snapshots need the exe at its linked base and its metadata readable (arena build_id).
+    let base = unsafe { windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null()) } as usize;
+    let meta = std::env::current_exe().ok().and_then(|p| std::fs::metadata(p).ok()).is_some();
+    if let Ok(dir) = std::env::var("SARKO_PROBE_DIR") {
+        let p = Path::new(&dir).join("probe.tmp");
+        let w = std::fs::write(&p, b"x").map_err(|e| e.to_string());
+        let mv = std::fs::rename(&p, p.with_extension("snap")).map_err(|e| e.to_string());
+        let m = std::env::current_exe().map_err(|e| e.to_string()).and_then(|p| std::fs::metadata(&p).map_err(|e| format!("{}: {e}", p.display())));
+        eprintln!("probe dir {dir}: write {w:?}, rename {mv:?}, exe metadata {:?}", m.map(|_| ()));
+    }
+    format!("write profile {}, list Documents {}, write temp {}, tcp connect {}, exe base {base:#x}, exe metadata {}", ok(w_home), ok(r_docs), ok(w_temp), ok(net), ok(meta))
 }
 
 fn content_main(a: &[String]) {
@@ -220,7 +230,7 @@ fn handle(app: &mut App, m: Msg, section: &Section, scratch: &mut [u32], reply: 
                 return err("revive: snapshot is not named slot-<n>.snap".into());
             }
             let title = history[hist as usize].clone();
-            app.tabs.push(Tab { id: TAB, state: State::Asleep(h), history, hist: hist as usize, title, doc_req: None, pending: 0, note: String::new(), last_active: Instant::now() });
+            app.tabs.push(Tab { id: TAB, state: State::Asleep(h), history, hist: hist as usize, title, doc_req: None, pending: 0, note: String::new(), last_active: Instant::now(), load: Default::default() });
             match app.wake(0) {
                 Ok(_) => reply(Msg::Revived { us: t0.elapsed().as_micros() as u64 }),
                 Err(e) => {
@@ -321,7 +331,37 @@ fn render(c: &Content) -> Result<(u64, usize, f64), String> {
     c.send(&Msg::Render).map_err(|e| e.to_string())?;
     let us = c.wait_for(30, |m| if let Msg::Frame { us, .. } = m { Some(*us) } else { None })?;
     let f = c.frame();
-    Ok((hash(f), f.iter().filter(|&&p| p != 0xffffff).count(), us as f64 / 1000.0))
+    if let Ok(dir) = std::env::var("SARKO_DUMP") {
+        // Debug: raw 0RGB frames, numbered in render order.
+        static N: AtomicU32 = AtomicU32::new(0);
+        let bytes: Vec<u8> = f.iter().flat_map(|p| p.to_le_bytes()).collect();
+        let _ = std::fs::write(Path::new(&dir).join(format!("{:02}-{}x{}.raw", N.fetch_add(1, Ordering::Relaxed), c.w, c.h)), bytes);
+    }
+    Ok((hash(f),f.iter().filter(|&&p| p != 0xffffff).count(), us as f64 / 1000.0))
+}
+
+/// Render until two frames in a row match: painting resolves styles, which starts more
+/// fetches (CSS background images), so the first frame after load is not the final one.
+fn settle(c: &Content) -> Result<(u64, usize, f64), String> {
+    let mut last = render(c)?;
+    for _ in 0..20 {
+        let mut loading = false;
+        let t0 = Instant::now();
+        while t0.elapsed() < Duration::from_millis(300) || loading {
+            if t0.elapsed() > Duration::from_secs(30) {
+                break;
+            }
+            if let Some(Msg::State { loading: l, .. }) = c.recv(Duration::from_millis(50))? {
+                loading = l;
+            }
+        }
+        let next = render(c)?;
+        if next.0 == last.0 {
+            return Ok(next);
+        }
+        last = next;
+    }
+    Err("page never settled".into())
 }
 
 /// Ask for a snapshot (retrying while the tab is busy) and wait for the process to end.
@@ -360,7 +400,9 @@ fn run_selftest(sandbox: Sandbox, data: Option<PathBuf>) -> Result<bool, String>
     let data = match (data, sandbox) {
         (Some(d), _) => d,
         (None, Sandbox::AppContainer) => win::app_container_folder().ok_or("no LOCALAPPDATA")?.join("selftest"),
-        (None, _) => std::env::temp_dir().join("sarko-content-selftest"),
+        (None, Sandbox::None) => std::env::temp_dir().join("sarko-content-selftest"),
+        // Low integrity can write only below LocalLow on NTFS (process-model.md).
+        (None, _) => PathBuf::from(std::env::var_os("USERPROFILE").ok_or("no USERPROFILE")?).join("AppData").join("LocalLow").join("sarko-content-selftest"),
     };
     let _ = std::fs::remove_dir_all(&data);
     std::fs::create_dir_all(&data).map_err(|e| format!("{}: {e}", data.display()))?;
@@ -415,7 +457,7 @@ fn run_selftest(sandbox: Sandbox, data: Option<PathBuf>) -> Result<bool, String>
     let mut hashes = Vec::new();
     for (i, c) in tabs.iter().enumerate() {
         let title = loaded(c, 60)?;
-        let (hh, ink, paint) = render(c)?;
+        let (hh, ink, paint) = settle(c)?;
         let (ws, private) = c.child.memory();
         println!("  tab {i} pid {}: {title:.50}  ink {ink}  paint {paint:.0} ms  working set {}  private {}", c.child.pid, mb(ws), mb(private));
         check(&format!("tab {i} has pixels"), ink > 1000);

@@ -58,6 +58,8 @@ pub struct Shared {
     pub w: u32,
     pub h: u32,
     pub seeking: bool,
+    /// Media time the next decoded frame is due (NaN if unknown): the page polls then.
+    pub next_due: f64,
     pub frame: Option<ImageData>,
     pub serial: u64,
     pub last_poll: Option<Instant>,
@@ -77,7 +79,7 @@ impl Player {
     /// Must be called with no arena active (thread, channel and state on the system heap).
     pub fn spawn(src: Src) -> Player {
         let (tx, rx) = channel();
-        let shared = Arc::new(Mutex::new(Shared { last_poll: Some(Instant::now()), ..Default::default() }));
+        let shared = Arc::new(Mutex::new(Shared { last_poll: Some(Instant::now()), duration: f64::NAN, ..Default::default() }));
         let sh = shared.clone();
         std::thread::Builder::new()
             .name("sarko-media".into())
@@ -132,6 +134,10 @@ struct Decoder {
     out: Option<Audio>,
     dxgi: Option<IMFDXGIDeviceManager>,
     w: u32,
+    /// RGB32 output: force alpha to 255 when copying.
+    opaque: bool,
+    /// CPU-readable copy target for hardware frames: (texture, width, height).
+    staging: Option<(ID3D11Texture2D, u32, u32)>,
     h: u32,
     playing: bool,
     volume: f32,
@@ -149,7 +155,7 @@ struct Decoder {
 
 impl Decoder {
     fn new(sh: Arc<Mutex<Shared>>, rx: Receiver<Cmd>) -> Decoder {
-        Decoder { sh, rx, video: None, audio: None, out: None, dxgi: None, w: 0, h: 0, playing: false, volume: 1.0, rate: 1.0, base: 0.0, wall: Instant::now(), mark: 0, audio_clock: false, skip_until: 0.0, next: None }
+        Decoder { sh, rx, video: None, audio: None, out: None, dxgi: None, opaque: false, staging: None, w: 0, h: 0, playing: false, volume: 1.0, rate: 1.0, base: 0.0, wall: Instant::now(), mark: 0, audio_clock: false, skip_until: 0.0, next: None }
     }
 
     /// Reader attributes: D3D11 hardware decode + GPU conversion if a device can be made.
@@ -220,7 +226,14 @@ impl Decoder {
             let Ok(mt) = MFCreateMediaType() else { return false };
             let _ = mt.SetGUID(&MF_MT_MAJOR_TYPE, if video { &MFMediaType_Video } else { &MFMediaType_Audio });
             let _ = mt.SetGUID(&MF_MT_SUBTYPE, if video { &MFVideoFormat_ARGB32 } else { &MFAudioFormat_Float });
-            if reader.SetCurrentMediaType(first, None, &mt).is_err() {
+            let mut ok = reader.SetCurrentMediaType(first, None, &mt).is_ok();
+            if !ok && video {
+                // The software video processor only outputs RGB32 (alpha byte undefined).
+                let _ = mt.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32);
+                ok = reader.SetCurrentMediaType(first, None, &mt).is_ok();
+                self.opaque = ok;
+            }
+            if !ok {
                 let _ = reader.SetStreamSelection(first, false);
                 return false;
             }
@@ -260,7 +273,13 @@ impl Decoder {
 
     fn run(&mut self) {
         loop {
-            let wait = if self.playing { Duration::from_millis(4) } else { Duration::from_millis(50) };
+            // Playing: wake when the next frame is due (audio is queued 200 ms ahead), at most 10 ms.
+            let wait = if self.playing {
+                let due = self.next.as_ref().map_or(0.004, |(pts, _)| pts - self.clock());
+                Duration::from_secs_f64(due.clamp(0.001, 0.010))
+            } else {
+                Duration::from_millis(500)
+            };
             match self.rx.recv_timeout(wait) {
                 Ok(c) => self.command(c),
                 Err(RecvTimeoutError::Disconnected) => break,
@@ -290,6 +309,7 @@ impl Decoder {
                 if self.sh.lock().unwrap().ended {
                     self.seek(0.0);
                 }
+                self.rebase(); // paused: resets the wall clock origin without moving `base`
                 self.playing = true;
                 self.start_audio();
             }
@@ -453,7 +473,9 @@ impl Decoder {
         if let Some((_, s)) = show {
             self.publish(&s);
         }
-        self.sh.lock().unwrap().dropped += dropped;
+        let mut sh = self.sh.lock().unwrap();
+        sh.dropped += dropped;
+        sh.next_due = self.next.as_ref().map_or(f64::NAN, |(pts, _)| *pts);
     }
 
     /// Seek every reader, discard queued media, show the first frame at or after `t`.
@@ -502,13 +524,64 @@ impl Decoder {
     fn publish(&mut self, s: &IMFSample) {
         let t0 = Instant::now();
         let (w, h) = (self.w as usize, self.h as usize);
-        let Some(px) = (unsafe { pixels(s, w, h) }) else { return };
+        let px = unsafe { self.gpu_pixels(s, w, h) }.or_else(|| unsafe { pixels(s, w, h) });
+        let Some(mut px) = px else { return };
+        if self.opaque {
+            px.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+        }
         let img = ImageData { data: Blob::from(px), format: ImageFormat::Bgra8, alpha_type: ImageAlphaType::Alpha, width: w as u32, height: h as u32 };
         let mut sh = self.sh.lock().unwrap();
         sh.frame = Some(img);
         sh.serial += 1;
         sh.frames += 1;
         sh.frame_us += t0.elapsed().as_micros() as u64;
+    }
+}
+
+impl Decoder {
+    /// Hardware path: copy the decoder's D3D11 texture into a staging texture we keep, then map
+    /// it. (Lock2D on a DXGI buffer allocates a staging surface per frame: ~15 ms at 1080p.)
+    unsafe fn gpu_pixels(&mut self, s: &IMFSample, w: usize, h: usize) -> Option<Vec<u8>> {
+        unsafe {
+            let dx = s.GetBufferByIndex(0).ok()?.cast::<IMFDXGIBuffer>().ok()?;
+            let mut raw = std::ptr::null_mut();
+            dx.GetResource(&ID3D11Texture2D::IID, &mut raw).ok()?;
+            let tex = ID3D11Texture2D::from_raw(raw);
+            let sub = dx.GetSubresourceIndex().ok()?;
+            let dev = tex.GetDevice().ok()?;
+            let ctx = dev.GetImmediateContext().ok()?;
+            let mut desc = D3D11_TEXTURE2D_DESC::default();
+            tex.GetDesc(&mut desc);
+            if desc.Format != windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM || (desc.Width as usize) < w {
+                return None;
+            }
+            if self.staging.as_ref().is_none_or(|(_, sw, sh)| (*sw, *sh) != (desc.Width, desc.Height)) {
+                let sd = D3D11_TEXTURE2D_DESC {
+                    MipLevels: 1,
+                    ArraySize: 1,
+                    Usage: D3D11_USAGE_STAGING,
+                    BindFlags: 0,
+                    CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+                    MiscFlags: 0,
+                    ..desc
+                };
+                let mut st = None;
+                dev.CreateTexture2D(&sd, None, Some(&mut st)).ok()?;
+                self.staging = Some((st?, desc.Width, desc.Height));
+            }
+            let st = &self.staging.as_ref()?.0;
+            ctx.CopySubresourceRegion(st, 0, 0, 0, 0, &tex, sub, None);
+            let mut m = D3D11_MAPPED_SUBRESOURCE::default();
+            ctx.Map(st, 0, D3D11_MAP_READ, 0, Some(&mut m)).ok()?;
+            let mut out = vec![0u8; w * h * 4];
+            let rows = h.min(desc.Height as usize);
+            for (y, row) in out.chunks_exact_mut(w * 4).take(rows).enumerate() {
+                // SAFETY: the mapped staging texture has Height rows of RowPitch >= Width * 4 bytes.
+                row.copy_from_slice(std::slice::from_raw_parts((m.pData as *const u8).add(y * m.RowPitch as usize), w * 4));
+            }
+            ctx.Unmap(st, 0);
+            Some(out)
+        }
     }
 }
 

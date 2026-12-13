@@ -1,0 +1,26 @@
+UNTESTED: written for S3.2c, never compiled or run (see tasks/spidermonkey-arena.md,
+section 'Deferred: several runtimes per process'). Base: mozjs_sys 153.9.0-0. Apply in the crate root
+with: patch -p1 < this.patch
+
+--- a/mozjs/build/moz.configure/windows.configure
++++ b/mozjs/build/moz.configure/windows.configure
+@@ -206,7 +206,8 @@
+     if not vc_path:
+         return
+     atlmfc_dir = os.path.join(vc_path, "atlmfc", "include")
+-    if not os.path.isdir(atlmfc_dir):
++    # sarko patch: SpiderMonkey alone does not use ATL/MFC; Build Tools without it are fine.
++    if False and not os.path.isdir(atlmfc_dir):
+         die(
+             "Cannot find the ATL/MFC headers in the Visual C++ directory (%s). "
+             "Please install them." % vc_path
+@@ -276,7 +277,8 @@
+ 
+         # MSVC2017 switched to use the same target naming as the sdk.
+         atlmfc_dir = os.path.join(vc_path, "atlmfc", "lib", sdk_target)
+-        if not os.path.isdir(atlmfc_dir):
++        # sarko patch: see include_path (ATL/MFC not needed for SpiderMonkey).
++        if False and not os.path.isdir(atlmfc_dir):
+             die(
+                 "Cannot find the ATL/MFC libraries in the Visual C++ directory "
+                 "(%s). Please install them." % vc_path

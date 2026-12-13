@@ -6,8 +6,13 @@
 // another process) players are recreated at the saved position, and resume playing only if
 // they were playing and the page is visible.
 (function () {
-  const { N } = globalThis.__sarko_dom;
+  // The native dispatcher, kept for us by jsdom.rs's boot line (prelude/platform hide theirs).
+  const N = globalThis.__sarko_media_native;
+  delete globalThis.__sarko_media_native;
   const Media = globalThis.HTMLMediaElement;
+  if (typeof N !== 'function' || !Media || !globalThis.HTMLVideoElement) return;
+  try { N(212); } catch (e) { return; } // native media not built in (stub); else: new document, drop old posters
+  const poster = (el) => { const p = el.getAttribute && el.getAttribute('poster'); if (p) N(211, el.__id, p); };
   const P = Media.prototype;
   const live = new Set(); // elements with a native player
   const sources = new Map(); // blob URL -> MediaSource
@@ -81,7 +86,7 @@
     if (!s.h) { fail(el, 4); return; }
     live.add(el);
     applyOutput(s);
-    if (keep && s.time > 0) N(204, s.h, s.time);
+    if (keep && s.time > 0) { s.seeking = true; N(204, s.h, s.time); }
     poll(el);
   }
 
@@ -100,7 +105,7 @@
     if (!s.h) return;
     const v = N(201, s.h);
     if (!v) { s.h = 0; live.delete(el); return; }
-    const [ready, pos, dur, playing, ended, err, w, h, seeking] = v;
+    const [ready, pos, dur, playing, ended, err, w, h, seeking, , due] = v;
     if (err && !s.error) { fail(el, err); return; }
     if (!s.ms && !(dur === s.duration || (isNaN(dur) && isNaN(s.duration)))) { s.duration = dur; if (s.ready >= 1) fire(el, 'durationchange'); }
     if (ready >= 1 && s.ready < 1) {
@@ -122,7 +127,9 @@
       if (el.hasAttribute('loop')) { el.currentTime = 0; N(202, s.h); }
       else { s.ended = true; s.paused = true; fire(el, 'timeupdate'); fire(el, 'pause'); fire(el, 'ended'); }
     }
-    if (s.h && !s.timer) s.timer = setTimeout(() => poll(el), s.playing ? 16 : s.ready < 4 || s.seeking || !s.paused ? 50 : 2000);
+    // Playing: poll when the next frame is due (each poll repaints the page), 8-50 ms.
+    const next = due > pos ? ((due - pos) * 1000) / (s.rate || 1) : 16;
+    if (s.h && !s.timer) s.timer = setTimeout(() => poll(el), s.playing ? Math.min(50, Math.max(8, next)) : s.ready < 4 || s.seeking || !s.paused ? 50 : 2000);
   }
 
   const desc = (o) => Object.assign({ configurable: true, enumerable: true }, o);
@@ -217,7 +224,7 @@
   Object.defineProperties(V, {
     videoWidth: desc({ get() { return st(this).w; } }),
     videoHeight: desc({ get() { return st(this).ht; } }),
-    poster: desc({ get() { return this.getAttribute('poster') || ''; }, set(v) { this.setAttribute('poster', v); } }),
+    poster: desc({ get() { return this.getAttribute('poster') || ''; }, set(v) { this.setAttribute('poster', v); poster(this); } }),
     getVideoPlaybackQuality: desc({ writable: true, value: function () {
       const v = st(this).h ? N(209, st(this).h) : null;
       return { totalVideoFrames: v ? v[0] + v[1] : 0, droppedVideoFrames: v ? v[1] : 0, corruptedVideoFrames: 0, creationTime: Date.now() };
@@ -229,7 +236,9 @@
   const setAttr = Element.prototype.setAttribute;
   P.setAttribute = function (k, v) {
     setAttr.call(this, k, v);
-    if (String(k).toLowerCase() === 'src') load(this);
+    const n = String(k).toLowerCase();
+    if (n === 'src') load(this);
+    else if (n === 'poster') poster(this);
   };
 
   // --- Media Source Extensions -------------------------------------------------------------
@@ -345,7 +354,14 @@
   }, true);
 
   // --- Discovery and hibernation -------------------------------------------------------------
-  const scan = () => { for (const el of document.querySelectorAll('video, audio')) if (!st(el).h && !st(el).error && sourceUrl(el)) load(el); };
+  // preload="none" shows only the poster until play() (unless autoplay).
+  const scan = () => {
+    for (const el of document.querySelectorAll('video, audio')) {
+      poster(el);
+      const s = st(el);
+      if (!s.h && !s.error && sourceUrl(el) && (el.getAttribute('preload') !== 'none' || el.hasAttribute('autoplay'))) load(el);
+    }
+  };
   document.addEventListener('DOMContentLoaded', scan);
   window.addEventListener('load', scan);
 
@@ -361,6 +377,7 @@
     }
   });
   document.addEventListener('resume', () => {
+    for (const el of document.querySelectorAll('video')) poster(el);
     for (const el of frozen.splice(0)) {
       const s = st(el);
       if (s.h || s.error || !s.url) continue;

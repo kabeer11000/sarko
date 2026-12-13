@@ -72,6 +72,7 @@ in our configuration.
 | harfrust, read-fonts, skrifa, vello_common, usvg | OnceLock *fields* inside per-font / per-tree objects | ok (live in the owning arena) |
 | image | decoder hook registries | ok (never registered) |
 | std | stdout/stderr buffers, thread handles | ok if first used outside a tab arena (nothing in an arena points to them) |
+| reqwest / hyper / h2 / tokio / rustls (net.rs, 2026-12) | tokio runtime thread + thread-locals, reqwest blocking client, hyper connection pool, rustls session cache, `SETTINGS` client slot, cache `DIR` | ok: created lazily on network threads that never enter an arena; pages only receive copied `Response` bytes; callers in page code wrap fetches in `arena::outside` (worker.rs). Do not call `net::fetch*` inside `Arena::enter`. |
 
 ## S1.2a: patches ([patch.crates-io] in the root Cargo.toml, every change marked `sarko patch`)
 - vendor/stylo: `sarko_seal_statics`, frozen UA cache (`CascadeDataCache::frozen`), forcing

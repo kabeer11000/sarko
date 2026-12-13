@@ -1,0 +1,172 @@
+UNTESTED: written for S3.2c, never compiled or run (see tasks/spidermonkey-arena.md,
+section 'Deferred: several runtimes per process'). Base: mozjs_sys 153.9.0-0. Apply in the crate root
+with: patch -p1 < this.patch
+
+--- a/mozjs/js/src/jit/ProcessExecutableMemory.cpp
++++ b/mozjs/js/src/jit/ProcessExecutableMemory.cpp
+@@ -708,6 +708,10 @@
+   mozilla::Maybe<mozilla::non_crypto::XorShift128PlusRNG> rng_;
+   PageBitSet<MaxCodePages> pages_;
+ 
++  // sarko patch: pages usable in this pool. MaxCodePages for the process pool; less for
++  // a per-tab pool (sarko_NewExecutableMemory), whose reservation lives in the tab's arena.
++  size_t maxPages_ = MaxCodePages;
++
+  public:
+   ProcessExecutableMemory()
+       : base_(nullptr),
+@@ -716,14 +720,17 @@
+         cursor_(0),
+         pages_() {}
+ 
+-  [[nodiscard]] bool init() {
++  [[nodiscard]] bool init(size_t maxBytes = MaxCodeBytesPerProcess) {
++    MOZ_RELEASE_ASSERT(maxBytes <= MaxCodeBytesPerProcess &&
++                       maxBytes % ExecutableCodePageSize == 0);
++    maxPages_ = maxBytes / ExecutableCodePageSize;
+     pages_.init();
+ 
+     MOZ_RELEASE_ASSERT(!initialized());
+     MOZ_RELEASE_ASSERT(HasJitBackend());
+     MOZ_RELEASE_ASSERT(gc::SystemPageSize() <= ExecutableCodePageSize);
+ 
+-    void* p = ReserveProcessExecutableMemory(MaxCodeBytesPerProcess);
++    void* p = ReserveProcessExecutableMemory(maxBytes);
+     if (!p) {
+       return false;
+     }
+@@ -758,14 +765,15 @@
+   void assertValidAddress(void* p, size_t bytes) const {
+     MOZ_RELEASE_ASSERT(p >= base_ &&
+                        uintptr_t(p) + bytes <=
+-                           uintptr_t(base_) + MaxCodeBytesPerProcess);
++                           uintptr_t(base_) + maxBytes());
+   }
+ 
+   bool containsAddress(const void* p) const {
+-    return p >= base_ &&
+-           uintptr_t(p) < uintptr_t(base_) + MaxCodeBytesPerProcess;
++    return p >= base_ && uintptr_t(p) < uintptr_t(base_) + maxBytes();
+   }
+ 
++  size_t maxBytes() const { return maxPages_ * ExecutableCodePageSize; }
++
+   void* allocate(size_t bytes, ProtectionSetting protection,
+                  MemCheckKind checkKind);
+   void deallocate(void* addr, size_t bytes, bool decommit);
+@@ -788,7 +796,7 @@
+     MOZ_ASSERT(pagesAllocated_ <= MaxCodePages);
+ 
+     // Check if we have enough pages available.
+-    if (pagesAllocated_ + numPages >= MaxCodePages) {
++    if (pagesAllocated_ + numPages >= maxPages_) {
+       return nullptr;
+     }
+ 
+@@ -797,9 +805,9 @@
+     // Maybe skip a page to make allocations less predictable.
+     size_t page = cursor_ + (rng_.ref().next() % 2);
+ 
+-    for (size_t i = 0; i < MaxCodePages; i++) {
++    for (size_t i = 0; i < maxPages_; i++) {
+       // Make sure page + numPages - 1 is a valid index.
+-      if (page + numPages > MaxCodePages) {
++      if (page + numPages > maxPages_) {
+         page = 0;
+       }
+ 
+@@ -891,7 +899,13 @@
+   }
+ }
+ 
+-MOZ_RUNINIT static ProcessExecutableMemory execMemory;
++MOZ_RUNINIT static ProcessExecutableMemory sProcessExecMemory;
++
++// sarko patch: the pool used by this thread. The embedder selects a tab's own pool on the
++// tab thread (and on a helper worker while it runs that tab's task); default: the process
++// pool. All code of one runtime must come from one pool (rel32 jumps, W^X bookkeeping).
++static thread_local ProcessExecutableMemory* sThreadExecMemory = nullptr;
++#define execMemory   (sThreadExecMemory ? *sThreadExecMemory : sProcessExecMemory)
+ 
+ void* js::jit::AllocateExecutableMemory(size_t bytes,
+                                         ProtectionSetting protection,
+@@ -903,13 +917,15 @@
+   execMemory.deallocate(addr, bytes, /* decommit = */ true);
+ }
+ 
+-bool js::jit::InitProcessExecutableMemory() { return execMemory.init(); }
++bool js::jit::InitProcessExecutableMemory() {
++  return sProcessExecMemory.init();
++}
+ 
+-void js::jit::ReleaseProcessExecutableMemory() { execMemory.release(); }
++void js::jit::ReleaseProcessExecutableMemory() { sProcessExecMemory.release(); }
+ 
+ size_t js::jit::LikelyAvailableExecutableMemory() {
+   // Round down available memory to the closest MB.
+-  return MaxCodeBytesPerProcess -
++  return execMemory.maxBytes() -
+          AlignBytes(execMemory.bytesAllocated(), 0x100000U);
+ }
+ 
+@@ -917,9 +933,9 @@
+   // Use a 8 MB buffer.
+   static const size_t BufferSize = 8 * 1024 * 1024;
+ 
+-  MOZ_ASSERT(execMemory.bytesAllocated() <= MaxCodeBytesPerProcess);
++  MOZ_ASSERT(execMemory.bytesAllocated() <= execMemory.maxBytes());
+ 
+-  return execMemory.bytesAllocated() + BufferSize <= MaxCodeBytesPerProcess;
++  return execMemory.bytesAllocated() + BufferSize <= execMemory.maxBytes();
+ }
+ 
+ bool js::jit::AddressIsInExecutableMemory(const void* p) {
+@@ -1026,3 +1042,48 @@
+   sMarkingWritable.set(false);
+ }
+ #endif
++
++// sarko patch: C entry points for the embedder (linked by name from Rust).
++// A per-tab executable pool of `bytes` (multiple of 64 KiB), reserved like the process pool
++// (so an embedder that routes the tab's reservations into its arena gets the code there).
++extern "C" JS_PUBLIC_API void* sarko_NewExecutableMemory(size_t bytes) {
++  void* mem = js_malloc(sizeof(ProcessExecutableMemory));
++  if (!mem) {
++    return nullptr;
++  }
++  auto* m = new (mem) ProcessExecutableMemory();
++  if (!m->init(bytes)) {
++    js_free(mem);
++    return nullptr;
++  }
++  return m;
++}
++
++extern "C" JS_PUBLIC_API void* sarko_SetThreadExecutableMemory(void* pool) {
++  void* prev = sThreadExecMemory;
++  sThreadExecMemory = static_cast<ProcessExecutableMemory*>(pool);
++  return prev;
++}
++
++// After the pool was revived from a snapshot in another process: register its unwind
++// record (first page, written by RegisterExecutableMemory) with this process again.
++extern "C" JS_PUBLIC_API bool sarko_ReregisterExecutableMemory(void* pool) {
++#ifdef NEED_JIT_UNWIND_HANDLING
++  auto* m = static_cast<ProcessExecutableMemory*>(pool);
++  size_t pageSize = gc::SystemPageSize();
++  uint8_t* rec = m->base() - pageSize;
++  DWORD old;
++  if (!VirtualProtect(rec, pageSize, PAGE_READWRITE, &old) &&
++      !VirtualProtect(rec, pageSize, PAGE_WRITECOPY, &old)) {
++    return false;
++  }
++  auto* r = reinterpret_cast<ExceptionHandlerRecord*>(rec);
++  DWORD result = RtlAddGrowableFunctionTable(
++      &r->dynamicTable, &r->runtimeFunction, 1, 1, (ULONG_PTR)rec,
++      (ULONG_PTR)rec + m->maxBytes());
++  VirtualProtect(rec, pageSize, PAGE_EXECUTE_READ, &old);
++  return result == S_OK;
++#else
++  return true;
++#endif
++}
