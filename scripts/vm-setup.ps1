@@ -38,6 +38,14 @@ if (-not (Test-Path "$root\tools\python\python.exe")) {
     Start-Process "$root\tools\python-setup.exe" -ArgumentList '/quiet', 'InstallAllUsers=0', 'PrependPath=1', 'Include_test=0', "TargetDir=$root\tools\python" -Wait
 }
 
+# Defender: scanning every build artifact slows Rust builds a lot. Exclude the build folders and
+# compiler processes (C: persistent tools/repo, D: temporary SSD with worktrees/targets/cache).
+try {
+    New-Item -ItemType Directory -Force -Path 'D:\sarko' -ErrorAction SilentlyContinue | Out-Null
+    Add-MpPreference -ExclusionPath 'C:\sarko', 'D:\sarko'
+    Add-MpPreference -ExclusionProcess 'cargo.exe', 'rustc.exe', 'sccache.exe', 'gcc.exe', 'cc1.exe', 'ld.exe'
+} catch { Write-Output "defender exclusions not set: $_" }
+
 # Persist PATH for future SSH sessions.
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 foreach ($p in @("$env:USERPROFILE\.cargo\bin", "$root\tools\mingw64\bin")) {

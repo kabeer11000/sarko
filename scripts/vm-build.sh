@@ -12,6 +12,10 @@
 set -euo pipefail
 name="$1"; shift
 cmd="$*"
+# Which VM: $SARKO_VM overrides; otherwise scripts/vm-hosts maps stream -> host.
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+host="${SARKO_VM:-$(awk -v s="$name" '$1 == s { print $2 }' "$here/vm-hosts" 2>/dev/null)}"
+host="${host:-sarko-vm1}"
 base=$(git rev-parse HEAD)
 if ! git branch -r --contains "$base" | grep -q origin/; then
   echo "base commit $base is not pushed to origin; ask the lead to push it" >&2
@@ -24,9 +28,9 @@ if [ -s "$tmp/.vm-deleted" ]; then cp "$tmp/.vm-deleted" ./.vm-deleted; echo .vm
 if [ -s "$tmp/files" ]; then tar -cf "$tmp/changes.tar" -T "$tmp/files"; else : > "$tmp/changes.tar"; fi
 rm -f ./.vm-deleted
 remote="C:/sarko/upload-$name-$$.tar"
-scp -q "$tmp/changes.tar" "sarko-vm:$remote" 2>/dev/null
+scp -q "$tmp/changes.tar" "$host:$remote" 2>/dev/null
 rm -rf "$tmp"
 # Pass the command base64-encoded so no quoting layer mangles it.
 enc=$(python -c "import base64,sys; print(base64.b64encode(sys.argv[1].encode('utf-16-le')).decode())" "$cmd")
-ssh sarko-vm "powershell -NoProfile -ExecutionPolicy Bypass -Command \"& C:\\sarko\\vm-run.ps1 -Name $name -Base $base -Archive $remote -Cmd ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('$enc')))\"" 2>&1 \
+ssh "$host" "powershell -NoProfile -ExecutionPolicy Bypass -Command \"& C:\\sarko\\vm-run.ps1 -Name $name -Base $base -Archive $remote -Cmd ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('$enc')))\"" 2>&1 \
   | grep -v -e 'post-quantum' -e 'server may need to be upgraded' -e 'pq.html' -e 'store now, decrypt later'
