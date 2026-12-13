@@ -1,0 +1,33 @@
+<!doctype html>
+<html><head><title>anim</title><style>
+body { margin: 0; background: #fff }
+div { position: absolute; left: 0; width: 100px; height: 40px }
+/* CSS animation, linear, transform + opacity (paint only) */
+#a { top: 0; background: #f00; animation: slide 2000ms linear forwards }
+@keyframes slide { from { opacity: 0; transform: translateX(0) } to { opacity: 1; transform: translateX(200px) } }
+/* three iterations */
+#i { top: 50px; background: #0a0; animation: blink 300ms linear 3 }
+@keyframes blink { 50% { opacity: 0.5 } }
+/* transition */
+#t { top: 100px; background: #00f; transition: opacity 1000ms linear }
+#t.off { opacity: 0 }
+/* WAAPI target */
+#w { top: 150px; background: #000 }
+/* started by a class change, checked across hibernation */
+#h { top: 200px; background: #f0f; opacity: 0 }
+#h.go { animation: show 2000ms linear forwards }
+@keyframes show { from { opacity: 0 } to { opacity: 1 } }
+/* layout-affecting animation (width) */
+#l { top: 250px; background: #888; width: 10px }
+#l.go { animation: grow 1000ms linear forwards }
+@keyframes grow { to { width: 210px } }
+#r { top: 300px; background: #f00 }
+@media (prefers-reduced-motion: reduce) { #r { background: #0f0 } }
+</style></head><body>
+<div id="a"></div><div id="i"></div><div id="t"></div><div id="w"></div><div id="h"></div><div id="l"></div><div id="r"></div>
+<script>
+window.__ev = [];
+for (const t of ['animationstart', 'animationiteration', 'animationend', 'animationcancel', 'transitionrun', 'transitionstart', 'transitionend', 'transitioncancel'])
+  document.addEventListener(t, (e) => __ev.push(e.type + ':' + e.target.id + ':' + (e.animationName || e.propertyName) + ':' + e.elapsedTime));
+</script>
+</body></html>
