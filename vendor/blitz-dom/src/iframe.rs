@@ -155,6 +155,42 @@ impl BaseDocument {
         self.start_iframe_load(node_id, url);
     }
 
+    /// sarko patch: give an iframe without a document an initial about:blank one (what
+    /// `contentWindow` sees while its `src` loads, or for good without `src`), keeping any
+    /// load in flight: its response replaces this document when it arrives.
+    pub fn sarko_blank_iframe(&mut self, node_id: NodeId) {
+        if self.subdoc(node_id).is_some() {
+            return;
+        }
+        let is_iframe = self
+            .get_node(node_id)
+            .filter(|n| n.flags.is_in_document())
+            .and_then(|n| n.element_data())
+            .is_some_and(|el| el.name.local == local_name!("iframe"));
+        if !is_iframe || self.subdocument_depth >= MAX_SUBDOCUMENT_DEPTH {
+            return;
+        }
+        let signal = match self.iframe_loads.get(&node_id) {
+            Some(load) => load.abort_controller.signal.clone(),
+            None => self.new_iframe_generation(node_id, None),
+        };
+        let base_url = Some(self.url.to_string());
+        self.attach_iframe_document(node_id, "", base_url, signal);
+    }
+
+    /// sarko patch: navigate an iframe (script-initiated: `location` in the frame, a named
+    /// target, `history.back()` in the frame).
+    pub fn sarko_navigate_iframe(&mut self, node_id: NodeId, url: Url) {
+        if url.scheme() == "about" {
+            // about:blank and friends: an empty document inheriting this one's base URL.
+            let signal = self.new_iframe_generation(node_id, None);
+            let base_url = Some(self.url.to_string());
+            self.attach_iframe_document(node_id, "", base_url, signal);
+            return;
+        }
+        self.navigate_iframe(node_id, url);
+    }
+
     /// Apply fetched iframe HTML, discarding stale responses (the iframe may
     /// have been removed or re-navigated since the request was issued).
     pub(crate) fn apply_iframe_html(

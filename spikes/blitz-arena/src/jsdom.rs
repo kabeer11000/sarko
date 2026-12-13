@@ -90,6 +90,10 @@ impl JsState {
     pub fn progress(&self) -> (usize, usize, usize, usize) {
         (self.next_script, self.scripts.len(), self.fetches.len(), self.imports.len())
     }
+    /// Every script so far ran and the load events fired.
+    pub fn loaded(&self) -> bool {
+        self.loaded
+    }
     /// Scripts still to run or fetches in flight: the tab must not hibernate yet.
     pub fn busy(&self) -> bool {
         self.next_script < self.scripts.len() || !self.fetches.is_empty() || !self.imports.is_empty()
@@ -145,7 +149,8 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
     if r.js.ctx == 0 {
         install_host();
         let slot = crate::arena::slot_of(p as usize).expect("roots live in arenas");
-        let ctx = js::new_context(slot, p as *mut c_void);
+        // iframes (src/frames): a frame gets a realm on its tab's runtime.
+        let ctx = if crate::frames::is_frame(p) { crate::frames::new_realm(p) } else { js::new_context(slot, p as *mut c_void) };
         if ctx.is_null() {
             return ctx;
         }
@@ -159,6 +164,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, include_str!("media.js"), "sarko:media");
         crate::web::install(ctx); // web stream (src/web): storage, canvas, sockets, workers
         crate::forms::install(ctx); // forms stream (src/forms): forms, files, history, location
+        crate::frames::install(ctx); // iframes (src/frames): parent/top/frames, contentWindow, postMessage
         // Embedding hook (src/embed/hooks.rs): IPC bridge + preload, before page scripts. No-op outside sarko-host.
         crate::embed::hooks::context_created(p, ctx);
     }
@@ -1414,7 +1420,9 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         }
         200..=299 => crate::media::native(p, op, a),
         300..=399 => crate::web::native(p, op, a),
-        400..=499 => crate::forms::native(p, op, a),
+        // iframes: a frame's navigation/history/popup ops act on the frame (src/frames).
+        400..=499 => crate::frames::forms_op(p, op, a).unwrap_or_else(|| crate::forms::native(p, op, a)),
+        700..=799 => crate::frames::native(p, op, a),
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }

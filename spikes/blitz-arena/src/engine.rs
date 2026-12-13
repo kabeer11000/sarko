@@ -60,6 +60,8 @@ pub struct Root {
     pub statics_fp: usize,
     /// JavaScript state (QuickJS context and its heap live in this arena too).
     pub js: crate::jsdom::JsState,
+    /// iframes (src/frames): this document's place in the tab's frame tree.
+    pub frame: crate::frames::Link,
 }
 
 pub enum State {
@@ -359,12 +361,13 @@ impl App {
                 viewport: Some(Viewport::new(vw, vh, 1.0, ColorScheme::Light)),
                 base_url: base,
                 net_provider: Some(Arc::new(TabNet(tab_id))),
-                html_parser_provider: Some(Arc::new(blitz_html::HtmlProvider)),
+                // iframes (src/frames): sub-documents become frames with their own JS realm.
+                html_parser_provider: Some(Arc::new(crate::frames::Provider)),
                 font_ctx: Some(common::pack_font_ctx(files)),
                 ..Default::default()
             };
             let doc = HtmlDocument::from_html(&html, config);
-            let root = Box::new(Root { doc, scroll: 0.0, statics_fp: fp, js: Default::default() });
+            let root = Box::new(Root { doc, scroll: 0.0, statics_fp: fp, js: Default::default(), frame: Default::default() });
             arena.set_root(Box::into_raw(root) as usize);
         });
         let parse = t_parse.elapsed();
@@ -423,13 +426,14 @@ impl App {
     /// Hibernate tab `i`. Refused while it still waits for network responses (their
     /// handlers could not survive a revive in another process).
     pub fn sleep(&mut self, i: usize) -> Result<(f64, usize), String> {
-        if self.tabs[i].pending > 0 || self.tabs[i].doc_req.is_some() || self.tabs[i].root().is_some_and(|r| r.js.busy()) {
+        if self.tabs[i].pending > 0 || self.tabs[i].doc_req.is_some() || self.tabs[i].root().is_some_and(|r| r.js.busy() || crate::frames::busy(r)) {
             return Err("tab is still loading".into());
         }
         self.tabs[i].load.abandon(); // a snapshot never holds a gate or a previous page
         if let (Some(a), Some(r)) = (self.tabs[i].arena(), self.tabs[i].root()) {
             let p = r as *mut Root;
             a.enter(|| crate::jsdom::on_freeze(p));
+            a.enter(|| crate::frames::on_freeze(p)); // iframes: freeze every frame's realm
             a.enter(|| crate::web::on_freeze(p)); // web stream: close sockets, finish canvases
         }
         let state = std::mem::replace(&mut self.tabs[i].state, State::Blank);
@@ -473,6 +477,7 @@ impl App {
         restore_counters(&a);
         let p = a.root() as *mut Root;
         a.enter(|| crate::jsdom::on_revive(p));
+        a.enter(|| crate::frames::on_revive(p)); // iframes: every frame's realm
         a.enter(|| crate::web::on_revive(p)); // web stream: reopen streams, revive workers
         self.tabs[i].state = State::Live(a);
         self.tabs[i].note = format!("revived in {ms:.2} ms");
@@ -657,6 +662,10 @@ impl App {
             done.extend(t.load.ready.drain(..).map(|(req, res)| (t.id, req, res)));
         }
         for (tab_id, req, res) in done {
+            // iframes (src/frames): scripts and fetch() of frame documents.
+            if crate::frames::response(self, tab_id, req, &res) {
+                continue;
+            }
             let Some(i) = self.tabs.iter().position(|t| t.id == tab_id) else { continue };
             if let Some((_, k)) = self.script_reqs.remove(&req) {
                 if let (Some(a), Some(r)) = (self.tabs[i].arena(), self.tabs[i].root()) {
@@ -769,6 +778,7 @@ impl App {
             self.load_from(i, url, true, Some(from));
         }
         crate::forms::tick(self); // forms stream: page navigations, history, file dialogs, auth, downloads
+        crate::frames::tick(self); // iframes: frame scripts, timers, messages, loads, navigations
     }
 
     /// Click at window coordinates: JS listeners first, then the default action (links).

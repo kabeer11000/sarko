@@ -1531,6 +1531,11 @@ impl<'doc> DocumentMutator<'doc> {
             tracing::warn!("Not loading iframe: could not resolve url {raw_src}");
             return;
         };
+        // sarko patch: about:blank is an empty document, not a network load.
+        if url.scheme() == "about" {
+            self.doc.sarko_navigate_iframe(target_id, url);
+            return;
+        }
         self.doc.start_iframe_load(target_id, url);
     }
 

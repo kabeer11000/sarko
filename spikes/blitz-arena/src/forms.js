@@ -539,7 +539,7 @@ function anchor(a, ev) {
   if (target && !['_self', '_top', '_parent'].includes(target)) {
     ev.preventDefault();
     const rel = (attr(a, 'rel') || '').toLowerCase();
-    window.open(url, '_blank', /noopener|noreferrer/.test(rel) ? 'noopener' : '');
+    window.open(url, target, /noopener|noreferrer/.test(rel) ? 'noopener' : ''); // iframes: a frame name targets that frame
     return;
   }
   const strip = (u) => u.replace(/#.*$/, '');

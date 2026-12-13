@@ -304,6 +304,13 @@ fn ensure_shim(r: &Root) {
     }
 }
 
+/// iframes (src/frames.rs): a UI event Blitz forwarded into a frame's document runs through
+/// that document's own driver, mirrored to the frame's JS realm.
+pub(crate) fn frame_event(p: *mut Root, ev: UiEvent) {
+    ensure_shim(rt(p));
+    EventDriver::new(&mut rt(p).doc, Bridge(p)).handle_ui_event(ev);
+}
+
 /// Mirrors every DOM event the driver dispatches to page JS.
 struct Bridge(*mut Root);
 
