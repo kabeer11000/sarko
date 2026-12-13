@@ -112,6 +112,9 @@ Run `scripts/check.sh` (or the individual commands it lists). Minimum:
 - Type errors: `cargo check` (seconds), not a full build. Build only to run something.
 - Functional tests: `--profile fast` (incremental, binaries in `<target>/fast/`).
   Benchmark numbers: `--release` only (incremental builds skew performance).
+- Run builds and tests in the foreground (timeouts up to 10 minutes; rerun to continue, the
+  incremental state is kept). Do not start a build in the background and wait for a
+  notification: background notifications do not reliably wake agents, which then sit idle.
 - Cleanup: when a stream's agent has finished and its work is committed, the lead deletes
   `target-agents/<stream>` (and spike `target/` folders nothing else needs). Agents do not
   delete shared folders themselves.
