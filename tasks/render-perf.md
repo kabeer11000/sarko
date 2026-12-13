@@ -68,10 +68,40 @@ an older CPU. Related: tasks/gpu-render.md (Renderer), tasks/render-memory.md, t
    animations elsewhere on the page, chrome updates on the GPU path, a static glass header
    while nothing scrolls under it). Scrolling under a fixed glass header changes its backdrop
    every frame, so there it is a miss (item 4 is what helps there).
-6. **Bench split (code health).** bench.rs was over 800 lines; the memory / idle-CPU suites
+6. **Blur on several threads (effects.rs `blur_lines`).** Rows (and then columns, as rows of the
+   transposed image) are independent: images over 32K pixels are blurred on up to 4 scoped
+   threads (`std::thread::scope`, spawned per pass, finished before returning; workers allocate
+   only scratch lines on the system heap). The command hash (item 5) hashes numbers by their
+   bits instead of formatting them (`Debug` of glyph runs cost milliseconds per text region).
+7. **Bench split (code health).** bench.rs was over 800 lines; the memory / idle-CPU suites
    moved to `bench_parts/memory.rs`, the load suite to `bench_parts/load.rs`, the new render
    suite is `bench_parts/render.rs`. No behaviour change.
 
 ## Numbers
 
 ## Open / upgrade paths
+
+- **Backdrop blur on scroll is still the dominant cost** where a page has a fixed glass header
+  (panes): the backdrop changes every scroll frame, so the cache misses and each backdrop layer
+  re-rasters its region on the CPU and blurs it. Next steps, in order of value:
+  1. GPU blur: render the backdrop region with vello into a texture and blur with a compute or
+     two-pass render shader (needs a mid-frame pass split in render.rs; vello 0.12 has no
+     filters). Would remove both the CPU raster and the blur.
+  2. Clip each backdrop layer to where its `mask-image` is non-transparent (panes' five layers
+     are visible in the top 28-100 % of the 110 px band only).
+  3. Share one backdrop raster between sibling backdrop layers whose backdrops are the same
+     content (panes' haze layers draw nothing themselves).
+- **CPU path scrolling** re-rasters the whole viewport every frame (cards: ~20 ms). A scroll
+  blit (shift the retained pixels, paint the exposed strip) needs "only the scroll changed"
+  and "no fixed/sticky content" signals from the engine; not done.
+- **GPU path** rebuilds the vello scene every frame (scene encode ~0.3-0.8 ms on the fixtures,
+  so not a bottleneck on the GTX 1070). Caching per-stacking-context scene fragments would need
+  the same invalidation signals.
+- **Images**: decoded once at load (blitz-dom net.rs), mirrored once outside the arena (Mirror,
+  kept 300 frames), uploaded once to vello's persistent atlas; vello_cpu keeps its own cache.
+  Nothing is decoded per frame. Scaling is done by the samplers per frame (no pre-scaled copies);
+  SVG images are re-tessellated per frame (anyrender_svg), a raster cache keyed by size would
+  help SVG-icon-heavy pages.
+- `engine::App::scroll_by` clamps with the root element's height, which is the viewport height
+  on pages with `html { height: 100% }` (Wikipedia: 800 px), so keyboard scrolling cannot move
+  them; wheel scrolling (blitz's own scroll chain) works. Owner: input/engine stream.
