@@ -5,6 +5,27 @@ instant hibernation", by area. P0 = blocks common sites or the core promise, P1 
 P2 = polish/later. Status: [run] agent working now, [todo], [done]. Stream notes live in the
 linked task files; this file is the index.
 
+## Definition of "decent engine" (the target we keep working toward)
+Measured with the bench + corpus, not by feel:
+1. Top-30 site corpus (news, docs, shopping, social read-only, search, video): page content
+   readable and laid out close to Edge on >= 80% of sites, no crashes, no blank pages.
+2. Logins work on standard form-based sites (cookies, POST, redirects, history).
+3. YouTube: home feed and a watch page render; video plays (H.264 via MSE).
+4. JS: a JIT engine (SpiderMonkey or V8) behind the native-op interface; Octane >= 10x QuickJS.
+5. First paint without restyle flash; cold first paint on the corpus within 1.5x of Edge.
+6. Hibernation: every corpus site revives cross-process pixel-identical; revive < 5 ms for
+   typical tabs on SSD; sleeping tabs cost 0 RAM (process per tab).
+7. Embedding: Panes can host sarko tabs through the protocol with adblock, sessions, proxy.
+
+## Waves
+- Wave 1 (done): arena + snapshot v3, Blitz in arenas, QuickJS DOM, GPU renderer, embedding v2,
+  bench, V8 and SpiderMonkey spikes.
+- Wave 2 (running): web components, interaction, media, platform APIs, process per tab, renderer
+  memory, networking, CSS effects, first-load, forms/navigation, engine benchmark (S3.2c).
+- Wave 3 (next): JIT engine integration (winner of S3.2c), YouTube end to end, iframes and
+  reCAPTCHA, site corpus sweep with fixes, accessibility tree, IME, DevTools-lite, Panes branch.
+- Wave 4: long tail (WebGL, clipboard/permissions UI, printing), polish, heavy testing.
+
 ## Core: hibernation, memory, process model
 - [done] Snapshot format v3 (skip uncommitted/zero/free, protections, exec) -- snapshot-format.md
 - [run] P0 Process per tab + sandbox: content process owns one arena; hibernate = write + exit
@@ -32,7 +53,7 @@ linked task files; this file is the index.
 ## DOM, CSS, layout (Blitz gaps from layout-triage.md)
 - [todo] P1 Input placeholders, select text, CSS mask icons, text-overflow: ellipsis, inline
   element borders/padding, floats around images, position: sticky, multi-column
-- [todo] P1 CSS effects in the renderer: backdrop-filter (blur), filter (drop-shadow, blur),
+- [run] P1 CSS effects in the renderer: backdrop-filter (blur), filter (drop-shadow, blur),
   mask-image (linear/radial gradients), mix-blend-mode. Seen on panes.kabeers.network header.
 - [todo] P1 CSS transitions/animations driving repaint (Stylo supports them; drive frames)
 - [todo] P1 SVG rendering completeness (inline SVG icons are everywhere)
@@ -51,14 +72,15 @@ linked task files; this file is the index.
   iframes -- web-apis.md
 - [run] P0 Video/audio, Media Source Extensions -- media.md
 - [todo] P1 WebGL/WebGPU (context lost/restored on hibernate), OffscreenCanvas
-- [todo] P1 Clipboard API, Notifications, Geolocation, Permissions (embedder decides),
-  File input + File/Blob/FileReader, FormData + form POST, history.pushState navigation
+- [run] P0 Forms + navigation: form POST, FormData, file input, redirects, history,
+  window.open, HTTP auth -- forms.md
+- [todo] P1 Clipboard API, Notifications, Geolocation, Permissions (embedder decides)
 - [todo] P2 Service workers / Cache API, WebRTC, Web Audio API, Gamepad, WebUSB (likely never)
 
 ## Networking
-- [todo] P0 HTTP cache per profile (disk, Cache-Control/ETag), connection reuse, HTTP/2
+- [run] P0 HTTP cache per profile (disk, Cache-Control/ETag), connection reuse, HTTP/2
   (and HTTP/3 later), brotli/zstd decoding
-- [todo] P0 Bot walls: Google/NYT/NPR block us (TLS + header fingerprint). Investigate
+- [run] P0 Bot walls: Google/NYT/NPR block us (TLS + header fingerprint). Investigate
   browser-like TLS fingerprint (rustls config / BoringSSL), header order, client hints;
   never spoof another browser's identity beyond a generic Chromium-compatible UA
 - [todo] P1 Referrer policy, CORS for fetch/XHR, mixed content, HSTS, certificate errors UI
@@ -78,6 +100,7 @@ linked task files; this file is the index.
 - [run] P1 Renderer baseline memory (~635 MB GPU at first paint per bench) and startup time --
   render-memory.md
 - [todo] P1 Damage tracking / partial repaint, layer caching for scrolling, 120 Hz
+- [run] P0 First paint without restyle flash; first-load pipeline speed -- first-load.md
 - [todo] P1 Per-frame budget instrumentation (style/layout/paint/composite timings in bench)
 - [todo] P2 Multi-threaded style (Stylo parallel traversal) once the statics story allows it
 
