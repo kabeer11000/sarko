@@ -1,0 +1,361 @@
+//! Browser chrome of the test browser: tab strip, toolbar, info bar, popups (menus, find bar,
+//! tooltips) and the diagnostics panel. Design and status: tasks/chrome-ui.md.
+//!
+//! The chrome is HTML built from `Shell` state (html.rs, panel.rs) and laid out by Blitz in the
+//! chrome arena (slot 1). That arena is reset on every rebuild and never hibernated; its root
+//! is a `Docs` (the bar plus one document per popup). Everything else (UI state, favicon cache,
+//! console log) lives on the system heap. Rebuilds happen only when `App::chrome_dirty` is set:
+//! a state change, a hover change, the spinner while a tab loads, the open panel twice a
+//! second. With nothing loading and the panel closed, the chrome costs nothing per frame.
+//!
+//! Sizes are CSS px; `App::ui_scale` converts to window pixels (DPI, owned by the text stream).
+
+pub mod commands;
+pub mod favicon;
+pub mod find;
+mod html;
+pub mod panel;
+pub mod selftest;
+pub mod win;
+
+use crate::arena::Arena;
+use crate::common;
+use crate::engine::{App, CHROME_H, State, outside_copy};
+use blitz_dom::{DocumentConfig, local_name};
+use blitz_html::HtmlDocument;
+use blitz_traits::shell::{ColorScheme, Viewport};
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Instant;
+
+/// Diagnostics panel height (CSS px), taken from the bottom of the content area.
+pub const PANEL_H: f32 = 250.0;
+/// Page scrollbar width (CSS px), drawn over the right edge of the content.
+pub const SCROLLBAR_W: f32 = 12.0;
+pub const ZOOMS: [f32; 13] = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 2.0, 3.0];
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum MenuKind {
+    /// Right click on tab i.
+    Tab(usize),
+    /// Right click on the empty tab strip.
+    Strip,
+    /// The toolbar's "..." button.
+    Main,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Menu {
+    pub kind: MenuKind,
+    pub x: f32,
+    pub y: f32,
+}
+
+/// A tab press that may turn into a drag (reorder).
+#[derive(Clone, Copy, Debug)]
+pub struct Drag {
+    pub tab: usize,
+    pub x0: f32,
+    pub moved: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct HibStat {
+    pub sleep_ms: f64,
+    pub bytes: usize,
+    pub wake_ms: Option<f64>,
+}
+
+#[derive(Default)]
+pub struct Shell {
+    /// Dark theme (follows the Windows app theme at startup; toggled from the menu).
+    pub dark: bool,
+    /// Id of the chrome element under the pointer (hover style, tooltips).
+    pub hover: Option<String>,
+    pub hover_since: Option<Instant>,
+    pub menu: Option<Menu>,
+    pub panel: bool,
+    pub find: Option<find::Find>,
+    /// Closed tabs (history, index) for Ctrl+Shift+T, newest last.
+    pub closed: Vec<(Vec<String>, usize)>,
+    /// Page zoom per tab id (absent: 100%).
+    pub zoom: HashMap<u64, f32>,
+    /// First tab shown when the strip overflows.
+    pub tab_scroll: usize,
+    pub drag: Option<Drag>,
+    /// Page scrollbar thumb drag: (pointer y, scroll) at the press.
+    pub sb_drag: Option<(f32, f64)>,
+    /// Tooltip (tab index) once the pointer rested on a tab.
+    pub tip: Option<usize>,
+    /// Address bar: caret (chars) and whether the whole text is selected.
+    pub caret: usize,
+    pub select_all: bool,
+    /// Last hibernate/revive per tab id (diagnostics panel).
+    pub hib: HashMap<u64, HibStat>,
+    pub icons: favicon::Icons,
+    pub stats: panel::Stats,
+    /// Spinner frame while any tab loads.
+    pub spin: u32,
+    last_spin: Option<Instant>,
+    panel_at: Option<Instant>,
+    /// Window title last set (set only on change).
+    pub title: String,
+}
+
+/// Root of the chrome arena: the bar and the popups, each with its region (CSS px).
+pub struct Docs {
+    pub bar: HtmlDocument,
+    pub layers: Vec<((f32, f32, f32, f32), HtmlDocument)>,
+}
+
+impl Shell {
+    pub fn note_sleep(&mut self, tab: u64, ms: f64, bytes: usize) {
+        self.hib.insert(tab, HibStat { sleep_ms: ms, bytes, wake_ms: None });
+    }
+
+    pub fn note_wake(&mut self, tab: u64, ms: f64) {
+        self.hib.entry(tab).or_default().wake_ms = Some(ms);
+    }
+
+    /// Window pixels the diagnostics panel takes from the content area.
+    pub fn panel_px(&self, scale: f32) -> usize {
+        if self.panel { (PANEL_H * scale).round() as usize } else { 0 }
+    }
+}
+
+pub fn is_loading(t: &crate::engine::Tab) -> bool {
+    t.doc_req.is_some() || t.pending > 0
+}
+
+impl App {
+    /// Window pixels per CSS px of the chrome. ponytail: 1.0 until the text stream's DPI
+    /// `scale` lands; then return it here (tasks/chrome-ui.md, "DPI").
+    pub fn ui_scale(&self) -> f32 {
+        1.0
+    }
+
+    /// Zoom of the active tab's page.
+    pub fn zoom(&self) -> f32 {
+        self.tabs.get(self.active).and_then(|t| self.shell.zoom.get(&t.id)).copied().unwrap_or(1.0)
+    }
+
+    /// Viewport for tab `i`'s document: content size, DPI scale, the tab's zoom.
+    pub fn page_viewport(&self, i: usize) -> Viewport {
+        let (vw, vh) = self.view();
+        let mut vp = Viewport::new(vw, vh, self.ui_scale(), ColorScheme::Light);
+        vp.zoom = self.tabs.get(i).and_then(|t| self.shell.zoom.get(&t.id)).copied().unwrap_or(1.0);
+        vp
+    }
+
+    /// Per-frame chrome upkeep: spinner, tooltip delay, favicons, panel refresh. Sets
+    /// `chrome_dirty` only when something visible changed.
+    pub fn chrome_tick(&mut self) {
+        let now = Instant::now();
+        if self.tabs.iter().any(is_loading) {
+            if self.shell.last_spin.is_none_or(|t| now.duration_since(t).as_millis() >= 80) {
+                self.shell.last_spin = Some(now);
+                self.shell.spin = self.shell.spin.wrapping_add(1);
+                self.chrome_dirty = true;
+            }
+        } else {
+            self.shell.last_spin = None;
+        }
+        // Tab tooltip after the pointer rests 600 ms on a tab.
+        let want = self.shell.hover.as_deref().and_then(tab_of).filter(|_| self.shell.drag.is_none() && self.shell.menu.is_none());
+        let want = want.filter(|_| self.shell.hover_since.is_some_and(|t| now.duration_since(t).as_millis() >= 600));
+        if want != self.shell.tip {
+            self.shell.tip = want;
+            self.chrome_dirty = true;
+        }
+        if self.shell.panel && self.shell.panel_at.is_none_or(|t| now.duration_since(t).as_millis() >= 500) {
+            self.shell.panel_at = Some(now);
+            self.chrome_dirty = true;
+        }
+        if favicon::tick(self) {
+            self.chrome_dirty = true;
+        }
+        if panel::console_changed() && self.shell.panel {
+            self.chrome_dirty = true;
+        }
+    }
+
+    /// Rebuild the chrome documents in the chrome arena (call when `chrome_dirty`).
+    pub fn render_chrome(&mut self) {
+        let s = self.ui_scale();
+        let (wc, hc) = (self.w as f32 / s, self.h as f32 / s);
+        let bar_html = html::bar(self, wc);
+        let mut layers: Vec<((f32, f32, f32, f32), String)> = Vec::new();
+        if self.shell.panel {
+            layers.push(((0.0, hc - PANEL_H, wc, PANEL_H), panel::html(self, wc)));
+        }
+        if let Some(f) = &self.shell.find {
+            let fw = 400f32.min(wc - 16.0);
+            layers.push(((wc - fw - 16.0, CHROME_H as f32, fw, 46.0), html::find_bar(self, f)));
+        }
+        if let Some(i) = self.shell.tip.filter(|&i| i < self.tabs.len()) {
+            let (x, _) = html::tab_x(self, wc, i);
+            layers.push(((x.min(wc - 368.0).max(0.0), 38.0, 360.0, 62.0), html::tooltip(self, i)));
+        }
+        if let Some(m) = self.shell.menu {
+            let (items, h) = html::menu(self, m.kind);
+            let x = m.x.min(wc - 270.0).max(0.0);
+            layers.push(((x, m.y.min(hc - h).max(0.0), 264.0, h), items));
+        }
+        let t0 = Instant::now();
+        let chrome = self.chrome.take().expect("chrome arena").reset().expect("chrome arena");
+        let files = &self.files;
+        let icons = &self.shell.icons;
+        let w = self.w;
+        let gpu = self.renderer.is_some();
+        let out = &mut self.chrome_buf;
+        out.resize(w * CHROME_H, 0);
+        favicon::serve(icons, || {
+            chrome.enter(|| {
+                let build = |html: &str, wc: f32, hc: f32| {
+                    let config = DocumentConfig {
+                        viewport: Some(Viewport::new((wc * s).round() as u32, (hc * s).round() as u32, s, ColorScheme::Light)),
+                        font_ctx: Some(common::pack_font_ctx(files)),
+                        net_provider: Some(Arc::new(favicon::ChromeNet)),
+                        ..Default::default()
+                    };
+                    let mut doc = HtmlDocument::from_html(html, config);
+                    doc.handle_messages();
+                    doc.resolve_at_time_origin();
+                    doc
+                };
+                let mut bar = build(&bar_html, wc, CHROME_H as f32);
+                if !gpu {
+                    // Legacy path (no Renderer): raster here, the shell copies chrome_buf.
+                    use anyrender::render_to_buffer;
+                    use anyrender_vello_cpu::VelloCpuImageRenderer;
+                    let rgba = render_to_buffer::<VelloCpuImageRenderer, _>(|sc| blitz_paint::paint_scene(sc, &mut bar, 1.0, w as u32, CHROME_H as u32, 0, 0), w as u32, CHROME_H as u32);
+                    for (px, c) in out.iter_mut().zip(rgba.chunks_exact(4)) {
+                        *px = crate::engine::blend_white(c);
+                    }
+                }
+                let layers = layers.iter().map(|(r, h)| (*r, build(h, r.2, r.3))).collect();
+                chrome.set_root(Box::into_raw(Box::new(Docs { bar, layers })) as usize);
+            })
+        });
+        self.shell.stats.chrome_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        self.chrome = Some(chrome);
+        self.chrome_dirty = false;
+    }
+
+    fn docs(&self) -> Option<(&Arena, &mut Docs)> {
+        let chrome = self.chrome.as_ref()?;
+        // SAFETY: the root is the `Docs` render_chrome boxed in this arena; it lives until the
+        // next reset, which only render_chrome does (it takes the arena out of `self` first).
+        (chrome.root() != 0).then(|| (chrome, unsafe { &mut *(chrome.root() as *mut Docs) }))
+    }
+
+    /// Paint the (already built) chrome documents through the renderer, after the content.
+    pub fn paint_chrome(&mut self) {
+        let s = self.ui_scale();
+        let px = |v: f32| (v * s).round() as u32;
+        let Some(chrome) = self.chrome.as_ref() else { return };
+        if chrome.root() == 0 || self.renderer.is_none() {
+            return;
+        }
+        // SAFETY: see `docs`.
+        let docs = unsafe { &mut *(chrome.root() as *mut Docs) };
+        let r = self.renderer.as_mut().unwrap();
+        r.paint_document(chrome, &mut docs.bar, (0, 0, self.w as u32, px(CHROME_H as f32)));
+        for ((x, y, w, h), doc) in docs.layers.iter_mut() {
+            r.paint_document(chrome, doc, (px(*x), px(*y), px(*w), px(*h)));
+        }
+    }
+
+    /// The id attribute of the chrome element at window pixel (x, y), popups first.
+    pub fn chrome_hit(&self, x: f32, y: f32) -> Option<String> {
+        let s = self.ui_scale();
+        let (x, y) = (x / s, y / s);
+        let (chrome, docs) = self.docs()?;
+        let doc = docs
+            .layers
+            .iter()
+            .rev()
+            .find(|((lx, ly, lw, lh), _)| x >= *lx && x < lx + lw && y >= *ly && y < ly + lh)
+            .map(|((lx, ly, ..), d)| (d, x - lx, y - ly))
+            .or_else(|| (y < CHROME_H as f32).then_some((&docs.bar, x, y)));
+        let (doc, x, y) = doc?;
+        chrome.enter(|| {
+            let mut n = doc.element_from_point(x, y)?;
+            loop {
+                let node = doc.get_node(n)?;
+                if let Some(id) = node.attr(local_name!("id")) {
+                    return Some(outside_copy(id));
+                }
+                n = node.parent?;
+            }
+        })
+    }
+
+    /// True when window pixel (x, y) is chrome (bar, panel or a popup), not page.
+    pub fn over_chrome(&self, x: f32, y: f32) -> bool {
+        let s = self.ui_scale();
+        let (xc, yc) = (x / s, y / s);
+        if yc < CHROME_H as f32 || y >= (CHROME_H + self.view().1 as usize) as f32 {
+            return true;
+        }
+        self.docs().is_some_and(|(_, d)| d.layers.iter().any(|((lx, ly, lw, lh), _)| xc >= *lx && xc < lx + lw && yc >= *ly && yc < ly + lh))
+    }
+
+    pub fn status_line(&self) -> String {
+        if !self.status.is_empty() {
+            return self.status.clone();
+        }
+        let tab = &self.tabs[self.active];
+        let mut parts = Vec::new();
+        match &tab.state {
+            State::Live(a) => parts.push(format!("live in slot {}, arena {}", a.slot(), crate::engine::mb(a.used()))),
+            State::Asleep(h) => parts.push(format!("hibernated (slot {})", h.slot())),
+            State::Blank => parts.push("loading".into()),
+        }
+        if tab.pending > 0 {
+            parts.push(format!("{} resources loading", tab.pending));
+        }
+        let asleep = self.tabs.iter().filter(|t| matches!(t.state, State::Asleep(_))).count();
+        parts.push(format!("{} tabs, {asleep} hibernated", self.tabs.len()));
+        if !tab.note.is_empty() {
+            parts.push(tab.note.clone());
+        }
+        parts.join("  \u{b7}  ")
+    }
+
+    /// Page scrollbar of the active tab in window pixels: (track x, track y, track h, thumb y,
+    /// thumb h, max scroll in CSS px). None when the page fits.
+    pub fn scrollbar(&self) -> Option<(f32, f32, f32, f32, f32, f64)> {
+        let root = self.tabs.get(self.active)?.root()?;
+        let height = root.doc.try_root_element().map_or(0.0, |r| r.final_layout().size.height as f64);
+        let vp = root.doc.viewport();
+        let (_, vh_css) = vp.logical_size();
+        let max = height - vh_css as f64;
+        if max <= 1.0 {
+            return None;
+        }
+        let (track_y, track_h) = (CHROME_H as f32, self.view().1 as f32);
+        let thumb_h = (track_h * vh_css / height as f32).max(24.0).min(track_h);
+        let thumb_y = track_y + (track_h - thumb_h) * (root.scroll / max).clamp(0.0, 1.0) as f32;
+        let w = SCROLLBAR_W * self.ui_scale();
+        Some((self.w as f32 - w, track_y, track_h, thumb_y, thumb_h, max))
+    }
+
+    /// Draw the page scrollbar over the content (after render_content).
+    pub fn paint_scrollbar(&mut self) {
+        let Some((x, _, _, ty, th, _)) = self.scrollbar() else { return };
+        let s = self.ui_scale();
+        let hot = self.shell.sb_drag.is_some();
+        let colour = if hot { 0x7d828a } else { 0xb4b8be };
+        let Some(r) = self.renderer.as_mut() else { return };
+        let inset = (3.0 * s).round() as u32;
+        let w = (SCROLLBAR_W * s).round() as u32;
+        r.fill((x as u32 + inset, ty as u32 + 2, w - 2 * inset, (th as u32).saturating_sub(4)), colour);
+    }
+}
+
+/// Tab index of a tab-strip element id ("tab-3", "tab-3-t", "close-3", "icon-3").
+pub fn tab_of(id: &str) -> Option<usize> {
+    let rest = id.strip_prefix("tab-").or_else(|| id.strip_prefix("close-")).or_else(|| id.strip_prefix("icon-"))?;
+    rest.trim_end_matches("-t").parse().ok()
+}
