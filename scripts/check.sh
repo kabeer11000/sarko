@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# All verification gates for sarko. Usage: scripts/check.sh [--quick-bench]
+# Exits non-zero on the first failing gate. Uses a scratch data folder under .verify/.
+set -u
+cd "$(dirname "$0")/.."
+fail() { echo "FAIL: $*"; exit 1; }
+ok() { echo "ok:   $*"; }
+
+scratch=".verify/check"
+rm -rf "$scratch" && mkdir -p "$scratch"
+export SARKO_DATA="$(cygpath -w "$PWD/$scratch" 2>/dev/null || echo "$PWD/$scratch")"
+
+cargo test -p sarko 2>&1 | tail -3 | grep -q "test result: ok" || fail "cargo test -p sarko"
+ok "cargo test -p sarko"
+
+cargo build -p blitz-arena --release --bin browser --bin sarko-host --bin bench >/dev/null 2>&1
+# browser.exe may be locked by a running instance; the fresh binaries are in deps/.
+pick() { ls -t target/release/deps/$1-*.exe 2>/dev/null | head -1; }
+browser=$(pick browser); host=$(pick sarko_host); bench=$(pick bench)
+[ -n "$browser" ] || fail "browser build"
+
+out=$("$browser" --selftest 2>&1)
+echo "$out" | grep -q "tab 0 pixels identical to parent: true" || fail "browser --selftest (tab 0 cross-process)"
+echo "$out" | grep -q "tab 2 pixels identical to parent: true" || fail "browser --selftest (tab 2 cross-process)"
+ok "browser --selftest"
+
+n=$("$browser" --selftest --jstest 2>&1 | grep -c "PASS")
+[ "$n" -ge 12 ] || fail "browser --jstest ($n/12)"
+ok "browser --jstest ($n/12)"
+
+if [ -n "$host" ]; then
+  "$host" --selftest >/dev/null 2>&1 || fail "sarko-host --selftest"
+  ok "sarko-host --selftest"
+fi
+
+if [ "${1:-}" = "--quick-bench" ] && [ -n "$bench" ]; then
+  "$bench" --quick || fail "bench --quick"
+  ok "bench --quick (compare with the previous report: bench --compare <old.json>)"
+fi
+echo "all gates passed"

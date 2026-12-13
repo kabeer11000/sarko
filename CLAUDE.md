@@ -1,0 +1,121 @@
+# CLAUDE.md -- instructions for AI agents working on sarko
+
+sarko is a browser engine whose defining feature is **instant tab hibernation**: each tab's
+entire state lives in one fixed-address memory arena that is written to disk and revived by
+memory-mapping it back, possibly in a different process, in well under a millisecond.
+Secondary goals: low memory, low CPU. Everything else is negotiable; this is not.
+
+Read before changing anything non-trivial: `tasks/roadmap.md` (stages and status),
+`tasks/blitz-statics.md` (global-state hazards), `tasks/snapshot-format.md`. Each stream has its
+own `tasks/<stream>.md`; read the one you touch.
+
+## Layout
+- `src/` -- root crate `sarko`: the arena (`arena.rs`, shared by everything), QuickJS bindings
+  (`js.rs`, `prelude.js`), network (`net.rs`), and the first own-engine browser (legacy).
+- `csrc/shim.c` -- QuickJS single translation unit + C-typed API. Shared by both crates.
+- `spikes/blitz-arena/` -- the current engine and apps: `engine.rs` (tabs as arenas),
+  `jsdom.rs` + `platform.js` (DOM for JS), `render.rs` (GPU/CPU renderer, outside arenas),
+  `input.rs`, `embed/` + `bin/sarko_host.rs` + `embed-js/` (embedding API for Panes),
+  `bin/browser.rs` (tabbed browser), `bin/bench.rs`, `bin/corpus.rs`.
+- `spikes/v8-arena`, `spikes/spidermonkey-arena`, `spikes/qjit` -- separate workspaces (excluded).
+- `vendor/` -- patched third-party crates wired via `[patch.crates-io]` in the root
+  `Cargo.toml`. Every change is marked `// sarko patch:` with the reason.
+
+## The hibernation invariants (breaking these corrupts tabs silently)
+1. All of a page's state is allocated inside its tab arena. Page work runs inside
+   `Arena::enter(|| ...)`; the global allocator routes allocations by the thread's current arena.
+2. Nothing inside an arena points outside it, except into the exe image (built without ASLR) and
+   pinned regions (font pack at 0x0F00_0000_0000; statics arena slot 0, sealed after prewarm).
+3. Snapshots happen only at quiescent points: no page code on any stack, all page threads parked.
+4. OS/device resources (GPU objects, decoded-image caches, glyph caches, sockets, file mappings,
+   threads, COM objects) live outside arenas and must be rebuildable after revive.
+5. No lazy global initialised inside a tab arena; no process-global cache that captures arena
+   memory; no process-global random seed or counter that arena data depends on unless it is
+   pinned or saved with the snapshot.
+6. Values copied out of an arena for use outside must be copied on the system heap
+   (`arena::outside(|| ...)` / `outside_copy`), and arena strings must be dropped inside.
+
+### Hazard checklist for every new dependency or global
+Lazy statics (LazyLock/OnceLock/lazy_static/thread_local), process-global seeds and id counters,
+OS handles/COM objects/file mappings stored in data structures, function pointers into system
+DLLs, thread pools (worker allocations land on the system heap). Grep the crate for these before
+adding it; record findings in `tasks/blitz-statics.md`.
+
+### Proving it
+- `Arena::audit()` lists pointers leaving an arena. Heap and named-file hits are real bugs; DLL
+  hits can be stack garbage in struct padding.
+- Same-process revive passing proves nothing about globals. Every engine feature needs a
+  **cross-process** revive check (spawn the test exe as a child; see `arena::tests`,
+  `src/e2e.rs`, `browser --selftest`).
+
+## Gates before you say "done"
+Run `scripts/check.sh` (or the individual commands it lists). Minimum:
+- `cargo test -p sarko` -- all pass (arena, snapshot v3, cross-process e2e).
+- `browser --selftest` -- cross-process session restore pixel-identical for example.com and
+  Wikipedia (HN differs by design; see tasks).
+- `browser --selftest --jstest` -- 12/12.
+- For engine, render, JS or snapshot changes: `bench --quick` and compare with the last report
+  (`bench --compare <old.json>`). See performance rules below.
+- If a gate cannot run, say so explicitly with the reason. Never claim a pass you did not see.
+
+## Performance rules
+- sarko's claims are numbers; changes that touch hot paths must be measured, not assumed.
+- Budgets (regressions beyond these need an explicit justification in the commit message):
+  revive time +20%, hibernate time +20%, snapshot size +10%, per-tab arena size +10%,
+  frame time +15%, idle CPU any increase, JS benchmark scores -5%.
+- Measure with release builds only. Note machine load (other builds running skews numbers by
+  10-30%); repeat and report medians.
+- Keep benchmark suites split by concern (hibernation, memory, load/render, JS, idle CPU) and
+  runnable individually so a change can be measured in under two minutes. New features add a
+  bench case in the suite they affect.
+- Report snapshot numbers on exFAT (E:, worst case: no sparse files) and NTFS when relevant.
+
+## Code health
+- **File size:** aim for files under 500 lines; anything over 800 lines must be split along
+  responsibilities before adding more (one module per concern: e.g. allocator / snapshot /
+  audit / win32 for the arena). Tests may live in a sibling `tests.rs`. Current offenders are
+  tracked in `tasks/code-health.md`.
+- **One source of truth:** never copy a module into a spike; include it with
+  `#[path = "..."] mod x;` or depend on the crate. Never duplicate constants or op numbers;
+  shared tables (e.g. JS native ops) live in one place.
+- **Simplicity first:** the smallest change that is correct. No speculative abstraction, no
+  config for values that never change. Mark deliberate shortcuts with `// ponytail:` naming the
+  ceiling and the upgrade path.
+- **Unsafe:** every `unsafe` block states the invariant it relies on in a comment unless it is
+  a trivial FFI call. Raw pointers into arenas never outlive the arena's mapping.
+- **Errors:** no `unwrap()` on I/O, network or user input in engine/app code; panics in
+  `extern "C"` callbacks abort the process (wrap with `catch_unwind`, see `js.rs`).
+- **Comments** explain why, not what. Keep module docs at the top of each file current.
+- **No emojis** anywhere. **No AI attribution** in code, comments, docs or commits.
+- Verify library APIs against the source in `~/.cargo/registry` or current docs (context7);
+  do not guess signatures.
+
+## Working style for agents
+- File ownership matters when several agents run at once: edit only the files your task
+  owns; for anything else, write the needed change in your task file. Re-read code right
+  before editing; keep edits small and localised in shared files (`engine.rs`, `Cargo.toml`).
+- Use the Edit tool for any edit containing backslashes (inline sed/python heredocs mangle
+  escapes on this machine).
+- Never send synthetic mouse/keyboard input to the desktop or touch the user's windows; the
+  user works on this machine. Prefer headless modes (`--selftest`, `--probe`, offscreen
+  renderer). Screenshots of our own windows are fine.
+- The user may be running `target/release/browser.exe` (locked); the fresh binary is in
+  `target/release/deps/browser-*.exe`. Do not close the user's window without being asked.
+- Git: only the lead commits. Conventional commit messages, one logical change per commit,
+  no attribution trailers. Never push, rebase, reset or switch branches without an explicit
+  request.
+
+## Commands
+```
+cargo test -p sarko                                         # root crate tests
+cargo build -p blitz-arena --release --bin browser          # browser
+target/release/browser.exe [--fresh] [url...]               # run (GPU; SARKO_RENDER=cpu|legacy)
+target/release/browser.exe --selftest [--jstest|--probe <url>]
+cargo build -p blitz-arena --release --bin sarko-host       # embedding host
+target/release/sarko-host.exe --selftest
+node spikes/blitz-arena/embed-js/test.mjs                   # embedding client (also bun)
+cargo build -p blitz-arena --release --bin bench && target/release/bench.exe --quick
+scripts/check.sh                                            # all gates
+```
+Environment: Windows 11, Rust x86_64-pc-windows-gnu (gcc 15), clang 23, MSVC 2022 for the V8
+spike; E: is exFAT (no sparse files, no symlinks); `SARKO_DATA` overrides the data folder.
