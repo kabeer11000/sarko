@@ -51,6 +51,7 @@ unsafe extern "C" {
     fn sk_load_module(ctx: *mut Context, base: *const c_char, name: *const c_char) -> c_int;
     fn sk_finish_import(ctx: *mut Context, id: c_int, base: *const c_char, spec: *const c_char);
     fn sk_set_budget_ms(ms: u64);
+    fn sk_call_bytes(ctx: *mut Context, name: *const c_char, a: f64, p: *const u8, len: usize) -> f64;
 }
 
 /// Script time limit for the next entry (the shim arms its deadline from it).
@@ -88,6 +89,12 @@ impl JsBackend for QuickJs {
         let (p, l) = s.map_or((std::ptr::null(), 0), |s| (s.as_ptr() as *const c_char, s.len()));
         budget();
         unsafe { sk_call(ctx, name.as_ptr(), a, p, l) }
+    }
+
+    fn call_bytes(&self, ctx: *mut Context, name: &str, a: f64, bytes: &[u8]) -> f64 {
+        let name = cstr(name);
+        budget();
+        unsafe { sk_call_bytes(ctx, name.as_ptr(), a, bytes.as_ptr(), bytes.len()) }
     }
 
     fn load_module(&self, ctx: *mut Context, base: &str, name: &str) -> bool {

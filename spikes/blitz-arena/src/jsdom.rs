@@ -159,9 +159,15 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, include_str!("platform.js"), "sarko:platform");
         js::eval(ctx, include_str!("media.js"), "sarko:media");
         crate::web::install(ctx); // web stream (src/web): storage, canvas, sockets, workers
+        js::eval(ctx, include_str!("conform.js"), "sarko:conform"); // last boot script (tasks/js-engine.md)
         crate::forms::install(ctx); // forms stream (src/forms): forms, files, history, location
         // Embedding hook (src/embed/hooks.rs): IPC bridge + preload, before page scripts. No-op outside sarko-host.
         crate::embed::hooks::context_created(p, ctx);
+        // Debug hook: SARKO_PRELOAD_JS runs before page scripts (e.g. console/error hooks).
+        if let Some(code) = crate::arena::outside(|| std::env::var("SARKO_PRELOAD_JS").ok()) {
+            let code = code.clone();
+            js::eval(ctx, &code, "sarko:preload-env");
+        }
     }
     root(p).js.ctx()
 }
@@ -557,18 +563,49 @@ pub fn click(p: *mut Root, node: NodeId) -> bool {
     prevented
 }
 
-/// Deliver a fetch() response to JS.
-pub fn fetch_done(p: *mut Root, id: u32, status: u16, content_type: &str, body: &str) {
+/// A fetch()/XHR response head arrived (status 200.., content type, final URL); the body
+/// follows as `fetch_chunk`s and `fetch_end`.
+pub fn fetch_head(p: *mut Root, id: u32, status: u16, content_type: &str, url: &str) {
+    let r = root(p);
+    if crate::arena::outside(|| std::env::var_os("SARKO_LOG_FETCH").is_some()) {
+        let line = format!("[fetch head] {status} {content_type} {url}");
+        crate::arena::outside(|| eprintln!("{line}"));
+    }
+    if r.js.has_ctx() {
+        js::call(r.js.ctx(), "__sarko_fetch_head", id as f64, Some(&format!("{status}
+{content_type}
+{url}")));
+        root(p).js.dirty = true;
+    }
+}
+
+/// Body bytes of a fetch()/XHR response, handed to JS as an ArrayBuffer.
+pub fn fetch_chunk(p: *mut Root, id: u32, bytes: &[u8]) {
+    let r = root(p);
+    if crate::arena::outside(|| std::env::var_os("SARKO_LOG_FETCH").is_some()) {
+        crate::arena::outside(|| {
+            // Small chunks in hex: protocol errors (e.g. YouTube UMP) are short.
+            let hex: String = if bytes.len() <= 64 { bytes.iter().map(|b| format!("{b:02x}")).collect() } else { String::new() };
+            eprintln!("[fetch chunk] {id} {} bytes {hex}", bytes.len())
+        });
+    }
+    if r.js.has_ctx() {
+        js::call_bytes(r.js.ctx(), "__sarko_fetch_chunk", id as f64, bytes);
+        root(p).js.dirty = true;
+    }
+}
+
+/// The fetch()/XHR request ended: `error` is None after a complete body.
+pub fn fetch_end(p: *mut Root, id: u32, error: Option<&str>) {
     let r = root(p);
     if crate::arena::outside(|| std::env::var_os("SARKO_LOG_FETCH").is_some()) {
         let url = r.js.fetches.iter().find(|f| f.id == id).map(|f| f.url.clone()).unwrap_or_default();
-        let line = format!("[fetch done] {status} {} bytes {url}", body.len());
+        let line = format!("[fetch end] {} {url}", error.unwrap_or("ok"));
         crate::arena::outside(|| eprintln!("{line}"));
     }
     r.js.fetches.retain(|f| f.id != id);
     if r.js.has_ctx() {
-        let payload = format!("{status}\n{content_type}\n{body}");
-        js::call(r.js.ctx(), "__sarko_fetch_done", id as f64, Some(&payload));
+        js::call(r.js.ctx(), "__sarko_fetch_end", id as f64, error);
         root(p).js.dirty = true;
     }
 }
@@ -1315,6 +1352,12 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             let headers = arg(3).str().lines().filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_string(), v.trim().to_string())).filter(|(k, _)| !k.is_empty()).collect();
             r.js.fetches.push(JsFetch { id, url, method: arg(1).string(), body, headers, issued: false });
             Ret::Num(id as f64)
+        }
+        51 => {
+            // UTF-8 decode of a binary string (one char per byte): TextDecoder and
+            // Response.text() without a per-character JS loop.
+            let bytes: Vec<u8> = arg(0).str().chars().map(|c| c as u32 as u8).collect();
+            Ret::Str(String::from_utf8_lossy(&bytes).into_owned())
         }
         41 => {
             // Custom-element candidates (tag contains '-') in the subtree of arg0, tree order,

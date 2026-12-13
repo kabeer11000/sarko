@@ -50,6 +50,15 @@ body { font-family: sans-serif; margin: 20px }
     fetch(location.href).then((r) => r.text()).then((t) => {
       document.getElementById('fetched').textContent = 'fetched ' + t.length + ' bytes';
       check('fetch', t.includes('js test'));
+      // Binary body: bytes that are not UTF-8 survive, through arrayBuffer() and Response.body.
+      const bin = 'data:application/octet-stream;base64,AP+AAX/+';
+      return fetch(bin).then((r) => r.arrayBuffer()).then((ab) => {
+        const u = new Uint8Array(ab);
+        return fetch(bin).then((r) => r.body.getReader().read()).then((c) => {
+          check('fetch arrayBuffer', u.length === 6 && u[0] === 0 && u[1] === 255 && u[2] === 128 && u[5] === 254 && c.value[1] === 255);
+        });
+      });
+    }).then(() => {
       document.getElementById('title').textContent = 'JS DONE ' + pass + '/' + (pass + fail);
     }, (e) => {
       check('fetch: ' + e, false);

@@ -36,6 +36,8 @@ pub trait JsBackend: Sync {
     fn eval(&self, ctx: *mut Context, src: &str, file: &str) -> bool;
     /// Call global function `name(a, s)`; its numeric (or boolean) result, else 0.
     fn call(&self, ctx: *mut Context, name: &str, a: f64, s: Option<&str>) -> f64;
+    /// Call global function `name(a, buffer)` with a fresh ArrayBuffer copy of `bytes`.
+    fn call_bytes(&self, ctx: *mut Context, name: &str, a: f64, bytes: &[u8]) -> f64;
     /// Load, link and evaluate the prefetched module graph of `name`. False if it threw.
     fn load_module(&self, ctx: *mut Context, base: &str, name: &str) -> bool;
     /// Settle a parked import() whose module graph has been prefetched (or has failed).
@@ -217,6 +219,13 @@ pub fn load_module(ctx: *mut Context, base: &str, name: &str) -> bool {
 /// Settle a parked import() whose module graph has been prefetched (or has failed).
 pub fn finish_import(ctx: *mut Context, id: i32, base: &str, spec: &str) {
     backend().finish_import(ctx, id, base, spec)
+}
+
+/// Call a global JS function with (number, ArrayBuffer copy of `bytes`).
+/// Call a global JS function with (number, ArrayBuffer copy of `bytes`): binary data
+/// (fetch body chunks) without a string round trip.
+pub fn call_bytes(ctx: *mut Context, name: &str, a: f64, bytes: &[u8]) -> f64 {
+    backend().call_bytes(ctx, name, a, bytes)
 }
 
 pub fn revived(ctx: *mut Context) {
