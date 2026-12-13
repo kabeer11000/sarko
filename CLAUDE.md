@@ -109,7 +109,9 @@ Run `scripts/check.sh` (or the individual commands it lists). Minimum:
 - Several agents build at once; a shared `target/` serialises everyone on Cargo's lock. Each
   agent uses its own folder: `export CARGO_TARGET_DIR=E:/Software/sarko/target-agents/<stream>`
   and limits jobs: `export CARGO_BUILD_JOBS=4`.
-- Type errors: `cargo check` (seconds), not a full build. Build only to run something.
+- Type errors: `cargo check` (seconds), not a full build. Build only to run something, and
+  batch: make a set of related edits, check once, then build and test once. Never rebuild
+  to re-verify a one-line change; never build in a loop while waiting for something.
 - Functional tests: `--profile fast` (incremental, binaries in `<target>/fast/`).
   Benchmark numbers: `--release` only (incremental builds skew performance).
 - The shared tree must compile at all times: other agents and the user's preview build from
