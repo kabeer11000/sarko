@@ -67,6 +67,9 @@ pub struct RequestInfo {
     pub initiator: Option<String>,
     /// Extra request headers; an interceptor may add or replace some.
     pub headers: Vec<(String, String)>,
+    /// Request body (POST from page fetch()); an interceptor that answers with
+    /// `Verdict::Respond` (the content process forwarding to its broker) needs it.
+    pub body: Option<Vec<u8>>,
 }
 
 pub enum Verdict {
@@ -821,9 +824,12 @@ impl Fetcher {
                 return;
             };
             let initiator = referer(&headers).map(String::from);
-            let mut info = RequestInfo { tab, req, url, method, kind, initiator, headers };
+            let mut info = RequestInfo { tab, req, url, method, kind, initiator, headers, body };
             let res = match ic.before(&mut info) {
-                Verdict::Allow => fetch_hooked(&info.url, &info.method, body, &info.headers, kind, Some((&*ic, &info)), if stream { Some(&mut send_part) } else { None }),
+                Verdict::Allow => {
+                    let body = info.body.take();
+                    fetch_hooked(&info.url, &info.method, body, &info.headers, kind, Some((&*ic, &info)), if stream { Some(&mut send_part) } else { None })
+                }
                 Verdict::Block(why) => Err(why),
                 Verdict::Respond(r) => r.map(|mut r| {
                     if r.url.is_empty() {

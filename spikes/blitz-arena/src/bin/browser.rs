@@ -17,6 +17,9 @@ use minifb::{CursorStyle, Key, KeyRepeat, MouseButton, MouseMode, Window, Window
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+#[path = "browser_parts/proc_mode.rs"]
+mod proc_mode;
+
 #[global_allocator]
 static GLOBAL: arena::Router = arena::Router;
 
@@ -293,6 +296,13 @@ fn main() {
     let chrome = Arena::create().expect("chrome arena");
 
     let selftest = std::env::args().find(|a| a.starts_with("--selftest"));
+    if selftest.as_deref() == Some("--selftest") && std::env::args().any(|a| a == "--process") {
+        let Some(exe) = proc_mode::content_exe() else {
+            println!("process selftest: sarko_content.exe must be built beside this exe");
+            std::process::exit(1)
+        };
+        std::process::exit(if proc_mode::selftest(exe, &dir) { 0 } else { 1 });
+    }
     if let Some(mode) = selftest {
         let mut app = App {
             tabs: Vec::new(),
@@ -369,6 +379,11 @@ fn main() {
     app.fetcher.set_interceptor(Some(blitz_arena::forms::download_interceptor(None)));
     // HTTP auth prompt in the address bar: (tab, challenge, typed "user:password").
     let mut auth: Option<(u64, net::Challenge, String)> = None;
+    // Process per tab (SARKO_PROCESS=1): this process keeps the window, chrome and network.
+    if let Some(exe) = proc_mode::content_exe() {
+        let tabs = proc_mode::new_tabs(exe, &app.dir.clone(), None, app.w, app.h);
+        return proc_mode::run(window, app, input, tabs);
+    }
     // Renderer outside every arena; GPU when available (SARKO_RENDER=cpu forces CPU,
     // SARKO_RENDER=legacy keeps the old in-arena raster).
     if std::env::var("SARKO_RENDER").as_deref() != Ok("legacy") {

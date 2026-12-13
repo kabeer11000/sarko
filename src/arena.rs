@@ -763,6 +763,15 @@ impl Arena {
     }
 
     fn hibernate_inner(self, path: &Path, durable: bool) -> io::Result<Hibernated> {
+        let tmp = path.with_extension("tmp");
+        let h = self.hibernate_to(File::create(&tmp)?, durable)?;
+        std::fs::rename(&tmp, path)?;
+        Ok(h)
+    }
+
+    /// `hibernate` into an open, empty, writable file: a sandboxed content process gets the
+    /// handle from its broker and needs no file system access of its own.
+    pub fn hibernate_to(self, f: File, durable: bool) -> io::Result<Hibernated> {
         let slot = self.slot();
         let base = slot_base(slot);
         let h = unsafe { header(slot) };
@@ -770,8 +779,6 @@ impl Arena {
         h.code_addr = code_addr();
         let len = round_up(h.top, GRAN);
         let snap = unsafe { snapshot_layout(h, base, len) };
-        let tmp = path.with_extension("tmp");
-        let f = File::create(&tmp)?;
         let mut w = io::BufWriter::with_capacity(1 << 20, f);
         let mut chunk = vec![0u8; GRAN];
         for &(g0, n) in &snap.runs {
@@ -810,7 +817,6 @@ impl Arena {
         }
         drop(f);
         let claim = self.release();
-        std::fs::rename(&tmp, path)?;
         Ok(Hibernated { claim })
     }
 
@@ -1054,12 +1060,17 @@ struct SnapInfo {
 }
 
 fn read_info(path: &Path) -> io::Result<(File, SnapInfo)> {
-    use std::io::{Seek, SeekFrom};
     use std::os::windows::fs::OpenOptionsExt;
     // Execute access lets revived JIT code pages run from the copy-on-write view.
-    let mut f = std::fs::OpenOptions::new().read(true).access_mode(GENERIC_READ | GENERIC_EXECUTE).open(path)?;
+    let f = std::fs::OpenOptions::new().read(true).access_mode(GENERIC_READ | GENERIC_EXECUTE).open(path)?;
+    read_info_from(f, &path.display().to_string())
+}
+
+/// `read_info` for an open snapshot file (`name` is for error messages).
+fn read_info_from(mut f: File, name: &str) -> io::Result<(File, SnapInfo)> {
+    use std::io::{Seek, SeekFrom};
     let file_len = f.metadata()?.len() as usize;
-    let bad = |why: &str| Err(io::Error::new(io::ErrorKind::InvalidData, format!("{}: {why}", path.display())));
+    let bad = |why: &str| Err(io::Error::new(io::ErrorKind::InvalidData, format!("{name}: {why}")));
     if file_len < GRAN + 16 {
         return bad("truncated snapshot");
     }
@@ -1128,6 +1139,24 @@ impl Hibernated {
     /// restored.
     pub fn revive(self, path: &Path) -> io::Result<Arena> {
         let (file, info) = read_info(path)?;
+        self.map(file, info)
+    }
+
+    /// Claim the snapshot's slot and revive it from an open file (opened with read and
+    /// execute access: revived JIT code runs from the view). For sandboxed content processes
+    /// that get the handle from their broker.
+    pub fn revive_from(f: File) -> io::Result<Arena> {
+        let (file, info) = read_info_from(f, "snapshot")?;
+        Hibernated { claim: Claim::exact(info.slot)? }.map(file, info)
+    }
+
+    /// `revive` from an open file, for a caller that already holds the slot.
+    pub fn revive_file(self, f: File) -> io::Result<Arena> {
+        let (file, info) = read_info_from(f, "snapshot")?;
+        self.map(file, info)
+    }
+
+    fn map(self, file: File, info: SnapInfo) -> io::Result<Arena> {
         if info.slot != self.claim.0 {
             return Err(io::Error::other("snapshot belongs to another slot"));
         }
@@ -1298,6 +1327,29 @@ mod tests {
         });
         let report = a.audit();
         assert_eq!(report.counts.get("heap"), Some(&1), "{report:?}");
+    }
+
+    /// Hibernate into and revive from open files only (the broker-handle path).
+    #[test]
+    fn handles_round_trip() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let path = snap_path("handles");
+        let a = Arena::create().unwrap();
+        let slot = a.slot();
+        a.enter(|| {
+            let root = Box::new((vec![String::from("by handle"); 3], (0..50_000u32).collect::<Vec<_>>()));
+            a.set_root(Box::into_raw(root) as usize);
+        });
+        let h = a.hibernate_to(File::create(&path).unwrap(), false).unwrap();
+        let f = std::fs::OpenOptions::new().read(true).access_mode(GENERIC_READ | GENERIC_EXECUTE).open(&path).unwrap();
+        // revive_from (fresh process, slot free) differs only in claiming the slot itself.
+        let a = h.revive_file(f).unwrap();
+        assert_eq!(a.slot(), slot);
+        let root = unsafe { &*(a.root() as *const (Vec<String>, Vec<u32>)) };
+        assert_eq!(root.0[2], "by handle");
+        assert_eq!(root.1[49_999], 49_999);
+        drop(a);
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
