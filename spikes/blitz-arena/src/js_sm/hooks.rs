@@ -182,7 +182,23 @@ unsafe fn commit(a: usize, len: usize, prot: u32) -> bool {
         // Safety: [lo, hi) is inside a reservation carved for the caller.
         ok &= unsafe {
             if view {
-                VirtualProtect(lo as _, hi - lo, cow(prot), &mut old) != 0
+                // Pages decommitted inside a view are no-access (see `decommit`): zero them now,
+                // when they are reused, not at decommit time (which would dirty every page).
+                let mut mi = [0usize; 6];
+                VirtualQuery(lo as _, &mut mi, 48);
+                let was_decommitted = (mi[4] >> 32) as u32 == PAGE_NOACCESS;
+                let ok = VirtualProtect(lo as _, hi - lo, cow(prot), &mut old) != 0;
+                if ok && was_decommitted {
+                    if prot & 0xCC == 0 {
+                        // Not writable: zero through a temporary writable mapping state.
+                        VirtualProtect(lo as _, hi - lo, cow(PAGE_READWRITE), &mut old);
+                        std::ptr::write_bytes(lo as *mut u8, 0, hi - lo);
+                        VirtualProtect(lo as _, hi - lo, cow(prot), &mut old);
+                    } else {
+                        std::ptr::write_bytes(lo as *mut u8, 0, hi - lo);
+                    }
+                }
+                ok
             } else {
                 !VirtualAlloc()(lo as _, hi - lo, MEM_COMMIT, prot).is_null()
             }
@@ -194,11 +210,11 @@ unsafe fn commit(a: usize, len: usize, prot: u32) -> bool {
 unsafe fn decommit(a: usize, len: usize) {
     regions(a, len, |lo, hi, view| {
         let mut old = 0;
-        // Safety: as in `commit`. Decommitted pages must read as zero when recommitted.
+        // Safety: as in `commit`. Decommitted pages must read as zero when recommitted (`commit`).
         unsafe {
             if view {
-                VirtualProtect(lo as _, hi - lo, cow(PAGE_READWRITE), &mut old);
-                std::ptr::write_bytes(lo as *mut u8, 0, hi - lo);
+                // ponytail: the pages stay in the copy-on-write view (no-access, contents kept
+                // until reuse zeroes them); only discarding the view would free them.
                 VirtualProtect(lo as _, hi - lo, PAGE_NOACCESS, &mut old);
             } else {
                 VirtualFree()(lo as _, hi - lo, MEM_DECOMMIT);

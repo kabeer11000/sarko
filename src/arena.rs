@@ -607,9 +607,27 @@ impl Arena {
         reserve_in(self.slot(), len, align)
     }
 
-    /// Bytes in use by the bump region (approximate snapshot size).
+    /// Bytes in use by the bump region, not counting reserve-only space inside it (address
+    /// space carved with `reserve`, e.g. a JS engine's JIT pool, that holds no committed pages).
     pub fn used(&self) -> usize {
-        unsafe { header(self.slot()).top }
+        let base = slot_base(self.slot());
+        // Safety: the slot is mapped while `self` lives.
+        let top = unsafe { header(self.slot()).top };
+        let mut uncommitted = 0;
+        let mut at = 0;
+        while at < top {
+            let mut mi = MemInfo::default();
+            // Safety: VirtualQuery only reads the address-space layout.
+            if unsafe { VirtualQuery((base + at) as *const c_void, &mut mi, std::mem::size_of::<MemInfo>()) } == 0 {
+                break;
+            }
+            let end = (mi.base + mi.region_size - base).min(top);
+            if mi.state != MEM_COMMIT {
+                uncommitted += end - at;
+            }
+            at = end;
+        }
+        top - uncommitted
     }
 
     /// Conservatively scan the live allocations of this arena for words that point outside

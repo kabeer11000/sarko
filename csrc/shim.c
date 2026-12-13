@@ -19,18 +19,21 @@ extern int sarko_module_dynamic(JSContext *ctx, const char *base, const char *sp
 
 #define SK_MAX_ARGS 8
 
-// Watchdog: a single eval/call may run at most SK_BUDGET_NS before it is interrupted, so a
-// runaway page script cannot hang the browser. The handler lives in the exe image (stable
-// address), so the pointer stored in the runtime survives hibernation.
-#define SK_BUDGET_NS (5ull * 1000 * 1000 * 1000)
+// Watchdog: a single eval/call may run at most sk_budget_ns (js::with_time_limit, default
+// 5 s) before it is interrupted, so a runaway page script cannot hang the browser. The
+// handler lives in the exe image (stable address), so the pointer stored in the runtime
+// survives hibernation.
+static uint64_t sk_budget_ns = 5ull * 1000 * 1000 * 1000;
 static uint64_t sk_deadline;
+
+void sk_set_budget_ms(uint64_t ms) { sk_budget_ns = ms * 1000 * 1000; }
 
 static int sk_interrupt(JSContext *ctx, void *opaque)
 {
     return sk_deadline != 0 && js__hrtime_ns() > sk_deadline;
 }
 
-static void sk_arm(void) { sk_deadline = js__hrtime_ns() + SK_BUDGET_NS; }
+static void sk_arm(void) { sk_deadline = js__hrtime_ns() + sk_budget_ns; }
 
 static void sk_report(JSContext *ctx)
 {

@@ -51,17 +51,22 @@ Stream `jsengine`, branch `agent/jsengine`. Builds and gates run on the build VM
   enabled by `SARKO_SM_TESTING=1`) and commits no new JIT pages.
 
 ## How to switch engines
-- Default build (GNU toolchain): QuickJS only, as before.
-- SpiderMonkey build (MSVC toolchain, the prebuilt mozjs is an MSVC library; VS Build Tools
-  installed on the VM by `scripts/vm-setup.ps1`):
-  ```
-  cargo +1.99.1-x86_64-pc-windows-msvc build -p blitz-arena --profile fast --features spidermonkey --target x86_64-pc-windows-msvc --bin browser
-  target/x86_64-pc-windows-msvc/fast/browser.exe --selftest --jstest
-  ```
+- **SpiderMonkey is the default** (wave 3): `rust-toolchain.toml` selects
+  1.99.1-x86_64-pc-windows-msvc (the prebuilt mozjs is an MSVC library) and blitz-arena's default
+  features are `media-wip` + `spidermonkey`. Plain `cargo build -p blitz-arena --release --bin
+  browser` builds it; VS 2022 Build Tools (C++ workload + Windows SDK) are required (VMs:
+  `scripts/vm-setup.ps1`; the owner's machine has 14.44 + SDK 10.0.26100 in Program Files (x86)).
   The first build downloads the prebuilt `libmozjs` archive (~90 MB) from servo/mozjs releases.
-  `.cargo/config.toml` links the MSVC target without ASLR, with a 32 MiB stack and `/MAP` (the
-  map must stay next to the exe or in `deps/`).
-- In a SpiderMonkey build, `SARKO_JS=quickjs` selects QuickJS at runtime.
+- `.cargo/config.toml` links the MSVC target without ASLR (`/DYNAMICBASE:NO /HIGHENTROPYVA:NO`),
+  with a 32 MiB stack and `/MAP`. MSVC bins are `target/<profile>/deps/<name>.exe` (no hash) and
+  the map `deps/<name>.map`; the backend reads the map at startup (next to the exe as
+  `<name>.map`, or in `deps/`). Ship both together: a map from another build is rejected.
+- `SARKO_JS=quickjs` runs QuickJS from the same exe.
+- QuickJS-only build (the only option on GNU): `cargo +1.99.1-x86_64-pc-windows-gnu build -p
+  blitz-arena --no-default-features --features media-wip ...`.
+- Script time limit: `js::with_time_limit(ms, || ...)` per engine entry; defaults QuickJS 5 s,
+  SpiderMonkey 10 s (js_sm/watchdog.rs: interrupt callback + timer thread calling
+  `JS_RequestInterruptCallback`).
 - Dependency conflict: mozjs_sys 153.9 pins ICU4X `~2.1` (icu_capi, mozjs_icu_collator) while
   parley 0.14 needs ICU4X ^2.4, and Cargo unifies one 2.x. `vendor/icu_capi` and
   `vendor/mozjs_icu_collator` are the crates.io sources with the requirements relaxed to
@@ -106,13 +111,39 @@ Arena "used" (bump top) for a SpiderMonkey tab includes the 2 GiB reserve-only J
 Snapshots skip it (v3 stores no uncommitted chunks), and `snapshot_layout` now skips whole
 unreadable runs (example.com hibernate with SpiderMonkey went from 16.6 to 10.6 ms). Use the snapshot file size, not `used()`, to compare engines.
 
+## Wave 3b (SpiderMonkey default), measured on sarko-vm1/vm3 (SSD), 2026-12-13
+- Gates, MSVC release build of the merged tree (SM default): vm-gates build ok, selftest tab0/tab2
+  identical ok, jstest 12/12, media 20/20; `--jsrevive` PASS (child runs parent Ion code, JIT
+  132 KB before/after); sarko-host `--selftest` 0 failures; QuickJS from the same exe
+  (`SARKO_JS=quickjs`) selftest + jstest 12/12. dumpbin: image base 0x140000000, no dynamic
+  base. GNU QuickJS-only `cargo check` (browser, sarko-host, bench) clean. `cargo test -p sarko`
+  (MSVC) 28 passed; one earlier run failed e2e::page_state_survives_process_restart (flaky,
+  owned by the e2eflake stream).
+- Octane in a tab (release, SM): DeltaBlue 23472, NavierStokes 26310, RayTrace 42919,
+  Richards 17499.
+- **Per-slot lock cost** (GNU release QuickJS, `bench --only js`, mine vs master 2227e8b
+  interleaved, 3 runs each on vm3, medians): DeltaBlue 601 vs 608, NavierStokes 1878 vs 1879,
+  RayTrace 1284 vs 1289, Richards 607 vs 638 (-4.9%); geomean about -1.5%, inside the -5%
+  budget. Kept as is.
+- **Memory** (`bench --only mem --quick`, fixture mix): per-tab private SM 23.5 MB vs QuickJS
+  17.6 MB; 20 tabs live private 617 vs 497 MB. The owner's 5-tab real-site session showed
+  1.0 GB vs 330 MB. Changes: nursery capped at 4 MiB per tab (SpiderMonkey's default max is
+  64 MiB, sized for one runtime per process), no empty chunks retained
+  (JSGC_MIN_EMPTY_CHUNK_COUNT 0), decommitted pages inside revived copy-on-write views are no
+  longer zero-filled at decommit (that dirtied every freed page; they are zeroed on reuse), and
+  the linker map is streamed instead of read whole (82 MB). The fixture mix allocates too little
+  to show the nursery change; re-measure the owner's session (not done: VMs shut down).
+- **YouTube home** (fast build, both engines behave the same, 1 JS error each): first blocker was
+  `classList is not iterable` (prelude.js ClassList lacked Symbol.iterator; fixed, plus
+  value/keys/values/entries). Next blocker: ShadyDOM polyfill (webcomponents-sd.js `yc` -> `u`)
+  reads `__shady` of null, i.e. a DOM traversal op returns null where a node is expected.
+  ytInitialData, ytcfg, Polymer and `<ytd-app>` exist; 0 `ytd-rich-item-renderer`. This is a
+  DOM gap (jsdom/platform.js), not an engine one.
+
 ## Remaining gaps
-- **Per-tab memory display**: `Arena::used()` counts the reserved pool (see above). Bench
-  memory suites that read `used()` overstate SpiderMonkey tabs. Fix: count committed pages, or
-  subtract `reserve_in` totals (a header field would need a v3 header change).
-- **Watchdog**: QuickJS interrupts scripts after 5 s; the SpiderMonkey backend has no interrupt
-  callback yet, so a runaway script hangs the tab. Plan: `JS_AddInterruptCallback` plus a timer
-  thread calling `JS_RequestInterruptCallback` (thread-safe) when an entry passes its deadline.
+- (done) `Arena::used()` now excludes uncommitted space inside the bump region (reserve-only
+  JIT pool and GC batches), via a VirtualQuery walk; QuickJS arenas report the same as before.
+- (done) Watchdog for SpiderMonkey, see "How to switch engines".
 - **Background work is drained at the end of every entry** (world.rs): off-thread Ion and
   background sweeping cannot outlive a call. This is safe for arena reset, close and tab
   switches, which the engine does without telling the backend. Upgrade path: a `js::discard(slot)`

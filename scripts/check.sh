@@ -15,7 +15,8 @@ ok "cargo test -p sarko"
 
 cargo build -p blitz-arena --release --bin browser --bin sarko-host --bin bench >/dev/null 2>&1
 # browser.exe may be locked by a running instance; the fresh binaries are in deps/.
-pick() { ls -t target/release/deps/$1-*.exe 2>/dev/null | head -1; }
+# MSVC builds name them deps/<crate>.exe, GNU builds deps/<crate>-<hash>.exe.
+pick() { ls -t target/release/deps/$1.exe target/release/deps/$1-*.exe 2>/dev/null | head -1; }
 browser=$(pick browser); host=$(pick sarko_host); bench=$(pick bench)
 [ -n "$browser" ] || fail "browser build"
 

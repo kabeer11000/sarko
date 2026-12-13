@@ -144,7 +144,9 @@ mod tests {
     fn reserve_is_free_until_committed() {
         let path = std::env::temp_dir().join(format!("sarko-test-reserve-{}.snap", std::process::id()));
         let a = Arena::create().unwrap();
+        let used0 = a.used();
         let r = a.reserve(256 << 20, 1 << 20);
+        assert!(a.used() < used0 + (2 << 20), "reserve-only space is not counted as used");
         assert!(r % (1 << 20) == 0 && slot_of(r) == Some(a.slot()), "{r:#x}");
         assert_eq!(state(r).0, MEM_RESERVE);
         assert_eq!(state(r + (200 << 20)).0, MEM_RESERVE);

@@ -102,10 +102,15 @@ fn map_path() -> Option<PathBuf> {
 /// reject a map that belongs to another build.
 pub fn layout(anchor: (&str, usize)) -> Result<Layout, String> {
     let path = map_path().ok_or("no linker map next to the exe (link with /MAP)")?;
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    // Streamed (the map is ~80 MB); a symbol list (address, owner) is kept.
+    // ponytail: filtering it to .data/.tls broke TLS ranges once (not root-caused); kept whole.
+    use std::io::BufRead;
+    let file = std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let (data_va, data_len) = section(b".data").ok_or("no .data section")?;
     let mut syms: Vec<(usize, bool)> = Vec::new();
     let (mut tls_start, mut tls_end, mut tls_index_addr, mut found) = (0, 0, 0, 0);
-    for line in text.lines() {
+    for line in std::io::BufReader::with_capacity(1 << 20, file).lines() {
+        let Ok(line) = line else { continue };
         let t: Vec<&str> = line.split_whitespace().collect();
         if t.len() < 4 || !t[0].contains(':') || t[2].len() != 16 {
             continue;
@@ -123,7 +128,6 @@ pub fn layout(anchor: (&str, usize)) -> Result<Layout, String> {
     if found != anchor.1 {
         return Err(format!("{} does not match this exe ({} at {found:#x}, runs at {:#x})", path.display(), anchor.0, anchor.1));
     }
-    let (data_va, data_len) = section(b".data").ok_or("no .data section")?;
     let data = owned(&syms, data_va, data_va + data_len);
     let tls = owned(&syms, tls_start, tls_end).into_iter().map(|r| Range { addr: r.addr - tls_start, len: r.len }).collect();
     if tls_index_addr == 0 {

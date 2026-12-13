@@ -13,6 +13,7 @@
 
 use std::ffi::c_void;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[path = "js_quickjs.rs"]
 mod quickjs;
@@ -159,6 +160,32 @@ pub fn module_source(host: *mut c_void, name: &str) -> Option<String> {
 
 pub fn module_dynamic(host: *mut c_void, base: &str, spec: &str) -> i32 {
     MODULES.get().map_or(0, |m| (m.dynamic)(host, base, spec))
+}
+
+// ---- Script time limit (watchdog), per engine entry.
+
+static TIME_LIMIT_MS: AtomicU64 = AtomicU64::new(0);
+
+/// Run `f` with every engine entry inside it limited to `ms` of script time (0 = the engine's
+/// default: QuickJS 5 s, SpiderMonkey 10 s). A script over the limit is terminated
+/// (uncatchable) and reported as an error.
+pub fn with_time_limit<R>(ms: u64, f: impl FnOnce() -> R) -> R {
+    struct Restore(u64);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            TIME_LIMIT_MS.store(self.0, Ordering::Relaxed);
+        }
+    }
+    let _restore = Restore(TIME_LIMIT_MS.swap(ms, Ordering::Relaxed));
+    f()
+}
+
+/// The time limit for the next entry, given the engine's default.
+pub fn time_limit_ms(default_ms: u64) -> u64 {
+    match TIME_LIMIT_MS.load(Ordering::Relaxed) {
+        0 => default_ms,
+        ms => ms,
+    }
 }
 
 // ---- Page side: forwards to the selected backend.

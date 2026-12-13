@@ -50,6 +50,12 @@ unsafe extern "C" {
     fn sk_heap_size(ctx: *mut Context) -> usize;
     fn sk_load_module(ctx: *mut Context, base: *const c_char, name: *const c_char) -> c_int;
     fn sk_finish_import(ctx: *mut Context, id: c_int, base: *const c_char, spec: *const c_char);
+    fn sk_set_budget_ms(ms: u64);
+}
+
+/// Script time limit for the next entry (the shim arms its deadline from it).
+fn budget() {
+    unsafe { sk_set_budget_ms(super::time_limit_ms(5000)) }
 }
 
 pub struct QuickJs;
@@ -73,22 +79,26 @@ impl JsBackend for QuickJs {
         let mut code = String::with_capacity(src.len() + 1);
         code.push_str(src);
         code.push('\0');
+        budget();
         unsafe { sk_eval(ctx, code.as_ptr() as *const c_char, src.len(), file.as_ptr()) == 0 }
     }
 
     fn call(&self, ctx: *mut Context, name: &str, a: f64, s: Option<&str>) -> f64 {
         let name = cstr(name);
         let (p, l) = s.map_or((std::ptr::null(), 0), |s| (s.as_ptr() as *const c_char, s.len()));
+        budget();
         unsafe { sk_call(ctx, name.as_ptr(), a, p, l) }
     }
 
     fn load_module(&self, ctx: *mut Context, base: &str, name: &str) -> bool {
         let (b, n) = (cstr(base), cstr(name));
+        budget();
         unsafe { sk_load_module(ctx, b.as_ptr(), n.as_ptr()) == 0 }
     }
 
     fn finish_import(&self, ctx: *mut Context, id: i32, base: &str, spec: &str) {
         let (b, s) = (cstr(base), cstr(spec));
+        budget();
         unsafe { sk_finish_import(ctx, id, b.as_ptr(), s.as_ptr()) }
     }
 

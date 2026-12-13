@@ -12,6 +12,7 @@
 
 mod hooks;
 mod statics;
+mod watchdog;
 mod world;
 
 use crate::arena;
@@ -60,10 +61,17 @@ fn with_cx<R>(ctx: *mut Context, f: impl FnOnce(*mut JSContext, &SmCtx) -> R) ->
         world::enter(c.slot);
         let cx = world::tab(c.slot).expect("SpiderMonkey world").cx;
         let prev = CURRENT.with(|cur| cur.replace(c));
+        let outer = prev.is_null();
+        if outer {
+            watchdog::arm(cx, js::time_limit_ms(10_000));
+        }
         // Safety (realm): the global is rooted by the context's tracer.
         let realm = unsafe { mozjs::jsapi::EnterRealm(cx, c.global.get()) };
         let r = f(cx, c);
         unsafe { mozjs::jsapi::LeaveRealm(cx, realm) };
+        if outer {
+            watchdog::disarm();
+        }
         CURRENT.with(|cur| cur.set(prev));
         world::drain();
         r
@@ -374,12 +382,20 @@ impl JsBackend for SpiderMonkey {
                 }
                 None => {
                     let cx = world::create(slot);
-                    mozjs::jsapi::JS_SetGCParameter(cx, mozjs::jsapi::JSGCParamKey::JSGC_MAX_BYTES, u32::MAX);
+                    use mozjs::jsapi::JSGCParamKey as K;
+                    mozjs::jsapi::JS_SetGCParameter(cx, K::JSGC_MAX_BYTES, u32::MAX);
+                    // Memory per tab: SpiderMonkey's defaults assume one runtime per process
+                    // (nursery up to 64 MiB, one empty chunk kept). A tab gets a 4 MiB nursery
+                    // and returns empty chunks at once.
+                    // ponytail: fixed sizes; tune per tab (foreground vs background) if needed.
+                    mozjs::jsapi::JS_SetGCParameter(cx, K::JSGC_MAX_NURSERY_BYTES, 4 << 20);
+                    mozjs::jsapi::JS_SetGCParameter(cx, K::JSGC_MIN_EMPTY_CHUNK_COUNT, 0);
                     // ponytail: 8 MiB of the 32 MiB main-thread stack; the stack base is the
                     // page thread's, which is the same in every process of this exe (no ASLR).
                     const Q: usize = 8 << 20;
                     mozjs::jsapi::JS_SetNativeStackQuota(cx, Q, Q - (64 << 10), Q - (128 << 10));
                     mozjs::glue::RegisterScriptEnvironmentPreparer(cx, Some(prepare));
+                    mozjs::jsapi::JS_AddInterruptCallback(cx, Some(watchdog::interrupt));
                     let rt = mozjs::jsapi::JS_GetRuntime(cx);
                     mozjs::jsapi::SetModuleLoadHook(rt, Some(load_hook));
                     mozjs::jsapi::SetModuleMetadataHook(rt, Some(meta_hook));
