@@ -428,6 +428,10 @@ fn main() {
             if !ctrl && !typed.is_empty() {
                 e.push_str(&typed);
                 app.chrome_dirty = true;
+                // Resolve the host being typed (deduplicated in net) so Enter finds it cached.
+                if e.contains('.') && !e.contains(' ') {
+                    blitz_arena::net::dns_prefetch(&normalize_url(e));
+                }
             }
         } else if !ctrl && !alt && !typed.is_empty() {
             page_took_text = app.text_input(&typed);

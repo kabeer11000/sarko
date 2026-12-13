@@ -279,6 +279,11 @@ pub fn fetch_kind(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(St
     fetch_hooked(url, method, body, headers, kind, None, None)
 }
 
+thread_local! {
+    /// Set on a stale-while-revalidate background thread: its lookup must revalidate.
+    static REVALIDATING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 type Hook<'a> = Option<(&'a dyn Interceptor, &'a RequestInfo)>;
 
 fn fetch_hooked(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(String, String)], kind: &str, hook: Hook, sink: Sink) -> Result<Response, String> {
@@ -346,7 +351,16 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
         let req = Request { url: &parsed, method: &method, kind, initiator: initiator.as_ref(), headers: &hdrs };
         // Sub-resource GETs go through the HTTP cache (documents always hit the network).
         let mut cached = req.cacheable().then(|| cache::lookup(&url)).flatten();
-        if let Some(e) = cached.take_if(|e| e.fresh()) {
+        let revalidating = REVALIDATING.with(|r| r.get());
+        if let Some(e) = cached.take_if(|e| e.fresh() || (e.stale_ok() && !revalidating)) {
+            if !e.fresh() {
+                // stale-while-revalidate: answer now, refresh the entry in the background.
+                let (u, h, k) = (url.clone(), headers.to_vec(), kind.to_string());
+                std::thread::spawn(move || {
+                    REVALIDATING.with(|r| r.set(true));
+                    let _ = fetch_inner(&u, "GET", None, &h, &k, None, None);
+                });
+            }
             cache::count(0);
             return Ok(e.response());
         }
