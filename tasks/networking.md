@@ -147,3 +147,29 @@ which reqwest itself accepts).
 - Fetcher still spawns one thread per request (the connection pool is shared).
 - socket.rs WebSocket TLS could share `tls_config` (ALPN http/1.1).
 - Binary and streaming fetch bodies for YouTube's MediaSource (new P0 from the media stream).
+
+## Binary and streaming response bodies (P0 from the media stream, in progress)
+
+YouTube's player fetches media segments and appends them to MediaSource SourceBuffers;
+today the bytes reach JS as text (`engine.rs` passes `String::from_utf8_lossy(&r.body)` to
+`jsdom::fetch_done(.., body: &str)`), so no valid media data ever arrives.
+
+Done (net side, `src/net.rs`):
+- `Response.body` was already `Vec<u8>` end to end in net.rs; nothing lossy happens there.
+- `Fetcher::start_streaming(tab, req, url, method, body, headers, kind)` + `poll_parts()`:
+  delivers `Part::Head { url, status, content_type }`, `Part::Data(Vec<u8>)` per network read
+  (up to 64 KB, as it arrives), then `Part::End(Result<(), String>)`. Redirects, cookies,
+  cache, interceptor and the 32 MB body cap behave as for `start_kind_with`; responses not
+  read from the network (file:, data:, cache hits, interceptor answers) stream as one chunk.
+- Test `net::streaming_and_binary_bodies`: a local server sends 256 non-UTF-8 bytes, then
+  holds the rest until the client has seen them; checks byte-exact bodies through `poll` and
+  that the first chunk is delivered before the server sends the rest.
+
+Remaining (waits for the forms stream's jsdom.rs/platform.js merge, per the lead):
+- engine.rs: pass `&r.body` (bytes) to `fetch_done`; page fetch() uses `start_streaming`
+  and forwards parts (`fetch_head`, `fetch_chunk`, `fetch_end`) to jsdom.
+- jsdom.rs `fetch_done(.., body: &[u8])`: hand bytes to JS as an ArrayBuffer (one op in
+  the shared op table), platform.js: `Response.arrayBuffer()/blob()/bytes()` from the
+  buffer, `text()/json()` decode UTF-8, `Response.body` a ReadableStream fed by chunk
+  events, XHR `responseType = 'arraybuffer' | 'blob'`.
+- jstest case: fetch a binary data: or file: resource and check `arrayBuffer()` bytes.
