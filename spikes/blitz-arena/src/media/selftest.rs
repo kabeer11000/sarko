@@ -54,8 +54,69 @@ impl Checks {
 
 const STATE: &str = "[v.currentTime.toFixed(2), v.paused, v.readyState, v.duration.toFixed(2), v.videoWidth, window.__ev.join(',')].join(' ')";
 
+fn cpu_ms() -> f64 {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+    let z = || FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let (mut a, mut b, mut k, mut u) = (z(), z(), z(), z());
+    // SAFETY: plain out-parameters for the current process.
+    unsafe { GetProcessTimes(GetCurrentProcess(), &mut a, &mut b, &mut k, &mut u) };
+    let t = |f: FILETIME| ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) as f64 / 1e4;
+    t(k) + t(u)
+}
+
+/// Decoder counters of every live player: (frames, dropped, mean publish us, hardware).
+fn player_stats() -> Vec<(u64, u64, f64, bool)> {
+    crate::arena::outside(|| {
+        super::PLAYERS.lock().unwrap().iter().map(|e| {
+            let s = e.player.shared.lock().unwrap();
+            (s.frames, s.dropped, s.frame_us as f64 / s.frames.max(1) as f64, s.hw)
+        }).collect()
+    })
+}
+
+/// `MEDIA_BENCH=<page>`: play it muted for 5 s, report decode, frame and CPU numbers.
+fn bench(app: &mut App, url: &str) {
+    app.renderer = Some(crate::render::Renderer::offscreen(crate::render::Want::Cpu, app.w as u32, app.h as u32));
+    app.new_tab(url);
+    if !wait(app, 0, "v.readyState === 4", 15) {
+        println!("bench: not ready: {}", eval(app, 0, STATE));
+        return;
+    }
+    eval(app, 0, "(v.muted = true, v.play(), 1)");
+    pump(app, 300);
+    let (c0, t0) = (cpu_ms(), Instant::now());
+    let mut buf = vec![0u32; app.w * app.h];
+    let (mut frames, mut paint_ms) = (0, 0.0);
+    while t0.elapsed() < Duration::from_secs(5) {
+        app.pump_network();
+        app.tick_js();
+        if app.content_dirty {
+            app.content_dirty = false;
+            let t = Instant::now();
+            app.render_content(&mut buf);
+            let _ = app.renderer.as_mut().map(|r| r.present());
+            paint_ms += t.elapsed().as_secs_f64() * 1000.0;
+            frames += 1;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let wall = t0.elapsed().as_secs_f64() * 1000.0;
+    let cpu = cpu_ms() - c0;
+    println!("bench {url}: {}", eval(app, 0, STATE));
+    println!("  page repaints {frames} in {wall:.0} ms, mean render+present {:.2} ms (cpu renderer)", paint_ms / frames.max(1) as f64);
+    for (f, d, us, hw) in player_stats() {
+        println!("  decoder: {f} frames shown, {d} dropped, mean readback+convert {:.2} ms, hw decode {hw}", us / 1000.0);
+    }
+    println!("  process CPU {cpu:.0} ms over {wall:.0} ms = {:.1}% of one core", cpu / wall * 100.0);
+}
+
 pub fn run(app: &mut App, child: bool) -> bool {
     let mut c = Checks(0, 0);
+    if let Ok(url) = std::env::var("MEDIA_BENCH") {
+        bench(app, &url);
+        return true;
+    }
     if child {
         println!("child: restoring session in a new process");
         assert!(app.restore_session(), "no session");
@@ -79,7 +140,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
     }
 
     // 1. Progressive MP4 (H.264/AAC) with controls, painted by the CPU renderer.
-    app.renderer = Some(crate::render::Renderer::offscreen(crate::render::Want::Cpu, app.w as u32, (app.h - CHROME_H) as u32));
+    app.renderer = Some(crate::render::Renderer::offscreen(crate::render::Want::Cpu, app.w as u32, app.h as u32));
     app.new_tab(&page("play.html"));
     let meta = wait(app, 0, "v.readyState === 4", 10);
     c.check("loadedmetadata + canplay", meta, eval(app, 0, STATE));
@@ -90,19 +151,34 @@ pub fn run(app: &mut App, child: bool) -> bool {
     c.check("plays (currentTime advances)", playing, format!("{} after {dt:.2}s", eval(app, 0, STATE)));
     c.check("play() resolves, events", eval(app, 0, "['play','playing','resolved','timeupdate'].every((e) => __ev.includes(e))") == "true", eval(app, 0, "__ev.join(',')"));
     let stats = eval(app, 0, "JSON.stringify(v.getVideoPlaybackQuality())");
-    println!("  playback quality: {stats}; frame stats {}", eval(app, 0, "__sarko_dom.N(209, v.__m.h).join(' ')"));
+    println!("  playback quality: {stats}");
     // A frame is composited at the element's box: sample the centre of the video.
     let mut buf = vec![0u32; app.w * app.h];
     app.content_dirty = true;
     app.render_content(&mut buf);
+    let t1 = Instant::now();
+    if let Some(px) = app.renderer.as_mut().and_then(|r| r.present()) {
+        buf.copy_from_slice(&px[..app.h * app.w]);
+    }
+    println!("  frame render+present {:.1} ms (cpu renderer)", t1.elapsed().as_secs_f64() * 1000.0);
+    if let Ok(path) = std::env::var("MEDIA_PNG") {
+        let px: Vec<u8> = buf.iter().flat_map(|&p| [(p >> 16) as u8, (p >> 8) as u8, p as u8]).collect();
+        if let Ok(f) = std::fs::File::create(&path) {
+            let mut enc = png::Encoder::new(std::io::BufWriter::new(f), app.w as u32, app.h as u32);
+            enc.set_color(png::ColorType::Rgb);
+            let _ = enc.write_header().and_then(|mut w| w.write_image_data(&px));
+        }
+    }
     let rect = eval(app, 0, "(() => { const r = v.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(' '); })()");
     let r: Vec<f64> = rect.split(' ').filter_map(|s| s.parse().ok()).collect();
     if r.len() == 4 {
         let (cx, cy) = ((r[0] + r[2] / 2.0) as usize, (r[1] + r[3] / 3.0) as usize + CHROME_H);
         let colored = (0..20).filter(|k| { let p = buf[(cy + k) * app.w + cx - 10 + k]; p != 0xffffff && p != 0 }).count();
-        let bar = buf[((r[1] + r[3]) as usize - 16 + CHROME_H) * app.w + (r[0] as usize + 60)];
+        let bar = buf[((r[1] + r[3]) as usize - 4 + CHROME_H) * app.w + (r[0] as usize + 60)];
         c.check("frame composited at the element box", colored > 10, format!("rect {rect}, {colored}/20 coloured px"));
-        c.check("native controls painted", bar != 0xffffff, format!("bar px {bar:06x}"));
+        let (r8, g8, b8) = ((bar >> 16) & 255, (bar >> 8) & 255, bar & 255);
+        // Translucent black over any frame colour stays below ~105 per channel.
+        c.check("native controls painted", r8 < 110 && g8 < 110 && b8 < 110, format!("bar px {bar:06x}"));
     }
     eval(app, 0, "(v.pause(), v.currentTime = 2.5, 1)");
     let seeked = wait(app, 0, "!v.seeking && __ev.includes('seeked')", 5);
@@ -122,6 +198,19 @@ pub fn run(app: &mut App, child: bool) -> bool {
     c.check("MSE ranges", eval(app, 2, "[v.buffered.length, v.buffered.start(0) < 0.1, Math.abs(v.buffered.end(0) - 4) < 0.15].join()") == "1,true,true", eval(app, 2, "v.buffered.end(0)"));
 
     // 3. Hibernate with tab 0 paused at 2.5 and tab 1 (MP4 again) playing; revive elsewhere.
+    // preload="none" + poster: no player, poster painted at the box.
+    app.new_tab(&page("poster.html"));
+    pump(app, 1500);
+    app.active = 3;
+    app.content_dirty = true;
+    let mut pbuf = vec![0u32; app.w * app.h];
+    app.render_content(&mut pbuf);
+    if let Some(px) = app.renderer.as_mut().and_then(|r| r.present()) {
+        pbuf.copy_from_slice(&px[..app.h * app.w]);
+    }
+    let centre = pbuf[(120 + CHROME_H) * app.w + 160];
+    c.check("poster shown, no player for preload=none", [16, 8, 0].iter().all(|&k| ((centre >> k) & 255).abs_diff((0x3366cc >> k) & 255) < 8) && eval(app, 3, "v.readyState") == "0", format!("centre px {centre:06x}, readyState {}", eval(app, 3, "v.readyState")));
+    app.close_tab(3);
     app.close_tab(2);
     app.close_tab(1);
     app.new_tab(&page("play.html"));
