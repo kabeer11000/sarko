@@ -35,6 +35,16 @@ const SELECTION_COLOR: Color = Color::from_rgb8(180, 213, 255);
 /// Pre-computed `Scene`s for each CustomWidget, keyed by `(document id, node id)`
 type CustomWidgetSceneMap = HashMap<(usize, NodeId), Scene>;
 
+/// Content the embedder paints for a `<video>`/`<audio>` element: called with the document, the
+/// element and its content-box size, returns a scene in content-box coordinates.
+pub type ExternalContent = fn(&BaseDocument, NodeId, f64, f64) -> Option<Scene>;
+
+// sarko patch: media frames used to be composited after the whole page, above everything (fixed
+// headers included) and outside every clip. The embedder registers its painter once at start-up;
+// it is drawn in the element's place in paint order, under its transform and clips.
+// A fn pointer into the exe image (built without ASLR), never referenced from an arena.
+pub static EXTERNAL_CONTENT: std::sync::OnceLock<ExternalContent> = std::sync::OnceLock::new();
+
 /// Paint a [`blitz_dom::BaseDocument`] by pushing drawing commands into
 /// an impl [`anyrender::PaintScene`].
 ///

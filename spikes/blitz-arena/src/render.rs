@@ -234,9 +234,8 @@ impl Renderer {
                 let mut p = Outside { inner: &mut vp, mirror: &mut self.mirror };
                 let clip = Rect::new(x as f64, y as f64, (x + w) as f64, (y + h) as f64);
                 p.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
+                // Media frames are painted inside paint_scene via blitz_paint::EXTERNAL_CONTENT.
                 blitz_paint::paint_scene(&mut p, doc, 1.0, w, h, x, y);
-                // media hook (src/media): video frames are outside blobs; bypass Mirror.
-                crate::media::paint(p.inner, arena.slot(), doc, x as f64, y as f64);
                 p.pop_layer();
             }
             Backend::Cpu(c) => {
@@ -255,12 +254,8 @@ impl Renderer {
                 c.rgba.resize((w * h * 4) as usize, 0);
                 c.by_size[i].1.reset(); // render() leaves last frame's commands in place
                 let mirror = &mut self.mirror;
-                let slot = arena.slot();
                 c.by_size[i].1.render(
-                    |s| {
-                        blitz_paint::paint_scene(&mut Outside { inner: s, mirror }, doc, 1.0, w, h, 0, 0);
-                        crate::media::paint(s, slot, doc, 0.0, 0.0); // media hook (src/media)
-                    },
+                    |s| blitz_paint::paint_scene(&mut Outside { inner: s, mirror }, doc, 1.0, w, h, 0, 0),
                     &mut c.rgba,
                 );
                 blit(&c.rgba, w, h, &mut self.frame, self.w, self.h, x, y);

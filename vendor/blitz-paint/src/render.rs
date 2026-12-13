@@ -872,6 +872,7 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
 
                                 cx.transform = self.scrolled_transform(node, cx.transform);
                                 cx.draw_image(scene);
+                                cx.draw_external_content(scene); // sarko patch
                                 #[cfg(feature = "svg")]
                                 cx.draw_svg(scene);
                                 #[cfg(feature = "custom-widget")]
@@ -1274,6 +1275,25 @@ impl ElementCx<'_, '_> {
                 };
             }
 
+            // sarko patch: placeholder while the input is empty
+            if let Some((layout, color)) = &input_data.placeholder
+                && input_data.editor.raw_text().is_empty()
+            {
+                let mut draw_text_context = self.context.draw_text_context.borrow_mut();
+                crate::text::stroke_text(
+                    scene,
+                    layout.lines(),
+                    self.context.dom,
+                    transform,
+                    TextPaintOptions {
+                        scale: self.scale,
+                        brush_override: Some(color.as_srgb_color()),
+                    },
+                    self.node.id,
+                    &mut draw_text_context,
+                );
+            }
+
             // Render text
             let mut draw_text_context = self.context.draw_text_context.borrow_mut();
             crate::text::stroke_text(
@@ -1591,6 +1611,26 @@ impl ElementCx<'_, '_> {
                     scene.draw_image(to_peniko_image(image, quality).as_ref(), transform);
                 },
             );
+        }
+    }
+
+    /// sarko patch: `<video>`/`<audio>` content from the embedder (see `crate::EXTERNAL_CONTENT`).
+    fn draw_external_content(&self, scene: &mut impl PaintScene) {
+        if !matches!(self.element.name.local.as_ref(), "video" | "audio") {
+            return;
+        }
+        let Some(paint) = crate::EXTERNAL_CONTENT.get() else {
+            return;
+        };
+        let content_box = self.frame.content_box();
+        if let Some(content) = paint(
+            self.context.dom,
+            self.node.id,
+            content_box.width(),
+            content_box.height(),
+        ) {
+            let transform = self.transform.pre_translate(content_box.origin().to_vec2());
+            scene.append_scene(content, transform);
         }
     }
 

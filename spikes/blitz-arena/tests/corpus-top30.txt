@@ -1,30 +1,31 @@
-https://example.com/
-https://en.wikipedia.org/wiki/Lisbon
-https://news.ycombinator.com/
-https://www.bbc.com/news
-https://www.nytimes.com/
-https://www.npr.org/
-https://www.theguardian.com/international
-https://www.reuters.com/
-https://arstechnica.com/
-https://github.com/
-https://github.com/rust-lang/rust
-https://stackoverflow.com/questions
-https://developer.mozilla.org/en-US/docs/Web/CSS/display
-https://docs.rs/serde/latest/serde/
-https://www.rust-lang.org/
-https://react.dev/
-https://lit.dev/
-https://www.youtube.com/
-https://www.youtube.com/results?search_query=lofi
-https://www.google.com/search?q=sarko
-https://duckduckgo.com/html/?q=sarko
-https://www.amazon.com/
-https://www.ebay.com/
-https://www.reddit.com/r/rust/
-https://old.reddit.com/r/rust/
-https://x.com/
-https://www.imdb.com/
-https://www.apple.com/
-https://www.microsoft.com/en-us/
-https://panes.kabeers.network/
+# name url (input for the corpus binary and the Edge reference script; see tasks/layout-corpus.md)
+example https://example.com/
+wikipedia https://en.wikipedia.org/wiki/Lisbon
+hn https://news.ycombinator.com/
+bbc https://www.bbc.com/news
+nytimes https://www.nytimes.com/
+npr https://www.npr.org/
+guardian https://www.theguardian.com/international
+reuters https://www.reuters.com/
+arstechnica https://arstechnica.com/
+github https://github.com/
+githubrepo https://github.com/rust-lang/rust
+stackoverflow https://stackoverflow.com/questions
+mdn https://developer.mozilla.org/en-US/docs/Web/CSS/display
+docsrs https://docs.rs/serde/latest/serde/
+rustlang https://www.rust-lang.org/
+react https://react.dev/
+lit https://lit.dev/
+youtube https://www.youtube.com/
+youtubesearch https://www.youtube.com/results?search_query=lofi
+google https://www.google.com/search?q=sarko
+ddg https://duckduckgo.com/html/?q=sarko
+amazon https://www.amazon.com/
+ebay https://www.ebay.com/
+reddit https://www.reddit.com/r/rust/
+oldreddit https://old.reddit.com/r/rust/
+x https://x.com/
+imdb https://www.imdb.com/
+apple https://www.apple.com/
+microsoft https://www.microsoft.com/en-us/
+panes https://panes.kabeers.network/

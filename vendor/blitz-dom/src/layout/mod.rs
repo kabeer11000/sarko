@@ -29,6 +29,7 @@ pub(crate) mod damage;
 pub(crate) mod inline;
 pub(crate) mod list;
 pub(crate) mod paint_tree;
+pub(crate) mod placeholder; // sarko patch
 pub(crate) mod replaced;
 pub(crate) mod table;
 #[cfg(feature = "writing-mode")]

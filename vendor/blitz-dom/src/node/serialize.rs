@@ -168,6 +168,64 @@ impl Node {
         output
     }
 
+    /// `svg_source` plus copies of the elements it references by `href="#id"` / `url(#id)` that
+    /// live outside this subtree, in a trailing `<defs>`.
+    // sarko patch: icon sprites keep `<symbol>`s (and gradients) in one hidden `<svg>` and every
+    // icon is `<svg><use href="#icon"/></svg>`; usvg only sees the icon's own subtree, so those
+    // icons drew nothing. `currentColor` inside a copied element takes this `<svg>`'s colour
+    // (what `<use>` inherits in browsers). Ceiling: a sprite inserted after this `<svg>` was
+    // built is not picked up until the `<svg>` is rebuilt.
+    #[cfg(feature = "svg")]
+    pub fn svg_source_with_external_refs(
+        &self,
+        by_id: impl Fn(&str) -> Option<blitz_traits::node_id::NodeId>,
+    ) -> String {
+        let mut source = self.svg_source();
+        let color = self
+            .primary_styles()
+            .map(|s| s.clone_color().to_css_string())
+            .unwrap_or_else(|| "black".into());
+        let opts = SerializeOpts {
+            xml_namespaces: true,
+            ..SerializeOpts::html(OutputStyle::Normal)
+        };
+        let mut defs = String::new();
+        let mut seen: Vec<String> = Vec::new();
+        let mut pending = svg_fragment_refs(&source);
+        while let Some(id) = pending.pop() {
+            if seen.contains(&id) {
+                continue;
+            }
+            seen.push(id.clone());
+            let Some(target) = by_id(&id)
+                .filter(|&t| self.tree()[t].element_data().is_some_and(|e| e.name.ns == ns!(svg)))
+            else {
+                continue;
+            };
+            let mut ancestor = Some(target);
+            while let Some(a) = ancestor {
+                if a == self.id {
+                    break;
+                }
+                ancestor = self.tree()[a].parent;
+            }
+            if ancestor.is_some() {
+                continue; // defined inside this subtree
+            }
+            let mut copy = String::new();
+            self.tree()[target].write_outer_html_in_style(&mut copy, opts, 0);
+            let copy = copy.replace("currentColor", &color);
+            pending.extend(svg_fragment_refs(&copy));
+            defs.push_str(&copy);
+        }
+        if !defs.is_empty() {
+            if let Some(end) = source.rfind("</") {
+                source.insert_str(end, &format!("<defs>{defs}</defs>"));
+            }
+        }
+        source
+    }
+
     fn write_outer_html_in_style(&self, writer: &mut String, opts: SerializeOpts, nesting: usize) {
         const INDENT: &str = "  ";
         let style = opts.style;
@@ -318,8 +376,42 @@ impl Node {
     }
 }
 
+/// Ids referenced as `href="#id"` (also `xlink:href`) or `url(#id)` in serialized SVG source.
+// sarko patch: see `svg_source_with_external_refs`.
+#[cfg(feature = "svg")]
+fn svg_fragment_refs(source: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    for (pat, quoted) in [("href=\"#", false), ("url(#", false), ("url(", true)] {
+        for (at, _) in source.match_indices(pat) {
+            let mut rest = &source[at + pat.len()..];
+            if quoted {
+                let Some(r) = ["&quot;#", "'#", "&#x27;#", "&#39;#"]
+                    .iter()
+                    .find_map(|q| rest.strip_prefix(q))
+                else {
+                    continue;
+                };
+                rest = r;
+            }
+            let end = rest.find(['"', ')', '\'', '&', ' ']).unwrap_or(rest.len());
+            if end > 0 {
+                ids.push(rest[..end].to_string());
+            }
+        }
+    }
+    ids
+}
+
 #[cfg(all(test, feature = "svg"))]
 mod tests {
+    #[test]
+    fn svg_fragment_refs_finds_href_and_url() {
+        let ids = super::svg_fragment_refs(
+            r##"<use href="#a"/><use xlink:href="#b"/><rect fill="url(#c)" stroke="url(&quot;#d&quot;)"/>"##,
+        );
+        assert_eq!(ids, ["a", "b", "c", "d"]);
+    }
+
     use markup5ever::{LocalName, Namespace, Prefix, QualName, local_name, ns};
 
     use crate::{Attribute, BaseDocument, DocumentConfig, ElementData, NodeData};
