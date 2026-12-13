@@ -29,6 +29,13 @@ if (Test-Path $del) {
 }
 $env:CARGO_TARGET_DIR = "C:\sarko\target\$Name"
 $env:CARGO_BUILD_JOBS = '4'
+# One compile cache shared by every stream: identical dependencies compile once per VM.
+# Incremental crates are not cached (sccache skips them); dependencies are.
+if (Test-Path 'C:\sarko\tools\mingw64\bin\sccache.exe') {
+    $env:RUSTC_WRAPPER = 'C:\sarko\tools\mingw64\bin\sccache.exe'
+    $env:SCCACHE_DIR = 'C:\sarko\sccache'
+    $env:SCCACHE_CACHE_SIZE = '30G'
+}
 Set-Location $wt
 Write-Output "== vm: $Name at $Base, running: $Cmd"
 Invoke-Expression $Cmd

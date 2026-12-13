@@ -22,6 +22,16 @@ if (-not (Test-Path "$root\tools\mingw64\bin\gcc.exe")) {
     Remove-Item "$root\tools\winlibs.zip"
 }
 
+if (-not (Test-Path "$root	ools\mingw64in\sccache.exe")) {
+    Write-Output 'installing sccache'
+    $r = Invoke-RestMethod https://api.github.com/repos/mozilla/sccache/releases/latest
+    $a = $r.assets | Where-Object { $_.name -match 'x86_64-pc-windows-msvc\.zip$' } | Select-Object -First 1
+    Invoke-WebRequest $a.browser_download_url -OutFile "$root	ools\sccache.zip"
+    Expand-Archive "$root	ools\sccache.zip" -DestinationPath "$root	ools\sccache" -Force
+    $exe = Get-ChildItem "$root	ools\sccache" -Recurse -Filter sccache.exe | Select-Object -First 1
+    Copy-Item $exe.FullName "$root	ools\mingw64in\sccache.exe" -Force
+}
+
 # Persist PATH for future SSH sessions.
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 foreach ($p in @("$env:USERPROFILE\.cargo\bin", "$root\tools\mingw64\bin")) {
