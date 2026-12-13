@@ -24,11 +24,13 @@ pub const SITES: [(&str, &str); 8] = [
 const SETTLE: Duration = Duration::from_millis(1500);
 const FRAME: Duration = Duration::from_millis(16);
 
-/// --child-firstload <profile> <url> <current|legacy> <cap secs>
+/// --child-firstload <profile> <url> <current|legacy|warm> <cap secs> <http cache dir>
 pub fn child(args: &[String]) {
     use std::hash::{Hash, Hasher};
     let (profile, url, mode, cap) = (PathBuf::from(&args[0]), args[1].clone(), args[2].clone(), args[3].parse::<u64>().unwrap_or(20));
     blitz_arena::loading::set_legacy(mode == "legacy");
+    // The suite picks the HTTP cache: an empty folder per cold run, a filled one for `warm`.
+    blitz_arena::net::set_cache_dir(args.get(4).map(PathBuf::from));
     let (mut app, _statics) = boot(&profile);
     app.renderer = Some(Renderer::offscreen(Want::Cpu, W as u32, H as u32));
     let mut buf = vec![0u32; W * H];
@@ -91,6 +93,8 @@ pub fn child(args: &[String]) {
         "frames": frames, "held_frames": t.held_frames, "visible_changes_after_paint": changes_after_paint,
         "frame_ms_median": r2(median(&frame_ms)),
         "title": app.tabs[0].title.clone(),
+        // HTTP cache: sub-resources served fresh / revalidated (304) / requested from the network.
+        "cache_fresh": blitz_arena::net::cache_stats()[0], "cache_304": blitz_arena::net::cache_stats()[1], "cache_net": blitz_arena::net::cache_stats()[2],
     });
     println!("CHILD {v}");
     std::process::exit(0); // skip teardown of in-flight fetch threads
@@ -115,13 +119,21 @@ pub fn suite(cfg: &Cfg) -> Value {
     let runs = if cfg.quick { 1 } else { 3 };
     let cap = if cfg.quick { 15 } else { 25 };
     let mut rows = Vec::new();
+    let cache = |tag: &str| {
+        let d = cfg.profile.join(format!("firstload-cache-{tag}"));
+        let _ = std::fs::remove_dir_all(&d);
+        d.display().to_string()
+    };
     for (name, url) in SITES {
-        for mode in ["legacy", "current"] {
+        // `warm` = a repeat visit: the HTTP cache holds what one earlier load stored.
+        let warm = cache(&format!("warm-{name}"));
+        let child = |mode: &str, dir: String| spawn_child(&["--child-firstload".into(), cfg.profile.display().to_string(), url.into(), mode.into(), cap.to_string(), dir]).0;
+        child("current", warm.clone());
+        for mode in ["legacy", "current", "warm"] {
             eprintln!("bench: first-load {name} ({mode})");
             let mut rs = Vec::new();
-            for _ in 0..runs {
-                let (v, _) = spawn_child(&["--child-firstload".into(), cfg.profile.display().to_string(), url.into(), mode.into(), cap.to_string()]);
-                rs.push(v);
+            for r in 0..runs {
+                rs.push(child(mode, if mode == "warm" { warm.clone() } else { cache(&format!("cold-{r}")) }));
             }
             let mut row = merge(&rs);
             row["name"] = json!(format!("{name}/{mode}"));

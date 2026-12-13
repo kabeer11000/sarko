@@ -17,6 +17,18 @@ use super::{unix_now, Response};
 
 static DIR: RwLock<Option<PathBuf>> = RwLock::new(None);
 
+/// Lookups served fresh from disk / revalidated with a 304 / sent to the network (stats for
+/// bench; process-wide, never read by pages).
+pub static STATS: [std::sync::atomic::AtomicU32; 3] = [const { std::sync::atomic::AtomicU32::new(0) }; 3];
+
+pub fn cache_stats() -> [u32; 3] {
+    STATS.each_ref().map(|a| a.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+pub(super) fn count(i: usize) {
+    STATS[i].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Entries larger than this are not stored.
 const MAX_ENTRY: usize = 16 << 20;
 /// The startup sweep trims the folder to `TRIM_TO` once it exceeds `MAX_TOTAL`.
@@ -42,6 +54,8 @@ pub(super) struct Entry {
     pub url: String,
     pub content_type: String,
     pub fresh_until: u64,
+    /// stale-while-revalidate: until then a stale entry is served while it is revalidated.
+    pub swr_until: u64,
     pub etag: Option<String>,
     pub last_modified: Option<String>,
     pub body: Vec<u8>,
@@ -50,6 +64,10 @@ pub(super) struct Entry {
 impl Entry {
     pub fn fresh(&self) -> bool {
         self.fresh_until > unix_now()
+    }
+
+    pub fn stale_ok(&self) -> bool {
+        self.swr_until > unix_now()
     }
 
     pub fn response(self) -> Response {
@@ -72,13 +90,14 @@ pub(super) fn lookup(url: &str) -> Option<Entry> {
     let bytes = std::fs::read(path(url)?).ok()?;
     let split = bytes.windows(2).position(|w| w == b"\n\n")?;
     let head = std::str::from_utf8(&bytes[..split]).ok()?;
-    let mut e = Entry { url: String::new(), content_type: String::new(), fresh_until: 0, etag: None, last_modified: None, body: bytes[split + 2..].to_vec() };
+    let mut e = Entry { url: String::new(), content_type: String::new(), fresh_until: 0, swr_until: 0, etag: None, last_modified: None, body: bytes[split + 2..].to_vec() };
     for line in head.lines() {
         let (k, v) = line.split_once('\t')?;
         match k {
             "url" => e.url = v.into(),
             "type" => e.content_type = v.into(),
             "fresh" => e.fresh_until = v.parse().ok()?,
+            "swr" => e.swr_until = v.parse().ok()?,
             "etag" => e.etag = Some(v.into()),
             "modified" => e.last_modified = Some(v.into()),
             _ => {}
@@ -131,7 +150,9 @@ pub(super) fn store(url: &str, h: &dyn Headers, content_type: &str, body: &[u8])
     if body.len() > MAX_ENTRY || (fresh_for == 0 && etag.is_none() && modified.is_none()) {
         return;
     }
-    let mut head = format!("url\t{}\ntype\t{}\nfresh\t{}\n", url.split('#').next().unwrap_or(url), content_type, now + fresh_for);
+    let cc = h.get("cache-control").unwrap_or_default().to_ascii_lowercase();
+    let swr = cc.split(',').find_map(|d| d.trim().strip_prefix("stale-while-revalidate=")).and_then(|v| v.trim_matches('"').parse::<u64>().ok()).unwrap_or(0);
+    let mut head = format!("url\t{}\ntype\t{}\nfresh\t{}\nswr\t{}\n", url.split('#').next().unwrap_or(url), content_type, now + fresh_for, now + fresh_for + swr);
     for (k, v) in [("etag", etag), ("modified", modified)] {
         if let Some(v) = v.filter(|v| !v.contains('\n')) {
             head.push_str(&format!("{k}\t{v}\n"));
@@ -221,6 +242,9 @@ fn cache_policy() {
     refresh(&e, &vec![("cache-control", "max-age=60")]);
     let e = lookup(url).expect("refreshed");
     assert!(e.fresh() && e.etag.as_deref() == Some("\"v2\"") && e.body == b"x");
+    store(url, &vec![("cache-control", "max-age=0, stale-while-revalidate=60"), ("etag", "\"v3\"")], "text/javascript", b"y");
+    let e = lookup(url).expect("swr");
+    assert!(!e.fresh() && e.stale_ok());
     store("https://example.com/nothing", &vec![], "text/plain", b"x");
     assert!(lookup("https://example.com/nothing").is_none());
     set_cache_dir(None);

@@ -275,7 +275,8 @@ impl App {
             self.document_arrived(i, &res);
         } else {
             let headers = referrer.filter(|r| r.starts_with("http")).map(|r| ("referer".to_string(), r)).into_iter().collect();
-            self.fetcher.start_kind_with(tab.id, id, url, "GET".into(), None, headers, "document");
+            // Streamed: the preload scanner sees the HTML as it arrives (doc_part).
+            self.fetcher.start_streaming(tab.id, id, url, "GET".into(), None, headers, "document");
         }
         self.chrome_dirty = true;
     }
@@ -574,11 +575,54 @@ impl App {
         }
     }
 
+    /// A part of a streamed document response: collect the bytes, run the preload scanner
+    /// on what has arrived (sub-resource requests start before the last byte), commit at End.
+    fn doc_part(&mut self, tab_id: u64, req: u32, part: net::Part) {
+        let Some(i) = self.tabs.iter().position(|t| t.id == tab_id) else { return };
+        if self.tabs[i].doc_req != Some(req) {
+            if matches!(part, net::Part::End(_)) {
+                self.doc_reqs.remove(&req);
+            }
+            return;
+        }
+        let load = &mut self.tabs[i].load;
+        match part {
+            net::Part::Head { url, status, content_type } => load.doc = Some(crate::loading::DocStream { url, status, content_type, body: Vec::new(), scanned: 0 }),
+            net::Part::Data(d) => {
+                let Some(doc) = load.doc.as_mut() else { return };
+                doc.body.extend_from_slice(&d);
+                // ponytail: rescans the whole prefix at most every 32 KB (quadratic in theory;
+                // ~1 ms per 100 KB scan); an incremental scanner if documents get huge.
+                let html_ok = doc.content_type.to_ascii_lowercase().contains("html") && doc.url.starts_with("http") && doc.status < 300;
+                // SARKO_NO_EARLY_SCAN: bench A/B switch (scan only the complete document, as before).
+                if !html_ok || crate::loading::legacy() || doc.body.len() < doc.scanned + (32 << 10) || std::env::var_os("SARKO_NO_EARLY_SCAN").is_some() {
+                    return;
+                }
+                doc.scanned = doc.body.len();
+                let (html, url) = (String::from_utf8_lossy(&doc.body).into_owned(), doc.url.clone());
+                self.preload(i, &html, &url);
+            }
+            net::Part::End(r) => {
+                self.doc_reqs.remove(&req);
+                let res = r.and_then(|()| load.doc.take().map(|d| net::Response { url: d.url, status: d.status, content_type: d.content_type, body: d.body }).ok_or_else(|| "no response".to_string()));
+                self.document_arrived(i, &res);
+            }
+        }
+    }
+
     /// Preload scanner (loading.rs): request the stylesheets and preloaded fonts the document
-    /// links before it is parsed; Blitz's own requests for them adopt these.
+    /// links before it is parsed; Blitz's own requests for them adopt these. Also resolves the
+    /// hosts of hinted and linked origins early (net::dns_prefetch). Runs again on more of a
+    /// streaming document: what was started already is skipped.
     fn preload(&mut self, i: usize, html: &str, url: &str) {
         let Ok(base) = url::Url::parse(url) else { return };
+        for origin in crate::loading::scan_hints(html, &base) {
+            net::dns_prefetch(&origin);
+        }
         for (href, kind) in crate::loading::scan_preloads(html, &base) {
+            if self.tabs[i].load.has_preload(&href) {
+                continue;
+            }
             let id = self.next_req;
             self.next_req += 1;
             let mut headers = vec![("referer".to_string(), url.to_string())];
@@ -654,6 +698,10 @@ impl App {
             self.fetcher.start_streaming(tab, id, url, method, body, headers, "xhr"); // resource type for embedder request hooks
         }
         for (tab_id, req, part) in self.fetcher.poll_parts() {
+            if self.doc_reqs.contains_key(&req) {
+                self.doc_part(tab_id, req, part);
+                continue;
+            }
             let end = matches!(part, net::Part::End(_));
             let fid = if end { self.js_fetch_reqs.remove(&req) } else { self.js_fetch_reqs.get(&req).copied() };
             let (Some((_, fid)), Some(i)) = (fid, self.tabs.iter().position(|t| t.id == tab_id)) else { continue };

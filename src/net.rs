@@ -21,7 +21,7 @@ mod cache;
 #[path = "net/cookies.rs"]
 mod cookies;
 
-pub use cache::{cache_dir, set_cache_dir};
+pub use cache::{cache_dir, cache_stats, set_cache_dir};
 pub use cookies::{cookie_header_for, cookies, load_cookies, remove_cookies, save_cookies, set_cookie, store_set_cookies, Cookie, SameSite};
 
 pub struct Response {
@@ -227,6 +227,30 @@ pub fn user_agent() -> String {
     if s.user_agent.is_empty() { DEFAULT_USER_AGENT.to_string() } else { s.user_agent.clone() }
 }
 
+/// Resolve `url`'s host in the background so the request that follows finds it in the OS
+/// resolver cache (`<link rel=dns-prefetch|preconnect>`, origins found while the HTML
+/// streams in, the address bar). Never with a proxy: socks5h must not leak lookups.
+/// ponytail: DNS only; a real preconnect (TCP + TLS into the client's pool) needs a connect
+/// API reqwest/hyper-util do not expose.
+pub fn dns_prefetch(url: &str) {
+    static SEEN: Mutex<Vec<(String, std::time::Instant)>> = Mutex::new(Vec::new());
+    let Some((host, port)) = url::Url::parse(url).ok().and_then(|u| Some((u.host_str()?.to_string(), u.port_or_known_default()?))) else { return };
+    if proxy().is_some() || host.parse::<std::net::IpAddr>().is_ok() {
+        return;
+    }
+    {
+        let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+        seen.retain(|(_, t)| t.elapsed() < Duration::from_secs(60));
+        if seen.iter().any(|(h, _)| *h == host) {
+            return;
+        }
+        seen.push((host.clone(), std::time::Instant::now()));
+    }
+    std::thread::spawn(move || {
+        let _ = std::net::ToSocketAddrs::to_socket_addrs(&(host.as_str(), port));
+    });
+}
+
 /// When Some, every fetch appends "status-or-ERR, ms, bytes, content-type, url[, error]" (tab-separated) (corpus tool).
 pub static TRACE: Mutex<Option<Vec<String>>> = Mutex::new(None);
 
@@ -323,7 +347,11 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
         // Sub-resource GETs go through the HTTP cache (documents always hit the network).
         let mut cached = req.cacheable().then(|| cache::lookup(&url)).flatten();
         if let Some(e) = cached.take_if(|e| e.fresh()) {
+            cache::count(0);
             return Ok(e.response());
+        }
+        if req.cacheable() {
+            cache::count(2);
         }
         let mut resp = send(&req, body.clone(), cached.as_ref())?;
         let status = resp.status().as_u16();
@@ -331,6 +359,7 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
         cookies::store(&parsed, &set, req.cookie_context());
         if let (304, Some(e)) = (status, cached) {
             cache::refresh(&e, resp.headers());
+            cache::count(1);
             return Ok(e.response());
         }
         if status == 401 {
@@ -523,6 +552,19 @@ impl Request<'_> {
                 list.push(("if-modified-since".into(), m.clone()));
             }
         }
+        // RFC 9218 urgency (lower = sooner; "i" = incremental), as Chromium sends it: servers
+        // multiplexing one HTTP/2 connection send render-blocking bytes first. Callers may set it.
+        if !list.iter().any(|(k, _)| k == "priority") {
+            let p = match self.kind {
+                "document" | "download" => "u=0, i",
+                "stylesheet" | "font" => "u=0",
+                "script" => "u=1",
+                "xhr" => "u=1, i",
+                "image" => "u=2, i",
+                _ => "u=4, i",
+            };
+            list.push(("priority".into(), p.into()));
+        }
         list
     }
 }
@@ -638,7 +680,7 @@ fn request_headers() {
     let nav = Request { url: &target, method: "GET", kind: "document", initiator: None, headers: &[] };
     let h = names(&nav);
     let keys: Vec<&str> = h.iter().map(|s| s.split('=').next().unwrap()).collect();
-    assert_eq!(keys, ["sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform", "upgrade-insecure-requests", "user-agent", "accept", "sec-fetch-site", "sec-fetch-mode", "sec-fetch-user", "sec-fetch-dest", "accept-encoding", "accept-language"]);
+    assert_eq!(keys, ["sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform", "upgrade-insecure-requests", "user-agent", "accept", "sec-fetch-site", "sec-fetch-mode", "sec-fetch-user", "sec-fetch-dest", "accept-encoding", "accept-language", "priority"]);
     assert!(h.contains(&"sec-fetch-site=none".to_string()));
     let cdn = url::Url::parse("https://cdn.other.net/f.woff2").unwrap();
     let extra = [("Referer".to_string(), page.to_string()), ("accept".to_string(), "font/woff2".to_string())];

@@ -104,7 +104,10 @@ pub(super) fn frame(dir: &Path) {
             None => {
                 let cookies = load_cookies(dir);
                 // The HTTP cache lives beside the cookies (network threads use it, never pages).
-                net::set_cache_dir(Some(dir.join("http-cache")));
+                if net::cache_dir().is_none() {
+                    // (bench first-load sets its own cold/warm cache before the first frame)
+                    net::set_cache_dir(Some(dir.join("http-cache")));
+                }
                 *g = Some(Profile { dir: dir.to_path_buf(), areas: HashMap::new(), cookies, flushed: Instant::now() });
             }
             Some(p) if p.flushed.elapsed() >= FLUSH_EVERY => p.flush(),

@@ -172,6 +172,18 @@ pub struct Load {
     /// Preloaded responses adopted after they arrived: delivered on the next pump.
     pub ready: Vec<(u32, Result<crate::net::Response, String>)>,
     pub t: Timeline,
+    /// The document response while its bytes stream in (engine `doc_part`).
+    pub doc: Option<DocStream>,
+}
+
+/// A document response being received: its head, the bytes so far, and how much of them the
+/// preload scanner has seen.
+pub struct DocStream {
+    pub url: String,
+    pub status: u16,
+    pub content_type: String,
+    pub body: Vec<u8>,
+    pub scanned: usize,
 }
 
 enum Preload {
@@ -198,6 +210,9 @@ impl Load {
     pub fn navigate(&mut self) {
         self.nav = Some(Instant::now());
         self.t = Timeline::default();
+        self.doc = None;
+        self.preloads.clear();
+        self.preload_ids.clear();
     }
 
     /// The document's response arrived.
@@ -206,10 +221,11 @@ impl Load {
             self.nav = Some(Instant::now());
         }
         self.t.response_ms = self.ms(Instant::now());
-        self.reqs.clear();
-        self.preloads.clear();
-        self.preload_ids.clear();
+        // Preloads started while the document streamed in belong to it (cleared at navigate).
+        let ids = &self.preload_ids;
+        self.reqs.retain(|r, _| ids.contains_key(r));
         self.ready.clear();
+        self.doc = None;
     }
 
     /// A new document is committed: hold its first paint. `prev` (if any) stays visible.
@@ -237,6 +253,11 @@ impl Load {
         self.t.preloads += 1;
         self.preload_ids.insert(req, url.clone());
         self.preloads.insert(url, Preload::Flight(req));
+    }
+
+    /// A preload of `url` was already started for this document.
+    pub fn has_preload(&self, url: &str) -> bool {
+        self.preloads.contains_key(url)
     }
 
     /// Blitz requests `url`: reuse a preload of it if there is one.
@@ -396,7 +417,9 @@ pub fn scan_preloads(html: &str, base: &url::Url) -> Vec<(String, Kind)> {
     let l = lower.as_bytes();
     let mut out: Vec<(String, Kind)> = Vec::new();
     let mut i = 0;
-    while let Some(off) = lower[i..].find('<') {
+    // `get`: a skip past an unterminated comment/script (a truncated, still-streaming
+    // document) leaves `i` beyond the end.
+    while let Some(off) = lower.get(i..).and_then(|r| r.find('<')) {
         i += off;
         let rest = &lower[i..];
         if rest.starts_with("<!--") {
@@ -439,6 +462,40 @@ pub fn scan_preloads(html: &str, base: &url::Url) -> Vec<(String, Kind)> {
         let url = url.to_string();
         if !out.iter().any(|(u, _)| *u == url) {
             out.push((url, kind));
+        }
+    }
+    out
+}
+
+/// Origins worth resolving early (net::dns_prefetch): `<link rel=preconnect|dns-prefetch>`
+/// targets and the hosts of `<script src>` / `<img src>`, as `scheme://host[:port]/`, each
+/// once. A byte scan like `scan_preloads` (no comment/script skipping: a stray hit only costs
+/// one DNS lookup).
+pub fn scan_hints(html: &str, base: &url::Url) -> Vec<String> {
+    let lower = html.to_ascii_lowercase();
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while let Some(off) = lower[i..].find('<') {
+        i += off + 1;
+        let tag = ["link", "script", "img"].into_iter().find(|t| lower[i..].starts_with(t) && lower.as_bytes().get(i + t.len()).is_some_and(|c| c.is_ascii_whitespace()));
+        let Some(tag) = tag else { continue };
+        let end = lower[i..].find('>').map_or(lower.len(), |e| i + e);
+        let attrs = link_attrs(&html[i + tag.len()..end], &lower[i + tag.len()..end]);
+        let get = |n: &str| attrs.iter().find(|(k, _)| k == n).map(|(_, v)| v.as_str());
+        let target = if tag == "link" {
+            let rel = get("rel").unwrap_or("").to_ascii_lowercase();
+            rel.split_ascii_whitespace().any(|r| r == "preconnect" || r == "dns-prefetch").then(|| get("href")).flatten()
+        } else {
+            get("src")
+        };
+        i = end;
+        let Some(u) = target.and_then(|t| base.join(t.trim()).ok()) else { continue };
+        if !matches!(u.scheme(), "http" | "https") || u.host_str().is_none() {
+            continue;
+        }
+        let origin = format!("{}/", u.origin().ascii_serialization());
+        if !out.contains(&origin) {
+            out.push(origin);
         }
     }
     out
@@ -490,6 +547,14 @@ fn link_attrs(raw: &str, lower: &str) -> Vec<(String, String)> {
 }
 
 #[test]
+fn hint_scan() {
+    let base = url::Url::parse("https://example.com/a/").unwrap();
+    let html = r#"<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel=dns-prefetch href=//cdn.example.net>
+<script src="/app.js"></script><img src="https://img.example.org:8443/x.png" alt="é"><img src="data:image/png;base64,AA"><link rel=icon href=https://other.com/i.png>"#;
+    assert_eq!(scan_hints(html, &base), ["https://fonts.gstatic.com/", "https://cdn.example.net/", "https://example.com/", "https://img.example.org:8443/"]);
+}
+
+#[test]
 fn preload_scan() {
     let base = url::Url::parse("https://a.test/dir/page").unwrap();
     let html = r#"<html><head><!-- <link rel=stylesheet href=no.css> -->
@@ -497,6 +562,11 @@ fn preload_scan() {
 <script>var x = '<link rel=stylesheet href=js.css>';</script>
 <link rel="alternate stylesheet" href="alt.css"><link rel=icon href=i.png><link rel=preload as=image href=x.png>
 <link rel=stylesheet href=https://cdn.test/x.css media=print></head><body><link rel="stylesheet" href="/s/main.css?a=1&b=2"></body>"#;
+    // Truncated documents (streaming) never panic.
+    for cut in ["<!-- open", "<script>x", "<link rel=stylesheet href=a.css", "<li"] {
+        let _ = scan_preloads(cut, &base);
+        let _ = scan_hints(cut, &base);
+    }
     let got = scan_preloads(html, &base);
     let want = vec![
         ("https://a.test/s/main.css?a=1&b=2".to_string(), Kind::Css { blocking: false }),
