@@ -19,7 +19,7 @@ fn css_fixture(name: &str) -> String {
 fn pages(cfg: &Cfg) -> Vec<(String, String)> {
     let mut v: Vec<(String, String)> = Vec::new();
     if !cfg.sites.is_empty() {
-        for (n, u) in [("wikipedia", "https://en.wikipedia.org/wiki/Web_browser"), ("hn", "https://news.ycombinator.com/"), ("panes", "https://panes.kabeers.network/")] {
+        for (n, u) in [("wikipedia", "https://en.wikipedia.org/wiki/Web_browser"), ("hn", "https://news.ycombinator.com/")] {
             v.push((n.into(), u.into()));
         }
     }
@@ -27,6 +27,11 @@ fn pages(cfg: &Cfg) -> Vec<(String, String)> {
     v.push(("cards".into(), fixture("cards.html")));
     v.push(("glass".into(), fixture("glass.html")));
     v.push(("panes-header".into(), css_fixture("panes-header.html")));
+    // Last: media.rs keeps per-slot video state after a tab closes, and the next document in
+    // the slot panics in media::paint (stale node id; reported in tasks/render-perf.md).
+    if !cfg.sites.is_empty() {
+        v.push(("panes".into(), "https://panes.kabeers.network/".into()));
+    }
     v
 }
 
