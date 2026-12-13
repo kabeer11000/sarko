@@ -154,11 +154,13 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, "globalThis.__sarko_native = globalThis.__sarko_media_native = globalThis.__n;", "sarko:boot");
         crate::web::capture(ctx); // web stream (src/web): native handle for web.js
         crate::forms::capture(ctx); // forms stream (src/forms): native handle for forms.js
+        crate::clicks::capture(ctx); // clicks stream (src/clicks): native handle for clicks.js
         js::eval(ctx, include_str!("../../../src/prelude.js"), "sarko:prelude");
         js::eval(ctx, include_str!("platform.js"), "sarko:platform");
         js::eval(ctx, include_str!("media.js"), "sarko:media");
         crate::web::install(ctx); // web stream (src/web): storage, canvas, sockets, workers
         crate::forms::install(ctx); // forms stream (src/forms): forms, files, history, location
+        crate::clicks::install(ctx); // clicks stream (src/clicks): el.click(), checked, dialog, popover
         // Embedding hook (src/embed/hooks.rs): IPC bridge + preload, before page scripts. No-op outside sarko-host.
         crate::embed::hooks::context_created(p, ctx);
     }
@@ -1415,6 +1417,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         200..=299 => crate::media::native(p, op, a),
         300..=399 => crate::web::native(p, op, a),
         400..=499 => crate::forms::native(p, op, a),
+        500..=599 => crate::clicks::native(p, op, a),
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }

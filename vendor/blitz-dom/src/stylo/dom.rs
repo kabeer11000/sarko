@@ -308,13 +308,14 @@ impl selectors::Element for BlitzNode<'_> {
             NonTSPseudoClass::Default => false,
 
             NonTSPseudoClass::InRange => false,
-            NonTSPseudoClass::Modal => false,
+            // sarko patch: state set by the page layer (showModal / showPopover).
+            NonTSPseudoClass::Modal => self.element_state().contains(ElementState::MODAL),
             NonTSPseudoClass::MozTopmostModal => false,
             NonTSPseudoClass::MozInert => self.element_state().contains(ElementState::INERT),
             NonTSPseudoClass::Open => self.element_state().contains(ElementState::OPEN),
             NonTSPseudoClass::Optional => self.element_state().contains(ElementState::OPTIONAL_),
             NonTSPseudoClass::OutOfRange => false,
-            NonTSPseudoClass::PopoverOpen => false,
+            NonTSPseudoClass::PopoverOpen => self.element_state().contains(ElementState::POPOVER_OPEN),
             NonTSPseudoClass::Required => self.element_state().contains(ElementState::REQUIRED),
             NonTSPseudoClass::UserInvalid => false,
             NonTSPseudoClass::UserValid => false,

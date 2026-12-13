@@ -714,7 +714,10 @@ pub(crate) fn handle_click(
                             .element_data()
                             .is_some_and(|el| el.has_attr(local_name!("disabled")));
                         let syn_event = target_node.synthetic_click_event_data(event.mods);
-                        handle_click(doc, target_node_id, &syn_event, timestamp);
+                        // sarko patch: the label's activation behaviour fires a click event at
+                        // the control (HTML spec), so page listeners see it and can cancel it;
+                        // its default action then toggles the control.
+                        doc.queue_ua_event(target_node_id, DomEventData::Click(syn_event), timestamp);
                         if !disabled {
                             doc.set_focus_to_at(target_node_id, timestamp);
                         }

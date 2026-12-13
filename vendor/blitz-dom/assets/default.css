@@ -1141,7 +1141,13 @@ slot {
 
 /* Popover UA style, https://html.spec.whatwg.org/#flow-content-3 */
 /* stylelint-disable-next-line media-query-no-invalid */
-@media (-moz-bool-pref: "dom.element.popover.enabled") {
+/* sarko patch: popovers are supported (sarko clicks.js), no Gecko pref; no top layer yet,
+   so open popovers and modal dialogs get the highest z-index instead. */
+@media all {
+    [popover]:popover-open, dialog:modal {
+        z-index: 2147483647;
+    }
+
     [popover]:not(:popover-open):not(dialog[open]) {
         display: none;
     }

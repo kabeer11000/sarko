@@ -2948,6 +2948,12 @@ impl BaseDocument {
 
     /// Computes the size and position of the `Node` relative to the viewport
     pub fn get_client_bounding_rect(&self, node_id: NodeId) -> Option<BoundingRect> {
+        // sarko patch: an element without a box (display: none on it or an ancestor, or never
+        // styled) has an all-zero rect (CSSOM View), not the stale geometry of its last layout.
+        // Pages test visibility this way (menus that close when they measure 0x0 and vice versa).
+        if !self.sarko_has_box(node_id) {
+            return Some(BoundingRect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 });
+        }
         // Non-atomic inline elements have no layout box of their own: return
         // the union of their per-line-box fragment rects.
         if let Some(rects) = self.inline_fragment_rects(node_id) {
@@ -2965,6 +2971,22 @@ impl BaseDocument {
             width: snap_to_layout_unit(size.width as f64),
             height: snap_to_layout_unit(size.height as f64),
         })
+    }
+
+    /// sarko patch: whether the element and all its element ancestors are styled and not
+    /// `display: none` (text and other nodes are judged by their ancestors).
+    pub fn sarko_has_box(&self, node_id: NodeId) -> bool {
+        let mut cur = self.get_node(node_id);
+        while let Some(n) = cur {
+            if n.element_data().is_some() {
+                match n.primary_styles() {
+                    Some(s) if !s.get_box().display.is_none() => {}
+                    _ => return false,
+                }
+            }
+            cur = n.parent.and_then(|p| self.get_node(p));
+        }
+        true
     }
 
     /// CSSOM View's `offsetLeft`/`offsetTop`/`offsetWidth`/`offsetHeight` as a single rect:
