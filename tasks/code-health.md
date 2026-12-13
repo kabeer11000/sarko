@@ -10,7 +10,7 @@ owning stream is not being edited.
 | spikes/blitz-arena/src/jsdom.rs | 1392 | state + scripts / timers + events / native DOM ops / modules |
 | src/arena.rs | 1360 | alloc.rs (allocator + Router) / slots.rs / snapshot.rs (v3) / audit.rs / win32.rs / tests.rs |
 | spikes/blitz-arena/src/engine.rs | 1008 | tabs + navigation / network glue / session / chrome UI |
-| spikes/blitz-arena/src/bin/bench.rs | 985 | one module per suite under src/bench/ |
+| spikes/blitz-arena/src/bin/bench.rs | 772 (was 985) | done in part (renderperf): memory, load, render, firstload suites in bin/bench_parts/; hibernation + JS + report left |
 | spikes/blitz-arena/src/input.rs | 906 | pointer / keyboard + editing / focus |
 | src/layout.rs, src/style.rs, src/main.rs | 900-934 | legacy engine; split only if it is kept |
 

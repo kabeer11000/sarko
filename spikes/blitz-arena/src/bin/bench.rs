@@ -1,7 +1,7 @@
 //! sarko benchmark suite: hibernation, memory, load/render, JS speed, idle CPU, first load.
 //!
 //!   cargo build -p blitz-arena --release --bin bench
-//!   target/release/bench [--quick] [--edge|--no-edge] [--no-net] [--only hib,mem,load,js,first]
+//!   target/release/bench [--quick] [--edge|--no-edge] [--no-net] [--only hib,mem,load,js,first,render]
 //!   target/release/bench --compare <old.json> [<new.json>]   (default new: latest report)
 //!
 //! Writes .verify/bench/<UTC timestamp>/report.{md,json}. Methodology: tasks/bench.md.
@@ -9,6 +9,14 @@
 
 #[path = "bench_parts/firstload.rs"]
 mod firstload;
+#[path = "bench_parts/render.rs"]
+mod render;
+#[path = "bench_parts/memory.rs"]
+mod memory;
+#[path = "bench_parts/load.rs"]
+mod load;
+use load::suite_load;
+use memory::{child_mem, suite_memory};
 
 use blitz_arena::arena::{self, Arena, Hibernated};
 use blitz_arena::common;
@@ -398,83 +406,6 @@ fn child_revive(args: &[String], t_start: Instant) {
     std::mem::forget(app);
 }
 
-/// Main-loop stand-in at ~60 Hz: network, timers, repaint the visible tab when dirty.
-/// Returns (CPU ms per wall second, frames painted).
-fn idle_loop(app: &mut App, buf: &mut Vec<u32>, secs: f64) -> (f64, u32) {
-    let c0 = self_cpu();
-    let t0 = Instant::now();
-    let mut frames = 0;
-    let mut next = t0;
-    while t0.elapsed().as_secs_f64() < secs {
-        app.pump_network();
-        app.tick_js();
-        if app.content_dirty {
-            frame(app, buf);
-            frames += 1;
-        }
-        next += Duration::from_micros(16_667);
-        if let Some(d) = next.checked_duration_since(Instant::now()) {
-            std::thread::sleep(d);
-        }
-    }
-    ((self_cpu() - c0) / t0.elapsed().as_secs_f64(), frames)
-}
-
-/// --child-mem <profile> <n> <idle-secs>: memory and idle CPU with n tabs live, background
-/// tabs hibernated, all hibernated. Fresh process per n so numbers do not leak between runs.
-fn child_mem(args: &[String]) {
-    let (profile, n, secs): (PathBuf, usize, f64) = (args[0].clone().into(), args[1].parse().unwrap(), args[2].parse().unwrap());
-    let (mut app, _statics) = boot(&profile);
-    app.renderer = Some(Renderer::offscreen(Want::Gpu, W as u32, H as u32));
-    let backend = app.renderer.as_ref().unwrap().backend();
-    let snaps = profile.join(format!("mem-snaps-{n}"));
-    std::fs::create_dir_all(&snaps).unwrap();
-    app.dir = snaps.clone();
-    let mut buf = Vec::new();
-    warm_up(&mut app, &mut buf);
-    let base = self_mem();
-    for i in 0..n {
-        app.new_tab(&fixture(MIX[i % MIX.len()]));
-    }
-    let loaded = wait_idle(&mut app, Duration::from_secs(60));
-    for i in (0..n).rev() {
-        app.active = i;
-        frame(&mut app, &mut buf);
-    }
-    let arena_sum: usize = app.tabs.iter().filter_map(|t| t.arena()).map(|a| a.used()).sum();
-    let live = self_mem();
-    let (cpu_live, frames_live) = idle_loop(&mut app, &mut buf, secs);
-    let mut errors = Vec::new();
-    for i in 1..n {
-        if let Err(e) = sleep_tab(&mut app, i, Duration::from_secs(5)) {
-            errors.push(e);
-        }
-    }
-    let bg = self_mem();
-    let arena_bg: usize = app.tabs.iter().filter_map(|t| t.arena()).map(|a| a.used()).sum();
-    let (cpu_bg, frames_bg) = idle_loop(&mut app, &mut buf, secs);
-    if let Err(e) = sleep_tab(&mut app, 0, Duration::from_secs(5)) {
-        errors.push(e);
-    }
-    let all = self_mem();
-    let snap_bytes: u64 = std::fs::read_dir(&snaps).into_iter().flatten().flatten().filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum();
-    let m = |(p, w): (usize, usize)| json!({ "private_mb": r2(p as f64 / MIB), "ws_mb": r2(w as f64 / MIB) });
-    let out = json!({
-        "n": n, "backend": backend, "loaded": loaded, "errors": errors,
-        "base": m(base), "live": m(live), "bg_hibernated": m(bg), "all_hibernated": m(all),
-        "arena_used_mb": r2(arena_sum as f64 / MIB), "arena_used_bg_mb": r2(arena_bg as f64 / MIB),
-        "per_tab_live_private_mb": r2((live.0 as f64 - base.0 as f64) / n as f64 / MIB),
-        "per_tab_arena_mb": r2(arena_sum as f64 / n as f64 / MIB),
-        "snapshot_mb": r2(snap_bytes as f64 / MIB),
-        "idle_secs": secs, "cpu_live_ms_per_s": r2(cpu_live), "frames_live": frames_live,
-        "cpu_bg_hibernated_ms_per_s": r2(cpu_bg), "frames_bg_hibernated": frames_bg,
-    });
-    println!("CHILD {out}");
-    close_all(&mut app);
-    rm_snaps(&snaps);
-    let _ = std::fs::remove_dir(&snaps);
-}
-
 // ------------------------------------------------------------------------------ suites
 
 struct Cfg {
@@ -566,170 +497,6 @@ fn suite_hibernation(app: &mut App, cfg: &Cfg) -> Value {
     let _ = std::fs::remove_dir_all(&disks[1].1);
     app.dir = cfg.profile.clone();
     json!({ "iterations": iters, "disks": disk_info, "pages": rows })
-}
-
-/// Edge with the same fixture mix: headless, own profile, tabs opened over the DevTools HTTP
-/// endpoint; memory summed over its whole process tree.
-fn edge_run(n: usize, secs: f64) -> Value {
-    let exe = Path::new(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe");
-    if !exe.exists() {
-        return json!({ "n": n, "error": "msedge.exe not found" });
-    }
-    let prof = bench_dir().join("edge-profile");
-    let _ = std::fs::remove_dir_all(&prof);
-    let child = std::process::Command::new(exe)
-        .args(["--headless=new", "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check", "--disable-sync", "--window-size=1100,800"])
-        .arg(format!("--user-data-dir={}", prof.display()))
-        .arg(fixture(MIX[0]))
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn();
-    let Ok(mut child) = child else { return json!({ "n": n, "error": "spawn failed" }) };
-    let pid = child.id();
-    let t0 = Instant::now();
-    let port = loop {
-        if let Some(p) = std::fs::read_to_string(prof.join("DevToolsActivePort")).ok().and_then(|s| s.lines().next().and_then(|l| l.trim().parse::<u16>().ok())) {
-            break Some(p);
-        }
-        if t0.elapsed() > Duration::from_secs(20) {
-            break None;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    };
-    let mut out = json!({ "n": n });
-    if let Some(port) = port {
-        for i in 1..n {
-            let _ = net::fetch_with(&format!("http://127.0.0.1:{port}/json/new?{}", fixture(MIX[i % MIX.len()])), "PUT", None, &[]);
-        }
-        std::thread::sleep(Duration::from_secs(8)); // load + settle
-        let targets = net::fetch(&format!("http://127.0.0.1:{port}/json/list"))
-            .ok()
-            .and_then(|r| serde_json::from_slice::<Value>(&r.body).ok())
-            .and_then(|v| v.as_array().map(|a| a.iter().filter(|t| t["type"] == "page").count()))
-            .unwrap_or(0);
-        let (p, w, c0, procs) = tree_stats(pid);
-        let t = Instant::now();
-        std::thread::sleep(Duration::from_secs_f64(secs));
-        let (_, _, c1, _) = tree_stats(pid);
-        out = json!({
-            "n": n, "pages": targets, "processes": procs,
-            "private_mb": r2(p as f64 / MIB), "ws_mb": r2(w as f64 / MIB),
-            "per_tab_private_mb": r2(p as f64 / n as f64 / MIB),
-            "cpu_ms_per_s": r2((c1 - c0) / t.elapsed().as_secs_f64()),
-        });
-    } else {
-        out["error"] = json!("no DevToolsActivePort");
-    }
-    // Kill only this Edge instance's tree (never by image name: the user's Edge is running).
-    let _ = std::process::Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).output();
-    let _ = child.wait();
-    for _ in 0..20 {
-        if std::fs::remove_dir_all(&prof).is_ok() || !prof.exists() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(250));
-    }
-    out
-}
-
-/// Suites 2 + 5: memory and idle CPU, each N in a fresh child process; Edge for comparison.
-fn suite_memory(cfg: &Cfg, edge: bool) -> Value {
-    let secs = if cfg.quick { 3.0 } else { 10.0 };
-    let mut runs = Vec::new();
-    let mut edges = Vec::new();
-    for n in [1usize, 5, 20] {
-        eprintln!("bench: memory/cpu n={n}");
-        let (mut v, wall) = spawn_child(&["--child-mem".into(), cfg.profile.display().to_string(), n.to_string(), secs.to_string()]);
-        v["name"] = json!(format!("n{n}"));
-        v["wall_ms"] = r2(wall);
-        runs.push(v);
-        if edge {
-            eprintln!("bench: edge n={n}");
-            let mut e = edge_run(n, secs);
-            e["name"] = json!(format!("n{n}"));
-            edges.push(e);
-        }
-    }
-    json!({ "mix": MIX, "idle_secs": secs, "runs": runs, "edge": edges })
-}
-
-/// Suite 3: load + style/layout + first paint per site, scroll frame times (CPU and GPU).
-fn suite_load(app: &mut App, cfg: &Cfg) -> Value {
-    let frames = if cfg.quick { 15 } else { 40 };
-    let mut pages: Vec<(String, String)> = cfg.sites.iter().take(if cfg.quick { 3 } else { usize::MAX }).cloned().collect();
-    pages.extend(FIXTURES.iter().map(|f| (f.trim_end_matches(".html").to_string(), fixture(f))));
-    let cpu = Renderer::offscreen(Want::Cpu, W as u32, H as u32);
-    let gpu = Renderer::offscreen(Want::GpuNoReadback, W as u32, H as u32);
-    let backends = json!({ "cpu": cpu.backend(), "gpu": gpu.backend() });
-    let mut rens = [Some(cpu), Some(gpu)];
-    let mut buf = Vec::new();
-    for r in &mut rens {
-        app.renderer = r.take();
-        warm_up(app, &mut buf);
-        *r = app.renderer.take();
-    }
-    let mut rows = Vec::new();
-    let cap = Duration::from_secs(if cfg.quick { 12 } else { 20 });
-    for (name, url) in &pages {
-        eprintln!("bench: load {name}");
-        app.renderer = rens[0].take();
-        let t0 = Instant::now();
-        app.new_tab(url);
-        app.active = 0;
-        let loaded = wait_idle(app, cap);
-        let load_ms = ms(t0);
-        let (vw, vh) = app.view();
-        let mut layout_ms = f64::NAN;
-        if let (Some(a), Some(root)) = (app.tabs[0].arena(), app.tabs[0].root()) {
-            let t = Instant::now();
-            a.enter(|| {
-                let doc = &mut root.doc;
-                doc.set_viewport(blitz_traits::shell::Viewport::new(vw, vh, 1.0, blitz_traits::shell::ColorScheme::Light));
-                doc.handle_messages();
-                doc.resolve_at_time_origin();
-            });
-            layout_ms = ms(t);
-        }
-        let (paint_ms, _) = frame(app, &mut buf);
-        let mut row = json!({
-            "name": name, "url": url, "loaded": loaded, "load_ms": r2(load_ms), "layout_ms": r2(layout_ms), "first_paint_ms": r2(paint_ms),
-            "total_ms": r2(load_ms + layout_ms + paint_ms),
-        });
-        if let Some(root) = app.tabs[0].root() {
-            row["js_errors"] = json!(root.js.errors);
-            row["scripts"] = json!(root.js.scripts.len());
-            row["height_px"] = json!(root.doc.try_root_element().map_or(0.0, |r| r.final_layout().size.height as f64).round());
-        }
-        row["arena_used_mb"] = r2(app.tabs[0].arena().map_or(0, |a| a.used()) as f64 / MIB);
-        if app.tabs[0].title == "Problem loading page" {
-            row["error"] = json!("load failed");
-        }
-        for (k, label) in [(0usize, "cpu"), (1, "gpu")] {
-            if k == 1 {
-                rens[0] = app.renderer.take();
-                app.renderer = rens[1].take();
-            }
-            let mut ts = Vec::new();
-            if let Some(root) = app.tabs[0].root() {
-                root.scroll = 0.0;
-            }
-            frame(app, &mut buf); // warm this backend's caches for the page
-            for _ in 0..frames {
-                let before = app.tabs[0].root().map_or(0.0, |r| r.scroll);
-                app.scroll_by(100.0);
-                if let Some(root) = app.tabs[0].root().filter(|r| r.scroll == before) {
-                    root.scroll = 0.0; // bottom reached: wrap
-                }
-                ts.push(frame(app, &mut buf).0);
-            }
-            row[format!("scroll_{label}_median_ms")] = r2(median(&ts));
-            row[format!("scroll_{label}_p90_ms")] = r2(p90(&ts));
-        }
-        rens[1] = app.renderer.take();
-        rows.push(row);
-        close_all(app);
-    }
-    json!({ "frames": frames, "viewport": [W, H - CHROME_H], "renderers": backends, "pages": rows })
 }
 
 /// Suite 4: Octane subset (richards, deltablue, raytrace, navier-stokes) in a sarko tab.
@@ -870,6 +637,9 @@ fn markdown(r: &Value) -> String {
     if r["first"].is_object() {
         firstload::markdown(&mut s, &r["first"]);
     }
+    if r["render"].is_object() {
+        render::markdown(&mut s, &r["render"]);
+    }
     s
 }
 
@@ -983,6 +753,10 @@ fn main() {
     }
     if want("js") {
         report["js"] = suite_js(&mut app);
+    }
+    // Opt-in (not part of the default run): `--only render`.
+    if only.iter().any(|o| o == "render") {
+        report["render"] = render::suite(&mut app, &cfg);
     }
     if want("first") && !args.iter().any(|a| a == "--no-net") {
         report["first"] = firstload::suite(&cfg);

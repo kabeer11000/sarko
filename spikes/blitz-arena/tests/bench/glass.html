@@ -1,0 +1,29 @@
+<!doctype html><html><head><meta charset="utf-8"><title>glass header over a long page</title><style>
+/* Render bench fixture: panes.kabeers.network's glass header (five stacked backdrop blurs, each
+   masked by a linear gradient) fixed over a long scrolling page of text, stripes and cards. */
+html,body{margin:0;background:#f4f1ec;font:16px/1.5 sans-serif;color:#1c1530}
+.top{position:fixed;inset:0 0 auto 0;z-index:50;height:72px}
+.haze{position:absolute;inset:0 0 auto 0;height:110px;z-index:-1;pointer-events:none}
+.haze::before{content:'';position:absolute;inset:0;background:linear-gradient(to bottom,rgba(244,241,236,.86),rgba(244,241,236,0))}
+.haze i{position:absolute;inset:0;backdrop-filter:blur(var(--r));mask-image:linear-gradient(to bottom,#000 var(--s),transparent var(--e))}
+.haze i:nth-child(1){--r:.7px;--s:84%;--e:100%}
+.haze i:nth-child(2){--r:1.4px;--s:66%;--e:82%}
+.haze i:nth-child(3){--r:2.8px;--s:48%;--e:64%}
+.haze i:nth-child(4){--r:5.6px;--s:30%;--e:46%}
+.haze i:nth-child(5){--r:11.2px;--s:12%;--e:28%}
+.btn{position:absolute;right:20px;top:16px;width:110px;height:40px;border-radius:999px;background:#2a1f55}
+main{padding:90px 60px 40px}
+.stripes{height:120px;margin:24px 0;background:repeating-linear-gradient(90deg,#1c1530 0 6px,#f4f1ec 6px 18px)}
+.card{display:inline-block;width:220px;height:120px;margin:8px;border-radius:12px;background:#cdb8ff;box-shadow:0 6px 14px rgba(28,21,48,.3)}
+</style></head><body>
+<header class="top"><div class="haze"><i></i><i></i><i></i><i></i><i></i></div><div class="btn"></div></header>
+<main id="m"></main>
+<script>
+var m = document.getElementById('m'), html = '';
+for (var i = 0; i < 40; i++) {
+  html += '<h2>Section ' + i + '</h2><p>' + 'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. '.repeat(6) + '</p>';
+  html += i % 2 ? '<div class="stripes"></div>' : '<div><span class="card"></span><span class="card"></span><span class="card"></span><span class="card"></span></div>';
+}
+m.innerHTML = html;
+</script>
+</body></html>

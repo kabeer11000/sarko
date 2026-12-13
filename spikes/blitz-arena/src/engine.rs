@@ -866,6 +866,9 @@ impl App {
                     // Blitz skips style, layout and paint while a head stylesheet loads.
                     painted = !root.doc.has_pending_critical_resources();
                     resolved = painted.then(|| t0.elapsed());
+                    if let Some(r) = self.renderer.as_mut() {
+                        r.stats.resolve += t0.elapsed().as_secs_f64() * 1e3; // renderperf: frame stats
+                    }
                 }
                 match self.renderer.as_mut() {
                     // Painting only reads the document and keeps every cache outside (render.rs).

@@ -40,9 +40,61 @@ pub enum Want {
     GpuNoReadback,
 }
 
+/// Phase times of one frame in ms. `scene` is blitz-paint's walk (building the vello scene, or
+/// vello_cpu's command list) without `effects` (software filters, measured separately);
+/// `raster` is the backend raster plus present/blit. `resolve` (style + layout) is filled in by
+/// the caller (engine::App::render_content).
+#[derive(Clone, Copy, Default, Debug)]
+pub struct FrameStats {
+    pub resolve: f64,
+    pub scene: f64,
+    pub effects: f64,
+    pub raster: f64,
+}
+
+impl FrameStats {
+    pub fn total(&self) -> f64 {
+        self.resolve + self.scene + self.effects + self.raster
+    }
+}
+
+/// One line of medians over `frames` ((ms since the previous painted frame, phases)), for the
+/// browser's `SARKO_FRAME_STATS=1` overlay. Gaps over 100 ms (idle, no repaint) are left out
+/// of the interval median.
+pub fn stats_line(frames: &[(f64, FrameStats)]) -> String {
+    let med = |f: &dyn Fn(&(f64, FrameStats)) -> f64| {
+        let mut v: Vec<f64> = frames.iter().map(f).filter(|x| x.is_finite()).collect();
+        v.sort_by(|a, b| a.total_cmp(b));
+        v.get(v.len() / 2).copied().unwrap_or(f64::NAN)
+    };
+    let worst = frames.iter().map(|f| f.1.total()).fold(0.0, f64::max);
+    let gaps = || frames.iter().map(|f| f.0).filter(|&g| g <= 100.0);
+    let interval = med(&|f| if f.0 > 100.0 { f64::NAN } else { f.0 });
+    format!(
+        "frame {:.1} ms (worst {:.1}): resolve {:.1} scene {:.1} fx {:.1} raster {:.1} | interval {:.1} ms, max {:.1}, {} long",
+        med(&|f| f.1.total()),
+        worst,
+        med(&|f| f.1.resolve),
+        med(&|f| f.1.scene),
+        med(&|f| f.1.effects),
+        med(&|f| f.1.raster),
+        interval,
+        gaps().fold(0.0, f64::max),
+        gaps().filter(|&g| g > interval * 1.5).count(),
+    )
+}
+
 pub struct Renderer {
+    /// The frame being built (`resolve` is added by the caller); moved to `last` by present().
+    pub stats: FrameStats,
+    /// Phase times of the last presented frame.
+    pub last: FrameStats,
     backend: Backend,
     mirror: Mirror,
+    /// Filtered images (CSS filter / backdrop-filter) reused while their region draws the same
+    /// commands (blitz-paint effects.rs). System heap, filtered pixels only (no document blobs),
+    /// so tab switches, hibernation and revive need nothing; unused entries go after 2 frames.
+    fx: std::cell::RefCell<blitz_paint::EffectsCache>,
     /// 0RGB frame for the CPU and GPU-readback paths (minifb's format).
     frame: Vec<u32>,
     w: u32,
@@ -178,7 +230,7 @@ impl Renderer {
             Backend::Cpu(_) if cfg!(feature = "mt") => "cpu (vello_cpu, multithreaded)",
             Backend::Cpu(_) => "cpu (vello_cpu)",
         };
-        let mut r = Renderer { backend, mirror: Mirror::default(), frame: Vec::new(), w, h, name };
+        let mut r = Renderer { stats: FrameStats::default(), last: FrameStats::default(), backend, mirror: Mirror::default(), fx: Default::default(), frame: Vec::new(), w, h, name };
         r.frame = r.new_frame();
         r
     }
@@ -191,6 +243,12 @@ impl Renderer {
             Backend::Gpu(g) => matches!(g.target, Target::Offscreen { readback: Some(_), .. }),
         };
         if used { vec![0xffffff; (self.w * self.h) as usize] } else { Vec::new() }
+    }
+
+    /// True if painted regions keep their pixels across presents (CPU): a frame then only needs
+    /// to repaint the regions that changed. On the GPU every region is painted every frame.
+    pub fn retains_regions(&self) -> bool {
+        matches!(self.backend, Backend::Cpu(_))
     }
 
     pub fn backend(&self) -> &'static str {
@@ -228,13 +286,17 @@ impl Renderer {
             return;
         }
         let before = arena.used();
+        let (t0, fx0) = (std::time::Instant::now(), blitz_paint::effects_time());
+        // CPU: time inside the paint closure (the rest of render() is raster).
+        let mut walk = std::time::Duration::ZERO;
+        let gpu = matches!(self.backend, Backend::Gpu(_));
         arena::outside(|| match &mut self.backend {
             Backend::Gpu(g) => {
                 let mut vp = VelloScenePainter::new(&mut g.scene);
                 let mut p = Outside { inner: &mut vp, mirror: &mut self.mirror };
                 let clip = Rect::new(x as f64, y as f64, (x + w) as f64, (y + h) as f64);
                 p.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
-                blitz_paint::paint_scene(&mut p, doc, 1.0, w, h, x, y);
+                blitz_paint::paint_scene_cached(&mut p, doc, 1.0, w, h, x, y, &self.fx);
                 // media hook (src/media): video frames are outside blobs; bypass Mirror.
                 crate::media::paint(p.inner, arena.slot(), doc, x as f64, y as f64);
                 p.pop_layer();
@@ -254,18 +316,26 @@ impl Renderer {
                 };
                 c.rgba.resize((w * h * 4) as usize, 0);
                 c.by_size[i].1.reset(); // render() leaves last frame's commands in place
-                let mirror = &mut self.mirror;
+                let (mirror, fx) = (&mut self.mirror, &self.fx);
                 let slot = arena.slot();
                 c.by_size[i].1.render(
                     |s| {
-                        blitz_paint::paint_scene(&mut Outside { inner: s, mirror }, doc, 1.0, w, h, 0, 0);
+                        let t = std::time::Instant::now();
+                        blitz_paint::paint_scene_cached(&mut Outside { inner: s, mirror }, doc, 1.0, w, h, 0, 0, fx);
                         crate::media::paint(s, slot, doc, 0.0, 0.0); // media hook (src/media)
+                        walk = t.elapsed();
                     },
                     &mut c.rgba,
                 );
                 blit(&c.rgba, w, h, &mut self.frame, self.w, self.h, x, y);
             }
         });
+        let total = t0.elapsed().as_secs_f64() * 1e3;
+        let fx = (blitz_paint::effects_time() - fx0).as_secs_f64() * 1e3;
+        let walk = if gpu { total } else { walk.as_secs_f64() * 1e3 };
+        self.stats.effects += fx;
+        self.stats.scene += walk - fx;
+        self.stats.raster += total - walk;
         debug_assert_eq!(arena.used(), before, "painting allocated in the tab arena");
     }
 
@@ -290,11 +360,20 @@ impl Renderer {
     /// Show the frame. GPU surface: presents and returns None. CPU and GPU readback: returns
     /// the 0RGB frame (w * h) for the caller to show (e.g. minifb `update_with_buffer`).
     pub fn present(&mut self) -> Option<&[u32]> {
+        let t0 = std::time::Instant::now();
         let shown = arena::outside(|| match &mut self.backend {
             Backend::Gpu(g) => g.present(self.w, self.h, &mut self.frame),
             Backend::Cpu(_) => true,
         });
+        self.stats.raster += t0.elapsed().as_secs_f64() * 1e3;
+        self.last = std::mem::take(&mut self.stats);
         self.mirror.end_frame();
+        let fx = self.fx.get_mut();
+        fx.end_frame();
+        // SARKO_FX_CACHE=0 (A/B): forget every filtered image each frame.
+        if std::env::var_os("SARKO_FX_CACHE").is_some_and(|v| v == "0") {
+            *fx = Default::default();
+        }
         shown.then_some(&self.frame[..])
     }
 }

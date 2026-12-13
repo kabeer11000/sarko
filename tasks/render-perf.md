@@ -1,0 +1,77 @@
+# Render performance: frame time, scrolling, effects (renderperf)
+
+Trigger: the user reports slow, janky rendering (scroll lag, CSS effects cost) on a GTX 1070 with
+an older CPU. Related: tasks/gpu-render.md (Renderer), tasks/render-memory.md, tasks/css-effects.md.
+
+## Instruments
+
+- `render::FrameStats` (spikes/blitz-arena/src/render.rs): per-frame phase times in ms, filled by
+  the Renderer and `App::render_content`:
+  `resolve` (style + layout, inside the arena), `scene` (blitz-paint walk; on the GPU this
+  builds the vello scene, on the CPU vello_cpu's command list), `effects` (software
+  filter / backdrop-filter passes, from `blitz_paint::effects_time()`), `raster` (backend
+  raster + present / blit). `Renderer::last` holds the last presented frame.
+- Browser overlay: `SARKO_FRAME_STATS=1 browser.exe ...` puts the medians of the last 30
+  painted frames in the window title and on stderr, plus the interval between painted frames
+  (median, max, and how many were > 1.5x the median = visible hitches).
+  `SARKO_AUTOSCROLL=<px>` makes the active page scroll itself by that many px per frame,
+  bouncing at the ends (measures a real window, with vsync, without synthetic input).
+- Bench render suite: `bench --only render [--quick] [--no-net]` (opt-in, not part of the
+  default run; `src/bin/bench_parts/render.rs`). Per page (wikipedia, hn, panes unless
+  `--no-net`; fixtures article, cards, tests/css/panes-header.html) and backend (vello_cpu;
+  GPU without readback): 30 (quick) / 90 frames scrolling 40 px per frame, driven like
+  browser.rs (wheel + hover move + input/JS tick, then render_content + chrome + present).
+  Medians of input / resolve / scene / effects / raster / total, total p90 and max, and idle
+  repaints per second (frames in which the page dirtied itself with no input, over 2 s / 4 s).
+- A/B switches: `SARKO_FX_FULLRES=1` (filters at full resolution, as before),
+  `SARKO_FPS_LIMIT=1` (minifb's 60 fps sleep limiter also on vsync-presented frames, as before).
+
+## Changes
+
+1. **Frame pacing (browser.rs).** With a window surface, `present()` waits for vsync, and
+   minifb's 60 fps sleep limiter ran on top of it on every painted frame. The two clocks beat
+   against each other: a loop paced by `sleep(16.67 ms - work)` drifts against the display's
+   vsync, so some frames wait two vsyncs (33 ms) and on 120/144 Hz displays frames alternate
+   2 and 3 refreshes. Painted frames on a surface are now paced by vsync only; idle frames
+   (nothing to paint) keep the limiter, so idle CPU does not change. `SARKO_FPS_LIMIT=1`
+   restores the old behaviour for A/B.
+2. **Wheel input (vendor/minifb, `// sarko patch:`).** minifb 0.29.1 stored the last
+   `WM_MOUSEWHEEL` delta of a frame (`scroll = delta`) instead of adding them up. A fast wheel
+   spin or a high-resolution wheel / touchpad sends several messages per frame, and every slow
+   frame made it worse: scroll distance was lost and steps were uneven. Now `scroll += delta`.
+   Wired in the root `Cargo.toml` `[patch.crates-io]`.
+3. **No redundant work per frame (browser.rs).** The window title (a `WM_SETTEXT` round trip
+   through the window manager) is only set when it changes. The CPU/readback frame is passed
+   to minifb without the per-frame 3.5 MB copy (`present().map(to_vec)`). On the CPU backend
+   regions keep their pixels (`Renderer::retains_regions`), so a frame repaints only the dirty
+   region: hovering a link (status text in the chrome) no longer repaints the page, and a page
+   update no longer re-rasters the chrome.
+4. **Software filters at lower resolution (vendor/blitz-paint effects.rs).** Filter chains whose
+   blurs are large run at 1/2 (deviation >= 4 px) or 1/4 (>= 16 px) resolution: the region is
+   recorded, replayed into a pixmap `k` times smaller, blurred with deviation / k and drawn
+   back scaled up with bilinear sampling. 4-16x fewer pixels to raster and blur. Chains with a
+   drop shadow, without a blur, or with small blurs stay at full resolution (their content is
+   drawn crisp). Chrome and Skia downsample large blurs the same way. `SARKO_FX_FULLRES=1`: old
+   behaviour.
+5. **Filter cache across frames (blitz-paint `EffectsCache`, render.rs).** A filtered region is
+   first recorded into an `anyrender::Scene`; the hash of its commands (geometry, colours,
+   glyphs, blob ids; never blob bytes) plus size, resolution and filter chain keys the filtered
+   image. If a recent frame produced the same key, its image is reused: no raster, no blur.
+   Entries not reused for two frames are dropped. The cache is owned by the `Renderer`
+   (`RefCell<EffectsCache>`, system heap, outside every arena: painting runs in
+   `arena::outside`), holds only filtered pixels (no document blobs; the recorded scene is
+   dropped within the frame), and starts empty after a revive. Painting without a Renderer
+   (legacy in-arena path, the chrome's CPU raster) uses `paint_scene` without a cache.
+   Nested filters (a filtered element inside a backdrop region) also hit, so the outer key stays
+   stable. `SARKO_FX_CACHE=0`: forget the cache every frame (A/B).
+   Hits: every repaint where the filtered region did not change (hover, caret, timers or
+   animations elsewhere on the page, chrome updates on the GPU path, a static glass header
+   while nothing scrolls under it). Scrolling under a fixed glass header changes its backdrop
+   every frame, so there it is a miss (item 4 is what helps there).
+6. **Bench split (code health).** bench.rs was over 800 lines; the memory / idle-CPU suites
+   moved to `bench_parts/memory.rs`, the load suite to `bench_parts/load.rs`, the new render
+   suite is `bench_parts/render.rs`. No behaviour change.
+
+## Numbers
+
+## Open / upgrade paths

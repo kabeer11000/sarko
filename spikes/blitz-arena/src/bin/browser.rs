@@ -385,6 +385,15 @@ fn main() {
     let mut cursor = CursorIcon::Default;
     // Wheel distance still to scroll (pixels, DOM sign); spread over a few frames.
     let mut wheel_left = 0.0f64;
+    // SARKO_FRAME_STATS=1: phase medians of the last 30 painted frames in the title and on stderr
+    // (tasks/render-perf.md).
+    let frame_stats = std::env::var_os("SARKO_FRAME_STATS").is_some();
+    let (mut stats_log, mut stats_text, mut last_present) = (Vec::new(), String::new(), Instant::now());
+    let mut shown_title = String::new();
+    let fps_limit = std::env::var_os("SARKO_FPS_LIMIT").is_some();
+    // SARKO_AUTOSCROLL=<px per frame>: the page scrolls itself up and down (frame-time
+    // measurements in a real window without synthetic input).
+    let mut autoscroll: f64 = std::env::var("SARKO_AUTOSCROLL").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
     while window.is_open() {
         let (w, h) = window.get_size();
         if (w, h) != (app.w, app.h) || buf.len() != w.max(1) * h.max(CHROME_H + 1) {
@@ -623,30 +632,64 @@ fn main() {
             window.set_cursor_style(cursor_style(c));
         }
 
+        if autoscroll != 0.0 {
+            let before = app.tabs[app.active].root().map_or(0.0, |r| r.scroll);
+            let (vw, vh) = app.view();
+            app.wheel(vw as f32 / 2.0, (CHROME_H as u32 + vh / 2) as f32, 0.0, autoscroll);
+            if app.tabs[app.active].root().is_some_and(|r| r.scroll == before) {
+                autoscroll = -autoscroll; // bounce at the ends
+            }
+        }
         app.pump_network();
         app.tick_js();
         app.auto_sleep();
 
         let painted = app.content_dirty || app.chrome_dirty;
         if app.renderer.is_some() {
-            // GPU (or retained CPU) renderer: every region is repainted on each presented frame.
+            // GPU: every region is repainted on each presented frame. CPU: regions keep their
+            // pixels, so only the dirty ones are repainted.
             if painted {
-                if app.chrome_dirty {
+                let all = !app.renderer.as_ref().unwrap().retains_regions();
+                let chrome_changed = app.chrome_dirty;
+                if chrome_changed {
                     app.render_chrome(); // rebuilds the chrome document only
                 }
-                app.content_dirty = false;
-                app.render_content(&mut buf);
-                app.paint_chrome();
-                let title = format!("{} - sarko (Blitz) [{}]", app.tabs[app.active].title, app.renderer.as_ref().unwrap().backend());
-                window.set_title(&title);
-                let frame = app.renderer.as_mut().unwrap().present().map(|px| px.to_vec());
-                let ok = match frame {
-                    Some(px) => window.update_with_buffer(&px, app.w, app.h).is_ok(),
+                if app.content_dirty || all {
+                    app.content_dirty = false;
+                    app.render_content(&mut buf);
+                }
+                if chrome_changed || all {
+                    app.paint_chrome();
+                }
+                let title = format!("{} - sarko (Blitz) [{}] {stats_text}", app.tabs[app.active].title, app.renderer.as_ref().unwrap().backend());
+                if title != shown_title {
+                    window.set_title(&title); // a WM_SETTEXT round trip: only on change
+                    shown_title = title;
+                }
+                let (w, h) = (app.w, app.h);
+                let r = app.renderer.as_mut().unwrap();
+                let ok = match r.present() {
+                    Some(px) => window.update_with_buffer(px, w, h).is_ok(),
                     None => {
+                        // Window surface: present() waits for vsync, which paces painted frames.
+                        // minifb's sleep limiter on top beats against it (uneven frame times
+                        // while scrolling), so it only paces idle frames.
+                        // SARKO_FPS_LIMIT=1 keeps the limiter (A/B, tasks/render-perf.md).
+                        window.set_target_fps(if fps_limit { 60 } else { 0 });
                         window.update();
+                        window.set_target_fps(60);
                         true
                     }
                 };
+                if frame_stats {
+                    stats_log.push((last_present.elapsed().as_secs_f64() * 1e3, app.renderer.as_ref().unwrap().last));
+                    last_present = Instant::now();
+                    if stats_log.len() == 30 {
+                        stats_text = blitz_arena::render::stats_line(&stats_log);
+                        eprintln!("frame stats: {stats_text}");
+                        stats_log.clear();
+                    }
+                }
                 if !ok {
                     break;
                 }
@@ -666,7 +709,10 @@ fn main() {
         }
         if painted {
             let title = format!("{} - sarko (Blitz)", app.tabs[app.active].title);
-            window.set_title(&title);
+            if title != shown_title {
+                window.set_title(&title);
+                shown_title = title;
+            }
             if window.update_with_buffer(&buf, app.w, app.h).is_err() {
                 break;
             }
