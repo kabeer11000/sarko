@@ -1148,3 +1148,21 @@
     for (const k of ['intersectionRatio', 'isIntersecting']) Object.defineProperty(globalThis.IntersectionObserverEntry.prototype, k, { get() { return k === 'isIntersecting' ? true : 1; } });
   }
 })();
+
+(function () {
+  // URL statics newer code relies on (GitHub's landing page: URL.canParse).
+  const U = globalThis.URL;
+  if (!U.canParse) U.canParse = (u, b) => { try { new U(u, b); return true; } catch (e) { return false; } };
+  if (!U.parse) U.parse = (u, b) => { try { return new U(u, b); } catch (e) { return null; } };
+})();
+
+(function () {
+  // DOMTokenList is iterable (YouTube walks `for (const c of el.classList)`).
+  const CL = Object.getPrototypeOf(document.createElement('div').classList);
+  CL[Symbol.iterator] = function () { return this.list[Symbol.iterator](); };
+  CL.values = CL[Symbol.iterator];
+  CL.keys = function () { return this.list.keys(); };
+  CL.entries = function () { return this.list.entries(); };
+  if (!Object.getOwnPropertyDescriptor(CL, 'value')) Object.defineProperty(CL, 'value', { get() { return this.el.className; }, set(v) { this.el.className = v; }, configurable: true });
+  CL.supports = () => true;
+})();
