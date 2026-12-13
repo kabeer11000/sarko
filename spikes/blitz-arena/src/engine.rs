@@ -240,6 +240,12 @@ impl App {
 
     /// Start loading `url` in tab `i`; the arena is replaced when the response arrives.
     pub fn load(&mut self, i: usize, url: String, push: bool) {
+        self.load_from(i, url, push, None)
+    }
+
+    /// `load` for a navigation the page started: `referrer` (the page's URL) makes the
+    /// request look like one (Referer, sec-fetch-site, SameSite cookie context).
+    pub fn load_from(&mut self, i: usize, url: String, push: bool, referrer: Option<String>) {
         let tab = &mut self.tabs[i];
         if push {
             tab.history.truncate(tab.hist + 1);
@@ -258,7 +264,8 @@ impl App {
             let res = Ok(net::Response { url: url.clone(), status: 200, content_type: "text/html".into(), body: START_PAGE.as_bytes().to_vec() });
             self.document_arrived(i, &res);
         } else {
-            self.fetcher.start(tab.id, id, url);
+            let headers = referrer.filter(|r| r.starts_with("http")).map(|r| ("referer".to_string(), r)).into_iter().collect();
+            self.fetcher.start_kind_with(tab.id, id, url, "GET".into(), None, headers, "document");
         }
         self.chrome_dirty = true;
     }
@@ -635,7 +642,8 @@ impl App {
             self.content_dirty = true;
         }
         for (i, url) in navs {
-            self.load(i, url, true);
+            let from = self.tabs[i].url().to_string();
+            self.load_from(i, url, true, Some(from));
         }
     }
 
