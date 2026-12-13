@@ -280,11 +280,10 @@ dependencies = [
 [[package]]
 name = "blitz-paint"
 version = "0.3.0-beta.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3e2899b9d1f52a9e96654b14b81a7ccef6cd8ba7a7d2b1e878ca1d8ca5bcb324"
 dependencies = [
  "anyrender",
  "anyrender_svg",
+ "anyrender_vello_cpu",
  "blitz-dom",
  "blitz-traits",
  "bytemuck",
