@@ -4,7 +4,9 @@
 //!   sm-arena run [--jit] [--same]   parent: JS_Init + runtime + script inside an arena,
 //!                                   hibernate, spawn a child (--same: revive in-process)
 //!   sm-arena child <snap> <jit|jitless>
-//!   sm-arena multi                  two runtimes, two arenas, one process (see report)
+//!   sm-arena bench <dir> <workload> [--jitless]   S3.2c benchmark (src/bench.rs)
+//!   sm-arena tabs                   S3.2c multi-runtime prototype (feature `patched`, untested)
+//!   run also takes --heap N, --dir D, --keep (snapshot size / location experiments)
 //! Child-side fixes can be switched off to show what each one is for:
 //!   SMA_NO_STATICS (keep the child's own JS_Init statics), SMA_NO_TLS (no TlsContext etc.),
 //!   SMA_NO_EXEC (do not restore JIT code pages); SMA_CHILD_CALLBACK gives the child's own
