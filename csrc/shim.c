@@ -7,7 +7,8 @@ typedef struct { int kind; double num; const char *str; size_t len; } SkArg;
 typedef struct {
     int kind; double num; const char *str; size_t len; const double *list; size_t list_len;
 } SkRet;
-// kind: 0 undefined, 1 number, 2 string, 3 bool, 4 null, 5 int list, 6 throw TypeError(str)
+// kind: 0 undefined, 1 number, 2 string, 3 bool, 4 null, 5 int list, 6 throw TypeError(str),
+// 7 global object of the realm (JSContext *) in num (iframes: same runtime only, else null)
 
 extern void sarko_native(JSContext *ctx, int op, int argc, const SkArg *args, SkRet *ret);
 extern void sarko_log(JSContext *ctx, int level, const char *msg, size_t len);
@@ -100,6 +101,12 @@ static JSValue sk_native(JSContext *ctx, JSValueConst this_val, int argc, JSValu
             JS_SetPropertyUint32(ctx, result, (uint32_t)k, JS_NewFloat64(ctx, ret.list[k]));
         break;
     case 6: result = JS_ThrowTypeError(ctx, "%.*s", (int)ret.len, ret.str); break;
+    case 7: {
+        // Realms of one runtime share the heap: the other global is an ordinary value here.
+        JSContext *other = (JSContext *)(uintptr_t)ret.num;
+        result = other && JS_GetRuntime(other) == JS_GetRuntime(ctx) ? JS_GetGlobalObject(other) : JS_NULL;
+        break;
+    }
     default: break;
     }
     sarko_ret_free(&ret);
@@ -303,6 +310,29 @@ double sk_call(JSContext *ctx, const char *name, double a, const char *s, size_t
     JS_FreeValue(ctx, global);
     sk_run_jobs(ctx);
     return out;
+}
+
+// iframes: a new realm (global + intrinsics) on `parent`'s runtime, so frames of one tab can
+// hold references to each other's objects (same-origin access) and share one GC heap.
+JSContext *sk_new_realm(JSContext *parent, void *page)
+{
+    JSContext *ctx = JS_NewContext(JS_GetRuntime(parent));
+    if (!ctx)
+        return NULL;
+    JS_SetContextOpaque(ctx, page);
+    JSValue global = JS_GetGlobalObject(ctx);
+    JS_SetPropertyStr(ctx, global, "__n", JS_NewCFunction(ctx, sk_native, "__n", 1));
+    JS_FreeValue(ctx, global);
+    return ctx;
+}
+
+// iframes: the frame's document is gone. Functions of the realm may still be referenced
+// (and keep the context alive until the GC collects them); their native calls now see no
+// page (sarko_native throws).
+void sk_free_realm(JSContext *ctx)
+{
+    JS_SetContextOpaque(ctx, NULL);
+    JS_FreeContext(ctx);
 }
 
 void *sk_page(JSContext *ctx)

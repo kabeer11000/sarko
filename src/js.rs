@@ -55,6 +55,8 @@ unsafe extern "C" {
     fn sk_eval(ctx: *mut Context, src: *const c_char, len: usize, file: *const c_char) -> c_int;
     fn sk_call(ctx: *mut Context, name: *const c_char, a: f64, s: *const c_char, slen: usize) -> f64;
     fn sk_page(ctx: *mut Context) -> *mut c_void;
+    fn sk_new_realm(parent: *mut Context, host: *mut c_void) -> *mut Context;
+    fn sk_free_realm(ctx: *mut Context);
     fn sk_revived(ctx: *mut Context);
     fn sk_heap_size(ctx: *mut Context) -> usize;
     fn sk_load_module(ctx: *mut Context, base: *const c_char, name: *const c_char) -> c_int;
@@ -103,6 +105,8 @@ pub enum Ret {
     Bool(bool),
     Null,
     List(Vec<f64>),
+    /// The global object of another context of the same runtime (iframes), else null.
+    Global(*mut Context),
     Throw(String),
 }
 
@@ -204,6 +208,18 @@ pub fn call(ctx: *mut Context, name: &str, a: f64, s: Option<&str>) -> f64 {
     unsafe { sk_call(ctx, name.as_ptr(), a, p, l) }
 }
 
+/// A new realm (own global) on `parent`'s runtime, for an iframe of the same tab: objects can
+/// be shared between the two (same-origin access) and the heap is one GC heap.
+/// After the SpiderMonkey merge: a `JsBackend` method; SM = `new_context` (one runtime per slot).
+pub fn new_realm(parent: *mut Context, host: *mut c_void) -> *mut Context {
+    unsafe { sk_new_realm(parent, host) }
+}
+
+/// Detach a realm from its host (the frame's document is gone) and release it.
+pub fn free_realm(ctx: *mut Context) {
+    unsafe { sk_free_realm(ctx) }
+}
+
 pub fn revived(ctx: *mut Context) {
     unsafe { sk_revived(ctx) }
 }
@@ -215,6 +231,15 @@ pub fn heap_size(ctx: *mut Context) -> usize {
 #[unsafe(no_mangle)]
 extern "C" fn sarko_native(ctx: *mut Context, op: c_int, argc: c_int, args: *const SkArg, ret: *mut SkRet) {
     let host = unsafe { sk_page(ctx) };
+    let out = unsafe { &mut *ret };
+    if host.is_null() {
+        // A function of a removed iframe's realm (sk_free_realm): its document is gone.
+        let b: Box<[u8]> = b"the frame of this function was removed".to_vec().into_boxed_slice();
+        out.kind = 6;
+        out.len = b.len();
+        out.str = Box::into_raw(b) as *const u8 as *const c_char;
+        return;
+    }
     let raw = unsafe { std::slice::from_raw_parts(args, argc.max(0) as usize) };
     let args: Vec<Arg> = raw
         .iter()
@@ -232,7 +257,6 @@ extern "C" fn sarko_native(ctx: *mut Context, op: c_int, argc: c_int, args: *con
             .unwrap_or_else(|_| Ret::Throw(format!("internal error in native op {op}"))),
         None => Ret::Throw("no JS host registered".into()),
     };
-    let out = unsafe { &mut *ret };
     // Strings and lists are handed to C as leaked boxes; C copies them into JS values and
     // calls `sarko_ret_free` right away, so nothing outlives the call (and nothing can dangle
     // into an arena that is later hibernated).
@@ -266,6 +290,11 @@ extern "C" fn sarko_native(ctx: *mut Context, op: c_int, argc: c_int, args: *con
             out.list_len = b.len();
             out.list = Box::into_raw(b) as *const f64;
         }
+        Ret::Global(c) => {
+            // Arena addresses are far below 2^53: exact as f64.
+            out.kind = 7;
+            out.num = c as usize as f64;
+        }
     }
 }
 
@@ -288,7 +317,9 @@ extern "C" fn sarko_ret_free(ret: *mut SkRet) {
 extern "C" fn sarko_log(ctx: *mut Context, level: c_int, msg: *const c_char, len: usize) {
     let bytes = unsafe { std::slice::from_raw_parts(msg as *const u8, len) };
     let text = String::from_utf8_lossy(bytes);
-    if let Some((_, log)) = HOST.get() {
-        log(unsafe { sk_page(ctx) }, level, &text);
+    let page = unsafe { sk_page(ctx) };
+    match HOST.get() {
+        Some((_, log)) if !page.is_null() => log(page, level, &text),
+        _ => crate::arena::outside(|| eprintln!("[js, removed frame] {text}")),
     }
 }
