@@ -1,0 +1,91 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>clicks</title>
+<style>
+  body { margin: 0; font: 14px sans-serif; }
+  .row { position: relative; height: 40px; margin: 4px 8px; }
+  /* 1. Checkbox hack: hidden checkbox, <label for>, sibling menu shown by :checked. */
+  #hack { display: none; }
+  #hack-label { display: inline-block; width: 120px; height: 30px; background: #ccc; }
+  #hack-menu { display: none; width: 200px; height: 50px; background: rgb(0, 128, 0); }
+  #hack:checked ~ #hack-menu { display: block; }
+  /* 2. Vector 2022 dropdown: transparent checkbox stretched over its label, z-index 1. */
+  .vdrop { position: relative; display: inline-block; }
+  .vdrop-check { position: absolute; top: 0; left: 0; width: 100%; height: 100%; margin: 0; opacity: 0; z-index: 1; cursor: pointer; }
+  .vdrop-label { display: block; width: 140px; height: 30px; background: #aac; }
+  .vdrop-content { display: none; position: absolute; top: 32px; left: 0; width: 180px; height: 60px; background: rgb(255, 0, 255); z-index: 5; }
+  .vdrop-check:checked ~ .vdrop-content { display: block; }
+  /* 6. Sidebar opened by a JS class toggle (YouTube guide / aria-expanded buttons). */
+  #sidebar { display: none; position: fixed; top: 0; right: 0; width: 150px; height: 300px; background: rgb(0, 0, 255); z-index: 10; }
+  #sidebar.open { display: block; }
+  /* 8. Hit testing. */
+  #tx { position: absolute; left: 0; top: 0; width: 100px; height: 30px; background: #fc8; transform: translateX(200px); }
+  #zlow { position: absolute; left: 0; top: 0; width: 100px; height: 30px; background: #8cf; z-index: 1; }
+  #zhigh { position: absolute; left: 50px; top: 0; width: 100px; height: 30px; background: #f8c; z-index: 2; }
+  #pe-under { position: absolute; left: 400px; top: 0; width: 100px; height: 30px; background: #cfc; }
+  #pe-over { position: absolute; left: 400px; top: 0; width: 100px; height: 30px; background: rgba(0,0,0,0.1); pointer-events: none; }
+  #fixedbtn { position: fixed; left: 600px; top: 0; width: 100px; height: 30px; background: #ff8; z-index: 20; }
+  dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
+  #pop { width: 120px; height: 40px; background: rgb(255, 128, 0); }
+  #far { margin-top: 1600px; height: 30px; background: #eee; }
+</style></head>
+<body>
+<div class="row">
+  <input type="checkbox" id="hack"><label id="hack-label" for="hack">Menu</label>
+  <div id="hack-menu">menu</div>
+</div>
+<div class="row">
+  <div class="vdrop" id="vdrop">
+    <input type="checkbox" id="vdrop-check" class="vdrop-check" aria-label="Main menu">
+    <label id="vdrop-label" class="vdrop-label" for="vdrop-check" aria-hidden="true">Main menu</label>
+    <div class="vdrop-content" id="vdrop-content">dropdown</div>
+  </div>
+</div>
+<div class="row"><label id="wrap-label"><input type="checkbox" id="wrap-check"> wrapped</label>
+  <input type="radio" name="r" id="r1" checked><label for="r2" id="r2-label">two</label><input type="radio" name="r" id="r2"></div>
+<div class="row"><details id="det"><summary id="sum">Details</summary><div id="det-body" style="height:20px">body</div></details></div>
+<div class="row"><button id="menu-btn" aria-expanded="false" aria-controls="sidebar"><span id="menu-icon">=</span> Guide</button>
+  <button id="seq">sequence</button>
+  <div id="outer"><button id="inner">stop</button></div>
+  <input type="checkbox" id="nocheck"></div>
+<div class="row"><button id="dlg-btn">dialog</button><button id="pop-btn" popovertarget="pop">popover</button>
+  <a id="frag" href="#far">far</a></div>
+<div class="row" id="hitrow">
+  <div id="tx">tx</div><div id="zlow">low</div><div id="zhigh">high</div>
+  <div id="pe-under">under</div><div id="pe-over">over</div>
+</div>
+<div id="fixedbtn">fixed</div>
+<nav id="sidebar">sidebar</nav>
+<dialog id="dlg"><p>modal</p><button id="dlg-close">close</button></dialog>
+<div id="pop" popover>popover content</div>
+<div id="far">far away</div>
+<script>
+  const $ = (id) => document.getElementById(id);
+  window.__log = [];
+  const log = (s) => window.__log.push(s);
+  // aria-expanded button toggling a class on a sidebar.
+  $('menu-btn').addEventListener('click', (e) => {
+    const open = $('sidebar').classList.toggle('open');
+    $('menu-btn').setAttribute('aria-expanded', String(open));
+    log('menu:' + e.target.id + ':' + open);
+  });
+  // Event sequence and coordinates.
+  for (const t of ['pointerdown', 'mousedown', 'focus', 'pointerup', 'mouseup', 'click']) {
+    $('seq').addEventListener(t, (e) => {
+      log('seq:' + t);
+      if (t === 'click') window.__seqev = { x: e.clientX, y: e.clientY, ox: e.offsetX, oy: e.offsetY, px: e.pageX, py: e.pageY, target: e.target.id, cls: e.constructor.name, trusted: e.isTrusted, detail: e.detail };
+    });
+  }
+  $('inner').addEventListener('click', (e) => { log('inner'); e.stopPropagation(); });
+  $('outer').addEventListener('click', () => log('outer'));
+  $('nocheck').addEventListener('click', (e) => e.preventDefault());
+  // Label click: the control receives its own click.
+  $('hack').addEventListener('click', (e) => log('hack-click:' + e.target.id));
+  $('hack').addEventListener('change', () => log('hack-change:' + $('hack').checked));
+  $('det').addEventListener('toggle', () => log('toggle:' + $('det').open));
+  $('dlg-btn').addEventListener('click', () => $('dlg').showModal());
+  $('dlg-close').addEventListener('click', () => $('dlg').close());
+  $('dlg').addEventListener('close', () => log('dlg-close'));
+  for (const id of ['tx', 'zlow', 'zhigh', 'pe-under', 'pe-over', 'fixedbtn']) $(id).addEventListener('click', (e) => log('hit:' + e.target.id));
+  document.addEventListener('click', (e) => log('doc:' + (e.target.id || e.target.localName)));
+</script>
+</body></html>

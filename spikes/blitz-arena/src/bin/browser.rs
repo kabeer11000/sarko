@@ -56,6 +56,9 @@ fn selftest_run(app: &mut App, child: bool) {
         let ok = blitz_arena::input::selftest(app);
         std::process::exit(if ok { 0 } else { 1 });
     }
+    if std::env::args().any(|a| a == "--clicks") {
+        std::process::exit(if blitz_arena::clicks::selftest::run(app) { 0 } else { 1 });
+    }
     if std::env::args().any(|a| a == "--forms") {
         std::process::exit(if blitz_arena::forms::selftest::run(app, child) { 0 } else { 1 });
     }
