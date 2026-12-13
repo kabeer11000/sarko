@@ -111,9 +111,10 @@ pub fn run(app: &mut App, filter: Option<&str>) -> (usize, usize) {
         let i = app.tabs.len() - 1;
         app.active = i;
         let t0 = Instant::now();
-        while t0.elapsed() < Duration::from_secs(20) && !app.tabs[i].title.starts_with("WPT DONE") {
+        while t0.elapsed() < Duration::from_secs(15) && !app.tabs[i].title.starts_with("WPT DONE") {
             app.pump_network();
             app.tick_js();
+            app.refresh_title(i);
             std::thread::sleep(Duration::from_millis(1));
         }
         let results = app.tabs[i]
