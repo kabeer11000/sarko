@@ -90,6 +90,14 @@ Run `scripts/check.sh` (or the individual commands it lists). Minimum:
 - Verify library APIs against the source in `~/.cargo/registry` or current docs (context7);
   do not guess signatures.
 
+## Documentation (required)
+- Every stream keeps `tasks/<stream>.md` current: what was done, measured numbers, decisions
+  and why, how to reproduce, and what remains. Deferred work (e.g. several JS runtimes per
+  process) gets its own section with blockers, code locations, patches and test plan, so it
+  can be resumed without rediscovery. `tasks/backlog.md` links every stream.
+- Patches and experiment inputs that matter live in tracked folders (not .verify/ or other
+  ignored paths).
+
 ## Working style for agents
 - File ownership matters when several agents run at once: edit only the files your task
   owns; for anything else, write the needed change in your task file. Re-read code right
