@@ -351,9 +351,24 @@
   const NativePromise = Promise;
   let currentScript = null;
   Object.defineProperty(document, 'currentScript', { get: () => currentScript });
+  // document.write during a parser script inserts after that script (written scripts run
+  // next, in order: jsdom.rs write_at); later calls append to the body.
+  // ponytail: no document.open() reset after load; add if a site needs it.
+  document.write = (...parts) => {
+    const html = parts.join('');
+    const cs = currentScript, parent = cs && cs.parentNode;
+    if (!parent) { if (document.body) document.body.insertAdjacentHTML('beforeend', html); return; }
+    // Several writes from one script keep their order: insert before an end marker.
+    let end = cs.__writeEnd;
+    if (!end || end.parentNode !== parent) { end = document.createComment(''); parent.insertBefore(end, cs.nextSibling); cs.__writeEnd = end; }
+    const tmp = document.createElement('div');
+    tmp.innerHTML = html;
+    while (tmp.firstChild) parent.insertBefore(tmp.firstChild, end);
+  };
+  document.writeln = (...parts) => document.write(parts.join('') + String.fromCharCode(10));
   const perfStart = Date.now();
   Object.assign(window, {
-    window, self: window, document, location, Event, CustomEvent, Node, Element, HTMLElement: Element, Text,
+    window, self: window, parent: window, top: window, frames: window, document, location, Event, CustomEvent, Node, Element, HTMLElement: Element, Text,
     setTimeout: (fn, ms, ...a) => schedule(fn, ms, a, false),
     setInterval: (fn, ms, ...a) => schedule(fn, ms, a, true),
     clearTimeout: clear, clearInterval: clear,

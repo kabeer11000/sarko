@@ -60,7 +60,12 @@ pub struct JsState {
     timers: Vec<Timer>,
     next_timer: u32,
     pub scripts: Vec<Script>,
+    /// Run order (indices into `scripts`, which stays append-only because fetches refer to
+    /// script indices). document.write inserts written scripts after the running one.
+    order: Vec<usize>,
     next_script: usize,
+    /// While a parser script runs: where scripts it inserts (document.write) go in `order`.
+    write_at: Option<usize>,
     loaded: bool,
     pub nav: Option<String>,
     pub errors: u32,
@@ -246,6 +251,7 @@ fn need_module(p: *mut Root, url: &str) {
     }
     r.js.mods.insert(url.to_string(), Module { src: None, deps: Vec::new(), state: 0 });
     r.js.scripts.push(Script { url: Some(url.to_string()), kind: Kind::Source, ..Default::default() });
+    r.js.order.push(r.js.scripts.len() - 1);
 }
 
 fn module_arrived(p: *mut Root, url: &str, code: Option<String>) {
@@ -395,6 +401,10 @@ pub fn collect_scripts(p: *mut Root) -> Vec<(usize, String)> {
     let sources: Vec<Script> = r.js.scripts.extract_if(.., |s| s.kind == Kind::Source).collect();
     r.js.scripts.extend(modules);
     r.js.scripts.extend(sources);
+    // Everything not yet ordered runs in list order after what is already queued.
+    let mut seen: HashSet<usize> = r.js.order.iter().copied().collect();
+    let rest: Vec<usize> = (0..r.js.scripts.len()).filter(|i| seen.insert(*i)).collect();
+    r.js.order.extend(rest);
     pending_script_urls(p)
 }
 
@@ -429,12 +439,20 @@ fn start_inserted_scripts(p: *mut Root, id: NodeId) {
             continue;
         }
         let Some(mut s) = script_for(p, sid) else { continue };
-        if s.kind == Kind::Classic && s.url.is_none() {
+        if let Some(at) = root(p).js.write_at {
+            // Written by a running parser script (document.write): run next, in order.
+            let r = root(p);
+            r.js.scripts.push(s);
+            r.js.order.insert(at, r.js.scripts.len() - 1);
+            r.js.write_at = Some(at + 1);
+        } else if s.kind == Kind::Classic && s.url.is_none() {
             let code = s.code.take().unwrap_or_default();
             let name = format!("{} (inline)", root(p).doc.url());
             run_classic(p, &code, &name, s.node);
         } else {
-            root(p).js.scripts.push(s);
+            let r = root(p);
+            r.js.scripts.push(s);
+            r.js.order.push(r.js.scripts.len() - 1);
         }
     }
 }
@@ -481,10 +499,10 @@ pub fn run_scripts(p: *mut Root) {
     run_imports(p);
     loop {
         let r = root(p);
-        if r.js.next_script >= r.js.scripts.len() {
+        if r.js.next_script >= r.js.order.len() {
             break;
         }
-        let i = r.js.next_script;
+        let i = r.js.order[r.js.next_script];
         let (kind, node) = (r.js.scripts[i].kind, r.js.scripts[i].node);
         match kind {
             Kind::Source => r.js.next_script += 1,
@@ -508,7 +526,9 @@ pub fn run_scripts(p: *mut Root) {
                 let external = r.js.scripts[i].url.is_some();
                 let name = r.js.scripts[i].url.clone().unwrap_or_else(|| format!("{} (inline #{i})", r.doc.url()));
                 r.js.next_script += 1;
+                r.js.write_at = Some(r.js.next_script);
                 run_classic(p, &code, &name, node);
+                root(p).js.write_at = None;
                 if external {
                     ensure_ctx(p);
                     script_event(p, node, !code.is_empty());
