@@ -1407,6 +1407,13 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             }
             list(out)
         }
+        // Diagnostics: [JS heap bytes, DOM node count, live timers, scripts known].
+        51 => Ret::List(vec![
+            if r.js.has_ctx() { js::heap_size(r.js.ctx()) as f64 } else { 0.0 },
+            doc.query_selector_all("*").map_or(0, |v| v.len()) as f64,
+            r.js.timers.len() as f64,
+            r.js.scripts.len() as f64,
+        ]),
         50 => {
             // Inert: inside a <template>'s contents (or a clone of them, before insertion).
             let mut c = node_ok(doc, 0);

@@ -511,6 +511,7 @@
     return o;
   };
   D.path = (id) => N(49, id);
+  globalThis.__sarko_diag = () => N(51); // [js heap bytes, elements, timers, scripts]
 
   // Upgrade (and if connected, connect) every custom element in a subtree.
   function react(rootId, connected, force) {
