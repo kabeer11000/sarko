@@ -525,6 +525,12 @@ impl Mirror {
         let d = b.data();
         let addr = d.as_ptr() as usize;
         let pinned = (pack::PACK_BASE..pack::PACK_BASE + pack::FILES.len() * (32 << 20)).contains(&addr);
+        // csseffects hook: a blob outside every arena (blitz-paint's per-frame filter images,
+        // vendor/blitz-paint/src/effects.rs) cannot dangle; pass it through rather than copy it
+        // and retain the copy for KEEP_FRAMES (MBs per frame on filter-heavy pages).
+        if !pinned && arena::slot_of(addr).is_none() {
+            return b.clone();
+        }
         // The id tells apart two blobs that reuse an address after a navigation reset.
         let key = (addr, d.len(), if pinned { 0 } else { b.id() });
         let frame = self.frame;
