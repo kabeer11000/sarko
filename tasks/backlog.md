@@ -48,6 +48,8 @@ Measured with the bench + corpus, not by feel:
 - [todo] P0 Content-process JS backend on the chosen JIT engine behind the native-op interface
   (prelude.js stays engine-neutral); WebIDL-generated bindings instead of the op switch
 - [run] P0 ES modules, custom elements, shadow DOM -- web-components.md
+- [run] P0 Intl (NumberFormat/DateTimeFormat/PluralRules/Collator/...): stopgap for QuickJS (web-apis
+  stream); SpiderMonkey brings ICU Intl natively. Seen on oee.procheck.io (React Intl).
 - [todo] P1 Microtask/task/rendering event loop semantics (rAF timed to frames, task queues)
 - [todo] P1 Error reporting to a console UI; DevTools-lite (DOM tree, console, network log)
 - [todo] P2 WebAssembly (comes with the JIT engine), SharedArrayBuffer, Atomics
