@@ -32,6 +32,12 @@ if (-not (Test-Path "$root\tools\mingw64\bin\sccache.exe")) {
     Copy-Item $exe.FullName "$root\tools\mingw64\bin\sccache.exe" -Force
 }
 
+if (-not (Test-Path "$root\tools\python\python.exe")) {
+    Write-Output 'installing Python (needed by stylo build scripts)'
+    Invoke-WebRequest https://www.python.org/ftp/python/3.12.8/python-3.12.8-amd64.exe -OutFile "$root\tools\python-setup.exe"
+    Start-Process "$root\tools\python-setup.exe" -ArgumentList '/quiet', 'InstallAllUsers=0', 'PrependPath=1', 'Include_test=0', "TargetDir=$root\tools\python" -Wait
+}
+
 # Persist PATH for future SSH sessions.
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 foreach ($p in @("$env:USERPROFILE\.cargo\bin", "$root\tools\mingw64\bin")) {

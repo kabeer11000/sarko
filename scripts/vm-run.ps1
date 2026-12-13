@@ -8,7 +8,8 @@ param(
     [Parameter(Mandatory)] [string] $Cmd
 )
 $ErrorActionPreference = 'Continue'
-$env:Path = "$env:USERPROFILE\.cargo\bin;C:\sarko\tools\mingw64\bin;$env:Path"
+$env:Path = "$env:USERPROFILE\.cargo\bin;C:\sarko\tools\mingw64\bin;C:\sarko\tools\python;$env:Path"
+$env:PYTHON3 = 'C:\sarko\tools\python\python.exe'  # stylo's build script generates code with Python
 $repo = 'C:\sarko\repo'
 $wt = "C:\sarko\wt\$Name"
 git -C $repo fetch -q origin 2>&1 | Out-Null
