@@ -1,0 +1,74 @@
+UNTESTED: written for S3.2c, never compiled or run (see tasks/spidermonkey-arena.md,
+section 'Deferred: several runtimes per process'). Base: mozjs_sys 153.9.0-0. Apply in the crate root
+with: patch -p1 < this.patch
+
+--- a/mozjs/js/src/vm/SharedImmutableStringsCache.h
++++ b/mozjs/js/src/vm/SharedImmutableStringsCache.h
+@@ -160,11 +160,21 @@
+   static bool initSingleton();
+   static void freeSingleton();
+ 
++  // sarko patch: a thread may select its own cache (one per tab runtime), so a tab's
++  // script source text never lands in a process-wide table. Null = the process singleton.
++  static SharedImmutableStringsCache* threadOverride();
++
+   static SharedImmutableStringsCache& getSingleton() {
++    if (SharedImmutableStringsCache* c = threadOverride()) {
++      return *c;
++    }
+     MOZ_ASSERT(singleton_.inner_);
+     return singleton_;
+   }
+ 
++  // sarko patch: a standalone cache for one tab (see threadOverride).
++  static SharedImmutableStringsCache* createStandalone();
++
+  private:
+   SharedImmutableStringsCache() = default;
+   ~SharedImmutableStringsCache() = default;
+--- a/mozjs/js/src/vm/SharedImmutableStringsCache.cpp
++++ b/mozjs/js/src/vm/SharedImmutableStringsCache.cpp
+@@ -120,6 +120,29 @@
+   }
+ }
+ 
++// sarko patch: per-thread cache selection (see the header). A plain thread_local: the
++// embedder sets it on the tab thread and on helper workers while they run that tab's task.
++static thread_local SharedImmutableStringsCache* sThreadCache = nullptr;
++
++/* static */
++SharedImmutableStringsCache* SharedImmutableStringsCache::threadOverride() {
++  return sThreadCache;
++}
++
++/* static */
++SharedImmutableStringsCache* SharedImmutableStringsCache::createStandalone() {
++  void* mem = js_malloc(sizeof(SharedImmutableStringsCache));
++  if (!mem) {
++    return nullptr;
++  }
++  auto* c = new (mem) SharedImmutableStringsCache();
++  if (!c->init()) {
++    js_free(mem);
++    return nullptr;
++  }
++  return c;
++}
++
+ bool SharedImmutableStringsCache::initSingleton() { return singleton_.init(); }
+ 
+ void SharedImmutableStringsCache::freeSingleton() {
+@@ -143,3 +166,13 @@
+ }
+ 
+ }  // namespace js
++
++// sarko patch: C entry points for the embedder (linked by name from Rust).
++extern "C" JS_PUBLIC_API void* sarko_NewStringsCache() {
++  return js::SharedImmutableStringsCache::createStandalone();
++}
++extern "C" JS_PUBLIC_API void* sarko_SetThreadStringsCache(void* cache) {
++  void* prev = js::sThreadCache;
++  js::sThreadCache = static_cast<js::SharedImmutableStringsCache*>(cache);
++  return prev;
++}
