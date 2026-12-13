@@ -54,6 +54,7 @@ unsafe extern "C" {
     fn sk_new(mf: *const MallocFns, opaque: *mut c_void, host: *mut c_void) -> *mut Context;
     fn sk_eval(ctx: *mut Context, src: *const c_char, len: usize, file: *const c_char) -> c_int;
     fn sk_call(ctx: *mut Context, name: *const c_char, a: f64, s: *const c_char, slen: usize) -> f64;
+    fn sk_call_bytes(ctx: *mut Context, name: *const c_char, a: f64, p: *const u8, len: usize) -> f64;
     fn sk_page(ctx: *mut Context) -> *mut c_void;
     fn sk_revived(ctx: *mut Context);
     fn sk_heap_size(ctx: *mut Context) -> usize;
@@ -202,6 +203,12 @@ pub fn call(ctx: *mut Context, name: &str, a: f64, s: Option<&str>) -> f64 {
     let name = CString::new(name).unwrap();
     let (p, l) = s.map_or((std::ptr::null(), 0), |s| (s.as_ptr() as *const c_char, s.len()));
     unsafe { sk_call(ctx, name.as_ptr(), a, p, l) }
+}
+
+/// Call a global JS function with (number, ArrayBuffer copy of `bytes`).
+pub fn call_bytes(ctx: *mut Context, name: &str, a: f64, bytes: &[u8]) -> f64 {
+    let name = CString::new(name).unwrap();
+    unsafe { sk_call_bytes(ctx, name.as_ptr(), a, bytes.as_ptr(), bytes.len()) }
 }
 
 pub fn revived(ctx: *mut Context) {

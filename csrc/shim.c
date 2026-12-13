@@ -305,6 +305,32 @@ double sk_call(JSContext *ctx, const char *name, double a, const char *s, size_t
     return out;
 }
 
+// Calls global function `name(a, buf)` with a fresh ArrayBuffer holding a copy of `p[0..len]`
+// (binary payloads such as response body chunks; allocated by the context, so in the
+// tab's arena). Returns the numeric result (or 0).
+double sk_call_bytes(JSContext *ctx, const char *name, double a, const uint8_t *p, size_t len)
+{
+    JS_UpdateStackTop(JS_GetRuntime(ctx));
+    JSValue global = JS_GetGlobalObject(ctx);
+    JSValue fn = JS_GetPropertyStr(ctx, global, name);
+    double out = 0;
+    sk_arm();
+    if (JS_IsFunction(ctx, fn)) {
+        JSValue argv[2] = { JS_NewFloat64(ctx, a), JS_NewArrayBufferCopy(ctx, p, len) };
+        JSValue r = JS_Call(ctx, fn, global, 2, argv);
+        if (JS_IsException(r))
+            sk_report(ctx);
+        else if (JS_IsNumber(r) || JS_IsBool(r))
+            JS_ToFloat64(ctx, &out, r);
+        JS_FreeValue(ctx, r);
+        JS_FreeValue(ctx, argv[1]);
+    }
+    JS_FreeValue(ctx, fn);
+    JS_FreeValue(ctx, global);
+    sk_run_jobs(ctx);
+    return out;
+}
+
 void *sk_page(JSContext *ctx)
 {
     return JS_GetContextOpaque(ctx);

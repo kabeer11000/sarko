@@ -650,7 +650,23 @@ impl App {
             let mut headers = if referer.starts_with("http") { vec![("referer".to_string(), referer)] } else { Vec::new() };
             // Page-set request headers (content-type etc.); hop-by-hop ones are left to the client.
             headers.extend(extra.into_iter().map(|(k, v)| (k.to_ascii_lowercase(), v)).filter(|(k, _)| !matches!(k.as_str(), "host" | "content-length" | "connection" | "cookie" | "referer" | "accept-encoding")));
-            self.fetcher.start_kind_with(tab, id, url, method, body, headers, "xhr"); // resource type for embedder request hooks
+            // Streamed: page code sees body bytes as they arrive (Response.body, media segments).
+            self.fetcher.start_streaming(tab, id, url, method, body, headers, "xhr"); // resource type for embedder request hooks
+        }
+        for (tab_id, req, part) in self.fetcher.poll_parts() {
+            let end = matches!(part, net::Part::End(_));
+            let fid = if end { self.js_fetch_reqs.remove(&req) } else { self.js_fetch_reqs.get(&req).copied() };
+            let (Some((_, fid)), Some(i)) = (fid, self.tabs.iter().position(|t| t.id == tab_id)) else { continue };
+            let (Some(a), Some(r)) = (self.tabs[i].arena(), self.tabs[i].root()) else { continue };
+            let p = r as *mut Root;
+            a.enter(|| match &part {
+                net::Part::Head { url, status, content_type } => crate::jsdom::fetch_head(p, fid, *status, content_type, url),
+                net::Part::Data(d) => crate::jsdom::fetch_chunk(p, fid, d),
+                net::Part::End(r) => crate::jsdom::fetch_end(p, fid, r.as_ref().err().map(|e| e.as_str())),
+            });
+            if i == self.active {
+                self.content_dirty = true;
+            }
         }
         let mut done = self.fetcher.poll();
         for t in &mut self.tabs {
@@ -667,19 +683,6 @@ impl App {
                             _ => String::new(),
                         };
                         crate::jsdom::script_arrived(p, k, code);
-                    });
-                    if i == self.active {
-                        self.content_dirty = true;
-                    }
-                }
-                continue;
-            }
-            if let Some((_, fid)) = self.js_fetch_reqs.remove(&req) {
-                if let (Some(a), Some(r)) = (self.tabs[i].arena(), self.tabs[i].root()) {
-                    let p = r as *mut Root;
-                    a.enter(|| match &res {
-                        Ok(r) => crate::jsdom::fetch_done(p, fid, r.status, &r.content_type, &String::from_utf8_lossy(&r.body)),
-                        Err(e) => crate::jsdom::fetch_done(p, fid, 0, "", e),
                     });
                     if i == self.active {
                         self.content_dirty = true;
