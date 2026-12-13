@@ -12,3 +12,8 @@
 - **Nested shell quoting eats escapes in inline Python edits.** `\0`, `\n`, `\x1f` inside
   `python - <<'EOF'` replacements silently failed to match several times. How to apply: use
   the Edit tool for any replacement containing backslashes.
+- **Never switch branches in a tree other processes use (2026-12-13).** `git switch master` in the
+  main tree while agents were running `scripts/vm-build.sh` from it left that file delete-pending
+  (inaccessible) and removed other scripts mid-use. How to apply: move refs with `git branch -f`
+  or `update-ref`; restore files with `git checkout <branch> -- <paths>`; keep the main tree on
+  one branch while agents run.

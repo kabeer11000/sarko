@@ -319,6 +319,9 @@ impl EventHandler for Bridge {
             _ => {}
         }
         let target = event.target;
+        if std::env::var_os("SARKO_INPUT_DEBUG").is_some() && matches!(event.data, D::Focus(_) | D::Blur(_)) {
+            eprintln!("input: {} {:?}", event.name(), target);
+        }
         let id = if target == doc.inner().root_node().id { 0.0 } else { target.as_u64() as f64 };
         let json = event_json(event);
         let prevented = js::call(ctx(r), "__sarko_input", id, Some(&json)) != 0.0;
@@ -684,6 +687,9 @@ impl App {
             }
             v
         });
+        if std::env::var_os("SARKO_INPUT_DEBUG").is_some() && req != 1.0 {
+            eprintln!("input: focus request {req}");
+        }
         if req == 2.0 || req >= 16.0 {
             self.with_page(|p| {
                 let doc = &mut rt(p).doc;
@@ -708,8 +714,10 @@ impl App {
         navs.into_iter().rev().find_map(|(tab, url)| Some((self.tabs.iter().position(|t| t.id == tab)?, url)))
     }
 
+    /// The focused element (Blitz reports the root element when nothing is focused).
     pub fn focused(&self) -> Option<NodeId> {
-        self.tabs[self.active].root()?.doc.get_focussed_node_id()
+        let doc = &self.tabs[self.active].root()?.doc;
+        doc.get_focussed_node_id().filter(|&id| doc.try_root_element().is_none_or(|r| r.id != id))
     }
 
     /// Whether the focused element takes typing (<input>, <textarea>).
@@ -923,7 +931,7 @@ pub fn selftest(app: &mut App) -> bool {
     check("document.activeElement and live .value", active, String::new());
     eval(app, "document.activeElement.blur()");
     app.tick_input();
-    check("JS el.blur()", app.focused().is_none(), format!("{:?}", app.focused()));
+    check("JS el.blur()", app.focused().is_none(), format!("{:?} {:?}", app.focused(), tag(app)));
 
     println!("interaction: {} failed", fails);
     fails == 0

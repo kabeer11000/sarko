@@ -37,9 +37,19 @@
     clone() { return new Response(this._body, { status: this.status, headers: this.headers, url: this.url }); }
   }
 
+  // Body as text for Request.text() and the fallback when forms.js (__sarko_body, which also
+  // sends binary bodies as bytes) is not loaded.
+  function bodyText(b) {
+    if (b == null) return '';
+    if (typeof b === 'string') return b;
+    if (b instanceof ArrayBuffer) b = new Uint8Array(b);
+    if (ArrayBuffer.isView(b)) { let s = ''; const u = new Uint8Array(b.buffer, b.byteOffset, b.byteLength); for (let i = 0; i < u.length; i++) s += String.fromCharCode(u[i]); return s; }
+    if (b._t !== undefined) return b._t;
+    return String(b);
+  }
   function startFetch(url, method, body, headers) {
     // forms.js encodes FormData / URLSearchParams / Blob / ArrayBuffer bodies: [text, binary?, content type].
-    const enc = globalThis.__sarko_body ? globalThis.__sarko_body(body) : [body == null ? '' : String(body), 0, ''];
+    const enc = globalThis.__sarko_body ? globalThis.__sarko_body(body) : [bodyText(body), 0, ''];
     const h = new Headers(headers);
     if (enc[2] && !h.has('content-type')) h.set('content-type', enc[2]);
     let hs = '';
@@ -64,17 +74,29 @@
   globalThis.fetch = function (input, init) {
     const url = typeof input === 'string' ? input : input && input.url ? input.url : String(input);
     const method = (init && init.method) || (input && input.method) || 'GET';
-    const headers = (init && init.headers) || (input && typeof input === 'object' && input.headers) || undefined;
-    const body = init && init.body !== undefined ? init.body : input && typeof input === 'object' ? input.body : undefined;
-    return startFetch(url, method, body, headers).then(
+    const body = init && init.body !== undefined ? init.body : input && (input._body !== undefined ? input._body : input._bodyInit !== undefined ? input._bodyInit : input._bodyText);
+    if (init && init.signal && init.signal.aborted) return Promise.reject(init.signal.reason || new Error('AbortError'));
+    return startFetch(url, method, body, (init && init.headers) || (input && input.headers)).then(
       (r) => new Response(r.body, { status: r.status, headers: { 'content-type': r.ct }, url: r.url })
     );
   };
   globalThis.Headers = Headers;
   globalThis.Response = Response;
   globalThis.Request = class Request {
-    constructor(url, init) { this.url = String(url && url.url ? url.url : url); this.method = (init && init.method) || 'GET'; this.headers = new Headers(init && init.headers); this.body = init && init.body !== undefined ? init.body : null; }
+    constructor(input, init) {
+      const src = input instanceof Request ? input : null;
+      this.url = src ? src.url : String(input);
+      this.method = (init && init.method) || (src && src.method) || 'GET';
+      this.headers = new Headers((init && init.headers) || (src && src.headers));
+      this._body = init && init.body !== undefined ? init.body : src ? src._body : undefined;
+      this.signal = (init && init.signal) || (src && src.signal) || null;
+      this.credentials = (init && init.credentials) || 'same-origin';
+      this.mode = (init && init.mode) || 'cors';
+    }
+    clone() { return new Request(this); }
+    text() { return Promise.resolve(bodyText(this._body)); }
   };
+  const Request = globalThis.Request;
 
   class XMLHttpRequest {
     constructor() { this.readyState = 0; this.status = 0; this.responseText = ''; this.response = ''; this.responseType = ''; this._h = {}; this.onload = null; this.onerror = null; this.onreadystatechange = null; this._l = {}; }
@@ -103,6 +125,7 @@
   }
   XMLHttpRequest.DONE = 4;
   globalThis.XMLHttpRequest = XMLHttpRequest;
+  globalThis.navigator.sendBeacon = function (url, data) { startFetch(url, 'POST', bodyText(data)).catch(() => {}); return true; };
 })();
 
 (function () {
@@ -305,6 +328,20 @@
   };
   Node.prototype.normalize = function () {};
   Element.prototype.hasAttributes = function () { return this.getAttributeNames().length > 0; };
+  // attributes as a NamedNodeMap-like array of Attr-like records.
+  Object.defineProperty(Element.prototype, 'attributes', {
+    get() {
+      const el = this;
+      const list = this.getAttributeNames().map((name) => ({ name, localName: name, nodeName: name, value: el.getAttribute(name), nodeValue: el.getAttribute(name), specified: true, ownerElement: el, namespaceURI: null, prefix: null }));
+      list.item = (i) => list[i] || null;
+      list.getNamedItem = (n) => list.find((a) => a.name === String(n).toLowerCase()) || null;
+      list.getNamedItemNS = (_, n) => list.getNamedItem(n);
+      list.removeNamedItem = (n) => { const a = list.getNamedItem(n); el.removeAttribute(n); return a; };
+      list.setNamedItem = (a) => { el.setAttribute(a.name, a.value); return null; };
+      return list;
+    },
+    configurable: true,
+  });
   Element.prototype.getAttributeNS = function (_, k) { return this.getAttribute(k); };
   Element.prototype.setAttributeNS = function (_, k, v) { this.setAttribute(String(k).replace(/^.*:/, ''), v); };
   Element.prototype.removeAttributeNS = function (_, k) { this.removeAttribute(k); };
@@ -510,6 +547,7 @@
     return this.insertBefore(c, null);
   };
   NP.removeChild = function (c) {
+    if (c && c.localName === 'slot') console.log('TRACE slot removed from', this.localName || this.nodeName, (new Error().stack || '').split('\n').slice(1, 6).join(' | '));
     const gone = customIn(c.__id);
     origRemoveChild.call(this, c);
     for (const el of gone) call(el, 'disconnectedCallback');
@@ -797,15 +835,37 @@
   perf.navigation = perf.navigation || { type: 0 };
   perf.memory = perf.memory || { usedJSHeapSize: 0, totalJSHeapSize: 0, jsHeapSizeLimit: 0 };
 
-  // Constructable sheets cannot be adopted (no adoptedStyleSheets), so constructing one
-  // throws: callers (GitHub, Lit) then fall back to <style> elements, which do apply.
+  // Constructable stylesheets. Adopting one (document or shadow root adoptedStyleSheets)
+  // materialises it as a <style> element there, kept in sync on change; inside a shadow
+  // tree that <style> is scoped like any other (jsdom.rs scope_css).
   class CSSStyleSheet {
-    constructor() { throw new TypeError('constructable stylesheets are not supported'); }
-    replaceSync(t) { this._text = String(t); }
+    constructor() { this._text = ''; this.cssRules = []; this.disabled = false; this._owners = new Set(); }
+    get _css() { return this._text + (this.cssRules.length ? '\n' + this.cssRules.map((r) => r.cssText).join('\n') : ''); }
+    _sync() { for (const el of this._owners) el.textContent = this._css; }
+    replaceSync(t) { this._text = String(t); this.cssRules = []; this._sync(); }
     replace(t) { this.replaceSync(t); return Promise.resolve(this); }
-    insertRule(r, i) { this.cssRules.splice(i || 0, 0, { cssText: String(r) }); return i || 0; }
-    deleteRule(i) { this.cssRules.splice(i, 1); }
+    insertRule(r, i) { i = i || 0; this.cssRules.splice(i, 0, { cssText: String(r) }); this._sync(); return i; }
+    deleteRule(i) { this.cssRules.splice(i, 1); this._sync(); }
+    addRule(sel, body) { return this.insertRule(sel + '{' + body + '}', this.cssRules.length); }
   }
+  const adopted = {
+    get() { return this.__adopted || []; },
+    set(list) {
+      const where = this === document ? document.head : this;
+      for (const el of this.__adoptedEls || []) { el.remove(); for (const sh of this.__adopted) sh._owners.delete(el); }
+      this.__adopted = Array.from(list || []);
+      this.__adoptedEls = this.__adopted.map((sheet) => {
+        const st = document.createElement('style');
+        st.textContent = sheet._css;
+        sheet._owners.add(st);
+        where.appendChild(st);
+        return st;
+      });
+    },
+    configurable: true,
+  };
+  Object.defineProperty(globalThis.Document.prototype, 'adoptedStyleSheets', adopted);
+  Object.defineProperty(globalThis.ShadowRoot.prototype, 'adoptedStyleSheets', adopted);
   globalThis.CSSStyleSheet = globalThis.CSSStyleSheet || CSSStyleSheet;
   globalThis.StyleSheet = globalThis.StyleSheet || CSSStyleSheet;
   globalThis.CSSRule = globalThis.CSSRule || class CSSRule {};
@@ -857,27 +917,78 @@
     try { const ev = new Event('error'); ev.error = e; ev.message = String(e && e.message || e); dispatchEvent(ev); } catch (x) {}
   });
 
-  // Reflected string/boolean attributes.
+  // Reflected attributes, on the interfaces that have them (a generic Element-level
+  // reflection would shadow component properties/methods such as Polymer's async()).
+  const S = (attr) => ({ get() { return this.getAttribute(attr) || ''; }, set(v) { this.setAttribute(attr, v); } });
+  const B = (attr) => ({ get() { return this.hasAttribute(attr); }, set(v) { this.toggleAttribute(attr, !!v); } });
+  const I = (attr, dflt) => ({ get() { const v = parseInt(this.getAttribute(attr), 10); return isNaN(v) ? dflt : v; }, set(v) { this.setAttribute(attr, v); } });
   const EP = globalThis.Element.prototype;
-  const str = { type: 'type', name: 'name', placeholder: 'placeholder', alt: 'alt', rel: 'rel', target: 'target', lang: 'lang', dir: 'dir', htmlFor: 'for', action: 'action', method: 'method',
-    content: 'content', charset: 'charset', crossOrigin: 'crossorigin', referrerPolicy: 'referrerpolicy', download: 'download', integrity: 'integrity', media: 'media', role: 'role', slot: 'slot',
-    srcset: 'srcset', sizes: 'sizes', poster: 'poster', autocomplete: 'autocomplete', inputMode: 'inputmode', enterKeyHint: 'enterkeyhint', loading: 'loading', decoding: 'decoding', accept: 'accept',
-    pattern: 'pattern', min: 'min', max: 'max', step: 'step', label: 'label', cite: 'cite', dateTime: 'datetime', nonce: 'nonce', as: 'as', hreflang: 'hreflang', translate: 'translate', draggable: 'draggable', contentEditable: 'contenteditable', accessKey: 'accesskey' };
-  for (const [p, a] of Object.entries(str)) {
-    const d = Object.getOwnPropertyDescriptor(EP, p);
-    if (d && d.set) continue;
-    Object.defineProperty(EP, p, { get() { return d && d.get ? d.get.call(this) : this.getAttribute(a) || ''; }, set(v) { this.setAttribute(a, v); }, configurable: true });
+  const refl = (cls, props) => {
+    const C = globalThis[cls];
+    if (!C) return;
+    for (const [p, d] of Object.entries(props)) if (!Object.getOwnPropertyDescriptor(C.prototype, p)) Object.defineProperty(C.prototype, p, typeof d === 'function' ? { value: d, writable: true, configurable: true } : Object.assign({ configurable: true }, d));
+  };
+  refl('HTMLElement', { lang: S('lang'), dir: S('dir'), slot: S('slot'), translate: S('translate'), draggable: S('draggable'), contentEditable: S('contenteditable'), accessKey: S('accesskey'), nonce: S('nonce'), tabIndex: I('tabindex', -1), inert: B('inert'), autofocus: B('autofocus') });
+  refl('HTMLScriptElement', { async: B('async'), defer: B('defer'), noModule: B('nomodule'), crossOrigin: S('crossorigin'), integrity: S('integrity'), referrerPolicy: S('referrerpolicy'), charset: S('charset'), text: { get() { return this.textContent; }, set(v) { this.textContent = v; } } });
+  const field = { required: B('required'), readOnly: B('readonly'), multiple: B('multiple'), placeholder: S('placeholder'), pattern: S('pattern'), min: S('min'), max: S('max'), step: S('step'), accept: S('accept'),
+    autocomplete: S('autocomplete'), inputMode: S('inputmode'), enterKeyHint: S('enterkeyhint'), maxLength: I('maxlength', -1), minLength: I('minlength', -1), size: I('size', 20), indeterminate: B('indeterminate'),
+    defaultChecked: B('checked'), formNoValidate: B('formnovalidate'), alt: S('alt'), form: { get() { return this.closest('form'); } } };
+  refl('HTMLInputElement', field);
+  refl('HTMLTextAreaElement', Object.assign({}, field, { rows: I('rows', 2), cols: I('cols', 20) }));
+  refl('HTMLSelectElement', { required: B('required'), multiple: B('multiple'), size: I('size', 0) });
+  refl('HTMLButtonElement', { formNoValidate: B('formnovalidate') });
+  refl('HTMLOptionElement', { selected: B('selected'), label: S('label') });
+  refl('HTMLMediaElement', { controls: B('controls'), autoplay: B('autoplay'), loop: B('loop'), preload: S('preload'), crossOrigin: S('crossorigin') });
+  refl('HTMLVideoElement', { poster: S('poster'), playsInline: B('playsinline'), width: I('width', 0), height: I('height', 0) });
+  refl('HTMLDetailsElement', { open: B('open') });
+  refl('HTMLDialogElement', { open: B('open'), show() { this.setAttribute('open', ''); }, showModal() { this.setAttribute('open', ''); }, close() { this.removeAttribute('open'); } });
+  refl('HTMLTableCellElement', { colSpan: I('colspan', 1), rowSpan: I('rowspan', 1) });
+  refl('HTMLOListElement', { reversed: B('reversed'), start: I('start', 1) });
+  refl('HTMLImageElement', { alt: S('alt'), srcset: S('srcset'), sizes: S('sizes'), loading: S('loading'), decoding: S('decoding'), width: I('width', 0), height: I('height', 0), isMap: B('ismap'), crossOrigin: S('crossorigin'), referrerPolicy: S('referrerpolicy'),
+    complete: { get() { return true; } }, naturalWidth: { get() { return this.width; } }, naturalHeight: { get() { return this.height; } } });
+  for (const c of ['HTMLAnchorElement', 'HTMLLinkElement']) refl(c, { rel: S('rel'), target: S('target'), download: S('download'), hreflang: S('hreflang'), media: S('media'), as: S('as'), crossOrigin: S('crossorigin'), referrerPolicy: S('referrerpolicy'), integrity: S('integrity') });
+  // URL decomposition on links (resolved against the document URL).
+  const urlOf = (el) => { try { return new URL(el.getAttribute('href') || '', location.href); } catch (e) { return null; } };
+  for (const c of ['HTMLAnchorElement', 'HTMLAreaElement']) {
+    const props = { href: { get() { const u = urlOf(this); return u ? u.href : this.getAttribute('href') || ''; }, set(v) { this.setAttribute('href', v); } } };
+    for (const k of ['protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash', 'origin']) {
+      props[k] = { get() { const u = urlOf(this); return u ? u[k] : ''; }, set(v) { const u = urlOf(this); if (u && k !== 'origin') { const parts = { protocol: u.protocol, host: u.host, pathname: u.pathname, search: u.search, hash: u.hash }; parts[k] = String(v); this.setAttribute('href', (k === 'hostname' || k === 'port' ? u.href : parts.protocol + '//' + parts.host + parts.pathname + parts.search + parts.hash)); } } };
+    }
+    if (c === 'HTMLAreaElement' && !globalThis[c]) globalThis[c] = class HTMLAreaElement extends globalThis.HTMLElement {};
+    const C = globalThis[c];
+    for (const [p, d] of Object.entries(props)) Object.defineProperty(C.prototype, p, Object.assign({ configurable: true }, d));
   }
-  for (const p of ['async', 'defer', 'required', 'readOnly', 'multiple', 'selected', 'autofocus', 'noValidate', 'open', 'controls', 'autoplay', 'loop', 'playsInline', 'inert', 'noModule', 'reversed', 'formNoValidate', 'allowFullscreen', 'isMap', 'indeterminate', 'defaultChecked']) {
-    if (Object.getOwnPropertyDescriptor(EP, p)) continue;
-    const a = p.toLowerCase();
-    Object.defineProperty(EP, p, { get() { return this.hasAttribute(a); }, set(v) { this.toggleAttribute(a, !!v); }, configurable: true });
+  refl('HTMLFormElement', { action: S('action'), method: S('method'), target: S('target'), noValidate: B('novalidate'), elements: { get() { return this.querySelectorAll('input,select,textarea,button'); } }, submit() {}, reset() {}, requestSubmit() {} });
+  refl('HTMLLabelElement', { htmlFor: S('for') });
+  refl('HTMLMetaElement', { content: S('content'), charset: S('charset') });
+  refl('HTMLIFrameElement', { allowFullscreen: B('allowfullscreen'), loading: S('loading'), width: S('width'), height: S('height'), contentWindow: { get() { return null; } }, contentDocument: { get() { return null; } } });
+  // prelude's read-only name/type get setters.
+  for (const p of ['name', 'type']) { const d = Object.getOwnPropertyDescriptor(EP, p); if (d && !d.set) Object.defineProperty(EP, p, { get: d.get, set(v) { this.setAttribute(p, v); }, configurable: true }); }
+
+  // EventTarget methods borrowed onto window or nodes (Shady DOM calls them that way).
+  const ETP = ET.prototype;
+  for (const k of ['addEventListener', 'removeEventListener', 'dispatchEvent']) {
+    const own = ETP[k];
+    ETP[k] = function (...a) {
+      if (this === globalThis || this === undefined) return globalThis[k](...a);
+      if (this.__id !== undefined) return globalThis.Node.prototype[k].apply(this, a);
+      if (!this._l) this._l = {};
+      return own.apply(this, a);
+    };
   }
-  for (const p of ['tabIndex', 'width', 'height', 'maxLength', 'minLength', 'size', 'rows', 'cols', 'colSpan', 'rowSpan', 'start', 'span']) {
-    if (Object.getOwnPropertyDescriptor(EP, p)) continue;
-    const a = p.toLowerCase();
-    Object.defineProperty(EP, p, { get() { const v = parseInt(this.getAttribute(a), 10); return isNaN(v) ? (a === 'tabindex' ? -1 : 0) : v; }, set(v) { this.setAttribute(a, v); }, configurable: true });
+  Object.defineProperty(document, 'domain', { get: () => location.hostname, set() {}, configurable: true });
+  for (const [k, sel] of [['scripts', 'script'], ['forms', 'form'], ['images', 'img'], ['links', 'a[href],area[href]'], ['anchors', 'a[name]'], ['embeds', 'embed'], ['plugins', 'embed']]) {
+    Object.defineProperty(document, k, { get: () => document.querySelectorAll(sel), configurable: true });
   }
-  const ro = ['name', 'type'];
-  for (const p of ro) { const d = Object.getOwnPropertyDescriptor(EP, p); if (d && !d.set) Object.defineProperty(EP, p, { get: d.get, set(v) { this.setAttribute(p, v); }, configurable: true }); }
+  document.getElementsByName = (n) => document.querySelectorAll('[name="' + String(n).replace(/"/g, '\\"') + '"]');
+  Object.defineProperty(document, 'activeElement', { get: () => document.body, configurable: true });
+  // URL-valued attributes read back resolved, as in browsers (script.src, img.src, ...).
+  Object.defineProperty(EP, 'src', {
+    get() { const v = this.getAttribute('src'); if (!v) return ''; try { return new URL(v, location.href).href; } catch (e) { return v; } },
+    set(v) { this.setAttribute('src', v); },
+    configurable: true,
+  });
+  Object.defineProperty(document, 'baseURI', { get: () => location.href, configurable: true });
+  Object.defineProperty(globalThis.Node.prototype, 'baseURI', { get: () => location.href, configurable: true });
 })();
+

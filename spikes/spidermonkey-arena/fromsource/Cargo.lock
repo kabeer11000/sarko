@@ -1063,8 +1063,6 @@ dependencies = [
 [[package]]
 name = "mozjs_sys"
 version = "153.9.0-0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "19b4ff0a56583210227c1f036bea7101d4c0d11f3b1c18281ed5f0df8a90abde"
 dependencies = [
  "bindgen",
  "cc",
@@ -1387,7 +1385,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
 
 [[package]]
-name = "sm-arena"
+name = "sm-fromsource"
 version = "0.0.0"
 dependencies = [
  "mozjs",

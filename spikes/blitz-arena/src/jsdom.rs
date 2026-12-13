@@ -151,7 +151,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         }
         root(p).js.ctx = ctx as usize;
         // prelude.js deletes __n; keep a handle for platform.js (which deletes it too).
-        js::eval(ctx, "globalThis.__sarko_native = globalThis.__n;", "sarko:boot");
+        js::eval(ctx, "globalThis.__sarko_native = globalThis.__sarko_media_native = globalThis.__n;", "sarko:boot");
         crate::web::capture(ctx); // web stream (src/web): native handle for web.js
         crate::forms::capture(ctx); // forms stream (src/forms): native handle for forms.js
         js::eval(ctx, include_str!("../../../src/prelude.js"), "sarko:prelude");
@@ -559,6 +559,11 @@ pub fn click(p: *mut Root, node: NodeId) -> bool {
 /// Deliver a fetch() response to JS.
 pub fn fetch_done(p: *mut Root, id: u32, status: u16, content_type: &str, body: &str) {
     let r = root(p);
+    if crate::arena::outside(|| std::env::var_os("SARKO_LOG_FETCH").is_some()) {
+        let url = r.js.fetches.iter().find(|f| f.id == id).map(|f| f.url.clone()).unwrap_or_default();
+        let line = format!("[fetch done] {status} {} bytes {url}", body.len());
+        crate::arena::outside(|| eprintln!("{line}"));
+    }
     r.js.fetches.retain(|f| f.id != id);
     if r.js.has_ctx() {
         let payload = format!("{status}\n{content_type}\n{body}");
@@ -1299,7 +1304,11 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             let id = r.js.next_fetch.max(1);
             r.js.next_fetch = id + 1;
             let url = doc.url().join(arg(0).str()).map(|u| u.to_string()).unwrap_or_else(|_| arg(0).string());
-            // arg 3: "name:value" lines; arg 4: 1 = body is a binary string (one char per byte).
+            if crate::arena::outside(|| std::env::var_os("SARKO_LOG_FETCH").is_some()) {
+                let line = format!("[fetch] {} {} ({} body bytes) {}", arg(1).str(), url, arg(2).str().len(), arg(2).str().chars().take(400).collect::<String>());
+                crate::arena::outside(|| eprintln!("{line}"));
+            }
+            // arg 3: "name: value" lines; arg 4: 1 = body is a binary string (one char per byte).
             let body = if arg(4).int() != 0 { arg(2).str().chars().map(|c| c as u32 as u8).collect() } else { arg(2).string().into_bytes() };
             let headers = arg(3).str().lines().filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_string(), v.trim().to_string())).filter(|(k, _)| !k.is_empty()).collect();
             r.js.fetches.push(JsFetch { id, url, method: arg(1).string(), body, headers, issued: false });

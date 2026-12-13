@@ -6,10 +6,11 @@
 //!
 //! Native ops 200-299 (dispatched from jsdom.rs's fallback arm), op numbers shared with media.js:
 //! 200 open(node, url) -> handle      201 state(h) -> [ready, pos, duration, playing, ended,
-//! 202 play(h)  203 pause(h)              error, width, height, seeking, serial]
+//! 202 play(h)  203 pause(h)              error, width, height, seeking, serial, next_due]
 //! 204 seek(h, t)  205 volume(h, v)  206 rate(h, r)  207 close(h)
 //! 208 canPlayType(mime) -> ""|"maybe"|"probably"  209 stats(h) -> [frames, dropped, us, hw]
 //! 210 controlsHit(w, h, x, y) -> -2 toggle, 0..1 seek fraction, -1 nothing
+//! 211 poster(node, url)  212 clearPosters() (new document in this tab)
 //! 220 mseOpen(node) -> handle  221 addSourceBuffer(h, mime) -> index or -1
 //! 222 append(h, sb, bytes as a latin-1 string)  223 buffered(h, sb) -> [s0, e0, s1, e1, ...]
 //! 224 remove(h, sb, start, end)  225 endOfStream(h)  226 setDuration(h, d)
@@ -32,7 +33,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use vello::kurbo::{Affine, BezPath, Rect};
-use vello::peniko::{Color, Fill, ImageBrushRef};
+use vello::peniko::{Blob, Color, Fill, ImageAlphaType, ImageBrushRef, ImageData, ImageFormat};
 
 struct Entry {
     handle: f64,
@@ -95,7 +96,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 s.last_poll = Some(Instant::now());
                 let fresh = s.serial != e.seen;
                 e.seen = s.serial;
-                let v = [s.ready as f64, s.pos, s.duration, s.playing as u8 as f64, s.ended as u8 as f64, s.error as f64, s.w as f64, s.h as f64, s.seeking as u8 as f64, s.serial as f64];
+                let v = [s.ready as f64, s.pos, s.duration, s.playing as u8 as f64, s.ended as u8 as f64, s.error as f64, s.w as f64, s.h as f64, s.seeking as u8 as f64, s.serial as f64, s.next_due];
                 (v, fresh)
             });
             match st {
@@ -135,6 +136,22 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         })
         .unwrap_or(Ret::Null),
         210 => Ret::Num(controls_hit(arg(0).num(), arg(1).num(), arg(2).num(), arg(3).num())),
+        211 => {
+            let r = unsafe { &*p };
+            let slot = arena::slot_of(p as usize).unwrap_or(usize::MAX);
+            if let Ok(url) = r.doc.url().join(arg(1).str()) {
+                let url = url.to_string();
+                let node = arg(0).num() as u64;
+                arena::outside(move || set_poster(slot, node, url.as_str().to_owned()));
+            }
+            Ret::Undef
+        }
+        212 => {
+            // A new document in this slot: drop the previous document's posters.
+            let slot = arena::slot_of(p as usize).unwrap_or(usize::MAX);
+            arena::outside(|| POSTERS.lock().unwrap().retain(|p| p.slot != slot));
+            Ret::Undef
+        }
         220 => add(p, arg(0).num() as u64, Src::Mse),
         221 => {
             let mime = arg(1).str().to_ascii_lowercase();
@@ -229,9 +246,23 @@ fn controls_hit(w: f64, h: f64, x: f64, y: f64) -> f64 {
 /// Composite the frames (and controls) of the media elements of the document in arena `slot`,
 /// whose viewport origin is at (dx, dy) in the target. Runs after blitz-paint, outside arenas.
 pub fn paint(scene: &mut impl PaintScene, slot: usize, doc: &BaseDocument, dx: f64, dy: f64) {
-    let all = PLAYERS.lock().unwrap();
-    for e in all.iter().filter(|e| e.slot == slot) {
-        let id = NodeId::from_u64(e.node);
+    // (node, frame or poster, controls state)
+    let mut items: Vec<(u64, Option<ImageData>, (bool, f64, f64))> = Vec::new();
+    for e in PLAYERS.lock().unwrap().iter().filter(|e| e.slot == slot) {
+        let s = e.player.shared.lock().unwrap();
+        items.push((e.node, s.frame.clone(), (s.playing, s.pos, s.duration)));
+    }
+    for p in POSTERS.lock().unwrap().iter().filter(|p| p.slot == slot) {
+        let img = p.img.lock().unwrap().clone();
+        match items.iter_mut().find(|i| i.0 == p.node) {
+            // The poster stands until playback starts (or while there is no frame).
+            Some(i) if i.1.is_none() || (!i.2 .0 && i.2 .1 == 0.0 && img.is_some()) => i.1 = img,
+            Some(_) => {}
+            None => items.push((p.node, img, (false, 0.0, f64::NAN))),
+        }
+    }
+    for (n, img, (playing, pos, dur)) in items {
+        let id = NodeId::from_u64(n);
         let Some(node) = doc.get_node(id).filter(|n| n.flags.is_in_document()) else { continue };
         let Some(r) = doc.get_client_bounding_rect(id) else { continue };
         let l = node.final_layout();
@@ -241,13 +272,9 @@ pub fn paint(scene: &mut impl PaintScene, slot: usize, doc: &BaseDocument, dx: f
         if w <= 0.0 || h <= 0.0 {
             continue;
         }
-        let (frame, playing, pos, dur) = {
-            let s = e.player.shared.lock().unwrap();
-            (s.frame.clone(), s.playing, s.pos, s.duration)
-        };
         let clip = Rect::new(x, y, x + w, y + h);
         scene.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
-        if let Some(img) = frame.filter(|i| i.width > 0 && i.height > 0) {
+        if let Some(img) = img.filter(|i| i.width > 0 && i.height > 0) {
             let (iw, ih) = (img.width as f64, img.height as f64);
             let (sx, sy) = fit(node, w, h, iw, ih);
             let t = Affine::translate((x + (w - iw * sx) / 2.0, y + (h - ih * sy) / 2.0)) * Affine::scale_non_uniform(sx, sy);
@@ -260,11 +287,41 @@ pub fn paint(scene: &mut impl PaintScene, slot: usize, doc: &BaseDocument, dx: f
     }
 }
 
+// ---------------------------------------------------------------------------------------
+// Posters: decoded off-thread, outside arenas, shown until the element has a frame.
+
+struct Poster {
+    slot: usize,
+    node: u64,
+    url: String,
+    img: Arc<Mutex<Option<ImageData>>>,
+}
+
+static POSTERS: Mutex<Vec<Poster>> = Mutex::new(Vec::new());
+
+/// Load `url` as the poster of `node` in arena `slot` (no-op if already loaded). No arena active.
+fn set_poster(slot: usize, node: u64, url: String) {
+    let mut all = POSTERS.lock().unwrap();
+    if all.iter().any(|p| p.slot == slot && p.node == node && p.url == url) {
+        return;
+    }
+    all.retain(|p| !(p.slot == slot && p.node == node));
+    let img = Arc::new(Mutex::new(None));
+    all.push(Poster { slot, node, url: url.clone(), img: img.clone() });
+    std::thread::spawn(move || {
+        let Ok(res) = crate::net::fetch(&url) else { return };
+        let Ok(d) = image::load_from_memory(&res.body) else { return };
+        let d = d.to_rgba8();
+        let (w, h) = d.dimensions();
+        *img.lock().unwrap() = Some(ImageData { data: Blob::from(d.into_raw()), format: ImageFormat::Rgba8, alpha_type: ImageAlphaType::Alpha, width: w, height: h });
+    });
+}
+
 /// Scale factors for object-fit (`fill`, the initial value, is treated as `contain`: browsers'
 /// UA sheets give video `object-fit: contain`, Blitz's does not).
 fn fit(node: &blitz_dom::Node, w: f64, h: f64, iw: f64, ih: f64) -> (f64, f64) {
     use style::properties::generated::longhands::object_fit::computed_value::T as F;
-    let mode = node.primary_styles().map(|s| s.get_position().clone_object_fit()).unwrap_or(F::Contain);
+    let mode = node.primary_styles().map(|s| s.get_position().object_fit).unwrap_or(F::Contain);
     let (cx, cy) = (w / iw, h / ih);
     let s = match mode {
         F::Cover => cx.max(cy),

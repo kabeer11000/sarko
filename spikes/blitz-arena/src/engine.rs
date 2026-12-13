@@ -240,6 +240,12 @@ impl App {
 
     /// Start loading `url` in tab `i`; the arena is replaced when the response arrives.
     pub fn load(&mut self, i: usize, url: String, push: bool) {
+        self.load_from(i, url, push, None)
+    }
+
+    /// `load` for a navigation the page started: `referrer` (the page's URL) makes the
+    /// request look like one (Referer, sec-fetch-site, SameSite cookie context).
+    pub fn load_from(&mut self, i: usize, url: String, push: bool, referrer: Option<String>) {
         // Forms/navigation hook (src/forms): fragment navigation and history traversal within the document.
         if crate::forms::same_document(self, i, &url, push) {
             return;
@@ -262,7 +268,8 @@ impl App {
             let res = Ok(net::Response { url: url.clone(), status: 200, content_type: "text/html".into(), body: START_PAGE.as_bytes().to_vec() });
             self.document_arrived(i, &res);
         } else {
-            self.fetcher.start(tab.id, id, url);
+            let headers = referrer.filter(|r| r.starts_with("http")).map(|r| ("referer".to_string(), r)).into_iter().collect();
+            self.fetcher.start_kind_with(tab.id, id, url, "GET".into(), None, headers, "document");
         }
         self.chrome_dirty = true;
     }
@@ -551,7 +558,8 @@ impl App {
             let method = if method.is_empty() { "GET".to_string() } else { method.to_ascii_uppercase() };
             let body = (method != "GET" && method != "HEAD").then_some(body);
             let mut headers = if referer.starts_with("http") { vec![("referer".to_string(), referer)] } else { Vec::new() };
-            headers.extend(extra); // page-set headers (fetch init.headers, XHR setRequestHeader)
+            // Page-set request headers (content-type etc.); hop-by-hop ones are left to the client.
+            headers.extend(extra.into_iter().map(|(k, v)| (k.to_ascii_lowercase(), v)).filter(|(k, _)| !matches!(k.as_str(), "host" | "content-length" | "connection" | "cookie" | "referer" | "accept-encoding")));
             self.fetcher.start_kind_with(tab, id, url, method, body, headers, "xhr"); // resource type for embedder request hooks
         }
         for (tab_id, req, res) in self.fetcher.poll() {
@@ -642,7 +650,8 @@ impl App {
             self.content_dirty = true;
         }
         for (i, url) in navs {
-            self.load(i, url, true);
+            let from = self.tabs[i].url().to_string();
+            self.load_from(i, url, true, Some(from));
         }
         crate::forms::tick(self); // forms stream: page navigations, history, file dialogs, auth, downloads
     }

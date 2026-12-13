@@ -832,7 +832,7 @@ impl Host {
             Call::GetCookies { url } => {
                 let list: Vec<Value> = net::cookies(url.as_deref())
                     .into_iter()
-                    .map(|c| json!({ "name": c.name, "value": c.value, "domain": c.domain, "host_only": c.host_only, "path": c.path, "secure": c.secure, "http_only": c.http_only, "expires": c.expires }))
+                    .map(|c| json!({ "name": c.name, "value": c.value, "domain": c.domain, "host_only": c.host_only, "path": c.path, "secure": c.secure, "http_only": c.http_only, "expires": c.expires, "same_site": format!("{:?}", c.same_site).to_ascii_lowercase() }))
                     .collect();
                 Ok(json!({ "cookies": list }))
             }
