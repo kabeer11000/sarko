@@ -88,7 +88,6 @@ fn main() {
         exiting: false,
         idle_after: Duration::from_secs(3600),
         dir,
-        renderer: None,
     };
 
     let white = std::env::var_os("CORPUS_WHITE").is_some();
