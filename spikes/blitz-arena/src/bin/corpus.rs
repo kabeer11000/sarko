@@ -73,6 +73,7 @@ fn main() {
         js_fetch_reqs: HashMap::new(),
         // The question is layout without JS; CORPUS_JS=1 turns page scripts on.
         js_enabled: std::env::var_os("CORPUS_JS").is_some(),
+        renderer: None,
         files,
         statics_fp,
         chrome: Some(chrome),
