@@ -61,13 +61,13 @@ impl Content {
         let (net_tx, allow_file, pid) = (tx.clone(), o.allow_file, child.pid);
         std::thread::spawn(move || loop {
             match recv(&mut from) {
-                Ok(Some(Msg::Fetch { id, url, method, kind: _, headers, body })) => {
+                Ok(Some(Msg::Fetch { id, url, method, kind, headers, body })) => {
                     let tx = net_tx.clone();
                     std::thread::spawn(move || {
                         let res = if url.starts_with("file:") && !allow_file {
                             Err("file: URLs are not served to content processes".into())
                         } else {
-                            crate::net::fetch_with(&url, &method, body, &headers)
+                            crate::net::fetch_kind(&url, &method, body, &headers, &kind)
                         };
                         let _ = send(&mut *tx.lock().unwrap(), &Msg::FetchDone { id, res });
                     });

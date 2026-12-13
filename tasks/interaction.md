@@ -66,7 +66,12 @@ typing + input events + JS preventDefault, Backspace, Ctrl+A/C/V/X, Shift+arrow 
 unicode, Tab/Shift+Tab, blur+change, Space toggles checkbox (+change), Enter form submit URL,
 pointer cursor + hover_link + link navigation, right click no-op, wheel scrolls overflow box vs
 page, hit testing after scroll, drag text selection + Ctrl+C, JS focus()/blur()/activeElement/value.
-Never touches the real desktop or clipboard.
+Never touches the real desktop or clipboard. `SARKO_INPUT_DEBUG=1` logs focus/blur events and JS
+focus requests to stderr.
+
+Build/run (own target dir): `CARGO_TARGET_DIR=E:/Software/sarko/target-agents/interaction
+cargo build -p blitz-arena --profile fast --bin browser`, then
+`SARKO_DATA=<scratch> target-agents/interaction/fast/browser.exe --selftest --interaction`.
 
 ## Gaps
 
@@ -78,6 +83,7 @@ Never touches the real desktop or clipboard.
 - `el.focus()` during initial script execution (before the shim exists) is lost; no `autofocus`.
 - Clicks no longer go through `App::click` / `jsdom::click` (engine.rs); those remain for other
   callers. `App::page_hit` uses client coordinates (wrong when scrolled); `link_at` is correct.
+- Blitz's `get_focussed_node_id` falls back to the root element; `App::focused` filters that out.
 - No IME composition, no drag and drop, no touch, no keyboard scrolling of overflow boxes.
 - JS handlers run while Blitz's driver holds the document (same raw-pointer model as jsdom);
   a removed target skips the default action and a panic inside dispatch is caught.

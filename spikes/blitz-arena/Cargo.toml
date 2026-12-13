@@ -21,8 +21,9 @@ anyrender = "0.16"
 anyrender_vello_cpu = "0.20"
 minifb = "0.29.1"
 url = "2.5.9"
-ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip", "socks-proxy"] }
-rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+# HTTP client (src/net.rs): hyper with HTTP/2 + rustls (preconfigured ring provider).
+reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "http2", "rustls-no-provider", "gzip", "deflate", "brotli", "zstd", "socks"] }
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12", "logging", "brotli"] }
 string_cache = "0.11"
 # GPU renderer (src/render.rs): vello 0.12 + wgpu 30, the versions anyrender_vello 0.17 (anyrender 0.16) uses.
 anyrender_vello = "0.17"
@@ -33,17 +34,16 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 png = "0.18"
 base64 = "0.22"
-# WebSocket TLS (src/web/socket.rs): the root store ureq already uses.
+# Root store of src/net.rs and WebSocket TLS (src/web/socket.rs).
 webpki-roots = "1"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_HiDpi", "Win32_System_LibraryLoader", "Win32_System_Console", "Win32_System_Threading", "Win32_System_DataExchange", "Win32_System_Memory"] }
 
 [features]
+default = ["media-wip"]
 ipc-wip = []
 # Multithreaded vello_cpu raster. Off by default: render_to_buffer (browser.rs today) builds a
 # new RenderContext per frame, which would spawn a rayon pool per frame inside the tab arena.
 mt = ["anyrender_vello_cpu/multithreading"]
-# Web platform module under bring-up (src/web); off = no-op stub (src/web/stub.rs).
-web-wip = []
 # Media playback under bring-up (src/media); off = stub (src/media/stub.rs).
 media-wip = []
 
@@ -69,3 +69,5 @@ windows-sys = { version = "0.61", features = ["Win32_System_ProcessStatus", "Win
 windows = { version = "0.62", features = ["Win32_Media_MediaFoundation", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_UI_Shell_PropertiesSystem"] }
 # `#[implement]` (media/mse.rs IMFByteStream) expands to `windows_core::` paths.
 windows-core = "0.62"
+# Poster images (src/media): same version and formats blitz already builds.
+image = { version = "0.25", default-features = false }

@@ -173,6 +173,13 @@ step('eventsource', async () => {
   check('sse events', evs.join('|') === 'one|two\nlines|done:3:7', JSON.stringify(evs));
 });
 
+step('intl', async () => {
+  check('Intl.NumberFormat currency', new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(1234.5) === '$1,234.50');
+  check('Intl.DateTimeFormat', new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, 11, 13))) === 'Dec 13, 2026');
+  check('Intl.PluralRules', new Intl.PluralRules('en').select(1) === 'one' && new Intl.PluralRules('en').select(2) === 'other');
+  check('toLocaleString', (1234567).toLocaleString() === '1,234,567');
+});
+
 step('iframe', async () => {
   const f = document.createElement('iframe');
   f.src = '/frame.html';
