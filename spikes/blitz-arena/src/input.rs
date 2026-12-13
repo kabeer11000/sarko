@@ -756,7 +756,7 @@ impl App {
         let Some(id) = self.focused() else { return };
         self.with_page(|p| {
             let doc = &mut rt(p).doc;
-            let (Some(rect), vh) = (doc.get_client_bounding_rect(id), doc.viewport().window_size.1 as f64) else { return };
+            let (Some(rect), vh) = (doc.get_client_bounding_rect(id), doc.viewport().window_size.1 as f64 / doc.viewport().scale_f64()) else { return };
             let dy = if rect.y < 0.0 {
                 rect.y - 24.0
             } else if rect.y + rect.height > vh {

@@ -345,7 +345,12 @@ fn main() {
         return;
     }
 
-    let mut window = Window::new("sarko (Blitz)", 1200, 820, WindowOptions { resize: true, ..Default::default() }).expect("window");
+    // Per-monitor DPI aware: the frame is rendered at device resolution instead of being
+    // bitmap-stretched (blurry text) by Windows on 125%/150% displays. Sizes stay CSS pixels.
+    blitz_arena::embed::win::dpi_aware();
+    let mut scale = blitz_arena::embed::win::dpi_scale(0);
+    let mut window = Window::new("sarko (Blitz)", (1200.0 * scale) as usize, (820.0 * scale) as usize, WindowOptions { resize: true, ..Default::default() }).expect("window");
+    let hwnd = window.get_window_handle() as isize;
     window.set_target_fps(60);
     let input = std::rc::Rc::new(std::cell::RefCell::new(Vec::<u32>::new()));
     struct Sink(std::rc::Rc<std::cell::RefCell<Vec<u32>>>);
@@ -396,7 +401,11 @@ fn main() {
     // Renderer outside every arena; GPU when available (SARKO_RENDER=cpu forces CPU,
     // SARKO_RENDER=legacy keeps the old in-arena raster).
     if std::env::var("SARKO_RENDER").as_deref() != Ok("legacy") {
-        app.renderer = Some(blitz_arena::render::Renderer::new(&window, 1200, 820));
+        let (pw, ph) = window.get_size();
+        let mut r = blitz_arena::render::Renderer::new(&window, pw as u32, ph as u32);
+        scale = blitz_arena::embed::win::dpi_scale(hwnd);
+        r.set_scale(scale);
+        app.renderer = Some(r);
     }
     if std::env::args().any(|a| a == "--fresh") || !app.restore_session() {
         app.new_tab(HOME);
@@ -415,14 +424,22 @@ fn main() {
     let mut cursor = CursorIcon::Default;
     // Wheel distance still to scroll (pixels, DOM sign); spread over a few frames.
     let mut wheel_left = 0.0f64;
+    // Window client size in device pixels; app.w / app.h are CSS pixels (device / scale).
+    let mut device = (0usize, 0usize);
     while window.is_open() {
-        let (w, h) = window.get_size();
-        if (w, h) != (app.w, app.h) || buf.len() != w.max(1) * h.max(CHROME_H + 1) {
-            app.w = w.max(1);
-            app.h = h.max(CHROME_H + 1);
+        // WM_DPICHANGED (moved to a monitor with another scale): GetDpiForWindow follows it.
+        // ponytail: the window keeps its device size (Windows' suggested rect is not applied),
+        // so the CSS size changes instead; apply the suggested rect if that bothers anyone.
+        let s = if app.renderer.is_some() { blitz_arena::embed::win::dpi_scale(hwnd) } else { 1.0 };
+        let (pw, ph) = window.get_size();
+        if (pw, ph) != device || s != scale || buf.is_empty() {
+            (device, scale) = ((pw.max(1), ph.max(1)), s);
+            app.w = (device.0 as f64 / scale).ceil() as usize;
+            app.h = ((device.1 as f64 / scale).ceil() as usize).max(CHROME_H + 1);
             buf = vec![0; app.w * app.h];
             if let Some(r) = app.renderer.as_mut() {
-                r.resize(app.w as u32, app.h as u32);
+                r.set_scale(scale);
+                r.resize(device.0 as u32, device.1 as u32);
             }
             app.chrome_dirty = true;
             app.content_dirty = true;
@@ -570,7 +587,7 @@ fn main() {
             }
         }
 
-        let mouse = window.get_mouse_pos(MouseMode::Discard).unwrap_or((-1.0, -1.0));
+        let mouse = window.get_mouse_pos(MouseMode::Discard).map_or((-1.0, -1.0), |(x, y)| ((x as f64 / scale) as f32, (y as f64 / scale) as f32));
         let in_page = mouse.0 >= 0.0 && mouse.1 >= CHROME_H as f32;
         if mouse != last_mouse {
             if in_page {
@@ -671,7 +688,7 @@ fn main() {
                 window.set_title(&title);
                 let frame = app.renderer.as_mut().unwrap().present().map(|px| px.to_vec());
                 let ok = match frame {
-                    Some(px) => window.update_with_buffer(&px, app.w, app.h).is_ok(),
+                    Some(px) => window.update_with_buffer(&px, device.0, device.1).is_ok(),
                     None => {
                         window.update();
                         true

@@ -223,6 +223,18 @@ impl App {
         (self.w as u32, (self.h.saturating_sub(CHROME_H)).max(1) as u32)
     }
 
+    /// Device pixels per CSS pixel: the renderer's (monitor DPI / 96), 1 without one.
+    /// `w`, `h`, `CHROME_H`, pointer and scroll coordinates are CSS pixels throughout.
+    pub fn scale(&self) -> f64 {
+        self.renderer.as_ref().map_or(1.0, |r| r.scale())
+    }
+
+    /// Blitz viewport for a `w` x `h` CSS-pixel area at the current scale.
+    pub fn viewport(&self, w: u32, h: u32) -> Viewport {
+        let s = self.scale();
+        Viewport::new((w as f64 * s).round() as u32, (h as f64 * s).round() as u32, s as f32, ColorScheme::Light)
+    }
+
     pub fn snap_path(&self, slot: usize) -> PathBuf {
         self.dir.join(format!("slot-{slot}.snap"))
     }
@@ -352,13 +364,14 @@ impl App {
             self.preload(i, &html, &url);
         }
         let (vw, vh) = self.view();
+        let viewport = self.viewport(vw, vh);
         let files = &self.files;
         let fp = self.statics_fp;
         let t_parse = Instant::now();
         arena.enter(|| {
             let base = if url.starts_with("about:") { None } else { Some(url.clone()) };
             let config = DocumentConfig {
-                viewport: Some(Viewport::new(vw, vh, 1.0, ColorScheme::Light)),
+                viewport: Some(viewport),
                 base_url: base,
                 net_provider: Some(Arc::new(TabNet(tab_id))),
                 html_parser_provider: Some(Arc::new(blitz_html::HtmlProvider)),
@@ -835,6 +848,7 @@ impl App {
 
     pub fn render_content(&mut self, buf: &mut [u32]) {
         let (vw, vh) = self.view();
+        let viewport = self.viewport(vw, vh);
         let i = self.active;
         let dirty = self.content_dirty;
         let open = self.check_gate(i);
@@ -859,8 +873,8 @@ impl App {
                     let t0 = Instant::now();
                     a.enter(|| {
                         let doc = &mut root.doc;
-                        if doc.viewport().window_size != (vw, vh) {
-                            doc.set_viewport(Viewport::new(vw, vh, 1.0, ColorScheme::Light));
+                        if *doc.viewport() != viewport {
+                            doc.set_viewport(viewport.clone());
                         }
                         doc.handle_messages();
                         // A head stylesheet inserted after first paint (by script) would make
@@ -1004,6 +1018,7 @@ body {{ margin: 0; font-family: sans-serif; font-size: 13px; background: #dee1e6
     pub fn render_chrome(&mut self) {
         let html = self.chrome_html();
         let w = self.w as u32;
+        let viewport = self.viewport(w, CHROME_H as u32);
         let chrome = self.chrome.take().unwrap().reset().expect("chrome arena");
         let files = &self.files;
         let gpu = self.renderer.is_some();
@@ -1011,7 +1026,7 @@ body {{ margin: 0; font-family: sans-serif; font-size: 13px; background: #dee1e6
         out.resize(self.w * CHROME_H, 0);
         chrome.enter(|| {
             let config = DocumentConfig {
-                viewport: Some(Viewport::new(w, CHROME_H as u32, 1.0, ColorScheme::Light)),
+                viewport: Some(viewport),
                 font_ctx: Some(common::pack_font_ctx(files)),
                 ..Default::default()
             };

@@ -1323,8 +1323,9 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         32 => {
             let vp = doc.viewport();
             Ret::Num(match arg(0).int() {
-                0 => vp.window_size.0 as f64,
-                1 => vp.window_size.1 as f64,
+                // CSS pixels: window_size is device pixels.
+                0 => vp.window_size.0 as f64 / vp.scale_f64(),
+                1 => vp.window_size.1 as f64 / vp.scale_f64(),
                 _ => r.scroll,
             })
         }
