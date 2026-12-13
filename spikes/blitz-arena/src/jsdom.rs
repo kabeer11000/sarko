@@ -161,6 +161,11 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         crate::forms::install(ctx); // forms stream (src/forms): forms, files, history, location
         // Embedding hook (src/embed/hooks.rs): IPC bridge + preload, before page scripts. No-op outside sarko-host.
         crate::embed::hooks::context_created(p, ctx);
+        // Debug hook: SARKO_PRELOAD_JS runs before page scripts (e.g. console/error hooks).
+        if let Some(code) = crate::arena::outside(|| std::env::var("SARKO_PRELOAD_JS").ok()) {
+            let code = code.clone();
+            js::eval(ctx, &code, "sarko:preload-env");
+        }
     }
     root(p).js.ctx()
 }
