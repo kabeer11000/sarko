@@ -191,3 +191,109 @@ need a valid proof-of-origin token produced by BotGuard (JS attestation) in the 
 Next step (JS engine / web-APIs streams, not network): make BotGuard's attestation run
 (same root cause as Google Search's enablejs gate in section 5), then re-probe with
 `SARKO_LOG_FETCH=1` and look for UMP parts 20/21 (media header / media) and appends.
+
+## First loads at the network level (2026-12-13/14)
+
+User: "first page loads are slow, we can improve prefetching, cache, all that". Measured with
+`bench --only first` (bin/bench_parts/firstload.rs, methodology tasks/first-load.md).
+
+### Bench fix first: loads were not cold
+The suite ran every child with the same profile, so since the HTTP cache landed (this stream)
+`current` runs started with whatever the `legacy` run of the same site had just stored: the
+`current` vs `legacy` comparison was really warm vs cold. Now:
+- each cold run gets an empty HTTP cache folder (`<profile>/firstload-cache-cold-<run>`), set by
+  the child through `net::set_cache_dir` before boot (`web/store.rs` only sets the profile's
+  `http-cache` if nothing is set yet);
+- new mode `warm` = a repeat visit: one unmeasured load fills `firstload-cache-warm-<site>`,
+  then the measured runs use it;
+- each row reports `cache_fresh` / `cache_304` / `cache_net` (sub-resource lookups served
+  fresh from disk / revalidated with a 304 / sent to the network, `net::cache_stats`).
+Older reports (e.g. `.verify/bench/master-fe7f899`) therefore overstate `current`.
+
+### Changes
+1. **Streamed HTML + early preload scan** (`engine.rs` `doc_part`, `loading.rs`): documents use
+   `Fetcher::start_streaming`; the bytes collect in `Load::doc` (`DocStream`) and every 32 KB
+   the preload scanner runs on what has arrived, so stylesheet / preload requests leave before
+   the last byte. The document is still parsed once, complete (Blitz `from_html` has no
+   incremental parser); a streaming parser is the next step (see remaining). Preloads started
+   while streaming survive `Load::response` (cleared at `navigate`); `preload()` skips URLs
+   already started. Fixed on the way: `scan_preloads` panicked on an unterminated comment /
+   script at the end of the text (any truncated document); test cases added.
+   A/B switch for the bench: `SARKO_NO_EARLY_SCAN=1` (scan only the complete document).
+2. **Request priorities**: every request carries an RFC 9218 `priority` header like Chromium
+   (document `u=0, i`, CSS and fonts `u=0`, scripts `u=1`, fetch/XHR `u=1, i`, images
+   `u=2, i`, other `u=4, i`); h2 servers (Cloudflare, Google, Fastly) use it to order the
+   streams of one multiplexed connection. No client-side image cap: firstload measured one
+   (4 concurrent images while held) and it delayed images without speeding up CSS; with one
+   HTTP/2 connection per host the server-side order is the useful lever.
+3. **dns-prefetch / preconnect hints** (`loading::scan_hints`, `net::dns_prefetch`):
+   `<link rel=preconnect|dns-prefetch>` targets and the hosts of `<script src>` / `<img src>`
+   are resolved in the background while the HTML streams in (OS resolver cache, deduplicated
+   for 60 s, never with a proxy configured so socks5h lookups do not leak). The address bar
+   (`browser.rs`) resolves the host being typed. `rel=preload` (style, font) was already
+   handled by firstload's scanner; `modulepreload`/`prefetch` are not (Blitz has no module
+   loader hook for them yet). ponytail: DNS only; a true preconnect (TCP + TLS into the pool)
+   needs a connect API reqwest/hyper-util do not expose (upgrade path: a hyper-util connector
+   wrapper that can open and park a connection).
+4. **HTTP cache**: `stale-while-revalidate` (served immediately while a background thread
+   revalidates; `REVALIDATING` thread-local makes that thread ask the server), hit/304/miss
+   counters. Heuristic freshness (10% of Last-Modified age, max 24 h) was already in.
+   Vary: entries with `Vary: *` or `Vary: Cookie` are not stored; other Vary headers are
+   ignored, which is safe here because every request for a URL carries the same Accept /
+   Accept-Encoding / Accept-Language. Documents are not served from the cache (no reload
+   semantics in the engine yet: a fresh-from-cache document would make reload a no-op).
+   Compiled stylesheets: not cached; Stylo's parsed sheets live in the tab arena and are not
+   serialisable, so a cross-tab cache would capture arena memory (invariant 5).
+5. **DNS / happy eyeballs**: already on: hyper-util's connector races IPv6/IPv4 with a 300 ms
+   fallback (its default, kept by reqwest), resolution goes through getaddrinfo and so the
+   Windows DNS client cache. Nothing to add beyond item 3.
+6. **bfcache** (back/forward via hibernation): not done here; proposal for the process stream
+   below.
+
+### Results, sarko-vm3 (Azure Israel Central, fast build, median of 3 per row)
+`noscan` = this build with `SARKO_NO_EARLY_SCAN=1` (= before item 1), `scan` = this build,
+`warm` = repeat visit (same build). First paint in ms since navigation start (response =
+whole document; 1st req = first sub-resource request; css = blocking CSS done).
+
+| site | response | 1st req noscan -> scan | css noscan -> scan | **1st paint noscan -> scan** | **1st paint warm** | warm cache fresh/304/net |
+|---|---|---|---|---|---|---|
+| example | 162 | - | - | 184 -> 185 | 183 | 1/0/0 |
+| hn | 664-684 | 665 -> 684 | 874 -> 895 | 927 -> 947 | 691-725 | 5/0/0 |
+| wikipedia | 341-345 | 343 -> **277** | 428 -> **385** | 482 -> **438** | 441 | 32/0/2 |
+| mdn | 228-230 | 229 -> **210** | 346 -> **291** | 495 -> **462** | 341 | 114/0/3 |
+| github | 17-42 | 18 -> 33 | 324 -> 340 | 427 -> 444 | **203** | 131/6/8 |
+| rust-lang | 307-312 | 307 -> 312 | 376 -> 384 | 523 -> 525 | **371-386** | 61/0/0 |
+| panes | 162 | 163 -> 162 | 311 -> 312 | 854 -> 568 (font block timing, noise) | **308-314** | 37/0/0 |
+| docs.rs | 178 | 179 -> 179 | 292 -> 293 | 563 -> 562 | **269** | 25/0/0 |
+
+Reading: the early scan helps where the HTML is large enough to arrive in several reads
+(wikipedia, mdn: first sub-resource request 20-65 ms earlier, first paint -33 to -44 ms);
+small documents arrive in one read and nothing changes (hn, docs.rs, rust-lang; within noise).
+Repeat visits are where the time is: first paint -30 to -52% (github 427 -> 203, panes
+854 -> 314, docs.rs 563 -> 269, mdn 495 -> 341), almost every sub-resource fresh from disk.
+VM numbers (SSD, datacenter network); local numbers below.
+
+### bfcache proposal (for the process stream; not implemented)
+Back/forward today reloads: `load()` -> `document_arrived` resets or replaces the tab arena.
+Hibernation already gives everything a bfcache needs: on navigation, instead of
+`a.reset()` / dropping `prev`, hibernate the old arena to a snapshot keyed by
+(tab, history index) and give the new document a fresh slot; on back/forward to an entry with
+a snapshot, revive it (sub-ms, measured by `browser --selftest`) instead of fetching.
+Needs: (1) a per-tab cap (e.g. 2 entries) and a global budget on snapshot bytes / arena
+slots, evicting oldest; (2) `pageshow`/`pagehide` with `persisted` (jsdom lifecycle hooks
+exist for hibernate: `page::lifecycle freeze/resume`); (3) never for pages with in-flight
+fetches the page cannot replay (or abort them and fire errors on revive, as hibernation does
+today), unload handlers (browsers exclude those), or `Cache-Control: no-store` documents;
+(4) history entries know their snapshot (Tab::history is `Vec<String>` today). Files:
+engine.rs `load`/`document_arrived`, `go_back`/`go_forward` callers in browser.rs and
+embed/mod.rs `go`. Owner: process stream (snapshot budget, slot accounting).
+
+### Remaining (first loads)
+- Streaming parse: parse and commit before the last byte (Blitz `from_html` takes the whole
+  document; needs an incremental html5ever sink in blitz-dom). The early scan only moves
+  requests forward.
+- True preconnect (TCP + TLS) for hinted origins and the address bar (needs a connector hook).
+- Document caching with reload semantics (fresh documents from cache on normal navigation,
+  network on reload) and HTTP-cache keys with Vary.
+- modulepreload / prefetch hints; lazy `@font-face` fetching (firstload: Blitz fetches every
+  face, 45 on rust-lang) would cut bytes more than any priority scheme.
