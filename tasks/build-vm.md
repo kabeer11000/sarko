@@ -1,0 +1,28 @@
+# Remote build VM
+
+Purpose: take Rust builds off the local machine (E: is a spinning HDD; many parallel builds
+thrash it). The VM has an SSD and no contention, but only 4 vCPU, so it hosts at most 2 agents'
+builds at a time.
+
+- Windows Server 2022, 4 vCPU, 32 GB RAM, ~113 GB free on C: (SSD).
+- SSH host alias `sarko-vm` in `~/.ssh/config` (key file `~/.ssh/azure_buildvm`, user from the
+  owner; credentials are never committed or written to task files).
+- Toolchain (scripts/vm-setup.ps1, re-runnable): rustup with 1.99.1-x86_64-pc-windows-gnu,
+  WinLibs gcc 16 (UCRT) at C:\sarko\tools\mingw64, repo clone at C:\sarko\repo.
+
+## Using it from a worktree
+```
+cd E:/Software/sarko-wt/<stream>
+bash ../../sarko/scripts/vm-build.sh <stream> cargo check -p blitz-arena --release --bin browser
+bash ../../sarko/scripts/vm-build.sh <stream> 'cargo build -p blitz-arena --profile fast --bin browser; & C:\sarko\target\<stream>\fast\browser.exe --selftest'
+```
+- Uploads only files changed relative to the worktree's base commit (the base must be pushed to
+  origin; the lead pushes `integration` after each merge). Round trip ~20 s plus build time.
+- The command runs in PowerShell on the VM in C:\sarko\wt\<stream> with
+  CARGO_TARGET_DIR=C:\sarko\target\<stream> and 4 jobs.
+- No GPU on the VM: GPU-specific checks run locally; headless selftests (CPU/legacy render path)
+  run fine there. Edge is not installed on the VM.
+- Snapshot timings measured on the VM are SSD numbers; label them as such.
+
+## Assignment
+Streams on the VM: jsengine (SpiderMonkey integration), forms. Others build locally.
