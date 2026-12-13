@@ -15,8 +15,9 @@ owning stream is not being edited.
 | src/layout.rs, src/style.rs, src/main.rs | 900-934 | legacy engine; split only if it is kept |
 
 ## Duplication
-- spikes/spidermonkey-arena/src/arena.rs (919 lines) is a copy of src/arena.rs: replace with
-  `#[path = "../../../src/arena.rs"] mod arena;` once the spike stabilises.
+- spikes/spidermonkey-arena/src/arena.rs (919 lines) is a copy of the V8 spike's modified arena
+  (cross-thread allocation entry points + reservation holes). src/arena.rs v3 now handles holes;
+  add the cross-thread entry points to src/arena.rs and switch the spike to a #[path] include.
 - Chrome UI HTML/CSS is a format string in engine.rs; move to a file (include_str!).
 - Pixel conversion (`blend_white`) and render setup appear in several bins; keep one copy in
   the library.

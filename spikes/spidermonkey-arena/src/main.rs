@@ -328,10 +328,36 @@ fn run(jit: bool) {
         unsafe { mozjs::jsapi::JS::DisableJitBackend() };
     }
     let t0 = Instant::now();
-    let root = a.enter(|| {
-        // JS_Init inside the arena: its process singletons are allocated in the slot too.
-        let engine = JSEngine::init().expect("JS_Init");
+    // SMA_INIT_OUTSIDE: the multi-tab layout. JS_Init and a second, unrelated runtime on
+    // another thread live outside any arena; only this tab's runtime is in the slot.
+    let outside_init = std::env::var_os("SMA_INIT_OUTSIDE").is_some();
+    let early = outside_init.then(|| {
+        hooks::CAPTURE.store(hooks::NONE, SeqCst);
+        let e = JSEngine::init().expect("JS_Init");
         unsafe { set_helper_thread_task_callback(dispatch, 1, 8 << 20) };
+        let h = e.handle();
+        std::thread::spawn(move || {
+            let mut other = Runtime::new(h);
+            let cx = unsafe { other.cx().raw_cx() };
+            let g = unsafe { mozjs::jsapi::JS_NewGlobalObject(cx, &SIMPLE_GLOBAL_CLASS, std::ptr::null_mut(), OnNewGlobalHookOption::FireOnNewGlobalHook, &*RealmOptions::default()) };
+            rooted!(in(cx) let g = g);
+            rooted!(in(cx) let mut rval = UndefinedValue());
+            let opts = CompileOptionsWrapper::new(other.cx_no_gc(), c"other.js".to_owned(), 1);
+            evaluate_script(other.cx(), g.handle(), "var o = []; for (let i = 0; i < 1e5; i++) o.push({i}); o.length", rval.handle_mut(), opts).unwrap();
+            println!("other runtime (thread 2, outside arenas): {}", rval.get().to_number());
+            std::mem::forget(other);
+        })
+        .join()
+        .unwrap();
+        hooks::CAPTURE.store(a.slot(), SeqCst);
+        e
+    });
+    let root = a.enter(|| {
+        // Default: JS_Init inside the arena, so its process singletons live in the slot too.
+        let engine = early.unwrap_or_else(|| JSEngine::init().expect("JS_Init"));
+        if !outside_init {
+            unsafe { set_helper_thread_task_callback(dispatch, 1, 8 << 20) };
+        }
         let mut root = build(engine);
         println!("setup (JS_Init + runtime + global + script) {:.1} ms", t0.elapsed().as_secs_f64() * 1e3);
         timed_probe(&mut root, "parent probe");
@@ -371,6 +397,20 @@ fn run(jit: bool) {
         statics::pointers_into(&st, a.slot()),
     );
     std::fs::write(path.with_extension("statics"), &st).unwrap();
+    // Process singletons a tab may reference (first word of each static).
+    for name in [
+        "?singleton_@SharedImmutableStringsCache@js@@0V12@A",
+        "?gHelperThreadState@js@@3PEAVGlobalHelperThreadState@1@EA",
+        "?instance@DateTimeInfo@js@@0PEAV?$ExclusiveData@VDateTimeInfo@js@@@2@EA",
+    ] {
+        if let Some(r) = statics::symbol(&statics::map_path(), name) {
+            println!("  static {} = {:#x}", &name[1..name.find('@').unwrap()], unsafe { *(r.addr as *const usize) });
+        }
+    }
+    let audit = a.audit();
+    for (off, v, _) in audit.samples.iter().filter(|s| s.2 == "heap") {
+        println!("  arena+{off:#x} -> heap {v:#x}");
+    }
     if jit {
         println!("JIT pool: saved {} KB of committed pages", save_exec(&path.with_extension("exec")) / 1024);
     }
@@ -434,7 +474,6 @@ fn child(path: &str, jit: bool) {
         std::thread::spawn(|| arena::outside(|| unsafe {
             let cx = mozjs::jsapi::JS_NewContext(32 << 20, std::ptr::null_mut());
             assert!(!cx.is_null());
-            std::mem::forget(cx);
         }))
         .join()
         .unwrap();
@@ -491,4 +530,15 @@ fn exit_now() -> ! {
     unsafe extern "system" {
         fn TerminateProcess(p: isize, code: u32) -> i32;
     }
-    unsafe { 
+    unsafe { TerminateProcess(-1, 0) };
+    unreachable!()
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(String::as_str) {
+        Some("run") => run(args.iter().any(|a| a == "--jit")),
+        Some("child") => child(&args[2], args[3] == "jit"),
+        _ => eprintln!("usage: sm-arena run [--jit] [--same] | child <snap> <jit|jitless>"),
+    }
+}
