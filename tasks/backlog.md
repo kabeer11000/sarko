@@ -31,6 +31,7 @@ Measured with the bench + corpus, not by feel:
 - [run] P0 Process per tab + sandbox: content process owns one arena; hibernate = write + exit
   (0 RAM), revive = new process maps the file; restricted token / AppContainer; broker for
   network, storage and GPU -- process-model.md
+- [todo] P0 Multitasking: tab lifecycle states, keep-alive, warm hibernation, budget manager -- multitasking.md
 - [todo] P0 Incremental hibernate: rewrite only dirty chunks of a revived arena
 - [todo] P1 Decoded images out of the arena (outside cache keyed by content hash, rebuilt on
   revive); then shrink slots back from 4 GiB
