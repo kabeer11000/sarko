@@ -14,6 +14,9 @@ builds at a time comfortably; more agents can share it when their builds are spr
   WinLibs gcc 16 (UCRT) at C:\sarko\tools\mingw64, repo clone at C:\sarko\repo.
 
 ## Availability
+**Off since 2026-12-14 01:00 (+05:00); return date unknown -- ask the owner.** All builds are
+local until then (one build queue, run by the lead).
+
 Five VMs (see scripts/vm-hosts and the `sarko-vm1`..`sarko-vm5` aliases): South India, East Asia,
 Israel Central, Korea Central, Sweden Central; same spec. They are available until
 2026-12-14 01:00 (+05:00). vm-build.sh refuses new remote work from 00:45; agents then build
