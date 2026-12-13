@@ -197,6 +197,15 @@ pub fn run(app: &mut App, child: bool) -> bool {
     frame(app, &mut buf);
     c.near("width animation relayouts (#l 10 -> 210 px, half way)", width(app, "l") / 100.0, 1.1);
 
+    // Hover transition through the real input path.
+    app.pointer_move(50.0, (CHROME_H + 370) as f32, Default::default());
+    frame(app, &mut buf);
+    super::advance(200);
+    frame(app, &mut buf);
+    c.near("hover transition: #hv opacity 0.5 after 200 of 400 ms", opacity(app, "hv"), 0.5);
+    app.pointer_leave();
+    frame(app, &mut buf);
+
     // prefers-reduced-motion
     super::set_reduced_motion(app, true);
     frame(app, &mut buf);

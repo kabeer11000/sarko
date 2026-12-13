@@ -88,7 +88,58 @@ animations, as browsers do.
 - `ANIM_BENCH=1 browser --selftest --anim`: frame time and CPU numbers below.
 
 ## Results
-(filled in below)
+Build VM sarko-vm4 (4 vCPU, SSD, no GPU), 2026-12-13/14.
+
+`browser --selftest --anim` (fast profile): all pass. It checks: CSS animation values at t=0 and
+t=500 (linear opacity, transform painted at the moved position), animationstart /
+animationiteration / animationend with elapsedTime, transition value at 250/1000 ms and
+transitionrun/start/end/cancel, element.animate() value/currentTime/pause/play/finished
+promise/cancel (AbortError), no page events for internal WAAPI names, getAnimations() for a
+filling CSS animation, a width animation relayouts, hover transition through
+`App::pointer_move`, prefers-reduced-motion toggling, no frames once everything finished, and a
+cross-process revive mid-animation (child: same opacity, pixel-identical frame, continues +400
+ms correctly, no re-fired animationstart).
+
+`ANIM_BENCH=1 browser --selftest --anim` (release, CPU renderer offscreen, 1100x706 content,
+300 animated boxes in tests/anim-bench.html; frame = style + layout + paint + present, median
+of 60; browser loop = 2 s of a 16 ms-sleep loop that paints only when `content_dirty`):
+
+| mode | frame median | resolve mean | loop frames / 2 s | process CPU | arena before -> after |
+|---|---|---|---|---|---|
+| idle (no animation) | 3.65 ms (forced) | 0.11 ms | 1 | 0 ms = 0.0% | 2.9 -> 2.9 MB |
+| paint (transform + opacity) | 8.13 ms | 2.60 ms | 82 | 250 ms = 12.4% | 7.6 -> 7.6 MB |
+| layout (width) | 5.71 ms | 2.16 ms | 91 | 156 ms = 7.8% | 7.0 -> 7.0 MB |
+| paint, legacy in-arena raster | 11.93 ms | 2.68 ms | 71 | 406 ms = 20.3% | 189.9 -> 400.4 MB |
+
+- Idle: zero frames, zero CPU. Animating: CPU proportional to frames, nothing in between.
+- Arena does not grow while animating on the real renderer path. The legacy path
+  (`renderer: None`: `--probe`, older selftests) grows ~3 MB per frame: its per-frame RGBA
+  buffer (1100 x 706 x 4) is allocated inside the arena and not reused by the arena allocator
+  (arena free-list issue, backlog "arena free-list coalescing"); before this change the probe
+  painted once, now it paints every frame. Not fixed here (arena.rs is not this stream's).
+- Transform/opacity animations do not relayout (Stylo damage), but every animated node is
+  restyled and the whole viewport repainted each frame; 300 rotating boxes cost 2.6 ms of
+  style (bigger than the width case, which restyles the same nodes; rotation also rebuilds
+  stacking contexts) and ~5 ms of CPU paint. A compositor/layer path is the next step and
+  belongs with render.rs damage tracking.
+
+panes.kabeers.network (`--selftest --probe`, legacy CPU raster): the hero is now visible and
+animates (heading, text, buttons, card); before, everything under `.rise` stayed at opacity 0.
+Remaining visual issue there, not from animations: the body's `--grain` background is an SVG
+data URL using `feTurbulence`, which Blitz's SVG renderer does not support (draws a black
+180 px tile, once, at the top left). Backlog: SVG completeness.
+
+Gates (fast profile unless noted): `cargo test -p sarko --release` 28 passed; `cargo test -p blitz-arena --lib anim` (event diff unit
+tests) pass; `browser --selftest`: tab 0 and tab 2 pixel-identical across processes (HN differs
+by design); `--selftest --jstest` 12/12; `--selftest --interaction` 0 failed (input.rs changed
+one line).
+
+Reproduce:
+```
+browser.exe --selftest --anim                  # SARKO_DATA=<scratch>; SARKO_ANIM_DEBUG=1 logs events
+ANIM_BENCH=1 browser.exe --selftest --anim     # release build for numbers
+PROBE_PNG=out.png browser.exe --selftest --probe https://panes.kabeers.network/
+```
 
 ## Not done / next
 - `sarko_content` (process per tab) renders when the broker asks; the broker does not yet

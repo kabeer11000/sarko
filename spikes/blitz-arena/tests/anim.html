@@ -22,9 +22,12 @@ div { position: absolute; left: 0; width: 100px; height: 40px }
 #l.go { animation: grow 1000ms linear forwards }
 @keyframes grow { to { width: 210px } }
 #r { top: 300px; background: #f00 }
+/* hover transition */
+#hv { top: 350px; background: #000; transition: opacity 400ms linear }
+#hv:hover { opacity: 0 }
 @media (prefers-reduced-motion: reduce) { #r { background: #0f0 } }
 </style></head><body>
-<div id="a"></div><div id="i"></div><div id="t"></div><div id="w"></div><div id="h"></div><div id="l"></div><div id="r"></div>
+<div id="a"></div><div id="i"></div><div id="t"></div><div id="w"></div><div id="h"></div><div id="l"></div><div id="r"></div><div id="hv"></div>
 <script>
 window.__ev = [];
 for (const t of ['animationstart', 'animationiteration', 'animationend', 'animationcancel', 'transitionrun', 'transitionstart', 'transitionend', 'transitioncancel'])
