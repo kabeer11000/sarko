@@ -176,15 +176,7 @@ impl Interceptor for Net {
     }
 
     fn is_download(&self, req: &RequestInfo, head: &Head) -> bool {
-        if !self.downloads.load(Ordering::Relaxed) || head.status >= 400 {
-            return false;
-        }
-        if req.kind == "download" || head.disposition.as_deref().is_some_and(|d| d.trim_start().to_ascii_lowercase().starts_with("attachment")) {
-            return true;
-        }
-        // What document_arrived can show: markup, text, JSON, scripts, images.
-        let ct = head.content_type.to_ascii_lowercase();
-        !(ct.is_empty() || ct.contains("html") || ct.contains("xml") || ct.starts_with("text/") || ct.contains("json") || ct.contains("javascript") || ct.starts_with("image/"))
+        self.downloads.load(Ordering::Relaxed) && wants_download(req, head)
     }
 
     fn download(&self, req: &RequestInfo, head: Head, body: &mut dyn Read) {
@@ -225,8 +217,23 @@ impl Interceptor for Net {
     }
 }
 
+/// A document/download response that should be saved rather than shown: Content-Disposition
+/// attachment, an explicit download request, or a type document_arrived cannot display.
+/// Shared with the browser shell's download handler (forms/nav.rs).
+pub(crate) fn wants_download(req: &RequestInfo, head: &Head) -> bool {
+    if head.status >= 400 {
+        return false;
+    }
+    if req.kind == "download" || head.disposition.as_deref().is_some_and(|d| d.trim_start().to_ascii_lowercase().starts_with("attachment")) {
+        return true;
+    }
+    // What document_arrived can show: markup, text, JSON, scripts, images.
+    let ct = head.content_type.to_ascii_lowercase();
+    !(ct.is_empty() || ct.contains("html") || ct.contains("xml") || ct.starts_with("text/") || ct.contains("json") || ct.contains("javascript") || ct.starts_with("image/"))
+}
+
 /// Copy `body` to `path`, reporting progress at most every 100 ms.
-fn save(body: &mut dyn Read, path: &str, cancel: &AtomicBool, progress: impl Fn(u64)) -> Result<(), String> {
+pub(crate) fn save(body: &mut dyn Read, path: &str, cancel: &AtomicBool, progress: impl Fn(u64)) -> Result<(), String> {
     let mut f = std::fs::File::create(path).map_err(|e| format!("{path}: {e}"))?;
     let mut buf = vec![0u8; 64 * 1024];
     let (mut received, mut last) = (0u64, Instant::now());
@@ -250,7 +257,7 @@ fn save(body: &mut dyn Read, path: &str, cancel: &AtomicBool, progress: impl Fn(
 }
 
 /// Suggested file name: Content-Disposition filename, else the URL's last path segment.
-fn filename(disposition: Option<&str>, url: &str) -> String {
+pub(crate) fn filename(disposition: Option<&str>, url: &str) -> String {
     let from_header = disposition.and_then(|d| {
         d.split(';').map(str::trim).find_map(|p| p.strip_prefix("filename=")).map(|f| f.trim_matches('"').to_string())
     });

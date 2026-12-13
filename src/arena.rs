@@ -558,6 +558,11 @@ impl Arena {
         Arena::fresh(Claim::any()?)
     }
 
+    /// An empty arena in a specific slot (e.g. to rebuild a page at the same addresses).
+    pub fn create_in(slot: usize) -> io::Result<Arena> {
+        Arena::fresh(Claim::exact(slot)?)
+    }
+
     fn fresh(claim: Claim) -> io::Result<Arena> {
         let base = slot_base(claim.0) as *mut c_void;
         let p = unsafe { VirtualAlloc(base, SLOT_SIZE, MEM_RESERVE, PAGE_READWRITE) };
@@ -729,7 +734,8 @@ impl Arena {
             };
             *report.counts.entry(kind).or_default() += 1;
             *report.targets.entry(label).or_default() += 1;
-            if report.samples.len() < 40 {
+            // Callers confirm heap hits by offset (e2e::real_heap_hits): keep all of them.
+            if report.samples.len() < 40 || kind == "heap" {
                 report.samples.push((addr - 8 - base, v, kind));
             }
         }
@@ -850,7 +856,7 @@ pub struct Audit {
     pub counts: std::collections::BTreeMap<&'static str, usize>,
     /// Outside pointers by target (module or mapped file name, or heap region).
     pub targets: std::collections::BTreeMap<String, usize>,
-    /// (arena offset, value, kind) of the first few hits.
+    /// (arena offset, value, kind) of the first few hits, plus every heap hit.
     pub samples: Vec<(usize, usize, &'static str)>,
     /// Words that looked like outside pointers but were judged to be integers.
     pub noise: usize,

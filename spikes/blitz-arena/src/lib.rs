@@ -6,6 +6,7 @@ pub mod arena;
 pub mod common;
 pub mod embed;
 pub mod engine;
+pub mod forms;
 pub mod input;
 // Process-model work in progress on branch agent/process; merged when it compiles.
 pub mod ipc;
