@@ -47,4 +47,8 @@ stylo = { path = "vendor/stylo" }
 servo_arc = { path = "vendor/servo_arc" }
 fontique = { path = "vendor/fontique" }
 linebender_resource_handle = { path = "vendor/linebender_resource_handle" }
+# CSS visual effects (filter, backdrop-filter, mask, blend) on backends without image filters.
+blitz-paint = { path = "vendor/blitz-paint" }
+# First-load gate (tasks/first-load.md): font-display on font requests, release render-blocking.
+blitz-dom = { path = "vendor/blitz-dom" }
 vello = { path = "vendor/vello" }

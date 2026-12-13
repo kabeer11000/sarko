@@ -1,0 +1,16 @@
+<!doctype html>
+<title>chart running</title>
+<body style="margin:0">
+<div style="width:600px;height:300px"><canvas id="c"></canvas></div>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+// Manual probe: Chart.js (a real canvas library) drawing a bar chart with animation off.
+try {
+  new Chart(document.getElementById('c'), {
+    type: 'bar',
+    data: { labels: ['Red', 'Blue', 'Yellow', 'Green'], datasets: [{ label: 'votes', data: [12, 19, 3, 5], backgroundColor: ['#e33', '#36c', '#fc3', '#3a3'] }] },
+    options: { animation: false, responsive: false },
+  });
+  document.title = 'chart drawn';
+} catch (e) { document.title = 'chart error ' + e; }
+</script>

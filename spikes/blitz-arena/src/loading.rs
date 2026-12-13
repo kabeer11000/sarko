@@ -1,0 +1,507 @@
+//! First load: the first-paint gate and the per-tab load timeline (tasks/first-load.md).
+//!
+//! Gate. A freshly committed document is not styled, laid out or painted until the resources
+//! that would visibly change it right after are in: its render-blocking stylesheets (head
+//! `<link>`s whose media matches, as Blitz tracks them, plus their `@import` chains, which
+//! Blitz does not track) and the web fonts the sheets request whose unicode-range covers Latin
+//! letters, each for its `font-display` block period (auto/block 3 s, swap/fallback/optional
+//! 100 ms). Body stylesheets and other subsets do not hold it (browsers render the content
+//! above a body stylesheet; Blitz fetches every @font-face, used or not, so holding for all of
+//! them would wait for fonts no text uses). `FIRST_PAINT_DEADLINE` after the commit the gate
+//! opens whatever is still missing. Meanwhile the tab keeps showing the previous page
+//! (its arena stays alive until the gate opens) or, for a new tab, a blank white canvas.
+//! After first paint an `optional` font is never swapped in and a `fallback` font only within
+//! its 3 s swap period (both per CSS Fonts 4); late ones are dropped.
+//!
+//! Timeline. Times in ms since the navigation started (`App::load`), kept outside every arena
+//! on the tab, read by the bench first-load suite (bin/bench_parts/firstload.rs).
+
+use crate::arena::Arena;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+static LEGACY: AtomicBool = AtomicBool::new(false);
+
+/// Bench A/B switch (`bench --child-firstload ... legacy`): the pre-gate pipeline (paint as
+/// soon as Blitz's head stylesheets are in, previous page dropped at commit, sub-resource
+/// requests sent on the next pump, every font swapped in). Holds no arena data.
+pub fn set_legacy(on: bool) {
+    LEGACY.store(on, Ordering::Relaxed);
+}
+
+pub fn legacy() -> bool {
+    LEGACY.load(Ordering::Relaxed)
+}
+
+/// Longest a committed document waits for render-blocking resources before it is painted.
+pub const FIRST_PAINT_DEADLINE: Duration = Duration::from_secs(5);
+/// Block period of font-display auto/block (and swap period of fallback).
+const LONG_BLOCK: Duration = Duration::from_secs(3);
+/// The "extremely small" block period of swap/fallback/optional.
+const SHORT_BLOCK: Duration = Duration::from_millis(100);
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Display {
+    Auto,
+    Block,
+    Swap,
+    Fallback,
+    Optional,
+}
+
+impl Display {
+    fn parse(s: &str) -> Display {
+        match s {
+            "block" => Display::Block,
+            "swap" => Display::Swap,
+            "fallback" => Display::Fallback,
+            "optional" => Display::Optional,
+            _ => Display::Auto,
+        }
+    }
+
+    fn block(self) -> Duration {
+        match self {
+            Display::Auto | Display::Block => LONG_BLOCK,
+            Display::Swap | Display::Fallback | Display::Optional => SHORT_BLOCK,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    /// `blocking`: a head `<link>` Blitz blocks rendering on, or an `@import` of one.
+    Css { blocking: bool },
+    /// `latin`: the face's unicode-range covers Latin letters (only those hold first paint).
+    Font { display: Display, latin: bool },
+    Image,
+    Other,
+}
+
+/// Resource kind of a Blitz sub-resource request. Removes the private headers vendor/blitz-dom
+/// adds (`SARKO_*_HEADER`) so they never reach the network.
+pub fn classify(url: &str, headers: &mut Vec<(String, String)>) -> Kind {
+    use blitz_dom::net::{SARKO_BLOCKING_HEADER, SARKO_FONT_DISPLAY_HEADER, SARKO_FONT_LATIN_HEADER};
+    let mut take = |name: &str| headers.iter().position(|(k, _)| k.eq_ignore_ascii_case(name)).map(|i| headers.remove(i).1);
+    let display = take(SARKO_FONT_DISPLAY_HEADER);
+    let latin = take(SARKO_FONT_LATIN_HEADER);
+    let blocking = take(SARKO_BLOCKING_HEADER).is_some();
+    if let Some(d) = display {
+        return Kind::Font { display: Display::parse(&d), latin: latin.as_deref() != Some("0") };
+    }
+    let accept = headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("accept")).map_or("", |(_, v)| v.as_str());
+    if accept.starts_with("text/css") {
+        return Kind::Css { blocking };
+    }
+    let path = url.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase();
+    let ext = path.rsplit_once('.').map_or("", |(_, e)| e);
+    if accept.starts_with("image/") || matches!(ext, "png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "svg" | "ico" | "bmp") {
+        Kind::Image
+    } else {
+        Kind::Other
+    }
+}
+
+/// Held first paint of a committed document.
+pub struct Gate {
+    committed: Instant,
+    /// Render-blocking requests in flight -> when they stop blocking.
+    waiting: HashMap<u32, Instant>,
+}
+
+#[derive(Default, Clone, Debug)]
+pub struct Timeline {
+    /// Document response arrived (network: DNS, connect, TLS, request, whole body).
+    pub response_ms: f64,
+    /// HTML parse + DOM build (Blitz `from_html`, includes inline `<style>` parsing).
+    pub parse_ms: f64,
+    /// Inline and already-available scripts run at commit.
+    pub scripts_ms: f64,
+    /// Document committed (parsed, scripts run).
+    pub commit_ms: f64,
+    pub first_fetch_ms: Option<f64>,
+    pub css: u32,
+    pub css_done_ms: f64,
+    /// Render-blocking stylesheets (head links and their imports) and when the last arrived.
+    pub css_blocking: u32,
+    pub css_blocking_done_ms: f64,
+    pub fonts: u32,
+    pub fonts_done_ms: f64,
+    pub fonts_dropped: u32,
+    pub images: u32,
+    pub images_done_ms: f64,
+    pub other: u32,
+    pub other_done_ms: f64,
+    /// Gate opened; `deadline` = something was still missing (block period or deadline over).
+    pub gate_open_ms: Option<f64>,
+    pub gate_deadline: bool,
+    pub first_paint_ms: Option<f64>,
+    /// Applied after first paint: stylesheets and web fonts (each restyles the page; a font
+    /// relayouts all text). The visible "page changes again" events.
+    pub late_css: u32,
+    pub late_fonts: u32,
+    /// Style + layout passes (`resolve`) and their total / largest cost.
+    pub resolves: u32,
+    pub resolve_ms: f64,
+    pub max_resolve_ms: f64,
+    /// Passes after first paint.
+    pub relayouts: u32,
+    pub last_resolve_ms: f64,
+    /// Frames painted before the document's first paint (previous page / blank).
+    pub held_frames: u32,
+    /// Preload scanner requests sent / adopted by Blitz.
+    pub preloads: u32,
+    pub preloads_used: u32,
+}
+
+#[derive(Default)]
+pub struct Load {
+    nav: Option<Instant>,
+    pub gate: Option<Gate>,
+    /// The previous page, painted while the gate is closed.
+    pub prev: Option<Arena>,
+    /// Sub-resource requests in flight: kind and start.
+    reqs: HashMap<u32, (Kind, Instant)>,
+    /// Set while the requests a render-blocking stylesheet made (its `@import`s) are sent.
+    pub importing: bool,
+    /// Preload scanner requests (sent before the parser ran), by absolute URL, until Blitz
+    /// asks for the same URL and adopts them.
+    preloads: HashMap<String, Preload>,
+    preload_ids: HashMap<u32, String>,
+    /// Preloaded responses adopted after they arrived: delivered on the next pump.
+    pub ready: Vec<(u32, Result<crate::net::Response, String>)>,
+    pub t: Timeline,
+}
+
+enum Preload {
+    Flight(u32),
+    Done(u32, Result<crate::net::Response, String>),
+}
+
+/// What `Load::adopt` found for a URL Blitz requests.
+pub enum Adopt {
+    /// Not preloaded: send it.
+    No,
+    /// Preload request `req` is in flight: its response goes to Blitz's handler.
+    Flight(u32),
+    /// Preload `req` already arrived; it was queued in `ready`.
+    Ready(u32),
+}
+
+impl Load {
+    fn ms(&self, at: Instant) -> f64 {
+        self.nav.map_or(0.0, |n| at.saturating_duration_since(n).as_secs_f64() * 1000.0)
+    }
+
+    /// A navigation starts (the document request is sent).
+    pub fn navigate(&mut self) {
+        self.nav = Some(Instant::now());
+        self.t = Timeline::default();
+    }
+
+    /// The document's response arrived.
+    pub fn response(&mut self) {
+        if self.nav.is_none() {
+            self.nav = Some(Instant::now());
+        }
+        self.t.response_ms = self.ms(Instant::now());
+        self.reqs.clear();
+        self.preloads.clear();
+        self.preload_ids.clear();
+        self.ready.clear();
+    }
+
+    /// A new document is committed: hold its first paint. `prev` (if any) stays visible.
+    pub fn commit(&mut self, prev: Option<Arena>, parse: Duration) {
+        let now = Instant::now();
+        self.gate = (!legacy()).then(|| Gate { committed: now, waiting: HashMap::new() });
+        if prev.is_some() {
+            self.prev = prev;
+        }
+        self.t.parse_ms = parse.as_secs_f64() * 1000.0;
+        self.t.commit_ms = self.ms(now);
+    }
+
+    /// Stop holding (hibernation, close): drop the previous page.
+    pub fn abandon(&mut self) {
+        self.gate = None;
+        self.prev = None;
+        self.reqs.clear();
+    }
+
+    /// A preload scanner request was sent. It does not hold first paint until Blitz adopts it
+    /// (a preloaded font nothing uses must not block).
+    pub fn preload_started(&mut self, req: u32, url: String, kind: Kind) {
+        self.track(req, kind);
+        self.t.preloads += 1;
+        self.preload_ids.insert(req, url.clone());
+        self.preloads.insert(url, Preload::Flight(req));
+    }
+
+    /// Blitz requests `url`: reuse a preload of it if there is one.
+    pub fn adopt(&mut self, url: &str, kind: Kind) -> Adopt {
+        let Some(p) = self.preloads.remove(url) else { return Adopt::No };
+        self.t.preloads_used += 1;
+        match p {
+            Preload::Flight(req) => {
+                self.fetch_started(req, kind);
+                Adopt::Flight(req)
+            }
+            Preload::Done(req, res) => {
+                // Already arrived and counted; only its kind matters now (a blocking sheet's
+                // imports are blocking too).
+                self.reqs.insert(req, (kind, Instant::now()));
+                self.ready.push((req, res));
+                Adopt::Ready(req)
+            }
+        }
+    }
+
+    /// A response arrived for a request nobody handles yet. True if it is a preload (kept for
+    /// adoption); false: drop it.
+    pub fn park(&mut self, req: u32, res: Result<crate::net::Response, String>) -> bool {
+        let Some(url) = self.preload_ids.remove(&req) else { return false };
+        if let Some(p) = self.preloads.get_mut(&url) {
+            *p = Preload::Done(req, res);
+        }
+        self.fetch_done(req);
+        true
+    }
+
+    fn track(&mut self, req: u32, kind: Kind) -> Instant {
+        if let Some(e) = self.reqs.get_mut(&req) {
+            e.0 = kind; // adoption: Blitz knows whether it blocks, and a font's font-display
+            return e.1;
+        }
+        let now = Instant::now();
+        let at = self.ms(now);
+        self.t.first_fetch_ms.get_or_insert(at);
+        match kind {
+            Kind::Css { .. } => self.t.css += 1,
+            Kind::Font { .. } => self.t.fonts += 1,
+            Kind::Image => self.t.images += 1,
+            Kind::Other => self.t.other += 1,
+        }
+        self.reqs.insert(req, (kind, now));
+        now
+    }
+
+    pub fn fetch_started(&mut self, req: u32, kind: Kind) {
+        let kind = match kind {
+            // After first paint no stylesheet blocks rendering (script-inserted head links
+            // included; render_content releases Blitz's block for them).
+            Kind::Css { .. } if self.t.first_paint_ms.is_some() => Kind::Css { blocking: false },
+            Kind::Css { .. } if self.importing => Kind::Css { blocking: true },
+            k => k,
+        };
+        let start = self.track(req, kind);
+        if kind == (Kind::Css { blocking: true }) {
+            self.t.css_blocking += 1;
+        }
+        if let Some(g) = self.gate.as_mut() {
+            let until = match kind {
+                Kind::Css { blocking: true } => Some(g.committed + FIRST_PAINT_DEADLINE),
+                Kind::Font { display, latin: true } => Some((start + display.block()).min(g.committed + FIRST_PAINT_DEADLINE)),
+                _ => None,
+            };
+            if let Some(until) = until {
+                g.waiting.insert(req, until);
+            }
+        }
+    }
+
+    /// A sub-resource response arrived. Returns (deliver it, it is a render-blocking
+    /// stylesheet). Not delivered: a font too late to swap in.
+    pub fn fetch_done(&mut self, req: u32) -> (bool, bool) {
+        let now = Instant::now();
+        let at = self.ms(now);
+        if let Some(g) = self.gate.as_mut() {
+            g.waiting.remove(&req);
+        }
+        let Some((kind, start)) = self.reqs.remove(&req) else { return (true, false) };
+        let painted = self.gate.is_none() && !legacy();
+        let keep = match kind {
+            Kind::Font { display: Display::Optional, .. } => !painted,
+            Kind::Font { display: Display::Fallback, .. } => !painted || now - start <= LONG_BLOCK,
+            _ => true,
+        };
+        let done = match kind {
+            Kind::Css { blocking: true } => &mut self.t.css_blocking_done_ms,
+            Kind::Css { .. } => &mut self.t.css_done_ms,
+            Kind::Font { .. } => &mut self.t.fonts_done_ms,
+            Kind::Image => &mut self.t.images_done_ms,
+            Kind::Other => &mut self.t.other_done_ms,
+        };
+        *done = done.max(at);
+        if let Kind::Css { blocking: true } = kind {
+            self.t.css_done_ms = self.t.css_done_ms.max(at);
+        }
+        if !keep {
+            self.t.fonts_dropped += 1;
+        } else if self.t.first_paint_ms.is_some() {
+            match kind {
+                Kind::Css { .. } => self.t.late_css += 1,
+                Kind::Font { .. } => self.t.late_fonts += 1,
+                _ => {}
+            }
+        }
+        (keep, kind == Kind::Css { blocking: true })
+    }
+
+    /// Whether the held document may be painted now. `blitz_blocking`: Blitz still waits for
+    /// a head stylesheet it requested (possibly not started yet).
+    pub fn ready(&self, blitz_blocking: bool) -> bool {
+        let Some(g) = &self.gate else { return true };
+        let now = Instant::now();
+        now >= g.committed + FIRST_PAINT_DEADLINE || (!blitz_blocking && g.waiting.values().all(|&until| now >= until))
+    }
+
+    /// Open the gate (call when `ready`). Returns the previous page's arena for the caller to
+    /// drop.
+    pub fn open(&mut self, blitz_blocking: bool) -> Option<Arena> {
+        if let Some(g) = self.gate.take() {
+            // Anything still waiting was given up on (its block period or the deadline passed).
+            self.t.gate_deadline = blitz_blocking || !g.waiting.is_empty();
+            self.t.gate_open_ms = Some(self.ms(Instant::now()));
+        }
+        self.prev.take()
+    }
+
+    pub fn resolved(&mut self, took: Duration) {
+        let ms = took.as_secs_f64() * 1000.0;
+        self.t.resolves += 1;
+        self.t.resolve_ms += ms;
+        self.t.max_resolve_ms = self.t.max_resolve_ms.max(ms);
+        if self.t.first_paint_ms.is_some() {
+            self.t.relayouts += 1;
+        }
+        self.t.last_resolve_ms = self.ms(Instant::now());
+    }
+
+    pub fn painted(&mut self) {
+        if self.t.first_paint_ms.is_none() {
+            self.t.first_paint_ms = Some(self.ms(Instant::now()));
+        }
+    }
+}
+
+/// Preload scanner: the stylesheets and preloaded styles/fonts an HTML document links,
+/// found with a cheap byte scan before the parser runs, so their requests go out while the
+/// document is still being parsed (and preloaded fonts before the stylesheet that uses them
+/// arrives). Comments and script/style contents are skipped. Not a parser: anything it
+/// misreads is simply not preloaded (Blitz still requests it).
+pub fn scan_preloads(html: &str, base: &url::Url) -> Vec<(String, Kind)> {
+    let lower = html.to_ascii_lowercase(); // same byte offsets (ASCII-only change)
+    let l = lower.as_bytes();
+    let mut out: Vec<(String, Kind)> = Vec::new();
+    let mut i = 0;
+    while let Some(off) = lower[i..].find('<') {
+        i += off;
+        let rest = &lower[i..];
+        if rest.starts_with("<!--") {
+            i += rest.find("-->").map_or(rest.len(), |e| e + 3);
+            continue;
+        }
+        for raw in ["<script", "<style", "<template"] {
+            if rest.starts_with(raw) {
+                let close = format!("</{}", &raw[1..]);
+                i += rest.find(&close).unwrap_or(rest.len());
+                break;
+            }
+        }
+        if !lower[i..].starts_with("<link") || !l.get(i + 5).is_some_and(|c| c.is_ascii_whitespace()) {
+            i += 1;
+            continue;
+        }
+        let end = lower[i..].find('>').map_or(lower.len(), |e| i + e);
+        let attrs = link_attrs(&html[i + 5..end], &lower[i + 5..end]);
+        i = end;
+        let get = |n: &str| attrs.iter().find(|(k, _)| k == n).map(|(_, v)| v.as_str());
+        let rel = get("rel").unwrap_or("").to_ascii_lowercase();
+        let rels: Vec<&str> = rel.split_ascii_whitespace().collect();
+        let kind = if rels.contains(&"stylesheet") && !rels.contains(&"alternate") {
+            Kind::Css { blocking: false }
+        } else if rels.contains(&"preload") {
+            match get("as").map(str::to_ascii_lowercase).as_deref() {
+                Some("style") => Kind::Css { blocking: false },
+                Some("font") => Kind::Font { display: Display::Auto, latin: true },
+                _ => continue,
+            }
+        } else {
+            continue;
+        };
+        let Some(href) = get("href").map(|h| h.trim().replace("&amp;", "&")).filter(|h| !h.is_empty()) else { continue };
+        let Ok(url) = base.join(&href) else { continue };
+        if !matches!(url.scheme(), "http" | "https") {
+            continue;
+        }
+        let url = url.to_string();
+        if !out.iter().any(|(u, _)| *u == url) {
+            out.push((url, kind));
+        }
+    }
+    out
+}
+
+/// Attributes of a tag body (`rel=stylesheet href="a.css"`): lower-cased names, raw values.
+fn link_attrs(raw: &str, lower: &str) -> Vec<(String, String)> {
+    let (r, l) = (raw.as_bytes(), lower.as_bytes());
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < l.len() {
+        while i < l.len() && (l[i].is_ascii_whitespace() || l[i] == b'/') {
+            i += 1;
+        }
+        let s = i;
+        while i < l.len() && !l[i].is_ascii_whitespace() && l[i] != b'=' && l[i] != b'/' {
+            i += 1;
+        }
+        if s == i {
+            break;
+        }
+        let name = lower[s..i].to_string();
+        while i < l.len() && l[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        let mut value = String::new();
+        if i < l.len() && l[i] == b'=' {
+            i += 1;
+            while i < l.len() && l[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            if i < l.len() && (l[i] == b'"' || l[i] == b'\'') {
+                let q = l[i];
+                let s = i + 1;
+                i = s + r[s..].iter().position(|&c| c == q).unwrap_or(r.len() - s);
+                value = raw[s..i].to_string();
+                i += 1;
+            } else {
+                let s = i;
+                while i < l.len() && !l[i].is_ascii_whitespace() {
+                    i += 1;
+                }
+                value = raw[s..i].to_string();
+            }
+        }
+        out.push((name, value));
+    }
+    out
+}
+
+#[test]
+fn preload_scan() {
+    let base = url::Url::parse("https://a.test/dir/page").unwrap();
+    let html = r#"<html><head><!-- <link rel=stylesheet href=no.css> -->
+<LINK REL="stylesheet" HREF="/s/main.css?a=1&amp;b=2"><link rel='preload' as='font' href='f.woff2' crossorigin>
+<script>var x = '<link rel=stylesheet href=js.css>';</script>
+<link rel="alternate stylesheet" href="alt.css"><link rel=icon href=i.png><link rel=preload as=image href=x.png>
+<link rel=stylesheet href=https://cdn.test/x.css media=print></head><body><link rel="stylesheet" href="/s/main.css?a=1&b=2"></body>"#;
+    let got = scan_preloads(html, &base);
+    let want = vec![
+        ("https://a.test/s/main.css?a=1&b=2".to_string(), Kind::Css { blocking: false }),
+        ("https://a.test/dir/f.woff2".to_string(), Kind::Font { display: Display::Auto, latin: true }),
+        ("https://cdn.test/x.css".to_string(), Kind::Css { blocking: false }),
+    ];
+    assert_eq!(got, want);
+}

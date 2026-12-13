@@ -1,12 +1,17 @@
-# stream        ssh-host      region (see tasks/build-vm.md)
-jsengine        sarko-vm1     # South India
-forms           sarko-vm1     # South India
+# stream -> VM alias (scripts/vm-build.sh / vmb.sh). One heavy build per VM at a time where possible.
+jsengine        sarko-vm1     # South India (SpiderMonkey default; MSVC)
 integration     sarko-vm1     # South India (lead: merge builds and gates)
+forms           sarko-vm1     # South India
 webcomponents   sarko-vm2     # East Asia
-process         sarko-vm2     # East Asia
+layout          sarko-vm2     # East Asia
+process         sarko-vm5     # Sweden Central
 networking      sarko-vm3     # Israel Central
+webstd          sarko-vm3     # Israel Central
+renderperf      sarko-vm4     # Korea Central (builds only; GPU checks local)
+animations      sarko-vm4     # Korea Central
 firstload       sarko-vm4     # Korea Central
-csseffects      sarko-vm4     # Korea Central (builds only; Edge pixel checks stay local)
+csseffects      sarko-vm4     # Korea Central
+media           sarko-vm5     # Sweden Central (builds only; codec playback local)
+procswitch      sarko-vm5     # Sweden Central
 webapis         sarko-vm5     # Sweden Central
-media           sarko-vm5     # Sweden Central (builds only; codec playback checks stay local)
-render          sarko-vm3     # Israel Central (builds only; GPU checks stay local)
+render          sarko-vm3     # Israel Central

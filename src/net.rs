@@ -7,6 +7,10 @@
 //! browser (Fetch Metadata, low-entropy client hints) under a Chromium-compatible
 //! User-Agent that names sarko. tasks/networking.md has the measurements behind this.
 
+#[path = "net_auth.rs"]
+mod auth;
+pub use auth::{md5_hex, set_credentials, take_challenges, Challenge};
+
 use std::io::Read;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, RwLock};
@@ -305,9 +309,17 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
     let mut method = method.to_ascii_uppercase();
     let mut body = body;
     let mut hops = 0;
+    // HTTP authentication: preemptive Basic for origins that accepted it, one retry per hop
+    // when a 401 names a realm we hold credentials for.
+    let mut auth_tried = false;
+    let mut base: Vec<(String, String)> = headers.to_vec();
     loop {
+        let mut hdrs = base.clone();
+        if let Some(a) = auth::preemptive(&url) {
+            hdrs.push(("authorization".into(), a));
+        }
         let parsed = url::Url::parse(&url).map_err(|e| format!("bad URL {url}: {e}"))?;
-        let req = Request { url: &parsed, method: &method, kind, initiator: initiator.as_ref(), headers };
+        let req = Request { url: &parsed, method: &method, kind, initiator: initiator.as_ref(), headers: &hdrs };
         // Sub-resource GETs go through the HTTP cache (documents always hit the network).
         let mut cached = req.cacheable().then(|| cache::lookup(&url)).flatten();
         if let Some(e) = cached.take_if(|e| e.fresh()) {
@@ -321,6 +333,28 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
             cache::refresh(&e, resp.headers());
             return Ok(e.response());
         }
+        if status == 401 {
+            let challenge = resp.headers().get("www-authenticate").and_then(|v| v.to_str().ok()).map(String::from);
+            if let Some(c) = challenge {
+                if let Some(a) = (!auth_tried).then(|| auth::answer(&url, &method, &c)).flatten() {
+                    auth_tried = true;
+                    let mut retry = base.clone();
+                    retry.push(("authorization".into(), a));
+                    let again = Request { headers: &retry, ..req };
+                    resp = send(&again, body.clone(), None)?;
+                    let st = resp.status().as_u16();
+                    let set: Vec<String> = resp.headers().get_all("set-cookie").iter().filter_map(|v| v.to_str().ok().map(String::from)).collect();
+                    cookies::store(&parsed, &set, again.cookie_context());
+                    auth::result(&url, &c, st != 401);
+                    if st == 401 {
+                        auth::challenged(&url, &c);
+                    }
+                } else {
+                    auth::challenged(&url, &c);
+                }
+            }
+        }
+        let status = resp.status().as_u16();
         let location = resp.headers().get("location").and_then(|v| v.to_str().ok()).map(String::from);
         if let (true, Some(loc)) = ((300..400).contains(&status) && status != 304, location) {
             hops += 1;
@@ -331,6 +365,7 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
             if status == 303 || ((status == 301 || status == 302) && method == "POST") {
                 method = "GET".into();
                 body = None;
+                base.retain(|(k, _)| !k.eq_ignore_ascii_case("content-type"));
             }
             continue;
         }

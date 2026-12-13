@@ -41,9 +41,9 @@ pub struct JsFetch {
     pub id: u32,
     pub url: String,
     pub method: String,
-    pub body: String,
-    /// Request headers as "name: value" lines.
-    pub headers: String,
+    pub body: Vec<u8>,
+    /// Request headers set by the page (content-type, accept, x-csrf-token, ...).
+    pub headers: Vec<(String, String)>,
     pub issued: bool,
 }
 
@@ -153,10 +153,12 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         // prelude.js deletes __n; keep a handle for platform.js (which deletes it too).
         js::eval(ctx, "globalThis.__sarko_native = globalThis.__sarko_media_native = globalThis.__n;", "sarko:boot");
         crate::web::capture(ctx); // web stream (src/web): native handle for web.js
+        crate::forms::capture(ctx); // forms stream (src/forms): native handle for forms.js
         js::eval(ctx, include_str!("../../../src/prelude.js"), "sarko:prelude");
         js::eval(ctx, include_str!("platform.js"), "sarko:platform");
         js::eval(ctx, include_str!("media.js"), "sarko:media");
         crate::web::install(ctx); // web stream (src/web): storage, canvas, sockets, workers
+        crate::forms::install(ctx); // forms stream (src/forms): forms, files, history, location
         // Embedding hook (src/embed/hooks.rs): IPC bridge + preload, before page scripts. No-op outside sarko-host.
         crate::embed::hooks::context_created(p, ctx);
     }
@@ -1306,7 +1308,10 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 let line = format!("[fetch] {} {} ({} body bytes) {}", arg(1).str(), url, arg(2).str().len(), arg(2).str().chars().take(400).collect::<String>());
                 crate::arena::outside(|| eprintln!("{line}"));
             }
-            r.js.fetches.push(JsFetch { id, url, method: arg(1).string(), body: arg(2).string(), headers: arg(3).string(), issued: false });
+            // arg 3: "name: value" lines; arg 4: 1 = body is a binary string (one char per byte).
+            let body = if arg(4).int() != 0 { arg(2).str().chars().map(|c| c as u32 as u8).collect() } else { arg(2).string().into_bytes() };
+            let headers = arg(3).str().lines().filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_string(), v.trim().to_string())).filter(|(k, _)| !k.is_empty()).collect();
+            r.js.fetches.push(JsFetch { id, url, method: arg(1).string(), body, headers, issued: false });
             Ret::Num(id as f64)
         }
         41 => {
@@ -1409,6 +1414,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         }
         200..=299 => crate::media::native(p, op, a),
         300..=399 => crate::web::native(p, op, a),
+        400..=499 => crate::forms::native(p, op, a),
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }
