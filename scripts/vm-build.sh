@@ -12,6 +12,12 @@
 set -euo pipefail
 name="$1"; shift
 cmd="$*"
+# The VMs are only available until 2026-12-14 01:00 (+05:00). Stop starting remote work 15
+# minutes before so nothing is cut off mid-build; after that, build locally.
+if [ "$(date +%s)" -ge "$(date -d '2026-12-14 00:45 +0500' +%s)" ]; then
+  echo "build VMs are shutting down (available until 2026-12-14 01:00 +05:00): build locally" >&2
+  exit 3
+fi
 # Which VM: $SARKO_VM overrides; otherwise scripts/vm-hosts maps stream -> host.
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 host="${SARKO_VM:-$(awk -v s="$name" '$1 == s { print $2 }' "$here/vm-hosts" 2>/dev/null)}"
