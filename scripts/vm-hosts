@@ -15,3 +15,4 @@ media           sarko-vm5     # Sweden Central (builds only; codec playback loca
 procswitch      sarko-vm5     # Sweden Central
 webapis         sarko-vm5     # Sweden Central
 render          sarko-vm3     # Israel Central
+e2eflake        sarko-vm5     # Sweden Central
