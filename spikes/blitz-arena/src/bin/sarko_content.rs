@@ -220,7 +220,7 @@ fn handle(app: &mut App, m: Msg, section: &Section, scratch: &mut [u32], reply: 
                 return err("revive: snapshot is not named slot-<n>.snap".into());
             }
             let title = history[hist as usize].clone();
-            app.tabs.push(Tab { id: TAB, state: State::Asleep(h), history, hist: hist as usize, title, doc_req: None, pending: 0, note: String::new(), last_active: Instant::now() });
+            app.tabs.push(Tab { id: TAB, state: State::Asleep(h), history, hist: hist as usize, title, doc_req: None, pending: 0, note: String::new(), last_active: Instant::now(), load: Default::default() });
             match app.wake(0) {
                 Ok(_) => reply(Msg::Revived { us: t0.elapsed().as_micros() as u64 }),
                 Err(e) => {

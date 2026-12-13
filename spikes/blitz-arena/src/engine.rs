@@ -30,6 +30,7 @@ pub struct PendingFetch {
     tab: u64,
     url: String,
     headers: Vec<(String, String)>,
+    kind: crate::loading::Kind,
     handler: Box<dyn NetHandler>,
 }
 
@@ -43,8 +44,9 @@ impl NetProvider for TabNet {
         arena::outside(|| {
             let url = request.url.to_string();
             // Blitz sets e.g. accept: text/css for stylesheets.
-            let headers = request.headers.iter().filter_map(|(k, v)| Some((k.as_str().to_owned(), v.to_str().ok()?.to_owned()))).collect();
-            QUEUE.lock().unwrap().push(PendingFetch { tab, url, headers, handler });
+            let mut headers = request.headers.iter().filter_map(|(k, v)| Some((k.as_str().to_owned(), v.to_str().ok()?.to_owned()))).collect();
+            let kind = crate::loading::classify(&url, &mut headers);
+            QUEUE.lock().unwrap().push(PendingFetch { tab, url, headers, kind, handler });
         });
     }
 }
@@ -76,6 +78,8 @@ pub struct Tab {
     pub pending: usize,
     pub note: String,
     pub last_active: Instant,
+    /// First-paint gate, previous page and load timeline (loading.rs). Outside every arena.
+    pub load: crate::loading::Load,
 }
 
 impl Tab {
@@ -232,6 +236,7 @@ impl App {
             pending: 0,
             note: String::new(),
             last_active: Instant::now(),
+            load: Default::default(),
         });
         self.next_tab += 1;
         self.active = self.tabs.len() - 1;
@@ -250,6 +255,7 @@ impl App {
         }
         tab.title = url.clone();
         tab.note.clear();
+        tab.load.navigate();
         let id = self.next_req;
         self.next_req += 1;
         tab.doc_req = Some(id);
@@ -284,8 +290,15 @@ impl App {
     pub fn document_arrived(&mut self, i: usize, res: &Result<net::Response, String>) {
         let tab_id = self.tabs[i].id;
         self.forget_handlers(tab_id);
+        self.tabs[i].load.response();
         let state = std::mem::replace(&mut self.tabs[i].state, State::Blank);
+        // A painted page stays on screen (in its own arena) until the new one may paint.
+        let mut prev = None;
         let arena = match state {
+            State::Live(a) if a.root() != 0 && self.tabs[i].load.gate.is_none() && !crate::loading::legacy() => {
+                prev = Some(a);
+                Arena::create()
+            }
             State::Live(a) => a.reset(),
             State::Asleep(h) => {
                 let p = self.snap_path(h.slot());
@@ -322,9 +335,13 @@ impl App {
                 self.tabs[i].url().to_string(),
             ),
         };
+        if url.starts_with("http") && !crate::loading::legacy() {
+            self.preload(i, &html, &url);
+        }
         let (vw, vh) = self.view();
         let files = &self.files;
         let fp = self.statics_fp;
+        let t_parse = Instant::now();
         arena.enter(|| {
             let base = if url.starts_with("about:") { None } else { Some(url.clone()) };
             let config = DocumentConfig {
@@ -339,6 +356,16 @@ impl App {
             let root = Box::new(Root { doc, scroll: 0.0, statics_fp: fp, js: Default::default() });
             arena.set_root(Box::into_raw(root) as usize);
         });
+        let parse = t_parse.elapsed();
+        // Hold first paint (loading.rs) and send the requests the parser queued now, before
+        // any script runs: stylesheets and fonts are on the critical path.
+        self.tabs[i].load.commit(prev, parse);
+        let hist = self.tabs[i].hist;
+        self.tabs[i].history[hist] = url.clone();
+        if !crate::loading::legacy() {
+            self.start_queued();
+        }
+        let t_scripts = Instant::now();
         // Scripts: external ones are fetched; all run in document order as code arrives.
         let p = arena.root() as *mut Root;
         // Embedding hook (src/embed/hooks.rs): register the document, run a view's preload. No-op outside sarko-host.
@@ -355,6 +382,7 @@ impl App {
             arena.enter(|| crate::jsdom::run_scripts(p));
         }
         let tab = &mut self.tabs[i];
+        tab.load.t.scripts_ms = t_scripts.elapsed().as_secs_f64() * 1000.0;
         tab.state = State::Live(arena);
         tab.doc_req = None;
         tab.history[tab.hist] = url;
@@ -385,6 +413,7 @@ impl App {
         if self.tabs[i].pending > 0 || self.tabs[i].doc_req.is_some() || self.tabs[i].root().is_some_and(|r| r.js.busy()) {
             return Err("tab is still loading".into());
         }
+        self.tabs[i].load.abandon(); // a snapshot never holds a gate or a previous page
         if let (Some(a), Some(r)) = (self.tabs[i].arena(), self.tabs[i].root()) {
             let p = r as *mut Root;
             a.enter(|| crate::jsdom::on_freeze(p));
@@ -499,14 +528,30 @@ impl App {
         self.chrome_dirty = true;
     }
 
-    pub fn pump_network(&mut self) {
+    /// Send the sub-resource requests Blitz queued.
+    fn start_queued(&mut self) {
         let queued: Vec<PendingFetch> = std::mem::take(&mut *QUEUE.lock().unwrap());
         for p in queued {
-            let id = self.next_req;
-            self.next_req += 1;
             let mut headers = p.headers;
             if let Some(t) = self.tabs.iter_mut().find(|t| t.id == p.tab) {
+                match t.load.adopt(&p.url, p.kind) {
+                    crate::loading::Adopt::Flight(req) => {
+                        self.handlers.insert(req, (p.tab, p.handler));
+                        continue;
+                    }
+                    crate::loading::Adopt::Ready(req) => {
+                        t.pending += 1;
+                        self.handlers.insert(req, (p.tab, p.handler));
+                        continue;
+                    }
+                    crate::loading::Adopt::No => {}
+                }
+            }
+            let id = self.next_req;
+            self.next_req += 1;
+            if let Some(t) = self.tabs.iter_mut().find(|t| t.id == p.tab) {
                 t.pending += 1;
+                t.load.fetch_started(id, p.kind);
                 if t.url().starts_with("http") {
                     headers.push(("referer".into(), t.url().to_owned()));
                 }
@@ -514,6 +559,51 @@ impl App {
             self.fetcher.start_with(p.tab, id, p.url, "GET".into(), None, headers);
             self.handlers.insert(id, (p.tab, p.handler));
         }
+    }
+
+    /// Preload scanner (loading.rs): request the stylesheets and preloaded fonts the document
+    /// links before it is parsed; Blitz's own requests for them adopt these.
+    fn preload(&mut self, i: usize, html: &str, url: &str) {
+        let Ok(base) = url::Url::parse(url) else { return };
+        for (href, kind) in crate::loading::scan_preloads(html, &base) {
+            let id = self.next_req;
+            self.next_req += 1;
+            let mut headers = vec![("referer".to_string(), url.to_string())];
+            if matches!(kind, crate::loading::Kind::Css { .. }) {
+                headers.push(("accept".into(), "text/css,*/*;q=0.1".into()));
+            }
+            let tab = &mut self.tabs[i];
+            tab.pending += 1;
+            tab.load.preload_started(id, href.clone(), kind);
+            self.fetcher.start_with(tab.id, id, href, "GET".into(), None, headers);
+        }
+    }
+
+    /// Open tab `i`'s first-paint gate if its render-blocking resources are in (or the
+    /// deadline passed). True when the tab's document may be painted.
+    pub fn check_gate(&mut self, i: usize) -> bool {
+        let tab = &mut self.tabs[i];
+        if tab.load.gate.is_none() {
+            return true;
+        }
+        let (Some(a), Some(root)) = (tab.arena(), tab.root()) else { return false };
+        let blocking = root.doc.has_pending_critical_resources();
+        if !tab.load.ready(blocking) {
+            return false;
+        }
+        if blocking {
+            a.enter(|| root.doc.sarko_release_render_blocking());
+        }
+        let prev = tab.load.open(blocking);
+        drop(prev); // unmaps the previous page's arena
+        if i == self.active {
+            self.content_dirty = true;
+        }
+        true
+    }
+
+    pub fn pump_network(&mut self) {
+        self.start_queued();
         // fetch() calls made by page scripts.
         let mut starts = Vec::new();
         for t in &self.tabs {
@@ -547,7 +637,11 @@ impl App {
             let headers = if referer.starts_with("http") { vec![("referer".to_string(), referer)] } else { Vec::new() };
             self.fetcher.start_kind_with(tab, id, url, method, body, headers, "xhr"); // resource type for embedder request hooks
         }
-        for (tab_id, req, res) in self.fetcher.poll() {
+        let mut done = self.fetcher.poll();
+        for t in &mut self.tabs {
+            done.extend(t.load.ready.drain(..).map(|(req, res)| (t.id, req, res)));
+        }
+        for (tab_id, req, res) in done {
             let Some(i) = self.tabs.iter().position(|t| t.id == tab_id) else { continue };
             if let Some((_, k)) = self.script_reqs.remove(&req) {
                 if let (Some(a), Some(r)) = (self.tabs[i].arena(), self.tabs[i].root()) {
@@ -584,8 +678,16 @@ impl App {
                 }
                 continue;
             }
-            let Some((_, handler)) = self.handlers.remove(&req) else { continue };
+            let Some((_, handler)) = self.handlers.remove(&req) else {
+                // A preload Blitz has not asked for yet: keep the response for when it does.
+                if self.tabs[i].load.park(req, res) {
+                    self.tabs[i].pending = self.tabs[i].pending.saturating_sub(1);
+                }
+                continue;
+            };
             self.tabs[i].pending = self.tabs[i].pending.saturating_sub(1);
+            let (keep, blocking_css) = self.tabs[i].load.fetch_done(req);
+            let held = self.tabs[i].load.gate.is_some();
             let Some(a) = self.tabs[i].arena() else {
                 std::mem::forget(handler);
                 continue;
@@ -593,18 +695,31 @@ impl App {
             let root = unsafe { &mut *(a.root() as *mut Root) };
             a.enter(|| {
                 match &res {
+                    Ok(r) if !keep => handler.error(r.url.clone(), "font arrived after its font-display swap period".into()),
                     Ok(r) if r.status < 400 => handler.bytes(r.url.clone(), Bytes::from(r.body.clone())),
                     Ok(r) => handler.error(r.url.clone(), format!("HTTP {}", r.status)),
                     Err(e) => handler.error(String::new(), e.clone()),
                 }
                 root.doc.handle_messages();
             });
-            if i == self.active {
+            if blocking_css {
+                // Its @imports (just queued by the parse above) block rendering like it does.
+                self.tabs[i].load.importing = true;
+                self.start_queued();
+                self.tabs[i].load.importing = false;
+            }
+            // While first paint is held there is nothing new to show.
+            if i == self.active && !held {
                 self.content_dirty = true;
             }
             if self.tabs[i].pending == 0 {
                 self.chrome_dirty = true;
             }
+        }
+        // Fonts and @imports requested by the sheets that just arrived go out now, not a frame later.
+        self.start_queued();
+        for i in 0..self.tabs.len() {
+            self.check_gate(i);
         }
     }
 
@@ -696,48 +811,77 @@ impl App {
 
     pub fn render_content(&mut self, buf: &mut [u32]) {
         let (vw, vh) = self.view();
-        let tab = &self.tabs[self.active];
+        let i = self.active;
+        let dirty = self.content_dirty;
+        let open = self.check_gate(i);
+        self.content_dirty = dirty;
+        let tab = &self.tabs[i];
         let w = self.w;
         let content = &mut buf[CHROME_H * w..];
-        match (tab.arena(), tab.root()) {
-            (Some(a), Some(root)) if self.renderer.is_some() => {
-                // Style and layout mutate the document: inside the arena. Painting only reads
-                // it and keeps every cache outside (render.rs), so it runs outside.
-                a.enter(|| {
-                    let doc = &mut root.doc;
-                    if doc.viewport().window_size != (vw, vh) {
-                        doc.set_viewport(Viewport::new(vw, vh, 1.0, ColorScheme::Light));
-                    }
-                    doc.handle_messages();
-                    doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: root.scroll });
-                    doc.resolve_at_time_origin();
-                });
-                let r = self.renderer.as_mut().unwrap();
-                r.paint_document(a, &mut root.doc, (0, CHROME_H as u32, vw, vh));
+        // While first paint is held, the previous page is shown as it was (no restyle).
+        let target = if open {
+            tab.arena().zip(tab.root())
+        } else {
+            tab.load.prev.as_ref().filter(|a| a.root() != 0).map(|a| (a, unsafe { &mut *(a.root() as *mut Root) }))
+        };
+        let mut resolved = None;
+        let mut painted = false;
+        match target {
+            Some((a, root)) => {
+                if open {
+                    // Style and layout mutate the document: inside the arena.
+                    let t0 = Instant::now();
+                    a.enter(|| {
+                        let doc = &mut root.doc;
+                        if doc.viewport().window_size != (vw, vh) {
+                            doc.set_viewport(Viewport::new(vw, vh, 1.0, ColorScheme::Light));
+                        }
+                        doc.handle_messages();
+                        // A head stylesheet inserted after first paint (by script) would make
+                        // Blitz skip style, layout and paint, blanking the page until it loads;
+                        // browsers keep rendering. The gate already waited for the parser's.
+                        if !crate::loading::legacy() && tab.load.t.first_paint_ms.is_some() && doc.has_pending_critical_resources() {
+                            doc.sarko_release_render_blocking();
+                        }
+                        doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: root.scroll });
+                        doc.resolve_at_time_origin();
+                    });
+                    // Blitz skips style, layout and paint while a head stylesheet loads.
+                    painted = !root.doc.has_pending_critical_resources();
+                    resolved = painted.then(|| t0.elapsed());
+                }
+                match self.renderer.as_mut() {
+                    // Painting only reads the document and keeps every cache outside (render.rs).
+                    Some(r) => r.paint_document(a, &mut root.doc, (0, CHROME_H as u32, vw, vh)),
+                    None => a.enter(|| {
+                        // Legacy path (no Renderer installed): raster inside the arena.
+                        let doc = &mut root.doc;
+                        let rgba = render_to_buffer::<VelloCpuImageRenderer, _>(|s| blitz_paint::paint_scene(s, doc, 1.0, vw, vh, 0, 0), vw, vh);
+                        for (px, c) in content.iter_mut().zip(rgba.chunks_exact(4)) {
+                            *px = blend_white(c);
+                        }
+                    }),
+                }
             }
-            (Some(a), Some(root)) => a.enter(|| {
-                let doc = &mut root.doc;
-                if doc.viewport().window_size != (vw, vh) {
-                    doc.set_viewport(Viewport::new(vw, vh, 1.0, ColorScheme::Light));
-                }
-                doc.handle_messages();
-                doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: root.scroll });
-                doc.resolve_at_time_origin();
-                // Legacy path (no Renderer installed): raster inside the arena.
-                let rgba = render_to_buffer::<VelloCpuImageRenderer, _>(|s| blitz_paint::paint_scene(s, doc, 1.0, vw, vh, 0, 0), vw, vh);
-                for (px, c) in content.iter_mut().zip(rgba.chunks_exact(4)) {
-                    *px = blend_white(c);
-                }
-            }),
-            _ => {
-                let shade = if tab.doc_req.is_some() { 0xf3f4f8 } else { 0xe8e8ec };
+            None => {
+                // Held new tab: the blank initial canvas, not a half-styled page.
+                let shade = if !open { 0xffffff } else if tab.doc_req.is_some() { 0xf3f4f8 } else { 0xe8e8ec };
                 match self.renderer.as_mut() {
                     Some(r) => r.fill((0, CHROME_H as u32, vw, vh), shade),
                     None => content.iter_mut().for_each(|p| *p = shade),
                 }
             }
         }
-        self.refresh_title(self.active);
+        let load = &mut self.tabs[i].load;
+        if let Some(t) = resolved {
+            load.resolved(t);
+        }
+        if painted {
+            load.painted();
+        } else if !open {
+            load.t.held_frames += 1;
+        }
+        self.refresh_title(i);
     }
 
     pub fn chrome_html(&self) -> String {
@@ -929,6 +1073,7 @@ body {{ margin: 0; font-family: sans-serif; font-size: 13px; background: #dee1e6
                 pending: 0,
                 note: String::new(),
                 last_active: Instant::now(),
+                load: Default::default(),
             });
             self.next_tab += 1;
         }
