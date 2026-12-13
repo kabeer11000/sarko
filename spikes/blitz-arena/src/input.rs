@@ -533,7 +533,7 @@ impl App {
             if r.doc.viewport_scroll().y != r.scroll {
                 r.doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: r.scroll });
             }
-            r.doc.resolve_at_time_origin();
+            crate::anim::resolve(id, &mut r.doc); // advances the animation clock (anim.rs)
             // A panic inside Blitz or a handler must not take the whole browser down.
             let out = catch_unwind(AssertUnwindSafe(|| f(p))).ok();
             let r = rt(p);

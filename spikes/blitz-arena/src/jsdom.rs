@@ -158,6 +158,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, include_str!("../../../src/prelude.js"), "sarko:prelude");
         js::eval(ctx, include_str!("platform.js"), "sarko:platform");
         js::eval(ctx, include_str!("media.js"), "sarko:media");
+        js::eval(ctx, include_str!("anim/anim.js"), "sarko:anim"); // animations stream: events, WAAPI
         crate::web::install(ctx); // web stream (src/web): storage, canvas, sockets, workers
         js::eval(ctx, include_str!("conform.js"), "sarko:conform"); // last boot script (tasks/js-engine.md)
         crate::forms::install(ctx); // forms stream (src/forms): forms, files, history, location

@@ -62,6 +62,9 @@ fn selftest_run(app: &mut App, child: bool) {
     if std::env::args().any(|a| a == "--forms") {
         std::process::exit(if blitz_arena::forms::selftest::run(app, child) { 0 } else { 1 });
     }
+    if std::env::args().any(|a| a == "--anim") {
+        std::process::exit(if blitz_arena::anim::selftest::run(app, child) { 0 } else { 1 });
+    }
     if std::env::args().any(|a| a == "--media") {
         std::process::exit(if blitz_arena::media::selftest::run(app, child) { 0 } else { 1 });
     }
@@ -71,9 +74,15 @@ fn selftest_run(app: &mut App, child: bool) {
         let url = args.get(i + 1).cloned().unwrap_or_else(|| "https://www.youtube.com/".into());
         let t0 = Instant::now();
         app.new_tab(&url);
+        let mut buf = vec![0u32; app.w * app.h];
         while t0.elapsed() < Duration::from_secs(25) {
             app.pump_network();
             app.tick_js();
+            // Paint like the browser loop does (first-paint gate, animations advance per frame).
+            if app.content_dirty {
+                app.content_dirty = false;
+                app.render_content(&mut buf);
+            }
             std::thread::sleep(Duration::from_millis(5));
         }
         if let Ok(code) = std::env::var("PROBE_EVAL") {
@@ -86,7 +95,6 @@ fn selftest_run(app: &mut App, child: bool) {
                 }
             }
         }
-        let mut buf = vec![0u32; app.w * app.h];
         app.content_dirty = true;
         app.render_content(&mut buf);
         let tab = &app.tabs[0];
@@ -295,6 +303,7 @@ fn main() {
     let statics_fp = statics.used();
     let chrome = Arena::create().expect("chrome arena");
 
+    blitz_arena::anim::init_reduced_motion();
     let selftest = std::env::args().find(|a| a.starts_with("--selftest"));
     if selftest.as_deref() == Some("--selftest") && std::env::args().any(|a| a == "--process") {
         let Some(exe) = proc_mode::content_exe() else {

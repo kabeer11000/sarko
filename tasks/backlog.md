@@ -62,7 +62,8 @@ Measured with the bench + corpus, not by feel:
   element borders/padding, floats around images, position: sticky, multi-column
 - [run] P1 CSS effects in the renderer: backdrop-filter (blur), filter (drop-shadow, blur),
   mask-image (linear/radial gradients), mix-blend-mode. Seen on panes.kabeers.network header.
-- [todo] P1 CSS transitions/animations driving repaint (Stylo supports them; drive frames)
+- [done] P1 CSS transitions/animations driving repaint, animation events, element.animate()
+  basics, prefers-reduced-motion; paused while hibernated -- animations.md
 - [todo] P1 SVG rendering completeness (inline SVG icons are everywhere)
 - [todo] P1 Fonts: weight 600 Segoe Semibold, @font-face edge cases, font-display, font
   fallback per script verified on CJK/Arabic/Hindi pages
