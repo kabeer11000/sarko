@@ -117,6 +117,8 @@ Run `scripts/check.sh` (or the individual commands it lists). Minimum:
 - The shared tree must compile at all times: other agents and the user's preview build from
   it. Land work in compiling steps; stub or `#[cfg(any())]` unfinished parts; never leave a
   broken edit in place while you go off to build or test.
+- Never kill processes by image name (`taskkill /IM cargo.exe`, `pkill`): it kills other
+  agents' builds and the user's programs. Kill only a PID you started yourself.
 - Run builds and tests in the foreground (timeouts up to 10 minutes; rerun to continue, the
   incremental state is kept). Do not start a build in the background and wait for a
   notification: background notifications do not reliably wake agents, which then sit idle.
