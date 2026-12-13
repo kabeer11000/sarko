@@ -138,3 +138,31 @@ In order of impact on the target sites:
    module scripts, request bodies to Rust are text (binary sent as Latin-1).
 7. MutationObserver covers JS-initiated mutations only (parser/Blitz-internal changes are not
    reported); records are not coalesced like browsers do.
+
+## Round 2 (after merging master; gated on sarko-vm2)
+
+Gates on the merged branch: `cargo test -p sarko` 28 passed; `--jstest` 12/12; `--selftest`
+tabs 0 and 2 identical (tab 1 HN differs as before).
+
+| Site | Result | Fix |
+|------|--------|-----|
+| github.com | 57 scripts, 1251 words (server HTML + islands render; the "Error" page is gone) | `URL.canParse` was missing; the landing island threw inside its React error boundary. Found with `SARKO_PRELOAD_JS` hooking `Symbol.for("errorBoundaryMetadata")` |
+| youtube.com/watch | ytd-watch-flexy, metadata, related renderer and comments ("2,463,675 Comments") now built; 5489 words, ink 601929 | `classList` was not iterable (YouTube now serves its ES2021 bundle, which does `for (const c of el.classList)` while building action paths) |
+| youtube.com | masthead + browse page; feed still empty (logged-out nudge) | - |
+| youtube.com/results | first 4 ytd-video-renderer built, then the 5 s watchdog interrupts | (moot with SpiderMonkey) |
+
+New debug hook: `SARKO_PRELOAD_JS=<code>` runs before any page script (after platform/web/forms
+installs), e.g. to hook console, error boundaries or fetch.
+
+Open from this round:
+- Watch page: arena 1.0 GB / JS heap 734 MB after 25 s (other pages 60-250 MB), and one run
+  ended with exit code 0xC0000005 after the probe line (teardown). Not yet attributed; candidates:
+  videoplayback segments (885 KB each) and emoji JSON held as JS strings, MutationObserver
+  records retained by observers that never take them.
+- Watch layout: player is in the full-width theater container and the title block between
+  player and "Show more" has no height; related list sits below (single column at 1100 px).
+- Player API POST still has an empty body (400).
+- The Shady DOM `__shady of null` the jsengine stream hit is the missing-MutationObserver
+  failure fixed in round 1 (Shady flushes slot distribution through a characterData observer);
+  it does not reproduce on this branch.
+- Shadow DOM event retargeting / `slotchange` / native `composedPath` across shadow roots: not done.
