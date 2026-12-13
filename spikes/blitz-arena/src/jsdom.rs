@@ -137,7 +137,9 @@ fn log(host: *mut c_void, level: i32, msg: &str) {
         root(host as *mut Root).js.errors += 1;
     }
     let tag = ["log", "warn", "error"][level.clamp(0, 2) as usize];
-    let msg: String = msg.chars().take(600).collect();
+    // Chained errors put the root cause at the end: keep the head and the tail.
+    let n = msg.chars().count();
+    let msg: String = if n <= 1200 { msg.to_string() } else { format!("{} ... {}", msg.chars().take(300).collect::<String>(), msg.chars().skip(n - 900).collect::<String>()) };
     crate::arena::outside(|| eprintln!("[js {tag}] {msg}"));
 }
 
