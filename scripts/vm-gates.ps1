@@ -25,3 +25,7 @@ Write-Output ("GATE jstest: " + $js + "/12" + $(if ($js -ge 12) { ' ok' } else {
 Fresh 'it'
 $it = & $b --selftest --interaction 2>&1 | Select-String -Pattern '\d+/\d+' | Select-Object -Last 1
 if ($it) { Write-Output "GATE interaction: $it" }
+
+Fresh 'md'
+$md = & $b --selftest --media 2>&1 | Select-String -Pattern '\d+/\d+' | Select-Object -Last 1
+if ($md) { Write-Output "GATE media: $md" }
