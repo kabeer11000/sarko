@@ -51,7 +51,7 @@
     if (typeof d.value === 'function') Object.defineProperty(Navigator.prototype, k, { value: d.value, writable: true, configurable: true, enumerable: true });
     else Object.defineProperty(nav, k, d);
   }
-  Object.defineProperty(g, 'navigator', { get: function navigator() { return nav; }, configurable: true, enumerable: true });
+  Object.defineProperty(g, 'navigator', { get: Object.getOwnPropertyDescriptor({ get navigator() { return nav; } }, 'navigator').get, configurable: true, enumerable: true });
   g.Navigator = Navigator; g.PluginArray = PluginArray; g.MimeTypeArray = MimeTypeArray;
 
   // screen and performance attributes pages read.
