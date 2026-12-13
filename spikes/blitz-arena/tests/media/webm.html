@@ -1,0 +1,12 @@
+<!doctype html>
+<title>media</title>
+<body style="margin:0">
+<p>media fixture</p>
+<video id="v" src="clip.webm" width="320" height="240" controls style="background:#000"></video>
+<script>
+  window.__ev = [];
+  var v = document.getElementById('v');
+  ['loadstart', 'loadedmetadata', 'loadeddata', 'canplay', 'play', 'playing', 'pause', 'seeking', 'seeked', 'ended', 'error', 'timeupdate'].forEach(function (t) {
+    v.addEventListener(t, function () { if (t !== 'timeupdate' || __ev.indexOf(t) < 0) __ev.push(t); });
+  });
+</script>

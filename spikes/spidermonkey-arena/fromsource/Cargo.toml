@@ -1,0 +1,16 @@
+# S3.2c: builds SpiderMonkey from source (../mozjs-sys, a copy of mozjs_sys 153.9.0-0 with
+# `sarko patch:` edits) and packs it as a mozjs archive that the main spike links with
+# MOZJS_ARCHIVE. See tasks/spidermonkey-arena.md, section S3.2c.
+[package]
+name = "sm-fromsource"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+mozjs = "=0.29.1"
+
+[patch.crates-io]
+mozjs_sys = { path = "../mozjs-sys" }

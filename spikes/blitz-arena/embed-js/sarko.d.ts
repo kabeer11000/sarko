@@ -1,8 +1,8 @@
-// Types for sarko.mjs (embedding protocol v1, tasks/embed-protocol.md).
+// Types for sarko.mjs (embedding protocol v2, tasks/embed-protocol.md).
 import { EventEmitter } from 'node:events'
 import { ChildProcess } from 'node:child_process'
 
-export declare const PROTOCOL: 1
+export declare const PROTOCOL: 2
 
 /** Device pixels relative to the parent window's client area. */
 export interface Rect {
@@ -24,6 +24,15 @@ export interface ViewState {
   crashed: boolean
   visible: boolean
   arena_bytes: number
+  /** 0..1 while loading, 1 when done. */
+  progress: number
+  zoom: number
+  favicon: string | null
+  theme_color: string | null
+  /** Placeholder (no audio yet): always false. */
+  audible: boolean
+  muted: boolean
+  hibernation: 'auto' | 'never'
 }
 
 export interface HelloEvent { event: 'hello'; protocol: number; version: string; pid: number; profile: string }
@@ -33,8 +42,24 @@ export interface HibernatedEvent { event: 'hibernated'; view: string; ms: number
 export interface RevivedEvent { event: 'revived'; view: string; ms: number }
 export interface CrashedEvent { event: 'crashed'; view: string; reason: string }
 export interface UnhandledKeyEvent { event: 'unhandled_key'; view: string; key: number; ctrl: boolean; shift: boolean; alt: boolean }
+export interface ConsoleMessageEvent { event: 'console_message'; view: string; level: 'log' | 'warn' | 'error'; message: string }
+export interface PageErrorEvent { event: 'page_error'; view: string; message: string }
+export interface IpcMessageEvent { event: 'ipc_message'; view: string; channel: string; args: unknown[]; invoke_id?: number }
+export type ResourceType = 'document' | 'script' | 'stylesheet' | 'image' | 'font' | 'xhr' | 'download' | 'other'
+export interface RequestEvent { event: 'request'; id: number; view: string | null; url: string; method: string; resource_type: ResourceType; initiator: string | null }
+export interface ProtocolRequestEvent { event: 'protocol_request'; id: number; view: string | null; url: string; method: string }
+export interface LoadFailedEvent { event: 'load_failed'; view: string; url: string; error: string }
+export interface PermissionRequestEvent { event: 'permission_request'; view: string; id: number; permission: 'notifications' | 'geolocation' | 'camera' | 'microphone' | string; origin: string }
+export interface NotificationEvent { event: 'notification'; view: string; title: string; body: string; icon: string | null; tag: string | null }
+export interface DownloadStartedEvent { event: 'download_started'; id: number; view: string | null; url: string; filename: string; mime: string; total: number | null }
+export interface DownloadProgressEvent { event: 'download_progress'; id: number; received: number; total: number | null }
+export interface DownloadDoneEvent { event: 'download_done'; id: number; state: 'completed' | 'cancelled' | 'interrupted'; path: string | null; error: string | null }
+export interface UnresponsiveEvent { event: 'unresponsive'; view: string; ms: number }
 
-export type HostEvent = HelloEvent | ViewState | NavigationRequestedEvent | LinkHoverEvent | HibernatedEvent | RevivedEvent | CrashedEvent | UnhandledKeyEvent
+export type HostEvent =
+  | HelloEvent | ViewState | NavigationRequestedEvent | LinkHoverEvent | HibernatedEvent | RevivedEvent | CrashedEvent | UnhandledKeyEvent
+  | ConsoleMessageEvent | PageErrorEvent | IpcMessageEvent | RequestEvent | ProtocolRequestEvent | LoadFailedEvent | PermissionRequestEvent
+  | NotificationEvent | DownloadStartedEvent | DownloadProgressEvent | DownloadDoneEvent | UnresponsiveEvent
 
 interface EventMap {
   view_state: ViewState
@@ -44,6 +69,18 @@ interface EventMap {
   revived: RevivedEvent
   crashed: CrashedEvent
   unhandled_key: UnhandledKeyEvent
+  console_message: ConsoleMessageEvent
+  page_error: PageErrorEvent
+  ipc_message: IpcMessageEvent
+  request: RequestEvent
+  protocol_request: ProtocolRequestEvent
+  load_failed: LoadFailedEvent
+  permission_request: PermissionRequestEvent
+  notification: NotificationEvent
+  download_started: DownloadStartedEvent
+  download_progress: DownloadProgressEvent
+  download_done: DownloadDoneEvent
+  unresponsive: UnresponsiveEvent
 }
 
 export interface SpawnOptions {
@@ -53,6 +90,8 @@ export interface SpawnOptions {
   dataDir?: string
   /** Hidden views hibernate after this many idle seconds (default 60). */
   idleSecs?: number
+  /** Proxy for every request of the profile, e.g. 'socks5h://127.0.0.1:9050'. */
+  proxy?: string
   args?: string[]
   env?: NodeJS.ProcessEnv
   stderr?: 'inherit' | 'pipe' | 'ignore'
@@ -68,6 +107,11 @@ export interface CreateViewOptions {
   scale?: number
   visible?: boolean
   profile?: string
+  /** Script run in the page's context before page scripts (trusted views or local/custom-scheme pages only). */
+  preload?: string
+  /** Allow the preload and the IPC bridge on any origin (the preload shares the page's JS context). */
+  trusted?: boolean
+  userAgent?: string
 }
 
 export interface CaptureResult {
@@ -77,6 +121,16 @@ export interface CaptureResult {
   path?: string
   png_base64?: string
 }
+
+export interface ElementInfo { tag: string; id: string; text: string; x: number; y: number; width: number; height: number }
+export interface FindResult { matches: number; active_match_ordinal: number }
+export interface Cookie { name: string; value: string; domain: string; host_only: boolean; path: string; secure: boolean; http_only: boolean; expires: number | null }
+export interface MemoryInfo { view: string; arena_bytes: number; js_heap_bytes: number; hibernated: boolean }
+export interface IpcEvent { sender: SarkoView | undefined; channel: string; view: string }
+export type IpcHandler = (event: IpcEvent, ...args: any[]) => unknown
+/** A protocol handler answers with a fetch Response or a plain object. */
+export type ProtocolAnswer = Response | { status?: number; mime?: string; body?: string | Uint8Array; path?: string }
+export type ProtocolHandler = (req: { url: string; method: string; view: string | null }) => ProtocolAnswer | Promise<ProtocolAnswer>
 
 export declare function hwndToNumber(h: number | bigint | Uint8Array): number
 
@@ -88,6 +142,22 @@ export declare class SarkoHost extends EventEmitter {
   request(method: string, params?: object): Promise<any>
   createView(opts: CreateViewOptions): Promise<SarkoView>
   getState(): Promise<ViewState[]>
+  setRequestFilter(opts?: { rules?: string[]; intercept?: boolean; interceptTypes?: ResourceType[] }): Promise<{ rules: number }>
+  decideRequest(id: number, action: 'allow' | 'block' | 'redirect', opts?: { url?: string; headers?: Record<string, string> }): Promise<{}>
+  registerProtocol(scheme: string, handler: ProtocolHandler): Promise<void>
+  unregisterProtocol(scheme: string): Promise<void>
+  setProxy(proxy: string | null): Promise<{ proxy: string | null }>
+  getCookies(url?: string): Promise<Cookie[]>
+  setCookie(url: string, setCookieHeader: string): Promise<{}>
+  removeCookies(opts?: { url?: string; name?: string }): Promise<number>
+  setUserAgent(userAgent: string): Promise<{}>
+  setExtraHeaders(headers: Record<string, string>): Promise<{}>
+  downloadURL(url: string): Promise<{}>
+  decideDownload(id: number, path: string | null): Promise<{}>
+  cancelDownload(id: number): Promise<boolean>
+  getMemory(): Promise<{ views: MemoryInfo[]; process: { working_set_bytes: number; private_bytes: number } }>
+  handle(channel: string, handler: IpcHandler): void
+  removeHandler(channel: string): void
   close(): Promise<void>
   on<K extends keyof EventMap>(event: K, cb: (e: EventMap[K]) => void): this
   on(event: 'event', cb: (e: HostEvent) => void): this
@@ -111,7 +181,32 @@ export declare class SarkoView extends EventEmitter {
   revive(): Promise<{ ms: number }>
   capture(opts?: { path?: string }): Promise<CaptureResult>
   getState(): Promise<ViewState>
+  executeJavaScript(code: string, opts?: { awaitPromise?: boolean }): Promise<any>
+  insertCSS(css: string): Promise<string>
+  removeInsertedCSS(key: string): Promise<boolean>
+  setZoomFactor(factor: number): Promise<{ factor: number }>
+  getZoomFactor(): Promise<number>
+  setUserAgent(userAgent: string): Promise<{}>
+  setExtraHeaders(headers: Record<string, string>): Promise<{}>
+  findInPage(text: string, opts?: { matchCase?: boolean; forward?: boolean; newSession?: boolean }): Promise<FindResult>
+  stopFindInPage(): Promise<{}>
+  getHTML(): Promise<string>
+  getText(): Promise<string>
+  querySelector(selector: string): Promise<ElementInfo | null>
+  querySelectorAll(selector: string): Promise<ElementInfo[]>
+  scrollTo(target: { y: number } | { selector: string }): Promise<number>
+  checkBeforeUnload(): Promise<boolean>
+  setPreload(preload: string | null, opts?: { trusted?: boolean }): Promise<{}>
+  send(channel: string, ...args: unknown[]): Promise<{}>
+  handle(channel: string, handler: IpcHandler): void
+  removeHandler(channel: string): void
+  decidePermission(id: number, granted: boolean, data?: unknown): Promise<{}>
+  getMemory(): Promise<MemoryInfo>
+  setHibernation(policy: 'auto' | 'never' | 'now', idleSecs?: number): Promise<{}>
+  setAudioMuted(muted: boolean): Promise<{}>
+  downloadURL(url: string): Promise<{}>
   waitFor(pred: (s: ViewState) => boolean, timeoutMs?: number): Promise<ViewState>
   close(): Promise<void>
   on<K extends keyof EventMap>(event: K, cb: (e: EventMap[K]) => void): this
+  on(event: 'closed', cb: () => void): this
 }

@@ -341,13 +341,15 @@ impl App {
         });
         // Scripts: external ones are fetched; all run in document order as code arrives.
         let p = arena.root() as *mut Root;
+        // Embedding hook (src/embed/hooks.rs): register the document, run a view's preload. No-op outside sarko-host.
+        arena.enter(|| crate::embed::hooks::document_created(tab_id, p));
         let wanted = if self.js_enabled { arena.enter(|| crate::jsdom::collect_scripts(p)) } else { Vec::new() };
         let urls: Vec<(usize, String)> = wanted.into_iter().map(|(k, u)| (k, outside_copy(&u))).collect();
         for (k, url) in urls {
             let id = self.next_req;
             self.next_req += 1;
             self.script_reqs.insert(id, (tab_id, k));
-            self.fetcher.start(tab_id, id, url);
+            self.fetcher.start_kind(tab_id, id, url, "script"); // resource type for embedder request hooks
         }
         if self.js_enabled {
             arena.enter(|| crate::jsdom::run_scripts(p));
@@ -386,6 +388,7 @@ impl App {
         if let (Some(a), Some(r)) = (self.tabs[i].arena(), self.tabs[i].root()) {
             let p = r as *mut Root;
             a.enter(|| crate::jsdom::on_freeze(p));
+            a.enter(|| crate::web::on_freeze(p)); // web stream: close sockets, finish canvases
         }
         let state = std::mem::replace(&mut self.tabs[i].state, State::Blank);
         let State::Live(a) = state else {
@@ -428,6 +431,7 @@ impl App {
         restore_counters(&a);
         let p = a.root() as *mut Root;
         a.enter(|| crate::jsdom::on_revive(p));
+        a.enter(|| crate::web::on_revive(p)); // web stream: reopen streams, revive workers
         self.tabs[i].state = State::Live(a);
         self.tabs[i].note = format!("revived in {ms:.2} ms");
         self.content_dirty = true;
@@ -532,7 +536,7 @@ impl App {
             let id = self.next_req;
             self.next_req += 1;
             self.script_reqs.insert(id, (tab, k));
-            self.fetcher.start(tab, id, url);
+            self.fetcher.start_kind(tab, id, url, "script"); // resource type for embedder request hooks
         }
         for (tab, fid, url, method, body, referer) in starts {
             let id = self.next_req;
@@ -541,7 +545,7 @@ impl App {
             let method = if method.is_empty() { "GET".to_string() } else { method.to_ascii_uppercase() };
             let body = (method != "GET" && method != "HEAD").then(|| body.into_bytes());
             let headers = if referer.starts_with("http") { vec![("referer".to_string(), referer)] } else { Vec::new() };
-            self.fetcher.start_with(tab, id, url, method, body, headers);
+            self.fetcher.start_kind_with(tab, id, url, method, body, headers, "xhr"); // resource type for embedder request hooks
         }
         for (tab_id, req, res) in self.fetcher.poll() {
             let Some(i) = self.tabs.iter().position(|t| t.id == tab_id) else { continue };
@@ -606,6 +610,7 @@ impl App {
 
     /// Run due JS timers in every live tab and follow page-initiated navigations.
     pub fn tick_js(&mut self) {
+        crate::web::frame(self); // web stream: profile store, cookie persistence
         let now = crate::jsdom::now_ms();
         let mut navs = Vec::new();
         let mut dirty_active = false;
@@ -614,6 +619,7 @@ impl App {
             let p = r as *mut Root;
             a.enter(|| {
                 crate::jsdom::run_timers(p, now);
+                crate::web::tick(p); // web stream: socket/worker events, canvas raster
                 let r = unsafe { &mut *p };
                 if let Some(nav) = r.js.nav.take() {
                     navs.push((i, outside_copy(&nav)));
@@ -882,6 +888,7 @@ body {{ margin: 0; font-family: sans-serif; font-size: 13px; background: #dee1e6
 
     pub fn save_session(&mut self) {
         self.exiting = true;
+        crate::web::flush_profile(); // web stream: storage and cookies to disk
         for i in 0..self.tabs.len() {
             if matches!(self.tabs[i].state, State::Live(_)) {
                 let _ = self.sleep(i);

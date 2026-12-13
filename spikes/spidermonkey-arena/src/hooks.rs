@@ -9,8 +9,65 @@
 //!   `EXEC_PIN` instead: it cannot be per tab (one pool per process).
 
 use crate::arena::{self, slot_of};
+use std::alloc::{GlobalAlloc, Layout};
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+// ---------------------------------------------------------------------------------------
+// Cross-thread arena access. src/arena.rs is single-threaded by design (page thread only);
+// SpiderMonkey's helper tasks (GC sweeping, Ion compiles) run on our worker thread inside
+// the same arena, so every arena allocation here takes one global lock. These wrappers are
+// what src/arena.rs would need to offer for engines with helper threads.
+
+static LOCK: AtomicBool = AtomicBool::new(false);
+
+pub fn locked<R>(f: impl FnOnce() -> R) -> R {
+    // ponytail: global spin lock; contention is only the one helper worker. A per-slot lock
+    // inside src/arena.rs is the upgrade path.
+    while LOCK.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
+        std::hint::spin_loop();
+    }
+    struct Unlock;
+    impl Drop for Unlock {
+        fn drop(&mut self) {
+            LOCK.store(false, Ordering::Release);
+        }
+    }
+    let _u = Unlock;
+    f()
+}
+
+/// The global allocator: `arena::Router` under the lock.
+pub struct LockedRouter;
+
+unsafe impl GlobalAlloc for LockedRouter {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        if arena::current_slot().is_none() { unsafe { arena::Router.alloc(l) } } else { locked(|| unsafe { arena::Router.alloc(l) }) }
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        if slot_of(p as usize).is_none() { unsafe { arena::Router.dealloc(p, l) } } else { locked(|| unsafe { arena::Router.dealloc(p, l) }) }
+    }
+    unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
+        if slot_of(p as usize).is_none() { unsafe { arena::Router.realloc(p, l, n) } } else { locked(|| unsafe { arena::Router.realloc(p, l, n) }) }
+    }
+}
+
+// Safety (all four): `slot` is mapped and `p` was returned by these functions.
+unsafe fn alloc_in(slot: usize, size: usize, align: usize) -> *mut u8 {
+    let l = unsafe { Layout::from_size_align_unchecked(size.max(1), align.max(16)) };
+    locked(|| arena::with_slot(slot, || unsafe { arena::Router.alloc(l) }))
+}
+unsafe fn free_in(p: *mut u8) {
+    // The arena ignores the layout on free.
+    locked(|| unsafe { arena::Router.dealloc(p, Layout::new::<u8>()) })
+}
+unsafe fn realloc_in(p: *mut u8, align: usize, size: usize) -> *mut u8 {
+    let l = unsafe { Layout::from_size_align_unchecked(1, align.max(16)) };
+    locked(|| unsafe { arena::Router.realloc(p, l, size.max(1)) })
+}
+unsafe fn usable_size(p: *const u8) -> usize {
+    unsafe { arena::js_usable_size(p as _) }
+}
 
 pub const NONE: usize = usize::MAX;
 /// Fixed home of SpiderMonkey's process-wide executable memory pool.
@@ -79,7 +136,7 @@ unsafe extern "C" fn h_malloc(n: usize) -> *mut c_void {
     match arena::current_slot() {
         Some(s) => {
             MALLOC_IN.fetch_add(1, Ordering::Relaxed);
-            unsafe { arena::alloc_in(s, n, 16) as _ }
+            unsafe { alloc_in(s, n, 16) as _ }
         }
         None => {
             MALLOC_OUT.fetch_add(1, Ordering::Relaxed);
@@ -100,7 +157,7 @@ unsafe extern "C" fn h_calloc(n: usize, size: usize) -> *mut c_void {
     p
 }
 unsafe extern "C" fn h_free(p: *mut c_void) {
-    if slot_of(p as usize).is_some() { unsafe { arena::free_in(p as _) } } else { unsafe { free()(p) } }
+    if slot_of(p as usize).is_some() { unsafe { free_in(p as _) } } else { unsafe { free()(p) } }
 }
 unsafe extern "C" fn h_realloc(p: *mut c_void, n: usize) -> *mut c_void {
     if p.is_null() {
@@ -110,22 +167,22 @@ unsafe extern "C" fn h_realloc(p: *mut c_void, n: usize) -> *mut c_void {
         return unsafe { realloc()(p, n) };
     }
     if n == 0 {
-        unsafe { arena::free_in(p as _) };
+        unsafe { free_in(p as _) };
         return std::ptr::null_mut();
     }
-    unsafe { arena::realloc_in(p as _, 16, n) as _ }
+    unsafe { realloc_in(p as _, 16, n) as _ }
 }
 unsafe extern "C" fn h_msize(p: *mut c_void) -> usize {
-    if slot_of(p as usize).is_some() { unsafe { arena::usable_size(p as _) } } else { unsafe { _msize()(p) } }
+    if slot_of(p as usize).is_some() { unsafe { usable_size(p as _) } } else { unsafe { _msize()(p) } }
 }
 unsafe extern "C" fn h_aligned_malloc(n: usize, align: usize) -> *mut c_void {
     match arena::current_slot() {
-        Some(s) => unsafe { arena::alloc_in(s, n, align) as _ },
+        Some(s) => unsafe { alloc_in(s, n, align) as _ },
         None => unsafe { _aligned_malloc()(n, align) },
     }
 }
 unsafe extern "C" fn h_aligned_free(p: *mut c_void) {
-    if slot_of(p as usize).is_some() { unsafe { arena::free_in(p as _) } } else { unsafe { _aligned_free()(p) } }
+    if slot_of(p as usize).is_some() { unsafe { free_in(p as _) } } else { unsafe { _aligned_free()(p) } }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -137,7 +194,7 @@ fn table_init(slot: usize) {
     let w = arena::user_word(slot, 1);
     if *w == 0 {
         let bytes = TABLE_LEN * 16;
-        let p = unsafe { arena::alloc_in(slot, bytes, 16) };
+        let p = unsafe { alloc_in(slot, bytes, 16) };
         unsafe { std::ptr::write_bytes(p, 0, bytes) };
         *w = p as usize;
     }
@@ -173,7 +230,13 @@ unsafe fn protect(addr: usize, size: usize, prot: u32) -> bool {
 
 unsafe extern "system" fn h_virtual_alloc(addr: *mut c_void, size: usize, flags: u32, prot: u32) -> *mut c_void {
     let a = addr as usize;
-    if flags & MEM_RESERVE != 0 && slot_of(a).is_none() {
+    // A new reservation. SpiderMonkey's GC passes random address hints that can fall inside
+    // the slot range (0x1000_0000_0000 + 256 GiB); those must be carved too, not reserved
+    // in some other slot. Reservations with no target slot inside the slot range are the
+    // arena's own (slot reserve, revive gaps) and pass through.
+    // ponytail: an outside-arena thread whose random hint lands in a free slot reserves
+    // there; drop such hints if slots are ever revived while other runtimes run.
+    if flags & MEM_RESERVE != 0 && (slot_of(a).is_none() || target_slot().is_some()) {
         if size == EXEC_SIZE {
             EXEC_PINNED.fetch_add(1, Ordering::Relaxed);
             return unsafe { VirtualAlloc()(EXEC_PIN as _, size, flags, prot) };
@@ -185,11 +248,11 @@ unsafe extern "system" fn h_virtual_alloc(addr: *mut c_void, size: usize, flags:
         };
         table_init(slot);
         let align = if size >= CHUNK { CHUNK } else { 64 * 1024 };
-        let p = unsafe { arena::alloc_in(slot, size, align) } as usize;
+        let p = unsafe { alloc_in(slot, size, align) } as usize;
         if p == 0 {
             return std::ptr::null_mut();
         }
-        arena::locked(|| {
+        locked(|| {
             let e = table(slot).iter_mut().find(|e| e.0 == 0).expect("carve table full");
             *e = (p, size);
         });
@@ -220,7 +283,7 @@ unsafe extern "system" fn h_virtual_free(addr: *mut c_void, size: usize, kind: u
     let a = addr as usize;
     if let Some(slot) = slot_of(a) {
         if kind == MEM_RELEASE {
-            let hit = arena::locked(|| table(slot).iter_mut().find(|e| e.0 == a).map(|e| std::mem::replace(e, (0, 0)).1));
+            let hit = locked(|| table(slot).iter_mut().find(|e| e.0 == a).map(|e| std::mem::replace(e, (0, 0)).1));
             if let Some(len) = hit {
                 unsafe {
                     if is_mapped(a) {
@@ -228,7 +291,7 @@ unsafe extern "system" fn h_virtual_free(addr: *mut c_void, size: usize, kind: u
                     } else {
                         VirtualAlloc()(addr, len, MEM_COMMIT, PAGE_READWRITE);
                     }
-                    arena::free_in(addr as _);
+                    free_in(addr as _);
                 }
                 return 1;
             }

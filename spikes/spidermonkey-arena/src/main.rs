@@ -11,9 +11,13 @@
 //!   JS_Init state a helper-thread callback (use with SMA_NO_STATICS); SMA_ADOPT_EXEC adopts
 //!   only the JIT pool bookkeeping (execMemory).
 
+#[path = "../../../src/arena.rs"]
 mod arena;
+mod bench;
 mod hooks;
 mod statics;
+#[cfg(feature = "patched")]
+mod tabs;
 
 use mozjs::jsapi::{Heap, JSObject, JSTracer, OnNewGlobalHookOption};
 use mozjs::jsval::UndefinedValue;
@@ -26,7 +30,7 @@ use std::sync::{Condvar, Mutex};
 use std::time::Instant;
 
 #[global_allocator]
-static GLOBAL: arena::Router = arena::Router;
+static GLOBAL: hooks::LockedRouter = hooks::LockedRouter;
 
 const SCRIPT: &str = r#"
 var counter = 0;
@@ -43,6 +47,9 @@ function hot(n) {
   if (typeof inIon === 'function') tier = 'ion=' + inIon() + ' jit=' + inJit();
   return s;
 }
+globalThis.ballast = [];
+function grow(mb) { for (let i = 0; i < mb * 4000; i++) ballast.push({ i, s: 'b' + i, a: [i, i + 1] }); }
+globalThis.ping = function () { return m.size + ballast.length; };
 globalThis.probe = function () {
   return [add5(10), m.get('k77').sq, m.size, p.greet(), counter, hot(2000000), tier].join(',');
 };
@@ -73,9 +80,16 @@ static WAKE: Condvar = Condvar::new();
 static INFLIGHT: AtomicUsize = AtomicUsize::new(0);
 static TASKS_RUN: AtomicUsize = AtomicUsize::new(0);
 static WORKER_SLOT: AtomicUsize = AtomicUsize::new(hooks::NONE);
+/// Tasks whose object lives in the worker's slot vs elsewhere: can a multi-tab embedder
+/// route a task to its tab's arena by the task's address alone (no SpiderMonkey patch)?
+static ROUTE_BY_ADDRESS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static TASKS_IN_SLOT: AtomicUsize = AtomicUsize::new(0);
+static TASKS_ELSEWHERE: AtomicUsize = AtomicUsize::new(0);
 
 unsafe extern "C" fn dispatch(task: *mut c_void) {
     INFLIGHT.fetch_add(1, SeqCst);
+    let here = arena::slot_of(task as usize).is_some() && arena::slot_of(task as usize) == Some(WORKER_SLOT.load(SeqCst));
+    if here { &TASKS_IN_SLOT } else { &TASKS_ELSEWHERE }.fetch_add(1, SeqCst);
     arena::outside(|| QUEUE.lock().unwrap().push_back(task as usize));
     WAKE.notify_one();
 }
@@ -93,7 +107,12 @@ fn start_worker() {
                         q = WAKE.wait(q).unwrap();
                     }
                 };
-                arena::with_slot(WORKER_SLOT.load(SeqCst), || unsafe { run_helper_thread_task(task as *mut c_void) });
+                // Multi-tab: a task object lives in its runtime's arena, so its address names
+                // the tab (checked by the TASKS_IN_SLOT counters).
+                let slot = if ROUTE_BY_ADDRESS.load(SeqCst) { arena::slot_of(task).unwrap_or(hooks::NONE) } else { WORKER_SLOT.load(SeqCst) };
+                #[cfg(feature = "patched")]
+                let _tab = tabs::TaskScope::enter(slot);
+                arena::with_slot(slot, || unsafe { run_helper_thread_task(task as *mut c_void) });
                 TASKS_RUN.fetch_add(1, SeqCst);
                 INFLIGHT.fetch_sub(1, SeqCst);
             }
@@ -211,8 +230,7 @@ fn save_exec(path: &std::path::Path) -> usize {
 
 /// Restore JIT pages into the child's pinned pool. The first page (unwind record, already
 /// registered with RtlAddGrowableFunctionTable by the child's own JS_Init) is kept.
-fn load_exec(path: &std::path::Path) -> usize {
-    let buf = std::fs::read(path).unwrap();
+fn load_exec(buf: &[u8]) -> usize {
     let w = |i: usize| u64::from_le_bytes(buf[i..i + 8].try_into().unwrap()) as usize;
     let (mut i, mut n) = (0, 0);
     while i < buf.len() {
@@ -265,7 +283,7 @@ fn os_threads() -> usize {
 
 fn print_counters(tag: &str) {
     println!(
-        "{tag}: GC pages carved into arena {} KB in {} reservations, page reservations outside {} ({} KB), exec pool pinned {}x, committed JIT pages {} KB, C mallocs in arena {}, outside {}, helper tasks run {}",
+        "{tag}: GC pages carved into arena {} KB in {} reservations, page reservations outside {} ({} KB), exec pool pinned {}x, committed JIT pages {} KB, C mallocs in arena {}, outside {}, helper tasks run {} (task object in the tab's slot {}, elsewhere {})",
         hooks::PAGES_CARVED.load(SeqCst) / 1024,
         hooks::CARVED_N.load(SeqCst),
         hooks::PAGES_OUTSIDE.load(SeqCst),
@@ -275,6 +293,8 @@ fn print_counters(tag: &str) {
         hooks::MALLOC_IN.load(SeqCst),
         hooks::MALLOC_OUT.load(SeqCst),
         TASKS_RUN.load(SeqCst),
+        TASKS_IN_SLOT.load(SeqCst),
+        TASKS_ELSEWHERE.load(SeqCst),
     );
 }
 
@@ -315,7 +335,18 @@ fn snap_path(name: &str) -> std::path::PathBuf {
 
 // ---------------------------------------------------------------------------------------
 
+fn arg_value<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
+    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(String::as_str)
+}
+
+fn gc_bytes(root: &mut Root) -> usize {
+    unsafe { mozjs::jsapi::JS_GetGCParameter(root.rt.cx().raw_cx(), mozjs::jsapi::JSGCParamKey::JSGC_BYTES) as usize }
+}
+
 fn run(jit: bool) {
+    let args: Vec<String> = std::env::args().collect();
+    let heap_mb: usize = arg_value(&args, "--heap").and_then(|s| s.parse().ok()).unwrap_or(0);
+    let keep = args.iter().any(|a| a == "--keep");
     let hooked = hooks::install();
     install_crash_reporter();
     println!("hooked imports: {hooked:?}");
@@ -360,6 +391,11 @@ fn run(jit: bool) {
         }
         let mut root = build(engine);
         println!("setup (JS_Init + runtime + global + script) {:.1} ms", t0.elapsed().as_secs_f64() * 1e3);
+        if heap_mb > 0 {
+            let t = Instant::now();
+            eval(&mut root, &format!("grow({heap_mb}); 0"));
+            println!("grow({heap_mb}) {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
+        }
         timed_probe(&mut root, "parent probe");
         if jit {
             for _ in 0..20 {
@@ -379,13 +415,20 @@ fn run(jit: bool) {
         Box::into_raw(root)
     });
     drain();
+    println!("GC heap (JSGC_BYTES) {} KB", gc_bytes(unsafe { &mut *root }) / 1024);
     a.set_root(root as usize);
     println!("threads: {threads0} before SpiderMonkey, {} now (1 is our helper worker)", os_threads());
     print_counters("parent");
     print_audit(&a);
     println!("arena used (bump top) {} KB", a.used() / 1024);
 
-    let path = snap_path("sm-arena.snap");
+    let path = match arg_value(&args, "--dir") {
+        Some(d) => {
+            std::fs::create_dir_all(d).unwrap();
+            std::path::Path::new(d).join("sm-arena.snap")
+        }
+        None => snap_path("sm-arena.snap"),
+    };
     let layout = statics::layout(&statics::map_path());
     let st = statics::capture(&layout);
     println!(
@@ -418,10 +461,10 @@ fn run(jit: bool) {
     let t = Instant::now();
     let h = a.hibernate(&path).unwrap();
     println!(
-        "hibernate {:.1} ms, file {} KB, of which committed data {} KB (rest are reservation holes)",
+        "hibernate {:.1} ms, snapshot file {} KB (v3: stored chunks only) at {}",
         t.elapsed().as_secs_f64() * 1e3,
         std::fs::metadata(&path).unwrap().len() / 1024,
-        arena::DATA_BYTES.load(SeqCst) / 1024
+        path.display()
     );
     if std::env::args().any(|a| a == "--same") {
         let t = Instant::now();
@@ -444,6 +487,11 @@ fn run(jit: bool) {
         .unwrap();
     println!("---- child (exit {:?}) ----", out.status.code());
     print!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    if !keep {
+        for ext in ["snap", "statics", "exec"] {
+            let _ = std::fs::remove_file(path.with_extension(ext));
+        }
+    }
     // The parent's SpiderMonkey statics point into the unmapped slot: skip atexit destructors.
     exit_now();
 }
@@ -454,6 +502,12 @@ fn child(path: &str, jit: bool) {
     let flag = |k: &str| std::env::var_os(k).is_some();
     let path = std::path::Path::new(path);
     start_worker();
+    // ponytail: the map is parsed at runtime (excluded from timings); production would
+    // generate the static address list at build time.
+    let layout = statics::layout(&statics::map_path());
+    let st = std::fs::read(path.with_extension("statics")).unwrap();
+    let exec_file = if jit && !flag("SMA_NO_EXEC") { std::fs::read(path.with_extension("exec")).ok() } else { None };
+    let t_total = Instant::now();
     let t = Instant::now();
     let a = arena::Hibernated::open(path).unwrap().revive(path).unwrap();
     let revive_ms = t.elapsed().as_secs_f64() * 1e3;
@@ -480,15 +534,8 @@ fn child(path: &str, jit: bool) {
     }
     hooks::CAPTURE.store(a.slot(), SeqCst);
     let init_ms = t.elapsed().as_secs_f64() * 1e3;
-    // ponytail: the map is parsed at runtime (~1.5 s in this debug build); production would
-    // generate the static address list at build time.
-    let layout = statics::layout(&statics::map_path());
-    let st = std::fs::read(path.with_extension("statics")).unwrap();
     let t = Instant::now();
-    let mut exec = 0;
-    if jit && !flag("SMA_NO_EXEC") {
-        exec = load_exec(&path.with_extension("exec"));
-    }
+    let exec = exec_file.as_deref().map_or(0, load_exec);
     let adopted = statics::restore(&layout, &st, !flag("SMA_NO_STATICS"), !flag("SMA_NO_TLS"));
     if flag("SMA_ADOPT_EXEC") {
         // Only the JIT pool bookkeeping (page bitmap) of the parent, nothing else.
@@ -503,6 +550,8 @@ fn child(path: &str, jit: bool) {
     let root = unsafe { &mut *(a.root() as *mut Root) };
     let exec_before = exec_committed();
     a.enter(|| {
+        let r = eval(root, "ping()");
+        println!("child: revive-to-first-call {:.3} ms (revive + JS_Init + adopt + ping() = {r})", t_total.elapsed().as_secs_f64() * 1e3);
         timed_probe(root, "child probe");
         println!("child: JIT pages committed before/after first probe: {} / {} KB", exec_before / 1024, exec_committed() / 1024);
         timed_probe(root, "child probe again");
@@ -539,6 +588,11 @@ fn main() {
     match args.get(1).map(String::as_str) {
         Some("run") => run(args.iter().any(|a| a == "--jit")),
         Some("child") => child(&args[2], args[3] == "jit"),
+        #[cfg(feature = "patched")]
+        Some("tabs") => tabs::run(),
+        #[cfg(feature = "patched")]
+        Some("tabs-child") => tabs::child(&args[2]),
+        Some("bench") => bench::run(&args[2], &args[3], args.iter().any(|a| a == "--jitless")),
         _ => eprintln!("usage: sm-arena run [--jit] [--same] | child <snap> <jit|jitless>"),
     }
 }

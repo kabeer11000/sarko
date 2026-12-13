@@ -20,3 +20,7 @@ spikes/v8-arena/v8-crate/
 
 # Test output of the embedding client
 spikes/blitz-arena/embed-js/out/
+
+# Vendored engine sources used only by spikes (huge; rebuildable)
+spikes/spidermonkey-arena/mozjs-sys/
+spikes/spidermonkey-arena/fromsource/target/

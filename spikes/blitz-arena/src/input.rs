@@ -224,16 +224,25 @@ const SHIM: &str = r#"(function () {
   window.addEventListener('__sarko_grab', (e) => { grabbed = e.target; });
   const node = (id) => { grabbed = null; globalThis.__sarko_event(id, '__sarko_grab'); return grabbed; };
 
-  const vd = Object.getOwnPropertyDescriptor(EP, 'value');
-  if (vd && vd.get) Object.defineProperty(EP, 'value', { configurable: true,
-    get() { return this.__v !== undefined ? this.__v : vd.get.call(this); },
-    set(v) { this.__v = undefined; vd.set.call(this, v); } });
-  const cd = Object.getOwnPropertyDescriptor(EP, 'checked');
-  if (cd && cd.get) Object.defineProperty(EP, 'checked', { configurable: true,
-    get() { return this.__c !== undefined ? this.__c : cd.get.call(this); },
-    set(v) { this.__c = !!v; cd.set.call(this, v); } });
-  EP.focus = function () { if (typeof this.__id === 'number') req = this.__id + 16; };
-  EP.blur = function () { if (active === this) req = 2; };
+  // Live .value / .checked: own accessors on the element wrapper, falling back to the
+  // inherited ones (whatever class page code or platform.js put in the chain).
+  const inherited = (o, k) => { for (let p = Object.getPrototypeOf(o); p; p = Object.getPrototypeOf(p)) { const d = Object.getOwnPropertyDescriptor(p, k); if (d) return d; } return null; };
+  const live = (t) => {
+    if (Object.prototype.hasOwnProperty.call(t, '__v')) return;
+    const vd = inherited(t, 'value'), cd = inherited(t, 'checked');
+    Object.defineProperty(t, '__v', { writable: true, value: undefined });
+    Object.defineProperty(t, '__c', { writable: true, value: undefined });
+    if (vd && vd.get) Object.defineProperty(t, 'value', { configurable: true,
+      get() { return this.__v !== undefined ? this.__v : vd.get.call(this); },
+      set(v) { this.__v = undefined; if (vd.set) vd.set.call(this, v); } });
+    if (cd && cd.get) Object.defineProperty(t, 'checked', { configurable: true,
+      get() { return this.__c !== undefined ? this.__c : cd.get.call(this); },
+      set(v) { this.__c = !!v; if (cd.set) cd.set.call(this, v); } });
+  };
+  // focus()/blur() live wherever the element class chain defines them.
+  const owner = (k) => { for (let p = Object.getPrototypeOf(document.documentElement || document); p; p = Object.getPrototypeOf(p)) if (Object.prototype.hasOwnProperty.call(p, k)) return p; return EP; };
+  owner('focus').focus = function () { if (typeof this.__id === 'number') req = this.__id + 16; };
+  owner('blur').blur = function () { if (active === this) req = 2; };
   try { Object.defineProperty(document, 'activeElement', { configurable: true, get: () => active || document.body }); } catch (e) {}
 
   const fire = (t, type, props, C) => {
@@ -253,12 +262,13 @@ const SHIM: &str = r#"(function () {
     const type = d.type, p = d.p;
     if (type === 'input') {
       if (checkable(t)) {
-        if (t.type === 'radio' && t.name) for (const o of document.querySelectorAll('input')) if (o.name === t.name) o.__c = false;
+        if (t.type === 'radio' && t.name) for (const o of document.querySelectorAll('input')) if (o.name === t.name) { live(o); o.__c = false; }
+        live(t);
         t.__c = d.value === 'true';
-      } else t.__v = d.value;
+      } else { live(t); t.__v = d.value; }
       p.inputType = 'insertText';
     }
-    if (type === 'focus') { active = t; t.__fv = t.value; }
+    if (type === 'focus') { active = t; live(t); t.__fv = t.value; }
     if (type === 'blur' && active === t) active = null;
     const ev = new (cls(type))(type, { bubbles: d.bubbles });
     Object.assign(ev, p);
@@ -521,7 +531,7 @@ impl App {
         if REDRAW.swap(false, Relaxed) || after != before {
             self.content_dirty = true;
         }
-        out.flatten()
+        out
     }
 
     /// Dispatch a UI event built (inside the arena) from the current viewport scroll.
@@ -781,6 +791,9 @@ pub fn selftest(app: &mut App) -> bool {
         let t = doc_of(app).get_node(n).and_then(|n| n.element_data()).and_then(|e| e.text_input_data());
         t.map(|t| t.editor.raw_text().to_string()).unwrap_or_default()
     }
+    fn clip() -> Option<String> {
+        FAKE_CLIP.lock().unwrap().clone()
+    }
     fn eval(app: &App, src: &str) -> bool {
         let (a, r) = (app.tabs[0].arena().unwrap(), app.tabs[0].root().unwrap());
         a.enter(|| js::eval(ctx(r), src, "selftest"))
@@ -830,14 +843,14 @@ pub fn selftest(app: &mut App) -> bool {
     app.key_down("Backspace", "Backspace", none);
     app.key_down("a", "KeyA", Mods { ctrl: true, ..none });
     app.key_down("c", "KeyC", Mods { ctrl: true, ..none });
-    check("ctrl+A ctrl+C copies", FAKE_CLIP.lock().unwrap().as_deref() == Some("h"), format!("{:?}", FAKE_CLIP.lock().unwrap()));
+    check("ctrl+A ctrl+C copies", clip().as_deref() == Some("h"), format!("{:?}", clip()));
     app.key_down("End", "End", none);
     app.key_down("v", "KeyV", Mods { ctrl: true, ..none });
     app.text_input("é");
-    check("ctrl+V pastes, unicode typing", value(app) == "hhé", value(app));
+    check("ctrl+V pastes, unicode typing", value(app, txt) == "hhé", value(app, txt));
     app.key_down("ArrowLeft", "ArrowLeft", Mods { shift: true, ..none });
     app.key_down("x", "KeyX", Mods { ctrl: true, ..none });
-    check("shift+arrow selection, ctrl+X", value(app) == "hh" && FAKE_CLIP.lock().unwrap().as_deref() == Some("é"), value(app));
+    check("shift+arrow selection, ctrl+X", value(app, txt) == "hh" && clip().as_deref() == Some("é"), value(app, txt));
 
     app.key_down("Tab", "Tab", none);
     let chk = id(app, "chk");
@@ -890,11 +903,12 @@ pub fn selftest(app: &mut App) -> bool {
     let sel = doc_of(app).get_selected_text().unwrap_or_default();
     check("drag selects page text", !sel.trim().is_empty(), format!("{sel:?}"));
     app.key_down("c", "KeyC", Mods { ctrl: true, ..none });
-    check("ctrl+C copies page selection", FAKE_CLIP.lock().unwrap().as_deref() == Some(sel.as_str()), String::new());
+    check("ctrl+C copies page selection", clip().as_deref() == Some(sel.as_str()), String::new());
 
     eval(app, "document.getElementById('txt').focus()");
     app.tick_input();
-    check("JS el.focus()", app.focused() == Some(txt), format!("{:?}", app.focused()));
+    let tag = |app: &App| app.focused().and_then(|n| doc_of(app).get_node(n)).and_then(|n| n.element_data()).map(|e| e.name.local.to_string());
+    check("JS el.focus()", app.focused() == Some(txt), format!("{:?} {:?}", app.focused(), tag(app)));
     let active = eval(app, "if (document.activeElement.id !== 'txt' || document.getElementById('txt').value !== 'hh') throw new Error('active/value')");
     check("document.activeElement and live .value", active, String::new());
     eval(app, "document.activeElement.blur()");

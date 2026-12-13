@@ -1,0 +1,191 @@
+<!doctype html>
+<html><head><title>WEB RUNNING</title>
+<style>body{margin:0;font-family:sans-serif} canvas{display:block}</style>
+</head><body>
+<canvas id="c" width="160" height="90"></canvas>
+<pre id="results"></pre>
+<script>
+// Web platform tests (src/web). Served by tests/web/main.rs's local server, which also
+// answers /ws (WebSocket echo) and /sse (two events). Title becomes "WEB DONE n/m".
+const out = [];
+let total = 0, passed = 0;
+function check(name, ok, info) {
+  total++;
+  if (ok) passed++;
+  out.push((ok ? 'PASS ' : 'FAIL ') + name + (ok || info === undefined ? '' : ' (' + info + ')'));
+}
+const steps = [];
+const step = (name, fn) => steps.push([name, fn]);
+
+step('localStorage', async () => {
+  localStorage.clear();
+  localStorage.setItem('a', '1');
+  localStorage.b = 'two';
+  check('localStorage set/get', localStorage.getItem('a') === '1' && localStorage.b === 'two');
+  check('localStorage length/key', localStorage.length === 2 && ['a', 'b'].includes(localStorage.key(0)));
+  localStorage.removeItem('a');
+  check('localStorage remove', localStorage.getItem('a') === null && localStorage.length === 1);
+  localStorage.setItem('persist', 'kept-' + 42);
+  sessionStorage.setItem('s', 'x');
+  check('sessionStorage', sessionStorage.getItem('s') === 'x' && sessionStorage.length === 1);
+});
+
+step('cookies', async () => {
+  check('http cookie visible', document.cookie.includes('srv=1'), document.cookie);
+  check('httponly hidden', !document.cookie.includes('secret'), document.cookie);
+  document.cookie = 'js=hello; path=/';
+  check('document.cookie set', document.cookie.includes('js=hello'), document.cookie);
+  const r = await fetch('/echo-cookie');
+  const t = await r.text();
+  check('cookie sent on fetch', t.includes('js=hello') && t.includes('secret=1'), t);
+});
+
+step('canvas', async () => {
+  const c = document.getElementById('c');
+  const ctx = c.getContext('2d');
+  check('getContext 2d', ctx && ctx.canvas === c);
+  ctx.fillStyle = 'rgb(255, 0, 0)';
+  ctx.fillRect(0, 0, 80, 90);
+  ctx.save();
+  ctx.translate(80, 0);
+  ctx.fillStyle = '#0000ff';
+  ctx.beginPath();
+  ctx.rect(0, 0, 80, 45);
+  ctx.fill();
+  ctx.restore();
+  const g = ctx.createLinearGradient(80, 45, 160, 45);
+  g.addColorStop(0, 'black');
+  g.addColorStop(1, 'white');
+  ctx.fillStyle = g;
+  ctx.fillRect(80, 45, 80, 45);
+  ctx.strokeStyle = 'lime';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(40, 45, 20, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = 'white';
+  ctx.font = 'bold 14px sans-serif';
+  ctx.fillText('sarko', 5, 85);
+  const px = (x, y) => Array.from(ctx.getImageData(x, y, 1, 1).data).join(',');
+  check('fillRect pixel', px(5, 5) === '255,0,0,255', px(5, 5));
+  check('translated path pixel', px(120, 20) === '0,0,255,255', px(120, 20));
+  const gl = ctx.getImageData(85, 60, 1, 1).data, gr = ctx.getImageData(155, 60, 1, 1).data;
+  check('gradient', gl[0] < 40 && gr[0] > 210, gl[0] + '/' + gr[0]);
+  check('stroke arc', px(60, 45).startsWith('0,255,0'), px(60, 45));
+  check('measureText', ctx.measureText('sarko').width > 20 && ctx.measureText('sarko').width < 80, ctx.measureText('sarko').width);
+  const img = ctx.getImageData(0, 0, 4, 4);
+  for (let i = 0; i < img.data.length; i += 4) { img.data[i] = 0; img.data[i + 1] = 128; img.data[i + 2] = 0; img.data[i + 3] = 255; }
+  ctx.putImageData(img, 150, 0);
+  check('putImageData', px(151, 1) === '0,128,0,255', px(151, 1));
+  check('toDataURL', c.toDataURL().startsWith('data:image/png;base64,iVBOR'));
+  const p = new Path2D('M10 10 h20 v20 h-20 Z');
+  ctx.fillStyle = 'yellow';
+  ctx.fill(p);
+  check('Path2D svg', px(20, 20) === '255,255,0,255', px(20, 20));
+  ctx.clearRect(0, 80, 2, 2);
+  check('clearRect', px(0, 81) === '0,0,0,0', px(0, 81));
+});
+
+step('indexedDB', async () => {
+  const req = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  const open = indexedDB.open('testdb', 1);
+  open.onupgradeneeded = () => {
+    const db = open.result;
+    const s = db.createObjectStore('items', { keyPath: 'id', autoIncrement: true });
+    s.createIndex('by_name', 'name');
+    db.createObjectStore('kv');
+  };
+  const db = await req(open);
+  check('idb open', db.objectStoreNames.contains('items') && db.version === 1);
+  const tx = db.transaction(['items', 'kv'], 'readwrite');
+  const items = tx.objectStore('items');
+  items.put({ name: 'b', when: new Date(5) });
+  items.put({ name: 'a', bytes: new Uint8Array([1, 2, 3]) });
+  tx.objectStore('kv').put('value-1', 'key-1');
+  await new Promise((res) => (tx.oncomplete = res));
+  const t2 = db.transaction('items');
+  const all = await req(t2.objectStore('items').getAll());
+  check('idb getAll + autoIncrement', all.length === 2 && all[0].id === 1 && all[1].id === 2, JSON.stringify(all));
+  check('idb clone types', all[0].when instanceof Date && all[0].when.getTime() === 5 && all[1].bytes[2] === 3);
+  const byName = await req(t2.objectStore('items').index('by_name').get('a'));
+  check('idb index', byName && byName.id === 2);
+  const keys = [];
+  await new Promise((res) => {
+    const c = db.transaction('items').objectStore('items').openCursor(null, 'prev');
+    c.onsuccess = () => { const cur = c.result; if (cur) { keys.push(cur.key); cur.continue(); } else res(); };
+  });
+  check('idb cursor prev', keys.join() === '2,1', keys.join());
+  const kv = await req(db.transaction('kv').objectStore('kv').get('key-1'));
+  check('idb out-of-line key', kv === 'value-1');
+  const range = await req(db.transaction('items').objectStore('items').count(IDBKeyRange.lowerBound(2)));
+  check('idb key range', range === 1);
+  // idb-keyval style: store created on first open, then get/set through promises.
+  const o2 = indexedDB.open('keyval-store');
+  o2.onupgradeneeded = () => o2.result.createObjectStore('keyval');
+  const db2 = await req(o2);
+  const tx3 = db2.transaction('keyval', 'readwrite');
+  tx3.objectStore('keyval').put({ deep: [1, { x: 2 }] }, 'k');
+  await new Promise((res) => (tx3.oncomplete = res));
+  const v = await req(db2.transaction('keyval', 'readonly').objectStore('keyval').get('k'));
+  check('idb-keyval pattern', v && v.deep[1].x === 2);
+});
+
+step('worker', async () => {
+  const src = 'onmessage = (e) => { setTimeout(() => postMessage({ echo: e.data.n * 2, date: new Date(7) }), 5); };';
+  const w = new Worker(URL.createObjectURL(new Blob([src])));
+  const got = await new Promise((res) => { w.onmessage = (e) => res(e.data); w.onerror = (e) => res({ err: e.message }); w.postMessage({ n: 21 }); setTimeout(() => res(null), 3000); });
+  check('worker echo via timer', got && got.echo === 42 && got.date instanceof Date, JSON.stringify(got));
+  const w2 = new Worker('/worker.js');
+  const got2 = await new Promise((res) => { w2.onmessage = (e) => res(e.data); w2.postMessage('ping'); setTimeout(() => res(null), 3000); });
+  check('worker from URL + fetch', got2 === 'pong:hello-from-server', String(got2));
+  w.terminate();
+});
+
+step('websocket', async () => {
+  const ws = new WebSocket('ws://' + location.host + '/ws');
+  ws.binaryType = 'arraybuffer';
+  const msgs = [];
+  const closed = new Promise((res) => (ws.onclose = res));
+  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error('ws error')); setTimeout(() => rej(new Error('ws timeout')), 3000); });
+  check('ws open', ws.readyState === 1);
+  const got = new Promise((res) => { ws.onmessage = (e) => { msgs.push(e.data); if (msgs.length === 2) res(); }; });
+  ws.send('hello');
+  ws.send(new Uint8Array([0, 200, 255]));
+  await Promise.race([got, new Promise((r) => setTimeout(r, 3000))]);
+  check('ws text echo', msgs[0] === 'hello', String(msgs[0]));
+  check('ws binary echo', msgs[1] instanceof ArrayBuffer && new Uint8Array(msgs[1])[1] === 200);
+  ws.close(4000, 'bye');
+  const ev = await Promise.race([closed, new Promise((r) => setTimeout(() => r(null), 3000))]);
+  check('ws close code', ev && ev.code === 4000 && ev.wasClean, ev && ev.code);
+  window.__ws = new WebSocket('ws://' + location.host + '/ws');
+  await new Promise((res) => { window.__ws.onopen = res; setTimeout(res, 2000); });
+});
+
+step('eventsource', async () => {
+  const es = new EventSource('/sse');
+  const evs = [];
+  await new Promise((res) => {
+    es.onmessage = (e) => { evs.push(e.data); };
+    es.addEventListener('done', (e) => { evs.push('done:' + e.data + ':' + e.lastEventId); res(); });
+    setTimeout(res, 4000);
+  });
+  es.close();
+  check('sse events', evs.join('|') === 'one|two\nlines|done:3:7', JSON.stringify(evs));
+});
+
+step('iframe', async () => {
+  const f = document.createElement('iframe');
+  f.src = '/frame.html';
+  document.body.appendChild(f);
+  check('iframe element', f.tagName === 'IFRAME');
+});
+
+(async () => {
+  for (const [name, fn] of steps) {
+    try { await fn(); } catch (e) { check(name + ' threw', false, String(e && e.message || e)); }
+  }
+  document.getElementById('results').textContent = out.join('\n');
+  document.title = 'WEB DONE ' + passed + '/' + total;
+})();
+</script>
+</body></html>

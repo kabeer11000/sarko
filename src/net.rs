@@ -264,6 +264,40 @@ fn send(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(String, Stri
 }
 
 // ---------------------------------------------------------------------------------------
+// Streaming requests and handshakes for long-lived connections (web stream:
+// EventSource, WebSocket in blitz-arena/src/web/socket.rs). Same agent, proxy and cookie
+// jar as fetches; no interceptor (the embedder sees no request events for these).
+
+/// GET `url` and hand back (final URL, status, content type, body reader) without buffering
+/// the body. Redirects are not followed (an error status is returned); cookies are stored.
+/// ponytail: the agent's 30 s global timeout also ends streams; callers reconnect.
+pub fn open_stream(url: &str, headers: &[(String, String)]) -> Result<(u16, String, Box<dyn std::io::Read + Send>), String> {
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        return Err(format!("unsupported URL scheme: {url}"));
+    }
+    let resp = send(url, "GET", None, headers)?;
+    if let Ok(u) = url::Url::parse(url) {
+        let set: Vec<String> = resp.headers().get_all("set-cookie").iter().filter_map(|v| v.to_str().ok().map(String::from)).collect();
+        store_cookies(&u, &set);
+    }
+    let status = resp.status().as_u16();
+    let ct = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    Ok((status, ct, Box::new(resp.into_body().into_reader())))
+}
+
+/// The Cookie header value the jar would send to `url` (for hand-made requests).
+pub fn cookie_header_for(url: &str) -> Option<String> {
+    url::Url::parse(url).ok().and_then(|u| cookie_header(&u))
+}
+
+/// Store Set-Cookie header values received from `url` outside a fetch.
+pub fn store_set_cookies(url: &str, lines: &[String]) {
+    if let Ok(u) = url::Url::parse(url) {
+        store_cookies(&u, lines);
+    }
+}
+
+// ---------------------------------------------------------------------------------------
 // Cookies: one jar per process (= per sarko-host profile). RFC 6265 subset: domain/host-only,
 // path prefix, Secure, Expires/Max-Age. The host persists the non-session ones.
 // ponytail: no SameSite, no public-suffix list, no document.cookie; add with a real login test.
@@ -543,10 +577,23 @@ impl Fetcher {
             let res = match ic.before(&mut info) {
                 Verdict::Allow => fetch_hooked(&info.url, &info.method, body, &info.headers, Some((&*ic, &info))),
                 Verdict::Block(why) => Err(why),
-                Verdict::Respond(r) => r,
+                Verdict::Respond(r) => r.map(|mut r| {
+                    if r.url.is_empty() {
+                        r.url = info.url.clone();
+                    }
+                    r
+                }),
             };
             if matches!(&res, Err(e) if e == DOWNLOADED) {
                 return;
+            }
+            // Responses not streamed from HTTP (file:, data:, custom protocols) can be downloads too.
+            if let (Ok(r), "document" | "download") = (&res, info.kind) {
+                let head = Head { url: if r.url.is_empty() { info.url.clone() } else { r.url.clone() }, status: r.status, content_type: r.content_type.clone(), disposition: None, length: Some(r.body.len() as u64) };
+                if !info.url.starts_with("http") && ic.is_download(&info, &head) {
+                    ic.download(&info, head, &mut r.body.as_slice());
+                    return;
+                }
             }
             ic.after(&info, &res);
             let _ = tx.send((tab, req, res));

@@ -84,6 +84,10 @@ impl JsState {
     pub fn has_ctx(&self) -> bool {
         self.ctx != 0
     }
+    /// (scripts run, scripts known, fetches in flight, import() pending) for diagnostics.
+    pub fn progress(&self) -> (usize, usize, usize, usize) {
+        (self.next_script, self.scripts.len(), self.fetches.len(), self.imports.len())
+    }
     /// Scripts still to run or fetches in flight: the tab must not hibernate yet.
     pub fn busy(&self) -> bool {
         self.next_script < self.scripts.len() || !self.fetches.is_empty() || !self.imports.is_empty()
@@ -122,6 +126,10 @@ pub fn install_host() {
 }
 
 fn log(host: *mut c_void, level: i32, msg: &str) {
+    // Embedding hook (src/embed/hooks.rs): console capture + page->host channel. No-op outside sarko-host.
+    if crate::embed::hooks::on_log(host, level, msg) {
+        return;
+    }
     if level >= 2 {
         root(host as *mut Root).js.errors += 1;
     }
@@ -130,7 +138,7 @@ fn log(host: *mut c_void, level: i32, msg: &str) {
     crate::arena::outside(|| eprintln!("[js {tag}] {msg}"));
 }
 
-fn ensure_ctx(p: *mut Root) -> *mut js::Context {
+pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
     let r = root(p);
     if r.js.ctx == 0 {
         install_host();
@@ -142,8 +150,13 @@ fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         root(p).js.ctx = ctx as usize;
         // prelude.js deletes __n; keep a handle for platform.js (which deletes it too).
         js::eval(ctx, "globalThis.__sarko_native = globalThis.__n;", "sarko:boot");
+        crate::web::capture(ctx); // web stream (src/web): native handle for web.js
         js::eval(ctx, include_str!("../../../src/prelude.js"), "sarko:prelude");
         js::eval(ctx, include_str!("platform.js"), "sarko:platform");
+        js::eval(ctx, include_str!("media.js"), "sarko:media");
+        crate::web::install(ctx); // web stream (src/web): storage, canvas, sockets, workers
+        // Embedding hook (src/embed/hooks.rs): IPC bridge + preload, before page scripts. No-op outside sarko-host.
+        crate::embed::hooks::context_created(p, ctx);
     }
     root(p).js.ctx()
 }
@@ -278,6 +291,35 @@ fn script_kind(ty: &str) -> Option<Kind> {
     }
 }
 
+/// Declarative shadow DOM: `<template shadowrootmode>` becomes its parent's shadow root
+/// (innermost first, so nested declarative roots attach before their hosts move).
+fn declarative_shadow(p: *mut Root) {
+    let r = root(p);
+    let (doc, sh) = (&mut *r.doc, &mut r.js.shadow);
+    let ids = doc.query_selector_all("template[shadowrootmode], template[shadowroot]").map(|v| v.to_vec()).unwrap_or_default();
+    // Templates inside other templates' contents are not found by the query; handle those by
+    // walking each processed root again.
+    let mut todo: Vec<NodeId> = ids.into_iter().rev().collect();
+    while let Some(t) = todo.pop() {
+        let Some(host) = doc.get_node(t).and_then(|n| n.parent) else { continue };
+        if sh.roots.contains_key(&host.as_u64()) {
+            continue;
+        }
+        let contents = doc.mutate().template_contents(t);
+        let kids = doc.get_node(contents).map(|n| n.children.to_vec()).unwrap_or_default();
+        detach(doc, t);
+        let rid = sh.attach(doc, host);
+        for &k in &kids {
+            detach(doc, k);
+        }
+        doc.mutate().append_children(rid, &kids);
+        if let Ok(inner) = doc.query_selector_all_in(rid, "template[shadowrootmode], template[shadowroot]") {
+            todo.extend(inner.into_iter().rev());
+        }
+        sh.distribute(doc, host.as_u64());
+    }
+}
+
 /// Build the Script entry for a <script> element (None if it must not run).
 fn script_for(p: *mut Root, id: NodeId) -> Option<Script> {
     let r = root(p);
@@ -322,6 +364,7 @@ fn script_for(p: *mut Root, id: NodeId) -> Option<Script> {
 /// Collect <script> elements after parsing. Classic scripts run in document order, then
 /// module scripts (deferred, as in browsers). Returns URLs to fetch (index, url).
 pub fn collect_scripts(p: *mut Root) -> Vec<(usize, String)> {
+    declarative_shadow(p);
     let ids = root(p).doc.query_selector_all("script").map(|v| v.to_vec()).unwrap_or_default();
     let mut modules = Vec::new();
     for id in ids {
@@ -392,7 +435,9 @@ fn run_classic(p: *mut Root, code: &str, name: &str, node: u64) {
     }
     let cur = if node != 0 { to_js(NodeId::from_u64(node)) } else { -1.0 };
     js::call(ctx, "__sarko_current_script", cur, None);
-    js::eval(ctx, code, name);
+    if !js::eval(ctx, code, name) {
+        log(p as *mut c_void, 1, &format!("(script above failed: {name})"));
+    }
     js::call(ctx, "__sarko_current_script", -1.0, None);
     root(p).js.dirty = true;
 }
@@ -1351,6 +1396,8 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             }
             Ret::Bool(top.and_then(|t| doc.get_node(t)?.element_data()).is_some_and(|e| e.name.local.as_ref() as &str == "#document-fragment"))
         }
+        200..=299 => crate::media::native(p, op, a),
+        300..=399 => crate::web::native(p, op, a),
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }

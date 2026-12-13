@@ -113,8 +113,10 @@ pub enum Call {
         match_case: bool,
         #[serde(default = "yes")]
         forward: bool,
+        /// Start over even if `text` is the current search (otherwise it steps to the next
+        /// or previous match).
         #[serde(default)]
-        find_next: bool,
+        new_session: bool,
     },
     StopFindInPage { view: String },
     GetHtml { view: String },
@@ -352,6 +354,36 @@ pub enum Event {
     Crashed { view: String, reason: String },
     /// A key the view did not use (accelerators such as Ctrl+T belong to the embedder).
     UnhandledKey { view: String, key: u32, ctrl: bool, shift: bool, alt: bool },
+
+    // ---- v2
+    /// level: log, warn or error.
+    ConsoleMessage { view: String, level: String, message: String },
+    /// An uncaught exception (or rejected promise) in page code.
+    PageError { view: String, message: String },
+    /// sarko.ipc.send / invoke from the page (`invoke_id` set: answer with ipc_reply).
+    IpcMessage {
+        view: String,
+        channel: String,
+        args: Vec<Value>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        invoke_id: Option<u64>,
+    },
+    /// Intercepted request: answer with request_decision (allowed after 10 s).
+    Request { id: u64, view: Option<String>, url: String, method: String, resource_type: String, initiator: Option<String> },
+    /// A request for a registered custom scheme: answer with protocol_response.
+    ProtocolRequest { id: u64, view: Option<String>, url: String, method: String },
+    /// The document request failed (network error or blocked); the view shows an error page.
+    LoadFailed { view: String, url: String, error: String },
+    /// Answer with permission_decision.
+    PermissionRequest { view: String, id: u64, permission: String, origin: String },
+    Notification { view: String, title: String, body: String, icon: Option<String>, tag: Option<String> },
+    /// Answer with download_decision (path, or null to cancel; cancelled after 120 s).
+    DownloadStarted { id: u64, view: Option<String>, url: String, filename: String, mime: String, total: Option<u64> },
+    DownloadProgress { id: u64, received: u64, total: Option<u64> },
+    /// state: completed, cancelled or interrupted.
+    DownloadDone { id: u64, state: String, path: Option<String>, error: Option<String> },
+    /// The page kept the host busy this long in one go (script or render).
+    Unresponsive { view: String, ms: f64 },
 }
 
 pub fn read_frame(r: &mut impl Read) -> io::Result<Option<Vec<u8>>> {
@@ -409,4 +441,9 @@ mod tests {
         assert!(matches!(req.call, Call::Shutdown {}));
         let req = parse_request(br#"{"id":8,"method":"get_state","params":null}"#).unwrap();
         assert!(matches!(req.call, Call::GetState { view: None }));
-        let req = parse_request(br#"{"id":9,"method":"create_view","para
+        let req = parse_request(br#"{"id":9,"method":"create_view","params":{"url":"about:blank","parent_hwnd":1,"rect":{"x":0,"y":0,"width":10,"height":10}}}"#).unwrap();
+        assert!(matches!(req.call, Call::CreateView { visible: true, scale: None, .. }));
+        assert_eq!(parse_request(br#"{"id":3,"method":"fly"}"#).unwrap_err().0, Some(3));
+        assert!(read_frame(&mut &b""[..]).unwrap().is_none());
+    }
+}

@@ -1,0 +1,291 @@
+//! Web platform breadth: storage (localStorage, IndexedDB, document.cookie), canvas 2D,
+//! WebSocket / EventSource, Web Workers. JS side: web.js (loaded after platform.js) plus
+//! lazily evaluated modules (canvas.js, idb.js, worker.js); native ops 300..=399.
+//!
+//! State split (see tasks/web-apis.md):
+//! - Per-tab state (`WebState`: canvases and their bitmaps, worker contexts, message queues,
+//!   pending worker fetches, EventSource records) lives in the tab arena, reachable through
+//!   arena user word 3, so it hibernates with the page.
+//! - OS resources (sockets, network threads, profile files) live outside arenas. Threads post
+//!   `Event`s into a process queue keyed by (arena slot, epoch); `tick` delivers them inside
+//!   the arena. The epoch is renewed on every revive, so nothing from a previous life of the
+//!   tab (or another process) is ever delivered to it.
+
+mod canvas;
+mod socket;
+mod store;
+mod worker;
+
+use crate::arena;
+use crate::engine::{App, Root};
+use crate::js::{self, Arg, Ret};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+
+/// Arena user word holding `*mut WebState` (0: atoms, 1: id counters).
+const WORD: usize = 3;
+
+/// Native op table: the single source of truth, handed to web.js as `OP`.
+pub const OPS: &[(&str, i32)] = &[
+    ("lsGet", 300),
+    ("lsSet", 301),
+    ("lsRemove", 302),
+    ("lsClear", 303),
+    ("lsKeys", 304),
+    ("cookieGet", 305),
+    ("cookieSet", 306),
+    ("idbLoad", 307),
+    ("idbSave", 308),
+    ("idbNames", 309),
+    ("module", 310),
+    ("canvasCmds", 320),
+    ("canvasRead", 321),
+    ("canvasPut", 322),
+    ("canvasUrl", 323),
+    ("measureText", 324),
+    ("canvasReset", 325),
+    ("pointInPath", 326),
+    ("wsOpen", 330),
+    ("wsSend", 331),
+    ("wsClose", 332),
+    ("sseOpen", 333),
+    ("sseClose", 334),
+    ("workerNew", 340),
+    ("workerPost", 341),
+    ("workerEnd", 342),
+    ("workerUp", 343),
+    ("workerImport", 344),
+    ("workerTimer", 345),
+    ("workerFetch", 346),
+];
+
+fn op(name: &str) -> i32 {
+    OPS.iter().find(|(n, _)| *n == name).map_or(-1, |(_, v)| *v)
+}
+
+/// A message from a network thread for one tab.
+pub(crate) struct Event {
+    key: (usize, u64),
+    /// Socket / stream / fetch id the event belongs to.
+    id: u32,
+    /// "ws:open", "ws:msg", "ws:bin", "ws:close", "ws:error", "sse:...", "fetch".
+    kind: &'static str,
+    data: String,
+}
+
+static EVENTS: Mutex<Vec<Event>> = Mutex::new(Vec::new());
+static EPOCH: AtomicU64 = AtomicU64::new(1);
+/// Ids of sockets/streams/fetches; only compared together with the epoch-carrying key.
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
+/// Called on network threads (system heap).
+pub(crate) fn post(key: (usize, u64), id: u32, kind: &'static str, data: String) {
+    if let Ok(mut q) = EVENTS.lock() {
+        q.push(Event { key, id, kind, data });
+    }
+}
+
+pub(crate) fn next_id() -> u32 {
+    NEXT_ID.fetch_add(1, Ordering::Relaxed) as u32
+}
+
+/// Per-tab state, allocated in the tab arena.
+pub struct WebState {
+    slot: usize,
+    epoch: u64,
+    pub(crate) canvases: HashMap<u64, canvas::Canvas>,
+    pub(crate) text: Option<canvas::Text>,
+    pub(crate) workers: Vec<worker::Worker>,
+    /// Messages from workers to the page: (worker id, serialized data).
+    pub(crate) up: Vec<(u32, String)>,
+    pub(crate) fetches: Vec<worker::Fetch>,
+    pub(crate) sockets: Vec<u32>,
+    pub(crate) streams: Vec<socket::Stream>,
+}
+
+impl WebState {
+    pub(crate) fn key(&self) -> (usize, u64) {
+        (self.slot, self.epoch)
+    }
+}
+
+fn root<'a>(p: *mut Root) -> &'a mut Root {
+    // SAFETY: p is the live root of the arena we are running in (engine contract).
+    unsafe { &mut *p }
+}
+
+/// The tab's web state if it ever used a web API.
+pub(crate) fn peek<'a>(p: *mut Root) -> Option<&'a mut WebState> {
+    let slot = arena::slot_of(p as usize)?;
+    let cell = *arena::user_word(slot, WORD);
+    // SAFETY: the word is zero in a fresh arena and only ever set to a WebState allocated in
+    // this arena by `state`; it is saved and revived with the arena.
+    (cell != 0).then(|| unsafe { &mut *(cell as *mut WebState) })
+}
+
+/// The tab's web state, created on first use (inside the tab arena).
+pub(crate) fn state<'a>(p: *mut Root) -> &'a mut WebState {
+    if let Some(s) = peek(p) {
+        return s;
+    }
+    let slot = arena::slot_of(p as usize).expect("roots live in arenas");
+    let s = arena::with_slot(slot, || {
+        Box::into_raw(Box::new(WebState {
+            slot,
+            epoch: EPOCH.fetch_add(1, Ordering::Relaxed),
+            canvases: HashMap::new(),
+            text: None,
+            workers: Vec::new(),
+            up: Vec::new(),
+            fetches: Vec::new(),
+            sockets: Vec::new(),
+            streams: Vec::new(),
+        }))
+    });
+    *arena::user_word(slot, WORD) = s as usize;
+    // SAFETY: just allocated, lives as long as the arena.
+    unsafe { &mut *s }
+}
+
+/// The page's document URL.
+pub(crate) fn page_url(p: *mut Root) -> String {
+    root(p).doc.url().to_string()
+}
+
+pub(crate) fn resolve(p: *mut Root, url: &str) -> String {
+    root(p).doc.url().join(url).map(|u| u.to_string()).unwrap_or_else(|_| url.to_string())
+}
+
+/// Deliver `kind\npayload` to the page's `__sarko_web(id, s)`.
+pub(crate) fn to_page(p: *mut Root, id: u32, kind: &str, payload: &str) {
+    let r = root(p);
+    if r.js.has_ctx() {
+        let s = format!("{kind}\n{payload}");
+        js::call(r.js.ctx as *mut js::Context, "__sarko_web", id as f64, Some(&s));
+        r.js.dirty = true;
+    }
+}
+
+/// Bytes as a JS "binary string" (one char per byte).
+pub(crate) fn latin1(b: &[u8]) -> String {
+    b.iter().map(|&c| c as char).collect()
+}
+
+pub(crate) fn unlatin1(s: &str) -> Vec<u8> {
+    s.chars().map(|c| c as u32 as u8).collect()
+}
+
+// ---------------------------------------------------------------------------------------
+// Hooks (engine.rs / jsdom.rs call sites are listed in tasks/web-apis.md).
+
+/// jsdom::ensure_ctx, right after the boot line: keep the native dispatcher for web.js
+/// (prelude.js and platform.js delete theirs).
+pub fn capture(ctx: *mut js::Context) {
+    js::eval(ctx, "globalThis.__sarko_web_native = globalThis.__n;", "sarko:web-boot");
+}
+
+/// jsdom::ensure_ctx, after platform.js.
+pub fn install(ctx: *mut js::Context) {
+    let ops: Vec<String> = OPS.iter().map(|(n, v)| format!("{n}:{v}")).collect();
+    let src = format!(
+        "(function (N, OP, C) {{\n{}\n}})(globalThis.__sarko_web_native, {{{}}}, (function () {{ {} }})());\ndelete globalThis.__sarko_web_native;",
+        include_str!("../web.js"),
+        ops.join(","),
+        include_str!("clone.js")
+    );
+    js::eval(ctx, &src, "sarko:web");
+}
+
+/// App::tick_js, once per loop iteration before the tabs run: profile files, cookie jar.
+pub fn frame(app: &App) {
+    store::frame(&app.dir);
+    canvas::set_files(&app.files);
+}
+
+/// App::save_session: write pending storage and cookies now.
+pub fn flush_profile() {
+    store::flush();
+}
+
+/// App::tick_js, per live tab inside its arena: network events, worker messages and
+/// timers, canvas rasterization.
+pub fn tick(p: *mut Root) {
+    let Some(s) = peek(p) else { return };
+    let key = s.key();
+    let mine: Vec<Event> = arena::outside(|| {
+        let Ok(mut q) = EVENTS.lock() else { return Vec::new() };
+        if !q.iter().any(|e| e.key == key) {
+            return Vec::new();
+        }
+        let (mine, rest): (Vec<Event>, Vec<Event>) = q.drain(..).partition(|e| e.key == key);
+        *q = rest;
+        mine
+    });
+    for e in mine {
+        if e.kind == "fetch" {
+            worker::fetch_done(p, e.id, &e.data);
+        } else {
+            to_page(p, e.id, e.kind, &e.data);
+        }
+    }
+    worker::tick(p);
+    if canvas::raster_dirty(p) {
+        root(p).js.dirty = true;
+    }
+}
+
+/// App::sleep, before hibernating: finish canvas rasters, close sockets with 1001 (close
+/// events fire now), stop EventSource threads (restarted on revive).
+pub fn on_freeze(p: *mut Root) {
+    let Some(_) = peek(p) else { return };
+    canvas::raster_dirty(p);
+    socket::freeze(p);
+}
+
+/// App::wake, after revive (possibly in another process).
+pub fn on_revive(p: *mut Root) {
+    let Some(s) = peek(p) else { return };
+    let old = s.key();
+    arena::outside(|| {
+        if let Ok(mut q) = EVENTS.lock() {
+            q.retain(|e| e.key != old);
+        }
+    });
+    s.epoch = EPOCH.fetch_add(1, Ordering::Relaxed);
+    worker::revive(p);
+    socket::revive(p);
+}
+
+/// Sec-WebSocket-Accept for a handshake key (used by the test servers in tests/web).
+pub fn ws_accept_key(key: &str) -> String {
+    socket::accept_key(key)
+}
+
+/// jsdom::native for ops 300..=399. Runs inside the tab arena.
+pub fn native(p: *mut Root, op_: i32, a: &[Arg]) -> Ret {
+    let none = Arg::None;
+    let arg = |i: usize| a.get(i).unwrap_or(&none);
+    match op_ {
+        300..=309 => store::native(p, op_, a),
+        310 => match arg(0).str() {
+            "canvas" => Ret::Str(include_str!("canvas.js").into()),
+            "idb" => Ret::Str(include_str!("idb.js").into()),
+            _ => Ret::Null,
+        },
+        320..=329 => canvas::native(p, op_, a),
+        330..=339 => socket::native(p, op_, a),
+        340..=349 => worker::native(p, op_, a),
+        _ => Ret::Throw(format!("unknown web op {op_}")),
+    }
+}
+
+#[test]
+fn ops_unique() {
+    let mut v: Vec<i32> = OPS.iter().map(|o| o.1).collect();
+    v.sort();
+    v.dedup();
+    assert_eq!(v.len(), OPS.len());
+    assert!(v.iter().all(|o| (300..400).contains(o)));
+    assert_eq!(op("module"), 310);
+}

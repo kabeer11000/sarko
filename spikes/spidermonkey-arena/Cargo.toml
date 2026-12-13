@@ -16,3 +16,7 @@ opt-level = 2
 debug = false
 [profile.release]
 debug = false
+
+# S3.2c: needs the SpiderMonkey built from ../mozjs-sys (fromsource/), linked via MOZJS_ARCHIVE.
+[features]
+patched = []

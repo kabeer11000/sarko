@@ -203,7 +203,12 @@
       delete(k) { this.p = this.p.filter((x) => x[0] !== k); }
       forEach(fn) { this.p.forEach(([k, v]) => fn(v, k, this)); }
       toString() { return this.p.map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&'); }
-      [Symbol.iterator]() { return this.p[Symbol.iterator](); }
+      [Symbol.iterator]() { return this.p.map((x) => x.slice())[Symbol.iterator](); }
+      entries() { return this[Symbol.iterator](); }
+      keys() { return this.p.map((x) => x[0])[Symbol.iterator](); }
+      values() { return this.p.map((x) => x[1])[Symbol.iterator](); }
+      sort() { this.p.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)); }
+      get size() { return this.p.length; }
     };
   }
   if (!globalThis.URL) {
@@ -321,6 +326,11 @@
   }
   Object.setPrototypeOf(Text.prototype, CharacterData.prototype);
   class Comment extends CharacterData { get nodeName() { return '#comment'; } }
+  class CDATASection extends Text {}
+  class ProcessingInstruction extends CharacterData {}
+  class DocumentType extends Node {}
+  class Attr extends Node {}
+  Object.assign(globalThis, { CDATASection, ProcessingInstruction, DocumentType, Attr });
 
   class DocumentFragment extends Node {
     get nodeType() { return 11; }
@@ -458,8 +468,8 @@
   D.path = (id) => N(49, id);
 
   // Upgrade (and if connected, connect) every custom element in a subtree.
-  function react(rootId, connected) {
-    if (!registry.size) return;
+  function react(rootId, connected, force) {
+    if (!registry.size || (!force && N(50, rootId))) return;
     for (const id of N(41, rootId, 0)) {
       let el = wrappers.get(id);
       if (!el) { autoUpgrade = false; try { el = wrap(id); } finally { autoUpgrade = true; } }
@@ -501,7 +511,7 @@
   NP.cloneNode = function (deep) {
     if (this.nodeType === 9) return this;
     const c = wrap(N(43, this.__id, deep ? 1 : 0));
-    if (c) react(c.__id, false);
+    if (c) react(c.__id, false, true);
     return c;
   };
   void origClone;
@@ -565,7 +575,7 @@
       if (registry.has(name)) return Promise.resolve(registry.get(name));
       return new Promise((res) => { const l = waiting.get(name) || []; l.push(res); waiting.set(name, l); });
     },
-    upgrade(root) { if (root) react(root.__id, false); },
+    upgrade(root) { if (root) react(root.__id, false, true); },
   };
   globalThis.CustomElementRegistry = function CustomElementRegistry() {};
 
@@ -587,6 +597,31 @@
     getBoundingClientRect: () => ({ x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 }), getClientRects: () => [],
     createContextualFragment(html) { const t = document.createElement('template'); t.innerHTML = html; return t.content; },
   });
+
+  // Inert documents (DOMImplementation): nodes live under a '#document-fragment' root, which
+  // makes them inert (op 50), so custom elements in them are not upgraded.
+  const noUpgrade = (f) => (...a) => { autoUpgrade = false; try { return f(...a); } finally { autoUpgrade = true; } };
+  function inertDocument(title) {
+    const root = document.createElement('#document-fragment');
+    const html = document.createElement('html'), head = document.createElement('head'), body = document.createElement('body');
+    root.appendChild(html);
+    html.appendChild(head);
+    html.appendChild(body);
+    const q = (f) => (...a) => root[f](...a);
+    return { nodeType: 9, nodeName: '#document', documentElement: html, head, body, title: title || '', defaultView: null, readyState: 'complete',
+      createElement: noUpgrade(document.createElement), createElementNS: noUpgrade(document.createElementNS), createTextNode: document.createTextNode, createComment: document.createComment,
+      createDocumentFragment: document.createDocumentFragment, importNode: noUpgrade((n, d) => wrap(N(43, n.__id, d ? 1 : 0))), adoptNode: document.adoptNode,
+      createTreeWalker: document.createTreeWalker, createRange: document.createRange, querySelector: q('querySelector'), querySelectorAll: q('querySelectorAll'),
+      getElementById: (id) => root.querySelector('#' + CSS.escape(String(id))), getElementsByTagName: q('getElementsByTagName'), addEventListener() {}, removeEventListener() {} };
+  }
+  document.implementation = { createHTMLDocument: inertDocument, createDocument: () => inertDocument(''), createDocumentType: () => null, hasFeature: () => true };
+
+  EP.attachInternals = function () {
+    const el = this;
+    return { setFormValue() {}, setValidity() {}, checkValidity: () => true, reportValidity: () => true, states: new Set(), form: null, labels: [], willValidate: false,
+      validity: { valid: true }, validationMessage: '', get shadowRoot() { return el.shadowRoot; } };
+  };
+  globalThis.ElementInternals = globalThis.ElementInternals || function ElementInternals() {};
 
   // --- TreeWalker / NodeIterator ---------------------------------------------------------
   const NodeFilter = { FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3, SHOW_ALL: 0xffffffff, SHOW_ELEMENT: 1, SHOW_ATTRIBUTE: 2, SHOW_TEXT: 4, SHOW_CDATA_SECTION: 8,
@@ -694,7 +729,25 @@
   globalThis.Option = globalThis.Option || function Option(text, value) { const o = document.createElement('option'); o.textContent = text || ''; if (value !== undefined) o.setAttribute('value', value); return o; };
   globalThis.Worker = globalThis.Worker || class Worker { constructor() { this.onmessage = null; } postMessage() {} terminate() {} addEventListener() {} };
   globalThis.BroadcastChannel = globalThis.BroadcastChannel || class BroadcastChannel { postMessage() {} close() {} addEventListener() {} };
-  globalThis.AbortController = globalThis.AbortController || class AbortController { constructor() { this.signal = { aborted: false, addEventListener() {}, removeEventListener() {} }; } abort() { this.signal.aborted = true; } };
+  class AbortSignal {
+    constructor() { this.aborted = false; this.reason = undefined; this.onabort = null; this._l = []; }
+    addEventListener(t, f) { if (t === 'abort') this._l.push(f); }
+    removeEventListener(t, f) { this._l = this._l.filter((x) => x !== f); }
+    throwIfAborted() { if (this.aborted) throw this.reason; }
+    _abort(reason) {
+      if (this.aborted) return;
+      this.aborted = true;
+      this.reason = reason === undefined ? new Error('AbortError') : reason;
+      const ev = { type: 'abort', target: this };
+      if (typeof this.onabort === 'function') this.onabort(ev);
+      for (const f of this._l.slice()) { try { typeof f === 'function' ? f.call(this, ev) : f.handleEvent(ev); } catch (e) { console.error(String(e)); } }
+    }
+    static abort(reason) { const s = new AbortSignal(); s._abort(reason); return s; }
+    static timeout(ms) { const s = new AbortSignal(); setTimeout(() => s._abort(new Error('TimeoutError')), ms); return s; }
+    static any(list) { const s = new AbortSignal(); for (const x of list) { if (x.aborted) { s._abort(x.reason); break; } x.addEventListener('abort', () => s._abort(x.reason)); } return s; }
+  }
+  globalThis.AbortSignal = AbortSignal;
+  globalThis.AbortController = class AbortController { constructor() { this.signal = new AbortSignal(); } abort(reason) { this.signal._abort(reason); } };
   globalThis.EventTarget = globalThis.EventTarget || class EventTarget { constructor() { this._l = {}; } addEventListener(t, f) { (this._l[t] = this._l[t] || []).push(f); } removeEventListener(t, f) { this._l[t] = (this._l[t] || []).filter((x) => x !== f); } dispatchEvent(e) { for (const f of this._l[e.type] || []) f.call(this, e); return true; } };
 })();
 
@@ -736,8 +789,10 @@
   perf.navigation = perf.navigation || { type: 0 };
   perf.memory = perf.memory || { usedJSHeapSize: 0, totalJSHeapSize: 0, jsHeapSizeLimit: 0 };
 
+  // Constructable sheets cannot be adopted (no adoptedStyleSheets), so constructing one
+  // throws: callers (GitHub, Lit) then fall back to <style> elements, which do apply.
   class CSSStyleSheet {
-    constructor() { this.cssRules = []; this._text = ''; this.disabled = false; }
+    constructor() { throw new TypeError('constructable stylesheets are not supported'); }
     replaceSync(t) { this._text = String(t); }
     replace(t) { this.replaceSync(t); return Promise.resolve(this); }
     insertRule(r, i) { this.cssRules.splice(i || 0, 0, { cssText: String(r) }); return i || 0; }
@@ -756,4 +811,65 @@
     }
   };
   globalThis.XMLSerializer = globalThis.XMLSerializer || class XMLSerializer { serializeToString(n) { return n.outerHTML || n.textContent || ''; } };
+})();
+
+(function () {
+  // Window/EventTarget shape, Range, reportError, reflected attributes.
+  const ET = globalThis.EventTarget;
+  try { Object.setPrototypeOf(globalThis.Node.prototype, ET.prototype); } catch (e) {}
+  function Window() { throw new TypeError('Illegal constructor'); }
+  Window.prototype = Object.create(ET.prototype, { constructor: { value: Window, writable: true, configurable: true } });
+  for (const k of ['addEventListener', 'removeEventListener', 'dispatchEvent']) Window.prototype[k] = globalThis[k];
+  try { Object.setPrototypeOf(globalThis, Window.prototype); } catch (e) {}
+  globalThis.Window = Window;
+
+  class Range {
+    constructor() { this.collapsed = true; this.startContainer = this.endContainer = this.commonAncestorContainer = document; this.startOffset = this.endOffset = 0; }
+    setStart(n, o) { this.startContainer = n; this.startOffset = o; }
+    setEnd(n, o) { this.endContainer = n; this.endOffset = o; }
+    setStartBefore(n) { this.startContainer = n; } setStartAfter(n) { this.startContainer = n; } setEndBefore(n) { this.endContainer = n; } setEndAfter(n) { this.endContainer = n; }
+    selectNode(n) { this.startContainer = this.endContainer = n; } selectNodeContents(n) { this.selectNode(n); }
+    collapse() {} deleteContents() {} detach() {} cloneRange() { return new Range(); } toString() { return ''; }
+    insertNode(n) { const c = this.startContainer; if (c && c.insertBefore) c.insertBefore(n, c.childNodes[this.startOffset] || null); }
+    surroundContents(n) { this.insertNode(n); }
+    extractContents() { return document.createDocumentFragment(); } cloneContents() { return document.createDocumentFragment(); }
+    getBoundingClientRect() { return { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 }; }
+    getClientRects() { return []; }
+    createContextualFragment(html) { const t = document.createElement('template'); t.innerHTML = html; return t.content; }
+    compareBoundaryPoints() { return 0; }
+  }
+  globalThis.Range = Range;
+  globalThis.StaticRange = Range;
+  document.createRange = () => new Range();
+  globalThis.getSelection = document.getSelection = () => ({ rangeCount: 0, isCollapsed: true, type: 'None', anchorNode: null, focusNode: null, getRangeAt: () => new Range(), removeAllRanges() {}, addRange() {}, collapse() {}, toString: () => '', containsNode: () => false });
+  globalThis.Selection = globalThis.Selection || function Selection() {};
+
+  globalThis.reportError = globalThis.reportError || ((e) => {
+    console.error(e);
+    try { const ev = new Event('error'); ev.error = e; ev.message = String(e && e.message || e); dispatchEvent(ev); } catch (x) {}
+  });
+
+  // Reflected string/boolean attributes.
+  const EP = globalThis.Element.prototype;
+  const str = { type: 'type', name: 'name', placeholder: 'placeholder', alt: 'alt', rel: 'rel', target: 'target', lang: 'lang', dir: 'dir', htmlFor: 'for', action: 'action', method: 'method',
+    content: 'content', charset: 'charset', crossOrigin: 'crossorigin', referrerPolicy: 'referrerpolicy', download: 'download', integrity: 'integrity', media: 'media', role: 'role', slot: 'slot',
+    srcset: 'srcset', sizes: 'sizes', poster: 'poster', autocomplete: 'autocomplete', inputMode: 'inputmode', enterKeyHint: 'enterkeyhint', loading: 'loading', decoding: 'decoding', accept: 'accept',
+    pattern: 'pattern', min: 'min', max: 'max', step: 'step', label: 'label', cite: 'cite', dateTime: 'datetime', nonce: 'nonce', as: 'as', hreflang: 'hreflang', translate: 'translate', draggable: 'draggable', contentEditable: 'contenteditable', accessKey: 'accesskey' };
+  for (const [p, a] of Object.entries(str)) {
+    const d = Object.getOwnPropertyDescriptor(EP, p);
+    if (d && d.set) continue;
+    Object.defineProperty(EP, p, { get() { return d && d.get ? d.get.call(this) : this.getAttribute(a) || ''; }, set(v) { this.setAttribute(a, v); }, configurable: true });
+  }
+  for (const p of ['async', 'defer', 'required', 'readOnly', 'multiple', 'selected', 'autofocus', 'noValidate', 'open', 'controls', 'autoplay', 'loop', 'playsInline', 'inert', 'noModule', 'reversed', 'formNoValidate', 'allowFullscreen', 'isMap', 'indeterminate', 'defaultChecked']) {
+    if (Object.getOwnPropertyDescriptor(EP, p)) continue;
+    const a = p.toLowerCase();
+    Object.defineProperty(EP, p, { get() { return this.hasAttribute(a); }, set(v) { this.toggleAttribute(a, !!v); }, configurable: true });
+  }
+  for (const p of ['tabIndex', 'width', 'height', 'maxLength', 'minLength', 'size', 'rows', 'cols', 'colSpan', 'rowSpan', 'start', 'span']) {
+    if (Object.getOwnPropertyDescriptor(EP, p)) continue;
+    const a = p.toLowerCase();
+    Object.defineProperty(EP, p, { get() { const v = parseInt(this.getAttribute(a), 10); return isNaN(v) ? (a === 'tabindex' ? -1 : 0) : v; }, set(v) { this.setAttribute(a, v); }, configurable: true });
+  }
+  const ro = ['name', 'type'];
+  for (const p of ro) { const d = Object.getOwnPropertyDescriptor(EP, p); if (d && !d.set) Object.defineProperty(EP, p, { get: d.get, set(v) { this.setAttribute(p, v); }, configurable: true }); }
 })();

@@ -277,7 +277,7 @@
     title: { get: () => N(OP.title), set: (v) => N(OP.setTitle, String(v)) },
     readyState: { get: () => readyState },
     location: { get: () => location },
-    cookie: { get: () => '', set: () => {} },
+    cookie: { get: () => '', set: () => {}, configurable: true },
     referrer: { get: () => '' },
     defaultView: { get: () => window },
     visibilityState: { get: () => 'visible' },
@@ -316,7 +316,7 @@
 
   const fmt = (a) => {
     if (typeof a === 'string') return a;
-    if (a instanceof Error) return String(a);
+    if (a instanceof Error) return String(a) + (a.stack ? '\n' + a.stack : '');
     try { return JSON.stringify(a); } catch (e) { return String(a); }
   };
   const mkLog = (lvl) => (...a) => N(OP.log, lvl, a.map(fmt).join(' '));

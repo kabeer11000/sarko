@@ -25,7 +25,8 @@ fn wait_loaded(app: &mut App, secs: u64) {
     while t0.elapsed() < Duration::from_secs(secs) {
         app.pump_network();
         app.tick_js();
-        if app.tabs.iter().all(|t| t.doc_req.is_none() && t.pending == 0) && QUEUE.lock().unwrap().is_empty() {
+        // Also wait for page scripts (fetched outside `pending`) so a tab can hibernate.
+        if app.tabs.iter().all(|t| t.doc_req.is_none() && t.pending == 0 && !t.root().is_some_and(|r| r.js.busy())) && QUEUE.lock().unwrap().is_empty() {
             return;
         }
         std::thread::sleep(Duration::from_millis(20));
@@ -55,6 +56,9 @@ fn selftest_run(app: &mut App, child: bool) {
         let ok = blitz_arena::input::selftest(app);
         std::process::exit(if ok { 0 } else { 1 });
     }
+    if std::env::args().any(|a| a == "--media") {
+        std::process::exit(if blitz_arena::media::selftest::run(app, child) { 0 } else { 1 });
+    }
     let sites = ["https://example.com/", "https://news.ycombinator.com/", "https://en.wikipedia.org/wiki/Hibernation_(computing)"];
     let args: Vec<String> = std::env::args().collect();
     if let Some(i) = args.iter().position(|a| a == "--probe") {
@@ -66,18 +70,44 @@ fn selftest_run(app: &mut App, child: bool) {
             app.tick_js();
             std::thread::sleep(Duration::from_millis(5));
         }
+        if let Ok(code) = std::env::var("PROBE_EVAL") {
+            // Debug hook: run JS in the page after loading (console output goes to stderr).
+            let tab = &app.tabs[0];
+            if let (Some(a), Some(r)) = (tab.arena(), tab.root()) {
+                if r.js.has_ctx() {
+                    let ctx = r.js.ctx as *mut blitz_arena::js::Context;
+                    a.enter(|| blitz_arena::js::eval(ctx, &code, "probe-eval"));
+                }
+            }
+        }
         let mut buf = vec![0u32; app.w * app.h];
         app.content_dirty = true;
         app.render_content(&mut buf);
         let tab = &app.tabs[0];
         let root = tab.root().expect("tab live");
-        let text = root.doc.try_root_element().map(|n| n.text_content()).unwrap_or_default();
+        // Visible-ish text: skip script/style/noscript/template contents.
+        fn vis(doc: &blitz_dom::BaseDocument, n: blitz_dom::NodeId, out: &mut String) {
+            let Some(node) = doc.get_node(n) else { return };
+            if let Some(t) = node.text_data() {
+                out.push_str(&t.content);
+                out.push(' ');
+            }
+            if node.element_data().is_some_and(|e| matches!(e.name.local.as_ref(), "script" | "style" | "noscript" | "template")) {
+                return;
+            }
+            for &c in &node.children {
+                vis(doc, c, out);
+            }
+        }
+        let mut text = String::new();
+        vis(&root.doc, root.doc.root_node().id, &mut text);
         let words = text.split_whitespace().count();
         let scripts = root.js.scripts.len();
         let ink = buf[CHROME_H * app.w..].iter().filter(|&&p| p != 0xffffff).count();
         println!(
-            "probe {url}: title {:?}, {scripts} scripts, js errors {}, text words {words}, ink {ink}, arena {}, js heap {}",
+            "probe {url}: title {:?}, {scripts} scripts {:?}, js errors {}, text words {words}, ink {ink}, arena {}, js heap {}",
             tab.title,
+            root.js.progress(),
             root.js.errors,
             mb(tab.arena().unwrap().used()),
             if root.js.has_ctx() { mb(blitz_arena::js::heap_size(root.js.ctx as *mut _)) } else { "-".into() }

@@ -1,16 +1,29 @@
-# sarko embedding protocol, version 1
+# sarko embedding protocol, version 2
 
 How an embedder (Panes' main process, or any program) drives `sarko-host.exe`.
 Rust types: `spikes/blitz-arena/src/embed/protocol.rs`. JS client:
-`spikes/blitz-arena/embed-js/sarko.mjs` (+ `sarko.d.ts`).
+`spikes/blitz-arena/embed-js/sarko.mjs` (+ `sarko.d.ts`); Electron-shaped facade:
+`embed-js/electron.mjs`.
+
+Compatibility: v2 only adds methods, params, events and view_state fields, with one
+behaviour change: a navigation to something the engine cannot display becomes a download
+(`download_started`) instead of a "Cannot display this file" page. The host announces
+`protocol: 2` in its hello event and accepts `hello {protocol: 1}` or `{protocol: 2}`; a v1
+client gets v1 behaviour (no download flow, `download_url` refused). Note that the v1 JS
+client compared the hello event's protocol for equality, so it refuses a v2 host: update
+the client together with the host.
 
 ## Process and transport
 
-- The embedder spawns `sarko-host.exe [--profile NAME] [--data-dir DIR] [--idle-secs N]`
-  with stdin and stdout as pipes. stderr is free-form logging (inherit or ignore it).
-- One host serves one profile: hash seed, snapshot files and (later) cookies live in the
+- The embedder spawns `sarko-host.exe [--profile NAME] [--data-dir DIR] [--idle-secs N]
+  [--proxy URL]` with stdin and stdout as pipes. stderr is free-form logging.
+- One host serves one profile: hash seed, snapshot files and the cookie jar
+  (`cookies.txt`, persistent cookies only, written every 60 s and at exit) live in the
   profile folder (default `%LOCALAPPDATA%\sarko-host\<profile>`). The folder is locked; a
-  second host on it exits with code 2. Several profiles = several hosts.
+  second host on it exits with code 2. Several profiles = several hosts. A profile is the
+  unit of session state: cookie jar, proxy, default user agent, extra headers, request
+  filter and custom protocols are per host. (A Tor tab = a host with `--proxy
+  socks5h://127.0.0.1:9050`.)
 - One host holds many views. View ids are opaque strings (`"v1"`); do not parse them (a later
   version may run one process per view behind the same ids).
 - Framing, both directions: `u32` little-endian byte length, then that many bytes of UTF-8
@@ -42,12 +55,16 @@ Ordering: events caused by a request (for example `view_state` after `navigate`,
 `revived` after `set_visible`) are written before that request's response. So after awaiting
 a response, the embedder's copy of the view state is current.
 
+Responses may come out of request order: `execute_javascript` of code that returns a
+promise is answered when the promise settles (other requests are served meanwhile). Match
+responses by `id`.
+
 ## Handshake
 
 1. The host's first frame is the `hello` event:
-   `{"event":"hello","protocol":1,"version":"0.0.0","pid":1234,"profile":"default"}`.
-2. The embedder's first request must be `hello {"protocol": 1}`. The host answers
-   `{"protocol":1,"profile":"default"}`, or an error if it does not speak that version.
+   `{"event":"hello","protocol":2,"version":"0.0.0","pid":1234,"profile":"default"}`.
+2. The embedder's first request must be `hello {"protocol": 2}` (or 1). The host answers
+   `{"protocol":2,"profile":"default"}`, or an error if it does not speak that version.
    Every other request before a successful `hello` is refused.
 
 Versioning: `protocol` is bumped on incompatible changes. Additive changes (new methods,
@@ -72,7 +89,7 @@ tasks/embed.md).
 | method | params | result |
 |---|---|---|
 | `hello` | `protocol` | `{protocol, profile}` |
-| `create_view` | `url`, `parent_hwnd` (number), `rect`, `scale?` (1), `visible?` (true), `profile?` | `{view}` |
+| `create_view` | `url`, `parent_hwnd` (number), `rect`, `scale?` (1), `visible?` (true), `profile?`, v2: `preload?`, `trusted?` (false), `user_agent?` | `{view}` |
 | `navigate` | `view`, `url` | `{}` |
 | `go_back` / `go_forward` | `view` | `{}`; error if there is no such history entry |
 | `reload` | `view` | `{}` |
@@ -109,10 +126,105 @@ host for that profile).
 ViewState:
 
     {view, url, title, loading, can_go_back, can_go_forward,
-     hibernated, crashed, visible, arena_bytes}
+     hibernated, crashed, visible, arena_bytes,
+     progress, zoom, favicon, theme_color, audible, muted, hibernation}      (v2 fields)
 
 `loading` is true while the document or any of its sub-resources is in flight.
 `arena_bytes` is the live arena size (0 while hibernated: it costs no RAM then).
+`progress` 0.1 while the document loads, then up to 1 as sub-resources finish (steps of
+0.05). `favicon` is the first `<link rel~=icon>` (else `/favicon.ico` for http(s) pages),
+`theme_color` the `<meta name=theme-color>` content; both null until known. `audible` is a
+placeholder (always false: no audio yet). `hibernation` is `auto` or `never`.
+
+## v2 requests
+
+Page control (a hibernated view is revived first):
+
+| method | params | result |
+|---|---|---|
+| `execute_javascript` | `view`, `code`, `await_promise?` (true) | `{value}`: JSON of the completion value (functions/undefined -> null); a thrown error is an error response with the message and stack. A promise is awaited: the response comes when it settles, or an error if the page navigates away first. |
+| `insert_css` | `view`, `css` | `{key}`; a `<style>` in the current document (gone after navigation, as in Electron) |
+| `remove_css` | `view`, `key` | `{removed}` |
+| `set_zoom` / `get_zoom` | `view`, `factor` (0.25..5) | `{factor}`; CSS px = device px / (scale * zoom) |
+| `set_user_agent` | `view?`, `user_agent` ("" = default) | `{}`; without `view` the profile default. New requests at once, `navigator.userAgent` from the next document. |
+| `set_extra_headers` | `view?`, `headers` (object) | `{}`; added to every http(s) request of the view (profile without `view`) |
+| `find_in_page` | `view`, `text`, `match_case?`, `forward?` (true), `new_session?` | `{matches, active_match_ordinal}`. Matches are highlighted (wrapped in `<mark>`), the active one in orange and scrolled into view. The same text again steps forward/back. |
+| `stop_find_in_page` | `view` | `{}` (highlights removed) |
+| `get_html` / `get_text` | `view` | `{html}` (root element outer HTML) / `{text}` (body text content) |
+| `query_selector` | `view`, `selector`, `all?` | `{elements: [{tag, id, text, x, y, width, height}], scroll_y}`; rects in CSS px relative to the viewport (`y + scroll_y` = document y). Invalid selector = error. |
+| `scroll_to` | `view`, `y?` (CSS px) or `selector?` | `{scroll_y}` |
+| `check_before_unload` | `view` | `{prevented}`: runs the page's `beforeunload` listeners; call before closing a tab |
+
+Preload and IPC:
+
+| method | params | result |
+|---|---|---|
+| `set_preload` | `view`, `preload?` (source or null), `trusted?` | `{}`; applies from the next document |
+| `ipc_send` | `view`, `channel`, `args` (array) | `{}`; calls the page's `sarko.ipc.on(channel)` listeners with `(event, ...args)`. Queued while the view is hibernated, delivered on revive. |
+| `ipc_reply` | `view`, `invoke_id`, `ok?` (true), `value?`, `error?` | `{}`; settles the page's `sarko.ipc.invoke` promise |
+| `permission_decision` | `view`, `id`, `granted`, `data?` | `{}`; answers `permission_request` (`data` = `{latitude, longitude, accuracy?}` for geolocation) |
+
+Network (per profile):
+
+| method | params | result |
+|---|---|---|
+| `set_request_filter` | `rules?` (array of Adblock Plus lines), `intercept?`, `intercept_types?` | `{rules}` (rules understood). Rules are decided in the host on the request thread, no round trip: `\|\|host^` (indexed), `\|` anchors, `*`, `^`, `@@` exceptions, options `$script,image,stylesheet,font,xmlhttprequest,document,other`, `~type`, `third-party`. Rules with other options (`domain=` ...) and cosmetic rules are skipped. With `intercept`, every request no rule decided (of `intercept_types`, all if empty) is sent as a `request` event and waits for `request_decision` (allowed after 10 s). `{}` clears everything. |
+| `request_decision` | `id`, `action` (`allow` / `block` / `redirect`), `url?`, `headers?` | `{}` |
+| `register_protocol` / `unregister_protocol` | `scheme` | `{}`; requests for `scheme:` go to the embedder as `protocol_request`. Custom schemes count as local origins (preload + IPC allowed). |
+| `protocol_response` | `id`, `status?` (200), `mime?`, one of `body` (text) / `body_base64` / `path` (file), or `error` | `{}`; unanswered requests fail after 30 s |
+| `set_proxy` | `proxy` (`socks5h://...`, `socks5://`, `socks4://`, `http://...`, null = direct) | `{proxy}`; error for an unsupported proxy URL |
+| `get_cookies` | `url?` | `{cookies: [{name, value, domain, host_only, path, secure, http_only, expires}]}` (cookies that apply to `url`; all without) |
+| `set_cookie` | `url`, `cookie` (a Set-Cookie header value) | `{}` |
+| `remove_cookies` | `url?`, `name?` | `{removed}`; no params = clear the jar |
+
+Lifecycle:
+
+| method | params | result |
+|---|---|---|
+| `download_decision` | `id`, `path` (null cancels) | `{}`; answers `download_started` (cancelled after 120 s without an answer) |
+| `download_url` | `view?`, `url` | `{}`; starts a download (events follow) |
+| `cancel_download` | `id` | `{cancelled}` |
+| `get_memory` | `view?` | `{views: [{view, arena_bytes, js_heap_bytes, hibernated}], process: {working_set_bytes, private_bytes}}` |
+| `set_hibernation` | `view`, `policy` (`auto` / `never` / `now`), `idle_secs?` | `{}` (`now`: `{ms, bytes}`); `never` pins the view, `idle_secs` overrides `--idle-secs` for it |
+| `set_audio_muted` | `view`, `muted` | `{}` (placeholder state, reported in view_state) |
+
+## v2 events
+
+| event | fields | when |
+|---|---|---|
+| `console_message` | `view, level (log/warn/error), message` | page console output |
+| `page_error` | `view, message` | an uncaught exception in a page script |
+| `ipc_message` | `view, channel, args, invoke_id?` | `sarko.ipc.send` / `invoke` (answer invokes with `ipc_reply`) |
+| `request` | `id, view, url, method, resource_type, initiator` | interception on: answer with `request_decision`. `resource_type`: document, script, stylesheet, image, font, xhr, download, other. `initiator` = the requesting page's URL (null for navigations). |
+| `protocol_request` | `id, view, url, method` | a registered custom scheme was requested |
+| `load_failed` | `view, url, error` | the document request failed (network error, blocked: error contains `ERR_BLOCKED_BY_CLIENT`); the view shows an error page |
+| `permission_request` | `view, id, permission, origin` | the page asked for `notifications`, `geolocation`, `camera` or `microphone` |
+| `notification` | `view, title, body, icon, tag` | `new Notification()` after permission was granted |
+| `navigation_requested` | (v1) | also for `window.open(url)` (`new_window` when features are given) |
+| `download_started` | `id, view, url, filename, mime, total` | a navigation answered with `Content-Disposition: attachment` or a type the engine cannot show, or `download_url`. The view keeps its current page. |
+| `download_progress` | `id, received, total` | at most every 100 ms |
+| `download_done` | `id, state (completed/cancelled/interrupted), path, error` | |
+| `unresponsive` | `view, ms` | one script run, click handler or render took over 1 s |
+
+## Page-side API (preload and IPC bridge)
+
+Every page gets the bootstrap (`src/embed/bootstrap.js`) before its own scripts. In pages
+that are allowed the bridge (view created with `trusted: true`, or a `file:`, `about:` or
+registered custom-scheme document) it defines `sarko.ipc` = `{send(channel, ...args),
+invoke(channel, ...args) -> Promise, on, once, removeListener, removeAllListeners}`
+(listeners get `(event, ...args)`, as Electron's ipcRenderer). The preload runs right after
+the bootstrap as a CommonJS-style function with `require('electron')` returning
+`{ipcRenderer, contextBridge, webFrame}`.
+
+Security: there is no isolated world yet. The preload shares the page's JS context, so a
+page can reach anything the preload exposes or keeps in globals. That is why preload and
+IPC are refused on remote origins unless the embedder sets `trusted`. IPC messages from a
+page that is not allowed are dropped (invokes are rejected).
+
+Every page also gets: `window.open` -> `navigation_requested`; `Notification`,
+`navigator.geolocation`, `navigator.mediaDevices.getUserMedia` (always rejected after the
+decision: no capture yet) and `navigator.permissions.query` -> `permission_request`; a
+user-agent override on `navigator.userAgent`.
 
 ## Hibernation policy
 

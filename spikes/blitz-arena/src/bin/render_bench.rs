@@ -7,10 +7,7 @@
 //!   cargo run -p blitz-arena --release --bin render_bench [-- page.html] [--features mt]
 //! Env: FRAMES (default 60), W/H (1100x800), SARKO_GLYPH_CACHE=0 (disable vello_cpu glyph atlas).
 
-#[path = "../render.rs"]
-mod render;
-// render.rs refers to crate::arena / crate::common (as it will once it is a lib module).
-use blitz_arena::{arena, common};
+use blitz_arena::{arena, common, render};
 
 use anyrender::render_to_buffer;
 use anyrender_vello_cpu::VelloCpuImageRenderer;
@@ -130,7 +127,39 @@ fn new_outside_pointers(before: &[u64], tab: &Arena) -> usize {
         .count()
 }
 
+/// (private, working set) of this process in MB.
+fn mem() -> (f64, f64) {
+    let (p, w) = render::process_memory();
+    (p as f64 / 1048576.0, w as f64 / 1048576.0)
+}
+
+/// --mem: process memory at each renderer stage (fresh process per configuration; the init
+/// stages are printed by render.rs with SARKO_RENDER_TRACE=1, which this mode sets).
+fn mem_stages(start: (f64, f64), want: Want, w: u32, h: u32, frames: usize, mut paint: impl FnMut(&mut Renderer, usize)) {
+    let line = |stage: &str, (p, ws): (f64, f64), ms: f64| println!("{stage:<26} private {p:7.1} MB  ws {ws:7.1} MB  {ms:7.0} ms");
+    line("process start", start, 0.0);
+    line("page loaded", mem(), 0.0);
+    // SAFETY: single-threaded at this point; nothing else reads the environment concurrently.
+    unsafe { std::env::set_var("SARKO_RENDER_TRACE", "1") };
+    let t = Instant::now();
+    let mut r = Renderer::offscreen(want, w, h);
+    line(&format!("renderer: {}", r.backend()), mem(), t.elapsed().as_secs_f64() * 1e3);
+    for f in 0..frames {
+        let t = Instant::now();
+        paint(&mut r, f);
+        if [0, 1, 9, frames - 1].contains(&f) {
+            line(&format!("frame {}", f + 1), mem(), t.elapsed().as_secs_f64() * 1e3);
+        }
+    }
+    if let Some(rep) = r.gpu_report(12) {
+        println!("{rep}");
+    }
+    drop(r);
+    line("renderer dropped", mem(), 0.0);
+}
+
 fn main() {
+    let start = mem();
     string_cache::set_dynamic_set_locator(atom_locator);
     assert!(foldhash::set_global_seed(0x5a4b_0001), "hash seed already set");
     let files = common::pack::map();
@@ -187,6 +216,15 @@ fn main() {
             doc.resolve_at_time_origin();
         });
     };
+    if std::env::args().any(|a| a == "--mem") {
+        let want = if std::env::args().any(|a| a == "--cpu") { Want::Cpu } else if std::env::args().any(|a| a == "--nrb") { Want::GpuNoReadback } else { Want::Gpu };
+        mem_stages(start, want, w, h, frames, |r, f| {
+            prepare(doc, f);
+            r.paint_document(&tab, doc, (0, 0, w, h));
+            r.present();
+        });
+        return;
+    }
     if std::env::args().any(|a| a == "--window") {
         // Present straight to a minifb window's surface (the browser's integration), briefly.
         let mut window = minifb::Window::new("render_bench", w as usize, h as usize, Default::default()).expect("window");

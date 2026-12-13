@@ -18,7 +18,61 @@ Spec of the wire protocol: tasks/embed-protocol.md.
   `Host::on_input`, never the OS), `--test-parent [--hidden]` (a stand-in embedder window
   that prints its HWND).
 - `embed-js/`: `sarko.mjs` + `sarko.d.ts` (zero dependencies, Node and Bun), `test.mjs`
-  (end-to-end test embedder).
+  (end-to-end test embedder), `electron.mjs` (Electron-shaped facade, below).
+
+Protocol v2 (2026-12-13) added the control surface:
+- `src/embed/page.rs`: execute JS, insert/remove CSS, find in page (wraps matches in
+  `<mark>`, the page's own layout gives highlight and rects), get HTML/text, query selector
+  rects, scroll, favicon/theme-color.
+- `src/embed/hooks.rs` + `bootstrap.js`: what the engine calls (below). Page -> host
+  messages ride the console channel: the bootstrap captures the prelude's native console
+  sink before page scripts run and tags host messages with a per-host nonce; `on_log`
+  diverts them. Gives console/page-error events, executeJavaScript results (promises
+  awaited, deferred responses), the IPC bridge (`sarko.ipc`), permission requests,
+  notifications, window.open, navigator.userAgent override, beforeunload check.
+- `src/embed/netctl.rs`: the `net::Interceptor` installed in the Fetcher: custom protocols
+  (worker thread waits for `protocol_response`), extra headers / per-view UA, Adblock Plus
+  subset decided on the request thread (`||host^` rules hashed), interception round trips,
+  downloads (streamed to the embedder's path with progress, cancel).
+- `src/net.rs` (shared with the root crate, public API kept): `Interceptor` hook on
+  `Fetcher` (`set_interceptor`, `start_kind`, `start_kind_with`), resource types, process-wide
+  proxy (`set_proxy`, ureq `socks-proxy` feature, no new crates) and user agent, a cookie jar
+  (RFC 6265 subset, `cookies`/`set_cookie`/`remove_cookies`/`save_cookies`/`load_cookies`),
+  redirects followed by hand so every hop's Set-Cookie is kept. Unit test: `cookie_jar`.
+- Fixed on the way: `render_tab` did not composite over white (transparent pages were black).
+
+### Engine edits (hook points; each a single commented line)
+
+`spikes/blitz-arena/src/engine.rs`:
+1. `document_arrived`, after `let p = arena.root()`: `arena.enter(|| crate::embed::hooks::document_created(tab_id, p))`
+   (registers the document for the page channel; creates the JS context early when the view
+   has a preload or UA override).
+2. `document_arrived` and `pump_network` script fetches: `fetcher.start(..)` ->
+   `fetcher.start_kind(.., "script")` (resource type for request hooks).
+3. `pump_network` page fetch(): `start_with(..)` -> `start_kind_with(.., "xhr")`.
+
+`spikes/blitz-arena/src/jsdom.rs`:
+4. `log()`: first line `if crate::embed::hooks::on_log(host, level, msg) { return; }`.
+5. `ensure_ctx`: made `pub`; after platform.js: `crate::embed::hooks::context_created(p, ctx)`
+   (bootstrap + preload, before any page script).
+
+All hooks are no-ops unless `Host::new` called `hooks::enable` (browser and other bins are
+unaffected). `Cargo.toml`: ureq feature `socks-proxy` (no new dependency).
+
+### Electron-shaped facade (`embed-js/electron.mjs`)
+
+`session.fromPartition` (one host per partition; `webRequest.onBeforeRequest`,
+`setBlockList` (sarko), `setProxy`, `setUserAgent`, `setPermissionRequestHandler`,
+`registerPreloadScript`, `cookies.get/set/remove`, `clearStorageData`, `protocol.handle`,
+`will-download` with DownloadItem), `ipcMain.on/handle/handleOnce/removeHandler`,
+`protocol.handle`, `WebContentsView` (+ `attach(win, {scaleFactor})` in place of
+`contentView.addChildView`), `webContents` (loadURL/loadFile resolving on did-finish-load,
+executeJavaScript, insertCSS, send, zoom, capturePage -> toPNG, findInPage ->
+found-in-page, setWindowOpenHandler, setUserAgent, events did-start/stop-loading,
+did-finish-load, did-fail-load, did-navigate, page-title-updated, page-favicon-updated,
+did-change-theme-color, update-target-url, console-message, render-process-gone,
+unresponsive, ipc-message, before-input-event). Unsupported APIs are listed at the top of
+the file and throw.
 
 ## Running
 
@@ -26,6 +80,15 @@ Spec of the wire protocol: tasks/embed-protocol.md.
     target\release\sarko-host.exe --selftest
     node spikes/blitz-arena/embed-js/test.mjs            (opens a window briefly, no input sent)
     bun  spikes/blitz-arena/embed-js/test.mjs --hidden   (no visible window)
+
+Unit tests (ABP rules, cookie jar, find matching, framing):
+`cargo test -p blitz-arena --release --lib -- embed cookie_jar`. The selftest covers every
+v2 method in-process (75 checks: JS, CSS, zoom, find, DOM queries, scroll, beforeunload,
+window.open, permissions, notifications, memory, unresponsive, preload + IPC both ways,
+remote-origin gate, custom protocol, favicon/theme-color, downloads by navigation and by
+`download_url` + cancel, block rules, interception block/redirect, cookies, proxy, UA,
+hibernation policy, IPC queued for a hibernated view). test.mjs exercises the JS client and
+the Electron facade (second host, temporary partition).
 
 test.mjs writes `embed-js/out/a.png` and `b.png`. Data goes to a temp profile folder that
 is removed afterwards.
@@ -83,10 +146,14 @@ Engine/host features (by Panes need):
 2. JavaScript: the engine's QuickJS layer (jsdom.rs) is wired in (clicks via
    `App::tab_js_click`, timers via `tick_js`), but the DOM/Web API surface is small and there
    is no JIT (Stage 3); most sites Panes users open still do not work.
-3. Favicons, `theme-color` / page colours (Panes tints its chrome from the page), find in
-   page, zoom (`scale` exists; a separate zoom factor does not), print, downloads,
-   permissions, audio state.
-4. Request interception hook (adblock), per-profile cookie store, proxy (Tor), user agent.
+3. Done in v2: favicon, theme-color, find in page, zoom, downloads, permissions (decision
+   only: no geolocation source, no capture), audio state (placeholder). Missing: print,
+   real audio state, page colours beyond theme-color.
+4. Done in v2: request interception (+ host-side ABP subset), per-profile cookie jar,
+   proxy (socks5h for Tor), user agent, extra headers, custom protocols. Missing:
+   response-header hooks (`onHeadersReceived`), `document.cookie`, SameSite/public-suffix
+   rules, `domain=` adblock options (Panes' adblock-rs engine can stay in Panes and use
+   interception for the rest, or compile its network rules to the host's list).
 5. Fragment links (`#x`) and same-document navigation; `stop` restoring the previous URL.
 6. Cross-process restore: revive a view from a snapshot written by an earlier host (after a
    Panes restart). Blocked by snapshot naming: files are `slot-N.snap` by arena slot, and a
@@ -111,6 +178,34 @@ Robustness:
   (access violation inside an arena) takes all of them down. Process per tab (S2.2) keeps
   the protocol unchanged (view ids are opaque).
 - A panic while delivering network data is logged but not attributed to a view.
+
+### Panes on protocol v2: what it can use now, what it needs next
+
+Usable now (Panes module -> v2 API): `adblock.ts` -> `set_request_filter` rules (compile
+its network lists; keep adblock-rs for `domain=`/cosmetic rules via interception or
+injected CSS with `insert_css`); `tor.ts` -> a `tor` host spawned with `--proxy
+socks5h://127.0.0.1:<socksPort>` (`set_proxy` when the port changes, a dead proxy while
+Tor is down); `permissions.ts` -> `permission_request`/`permission_decision`;
+`downloads.ts` -> `download_started`/`download_decision`/progress/done, `download_url`;
+`internal.ts` `protocol.handle('panes'...)` -> `register_protocol` + `protocol_response`
+(serve `path` for files); preloads -> `create_view {preload}` (panes:// pages are allowed
+the bridge); `executeJavaScript` (23 call sites), `capturePage`, zoom, `findFloat.ts` ->
+`find_in_page`; `console-message`, `did-fail-load`, favicons (`favicons.ts`), theme colour
+(`chromeTheme.ts`); memory saver -> `set_hibernation` / pinned tabs; `get_memory` for
+`processMemory.ts`.
+
+Needed next, in order:
+1. Response-header access (`onHeadersReceived` for adblock CSP and Panes' header rules)
+   and request-body/headers in `request` events.
+2. An isolated world for preloads (second QuickJS context in the same runtime/arena), so
+   `trusted` is not needed for remote pages with a preload.
+3. `sendInputEvent` (Panes drives pages with it in 19 places: touchpad, gestures, live
+   tabs) and text input in the engine (Stage 4).
+4. Cookie persistence details: session-cookie restore across a Panes restart, `document.cookie`,
+   SameSite; `cookies.changed` events.
+5. A per-view `did-navigate-in-page` (fragment navigation) and `will-navigate` that the
+   embedder can cancel (Panes uses both).
+6. Real audio/media state (engine has no media yet), print/PDF.
 
 ## Engine changes needed
 

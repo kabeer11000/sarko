@@ -33,12 +33,18 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 png = "0.18"
 base64 = "0.22"
+# WebSocket TLS (src/web/socket.rs): the root store ureq already uses.
+webpki-roots = "1"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_HiDpi", "Win32_System_LibraryLoader", "Win32_System_Console", "Win32_System_Threading", "Win32_System_DataExchange", "Win32_System_Memory"] }
 
 [features]
 # Multithreaded vello_cpu raster. Off by default: render_to_buffer (browser.rs today) builds a
 # new RenderContext per frame, which would spawn a rayon pool per frame inside the tab arena.
 mt = ["anyrender_vello_cpu/multithreading"]
+# Web platform module under bring-up (src/web); off = no-op stub (src/web/stub.rs).
+web-wip = []
+# Media playback under bring-up (src/media); off = stub (src/media/stub.rs).
+media-wip = []
 
 # Corpus tool (src/bin/corpus.rs): PNG output. A target table so it can be appended after [features].
 [target.'cfg(windows)'.dependencies]
@@ -57,3 +63,8 @@ cc = "1.14.0"
 # Benchmark suite (src/bin/bench.rs): process memory/CPU, Edge process tree, volume info.
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_ProcessStatus", "Win32_System_Diagnostics_ToolHelp", "Win32_Storage_FileSystem", "Win32_System_WindowsProgramming"] }
+# Media playback (src/media): Media Foundation decode, D3D11 hardware decode, WASAPI audio. Same
+# windows version fontique already pulls in; only features are added.
+windows = { version = "0.62", features = ["Win32_Media_MediaFoundation", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_UI_Shell_PropertiesSystem"] }
+# `#[implement]` (media/mse.rs IMFByteStream) expands to `windows_core::` paths.
+windows-core = "0.62"
