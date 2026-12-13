@@ -4,7 +4,7 @@ integration     sarko-vm1     # South India (lead: merge builds and gates)
 forms           sarko-vm1     # South India
 webcomponents   sarko-vm2     # East Asia
 layout          sarko-vm2     # East Asia
-process         sarko-vm2     # East Asia
+process         sarko-vm5     # Sweden Central
 networking      sarko-vm3     # Israel Central
 webstd          sarko-vm3     # Israel Central
 renderperf      sarko-vm4     # Korea Central (builds only; GPU checks local)

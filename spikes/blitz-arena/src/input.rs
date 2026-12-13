@@ -64,6 +64,12 @@ impl Mods {
 
 /// Navigations requested by documents (link clicks, form submissions): (tab id, url).
 static NAV: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
+
+/// Queue a document-requested navigation for `take_navigation` (forms stream: GET form
+/// submissions go the same way as Blitz's, so the shell's Ctrl+click handling applies).
+pub fn queue_navigation(tab: u64, url: String) {
+    NAV.lock().unwrap().push((tab, url));
+}
 static REDRAW: AtomicBool = AtomicBool::new(false);
 static PASTE: AtomicBool = AtomicBool::new(false);
 static CLIP_OWNER: AtomicUsize = AtomicUsize::new(0);
@@ -96,6 +102,10 @@ impl NavigationProvider for Nav {
     fn navigate_to(&self, o: NavigationOptions) {
         let tab = self.0;
         arena::outside(|| {
+            // Forms stream (src/forms): POST submissions become real POST navigations.
+            if crate::forms::blitz_navigation(tab, &o) {
+                return;
+            }
             let mut url = o.url.clone();
             if o.method.as_str() == "POST" {
                 // ponytail: no POST document loads in the engine yet; a POSTed form becomes a

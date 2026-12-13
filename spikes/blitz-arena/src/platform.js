@@ -37,8 +37,8 @@
     clone() { return new Response(this._body, { status: this.status, headers: this.headers, url: this.url }); }
   }
 
-  // Request bodies cross to Rust as text: strings, URLSearchParams, FormData-like and blobs
-  // made of strings; binary bodies are sent as Latin-1 (ponytail: real bytes need a byte arg).
+  // Body as text for Request.text() and the fallback when forms.js (__sarko_body, which also
+  // sends binary bodies as bytes) is not loaded.
   function bodyText(b) {
     if (b == null) return '';
     if (typeof b === 'string') return b;
@@ -48,9 +48,13 @@
     return String(b);
   }
   function startFetch(url, method, body, headers) {
-    let h = '';
-    if (headers) new Headers(headers).forEach((v, k) => { h += k + ': ' + String(v).replace(/[\r\n]/g, ' ') + '\n'; });
-    const id = native(40, String(url), method || 'GET', body == null ? '' : String(body), h);
+    // forms.js encodes FormData / URLSearchParams / Blob / ArrayBuffer bodies: [text, binary?, content type].
+    const enc = globalThis.__sarko_body ? globalThis.__sarko_body(body) : [bodyText(body), 0, ''];
+    const h = new Headers(headers);
+    if (enc[2] && !h.has('content-type')) h.set('content-type', enc[2]);
+    let hs = '';
+    h.forEach((v, k) => { hs += k + ':' + String(v).replace(/[\r\n]/g, ' ') + '\n'; });
+    const id = native(40, String(url), method || 'GET', enc[0], hs, enc[1]);
     return new Promise((resolve, reject) => pending.set(id, { resolve, reject, url: String(url) }));
   }
 
@@ -72,7 +76,7 @@
     const method = (init && init.method) || (input && input.method) || 'GET';
     const body = init && init.body !== undefined ? init.body : input && (input._body !== undefined ? input._body : input._bodyInit !== undefined ? input._bodyInit : input._bodyText);
     if (init && init.signal && init.signal.aborted) return Promise.reject(init.signal.reason || new Error('AbortError'));
-    return startFetch(url, method, bodyText(body), (init && init.headers) || (input && input.headers)).then(
+    return startFetch(url, method, body, (init && init.headers) || (input && input.headers)).then(
       (r) => new Response(r.body, { status: r.status, headers: { 'content-type': r.ct }, url: r.url })
     );
   };
@@ -108,7 +112,7 @@
       for (const fn of this._l[t] || []) fn.call(this, ev);
     }
     send(body) {
-      startFetch(this._u, this._m, bodyText(body), this._h).then(
+      startFetch(this._u, this._m, body, this._h).then(
         (r) => {
           this.status = r.status; this._ct = r.ct; this.responseText = r.body;
           this.response = this.responseType === 'json' ? (() => { try { return JSON.parse(r.body); } catch (e) { return null; } })() : r.body;
