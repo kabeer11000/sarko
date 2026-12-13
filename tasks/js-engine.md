@@ -172,3 +172,31 @@ bash ../../sarko/scripts/vmb.sh jsengine 'cargo +1.99.1-x86_64-pc-windows-msvc b
 browser.exe --selftest [--jstest|--jsrevive|--probe <url>]      # SARKO_JS=quickjs for QuickJS
 bench.exe --only js --no-edge                                   # release build
 ```
+
+## BotGuard / attestation environment (started 2026-12-14)
+Context: YouTube's SABR player gets only UMP policy parts (no media) without a BotGuard
+proof-of-origin token; Google Search's enablejs gate is the same family
+(tasks/networking.md sections 5 and later). Rule: no identity spoofing beyond the
+Chromium-compatible UA; make the environment standards-correct.
+- `spikes/blitz-arena/tests/envcheck.js`: 44 environment checks (native-function toString,
+  navigator interface, @@toStringTag, globals, timing, canvas, iframe, crypto, Intl...). Run:
+  `PROBE_EVAL="$(cat spikes/blitz-arena/tests/envcheck.js)" browser --selftest --probe <url>`,
+  lines `ENV <name> ok|BAD <detail>` on stderr.
+- `spikes/blitz-arena/src/conform.js` (last boot script, jsdom::ensure_ctx): WebIDL-style
+  @@toStringTag on interface prototypes, a Navigator interface with prototype accessors
+  (webdriver false, hardwareConcurrency, empty PluginArray/MimeTypeArray, vendor ''),
+  native-code `Function.prototype.toString` for every platform function reachable at boot,
+  non-enumerable `__*` plumbing, screen.colorDepth/pixelDepth/avail*, performance.timeOrigin.
+- Result on example.com: SpiderMonkey 40/44 checks ok (before: most failed), QuickJS 38/44.
+  Remaining:
+  1. `document.cookie` is an own property, not an accessor on Document.prototype
+     (platform.js / forms stream).
+  2. `__sarko_body`, `__sarko_forms` are defined after conform.js runs (forms stream); hide
+     them where they are defined or call conform's hide step again.
+  3. `iframe.contentWindow` is null (iframes not implemented; web-apis stream).
+  4. `crypto.subtle` missing.
+  QuickJS also lacks WebAssembly and reports `[object global]` for window.
+- Not yet done: running BotGuard itself on SpiderMonkey and diffing the values it reads (needs
+  the watch page's BotGuard script and a trace of property reads, e.g. a Proxy-wrapped
+  window in a test page), Error.stack format (SpiderMonkey's `fn@url:line:col` differs from
+  Chromium's `    at fn (url:line:col)`; standards do not define it), timing resolution.
