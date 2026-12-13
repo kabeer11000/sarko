@@ -1,0 +1,433 @@
+//! Process mode of the browser shell (default; `SARKO_PROCESS=0` keeps every tab in this
+//! process): each tab runs in its own sandboxed `sarko_content` process (ipc::tabs). This
+//! process keeps the window, the chrome (still an `App` whose tab list mirrors `Tabs`) and the
+//! network (the content processes fetch through it). Frames arrive as CPU pixels in shared
+//! memory and are composed under the chrome here.
+
+use super::{cursor_style, dom_key, letter};
+use blitz_arena::engine::*;
+use blitz_arena::input::{CursorIcon, Mods};
+use blitz_arena::ipc::tabs::Tabs;
+use blitz_arena::ipc::win::Sandbox;
+use blitz_arena::ipc::{mods_to_bits, Msg};
+use minifb::{Key, KeyRepeat, MouseButton, MouseMode, Window};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// The content binary beside this exe, if process mode is on and it exists.
+pub fn content_exe() -> Option<PathBuf> {
+    if std::env::var("SARKO_PROCESS").is_ok_and(|v| v == "0") {
+        return None;
+    }
+    let exe = std::env::current_exe().ok()?.with_file_name("sarko_content.exe");
+    if exe.exists() {
+        Some(exe)
+    } else {
+        eprintln!("process mode: {} not found; tabs run in this process", exe.display());
+        None
+    }
+}
+
+/// Largest view any tab can get: the virtual screen (all monitors), at least 4K.
+fn frame_cap() -> usize {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN};
+    let (w, h) = unsafe { (GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN)) };
+    (w.max(3840) as usize) * (h.max(2160) as usize)
+}
+
+/// `dir` = the profile folder (hash seed); `tabs_dir` = where tab snapshots and the session
+/// go (None: the default below).
+pub fn new_tabs(exe: PathBuf, dir: &Path, tabs_dir: Option<&Path>, w: usize, h: usize) -> Tabs {
+    let sandbox = std::env::var("SARKO_SANDBOX").ok().and_then(|s| Sandbox::parse(&s)).unwrap_or(Sandbox::Restricted);
+    // Low-integrity content processes can write only below LocalLow on NTFS
+    // (process-model.md), so tab snapshots live there unless SARKO_DATA picks a folder.
+    let tabs_dir = match (tabs_dir, std::env::var_os("USERPROFILE")) {
+        (Some(t), _) => t.to_path_buf(),
+        (None, Some(home)) if std::env::var_os("SARKO_DATA").is_none() => Path::new(&home).join("AppData").join("LocalLow").join("sarko-blitz"),
+        _ => dir.to_path_buf(),
+    };
+    let _ = std::fs::create_dir_all(&tabs_dir);
+    let _ = blitz_arena::ipc::win::label_low(&tabs_dir); // fails harmlessly on exFAT
+    Tabs::new(exe, sandbox, profile_seed(dir), &tabs_dir, w as u32, h.saturating_sub(CHROME_H).max(1) as u32, frame_cap())
+}
+
+/// Rebuild the chrome's tab list from `Tabs` (the chrome document reads `App::tabs`).
+fn mirror(app: &mut App, tabs: &Tabs) {
+    app.tabs = tabs
+        .tabs
+        .iter()
+        .map(|t| Tab {
+            id: t.id,
+            state: State::Blank,
+            history: t.history.clone(),
+            hist: t.hist.min(t.history.len().saturating_sub(1)),
+            title: if t.snapshot.is_some() { format!("zz {}", t.title) } else { t.title.clone() },
+            doc_req: t.loading.then_some(0),
+            pending: 0,
+            note: String::new(),
+            last_active: t.last_active,
+            load: Default::default(),
+        })
+        .collect();
+    app.active = tabs.active;
+    let t = &tabs.tabs[tabs.active];
+    let asleep = tabs.tabs.iter().filter(|t| t.snapshot.is_some()).count();
+    let pid = t.proc.as_ref().map_or("-".into(), |c| c.child.pid.to_string());
+    app.status = format!("process {pid}   |   {} tabs, {asleep} hibernated   |   {}", tabs.tabs.len(), t.note);
+}
+
+fn chrome_click(app: &mut App, tabs: &mut Tabs, mouse: (f32, f32)) {
+    let Some(id) = app.chrome_hit(mouse.0, mouse.1) else { return };
+    let i = tabs.active;
+    match id.as_str() {
+        "new" => {
+            let n = tabs.open(HOME);
+            tabs.activate(n);
+        }
+        "back" => tabs.send(i, &Msg::Go { delta: -1 }),
+        "fwd" => tabs.send(i, &Msg::Go { delta: 1 }),
+        "reload" => tabs.send(i, &Msg::Go { delta: 0 }),
+        "url" => app.edit = Some(String::new()),
+        "hib" => round_trip(tabs),
+        s => {
+            if let Some(n) = s.strip_prefix("close-").and_then(|n| n.parse().ok()) {
+                close(tabs, n);
+            } else if let Some(n) = s.strip_prefix("tab-").and_then(|n| n.trim_end_matches("-t").parse().ok()) {
+                tabs.activate(n);
+            }
+        }
+    }
+}
+
+fn close(tabs: &mut Tabs, i: usize) {
+    if i < tabs.tabs.len() {
+        tabs.close(i);
+    }
+    if tabs.tabs.is_empty() {
+        tabs.open(HOME);
+    }
+    let a = tabs.active.min(tabs.tabs.len() - 1);
+    tabs.activate(a);
+}
+
+/// Hibernate the active tab (its process exits) and revive it in a fresh one.
+fn round_trip(tabs: &mut Tabs) {
+    let i = tabs.active;
+    match tabs.hibernate(i, false) {
+        Ok((ms, bytes)) => {
+            let r = tabs.revive(i);
+            let t = &mut tabs.tabs[i];
+            t.note = match r {
+                Ok(w) => format!("hibernated {:.1} MB in {ms:.1} ms (process exited), revived in a new process in {w:.2} ms", bytes as f64 / 1048576.0),
+                Err(e) => format!("revive failed: {e}"),
+            };
+            if tabs.tabs[i].proc.is_none() {
+                tabs.ensure_live(i);
+            }
+        }
+        Err(e) => tabs.tabs[i].note = e,
+    }
+}
+
+/// Copy the active tab's last frame under the chrome.
+fn blit(buf: &mut [u32], w: usize, h: usize, tabs: &Tabs) {
+    let t = &tabs.tabs[tabs.active];
+    let (fw, fh) = (t.frame_w as usize, t.frame_h as usize);
+    for y in 0..h.saturating_sub(CHROME_H) {
+        let row = &mut buf[(CHROME_H + y) * w..(CHROME_H + y + 1) * w];
+        if y < fh && t.frame.len() >= fw * fh {
+            let n = fw.min(w);
+            row[..n].copy_from_slice(&t.frame[y * fw..y * fw + n]);
+            row[n..].fill(0xffffff);
+        } else {
+            row.fill(if t.proc.is_some() { 0xffffff } else { 0xe8e8ec });
+        }
+    }
+}
+
+pub fn run(mut window: Window, mut app: App, input: std::rc::Rc<std::cell::RefCell<Vec<u32>>>, mut tabs: Tabs) {
+    if std::env::args().any(|a| a == "--fresh") || !tabs.restore_session() {
+        tabs.open(HOME);
+    }
+    for arg in std::env::args().skip(1).filter(|a| !a.starts_with("--")) {
+        tabs.open(&normalize_url(&arg));
+    }
+    let a = tabs.active.min(tabs.tabs.len() - 1);
+    tabs.activate(a);
+    let idle = app.idle_after;
+    let mut buf: Vec<u32> = Vec::new();
+    let mut was_down = [false; 3];
+    let mut page_press = [false; 3];
+    let mut last_mouse = (-1.0f32, -1.0f32);
+    let mut cursor = CursorIcon::Default;
+    let mut wheel_left = 0.0f64;
+    let mut shown = (usize::MAX, 0u64); // (active tab, frame generation) on screen
+    let mut generation = 0u64;
+    while window.is_open() {
+        let (w, h) = window.get_size();
+        let (w, h) = (w.max(1), h.max(CHROME_H + 1));
+        if (w, h) != (app.w, app.h) || buf.len() != w * h {
+            (app.w, app.h) = (w, h);
+            buf = vec![0xffffff; w * h];
+            tabs.resize(w as u32, (h - CHROME_H) as u32);
+            app.chrome_dirty = true;
+            shown.0 = usize::MAX;
+        }
+        let ctrl = window.is_key_down(Key::LeftCtrl) || window.is_key_down(Key::RightCtrl);
+        let shift = window.is_key_down(Key::LeftShift) || window.is_key_down(Key::RightShift);
+        let alt = window.is_key_down(Key::LeftAlt) || window.is_key_down(Key::RightAlt);
+        let mods = mods_to_bits(Mods { ctrl, shift, alt });
+        let i = tabs.active;
+        let chars: Vec<u32> = std::mem::take(&mut *input.borrow_mut());
+        let typed: String = chars.into_iter().filter_map(char::from_u32).filter(|c| !c.is_control()).collect();
+        if let Some(e) = &mut app.edit {
+            if !ctrl && !typed.is_empty() {
+                e.push_str(&typed);
+                app.chrome_dirty = true;
+            }
+        } else if !ctrl && !alt && !typed.is_empty() {
+            tabs.send(i, &Msg::Text { text: typed, mods });
+        }
+        for key in window.get_keys_pressed(KeyRepeat::Yes) {
+            app.chrome_dirty = true;
+            if let Some(e) = &mut app.edit {
+                match key {
+                    Key::Enter | Key::NumPadEnter => {
+                        let url = normalize_url(e);
+                        app.edit = None;
+                        tabs.navigate(i, &url);
+                        continue;
+                    }
+                    Key::Escape => {
+                        app.edit = None;
+                        continue;
+                    }
+                    Key::Backspace => {
+                        e.pop();
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+            match key {
+                Key::L if ctrl => app.edit = Some(String::new()),
+                Key::T if ctrl => {
+                    let n = tabs.open(HOME);
+                    tabs.activate(n);
+                }
+                Key::W if ctrl => close(&mut tabs, i),
+                Key::Tab if ctrl => {
+                    let n = tabs.tabs.len();
+                    tabs.activate(if shift { (i + n - 1) % n } else { (i + 1) % n });
+                }
+                Key::H if ctrl && shift => {
+                    for j in 0..tabs.tabs.len() {
+                        if j != i {
+                            let _ = tabs.hibernate(j, false);
+                        }
+                    }
+                }
+                Key::H if ctrl => round_trip(&mut tabs),
+                Key::F5 => tabs.send(i, &Msg::Go { delta: 0 }),
+                Key::Left if alt => tabs.send(i, &Msg::Go { delta: -1 }),
+                Key::Right if alt => tabs.send(i, &Msg::Go { delta: 1 }),
+                _ if app.edit.is_some() => {}
+                _ => {
+                    let k = dom_key(key).map(|(k, c)| (k.to_string(), c.to_string())).or_else(|| letter(key).filter(|_| ctrl));
+                    if let Some((key, code)) = k {
+                        tabs.send(i, &Msg::KeyDown { key, code, mods });
+                    }
+                }
+            }
+        }
+        if app.edit.is_none() {
+            for key in window.get_keys_released() {
+                if let Some((k, c)) = dom_key(key) {
+                    tabs.send(i, &Msg::KeyUp { key: k.into(), code: c.into(), mods });
+                }
+            }
+        }
+        let i = tabs.active;
+        let mouse = window.get_mouse_pos(MouseMode::Discard).unwrap_or((-1.0, -1.0));
+        let in_page = mouse.0 >= 0.0 && mouse.1 >= CHROME_H as f32;
+        if mouse != last_mouse {
+            if in_page {
+                tabs.send(i, &Msg::PointerMove { x: mouse.0, y: mouse.1, mods });
+            } else if last_mouse.1 >= CHROME_H as f32 {
+                tabs.send(i, &Msg::PointerLeave);
+            }
+            last_mouse = mouse;
+        }
+        for (b, button) in [MouseButton::Left, MouseButton::Middle, MouseButton::Right].into_iter().enumerate() {
+            let down = window.get_mouse_down(button);
+            if down == was_down[b] {
+                continue;
+            }
+            was_down[b] = down;
+            if !down {
+                if std::mem::take(&mut page_press[b]) {
+                    tabs.send(i, &Msg::PointerUp { x: mouse.0, y: mouse.1, button: b as u8, mods });
+                }
+                continue;
+            }
+            app.chrome_dirty = true;
+            if !in_page {
+                if b == 0 {
+                    chrome_click(&mut app, &mut tabs, mouse);
+                }
+                continue;
+            }
+            app.edit = None;
+            page_press[b] = true;
+            tabs.send(i, &Msg::PointerDown { x: mouse.0, y: mouse.1, button: b as u8, mods });
+        }
+        if let Some((_, dy)) = window.get_scroll_wheel() {
+            wheel_left -= dy as f64 * 6.0;
+        }
+        if wheel_left != 0.0 && in_page {
+            let step = if wheel_left.abs() < 4.0 { wheel_left } else { (wheel_left / 3.0).round() };
+            wheel_left -= step;
+            tabs.send(tabs.active, &Msg::Wheel { x: mouse.0, y: mouse.1, dy: step as f32 });
+        } else if !in_page {
+            wheel_left = 0.0;
+        }
+        // New tabs the pages asked for open in the background.
+        for url in std::mem::take(&mut tabs.opened) {
+            tabs.open(&url);
+            app.chrome_dirty = true;
+        }
+
+        let (chrome, frame) = tabs.pump();
+        app.chrome_dirty |= chrome;
+        if frame {
+            generation += 1;
+        }
+        let a = tabs.active;
+        tabs.request_frame(a);
+        tabs.auto_sleep(idle);
+        let t = &tabs.tabs[a];
+        let hover = (in_page && !t.hover.is_empty()).then(|| t.hover.clone());
+        if hover != app.hover {
+            app.hover = hover;
+            app.chrome_dirty = true;
+        }
+        let c = if in_page { t.cursor.parse().unwrap_or(CursorIcon::Default) } else { CursorIcon::Default };
+        if c != cursor {
+            cursor = c;
+            window.set_cursor_style(cursor_style(c));
+        }
+
+        let content = shown != (a, generation);
+        if app.chrome_dirty {
+            mirror(&mut app, &tabs);
+            app.render_chrome();
+            let n = app.w * CHROME_H;
+            buf[..n].copy_from_slice(&app.chrome_buf[..n]);
+            window.set_title(&format!("{} - sarko (Blitz) [process per tab]", tabs.tabs[a].title));
+        }
+        if content {
+            shown = (a, generation);
+            blit(&mut buf, app.w, app.h, &tabs);
+        }
+        if content || app.chrome_dirty {
+            app.chrome_dirty = false;
+            if window.update_with_buffer(&buf, app.w, app.h).is_err() {
+                break;
+            }
+        } else {
+            window.update();
+        }
+    }
+    tabs.save_session();
+}
+
+/// `browser --selftest --process`: tabs as processes, hibernate = process exit, revive in a
+/// new process pixel-identical, session restore across browser runs.
+pub fn selftest(exe: PathBuf, dir: &Path) -> bool {
+    let mut ok = true;
+    let mut check = |name: &str, pass: bool| {
+        println!("  [{}] {name}", if pass { "PASS" } else { "FAIL" });
+        ok &= pass;
+    };
+    // Scratch folder for tab snapshots and the session (never the user's own session).
+    let scratch = std::env::temp_dir().join("sarko-proc-selftest");
+    let scratch = match std::env::var_os("SARKO_DATA") {
+        Some(d) => PathBuf::from(d).join("proc-selftest"),
+        None => std::env::var_os("USERPROFILE").map_or(scratch, |h| Path::new(&h).join("AppData").join("LocalLow").join("sarko-proc-selftest")),
+    };
+    let _ = std::fs::remove_dir_all(&scratch);
+    println!("process selftest: tab folders in {}", scratch.display());
+    let mut tabs = new_tabs(exe.clone(), dir, Some(&scratch), 1100, 800);
+    let sites = ["https://example.com/", "https://en.wikipedia.org/wiki/Hibernation_(computing)"];
+    for s in sites {
+        tabs.open(s);
+    }
+    let mut hashes = Vec::new();
+    for i in 0..sites.len() {
+        tabs.active = i;
+        match settle(&mut tabs, i) {
+            Some(h) => hashes.push(h),
+            None => {
+                println!("  tab {i} never settled: {}", tabs.tabs[i].note);
+                return false;
+            }
+        }
+        let pid = tabs.tabs[i].proc.as_ref().map_or(0, |c| c.child.pid);
+        println!("  tab {i} pid {pid}: {}", tabs.tabs[i].title);
+    }
+    for i in 0..sites.len() {
+        let pid = tabs.tabs[i].proc.as_ref().map_or(0, |c| c.child.pid);
+        let r = tabs.hibernate(i, false);
+        println!("  tab {i}: {}", tabs.tabs[i].note);
+        check(&format!("tab {i} hibernated, process {pid} gone"), r.is_ok() && tabs.tabs[i].proc.is_none());
+        let t0 = Instant::now();
+        let r = tabs.revive(i);
+        println!("  tab {i}: {} ({:.1} ms until live)", tabs.tabs[i].note, t0.elapsed().as_secs_f64() * 1000.0);
+        tabs.tabs[i].dirty = true;
+        let h = settle(&mut tabs, i);
+        check(&format!("tab {i} revived in a new process, pixel-identical"), r.is_ok() && h == Some(hashes[i]));
+    }
+    // Session: hibernate everything durably, then a second broker restores and revives.
+    tabs.save_session();
+    drop(tabs);
+    let mut tabs = new_tabs(exe, dir, Some(&scratch), 1100, 800);
+    check("session restored", tabs.restore_session() && tabs.tabs.len() == sites.len());
+    for i in 0..sites.len().min(tabs.tabs.len()) {
+        tabs.activate(i);
+        let h = settle(&mut tabs, i);
+        check(&format!("tab {i} restored in a new broker, pixel-identical"), h == Some(hashes[i]));
+    }
+    println!("{}", if ok { "PROCESS SELFTEST PASS" } else { "PROCESS SELFTEST FAIL" });
+    ok
+}
+
+/// Frames until two in a row match with no loading in between (styles resolved at paint start
+/// more fetches); returns the frame hash.
+fn settle(tabs: &mut Tabs, i: usize) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    let t0 = Instant::now();
+    let mut last = None;
+    while t0.elapsed() < Duration::from_secs(60) {
+        tabs.pump();
+        let t = &tabs.tabs[i];
+        t.proc.as_ref()?;
+        if t.loading || t.rendering {
+            std::thread::sleep(Duration::from_millis(20));
+            continue;
+        }
+        if t.frame_w != 0 && !t.dirty {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            t.frame.hash(&mut h);
+            let h = h.finish();
+            if last == Some(h) {
+                return last;
+            }
+            last = Some(h);
+            std::thread::sleep(Duration::from_millis(300));
+            tabs.tabs[i].dirty = true; // force one more frame to compare
+        }
+        tabs.request_frame(i);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    None
+}

@@ -1,41 +1,28 @@
 //! sarko_content: one tab per process (tasks/process-model.md).
 //!
-//!   sarko_content --content <pipe-in> <pipe-out> <section> <w> <h> <seed>
-//!       content process (spawned by a broker; handles are inherited)
+//!   sarko_content --content <pipe-in> <pipe-out> <section> <w> <h> <seed> <section bytes>
+//!       content process (spawned by a broker; handles are inherited): ipc::content
 //!   sarko_content --selftest [--sandbox none|restricted|limited|appcontainer] [--data DIR]
 //!       broker harness: 3 tabs as 3 processes, hibernate = process exit, revive into a new
 //!       process (cold and pre-spawned), pixel comparison, crash isolation, timings.
-//!
-//! The content process composes the engine's `App` with one tab. It has no network of its
-//! own: a `net::Interceptor` answers every request with a round trip to the broker.
 
-use blitz_arena::arena::{self, Hibernated};
-use blitz_arena::common;
-use blitz_arena::engine::*;
+use blitz_arena::arena;
+use blitz_arena::engine::profile_seed;
 use blitz_arena::ipc::broker::{Content, Spawn};
-use blitz_arena::ipc::win::{self, Owned, Sandbox, Section};
-use blitz_arena::ipc::{self, Msg};
-use blitz_arena::net::{self, Interceptor, RequestInfo, Response, Verdict};
-use blitz_arena::render::{Renderer, Want};
-use std::collections::HashMap;
-use std::fs::File;
-use std::os::windows::io::FromRawHandle;
+use blitz_arena::ipc::win::{self, Sandbox};
+use blitz_arena::ipc::Msg;
+use blitz_arena::engine::HOME;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 #[global_allocator]
 static GLOBAL: arena::Router = arena::Router;
 
-/// The content process's tab id. Arena data stores it (TabNet), so a revived tab must keep it.
-const TAB: u64 = 1;
-
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).is_some_and(|a| a == "--content") {
-        return content_main(&args[2..]);
+        return blitz_arena::ipc::content::main(&args[2..]);
     }
     if args.iter().any(|a| a == "--selftest") {
         let opt = |f: &str| args.iter().position(|a| a == f).and_then(|i| args.get(i + 1)).cloned();
@@ -47,236 +34,6 @@ fn main() {
     std::process::exit(2);
 }
 
-// ---------------------------------------------------------------------------------------
-// Content process
-
-type Waiting = Arc<Mutex<HashMap<u32, Sender<Result<Response, String>>>>>;
-
-/// Routes the Fetcher's requests to the broker (runs on Fetcher worker threads, outside arenas).
-struct BrokerNet {
-    tx: Arc<Mutex<File>>,
-    waiting: Waiting,
-    next: AtomicU32,
-}
-
-impl Interceptor for BrokerNet {
-    fn before(&self, req: &mut RequestInfo) -> Verdict {
-        let id = self.next.fetch_add(1, Ordering::Relaxed);
-        let (s, r) = channel();
-        self.waiting.lock().unwrap().insert(id, s);
-        // ponytail: request bodies are not visible to an Interceptor (net.rs), so POST from
-        // page fetch() goes out without its body; see process-model.md "engine changes".
-        let m = Msg::Fetch { id, url: req.url.clone(), method: req.method.clone(), kind: req.kind.into(), headers: req.headers.clone(), body: None };
-        if ipc::send(&mut *self.tx.lock().unwrap(), &m).is_err() {
-            return Verdict::Block("broker gone".into());
-        }
-        r.recv().map_or_else(|_| Verdict::Block("broker gone".into()), Verdict::Respond)
-    }
-    fn is_download(&self, _: &RequestInfo, _: &net::Head) -> bool {
-        false
-    }
-    fn download(&self, _: &RequestInfo, _: net::Head, _: &mut dyn std::io::Read) {}
-    fn after(&self, _: &RequestInfo, _: &Result<Response, String>) {}
-}
-
-/// What a sandboxed process can still do (SARKO_PROBE=1): user files, temp, network.
-fn probe() -> String {
-    if std::env::var_os("SARKO_PROBE").is_none() {
-        return String::new();
-    }
-    let ok = |b: bool| if b { "ALLOWED" } else { "denied" };
-    let home = std::env::var("USERPROFILE").unwrap_or_default();
-    let w_home = std::fs::write(Path::new(&home).join("sarko-probe.tmp"), b"x").is_ok();
-    let _ = std::fs::remove_file(Path::new(&home).join("sarko-probe.tmp"));
-    let r_docs = std::fs::read_dir(Path::new(&home).join("Documents")).is_ok();
-    let w_temp = std::fs::write(std::env::temp_dir().join("sarko-probe.tmp"), b"x").is_ok();
-    let net = "1.1.1.1:443".parse().ok().is_some_and(|a| std::net::TcpStream::connect_timeout(&a, Duration::from_secs(2)).is_ok());
-    // Snapshots need the exe at its linked base and its metadata readable (arena build_id).
-    let base = unsafe { windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null()) } as usize;
-    let meta = std::env::current_exe().ok().and_then(|p| std::fs::metadata(p).ok()).is_some();
-    if let Ok(dir) = std::env::var("SARKO_PROBE_DIR") {
-        let p = Path::new(&dir).join("probe.tmp");
-        let w = std::fs::write(&p, b"x").map_err(|e| e.to_string());
-        let mv = std::fs::rename(&p, p.with_extension("snap")).map_err(|e| e.to_string());
-        let m = std::env::current_exe().map_err(|e| e.to_string()).and_then(|p| std::fs::metadata(&p).map_err(|e| format!("{}: {e}", p.display())));
-        eprintln!("probe dir {dir}: write {w:?}, rename {mv:?}, exe metadata {:?}", m.map(|_| ()));
-    }
-    format!("write profile {}, list Documents {}, write temp {}, tcp connect {}, exe base {base:#x}, exe metadata {}", ok(w_home), ok(r_docs), ok(w_temp), ok(net), ok(meta))
-}
-
-fn content_main(a: &[String]) {
-    let t0 = Instant::now();
-    win::quiet_crashes();
-    let num = |i: usize| a.get(i).and_then(|s| s.parse::<u64>().ok()).unwrap_or_else(|| {
-        eprintln!("sarko_content: bad --content arguments");
-        std::process::exit(2)
-    });
-    let (w, h) = (num(3) as u32, num(4) as u32);
-    // Safety: the broker passed these inherited handles for us alone.
-    let tx = Arc::new(Mutex::new(unsafe { File::from_raw_handle(num(1) as usize as _) }));
-    let mut from = unsafe { File::from_raw_handle(num(0) as usize as _) };
-    let section = Section::map(Owned(num(2) as usize as _), (w * h * 4) as usize).expect("frame section");
-
-    string_cache::set_dynamic_set_locator(atom_locator);
-    assert!(foldhash::set_global_seed(num(5)), "hash seed already set");
-    let files = common::pack::map();
-    let fonts = files.len() as u32;
-    let statics = prewarm(&files);
-    let want = if std::env::var("SARKO_RENDER").is_ok_and(|v| v == "gpu") { Want::Gpu } else { Want::Cpu };
-    let renderer = Renderer::offscreen(want, w, h + CHROME_H as u32);
-    let backend = renderer.backend().to_string();
-    let mut app = App {
-        tabs: Vec::new(),
-        active: 0,
-        next_tab: TAB,
-        next_req: 1,
-        fetcher: net::Fetcher::new(),
-        handlers: HashMap::new(),
-        doc_reqs: HashMap::new(),
-        script_reqs: HashMap::new(),
-        js_fetch_reqs: HashMap::new(),
-        js_enabled: true,
-        renderer: Some(renderer),
-        files,
-        statics_fp: statics.used(),
-        chrome: None,
-        chrome_buf: Vec::new(),
-        chrome_dirty: false,
-        content_dirty: true,
-        edit: None,
-        w: w as usize,
-        h: h as usize + CHROME_H,
-        hover: None,
-        status: String::new(),
-        dir: PathBuf::new(),
-        idle_after: Duration::from_secs(u64::MAX / 4),
-        exiting: false,
-    };
-    let waiting: Waiting = Arc::default();
-    app.fetcher.set_interceptor(Some(Arc::new(BrokerNet { tx: tx.clone(), waiting: waiting.clone(), next: AtomicU32::new(1) })));
-
-    let (mtx, mrx) = channel();
-    std::thread::spawn(move || loop {
-        match ipc::recv(&mut from) {
-            Ok(Some(Msg::FetchDone { id, res })) => {
-                if let Some(s) = waiting.lock().unwrap().remove(&id) {
-                    let _ = s.send(res);
-                }
-            }
-            Ok(Some(m)) => {
-                let _ = mtx.send(m);
-            }
-            // Broker gone: nothing left to serve.
-            _ => std::process::exit(0),
-        }
-    });
-    let reply = |m: Msg| {
-        if ipc::send(&mut *tx.lock().unwrap(), &m).is_err() {
-            std::process::exit(0);
-        }
-    };
-    let init_us = t0.elapsed().as_micros() as u64;
-    reply(Msg::Ready { backend, fonts, init_us, probe: probe() });
-
-    let scratch_len = app.w * CHROME_H; // render_content wants the chrome rows; the renderer ignores them
-    let mut scratch = vec![0u32; scratch_len];
-    let mut last = (String::new(), String::new(), false);
-    loop {
-        let busy = app.tabs.iter().any(|t| t.doc_req.is_some() || t.pending > 0)
-            || !app.script_reqs.is_empty()
-            || !app.js_fetch_reqs.is_empty()
-            || !QUEUE.lock().unwrap().is_empty();
-        let js = app.tabs.first().and_then(|t| t.root()).is_some_and(|r| r.js.has_ctx());
-        // ponytail: JS tabs poll timers every 50 ms; JsState needs a next-due time to sleep exactly.
-        let m = match (busy, js) {
-            (true, _) => mrx.recv_timeout(Duration::from_millis(5)),
-            (false, true) => mrx.recv_timeout(Duration::from_millis(50)),
-            (false, false) => mrx.recv().map_err(|_| RecvTimeoutError::Disconnected),
-        };
-        match m {
-            Ok(m) => handle(&mut app, m, &section, &mut scratch, &reply),
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return,
-        }
-        app.pump_network();
-        app.tick_js();
-        if let Some(t) = app.tabs.first() {
-            let loading = t.doc_req.is_some() || t.pending > 0 || busy;
-            if (t.url(), t.title.as_str(), loading) != (last.0.as_str(), last.1.as_str(), last.2) {
-                last = (t.url().to_string(), t.title.clone(), loading);
-                reply(Msg::State { url: last.0.clone(), title: last.1.clone(), loading });
-            }
-        }
-    }
-}
-
-fn handle(app: &mut App, m: Msg, section: &Section, scratch: &mut [u32], reply: &impl Fn(Msg)) {
-    let err = |text: String| reply(Msg::Error { text });
-    match m {
-        Msg::Open { url, dir } if app.tabs.is_empty() => {
-            app.dir = PathBuf::from(dir);
-            app.new_tab(&url);
-        }
-        Msg::Navigate { url } if !app.tabs.is_empty() => app.load(0, normalize_url(&url), true),
-        Msg::Revive { path, history, hist } if app.tabs.is_empty() && (hist as usize) < history.len() => {
-            let t0 = Instant::now();
-            let path = PathBuf::from(path);
-            let h = match Hibernated::open(&path) {
-                Ok(h) => h,
-                Err(e) => return err(format!("revive: {e}")),
-            };
-            app.dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
-            if app.snap_path(h.slot()) != path {
-                return err("revive: snapshot is not named slot-<n>.snap".into());
-            }
-            let title = history[hist as usize].clone();
-            app.tabs.push(Tab { id: TAB, state: State::Asleep(h), history, hist: hist as usize, title, doc_req: None, pending: 0, note: String::new(), last_active: Instant::now(), load: Default::default() });
-            match app.wake(0) {
-                Ok(_) => reply(Msg::Revived { us: t0.elapsed().as_micros() as u64 }),
-                Err(e) => {
-                    app.tabs.clear();
-                    err(format!("revive: {e}"))
-                }
-            }
-        }
-        Msg::Click { x, y } if !app.tabs.is_empty() => {
-            if let Some(url) = app.click(x, y + CHROME_H as f32) {
-                app.load(0, url, true);
-            }
-        }
-        Msg::Scroll { dy } if !app.tabs.is_empty() => app.scroll_by(dy as f64),
-        Msg::Render => {
-            let t0 = Instant::now();
-            if app.tabs.is_empty() {
-                return err("no tab".into());
-            }
-            app.render_content(scratch);
-            let (w, h) = (app.w, app.h - CHROME_H);
-            let Some(frame) = app.renderer.as_mut().and_then(|r| r.present()) else { return err("no frame".into()) };
-            // Safety: the section holds w * h u32s (the broker sized it from the same w, h).
-            let out = unsafe { std::slice::from_raw_parts_mut(section.ptr as *mut u32, w * h) };
-            out.copy_from_slice(&frame[CHROME_H * w..CHROME_H * w + w * h]);
-            reply(Msg::Frame { w: w as u32, h: h as u32, us: t0.elapsed().as_micros() as u64 });
-        }
-        Msg::Hibernate if !app.tabs.is_empty() => {
-            let t0 = Instant::now();
-            match app.sleep(0) {
-                Ok((_, bytes)) => {
-                    let State::Asleep(h) = &app.tabs[0].state else { return err("not asleep".into()) };
-                    let t = &app.tabs[0];
-                    let path = app.snap_path(h.slot()).display().to_string();
-                    reply(Msg::Hibernated { path, history: t.history.clone(), hist: t.hist as u32, bytes: bytes as u64, us: t0.elapsed().as_micros() as u64 });
-                    // The snapshot is the tab now: the process ends and its memory goes back to the OS.
-                    std::process::exit(0);
-                }
-                Err(e) => err(e),
-            }
-        }
-        // Safety: deliberate fault for the crash isolation test.
-        Msg::Crash => unsafe { std::ptr::null_mut::<u8>().write_volatile(1) },
-        _ => err("unexpected message".into()),
-    }
-}
 
 // ---------------------------------------------------------------------------------------
 // Broker selftest
@@ -309,7 +66,7 @@ struct Harness {
 
 impl Harness {
     fn spawn(&self) -> Result<(Content, String), String> {
-        let o = Spawn { exe: &self.exe, sandbox: self.sandbox, w: 1100, h: 706, seed: self.seed, memory_limit: 2 << 30, allow_file: false };
+        let o = Spawn { exe: &self.exe, sandbox: self.sandbox, w: 1100, h: 706, cap: 1100 * 706, seed: self.seed, memory_limit: 2 << 30, allow_file: false };
         let c = Content::spawn(&o).map_err(|e| e.to_string())?;
         let info = c.wait_for(30, |m| match m {
             Msg::Ready { backend, fonts, init_us, probe } => Some(format!("{backend}, {fonts} fonts, init {:.1} ms{}{probe}", *init_us as f64 / 1000.0, if probe.is_empty() { "" } else { "; " })),
@@ -329,15 +86,15 @@ fn loaded(c: &Content, secs: u64) -> Result<String, String> {
 /// Render and return (frame hash, ink pixels, content-side paint ms).
 fn render(c: &Content) -> Result<(u64, usize, f64), String> {
     c.send(&Msg::Render).map_err(|e| e.to_string())?;
-    let us = c.wait_for(30, |m| if let Msg::Frame { us, .. } = m { Some(*us) } else { None })?;
-    let f = c.frame();
+    let (w, h, us) = c.wait_for(30, |m| if let Msg::Frame { w, h, us } = m { Some((*w, *h, *us)) } else { None })?;
+    let f = c.frame(w, h);
     if let Ok(dir) = std::env::var("SARKO_DUMP") {
         // Debug: raw 0RGB frames, numbered in render order.
         static N: AtomicU32 = AtomicU32::new(0);
         let bytes: Vec<u8> = f.iter().flat_map(|p| p.to_le_bytes()).collect();
-        let _ = std::fs::write(Path::new(&dir).join(format!("{:02}-{}x{}.raw", N.fetch_add(1, Ordering::Relaxed), c.w, c.h)), bytes);
+        let _ = std::fs::write(Path::new(&dir).join(format!("{:02}-{}x{}.raw", N.fetch_add(1, Ordering::Relaxed), w, h)), bytes);
     }
-    Ok((hash(f),f.iter().filter(|&&p| p != 0xffffff).count(), us as f64 / 1000.0))
+    Ok((hash(f), f.iter().filter(|&&p| p != 0xffffff).count(), us as f64 / 1000.0))
 }
 
 /// Render until two frames in a row match: painting resolves styles, which starts more
@@ -367,7 +124,7 @@ fn settle(c: &Content) -> Result<(u64, usize, f64), String> {
 /// Ask for a snapshot (retrying while the tab is busy) and wait for the process to end.
 fn hibernate(c: &Content) -> Result<(String, Vec<String>, u32, u64, f64), String> {
     for _ in 0..100 {
-        c.send(&Msg::Hibernate).map_err(|e| e.to_string())?;
+        c.send(&Msg::Hibernate { durable: false }).map_err(|e| e.to_string())?;
         match c.wait_for(30, |m| if let Msg::Hibernated { path, history, hist, bytes, us } = m { Some((path.clone(), history.clone(), *hist, *bytes, *us as f64 / 1000.0)) } else { None }) {
             Ok(v) => {
                 c.child.wait(5000).ok_or("process did not exit after hibernating")?;
@@ -449,6 +206,10 @@ fn run_selftest(sandbox: Sandbox, data: Option<PathBuf>) -> Result<bool, String>
     let mut tabs = Vec::new();
     for (i, url) in sites.iter().enumerate() {
         let (c, _) = h.spawn()?;
+        // The fixed cost of a content process: initialised (statics, fonts, renderer), no page.
+        std::thread::sleep(Duration::from_millis(200));
+        let (ws, private) = c.child.memory();
+        println!("  empty content process {}: working set {}, private {}", c.child.pid, mb(ws), mb(private));
         let dir = data.join(format!("tab-{i}"));
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         c.send(&Msg::Open { url: url.to_string(), dir: dir.display().to_string() }).map_err(|e| e.to_string())?;
@@ -457,6 +218,8 @@ fn run_selftest(sandbox: Sandbox, data: Option<PathBuf>) -> Result<bool, String>
     let mut hashes = Vec::new();
     for (i, c) in tabs.iter().enumerate() {
         let title = loaded(c, 60)?;
+        let (ws, private) = c.child.memory();
+        println!("  tab {i} loaded, not painted yet: working set {}, private {}", mb(ws), mb(private));
         let (hh, ink, paint) = settle(c)?;
         let (ws, private) = c.child.memory();
         println!("  tab {i} pid {}: {title:.50}  ink {ink}  paint {paint:.0} ms  working set {}  private {}", c.child.pid, mb(ws), mb(private));

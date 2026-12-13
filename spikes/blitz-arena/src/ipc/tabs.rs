@@ -1,0 +1,381 @@
+//! Broker-side tab table: each tab is a content process (`broker::Content`) or a snapshot on
+//! disk. Used by the browser shell in process mode (tasks/process-model.md "switch-over").
+//!
+//! - Every tab has its own folder `<data>/tabs/<id>/` holding its snapshot, so any process can
+//!   revive any tab (no slot bookkeeping across processes).
+//! - Hibernate = the content process writes its snapshot and exits; revive = a pre-spawned
+//!   spare process maps it. The spare is replaced right after it is taken.
+//! - Frames: a process sends `Dirty`; the shell asks for a frame of the visible tab
+//!   (`request_frame`), the process paints into its section and sends `Frame`, `pump` copies
+//!   the pixels out. At most one `Render` is in flight per process, so the section is never
+//!   written while it is read.
+
+use super::broker::{Content, Spawn};
+use super::win::Sandbox;
+use super::Msg;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+pub struct RemoteTab {
+    /// Folder id (stable across sessions).
+    pub id: u64,
+    pub url: String,
+    pub title: String,
+    pub history: Vec<String>,
+    pub hist: usize,
+    pub loading: bool,
+    /// Link under the pointer, CSS cursor name (from the content process).
+    pub hover: String,
+    pub cursor: String,
+    /// The live process, or None: asleep (`snapshot`) or not started / crashed.
+    pub proc: Option<Content>,
+    pub snapshot: Option<PathBuf>,
+    /// Last frame received (w * h 0RGB).
+    pub frame: Vec<u32>,
+    pub frame_w: u32,
+    pub frame_h: u32,
+    /// The process reported changes since the last frame; a `Render` is outstanding.
+    pub dirty: bool,
+    pub rendering: bool,
+    pub last_active: Instant,
+    /// Last message about the tab for the status bar (hibernate/revive timing, crash).
+    pub note: String,
+}
+
+pub struct Tabs {
+    pub tabs: Vec<RemoteTab>,
+    pub active: usize,
+    /// URLs the pages asked to open in new tabs (Ctrl+click, middle click).
+    pub opened: Vec<String>,
+    spare: Option<Content>,
+    exe: PathBuf,
+    sandbox: Sandbox,
+    seed: u64,
+    data: PathBuf,
+    next_id: u64,
+    w: u32,
+    h: u32,
+    cap: usize,
+}
+
+impl Tabs {
+    /// `exe` = the content binary; `w, h` = the view (content area); `cap` = the largest view
+    /// in pixels any tab will get (each process's frame section holds that much).
+    pub fn new(exe: PathBuf, sandbox: Sandbox, seed: u64, data: &Path, w: u32, h: u32, cap: usize) -> Tabs {
+        let mut t = Tabs { tabs: Vec::new(), active: 0, opened: Vec::new(), spare: None, exe, sandbox, seed, data: data.join("tabs"), next_id: 1, w, h, cap };
+        t.refill_spare();
+        t
+    }
+
+    fn spawn(&self) -> std::io::Result<Content> {
+        let o = Spawn { exe: &self.exe, sandbox: self.sandbox, w: self.w, h: self.h, cap: self.cap, seed: self.seed, memory_limit: 4 << 30, allow_file: true };
+        Content::spawn(&o)
+    }
+
+    fn refill_spare(&mut self) {
+        if self.spare.is_none() {
+            match self.spawn() {
+                Ok(c) => self.spare = Some(c),
+                Err(e) => eprintln!("process mode: cannot start a content process: {e}"),
+            }
+        }
+    }
+
+    /// A ready content process of the current view size: the spare (replaced at once) or a
+    /// new one.
+    fn take_process(&mut self) -> Result<Content, String> {
+        let c = match self.spare.take() {
+            Some(c) => c,
+            None => self.spawn().map_err(|e| e.to_string())?,
+        };
+        c.wait_for(30, |m| matches!(m, Msg::Ready { .. }).then_some(()))?;
+        c.send(&Msg::Resize { w: self.w, h: self.h }).map_err(|e| e.to_string())?;
+        self.refill_spare();
+        Ok(c)
+    }
+
+    fn dir(&self, id: u64) -> PathBuf {
+        self.data.join(id.to_string())
+    }
+
+    /// New tab loading `url`; returns its index.
+    pub fn open(&mut self, url: &str) -> usize {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.tabs.push(RemoteTab {
+            id,
+            url: url.to_string(),
+            title: url.to_string(),
+            history: vec![url.to_string()],
+            hist: 0,
+            loading: true,
+            hover: String::new(),
+            cursor: "default".into(),
+            proc: None,
+            snapshot: None,
+            frame: Vec::new(),
+            frame_w: 0,
+            frame_h: 0,
+            dirty: true,
+            rendering: false,
+            last_active: Instant::now(),
+            note: String::new(),
+        });
+        let i = self.tabs.len() - 1;
+        self.start(i);
+        i
+    }
+
+    /// Load the tab's current URL in a fresh process (new tab, crashed tab, failed revive).
+    fn start(&mut self, i: usize) {
+        let dir = self.dir(self.tabs[i].id);
+        let _ = std::fs::remove_dir_all(&dir);
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            self.tabs[i].note = format!("cannot create {}: {e}", dir.display());
+            return;
+        }
+        let res = self.take_process().and_then(|c| {
+            let url = self.tabs[i].url.clone();
+            c.send(&Msg::Open { url, dir: dir.display().to_string() }).map_err(|e| e.to_string())?;
+            Ok(c)
+        });
+        let t = &mut self.tabs[i];
+        match res {
+            Ok(c) => {
+                t.proc = Some(c);
+                t.snapshot = None;
+                t.loading = true;
+                t.dirty = true;
+            }
+            Err(e) => t.note = format!("content process failed: {e}"),
+        }
+    }
+
+    pub fn send(&self, i: usize, m: &Msg) {
+        if let Some(c) = self.tabs.get(i).and_then(|t| t.proc.as_ref()) {
+            let _ = c.send(m);
+        }
+    }
+
+    pub fn navigate(&mut self, i: usize, url: &str) {
+        if self.tabs[i].proc.is_some() {
+            self.send(i, &Msg::Navigate { url: url.to_string() });
+        } else {
+            let t = &mut self.tabs[i];
+            t.history.truncate(t.hist + 1);
+            t.history.push(url.to_string());
+            t.hist = t.history.len() - 1;
+            t.url = url.to_string();
+            self.start(i);
+        }
+    }
+
+    /// Write tab i's snapshot and end its process. Err while the tab is loading.
+    pub fn hibernate(&mut self, i: usize, durable: bool) -> Result<(f64, u64), String> {
+        let t = &mut self.tabs[i];
+        let Some(c) = t.proc.as_ref() else { return Err("tab is not live".into()) };
+        c.send(&Msg::Hibernate { durable }).map_err(|e| e.to_string())?;
+        let (path, history, hist, bytes, us) = c.wait_for(30, |m| match m {
+            Msg::Hibernated { path, history, hist, bytes, us } => Some((path.clone(), history.clone(), *hist, *bytes, *us)),
+            _ => None,
+        })?;
+        let _ = c.child.wait(5000);
+        t.proc = None;
+        t.snapshot = Some(PathBuf::from(path));
+        t.history = history;
+        t.hist = hist as usize;
+        t.rendering = false;
+        let ms = us as f64 / 1000.0;
+        t.note = format!("hibernated {:.1} MB in {ms:.1} ms; process ended", bytes as f64 / 1048576.0);
+        Ok((ms, bytes))
+    }
+
+    /// Revive a hibernated tab into the spare process. Returns the map + wake time in ms.
+    pub fn revive(&mut self, i: usize) -> Result<f64, String> {
+        let Some(path) = self.tabs[i].snapshot.clone() else { return Err("tab is not hibernated".into()) };
+        let t0 = Instant::now();
+        let c = self.take_process()?;
+        let t = &self.tabs[i];
+        c.send(&Msg::Revive { path: path.display().to_string(), history: t.history.clone(), hist: t.hist as u32 }).map_err(|e| e.to_string())?;
+        let us = c.wait_for(30, |m| if let Msg::Revived { us } = m { Some(*us) } else { None })?;
+        let total = t0.elapsed().as_secs_f64() * 1000.0;
+        let t = &mut self.tabs[i];
+        t.proc = Some(c);
+        t.snapshot = None;
+        t.dirty = true;
+        t.note = format!("revived in {:.2} ms (map + wake), {total:.1} ms with the process hand-over", us as f64 / 1000.0);
+        Ok(us as f64 / 1000.0)
+    }
+
+    /// Make tab i live: revive it, or (re)load it if it has no process and no snapshot.
+    pub fn ensure_live(&mut self, i: usize) {
+        self.tabs[i].last_active = Instant::now();
+        if self.tabs[i].proc.is_some() {
+            return;
+        }
+        if self.tabs[i].snapshot.is_some() {
+            if let Err(e) = self.revive(i) {
+                self.tabs[i].note = format!("revive failed ({e}); reloading");
+                self.start(i);
+            }
+        } else {
+            self.start(i);
+        }
+    }
+
+    pub fn activate(&mut self, i: usize) {
+        if i < self.tabs.len() {
+            self.active = i;
+            self.ensure_live(i);
+        }
+    }
+
+    pub fn close(&mut self, i: usize) {
+        let t = self.tabs.remove(i);
+        drop(t.proc); // ends the process (job closed or killed)
+        let _ = std::fs::remove_dir_all(self.dir(t.id));
+        if i < self.active || self.active >= self.tabs.len() {
+            self.active = self.active.saturating_sub(1);
+        }
+    }
+
+    /// New view size for every live process and the spare.
+    pub fn resize(&mut self, w: u32, h: u32) {
+        let (w, h) = (w.max(1), h.max(1));
+        if (w, h) == (self.w, self.h) || w as usize * h as usize > self.cap {
+            return;
+        }
+        (self.w, self.h) = (w, h);
+        for i in 0..self.tabs.len() {
+            self.send(i, &Msg::Resize { w, h });
+        }
+        if let Some(s) = &self.spare {
+            let _ = s.send(&Msg::Resize { w, h });
+        }
+    }
+
+    /// Ask tab i's process for a frame if it changed and none is in flight.
+    pub fn request_frame(&mut self, i: usize) {
+        let t = &mut self.tabs[i];
+        if let (Some(c), true, false) = (&t.proc, t.dirty, t.rendering) {
+            if c.send(&Msg::Render).is_ok() {
+                t.rendering = true;
+                t.dirty = false;
+            }
+        }
+    }
+
+    /// Handle every message that arrived. Returns (chrome changed, frame of the active tab
+    /// arrived).
+    pub fn pump(&mut self) -> (bool, bool) {
+        let (mut chrome, mut frame) = (false, false);
+        for (i, t) in self.tabs.iter_mut().enumerate() {
+            loop {
+                let Some(c) = &t.proc else { break };
+                let m = match c.rx.try_recv() {
+                    Ok(m) => m,
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        let code = c.child.wait(1000);
+                        t.note = format!("content process ended ({}); activate the tab to reload", code.map_or("?".into(), |c| format!("{c:#x}")));
+                        t.title = format!("crashed: {}", t.title);
+                        t.proc = None;
+                        t.loading = false;
+                        t.rendering = false;
+                        chrome = true;
+                        break;
+                    }
+                };
+                match m {
+                    Msg::State { url, title, loading, history, hist, hover, cursor } => {
+                        chrome |= url != t.url || title != t.title || loading != t.loading || hist as usize != t.hist || history.len() != t.history.len() || hover != t.hover;
+                        (t.url, t.title, t.loading, t.history, t.hist, t.hover, t.cursor) = (url, title, loading, history, hist as usize, hover, cursor);
+                    }
+                    Msg::Dirty => t.dirty = true,
+                    Msg::Frame { w, h, .. } => {
+                        let px = c.frame(w, h);
+                        t.frame.clear();
+                        t.frame.extend_from_slice(px);
+                        (t.frame_w, t.frame_h) = (w, h);
+                        t.rendering = false;
+                        frame |= i == self.active;
+                    }
+                    Msg::OpenTab { url } => self.opened.push(url),
+                    Msg::Error { text } => t.note = text,
+                    _ => {}
+                }
+            }
+        }
+        (chrome, frame)
+    }
+
+    /// Hibernate live background tabs idle for longer than `after`.
+    pub fn auto_sleep(&mut self, after: Duration) {
+        for i in 0..self.tabs.len() {
+            let t = &self.tabs[i];
+            if i != self.active && t.proc.is_some() && !t.loading && t.last_active.elapsed() > after {
+                let _ = self.hibernate(i, false);
+            }
+        }
+    }
+
+    fn session_path(&self) -> PathBuf {
+        self.data.with_file_name("session-proc.txt")
+    }
+
+    /// Hibernate every tab (durably) and write the session: per tab its folder id, snapshot
+    /// state and history.
+    pub fn save_session(&mut self) {
+        for i in 0..self.tabs.len() {
+            if self.tabs[i].proc.is_some() && self.hibernate(i, true).is_err() {
+                self.tabs[i].proc = None; // still loading: reload next time
+            }
+        }
+        let mut out = format!("active\t{}\n", self.active);
+        for t in &self.tabs {
+            let snap = t.snapshot.as_ref().map_or("-".into(), |p| p.display().to_string());
+            out += &format!("{}\t{snap}\t{}\t{}\n", t.id, t.hist, t.history.join("\u{1f}"));
+        }
+        let _ = std::fs::write(self.session_path(), out);
+    }
+
+    /// Restore the tabs of the last session (all asleep or unloaded); the caller activates one.
+    pub fn restore_session(&mut self) -> bool {
+        let Ok(text) = std::fs::read_to_string(self.session_path()) else { return false };
+        let mut lines = text.lines();
+        let active: usize = lines.next().and_then(|l| l.strip_prefix("active\t")).and_then(|v| v.parse().ok()).unwrap_or(0);
+        for line in lines {
+            let mut p = line.splitn(4, '\t');
+            let (Some(id), Some(snap), Some(hist), Some(urls)) = (p.next(), p.next(), p.next(), p.next()) else { continue };
+            let Ok(id) = id.parse::<u64>() else { continue };
+            let history: Vec<String> = urls.split('\u{1f}').map(String::from).collect();
+            let hist = hist.parse::<usize>().unwrap_or(0).min(history.len().saturating_sub(1));
+            let snapshot = Some(PathBuf::from(snap)).filter(|p| snap != "-" && p.exists());
+            self.next_id = self.next_id.max(id + 1);
+            self.tabs.push(RemoteTab {
+                id,
+                url: history[hist].clone(),
+                title: history[hist].clone(),
+                history,
+                hist,
+                loading: false,
+                hover: String::new(),
+                cursor: "default".into(),
+                proc: None,
+                snapshot,
+                frame: Vec::new(),
+                frame_w: 0,
+                frame_h: 0,
+                dirty: true,
+                rendering: false,
+                last_active: Instant::now(),
+                note: String::new(),
+            });
+        }
+        if self.tabs.is_empty() {
+            return false;
+        }
+        self.active = active.min(self.tabs.len() - 1);
+        true
+    }
+}
