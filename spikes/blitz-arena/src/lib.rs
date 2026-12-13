@@ -3,6 +3,7 @@
 #[path = "../../../src/arena.rs"]
 #[allow(dead_code)]
 pub mod arena;
+pub mod chrome;
 pub mod common;
 pub mod embed;
 pub mod engine;

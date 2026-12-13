@@ -147,9 +147,12 @@ pub fn esc(s: &str) -> String {
 
 pub fn normalize_url(input: &str) -> String {
     let s = input.trim();
-    if s.contains("://") || s.starts_with("about:") || s.starts_with("file:") {
+    let host = s.split(['/', '?', '#']).next().unwrap_or_default();
+    if s.contains("://") || s.starts_with("about:") || s.starts_with("file:") || s.starts_with("data:") {
         s.to_string()
-    } else if s.contains('.') && !s.contains(' ') {
+    } else if host.starts_with("localhost") || host.starts_with("127.") || host.starts_with('[') {
+        format!("http://{s}")
+    } else if (host.contains('.') && !host.ends_with('.')) && !s.contains(' ') {
         format!("https://{s}")
     } else {
         let q: String = url::form_urlencoded::byte_serialize(s.as_bytes()).collect();
@@ -169,9 +172,9 @@ p { color: #5b6475; line-height: 1.5 }
 kbd { background: #e9ebf1; border-radius: 4px; padding: 1px 6px; font-family: monospace }
 </style></head><body><div class="wrap">
 <h1>sarko on Blitz</h1>
-<p>Every tab is one memory arena: Stylo styles, Taffy and Parley lay out, Vello paints. Press
-<kbd>Ctrl+H</kbd> to hibernate a tab to disk and revive it, or close the window and start again:
-tabs come back from their snapshots. No JavaScript yet.</p>
+<p>Every tab is one memory arena: Stylo styles, Taffy and Parley lay out, Vello paints, QuickJS
+runs scripts. Press <kbd>Ctrl+H</kbd> (or the moon button) to hibernate a tab to disk and revive
+it, or close the window and start again: tabs come back from their snapshots.</p>
 <div class="sites">
 <a href="https://example.com/">example.com<span>simple</span></a>
 <a href="https://news.ycombinator.com/">Hacker News<span>tables</span></a>
@@ -181,8 +184,10 @@ tabs come back from their snapshots. No JavaScript yet.</p>
 <a href="https://developer.mozilla.org/en-US/docs/Web/CSS/display">MDN<span>docs</span></a>
 </div>
 <p><kbd>Ctrl+L</kbd> address bar · <kbd>Ctrl+T</kbd> new tab · <kbd>Ctrl+W</kbd> close ·
-<kbd>Ctrl+Tab</kbd> next tab · <kbd>Alt+Left/Right</kbd> back/forward · <kbd>F5</kbd> reload ·
-<kbd>Ctrl+Shift+H</kbd> hibernate background tabs</p>
+<kbd>Ctrl+Shift+T</kbd> reopen · <kbd>Ctrl+Tab</kbd> / <kbd>Ctrl+1..9</kbd> switch ·
+<kbd>Alt+Left/Right</kbd> back/forward · <kbd>F5</kbd> reload · <kbd>Ctrl+F</kbd> find ·
+<kbd>Ctrl +/-/0</kbd> zoom · <kbd>F12</kbd> diagnostics and console ·
+<kbd>Ctrl+Shift+H</kbd> hibernate background tabs. Right-click a tab for hibernate/wake.</p>
 </div></body></html>"#;
 
 pub struct App {
@@ -214,11 +219,14 @@ pub struct App {
     pub dir: PathBuf,
     pub idle_after: Duration,
     pub exiting: bool,
+    /// Browser chrome state (src/chrome): menus, find, zoom, panel, favicons. System heap.
+    pub shell: crate::chrome::Shell,
 }
 
 impl App {
     pub fn view(&self) -> (u32, u32) {
-        (self.w as u32, (self.h.saturating_sub(CHROME_H)).max(1) as u32)
+        let panel = self.shell.panel_px(self.ui_scale());
+        (self.w as u32, (self.h.saturating_sub(CHROME_H + panel)).max(1) as u32)
     }
 
     pub fn snap_path(&self, slot: usize) -> PathBuf {
@@ -349,14 +357,14 @@ impl App {
         if url.starts_with("http") && !crate::loading::legacy() {
             self.preload(i, &html, &url);
         }
-        let (vw, vh) = self.view();
+        let vp = self.page_viewport(i);
         let files = &self.files;
         let fp = self.statics_fp;
         let t_parse = Instant::now();
         arena.enter(|| {
             let base = if url.starts_with("about:") { None } else { Some(url.clone()) };
             let config = DocumentConfig {
-                viewport: Some(Viewport::new(vw, vh, 1.0, ColorScheme::Light)),
+                viewport: Some(vp),
                 base_url: base,
                 net_provider: Some(Arc::new(TabNet(tab_id))),
                 html_parser_provider: Some(Arc::new(blitz_html::HtmlProvider)),
@@ -447,6 +455,7 @@ impl App {
             Ok(h) => {
                 self.tabs[i].state = State::Asleep(h);
                 self.tabs[i].note = format!("hibernated {} in {ms:.1} ms", mb(bytes));
+                self.shell.note_sleep(self.tabs[i].id, ms, bytes); // diagnostics panel
                 self.chrome_dirty = true;
                 Ok((ms, bytes))
             }
@@ -476,6 +485,7 @@ impl App {
         a.enter(|| crate::web::on_revive(p)); // web stream: reopen streams, revive workers
         self.tabs[i].state = State::Live(a);
         self.tabs[i].note = format!("revived in {ms:.2} ms");
+        self.shell.note_wake(self.tabs[i].id, ms); // diagnostics panel
         self.content_dirty = true;
         self.chrome_dirty = true;
         Ok(ms)
@@ -819,7 +829,7 @@ impl App {
     pub fn scroll_by(&mut self, dy: f64) {
         let tab = &self.tabs[self.active];
         if let (Some(root), Some(_)) = (tab.root(), tab.arena()) {
-            let (_, vh) = self.view();
+            let vh = root.doc.viewport().logical_size().1;
             let height = root.doc.try_root_element().map_or(0.0, |r| r.final_layout().size.height as f64);
             root.scroll = (root.scroll + dy).min((height - vh as f64).max(0.0)).max(0.0);
             self.content_dirty = true;
@@ -829,6 +839,7 @@ impl App {
     pub fn render_content(&mut self, buf: &mut [u32]) {
         let (vw, vh) = self.view();
         let i = self.active;
+        let vp = self.page_viewport(i);
         let dirty = self.content_dirty;
         let open = self.check_gate(i);
         self.content_dirty = dirty;
@@ -850,8 +861,8 @@ impl App {
                     let t0 = Instant::now();
                     a.enter(|| {
                         let doc = &mut root.doc;
-                        if doc.viewport().window_size != (vw, vh) {
-                            doc.set_viewport(Viewport::new(vw, vh, 1.0, ColorScheme::Light));
+                        if *doc.viewport() != vp {
+                            doc.set_viewport(vp.clone()); // size, DPI, zoom (src/chrome)
                         }
                         doc.handle_messages();
                         // A head stylesheet inserted after first paint (by script) would make
@@ -899,143 +910,6 @@ impl App {
             load.t.held_frames += 1;
         }
         self.refresh_title(i);
-    }
-
-    pub fn chrome_html(&self) -> String {
-        let mut tabs = String::new();
-        for (i, t) in self.tabs.iter().enumerate() {
-            let mut class = String::from("tab");
-            if i == self.active {
-                class += " active";
-            }
-            if matches!(t.state, State::Asleep(_)) {
-                class += " sleep";
-            }
-            let busy = if t.doc_req.is_some() || t.pending > 0 { "&#8987; " } else { "" };
-            let zz = if matches!(t.state, State::Asleep(_)) { "zz " } else { "" };
-            tabs += &format!(
-                "<div class='{class}' id='tab-{i}'><span class='t' id='tab-{i}-t'>{busy}{zz}{}</span><span class='x' id='close-{i}'>&#215;</span></div>",
-                esc(&t.title.chars().take(60).collect::<String>())
-            );
-        }
-        let tab = &self.tabs[self.active];
-        let (url, url_class) = match &self.edit {
-            Some(e) => (format!("{}|", esc(e)), "edit"),
-            None => (esc(tab.url()), ""),
-        };
-        let off = |on: bool| if on { "" } else { " off" };
-        let status = match &self.hover {
-            Some(h) => esc(h),
-            None => esc(&self.status_line()),
-        };
-        format!(
-            r#"<html><head><style>
-body {{ margin: 0; font-family: sans-serif; font-size: 13px; background: #dee1e6; color: #202124 }}
-.tabs {{ display: flex; height: 32px; align-items: flex-end; padding: 0 6px; gap: 2px }}
-.tab {{ width: 200px; height: 28px; background: #ebedf0; border-radius: 8px 8px 0 0; display: flex;
-  align-items: center; padding: 0 8px; overflow: hidden; white-space: nowrap }}
-.tab.active {{ background: #ffffff }}
-.t {{ flex: 1; overflow: hidden }}
-.x {{ width: 16px; color: #80868b; text-align: center }}
-.sleep .t {{ color: #8c9096 }}
-#new {{ padding: 0 12px 4px 12px; font-size: 18px; color: #5f6368 }}
-.bar {{ display: flex; height: 40px; background: #ffffff; align-items: center; gap: 4px; padding: 0 8px }}
-.btn {{ width: 30px; text-align: center; font-size: 17px; color: #3c4043 }}
-.off {{ color: #c4c7cc }}
-#url {{ flex: 1; height: 28px; background: #f1f3f4; border-radius: 14px; padding: 5px 14px;
-  white-space: nowrap; overflow: hidden; font-size: 14px }}
-#url.edit {{ background: #ffffff; border: 2px solid #1a73e8; padding: 3px 12px }}
-#hib {{ padding: 5px 12px; background: #e8f0fe; color: #1967d2; border-radius: 6px; font-weight: bold; margin-left: 4px }}
-.status {{ height: 22px; background: #f8f9fa; border-bottom: 1px solid #dadce0; padding: 3px 12px;
-  font-size: 12px; color: #5f6368; white-space: nowrap; overflow: hidden }}
-</style></head><body>
-<div class="tabs">{tabs}<span id="new">+</span></div>
-<div class="bar"><span class="btn{back}" id="back">&#8592;</span><span class="btn{fwd}" id="fwd">&#8594;</span><span class="btn" id="reload">&#8635;</span>
-<div id="url" class="{url_class}">{url}</div><span id="hib">Hibernate</span></div>
-<div class="status">{status}</div>
-</body></html>"#,
-            back = off(tab.hist > 0),
-            fwd = off(tab.hist + 1 < tab.history.len()),
-        )
-    }
-
-    pub fn status_line(&self) -> String {
-        if !self.status.is_empty() {
-            return self.status.clone();
-        }
-        let tab = &self.tabs[self.active];
-        let mut parts = Vec::new();
-        match &tab.state {
-            State::Live(a) => {
-                parts.push(format!("slot {}", a.slot()));
-                parts.push(format!("arena {}", mb(a.used())));
-            }
-            State::Asleep(h) => parts.push(format!("hibernated (slot {})", h.slot())),
-            State::Blank => parts.push("loading".into()),
-        }
-        if tab.pending > 0 {
-            parts.push(format!("{} resources loading", tab.pending));
-        }
-        let asleep = self.tabs.iter().filter(|t| matches!(t.state, State::Asleep(_))).count();
-        parts.push(format!("{} tabs, {asleep} hibernated", self.tabs.len()));
-        if !tab.note.is_empty() {
-            parts.push(tab.note.clone());
-        }
-        parts.join("   |   ")
-    }
-
-    pub fn render_chrome(&mut self) {
-        let html = self.chrome_html();
-        let w = self.w as u32;
-        let chrome = self.chrome.take().unwrap().reset().expect("chrome arena");
-        let files = &self.files;
-        let gpu = self.renderer.is_some();
-        let out = &mut self.chrome_buf;
-        out.resize(self.w * CHROME_H, 0);
-        chrome.enter(|| {
-            let config = DocumentConfig {
-                viewport: Some(Viewport::new(w, CHROME_H as u32, 1.0, ColorScheme::Light)),
-                font_ctx: Some(common::pack_font_ctx(files)),
-                ..Default::default()
-            };
-            let mut doc = HtmlDocument::from_html(&html, config);
-            doc.resolve_at_time_origin();
-            if !gpu {
-                let rgba = render_to_buffer::<VelloCpuImageRenderer, _>(|s| blitz_paint::paint_scene(s, &mut doc, 1.0, w, CHROME_H as u32, 0, 0), w, CHROME_H as u32);
-                for (px, c) in out.iter_mut().zip(rgba.chunks_exact(4)) {
-                    *px = blend_white(c);
-                }
-            }
-            chrome.set_root(Box::into_raw(Box::new(doc)) as usize);
-        });
-        self.chrome = Some(chrome);
-        self.chrome_dirty = false;
-    }
-
-    /// Paint the (already built) chrome document through the renderer.
-    pub fn paint_chrome(&mut self) {
-        let (Some(r), Some(chrome)) = (self.renderer.as_mut(), self.chrome.as_ref()) else { return };
-        if chrome.root() == 0 {
-            return;
-        }
-        let doc = unsafe { &mut *(chrome.root() as *mut HtmlDocument) };
-        r.paint_document(chrome, doc, (0, 0, self.w as u32, CHROME_H as u32));
-    }
-
-    /// The id attribute of the chrome element under (x, y), if any.
-    pub fn chrome_hit(&self, x: f32, y: f32) -> Option<String> {
-        let chrome = self.chrome.as_ref()?;
-        let doc = unsafe { &*(chrome.root() as *const HtmlDocument) };
-        chrome.enter(|| {
-            let mut n = doc.element_from_point(x, y)?;
-            loop {
-                let node = doc.get_node(n)?;
-                if let Some(id) = node.attr(local_name!("id")) {
-                    return Some(outside_copy(id));
-                }
-                n = node.parent?;
-            }
-        })
     }
 
     pub fn auto_sleep(&mut self) {

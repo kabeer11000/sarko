@@ -150,7 +150,7 @@ pub fn use_fake_clipboard() {
     FAKE_CLIP_ON.store(true, Relaxed);
 }
 
-fn clip_set(s: &str) {
+pub fn clip_set(s: &str) {
     if FAKE_CLIP_ON.load(Relaxed) {
         *FAKE_CLIP.lock().unwrap() = Some(s.to_owned());
         return;
@@ -176,7 +176,7 @@ fn clip_set(s: &str) {
     }
 }
 
-fn clip_get() -> Option<String> {
+pub fn clip_get() -> Option<String> {
     if FAKE_CLIP_ON.load(Relaxed) {
         return FAKE_CLIP.lock().unwrap().clone();
     }
@@ -562,6 +562,7 @@ impl App {
     }
 
     pub fn pointer_move(&mut self, x: f32, y: f32, mods: Mods) {
+        let (x, y) = self.page_xy(x, y); // zoom/DPI (src/chrome)
         let ok = LAST_MOVE.get().is_none_or(|t| t.elapsed() >= MOVE_JS_INTERVAL);
         if ok {
             LAST_MOVE.set(Some(Instant::now()));
@@ -573,6 +574,7 @@ impl App {
     }
 
     pub fn pointer_down(&mut self, x: f32, y: f32, button: u8, mods: Mods) {
+        let (x, y) = self.page_xy(x, y);
         let (btn, bit) = button_of(button);
         BUTTONS.set(BUTTONS.get() | bit);
         let b = BUTTONS.get();
@@ -580,6 +582,7 @@ impl App {
     }
 
     pub fn pointer_up(&mut self, x: f32, y: f32, button: u8, mods: Mods) {
+        let (x, y) = self.page_xy(x, y);
         let (btn, bit) = button_of(button);
         BUTTONS.set(BUTTONS.get() & !bit);
         let b = BUTTONS.get();
@@ -595,6 +598,7 @@ impl App {
     /// Wheel at (x, y) by (dx, dy) pixels; positive dy scrolls down (DOM deltaY). Scrolls the
     /// innermost scrollable box under the pointer, chaining to the viewport.
     pub fn wheel(&mut self, x: f32, y: f32, dx: f64, dy: f64) {
+        let (x, y) = self.page_xy(x, y);
         let b = BUTTONS.get();
         self.ui(|s| {
             let ptr = pointer(x, y, s, MouseEventButton::Main, b, Mods::default());
@@ -744,6 +748,7 @@ impl App {
 
     /// URL of the link at window coordinates (middle-click, ctrl+click).
     pub fn link_at(&self, x: f32, y: f32) -> Option<String> {
+        let (x, y) = self.page_xy(x, y);
         let tab = &self.tabs[self.active];
         let (a, r) = (tab.arena()?, tab.root()?);
         a.enter(|| {
@@ -756,7 +761,7 @@ impl App {
         let Some(id) = self.focused() else { return };
         self.with_page(|p| {
             let doc = &mut rt(p).doc;
-            let (Some(rect), vh) = (doc.get_client_bounding_rect(id), doc.viewport().window_size.1 as f64) else { return };
+            let (Some(rect), vh) = (doc.get_client_bounding_rect(id), doc.viewport().logical_size().1 as f64) else { return };
             let dy = if rect.y < 0.0 {
                 rect.y - 24.0
             } else if rect.y + rect.height > vh {

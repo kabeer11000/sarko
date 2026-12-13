@@ -382,9 +382,9 @@ fn entries(app: &App, kind: MenuKind) -> Vec<(String, String, &'static str, bool
             e("m-find", "Find in page", "Ctrl+F", true),
             e("m-zoom-out", "Zoom out", "Ctrl+-", true),
             e("m-zoom-in", "Zoom in", "Ctrl++", true),
-            e("zoom-reset", &format!("Reset zoom ({:.0}%)", app.zoom() * 100.0), "Ctrl+0", (app.zoom() - 1.0).abs() > 0.001),
+            e("m-zoom-reset", &format!("Reset zoom ({:.0}%)", app.zoom() * 100.0), "Ctrl+0", (app.zoom() - 1.0).abs() > 0.001),
             sep(),
-            e("panel", if app.shell.panel { "Hide diagnostics" } else { "Diagnostics and console" }, "F12", true),
+            e("m-panel", if app.shell.panel { "Hide diagnostics" } else { "Diagnostics and console" }, "F12", true),
             e("m-theme", if app.shell.dark { "Light theme" } else { "Dark theme" }, "", true),
         ],
     }

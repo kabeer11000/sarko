@@ -359,3 +359,15 @@ pub fn tab_of(id: &str) -> Option<usize> {
     let rest = id.strip_prefix("tab-").or_else(|| id.strip_prefix("close-")).or_else(|| id.strip_prefix("icon-"))?;
     rest.trim_end_matches("-t").parse().ok()
 }
+
+impl App {
+    /// Window pixels to the page's CSS px, still offset by CHROME_H (what input.rs expects):
+    /// divides by the active document's scale (DPI x zoom).
+    pub fn page_xy(&self, x: f32, y: f32) -> (f32, f32) {
+        let s = self.tabs.get(self.active).and_then(|t| t.root()).map_or(1.0, |r| r.doc.viewport().scale());
+        if s == 1.0 || x < 0.0 {
+            return (x, y);
+        }
+        (x / s, CHROME_H as f32 + (y - CHROME_H as f32) / s)
+    }
+}

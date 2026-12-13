@@ -187,4 +187,11 @@ body {{ border-top: 1px solid var(--line); box-sizing: border-box; display: flex
 <div class="main"><div class="diag">{diag}</div><div class="cons">{lines}</div></div>
 </body></html>"#,
         base = base_css(sh),
-     
+        h1 = hov("p-roundtrip"),
+        off1 = if live_tab { "" } else { " off" },
+        h2 = hov("m-sleep-bg"),
+        h3 = hov("p-clear"),
+        h4 = hov("panel-close"),
+        close = icon("close", text, 16),
+    )
+}
