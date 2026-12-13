@@ -16,7 +16,17 @@ Last updated 2026-12-13 ~24:00 (+05:00). If the lead session ends, resume from h
   from the same build). Close the user's window only via PID of target/release/browser.exe,
   copy, relaunch.
 
-## State of master (0bdd9ab)
+## Mode since 2026-12-14 01:10
+VMs are off. The user asked to stop the parallel agents (HDD thrash) and have the lead do the
+streams' work serially with one local build queue: CARGO_TARGET_DIR=target-agents/lead,
+CARGO_BUILD_JOBS=4, MSVC toolchain (rust-toolchain.toml). Agent worktrees keep their wip
+branches (backed up); resume a stream by reading its worktree diff vs master and its task file.
+
+## State of master (after 2e58a01)
+Also merged since: SpiderMonkey default (jsengine), process per tab (opt-in SARKO_PROCESS=1),
+CSS animations/transitions/WAAPI (animations).
+
+## Earlier state of master (0bdd9ab)
 Merged: arena + snapshot v3, Blitz in arenas, GPU renderer, embedding v2, interaction, render
 memory, web components (modules, custom elements, shadow DOM, MutationObserver), media
 (video/audio/MSE, default on), process per tab code (ipc, not yet used by browser.rs),
