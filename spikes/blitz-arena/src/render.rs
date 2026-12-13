@@ -200,7 +200,7 @@ impl Renderer {
     /// wgpu's GPU-allocator report (largest `top` allocations), for memory diagnostics.
     pub fn gpu_report(&self, top: usize) -> Option<String> {
         match &self.backend {
-            Backend::Gpu(g) => g.device.generate_allocator_report().map(|r| format!("{r:.top$?}")),
+            Backend::Gpu(g) => g.device.generate_allocator_report().map(|r| format!("{r:.top$?}\nvello buffer capacities: {:?}", g.vello.dynamic_sizes)),
             Backend::Cpu(_) => None,
         }
     }
@@ -336,13 +336,14 @@ impl Gpu {
             let Ok(adapter) = pollster::block_on(wgpu::util::initialize_adapter_from_env_or_default(&instance, surf.as_ref())) else {
                 continue;
             };
-            let hints = if std::env::var("SARKO_GPU_HINTS").is_ok_and(|v| v == "perf") { wgpu::MemoryHints::Performance } else { wgpu::MemoryHints::MemoryUsage };
             let desc = wgpu::DeviceDescriptor {
                 label: None,
                 // What vello::util::RenderContext asks for.
                 required_features: adapter.features() & (wgpu::Features::CLEAR_TEXTURE | wgpu::Features::PIPELINE_CACHE),
                 required_limits: wgpu::Limits::default(),
-                memory_hints: hints,
+                // The default (Performance) reserves 128-256 MB device blocks; on the GTX 1070
+                // (Vulkan, WDDM) reserved GPU memory is charged to the process: -270 MB private.
+                memory_hints: wgpu::MemoryHints::MemoryUsage,
                 ..Default::default()
             };
             let (device, queue) = match pollster::block_on(adapter.request_device(&desc)) {
@@ -357,14 +358,19 @@ impl Gpu {
                 Some(s) => Target::surface(s, &adapter, &device, w, h)?,
                 None => Target::offscreen(&device, w, h, readback),
             };
-            let threads = std::env::var("SARKO_GPU_THREADS").ok().and_then(|v| v.parse().ok()).and_then(std::num::NonZeroUsize::new);
             let opts = vello::RendererOptions {
                 use_cpu: false,
                 antialiasing_support: vello::AaSupport::area_only(),
-                num_init_threads: threads,
+                num_init_threads: None,
                 pipeline_cache: None,
             };
-            let vello = vello::Renderer::new(&device, opts).map_err(|e| e.to_string())?;
+            let mut vello = vello::Renderer::new(&device, opts).map_err(|e| e.to_string())?;
+            // Start the bump-allocated buffers small (vendor/vello patch); present() grows them
+            // on overflow. Upstream's fixed sizes are ~165 MB. SARKO_VELLO_SIZES=fixed: upstream.
+            if !std::env::var("SARKO_VELLO_SIZES").is_ok_and(|v| v == "fixed") {
+                let k = 1 << 16;
+                vello.dynamic_sizes = Some(vello::low_level::vello_encoding::BumpAllocators { failed: 0, binning: k, ptcl: 8 * k, tile: k, seg_counts: k, segments: k, blend: k, lines: k });
+            }
             trace("vello pipelines", t0);
             let info = adapter.get_info();
             let mode = if matches!(target, Target::Surface { .. }) { "" } else { " (offscreen)" };
@@ -393,10 +399,12 @@ impl Gpu {
         let (device, queue) = (&self.device, &self.queue);
         let params = vello::RenderParams { base_color: Color::WHITE, width: w, height: h, antialiasing_method: vello::AaConfig::Area };
         let (Target::Surface { view, .. } | Target::Offscreen { view, .. }) = &self.target;
-        let ok = self.vello.render_to_texture(device, queue, &self.scene, view, &params).is_ok();
+        let rendered = self.vello.render_to_texture_robust(device, queue, &self.scene, view, &params);
         self.scene.reset();
-        if !ok {
-            return false;
+        match rendered {
+            Ok(0) => {}
+            Ok(n) => trace(&format!("vello buffers grew ({n} re-render): {:?}", self.vello.dynamic_sizes), std::time::Instant::now()),
+            Err(_) => return false,
         }
         match &self.target {
             Target::Surface { surface, config, view, blitter } => {
