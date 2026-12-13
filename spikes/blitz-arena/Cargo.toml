@@ -44,8 +44,6 @@ ipc-wip = []
 # Multithreaded vello_cpu raster. Off by default: render_to_buffer (browser.rs today) builds a
 # new RenderContext per frame, which would spawn a rayon pool per frame inside the tab arena.
 mt = ["anyrender_vello_cpu/multithreading"]
-# Web platform module under bring-up (src/web); off = no-op stub (src/web/stub.rs).
-web-wip = []
 # Media playback under bring-up (src/media); off = stub (src/media/stub.rs).
 media-wip = []
 

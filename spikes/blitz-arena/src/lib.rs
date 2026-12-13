@@ -13,6 +13,7 @@ pub mod ipc;
 #[path = "../../../src/js.rs"]
 pub mod js;
 pub mod jsdom;
+pub mod loading;
 #[cfg(feature = "media-wip")]
 pub mod media;
 #[cfg(not(feature = "media-wip"))]
@@ -21,8 +22,4 @@ pub mod media;
 #[path = "../../../src/net.rs"]
 pub mod net;
 pub mod render;
-#[cfg(feature = "web-wip")]
-pub mod web;
-#[cfg(not(feature = "web-wip"))]
-#[path = "web/stub.rs"]
 pub mod web;

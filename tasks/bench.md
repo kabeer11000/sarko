@@ -6,7 +6,7 @@ One command, five suites, timestamped markdown + JSON so runs can be diffed.
 cargo build -p blitz-arena --release --bin bench
 target/release/bench                 # full (~5-8 min, needs network for real sites, runs Edge)
 target/release/bench --quick         # quick (~2 min): fewer sites/iterations, 3 s idle windows, no Edge
-target/release/bench --only hib,js   # subset: hib, mem (= mem + cpu), load, js
+target/release/bench --only hib,js   # subset: hib, mem (= mem + cpu), load, js, first
 target/release/bench --no-net        # local fixtures only
 target/release/bench --edge          # with --quick: include the Edge comparison
 target/release/bench --compare .verify/bench/<old>/report.json [<new>/report.json]
@@ -82,6 +82,20 @@ on disk).
    loop + background tabs' timers. Measured all live, then with background tabs hibernated.
    Edge's idle CPU (same window, summed over its tree) is in the Edge table; Edge throttles
    background-tab timers, sarko does not yet.
+
+6. **First load** (`--only first`, needs network; `src/bin/bench_parts/firstload.rs`,
+   details in tasks/first-load.md). 8 real sites (example, hn, wikipedia, mdn, github,
+   rustlang, panes, docsrs), each loaded cold in a fresh `bench --child-firstload` process
+   (1 run quick, 3 full, medians), driven like browser.rs at ~60 Hz with the CPU renderer,
+   once with the current pipeline and once with `legacy` (the pre-gate pipeline via
+   `loading::set_legacy`), so every report shows the gate's effect. Columns come from the
+   engine's per-tab timeline (`Tab::load.t`, loading.rs): document response, HTML parse,
+   scripts at commit, first sub-resource request, CSS / fonts / images count and last
+   arrival, gate open, **first paint**, stable layout (last style/layout pass), visually
+   stable (last frame whose pixels changed; ends with the 1.5 s settle window when the page
+   keeps animating), layout passes (and how many after first paint), layout ms, visible
+   changes after first paint (frames whose pixels differ from the previous frame), held
+   frames (previous page or blank shown while the gate was closed).
 
 Noise: other agents' builds share the machine; expect +-15% on times. Compare runs made under
 similar load, and look at sizes (deterministic) before times.
