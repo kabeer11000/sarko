@@ -45,3 +45,4 @@ stylo = { path = "vendor/stylo" }
 servo_arc = { path = "vendor/servo_arc" }
 fontique = { path = "vendor/fontique" }
 linebender_resource_handle = { path = "vendor/linebender_resource_handle" }
+vello = { path = "vendor/vello" }
