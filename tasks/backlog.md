@@ -32,6 +32,8 @@ linked task files; this file is the index.
 ## DOM, CSS, layout (Blitz gaps from layout-triage.md)
 - [todo] P1 Input placeholders, select text, CSS mask icons, text-overflow: ellipsis, inline
   element borders/padding, floats around images, position: sticky, multi-column
+- [todo] P1 CSS effects in the renderer: backdrop-filter (blur), filter (drop-shadow, blur),
+  mask-image (linear/radial gradients), mix-blend-mode. Seen on panes.kabeers.network header.
 - [todo] P1 CSS transitions/animations driving repaint (Stylo supports them; drive frames)
 - [todo] P1 SVG rendering completeness (inline SVG icons are everywhere)
 - [todo] P1 Fonts: weight 600 Segoe Semibold, @font-face edge cases, font-display, font
