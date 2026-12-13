@@ -520,7 +520,7 @@ impl App {
             let Some(r) = t.root() else { continue };
             for f in r.js.fetches.iter_mut().filter(|f| !f.issued) {
                 f.issued = true;
-                starts.push((t.id, f.id, outside_copy(&f.url), outside_copy(&f.method), outside_copy(&f.body), outside_copy(t.url())));
+                starts.push((t.id, f.id, outside_copy(&f.url), outside_copy(&f.method), outside_copy(&f.body), outside_copy(t.url()), outside_copy(&f.headers)));
             }
         }
         // Scripts and module sources discovered after load (inserted <script>, import graph).
@@ -538,13 +538,15 @@ impl App {
             self.script_reqs.insert(id, (tab, k));
             self.fetcher.start_kind(tab, id, url, "script"); // resource type for embedder request hooks
         }
-        for (tab, fid, url, method, body, referer) in starts {
+        for (tab, fid, url, method, body, referer, hdrs) in starts {
             let id = self.next_req;
             self.next_req += 1;
             self.js_fetch_reqs.insert(id, (tab, fid));
             let method = if method.is_empty() { "GET".to_string() } else { method.to_ascii_uppercase() };
             let body = (method != "GET" && method != "HEAD").then(|| body.into_bytes());
-            let headers = if referer.starts_with("http") { vec![("referer".to_string(), referer)] } else { Vec::new() };
+            let mut headers = if referer.starts_with("http") { vec![("referer".to_string(), referer)] } else { Vec::new() };
+            // Page-set request headers (content-type etc.); hop-by-hop ones are left to the client.
+            headers.extend(hdrs.lines().filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string())).filter(|(k, _)| !matches!(k.as_str(), "host" | "content-length" | "connection" | "cookie" | "referer" | "accept-encoding")));
             self.fetcher.start_kind_with(tab, id, url, method, body, headers, "xhr"); // resource type for embedder request hooks
         }
         for (tab_id, req, res) in self.fetcher.poll() {
