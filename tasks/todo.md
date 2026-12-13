@@ -8,6 +8,15 @@ linked task files; everything else is in backlog.md. The v0 engine notes are in 
 3. [ ] Stacking/z-index (fixed header vs transformed content), Google box-shadows -- agent/layout wip.
 4. [ ] Clicks: Wikipedia/YouTube/GitHub menus and sidebars, label/details/dialog -- agent/clicks wip.
 5. [ ] DuckDuckGo: window.parent, webpack chunk loading -- agent/webstd wip.
+   oee.procheck.io (2026-12-14 findings): SessionExpired is expected (Chromium logs it too and
+   then shows the login page). Ours: the app pushState()s to /user/login, webpack chunks
+   (commons, BasicLayout, UserLayout) load and fire onload, MessageChannel/postMessage/microtasks
+   work, no unhandled rejection -- but #root stays empty (React commits nothing, not even the
+   loading component) and the p__User__Login chunk is never requested. Next: hook React
+   (window.__REACT_DEVTOOLS_GLOBAL_HOOK__ stub logging onCommitFiberRoot) via SARKO_PRELOAD_JS
+   to see whether React renders at all; check document.getElementById("root") identity across
+   the umi render call and ReactDOM.render's container checks (nodeType, ownerDocument,
+   _reactRootContainer). Chromium also shows GET /user/login/ 404 (a real navigation).
 6. [ ] SpiderMonkey memory per tab on real sessions (1 GB for 5 tabs reported) -- js-engine.md.
 7. [ ] YouTube: feed, watch memory blow-up, player POST body, BotGuard environment -- web-components.md, js-engine.md.
 8. [ ] Rendering performance: scroll, effects caching -- agent/renderperf wip.
