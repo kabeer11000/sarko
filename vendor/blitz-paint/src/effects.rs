@@ -37,7 +37,9 @@ pub(crate) fn add_effects_time(t: std::time::Instant) {
 }
 
 /// Resolution divisor for a chain. Large blurs lose nothing visible at a lower resolution
-/// (Chrome and Skia downsample them too): 1/2 from a deviation of 4 px, 1/4 from 16 px.
+/// (Chrome and Skia downsample them too): a Gaussian of deviation s keeps almost nothing above
+/// 1 / (2 pi s) cycles per pixel, well under the 1 / (2 k) a 1/k pixmap can hold for s >= k.
+/// So 1/2 from a deviation of 2 px, 1/4 from 8 px.
 /// Chains with drop shadows keep full resolution (their source is drawn crisp on top), as
 /// do chains without a blur.
 pub(crate) fn downscale(ops: &[Op]) -> f64 {
@@ -53,9 +55,9 @@ pub(crate) fn downscale(ops: &[Op]) -> f64 {
             Op::Color(..) => {}
         }
     }
-    if !min.is_finite() || min < 4.0 {
+    if !min.is_finite() || min < 2.0 {
         1.0
-    } else if min < 16.0 {
+    } else if min < 8.0 {
         2.0
     } else {
         4.0
@@ -644,7 +646,8 @@ mod tests {
 
     #[test]
     fn downscale_thresholds() {
-        assert_eq!(downscale(&[Op::Blur(1.0)]), 1.0);
+        assert_eq!(downscale(&[Op::Blur(1.4)]), 1.0);
+        assert_eq!(downscale(&[Op::Blur(2.8)]), 2.0);
         assert_eq!(downscale(&[Op::Blur(5.6)]), 2.0);
         assert_eq!(downscale(&[Op::Blur(20.0), Op::Color(IDENTITY, 1.0)]), 4.0);
         assert_eq!(downscale(&[Op::Blur(20.0), Op::Shadow(1.0, 1.0, 20.0, [0.0; 4])]), 1.0);
