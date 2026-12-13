@@ -1,0 +1,105 @@
+# S1.1 findings: Blitz (Stylo + Taffy + Parley) in a sarko arena
+
+Spike: spikes/blitz-arena (`cargo run -p blitz-arena`). A parent builds an HtmlDocument in an
+arena, resolves style + layout, mutates, hibernates; a child process revives it, checks the
+stored layout, then mutates again and re-resolves (fresh Stylo/Parley/Taffy work in a
+process that never built the document) and compares with a reference computed in a third
+process. Tool: `Arena::audit()` (src/arena.rs) lists every pointer leaving the arena by target.
+Audit evidence strength: heap hits are checked against live heap block starts (strong); named
+mapped files (strong); DLL hits can be stack garbage in struct padding (weak); anonymous
+mappings and NLS tables are counted as noise.
+
+## Result (2026-12-13)
+- Revive 0.27-0.35 ms; stored layout intact; re-resolve after mutation in the child matches
+  the reference exactly, once the two fixes below are in place.
+- Arena for this small page: 0.5 MB.
+
+## Hazards found, and the fix for each
+
+| # | Hazard | How it showed | Fix |
+|---|---|---|---|
+| 1 | fontique system font source: DirectWrite COM objects + memory-mapped font files referenced from the arena | audit: `dwrite.dll`, `arial.ttf` mapped; child crash in windows-core interface | **Pinned font pack**: font bytes copied to a fixed address (0x0F00_0000_0000), identical in every process; `Collection { system_fonts: false }` + `register_fonts(Blob)` built inside the arena |
+| 2 | foldhash (hashbrown default hasher) mixes a **process-global random seed** into every hash; arena hash maps hash differently in a new process, lookups silently miss | child text shaped to width 0 (font family lookup failed); A/B with/without fix | **Pinned hash seed**: vendor/foldhash patch `set_global_seed(u64)`, called at process start. Real engine: one secret seed per profile, recorded in the snapshot header |
+| 3 | Lazy immutable singletons initialised inside an arena (stylo_traits `EMPTY_ARC_SLICE`, `EMPTY_CASCADE_DATA`, custom-properties `EMPTY`, `EMPTY_UA_CASCADE_DATA`, `IMPLICIT_SCOPE`, generic `FontFamily` statics, position `ALL`, `GLOBAL_STYLE_DATA`, blitz UA `SHEET`) | panic in arc_slice canary check when a second document is built after the first arena was discarded | **FIXED (S1.2a)**: `style::sarko_seal_statics(start, len)` (vendor/stylo) forces every one of them, plus this thread's leaked bloom filter and sharing cache, inside the statics arena (slot 0). Spike: `SPIKE_SEAL_ONLY` (seal + `UserAgentStylesheet::default_sheet()`, no throwaway document) passes everything; without the seal and without the prewarm document the "doc B after discarding arena A" step hangs |
+| 4 | Mutable shared caches: stylo `UA_CASCADE_DATA_CACHE`, thread-local bloom filter / style-sharing cache / rule-tree free lists; **and refcounts of shared objects in slot 0** | tabs shared slot-0 UA cascade data and the UA sheet by refcount; a tab revived in another process holds references that process never counted, so dropping it freed shared objects (spike probe: UA sheet looks unique after dropping the revived doc, FAIL without seal) | **FIXED (S1.2a)**: (a) the seal freezes the UA cache: entries built during prewarm (slot 0) are shared, a miss builds a private entry in the tab's arena and is never published (`get`, not `entry`, so the frozen table never grows); (b) vendor/servo_arc and vendor/string_cache treat every Arc / atom entry in the sealed range (slot 0) as static: never refcounted, never freed, never `is_unique` (so `make_mut` copies). Bloom filter and sharing cache hold no tab pointers between traversals (fixed-size, cleared on drop) and are forced into slot 0; the rule tree and its free list are per document (in the tab arena). blitz `LAYOUT_CTX` is only used with `parallel-construct` (off) |
+| 5 | Process-global ID counters (fontique FamilyId/SourceId, linebender Blob id, stylo anonymous-layer names) restart in a new process | collisions as soon as the child registers fonts / parses an anonymous `@layer` | **FIXED (S1.2a)**: `fontique::sarko_id_counters() -> [u64; 3]` / `sarko_restore_id_counters` and `style::sarko_id_counter()` / `sarko_restore_id_counter` (restore = max(current, saved)). The embedder saves them in the arena (spike: boxed `[u64; 4]` in user word 1) at hibernate and restores after revive. Spike child: counters after restore equal the parent's `[218, 344, 343, 6]` |
+| 6 | 2 audit hits into KERNELBASE (`InitOnceComplete+0x860`, value `kb+0xb0000`) | audit only | **Closed: stack garbage, not fields.** Offsets are stable across runs, but so is everything (the build is deterministic, stack contents included), so stability proves nothing. A raw scan (`SPIKE_KB=1`) finds ~34 KERNELBASE words; all but these 2 are odd (`kb+0xb544b`, `kb+0xb5401`: return addresses) and most lie in free blocks; neighbours are exe return addresses (`0x14006620f`) and f32 values. With `SPIKE_SCRUB_STACK=1` (512 KiB of 0x5a written to the stack first) the 0x5a pattern appears in the same arena words next to these values: uninitialised bytes (padding / MaybeUninit) copied from the stack. Never read as pointers, so harmless across reboots. Audit DLL hits stay weak evidence |
+
+## Decision for S1.2
+Use upstream crates with a **thin patch set** via `[patch.crates-io]` (foldhash now; stylo,
+stylo_traits, fontique, linebender_resource_handle next), not a fork. Each patch is small and
+upstreamable in spirit ("make global state injectable"). Plus three sarko mechanisms:
+pinned font pack, pinned hash seed, pinned statics region. All become invariant 1's
+allow-list: arena may point into the exe image and into pinned regions only.
+
+## Hazard classes to check for every new dependency
+1. Lazy globals initialised on first use (LazyLock, OnceLock, lazy_static, thread_local).
+2. Process-global random seeds or counters.
+3. OS handles / COM objects / file mappings stored in data structures.
+4. Function pointers into system DLLs.
+5. Thread pools (allocations on worker threads go to the system heap).
+
+## S1.2a: statics inventory (2026-12-13)
+Grep of LazyLock / lazy_static / OnceLock / thread_local / static Atomic* / static mut over the
+whole blitz-arena dependency tree (247 crates); tests, benches, build scripts and gecko-only
+code ignored. Classes: **P** = forced into slot 0 by the seal, **R** = refcount sealed,
+**C** = counter saved/restored, **ok** = no allocation or no arena pointer, **n/u** = not used
+in our configuration.
+
+| Crate | Item | Class |
+|---|---|---|
+| stylo | `EMPTY_CASCADE_DATA`, custom_properties_map `EMPTY`, `EMPTY_UA_CASCADE_DATA`, `IMPLICIT_SCOPE`, `FontFamily::generic` x6, `ScopedNameList::all` `ALL` (pref off in Blitz), `GLOBAL_STYLE_DATA` | P (+R) |
+| stylo | thread-locals `BLOOM_KEY`, `SHARING_CACHE_KEY` (leaked on first use) | P (calling thread only) |
+| stylo | `UA_CASCADE_DATA_CACHE` | P + frozen + R |
+| stylo | `NEXT_ANONYMOUS_LAYER_NAME` | C |
+| stylo | `STYLE_THREAD_POOL`, `STYLE_THREAD_JOIN_HANDLES` | n/u (Blitz default `StyleThreading::Sequential`; do not switch to Parallel) |
+| stylo | `DEFAULT_DISABLE_STYLE_SHARING_CACHE`, `DEFAULT_DUMP_STYLE_STATISTICS`, `thread_state::STATE`, rule_tree `LAST_STATS` (debug), static prefs (atomic arrays) | ok |
+| stylo_traits | `EMPTY_ARC_SLICE` | P |
+| servo_arc, selectors, stylo_dom, stylo_atoms, stylo_taffy, blitz-paint, parley, anyrender_vello_cpu | none | ok |
+| blitz-dom | UA `SHEET` | P (forced by `default_sheet()`) + R |
+| blitz-dom | `LAYOUT_CTX`, `INLINE_SCRATCH` thread-locals | n/u (`parallel-construct` off; layout ctx is per document) |
+| blitz-dom | resolved_style `NAMES` OnceLock (Vec) | not forced: only touched by computed-style enumeration; force it if that API is used |
+| blitz-dom | document `ID_GENERATOR`, net `REQUEST_ID_COUNTER` | ok (ids only route callbacks to the embedder, which uses its own tab ids; no in-flight requests at hibernate) |
+| fontique | `FamilyId` / `SourceId` counters | C |
+| linebender_resource_handle | Blob `ID_COUNTER` | C |
+| anyrender | `ResourceId` / `PATTERN_ID_COUNTER` | ok (per-frame scene data, not stored in the arena) |
+| vello_cpu | debug `COLOR_INDEX` | ok |
+| taffy | debug `MODE_CHANGE_EVICTIONS` | ok |
+| string_cache | per-arena tables (earlier patch) | R for slot-0 entries |
+| parking_lot_core | `HASHTABLE`, `BACKEND` (allocated on first contended park) | residual risk: only on contention; style and layout are single-threaded |
+| rayon-core | `THE_REGISTRY` | n/u (no parallel style; vello_cpu `mt` feature off) |
+| memchr, fearless_simd, pxfm | CPU-feature fn pointers / levels into the exe | ok |
+| harfrust, read-fonts, skrifa, vello_common, usvg | OnceLock *fields* inside per-font / per-tree objects | ok (live in the owning arena) |
+| image | decoder hook registries | ok (never registered) |
+| std | stdout/stderr buffers, thread handles | ok if first used outside a tab arena (nothing in an arena points to them) |
+
+## S1.2a: patches ([patch.crates-io] in the root Cargo.toml, every change marked `sarko patch`)
+- vendor/stylo: `sarko_seal_statics`, frozen UA cache (`CascadeDataCache::frozen`), forcing
+  helpers in bloom.rs / sharing/mod.rs / stylist.rs, anonymous-layer counter at module level +
+  `sarko_id_counter` / `sarko_restore_id_counter`.
+- vendor/servo_arc: `sarko_seal_range`; `is_static` / `is_unique` / `clone` honour it.
+- vendor/string_cache: `sarko_seal_range`; atom `clone` / `drop` skip sealed entries.
+- vendor/fontique: counters at module level, `sarko_id_counters` / `sarko_restore_id_counters`
+  (covers the Blob counter too).
+- vendor/linebender_resource_handle: `sarko_id_counter` / `sarko_restore_id_counter`.
+
+Verification (spike, `cargo build -p blitz-arena --release`, `target/release/blitz-arena.exe`):
+all 18 checks pass (discard arena then build in another; two tabs + hibernate one + restyle the
+other + discard + revive; cross-process revive, restyle, drop the revived doc, fresh docs).
+`SPIKE_NO_SEAL=1`: the refcount probe fails. `SPIKE_SEAL_ONLY=1`: passes (tabs then build their
+own UA cascade data: arena 0.43 MB instead of 0.38 MB). Neither: hangs at "doc B". Browser
+selftest: same results with and without the patches (tab 0 and tab 2 identical in-process and
+cross-process; tab 1 / Hacker News "still identical: false" in both builds, so pre-existing and
+unrelated).
+
+## S1.2a: browser integration (engine.rs `prewarm`, `sleep`, `wake`)
+1. At the end of `prewarm`, still inside `statics.enter(..)`, after the throwaway document:
+   `style::sarko_seal_statics(arena::BASE, arena::SLOT_SIZE);` (slot 0; add `stylo = "0.25"`
+   to the dependencies, already done in spikes/blitz-arena/Cargo.toml). Call it on the thread
+   that runs all style work. After the seal nothing may allocate in slot 0 again.
+2. Before `hibernate`: write `fontique::sarko_id_counters()` and `style::sarko_id_counter()`
+   into the arena (e.g. a `[u64; 4]` allocated in the arena, pointer in `arena::user_word(slot, 1)`).
+3. After `revive` (same or new process): `fontique::sarko_restore_id_counters(..)` and
+   `style::sarko_restore_id_counter(..)` with the saved values. Spike helpers:
+   `save_counters` / `restore_counters` in spikes/blitz-arena/src/main.rs.
+4. Keep `StyleThreading::Sequential` and `parallel-construct` off.

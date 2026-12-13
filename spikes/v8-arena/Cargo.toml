@@ -1,0 +1,25 @@
+[package]
+name = "v8-arena"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+v8 = "158.1.0"
+
+[build-dependencies]
+cc = "1"
+
+[profile.dev]
+debug = false
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+[profile.release]
+debug = false
+
+# E: is exFAT (no symlinks); the v8 build script needs its source on the same drive as target/.
+[patch.crates-io]
+v8 = { path = "v8-crate" }

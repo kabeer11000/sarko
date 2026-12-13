@@ -1,0 +1,28 @@
+<!doctype html>
+<html><head><title>bench: cards</title><style>
+body { font-family: sans-serif; margin: 0; background: #eef0f4 }
+header { display: flex; align-items: center; gap: 16px; padding: 12px 24px; background: #1d2330; color: #fff }
+header nav { display: flex; gap: 12px; margin-left: auto } header a { color: #cfd6e6 }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; padding: 24px }
+.card { background: #fff; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.15); padding: 14px; display: flex; flex-direction: column; gap: 8px }
+.thumb { height: 90px; border-radius: 6px }
+.tags { display: flex; flex-wrap: wrap; gap: 4px } .tags span { background: #e8eefc; color: #2457c5; border-radius: 10px; padding: 2px 8px; font-size: 12px }
+.price { font-weight: bold; font-size: 18px } button { align-self: flex-start; border: 0; background: #2457c5; color: #fff; padding: 6px 12px; border-radius: 6px }
+</style></head><body>
+<header><b>Shop</b><input placeholder="search"><nav><a href="#">Deals</a><a href="#">Cart</a><a href="#">Account</a></nav></header>
+<div class="grid" id="g"></div>
+<script>
+// 240 product cards with gradients, shadows, tags: a CSS-heavy app-like page.
+let seed = 777;
+const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+const g = document.getElementById('g');
+const tags = ['new', 'sale', 'eco', 'top', 'gift', 'fast', 'rare', 'bulk'];
+for (let i = 0; i < 240; i++) {
+  const c = document.createElement('div'); c.className = 'card';
+  const h1 = Math.floor(rnd() * 360), h2 = Math.floor(rnd() * 360);
+  let t = ''; for (let k = 0; k < 3; k++) t += '<span>' + tags[Math.floor(rnd() * tags.length)] + '</span>';
+  c.innerHTML = '<div class="thumb" style="background: linear-gradient(135deg, hsl(' + h1 + ',70%,60%), hsl(' + h2 + ',70%,45%))"></div>' +
+    '<b>Product ' + (i + 1) + '</b><div class="tags">' + t + '</div><div class="price">$' + (rnd() * 200).toFixed(2) + '</div><button>Add to cart</button>';
+  g.appendChild(c);
+}
+</script></body></html>

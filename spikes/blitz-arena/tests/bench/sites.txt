@@ -1,0 +1,13 @@
+# name url: real sites for the load/render and hibernation suites (first 3 = quick mode)
+example https://example.com/
+hn https://news.ycombinator.com/
+wikipedia https://en.wikipedia.org/wiki/Web_browser
+lobsters https://lobste.rs/
+mdn https://developer.mozilla.org/en-US/docs/Web/CSS/display
+rustlang https://www.rust-lang.org/
+python https://www.python.org/
+gnu https://www.gnu.org/
+w3c https://www.w3.org/
+github https://github.com/servo/servo
+docsrs https://docs.rs/
+ddg https://html.duckduckgo.com/html/?q=rust

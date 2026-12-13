@@ -1,0 +1,59 @@
+[package]
+name = "blitz-arena"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+blitz-dom = "0.3.0-beta.7"
+blitz-html = "0.3.0-beta.7"
+blitz-traits = "0.3.0-beta.7"
+# Input (src/input.rs): key and cursor types of Blitz's event API.
+keyboard-types = "0.8"
+cursor-icon = "1"
+fontique = "0.14"
+# sarko patches (vendor/stylo): sarko_seal_statics, anonymous-layer counter save/restore.
+stylo = "0.25"
+parley = "0.14"
+foldhash = "0.2"
+blitz-paint = "0.3.0-beta.7"
+anyrender = "0.16"
+anyrender_vello_cpu = "0.20"
+minifb = "0.29.1"
+url = "2.5.9"
+ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip", "socks-proxy"] }
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+string_cache = "0.11"
+# GPU renderer (src/render.rs): vello 0.12 + wgpu 30, the versions anyrender_vello 0.17 (anyrender 0.16) uses.
+anyrender_vello = "0.17"
+vello = "0.12.1"
+pollster = "1"
+# Embedding host (src/embed, src/bin/sarko_host.rs): stdio JSON protocol, child-HWND views.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+png = "0.18"
+base64 = "0.22"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_HiDpi", "Win32_System_LibraryLoader", "Win32_System_Console", "Win32_System_Threading", "Win32_System_DataExchange", "Win32_System_Memory"] }
+
+[features]
+# Multithreaded vello_cpu raster. Off by default: render_to_buffer (browser.rs today) builds a
+# new RenderContext per frame, which would spawn a rayon pool per frame inside the tab arena.
+mt = ["anyrender_vello_cpu/multithreading"]
+
+# Corpus tool (src/bin/corpus.rs): PNG output. A target table so it can be appended after [features].
+[target.'cfg(windows)'.dependencies]
+png = "0.18"
+# CSS floats (Taffy float_layout): off in blitz-dom's defaults; without it float:left/right
+# boxes are laid out in flow (Wikipedia infoboxes, Lobsters voters, HN-era layouts).
+blitz-dom = { version = "0.3.0-beta.7", features = ["floats"] }
+
+[[bin]]
+name = "sarko-host"
+path = "src/bin/sarko_host.rs"
+
+[build-dependencies]
+cc = "1.14.0"
+
+# Benchmark suite (src/bin/bench.rs): process memory/CPU, Edge process tree, volume info.
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_ProcessStatus", "Win32_System_Diagnostics_ToolHelp", "Win32_Storage_FileSystem", "Win32_System_WindowsProgramming"] }

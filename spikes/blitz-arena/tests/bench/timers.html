@@ -1,0 +1,17 @@
+<!doctype html>
+<html><head><title>bench: timers</title><style>
+body { font-family: sans-serif; margin: 30px } #clock { font-size: 40px; font-family: Consolas, monospace }
+.bar { height: 14px; background: #2457c5 } .feed div { padding: 4px 0; border-bottom: 1px solid #eee }
+</style></head><body><h1>Live page</h1><div id="clock">0</div><div class="bar" id="bar" style="width: 0px"></div>
+<div class="feed" id="feed"></div>
+<script>
+// An "idle" app tab: a 100 ms ticker, a 1 s feed update and a 16 ms requestAnimationFrame
+// loop that mutate the DOM, like a background dashboard or chat tab.
+let n = 0, frames = 0;
+const clock = document.getElementById('clock'), bar = document.getElementById('bar'), feed = document.getElementById('feed');
+for (let i = 0; i < 30; i++) { const d = document.createElement('div'); d.textContent = 'message ' + i; feed.appendChild(d); }
+setInterval(() => { n++; clock.textContent = String(n); }, 100);
+setInterval(() => { const d = document.createElement('div'); d.textContent = 'message ' + (n + 1000); feed.insertBefore(d, feed.firstChild); feed.removeChild(feed.lastChild); }, 1000);
+function frame() { frames++; bar.style.width = (frames % 400) + 'px'; requestAnimationFrame(frame); }
+requestAnimationFrame(frame);
+</script></body></html>

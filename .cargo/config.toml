@@ -1,0 +1,6 @@
+# Snapshots store raw code/rodata pointers (vtables, C function pointers inside the
+# QuickJS heap), so the exe must load at the same address every run: no ASLR.
+[target.x86_64-pc-windows-gnu]
+rustflags = ["-C", "link-arg=-Wl,--disable-dynamicbase", "-C", "link-arg=-Wl,--disable-high-entropy-va",
+  # QuickJS recursion and layout of deep DOMs run on the main thread.
+  "-C", "link-arg=-Wl,--stack,33554432"]

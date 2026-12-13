@@ -1,0 +1,190 @@
+//! Shared by the spike, the preview and the browser: pinned font pack and pack-backed font
+//! context.
+
+/// Pinned read-only pack: system font files mapped read-only at fixed addresses, identical in
+/// every process, so arena pointers into font data stay valid across processes (like the exe
+/// image). File mappings are shared by the OS page cache, so N processes cost one copy.
+pub mod pack {
+    use std::ffi::c_void;
+    use std::os::windows::io::AsRawHandle;
+
+    pub const PACK_BASE: usize = 0x0F00_0000_0000;
+    /// Append only: the index of a file fixes its address in every saved snapshot.
+    pub const FILES: [&str; 49] = [
+        "segoeui.ttf",
+        "segoeuib.ttf",
+        "segoeuii.ttf",
+        "arial.ttf",
+        "arialbd.ttf",
+        "times.ttf",
+        "consola.ttf",
+        "seguiemj.ttf",
+        // Missing faces of the families above (otherwise bold/italic are synthesised).
+        "segoeuiz.ttf",
+        "seguisb.ttf",
+        "ariali.ttf",
+        "arialbi.ttf",
+        "timesbd.ttf",
+        "timesi.ttf",
+        "timesbi.ttf",
+        "consolab.ttf",
+        "consolai.ttf",
+        // Symbols fallback (arrows, geometric shapes, dingbats).
+        "seguisym.ttf",
+        // Core web fonts named in site stylesheets.
+        "verdana.ttf",
+        "verdanab.ttf",
+        "verdanai.ttf",
+        "verdanaz.ttf",
+        "georgia.ttf",
+        "georgiab.ttf",
+        "georgiai.ttf",
+        "georgiaz.ttf",
+        "tahoma.ttf",
+        "tahomabd.ttf",
+        "cour.ttf",
+        "courbd.ttf",
+        "couri.ttf",
+        "courbi.ttf",
+        "trebuc.ttf",
+        "trebucbd.ttf",
+        "trebucit.ttf",
+        "trebucbi.ttf",
+        "calibri.ttf",
+        "calibrib.ttf",
+        "calibrii.ttf",
+        "calibriz.ttf",
+        "comic.ttf",
+        "comicbd.ttf",
+        "impact.ttf",
+        "segoeuisl.ttf",
+        // Per-script fallbacks (pack_font_ctx sets them; no system font lookup).
+        "msyh.ttc",
+        "YuGothR.ttc",
+        "malgun.ttf",
+        "Nirmala.ttc",
+        "ebrima.ttf",
+    ];
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn CreateFileMappingW(f: *mut c_void, a: *mut c_void, p: u32, hi: u32, lo: u32, n: *const u16) -> *mut c_void;
+        fn MapViewOfFileEx(m: *mut c_void, access: u32, hi: u32, lo: u32, len: usize, base: *mut c_void) -> *mut c_void;
+    }
+
+    /// Map every available font in FILES; missing files keep their slot so addresses of the
+    /// others never shift. Returns (file name, bytes).
+    pub fn map() -> Vec<(&'static str, &'static [u8])> {
+        let dir = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into()) + r"\Fonts\";
+        let mut at = PACK_BASE;
+        let mut out = Vec::new();
+        for name in FILES {
+            let slot = 32 << 20; // fixed 32 MiB per font keeps addresses independent of sizes
+            if let Ok(f) = std::fs::File::open(format!("{dir}{name}")) {
+                let len = f.metadata().map(|m| m.len() as usize).unwrap_or(0);
+                if len > 0 && len <= slot {
+                    unsafe {
+                        let m = CreateFileMappingW(f.as_raw_handle() as _, std::ptr::null_mut(), 0x02, 0, 0, std::ptr::null());
+                        let p = MapViewOfFileEx(m, 0x0004, 0, 0, 0, at as *mut c_void) as usize;
+                        assert_eq!(p, at, "cannot map {name} at its pinned address");
+                        out.push((name, std::slice::from_raw_parts(p as *const u8, len)));
+                    }
+                    std::mem::forget(f); // the mapping keeps the file referenced; never unmapped
+                }
+            }
+            at += slot;
+        }
+        out
+    }
+
+    pub struct Bytes(pub &'static [u8]);
+    impl AsRef<[u8]> for Bytes {
+        fn as_ref(&self) -> &[u8] {
+            self.0
+        }
+    }
+}
+
+/// Font context backed only by the pinned pack (no DirectWrite, no per-process mappings).
+/// Must be built inside the arena that will own it.
+pub fn pack_font_ctx(files: &[(&'static str, &'static [u8])]) -> parley::FontContext {
+    use fontique::{Blob, Collection, CollectionOptions, GenericFamily, SourceCache};
+    use std::sync::Arc;
+    let mut collection = Collection::new(CollectionOptions { shared: false, system_fonts: false });
+    let mut fam = |prefix: &str| -> Vec<fontique::FamilyId> {
+        let mut ids = Vec::new();
+        for (name, bytes) in files.iter().filter(|(n, _)| n.starts_with(prefix)) {
+            let _ = name;
+            for (id, _) in collection.register_fonts(Blob::new(Arc::new(pack::Bytes(bytes))), None) {
+                if !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+        }
+        ids
+    };
+    // Registration order is the order families are tried; generic families follow Edge's
+    // Windows defaults (sans-serif Arial, serif Times New Roman, monospace Consolas,
+    // system-ui Segoe UI, cursive Comic Sans MS, fantasy Impact).
+    let segoe = fam("segoeui");
+    let arial = fam("arial");
+    let times = fam("times");
+    let mono = fam("consola");
+    let emoji = fam("seguiemj");
+    let symbol = fam("seguisym");
+    let cursive = fam("comic");
+    let fantasy = fam("impact");
+    for other in ["seguisb", "verdana", "georgia", "tahoma", "cour", "trebuc", "calibri"] {
+        fam(other);
+    }
+    let (yahei, yugoth) = (fam("msyh"), fam("YuGoth"));
+    let han = [yahei.as_slice(), &yugoth].concat();
+    let japanese = [yugoth.as_slice(), &yahei].concat();
+    let korean = fam("malgun");
+    let indic = fam("Nirmala");
+    let ethiopic = fam("ebrima");
+    let tail: Vec<_> = emoji.iter().chain(symbol.iter()).copied().collect();
+    let with = |first: &[&[fontique::FamilyId]]| first.iter().flat_map(|v| v.iter()).chain(tail.iter()).copied().collect::<Vec<_>>();
+    collection.set_generic_families(GenericFamily::SansSerif, with(&[&arial, &segoe]).into_iter());
+    collection.set_generic_families(GenericFamily::SystemUi, with(&[&segoe, &arial]).into_iter());
+    collection.set_generic_families(GenericFamily::UiSansSerif, with(&[&segoe, &arial]).into_iter());
+    collection.set_generic_families(GenericFamily::Serif, with(&[&times, &segoe]).into_iter());
+    collection.set_generic_families(GenericFamily::UiSerif, with(&[&times, &segoe]).into_iter());
+    collection.set_generic_families(GenericFamily::Monospace, with(&[&mono, &segoe]).into_iter());
+    collection.set_generic_families(GenericFamily::UiMonospace, with(&[&mono, &segoe]).into_iter());
+    collection.set_generic_families(GenericFamily::Cursive, with(&[&cursive, &segoe]).into_iter());
+    collection.set_generic_families(GenericFamily::Fantasy, with(&[&fantasy, &segoe]).into_iter());
+    collection.set_generic_families(GenericFamily::Emoji, emoji.clone().into_iter());
+    // Script fallbacks: what to use when no family in the CSS stack has the glyph. Without
+    // them, text in a script the stack's fonts lack (CJK on w3.org) renders as tofu.
+    let general = with(&[&segoe, &arial]);
+    let scripts: [(&[u8; 4], &[fontique::FamilyId]); 23] = [
+        (b"Hani", &han),
+        (b"Bopo", &han),
+        (b"Hira", &japanese),
+        (b"Kana", &japanese),
+        (b"Hang", &korean),
+        (b"Deva", &indic),
+        (b"Beng", &indic),
+        (b"Guru", &indic),
+        (b"Gujr", &indic),
+        (b"Orya", &indic),
+        (b"Taml", &indic),
+        (b"Telu", &indic),
+        (b"Knda", &indic),
+        (b"Mlym", &indic),
+        (b"Sinh", &indic),
+        (b"Ethi", &ethiopic),
+        (b"Latn", &general),
+        (b"Grek", &general),
+        (b"Cyrl", &general),
+        (b"Arab", &general),
+        (b"Hebr", &general),
+        (b"Zyyy", &general),
+        (b"Zinh", &general),
+    ];
+    for (tag, families) in scripts {
+        collection.set_fallbacks(fontique::Script::from_bytes(*tag), families.iter().copied());
+    }
+    parley::FontContext { collection, source_cache: SourceCache::new(Default::default()) }
+}

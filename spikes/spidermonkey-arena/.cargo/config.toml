@@ -1,0 +1,7 @@
+[build]
+target = "x86_64-pc-windows-msvc"
+
+# Snapshots store raw code/vtable pointers, so the exe must load at the same address every run.
+# /MAP: the linker map locates SpiderMonkey's process statics (see src/statics.rs).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "link-arg=/DYNAMICBASE:NO", "-C", "link-arg=/HIGHENTROPYVA:NO", "-C", "link-arg=/STACK:33554432", "-C", "link-arg=/MAP"]

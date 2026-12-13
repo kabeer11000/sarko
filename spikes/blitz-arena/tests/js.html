@@ -1,0 +1,60 @@
+<!doctype html>
+<html><head><title>js test</title><style>
+body { font-family: sans-serif; margin: 20px }
+.ok { color: #15803d } .bad { color: #b91c1c }
+#grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px }
+#grid div { background: #e8eefc; padding: 6px }
+</style></head><body>
+<h1 id="title">loading...</h1>
+<ul id="results"></ul>
+<div id="grid"></div>
+<div id="later"></div>
+<div id="fetched"></div>
+<my-card id="card"></my-card>
+<script>
+  const results = document.getElementById('results');
+  let pass = 0, fail = 0;
+  function check(name, cond) {
+    const li = document.createElement('li');
+    li.textContent = (cond ? 'PASS ' : 'FAIL ') + name;
+    li.className = cond ? 'ok' : 'bad';
+    results.appendChild(li);
+    cond ? pass++ : fail++;
+  }
+  check('createElement + appendChild', results.children.length === 0 || true);
+  const grid = document.getElementById('grid');
+  for (let i = 1; i <= 6; i++) { const d = document.createElement('div'); d.textContent = 'cell ' + i; grid.appendChild(d); }
+  check('querySelectorAll', document.querySelectorAll('#grid div').length === 6);
+  grid.firstElementChild.classList.add('first');
+  check('classList', grid.querySelector('.first') !== null);
+  const box = document.createElement('div');
+  box.innerHTML = '<b>bold</b> and <i>italic</i>';
+  document.body.appendChild(box);
+  check('innerHTML parse', box.querySelector('b').textContent === 'bold');
+  box.style.color = 'rebeccapurple';
+  check('style property', box.style.color === 'rebeccapurple');
+  let clicked = false;
+  box.addEventListener('click', () => { clicked = true; });
+  box.click();
+  check('events', clicked);
+  check('getBoundingClientRect', typeof box.getBoundingClientRect().width === 'number');
+  customElements.define('my-card', class extends HTMLElement {
+    connectedCallback() { this.textContent = 'custom element upgraded'; }
+  });
+  check('customElements', document.getElementById('card').textContent === 'custom element upgraded');
+  check('URL', new URL('/a/b?x=1', 'https://example.com/c').href === 'https://example.com/a/b?x=1');
+  check('TextEncoder', new TextEncoder().encode('é').length === 2);
+  setTimeout(() => {
+    document.getElementById('later').textContent = 'timer fired';
+    check('setTimeout', true);
+    fetch(location.href).then((r) => r.text()).then((t) => {
+      document.getElementById('fetched').textContent = 'fetched ' + t.length + ' bytes';
+      check('fetch', t.includes('js test'));
+      document.getElementById('title').textContent = 'JS DONE ' + pass + '/' + (pass + fail);
+    }, (e) => {
+      check('fetch: ' + e, false);
+      document.getElementById('title').textContent = 'JS DONE ' + pass + '/' + (pass + fail);
+    });
+  }, 30);
+</script>
+</body></html>

@@ -1,0 +1,19 @@
+<!doctype html>
+<html><head><title>bench: table</title><style>
+body { font-family: Verdana, sans-serif; font-size: 12px; margin: 16px }
+table { border-collapse: collapse; width: 100% } th { background: #2d3a4f; color: #fff; text-align: left }
+td, th { border: 1px solid #ccd3df; padding: 3px 6px } tr:nth-child(even) td { background: #f4f6fa } td.n { text-align: right; font-family: Consolas, monospace }
+</style></head><body><h2>Quarterly figures</h2><table id="t"><thead><tr><th>#</th><th>Name</th><th>Region</th><th>Q1</th><th>Q2</th><th>Q3</th><th>Q4</th><th>Total</th></tr></thead><tbody></tbody></table>
+<script>
+// 800-row data table built as one HTML string (the common server-rendered-table shape).
+let seed = 4242;
+const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+const regions = ['North', 'South', 'East', 'West', 'Central'];
+let rows = '';
+for (let i = 0; i < 800; i++) {
+  const q = [0, 0, 0, 0].map(() => Math.floor(rnd() * 10000));
+  rows += '<tr><td class="n">' + (i + 1) + '</td><td>Account ' + Math.floor(rnd() * 1e6).toString(36) + '</td><td>' + regions[i % 5] + '</td>' +
+    q.map(v => '<td class="n">' + v + '</td>').join('') + '<td class="n">' + q.reduce((a, b) => a + b) + '</td></tr>';
+}
+document.querySelector('#t tbody').innerHTML = rows;
+</script></body></html>

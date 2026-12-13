@@ -1,0 +1,26 @@
+<!doctype html>
+<html><head><title>bench: article</title><style>
+body { font-family: Georgia, serif; margin: 0; background: #fff; color: #1d2330 }
+main { max-width: 760px; margin: 0 auto; padding: 24px }
+h1 { font-size: 34px } h2 { font-size: 22px; margin-top: 32px; border-bottom: 1px solid #ddd }
+p { line-height: 1.6; font-size: 17px } blockquote { border-left: 4px solid #9ab; margin: 0; padding-left: 16px; color: #556 }
+aside { float: right; width: 220px; margin: 0 0 12px 16px; padding: 12px; background: #f3f4f8; font-family: sans-serif; font-size: 13px }
+</style></head><body><main id="m"><h1>A long article</h1></main>
+<script>
+// Deterministic long article (~120 KB of text): many paragraphs, headings, floats, links.
+let seed = 12345;
+const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+const words = 'arena snapshot memory page layout style tab revive process disk browser engine script timer paint glyph font render frame scroll parse token node tree table grid flex float margin border padding text line word letter image cache network request response header cookie session profile'.split(' ');
+const sentence = () => { const n = 8 + Math.floor(rnd() * 14); const s = []; for (let i = 0; i < n; i++) s.push(words[Math.floor(rnd() * words.length)]); s[0] = s[0][0].toUpperCase() + s[0].slice(1); return s.join(' ') + '.'; };
+const m = document.getElementById('m');
+for (let sec = 0; sec < 30; sec++) {
+  const h = document.createElement('h2'); h.textContent = 'Section ' + (sec + 1) + ': ' + sentence(); m.appendChild(h);
+  if (sec % 3 === 0) { const a = document.createElement('aside'); a.textContent = sentence() + ' ' + sentence(); m.appendChild(a); }
+  for (let p = 0; p < 8; p++) {
+    const el = document.createElement(p === 4 ? 'blockquote' : 'p');
+    let html = '';
+    for (let s = 0; s < 5; s++) html += (s === 2 ? '<a href="#s' + sec + '">' + sentence() + '</a> ' : '<span>' + sentence() + '</span> ');
+    el.innerHTML = html; m.appendChild(el);
+  }
+}
+</script></body></html>

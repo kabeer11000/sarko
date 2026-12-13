@@ -1,0 +1,1356 @@
+//! JavaScript for Blitz documents. Each tab gets a QuickJS context allocated in its own
+//! arena (so the JS heap hibernates with the page). The DOM API lives in prelude.js /
+//! platform.js on top of one native dispatcher; this module implements that dispatcher over
+//! blitz-dom, plus script loading, timers, events and fetch.
+//!
+//! Host pointer handed to QuickJS = `*mut Root` (the tab's root object in its arena).
+
+use crate::engine::Root;
+use crate::js::{self, Arg, Ret};
+use blitz_dom::{local_name, ns, BaseDocument, LocalName, NodeData, NodeId, QualName};
+use std::collections::{HashMap, HashSet};
+use std::ffi::c_void;
+
+pub struct Timer {
+    id: u32,
+    due: f64,
+    interval: Option<f64>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum Kind {
+    #[default]
+    Classic,
+    /// `<script type=module>` entry: evaluated (in order) once its whole graph is fetched.
+    Module,
+    /// A module dependency being prefetched; never run directly.
+    Source,
+}
+
+#[derive(Default)]
+pub struct Script {
+    pub url: Option<String>,
+    pub code: Option<String>,
+    pub requested: bool,
+    pub kind: Kind,
+    /// The <script> element (raw Blitz id), 0 if none; gets load/error events.
+    pub node: u64,
+}
+
+pub struct JsFetch {
+    pub id: u32,
+    pub url: String,
+    pub method: String,
+    pub body: String,
+    pub issued: bool,
+}
+
+/// One module of the prefetched graph, keyed by resolved URL.
+struct Module {
+    src: Option<String>,
+    deps: Vec<String>,
+    state: u8, // 0 fetching, 1 fetched, 2 failed, 3 handed to QuickJS
+}
+
+#[derive(Default)]
+pub struct JsState {
+    pub ctx: usize, // *mut js::Context; usize keeps Root Send-agnostic
+    timers: Vec<Timer>,
+    next_timer: u32,
+    pub scripts: Vec<Script>,
+    next_script: usize,
+    loaded: bool,
+    pub nav: Option<String>,
+    pub errors: u32,
+    pub fetches: Vec<JsFetch>,
+    next_fetch: u32,
+    pub dirty: bool,
+    mods: HashMap<String, Module>,
+    /// Parked import() calls: (id, base, specifier, resolved url).
+    imports: Vec<(i32, String, String, String)>,
+    next_import: i32,
+    /// <script> elements already started (raw ids), so moving one never re-runs it.
+    started: HashSet<u64>,
+    inline_modules: usize,
+    /// Import map entries (specifier or "prefix/", absolute URL).
+    import_map: Vec<(String, String)>,
+    pub shadow: Shadow,
+}
+
+impl JsState {
+    fn ctx(&self) -> *mut js::Context {
+        self.ctx as *mut js::Context
+    }
+    pub fn has_ctx(&self) -> bool {
+        self.ctx != 0
+    }
+    /// Scripts still to run or fetches in flight: the tab must not hibernate yet.
+    pub fn busy(&self) -> bool {
+        self.next_script < self.scripts.len() || !self.fetches.is_empty() || !self.imports.is_empty()
+    }
+}
+
+pub fn now_ms() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0)
+}
+
+fn root<'a>(p: *mut Root) -> &'a mut Root {
+    unsafe { &mut *p }
+}
+
+/// Register the Blitz engine as the process's JS host (idempotent).
+pub fn install_host() {
+    js::set_host(|h, op, args| native(h as *mut Root, op, args), log);
+    js::set_module_host(js::ModuleHost {
+        resolve: |h, base, spec| resolve(h as *mut Root, base, spec),
+        source: |h, name| {
+            let m = root(h as *mut Root).js.mods.get_mut(name)?;
+            m.state = 3;
+            m.src.take()
+        },
+        dynamic: |h, base, spec| {
+            let p = h as *mut Root;
+            let Some(url) = resolve(p, base, spec) else { return 0 };
+            need_module(p, &url);
+            let r = root(p);
+            r.js.next_import = r.js.next_import.max(0) + 1;
+            let id = r.js.next_import;
+            r.js.imports.push((id, base.to_string(), spec.to_string(), url));
+            id
+        },
+    });
+}
+
+fn log(host: *mut c_void, level: i32, msg: &str) {
+    if level >= 2 {
+        root(host as *mut Root).js.errors += 1;
+    }
+    let tag = ["log", "warn", "error"][level.clamp(0, 2) as usize];
+    let msg: String = msg.chars().take(600).collect();
+    crate::arena::outside(|| eprintln!("[js {tag}] {msg}"));
+}
+
+fn ensure_ctx(p: *mut Root) -> *mut js::Context {
+    let r = root(p);
+    if r.js.ctx == 0 {
+        install_host();
+        let slot = crate::arena::slot_of(p as usize).expect("roots live in arenas");
+        let ctx = js::new_context(slot, p as *mut c_void);
+        if ctx.is_null() {
+            return ctx;
+        }
+        root(p).js.ctx = ctx as usize;
+        // prelude.js deletes __n; keep a handle for platform.js (which deletes it too).
+        js::eval(ctx, "globalThis.__sarko_native = globalThis.__n;", "sarko:boot");
+        js::eval(ctx, include_str!("../../../src/prelude.js"), "sarko:prelude");
+        js::eval(ctx, include_str!("platform.js"), "sarko:platform");
+    }
+    root(p).js.ctx()
+}
+
+// ---------------------------------------------------------------------------------------
+// ES modules: resolve, scan imports, prefetch the graph.
+
+/// Resolve a module specifier against a script/module name, import map first (exact keys,
+/// then the longest "prefix/" key). Unmapped bare specifiers do not resolve.
+fn resolve(p: *mut Root, base: &str, spec: &str) -> Option<String> {
+    let spec = spec.trim();
+    let map = &root(p).js.import_map;
+    if let Some((_, v)) = map.iter().find(|(k, _)| k == spec) {
+        return Some(v.clone());
+    }
+    if let Some((k, v)) = map.iter().filter(|(k, _)| k.ends_with('/') && spec.starts_with(k.as_str())).max_by_key(|(k, _)| k.len()) {
+        return Some(format!("{v}{}", &spec[k.len()..]));
+    }
+    if let Ok(u) = url::Url::parse(spec) {
+        return Some(u.to_string());
+    }
+    if !(spec.starts_with('/') || spec.starts_with("./") || spec.starts_with("../")) {
+        return None;
+    }
+    // Inline scripts are named "<doc url> (inline #n)".
+    let base = base.split(' ').next().unwrap_or(base);
+    url::Url::parse(base).ok()?.join(spec).ok().map(|u| u.to_string())
+}
+
+/// Literal specifiers of static imports/re-exports and `import("...")` calls. A cheap
+/// token scan, not a parser: matches inside strings/comments only cause extra prefetches.
+fn scan_imports(src: &str) -> Vec<String> {
+    let b = src.as_bytes();
+    let ident = |c: u8| c.is_ascii_alphanumeric() || c == b'_' || c == b'$';
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + 4 < b.len() {
+        let kw = if b[i..].starts_with(b"import") { 6 } else if b[i..].starts_with(b"from") { 4 } else { 0 };
+        if kw == 0 || (i > 0 && (ident(b[i - 1]) || b[i - 1] == b'.')) || b.get(i + kw).is_some_and(|&c| ident(c)) {
+            i += 1;
+            continue;
+        }
+        let mut j = i + kw;
+        while j < b.len() && b[j].is_ascii_whitespace() {
+            j += 1;
+        }
+        if kw == 6 && b.get(j) == Some(&b'(') {
+            j += 1;
+            while j < b.len() && b[j].is_ascii_whitespace() {
+                j += 1;
+            }
+        }
+        if let Some(&q) = b.get(j).filter(|&&q| q == b'"' || q == b'\'' || q == b'`') {
+            if let Some(len) = b[j + 1..].iter().take(2048).position(|&c| c == q || c == b'\n') {
+                if b[j + 1 + len] == q {
+                    let s = &src[j + 1..j + 1 + len];
+                    if !s.contains("${") {
+                        out.push(s.to_string());
+                    }
+                }
+            }
+        }
+        i = j.max(i + 1);
+    }
+    out
+}
+
+/// Make sure `url` is in the module graph (queued for fetching if new).
+fn need_module(p: *mut Root, url: &str) {
+    let r = root(p);
+    if r.js.mods.contains_key(url) {
+        return;
+    }
+    r.js.mods.insert(url.to_string(), Module { src: None, deps: Vec::new(), state: 0 });
+    r.js.scripts.push(Script { url: Some(url.to_string()), kind: Kind::Source, ..Default::default() });
+}
+
+fn module_arrived(p: *mut Root, url: &str, code: Option<String>) {
+    let deps: Vec<String> = code.as_deref().map(|c| scan_imports(c).iter().filter_map(|d| resolve(p, url, d)).collect()).unwrap_or_default();
+    let r = root(p);
+    let m = r.js.mods.entry(url.to_string()).or_insert(Module { src: None, deps: Vec::new(), state: 0 });
+    m.state = if code.is_some() { 1 } else { 2 };
+    m.src = code;
+    m.deps = deps.clone();
+    for d in deps {
+        need_module(p, &d);
+    }
+}
+
+/// Every module reachable from `url` has been fetched (or has failed).
+fn graph_ready(p: *mut Root, url: &str) -> bool {
+    let mods = &root(p).js.mods;
+    let mut seen = HashSet::new();
+    let mut stack = vec![url];
+    while let Some(u) = stack.pop() {
+        if !seen.insert(u) {
+            continue;
+        }
+        match mods.get(u) {
+            Some(m) if m.state != 0 => stack.extend(m.deps.iter().map(String::as_str)),
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// Settle import() calls whose graphs are complete.
+fn run_imports(p: *mut Root) {
+    loop {
+        let r = root(p);
+        if !r.js.has_ctx() {
+            return;
+        }
+        let Some(i) = r.js.imports.iter().position(|(_, _, _, u)| graph_ready(p, u)) else { return };
+        let (id, base, spec, _) = root(p).js.imports.remove(i);
+        js::finish_import(root(p).js.ctx(), id, &base, &spec);
+        root(p).js.dirty = true;
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Scripts.
+
+fn script_kind(ty: &str) -> Option<Kind> {
+    let ty = ty.trim().to_ascii_lowercase();
+    if ty == "module" {
+        Some(Kind::Module)
+    } else if ty.is_empty() || ty.contains("javascript") || ty.contains("ecmascript") {
+        Some(Kind::Classic)
+    } else {
+        None // JSON data blocks, templates, importmap (ponytail: import maps unsupported)
+    }
+}
+
+/// Build the Script entry for a <script> element (None if it must not run).
+fn script_for(p: *mut Root, id: NodeId) -> Option<Script> {
+    let r = root(p);
+    let doc: &BaseDocument = &r.doc;
+    let node = doc.get_node(id)?;
+    let ty = node.attr(local_name!("type")).unwrap_or("");
+    if ty.trim().eq_ignore_ascii_case("importmap") {
+        let json: serde_json::Value = serde_json::from_str(&node.text_content()).ok()?;
+        let base = doc.url().clone();
+        for (k, v) in json.get("imports").and_then(|v| v.as_object()).into_iter().flatten() {
+            if let Some(u) = v.as_str().and_then(|v| base.join(v).ok()) {
+                r.js.import_map.push((k.clone(), u.to_string()));
+            }
+        }
+        r.js.started.insert(id.as_u64());
+        return None;
+    }
+    let kind = script_kind(ty)?;
+    if kind == Kind::Classic && node.attr(LocalName::from("nomodule")).is_some() {
+        return None;
+    }
+    let mut s = Script { kind, node: id.as_u64(), ..Default::default() };
+    match node.attr(local_name!("src")) {
+        Some(src) => s.url = Some(doc.url().join(src.trim()).map(|u| u.to_string()).unwrap_or_default()),
+        None => {
+            let code = node.text_content();
+            s.requested = true;
+            if kind == Kind::Module {
+                r.js.inline_modules += 1;
+                let name = format!("{}#sarko-inline-module-{}", doc.url(), r.js.inline_modules);
+                s.url = Some(name.clone());
+                module_arrived(p, &name, Some(code));
+            } else {
+                s.code = Some(code);
+            }
+        }
+    }
+    root(p).js.started.insert(id.as_u64());
+    Some(s)
+}
+
+/// Collect <script> elements after parsing. Classic scripts run in document order, then
+/// module scripts (deferred, as in browsers). Returns URLs to fetch (index, url).
+pub fn collect_scripts(p: *mut Root) -> Vec<(usize, String)> {
+    let ids = root(p).doc.query_selector_all("script").map(|v| v.to_vec()).unwrap_or_default();
+    let mut modules = Vec::new();
+    for id in ids {
+        if let Some(s) = script_for(p, id) {
+            if s.kind == Kind::Module {
+                modules.push(s)
+            } else {
+                root(p).js.scripts.push(s)
+            }
+        }
+    }
+    let r = root(p);
+    // Module sources queued by inline modules go after the entries.
+    let sources: Vec<Script> = r.js.scripts.extract_if(.., |s| s.kind == Kind::Source).collect();
+    r.js.scripts.extend(modules);
+    r.js.scripts.extend(sources);
+    pending_script_urls(p)
+}
+
+/// Script/module URLs not yet requested; marks them requested. (index, url)
+pub fn pending_script_urls(p: *mut Root) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    for (i, s) in root(p).js.scripts.iter_mut().enumerate() {
+        if let (Some(url), false) = (&s.url, s.requested) {
+            s.requested = true;
+            out.push((i, url.clone()));
+        }
+    }
+    out
+}
+
+/// Start <script> elements inserted by page JS (subtree of `id`, if connected): inline
+/// classic scripts run now, the rest are queued.
+fn start_inserted_scripts(p: *mut Root, id: NodeId) {
+    let doc: &BaseDocument = &root(p).doc;
+    if !doc.get_node(id).is_some_and(|n| n.flags.is_in_document()) {
+        return;
+    }
+    let mut found = Vec::new();
+    if doc.get_node(id).and_then(|n| n.element_data()).is_some_and(|e| e.name.local == local_name!("script")) {
+        found.push(id);
+    }
+    if let Ok(v) = doc.query_selector_all_in(id, "script") {
+        found.extend(v);
+    }
+    for sid in found {
+        if root(p).js.started.contains(&sid.as_u64()) {
+            continue;
+        }
+        let Some(mut s) = script_for(p, sid) else { continue };
+        if s.kind == Kind::Classic && s.url.is_none() {
+            let code = s.code.take().unwrap_or_default();
+            let name = format!("{} (inline)", root(p).doc.url());
+            run_classic(p, &code, &name, s.node);
+        } else {
+            root(p).js.scripts.push(s);
+        }
+    }
+}
+
+fn run_classic(p: *mut Root, code: &str, name: &str, node: u64) {
+    if code.trim().is_empty() {
+        return;
+    }
+    let ctx = ensure_ctx(p);
+    if ctx.is_null() {
+        return;
+    }
+    let cur = if node != 0 { to_js(NodeId::from_u64(node)) } else { -1.0 };
+    js::call(ctx, "__sarko_current_script", cur, None);
+    js::eval(ctx, code, name);
+    js::call(ctx, "__sarko_current_script", -1.0, None);
+    root(p).js.dirty = true;
+}
+
+fn script_event(p: *mut Root, node: u64, ok: bool) {
+    let r = root(p);
+    if node != 0 && r.js.has_ctx() {
+        js::call(r.js.ctx(), "__sarko_node_event", to_js(NodeId::from_u64(node)), Some(if ok { "load" } else { "error" }));
+    }
+}
+
+pub fn script_arrived(p: *mut Root, index: usize, code: String) {
+    let r = root(p);
+    let Some(s) = r.js.scripts.get_mut(index) else { return };
+    match s.kind {
+        Kind::Classic => s.code = Some(code),
+        Kind::Module | Kind::Source => {
+            let url = s.url.clone().unwrap_or_default();
+            module_arrived(p, &url, (!code.is_empty()).then_some(code));
+        }
+    }
+    run_scripts(p);
+}
+
+/// Run scripts in document order as their code arrives, then fire load events.
+pub fn run_scripts(p: *mut Root) {
+    run_imports(p);
+    loop {
+        let r = root(p);
+        if r.js.next_script >= r.js.scripts.len() {
+            break;
+        }
+        let i = r.js.next_script;
+        let (kind, node) = (r.js.scripts[i].kind, r.js.scripts[i].node);
+        match kind {
+            Kind::Source => r.js.next_script += 1,
+            Kind::Module => {
+                let url = r.js.scripts[i].url.clone().unwrap_or_default();
+                if !graph_ready(p, &url) {
+                    return;
+                }
+                root(p).js.next_script += 1;
+                let ctx = ensure_ctx(p);
+                if !ctx.is_null() {
+                    let base = root(p).doc.url().to_string();
+                    let ok = js::load_module(ctx, &base, &url);
+                    root(p).js.dirty = true;
+                    script_event(p, node, ok);
+                }
+                run_imports(p);
+            }
+            Kind::Classic => {
+                let Some(code) = r.js.scripts[i].code.take() else { return };
+                let external = r.js.scripts[i].url.is_some();
+                let name = r.js.scripts[i].url.clone().unwrap_or_else(|| format!("{} (inline #{i})", r.doc.url()));
+                r.js.next_script += 1;
+                run_classic(p, &code, &name, node);
+                if external {
+                    ensure_ctx(p);
+                    script_event(p, node, !code.is_empty());
+                }
+            }
+        }
+    }
+    let r = root(p);
+    if !r.js.loaded {
+        r.js.loaded = true;
+        if r.js.has_ctx() {
+            let ctx = r.js.ctx();
+            js::call(ctx, "__sarko_lifecycle", 0.0, Some("DOMContentLoaded"));
+            js::call(ctx, "__sarko_lifecycle", 0.0, Some("load"));
+            root(p).js.dirty = true;
+        }
+    }
+}
+
+/// Fire due timers. Returns true if any fired.
+pub fn run_timers(p: *mut Root, now: f64) -> bool {
+    run_imports(p);
+    let due: Vec<u32> = root(p).js.timers.iter().filter(|t| t.due <= now).map(|t| t.id).collect();
+    for &id in &due {
+        let r = root(p);
+        let Some(i) = r.js.timers.iter().position(|t| t.id == id) else { continue };
+        match r.js.timers[i].interval {
+            Some(iv) => {
+                let t = &mut r.js.timers[i];
+                t.due = if t.due + iv < now { now + iv } else { t.due + iv };
+            }
+            None => {
+                r.js.timers.remove(i);
+            }
+        }
+        if r.js.has_ctx() {
+            js::call(r.js.ctx(), "__sarko_fire", id as f64, None);
+        }
+    }
+    if !due.is_empty() {
+        root(p).js.dirty = true;
+    }
+    !due.is_empty()
+}
+
+/// Dispatch a click to JS. Returns true if the page prevented the default action.
+pub fn click(p: *mut Root, node: NodeId) -> bool {
+    let r = root(p);
+    if !r.js.has_ctx() {
+        return false;
+    }
+    DOC_ID.with(|d| d.set(r.doc.root_node().id.as_u64()));
+    let prevented = js::call(r.js.ctx(), "__sarko_event", to_js(node), Some("click")) != 0.0;
+    root(p).js.dirty = true;
+    prevented
+}
+
+/// Deliver a fetch() response to JS.
+pub fn fetch_done(p: *mut Root, id: u32, status: u16, content_type: &str, body: &str) {
+    let r = root(p);
+    r.js.fetches.retain(|f| f.id != id);
+    if r.js.has_ctx() {
+        let payload = format!("{status}\n{content_type}\n{body}");
+        js::call(r.js.ctx(), "__sarko_fetch_done", id as f64, Some(&payload));
+        root(p).js.dirty = true;
+    }
+}
+
+/// After the arena was mapped back in (possibly in a new process).
+pub fn on_revive(p: *mut Root) {
+    install_host();
+    let r = root(p);
+    if r.js.has_ctx() {
+        js::revived(r.js.ctx());
+        js::call(r.js.ctx(), "__sarko_lifecycle", 0.0, Some("resume"));
+    }
+}
+
+pub fn on_freeze(p: *mut Root) {
+    let r = root(p);
+    if r.js.has_ctx() {
+        js::call(r.js.ctx(), "__sarko_lifecycle", 0.0, Some("freeze"));
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Native DOM ops (op numbers shared with src/prelude.js).
+
+// JS sees the document node as id 0 (prelude.js convention); Blitz ids carry a version, so
+// the document's real id is mapped to and from 0 at this boundary.
+thread_local! {
+    static DOC_ID: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+fn to_js(n: NodeId) -> f64 {
+    if n.as_u64() == DOC_ID.with(|d| d.get()) { 0.0 } else { n.as_u64() as f64 }
+}
+
+fn id_of(a: &Arg) -> Option<NodeId> {
+    match a {
+        Arg::Num(n) if *n == 0.0 => Some(NodeId::from_u64(DOC_ID.with(|d| d.get()))),
+        Arg::Num(n) if *n > 0.0 => Some(NodeId::from_u64(*n as u64)),
+        _ => None,
+    }
+}
+
+fn num(id: Option<NodeId>) -> Ret {
+    Ret::Num(id.map_or(-1.0, to_js))
+}
+
+fn list(ids: impl IntoIterator<Item = NodeId>) -> Ret {
+    Ret::List(ids.into_iter().map(to_js).collect())
+}
+
+fn attr_name(name: &str) -> QualName {
+    QualName::new(None, ns!(), LocalName::from(name.to_ascii_lowercase()))
+}
+
+fn is_element(doc: &BaseDocument, id: NodeId) -> bool {
+    doc.get_node(id).is_some_and(|n| n.element_data().is_some())
+}
+
+fn detach(doc: &mut BaseDocument, child: NodeId) {
+    if doc.get_node(child).is_some_and(|n| n.parent.is_some()) {
+        doc.mutate().remove_node(child);
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Shadow DOM. Blitz has no shadow trees, so the native tree is the *composed* (flat) tree
+// that Blitz styles and renders: host > <sarko-shadow-root style=display:contents> > shadow
+// content, with each <slot> (display: contents) holding its assigned light nodes (or its
+// fallback content). Unassigned light nodes are detached. The logical tree page JS sees is
+// kept here and every structural op is translated: light children of hosts and fallback
+// children of slots have logical parents/children lists. Shadow <style> text is rewritten to
+// approximate scoping (selectors prefixed with the host tag, :host / ::slotted mapped).
+
+#[derive(Default)]
+pub struct Shadow {
+    roots: HashMap<u64, u64>,
+    hosts: HashMap<u64, u64>,
+    light: HashMap<u64, Vec<u64>>,
+    fallback: HashMap<u64, Vec<u64>>,
+    lparent: HashMap<u64, u64>,
+    /// style element -> hash of the text we last wrote into it
+    scoped: HashMap<u64, u64>,
+}
+
+fn nid(k: u64) -> NodeId {
+    NodeId::from_u64(k)
+}
+
+impl Shadow {
+    fn active(&self) -> bool {
+        !self.roots.is_empty()
+    }
+    fn parent(&self, doc: &BaseDocument, n: NodeId) -> Option<NodeId> {
+        if let Some(&p) = self.lparent.get(&n.as_u64()) {
+            return Some(nid(p));
+        }
+        if self.hosts.contains_key(&n.as_u64()) {
+            return None;
+        }
+        doc.get_node(n)?.parent
+    }
+    fn list(&self, n: NodeId) -> Option<&Vec<u64>> {
+        self.light.get(&n.as_u64()).or_else(|| self.fallback.get(&n.as_u64()))
+    }
+    fn children(&self, doc: &BaseDocument, n: NodeId) -> Vec<NodeId> {
+        match self.list(n) {
+            Some(v) => v.iter().map(|&k| nid(k)).collect(),
+            None => doc.get_node(n).map(|n| n.children.to_vec()).unwrap_or_default(),
+        }
+    }
+    /// The shadow root whose tree logically contains `n`.
+    fn tree_root(&self, doc: &BaseDocument, n: NodeId) -> Option<u64> {
+        let mut c = Some(n);
+        while let Some(x) = c {
+            if self.hosts.contains_key(&x.as_u64()) {
+                return Some(x.as_u64());
+            }
+            c = self.parent(doc, x);
+        }
+        None
+    }
+    fn host_of_tree(&self, doc: &BaseDocument, n: NodeId) -> Option<u64> {
+        self.tree_root(doc, n).map(|r| self.hosts[&r])
+    }
+    /// `n` is a logical descendant of `scope` (not crossing into or out of shadow trees).
+    fn within(&self, doc: &BaseDocument, n: NodeId, scope: NodeId) -> bool {
+        let mut c = self.parent(doc, n);
+        while let Some(x) = c {
+            if x == scope {
+                return true;
+            }
+            c = self.parent(doc, x);
+        }
+        false
+    }
+    fn text(&self, doc: &BaseDocument, n: NodeId, out: &mut String) {
+        let Some(node) = doc.get_node(n) else { return };
+        match &node.data {
+            NodeData::Text(t) => out.push_str(&t.content),
+            NodeData::Element(_) | NodeData::AnonymousBlock(_) => {
+                for c in self.children(doc, n) {
+                    self.text(doc, c, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    /// Remove `n` from its logical parent. Returns the host whose distribution changed.
+    fn detach(&mut self, doc: &mut BaseDocument, n: NodeId) -> Option<u64> {
+        let k = n.as_u64();
+        let mut affected = None;
+        if let Some(p) = self.lparent.remove(&k) {
+            if let Some(v) = self.light.get_mut(&p) {
+                v.retain(|&x| x != k);
+                affected = Some(p);
+            } else if let Some(v) = self.fallback.get_mut(&p) {
+                v.retain(|&x| x != k);
+                affected = self.host_of_tree(doc, nid(p));
+            }
+        } else if let Some(p) = doc.get_node(n).and_then(|x| x.parent) {
+            affected = self.host_of_tree(doc, p);
+        }
+        detach(doc, n);
+        affected
+    }
+    /// Logical insert of `nodes` into `parent` before `before`. Returns hosts to redistribute.
+    fn insert(&mut self, doc: &mut BaseDocument, parent: NodeId, nodes: &[NodeId], before: Option<NodeId>) -> Vec<u64> {
+        let mut dirty: Vec<u64> = nodes.iter().filter_map(|&c| self.detach(doc, c)).collect();
+        let pk = parent.as_u64();
+        let is_host = self.roots.contains_key(&pk);
+        if is_host || self.fallback.contains_key(&pk) {
+            let list = if is_host { self.light.get_mut(&pk) } else { self.fallback.get_mut(&pk) }.unwrap();
+            let at = before.and_then(|b| list.iter().position(|&x| x == b.as_u64())).unwrap_or(list.len());
+            list.splice(at..at, nodes.iter().map(|n| n.as_u64()));
+            for &c in nodes {
+                self.lparent.insert(c.as_u64(), pk);
+            }
+            dirty.extend(if is_host { Some(pk) } else { self.host_of_tree(doc, parent) });
+        } else {
+            let mut m = doc.mutate();
+            match before {
+                Some(b) if m.doc.get_node(b).is_some_and(|n| n.parent == Some(parent)) => m.insert_nodes_before(b, nodes),
+                _ => m.append_children(parent, nodes),
+            }
+            drop(m);
+            if self.active() {
+                dirty.extend(self.host_of_tree(doc, parent));
+            }
+        }
+        dirty
+    }
+    /// Drop every logical child of a host or slot (nodes are detached, not freed).
+    fn clear(&mut self, doc: &mut BaseDocument, n: NodeId) {
+        let kids = self.children(doc, n);
+        for c in kids {
+            self.detach(doc, c);
+        }
+    }
+    fn attach(&mut self, doc: &mut BaseDocument, host: NodeId) -> NodeId {
+        let hk = host.as_u64();
+        if let Some(&r) = self.roots.get(&hk) {
+            return nid(r);
+        }
+        let kids = doc.get_node(host).map(|n| n.children.to_vec()).unwrap_or_default();
+        for &c in &kids {
+            detach(doc, c);
+            self.lparent.insert(c.as_u64(), hk);
+        }
+        let qn = QualName::new(None, ns!(html), LocalName::from("sarko-shadow-root"));
+        let mut m = doc.mutate();
+        let r = m.create_element(qn, Vec::new());
+        m.set_attribute(r, attr_name("style"), "display: contents");
+        m.append_children(host, &[r]);
+        drop(m);
+        self.light.insert(hk, kids.iter().map(|c| c.as_u64()).collect());
+        self.roots.insert(hk, r.as_u64());
+        self.hosts.insert(r.as_u64(), hk);
+        r
+    }
+    /// Recompute slot assignment for `host` and make the native (composed) tree match.
+    fn distribute(&mut self, doc: &mut BaseDocument, host: u64) {
+        let Some(&rk) = self.roots.get(&host) else { return };
+        let rid = nid(rk);
+        let in_tree = |sh: &Shadow, doc: &BaseDocument, v: Vec<NodeId>| -> Vec<NodeId> { v.into_iter().filter(|&s| sh.tree_root(doc, s) == Some(rk)).collect() };
+        let found = doc.query_selector_all_in(rid, "slot").map(|v| v.to_vec()).unwrap_or_default();
+        let slots = in_tree(self, doc, found);
+        for &s in &slots {
+            let k = s.as_u64();
+            if !self.fallback.contains_key(&k) {
+                let kids: Vec<u64> = doc.get_node(s).map(|n| n.children.iter().map(|c| c.as_u64()).collect()).unwrap_or_default();
+                for &c in &kids {
+                    self.lparent.insert(c, k);
+                }
+                self.fallback.insert(k, kids);
+                // ponytail: replaces any author style attribute on <slot>; a UA rule would not.
+                doc.mutate().set_attribute(s, attr_name("style"), "display: contents");
+            }
+        }
+        let names: Vec<String> = slots.iter().map(|&s| doc.get_node(s).and_then(|n| n.attr(local_name!("name"))).unwrap_or("").to_string()).collect();
+        let mut assigned: HashMap<u64, Vec<NodeId>> = HashMap::new();
+        for &l in self.light.get(&host).map(|v| v.as_slice()).unwrap_or(&[]) {
+            let n = doc.get_node(nid(l));
+            let name = n.and_then(|n| n.attr(LocalName::from("slot"))).unwrap_or("");
+            let slottable = n.is_some_and(|n| matches!(n.data, NodeData::Element(_) | NodeData::Text(_)));
+            match names.iter().position(|x| x == name) {
+                Some(i) if slottable => assigned.entry(slots[i].as_u64()).or_default().push(nid(l)),
+                _ => detach(doc, nid(l)),
+            }
+        }
+        for &s in &slots {
+            let want: Vec<NodeId> = match assigned.get(&s.as_u64()) {
+                Some(v) => v.clone(),
+                None => self.fallback[&s.as_u64()].iter().map(|&k| nid(k)).collect(),
+            };
+            let have = doc.get_node(s).map(|n| n.children.to_vec()).unwrap_or_default();
+            if have != want {
+                for c in have.into_iter().chain(want.iter().copied()) {
+                    detach(doc, c);
+                }
+                doc.mutate().append_children(s, &want);
+            }
+        }
+        // Approximate style scoping for <style> elements of this shadow tree.
+        let tag = doc.get_node(nid(host)).and_then(|n| n.element_data()).map(|e| e.name.local.to_string()).unwrap_or_default();
+        let found = doc.query_selector_all_in(rid, "style").map(|v| v.to_vec()).unwrap_or_default();
+        for st in in_tree(self, doc, found) {
+            let text = doc.get_node(st).map(|n| n.text_content()).unwrap_or_default();
+            let h = hash_str(&text);
+            if self.scoped.get(&st.as_u64()) == Some(&h) {
+                continue;
+            }
+            let css = scope_css(&text, &tag);
+            self.scoped.insert(st.as_u64(), hash_str(&css));
+            let mut m = doc.mutate();
+            m.remove_and_drop_all_children(st);
+            let t = m.create_text_node(&css);
+            m.append_children(st, &[t]);
+        }
+    }
+}
+
+fn hash_str(s: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    s.hash(&mut h);
+    h.finish()
+}
+
+/// Find `name(` ... `)` (balanced) in `s` starting at byte `at`; returns (inner, end).
+fn paren_arg(s: &str, open: usize) -> (String, usize) {
+    let mut depth = 0;
+    for (i, c) in s[open..].char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return (s[open + 1..open + i].trim().to_string(), open + i + 1);
+                }
+            }
+            _ => {}
+        }
+    }
+    (s[open + 1..].to_string(), s.len())
+}
+
+/// Map one selector of a shadow stylesheet onto the composed light tree.
+fn scope_selector(sel: &str, tag: &str) -> String {
+    let t = sel.trim();
+    if t.is_empty() {
+        return String::new();
+    }
+    let mut out = String::new();
+    let mut rest = t;
+    let mut has_host = false;
+    while let Some(i) = rest.find(":host").or_else(|| rest.find("::slotted(")) {
+        let (pre, at) = rest.split_at(i);
+        out.push_str(pre);
+        if let Some(r) = at.strip_prefix("::slotted") {
+            let (arg, end) = paren_arg(r, 0);
+            out.push_str(&arg);
+            rest = &r[end..];
+        } else if let Some(r) = at.strip_prefix(":host-context") {
+            has_host = true;
+            let (arg, end) = if r.starts_with('(') { paren_arg(r, 0) } else { (String::new(), 0) };
+            out.push_str(&format!("{arg} {tag}"));
+            rest = &r[end..];
+        } else {
+            has_host = true;
+            let r = &at[5..];
+            if r.starts_with('(') {
+                let (arg, end) = paren_arg(r, 0);
+                if arg.starts_with(['.', '[', ':', '#']) {
+                    out.push_str(&format!("{tag}{arg}"));
+                } else {
+                    out.push_str(&arg);
+                }
+                rest = &r[end..];
+            } else {
+                out.push_str(tag);
+                rest = r;
+            }
+        }
+    }
+    out.push_str(rest);
+    if has_host { out } else { format!("{tag} {out}") }
+}
+
+fn scope_selectors(list: &str, tag: &str) -> String {
+    let mut parts = Vec::new();
+    let (mut depth, mut start) = (0i32, 0);
+    for (i, c) in list.char_indices() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(scope_selector(&list[start..i], tag));
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(scope_selector(&list[start..], tag));
+    format!("{} ", parts.join(", "))
+}
+
+/// Rewrite a shadow stylesheet: every style rule's selectors are scoped to `tag`; at-rules
+/// that contain rules (@media, @supports, ...) are recursed into; others pass through.
+pub fn scope_css(css: &str, tag: &str) -> String {
+    if tag.is_empty() {
+        return css.to_string();
+    }
+    let b = css.as_bytes();
+    let mut out = String::with_capacity(css.len() + css.len() / 4);
+    let mut stack: Vec<bool> = Vec::new(); // block holds rules?
+    let (mut i, mut start) = (0, 0);
+    while i < b.len() {
+        match b[i] {
+            b'/' if b.get(i + 1) == Some(&b'*') => {
+                i = css[i + 2..].find("*/").map_or(b.len(), |e| i + 2 + e + 2);
+                continue;
+            }
+            q @ (b'"' | b'\'') => {
+                i += 1;
+                while i < b.len() && b[i] != q {
+                    i += if b[i] == b'\\' { 2 } else { 1 };
+                }
+            }
+            b'{' => {
+                let rules = stack.last().copied().unwrap_or(true);
+                let prelude = &css[start..i];
+                let t = prelude.trim_start();
+                if rules && !t.starts_with('@') {
+                    out.push_str(&scope_selectors(prelude, tag));
+                    stack.push(false);
+                } else {
+                    out.push_str(prelude);
+                    let kw: String = t.trim_start_matches('@').chars().take_while(|c| c.is_alphanumeric() || *c == '-').collect();
+                    stack.push(rules && matches!(kw.as_str(), "media" | "supports" | "container" | "layer" | "scope" | "document"));
+                }
+                out.push('{');
+                start = i + 1;
+            }
+            b'}' => {
+                out.push_str(&css[start..=i]);
+                stack.pop();
+                start = i + 1;
+            }
+            b';' if stack.last().copied().unwrap_or(true) => {
+                out.push_str(&css[start..=i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    out.push_str(&css[start.min(css.len())..]);
+    out
+}
+
+/// Deep clone that also deep-clones <template> contents (Blitz shares them).
+fn clone_deep(doc: &mut BaseDocument, n: NodeId) -> NodeId {
+    let c = doc.mutate().deep_clone_node(n);
+    fix_template_clones(doc, n, c);
+    c
+}
+
+fn fix_template_clones(doc: &mut BaseDocument, orig: NodeId, copy: NodeId) {
+    let contents = doc.get_node(orig).and_then(|n| n.element_data()).and_then(|e| e.template_contents);
+    if let Some(tc) = contents {
+        let nc = clone_deep(doc, tc);
+        if let Some(e) = doc.get_node_mut(copy).and_then(|n| n.element_data_mut()) {
+            e.template_contents = Some(nc);
+        }
+    }
+    let (a, b) = (doc.get_node(orig).map(|n| n.children.to_vec()).unwrap_or_default(), doc.get_node(copy).map(|n| n.children.to_vec()).unwrap_or_default());
+    for (x, y) in a.into_iter().zip(b) {
+        fix_template_clones(doc, x, y);
+    }
+}
+
+fn is_template(doc: &BaseDocument, n: NodeId) -> bool {
+    doc.get_node(n).and_then(|n| n.element_data()).is_some_and(|e| e.name.local == local_name!("template"))
+}
+
+pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
+    let r = root(p);
+    let none = Arg::None;
+    let arg = |i: usize| a.get(i).unwrap_or(&none);
+    let doc: &mut BaseDocument = &mut r.doc;
+    let sh = &mut r.js.shadow;
+    DOC_ID.with(|d| d.set(doc.root_node().id.as_u64()));
+    let node_ok = |doc: &BaseDocument, i: usize| id_of(arg(i)).filter(|&n| doc.get_node(n).is_some());
+    match op {
+        1 => {
+            let level = arg(0).int().clamp(0, 2) as i32;
+            log(p as *mut c_void, level, arg(1).str());
+            Ret::Undef
+        }
+        2 => num(doc.get_element_by_id(arg(0).str())),
+        3 | 31 => {
+            let Some(scope) = node_ok(doc, 0) else { return Ret::List(Vec::new()) };
+            let sel = arg(1).str();
+            if op == 31 {
+                return match doc.matches_selector(scope, sel) {
+                    Ok(b) => Ret::Bool(b),
+                    Err(_) => Ret::Throw(format!("'{sel}' is not a valid selector")),
+                };
+            }
+            let scope = if is_template(doc, scope) { doc.mutate().template_contents(scope) } else { scope };
+            let res = if scope == doc.root_node().id { doc.query_selector_all(sel) } else { doc.query_selector_all_in(scope, sel) };
+            match res {
+                Ok(v) if sh.active() => list(v.into_iter().filter(|&n| sh.within(doc, n, scope))),
+                Ok(v) => list(v.into_iter()),
+                Err(_) => Ret::Throw(format!("'{sel}' is not a valid selector")),
+            }
+        }
+        4 => Ret::Str(
+            node_ok(doc, 0).and_then(|n| doc.get_node(n)?.element_data().map(|e| e.name.local.to_string())).unwrap_or_default(),
+        ),
+        5 => match node_ok(doc, 0).and_then(|n| doc.get_node(n)?.attr(LocalName::from(arg(1).str().to_ascii_lowercase())).map(str::to_string)) {
+            Some(v) => Ret::Str(v),
+            None => Ret::Null,
+        },
+        6 => {
+            if let Some(n) = node_ok(doc, 0).filter(|&n| is_element(doc, n)) {
+                doc.mutate().set_attribute(n, attr_name(arg(1).str()), &arg(2).string());
+                r.js.dirty = true;
+                let name = arg(1).str();
+                if sh.active() && (name.eq_ignore_ascii_case("slot") || name.eq_ignore_ascii_case("name")) {
+                    let h = sh.lparent.get(&n.as_u64()).copied().filter(|h| sh.roots.contains_key(h)).or_else(|| sh.host_of_tree(doc, n));
+                    if let Some(h) = h {
+                        sh.distribute(doc, h);
+                    }
+                }
+            }
+            Ret::Undef
+        }
+        7 => {
+            if let Some(n) = node_ok(doc, 0).filter(|&n| is_element(doc, n)) {
+                doc.mutate().clear_attribute(n, attr_name(arg(1).str()));
+                r.js.dirty = true;
+            }
+            Ret::Undef
+        }
+        8 => Ret::Str(match node_ok(doc, 0) {
+            Some(n) => match &doc.get_node(n).unwrap().data {
+                NodeData::Comment { contents } => contents.clone(),
+                _ if sh.active() => {
+                    let mut out = String::new();
+                    sh.text(doc, n, &mut out);
+                    out
+                }
+                _ => doc.get_node(n).unwrap().text_content(),
+            },
+            None => String::new(),
+        }),
+        9 => {
+            if let Some(n) = node_ok(doc, 0) {
+                let text = arg(1).string();
+                let is_text = matches!(doc.get_node(n).unwrap().data, NodeData::Text(_) | NodeData::Comment { .. });
+                if is_text {
+                    doc.mutate().set_node_text(n, &text);
+                } else if sh.list(n).is_some() {
+                    sh.clear(doc, n);
+                    let t = doc.mutate().create_text_node(&text);
+                    let dirty = sh.insert(doc, n, &[t], None);
+                    for h in dirty {
+                        sh.distribute(doc, h);
+                    }
+                } else {
+                    let mut m = doc.mutate();
+                    m.remove_and_drop_all_children(n);
+                    if !text.is_empty() {
+                        let t = m.create_text_node(&text);
+                        m.append_children(n, &[t]);
+                    }
+                }
+                if let Some(h) = sh.active().then(|| sh.host_of_tree(doc, n)).flatten() {
+                    sh.distribute(doc, h);
+                }
+                r.js.dirty = true;
+            }
+            Ret::Undef
+        }
+        10 => {
+            if let Some(n) = node_ok(doc, 0).filter(|&n| is_element(doc, n)) {
+                let n = if is_template(doc, n) { doc.mutate().template_contents(n) } else { n };
+                if sh.list(n).is_some() {
+                    let tmp = doc.mutate().create_element(QualName::new(None, ns!(html), local_name!("div")), Vec::new());
+                    doc.mutate().set_inner_html(tmp, arg(1).str());
+                    let kids = doc.get_node(tmp).unwrap().children.to_vec();
+                    sh.clear(doc, n);
+                    let dirty = sh.insert(doc, n, &kids, None);
+                    for h in dirty {
+                        sh.distribute(doc, h);
+                    }
+                } else {
+                    doc.mutate().set_inner_html(n, arg(1).str());
+                }
+                if let Some(h) = sh.active().then(|| sh.host_of_tree(doc, n)).flatten() {
+                    sh.distribute(doc, h);
+                }
+                r.js.dirty = true;
+                drop(sh);
+                start_inserted_scripts(p, n);
+            }
+            Ret::Undef
+        }
+        11 => num(node_ok(doc, 0).and_then(|n| sh.parent(doc, n))),
+        12 => match node_ok(doc, 0) {
+            Some(n) => list(sh.children(doc, n).into_iter().filter(|&c| is_element(doc, c))),
+            None => Ret::List(Vec::new()),
+        },
+        13 => match node_ok(doc, 0) {
+            Some(n) => list(sh.children(doc, n)),
+            None => Ret::List(Vec::new()),
+        },
+        14 => {
+            let tag = arg(0).str().to_ascii_lowercase();
+            let tag = if tag == "#fragment" { "sarko-fragment".to_string() } else { tag };
+            if tag.is_empty() || tag.contains(|c: char| c.is_whitespace() || c == '<' || c == '>') {
+                return Ret::Throw(format!("invalid tag name '{tag}'"));
+            }
+            let svg = arg(1).str() == "http://www.w3.org/2000/svg";
+            let qn = if svg { QualName::new(None, ns!(svg), LocalName::from(arg(0).str())) } else { QualName::new(None, ns!(html), LocalName::from(tag)) };
+            let id = doc.mutate().create_element(qn, Vec::new());
+            num(Some(id))
+        }
+        15 => num(Some(doc.mutate().create_text_node(&arg(0).string()))),
+        16 => {
+            let (Some(parent), Some(child)) = (node_ok(doc, 0), node_ok(doc, 1)) else { return Ret::Bool(false) };
+            // Refuse cycles: child must not be an ancestor of parent.
+            let mut a = Some(parent);
+            while let Some(x) = a {
+                if x == child {
+                    return Ret::Bool(false);
+                }
+                a = doc.get_node(x).and_then(|n| n.parent);
+            }
+            let before = node_ok(doc, 2).filter(|&b| b != child);
+            let parent = if is_template(doc, parent) { doc.mutate().template_contents(parent) } else { parent };
+            let is_fragment = doc.get_node(child).and_then(|n| n.element_data()).is_some_and(|e| matches!(e.name.local.as_ref() as &str, "sarko-fragment" | "#document-fragment"));
+            let nodes: Vec<NodeId> = if is_fragment { doc.get_node(child).unwrap().children.to_vec() } else { vec![child] };
+            let dirty = sh.insert(doc, parent, &nodes, before);
+            for h in dirty {
+                sh.distribute(doc, h);
+            }
+            r.js.dirty = true;
+            for c in nodes {
+                start_inserted_scripts(p, c);
+            }
+            Ret::Bool(true)
+        }
+        17 => {
+            if let Some(child) = node_ok(doc, 1) {
+                if let Some(h) = sh.detach(doc, child) {
+                    sh.distribute(doc, h);
+                }
+                r.js.dirty = true;
+            }
+            Ret::Undef
+        }
+        19 => {
+            let id = r.js.next_timer.max(1);
+            r.js.next_timer = id + 1;
+            let ms = arg(0).num().max(0.0);
+            let interval = (arg(1).int() != 0).then_some(ms.max(4.0));
+            r.js.timers.push(Timer { id, due: now_ms() + ms, interval });
+            Ret::Num(id as f64)
+        }
+        20 => {
+            let id = arg(0).int() as u32;
+            r.js.timers.retain(|t| t.id != id);
+            Ret::Undef
+        }
+        21 => Ret::Num(match node_ok(doc, 0).map(|n| &doc.get_node(n).unwrap().data) {
+            Some(NodeData::Document(_)) => 9.0,
+            Some(NodeData::Element(_)) | Some(NodeData::AnonymousBlock(_)) => 1.0,
+            Some(NodeData::Text(_)) => 3.0,
+            Some(NodeData::Comment { .. }) => 8.0,
+            _ => 0.0,
+        }),
+        22 => {
+            let id = match arg(0).int() {
+                1 => doc.query_selector("body").ok().flatten(),
+                2 => doc.query_selector("head").ok().flatten(),
+                3 => doc.try_root_element().map(|n| n.id),
+                _ => None,
+            };
+            num(id)
+        }
+        23 => Ret::Str(
+            doc.query_selector("title").ok().flatten().and_then(|t| doc.get_node(t)).map(|n| n.text_content().trim().to_string()).unwrap_or_default(),
+        ),
+        24 => {
+            if let Some(t) = doc.query_selector("title").ok().flatten() {
+                let kids = doc.get_node(t).unwrap().children.to_vec();
+                let mut m = doc.mutate();
+                for k in kids {
+                    m.remove_and_drop_node(k);
+                }
+                let tn = m.create_text_node(arg(0).str());
+                m.append_children(t, &[tn]);
+            }
+            Ret::Undef
+        }
+        25 => Ret::Str(doc.url().to_string()),
+        26 => {
+            let target = doc.url().join(arg(0).str()).map(|u| u.to_string()).unwrap_or_else(|_| arg(0).string());
+            r.js.nav = Some(target);
+            Ret::Undef
+        }
+        27 => {
+            // The style attribute is the single source of truth (readable back by op 28);
+            // Blitz re-parses it when the attribute changes.
+            if let Some(n) = node_ok(doc, 0).filter(|&n| is_element(doc, n)) {
+                let (prop, value) = (arg(1).str().trim().to_ascii_lowercase(), arg(2).str().trim().to_string());
+                let old = doc.get_node(n).unwrap().attr(local_name!("style")).unwrap_or("").to_string();
+                let mut decls: Vec<String> = old
+                    .split(';')
+                    .filter(|d| d.split_once(':').is_some_and(|(k, _)| !k.trim().eq_ignore_ascii_case(&prop)))
+                    .map(|d| d.trim().to_string())
+                    .filter(|d| !d.is_empty())
+                    .collect();
+                if !value.is_empty() {
+                    decls.push(format!("{prop}: {value}"));
+                }
+                doc.mutate().set_attribute(n, attr_name("style"), &decls.join("; "));
+                r.js.dirty = true;
+            }
+            Ret::Undef
+        }
+        28 => {
+            let prop = arg(1).str().trim().to_ascii_lowercase();
+            let style = node_ok(doc, 0).and_then(|n| doc.get_node(n)?.attr(local_name!("style")).map(str::to_string)).unwrap_or_default();
+            let v = style
+                .split(';')
+                .filter_map(|d| d.split_once(':'))
+                .filter(|(k, _)| k.trim().eq_ignore_ascii_case(&prop))
+                .map(|(_, v)| v.trim().to_string())
+                .next_back()
+                .unwrap_or_default();
+            Ret::Str(v)
+        }
+        29 => Ret::Str(match node_ok(doc, 0) {
+            Some(n) => {
+                let n = if is_template(doc, n) { doc.mutate().template_contents(n) } else { n };
+                sh.children(doc, n).into_iter().filter_map(|c| doc.get_node(c)).map(|c| c.outer_html()).collect()
+            }
+            None => String::new(),
+        }),
+        32 => {
+            let vp = doc.viewport();
+            Ret::Num(match arg(0).int() {
+                0 => vp.window_size.0 as f64,
+                1 => vp.window_size.1 as f64,
+                _ => r.scroll,
+            })
+        }
+        34 => Ret::Str(
+            node_ok(doc, 0)
+                .and_then(|n| doc.get_node(n)?.element_data().map(|e| e.attrs.iter().map(|a| a.name.local.to_string()).collect::<Vec<_>>().join("\u{1f}")))
+                .unwrap_or_default(),
+        ),
+        35 => {
+            let rect = node_ok(doc, 0).and_then(|n| doc.get_client_bounding_rect(n));
+            Ret::List(match rect {
+                Some(b) => vec![b.x, b.y, b.width, b.height],
+                None => vec![0.0; 4],
+            })
+        }
+        40 => {
+            let id = r.js.next_fetch.max(1);
+            r.js.next_fetch = id + 1;
+            let url = doc.url().join(arg(0).str()).map(|u| u.to_string()).unwrap_or_else(|_| arg(0).string());
+            r.js.fetches.push(JsFetch { id, url, method: arg(1).string(), body: arg(2).string(), issued: false });
+            Ret::Num(id as f64)
+        }
+        41 => {
+            // Custom-element candidates (tag contains '-') in the subtree of arg0, tree order,
+            // composed tree; empty if arg1 and the node is not connected.
+            let Some(n) = node_ok(doc, 0) else { return Ret::List(Vec::new()) };
+            if arg(1).int() != 0 && !doc.get_node(n).unwrap().flags.is_in_document() {
+                return Ret::List(Vec::new());
+            }
+            let mut out = Vec::new();
+            let mut stack = vec![n];
+            while let Some(x) = stack.pop() {
+                let Some(node) = doc.get_node(x) else { continue };
+                let tag = arg(2).str();
+                if node.element_data().is_some_and(|e| if tag.is_empty() { e.name.local.contains('-') } else { e.name.local.as_ref() as &str == tag }) {
+                    out.push(x);
+                }
+                stack.extend(node.children.iter().rev().copied());
+            }
+            list(out)
+        }
+        42 => num(Some(doc.mutate().create_comment_node(arg(0).str()))),
+        43 => match node_ok(doc, 0) {
+            Some(n) if arg(1).int() != 0 => num(Some(clone_deep(doc, n))),
+            Some(n) => {
+                let c = doc.mutate().deep_clone_node(n);
+                doc.mutate().remove_and_drop_all_children(c);
+                num(Some(c))
+            }
+            None => Ret::Num(-1.0),
+        },
+        44 => match node_ok(doc, 0).filter(|&n| is_element(doc, n)) {
+            Some(n) => num(Some(doc.mutate().template_contents(n))),
+            None => Ret::Num(-1.0),
+        },
+        45 => match node_ok(doc, 0).filter(|&n| is_element(doc, n)) {
+            Some(n) => {
+                let root = sh.attach(doc, n);
+                sh.distribute(doc, n.as_u64());
+                r.js.dirty = true;
+                num(Some(root))
+            }
+            None => Ret::Throw("attachShadow: not an element".into()),
+        },
+        46 => {
+            // arg1 == 0: host of shadow root arg0; 1: shadow root of host arg0.
+            let k = node_ok(doc, 0).map_or(0, |n| n.as_u64());
+            let m = if arg(1).int() == 0 { &sh.hosts } else { &sh.roots };
+            num(m.get(&k).map(|&x| nid(x)))
+        }
+        47 => {
+            // isConnected, through shadow roots.
+            let Some(mut n) = node_ok(doc, 0) else { return Ret::Bool(false) };
+            loop {
+                match sh.parent(doc, n) {
+                    Some(x) => n = x,
+                    None => match sh.hosts.get(&n.as_u64()) {
+                        Some(&h) => n = nid(h),
+                        None => break,
+                    },
+                }
+            }
+            Ret::Bool(n == doc.root_node().id)
+        }
+        48 => {
+            // Logical tree navigation: 0 next sibling, 1 previous sibling, 2 first child, 3 last child.
+            let Some(n) = node_ok(doc, 0) else { return Ret::Num(-1.0) };
+            let w = arg(1).int();
+            let res = if w >= 2 {
+                let kids = sh.children(doc, n);
+                if w == 2 { kids.first().copied() } else { kids.last().copied() }
+            } else {
+                sh.parent(doc, n).and_then(|par| {
+                    let kids = sh.children(doc, par);
+                    let i = kids.iter().position(|&c| c == n)?;
+                    if w == 0 { kids.get(i + 1).copied() } else { i.checked_sub(1).map(|j| kids[j]) }
+                })
+            };
+            num(res)
+        }
+        49 => {
+            // Composed event path: native ancestors (the native tree is the composed tree).
+            let mut out = Vec::new();
+            let mut c = node_ok(doc, 0);
+            while let Some(x) = c {
+                out.push(x);
+                c = doc.get_node(x).and_then(|n| n.parent);
+            }
+            list(out)
+        }
+        50 => {
+            // Inert: inside a <template>'s contents (or a clone of them, before insertion).
+            let mut c = node_ok(doc, 0);
+            let mut top = None;
+            while let Some(x) = c {
+                top = Some(x);
+                c = doc.get_node(x).and_then(|n| n.parent);
+            }
+            Ret::Bool(top.and_then(|t| doc.get_node(t)?.element_data()).is_some_and(|e| e.name.local.as_ref() as &str == "#document-fragment"))
+        }
+        _ => Ret::Throw(format!("unknown native op {op}")),
+    }
+}

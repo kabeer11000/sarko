@@ -1,0 +1,138 @@
+# sarko embedding: host, JS client, Panes integration
+
+Spec of the wire protocol: tasks/embed-protocol.md.
+
+## What exists (spikes/blitz-arena)
+
+- `src/embed/protocol.rs`: serde types for protocol v1, framing (`read_frame`/`write_frame`),
+  request parsing (unit test: `cargo test -p blitz-arena --release --lib embed`).
+- `src/embed/mod.rs`: `Host` (views over the engine `App`) plus embedding-only `impl App`
+  methods: `render_tab` (any size and scale, no chrome strip), `tab_link_at`, `scroll_tab`,
+  `drop_tab`, `tab_index`, `tab_loading`. Hibernation policy, crash containment
+  (`catch_unwind` per request and per render), view_state diffing.
+- `src/embed/win.rs`: child HWND per view, input queue, painting. All pixels reach the screen
+  through one function, `win::present(hwnd, w, h, pixels)` (GDI `SetDIBitsToDevice` today);
+  the GPU presenter (render.rs, a swapchain on the child HWND) replaces its body.
+- `src/bin/sarko_host.rs` (bin `sarko-host`): stdio server, `--selftest` (whole protocol
+  in-process against a hidden parent window, including synthetic input through
+  `Host::on_input`, never the OS), `--test-parent [--hidden]` (a stand-in embedder window
+  that prints its HWND).
+- `embed-js/`: `sarko.mjs` + `sarko.d.ts` (zero dependencies, Node and Bun), `test.mjs`
+  (end-to-end test embedder).
+
+## Running
+
+    cargo build -p blitz-arena --bin sarko-host --release
+    target\release\sarko-host.exe --selftest
+    node spikes/blitz-arena/embed-js/test.mjs            (opens a window briefly, no input sent)
+    bun  spikes/blitz-arena/embed-js/test.mjs --hidden   (no visible window)
+
+test.mjs writes `embed-js/out/a.png` and `b.png`. Data goes to a temp profile folder that
+is removed afterwards.
+
+## Panes integration (Stage 5)
+
+Panes keeps Electron for its UI. Per tab, a `SarkoView` replaces the `WebContentsView`.
+
+### Modules that change
+
+- New `src/main/sarko.ts`: owns one `SarkoHost` per space/profile (`SarkoHost.spawn(exe,
+  { profile, dataDir: <userData>/sarko/<space> })`), restarts it if it exits, maps host
+  events to tab ids. The exe ships beside Electron (outside app.asar: unpacked files are
+  forbidden by the layers design, so it goes into the installer's resources or a separate
+  layer-independent folder; decide with the installer work).
+- `main/tabs/lifecycle.ts`: `makeView` / `placeView` / `destroyView` / `go` / `show` gain a
+  sarko branch (a `TabView` union: `WebContentsView | SarkoView`). `wakeForCalls`,
+  devtools, preloads do not apply.
+- `main/tabs/layout.ts`: `setRects`, `setLive`, `setCompanions`, parking at `PARKED_X`
+  call `view.setRect(r * scaleFactor, scaleFactor)` and `setVisible`.
+- `main/tabs/events.ts`: the `wc.on(...)` wiring becomes `view.on('view_state' | ...)`.
+- `main/tabs/base.ts` `state()`: title/url/loading/canGoBack from `view.state`.
+- `main/tabs.ts` memory saver: `unload(id)` becomes `hibernate()` (the tab keeps its page
+  and costs no RAM); `pickUnloads` stays, the host's own idle policy can be disabled with a
+  large `--idle-secs` if Panes prefers to decide.
+- `main/tabs/canvas.ts` thumbnails: `capture()` instead of `capturePage`.
+- `shared/types.ts`: a tab flag `engine: 'chromium' | 'sarko'` so both coexist during the
+  transition (per-site choice, fallback to Chromium for pages sarko cannot show).
+
+### WebContentsView operation -> protocol
+
+| Panes / Electron today | sarko |
+|---|---|
+| `new WebContentsView({webPreferences})` + `win.contentView.addChildView` | `host.createView({url, parent: win.getNativeWindowHandle(), rect, scale, visible:false})` |
+| `view.setBounds(rect)` | `view.setRect({x,y,width,height} * display.scaleFactor, scaleFactor)` |
+| `view.setVisible(b)` | `view.setVisible(b)` (showing revives a hibernated view) |
+| `wc.loadURL(u)` | `view.navigate(u)` |
+| `wc.goBack()/goForward()/reload()/stop()` | `goBack()/goForward()/reload()/stop()` |
+| `wc.canGoBack()/canGoForward()` (`navigationHistory`) | `view.state.can_go_back/can_go_forward` |
+| `did-start-loading` / `did-stop-loading` / `did-navigate` / `page-title-updated` | `view_state` (`loading`, `url`, `title`) |
+| `update-target-url` | `link_hover` |
+| `setWindowOpenHandler` | `navigation_requested` (`disposition` as Electron's) |
+| `before-input-event` (Panes shortcuts) | `unhandled_key` (virtual-key code + modifiers) |
+| `render-process-gone` | `crashed` |
+| `wc.focus()` | `view.focus()` |
+| `capturePage()` | `view.capture()` (PNG base64) or `capture({path})` |
+| `wc.close()` / `removeChildView` | `view.close()` |
+| memory saver `unload` (discard + reload later) | `view.hibernate()` / `revive()`: state kept, ~ms |
+
+### Missing before Panes can switch a tab
+
+Engine/host features (by Panes need):
+1. Text input, forms, focus ring, selection, clipboard, IME; context menu event; cursor
+   shapes beyond arrow/hand. (Engine work, Stage 4.)
+2. JavaScript: the engine's QuickJS layer (jsdom.rs) is wired in (clicks via
+   `App::tab_js_click`, timers via `tick_js`), but the DOM/Web API surface is small and there
+   is no JIT (Stage 3); most sites Panes users open still do not work.
+3. Favicons, `theme-color` / page colours (Panes tints its chrome from the page), find in
+   page, zoom (`scale` exists; a separate zoom factor does not), print, downloads,
+   permissions, audio state.
+4. Request interception hook (adblock), per-profile cookie store, proxy (Tor), user agent.
+5. Fragment links (`#x`) and same-document navigation; `stop` restoring the previous URL.
+6. Cross-process restore: revive a view from a snapshot written by an earlier host (after a
+   Panes restart). Blocked by snapshot naming: files are `slot-N.snap` by arena slot, and a
+   new host reuses slot N for a fresh tab, overwriting the old snapshot; the old slot may
+   also be taken. Today the host deletes stale snapshots at startup.
+7. Rounded corners (`setBorderRadius(VIEW_RADIUS)`): needs `SetWindowRgn` or DComp on the
+   child window.
+8. Airspace: Panes' React chrome cannot draw over a tab's rect (popovers inside the main
+   renderer would be hidden under the child HWND). Panes already uses separate windows for
+   most floats (popover, menuFloat, findFloat); anything drawn in the main renderer over
+   the page must move to such windows or the view must be parked while it shows.
+9. Offscreen mode (Panes' `OffscreenPage`, live cards, canvas board): needs frame delivery
+   over shared memory instead of a child window (S2.3 "frame delivery").
+10. macOS: child NSView across processes is not possible; needs CALayer/IOSurface sharing.
+
+Robustness:
+- Cross-process parenting attaches the two processes' input queues: a host that blocks
+  (a long CPU render) can stall input to the Panes window. Rendering runs on the host's
+  UI thread today (throttled to 4 fps while loading); move it to a render thread or the
+  GPU before shipping.
+- One host per profile holds every tab of that profile; a crash that is not a Rust panic
+  (access violation inside an arena) takes all of them down. Process per tab (S2.2) keeps
+  the protocol unchanged (view ids are opaque).
+- A panic while delivering network data is logged but not attributed to a view.
+
+## Engine changes needed
+
+None were required: everything is built from `App`'s public fields and methods. Changes
+that would remove duplication or limits:
+1. `App::render_content` and `page_hit` hard-code the active tab and the 94 px chrome strip;
+   the host carries copies (`render_tab`, `tab_link_at`). An engine `render_tab(i, w, h,
+   scale, out)` and `link_at(i, x, y, scale)` used by both the browser and the host would
+   remove them.
+2. `App::wake` leaves the tab `Blank` when a revive fails (the `Hibernated` is consumed);
+   the host reloads the URL in that case. Returning the state unchanged, or reloading inside
+   the engine, would make that explicit.
+3. `pump_network` and `tick_js` set `content_dirty` only for the active tab; the host detects changes per
+   tab by watching `(doc_req, pending, arena used, state)`. A per-tab dirty flag (or a
+   returned list of changed tab ids) would replace that heuristic.
+4. `document_arrived` lays the document out at `App::view()` (browser window size); the
+   host's first render then re-lays it out at the view's size. A per-tab viewport would save
+   that layout pass.
+5. `App::click` assumes the active tab and the chrome offset; the host has its own
+   `tab_js_click`. Same fix as 1.
+6. Fetches a document queues (`QUEUE`) are invisible to `Tab::pending` until the next
+   `pump_network`, and `PendingFetch::tab` is private, so the host pumps again before
+   reporting `loading`. A per-tab "queued" count would make this exact.
+7. Snapshot files named by slot (see "cross-process restore" above): name them by a stable
+   tab key chosen by the caller.

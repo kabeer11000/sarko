@@ -1,0 +1,96 @@
+<!doctype html>
+<html>
+<head>
+<title>sarko home</title>
+<style>
+  body { font-family: sans-serif; margin: 0; background: #f6f7f9; color: #1d2330 }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 24px 32px }
+  h1 { font-size: 30px; margin: 8px 0 4px 0 }
+  .sub { color: #5b6475; margin: 0 0 20px 0 }
+  .card { background: #ffffff; border: 1px solid #dde1e8; padding: 14px 18px; margin: 14px 0 }
+  .card h2 { font-size: 17px; margin: 0 0 8px 0 }
+  .stat { font-size: 26px; font-weight: bold; color: #2457c5 }
+  .row span { display: inline-block; width: 220px; color: #5b6475 }
+  button { padding: 4px 12px; margin-right: 6px; background: #2457c5; color: #ffffff; border: 1px solid #1b449c }
+  .log li { color: #3b4252 }
+  code, kbd { background: #eef0f4; padding: 0 3px }
+  a { color: #2457c5 }
+  table.keys td { padding: 2px 14px 2px 0 }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>sarko</h1>
+  <p class="sub">A small web engine where every tab lives in one memory arena that can be written to disk and mapped back instantly.</p>
+
+  <div class="card">
+    <h2>Live state in this tab's JS heap</h2>
+    <div class="row"><span>Button clicks</span><b id="clicks" class="stat">0</b></div>
+    <div class="row"><span>Interval ticks (1 per second)</span><b id="ticks">0</b></div>
+    <div class="row"><span>Times frozen / resumed</span><b id="frozen">0</b> / <b id="resumed">0</b></div>
+    <div class="row"><span>Page created at</span><b id="born">-</b></div>
+    <div class="row"><span>Random token (made once)</span><b id="token">-</b></div>
+    <p>
+      <button id="inc">+1</button>
+      <button id="add">Add note</button>
+      <button id="clear">Clear notes</button>
+    </p>
+    <ul class="log" id="notes"></ul>
+    <p>Click a few times, then press <kbd>Ctrl+H</kbd> to hibernate and revive this tab, or close the
+    window and start sarko again. Everything above survives, including the running interval, without
+    serializing anything.</p>
+  </div>
+
+  <div class="card">
+    <h2>Keys</h2>
+    <table class="keys">
+      <tr><td><kbd>Ctrl+L</kbd></td><td>Focus the address bar</td></tr>
+      <tr><td><kbd>Ctrl+T</kbd> / <kbd>Ctrl+W</kbd></td><td>New tab / close tab</td></tr>
+      <tr><td><kbd>Ctrl+Tab</kbd></td><td>Next tab</td></tr>
+      <tr><td><kbd>Ctrl+H</kbd></td><td>Hibernate this tab to disk and revive it (timed)</td></tr>
+      <tr><td><kbd>Ctrl+Shift+H</kbd></td><td>Hibernate all background tabs</td></tr>
+      <tr><td><kbd>Alt+Left</kbd> / <kbd>Alt+Right</kbd></td><td>Back / forward</td></tr>
+      <tr><td><kbd>F5</kbd></td><td>Reload</td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Try</h2>
+    <ul>
+      <li><a href="https://example.com/">example.com</a></li>
+      <li><a href="https://news.ycombinator.com/">Hacker News</a></li>
+      <li><a href="http://info.cern.ch/hypertext/WWW/TheProject.html">The first website</a></li>
+      <li><a href="https://en.wikipedia.org/wiki/Hibernation_(computing)">Wikipedia: Hibernation (computing)</a></li>
+    </ul>
+  </div>
+</div>
+<script>
+  const $ = (id) => document.getElementById(id);
+  let clicks = 0, ticks = 0, frozen = 0, resumed = 0;
+  const notes = [];
+  const born = new Date();
+  const token = Math.random().toString(36).slice(2, 10);
+  $('born').textContent = born.toLocaleTimeString ? born.toLocaleTimeString() : String(born);
+  $('token').textContent = token;
+
+  function render() {
+    $('clicks').textContent = clicks;
+    $('ticks').textContent = ticks;
+    $('frozen').textContent = frozen;
+    $('resumed').textContent = resumed;
+  }
+  $('inc').addEventListener('click', () => { clicks++; render(); });
+  $('add').addEventListener('click', () => {
+    notes.push('note ' + (notes.length + 1) + ' written at tick ' + ticks);
+    const li = document.createElement('li');
+    li.textContent = notes[notes.length - 1];
+    $('notes').appendChild(li);
+  });
+  $('clear').addEventListener('click', () => { notes.length = 0; $('notes').innerHTML = ''; });
+  setInterval(() => { ticks++; render(); }, 1000);
+  document.addEventListener('freeze', () => { frozen++; render(); });
+  document.addEventListener('resume', () => { resumed++; render(); });
+  render();
+</script>
+</body>
+</html>

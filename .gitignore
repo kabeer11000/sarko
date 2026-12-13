@@ -1,0 +1,22 @@
+# Build output
+/target
+**/target/
+target-*/
+
+# Local verification artifacts, screenshots, scratch data, downloaded test inputs
+/.verify/
+
+# Snapshots and session data written by tests or runs
+*.snap
+*.tmp
+
+# Third-party crate copy used only by the V8 spike (rebuildable from crates.io)
+spikes/v8-arena/v8-crate/
+
+# Tool and editor state
+/.remember/
+.vscode/
+*.log
+
+# Test output of the embedding client
+spikes/blitz-arena/embed-js/out/

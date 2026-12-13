@@ -1,0 +1,21 @@
+<!doctype html>
+<html><head><title>bench: js</title></head><body>
+<pre id="out">running</pre>
+<script src="base.js"></script>
+<script src="richards.js"></script>
+<script src="deltablue.js"></script>
+<script src="raytrace.js"></script>
+<script src="navier-stokes.js"></script>
+<script>
+// Octane v2 harness (base.js, copied from .verify/qjit-js): each benchmark self-checks its
+// result and reports a score (higher is better). Steps chain through setTimeout (window
+// exists), so no script turn hits the engine's 5 s watchdog. Results land in #out as JSON.
+var results = {}, errors = [];
+BenchmarkSuite.RunSuites({
+  NotifyResult: function (name, score) { results[name] = Number(score); },
+  NotifyError: function (name, error) { errors.push(name + ': ' + error); },
+  NotifyScore: function (score) {
+    document.getElementById('out').textContent = JSON.stringify({ done: true, total: Number(score), results: results, errors: errors });
+  }
+});
+</script></body></html>

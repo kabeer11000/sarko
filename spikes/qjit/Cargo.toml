@@ -1,0 +1,16 @@
+[package]
+name = "qjit-spike"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Standalone workspace: not part of sarko's build.
+[workspace]
+
+[dependencies]
+rquickjs = { package = "quickjs-jit", version = "=0.14.2" }
+rquickjs-jit = { package = "quickjs-jit-runtime", version = "=0.14.2", features = ["compiler"] }
+windows-sys = { version = "0.61", features = ["Win32_System_Memory"] }
+
+[profile.release]
+debug = false

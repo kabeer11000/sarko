@@ -1,0 +1,44 @@
+<!doctype html>
+<html><head><title>interaction</title><style>
+body { margin: 0; font: 16px sans-serif }
+#hov { width: 200px; height: 60px; background: rgb(0, 0, 255) }
+#hov:hover { background: rgb(255, 0, 0) }
+#act { width: 200px; height: 60px; background: rgb(0, 128, 0) }
+#act:active { background: rgb(255, 255, 0) }
+form { height: 40px; margin: 0 }
+#txt { width: 300px; height: 30px; border: 1px solid black; background: white }
+#txt:focus { background: rgb(255, 200, 200) }
+#lnk { display: block; height: 30px; cursor: pointer }
+#box { height: 80px; width: 200px; overflow: auto; background: #eee }
+#box div { height: 400px }
+#sel { height: 30px }
+#tall { height: 2000px }
+</style></head><body>
+<div id="hov">hover</div>
+<div id="act">active</div>
+<form action="https://example.invalid/search" method="get"><input id="txt" name="q"><input id="chk" type="checkbox" name="c"></form>
+<a id="lnk" href="https://example.invalid/page">a link</a>
+<div id="box"><div>scrollable box</div></div>
+<div id="sel">selectable words here</div>
+<pre id="log"></pre>
+<div id="tall"></div>
+<script>
+const out = document.getElementById('log');
+const L = (s) => { out.textContent = out.textContent + s + ','; };
+const $ = (id) => document.getElementById(id);
+$('hov').addEventListener('mouseover', () => L('over'));
+$('hov').addEventListener('mouseenter', () => L('enter'));
+$('hov').addEventListener('mouseleave', () => L('leave'));
+$('act').addEventListener('mousedown', (e) => L('down' + e.button));
+$('act').addEventListener('pointerup', (e) => L('pup' + e.pointerType));
+$('act').addEventListener('click', (e) => L('click' + (e instanceof MouseEvent ? 'M' : '')));
+const t = $('txt');
+t.addEventListener('focus', () => L('focus'));
+t.addEventListener('blur', () => L('blur'));
+t.addEventListener('change', () => L('change'));
+t.addEventListener('keydown', (e) => { if (e.key === 'z') { e.preventDefault(); L('blockz'); } });
+t.addEventListener('input', () => L('input=' + t.value));
+$('chk').addEventListener('change', (e) => L('chk=' + e.target.checked));
+document.addEventListener('keydown', (e) => { if (e.key === 'Tab') L('tab'); });
+</script>
+</body></html>
