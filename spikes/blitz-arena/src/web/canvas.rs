@@ -185,19 +185,18 @@ fn shape(t: &mut Text, font: &str, text: &str) -> (Runs, f32, f32, f32) {
     let mut layout = b.build(text);
     layout.break_all_lines(None);
     let mut runs = Vec::new();
-    let mut baseline = 0.0;
     if let Some(line) = layout.lines().next() {
-        baseline = line.metrics().baseline;
+        let baseline = line.metrics().baseline;
         for item in line.items() {
             if let parley::PositionedLayoutItem::GlyphRun(gr) = item {
                 let run = gr.run();
                 let glyphs = gr.positioned_glyphs().map(|g| Glyph { id: g.id as u32, x: g.x, y: g.y - baseline }).collect();
-                runs.push((run.font().clone(), run.font_size(), run.normalized_coords().to_vec(), glyphs));
+                runs.push((run.font().clone(), run.font_size(), run.normalized_coords().iter().map(|c| c.to_bits()).collect(), glyphs));
             }
         }
     }
-    let m = layout.root_span_metrics();
-    (runs, layout.width(), m.ascent, m.descent)
+    let (ascent, descent) = layout.root_span_metrics().map_or((size * 0.8, size * 0.2), |m| (m.ascent, m.descent));
+    (runs, layout.width(), ascent, descent)
 }
 
 // ---------------------------------------------------------------------------------------

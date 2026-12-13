@@ -40,7 +40,7 @@ fn start(key: (usize, u64), f: &Fetch) {
         let (url, method, body) = (url.as_str().to_owned(), method.as_str().to_owned(), body.as_str().to_owned());
         std::thread::spawn(move || {
             let body = (method != "GET" && method != "HEAD").then(|| body.into_bytes());
-            let msg = match crate::net::fetch_with(&url, &method, body, &[]) {
+            let msg = match crate::net::fetch_kind(&url, &method, body, &[], "xhr") {
                 Ok(r) => format!("{}\n{}\n{}", r.status, r.content_type, String::from_utf8_lossy(&r.body)),
                 Err(e) => format!("0\n\n{e}"),
             };

@@ -18,4 +18,5 @@ for line in open(sys.argv[1]):
 keys = ["gc_kb", "used_kb", "used_mb", "adopt_ms", "file_kb", "hib_ms", "revive_ms", "first_ms", "probe_ms"]
 print("case | " + " | ".join(keys) + " | ok")
 for c, rs in runs.items():
-    print(c + " | " + " | ".join(f"{statistics.median([r[k] for r in rs if k in r]):.2f}" if any(k in r for r in rs) else "-" for k in keys) + f" | {ok[c]}/{len(rs)}")
+    cell = lambda k: (f"{statistics.median([r[k] for r in rs if k in r]):.2f} (min {min(r[k] for r in rs if k in r):.2f})" if k.endswith("_ms") else f"{statistics.median([r[k] for r in rs if k in r]):.0f}") if any(k in r for r in rs) else "-"
+    print(c + " | " + " | ".join(cell(k) for k in keys) + f" | {ok[c]}/{len(rs)}")

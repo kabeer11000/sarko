@@ -103,6 +103,8 @@ pub(super) fn frame(dir: &Path) {
         match g.as_mut() {
             None => {
                 let cookies = load_cookies(dir);
+                // The HTTP cache lives beside the cookies (network threads use it, never pages).
+                net::set_cache_dir(Some(dir.join("http-cache")));
                 *g = Some(Profile { dir: dir.to_path_buf(), areas: HashMap::new(), cookies, flushed: Instant::now() });
             }
             Some(p) if p.flushed.elapsed() >= FLUSH_EVERY => p.flush(),

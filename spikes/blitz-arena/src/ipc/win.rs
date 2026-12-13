@@ -167,11 +167,16 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const STARTF_USESTDHANDLES: u32 = 0x100;
 const ATTR_HANDLE_LIST: usize = 0x0002_0002;
 const ATTR_SECURITY_CAPABILITIES: usize = 0x0002_0009;
+const ATTR_MITIGATION_POLICY: usize = 0x0002_0007;
+/// PROCESS_CREATION_MITIGATION_POLICY_FORCE_RELOCATE_IMAGES_ALWAYS_OFF
+const FORCE_RELOCATE_IMAGES_ALWAYS_OFF: u64 = 0x2 << 8;
 const TOKEN_ASSIGN_PRIMARY: u32 = 1;
 const TOKEN_DUPLICATE: u32 = 2;
 const TOKEN_QUERY: u32 = 8;
 const TOKEN_ADJUST_DEFAULT: u32 = 0x80;
+const TOKEN_USER: u32 = 1;
 const TOKEN_GROUPS: u32 = 2;
+const TOKEN_OWNER: u32 = 4;
 const TOKEN_INTEGRITY_LEVEL: u32 = 25;
 const DISABLE_MAX_PRIVILEGE: u32 = 1;
 const SE_GROUP_INTEGRITY: u32 = 0x20;
@@ -319,7 +324,7 @@ pub fn spawn(cmd: &str, inherit: &[Handle], sandbox: Sandbox, memory_limit: usiz
             caps_sid = app_container_sid()?;
         }
         let mut size = 0usize;
-        let nattr = 1 + ac as u32;
+        let nattr = 2 + ac as u32;
         InitializeProcThreadAttributeList(std::ptr::null_mut(), nattr, 0, &mut size);
         let mut list = vec![0u64; size.div_ceil(8)];
         let lp = list.as_mut_ptr() as *mut c_void;
@@ -335,6 +340,13 @@ pub fn spawn(cmd: &str, inherit: &[Handle], sandbox: Sandbox, memory_limit: usiz
         let _guard = ListGuard(lp);
         if UpdateProcThreadAttribute(lp, 0, ATTR_HANDLE_LIST, handles.as_ptr() as _, handles.len() * 8, std::ptr::null_mut(), std::ptr::null_mut()) == 0 {
             return Err(last_err("handle list"));
+        }
+        // Snapshots hold raw code pointers, so the exe must load at its linked base. AppContainer
+        // processes are relocated even with this set (see process-model.md); kept for systems
+        // with mandatory ASLR switched on.
+        let mitigation: u64 = FORCE_RELOCATE_IMAGES_ALWAYS_OFF;
+        if UpdateProcThreadAttribute(lp, 0, ATTR_MITIGATION_POLICY, &mitigation as *const _ as _, 8, std::ptr::null_mut(), std::ptr::null_mut()) == 0 {
+            return Err(last_err("mitigation policy"));
         }
         let caps = SecurityCapabilities { app_container_sid: caps_sid, capabilities: std::ptr::null_mut(), count: 0, reserved: 0 };
         if ac && UpdateProcThreadAttribute(lp, 0, ATTR_SECURITY_CAPABILITIES, &caps as *const _ as _, std::mem::size_of::<SecurityCapabilities>(), std::ptr::null_mut(), std::ptr::null_mut()) == 0 {
@@ -472,6 +484,18 @@ fn restricted_token(limited: bool) -> io::Result<Owned> {
             return Err(last_err("CreateRestrictedToken"));
         }
         let token = Owned(out);
+        // An elevated admin's default owner is Administrators, which is deny-only now: new
+        // files could not be created (access denied on NTFS). Own them as the user instead.
+        let mut ulen = 0u32;
+        GetTokenInformation(me.0, TOKEN_USER, std::ptr::null_mut(), 0, &mut ulen);
+        let mut user = vec![0u64; (ulen as usize).div_ceil(8)];
+        if GetTokenInformation(me.0, TOKEN_USER, user.as_mut_ptr() as _, ulen, &mut ulen) == 0 {
+            return Err(last_err("token user"));
+        }
+        // TOKEN_USER starts with the user's SID pointer; TOKEN_OWNER is that one pointer.
+        if SetTokenInformation(token.0, TOKEN_OWNER, user.as_ptr() as _, 8) == 0 {
+            return Err(last_err("token owner"));
+        }
         let low = sid("S-1-16-4096")?;
         let label = SidAndAttributes { sid: low, attributes: SE_GROUP_INTEGRITY };
         let ok = SetTokenInformation(token.0, TOKEN_INTEGRITY_LEVEL, &label as *const _ as _, 16 + GetLengthSid(low));
@@ -515,7 +539,8 @@ pub fn app_container_folder() -> Option<std::path::PathBuf> {
 }
 
 /// Give `dir` (and what is created in it) a low mandatory label so a low-integrity content
-/// process may write there. Fails on volumes without security (exFAT, FAT): there every
+/// process may write there. Measured: enough under %USERPROFILE%\AppData\LocalLow, not
+/// under AppData\Local (still access denied there; see process-model.md). Fails on volumes without security (exFAT, FAT): there every
 /// process may write anyway.
 pub fn label_low(dir: &Path) -> io::Result<()> {
     unsafe {
