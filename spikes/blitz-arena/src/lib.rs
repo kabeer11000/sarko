@@ -8,7 +8,6 @@ pub mod embed;
 pub mod engine;
 pub mod input;
 // Process-model work in progress on branch agent/process; merged when it compiles.
-#[cfg(feature = "ipc-wip")]
 pub mod ipc;
 #[path = "../../../src/js.rs"]
 pub mod js;
