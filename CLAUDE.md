@@ -105,6 +105,19 @@ Run `scripts/check.sh` (or the individual commands it lists). Minimum:
   no attribution trailers. Never push, rebase, reset or switch branches without an explicit
   request.
 
+## Building without blocking other agents
+- Several agents build at once; a shared `target/` serialises everyone on Cargo's lock. Each
+  agent uses its own folder: `export CARGO_TARGET_DIR=E:/Software/sarko/target-agents/<stream>`
+  and limits jobs: `export CARGO_BUILD_JOBS=4`.
+- Type errors: `cargo check` (seconds), not a full build. Build only to run something.
+- Functional tests: `--profile fast` (incremental, binaries in `<target>/fast/`).
+  Benchmark numbers: `--release` only (incremental builds skew performance).
+- Cleanup: when a stream's agent has finished and its work is committed, the lead deletes
+  `target-agents/<stream>` (and spike `target/` folders nothing else needs). Agents do not
+  delete shared folders themselves.
+- Do not use lld: its handling of the no-ASLR link flag is unverified, and stable code
+  addresses are what hibernation relies on.
+
 ## Commands
 ```
 cargo test -p sarko                                         # root crate tests

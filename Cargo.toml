@@ -21,6 +21,13 @@ opt-level = 1
 opt-level = 2
 debug = false
 
+# Iteration profile: release-level optimisation, incremental, highly parallel codegen.
+# Use for day-to-day builds and functional tests; use --release only for benchmark numbers.
+[profile.fast]
+inherits = "release"
+incremental = true
+codegen-units = 256
+
 [workspace]
 members = [".", "spikes/blitz-arena"]
 # Separate workspace (MSVC target, V8).
