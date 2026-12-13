@@ -2,7 +2,7 @@
 
 Everything known to be missing for "most websites work normally" + "embeddable engine with
 instant hibernation", by area. P0 = blocks common sites or the core promise, P1 = visible gaps,
-P2 = polish/later. Status: [run] agent working now, [todo], [done]. Stream notes live in the
+P2 = polish/later. Status: [wip] started (branch agent/<stream>), [todo], [done]. Stream notes live in the
 linked task files; this file is the index.
 
 ## Definition of "decent engine" (the target we keep working toward)
@@ -28,7 +28,7 @@ Measured with the bench + corpus, not by feel:
 
 ## Core: hibernation, memory, process model
 - [done] Snapshot format v3 (skip uncommitted/zero/free, protections, exec) -- snapshot-format.md
-- [run] P0 Process per tab + sandbox: content process owns one arena; hibernate = write + exit
+- [wip] P0 Process per tab + sandbox: content process owns one arena; hibernate = write + exit
   (0 RAM), revive = new process maps the file; restricted token / AppContainer; broker for
   network, storage and GPU -- process-model.md
 - [todo] P0 Multitasking: tab lifecycle states, keep-alive, warm hibernation, budget manager -- multitasking.md
@@ -43,15 +43,15 @@ Measured with the bench + corpus, not by feel:
 - [todo] P2 Filesystem extras: NTFS sparse, ReFS block clone, APFS clonefile, btrfs/ZFS reflink
 
 ## JavaScript
-- [run] P0 Engine choice: SpiderMonkey vs V8 release benchmark (S3.2c) -- spidermonkey-arena.md
+- [wip] P0 Engine choice: SpiderMonkey vs V8 release benchmark (S3.2c) -- spidermonkey-arena.md
 - [todo] P2 Several JS runtimes per process (SpiderMonkey: JIT code pool, task routing, source
   cache patches; documented in spidermonkey-arena.md "Deferred: several runtimes per process")
-- [run] P0 Content-process JS backend on the chosen JIT engine behind the native-op interface
+- [wip] P0 Content-process JS backend on the chosen JIT engine behind the native-op interface
   (prelude.js stays engine-neutral): SpiderMonkey backend behind `JsBackend`, feature
   `spidermonkey` -- js-engine.md
 - [todo] P1 WebIDL-generated bindings instead of the op switch
-- [run] P0 ES modules, custom elements, shadow DOM -- web-components.md
-- [run] P0 Intl (NumberFormat/DateTimeFormat/PluralRules/Collator/...): stopgap for QuickJS (web-apis
+- [wip] P0 ES modules, custom elements, shadow DOM -- web-components.md
+- [wip] P0 Intl (NumberFormat/DateTimeFormat/PluralRules/Collator/...): stopgap for QuickJS (web-apis
   stream); SpiderMonkey brings ICU Intl natively. Seen on oee.procheck.io (React Intl).
 - [todo] P1 Microtask/task/rendering event loop semantics (rAF timed to frames, task queues)
 - [todo] P1 Error reporting to a console UI; DevTools-lite (DOM tree, console, network log)
@@ -60,7 +60,7 @@ Measured with the bench + corpus, not by feel:
 ## DOM, CSS, layout (Blitz gaps from layout-triage.md)
 - [todo] P1 Input placeholders, select text, CSS mask icons, text-overflow: ellipsis, inline
   element borders/padding, floats around images, position: sticky, multi-column
-- [run] P1 CSS effects in the renderer: backdrop-filter (blur), filter (drop-shadow, blur),
+- [wip] P1 CSS effects in the renderer: backdrop-filter (blur), filter (drop-shadow, blur),
   mask-image (linear/radial gradients), mix-blend-mode. Seen on panes.kabeers.network header.
 - [done] P1 CSS transitions/animations driving repaint, animation events, element.animate()
   basics, prefers-reduced-motion; paused while hibernated -- animations.md
@@ -70,25 +70,25 @@ Measured with the bench + corpus, not by feel:
 - [todo] P2 Printing / PDF output, @page
 
 ## Interaction
-- [run] P0 Hover/active/focus, text input, selection, cursor, keyboard nav -- interaction.md
+- [wip] P0 Hover/active/focus, text input, selection, cursor, keyboard nav -- interaction.md
 - [todo] P1 IME (Chinese/Japanese input), spellcheck, context menu, drag and drop, zoom
   (Ctrl +/-), find in page UI, smooth scrolling + scrollbars, touchpad gestures
 - [todo] P1 Accessibility tree (UIA on Windows) from Blitz's accesskit integration
 
 ## Platform APIs
-- [run] P0 Canvas 2D, storage (local/session/IndexedDB), WebSocket/SSE, cookies, workers,
+- [wip] P0 Canvas 2D, storage (local/session/IndexedDB), WebSocket/SSE, cookies, workers,
   iframes -- web-apis.md
-- [run] P0 Video/audio, Media Source Extensions -- media.md
+- [wip] P0 Video/audio, Media Source Extensions -- media.md
 - [todo] P1 WebGL/WebGPU (context lost/restored on hibernate), OffscreenCanvas
-- [run] P0 Forms + navigation: form POST, FormData, file input, redirects, history,
+- [wip] P0 Forms + navigation: form POST, FormData, file input, redirects, history,
   window.open, HTTP auth -- forms.md
 - [todo] P1 Clipboard API, Notifications, Geolocation, Permissions (embedder decides)
 - [todo] P2 Service workers / Cache API, WebRTC, Web Audio API, Gamepad, WebUSB (likely never)
 
 ## Networking
-- [run] P0 HTTP cache per profile (disk, Cache-Control/ETag), connection reuse, HTTP/2
+- [wip] P0 HTTP cache per profile (disk, Cache-Control/ETag), connection reuse, HTTP/2
   (and HTTP/3 later), brotli/zstd decoding
-- [run] P0 Bot walls: Google/NYT/NPR block us (TLS + header fingerprint). Investigate
+- [wip] P0 Bot walls: Google/NYT/NPR block us (TLS + header fingerprint). Investigate
   browser-like TLS fingerprint (rustls config / BoringSSL), header order, client hints;
   never spoof another browser's identity beyond a generic Chromium-compatible UA
 - [todo] P1 Referrer policy, CORS for fetch/XHR, mixed content, HSTS, certificate errors UI
@@ -105,15 +105,15 @@ Measured with the bench + corpus, not by feel:
 
 ## Rendering and performance
 - [done] GPU renderer outside the arena -- gpu-render.md
-- [run] P1 Renderer baseline memory (~635 MB GPU at first paint per bench) and startup time --
+- [wip] P1 Renderer baseline memory (~635 MB GPU at first paint per bench) and startup time --
   render-memory.md
 - [todo] P1 Damage tracking / partial repaint, layer caching for scrolling, 120 Hz
-- [run] P0 First paint without restyle flash; first-load pipeline speed -- first-load.md
+- [wip] P0 First paint without restyle flash; first-load pipeline speed -- first-load.md
 - [todo] P1 Per-frame budget instrumentation (style/layout/paint/composite timings in bench)
 - [todo] P2 Multi-threaded style (Stylo parallel traversal) once the statics story allows it
 
 ## Embedding (Panes) and product
-- [run] P0 Embedder controls + Electron-shaped facade -- embed.md
+- [wip] P0 Embedder controls + Electron-shaped facade -- embed.md
 - [todo] P0 Panes integration branch: replace WebContentsView for one tab type behind a flag
 - [todo] P1 GPU presentation in sarko-host (child windows still CPU-blit), rounded corners,
   Panes overlays above tab content (shared-texture frames instead of child HWND)

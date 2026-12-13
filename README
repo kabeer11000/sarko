@@ -1,0 +1,120 @@
+sarko
+=====
+
+sarko is an embeddable web browser engine built around one idea: a tab can be put to sleep
+and woken up instantly.
+
+Every tab keeps its entire state (DOM, styles, layout, JavaScript heap, even JIT-compiled
+code) inside one memory arena at a fixed address. Hibernating a tab writes that arena to a
+file. Reviving it maps the file back at the same address, in the same process or a new one,
+in a few milliseconds. A sleeping tab costs no RAM and no CPU, and comes back exactly where
+it was: scroll position, form input, running timers, playing animations.
+
+Secondary goals: low memory and low CPU use per tab. sarko is independent of any one
+browser; Panes (an Electron-based browser) is the first planned embedder, replacing
+Chromium tab views through sarko's embedding protocol.
+
+Status: alpha. Windows 10/11 x64 only. Many sites work; many do not yet. Expect bugs.
+
+
+What is in it
+-------------
+
+  Engine        Blitz (Stylo CSS engine, Taffy layout, Parley text), patched to live in
+                per-tab arenas.
+  JavaScript    SpiderMonkey with its JIT (default) or QuickJS, behind one interface.
+                Compiled JIT code survives hibernation and runs after revive.
+  Rendering     Vello on the GPU (Vulkan/DX12 via wgpu), CPU fallback. DPI aware.
+  Web platform  ES modules, custom elements, shadow DOM, MutationObserver, fetch/XHR with
+                binary and streaming bodies, forms and logins, history, canvas 2D,
+                localStorage, IndexedDB, WebSocket, EventSource, workers, Intl, CSS
+                filters and backdrop-filter, CSS transitions and animations, Web
+                Animations, video and audio (H.264/AAC, VP9/Opus, Media Source Extensions).
+  Network       HTTP/2, per-profile HTTP cache and cookie jar, brotli/zstd.
+  Processes     Optional process per tab with a restricted sandbox (SARKO_PROCESS=1);
+                a hibernated tab's process exits.
+  Embedding     sarko-host: a stdio protocol for embedders (views as child windows,
+                navigation, request interception, adblock hooks, proxy, cookies,
+                downloads), with a Node/Bun client and an Electron-shaped facade.
+
+Measured (see tasks/bench.md, tasks/process-model.md): revive into a running process in
+3-8 ms; private memory per tab 13-37 MB on typical pages in process-per-tab mode;
+SpiderMonkey runs Octane about 25x faster than QuickJS.
+
+
+Building
+--------
+
+Requirements: Windows 10/11 x64, Rust (rustup; the toolchain in rust-toolchain.toml is
+installed automatically), Visual Studio 2022 Build Tools (C++ workload and Windows SDK),
+clang. The first build downloads a prebuilt SpiderMonkey library (about 90 MB).
+
+  cargo build -p blitz-arena --release --bin browser --bin sarko_content
+
+The browser executable needs its linker map file beside it (SpiderMonkey state capture):
+copy target/release/deps/browser.map next to target/release/browser.exe.
+
+QuickJS-only build on the GNU toolchain:
+
+  cargo +1.99.1-x86_64-pc-windows-gnu build -p blitz-arena --release --bin browser
+      --no-default-features --features media-wip
+
+
+Running
+-------
+
+  browser.exe [--fresh] [url ...]
+
+  F5 / Ctrl+R      reload
+  Hibernate button hibernate the current tab (tabs prefixed "zz" are asleep)
+
+Environment switches:
+
+  SARKO_JS=quickjs       use QuickJS instead of SpiderMonkey
+  SARKO_PROCESS=1        process per tab
+  SARKO_RENDER=cpu       CPU renderer
+  SARKO_SCALE=1.5        override display scale
+  SARKO_DATA=<dir>       profile folder (sessions, snapshots, cookies, cache)
+
+Self tests (headless):
+
+  browser.exe --selftest            cross-process revive, pixel comparison
+  browser.exe --selftest --jstest   JavaScript and DOM checks
+  cargo test -p sarko               arena, snapshot format, cross-process tests
+  scripts/check.sh                  all gates
+
+
+Release channels
+----------------
+
+  alpha   prerelease builds published to GitHub Releases (tag alpha-YYYYMMDD-N) with
+          scripts/release-alpha.sh. Snapshots are tied to the exact build: tabs saved by
+          one build reload from their URL in another.
+
+
+Repository layout
+-----------------
+
+  src/                      arena, snapshot format, JS bindings, network (crate "sarko")
+  csrc/shim.c               QuickJS build unit
+  spikes/blitz-arena/       the engine, browser, embedding host, benchmarks
+  vendor/                   patched third-party crates (every change marked "sarko patch:")
+  tasks/                    design notes, status and plans per area (start at roadmap.md
+                            and backlog.md)
+  scripts/                  gate and build scripts
+
+
+Known limitations
+-----------------
+
+  - Windows only. macOS needs a different approach to fixed addresses (tasks/macos-aslr.md).
+  - Iframes do not run scripts yet. No WebGL, WebRTC, service workers or DRM.
+  - Some large sites (YouTube video playback, Google Search) are blocked by bot checks.
+  - Process-per-tab mode has no GPU raster yet.
+
+
+License
+-------
+
+Not yet decided. All rights reserved by the author until a license file is added.
+Third-party code under vendor/ and csrc/ keeps its original licenses.

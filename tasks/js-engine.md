@@ -167,7 +167,7 @@ unreadable runs (example.com hibernate with SpiderMonkey went from 16.6 to 10.6 
 
 ## How to reproduce (VM)
 ```
-bash ../../sarko/scripts/vmb.sh jsengine 'cargo +1.99.1-x86_64-pc-windows-msvc build -p blitz-arena --features spidermonkey --target x86_64-pc-windows-msvc --profile fast --bin browser'
+bash ../../sarko/scripts/vm-build.sh jsengine 'cargo +1.99.1-x86_64-pc-windows-msvc build -p blitz-arena --features spidermonkey --target x86_64-pc-windows-msvc --profile fast --bin browser'
 # then, with SARKO_DATA set to a scratch folder:
 browser.exe --selftest [--jstest|--jsrevive|--probe <url>]      # SARKO_JS=quickjs for QuickJS
 bench.exe --only js --no-edge                                   # release build

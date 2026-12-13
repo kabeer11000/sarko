@@ -9,7 +9,7 @@ Last updated 2026-12-13 ~24:00 (+05:00). If the lead session ends, resume from h
   master and pushes `master` + `integration` (integration = master, used by VM gate builds).
 - Backup: `bash .verify/snapshot-all.sh` (wip-commits every dirty worktree on its branch and
   pushes all branches). Remote: github.com/kabeer11000/sarko.
-- Gates on a VM: `bash scripts/vmb.sh <stream> '& .\scripts\vm-gates.ps1'` (GATE lines).
+- Gates on a VM: `bash scripts/vm-build.sh <stream> '& .\scripts\vm-gates.ps1'` (GATE lines).
   Build VMs sarko-vm1..5 shut down 2026-12-14 01:00 (+05:00); afterwards build locally per
   CLAUDE.md (own CARGO_TARGET_DIR, 4 jobs; E: is a slow HDD).
 - User preview: target/release/browser.exe (+ browser.map for SpiderMonkey builds, must come

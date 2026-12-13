@@ -46,7 +46,6 @@ spidermonkey = ["dep:mozjs"]
 # SpiderMonkey is the default JS engine (MSVC toolchain, rust-toolchain.toml). QuickJS-only build:
 # --no-default-features --features media-wip (also the only option on the GNU toolchain).
 default = ["media-wip", "spidermonkey"]
-ipc-wip = []
 # Multithreaded vello_cpu raster. Off by default: render_to_buffer (browser.rs today) builds a
 # new RenderContext per frame, which would spawn a rayon pool per frame inside the tab arena.
 mt = ["anyrender_vello_cpu/multithreading"]
