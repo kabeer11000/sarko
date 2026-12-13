@@ -1,0 +1,202 @@
+# JS engine: SpiderMonkey as the Blitz browser's JS engine (wave 3, P0)
+
+Stream `jsengine`, branch `agent/jsengine`. Builds and gates run on the build VM (SSD numbers).
+
+## Architecture
+- `src/js.rs` is engine-neutral: `Arg`/`Ret`, the host registration (`set_host`,
+  `set_module_host`), the shared dispatcher (`dispatch`, `log`, `module_*`) and a `JsBackend`
+  trait (new context in a slot, eval, call global function with (number, string), module
+  load / import() completion, `revived`, `freeze`, heap size, name). The free functions
+  (`js::eval`, `js::call`, ...) forward to the process's backend (`set_backend`, once, before
+  the first context; default QuickJS). One backend per process; a snapshot can only be revived
+  by the backend that wrote it.
+- `src/js_quickjs.rs`: the QuickJS backend (csrc/shim.c), unchanged behaviour.
+- `spikes/blitz-arena/src/js_sm/` (feature `spidermonkey`): the SpiderMonkey backend.
+  - `mod.rs`: contexts (one global per context; contexts of a slot share one JSRuntime), eval,
+    call, `__n` as a JSNative calling `js::dispatch`, error reporting (message + stack, as in
+    the shim), promise jobs (internal job queue + script environment preparer for uncaught job
+    errors), ES modules (load hook, synchronous graph from the host's prefetch, import() parked
+    by id like the QuickJS shim, import.meta.url), Math.random reseed on revive.
+  - `hooks.rs`: IAT hooks on the exe (malloc family, VirtualAlloc/VirtualFree, CRT exit).
+    C heap goes to the current arena; GC chunks are carved from the slot with
+    `arena::reserve_in` (16 MiB batches of 1 MiB chunks, released chunks recycled); the 2 GiB
+    JIT code pool is reserved per tab *inside its slot* (reserve-only: costs no memory and no
+    snapshot bytes until code is committed), so JIT code hibernates with the tab and needs no
+    sidecar. CRT `exit` becomes TerminateProcess (SpiderMonkey's static destructors must not
+    run on an adopted world).
+  - `statics.rs`: SpiderMonkey's process state located through the linker map (`/MAP`, map
+    validated against a SpiderMonkey symbol's runtime address): ~49 KB of `.data` + the
+    page thread's TLS words, saved to / loaded from a flat buffer.
+  - `world.rs`: one SpiderMonkey *world* per tab. Each tab runs its own JS_Init inside its arena
+    on pristine statics, so every process singleton it creates (helper-thread state, source
+    cache, JIT pool bookkeeping) lives in the tab. The live statics + TLS words are swapped when
+    another tab's JS runs; at `freeze` (before hibernate) the world is saved into the arena; on
+    the first entry after a revive (any process) a fresh JS_Init on pristine statics redoes the
+    OS registrations (unwind table of the pool, whose pages are already in the slot), then the
+    tab's world is adopted. Background tasks (GC sweep/decommit, off-thread Ion) run on one
+    worker thread we own, inside the live world's arena, and are drained at the end of every
+    engine entry: nothing is in flight while a tab switches, navigates (arena reset) or
+    hibernates.
+  - With process per tab there is one world per process and swapping never happens; the
+    browser today hosts several tabs per process, which this supports at the cost of a 49 KB
+    copy per tab switch.
+- `src/arena.rs` + `src/arena_shared.rs`: per-slot allocator lock taken by every allocator
+  entry point (Router, QuickJS hooks), `alloc_in` / `free_in` / `realloc_in` (any thread),
+  `reserve_in(slot, len, align)` / `Arena::reserve` (reserve-only carve, always past revived
+  views). The arena's own page calls go to KernelBase directly so the engine hooks never see
+  them. Snapshot format unchanged (v3).
+- `spikes/blitz-arena/src/jsrevive.rs`: `browser --selftest --jsrevive`, cross-process revive
+  of a JS-heavy session (jstest page + hot function, react.dev) for either engine; with
+  SpiderMonkey it checks the child runs the parent's Ion code (`inIon()`, testing functions
+  enabled by `SARKO_SM_TESTING=1`) and commits no new JIT pages.
+
+## How to switch engines
+- **SpiderMonkey is the default** (wave 3): `rust-toolchain.toml` selects
+  1.99.1-x86_64-pc-windows-msvc (the prebuilt mozjs is an MSVC library) and blitz-arena's default
+  features are `media-wip` + `spidermonkey`. Plain `cargo build -p blitz-arena --release --bin
+  browser` builds it; VS 2022 Build Tools (C++ workload + Windows SDK) are required (VMs:
+  `scripts/vm-setup.ps1`; the owner's machine has 14.44 + SDK 10.0.26100 in Program Files (x86)).
+  The first build downloads the prebuilt `libmozjs` archive (~90 MB) from servo/mozjs releases.
+- `.cargo/config.toml` links the MSVC target without ASLR (`/DYNAMICBASE:NO /HIGHENTROPYVA:NO`),
+  with a 32 MiB stack and `/MAP`. MSVC bins are `target/<profile>/deps/<name>.exe` (no hash) and
+  the map `deps/<name>.map`; the backend reads the map at startup (next to the exe as
+  `<name>.map`, or in `deps/`). Ship both together: a map from another build is rejected.
+- `SARKO_JS=quickjs` runs QuickJS from the same exe.
+- QuickJS-only build (the only option on GNU): `cargo +1.99.1-x86_64-pc-windows-gnu build -p
+  blitz-arena --no-default-features --features media-wip ...`.
+- Script time limit: `js::with_time_limit(ms, || ...)` per engine entry; defaults QuickJS 5 s,
+  SpiderMonkey 10 s (js_sm/watchdog.rs: interrupt callback + timer thread calling
+  `JS_RequestInterruptCallback`).
+- Dependency conflict: mozjs_sys 153.9 pins ICU4X `~2.1` (icu_capi, mozjs_icu_collator) while
+  parley 0.14 needs ICU4X ^2.4, and Cargo unifies one 2.x. `vendor/icu_capi` and
+  `vendor/mozjs_icu_collator` are the crates.io sources with the requirements relaxed to
+  `^2.1.1` (and icu_capi's optional icu_experimental removed), wired via `[patch.crates-io]`.
+  Every change is marked `sarko patch:`.
+
+## Measurements (build VM, SSD, 4 vCPU, 2026-12-13; one run each)
+Gates, `fast` profile, MSVC build with the feature on, both engines from the same exe
+(`SARKO_JS=quickjs` for QuickJS):
+| check | SpiderMonkey | QuickJS |
+|---|---|---|
+| `--selftest --jstest` | 12/12, hibernate 22.1 ms, revive 0.44 ms | 12/12, 14.6 ms, 0.28 ms |
+| `--selftest` tab 0 / tab 2 identical across processes | true / true (tab 1 HN differs by design) | true / true |
+| `--selftest` tab 0 hibernate; revive in process / in child | 10.6 ms; 0.39 / 0.46 ms | 4.3 ms; 0.27 / 0.25 ms |
+| `--selftest --jsrevive` | PASS: child's first call runs Ion (`inIon` 1), JIT code 132 KB before and after (no recompile), 35 ms for `hot(2e6)`; react.dev tab revived and runs script | n/a |
+`cargo test -p sarko` (GNU): 25 passed, 4 ignored (child-side helpers). Default GNU
+`cargo check -p blitz-arena` clean for browser, bench, sarko-host.
+
+Octane subset in a tab (`bench --only js --no-edge`, release, MSVC build):
+| test | SpiderMonkey | QuickJS | ratio |
+|---|---:|---:|---:|
+| Richards | 11568 | 455 | 25.4x |
+| DeltaBlue | 15928 | 482 | 33.0x |
+| RayTrace | 28757 | 819 | 35.1x |
+| NavierStokes | 24041 | 938 | 25.6x |
+| geomean | 18892 | 641 | **29.5x** (exit criterion >= 10x) |
+
+YouTube home (`browser --selftest --probe https://www.youtube.com/`, release):
+| | SpiderMonkey | QuickJS |
+|---|---|---|
+| scripts run | 43 | 44 |
+| js errors (log level 2 lines) | 5 | 32 |
+| JS heap | 3.3 MB (JSGC_BYTES: GC heap only) | 64.4 MB (all malloc) |
+| page text / ink | 24 words / 2694 | 24 words / 2694 |
+Neither renders the feed. The engines fail at different points: on SpiderMonkey the
+webcomponents polyfill throws early (`items is undefined` in its iterator path), so less
+app code runs afterwards, and the heap numbers measure different things. Next step:
+compare the first failing op of each (DOM-op gaps, not engine bugs).
+
+Arena "used" (bump top) for a SpiderMonkey tab includes the 2 GiB reserve-only JIT pool
+(e.g. example.com 2067 MB vs 5.6 MB). The pool is never committed beyond the code in it.
+Snapshots skip it (v3 stores no uncommitted chunks), and `snapshot_layout` now skips whole
+unreadable runs (example.com hibernate with SpiderMonkey went from 16.6 to 10.6 ms). Use the snapshot file size, not `used()`, to compare engines.
+
+## Wave 3b (SpiderMonkey default), measured on sarko-vm1/vm3 (SSD), 2026-12-13
+- Gates, MSVC release build of the merged tree (SM default): vm-gates build ok, selftest tab0/tab2
+  identical ok, jstest 12/12, media 20/20; `--jsrevive` PASS (child runs parent Ion code, JIT
+  132 KB before/after); sarko-host `--selftest` 0 failures; QuickJS from the same exe
+  (`SARKO_JS=quickjs`) selftest + jstest 12/12. dumpbin: image base 0x140000000, no dynamic
+  base. GNU QuickJS-only `cargo check` (browser, sarko-host, bench) clean. `cargo test -p sarko`
+  (MSVC) 28 passed; one earlier run failed e2e::page_state_survives_process_restart (flaky,
+  owned by the e2eflake stream).
+- Octane in a tab (release, SM): DeltaBlue 23472, NavierStokes 26310, RayTrace 42919,
+  Richards 17499.
+- **Per-slot lock cost** (GNU release QuickJS, `bench --only js`, mine vs master 2227e8b
+  interleaved, 3 runs each on vm3, medians): DeltaBlue 601 vs 608, NavierStokes 1878 vs 1879,
+  RayTrace 1284 vs 1289, Richards 607 vs 638 (-4.9%); geomean about -1.5%, inside the -5%
+  budget. Kept as is.
+- **Memory** (`bench --only mem --quick`, fixture mix): per-tab private SM 23.5 MB vs QuickJS
+  17.6 MB; 20 tabs live private 617 vs 497 MB. The owner's 5-tab real-site session showed
+  1.0 GB vs 330 MB. Changes: nursery capped at 4 MiB per tab (SpiderMonkey's default max is
+  64 MiB, sized for one runtime per process), no empty chunks retained
+  (JSGC_MIN_EMPTY_CHUNK_COUNT 0), decommitted pages inside revived copy-on-write views are no
+  longer zero-filled at decommit (that dirtied every freed page; they are zeroed on reuse), and
+  the linker map is streamed instead of read whole (82 MB). The fixture mix allocates too little
+  to show the nursery change; re-measure the owner's session (not done: VMs shut down).
+- **YouTube home** (fast build, both engines behave the same, 1 JS error each): first blocker was
+  `classList is not iterable` (prelude.js ClassList lacked Symbol.iterator; fixed, plus
+  value/keys/values/entries). Next blocker: ShadyDOM polyfill (webcomponents-sd.js `yc` -> `u`)
+  reads `__shady` of null, i.e. a DOM traversal op returns null where a node is expected.
+  ytInitialData, ytcfg, Polymer and `<ytd-app>` exist; 0 `ytd-rich-item-renderer`. This is a
+  DOM gap (jsdom/platform.js), not an engine one.
+
+## Remaining gaps
+- (done) `Arena::used()` now excludes uncommitted space inside the bump region (reserve-only
+  JIT pool and GC batches), via a VirtualQuery walk; QuickJS arenas report the same as before.
+- (done) Watchdog for SpiderMonkey, see "How to switch engines".
+- **Background work is drained at the end of every entry** (world.rs): off-thread Ion and
+  background sweeping cannot outlive a call. This is safe for arena reset, close and tab
+  switches, which the engine does without telling the backend. Upgrade path: a `js::discard(slot)`
+  hook before `Arena::reset`/drop, then drain only on switch or freeze.
+- **Several tabs per process**: works through world swapping (49 KB copy, drain per switch).
+  Process per tab (sarko_content, process stream) needs no swap. The patched-mozjs route for
+  shared JS_Init is still in spidermonkey-arena.md "Deferred".
+- **Per-slot lock cost for QuickJS**: every arena allocation now takes an uncontended
+  per-slot spin lock. Not yet measured on the GNU build against the previous bench report.
+  Run `bench --only js` there before merging; the budget is -5%.
+- **Linker map at runtime**: statics.rs parses the 80 MB map once per process (well under a
+  second in release). A build-time table needs a post-link step; a cache keyed by exe
+  size+mtime would also do.
+- **Testing functions** (`inIon` etc.) are on globals only with `SARKO_SM_TESTING=1` (selftest).
+- **Not evaluated**: wasm (process-wide code tables), workers on SpiderMonkey beyond the shared
+  runtime (contexts are extra globals in the tab's runtime), Intl-heavy pages after revive,
+  GNU target (the prebuilt mozjs is MSVC-only; the GNU build stays QuickJS-only).
+- **ICU4X patch**: vendor/icu_capi and vendor/mozjs_icu_collator relax `~2.1.1` pins. They
+  compile against ICU4X 2.4 with deprecation warnings only. Drop the patch when mozjs moves
+  to ICU4X >= 2.4.
+
+## How to reproduce (VM)
+```
+bash ../../sarko/scripts/vmb.sh jsengine 'cargo +1.99.1-x86_64-pc-windows-msvc build -p blitz-arena --features spidermonkey --target x86_64-pc-windows-msvc --profile fast --bin browser'
+# then, with SARKO_DATA set to a scratch folder:
+browser.exe --selftest [--jstest|--jsrevive|--probe <url>]      # SARKO_JS=quickjs for QuickJS
+bench.exe --only js --no-edge                                   # release build
+```
+
+## BotGuard / attestation environment (started 2026-12-14)
+Context: YouTube's SABR player gets only UMP policy parts (no media) without a BotGuard
+proof-of-origin token; Google Search's enablejs gate is the same family
+(tasks/networking.md sections 5 and later). Rule: no identity spoofing beyond the
+Chromium-compatible UA; make the environment standards-correct.
+- `spikes/blitz-arena/tests/envcheck.js`: 44 environment checks (native-function toString,
+  navigator interface, @@toStringTag, globals, timing, canvas, iframe, crypto, Intl...). Run:
+  `PROBE_EVAL="$(cat spikes/blitz-arena/tests/envcheck.js)" browser --selftest --probe <url>`,
+  lines `ENV <name> ok|BAD <detail>` on stderr.
+- `spikes/blitz-arena/src/conform.js` (last boot script, jsdom::ensure_ctx): WebIDL-style
+  @@toStringTag on interface prototypes, a Navigator interface with prototype accessors
+  (webdriver false, hardwareConcurrency, empty PluginArray/MimeTypeArray, vendor ''),
+  native-code `Function.prototype.toString` for every platform function reachable at boot,
+  non-enumerable `__*` plumbing, screen.colorDepth/pixelDepth/avail*, performance.timeOrigin.
+- Result on example.com: SpiderMonkey 40/44 checks ok (before: most failed), QuickJS 38/44.
+  Remaining:
+  1. `document.cookie` is an own property, not an accessor on Document.prototype
+     (platform.js / forms stream).
+  2. `__sarko_body`, `__sarko_forms` are defined after conform.js runs (forms stream); hide
+     them where they are defined or call conform's hide step again.
+  3. `iframe.contentWindow` is null (iframes not implemented; web-apis stream).
+  4. `crypto.subtle` missing.
+  QuickJS also lacks WebAssembly and reports `[object global]` for window.
+- Not yet done: running BotGuard itself on SpiderMonkey and diffing the values it reads (needs
+  the watch page's BotGuard script and a trace of property reads, e.g. a Proxy-wrapped
+  window in a test page), Error.stack format (SpiderMonkey's `fn@url:line:col` differs from
+  Chromium's `    at fn (url:line:col)`; standards do not define it), timing resolution.

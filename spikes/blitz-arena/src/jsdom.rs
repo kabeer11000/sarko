@@ -106,6 +106,7 @@ fn root<'a>(p: *mut Root) -> &'a mut Root {
 
 /// Register the Blitz engine as the process's JS host (idempotent).
 pub fn install_host() {
+    crate::select_js_engine();
     js::set_host(|h, op, args| native(h as *mut Root, op, args), log);
     js::set_module_host(js::ModuleHost {
         resolve: |h, base, spec| resolve(h as *mut Root, base, spec),
@@ -158,6 +159,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, include_str!("platform.js"), "sarko:platform");
         js::eval(ctx, include_str!("media.js"), "sarko:media");
         crate::web::install(ctx); // web stream (src/web): storage, canvas, sockets, workers
+        js::eval(ctx, include_str!("conform.js"), "sarko:conform"); // last boot script (tasks/js-engine.md)
         crate::forms::install(ctx); // forms stream (src/forms): forms, files, history, location
         // Embedding hook (src/embed/hooks.rs): IPC bridge + preload, before page scripts. No-op outside sarko-host.
         crate::embed::hooks::context_created(p, ctx);
@@ -622,6 +624,7 @@ pub fn on_freeze(p: *mut Root) {
     let r = root(p);
     if r.js.has_ctx() {
         js::call(r.js.ctx(), "__sarko_lifecycle", 0.0, Some("freeze"));
+        js::freeze(r.js.ctx());
     }
 }
 

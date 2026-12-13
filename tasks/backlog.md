@@ -46,8 +46,10 @@ Measured with the bench + corpus, not by feel:
 - [run] P0 Engine choice: SpiderMonkey vs V8 release benchmark (S3.2c) -- spidermonkey-arena.md
 - [todo] P2 Several JS runtimes per process (SpiderMonkey: JIT code pool, task routing, source
   cache patches; documented in spidermonkey-arena.md "Deferred: several runtimes per process")
-- [todo] P0 Content-process JS backend on the chosen JIT engine behind the native-op interface
-  (prelude.js stays engine-neutral); WebIDL-generated bindings instead of the op switch
+- [run] P0 Content-process JS backend on the chosen JIT engine behind the native-op interface
+  (prelude.js stays engine-neutral): SpiderMonkey backend behind `JsBackend`, feature
+  `spidermonkey` -- js-engine.md
+- [todo] P1 WebIDL-generated bindings instead of the op switch
 - [run] P0 ES modules, custom elements, shadow DOM -- web-components.md
 - [run] P0 Intl (NumberFormat/DateTimeFormat/PluralRules/Collator/...): stopgap for QuickJS (web-apis
   stream); SpiderMonkey brings ICU Intl natively. Seen on oee.procheck.io (React Intl).

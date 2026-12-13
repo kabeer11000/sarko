@@ -12,7 +12,10 @@ pub mod input;
 pub mod ipc;
 #[path = "../../../src/js.rs"]
 pub mod js;
+#[cfg(feature = "spidermonkey")]
+pub mod js_sm;
 pub mod jsdom;
+pub mod jsrevive;
 pub mod loading;
 #[cfg(feature = "media-wip")]
 pub mod media;
@@ -23,3 +26,17 @@ pub mod media;
 pub mod net;
 pub mod render;
 pub mod web;
+
+/// Choose the process's JS engine (once): SpiderMonkey when built in (feature `spidermonkey`)
+/// unless SARKO_JS=quickjs; otherwise QuickJS.
+pub fn select_js_engine() {
+    #[cfg(feature = "spidermonkey")]
+    {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            if std::env::var("SARKO_JS").map_or(true, |v| v != "quickjs") {
+                js::set_backend(&js_sm::BACKEND);
+            }
+        });
+    }
+}

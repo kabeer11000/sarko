@@ -179,6 +179,12 @@
     replace(a, b) { if (!this.contains(a)) return false; this.remove(a); this.add(b); return true; }
     forEach(fn) { this.list.forEach(fn); }
     toString() { return this.el.className; }
+    get value() { return this.el.className; }
+    // DOMTokenList is iterable (YouTube's base module spreads classList).
+    [Symbol.iterator]() { return this.list[Symbol.iterator](); }
+    values() { return this.list.values(); }
+    keys() { return this.list.keys(); }
+    entries() { return this.list.entries(); }
   }
 
   class Element extends Node {

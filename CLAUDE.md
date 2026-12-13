@@ -10,8 +10,11 @@ Read before changing anything non-trivial: `tasks/roadmap.md` (stages and status
 own `tasks/<stream>.md`; read the one you touch.
 
 ## Layout
-- `src/` -- root crate `sarko`: the arena (`arena.rs`, shared by everything), QuickJS bindings
-  (`js.rs`, `prelude.js`), network (`net.rs`), and the first own-engine browser (legacy).
+- `src/` -- root crate `sarko`: the arena (`arena.rs`, shared by everything), the engine-neutral
+  JS interface (`js.rs`, `prelude.js`) with the QuickJS backend (`js_quickjs.rs`), network
+  (`net.rs`), and the first own-engine browser (legacy).
+- `spikes/blitz-arena/src/js_sm/` -- the SpiderMonkey backend, the default JS engine
+  (tasks/js-engine.md).
 - `csrc/shim.c` -- QuickJS single translation unit + C-typed API. Shared by both crates.
 - `spikes/blitz-arena/` -- the current engine and apps: `engine.rs` (tabs as arenas),
   `jsdom.rs` + `platform.js` (DOM for JS), `render.rs` (GPU/CPU renderer, outside arenas),
@@ -152,5 +155,11 @@ node spikes/blitz-arena/embed-js/test.mjs                   # embedding client (
 cargo build -p blitz-arena --release --bin bench && target/release/bench.exe --quick
 scripts/check.sh                                            # all gates
 ```
-Environment: Windows 11, Rust x86_64-pc-windows-gnu (gcc 15), clang 23, MSVC 2022 for the V8
-spike; E: is exFAT (no sparse files, no symlinks); `SARKO_DATA` overrides the data folder.
+`SARKO_JS=quickjs browser.exe ...` runs QuickJS instead of SpiderMonkey (same exe). QuickJS-only
+build (also the only option on the GNU toolchain): `cargo +1.99.1-x86_64-pc-windows-gnu build -p
+blitz-arena --no-default-features --features media-wip ...`.
+Environment: Windows 11, Rust 1.99.1 x86_64-pc-windows-msvc (rust-toolchain.toml; SpiderMonkey's
+prebuilt mozjs is an MSVC library) with VS 2022 Build Tools, plus the GNU toolchain (gcc 15) for
+QuickJS-only builds; clang 23; E: is exFAT (no sparse files, no symlinks); `SARKO_DATA` overrides
+the data folder. MSVC bins land in `target/<profile>/deps/<name>.exe` (no hash) with a linker map
+next to them that the SpiderMonkey backend reads at startup.

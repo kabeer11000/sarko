@@ -9,7 +9,8 @@ builds at a time comfortably; more agents can share it when their builds are spr
   the compiler processes.
 - SSH host alias `sarko-vm` in `~/.ssh/config` (key file `~/.ssh/azure_buildvm`, user from the
   owner; credentials are never committed or written to task files).
-- Toolchain (scripts/vm-setup.ps1, re-runnable): rustup with 1.99.1-x86_64-pc-windows-gnu,
+- Toolchain (scripts/vm-setup.ps1, re-runnable): rustup with 1.99.1-x86_64-pc-windows-msvc (the
+  default via rust-toolchain.toml, needs VS 2022 Build Tools) and 1.99.1-x86_64-pc-windows-gnu,
   WinLibs gcc 16 (UCRT) at C:\sarko\tools\mingw64, repo clone at C:\sarko\repo.
 
 ## Availability

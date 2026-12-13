@@ -47,6 +47,9 @@ stylo = { path = "vendor/stylo" }
 servo_arc = { path = "vendor/servo_arc" }
 fontique = { path = "vendor/fontique" }
 linebender_resource_handle = { path = "vendor/linebender_resource_handle" }
+# SpiderMonkey (blitz-arena feature `spidermonkey`): ICU4X version unification, see vendor/icu_capi.
+icu_capi = { path = "vendor/icu_capi" }
+mozjs_icu_collator = { path = "vendor/mozjs_icu_collator" }
 # CSS visual effects (filter, backdrop-filter, mask, blend) on backends without image filters.
 blitz-paint = { path = "vendor/blitz-paint" }
 # First-load gate (tasks/first-load.md): font-display on font requests, release render-blocking.
