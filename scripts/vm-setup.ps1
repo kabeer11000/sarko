@@ -22,6 +22,30 @@ if (-not (Test-Path "$root\tools\mingw64\bin\gcc.exe")) {
     Remove-Item "$root\tools\winlibs.zip"
 }
 
+if (-not (Test-Path "$root\tools\mingw64\bin\sccache.exe")) {
+    Write-Output 'installing sccache'
+    $r = Invoke-RestMethod https://api.github.com/repos/mozilla/sccache/releases/latest
+    $a = $r.assets | Where-Object { $_.name -match 'x86_64-pc-windows-msvc\.zip$' } | Select-Object -First 1
+    Invoke-WebRequest $a.browser_download_url -OutFile "$root\tools\sccache.zip"
+    Expand-Archive "$root\tools\sccache.zip" -DestinationPath "$root\tools\sccache" -Force
+    $exe = Get-ChildItem "$root\tools\sccache" -Recurse -Filter sccache.exe | Select-Object -First 1
+    Copy-Item $exe.FullName "$root\tools\mingw64\bin\sccache.exe" -Force
+}
+
+if (-not (Test-Path "$root\tools\python\python.exe")) {
+    Write-Output 'installing Python (needed by stylo build scripts)'
+    Invoke-WebRequest https://www.python.org/ftp/python/3.12.8/python-3.12.8-amd64.exe -OutFile "$root\tools\python-setup.exe"
+    Start-Process "$root\tools\python-setup.exe" -ArgumentList '/quiet', 'InstallAllUsers=0', 'PrependPath=1', 'Include_test=0', "TargetDir=$root\tools\python" -Wait
+}
+
+# Defender: scanning every build artifact slows Rust builds a lot. Exclude the build folders and
+# compiler processes (C: persistent tools/repo, D: temporary SSD with worktrees/targets/cache).
+try {
+    New-Item -ItemType Directory -Force -Path 'D:\sarko' -ErrorAction SilentlyContinue | Out-Null
+    Add-MpPreference -ExclusionPath 'C:\sarko', 'D:\sarko'
+    Add-MpPreference -ExclusionProcess 'cargo.exe', 'rustc.exe', 'sccache.exe', 'gcc.exe', 'cc1.exe', 'ld.exe'
+} catch { Write-Output "defender exclusions not set: $_" }
+
 # Persist PATH for future SSH sessions.
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 foreach ($p in @("$env:USERPROFILE\.cargo\bin", "$root\tools\mingw64\bin")) {

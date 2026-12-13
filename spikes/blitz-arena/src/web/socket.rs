@@ -326,6 +326,8 @@ fn ws_thread(key: (usize, u64), id: u32, url: String, protocols: String, origin:
                 }
                 Ok(_) => {}
                 Err(TryRecvError::Empty) => break,
+                // The page dropped the socket: finish a close handshake in progress, else go.
+                Err(TryRecvError::Disconnected) if closing.is_some() => break,
                 Err(TryRecvError::Disconnected) => return,
             }
         }

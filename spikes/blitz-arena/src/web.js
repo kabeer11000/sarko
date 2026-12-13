@@ -85,8 +85,9 @@ const blobUrls = new Map();
 let nextBlob = 1;
 if (globalThis.URL) {
   const U = globalThis.URL;
-  U.createObjectURL = U.createObjectURL || ((b) => { const u = 'blob:' + (location.origin || 'null') + '/' + (nextBlob++); blobUrls.set(u, b); return u; });
-  U.revokeObjectURL = U.revokeObjectURL || ((u) => { blobUrls.delete(String(u)); });
+  // Keep the Blob behind each URL so Workers can start from blob: URLs.
+  U.createObjectURL = (b) => { const u = 'blob:' + (location.origin || 'null') + '/' + (nextBlob++); blobUrls.set(u, b); return u; };
+  U.revokeObjectURL = (u) => { blobUrls.delete(String(u)); };
 }
 const blobText = (b) => (b && b._t !== undefined ? String(b._t) : b && typeof b.text === 'string' ? b.text : '');
 
@@ -237,3 +238,45 @@ handlers['worker:err'] = (id, msg) => { const w = workers.get(id); if (w) w.disp
 globalThis.SharedWorker = globalThis.SharedWorker || class SharedWorker extends Emitter {
   constructor(url) { super(); const w = new Worker(url); this.port = { postMessage: (d) => w.postMessage(d), start() {}, close() {}, addEventListener: (t, f) => w.addEventListener(t, f), removeEventListener: (t, f) => w.removeEventListener(t, f), set onmessage(f) { w.onmessage = f; }, get onmessage() { return w.onmessage; } }; }
 };
+
+// ---------------------------------------------------------------------------- Intl
+// QuickJS has no Intl; web/intl.js is a compact en-first implementation, evaluated on first
+// use (so pages that never touch Intl pay nothing). toLocaleString & co. load it too.
+if (!globalThis.Intl) {
+  let intlMod = null;
+  const intl = () => intlMod || (intlMod = new Function('N', 'OP', N(OP.module, 'intl'))(N, OP));
+  Object.defineProperty(globalThis, 'Intl', { get: () => intl().Intl, set(v) { Object.defineProperty(globalThis, 'Intl', { value: v, writable: true, configurable: true }); }, configurable: true });
+  const patch = (proto, name) => { Object.defineProperty(proto, name, { value: function (...a) { return intl().methods[name].apply(this, a); }, writable: true, configurable: true }); };
+  patch(Number.prototype, 'toLocaleString');
+  patch(Date.prototype, 'toLocaleString');
+  patch(Date.prototype, 'toLocaleDateString');
+  patch(Date.prototype, 'toLocaleTimeString');
+  if (typeof BigInt === 'function') Object.defineProperty(BigInt.prototype, 'toLocaleString', { value: function (l, o) { return intl().methods.toLocaleString.call(Number(this), l, o); }, writable: true, configurable: true });
+}
+
+// ---------------------------------------------------------------------------- document collections
+// Fallbacks until the DOM layer (prelude.js/platform.js) has them: bundles iterate
+// document.scripts / document.styleSheets at startup (oee.procheck.io, rrweb-style recorders).
+for (const [name, sel] of [['scripts', 'script'], ['images', 'img'], ['forms', 'form'], ['links', 'a[href],area[href]'], ['embeds', 'embed'], ['plugins', 'embed']]) {
+  if (!(name in document)) { try { Object.defineProperty(document, name, { get: () => document.querySelectorAll(sel), configurable: true }); } catch (e) {} }
+}
+if (!('styleSheets' in document)) {
+  try {
+    Object.defineProperty(document, 'styleSheets', {
+      get: () => Array.from(document.querySelectorAll('style,link[rel~="stylesheet"]'), (n) => ({ ownerNode: n, href: n.getAttribute('href') ? new URL(n.getAttribute('href'), location.href).href : null, media: { mediaText: n.getAttribute('media') || '' }, disabled: false, type: 'text/css', cssRules: [], rules: [] })),
+      configurable: true,
+    });
+  } catch (e) {}
+}
+// CSSOM constructors that recorders (rrweb) patch at startup; methods are inert stand-ins.
+if (!globalThis.CSSStyleDeclaration) {
+  globalThis.CSSStyleDeclaration = class CSSStyleDeclaration {
+    setProperty(k, v) { this[k] = v; }
+    removeProperty(k) { const v = this[k]; delete this[k]; return v || ''; }
+    getPropertyValue(k) { return this[k] || ''; }
+    getPropertyPriority() { return ''; }
+  };
+}
+for (const n of ['CSSRule', 'CSSGroupingRule', 'CSSConditionRule', 'CSSMediaRule', 'CSSSupportsRule', 'CSSStyleRule', 'CSSImportRule', 'CSSFontFaceRule', 'CSSKeyframesRule', 'CSSKeyframeRule', 'MediaList', 'StyleSheetList', 'CSSRuleList']) {
+  if (!globalThis[n]) globalThis[n] = { [n]: class { insertRule() { return 0; } deleteRule() {} } }[n];
+}

@@ -232,6 +232,8 @@ fn child(profile: PathBuf) {
     let (h, _) = content_hash(&mut app);
     let want: u64 = std::env::var("EXPECT").unwrap().parse().unwrap();
     println!("pixels identical to parent: {}", h == want);
+    // One loop iteration first, as in the browser: binds the profile store to app.dir.
+    app.tick_js();
     eval(
         &app,
         r#"(async () => {

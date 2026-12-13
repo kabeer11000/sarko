@@ -1,11 +1,14 @@
-//! sarko benchmark suite: hibernation, memory, load/render, JS speed, idle CPU.
+//! sarko benchmark suite: hibernation, memory, load/render, JS speed, idle CPU, first load.
 //!
 //!   cargo build -p blitz-arena --release --bin bench
-//!   target/release/bench [--quick] [--edge|--no-edge] [--no-net] [--only hib,mem,load,js]
+//!   target/release/bench [--quick] [--edge|--no-edge] [--no-net] [--only hib,mem,load,js,first]
 //!   target/release/bench --compare <old.json> [<new.json>]   (default new: latest report)
 //!
 //! Writes .verify/bench/<UTC timestamp>/report.{md,json}. Methodology: tasks/bench.md.
-//! Child modes (spawned by the suite itself): --child-revive, --child-mem.
+//! Child modes (spawned by the suite itself): --child-revive, --child-mem, --child-firstload.
+
+#[path = "bench_parts/firstload.rs"]
+mod firstload;
 
 use blitz_arena::arena::{self, Arena, Hibernated};
 use blitz_arena::common;
@@ -379,6 +382,7 @@ fn child_revive(args: &[String], t_start: Instant) {
         pending: 0,
         note: String::new(),
         last_active: Instant::now(),
+        load: Default::default(),
     });
     app.next_tab = 2;
     let revive_ms = app.wake(0).expect("revive");
@@ -863,6 +867,9 @@ fn markdown(r: &Value) -> String {
             let _ = writeln!(s, "| **geomean** | **{}** |\n\nself-check errors: {}, console errors: {}, wall {} ms\n", f(&j["total"]), j["errors"], f(&j["js_errors"]), f(&j["wall_ms"]));
         }
     }
+    if r["first"].is_object() {
+        firstload::markdown(&mut s, &r["first"]);
+    }
     s
 }
 
@@ -931,6 +938,9 @@ fn main() {
     if let Some(i) = args.iter().position(|a| a == "--child-mem") {
         return child_mem(&args[i + 1..]);
     }
+    if let Some(i) = args.iter().position(|a| a == "--child-firstload") {
+        return firstload::child(&args[i + 1..]);
+    }
     if let Some(i) = args.iter().position(|a| a == "--compare") {
         let old = PathBuf::from(args.get(i + 1).expect("--compare <old.json> [<new.json>]"));
         let new = args.get(i + 2).map(PathBuf::from).or_else(latest_report).expect("no report to compare against");
@@ -973,6 +983,9 @@ fn main() {
     }
     if want("js") {
         report["js"] = suite_js(&mut app);
+    }
+    if want("first") && !args.iter().any(|a| a == "--no-net") {
+        report["first"] = firstload::suite(&cfg);
     }
     report["meta"]["wall_s"] = r2(t_start.elapsed().as_secs_f64());
     let md = markdown(&report);

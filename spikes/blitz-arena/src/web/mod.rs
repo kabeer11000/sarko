@@ -60,6 +60,7 @@ pub const OPS: &[(&str, i32)] = &[
     ("workerFetch", 346),
 ];
 
+#[cfg(test)]
 fn op(name: &str) -> i32 {
     OPS.iter().find(|(n, _)| *n == name).map_or(-1, |(_, v)| *v)
 }
@@ -271,6 +272,7 @@ pub fn native(p: *mut Root, op_: i32, a: &[Arg]) -> Ret {
         310 => match arg(0).str() {
             "canvas" => Ret::Str(include_str!("canvas.js").into()),
             "idb" => Ret::Str(include_str!("idb.js").into()),
+            "intl" => Ret::Str(include_str!("intl.js").into()),
             _ => Ret::Null,
         },
         320..=329 => canvas::native(p, op_, a),

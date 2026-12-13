@@ -50,6 +50,8 @@ Measured with the bench + corpus, not by feel:
   `spidermonkey` -- js-engine.md
 - [todo] P1 WebIDL-generated bindings instead of the op switch
 - [run] P0 ES modules, custom elements, shadow DOM -- web-components.md
+- [run] P0 Intl (NumberFormat/DateTimeFormat/PluralRules/Collator/...): stopgap for QuickJS (web-apis
+  stream); SpiderMonkey brings ICU Intl natively. Seen on oee.procheck.io (React Intl).
 - [todo] P1 Microtask/task/rendering event loop semantics (rAF timed to frames, task queues)
 - [todo] P1 Error reporting to a console UI; DevTools-lite (DOM tree, console, network log)
 - [todo] P2 WebAssembly (comes with the JIT engine), SharedArrayBuffer, Atomics

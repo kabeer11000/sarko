@@ -1,0 +1,21 @@
+<!doctype html>
+<title>probe running</title>
+<canvas id="c" width="200" height="100"></canvas>
+<script>
+// Manual probe against public endpoints (browser --selftest --probe file:///.../probe.html):
+// TLS WebSocket echo plus a canvas draw. The title reports the outcome.
+const parts = [];
+const done = () => { document.title = 'probe ' + parts.join(' '); };
+const ctx = document.getElementById('c').getContext('2d');
+ctx.fillStyle = 'teal';
+ctx.fillRect(0, 0, 200, 100);
+ctx.fillStyle = 'white';
+ctx.font = '20px serif';
+ctx.fillText('canvas ok', 10, 60);
+parts.push('canvas=' + Array.from(ctx.getImageData(1, 1, 1, 1).data).join(','));
+const ws = new WebSocket('wss://echo.websocket.org/');
+ws.onopen = () => { parts.push('open'); ws.send('sarko-echo'); };
+ws.onmessage = (e) => { parts.push('msg=' + String(e.data).slice(0, 30)); if (String(e.data) === 'sarko-echo') { ws.close(); } done(); };
+ws.onerror = () => { parts.push('error'); done(); };
+ws.onclose = (e) => { parts.push('close=' + e.code); done(); };
+</script>

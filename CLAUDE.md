@@ -109,6 +109,10 @@ Run `scripts/check.sh` (or the individual commands it lists). Minimum:
   renderer). Screenshots of our own windows are fine.
 - The user may be running `target/release/browser.exe` (locked); the fresh binary is in
   `target/release/deps/browser-*.exe`. Do not close the user's window without being asked.
+- The main tree at E:/Software/sarko stays on one branch: agents run scripts from it, and on
+  Windows a branch switch cannot replace files other processes hold open (they end up
+  delete-pending and inaccessible). Move branch refs with `git branch -f` / `update-ref`, never
+  `git switch` there while agents are running.
 - Git: only the lead commits. Conventional commit messages, one logical change per commit,
   no attribution trailers. Never push, rebase, reset or switch branches without an explicit
   request.

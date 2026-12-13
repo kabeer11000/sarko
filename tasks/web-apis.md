@@ -73,8 +73,46 @@ only place op numbers live; web.js receives it as `OP`).
   context, so no cross-origin script access exists. ponytail: no scripts inside iframes,
   no contentWindow/contentDocument.
 
+- Intl (web/intl.js, lazily evaluated on first `Intl` access or toLocale*String call):
+  NumberFormat (decimal/percent/currency/unit, compact short/long, scientific/engineering,
+  grouping incl. Indian, min/max fraction and significant digits, signDisplay,
+  formatToParts/formatRange), DateTimeFormat (components, dateStyle/timeStyle, hour cycles,
+  formatToParts/formatRange, resolvedOptions incl. a local zone name; time zones: UTC, fixed
+  offsets, ~80 common IANA names with US/EU/AU/NZ DST rules), PluralRules (CLDR rules for
+  en/fr/hi/pt/ru/uk/pl/cs/ar/ja/zh/ko, en ordinals), Collator (sensitivity, numeric,
+  ignorePunctuation), RelativeTimeFormat, ListFormat, Locale (maximize/minimize),
+  DisplayNames, Segmenter, getCanonicalLocales/supportedLocalesOf/supportedValuesOf,
+  Number/Date/BigInt toLocale*String. Separators, date order and 12/24h for ~30 locales;
+  month/day names English only. Checked against Node's ICU on 35 cases (identical).
+  Why not ICU4X: the graph already has icu_locale/properties/segmenter, but DateTimeFormat
+  needs icu_datetime + icu_datetime_data (20 MB of generated source: minutes of build on the
+  HDD, MBs of binary), and ICU4X 2.1 has no stable currency/compact/unit number formatting or
+  relative-time formatting, so most of the JS would still be needed. Cost of the JS version:
+  38 KB source, zero for pages that never touch Intl. Upgrade path: back PluralRules and
+  decimal formatting with icu_plurals/icu_decimal (data crates < 100 KB) through ops 3xx if
+  locale coverage matters; real ICU comes with the SpiderMonkey backend.
+- document.scripts/images/forms/links/embeds and document.styleSheets: fallbacks in web.js,
+  defined only if the DOM layer lacks them (oee.procheck.io iterates both at startup).
+
+## Site probes (browser --selftest --probe)
+- tests/web/probe.html: wss://echo.websocket.org echo + canvas pixel: open, echo, close 1000.
+- tests/web/chart.html: Chart.js 4.4 bar chart from jsDelivr renders correctly.
+- chartjs.org samples: blocked by missing Intl before; Intl added.
+- excalidraw.com: loads, 2 canvases, localStorage used (6 keys).
+- oee.procheck.io: "[React Intl] The Intl APIs must be available" fixed by Intl; the
+  `Symbol.iterator of undefined at Array.from` errors were `Array.from(document.scripts)` and
+  `Array.from(P.styleSheets)` (missing DOM collections), fixed by the fallbacks above; then
+  rrweb needed `CSSStyleDeclaration.prototype` (CSSOM constructor fallbacks added). Now no JS
+  errors from the app, but #root stays empty and the <noscript> text is painted (Blitz shows
+  noscript content). Open: why the umi/React app never mounts (no error, no pending fetch).
+
 ## Tests
-- `cargo test -p blitz-arena --test web --profile fast -- --nocapture`: local HTTP/WS/SSE
+- `cargo test -p blitz-arena --test web --profile fast -- --nocapture` (38 checks): local HTTP/WS/SSE
   server, tests/web/web.html, then a cross-process revive (child process) checking
   identical pixels, canvas getImageData, localStorage, IndexedDB and the 1001-closed socket.
 - Unit tests in web/*.rs (op table, storage quota, ws framing + SHA-1, font parsing).
+
+## Gates (worktree agent/webapis, fast profile, local HDD)
+cargo test -p sarko 23 passed; web unit tests 4/4; tests/web 38/38 + cross-process child OK;
+browser --selftest: example.com and Wikipedia pixel-identical cross-process (HN differs by
+design); --jstest 12/12. bench --quick not run (release build too slow on the local HDD).

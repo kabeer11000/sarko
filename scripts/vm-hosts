@@ -1,0 +1,12 @@
+# stream        ssh-host      region (see tasks/build-vm.md)
+jsengine        sarko-vm1     # South India
+forms           sarko-vm1     # South India
+integration     sarko-vm1     # South India (lead: merge builds and gates)
+webcomponents   sarko-vm2     # East Asia
+process         sarko-vm2     # East Asia
+networking      sarko-vm3     # Israel Central
+firstload       sarko-vm4     # Korea Central
+csseffects      sarko-vm4     # Korea Central (builds only; Edge pixel checks stay local)
+webapis         sarko-vm5     # Sweden Central
+media           sarko-vm5     # Sweden Central (builds only; codec playback checks stay local)
+render          sarko-vm3     # Israel Central (builds only; GPU checks stay local)

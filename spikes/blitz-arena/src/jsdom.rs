@@ -42,6 +42,8 @@ pub struct JsFetch {
     pub url: String,
     pub method: String,
     pub body: String,
+    /// Request headers as "name: value" lines.
+    pub headers: String,
     pub issued: bool,
 }
 
@@ -150,7 +152,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         }
         root(p).js.ctx = ctx as usize;
         // prelude.js deletes __n; keep a handle for platform.js (which deletes it too).
-        js::eval(ctx, "globalThis.__sarko_native = globalThis.__n;", "sarko:boot");
+        js::eval(ctx, "globalThis.__sarko_native = globalThis.__sarko_media_native = globalThis.__n;", "sarko:boot");
         crate::web::capture(ctx); // web stream (src/web): native handle for web.js
         js::eval(ctx, include_str!("../../../src/prelude.js"), "sarko:prelude");
         js::eval(ctx, include_str!("platform.js"), "sarko:platform");
@@ -556,6 +558,11 @@ pub fn click(p: *mut Root, node: NodeId) -> bool {
 /// Deliver a fetch() response to JS.
 pub fn fetch_done(p: *mut Root, id: u32, status: u16, content_type: &str, body: &str) {
     let r = root(p);
+    if crate::arena::outside(|| std::env::var_os("SARKO_LOG_FETCH").is_some()) {
+        let url = r.js.fetches.iter().find(|f| f.id == id).map(|f| f.url.clone()).unwrap_or_default();
+        let line = format!("[fetch done] {status} {} bytes {url}", body.len());
+        crate::arena::outside(|| eprintln!("{line}"));
+    }
     r.js.fetches.retain(|f| f.id != id);
     if r.js.has_ctx() {
         let payload = format!("{status}\n{content_type}\n{body}");
@@ -1297,7 +1304,11 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             let id = r.js.next_fetch.max(1);
             r.js.next_fetch = id + 1;
             let url = doc.url().join(arg(0).str()).map(|u| u.to_string()).unwrap_or_else(|_| arg(0).string());
-            r.js.fetches.push(JsFetch { id, url, method: arg(1).string(), body: arg(2).string(), issued: false });
+            if crate::arena::outside(|| std::env::var_os("SARKO_LOG_FETCH").is_some()) {
+                let line = format!("[fetch] {} {} ({} body bytes) {}", arg(1).str(), url, arg(2).str().len(), arg(2).str().chars().take(400).collect::<String>());
+                crate::arena::outside(|| eprintln!("{line}"));
+            }
+            r.js.fetches.push(JsFetch { id, url, method: arg(1).string(), body: arg(2).string(), headers: arg(3).string(), issued: false });
             Ret::Num(id as f64)
         }
         41 => {
