@@ -104,3 +104,27 @@ similar load, and look at sizes (deterministic) before times.
 
 Latest full run: see the newest `.verify/bench/*/report.md`. Headline numbers are copied below
 after each notable run.
+
+### 2026-12-13 full run (`.verify/bench/20261213-112537Z`, 252 s wall, GTX 1070, 16 threads)
+
+- Hibernation: snapshot is slightly smaller than `used()` (format v3 skipping is in effect):
+  table 49.7 MB arena -> 42 MB file, wikipedia 24.5 -> 23.0 MB. Hibernate 7-42 ms on E:
+  (1.4-25 ms on C:, except one 83 ms outlier). Revive on E: 0.14-0.8 ms (hn 6.5 ms);
+  **revive on C: (NTFS, %TEMP%) is 6-8 ms every time**: looks like a per-open cost on that
+  volume (Defender real-time scan of a freshly written file is the likely cause; not
+  confirmed). In-process pixels identical on every page. Cross-process: child revive
+  0.15-5.8 ms, child boot (exe start to ready) ~10 ms, child first paint 20-50 ms; 1-50 pixels
+  differ with max channel difference 1 (rounding-level, not layout).
+- Memory: per live tab ~16 MB private (arena ~15 MB) on the fixture mix; all tabs hibernated
+  returns to base +4 MB (N=20: 955 -> 640 MB, base 636). Base is ~635 MB private because
+  the GPU (Vulkan) device + vello pipelines dominate it. Edge headless: 50.6 MB per tab at
+  N=20 (1012 MB tree total vs sarko 955 MB total incl. its GPU base).
+- Idle CPU: 14.8 ms/s with 20 live tabs, 2.6 ms/s with background tabs hibernated; Edge
+  55-89 ms/s.
+- Load/render: scroll frames 1-8 ms on the GPU, 2-25 ms on vello_cpu (cards and python ~20+
+  ms CPU: box-shadows/gradients). mdn: 5.8 s load, 1.2 s style+layout (55 scripts). gnu.org
+  never answered within 20 s.
+- JS (Octane, QuickJS-ng interpreter in tab): richards 407, deltablue 462, raytrace 924,
+  navier-stokes 1225, geomean 679.
+- Fixture load times jitter (simple 6-350 ms, timers 34-500 ms) between runs: fetcher
+  thread wake-up, not page work. Compare loads on real sites with care.
