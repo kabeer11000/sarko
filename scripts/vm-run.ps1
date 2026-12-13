@@ -38,7 +38,9 @@ if (Test-Path $del) {
 $env:CARGO_TARGET_DIR = "$fast\target\$Name"
 $env:CARGO_BUILD_JOBS = '4'
 # One compile cache shared by every stream on this VM: identical dependencies compile once.
-if (Test-Path 'C:\sarko\tools\mingw64\bin\sccache.exe') {
+# ponytail: disabled -- concurrent builds hit "error reading compile response from server" (sccache
+# server startup race on Windows). Re-enable with a pre-started server and SCCACHE_IDLE_TIMEOUT=0.
+if ($false -and (Test-Path 'C:\sarko\tools\mingw64\bin\sccache.exe')) {
     $env:RUSTC_WRAPPER = 'C:\sarko\tools\mingw64\bin\sccache.exe'
     $env:SCCACHE_DIR = "$fast\sccache"
     $env:SCCACHE_CACHE_SIZE = '30G'
