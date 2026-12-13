@@ -63,6 +63,7 @@ fn main() {
 
     let mut app = App {
         tabs: Vec::new(),
+        renderer: None,
         active: 0,
         next_tab: 1,
         next_req: 1,
