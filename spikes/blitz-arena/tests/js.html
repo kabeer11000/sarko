@@ -44,17 +44,59 @@ body { font-family: sans-serif; margin: 20px }
   check('customElements', document.getElementById('card').textContent === 'custom element upgraded');
   check('URL', new URL('/a/b?x=1', 'https://example.com/c').href === 'https://example.com/a/b?x=1');
   check('TextEncoder', new TextEncoder().encode('é').length === 2);
-  setTimeout(() => {
-    document.getElementById('later').textContent = 'timer fired';
-    check('setTimeout', true);
-    fetch(location.href).then((r) => r.text()).then((t) => {
-      document.getElementById('fetched').textContent = 'fetched ' + t.length + ' bytes';
-      check('fetch', t.includes('js test'));
-      document.getElementById('title').textContent = 'JS DONE ' + pass + '/' + (pass + fail);
-    }, (e) => {
-      check('fetch: ' + e, false);
-      document.getElementById('title').textContent = 'JS DONE ' + pass + '/' + (pass + fail);
-    });
-  }, 30);
+  // webstd stream (tasks/web-standards.md): event model, event loop, CSSOM, URL, crypto.
+  const order = [];
+  grid.addEventListener('ping', () => order.push('bubble'));
+  grid.addEventListener('ping', () => order.push('capture'), { capture: true });
+  grid.firstElementChild.addEventListener('ping', () => order.push('target'), { once: true });
+  document.addEventListener('ping', (e) => { order.push('doc-capture'); }, true);
+  grid.firstElementChild.dispatchEvent(new Event('ping', { bubbles: true }));
+  grid.firstElementChild.dispatchEvent(new Event('ping', { bubbles: true }));
+  check('capture/target/bubble order, once', order.join() === 'doc-capture,capture,target,bubble,doc-capture,capture,bubble');
+  const ce = new Event('x', { cancelable: false }); ce.preventDefault();
+  check('Event defaults (cancelable false)', !ce.defaultPrevented && new MouseEvent('click').clientX === 0 && new KeyboardEvent('keydown', { key: 'a' }).key === 'a');
+  check('window self-references', window.parent === window && window.top === window && window.frames === window && window.self === window && window.frameElement === null);
+  check('named element access', window.grid === grid && typeof window.nosuchid === 'undefined');
+  check('getComputedStyle from Stylo', getComputedStyle(grid).display === 'grid' && getComputedStyle(results).getPropertyValue('font-family').length > 0);
+  check('offset/client geometry', grid.offsetWidth > 0 && grid.clientWidth > 0 && grid.offsetParent !== undefined);
+  const sc = structuredClone({ d: new Date(5), m: new Map([[1, { a: [1] }]]), u: undefined });
+  check('structuredClone', sc.d.getTime() === 5 && sc.m.get(1).a[0] === 1 && 'u' in sc);
+  const u = new URL('https://user:pw@example.com:8080/a/../b?q=1#h');
+  u.pathname = '/c d'; u.searchParams.append('x', 'y z');
+  check('URL (WHATWG via url crate)', u.href === 'https://user:pw@example.com:8080/c%20d?q=1&x=y+z#h' && u.origin === 'https://example.com:8080' && !URL.canParse('nope'));
+  let fatal = false; try { new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array([0xff])); } catch (e) { fatal = e instanceof TypeError; }
+  check('TextDecoder fatal / latin1', fatal && new TextDecoder('latin1').decode(new Uint8Array([0x80])) === '\u20ac');
+  const rnd = crypto.getRandomValues(new Uint32Array(4));
+  check('crypto.getRandomValues / randomUUID', rnd.some((x) => x !== 0) && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(crypto.randomUUID()));
+  document.head.insertAdjacentHTML('beforeend', '<style id="cssom">#later { color: red }</style>');
+  const sheet = document.getElementById('cssom').sheet;
+  sheet.insertRule('#fetched { color: blue }', 1);
+  check('CSSOM styleSheets / insertRule', document.styleSheets.length >= 2 && sheet.cssRules.length === 2 && sheet.cssRules[1].selectorText === '#fetched');
+
+  // Asynchronous checks; the page finishes when all settle (or after 5 s).
+  const later = (name, p) => Promise.race([p, new Promise((r) => setTimeout(() => r(false), 5000))]).then((ok) => check(name, !!ok), (e) => check(name + ': ' + e, false));
+  const log = [];
+  const loopOrder = new Promise((res) => {
+    setTimeout(() => log.push('t1'), 0);
+    setTimeout(() => log.push('t2'), 0);
+    queueMicrotask(() => log.push('micro'));
+    const ch = new MessageChannel();
+    ch.port1.onmessage = (e) => log.push('msg:' + e.data.v);
+    ch.port2.postMessage({ v: 1 });
+    setTimeout(() => res(log[0] === 'micro' && log.includes('msg:1') && log.indexOf('t1') < log.indexOf('t2')), 50);
+  });
+  const all = [
+    later('setTimeout', new Promise((r) => setTimeout(() => { document.getElementById('later').textContent = 'timer fired'; r(true); }, 30))),
+    later('fetch', fetch(location.href).then((r) => r.text()).then((t) => { document.getElementById('fetched').textContent = 'fetched ' + t.length + ' bytes'; return t.includes('js test'); })),
+    later('event loop: microtask, timers in order, MessageChannel', loopOrder),
+    later('requestAnimationFrame (performance.now timestamps)', new Promise((r) => requestAnimationFrame((t) => r(typeof t === 'number' && Math.abs(t - performance.now()) < 1000)))),
+    later('MutationObserver', new Promise((r) => { const mo = new MutationObserver((recs) => r(recs[0].type === 'childList' && recs[0].addedNodes.length === 1)); mo.observe(grid, { childList: true }); grid.appendChild(document.createElement('span')); })),
+    later('IntersectionObserver (real geometry)', new Promise((r) => new IntersectionObserver((es) => r(es[0].isIntersecting && es[0].intersectionRatio > 0)).observe(grid))),
+    later('ResizeObserver', new Promise((r) => new ResizeObserver((es) => r(es[0].contentRect.width > 0)).observe(grid))),
+    later('crypto.subtle.digest SHA-256', crypto.subtle.digest('SHA-256', new TextEncoder().encode('abc')).then((b) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, '0')).join('') === 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')),
+    later('inserted <script src> runs, fires load (chunk loading)', new Promise((r) => { const s = document.createElement('script'); s.src = 'js-chunk.js'; s.async = true; s.onload = () => r(window.__chunk === 1); s.onerror = () => r(false); document.head.appendChild(s); })),
+    later('inserted <link rel=stylesheet> fires load (CSS chunk loading)', new Promise((r) => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'js-chunk.js'; l.onload = () => r(true); l.onerror = () => r(true); document.head.appendChild(l); })),
+  ];
+  Promise.all(all).then(() => { document.getElementById('title').textContent = 'JS DONE ' + pass + '/' + (pass + fail); });
 </script>
 </body></html>

@@ -256,7 +256,7 @@ const SHIM: &str = r#"(function () {
   try { Object.defineProperty(document, 'activeElement', { configurable: true, get: () => active || document.body }); } catch (e) {}
 
   const fire = (t, type, props, C) => {
-    const ev = new (C || cls(type))(type, { bubbles: true });
+    const ev = new (C || cls(type))(type, { bubbles: true, cancelable: type === 'keypress' });
     Object.assign(ev, props || {});
     ev.isTrusted = true;
     return t.dispatchEvent(ev);

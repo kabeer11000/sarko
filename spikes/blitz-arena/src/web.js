@@ -253,30 +253,3 @@ if (!globalThis.Intl) {
   patch(Date.prototype, 'toLocaleTimeString');
   if (typeof BigInt === 'function') Object.defineProperty(BigInt.prototype, 'toLocaleString', { value: function (l, o) { return intl().methods.toLocaleString.call(Number(this), l, o); }, writable: true, configurable: true });
 }
-
-// ---------------------------------------------------------------------------- document collections
-// Fallbacks until the DOM layer (prelude.js/platform.js) has them: bundles iterate
-// document.scripts / document.styleSheets at startup (oee.procheck.io, rrweb-style recorders).
-for (const [name, sel] of [['scripts', 'script'], ['images', 'img'], ['forms', 'form'], ['links', 'a[href],area[href]'], ['embeds', 'embed'], ['plugins', 'embed']]) {
-  if (!(name in document)) { try { Object.defineProperty(document, name, { get: () => document.querySelectorAll(sel), configurable: true }); } catch (e) {} }
-}
-if (!('styleSheets' in document)) {
-  try {
-    Object.defineProperty(document, 'styleSheets', {
-      get: () => Array.from(document.querySelectorAll('style,link[rel~="stylesheet"]'), (n) => ({ ownerNode: n, href: n.getAttribute('href') ? new URL(n.getAttribute('href'), location.href).href : null, media: { mediaText: n.getAttribute('media') || '' }, disabled: false, type: 'text/css', cssRules: [], rules: [] })),
-      configurable: true,
-    });
-  } catch (e) {}
-}
-// CSSOM constructors that recorders (rrweb) patch at startup; methods are inert stand-ins.
-if (!globalThis.CSSStyleDeclaration) {
-  globalThis.CSSStyleDeclaration = class CSSStyleDeclaration {
-    setProperty(k, v) { this[k] = v; }
-    removeProperty(k) { const v = this[k]; delete this[k]; return v || ''; }
-    getPropertyValue(k) { return this[k] || ''; }
-    getPropertyPriority() { return ''; }
-  };
-}
-for (const n of ['CSSRule', 'CSSGroupingRule', 'CSSConditionRule', 'CSSMediaRule', 'CSSSupportsRule', 'CSSStyleRule', 'CSSImportRule', 'CSSFontFaceRule', 'CSSKeyframesRule', 'CSSKeyframeRule', 'MediaList', 'StyleSheetList', 'CSSRuleList']) {
-  if (!globalThis[n]) globalThis[n] = { [n]: class { insertRule() { return 0; } deleteRule() {} } }[n];
-}

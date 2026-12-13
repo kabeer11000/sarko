@@ -13,6 +13,7 @@ pub mod ipc;
 #[path = "../../../src/js.rs"]
 pub mod js;
 pub mod jsdom;
+pub mod webstd;
 pub mod loading;
 #[cfg(feature = "media-wip")]
 pub mod media;

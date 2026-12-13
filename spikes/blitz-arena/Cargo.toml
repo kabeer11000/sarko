@@ -24,6 +24,8 @@ url = "2.5.9"
 # HTTP client (src/net.rs): hyper with HTTP/2 + rustls (preconfigured ring provider).
 reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "http2", "rustls-no-provider", "gzip", "deflate", "brotli", "zstd", "socks"] }
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12", "logging", "brotli"] }
+# webstd (src/webstd.rs): crypto.getRandomValues and crypto.subtle.digest (already in the graph via rustls).
+ring = "0.17"
 string_cache = "0.11"
 # GPU renderer (src/render.rs): vello 0.12 + wgpu 30, the versions anyrender_vello 0.17 (anyrender 0.16) uses.
 anyrender_vello = "0.17"

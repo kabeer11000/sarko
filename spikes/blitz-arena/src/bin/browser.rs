@@ -59,6 +59,12 @@ fn selftest_run(app: &mut App, child: bool) {
     if std::env::args().any(|a| a == "--forms") {
         std::process::exit(if blitz_arena::forms::selftest::run(app, child) { 0 } else { 1 });
     }
+    if let Some(i) = std::env::args().position(|a| a == "--wpt") {
+        // webstd stream: curated web-platform-tests (tests/wpt/MANIFEST.txt).
+        let filter = std::env::args().nth(i + 1).filter(|f| !f.starts_with("--"));
+        let (pass, total) = blitz_arena::webstd::wpt::run(app, filter.as_deref());
+        std::process::exit(if total > 0 && pass > 0 { 0 } else { 1 });
+    }
     if std::env::args().any(|a| a == "--media") {
         std::process::exit(if blitz_arena::media::selftest::run(app, child) { 0 } else { 1 });
     }

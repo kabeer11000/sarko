@@ -186,12 +186,12 @@ fn content_main(a: &[String]) {
             || !app.script_reqs.is_empty()
             || !app.js_fetch_reqs.is_empty()
             || !QUEUE.lock().unwrap().is_empty();
-        let js = app.tabs.first().and_then(|t| t.root()).is_some_and(|r| r.js.has_ctx());
-        // ponytail: JS tabs poll timers every 50 ms; JsState needs a next-due time to sleep exactly.
-        let m = match (busy, js) {
-            (true, _) => mrx.recv_timeout(Duration::from_millis(5)),
-            (false, true) => mrx.recv_timeout(Duration::from_millis(50)),
-            (false, false) => mrx.recv().map_err(|_| RecvTimeoutError::Disconnected),
+        // Sleep until the next timer / animation frame (or a message); idle pages cost nothing.
+        let due = app.next_js_due().map(|d| Duration::from_secs_f64(((d - blitz_arena::jsdom::now_ms()).max(0.0)) / 1000.0));
+        let m = match (busy, due) {
+            (true, d) => mrx.recv_timeout(d.map_or(Duration::from_millis(5), |d| d.min(Duration::from_millis(5)))),
+            (false, Some(d)) => mrx.recv_timeout(d),
+            (false, None) => mrx.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
         match m {
             Ok(m) => handle(&mut app, m, &section, &mut scratch, &reply),

@@ -77,6 +77,18 @@ pub struct JsState {
     /// Import map entries (specifier or "prefix/", absolute URL).
     import_map: Vec<(String, String)>,
     pub shadow: Shadow,
+    /// requestAnimationFrame callbacks are waiting for the next frame (op 51).
+    pub want_frame: bool,
+    /// Wall-clock ms of the last animation frame run in this tab.
+    last_frame: f64,
+    /// <link> elements (raw ids) that already got their load/error event.
+    link_events: HashSet<u64>,
+    /// IntersectionObserver / ResizeObserver targets exist (op 58).
+    pub want_observe: bool,
+    /// Observer callbacks changed the DOM: check the observers again next tick.
+    observe_again: bool,
+    /// Viewport scroll at the last observer check.
+    observed_scroll: f64,
 }
 
 impl JsState {
@@ -155,7 +167,9 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         crate::web::capture(ctx); // web stream (src/web): native handle for web.js
         crate::forms::capture(ctx); // forms stream (src/forms): native handle for forms.js
         js::eval(ctx, include_str!("../../../src/prelude.js"), "sarko:prelude");
+        js::eval(ctx, include_str!("webstd/events.js"), "sarko:events"); // webstd: event model, messaging
         js::eval(ctx, include_str!("platform.js"), "sarko:platform");
+        js::eval(ctx, include_str!("webstd/dom.js"), "sarko:webstd"); // webstd: CSSOM, geometry, URL, encoding, crypto
         js::eval(ctx, include_str!("media.js"), "sarko:media");
         crate::web::install(ctx); // web stream (src/web): storage, canvas, sockets, workers
         crate::forms::install(ctx); // forms stream (src/forms): forms, files, history, location
@@ -446,6 +460,28 @@ fn run_classic(p: *mut Root, code: &str, name: &str, node: u64) {
     root(p).js.dirty = true;
 }
 
+/// A sub-resource response was handed to Blitz: fire `load` / `error` on the <link>
+/// elements that requested `url` (CSS chunk loaders such as mini-css-extract wait for it).
+pub fn resource_done(p: *mut Root, url: &str, ok: bool) {
+    let r = root(p);
+    if !r.js.has_ctx() {
+        return;
+    }
+    let doc = &r.doc;
+    let Ok(links) = doc.query_selector_all("link[href]") else { return };
+    let mut hit = Vec::new();
+    for n in links {
+        let Some(href) = doc.get_node(n).and_then(|x| x.attr(local_name!("href"))) else { continue };
+        if doc.url().join(href).is_ok_and(|u| u.as_str() == url) && r.js.link_events.insert(n.as_u64()) {
+            hit.push(n.as_u64());
+        }
+    }
+    for n in hit {
+        script_event(p, n, ok);
+    }
+    root(p).js.dirty = true;
+}
+
 fn script_event(p: *mut Root, node: u64, ok: bool) {
     let r = root(p);
     if node != 0 && r.js.has_ctx() {
@@ -521,8 +557,10 @@ pub fn run_scripts(p: *mut Root) {
 /// Fire due timers. Returns true if any fired.
 pub fn run_timers(p: *mut Root, now: f64) -> bool {
     run_imports(p);
-    let due: Vec<u32> = root(p).js.timers.iter().filter(|t| t.due <= now).map(|t| t.id).collect();
-    for &id in &due {
+    // HTML runs timers in order of their due time, ties by creation order.
+    let mut due: Vec<(f64, u32)> = root(p).js.timers.iter().filter(|t| t.due <= now).map(|t| (t.due, t.id)).collect();
+    due.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    for &(_, id) in &due {
         let r = root(p);
         let Some(i) = r.js.timers.iter().position(|t| t.id == id) else { continue };
         match r.js.timers[i].interval {
@@ -542,6 +580,45 @@ pub fn run_timers(p: *mut Root, now: f64) -> bool {
         root(p).js.dirty = true;
     }
     !due.is_empty()
+}
+
+/// Frame interval for requestAnimationFrame (60 Hz).
+pub const FRAME_MS: f64 = 1000.0 / 60.0;
+
+/// The rendering steps of the active tab, right before style, layout and paint: run
+/// requestAnimationFrame callbacks if a frame is due, then the intersection/resize
+/// observers if the DOM or the scroll position changed.
+pub fn run_frame(p: *mut Root, now: f64) {
+    let r = root(p);
+    if !r.js.has_ctx() {
+        return;
+    }
+    if r.js.want_frame && now - r.js.last_frame >= FRAME_MS - 1.0 {
+        r.js.last_frame = now;
+        r.js.want_frame = js::call(r.js.ctx(), "__sarko_raf", 0.0, None) != 0.0;
+        root(p).js.dirty = true;
+    }
+    let r = root(p);
+    if r.js.want_observe && (r.js.dirty || r.js.observe_again || r.scroll != r.js.observed_scroll) {
+        r.js.observed_scroll = r.scroll;
+        let was = std::mem::replace(&mut r.js.dirty, false);
+        r.js.want_observe = js::call(r.js.ctx(), "__sarko_observe", 0.0, None) != 0.0;
+        let r = root(p);
+        r.js.observe_again = r.js.dirty;
+        r.js.dirty |= was;
+    }
+}
+
+/// When this tab next needs JS work (wall-clock ms): the earliest timer, or the next frame
+/// if `frames` and requestAnimationFrame callbacks wait. None = nothing scheduled.
+pub fn next_due(p: *mut Root, frames: bool) -> Option<f64> {
+    let js = &root(p).js;
+    let t = js.timers.iter().map(|t| t.due).reduce(f64::min);
+    let f = (frames && js.want_frame).then(|| js.last_frame + FRAME_MS);
+    match (t, f) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
 }
 
 /// Dispatch a click to JS. Returns true if the page prevented the default action.
@@ -1204,6 +1281,16 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             r.js.timers.retain(|t| t.id != id);
             Ret::Undef
         }
+        51 => {
+            r.js.want_frame = true;
+            Ret::Undef
+        }
+        58 => {
+            r.js.want_observe = true;
+            r.js.dirty = true;
+            Ret::Undef
+        }
+        52..=59 => crate::webstd::native(p, op, a),
         21 => Ret::Num(match node_ok(doc, 0).map(|n| &doc.get_node(n).unwrap().data) {
             Some(NodeData::Document(_)) => 9.0,
             Some(NodeData::Element(_)) | Some(NodeData::AnonymousBlock(_)) => 1.0,
@@ -1294,6 +1381,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 .unwrap_or_default(),
         ),
         35 => {
+            doc.resolve_at_frame_time(); // forced layout: the rect must reflect DOM changes so far
             let rect = node_ok(doc, 0).and_then(|n| doc.get_client_bounding_rect(n));
             Ret::List(match rect {
                 Some(b) => vec![b.x, b.y, b.width, b.height],

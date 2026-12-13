@@ -716,6 +716,10 @@ impl App {
                     Err(e) => handler.error(String::new(), e.clone()),
                 }
                 root.doc.handle_messages();
+                // webstd: load/error events for <link> elements (CSS chunk loaders wait for them).
+                if let Ok(r) = &res {
+                    crate::jsdom::resource_done(root as *mut Root, &r.url, r.status < 400);
+                }
             });
             if blocking_css {
                 // Its @imports (just queued by the parse above) block rendering like it does.
@@ -747,9 +751,15 @@ impl App {
         for (i, t) in self.tabs.iter().enumerate() {
             let (Some(a), Some(r)) = (t.arena(), t.root()) else { continue };
             let p = r as *mut Root;
+            let active = i == self.active;
             a.enter(|| {
                 crate::jsdom::run_timers(p, now);
                 crate::web::tick(p); // web stream: socket/worker events, canvas raster
+                // Animation frames only for the visible tab (background tabs are throttled
+                // to nothing, as in browsers); this runs right before render_content.
+                if active {
+                    crate::jsdom::run_frame(p, now);
+                }
                 let r = unsafe { &mut *p };
                 if let Some(nav) = r.js.nav.take() {
                     navs.push((i, outside_copy(&nav)));
@@ -769,6 +779,30 @@ impl App {
             self.load_from(i, url, true, Some(from));
         }
         crate::forms::tick(self); // forms stream: page navigations, history, file dialogs, auth, downloads
+    }
+
+    /// Wall-clock ms at which some live tab next needs tick_js (timers, animation frames of
+    /// the active tab, sockets/workers polling). None = only network or input can wake us.
+    pub fn next_js_due(&self) -> Option<f64> {
+        let mut due: Option<f64> = None;
+        for (i, t) in self.tabs.iter().enumerate() {
+            let (Some(a), Some(r)) = (t.arena(), t.root()) else { continue };
+            if !r.js.has_ctx() {
+                continue;
+            }
+            let p = r as *mut Root;
+            // ponytail: tabs with sockets/workers/EventSource keep the 50 ms poll; their
+            // threads would need to wake the loop to drop it.
+            let mut d = a.enter(|| crate::jsdom::next_due(p, i == self.active));
+            if crate::web::peek(p).is_some_and(|w| !(w.workers.is_empty() && w.sockets.is_empty() && w.streams.is_empty() && w.fetches.is_empty() && w.up.is_empty())) {
+                d = Some(d.map_or(f64::MAX, |x| x).min(crate::jsdom::now_ms() + 50.0));
+            }
+            due = match (due, d) {
+                (Some(x), Some(y)) => Some(x.min(y)),
+                (x, y) => x.or(y),
+            };
+        }
+        due
     }
 
     /// Click at window coordinates: JS listeners first, then the default action (links).

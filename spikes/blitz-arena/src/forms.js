@@ -438,7 +438,7 @@ function check(el, report) {
   const list = el.localName === 'form' || el.localName === 'fieldset' ? el.elements : [el];
   const bad = list.filter((c) => willValidate(c) && !validity(c).valid);
   let first = null;
-  for (const c of bad) if (fire(c, 'invalid', { bubbles: false }) && !first) first = c;
+  for (const c of bad) if (fire(c, 'invalid', { bubbles: false, cancelable: true }) && !first) first = c;
   if (report && first) {
     console.warn('[form validation] ' + (first.name || first.id || first.localName) + ': ' + message(first, validity(first)));
     if (typeof first.focus === 'function') first.focus();
@@ -469,7 +469,7 @@ Form.prototype.requestSubmit = function (submitter) {
   submitForm(this, submitter || null);
 };
 Form.prototype.reset = function () {
-  if (!fire(this, 'reset', { bubbles: true })) return;
+  if (!fire(this, 'reset', { bubbles: true, cancelable: true })) return;
   for (const c of this.elements) {
     const t = typeOf(c);
     if (t === 'checkbox' || t === 'radio') c.toggleAttribute('checked', c.hasAttribute('checked'));
@@ -489,7 +489,7 @@ function submitForm(form, submitter) {
   if (!noValidate && !check(form, true)) return;
   form.__submitting = true;
   let go;
-  try { go = fire(form, 'submit', { bubbles: true, submitter }, SubmitEvent); } finally { form.__submitting = false; }
+  try { go = fire(form, 'submit', { bubbles: true, cancelable: true, submitter }, SubmitEvent); } finally { form.__submitting = false; }
   if (go) N(OP.submit, form.__id, submitter ? submitter.__id : -1);
 }
 
