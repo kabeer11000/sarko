@@ -52,7 +52,9 @@ struct Header {
     live: usize,      // bytes currently allocated (stats)
     free: [usize; CLASSES.len()],
     large: usize, // singly linked free list of large blocks: [next, size] at block start
-    user: [usize; 4], // embedder-owned words (e.g. the arena's atom table), saved with it
+    // Embedder-owned words, saved with the arena: 0 atom table, 1 counters, 2 forms, 3 web,
+    // 4 SpiderMonkey world (js_sm/world.rs).
+    user: [usize; 8],
 }
 
 const HEADER_SIZE: usize = (std::mem::size_of::<Header>() + 15) & !15;
@@ -392,7 +394,7 @@ pub fn with_slot<R>(slot: usize, f: impl FnOnce() -> R) -> R {
     with_current(slot, f)
 }
 
-/// Embedder-owned word `i` (0..4) of a mapped arena's header. Saved and revived with it.
+/// Embedder-owned word `i` (0..8) of a mapped arena's header. Saved and revived with it.
 pub fn user_word(slot: usize, i: usize) -> &'static mut usize {
     unsafe { &mut header(slot).user[i] }
 }

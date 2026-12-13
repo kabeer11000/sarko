@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Condvar, Mutex, OnceLock};
 
 /// Arena user word holding the slot's `SmTab`.
-const WORD: usize = 2;
+const WORD: usize = 4;
 const NONE: usize = usize::MAX;
 
 /// SpiderMonkey state of one tab, in its arena.
