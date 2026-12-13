@@ -2,7 +2,7 @@
 
 Purpose: take Rust builds off the local machine (E: is a spinning HDD; many parallel builds
 thrash it). The VM has an SSD and no contention, but only 4 vCPU, so it hosts at most 2 agents'
-builds at a time.
+builds at a time comfortably; more agents can share it when their builds are spread out.
 
 - Windows Server 2022, 4 vCPU, 32 GB RAM, ~113 GB free on C: (SSD).
 - SSH host alias `sarko-vm` in `~/.ssh/config` (key file `~/.ssh/azure_buildvm`, user from the
@@ -25,4 +25,7 @@ bash ../../sarko/scripts/vm-build.sh <stream> 'cargo build -p blitz-arena --prof
 - Snapshot timings measured on the VM are SSD numbers; label them as such.
 
 ## Assignment
-Streams on the VM: jsengine (SpiderMonkey integration), forms. Others build locally.
+Streams on the VM: jsengine, forms, webcomponents, networking, firstload, webapis (network-heavy,
+no GPU/Edge/codec needs). Local: media (Media Foundation codecs), render (GPU), csseffects (Edge
+pixel comparisons), interaction, process. The VM's IP is in India (Azure South India); sites may
+answer differently than from the owner's network.
