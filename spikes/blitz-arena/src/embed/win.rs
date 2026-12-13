@@ -10,7 +10,7 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
-use windows_sys::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
+use windows_sys::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -154,6 +154,16 @@ fn register_classes() {
 /// Physical-pixel coordinates everywhere (Electron is per-monitor DPI aware too).
 pub fn dpi_aware() {
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+}
+
+/// Device pixels per CSS pixel for a window (its monitor's DPI / 96; hwnd 0: the primary
+/// monitor). `SARKO_SCALE` overrides (tests, screenshots). Call after `dpi_aware`.
+pub fn dpi_scale(hwnd: Hwnd) -> f64 {
+    if let Some(s) = std::env::var("SARKO_SCALE").ok().and_then(|v| v.parse::<f64>().ok()).filter(|s| *s > 0.0) {
+        return s;
+    }
+    let dpi = if hwnd == 0 { unsafe { GetDpiForSystem() } } else { unsafe { GetDpiForWindow(hwnd as HWND) } };
+    if dpi == 0 { 1.0 } else { dpi as f64 / 96.0 }
 }
 
 pub fn is_window(hwnd: Hwnd) -> bool {
