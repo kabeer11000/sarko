@@ -93,6 +93,10 @@
       this.credentials = (init && init.credentials) || 'same-origin';
       this.mode = (init && init.mode) || 'cors';
     }
+    // YouTube's player request arrived here with an own `body` property and no `_body`;
+    // route both names to the one field fetch() sends.
+    get body() { return this._body === undefined ? null : this._body; }
+    set body(v) { this._body = v; }
     clone() { return new Request(this); }
     text() { return Promise.resolve(bodyText(this._body)); }
   };
