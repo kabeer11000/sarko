@@ -149,7 +149,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         }
         root(p).js.ctx = ctx as usize;
         // prelude.js deletes __n; keep a handle for platform.js (which deletes it too).
-        js::eval(ctx, "globalThis.__sarko_native = globalThis.__n;", "sarko:boot");
+        js::eval(ctx, "globalThis.__sarko_native = globalThis.__sarko_media_native = globalThis.__n;", "sarko:boot");
         crate::web::capture(ctx); // web stream (src/web): native handle for web.js
         js::eval(ctx, include_str!("../../../src/prelude.js"), "sarko:prelude");
         js::eval(ctx, include_str!("platform.js"), "sarko:platform");
