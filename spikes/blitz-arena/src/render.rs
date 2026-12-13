@@ -234,7 +234,8 @@ impl Renderer {
                 let mut p = Outside { inner: &mut vp, mirror: &mut self.mirror };
                 let clip = Rect::new(x as f64, y as f64, (x + w) as f64, (y + h) as f64);
                 p.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
-                blitz_paint::paint_scene(&mut p, doc, 1.0, w, h, x, y);
+                let scale = doc.viewport().scale_f64(); // DPI x page zoom
+                blitz_paint::paint_scene(&mut p, doc, scale, w, h, x, y);
                 // media hook (src/media): video frames are outside blobs; bypass Mirror.
                 crate::media::paint(p.inner, arena.slot(), doc, x as f64, y as f64);
                 p.pop_layer();
@@ -243,7 +244,7 @@ impl Renderer {
                 let i = match c.by_size.iter().position(|(s, _)| *s == (w, h)) {
                     Some(i) => i,
                     None => {
-                        if c.by_size.len() == 4 {
+                        if c.by_size.len() == 8 {
                             c.by_size.remove(0);
                         }
                         let mut r = VelloCpuImageRenderer::new(w, h);
@@ -258,7 +259,8 @@ impl Renderer {
                 let slot = arena.slot();
                 c.by_size[i].1.render(
                     |s| {
-                        blitz_paint::paint_scene(&mut Outside { inner: s, mirror }, doc, 1.0, w, h, 0, 0);
+                        let scale = doc.viewport().scale_f64(); // DPI x page zoom
+                        blitz_paint::paint_scene(&mut Outside { inner: s, mirror }, doc, scale, w, h, 0, 0);
                         crate::media::paint(s, slot, doc, 0.0, 0.0); // media hook (src/media)
                     },
                     &mut c.rgba,

@@ -137,7 +137,11 @@ fn log(host: *mut c_void, level: i32, msg: &str) {
     }
     let tag = ["log", "warn", "error"][level.clamp(0, 2) as usize];
     let msg: String = msg.chars().take(600).collect();
-    crate::arena::outside(|| eprintln!("[js {tag}] {msg}"));
+    let slot = crate::arena::current_slot();
+    crate::arena::outside(|| {
+        eprintln!("[js {tag}] {msg}");
+        crate::chrome::panel::log(slot, level, &msg); // browser console panel (src/chrome)
+    });
 }
 
 pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {

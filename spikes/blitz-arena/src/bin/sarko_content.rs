@@ -151,6 +151,7 @@ fn content_main(a: &[String]) {
         dir: PathBuf::new(),
         idle_after: Duration::from_secs(u64::MAX / 4),
         exiting: false,
+        shell: Default::default(),
     };
     let waiting: Waiting = Arc::default();
     app.fetcher.set_interceptor(Some(Arc::new(BrokerNet { tx: tx.clone(), waiting: waiting.clone(), next: AtomicU32::new(1) })));
