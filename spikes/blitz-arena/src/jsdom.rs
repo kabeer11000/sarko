@@ -104,6 +104,7 @@ fn root<'a>(p: *mut Root) -> &'a mut Root {
 
 /// Register the Blitz engine as the process's JS host (idempotent).
 pub fn install_host() {
+    crate::select_js_engine();
     js::set_host(|h, op, args| native(h as *mut Root, op, args), log);
     js::set_module_host(js::ModuleHost {
         resolve: |h, base, spec| resolve(h as *mut Root, base, spec),
@@ -577,6 +578,7 @@ pub fn on_freeze(p: *mut Root) {
     let r = root(p);
     if r.js.has_ctx() {
         js::call(r.js.ctx(), "__sarko_lifecycle", 0.0, Some("freeze"));
+        js::freeze(r.js.ctx());
     }
 }
 

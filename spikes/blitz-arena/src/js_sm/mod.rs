@@ -1,0 +1,542 @@
+#![allow(clashing_extern_declarations)] // small Win32 declarations per module; signatures differ only in pointer types
+//! SpiderMonkey backend (prebuilt mozjs 153, cargo feature `spidermonkey`, MSVC target; see
+//! tasks/js-engine.md). Implements `js::JsBackend`: the same prelude.js/platform.js run on it
+//! unchanged, with `__n(op, ...args)` a native function calling the shared dispatcher.
+//!
+//! Memory: hooks.rs routes SpiderMonkey's malloc and page reservations into the tab's arena;
+//! world.rs gives each tab its own SpiderMonkey process state (statics + TLS), saved with the
+//! tab and adopted on revive, and runs background tasks on a worker we own.
+//!
+//! Every entry (`with_cx`) runs on the page thread inside the tab's slot, makes the tab's
+//! world live, and drains background tasks before returning.
+
+mod hooks;
+mod statics;
+mod world;
+
+use crate::arena;
+use crate::js::{self, Arg, Context, JsBackend, Ret};
+use mozjs::conversions::{jsstr_to_string, Utf8Chars};
+use mozjs::gc::ValueArray;
+use mozjs::jsapi::{
+    CallArgs, GetModuleRequestSpecifier, GetModuleScript, GetPromiseState, Heap, IsPromiseObject, JSContext, JSObject, JSScript, JSString,
+    JSTracer, OnNewGlobalHookOption, PromiseState, Value,
+};
+use mozjs::jsval::{BooleanValue, DoubleValue, NullValue, ObjectValue, StringValue, UndefinedValue};
+use mozjs::rooted;
+use mozjs::rust::{transform_str_to_source_text, CompileOptionsWrapper, RealmOptions, SIMPLE_GLOBAL_CLASS};
+use std::cell::Cell;
+use std::ffi::{c_void, CString};
+use std::ptr::{null_mut, NonNull};
+
+pub struct SpiderMonkey;
+
+/// The backend; register with `js::set_backend(&js_sm::BACKEND)`.
+pub static BACKEND: SpiderMonkey = SpiderMonkey;
+
+/// One JS context = one global of the slot's runtime. In the tab's arena.
+struct SmCtx {
+    global: Heap<*mut JSObject>,
+    host: *mut c_void,
+    slot: usize,
+}
+
+thread_local! {
+    /// Context of the innermost engine entry on this thread (natives and hooks need its host).
+    static CURRENT: Cell<*const SmCtx> = const { Cell::new(std::ptr::null()) };
+}
+
+fn current() -> &'static SmCtx {
+    // Safety: set by `with_cx` for the duration of every entry; SpiderMonkey only calls back
+    // (natives, module hooks, the job preparer) from inside an entry.
+    unsafe { &*CURRENT.with(|c| c.get()) }
+}
+
+/// Run an engine entry for `ctx`: inside its slot, its world live, background drained after.
+fn with_cx<R>(ctx: *mut Context, f: impl FnOnce(*mut JSContext, &SmCtx) -> R) -> R {
+    // Safety: contexts are SmCtx boxes made by `new_context`, alive as long as their arena.
+    let c = unsafe { &*(ctx as *const SmCtx) };
+    arena::with_slot(c.slot, || {
+        world::enter(c.slot);
+        let cx = world::tab(c.slot).expect("SpiderMonkey world").cx;
+        let prev = CURRENT.with(|cur| cur.replace(c));
+        // Safety (realm): the global is rooted by the context's tracer.
+        let realm = unsafe { mozjs::jsapi::EnterRealm(cx, c.global.get()) };
+        let r = f(cx, c);
+        unsafe { mozjs::jsapi::LeaveRealm(cx, realm) };
+        CURRENT.with(|cur| cur.set(prev));
+        world::drain();
+        r
+    })
+}
+
+/// A `mozjs::context::JSContext` view for the wrappers that take one.
+fn wrap(cx: *mut JSContext) -> mozjs::context::JSContext {
+    // Safety: cx is the live context of the current entry.
+    unsafe { mozjs::context::JSContext::from_ptr(NonNull::new_unchecked(cx)) }
+}
+
+fn cstr(s: &str) -> CString {
+    CString::new(s.replace('\0', "")).unwrap_or_default()
+}
+
+unsafe fn new_string(cx: *mut JSContext, s: &str) -> *mut JSString {
+    let chars = Utf8Chars::from(s);
+    unsafe { mozjs::jsapi::JS_NewStringCopyUTF8N(cx, &*chars) }
+}
+
+unsafe fn string_of(cx: *mut JSContext, s: *mut JSString) -> String {
+    match NonNull::new(s) {
+        Some(s) => unsafe { jsstr_to_string(&wrap(cx), s) },
+        None => String::new(),
+    }
+}
+
+/// ToString(v); None (exception cleared) if it threw.
+unsafe fn to_string(cx: *mut JSContext, v: mozjs::jsapi::HandleValue) -> Option<String> {
+    unsafe {
+        let s = if v.get().is_string() { v.get().to_string() } else { mozjs::jsapi::js::ToStringSlow(cx, v) };
+        if s.is_null() {
+            mozjs::jsapi::JS_ClearPendingException(cx);
+            return None;
+        }
+        Some(string_of(cx, s))
+    }
+}
+
+/// Report and clear the pending exception (message, then stack), like the QuickJS shim.
+unsafe fn report(cx: *mut JSContext, host: *mut c_void) {
+    unsafe {
+        if !mozjs::jsapi::JS_IsExceptionPending(cx) {
+            return; // uncatchable (out of memory, terminated)
+        }
+        rooted!(in(cx) let mut exc = UndefinedValue());
+        mozjs::jsapi::JS_GetPendingException(cx, exc.handle_mut().into());
+        mozjs::jsapi::JS_ClearPendingException(cx);
+        let msg = to_string(cx, exc.handle().into()).unwrap_or_else(|| "<exception>".into());
+        js::log(host, 2, &msg);
+        if exc.get().is_object() {
+            rooted!(in(cx) let obj = exc.get().to_object());
+            rooted!(in(cx) let mut stack = UndefinedValue());
+            if mozjs::jsapi::JS_GetProperty(cx, obj.handle().into(), c"stack".as_ptr(), stack.handle_mut().into()) && stack.get().is_string() {
+                let s = string_of(cx, stack.get().to_string());
+                if !s.is_empty() {
+                    js::log(host, 2, &s);
+                }
+            } else {
+                mozjs::jsapi::JS_ClearPendingException(cx);
+            }
+        }
+    }
+}
+
+unsafe fn throw(cx: *mut JSContext, msg: &str) {
+    let m = cstr(msg);
+    unsafe { mozjs::glue::ReportErrorUTF8(cx, m.as_ptr()) };
+}
+
+/// Run queued promise jobs (microtasks). Uncaught job errors arrive in `prepare`.
+unsafe fn run_jobs(cx: *mut JSContext) {
+    unsafe { mozjs::jsapi::RunJobs(cx) };
+}
+
+/// Script environment preparer: SpiderMonkey runs uncaught-job reporting (and other host
+/// callbacks) through it.
+unsafe extern "C" fn prepare(global: mozjs::jsapi::HandleObject, closure: *mut mozjs::jsapi::ScriptEnvironmentPreparer_Closure) {
+    let c = current();
+    let cx = world::tab(c.slot).unwrap().cx;
+    unsafe {
+        let realm = mozjs::jsapi::EnterRealm(cx, global.get());
+        if !mozjs::glue::RunScriptEnvironmentPreparerClosure(cx, closure) {
+            report(cx, c.host);
+        }
+        mozjs::jsapi::LeaveRealm(cx, realm);
+    }
+}
+
+unsafe extern "C" fn trace_ctx(trc: *mut JSTracer, data: *mut c_void) {
+    use mozjs::gc::Traceable;
+    // Safety: `data` is a live SmCtx registered in `new_context`.
+    unsafe { (*(data as *const SmCtx)).global.trace(trc) };
+}
+
+// ---------------------------------------------------------------------------------------
+// __n: the native-op dispatcher
+
+const MAX_ARGS: u32 = 8;
+
+unsafe extern "C" {
+    /// SpiderMonkey's shell testing functions (inIon, gc, ...): only with SARKO_SM_TESTING=1.
+    #[link_name = "?DefineTestingFunctions@js@@YA_NPEAUJSContext@@V?$Handle@PEAVJSObject@@@JS@@_N2@Z"]
+    fn define_testing_functions(cx: *mut JSContext, obj: mozjs::jsapi::HandleObject, fuzzing_safe: bool, disable_oom: bool) -> bool;
+}
+
+unsafe extern "C" fn native(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bool {
+    unsafe {
+        let args = CallArgs::from_vp(vp, argc);
+        let op = if argc > 0 && args.get(0).get().is_number() { args.get(0).get().to_number() as i32 } else { 0 };
+        let mut list = Vec::with_capacity(argc.saturating_sub(1) as usize);
+        for i in 1..argc.min(MAX_ARGS + 1) {
+            let v = args.get(i);
+            let val = v.get();
+            list.push(if val.is_undefined() || val.is_null() {
+                Arg::None
+            } else if val.is_boolean() {
+                Arg::Num(val.to_boolean() as i32 as f64)
+            } else if val.is_number() {
+                Arg::Num(val.to_number())
+            } else {
+                let s = if val.is_string() { val.to_string() } else { mozjs::jsapi::js::ToStringSlow(cx, v) };
+                if s.is_null() {
+                    return false; // ToString threw
+                }
+                Arg::Str(string_of(cx, s))
+            });
+        }
+        let ret = js::dispatch(current().host, op, &list);
+        let rval = args.rval();
+        match ret {
+            Ret::Undef => rval.set(UndefinedValue()),
+            Ret::Null => rval.set(NullValue()),
+            Ret::Num(n) => rval.set(DoubleValue(n)),
+            Ret::Bool(b) => rval.set(BooleanValue(b)),
+            Ret::Str(s) => {
+                let js = new_string(cx, &s);
+                if js.is_null() {
+                    return false;
+                }
+                rval.set(StringValue(&*js));
+            }
+            Ret::List(v) => {
+                // Numbers are not GC things: a plain slice can back the HandleValueArray.
+                let vals: Vec<Value> = v.iter().map(|&n| DoubleValue(n)).collect();
+                let arr = mozjs::jsapi::HandleValueArray { length_: vals.len(), elements_: vals.as_ptr() };
+                let a = mozjs::jsapi::NewArrayObject(cx, &arr);
+                if a.is_null() {
+                    return false;
+                }
+                rval.set(ObjectValue(a));
+            }
+            Ret::Throw(s) => {
+                throw(cx, &s);
+                return false;
+            }
+        }
+        true
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Modules. The host prefetches whole graphs (as for QuickJS), so loading is synchronous.
+// Module records are kept by URL on the hidden global `__sarko_modules`; parked import()
+// calls on `__sarko_imports` (payload) and `__sarko_import_reqs` (request), by id.
+
+unsafe fn hidden(cx: *mut JSContext, name: &std::ffi::CStr) -> *mut JSObject {
+    let c = current();
+    unsafe {
+        rooted!(in(cx) let global = c.global.get());
+        rooted!(in(cx) let mut v = UndefinedValue());
+        if mozjs::jsapi::JS_GetProperty(cx, global.handle().into(), name.as_ptr(), v.handle_mut().into()) && v.get().is_object() {
+            return v.get().to_object();
+        }
+        rooted!(in(cx) let obj = mozjs::jsapi::JS_NewPlainObject(cx));
+        rooted!(in(cx) let val = ObjectValue(obj.get()));
+        mozjs::jsapi::JS_SetProperty(cx, global.handle().into(), name.as_ptr(), val.handle().into());
+        obj.get()
+    }
+}
+
+/// The module record for `url`: cached, or compiled from the host's prefetched source. Null
+/// with an exception pending on failure.
+unsafe fn module(cx: *mut JSContext, url: &str) -> *mut JSObject {
+    let host = current().host;
+    let key: Vec<u16> = url.encode_utf16().collect();
+    unsafe {
+        rooted!(in(cx) let map = hidden(cx, c"__sarko_modules"));
+        rooted!(in(cx) let mut v = UndefinedValue());
+        if mozjs::jsapi::JS_GetUCProperty(cx, map.handle().into(), key.as_ptr(), key.len(), v.handle_mut().into()) && v.get().is_object() {
+            return v.get().to_object();
+        }
+        let Some(src) = js::module_source(host, url) else {
+            throw(cx, &format!("could not load module '{url}'"));
+            return null_mut();
+        };
+        let opts = CompileOptionsWrapper::new(&wrap(cx), cstr(url), 1);
+        let mut source = transform_str_to_source_text(&src);
+        rooted!(in(cx) let m = mozjs::jsapi::CompileModule1(cx, opts.ptr, &mut source));
+        if m.get().is_null() {
+            return null_mut();
+        }
+        rooted!(in(cx) let mv = ObjectValue(m.get()));
+        mozjs::jsapi::JS_SetUCProperty(cx, map.handle().into(), key.as_ptr(), key.len(), mv.handle().into());
+        m.get()
+    }
+}
+
+unsafe fn script_file(script: *mut JSScript) -> String {
+    if script.is_null() {
+        return String::new();
+    }
+    let p = unsafe { mozjs::jsapi::JS_GetScriptFilename(script) };
+    if p.is_null() { String::new() } else { unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy().into_owned() }
+}
+
+unsafe extern "C" fn load_hook(
+    cx: *mut JSContext,
+    referrer: mozjs::jsapi::Handle<*mut JSScript>,
+    request: mozjs::jsapi::Handle<*mut JSObject>,
+    _host_defined: mozjs::jsapi::HandleValue,
+    payload: mozjs::jsapi::HandleValue,
+    _line: u32,
+    _col: mozjs::jsapi::ColumnNumberOneOrigin,
+) -> bool {
+    let host = current().host;
+    unsafe {
+        let spec = string_of(cx, GetModuleRequestSpecifier(cx, request));
+        let base = script_file(referrer.get());
+        rooted!(in(cx) let pobj = if payload.get().is_object() { payload.get().to_object() } else { null_mut() });
+        if !pobj.get().is_null() && IsPromiseObject(pobj.handle().into()) {
+            // import(): park until the host has prefetched the graph (`finish_import`).
+            let id = js::module_dynamic(host, &base, &spec);
+            if id <= 0 {
+                throw(cx, &format!("cannot import '{spec}'"));
+                return false;
+            }
+            rooted!(in(cx) let payloads = hidden(cx, c"__sarko_imports"));
+            rooted!(in(cx) let reqs = hidden(cx, c"__sarko_import_reqs"));
+            rooted!(in(cx) let rv = ObjectValue(request.get()));
+            return mozjs::jsapi::JS_SetElement(cx, payloads.handle().into(), id as u32, payload)
+                && mozjs::jsapi::JS_SetElement(cx, reqs.handle().into(), id as u32, rv.handle().into());
+        }
+        let Some(url) = js::module_resolve(host, &base, &spec) else {
+            throw(cx, &format!("cannot resolve module specifier '{spec}'"));
+            return false;
+        };
+        rooted!(in(cx) let m = module(cx, &url));
+        if m.get().is_null() {
+            return false;
+        }
+        mozjs::jsapi::FinishLoadingImportedModule(cx, referrer, request, payload, m.handle().into(), false)
+    }
+}
+
+unsafe extern "C" fn meta_hook(cx: *mut JSContext, record: mozjs::jsapi::HandleObject, meta: mozjs::jsapi::HandleObject) -> bool {
+    unsafe {
+        let url = script_file(GetModuleScript(record));
+        rooted!(in(cx) let s = StringValue(&*new_string(cx, &url)));
+        mozjs::jsapi::JS_SetProperty(cx, meta, c"url".as_ptr(), s.handle().into())
+    }
+}
+
+thread_local! {
+    /// Outcome of the last synchronous LoadRequestedModules: None ok, Some(error) failed.
+    static LOAD_ERROR: Cell<Option<Value>> = const { Cell::new(None) };
+}
+
+unsafe extern "C" fn loaded_ok(_cx: *mut JSContext, _host_defined: mozjs::jsapi::HandleValue) -> bool {
+    true
+}
+
+unsafe extern "C" fn loaded_err(_cx: *mut JSContext, _host_defined: mozjs::jsapi::HandleValue, error: mozjs::jsapi::HandleValue) -> bool {
+    // Read right after LoadRequestedModules returns, before anything can GC.
+    LOAD_ERROR.with(|e| e.set(Some(error.get())));
+    true
+}
+
+/// Report a rejected module evaluation promise.
+unsafe fn report_rejection(cx: *mut JSContext, host: *mut c_void, p: *mut JSObject) -> bool {
+    unsafe {
+        rooted!(in(cx) let p = p);
+        if p.get().is_null() || !IsPromiseObject(p.handle().into()) || GetPromiseState(p.handle().into()) != PromiseState::Rejected {
+            return false;
+        }
+        rooted!(in(cx) let mut v = UndefinedValue());
+        mozjs::glue::JS_GetPromiseResult(p.handle().into(), v.handle_mut().into());
+        mozjs::jsapi::JS_SetPendingException(cx, v.handle().into(), mozjs::jsapi::ExceptionStackBehavior::Capture);
+        report(cx, host);
+        true
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+
+impl JsBackend for SpiderMonkey {
+    fn name(&self) -> &'static str {
+        "SpiderMonkey 153 (baseline + Ion JIT, in tab arena)"
+    }
+
+    fn new_context(&self, slot: usize, host: *mut c_void) -> *mut Context {
+        arena::with_slot(slot, || unsafe {
+            let cx = match world::tab(slot) {
+                Some(t) => {
+                    world::enter(slot);
+                    t.cx
+                }
+                None => {
+                    let cx = world::create(slot);
+                    mozjs::jsapi::JS_SetGCParameter(cx, mozjs::jsapi::JSGCParamKey::JSGC_MAX_BYTES, u32::MAX);
+                    // ponytail: 8 MiB of the 32 MiB main-thread stack; the stack base is the
+                    // page thread's, which is the same in every process of this exe (no ASLR).
+                    const Q: usize = 8 << 20;
+                    mozjs::jsapi::JS_SetNativeStackQuota(cx, Q, Q - (64 << 10), Q - (128 << 10));
+                    mozjs::glue::RegisterScriptEnvironmentPreparer(cx, Some(prepare));
+                    let rt = mozjs::jsapi::JS_GetRuntime(cx);
+                    mozjs::jsapi::SetModuleLoadHook(rt, Some(load_hook));
+                    mozjs::jsapi::SetModuleMetadataHook(rt, Some(meta_hook));
+                    cx
+                }
+            };
+            let c = Box::into_raw(Box::new(SmCtx { global: Heap::default(), host, slot }));
+            let opts = RealmOptions::default();
+            let g = mozjs::jsapi::JS_NewGlobalObject(cx, &SIMPLE_GLOBAL_CLASS, null_mut(), OnNewGlobalHookOption::FireOnNewGlobalHook, &*opts);
+            if g.is_null() {
+                world::drain();
+                return null_mut();
+            }
+            (*c).global.set(g);
+            mozjs::jsapi::JS_AddExtraGCRootsTracer(cx, Some(trace_ctx), c as *mut c_void);
+            let realm = mozjs::jsapi::EnterRealm(cx, g);
+            rooted!(in(cx) let global = g);
+            mozjs::jsapi::JS_DefineFunction(cx, global.handle().into(), c"__n".as_ptr(), Some(native), 1, 0);
+            if std::env::var_os("SARKO_SM_TESTING").is_some() {
+                define_testing_functions(cx, global.handle().into(), true, true);
+            }
+            mozjs::jsapi::LeaveRealm(cx, realm);
+            world::drain();
+            c as *mut Context
+        })
+    }
+
+    fn eval(&self, ctx: *mut Context, src: &str, file: &str) -> bool {
+        with_cx(ctx, |cx, c| unsafe {
+            let opts = CompileOptionsWrapper::new(&wrap(cx), cstr(file), 1);
+            let mut source = transform_str_to_source_text(src);
+            rooted!(in(cx) let mut rval = UndefinedValue());
+            let ok = mozjs::jsapi::Evaluate2(cx, opts.ptr, &mut source, rval.handle_mut().into());
+            if !ok {
+                report(cx, c.host);
+            }
+            run_jobs(cx);
+            ok
+        })
+    }
+
+    fn call(&self, ctx: *mut Context, name: &str, a: f64, s: Option<&str>) -> f64 {
+        with_cx(ctx, |cx, c| unsafe {
+            rooted!(in(cx) let global = c.global.get());
+            rooted!(in(cx) let mut f = UndefinedValue());
+            let name = cstr(name);
+            let mut out = 0.0;
+            let got = mozjs::jsapi::JS_GetProperty(cx, global.handle().into(), name.as_ptr(), f.handle_mut().into());
+            if got && f.get().is_object() && mozjs::jsapi::JS_ObjectIsFunction(f.get().to_object()) {
+                rooted!(in(cx) let sv = match s {
+                    Some(s) => StringValue(&*new_string(cx, s)),
+                    None => UndefinedValue(),
+                });
+                rooted!(in(cx) let args = ValueArray::new([DoubleValue(a), sv.get()]));
+                rooted!(in(cx) let mut r = UndefinedValue());
+                let hargs = mozjs::jsapi::HandleValueArray::from(&args);
+                if mozjs::jsapi::JS_CallFunctionValue(cx, global.handle().into(), f.handle().into(), &hargs, r.handle_mut().into()) {
+                    if r.get().is_number() {
+                        out = r.get().to_number();
+                    } else if r.get().is_boolean() {
+                        out = r.get().to_boolean() as i32 as f64;
+                    }
+                } else {
+                    report(cx, c.host);
+                }
+            } else if !got {
+                report(cx, c.host);
+            }
+            run_jobs(cx);
+            out
+        })
+    }
+
+    fn load_module(&self, ctx: *mut Context, _base: &str, name: &str) -> bool {
+        with_cx(ctx, |cx, c| unsafe {
+            rooted!(in(cx) let m = module(cx, name));
+            if m.get().is_null() {
+                report(cx, c.host);
+                return false;
+            }
+            rooted!(in(cx) let undef = UndefinedValue());
+            LOAD_ERROR.with(|e| e.set(None));
+            let ok = mozjs::jsapi::LoadRequestedModules(cx, m.handle().into(), undef.handle().into(), Some(loaded_ok), Some(loaded_err));
+            if let Some(err) = LOAD_ERROR.with(|e| e.take()) {
+                rooted!(in(cx) let err = err);
+                mozjs::jsapi::JS_SetPendingException(cx, err.handle().into(), mozjs::jsapi::ExceptionStackBehavior::Capture);
+                report(cx, c.host);
+                return false;
+            }
+            if !ok || !mozjs::jsapi::ModuleLink(cx, m.handle().into()) {
+                report(cx, c.host);
+                return false;
+            }
+            rooted!(in(cx) let mut rval = UndefinedValue());
+            if !mozjs::jsapi::ModuleEvaluate(cx, m.handle().into(), rval.handle_mut().into()) {
+                report(cx, c.host);
+                run_jobs(cx);
+                return false;
+            }
+            run_jobs(cx);
+            let p = if rval.get().is_object() { rval.get().to_object() } else { null_mut() };
+            !report_rejection(cx, c.host, p)
+        })
+    }
+
+    fn finish_import(&self, ctx: *mut Context, id: i32, base: &str, spec: &str) {
+        with_cx(ctx, |cx, c| unsafe {
+            rooted!(in(cx) let payloads = hidden(cx, c"__sarko_imports"));
+            rooted!(in(cx) let reqs = hidden(cx, c"__sarko_import_reqs"));
+            rooted!(in(cx) let mut payload = UndefinedValue());
+            rooted!(in(cx) let mut req = UndefinedValue());
+            mozjs::jsapi::JS_GetElement(cx, payloads.handle().into(), id as u32, payload.handle_mut().into());
+            mozjs::jsapi::JS_GetElement(cx, reqs.handle().into(), id as u32, req.handle_mut().into());
+            if !payload.get().is_object() || !req.get().is_object() {
+                return;
+            }
+            rooted!(in(cx) let undef = UndefinedValue());
+            mozjs::jsapi::JS_SetElement(cx, payloads.handle().into(), id as u32, undef.handle().into());
+            mozjs::jsapi::JS_SetElement(cx, reqs.handle().into(), id as u32, undef.handle().into());
+            rooted!(in(cx) let request = req.get().to_object());
+            let url = js::module_resolve(c.host, base, spec);
+            rooted!(in(cx) let m = match &url {
+                Some(u) => module(cx, u),
+                None => {
+                    throw(cx, &format!("cannot resolve module specifier '{spec}'"));
+                    null_mut()
+                }
+            });
+            rooted!(in(cx) let referrer = null_mut::<JSScript>());
+            if m.get().is_null() {
+                mozjs::jsapi::FinishLoadingImportedModuleFailedWithPendingException(cx, payload.handle().into());
+            } else {
+                mozjs::jsapi::FinishLoadingImportedModule(cx, referrer.handle().into(), request.handle().into(), payload.handle().into(), m.handle().into(), true);
+            }
+            run_jobs(cx);
+        })
+    }
+
+    fn revived(&self, ctx: *mut Context) {
+        // with_cx adopts the tab's world (world::enter takes the revive path once per slot).
+        with_cx(ctx, |cx, _| unsafe { mozjs::jsapi::ResetRealmMathRandomSeed(cx) })
+    }
+
+    fn freeze(&self, ctx: *mut Context) {
+        // Safety: as in with_cx.
+        let c = unsafe { &*(ctx as *const SmCtx) };
+        arena::with_slot(c.slot, || world::freeze(c.slot));
+    }
+
+    fn heap_size(&self, ctx: *mut Context) -> usize {
+        with_cx(ctx, |cx, _| unsafe { mozjs::jsapi::JS_GetGCParameter(cx, mozjs::jsapi::JSGCParamKey::JSGC_BYTES) as usize })
+    }
+}
+
+pub use world::jit_code_bytes;
+
+/// Bytes of SpiderMonkey process state swapped per tab world (diagnostics).
+pub fn world_bytes() -> usize {
+    world::world_bytes()
+}

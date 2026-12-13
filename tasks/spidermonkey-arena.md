@@ -313,6 +313,10 @@ reliable result. The C: scratch dir (`%TEMP%/sarko-sm-hib`) was deleted.
 - A SM tab's address space is its working heap (arena top 12-150 MB). V8 reserves 0.65-1.26 GB.
 
 ## src/arena.rs gaps (supplied locally by the spike; src/arena.rs not edited)
+
+Update (wave 3, tasks/js-engine.md): 1 and 2 are now in src/arena.rs (`alloc_in`/`free_in`/
+`realloc_in` under a per-slot lock taken by every allocator entry point; `reserve_in` /
+`Arena::reserve`). The spike still uses its local copies.
 1. **Cross-thread allocation.** SM's GC sweeping and Ion compiles allocate and free in the
    tab's arena from a helper thread while the page thread allocates. The spike wraps `Router`
    in a global spin lock (`hooks::locked`, `LockedRouter`). A future V8 worker pool needs the

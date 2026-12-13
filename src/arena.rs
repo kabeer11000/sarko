@@ -78,10 +78,52 @@ const GENERIC_READ: u32 = 0x8000_0000;
 const GENERIC_EXECUTE: u32 = 0x2000_0000;
 const FOOTER_MAGIC: u64 = u64::from_le_bytes(*b"SARKOv3T");
 
+// The SpiderMonkey backend (spikes/blitz-arena/src/js_sm/hooks.rs) patches the exe's kernel32
+// VirtualAlloc/VirtualFree imports to carve engine pages out of the current slot. The
+// arena's own page calls must bypass those hooks, so they go to KernelBase's exports directly.
+static REAL_VA: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static REAL_VF: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn kernelbase(cache: &std::sync::atomic::AtomicUsize, name: &std::ffi::CStr) -> usize {
+    let f = cache.load(Ordering::Relaxed);
+    if f != 0 {
+        return f;
+    }
+    // No allocation here: this runs inside the slot lock (an allocation would re-enter it).
+    const DLL: [u16; 15] = {
+        let b = b"kernelbase.dll\0";
+        let mut w = [0u16; 15];
+        let mut i = 0;
+        while i < 15 {
+            w[i] = b[i] as u16;
+            i += 1;
+        }
+        w
+    };
+    let dll = DLL;
+    // Safety: plain lookups; KernelBase is loaded in every Win32 process and exports both.
+    let f = unsafe { GetProcAddress(GetModuleHandleW(dll.as_ptr()), name.as_ptr()) };
+    assert!(f != 0, "KernelBase!{name:?} not found");
+    cache.store(f, Ordering::Relaxed);
+    f
+}
+
+#[allow(non_snake_case)]
+unsafe fn VirtualAlloc(addr: *mut c_void, size: usize, kind: u32, protect: u32) -> *mut c_void {
+    let f: unsafe extern "system" fn(*mut c_void, usize, u32, u32) -> *mut c_void =
+        unsafe { std::mem::transmute(kernelbase(&REAL_VA, c"VirtualAlloc")) };
+    unsafe { f(addr, size, kind, protect) }
+}
+
+#[allow(non_snake_case)]
+unsafe fn VirtualFree(addr: *mut c_void, size: usize, kind: u32) -> i32 {
+    let f: unsafe extern "system" fn(*mut c_void, usize, u32) -> i32 = unsafe { std::mem::transmute(kernelbase(&REAL_VF, c"VirtualFree")) };
+    unsafe { f(addr, size, kind) }
+}
+
 #[link(name = "kernel32")]
 unsafe extern "system" {
-    fn VirtualAlloc(addr: *mut c_void, size: usize, kind: u32, protect: u32) -> *mut c_void;
-    fn VirtualFree(addr: *mut c_void, size: usize, kind: u32) -> i32;
+    fn GetProcAddress(module: Handle, name: *const std::ffi::c_char) -> usize;
     fn CreateFileMappingW(
         file: Handle,
         attrs: *mut c_void,
@@ -184,8 +226,15 @@ pub fn slot_of(addr: usize) -> Option<usize> {
     }
 }
 
+// Cross-thread allocation (per-slot lock) and reserve-only carving: arena_shared.rs.
+#[path = "arena_shared.rs"]
+mod shared;
+#[allow(unused_imports)] // used by engine backends, not by every crate including this file
+pub use shared::{alloc_in, free_in, realloc_in, reserve_in};
+
 // ---------------------------------------------------------------------------------------
-// Allocator inside a slot. Not thread safe: arenas are only touched from the page thread.
+// Allocator inside a slot. Callers hold the slot's lock (`shared::locked`): the page thread
+// and an engine's helper threads may allocate in the same slot.
 
 unsafe fn commit_to(h: &mut Header, slot: usize, end: usize) -> bool {
     if end <= h.committed {
@@ -357,12 +406,12 @@ unsafe impl GlobalAlloc for Router {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         match current() {
             NONE => unsafe { System.alloc(layout) },
-            slot => unsafe { arena_alloc(slot, layout) },
+            slot => shared::locked(slot, || unsafe { arena_alloc(slot, layout) }),
         }
     }
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        if slot_of(ptr as usize).is_some() {
-            unsafe { arena_free(ptr) }
+        if let Some(slot) = slot_of(ptr as usize) {
+            shared::locked(slot, || unsafe { arena_free(ptr) })
         } else {
             unsafe { System.dealloc(ptr, layout) }
         }
@@ -370,8 +419,8 @@ unsafe impl GlobalAlloc for Router {
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         // Memory stays where it was born: a system Vec grown inside an arena scope stays
         // on the system heap. Page code must build its data inside the scope.
-        if slot_of(ptr as usize).is_some() {
-            unsafe { arena_realloc(ptr, layout.align(), new_size) }
+        if let Some(slot) = slot_of(ptr as usize) {
+            shared::locked(slot, || unsafe { arena_realloc(ptr, layout.align(), new_size) })
         } else {
             unsafe { System.realloc(ptr, layout, new_size) }
         }
@@ -399,7 +448,8 @@ fn with_current<R>(slot: usize, f: impl FnOnce() -> R) -> R {
 // C allocator hooks for QuickJS (opaque = slot number)
 
 pub unsafe extern "C" fn js_malloc(opaque: *mut c_void, size: usize) -> *mut c_void {
-    unsafe { arena_alloc(opaque as usize, Layout::from_size_align_unchecked(size, 16)) as _ }
+    let slot = opaque as usize;
+    shared::locked(slot, || unsafe { arena_alloc(slot, Layout::from_size_align_unchecked(size, 16)) as _ })
 }
 pub unsafe extern "C" fn js_calloc(opaque: *mut c_void, n: usize, size: usize) -> *mut c_void {
     let Some(total) = n.checked_mul(size) else { return std::ptr::null_mut() };
@@ -410,8 +460,8 @@ pub unsafe extern "C" fn js_calloc(opaque: *mut c_void, n: usize, size: usize) -
     p
 }
 pub unsafe extern "C" fn js_free(_opaque: *mut c_void, ptr: *mut c_void) {
-    if !ptr.is_null() {
-        unsafe { arena_free(ptr as *mut u8) }
+    if let Some(slot) = slot_of(ptr as usize) {
+        shared::locked(slot, || unsafe { arena_free(ptr as *mut u8) })
     }
 }
 pub unsafe extern "C" fn js_realloc(opaque: *mut c_void, ptr: *mut c_void, size: usize) -> *mut c_void {
@@ -422,7 +472,8 @@ pub unsafe extern "C" fn js_realloc(opaque: *mut c_void, ptr: *mut c_void, size:
         unsafe { js_free(opaque, ptr) };
         return std::ptr::null_mut();
     }
-    unsafe { arena_realloc(ptr as *mut u8, 16, size) as _ }
+    let slot = slot_of(ptr as usize).expect("js_realloc of a pointer outside the arenas");
+    shared::locked(slot, || unsafe { arena_realloc(ptr as *mut u8, 16, size) as _ })
 }
 pub unsafe extern "C" fn js_usable_size(ptr: *const c_void) -> usize {
     if ptr.is_null() { 0 } else { unsafe { usable(ptr as *const u8) } }
@@ -548,6 +599,12 @@ impl Arena {
 
     pub fn set_root(&self, root: usize) {
         unsafe { header(self.slot()).root = root }
+    }
+
+    /// Reserve `len` bytes of address space at `align` inside the arena without committing
+    /// them (see `reserve_in`).
+    pub fn reserve(&self, len: usize, align: usize) -> usize {
+        reserve_in(self.slot(), len, align)
     }
 
     /// Bytes in use by the bump region (approximate snapshot size).
@@ -929,7 +986,20 @@ unsafe fn snapshot_layout(h: &Header, base: usize, len: usize) -> SnapLayout {
         free.get(i).is_some_and(|f| f.0 <= off && off + PAGE <= f.1)
     };
     let mut runs: Vec<(usize, usize)> = Vec::new();
-    for g in 0..len / GRAN {
+    let mut g = 0;
+    while g < len / GRAN {
+        // Skip whole chunks inside one unreadable page run (e.g. a JS engine's reserved-only
+        // JIT pool: 2 GiB would otherwise cost half a million page checks).
+        if g > 0 {
+            let i = layout.pages.partition_point(|p| p.0 + p.1 <= g * GRAN);
+            if let Some(&(off, plen, state)) = layout.pages.get(i) {
+                let end = (off + plen) / GRAN;
+                if !readable(state) && end > g {
+                    g = end;
+                    continue;
+                }
+            }
+        }
         let keep = g == 0
             || (0..GRAN / PAGE).any(|pi| {
                 let off = g * GRAN + pi * PAGE;
@@ -945,6 +1015,7 @@ unsafe fn snapshot_layout(h: &Header, base: usize, len: usize) -> SnapLayout {
                 _ => runs.push((g, 1)),
             }
         }
+        g += 1;
     }
     SnapLayout { runs, ..layout }
 }
