@@ -37,8 +37,14 @@
     clone() { return new Response(this._body, { status: this.status, headers: this.headers, url: this.url }); }
   }
 
-  function startFetch(url, method, body) {
-    const id = native(40, String(url), method || 'GET', body == null ? '' : String(body));
+  function startFetch(url, method, body, headers) {
+    // forms.js encodes FormData / URLSearchParams / Blob / ArrayBuffer bodies: [text, binary?, content type].
+    const enc = globalThis.__sarko_body ? globalThis.__sarko_body(body) : [body == null ? '' : String(body), 0, ''];
+    const h = new Headers(headers);
+    if (enc[2] && !h.has('content-type')) h.set('content-type', enc[2]);
+    let hs = '';
+    h.forEach((v, k) => { hs += k + ':' + String(v).replace(/[\r\n]/g, ' ') + '\n'; });
+    const id = native(40, String(url), method || 'GET', enc[0], hs, enc[1]);
     return new Promise((resolve, reject) => pending.set(id, { resolve, reject, url: String(url) }));
   }
 
@@ -58,14 +64,16 @@
   globalThis.fetch = function (input, init) {
     const url = typeof input === 'string' ? input : input && input.url ? input.url : String(input);
     const method = (init && init.method) || (input && input.method) || 'GET';
-    return startFetch(url, method, init && init.body).then(
+    const headers = (init && init.headers) || (input && typeof input === 'object' && input.headers) || undefined;
+    const body = init && init.body !== undefined ? init.body : input && typeof input === 'object' ? input.body : undefined;
+    return startFetch(url, method, body, headers).then(
       (r) => new Response(r.body, { status: r.status, headers: { 'content-type': r.ct }, url: r.url })
     );
   };
   globalThis.Headers = Headers;
   globalThis.Response = Response;
   globalThis.Request = class Request {
-    constructor(url, init) { this.url = String(url); this.method = (init && init.method) || 'GET'; this.headers = new Headers(init && init.headers); }
+    constructor(url, init) { this.url = String(url && url.url ? url.url : url); this.method = (init && init.method) || 'GET'; this.headers = new Headers(init && init.headers); this.body = init && init.body !== undefined ? init.body : null; }
   };
 
   class XMLHttpRequest {
@@ -82,7 +90,7 @@
       for (const fn of this._l[t] || []) fn.call(this, ev);
     }
     send(body) {
-      startFetch(this._u, this._m, body).then(
+      startFetch(this._u, this._m, body, this._h).then(
         (r) => {
           this.status = r.status; this._ct = r.ct; this.responseText = r.body;
           this.response = this.responseType === 'json' ? (() => { try { return JSON.parse(r.body); } catch (e) { return null; } })() : r.body;

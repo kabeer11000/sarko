@@ -1,6 +1,10 @@
 //! Fetching on worker threads. Workers never enter an arena, so everything they allocate
 //! (TLS state, buffers) stays on the system heap; pages copy what they need on delivery.
 
+#[path = "net_auth.rs"]
+mod auth;
+pub use auth::{md5_hex, set_credentials, take_challenges, Challenge};
+
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
@@ -202,14 +206,45 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
     let mut method = method.to_ascii_uppercase();
     let mut body = body;
     let mut hops = 0;
+    // HTTP authentication: preemptive Basic for origins that accepted it, one retry per hop
+    // when a 401 names a realm we hold credentials for.
+    let mut auth_tried = false;
+    let mut base: Vec<(String, String)> = headers.to_vec();
     loop {
-        let mut resp = send(&url, &method, body.clone(), headers)?;
+        let mut hdrs = base.clone();
+        if let Some(a) = auth::preemptive(&url) {
+            hdrs.push(("authorization".into(), a));
+        }
+        let mut resp = send(&url, &method, body.clone(), &hdrs)?;
         let status = resp.status().as_u16();
         let parsed = url::Url::parse(&url).ok();
         if let Some(u) = &parsed {
             let set: Vec<String> = resp.headers().get_all("set-cookie").iter().filter_map(|v| v.to_str().ok().map(String::from)).collect();
             store_cookies(u, &set);
         }
+        if status == 401 {
+            let challenge = resp.headers().get("www-authenticate").and_then(|v| v.to_str().ok()).map(String::from);
+            if let Some(c) = challenge {
+                if let Some(a) = (!auth_tried).then(|| auth::answer(&url, &method, &c)).flatten() {
+                    auth_tried = true;
+                    let mut retry = base.clone();
+                    retry.push(("authorization".into(), a));
+                    resp = send(&url, &method, body.clone(), &retry)?;
+                    let st = resp.status().as_u16();
+                    if let Some(u) = &parsed {
+                        let set: Vec<String> = resp.headers().get_all("set-cookie").iter().filter_map(|v| v.to_str().ok().map(String::from)).collect();
+                        store_cookies(u, &set);
+                    }
+                    auth::result(&url, &c, st != 401);
+                    if st == 401 {
+                        auth::challenged(&url, &c);
+                    }
+                } else {
+                    auth::challenged(&url, &c);
+                }
+            }
+        }
+        let status = resp.status().as_u16();
         let location = resp.headers().get("location").and_then(|v| v.to_str().ok()).map(String::from);
         if let (true, Some(loc), Some(u)) = ((300..400).contains(&status) && status != 304, location, &parsed) {
             hops += 1;
@@ -220,6 +255,7 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
             if status == 303 || ((status == 301 || status == 302) && method == "POST") {
                 method = "GET".into();
                 body = None;
+                base.retain(|(k, _)| !k.eq_ignore_ascii_case("content-type"));
             }
             continue;
         }

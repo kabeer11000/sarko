@@ -56,6 +56,9 @@ fn selftest_run(app: &mut App, child: bool) {
         let ok = blitz_arena::input::selftest(app);
         std::process::exit(if ok { 0 } else { 1 });
     }
+    if std::env::args().any(|a| a == "--forms") {
+        std::process::exit(if blitz_arena::forms::selftest::run(app, child) { 0 } else { 1 });
+    }
     if std::env::args().any(|a| a == "--media") {
         std::process::exit(if blitz_arena::media::selftest::run(app, child) { 0 } else { 1 });
     }
@@ -356,6 +359,10 @@ fn main() {
         idle_after: Duration::from_secs(std::env::var("SARKO_IDLE_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(90)),
         dir,
     };
+    // Downloads (Content-Disposition, <a download>) go to the Downloads folder (forms stream).
+    app.fetcher.set_interceptor(Some(blitz_arena::forms::download_interceptor(None)));
+    // HTTP auth prompt in the address bar: (tab, challenge, typed "user:password").
+    let mut auth: Option<(u64, net::Challenge, String)> = None;
     // Renderer outside every arena; GPU when available (SARKO_RENDER=cpu forces CPU,
     // SARKO_RENDER=legacy keeps the old in-arena raster).
     if std::env::var("SARKO_RENDER").as_deref() != Ok("legacy") {
@@ -399,7 +406,25 @@ fn main() {
         // Typed text goes to the address bar while editing it, else to the page (before the
         // key loop, so Space only scrolls when the page did not take it).
         let mut page_took_text = false;
-        if let Some(e) = &mut app.edit {
+        if auth.is_none() {
+            if let Some((tab, ch)) = blitz_arena::forms::take_auth_prompt() {
+                app.status = format!("{} sign-in for \"{}\": type user:password and press Enter (Esc cancels)", ch.scheme, ch.realm);
+                app.edit = Some(String::new());
+                auth = Some((tab, ch, String::new()));
+            }
+        }
+        if let Some((_, _, typed_secret)) = &mut auth {
+            if !ctrl {
+                typed_secret.push_str(&typed);
+            }
+            // Show the user name, mask the password.
+            let shown = match typed_secret.split_once(':') {
+                Some((u, p)) => format!("{u}:{}", "*".repeat(p.chars().count())),
+                None => typed_secret.clone(),
+            };
+            app.edit = Some(shown);
+            app.chrome_dirty = true;
+        } else if let Some(e) = &mut app.edit {
             if !ctrl && !typed.is_empty() {
                 e.push_str(&typed);
                 app.chrome_dirty = true;
@@ -408,8 +433,28 @@ fn main() {
             page_took_text = app.text_input(&typed);
         }
         for key in window.get_keys_pressed(KeyRepeat::Yes) {
-            app.status.clear();
             app.chrome_dirty = true;
+            if let Some((tab, ch, secret)) = &mut auth {
+                match key {
+                    Key::Enter | Key::NumPadEnter => {
+                        let (user, pass) = secret.split_once(':').unwrap_or((secret.as_str(), ""));
+                        let (user, pass) = (user.to_string(), pass.to_string());
+                        let (tab, ch) = (*tab, ch.clone());
+                        blitz_arena::forms::answer_auth(&mut app, tab, &ch, &user, &pass);
+                    }
+                    Key::Escape => {}
+                    Key::Backspace => {
+                        secret.pop();
+                        continue;
+                    }
+                    _ => continue,
+                }
+                auth = None;
+                app.edit = None;
+                app.status.clear();
+                continue;
+            }
+            app.status.clear();
             if let Some(e) = &mut app.edit {
                 match key {
                     Key::Enter | Key::NumPadEnter => {

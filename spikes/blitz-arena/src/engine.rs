@@ -240,6 +240,10 @@ impl App {
 
     /// Start loading `url` in tab `i`; the arena is replaced when the response arrives.
     pub fn load(&mut self, i: usize, url: String, push: bool) {
+        // Forms/navigation hook (src/forms): fragment navigation and history traversal within the document.
+        if crate::forms::same_document(self, i, &url, push) {
+            return;
+        }
         let tab = &mut self.tabs[i];
         if push {
             tab.history.truncate(tab.hist + 1);
@@ -351,6 +355,8 @@ impl App {
             self.script_reqs.insert(id, (tab_id, k));
             self.fetcher.start_kind(tab_id, id, url, "script"); // resource type for embedder request hooks
         }
+        // Forms/navigation hook (src/forms): history entry, opener, meta refresh, before page scripts.
+        arena.enter(|| crate::forms::document_created(p, tab_id, self.tabs[i].hist, self.tabs[i].history.len()));
         if self.js_enabled {
             arena.enter(|| crate::jsdom::run_scripts(p));
         }
@@ -520,7 +526,7 @@ impl App {
             let Some(r) = t.root() else { continue };
             for f in r.js.fetches.iter_mut().filter(|f| !f.issued) {
                 f.issued = true;
-                starts.push((t.id, f.id, outside_copy(&f.url), outside_copy(&f.method), outside_copy(&f.body), outside_copy(t.url())));
+                starts.push((t.id, f.id, outside_copy(&f.url), outside_copy(&f.method), arena::outside(|| (f.body.clone(), f.headers.clone())), outside_copy(t.url())));
             }
         }
         // Scripts and module sources discovered after load (inserted <script>, import graph).
@@ -538,13 +544,14 @@ impl App {
             self.script_reqs.insert(id, (tab, k));
             self.fetcher.start_kind(tab, id, url, "script"); // resource type for embedder request hooks
         }
-        for (tab, fid, url, method, body, referer) in starts {
+        for (tab, fid, url, method, (body, extra), referer) in starts {
             let id = self.next_req;
             self.next_req += 1;
             self.js_fetch_reqs.insert(id, (tab, fid));
             let method = if method.is_empty() { "GET".to_string() } else { method.to_ascii_uppercase() };
-            let body = (method != "GET" && method != "HEAD").then(|| body.into_bytes());
-            let headers = if referer.starts_with("http") { vec![("referer".to_string(), referer)] } else { Vec::new() };
+            let body = (method != "GET" && method != "HEAD").then_some(body);
+            let mut headers = if referer.starts_with("http") { vec![("referer".to_string(), referer)] } else { Vec::new() };
+            headers.extend(extra); // page-set headers (fetch init.headers, XHR setRequestHeader)
             self.fetcher.start_kind_with(tab, id, url, method, body, headers, "xhr"); // resource type for embedder request hooks
         }
         for (tab_id, req, res) in self.fetcher.poll() {
@@ -637,6 +644,7 @@ impl App {
         for (i, url) in navs {
             self.load(i, url, true);
         }
+        crate::forms::tick(self); // forms stream: page navigations, history, file dialogs, auth, downloads
     }
 
     /// Click at window coordinates: JS listeners first, then the default action (links).
