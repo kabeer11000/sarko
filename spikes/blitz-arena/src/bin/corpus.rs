@@ -2,7 +2,8 @@
 //! content area at 1100x800 to PNG and log what the network glue did.
 //!
 //!   SARKO_DATA=.verify/corpus/data target/release/corpus <urls.txt> <out-dir> [name...]
-//!   (CORPUS_SECS=20 load cap per site, CORPUS_JS=1 runs page scripts, CORPUS_WHITE=1 paints
+//!   (CORPUS_SECS=20 load cap per site, CORPUS_JS=1 runs page scripts, CORPUS_SCROLL=<px> scrolls
+//!   the page before rendering, CORPUS_WHITE=1 paints
 //!   over a white canvas: the engine.rs render_content fix proposed in tasks/layout-triage.md)
 //!
 //! urls.txt holds "name url" lines. Writes <out-dir>/<name>.png and <out-dir>/<name>.log.
@@ -113,6 +114,9 @@ fn main() {
         }
         let load_ms = t0.elapsed().as_millis();
 
+        if let Some(dy) = std::env::var("CORPUS_SCROLL").ok().and_then(|v| v.parse().ok()) {
+            app.scroll_by(dy);
+        }
         let mut buf = vec![0u32; app.w * app.h];
         let t1 = Instant::now();
         if white {
