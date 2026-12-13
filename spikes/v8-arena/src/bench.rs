@@ -37,6 +37,20 @@ pub fn peak_working_set_kb() -> usize {
 }
 
 pub fn run(dir: &str, w: &str, jitless: bool) {
+    // V8A_ARENA=1: the production setup (everything in an arena, sarko page allocator,
+    // import hooks), to measure what the arena costs.
+    if std::env::var_os("V8A_ARENA").is_some() {
+        crate::hooks::install();
+        let a = crate::arena::Arena::create().unwrap();
+        crate::pages::bind(a.slot());
+        a.enter(|| run_inner(dir, w, jitless, true));
+        std::mem::forget(a);
+    } else {
+        run_inner(dir, w, jitless, false);
+    }
+}
+
+fn run_inner(dir: &str, w: &str, jitless: bool, in_arena: bool) {
     let read = |n: &str| std::fs::read_to_string(std::path::Path::new(dir).join(n)).unwrap_or_else(|e| panic!("{n}: {e}"));
     // V8A_THREADS=1: V8's default worker pool (concurrent GC and compilers), for reference.
     let threads = std::env::var_os("V8A_THREADS").is_some();
@@ -48,6 +62,9 @@ pub fn run(dir: &str, w: &str, jitless: bool) {
     });
     let platform = if threads { v8::new_default_platform(0, false) } else { v8::new_single_threaded_default_platform(false) };
     v8::V8::initialize_platform(platform.make_shared());
+    if in_arena {
+        crate::pages::install();
+    }
     v8::V8::initialize();
     let mut isolate = v8::Isolate::new(Default::default());
     let ctx = {
@@ -107,4 +124,17 @@ pub fn eval(isolate: &mut v8::Isolate, ctx: &v8::Global<v8::Context>, src: &str)
     match v8::Script::compile(tc, s, None).and_then(|s| s.run(tc)) {
         Some(v) => v.to_rust_string_lossy(tc),
         None => {
-            let e = tc.exception().map(|e| e.to_rust_string_lossy(t
+            let e = tc.exception().map(|e| e.to_rust_string_lossy(tc)).unwrap_or_default();
+            eprintln!("exception: {e}");
+            std::process::exit(2);
+        }
+    }
+}
+
+fn set_global_str(isolate: &mut v8::Isolate, ctx: &v8::Global<v8::Context>, name: &str, val: &str) {
+    v8::scope_with_context!(let scope, isolate, ctx);
+    let c = v8::Local::new(scope, ctx);
+    let k = v8::String::new(scope, name).unwrap();
+    let v = v8::String::new(scope, val).unwrap();
+    c.global(scope).set(scope, k.into(), v.into()).unwrap();
+}
