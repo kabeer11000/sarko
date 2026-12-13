@@ -253,9 +253,11 @@ fn median(mut v: Vec<f64>) -> f64 {
 /// Frame time per mode (tests/anim-bench.html: 300 boxes) and the CPU of a 60 fps browser loop
 /// for 2 s, through the CPU renderer. Real clock.
 fn bench(app: &mut App) {
-    app.renderer = Some(crate::render::Renderer::offscreen(crate::render::Want::Cpu, app.w as u32, app.h as u32));
     let mut buf = vec![0u32; app.w * app.h];
-    for mode in ["idle", "paint", "layout"] {
+    for mode in ["idle", "paint", "layout", "paint-legacy"] {
+        let legacy = mode.ends_with("-legacy");
+        let mode = mode.trim_end_matches("-legacy");
+        app.renderer = (!legacy).then(|| crate::render::Renderer::offscreen(crate::render::Want::Cpu, app.w as u32, app.h as u32));
         {
             let mut c = super::clock();
             c.manual = None;
@@ -275,6 +277,7 @@ fn bench(app: &mut App) {
             times.push(t.elapsed().as_secs_f64() * 1000.0);
             std::thread::sleep(Duration::from_millis(16));
         }
+        let used0 = app.tabs[app.active].arena().map_or(0, |a| a.used());
         let (c0, t0) = (cpu_ms(), Instant::now());
         let mut frames = 0;
         while t0.elapsed() < Duration::from_secs(2) {
@@ -289,12 +292,16 @@ fn bench(app: &mut App) {
             std::thread::sleep(Duration::from_millis(16));
         }
         let (cpu, wall) = (cpu_ms() - c0, t0.elapsed().as_secs_f64() * 1000.0);
+        let used1 = app.tabs[app.active].arena().map_or(0, |a| a.used());
         let t = &app.tabs[app.active].load.t;
         println!(
-            "bench {mode:<6}: frame (style+layout+paint+present) median {:.2} ms; mean resolve {:.2} ms; browser loop 2 s: {frames} frames, CPU {cpu:.0} ms = {:.1}% of a core",
+            "bench {mode:<6}{}: frame (style+layout+paint+present) median {:.2} ms; mean resolve {:.2} ms; browser loop 2 s: {frames} frames, CPU {cpu:.0} ms = {:.1}% of a core; arena {:.1} -> {:.1} MB",
+            if legacy { " legacy" } else { "" },
             median(times),
             t.resolve_ms / t.resolves.max(1) as f64,
-            cpu / wall * 100.0
+            cpu / wall * 100.0,
+            used0 as f64 / 1048576.0,
+            used1 as f64 / 1048576.0
         );
         let i = app.active;
         app.close_tab(i);
