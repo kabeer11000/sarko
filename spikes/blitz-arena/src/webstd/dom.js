@@ -21,6 +21,18 @@
   def(W, 'origin', { get: () => location.origin, set(v) { def(W, 'origin', { value: v, writable: true }); } });
   if (!W.name) W.name = '';
 
+  // GlobalEventHandlers: on<event> properties exist (null) on window, document and elements,
+  // so feature tests such as `'onsubmit' in window` (jQuery) see them. Touch handlers are
+  // left out on purpose: their presence means "touch device" to most scripts.
+  const handlers = ('abort auxclick beforeinput beforetoggle blur cancel canplay canplaythrough change click close contextmenu copy cuechange cut dblclick drag dragend dragenter dragleave dragover dragstart drop ' +
+    'durationchange emptied ended error focus focusin focusout formdata input invalid keydown keypress keyup load loadeddata loadedmetadata loadstart mousedown mouseenter mouseleave mousemove mouseout ' +
+    'mouseover mouseup paste pause play playing pointercancel pointerdown pointerenter pointerleave pointermove pointerout pointerover pointerup progress ratechange reset resize scroll scrollend ' +
+    'securitypolicyviolation seeked seeking select selectionchange selectstart slotchange stalled submit suspend timeupdate toggle volumechange waiting wheel animationstart animationend ' +
+    'animationiteration animationcancel transitionstart transitionend transitionrun transitioncancel gotpointercapture lostpointercapture').split(' ');
+  const winOnly = 'afterprint beforeprint beforeunload hashchange languagechange message messageerror offline online pagehide pageshow popstate rejectionhandled storage unhandledrejection unload'.split(' ');
+  for (const h of handlers) for (const o of [EP, Object.getPrototypeOf(document)]) if (!('on' + h in o)) o['on' + h] = null;
+  for (const h of handlers.concat(winOnly)) if (!('on' + h in W)) W['on' + h] = null;
+
   // Named access on the window (HTML 7.2.2.3): an element id resolves as a global when no
   // real property has that name. A proxy between Window.prototype and EventTarget.prototype,
   // where the spec puts the WindowProperties object.
@@ -680,12 +692,17 @@
         const be = st.enc === 'utf-16be';
         if (st.pending.length) { b = Uint8Array.from([...st.pending, ...b]); st.pending = []; }
         const n = b.length & ~1;
+        out = st.hi || '';
+        st.hi = '';
         for (let i = 0; i < n; i += 2) out += String.fromCharCode(be ? (b[i] << 8) | b[i + 1] : b[i] | (b[i + 1] << 8));
+        // A high surrogate at the end of a streamed chunk waits for its pair.
+        if (stream && /[\uD800-\uDBFF]$/.test(out)) { st.hi = out.slice(-1); out = out.slice(0, -1); }
         if (n < b.length) { if (stream) st.pending = [b[n]]; else { if (st.fatal) throw new TypeError('The encoded data was not valid for encoding ' + st.enc); out += '\uFFFD'; } }
+        if (st.fatal && out !== lone(out)) throw new TypeError('The encoded data was not valid for encoding ' + st.enc);
         out = lone(out);
       }
       if (!st.bomSeen && out.length) { st.bomSeen = true; if (!st.ignoreBOM && out.charCodeAt(0) === 0xfeff) out = out.slice(1); }
-      if (!stream) { st.bomSeen = false; st.pending = []; }
+      if (!stream) { st.bomSeen = false; st.pending = []; st.hi = ''; }
       return out;
     }
   }

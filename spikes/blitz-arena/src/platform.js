@@ -207,6 +207,7 @@
     get() {
       const el = this;
       const list = this.getAttributeNames().map((name) => ({ name, localName: name, nodeName: name, value: el.getAttribute(name), nodeValue: el.getAttribute(name), specified: true, ownerElement: el, namespaceURI: null, prefix: null }));
+      for (const a of list) if (!(a.name in list)) list[a.name] = a; // attributes['id'] (NamedNodeMap named access)
       list.item = (i) => list[i] || null;
       list.getNamedItem = (n) => list.find((a) => a.name === String(n).toLowerCase()) || null;
       list.getNamedItemNS = (_, n) => list.getNamedItem(n);
