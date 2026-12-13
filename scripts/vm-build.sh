@@ -27,6 +27,6 @@ remote="C:/sarko/upload-$name-$$.tar"
 scp -q "$tmp/changes.tar" "sarko-vm:$remote" 2>/dev/null
 rm -rf "$tmp"
 # Pass the command base64-encoded so no quoting layer mangles it.
-enc=$(printf '%s' "$cmd" | iconv -t UTF-16LE | base64 -w0)
+enc=$(python -c "import base64,sys; print(base64.b64encode(sys.argv[1].encode('utf-16-le')).decode())" "$cmd")
 ssh sarko-vm "powershell -NoProfile -ExecutionPolicy Bypass -Command \"& C:\\sarko\\vm-run.ps1 -Name $name -Base $base -Archive $remote -Cmd ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('$enc')))\"" 2>&1 \
   | grep -v -e 'post-quantum' -e 'server may need to be upgraded' -e 'pq.html' -e 'store now, decrypt later'
