@@ -905,14 +905,13 @@ impl App {
         })
     }
 
+    /// Keyboard / chrome scrolling of the page by `dy` CSS px. Goes through Blitz's viewport
+    /// scroll like the wheel does: the range is the viewport's scrolling area (including
+    /// boxes positioned against the initial containing block), `overflow: hidden` on the
+    /// viewport blocks it, and scroll events fire.
     pub fn scroll_by(&mut self, dy: f64) {
-        let tab = &self.tabs[self.active];
-        if let (Some(root), Some(_)) = (tab.root(), tab.arena()) {
-            let vh = root.doc.viewport().logical_size().1;
-            let height = root.doc.try_root_element().map_or(0.0, |r| r.final_layout().size.height as f64);
-            root.scroll = (root.scroll + dy).min((height - vh as f64).max(0.0)).max(0.0);
-            self.content_dirty = true;
-        }
+        // SAFETY: with_page passes a live Root of the active tab, inside its arena.
+        self.with_page(|p| unsafe { &mut *p }.doc.scroll_viewport_by(0.0, -dy));
     }
 
     pub fn render_content(&mut self, buf: &mut [u32]) {

@@ -1391,6 +1391,27 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             Ret::Undef
         }
         65 => return crate::webstd::elements_from_point(p, arg(0).num(), arg(1).num(), arg(2).int() != 0),
+        66 => {
+            // scroll (node or -1 for the viewport, x, y, by): CSSOM View scroll() / scrollTo() /
+            // scrollBy() and the scrollTop / scrollLeft setters. A NaN coordinate keeps the
+            // current offset (a ScrollToOptions member that was not given).
+            // ponytail: behavior "smooth" scrolls instantly; Blitz animates smooth scrolls, but
+            // the frame loop re-applies Root.scroll before resolve, so wire that sync first.
+            // https://drafts.csswg.org/cssom-view/#dom-window-scroll
+            crate::webstd::fresh(doc);
+            let target = if arg(0).int() < 0 { doc.try_root_element().map(|e| e.id) } else { node_ok(doc, 0) };
+            if let Some(id) = target {
+                let (x, y, by) = (arg(1).num(), arg(2).num(), arg(3).int() != 0);
+                let is_root = doc.try_root_element().is_some_and(|e| e.id == id);
+                let cur = if is_root { doc.viewport_scroll() } else { doc.get_node(id).map_or(blitz_dom::Point::ZERO, |n| *n.scroll_offset()) };
+                let pick = |v: f64, c: f64| if v.is_nan() { if by { 0.0 } else { c } } else { v };
+                let (x, y) = (pick(x, cur.x), pick(y, cur.y));
+                let instant = blitz_dom::ScrollBehavior::Instant;
+                if by { doc.scroll_by(id, x, y, instant) } else { doc.scroll_to(id, x, y, instant) }
+                r.scroll = doc.viewport_scroll().y;
+            }
+            Ret::Undef
+        }
         64 => {
             // pointerCapture (node, DOM pointerId, mode): 0 set, 1 release, 2 has. Blitz retargets
             // captured pointer events and fires got/lostpointercapture itself.
@@ -1518,6 +1539,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 // CSS pixels: window_size is device pixels.
                 0 => vp.window_size.0 as f64 / vp.scale_f64(),
                 1 => vp.window_size.1 as f64 / vp.scale_f64(),
+                3 => doc.viewport_scroll().x,
                 _ => r.scroll,
             })
         }

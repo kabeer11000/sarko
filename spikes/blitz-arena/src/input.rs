@@ -538,7 +538,7 @@ impl App {
     /// Run `f` inside the active tab's arena with Blitz's providers installed, the JS shim
     /// present, viewport scroll and layout current. Syncs the tab's scroll back afterwards
     /// and marks the content dirty when anything visible changed.
-    fn with_page<R>(&mut self, f: impl FnOnce(*mut Root) -> R) -> Option<R> {
+    pub(crate) fn with_page<R>(&mut self, f: impl FnOnce(*mut Root) -> R) -> Option<R> {
         let tab = &self.tabs[self.active];
         let (a, r) = (tab.arena()?, tab.root()?);
         let (p, id) = (r as *mut Root, tab.id);

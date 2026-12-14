@@ -302,10 +302,31 @@
   def(EP, 'clientHeight', { get() { return isRoot(this) ? W.innerHeight : Math.round(G(this)[8] || 0); } });
   def(EP, 'scrollWidth', { get() { return Math.round(G(this)[9] || 0); } });
   def(EP, 'scrollHeight', { get() { return Math.round(G(this)[10] || 0); } });
-  def(EP, 'scrollLeft', { get() { return isRoot(this) || isBody(this) ? W.scrollX : G(this)[11] || 0; }, set(v) { if (isRoot(this) || isBody(this)) W.scrollTo(Number(v) || 0, W.scrollY); } });
-  def(EP, 'scrollTop', { get() { return isRoot(this) || isBody(this) ? W.scrollY : G(this)[12] || 0; }, set(v) { if (isRoot(this) || isBody(this)) W.scrollTo(W.scrollX, Number(v) || 0); } });
-  def(W, 'scrollX', { get: () => 0 });
-  def(W, 'pageXOffset', { get: () => 0 });
+  // Scrolling (CSSOM View): native op `scroll` (node or -1 = viewport, x, y, by); NaN keeps
+  // the current offset. https://drafts.csswg.org/cssom-view/#dom-window-scroll
+  const fin = (v) => { v = Number(v); return Number.isFinite(v) ? v : 0; };
+  const scrollArgs = (args, by, iface, method) => {
+    if (args.length >= 2) return [fin(args[0]), fin(args[1])];
+    const o = args[0];
+    if (o !== undefined && o !== null && typeof o !== 'object' && typeof o !== 'function') throw new TypeError("Failed to execute '" + method + "' on '" + iface + "': The provided value is not of type 'ScrollToOptions'.");
+    const pick = (k) => (o == null || o[k] === undefined ? (by ? 0 : NaN) : fin(o[k]));
+    if (o != null && o.behavior !== undefined && !['auto', 'instant', 'smooth'].includes(String(o.behavior))) throw new TypeError("Failed to read the 'behavior' property from 'ScrollOptions': The provided value '" + o.behavior + "' is not a valid enum value of type ScrollBehavior.");
+    return [pick('left'), pick('top')];
+  };
+  const scrollWin = (by, method) => function (...a) { const [x, y] = scrollArgs(a, by, 'Window', method); N(OP.scroll, -1, x, y, by ? 1 : 0); };
+  const scrollEl = (by, method) => function (...a) {
+    const [x, y] = scrollArgs(a, by, 'Element', method);
+    if (isRoot(this) || (isBody(this) && document.compatMode === 'BackCompat')) N(OP.scroll, -1, x, y, by ? 1 : 0);
+    else N(OP.scroll, this.__id, x, y, by ? 1 : 0);
+  };
+  W.scroll = scrollWin(false, 'scroll'); W.scrollTo = scrollWin(false, 'scrollTo'); W.scrollBy = scrollWin(true, 'scrollBy');
+  EP.scroll = scrollEl(false, 'scroll'); EP.scrollTo = scrollEl(false, 'scrollTo'); EP.scrollBy = scrollEl(true, 'scrollBy');
+  // scrollTop / scrollLeft: the root (and <body> in quirks mode) reflect the viewport.
+  const viewportEl = (el) => isRoot(el) || (isBody(el) && document.compatMode === 'BackCompat');
+  def(EP, 'scrollLeft', { get() { return viewportEl(this) ? W.scrollX : isBody(this) ? 0 : G(this)[11] || 0; }, set(v) { if (viewportEl(this)) N(OP.scroll, -1, fin(v), NaN, 0); else if (!isBody(this)) N(OP.scroll, this.__id, fin(v), NaN, 0); } });
+  def(EP, 'scrollTop', { get() { return viewportEl(this) ? W.scrollY : isBody(this) ? 0 : G(this)[12] || 0; }, set(v) { if (viewportEl(this)) N(OP.scroll, -1, NaN, fin(v), 0); else if (!isBody(this)) N(OP.scroll, this.__id, NaN, fin(v), 0); } });
+  def(W, 'scrollX', { get: () => N(OP.viewport, 3) });
+  def(W, 'pageXOffset', { get: () => N(OP.viewport, 3) });
   class DOMRectReadOnly {
     constructor(x, y, w, h) { this.x = +x || 0; this.y = +y || 0; this.width = +w || 0; this.height = +h || 0; }
     get left() { return Math.min(this.x, this.x + this.width); }

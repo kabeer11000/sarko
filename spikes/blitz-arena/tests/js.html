@@ -36,6 +36,25 @@ body { font-family: sans-serif; margin: 20px }
   const ds = document.createElement('div'); ds.dataset.fooBar = '1'; ds.setAttribute('data-x', '2');
   let dsBad = false; try { ds.dataset['a-b'] = 1; } catch (e) { dsBad = e.name === 'SyntaxError'; }
   check('dataset is a live DOMStringMap', ds.dataset === ds.dataset && ds.dataset instanceof DOMStringMap && ds.getAttribute('data-foo-bar') === '1' && Object.keys(ds.dataset).join() === 'fooBar,x' && 'x' in ds.dataset && (delete ds.dataset.x, !ds.hasAttribute('data-x')) && dsBad);
+  (function () {
+    // CSSOM View scrolling: element and viewport, options dictionaries, scrollBy, setters.
+    const box = document.createElement('div');
+    box.style.cssText = 'height:50px;width:50px;overflow:auto';
+    box.innerHTML = '<div style="height:400px;width:10px"></div>';
+    const tall = document.createElement('div');
+    tall.style.cssText = 'position:absolute;top:0;left:0;width:1px;height:5000px';
+    document.body.append(box, tall);
+    box.scrollTop = 30; const a = box.scrollTop;
+    box.scrollBy(0, 10); const b = box.scrollTop;
+    box.scrollTo({ top: 5 }); const c = box.scrollTop;
+    scrollTo(0, 120); const w1 = scrollY;
+    scrollBy({ top: 30 }); const w2 = scrollY;
+    document.documentElement.scrollTop = 0; const w3 = scrollY;
+    let threw = false; try { scrollTo(5); } catch (e) { threw = e instanceof TypeError; }
+    const sh = document.documentElement.scrollHeight;
+    box.remove(); tall.remove();
+    check('scrollTo / scrollBy / scrollTop (element + viewport, abspos in scrolling area)', a === 30 && b === 40 && c === 5 && w1 === 120 && w2 === 150 && w3 === 0 && threw && sh >= 5000);
+  })();
   check('<noscript> content is text while scripting', document.getElementById('nojs') === null && /nojs/.test(document.querySelector('noscript').textContent));
   // classList works on the attribute even when a page shadows className (Polymer: its
   // className observer calls classList.add; going through className recursed forever).

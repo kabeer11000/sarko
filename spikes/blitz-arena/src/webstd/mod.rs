@@ -22,7 +22,7 @@ fn root<'a>(p: *mut Root) -> &'a mut Root {
 
 /// Style and layout must reflect DOM changes made by the script so far (a forced reflow);
 /// Blitz's resolve is incremental, so this is cheap when nothing changed.
-fn fresh(doc: &mut BaseDocument) {
+pub(crate) fn fresh(doc: &mut BaseDocument) {
     doc.resolve_at_frame_time();
 }
 
