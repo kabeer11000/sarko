@@ -116,3 +116,41 @@ unrelated).
   hibernate with it). Pending image requests are not in flight across a hibernate (quiescent).
 - `resvg` 0.51 / `tiny-skia` 0.12 (filtered SVG images rasterized in vendor/blitz-dom): scanned,
   no lazy statics, global caches or thread pools; rendering allocates in the caller's context.
+
+## 2026-12-14: lazy caches inside arena objects filled by outside code (mdn revive crash)
+New hazard class, not a static: an object that lives in a tab arena carries a lazy cache
+(`OnceLock<Box<..>>`, `OnceCell`, `RefCell<Option<..>>`) that is first filled by code running
+outside the arena, i.e. painting (`arena::outside` in render.rs). The allocation lands on the
+system heap, the arena keeps a pointer to it; same-process revive works (the heap block is
+still there), a revive in another process dangles.
+- Found: usvg 0.51 `Group::bounding_boxes` / `Path::bounding_boxes` (every bounding-box getter
+  allocates a `Box<..BoundingBoxes>` on first use). anyrender_svg asks for
+  `layer_bounding_box()` when it pushes a layer for a group with opacity, clip, mask or blend
+  mode. mdn has such a group in a CSS background SVG; the child crashed in
+  `Group::layer_bounding_box` reading 0xfe443e0 (parent heap). The earlier "ICU / fmt"
+  attribution came from export-only symbol names (no PDB): resolved against the linker map,
+  the stack is paint -> background image -> anyrender_svg -> usvg.
+- Fix: vendor/blitz-dom `SvgImageData::from_data` (every SVG tree: CSS/`<img>` images and
+  inline `<svg>`) forces all Group/Path bounding boxes right after parsing, inside the
+  document's arena (`sarko_force_bounding_boxes`). Nothing else in usvg 0.51 is lazy (grep
+  OnceLock/OnceCell/RefCell over its src: only these two structs; text fontdb `LazyLock` is
+  per `Options`, dropped after parsing).
+- Checked for the same pattern in paint-side code: blitz-paint mutates
+  `computed_grid_info` (borrow only, no allocation stored); `paint_children` /
+  `sc_contribution_cache` are written by the paint-tree pass during layout (inside the arena).
+- Regression: `browser --selftest --jsrevive` adds an SVG background and an inline SVG with an
+  opacity group to tab 0, paints in the parent before hibernating and paints again in the
+  child.
+- Rule for new dependencies: grep types reachable from page data for lazily filled fields and
+  check whether any reader runs outside the arena (paint, render thread, embedder queries).
+
+## 2026-12-14: CRT-filled words inside the SpiderMonkey world (RTTI name cache)
+- MSVC `type_info::name()` stores the undecorated name, allocated by vcruntime's own malloc
+  (system heap, bypasses the IAT hooks), in the `spare` word of the RTTI type descriptor
+  (`??_R0...`, a .data symbol of whichever object uses `typeid`). ICU's `UnifiedCache` keys hash
+  `typeid(T).name()`. The SpiderMonkey world (js_sm/statics.rs) used to include libmozjs_sys's
+  descriptors, so a tab's saved world carried heap pointers into the child (Intl crash after a
+  cross-process revive). Fix: `??_R0` symbols are excluded from the world (process-wide cache
+  of immutable strings, valid in every world of the process).
+- Check: `SARKO_SM_AUDIT=1` audits every saved world at freeze for pointers into private memory
+  outside arenas (js-engine.md); `--jsrevive` fails on any hit.

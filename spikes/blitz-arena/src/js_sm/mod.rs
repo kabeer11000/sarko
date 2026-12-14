@@ -683,7 +683,7 @@ fn finish_import(ctx: *mut Context, id: i32, base: &str, spec: &str) {
     })
 }
 
-pub use world::jit_code_bytes;
+pub use world::{jit_code_bytes, world_audit_hits};
 
 /// Bytes of SpiderMonkey process state swapped per tab world (diagnostics).
 pub fn world_bytes() -> usize {

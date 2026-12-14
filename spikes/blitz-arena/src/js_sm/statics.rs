@@ -123,7 +123,10 @@ pub fn layout(anchor: (&str, usize)) -> Result<Layout, String> {
             s if s == anchor.0 => found = va,
             _ => {}
         }
-        syms.push((va, is_sm(t[t.len() - 1])));
+        // RTTI type descriptors (`??_R0`) are not engine state: their `spare` word caches the
+        // name `type_info::name()` allocates on the CRT heap (ICU's cache keys hash it). Kept in
+        // a world, the pointer dangled in another process (Intl crash after revive).
+        syms.push((va, is_sm(t[t.len() - 1]) && !t[1].starts_with("??_R0")));
     }
     if found != anchor.1 {
         return Err(format!("{} does not match this exe ({} at {found:#x}, runs at {:#x})", path.display(), anchor.0, anchor.1));
@@ -178,6 +181,38 @@ impl Layout {
             buf[i + 16..i + 16 + len].copy_from_slice(unsafe { std::slice::from_raw_parts(at as *const u8, len) });
             i += 16 + len;
         });
+    }
+
+    /// Print every word of the world `buf` that points into this process's private memory
+    /// outside arenas (system heap, stacks): such a pointer dangles in another process.
+    /// `pristine` tells apart words the tab never changed from the start-up state.
+    pub fn audit(&self, buf: &[u8], pristine: &[u8]) -> usize {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn VirtualQuery(addr: usize, info: *mut [usize; 6], len: usize) -> usize;
+        }
+        let (mut i, mut hits) = (0, 0);
+        self.each(|key, _, len| {
+            for off in (0..len.saturating_sub(7)).step_by(8) {
+                let at = i + 16 + off;
+                let v = u64::from_le_bytes(buf[at..at + 8].try_into().unwrap()) as usize;
+                if v % 8 != 0 || !(0x10000..0x8000_0000_0000).contains(&v) || crate::arena::slot_of(v).is_some() {
+                    continue;
+                }
+                let mut mi = [0usize; 6];
+                // Safety: VirtualQuery only reads the address-space layout.
+                let ok = unsafe { VirtualQuery(v, &mut mi, 48) } != 0;
+                if ok && mi[4] as u32 == 0x1000 && mi[5] as u32 == 0x20000 {
+                    let same = pristine.get(at..at + 8) == Some(&buf[at..at + 8]);
+                    let tls = if key & TLS_TAG != 0 { "tls+" } else { "" };
+                    eprintln!("SM WORLD heap pointer at {tls}{:#x} = {v:#x}{}", (key & !TLS_TAG) as usize + off, if same { " (pristine)" } else { "" });
+                    hits += 1;
+                }
+            }
+            i += 16 + len;
+        });
+        eprintln!("SM WORLD audit: {hits} pointer(s) into private memory outside arenas");
+        hits
     }
 
     /// Make `buf` (written by `save` with the same layout) the live world.

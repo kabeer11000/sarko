@@ -4,6 +4,7 @@
 //!   cargo build -p blitz-arena --release --bin bench
 //!   target/release/bench [--quick] [--edge|--no-edge] [--no-net] [--only hib,mem,load,js,dom,first,render]
 //!                        [--sites example,wikipedia] (real sites by name from sites.txt)
+//!                        [--no-c] (hibernation suite on E: only, no C: temp folder)
 //!   target/release/bench --compare <old.json> [<new.json>]   (default new: latest report)
 //!
 //! Writes .verify/bench/<UTC timestamp>/report.{md,json}. Methodology: tasks/bench.md.
@@ -367,6 +368,8 @@ fn spawn_child(args: &[String]) -> (Value, f64) {
         None => {
             let err = String::from_utf8_lossy(&out.stderr);
             let tail: Vec<&str> = err.lines().filter(|l| !l.starts_with("[js")).collect();
+            // The report keeps a short tail; the whole stderr (crash address, frames) goes here.
+            eprintln!("bench: child failed, stderr:\n{}", tail.join("\n"));
             let tail = tail[tail.len().saturating_sub(6)..].join(" | ");
             (json!({ "error": format!("child exit {:?}: {tail}", out.status.code()) }), wall)
         }
@@ -419,13 +422,16 @@ struct Cfg {
     hib_sites: usize,
     profile: PathBuf,
     sites: Vec<(String, String)>,
+    /// `--no-c`: hibernation suite on E: only (agents must not write to C:).
+    no_c: bool,
 }
 
 /// Suite 1: snapshot size, hibernate / revive time, first paint after revive, pixel equality,
 /// in this process and in a fresh child process, on E: and C:.
 fn suite_hibernation(app: &mut App, cfg: &Cfg) -> Value {
     let iters = if cfg.quick { 3 } else { 5 };
-    let disks = [("E", cfg.profile.join("snaps")), ("C", std::env::temp_dir().join("sarko-bench"))];
+    let mut disks = vec![("E", cfg.profile.join("snaps")), ("C", std::env::temp_dir().join("sarko-bench"))];
+    disks.truncate(if cfg.no_c { 1 } else { 2 });
     let disk_info: Vec<Value> = disks.iter().map(|(n, p)| json!({ "name": n, "path": p.display().to_string(), "fs": fs_name(p) })).collect();
     let mut pages: Vec<(String, String)> = FIXTURES.iter().map(|f| (f.trim_end_matches(".html").to_string(), fixture(f))).collect();
     pages.extend(cfg.sites.iter().take(cfg.hib_sites).cloned());
@@ -507,7 +513,9 @@ fn suite_hibernation(app: &mut App, cfg: &Cfg) -> Value {
             }
         }
     }
-    let _ = std::fs::remove_dir_all(&disks[1].1);
+    if let Some((_, c)) = disks.get(1) {
+        let _ = std::fs::remove_dir_all(c);
+    }
     app.dir = cfg.profile.clone();
     json!({ "iterations": iters, "disks": disk_info, "pages": rows })
 }
@@ -762,7 +770,7 @@ fn main() {
     let stamp = utc_stamp();
     let out_dir = bench_dir().join(&stamp);
     std::fs::create_dir_all(&out_dir).unwrap();
-    let cfg = Cfg { quick, hib_sites, profile: bench_dir().join("data"), sites };
+    let cfg = Cfg { quick, hib_sites, profile: bench_dir().join("data"), sites, no_c: args.iter().any(|a| a == "--no-c") };
     let (mut app, statics) = boot(&cfg.profile);
 
     let mut report = json!({ "meta": {
