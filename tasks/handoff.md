@@ -50,6 +50,17 @@ Running agents (worktree E:/Software/sarko-wt/<name>, branch <name>):
   panes-header regression).
 Next from the queue as slots free: Q2 embed-core, Q3 editing, Q4 observers (master-plan 5).
 
+Owner decision 2026-12-14 23:36: DROP QuickJS (SpiderMonkey only). bindings and linux-port were
+told to target SpiderMonkey only. Removal stream (queue it first when bindings + linux-port land):
+delete js_quickjs.rs, QuickJS parts of csrc/shim.c, SARKO_JS switch, GNU-toolchain build path,
+`--no-default-features` QuickJS build; check what still runs on QuickJS (web/worker.rs says
+workers are QuickJS contexts; root crate js.rs/e2e.rs tests and the legacy own-engine browser in
+src/ use QuickJS) and port to SpiderMonkey or delete; gates become SpiderMonkey-only.
+Preview: owner wants the local preview rebuilt continuously as work lands (VM build ->
+target/release when the window is closed; else stage in target-agents/lead-vm and say so).
+VM: two build slots, sccache (60G, shared), mold for ELF links; incremental release rebuild of
+blitz-arena ~7 s, first full release ~8 min, first fast-profile ~6.5 min.
+
 Open issues to remember:
 - Process-mode revive measured 330-480 ms vs 3-8 ms (live) / 50-100 ms (first frame) in
   tasks/process-model.md: investigate after current agents.
