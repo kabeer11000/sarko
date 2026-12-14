@@ -400,11 +400,20 @@ fn event_json(e: &DomEvent) -> String {
         | D::DoubleClick(ev) => {
             coords_json(&mut p, &ev.coords, (ev.element.x, ev.element.y));
             let detail = if matches!(e.data, D::DoubleClick(_)) { 2 } else { 1 };
+            // DOM pointerId = Blitz id + 1, so the mouse is 1 as in Chromium (platform.js maps back
+            // for setPointerCapture).
+            let kind = match ev.id.kind() {
+                blitz_traits::events::PointerKind::Mouse => "mouse",
+                blitz_traits::events::PointerKind::Pen => "pen",
+                _ => "touch",
+            };
             let _ = write!(
                 p,
-                r#""button":{},"buttons":{},"pointerId":1,"pointerType":"mouse","isPrimary":true,"detail":{detail},"#,
+                r#""button":{},"buttons":{},"pointerId":{},"pointerType":"{kind}","isPrimary":{},"detail":{detail},"#,
                 ev.button as i32,
-                ev.buttons.bits()
+                ev.buttons.bits(),
+                ev.id.as_i32() + 1,
+                ev.is_primary
             );
             mods_json(&mut p, ev.mods);
         }
@@ -947,6 +956,22 @@ pub fn selftest(app: &mut App) -> bool {
     app.tick_input();
     check("JS el.blur()", app.focused().is_none(), format!("{:?} {:?}", app.focused(), tag(app)));
 
+    // Pointer capture: after setPointerCapture on pointerdown, moves far outside the element
+    // still reach it, with gotpointercapture / lostpointercapture (dragging on panes.kabeers).
+    eval(app, "window.__cap = []; const ca = document.getElementById('act'); ca.addEventListener('pointerdown', (e) => { ca.setPointerCapture(e.pointerId); __cap.push('down:' + e.pointerId + ':' + ca.hasPointerCapture(e.pointerId)); }); ca.addEventListener('gotpointercapture', () => __cap.push('got')); ca.addEventListener('pointermove', () => __cap.push('move')); ca.addEventListener('lostpointercapture', () => __cap.push('lost'));");
+    let (ax, ay) = at(app, "act");
+    app.pointer_move(ax, ay, none);
+    app.pointer_down(ax, ay, 0, none);
+    app.tick_js();
+    std::thread::sleep(MOVE_JS_INTERVAL);
+    app.pointer_move(ax + 300.0, ay + 150.0, none);
+    app.tick_js();
+    app.pointer_up(ax + 300.0, ay + 150.0, 0, none);
+    app.tick_js();
+    app.pointer_move(ax + 310.0, ay + 150.0, none);
+    app.tick_js();
+    let cap = eval(app, "if (!(__cap.includes('down:1:true') && __cap.includes('got') && __cap.includes('move') && __cap.includes('lost'))) throw new Error(JSON.stringify(__cap))");
+    check("pointer capture retargets moves outside the element", cap, String::new());
     println!("interaction: {} failed", fails);
     fails == 0
 }

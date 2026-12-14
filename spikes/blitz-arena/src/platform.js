@@ -307,7 +307,17 @@
   Element.prototype.getAnimations = function () { return []; };
   Element.prototype.getClientRects = function () { return [this.getBoundingClientRect()]; };
   Element.prototype.scrollTo = Element.prototype.scroll = Element.prototype.scrollBy = function () {};
-  Element.prototype.setPointerCapture = Element.prototype.releasePointerCapture = function () {};
+  // Pointer capture (Pointer Events 3), native: Blitz retargets the pointer's events to the
+  // element and fires gotpointercapture / lostpointercapture (op pointerCapture).
+  const capture = (el, id, mode) => {
+    const r = N(OP.pointerCapture, el.__id, Number(id), mode);
+    if (r === -1) throw new DOMException("Failed to execute 'setPointerCapture': No active pointer with the given id is found.", 'NotFoundError');
+    if (r === -2) throw new DOMException("Failed to execute 'setPointerCapture': The element is not connected.", 'InvalidStateError');
+    return r === 1;
+  };
+  Element.prototype.setPointerCapture = function (id) { capture(this, id, 0); };
+  Element.prototype.releasePointerCapture = function (id) { capture(this, id, 1); };
+  Element.prototype.hasPointerCapture = function (id) { return capture(this, id, 2); };
   Element.prototype.checkVisibility = function () { return true; };
   Object.defineProperty(Element.prototype, 'outerHTML', {
     get() { const t = this.localName; const at = this.getAttributeNames().map((k) => ' ' + k + '="' + String(this.getAttribute(k)).replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '"').join(''); return '<' + t + at + '>' + this.innerHTML + '</' + t + '>'; },

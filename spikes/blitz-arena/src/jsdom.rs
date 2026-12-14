@@ -1388,6 +1388,25 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             r.js.timers.retain(|t| t.id != id);
             Ret::Undef
         }
+        64 => {
+            // pointerCapture (node, DOM pointerId, mode): 0 set, 1 release, 2 has. Blitz retargets
+            // captured pointer events and fires got/lostpointercapture itself.
+            // https://w3c.github.io/pointerevents/#dom-element-setpointercapture
+            // Result: 1 ok / true, 0 false, -1 no such active pointer (NotFoundError), -2 not
+            // connected (InvalidStateError).
+            let (Some(n), Some(pid)) = (node_ok(doc, 0), blitz_traits::events::BlitzPointerId::from_i32(arg(1).int() as i32 - 1)) else {
+                return Ret::Num(-1.0);
+            };
+            Ret::Num(match arg(2).int() {
+                0 if !doc.get_node(n).is_some_and(|x| x.flags.is_in_document()) => -2.0,
+                0 => doc.set_pointer_capture(n, pid) as i32 as f64,
+                1 => {
+                    doc.release_pointer_capture(pid, Some(n));
+                    1.0
+                }
+                _ => doc.has_pointer_capture(n, pid) as i32 as f64,
+            })
+        }
         63 => Ret::Str(
             // namespaceURI of an element ("" for other nodes; the binding maps "" to null).
             node_ok(doc, 0).and_then(|n| doc.get_node(n)?.element_data().map(|e| e.name.ns.to_string())).unwrap_or_default(),
