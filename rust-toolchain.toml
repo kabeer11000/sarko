@@ -1,0 +1,6 @@
+# MSVC host: SpiderMonkey (the default JS engine, prebuilt mozjs) is an MSVC library. Links without
+# ASLR via .cargo/config.toml. QuickJS-only GNU builds: cargo +1.99.1-x86_64-pc-windows-gnu ...
+# --no-default-features --features media-wip (tasks/js-engine.md).
+[toolchain]
+channel = "1.99.1-x86_64-pc-windows-msvc"
+profile = "minimal"

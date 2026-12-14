@@ -33,9 +33,24 @@ pub struct Response {
 
 pub type Done = (u64, u32, Result<Response, String>); // (tab, request, result)
 
+/// Streamed delivery (`Fetcher::start_streaming`): one `Head`, `Data` chunks as they arrive
+/// from the network, then one `End`.
+pub enum Part {
+    Head { url: String, status: u16, content_type: String },
+    Data(Vec<u8>),
+    End(Result<(), String>),
+}
+
+pub type Chunk = (u64, u32, Part); // (tab, request, part)
+
+/// Called for every body chunk read from the network: (final URL, status, content type, bytes).
+type Sink<'a> = Option<&'a mut dyn FnMut(&str, u16, &str, &[u8])>;
+
 pub struct Fetcher {
     tx: Sender<Done>,
     rx: Receiver<Done>,
+    parts_tx: Sender<Chunk>,
+    parts_rx: Receiver<Chunk>,
     /// Embedder hook (sarko-host): sees every request this Fetcher starts.
     interceptor: Option<Arc<dyn Interceptor>>,
 }
@@ -52,6 +67,9 @@ pub struct RequestInfo {
     pub initiator: Option<String>,
     /// Extra request headers; an interceptor may add or replace some.
     pub headers: Vec<(String, String)>,
+    /// Request body (POST from page fetch()); an interceptor that answers with
+    /// `Verdict::Respond` (the content process forwarding to its broker) needs it.
+    pub body: Option<Vec<u8>>,
 }
 
 pub enum Verdict {
@@ -231,20 +249,20 @@ pub fn fetch_from(url: &str, referrer: Option<&str>) -> Result<Response, String>
 /// navigation, with one its resource type is guessed from Accept and the URL.
 pub fn fetch_with(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(String, String)]) -> Result<Response, String> {
     let kind = if referer(headers).is_some() { guess_kind(url, headers) } else { "document" };
-    fetch_hooked(url, method, body, headers, kind, None)
+    fetch_hooked(url, method, body, headers, kind, None, None)
 }
 
 /// `fetch_with` for a known resource type (the sandbox broker forwards the content
 /// process's type).
 pub fn fetch_kind(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(String, String)], kind: &str) -> Result<Response, String> {
-    fetch_hooked(url, method, body, headers, kind, None)
+    fetch_hooked(url, method, body, headers, kind, None, None)
 }
 
 type Hook<'a> = Option<(&'a dyn Interceptor, &'a RequestInfo)>;
 
-fn fetch_hooked(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(String, String)], kind: &str, hook: Hook) -> Result<Response, String> {
+fn fetch_hooked(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(String, String)], kind: &str, hook: Hook, sink: Sink) -> Result<Response, String> {
     let t0 = std::time::Instant::now();
-    let res = fetch_inner(url, method, body, headers, kind, hook);
+    let res = fetch_inner(url, method, body, headers, kind, hook, sink);
     if let Some(log) = TRACE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         let ms = t0.elapsed().as_millis();
         let m = if method.eq_ignore_ascii_case("GET") { String::new() } else { format!("{method} ") };
@@ -260,7 +278,7 @@ fn referer(headers: &[(String, String)]) -> Option<&str> {
     headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("referer")).map(|(_, v)| v.as_str()).filter(|r| r.starts_with("http"))
 }
 
-fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(String, String)], kind: &str, hook: Hook) -> Result<Response, String> {
+fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(String, String)], kind: &str, hook: Hook, mut sink: Sink) -> Result<Response, String> {
     let ok = |body: Vec<u8>, ct: &str| Ok(Response { url: url.to_string(), status: 200, content_type: ct.into(), body });
     if url == "about:blank" {
         return ok(Vec::new(), "text/html");
@@ -364,9 +382,19 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
             }
         }
         let mut bytes = Vec::new();
-        (&mut resp).take(MAX_BODY + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-        if bytes.len() as u64 > MAX_BODY {
-            return Err(format!("response body over {} MB", MAX_BODY >> 20));
+        let mut chunk = vec![0u8; 64 << 10];
+        loop {
+            let n = resp.read(&mut chunk).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            if (bytes.len() + n) as u64 > MAX_BODY {
+                return Err(format!("response body over {} MB", MAX_BODY >> 20));
+            }
+            bytes.extend_from_slice(&chunk[..n]);
+            if let Some(s) = sink.as_mut() {
+                s(&url, status, &content_type, &chunk[..n]);
+            }
         }
         if status == 200 && req.cacheable() && !req.has("cache-control", "no-store") {
             cache::store(&url, resp.headers(), &content_type, &bytes);
@@ -636,6 +664,77 @@ fn request_headers() {
     assert!(!names(&r).iter().any(|s| s.starts_with("sec-ch-ua")));
 }
 
+/// Binary bodies arrive byte-exact, and a streaming request delivers chunks while the
+/// server is still sending (a local server holds the second half back until the first was seen).
+#[test]
+fn streaming_and_binary_bodies() {
+    use std::io::Write;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (release_tx, release_rx) = channel::<()>();
+    let first: Vec<u8> = (0..=255u8).collect(); // not UTF-8
+    let second = vec![0xffu8, 0, 0xfe];
+    let (f2, s2) = (first.clone(), second.clone());
+    std::thread::spawn(move || {
+        for (i, conn) in listener.incoming().take(2).enumerate() {
+            let mut c = conn.unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = std::io::Read::read(&mut c, &mut buf);
+            let head = format!("HTTP/1.1 200 OK\r\ncontent-type: application/octet-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", f2.len() + s2.len());
+            c.write_all(head.as_bytes()).unwrap();
+            c.write_all(&f2).unwrap();
+            c.flush().unwrap();
+            if i == 1 {
+                // Streaming case: wait until the client has seen the first chunk.
+                let _ = release_rx.recv_timeout(Duration::from_secs(10));
+            }
+            c.write_all(&s2).unwrap();
+        }
+    });
+    let url = format!("http://127.0.0.1:{port}/bin");
+    let all: Vec<u8> = first.iter().chain(&second).copied().collect();
+    let f = Fetcher::new();
+    f.start_kind(1, 1, url.clone(), "xhr");
+    let t0 = std::time::Instant::now();
+    let done = loop {
+        if let Some(d) = f.poll().pop() {
+            break d;
+        }
+        assert!(t0.elapsed() < Duration::from_secs(10), "no response");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!(done.2.expect("fetch").body, all);
+
+    f.start_streaming(1, 2, url, "GET".into(), None, Vec::new(), "xhr");
+    let (mut got, mut head, mut chunks_before_release) = (Vec::new(), false, 0);
+    loop {
+        for (_, req, part) in f.poll_parts() {
+            assert_eq!(req, 2);
+            match part {
+                Part::Head { status, content_type, .. } => {
+                    assert!(status == 200 && content_type == "application/octet-stream" && !head);
+                    head = true;
+                }
+                Part::Data(d) => {
+                    got.extend_from_slice(&d);
+                    if got.len() == first.len() {
+                        chunks_before_release += 1;
+                        let _ = release_tx.send(());
+                    }
+                }
+                Part::End(r) => {
+                    r.expect("stream end");
+                    assert!(head && chunks_before_release == 1);
+                    assert_eq!(got, all);
+                    return;
+                }
+            }
+        }
+        assert!(t0.elapsed() < Duration::from_secs(20), "stream stalled at {} bytes", got.len());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// Fetches the sites in SARKO_NET_PROBE (space-separated) and prints status, size, HTTP
 /// version and title: `SARKO_NET_PROBE="https://..." cargo test -p sarko net_probe -- --ignored --nocapture`.
 #[test]
@@ -661,7 +760,8 @@ fn net_probe() {
 impl Fetcher {
     pub fn new() -> Fetcher {
         let (tx, rx) = channel();
-        Fetcher { tx, rx, interceptor: None }
+        let (parts_tx, parts_rx) = channel();
+        Fetcher { tx, rx, parts_tx, parts_rx, interceptor: None }
     }
 
     /// Install (or remove) the embedder's request hook.
@@ -693,19 +793,43 @@ impl Fetcher {
 
     /// `start_with` for a known resource type (page fetch(): "xhr").
     pub fn start_kind_with(&self, tab: u64, req: u32, url: String, method: String, body: Option<Vec<u8>>, headers: Vec<(String, String)>, kind: &'static str) {
-        let tx = self.tx.clone();
+        self.spawn(tab, req, url, method, body, headers, kind, false)
+    }
+
+    /// `start_kind_with` whose result arrives through `poll_parts` while it is read (page
+    /// fetch() bodies as ReadableStreams, media segments) instead of through `poll`.
+    pub fn start_streaming(&self, tab: u64, req: u32, url: String, method: String, body: Option<Vec<u8>>, headers: Vec<(String, String)>, kind: &'static str) {
+        self.spawn(tab, req, url, method, body, headers, kind, true)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn spawn(&self, tab: u64, req: u32, url: String, method: String, body: Option<Vec<u8>>, headers: Vec<(String, String)>, kind: &'static str, stream: bool) {
+        let (tx, parts) = (self.tx.clone(), self.parts_tx.clone());
         let ic = self.interceptor.clone();
         // ponytail: one thread per request (they share the client's connection pool); a
         // bounded pool if pages issue hundreds.
         std::thread::spawn(move || {
+            let headed = std::cell::Cell::new(false);
+            let mut send_part = |url: &str, status: u16, ct: &str, data: &[u8]| {
+                if !headed.replace(true) {
+                    let _ = parts.send((tab, req, Part::Head { url: url.into(), status, content_type: ct.into() }));
+                }
+                if !data.is_empty() {
+                    let _ = parts.send((tab, req, Part::Data(data.to_vec())));
+                }
+            };
             let Some(ic) = ic else {
-                let _ = tx.send((tab, req, fetch_hooked(&url, &method, body, &headers, kind, None)));
+                let res = fetch_hooked(&url, &method, body, &headers, kind, None, if stream { Some(&mut send_part) } else { None });
+                finish(stream, &tx, &parts, (tab, req), res, &mut send_part, headed.get());
                 return;
             };
             let initiator = referer(&headers).map(String::from);
-            let mut info = RequestInfo { tab, req, url, method, kind, initiator, headers };
+            let mut info = RequestInfo { tab, req, url, method, kind, initiator, headers, body };
             let res = match ic.before(&mut info) {
-                Verdict::Allow => fetch_hooked(&info.url, &info.method, body, &info.headers, kind, Some((&*ic, &info))),
+                Verdict::Allow => {
+                    let body = info.body.take();
+                    fetch_hooked(&info.url, &info.method, body, &info.headers, kind, Some((&*ic, &info)), if stream { Some(&mut send_part) } else { None })
+                }
                 Verdict::Block(why) => Err(why),
                 Verdict::Respond(r) => r.map(|mut r| {
                     if r.url.is_empty() {
@@ -726,13 +850,34 @@ impl Fetcher {
                 }
             }
             ic.after(&info, &res);
-            let _ = tx.send((tab, req, res));
+            finish(stream, &tx, &parts, (tab, req), res, &mut send_part, headed.get());
         });
     }
 
     pub fn poll(&self) -> Vec<Done> {
         self.rx.try_iter().collect()
     }
+
+    /// Parts of streaming requests (`start_streaming`) that arrived since the last call.
+    pub fn poll_parts(&self) -> Vec<Chunk> {
+        self.parts_rx.try_iter().collect()
+    }
+}
+
+/// Deliver a finished request: whole through `poll`, or (streaming) the parts not sent yet
+/// and `End`. Responses not read from the network (file:, data:, cache hits, interceptor
+/// answers) stream as one chunk.
+fn finish(stream: bool, tx: &Sender<Done>, parts: &Sender<Chunk>, (tab, req): (u64, u32), res: Result<Response, String>, send_part: &mut dyn FnMut(&str, u16, &str, &[u8]), headed: bool) {
+    if !stream {
+        let _ = tx.send((tab, req, res));
+        return;
+    }
+    let end = res.map(|r| {
+        if !headed {
+            send_part(&r.url, r.status, &r.content_type, &r.body);
+        }
+    });
+    let _ = parts.send((tab, req, Part::End(end)));
 }
 
 /// Resource type of a page sub-resource, from Blitz's Accept header and the URL's extension.

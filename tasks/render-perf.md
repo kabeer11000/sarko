@@ -105,3 +105,16 @@ an older CPU. Related: tasks/gpu-render.md (Renderer), tasks/render-memory.md, t
 - `engine::App::scroll_by` clamps with the root element's height, which is the viewport height
   on pages with `html { height: 100% }` (Wikipedia: 800 px), so keyboard scrolling cannot move
   them; wheel scrolling (blitz's own scroll chain) works. Owner: input/engine stream.
+
+## Merge into master (2026-12-14)
+- Merged with the chrome stream (popups over content) and DPI scaling: renderer paints at the
+  document's scale; the CPU path repaints content whenever a chrome overlay shows or just closed
+  (retained pixels under a closed menu would be stale). Window title: the chrome's
+  title-on-change, with the frame stats appended under SARKO_FRAME_STATS=1.
+- bench --only render --quick --no-net (release, local HDD machine, median frame ms, new vs
+  SARKO_FX_FULLRES=1 SARKO_FX_CACHE=0 in the same binary): panes-header gpu 8.45 vs 38.8,
+  cpu 15.1 vs 47.9; glass gpu 40.0 vs 53.8, cpu 46.0 vs 66.6; article and cards unchanged
+  within noise.
+- Remaining: glass still spends ~30 ms in software filters on the GPU backend. Next: GPU
+  filters / layer compositor (cache rasterised layers for fixed, scrolled and animated
+  content) -- see backlog.

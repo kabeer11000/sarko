@@ -102,7 +102,12 @@ pub(crate) fn make_media_data(viewport: &Viewport, media_type: MediaType) -> Med
             ColorScheme::Dark => PrefersColorScheme::Dark,
         },
         prefers_contrast: PrefersContrast::NoPreference,
-        prefers_reduced_motion: PrefersReducedMotion::NoPreference,
+        // sarko patch: user setting instead of a constant.
+        prefers_reduced_motion: if crate::SARKO_REDUCED_MOTION.load(std::sync::atomic::Ordering::Relaxed) {
+            PrefersReducedMotion::Reduce
+        } else {
+            PrefersReducedMotion::NoPreference
+        },
         prefers_reduced_transparency: PrefersReducedTransparency::NoPreference,
         primary_pointer_capabilities: PointerCapabilities::default(),
         all_pointer_capabilities: PointerCapabilities::default(),

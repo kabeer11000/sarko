@@ -1,0 +1,305 @@
+//! One SpiderMonkey "world" per tab. SpiderMonkey keeps process-wide state (JS_Init state,
+//! the JIT pool bookkeeping, helper-thread state, the source-text cache, thread-locals); the
+//! prebuilt library cannot give each runtime its own. So every tab runs its own JS_Init inside
+//! its arena (all of that state then points into the tab), and the live statics + page-thread
+//! TLS words are swapped when another tab's JS runs (`enter`). A tab's world is saved into
+//! its arena at `freeze`, so it hibernates with the tab and is adopted wholesale on revive,
+//! after a fresh JS_Init of this process has redone the OS-level registrations (the JIT
+//! pool's unwind table). Process per tab means one world and no swapping; several tabs per
+//! process (the browser today) swap at each switch (49 KB copy, background tasks drained).
+//!
+//! Helper threads: SpiderMonkey hands every background task (GC sweeping/decommit, off-thread
+//! Ion compiles) to one worker we own, which runs it inside the live world's arena. Tasks are
+//! drained at the end of every engine entry, so none is in flight while a tab switches,
+//! navigates (arena reset) or hibernates.
+
+use super::{hooks, statics};
+use crate::arena;
+use mozjs::jsapi::JSContext;
+use std::collections::VecDeque;
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::{Condvar, Mutex, OnceLock};
+
+/// Arena user word holding the slot's `SmTab`.
+const WORD: usize = 4;
+const NONE: usize = usize::MAX;
+
+/// SpiderMonkey state of one tab, in its arena.
+pub struct SmTab {
+    pub cx: *mut JSContext,
+    pub pages: Box<hooks::Pages>,
+    /// The tab's world while it is not live (`statics::Layout::save` format).
+    world: Box<[u8]>,
+    /// JIT code pool reserved in this slot by the tab's JS_Init.
+    pool: usize,
+    /// The world was saved for hibernation: adopt it through the revive path.
+    frozen: bool,
+}
+
+struct Process {
+    layout: statics::Layout,
+    /// SpiderMonkey's statics before any JS_Init: the base of every new world.
+    pristine: Box<[u8]>,
+}
+
+static PROCESS: OnceLock<Process> = OnceLock::new();
+/// Slot whose world is live in the statics, or NONE.
+static CURRENT: AtomicUsize = AtomicUsize::new(NONE);
+
+unsafe extern "C" {
+    #[link_name = "?SetHelperThreadTaskCallback@JS@@YAXP6AXPEAVHelperThreadTask@1@@Z_K2@Z"]
+    fn set_helper_thread_task_callback(cb: unsafe extern "C" fn(*mut c_void), threads: usize, stack: usize);
+    #[link_name = "?RunHelperThreadTask@JS@@YAXPEAVHelperThreadTask@1@@Z"]
+    fn run_helper_thread_task(task: *mut c_void);
+}
+const ANCHOR: &str = "?SetHelperThreadTaskCallback@JS@@YAXP6AXPEAVHelperThreadTask@1@@Z_K2@Z";
+
+/// The slot's SpiderMonkey state, if it has any. The slot must be mapped.
+pub fn tab(slot: usize) -> Option<&'static mut SmTab> {
+    let w = *arena::user_word(slot, WORD);
+    // Safety: the word is only ever set to a live SmTab allocated in this arena.
+    (w != 0).then(|| unsafe { &mut *(w as *mut SmTab) })
+}
+
+fn mapped(slot: usize) -> bool {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn VirtualQuery(addr: usize, info: *mut [usize; 6], len: usize) -> usize;
+    }
+    let mut mi = [0usize; 6];
+    // Safety: VirtualQuery only reads the address-space layout.
+    let ok = unsafe { VirtualQuery(arena::BASE + slot * arena::SLOT_SIZE, &mut mi, 48) } != 0;
+    ok && mi[4] as u32 == 0x1000 // MEM_COMMIT: the header page is there
+}
+
+fn process() -> &'static Process {
+    PROCESS.get_or_init(|| {
+        arena::outside(|| {
+            let hooked = hooks::install();
+            assert!(hooked.iter().any(|h| h == "malloc") && hooked.iter().any(|h| h == "VirtualAlloc"), "SpiderMonkey hooks: {hooked:?}");
+            let anchor = set_helper_thread_task_callback as *const () as usize;
+            let layout = statics::layout((ANCHOR, anchor)).unwrap_or_else(|e| panic!("SpiderMonkey statics: {e}"));
+            let mut pristine = vec![0u8; layout.size()].into_boxed_slice();
+            layout.save(&mut pristine);
+            start_worker();
+            install_crash_reporter();
+            Process { layout, pristine }
+        })
+    })
+}
+
+/// Committed bytes of the slot's JIT code pool (diagnostics: a revived tab that runs its old
+/// Ion code commits no new pages).
+pub fn jit_code_bytes(slot: usize) -> usize {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn VirtualQuery(addr: usize, info: *mut [usize; 6], len: usize) -> usize;
+    }
+    let Some(t) = tab(slot).filter(|t| t.pool != 0) else { return 0 };
+    let (mut at, end, mut n) = (t.pool, t.pool + hooks::EXEC_SIZE, 0);
+    while at < end {
+        let mut mi = [0usize; 6];
+        // Safety: VirtualQuery only reads the address-space layout.
+        if unsafe { VirtualQuery(at, &mut mi, 48) } == 0 {
+            break;
+        }
+        let next = (mi[0] + mi[3]).min(end);
+        if mi[4] as u32 == 0x1000 && (mi[4] >> 32) as u32 & 0x01 == 0 {
+            n += next - at; // committed and accessible
+        }
+        at = next;
+    }
+    n
+}
+
+/// Bytes of SpiderMonkey statics swapped per world (diagnostics).
+pub fn world_bytes() -> usize {
+    process().layout.data_bytes()
+}
+
+/// Save the live world into its tab (if that tab is still mapped and not frozen).
+fn park() {
+    drain();
+    let cur = CURRENT.swap(NONE, SeqCst);
+    if cur != NONE && mapped(cur) {
+        if let Some(t) = tab(cur).filter(|t| !t.frozen) {
+            process().layout.save(&mut t.world);
+        }
+    }
+}
+
+/// Create the slot's world: JS_Init and a JSContext, inside the slot. Returns the context.
+pub fn create(slot: usize) -> *mut JSContext {
+    let pr = process();
+    park();
+    pr.layout.load(&pr.pristine);
+    CURRENT.store(slot, SeqCst);
+    arena::with_slot(slot, || {
+        let t = Box::new(SmTab {
+            cx: std::ptr::null_mut(),
+            pages: hooks::Pages::new_boxed(),
+            world: vec![0u8; pr.layout.size()].into_boxed_slice(),
+            pool: 0,
+            frozen: false,
+        });
+        *arena::user_word(slot, WORD) = Box::into_raw(t) as usize;
+        let t = tab(slot).unwrap();
+        // Safety: pristine statics (never initialised) are live; hooks are installed.
+        unsafe {
+            assert!(mozjs::jsapi::glue::JS_Init(), "JS_Init");
+            set_helper_thread_task_callback(dispatch, 1, 8 << 20);
+            let cx = mozjs::jsapi::JS_NewContext(33 << 20, std::ptr::null_mut());
+            assert!(!cx.is_null(), "JS_NewContext");
+            // Promise jobs: SpiderMonkey's own queue, drained by the backend (js::RunJobs).
+            // Must precede self-hosting init.
+            assert!(mozjs::jsapi::UseInternalJobQueues(cx), "UseInternalJobQueues");
+            let cache = mozjs::jsapi::__BindgenOpaqueArray::<u64, 2>::default();
+            assert!(mozjs::jsapi::InitSelfHostedCode(cx, cache, None), "InitSelfHostedCode");
+            t.cx = cx;
+        }
+        t.pool = hooks::LAST_POOL.load(SeqCst);
+        t.cx
+    })
+}
+
+/// Make the slot's world live. The slot must have one (`create`).
+pub fn enter(slot: usize) {
+    let t = tab(slot).expect("slot has no SpiderMonkey world");
+    if t.frozen {
+        revive(slot, t);
+    } else if CURRENT.load(SeqCst) != slot {
+        park();
+        process().layout.load(&t.world);
+        CURRENT.store(slot, SeqCst);
+    }
+}
+
+/// First use after a revive (any process): a fresh JS_Init on pristine statics re-registers
+/// the pool's unwind table (its first page is already in the slot), then the tab's own
+/// world is adopted.
+fn revive(slot: usize, t: &mut SmTab) {
+    let pr = process();
+    park();
+    pr.layout.load(&pr.pristine);
+    hooks::REVIVE_POOL.store(t.pool, SeqCst);
+    // Outside the arena: this JS_Init's own allocations are garbage once the world is adopted.
+    // ponytail: leaks a few KB of system heap per revive; JS_ShutDown is not usable on adopted state.
+    let ok = arena::outside(|| unsafe { mozjs::jsapi::glue::JS_Init() });
+    hooks::REVIVE_POOL.store(0, SeqCst);
+    assert!(ok, "JS_Init on revive");
+    pr.layout.load(&t.world);
+    t.frozen = false;
+    CURRENT.store(slot, SeqCst);
+}
+
+/// Quiesce before hibernation: no background task in flight, the world saved in the arena.
+pub fn freeze(slot: usize) {
+    enter(slot);
+    drain();
+    let t = tab(slot).unwrap();
+    process().layout.save(&mut t.world);
+    t.frozen = true;
+    CURRENT.store(NONE, SeqCst);
+}
+
+// ---------------------------------------------------------------------------------------
+// Helper worker
+
+struct Queue {
+    tasks: VecDeque<(usize, usize)>, // (task, slot)
+    inflight: usize,
+}
+
+static QUEUE: Mutex<Queue> = Mutex::new(Queue { tasks: VecDeque::new(), inflight: 0 });
+static WAKE: Condvar = Condvar::new();
+static IDLE: Condvar = Condvar::new();
+
+fn lock() -> std::sync::MutexGuard<'static, Queue> {
+    QUEUE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Called by SpiderMonkey (any thread) for each background task of the live world.
+unsafe extern "C" fn dispatch(task: *mut c_void) {
+    let slot = CURRENT.load(SeqCst);
+    arena::outside(|| {
+        let mut q = lock();
+        q.inflight += 1;
+        q.tasks.push_back((task as usize, slot));
+    });
+    WAKE.notify_one();
+}
+
+fn start_worker() {
+    let spawned = std::thread::Builder::new().name("sm-helper".into()).stack_size(8 << 20).spawn(|| {
+        loop {
+            let (task, slot) = {
+                let mut q = lock();
+                loop {
+                    if let Some(t) = q.tasks.pop_front() {
+                        break t;
+                    }
+                    q = WAKE.wait(q).unwrap_or_else(|e| e.into_inner());
+                }
+            };
+            // Safety: the task belongs to the live world, whose arena stays mapped until the
+            // page thread has drained (it never switches, resets or hibernates before that).
+            arena::with_slot(slot, || unsafe { run_helper_thread_task(task as *mut c_void) });
+            let mut q = lock();
+            q.inflight -= 1;
+            if q.inflight == 0 {
+                IDLE.notify_all();
+            }
+        }
+    });
+    spawned.expect("SpiderMonkey helper thread");
+}
+
+/// Wait until no background task is queued or running.
+pub fn drain() {
+    let mut q = lock();
+    while q.inflight != 0 {
+        q = IDLE.wait(q).unwrap_or_else(|e| e.into_inner());
+    }
+}
+
+unsafe extern "C" {
+    /// Set by MOZ_CRASH / MOZ_RELEASE_ASSERT before they trap.
+    static gMozCrashReason: *const std::ffi::c_char;
+}
+
+/// Print the trap code, address, MOZ_CRASH reason and a stack on an unhandled exception
+/// (a SpiderMonkey release assert is a breakpoint trap with no other output).
+fn install_crash_reporter() {
+    #[repr(C)]
+    struct Record {
+        code: u32,
+        flags: u32,
+        rec: usize,
+        addr: usize,
+        n: u32,
+        info: [usize; 15],
+    }
+    #[repr(C)]
+    struct Pointers {
+        rec: *const Record,
+        ctx: *const c_void,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn SetUnhandledExceptionFilter(f: unsafe extern "system" fn(*const Pointers) -> i32) -> usize;
+    }
+    unsafe extern "system" fn filter(p: *const Pointers) -> i32 {
+        arena::outside(|| {
+            // Safety: the OS passes valid exception pointers; the reason is a static string or null.
+            let r = unsafe { &*(*p).rec };
+            let reason = unsafe { gMozCrashReason };
+            let reason = if reason.is_null() { "-".into() } else { unsafe { std::ffi::CStr::from_ptr(reason) }.to_string_lossy() };
+            eprintln!("CRASH code {:#x} at {:#x}, info {:#x} {:#x}, MOZ_CRASH reason: {reason}, live world slot {}", r.code, r.addr, r.info[0], r.info[1], CURRENT.load(SeqCst) as isize);
+            eprintln!("{}", std::backtrace::Backtrace::force_capture());
+        });
+        1 // EXCEPTION_EXECUTE_HANDLER: terminate
+    }
+    // Safety: installs a process-wide filter that only reads and prints.
+    unsafe { SetUnhandledExceptionFilter(filter) };
+}

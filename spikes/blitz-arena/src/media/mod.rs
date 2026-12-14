@@ -245,7 +245,8 @@ fn controls_hit(w: f64, h: f64, x: f64, y: f64) -> f64 {
 
 /// Composite the frames (and controls) of the media elements of the document in arena `slot`,
 /// whose viewport origin is at (dx, dy) in the target. Runs after blitz-paint, outside arenas.
-pub fn paint(scene: &mut impl PaintScene, slot: usize, doc: &BaseDocument, dx: f64, dy: f64) {
+/// `scale` is device pixels per CSS pixel (render.rs); `dx`, `dy` are device pixels.
+pub fn paint(scene: &mut impl PaintScene, slot: usize, doc: &BaseDocument, dx: f64, dy: f64, scale: f64) {
     // (node, frame or poster, controls state)
     let mut items: Vec<(u64, Option<ImageData>, (bool, f64, f64))> = Vec::new();
     for e in PLAYERS.lock().unwrap().iter().filter(|e| e.slot == slot) {
@@ -266,9 +267,9 @@ pub fn paint(scene: &mut impl PaintScene, slot: usize, doc: &BaseDocument, dx: f
         let Some(node) = doc.get_node(id).filter(|n| n.flags.is_in_document()) else { continue };
         let Some(r) = doc.get_client_bounding_rect(id) else { continue };
         let l = node.final_layout();
-        let (x, y) = (dx + r.x + (l.border.left + l.padding.left) as f64, dy + r.y + (l.border.top + l.padding.top) as f64);
-        let w = l.content_box_width() as f64;
-        let h = l.content_box_height() as f64;
+        let (x, y) = (dx + scale * (r.x + (l.border.left + l.padding.left) as f64), dy + scale * (r.y + (l.border.top + l.padding.top) as f64));
+        let w = scale * l.content_box_width() as f64;
+        let h = scale * l.content_box_height() as f64;
         if w <= 0.0 || h <= 0.0 {
             continue;
         }

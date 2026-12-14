@@ -1628,6 +1628,25 @@ impl BaseDocument {
         self.pending_critical_resources.clear();
     }
 
+    /// sarko patch: the document's CSS animations and transitions, read by the embedder to
+    /// dispatch animation/transition events and answer getAnimations().
+    pub fn sarko_animations(&self) -> &DocumentAnimationSet {
+        &self.animations
+    }
+
+    /// sarko patch: whether a running CSS animation or transition needs another frame.
+    /// Unlike `is_animating`, a canvas alone does not count (sarko repaints canvases when
+    /// page JS draws) and neither do Blitz scroll animations (sarko owns viewport scroll).
+    pub fn sarko_needs_frames(&self) -> bool {
+        self.has_active_animations || self.subdoc_is_animating
+    }
+
+    /// sarko patch: re-evaluate media queries after the process-wide
+    /// `prefers-reduced-motion` setting (`blitz_dom::SARKO_REDUCED_MOTION`) changed.
+    pub fn sarko_refresh_media(&mut self) {
+        self.queue_device_changes(DeviceChanges::MEDIA_TYPE);
+    }
+
     pub fn load_resource(&mut self, res: ResourceLoadResponse) {
         self.pending_critical_resources.remove(&res.request_id);
 

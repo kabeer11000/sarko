@@ -1,0 +1,147 @@
+//! Web-standard platform ops for page JS (webstd stream, tasks/web-standards.md): CSSOM
+//! View geometry and computed style from Blitz's layout and Stylo, WHATWG URL parsing via
+//! the `url` crate, and crypto (random bytes, digests) via `ring`.
+//!
+//! Ops 52..=59 (names in src/prelude.js `OP`, the one table JS sees):
+//! 52 geometry, 53 computed style, 54 URL parse, 55 URL setter, 56 random bytes, 57 digest;
+//! 60 (requestAnimationFrame) and 58 (observers) are handled in jsdom.rs (JsState flags).
+//! Binary data crosses as Latin-1 strings (one char per byte), like forms.js bodies.
+
+pub mod wpt;
+
+use crate::engine::Root;
+use crate::js::{Arg, Ret};
+use blitz_dom::{BaseDocument, NodeId};
+use style::properties::{PropertyDeclarationId, PropertyId};
+
+fn root<'a>(p: *mut Root) -> &'a mut Root {
+    // SAFETY: p is the live root of the arena the calling page runs in (engine contract).
+    unsafe { &mut *p }
+}
+
+/// Style and layout must reflect DOM changes made by the script so far (a forced reflow);
+/// Blitz's resolve is incremental, so this is cheap when nothing changed.
+fn fresh(doc: &mut BaseDocument) {
+    doc.resolve_at_frame_time();
+}
+
+fn node(doc: &BaseDocument, a: &Arg) -> Option<NodeId> {
+    let n = a.num();
+    (n >= 0.0).then(|| if n == 0.0 { doc.root_node().id } else { NodeId::from_u64(n as u64) }).filter(|&id| doc.get_node(id).is_some())
+}
+
+pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
+    let none = Arg::None;
+    let arg = |i: usize| a.get(i).unwrap_or(&none);
+    match op {
+        52 => {
+            let r = root(p);
+            let doc: &mut BaseDocument = &mut r.doc;
+            fresh(doc);
+            let Some(id) = node(doc, arg(0)) else { return Ret::List(Vec::new()) };
+            let n = doc.get_node(id).unwrap();
+            let off = doc.offset_rect(id).map_or((0.0, 0.0, 0.0, 0.0), |b| (b.x, b.y, b.width, b.height));
+            let parent = n.offset_parent().map_or(-1.0, |x| x.id.as_u64() as f64);
+            let l = n.final_layout();
+            let sc = n.scroll_offset();
+            Ret::List(vec![
+                off.0, off.1, off.2, off.3, parent,
+                l.border.left as f64, l.border.top as f64, n.client_width() as f64, n.client_height() as f64,
+                n.scroll_width() as f64, n.scroll_height() as f64, sc.x, sc.y,
+                l.padding.left as f64, l.padding.top as f64, l.padding.right as f64, l.padding.bottom as f64,
+            ])
+        }
+        53 => {
+            let r = root(p);
+            let doc: &mut BaseDocument = &mut r.doc;
+            fresh(doc);
+            let Some(id) = node(doc, arg(0)) else { return Ret::Str(String::new()) };
+            let Some(style) = doc.get_node(id).unwrap().primary_styles() else { return Ret::Str(String::new()) };
+            let Ok(prop) = PropertyId::parse_enabled_for_all_content(arg(1).str().trim()) else { return Ret::Str(String::new()) };
+            Ret::Str(match prop.as_shorthand() {
+                Err(decl) => style.computed_value_to_string(decl),
+                // Shorthands: the common value of their longhands (margin: 0px), else the
+                // longhand values in order (margin: 1px 2px 1px 2px).
+                Ok(sh) => {
+                    let vals: Vec<String> = sh.longhands().map(|lh| style.computed_value_to_string(PropertyDeclarationId::Longhand(lh))).collect();
+                    if vals.windows(2).all(|w| w[0] == w[1]) { vals.into_iter().next().unwrap_or_default() } else { vals.join(" ") }
+                }
+            })
+        }
+        54 => {
+            // URL parse: href, protocol, username, password, host, hostname, port, pathname,
+            // search, hash, origin joined by U+001F; Null when invalid.
+            let base = match arg(1) {
+                Arg::None => None,
+                b => match url::Url::parse(b.str()) {
+                    Ok(u) => Some(u),
+                    Err(_) => return Ret::Null,
+                },
+            };
+            match url::Url::options().base_url(base.as_ref()).parse(arg(0).str()) {
+                Ok(u) => Ret::Str(parts(&u)),
+                Err(_) => Ret::Null,
+            }
+        }
+        55 => {
+            // URL setter (href, part, value): new parts, or Null when href is invalid.
+            let Ok(mut u) = url::Url::parse(arg(0).str()) else { return Ret::Null };
+            let v = arg(2).str();
+            use url::quirks;
+            let _ = match arg(1).str() {
+                "protocol" => quirks::set_protocol(&mut u, v),
+                "username" => quirks::set_username(&mut u, v),
+                "password" => quirks::set_password(&mut u, v),
+                "host" => quirks::set_host(&mut u, v),
+                "hostname" => quirks::set_hostname(&mut u, v),
+                "port" => quirks::set_port(&mut u, v),
+                "pathname" => {
+                    quirks::set_pathname(&mut u, v);
+                    Ok(())
+                }
+                "search" => {
+                    quirks::set_search(&mut u, v);
+                    Ok(())
+                }
+                "hash" => {
+                    quirks::set_hash(&mut u, v);
+                    Ok(())
+                }
+                _ => Err(()),
+            };
+            Ret::Str(parts(&u))
+        }
+        56 => {
+            use ring::rand::SecureRandom;
+            let n = arg(0).int().clamp(0, 65536) as usize;
+            let mut buf = vec![0u8; n];
+            if ring::rand::SystemRandom::new().fill(&mut buf).is_err() {
+                return Ret::Throw("OperationError: no system randomness".into());
+            }
+            Ret::Str(buf.iter().map(|&b| b as char).collect())
+        }
+        57 => {
+            use ring::digest;
+            let alg = match arg(0).str().to_ascii_uppercase().as_str() {
+                "SHA-1" => &digest::SHA1_FOR_LEGACY_USE_ONLY,
+                "SHA-256" => &digest::SHA256,
+                "SHA-384" => &digest::SHA384,
+                "SHA-512" => &digest::SHA512,
+                other => return Ret::Throw(format!("NotSupportedError: digest algorithm {other}")),
+            };
+            let data: Vec<u8> = arg(1).str().chars().map(|c| c as u32 as u8).collect();
+            Ret::Str(digest::digest(alg, &data).as_ref().iter().map(|&b| b as char).collect())
+        }
+        _ => Ret::Throw(format!("unknown native op {op}")),
+    }
+}
+
+fn parts(u: &url::Url) -> String {
+    use url::quirks as q;
+    [q::href(u), q::protocol(u), q::username(u), q::password(u), q::host(u), q::hostname(u), q::port(u), q::pathname(u), q::search(u), q::hash(u)]
+        .iter()
+        .map(|s| s.to_string())
+        .chain(std::iter::once(q::origin(u)))
+        .collect::<Vec<_>>()
+        .join("\u{1f}")
+}

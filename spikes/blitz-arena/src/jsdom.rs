@@ -60,7 +60,12 @@ pub struct JsState {
     timers: Vec<Timer>,
     next_timer: u32,
     pub scripts: Vec<Script>,
+    /// Run order (indices into `scripts`, which stays append-only because fetches refer to
+    /// script indices). document.write inserts written scripts after the running one.
+    order: Vec<usize>,
     next_script: usize,
+    /// While a parser script runs: where scripts it inserts (document.write) go in `order`.
+    write_at: Option<usize>,
     loaded: bool,
     pub nav: Option<String>,
     pub errors: u32,
@@ -77,6 +82,18 @@ pub struct JsState {
     /// Import map entries (specifier or "prefix/", absolute URL).
     import_map: Vec<(String, String)>,
     pub shadow: Shadow,
+    /// requestAnimationFrame callbacks are waiting for the next frame (op 51).
+    pub want_frame: bool,
+    /// Wall-clock ms of the last animation frame run in this tab.
+    last_frame: f64,
+    /// <link> elements (raw ids) that already got their load/error event.
+    link_events: HashSet<u64>,
+    /// IntersectionObserver / ResizeObserver targets exist (op 58).
+    pub want_observe: bool,
+    /// Observer callbacks changed the DOM: check the observers again next tick.
+    observe_again: bool,
+    /// Viewport scroll at the last observer check.
+    observed_scroll: f64,
 }
 
 impl JsState {
@@ -106,6 +123,7 @@ fn root<'a>(p: *mut Root) -> &'a mut Root {
 
 /// Register the Blitz engine as the process's JS host (idempotent).
 pub fn install_host() {
+    crate::select_js_engine();
     js::set_host(|h, op, args| native(h as *mut Root, op, args), log);
     js::set_module_host(js::ModuleHost {
         resolve: |h, base, spec| resolve(h as *mut Root, base, spec),
@@ -136,8 +154,14 @@ fn log(host: *mut c_void, level: i32, msg: &str) {
         root(host as *mut Root).js.errors += 1;
     }
     let tag = ["log", "warn", "error"][level.clamp(0, 2) as usize];
-    let msg: String = msg.chars().take(600).collect();
-    crate::arena::outside(|| eprintln!("[js {tag}] {msg}"));
+    // Chained errors put the root cause at the end: keep the head and the tail.
+    let n = msg.chars().count();
+    let msg: String = if n <= 1200 { msg.to_string() } else { format!("{} ... {}", msg.chars().take(300).collect::<String>(), msg.chars().skip(n - 900).collect::<String>()) };
+    let slot = crate::arena::current_slot();
+    crate::arena::outside(|| {
+        eprintln!("[js {tag}] {msg}");
+        crate::chrome::panel::log(slot, level, &msg); // browser console panel (src/chrome)
+    });
 }
 
 pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
@@ -155,12 +179,21 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         crate::web::capture(ctx); // web stream (src/web): native handle for web.js
         crate::forms::capture(ctx); // forms stream (src/forms): native handle for forms.js
         js::eval(ctx, include_str!("../../../src/prelude.js"), "sarko:prelude");
+        js::eval(ctx, include_str!("webstd/events.js"), "sarko:events"); // webstd: event model, messaging
         js::eval(ctx, include_str!("platform.js"), "sarko:platform");
+        js::eval(ctx, include_str!("webstd/dom.js"), "sarko:webstd"); // webstd: CSSOM, geometry, URL, encoding, crypto
         js::eval(ctx, include_str!("media.js"), "sarko:media");
+        js::eval(ctx, include_str!("anim/anim.js"), "sarko:anim"); // animations stream: events, WAAPI
         crate::web::install(ctx); // web stream (src/web): storage, canvas, sockets, workers
+        js::eval(ctx, include_str!("conform.js"), "sarko:conform"); // last boot script (tasks/js-engine.md)
         crate::forms::install(ctx); // forms stream (src/forms): forms, files, history, location
         // Embedding hook (src/embed/hooks.rs): IPC bridge + preload, before page scripts. No-op outside sarko-host.
         crate::embed::hooks::context_created(p, ctx);
+        // Debug hook: SARKO_PRELOAD_JS runs before page scripts (e.g. console/error hooks).
+        if let Some(code) = crate::arena::outside(|| std::env::var("SARKO_PRELOAD_JS").ok()) {
+            let code = code.clone();
+            js::eval(ctx, &code, "sarko:preload-env");
+        }
     }
     root(p).js.ctx()
 }
@@ -236,6 +269,7 @@ fn need_module(p: *mut Root, url: &str) {
     }
     r.js.mods.insert(url.to_string(), Module { src: None, deps: Vec::new(), state: 0 });
     r.js.scripts.push(Script { url: Some(url.to_string()), kind: Kind::Source, ..Default::default() });
+    r.js.order.push(r.js.scripts.len() - 1);
 }
 
 fn module_arrived(p: *mut Root, url: &str, code: Option<String>) {
@@ -385,6 +419,10 @@ pub fn collect_scripts(p: *mut Root) -> Vec<(usize, String)> {
     let sources: Vec<Script> = r.js.scripts.extract_if(.., |s| s.kind == Kind::Source).collect();
     r.js.scripts.extend(modules);
     r.js.scripts.extend(sources);
+    // Everything not yet ordered runs in list order after what is already queued.
+    let mut seen: HashSet<usize> = r.js.order.iter().copied().collect();
+    let rest: Vec<usize> = (0..r.js.scripts.len()).filter(|i| seen.insert(*i)).collect();
+    r.js.order.extend(rest);
     pending_script_urls(p)
 }
 
@@ -419,12 +457,20 @@ fn start_inserted_scripts(p: *mut Root, id: NodeId) {
             continue;
         }
         let Some(mut s) = script_for(p, sid) else { continue };
-        if s.kind == Kind::Classic && s.url.is_none() {
+        if let Some(at) = root(p).js.write_at {
+            // Written by a running parser script (document.write): run next, in order.
+            let r = root(p);
+            r.js.scripts.push(s);
+            r.js.order.insert(at, r.js.scripts.len() - 1);
+            r.js.write_at = Some(at + 1);
+        } else if s.kind == Kind::Classic && s.url.is_none() {
             let code = s.code.take().unwrap_or_default();
             let name = format!("{} (inline)", root(p).doc.url());
             run_classic(p, &code, &name, s.node);
         } else {
-            root(p).js.scripts.push(s);
+            let r = root(p);
+            r.js.scripts.push(s);
+            r.js.order.push(r.js.scripts.len() - 1);
         }
     }
 }
@@ -443,6 +489,28 @@ fn run_classic(p: *mut Root, code: &str, name: &str, node: u64) {
         log(p as *mut c_void, 1, &format!("(script above failed: {name})"));
     }
     js::call(ctx, "__sarko_current_script", -1.0, None);
+    root(p).js.dirty = true;
+}
+
+/// A sub-resource response was handed to Blitz: fire `load` / `error` on the <link>
+/// elements that requested `url` (CSS chunk loaders such as mini-css-extract wait for it).
+pub fn resource_done(p: *mut Root, url: &str, ok: bool) {
+    let r = root(p);
+    if !r.js.has_ctx() {
+        return;
+    }
+    let doc = &r.doc;
+    let Ok(links) = doc.query_selector_all("link[href]") else { return };
+    let mut hit = Vec::new();
+    for n in links {
+        let Some(href) = doc.get_node(n).and_then(|x| x.attr(local_name!("href"))) else { continue };
+        if doc.url().join(href).is_ok_and(|u| u.as_str() == url) && r.js.link_events.insert(n.as_u64()) {
+            hit.push(n.as_u64());
+        }
+    }
+    for n in hit {
+        script_event(p, n, ok);
+    }
     root(p).js.dirty = true;
 }
 
@@ -471,10 +539,10 @@ pub fn run_scripts(p: *mut Root) {
     run_imports(p);
     loop {
         let r = root(p);
-        if r.js.next_script >= r.js.scripts.len() {
+        if r.js.next_script >= r.js.order.len() {
             break;
         }
-        let i = r.js.next_script;
+        let i = r.js.order[r.js.next_script];
         let (kind, node) = (r.js.scripts[i].kind, r.js.scripts[i].node);
         match kind {
             Kind::Source => r.js.next_script += 1,
@@ -498,7 +566,9 @@ pub fn run_scripts(p: *mut Root) {
                 let external = r.js.scripts[i].url.is_some();
                 let name = r.js.scripts[i].url.clone().unwrap_or_else(|| format!("{} (inline #{i})", r.doc.url()));
                 r.js.next_script += 1;
+                r.js.write_at = Some(r.js.next_script);
                 run_classic(p, &code, &name, node);
+                root(p).js.write_at = None;
                 if external {
                     ensure_ctx(p);
                     script_event(p, node, !code.is_empty());
@@ -521,8 +591,10 @@ pub fn run_scripts(p: *mut Root) {
 /// Fire due timers. Returns true if any fired.
 pub fn run_timers(p: *mut Root, now: f64) -> bool {
     run_imports(p);
-    let due: Vec<u32> = root(p).js.timers.iter().filter(|t| t.due <= now).map(|t| t.id).collect();
-    for &id in &due {
+    // HTML runs timers in order of their due time, ties by creation order.
+    let mut due: Vec<(f64, u32)> = root(p).js.timers.iter().filter(|t| t.due <= now).map(|t| (t.due, t.id)).collect();
+    due.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    for &(_, id) in &due {
         let r = root(p);
         let Some(i) = r.js.timers.iter().position(|t| t.id == id) else { continue };
         match r.js.timers[i].interval {
@@ -544,6 +616,45 @@ pub fn run_timers(p: *mut Root, now: f64) -> bool {
     !due.is_empty()
 }
 
+/// Frame interval for requestAnimationFrame (60 Hz).
+pub const FRAME_MS: f64 = 1000.0 / 60.0;
+
+/// The rendering steps of the active tab, right before style, layout and paint: run
+/// requestAnimationFrame callbacks if a frame is due, then the intersection/resize
+/// observers if the DOM or the scroll position changed.
+pub fn run_frame(p: *mut Root, now: f64) {
+    let r = root(p);
+    if !r.js.has_ctx() {
+        return;
+    }
+    if r.js.want_frame && now - r.js.last_frame >= FRAME_MS - 1.0 {
+        r.js.last_frame = now;
+        r.js.want_frame = js::call(r.js.ctx(), "__sarko_raf", 0.0, None) != 0.0;
+        root(p).js.dirty = true;
+    }
+    let r = root(p);
+    if r.js.want_observe && (r.js.dirty || r.js.observe_again || r.scroll != r.js.observed_scroll) {
+        r.js.observed_scroll = r.scroll;
+        let was = std::mem::replace(&mut r.js.dirty, false);
+        r.js.want_observe = js::call(r.js.ctx(), "__sarko_observe", 0.0, None) != 0.0;
+        let r = root(p);
+        r.js.observe_again = r.js.dirty;
+        r.js.dirty |= was;
+    }
+}
+
+/// When this tab next needs JS work (wall-clock ms): the earliest timer, or the next frame
+/// if `frames` and requestAnimationFrame callbacks wait. None = nothing scheduled.
+pub fn next_due(p: *mut Root, frames: bool) -> Option<f64> {
+    let js = &root(p).js;
+    let t = js.timers.iter().map(|t| t.due).reduce(f64::min);
+    let f = (frames && js.want_frame).then(|| js.last_frame + FRAME_MS);
+    match (t, f) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
+}
+
 /// Dispatch a click to JS. Returns true if the page prevented the default action.
 pub fn click(p: *mut Root, node: NodeId) -> bool {
     let r = root(p);
@@ -556,18 +667,49 @@ pub fn click(p: *mut Root, node: NodeId) -> bool {
     prevented
 }
 
-/// Deliver a fetch() response to JS.
-pub fn fetch_done(p: *mut Root, id: u32, status: u16, content_type: &str, body: &str) {
+/// A fetch()/XHR response head arrived (status 200.., content type, final URL); the body
+/// follows as `fetch_chunk`s and `fetch_end`.
+pub fn fetch_head(p: *mut Root, id: u32, status: u16, content_type: &str, url: &str) {
+    let r = root(p);
+    if crate::arena::outside(|| std::env::var_os("SARKO_LOG_FETCH").is_some()) {
+        let line = format!("[fetch head] {status} {content_type} {url}");
+        crate::arena::outside(|| eprintln!("{line}"));
+    }
+    if r.js.has_ctx() {
+        js::call(r.js.ctx(), "__sarko_fetch_head", id as f64, Some(&format!("{status}
+{content_type}
+{url}")));
+        root(p).js.dirty = true;
+    }
+}
+
+/// Body bytes of a fetch()/XHR response, handed to JS as an ArrayBuffer.
+pub fn fetch_chunk(p: *mut Root, id: u32, bytes: &[u8]) {
+    let r = root(p);
+    if crate::arena::outside(|| std::env::var_os("SARKO_LOG_FETCH").is_some()) {
+        crate::arena::outside(|| {
+            // Small chunks in hex: protocol errors (e.g. YouTube UMP) are short.
+            let hex: String = if bytes.len() <= 64 { bytes.iter().map(|b| format!("{b:02x}")).collect() } else { String::new() };
+            eprintln!("[fetch chunk] {id} {} bytes {hex}", bytes.len())
+        });
+    }
+    if r.js.has_ctx() {
+        js::call_bytes(r.js.ctx(), "__sarko_fetch_chunk", id as f64, bytes);
+        root(p).js.dirty = true;
+    }
+}
+
+/// The fetch()/XHR request ended: `error` is None after a complete body.
+pub fn fetch_end(p: *mut Root, id: u32, error: Option<&str>) {
     let r = root(p);
     if crate::arena::outside(|| std::env::var_os("SARKO_LOG_FETCH").is_some()) {
         let url = r.js.fetches.iter().find(|f| f.id == id).map(|f| f.url.clone()).unwrap_or_default();
-        let line = format!("[fetch done] {status} {} bytes {url}", body.len());
+        let line = format!("[fetch end] {} {url}", error.unwrap_or("ok"));
         crate::arena::outside(|| eprintln!("{line}"));
     }
     r.js.fetches.retain(|f| f.id != id);
     if r.js.has_ctx() {
-        let payload = format!("{status}\n{content_type}\n{body}");
-        js::call(r.js.ctx(), "__sarko_fetch_done", id as f64, Some(&payload));
+        js::call(r.js.ctx(), "__sarko_fetch_end", id as f64, error);
         root(p).js.dirty = true;
     }
 }
@@ -586,6 +728,7 @@ pub fn on_freeze(p: *mut Root) {
     let r = root(p);
     if r.js.has_ctx() {
         js::call(r.js.ctx(), "__sarko_lifecycle", 0.0, Some("freeze"));
+        js::freeze(r.js.ctx());
     }
 }
 
@@ -1013,6 +1156,9 @@ fn is_template(doc: &BaseDocument, n: NodeId) -> bool {
     doc.get_node(n).and_then(|n| n.element_data()).is_some_and(|e| e.name.local == local_name!("template"))
 }
 
+/// Native op dispatcher (op table: CLAUDE.md "Shared registries"). A duplicate op number is a
+/// compile error, not a silently shadowed arm.
+#[deny(unreachable_patterns)]
 pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     let r = root(p);
     let none = Arg::None;
@@ -1204,6 +1350,16 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             r.js.timers.retain(|t| t.id != id);
             Ret::Undef
         }
+        60 => {
+            r.js.want_frame = true;
+            Ret::Undef
+        }
+        58 => {
+            r.js.want_observe = true;
+            r.js.dirty = true;
+            Ret::Undef
+        }
+        52..=59 => crate::webstd::native(p, op, a),
         21 => Ret::Num(match node_ok(doc, 0).map(|n| &doc.get_node(n).unwrap().data) {
             Some(NodeData::Document(_)) => 9.0,
             Some(NodeData::Element(_)) | Some(NodeData::AnonymousBlock(_)) => 1.0,
@@ -1283,8 +1439,9 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         32 => {
             let vp = doc.viewport();
             Ret::Num(match arg(0).int() {
-                0 => vp.window_size.0 as f64,
-                1 => vp.window_size.1 as f64,
+                // CSS pixels: window_size is device pixels.
+                0 => vp.window_size.0 as f64 / vp.scale_f64(),
+                1 => vp.window_size.1 as f64 / vp.scale_f64(),
                 _ => r.scroll,
             })
         }
@@ -1294,6 +1451,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 .unwrap_or_default(),
         ),
         35 => {
+            doc.resolve_at_frame_time(); // forced layout: the rect must reflect DOM changes so far
             let rect = node_ok(doc, 0).and_then(|n| doc.get_client_bounding_rect(n));
             Ret::List(match rect {
                 Some(b) => vec![b.x, b.y, b.width, b.height],
@@ -1313,6 +1471,12 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             let headers = arg(3).str().lines().filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_string(), v.trim().to_string())).filter(|(k, _)| !k.is_empty()).collect();
             r.js.fetches.push(JsFetch { id, url, method: arg(1).string(), body, headers, issued: false });
             Ret::Num(id as f64)
+        }
+        51 => {
+            // UTF-8 decode of a binary string (one char per byte): TextDecoder and
+            // Response.text() without a per-character JS loop.
+            let bytes: Vec<u8> = arg(0).str().chars().map(|c| c as u32 as u8).collect();
+            Ret::Str(String::from_utf8_lossy(&bytes).into_owned())
         }
         41 => {
             // Custom-element candidates (tag contains '-') in the subtree of arg0, tree order,
