@@ -1,7 +1,8 @@
-//! sarko benchmark suite: hibernation, memory, load/render, JS speed, idle CPU, first load.
+//! sarko benchmark suite: hibernation, memory, load/render, JS speed, DOM bindings, idle CPU,
+//! first load.
 //!
 //!   cargo build -p blitz-arena --release --bin bench
-//!   target/release/bench [--quick] [--edge|--no-edge] [--no-net] [--only hib,mem,load,js,first,render]
+//!   target/release/bench [--quick] [--edge|--no-edge] [--no-net] [--only hib,mem,load,js,dom,first,render]
 //!                        [--sites example,wikipedia] (real sites by name from sites.txt)
 //!   target/release/bench --compare <old.json> [<new.json>]   (default new: latest report)
 //!
@@ -16,6 +17,8 @@ mod render;
 mod memory;
 #[path = "bench_parts/load.rs"]
 mod load;
+#[path = "bench_parts/dom.rs"]
+mod dom;
 use load::suite_load;
 use memory::{child_mem, suite_memory};
 
@@ -512,12 +515,22 @@ fn suite_hibernation(app: &mut App, cfg: &Cfg) -> Value {
 /// Suite 4: Octane subset (richards, deltablue, raytrace, navier-stokes) in a sarko tab.
 fn suite_js(app: &mut App) -> Value {
     eprintln!("bench: js (octane subset)");
+    let (res, errors, wall) = run_json_page(app, &fixture("js/jsbench.html"), Duration::from_secs(240));
+    if res.is_null() {
+        return json!({ "error": "no result (timeout or script failure)", "js_errors": errors, "wall_ms": r2(wall) });
+    }
+    json!({ "engine": blitz_arena::js::engine_name(), "total": res["total"], "results": res["results"], "errors": res["errors"], "js_errors": errors, "wall_ms": r2(wall) })
+}
+
+/// Load `url` in a fresh tab and wait (up to `cap`) for the JSON object the page writes into
+/// #out. Returns (that JSON or null, console errors, wall ms); closes the tab.
+fn run_json_page(app: &mut App, url: &str, cap: Duration) -> (Value, u32, f64) {
     let t0 = Instant::now();
-    app.new_tab(&fixture("js/jsbench.html"));
+    app.new_tab(url);
     app.active = 0;
     let mut last_poll = Instant::now();
     let mut res = Value::Null;
-    while t0.elapsed() < Duration::from_secs(240) {
+    while t0.elapsed() < cap {
         app.pump_network();
         app.tick_js();
         if last_poll.elapsed() > Duration::from_millis(100) {
@@ -535,10 +548,7 @@ fn suite_js(app: &mut App) -> Value {
     }
     let errors = app.tabs[0].root().map_or(0, |r| r.js.errors);
     close_all(app);
-    if res.is_null() {
-        return json!({ "error": "no result (timeout or script failure)", "js_errors": errors, "wall_ms": r2(ms(t0)) });
-    }
-    json!({ "engine": blitz_arena::js::engine_name(), "total": res["total"], "results": res["results"], "errors": res["errors"], "js_errors": errors, "wall_ms": r2(ms(t0)) })
+    (res, errors, ms(t0))
 }
 
 // ------------------------------------------------------------------------------ report
@@ -643,6 +653,9 @@ fn markdown(r: &Value) -> String {
             }
             let _ = writeln!(s, "| **geomean** | **{}** |\n\nself-check errors: {}, console errors: {}, wall {} ms\n", f(&j["total"]), j["errors"], f(&j["js_errors"]), f(&j["wall_ms"]));
         }
+    }
+    if r["dom"].is_object() {
+        dom::markdown(&mut s, &r["dom"]);
     }
     if r["first"].is_object() {
         firstload::markdown(&mut s, &r["first"]);
@@ -769,6 +782,9 @@ fn main() {
     }
     if want("js") {
         report["js"] = suite_js(&mut app);
+    }
+    if want("dom") {
+        report["dom"] = dom::suite(&mut app);
     }
     // Opt-in (not part of the default run): `--only render`.
     if only.iter().any(|o| o == "render") {

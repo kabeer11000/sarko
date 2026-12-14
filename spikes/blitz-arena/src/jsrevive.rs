@@ -80,7 +80,8 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
         app.ensure_live();
         let (a, c) = (app.tabs[1].arena(), ctx(app, 1));
         let react = match (a, c) {
-            (Some(a), Some(c)) => a.enter(|| js::eval(c, "globalThis.__alive = (typeof React === 'object' || document.querySelectorAll('*').length > 0) ? 1 : 0;", "jsrevive")),
+            // DOM natives after revive (with SARKO_BINDINGS=gen: the generated bindings, src/bindings).
+            (Some(a), Some(c)) => a.enter(|| js::eval(c, "globalThis.__alive = (typeof React === 'object' || document.querySelectorAll('*').length > 0) ? 1 : 0;\n{ const h = document.documentElement;\n  if (h.parentNode !== document || h.firstChild.parentNode !== h || h.nodeName !== 'HTML' || h.nodeType !== 1 || h.getAttribute('lang') === undefined) throw new Error('DOM after revive'); }", "jsrevive")),
             _ => false,
         };
         let heap = match (app.tabs[1].arena(), ctx(app, 1)) {

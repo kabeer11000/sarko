@@ -5,6 +5,7 @@
 //!
 //! Host pointer handed to QuickJS = `*mut Root` (the tab's root object in its arena).
 
+use crate::bindings::{dom::Dom, ElementImpl as _, NodeImpl as _};
 use crate::engine::Root;
 use crate::js::{self, Arg, Ret};
 use blitz_dom::{local_name, ns, BaseDocument, LocalName, NodeData, NodeId, QualName};
@@ -128,6 +129,7 @@ fn root<'a>(p: *mut Root) -> &'a mut Root {
 /// Register the Blitz engine as the process's JS host (idempotent).
 pub fn install_host() {
     crate::select_js_engine();
+    crate::bindings::register(); // bindings stream: generated natives (src/bindings)
     js::set_host(|h, op, args| native(h as *mut Root, op, args), log);
     js::set_module_host(js::ModuleHost {
         resolve: |h, base, spec| resolve(h as *mut Root, base, spec),
@@ -186,6 +188,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         crate::frames::capture(ctx); // iframes (src/frames): native handle for frames.js
         js::eval(ctx, "globalThis.__sarko_dnd_native = globalThis.__n;", "sarko:dnd-boot"); // dnd: handle for webstd/dnd.js
         js::eval(ctx, boot_js!("../../../src/prelude.js"), "sarko:prelude");
+        crate::bindings::install(ctx, 1); // bindings stream: SARKO_BINDINGS=gen
         js::eval(ctx, boot_js!("webstd/events.js"), "sarko:events"); // webstd: event model, messaging
         js::eval(ctx, boot_js!("webstd/streams.js"), "sarko:streams"); // WHATWG Streams (tasks/streams.md)
         js::eval(ctx, boot_js!("webstd/streams-bytes.js"), "sarko:streams-bytes");
@@ -194,6 +197,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, boot_js!("webstd/headers.js"), "sarko:headers"); // Fetch Headers (tasks/conformance.md)
         js::eval(ctx, boot_js!("webstd/fetch.js"), "sarko:fetch"); // Fetch: Request, Response, fetch(), XHR
         js::eval(ctx, boot_js!("platform.js"), "sarko:platform");
+        crate::bindings::install(ctx, 2); // bindings stream: accessors platform.js redefines
         js::eval(ctx, boot_js!("webstd/encoding.js"), "sarko:encoding"); // webstd: TextEncoder/Decoder (also in workers)
         js::eval(ctx, boot_js!("webstd/dom.js"), "sarko:webstd"); // webstd: CSSOM, geometry, URL, crypto
         js::eval(ctx, boot_js!("media.js"), "sarko:media");
@@ -803,16 +807,16 @@ fn list(ids: impl IntoIterator<Item = NodeId>) -> Ret {
 /// element is in the HTML namespace (HTML document); SVG and MathML names keep their case
 /// (`viewBox`, `preserveAspectRatio`).
 /// https://dom.spec.whatwg.org/#dom-element-setattribute (step 2)
-fn attr_name(doc: &BaseDocument, n: NodeId, name: &str) -> QualName {
+pub(crate) fn attr_name(doc: &BaseDocument, n: NodeId, name: &str) -> QualName {
     QualName::new(None, ns!(), attr_local(doc, n, name))
 }
 
-fn attr_local(doc: &BaseDocument, n: NodeId, name: &str) -> LocalName {
+pub(crate) fn attr_local(doc: &BaseDocument, n: NodeId, name: &str) -> LocalName {
     let html = doc.get_node(n).and_then(|x| x.element_data()).is_none_or(|e| e.name.ns == ns!(html));
     LocalName::from(if html { name.to_ascii_lowercase() } else { name.to_string() })
 }
 
-fn is_element(doc: &BaseDocument, id: NodeId) -> bool {
+pub(crate) fn is_element(doc: &BaseDocument, id: NodeId) -> bool {
     doc.get_node(id).is_some_and(|n| n.element_data().is_some())
 }
 
@@ -850,7 +854,7 @@ impl Shadow {
     fn active(&self) -> bool {
         !self.roots.is_empty()
     }
-    fn parent(&self, doc: &BaseDocument, n: NodeId) -> Option<NodeId> {
+    pub(crate) fn parent(&self, doc: &BaseDocument, n: NodeId) -> Option<NodeId> {
         if let Some(&p) = self.lparent.get(&n.as_u64()) {
             return Some(nid(p));
         }
@@ -859,7 +863,7 @@ impl Shadow {
         }
         doc.get_node(n)?.parent
     }
-    fn list(&self, n: NodeId) -> Option<&Vec<u64>> {
+    pub(crate) fn list(&self, n: NodeId) -> Option<&Vec<u64>> {
         self.light.get(&n.as_u64()).or_else(|| self.fallback.get(&n.as_u64()))
     }
     fn children(&self, doc: &BaseDocument, n: NodeId) -> Vec<NodeId> {
@@ -1199,6 +1203,22 @@ fn fix_template_clones(doc: &mut BaseDocument, orig: NodeId, copy: NodeId) {
     }
 }
 
+/// Element.setAttribute on element `n` (src/bindings/dom.rs): set, mark the page dirty, and
+/// redistribute a shadow host's slots when `slot`/`name` changed.
+pub(crate) fn set_attr(r: &mut Root, n: NodeId, name: &str, value: &str) {
+    let doc: &mut BaseDocument = &mut r.doc;
+    let sh = &mut r.js.shadow;
+    let qn = attr_name(doc, n, name);
+    doc.mutate().set_attribute(n, qn, value);
+    r.js.dirty = true;
+    if sh.active() && (name.eq_ignore_ascii_case("slot") || name.eq_ignore_ascii_case("name")) {
+        let h = sh.lparent.get(&n.as_u64()).copied().filter(|h| sh.roots.contains_key(h)).or_else(|| sh.host_of_tree(doc, n));
+        if let Some(h) = h {
+            sh.distribute(doc, h);
+        }
+    }
+}
+
 fn is_template(doc: &BaseDocument, n: NodeId) -> bool {
     doc.get_node(n).and_then(|n| n.element_data()).is_some_and(|e| e.name.local == local_name!("template"))
 }
@@ -1214,6 +1234,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     let sh = &mut r.js.shadow;
     DOC_ID.with(|d| d.set(doc.root_node().id.as_u64()));
     let node_ok = |doc: &BaseDocument, i: usize| id_of(arg(i)).filter(|&n| doc.get_node(n).is_some());
+    let jid = |i: usize| if let Arg::Num(n) = arg(i) { *n } else { -1.0 };
     match op {
         1 => {
             let level = arg(0).int().clamp(0, 2) as i32;
@@ -1241,31 +1262,14 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         4 => Ret::Str(
             node_ok(doc, 0).and_then(|n| doc.get_node(n)?.element_data().map(|e| e.name.local.to_string())).unwrap_or_default(),
         ),
-        5 => match node_ok(doc, 0).and_then(|n| doc.get_node(n)?.attr(attr_local(doc, n, arg(1).str())).map(str::to_string)) {
-            Some(v) => Ret::Str(v),
-            None => Ret::Null,
-        },
+        // Node/Element members with generated bindings: one implementation (src/bindings/dom.rs).
+        5 => Dom::new(r).get_attribute(jid(0), arg(1).str()).map_or(Ret::Null, Ret::Str),
         6 => {
-            if let Some(n) = node_ok(doc, 0).filter(|&n| is_element(doc, n)) {
-                let qn = attr_name(doc, n, arg(1).str());
-                doc.mutate().set_attribute(n, qn, &arg(2).string());
-                r.js.dirty = true;
-                let name = arg(1).str();
-                if sh.active() && (name.eq_ignore_ascii_case("slot") || name.eq_ignore_ascii_case("name")) {
-                    let h = sh.lparent.get(&n.as_u64()).copied().filter(|h| sh.roots.contains_key(h)).or_else(|| sh.host_of_tree(doc, n));
-                    if let Some(h) = h {
-                        sh.distribute(doc, h);
-                    }
-                }
-            }
+            Dom::new(r).set_attribute(jid(0), arg(1).str(), &arg(2).string());
             Ret::Undef
         }
         7 => {
-            if let Some(n) = node_ok(doc, 0).filter(|&n| is_element(doc, n)) {
-                let qn = attr_name(doc, n, arg(1).str());
-                doc.mutate().clear_attribute(n, qn);
-                r.js.dirty = true;
-            }
+            Dom::new(r).remove_attribute(jid(0), arg(1).str());
             Ret::Undef
         }
         8 => Ret::Str(match node_ok(doc, 0) {
@@ -1332,15 +1336,12 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             }
             Ret::Undef
         }
-        11 => num(node_ok(doc, 0).and_then(|n| sh.parent(doc, n))),
+        11 => Dom::new(r).parent_node(jid(0)).map_or(Ret::Num(-1.0), Ret::Num),
         12 => match node_ok(doc, 0) {
             Some(n) => list(sh.children(doc, n).into_iter().filter(|&c| is_element(doc, c))),
             None => Ret::List(Vec::new()),
         },
-        13 => match node_ok(doc, 0) {
-            Some(n) => list(sh.children(doc, n)),
-            None => Ret::List(Vec::new()),
-        },
+        13 => Ret::List(Dom::new(r).child_nodes(jid(0))),
         14 => {
             let tag = arg(0).str().to_ascii_lowercase();
             let tag = if tag == "#fragment" { "sarko-fragment".to_string() } else { tag };
@@ -1466,13 +1467,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             Ret::Undef
         }
         52..=59 => crate::webstd::native(p, op, a),
-        21 => Ret::Num(match node_ok(doc, 0).map(|n| &doc.get_node(n).unwrap().data) {
-            Some(NodeData::Document(_)) => 9.0,
-            Some(NodeData::Element(_)) | Some(NodeData::AnonymousBlock(_)) => 1.0,
-            Some(NodeData::Text(_)) => 3.0,
-            Some(NodeData::Comment { .. }) => 8.0,
-            _ => 0.0,
-        }),
+        21 => Ret::Num(Dom::new(r).node_type(jid(0)) as f64),
         22 => {
             let id = match arg(0).int() {
                 1 => doc.query_selector("body").ok().flatten(),
@@ -1649,19 +1644,14 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         }
         48 => {
             // Logical tree navigation: 0 next sibling, 1 previous sibling, 2 first child, 3 last child.
-            let Some(n) = node_ok(doc, 0) else { return Ret::Num(-1.0) };
-            let w = arg(1).int();
-            let res = if w >= 2 {
-                let kids = sh.children(doc, n);
-                if w == 2 { kids.first().copied() } else { kids.last().copied() }
-            } else {
-                sh.parent(doc, n).and_then(|par| {
-                    let kids = sh.children(doc, par);
-                    let i = kids.iter().position(|&c| c == n)?;
-                    if w == 0 { kids.get(i + 1).copied() } else { i.checked_sub(1).map(|j| kids[j]) }
-                })
+            let mut d = Dom::new(r);
+            let res = match arg(1).int() {
+                0 => d.next_sibling(jid(0)),
+                1 => d.previous_sibling(jid(0)),
+                2 => d.first_child(jid(0)),
+                _ => d.last_child(jid(0)),
             };
-            num(res)
+            res.map_or(Ret::Num(-1.0), Ret::Num)
         }
         49 => {
             // Composed event path: native ancestors (the native tree is the composed tree).
