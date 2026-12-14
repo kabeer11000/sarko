@@ -37,10 +37,12 @@ Gates on master: jstest 44/44 both engines, selftest identical, media 16/16, ani
 chrome 27/27, forms 43/43, iframes 7/7, interaction ok, jsrevive pass, --process pass
 (SARKO_PROCESS=1; its scratch goes to C: LocalLow -- avoid/redirect), cargo test 40 pass.
 
+Merged ~23:55: dnd (30/30 --dnd, WPT html/editing/dnd 417/420; ops 800-819; OLE drop target
+never tested with a real Explorer drag). Full curated WPT on master 913b41b: 7997/8360.
 Running agents (worktree E:/Software/sarko-wt/<name>, branch <name>):
+- embed-core (Q2): embedding API E1/E2 (src/api, policy hooks, sarko-host text input).
 - wpt-infra: import many WPT dirs, per-dir report/JSON, sharding, wptserve if time.
 - bindings: WebIDL generator + pilot (Node/Element) behind SARKO_BINDINGS=gen, bench --only dom.
-- dnd: HTML drag and drop + OLE file drop, --selftest --dnd.
 - linux-port: Phase 0 (arena on mmap, QuickJS, cargo test -p sarko on Linux).
 - sm-revive (Q1): mdn cross-process revive crash (SpiderMonkey/ICU global).
 - snapshot-cold: cold-cache revive measurement (per-file eviction, E: only; SSD on VM), then
