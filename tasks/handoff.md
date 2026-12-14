@@ -1,5 +1,68 @@
 # Lead handoff (resume point)
 
+## 2026-12-14 ~23:20 (+05:00) -- lead, VM + parallel agents (supersedes everything below)
+Read first: tasks/master-plan.md (rewritten today: milestones, embedding track, agent queue
+Q1-Q12, build capacity), tasks/embedding-api-plan.md, tasks/agents-vm.md (agent brief).
+
+Owner rules added today (also in memory):
+- Never terminate the build VM without asking; ask by email (kabeer@procheck.pk and
+  kabeer11000@gmail.com, Gmail tool) and in chat. Reminder timer fires at ~$1.80 spend
+  (~21:04 UTC). No auto-terminate timers.
+- Never use the C: drive (tests, snapshots, data, builds). SSD numbers come from the VM NVMe.
+- Delete unused worktrees and target dirs as soon as their work is merged.
+- Preview runs on SpiderMonkey (SARKO_JS unset); swap only when the user's window is closed
+  or with their OK (copy exe with retries, then map, then cmp).
+- Plan updates and agent dispatch come from tasks/master-plan.md; keep this file current.
+
+Build VM (on-demand, $0.475/hr, launched 2026-12-14 17:16:57 UTC): i-0e90a564d9a3c983d,
+ssh alias `sarko-linux` (ubuntu@34.228.191.29), source ~/sarko, builds /mnt/nvme/sarko.
+- `bash scripts/linux-vm/run.sh <stream> '<cmd>'` from a worktree: uploads the diff from
+  merge-base(HEAD, origin/master), runs in ~/sarko/wt/<stream>, CARGO_TARGET_DIR on NVMe.
+- Windows exe: `cargo xwin build --target x86_64-pc-windows-msvc ...`; validated: PE without
+  DYNAMIC_BASE, base 0x140000000, lld map parses (js_sm/statics.rs), all gates pass.
+  Fixes that made it work: scripts/linux-vm/rustc-host.sh (strips MSVC flags from host rustc
+  calls made by nested cargo metadata) and a Dbghelp.lib case alias in run.sh.
+- Fetch result: tar | zstd on VM, scp, extract locally with /c/Windows/System32/tar.exe
+  (no local zstd). Exe + .map must stay together. Run exes from the repo/worktree root
+  (tests_dir() falls back to cwd/spikes/blitz-arena/tests).
+- Agents' git on exFAT worktrees: `git config --global --add safe.directory <path>` for new
+  worktrees (or GIT_CONFIG_COUNT env trick).
+- Last lead build: target-agents/lead-vm/ (browser, sarko_content, bench, sarko test exe).
+
+Merged to master today: snapshot-perf (v4, in-place re-hibernate 8-12x), retained layers
+(perf fork P3 step 3, on by default), streams (fetch bodies are ReadableStreams, fetch.js
+split), response header lists, encoding label fix, proc-fix (content loop stale busy flag),
+tests_dir(), VM scripts. Full curated WPT on master ece117f: 7580/7940.
+Gates on master: jstest 44/44 both engines, selftest identical, media 16/16, anim 29/29,
+chrome 27/27, forms 43/43, iframes 7/7, interaction ok, jsrevive pass, --process pass
+(SARKO_PROCESS=1; its scratch goes to C: LocalLow -- avoid/redirect), cargo test 40 pass.
+
+Running agents (worktree E:/Software/sarko-wt/<name>, branch <name>):
+- wpt-infra: import many WPT dirs, per-dir report/JSON, sharding, wptserve if time.
+- bindings: WebIDL generator + pilot (Node/Element) behind SARKO_BINDINGS=gen, bench --only dom.
+- dnd: HTML drag and drop + OLE file drop, --selftest --dnd.
+- linux-port: Phase 0 (arena on mmap, QuickJS, cargo test -p sarko on Linux).
+- sm-revive (Q1): mdn cross-process revive crash (SpiderMonkey/ICU global).
+- snapshot-cold: cold-cache revive measurement (per-file eviction, E: only; SSD on VM), then
+  prefetch/hot-page ordering.
+- perf fork (separate session, worktree .claude/worktrees/perf-plan): layer follow-ups
+  (hash commands to skip replay, texture views/one encoder, item textures sized to bounds,
+  panes-header regression).
+Next from the queue as slots free: Q2 embed-core, Q3 editing, Q4 observers (master-plan 5).
+
+Open issues to remember:
+- Process-mode revive measured 330-480 ms vs 3-8 ms (live) / 50-100 ms (first frame) in
+  tasks/process-model.md: investigate after current agents.
+- Streams: 5 failures outside streams (structuredClone transfer does not detach;
+  WebAssembly.Memory OOM inside a tab; Event ctor assigns `type` -> breaks with
+  Object.prototype getters in prelude.js).
+- platform.js 945 lines, jsdom.rs 1687, embed/mod.rs 1405, engine.rs 1141, input.rs 977
+  (over 800: split).
+- Owner decisions pending: policy-hook merge rule; lld for VM-built Windows exe only;
+  stale branches agent/clicks, agent/media, agent/networking, agent/webcomponents (worktrees
+  removed, branches kept, unmerged wip).
+- YouTube stops ~30 s: SABR attestation rejected (tasks/js-engine.md).
+
 ## 2026-12-14 evening -- lead, serial mode (supersedes the list below where they differ)
 Landed since 10:30: layout + iframes merges (frames.js written, SpiderMonkey realms), noscript,
 custom element upgrade timing + inert template documents, document.all (IsHTMLDDA), native
