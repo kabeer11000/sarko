@@ -84,7 +84,7 @@ tests/wpt/skipped.txt. Totals at 924ba05a: 6836 static test URLs run, 7203 left 
 in) and tunnels port 8000 to localhost; then
 `SARKO_WPT_SERVER=http://127.0.0.1:8000 browser --selftest --wpt [filter]` runs
 tests/wpt/MANIFEST-server.txt (2298 tests that need Python handlers, `.headers` or `.sub.`
-on one plain-http host) against it. First result: xhr/ 256/796 subtests (209 files).
+on one plain-http host) against it. First results: xhr/ 256/796 subtests (209 files). A partial full run (paused 2026-12-15, 1109 of the 1106 non-legacy-mb tests plus a 20-test legacy-mb sample, 8 jobs) gave 1420/8555 subtests. The 1192 encoding/legacy-mb decode variants each time out after 60 s (0/1, iframe decode never reports), about 2.5 h at 8 jobs, so leave them out of routine server runs. This run wrote no JSON because it was stopped; rerun with SARKO_WPT_MANIFEST=<list without legacy-mb> to get the per-dir table.
 Tests that address `web-platform.test`, `www1.` etc. (cross-origin) fail until the net.rs
 change below; https tests need the CA too.
 
