@@ -25,6 +25,11 @@ struct SerializeOpts {
     skip_root_transform: bool,
     /// Leave the root background to CSS box painting rather than usvg
     skip_root_background: bool,
+    /// sarko patch: write SVG elements' computed paint properties as their `style` attribute.
+    /// usvg sees only the serialized subtree, not the page's stylesheets, so rules such as
+    /// `.trail path { fill: none; stroke: ... }` were lost (paths filled black). The computed
+    /// values already include presentation attributes and the inline style.
+    computed_paint: bool,
 }
 
 impl SerializeOpts {
@@ -35,11 +40,48 @@ impl SerializeOpts {
             xml_namespaces: false,
             skip_root_transform: false,
             skip_root_background: false,
+            computed_paint: false,
         }
     }
 }
 
 const XLINK_NS: &str = "http://www.w3.org/1999/xlink";
+
+/// sarko patch (SerializeOpts::computed_paint): an SVG element's computed paint properties as a
+/// `style` attribute value. `url()` paints keep their attribute (Stylo serializes the absolute
+/// URL; usvg resolves only `#id`). The outermost `<svg>`'s opacity and display belong to its
+/// CSS box.
+fn svg_paint_style(node: &Node, root: bool) -> Option<String> {
+    use style::properties::PropertyId;
+    let style = node.primary_styles()?;
+    let mut out = String::new();
+    for name in [
+        "fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity", "stroke-linecap",
+        "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "opacity", "visibility",
+        "display",
+    ] {
+        if root && matches!(name, "opacity" | "display") {
+            continue;
+        }
+        let Ok(id) = PropertyId::parse_enabled_for_all_content(name) else { continue };
+        let Err(longhand) = id.as_shorthand() else { continue };
+        let value = style.computed_value_to_string(longhand);
+        if value.contains("url(") {
+            continue;
+        }
+        if name == "display" {
+            if value == "none" {
+                out.push_str("display:none;");
+            }
+            continue;
+        }
+        out.push_str(name);
+        out.push(':');
+        out.push_str(&value);
+        out.push(';');
+    }
+    Some(out)
+}
 
 /// Writes an attribute's serialized name, per the HTML fragment serialization algorithm
 fn write_attr_name(name: &QualName, writer: &mut String) {
@@ -163,6 +205,7 @@ impl Node {
             xml_namespaces: true,
             skip_root_transform: true,
             skip_root_background: true,
+            computed_paint: true,
         };
         self.write_outer_html_in_style(&mut output, opts, 0);
         output
@@ -300,8 +343,15 @@ impl Node {
                     }
                 }
 
+                let paint_style = (opts.computed_paint && data.name.ns == ns!(svg))
+                    .then(|| svg_paint_style(self, nesting == 0))
+                    .flatten();
                 let mut declared_prefixes = Vec::new();
                 for attr in data.attrs() {
+                    // sarko patch: the computed paint style replaces the `style` attribute below.
+                    if paint_style.is_some() && attr.name.ns == ns!() && attr.name.local == local_name!("style") {
+                        continue;
+                    }
                     if opts.skip_root_transform
                         && nesting == 0
                         && attr.name.ns == ns!()
@@ -340,7 +390,14 @@ impl Node {
                     }
                     writer.push('"');
                 }
-                if opts.skip_root_background
+                if let Some(paint) = &paint_style {
+                    writer.push_str(" style=\"");
+                    encode_quoted_attribute_to_string(paint, writer);
+                    if opts.skip_root_background && nesting == 0 {
+                        writer.push_str("background-color:initial!important");
+                    }
+                    writer.push('"');
+                } else if opts.skip_root_background
                     && nesting == 0
                     && data.attr(local_name!("style")).is_none()
                 {

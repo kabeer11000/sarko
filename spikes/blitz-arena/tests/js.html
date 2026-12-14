@@ -46,6 +46,9 @@ body { font-family: sans-serif; margin: 20px }
   const circ = document.createElementNS(svgNS, 'circle'); circ.setAttribute('r', '10');
   const at = pth.getPointAtLength(25);
   let emptyPath = false; try { document.createElementNS(svgNS, 'path').getTotalLength(); } catch (e) { emptyPath = e.name === 'InvalidStateError'; }
+  const sv = document.createElementNS(svgNS, 'svg'); sv.setAttribute('viewBox', '0 0 10 10');
+  const hd = document.createElement('div'); hd.setAttribute('dataFoo', 'x');
+  check('attribute name case: HTML lowercases, SVG keeps (viewBox); tagName / namespaceURI', sv.getAttribute('viewBox') === '0 0 10 10' && sv.getAttributeNames().includes('viewBox') && hd.getAttributeNames().includes('datafoo') && hd.getAttribute('DATAFOO') === 'x' && sv.tagName === 'svg' && hd.tagName === 'DIV' && sv.namespaceURI === svgNS && hd.namespaceURI === 'http://www.w3.org/1999/xhtml');
   check('SVGGeometryElement getTotalLength / getPointAtLength', Math.abs(pth.getTotalLength() - 90) < 1e-6 && at.x === 15 && at.y === 20 && at instanceof DOMPoint && Math.abs(circ.getTotalLength() - 20 * Math.PI) < 0.01 && emptyPath && pth instanceof SVGGeometryElement && circ instanceof SVGCircleElement);
   const box = document.createElement('div');
   box.innerHTML = '<b>bold</b> and <i>italic</i>';

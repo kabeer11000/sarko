@@ -566,7 +566,7 @@
   const EP = Element.prototype, origSet = EP.setAttribute, origRemoveAttr = EP.removeAttribute;
   EP.setAttribute = function (k, v) {
     const obs = this.__ce === 'custom' && this.constructor.__observed;
-    k = String(k).toLowerCase();
+    k = Element.__attrKey(this, k);
     if (!obs || !obs.has(k)) return origSet.call(this, k, v);
     const old = this.getAttribute(k);
     origSet.call(this, k, v);
@@ -574,7 +574,7 @@
   };
   EP.removeAttribute = function (k) {
     const obs = this.__ce === 'custom' && this.constructor.__observed;
-    k = String(k).toLowerCase();
+    k = Element.__attrKey(this, k);
     if (!obs || !obs.has(k)) return origRemoveAttr.call(this, k);
     const old = this.getAttribute(k);
     if (old === null) return;
@@ -1045,14 +1045,14 @@
   const attr = (name) => (o) => o.attributes && (!o.attributeFilter || o.attributeFilter.includes(name));
   wrapMethod(EP, 'setAttribute', function (orig, k, v) {
     if (!regs.length) return orig.call(this, k, v);
-    const name = String(k).toLowerCase(), old = this.getAttribute(name);
+    const name = Element.__attrKey(this, k), old = this.getAttribute(name);
     const out = orig.call(this, k, v);
     queue('attributes', this, { attributeName: name, oldValue: old }, attr(name));
     return out;
   });
   wrapMethod(EP, 'removeAttribute', function (orig, k) {
     if (!regs.length) return orig.call(this, k);
-    const name = String(k).toLowerCase(), old = this.getAttribute(name);
+    const name = Element.__attrKey(this, k), old = this.getAttribute(name);
     const out = orig.call(this, k);
     if (old !== null) queue('attributes', this, { attributeName: name, oldValue: old }, attr(name));
     return out;

@@ -9,7 +9,7 @@
     setHTML: 10, parent: 11, children: 12, childNodes: 13, create: 14, createText: 15, insert: 16,
     remove: 17, setTimer: 19, clearTimer: 20, nodeType: 21, docNode: 22, title: 23, setTitle: 24,
     location: 25, navigate: 26, setStyle: 27, getStyle: 28, getHTML: 29, matches: 31, viewport: 32,
-    attrNames: 34, rect: 35, wantFrame: 60, imageState: 61, svgGeometry: 62, geom: 52, computed: 53, urlParse: 54, urlSet: 55, random: 56, digest: 57, observe: 58,
+    attrNames: 34, rect: 35, wantFrame: 60, imageState: 61, svgGeometry: 62, ns: 63, geom: 52, computed: 53, urlParse: 54, urlSet: 55, random: 56, digest: 57, observe: 58,
   };
 
   const wrappers = new Map();
@@ -244,6 +244,9 @@
     if (/[\t\n\f\r ]/.test(c)) throw new DOMException("The token provided ('" + c + "') contains HTML space characters, which are not valid in tokens.", 'InvalidCharacterError');
     return c;
   };
+  const HTML_NS = 'http://www.w3.org/1999/xhtml';
+  // DOM "get/set/remove an attribute by name": lowercased only for HTML elements (SVG keeps
+  // viewBox). Shared with platform.js (custom element and MutationObserver attribute hooks).
   class ClassList {
     constructor(el) { this.el = el; }
     get list() { return [...new Set((EPget(this.el) || '').split(/[\t\n\f\r ]+/).filter(Boolean))]; }
@@ -273,7 +276,9 @@
   }
 
   class Element extends Node {
-    get tagName() { return N(OP.tag, this.__id).toUpperCase(); }
+    // https://dom.spec.whatwg.org/#dom-element-tagname: uppercased only for HTML elements.
+    get namespaceURI() { return N(OP.ns, this.__id) || null; }
+    get tagName() { const t = N(OP.tag, this.__id); return this.namespaceURI === HTML_NS ? t.toUpperCase() : t; }
     get nodeName() { return this.tagName; }
     get localName() { return N(OP.tag, this.__id); }
     getAttribute(k) { const v = N(OP.getAttr, this.__id, String(k)); return v === undefined ? null : v; }
@@ -451,6 +456,7 @@
     };
   };
 
+  Object.defineProperty(Element, '__attrKey', { value: (el, k) => (el.namespaceURI === HTML_NS ? String(k).toLowerCase() : String(k)) });
   const window = globalThis;
   const NativePromise = Promise;
   let currentScript = null;

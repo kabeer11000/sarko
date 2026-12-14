@@ -788,8 +788,17 @@ fn list(ids: impl IntoIterator<Item = NodeId>) -> Ret {
     Ret::List(ids.into_iter().map(to_js).collect())
 }
 
-fn attr_name(name: &str) -> QualName {
-    QualName::new(None, ns!(), LocalName::from(name.to_ascii_lowercase()))
+/// DOM "set/get/remove an attribute by name": the name is ASCII-lowercased only when the
+/// element is in the HTML namespace (HTML document); SVG and MathML names keep their case
+/// (`viewBox`, `preserveAspectRatio`).
+/// https://dom.spec.whatwg.org/#dom-element-setattribute (step 2)
+fn attr_name(doc: &BaseDocument, n: NodeId, name: &str) -> QualName {
+    QualName::new(None, ns!(), attr_local(doc, n, name))
+}
+
+fn attr_local(doc: &BaseDocument, n: NodeId, name: &str) -> LocalName {
+    let html = doc.get_node(n).and_then(|x| x.element_data()).is_none_or(|e| e.name.ns == ns!(html));
+    LocalName::from(if html { name.to_ascii_lowercase() } else { name.to_string() })
 }
 
 fn is_element(doc: &BaseDocument, id: NodeId) -> bool {
@@ -949,7 +958,7 @@ impl Shadow {
         let qn = QualName::new(None, ns!(html), LocalName::from("sarko-shadow-root"));
         let mut m = doc.mutate();
         let r = m.create_element(qn, Vec::new());
-        m.set_attribute(r, attr_name("style"), "display: contents");
+        m.set_attribute(r, QualName::new(None, ns!(), local_name!("style")), "display: contents");
         m.append_children(host, &[r]);
         drop(m);
         self.light.insert(hk, kids.iter().map(|c| c.as_u64()).collect());
@@ -973,7 +982,7 @@ impl Shadow {
                 }
                 self.fallback.insert(k, kids);
                 // ponytail: replaces any author style attribute on <slot>; a UA rule would not.
-                doc.mutate().set_attribute(s, attr_name("style"), "display: contents");
+                doc.mutate().set_attribute(s, QualName::new(None, ns!(), local_name!("style")), "display: contents");
             }
         }
         let names: Vec<String> = slots.iter().map(|&s| doc.get_node(s).and_then(|n| n.attr(local_name!("name"))).unwrap_or("").to_string()).collect();
@@ -1221,13 +1230,14 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         4 => Ret::Str(
             node_ok(doc, 0).and_then(|n| doc.get_node(n)?.element_data().map(|e| e.name.local.to_string())).unwrap_or_default(),
         ),
-        5 => match node_ok(doc, 0).and_then(|n| doc.get_node(n)?.attr(LocalName::from(arg(1).str().to_ascii_lowercase())).map(str::to_string)) {
+        5 => match node_ok(doc, 0).and_then(|n| doc.get_node(n)?.attr(attr_local(doc, n, arg(1).str())).map(str::to_string)) {
             Some(v) => Ret::Str(v),
             None => Ret::Null,
         },
         6 => {
             if let Some(n) = node_ok(doc, 0).filter(|&n| is_element(doc, n)) {
-                doc.mutate().set_attribute(n, attr_name(arg(1).str()), &arg(2).string());
+                let qn = attr_name(doc, n, arg(1).str());
+                doc.mutate().set_attribute(n, qn, &arg(2).string());
                 r.js.dirty = true;
                 let name = arg(1).str();
                 if sh.active() && (name.eq_ignore_ascii_case("slot") || name.eq_ignore_ascii_case("name")) {
@@ -1241,7 +1251,8 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         }
         7 => {
             if let Some(n) = node_ok(doc, 0).filter(|&n| is_element(doc, n)) {
-                doc.mutate().clear_attribute(n, attr_name(arg(1).str()));
+                let qn = attr_name(doc, n, arg(1).str());
+                doc.mutate().clear_attribute(n, qn);
                 r.js.dirty = true;
             }
             Ret::Undef
@@ -1377,6 +1388,10 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             r.js.timers.retain(|t| t.id != id);
             Ret::Undef
         }
+        63 => Ret::Str(
+            // namespaceURI of an element ("" for other nodes; the binding maps "" to null).
+            node_ok(doc, 0).and_then(|n| doc.get_node(n)?.element_data().map(|e| e.name.ns.to_string())).unwrap_or_default(),
+        ),
         62 => match node_ok(doc, 0) {
             // svgGeometry: SVGGeometryElement getTotalLength / getPointAtLength (webstd/svg.rs).
             Some(n) => crate::webstd::svg::geometry(doc, n, arg(1).int(), arg(2).num()),
@@ -1451,7 +1466,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 if !value.is_empty() {
                     decls.push(format!("{prop}: {value}"));
                 }
-                doc.mutate().set_attribute(n, attr_name("style"), &decls.join("; "));
+                doc.mutate().set_attribute(n, QualName::new(None, ns!(), local_name!("style")), &decls.join("; "));
                 r.js.dirty = true;
             }
             Ret::Undef
