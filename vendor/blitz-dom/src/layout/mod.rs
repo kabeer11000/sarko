@@ -106,6 +106,10 @@ pub struct LayoutPassState<'doc> {
     /// size, against which its percentage padding resolves (see `layout::writing_mode`).
     #[cfg(feature = "writing-mode")]
     pub(crate) orthogonal_percent_basis: Option<(crate::NodeId, f32)>,
+    /// sarko patch: device pixels per CSS px while `taffy::round_layout` runs (1 otherwise).
+    /// `RoundTree` hands Taffy layouts in device px, so edges round to whole device pixels: at
+    /// 125%/150% a CSS-px grid puts every edge between device pixels (grey, blurry lines).
+    pub(crate) round_k: f32,
 }
 
 impl<'doc> LayoutPassState<'doc> {
@@ -144,6 +148,7 @@ impl<'doc> LayoutPassState<'doc> {
             current_align_axis_is_inline: false,
             #[cfg(feature = "writing-mode")]
             orthogonal_percent_basis: None,
+            round_k: 1.0,
         }
     }
 }
@@ -878,12 +883,32 @@ impl taffy::LayoutGridContainer for LayoutPassState<'_> {
     }
 }
 
+/// sarko patch: every length of a layout times `k` (see `LayoutPassState::round_k`).
+fn scale_layout(l: &Layout, k: f32) -> Layout {
+    if k == 1.0 {
+        return *l;
+    }
+    let rect = |r: taffy::Rect<f32>| r.map(|v| v * k);
+    let overflow = l.scrollable_overflow_rect;
+    Layout {
+        location: taffy::Point { x: l.location.x * k, y: l.location.y * k },
+        size: l.size.map(|v| v * k),
+        scrollable_overflow_rect: taffy::ScrollableOverflow::new(rect(overflow.rect()), overflow.is_reversed()),
+        scrollbar_size: l.scrollbar_size.map(|v| v * k),
+        border: rect(l.border),
+        padding: rect(l.padding),
+        margin: rect(l.margin),
+        ..*l
+    }
+}
+
 impl RoundTree for LayoutPassState<'_> {
     fn get_unrounded_layout(&self, node_id: NodeId) -> Layout {
-        *self.node_from_id(node_id).unrounded_layout()
+        scale_layout(self.node_from_id(node_id).unrounded_layout(), self.round_k)
     }
 
     fn set_final_layout(&mut self, node_id: NodeId, layout: &Layout) {
+        let layout = &scale_layout(layout, 1.0 / self.round_k);
         *self.node_from_id_mut(node_id).final_layout_mut() = *layout;
         self.clamp_node_scroll_offset(dom_node_id(node_id));
     }

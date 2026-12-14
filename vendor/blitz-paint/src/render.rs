@@ -431,9 +431,12 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
         self.render_element(
             scene,
             root_id,
+            // sarko patch: scroll offsets move content by whole device pixels (layout is
+            // rounded to device pixels too, blitz-dom `round_k`); a fractional offset would put
+            // every edge and glyph between pixels.
             Affine::translate(Vec2 {
-                x: self.initial_x - (viewport_scroll.x * self.scale),
-                y: self.initial_y - (viewport_scroll.y * self.scale),
+                x: self.initial_x - (viewport_scroll.x * self.scale).round(),
+                y: self.initial_y - (viewport_scroll.y * self.scale).round(),
             }),
             viewport_clip_rect,
         );
@@ -447,9 +450,10 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
     }
 
     fn scrolled_transform(&self, node: &Node, transform: Affine) -> Affine {
+        // sarko patch: whole device pixels (see render_element's root transform).
         transform.then_translate(Vec2 {
-            x: -node.scroll_offset().x * self.scale,
-            y: -node.scroll_offset().y * self.scale,
+            x: -(node.scroll_offset().x * self.scale).round(),
+            y: -(node.scroll_offset().y * self.scale).round(),
         })
     }
 
