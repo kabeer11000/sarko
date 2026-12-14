@@ -276,27 +276,24 @@ fn mime_for(path: &str) -> &'static str {
 
 /// Resident and private bytes of this process.
 fn process_memory() -> (usize, usize) {
-    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
-    use windows_sys::Win32::System::Threading::GetCurrentProcess;
-    let mut c = PROCESS_MEMORY_COUNTERS_EX { cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32, ..Default::default() };
-    let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c as *mut _ as *mut PROCESS_MEMORY_COUNTERS, c.cb) };
-    if ok == 0 { (0, 0) } else { (c.WorkingSetSize, c.PrivateUsage) }
+    let (private, resident) = crate::chrome::panel::process_memory();
+    (resident, private)
 }
 
 impl Host {
     /// Initialise the engine (process-wide: call once) for the profile stored in `dir`.
     pub fn new(dir: PathBuf, profile: String, idle_after: Duration) -> Result<Host, String> {
-        use std::os::windows::fs::OpenOptionsExt;
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         // Snapshots are named by arena slot, so two hosts on one folder would overwrite each
         // other's hibernated tabs.
-        let lock = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .share_mode(0)
-            .open(dir.join("host.lock"))
-            .map_err(|_| format!("{} is in use by another sarko-host", dir.display()))?;
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create(true).truncate(true);
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::share_mode(&mut o, 0);
+        let in_use = || format!("{} is in use by another sarko-host", dir.display());
+        let lock = o.open(dir.join("host.lock")).map_err(|_| in_use())?;
+        #[cfg(not(windows))]
+        lock.try_lock().map_err(|_| in_use())?;
         // Snapshots of a previous host cannot be revived (no cross-process restore yet).
         for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             let name = e.file_name().to_string_lossy().into_owned();

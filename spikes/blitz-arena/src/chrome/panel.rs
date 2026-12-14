@@ -87,6 +87,19 @@ impl Stats {
 }
 
 /// (private bytes, working set) of this process.
+#[cfg(not(windows))]
+pub fn process_memory() -> (usize, usize) {
+    // statm: size resident shared text lib data dt, in pages; private = resident - shared.
+    let s = std::fs::read_to_string("/proc/self/statm").unwrap_or_default();
+    let v: Vec<usize> = s.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+    match v[..] {
+        [_, resident, shared, ..] => ((resident - shared.min(resident)) * 4096, resident * 4096),
+        _ => (0, 0),
+    }
+}
+
+/// (private bytes, working set) of this process.
+#[cfg(windows)]
 pub fn process_memory() -> (usize, usize) {
     use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
     use windows_sys::Win32::System::Threading::GetCurrentProcess;

@@ -54,12 +54,17 @@ mt = ["anyrender_vello_cpu/multithreading"]
 # Media playback under bring-up (src/media); off = stub (src/media/stub.rs).
 media-wip = []
 
-# Corpus tool (src/bin/corpus.rs): PNG output. A target table so it can be appended after [features].
-[target.'cfg(windows)'.dependencies]
+# Portable dependencies added after [features] (a target table that matches every target).
+[target.'cfg(any(windows, unix))'.dependencies]
+# Corpus tool (src/bin/corpus.rs): PNG output.
 png = "0.18"
 # CSS floats (Taffy float_layout): off in blitz-dom's defaults; without it float:left/right
 # boxes are laid out in flow (Wikipedia infoboxes, Lobsters voters, HN-era layouts).
 blitz-dom = { version = "0.3.0-beta.7", features = ["floats"] }
+# Poster images (src/media), favicons (src/chrome): same version and formats blitz already builds.
+image = { version = "0.25", default-features = false }
+# SVG geometry (webstd/svg.rs); the version Blitz already uses.
+kurbo = "0.13"
 
 [[bin]]
 name = "sarko-host"
@@ -80,7 +85,3 @@ windows-sys = { version = "0.61", features = ["Win32_System_ProcessStatus", "Win
 windows = { version = "0.62", features = ["Win32_Media_MediaFoundation", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_Graphics_Imaging"] }
 # `#[implement]` (media/mse.rs IMFByteStream) expands to `windows_core::` paths.
 windows-core = "0.62"
-# Poster images (src/media): same version and formats blitz already builds.
-image = { version = "0.25", default-features = false }
-# SVG geometry (webstd/svg.rs); the version Blitz already uses.
-kurbo = "0.13"

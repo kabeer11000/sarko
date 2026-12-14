@@ -17,6 +17,8 @@ use minifb::{CursorStyle, Key, KeyRepeat, MouseButton, MouseMode, Window, Window
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+// Process per tab: Win32 only until the Linux port's Phase 2 (tasks/linux-port.md).
+#[cfg(windows)]
 #[path = "browser_parts/proc_mode.rs"]
 mod proc_mode;
 
@@ -460,6 +462,7 @@ fn main() {
 
     blitz_arena::anim::init_reduced_motion();
     let selftest = std::env::args().find(|a| a.starts_with("--selftest"));
+    #[cfg(windows)]
     if selftest.as_deref() == Some("--selftest") && std::env::args().any(|a| a == "--process") {
         let Some(exe) = proc_mode::content_exe() else {
             println!("process selftest: sarko_content.exe must be built beside this exe");
@@ -505,6 +508,7 @@ fn main() {
     // HTTP auth prompt in the address bar: (tab, challenge, typed "user:password").
     let mut auth: Option<(u64, net::Challenge, String)> = None;
     // Process per tab (SARKO_PROCESS=1): this process keeps the window, chrome and network.
+    #[cfg(windows)]
     if let Some(exe) = proc_mode::content_exe() {
         let tabs = proc_mode::new_tabs(exe, &app.dir.clone(), None, app.w, app.h);
         return proc_mode::run(window, app, input, tabs);
