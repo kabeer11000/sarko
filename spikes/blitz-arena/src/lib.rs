@@ -29,6 +29,8 @@ pub fn tests_dir() -> std::path::PathBuf {
 #[allow(dead_code)]
 pub mod arena;
 pub mod anim;
+pub mod bfcache;
+pub mod cache_selftest;
 pub mod bindings;
 pub mod chrome;
 pub mod common;

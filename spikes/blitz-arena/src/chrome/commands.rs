@@ -112,7 +112,12 @@ impl App {
         scroll_to_active(self, wc);
     }
 
+    /// Back/forward (history.go(delta) too; 0 reloads): the page kept in the back/forward
+    /// cache, else the document from the HTTP cache even if stale (Fetch "force-cache").
     pub fn go(&mut self, i: usize, delta: isize) {
+        if delta == 0 {
+            return self.reload(i);
+        }
         let t = &mut self.tabs[i];
         let to = t.hist as isize + delta;
         if to < 0 || to as usize >= t.history.len() {
@@ -120,17 +125,21 @@ impl App {
         }
         t.hist = to as usize;
         let url = t.url().to_string();
-        self.load(i, url, false);
+        self.load_mode(i, url, false, None, crate::net::CacheMode::ForceCache);
     }
 
+    /// F5 / Ctrl+R: the document is revalidated, its sub-resources come from the cache while
+    /// fresh (Fetch "no-cache" for the document only, as Chromium does).
     pub fn reload(&mut self, i: usize) {
         let url = self.tabs[i].url().to_string();
-        self.load(i, url, false);
+        self.load_mode(i, url, false, None, crate::net::CacheMode::NoCache);
     }
 
-    /// Ctrl+Shift+R / Shift+F5.
+    /// Ctrl+Shift+R / Shift+F5 / Ctrl+F5: everything from the network (Fetch "reload"; the
+    /// responses still refresh the cache).
     pub fn reload_hard(&mut self, i: usize) {
-        self.reload(i)
+        let url = self.tabs[i].url().to_string();
+        self.load_mode(i, url, false, None, crate::net::CacheMode::Reload);
     }
 
     /// Stop loading: drop the document request (the old page stays) and every pending
@@ -440,6 +449,10 @@ impl App {
             "G" if m.ctrl => {
                 self.find_open();
                 self.find_step(if m.shift { -1 } else { 1 });
+                true
+            }
+            "F5" | "R" if (key == "F5" && (m.shift || m.ctrl)) || (key == "R" && m.ctrl && m.shift) => {
+                self.reload_hard(i);
                 true
             }
             "F5" => {

@@ -266,16 +266,8 @@ fn apply_ops(app: &mut App, i: usize) {
                 t.history[t.hist] = url;
                 app.chrome_dirty = true;
             }
-            Op::Go(d) => {
-                let t = &mut app.tabs[i];
-                let to = t.hist as i64 + d;
-                // go(0) / location.reload(): load the current entry again.
-                if to >= 0 && (to as usize) < t.history.len() {
-                    t.hist = to as usize;
-                    let url = t.history[t.hist].clone();
-                    app.load(i, url, false);
-                }
-            }
+            // go(0) / location.reload() reload; back/forward may come from the bfcache.
+            Op::Go(d) => app.go(i, d as isize),
             Op::Nav(req) => navigate(app, i, req),
             Op::Open(req, noopener) => open_tab(app, req, noopener),
             Op::Pick(node, multiple) => {

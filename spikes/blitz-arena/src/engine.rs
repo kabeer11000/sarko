@@ -27,7 +27,7 @@ pub type Files = Vec<(&'static str, &'static [u8])>;
 // main thread delivers bytes to Blitz's handler inside the tab arena.
 
 pub struct PendingFetch {
-    tab: u64,
+    pub(crate) tab: u64,
     url: String,
     headers: Vec<(String, String)>,
     kind: crate::loading::Kind,
@@ -132,7 +132,7 @@ fn id_counters() -> [u64; COUNTERS] {
 
 /// Save process-global ID counters (font families/sources, blobs, anonymous layers) into the
 /// arena (user word 1) so a revive in a fresh process never reissues an id in use.
-fn save_counters(a: &Arena) {
+pub(crate) fn save_counters(a: &Arena) {
     let cell = arena::user_word(a.slot(), 1);
     if *cell == 0 {
         *cell = a.enter(|| Box::into_raw(Box::new([0u64; COUNTERS]))) as usize;
@@ -288,10 +288,26 @@ impl App {
     /// `load` for a navigation the page started: `referrer` (the page's URL) makes the
     /// request look like one (Referer, sec-fetch-site, SameSite cookie context).
     pub fn load_from(&mut self, i: usize, url: String, push: bool, referrer: Option<String>) {
+        self.load_mode(i, url, push, referrer, net::CacheMode::Default)
+    }
+
+    /// `load_from` with the document request's Fetch cache mode (net/cache.rs): reload =
+    /// NoCache, hard reload = Reload (its sub-resources too), back/forward = ForceCache after
+    /// the back/forward cache (bfcache.rs) had no page for the entry.
+    pub fn load_mode(&mut self, i: usize, url: String, push: bool, referrer: Option<String>, mode: net::CacheMode) {
         // Forms/navigation hook (src/forms): fragment navigation and history traversal within the document.
         if crate::forms::same_document(self, i, &url, push) {
             return;
         }
+        if mode == net::CacheMode::ForceCache && crate::bfcache::restore(self, i, &url) {
+            self.content_dirty = true;
+            self.chrome_dirty = true;
+            return;
+        }
+        if push {
+            crate::bfcache::prune(self, self.tabs[i].id, self.tabs[i].hist);
+        }
+        net::set_tab_cache_mode(self.tabs[i].id, if mode == net::CacheMode::Reload { mode } else { net::CacheMode::Default });
         let tab = &mut self.tabs[i];
         if push {
             tab.history.truncate(tab.hist + 1);
@@ -311,7 +327,10 @@ impl App {
             let res = Ok(net::Response { url: url.clone(), status: 200, content_type: "text/html".into(), body: START_PAGE.as_bytes().to_vec(), headers: Vec::new() });
             self.document_arrived(i, &res);
         } else {
-            let headers = referrer.filter(|r| r.starts_with("http")).map(|r| ("referer".to_string(), r)).into_iter().collect();
+            let mut headers: Vec<(String, String)> = referrer.filter(|r| r.starts_with("http")).map(|r| ("referer".to_string(), r)).into_iter().collect();
+            if mode != net::CacheMode::Default {
+                headers.push(mode.header());
+            }
             self.fetcher.start_kind_with(tab.id, id, url, "GET".into(), None, headers, "document");
         }
         self.chrome_dirty = true;
@@ -337,6 +356,9 @@ impl App {
 
     pub fn document_arrived(&mut self, i: usize, res: &Result<net::Response, String>) {
         let tab_id = self.tabs[i].id;
+        // bfcache.rs: unload the shown document (kept when it stays on screen as the previous page).
+        let kept = self.tabs[i].root().is_some() && self.tabs[i].load.gate.is_none() && !crate::loading::legacy();
+        crate::bfcache::unloading(self, i, kept);
         self.forget_handlers(tab_id);
         self.tabs[i].load.response();
         let state = std::mem::replace(&mut self.tabs[i].state, State::Blank);
@@ -561,6 +583,7 @@ impl App {
     pub fn close_tab(&mut self, i: usize) {
         let id = self.tabs[i].id;
         self.forget_handlers(id);
+        crate::bfcache::forget_tab(self, id);
         let tab = self.tabs.remove(i);
         if let State::Asleep(h) = tab.state {
             let p = self.snap_path(h.slot());
@@ -655,8 +678,9 @@ impl App {
         if blocking {
             a.enter(|| root.doc.sarko_release_render_blocking());
         }
-        let prev = tab.load.open(blocking);
-        drop(prev); // unmaps the previous page's arena
+        if let Some(prev) = tab.load.open(blocking) {
+            crate::bfcache::release(prev); // kept for back/forward, or unmapped
+        }
         if i == self.active {
             self.content_dirty = true;
         }
@@ -664,6 +688,7 @@ impl App {
     }
 
     pub fn pump_network(&mut self) {
+        crate::bfcache::tick(self); // pages released last frame go to disk now, after its paint
         self.start_queued();
         // fetch() calls made by page scripts.
         let mut starts = Vec::new();

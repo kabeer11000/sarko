@@ -180,6 +180,8 @@
     }
     close() { this.__closed = true; channels.get(this.name).delete(this); }
   }
+  // Open channels keep a page out of the back/forward cache (bfcache.rs via prelude.js).
+  Object.defineProperty(globalThis, '__sarko_bc_open', { value: () => { for (const s of channels.values()) if (s.size) return true; return false; } });
 
   Object.assign(globalThis, { DOMException, EventTarget, structuredClone, AbortSignal, AbortController, MessageEvent, MessagePort, MessageChannel, postMessage, BroadcastChannel });
 })();

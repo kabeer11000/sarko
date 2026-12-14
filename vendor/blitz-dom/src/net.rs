@@ -619,6 +619,11 @@ impl NetHandler for ResourceHandler<ImageHandler> {
 
 impl ImageHandler {
     fn parse(&self, bytes: Bytes) -> Result<Resource, String> {
+        // sarko patch: decoded images are cached by the embedder (crate::SARKO_IMAGE_CACHE).
+        let cache = crate::SARKO_IMAGE_CACHE.get();
+        if let Some((width, height, rgba)) = cache.and_then(|(get, _)| get(&bytes)) {
+            return Ok(Resource::Image(self.kind, width, height, Arc::new(rgba)));
+        }
         let image_err = match image::ImageReader::new(Cursor::new(&bytes))
             .with_guessed_format()
             .expect("IO errors impossible with Cursor")
@@ -628,6 +633,9 @@ impl ImageHandler {
                 let width = image.width();
                 let height = image.height();
                 let raw_rgba8_data = image.into_rgba8().into_raw();
+                if let Some((_, put)) = cache {
+                    put(&bytes, width, height, &raw_rgba8_data);
+                }
                 return Ok(Resource::Image(
                     self.kind,
                     width,
@@ -644,6 +652,9 @@ impl ImageHandler {
             eprintln!("[image] {} bytes: image crate: {image_err}", bytes.len());
         }
         if let Some((width, height, rgba)) = crate::SARKO_IMAGE_DECODER.get().and_then(|decode| decode(&bytes)) {
+            if let Some((_, put)) = cache {
+                put(&bytes, width, height, &rgba);
+            }
             return Ok(Resource::Image(self.kind, width, height, Arc::new(rgba)));
         }
 
