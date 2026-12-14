@@ -21,7 +21,7 @@ mod cache;
 #[path = "net/cookies.rs"]
 mod cookies;
 
-pub use cache::{cache_dir, set_cache_dir};
+pub use cache::{cache_dir, set_cache_dir, stats as cache_stats, Stats as CacheStats};
 pub use cookies::{cookie_header_for, cookies, load_cookies, remove_cookies, save_cookies, set_cookie, store_set_cookies, Cookie, SameSite};
 
 pub struct Response {
@@ -375,6 +375,7 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
         // Sub-resource GETs go through the HTTP cache (documents always hit the network).
         let mut cached = req.cacheable().then(|| cache::lookup(&url)).flatten();
         if let Some(e) = cached.take_if(|e| e.fresh()) {
+            cache::HITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             return Ok(e.response());
         }
         let mut resp = send(&req, body.clone(), cached.as_ref())?;
@@ -383,6 +384,7 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
         cookies::store(&parsed, &set, req.cookie_context());
         if let (304, Some(e)) = (status, cached) {
             cache::refresh(&e, resp.headers());
+            cache::REVALIDATED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             return Ok(e.response());
         }
         if status == 401 {
@@ -589,6 +591,7 @@ fn send(req: &Request, body: Option<Vec<u8>>, validators: Option<&cache::Entry>)
         let value = reqwest::header::HeaderValue::from_str(&v).map_err(|e| format!("header {k}: {e}"))?;
         map.insert(name, value);
     }
+    cache::NETWORK.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut rb = client()?.request(method, req.url.as_str()).headers(map);
     if let Some(b) = body {
         rb = rb.body(b);

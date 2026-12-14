@@ -128,6 +128,11 @@ impl App {
         self.load(i, url, false);
     }
 
+    /// Ctrl+Shift+R / Shift+F5.
+    pub fn reload_hard(&mut self, i: usize) {
+        self.reload(i)
+    }
+
     /// Stop loading: drop the document request (the old page stays) and every pending
     /// sub-resource. ponytail: page fetch()/XHR and scripts already requested still arrive.
     pub fn stop(&mut self, i: usize) {

@@ -437,6 +437,7 @@ impl App {
         }
         let tab = &mut self.tabs[i];
         tab.load.t.scripts_ms = t_scripts.elapsed().as_secs_f64() * 1000.0;
+        tab.load.t.js_ms = tab.load.t.scripts_ms;
         tab.state = State::Live(arena);
         tab.doc_req = None;
         tab.history[tab.hist] = url;
@@ -728,6 +729,7 @@ impl App {
             if let Some((_, k)) = self.script_reqs.remove(&req) {
                 if let (Some(a), Some(r)) = (self.tabs[i].arena(), self.tabs[i].root()) {
                     let p = r as *mut Root;
+                    let t = Instant::now();
                     a.enter(|| {
                         let code = match &res {
                             Ok(r) if r.status < 400 => String::from_utf8_lossy(&r.body).into_owned(),
@@ -735,6 +737,7 @@ impl App {
                         };
                         crate::jsdom::script_arrived(p, k, code);
                     });
+                    self.tabs[i].load.t.js_ms += t.elapsed().as_secs_f64() * 1000.0;
                     if i == self.active {
                         self.content_dirty = true;
                     }
@@ -762,6 +765,7 @@ impl App {
                 continue;
             };
             let root = unsafe { &mut *(a.root() as *mut Root) };
+            let t_handler = Instant::now();
             a.enter(|| {
                 match &res {
                     Ok(_) if !keep => handler.error(req_url.clone(), "font arrived after its font-display swap period".into()),
@@ -775,6 +779,8 @@ impl App {
                     crate::jsdom::resource_done(root as *mut Root, &r.url, r.status < 400);
                 }
             });
+            let t = &mut self.tabs[i].load.t;
+            *if image { &mut t.image_ms } else { &mut t.sub_ms } += t_handler.elapsed().as_secs_f64() * 1000.0;
             if blocking_css {
                 // Its @imports (just queued by the parse above) block rendering like it does.
                 self.tabs[i].load.importing = true;

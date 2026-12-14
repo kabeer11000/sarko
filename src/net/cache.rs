@@ -11,11 +11,29 @@
 
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::RwLock;
 
 use super::{unix_now, Response};
 
 static DIR: RwLock<Option<PathBuf>> = RwLock::new(None);
+
+/// Process-wide counters (bench and diagnostics): responses served from the cache without a
+/// request, revalidations answered 304, and requests that went to the network.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Stats {
+    pub hits: u64,
+    pub revalidated: u64,
+    pub network: u64,
+}
+
+pub(super) static HITS: AtomicU64 = AtomicU64::new(0);
+pub(super) static REVALIDATED: AtomicU64 = AtomicU64::new(0);
+pub(super) static NETWORK: AtomicU64 = AtomicU64::new(0);
+
+pub fn stats() -> Stats {
+    Stats { hits: HITS.load(Relaxed), revalidated: REVALIDATED.load(Relaxed), network: NETWORK.load(Relaxed) }
+}
 
 /// Entries larger than this are not stored.
 const MAX_ENTRY: usize = 16 << 20;
