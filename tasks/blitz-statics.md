@@ -154,3 +154,15 @@ still there), a revive in another process dangles.
   of immutable strings, valid in every world of the process).
 - Check: `SARKO_SM_AUDIT=1` audits every saved world at freeze for pointers into private memory
   outside arenas (js-engine.md); `--jsrevive` fails on any hit.
+
+## 2026-12-15: reload-cache globals (all outside arenas, rebuildable, nothing in an arena points in)
+- src/net/cache.rs: `HOT` (memory layer: Mutex<BTreeMap> of Arc<Entry>), `TAB_MODES`,
+  `REVALIDATING`, counters. Mutated only under `arena::outside`; arenas receive copies
+  (`Entry::response` clones in the caller's context).
+- spikes/blitz-arena/src/imagecodec.rs `DECODED`: decoded pixels keyed by encoded-bytes hash
+  (fixed-key SipHash, not seeded per process: keys never enter an arena anyway). Hits are
+  copied into the arena.
+- spikes/blitz-arena/src/bfcache.rs `CACHE` (thread_local, const-empty Vecs): Hibernated
+  handles and released Arenas, main thread only, built under `arena::outside`.
+- vendor/blitz-dom `SARKO_IMAGE_CACHE`: OnceLock of two fn pointers into the exe image, set at
+  start-up outside arenas (same pattern as `SARKO_IMAGE_DECODER`).
