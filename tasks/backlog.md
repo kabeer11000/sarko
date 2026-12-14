@@ -24,7 +24,7 @@ Measured with the bench + corpus, not by feel:
   memory, networking, CSS effects, first-load, forms/navigation, engine benchmark (S3.2c).
 - Wave 3 (next): JIT engine integration (winner of S3.2c), YouTube end to end, iframes and
   reCAPTCHA, site corpus sweep with fixes, accessibility tree, IME, DevTools-lite, Panes branch.
-- Wave 4: long tail (WebGL, clipboard/permissions UI, printing), polish, heavy testing.
+- Wave 4: long tail (WebGPU + WebGL: tasks/gpu-apis.md; clipboard/permissions UI, printing), polish, heavy testing.
 
 ## Core: hibernation, memory, process model
 - [done] Snapshot format v3 (skip uncommitted/zero/free, protections, exec) -- snapshot-format.md
@@ -36,7 +36,7 @@ Measured with the bench + corpus, not by feel:
 - [todo] P1 Decoded images out of the arena (outside cache keyed by content hash, rebuilt on
   revive); then shrink slots back from 4 GiB
 - [todo] P1 Saved last frame per tab (show instantly on revive while GPU state rebuilds)
-- [todo] P1 GC/compaction before hibernate (QuickJS JS_RunGC; arena free-list coalescing)
+- [todo] P1 GC/compaction before hibernate (QuickJS JS_RunGC; arena free-list coalescing done 2026-12-14)
 - [todo] P2 Cross-tab page dedup (identical framework code pages), compressed cold snapshots
 - [todo] P2 macOS port (spawn with ASLR disabled, mmap MAP_FIXED; run spikes/macos-aslr first) --
   macos-aslr.md; Linux port (personality(ADDR_NO_RANDOMIZE), mmap)
