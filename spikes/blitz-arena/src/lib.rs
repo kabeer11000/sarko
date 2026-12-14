@@ -31,6 +31,7 @@ pub mod media;
 pub mod net;
 pub mod render;
 pub mod render_fx;
+mod render_gpu;
 pub mod render_guard;
 mod render_mirror;
 pub mod web;

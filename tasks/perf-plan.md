@@ -205,3 +205,23 @@ blitz-paint `draw_svg_image_layer`); pre-existing `tests/web` integration test d
 3. wheel 1-2 ms (scroll event dispatch) on wikipedia / cards: profile.
 4. P2 render thread: with CPU and GPU now overlapping, moving present/vsync off the main thread
    is the next frame-time win; needs browser.rs / engine.rs (lead-owned files).
+
+## P2 render thread (done, branch worktree-perf-plan)
+- render.rs is the main-thread half: paint walk into a vello scene (through the Mirror), CSS
+  filter regions recorded as jobs (render_fx `Record`: the region's recording replayed through
+  the Mirror, a placeholder image with an empty blob returned at once). render_gpu.rs is the
+  render side: filter jobs (rendered, filtered, bound with `vello.override_image`), the frame's
+  vello render, the overflow guard, surface present (vsync wait). Window surfaces and offscreen
+  without readback run it on the `sarko-render` thread; a rendezvous channel keeps one frame in
+  flight and returns frames for reuse. Readback renderers (probes, tests) run it inline.
+  `SARKO_RENDER_THREAD=0`: inline (A/B).
+- Invariants: the render thread never enters an arena; scenes and jobs hold only Mirror copies,
+  pinned font-pack data and placeholder blobs. Its allocations are system heap.
+- bench --only render --quick, GPU, main-thread frame median ms, inline -> thread (same build,
+  no builds running): wikipedia 6.92 -> 5.41, hn 3.20 -> 2.05, article 3.91 -> 2.38, cards 4.69
+  -> 3.43, glass 8.07 -> 6.32, panes-header 2.74 -> 2.12, panes 25.9 -> 13.9 (its filter
+  regions now render off-thread: effects 4.1-17 -> ~5).
+- Real window (panes, SARKO_AUTOSCROLL=40, 60 Hz display): thread: interval 16.6 ms, one long
+  frame in ~240; inline: up to 2 long frames per 30 (max 53 ms).
+- Checks: --selftest identical, --anim 29/29, --media 16/16 + child 5/5, --chrome 27/27,
+  PROBE_GPU panes readback (inline path) correct.

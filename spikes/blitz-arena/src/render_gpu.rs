@@ -1,0 +1,345 @@
+//! The GPU half of the renderer (render.rs): device, vello, CSS filter jobs (render_fx.rs), the
+//! overflow guard (render_guard.rs) and the window surface. It takes finished frames: the
+//! vello scene the main thread painted (through the Mirror, so it holds no arena memory) and
+//! the filter regions recorded during that paint.
+//!
+//! With a window surface (and offscreen without readback, as the bench measures it) it runs on
+//! its own thread (`RenderThread`): the main thread hands a frame over and goes back to input,
+//! JS and layout while vello encodes, the GPU renders and present waits for vsync. One frame is
+//! in flight: handing over the next one waits until the render thread took the last. Readback
+//! renderers (probes, tests) run it inline, so their pixels are ready when present() returns.
+//! `SARKO_RENDER_THREAD=0` runs it inline everywhere (A/B).
+//!
+//! Hibernation invariants: the render thread never enters an arena and only sees outside
+//! blobs (Mirror copies, pinned font-pack data, filter placeholders). Its allocations land on
+//! the system heap; nothing it keeps points into an arena (invariants 2 and 4).
+
+use crate::render_fx::{FxJob, GpuFx};
+use crate::render_guard::FrameGuard;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc;
+use vello::peniko::Color;
+use vello::wgpu;
+
+/// One painted frame for the render side.
+pub(crate) struct Frame {
+    pub scene: vello::Scene,
+    /// Filtered regions, in paint order (a later region may draw an earlier one's image).
+    pub jobs: Vec<FxJob>,
+    /// Blob ids of cached filtered images drawn again.
+    pub keeps: Vec<u64>,
+    pub w: u32,
+    pub h: u32,
+}
+
+impl Frame {
+    pub(crate) fn new() -> Frame {
+        Frame { scene: vello::Scene::new(), jobs: Vec::new(), keeps: Vec::new(), w: 1, h: 1 }
+    }
+
+    /// Forget what was painted (a region painted twice before present).
+    pub(crate) fn clear(&mut self) {
+        self.scene.reset();
+        self.jobs.clear();
+        self.keeps.clear();
+    }
+}
+
+pub(crate) enum Target {
+    /// vello renders with compute into `view`, which is then blitted onto the swapchain image.
+    Surface { surface: wgpu::Surface<'static>, config: wgpu::SurfaceConfiguration, view: wgpu::TextureView, blitter: wgpu::util::TextureBlitter },
+    Offscreen { view: wgpu::TextureView, readback: Option<wgpu::Buffer> },
+}
+
+impl Target {
+    pub(crate) fn surface(surface: wgpu::Surface<'static>, adapter: &wgpu::Adapter, device: &wgpu::Device, w: u32, h: u32) -> Result<Target, String> {
+        let format = surface
+            .get_capabilities(adapter)
+            .formats
+            .into_iter()
+            .find(|f| matches!(f, wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Bgra8Unorm))
+            .ok_or("no Rgba8Unorm/Bgra8Unorm surface format")?;
+        let config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format,
+            width: w,
+            height: h,
+            present_mode: wgpu::PresentMode::AutoVsync,
+            color_space: wgpu::SurfaceColorSpace::Auto,
+            desired_maximum_frame_latency: 2,
+            alpha_mode: wgpu::CompositeAlphaMode::Auto,
+            view_formats: vec![],
+        };
+        surface.configure(device, &config);
+        let view = target_view(device, w, h, wgpu::TextureUsages::TEXTURE_BINDING);
+        Ok(Target::Surface { surface, config, view, blitter: wgpu::util::TextureBlitter::new(device, format) })
+    }
+
+    pub(crate) fn offscreen(device: &wgpu::Device, w: u32, h: u32, readback: bool) -> Target {
+        let readback = readback.then(|| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("sarko readback"),
+                size: (w * 4).next_multiple_of(256) as u64 * h as u64,
+                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        });
+        Target::Offscreen { view: target_view(device, w, h, wgpu::TextureUsages::TEXTURE_BINDING), readback }
+    }
+}
+
+/// An Rgba8Unorm texture vello can render into (storage binding), plus `usage`.
+pub(crate) fn target_view(device: &wgpu::Device, w: u32, h: u32, usage: wgpu::TextureUsages) -> wgpu::TextureView {
+    let tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("sarko target"),
+        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        usage: wgpu::TextureUsages::STORAGE_BINDING | usage,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        view_formats: &[],
+    });
+    tex.create_view(&Default::default())
+}
+
+pub(crate) struct GpuRender {
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
+    pub target: Target,
+    pub vello: vello::Renderer,
+    /// CSS filters on the GPU (render_fx.rs); SARKO_GPU_FX=0 keeps them on the CPU (A/B).
+    pub fx: Option<GpuFx>,
+    /// vello renders are submitted without waiting; frames that overflowed are not shown.
+    pub guard: FrameGuard,
+    /// The last frame that rendered without overflow: what the surface / readback shows.
+    shown: wgpu::TextureView,
+    /// Offscreen without readback (bench): submissions in flight, bounded like a swapchain.
+    in_flight: std::collections::VecDeque<wgpu::SubmissionIndex>,
+    /// A frame was not shown (overflow found while waiting for a readback, surface rebuilt).
+    pub repaint: bool,
+}
+
+impl GpuRender {
+    pub(crate) fn new(device: wgpu::Device, queue: wgpu::Queue, target: Target, vello: vello::Renderer, w: u32, h: u32) -> GpuRender {
+        let fx = (std::env::var("SARKO_GPU_FX").as_deref() != Ok("0")).then(|| GpuFx::new(&device));
+        let guard = FrameGuard::new(&device, &queue);
+        let shown = target_view(&device, w, h, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC);
+        GpuRender { device, queue, target, vello, fx, guard, shown, in_flight: Default::default(), repaint: false }
+    }
+
+    pub(crate) fn resize(&mut self, w: u32, h: u32) {
+        self.shown = target_view(&self.device, w, h, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC);
+        self.repaint = true; // the new `shown` is blank until a frame passes the guard
+        match &mut self.target {
+            Target::Surface { surface, config, view, .. } => {
+                *view = target_view(&self.device, w, h, wgpu::TextureUsages::TEXTURE_BINDING);
+                (config.width, config.height) = (w, h);
+                surface.configure(&self.device, config);
+            }
+            Target::Offscreen { readback, .. } => {
+                let rb = readback.is_some();
+                self.target = Target::offscreen(&self.device, w, h, rb);
+            }
+        }
+    }
+
+    /// Counters of earlier frames (never blocks): true if one was held back.
+    pub(crate) fn take_repaint(&mut self) -> bool {
+        let r = self.guard.take_repaint(&self.device, &mut self.vello, false);
+        r | std::mem::take(&mut self.repaint)
+    }
+
+    /// Render `f` (its scene is left reset for reuse); true if `out` (readback) holds the pixels.
+    pub(crate) fn frame(&mut self, f: &mut Frame, out: &mut [u32]) -> bool {
+        // Grow before this frame renders, and keep ring slots free for callers that never ask
+        // take_repaint (bench, probes).
+        self.repaint |= self.guard.take_repaint(&self.device, &mut self.vello, false);
+        let (w, h) = (f.w, f.h);
+        // Filtered regions first: the frame's scene draws their images.
+        if let Some(fx) = &mut self.fx {
+            for job in f.jobs.drain(..) {
+                fx.run_job(job, &mut self.vello, &mut self.guard, &self.device, &self.queue);
+            }
+            for id in f.keeps.drain(..) {
+                fx.keep(id);
+            }
+        }
+        f.jobs.clear();
+        f.keeps.clear();
+        let (device, queue) = (&self.device, &self.queue);
+        let params = vello::RenderParams { base_color: Color::WHITE, width: w, height: h, antialiasing_method: vello::AaConfig::Area };
+        let (Target::Surface { view, .. } | Target::Offscreen { view, .. }) = &self.target;
+        if std::env::var_os("SARKO_RENDER_TRACE").is_some() {
+            let e = f.scene.encoding();
+            eprintln!("render: scene {w}x{h}: {} paths, {} path tags, {} path data words, {} draw tags, {} draw data words, {} transforms", e.n_paths, e.path_tags.len(), e.path_data.len(), e.draw_tags.len(), e.draw_data.len(), e.transforms.len());
+        }
+        // No wait for the GPU here (render_guard.rs): vello's work for this frame, then the
+        // guard copies it to `shown` unless it overflowed.
+        let rendered = self.guard.render(&mut self.vello, device, queue, &f.scene, view, &params);
+        f.scene.reset();
+        if let Some(fx) = &mut self.fx {
+            fx.end_frame(&mut self.vello);
+        }
+        let mut enc = device.create_command_encoder(&Default::default());
+        self.guard.finish(device, &mut enc, view, &self.shown, (w, h));
+        let index = queue.submit([enc.finish()]);
+        self.guard.submitted();
+        if rendered.is_err() {
+            return false;
+        }
+        match &self.target {
+            Target::Surface { surface, config, blitter, .. } => {
+                let tex = match surface.get_current_texture() {
+                    wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
+                    wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                        surface.configure(device, config);
+                        self.repaint = true;
+                        return false;
+                    }
+                    _ => return false, // timeout / occluded: skip this frame
+                };
+                let mut enc = device.create_command_encoder(&Default::default());
+                blitter.copy(device, &mut enc, &self.shown, &tex.texture.create_view(&Default::default()));
+                queue.submit([enc.finish()]);
+                queue.present(tex);
+                false
+            }
+            Target::Offscreen { readback: None, .. } => {
+                // Like a swapchain with two frames of latency: wait only for the frame before
+                // the last one, so CPU and GPU overlap as they do on screen.
+                self.in_flight.push_back(index);
+                if self.in_flight.len() > 2
+                    && let Some(old) = self.in_flight.pop_front()
+                {
+                    let _ = device.poll(wgpu::PollType::Wait { submission_index: Some(old), timeout: None });
+                }
+                false
+            }
+            Target::Offscreen { readback: Some(buf), .. } => {
+                // Readback (probes, tests): the pixels are needed now, so wait for the counters
+                // and report an overflowed frame as not shown.
+                if self.guard.take_repaint(device, &mut self.vello, true) {
+                    self.repaint = true;
+                    return false;
+                }
+                let stride = (w * 4).next_multiple_of(256);
+                let mut enc = device.create_command_encoder(&Default::default());
+                enc.copy_texture_to_buffer(
+                    self.shown.texture().as_image_copy(),
+                    wgpu::TexelCopyBufferInfo {
+                        buffer: buf,
+                        layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(stride), rows_per_image: None },
+                    },
+                    wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                );
+                queue.submit([enc.finish()]);
+                let slice = buf.slice(..);
+                slice.map_async(wgpu::MapMode::Read, |_| {});
+                let _ = device.poll(wgpu::PollType::wait_indefinitely());
+                {
+                    let Ok(data) = slice.get_mapped_range() else { return false };
+                    for (row, px_row) in out.chunks_exact_mut(w as usize).enumerate() {
+                        let src = &data[row * stride as usize..][..w as usize * 4];
+                        for (px, c) in px_row.iter_mut().zip(src.chunks_exact(4)) {
+                            *px = (c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32;
+                        }
+                    }
+                }
+                buf.unmap();
+                true
+            }
+        }
+    }
+}
+
+enum Msg {
+    Frame(Frame),
+    Resize(u32, u32),
+}
+
+/// What the render thread reports back without blocking the main thread.
+#[derive(Default)]
+struct Shared {
+    repaint: AtomicBool,
+    /// f64 bits of the last GPU frame time, ms.
+    gpu_ms: AtomicU64,
+}
+
+/// `GpuRender` on its own thread.
+pub(crate) struct RenderThread {
+    tx: Option<mpsc::SyncSender<Msg>>,
+    /// Rendered frames come back for reuse (scene and job vectors keep their capacity).
+    back: mpsc::Receiver<Frame>,
+    shared: Arc<Shared>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl RenderThread {
+    pub(crate) fn spawn(mut r: GpuRender) -> RenderThread {
+        // Rendezvous: a send completes when the render thread takes the frame, so at most one
+        // frame waits while another renders (the main thread is never more than a frame ahead).
+        let (tx, rx) = mpsc::sync_channel::<Msg>(0);
+        let (back_tx, back) = mpsc::channel();
+        let shared = Arc::new(Shared::default());
+        let sh = shared.clone();
+        let handle = std::thread::Builder::new()
+            .name("sarko-render".into())
+            .spawn(move || {
+                loop {
+                    // While idle, still read the counters of finished frames: a held-back frame
+                    // must be repainted even if nothing else changes.
+                    match rx.recv_timeout(std::time::Duration::from_millis(16)) {
+                        Ok(Msg::Frame(mut f)) => {
+                            r.frame(&mut f, &mut []);
+                            let _ = back_tx.send(f);
+                        }
+                        Ok(Msg::Resize(w, h)) => r.resize(w, h),
+                        Err(mpsc::RecvTimeoutError::Timeout) => {}
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    }
+                    if r.take_repaint() {
+                        sh.repaint.store(true, Ordering::Release);
+                    }
+                    sh.gpu_ms.store(r.guard.gpu_ms.to_bits(), Ordering::Relaxed);
+                }
+            })
+            .expect("spawn render thread");
+        RenderThread { tx: Some(tx), back, shared, handle: Some(handle) }
+    }
+
+    /// A frame to paint into: one the render thread finished with, or a new one.
+    pub(crate) fn recycled(&self) -> Option<Frame> {
+        self.back.try_recv().ok()
+    }
+
+    /// Hand `f` over; false if the render thread is gone.
+    pub(crate) fn send(&self, f: Frame) -> bool {
+        self.tx.as_ref().is_some_and(|tx| tx.send(Msg::Frame(f)).is_ok())
+    }
+
+    pub(crate) fn resize(&self, w: u32, h: u32) {
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(Msg::Resize(w, h));
+        }
+    }
+
+    pub(crate) fn take_repaint(&self) -> bool {
+        self.shared.repaint.swap(false, Ordering::AcqRel)
+    }
+
+    pub(crate) fn gpu_ms(&self) -> f64 {
+        f64::from_bits(self.shared.gpu_ms.load(Ordering::Relaxed))
+    }
+}
+
+impl Drop for RenderThread {
+    /// Stop the thread and wait for it: the surface it owns must go before the window.
+    fn drop(&mut self) {
+        self.tx = None;
+        if let Some(h) = self.handle.take() {
+            let _ = h.join();
+        }
+    }
+}
