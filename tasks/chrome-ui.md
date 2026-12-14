@@ -1,0 +1,115 @@
+# chrome-ui: browser chrome, crisp DPI, frameless window, settings, debug HUD
+
+Code: `spikes/blitz-arena/src/chrome/` (mod.rs layers and ticks, html.rs bar and menus,
+commands.rs, frame.rs, settings.rs, hud.rs, panel.rs, selftest.rs, win.rs). Hooks in
+`bin/browser.rs` (marked below) and one line in `engine.rs`.
+
+## 1. Blur at 125% / 150% (done, 2026-12-15)
+
+Owner's display: 125% (AppliedDPI 120). Root cause measured, not guessed:
+
+- DPI awareness was fine: the window is per-monitor v2 (`GetWindowDpiAwarenessContext` = 2,
+  `GetDpiForWindow` = 120), the swapchain is the client size in device pixels, nothing is
+  stretched by Windows or minifb.
+- Text was fine: vello hints glyphs at the device ppem and snaps baselines; ink density matches
+  Edge (sarko 42% solid glyph pixels vs Edge 31%; Edge's remaining edge is ClearType LCD AA).
+- **Geometry was the cause.** Taffy rounded layout to whole CSS px, paint multiplied by 1.25:
+  every edge at a non-multiple of 4 CSS px fell between device pixels. A 1px line was a black
+  row plus a 25% grey row, or two 50-75% grey rows; box borders likewise. That softness on
+  every border, rule and box edge is the "blurry" look.
+
+Fix (vendor patches, `// sarko patch:`):
+- `vendor/blitz-dom/src/layout/mod.rs`, `resolve.rs`: `taffy::round_layout` runs on layouts
+  scaled by the device pixel ratio (`LayoutPassState::round_k`), so final layouts are whole
+  device pixels. Identical to before at 100% and 200% (k = 1, 2). Border widths were already
+  snapped to device pixels by Stylo (`snap_as_border_width`).
+- `vendor/blitz-paint/src/render.rs`: root and element scroll offsets translate by whole
+  device pixels.
+
+Measured with `tests/crisp.html` (1px lines at every sub-pixel phase, bordered boxes, text),
+screenshots of our own window (`scripts/win-shot.ps1`, PrintWindow, no input) and
+`scripts/crisp-check.py` (grey pixels along cuts through the lines; 0 = crisp):
+
+| scale | before: grey h-lines / v-lines / box edges | after |
+|---|---|---|
+| 100% | 0 / 0 / 0 | 0 / 0 / 0 |
+| 125% | 8 / 12 / 5 | 0 / 0 / 0 |
+| 150% | 8 / 8 / 3 | 0 / 0 / 0 |
+| 200% | 0 / 0 / 0 | 0 / 0 / 0 |
+
+At 125% the after values equal headless Edge's pixel for pixel (`--force-device-scale-factor=1.25`):
+lines are 1 or 2 device px depending on position, never grey (Chrome snaps the same way).
+Shots (not tracked): `target-agents/chrome-ui-vm/shots/{before,after}-{1,1.25,1.5,2}.png`,
+`before-125-zoom.png`, `after-125-zoom.png`, `edge-125.png`.
+Reproduce: `SARKO_SCALE=<s> browser.exe --fresh file:///.../tests/crisp.html`, then
+`powershell -File scripts/win-shot.ps1 -ProcId <pid> -Out x.png; python scripts/crisp-check.py x.png <s>`.
+
+Remaining (not blur, a look difference): Edge uses ClearType (subpixel LCD) text; vello has
+grayscale AA only. An LCD text path would need per-channel coverage in vello's fine shader and
+an opaque-background rule; not started.
+
+## 2. Frameless window (done)
+
+`chrome/frame.rs` subclasses minifb's window procedure (`frame::install(hwnd)` right after
+`Window::new`; `SARKO_FRAME=native` keeps the Windows caption):
+- `WM_NCCALCSIZE`: default borders on left/right/bottom (DWM keeps shadow, rounded corners,
+  resize), the caption removed; maximized windows keep the off-screen border out of the client
+  (measured: maximized client = work area 0,0 1920x1020).
+- `WM_NCHITTEST`: top band -> HTTOP/HTTOPLEFT/HTTOPRIGHT, empty strip and the 6 px above tabs ->
+  HTCAPTION (drag, double-click maximize, snap, system menu), window buttons -> HTMINBUTTON /
+  HTMAXBUTTON (Windows 11 snap layouts flyout) / HTCLOSE, the rest client. Verified by sending
+  WM_NCHITTEST to our window at known points (all 12 codes as expected).
+- Buttons are drawn by the chrome (html.rs `window_buttons`, 46 x 38 CSS px, red close hover);
+  NC mouse messages for them are handled (no classic button painting), action on release.
+- The chrome publishes caption geometry to atomics after each rebuild (`frame::publish`); the
+  window procedure allocates nothing (safe whatever arena the thread is in).
+- `DWMWA_WINDOW_CORNER_PREFERENCE = ROUND`; dark/light border via the existing title_bar().
+Not verified by hand: the snap layouts flyout needs a real hover (no input sent from agents).
+Windows 10 shows no top border line on a frameless window (known, cosmetic).
+Process mode (`SARKO_PROCESS=1`, browser_parts/proc_mode.rs) gets the frameless window too,
+but its loop does not call chrome_tick, so button hover does not repaint there.
+
+## 3. Settings (done)
+
+Ctrl+comma, menu "Settings", or `sarko://settings` / `about:settings` typed in the address bar
+open a two-column chrome popup (`settings.rs`). Stored in `<data>/ui.txt` next to the window
+prefs (keys: search, startup, home, idle, max-live, renderer, layers, zoom, theme, hud).
+Precedence: env var > setting > default. Settings that exist only as env knobs are filled into
+the environment at startup when unset (`apply_env`: SARKO_RENDER=cpu, SARKO_LAYERS=0), so every
+reader (renderer, GpuGuard, content processes) agrees; those two say "Applies after a restart".
+- Search engine (DuckDuckGo/Google/Bing/Brave): `normalize_url` -> `settings::search_url`
+  (an atomic index, no allocation).
+- Startup: restore session or open the home page; home page = start page or "Use current page".
+- Hibernation: idle time before a background tab hibernates (30 s .. 60 min, never;
+  `SARKO_IDLE_SECS` overrides) and live tabs at most (`App::enforce_live_limit`, LRU).
+- Theme system/light/dark, default zoom (tabs without their own zoom follow it; Ctrl+0 and the
+  badge use it), renderer GPU/CPU, page layers, debug HUD, clear browsing data (cookies, HTTP
+  cache, webstorage files; ponytail: localStorage a live page already opened stays in memory
+  until it reloads), about (version, profile, JS engine, renderer and scale, tabs, data folder).
+Deferred: typing a custom home page URL (needs a text field in the popup), restart button.
+
+## 4. Debug HUD (done)
+
+Ctrl+Shift+F, the menu or the settings switch (persisted). A chrome layer top-right of the page
+(`hud.rs`): FPS, last frame ms, dropped frames (vsync intervals missed between consecutive
+frames, 60 Hz assumed), layout / paint / raster ms (renderer FrameStats), present ms, GPU ms,
+chrome rebuild ms, active tab arena and JS heap, process RSS and private bytes, live /
+hibernated / total tabs, last hibernate and revive of the tab, requests open. Refreshed every
+500 ms while shown (that refresh is the only extra frame it causes). Hidden: one bool check in
+chrome_tick, no layer, no frames (selftest checks chrome_tick stays clean).
+
+## Gates (2026-12-15, SpiderMonkey, release, local Windows, wpt-infra agent's 22 browser
+processes running meanwhile)
+- `--selftest`: example.com and Wikipedia cross-process pixel-identical (HN differs by design).
+- `--jstest`: all PASS, 0 FAIL. `--interaction`: 0 failed. `--dnd`: 30 passed, 0 failed.
+- `--chrome`: 32 passed (new: sarko://settings opens; settings apply + persist in the data
+  folder; Escape closes; defaults restored; Ctrl+Shift+F HUD shown, refreshed, hidden costs
+  nothing).
+- bench --quick: see the report section of the merge request / handoff.
+
+## Shared-file edits
+- `engine.rs` normalize_url: search URL from `chrome::settings::search_url` (1 line).
+- `bin/browser.rs`: settings load + apply_env before the DPI/window code; `frame::install`
+  after window creation; idle from settings; startup restore/home; `enforce_live_limit` after
+  auto_sleep; `has_overlay()` for the CPU repaint rule; present time for the HUD.
+- `vendor/blitz-dom` (layout rounding), `vendor/blitz-paint` (scroll rounding).
