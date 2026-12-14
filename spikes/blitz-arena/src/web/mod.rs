@@ -15,6 +15,7 @@ mod canvas;
 mod socket;
 mod store;
 mod worker;
+pub(crate) use worker::js_string;
 
 use crate::arena;
 use crate::engine::{App, Root};

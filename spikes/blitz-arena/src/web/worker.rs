@@ -60,11 +60,12 @@ fn boot(p: *mut Root, w: usize, code: &str) {
     s.workers[w].ctx = ctx as usize;
     let ops: Vec<String> = super::OPS.iter().map(|(n, v)| format!("{n}:{v}")).collect();
     let src = format!(
-        "(function (N, OP, C, WID, HREF) {{\n{}\n}})(globalThis.__n, {{{}}}, (function () {{ {} }})(), {id}, {});\ndelete globalThis.__n;",
+        "(function (N, OP, C, WID, HREF, UA) {{\n{}\n}})(globalThis.__n, {{{}}}, (function () {{ {} }})(), {id}, {}, {});\ndelete globalThis.__n;",
         include_str!("worker.js"),
         ops.join(","),
         include_str!("clone.js"),
-        js_string(&url)
+        js_string(&url),
+        js_string(&crate::net::user_agent())
     );
     js::eval(ctx, include_str!("../webstd/encoding.js"), "sarko:encoding"); // TextEncoder/Decoder
     js::eval(ctx, &src, "sarko:worker");
@@ -73,7 +74,7 @@ fn boot(p: *mut Root, w: usize, code: &str) {
     }
 }
 
-fn js_string(s: &str) -> String {
+pub(crate) fn js_string(s: &str) -> String {
     let mut o = String::from("\"");
     for c in s.chars() {
         match c {

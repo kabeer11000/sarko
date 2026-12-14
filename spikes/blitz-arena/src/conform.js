@@ -21,8 +21,10 @@
 
   // navigator: a Navigator instance whose attributes are accessors on Navigator.prototype.
   const old = g.navigator || {};
+  const ua = g.__sarko_ua || old.userAgent;
+  delete g.__sarko_ua;
   const values = {
-    userAgent: old.userAgent, appVersion: String(old.userAgent || '').replace(/^Mozilla\//, ''), appName: 'Netscape', appCodeName: 'Mozilla', product: 'Gecko',
+    userAgent: ua, appVersion: String(ua || '').replace(/^Mozilla\//, ''), appName: 'Netscape', appCodeName: 'Mozilla', product: 'Gecko',
     platform: old.platform || 'Win32', language: old.language || 'en-US', languages: Object.freeze((old.languages || ['en-US']).slice()),
     onLine: old.onLine !== false, cookieEnabled: true, webdriver: false, hardwareConcurrency: old.hardwareConcurrency || 4, maxTouchPoints: 0,
     vendor: '', vendorSub: '', productSub: '20030107', doNotTrack: null, pdfViewerEnabled: false,

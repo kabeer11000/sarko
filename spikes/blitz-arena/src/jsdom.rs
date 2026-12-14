@@ -192,6 +192,8 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, include_str!("media.js"), "sarko:media");
         js::eval(ctx, include_str!("anim/anim.js"), "sarko:anim"); // animations stream: events, WAAPI
         crate::web::install(ctx); // web stream (src/web): storage, canvas, sockets, workers
+        // navigator.userAgent is the User-Agent the network layer sends (HTML: "default User-Agent value").
+        js::eval(ctx, &format!("globalThis.__sarko_ua = {};", crate::web::js_string(&crate::net::user_agent())), "sarko:ua");
         js::eval(ctx, include_str!("conform.js"), "sarko:conform"); // last boot script (tasks/js-engine.md)
         crate::forms::install(ctx); // forms stream (src/forms): forms, files, history, location
         crate::frames::install(ctx); // iframes (src/frames): parent/top/frames, contentWindow, postMessage

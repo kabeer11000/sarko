@@ -15,7 +15,7 @@ g.postMessage = (data) => N(OP.workerUp, WID, C.ser(data));
 g.close = () => N(OP.workerEnd, WID);
 g.importScripts = (...urls) => { for (const u of urls) (0, eval)(N(OP.workerImport, WID, String(u))); };
 g.location = { href: HREF, toString: () => HREF, origin: HREF.replace(/^(\w+:\/\/[^/]+).*$/, '$1') };
-g.navigator = { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) sarko/0.1', hardwareConcurrency: 1, language: 'en-US', onLine: true };
+g.navigator = { userAgent: UA, hardwareConcurrency: 1, language: 'en-US', onLine: true };
 g.structuredClone = (v) => C.clone(v);
 // MessageChannel inside the worker (scheduling libraries post to themselves through one).
 // ponytail: ports stay within this worker; transferring a port to the page is not supported.
