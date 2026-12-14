@@ -49,7 +49,8 @@ while IFS= read -r f; do [ -n "$f" ] && rm -f "$f"; done < deleted
 rm -f changed deleted
 B="${SARKO_VM_BUILD:-/mnt/nvme/sarko}"
 export RUSTUP_TOOLCHAIN=1.99.1 CARGO_TARGET_DIR="$B/target/$name" CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
-command -v sccache >/dev/null && export RUSTC_WRAPPER=sccache SCCACHE_DIR="$B/sccache"
+command -v sccache >/dev/null && export SARKO_INNER_WRAPPER=sccache SCCACHE_DIR="$B/sccache"
+chmod +x scripts/linux-vm/rustc-host.sh; export RUSTC_WRAPPER="$PWD/scripts/linux-vm/rustc-host.sh"
 # cargo-xwin: Microsoft's CRT/SDK, licence accepted by the lead for build use (tasks/build-vm.md).
 export XWIN_ACCEPT_LICENSE=1 XWIN_CACHE_DIR="$B/xwin"
 bash -c "$cmd"
