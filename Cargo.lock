@@ -4077,8 +4077,6 @@ dependencies = [
 [[package]]
 name = "stylo_taffy"
 version = "0.3.0-beta.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5dd6b776d102f11412332558d977f16ee2fd212f5d1c98a597ffebb5e550f25d"
 dependencies = [
  "bitflags 2.13.2",
  "stylo",

@@ -409,6 +409,22 @@ impl BaseDocument {
         }
     }
 
+    /// Whether the user may scroll the viewport on the x / y axis: false where the viewport's
+    /// overflow (the root's, or the propagated <body>'s) is `hidden` or `clip`.
+    fn viewport_user_scrollable(&self) -> (bool, bool) {
+        use style::values::computed::Overflow;
+        let Some(root) = self.try_root_element() else { return (true, true) };
+        let body = root
+            .children
+            .iter()
+            .map(|&c| &self.nodes[c])
+            .find(|c| c.overflow_propagates_to_viewport());
+        let Some(styles) = body.unwrap_or(root).primary_styles() else { return (true, true) };
+        let b = styles.get_box();
+        let user = |o: Overflow| !matches!(o, Overflow::Hidden | Overflow::Clip);
+        (user(b.overflow_x), user(b.overflow_y))
+    }
+
     /// Resolve a scroll target to the scroller which actually moves: the root element scrolls
     /// the viewport, per the CSS overflow propagation rules.
     fn canonical_scroll_target(&self, target: ScrollTarget) -> ScrollTarget {
@@ -657,9 +673,13 @@ impl BaseDocument {
                 let scale = self.viewport.scale() as f64;
                 let window_width = self.viewport.window_size.0 as f64 / scale;
                 let window_height = self.viewport.window_size.1 as f64 / scale;
+                // sarko patch: the viewport's overflow is the root's, or the <body>'s when the
+                // root is `visible` (CSS Overflow 3 section 3.3). `hidden` (and `clip`, which
+                // the viewport treats as `hidden`) block user scrolling, not script scrolling.
+                let (user_x, user_y) = self.viewport_user_scrollable();
                 let max = Point {
-                    x: (content_width - window_width).max(0.0),
-                    y: (content_height - window_height).max(0.0),
+                    x: if include_hidden || user_x { (content_width - window_width).max(0.0) } else { 0.0 },
+                    y: if include_hidden || user_y { (content_height - window_height).max(0.0) } else { 0.0 },
                 };
                 (self.viewport_scroll(), Point::ZERO, max)
             }

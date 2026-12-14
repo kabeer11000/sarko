@@ -56,6 +56,8 @@ blitz-paint = { path = "vendor/blitz-paint" }
 blitz-dom = { path = "vendor/blitz-dom" }
 # <noscript> is raw text when page JS runs (tasks/iframes.md: reCAPTCHA fallback frame).
 blitz-html = { path = "vendor/blitz-html" }
+# <body> overflow propagates to the viewport (CSS Overflow 3 section 3.3; YouTube does not scroll otherwise).
+stylo_taffy = { path = "vendor/stylo_taffy" }
 vello = { path = "vendor/vello" }
 # Wheel deltas accumulate between frames instead of the last one winning (tasks/render-perf.md).
 minifb = { path = "vendor/minifb" }

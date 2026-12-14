@@ -1260,6 +1260,12 @@ impl Node {
             if let Some(inline_layout) = el.inline_layout_data.as_deref() {
                 flags |= inline_layout.span_cb_flags;
             }
+            // sarko patch: CSS Overflow 3 section 3.3 (and Ladybird's
+            // Document::propagate_overflow_to_viewport): with an `overflow: visible` root, the
+            // <body>'s overflow applies to the viewport and the body itself uses `visible`.
+            if el.name.local == local_name!("body") && self.overflow_propagates_to_viewport() {
+                flags |= stylo_taffy::StyleFlags::USED_OVERFLOW_VISIBLE;
+            }
         }
 
         #[cfg(feature = "writing-mode")]
@@ -1272,6 +1278,28 @@ impl Node {
         {
             stylo_taffy::TaffyStyloStyle::new(styles, flags)
         }
+    }
+
+    /// Whether this node is the HTML root's first `<body>` child and the root is
+    /// `overflow: visible`, so the body's overflow is the viewport's (CSS Overflow 3 section 3.3).
+    pub(crate) fn overflow_propagates_to_viewport(&self) -> bool {
+        let Some(root) = self.parent_node() else { return false };
+        let is_root = root.parent_node().is_some_and(|d| matches!(d.data, NodeData::Document(..)))
+            && root.data.downcast_element().is_some_and(|el| el.name.local == local_name!("html"));
+        if !is_root || root.first_body_child() != Some(self.id) {
+            return false;
+        }
+        root.primary_styles().is_some_and(|s| {
+            let b = s.get_box();
+            b.overflow_x == style::values::computed::Overflow::Visible && b.overflow_y == style::values::computed::Overflow::Visible
+        })
+    }
+
+    fn first_body_child(&self) -> Option<NodeId> {
+        self.children
+            .iter()
+            .copied()
+            .find(|&c| self.with(c).data.downcast_element().is_some_and(|el| el.name.local == local_name!("body")))
     }
 
     /// The node's style for Taffy, expressed in the axes of the writing mode `layout_wm` (the writing
@@ -2053,6 +2081,27 @@ impl Node {
     }
 
     fn cssom_scroll_size(&self) -> taffy::Size<f32> {
+        let mut size = self.cssom_scroll_size_own();
+        // sarko patch: boxes whose containing block is the initial containing block (absolute
+        // with no positioned ancestor, fixed) are hoisted onto the root and are part of the
+        // viewport's scrolling area (CSS Overflow 3 "scrollable overflow"); taffy's root
+        // positioning pass lays them out but drops their overflow. YouTube's page is one.
+        if self.parent_node().is_some_and(|d| matches!(d.data, NodeData::Document(..))) {
+            for &id in self.hoisted_children.borrow().iter() {
+                let Some(child) = self.tree().get(id) else { continue };
+                if child.primary_styles().is_some_and(|s| s.get_box().position == style::computed_values::position::T::Fixed) {
+                    continue; // fixed boxes do not scroll with the viewport
+                }
+                let l = child.final_layout();
+                let own = child.cssom_scroll_size();
+                size.width = size.width.max(l.location.x + l.size.width.max(own.width));
+                size.height = size.height.max(l.location.y + l.size.height.max(own.height));
+            }
+        }
+        size
+    }
+
+    fn cssom_scroll_size_own(&self) -> taffy::Size<f32> {
         let layout = self.final_layout();
         if self.primary_styles().is_none() {
             return taffy::Size {
