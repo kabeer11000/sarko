@@ -114,3 +114,5 @@ unrelated).
   one decode, outside arenas; pixels are copied into the caller's arena. No cached COM objects.
 - `blitz_dom::Document::sarko_image_events` / `sarko_image_ok`: document fields (in the arena,
   hibernate with it). Pending image requests are not in flight across a hibernate (quiescent).
+- `resvg` 0.51 / `tiny-skia` 0.12 (filtered SVG images rasterized in vendor/blitz-dom): scanned,
+  no lazy statics, global caches or thread pools; rendering allocates in the caller's context.

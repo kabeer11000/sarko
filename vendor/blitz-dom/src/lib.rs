@@ -168,3 +168,11 @@ pub fn build_single_font_ctx(font_data: &[u8]) -> FontContext {
 /// pointer into the exe image (built without ASLR), set once at start-up outside arenas.
 pub type SarkoImageDecoder = fn(&[u8]) -> Option<(u32, u32, Vec<u8>)>;
 pub static SARKO_IMAGE_DECODER: std::sync::OnceLock<SarkoImageDecoder> = std::sync::OnceLock::new();
+
+/// sarko patch: rasterize SVG source if it uses filters (see util::rasterize_filtered_svg); for
+/// the embedder's tests. None when the SVG does not parse or has no filters.
+#[cfg(feature = "svg")]
+pub fn sarko_rasterize_svg(source: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    let tree = usvg::Tree::from_data(source, &usvg::Options::default(), &usvg::Resolvers::default()).ok()?;
+    util::rasterize_filtered_svg(&tree)
+}

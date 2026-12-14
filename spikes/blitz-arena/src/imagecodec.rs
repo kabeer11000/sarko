@@ -75,3 +75,18 @@ fn wic(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
         Some((w, h, px))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    /// vendor/blitz-dom rasterizes SVG images that use filters (anyrender_svg has no SVG
+    /// filters): the result shows the filter output (a green flood), not the black source rect.
+    #[test]
+    fn filtered_svg_images_are_rasterized() {
+        let src = br##"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><filter id="f" x="0" y="0" width="1" height="1"><feFlood flood-color="#00ff00"/></filter><rect width="4" height="4" filter="url(#f)"/></svg>"##;
+        let (w, h, px) = blitz_dom::sarko_rasterize_svg(src).expect("rasterized");
+        assert_eq!((w, h), (4, 4));
+        assert_eq!(&px[0..4], &[0, 255, 0, 255]);
+        let plain = br#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4"/></svg>"#;
+        assert!(blitz_dom::sarko_rasterize_svg(plain).is_none());
+    }
+}

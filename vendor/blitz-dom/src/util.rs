@@ -181,6 +181,37 @@ pub(crate) fn parse_svg(
     crate::node::SvgImageData::from_data(source, &usvg::Options::default(), &resolvers)
 }
 
+/// sarko patch: an SVG image that uses filters, rasterized by resvg at its intrinsic size
+/// (straight-alpha RGBA). anyrender_svg paints SVG through vector scenes without SVG filter
+/// effects, so `<rect filter="url(#noise)">` textures (feTurbulence grain backgrounds) drew as
+/// their unfiltered shape: an opaque black square. None when the SVG has no filters.
+/// ponytail: 1x intrinsic size (the raster size is also the CSS intrinsic size); inline <svg>
+/// elements with filters are still painted without them.
+#[cfg(feature = "svg")]
+pub(crate) fn rasterize_filtered_svg(tree: &usvg::Tree) -> Option<(u32, u32, Vec<u8>)> {
+    if tree.filters().is_empty() {
+        return None;
+    }
+    let size = tree.size().to_int_size();
+    let (w, h) = (size.width(), size.height());
+    if (w as u64) * (h as u64) > 16 << 20 {
+        return None; // huge filtered images keep the vector path
+    }
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h)?;
+    resvg::render(tree, resvg::tiny_skia::Transform::identity(), &mut pixmap.as_mut());
+    let mut rgba = pixmap.take();
+    // tiny-skia stores premultiplied alpha; Blitz raster images are straight alpha.
+    for px in rgba.chunks_exact_mut(4) {
+        let a = px[3] as u32;
+        if a != 0 && a != 255 {
+            for c in &mut px[..3] {
+                *c = ((*c as u32 * 255 + a / 2) / a).min(255) as u8;
+            }
+        }
+    }
+    Some((w, h, rgba))
+}
+
 /// A loaded image as an image usvg can render
 #[cfg(feature = "svg")]
 fn svg_image_kind(image: &crate::node::ImageData) -> Option<usvg::ImageKind> {
@@ -300,3 +331,4 @@ macro_rules! qual_name {
         }
     };
 }
+

@@ -651,7 +651,11 @@ impl ImageHandler {
         let svg_err = {
             use crate::util::parse_svg;
             match parse_svg(&bytes, &self.font_ctx, None) {
-                Ok(svg) => return Ok(Resource::Svg(self.kind, svg)),
+                // sarko patch: filters need a raster (crate::util::rasterize_filtered_svg).
+                Ok(svg) => match crate::util::rasterize_filtered_svg(&svg.tree) {
+                    Some((width, height, rgba)) => return Ok(Resource::Image(self.kind, width, height, Arc::new(rgba))),
+                    None => return Ok(Resource::Svg(self.kind, svg)),
+                },
                 Err(e) => e.to_string(),
             }
         };
