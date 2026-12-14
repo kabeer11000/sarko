@@ -79,7 +79,13 @@ example.com new-document JS setup 63 -> 17.6 ms, arena -2..3 MB per JS page; SAR
 for A/B; deferred: tab templates (~10 ms more), stencils on disk). Open: SARKO_SM_AUDIT flags
 0x110000 (regex Unicode table data) in ~1/4 jsrevive runs: audit false positive in
 js_sm/statics.rs, needs a fix (ignore non-pointer-looking values or that table).
-## VM STOPPED (not terminated) 2026-12-15 ~03:51 at the owner's request; resume planned ~04:30.
+## RESUMED 2026-12-15 04:30. VM restarted (IP 32.198.117.148; setup.sh now formats/mounts the NVMe;
+run.sh pre-downloads the xwin SDK). Release alpha-20261215-1 published (zip: browser.exe +
+browser.smlayout + README; the .smlayout replaces the 80 MB map for SpiderMonkey). Agents resumed:
+editing (ops 850-899), encoding (840-849), shadow-dom (900-919), wpt-infra, bindings2 (920-959:
+reflection + CE/MO hook), new render-quality (jagged edges/zoom, image downscale quality, canvas
+AA, root cause of the unbound placeholder).
+## (old) VM STOPPED (not terminated) 2026-12-15 ~03:51 at the owner's request; resume planned ~04:30.
 On start: `aws ec2 start-instances --region us-east-1 --instance-ids i-0e90a564d9a3c983d`, then
 the public IP changes: update HostName of `sarko-linux` in ~/.ssh/config (describe-instances
 PublicIpAddress). The NVMe (/mnt/nvme) is wiped by a stop: remount/format it and rerun
