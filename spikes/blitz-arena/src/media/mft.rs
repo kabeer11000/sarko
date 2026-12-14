@@ -30,6 +30,8 @@ pub struct MseTrack {
     codec: Codec,
     /// Next sample (in append order) to give the decoder.
     next: usize,
+    /// A seek to a time not appended yet: pick its keyframe once that media arrives.
+    target: Option<f64>,
     drained: bool,
     /// Decoder output: allocate samples ourselves unless the decoder provides them.
     provides: bool,
@@ -83,7 +85,7 @@ impl MseTrack {
                 Codec::Avc { width, height, .. } => (*width, *height),
                 _ => (0, 0),
             };
-            let mut t = MseTrack { feed, mft, codec, next: 0, drained: false, provides: false, out_size: 0, frame: display, stride: display.0, display, out_type: hr(MFCreateMediaType())? };
+            let mut t = MseTrack { feed, mft, codec, next: 0, target: None, drained: false, provides: false, out_size: 0, frame: display, stride: display.0, display, out_type: hr(MFCreateMediaType())? };
             t.set_output(if video { MFVideoFormat_NV12 } else { MFAudioFormat_Float })?;
             let _ = t.mft.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
             let _ = t.mft.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
@@ -126,6 +128,13 @@ impl MseTrack {
 
     /// Decode until a sample comes out, more input is needed and not appended yet, or the end.
     pub fn next(&mut self) -> Next {
+        if let Some(t) = self.target {
+            if !self.feed.buffered(t) {
+                return Next::Wait;
+            }
+            self.next = self.feed.keyframe_for(t);
+            self.target = None;
+        }
         loop {
             match self.output() {
                 Ok(Some((pts, s))) => return Next::Sample(pts, s),
@@ -254,6 +263,7 @@ impl MseTrack {
         // Safety: as in `new`.
         let _ = unsafe { self.mft.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0) };
         self.next = self.feed.keyframe_for(t);
+        self.target = Some(t);
         self.drained = false;
     }
 }

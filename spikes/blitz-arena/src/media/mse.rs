@@ -64,6 +64,11 @@ impl Feed {
     pub fn len(&self) -> usize {
         self.data.lock().unwrap().bytes.len()
     }
+    /// Media at `t` has been appended (or no more will come): playback at `t` need not wait.
+    pub fn buffered(&self, t: f64) -> bool {
+        let d = self.data.lock().unwrap();
+        d.eos || d.closed || d.ranges.iter().any(|&(s, e)| s - 0.1 <= t && t < e)
+    }
     pub fn ranges(&self) -> Vec<(f64, f64)> {
         self.data.lock().unwrap().ranges.clone()
     }
@@ -166,7 +171,9 @@ mod tests {
         let (first, bytes) = f.sample(0).unwrap();
         assert!(first.key && bytes.len() == first.len && first.len > 0);
         assert_eq!(f.keyframe_for(0.0), 0);
+        assert!(f.buffered(1.5) && !f.buffered(70.0));
         f.remove(1.0, 2.0);
+        assert!(!f.buffered(1.5));
         assert_eq!(f.ranges().len(), 2);
     }
 }

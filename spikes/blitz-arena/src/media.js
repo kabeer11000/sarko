@@ -70,7 +70,7 @@
   function load(el, keep) {
     const s = st(el);
     release(el);
-    if (!keep) { s.error = null; s.ended = false; s.ready = 0; s.time = 0; s.duration = NaN; s.w = s.ht = 0; }
+    if (!keep) { s.error = null; s.ended = false; s.ready = 0; s.loaded = false; s.time = 0; s.duration = NaN; s.w = s.ht = 0; }
     s.url = sourceUrl(el);
     if (!s.url) return;
     const ms = sources.get(s.url);
@@ -112,9 +112,15 @@
       s.ready = 1; s.w = w; s.ht = h;
       fire(el, 'durationchange'); fire(el, 'loadedmetadata');
     }
+    // Data at the current time ran out (MSE underrun or a seek past what was appended).
+    if (ready >= 1 && ready < s.ready && s.ready >= 3) { s.ready = ready; fire(el, 'timeupdate'); fire(el, 'waiting'); }
     if (ready >= 4 && s.ready < 4) {
-      s.ready = 4;
-      fire(el, 'loadeddata'); fire(el, 'canplay'); fire(el, 'canplaythrough');
+      const again = s.loaded;
+      s.ready = 4; s.loaded = true;
+      if (!again) fire(el, 'loadeddata');
+      fire(el, 'canplay');
+      if (again && !s.paused) fire(el, 'playing');
+      fire(el, 'canplaythrough');
       if (el.hasAttribute('autoplay') && s.paused && !s.autoplayed) { s.autoplayed = true; el.play().catch(() => {}); }
     }
     if (!s.seeking || !seeking) s.time = pos;

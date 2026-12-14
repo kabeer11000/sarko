@@ -1,0 +1,37 @@
+<!doctype html>
+<title>mse seek</title>
+<body style="margin:0">
+<video id="v" width="320" height="240" muted></video>
+<script src="seg.js"></script>
+<script>
+  // Seek past what was appended: the element waits (readyState HAVE_METADATA, "waiting"),
+  // then plays from the target once the rest arrives (__more()).
+  window.__ev = [];
+  window.__mse = 'start';
+  var v = document.getElementById('v');
+  ['canplay', 'playing', 'waiting', 'seeked', 'error'].forEach(function (t) { v.addEventListener(t, function () { __ev.push(t); }); });
+  function bytes(b64) { var s = atob(b64), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+  function feed(sb, u, done) {
+    var off = 0;
+    function next() { if (off >= u.length) { sb.removeEventListener('updateend', next); return done(); } var n = Math.min(16384, u.length - off); sb.appendBuffer(u.subarray(off, off + n)); off += n; }
+    sb.addEventListener('updateend', next);
+    next();
+  }
+  var ms = new MediaSource();
+  ms.addEventListener('sourceopen', function () {
+    var sv = ms.addSourceBuffer('video/mp4; codecs="avc1.42C01E"');
+    var sa = ms.addSourceBuffer('audio/mp4; codecs="mp4a.40.2"');
+    var V = bytes(__segV), A = bytes(__segA);
+    var cv = V.length >> 1, ca = A.length >> 1, left = 2;
+    function one() { if (--left === 0) __mse = 'half'; }
+    feed(sv, V.subarray(0, cv), one);
+    feed(sa, A.subarray(0, ca), one);
+    window.__more = function () {
+      var l = 2;
+      function two() { if (--l === 0) { ms.endOfStream(); __mse = 'ended'; } }
+      feed(sv, V.subarray(cv), two);
+      feed(sa, A.subarray(ca), two);
+    };
+  });
+  v.src = URL.createObjectURL(ms);
+</script>

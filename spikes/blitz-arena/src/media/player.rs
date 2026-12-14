@@ -167,12 +167,15 @@ struct Decoder {
     audio_clock: bool,
     /// Audio and video before this time are discarded (after a seek).
     skip_until: f64,
+    /// MSE: media at the current time has not been appended; the clock holds (readyState
+    /// HAVE_METADATA, "waiting") until it is.
+    stalled: bool,
     next: Option<(f64, IMFSample)>,
 }
 
 impl Decoder {
     fn new(sh: Arc<Mutex<Shared>>, rx: Receiver<Cmd>) -> Decoder {
-        Decoder { sh, pending: Vec::new(), rx, video: None, audio: None, out: None, dxgi: None, opaque: false, staging: None, w: 0, h: 0, playing: false, volume: 1.0, rate: 1.0, base: 0.0, wall: Instant::now(), mark: 0, audio_clock: false, skip_until: 0.0, next: None }
+        Decoder { sh, pending: Vec::new(), rx, video: None, audio: None, out: None, dxgi: None, opaque: false, staging: None, w: 0, h: 0, playing: false, volume: 1.0, rate: 1.0, base: 0.0, wall: Instant::now(), mark: 0, audio_clock: false, skip_until: 0.0, stalled: false, next: None }
     }
 
     /// Reader attributes: D3D11 hardware decode + GPU conversion if a device can be made.
@@ -307,7 +310,7 @@ impl Decoder {
     fn run(&mut self) {
         loop {
             // Playing: wake when the next frame is due (audio is queued 200 ms ahead), at most 10 ms.
-            let wait = if !self.pending.is_empty() || (self.video.is_some() && self.sh.lock().unwrap().frame.is_none()) {
+            let wait = if self.stalled || !self.pending.is_empty() || (self.video.is_some() && self.sh.lock().unwrap().frame.is_none()) {
                 Duration::from_millis(10) // a SourceBuffer waits for its init segment
             } else if self.playing {
                 let due = self.next.as_ref().map_or(0.004, |(pts, _)| pts - self.clock());
@@ -330,6 +333,7 @@ impl Decoder {
             if !self.playing && self.video.is_some() && self.sh.lock().unwrap().frame.is_none() {
                 self.preroll(self.base);
             }
+            self.update_stall();
             if self.sh.lock().unwrap().last_poll.is_some_and(|t| t.elapsed() > ORPHAN) {
                 break;
             }
@@ -396,7 +400,7 @@ impl Decoder {
 
     /// Current media time: audio device position while audio drives the clock, else wall time.
     fn clock(&self) -> f64 {
-        if !self.playing {
+        if !self.playing || self.stalled {
             return self.base;
         }
         match &self.out {
@@ -412,9 +416,41 @@ impl Decoder {
         self.mark = self.device_pos();
     }
 
+    /// MSE: hold the clock while media at the current time is missing (an underrun, or a seek
+    /// past what was appended), resume when it arrives.
+    fn update_stall(&mut self) {
+        let t = self.clock();
+        let starved = [&self.video, &self.audio]
+            .into_iter()
+            .flatten()
+            .any(|tr| matches!(tr.kind, TrackKind::Mse(_)) && tr.feed.as_ref().is_some_and(|f| !f.buffered(t)));
+        if starved == self.stalled {
+            return;
+        }
+        trace(format_args!("{} at {t:.3}", if starved { "stall" } else { "resume" }));
+        if starved {
+            self.rebase();
+            self.stalled = true;
+            self.stop_audio();
+            self.audio_clock = false;
+            self.sh.lock().unwrap().ready = HAVE_METADATA;
+            return;
+        }
+        (self.wall, self.mark, self.stalled) = (Instant::now(), self.device_pos(), false);
+        if self.playing {
+            self.start_audio();
+        } else {
+            self.preroll(self.base);
+        }
+        let mut s = self.sh.lock().unwrap();
+        if self.video.is_none() || s.frame.is_some() {
+            s.ready = HAVE_ENOUGH_DATA;
+        }
+    }
+
     fn start_audio(&mut self) {
         self.rebase();
-        let usable = self.rate == 1.0 && self.audio.as_ref().is_some_and(|a| !a.eos);
+        let usable = !self.stalled && self.rate == 1.0 && self.audio.as_ref().is_some_and(|a| !a.eos);
         if self.out.is_none() || !usable {
             self.audio_clock = false;
             return;
@@ -551,6 +587,8 @@ impl Decoder {
             o.started = false;
         }
         (self.base, self.wall, self.mark) = (t, Instant::now(), 0);
+        self.stalled = false;
+        self.update_stall();
         self.preroll(t);
         if self.playing {
             self.start_audio();

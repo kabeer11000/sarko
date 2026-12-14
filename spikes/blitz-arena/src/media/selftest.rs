@@ -222,6 +222,19 @@ pub fn run(app: &mut App, child: bool) -> bool {
     app.new_tab(&page("mse-open.html"));
     let open = wait(app, 4, "v.readyState === 4 && v.currentTime > 0.5 && v.videoWidth > 0", 10);
     c.check("MSE plays before endOfStream", open, eval(app, 4, STATE));
+    // Seek past what was appended: waits (no clock running over missing media), then plays on
+    // from the target once the rest is appended.
+    app.new_tab(&page("mse-seek.html"));
+    wait(app, 5, "window.__mse === 'half' && v.readyState === 4", 10);
+    let buffered = eval(app, 5, "v.buffered.end(0).toFixed(2)");
+    eval(app, 5, "(v.play(), v.currentTime = 3.2, 1)");
+    let waits = wait(app, 5, "__ev.includes('waiting') && v.readyState === 1", 5);
+    pump(app, 500);
+    c.check("MSE seek past buffered: waiting, clock holds", waits && eval(app, 5, "Math.abs(v.currentTime - 3.2) < 0.05") == "true", format!("buffered to {buffered}, {}", eval(app, 5, STATE)));
+    eval(app, 5, "(__more(), 1)");
+    let resumed = wait(app, 5, "v.readyState === 4 && v.currentTime > 3.4 && !v.paused", 8);
+    c.check("MSE seek: resumes from the target once appended", resumed, eval(app, 5, STATE));
+    app.close_tab(5);
     app.close_tab(4);
     app.close_tab(3);
     app.close_tab(2);
