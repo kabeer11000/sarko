@@ -47,7 +47,14 @@ identity TransformStream (Fetch "create a proxy"), which disturbs the input. Req
   its next/return still print source).
 - WebIDL async iterator `return()` sets the ongoing promise, so a following next() resolves
   after it (async-iterator "return(); next() [no awaiting]").
-- Byte streams use ES2024 `ArrayBuffer.prototype.transfer` / `detached` (both engines have them).
+- Byte streams use ES2024 `ArrayBuffer.prototype.transfer` / `detached` (both engines have them);
+  a failing transfer (non-detachable buffer) becomes the spec's TypeError.
+- pipeTo writes each chunk in a microtask after the read (`currentWrite` is a promise for the
+  queued write), so `enqueue()` never runs the sink's write algorithm synchronously
+  (piping/general-addition; the spec's pipe loop is "in parallel", Chromium does the same).
+- Response bodies with a content type from extraction (FormData multipart, Blob type, ...) set
+  it on the Response headers; Request uses master's `bodyType` instead, because forms.js picks
+  the multipart boundary when the request is sent.
 - Split into four files (CLAUDE.md file-size rule), one per spec section.
 
 ## Deviations / shortcuts
@@ -68,6 +75,15 @@ identity TransformStream (Fetch "create a proxy"), which disturbs the input. Req
 | readable/writable/transform/pipe | 591/688 | 591/688 | 368/859 | - |
 | + byte streams | 688/688 | 688/688 | - | - |
 | + fetch body wiring | 688/688 | 688/688 | 605/859 | 605/859 |
+| master 114d108 (Headers stream) | 17/629 | - | 590/847 | - |
+| + merge of master 114d108 | 688/688 | 688/688 | 722/859 | 722/859 |
+
+Rest of the streams suite (40 files added to MANIFEST.txt on this branch, run through a local
+copy of the WPT server, `.verify/streams-boot/srv/`, until the main tree has them): 470/475 on
+both engines, plus readable-streams/patched-global whose harness never finishes (prelude Event,
+below). Failures: enqueue-with-detached-buffer 0/1 (events.js structuredClone transfer),
+non-transferable-buffers 0/4 (WebAssembly.Memory unavailable). With the merge the curated
+`--wpt streams/` should read 1158/1163 plus patched-global.
 (Totals grow when a file that failed to load now runs all its subtests.) No fetch file lost a
 subtest. Fetch gains include data: URLs 24->73 and base64 34->81 (Response bodies now decode
 through the stream), Request/Response disturbed/clone/init-stream, broken-then.
@@ -76,7 +92,7 @@ response type "default", tests that need wptserve (.py handlers) or ../resources
 (not fetched by tests/wpt/fetch.sh).
 
 Other gates with the override (both engines): `--selftest --jstest` 44/44 PASS, `--media`
-16/16 PASS (child 5/5), `--jsrevive` PASS. Tab snapshot after --jstest: SM 18.0-19.4 MB with
+16/16 PASS (child 5/5), `--jsrevive` PASS (jstest and media rerun after the master merge). Tab snapshot after --jstest: SM 18.0-19.4 MB with
 streams vs 17.9-19.4 MB without (run-to-run noise is larger than the difference), QJS 8.2 vs
 7.7 MB.
 
@@ -102,16 +118,22 @@ plain `SARKO_BOOT_JS_DIR=E:/Software/sarko-wt/streams/spikes/blitz-arena/src` wo
    (four evals; the files only need Promise, WeakMap, ArrayBuffer.prototype.transfer and
    optionally DOMException/AbortController/structuredClone.)
 
+## Found outside streams (not fixed here; owners' files)
+- prelude.js `Event` constructor assigns `this.type`, so a page getter on
+  `Object.prototype.type` makes every `new Event()` throw (streams/readable-streams/patched-global
+  cleanup times out). Define own data properties instead of assigning.
+- events.js `structuredClone(buf, { transfer: [buf] })` does not detach `buf`
+  (readable-byte-streams/enqueue-with-detached-buffer); use `buf.transfer()` for transferred
+  ArrayBuffers.
+- `new WebAssembly.Memory({ initial: 1 })` throws the string "out of memory" on SpiderMonkey in
+  the tab (readable-byte-streams/non-transferable-buffers); QuickJS has no WebAssembly.
+- platform.js is 1265 lines (code-health limit 800). Proposal: move the fetch part (Headers
+  capture, BodySource, body mixin, Response, Request, fetch, XHR) to webstd/fetch.js, as
+  tasks/conformance.md already plans.
+
 ## What remains
-- Curated WPT covers 25 streams files; add the rest of the suite to MANIFEST.txt (needs
-  tests/wpt/fetch.sh): readable-byte-streams/{bad-buffers-and-views, enqueue-with-detached-buffer,
-  non-transferable-buffers, read-min, respond-after-enqueue, tee}, piping/{abort,
-  close-propagation-*, error-propagation-*, flow-control, multiple-propagation, then-interception,
-  throwing-options, transform-streams}, transform-streams/{backpressure, cancel, errors, flush,
-  lipfuzz, patched-global, properties, reentrant-strategies, terminate}, writable-streams/{bad-*,
-  byte-length-queuing-strategy, count-queuing-strategy, error, properties, reentrant-strategy},
-  readable-streams/patched-global, idlharness.any.js. The WPT root is the main tree's crate dir
-  (compiled in), so an agent cannot run files the main tree does not have.
+- streams/idlharness.any.js: needs /resources/WebIDLParser.js (a wptserve alias of
+  resources/webidl2/lib/webidl2.js) and interfaces/{streams,dom}.idl in tests/wpt.
 - Transferable streams (postMessage of ReadableStream/WritableStream/TransformStream).
 - ReadableStream in workers' fetch, Blob.stream() (forms.js), TextEncoderStream /
   TextDecoderStream, CompressionStream (Encoding / Compression specs, build on these classes).
