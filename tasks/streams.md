@@ -14,9 +14,10 @@ Boot JS, four files evaluated in this order (spikes/blitz-arena/src/webstd/):
 | streams-writable.js | WritableStream, WritableStreamDefaultWriter, WritableStreamDefaultController, ReadableStreamPipeTo |
 | streams-transform.js | TransformStream, TransformStreamDefaultController |
 
-Fetch wiring (platform.js, localized): `BodySource.stream()` returns a byte ReadableStream that
-pulls network chunks; Response and Request keep a body stream (Response: module WeakMap
-`resBody`; Request: its slots). `extractBody` (Fetch "extract a body": content type, disturbed /
+Fetch wiring (webstd/fetch.js, split out of platform.js on 2026-12-14 with master's
+Request/Response slot design: resSlots/rslot, INTERNAL, HI): `BodySource.stream()` returns a byte ReadableStream that
+pulls network chunks; Response and Request keep the body stream in their slots (`body` /
+`stream`; a Request also keeps the extracted bytes to send). `extractBody` (Fetch "extract a body": content type, disturbed /
 locked check, keepalive), `consumeBody` (Fetch "consume body" through read requests), a shared
 `bodyMixin` (arrayBuffer/blob/bytes/json/text, body, bodyUsed). Response.clone and
 Request.clone tee the body (cloneForBranch2). `new Request(request)` moves the body through an
@@ -38,7 +39,7 @@ identity TransformStream (Fetch "create a proxy"), which disturbs the input. Req
   chunks (response-stream-with-broken-then 6/6). The consume-body result promise is resolved
   with the final value only.
 - The four parts share abstract operations through the hidden global `__sarko_streams`;
-  platform.js and web/worker.js delete it after boot, so pages cannot reach internals.
+  webstd/fetch.js and web/worker.js delete it after boot, so pages cannot reach internals.
 - WebIDL shape: classes with enumerable operations/attributes, `@@toStringTag`, lengths from
   required arguments (optional ones use `x = undefined`), controllers/BYOB request throw
   "Illegal constructor", `values === [Symbol.asyncIterator]`, async iterator prototype
@@ -77,6 +78,8 @@ identity TransformStream (Fetch "create a proxy"), which disturbs the input. Req
 | + fetch body wiring | 688/688 | 688/688 | 605/859 | 605/859 |
 | master 114d108 (Headers stream) | 17/629 | - | 590/847 | - |
 | + merge of master 114d108 | 688/688 | 688/688 | 722/859 | 722/859 |
+| master 8cba099/3b5e53e (slots, header lists) | - | - | 644/847 | - |
+| + merge, webstd/fetch.js split; VM build a054f9b (curated manifest incl. 40 new files) | 1159/1164 | 1159/1164 | 777/859 | 777/859 |
 
 Rest of the streams suite (40 files added to MANIFEST.txt on this branch, run through a local
 copy of the WPT server, `.verify/streams-boot/srv/`, until the main tree has them): 470/475 on
@@ -97,26 +100,23 @@ streams vs 17.9-19.4 MB without (run-to-run noise is larger than the difference)
 7.7 MB.
 
 ## How to reproduce (no build)
-Until the binary evaluates all four files, concatenate them after events.js in a scratch boot
-tree: `.verify/streams-boot/run.sh <filter> [quickjs]` (in the main tree, untracked) copies the
-worktree's boot JS, appends streams*.js to webstd/events.js, empties webstd/streams.js and runs
-`browser --selftest --wpt <filter>` with SARKO_BOOT_JS_DIR. Once the Rust lines below are in,
-plain `SARKO_BOOT_JS_DIR=E:/Software/sarko-wt/streams/spikes/blitz-arena/src` works.
+A binary built from this branch evaluates every file; run it from the worktree root
+(`browser --selftest --wpt streams/`), or point an older binary at the sources with
+`SARKO_BOOT_JS_DIR=<worktree>/spikes/blitz-arena/src`. Binaries from before the boot-order
+change need the scratch tree of `.verify/streams-boot/run.sh` (main tree, untracked), which
+appends streams*.js to events.js and fetch.js to headers.js.
 
-## Rust changes needed (lead)
-1. jsdom.rs ensure_ctx, after the `webstd/streams.js` eval:
-   ```
-   js::eval(ctx, boot_js!("webstd/streams-bytes.js"), "sarko:streams-bytes");
-   js::eval(ctx, boot_js!("webstd/streams-writable.js"), "sarko:streams-writable");
-   js::eval(ctx, boot_js!("webstd/streams-transform.js"), "sarko:streams-transform");
-   ```
-2. web/worker.rs boot(), after the encoding.js eval (before worker.js, which deletes the
-   internals handle):
-   ```
-   for (f, n) in [(boot_js!("webstd/streams.js"), "sarko:streams"), (boot_js!("webstd/streams-bytes.js"), "sarko:streams-bytes"), (boot_js!("webstd/streams-writable.js"), "sarko:streams-writable"), (boot_js!("webstd/streams-transform.js"), "sarko:streams-transform")] { js::eval(ctx, f, n); }
-   ```
-   (four evals; the files only need Promise, WeakMap, ArrayBuffer.prototype.transfer and
-   optionally DOMException/AbortController/structuredClone.)
+Gates on the VM-built exe (a054f9b, run from the worktree root, both engines): `--jstest` 44/44,
+`--media` 16/16 (one SpiderMonkey run failed "paused tab: currentTime 2.5" in the child, two
+reruns passed: timing flake), WPT as in the table; the 5 streams failures are the two files
+listed under "Found outside streams".
+
+## Boot order (Rust, done on this branch 2026-12-14)
+- jsdom.rs ensure_ctx: events.js, streams.js, streams-bytes.js, streams-writable.js,
+  streams-transform.js, headers.js, fetch.js, platform.js, ...
+- web/worker.rs boot(): encoding.js, then the four streams files, then worker.js (which
+  deletes the internals handle). The streams files only need Promise, WeakMap,
+  ArrayBuffer.prototype.transfer and optionally DOMException/AbortController/structuredClone.
 
 ## Found outside streams (not fixed here; owners' files)
 - prelude.js `Event` constructor assigns `this.type`, so a page getter on
@@ -127,9 +127,7 @@ plain `SARKO_BOOT_JS_DIR=E:/Software/sarko-wt/streams/spikes/blitz-arena/src` wo
   ArrayBuffers.
 - `new WebAssembly.Memory({ initial: 1 })` throws the string "out of memory" on SpiderMonkey in
   the tab (readable-byte-streams/non-transferable-buffers); QuickJS has no WebAssembly.
-- platform.js is 1265 lines (code-health limit 800). Proposal: move the fetch part (Headers
-  capture, BodySource, body mixin, Response, Request, fetch, XHR) to webstd/fetch.js, as
-  tasks/conformance.md already plans.
+- platform.js: the fetch part moved to webstd/fetch.js (done); platform.js is still 945 lines.
 
 ## What remains
 - streams/idlharness.any.js: needs /resources/WebIDLParser.js (a wptserve alias of
