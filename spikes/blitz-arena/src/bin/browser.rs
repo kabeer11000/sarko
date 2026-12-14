@@ -17,6 +17,9 @@ use minifb::{CursorStyle, Key, KeyRepeat, MouseButton, MouseMode, Window, Window
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+#[path = "browser_parts/proc_mode.rs"]
+mod proc_mode;
+
 #[global_allocator]
 static GLOBAL: arena::Router = arena::Router;
 
@@ -62,6 +65,9 @@ fn selftest_run(app: &mut App, child: bool) {
     if std::env::args().any(|a| a == "--chrome") {
         std::process::exit(if blitz_arena::chrome::selftest::run(app) { 0 } else { 1 });
     }
+    if std::env::args().any(|a| a == "--anim") {
+        std::process::exit(if blitz_arena::anim::selftest::run(app, child) { 0 } else { 1 });
+    }
     if std::env::args().any(|a| a == "--media") {
         std::process::exit(if blitz_arena::media::selftest::run(app, child) { 0 } else { 1 });
     }
@@ -71,9 +77,15 @@ fn selftest_run(app: &mut App, child: bool) {
         let url = args.get(i + 1).cloned().unwrap_or_else(|| "https://www.youtube.com/".into());
         let t0 = Instant::now();
         app.new_tab(&url);
+        let mut buf = vec![0u32; app.w * app.h];
         while t0.elapsed() < Duration::from_secs(25) {
             app.pump_network();
             app.tick_js();
+            // Paint like the browser loop does (first-paint gate, animations advance per frame).
+            if app.content_dirty {
+                app.content_dirty = false;
+                app.render_content(&mut buf);
+            }
             std::thread::sleep(Duration::from_millis(5));
         }
         if let Ok(code) = std::env::var("PROBE_EVAL") {
@@ -86,7 +98,6 @@ fn selftest_run(app: &mut App, child: bool) {
                 }
             }
         }
-        let mut buf = vec![0u32; app.w * app.h];
         app.content_dirty = true;
         app.render_content(&mut buf);
         let tab = &app.tabs[0];
@@ -129,6 +140,12 @@ fn selftest_run(app: &mut App, child: bool) {
             println!("text: {}", text.split_whitespace().take(400).collect::<Vec<_>>().join(" "));
         }
         return;
+    }
+    if std::env::args().any(|a| a == "--jsrevive") {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("js.html");
+        let url = format!("file:///{}", path.display().to_string().replace('\\', "/"));
+        let ok = blitz_arena::jsrevive::run(app, child, &url);
+        std::process::exit(if ok { 0 } else { 1 });
     }
     if std::env::args().any(|a| a == "--jstest") {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("js.html");
@@ -289,7 +306,15 @@ fn main() {
     let statics_fp = statics.used();
     let chrome = Arena::create().expect("chrome arena");
 
+    blitz_arena::anim::init_reduced_motion();
     let selftest = std::env::args().find(|a| a.starts_with("--selftest"));
+    if selftest.as_deref() == Some("--selftest") && std::env::args().any(|a| a == "--process") {
+        let Some(exe) = proc_mode::content_exe() else {
+            println!("process selftest: sarko_content.exe must be built beside this exe");
+            std::process::exit(1)
+        };
+        std::process::exit(if proc_mode::selftest(exe, &dir) { 0 } else { 1 });
+    }
     if let Some(mode) = selftest {
         let mut app = new_app(files, statics_fp, chrome, dir, (1100, 800), Duration::from_secs(3600));
         selftest_run(&mut app, mode == "--selftest-child");
@@ -297,7 +322,11 @@ fn main() {
         return;
     }
 
-    let mut window = Window::new("sarko", 1200, 820, WindowOptions { resize: true, ..Default::default() }).expect("window");
+    // Per-monitor DPI aware: the frame is rendered at device resolution instead of being
+    // bitmap-stretched (blurry text) by Windows on 125%/150% displays. Sizes stay CSS pixels.
+    blitz_arena::embed::win::dpi_aware();
+    let mut scale = blitz_arena::embed::win::dpi_scale(0);
+    let mut window = Window::new("sarko", (1200.0 * scale) as usize, (820.0 * scale) as usize, WindowOptions { resize: true, ..Default::default() }).expect("window");
     let hwnd = window.get_window_handle() as usize;
     // Window chrome (src/chrome/win.rs): last placement, title bar matching the theme.
     blitz_arena::chrome::win::restore_placement(&dir, hwnd);
@@ -316,16 +345,26 @@ fn main() {
 
     let idle = Duration::from_secs(std::env::var("SARKO_IDLE_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(90));
     let (w0, h0) = window.get_size();
-    let mut app = new_app(files, statics_fp, chrome, dir.clone(), (w0.max(1), h0.max(CHROME_H + 1)), idle);
+    let css = |v: usize| (v as f64 / scale).ceil() as usize;
+    let mut app = new_app(files, statics_fp, chrome, dir.clone(), (css(w0).max(1), css(h0).max(CHROME_H + 1)), idle);
     app.shell.dark = dark;
     // Downloads (Content-Disposition, <a download>) go to the Downloads folder (forms stream).
     app.fetcher.set_interceptor(Some(blitz_arena::forms::download_interceptor(None)));
     // HTTP auth prompt in the address bar: (tab, challenge, typed "user:password").
     let mut auth: Option<(u64, net::Challenge, String)> = None;
+    // Process per tab (SARKO_PROCESS=1): this process keeps the window, chrome and network.
+    if let Some(exe) = proc_mode::content_exe() {
+        let tabs = proc_mode::new_tabs(exe, &app.dir.clone(), None, app.w, app.h);
+        return proc_mode::run(window, app, input, tabs);
+    }
     // Renderer outside every arena; GPU when available (SARKO_RENDER=cpu forces CPU,
     // SARKO_RENDER=legacy keeps the old in-arena raster).
     if std::env::var("SARKO_RENDER").as_deref() != Ok("legacy") {
-        app.renderer = Some(blitz_arena::render::Renderer::new(&window, app.w as u32, app.h as u32));
+        let (pw, ph) = window.get_size();
+        let mut r = blitz_arena::render::Renderer::new(&window, pw as u32, ph as u32);
+        scale = blitz_arena::embed::win::dpi_scale(hwnd as isize);
+        r.set_scale(scale);
+        app.renderer = Some(r);
     }
     if std::env::args().any(|a| a == "--fresh") || !app.restore_session() {
         app.new_tab(HOME);
@@ -345,15 +384,23 @@ fn main() {
     let mut cursor = CursorIcon::Default;
     // Wheel distance still to scroll (pixels, DOM sign); spread over a few frames.
     let mut wheel_left = 0.0f64;
+    // Window client size in device pixels; app.w / app.h are CSS pixels (device / scale).
+    let mut device = (0usize, 0usize);
     while window.is_open() {
         let t_frame = Instant::now();
-        let (w, h) = window.get_size();
-        if (w, h) != (app.w, app.h) || buf.len() != w.max(1) * h.max(CHROME_H + 1) {
-            app.w = w.max(1);
-            app.h = h.max(CHROME_H + 1);
+        // WM_DPICHANGED (moved to a monitor with another scale): GetDpiForWindow follows it.
+        // ponytail: the window keeps its device size (Windows' suggested rect is not applied),
+        // so the CSS size changes instead; apply the suggested rect if that bothers anyone.
+        let s = if app.renderer.is_some() { blitz_arena::embed::win::dpi_scale(hwnd as isize) } else { 1.0 };
+        let (pw, ph) = window.get_size();
+        if (pw, ph) != device || s != scale || buf.is_empty() {
+            (device, scale) = ((pw.max(1), ph.max(1)), s);
+            app.w = (device.0 as f64 / scale).ceil() as usize;
+            app.h = ((device.1 as f64 / scale).ceil() as usize).max(CHROME_H + 1);
             buf = vec![0; app.w * app.h];
             if let Some(r) = app.renderer.as_mut() {
-                r.resize(app.w as u32, app.h as u32);
+                r.set_scale(scale);
+                r.resize(device.0 as u32, device.1 as u32);
             }
             app.chrome_dirty = true;
             app.content_dirty = true;
@@ -451,7 +498,7 @@ fn main() {
             }
         }
 
-        let mouse = window.get_mouse_pos(MouseMode::Discard).unwrap_or((-1.0, -1.0));
+        let mouse = window.get_mouse_pos(MouseMode::Discard).map_or((-1.0, -1.0), |(x, y)| ((x as f64 / scale) as f32, (y as f64 / scale) as f32));
         let in_page = mouse.0 >= 0.0 && !app.over_chrome(mouse.0, mouse.1);
         if mouse != last_mouse {
             app.chrome_move(mouse.0, mouse.1, was_down[0]);
@@ -577,7 +624,7 @@ fn main() {
                 app.paint_chrome();
                 let frame = app.renderer.as_mut().unwrap().present().map(|px| px.to_vec());
                 let ok = match frame {
-                    Some(px) => window.update_with_buffer(&px, app.w, app.h).is_ok(),
+                    Some(px) => window.update_with_buffer(&px, device.0, device.1).is_ok(),
                     None => {
                         window.update();
                         true

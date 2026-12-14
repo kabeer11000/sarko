@@ -45,7 +45,15 @@ ops 41-50), `spikes/blitz-arena/src/platform.js` (DOM classes, custom elements, 
   `getSelection`, `AbortSignal`, `performance.mark/measure`, `DOMParser`, legacy
   `initEvent`/`initCustomEvent`, event subclasses, canvas 2D no-op context, `reportError`,
   `Window`, reflected attributes (`type`, `name`, `rel`, `async`, ...), URLSearchParams
-  iterators, `console.error(err)` prints stacks, `queueMicrotask` immune to Promise polyfills.
+  iterators, `console.error(err)` prints stacks, `queueMicrotask` immune to Promise polyfills,
+  MutationObserver (Shady DOM runs its microtask queue through a characterData observer; with
+  the old no-op stub its slot distribution never flushed), `navigator.sendBeacon`, request
+  bodies and headers for fetch/XHR/Request, resolved `src`/`href` and URL parts on links,
+  NamedNodeMap-style `attributes`, `document.scripts/forms/images/links/domain/baseURI`.
+- Element-specific accessors (`value`, `checked`, `disabled`, `href`, `src`, `name`, `type`,
+  `data`) moved off `Element.prototype` onto their interfaces: on a not-yet-upgraded custom
+  element an assignment must create an own property the component adopts on upgrade (YouTube
+  renderers receive `data` that way; before, it was swallowed).
 
 ### Shadow DOM: decision and tradeoff
 Blitz 0.3.0-beta.7 has no shadow trees (stylo `as_shadow_root` is a TODO; layout, inline
@@ -69,8 +77,9 @@ text, paint and hit testing all walk `node.children`). Options:
   are recursed into, @keyframes/@font-face pass through. Leaks remain: a host-tag prefix
   matches every instance's descendants (including light ones), document styles reach into
   shadow trees, inheritance follows the composed tree (which is what the spec does).
-- Constructable stylesheets / `adoptedStyleSheets` are not offered (the `CSSStyleSheet`
-  constructor throws), so Lit and GitHub fall back to `<style>` elements that get scoped.
+- Constructable stylesheets and `adoptedStyleSheets` (document and shadow roots) work by
+  materialising each adopted sheet as a `<style>` element kept in sync with
+  `replace`/`insertRule`; in a shadow root it is scoped like any other `<style>`.
 - Declarative shadow DOM (`<template shadowrootmode>`) is attached at parse time (lit.dev
   is server-rendered this way).
 - YouTube runs Shady DOM (`ShadyDOM={force:true,noPatch:true}`), i.e. its components render
@@ -82,7 +91,78 @@ Probe: `browser --selftest --probe <url>` (25 s, 1100x800). "words" = text outsi
 script/style/noscript/template (the old metric was always 0: it read the Document node).
 Baseline = binary from 15:10 before this work (words not measurable with it).
 
-RESULTS_TABLE
+| Site | Before: scripts / js errors / ink | After: scripts / js errors / words / ink | What changed visibly |
+|------|------|------|------|
+| youtube.com (home) | 43 / 7 / 2694 (blank) | 49 / 1* / 22 / 7131 | Polymer app runs: masthead with logo, search box, guide button. Feed area empty: logged-out home serves only a "Try searching" nudge (no videos for a fresh profile, same in Chrome), and it is not drawn yet |
+| youtube.com/watch?v=dQw4w9WgXcQ | 52 / 9 / 31694 (skeleton) | 57 / 1* / 134 / 606571 | Full masthead (logo, search, Sign in), player chrome ("can't play" from the player, video out of scope), "Show more"; title/related list not yet drawn |
+| youtube.com/results?search_query=rust | 42 / 8 / 2694 | 45 / 3 / 23 / 5618 | Masthead, chip bar; result rows are being built but the render job hits the 5 s watchdog ("interrupted") |
+| lit.dev | 2 / 0 / 317815 | 29 / 1* / 953 / 175018 | Modules run (was: skipped), declarative shadow DOM attached; page now full width (before: content in a 745 px column next to a grey block), search box, theme switcher, cookie banner rendered by Lit components |
+| github.com | 0 / 0 / 79119 | 58 / 1* / 410 / 76511 | Modules + import maps load the React islands; the main "react-app landing-pages" island renders its error boundary ("Error / Looks like something went wrong") with no logged exception: regression in visible content vs the server HTML (open, see gaps) |
+| react.dev | 14 / 6 / 147466 | 16 / 1* / 1445 / 147466 | Was an infinite microtask recursion (core-js Promise + queueMicrotask) and later a hydration crash (URLSearchParams.keys); now hydrates and renders as served |
+| local test (.verify/wc/site/t1.html) | - | 7 / 1* / 22 / 18465 | static + dynamic import, import.meta, CE ctor/upgrade/callbacks, shadow DOM with named/default slots and fallback, :host scoping, adoptedStyleSheets, inserted <script> load event: all pass |
+
+\* the remaining error on every page is `TypeError: Cannot convert undefined or null to object at sarko:media:8`
+(media agent's file, reported to the lead). Screenshots: `.verify/wc/ro-*.png` in the main tree
+(probe with `PROBE_PNG=out.png`; `PROBE_TEXT=1` prints visible text, `PROBE_EVAL='js'` runs JS
+after load, `SARKO_LOG_FETCH=1` logs every fetch/XHR with status).
+
+Checks on the final worktree build: `--selftest --jstest` 12/12; `--selftest` tab 0 and tab 2
+identical after in-process and cross-process revive (tab 1, HN, also fails with the 15:10
+baseline binary: pre-existing); `cargo test -p sarko` 23 passed.
+
+Selftest note: tab 2 (Wikipedia) regressed mid-day because inserted `<script>` elements now run
+and their fetches are not counted in `tab.pending`; `wait_loaded` returned early, `App::sleep`
+refused ("still loading") and the child reloaded. `wait_loaded` now also waits for `!js.busy()`.
 
 ## Remaining gaps
-GAPS
+In order of impact on the target sites:
+1. **YouTube render work exceeds the 5 s watchdog** on the results page (Shady DOM composition +
+   Polymer stamping through ~5 native calls per DOM step in QuickJS). Options: per-job budget
+   instead of per-call, native fast paths for childNodes/siblings/classList, or JIT (stage 3).
+2. **YouTube home/watch content**: the browse nudge, watch metadata and related list are not
+   drawn although their data is present (ytd-browse.data, etc.); the player POST
+   (`youtubei/v1/player`) is still sent with an empty body (built through a non-standard
+   Request object) and gets 400. Needs another round with `PROBE_EVAL` on the renderer tree.
+3. **GitHub landing React island shows its error boundary** (no exception surfaces through
+   console/reportError; collector POST carries the error). Before modules ran, the server HTML
+   stayed visible, so this is a visible regression on github.com's landing page; repository
+   pages were not re-checked.
+4. Shadow DOM approximations: style scoping by host-tag prefix (leaks between instances and into
+   light DOM, document styles reach shadow content); `getElementById` and unassigned light nodes
+   (detached natively) are outside `document.querySelectorAll`; event retargeting not done; slots
+   get `style="display: contents"` written as an attribute; no `slotchange` events.
+5. Custom elements: no customized built-ins (`is=`), no form-associated callbacks, upgrades of
+   unassigned (detached) light children wait until they are slotted.
+6. Modules: import scan is lexical (extra prefetches possible, computed `import()` specifiers
+   load one round trip later), no import-map `scopes`, no `import.meta.resolve`, no JSON/CSS
+   module scripts, request bodies to Rust are text (binary sent as Latin-1).
+7. MutationObserver covers JS-initiated mutations only (parser/Blitz-internal changes are not
+   reported); records are not coalesced like browsers do.
+
+## Round 2 (after merging master; gated on sarko-vm2)
+
+Gates on the merged branch: `cargo test -p sarko` 28 passed; `--jstest` 12/12; `--selftest`
+tabs 0 and 2 identical (tab 1 HN differs as before).
+
+| Site | Result | Fix |
+|------|--------|-----|
+| github.com | 57 scripts, 1251 words (server HTML + islands render; the "Error" page is gone) | `URL.canParse` was missing; the landing island threw inside its React error boundary. Found with `SARKO_PRELOAD_JS` hooking `Symbol.for("errorBoundaryMetadata")` |
+| youtube.com/watch | ytd-watch-flexy, metadata, related renderer and comments ("2,463,675 Comments") now built; 5489 words, ink 601929 | `classList` was not iterable (YouTube now serves its ES2021 bundle, which does `for (const c of el.classList)` while building action paths) |
+| youtube.com | masthead + browse page; feed still empty (logged-out nudge) | - |
+| youtube.com/results | first 4 ytd-video-renderer built, then the 5 s watchdog interrupts | (moot with SpiderMonkey) |
+
+New debug hook: `SARKO_PRELOAD_JS=<code>` runs before any page script (after platform/web/forms
+installs), e.g. to hook console, error boundaries or fetch.
+
+Open from this round:
+- Watch page: arena 1.0 GB / JS heap 734 MB after 25 s (other pages 60-250 MB), and one run
+  ended with exit code 0xC0000005 after the probe line (teardown). Not yet attributed; candidates:
+  videoplayback segments (885 KB each) and emoji JSON held as JS strings, MutationObserver
+  records retained by observers that never take them.
+- Watch layout: player is in the full-width theater container and the title block between
+  player and "Show more" has no height; related list sits below (single column at 1100 px).
+- Player API POST still has an empty body (400).
+- The Shady DOM `__shady of null` the jsengine stream hit is the missing-MutationObserver
+  failure fixed in round 1 (Shady flushes slot distribution through a characterData observer);
+  it does not reproduce on this branch.
+- Shadow DOM event retargeting / `slotchange` / native `composedPath` across shadow roots: not done.

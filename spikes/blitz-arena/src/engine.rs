@@ -60,6 +60,8 @@ pub struct Root {
     pub statics_fp: usize,
     /// JavaScript state (QuickJS context and its heap live in this arena too).
     pub js: crate::jsdom::JsState,
+    /// Animation/transition states seen at the last frame (animation events, anim.rs).
+    pub anim: crate::anim::Track,
 }
 
 pub enum State {
@@ -229,6 +231,18 @@ impl App {
         (self.w as u32, (self.h.saturating_sub(CHROME_H + panel)).max(1) as u32)
     }
 
+    /// Device pixels per CSS pixel: the renderer's (monitor DPI / 96), 1 without one.
+    /// `w`, `h`, `CHROME_H`, pointer and scroll coordinates are CSS pixels throughout.
+    pub fn scale(&self) -> f64 {
+        self.renderer.as_ref().map_or(1.0, |r| r.scale())
+    }
+
+    /// Blitz viewport for a `w` x `h` CSS-pixel area at the current scale.
+    pub fn viewport(&self, w: u32, h: u32) -> Viewport {
+        let s = self.scale();
+        Viewport::new((w as f64 * s).round() as u32, (h as f64 * s).round() as u32, s as f32, ColorScheme::Light)
+    }
+
     pub fn snap_path(&self, slot: usize) -> PathBuf {
         self.dir.join(format!("slot-{slot}.snap"))
     }
@@ -372,7 +386,7 @@ impl App {
                 ..Default::default()
             };
             let doc = HtmlDocument::from_html(&html, config);
-            let root = Box::new(Root { doc, scroll: 0.0, statics_fp: fp, js: Default::default() });
+            let root = Box::new(Root { doc, scroll: 0.0, statics_fp: fp, js: Default::default(), anim: Default::default() });
             arena.set_root(Box::into_raw(root) as usize);
         });
         let parse = t_parse.elapsed();
@@ -435,6 +449,7 @@ impl App {
             return Err("tab is still loading".into());
         }
         self.tabs[i].load.abandon(); // a snapshot never holds a gate or a previous page
+        crate::anim::pause(self.tabs[i].id); // animations are paused while hibernated
         if let (Some(a), Some(r)) = (self.tabs[i].arena(), self.tabs[i].root()) {
             let p = r as *mut Root;
             a.enter(|| crate::jsdom::on_freeze(p));
@@ -484,6 +499,7 @@ impl App {
         a.enter(|| crate::jsdom::on_revive(p));
         a.enter(|| crate::web::on_revive(p)); // web stream: reopen streams, revive workers
         self.tabs[i].state = State::Live(a);
+        crate::anim::pause(self.tabs[i].id); // continue from the hibernated frame
         self.tabs[i].note = format!("revived in {ms:.2} ms");
         self.shell.note_wake(self.tabs[i].id, ms); // diagnostics panel
         self.content_dirty = true;
@@ -660,7 +676,23 @@ impl App {
             let mut headers = if referer.starts_with("http") { vec![("referer".to_string(), referer)] } else { Vec::new() };
             // Page-set request headers (content-type etc.); hop-by-hop ones are left to the client.
             headers.extend(extra.into_iter().map(|(k, v)| (k.to_ascii_lowercase(), v)).filter(|(k, _)| !matches!(k.as_str(), "host" | "content-length" | "connection" | "cookie" | "referer" | "accept-encoding")));
-            self.fetcher.start_kind_with(tab, id, url, method, body, headers, "xhr"); // resource type for embedder request hooks
+            // Streamed: page code sees body bytes as they arrive (Response.body, media segments).
+            self.fetcher.start_streaming(tab, id, url, method, body, headers, "xhr"); // resource type for embedder request hooks
+        }
+        for (tab_id, req, part) in self.fetcher.poll_parts() {
+            let end = matches!(part, net::Part::End(_));
+            let fid = if end { self.js_fetch_reqs.remove(&req) } else { self.js_fetch_reqs.get(&req).copied() };
+            let (Some((_, fid)), Some(i)) = (fid, self.tabs.iter().position(|t| t.id == tab_id)) else { continue };
+            let (Some(a), Some(r)) = (self.tabs[i].arena(), self.tabs[i].root()) else { continue };
+            let p = r as *mut Root;
+            a.enter(|| match &part {
+                net::Part::Head { url, status, content_type } => crate::jsdom::fetch_head(p, fid, *status, content_type, url),
+                net::Part::Data(d) => crate::jsdom::fetch_chunk(p, fid, d),
+                net::Part::End(r) => crate::jsdom::fetch_end(p, fid, r.as_ref().err().map(|e| e.as_str())),
+            });
+            if i == self.active {
+                self.content_dirty = true;
+            }
         }
         let mut done = self.fetcher.poll();
         for t in &mut self.tabs {
@@ -677,19 +709,6 @@ impl App {
                             _ => String::new(),
                         };
                         crate::jsdom::script_arrived(p, k, code);
-                    });
-                    if i == self.active {
-                        self.content_dirty = true;
-                    }
-                }
-                continue;
-            }
-            if let Some((_, fid)) = self.js_fetch_reqs.remove(&req) {
-                if let (Some(a), Some(r)) = (self.tabs[i].arena(), self.tabs[i].root()) {
-                    let p = r as *mut Root;
-                    a.enter(|| match &res {
-                        Ok(r) => crate::jsdom::fetch_done(p, fid, r.status, &r.content_type, &String::from_utf8_lossy(&r.body)),
-                        Err(e) => crate::jsdom::fetch_done(p, fid, 0, "", e),
                     });
                     if i == self.active {
                         self.content_dirty = true;
@@ -854,6 +873,8 @@ impl App {
         };
         let mut resolved = None;
         let mut painted = false;
+        let mut animating = false;
+        let tab_id = tab.id;
         match target {
             Some((a, root)) => {
                 if open {
@@ -872,7 +893,7 @@ impl App {
                             doc.sarko_release_render_blocking();
                         }
                         doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: root.scroll });
-                        doc.resolve_at_time_origin();
+                        crate::anim::resolve(tab_id, doc);
                     });
                     // Blitz skips style, layout and paint while a head stylesheet loads.
                     painted = !root.doc.has_pending_critical_resources();
@@ -889,6 +910,10 @@ impl App {
                             *px = blend_white(c);
                         }
                     }),
+                }
+                // Animation events run page JS: after the paint, so it never sees a half-resolved tree.
+                if open {
+                    animating = a.enter(|| crate::anim::after_frame(root));
                 }
             }
             None => {
@@ -908,6 +933,10 @@ impl App {
             load.painted();
         } else if !open {
             load.t.held_frames += 1;
+        }
+        // Frames only while a CSS animation or transition runs (anim.rs).
+        if animating {
+            self.content_dirty = true;
         }
         self.refresh_title(i);
     }

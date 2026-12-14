@@ -1,11 +1,16 @@
 # Process per tab + sandbox (backlog P0, roadmap S2.2 / S2.5)
 
-Status 2026-12-13: prototype working: 3 tabs as 3 sandboxed processes, hibernate = process
-exit, revive into a new process pixel-identical, crash isolation (selftest passes with the
-`restricted` sandbox on E: and C:). The content-process binary is `sarko_content`
-(`spikes/blitz-arena/src/bin/sarko_content.rs`); the IPC and the sandbox are in
-`spikes/blitz-arena/src/ipc/`. No engine, browser or host file was changed (the only shared
-edit is `pub mod ipc;` in `src/lib.rs`).
+Status 2026-12-14: **the browser shell runs every tab in its own sandboxed content process by
+default** (`SARKO_PROCESS=0` keeps the old in-process mode). Hibernate = the process writes
+its snapshot and exits; revive = a pre-spawned spare maps it (3-5 ms map + wake, 11-44 ms
+with the hand-over); `browser --selftest --process` checks pixel identity after hibernate,
+after revive in a new process and after a session restore in a new broker. sarko-host is not
+switched yet (section "Switch-over" below).
+
+Code: content process `spikes/blitz-arena/src/ipc/content.rs` (binary `sarko_content`,
+`src/bin/sarko_content.rs` = entry + harness), protocol `ipc/mod.rs`, one process
+`ipc/broker.rs`, broker tab table `ipc/tabs.rs`, Win32 + sandbox `ipc/win.rs`, browser
+process mode `src/bin/browser_parts/proc_mode.rs` (two hook lines in `browser.rs`).
 
 ## Architecture
 
@@ -40,8 +45,9 @@ broker (browser shell / sarko-host)                    content process (one per 
   (w * h * 4 bytes, inheritable handle). `Render` -> the content process paints with its own
   `Renderer` (CPU), copies the frame into the section, replies `Frame`. The request/response
   order is the synchronisation: no locks, no double buffer yet.
-- **Input from the broker.** `Click {x, y}` and `Scroll {dy}` in view coordinates; the content
-  process follows link navigations itself and reports `State`.
+- **Input from the broker.** Pointer, wheel, key and text events in window coordinates,
+  mapped 1:1 onto App's input.rs API in the content process; it follows link navigations
+  itself and reports `State` (url, title, history, hover link, cursor).
 - **Crash isolation.** Each process is in its own job object (kill on job close, die on
   unhandled exception, one active process, 2 GiB memory cap) and has the WER dialog off. A
   fault closes its pipe; the broker sees `exited (0xc0000005)` and keeps serving the others.
@@ -58,18 +64,23 @@ frame ends that process's connection.
 | 1 | B->C | `Open {url, dir}` new tab, snapshots go to `dir` | `State` |
 | 2 | B->C | `Navigate {url}` | `State` |
 | 3 | B->C | `Revive {path, history, hist}` | `Revived {us}` / `Error` |
-| 4 | B->C | `Click {x, y}` | `State` if it navigates |
-| 5 | B->C | `Scroll {dy}` | - |
+| 10..14 | B->C | `PointerMove/Down/Up {x, y, button, mods}`, `PointerLeave`, `Wheel {x, y, dy}` (window coordinates, mods = ctrl 1, shift 2, alt 4) | `State` / `Dirty` / `OpenTab` |
+| 15, 16 | B->C | `KeyDown/KeyUp {key, code, mods}` (DOM names; unhandled scrolling keys scroll) | - |
+| 17 | B->C | `Text {text, mods}` (an unhandled " " scrolls) | - |
+| 18 | B->C | `Resize {w, h}` (within the section's capacity) | `Dirty` |
+| 19 | B->C | `Go {delta}` (-1 back, 1 forward, 0 reload) | `State` |
 | 6 | B->C | `Render` | `Frame {w, h, us}` (pixels in the section) |
-| 7 | B->C | `Hibernate` | `Hibernated {path, history, hist, bytes, us}` + exit, or `Error` ("still loading") |
+| 7 | B->C | `Hibernate {durable}` | `Hibernated {path, history, hist, bytes, us}` + exit, or `Error` ("still loading") |
 | 8 | B->C | `FetchDone {id, Ok(url, status, content_type, body) / Err}` | - |
 | 9 | B->C | `Crash` (selftest only) | process faults |
 | 64 | C->B | `Ready {backend, fonts, init_us, probe}` | - |
-| 65 | C->B | `State {url, title, loading}` (on change) | - |
+| 65 | C->B | `State {url, title, loading, history, hist, hover, cursor}` (on change) | - |
+| 71 | C->B | `Dirty` (once until the next `Render`) | `Render` when visible |
+| 72 | C->B | `OpenTab {url}` (Ctrl+click, middle click) | - |
 | 66 | C->B | `Fetch {id, url, method, kind, headers, body}` | `FetchDone` |
 | 67..70 | C->B | `Frame`, `Hibernated`, `Revived`, `Error {text}` | - |
 
-Process start: `sarko_content --content <pipe-in> <pipe-out> <section> <w> <h> <seed>`; the
+Process start: `sarko_content --content <pipe-in> <pipe-out> <section> <w> <h> <seed> <section bytes>`; the
 three handles are the only ones inherited (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`), plus a
 duplicate of the broker's stderr as stdout/stderr. The seed is the profile's hash seed (the
 content process never reads the profile folder).
@@ -104,10 +115,24 @@ Restricted sandbox unless noted; frame 1100 x 706.
   MB, private 79 / 103-117 / 82 MB; broker 28 MB. Hibernating Wikipedia frees its whole
   process: content working sets 323-334 MB -> 199-207 MB (-123 to -135 MB); the snapshot is
   24-36 MB on disk. A sleeping tab costs 0 RAM.
-- Per-process overhead is high: example.com (arena about 6 MB) costs a 98 MB working set
-  (statics, touched font pack pages, renderer buffers, CRT). Font pages are file-backed and
-  shared between processes. The private part (79 MB) is the real per-tab cost and the next
-  thing to cut (renderer buffers and statics).
+- Per-process overhead, split (2026-12-14, restricted sandbox; same numbers in 3 runs):
+
+  | | working set | private |
+  |---|---|---|
+  | empty content process (initialised: statics, fonts, renderer; no page) | 23-27 MB | **7.3 MB** |
+  | + example.com loaded, not painted | 26 MB | 9.3 MB |
+  | + painted, glyph atlas off (content-process default now) | 35 MB | **13.3 MB** |
+  | + painted, glyph atlas on (`SARKO_GLYPH_CACHE=1`, earlier default) | 100 MB | 79 MB |
+  | Wikipedia loaded / painted (atlas off) | 49 / 63 MB | 28 / **37 MB** |
+  | Hacker News loaded / painted (atlas off) | 31 / 40 MB | 11 / **17 MB** |
+
+  The fixed cost of a process is about 7 MB private; the rest of the working set is shared,
+  file-backed pages (exe, DLLs, font pack). The earlier 79 MB "per-process overhead" was
+  vello_cpu's glyph atlas (65 MB per process), now off in content processes; paint times
+  stayed within noise (8-18 ms vs 6-14 ms) and the frames stay deterministic per setting
+  (Wikipedia's ink differs slightly between atlas on and off). SpiderMonkey per-process init is
+  not in these numbers: QuickJS is still the engine on this branch; re-measure when the
+  SpiderMonkey default lands.
 - Pixels: the cold revive and 5 warm revives in fresh processes match the original process's
   frame (Wikipedia, JS on). The comparison has to wait for the page to settle: painting
   resolves styles, which starts more fetches (CSS background icons), so the first frame after
@@ -176,38 +201,112 @@ the view's child HWND. Glyph and image caches then live in the broker (keyed by 
 pack offsets, which are identical in every process), so decoded images must also be shared,
 e.g. sections the content process fills and the broker maps.
 
-## What the browser shell and sarko-host need to switch over
+## Switch-over
 
-Both keep their UI and protocol; what changes is where `App` runs.
-1. Replace the in-process `App` with a table `view/tab id -> ipc::broker::Content` plus the
-   broker-side tab record (url, title, history, snapshot path, `Asleep` flag). Hibernate =
-   send `Hibernate`, keep the returned path/history, drop the `Content`. Revive = take a spare
-   process, send `Revive`.
-2. Keep one pre-spawned spare content process (prewarm is the bulk of startup, below), refill
-   it after use.
-3. Presentation: `win::present(hwnd, w, h, pixels)` (sarko-host) / minifb `update_with_buffer`
-   (browser) take `Content::frame()` after `Frame`. Resizes need a `Resize {w, h}` message and
-   a new section (not implemented: sections are fixed at spawn).
-4. Input: map the shell's mouse/keys to `Click`/`Scroll`; keys, text input, hover and cursor
-   messages still need adding (same shape as embed/protocol.rs `on_input`).
-5. sarko-host embedding features that run in-process today must move to the broker or gain
-   messages: page hooks (execute JS, insert CSS, find, preload, IPC bridge: one request/reply
-   message each), request interception (already broker-side by construction: the broker's
-   `Fetch` handler is the natural place for `netctl.rs`), downloads (broker), memory stats
-   (`win::Child::memory`).
-6. Session restore: the session file lists `tab folder + history`; any process can revive any
-   tab, no slot bookkeeping.
+### Browser shell (done, 2026-12-14)
 
-## Engine / arena changes needed (not made; owners listed)
+`browser.rs` checks for `sarko_content.exe` beside itself; with it (and without
+`SARKO_PROCESS=0`) the window loop in `browser_parts/proc_mode.rs` runs instead of the
+in-process one:
+1. **Tab table** (`ipc::tabs::Tabs`): one `RemoteTab` per tab with url, title, history, loading,
+   hover link, cursor, the live `Content` or a snapshot path, and the last frame. The chrome is
+   still the engine's chrome document: `mirror()` rebuilds `App::tabs` from `Tabs` (state
+   `Blank`, hibernated tabs titled "zz ...", busy = loading), so chrome code is unchanged.
+   Missing compared with in-process mode: the grey "sleep" style of hibernated tabs (only the
+   "zz" prefix).
+2. **Spare process**: `Tabs` keeps one content process started and initialised; new tabs and
+   revives take it and start the next one. Cost: one idle process (23 MB working set, 7 MB
+   private, below).
+3. **Frames**: the content process sends `Dirty`; the shell sends `Render` for the visible tab
+   only (one in flight), copies `Frame` pixels out of the section and composes them under the
+   chrome (CPU, minifb). `Resize` changes the view; sections are sized at spawn for the virtual
+   screen (at least 3840 x 2160), so resizing never needs a new section (commit charge 33 MB
+   per process, untouched pages cost no RAM). The GPU renderer is not used in process mode yet
+   (below).
+4. **Input**: `PointerMove/Down/Up/Leave`, `Wheel`, `KeyDown/KeyUp` (DOM key + code), `Text`, all
+   mapping 1:1 onto App's input.rs methods in the content process; the shell's fallback
+   scrolling keys (arrows, page keys, Home/End, Space) run there when the page does not take the
+   key. Back/forward/reload = `Go {delta}`. Hover link and cursor come back in `State`. Ctrl+click
+   and middle click on links: `OpenTab` (the shell opens a background tab).
+5. **Snapshots**: per-tab folders `<tabs>/tabs/<id>/` (`slot-1.snap` in each), the session in
+   `<tabs>/session-proc.txt` (tab id, snapshot path, history). `<tabs>` is
+   `%USERPROFILE%\AppData\LocalLow\sarko-blitz` (low integrity cannot write elsewhere on NTFS)
+   or `SARKO_DATA`. Exit hibernates every live tab durably; start restores all tabs asleep and
+   revives the active one.
+6. Idle background tabs hibernate after `SARKO_IDLE_SECS` (90 s): their processes exit.
+7. Crashed tab: the pipe closes, the tab is titled "crashed: ..." and reloads when activated;
+   the browser keeps running.
 
-- net.rs: `RequestInfo` lacks the request body, so a page `fetch()` POST loses its body when
-  answered through the broker (`BrokerNet::before`). Add `body: Option<Vec<u8>>` to
-  `RequestInfo` (or pass it to `before`).
+Not done in process mode: GPU presentation; text editing in the address bar is unchanged
+(shell-side); clipboard inside pages (the job's UI restrictions block the clipboard in the
+content process: copy/paste must be brokered, a `Clipboard` message pair); IME; file pickers;
+downloads (the broker's fetch handler would be the place).
+
+### GPU / rasterising
+
+Frames are CPU-rastered in the content process and copied (1100 x 706 x 4 bytes = 3.1 MB per
+frame, about 1 ms) into the broker. Measured cost of that choice: no GPU in the browser in
+process mode, paint 8-60 ms per frame on the CPU. Next step (not landed): the content process
+records the Vello scene (it already paints through render.rs's `Outside` painter with all
+caches outside the arena) and sends its encoding; the broker rasterises it on its GPU and
+presents. Glyph atlases and decoded images then live once in the broker instead of per
+process; images must be shared by section.
+
+### sarko-host (not started)
+
+Same `Tabs` table keyed by view id; `win::present` takes the frame; each embedding feature
+needs a message pair (execute JS, insert CSS, find, preload + IPC bridge, page events);
+request interception and downloads move into the broker's `Fetch` handler (`netctl.rs`
+already runs there by construction).
+
+### Process grouping (designed, not implemented)
+
+The lead's direction (2026-12-14): tabs of the same site (eTLD+1) share one content process;
+cross-site tabs get separate processes; above N processes or under memory pressure,
+cross-site sharing is allowed (embedder setting). Hibernating a tab of a shared process
+writes and unmaps that tab's arena only; the process exits when its last live tab sleeps.
+What it needs:
+- content process: `App` with several tabs (slots 1..n); messages carry a tab id (today one
+  process = one tab, id 1). The arena side is ready (slots per process, per-arena atoms and
+  counters); the JS side is ready for SpiderMonkey (49 KB of process state swapped per tab).
+- tab ids are stored in arena data (`TabNet`), so a tab revived into a process that already
+  has a tab with the same id needs a remap: give every tab a profile-unique id (the folder
+  id) instead of the fixed 1.
+- a snapshot names its slot, so a tab can only revive into a process whose slot of that
+  number is free; the broker picks a process with that slot free (or a fresh one).
+- policy in `Tabs`: site key from the URL (public-suffix list needed for eTLD+1), process
+  limit, and the memory numbers below for the pressure decision.
+The per-process cost measured below (7 MB private when empty, with the glyph atlas off)
+makes one process per tab cheaper than expected, so grouping is mostly about the
+working set of shared pages, process count and start-up, not private memory.
+
+### Shared statics image (considered)
+
+Today every content process prewarms its statics (slot 0) at start: about 15 ms of the init
+and a few MB private. A pinned statics image file mapped read-only (copy-on-write) by every
+process would share those pages; it needs the exe's lazy-static cells that point into slot 0
+restored too (they live in the exe's .data, which is per process), which is the
+`world::save/adopt` problem of tasks/v8-arena.md. Measure first: with the glyph atlas off an
+empty process is 7 MB private in total, so the gain is at most a few MB per process.
+
+## Engine / arena changes
+
+Done (2026-12-14):
+- net.rs: `RequestInfo.body` (the request body); the content process forwards it in `Fetch`,
+  so page `fetch()` POSTs keep their body through the broker.
+- arena.rs: `Arena::hibernate_to(File, durable)`, `Hibernated::revive_from(File)` (claims the
+  snapshot's slot, for a fresh process) and `Hibernated::revive_file(self, File)`; the path
+  versions wrap them. Test `arena::tests::handles_round_trip`.
+
+Still needed:
+- engine.rs: `App::sleep` / `App::wake` take paths (`snap_path`); a variant taking a `File`
+  (the counters `save_counters`/`restore_counters` are private there) lets the content process
+  use the arena handle API above, so the broker opens snapshot files and the content process
+  needs no file system access at all (required for the `limited` token and for AppContainer).
+  Message change: `Hibernate`/`Revive` carry a handle duplicated into the child
+  (`DuplicateHandle` with the process handle the broker holds).
 - jsdom.rs: expose the next timer due time (`JsState::next_due()`) so an idle JS tab sleeps
   exactly instead of polling every 50 ms.
-- arena.rs: `hibernate_to(File)` / `revive_from(File)` taking handles instead of paths, so
-  the broker can open the snapshot file and the content process needs no file system access
-  at all (required for the `limited` token and for AppContainer on NTFS without ACL edits).
 - arena.rs: `build_id()` hashes the exe's size and mtime; that is fine for one exe, but the
   browser and the content process will be different binaries after S2.1: snapshots are only
   revivable by the exe that wrote them, so the content binary must be the one exe that ever

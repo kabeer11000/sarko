@@ -19,18 +19,21 @@ extern int sarko_module_dynamic(JSContext *ctx, const char *base, const char *sp
 
 #define SK_MAX_ARGS 8
 
-// Watchdog: a single eval/call may run at most SK_BUDGET_NS before it is interrupted, so a
-// runaway page script cannot hang the browser. The handler lives in the exe image (stable
-// address), so the pointer stored in the runtime survives hibernation.
-#define SK_BUDGET_NS (5ull * 1000 * 1000 * 1000)
+// Watchdog: a single eval/call may run at most sk_budget_ns (js::with_time_limit, default
+// 5 s) before it is interrupted, so a runaway page script cannot hang the browser. The
+// handler lives in the exe image (stable address), so the pointer stored in the runtime
+// survives hibernation.
+static uint64_t sk_budget_ns = 5ull * 1000 * 1000 * 1000;
 static uint64_t sk_deadline;
+
+void sk_set_budget_ms(uint64_t ms) { sk_budget_ns = ms * 1000 * 1000; }
 
 static int sk_interrupt(JSContext *ctx, void *opaque)
 {
     return sk_deadline != 0 && js__hrtime_ns() > sk_deadline;
 }
 
-static void sk_arm(void) { sk_deadline = js__hrtime_ns() + SK_BUDGET_NS; }
+static void sk_arm(void) { sk_deadline = js__hrtime_ns() + sk_budget_ns; }
 
 static void sk_report(JSContext *ctx)
 {
@@ -291,6 +294,32 @@ double sk_call(JSContext *ctx, const char *name, double a, const char *s, size_t
     sk_arm();
     if (JS_IsFunction(ctx, fn)) {
         JSValue argv[2] = { JS_NewFloat64(ctx, a), s ? JS_NewStringLen(ctx, s, slen) : JS_UNDEFINED };
+        JSValue r = JS_Call(ctx, fn, global, 2, argv);
+        if (JS_IsException(r))
+            sk_report(ctx);
+        else if (JS_IsNumber(r) || JS_IsBool(r))
+            JS_ToFloat64(ctx, &out, r);
+        JS_FreeValue(ctx, r);
+        JS_FreeValue(ctx, argv[1]);
+    }
+    JS_FreeValue(ctx, fn);
+    JS_FreeValue(ctx, global);
+    sk_run_jobs(ctx);
+    return out;
+}
+
+// Calls global function `name(a, buf)` with a fresh ArrayBuffer holding a copy of `p[0..len]`
+// (binary payloads such as response body chunks; allocated by the context, so in the
+// tab's arena). Returns the numeric result (or 0).
+double sk_call_bytes(JSContext *ctx, const char *name, double a, const uint8_t *p, size_t len)
+{
+    JS_UpdateStackTop(JS_GetRuntime(ctx));
+    JSValue global = JS_GetGlobalObject(ctx);
+    JSValue fn = JS_GetPropertyStr(ctx, global, name);
+    double out = 0;
+    sk_arm();
+    if (JS_IsFunction(ctx, fn)) {
+        JSValue argv[2] = { JS_NewFloat64(ctx, a), JS_NewArrayBufferCopy(ctx, p, len) };
         JSValue r = JS_Call(ctx, fn, global, 2, argv);
         if (JS_IsException(r))
             sk_report(ctx);

@@ -128,8 +128,8 @@ pub fn is_loading(t: &crate::engine::Tab) -> bool {
 }
 
 impl App {
-    /// Window pixels per CSS px of the chrome. ponytail: 1.0 until the text stream's DPI
-    /// `scale` lands; then return it here (tasks/chrome-ui.md, "DPI").
+    /// Scale from the App's coordinates to chrome CSS px. App coordinates (`w`, `h`, pointer)
+    /// are already CSS px and the renderer applies DPI (`App::scale`), so this is 1.
     pub fn ui_scale(&self) -> f32 {
         1.0
     }
@@ -142,7 +142,7 @@ impl App {
     /// Viewport for tab `i`'s document: content size, DPI scale, the tab's zoom.
     pub fn page_viewport(&self, i: usize) -> Viewport {
         let (vw, vh) = self.view();
-        let mut vp = Viewport::new(vw, vh, self.ui_scale(), ColorScheme::Light);
+        let mut vp = self.viewport(vw, vh);
         vp.zoom = self.tabs.get(i).and_then(|t| self.shell.zoom.get(&t.id)).copied().unwrap_or(1.0);
         vp
     }
@@ -201,6 +201,7 @@ impl App {
             let x = m.x.min(wc - 270.0).max(0.0);
             layers.push(((x, m.y.min(hc - h).max(0.0), 264.0, h), items));
         }
+        let dpi = self.scale() as f32;
         let t0 = Instant::now();
         let chrome = self.chrome.take().expect("chrome arena").reset().expect("chrome arena");
         let files = &self.files;
@@ -213,7 +214,7 @@ impl App {
             chrome.enter(|| {
                 let build = |html: &str, wc: f32, hc: f32| {
                     let config = DocumentConfig {
-                        viewport: Some(Viewport::new((wc * s).round() as u32, (hc * s).round() as u32, s, ColorScheme::Light)),
+                        viewport: Some(Viewport::new((wc * dpi).round() as u32, (hc * dpi).round() as u32, dpi, ColorScheme::Light)),
                         font_ctx: Some(common::pack_font_ctx(files)),
                         net_provider: Some(Arc::new(favicon::ChromeNet)),
                         ..Default::default()
@@ -361,10 +362,10 @@ pub fn tab_of(id: &str) -> Option<usize> {
 }
 
 impl App {
-    /// Window pixels to the page's CSS px, still offset by CHROME_H (what input.rs expects):
-    /// divides by the active document's scale (DPI x zoom).
+    /// App CSS px to the page's CSS px, still offset by CHROME_H (what input.rs expects):
+    /// divides by the active document's zoom (DPI is already out, see `ui_scale`).
     pub fn page_xy(&self, x: f32, y: f32) -> (f32, f32) {
-        let s = self.tabs.get(self.active).and_then(|t| t.root()).map_or(1.0, |r| r.doc.viewport().scale());
+        let s = self.tabs.get(self.active).and_then(|t| t.root()).map_or(1.0, |r| r.doc.viewport().zoom);
         if s == 1.0 || x < 0.0 {
             return (x, y);
         }

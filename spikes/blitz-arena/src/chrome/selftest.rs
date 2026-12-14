@@ -145,7 +145,7 @@ pub fn run(app: &mut App) -> bool {
     app.shell_key("Equal", CTRL);
     app.shell_key("Equal", CTRL);
     frame(app);
-    let scale = app.tabs[0].root().map_or(0.0, |r| r.doc.viewport().scale());
+    let scale = app.tabs[0].root().map_or(0.0, |r| r.doc.viewport().zoom);
     c.check("Ctrl+= zooms the page", (app.zoom() - 1.25).abs() < 0.001 && (scale - 1.25).abs() < 0.001, format!("zoom {} viewport scale {scale}", app.zoom()));
     let (px, py) = app.page_xy(125.0, CHROME_H as f32 + 125.0);
     c.check("pointer coordinates follow zoom", (px - 100.0).abs() < 0.01 && (py - CHROME_H as f32 - 100.0).abs() < 0.01, format!("({px}, {py})"));

@@ -47,6 +47,9 @@ pub struct Renderer {
     frame: Vec<u32>,
     w: u32,
     h: u32,
+    /// Device pixels per CSS pixel (monitor DPI / 96). Regions passed in are CSS pixels; the
+    /// frame, `resize` and `present` are device pixels.
+    scale: f64,
     name: &'static str,
 }
 
@@ -178,7 +181,7 @@ impl Renderer {
             Backend::Cpu(_) if cfg!(feature = "mt") => "cpu (vello_cpu, multithreaded)",
             Backend::Cpu(_) => "cpu (vello_cpu)",
         };
-        let mut r = Renderer { backend, mirror: Mirror::default(), frame: Vec::new(), w, h, name };
+        let mut r = Renderer { backend, mirror: Mirror::default(), frame: Vec::new(), w, h, scale: 1.0, name };
         r.frame = r.new_frame();
         r
     }
@@ -205,6 +208,24 @@ impl Renderer {
         }
     }
 
+    pub fn scale(&self) -> f64 {
+        self.scale
+    }
+
+    /// Set the device scale (DPI / 96). Callers lay documents out at the matching
+    /// `Viewport` scale (engine.rs `App::viewport`).
+    pub fn set_scale(&mut self, scale: f64) {
+        self.scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+    }
+
+    /// A CSS-pixel region in device pixels, clamped to the frame. Edges are rounded (not the
+    /// size) so adjacent regions (chrome, content) tile without gaps or overlap.
+    fn device(&self, (x, y, w, h): (u32, u32, u32, u32)) -> (u32, u32, u32, u32) {
+        let d = |v: u32, max: u32| ((v as f64 * self.scale).round() as u32).min(max);
+        let (x0, y0) = (d(x, self.w), d(y, self.h));
+        (x0, y0, d(x + w, self.w) - x0, d(y + h, self.h) - y0)
+    }
+
     pub fn resize(&mut self, w: u32, h: u32) {
         let (w, h) = (w.max(1), h.max(1));
         if (w, h) == (self.w, self.h) {
@@ -223,7 +244,8 @@ impl Renderer {
     /// `doc`; style and layout must be resolved (and the scroll set) beforehand, inside it. Call
     /// once per visible document per frame, then `present()`.
     pub fn paint_document(&mut self, arena: &Arena, doc: &mut BaseDocument, region: (u32, u32, u32, u32)) {
-        let (x, y, w, h) = region;
+        let (x, y, w, h) = self.device(region);
+        let scale = doc.viewport().scale_f64(); // DPI x page zoom (src/chrome)
         if w == 0 || h == 0 {
             return;
         }
@@ -234,10 +256,9 @@ impl Renderer {
                 let mut p = Outside { inner: &mut vp, mirror: &mut self.mirror };
                 let clip = Rect::new(x as f64, y as f64, (x + w) as f64, (y + h) as f64);
                 p.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
-                let scale = doc.viewport().scale_f64(); // DPI x page zoom
                 blitz_paint::paint_scene(&mut p, doc, scale, w, h, x, y);
                 // media hook (src/media): video frames are outside blobs; bypass Mirror.
-                crate::media::paint(p.inner, arena.slot(), doc, x as f64, y as f64);
+                crate::media::paint(p.inner, arena.slot(), doc, x as f64, y as f64, scale);
                 p.pop_layer();
             }
             Backend::Cpu(c) => {
@@ -259,9 +280,8 @@ impl Renderer {
                 let slot = arena.slot();
                 c.by_size[i].1.render(
                     |s| {
-                        let scale = doc.viewport().scale_f64(); // DPI x page zoom
                         blitz_paint::paint_scene(&mut Outside { inner: s, mirror }, doc, scale, w, h, 0, 0);
-                        crate::media::paint(s, slot, doc, 0.0, 0.0); // media hook (src/media)
+                        crate::media::paint(s, slot, doc, 0.0, 0.0, scale); // media hook (src/media)
                     },
                     &mut c.rgba,
                 );
@@ -273,7 +293,7 @@ impl Renderer {
 
     /// Fill a region with a 0RGB colour (blank or loading tabs).
     pub fn fill(&mut self, region: (u32, u32, u32, u32), rgb: u32) {
-        let (x, y, w, h) = region;
+        let (x, y, w, h) = self.device(region);
         arena::outside(|| match &mut self.backend {
             Backend::Gpu(g) => {
                 let c = Color::from_rgb8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);

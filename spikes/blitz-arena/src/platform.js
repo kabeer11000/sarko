@@ -1,6 +1,6 @@
 // Web platform APIs layered on prelude.js. Everything lives in the tab's JS heap (arena).
 (function () {
-  // fetch / XMLHttpRequest over native op 40; responses arrive via __sarko_fetch_done.
+  // fetch / XMLHttpRequest over native op 40; responses arrive via __sarko_fetch_head, _chunk, _end.
   const pending = new Map();
   const native = globalThis.__sarko_native;
   delete globalThis.__sarko_native;
@@ -20,21 +20,78 @@
     [Symbol.iterator]() { return this.m.entries(); }
   }
 
+  // UTF-8 decoding in native code (op 51 takes a binary string: one char per byte).
+  const latin1 = (u) => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return s; };
+  const utf8 = (u) => (u.length ? native(51, latin1(u)) : '');
+  const toBytes = (b) => {
+    if (b == null) return new Uint8Array(0);
+    if (b instanceof ArrayBuffer) return new Uint8Array(b);
+    if (ArrayBuffer.isView(b)) return new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
+    if (b._b instanceof Uint8Array) return b._b; // forms.js Blob
+    return new TextEncoder().encode(typeof b === 'string' ? b : b._t !== undefined ? b._t : String(b));
+  };
+
+  // A response body: chunks as they arrive from the network (or all at once), then done.
+  class BodySource {
+    constructor() { this.chunks = []; this.done = false; this.error = null; this.wait = []; }
+    push(u8) { this.chunks.push(u8); this.wake(); }
+    end(err) { this.done = true; this.error = err || null; this.wake(); }
+    wake() { const w = this.wait; this.wait = []; w.forEach((f) => f()); }
+    settled() { return this.done ? Promise.resolve() : new Promise((r) => this.wait.push(r)); }
+    all() {
+      return this.settled().then(() => {
+        if (this.error) throw new TypeError('Failed to fetch: ' + this.error);
+        if (this.chunks.length === 1) return this.chunks[0];
+        let n = 0;
+        for (const c of this.chunks) n += c.length;
+        const out = new Uint8Array(n);
+        let o = 0;
+        for (const c of this.chunks) { out.set(c, o); o += c.length; }
+        this.chunks = [out];
+        return out;
+      });
+    }
+    // ponytail: a reader object, not a full WHATWG ReadableStream (no tee/pipeTo/locking).
+    stream() {
+      let i = 0;
+      const src = this;
+      const read = () => {
+        if (i < src.chunks.length) return Promise.resolve({ done: false, value: src.chunks[i++] });
+        if (src.done) return src.error ? Promise.reject(new TypeError(src.error)) : Promise.resolve({ done: true, value: undefined });
+        return src.settled().then(read);
+      };
+      return {
+        locked: false,
+        getReader() { return { read, releaseLock() {}, cancel() { i = Infinity; return Promise.resolve(); }, closed: src.settled() }; },
+        cancel() { i = Infinity; return Promise.resolve(); },
+        [Symbol.asyncIterator]() { return { next: read, return() { return Promise.resolve({ done: true }); } }; },
+      };
+    }
+  }
+
   class Response {
     constructor(body, init) {
-      this._body = body == null ? '' : String(body);
+      if (body instanceof BodySource) this._src = body;
+      else { this._src = new BodySource(); if (body != null) this._src.push(toBytes(body)); this._src.end(); }
+      this._null = body == null;
       this.status = (init && init.status) || 200;
       this.ok = this.status >= 200 && this.status < 300;
-      this.statusText = '';
+      this.statusText = (init && init.statusText) || '';
       this.headers = new Headers(init && init.headers);
       this.url = (init && init.url) || '';
+      this.type = 'basic';
+      this.redirected = false;
       this.bodyUsed = false;
     }
-    text() { this.bodyUsed = true; return Promise.resolve(this._body); }
+    get body() { if (this._null) return null; if (!this._stream) this._stream = this._src.stream(); return this._stream; }
+    bytes() { this.bodyUsed = true; return this._src.all().then((u) => u.slice()); }
+    arrayBuffer() { return this.bytes().then((u) => u.buffer); }
+    text() { this.bodyUsed = true; return this._src.all().then(utf8); }
     json() { return this.text().then(JSON.parse); }
-    arrayBuffer() { return this.text().then((t) => new TextEncoder().encode(t).buffer); }
-    blob() { return this.text().then((t) => new Blob([t])); }
-    clone() { return new Response(this._body, { status: this.status, headers: this.headers, url: this.url }); }
+    blob() { return this.bytes().then((u) => new Blob([u], { type: this.headers.get('content-type') || '' })); }
+    clone() { return new Response(this._src, { status: this.status, statusText: this.statusText, headers: this.headers, url: this.url }); }
+    static json(data, init) { const h = new Headers(init && init.headers); if (!h.has('content-type')) h.set('content-type', 'application/json'); return new Response(JSON.stringify(data), Object.assign({}, init, { headers: h })); }
+    static error() { return new Response(null, { status: 0 }); }
   }
 
   // Body as text for Request.text() and the fallback when forms.js (__sarko_body, which also
@@ -55,20 +112,29 @@
     let hs = '';
     h.forEach((v, k) => { hs += k + ':' + String(v).replace(/[\r\n]/g, ' ') + '\n'; });
     const id = native(40, String(url), method || 'GET', enc[0], hs, enc[1]);
-    return new Promise((resolve, reject) => pending.set(id, { resolve, reject, url: String(url) }));
+    // Resolves with the head ({ status, ct, url, src }) once it arrives; the body keeps
+    // filling `src` (__sarko_fetch_chunk) until __sarko_fetch_end.
+    return new Promise((resolve, reject) => pending.set(id, { resolve, reject, url: String(url), src: null }));
   }
 
-  globalThis.__sarko_fetch_done = (id, payload) => {
+  globalThis.__sarko_fetch_head = (id, payload) => {
+    const p = pending.get(id);
+    if (!p || p.src) return;
+    const a = payload.indexOf('\n');
+    const b = payload.indexOf('\n', a + 1);
+    p.src = new BodySource();
+    p.resolve({ status: Number(payload.slice(0, a)), ct: payload.slice(a + 1, b), url: payload.slice(b + 1) || p.url, src: p.src });
+  };
+  globalThis.__sarko_fetch_chunk = (id, buf) => {
+    const p = pending.get(id);
+    if (p && p.src) p.src.push(new Uint8Array(buf));
+  };
+  globalThis.__sarko_fetch_end = (id, err) => {
     const p = pending.get(id);
     if (!p) return;
     pending.delete(id);
-    const a = payload.indexOf('\n');
-    const b = payload.indexOf('\n', a + 1);
-    const status = Number(payload.slice(0, a));
-    const ct = payload.slice(a + 1, b);
-    const body = payload.slice(b + 1);
-    if (status === 0) p.reject(new TypeError('Failed to fetch: ' + body));
-    else p.resolve({ status, ct, body, url: p.url });
+    if (p.src) p.src.end(err);
+    else p.reject(new TypeError('Failed to fetch: ' + (err || 'no response')));
   };
 
   globalThis.fetch = function (input, init) {
@@ -77,10 +143,12 @@
     const body = init && init.body !== undefined ? init.body : input && (input._body !== undefined ? input._body : input._bodyInit !== undefined ? input._bodyInit : input._bodyText);
     if (init && init.signal && init.signal.aborted) return Promise.reject(init.signal.reason || new Error('AbortError'));
     return startFetch(url, method, body, (init && init.headers) || (input && input.headers)).then(
-      (r) => new Response(r.body, { status: r.status, headers: { 'content-type': r.ct }, url: r.url })
+      (r) => new Response(r.src, { status: r.status, headers: { 'content-type': r.ct }, url: r.url })
     );
   };
   globalThis.Headers = Headers;
+  // For TextDecoder below (a later IIFE without the native handle).
+  Object.defineProperty(globalThis, '__sarko_utf8', { value: utf8 });
   globalThis.Response = Response;
   globalThis.Request = class Request {
     constructor(input, init) {
@@ -112,14 +180,21 @@
       for (const fn of this._l[t] || []) fn.call(this, ev);
     }
     send(body) {
-      startFetch(this._u, this._m, body, this._h).then(
-        (r) => {
-          this.status = r.status; this._ct = r.ct; this.responseText = r.body;
-          this.response = this.responseType === 'json' ? (() => { try { return JSON.parse(r.body); } catch (e) { return null; } })() : r.body;
+      const fail = () => { this.readyState = 4; this._emit('readystatechange'); this._emit('error'); this._emit('loadend'); };
+      startFetch(this._u, this._m, body, this._h).then((r) => {
+        this.status = r.status; this._ct = r.ct; this.responseURL = r.url;
+        this.readyState = 2; this._emit('readystatechange');
+        return r.src.all().then((u) => {
+          const t = this.responseType;
+          if (t === 'arraybuffer') this.response = u.slice().buffer;
+          else if (t === 'blob') this.response = new Blob([u], { type: r.ct });
+          else {
+            this.responseText = utf8(u);
+            this.response = t === 'json' ? (() => { try { return JSON.parse(this.responseText); } catch (e) { return null; } })() : this.responseText;
+          }
           this.readyState = 4; this._emit('readystatechange'); this._emit('load'); this._emit('loadend');
-        },
-        () => { this.readyState = 4; this._emit('readystatechange'); this._emit('error'); this._emit('loadend'); }
-      );
+        });
+      }).catch(fail);
     }
     abort() {}
   }
@@ -184,7 +259,8 @@
       constructor(label) { this.encoding = label || 'utf-8'; }
       decode(buf) {
         if (!buf) return '';
-        const b = buf instanceof Uint8Array ? buf : new Uint8Array(buf.buffer || buf);
+        const b = buf instanceof Uint8Array ? buf : ArrayBuffer.isView(buf) ? new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength) : new Uint8Array(buf.buffer || buf);
+        if (globalThis.__sarko_utf8 && /^utf-?8$/i.test(this.encoding)) return globalThis.__sarko_utf8(b);
         let s = '';
         for (let i = 0; i < b.length;) {
           const c = b[i++];
@@ -333,6 +409,7 @@
     get() {
       const el = this;
       const list = this.getAttributeNames().map((name) => ({ name, localName: name, nodeName: name, value: el.getAttribute(name), nodeValue: el.getAttribute(name), specified: true, ownerElement: el, namespaceURI: null, prefix: null }));
+      for (const a of list) if (!(a.name in list)) list[a.name] = a; // named access (jQuery 1.x)
       list.item = (i) => list[i] || null;
       list.getNamedItem = (n) => list.find((a) => a.name === String(n).toLowerCase()) || null;
       list.getNamedItemNS = (_, n) => list.getNamedItem(n);
@@ -547,7 +624,6 @@
     return this.insertBefore(c, null);
   };
   NP.removeChild = function (c) {
-    if (c && c.localName === 'slot') console.log('TRACE slot removed from', this.localName || this.nodeName, (new Error().stack || '').split('\n').slice(1, 6).join(' | '));
     const gone = customIn(c.__id);
     origRemoveChild.call(this, c);
     for (const el of gone) call(el, 'disconnectedCallback');
@@ -992,3 +1068,178 @@
   Object.defineProperty(globalThis.Node.prototype, 'baseURI', { get: () => location.href, configurable: true });
 })();
 
+
+(function () {
+  // MutationObserver: records from the DOM entry points JS can use (insert/remove, attribute
+  // and text changes), delivered in a microtask. Polyfills rely on it as a microtask queue
+  // (Shady DOM flushes slot distribution through a characterData observer).
+  const NP = globalThis.Node.prototype, EP = globalThis.Element.prototype;
+  const regs = []; // { mo, target, o }
+  const NativePromise = Promise;
+  const pending = new Set();
+  let scheduled = false;
+  const deliver = () => {
+    scheduled = false;
+    for (const mo of Array.from(pending)) {
+      pending.delete(mo);
+      const recs = mo._q.splice(0);
+      if (recs.length) { try { mo._cb.call(mo, recs, mo); } catch (e) { console.error(e); } }
+    }
+  };
+  const within = (target, node) => { for (let n = node; n; n = n.parentNode || n.host) if (n === target) return true; return false; };
+  function queue(type, target, extra, check) {
+    if (!regs.length) return;
+    for (const r of regs) {
+      const o = r.o;
+      if (r.target !== target && !(o.subtree && within(r.target, target))) continue;
+      if (!check(o)) continue;
+      const rec = Object.assign({ type, target, addedNodes: [], removedNodes: [], previousSibling: null, nextSibling: null, attributeName: null, attributeNamespace: null, oldValue: null }, extra);
+      if (!((type === 'attributes' && o.attributeOldValue) || (type === 'characterData' && o.characterDataOldValue))) rec.oldValue = null;
+      if (!r.mo._q.includes(rec)) r.mo._q.push(rec);
+      pending.add(r.mo);
+    }
+    if (pending.size && !scheduled) { scheduled = true; NativePromise.resolve().then(deliver); }
+  }
+  class MutationObserver {
+    constructor(cb) { this._cb = cb; this._q = []; }
+    observe(target, o) {
+      o = Object.assign({}, o);
+      if (o.attributeOldValue || o.attributeFilter) o.attributes = o.attributes !== false;
+      if (o.characterDataOldValue) o.characterData = o.characterData !== false;
+      const r = regs.find((x) => x.mo === this && x.target === target);
+      if (r) r.o = o; else regs.push({ mo: this, target, o });
+    }
+    disconnect() { for (let i = regs.length - 1; i >= 0; i--) if (regs[i].mo === this) regs.splice(i, 1); this._q = []; pending.delete(this); }
+    takeRecords() { return this._q.splice(0); }
+  }
+  globalThis.MutationObserver = globalThis.WebKitMutationObserver = MutationObserver;
+  globalThis.MutationRecord = function MutationRecord() {};
+
+  const child = (o) => o.childList;
+  const wrapMethod = (proto, name, f) => { const orig = proto[name]; proto[name] = function (...a) { return f.call(this, orig, ...a); }; };
+  wrapMethod(NP, 'insertBefore', function (orig, c, ref) {
+    if (!regs.length) return orig.call(this, c, ref);
+    const nodes = c && c.nodeType === 11 ? c.childNodes : [c];
+    const oldParent = c && c.nodeType !== 11 ? c.parentNode : null;
+    const oldNext = oldParent ? c.nextSibling : null, oldPrev = oldParent ? c.previousSibling : null;
+    const out = orig.call(this, c, ref);
+    if (oldParent) queue('childList', oldParent, { removedNodes: [c], previousSibling: oldPrev, nextSibling: oldNext }, child);
+    if (nodes.length) queue('childList', this, { addedNodes: nodes, previousSibling: nodes[0].previousSibling, nextSibling: ref || null }, child);
+    return out;
+  });
+  wrapMethod(NP, 'removeChild', function (orig, c) {
+    if (!regs.length) return orig.call(this, c);
+    const prev = c.previousSibling, next = c.nextSibling;
+    const out = orig.call(this, c);
+    queue('childList', this, { removedNodes: [c], previousSibling: prev, nextSibling: next }, child);
+    return out;
+  });
+  const attr = (name) => (o) => o.attributes && (!o.attributeFilter || o.attributeFilter.includes(name));
+  wrapMethod(EP, 'setAttribute', function (orig, k, v) {
+    if (!regs.length) return orig.call(this, k, v);
+    const name = String(k).toLowerCase(), old = this.getAttribute(name);
+    const out = orig.call(this, k, v);
+    queue('attributes', this, { attributeName: name, oldValue: old }, attr(name));
+    return out;
+  });
+  wrapMethod(EP, 'removeAttribute', function (orig, k) {
+    if (!regs.length) return orig.call(this, k);
+    const name = String(k).toLowerCase(), old = this.getAttribute(name);
+    const out = orig.call(this, k);
+    if (old !== null) queue('attributes', this, { attributeName: name, oldValue: old }, attr(name));
+    return out;
+  });
+  for (const [proto, key] of [[NP, 'textContent'], [EP, 'innerHTML']]) {
+    const d = Object.getOwnPropertyDescriptor(proto, key);
+    Object.defineProperty(proto, key, {
+      get: d.get,
+      set(v) {
+        if (!regs.length) return d.set.call(this, v);
+        const t = this.nodeType;
+        if (t === 3 || t === 8) {
+          const old = d.get.call(this);
+          d.set.call(this, v);
+          queue('characterData', this, { oldValue: old }, (o) => o.characterData);
+          return;
+        }
+        const removed = this.childNodes;
+        d.set.call(this, v);
+        queue('childList', this, { removedNodes: removed, addedNodes: this.childNodes }, child);
+      },
+      configurable: true,
+    });
+  }
+  // `data` exists only on CharacterData: on elements it must stay a plain (own) property, which
+  // component frameworks use (Polymer/YouTube renderers' `data`, set before upgrade).
+  delete NP.data;
+  Object.defineProperty(globalThis.CharacterData.prototype, 'data', {
+    get() { return this.textContent; },
+    set(v) { this.textContent = v; },
+    configurable: true,
+  });
+  for (const key of ['nodeValue']) {
+    Object.defineProperty(NP, key, {
+      get() { return this.nodeType === 3 || this.nodeType === 8 ? this.textContent : null; },
+      set(v) { if (this.nodeType === 3 || this.nodeType === 8) this.textContent = v; },
+      configurable: true,
+    });
+  }
+})();
+
+(function () {
+  // prelude.js puts value/checked/disabled/href/src/name/type accessors on every Element. In
+  // browsers they live on specific interfaces, so on a not-yet-upgraded custom element an
+  // assignment creates an own property that the component picks up when it upgrades. Move them.
+  const EP = globalThis.Element.prototype;
+  const on = {
+    value: ['HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'HTMLOptionElement', 'HTMLButtonElement', 'HTMLLIElement', 'HTMLProgressElement'],
+    checked: ['HTMLInputElement'],
+    disabled: ['HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'HTMLOptionElement', 'HTMLButtonElement', 'HTMLFieldSetElement', 'HTMLLinkElement', 'HTMLStyleElement'],
+    href: ['HTMLAnchorElement', 'HTMLAreaElement', 'HTMLLinkElement'],
+    src: ['HTMLImageElement', 'HTMLScriptElement', 'HTMLIFrameElement', 'HTMLMediaElement', 'HTMLSourceElement', 'HTMLEmbedElement', 'HTMLInputElement'],
+    name: ['HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'HTMLButtonElement', 'HTMLFormElement', 'HTMLIFrameElement', 'HTMLMetaElement', 'HTMLObjectElement', 'HTMLFieldSetElement'],
+    type: ['HTMLInputElement', 'HTMLButtonElement', 'HTMLScriptElement', 'HTMLStyleElement', 'HTMLLinkElement', 'HTMLSourceElement', 'HTMLEmbedElement', 'HTMLObjectElement', 'HTMLOListElement', 'HTMLSelectElement', 'HTMLTextAreaElement'],
+  };
+  for (const [p, classes] of Object.entries(on)) {
+    const d = Object.getOwnPropertyDescriptor(EP, p);
+    if (!d) continue;
+    for (const c of classes) {
+      const C = globalThis[c];
+      if (C && !Object.prototype.hasOwnProperty.call(C.prototype, p)) Object.defineProperty(C.prototype, p, d);
+    }
+    delete EP[p];
+  }
+  // SVG <a> and <use> keep href.
+  const href = { get() { return this.getAttribute('href') || this.getAttribute('xlink:href') || ''; }, set(v) { this.setAttribute('href', v); }, configurable: true };
+  if (globalThis.SVGElement && !Object.getOwnPropertyDescriptor(globalThis.SVGElement.prototype, 'href')) Object.defineProperty(globalThis.SVGElement.prototype, 'href', href);
+})();
+
+(function () {
+  // getComputedStyle on nodes without a style (document, text) and the IntersectionObserver
+  // feature test that decides whether sites load their own polyfill.
+  const gcs = globalThis.getComputedStyle;
+  const empty = new Proxy({ getPropertyValue: () => '', setProperty() {}, removeProperty: () => '' }, { get: (o, k) => (k in o ? o[k] : '') });
+  globalThis.getComputedStyle = (el, pseudo) => (el && el.nodeType === 1 ? gcs(el, pseudo) : empty);
+  if (!globalThis.IntersectionObserverEntry) {
+    globalThis.IntersectionObserverEntry = function IntersectionObserverEntry() {};
+    for (const k of ['intersectionRatio', 'isIntersecting']) Object.defineProperty(globalThis.IntersectionObserverEntry.prototype, k, { get() { return k === 'isIntersecting' ? true : 1; } });
+  }
+})();
+
+(function () {
+  // URL statics newer code relies on (GitHub's landing page: URL.canParse).
+  const U = globalThis.URL;
+  if (!U.canParse) U.canParse = (u, b) => { try { new U(u, b); return true; } catch (e) { return false; } };
+  if (!U.parse) U.parse = (u, b) => { try { return new U(u, b); } catch (e) { return null; } };
+})();
+
+(function () {
+  // DOMTokenList is iterable (YouTube walks `for (const c of el.classList)`).
+  const CL = Object.getPrototypeOf(document.createElement('div').classList);
+  CL[Symbol.iterator] = function () { return this.list[Symbol.iterator](); };
+  CL.values = CL[Symbol.iterator];
+  CL.keys = function () { return this.list.keys(); };
+  CL.entries = function () { return this.list.entries(); };
+  if (!Object.getOwnPropertyDescriptor(CL, 'value')) Object.defineProperty(CL, 'value', { get() { return this.el.className; }, set(v) { this.el.className = v; }, configurable: true });
+  CL.supports = () => true;
+})();

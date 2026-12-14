@@ -762,7 +762,7 @@ fn suite_js(app: &mut App) -> Value {
     if res.is_null() {
         return json!({ "error": "no result (timeout or script failure)", "js_errors": errors, "wall_ms": r2(ms(t0)) });
     }
-    json!({ "engine": "QuickJS-ng (interpreter, in tab arena)", "total": res["total"], "results": res["results"], "errors": res["errors"], "js_errors": errors, "wall_ms": r2(ms(t0)) })
+    json!({ "engine": blitz_arena::js::engine_name(), "total": res["total"], "results": res["results"], "errors": res["errors"], "js_errors": errors, "wall_ms": r2(ms(t0)) })
 }
 
 // ------------------------------------------------------------------------------ report

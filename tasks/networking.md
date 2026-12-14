@@ -147,3 +147,47 @@ which reqwest itself accepts).
 - Fetcher still spawns one thread per request (the connection pool is shared).
 - socket.rs WebSocket TLS could share `tls_config` (ALPN http/1.1).
 - Binary and streaming fetch bodies for YouTube's MediaSource (new P0 from the media stream).
+
+## Binary and streaming response bodies (P0 from the media stream)
+
+Before: page fetch()/XHR bodies reached JS as text (`engine.rs` ran
+`String::from_utf8_lossy` and `jsdom::fetch_done` took `&str`; `Response.arrayBuffer()`
+re-encoded that text), so binary data (YouTube's UMP media stream, protobuf, images) was
+corrupted, and bodies only arrived when complete.
+
+Now:
+- `src/net.rs`: `Fetcher::start_streaming` + `poll_parts` (`Part::Head`, `Part::Data` per
+  network read, `Part::End`); redirects, cookies, cache, interceptor and the 32 MB cap as for
+  `start_kind_with`. Non-network responses (file:, data:, cache, interceptor) arrive as one chunk.
+- `engine.rs`: page fetch()/XHR (op 40 requests) use `start_streaming`; parts go to
+  `jsdom::fetch_head` / `fetch_chunk` / `fetch_end` (replacing `fetch_done`).
+- `csrc/shim.c` `sk_call_bytes` / `js::call_bytes`: calls a JS function with a fresh
+  ArrayBuffer (`JS_NewArrayBufferCopy`, allocated by the tab's context, so in its arena).
+  Chunks reach JS as ArrayBuffers without any per-byte conversion.
+- jsdom op 51: UTF-8 decode of a binary string (one char per byte), used by
+  `Response.text()`, XHR text and `TextDecoder` (utf-8) instead of a per-character JS loop.
+- `platform.js`: `BodySource` (chunks + end) behind `Response`: `arrayBuffer()`, `bytes()`,
+  `blob()` (typed with the content type), `text()`, `json()`, `clone()`, `Response.json()`,
+  and `Response.body` as a reader object (`getReader().read()`, async iteration) that yields
+  chunks as they arrive. fetch() resolves at the head, like browsers. XHR: `responseType`
+  `arraybuffer` | `blob` | `json` | text, `responseURL`, readyState 2 at the head.
+  ponytail: `Response.body` is not a full WHATWG ReadableStream (no tee/pipeTo/locking);
+  XHR has no progress events.
+- `SARKO_LOG_FETCH=1` also logs `[fetch head]` and `[fetch chunk] id n bytes` (hex for
+  chunks up to 64 bytes).
+
+Tests: `net::streaming_and_binary_bodies` (local server, byte-exact, first chunk delivered
+before the server sends the rest); jstest "fetch arrayBuffer" (non-UTF-8 bytes through
+`arrayBuffer()` and `Response.body.getReader()`): `--jstest` 13/13 on sarko-vm3.
+
+### YouTube watch page (Big Buck Bunny, local network, 2026-12-13)
+The player now runs its SABR loader: POSTs to `rrN---....googlevideo.com/videoplayback`
+answered `200 application/vnd.yt-ump`, bodies arrive byte-exact and the player parses them
+(it keeps issuing follow-up requests). But every UMP response is 10-14 bytes: part 47
+(next-request policy, `2f0c...`), part 53 and part 52 (`34080a06...`), no media header /
+media parts, so no `appendBuffer` happens (video readyState 0, buffered empty).
+The server is withholding media, which matches YouTube's stream protection: SABR requests
+need a valid proof-of-origin token produced by BotGuard (JS attestation) in the page.
+Next step (JS engine / web-APIs streams, not network): make BotGuard's attestation run
+(same root cause as Google Search's enablejs gate in section 5), then re-probe with
+`SARKO_LOG_FETCH=1` and look for UMP parts 20/21 (media header / media) and appends.
