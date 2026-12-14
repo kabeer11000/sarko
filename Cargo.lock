@@ -328,6 +328,7 @@ dependencies = [
  "fontique",
  "image",
  "keyboard-types",
+ "kurbo",
  "minifb",
  "mozjs",
  "parley",

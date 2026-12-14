@@ -319,7 +319,14 @@
   const rectOf = (el) => { const [x, y, w, h] = N(OP.rect, el.__id); return new DOMRect(x, y, w, h); };
   EP.getBoundingClientRect = function () { return rectOf(this); };
   EP.getClientRects = function () { const r = rectOf(this); const l = r.width || r.height ? [r] : []; l.item = (i) => l[i] || null; return l; };
-  Object.assign(W, { DOMRect, DOMRectReadOnly });
+  // https://drafts.fxtf.org/geometry/#DOMPoint: (x, y, z, w) with defaults 0, 0, 0, 1.
+  class DOMPointReadOnly {
+    constructor(x = 0, y = 0, z = 0, w = 1) { this.x = +x; this.y = +y; this.z = +z; this.w = +w; }
+    static fromPoint(p) { p = p || {}; return new this(p.x ?? 0, p.y ?? 0, p.z ?? 0, p.w ?? 1); }
+    toJSON() { return { x: this.x, y: this.y, z: this.z, w: this.w }; }
+  }
+  class DOMPoint extends DOMPointReadOnly {}
+  Object.assign(W, { DOMRect, DOMRectReadOnly, DOMPoint, DOMPointReadOnly });
 
   // ------------------------------------------------------------------ observers
   // Checked by the engine after DOM or scroll changes, right before paint

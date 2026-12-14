@@ -40,6 +40,13 @@ body { font-family: sans-serif; margin: 20px }
   check('classList ignores shadowed className, validates tokens', calls === 0 && sh.getAttribute('class') === 'a' && sh.classList.value === 'a' && bad);
   // document.all is IsHTMLDDA: falsy, typeof "undefined", == null, but not undefined.
   check('document.all (IsHTMLDDA)', !document.all && typeof document.all === 'undefined' && document.all == null && document.all !== undefined && document.all.length > 0 && document.all.namedItem('grid') === grid);
+  // SVGGeometryElement (native path measurement, webstd/svg.rs).
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const pth = document.createElementNS(svgNS, 'path'); pth.setAttribute('d', 'M0,0 L30,40 L30,0');
+  const circ = document.createElementNS(svgNS, 'circle'); circ.setAttribute('r', '10');
+  const at = pth.getPointAtLength(25);
+  let emptyPath = false; try { document.createElementNS(svgNS, 'path').getTotalLength(); } catch (e) { emptyPath = e.name === 'InvalidStateError'; }
+  check('SVGGeometryElement getTotalLength / getPointAtLength', Math.abs(pth.getTotalLength() - 90) < 1e-6 && at.x === 15 && at.y === 20 && at instanceof DOMPoint && Math.abs(circ.getTotalLength() - 20 * Math.PI) < 0.01 && emptyPath && pth instanceof SVGGeometryElement && circ instanceof SVGCircleElement);
   const box = document.createElement('div');
   box.innerHTML = '<b>bold</b> and <i>italic</i>';
   document.body.appendChild(box);

@@ -7,6 +7,7 @@
 //! 60 (requestAnimationFrame) and 58 (observers) are handled in jsdom.rs (JsState flags).
 //! Binary data crosses as Latin-1 strings (one char per byte), like forms.js bodies.
 
+pub mod svg;
 pub mod wpt;
 
 use crate::engine::Root;

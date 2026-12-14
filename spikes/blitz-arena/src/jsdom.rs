@@ -1377,6 +1377,11 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             r.js.timers.retain(|t| t.id != id);
             Ret::Undef
         }
+        62 => match node_ok(doc, 0) {
+            // svgGeometry: SVGGeometryElement getTotalLength / getPointAtLength (webstd/svg.rs).
+            Some(n) => crate::webstd::svg::geometry(doc, n, arg(1).int(), arg(2).num()),
+            None => Ret::Null,
+        },
         61 => {
             // imageState: [naturalWidth, naturalHeight, state] (state: 0 no request, 1 loading,
             // 2 completely available, 3 broken) for HTMLImageElement complete / naturalWidth.

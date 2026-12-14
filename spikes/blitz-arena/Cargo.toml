@@ -78,3 +78,5 @@ windows = { version = "0.62", features = ["Win32_Media_MediaFoundation", "Win32_
 windows-core = "0.62"
 # Poster images (src/media): same version and formats blitz already builds.
 image = { version = "0.25", default-features = false }
+# SVG geometry (webstd/svg.rs); the version Blitz already uses.
+kurbo = "0.13"

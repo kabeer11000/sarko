@@ -441,9 +441,31 @@
   class SVGElement extends Element {}
   globalThis.SVGElement = SVGElement;
   globalThis.SVGSVGElement = class SVGSVGElement extends SVGElement { createSVGPoint() { return { x: 0, y: 0, matrixTransform() { return this; } }; } };
-  globalThis.SVGGraphicsElement = SVGElement;
+  // SVG 2 geometry interfaces: SVGGraphicsElement > SVGGeometryElement > basic shapes.
+  // https://svgwg.org/svg2-draft/types.html#InterfaceSVGGeometryElement; path measurement is
+  // native (op svgGeometry, webstd/svg.rs).
+  class SVGGraphicsElement extends SVGElement {}
+  const noPath = () => new DOMException("The element's path is empty or cannot be measured.", 'InvalidStateError');
+  class SVGGeometryElement extends SVGGraphicsElement {
+    getTotalLength() { const v = N(OP.svgGeometry, this.__id, 0, 0); if (v === null) throw noPath(); return v; }
+    getPointAtLength(distance) {
+      const d = Number(distance);
+      if (!Number.isFinite(d)) throw new TypeError("Failed to execute 'getPointAtLength': The provided float value is non-finite.");
+      const p = N(OP.svgGeometry, this.__id, 1, d);
+      if (p === null) throw noPath();
+      return new DOMPoint(p[0], p[1]);
+    }
+  }
+  globalThis.SVGGraphicsElement = SVGGraphicsElement;
+  globalThis.SVGGeometryElement = SVGGeometryElement;
+  const shapes = { path: 'SVGPathElement', rect: 'SVGRectElement', circle: 'SVGCircleElement', ellipse: 'SVGEllipseElement', line: 'SVGLineElement', polyline: 'SVGPolylineElement', polygon: 'SVGPolygonElement' };
   for (const t of ['path', 'g', 'circle', 'rect', 'use', 'defs', 'symbol', 'polygon', 'line', 'polyline', 'ellipse', 'text', 'tspan', 'clippath', 'lineargradient', 'radialgradient', 'stop', 'mask', 'filter', 'image', 'foreignobject']) tagClass[t] = SVGElement;
   tagClass.svg = globalThis.SVGSVGElement;
+  for (const [t, name] of Object.entries(shapes)) {
+    const C = { [name]: class extends SVGGeometryElement {} }[name];
+    globalThis[name] = C;
+    tagClass[t] = C;
+  }
 
   let autoUpgrade = true;
   let creating = false; // document.createElement in progress: upgrade at creation
