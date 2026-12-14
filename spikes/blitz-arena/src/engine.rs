@@ -46,6 +46,9 @@ pub struct Waiting {
     /// Stylesheets get the response URL, against which their relative URLs resolve.
     url: String,
     image: bool,
+    /// Resource Timing (observers stream): request start (wall ms) and initiatorType.
+    t0: f64,
+    initiator: &'static str,
 }
 
 pub struct TabNet(pub u64);
@@ -172,7 +175,7 @@ pub fn normalize_url(input: &str) -> String {
         format!("https://{s}")
     } else {
         let q: String = url::form_urlencoded::byte_serialize(s.as_bytes()).collect();
-        format!("https://html.duckduckgo.com/html/?q={q}")
+        crate::chrome::settings::search_url(&q) // the search engine setting
     }
 }
 
@@ -216,7 +219,7 @@ pub struct App {
     pub handlers: HashMap<u32, Waiting>,
     pub doc_reqs: HashMap<u32, u64>,
     /// Script fetches: request id -> (tab id, script index).
-    pub script_reqs: HashMap<u32, (u64, usize)>,
+    pub script_reqs: HashMap<u32, (u64, usize, f64)>,
     /// fetch() from page JS: request id -> (tab id, JS fetch id).
     pub js_fetch_reqs: HashMap<u32, (u64, u32)>,
     pub js_enabled: bool,
@@ -367,6 +370,9 @@ impl App {
         crate::bfcache::unloading(self, i, kept);
         self.forget_handlers(tab_id);
         self.tabs[i].load.response();
+        // Navigation Timing (observers stream): navigation start, response, body size, status.
+        let now = crate::jsdom::now_ms();
+        let nav_timing = [now - self.tabs[i].load.t.response_ms, now, now, res.as_ref().map_or(0, |r| r.body.len()) as f64, res.as_ref().map_or(0.0, |r| r.status as f64)];
         let state = std::mem::replace(&mut self.tabs[i].state, State::Blank);
         // A painted page stays on screen (in its own arena) until the new one may paint.
         let mut prev = None;
@@ -449,6 +455,8 @@ impl App {
         let t_scripts = Instant::now();
         // Scripts: external ones are fetched; all run in document order as code arrives.
         let p = arena.root() as *mut Root;
+        // SAFETY: p is the new document's live root; a plain array, no allocation.
+        unsafe { (*p).js.nav_timing = Some(nav_timing) };
         // Embedding hook (src/embed/hooks.rs): register the document, run a view's preload. No-op outside sarko-host.
         arena.enter(|| crate::embed::hooks::document_created(tab_id, p));
         let wanted = if js { arena.enter(|| crate::jsdom::collect_scripts(p)) } else { Vec::new() };
@@ -456,7 +464,7 @@ impl App {
         for (k, url) in urls {
             let id = self.next_req;
             self.next_req += 1;
-            self.script_reqs.insert(id, (tab_id, k));
+            self.script_reqs.insert(id, (tab_id, k, crate::jsdom::now_ms()));
             self.fetcher.start_kind(tab_id, id, url, "script"); // resource type for embedder request hooks
         }
         // Forms/navigation hook (src/forms): history entry, opener, meta refresh, before page scripts.
@@ -624,15 +632,22 @@ impl App {
         let queued: Vec<PendingFetch> = std::mem::take(&mut *QUEUE.lock().unwrap());
         for p in queued {
             let mut headers = p.headers;
+            let initiator = match p.kind {
+                crate::loading::Kind::Image => "img",
+                crate::loading::Kind::Css { .. } => "link",
+                crate::loading::Kind::Font { .. } => "css",
+                crate::loading::Kind::Other => "other",
+            };
+            let waiting = Waiting { tab: p.tab, image: matches!(p.kind, crate::loading::Kind::Image), url: p.url.clone(), handler: p.handler, t0: crate::jsdom::now_ms(), initiator };
             if let Some(t) = self.tabs.iter_mut().find(|t| t.id == p.tab) {
                 match t.load.adopt(&p.url, p.kind) {
                     crate::loading::Adopt::Flight(req) => {
-                        self.handlers.insert(req, Waiting { tab: p.tab, image: matches!(p.kind, crate::loading::Kind::Image), url: p.url.clone(), handler: p.handler });
+                        self.handlers.insert(req, waiting);
                         continue;
                     }
                     crate::loading::Adopt::Ready(req) => {
                         t.pending += 1;
-                        self.handlers.insert(req, Waiting { tab: p.tab, image: matches!(p.kind, crate::loading::Kind::Image), url: p.url.clone(), handler: p.handler });
+                        self.handlers.insert(req, waiting);
                         continue;
                     }
                     crate::loading::Adopt::No => {}
@@ -647,7 +662,7 @@ impl App {
                     headers.push(("referer".into(), t.url().to_owned()));
                 }
             }
-            self.handlers.insert(id, Waiting { tab: p.tab, image: matches!(p.kind, crate::loading::Kind::Image), url: p.url.clone(), handler: p.handler });
+            self.handlers.insert(id, waiting);
             self.fetcher.start_with(p.tab, id, p.url, "GET".into(), None, headers);
         }
     }
@@ -718,7 +733,7 @@ impl App {
         for (tab, k, url) in script_starts {
             let id = self.next_req;
             self.next_req += 1;
-            self.script_reqs.insert(id, (tab, k));
+            self.script_reqs.insert(id, (tab, k, crate::jsdom::now_ms()));
             self.fetcher.start_kind(tab, id, url, "script"); // resource type for embedder request hooks
         }
         for (tab, fid, url, method, (body, extra), referer) in starts {
@@ -758,7 +773,7 @@ impl App {
                 continue;
             }
             let Some(i) = self.tabs.iter().position(|t| t.id == tab_id) else { continue };
-            if let Some((_, k)) = self.script_reqs.remove(&req) {
+            if let Some((_, k, t0)) = self.script_reqs.remove(&req) {
                 if let (Some(a), Some(r)) = (self.tabs[i].arena(), self.tabs[i].root()) {
                     let p = r as *mut Root;
                     let t = Instant::now();
@@ -767,6 +782,9 @@ impl App {
                             Ok(r) if r.status < 400 => String::from_utf8_lossy(&r.body).into_owned(),
                             _ => String::new(),
                         };
+                        if let Ok(r) = &res {
+                            crate::webstd::observe::resource(p, r, "script", t0); // Resource Timing
+                        }
                         crate::jsdom::script_arrived(p, k, code);
                     });
                     self.tabs[i].load.t.js_ms += t.elapsed().as_secs_f64() * 1000.0;
@@ -782,7 +800,7 @@ impl App {
                 }
                 continue;
             }
-            let Some(Waiting { handler, url: req_url, image, .. }) = self.handlers.remove(&req) else {
+            let Some(Waiting { handler, url: req_url, image, t0, initiator, .. }) = self.handlers.remove(&req) else {
                 // A preload Blitz has not asked for yet: keep the response for when it does.
                 if self.tabs[i].load.park(req, res) {
                     self.tabs[i].pending = self.tabs[i].pending.saturating_sub(1);
@@ -808,6 +826,7 @@ impl App {
                 root.doc.handle_messages();
                 // webstd: load/error events for <link> elements (CSS chunk loaders wait for them).
                 if let Ok(r) = &res {
+                    crate::webstd::observe::resource(root as *mut Root, r, initiator, t0); // Resource Timing
                     crate::jsdom::resource_done(root as *mut Root, &r.url, r.status < 400);
                 }
             });
@@ -1127,7 +1146,20 @@ pub fn prewarm(files: &Files) -> Arena {
         style::sarko_seal_statics(arena::BASE, arena::SLOT_SIZE);
     });
     crate::js_sm::prewarm(); // JS engine process state: not on a tab's open or revive path
+    seed_blob_ids();
     statics
+}
+
+/// Blob ids are cache and binding keys (vello image overrides, glyph and image atlases), and
+/// revived arenas carry ids issued by older processes. Restoring the saved counter only raises
+/// it after the revive, so an id this process issued before (a layer placeholder, a chrome
+/// image) could equal one inside the revived arena: vello then drew an unbound placeholder and
+/// the render thread panicked. Each process continues from its start time in ns instead, above
+/// every id an earlier process issued (unless it made more blobs than ns elapsed in between).
+/// The statics arena's ids stay deterministic: they are issued before this point.
+fn seed_blob_ids() {
+    let ns = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+    fontique::sarko_restore_id_counters([0, 0, ns]);
 }
 
 /// Per-arena atom tables: atoms created while an arena is active live in that arena's own

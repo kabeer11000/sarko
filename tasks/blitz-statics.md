@@ -166,3 +166,27 @@ still there), a revive in another process dangles.
   handles and released Arenas, main thread only, built under `arena::outside`.
 - vendor/blitz-dom `SARKO_IMAGE_CACHE`: OnceLock of two fn pointers into the exe image, set at
   start-up outside arenas (same pattern as `SARKO_IMAGE_DECODER`).
+
+## 2026-12-15: DOM bindings (bindings2 stream, tasks/bindings.md)
+- `bindings/sm.rs`: JSClass, JSJitInfo, JSPropertySpec/JSFunctionSpec tables, DOM callbacks
+  and preserve-wrapper callbacks are immutable statics in the exe image; each tab runtime
+  stores pointers to them (`SetDOMCallbacks`, `SetPreserveWrapperCallbacks` at runtime
+  creation). Valid in every process of the same exe (no ASLR).
+- Reflector slots hold the node id (Double) and a pointer to the realm's SmCtx (arena).
+  The id -> reflector table (`RealmDom`) is inside SmCtx, in the arena, traced as roots.
+- `js::TURN` (js.rs): a process-global counter of outermost engine entries, seeded from the
+  clock. Arena data depends on it only as a cache key (blitz-dom `forced_layout_key`, sarko
+  patch): after a revive in another process the seed differs, so the key cannot match and
+  the first forced layout resolves. Hazard accepted, recorded here.
+- blitz-dom patch: `BaseDocument::change_gen` (counter, in the document, arena) and
+  `forced_layout_key`.
+
+## 2026-12-15: boot-fast globals (outside arenas; arenas get copies; tasks/boot-fast.md)
+- js_sm/world.rs `SELF_HOSTED`: self-hosted code XDR from the first world's
+  `InitSelfHostedCode` writer (system heap, Mutex<Option<Box<[u8]>>>). Each new world copies it
+  into its own arena before passing it as the (borrowed) cache.
+- js_sm/stencil.rs `CACHE`: script XDR by name + fixed-key SipHash of the source (system heap,
+  64 MB cap). Decoding copies into the arena (borrowBuffer off); nothing keeps a pointer to it.
+- `JS::SetProcessBuildIdOp(xdr_build_id)`: a SpiderMonkey static set once before the pristine
+  statics are captured, so every world carries the same exe-image function pointer.
+- boot.rs `STATS`/`SUBS`/`PRINT`, `cache_on` MODE: fixed-size profile counters and flags, no heap.

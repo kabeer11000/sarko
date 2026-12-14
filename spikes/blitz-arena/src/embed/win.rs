@@ -17,14 +17,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 pub type Hwnd = isize;
-
-#[derive(Debug)]
-pub enum Input {
-    /// An event for the view's page (device px of the view). `vk`: the Windows virtual-key
-    /// code of key events (reported back in `unhandled_key`), else 0.
-    Event { hwnd: Hwnd, ev: InputEvent, vk: u32 },
-    Destroyed { hwnd: Hwnd },
-}
+pub use super::Input;
 
 struct Frame {
     w: u32,

@@ -4789,6 +4789,34 @@ html/webappapis/user-prompts/print-in-detached-frame.html
 input-events/idlharness.window.html
 input-events/input-events-exec-command.html
 input-events/input-events-range-exceptions.tentative.html
+
+# Observers and performance (observers stream, tasks/observers.md): hr-time, Performance Timeline,
+# User/Resource/Navigation/Paint Timing, IntersectionObserver, ResizeObserver. Static-server
+# tests only (no .sub/.https/.py handlers, no cross-origin).
+performance-timeline/buffered-does-not-sync-invoke.html
+performance-timeline/get-invalid-entries.html
+performance-timeline/getEntriesByName-sort.html
+performance-timeline/getEntriesByName-type.html
+performance-timeline/not-clonable.html
+performance-timeline/po-observe.html
+performance-timeline/po-resource.html
+performance-timeline/supportedEntryTypes-cross-realm-access.html
+performance-timeline/timing-removed-iframe.html
+user-timing/clearMarks.html
+user-timing/clearMeasures.html
+user-timing/invoke_with_timing_attributes.html
+user-timing/invoke_without_parameter.html
+user-timing/mark-measure-feature-detection.html
+user-timing/mark.html
+user-timing/mark_exceptions.html
+user-timing/measure-exceptions.html
+user-timing/measure.html
+user-timing/measure_associated_with_navigation_timing.html
+user-timing/measure_exception.html
+user-timing/measure_exceptions_navigation_timing.html
+user-timing/measure_navigation_timing.html
+user-timing/measures.html
+user-timing/user-timing-tojson.html
 intersection-observer/animating.html
 intersection-observer/bounding-box.html
 intersection-observer/callback-cross-realm-report-exception.html
@@ -4809,6 +4837,7 @@ intersection-observer/fixed-position-iframe-scroll.html
 intersection-observer/fixed-position-scroll.html
 intersection-observer/grow-height-and-scrolled.html
 intersection-observer/idlharness.window.html
+intersection-observer/hidden-iframe-target-crash.html
 intersection-observer/iframe-no-root-with-wrapping-scroller.html
 intersection-observer/iframe-no-root.html
 intersection-observer/iframe-root-with-overflow-propagation.html
@@ -4833,6 +4862,7 @@ intersection-observer/observer-callback-arguments.html
 intersection-observer/observer-exceptions.html
 intersection-observer/observer-without-js-reference.html
 intersection-observer/offset-iframe-cross-origin.html
+intersection-observer/observer-in-iframe.html
 intersection-observer/offset-iframe-same-origin.html
 intersection-observer/padding-clip.html
 intersection-observer/reinsert-element.html
@@ -4941,6 +4971,7 @@ intersection-observer/v2/svg-text-filter-occlusion.html
 intersection-observer/v2/text-editor-occlusion.html
 intersection-observer/v2/text-shadow.html
 intersection-observer/v2/z-index-changes.html
+intersection-observer/transformed-non-invertible-iframe-same-origin-crash.html
 intersection-observer/visibility-hidden.html
 intersection-observer/zero-area-element-hidden.html
 intersection-observer/zero-area-element-visible.html
@@ -5084,15 +5115,11 @@ navigation-timing/test-timing-client-redirect.html
 navigation-timing/test-timing-reload.html
 navigation-timing/test-unique-performance-objects.html
 performance-timeline/back-forward-cache-restoration.tentative.html
-performance-timeline/buffered-does-not-sync-invoke.html
 performance-timeline/buffered-flag-after-timeout.any.html
 performance-timeline/buffered-flag-observer.any.html
 performance-timeline/buffered-flag-with-entryTypes-observer.tentative.any.html
 performance-timeline/case-sensitivity.any.html
 performance-timeline/droppedentriescount.any.html
-performance-timeline/get-invalid-entries.html
-performance-timeline/getEntriesByName-sort.html
-performance-timeline/getEntriesByName-type.html
 performance-timeline/idlharness.any.html
 performance-timeline/multiple-buffered-flag-observers.any.html
 performance-timeline/navigation-id-detached-frame.tentative.html
@@ -5103,7 +5130,6 @@ performance-timeline/navigation-id-mark-measure.tentative.html	long
 performance-timeline/navigation-id-reset.tentative.html	long
 performance-timeline/navigation-id-resource-timing.tentative.html	long
 performance-timeline/navigation-id-worker-created-entries.html
-performance-timeline/not-clonable.html
 performance-timeline/not-restored-reasons/abort-block-bfcache.window.html	long
 performance-timeline/not-restored-reasons/attributes.window.html	long
 performance-timeline/not-restored-reasons/bfcache-reasons-stay.window.html	long
@@ -5126,11 +5152,8 @@ performance-timeline/po-observe-repeated-type.any.html
 performance-timeline/po-observe-type.any.html
 performance-timeline/po-observe.any.html
 performance-timeline/po-observe.html	long
-performance-timeline/po-resource.html
 performance-timeline/po-takeRecords.any.html
-performance-timeline/supportedEntryTypes-cross-realm-access.html
 performance-timeline/supportedEntryTypes.any.html
-performance-timeline/timing-removed-iframe.html
 performance-timeline/webtiming-resolution.any.html
 performance-timeline/worker-with-performance-observer.html
 pointerevents/compat/pointerevent_touch-action-verification.html
@@ -5154,6 +5177,10 @@ resize-observer/entry-size-arrays-cached.html
 resize-observer/eventloop.html
 resize-observer/fragments.html
 resize-observer/idlharness.window.html
+resize-observer/devicepixel.html
+resize-observer/devicepixel2.html
+resize-observer/iframe-same-origin.html
+resize-observer/multiple-observers-with-mutation-crash.html
 resize-observer/notify.html
 resize-observer/observe-001.html
 resize-observer/observe-002.html
@@ -5183,12 +5210,28 @@ resize-observer/svg.html
 resize-observer/zoom-fractional.html
 resize-observer/zoom.html
 resource-timing/TAO-match.html
+paint-timing/basetest.html
+paint-timing/buffered-flag.window.html
+paint-timing/first-contentful-bg-image.html
+paint-timing/first-contentful-canvas-webgl2.html
+paint-timing/first-contentful-canvas.html
+paint-timing/first-contentful-image.html
+paint-timing/first-contentful-paint.html
+paint-timing/first-contentful-svg.html
+paint-timing/first-image-child.html
+paint-timing/idlharness.window.html
+paint-timing/paint-visited.html
+paint-timing/supported-paint-type.window.html
+navigation-timing/nav2-data-uri.html
+navigation-timing/nested-unload-timing.html
+navigation-timing/prefetch-transfer-size-executor.html
 resource-timing/buffer-full-add-after-full-event.html
 resource-timing/buffer-full-add-entries-during-callback-that-drop.html
 resource-timing/buffer-full-add-entries-during-callback.html
 resource-timing/buffer-full-add-then-clear.html
 resource-timing/buffer-full-decrease-buffer-during-callback.html
 resource-timing/buffer-full-eventually.html	long
+resource-timing/buffer-full-eventually.html
 resource-timing/buffer-full-increase-buffer-during-callback.html
 resource-timing/buffer-full-inspect-buffer-during-callback.html
 resource-timing/buffer-full-set-to-current-buffer.html
@@ -5747,8 +5790,6 @@ url/urlsearchparams-sort.any.html
 url/urlsearchparams-stringifier.any.html
 user-timing/buffered-flag.any.html
 user-timing/case-sensitivity.any.html
-user-timing/clearMarks.html
-user-timing/clearMeasures.html
 user-timing/clear_all_marks.any.html
 user-timing/clear_all_measures.any.html
 user-timing/clear_non_existent_mark.any.html
@@ -5757,29 +5798,16 @@ user-timing/clear_one_mark.any.html
 user-timing/clear_one_measure.any.html
 user-timing/entry_type.any.html
 user-timing/idlharness.any.html	long
-user-timing/invoke_with_timing_attributes.html
-user-timing/invoke_without_parameter.html
 user-timing/mark-entry-constructor.any.html
 user-timing/mark-errors.any.html
 user-timing/mark-l3.any.html
-user-timing/mark-measure-feature-detection.html
 user-timing/mark-measure-return-objects.any.html
 user-timing/mark.any.html
-user-timing/mark.html
-user-timing/mark_exceptions.html
-user-timing/measure-exceptions.html
 user-timing/measure-l3.any.html
 user-timing/measure-with-dict.any.html
-user-timing/measure.html
-user-timing/measure_associated_with_navigation_timing.html
-user-timing/measure_exception.html
-user-timing/measure_exceptions_navigation_timing.html
-user-timing/measure_navigation_timing.html
 user-timing/measure_syntax_err.any.html
-user-timing/measures.html
 user-timing/structured-serialize-detail.any.html
 user-timing/supported-usertiming-types.any.html
-user-timing/user-timing-tojson.html
 user-timing/user_timing_exists.any.html
 wasm/jsapi/constructor/compile.any.html
 wasm/jsapi/constructor/instantiate-bad-imports.any.html
@@ -6836,3 +6864,5 @@ xhr/xmlhttprequest-timeout-worker-twice.html?load fires normally with no timeout
 xhr/xmlhttprequest-timeout-worker-twice.html?load fires normally with same timeout set twice	long
 xhr/xmlhttprequest-timeout-worker-twice.html?timeout fires normally with same timeout set twice	long
 xhr/xmlhttprequest-unsent.htm
+resource-timing/frameset-timing.html
+resource-timing/load-from-mem-cache-transfer-size.html

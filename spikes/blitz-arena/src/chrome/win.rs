@@ -1,5 +1,6 @@
 //! Window-system bits of the chrome (outside every arena): the Windows app theme, a dark title
-//! bar, and the window's placement remembered across runs. Stored in `<data>/ui.txt`.
+//! bar, and the window's placement remembered across runs. Stored in `<data>/ui.txt`, which
+//! also holds the settings (settings.rs).
 
 use std::path::Path;
 use windows_sys::Win32::Foundation::{HWND, RECT};
@@ -9,27 +10,30 @@ fn prefs(dir: &Path) -> String {
     std::fs::read_to_string(dir.join("ui.txt")).unwrap_or_default()
 }
 
-fn pref(dir: &Path, key: &str) -> Option<String> {
+pub(super) fn pref(dir: &Path, key: &str) -> Option<String> {
     prefs(dir).lines().find_map(|l| l.strip_prefix(key)?.strip_prefix(' ').map(str::to_owned))
 }
 
 fn set_pref(dir: &Path, key: &str, value: &str) {
-    let mut out: String = prefs(dir).lines().filter(|l| l.split(' ').next() != Some(key)).map(|l| format!("{l}\n")).collect();
-    out += &format!("{key} {value}\n");
+    set_prefs(dir, &[(key, value.to_string())]);
+}
+
+/// Replace these keys in ui.txt (one write).
+pub(super) fn set_prefs(dir: &Path, kv: &[(&str, String)]) {
+    let mut out: String = prefs(dir).lines().filter(|l| !kv.iter().any(|(k, _)| l.split(' ').next() == Some(*k))).map(|l| format!("{l}\n")).collect();
+    for (k, v) in kv {
+        out += &format!("{k} {v}\n");
+    }
     let _ = std::fs::write(dir.join("ui.txt"), out);
 }
 
-/// Dark theme: the user's choice from the menu, else the Windows app theme.
+/// Dark theme: the user's choice (settings, menu), else the Windows app theme.
 pub fn dark_theme(dir: &Path) -> bool {
     match pref(dir, "theme").as_deref() {
         Some("dark") => true,
         Some("light") => false,
         _ => system_dark(),
     }
-}
-
-pub fn save_theme(dir: &Path, dark: bool) {
-    set_pref(dir, "theme", if dark { "dark" } else { "light" });
 }
 
 /// Windows "app mode" is dark (HKCU ...\Themes\Personalize AppsUseLightTheme = 0).

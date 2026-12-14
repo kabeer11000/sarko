@@ -83,6 +83,11 @@ pub struct JsState {
     /// Import map entries (specifier or "prefix/", absolute URL).
     import_map: Vec<(String, String)>,
     pub shadow: Shadow,
+    /// Navigation Timing of this document (observers stream, webstd/perf.js `__sarko_nav`):
+    /// [navigation start, response start, response end, body bytes, status], wall ms.
+    pub nav_timing: Option<[f64; 5]>,
+    /// Resource Timing records that arrived before the realm existed (webstd/observe.rs).
+    pub early_resources: Vec<String>,
     /// requestAnimationFrame callbacks are waiting for the next frame (op 51).
     pub want_frame: bool,
     /// Wall-clock ms of the last animation frame run in this tab.
@@ -128,7 +133,6 @@ fn root<'a>(p: *mut Root) -> &'a mut Root {
 
 /// Register the Blitz engine as the process's JS host (idempotent).
 pub fn install_host() {
-    crate::bindings::register(); // bindings stream: generated natives (src/bindings)
     js::set_host(|h, op, args| native(h as *mut Root, op, args), log);
     js::set_module_host(js::ModuleHost {
         resolve: |h, base, spec| resolve(h as *mut Root, base, spec),
@@ -173,9 +177,11 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
     let r = root(p);
     if r.js.ctx == 0 {
         install_host();
+        let mut laps = crate::boot::Laps::start(); // boot.rs profile (bench --only boot)
         let slot = crate::arena::slot_of(p as usize).expect("roots live in arenas");
         // iframes (src/frames): a frame gets a realm on its tab's runtime.
         let ctx = if crate::frames::is_frame(p) { crate::frames::new_realm(p) } else { js::new_context(slot, p as *mut c_void) };
+        laps.lap("context");
         if ctx.is_null() {
             return ctx;
         }
@@ -185,36 +191,64 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         crate::web::capture(ctx); // web stream (src/web): native handle for web.js
         crate::forms::capture(ctx); // forms stream (src/forms): native handle for forms.js
         crate::frames::capture(ctx); // iframes (src/frames): native handle for frames.js
+        laps.lap("captures");
         js::eval(ctx, "globalThis.__sarko_dnd_native = globalThis.__n;", "sarko:dnd-boot"); // dnd: handle for webstd/dnd.js
+        crate::bindings::install(ctx); // bindings stream: DOM reflectors + generated members (src/bindings)
         js::eval(ctx, boot_js!("../../../src/prelude.js"), "sarko:prelude");
-        crate::bindings::install(ctx, 1); // bindings stream: SARKO_BINDINGS=gen
+        laps.lap("prelude");
         js::eval(ctx, boot_js!("webstd/events.js"), "sarko:events"); // webstd: event model, messaging
+        laps.lap("events");
         js::eval(ctx, boot_js!("webstd/streams.js"), "sarko:streams"); // WHATWG Streams (tasks/streams.md)
+        laps.lap("streams");
         js::eval(ctx, boot_js!("webstd/streams-bytes.js"), "sarko:streams-bytes");
+        laps.lap("streams-bytes");
         js::eval(ctx, boot_js!("webstd/streams-writable.js"), "sarko:streams-writable");
+        laps.lap("streams-writable");
         js::eval(ctx, boot_js!("webstd/streams-transform.js"), "sarko:streams-transform");
+        laps.lap("streams-transform");
         js::eval(ctx, boot_js!("webstd/headers.js"), "sarko:headers"); // Fetch Headers (tasks/conformance.md)
+        laps.lap("headers");
         js::eval(ctx, boot_js!("webstd/fetch.js"), "sarko:fetch"); // Fetch: Request, Response, fetch(), XHR
+        laps.lap("fetch");
         js::eval(ctx, boot_js!("platform.js"), "sarko:platform");
-        crate::bindings::install(ctx, 2); // bindings stream: accessors platform.js redefines
+        laps.lap("platform");
         js::eval(ctx, boot_js!("webstd/encoding.js"), "sarko:encoding"); // webstd: TextEncoder/Decoder (also in workers)
+        laps.lap("encoding");
         js::eval(ctx, boot_js!("webstd/dom.js"), "sarko:webstd"); // webstd: CSSOM, geometry, URL, crypto
+        if let Some(t) = root(p).js.nav_timing {
+            js::eval(ctx, &format!("globalThis.__sarko_nav = {t:?};"), "sarko:nav-timing");
+        }
+        js::eval(ctx, boot_js!("webstd/perf.js"), "sarko:perf"); // observers: Performance, timing APIs
+        for json in std::mem::take(&mut root(p).js.early_resources) {
+            js::call(ctx, "__sarko_resource", 0.0, Some(&json));
+        }
+        js::eval(ctx, boot_js!("webstd/observers.js"), "sarko:observers"); // observers: IntersectionObserver, ResizeObserver
+        laps.lap("webstd");
         js::eval(ctx, boot_js!("media.js"), "sarko:media");
+        laps.lap("media");
         js::eval(ctx, boot_js!("anim/anim.js"), "sarko:anim"); // animations stream: events, WAAPI
+        laps.lap("anim");
         crate::web::install(ctx); // web stream (src/web): storage, canvas, sockets, workers
+        laps.lap("web");
         // navigator.userAgent is the User-Agent the network layer sends (HTML: "default User-Agent value").
         js::eval(ctx, &format!("globalThis.__sarko_ua = {};", crate::web::js_string(&crate::net::user_agent())), "sarko:ua");
         js::eval(ctx, boot_js!("conform.js"), "sarko:conform"); // last boot script (tasks/js-engine.md)
+        laps.lap("conform");
         crate::forms::install(ctx); // forms stream (src/forms): forms, files, history, location
+        laps.lap("forms");
         js::eval(ctx, boot_js!("webstd/dnd.js"), "sarko:dnd"); // dnd stream (src/dnd): DataTransfer, drag and drop
+        laps.lap("dnd");
         crate::frames::install(ctx); // iframes (src/frames): parent/top/frames, contentWindow, postMessage
+        laps.lap("frames");
         // Embedding hook (src/embed/hooks.rs): IPC bridge + preload, before page scripts. No-op outside sarko-host.
         crate::embed::hooks::context_created(p, ctx);
+        laps.lap("embed");
         // Debug hook: SARKO_PRELOAD_JS runs before page scripts (e.g. console/error hooks).
         if let Some(code) = crate::arena::outside(|| std::env::var("SARKO_PRELOAD_JS").ok()) {
             let code = code.clone();
             js::eval(ctx, &code, "sarko:preload-env");
         }
+        laps.done();
     }
     root(p).js.ctx()
 }
@@ -660,8 +694,9 @@ pub fn run_timers(p: *mut Root, now: f64) -> bool {
 pub const FRAME_MS: f64 = 1000.0 / 60.0;
 
 /// The rendering steps of the active tab, right before style, layout and paint: run
-/// requestAnimationFrame callbacks if a frame is due, then the intersection/resize
-/// observers if the DOM or the scroll position changed.
+/// requestAnimationFrame callbacks if a frame is due, then the resize/intersection
+/// observers and paint timing (webstd/observers.js) if the DOM or the scroll position changed.
+/// Both get `now`, the frame time.
 pub fn run_frame(p: *mut Root, now: f64) {
     let r = root(p);
     if !r.js.has_ctx() {
@@ -669,14 +704,14 @@ pub fn run_frame(p: *mut Root, now: f64) {
     }
     if r.js.want_frame && now - r.js.last_frame >= FRAME_MS - 1.0 {
         r.js.last_frame = now;
-        r.js.want_frame = js::call(r.js.ctx(), "__sarko_raf", 0.0, None) != 0.0;
+        r.js.want_frame = js::call(r.js.ctx(), "__sarko_raf", now, None) != 0.0;
         root(p).js.dirty = true;
     }
     let r = root(p);
     if r.js.want_observe && (r.js.dirty || r.js.observe_again || r.scroll != r.js.observed_scroll) {
         r.js.observed_scroll = r.scroll;
         let was = std::mem::replace(&mut r.js.dirty, false);
-        r.js.want_observe = js::call(r.js.ctx(), "__sarko_observe", 0.0, None) != 0.0;
+        r.js.want_observe = js::call(r.js.ctx(), "__sarko_observe", now, None) != 0.0;
         let r = root(p);
         r.js.observe_again = r.js.dirty;
         r.js.dirty |= was;
@@ -812,7 +847,16 @@ pub(crate) fn attr_name(doc: &BaseDocument, n: NodeId, name: &str) -> QualName {
 
 pub(crate) fn attr_local(doc: &BaseDocument, n: NodeId, name: &str) -> LocalName {
     let html = doc.get_node(n).and_then(|x| x.element_data()).is_none_or(|e| e.name.ns == ns!(html));
-    LocalName::from(if html { name.to_ascii_lowercase() } else { name.to_string() })
+    if html && name.bytes().any(|b| b.is_ascii_uppercase()) { LocalName::from(name.to_ascii_lowercase()) } else { LocalName::from(name) }
+}
+
+/// The value of attribute `name` of element `n` by the same rule as `attr_local`, without
+/// allocating or atomizing the name (getAttribute/hasAttribute are hot).
+pub(crate) fn find_attr<'d>(doc: &'d BaseDocument, n: NodeId, name: &str) -> Option<&'d str> {
+    let e = doc.get_node(n)?.element_data()?;
+    let html = e.name.ns == ns!(html);
+    let same = |l: &str| l.len() == name.len() && if html { l.bytes().zip(name.bytes()).all(|(a, b)| a == b.to_ascii_lowercase()) } else { l == name };
+    e.attrs.iter().find(|a| same(&a.name.local)).map(|a| &*a.value)
 }
 
 pub(crate) fn is_element(doc: &BaseDocument, id: NodeId) -> bool {
@@ -850,7 +894,7 @@ fn nid(k: u64) -> NodeId {
 }
 
 impl Shadow {
-    fn active(&self) -> bool {
+    pub(crate) fn active(&self) -> bool {
         !self.roots.is_empty()
     }
     pub(crate) fn parent(&self, doc: &BaseDocument, n: NodeId) -> Option<NodeId> {
@@ -886,7 +930,7 @@ impl Shadow {
         self.tree_root(doc, n).map(|r| self.hosts[&r])
     }
     /// `n` is a logical descendant of `scope` (not crossing into or out of shadow trees).
-    fn within(&self, doc: &BaseDocument, n: NodeId, scope: NodeId) -> bool {
+    pub(crate) fn within(&self, doc: &BaseDocument, n: NodeId, scope: NodeId) -> bool {
         let mut c = self.parent(doc, n);
         while let Some(x) = c {
             if x == scope {
@@ -896,7 +940,7 @@ impl Shadow {
         }
         false
     }
-    fn text(&self, doc: &BaseDocument, n: NodeId, out: &mut String) {
+    pub(crate) fn text(&self, doc: &BaseDocument, n: NodeId, out: &mut String) {
         let Some(node) = doc.get_node(n) else { return };
         match &node.data {
             NodeData::Text(t) => out.push_str(&t.content),
@@ -1218,7 +1262,7 @@ pub(crate) fn set_attr(r: &mut Root, n: NodeId, name: &str, value: &str) {
     }
 }
 
-fn is_template(doc: &BaseDocument, n: NodeId) -> bool {
+pub(crate) fn is_template(doc: &BaseDocument, n: NodeId) -> bool {
     doc.get_node(n).and_then(|n| n.element_data()).is_some_and(|e| e.name.local == local_name!("template"))
 }
 
@@ -1418,6 +1462,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 let instant = blitz_dom::ScrollBehavior::Instant;
                 if by { doc.scroll_by(id, x, y, instant) } else { doc.scroll_to(id, x, y, instant) }
                 r.scroll = doc.viewport_scroll().y;
+                r.js.dirty = true; // element scrolls move IntersectionObserver targets too
             }
             Ret::Undef
         }
@@ -1480,7 +1525,15 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             doc.query_selector("title").ok().flatten().and_then(|t| doc.get_node(t)).map(|n| n.text_content().trim().to_string()).unwrap_or_default(),
         ),
         24 => {
-            if let Some(t) = doc.query_selector("title").ok().flatten() {
+            // HTML document.title setter: with no title element, one is created in the head.
+            let t = doc.query_selector("title").ok().flatten().or_else(|| {
+                let head = doc.query_selector("head").ok().flatten()?;
+                let mut m = doc.mutate();
+                let t = m.create_element(QualName::new(None, ns!(html), LocalName::from("title")), Vec::new());
+                m.append_children(head, &[t]);
+                Some(t)
+            });
+            if let Some(t) = t {
                 let kids = doc.get_node(t).unwrap().children.to_vec();
                 let mut m = doc.mutate();
                 for k in kids {
@@ -1543,6 +1596,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 0 => vp.window_size.0 as f64 / vp.scale_f64(),
                 1 => vp.window_size.1 as f64 / vp.scale_f64(),
                 3 => doc.viewport_scroll().x,
+                4 => vp.scale_f64(), // devicePixelRatio
                 _ => r.scroll,
             })
         }
@@ -1552,7 +1606,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 .unwrap_or_default(),
         ),
         35 => {
-            doc.resolve_at_frame_time(); // forced layout: the rect must reflect DOM changes so far
+            crate::webstd::fresh(doc); // forced layout: the rect must reflect DOM changes so far
             let rect = node_ok(doc, 0).and_then(|n| doc.get_client_bounding_rect(n));
             Ret::List(match rect {
                 Some(b) => vec![b.x, b.y, b.width, b.height],
@@ -1678,6 +1732,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         400..=499 => crate::frames::forms_op(p, op, a).unwrap_or_else(|| crate::forms::native(p, op, a)),
         700..=799 => crate::frames::native(p, op, a),
         800..=819 => crate::dnd::native(p, op, a),
+        820..=839 => crate::webstd::observe::native(p, op, a), // observers: clock, IO/RO geometry
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }

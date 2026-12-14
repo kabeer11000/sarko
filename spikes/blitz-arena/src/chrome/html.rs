@@ -47,6 +47,11 @@ fn path(name: &str) -> &'static str {
         "right" => "M6 4l4 4-4 4",
         "globe" => "M8 2.2a5.8 5.8 0 1 0 0 11.6A5.8 5.8 0 0 0 8 2.2zM2.4 8h11.2M8 2.2c-3 3.2-3 8.4 0 11.6M8 2.2c3 3.2 3 8.4 0 11.6",
         "spark" => "M8 2v12M2 8h12M3.8 3.8l8.4 8.4M12.2 3.8l-8.4 8.4",
+        "win-min" => "M3 8h10",
+        "win-max" => "M3.5 3.5h9v9h-9z",
+        "win-restore" => "M5.5 3.5h7v7M3.5 5.5h7v7h-7z",
+        "win-close" => "M3.5 3.5l9 9M12.5 3.5l-9 9",
+        "gear" => "M8 5.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8zM8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1",
         _ => "",
     }
 }
@@ -95,10 +100,15 @@ fn spinner(shell: &Shell) -> String {
     )
 }
 
+/// Strip width the frameless window keeps for its caption and buttons (CSS px).
+fn reserved() -> f32 {
+    if super::frame::active() { 3.0 * super::frame::BUTTON_W + super::frame::MIN_DRAG } else { 0.0 }
+}
+
 /// Tab strip geometry (CSS px): (first x, tab width, first visible, visible count, overflow).
 fn strip(app: &App, wc: f32) -> (f32, f32, usize, usize, bool) {
     let n = app.tabs.len().max(1);
-    let avail = (wc - 8.0 - 44.0).max(60.0);
+    let avail = (wc - 8.0 - 44.0 - reserved()).max(60.0);
     let tw = (avail / n as f32).clamp(64.0, 232.0);
     if tw * n as f32 <= avail + 0.5 {
         return (8.0, tw, 0, n, false);
@@ -108,6 +118,34 @@ fn strip(app: &App, wc: f32) -> (f32, f32, usize, usize, bool) {
     let visible = ((avail / tw).floor() as usize).max(1);
     let first = app.shell.tab_scroll.min(n.saturating_sub(visible));
     (8.0, tw, first, visible, true)
+}
+
+/// Right edge of the strip's last control (the new-tab button), CSS px: the caption starts there.
+pub fn strip_end(app: &App, wc: f32) -> f32 {
+    let (x0, tw, first, visible, overflow) = strip(app, wc);
+    let shown = visible.min(app.tabs.len().saturating_sub(first));
+    x0 + tw * shown as f32 + if overflow { 56.0 } else { 0.0 } + 6.0 + 28.0 + 4.0
+}
+
+/// Window buttons of the frameless window (chrome/frame.rs), right of the tab strip.
+fn window_buttons(sh: &Shell) -> String {
+    if !super::frame::active() {
+        return String::new();
+    }
+    let (hot, down) = super::frame::hover();
+    let max = if super::frame::maximized() { "win-restore" } else { "win-max" };
+    let mut out = String::from("<div class='wb'>");
+    for (k, (id, glyph)) in [("win-min", "win-min"), ("win-max", max), ("win-close", "win-close")].into_iter().enumerate() {
+        let on = hot as usize == k + 1;
+        let class = match (on, down) {
+            (true, true) => " down",
+            (true, false) => " hov",
+            _ => "",
+        };
+        let ink = if on && id == "win-close" { "#ffffff" } else { colour(sh, "text") };
+        out += &format!("<span class='w{class}' id='{id}'>{}</span>", icon(glyph, ink, 12));
+    }
+    out + "</div>"
 }
 
 /// Left edge and width of tab i in the strip (CSS px), for tooltips and drags.
@@ -258,7 +296,7 @@ pub fn bar(app: &App, wc: f32) -> String {
     let (sicon, slabel, scol) = scheme(tab.url());
     let slabel = if slabel.is_empty() { String::new() } else { format!("<span class='slabel' style='color:{}'>{slabel}</span>", colour(sh, scol)) };
     let zoom = app.zoom();
-    let zoom_badge = if (zoom - 1.0).abs() > 0.001 {
+    let zoom_badge = if (zoom - sh.settings.zoom).abs() > 0.001 {
         format!("<span class='badge{}' id='zoom-reset'>{:.0}%</span>", hov("zoom-reset"), zoom * 100.0)
     } else {
         String::new()
@@ -277,7 +315,13 @@ pub fn bar(app: &App, wc: f32) -> String {
     format!(
         r#"<html><head><style>{base}
 body {{ background: var(--strip); }}
-.tabs {{ display: flex; height: 38px; align-items: flex-end; padding: 0 0 0 {x0}px; }}
+.tabs {{ display: flex; height: 38px; align-items: flex-end; padding: 0 0 0 {x0}px; position: relative }}
+.wb {{ position: absolute; right: 0; top: 0; display: flex }}
+.w {{ width: 46px; height: 38px; display: flex; align-items: center; justify-content: center }}
+.w.hov {{ background: var(--btn-hover) }}
+.w.down {{ background: var(--btn-down) }}
+#win-close.hov {{ background: #c42b1c }}
+#win-close.down {{ background: #b22a1d }}
 .tab {{ width: {tw}px; height: 32px; border-radius: 8px 8px 0 0; display: flex; align-items: center;
   padding: 0 6px 0 10px; box-sizing: border-box; white-space: nowrap; overflow: hidden; color: var(--muted); flex-shrink: 0 }}
 .tab.hov {{ background: var(--tab-hover) }}
@@ -313,7 +357,7 @@ body {{ background: var(--strip); }}
 .err {{ color: var(--warn); margin-left: 12px }}
 .err.hov {{ text-decoration: underline }}
 </style></head><body>
-<div class="tabs" id="strip">{tabs}{arrows}<span class="btn{new_hov}" id="new">{plus}</span></div>
+<div class="tabs" id="strip">{tabs}{arrows}<span class="btn{new_hov}" id="new">{plus}</span>{winb}</div>
 <div class="bar">
 <span class="btn{back_off}{back_hov}" id="back">{back}</span><span class="btn{fwd_off}{fwd_hov}" id="fwd">{fwd}</span><span class="btn{rl_hov}" id="{rl_id}">{rl}</span>
 <div id="url" class="{url_class}"><span class="scheme">{sicon}{slabel}</span>{url_html}{zoom_badge}</div>
@@ -322,6 +366,7 @@ body {{ background: var(--strip); }}
 <div class="info"><span class="status">{status}</span>{errors}</div>
 </body></html>"#,
         base = base_css(sh),
+        winb = window_buttons(sh),
         new_hov = hov("new"),
         plus = icon("plus", text, 16),
         back_off = off(tab.hist > 0),
@@ -382,10 +427,12 @@ fn entries(app: &App, kind: MenuKind) -> Vec<(String, String, &'static str, bool
             e("m-find", "Find in page", "Ctrl+F", true),
             e("m-zoom-out", "Zoom out", "Ctrl+-", true),
             e("m-zoom-in", "Zoom in", "Ctrl++", true),
-            e("m-zoom-reset", &format!("Reset zoom ({:.0}%)", app.zoom() * 100.0), "Ctrl+0", (app.zoom() - 1.0).abs() > 0.001),
+            e("m-zoom-reset", &format!("Reset zoom ({:.0}%)", app.zoom() * 100.0), "Ctrl+0", (app.zoom() - app.shell.settings.zoom).abs() > 0.001),
             sep(),
             e("m-panel", if app.shell.panel { "Hide diagnostics" } else { "Diagnostics and console" }, "F12", true),
             e("m-theme", if app.shell.dark { "Light theme" } else { "Dark theme" }, "", true),
+            e("m-hud", if app.shell.settings.hud { "Hide debug HUD" } else { "Debug HUD" }, "Ctrl+Shift+F", true),
+            e("m-settings", "Settings", "Ctrl+,", true),
         ],
     }
 }

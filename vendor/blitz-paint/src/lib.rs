@@ -135,7 +135,8 @@ pub fn paint_scene_scrolled(
     // The real viewport within the band (`viewport_height` device px tall), shifted by how far
     // the document's scroll is past the band's.
     generator.band_viewport = scroll.map(|s| {
-        let y = (doc.viewport_scroll().y - s.y) * scale;
+        // sarko patch: whole device pixels, as the root scroll (render.rs render_element).
+        let y = (doc.viewport_scroll().y * scale).round() - (s.y * scale).round();
         kurbo::Rect::new(x_offset as f64, y_offset as f64 + y, (x_offset + width) as f64, y_offset as f64 + y + viewport_height as f64)
     });
     generator.paint_scene(scene);

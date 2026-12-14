@@ -4,9 +4,11 @@
 //!
 //! Ops 52..=59 (names in src/prelude.js `OP`, the one table JS sees):
 //! 52 geometry, 53 computed style, 54 URL parse, 55 URL setter, 56 random bytes, 57 digest;
-//! 60 (requestAnimationFrame) and 58 (observers) are handled in jsdom.rs (JsState flags).
+//! 60 (requestAnimationFrame) and 58 (observers) are handled in jsdom.rs (JsState flags);
+//! 820..=839 (clock, observer geometry) in observe.rs.
 //! Binary data crosses as Latin-1 strings (one char per byte), like forms.js bodies.
 
+pub mod observe; // observers stream: ops 820..=839
 pub mod svg;
 pub mod wpt;
 
@@ -20,10 +22,18 @@ fn root<'a>(p: *mut Root) -> &'a mut Root {
     unsafe { &mut *p }
 }
 
-/// Style and layout must reflect DOM changes made by the script so far (a forced reflow);
-/// Blitz's resolve is incremental, so this is cheap when nothing changed.
+/// Style and layout must reflect DOM changes made by the script so far (a forced reflow).
+/// Skipped when the document has not changed since the last forced reflow of the same script
+/// turn (a resolve walks the whole tree even when nothing changed: getBoundingClientRect in a
+/// loop cost 0.4 ms per call). Between turns the engine may have changed the viewport, focus
+/// or loaded resources, so a new turn always resolves once.
 pub(crate) fn fresh(doc: &mut BaseDocument) {
+    let turn = crate::js::turn();
+    if doc.forced_layout_key == (doc.change_gen(), turn) {
+        return;
+    }
     doc.resolve_at_frame_time();
+    doc.forced_layout_key = (doc.change_gen(), turn);
 }
 
 fn node(doc: &BaseDocument, a: &Arg) -> Option<NodeId> {

@@ -5,7 +5,7 @@
 //! with a round trip to the broker. Input arrives as messages that map 1:1 onto App's input
 //! API (input.rs); frames are painted on the CPU into the broker's shared section.
 
-use super::win::{self, Owned, Section};
+use super::os::{self, Owned, Section};
 use super::{mods_from_bits, Msg};
 use crate::arena::Hibernated;
 use crate::common;
@@ -15,7 +15,6 @@ use crate::net::{self, Interceptor, RequestInfo, Response, Verdict};
 use crate::render::{Renderer, Want};
 use std::collections::HashMap;
 use std::fs::File;
-use std::os::windows::io::FromRawHandle;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
@@ -58,14 +57,14 @@ fn probe() -> String {
         return String::new();
     }
     let ok = |b: bool| if b { "ALLOWED" } else { "denied" };
-    let home = std::env::var("USERPROFILE").unwrap_or_default();
+    let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default();
     let w_home = std::fs::write(Path::new(&home).join("sarko-probe.tmp"), b"x").is_ok();
     let _ = std::fs::remove_file(Path::new(&home).join("sarko-probe.tmp"));
     let r_docs = std::fs::read_dir(Path::new(&home).join("Documents")).is_ok();
     let w_temp = std::fs::write(std::env::temp_dir().join("sarko-probe.tmp"), b"x").is_ok();
     let net = "1.1.1.1:443".parse().ok().is_some_and(|a| std::net::TcpStream::connect_timeout(&a, Duration::from_secs(2)).is_ok());
     // Snapshots need the exe at its linked base and its metadata readable (arena build_id).
-    let base = unsafe { windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null()) } as usize;
+    let base = crate::common::exe_base();
     let meta = std::env::current_exe().ok().and_then(|p| std::fs::metadata(p).ok()).is_some();
     if let Ok(dir) = std::env::var("SARKO_PROBE_DIR") {
         let p = Path::new(&dir).join("probe.tmp");
@@ -105,7 +104,7 @@ struct Proc {
 /// `sarko_content --content <pipe-in> <pipe-out> <section> <w> <h> <seed> <section bytes>`
 pub fn main(a: &[String]) {
     let t0 = Instant::now();
-    win::quiet_crashes();
+    os::quiet_crashes();
     let num = |i: usize| {
         a.get(i).and_then(|s| s.parse::<u64>().ok()).unwrap_or_else(|| {
             eprintln!("sarko_content: bad --content arguments");
@@ -113,9 +112,9 @@ pub fn main(a: &[String]) {
         })
     };
     let (w, h) = (num(3) as u32, num(4) as u32);
-    // Safety: the broker passed these inherited handles for us alone.
-    let tx = Arc::new(Mutex::new(unsafe { File::from_raw_handle(num(1) as usize as _) }));
-    let mut from = unsafe { File::from_raw_handle(num(0) as usize as _) };
+    // The broker passed these inherited handles for us alone.
+    let tx = Arc::new(Mutex::new(os::into_file(Owned(num(1) as usize as _))));
+    let mut from = os::into_file(Owned(num(0) as usize as _));
     let section = Section::map(Owned(num(2) as usize as _), num(6) as usize).unwrap_or_else(|e| {
         eprintln!("sarko_content: frame section: {e}");
         std::process::exit(2)

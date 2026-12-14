@@ -2,11 +2,10 @@
 //! the network service. `Fetch` requests are answered on worker threads with `net.rs`, so
 //! the broker's cookie jar, proxy and user agent apply to every tab.
 
-use super::win::{self, Child, Sandbox, Section};
+use super::os::{self, Child, Sandbox, Section};
 use super::{recv, send, Msg};
 use std::fs::File;
 use std::io;
-use std::os::windows::io::FromRawHandle;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -38,26 +37,19 @@ pub struct Content {
 impl Content {
     pub fn spawn(o: &Spawn) -> io::Result<Content> {
         let spawned = Instant::now();
-        let (to_r, to_w) = win::pipe(true)?;
-        let (from_r, from_w) = win::pipe(false)?;
+        let (to_r, to_w) = os::pipe(true)?;
+        let (from_r, from_w) = os::pipe(false)?;
         let bytes = o.cap.max((o.w * o.h) as usize) * 4;
         let section = Section::create(bytes)?;
-        let cmd = format!(
-            "\"{}\" --content {} {} {} {} {} {} {}",
-            o.exe.display(),
-            to_r.0 as usize,
-            from_w.0 as usize,
-            section.handle.0 as usize,
-            o.w,
-            o.h,
-            o.seed,
-            bytes
-        );
-        let child = win::spawn(&cmd, &[to_r.0, from_w.0, section.handle.0], o.sandbox, o.memory_limit)?;
+        let args: Vec<String> = ["--content".to_string()]
+            .into_iter()
+            .chain([to_r.0 as usize, from_w.0 as usize, section.handle.0 as usize].map(|h| h.to_string()))
+            .chain([o.w as u64, o.h as u64, o.seed, bytes as u64].map(|v| v.to_string()))
+            .collect();
+        let child = os::spawn(o.exe, &args, &[to_r.0, from_w.0, section.handle.0], o.sandbox, o.memory_limit)?;
         drop((to_r, from_w)); // the child's ends; our copies would keep EOF from arriving
-        // Safety: we own these pipe ends; File closes them.
-        let tx = Arc::new(Mutex::new(unsafe { File::from_raw_handle(to_w.into_raw()) }));
-        let mut from = unsafe { File::from_raw_handle(from_r.into_raw()) };
+        let tx = Arc::new(Mutex::new(os::into_file(to_w)));
+        let mut from = os::into_file(from_r);
         let (mtx, rx) = channel();
         let (net_tx, allow_file, pid) = (tx.clone(), o.allow_file, child.pid);
         std::thread::spawn(move || loop {

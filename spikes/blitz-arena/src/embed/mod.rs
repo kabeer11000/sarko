@@ -20,6 +20,12 @@ pub mod page;
 pub mod policy;
 pub mod protocol;
 mod session;
+/// Window presentation of views: Win32 child windows (win.rs); elsewhere headless.rs (views
+/// are window ids without a screen until a native layer exists).
+#[cfg(windows)]
+pub mod win;
+#[cfg(not(windows))]
+#[path = "headless.rs"]
 pub mod win;
 
 use crate::api::{Engine, Geometry};
@@ -33,6 +39,15 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use win::Hwnd;
+
+/// Input from a view's window for the host loop.
+#[derive(Debug)]
+pub enum Input {
+    /// An event for the view's page (device px of the view). `vk`: the Windows virtual-key
+    /// code of key events (reported back in `unhandled_key`), else 0.
+    Event { hwnd: Hwnd, ev: crate::api::InputEvent, vk: u32 },
+    Destroyed { hwnd: Hwnd },
+}
 
 /// While a page is still loading, re-render it at most this often.
 // ponytail: raster on the host thread; a render thread when pages get heavy enough that this

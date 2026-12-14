@@ -499,7 +499,13 @@ impl BaseDocument {
         #[cfg(feature = "writing-mode")]
         state.physicalise_and_round_layout(root_element_id);
         #[cfg(not(feature = "writing-mode"))]
-        taffy::round_layout(&mut state, root_element_id);
+        {
+            // sarko patch: round to device pixels, not CSS px (see `LayoutPassState::round_k`).
+            let k = state.stylist.device().device_pixel_ratio().get();
+            state.round_k = if k.is_finite() && k > 0.0 { k } else { 1.0 };
+            taffy::round_layout(&mut state, root_element_id);
+            state.round_k = 1.0;
+        }
 
         // println!("\n\n");
         // taffy::print_tree(self, root_node_id)

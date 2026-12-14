@@ -100,6 +100,34 @@ fn mapped(slot: usize) -> bool {
     ok && mi[4] as u32 == 0x1000 // MEM_COMMIT: the header page is there
 }
 
+/// Self-hosted code XDR (`InitSelfHostedCode` writer output) for this exe, on the system heap;
+/// worlds copy it into their arena (see `create`). Nothing in an arena points here.
+static SELF_HOSTED: Mutex<Option<Box<[u8]>>> = Mutex::new(None);
+
+/// `mozilla::Span<const uint8_t>` as bindgen passes it: [length, pointer] (extent base first).
+fn span(b: &[u8]) -> mozjs::jsapi::JS::SelfHostedCache {
+    // Safety: the opaque array is exactly the Span's two words.
+    unsafe { std::mem::transmute::<[u64; 2], mozjs::jsapi::JS::SelfHostedCache>([b.len() as u64, b.as_ptr() as u64]) }
+}
+
+unsafe extern "C" fn keep_self_hosted(_cx: *mut JSContext, cache: mozjs::jsapi::JS::SelfHostedCache) -> bool {
+    // Safety: the span is valid for this call (InitSelfHostedCode contract).
+    let [len, ptr] = unsafe { std::mem::transmute::<mozjs::jsapi::JS::SelfHostedCache, [u64; 2]>(cache) };
+    arena::outside(|| {
+        let bytes: Box<[u8]> = unsafe { std::slice::from_raw_parts(ptr as *const u8, len as usize) }.into();
+        *SELF_HOSTED.lock().unwrap_or_else(|e| e.into_inner()) = Some(bytes);
+    });
+    true
+}
+
+/// XDR build id. The caches holding XDR live only as long as this process, so any constant
+/// works. ponytail: if XDR goes to disk, use the exe's build id (arena::build_id).
+unsafe extern "C" fn xdr_build_id(v: *mut mozjs::jsapi::JS::BuildIdCharVector) -> bool {
+    const ID: &[u8] = b"sarko-xdr-1";
+    // Safety: `v` is the vector SpiderMonkey passed; the glue appends to it.
+    unsafe { mozjs::glue::SetBuildId(v, ID.as_ptr() as *const std::ffi::c_char, ID.len()) }
+}
+
 /// Process start-up: hooks, statics layout and helper worker before any tab needs them.
 pub fn prewarm() {
     process();
@@ -109,6 +137,11 @@ fn process() -> &'static Process {
     PROCESS.get_or_init(|| {
         arena::outside(|| {
             let hooked = hooks::install();
+            // XDR (self-hosted cache, boot stencils) stamps and checks a build id through this
+            // op; unset, encoding calls a null pointer. Set before the pristine statics are
+            // taken, so every world has it (a pointer into the exe image).
+            // Safety: plain setter of a SpiderMonkey static, before any JS_Init.
+            unsafe { mozjs::jsapi::JS::SetProcessBuildIdOp(Some(xdr_build_id)) };
             assert!(hooked.iter().any(|h| h == "malloc") && hooked.iter().any(|h| h == "VirtualAlloc" || h == "mmap"), "SpiderMonkey hooks: {hooked:?}");
             let layout = statics::layout(anchor()).unwrap_or_else(|e| panic!("SpiderMonkey statics: {e}"));
             let mut pristine = vec![0u8; layout.size()].into_boxed_slice();
@@ -189,6 +222,7 @@ pub fn create(slot: usize) -> *mut JSContext {
         let t = tab(slot).unwrap();
         // Safety: pristine statics (never initialised) are live; hooks are installed.
         unsafe {
+            let t0 = std::time::Instant::now();
             assert!(mozjs::jsapi::glue::JS_Init(), "JS_Init");
             set_helper_thread_task_callback(dispatch, 1, 8 << 20);
             let cx = mozjs::jsapi::JS_NewContext(33 << 20, std::ptr::null_mut());
@@ -196,8 +230,20 @@ pub fn create(slot: usize) -> *mut JSContext {
             // Promise jobs: SpiderMonkey's own queue, drained by the backend (js::RunJobs).
             // Must precede self-hosting init.
             assert!(mozjs::jsapi::UseInternalJobQueues(cx), "UseInternalJobQueues");
-            let cache = mozjs::jsapi::__BindgenOpaqueArray::<u64, 2>::default();
-            assert!(mozjs::jsapi::InitSelfHostedCode(cx, cache, None), "InitSelfHostedCode");
+            crate::boot::sub("js-init", t0);
+            let t1 = std::time::Instant::now();
+            // Self-hosted code from the XDR the first world of this process wrote (parsing it
+            // is ~half of a world's set-up). SpiderMonkey borrows the buffer for the
+            // runtime's life, so each world gets its own copy in its arena: the stencil then
+            // points only into the tab, also after a revive in another process.
+            let cached = if !crate::boot::cache_on("sh") { None } else { SELF_HOSTED.lock().unwrap_or_else(|e| e.into_inner()).as_deref().map(|b| Box::leak(b.to_vec().into_boxed_slice()) as &[u8]) };
+            let (cache, writer) = match cached {
+                Some(b) => (span(b), None),
+                None if !crate::boot::cache_on("sh") => (span(&[]), None),
+                None => (span(&[]), Some(keep_self_hosted as unsafe extern "C" fn(*mut JSContext, mozjs::jsapi::JS::SelfHostedCache) -> bool)),
+            };
+            assert!(mozjs::jsapi::InitSelfHostedCode(cx, cache, writer), "InitSelfHostedCode");
+            crate::boot::sub("self-hosted", t1);
             t.cx = cx;
         }
         t.pool = hooks::LAST_POOL.load(SeqCst);
@@ -382,6 +428,13 @@ fn install_crash_reporter() {
             let n = unsafe { RtlCaptureStackBackTrace(0, 64, frames.as_mut_ptr(), std::ptr::null_mut()) } as usize;
             let list: Vec<String> = frames[..n].iter().map(|f| format!("{f:#x}")).collect();
             eprintln!("CRASH frames {}", list.join(" "));
+            // The faulting thread's stack: words that look like exe code addresses (the caller
+            // of a null call, JIT exits). CONTEXT.Rsp is at 0x98 on x64.
+            // Safety: the OS context is valid; the top of a live stack is readable.
+            let rsp = unsafe { *((*p).ctx as *const u8).add(0x98).cast::<usize>() };
+            let words = unsafe { std::slice::from_raw_parts(rsp as *const usize, 256) };
+            let code: Vec<String> = words.iter().filter(|&&w| (0x1_4000_0000..0x1_5000_0000).contains(&w)).take(24).map(|w| format!("{w:#x}")).collect();
+            eprintln!("CRASH stack {}", code.join(" "));
             eprintln!("{}", std::backtrace::Backtrace::force_capture());
         });
         1 // EXCEPTION_EXECUTE_HANDLER: terminate

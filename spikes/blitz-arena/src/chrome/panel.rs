@@ -68,8 +68,13 @@ pub struct Stats {
     pub chrome_ms: f64,
     /// Frames presented in the last full second.
     pub fps: u32,
+    /// Last present (swap or blit) in ms; set by the window loop.
+    pub present_ms: f64,
+    /// Vsync intervals missed while frames kept coming (debug HUD).
+    pub dropped: u64,
     frames: u32,
     second: Option<std::time::Instant>,
+    last: Option<std::time::Instant>,
 }
 
 impl Stats {
@@ -77,6 +82,13 @@ impl Stats {
         self.frame_ms = ms;
         self.frames += 1;
         let now = std::time::Instant::now();
+        // ponytail: assumes a 60 Hz display. Gaps over 250 ms are idle, not drops.
+        if let Some(dt) = self.last.map(|t| now.duration_since(t).as_secs_f64() * 1000.0) {
+            if dt > 25.0 && dt < 250.0 {
+                self.dropped += (dt / 16.667).round() as u64 - 1;
+            }
+        }
+        self.last = Some(now);
         let start = *self.second.get_or_insert(now);
         if now.duration_since(start).as_secs_f64() >= 1.0 {
             self.fps = self.frames;

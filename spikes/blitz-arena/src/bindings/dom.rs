@@ -3,9 +3,10 @@
 //! binding paths run the same code. Tree accessors see the logical tree (shadow DOM:
 //! jsdom::Shadow) and allocate nothing.
 
+use super::sm::DomErr;
 use super::{ElementImpl, Id, NodeImpl};
 use crate::engine::Root;
-use crate::jsdom::{attr_local, attr_name, is_element, set_attr, Shadow};
+use crate::jsdom::{attr_name, find_attr, is_element, is_template, set_attr, Shadow};
 use blitz_dom::{ns, BaseDocument, NodeData, NodeId};
 use std::ffi::c_void;
 
@@ -67,6 +68,44 @@ impl<'a> Dom<'a> {
         let i = k.index_of(n)?.checked_add_signed(delta)?;
         k.at(i).map(|c| self.js(c))
     }
+
+    /// The nearest element sibling of `this` in direction `step` (+1 / -1).
+    fn element_sibling(&self, this: Id, step: isize) -> Option<Id> {
+        let n = self.node(this)?;
+        let parent = self.r.js.shadow.parent(self.doc(), n)?;
+        let k = self.kids(parent);
+        let mut i = k.index_of(n)?;
+        loop {
+            i = i.checked_add_signed(step)?;
+            let c = k.at(i)?;
+            if is_element(self.doc(), c) {
+                return Some(self.js(c));
+            }
+        }
+    }
+
+    /// The logical element children of `this`.
+    fn element_kids(&self, this: Id) -> impl Iterator<Item = NodeId> + '_ {
+        let k = self.node(this).map(|n| self.kids(n));
+        let len = k.as_ref().map_or(0, Kids::len);
+        (0..len).filter_map(move |i| k.as_ref()?.at(i)).filter(|&c| is_element(self.doc(), c))
+    }
+
+    /// nodeType of `id`, None for no node (reflector class choice, sm.rs).
+    pub fn kind(&mut self, id: Id) -> Option<u16> {
+        self.node(id)?;
+        Some(self.node_type(id))
+    }
+
+    /// The query scope of `this` (a template's contents stand in for the template).
+    fn scope(&mut self, this: Id) -> Option<NodeId> {
+        let n = self.node(this)?;
+        Some(if is_template(self.doc(), n) { self.r.doc.mutate().template_contents(n) } else { n })
+    }
+}
+
+fn bad_selector(sel: &str) -> DomErr {
+    DomErr { name: "SyntaxError", msg: format!("'{sel}' is not a valid selector") }
 }
 
 enum Kids<'a> {
@@ -156,13 +195,56 @@ impl NodeImpl for Dom<'_> {
     fn next_sibling(&mut self, this: Id) -> Option<Id> {
         self.sibling(this, 1)
     }
+
+    /// Fragments and shadow roots are elements natively (sarko-fragment, #document-fragment,
+    /// sarko-shadow-root) but not Elements for JS.
+    fn parent_element(&mut self, this: Id) -> Option<Id> {
+        let p = self.parent_node(this)?;
+        let e = self.doc().get_node(self.element(p)?)?.element_data()?;
+        let fragment = matches!(&*e.name.local, "sarko-fragment" | "#document-fragment" | "sarko-shadow-root");
+        (!fragment).then_some(p)
+    }
+
+    fn has_child_nodes(&mut self, this: Id) -> bool {
+        self.node(this).is_some_and(|n| self.kids(n).len() > 0)
+    }
+
+    /// https://dom.spec.whatwg.org/#dom-node-textcontent (null for the document).
+    fn text_content(&mut self, this: Id) -> Option<String> {
+        let n = self.node(this)?;
+        let doc = self.doc();
+        let sh = &self.r.js.shadow;
+        Some(match &doc.get_node(n)?.data {
+            NodeData::Document(_) => return None,
+            NodeData::Comment { contents } => contents.clone(),
+            _ if sh.active() => {
+                let mut out = String::new();
+                sh.text(doc, n, &mut out);
+                out
+            }
+            _ => doc.get_node(n)?.text_content(),
+        })
+    }
+
+    /// Inclusive descendant, along the logical tree.
+    fn contains(&mut self, this: Id, other: Option<Id>) -> bool {
+        let (Some(me), Some(mut n)) = (self.node(this), other.and_then(|o| self.node(o))) else { return false };
+        loop {
+            if n == me {
+                return true;
+            }
+            match self.r.js.shadow.parent(self.doc(), n) {
+                Some(p) => n = p,
+                None => return false,
+            }
+        }
+    }
 }
 
 impl ElementImpl for Dom<'_> {
     fn get_attribute(&mut self, this: Id, qualified_name: &str) -> Option<String> {
         let n = self.node(this)?;
-        let doc = self.doc();
-        doc.get_node(n)?.attr(attr_local(doc, n, qualified_name)).map(str::to_string)
+        find_attr(self.doc(), n, qualified_name).map(str::to_string)
     }
 
     fn set_attribute(&mut self, this: Id, qualified_name: &str, value: &str) {
@@ -181,8 +263,71 @@ impl ElementImpl for Dom<'_> {
     }
 
     fn has_attribute(&mut self, this: Id, qualified_name: &str) -> bool {
-        let Some(n) = self.node(this) else { return false };
+        self.node(this).is_some_and(|n| find_attr(self.doc(), n, qualified_name).is_some())
+    }
+
+    fn local_name(&mut self, this: Id) -> String {
+        let Some(n) = self.node(this) else { return String::new() };
+        self.doc().get_node(n).and_then(|x| x.element_data()).map(|e| e.name.local.to_string()).unwrap_or_default()
+    }
+
+    fn tag_name(&mut self, this: Id) -> String {
+        if self.element(this).is_some() { self.node_name(this) } else { String::new() }
+    }
+
+    fn id(&mut self, this: Id) -> String {
+        self.get_attribute(this, "id").unwrap_or_default()
+    }
+
+    fn class_name(&mut self, this: Id) -> String {
+        self.get_attribute(this, "class").unwrap_or_default()
+    }
+
+    fn matches(&mut self, this: Id, selectors: &str) -> Result<bool, DomErr> {
+        let Some(n) = self.node(this) else { return Ok(false) };
+        self.doc().matches_selector(n, selectors).map_err(|_| bad_selector(selectors))
+    }
+
+    fn children(&mut self, this: Id) -> Vec<Id> {
+        self.element_kids(this).map(|c| self.js(c)).collect()
+    }
+
+    fn first_element_child(&mut self, this: Id) -> Option<Id> {
+        self.element_kids(this).next().map(|c| self.js(c))
+    }
+
+    fn last_element_child(&mut self, this: Id) -> Option<Id> {
+        self.element_kids(this).last().map(|c| self.js(c))
+    }
+
+    fn child_element_count(&mut self, this: Id) -> u32 {
+        self.element_kids(this).count() as u32
+    }
+
+    /// First match in tree order (stops there; shadow trees filter the full list).
+    fn query_selector(&mut self, this: Id, selectors: &str) -> Result<Option<Id>, DomErr> {
+        if self.r.js.shadow.active() {
+            return Ok(self.query_selector_all(this, selectors)?.first().copied());
+        }
+        let Some(scope) = self.scope(this) else { return Ok(None) };
+        let r = self.doc().query_selector_in(scope, selectors).map_err(|_| bad_selector(selectors))?;
+        Ok(r.map(|n| self.js(n)))
+    }
+
+    fn query_selector_all(&mut self, this: Id, selectors: &str) -> Result<Vec<Id>, DomErr> {
+        let Some(scope) = self.scope(this) else { return Ok(Vec::new()) };
         let doc = self.doc();
-        doc.get_node(n).is_some_and(|x| x.attr(attr_local(doc, n, qualified_name)).is_some())
+        let v = if scope == doc.root_node().id { doc.query_selector_all(selectors) } else { doc.query_selector_all_in(scope, selectors) };
+        let v = v.map_err(|_| bad_selector(selectors))?;
+        let sh = &self.r.js.shadow;
+        Ok(v.into_iter().filter(|&n| !sh.active() || sh.within(doc, n, scope)).map(|n| self.js(n)).collect())
+    }
+
+    fn previous_element_sibling(&mut self, this: Id) -> Option<Id> {
+        self.element_sibling(this, -1)
+    }
+
+    fn next_element_sibling(&mut self, this: Id) -> Option<Id> {
+        self.element_sibling(this, 1)
     }
 }

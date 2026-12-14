@@ -34,6 +34,8 @@ Measured with the bench + corpus, not by feel:
 - [todo] P0 Multitasking: tab lifecycle states, keep-alive, warm hibernation, budget manager -- multitasking.md
 - [wip] P0 Fast reloads / revisits / back-forward: HTTP cache modes, cached documents, bfcache via
   hibernation (done); JS stencil cache and per-document boot cost (open) -- reload-cache.md
+- [wip] P0 New-document JS setup: self-hosted + script stencil caches, conform.js walk removed
+  (example.com boot 63 -> 18 ms); template snapshots, disk XDR (open) -- boot-fast.md
 - [todo] P0 Incremental hibernate: rewrite only dirty chunks of a revived arena
 - [todo] P1 Decoded images out of the arena (outside cache keyed by content hash, rebuilt on
   revive); then shrink slots back from 4 GiB
@@ -86,6 +88,8 @@ Measured with the bench + corpus, not by feel:
   window.open, HTTP auth -- forms.md
 - [wip] P1 WHATWG Streams (Readable/Writable/TransformStream, byte streams, pipeTo) and fetch
   body streams -- streams.md
+- [wip] P0 IntersectionObserver / ResizeObserver in the rendering steps, Performance Timeline,
+  PerformanceObserver, user/resource/navigation/paint timing, hr-time -- observers.md
 - [todo] P1 Clipboard API, Notifications, Geolocation, Permissions (embedder decides)
 - [todo] P2 Service workers / Cache API, WebRTC, Web Audio API, Gamepad, WebUSB (likely never)
 
@@ -122,6 +126,8 @@ Measured with the bench + corpus, not by feel:
 - [todo] P1 GPU presentation in sarko-host (child windows still CPU-blit), rounded corners,
   Panes overlays above tab content (shared-texture frames instead of child HWND)
 - [todo] P1 Crash reporting, telemetry-free diagnostics bundle
+- [wip] P1 Browser chrome: crisp fractional DPI, frameless title bar, settings, debug HUD;
+  next: ClearType-style LCD text, home page URL field -- chrome-ui.md
 
 ## Code health and process
 - [todo] P1 Split oversized files, remove spike copies of arena.rs, rustfmt baseline --

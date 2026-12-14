@@ -9,7 +9,7 @@
 use blitz_arena::arena;
 use blitz_arena::engine::profile_seed;
 use blitz_arena::ipc::broker::{Content, Spawn};
-use blitz_arena::ipc::win::{self, Sandbox};
+use blitz_arena::ipc::os::{self as win, Sandbox};
 use blitz_arena::ipc::Msg;
 use blitz_arena::engine::HOME;
 use std::path::{Path, PathBuf};
@@ -20,6 +20,12 @@ use std::time::{Duration, Instant};
 static GLOBAL: arena::Router = arena::Router;
 
 fn main() {
+    // A content process runs SpiderMonkey: page thread on the pinned stack, never return from
+    // main (common::on_page_thread, js_sm/hooks).
+    std::process::exit(if blitz_arena::common::on_page_thread(run) { 0 } else { 101 })
+}
+
+fn run() {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).is_some_and(|a| a == "--content") {
         return blitz_arena::ipc::content::main(&args[2..]);

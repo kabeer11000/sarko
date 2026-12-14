@@ -306,3 +306,19 @@ pub fn on_page_thread(f: fn()) -> bool {
         ret as usize == 1
     }
 }
+
+/// Load address of the exe image (snapshots need its linked base in every process).
+#[cfg(windows)]
+pub fn exe_base() -> usize {
+    // Safety: the exe's own module handle.
+    unsafe { windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null()) as usize }
+}
+
+/// Load address of the exe image (snapshots need its linked base in every process).
+#[cfg(unix)]
+pub fn exe_base() -> usize {
+    unsafe extern "C" {
+        static __executable_start: u8;
+    }
+    &raw const __executable_start as usize
+}

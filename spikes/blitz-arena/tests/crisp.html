@@ -1,0 +1,25 @@
+<!doctype html>
+<html><head><title>crisp</title><style>
+/* Pixel-crispness fixture (tasks/chrome-ui.md, blur investigation). Every line is 1 CSS px and
+   must land on whole device pixels at 100/125/150/200%: scripts/win-shot.ps1 measures the
+   share of grey rows/columns. */
+html, body { margin: 0; background: #fff; }
+.h { height: 1px; background: #000; width: 300px; margin-bottom: 3px; }
+.v { position: absolute; top: 0; width: 1px; height: 60px; background: #000; }
+.b { position: absolute; border: 1px solid #000; width: 40px; height: 20px; }
+p { position: absolute; margin: 0; font: 16px sans-serif; }
+</style></head><body>
+<div id="hl" style="position:absolute; left:0; top:0">
+<div class="h"></div><div class="h"></div><div class="h"></div><div class="h"></div>
+<div class="h"></div><div class="h"></div><div class="h"></div><div class="h"></div>
+</div>
+<div style="position:absolute; left:320px; top:0; width:100px; height:60px">
+<div class="v" style="left:0"></div><div class="v" style="left:4px"></div><div class="v" style="left:8px"></div><div class="v" style="left:12px"></div>
+<div class="v" style="left:17px"></div><div class="v" style="left:21px"></div><div class="v" style="left:25px"></div><div class="v" style="left:29px"></div>
+</div>
+<div class="b" style="left:3px; top:41px"></div>
+<div class="b" style="left:51px; top:42px"></div>
+<div class="b" style="left:99px; top:43px"></div>
+<p style="left:10px; top:80px">The quick brown fox jumps over the lazy dog 0123456789</p>
+<p style="left:10px; top:101px; font-size:13px">Small text: Illegible minimum hinting test, Wikipedia</p>
+</body></html>

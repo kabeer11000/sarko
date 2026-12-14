@@ -31,7 +31,7 @@
   // 41 custom-element candidates in a subtree, 42 createComment, 43 clone, 44 template
   // contents, 45 attachShadow, 46 host/shadow-root link, 47 isConnected, 48 tree navigation,
   // 49 composed event path, 50 inert (inside template contents).
-  const { D, N, OP, wrap, wrappers, idOf } = globalThis.__sarko_dom;
+  const { D, N, OP, B, wrap, idOf } = globalThis.__sarko_dom;
   delete globalThis.__sarko_dom;
   // A child frame's window.frameElement is this document's element, wrapped by this realm.
   Object.defineProperty(globalThis, '__sarko_wrap', { value: wrap });
@@ -43,12 +43,8 @@
   Object.assign(Node, consts);
   Object.assign(Node.prototype, consts);
 
-  const nav = (n, w) => wrap(N(48, n.__id, w));
+  // Tree navigation is native (src/bindings, logical tree through shadow roots).
   Object.defineProperties(Node.prototype, {
-    firstChild: { get() { return nav(this, 2); }, configurable: true },
-    lastChild: { get() { return nav(this, 3); }, configurable: true },
-    nextSibling: { get() { return nav(this, 0); }, configurable: true },
-    previousSibling: { get() { return nav(this, 1); }, configurable: true },
     isConnected: { get() { return !!N(47, this.__id); }, configurable: true },
   });
   Node.prototype.getRootNode = function (opts) {
@@ -123,20 +119,33 @@
   for (const k of ['scrollHeight', 'clientHeight']) Object.defineProperty(Element.prototype, k, { get() { return this.getBoundingClientRect().height; }, configurable: true });
   Object.defineProperty(Element.prototype, 'offsetParent', { get() { return this.parentElement; }, configurable: true });
 
+  const need = (a, n, m) => { if (a.length < n) throw new TypeError("Failed to execute '" + m + "' on 'CharacterData': " + n + " arguments required, but only " + a.length + " present."); };
   class CharacterData extends Node {
     get length() { return this.data.length; }
     appendData(s) { this.data += s; }
+    // https://dom.spec.whatwg.org/#concept-cd-replace (offsets in UTF-16 code units).
+    substringData(o, c) { need(arguments, 2, "substringData"); const d = this.data; o >>>= 0; c >>>= 0; if (o > d.length) throw new DOMException("The offset is larger than the data length.", "IndexSizeError"); return d.substring(o, o + c); }
+    replaceData(o, c, s) { need(arguments, 3, "replaceData"); const d = this.data; o >>>= 0; c >>>= 0; if (o > d.length) throw new DOMException("The offset is larger than the data length.", "IndexSizeError"); this.data = d.slice(0, o) + String(s) + d.slice(o + c); }
+    insertData(o, s) { need(arguments, 2, "insertData"); this.replaceData(o, 0, s); }
+    deleteData(o, c) { need(arguments, 2, "deleteData"); this.replaceData(o, c, ""); }
     get wholeText() { return this.data; }
   }
   Object.setPrototypeOf(Text.prototype, CharacterData.prototype);
-  class Comment extends CharacterData { get nodeName() { return '#comment'; } }
+  class Comment extends CharacterData { constructor(data) { return document.createComment(data === undefined ? '' : data); } }
   class CDATASection extends Text {}
-  class ProcessingInstruction extends CharacterData {}
+  // A processing instruction is a comment node natively (Blitz has no PI nodes) with this
+  // prototype: nodeType 7, nodeName = target.
+  class ProcessingInstruction extends CharacterData {
+    get nodeType() { return 7; }
+    get nodeName() { return this.__target; }
+    get target() { return this.__target; }
+  }
   class DocumentType extends Node {}
   class Attr extends Node {}
   Object.assign(globalThis, { CDATASection, ProcessingInstruction, DocumentType, Attr });
 
   class DocumentFragment extends Node {
+    constructor() { return document.createDocumentFragment(); }
     get nodeType() { return 11; }
     get nodeName() { return '#document-fragment'; }
     getElementById(id) { return this.querySelector('#' + CSS.escape(String(id))); }
@@ -159,6 +168,21 @@
   function Document() { throw new TypeError('Illegal constructor'); }
   Document.prototype = Object.create(Element.prototype, { constructor: { value: Document, writable: true, configurable: true } });
   Object.setPrototypeOf(document, Document.prototype);
+  // https://dom.spec.whatwg.org/#dom-document-createprocessinginstruction
+  document.createProcessingInstruction = function (target, data) {
+    if (arguments.length < 2) throw new TypeError("Failed to execute 'createProcessingInstruction' on 'Document': 2 arguments required, but only " + arguments.length + " present.");
+    target = String(target); data = String(data);
+    if (!/^[:A-Z_a-zÀ-￿][:A-Z_a-zÀ-￿.0-9·-]*$/.test(target) || data.includes("?>")) throw new DOMException("The target or data is not valid.", "InvalidCharacterError");
+    const pi = document.createComment(data);
+    Object.setPrototypeOf(pi, ProcessingInstruction.prototype);
+    Object.defineProperty(pi, "__target", { value: target });
+    return pi;
+  };
+  // https://dom.spec.whatwg.org/#concept-getelementsbytagnamens: "*" matches any namespace/name.
+  Element.prototype.getElementsByTagNameNS = function (ns, local) {
+    ns = ns === null || ns === undefined || ns === "" ? null : String(ns); local = String(local);
+    return this.querySelectorAll("*").filter((e) => (local === "*" || e.localName === local) && (ns === "*" || e.namespaceURI === ns));
+  };
 
   // --- Custom elements -------------------------------------------------------------------
   const registry = new Map(); // name -> constructor
@@ -180,10 +204,8 @@
       }
       const name = names.get(new.target);
       if (!name) throw new TypeError('Illegal constructor');
-      const el = Object.create(new.target.prototype);
-      el.__id = N(OP.create, name);
+      const el = B.reflect(N(OP.create, name), new.target.prototype);
       el.__ce = 'custom';
-      wrappers.set(el.__id, el);
       return el;
     }
   }
@@ -250,6 +272,9 @@
   });
   class SVGElement extends Element {}
   globalThis.SVGElement = SVGElement;
+  // Legacy alias (https://dom.spec.whatwg.org/#dom-element-webkitmatchesselector), the same
+  // function. On the element classes, not Element.prototype, which the document inherits here.
+  for (const P of [HTMLElement.prototype, SVGElement.prototype]) Object.defineProperty(P, "webkitMatchesSelector", { value: Element.prototype.matches, writable: true, enumerable: true, configurable: true });
   globalThis.SVGSVGElement = class SVGSVGElement extends SVGElement { createSVGPoint() { return { x: 0, y: 0, matrixTransform() { return this; } }; } };
   // SVG 2 geometry interfaces: SVGGraphicsElement > SVGGeometryElement > basic shapes.
   // https://svgwg.org/svg2-draft/types.html#InterfaceSVGGeometryElement; path measurement is
@@ -284,18 +309,13 @@
     if (t === 1) {
       const tag = N(OP.tag, id);
       const C = tag === 'sarko-fragment' || tag === '#document-fragment' ? DocumentFragment : tag === 'sarko-shadow-root' ? ShadowRoot : tagClass[tag] || HTMLElement;
-      o = Object.create(C.prototype);
-      o.__id = id;
-      wrappers.set(id, o);
+      o = B.reflect(id, C.prototype);
       // Upgrade when first seen only if created now (createElement) or connected; detached
       // trees and template contents stay undefined until connected (see react()).
       if (autoUpgrade && registry.size && tag.includes('-') && registry.has(tag) && (creating || N(47, id))) upgrade(o, registry.get(tag));
       return o;
     }
-    o = Object.create((t === 3 ? Text : t === 8 ? Comment : Node).prototype);
-    o.__id = id;
-    wrappers.set(id, o);
-    return o;
+    return B.reflect(id, (t === 3 ? Text : t === 8 ? Comment : Node).prototype);
   };
   D.path = (id) => N(49, id);
 
@@ -308,7 +328,7 @@
   function react(rootId, connected, force) {
     if (!registry.size || (!force && !connected)) return;
     for (const id of N(41, rootId, 0)) {
-      let el = wrappers.get(id);
+      let el = B.cached(id);
       if (!el) { autoUpgrade = false; try { el = wrap(id); } finally { autoUpgrade = true; } }
       if (!el.__ce) { const C = registry.get(N(OP.tag, id)); if (C) upgrade(el, C); }
       else if (connected && el.__ce === 'custom') call(el, 'connectedCallback');
@@ -317,7 +337,7 @@
   function customIn(id) {
     if (!registry.size) return [];
     const out = [];
-    for (const x of N(41, id, 1)) { const el = wrappers.get(x); if (el && el.__ce === 'custom') out.push(el); }
+    for (const x of N(41, id, 1)) { const el = B.cached(x); if (el && el.__ce === 'custom') out.push(el); }
     return out;
   }
 
@@ -358,7 +378,7 @@
     Object.defineProperty(proto, key, {
       get: d.get,
       set(v) {
-        if (!registry.size || this.nodeType === 3 || this.nodeType === 8) return d.set.call(this, v);
+        if (!registry.size || this.nodeType === 3 || this.nodeType === 7 || this.nodeType === 8) return d.set.call(this, v);
         const gone = this.childNodes.flatMap((n) => customIn(n.__id));
         d.set.call(this, v);
         for (const el of gone) call(el, 'disconnectedCallback');
@@ -372,16 +392,18 @@
   const EP = Element.prototype, origSet = EP.setAttribute, origRemoveAttr = EP.removeAttribute;
   EP.setAttribute = function (k, v) {
     const obs = this.__ce === 'custom' && this.constructor.__observed;
+    if (!obs) return origSet.call(this, k, v);
     k = Element.__attrKey(this, k);
-    if (!obs || !obs.has(k)) return origSet.call(this, k, v);
+    if (!obs.has(k)) return origSet.call(this, k, v);
     const old = this.getAttribute(k);
     origSet.call(this, k, v);
     call(this, 'attributeChangedCallback', k, old, String(v));
   };
   EP.removeAttribute = function (k) {
     const obs = this.__ce === 'custom' && this.constructor.__observed;
+    if (!obs) return origRemoveAttr.call(this, k);
     k = Element.__attrKey(this, k);
-    if (!obs || !obs.has(k)) return origRemoveAttr.call(this, k);
+    if (!obs.has(k)) return origRemoveAttr.call(this, k);
     const old = this.getAttribute(k);
     if (old === null) return;
     origRemoveAttr.call(this, k);
@@ -399,7 +421,7 @@
       registry.set(name, C);
       names.set(C, name);
       for (const id of N(41, 0, 0, name)) {
-        const el = wrappers.get(id);
+        const el = B.cached(id);
         if (!el) wrap(id);
         else if (!el.__ce) upgrade(el, C);
       }
@@ -611,20 +633,7 @@
 })();
 
 (function () {
-  // performance timeline, CSSStyleSheet (constructable, not adoptable), DOMParser.
-  const perf = globalThis.performance;
-  const entries = [];
-  perf.timeOrigin = Date.now() - perf.now();
-  perf.mark = (name, opts) => { const e = { name, entryType: 'mark', startTime: perf.now(), duration: 0, detail: opts && opts.detail }; entries.push(e); return e; };
-  perf.measure = (name, a, b) => { const t = (x) => (typeof x === 'string' ? (entries.find((e) => e.name === x) || { startTime: 0 }).startTime : perf.now()); const s = typeof a === 'string' ? t(a) : 0; const e = { name, entryType: 'measure', startTime: s, duration: (b ? t(b) : perf.now()) - s }; entries.push(e); return e; };
-  perf.getEntries = () => entries.slice();
-  perf.getEntriesByName = (n, ty) => entries.filter((e) => e.name === n && (!ty || e.entryType === ty));
-  perf.getEntriesByType = (ty) => entries.filter((e) => e.entryType === ty);
-  perf.clearMarks = perf.clearMeasures = perf.clearResourceTimings = (n) => { for (let i = entries.length - 1; i >= 0; i--) if (!n || entries[i].name === n) entries.splice(i, 1); };
-  perf.setResourceTimingBufferSize = () => {};
-  perf.toJSON = () => ({});
-  perf.navigation = perf.navigation || { type: 0 };
-  perf.memory = perf.memory || { usedJSHeapSize: 0, totalJSHeapSize: 0, jsHeapSizeLimit: 0 };
+  // CSSStyleSheet (constructable, not adoptable), DOMParser. Performance: webstd/perf.js.
 
   // Constructable stylesheets. Adopting one (document or shadow root adoptedStyleSheets)
   // materialises it as a <style> element there, kept in sync on change; inside a shadow
@@ -698,7 +707,26 @@
     compareBoundaryPoints() { return 0; }
   }
   globalThis.Range = Range;
-  globalThis.StaticRange = Range;
+  // https://dom.spec.whatwg.org/#interface-staticrange
+  class StaticRange {
+    #sc; #so; #ec; #eo;
+    constructor(init) {
+      if (init === undefined || init === null || typeof init !== "object") throw new TypeError("Failed to construct 'StaticRange': 1 argument required, but only 0 present.");
+      for (const k of ["startContainer", "startOffset", "endContainer", "endOffset"]) if (init[k] === undefined) throw new TypeError("Failed to construct 'StaticRange': required member " + k + " is undefined.");
+      const sc = init.startContainer, ec = init.endContainer;
+      for (const n of [sc, ec]) {
+        if (!n || n.__id === undefined) throw new TypeError("Failed to construct 'StaticRange': member is not of type 'Node'.");
+        if (n.nodeType === 10 || n.nodeType === 2) throw new DOMException("The container is a DocumentType or Attr.", "InvalidNodeTypeError");
+      }
+      this.#sc = sc; this.#so = Number(init.startOffset) >>> 0; this.#ec = ec; this.#eo = Number(init.endOffset) >>> 0;
+    }
+    get startContainer() { return this.#sc; }
+    get startOffset() { return this.#so; }
+    get endContainer() { return this.#ec; }
+    get endOffset() { return this.#eo; }
+    get collapsed() { return this.#sc === this.#ec && this.#so === this.#eo; }
+  }
+  globalThis.StaticRange = StaticRange;
   document.createRange = () => new Range();
   globalThis.getSelection = document.getSelection = () => ({ rangeCount: 0, isCollapsed: true, type: 'None', anchorNode: null, focusNode: null, getRangeAt: () => new Range(), removeAllRanges() {}, addRange() {}, collapse() {}, toString: () => '', containsNode: () => false });
   globalThis.Selection = globalThis.Selection || function Selection() {};
@@ -830,7 +858,7 @@
   globalThis.MutationRecord = function MutationRecord() {};
 
   const child = (o) => o.childList;
-  const wrapMethod = (proto, name, f) => { const orig = proto[name]; proto[name] = function (...a) { return f.call(this, orig, ...a); }; };
+  const wrapMethod = (proto, name, f) => { const orig = proto[name]; proto[name] = function (a, b) { return f.call(this, orig, a, b); }; };
   wrapMethod(NP, 'insertBefore', function (orig, c, ref) {
     if (!regs.length) return orig.call(this, c, ref);
     const nodes = c && c.nodeType === 11 ? c.childNodes : [c];
@@ -870,7 +898,7 @@
       set(v) {
         if (!regs.length) return d.set.call(this, v);
         const t = this.nodeType;
-        if (t === 3 || t === 8) {
+        if (t === 3 || t === 7 || t === 8) {
           const old = d.get.call(this);
           d.set.call(this, v);
           queue('characterData', this, { oldValue: old }, (o) => o.characterData);
@@ -893,8 +921,8 @@
   });
   for (const key of ['nodeValue']) {
     Object.defineProperty(NP, key, {
-      get() { return this.nodeType === 3 || this.nodeType === 8 ? this.textContent : null; },
-      set(v) { if (this.nodeType === 3 || this.nodeType === 8) this.textContent = v; },
+      get() { return this.nodeType === 3 || this.nodeType === 7 || this.nodeType === 8 ? this.textContent : null; },
+      set(v) { if (this.nodeType === 3 || this.nodeType === 7 || this.nodeType === 8) this.textContent = v; },
       configurable: true,
     });
   }
@@ -929,15 +957,10 @@
 })();
 
 (function () {
-  // getComputedStyle on nodes without a style (document, text) and the IntersectionObserver
-  // feature test that decides whether sites load their own polyfill.
+  // getComputedStyle on nodes without a style (document, text). IntersectionObserver: webstd/observers.js.
   const gcs = globalThis.getComputedStyle;
   const empty = new Proxy({ getPropertyValue: () => '', setProperty() {}, removeProperty: () => '' }, { get: (o, k) => (k in o ? o[k] : '') });
   globalThis.getComputedStyle = (el, pseudo) => (el && el.nodeType === 1 ? gcs(el, pseudo) : empty);
-  if (!globalThis.IntersectionObserverEntry) {
-    globalThis.IntersectionObserverEntry = function IntersectionObserverEntry() {};
-    for (const k of ['intersectionRatio', 'isIntersecting']) Object.defineProperty(globalThis.IntersectionObserverEntry.prototype, k, { get() { return k === 'isIntersecting' ? true : 1; } });
-  }
 })();
 
 // URL.canParse / URL.parse: webstd/dom.js (GitHub's landing page relies on canParse).

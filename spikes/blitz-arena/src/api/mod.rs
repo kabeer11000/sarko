@@ -87,7 +87,7 @@ impl Engine {
     /// queued count once `pump_network` started them, so pump before asking.
     pub fn loading(&self, i: usize) -> bool {
         let t = &self.app.tabs[i];
-        t.doc_req.is_some() || t.pending > 0 || self.app.script_reqs.values().any(|(tab, _)| *tab == t.id) || self.app.js_fetch_reqs.values().any(|(tab, _)| *tab == t.id)
+        t.doc_req.is_some() || t.pending > 0 || self.app.script_reqs.values().any(|(tab, ..)| *tab == t.id) || self.app.js_fetch_reqs.values().any(|(tab, _)| *tab == t.id)
     }
 
     /// Lay tab `id` out at `g` from now on (its next document too; may be set before the
