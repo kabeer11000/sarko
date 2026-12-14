@@ -44,6 +44,15 @@ struct Process {
 }
 
 static PROCESS: OnceLock<Process> = OnceLock::new();
+/// Pointers out of saved worlds found by the freeze audit (`SARKO_SM_AUDIT=1`).
+static AUDIT_HITS: AtomicUsize = AtomicUsize::new(0);
+
+/// Total of `SARKO_SM_AUDIT` hits so far: world words pointing into this process's private
+/// memory outside arenas (they would dangle after a revive in another process).
+pub fn world_audit_hits() -> usize {
+    AUDIT_HITS.load(SeqCst)
+}
+
 /// Slot whose world is live in the statics, or NONE.
 static CURRENT: AtomicUsize = AtomicUsize::new(NONE);
 
@@ -199,6 +208,10 @@ pub fn freeze(slot: usize) {
     drain();
     let t = tab(slot).unwrap();
     process().layout.save(&mut t.world);
+    if std::env::var_os("SARKO_SM_AUDIT").is_some() {
+        let hits = arena::outside(|| process().layout.audit(&t.world, &process().pristine));
+        AUDIT_HITS.fetch_add(hits, SeqCst);
+    }
     t.frozen = true;
     CURRENT.store(NONE, SeqCst);
 }
@@ -288,6 +301,7 @@ fn install_crash_reporter() {
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn SetUnhandledExceptionFilter(f: unsafe extern "system" fn(*const Pointers) -> i32) -> usize;
+        fn RtlCaptureStackBackTrace(skip: u32, n: u32, frames: *mut usize, hash: *mut u32) -> u16;
     }
     unsafe extern "system" fn filter(p: *const Pointers) -> i32 {
         arena::outside(|| {
@@ -296,6 +310,13 @@ fn install_crash_reporter() {
             let reason = unsafe { gMozCrashReason };
             let reason = if reason.is_null() { "-".into() } else { unsafe { std::ffi::CStr::from_ptr(reason) }.to_string_lossy() };
             eprintln!("CRASH code {:#x} at {:#x}, info {:#x} {:#x}, MOZ_CRASH reason: {reason}, live world slot {}", r.code, r.addr, r.info[0], r.info[1], CURRENT.load(SeqCst) as isize);
+            // Raw return addresses: release builds have no PDB, so symbol names in the backtrace
+            // are nearest exports; resolve these against the exe's linker map instead.
+            let mut frames = [0usize; 64];
+            // Safety: writes at most 64 entries into `frames`.
+            let n = unsafe { RtlCaptureStackBackTrace(0, 64, frames.as_mut_ptr(), std::ptr::null_mut()) } as usize;
+            let list: Vec<String> = frames[..n].iter().map(|f| format!("{f:#x}")).collect();
+            eprintln!("CRASH frames {}", list.join(" "));
             eprintln!("{}", std::backtrace::Backtrace::force_capture());
         });
         1 // EXCEPTION_EXECUTE_HANDLER: terminate
