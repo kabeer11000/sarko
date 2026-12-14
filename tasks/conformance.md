@@ -35,3 +35,10 @@ SpiderMonkey is Firefox's engine and passes test262 at Firefox's level; the valu
 here is catching our embedding (realm setup, host hooks, conform.js changes to builtins, ICU
 data). Plan: a `--test262 <dir>` runner over a curated subset (built-ins touched by conform.js,
 Intl, Atomics/SharedArrayBuffer, host-defined behaviour), both engines.
+
+## Baselines (2026-12-14, SpiderMonkey, commit c6a27b4)
+- WPT fetch/ (48 files): 361/847. Weakest: Headers (guards, ordering, set-cookie,
+  normalization), Response (error/redirect/clone/stream-disturbed), data: URL processing
+  (24/73), base64 (34/81).
+- WPT streams/ (25 files): 17/629: no ReadableStream / WritableStream / TransformStream.
+  Owner: streams agent (webstd/streams.js, worktree E:/Software/sarko-wt/streams).
