@@ -200,7 +200,7 @@ pub fn install(ctx: *mut js::Context) {
     let ops: Vec<String> = OPS.iter().map(|(n, v)| format!("{n}:{v}")).collect();
     let src = format!(
         "(function (N, OP) {{\n{}\n}})(globalThis.__sarko_forms_native, {{{}}});\ndelete globalThis.__sarko_forms_native;",
-        include_str!("../forms.js"),
+        boot_js!("forms.js"),
         ops.join(",")
     );
     js::eval(ctx, &src, "sarko:forms");

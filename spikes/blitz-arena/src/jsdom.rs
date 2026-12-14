@@ -184,17 +184,17 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         crate::web::capture(ctx); // web stream (src/web): native handle for web.js
         crate::forms::capture(ctx); // forms stream (src/forms): native handle for forms.js
         crate::frames::capture(ctx); // iframes (src/frames): native handle for frames.js
-        js::eval(ctx, include_str!("../../../src/prelude.js"), "sarko:prelude");
-        js::eval(ctx, include_str!("webstd/events.js"), "sarko:events"); // webstd: event model, messaging
-        js::eval(ctx, include_str!("platform.js"), "sarko:platform");
-        js::eval(ctx, include_str!("webstd/encoding.js"), "sarko:encoding"); // webstd: TextEncoder/Decoder (also in workers)
-        js::eval(ctx, include_str!("webstd/dom.js"), "sarko:webstd"); // webstd: CSSOM, geometry, URL, crypto
-        js::eval(ctx, include_str!("media.js"), "sarko:media");
-        js::eval(ctx, include_str!("anim/anim.js"), "sarko:anim"); // animations stream: events, WAAPI
+        js::eval(ctx, boot_js!("../../../src/prelude.js"), "sarko:prelude");
+        js::eval(ctx, boot_js!("webstd/events.js"), "sarko:events"); // webstd: event model, messaging
+        js::eval(ctx, boot_js!("platform.js"), "sarko:platform");
+        js::eval(ctx, boot_js!("webstd/encoding.js"), "sarko:encoding"); // webstd: TextEncoder/Decoder (also in workers)
+        js::eval(ctx, boot_js!("webstd/dom.js"), "sarko:webstd"); // webstd: CSSOM, geometry, URL, crypto
+        js::eval(ctx, boot_js!("media.js"), "sarko:media");
+        js::eval(ctx, boot_js!("anim/anim.js"), "sarko:anim"); // animations stream: events, WAAPI
         crate::web::install(ctx); // web stream (src/web): storage, canvas, sockets, workers
         // navigator.userAgent is the User-Agent the network layer sends (HTML: "default User-Agent value").
         js::eval(ctx, &format!("globalThis.__sarko_ua = {};", crate::web::js_string(&crate::net::user_agent())), "sarko:ua");
-        js::eval(ctx, include_str!("conform.js"), "sarko:conform"); // last boot script (tasks/js-engine.md)
+        js::eval(ctx, boot_js!("conform.js"), "sarko:conform"); // last boot script (tasks/js-engine.md)
         crate::forms::install(ctx); // forms stream (src/forms): forms, files, history, location
         crate::frames::install(ctx); // iframes (src/frames): parent/top/frames, contentWindow, postMessage
         // Embedding hook (src/embed/hooks.rs): IPC bridge + preload, before page scripts. No-op outside sarko-host.

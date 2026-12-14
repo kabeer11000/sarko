@@ -192,9 +192,9 @@ pub fn install(ctx: *mut js::Context) {
     let ops: Vec<String> = OPS.iter().map(|(n, v)| format!("{n}:{v}")).collect();
     let src = format!(
         "(function (N, OP, C) {{\n{}\n}})(globalThis.__sarko_web_native, {{{}}}, (function () {{ {} }})());\ndelete globalThis.__sarko_web_native;",
-        include_str!("../web.js"),
+        boot_js!("web.js"),
         ops.join(","),
-        include_str!("clone.js")
+        boot_js!("web/clone.js")
     );
     js::eval(ctx, &src, "sarko:web");
 }
@@ -271,9 +271,9 @@ pub fn native(p: *mut Root, op_: i32, a: &[Arg]) -> Ret {
     match op_ {
         300..=309 => store::native(p, op_, a),
         310 => match arg(0).str() {
-            "canvas" => Ret::Str(include_str!("canvas.js").into()),
-            "idb" => Ret::Str(include_str!("idb.js").into()),
-            "intl" => Ret::Str(include_str!("intl.js").into()),
+            "canvas" => Ret::Str(boot_js!("web/canvas.js").into()),
+            "idb" => Ret::Str(boot_js!("web/idb.js").into()),
+            "intl" => Ret::Str(boot_js!("web/intl.js").into()),
             _ => Ret::Null,
         },
         320..=329 => canvas::native(p, op_, a),

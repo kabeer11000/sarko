@@ -174,9 +174,9 @@ pub fn install(ctx: *mut js::Context) {
     let ops: Vec<String> = OPS.iter().map(|(n, v)| format!("{n}:{v}")).collect();
     let src = format!(
         "(function (N, OP, C) {{\n{}\n}})(globalThis.__sarko_frames_native, {{{}}}, (function () {{ {} }})());\ndelete globalThis.__sarko_frames_native;",
-        include_str!("../frames.js"),
+        boot_js!("frames.js"),
         ops.join(","),
-        include_str!("../web/clone.js")
+        boot_js!("web/clone.js")
     );
     js::eval(ctx, &src, "sarko:frames");
 }
