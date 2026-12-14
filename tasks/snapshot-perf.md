@@ -169,7 +169,8 @@ d5ac35c bench --sites; 719cede split arena.rs (1644 -> 719 lines + audit/snapsho
 16e65e3 snapshot_timings test; 4ec8852 v4 incremental in-place re-hibernate; 1ed2a80 release on
 a background thread; 6ac896d one release worker, address space freed before files close;
 c9f5661 keep the snapshot handle; d3078aa release race fix (counters); ced9794 bench idle
-revive column; c20d340 keep the parsed table.
+revive column; c20d340 keep the parsed table; 3f89a14 docs; 97b915f release worker moved to
+arena_release.rs (arena.rs 731 lines). Gates below were rerun on 97b915f.
 
 ## Gates run (release, CARGO_TARGET_DIR=target-agents/snapshot, SARKO_DATA on E: exFAT)
 
