@@ -328,6 +328,49 @@ fn new_app(files: blitz_arena::engine::Files, statics_fp: usize, chrome: Arena, 
     }
 }
 
+/// A GPU driver crash (Intel's Vulkan driver igvk64.dll on UHD Graphics, 2026-12-14) kills the
+/// process where no handler can catch it. Like Chrome's GPU-process fallback: a marker written
+/// before GPU start-up and removed after 3 s of presented frames; if a run dies in between, the
+/// next one records it in crash.log and uses the CPU renderer until the exe changes.
+struct GpuGuard {
+    marker: Option<(std::path::PathBuf, Instant)>,
+    disabled: bool,
+}
+
+impl GpuGuard {
+    fn start(dir: &std::path::Path) -> GpuGuard {
+        let marker = dir.join("gpu-starting");
+        let off = dir.join("gpu-disabled");
+        let build = std::env::current_exe().ok().and_then(|e| std::fs::metadata(e).ok()).and_then(|m| m.modified().ok()).map_or(0, |t| t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()));
+        if marker.exists() {
+            let _ = std::fs::remove_file(&marker);
+            let _ = std::fs::write(&off, build.to_string());
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("crash.log")) {
+                use std::io::Write;
+                let _ = writeln!(f, "sarko: the previous run ended during GPU start-up (driver crash?); using the CPU renderer for this build (delete gpu-disabled to retry)
+");
+            }
+        }
+        let disabled = std::fs::read_to_string(&off).is_ok_and(|s| s.trim() == build.to_string());
+        if !disabled && std::env::var("SARKO_RENDER").as_deref() != Ok("cpu") {
+            let _ = std::fs::write(&marker, b"");
+            return GpuGuard { marker: Some((marker, Instant::now())), disabled };
+        }
+        if disabled {
+            eprintln!("render: GPU disabled after a crash in an earlier run ({}); using the CPU renderer", off.display());
+        }
+        GpuGuard { marker: None, disabled }
+    }
+
+    /// Called per presented frame: after 3 s of them the GPU path counts as working.
+    fn frame_ok(&mut self) {
+        if self.marker.as_ref().is_some_and(|(_, t)| t.elapsed() > Duration::from_secs(3)) {
+            let (m, _) = self.marker.take().unwrap();
+            let _ = std::fs::remove_file(m);
+        }
+    }
+}
+
 /// A GUI process has no visible stderr: a panic on any thread (main, render thread) is written
 /// to <data dir>/crash.log with a backtrace, and the window user is told where it is.
 fn install_crash_report(dir: &std::path::Path) {
@@ -456,11 +499,16 @@ fn main() {
         let tabs = proc_mode::new_tabs(exe, &app.dir.clone(), None, app.w, app.h);
         return proc_mode::run(window, app, input, tabs);
     }
+    let mut gpu_guard = GpuGuard::start(&app.dir);
     // Renderer outside every arena; GPU when available (SARKO_RENDER=cpu forces CPU,
     // SARKO_RENDER=legacy keeps the old in-arena raster).
     if std::env::var("SARKO_RENDER").as_deref() != Ok("legacy") {
         let (pw, ph) = window.get_size();
-        let mut r = blitz_arena::render::Renderer::new(&window, pw as u32, ph as u32);
+        let mut r = if gpu_guard.disabled {
+            blitz_arena::render::Renderer::offscreen(blitz_arena::render::Want::Cpu, pw as u32, ph as u32)
+        } else {
+            blitz_arena::render::Renderer::new(&window, pw as u32, ph as u32)
+        };
         scale = blitz_arena::embed::win::dpi_scale(hwnd as isize);
         r.set_scale(scale);
         app.renderer = Some(r);
@@ -756,6 +804,7 @@ fn main() {
                 }
                 let (w, h) = device;
                 let r = app.renderer.as_mut().unwrap();
+                gpu_guard.frame_ok();
                 let ok = match r.present() {
                     Some(px) => window.update_with_buffer(px, w, h).is_ok(),
                     None => {
