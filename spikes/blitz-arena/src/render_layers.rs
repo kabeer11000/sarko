@@ -90,6 +90,8 @@ pub(crate) struct State {
     /// (video, animation, scroll-driven script), so painting more than the viewport each frame
     /// is wasted. Counted down so a margin change (itself a band move) does not flip it back.
     unstable: u32,
+    /// The last frame changed a scrolled run without moving the band.
+    churned: bool,
     image: Option<ImageData>,
 }
 
@@ -508,7 +510,9 @@ pub(crate) fn paint(
     // composite samples band pixels 1:1 (a fractional shift would resample and blur text).
     let scroll = doc.viewport_scroll();
     let view = h as f64 / scale;
-    let margin_dev = if state.unstable > 0 { 0.0 } else { (h as f64 / 2.0).floor() };
+    // SARKO_LAYERS_MARGIN=0: band = viewport (tests the composite without a band shift).
+    let no_margin = std::env::var_os("SARKO_LAYERS_MARGIN").is_some_and(|v| v == "0");
+    let margin_dev = if state.unstable > 0 || no_margin { 0.0 } else { (h as f64 / 2.0).floor() };
     let margin = margin_dev / scale;
     let shift_now = (scroll.y - state.origin) * scale;
     let aligned = (shift_now - shift_now.round()).abs() < 1e-3;
@@ -524,16 +528,19 @@ pub(crate) fn paint(
     let shift = ((scroll.y - state.origin) * scale).round();
 
     let shared = RefCell::new(Shared::default());
+    let t_rec = std::time::Instant::now();
     let recs = {
         let mut lp = LayerPainter::new(&shared);
         let mut rec = Record { shared: &shared, mirror };
         {
             let mut p = crate::render_mirror::Outside { inner: &mut lp, mirror };
             let origin = blitz_dom::Point { x: scroll.x, y: state.origin };
-            blitz_paint::with_gpu_filters(&mut rec, || blitz_paint::paint_scene_scrolled(&mut p, doc, scale, w, band_h, 0, 0, fx, Some(origin)));
+            blitz_paint::with_gpu_filters(&mut rec, || blitz_paint::paint_scene_scrolled(&mut p, doc, scale, w, band_h, 0, 0, fx, Some(origin), h));
         }
         lp.finish()
     };
+    let rec_ms = t_rec.elapsed().as_secs_f64() * 1e3;
+    let (mut replay_ms, mut hash_ms) = (0.0, 0.0);
     let mut sh = shared.into_inner();
     if sh.fallback {
         state.reset();
@@ -559,7 +566,10 @@ pub(crate) fn paint(
         let used = images(&cmds);
         let mut scene = vello::Scene::new();
         let t = if space == Space::Viewport { to_viewport } else { Affine::IDENTITY };
+        let t0 = std::time::Instant::now();
         Recording { tolerance: 0.1, commands: cmds }.replay(&mut VelloScenePainter::new(&mut scene), t);
+        replay_ms += t0.elapsed().as_secs_f64() * 1e3;
+        let t0 = std::time::Instant::now();
         let size = if space == Space::Viewport { (w, h) } else { (w, band_h) };
         let mut hs = hasher.build_hasher();
         scene_hash(&mut hs, &scene);
@@ -575,6 +585,7 @@ pub(crate) fn paint(
             hs.write(format!("{ops:?}").as_bytes());
         }
         let hash = hs.finish();
+        hash_ms += t0.elapsed().as_secs_f64() * 1e3;
         let same = state.held.get(held.len()) == Some(&hash);
         if !same && space == Space::Band {
             band_changed = true;
@@ -600,11 +611,24 @@ pub(crate) fn paint(
                 format!("{:?} {}x{} {}{b}", i.space, i.size.0, i.size.1, if i.scene.is_some() { "*" } else { "" })
             })
             .collect();
-        eprintln!("render: layers scroll {:.1} origin {:.1} shift {shift}: {}", scroll.y, state.origin, desc.join(" | "));
+        eprintln!("render: layers scroll {:.1} origin {:.1} shift {shift} (paint+record {rec_ms:.2} ms, replay {replay_ms:.2}, hash {hash_ms:.2}): {}", scroll.y, state.origin, desc.join(" | "));
     }
-    // A scrolled run that changes while the band stays (video, animation) gets no margin for a
-    // while: no point painting more than the viewport every frame.
-    state.unstable = if band_changed && !moved { 60 } else { state.unstable.saturating_sub(1) };
+    // A scrolled run that changes while the band stays, two frames running (video, animation;
+    // not a one-off late image), gets no margin for a while: no point painting more than the
+    // viewport every frame.
+    let churn = band_changed && !moved;
+    state.unstable = if churn && state.churned { 60 } else { state.unstable.saturating_sub(1) };
+    state.churned = churn;
+    // Then the scrolled content re-renders every frame anyway (hover under a scrolling pointer,
+    // video, animation), and only backdrops still gain from layers (the filter work on the
+    // composite instead of a repaint). Without one, paint the page as one scene: no composite,
+    // no second image draw.
+    // ponytail: one band for the whole page, so any change re-renders all of it. Tiles of the
+    // band with their own hashes would keep the rest; each costs a vello render (~0.7 ms fixed).
+    if state.unstable > 0 && !items.iter().any(|i| matches!(i.body, Body::Backdrop { .. })) {
+        state.reset();
+        return None;
+    }
     state.held = held;
     let image = state.image.get_or_insert_with(|| placeholder(w, h)).clone();
     Some(LayerFrame { items, size, shift, image })
