@@ -1,5 +1,18 @@
 # Lead handoff (resume point)
 
+## 2026-12-14 evening -- lead, serial mode (supersedes the list below where they differ)
+Landed since 10:30: layout + iframes merges (frames.js written, SpiderMonkey realms), noscript,
+custom element upgrade timing + inert template documents, document.all (IsHTMLDDA), native
+image state/events + redirected images, WIC AVIF/HEIF/JXL decoding, SVGGeometryElement on
+kurbo, fetch/XHR bodies (were truncated to the first chunk), attribute-name case + namespaceURI,
+SVG computed paint serialization, filtered SVG images via resvg, pointer capture, console panel
+scroll/wrap/copy. YouTube search, reCAPTCHA demo, oee login and panes render correctly.
+WPT 5206/5917. Policy: tasks/web-standards.md "Spec discipline" (Ladybird reference, native).
+Open next: z-index repros; compositor + GPU filters; encoding_rs; elementFromPoint /
+elementsFromPoint (native hit test); getComputedStyle on non-rendered elements returns "";
+inline <svg> with filters (only SVG images are rasterized); WebGPU/WebGL (tasks/gpu-apis.md);
+getUserMedia (Media Foundation/WASAPI), WebRTC; media MSE 3 failures; oee rrweb console noise.
+
 ## 2026-12-14 ~10:30 (+05:00) -- lead, serial mode
 Landed on master today: chromeui (shortcuts, address-bar clipboard, find, zoom, scrollbar, tab
 menu, F12 console panel), webstd (WPT runner, 3546/4172), arena fix (free large blocks merge,
