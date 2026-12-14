@@ -59,12 +59,16 @@ cache (EncodeStencil not in mozjs_sys bindings)), linux-port phase 1 (browser ru
 SpiderMonkey; jsrevive incl. Ion code passes; pinned page-thread stack 0x0E00_0000_0000; fixed
 engine.rs prewarm cfg that made revive-fast a no-op on master). All gates pass on 6af39d3.
 WPT: wpt-infra full import baseline 80331/206239 (39%) static; curated list 7997/8360.
+Merged ~02:00: chrome-ui (blur = layout rounded to CSS px then x1.25; now device-px rounding in
+vendor blitz-dom/blitz-paint; frameless window chrome/frame.rs, SARKO_FRAME=native to revert;
+settings sarko://settings in <data>/ui.txt; HUD Ctrl+Shift+F). jsrevive flaked once (react.dev
+live page), passed on rerun. Preview swapped to 6af39d3+chrome-ui at ~02:00 and relaunched.
 Running agents (worktree E:/Software/sarko-wt/<name>, branch <name>):
 - boot-fast: per-document JS setup 80-125 ms -> tab template snapshots / stencil cache / lazy boot modules.
 - linux-port phase 2: AVIF off Windows, sarko_content/sarko-host/bench on Linux, GUI under Xvfb.
 - bindings2 (Q6): native SpiderMonkey DOM wrappers (JSJitInfo), string fast paths, hot interfaces; flip default.
 - observers (Q4): IO/RO in rendering steps, PerformanceObserver, timing APIs.
-- chrome-ui: blur root cause, frameless window + own title bar, settings page, debug HUD (FPS).
+
 WebIDL: pilot merged (generator + Node/Element subset, flag SARKO_BINDINGS=gen). Full rollout = queue Q6 bindings-2 (native wrapper classes), launch after drop-quickjs lands (both touch js_sm/jsdom).
 - wpt-infra: import many WPT dirs, per-dir report/JSON, sharding, wptserve if time.
 - snapshot-cold: cold-cache revive measurement (per-file eviction, E: only; SSD on VM), then
