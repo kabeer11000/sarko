@@ -515,12 +515,17 @@ fn run() {
         return;
     }
 
+    // Settings (src/chrome/settings.rs) fill in the env knobs they map to before anything
+    // reads them (GpuGuard, renderer, content processes); env vars set by hand still win.
+    let settings = blitz_arena::chrome::settings::load(&dir);
+    blitz_arena::chrome::settings::apply_env(&settings);
     // Per-monitor DPI aware: the frame is rendered at device resolution instead of being
     // bitmap-stretched (blurry text) by Windows on 125%/150% displays. Sizes stay CSS pixels.
     os_win::dpi_aware();
     let mut scale = os_win::dpi_scale(0);
     let mut window = Window::new("sarko", (1200.0 * scale) as usize, (820.0 * scale) as usize, WindowOptions { resize: true, ..Default::default() }).expect("window");
     let hwnd = window.get_window_handle() as usize;
+    blitz_arena::chrome::frame::install(hwnd); // frameless: tabs in the title bar row
     // Window chrome (src/chrome/win.rs): last placement, title bar matching the theme.
     os_win::restore_placement(&dir, hwnd);
     let dark = os_win::dark_theme(&dir);
@@ -537,11 +542,14 @@ fn run() {
     blitz_arena::input::set_clipboard_owner(hwnd);
     os_win::register_drops(hwnd); // drops from other applications (src/dnd)
 
-    let idle = Duration::from_secs(std::env::var("SARKO_IDLE_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(90));
+    let idle = blitz_arena::chrome::settings::idle_after(&settings);
     let (w0, h0) = window.get_size();
     let css = |v: usize| (v as f64 / scale).ceil() as usize;
     let mut app = new_app(files, statics_fp, chrome, dir.clone(), (css(w0).max(1), css(h0).max(CHROME_H + 1)), idle);
     app.shell.dark = dark;
+    let home = blitz_arena::chrome::settings::home_url(&settings);
+    let restore = settings.restore;
+    app.shell.settings = settings;
     // Downloads (Content-Disposition, <a download>) go to the Downloads folder (forms stream).
     app.fetcher.set_interceptor(Some(blitz_arena::forms::download_interceptor(None)));
     // HTTP auth prompt in the address bar: (tab, challenge, typed "user:password").
@@ -566,8 +574,8 @@ fn run() {
         r.set_scale(scale);
         app.renderer = Some(r);
     }
-    if std::env::args().any(|a| a == "--fresh") || !app.restore_session() {
-        app.new_tab(HOME);
+    if std::env::args().any(|a| a == "--fresh") || !restore || !app.restore_session() {
+        app.new_tab(&home);
     }
     for arg in std::env::args().skip(1).filter(|a| !a.starts_with("--")) {
         app.new_tab(&normalize_url(&arg));
@@ -819,6 +827,7 @@ fn run() {
         app.pump_network();
         app.tick_js();
         app.auto_sleep();
+        app.enforce_live_limit(); // settings: live tabs at most
         app.chrome_tick();
 
         // A GPU frame held back for overflowing vello's buffers (render_guard.rs): paint again.
@@ -840,7 +849,7 @@ fn run() {
             if painted {
                 // Chrome popups (menu, find bar, tooltip, panel) draw over the content region:
                 // while one shows or just closed, retained content pixels are stale.
-                let overlays = app.shell.menu.is_some() || app.shell.find.is_some() || app.shell.tip.is_some() || app.shell.panel;
+                let overlays = app.shell.has_overlay();
                 let all = !app.renderer.as_ref().unwrap().retains_regions() || (app.chrome_dirty && (overlays || had_overlays));
                 had_overlays = overlays;
                 let chrome_changed = app.chrome_dirty;
@@ -858,6 +867,7 @@ fn run() {
                 let (w, h) = device;
                 let r = app.renderer.as_mut().unwrap();
                 gpu_guard.frame_ok();
+                let t_present = Instant::now();
                 let ok = match r.present() {
                     Some(px) => window.update_with_buffer(px, w, h).is_ok(),
                     None => {
@@ -871,6 +881,7 @@ fn run() {
                         true
                     }
                 };
+                app.shell.stats.present_ms = t_present.elapsed().as_secs_f64() * 1000.0;
                 app.shell.stats.frame(t_frame.elapsed().as_secs_f64() * 1000.0);
                 if frame_stats {
                     stats_log.push((last_present.elapsed().as_secs_f64() * 1e3, app.renderer.as_ref().unwrap().last));

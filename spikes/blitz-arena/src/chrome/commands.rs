@@ -60,11 +60,15 @@ impl App {
             "m-find" => self.find_open(),
             "m-zoom-in" => self.zoom_step(1),
             "m-zoom-out" => self.zoom_step(-1),
-            "zoom-reset" | "m-zoom-reset" => self.set_zoom(1.0),
+            "zoom-reset" | "m-zoom-reset" => self.set_zoom(self.shell.settings.zoom),
             "m-theme" => {
-                self.shell.dark = !self.shell.dark;
-                super::win::save_theme(&self.dir, self.shell.dark);
+                let mut s = self.shell.settings.clone();
+                s.theme = if self.shell.dark { "light" } else { "dark" };
+                self.apply_settings(s);
             }
+            "settings" | "m-settings" => self.open_settings(),
+            "m-hud" => self.settings_command("s-hud"),
+            s if s.starts_with("s-") => self.settings_command(s),
             "m-reopen" => self.reopen_tab(),
             "tabs-left" => self.shell.tab_scroll = self.shell.tab_scroll.saturating_sub(1),
             "tabs-right" => self.shell.tab_scroll += 1,
@@ -201,7 +205,7 @@ impl App {
 
     pub fn set_zoom(&mut self, z: f32) {
         let id = self.tabs[self.active].id;
-        if (z - 1.0).abs() < 0.001 {
+        if (z - self.shell.settings.zoom).abs() < 0.001 {
             self.shell.zoom.remove(&id);
         } else {
             self.shell.zoom.insert(id, z);
@@ -437,8 +441,20 @@ impl App {
                 self.focus_address();
                 true
             }
+            "F" if m.ctrl && m.shift => {
+                self.settings_command("s-hud");
+                true
+            }
             "F" if m.ctrl => {
                 self.find_open();
+                true
+            }
+            "Comma" if m.ctrl => {
+                self.open_settings();
+                true
+            }
+            "Escape" if self.shell.settings_open && self.edit.is_none() => {
+                self.settings_command("s-close");
                 true
             }
             "F3" => {
@@ -480,7 +496,7 @@ impl App {
                 true
             }
             "Key0" | "NumPad0" if m.ctrl => {
-                self.set_zoom(1.0);
+                self.set_zoom(self.shell.settings.zoom);
                 true
             }
             "H" if m.ctrl && m.shift => {
@@ -531,6 +547,10 @@ impl App {
             "Enter" | "NumPadEnter" => {
                 self.edit = None;
                 if e.trim().is_empty() {
+                    return;
+                }
+                if matches!(e.trim(), "sarko://settings" | "about:settings") {
+                    self.open_settings();
                     return;
                 }
                 let url = normalize_url(&e);
