@@ -810,7 +810,16 @@ pub(crate) fn attr_name(doc: &BaseDocument, n: NodeId, name: &str) -> QualName {
 
 pub(crate) fn attr_local(doc: &BaseDocument, n: NodeId, name: &str) -> LocalName {
     let html = doc.get_node(n).and_then(|x| x.element_data()).is_none_or(|e| e.name.ns == ns!(html));
-    LocalName::from(if html { name.to_ascii_lowercase() } else { name.to_string() })
+    if html && name.bytes().any(|b| b.is_ascii_uppercase()) { LocalName::from(name.to_ascii_lowercase()) } else { LocalName::from(name) }
+}
+
+/// The value of attribute `name` of element `n` by the same rule as `attr_local`, without
+/// allocating or atomizing the name (getAttribute/hasAttribute are hot).
+pub(crate) fn find_attr<'d>(doc: &'d BaseDocument, n: NodeId, name: &str) -> Option<&'d str> {
+    let e = doc.get_node(n)?.element_data()?;
+    let html = e.name.ns == ns!(html);
+    let same = |l: &str| l.len() == name.len() && if html { l.bytes().zip(name.bytes()).all(|(a, b)| a == b.to_ascii_lowercase()) } else { l == name };
+    e.attrs.iter().find(|a| same(&a.name.local)).map(|a| &*a.value)
 }
 
 pub(crate) fn is_element(doc: &BaseDocument, id: NodeId) -> bool {

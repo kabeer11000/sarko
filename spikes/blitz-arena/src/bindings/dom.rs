@@ -6,7 +6,7 @@
 use super::sm::DomErr;
 use super::{ElementImpl, Id, NodeImpl};
 use crate::engine::Root;
-use crate::jsdom::{attr_local, attr_name, is_element, is_template, set_attr, Shadow};
+use crate::jsdom::{attr_name, find_attr, is_element, is_template, set_attr, Shadow};
 use blitz_dom::{ns, BaseDocument, NodeData, NodeId};
 use std::ffi::c_void;
 
@@ -239,8 +239,7 @@ impl NodeImpl for Dom<'_> {
 impl ElementImpl for Dom<'_> {
     fn get_attribute(&mut self, this: Id, qualified_name: &str) -> Option<String> {
         let n = self.node(this)?;
-        let doc = self.doc();
-        doc.get_node(n)?.attr(attr_local(doc, n, qualified_name)).map(str::to_string)
+        find_attr(self.doc(), n, qualified_name).map(str::to_string)
     }
 
     fn set_attribute(&mut self, this: Id, qualified_name: &str, value: &str) {
@@ -259,9 +258,7 @@ impl ElementImpl for Dom<'_> {
     }
 
     fn has_attribute(&mut self, this: Id, qualified_name: &str) -> bool {
-        let Some(n) = self.node(this) else { return false };
-        let doc = self.doc();
-        doc.get_node(n).is_some_and(|x| x.attr(attr_local(doc, n, qualified_name)).is_some())
+        self.node(this).is_some_and(|n| find_attr(self.doc(), n, qualified_name).is_some())
     }
 
     fn local_name(&mut self, this: Id) -> String {

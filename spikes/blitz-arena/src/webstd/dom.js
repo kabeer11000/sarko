@@ -119,8 +119,11 @@
       let s = inline.get(this);
       if (!s) {
         const el = this, d = Object.create(CSSStyleDeclaration.prototype);
-        d.__get = () => decls(el.getAttribute('style'));
-        d.__set = (l) => { const t = ser(l); if (t || el.hasAttribute('style')) el.setAttribute('style', t); };
+        // The parsed declarations of the last attribute text seen (lists are never mutated in
+        // place), so reads and one-property writes do not reparse the whole attribute.
+        let text = null, list = [];
+        d.__get = () => { const t = el.getAttribute('style'); if (t !== text) { text = t; list = decls(t); } return list; };
+        d.__set = (l) => { const t = ser(l); if (t || el.hasAttribute('style')) { el.setAttribute('style', t); text = t; list = l; } };
         inline.set(this, (s = styleProxy(d)));
       }
       return s;
