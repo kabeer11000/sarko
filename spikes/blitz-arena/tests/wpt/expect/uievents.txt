@@ -1,0 +1,29 @@
+# WPT baseline for uievents/ (scripts/wpt/report.py update; format in its docstring).
+/uievents/constructors/event-getmodifierstate.html	OK	10/16
+	FAIL	KeyboardEvent.getModifierState('AltGraph') reflects modifierAltGraph in isolation
+	FAIL	KeyboardEvent.getModifierState('CapsLock') reflects modifierCapsLock in isolation
+	FAIL	KeyboardEvent.getModifierState() reports every modifier when all are set
+	FAIL	MouseEvent.getModifierState('AltGraph') reflects modifierAltGraph in isolation
+	FAIL	MouseEvent.getModifierState('CapsLock') reflects modifierCapsLock in isolation
+	FAIL	MouseEvent.getModifierState() reports every modifier when all are set
+/uievents/constructors/inputevent-constructor.html	OK	5/7
+	FAIL	InputEvent constructor with InputEventInit where targetRanges has one item
+	FAIL	InputEvent constructor with InputEventInit where targetRanges is empty
+/uievents/focusevents/blur-relatedTarget.html	TIMEOUT	0/2	passes
+/uievents/getModifierState.html	OK	6/7
+	FAIL	getModifierState true
+/uievents/historical.html	OK	2/2
+/uievents/idlharness.window.html	OK	0/1	passes
+/uievents/interface/click-event.htm	OK	0/1	passes
+/uievents/keyboard/keyboardevent-legacy.html	OK	1/1
+/uievents/legacy-domevents-tests/approved/dispatchEvent.click.checkbox.html	OK	1/2
+	FAIL	Test Description: MouseEvent: Default action is performed when a synthetic click event is dispatched on a checkbox element
+/uievents/legacy-domevents-tests/approved/stopImmediatePropagation.effect.html	OK	1/1
+/uievents/legacy-domevents-tests/approved/stopPropagation.deferred.effect.html	OK	1/1
+/uievents/legacy-domevents-tests/submissions/Microsoft/converted/EventListener.dispatch.new.event.html	OK	1/1
+/uievents/legacy/Event-subclasses-init.html	OK	0/4	passes
+/uievents/mouse/mouseevent-constructor-button-range.html	OK	59/59
+/uievents/order-of-events/focus-events/focus-automated-blink-webkit.html	TIMEOUT	0/2	passes
+/uievents/textInput/api.html	OK	1/9	passes
+	PASS	initTextEvent() no arguments
+/uievents/ui_event_pseudo_target.html	OK	0/2	passes

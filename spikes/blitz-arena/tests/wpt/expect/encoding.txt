@@ -1,0 +1,420 @@
+# WPT baseline for encoding/ (scripts/wpt/report.py update; format in its docstring).
+/encoding/api-basics.any.html	OK	6/6
+/encoding/api-invalid-label.any.html?1-1000	OK	1000/1000
+/encoding/api-invalid-label.any.html?1001-2000	OK	1000/1000
+/encoding/api-invalid-label.any.html?2001-3000	OK	1000/1000
+/encoding/api-invalid-label.any.html?3001-last	OK	421/421
+/encoding/api-replacement-encodings.any.html	OK	6/6
+/encoding/api-surrogates-utf8.any.html	OK	6/6
+/encoding/big5-encoder.html	OK	1/13	passes
+	PASS	big5 encoder: very basic
+/encoding/encodeInto-tail-unmodified.any.html	OK	1/1
+/encoding/idlharness.any.html	OK	0/1	passes
+/encoding/iso-2022-jp-decoder.any.html	OK	0/38	passes
+/encoding/iso-2022-jp-encoder.html	OK	1/12	passes
+	PASS	iso-2022-jp encoder: very basic
+/encoding/legacy-mb-japanese/iso-2022-jp/iso2022jp-encode-form-errors-stateful.html	TIMEOUT	0/1	passes
+/encoding/legacy-mb-schinese/gb18030/gb18030-decoder.any.html	OK	0/275	passes
+/encoding/legacy-mb-schinese/gb18030/gb18030-encoder.html	OK	1/254	passes
+	PASS	gb18030 encoder: very basic
+/encoding/legacy-mb-schinese/gbk/gbk-decoder.any.html	OK	0/82	passes
+/encoding/legacy-mb-schinese/gbk/gbk-encoder.html	OK	1/49	passes
+	PASS	gbk encoder: very basic
+/encoding/legacy-mb-tchinese/big5/big5-encode-form-errors-pua.html?1-1000	TIMEOUT	0/1000	passes
+/encoding/legacy-mb-tchinese/big5/big5-encode-form-errors-pua.html?1001-2000	TIMEOUT	0/1000	passes
+/encoding/legacy-mb-tchinese/big5/big5-encode-form-errors-pua.html?2001-3000	TIMEOUT	0/1000	passes
+/encoding/legacy-mb-tchinese/big5/big5-encode-form-errors-pua.html?3001-4000	TIMEOUT	0/1000	passes
+/encoding/legacy-mb-tchinese/big5/big5-encode-form-errors-pua.html?4001-5000	TIMEOUT	0/1000	passes
+/encoding/legacy-mb-tchinese/big5/big5-encode-form-errors-pua.html?5001-6000	TIMEOUT	0/1000	passes
+/encoding/legacy-mb-tchinese/big5/big5-encode-form-errors-pua.html?6001-last	TIMEOUT	0/399	passes
+/encoding/remove-only-one-bom.html	TIMEOUT	0/1
+/encoding/replacement-encodings.any.html	OK	0/12	passes
+/encoding/single-byte-encode-form.html	TIMEOUT	0/28	passes
+/encoding/sniffing.html	OK	0/1	passes
+/encoding/streams/backpressure.any.html	OK	0/4	passes
+/encoding/streams/decode-attributes.any.html	OK	0/28	passes
+/encoding/streams/decode-bad-chunks.any.html	OK	0/5	passes
+/encoding/streams/decode-ignore-bom.any.html	OK	0/12	passes
+/encoding/streams/decode-incomplete-input.any.html	OK	0/2	passes
+/encoding/streams/decode-non-utf8.any.html	OK	0/13	passes
+/encoding/streams/decode-split-character.any.html	OK	0/11	passes
+/encoding/streams/encode-bad-chunks.any.html	OK	0/6	passes
+/encoding/streams/encode-utf8.any.html	OK	0/26	passes
+/encoding/streams/invalid-realm.window.html	OK	0/4	passes
+/encoding/streams/readable-writable-properties.any.html	OK	0/2	passes
+/encoding/streams/realms.window.html	TIMEOUT	0/1
+/encoding/textdecoder-arguments.any.html	OK	3/4
+	FAIL	TextDecoder decode() with array buffer detached during arg conversion
+/encoding/textdecoder-byte-order-marks.any.html	OK	3/3
+/encoding/textdecoder-eof.any.html	OK	0/2	passes
+/encoding/textdecoder-fatal-single-byte.any.html?1-1000	OK	0/1000	passes
+/encoding/textdecoder-fatal-single-byte.any.html?1001-2000	OK	0/1000	passes
+/encoding/textdecoder-fatal-single-byte.any.html?2001-3000	OK	0/1000	passes
+/encoding/textdecoder-fatal-single-byte.any.html?3001-4000	OK	0/1000	passes
+/encoding/textdecoder-fatal-single-byte.any.html?4001-5000	OK	0/1000	passes
+/encoding/textdecoder-fatal-single-byte.any.html?5001-6000	OK	256/1000	passes
+	PASS	Not throw: windows-1252 has a pointer 0
+	PASS	Not throw: windows-1252 has a pointer 1
+	PASS	Not throw: windows-1252 has a pointer 10
+	PASS	Not throw: windows-1252 has a pointer 100
+	PASS	Not throw: windows-1252 has a pointer 101
+	PASS	Not throw: windows-1252 has a pointer 102
+	PASS	Not throw: windows-1252 has a pointer 103
+	PASS	Not throw: windows-1252 has a pointer 104
+	PASS	Not throw: windows-1252 has a pointer 105
+	PASS	Not throw: windows-1252 has a pointer 106
+	PASS	Not throw: windows-1252 has a pointer 107
+	PASS	Not throw: windows-1252 has a pointer 108
+	PASS	Not throw: windows-1252 has a pointer 109
+	PASS	Not throw: windows-1252 has a pointer 11
+	PASS	Not throw: windows-1252 has a pointer 110
+	PASS	Not throw: windows-1252 has a pointer 111
+	PASS	Not throw: windows-1252 has a pointer 112
+	PASS	Not throw: windows-1252 has a pointer 113
+	PASS	Not throw: windows-1252 has a pointer 114
+	PASS	Not throw: windows-1252 has a pointer 115
+	PASS	Not throw: windows-1252 has a pointer 116
+	PASS	Not throw: windows-1252 has a pointer 117
+	PASS	Not throw: windows-1252 has a pointer 118
+	PASS	Not throw: windows-1252 has a pointer 119
+	PASS	Not throw: windows-1252 has a pointer 12
+	PASS	Not throw: windows-1252 has a pointer 120
+	PASS	Not throw: windows-1252 has a pointer 121
+	PASS	Not throw: windows-1252 has a pointer 122
+	PASS	Not throw: windows-1252 has a pointer 123
+	PASS	Not throw: windows-1252 has a pointer 124
+	PASS	Not throw: windows-1252 has a pointer 125
+	PASS	Not throw: windows-1252 has a pointer 126
+	PASS	Not throw: windows-1252 has a pointer 127
+	PASS	Not throw: windows-1252 has a pointer 128
+	PASS	Not throw: windows-1252 has a pointer 129
+	PASS	Not throw: windows-1252 has a pointer 13
+	PASS	Not throw: windows-1252 has a pointer 130
+	PASS	Not throw: windows-1252 has a pointer 131
+	PASS	Not throw: windows-1252 has a pointer 132
+	PASS	Not throw: windows-1252 has a pointer 133
+	PASS	Not throw: windows-1252 has a pointer 134
+	PASS	Not throw: windows-1252 has a pointer 135
+	PASS	Not throw: windows-1252 has a pointer 136
+	PASS	Not throw: windows-1252 has a pointer 137
+	PASS	Not throw: windows-1252 has a pointer 138
+	PASS	Not throw: windows-1252 has a pointer 139
+	PASS	Not throw: windows-1252 has a pointer 14
+	PASS	Not throw: windows-1252 has a pointer 140
+	PASS	Not throw: windows-1252 has a pointer 141
+	PASS	Not throw: windows-1252 has a pointer 142
+	PASS	Not throw: windows-1252 has a pointer 143
+	PASS	Not throw: windows-1252 has a pointer 144
+	PASS	Not throw: windows-1252 has a pointer 145
+	PASS	Not throw: windows-1252 has a pointer 146
+	PASS	Not throw: windows-1252 has a pointer 147
+	PASS	Not throw: windows-1252 has a pointer 148
+	PASS	Not throw: windows-1252 has a pointer 149
+	PASS	Not throw: windows-1252 has a pointer 15
+	PASS	Not throw: windows-1252 has a pointer 150
+	PASS	Not throw: windows-1252 has a pointer 151
+	PASS	Not throw: windows-1252 has a pointer 152
+	PASS	Not throw: windows-1252 has a pointer 153
+	PASS	Not throw: windows-1252 has a pointer 154
+	PASS	Not throw: windows-1252 has a pointer 155
+	PASS	Not throw: windows-1252 has a pointer 156
+	PASS	Not throw: windows-1252 has a pointer 157
+	PASS	Not throw: windows-1252 has a pointer 158
+	PASS	Not throw: windows-1252 has a pointer 159
+	PASS	Not throw: windows-1252 has a pointer 16
+	PASS	Not throw: windows-1252 has a pointer 160
+	PASS	Not throw: windows-1252 has a pointer 161
+	PASS	Not throw: windows-1252 has a pointer 162
+	PASS	Not throw: windows-1252 has a pointer 163
+	PASS	Not throw: windows-1252 has a pointer 164
+	PASS	Not throw: windows-1252 has a pointer 165
+	PASS	Not throw: windows-1252 has a pointer 166
+	PASS	Not throw: windows-1252 has a pointer 167
+	PASS	Not throw: windows-1252 has a pointer 168
+	PASS	Not throw: windows-1252 has a pointer 169
+	PASS	Not throw: windows-1252 has a pointer 17
+	PASS	Not throw: windows-1252 has a pointer 170
+	PASS	Not throw: windows-1252 has a pointer 171
+	PASS	Not throw: windows-1252 has a pointer 172
+	PASS	Not throw: windows-1252 has a pointer 173
+	PASS	Not throw: windows-1252 has a pointer 174
+	PASS	Not throw: windows-1252 has a pointer 175
+	PASS	Not throw: windows-1252 has a pointer 176
+	PASS	Not throw: windows-1252 has a pointer 177
+	PASS	Not throw: windows-1252 has a pointer 178
+	PASS	Not throw: windows-1252 has a pointer 179
+	PASS	Not throw: windows-1252 has a pointer 18
+	PASS	Not throw: windows-1252 has a pointer 180
+	PASS	Not throw: windows-1252 has a pointer 181
+	PASS	Not throw: windows-1252 has a pointer 182
+	PASS	Not throw: windows-1252 has a pointer 183
+	PASS	Not throw: windows-1252 has a pointer 184
+	PASS	Not throw: windows-1252 has a pointer 185
+	PASS	Not throw: windows-1252 has a pointer 186
+	PASS	Not throw: windows-1252 has a pointer 187
+	PASS	Not throw: windows-1252 has a pointer 188
+	PASS	Not throw: windows-1252 has a pointer 189
+	PASS	Not throw: windows-1252 has a pointer 19
+	PASS	Not throw: windows-1252 has a pointer 190
+	PASS	Not throw: windows-1252 has a pointer 191
+	PASS	Not throw: windows-1252 has a pointer 192
+	PASS	Not throw: windows-1252 has a pointer 193
+	PASS	Not throw: windows-1252 has a pointer 194
+	PASS	Not throw: windows-1252 has a pointer 195
+	PASS	Not throw: windows-1252 has a pointer 196
+	PASS	Not throw: windows-1252 has a pointer 197
+	PASS	Not throw: windows-1252 has a pointer 198
+	PASS	Not throw: windows-1252 has a pointer 199
+	PASS	Not throw: windows-1252 has a pointer 2
+	PASS	Not throw: windows-1252 has a pointer 20
+	PASS	Not throw: windows-1252 has a pointer 200
+	PASS	Not throw: windows-1252 has a pointer 201
+	PASS	Not throw: windows-1252 has a pointer 202
+	PASS	Not throw: windows-1252 has a pointer 203
+	PASS	Not throw: windows-1252 has a pointer 204
+	PASS	Not throw: windows-1252 has a pointer 205
+	PASS	Not throw: windows-1252 has a pointer 206
+	PASS	Not throw: windows-1252 has a pointer 207
+	PASS	Not throw: windows-1252 has a pointer 208
+	PASS	Not throw: windows-1252 has a pointer 209
+	PASS	Not throw: windows-1252 has a pointer 21
+	PASS	Not throw: windows-1252 has a pointer 210
+	PASS	Not throw: windows-1252 has a pointer 211
+	PASS	Not throw: windows-1252 has a pointer 212
+	PASS	Not throw: windows-1252 has a pointer 213
+	PASS	Not throw: windows-1252 has a pointer 214
+	PASS	Not throw: windows-1252 has a pointer 215
+	PASS	Not throw: windows-1252 has a pointer 216
+	PASS	Not throw: windows-1252 has a pointer 217
+	PASS	Not throw: windows-1252 has a pointer 218
+	PASS	Not throw: windows-1252 has a pointer 219
+	PASS	Not throw: windows-1252 has a pointer 22
+	PASS	Not throw: windows-1252 has a pointer 220
+	PASS	Not throw: windows-1252 has a pointer 221
+	PASS	Not throw: windows-1252 has a pointer 222
+	PASS	Not throw: windows-1252 has a pointer 223
+	PASS	Not throw: windows-1252 has a pointer 224
+	PASS	Not throw: windows-1252 has a pointer 225
+	PASS	Not throw: windows-1252 has a pointer 226
+	PASS	Not throw: windows-1252 has a pointer 227
+	PASS	Not throw: windows-1252 has a pointer 228
+	PASS	Not throw: windows-1252 has a pointer 229
+	PASS	Not throw: windows-1252 has a pointer 23
+	PASS	Not throw: windows-1252 has a pointer 230
+	PASS	Not throw: windows-1252 has a pointer 231
+	PASS	Not throw: windows-1252 has a pointer 232
+	PASS	Not throw: windows-1252 has a pointer 233
+	PASS	Not throw: windows-1252 has a pointer 234
+	PASS	Not throw: windows-1252 has a pointer 235
+	PASS	Not throw: windows-1252 has a pointer 236
+	PASS	Not throw: windows-1252 has a pointer 237
+	PASS	Not throw: windows-1252 has a pointer 238
+	PASS	Not throw: windows-1252 has a pointer 239
+	PASS	Not throw: windows-1252 has a pointer 24
+	PASS	Not throw: windows-1252 has a pointer 240
+	PASS	Not throw: windows-1252 has a pointer 241
+	PASS	Not throw: windows-1252 has a pointer 242
+	PASS	Not throw: windows-1252 has a pointer 243
+	PASS	Not throw: windows-1252 has a pointer 244
+	PASS	Not throw: windows-1252 has a pointer 245
+	PASS	Not throw: windows-1252 has a pointer 246
+	PASS	Not throw: windows-1252 has a pointer 247
+	PASS	Not throw: windows-1252 has a pointer 248
+	PASS	Not throw: windows-1252 has a pointer 249
+	PASS	Not throw: windows-1252 has a pointer 25
+	PASS	Not throw: windows-1252 has a pointer 250
+	PASS	Not throw: windows-1252 has a pointer 251
+	PASS	Not throw: windows-1252 has a pointer 252
+	PASS	Not throw: windows-1252 has a pointer 253
+	PASS	Not throw: windows-1252 has a pointer 254
+	PASS	Not throw: windows-1252 has a pointer 255
+	PASS	Not throw: windows-1252 has a pointer 26
+	PASS	Not throw: windows-1252 has a pointer 27
+	PASS	Not throw: windows-1252 has a pointer 28
+	PASS	Not throw: windows-1252 has a pointer 29
+	PASS	Not throw: windows-1252 has a pointer 3
+	PASS	Not throw: windows-1252 has a pointer 30
+	PASS	Not throw: windows-1252 has a pointer 31
+	PASS	Not throw: windows-1252 has a pointer 32
+	PASS	Not throw: windows-1252 has a pointer 33
+	PASS	Not throw: windows-1252 has a pointer 34
+	PASS	Not throw: windows-1252 has a pointer 35
+	PASS	Not throw: windows-1252 has a pointer 36
+	PASS	Not throw: windows-1252 has a pointer 37
+	PASS	Not throw: windows-1252 has a pointer 38
+	PASS	Not throw: windows-1252 has a pointer 39
+	PASS	Not throw: windows-1252 has a pointer 4
+	PASS	Not throw: windows-1252 has a pointer 40
+	PASS	Not throw: windows-1252 has a pointer 41
+	PASS	Not throw: windows-1252 has a pointer 42
+	PASS	Not throw: windows-1252 has a pointer 43
+	PASS	Not throw: windows-1252 has a pointer 44
+	PASS	Not throw: windows-1252 has a pointer 45
+	PASS	Not throw: windows-1252 has a pointer 46
+	PASS	Not throw: windows-1252 has a pointer 47
+	PASS	Not throw: windows-1252 has a pointer 48
+	PASS	Not throw: windows-1252 has a pointer 49
+	PASS	Not throw: windows-1252 has a pointer 5
+	PASS	Not throw: windows-1252 has a pointer 50
+	PASS	Not throw: windows-1252 has a pointer 51
+	PASS	Not throw: windows-1252 has a pointer 52
+	PASS	Not throw: windows-1252 has a pointer 53
+	PASS	Not throw: windows-1252 has a pointer 54
+	PASS	Not throw: windows-1252 has a pointer 55
+	PASS	Not throw: windows-1252 has a pointer 56
+	PASS	Not throw: windows-1252 has a pointer 57
+	PASS	Not throw: windows-1252 has a pointer 58
+	PASS	Not throw: windows-1252 has a pointer 59
+	PASS	Not throw: windows-1252 has a pointer 6
+	PASS	Not throw: windows-1252 has a pointer 60
+	PASS	Not throw: windows-1252 has a pointer 61
+	PASS	Not throw: windows-1252 has a pointer 62
+	PASS	Not throw: windows-1252 has a pointer 63
+	PASS	Not throw: windows-1252 has a pointer 64
+	PASS	Not throw: windows-1252 has a pointer 65
+	PASS	Not throw: windows-1252 has a pointer 66
+	PASS	Not throw: windows-1252 has a pointer 67
+	PASS	Not throw: windows-1252 has a pointer 68
+	PASS	Not throw: windows-1252 has a pointer 69
+	PASS	Not throw: windows-1252 has a pointer 7
+	PASS	Not throw: windows-1252 has a pointer 70
+	PASS	Not throw: windows-1252 has a pointer 71
+	PASS	Not throw: windows-1252 has a pointer 72
+	PASS	Not throw: windows-1252 has a pointer 73
+	PASS	Not throw: windows-1252 has a pointer 74
+	PASS	Not throw: windows-1252 has a pointer 75
+	PASS	Not throw: windows-1252 has a pointer 76
+	PASS	Not throw: windows-1252 has a pointer 77
+	PASS	Not throw: windows-1252 has a pointer 78
+	PASS	Not throw: windows-1252 has a pointer 79
+	PASS	Not throw: windows-1252 has a pointer 8
+	PASS	Not throw: windows-1252 has a pointer 80
+	PASS	Not throw: windows-1252 has a pointer 81
+	PASS	Not throw: windows-1252 has a pointer 82
+	PASS	Not throw: windows-1252 has a pointer 83
+	PASS	Not throw: windows-1252 has a pointer 84
+	PASS	Not throw: windows-1252 has a pointer 85
+	PASS	Not throw: windows-1252 has a pointer 86
+	PASS	Not throw: windows-1252 has a pointer 87
+	PASS	Not throw: windows-1252 has a pointer 88
+	PASS	Not throw: windows-1252 has a pointer 89
+	PASS	Not throw: windows-1252 has a pointer 9
+	PASS	Not throw: windows-1252 has a pointer 90
+	PASS	Not throw: windows-1252 has a pointer 91
+	PASS	Not throw: windows-1252 has a pointer 92
+	PASS	Not throw: windows-1252 has a pointer 93
+	PASS	Not throw: windows-1252 has a pointer 94
+	PASS	Not throw: windows-1252 has a pointer 95
+	PASS	Not throw: windows-1252 has a pointer 96
+	PASS	Not throw: windows-1252 has a pointer 97
+	PASS	Not throw: windows-1252 has a pointer 98
+	PASS	Not throw: windows-1252 has a pointer 99
+/encoding/textdecoder-fatal-single-byte.any.html?6001-7000	OK	0/1000	passes
+/encoding/textdecoder-fatal-single-byte.any.html?7001-last	OK	0/168	passes
+/encoding/textdecoder-fatal-streaming.any.html	OK	5/8
+	FAIL	Fatal flag, streaming error resets BOM handling: utf-16be
+	FAIL	Fatal flag, streaming error resets BOM handling: utf-16le
+	FAIL	Fatal flag, streaming error resets BOM handling: utf-8
+/encoding/textdecoder-fatal.any.html	OK	36/36
+/encoding/textdecoder-ignorebom.any.html	OK	4/4
+/encoding/textdecoder-labels.any.html	OK	32/222	passes
+	PASS	ansi_x3.4-1968 => windows-1252
+	PASS	ascii => windows-1252
+	PASS	cp1252 => windows-1252
+	PASS	cp819 => windows-1252
+	PASS	csisolatin1 => windows-1252
+	PASS	csunicode => UTF-16LE
+	PASS	ibm819 => windows-1252
+	PASS	iso-10646-ucs-2 => UTF-16LE
+	PASS	iso-8859-1 => windows-1252
+	PASS	iso-ir-100 => windows-1252
+	PASS	iso8859-1 => windows-1252
+	PASS	iso88591 => windows-1252
+	PASS	iso_8859-1 => windows-1252
+	PASS	iso_8859-1:1987 => windows-1252
+	PASS	l1 => windows-1252
+	PASS	latin1 => windows-1252
+	PASS	ucs-2 => UTF-16LE
+	PASS	unicode => UTF-16LE
+	PASS	unicode-1-1-utf-8 => UTF-8
+	PASS	unicode11utf8 => UTF-8
+	PASS	unicode20utf8 => UTF-8
+	PASS	unicodefeff => UTF-16LE
+	PASS	unicodefffe => UTF-16BE
+	PASS	us-ascii => windows-1252
+	PASS	utf-16 => UTF-16LE
+	PASS	utf-16be => UTF-16BE
+	PASS	utf-16le => UTF-16LE
+	PASS	utf-8 => UTF-8
+	PASS	utf8 => UTF-8
+	PASS	windows-1252 => windows-1252
+	PASS	x-cp1252 => windows-1252
+	PASS	x-unicode20utf8 => UTF-8
+/encoding/textdecoder-mistakes.any.html	OK	26/108	passes
+	PASS	BOM splitting / repeats: utf-16be
+	PASS	BOM splitting / repeats: utf-16le
+	PASS	BOM splitting / repeats: utf-8
+	PASS	Fast path misdetection: ascii
+	PASS	Fast path misdetection: latin1
+	PASS	Fast path misdetection: windows-1252
+	PASS	Invalid Unicode input is replaced: utf-16be
+	PASS	Invalid Unicode input is replaced: utf-16le
+	PASS	Invalid Unicode input is replaced: utf-8
+	PASS	Single-byte encodings are ASCII supersets: windows-1252
+	PASS	Sticky fatal BOM: utf-16be
+	PASS	Sticky fatal BOM: utf-16le
+	PASS	Sticky fatal BOM: utf-8
+	PASS	fatal stream: utf-16be
+	PASS	fatal stream: utf-16le
+	PASS	fatal stream: utf-8
+	PASS	labels: invalid non-ascii
+	PASS	labels: transformed
+	PASS	selected single-byte: windows-1252
+	PASS	stream: utf-8
+	PASS	windows-1252 does not contain unmapped chars: ascii
+	PASS	windows-1252 does not contain unmapped chars: latin1
+	PASS	windows-1252 does not contain unmapped chars: windows-1252
+	PASS	windows-1252 maps bytes outside of latin1: ascii
+	PASS	windows-1252 maps bytes outside of latin1: latin1
+	PASS	windows-1252 maps bytes outside of latin1: windows-1252
+/encoding/textdecoder-utf16-surrogates.any.html	OK	10/10
+/encoding/textencoder-constructor-non-utf.any.html	OK	44/79
+	FAIL	Encoding argument supported for decode: Big5
+	FAIL	Encoding argument supported for decode: EUC-JP
+	FAIL	Encoding argument supported for decode: EUC-KR
+	FAIL	Encoding argument supported for decode: GBK
+	FAIL	Encoding argument supported for decode: IBM866
+	FAIL	Encoding argument supported for decode: ISO-2022-JP
+	FAIL	Encoding argument supported for decode: ISO-8859-10
+	FAIL	Encoding argument supported for decode: ISO-8859-13
+	FAIL	Encoding argument supported for decode: ISO-8859-14
+	FAIL	Encoding argument supported for decode: ISO-8859-15
+	FAIL	Encoding argument supported for decode: ISO-8859-16
+	FAIL	Encoding argument supported for decode: ISO-8859-2
+	FAIL	Encoding argument supported for decode: ISO-8859-3
+	FAIL	Encoding argument supported for decode: ISO-8859-4
+	FAIL	Encoding argument supported for decode: ISO-8859-5
+	FAIL	Encoding argument supported for decode: ISO-8859-6
+	FAIL	Encoding argument supported for decode: ISO-8859-7
+	FAIL	Encoding argument supported for decode: ISO-8859-8
+	FAIL	Encoding argument supported for decode: ISO-8859-8-I
+	FAIL	Encoding argument supported for decode: KOI8-R
+	FAIL	Encoding argument supported for decode: KOI8-U
+	FAIL	Encoding argument supported for decode: Shift_JIS
+	FAIL	Encoding argument supported for decode: gb18030
+	FAIL	Encoding argument supported for decode: macintosh
+	FAIL	Encoding argument supported for decode: windows-1250
+	FAIL	Encoding argument supported for decode: windows-1251
+	FAIL	Encoding argument supported for decode: windows-1253
+	FAIL	Encoding argument supported for decode: windows-1254
+	FAIL	Encoding argument supported for decode: windows-1255
+	FAIL	Encoding argument supported for decode: windows-1256
+	FAIL	Encoding argument supported for decode: windows-1257
+	FAIL	Encoding argument supported for decode: windows-1258
+	FAIL	Encoding argument supported for decode: windows-874
+	FAIL	Encoding argument supported for decode: x-mac-cyrillic
+	FAIL	Encoding argument supported for decode: x-user-defined
+/encoding/textencoder-utf16-surrogates.any.html	OK	7/7
+/encoding/unsupported-encodings.any.html	OK	0/14	passes
+/encoding/utf-32-from-win1252.html	OK	0/8	passes
+/encoding/utf-32.html	OK	0/8	passes

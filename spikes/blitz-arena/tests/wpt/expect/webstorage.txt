@@ -1,0 +1,92 @@
+# WPT baseline for webstorage/ (scripts/wpt/report.py update; format in its docstring).
+/webstorage/defineProperty.window.html	OK	0/12	passes
+/webstorage/document-domain.html	OK	0/1	passes
+/webstorage/event_basic.html	OK	0/2	passes
+/webstorage/event_body_attribute.html	OK	0/2	passes
+/webstorage/event_case_sensitive.html	OK	0/2	passes
+/webstorage/event_constructor.window.html	OK	4/6
+	FAIL	constructor with no arguments
+	FAIL	constructor with null type argument and members
+/webstorage/event_initstorageevent.window.html	OK	0/5	passes
+/webstorage/event_local_key.html	TIMEOUT	0/1	passes
+/webstorage/event_local_newvalue.html	TIMEOUT	0/1	passes
+/webstorage/event_local_oldvalue.html	TIMEOUT	0/1	passes
+/webstorage/event_local_removeitem.html	TIMEOUT	0/1	passes
+/webstorage/event_local_storagearea.html	TIMEOUT	0/1	passes
+/webstorage/event_local_url.html	TIMEOUT	0/1	passes
+/webstorage/event_local_window_open_oldvalue.html	TIMEOUT	0/1	passes
+/webstorage/event_no_duplicates.html	OK	1/1
+/webstorage/event_session_key.html	TIMEOUT	0/1	passes
+/webstorage/event_session_newvalue.html	TIMEOUT	0/1	passes
+/webstorage/event_session_oldvalue.html	TIMEOUT	0/1	passes
+/webstorage/event_session_removeitem.html	TIMEOUT	0/1	passes
+/webstorage/event_session_storagearea.html	TIMEOUT	0/1	passes
+/webstorage/event_session_url.html	TIMEOUT	0/1	passes
+/webstorage/event_session_window_open_scope.html	TIMEOUT	0/1	passes
+/webstorage/event_setattribute.html	OK	0/2	passes
+/webstorage/inherited-origin.window.html?urlType=blank	TIMEOUT	2/6	passes
+	PASS	localStorage set by its parent can be read in a blank frame
+	PASS	localStorage set in a blank frame can be read by its parent
+/webstorage/inherited-origin.window.html?urlType=origin	TIMEOUT	2/6	passes
+	PASS	localStorage set by its parent can be read in a origin frame
+	PASS	localStorage set in a origin frame can be read by its parent
+/webstorage/inherited-origin.window.html?urlType=srcdoc	TIMEOUT	0/6	passes
+/webstorage/localstorage-about-blank-3P-iframe-opens-3P-window.partitioned.html	TIMEOUT	0/1	passes
+/webstorage/localstorage-share-data-unrelated-origins.html	TIMEOUT	0/1	passes
+/webstorage/missing_arguments.window.html	OK	0/10	passes
+/webstorage/set.window.html	OK	8/20	passes
+	PASS	Setting property for key 9 on localStorage
+	PASS	Setting property for key 9 on sessionStorage
+	PASS	Setting property for key x on localStorage
+	PASS	Setting property for key x on sessionStorage
+	PASS	Setting property with toString for key 9 on localStorage
+	PASS	Setting property with toString for key 9 on sessionStorage
+	PASS	Setting property with toString for key x on localStorage
+	PASS	Setting property with toString for key x on sessionStorage
+/webstorage/storage_builtins.window.html	OK	0/2	passes
+/webstorage/storage_clear.window.html	OK	2/2
+/webstorage/storage_enumerate.window.html	OK	4/6
+	FAIL	localStorage: enumerate a Storage object and get only the keys as a result and the built-in properties of the Storage object should be ignored
+	FAIL	sessionStorage: enumerate a Storage object and get only the keys as a result and the built-in properties of the Storage object should be ignored
+/webstorage/storage_functions_not_overwritten.window.html	OK	2/2
+/webstorage/storage_getitem.window.html	OK	8/8
+/webstorage/storage_in.window.html	OK	4/4
+/webstorage/storage_indexing.window.html	OK	8/8
+/webstorage/storage_key.window.html	OK	14/22
+	FAIL	localStorage.key(4294967296) should return the right thing.
+	FAIL	localStorage.key(4294967297) should return the right thing.
+	FAIL	localStorage.key(4294967298) should return the right thing.
+	FAIL	localStorage.key(4294967299) should return the right thing.
+	FAIL	sessionStorage.key(4294967296) should return the right thing.
+	FAIL	sessionStorage.key(4294967297) should return the right thing.
+	FAIL	sessionStorage.key(4294967298) should return the right thing.
+	FAIL	sessionStorage.key(4294967299) should return the right thing.
+/webstorage/storage_key_empty_string.window.html	OK	2/2
+/webstorage/storage_length.window.html	OK	4/4
+/webstorage/storage_local_quota_independent_from_session.window.html	OK	0/1	passes
+/webstorage/storage_local_setitem_quotaexceedederr.window.html	OK	0/1	passes
+/webstorage/storage_local_window_open.window.html	TIMEOUT	0/1	passes
+/webstorage/storage_removeitem.window.html	OK	8/8
+/webstorage/storage_session_quota_independent_from_local.window.html	TIMEOUT	0/1	passes
+/webstorage/storage_session_setitem_quotaexceedederr.window.html	TIMEOUT	0/1	passes
+/webstorage/storage_session_window_noopener.window.html	TIMEOUT	0/1	passes
+/webstorage/storage_session_window_open.window.html	TIMEOUT	0/1	passes
+/webstorage/storage_session_window_reopen.window.html	OK	0/1	passes
+/webstorage/storage_set_value_enumerate.window.html	OK	2/2
+/webstorage/storage_setitem.window.html	OK	1099/1106
+	FAIL	localStorage["\\x01"]
+	FAIL	localStorage[] = "U+d800"
+	FAIL	localStorage[] = "U+d83ca"
+	FAIL	localStorage[] = "U+dbff"
+	FAIL	localStorage[] = "U+dc00"
+	FAIL	localStorage[] = "U+dfff"
+	FAIL	localStorage[] = "aU+df4d"
+/webstorage/storage_string_conversion.window.html	OK	2/2
+/webstorage/storage_supported_property_names.window.html	OK	4/4
+/webstorage/symbol-props.window.html	OK	6/14	passes
+	PASS	localStorage: defineProperty + get
+	PASS	localStorage: delete existing property
+	PASS	localStorage: delete non-existent property
+	PASS	sessionStorage: defineProperty + get
+	PASS	sessionStorage: delete existing property
+	PASS	sessionStorage: delete non-existent property

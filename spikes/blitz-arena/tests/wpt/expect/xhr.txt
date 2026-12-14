@@ -1,0 +1,178 @@
+# WPT baseline for xhr/ (scripts/wpt/report.py update; format in its docstring).
+/xhr/abort-after-receive.any.html	OK	0/1	passes
+/xhr/abort-after-send.any.html	OK	0/1	passes
+/xhr/abort-after-timeout.any.html	OK	0/1	passes
+/xhr/abort-during-done.window.html	OK	0/3	passes
+/xhr/abort-during-headers-received.window.html	OK	0/1	passes
+/xhr/abort-during-loading.window.html	OK	0/1	passes
+/xhr/abort-during-navigation.window.html	TIMEOUT	0/1	passes
+/xhr/abort-during-open.any.html	OK	0/1	passes
+/xhr/abort-during-readystatechange.any.html	TIMEOUT	0/1	passes
+/xhr/abort-during-unsent.any.html	OK	0/1	passes
+/xhr/abort-event-listeners.any.html	OK	1/1
+/xhr/abort-progress-events.any.html	OK	0/2	passes
+/xhr/abort-with-error.any.html	TIMEOUT	0/1	passes
+/xhr/access-control-response-with-exposed-headers.htm	OK	0/1	passes
+/xhr/access-control-sandboxed-iframe-allow-origin-null.htm	OK	0/1	passes
+/xhr/access-control-sandboxed-iframe-allow.htm	OK	0/1	passes
+/xhr/access-control-sandboxed-iframe-denied-without-wildcard.htm	OK	0/2	passes
+/xhr/access-control-sandboxed-iframe-denied.htm	OK	1/2
+	FAIL	Sandboxed iframe is denied access to path
+/xhr/blob-range.any.html	OK	0/27	passes
+/xhr/close-worker-with-xhr-in-progress.html	TIMEOUT	0/1	passes
+/xhr/data-uri.htm	OK	9/10
+	FAIL	XHR method HEAD with MIME type text/plain
+/xhr/event-abort.any.html	OK	0/1	passes
+/xhr/event-load.any.html	OK	0/1	passes
+/xhr/event-loadend.any.html	OK	0/1	passes
+/xhr/event-loadstart.any.html	OK	0/1	passes
+/xhr/event-readystate-sync-open.any.html	OK	0/2	passes
+/xhr/formdata/append-formelement.html	OK	6/8
+	FAIL	testFormDataAppendToFormString
+	FAIL	testFormDataAppendToFormWrongPlatformObject
+/xhr/formdata/append.any.html	OK	7/7
+/xhr/formdata/constructor-formelement.html	OK	0/1	passes
+/xhr/formdata/constructor-submitter-coordinate.html	OK	0/1	passes
+/xhr/formdata/constructor-submitter.html	OK	7/9
+	FAIL	FormData construction should throw a 'NotFoundError' DOMException if a non-null submitter is not owned by the form
+	FAIL	FormData construction should throw a TypeError if a non-null submitter is not a submit button
+/xhr/formdata/constructor.any.html	OK	0/1	passes
+/xhr/formdata/delete-formelement.html	OK	4/4
+/xhr/formdata/delete.any.html	OK	3/3
+/xhr/formdata/foreach.any.html	OK	4/4
+/xhr/formdata/get-formelement.html	OK	6/6
+/xhr/formdata/get.any.html	OK	6/6
+/xhr/formdata/has-formelement.html	OK	3/3
+/xhr/formdata/has.any.html	OK	3/3
+/xhr/formdata/iteration.any.html	OK	0/3	passes
+/xhr/formdata/set-blob.any.html	OK	5/6
+	FAIL	file with lastModified and custom name
+/xhr/formdata/set-formelement.html	OK	6/8
+	FAIL	testFormDataSetToFormString
+	FAIL	testFormDataSetToFormWrongPlatformObject
+/xhr/formdata/set.any.html	OK	7/7
+/xhr/getallresponseheaders-after-reuse.html	OK	0/1	passes
+/xhr/getallresponseheaders.htm	OK	0/7	passes
+/xhr/getresponseheader-error-state.htm	OK	1/1
+/xhr/getresponseheader.any.html	OK	1/6	passes
+	PASS	getResponseHeader('content-length') expects 0
+/xhr/historical.html	OK	0/3	passes
+/xhr/idlharness.any.html	OK	0/1	passes
+/xhr/json.any.html	TIMEOUT	1/6	passes
+	PASS	Ensure UTF-16 results in an error
+/xhr/loadstart-and-state.html	TIMEOUT	0/2	passes
+/xhr/open-after-abort.htm	OK	0/1	passes
+/xhr/open-after-stop.window.html	OK	0/1	passes
+/xhr/open-during-abort.htm	OK	0/1	passes
+/xhr/open-method-bogus.htm	OK	0/27	passes
+/xhr/open-method-insecure.htm	OK	0/9	passes
+/xhr/open-method-responsetype-set-sync.htm	OK	0/5	passes
+/xhr/open-open-send.htm	OK	0/1	passes
+/xhr/open-open-sync-send.htm	OK	0/1	passes
+/xhr/open-parameters-toString.htm	OK	0/1	passes
+/xhr/open-send-during-abort.htm	OK	0/1	passes
+/xhr/open-send-during-error.any.html	OK	2/2
+/xhr/open-send-open.htm	OK	0/1	passes
+/xhr/open-sync-open-send.htm	OK	0/1	passes
+/xhr/open-url-about-blank-window.htm	OK	0/1	passes
+/xhr/open-url-base-inserted-after-open.htm	OK	0/1	passes
+/xhr/open-url-base-inserted.htm	OK	0/1	passes
+/xhr/open-url-base.htm	OK	0/1	passes
+/xhr/open-url-bogus.htm	OK	0/5	passes
+/xhr/open-url-javascript-window-2.htm	TIMEOUT	0/1	passes
+/xhr/open-url-javascript-window.htm	TIMEOUT	0/1	passes
+/xhr/open-url-multi-window-2.htm	CRASH	0/1
+/xhr/open-url-multi-window-3.htm	CRASH	0/1
+/xhr/open-url-multi-window-4.htm	TIMEOUT	0/1	passes
+/xhr/open-url-multi-window-5.htm	OK	0/1	passes
+/xhr/open-url-multi-window-6.htm	TIMEOUT	0/1	passes
+/xhr/open-url-multi-window.htm	OK	1/1
+/xhr/open-url-worker-origin.htm	TIMEOUT	0/1
+/xhr/open-url-worker-simple.htm	TIMEOUT	0/1	passes
+/xhr/open-user-password-non-same-origin.htm	OK	1/1
+/xhr/over-1-meg.any.html	OK	1/1
+/xhr/progress-events-response-data-gzip.htm	OK	0/1	passes
+/xhr/progressevent-constructor.any.html	OK	9/10
+	FAIL	ECMAScript value conversion test.
+/xhr/progressevent-interface.html	OK	2/7	passes
+	PASS	Should be able to delete ProgressEvent.
+	PASS	interface prototype object
+/xhr/response-invalid-responsetype.htm	OK	0/5	passes
+/xhr/responseType-document-in-worker.html	TIMEOUT	0/1
+/xhr/responseXML-unavailable-in-worker.html	TIMEOUT	0/1
+/xhr/responseXML-xml-scripting-support-disabled.html	OK	0/5	passes
+/xhr/responsetype.any.html	TIMEOUT	13/50	passes
+	PASS	Initial value of responseType
+	PASS	Set responseType to "" when readyState is OPENED.
+	PASS	Set responseType to "" when readyState is UNSENT.
+	PASS	Set responseType to "arraybuffer" when readyState is OPENED.
+	PASS	Set responseType to "arraybuffer" when readyState is UNSENT.
+	PASS	Set responseType to "blob" when readyState is OPENED.
+	PASS	Set responseType to "blob" when readyState is UNSENT.
+	PASS	Set responseType to "document" when readyState is OPENED.
+	PASS	Set responseType to "document" when readyState is UNSENT.
+	PASS	Set responseType to "json" when readyState is OPENED.
+	PASS	Set responseType to "json" when readyState is UNSENT.
+	PASS	Set responseType to "text" when readyState is OPENED.
+	PASS	Set responseType to "text" when readyState is UNSENT.
+/xhr/responseurl-after-abort.any.html	OK	0/5	passes
+/xhr/responsexml-get-twice.htm	OK	2/4
+	FAIL	Getting response, then responseXML
+	FAIL	Getting responseXML, then response
+/xhr/responsexml-invalid-type.html	TIMEOUT	0/1	passes
+/xhr/responsexml-non-document-types.htm	OK	0/5	passes
+/xhr/send-after-setting-document-domain.htm	TIMEOUT	0/1
+/xhr/send-non-same-origin.htm	OK	0/7	passes
+/xhr/send-send.any.html	OK	0/1	passes
+/xhr/send-sync-timeout.htm	OK	1/1
+/xhr/setrequestheader-before-open.htm	OK	0/1	passes
+/xhr/setrequestheader-bogus-name.htm	OK	0/71	passes
+/xhr/setrequestheader-bogus-value.htm	OK	0/5	passes
+/xhr/sync-xhr-and-window-onload.html	OK	1/1
+/xhr/sync-xhr-supported-by-permissions-policy.tentative.html	OK	0/1	passes
+/xhr/template-element.html	OK	0/3	passes
+/xhr/thrown-error-in-events.html	TIMEOUT	0/2	passes
+/xhr/timeout-sync.htm	OK	0/2	passes
+/xhr/xmlhttprequest-basic.htm	OK	0/1	passes
+/xhr/xmlhttprequest-eventtarget.htm	OK	0/1	passes
+/xhr/xmlhttprequest-sync-block-defer-scripts.html	OK	1/1
+/xhr/xmlhttprequest-sync-block-scripts.html	OK	1/1
+/xhr/xmlhttprequest-sync-not-hang-scriptloader.html	OK	1/1
+/xhr/xmlhttprequest-timeout-aborted.html?aborted immediately after send()	OK	0/1	passes
+/xhr/xmlhttprequest-timeout-aborted.html?call abort() after TIME_NORMAL_LOAD	OK	0/1	passes
+/xhr/xmlhttprequest-timeout-aborted.html?only open()ed, not aborted	OK	1/1
+/xhr/xmlhttprequest-timeout-abortedonmain.html?abort() from a 0ms timeout	OK	0/1	passes
+/xhr/xmlhttprequest-timeout-abortedonmain.html?aborted after TIME_DELAY	OK	0/1	passes
+/xhr/xmlhttprequest-timeout-overrides.html?timeout disabled after initially set	OK	1/1
+/xhr/xmlhttprequest-timeout-overrides.html?timeout enabled after initially disabled	OK	1/1
+/xhr/xmlhttprequest-timeout-overrides.html?timeout overrides load after a delay	OK	0/1	passes
+/xhr/xmlhttprequest-timeout-overridesexpires.html?timeout set to expired value before load fires	OK	0/1	passes
+/xhr/xmlhttprequest-timeout-overridesexpires.html?timeout set to expiring value after load fires	OK	1/1
+/xhr/xmlhttprequest-timeout-overridesexpires.html?timeout set to non-expiring value after timeout fires	OK	0/1	passes
+/xhr/xmlhttprequest-timeout-simple.html?load fires normally	OK	1/1
+/xhr/xmlhttprequest-timeout-simple.html?no time out scheduled, load fires normally	OK	1/1
+/xhr/xmlhttprequest-timeout-simple.html?timeout hit before load	OK	0/1	passes
+/xhr/xmlhttprequest-timeout-synconmain.html?timeout after open	OK	0/1	passes
+/xhr/xmlhttprequest-timeout-synconmain.html?timeout before open	OK	0/1	passes
+/xhr/xmlhttprequest-timeout-twice.html?load fires normally with no timeout set, twice	OK	1/1
+/xhr/xmlhttprequest-timeout-twice.html?load fires normally with same timeout set twice	OK	1/1
+/xhr/xmlhttprequest-timeout-twice.html?timeout fires normally with same timeout set twice	OK	0/1	passes
+/xhr/xmlhttprequest-timeout-worker-aborted.html?aborted immediately after send()	TIMEOUT	0/1
+/xhr/xmlhttprequest-timeout-worker-aborted.html?call abort() after TIME_NORMAL_LOAD	TIMEOUT	0/1
+/xhr/xmlhttprequest-timeout-worker-aborted.html?only open()ed, not aborted	TIMEOUT	0/1
+/xhr/xmlhttprequest-timeout-worker-overrides.html?timeout disabled after initially set	TIMEOUT	0/1
+/xhr/xmlhttprequest-timeout-worker-overrides.html?timeout enabled after initially disabled	TIMEOUT	0/1
+/xhr/xmlhttprequest-timeout-worker-overrides.html?timeout overrides load after a delay	TIMEOUT	0/1
+/xhr/xmlhttprequest-timeout-worker-overridesexpires.html?timeout set to expired value before load fires	TIMEOUT	0/1
+/xhr/xmlhttprequest-timeout-worker-overridesexpires.html?timeout set to expiring value after load fires	TIMEOUT	0/1
+/xhr/xmlhttprequest-timeout-worker-overridesexpires.html?timeout set to non-expiring value after timeout fires	TIMEOUT	0/1
+/xhr/xmlhttprequest-timeout-worker-simple.html?load fires normally	TIMEOUT	0/1
+/xhr/xmlhttprequest-timeout-worker-simple.html?no time out scheduled, load fires normally	TIMEOUT	0/1
+/xhr/xmlhttprequest-timeout-worker-simple.html?timeout hit before load	TIMEOUT	0/1
+/xhr/xmlhttprequest-timeout-worker-synconworker.html?load fires normally	TIMEOUT	0/1
+/xhr/xmlhttprequest-timeout-worker-synconworker.html?no time out scheduled, load fires normally	TIMEOUT	0/1
+/xhr/xmlhttprequest-timeout-worker-synconworker.html?timeout hit before load	TIMEOUT	0/1
+/xhr/xmlhttprequest-timeout-worker-twice.html?load fires normally with no timeout set, twice	TIMEOUT	0/1
+/xhr/xmlhttprequest-timeout-worker-twice.html?load fires normally with same timeout set twice	TIMEOUT	0/1
+/xhr/xmlhttprequest-timeout-worker-twice.html?timeout fires normally with same timeout set twice	TIMEOUT	0/1
+/xhr/xmlhttprequest-unsent.htm	OK	0/1	passes

@@ -1,0 +1,644 @@
+# WPT baseline for webaudio/ (scripts/wpt/report.py update; format in its docstring).
+/webaudio/historical.html	OK	3/7	passes
+	PASS	webkitAudioContext interface should not exist
+	PASS	webkitAudioPannerNode interface should not exist
+	PASS	webkitOfflineAudioContext interface should not exist
+/webaudio/the-audio-api/processing-model/cycle-without-delay.html	OK	0/1	passes
+/webaudio/the-audio-api/processing-model/delay-time-clamping.html	OK	0/1	passes
+/webaudio/the-audio-api/processing-model/feedback-delay-time.html	OK	0/1	passes
+/webaudio/the-audio-api/the-analysernode-interface/ctor-analyser.html	OK	16/38	passes
+	PASS	  new AnalyserNode() threw TypeError: "window[name] is not a constructor".
+	PASS	  new AnalyserNode(1) threw TypeError: "window[name] is not a constructor".
+	PASS	  new AnalyserNode(context, 42) threw TypeError: "window[name] is not a constructor".
+	PASS	# AUDIT TASK RUNNER STARTED.
+	PASS	< [invalid constructor] All assertions passed. (total 3 assertions)
+	PASS	> [construct invalid options] 
+	PASS	> [constructor with options] 
+	PASS	> [default constructor] 
+	PASS	> [initialize] 
+	PASS	> [invalid constructor] 
+	PASS	> [setting min/max] 
+	PASS	> [test AudioNodeOptions] 
+	PASS	Audit report
+	PASS	Executing "initialize"
+	PASS	Executing "invalid constructor"
+	PASS	Executing "setting min/max"
+/webaudio/the-audio-api/the-analysernode-interface/realtimeanalyser-basic.html	OK	0/1	passes
+/webaudio/the-audio-api/the-analysernode-interface/realtimeanalyser-fft-scaling.html	OK	0/1	passes
+/webaudio/the-audio-api/the-analysernode-interface/realtimeanalyser-fft-sizing.html	OK	4/5
+	FAIL	Executing "FFT size test"
+/webaudio/the-audio-api/the-analysernode-interface/test-analyser-gain.html	OK	0/1	passes
+/webaudio/the-audio-api/the-analysernode-interface/test-analyser-minimum.html	TIMEOUT	0/1	passes
+/webaudio/the-audio-api/the-analysernode-interface/test-analyser-output.html	OK	0/2	passes
+/webaudio/the-audio-api/the-analysernode-interface/test-analyser-resume-after-suspended.html	OK	0/1	passes
+/webaudio/the-audio-api/the-analysernode-interface/test-analyser-scale.html	TIMEOUT	0/1	passes
+/webaudio/the-audio-api/the-analysernode-interface/test-analysernode.html	OK	0/2	passes
+/webaudio/the-audio-api/the-audiobuffer-interface/acquire-the-content.html	OK	0/3	passes
+/webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	TIMEOUT	0/1
+/webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-getChannelData.html	OK	5/7
+	FAIL	Executing "buffer-eq"
+	FAIL	Executing "buffer-not-eq"
+/webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-reuse.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audiobuffer-interface/ctor-audiobuffer.html	OK	12/34	passes
+	PASS	# AUDIT TASK RUNNER STARTED.
+	PASS	> [default constructor] 
+	PASS	> [initialize] 
+	PASS	> [invalid constructor] 
+	PASS	> [invalid option values] 
+	PASS	> [multiple contexts] 
+	PASS	> [required options] 
+	PASS	> [valid constructor] 
+	PASS	Audit report
+	PASS	Executing "initialize"
+	PASS	Executing "invalid constructor"
+	PASS	Executing "invalid option values"
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-basic.html	OK	4/5
+	FAIL	Executing "start/stop exceptions"
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-channels.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-duration-loop-playbackrate.html	OK	0/6	passes
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-duration-loop.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-ended.html	OK	4/5
+	FAIL	Executing "AudioBufferSourceNode calls its onended EventListener"
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-grain.html	OK	4/5
+	FAIL	Executing "Test setting the source buffer after starting the grain"
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-loop-continuous.html	OK	0/5	passes
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-loop-short-duration.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-multi-channels.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-null.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-one-sample-loop.html	OK	4/5
+	FAIL	Executing "one-sample-loop"
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-output-channel-count.html	OK	0/7	passes
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-playbackrate-dynamic-direction.html	OK	0/2	passes
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-playbackrate-negative.html	OK	0/15	passes
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-playbackrate-zero.html	TIMEOUT	0/1
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-reverse-long-buffer.html	OK	0/2	passes
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-start-null-buffer.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-start.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiosource-onended.html	OK	0/4	passes
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiosource-time-limits.html	OK	0/2	passes
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/buffer-resampling.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/ctor-audiobuffersource.html	OK	13/21
+	FAIL	# AUDIT TASK RUNNER FINISHED: 3 out of 5 tasks were failed.
+	FAIL	< [initialize] 1 out of 1 assertions were failed.
+	FAIL	Executing "constructor options"
+	FAIL	Executing "default constructor"
+	FAIL	Executing "nullable buffer"
+	FAIL	X context = new OfflineAudioContext(...) incorrectly threw ReferenceError: "OfflineAudioContext is not defined".
+	FAIL	X node0 = new AudioBufferSourceNode(context) incorrectly threw TypeError: "window[name] is not a constructor".
+	FAIL	X node1 = new AudioBufferSourceNode(c, {"buffer":null} incorrectly threw ReferenceError: "AudioBufferSourceNode is not defined".
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/looped-constant-buffer.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/note-grain-on-play.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/note-grain-on-timing.html	OK	4/5
+	FAIL	Executing "Test timing of noteGrainOn"
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/sample-accurate-scheduling.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/sub-sample-buffer-stitching.html	OK	0/2	passes
+/webaudio/the-audio-api/the-audiobuffersourcenode-interface/sub-sample-scheduling.html	OK	7/11
+	FAIL	Executing "sub-sample accurate start with playbackRate"
+	FAIL	Executing "sub-sample accurate start"
+	FAIL	Executing "sub-sample accurate stop"
+	FAIL	Executing "sub-sample-grain"
+/webaudio/the-audio-api/the-audiocontext-interface/audiocontext-closed-on-unload.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audiocontext-interface/audiocontext-detached-execution-context.html	OK	4/5
+	FAIL	Executing "decoding-on-detached-iframe"
+/webaudio/the-audio-api/the-audiocontext-interface/audiocontext-getoutputtimestamp-cross-realm.html	OK	4/5
+	FAIL	Executing "getoutputtimestamp-cross-realm"
+/webaudio/the-audio-api/the-audiocontext-interface/audiocontext-getoutputtimestamp.html	OK	4/5
+	FAIL	Executing "getoutputtimestamp-initial-values"
+/webaudio/the-audio-api/the-audiocontext-interface/audiocontext-not-fully-active.html	TIMEOUT	0/10	passes
+/webaudio/the-audio-api/the-audiocontext-interface/audiocontext-playbackstats.html	OK	0/4	passes
+/webaudio/the-audio-api/the-audiocontext-interface/audiocontext-rendersizehint.html	OK	0/19	passes
+/webaudio/the-audio-api/the-audiocontext-interface/audiocontext-state-change-after-close.http.window.html	OK	0/3	passes
+/webaudio/the-audio-api/the-audiocontext-interface/audiocontext-suspend-resume-close.html	OK	0/6	passes
+/webaudio/the-audio-api/the-audiocontext-interface/audiocontext-suspend-resume.html	OK	0/4	passes
+/webaudio/the-audio-api/the-audiocontext-interface/audiocontextoptions.html	OK	5/16	passes
+	PASS	# AUDIT TASK RUNNER STARTED.
+	PASS	> [test-audiocontextoptions-latencyHint-basic] Test creating contexts with basic latencyHint types.
+	PASS	> [test-audiocontextoptions-latencyHint-double] Test creating contexts with explicit latencyHint values.
+	PASS	> [test-audiocontextoptions-sampleRate] Test creating contexts with non-default sampleRate values.
+	PASS	Audit report
+/webaudio/the-audio-api/the-audiocontext-interface/callback-detached-buffer.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audiocontext-interface/promise-methods-after-discard.html	ERROR	0/1
+/webaudio/the-audio-api/the-audiocontext-interface/suspend-after-construct.html	OK	2/5	passes
+	PASS	State change counting
+	PASS	Stop waiting
+/webaudio/the-audio-api/the-audiocontext-interface/suspend-with-navigation.html	TIMEOUT	0/1	passes
+/webaudio/the-audio-api/the-audionode-interface/audionode-channel-rules.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-audionode-interface/audionode-connect-method-chaining.html	OK	0/4	passes
+/webaudio/the-audio-api/the-audionode-interface/audionode-connect-order.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audionode-interface/audionode-connect-return-value.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audionode-interface/audionode-disconnect-audioparam.html	OK	6/9
+	FAIL	Executing "disconnect(AudioParam)"
+	FAIL	Executing "disconnect(AudioParam, output)"
+	FAIL	Executing "exceptions"
+/webaudio/the-audio-api/the-audionode-interface/audionode-disconnect.html	OK	10/17
+	FAIL	Executing "disabled-outputs"
+	FAIL	Executing "disconnect()"
+	FAIL	Executing "disconnect(AudioNode)"
+	FAIL	Executing "disconnect(AudioNode, output)"
+	FAIL	Executing "disconnect(AudioNode, output, input)"
+	FAIL	Executing "disconnect(output)"
+	FAIL	Executing "exceptions"
+/webaudio/the-audio-api/the-audionode-interface/audionode-iframe.window.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audionode-interface/audionode.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audionode-interface/channel-mode-interp-basic.html	OK	5/7
+	FAIL	Executing "interp"
+	FAIL	Executing "mode"
+/webaudio/the-audio-api/the-audionode-interface/different-contexts.html	OK	0/5	passes
+/webaudio/the-audio-api/the-audioparam-interface/adding-events.html	OK	0/2	passes
+/webaudio/the-audio-api/the-audioparam-interface/audioparam-cancel-and-hold.html	OK	20/37
+	FAIL	Executing "cancel future setTarget"
+	FAIL	Executing "cancel future setValueCurve"
+	FAIL	Executing "cancel setTarget now"
+	FAIL	Executing "cancel setValueCurve now"
+	FAIL	Executing "cancelTime"
+	FAIL	Executing "exponential"
+	FAIL	Executing "initial setTarget"
+	FAIL	Executing "linear"
+	FAIL	Executing "linear, cancel, linear, cancel, linear"
+	FAIL	Executing "post cancel: Exponential"
+	FAIL	Executing "post cancel: Linear"
+	FAIL	Executing "post cancel: ValueCurve"
+	FAIL	Executing "post cancel: setTarget"
+	FAIL	Executing "post cancel: setValue"
+	FAIL	Executing "setTarget"
+	FAIL	Executing "setValueCurve after end"
+	FAIL	Executing "setValueCurve"
+/webaudio/the-audio-api/the-audioparam-interface/audioparam-close.html	OK	0/2	passes
+/webaudio/the-audio-api/the-audioparam-interface/audioparam-connect-audioratesignal.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audioparam-interface/audioparam-default-value.window.html	OK	0/3	passes
+/webaudio/the-audio-api/the-audioparam-interface/audioparam-exceptional-values.html	OK	9/17
+	FAIL	# AUDIT TASK RUNNER FINISHED: 1 out of 6 tasks were failed.
+	FAIL	< [initialize] 1 out of 1 assertions were failed.
+	FAIL	Executing "special cases 1"
+	FAIL	Executing "special cases 2"
+	FAIL	Executing "test setValueCurve"
+	FAIL	Executing "test time"
+	FAIL	Executing "test value"
+	FAIL	X Creating context for testing incorrectly threw ReferenceError: "OfflineAudioContext is not defined".
+/webaudio/the-audio-api/the-audioparam-interface/audioparam-exponentialRampToValueAtTime.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-audioparam-interface/audioparam-large-endtime.html	OK	5/7
+	FAIL	Executing "exponentialRamp"
+	FAIL	Executing "linearRamp"
+/webaudio/the-audio-api/the-audioparam-interface/audioparam-linearRampToValueAtTime.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-audioparam-interface/audioparam-method-chaining.html	OK	0/3	passes
+/webaudio/the-audio-api/the-audioparam-interface/audioparam-nominal-range.html	OK	31/58
+	FAIL	# AUDIT TASK RUNNER FINISHED: 2 out of 24 tasks were failed.
+	FAIL	< [automation] 1 out of 1 assertions were failed.
+	FAIL	< [initialize] 2 out of 2 assertions were failed.
+	FAIL	Executing "AudioListener"
+	FAIL	Executing "Offline createAnalyser"
+	FAIL	Executing "Offline createBiquadFilter"
+	FAIL	Executing "Offline createBuffer"
+	FAIL	Executing "Offline createBufferSource"
+	FAIL	Executing "Offline createChannelMerger"
+	FAIL	Executing "Offline createChannelSplitter"
+	FAIL	Executing "Offline createConstantSource"
+	FAIL	Executing "Offline createConvolver"
+	FAIL	Executing "Offline createDelay"
+	FAIL	Executing "Offline createDynamicsCompressor"
+	FAIL	Executing "Offline createGain"
+	FAIL	Executing "Offline createIIRFilter"
+	FAIL	Executing "Offline createOscillator"
+	FAIL	Executing "Offline createPanner"
+	FAIL	Executing "Offline createPeriodicWave"
+	FAIL	Executing "Offline createScriptProcessor"
+	FAIL	Executing "Offline createStereoPanner"
+	FAIL	Executing "Offline createWaveShaper"
+	FAIL	Executing "Online createMediaElementSource"
+	FAIL	Executing "Online createMediaStreamDestination"
+	FAIL	X Create offline context for tests incorrectly threw ReferenceError: "OfflineAudioContext is not defined".
+	FAIL	X Create online context for tests incorrectly threw ReferenceError: "AudioContext is not defined".
+	FAIL	X Test automations (check console logs) incorrectly threw TypeError: "can't access property "createDelay", offlineContext is undefined".
+/webaudio/the-audio-api/the-audioparam-interface/audioparam-setTargetAtTime.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-audioparam-interface/audioparam-setValueAtTime.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-audioparam-interface/audioparam-setValueCurve-exceptions.html	OK	10/17
+	FAIL	Executing "automations"
+	FAIL	Executing "catch-exception"
+	FAIL	Executing "curve lengths"
+	FAIL	Executing "curve overlap"
+	FAIL	Executing "setValueCurve"
+	FAIL	Executing "start-end"
+	FAIL	Executing "value setter"
+/webaudio/the-audio-api/the-audioparam-interface/audioparam-setValueCurveAtTime.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audioparam-interface/audioparam-summingjunction.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audioparam-interface/audioparam-zero-duration-ramp.html	OK	0/8	passes
+/webaudio/the-audio-api/the-audioparam-interface/automation-rate.html	OK	0/10	passes
+/webaudio/the-audio-api/the-audioparam-interface/cancel-scheduled-values.html	OK	0/2	passes
+/webaudio/the-audio-api/the-audioparam-interface/event-insertion.html	OK	9/15
+	FAIL	Executing "Expo + Linear"
+	FAIL	Executing "Insert same event at same time"
+	FAIL	Executing "Linear + Expo"
+	FAIL	Executing "Linear + SetTarget"
+	FAIL	Executing "Multiple exponential ramps at the same time"
+	FAIL	Executing "Multiple linear ramps at the same time"
+/webaudio/the-audio-api/the-audioparam-interface/exponentialRamp-special-cases.html	OK	0/2	passes
+/webaudio/the-audio-api/the-audioparam-interface/k-rate-audiobuffersource-connections.html	OK	0/2	passes
+/webaudio/the-audio-api/the-audioparam-interface/k-rate-biquad-connection.html	OK	8/13
+	FAIL	Executing "All k-rate inputs"
+	FAIL	Executing "Detune AudioParam"
+	FAIL	Executing "Frequency AudioParam"
+	FAIL	Executing "Gain AudioParam"
+	FAIL	Executing "Q AudioParam"
+/webaudio/the-audio-api/the-audioparam-interface/k-rate-biquad.html	OK	0/5	passes
+/webaudio/the-audio-api/the-audioparam-interface/k-rate-connections.html	OK	0/2	passes
+/webaudio/the-audio-api/the-audioparam-interface/k-rate-constant-source.html	OK	6/9
+	FAIL	Executing "ConstantSource k-rate offset"
+	FAIL	Executing "ConstantSource.offset"
+	FAIL	Executing "ConstantSourceNode.offset k-rate automation"
+/webaudio/the-audio-api/the-audioparam-interface/k-rate-delay-connections.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audioparam-interface/k-rate-delay.html	OK	4/5
+	FAIL	Executing "Test k-rate DelayNode"
+/webaudio/the-audio-api/the-audioparam-interface/k-rate-dynamics-compressor-connections.html	OK	0/5	passes
+/webaudio/the-audio-api/the-audioparam-interface/k-rate-gain.html	OK	4/5
+	FAIL	Executing "Test k-rate GainNode"
+/webaudio/the-audio-api/the-audioparam-interface/k-rate-oscillator-connections.html	OK	8/13
+	FAIL	Executing "Test 1"
+	FAIL	Executing "Test 2"
+	FAIL	Executing "Test 3"
+	FAIL	Executing "Test 4"
+	FAIL	Executing "Test 5"
+/webaudio/the-audio-api/the-audioparam-interface/k-rate-oscillator.html	OK	0/2	passes
+/webaudio/the-audio-api/the-audioparam-interface/k-rate-panner-connections.html	OK	9/15
+	FAIL	Executing "Listener x"
+	FAIL	Executing "Listener y"
+	FAIL	Executing "Listener z"
+	FAIL	Executing "Panner x"
+	FAIL	Executing "Panner y"
+	FAIL	Executing "Panner z"
+/webaudio/the-audio-api/the-audioparam-interface/k-rate-panner.html	OK	0/14	passes
+/webaudio/the-audio-api/the-audioparam-interface/k-rate-stereo-panner.html	OK	4/5
+	FAIL	Executing "Test k-rate StereoPannerNode"
+/webaudio/the-audio-api/the-audioparam-interface/moderate-exponentialRamp.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audioparam-interface/nan-param.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audioparam-interface/retrospective-exponentialRampToValueAtTime.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-audioparam-interface/retrospective-linearRampToValueAtTime.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-audioparam-interface/retrospective-setTargetAtTime.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audioparam-interface/retrospective-setValueAtTime.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audioparam-interface/retrospective-setValueCurveAtTime.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-audioparam-interface/set-target-conv.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audioparam-interface/setTargetAtTime-after-event-within-block.html	OK	0/2	passes
+/webaudio/the-audio-api/the-audioparam-interface/setValueAtTime-within-block.html	OK	0/1	passes
+/webaudio/the-audio-api/the-biquadfilternode-interface/biquad-allpass.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-biquadfilternode-interface/biquad-automation.html	OK	9/15
+	FAIL	Executing "automate-all"
+	FAIL	Executing "automate-detune"
+	FAIL	Executing "automate-freq"
+	FAIL	Executing "automate-gain"
+	FAIL	Executing "automate-q"
+	FAIL	Executing "modulation"
+/webaudio/the-audio-api/the-biquadfilternode-interface/biquad-bandpass.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-biquadfilternode-interface/biquad-basic.html	TIMEOUT	0/1
+/webaudio/the-audio-api/the-biquadfilternode-interface/biquad-getFrequencyResponse.html	OK	12/21
+	FAIL	Executing "allpass"
+	FAIL	Executing "bandpass"
+	FAIL	Executing "getFrequencyResponse"
+	FAIL	Executing "highpass"
+	FAIL	Executing "highshelf"
+	FAIL	Executing "lowpass"
+	FAIL	Executing "lowshelf"
+	FAIL	Executing "notch"
+	FAIL	Executing "peaking"
+/webaudio/the-audio-api/the-biquadfilternode-interface/biquad-highpass.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-biquadfilternode-interface/biquad-highshelf.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-biquadfilternode-interface/biquad-lowpass.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-biquadfilternode-interface/biquad-lowshelf.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-biquadfilternode-interface/biquad-notch.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-biquadfilternode-interface/biquad-peaking.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-biquadfilternode-interface/biquad-tail.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-biquadfilternode-interface/biquadfilternode-basic.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-biquadfilternode-interface/ctor-biquadfilter.html	OK	1/5	passes
+	PASS	invalid constructor
+/webaudio/the-audio-api/the-biquadfilternode-interface/no-dezippering.html	OK	9/15
+	FAIL	Executing "Test 0"
+	FAIL	Executing "Test 1"
+	FAIL	Executing "Test 2"
+	FAIL	Executing "Test 3"
+	FAIL	Executing "Test 4"
+	FAIL	Executing "Test 5"
+/webaudio/the-audio-api/the-channelmergernode-interface/audiochannelmerger-basic.html	OK	5/7
+	FAIL	Executing "exceptions-channels"
+	FAIL	Executing "exceptions-properties"
+/webaudio/the-audio-api/the-channelmergernode-interface/audiochannelmerger-disconnect.html	OK	0/1	passes
+/webaudio/the-audio-api/the-channelmergernode-interface/audiochannelmerger-input-non-default.html	OK	0/3	passes
+/webaudio/the-audio-api/the-channelmergernode-interface/audiochannelmerger-input.html	OK	0/4	passes
+/webaudio/the-audio-api/the-channelmergernode-interface/ctor-channelmerger.html	OK	1/5	passes
+	PASS	Invalid constructor behavior for ChannelMergerNode
+/webaudio/the-audio-api/the-channelsplitternode-interface/audiochannelsplitter.html	OK	0/2	passes
+/webaudio/the-audio-api/the-channelsplitternode-interface/ctor-channelsplitter.html	OK	1/5	passes
+	PASS	invalid constructor
+/webaudio/the-audio-api/the-constantsourcenode-interface/constant-source-basic.html	TIMEOUT	0/1
+/webaudio/the-audio-api/the-constantsourcenode-interface/constant-source-onended-not-connected.html	OK	0/4	passes
+/webaudio/the-audio-api/the-constantsourcenode-interface/constant-source-onended.html	TIMEOUT	0/1
+/webaudio/the-audio-api/the-constantsourcenode-interface/constant-source-output.html	OK	9/15
+	FAIL	Executing "basic automation"
+	FAIL	Executing "connected audioparam"
+	FAIL	Executing "constant source"
+	FAIL	Executing "start/stop"
+	FAIL	Executing "stop before start"
+	FAIL	Executing "stop equal to start"
+/webaudio/the-audio-api/the-constantsourcenode-interface/ctor-constantsource.html	OK	11/16
+	FAIL	# AUDIT TASK RUNNER FINISHED: 2 out of 3 tasks were failed.
+	FAIL	< [initialize] 1 out of 1 assertions were failed.
+	FAIL	Executing "default constructor"
+	FAIL	X context = new OfflineAudioContext(...) incorrectly threw ReferenceError: "OfflineAudioContext is not defined".
+	FAIL	X node0 = new ConstantSourceNode(context) incorrectly threw TypeError: "window[name] is not a constructor".
+/webaudio/the-audio-api/the-constantsourcenode-interface/test-constantsourcenode.html	OK	0/6	passes
+/webaudio/the-audio-api/the-convolvernode-interface/convolution-mono-mono.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-convolvernode-interface/convolver-cascade.html	OK	4/5
+	FAIL	Executing "cascade-mono"
+/webaudio/the-audio-api/the-convolvernode-interface/convolver-channels.html	OK	4/5
+	FAIL	Executing "channel-count-test"
+/webaudio/the-audio-api/the-convolvernode-interface/convolver-response-1-chan.html	OK	14/27
+	FAIL	# AUDIT TASK RUNNER FINISHED: 1 out of 11 tasks were failed.
+	FAIL	< [initialize] 1 out of 1 assertions were failed.
+	FAIL	Executing "1-channel input"
+	FAIL	Executing "2-channel input"
+	FAIL	Executing "3-channel input"
+	FAIL	Executing "3-channel input, explicit"
+	FAIL	Executing "4-channel input"
+	FAIL	Executing "4-channel input, explicit"
+	FAIL	Executing "5.1-channel input"
+	FAIL	Executing "5.1-channel input, explicit"
+	FAIL	Executing "mono-upmix-clamped-max"
+	FAIL	Executing "mono-upmix-explicit"
+	FAIL	X new AudioBuffer({numberOfChannels: 1, length: 2, sampleRate: 8192}) incorrectly threw ReferenceError: "AudioBuffer is not defined".
+/webaudio/the-audio-api/the-convolvernode-interface/convolver-response-2-chan.html	OK	13/25
+	FAIL	# AUDIT TASK RUNNER FINISHED: 1 out of 10 tasks were failed.
+	FAIL	< [initialize] 1 out of 1 assertions were failed.
+	FAIL	Executing "1-channel input"
+	FAIL	Executing "2-channel input"
+	FAIL	Executing "2-channel input, explicit mode"
+	FAIL	Executing "3-channel input explicit mode"
+	FAIL	Executing "3-channel input"
+	FAIL	Executing "4-channel input explicit mode"
+	FAIL	Executing "4-channel input"
+	FAIL	Executing "5.1-channel input explicit mode"
+	FAIL	Executing "5.1-channel input"
+	FAIL	X new AudioBuffer({numberOfChannels: 2, length: 4, sampleRate: 8192}) incorrectly threw ReferenceError: "AudioBuffer is not defined".
+/webaudio/the-audio-api/the-convolvernode-interface/convolver-response-4-chan.html	OK	13/25
+	FAIL	# AUDIT TASK RUNNER FINISHED: 1 out of 10 tasks were failed.
+	FAIL	< [initialize] 1 out of 1 assertions were failed.
+	FAIL	Executing "1-channel input"
+	FAIL	Executing "2-channel input"
+	FAIL	Executing "3-channel input"
+	FAIL	Executing "4-channel input"
+	FAIL	Executing "5.1-channel input"
+	FAIL	Executing "count 1, 2-channel in"
+	FAIL	Executing "count 1, 4-channel in"
+	FAIL	Executing "count 1, 5.1-channel in"
+	FAIL	Executing "delayed buffer set"
+	FAIL	X new AudioBuffer({numberOfChannels: 2, length: 4, sampleRate: 8192}) incorrectly threw ReferenceError: "AudioBuffer is not defined".
+/webaudio/the-audio-api/the-convolvernode-interface/convolver-setBuffer-already-has-value.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-convolvernode-interface/convolver-setBuffer-null.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-convolvernode-interface/convolver-upmixing-1-channel-response.html	OK	0/3	passes
+/webaudio/the-audio-api/the-convolvernode-interface/ctor-convolver.html	TIMEOUT	0/1
+/webaudio/the-audio-api/the-convolvernode-interface/realtime-conv.html	OK	0/1	passes
+/webaudio/the-audio-api/the-convolvernode-interface/transferred-buffer-output.html	TIMEOUT	0/1
+/webaudio/the-audio-api/the-delaynode-interface/ctor-delay.html	OK	13/22
+	FAIL	# AUDIT TASK RUNNER FINISHED: 4 out of 5 tasks were failed.
+	FAIL	< [initialize] 1 out of 1 assertions were failed.
+	FAIL	Executing "constructor options"
+	FAIL	Executing "default constructor"
+	FAIL	Executing "test AudioNodeOptions"
+	FAIL	X context = new OfflineAudioContext(...) incorrectly threw ReferenceError: "OfflineAudioContext is not defined".
+	FAIL	X new DelayNode(c, {channelCount: 17}) incorrectly threw TypeError: "window[nodeName] is not a constructor".
+	FAIL	X node0 = new DelayNode(context) incorrectly threw TypeError: "window[name] is not a constructor".
+	FAIL	X node1 = new DelayNode(c, {"delayTime":0.5,"maxDelayTime":1.5}) incorrectly threw ReferenceError: "DelayNode is not defined".
+/webaudio/the-audio-api/the-delaynode-interface/delay-test.html	OK	4/5
+	FAIL	Executing "test0"
+/webaudio/the-audio-api/the-delaynode-interface/delaynode-channel-count-1.html	OK	0/1	passes
+/webaudio/the-audio-api/the-delaynode-interface/delaynode-max-default-delay.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-delaynode-interface/delaynode-max-nondefault-delay.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-delaynode-interface/delaynode-maxdelay.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-delaynode-interface/delaynode-maxdelaylimit.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-delaynode-interface/delaynode-scheduling.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-delaynode-interface/delaynode.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-delaynode-interface/maxdelay-rounding.html	OK	0/1	passes
+/webaudio/the-audio-api/the-delaynode-interface/no-dezippering.html	OK	6/9
+	FAIL	Executing "test0"
+	FAIL	Executing "test1"
+	FAIL	Executing "test2"
+/webaudio/the-audio-api/the-destinationnode-interface/destination.html	OK	0/1	passes
+/webaudio/the-audio-api/the-dynamicscompressornode-interface/ctor-dynamicscompressor.html	ERROR	0/1
+/webaudio/the-audio-api/the-dynamicscompressornode-interface/dynamicscompressor-basic.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-gainnode-interface/ctor-gain.html	TIMEOUT	0/1
+/webaudio/the-audio-api/the-gainnode-interface/gain-basic.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-gainnode-interface/gain.html	OK	0/1	passes
+/webaudio/the-audio-api/the-gainnode-interface/no-dezippering.html	OK	0/3	passes
+/webaudio/the-audio-api/the-iirfilternode-interface/ctor-iirfilter.html	OK	1/6	passes
+	PASS	Invalid IIRFilterNode constructor should throw
+/webaudio/the-audio-api/the-iirfilternode-interface/iirfilter-basic.html	OK	15/30
+	FAIL	# AUDIT TASK RUNNER FINISHED: 2 out of 5 tasks were failed.
+	FAIL	< [exceptions-createIIRFilter] 8 out of 14 assertions were failed.
+	FAIL	< [initialize] 1 out of 1 assertions were failed.
+	FAIL	Executing "exceptions-getFrequencyData"
+	FAIL	Executing "existence"
+	FAIL	Executing "parameters"
+	FAIL	X Initialize context for testing incorrectly threw ReferenceError: "OfflineAudioContext is not defined".
+	FAIL	X createIIRFilter([1], []) threw "TypeError" instead of NotSupportedError.
+	FAIL	X createIIRFilter([1], new Float32Array(2)) threw "TypeError" instead of InvalidStateError.
+	FAIL	X createIIRFilter([1], new Float32Array(21)) threw "TypeError" instead of NotSupportedError.
+	FAIL	X createIIRFilter([], [1]) threw "TypeError" instead of NotSupportedError.
+	FAIL	X createIIRFilter([], []) threw "TypeError" instead of NotSupportedError.
+	FAIL	X createIIRFilter(new Float32Array(10), [1]) threw "TypeError" instead of InvalidStateError.
+	FAIL	X createIIRFilter(new Float32Array(20), new Float32Array(20)) incorrectly threw TypeError: "can't access property "createIIRFilter", context is undefined".
+	FAIL	X createIIRFilter(new Float32Array(21), [1]) threw "TypeError" instead of NotSupportedError.
+/webaudio/the-audio-api/the-iirfilternode-interface/iirfilter-getFrequencyResponse.html	OK	0/3	passes
+/webaudio/the-audio-api/the-iirfilternode-interface/iirfilter-normalization-precision.html	OK	0/1	passes
+/webaudio/the-audio-api/the-iirfilternode-interface/iirfilter.html	OK	16/29
+	FAIL	Executing "0: lowpass"
+	FAIL	Executing "1: highpass"
+	FAIL	Executing "2: bandpass"
+	FAIL	Executing "3: notch"
+	FAIL	Executing "4: allpass"
+	FAIL	Executing "4th-order-iir"
+	FAIL	Executing "5: lowshelf"
+	FAIL	Executing "6: highshelf"
+	FAIL	Executing "7: peaking"
+	FAIL	Executing "coefficient-normalization"
+	FAIL	Executing "multi-channel"
+	FAIL	Executing "one-pole"
+	FAIL	Executing "one-zero"
+/webaudio/the-audio-api/the-iirfilternode-interface/test-iirfilternode.html	OK	0/2	passes
+/webaudio/the-audio-api/the-mediaelementaudiosourcenode-interface/mediaElementAudioSourceToScriptProcessorTest.html	OK	0/1	passes
+/webaudio/the-audio-api/the-mediastreamaudiodestinationnode-interface/closed-audiocontext-construction.html	OK	0/1	passes
+/webaudio/the-audio-api/the-mediastreamaudiodestinationnode-interface/ctor-mediastreamaudiodestination.html	OK	0/4	passes
+/webaudio/the-audio-api/the-mediastreamaudiosourcenode-interface/mediastreamaudiosourcenode-ctor.html	TIMEOUT	0/1
+/webaudio/the-audio-api/the-mediastreamaudiosourcenode-interface/mediastreamaudiosourcenode-routing.html	OK	0/1	passes
+/webaudio/the-audio-api/the-offlineaudiocontext-interface/ctor-offlineaudiocontext.html	OK	7/23	passes
+	PASS	# AUDIT TASK RUNNER STARTED.
+	PASS	> [basic] Old-style constructor
+	PASS	> [options-1] Required options
+	PASS	> [options-2] Invalid options
+	PASS	> [options-3] Valid options
+	PASS	Audit report
+	PASS	Executing "options-2"
+/webaudio/the-audio-api/the-offlineaudiocontext-interface/current-time-block-size.html	OK	0/1	passes
+/webaudio/the-audio-api/the-offlineaudiocontext-interface/decodeAudioData-oversized-resample.html	OK	0/1	passes
+/webaudio/the-audio-api/the-offlineaudiocontext-interface/offlineaudiocontext-close.html	OK	0/5	passes
+/webaudio/the-audio-api/the-offlineaudiocontext-interface/offlineaudiocontext-closed-on-unload.html	OK	0/1	passes
+/webaudio/the-audio-api/the-offlineaudiocontext-interface/offlineaudiocontext-detached-execution-context.html	OK	4/5
+	FAIL	Executing "decoding-on-detached-iframe"
+/webaudio/the-audio-api/the-offlineaudiocontext-interface/offlineaudiocontext-incremental-rendering-data-integrity.html	OK	0/1	passes
+/webaudio/the-audio-api/the-offlineaudiocontext-interface/offlineaudiocontext-incremental-rendering.html	OK	0/8	passes
+/webaudio/the-audio-api/the-offlineaudiocontext-interface/offlineaudiocontext-rendersizehint.html	OK	0/17	passes
+/webaudio/the-audio-api/the-offlineaudiocontext-interface/startrendering-after-discard.html	ERROR	0/1
+/webaudio/the-audio-api/the-oscillatornode-interface/ctor-oscillator.html	OK	13/22
+	FAIL	# AUDIT TASK RUNNER FINISHED: 4 out of 5 tasks were failed.
+	FAIL	< [initialize] 1 out of 1 assertions were failed.
+	FAIL	Executing "constructor options"
+	FAIL	Executing "default constructor"
+	FAIL	Executing "test AudioNodeOptions"
+	FAIL	X context = new OfflineAudioContext(...) incorrectly threw ReferenceError: "OfflineAudioContext is not defined".
+	FAIL	X new OscillatorNode(c, {channelCount: 17}) incorrectly threw TypeError: "window[nodeName] is not a constructor".
+	FAIL	X node0 = new OscillatorNode(context) incorrectly threw TypeError: "window[name] is not a constructor".
+	FAIL	X node1 = new OscillatorNode(c, {"type":"sawtooth","detune":7,"frequency":918}) incorrectly threw ReferenceError: "OscillatorNode is not defined".
+/webaudio/the-audio-api/the-oscillatornode-interface/detune-limiting.html	OK	0/2	passes
+/webaudio/the-audio-api/the-oscillatornode-interface/detune-overflow.html	OK	4/5
+	FAIL	Executing "detune overflow"
+/webaudio/the-audio-api/the-oscillatornode-interface/osc-basic-waveform.html	OK	9/15
+	FAIL	Executing "Test 0"
+	FAIL	Executing "Test 1"
+	FAIL	Executing "Test 2"
+	FAIL	Executing "Test 3"
+	FAIL	Executing "Test 4"
+	FAIL	Executing "Test 5"
+/webaudio/the-audio-api/the-oscillatornode-interface/oscillator-onended-not-connected.html	OK	0/4	passes
+/webaudio/the-audio-api/the-oscillatornode-interface/sub-sample-start.html	OK	4/5
+	FAIL	Executing "a-rate oscillator honors sub-sample start offset"
+/webaudio/the-audio-api/the-pannernode-interface/automation-changes.html	OK	0/3	passes
+/webaudio/the-audio-api/the-pannernode-interface/ctor-panner.html	OK	13/22
+	FAIL	# AUDIT TASK RUNNER FINISHED: 4 out of 5 tasks were failed.
+	FAIL	< [initialize] 1 out of 1 assertions were failed.
+	FAIL	Executing "constructor with options"
+	FAIL	Executing "default constructor"
+	FAIL	Executing "test AudioNodeOptions"
+	FAIL	X context = new OfflineAudioContext(...) incorrectly threw ReferenceError: "OfflineAudioContext is not defined".
+	FAIL	X node = new PannerNode(c, {"panningModel":"HRTF","positionX":1.4142135623730951,"positionY":2.8284271247461903,"positionZ":4.242640687119286,"orientationX":-1.4142135623730951,"orientationY":-2.8284271247461903,"orientationZ":-4.242640687119286,"distanceModel":"linear","refDistance":3.141592653589793,"maxDistance":6.283185307179586,"rolloffFactor":9.42477796076938,"coneInnerAngle":12.566370614359172,"coneOuterAngle":15.707963267948966,"coneOuterGain":0.3141592653589793}) incorrectly threw ReferenceError: "PannerNode is not defined".
+	FAIL	X node0 = new PannerNode(context) incorrectly threw TypeError: "window[name] is not a constructor".
+	FAIL	X node1 = new PannerNode(c, {"channelCount":1}) incorrectly threw ReferenceError: "PannerNode is not defined".
+/webaudio/the-audio-api/the-pannernode-interface/distance-exponential.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-pannernode-interface/distance-inverse.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-pannernode-interface/distance-linear.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-pannernode-interface/offline-hrtf-active-immediately.html	OK	0/1	passes
+/webaudio/the-audio-api/the-pannernode-interface/panner-automation-basic.html	OK	19/35
+	FAIL	Executing "Mono listener.positionX"
+	FAIL	Executing "Mono listener.positionY"
+	FAIL	Executing "Mono listener.positionZ"
+	FAIL	Executing "Mono panner.positionX"
+	FAIL	Executing "Mono panner.positionY"
+	FAIL	Executing "Mono panner.positionZ"
+	FAIL	Executing "Stereo listener.positionX"
+	FAIL	Executing "Stereo listener.positionY"
+	FAIL	Executing "Stereo listener.positionZ"
+	FAIL	Executing "Stereo panner.positionX"
+	FAIL	Executing "Stereo panner.positionY"
+	FAIL	Executing "Stereo panner.positionZ"
+	FAIL	Executing "forward setter"
+	FAIL	Executing "orientation setter"
+	FAIL	Executing "setPosition"
+	FAIL	Executing "up setter"
+/webaudio/the-audio-api/the-pannernode-interface/panner-automation-equalpower-stereo.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-pannernode-interface/panner-automation-position.html	OK	11/19
+	FAIL	Executing "0: 1-channel inverse rolloff: 1"
+	FAIL	Executing "0: 2-channel inverse rolloff: 1"
+	FAIL	Executing "1: 1-channel inverse rolloff: 1"
+	FAIL	Executing "1: 2-channel inverse rolloff: 1"
+	FAIL	Executing "2: 1-channel exponential rolloff: 1.5"
+	FAIL	Executing "2: 2-channel exponential rolloff: 1.5"
+	FAIL	Executing "3: 1-channel linear rolloff: 1"
+	FAIL	Executing "3: 2-channel linear rolloff: 1"
+/webaudio/the-audio-api/the-pannernode-interface/panner-azimuth.html	OK	4/5
+	FAIL	Executing "Azimuth calculation"
+/webaudio/the-audio-api/the-pannernode-interface/panner-distance-clamping.html	OK	7/11
+	FAIL	Executing "max-distance"
+	FAIL	Executing "max-distance-error"
+	FAIL	Executing "min-distance"
+	FAIL	Executing "ref-distance-error"
+/webaudio/the-audio-api/the-pannernode-interface/panner-equalpower-stereo.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-pannernode-interface/panner-equalpower.html	OK	0/3	passes
+/webaudio/the-audio-api/the-pannernode-interface/panner-hrtf-negative-elevation.html	OK	4/5
+	FAIL	Executing "negative-elevation"
+/webaudio/the-audio-api/the-pannernode-interface/panner-non-finite-distance-params.html	OK	0/2	passes
+/webaudio/the-audio-api/the-pannernode-interface/panner-orientation-cone-gain-changes.html	OK	0/2	passes
+/webaudio/the-audio-api/the-pannernode-interface/panner-rolloff-clamping.html	OK	0/1	passes
+/webaudio/the-audio-api/the-pannernode-interface/pannernode-basic.window.html	OK	0/1	passes
+/webaudio/the-audio-api/the-pannernode-interface/pannernode-setposition-throws.html	ERROR	0/1
+/webaudio/the-audio-api/the-pannernode-interface/test-pannernode-automation.html	OK	0/1	passes
+/webaudio/the-audio-api/the-periodicwave-interface/createPeriodicWaveInfiniteValuesThrows.html	ERROR	0/1
+/webaudio/the-audio-api/the-periodicwave-interface/periodicWave.html	TIMEOUT	0/1
+/webaudio/the-audio-api/the-scriptprocessornode-interface/simple-input-output.html	OK	0/1	passes
+/webaudio/the-audio-api/the-stereopanner-interface/ctor-stereopanner.html	OK	13/22
+	FAIL	# AUDIT TASK RUNNER FINISHED: 4 out of 5 tasks were failed.
+	FAIL	< [initialize] 1 out of 1 assertions were failed.
+	FAIL	Executing "constructor with options"
+	FAIL	Executing "default constructor"
+	FAIL	Executing "test AudioNodeOptions"
+	FAIL	X context = new OfflineAudioContext(...) incorrectly threw ReferenceError: "OfflineAudioContext is not defined".
+	FAIL	X new StereoPannerNode(c, {"channelCount":1}) incorrectly threw ReferenceError: "StereoPannerNode is not defined".
+	FAIL	X node0 = new StereoPannerNode(context) incorrectly threw TypeError: "window[name] is not a constructor".
+	FAIL	X node1 = new StereoPannerNode(, {"pan":0.75}) incorrectly threw ReferenceError: "StereoPannerNode is not defined".
+/webaudio/the-audio-api/the-stereopanner-interface/no-dezippering.html	OK	8/13
+	FAIL	Executing "test mono input automation"
+	FAIL	Executing "test mono input setValue"
+	FAIL	Executing "test mono input"
+	FAIL	Executing "test stereo input setValue"
+	FAIL	Executing "test stereo input"
+/webaudio/the-audio-api/the-stereopanner-interface/stereopannernode-basic.html	OK	4/5
+	FAIL	Executing "test"
+/webaudio/the-audio-api/the-stereopanner-interface/stereopannernode-panning.html	OK	5/7
+	FAIL	Executing "mono-test"
+	FAIL	Executing "stereo-test"
+/webaudio/the-audio-api/the-waveshapernode-interface/ctor-waveshaper.html	OK	13/22
+	FAIL	# AUDIT TASK RUNNER FINISHED: 4 out of 5 tasks were failed.
+	FAIL	< [initialize] 1 out of 1 assertions were failed.
+	FAIL	Executing "test AudioNodeOptions"
+	FAIL	Executing "valid default construction"
+	FAIL	Executing "valid non-default"
+	FAIL	X context = new OfflineAudioContext(...) incorrectly threw ReferenceError: "OfflineAudioContext is not defined".
+	FAIL	X new WaveShaperNode(c, {channelCount: 17}) incorrectly threw TypeError: "window[nodeName] is not a constructor".
+	FAIL	X node0 = new WaveShaperNode(context) incorrectly threw TypeError: "window[name] is not a constructor".
+	FAIL	X node1 = new WaveShaperNode(, {"curve":{"0":1,"1":2,"2":3},"oversample":"4x"}) incorrectly threw ReferenceError: "WaveShaperNode is not defined".
+/webaudio/the-audio-api/the-waveshapernode-interface/curve-tests.html	OK	0/7	passes
+/webaudio/the-audio-api/the-waveshapernode-interface/silent-inputs.html	OK	0/3	passes
+/webaudio/the-audio-api/the-waveshapernode-interface/waveshaper-copy-curve.html	OK	0/1	passes
+/webaudio/the-audio-api/the-waveshapernode-interface/waveshaper-limits.html	OK	0/1	passes
+/webaudio/the-audio-api/the-waveshapernode-interface/waveshaper-simple.html	OK	4/5
+	FAIL	Executing "simple"
+/webaudio/the-audio-api/the-waveshapernode-interface/waveshaper.html	OK	0/1	passes

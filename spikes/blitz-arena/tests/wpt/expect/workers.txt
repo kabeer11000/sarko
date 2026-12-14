@@ -1,0 +1,313 @@
+# WPT baseline for workers/ (scripts/wpt/report.py update; format in its docstring).
+/workers/SharedWorker-constructor.html	OK	6/7
+	FAIL	Test SharedWorker creation without arguments results in exception.
+/workers/SharedWorker-detach-frame-in-error-event.html	TIMEOUT	0/1	passes
+/workers/SharedWorker-exception-propagation.html	TIMEOUT	0/1	passes
+/workers/SharedWorker-exception.html	TIMEOUT	0/1	passes
+/workers/SharedWorker-extendedLifetime-blob.html	TIMEOUT	0/1	passes
+/workers/SharedWorker-extendedLifetime-data.html	TIMEOUT	0/1	passes
+/workers/SharedWorker-extendedLifetime-named-module.html	TIMEOUT	0/2	passes
+/workers/SharedWorker-extendedLifetime.html	TIMEOUT	0/1	passes
+/workers/SharedWorker-script-error.html	TIMEOUT	0/2	passes
+/workers/SharedWorker-simple.html	TIMEOUT	0/1	passes
+/workers/SharedWorkerPerformanceNow.html	TIMEOUT	0/1	passes
+/workers/SharedWorker_blobUrl.html	TIMEOUT	0/1	passes
+/workers/SharedWorker_dataUrl.html	TIMEOUT	0/2	passes
+/workers/Worker-messageport.html	TIMEOUT	1/4	passes
+	PASS	Test sending messages to workers with no port.
+/workers/Worker-multi-port.html	OK	2/9	passes
+	PASS	Test postMessage with no port.
+	PASS	Test postMessage with no ports and empty array.
+/workers/Worker-nested-importScripts-error.html	OK	0/1	passes
+/workers/Worker-simultaneous-errors.html	OK	0/1	passes
+/workers/Worker-structure-message.html	OK	1/1
+/workers/Worker-terminate-forever-during-evaluation.html	TIMEOUT	0/1
+/workers/Worker-terminate-forever.html	OK	1/1
+/workers/Worker-termination-with-port-messages.html	TIMEOUT	0/1	passes
+/workers/Worker-timeout-cancel-order.html	OK	1/1
+/workers/Worker-timeout-decreasing-order.html	OK	1/1
+/workers/Worker-timeout-increasing-order.html	OK	1/1
+/workers/WorkerGlobalScope-close.html	TIMEOUT	2/5	passes
+	PASS	Test type of close function.
+	PASS	Test workers do not deliver pending events.
+/workers/WorkerGlobalScope_ErrorEvent_colno.htm	TIMEOUT	0/1	passes
+/workers/WorkerGlobalScope_ErrorEvent_filename.htm	TIMEOUT	0/1	passes
+/workers/WorkerGlobalScope_ErrorEvent_lineno.htm	TIMEOUT	0/1	passes
+/workers/WorkerGlobalScope_ErrorEvent_message.htm	TIMEOUT	0/1	passes
+/workers/WorkerGlobalScope_importScripts.htm	OK	1/1
+/workers/WorkerGlobalScope_importScripts_NetworkErr.htm	OK	0/1	passes
+/workers/WorkerGlobalScope_importScripts_NosniffErr.htm	TIMEOUT	0/1
+/workers/WorkerGlobalScope_setInterval.htm	OK	1/1
+/workers/WorkerGlobalScope_setTimeout.htm	OK	1/1
+/workers/WorkerLocation.htm	OK	1/1
+/workers/WorkerLocation_hash.htm	OK	0/1	passes
+/workers/WorkerLocation_hash_encoding.htm	OK	0/1	passes
+/workers/WorkerLocation_hash_nonexist.htm	OK	0/1	passes
+/workers/WorkerLocation_host.htm	OK	0/1	passes
+/workers/WorkerLocation_hostname.htm	OK	0/1	passes
+/workers/WorkerLocation_href.htm	OK	1/1
+/workers/WorkerLocation_pathname.htm	OK	0/1	passes
+/workers/WorkerLocation_port.htm	OK	0/1	passes
+/workers/WorkerLocation_protocol.htm	OK	0/1	passes
+/workers/WorkerLocation_search.htm	OK	0/1	passes
+/workers/WorkerLocation_search_empty.htm	OK	0/1	passes
+/workers/WorkerLocation_search_fragment.htm	OK	0/1	passes
+/workers/WorkerLocation_search_nonexist.htm	OK	0/1	passes
+/workers/WorkerNavigator_appName.htm	OK	0/1	passes
+/workers/WorkerNavigator_appVersion.htm	OK	0/1	passes
+/workers/WorkerNavigator_onLine.htm	OK	1/1
+/workers/WorkerNavigator_platform.htm	OK	0/1	passes
+/workers/WorkerNavigator_userAgent.htm	OK	1/1
+/workers/WorkerNavigator_userAgentData.http.html	OK	1/1
+/workers/WorkerPerformanceNow.html	OK	0/1	passes
+/workers/Worker_ErrorEvent_bubbles_cancelable.htm	OK	0/1	passes
+/workers/Worker_ErrorEvent_error.htm	TIMEOUT	1/3	passes
+	PASS	Worker_ErrorEvent_error
+/workers/Worker_ErrorEvent_filename.htm	OK	0/1	passes
+/workers/Worker_ErrorEvent_lineno.htm	OK	0/1	passes
+/workers/Worker_ErrorEvent_message.htm	OK	1/1
+/workers/Worker_ErrorEvent_type.htm	OK	0/1	passes
+/workers/Worker_basic.htm	OK	3/3
+/workers/Worker_cross_origin_security_err.htm	OK	2/2
+/workers/Worker_dispatchEvent_ErrorEvent.htm	OK	3/3
+/workers/Worker_script_mimetype.htm	TIMEOUT	3/5
+	FAIL	HTTP(S) URLs which respond with text/plain MIME type must not work
+	TIMEOUT	HTTP(S) URLs which respond with text/plain MIME type must not work on SharedWorkers
+/workers/Worker_terminate_event_queue.htm	OK	1/1
+/workers/abrupt-completion.html	TIMEOUT	0/2	passes
+/workers/constructors/SharedWorker/Infinity-arguments.html	TIMEOUT	0/1	passes
+/workers/constructors/SharedWorker/NaN-arguments.html	TIMEOUT	0/1	passes
+/workers/constructors/SharedWorker/SharedWorker-constructor.html	OK	1/3	passes
+	PASS	Test toString propagation exception.
+/workers/constructors/SharedWorker/URLMismatchError.htm	TIMEOUT	0/1	passes
+/workers/constructors/SharedWorker/connect-event.html	TIMEOUT	0/1	passes
+/workers/constructors/SharedWorker/dummy-name.html	OK	1/1
+/workers/constructors/SharedWorker/dummy-shared-worker.html	OK	1/1
+/workers/constructors/SharedWorker/empty-name.html	OK	1/1
+/workers/constructors/SharedWorker/global-members.html	TIMEOUT	0/1	passes
+/workers/constructors/SharedWorker/interface-objects.html	TIMEOUT	0/1	passes
+/workers/constructors/SharedWorker/name.html	TIMEOUT	0/1	passes
+/workers/constructors/SharedWorker/no-arguments-ctor.html	OK	0/1	passes
+/workers/constructors/SharedWorker/null-arguments.html	TIMEOUT	0/1	passes
+/workers/constructors/SharedWorker/number-arguments.html	TIMEOUT	0/1	passes
+/workers/constructors/SharedWorker/port-onmessage.html	TIMEOUT	0/1	passes
+/workers/constructors/SharedWorker/port-properties.html	OK	0/1	passes
+/workers/constructors/SharedWorker/port-readonly.html	OK	0/1	passes
+/workers/constructors/SharedWorker/same-origin.html	TIMEOUT	0/10	passes
+/workers/constructors/SharedWorker/setting-port-members.html	OK	6/7
+	FAIL	onmessage
+/workers/constructors/SharedWorker/undefined-arguments.html	TIMEOUT	0/1	passes
+/workers/constructors/SharedWorker/unexpected-global-properties.html	TIMEOUT	0/1	passes
+/workers/constructors/SharedWorker/unresolvable-url.html	OK	0/1	passes
+/workers/constructors/Worker/AbstractWorker.onerror.html	OK	0/1	passes
+/workers/constructors/Worker/Blob-url.html	OK	1/1
+/workers/constructors/Worker/Worker-constructor.html	OK	5/7
+	FAIL	Test invalid script URL.
+	FAIL	Test worker creation with no arguments
+/workers/constructors/Worker/constructor-utf16-bom.html	OK	2/2
+/workers/constructors/Worker/ctor-1.html	TIMEOUT	0/1	passes
+/workers/constructors/Worker/ctor-null.html	TIMEOUT	0/1	passes
+/workers/constructors/Worker/ctor-undefined.html	TIMEOUT	0/1	passes
+/workers/constructors/Worker/same-origin.html	TIMEOUT	8/10
+	TIMEOUT	about_blank
+	FAIL	non-parsable URL
+/workers/constructors/Worker/terminate.html	OK	1/1
+/workers/constructors/Worker/use-base-url.html	OK	0/1	passes
+/workers/data-url-shared.html	TIMEOUT	0/9	passes
+/workers/data-url.html	OK	7/9
+	FAIL	indexedDB is present
+	FAIL	worker has opaque origin
+/workers/dedicated-worker-from-blob-url.window.html	OK	3/3
+/workers/dedicated-worker-in-data-url-context.window.html	OK	0/4	passes
+/workers/dedicated-worker-in-shared-worker.window.html	TIMEOUT	0/2	passes
+/workers/dedicated-worker-parse-error-failure.html	OK	2/2
+/workers/dedicated-worker-runtime-error-is-not-parse-error.html	OK	1/3	passes
+	PASS	Script parse error dispatches plain Event at Worker
+/workers/detach-iframe-during-postmessage-serialization.window.html	OK	0/1	passes
+/workers/interfaces/DedicatedWorkerGlobalScope/postMessage/event-ports-dedicated.html	OK	1/1
+/workers/interfaces/DedicatedWorkerGlobalScope/postMessage/imagedata-cloned-canvas-in-array.html	OK	1/1
+/workers/interfaces/DedicatedWorkerGlobalScope/postMessage/message-event-in-worker.html	OK	0/1	passes
+/workers/interfaces/DedicatedWorkerGlobalScope/postMessage/message-event.html	OK	0/1	passes
+/workers/interfaces/DedicatedWorkerGlobalScope/postMessage/second-argument-dictionary.html	OK	1/1
+/workers/interfaces/DedicatedWorkerGlobalScope/postMessage/second-argument-null-in-array.html	OK	0/1	passes
+/workers/interfaces/DedicatedWorkerGlobalScope/postMessage/second-argument-null.html	OK	1/1
+/workers/interfaces/DedicatedWorkerGlobalScope/postMessage/second-argument-undefined.html	OK	1/1
+/workers/interfaces/DedicatedWorkerGlobalScope/postMessage/setting-postMessage.html	OK	1/1
+/workers/interfaces/DedicatedWorkerGlobalScope/postMessage/structured-clone-imagedata.html	OK	0/1	passes
+/workers/interfaces/DedicatedWorkerGlobalScope/postMessage/structured-clone-message.html	OK	13/15
+	FAIL	array
+	FAIL	object
+/workers/interfaces/SharedWorkerGlobalScope/name/getting.html	TIMEOUT	0/3	passes
+/workers/interfaces/SharedWorkerGlobalScope/name/setting.html	TIMEOUT	0/1	passes
+/workers/interfaces/WorkerGlobalScope/close/incoming-message.html	OK	1/1
+/workers/interfaces/WorkerGlobalScope/close/sending-messages.html	TIMEOUT	0/1	passes
+/workers/interfaces/WorkerGlobalScope/close/setInterval.html	OK	1/1
+/workers/interfaces/WorkerGlobalScope/close/setTimeout.html	OK	1/1
+/workers/interfaces/WorkerGlobalScope/location/members.html	OK	0/1	passes
+/workers/interfaces/WorkerGlobalScope/location/setting-members.html	OK	0/1	passes
+/workers/interfaces/WorkerGlobalScope/location/worker-separate-file.html	OK	0/1	passes
+/workers/interfaces/WorkerGlobalScope/onerror/exception-in-onerror.html	OK	0/16	passes
+/workers/interfaces/WorkerGlobalScope/onerror/handled.html	OK	0/1	passes
+/workers/interfaces/WorkerGlobalScope/onerror/message-classic-DOMException.html	OK	0/10	passes
+/workers/interfaces/WorkerGlobalScope/onerror/message-classic-Error.html	OK	0/10	passes
+/workers/interfaces/WorkerGlobalScope/onerror/message-module-DOMException.html	OK	0/10	passes
+/workers/interfaces/WorkerGlobalScope/onerror/message-module-Error.html	OK	0/10	passes
+/workers/interfaces/WorkerGlobalScope/onerror/not-handled.html	OK	0/2	passes
+/workers/interfaces/WorkerGlobalScope/onerror/propagate-to-window-onerror.html	TIMEOUT	0/1	passes
+/workers/interfaces/WorkerUtils/WindowTimers/001.html	OK	1/1
+/workers/interfaces/WorkerUtils/WindowTimers/002.html	OK	1/1
+/workers/interfaces/WorkerUtils/WindowTimers/003.html	OK	1/1
+/workers/interfaces/WorkerUtils/WindowTimers/004.html	OK	1/1
+/workers/interfaces/WorkerUtils/WindowTimers/005.html	TIMEOUT	0/1	passes
+/workers/interfaces/WorkerUtils/importScripts/003.html	OK	1/1
+/workers/interfaces/WorkerUtils/importScripts/004.html	OK	1/1
+/workers/interfaces/WorkerUtils/importScripts/005.html	OK	1/1
+/workers/interfaces/WorkerUtils/importScripts/006.html	OK	1/1
+/workers/interfaces/WorkerUtils/importScripts/007.html	OK	1/1
+/workers/interfaces/WorkerUtils/importScripts/008.html	OK	1/1
+/workers/interfaces/WorkerUtils/importScripts/009.html	OK	1/1
+/workers/interfaces/WorkerUtils/importScripts/010.html	OK	0/1	passes
+/workers/interfaces/WorkerUtils/importScripts/011.html	OK	0/1	passes
+/workers/interfaces/WorkerUtils/importScripts/012.html	OK	0/1	passes
+/workers/interfaces/WorkerUtils/navigator/002.html	OK	0/1	passes
+/workers/interfaces/WorkerUtils/navigator/003.html	OK	0/1	passes
+/workers/interfaces/WorkerUtils/navigator/004.html	OK	0/1	passes
+/workers/interfaces/WorkerUtils/navigator/005.html	OK	1/1
+/workers/interfaces/WorkerUtils/navigator/006.html	OK	1/1
+/workers/interfaces/WorkerUtils/navigator/007.html	OK	0/1	passes
+/workers/interfaces/WorkerUtils/navigator/language.html	OK	1/1
+/workers/modules/dedicated-worker-blob-url-sandboxed-iframe.html	TIMEOUT	0/1
+/workers/modules/dedicated-worker-blob-url.window.html	OK	2/4
+	FAIL	A module worker created from a blob URL can import another blob URL.
+	FAIL	A module worker created from a blob URL revoked immediately after construction can import another blob URL.
+/workers/modules/dedicated-worker-import-blob-url.any.html	OK	0/9	passes
+/workers/modules/dedicated-worker-import-csp.html	TIMEOUT	0/11	passes
+/workers/modules/dedicated-worker-import-data-url-cross-origin.html	OK	0/4	passes
+/workers/modules/dedicated-worker-import-data-url.any.html	OK	0/9	passes
+/workers/modules/dedicated-worker-import-failure.html	TIMEOUT	1/6	passes
+	PASS	Worker construction for a file URL should fail
+/workers/modules/dedicated-worker-import-meta.html	TIMEOUT	0/3	passes
+/workers/modules/dedicated-worker-import.any.html	TIMEOUT	0/9	passes
+/workers/modules/dedicated-worker-options-type.html	TIMEOUT	0/5	passes
+/workers/modules/dedicated-worker-parse-error-failure.html	ERROR	0/2	passes
+/workers/modules/shared-worker-import-blob-url.window.html	TIMEOUT	0/9	passes
+/workers/modules/shared-worker-import-csp.html	TIMEOUT	0/9	passes
+/workers/modules/shared-worker-import-data-url-cross-origin.html	TIMEOUT	0/4	passes
+/workers/modules/shared-worker-import-data-url.window.html	TIMEOUT	0/9	passes
+/workers/modules/shared-worker-import-failure.html	TIMEOUT	0/6	passes
+/workers/modules/shared-worker-import-meta.html	TIMEOUT	0/3	passes
+/workers/modules/shared-worker-import.window.html	TIMEOUT	0/9	passes
+/workers/modules/shared-worker-options-type.html	TIMEOUT	0/5	passes
+/workers/modules/shared-worker-parse-error-failure.html	TIMEOUT	0/2	passes
+/workers/multi-globals/url-parsing.html	OK	0/1	passes
+/workers/name-property.html	TIMEOUT	0/1
+/workers/nested_worker_close_from_parent_worker.html	OK	0/1	passes
+/workers/nested_worker_terminate_from_document.html	OK	0/1	passes
+/workers/opaque-origin.html	TIMEOUT	0/1
+/workers/postMessage_DataCloneErr.htm	OK	0/1	passes
+/workers/postMessage_clone_port.htm	OK	0/1	passes
+/workers/postMessage_clone_port_error.htm	OK	0/1	passes
+/workers/postMessage_event_properties.htm	OK	0/1	passes
+/workers/postMessage_ports_readonly_array.htm	OK	1/1
+/workers/postMessage_target_source.htm	OK	1/1
+/workers/semantics/encodings/003.html	TIMEOUT	0/1	passes
+/workers/semantics/encodings/004.html	TIMEOUT	0/1	passes
+/workers/semantics/multiple-workers/001.html	OK	2/2
+/workers/semantics/multiple-workers/002.html	OK	1/1
+/workers/semantics/multiple-workers/003.html	OK	0/1	passes
+/workers/semantics/multiple-workers/004.html	TIMEOUT	0/1	passes
+/workers/semantics/multiple-workers/008.html	TIMEOUT	0/1	passes
+/workers/semantics/multiple-workers/exposure.any.html	OK	2/2
+/workers/semantics/navigation/001.html	TIMEOUT	0/1	passes
+/workers/semantics/navigation/002.html	TIMEOUT	0/1	passes
+/workers/semantics/reporting-errors/001.html	TIMEOUT	0/1	passes
+/workers/semantics/reporting-errors/002.html	TIMEOUT	0/1	passes
+/workers/semantics/reporting-errors/003.html	TIMEOUT	0/1	passes
+/workers/semantics/reporting-errors/004.html	TIMEOUT	0/1	passes
+/workers/semantics/run-a-worker/001.html	OK	1/1
+/workers/semantics/run-a-worker/002.html	TIMEOUT	0/1	passes
+/workers/semantics/run-a-worker/003.html	TIMEOUT	1/2
+	TIMEOUT	shared
+/workers/semantics/structured-clone/dedicated.html	OK	66/152	passes
+	PASS	Array Date objects
+	PASS	Array ImageBitmap object, ImageBitmap 1x1 transparent black
+	PASS	Array ImageBitmap object, ImageBitmap 1x1 transparent non-black
+	PASS	Array ImageData object, ImageData 1x1 non-transparent non-black
+	PASS	Array ImageData object, ImageData 1x1 transparent black
+	PASS	Array RegExp object, RegExp empty
+	PASS	Array RegExp object, RegExp flags and lastIndex
+	PASS	Array RegExp object, RegExp new line
+	PASS	Array RegExp object, RegExp slash
+	PASS	Array RegExp object, RegExp sticky flag
+	PASS	Array RegExp object, RegExp unicode flag
+	PASS	Array sparse
+	PASS	Date -0
+	PASS	Date -8.64e15
+	PASS	Date 0
+	PASS	Date 8.64e15
+	PASS	ImageData 1x1 non-transparent non-black
+	PASS	ImageData 1x1 transparent black
+	PASS	Length-tracking DataView
+	PASS	Length-tracking TypedArray
+	PASS	Object Date objects
+	PASS	Object ImageBitmap object, ImageBitmap 1x1 transparent black
+	PASS	Object ImageBitmap object, ImageBitmap 1x1 transparent non-black
+	PASS	Object ImageData object, ImageData 1x1 non-transparent non-black
+	PASS	Object ImageData object, ImageData 1x1 transparent black
+	PASS	Object RegExp object, RegExp empty
+	PASS	Object RegExp object, RegExp flags and lastIndex
+	PASS	Object RegExp object, RegExp new line
+	PASS	Object RegExp object, RegExp slash
+	PASS	Object RegExp object, RegExp sticky flag
+	PASS	Object RegExp object, RegExp unicode flag
+	PASS	Object with a getter that throws
+	PASS	Object with index property and length
+	PASS	Object with non-configurable property
+	PASS	Object with non-enumerable property
+	PASS	Object with non-writable property
+	PASS	Object with property on prototype
+	PASS	ObjectPrototype must lose its exotic-ness when cloned
+	PASS	RegExp empty
+	PASS	RegExp flags and lastIndex
+	PASS	RegExp new line
+	PASS	RegExp slash
+	PASS	RegExp sticky flag
+	PASS	RegExp unicode flag
+	PASS	primitive BigInt, -0n
+	PASS	primitive BigInt, -9007199254740994000900719925474099400090071992547409940009007199254740994000n
+	PASS	primitive BigInt, -9007199254740994000n
+	PASS	primitive BigInt, 0n
+	PASS	primitive false
+	PASS	primitive null
+	PASS	primitive number, -9007199254740992
+	PASS	primitive number, -9007199254740994
+	PASS	primitive number, -Infinity
+	PASS	primitive number, 0
+	PASS	primitive number, 0.2
+	PASS	primitive number, 9007199254740992
+	PASS	primitive number, 9007199254740994
+	PASS	primitive number, Infinity
+	PASS	primitive number, NaN
+	PASS	primitive string, NUL
+	PASS	primitive string, astral character
+	PASS	primitive string, empty string
+	PASS	primitive string, lone high surrogate
+	PASS	primitive string, lone low surrogate
+	PASS	primitive true
+	PASS	primitive undefined
+/workers/semantics/structured-clone/shared.html	TIMEOUT	0/152	passes
+/workers/semantics/xhr/001.html	TIMEOUT	0/1	passes
+/workers/semantics/xhr/002.html	TIMEOUT	0/1	passes
+/workers/semantics/xhr/003.html	TIMEOUT	0/1	passes
+/workers/semantics/xhr/004.html	TIMEOUT	0/1	passes
+/workers/semantics/xhr/005.html	TIMEOUT	0/1	passes
+/workers/semantics/xhr/006.html	TIMEOUT	0/1	passes
+/workers/shared-worker-from-blob-url.window.html	TIMEOUT	0/4	passes
+/workers/shared-worker-in-data-url-context.window.html	OK	0/2	passes
+/workers/shared-worker-name-via-options.html	TIMEOUT	0/1	passes
+/workers/shared-worker-options-mismatch.html	TIMEOUT	0/32	passes
+/workers/shared-worker-parse-error-failure.html	TIMEOUT	0/2	passes
+/workers/shared-worker-partitioned.tentative.html	TIMEOUT	0/1	passes
+/workers/shared-worker-runtime-error-is-not-parse-error.html	TIMEOUT	0/3	passes
+/workers/worker-request-animation-frame.html	TIMEOUT	0/1	passes
+/workers/worker-url-encoding.html	OK	0/1	passes

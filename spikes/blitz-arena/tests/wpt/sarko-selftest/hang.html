@@ -1,0 +1,9 @@
+<!doctype html>
+<title>runner self-check: a harness that never completes</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script>
+// No harness timeout and a test that never finishes: only the runner's own limit ends it.
+setup({ explicit_timeout: true });
+async_test(() => {}, "never finishes");
+</script>

@@ -1,0 +1,12 @@
+# WPT baseline for WebCryptoAPI/ (scripts/wpt/report.py update; format in its docstring).
+/WebCryptoAPI/getRandomValues.any.html	OK	30/39
+	FAIL	Large length: BigInt64Array
+	FAIL	Large length: BigUint64Array
+	FAIL	Large length: Int16Array
+	FAIL	Large length: Int32Array
+	FAIL	Large length: Int8Array
+	FAIL	Large length: Uint16Array
+	FAIL	Large length: Uint32Array
+	FAIL	Large length: Uint8Array
+	FAIL	Large length: Uint8ClampedArray
+/WebCryptoAPI/historical.any.html	OK	0/3	passes

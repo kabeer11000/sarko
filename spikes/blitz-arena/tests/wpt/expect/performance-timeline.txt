@@ -1,0 +1,51 @@
+# WPT baseline for performance-timeline/ (scripts/wpt/report.py update; format in its docstring).
+/performance-timeline/back-forward-cache-restoration.tentative.html	TIMEOUT	0/1	passes
+/performance-timeline/buffered-does-not-sync-invoke.html	TIMEOUT	0/1	passes
+/performance-timeline/buffered-flag-after-timeout.any.html	OK	0/1	passes
+/performance-timeline/buffered-flag-observer.any.html	OK	0/1	passes
+/performance-timeline/buffered-flag-with-entryTypes-observer.tentative.any.html	OK	0/1	passes
+/performance-timeline/case-sensitivity.any.html	OK	0/3	passes
+/performance-timeline/droppedentriescount.any.html	OK	0/5	passes
+/performance-timeline/get-invalid-entries.html	TIMEOUT	0/1	passes
+/performance-timeline/getEntriesByName-sort.html	OK	0/1	passes
+/performance-timeline/getEntriesByName-type.html	OK	0/1	passes
+/performance-timeline/idlharness.any.html	OK	0/1	passes
+/performance-timeline/multiple-buffered-flag-observers.any.html	OK	0/1	passes
+/performance-timeline/navigation-id-detached-frame.tentative.html	OK	1/1
+/performance-timeline/navigation-id-element-timing.tentative.html	TIMEOUT	0/1	passes
+/performance-timeline/navigation-id-initial-load.tentative.html	OK	0/1	passes
+/performance-timeline/navigation-id-long-task-task-attribution.tentative.html	TIMEOUT	0/1	passes
+/performance-timeline/navigation-id-mark-measure.tentative.html	TIMEOUT	0/1	passes
+/performance-timeline/navigation-id-reset.tentative.html	TIMEOUT	0/1	passes
+/performance-timeline/navigation-id-resource-timing.tentative.html	TIMEOUT	0/1	passes
+/performance-timeline/navigation-id-worker-created-entries.html	TIMEOUT	0/1	passes
+/performance-timeline/not-clonable.html	OK	0/1	passes
+/performance-timeline/not-restored-reasons/abort-block-bfcache.window.html	OK	0/1	passes
+/performance-timeline/not-restored-reasons/attributes.window.html	TIMEOUT	0/1	passes
+/performance-timeline/not-restored-reasons/bfcache-reasons-stay.window.html	TIMEOUT	0/1	passes
+/performance-timeline/not-restored-reasons/bfcache.window.html	TIMEOUT	0/1	passes
+/performance-timeline/not-restored-reasons/cross-origin-bfcache.window.html	TIMEOUT	0/1	passes
+/performance-timeline/not-restored-reasons/iframes-without-attributes.window.html	TIMEOUT	0/1	passes
+/performance-timeline/not-restored-reasons/not-bfcached.window.html	TIMEOUT	0/1	passes
+/performance-timeline/not-restored-reasons/reload.window.html	TIMEOUT	0/1	passes
+/performance-timeline/not-restored-reasons/same-origin-bfcache.window.html	TIMEOUT	0/1	passes
+/performance-timeline/not-restored-reasons/same-origin-replace.window.html	TIMEOUT	0/1	passes
+/performance-timeline/observer-buffered-false.any.html	OK	0/1	passes
+/performance-timeline/performanceentry-tojson.any.html	OK	0/1	passes
+/performance-timeline/po-callback-mutate.any.html	OK	0/1	passes
+/performance-timeline/po-disconnect-removes-observed-types.any.html	OK	0/1	passes
+/performance-timeline/po-disconnect.any.html	OK	0/5	passes
+/performance-timeline/po-entries-sort.any.html	OK	0/1	passes
+/performance-timeline/po-getentries.any.html	OK	0/1	passes
+/performance-timeline/po-mark-measure.any.html	OK	0/3	passes
+/performance-timeline/po-observe-repeated-type.any.html	OK	0/1	passes
+/performance-timeline/po-observe-type.any.html	OK	0/6	passes
+/performance-timeline/po-observe.any.html	OK	0/6	passes
+/performance-timeline/po-observe.html	OK	0/1	passes
+/performance-timeline/po-resource.html	OK	0/1	passes
+/performance-timeline/po-takeRecords.any.html	OK	0/1	passes
+/performance-timeline/supportedEntryTypes-cross-realm-access.html	OK	1/1
+/performance-timeline/supportedEntryTypes.any.html	OK	0/2	passes
+/performance-timeline/timing-removed-iframe.html	OK	1/1
+/performance-timeline/webtiming-resolution.any.html	OK	2/2
+/performance-timeline/worker-with-performance-observer.html	OK	0/1	passes

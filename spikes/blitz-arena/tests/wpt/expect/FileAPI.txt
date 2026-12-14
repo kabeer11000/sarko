@@ -1,0 +1,156 @@
+# WPT baseline for FileAPI/ (scripts/wpt/report.py update; format in its docstring).
+/FileAPI/Blob-methods-from-detached-frame.html	TIMEOUT	0/5	passes
+/FileAPI/BlobURL/opaque-origin.html	TIMEOUT	0/2	passes
+/FileAPI/FileReader/progress_event_bubbles_cancelable.html	OK	1/1
+/FileAPI/FileReader/workers.html	TIMEOUT	0/1	passes
+/FileAPI/blob/Blob-array-buffer-data-isolation.html	OK	5/5
+/FileAPI/blob/Blob-array-buffer.any.html	OK	5/5
+/FileAPI/blob/Blob-bytes.any.html	OK	5/5
+/FileAPI/blob/Blob-constructor-detached-buffer.any.html	OK	0/4	passes
+/FileAPI/blob/Blob-constructor-dom.window.html	OK	1/4	passes
+	PASS	Passing platform objects for blobParts should throw a TypeError.
+/FileAPI/blob/Blob-constructor-endings.any.html	OK	2/11	passes
+	PASS	Valid "endings" value: "native"
+	PASS	Valid "endings" value: "transparent"
+/FileAPI/blob/Blob-constructor-endings.html	OK	25/34
+	FAIL	CR/LF in adjacent input strings
+	FAIL	Input CR with endings 'native'
+	FAIL	Input CRCR with endings 'native'
+	FAIL	Input CRCRLF with endings 'native'
+	FAIL	Input CRLFLF with endings 'native'
+	FAIL	Input LF with endings 'native'
+	FAIL	Input LFCR with endings 'native'
+	FAIL	Input LFCRLFCR with endings 'native'
+	FAIL	Input LFLF with endings 'native'
+/FileAPI/blob/Blob-constructor-large-part.tentative.window.html	OK	0/5	passes
+/FileAPI/blob/Blob-constructor.any.html	OK	53/73
+	FAIL	Blob interface object
+	FAIL	Blob with type "\\timage/gif\\t"
+	FAIL	Blob with type "image/gif;"
+	FAIL	Blob with type "image/gif\\0"
+	FAIL	Blob with type "å"
+	FAIL	Blob with type "İmage/gif"
+	FAIL	Blob with type "ımage/gif"
+	FAIL	Blob with type "𐑾"
+	FAIL	Passing "abc" for options should throw
+	FAIL	Passing 123 for options should throw
+	FAIL	Passing 123.4 for options should throw
+	FAIL	Passing non-objects, Dates and RegExps for blobParts should throw a TypeError.
+	FAIL	Passing true for options should throw
+	FAIL	blobParts not an object: BigInt with BigInt.prototype[Symbol.iterator]
+	FAIL	blobParts not an object: Symbol with Symbol.prototype[Symbol.iterator]
+	FAIL	blobParts not an object: boolean with Boolean.prototype[Symbol.iterator]
+	FAIL	blobParts not an object: number with Number.prototype[Symbol.iterator]
+	FAIL	blobParts not an object: string
+	FAIL	blobParts not an object: string with String.prototype[Symbol.iterator]
+	FAIL	options properties should be accessed in lexicographic order.
+/FileAPI/blob/Blob-newobject.any.html	OK	4/4
+/FileAPI/blob/Blob-slice-overflow.any.html	OK	4/4
+/FileAPI/blob/Blob-slice.any.html	OK	138/150
+	FAIL	Invalid contentType ("te\\0xt/plain")
+	FAIL	Invalid contentType ("te\\txt/plain")
+	FAIL	Invalid contentType ("te\\x1fxt/plain")
+	FAIL	Invalid contentType ("text/plain")
+	FAIL	Invalid contentType ("ÿ")
+	FAIL	Slicing test: slice (1,1).
+	FAIL	Slicing test: slice (1,3).
+	FAIL	Slicing test: slice (1,5).
+	FAIL	Slicing test: slice (1,7).
+	FAIL	Slicing test: slice (1,8).
+	FAIL	Slicing test: slice (1,9).
+	FAIL	null type Blob slice
+/FileAPI/blob/Blob-stream.any.html	OK	0/6	passes
+/FileAPI/blob/Blob-text.any.html	OK	16/16
+/FileAPI/blob/Blob-textStream.any.html	OK	0/8	passes
+/FileAPI/file/File-constructor-endings.any.html	OK	2/11	passes
+	PASS	Valid "endings" value: "native"
+	PASS	Valid "endings" value: "transparent"
+/FileAPI/file/File-constructor-endings.html	OK	25/34
+	FAIL	CR/LF in adjacent input strings
+	FAIL	Input CR with endings 'native'
+	FAIL	Input CRCR with endings 'native'
+	FAIL	Input CRCRLF with endings 'native'
+	FAIL	Input CRLFLF with endings 'native'
+	FAIL	Input LF with endings 'native'
+	FAIL	Input LFCR with endings 'native'
+	FAIL	Input LFCRLFCR with endings 'native'
+	FAIL	Input LFLF with endings 'native'
+/FileAPI/file/File-constructor.any.html	OK	38/51
+	FAIL	Invalid bits argument: "hello"
+	FAIL	Invalid bits argument: 0
+	FAIL	Invalid bits argument: null
+	FAIL	Invalid property bag: "abc"
+	FAIL	Invalid property bag: 123
+	FAIL	Invalid property bag: 123.4
+	FAIL	Invalid property bag: true
+	FAIL	Required arguments
+	FAIL	Using type in File constructor: ascii/nonprintable
+	FAIL	Using type in File constructor: ascii/nonprintable
+	FAIL	Using type in File constructor: nonasciiî
+	FAIL	Using type in File constructor: nonasciiሴ
+	FAIL	Using type in File constructor: 𝓽𝓮𝔁𝓽/𝔭𝔩𝔞𝔦𝔫
+/FileAPI/file/File-lastModified.html	OK	1/1
+/FileAPI/file/send-file-form-controls.html	OK	0/12	passes
+/FileAPI/file/send-file-form-iso-2022-jp.html	OK	0/6	passes
+/FileAPI/file/send-file-form-punctuation.html	OK	0/27	passes
+/FileAPI/file/send-file-form-utf-8.html	OK	0/6	passes
+/FileAPI/file/send-file-form-windows-1252.html	OK	0/6	passes
+/FileAPI/file/send-file-form-x-user-defined.html	OK	0/6	passes
+/FileAPI/file/send-file-form.html	OK	0/1	passes
+/FileAPI/file/send-file-formdata-controls.any.html	OK	0/12	passes
+/FileAPI/file/send-file-formdata-punctuation.any.html	OK	0/27	passes
+/FileAPI/file/send-file-formdata-utf-8.any.html	OK	0/6	passes
+/FileAPI/file/send-file-formdata.any.html	OK	0/1	passes
+/FileAPI/fileReader.any.html	OK	3/4
+	FAIL	FileReader States -- events
+/FileAPI/filelist-section/filelist.html	OK	6/7
+	FAIL	Check if FileList.length is 0
+/FileAPI/idlharness.any.html	OK	0/1	passes
+/FileAPI/idlharness.html	OK	0/1	passes
+/FileAPI/reading-data-section/Determining-Encoding.any.html	OK	3/6
+	FAIL	Blob Determing Encoding with UTF-16BE BOM
+	FAIL	Blob Determing Encoding with UTF-16LE BOM
+	FAIL	Blob Determing Encoding with type attribute
+/FileAPI/reading-data-section/FileReader-event-handler-attributes.any.html	OK	0/6	passes
+/FileAPI/reading-data-section/FileReader-multiple-reads.any.html	TIMEOUT	1/9	passes
+	PASS	test FileReader no InvalidStateError exception in loadend event handler for readAsArrayBuffer
+/FileAPI/reading-data-section/filereader_abort.any.html	OK	0/3	passes
+/FileAPI/reading-data-section/filereader_error.any.html	OK	1/1
+/FileAPI/reading-data-section/filereader_events.any.html	OK	0/2	passes
+/FileAPI/reading-data-section/filereader_readAsArrayBuffer.any.html	OK	0/1	passes
+/FileAPI/reading-data-section/filereader_readAsBinaryString.any.html	OK	0/1	passes
+/FileAPI/reading-data-section/filereader_readAsDataURL.any.html	OK	3/4
+	FAIL	FileReader readyState during readAsDataURL
+/FileAPI/reading-data-section/filereader_readAsDataURL.html	OK	1/1
+/FileAPI/reading-data-section/filereader_readAsText.any.html	OK	0/2	passes
+/FileAPI/reading-data-section/filereader_readAsText_blob_type_charset.any.html	OK	1/3	passes
+	PASS	readAsText() encoding argument overrides the Blob type's charset
+/FileAPI/reading-data-section/filereader_readystate.any.html	OK	0/1	passes
+/FileAPI/reading-data-section/filereader_result.any.html	OK	4/12	passes
+	PASS	readAsArrayBuffer
+	PASS	readAsBinaryString
+	PASS	readAsDataURL
+	PASS	readAsText
+/FileAPI/unicode.any.html	OK	4/4
+/FileAPI/url/sandboxed-iframe.html	TIMEOUT	5/40	passes
+	PASS	Blob URL starts with "blob:"
+	PASS	Blob URL starts with "blob:" for Files
+	PASS	Generated Blob URLs are unique
+	PASS	Origin of Blob URL matches our origin
+	PASS	Origin of Blob URL matches our origin for Files
+/FileAPI/url/url-charset.window.html	TIMEOUT	0/2	passes
+/FileAPI/url/url-format.any.html	OK	5/6
+	FAIL	Blob URL parses correctly
+/FileAPI/url/url-in-tags-revoke.window.html	TIMEOUT	0/7	passes
+/FileAPI/url/url-in-tags.window.html	TIMEOUT	0/4	passes
+/FileAPI/url/url-lifetime.html	TIMEOUT	0/2	passes
+/FileAPI/url/url-reload.window.html	TIMEOUT	0/2	passes
+/FileAPI/url/url-with-fetch.any.html	OK	9/16
+	FAIL	Blob URLs can be used in fetch
+	FAIL	Only exact matches should revoke URLs, using fetch
+	FAIL	Revoke blob URL after calling fetch, fetch should succeed
+	FAIL	Revoke blob URL after creating Request, then clone Request, will fetch
+	FAIL	Revoke blob URL after creating Request, will fetch
+	FAIL	fetch should return Content-Type from Blob
+	FAIL	fetch with a fragment should succeed
+/FileAPI/url/url-with-xhr.any.html	TIMEOUT	0/14	passes

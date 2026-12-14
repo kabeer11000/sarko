@@ -1,0 +1,1677 @@
+# WPT baseline for dom/ (scripts/wpt/report.py update; format in its docstring).
+/dom/abort/AbortSignal.any.html	OK	2/2
+/dom/abort/abort-signal-any.any.html	OK	13/14
+	FAIL	Abort events for AbortSignal.any() signals fire in the right order (using AbortController)
+/dom/abort/abort-signal-timeout.html	OK	1/1
+/dom/abort/event.any.html	OK	16/16
+/dom/abort/reason-constructor.html	OK	1/1
+/dom/abort/timeout.any.html	OK	3/3
+/dom/attributes-are-nodes.html	OK	0/4	passes
+/dom/collections/HTMLCollection-as-prototype.html	OK	0/2	passes
+/dom/collections/HTMLCollection-delete.html	OK	0/4	passes
+/dom/collections/HTMLCollection-detached-root-gc.html	OK	0/5	passes
+/dom/collections/HTMLCollection-empty-name.html	OK	0/7	passes
+/dom/collections/HTMLCollection-iterator.html	OK	3/6
+	FAIL	HTMLCollection does not have iterable's entries method.
+	FAIL	HTMLCollection does not have iterable's forEach method.
+	FAIL	HTMLCollection does not have iterable's values method.
+/dom/collections/HTMLCollection-live-item-removal.html	OK	0/2	passes
+/dom/collections/HTMLCollection-live-mutations.window.html	OK	0/5	passes
+/dom/collections/HTMLCollection-own-props.html	OK	0/8	passes
+/dom/collections/HTMLCollection-supported-property-indices.html	OK	0/7	passes
+/dom/collections/HTMLCollection-supported-property-names.html	OK	0/6	passes
+/dom/collections/domstringmap-supported-property-names.html	OK	5/5
+/dom/collections/namednodemap-supported-property-names.html	OK	0/3	passes
+/dom/eventPathRemoved.html	OK	1/1
+/dom/events/AddEventListenerOptions-once.any.html	OK	4/4
+/dom/events/AddEventListenerOptions-passive.any.html	OK	4/5
+	FAIL	Supports passive option on addEventListener only
+/dom/events/AddEventListenerOptions-signal.any.html	OK	9/11
+	FAIL	Passing null as the signal should throw
+	FAIL	Passing null as the signal should throw (listener is also null)
+/dom/events/Body-FrameSet-Event-Handlers.html	OK	1/5	passes
+	PASS	Enumerate HTMLBodyElement.onblur
+/dom/events/CustomEvent.html	OK	2/3
+	FAIL	First parameter to initCustomEvent should be mandatory.
+/dom/events/Event-cancelBubble.html	OK	7/8
+	FAIL	cancelBubble must be false after an event has been dispatched.
+/dom/events/Event-constants.html	OK	4/4
+/dom/events/Event-constructors.any.html	OK	14/14
+/dom/events/Event-defaultPrevented-after-dispatch.html	OK	2/2
+/dom/events/Event-defaultPrevented.html	OK	8/8
+/dom/events/Event-dispatch-bubble-canceled.html	OK	0/1	passes
+/dom/events/Event-dispatch-bubbles-false.html	OK	3/5
+	FAIL	In DOMImplementation.createHTMLDocument()
+	FAIL	In new Document()
+/dom/events/Event-dispatch-bubbles-true.html	OK	3/5
+	FAIL	In DOMImplementation.createHTMLDocument()
+	FAIL	In new Document()
+/dom/events/Event-dispatch-click.html	TIMEOUT	12/33	passes
+	PASS	basic with wrong event class
+	PASS	disabled checkbox should fire onclick
+	PASS	disabled checkbox should get legacy-canceled-activation behavior 2
+	PASS	disabled checkbox still has activation behavior
+	PASS	disabled radio should fire onclick
+	PASS	disabled radio should get legacy-canceled-activation behavior 2
+	PASS	disabled submit button should not activate
+	PASS	disconnected form should not submit
+	PASS	look at parents only when event bubbles
+	PASS	pick the first with activation behavior <a href>
+	PASS	submit button should not activate if the event listener disables it
+	PASS	submit button that morphed from checkbox should not activate
+/dom/events/Event-dispatch-click.tentative.html	OK	6/6
+/dom/events/Event-dispatch-detached-click.html	OK	2/2
+/dom/events/Event-dispatch-detached-input-and-change.html	OK	4/12	passes
+	PASS	detached checkbox should not emit input or change events on click().
+	PASS	detached checkbox should not emit input or change events on dispatchEvent(new MouseEvent('click')).
+	PASS	detached radio should not emit input or change events on click().
+	PASS	detached radio should not emit input or change events on dispatchEvent(new MouseEvent('click')).
+/dom/events/Event-dispatch-handlers-changed.html	OK	0/1	passes
+/dom/events/Event-dispatch-listener-order.window.html	OK	1/1
+/dom/events/Event-dispatch-multiple-cancelBubble.html	OK	1/1
+/dom/events/Event-dispatch-multiple-stopPropagation.html	OK	1/1
+/dom/events/Event-dispatch-omitted-capture.html	OK	1/1
+/dom/events/Event-dispatch-order-at-target.html	OK	5/5
+/dom/events/Event-dispatch-order.html	OK	1/1
+/dom/events/Event-dispatch-other-document.html	OK	1/1
+/dom/events/Event-dispatch-propagation-stopped.html	OK	0/1	passes
+/dom/events/Event-dispatch-reenter.html	OK	1/1
+/dom/events/Event-dispatch-single-activation-behavior.html	OK	44/132	passes
+	PASS	When clicking child <A></A> of parent <AREA></AREA>, only child should be activated.
+	PASS	When clicking child <A></A> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
+	PASS	When clicking child <A></A> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
+	PASS	When clicking child <A></A> of parent <FORM><BUTTON type=submit></BUTTON></FORM>, only child should be activated.
+	PASS	When clicking child <A></A> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
+	PASS	When clicking child <A></A> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
+	PASS	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <A></A>, only child should be activated.
+	PASS	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <AREA></AREA>, only child should be activated.
+	PASS	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
+	PASS	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <FORM><BUTTON type=submit></BUTTON></FORM>, only child should be activated.
+	PASS	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
+	PASS	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
+	PASS	When clicking child <FORM><BUTTON type=submit></BUTTON></FORM> of parent <A></A>, only child should be activated.
+	PASS	When clicking child <FORM><BUTTON type=submit></BUTTON></FORM> of parent <AREA></AREA>, only child should be activated.
+	PASS	When clicking child <FORM><BUTTON type=submit></BUTTON></FORM> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
+	PASS	When clicking child <FORM><BUTTON type=submit></BUTTON></FORM> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
+	PASS	When clicking child <FORM><BUTTON type=submit></BUTTON></FORM> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
+	PASS	When clicking child <FORM><BUTTON type=submit></BUTTON></FORM> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=image></INPUT></FORM> of parent <A></A>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=image></INPUT></FORM> of parent <AREA></AREA>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=image></INPUT></FORM> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=image></INPUT></FORM> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=image></INPUT></FORM> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=image></INPUT></FORM> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <A></A>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <AREA></AREA>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <FORM><BUTTON type=submit></BUTTON></FORM>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=submit></INPUT></FORM> of parent <A></A>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=submit></INPUT></FORM> of parent <AREA></AREA>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=submit></INPUT></FORM> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=submit></INPUT></FORM> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=submit></INPUT></FORM> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=submit></INPUT></FORM> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
+	PASS	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <A></A>, only child should be activated.
+	PASS	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <AREA></AREA>, only child should be activated.
+	PASS	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
+	PASS	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
+	PASS	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <FORM><BUTTON type=submit></BUTTON></FORM>, only child should be activated.
+	PASS	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <INPUT type=checkbox></INPUT>, only child should be activated.
+	PASS	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <INPUT type=radio></INPUT>, only child should be activated.
+	PASS	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
+/dom/events/Event-dispatch-target-moved.html	OK	1/1
+/dom/events/Event-dispatch-target-removed.html	OK	1/1
+/dom/events/Event-dispatch-throwing-multiple-globals.html	TIMEOUT	0/2	passes
+/dom/events/Event-dispatch-throwing.html	OK	0/2	passes
+/dom/events/Event-init-while-dispatching.html	OK	1/5	passes
+	PASS	Calling initEvent while dispatching.
+/dom/events/Event-initEvent.html	OK	11/12
+	FAIL	First parameter to initEvent should be mandatory.
+/dom/events/Event-isTrusted.any.html	OK	0/1	passes
+/dom/events/Event-propagation.html	OK	4/7
+	FAIL	After cancelBubble=true
+	FAIL	After stopImmediatePropagation()
+	FAIL	After stopPropagation()
+/dom/events/Event-returnValue.html	OK	7/7
+/dom/events/Event-stopImmediatePropagation.html	OK	1/1
+/dom/events/Event-stopPropagation-cancel-bubbling.html	OK	0/6	passes
+/dom/events/Event-subclasses-constructors.html	OK	48/49
+	FAIL	UIEvent constructor (view argument with wrong type)
+/dom/events/Event-timestamp-cross-realm-getter.html	TIMEOUT	0/1	passes
+/dom/events/Event-timestamp-high-resolution.html	OK	4/4
+/dom/events/Event-timestamp-safe-resolution.html	OK	1/1
+/dom/events/Event-type-empty.html	OK	2/2
+/dom/events/Event-type.html	OK	3/3
+/dom/events/EventListener-handleEvent-cross-realm.html	OK	0/5	passes
+/dom/events/EventListener-handleEvent-not-callable-after-caught-exception.html	OK	0/2	passes
+/dom/events/EventListener-handleEvent.html	OK	2/6	passes
+	PASS	calls `handleEvent` method of `EventListener`
+	PASS	doesn't call `handleEvent` method on callable `EventListener`
+/dom/events/EventListener-invoke-legacy.html	TIMEOUT	0/6	passes
+/dom/events/EventListenerOptions-capture.html	OK	2/4
+	FAIL	Capture boolean should be honored correctly
+	FAIL	Supports capture option
+/dom/events/EventTarget-add-listener-platform-object.html	OK	1/1
+/dom/events/EventTarget-add-remove-listener.any.html	OK	1/1
+/dom/events/EventTarget-addEventListener.any.html	OK	1/1
+/dom/events/EventTarget-constructible.any.html	OK	3/3
+/dom/events/EventTarget-dispatchEvent-returnvalue.html	OK	2/2
+/dom/events/EventTarget-dispatchEvent.html	OK	4/25	passes
+	PASS	Calling dispatchEvent(null).
+	PASS	Capturing event listeners should be called before non-capturing ones
+	PASS	Event listeners added during dispatch should be called
+	PASS	Exceptions from event listeners must not be propagated.
+/dom/events/EventTarget-removeEventListener.any.html	OK	1/1
+/dom/events/EventTarget-this-of-listener.html	OK	0/6	passes
+/dom/events/EventTarget-window-constructor.html	OK	1/1
+/dom/events/KeyEvent-initKeyEvent.html	OK	3/3
+/dom/events/element-click.html	OK	3/3
+/dom/events/event-disabled-dynamic.html	OK	1/1
+/dom/events/event-global-event-targets.html	OK	0/5	passes
+/dom/events/event-global-extra.window.html	OK	0/6	passes
+/dom/events/event-global-is-still-set-when-coercing-beforeunload-result.html	OK	0/1	passes
+/dom/events/event-global-is-still-set-when-reporting-exception-onerror.html	OK	0/1	passes
+/dom/events/event-global-replaceable.html	OK	2/2
+/dom/events/event-global-set-before-handleEvent-lookup.window.html	OK	0/1	passes
+/dom/events/event-global.html	OK	0/8	passes
+/dom/events/event-handler-attribute-replace-preserves-passive.html	OK	2/2
+/dom/events/event-listener-not-fully-active-adopted-node.html	CRASH	0/1
+/dom/events/event-listener-not-fully-active-callback.html	TIMEOUT	0/4	passes
+/dom/events/event-listener-not-fully-active-navigated.html	CRASH	0/1
+/dom/events/event-listener-not-fully-active-target.html	TIMEOUT	0/16	passes
+/dom/events/event-src-element-nullable.html	OK	1/1
+/dom/events/label-default-action.html	OK	1/1
+/dom/events/legacy-pre-activation-behavior.window.html	OK	1/1
+/dom/events/mouse-event-retarget.html	OK	1/1
+/dom/events/non-cancelable-when-passive/generic-events-stay-cancelable.html	OK	1/1
+/dom/events/non-cancelable-when-passive/synthetic-events-cancelable.html	OK	12/12
+/dom/events/passive-by-default-non-node.html	OK	1/2
+	FAIL	wheel listeners on Performance are not passive by default
+/dom/events/passive-by-default.html	OK	68/100
+	FAIL	mousewheel listener is passive by default for Document
+	FAIL	mousewheel listener is passive by default for HTMLBodyElement
+	FAIL	mousewheel listener is passive by default for HTMLHtmlElement
+	FAIL	mousewheel listener is passive by default for Window
+	FAIL	mousewheel listener is passive with {passive:undefined} for Document
+	FAIL	mousewheel listener is passive with {passive:undefined} for HTMLBodyElement
+	FAIL	mousewheel listener is passive with {passive:undefined} for HTMLHtmlElement
+	FAIL	mousewheel listener is passive with {passive:undefined} for Window
+	FAIL	touchmove listener is passive by default for Document
+	FAIL	touchmove listener is passive by default for HTMLBodyElement
+	FAIL	touchmove listener is passive by default for HTMLHtmlElement
+	FAIL	touchmove listener is passive by default for Window
+	FAIL	touchmove listener is passive with {passive:undefined} for Document
+	FAIL	touchmove listener is passive with {passive:undefined} for HTMLBodyElement
+	FAIL	touchmove listener is passive with {passive:undefined} for HTMLHtmlElement
+	FAIL	touchmove listener is passive with {passive:undefined} for Window
+	FAIL	touchstart listener is passive by default for Document
+	FAIL	touchstart listener is passive by default for HTMLBodyElement
+	FAIL	touchstart listener is passive by default for HTMLHtmlElement
+	FAIL	touchstart listener is passive by default for Window
+	FAIL	touchstart listener is passive with {passive:undefined} for Document
+	FAIL	touchstart listener is passive with {passive:undefined} for HTMLBodyElement
+	FAIL	touchstart listener is passive with {passive:undefined} for HTMLHtmlElement
+	FAIL	touchstart listener is passive with {passive:undefined} for Window
+	FAIL	wheel listener is passive by default for Document
+	FAIL	wheel listener is passive by default for HTMLBodyElement
+	FAIL	wheel listener is passive by default for HTMLHtmlElement
+	FAIL	wheel listener is passive by default for Window
+	FAIL	wheel listener is passive with {passive:undefined} for Document
+	FAIL	wheel listener is passive with {passive:undefined} for HTMLBodyElement
+	FAIL	wheel listener is passive with {passive:undefined} for HTMLHtmlElement
+	FAIL	wheel listener is passive with {passive:undefined} for Window
+/dom/events/preventDefault-during-activation-behavior.html	OK	1/1
+/dom/events/relatedTarget.window.html	OK	0/6	passes
+/dom/events/remove-all-listeners.html	OK	2/2
+/dom/events/scrolling/save-iframe-scroll-offset-when-display-none.html	TIMEOUT	0/2	passes
+/dom/events/scrolling/scroll-event-fired-to-element.html	TIMEOUT	0/4	passes
+/dom/events/scrolling/scroll-event-fired-to-iframe.html	TIMEOUT	0/4	passes
+/dom/events/scrolling/scroll-event-not-fired-on-ancestor-style-change.html	TIMEOUT	0/1	passes
+/dom/events/scrolling/scroll-events-fired-once-per-frame-across-display-none.html	TIMEOUT	0/2	passes
+/dom/events/scrolling/scrollend-event-fired-after-instant-scroll-in-microtask.html	OK	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-after-layout-clamping.html	TIMEOUT	0/1	passes
+/dom/events/scrolling/scrollend-fires-to-text-input.html	TIMEOUT	0/5	passes
+/dom/events/scrolling/scrollend-with-snap-on-fractional-offset.html	OK	0/1	passes
+/dom/events/shadow-relatedTarget.html	TIMEOUT	0/2	passes
+/dom/events/webkit-animation-end-event.html	TIMEOUT	1/13	passes
+	PASS	dispatchEvent of a webkitAnimationEnd event does not trigger an unprefixed event handler or listener
+/dom/events/webkit-animation-iteration-event.html	TIMEOUT	1/13	passes
+	PASS	dispatchEvent of a webkitAnimationIteration event does not trigger an unprefixed event handler or listener
+/dom/events/webkit-animation-start-event.html	TIMEOUT	1/13	passes
+	PASS	dispatchEvent of a webkitAnimationStart event does not trigger an unprefixed event handler or listener
+/dom/events/webkit-transition-end-event.html	TIMEOUT	1/13	passes
+	PASS	dispatchEvent of a webkitTransitionEnd event does not trigger an unprefixed event handler or listener
+/dom/events/window-composed-path.html	OK	1/1
+/dom/events/window-event-restored-after-throwing-onerror.html	OK	0/1	passes
+/dom/historical-mutation-events.html	OK	10/10
+/dom/historical.html	OK	65/80
+	FAIL	Attr member must be removed: isId
+	FAIL	Attr member must be removed: schemaTypeInfo
+	FAIL	DocumentType member must be removed: entities
+	FAIL	DocumentType member must be removed: internalSubset
+	FAIL	DocumentType member must be removed: notations
+	FAIL	Node member must be removed: attributes
+	FAIL	Node member must be removed: getFeature
+	FAIL	Node member must be removed: getUserData
+	FAIL	Node member must be removed: hasAttributes
+	FAIL	Node member must be removed: isSupported
+	FAIL	Node member must be removed: localName
+	FAIL	Node member must be removed: namespaceURI
+	FAIL	Node member must be removed: prefix
+	FAIL	Node member must be removed: rootNode
+	FAIL	Node member must be removed: setUserData
+/dom/idlharness.window.html?exclude=Node	OK	0/1	passes
+/dom/idlharness.window.html?include=Node	OK	0/1	passes
+/dom/interface-objects.html	ERROR	1/2
+	FAIL	Interface objects properties should not be Enumerable
+/dom/lists/DOMTokenList-Iterable.html	OK	6/6
+/dom/lists/DOMTokenList-coverage-for-attributes.html	ERROR	115/175
+	FAIL	a.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	FAIL	a.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	FAIL	a.relList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	FAIL	a.relList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	FAIL	area.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	FAIL	area.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	FAIL	area.relList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	FAIL	iframe.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	FAIL	iframe.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	FAIL	iframe.sandbox in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	FAIL	link.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	FAIL	link.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	FAIL	link.relList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	FAIL	link.sizes in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	FAIL	output.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	FAIL	output.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	FAIL	output.htmlFor in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	FAIL	td.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	FAIL	td.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	FAIL	th.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	FAIL	th.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+/dom/lists/DOMTokenList-iteration.html	OK	4/6
+	FAIL	classList inheritance from Array.prototype
+	FAIL	classList.forEach
+/dom/lists/DOMTokenList-stringifier.html	OK	0/1	passes
+/dom/lists/DOMTokenList-value.html	OK	0/1	passes
+/dom/nodes/Attr-prefix.html	OK	0/6	passes
+/dom/nodes/CharacterData-appendChild.html	OK	0/9	passes
+/dom/nodes/CharacterData-appendData.html	OK	12/14
+	FAIL	Comment.appendData()
+	FAIL	Text.appendData()
+/dom/nodes/CharacterData-data.html	OK	14/16
+	FAIL	Comment.data = undefined
+	FAIL	Text.data = undefined
+/dom/nodes/CharacterData-deleteData.html	OK	0/18	passes
+/dom/nodes/CharacterData-insertData.html	OK	0/18	passes
+/dom/nodes/CharacterData-remove.html	ERROR	0/1
+/dom/nodes/CharacterData-replaceData.html	OK	0/34	passes
+/dom/nodes/CharacterData-substringData.html	OK	2/28	passes
+	PASS	Comment.substringData() with too few arguments
+	PASS	Text.substringData() with too few arguments
+/dom/nodes/CharacterData-surrogates.html	OK	0/8	passes
+/dom/nodes/ChildNode-after.html	OK	4/45	passes
+	PASS	Comment.after() on a child without any parent.
+	PASS	Element.after() on a child without any parent.
+	PASS	Element.after() with the empty string as an argument.
+	PASS	Text.after() on a child without any parent.
+/dom/nodes/ChildNode-before.html	OK	4/45	passes
+	PASS	Comment.before() on a child without any parent.
+	PASS	Element.before() on a child without any parent.
+	PASS	Element.before() with the empty string as an argument.
+	PASS	Text.before() on a child without any parent.
+/dom/nodes/ChildNode-replaceWith.html	OK	3/33	passes
+	PASS	Element.replaceWith() with empty string as an argument.
+	PASS	Element.replaceWith() with only text as an argument.
+	PASS	Element.replaceWith() without any argument.
+/dom/nodes/Comment-constructor.html	TIMEOUT	2/16	passes
+	PASS	new Comment(): instanceof
+	PASS	new Comment(): prototype chain
+/dom/nodes/DOMImplementation-createDocument-no-browsing-context.html	OK	3/5
+	FAIL	createHTMLDocument: proxied event handlers on body are null without a window
+	FAIL	new DOMImplementation() throws
+/dom/nodes/DOMImplementation-createDocument.html	OK	0/2	passes
+/dom/nodes/DOMImplementation-createDocumentType.html	OK	1/82	passes
+	PASS	DOMImplementation.createDocumentType(qualifiedName, publicId, systemId)
+/dom/nodes/DOMImplementation-createHTMLDocument-with-saved-implementation.html	OK	0/1	passes
+/dom/nodes/DOMImplementation-createHTMLDocument.html	OK	1/13	passes
+	PASS	createHTMLDocument(): URL parsing
+/dom/nodes/DOMImplementation-hasFeature.html	OK	137/137
+/dom/nodes/Document-adoptNode-DocumentFragment-with-host.window.html	OK	1/7	passes
+	PASS	appendChild() template.content: moves children, fragment ownerDocument stays
+/dom/nodes/Document-adoptNode.html	OK	0/7	passes
+/dom/nodes/Document-base-url-not-live.window.html	TIMEOUT	0/2	passes
+/dom/nodes/Document-characterSet-normalization-1.html	TIMEOUT	0/315	passes
+/dom/nodes/Document-characterSet-normalization-2.html	TIMEOUT	0/339	passes
+/dom/nodes/Document-cloneNode-about-base-url-relative.window.html	OK	0/4	passes
+/dom/nodes/Document-cloneNode-about-base-url.window.html	OK	0/5	passes
+/dom/nodes/Document-cloneNode-base-url-xml.window.html	OK	0/3	passes
+/dom/nodes/Document-cloneNode-base-url.window.html	TIMEOUT	0/11	passes
+/dom/nodes/Document-cloneNode-srcdoc-base-url.window.html	TIMEOUT	0/4	passes
+/dom/nodes/Document-constructor.html	OK	0/5	passes
+/dom/nodes/Document-contentType/contentType/contenttype_bmp.html	OK	0/1	passes
+/dom/nodes/Document-contentType/contentType/contenttype_css.html	OK	0/1	passes
+/dom/nodes/Document-contentType/contentType/contenttype_datauri_02.html	OK	0/1	passes
+/dom/nodes/Document-contentType/contentType/contenttype_gif.html	OK	0/1	passes
+/dom/nodes/Document-contentType/contentType/contenttype_html.html	OK	0/1	passes
+/dom/nodes/Document-contentType/contentType/contenttype_javascripturi.html	TIMEOUT	0/1	passes
+/dom/nodes/Document-contentType/contentType/contenttype_jpg.html	OK	0/1	passes
+/dom/nodes/Document-contentType/contentType/contenttype_png.html	OK	0/1	passes
+/dom/nodes/Document-contentType/contentType/contenttype_txt.html	OK	0/1	passes
+/dom/nodes/Document-contentType/contentType/contenttype_xml.html	OK	0/1	passes
+/dom/nodes/Document-contentType/contentType/createDocument.html	OK	0/1	passes
+/dom/nodes/Document-contentType/contentType/createHTMLDocument.html	OK	0/1	passes
+/dom/nodes/Document-contentType/contentType/xhr_responseType_document.html	OK	0/1	passes
+/dom/nodes/Document-createAttribute.html	OK	0/36	passes
+/dom/nodes/Document-createCDATASection.html	TIMEOUT	0/1	passes
+/dom/nodes/Document-createComment.html	OK	4/6
+	FAIL	createComment(null)
+	FAIL	createComment(undefined)
+/dom/nodes/Document-createElement.html	OK	0/147	passes
+/dom/nodes/Document-createElementNS.html	OK	0/596	passes
+/dom/nodes/Document-createEvent-touchevent.window.html	OK	0/3	passes
+/dom/nodes/Document-createProcessingInstruction.html	OK	1/49	passes
+	PASS	Document.createProcessingInstruction in HTML documents
+/dom/nodes/Document-createTextNode.html	OK	6/6
+/dom/nodes/Document-createTreeWalker.html	OK	4/5
+	FAIL	Required arguments to createTreeWalker should be required.
+/dom/nodes/Document-doctype.html	OK	0/2	passes
+/dom/nodes/Document-getElementById.html	OK	17/18
+	FAIL	changing attribute's value via `Attr` gotten from `Element.attribute`.
+/dom/nodes/Document-getElementsByClassName.html	OK	0/1	passes
+/dom/nodes/Document-getElementsByTagName.html	OK	3/18	passes
+	PASS	Caching is allowed
+	PASS	Element in HTML namespace, no prefix, non-ascii characters in name
+	PASS	getElementsByTagName('*')
+/dom/nodes/Document-getElementsByTagNameNS.html	OK	0/14	passes
+/dom/nodes/Document-implementation.html	OK	1/2
+	FAIL	Getting implementation off the same document
+/dom/nodes/Document-importNode.html	OK	0/7	passes
+/dom/nodes/DocumentFragment-constructor.html	OK	1/2
+	FAIL	Create a valid document DocumentFragment
+/dom/nodes/DocumentFragment-getElementById.html	OK	4/6
+	FAIL	Empty string ID values
+	FAIL	It must return null when there are no matches
+/dom/nodes/DocumentFragment-querySelectorAll-after-modification.html	OK	1/1
+/dom/nodes/DocumentType-literal.html	OK	0/1	passes
+/dom/nodes/DocumentType-remove.html	OK	0/4	passes
+/dom/nodes/Element-childElement-null.html	OK	1/1
+/dom/nodes/Element-childElementCount-dynamic-add.html	OK	1/1
+/dom/nodes/Element-childElementCount-dynamic-remove.html	OK	1/1
+/dom/nodes/Element-childElementCount-nochild.html	OK	1/1
+/dom/nodes/Element-childElementCount.html	OK	1/1
+/dom/nodes/Element-children.html	OK	0/2	passes
+/dom/nodes/Element-classlist.html	OK	1370/1420
+	FAIL	.supports() must throw TypeError (HTML node)
+	FAIL	.supports() must throw TypeError (MathML node)
+	FAIL	.supports() must throw TypeError (XHTML node)
+	FAIL	.supports() must throw TypeError (XML node with null namespace)
+	FAIL	.supports() must throw TypeError (foo node)
+	FAIL	Assigning to classList (HTML node)
+	FAIL	Assigning to classList (MathML node)
+	FAIL	Assigning to classList (XHTML node)
+	FAIL	Assigning to classList (XML node with null namespace)
+	FAIL	Assigning to classList (foo node)
+	FAIL	classList.item() when set to "   a  a b" (HTML node)
+	FAIL	classList.item() when set to "   a  a b" (MathML node)
+	FAIL	classList.item() when set to "   a  a b" (XHTML node)
+	FAIL	classList.item() when set to "   a  a b" (XML node with null namespace)
+	FAIL	classList.item() when set to "   a  a b" (foo node)
+	FAIL	classList.item() when set to "\\t\\n\\f\\r a\\t\\n\\f\\r b\\t\\n\\f\\r " (HTML node)
+	FAIL	classList.item() when set to "\\t\\n\\f\\r a\\t\\n\\f\\r b\\t\\n\\f\\r " (MathML node)
+	FAIL	classList.item() when set to "\\t\\n\\f\\r a\\t\\n\\f\\r b\\t\\n\\f\\r " (XHTML node)
+	FAIL	classList.item() when set to "\\t\\n\\f\\r a\\t\\n\\f\\r b\\t\\n\\f\\r " (XML node with null namespace)
+	FAIL	classList.item() when set to "\\t\\n\\f\\r a\\t\\n\\f\\r b\\t\\n\\f\\r " (foo node)
+	FAIL	classList.item() when set to "a b" (HTML node)
+	FAIL	classList.item() when set to "a b" (MathML node)
+	FAIL	classList.item() when set to "a b" (XHTML node)
+	FAIL	classList.item() when set to "a b" (XML node with null namespace)
+	FAIL	classList.item() when set to "a b" (foo node)
+	FAIL	classList.item() when set to "a" (HTML node)
+	FAIL	classList.item() when set to "a" (MathML node)
+	FAIL	classList.item() when set to "a" (XHTML node)
+	FAIL	classList.item() when set to "a" (XML node with null namespace)
+	FAIL	classList.item() when set to "a" (foo node)
+	FAIL	classList.item() when set to "aa AA aa" (HTML node)
+	FAIL	classList.item() when set to "aa AA aa" (MathML node)
+	FAIL	classList.item() when set to "aa AA aa" (XHTML node)
+	FAIL	classList.item() when set to "aa AA aa" (XML node with null namespace)
+	FAIL	classList.item() when set to "aa AA aa" (foo node)
+	FAIL	classList.remove("a") with attribute value null (HTML node)
+	FAIL	classList.remove("a") with attribute value null (MathML node)
+	FAIL	classList.remove("a") with attribute value null (XHTML node)
+	FAIL	classList.remove("a") with attribute value null (XML node with null namespace)
+	FAIL	classList.remove("a") with attribute value null (foo node)
+	FAIL	classList.remove("a", "b") with attribute value null (HTML node)
+	FAIL	classList.remove("a", "b") with attribute value null (MathML node)
+	FAIL	classList.remove("a", "b") with attribute value null (XHTML node)
+	FAIL	classList.remove("a", "b") with attribute value null (XML node with null namespace)
+	FAIL	classList.remove("a", "b") with attribute value null (foo node)
+	FAIL	classList.replace(" ", "") with attribute value null (HTML node)
+	FAIL	classList.replace(" ", "") with attribute value null (MathML node)
+	FAIL	classList.replace(" ", "") with attribute value null (XHTML node)
+	FAIL	classList.replace(" ", "") with attribute value null (XML node with null namespace)
+	FAIL	classList.replace(" ", "") with attribute value null (foo node)
+/dom/nodes/Element-closest-null-selectors.html	OK	2/2
+/dom/nodes/Element-closest.html	OK	26/29
+	FAIL	Element.closest with context node 'test11' and selector ':invalid'
+	FAIL	Element.closest with context node 'test4' and selector ':has(> :scope)'
+	FAIL	Element.closest with context node 'test4' and selector 'div > :scope'
+/dom/nodes/Element-firstElementChild-namespace.html	OK	0/1	passes
+/dom/nodes/Element-firstElementChild.html	OK	1/1
+/dom/nodes/Element-getElementsByClassName.html	OK	1/3	passes
+	PASS	getElementsByClassName should work on disconnected subtrees.
+/dom/nodes/Element-getElementsByTagName-change-document-HTMLNess.html	TIMEOUT	0/1	passes
+/dom/nodes/Element-getElementsByTagName.html	OK	4/19	passes
+	PASS	Caching is allowed
+	PASS	Element in HTML namespace, no prefix, non-ascii characters in name
+	PASS	Matching the context object
+	PASS	getElementsByTagName('*')
+/dom/nodes/Element-getElementsByTagNameNS.html	OK	0/16	passes
+/dom/nodes/Element-hasAttribute.html	OK	2/2
+/dom/nodes/Element-hasAttributes.html	OK	2/2
+/dom/nodes/Element-insertAdjacentElement.html	OK	0/6	passes
+/dom/nodes/Element-insertAdjacentText.html	OK	0/6	passes
+/dom/nodes/Element-lastElementChild.html	OK	1/1
+/dom/nodes/Element-matches-active-pseudo-class.html	OK	4/4
+/dom/nodes/Element-matches-complex-nth-last-of-type.html	OK	1/1
+/dom/nodes/Element-matches-disabled-pseudo-class.html	OK	1/11	passes
+	PASS	Input in enabled fieldset should match :enabled pseudo-class
+/dom/nodes/Element-matches-namespaced-elements.html	OK	3/6
+	FAIL	empty string namespace, webkitMatchesSelector
+	FAIL	has a namespace, *|, webkitMatchesSelector
+	FAIL	has a namespace, webkitMatchesSelector
+/dom/nodes/Element-matches.html	OK	586/669
+	FAIL	DIV Element.matches no parameter
+	FAIL	Detached Element.matches: :lang pseudo-class selector, matching specified language with exact value (with no refNodes): #pseudo-lang-div2:lang(fr)
+	FAIL	Detached Element.matches: :lang pseudo-class selector, matching specified language with partial value (with no refNodes): #pseudo-lang-div3:lang(en)
+	FAIL	Detached Element.matches: Empty String: 
+	FAIL	Detached Element.matches: Invalid ID: #
+	FAIL	Detached Element.matches: Invalid [att=value] selector: [*=test]
+	FAIL	Detached Element.matches: Invalid [att=value] selector: [*|*=test]
+	FAIL	Detached Element.matches: Invalid [att=value] selector: [class= space unquoted ]
+	FAIL	Detached Element.matches: Invalid character: (
+	FAIL	Detached Element.matches: Invalid character: )
+	FAIL	Detached Element.matches: Invalid character: <
+	FAIL	Detached Element.matches: Invalid character: >
+	FAIL	Detached Element.matches: Invalid character: [
+	FAIL	Detached Element.matches: Invalid character: ]
+	FAIL	Detached Element.matches: Invalid character: {
+	FAIL	Detached Element.matches: Invalid character: }
+	FAIL	Detached Element.matches: Invalid class: .
+	FAIL	Detached Element.matches: Invalid class: ..test
+	FAIL	Detached Element.matches: Invalid class: .5cm
+	FAIL	Detached Element.matches: Invalid class: .bar.
+	FAIL	Detached Element.matches: Invalid class: .foo..quux
+	FAIL	Detached Element.matches: Invalid combinator: div % address, p
+	FAIL	Detached Element.matches: Invalid combinator: div ++ address, p
+	FAIL	Detached Element.matches: Invalid combinator: div ~~ address, p
+	FAIL	Detached Element.matches: Invalid group of selectors: div,
+	FAIL	Detached Element.matches: Invalid namespace: $|div
+	FAIL	Detached Element.matches: Invalid namespace: ^|div
+	FAIL	Detached Element.matches: Invalid pseudo-element: :: before
+	FAIL	Detached Element.matches: Invalid pseudo-element: :::before
+	FAIL	Detached Element.matches: Relative selector: >*
+	FAIL	Detached Element.matches: Undeclared namespace: :not(ns|div)
+	FAIL	Detached Element.matches: Undeclared namespace: ns|div
+	FAIL	Detached Element.matches: Unknown pseudo-class: :example
+	FAIL	Detached Element.matches: Unknown pseudo-class: div:example
+	FAIL	Detached Element.matches: Unknown pseudo-class: div:linkexample
+	FAIL	Detached Element.matches: Unknown pseudo-element: ::example
+	FAIL	Detached Element.matches: Unknown pseudo-element: div::example
+	FAIL	Document should not support matches
+	FAIL	Fragment Element.matches: :lang pseudo-class selector, matching specified language with exact value (with no refNodes): #pseudo-lang-div2:lang(fr)
+	FAIL	Fragment Element.matches: :lang pseudo-class selector, matching specified language with partial value (with no refNodes): #pseudo-lang-div3:lang(en)
+	FAIL	In-document Element.matches: :lang pseudo-class selector, matching inherited language (1) (with no refNodes): #pseudo-lang-div1:lang(en)
+	FAIL	In-document Element.matches: :lang pseudo-class selector, matching inherited language (with no refNodes): #pseudo-lang-div1:lang(en)
+	FAIL	In-document Element.matches: :lang pseudo-class selector, matching specified language with exact value (1) (with no refNodes): #pseudo-lang-div2:lang(fr)
+	FAIL	In-document Element.matches: :lang pseudo-class selector, matching specified language with exact value (with no refNodes): #pseudo-lang-div2:lang(fr)
+	FAIL	In-document Element.matches: :lang pseudo-class selector, matching specified language with partial value (1) (with no refNodes): #pseudo-lang-div3:lang(en)
+	FAIL	In-document Element.matches: :lang pseudo-class selector, matching specified language with partial value (with no refNodes): #pseudo-lang-div3:lang(en)
+	FAIL	In-document Element.matches: :target pseudo-class selector, matching the element referenced by the URL fragment identifier (with no refNodes): :target
+	FAIL	In-document Element.matches: Empty String: 
+	FAIL	In-document Element.matches: Invalid ID: #
+	FAIL	In-document Element.matches: Invalid [att=value] selector: [*=test]
+	FAIL	In-document Element.matches: Invalid [att=value] selector: [*|*=test]
+	FAIL	In-document Element.matches: Invalid [att=value] selector: [class= space unquoted ]
+	FAIL	In-document Element.matches: Invalid character: (
+	FAIL	In-document Element.matches: Invalid character: )
+	FAIL	In-document Element.matches: Invalid character: <
+	FAIL	In-document Element.matches: Invalid character: >
+	FAIL	In-document Element.matches: Invalid character: [
+	FAIL	In-document Element.matches: Invalid character: ]
+	FAIL	In-document Element.matches: Invalid character: {
+	FAIL	In-document Element.matches: Invalid character: }
+	FAIL	In-document Element.matches: Invalid class: .
+	FAIL	In-document Element.matches: Invalid class: ..test
+	FAIL	In-document Element.matches: Invalid class: .5cm
+	FAIL	In-document Element.matches: Invalid class: .bar.
+	FAIL	In-document Element.matches: Invalid class: .foo..quux
+	FAIL	In-document Element.matches: Invalid combinator: div % address, p
+	FAIL	In-document Element.matches: Invalid combinator: div ++ address, p
+	FAIL	In-document Element.matches: Invalid combinator: div ~~ address, p
+	FAIL	In-document Element.matches: Invalid group of selectors: div,
+	FAIL	In-document Element.matches: Invalid namespace: $|div
+	FAIL	In-document Element.matches: Invalid namespace: ^|div
+	FAIL	In-document Element.matches: Invalid pseudo-element: :: before
+	FAIL	In-document Element.matches: Invalid pseudo-element: :::before
+	FAIL	In-document Element.matches: Relative selector: >*
+	FAIL	In-document Element.matches: Undeclared namespace: :not(ns|div)
+	FAIL	In-document Element.matches: Undeclared namespace: ns|div
+	FAIL	In-document Element.matches: Unknown pseudo-class: :example
+	FAIL	In-document Element.matches: Unknown pseudo-class: div:example
+	FAIL	In-document Element.matches: Unknown pseudo-class: div:linkexample
+	FAIL	In-document Element.matches: Unknown pseudo-element: ::example
+	FAIL	In-document Element.matches: Unknown pseudo-element: div::example
+	FAIL	NULL Element.matches no parameter
+	FAIL	UNDEFINED Element.matches no parameter
+/dom/nodes/Element-nextElementSibling.html	OK	1/1
+/dom/nodes/Element-previousElementSibling.html	OK	1/1
+/dom/nodes/Element-querySelectorAll-context-element.html	OK	3/3
+/dom/nodes/Element-remove.html	OK	4/4
+/dom/nodes/Element-removeAttribute.html	OK	0/2	passes
+/dom/nodes/Element-removeAttributeNS.html	OK	0/1	passes
+/dom/nodes/Element-setAttribute-crbug-1138487.html	OK	1/1
+/dom/nodes/Element-setAttribute.html	OK	0/2	passes
+/dom/nodes/Element-setAttributeNodeNS.html	OK	0/3	passes
+/dom/nodes/Element-siblingElement-null.html	OK	1/1
+/dom/nodes/Element-tagName-adopt.html	OK	0/1	passes
+/dom/nodes/Element-tagName.html	OK	2/6	passes
+	PASS	tagName should not upper-case for SVG elements in HTML documents.
+	PASS	tagName should upper-case for HTML elements in HTML documents.
+/dom/nodes/Element-webkitMatchesSelector.html	OK	7/669	passes
+	PASS	Document should not support webkitMatchesSelector
+	PASS	Fragment should not support webkitMatchesSelector
+	PASS	In-document Element.webkitMatchesSelector: :link and :visited pseudo-class selectors, matching no elements (with no refNodes): #head :link, #head :visited
+	PASS	In-document Element.webkitMatchesSelector: :link and :visited pseudo-class selectors, matching no elements (with refNode Element):  :link, #head :visited
+	PASS	NULL Element.webkitMatchesSelector no parameter
+	PASS	Selectors-API Level 2 Test Suite: HTML with Selectors Level 3
+	PASS	UNDEFINED Element.webkitMatchesSelector no parameter
+/dom/nodes/MutationObserver-attributes.html	TIMEOUT	37/42
+	TIMEOUT	attributes Element.attributes.value: same id mutation
+	TIMEOUT	attributes Element.attributes.value: update mutation
+	FAIL	attributes Element.removeAttributeNS: removal mutation
+	FAIL	attributes Element.setAttributeNS: creation mutation
+	FAIL	attributes Element.setAttributeNS: prefixed attribute creation mutation
+/dom/nodes/MutationObserver-callback-arguments.html	OK	0/1	passes
+/dom/nodes/MutationObserver-callback-order.window.html	OK	1/3	passes
+	PASS	The mutation observer microtask is only queued once a record is queued for an observer
+/dom/nodes/MutationObserver-callback-tricky.html	OK	2/2
+/dom/nodes/MutationObserver-characterData.html	OK	5/12	passes
+	PASS	characterData Text.appendData: empty string mutation
+	PASS	characterData Text.appendData: null string mutation
+	PASS	characterData Text.appendData: simple mutation
+	PASS	characterData Text.data: simple mutation
+	PASS	characterData Text.data: simple mutation without oldValue
+/dom/nodes/MutationObserver-childList.html	TIMEOUT	23/40
+	TIMEOUT	childList Node.appendChild: fragment removal mutations
+	TIMEOUT	childList Node.insertBefore: fragment removal mutations
+	TIMEOUT	childList Node.normalize mutation
+	TIMEOUT	childList Node.normalize mutations
+	FAIL	childList Node.replaceChild: internal replacement mutation
+	FAIL	childList Node.replaceChild: replacement mutation
+	FAIL	childList Node.replaceChild: self internal replacement mutation
+	FAIL	childList Node.textContent: textContent no mutation
+	FAIL	childList ParentNode.replaceChildren: move an existing child
+	FAIL	childList ParentNode.replaceChildren: self replacement of only child
+	TIMEOUT	childList Range.deleteContents: child and data removal mutation
+	TIMEOUT	childList Range.deleteContents: child removal mutation
+	TIMEOUT	childList Range.extractContents: child and data removal mutation
+	TIMEOUT	childList Range.extractContents: child removal mutation
+	TIMEOUT	childList Range.insertNode: child insertion mutation
+	FAIL	childList Range.insertNode: children insertion mutation
+	TIMEOUT	childList Range.surroundContents: children removal and addition mutation
+/dom/nodes/MutationObserver-cross-realm-callback-report-exception.html	TIMEOUT	0/1
+/dom/nodes/MutationObserver-disconnect.html	OK	2/2
+/dom/nodes/MutationObserver-document.html	OK	1/4	passes
+	PASS	setup test
+/dom/nodes/MutationObserver-inner-outer.html	OK	2/3
+	FAIL	outerHTML mutation
+/dom/nodes/MutationObserver-overlapping-registrations.html	OK	1/3	passes
+	PASS	Observers registered on separate targets do not share registrations
+/dom/nodes/MutationObserver-sanity.html	TIMEOUT	11/16
+	FAIL	Should throw if attributeFilter is present and attributes is false
+	FAIL	Should throw if attributeOldValue is true and attributes is false
+	FAIL	Should throw if characterDataOldValue is true and characterData is false
+	FAIL	Should throw if none of childList, attributes, characterData are true
+	TIMEOUT	attributeOldValue:false (present) auto-enables attribute observation
+/dom/nodes/MutationObserver-takeRecords.html	OK	3/3
+/dom/nodes/MutationObserver-textContent.html	TIMEOUT	1/4	passes
+	PASS	Setting Element.textContent
+/dom/nodes/MutationObserver-transient-registered-observers.window.html	OK	5/17	passes
+	PASS	A removed subtree is no longer observed after mutation observers are notified, even if no record was queued
+	PASS	A removed subtree is no longer observed after mutation observers are notified, even if the callback was not invoked
+	PASS	disconnect() stops observing a removed subtree
+	PASS	disconnect() stops observing a subtree removed from a removed subtree
+	PASS	observe() on a node in a removed subtree keeps observing it after mutation observers are notified
+/dom/nodes/Node-appendChild-cereactions-vs-script.window.html	OK	0/1	passes
+/dom/nodes/Node-appendChild.html	OK	5/11	passes
+	PASS	Appending null to a comment
+	PASS	Appending null to a doctype
+	PASS	Appending null to a text node
+	PASS	Appending to a leaf node.
+	PASS	WebIDL tests
+/dom/nodes/Node-baseURI.html	OK	0/9	passes
+/dom/nodes/Node-childNodes-cache-2.html	OK	1/1
+/dom/nodes/Node-childNodes-cache.html	OK	1/1
+/dom/nodes/Node-childNodes.html	OK	1/6	passes
+	PASS	Iterator behavior of Node.childNodes
+/dom/nodes/Node-cloneNode-XMLDocument.html	OK	0/1	passes
+/dom/nodes/Node-cloneNode-document-allow-declarative-shadow-roots.window.html	OK	0/1	passes
+/dom/nodes/Node-cloneNode-document-with-doctype.html	OK	0/3	passes
+/dom/nodes/Node-cloneNode-parser-created-names.html	OK	2/2
+/dom/nodes/Node-cloneNode-svg.html	OK	0/4	passes
+/dom/nodes/Node-cloneNode.html	OK	102/135
+	FAIL	Node with custom prototype
+	FAIL	createAttribute
+	FAIL	createAttributeNS
+	FAIL	createElement(area)
+	FAIL	createElement(base)
+	FAIL	createElement(caption)
+	FAIL	createElement(col)
+	FAIL	createElement(colgroup)
+	FAIL	createElement(data)
+	FAIL	createElement(datalist)
+	FAIL	createElement(del)
+	FAIL	createElement(dir)
+	FAIL	createElement(dl)
+	FAIL	createElement(font)
+	FAIL	createElement(frame)
+	FAIL	createElement(frameset)
+	FAIL	createElement(ins)
+	FAIL	createElement(legend)
+	FAIL	createElement(map)
+	FAIL	createElement(meter)
+	FAIL	createElement(optgroup)
+	FAIL	createElement(output)
+	FAIL	createElement(param)
+	FAIL	createElement(q)
+	FAIL	createElement(tbody)
+	FAIL	createElement(time)
+	FAIL	createElement(track)
+	FAIL	createElement(unknown)
+	FAIL	createElementNS HTML
+	FAIL	createProcessingInstruction
+	FAIL	implementation.createDocument
+	FAIL	implementation.createDocumentType
+	FAIL	implementation.createHTMLDocument
+/dom/nodes/Node-compareDocumentPosition.html	ERROR	0/1
+/dom/nodes/Node-constants.html	OK	0/8	passes
+/dom/nodes/Node-contains.html	ERROR	0/1
+/dom/nodes/Node-insertBefore.html	OK	1/40	passes
+	PASS	Calling insertBefore with a non-Node first argument on a leaf node DocumentType must throw TypeError.
+/dom/nodes/Node-isConnected-shadow-dom.html	OK	2/2
+/dom/nodes/Node-isConnected.html	OK	1/2
+	FAIL	Test with iframes
+/dom/nodes/Node-isEqualNode.html	OK	3/9	passes
+	PASS	comments should be compared on data
+	PASS	document fragments should not be compared based on properties
+	PASS	text nodes should be compared on data
+/dom/nodes/Node-isSameNode.html	OK	5/9
+	FAIL	attributes should be compared on reference
+	FAIL	doctypes should be compared on reference
+	FAIL	documents should be compared on reference
+	FAIL	processing instructions should be compared on reference
+/dom/nodes/Node-lookupNamespaceURI.html	OK	0/68	passes
+/dom/nodes/Node-mutation-adoptNode.html	OK	0/2	passes
+/dom/nodes/Node-nodeName.html	OK	5/6
+	FAIL	For DocumentType nodes, nodeName should return the name.
+/dom/nodes/Node-nodeValue.html	OK	5/7
+	FAIL	DocumentType.nodeValue
+	FAIL	ProcessingInstruction.nodeValue
+/dom/nodes/Node-normalize-2.html	OK	0/2	passes
+/dom/nodes/Node-normalize.html	OK	1/8	passes
+	PASS	normalize() queues no mutation records for a single nonempty text node
+/dom/nodes/Node-parentElement.html	OK	11/12
+	FAIL	When the parent is a document, parentElement should be null (doctype)
+/dom/nodes/Node-parentNode.html	TIMEOUT	3/5
+	FAIL	Doctype
+	NOTRUN	Removed iframe
+/dom/nodes/Node-properties.html	ERROR	0/1
+/dom/nodes/Node-removeChild.html	OK	0/28	passes
+/dom/nodes/Node-replaceChild.html	OK	4/29	passes
+	PASS	Replacing a node with its next sibling should work (2 children)
+	PASS	Replacing a node with its next sibling should work (4 children)
+	PASS	Replacing an element with a DocumentFragment should allow a child of the DocumentFragment to be found by Id.
+	PASS	replaceChild should work in the presence of mutation events.
+/dom/nodes/Node-textContent.html	TIMEOUT	0/1
+/dom/nodes/NodeList-Iterable.html	OK	7/8
+	FAIL	live NodeLists are for-of iterable and update appropriately
+/dom/nodes/NodeList-live-mutations.window.html	OK	0/4	passes
+/dom/nodes/NodeList-static-length-getter-tampered-1.html	OK	0/1	passes
+/dom/nodes/NodeList-static-length-getter-tampered-2.html	OK	0/1	passes
+/dom/nodes/NodeList-static-length-getter-tampered-3.html	OK	0/1	passes
+/dom/nodes/NodeList-static-length-getter-tampered-indexOf-1.html	OK	0/1	passes
+/dom/nodes/NodeList-static-length-getter-tampered-indexOf-2.html	OK	0/1	passes
+/dom/nodes/NodeList-static-length-getter-tampered-indexOf-3.html	OK	0/1	passes
+/dom/nodes/NonDocumentTypeChildNode-sibling-element.html	OK	2/6	passes
+	PASS	Element's nextElementSibling chains correctly and ends with null
+	PASS	Element's previousElementSibling chains correctly and ends with null
+/dom/nodes/ParentNode-append.html	OK	10/25	passes
+	PASS	DocumentFragment.append() with one element and text as argument, on a parent having a child.
+	PASS	DocumentFragment.append() with only one element as an argument, on a parent having no child.
+	PASS	DocumentFragment.append() with only text as an argument, on a parent having no child.
+	PASS	DocumentFragment.append() with the same element twice.
+	PASS	DocumentFragment.append() without any argument, on a parent having no child.
+	PASS	Element.append() with one element and text as argument, on a parent having a child.
+	PASS	Element.append() with only one element as an argument, on a parent having no child.
+	PASS	Element.append() with only text as an argument, on a parent having no child.
+	PASS	Element.append() with the same element twice.
+	PASS	Element.append() without any argument, on a parent having no child.
+/dom/nodes/ParentNode-children.html	OK	0/1	passes
+/dom/nodes/ParentNode-prepend.html	OK	8/22	passes
+	PASS	DocumentFragment.prepend() with one element and text as argument, on a parent having a child.
+	PASS	DocumentFragment.prepend() with only one element as an argument, on a parent having no child.
+	PASS	DocumentFragment.prepend() with only text as an argument, on a parent having no child.
+	PASS	DocumentFragment.prepend() without any argument, on a parent having no child.
+	PASS	Element.prepend() with one element and text as argument, on a parent having a child.
+	PASS	Element.prepend() with only one element as an argument, on a parent having no child.
+	PASS	Element.prepend() with only text as an argument, on a parent having no child.
+	PASS	Element.prepend() without any argument, on a parent having no child.
+/dom/nodes/ParentNode-properties.html	OK	9/12
+	FAIL	Document.children
+	FAIL	DocumentFragment.children
+	FAIL	Element.children
+/dom/nodes/ParentNode-querySelector-All-comma-selector.html	OK	2/2
+/dom/nodes/ParentNode-querySelector-All-multiple-not.html	OK	1/1
+/dom/nodes/ParentNode-querySelector-All-scope.html	OK	8/8
+/dom/nodes/ParentNode-querySelector-All.html	OK	1563/1975
+	FAIL	Detached Element.querySelector no parameter
+	FAIL	Detached Element.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
+	FAIL	Detached Element.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
+	FAIL	Detached Element.querySelector: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
+	FAIL	Detached Element.querySelector: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
+	FAIL	Detached Element.querySelector: :root pseudo-class selector, not matching document root element: :root
+	FAIL	Detached Element.querySelector: Empty String: 
+	FAIL	Detached Element.querySelector: Invalid ID: #
+	FAIL	Detached Element.querySelector: Invalid [att=value] selector: [*=test]
+	FAIL	Detached Element.querySelector: Invalid [att=value] selector: [*|*=test]
+	FAIL	Detached Element.querySelector: Invalid [att=value] selector: [class= space unquoted ]
+	FAIL	Detached Element.querySelector: Invalid character: (
+	FAIL	Detached Element.querySelector: Invalid character: )
+	FAIL	Detached Element.querySelector: Invalid character: <
+	FAIL	Detached Element.querySelector: Invalid character: >
+	FAIL	Detached Element.querySelector: Invalid character: [
+	FAIL	Detached Element.querySelector: Invalid character: ]
+	FAIL	Detached Element.querySelector: Invalid character: {
+	FAIL	Detached Element.querySelector: Invalid character: }
+	FAIL	Detached Element.querySelector: Invalid class: .
+	FAIL	Detached Element.querySelector: Invalid class: ..test
+	FAIL	Detached Element.querySelector: Invalid class: .5cm
+	FAIL	Detached Element.querySelector: Invalid class: .bar.
+	FAIL	Detached Element.querySelector: Invalid class: .foo..quux
+	FAIL	Detached Element.querySelector: Invalid combinator: div % address, p
+	FAIL	Detached Element.querySelector: Invalid combinator: div ++ address, p
+	FAIL	Detached Element.querySelector: Invalid combinator: div ~~ address, p
+	FAIL	Detached Element.querySelector: Invalid group of selectors: div,
+	FAIL	Detached Element.querySelector: Invalid namespace: $|div
+	FAIL	Detached Element.querySelector: Invalid namespace: ^|div
+	FAIL	Detached Element.querySelector: Invalid pseudo-element: :: before
+	FAIL	Detached Element.querySelector: Invalid pseudo-element: :::before
+	FAIL	Detached Element.querySelector: Namespace selector, matching any elements in no namespace only: #no-namespace |*
+	FAIL	Detached Element.querySelector: Namespace selector, matching div elements in no namespace only: #no-namespace |div
+	FAIL	Detached Element.querySelector: Relative selector: >*
+	FAIL	Detached Element.querySelector: Undeclared namespace: :not(ns|div)
+	FAIL	Detached Element.querySelector: Undeclared namespace: ns|div
+	FAIL	Detached Element.querySelector: Unknown pseudo-class: :example
+	FAIL	Detached Element.querySelector: Unknown pseudo-class: div:example
+	FAIL	Detached Element.querySelector: Unknown pseudo-class: div:linkexample
+	FAIL	Detached Element.querySelector: Unknown pseudo-element: ::example
+	FAIL	Detached Element.querySelector: Unknown pseudo-element: div::example
+	FAIL	Detached Element.querySelectorAll no parameter
+	FAIL	Detached Element.querySelectorAll returns NodeList instance
+	FAIL	Detached Element.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
+	FAIL	Detached Element.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
+	FAIL	Detached Element.querySelectorAll: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
+	FAIL	Detached Element.querySelectorAll: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
+	FAIL	Detached Element.querySelectorAll: :root pseudo-class selector, not matching document root element: :root
+	FAIL	Detached Element.querySelectorAll: Empty String: 
+	FAIL	Detached Element.querySelectorAll: Invalid ID: #
+	FAIL	Detached Element.querySelectorAll: Invalid [att=value] selector: [*=test]
+	FAIL	Detached Element.querySelectorAll: Invalid [att=value] selector: [*|*=test]
+	FAIL	Detached Element.querySelectorAll: Invalid [att=value] selector: [class= space unquoted ]
+	FAIL	Detached Element.querySelectorAll: Invalid character: (
+	FAIL	Detached Element.querySelectorAll: Invalid character: )
+	FAIL	Detached Element.querySelectorAll: Invalid character: <
+	FAIL	Detached Element.querySelectorAll: Invalid character: >
+	FAIL	Detached Element.querySelectorAll: Invalid character: [
+	FAIL	Detached Element.querySelectorAll: Invalid character: ]
+	FAIL	Detached Element.querySelectorAll: Invalid character: {
+	FAIL	Detached Element.querySelectorAll: Invalid character: }
+	FAIL	Detached Element.querySelectorAll: Invalid class: .
+	FAIL	Detached Element.querySelectorAll: Invalid class: ..test
+	FAIL	Detached Element.querySelectorAll: Invalid class: .5cm
+	FAIL	Detached Element.querySelectorAll: Invalid class: .bar.
+	FAIL	Detached Element.querySelectorAll: Invalid class: .foo..quux
+	FAIL	Detached Element.querySelectorAll: Invalid combinator: div % address, p
+	FAIL	Detached Element.querySelectorAll: Invalid combinator: div ++ address, p
+	FAIL	Detached Element.querySelectorAll: Invalid combinator: div ~~ address, p
+	FAIL	Detached Element.querySelectorAll: Invalid group of selectors: div,
+	FAIL	Detached Element.querySelectorAll: Invalid namespace: $|div
+	FAIL	Detached Element.querySelectorAll: Invalid namespace: ^|div
+	FAIL	Detached Element.querySelectorAll: Invalid pseudo-element: :: before
+	FAIL	Detached Element.querySelectorAll: Invalid pseudo-element: :::before
+	FAIL	Detached Element.querySelectorAll: Namespace selector, matching any elements in no namespace only: #no-namespace |*
+	FAIL	Detached Element.querySelectorAll: Namespace selector, matching div elements in no namespace only: #no-namespace |div
+	FAIL	Detached Element.querySelectorAll: Relative selector: >*
+	FAIL	Detached Element.querySelectorAll: Undeclared namespace: :not(ns|div)
+	FAIL	Detached Element.querySelectorAll: Undeclared namespace: ns|div
+	FAIL	Detached Element.querySelectorAll: Unknown pseudo-class: :example
+	FAIL	Detached Element.querySelectorAll: Unknown pseudo-class: div:example
+	FAIL	Detached Element.querySelectorAll: Unknown pseudo-class: div:linkexample
+	FAIL	Detached Element.querySelectorAll: Unknown pseudo-element: ::example
+	FAIL	Detached Element.querySelectorAll: Unknown pseudo-element: div::example
+	FAIL	Document.querySelector no parameter
+	FAIL	Document.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
+	FAIL	Document.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
+	FAIL	Document.querySelector: :lang pseudo-class selector, matching inherited language: #pseudo-lang-div1:lang(en)
+	FAIL	Document.querySelector: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
+	FAIL	Document.querySelector: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
+	FAIL	Document.querySelector: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
+	FAIL	Document.querySelector: Empty String: 
+	FAIL	Document.querySelector: Invalid ID: #
+	FAIL	Document.querySelector: Invalid [att=value] selector: [*=test]
+	FAIL	Document.querySelector: Invalid [att=value] selector: [*|*=test]
+	FAIL	Document.querySelector: Invalid [att=value] selector: [class= space unquoted ]
+	FAIL	Document.querySelector: Invalid character: (
+	FAIL	Document.querySelector: Invalid character: )
+	FAIL	Document.querySelector: Invalid character: <
+	FAIL	Document.querySelector: Invalid character: >
+	FAIL	Document.querySelector: Invalid character: [
+	FAIL	Document.querySelector: Invalid character: ]
+	FAIL	Document.querySelector: Invalid character: {
+	FAIL	Document.querySelector: Invalid character: }
+	FAIL	Document.querySelector: Invalid class: .
+	FAIL	Document.querySelector: Invalid class: ..test
+	FAIL	Document.querySelector: Invalid class: .5cm
+	FAIL	Document.querySelector: Invalid class: .bar.
+	FAIL	Document.querySelector: Invalid class: .foo..quux
+	FAIL	Document.querySelector: Invalid combinator: div % address, p
+	FAIL	Document.querySelector: Invalid combinator: div ++ address, p
+	FAIL	Document.querySelector: Invalid combinator: div ~~ address, p
+	FAIL	Document.querySelector: Invalid group of selectors: div,
+	FAIL	Document.querySelector: Invalid namespace: $|div
+	FAIL	Document.querySelector: Invalid namespace: ^|div
+	FAIL	Document.querySelector: Invalid pseudo-element: :: before
+	FAIL	Document.querySelector: Invalid pseudo-element: :::before
+	FAIL	Document.querySelector: Namespace selector, matching any elements in no namespace only: #no-namespace |*
+	FAIL	Document.querySelector: Namespace selector, matching div elements in no namespace only: #no-namespace |div
+	FAIL	Document.querySelector: Relative selector: >*
+	FAIL	Document.querySelector: Undeclared namespace: :not(ns|div)
+	FAIL	Document.querySelector: Undeclared namespace: ns|div
+	FAIL	Document.querySelector: Unknown pseudo-class: :example
+	FAIL	Document.querySelector: Unknown pseudo-class: div:example
+	FAIL	Document.querySelector: Unknown pseudo-class: div:linkexample
+	FAIL	Document.querySelector: Unknown pseudo-element: ::example
+	FAIL	Document.querySelector: Unknown pseudo-element: div::example
+	FAIL	Document.querySelectorAll no parameter
+	FAIL	Document.querySelectorAll returns NodeList instance
+	FAIL	Document.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
+	FAIL	Document.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
+	FAIL	Document.querySelectorAll: :lang pseudo-class selector, matching inherited language: #pseudo-lang-div1:lang(en)
+	FAIL	Document.querySelectorAll: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
+	FAIL	Document.querySelectorAll: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
+	FAIL	Document.querySelectorAll: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
+	FAIL	Document.querySelectorAll: Empty String: 
+	FAIL	Document.querySelectorAll: Invalid ID: #
+	FAIL	Document.querySelectorAll: Invalid [att=value] selector: [*=test]
+	FAIL	Document.querySelectorAll: Invalid [att=value] selector: [*|*=test]
+	FAIL	Document.querySelectorAll: Invalid [att=value] selector: [class= space unquoted ]
+	FAIL	Document.querySelectorAll: Invalid character: (
+	FAIL	Document.querySelectorAll: Invalid character: )
+	FAIL	Document.querySelectorAll: Invalid character: <
+	FAIL	Document.querySelectorAll: Invalid character: >
+	FAIL	Document.querySelectorAll: Invalid character: [
+	FAIL	Document.querySelectorAll: Invalid character: ]
+	FAIL	Document.querySelectorAll: Invalid character: {
+	FAIL	Document.querySelectorAll: Invalid character: }
+	FAIL	Document.querySelectorAll: Invalid class: .
+	FAIL	Document.querySelectorAll: Invalid class: ..test
+	FAIL	Document.querySelectorAll: Invalid class: .5cm
+	FAIL	Document.querySelectorAll: Invalid class: .bar.
+	FAIL	Document.querySelectorAll: Invalid class: .foo..quux
+	FAIL	Document.querySelectorAll: Invalid combinator: div % address, p
+	FAIL	Document.querySelectorAll: Invalid combinator: div ++ address, p
+	FAIL	Document.querySelectorAll: Invalid combinator: div ~~ address, p
+	FAIL	Document.querySelectorAll: Invalid group of selectors: div,
+	FAIL	Document.querySelectorAll: Invalid namespace: $|div
+	FAIL	Document.querySelectorAll: Invalid namespace: ^|div
+	FAIL	Document.querySelectorAll: Invalid pseudo-element: :: before
+	FAIL	Document.querySelectorAll: Invalid pseudo-element: :::before
+	FAIL	Document.querySelectorAll: Namespace selector, matching any elements in no namespace only: #no-namespace |*
+	FAIL	Document.querySelectorAll: Namespace selector, matching div elements in no namespace only: #no-namespace |div
+	FAIL	Document.querySelectorAll: Relative selector: >*
+	FAIL	Document.querySelectorAll: Undeclared namespace: :not(ns|div)
+	FAIL	Document.querySelectorAll: Undeclared namespace: ns|div
+	FAIL	Document.querySelectorAll: Unknown pseudo-class: :example
+	FAIL	Document.querySelectorAll: Unknown pseudo-class: div:example
+	FAIL	Document.querySelectorAll: Unknown pseudo-class: div:linkexample
+	FAIL	Document.querySelectorAll: Unknown pseudo-element: ::example
+	FAIL	Document.querySelectorAll: Unknown pseudo-element: div::example
+	FAIL	Empty Element.querySelector: Empty String: 
+	FAIL	Empty Element.querySelector: Invalid ID: #
+	FAIL	Empty Element.querySelector: Invalid [att=value] selector: [*=test]
+	FAIL	Empty Element.querySelector: Invalid [att=value] selector: [*|*=test]
+	FAIL	Empty Element.querySelector: Invalid [att=value] selector: [class= space unquoted ]
+	FAIL	Empty Element.querySelector: Invalid character: (
+	FAIL	Empty Element.querySelector: Invalid character: )
+	FAIL	Empty Element.querySelector: Invalid character: <
+	FAIL	Empty Element.querySelector: Invalid character: >
+	FAIL	Empty Element.querySelector: Invalid character: [
+	FAIL	Empty Element.querySelector: Invalid character: ]
+	FAIL	Empty Element.querySelector: Invalid character: {
+	FAIL	Empty Element.querySelector: Invalid character: }
+	FAIL	Empty Element.querySelector: Invalid class: .
+	FAIL	Empty Element.querySelector: Invalid class: ..test
+	FAIL	Empty Element.querySelector: Invalid class: .5cm
+	FAIL	Empty Element.querySelector: Invalid class: .bar.
+	FAIL	Empty Element.querySelector: Invalid class: .foo..quux
+	FAIL	Empty Element.querySelector: Invalid combinator: div % address, p
+	FAIL	Empty Element.querySelector: Invalid combinator: div ++ address, p
+	FAIL	Empty Element.querySelector: Invalid combinator: div ~~ address, p
+	FAIL	Empty Element.querySelector: Invalid group of selectors: div,
+	FAIL	Empty Element.querySelector: Invalid namespace: $|div
+	FAIL	Empty Element.querySelector: Invalid namespace: ^|div
+	FAIL	Empty Element.querySelector: Invalid pseudo-element: :: before
+	FAIL	Empty Element.querySelector: Invalid pseudo-element: :::before
+	FAIL	Empty Element.querySelector: Relative selector: >*
+	FAIL	Empty Element.querySelector: Undeclared namespace: :not(ns|div)
+	FAIL	Empty Element.querySelector: Undeclared namespace: ns|div
+	FAIL	Empty Element.querySelector: Unknown pseudo-class: :example
+	FAIL	Empty Element.querySelector: Unknown pseudo-class: div:example
+	FAIL	Empty Element.querySelector: Unknown pseudo-class: div:linkexample
+	FAIL	Empty Element.querySelector: Unknown pseudo-element: ::example
+	FAIL	Empty Element.querySelector: Unknown pseudo-element: div::example
+	FAIL	Empty Element.querySelectorAll: Empty String: 
+	FAIL	Empty Element.querySelectorAll: Invalid ID: #
+	FAIL	Empty Element.querySelectorAll: Invalid [att=value] selector: [*=test]
+	FAIL	Empty Element.querySelectorAll: Invalid [att=value] selector: [*|*=test]
+	FAIL	Empty Element.querySelectorAll: Invalid [att=value] selector: [class= space unquoted ]
+	FAIL	Empty Element.querySelectorAll: Invalid character: (
+	FAIL	Empty Element.querySelectorAll: Invalid character: )
+	FAIL	Empty Element.querySelectorAll: Invalid character: <
+	FAIL	Empty Element.querySelectorAll: Invalid character: >
+	FAIL	Empty Element.querySelectorAll: Invalid character: [
+	FAIL	Empty Element.querySelectorAll: Invalid character: ]
+	FAIL	Empty Element.querySelectorAll: Invalid character: {
+	FAIL	Empty Element.querySelectorAll: Invalid character: }
+	FAIL	Empty Element.querySelectorAll: Invalid class: .
+	FAIL	Empty Element.querySelectorAll: Invalid class: ..test
+	FAIL	Empty Element.querySelectorAll: Invalid class: .5cm
+	FAIL	Empty Element.querySelectorAll: Invalid class: .bar.
+	FAIL	Empty Element.querySelectorAll: Invalid class: .foo..quux
+	FAIL	Empty Element.querySelectorAll: Invalid combinator: div % address, p
+	FAIL	Empty Element.querySelectorAll: Invalid combinator: div ++ address, p
+	FAIL	Empty Element.querySelectorAll: Invalid combinator: div ~~ address, p
+	FAIL	Empty Element.querySelectorAll: Invalid group of selectors: div,
+	FAIL	Empty Element.querySelectorAll: Invalid namespace: $|div
+	FAIL	Empty Element.querySelectorAll: Invalid namespace: ^|div
+	FAIL	Empty Element.querySelectorAll: Invalid pseudo-element: :: before
+	FAIL	Empty Element.querySelectorAll: Invalid pseudo-element: :::before
+	FAIL	Empty Element.querySelectorAll: Relative selector: >*
+	FAIL	Empty Element.querySelectorAll: Undeclared namespace: :not(ns|div)
+	FAIL	Empty Element.querySelectorAll: Undeclared namespace: ns|div
+	FAIL	Empty Element.querySelectorAll: Unknown pseudo-class: :example
+	FAIL	Empty Element.querySelectorAll: Unknown pseudo-class: div:example
+	FAIL	Empty Element.querySelectorAll: Unknown pseudo-class: div:linkexample
+	FAIL	Empty Element.querySelectorAll: Unknown pseudo-element: ::example
+	FAIL	Empty Element.querySelectorAll: Unknown pseudo-element: div::example
+	FAIL	Fragment.querySelector no parameter
+	FAIL	Fragment.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
+	FAIL	Fragment.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
+	FAIL	Fragment.querySelector: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
+	FAIL	Fragment.querySelector: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
+	FAIL	Fragment.querySelector: :root pseudo-class selector, not matching document root element: :root
+	FAIL	Fragment.querySelector: Empty String: 
+	FAIL	Fragment.querySelector: Invalid ID: #
+	FAIL	Fragment.querySelector: Invalid [att=value] selector: [*=test]
+	FAIL	Fragment.querySelector: Invalid [att=value] selector: [*|*=test]
+	FAIL	Fragment.querySelector: Invalid [att=value] selector: [class= space unquoted ]
+	FAIL	Fragment.querySelector: Invalid character: (
+	FAIL	Fragment.querySelector: Invalid character: )
+	FAIL	Fragment.querySelector: Invalid character: <
+	FAIL	Fragment.querySelector: Invalid character: >
+	FAIL	Fragment.querySelector: Invalid character: [
+	FAIL	Fragment.querySelector: Invalid character: ]
+	FAIL	Fragment.querySelector: Invalid character: {
+	FAIL	Fragment.querySelector: Invalid character: }
+	FAIL	Fragment.querySelector: Invalid class: .
+	FAIL	Fragment.querySelector: Invalid class: ..test
+	FAIL	Fragment.querySelector: Invalid class: .5cm
+	FAIL	Fragment.querySelector: Invalid class: .bar.
+	FAIL	Fragment.querySelector: Invalid class: .foo..quux
+	FAIL	Fragment.querySelector: Invalid combinator: div % address, p
+	FAIL	Fragment.querySelector: Invalid combinator: div ++ address, p
+	FAIL	Fragment.querySelector: Invalid combinator: div ~~ address, p
+	FAIL	Fragment.querySelector: Invalid group of selectors: div,
+	FAIL	Fragment.querySelector: Invalid namespace: $|div
+	FAIL	Fragment.querySelector: Invalid namespace: ^|div
+	FAIL	Fragment.querySelector: Invalid pseudo-element: :: before
+	FAIL	Fragment.querySelector: Invalid pseudo-element: :::before
+	FAIL	Fragment.querySelector: Namespace selector, matching any elements in no namespace only: #no-namespace |*
+	FAIL	Fragment.querySelector: Namespace selector, matching div elements in no namespace only: #no-namespace |div
+	FAIL	Fragment.querySelector: Relative selector: >*
+	FAIL	Fragment.querySelector: Undeclared namespace: :not(ns|div)
+	FAIL	Fragment.querySelector: Undeclared namespace: ns|div
+	FAIL	Fragment.querySelector: Unknown pseudo-class: :example
+	FAIL	Fragment.querySelector: Unknown pseudo-class: div:example
+	FAIL	Fragment.querySelector: Unknown pseudo-class: div:linkexample
+	FAIL	Fragment.querySelector: Unknown pseudo-element: ::example
+	FAIL	Fragment.querySelector: Unknown pseudo-element: div::example
+	FAIL	Fragment.querySelectorAll no parameter
+	FAIL	Fragment.querySelectorAll returns NodeList instance
+	FAIL	Fragment.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
+	FAIL	Fragment.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
+	FAIL	Fragment.querySelectorAll: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
+	FAIL	Fragment.querySelectorAll: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
+	FAIL	Fragment.querySelectorAll: :root pseudo-class selector, not matching document root element: :root
+	FAIL	Fragment.querySelectorAll: Empty String: 
+	FAIL	Fragment.querySelectorAll: Invalid ID: #
+	FAIL	Fragment.querySelectorAll: Invalid [att=value] selector: [*=test]
+	FAIL	Fragment.querySelectorAll: Invalid [att=value] selector: [*|*=test]
+	FAIL	Fragment.querySelectorAll: Invalid [att=value] selector: [class= space unquoted ]
+	FAIL	Fragment.querySelectorAll: Invalid character: (
+	FAIL	Fragment.querySelectorAll: Invalid character: )
+	FAIL	Fragment.querySelectorAll: Invalid character: <
+	FAIL	Fragment.querySelectorAll: Invalid character: >
+	FAIL	Fragment.querySelectorAll: Invalid character: [
+	FAIL	Fragment.querySelectorAll: Invalid character: ]
+	FAIL	Fragment.querySelectorAll: Invalid character: {
+	FAIL	Fragment.querySelectorAll: Invalid character: }
+	FAIL	Fragment.querySelectorAll: Invalid class: .
+	FAIL	Fragment.querySelectorAll: Invalid class: ..test
+	FAIL	Fragment.querySelectorAll: Invalid class: .5cm
+	FAIL	Fragment.querySelectorAll: Invalid class: .bar.
+	FAIL	Fragment.querySelectorAll: Invalid class: .foo..quux
+	FAIL	Fragment.querySelectorAll: Invalid combinator: div % address, p
+	FAIL	Fragment.querySelectorAll: Invalid combinator: div ++ address, p
+	FAIL	Fragment.querySelectorAll: Invalid combinator: div ~~ address, p
+	FAIL	Fragment.querySelectorAll: Invalid group of selectors: div,
+	FAIL	Fragment.querySelectorAll: Invalid namespace: $|div
+	FAIL	Fragment.querySelectorAll: Invalid namespace: ^|div
+	FAIL	Fragment.querySelectorAll: Invalid pseudo-element: :: before
+	FAIL	Fragment.querySelectorAll: Invalid pseudo-element: :::before
+	FAIL	Fragment.querySelectorAll: Namespace selector, matching any elements in no namespace only: #no-namespace |*
+	FAIL	Fragment.querySelectorAll: Namespace selector, matching div elements in no namespace only: #no-namespace |div
+	FAIL	Fragment.querySelectorAll: Relative selector: >*
+	FAIL	Fragment.querySelectorAll: Undeclared namespace: :not(ns|div)
+	FAIL	Fragment.querySelectorAll: Undeclared namespace: ns|div
+	FAIL	Fragment.querySelectorAll: Unknown pseudo-class: :example
+	FAIL	Fragment.querySelectorAll: Unknown pseudo-class: div:example
+	FAIL	Fragment.querySelectorAll: Unknown pseudo-class: div:linkexample
+	FAIL	Fragment.querySelectorAll: Unknown pseudo-element: ::example
+	FAIL	Fragment.querySelectorAll: Unknown pseudo-element: div::example
+	FAIL	In-document Element.querySelector no parameter
+	FAIL	In-document Element.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
+	FAIL	In-document Element.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
+	FAIL	In-document Element.querySelector: :lang pseudo-class selector, matching inherited language: #pseudo-lang-div1:lang(en)
+	FAIL	In-document Element.querySelector: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
+	FAIL	In-document Element.querySelector: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
+	FAIL	In-document Element.querySelector: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
+	FAIL	In-document Element.querySelector: Empty String: 
+	FAIL	In-document Element.querySelector: Invalid ID: #
+	FAIL	In-document Element.querySelector: Invalid [att=value] selector: [*=test]
+	FAIL	In-document Element.querySelector: Invalid [att=value] selector: [*|*=test]
+	FAIL	In-document Element.querySelector: Invalid [att=value] selector: [class= space unquoted ]
+	FAIL	In-document Element.querySelector: Invalid character: (
+	FAIL	In-document Element.querySelector: Invalid character: )
+	FAIL	In-document Element.querySelector: Invalid character: <
+	FAIL	In-document Element.querySelector: Invalid character: >
+	FAIL	In-document Element.querySelector: Invalid character: [
+	FAIL	In-document Element.querySelector: Invalid character: ]
+	FAIL	In-document Element.querySelector: Invalid character: {
+	FAIL	In-document Element.querySelector: Invalid character: }
+	FAIL	In-document Element.querySelector: Invalid class: .
+	FAIL	In-document Element.querySelector: Invalid class: ..test
+	FAIL	In-document Element.querySelector: Invalid class: .5cm
+	FAIL	In-document Element.querySelector: Invalid class: .bar.
+	FAIL	In-document Element.querySelector: Invalid class: .foo..quux
+	FAIL	In-document Element.querySelector: Invalid combinator: div % address, p
+	FAIL	In-document Element.querySelector: Invalid combinator: div ++ address, p
+	FAIL	In-document Element.querySelector: Invalid combinator: div ~~ address, p
+	FAIL	In-document Element.querySelector: Invalid group of selectors: div,
+	FAIL	In-document Element.querySelector: Invalid namespace: $|div
+	FAIL	In-document Element.querySelector: Invalid namespace: ^|div
+	FAIL	In-document Element.querySelector: Invalid pseudo-element: :: before
+	FAIL	In-document Element.querySelector: Invalid pseudo-element: :::before
+	FAIL	In-document Element.querySelector: Namespace selector, matching any elements in no namespace only: #no-namespace |*
+	FAIL	In-document Element.querySelector: Namespace selector, matching div elements in no namespace only: #no-namespace |div
+	FAIL	In-document Element.querySelector: Relative selector: >*
+	FAIL	In-document Element.querySelector: Undeclared namespace: :not(ns|div)
+	FAIL	In-document Element.querySelector: Undeclared namespace: ns|div
+	FAIL	In-document Element.querySelector: Unknown pseudo-class: :example
+	FAIL	In-document Element.querySelector: Unknown pseudo-class: div:example
+	FAIL	In-document Element.querySelector: Unknown pseudo-class: div:linkexample
+	FAIL	In-document Element.querySelector: Unknown pseudo-element: ::example
+	FAIL	In-document Element.querySelector: Unknown pseudo-element: div::example
+	FAIL	In-document Element.querySelectorAll no parameter
+	FAIL	In-document Element.querySelectorAll returns NodeList instance
+	FAIL	In-document Element.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
+	FAIL	In-document Element.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
+	FAIL	In-document Element.querySelectorAll: :lang pseudo-class selector, matching inherited language: #pseudo-lang-div1:lang(en)
+	FAIL	In-document Element.querySelectorAll: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
+	FAIL	In-document Element.querySelectorAll: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
+	FAIL	In-document Element.querySelectorAll: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
+	FAIL	In-document Element.querySelectorAll: Empty String: 
+	FAIL	In-document Element.querySelectorAll: Invalid ID: #
+	FAIL	In-document Element.querySelectorAll: Invalid [att=value] selector: [*=test]
+	FAIL	In-document Element.querySelectorAll: Invalid [att=value] selector: [*|*=test]
+	FAIL	In-document Element.querySelectorAll: Invalid [att=value] selector: [class= space unquoted ]
+	FAIL	In-document Element.querySelectorAll: Invalid character: (
+	FAIL	In-document Element.querySelectorAll: Invalid character: )
+	FAIL	In-document Element.querySelectorAll: Invalid character: <
+	FAIL	In-document Element.querySelectorAll: Invalid character: >
+	FAIL	In-document Element.querySelectorAll: Invalid character: [
+	FAIL	In-document Element.querySelectorAll: Invalid character: ]
+	FAIL	In-document Element.querySelectorAll: Invalid character: {
+	FAIL	In-document Element.querySelectorAll: Invalid character: }
+	FAIL	In-document Element.querySelectorAll: Invalid class: .
+	FAIL	In-document Element.querySelectorAll: Invalid class: ..test
+	FAIL	In-document Element.querySelectorAll: Invalid class: .5cm
+	FAIL	In-document Element.querySelectorAll: Invalid class: .bar.
+	FAIL	In-document Element.querySelectorAll: Invalid class: .foo..quux
+	FAIL	In-document Element.querySelectorAll: Invalid combinator: div % address, p
+	FAIL	In-document Element.querySelectorAll: Invalid combinator: div ++ address, p
+	FAIL	In-document Element.querySelectorAll: Invalid combinator: div ~~ address, p
+	FAIL	In-document Element.querySelectorAll: Invalid group of selectors: div,
+	FAIL	In-document Element.querySelectorAll: Invalid namespace: $|div
+	FAIL	In-document Element.querySelectorAll: Invalid namespace: ^|div
+	FAIL	In-document Element.querySelectorAll: Invalid pseudo-element: :: before
+	FAIL	In-document Element.querySelectorAll: Invalid pseudo-element: :::before
+	FAIL	In-document Element.querySelectorAll: Namespace selector, matching any elements in no namespace only: #no-namespace |*
+	FAIL	In-document Element.querySelectorAll: Namespace selector, matching div elements in no namespace only: #no-namespace |div
+	FAIL	In-document Element.querySelectorAll: Relative selector: >*
+	FAIL	In-document Element.querySelectorAll: Undeclared namespace: :not(ns|div)
+	FAIL	In-document Element.querySelectorAll: Undeclared namespace: ns|div
+	FAIL	In-document Element.querySelectorAll: Unknown pseudo-class: :example
+	FAIL	In-document Element.querySelectorAll: Unknown pseudo-class: div:example
+	FAIL	In-document Element.querySelectorAll: Unknown pseudo-class: div:linkexample
+	FAIL	In-document Element.querySelectorAll: Unknown pseudo-element: ::example
+	FAIL	In-document Element.querySelectorAll: Unknown pseudo-element: div::example
+/dom/nodes/ParentNode-querySelector-argument-stringification.html	OK	3/3
+/dom/nodes/ParentNode-querySelector-attribute-change.html	OK	7/7
+/dom/nodes/ParentNode-querySelector-basic-has.html	OK	0/1	passes
+/dom/nodes/ParentNode-querySelector-case-insensitive.html	OK	2/2
+/dom/nodes/ParentNode-querySelector-class-change.html	OK	6/6
+/dom/nodes/ParentNode-querySelector-dupe-id.html	OK	2/2
+/dom/nodes/ParentNode-querySelector-empty-attribute-value.html	OK	2/2
+/dom/nodes/ParentNode-querySelector-escapes.html	OK	66/68
+	FAIL	"\\ud83dsurrogateFirst" should never match with "#\\\\d83d surrogateFirst"
+	FAIL	"surrogateSecond\\udd11" should never match with "#surrogateSecond\\\\dd11"
+/dom/nodes/ParentNode-querySelector-external-siblings.html	OK	4/4
+/dom/nodes/ParentNode-querySelector-host-pseudo-class.html	OK	0/1	passes
+/dom/nodes/ParentNode-querySelector-hyphen-prefix.html	OK	2/4
+	FAIL	Class selector with hyphen-prefix followed by numbers
+	FAIL	ID selector with hyphen-prefix followed by numbers
+/dom/nodes/ParentNode-querySelector-innerHTML.html	OK	1/1
+/dom/nodes/ParentNode-querySelector-invalid-comment-like.html	OK	0/3	passes
+/dom/nodes/ParentNode-querySelector-is-nested-pseudo-class.html	OK	2/2
+/dom/nodes/ParentNode-querySelector-is-not.html	OK	1/1
+/dom/nodes/ParentNode-querySelector-last-child-combinator.html	OK	1/1
+/dom/nodes/ParentNode-querySelector-matches.html	OK	4/4
+/dom/nodes/ParentNode-querySelector-namespace-tagname-attribute.html	OK	3/8	passes
+	PASS	does not match attriubte selector without prefix
+	PASS	does not throw on specified namespace attriubte selector if forgiven
+	PASS	does not throw on specified namespace selector if forgiven
+/dom/nodes/ParentNode-querySelector-nested-nth-child.html	OK	1/1
+/dom/nodes/ParentNode-querySelector-nested.html	OK	1/1
+/dom/nodes/ParentNode-querySelector-nth-of-type-complex.html	OK	1/1
+/dom/nodes/ParentNode-querySelector-orphan-scope.html	OK	2/2
+/dom/nodes/ParentNode-querySelector-parent-context.html	OK	1/1
+/dom/nodes/ParentNode-querySelector-scope-in-not.html	OK	1/1
+/dom/nodes/ParentNode-querySelector-scope.html	OK	4/4
+/dom/nodes/ParentNode-querySelector-shadowroot-nth-child.html	OK	1/1
+/dom/nodes/ParentNode-querySelector-svg-not-root.html	OK	1/1
+/dom/nodes/ParentNode-querySelector-tag-case.html	OK	6/6
+/dom/nodes/ParentNode-querySelector-xml-capitalization.window.html	OK	1/3	passes
+	PASS	Descendant combinator with *
+/dom/nodes/ParentNode-querySelectorAll-case-insensitive-attribute-flag.html	OK	2/2
+/dom/nodes/ParentNode-querySelectorAll-namespace.html	OK	0/1	passes
+/dom/nodes/ParentNode-querySelectorAll-nested-not-has.html	OK	0/1	passes
+/dom/nodes/ParentNode-querySelectorAll-not-descendant.html	OK	1/1
+/dom/nodes/ParentNode-querySelectorAll-removed-elements.html	OK	1/1
+/dom/nodes/ParentNode-querySelectorAll-scope-change.html	OK	0/1	passes
+/dom/nodes/ParentNode-querySelectorAll-scope-colon-id-class.html	OK	2/2
+/dom/nodes/ParentNode-querySelectorAll-svg-append.html	OK	2/2
+/dom/nodes/ParentNode-querySelectorAll-svg-class.html	OK	1/1
+/dom/nodes/ParentNode-querySelectors-exclusive.html	OK	1/1
+/dom/nodes/ParentNode-querySelectors-namespaces.html	OK	1/1
+/dom/nodes/ParentNode-querySelectors-space-and-dash-attribute-value.html	OK	2/2
+/dom/nodes/ParentNode-replaceChildren.html	TIMEOUT	10/31	passes
+	PASS	DocumentFragment.replaceChildren() with one element and text as argument, on a parent having a child.
+	PASS	DocumentFragment.replaceChildren() with only one element as an argument, on a parent having no child.
+	PASS	DocumentFragment.replaceChildren() with only text as an argument, on a parent having no child.
+	PASS	DocumentFragment.replaceChildren() without any argument, on a parent having a child.
+	PASS	DocumentFragment.replaceChildren() without any argument, on a parent having no child.
+	PASS	Element.replaceChildren() with one element and text as argument, on a parent having a child.
+	PASS	Element.replaceChildren() with only one element as an argument, on a parent having no child.
+	PASS	Element.replaceChildren() with only text as an argument, on a parent having no child.
+	PASS	Element.replaceChildren() without any argument, on a parent having a child.
+	PASS	Element.replaceChildren() without any argument, on a parent having no child.
+/dom/nodes/SameObject-collections.window.html	OK	3/7	passes
+	PASS	HTMLDataListElement.options is [SameObject]
+	PASS	HTMLTableElement.rows is [SameObject]
+	PASS	HTMLTableSectionElement.rows is [SameObject]
+/dom/nodes/Text-constructor.html	TIMEOUT	2/16	passes
+	PASS	new Text(): instanceof
+	PASS	new Text(): prototype chain
+/dom/nodes/Text-splitText.html	OK	0/6	passes
+/dom/nodes/Text-wholeText.html	OK	0/1	passes
+/dom/nodes/adoption.window.html	OK	1/6	passes
+	PASS	appendChild() and DocumentFragment with host
+/dom/nodes/append-on-Document.html	OK	0/5	passes
+/dom/nodes/attach-shadow-realm-after-adoption.html	OK	0/5	passes
+/dom/nodes/attr-identity-preserved-across-gc.html	OK	0/3	passes
+/dom/nodes/attr-realm-preserved-across-adoption.html	OK	0/1	passes
+/dom/nodes/attributes-namednodemap-cross-document.window.html	OK	0/2	passes
+/dom/nodes/attributes-namednodemap.html	OK	6/8
+	FAIL	setNamedItem and removeNamedItem on `attributes` should add and remove fields from `attributes`
+	FAIL	setNamedItem and removeNamedItem on `attributes` should not interfere with existing method names
+/dom/nodes/attributes.html	OK	9/67	passes
+	PASS	Basic functionality should be intact.
+	PASS	Basic functionality should be intact. (toggleAttribute)
+	PASS	Style attributes are not normalized
+	PASS	Toggling element with inline style should make inline style disappear
+	PASS	Unset attributes return null
+	PASS	setAttribute should not throw even if a load is not allowed
+	PASS	setAttribute should not throw even when qualifiedName starts with 'xmlns'
+	PASS	setAttributeNode, if it fires mutation events, should fire one with the new node when resetting an existing attribute
+	PASS	toggleAttribute should not throw even when qualifiedName starts with 'xmlns'
+/dom/nodes/case.html	OK	55/285	passes
+	PASS	createElement ABC
+	PASS	createElement Abc
+	PASS	createElement abc
+	PASS	createElement Ä
+	PASS	createElement ä
+	PASS	getAttribute ABC
+	PASS	getAttribute Abc
+	PASS	getAttribute abc
+	PASS	getAttribute ä
+	PASS	getAttributeNS abc
+	PASS	getAttributeNS http://FOO,ABC,abc
+	PASS	getAttributeNS http://FOO,ABC,ä
+	PASS	getAttributeNS http://FOO,Abc,abc
+	PASS	getAttributeNS http://FOO,Abc,ä
+	PASS	getAttributeNS http://FOO,abc,abc
+	PASS	getAttributeNS http://FOO,abc,ä
+	PASS	getAttributeNS http://FOO,Ä,abc
+	PASS	getAttributeNS http://FOO,Ä,ä
+	PASS	getAttributeNS http://FOO,ä,abc
+	PASS	getAttributeNS http://FOO,ä,ä
+	PASS	getAttributeNS http://www.w3.org/1999/xhtml,ABC,abc
+	PASS	getAttributeNS http://www.w3.org/1999/xhtml,ABC,ä
+	PASS	getAttributeNS http://www.w3.org/1999/xhtml,Abc,abc
+	PASS	getAttributeNS http://www.w3.org/1999/xhtml,Abc,ä
+	PASS	getAttributeNS http://www.w3.org/1999/xhtml,abc,abc
+	PASS	getAttributeNS http://www.w3.org/1999/xhtml,abc,ä
+	PASS	getAttributeNS http://www.w3.org/1999/xhtml,Ä,abc
+	PASS	getAttributeNS http://www.w3.org/1999/xhtml,Ä,ä
+	PASS	getAttributeNS http://www.w3.org/1999/xhtml,ä,abc
+	PASS	getAttributeNS http://www.w3.org/1999/xhtml,ä,ä
+	PASS	getAttributeNS http://www.w3.org/2000/svg,ABC,abc
+	PASS	getAttributeNS http://www.w3.org/2000/svg,ABC,ä
+	PASS	getAttributeNS http://www.w3.org/2000/svg,Abc,abc
+	PASS	getAttributeNS http://www.w3.org/2000/svg,Abc,ä
+	PASS	getAttributeNS http://www.w3.org/2000/svg,abc,abc
+	PASS	getAttributeNS http://www.w3.org/2000/svg,abc,ä
+	PASS	getAttributeNS http://www.w3.org/2000/svg,Ä,abc
+	PASS	getAttributeNS http://www.w3.org/2000/svg,Ä,ä
+	PASS	getAttributeNS http://www.w3.org/2000/svg,ä,abc
+	PASS	getAttributeNS http://www.w3.org/2000/svg,ä,ä
+	PASS	getAttributeNS ä
+	PASS	getElementsByTagName a:ABC
+	PASS	getElementsByTagName a:Abc
+	PASS	getElementsByTagName a:abc
+	PASS	getElementsByTagName a:Ä
+	PASS	getElementsByTagName a:ä
+	PASS	getElementsByTagName abc
+	PASS	getElementsByTagName Ä
+	PASS	getElementsByTagName ä
+	PASS	setAttribute ABC
+	PASS	setAttribute Abc
+	PASS	setAttribute abc
+	PASS	setAttribute ä
+	PASS	setAttributeNS abc
+	PASS	setAttributeNS ä
+/dom/nodes/create-element-realm-after-adoption.html	OK	0/5	passes
+/dom/nodes/getElementById-namespaced-id.html	OK	0/4	passes
+/dom/nodes/getElementsByClassName-01.htm	OK	1/1
+/dom/nodes/getElementsByClassName-02.htm	OK	1/1
+/dom/nodes/getElementsByClassName-03.htm	OK	0/1	passes
+/dom/nodes/getElementsByClassName-04.htm	OK	1/1
+/dom/nodes/getElementsByClassName-05.htm	OK	0/1	passes
+/dom/nodes/getElementsByClassName-06.htm	OK	0/1	passes
+/dom/nodes/getElementsByClassName-07.htm	OK	1/1
+/dom/nodes/getElementsByClassName-08.htm	OK	1/1
+/dom/nodes/getElementsByClassName-09.htm	OK	1/1
+/dom/nodes/getElementsByClassName-12.htm	OK	1/1
+/dom/nodes/getElementsByClassName-13.htm	OK	0/1	passes
+/dom/nodes/getElementsByClassName-14.htm	OK	1/2
+	FAIL	document.getElementsByClassName(): case-insensitive (quirks mode)
+/dom/nodes/getElementsByClassName-15.htm	OK	1/1
+/dom/nodes/getElementsByClassName-16.htm	OK	0/1	passes
+/dom/nodes/getElementsByClassName-17.htm	OK	1/1
+/dom/nodes/getElementsByClassName-18.htm	OK	0/1	passes
+/dom/nodes/getElementsByClassName-19.htm	OK	1/1
+/dom/nodes/getElementsByClassName-20.htm	OK	0/1	passes
+/dom/nodes/getElementsByClassName-21.htm	OK	0/1	passes
+/dom/nodes/getElementsByClassName-22.htm	OK	0/1	passes
+/dom/nodes/getElementsByClassName-23.htm	OK	1/1
+/dom/nodes/getElementsByClassName-24.htm	OK	1/1
+/dom/nodes/getElementsByClassName-25.htm	OK	0/1	passes
+/dom/nodes/getElementsByClassName-26.htm	OK	1/1
+/dom/nodes/getElementsByClassName-27.htm	OK	1/1
+/dom/nodes/getElementsByClassName-28.htm	OK	1/1
+/dom/nodes/getElementsByClassName-29.htm	OK	1/1
+/dom/nodes/getElementsByClassName-30.htm	OK	1/1
+/dom/nodes/getElementsByClassName-31.htm	OK	1/1
+/dom/nodes/getElementsByClassName-32.html	OK	4/4
+/dom/nodes/getElementsByClassName-empty-set.html	OK	0/3	passes
+/dom/nodes/getElementsByClassName-whitespace-class-names.html	OK	6/26	passes
+	PASS	Passing a MONGOLIAN VOWEL SEPARATOR to getElementsByClassName still finds the span
+	PASS	Passing a NEXT LINE to getElementsByClassName still finds the span
+	PASS	Passing a WORD JOINER to getElementsByClassName still finds the span
+	PASS	Passing a ZERO WIDTH JOINER to getElementsByClassName still finds the span
+	PASS	Passing a ZERO WIDTH NON-JOINER to getElementsByClassName still finds the span
+	PASS	Passing a ZERO WIDTH SPACE to getElementsByClassName still finds the span
+/dom/nodes/insert-adjacent.html	OK	1/14	passes
+	PASS	invalid object argument insertAdjacentElement
+/dom/nodes/insertion-removing-steps/Node-append-form-and-script-from-fragment.html	OK	0/1	passes
+/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-button-from-div.html	OK	0/1	passes
+/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-custom-from-fragment.html	OK	0/1	passes
+/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-default-style-meta-from-fragment.html	OK	0/1	passes
+/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-div-from-fragment.html	OK	0/1	passes
+/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-iframe.html	OK	0/4	passes
+/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-source-from-fragment.html	OK	0/1	passes
+/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-style.html	OK	0/5	passes
+/dom/nodes/insertion-removing-steps/Node-appendChild-script-in-script.html	OK	0/1	passes
+/dom/nodes/insertion-removing-steps/Node-appendChild-script-with-mutation-observer-takeRecords.html	OK	0/1	passes
+/dom/nodes/insertion-removing-steps/Node-appendChild-text-and-script-in-style.html	OK	0/1	passes
+/dom/nodes/insertion-removing-steps/Node-appendChild-text-in-script.html	OK	0/1	passes
+/dom/nodes/insertion-removing-steps/Node-appendChild-three-scripts-from-fragment.html	OK	0/1	passes
+/dom/nodes/insertion-removing-steps/Node-appendChild-three-scripts.html	OK	0/1	passes
+/dom/nodes/insertion-removing-steps/blur-event.window.html	OK	2/2
+/dom/nodes/insertion-removing-steps/change-event.window.html	TIMEOUT	0/2	passes
+/dom/nodes/insertion-removing-steps/frame-post-connection-steps.html	OK	0/4	passes
+/dom/nodes/insertion-removing-steps/insertion-removing-steps-iframe.window.html	OK	3/4
+	FAIL	Insertion steps: load event fires synchronously *after* iframe DOM insertion, as part of the iframe element's insertion steps
+/dom/nodes/insertion-removing-steps/insertion-removing-steps-script.window.html	OK	0/1	passes
+/dom/nodes/insertion-removing-steps/later-script-removed-by-earlier-script.html	OK	2/2
+/dom/nodes/insertion-removing-steps/script-does-not-run-on-child-removal.window.html	OK	1/1
+/dom/nodes/live-collections-batched-mutations.window.html	OK	0/2	passes
+/dom/nodes/moveBefore/Node-moveBefore.html	OK	2/32	passes
+	PASS	Calling moveBefore with a non-Node first argument must throw TypeError.
+	PASS	Calling moveBefore with second argument missing, or other than Node, null, or undefined, must throw TypeError.
+/dom/nodes/moveBefore/child-style-preserve.html	OK	0/1	passes
+/dom/nodes/moveBefore/continue-css-animation-left.html	TIMEOUT	0/1	passes
+/dom/nodes/moveBefore/continue-css-animation-transform.html	TIMEOUT	0/1	passes
+/dom/nodes/moveBefore/continue-css-transition-left-pseudo.html	TIMEOUT	0/1	passes
+/dom/nodes/moveBefore/continue-css-transition-left.html	TIMEOUT	0/1	passes
+/dom/nodes/moveBefore/continue-css-transition-transform-pseudo.html	TIMEOUT	0/1	passes
+/dom/nodes/moveBefore/continue-css-transition-transform.html	TIMEOUT	0/1	passes
+/dom/nodes/moveBefore/css-animation-commit-styles.html	TIMEOUT	0/1	passes
+/dom/nodes/moveBefore/css-transition-cross-document.html	TIMEOUT	0/1	passes
+/dom/nodes/moveBefore/css-transition-cross-shadow.html	TIMEOUT	0/1	passes
+/dom/nodes/moveBefore/css-transition-to-disconnected-document.html	TIMEOUT	0/1	passes
+/dom/nodes/moveBefore/css-transition-trigger.html	OK	0/1	passes
+/dom/nodes/moveBefore/custom-element-move-reactions.html	OK	0/7	passes
+/dom/nodes/moveBefore/dialog-moveBefore-shadow-root.html	OK	0/7	passes
+/dom/nodes/moveBefore/fieldset-child-blur-event.html	OK	0/1	passes
+/dom/nodes/moveBefore/fieldset-child-date-input-blur-event.html	OK	0/1	passes
+/dom/nodes/moveBefore/fire-focusin-focusout.html	OK	0/5	passes
+/dom/nodes/moveBefore/focus-preserve.html	OK	0/5	passes
+/dom/nodes/moveBefore/focus-within.html	OK	0/5	passes
+/dom/nodes/moveBefore/form-associated-custom-element-reset.html	OK	0/4	passes
+/dom/nodes/moveBefore/form-owner-after-move.html	OK	0/28	passes
+/dom/nodes/moveBefore/iframe-document-preserve.window.html	TIMEOUT	0/7	passes
+/dom/nodes/moveBefore/listed-form-element-reset.html	OK	0/6	passes
+/dom/nodes/moveBefore/live-range-updates.html	OK	0/3	passes
+/dom/nodes/moveBefore/modal-dialog.html	OK	0/1	passes
+/dom/nodes/moveBefore/moveBefore-child-list-selector-invalidation.html	OK	0/9	passes
+/dom/nodes/moveBefore/moveBefore-custom-element-registry.html	OK	0/4	passes
+/dom/nodes/moveBefore/moveBefore-dir-auto-shadow-host.html	OK	0/2	passes
+/dom/nodes/moveBefore/moveBefore-dir.html	OK	0/1	passes
+/dom/nodes/moveBefore/moveBefore-disconnected-id-map.html	OK	0/4	passes
+/dom/nodes/moveBefore/moveBefore-display-contents-detach.html	OK	0/1	passes
+/dom/nodes/moveBefore/moveBefore-display-lock-preserve.html	OK	0/1	passes
+/dom/nodes/moveBefore/moveBefore-first-letter-detach.html	OK	0/3	passes
+/dom/nodes/moveBefore/moveBefore-from-light-to-shadow.html	OK	0/1	passes
+/dom/nodes/moveBefore/moveBefore-id-map.html	OK	0/4	passes
+/dom/nodes/moveBefore/moveBefore-image-map.html	OK	0/3	passes
+/dom/nodes/moveBefore/moveBefore-img-fallback-shadow-detach.html	OK	0/1	passes
+/dom/nodes/moveBefore/moveBefore-into-disconnecting-subtree-iframe.html	OK	0/5	passes
+/dom/nodes/moveBefore/moveBefore-into-display-none.html	OK	0/1	passes
+/dom/nodes/moveBefore/moveBefore-lang.html	OK	0/1	passes
+/dom/nodes/moveBefore/moveBefore-legend-into-content-visibility-hidden.html	OK	0/1	passes
+/dom/nodes/moveBefore/moveBefore-name-map.html	OK	0/3	passes
+/dom/nodes/moveBefore/moveBefore-nodeiterator.html	OK	0/1	passes
+/dom/nodes/moveBefore/moveBefore-old-parent-removed-recalc.html	OK	0/1	passes
+/dom/nodes/moveBefore/moveBefore-optgroup.html	OK	0/3	passes
+/dom/nodes/moveBefore/moveBefore-option-recalc-style.html	OK	0/1	passes
+/dom/nodes/moveBefore/moveBefore-parent-slot-changed-detach.html	OK	2/3
+	FAIL	ParentSlotChanged() preserves scroll offset on eager kAtomicMove detach
+/dom/nodes/moveBefore/moveBefore-radio-groups.html	OK	0/8	passes
+/dom/nodes/moveBefore/moveBefore-scroll-marker.html	OK	0/1	passes
+/dom/nodes/moveBefore/moveBefore-scroll-offset-preserve.html	OK	0/2	passes
+/dom/nodes/moveBefore/moveBefore-selector-matching.html	OK	0/1	passes
+/dom/nodes/moveBefore/moveBefore-shadow-boundary-id-change.html	OK	0/2	passes
+/dom/nodes/moveBefore/moveBefore-shadow-host-id-map.html	OK	0/4	passes
+/dom/nodes/moveBefore/moveBefore-shadow-inside.html	OK	0/1	passes
+/dom/nodes/moveBefore/moveBefore-shadow-root.html	OK	0/5	passes
+/dom/nodes/moveBefore/moveBefore-size-query.html	OK	0/1	passes
+/dom/nodes/moveBefore/moveBefore-source-in-picture.html	OK	0/1	passes
+/dom/nodes/moveBefore/moveBefore-style-roots.html	OK	0/4	passes
+/dom/nodes/moveBefore/mutation-observer-moved-subtree.window.html	OK	0/1	passes
+/dom/nodes/moveBefore/mutation-observer.html	OK	0/2	passes
+/dom/nodes/moveBefore/object-crash-regression.html	OK	0/1	passes
+/dom/nodes/moveBefore/popover-preserve.html	OK	0/1	passes
+/dom/nodes/moveBefore/preserve-render-blocking-script.html	TIMEOUT	0/1	passes
+/dom/nodes/moveBefore/preserve-render-blocking-style.html	OK	0/1	passes
+/dom/nodes/moveBefore/relevant-mutations.html	TIMEOUT	0/2	passes
+/dom/nodes/moveBefore/script-move-before.html	OK	0/2	passes
+/dom/nodes/moveBefore/select-option-optgroup.html	OK	0/2	passes
+/dom/nodes/moveBefore/slotchange-events.html	OK	0/4	passes
+/dom/nodes/moveBefore/style-applies.html	OK	0/1	passes
+/dom/nodes/moveBefore/throws-exception.html	OK	0/1	passes
+/dom/nodes/name-validation.html	OK	0/5	passes
+/dom/nodes/namespaced-attribute-mutations.html	OK	8/24	passes
+	PASS	A namespaced multiple attribute does not reset a select
+	PASS	A namespaced src attribute does not prepare a script
+	PASS	append a namespaced event handler attribute preserves an HTML event handler
+	PASS	append a namespaced event handler attribute preserves an SVG event handler
+	PASS	change a namespaced event handler attribute preserves an HTML event handler
+	PASS	change a namespaced event handler attribute preserves an SVG event handler
+	PASS	remove a namespaced event handler attribute preserves an HTML event handler
+	PASS	remove a namespaced event handler attribute preserves an SVG event handler
+/dom/nodes/node-creation-realm.html	OK	0/13	passes
+/dom/nodes/node-realm-adoption-after-frame-removal.html	OK	0/3	passes
+/dom/nodes/node-realm-mixed-across-adoption.html	OK	0/4	passes
+/dom/nodes/node-realm-preserved-across-adoption.html	OK	0/5	passes
+/dom/nodes/node-realm-preserved-across-frameless-adoption.html	OK	0/4	passes
+/dom/nodes/post-connection-steps-shadow-tree.html	OK	0/1	passes
+/dom/nodes/prepend-on-Document.html	OK	0/5	passes
+/dom/nodes/processing-instruction-attributes-clone-and-range.html	OK	0/136	passes
+/dom/nodes/processing-instruction-attributes-greater-than.html	OK	0/21	passes
+/dom/nodes/processing-instruction-attributes.html	OK	1/755	passes
+	PASS	Processing instruction attribute parsing rejects unquoted attributes from xml-parser
+/dom/nodes/processing-instruction-toggleAttribute.html	OK	0/16	passes
+/dom/nodes/query-target-in-load-event.html	OK	0/1	passes
+/dom/nodes/querySelector-empty-id.html	OK	1/1
+/dom/nodes/querySelector-id-nth-child.html	OK	2/2
+/dom/nodes/querySelector-mixed-case.html	OK	0/1	passes
+/dom/nodes/remove-and-adopt-thcrash.html	OK	0/1	passes
+/dom/nodes/remove-next-sibling-during-replace-with.html	OK	0/1	passes
+/dom/nodes/remove-unscopable.html	OK	0/6	passes
+/dom/nodes/rootNode.html	OK	1/5	passes
+	PASS	getRootNode() must return context object's shadow-including root if options's composed is true, and context object's root otherwise
+/dom/nodes/svg-template-querySelector.html	OK	3/3
+/dom/observable/tentative/crashtests/observable-gc.any.html	OK	0/8	passes
+/dom/observable/tentative/crashtests/observable-takeUntil-toArray.any.html	OK	0/1	passes
+/dom/observable/tentative/idlharness.html	OK	0/1	passes
+/dom/observable/tentative/observable-catch.any.html	OK	0/9	passes
+/dom/observable/tentative/observable-constructor.any.html	OK	0/44	passes
+/dom/observable/tentative/observable-constructor.window.html	TIMEOUT	0/4	passes
+/dom/observable/tentative/observable-drop.any.html	OK	0/7	passes
+/dom/observable/tentative/observable-event-target-incumbent.html	TIMEOUT	0/4	passes
+/dom/observable/tentative/observable-event-target.any.html	OK	0/3	passes
+/dom/observable/tentative/observable-event-target.window.html	OK	0/2	passes
+/dom/observable/tentative/observable-every.any.html	OK	0/10	passes
+/dom/observable/tentative/observable-filter.any.html	OK	0/6	passes
+/dom/observable/tentative/observable-finally.any.html	OK	0/10	passes
+/dom/observable/tentative/observable-find.any.html	OK	0/6	passes
+/dom/observable/tentative/observable-first.any.html	OK	0/5	passes
+/dom/observable/tentative/observable-flatMap.any.html	OK	0/7	passes
+/dom/observable/tentative/observable-forEach.any.html	OK	0/6	passes
+/dom/observable/tentative/observable-forEach.window.html	TIMEOUT	0/2	passes
+/dom/observable/tentative/observable-from-iterable-abort-incumbent.html	TIMEOUT	0/4	passes
+/dom/observable/tentative/observable-from.any.html	OK	0/48	passes
+/dom/observable/tentative/observable-inspect.any.html	OK	0/13	passes
+/dom/observable/tentative/observable-last.any.html	OK	0/5	passes
+/dom/observable/tentative/observable-map.any.html	OK	0/6	passes
+/dom/observable/tentative/observable-map.window.html	TIMEOUT	0/1	passes
+/dom/observable/tentative/observable-reduce.any.html	OK	0/8	passes
+/dom/observable/tentative/observable-some.any.html	OK	0/7	passes
+/dom/observable/tentative/observable-switchMap.any.html	OK	0/6	passes
+/dom/observable/tentative/observable-take.any.html	OK	0/6	passes
+/dom/observable/tentative/observable-takeUntil.any.html	OK	0/12	passes
+/dom/observable/tentative/observable-takeUntil.window.html	TIMEOUT	0/2	passes
+/dom/observable/tentative/observable-toArray.any.html	OK	0/6	passes
+/dom/ranges/Range-adopt-test.html	OK	0/4	passes
+/dom/ranges/Range-attribute-nodes.html	OK	0/26	passes
+/dom/ranges/Range-attributes.html	OK	1/1
+/dom/ranges/Range-cloneContents-around-shadow.html	OK	8/25	passes
+	PASS	Range.cloneContents() when "<div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned[Text</span></div><p>abc]def</p>"
+	PASS	Range.cloneContents() when "<div><shadow-root><span>InnerText</span></shadow-root>{<span>UnassignedText</span></div><p>abc]def</p>"
+	PASS	Range.cloneContents() when "<p>abc[def</p><div><shadow-root></slot><span>InnerText</span></shadow-root><slot><span>Assigned]Text</span></div>"
+	PASS	Range.cloneContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>"
+	PASS	Range.cloneContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned]Text</span></div>"
+	PASS	Range.cloneContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>Assigned]Text</span><span>UnassignedText</span></div>"
+	PASS	Range.cloneContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>UnassignedText</span><span>Assigned]Text</span></div>"
+	PASS	Range.cloneContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot></slot></shadow-root><span>Assigned]Text</span></div>"
+/dom/ranges/Range-cloneContents-around-shadow.tentative.html	OK	1/5	passes
+	PASS	Range.cloneContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>" (the shadow is clonable)
+/dom/ranges/Range-cloneContents-in-ShadowRoot.html	OK	1/4	passes
+	PASS	Range.cloneContents() when "<div><shadow-root>{}</shadow-root></div>"
+/dom/ranges/Range-cloneContents.html	ERROR	0/1
+/dom/ranges/Range-cloneRange.html	ERROR	0/1
+/dom/ranges/Range-collapse.html	ERROR	0/1
+/dom/ranges/Range-commonAncestorContainer-2.html	OK	2/6	passes
+	PASS	Detached Range
+	PASS	Normal Ranges
+/dom/ranges/Range-commonAncestorContainer.html	ERROR	0/1
+/dom/ranges/Range-compareBoundaryPoints.html	ERROR	0/1
+/dom/ranges/Range-comparePoint-2.html	OK	1/3	passes
+	PASS	Range.comparePoint 1
+/dom/ranges/Range-comparePoint.html	ERROR	0/1
+/dom/ranges/Range-constructor.html	OK	1/1
+/dom/ranges/Range-deleteContents-around-shadow.html	OK	14/27
+	FAIL	Range.deleteContents() when "<div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned[Text</span></div><p>abc]def</p>": range.deleteContents() should delete a part of the unassigned text and a part of the text
+	FAIL	Range.deleteContents() when "<div><shadow-root><span>InnerText</span></shadow-root><span>{UnassignedText}</span></div>": range.deleteContents() should delete the unassigned text
+	FAIL	Range.deleteContents() when "<div><shadow-root><span>InnerText</span></shadow-root>{<span>UnassignedText</span></div><p>abc]def</p>": range.deleteContents() should delete the unassigned text and a part of the text
+	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root></slot><span>InnerText</span></shadow-root><slot><span>Assigned]Text</span></div>": range.deleteContents() should delete a part of the text and a part of the assigned text
+	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root></slot><span>InnerText</span></shadow-root><slot><span>Assigned]Text</span></div>": range.deleteContents() shouldn't delete the content in the shadow
+	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>": range.deleteContents() should delete a part of the text and the unassigned <span>
+	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned]Text</span></div>": range.deleteContents() should delete a part of the text and a part of the unassigned text
+	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>Assigned]Text</span><span>UnassignedText</span></div>": range.deleteContents() should delete a part of the text and a part of the assigned text
+	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>Assigned]Text</span><span>UnassignedText</span></div>": range.deleteContents() shouldn't delete the content in the shadow
+	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>UnassignedText</span><span>Assigned]Text</span></div>": range.deleteContents() should delete a part of the text, the unassigned <span> and a part of the assigned text
+	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>UnassignedText</span><span>Assigned]Text</span></div>": range.deleteContents() shouldn't delete the content in the shadow
+	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot></slot></shadow-root><span>Assigned]Text</span></div>": range.deleteContents() should delete a part of the text and a part of the assigned text
+	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot></slot></shadow-root><span>Assigned]Text</span></div>": range.deleteContents() shouldn't delete the content in the shadow
+/dom/ranges/Range-deleteContents-around-shadow.tentative.html	OK	0/2	passes
+/dom/ranges/Range-deleteContents-in-ShadowRoot.html	OK	1/4	passes
+	PASS	Range.deleteContents() when "<div><shadow-root>{}</shadow-root></div>"
+/dom/ranges/Range-deleteContents.html	ERROR	0/1
+/dom/ranges/Range-detach.html	OK	1/1
+/dom/ranges/Range-expand-shadow.tentative.html	OK	0/13	passes
+/dom/ranges/Range-extractContents-around-shadow.html	OK	14/44	passes
+	PASS	Range.extractContents() when "<div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned[Text</span></div><p>abc]def</p>"
+	PASS	Range.extractContents() when "<div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned[Text</span></div><p>abc]def</p>": range.extractContents() shouldn't delete the content in the shadow
+	PASS	Range.extractContents() when "<div><shadow-root><span>InnerText</span></shadow-root><span>{UnassignedText}</span></div>"
+	PASS	Range.extractContents() when "<div><shadow-root><span>InnerText</span></shadow-root><span>{UnassignedText}</span></div>": range.extractContents() shouldn't delete the content in the shadow
+	PASS	Range.extractContents() when "<div><shadow-root><span>InnerText</span></shadow-root>{<span>UnassignedText</span></div><p>abc]def</p>"
+	PASS	Range.extractContents() when "<div><shadow-root><span>InnerText</span></shadow-root>{<span>UnassignedText</span></div><p>abc]def</p>": range.extractContents() shouldn't delete the content in the shadow
+	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root></slot><span>InnerText</span></shadow-root><slot><span>Assigned]Text</span></div>"
+	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>"
+	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>": range.extractContents() shouldn't delete the content in the shadow
+	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned]Text</span></div>"
+	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned]Text</span></div>": range.extractContents() shouldn't delete the content in the shadow
+	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>Assigned]Text</span><span>UnassignedText</span></div>"
+	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>UnassignedText</span><span>Assigned]Text</span></div>"
+	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot></slot></shadow-root><span>Assigned]Text</span></div>"
+/dom/ranges/Range-extractContents-around-shadow.tentative.html	OK	2/7	passes
+	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>" (the shadow is clonable)
+	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>" (the shadow is clonable): range.extractContents() shouldn't delete the content in the shadow
+/dom/ranges/Range-extractContents-dynamic-end.html	OK	1/1
+/dom/ranges/Range-extractContents-in-ShadowRoot.html	OK	1/4	passes
+	PASS	Range.extractContents() when "<div><shadow-root>{}</shadow-root></div>"
+/dom/ranges/Range-extractContents.html	ERROR	0/1
+/dom/ranges/Range-in-shadow-after-the-shadow-removed.html?mode=closed	OK	2/2
+/dom/ranges/Range-in-shadow-after-the-shadow-removed.html?mode=open	OK	2/2
+/dom/ranges/Range-insertNode.html	ERROR	0/1
+/dom/ranges/Range-intersectsNode-2.html	OK	0/1	passes
+/dom/ranges/Range-intersectsNode-binding.html	OK	1/1
+/dom/ranges/Range-intersectsNode-shadow.html	OK	0/1	passes
+/dom/ranges/Range-intersectsNode.html	ERROR	0/1
+/dom/ranges/Range-isPointInRange.html	ERROR	0/1
+/dom/ranges/Range-mutations-appendChild.html	ERROR	0/1
+/dom/ranges/Range-mutations-appendData.html	ERROR	0/1
+/dom/ranges/Range-mutations-dataChange.html	ERROR	0/1
+/dom/ranges/Range-mutations-deleteData.html	ERROR	0/1
+/dom/ranges/Range-mutations-insertBefore.html	ERROR	0/1
+/dom/ranges/Range-mutations-insertData.html	ERROR	0/1
+/dom/ranges/Range-mutations-normalize.html	OK	0/6	passes
+/dom/ranges/Range-mutations-removeChild.html	ERROR	0/1
+/dom/ranges/Range-mutations-replaceChild.html	ERROR	0/1
+/dom/ranges/Range-mutations-replaceData.html	ERROR	0/1
+/dom/ranges/Range-mutations-splitText.html	ERROR	0/1
+/dom/ranges/Range-selectNode.html	ERROR	0/1
+/dom/ranges/Range-set.html	ERROR	0/1
+/dom/ranges/Range-stringifier.html	OK	1/5	passes
+	PASS	Range stringifier
+/dom/ranges/Range-surroundContents.html	ERROR	0/1
+/dom/ranges/StaticRange-constructor.html	TIMEOUT	0/1
+/dom/ranges/tentative/OpaqueRange-auto-disconnect.html	OK	0/17	passes
+/dom/ranges/tentative/OpaqueRange-basic.html	OK	0/3	passes
+/dom/ranges/tentative/OpaqueRange-disconnect.html	OK	0/5	passes
+/dom/ranges/tentative/OpaqueRange-display-none.html	OK	0/18	passes
+/dom/ranges/tentative/OpaqueRange-geometry-basic.html	OK	0/14	passes
+/dom/ranges/tentative/OpaqueRange-geometry-complexity-and-visibility.html	OK	0/6	passes
+/dom/ranges/tentative/OpaqueRange-geometry-multiline.html	OK	0/13	passes
+/dom/ranges/tentative/OpaqueRange-geometry-mutations.html	OK	0/12	passes
+/dom/ranges/tentative/OpaqueRange-highlight.html	OK	0/8	passes
+/dom/ranges/tentative/OpaqueRange-highlightsFromPoint.html	OK	0/11	passes
+/dom/ranges/tentative/OpaqueRange-offset.html	OK	0/11	passes
+/dom/ranges/tentative/OpaqueRange-programmatic-updates.html	OK	0/28	passes
+/dom/ranges/tentative/OpaqueRange-range-updates.html	OK	0/4	passes
+/dom/ranges/tentative/OpaqueRange-supported-elements.html	OK	0/6	passes
+/dom/ranges/tentative/OpaqueRange-unsupported-elements.html	OK	0/1	passes
+/dom/ranges/tentative/OpaqueRange-validation.html	OK	0/2	passes
+/dom/traversal/NodeFilter-constants.html	OK	1/2
+	FAIL	Constants for whatToShow on NodeFilter interface object.
+/dom/traversal/NodeIterator-removal-during-filtering.html	OK	0/4	passes
+/dom/traversal/NodeIterator-removal.html	ERROR	0/1
+/dom/traversal/NodeIterator.html	ERROR	0/1
+/dom/traversal/TreeWalker-acceptNode-filter-cross-realm-null-browsing-context.html	CRASH	0/1
+/dom/traversal/TreeWalker-acceptNode-filter-cross-realm.html	OK	0/5	passes
+/dom/traversal/TreeWalker-acceptNode-filter.html	OK	14/14
+/dom/traversal/TreeWalker-basic.html	OK	2/6	passes
+	PASS	Optional arguments to createTreeWalker should be optional (3 passed, null).
+	PASS	Walk over nodes.
+/dom/traversal/TreeWalker-currentNode.html	OK	1/4	passes
+	PASS	Test that TreeWalker.parent() doesn't set the currentNode to a node not under the root.
+/dom/traversal/TreeWalker-nextNode-detached-currentNode.window.html	OK	3/3
+/dom/traversal/TreeWalker-previousNodeLastChildReject.html	OK	1/1
+/dom/traversal/TreeWalker-previousSiblingLastChildSkip.html	OK	0/1	passes
+/dom/traversal/TreeWalker-realm.html	OK	2/2
+/dom/traversal/TreeWalker-traversal-reject.html	OK	6/6
+/dom/traversal/TreeWalker-traversal-skip-most.html	OK	1/2
+	FAIL	Testing nextSibling
+/dom/traversal/TreeWalker-traversal-skip.html	OK	5/6
+	FAIL	Testing firstChild
+/dom/traversal/TreeWalker-walking-outside-a-tree.html	OK	1/1
+/dom/traversal/TreeWalker.html	ERROR	0/1
+/dom/window-extends-event-target.html	OK	1/3	passes
+	PASS	window.addEventListener treats nullish `this` as `window`
+/dom/xpath-evaluation-detached-nodes.html	TIMEOUT	0/18	passes
+/dom/xpath-result-single-node-value-nullable.html	OK	0/1	passes

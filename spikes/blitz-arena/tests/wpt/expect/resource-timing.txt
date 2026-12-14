@@ -1,0 +1,92 @@
+# WPT baseline for resource-timing/ (scripts/wpt/report.py update; format in its docstring).
+/resource-timing/TAO-match.html	TIMEOUT	0/1
+/resource-timing/buffer-full-add-after-full-event.html	TIMEOUT	0/1	passes
+/resource-timing/buffer-full-add-entries-during-callback-that-drop.html	OK	0/1	passes
+/resource-timing/buffer-full-add-entries-during-callback.html	OK	0/1	passes
+/resource-timing/buffer-full-add-then-clear.html	OK	0/1	passes
+/resource-timing/buffer-full-decrease-buffer-during-callback.html	OK	0/1	passes
+/resource-timing/buffer-full-eventually.html	TIMEOUT	0/1	passes
+/resource-timing/buffer-full-increase-buffer-during-callback.html	OK	0/1	passes
+/resource-timing/buffer-full-inspect-buffer-during-callback.html	OK	0/1	passes
+/resource-timing/buffer-full-set-to-current-buffer.html	OK	0/1	passes
+/resource-timing/buffer-full-store-and-clear-during-callback.html	OK	0/1	passes
+/resource-timing/buffer-full-then-decreased.html	OK	0/1	passes
+/resource-timing/buffer-full-then-increased.html	OK	0/1	passes
+/resource-timing/buffer-full-when-populate-entries.html	OK	0/1	passes
+/resource-timing/buffered-flag.any.html	OK	0/1	passes
+/resource-timing/cached-image-from-other-document.html	TIMEOUT	0/3	passes
+/resource-timing/cached-image-gets-single-entry.html	OK	0/1	passes
+/resource-timing/clear-resource-timings.html	OK	0/1	passes
+/resource-timing/document-domain-no-impact-opener.html	TIMEOUT	0/1
+/resource-timing/idlharness.any.html	OK	0/1	passes
+/resource-timing/iframe-non-html.html	TIMEOUT	0/4	passes
+/resource-timing/iframe-sequence-of-events.html	TIMEOUT	0/19	passes
+/resource-timing/iframe-with-download.html	OK	1/1
+/resource-timing/image-sequence-of-events.html	OK	0/3	passes
+/resource-timing/initiator-type-for-script.html	OK	1/1
+/resource-timing/initiator-type/embed.html	OK	0/1	passes
+/resource-timing/initiator-type/img-environment-change.html	OK	0/1	passes
+/resource-timing/initiator-type/img-lazy.html	OK	0/1	passes
+/resource-timing/initiator-type/img-srcset.html	OK	0/1	passes
+/resource-timing/initiator-type/img.html	OK	0/1	passes
+/resource-timing/initiator-type/input.html	OK	0/1	passes
+/resource-timing/initiator-type/picture.html	OK	0/4	passes
+/resource-timing/initiator-type/script.html	OK	0/3	passes
+/resource-timing/initiator-type/style.html	OK	0/4	passes
+/resource-timing/initiator-type/svg.html	OK	0/2	passes
+/resource-timing/initiator-type/workers.html	OK	0/2	passes
+/resource-timing/input-sequence-of-events.html	TIMEOUT	0/1	passes
+/resource-timing/internal-resources-not-counted.html	OK	0/1	passes
+/resource-timing/link-sequence-of-events.html	OK	0/1	passes
+/resource-timing/nested-context-navigations-embed.html	TIMEOUT	0/9	passes
+/resource-timing/nested-context-navigations-iframe.html	TIMEOUT	0/9	passes
+/resource-timing/nested-context-navigations-object.html	TIMEOUT	0/9	passes
+/resource-timing/nested-nav-fallback-timing.html	OK	0/2	passes
+/resource-timing/no-entries-for-cached-import-of-cross-origin-css.html	TIMEOUT	0/3	passes
+/resource-timing/queue-entry-regardless-buffer-size.html	OK	0/1	passes
+/resource-timing/render-blocking-status-link.html	CRASH	0/1
+/resource-timing/resource-ignore-data-url.html	OK	0/1	passes
+/resource-timing/resource-reload-TAO.html	TIMEOUT	0/1
+/resource-timing/resource-timing-failed-fetch-web-bundle.tentative.html	ERROR	0/1
+/resource-timing/resource-timing-failed-fetch.html	OK	0/1	passes
+/resource-timing/resource_connection_reuse_mixed_content.html	OK	2/3
+	FAIL	There should be 2 PerformanceEntries
+/resource-timing/resource_connection_reuse_mixed_content_redirect.html	OK	2/3
+	FAIL	There should be 2 PerformanceEntries
+/resource-timing/resource_dedicated_worker.html	TIMEOUT	0/1	passes
+/resource-timing/resource_reparenting.html	OK	0/1	passes
+/resource-timing/resource_subframe_self_navigation.html	TIMEOUT	0/4	passes
+/resource-timing/response-status-code.cors.html	TIMEOUT	0/1
+/resource-timing/response-status-code.no-cors.html	TIMEOUT	0/1
+/resource-timing/response-status-code.same-origin.html	TIMEOUT	0/100	passes
+/resource-timing/script-rt-entries.html	OK	0/2	passes
+/resource-timing/secure-iframe-in-insecure-context.html	OK	0/2	passes
+/resource-timing/shared-worker-rt-entry.html	TIMEOUT	0/1	passes
+/resource-timing/supported_resource_type.any.html	OK	0/1	passes
+/resource-timing/tentative/initiator-url/dedicated-worker-script.html	OK	0/6	passes
+/resource-timing/tentative/initiator-url/event-handler-overwritten.html	OK	0/1	passes
+/resource-timing/tentative/initiator-url/event-handler.html	OK	0/2	passes
+/resource-timing/tentative/initiator-url/external-script-in-posted-task.html	OK	0/4	passes
+/resource-timing/tentative/initiator-url/external-script.html	OK	0/4	passes
+/resource-timing/tentative/initiator-url/iframe-post-message.html	OK	0/1	passes
+/resource-timing/tentative/initiator-url/inline-document-write.html	OK	0/3	passes
+/resource-timing/tentative/initiator-url/inline-script.html	OK	0/3	passes
+/resource-timing/tentative/initiator-url/module-script-from-document.html	TIMEOUT	0/1
+/resource-timing/tentative/initiator-url/module-script-from-dynamic-importer.html	OK	0/3	passes
+/resource-timing/tentative/initiator-url/module-script-from-static-importer.html	OK	0/4	passes
+/resource-timing/tentative/initiator-url/module-script-from-worker.html	TIMEOUT	0/2	passes
+/resource-timing/tentative/initiator-url/post-message-shared-worker.html	TIMEOUT	0/1	passes
+/resource-timing/tentative/initiator-url/post-message-worker.html	TIMEOUT	0/1	passes
+/resource-timing/tentative/initiator-url/post-task.html	TIMEOUT	0/1
+/resource-timing/tentative/initiator-url/promise.html	OK	0/1	passes
+/resource-timing/tentative/initiator-url/queue-microtask.html	OK	0/1	passes
+/resource-timing/tentative/initiator-url/request-animation-frame.html	OK	0/1	passes
+/resource-timing/tentative/initiator-url/request-idle-callback.html	OK	0/1	passes
+/resource-timing/tentative/initiator-url/set-interval.html	OK	0/1	passes
+/resource-timing/tentative/initiator-url/set-timeout.html	OK	0/1	passes
+/resource-timing/tentative/initiator-url/stylesheet-dynamic.html	OK	0/4	passes
+/resource-timing/tentative/initiator-url/stylesheet-static.html	OK	0/3	passes
+/resource-timing/tentative/initiator-url/xml-http-request.html	OK	0/1	passes
+/resource-timing/test_resource_timing.html	TIMEOUT	0/28	passes
+/resource-timing/tojson.html	OK	0/1	passes
+/resource-timing/xhr-resource-timing.html	OK	0/2	passes

@@ -1,0 +1,6 @@
+# Runner self-check: SARKO_WPT_MANIFEST=sarko-selftest.txt browser --selftest --wpt
+# Expected: hang.html 0/1 TIMEOUT "no result" after the 20 s page limit, pass.html 1/1 after it
+# in the same worker, total 1/2. (Worker kill on a native hang is not reproducible from a page:
+# the JS engine interrupts endless scripts itself.)
+/sarko-selftest/hang.html
+/sarko-selftest/pass.html

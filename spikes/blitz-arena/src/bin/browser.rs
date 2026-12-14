@@ -95,10 +95,14 @@ fn selftest_run(app: &mut App, child: bool) {
     if std::env::args().any(|a| a == "--iframes") {
         std::process::exit(if blitz_arena::frames::selftest::run(app, child) { 0 } else { 1 });
     }
+    if std::env::args().any(|a| a == "--wpt-child") {
+        blitz_arena::webstd::wpt::child_main(app);
+        std::process::exit(0);
+    }
     if let Some(i) = std::env::args().position(|a| a == "--wpt") {
-        // webstd stream: curated web-platform-tests (tests/wpt/MANIFEST.txt).
+        // web-platform-tests (tests/wpt/MANIFEST.txt), run in worker processes (webstd/wpt).
         let filter = std::env::args().nth(i + 1).filter(|f| !f.starts_with("--"));
-        let (pass, total) = blitz_arena::webstd::wpt::run(app, filter.as_deref());
+        let (pass, total) = blitz_arena::webstd::wpt::run(filter.as_deref());
         std::process::exit(if total > 0 && pass > 0 { 0 } else { 1 });
     }
     if std::env::args().any(|a| a == "--dnd") {
