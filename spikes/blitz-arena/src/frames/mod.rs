@@ -503,7 +503,7 @@ pub fn forms_op(p: *mut Root, opn: i32, a: &[Arg]) -> Option<Ret> {
             let r = root(p);
             let doc: &blitz_dom::BaseDocument = &r.doc;
             let (Some(form), sub) = (node_arg(doc, arg(0)), node_arg(doc, arg(1))) else { return Some(Ret::Bool(false)) };
-            match crate::forms::submit::submission(doc, &HashMap::new(), form, sub) {
+            match crate::forms::submit::submission(doc, r.js.text.encoding(), &HashMap::new(), form, sub) {
                 Some(req) if req.method == "GET" => {
                     let url = req.url.clone();
                     navigate(p, p, &url, false);
@@ -686,7 +686,7 @@ pub fn response(app: &mut App, tab: u64, req: u32, res: &Result<crate::net::Resp
         match want {
             Want::Script(k) => {
                 let code = match res {
-                    Ok(r) if r.status < 400 => String::from_utf8_lossy(&r.body).into_owned(),
+                    Ok(r) if r.status < 400 => crate::webstd::encoding::decode_script(&r.body, &r.content_type, root(f).js.text.encoding()),
                     _ => String::new(),
                 };
                 jsdom::script_arrived(f, k, code);

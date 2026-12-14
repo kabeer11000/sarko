@@ -718,7 +718,7 @@
   }); // complete / naturalWidth / naturalHeight: native, defined with the element classes above
   for (const c of ['HTMLAnchorElement', 'HTMLLinkElement']) refl(c, { rel: S('rel'), target: S('target'), download: S('download'), hreflang: S('hreflang'), media: S('media'), as: S('as'), crossOrigin: S('crossorigin'), referrerPolicy: S('referrerpolicy'), integrity: S('integrity') });
   // URL decomposition on links (resolved against the document URL).
-  const urlOf = (el) => { try { return new URL(el.getAttribute('href') || '', location.href); } catch (e) { return null; } };
+  const urlOf = (el) => { try { return globalThis.__sarko_docurl(el.getAttribute('href') || '', location.href); } catch (e) { return null; } };
   for (const c of ['HTMLAnchorElement', 'HTMLAreaElement']) {
     const props = { href: { get() { const u = urlOf(this); return u ? u.href : this.getAttribute('href') || ''; }, set(v) { this.setAttribute('href', v); } } };
     for (const k of ['protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash', 'origin']) {

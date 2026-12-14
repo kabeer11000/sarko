@@ -219,6 +219,17 @@ unsafe extern "C" fn native(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bo
     }
 }
 
+/// The bytes of an ArrayBuffer or ArrayBufferView (any element type; a cross-compartment
+/// wrapper is unwrapped), copied; empty when detached. None for other objects.
+fn buffer_bytes(o: *mut JSObject) -> Option<Vec<u8>> {
+    use mozjs::typedarray::{ArrayBuffer, ArrayBufferView};
+    // `to_vec` copies right away; no JS runs between reading the data pointer and the copy.
+    if let Ok(v) = ArrayBufferView::from(o) {
+        return Some(v.to_vec().unwrap_or_default());
+    }
+    ArrayBuffer::from(o).ok().map(|b| b.to_vec().unwrap_or_default())
+}
+
 /// `__n`: arguments from index `first` on (at most MAX_ARGS),
 /// `f(host, args)`, result into rval. False with an exception pending if it threw.
 unsafe fn call_host(cx: *mut JSContext, args: &CallArgs, argc: u32, first: u32, f: impl FnOnce(*mut c_void, &[Arg]) -> Ret) -> bool {
@@ -234,6 +245,8 @@ unsafe fn call_host(cx: *mut JSContext, args: &CallArgs, argc: u32, first: u32, 
                 Arg::Num(val.to_boolean() as i32 as f64)
             } else if val.is_number() {
                 Arg::Num(val.to_number())
+            } else if let Some(b) = if val.is_object() { buffer_bytes(val.to_object()) } else { None } {
+                Arg::Bytes(b)
             } else {
                 let s = if val.is_string() { val.to_string() } else { mozjs::jsapi::js::ToStringSlow(cx, v) };
                 if s.is_null() {
@@ -258,6 +271,14 @@ unsafe fn call_host(cx: *mut JSContext, args: &CallArgs, argc: u32, first: u32, 
                     return false;
                 }
                 rval.set(StringValue(&*js));
+            }
+            Ret::Bytes(b) => {
+                rooted!(in(cx) let mut arr = null_mut::<JSObject>());
+                // Safety: cx is the live context; `arr` roots the new array until it is returned.
+                if unsafe { mozjs::typedarray::Uint8Array::create(&mut wrap(cx), mozjs::typedarray::CreateWith::Slice(&b), arr.handle_mut()) }.is_err() {
+                    return false;
+                }
+                rval.set(ObjectValue(arr.get()));
             }
             Ret::List(v) => {
                 // Numbers are not GC things: a plain slice can back the HandleValueArray.

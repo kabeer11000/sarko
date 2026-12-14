@@ -292,7 +292,7 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
             let Some(form) = node(doc, arg(0)) else { return Ret::Bool(false) };
             let sub = node(doc, arg(1));
             let s = state(p);
-            match submit::submission(doc, &s.files, form, sub) {
+            match submit::submission(doc, r.js.text.encoding(), &s.files, form, sub) {
                 // GET in the same tab: to the shell now, like Blitz's own submissions (input.rs).
                 Some(req) if !req.new_tab() && req.method == "GET" && s.tab != 0 => {
                     let tab = s.tab;
@@ -310,7 +310,7 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
             let doc: &BaseDocument = &r.doc;
             let Some(form) = node(doc, arg(0)) else { return Ret::Str("[]".into()) };
             let s = state(p);
-            let list = submit::entries(doc, &s.files, form, node(doc, arg(1)));
+            let list = submit::entries(doc, &s.files, form, node(doc, arg(1)), encoding_rs::UTF_8);
             // Files are referenced by (input, index) so FormData shares the input's File objects.
             let mut seen: HashMap<String, usize> = HashMap::new();
             let ids: Vec<u64> = submit::tree(doc, doc.root_node().id)
@@ -459,7 +459,7 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
                     })
                 })
                 .collect();
-            let (body, ct) = submit::encode(&list, arg(1).str());
+            let (body, ct) = submit::encode(&list, arg(1).str(), encoding_rs::UTF_8);
             Ret::Str(format!("{ct}\n{}", latin1(&body)))
         }
         "value" => match node(&r.doc, arg(0)) {

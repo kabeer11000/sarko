@@ -63,6 +63,8 @@ blitz-dom = { version = "0.3.0-beta.7", features = ["floats"] }
 image = { version = "0.25", default-features = false }
 # SVG geometry (webstd/svg.rs); the version Blitz already uses.
 kurbo = "0.13"
+# WHATWG Encoding (webstd/encoding.rs): the version mozjs already links (const tables only).
+encoding_rs = "0.8.44"
 
 [[bin]]
 name = "sarko-host"

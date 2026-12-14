@@ -8,6 +8,7 @@
 //! 820..=839 (clock, observer geometry) in observe.rs.
 //! Binary data crosses as Latin-1 strings (one char per byte), like forms.js bodies.
 
+pub mod encoding; // encoding stream: ops 840..=849
 pub mod observe; // observers stream: ops 820..=839
 pub mod svg;
 pub mod wpt;
@@ -92,7 +93,8 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         }
         54 => {
             // URL parse: href, protocol, username, password, host, hostname, port, pathname,
-            // search, hash, origin joined by U+001F; Null when invalid.
+            // search, hash, origin joined by U+001F; Null when invalid. arg 2 = 1: the query
+            // in the document's encoding (HTML "encoding-parse a URL", e.g. <a>.href).
             let base = match arg(1) {
                 Arg::None => None,
                 b => match url::Url::parse(b.str()) {
@@ -100,7 +102,10 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                     Err(_) => return Ret::Null,
                 },
             };
-            match url::Url::options().base_url(base.as_ref()).parse(arg(0).str()) {
+            let enc = if arg(2).int() != 0 { root(p).js.text.encoding().output_encoding() } else { encoding_rs::UTF_8 };
+            let to = |s: &str| enc.encode(s).0;
+            let opts = url::Url::options().base_url(base.as_ref());
+            match if enc == encoding_rs::UTF_8 { opts } else { opts.encoding_override(Some(&to)) }.parse(arg(0).str()) {
                 Ok(u) => Ret::Str(parts(&u)),
                 Err(_) => Ret::Null,
             }
