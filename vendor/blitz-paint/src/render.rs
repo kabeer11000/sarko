@@ -156,6 +156,9 @@ pub struct BlitzDomPainter<'dom, 'a> {
     /// band of the page). Viewport-fixed boxes keep cancelling the document's scroll, so they
     /// come out shifted by the difference (the embedder moves them back).
     pub(crate) scroll_override: Option<blitz_dom::Point<f64>>,
+    /// sarko patch: with `scroll_override`, where the viewport sits in the painted band
+    /// (`background-attachment: fixed` is positioned against it).
+    pub(crate) band_viewport: Option<kurbo::Rect>,
 }
 
 impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
@@ -218,6 +221,7 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
             nested: false,
             fx_cache: None,
             scroll_override: None,
+            band_viewport: None,
         }
     }
 

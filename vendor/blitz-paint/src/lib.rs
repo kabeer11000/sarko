@@ -100,7 +100,7 @@ pub fn paint_scene_cached(
     y_offset: u32,
     cache: &std::cell::RefCell<EffectsCache>,
 ) {
-    paint_scene_scrolled(scene, doc, scale, width, height, x_offset, y_offset, cache, None);
+    paint_scene_scrolled(scene, doc, scale, width, height, x_offset, y_offset, cache, None, height);
 }
 
 /// sarko patch: [`paint_scene_cached`] with the root scrolled to `scroll` (CSS px) instead of
@@ -118,6 +118,7 @@ pub fn paint_scene_scrolled(
     y_offset: u32,
     cache: &std::cell::RefCell<EffectsCache>,
     scroll: Option<blitz_dom::Point<f64>>,
+    viewport_height: u32,
 ) {
     let custom_widget_scenes: CustomWidgetSceneMap = HashMap::new();
     let mut generator = BlitzDomPainter::new(
@@ -131,6 +132,12 @@ pub fn paint_scene_scrolled(
     );
     generator.fx_cache = Some(cache);
     generator.scroll_override = scroll;
+    // The real viewport within the band (`viewport_height` device px tall), shifted by how far
+    // the document's scroll is past the band's.
+    generator.band_viewport = scroll.map(|s| {
+        let y = (doc.viewport_scroll().y - s.y) * scale;
+        kurbo::Rect::new(x_offset as f64, y_offset as f64 + y, (x_offset + width) as f64, y_offset as f64 + y + viewport_height as f64)
+    });
     generator.paint_scene(scene);
 
     // println!(
