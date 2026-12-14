@@ -32,6 +32,44 @@ pub fn effects_time() -> std::time::Duration {
     std::time::Duration::from_nanos(EFFECTS_NANOS.load(Ordering::Relaxed))
 }
 
+/// sarko patch: filters on the GPU. While the embedder's GPU renderer paints, it lends a
+/// `GpuFilters` ([`with_gpu_filters`]); `filtered` then hands it the recorded commands of the
+/// region instead of rastering and filtering them on the CPU (5 stacked backdrop blurs cost
+/// ~45 ms a frame on the CPU). It may decline (unsupported ops): the CPU path runs as before.
+pub trait GpuFilters {
+    /// Render `rec` replayed with `transform` into a `w` x `h` image, apply `ops` (device
+    /// pixels of that image), and return an image this frame's scene can draw.
+    fn filter(&mut self, rec: &Scene, transform: Affine, w: u32, h: u32, ops: &[Op], clamp_edges: bool) -> Option<ImageData>;
+    /// A cached image from `filter` is drawn again this frame: keep its texture alive.
+    fn keep(&mut self, image: &ImageData);
+}
+
+thread_local! {
+    /// The `GpuFilters` lent for the current paint (null outside `with_gpu_filters`).
+    static GPU: std::cell::Cell<Option<std::ptr::NonNull<dyn GpuFilters + 'static>>> = const { std::cell::Cell::new(None) };
+}
+
+/// Run `paint` with `gpu` handling filters (see [`GpuFilters`]). Not reentrant.
+pub fn with_gpu_filters<R>(gpu: &mut dyn GpuFilters, paint: impl FnOnce() -> R) -> R {
+    // Safety: the pointer only lives in the thread-local for the duration of `paint`, during
+    // which `gpu` is mutably borrowed by this frame (no other access).
+    let ptr: std::ptr::NonNull<dyn GpuFilters + 'static> = unsafe { std::mem::transmute(std::ptr::NonNull::from(gpu)) };
+    GPU.with(|g| g.set(Some(ptr)));
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            GPU.with(|g| g.set(None));
+        }
+    }
+    let _reset = Reset;
+    paint()
+}
+
+fn gpu<R>(f: impl FnOnce(&mut dyn GpuFilters) -> R) -> Option<R> {
+    // Safety: set only by `with_gpu_filters`, which outlives every use on this thread.
+    GPU.with(|g| g.get()).map(|mut p| f(unsafe { p.as_mut() }))
+}
+
 pub(crate) fn add_effects_time(t: std::time::Instant) {
     EFFECTS_NANOS.fetch_add(t.elapsed().as_nanos() as u64, Ordering::Relaxed);
 }
@@ -89,7 +127,7 @@ const MAX_SIDE: u32 = 4096;
 
 /// One filter function in device pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Op {
+pub enum Op {
     Blur(f32),
     /// dx, dy, standard deviation, premultiplied RGBA colour.
     Shadow(f32, f32, f32, [f32; 4]),
@@ -393,18 +431,24 @@ pub(crate) fn filtered(
             e.2 = frame;
             let image = e.1.clone();
             c.stats.0 += 1;
+            gpu(|g| g.keep(&image));
             return image;
         }
         c.stats.1 += 1;
     }
-    let mut px = raster(w, h, |s| rec.replay(s, Affine::scale(1.0 / k)));
-    apply(&mut px, w as usize, h as usize, ops, clamp_edges);
-    let image = ImageData {
-        data: Blob::from(px),
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::AlphaPremultiplied,
-        width: w,
-        height: h,
+    let image = match gpu(|g| g.filter(&rec, Affine::scale(1.0 / k), w, h, ops, clamp_edges)).flatten() {
+        Some(image) => image,
+        None => {
+            let mut px = raster(w, h, |s| rec.replay(s, Affine::scale(1.0 / k)));
+            apply(&mut px, w as usize, h as usize, ops, clamp_edges);
+            ImageData {
+                data: Blob::from(px),
+                format: ImageFormat::Rgba8,
+                alpha_type: ImageAlphaType::AlphaPremultiplied,
+                width: w,
+                height: h,
+            }
+        }
     };
     if let Some(c) = cache {
         let mut c = c.borrow_mut();

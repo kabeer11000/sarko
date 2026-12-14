@@ -84,6 +84,12 @@ fn selftest_run(app: &mut App, child: bool) {
     let args: Vec<String> = std::env::args().collect();
     if let Some(i) = args.iter().position(|a| a == "--probe") {
         let url = args.get(i + 1).cloned().unwrap_or_else(|| "https://www.youtube.com/".into());
+        // PROBE_GPU=1: paint with the offscreen GPU renderer (read back for PROBE_PNG), to check
+        // what the GPU path draws (filters on the GPU, render_fx.rs).
+        let gpu = std::env::var_os("PROBE_GPU").is_some();
+        if gpu {
+            app.renderer = Some(blitz_arena::render::Renderer::offscreen(blitz_arena::render::Want::Gpu, app.w as u32, app.h as u32));
+        }
         let t0 = Instant::now();
         app.new_tab(&url);
         let mut buf = vec![0u32; app.w * app.h];
@@ -138,6 +144,13 @@ fn selftest_run(app: &mut App, child: bool) {
             mb(tab.arena().unwrap().used()),
             if root.js.has_ctx() { mb(blitz_arena::js::heap_size(root.js.ctx as *mut _)) } else { "-".into() }
         );
+        if gpu {
+            app.content_dirty = true;
+            app.render_content(&mut buf);
+            if let Some(px) = app.renderer.as_mut().and_then(|r| r.present()) {
+                buf[..app.w * app.h].copy_from_slice(&px[..app.w * app.h]);
+            }
+        }
         if let Ok(path) = std::env::var("PROBE_PNG") {
             let (w, h) = (app.w, app.h - CHROME_H);
             let px: Vec<u8> = buf[CHROME_H * app.w..].iter().flat_map(|&p| [(p >> 16) as u8, (p >> 8) as u8, p as u8]).collect();

@@ -90,7 +90,8 @@ pub struct Renderer {
     /// Phase times of the last presented frame.
     pub last: FrameStats,
     backend: Backend,
-    mirror: Mirror,
+    /// Shared by the frame's painter and the GPU filter replays (render_fx.rs): one at a time.
+    mirror: std::cell::RefCell<Mirror>,
     /// Filtered images (CSS filter / backdrop-filter) reused while their region draws the same
     /// commands (blitz-paint effects.rs). System heap, filtered pixels only (no document blobs),
     /// so tab switches, hibernation and revive need nothing; unused entries go after 2 frames.
@@ -117,6 +118,8 @@ struct Gpu {
     vello: vello::Renderer,
     scene: vello::Scene,
     name: String,
+    /// CSS filters on the GPU (render_fx.rs); SARKO_GPU_FX=0 keeps them on the CPU (A/B).
+    fx: Option<crate::render_fx::GpuFx>,
 }
 
 enum Target {
@@ -233,7 +236,7 @@ impl Renderer {
             Backend::Cpu(_) if cfg!(feature = "mt") => "cpu (vello_cpu, multithreaded)",
             Backend::Cpu(_) => "cpu (vello_cpu)",
         };
-        let mut r = Renderer { stats: FrameStats::default(), last: FrameStats::default(), backend, mirror: Mirror::default(), fx: Default::default(), frame: Vec::new(), w, h, scale: 1.0, name };
+        let mut r = Renderer { stats: FrameStats::default(), last: FrameStats::default(), backend, mirror: Default::default(), fx: Default::default(), frame: Vec::new(), w, h, scale: 1.0, name };
         r.frame = r.new_frame();
         r
     }
@@ -314,12 +317,20 @@ impl Renderer {
         let gpu = matches!(self.backend, Backend::Gpu(_));
         arena::outside(|| match &mut self.backend {
             Backend::Gpu(g) => {
-                let mut vp = VelloScenePainter::new(&mut g.scene);
-                let mut p = Outside { inner: &mut vp, mirror: &mut self.mirror };
+                let Gpu { scene, fx, device, queue, vello, .. } = &mut **g;
+                let mut vp = VelloScenePainter::new(scene);
+                let mut p = Outside { inner: &mut vp, mirror: &self.mirror };
                 let clip = Rect::new(x as f64, y as f64, (x + w) as f64, (y + h) as f64);
                 p.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
                 // Media frames are painted inside paint_scene via blitz_paint::EXTERNAL_CONTENT.
-                blitz_paint::paint_scene_cached(&mut p, doc, scale, w, h, x, y, &self.fx);
+                match fx {
+                    // Filters run on the GPU (render_fx.rs) while this document paints.
+                    Some(fx) => {
+                        let mut gp = crate::render_fx::Paint { fx, device, queue, vello, mirror: &self.mirror };
+                        blitz_paint::with_gpu_filters(&mut gp, || blitz_paint::paint_scene_cached(&mut p, doc, scale, w, h, x, y, &self.fx));
+                    }
+                    None => blitz_paint::paint_scene_cached(&mut p, doc, scale, w, h, x, y, &self.fx),
+                }
                 p.pop_layer();
             }
             Backend::Cpu(c) => {
@@ -337,7 +348,7 @@ impl Renderer {
                 };
                 c.rgba.resize((w * h * 4) as usize, 0);
                 c.by_size[i].1.reset(); // render() leaves last frame's commands in place
-                let (mirror, fx) = (&mut self.mirror, &self.fx);
+                let (mirror, fx) = (&self.mirror, &self.fx);
                 c.by_size[i].1.render(
                     |s| {
                         let t = std::time::Instant::now();
@@ -386,7 +397,7 @@ impl Renderer {
         });
         self.stats.raster += t0.elapsed().as_secs_f64() * 1e3;
         self.last = std::mem::take(&mut self.stats);
-        self.mirror.end_frame();
+        self.mirror.get_mut().end_frame();
         let fx = self.fx.get_mut();
         fx.end_frame();
         // SARKO_FX_CACHE=0 (A/B): forget every filtered image each frame.
@@ -473,7 +484,8 @@ impl Gpu {
             let info = adapter.get_info();
             let mode = if matches!(target, Target::Surface { .. }) { "" } else { " (offscreen)" };
             let name = format!("gpu: {} [{:?}]{mode}", info.name, info.backend);
-            return Ok(Box::new(Gpu { device, queue, target, vello, scene: vello::Scene::new(), name }));
+            let fx = (std::env::var("SARKO_GPU_FX").as_deref() != Ok("0")).then(|| crate::render_fx::GpuFx::new(&device));
+            return Ok(Box::new(Gpu { device, queue, target, vello, scene: vello::Scene::new(), name, fx }));
         }
         Err(err)
     }
@@ -499,6 +511,9 @@ impl Gpu {
         let (Target::Surface { view, .. } | Target::Offscreen { view, .. }) = &self.target;
         let rendered = self.vello.render_to_texture_robust(device, queue, &self.scene, view, &params);
         self.scene.reset();
+        if let Some(fx) = &mut self.fx {
+            fx.end_frame(&mut self.vello);
+        }
         match rendered {
             Ok(0) => {}
             Ok(n) => trace(&format!("vello buffers grew ({n} re-render): {:?}", self.vello.dynamic_sizes), std::time::Instant::now()),
@@ -605,7 +620,7 @@ const KEEP_FRAMES: u64 = 300;
 /// pack data is borrowed (mapped forever at the same address, shared by every tab, so all tabs
 /// share one glyph cache entry per font); anything else is copied once.
 #[derive(Default)]
-struct Mirror {
+pub(crate) struct Mirror {
     /// (data address, length, arena blob id or 0 for pack data) -> (outside blob, last frame used)
     map: HashMap<(usize, usize, u64), (Blob<u8>, u64)>,
     frame: u64,
@@ -663,9 +678,16 @@ impl Mirror {
 /// PaintScene adapter that forwards to `inner`, swapping arena fonts and images for mirrors.
 // ponytail: Paint::Pattern scenes pass through unmirrored; blitz-paint 0.3.0-beta.7 never
 // emits patterns. Mirror pattern scenes (replay through Outside) if it starts to.
+/// Replay a recording into a vello scene through the mirror (render_fx.rs): arena fonts and
+/// images reach vello only as outside copies, never as references into a tab arena.
+pub(crate) fn replay_outside(rec: &anyrender::Scene, scene: &mut vello::Scene, transform: Affine, mirror: &std::cell::RefCell<Mirror>) {
+    let mut vp = VelloScenePainter::new(scene);
+    rec.replay(&mut Outside { inner: &mut vp, mirror }, transform);
+}
+
 struct Outside<'m, S> {
     inner: &'m mut S,
-    mirror: &'m mut Mirror,
+    mirror: &'m std::cell::RefCell<Mirror>,
 }
 
 fn swap<'b>(m: &mut Mirror, p: PaintRef<'b>, keep: &'b mut Option<ImageData>) -> PaintRef<'b> {
@@ -695,12 +717,12 @@ impl<S: PaintScene> PaintScene for Outside<'_, S> {
     }
     fn stroke<'a>(&mut self, style: &Stroke, transform: Affine, brush: impl Into<PaintRef<'a>>, brush_transform: Option<Affine>, shape: &impl Shape, aa: AntiAliasing) {
         let mut keep = None;
-        let brush = swap(self.mirror, brush.into(), &mut keep);
+        let brush = swap(&mut self.mirror.borrow_mut(), brush.into(), &mut keep);
         self.inner.stroke(style, transform, brush, brush_transform, shape, aa)
     }
     fn fill<'a>(&mut self, style: Fill, transform: Affine, brush: impl Into<PaintRef<'a>>, brush_transform: Option<Affine>, shape: &impl Shape, aa: AntiAliasing) {
         let mut keep = None;
-        let brush = swap(self.mirror, brush.into(), &mut keep);
+        let brush = swap(&mut self.mirror.borrow_mut(), brush.into(), &mut keep);
         self.inner.fill(style, transform, brush, brush_transform, shape, aa)
     }
     fn draw_glyphs<'a, 's: 'a>(
@@ -718,10 +740,10 @@ impl<S: PaintScene> PaintScene for Outside<'_, S> {
         glyphs: impl Iterator<Item = Glyph> + Clone,
         aa: AntiAliasing,
     ) {
-        let font = self.mirror.font(font);
+        let font = self.mirror.borrow_mut().font(font);
         let style: StyleRef = style.into();
         let mut keep = None;
-        let brush = swap(self.mirror, brush.into(), &mut keep);
+        let brush = swap(&mut self.mirror.borrow_mut(), brush.into(), &mut keep);
         self.inner.draw_glyphs(&font, font_size, pixel_snap, normalized_coords, embolden, style, brush, brush_alpha, transform, glyph_transform, glyphs, aa)
     }
     fn draw_box_shadow(&mut self, transform: Affine, box_shape: &NonUniformRoundedRect, offset: Vec2, spread: f64, std_dev: f64, color: Color, kind: BoxShadowKind) {

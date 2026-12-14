@@ -118,3 +118,19 @@ an older CPU. Related: tasks/gpu-render.md (Renderer), tasks/render-memory.md, t
 - Remaining: glass still spends ~30 ms in software filters on the GPU backend. Next: GPU
   filters / layer compositor (cache rasterised layers for fixed, scrolled and animated
   content) -- see backlog.
+
+## GPU filters (2026-12-14)
+- blitz-paint `GpuFilters` hook (effects.rs): on the GPU backend the recorded commands of a
+  filtered/backdrop region go to render_fx.rs instead of a CPU raster + CPU filter: replayed
+  through the arena mirror into a vello scene, rendered to a region texture, blurred by a
+  separable Gaussian compute pass (WGSL), registered with vello as an image. Blur-only chains;
+  others (drop-shadow, colour matrices) keep the CPU path. SARKO_GPU_FX=0 disables (A/B).
+  PROBE_GPU=1 makes `--probe` paint (and PROBE_PNG read back) through the GPU renderer.
+- bench --only render --quick, GPU backend, median frame ms (before -> after): glass 35.0 ->
+  10.7, panes (live) 64.1 -> 29.9, panes-header 8.2 -> 5.0; other pages unchanged.
+- Bug found on the way: replaying recorded commands straight into vello bypassed the Mirror
+  (vello's image atlas then held arena blobs; a tab teardown later crashed). The mirror is a
+  RefCell shared by the frame's painter and the replays.
+- ponytail: downscaled regions (1/2, 1/4 for large blurs) anti-alias differently on vello GPU
+  and vello_cpu (fine stripes average a few % apart); panes still spends ~13 ms in non-blur
+  filters on the CPU (port drop-shadow / colour matrices to the shader next).
