@@ -45,3 +45,31 @@ createEvent, Event-propagation flag reset after dispatch, SharedArrayBuffer.
    custom-elements, dom/nodes (YouTube/Polymer template stamping).
 3. WebIDL-generated binding glue (weedle at build time), one interface at a time, measured by
    WPT; watch per-tab prelude eval time and snapshot size.
+
+## Spec discipline (Ladybird style), adopted 2026-12-14
+Every site bug fixed on 2026-12-14 was a skipped spec step: document.all missing IsHTMLDDA,
+custom element upgrades on insertion into detached trees, template contents owned by the main
+document, classList writing through an overridable className. Rules from now on:
+1. **Spec-step code.** A DOM/HTML algorithm is written as the spec's numbered steps, each with
+   a short comment quoting it, and the spec URL (with anchor) above the function. Skipped steps
+   are explicit (`// ponytail: step 7 (...) not implemented`), never silent.
+2. **Reference implementation: Ladybird** (github.com/LadybirdBrowser/ladybird, BSD-2-Clause,
+   `Libraries/LibWeb/<Spec>/`). Read its implementation of the same algorithm before writing
+   ours; port logic and structure, not its GC/object model. Where code is substantially
+   copied, keep the BSD-2 notice in the file header and list it in THIRD_PARTY.md.
+3. **Bindings from WebIDL.** Next: generate the JS-side glue (argument conversions, brand
+   checks, accessors vs data properties, enumerability, `instanceof`, legacy platform objects)
+   from the spec .webidl files at build time (weedle), one interface at a time, measured by
+   WPT; hand-written prelude/platform code shrinks as interfaces move over. Watch per-tab
+   prelude eval time and snapshot size (each tab evaluates the bindings).
+4. **Tests with every fix:** a WPT directory or a jstest check that fails without the fix.
+   WPT pass counts are recorded per directory in this file.
+
+## 2026-12-14 fixes (YouTube, reCAPTCHA)
+- Custom elements: upgrade only when connected / created / imported; template contents have an
+  inert owner document (Polymer `t.ownerDocument.createElement`).
+- document.all is IsHTMLDDA on both engines (polymer-resin `!== document.all`).
+- classList on the class attribute (Polymer className observer recursion).
+- noscript: raw text while scripting, hidden (Stylo lacks the `scripting` media feature).
+- Workers: TextEncoder/Decoder (shared webstd/encoding.js), performance, MessageChannel,
+  atob/btoa.
