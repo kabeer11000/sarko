@@ -115,7 +115,7 @@ Measured with the bench + corpus, not by feel:
 - [todo] P2 Multi-threaded style (Stylo parallel traversal) once the statics story allows it
 
 ## Embedding (Panes) and product
-- [wip] P0 Embedder controls + Electron-shaped facade -- embed.md
+- [wip] P0 Embedder controls + Electron-shaped facade -- embed.md; engine API, protocol v3, policy hooks (E1 + part of E2) -- embed-core.md
 - [todo] P0 Panes integration branch: replace WebContentsView for one tab type behind a flag
 - [todo] P1 GPU presentation in sarko-host (child windows still CPU-blit), rounded corners,
   Panes overlays above tab content (shared-texture frames instead of child HWND)
