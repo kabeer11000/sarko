@@ -396,52 +396,94 @@ impl GpuFx {
     }
 }
 
-/// `GpuFilters` for one paint: borrows the renderer's device, queue and vello renderer.
-pub struct Paint<'a> {
-    pub fx: &'a mut GpuFx,
-    /// Arena images and fonts in the replayed region are mirrored outside (render.rs).
-    pub mirror: &'a std::cell::RefCell<crate::render::Mirror>,
-    pub device: &'a wgpu::Device,
-    pub queue: &'a wgpu::Queue,
-    pub vello: &'a mut vello::Renderer,
-    /// Region renders join the frame's overflow check (render_guard.rs).
-    pub guard: &'a mut crate::render_guard::FrameGuard,
+/// A filtered region recorded while painting (main thread), run by the render side
+/// (render_gpu.rs, possibly on the render thread): `scene` is the region's content (already
+/// through the Mirror: no arena memory), `image` the placeholder the frame's scene draws.
+pub(crate) struct FxJob {
+    pub scene: vello::Scene,
+    pub w: u32,
+    pub h: u32,
+    pub ops: Vec<FilterOp>,
+    pub clamp_edges: bool,
+    pub image: ImageData,
 }
 
-impl blitz_paint::GpuFilters for Paint<'_> {
+impl GpuFx {
+    /// Render `job`'s region, run its filters, and bind its placeholder image to the result
+    /// (a transparent texture if the region could not render).
+    pub(crate) fn run_job(&mut self, job: FxJob, vello: &mut vello::Renderer, guard: &mut crate::render_guard::FrameGuard, device: &wgpu::Device, queue: &wgpu::Queue) {
+        let (w, h) = (job.w, job.h);
+        let src = self.take(device, w, h, U8);
+        let params = vello::RenderParams { base_color: Color::TRANSPARENT, width: w, height: h, antialiasing_method: vello::AaConfig::Area };
+        // vello's dynamic buffer sizes, no wait (render_guard.rs); upstream's render_to_texture
+        // would bring its fixed ~165 MB buffers into the pool.
+        let out = match guard.render(vello, device, queue, &job.scene, &src.create_view(&Default::default()), &params) {
+            // The filter chain, one submission per region (the next region's vello render may
+            // reuse pooled textures, so this region's passes go first in queue order).
+            Ok(()) => {
+                let mut enc = device.create_command_encoder(&Default::default());
+                let out = self.run(device, queue, &mut enc, &src, w, h, &job.ops, job.clamp_edges);
+                queue.submit([enc.finish()]);
+                out
+            }
+            // New textures start zeroed (transparent); pooled ones may hold old pixels.
+            Err(_) => device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("sarko-fx-blank"),
+                size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: U8,
+                usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            }),
+        };
+        self.give(src);
+        let base = wgpu::TexelCopyTextureInfoBase { texture: out.clone(), mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All };
+        vello.override_image(&job.image, Some(base));
+        self.live.push((job.image, out, self.frame));
+    }
+
+    /// A cached filtered image (blob id) is drawn again this frame: keep its texture.
+    pub(crate) fn keep(&mut self, id: u64) {
+        let f = self.frame;
+        if let Some(e) = self.live.iter_mut().find(|(i, _, _)| i.data.id() == id) {
+            e.2 = f;
+        }
+    }
+}
+
+/// `GpuFilters` while painting: records each filtered region as an `FxJob` and hands back a
+/// placeholder image at once (vello's `register_texture` pattern: an empty blob whose id the
+/// render side binds to a texture with `override_image`).
+pub(crate) struct Record<'a> {
+    pub jobs: &'a mut Vec<FxJob>,
+    /// Blob ids of cached filtered images drawn again this frame.
+    pub keeps: &'a mut Vec<u64>,
+    /// Arena images and fonts in the replayed region are mirrored outside (render_mirror.rs).
+    pub mirror: &'a std::cell::RefCell<crate::render::Mirror>,
+}
+
+impl blitz_paint::GpuFilters for Record<'_> {
     fn filter(&mut self, rec: &Recording, transform: Affine, w: u32, h: u32, ops: &[FilterOp], clamp_edges: bool) -> Option<ImageData> {
         if ops.is_empty() || w == 0 || h == 0 {
             return None;
         }
-        // 1. The region's content into a pooled texture.
         let mut scene = vello::Scene::new();
         crate::render::replay_outside(rec, &mut scene, transform, self.mirror);
-        let src = self.fx.take(self.device, w, h, U8);
-        let params = vello::RenderParams { base_color: Color::TRANSPARENT, width: w, height: h, antialiasing_method: vello::AaConfig::Area };
-        // vello's dynamic buffer sizes, no wait (render_guard.rs); upstream's render_to_texture
-        // would bring its fixed ~165 MB buffers into the pool.
-        let rendered = self.guard.render(self.vello, self.device, self.queue, &scene, &src.create_view(&Default::default()), &params);
-        if rendered.is_err() {
-            self.fx.give(src);
-            return None;
-        }
-        // 2. The filter chain, one submission per region (the next region's vello render may
-        // reuse pooled textures, so this region's passes go first in queue order).
-        let mut enc = self.device.create_command_encoder(&Default::default());
-        let out = self.fx.run(self.device, self.queue, &mut enc, &src, w, h, ops, clamp_edges);
-        self.queue.submit([enc.finish()]);
-        self.fx.give(src);
-        // 3. The result as an image of this frame's scene.
-        let image = self.vello.register_texture(out.clone());
-        self.fx.live.push((image.clone(), out, self.fx.frame));
+        let image = ImageData {
+            data: vello::peniko::Blob::new(std::sync::Arc::new([0u8; 0])),
+            format: vello::peniko::ImageFormat::Rgba8,
+            alpha_type: vello::peniko::ImageAlphaType::Alpha,
+            width: w,
+            height: h,
+        };
+        self.jobs.push(FxJob { scene, w, h, ops: ops.to_vec(), clamp_edges, image: image.clone() });
         Some(image)
     }
 
     fn keep(&mut self, image: &ImageData) {
-        let f = self.fx.frame;
-        if let Some(e) = self.fx.live.iter_mut().find(|(i, _, _)| i.data.id() == image.data.id()) {
-            e.2 = f;
-        }
+        self.keeps.push(image.data.id());
     }
 }
 
