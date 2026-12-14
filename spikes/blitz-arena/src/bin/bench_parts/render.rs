@@ -35,23 +35,35 @@ fn pages(cfg: &Cfg) -> Vec<(String, String)> {
     v
 }
 
-/// One browser-shaped frame scrolling by `dy`: (input ms, phase stats, total ms).
-fn scroll_frame(app: &mut App, buf: &mut Vec<u32>, dy: f64) -> (f64, FrameStats, f64) {
+/// Input phases of a frame, ms: wheel (+ input tick: scroll events), hover (pointer move: hit
+/// test, mouse events), js (timers, animation frames).
+struct Input {
+    wheel: f64,
+    hover: f64,
+    js: f64,
+}
+
+/// One browser-shaped frame scrolling by `dy`: (input phases, phase stats, GPU ms of a recent
+/// frame, total ms).
+fn scroll_frame(app: &mut App, buf: &mut Vec<u32>, dy: f64) -> (Input, FrameStats, f64, f64) {
     let (x, y) = (W as f32 / 2.0, (CHROME_H + 400) as f32);
     let t = Instant::now();
     app.wheel(x, y, 0.0, dy);
+    let t1 = Instant::now();
     app.pointer_move(x, y, Mods::default());
+    let t2 = Instant::now();
     app.tick_input();
+    let t3 = Instant::now();
     app.tick_js();
-    let input = ms(t);
+    let input = Input { wheel: ms(t) - ms(t1) + ms(t2) - ms(t3), hover: ms(t1) - ms(t2), js: ms(t3) };
     app.content_dirty = true;
     app.render_content(buf);
     app.paint_chrome();
     let r = app.renderer.as_mut().expect("renderer");
     let _ = r.present();
-    let stats = r.last;
+    let (stats, gpu) = (r.last, r.gpu_ms());
     app.content_dirty = false;
-    (input, stats, ms(t))
+    (input, stats, gpu, ms(t))
 }
 
 /// Frames per second in which the page itself made the content dirty (timers, animations,
@@ -111,22 +123,24 @@ pub fn suite(app: &mut App, cfg: &Cfg) -> Value {
             }
             let mut dy = 40.0; // px per frame: a fast wheel scroll as browser.rs spreads it
             scroll_frame(app, &mut buf, 0.0); // warm this backend's caches for the page
-            let mut cols: [Vec<f64>; 7] = Default::default();
+            const KEYS: [&str; 11] = ["input", "wheel", "hover", "js", "resolve", "scene", "effects", "raster", "gpu", "total", "sum"];
+            let mut cols: [Vec<f64>; 11] = Default::default();
             for _ in 0..frames {
                 let before = app.tabs[0].root().map_or(0.0, |r| r.scroll);
-                let (input, s, total) = scroll_frame(app, &mut buf, dy);
+                let (i, s, gpu, total) = scroll_frame(app, &mut buf, dy);
                 if app.tabs[0].root().is_some_and(|r| r.scroll == before) {
                     dy = -dy; // an end was reached: scroll back
                 }
-                for (c, v) in cols.iter_mut().zip([input, s.resolve, s.scene, s.effects, s.raster, total, s.total() + input]) {
+                let input = i.wheel + i.hover + i.js;
+                for (c, v) in cols.iter_mut().zip([input, i.wheel, i.hover, i.js, s.resolve, s.scene, s.effects, s.raster, gpu, total, s.total() + input]) {
                     c.push(v);
                 }
             }
-            for (c, key) in cols.iter().zip(["input", "resolve", "scene", "effects", "raster", "total", "sum"]) {
+            for (c, key) in cols.iter().zip(KEYS) {
                 row[format!("{label}_{key}_ms")] = r2(median(c));
             }
-            row[format!("{label}_total_p90_ms")] = r2(p90(&cols[5]));
-            row[format!("{label}_total_max_ms")] = r2(cols[5].iter().cloned().fold(0.0, f64::max));
+            row[format!("{label}_total_p90_ms")] = r2(p90(&cols[9]));
+            row[format!("{label}_total_max_ms")] = r2(cols[9].iter().cloned().fold(0.0, f64::max));
             rens[k] = app.renderer.take();
         }
         rows.push(row);
@@ -138,17 +152,30 @@ pub fn suite(app: &mut App, cfg: &Cfg) -> Value {
 pub fn markdown(s: &mut String, r: &Value) {
     let _ = writeln!(
         s,
-        "## Render (scroll, {} frames of {} px, viewport {}; medians in ms)\n\nRenderers: cpu `{}`, gpu `{}` (no readback). input = wheel + hover + JS tick; scene = blitz-paint walk without effects; effects = software filters; raster = backend raster + present.\n",
+        "## Render (scroll, {} frames of {} px, viewport {}; medians in ms)\n\nRenderers: cpu `{}`, gpu `{}` (no readback). input = wheel (+ scroll events) + hover (hit test, mouse events) + js (timers, animation frames); scene = blitz-paint walk without effects; effects = filters (CPU work around GPU filters on the gpu backend); raster = backend raster + submit + present (main thread); gpu = GPU time of the frame (timestamp queries; the GPU works while the CPU builds the next frame).\n",
         f(&r["frames"]), f(&r["step_px"]), f(&r["viewport"]), f(&r["renderers"]["cpu"]), f(&r["renderers"]["gpu"])
     );
-    let _ = writeln!(s, "| page | backend | total med | p90 | max | input | resolve | scene | effects | raster | idle repaints/s |\n|---|---|---|---|---|---|---|---|---|---|---|");
+    let _ = writeln!(s, "| page | backend | total med | p90 | max | input | wheel | hover | js | resolve | scene | effects | raster | gpu | idle repaints/s |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
     for p in r["pages"].as_array().into_iter().flatten() {
         for b in ["cpu", "gpu"] {
             let g = |k: &str| f(&p[format!("{b}_{k}")]);
             let _ = writeln!(
                 s,
-                "| {} | {b} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
-                f(&p["name"]), g("total_ms"), g("total_p90_ms"), g("total_max_ms"), g("input_ms"), g("resolve_ms"), g("scene_ms"), g("effects_ms"), g("raster_ms"), f(&p["idle_repaints_per_s"])
+                "| {} | {b} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+                f(&p["name"]),
+                g("total_ms"),
+                g("total_p90_ms"),
+                g("total_max_ms"),
+                g("input_ms"),
+                g("wheel_ms"),
+                g("hover_ms"),
+                g("js_ms"),
+                g("resolve_ms"),
+                g("scene_ms"),
+                g("effects_ms"),
+                g("raster_ms"),
+                g("gpu_ms"),
+                f(&p["idle_repaints_per_s"])
             );
         }
     }

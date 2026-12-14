@@ -278,6 +278,15 @@ impl Renderer {
         }
     }
 
+    /// GPU time of a recent frame in ms (timestamp queries, read back a frame or two late
+    /// without waiting); 0 on the CPU or without timestamp support.
+    pub fn gpu_ms(&self) -> f64 {
+        match &self.backend {
+            Backend::Gpu(g) => g.guard.gpu_ms,
+            Backend::Cpu(_) => 0.0,
+        }
+    }
+
     pub fn backend(&self) -> &'static str {
         self.name
     }
@@ -477,7 +486,8 @@ impl Gpu {
             let desc = wgpu::DeviceDescriptor {
                 label: None,
                 // What vello::util::RenderContext asks for.
-                required_features: adapter.features() & (wgpu::Features::CLEAR_TEXTURE | wgpu::Features::PIPELINE_CACHE),
+                // Timestamps: the frame's GPU time (render_guard.rs) where supported.
+                required_features: adapter.features() & (wgpu::Features::CLEAR_TEXTURE | wgpu::Features::PIPELINE_CACHE | wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS),
                 required_limits: wgpu::Limits::default(),
                 // The default (Performance) reserves 128-256 MB device blocks; on the GTX 1070
                 // (Vulkan, WDDM) reserved GPU memory is charged to the process: -270 MB private.
@@ -516,7 +526,7 @@ impl Gpu {
             let mode = if matches!(target, Target::Surface { .. }) { "" } else { " (offscreen)" };
             let name = format!("gpu: {} [{:?}]{mode}", info.name, info.backend);
             let fx = (std::env::var("SARKO_GPU_FX").as_deref() != Ok("0")).then(|| crate::render_fx::GpuFx::new(&device));
-            let guard = crate::render_guard::FrameGuard::new(&device);
+            let guard = crate::render_guard::FrameGuard::new(&device, &queue);
             let shown = target_view(&device, w, h, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC);
             return Ok(Box::new(Gpu { device, queue, target, vello, scene: vello::Scene::new(), name, fx, guard, shown, in_flight: Default::default(), repaint: false, painted: Vec::new() }));
         }
@@ -541,6 +551,9 @@ impl Gpu {
 
     /// Render the recorded scene; returns true if `frame` now holds the pixels.
     fn present(&mut self, w: u32, h: u32, frame: &mut [u32]) -> bool {
+        // Counters of earlier frames (never blocks): grow before this frame renders, and keep
+        // ring slots free for callers that never ask take_repaint (bench, probes).
+        self.repaint |= self.guard.take_repaint(&self.device, &mut self.vello, false);
         let (device, queue) = (&self.device, &self.queue);
         let params = vello::RenderParams { base_color: Color::WHITE, width: w, height: h, antialiasing_method: vello::AaConfig::Area };
         let (Target::Surface { view, .. } | Target::Offscreen { view, .. }) = &self.target;
