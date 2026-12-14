@@ -390,7 +390,7 @@ impl Load {
 /// found with a cheap byte scan before the parser runs, so their requests go out while the
 /// document is still being parsed (and preloaded fonts before the stylesheet that uses them
 /// arrives). Comments and script/style contents are skipped. Not a parser: anything it
-/// misreads is simply not preloaded (Blitz still requests it).
+/// misreads is simply not preloaded (Blitz still requests it). Noscript content is skipped.
 pub fn scan_preloads(html: &str, base: &url::Url) -> Vec<(String, Kind)> {
     let lower = html.to_ascii_lowercase(); // same byte offsets (ASCII-only change)
     let l = lower.as_bytes();
@@ -403,7 +403,9 @@ pub fn scan_preloads(html: &str, base: &url::Url) -> Vec<(String, Kind)> {
             i += rest.find("-->").map_or(rest.len(), |e| e + 3);
             continue;
         }
-        for raw in ["<script", "<style", "<template"] {
+        // <noscript> content is inert while page JS runs (and still requested by Blitz when
+        // it does not): not preloaded.
+        for raw in ["<script", "<style", "<template", "<noscript"] {
             if rest.starts_with(raw) {
                 let close = format!("</{}", &raw[1..]);
                 i += rest.find(&close).unwrap_or(rest.len());
@@ -494,7 +496,7 @@ fn preload_scan() {
     let base = url::Url::parse("https://a.test/dir/page").unwrap();
     let html = r#"<html><head><!-- <link rel=stylesheet href=no.css> -->
 <LINK REL="stylesheet" HREF="/s/main.css?a=1&amp;b=2"><link rel='preload' as='font' href='f.woff2' crossorigin>
-<script>var x = '<link rel=stylesheet href=js.css>';</script>
+<script>var x = '<link rel=stylesheet href=js.css>';</script><noscript><link rel=stylesheet href=nojs.css></noscript>
 <link rel="alternate stylesheet" href="alt.css"><link rel=icon href=i.png><link rel=preload as=image href=x.png>
 <link rel=stylesheet href=https://cdn.test/x.css media=print></head><body><link rel="stylesheet" href="/s/main.css?a=1&b=2"></body>"#;
     let got = scan_preloads(html, &base);

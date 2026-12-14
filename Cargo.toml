@@ -54,6 +54,8 @@ mozjs_icu_collator = { path = "vendor/mozjs_icu_collator" }
 blitz-paint = { path = "vendor/blitz-paint" }
 # First-load gate (tasks/first-load.md): font-display on font requests, release render-blocking.
 blitz-dom = { path = "vendor/blitz-dom" }
+# <noscript> is raw text when page JS runs (tasks/iframes.md: reCAPTCHA fallback frame).
+blitz-html = { path = "vendor/blitz-html" }
 vello = { path = "vendor/vello" }
 # Wheel deltas accumulate between frames instead of the last one winning (tasks/render-perf.md).
 minifb = { path = "vendor/minifb" }

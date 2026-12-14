@@ -8,6 +8,7 @@ body { font-family: sans-serif; margin: 20px }
 <h1 id="title">loading...</h1>
 <ul id="results"></ul>
 <div id="grid"></div>
+<noscript><p id="nojs">shown without JS only</p></noscript>
 <div id="later"></div>
 <div id="fetched"></div>
 <my-card id="card"></my-card>
@@ -27,6 +28,7 @@ body { font-family: sans-serif; margin: 20px }
   check('querySelectorAll', document.querySelectorAll('#grid div').length === 6);
   grid.firstElementChild.classList.add('first');
   check('classList', grid.querySelector('.first') !== null);
+  check('<noscript> content is text while scripting', document.getElementById('nojs') === null && /nojs/.test(document.querySelector('noscript').textContent));
   // classList works on the attribute even when a page shadows className (Polymer: its
   // className observer calls classList.add; going through className recursed forever).
   const sh = document.createElement('div');

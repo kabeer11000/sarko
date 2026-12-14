@@ -397,8 +397,6 @@ dependencies = [
 [[package]]
 name = "blitz-html"
 version = "0.3.0-beta.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "87cd3cd98dcd00d8361dbd4880d216ac5a762e0f6fd1dbce1d037448984226ef"
 dependencies = [
  "blitz-dom",
  "blitz-traits",

@@ -374,6 +374,9 @@ impl App {
             self.preload(i, &html, &url);
         }
         let vp = self.page_viewport(i);
+        // <noscript> is raw text while page JS runs (vendor/blitz-html SARKO_SCRIPTING); also
+        // covers iframe documents and innerHTML parsed later in this process.
+        blitz_html::SARKO_SCRIPTING.store(self.js_enabled, std::sync::atomic::Ordering::Relaxed);
         let files = &self.files;
         let fp = self.statics_fp;
         let t_parse = Instant::now();

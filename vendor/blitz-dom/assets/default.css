@@ -1125,11 +1125,14 @@ slot {
     }
 }
 
-/* Hide noscript elements if scripting is enabled */
-@media (scripting) {
-    noscript {
-        display: none !important;
-    }
+/* Hide noscript elements if scripting is enabled.
+   sarko patch: Stylo's servo build has no `scripting` media feature, so `@media (scripting)`
+   never matched and noscript content showed (as raw text once the parser treats it as such,
+   vendor/blitz-html SARKO_SCRIPTING). Page JS is on everywhere but the corpus / JS-off debug
+   mode. ponytail: noscript is hidden there too; a second UA sheet (built in the statics
+   arena) if JS-off rendering matters. */
+noscript {
+    display: none !important;
 }
 
 @media print {
