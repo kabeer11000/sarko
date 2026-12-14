@@ -1,149 +1,278 @@
-# sarko master plan (2026-12-14)
+# sarko master plan (updated 2026-12-14, evening)
 
-Written by the planning agent from a read of the tree at 114d108 (master) and every file in
-tasks/. Nothing was built or run for this plan. Numbers are copied from the task files named
-next to them; "not measured" means no task file has the number. Where this plan disagrees with
-an older task file, this file wins until the lead edits it. Section 7 lists the sources used.
+Single source of truth for finishing fast. Where an older task file disagrees, this file wins
+until the lead edits it. Stream details live in tasks/<stream>.md; the embedding track in
+tasks/embedding-api-plan.md. Nothing was built or run for this plan; numbers are copied from
+the task files named next to them.
 
-Owner's goal, short: every site feature works with no shims; drag and drop; high WPT scores
-across all shipped APIs (about 95% per directory); stable; hardened; hardware accelerated;
-Windows and Linux; exceptional performance and accuracy; multi-threaded renderer and
-compositor; devtools; embeddable with the lightest RAM and CPU footprint; native APIs except
-algorithmic specs like Streams; do not thrash the HDD.
+Owner's goal: every site feature works with no shims; drag and drop; ~95% WPT per shipped
+directory; stable; hardened; hardware accelerated; Windows and Linux; exceptional performance
+and accuracy; multi-threaded renderer and compositor; devtools; **embeddable with the lightest
+RAM/CPU footprint, with the host in control of a lot**; native APIs except algorithmic specs
+(Streams); do not thrash the HDD.
 
 Contents
 1. Current state
-2. Architecture decision: native APIs and WebIDL bindings
-3. Feature and consistency inventory
-4. Roadmap (M1..M6) with streams, file ownership and exit gates
-5. WPT at scale: manifest growth, server, reftests, sharding
-6. Agent strategy
-7. Risks and open questions for the owner
-8. Sources
+2. Milestones M1..M6 (durations, streams, ownership, exit gates)
+3. Embedding track (summary; details in tasks/embedding-api-plan.md)
+4. Performance and efficiency rules per milestone
+5. Next-agent queue (launch without re-planning)
+6. Agent strategy and build capacity (with and without the VM)
+7. Architecture decision: native APIs and WebIDL bindings
+8. Feature inventory
+9. WPT at scale
+10. Risks and open questions
+11. Sources
 
 ---------------------------------------------------------------------------------------------
 
-## 1. Current state
+## 1. Current state (master bb54ceb)
 
-**Hibernation core.** Arena + snapshot v3 (skips uncommitted, zero and free chunks; keeps page
-protections and executable pages) in src/arena.rs (1644 lines, twice the CLAUDE.md limit).
-Measured: example.com tab arena 5.1 MB -> 2.36 MB file (snapshot-format.md); Wikipedia
-snapshot 23-36 MB; revive in-process 0.14-0.8 ms on E:, 6-8 ms on C: NTFS (bench.md, Defender
-suspected); cross-process child revive 0.15-5.8 ms; warm revive into a pre-spawned content
-process 3.0-8.4 ms, cold spawn + revive 60-90 ms (process-model.md). `cargo test -p sarko`
-25-28 pass. Open: incremental (dirty-chunk) hibernate, decoded images still inside the arena
-(perf-plan B9; slots raised to 4 GiB), warm hibernation (multitasking.md, plan only).
+Landed today: snapshot format v4 (in-place re-hibernate 8-12x faster, release on a background
+thread, kept snapshot handle; snapshot-perf.md), retained page layers P3 step 3 on by default
+(`SARKO_LAYERS=0` = old path; perf-plan.md), fetch Response/Request/Headers per spec with real
+header lists (fetch/ 644/847 on master), encoding label fix (encoding 3604/3729), arena.rs split
+(731 lines + arena_snapshot/audit/release/shared/tests). The Windows exe cross-builds on the
+Linux VM (cargo-xwin, lld-link; PE without DYNAMIC_BASE, image base 0x140000000, linker map
+parses, all gates pass on the VM-built exe; agents-vm.md, build-vm.md).
 
-**JavaScript.** SpiderMonkey is the default (js_sm/, world per tab, JIT code survives
-cross-process revive: `--jsrevive` PASS, 132 KB JIT before and after). Octane in a tab: SM
-geomean 18892 vs QuickJS 641 (29.5x; js-engine.md). Memory: per-tab private SM 23.5 MB vs
-QuickJS 17.6 MB on the fixture mix; the owner's 5-tab session 1.0 GB vs 330 MB (nursery capped
-since, not re-measured). BotGuard: runs but its verdict is negative and its VM takes 8-10 s vs
-under 1 s in Chrome. Wasm, SharedArrayBuffer, workers-on-SM threads: not evaluated.
+Running agents: wpt-infra, bindings (generator + pilot + `bench --only dom`), dnd, linux-port
+(Phase 0), streams (re-merging master; streams/ 688/688, fetch/ 722/859 on its branch; fetch.js
+split out of platform.js), perf fork (render follow-ups).
 
-**DOM and Web APIs (bindings).** Every DOM call goes through one native `__n(op, ...args)`
-(src/prelude.js `N`, spikes/blitz-arena/src/jsdom.rs `native`, 1686 lines). Per call: the
-backend converts each argument into `js::Arg` (strings copied into a Rust `String`;
-js_sm/mod.rs 172-230), `js::dispatch` wraps the call in `catch_unwind` (src/js.rs 148),
-`native` matches the op, and node lists come back as `Ret::List(Vec<f64>)` of node ids that JS
-maps through `wrap(id)` (a JS `Map`, plus a `nodeType` op on first sight; prelude.js 15-36).
-Op ranges: core 1-66 (jsdom.rs), 52-60 webstd, 200-299 media, 300-399 web, 400-499 forms,
-700-799 frames. The cost per call has never been measured (web-components.md gap 1 blames
-"~5 native calls per DOM step" for YouTube exceeding the watchdog). Boot JS per tab: prelude.js
-579, platform.js 1193, webstd/*.js ~1220, forms.js 687, media.js 402, web.js 261, frames.js,
-conform.js, anim.js, all evaluated in every tab.
+Known breakages and debts that block the core promise:
+- **mdn cross-process revive crashes** in the child (SpiderMonkey/ICU formatting; likely a
+  process global reachable from the arena). Same-process is pixel-identical. Invariant 5
+  hazard; queue item Q1.
+- Retained layers cost +0.5-0.8 ms main-thread per frame on every page (wikipedia 7.23 ->
+  8.94-9.73 ms main-thread, above the +15% budget); unchanged items still record and replay.
+  Perf fork owns it (Q5).
+- Child first paint after revive 30-45 ms (cold renderer caches), revive right after hibernate
+  waits for background unmap (1-3 ms).
+- Over 800 lines: jsdom.rs 1687, embed/mod.rs 1405, platform.js 1348, engine.rs 1141, input.rs 977.
+- Stale worktrees with unmerged wip commits: agent/clicks (1), agent/media (1),
+  agent/networking (3), agent/webcomponents (2); snapshot-perf worktree is merged. Lead
+  triages (merge or drop) and deletes them.
 
-**Conformance.** Curated WPT runner (`browser --selftest --wpt`, spikes/blitz-arena/src/webstd/
-wpt.rs, static file server only; manifest tests/wpt/MANIFEST.txt, 153 entries: dom/events 26,
-dom/abort 3, html/webappapis/timers 14, encoding 14, url 18, fetch/api 46, fetch/data-urls 2,
-streams 25). Scores: whole manifest 5206/5917 before fetch and streams were added
-(handoff.md); fetch/ 590/847 today (coordinator; conformance.md baseline was 361/847);
-fetch/data-urls 154/154 (commit aa68f27); streams/ 17/629 (webstd/streams.js is a 4-line stub,
-an agent is on it). Per-directory splits for dom/encoding/url are not recorded. test262: no
-runner yet. Envcheck (BotGuard environment): SM 40/44.
-
-**Layout and CSS.** Blitz (Stylo, Taffy, Parley) in arenas; floats on; fonts from a pinned
-pack of 49 Windows fonts. Known gaps (layout-triage.md, backlog.md, handoff.md): z-index
-repros, `position: sticky` (mapped to Taffy Sticky, painted as relative: not verified as
-sticky), multi-column, `<select>` widget, scrollbars feature off, smooth scrolling, inline
-`<svg>` with filters, `filter: url(#svg)`, getComputedStyle on non-rendered elements. No CSS
-reftests run anywhere.
-
-**Rendering and performance.** Vello on wgpu (D3D12 first on Windows since c6a27b4, CPU
-fallback), render thread landed (P2): main-thread frame median wikipedia 5.41 ms, hn 2.05,
-article 2.38, cards 3.43, glass 6.32, panes 13.9 (perf-plan.md, GTX 1070, +-20%). All CSS
-filters on the GPU. Renderer base private memory 635 MB -> 128 MB (render-memory.md). Open:
-retained layers/compositor (P3 step 1 landed behind `SARKO_BACKDROP_SEGMENTS`), zero-copy
-video (B4, B5, B6, B8), MSE bytes never evicted (B7), decoded images twice (B9), pipeline cache
-(A6), event-driven loop (A3). A perf fork is running on this.
-
-**Media.** Media Foundation decode (D3D11 hardware), WASAPI audio, progressive MP4/WebM, MSE
-fMP4, controls, hibernate/revive. `--media` 16/16 + child 5/5 (perf-plan.md); handoff lists 3
-MSE failures. Frames are read back to system memory each frame (three 8 MB copies at 1080p).
-MSE appendBuffer data crosses JS as a latin-1 string. No WebAudio, WebCodecs, getUserMedia,
-WebRTC, EME. YouTube playback stops after ~30 s (attestation, not media).
-
-**Interaction.** input.rs through Blitz's EventDriver: hover/active/focus, text editing,
-selection drag, clipboard (Win32 text), Tab focus, wheel scroll chaining, pointer capture.
-`--interaction` passes except "JS el.blur()". Missing: drag and drop (no `DataTransfer`, only
-handler names in webstd/dom.js), IME, touch, `<select>` popup, `document.getSelection()` is a
-stub object (platform.js 951), contenteditable/execCommand absent, keyboard scrolling of
-overflow boxes, autofocus.
-
-**Forms and navigation.** `--forms` 42/42 incl. cross-process; live logins 4/4. Gaps:
-re-POST prompt, form-associated custom elements, `.value` writes the attribute, auth prompt
-only in the browser shell.
-
-**Platform APIs.** localStorage (native), sessionStorage, IndexedDB (idb.js: whole-db JSON
-write per commit, linear scans), canvas 2D (vello_cpu, bitmap in arena), WebSocket (own
-client), EventSource, workers (QuickJS contexts in the tab arena, on the main thread: no
-parallelism), Intl (JS stopgap; SM brings ICU), iframes with scripts (realms, `--iframes` 7/7,
-cross-origin frames in-process), crypto.getRandomValues/randomUUID/subtle.digest only.
-Absent: PerformanceObserver, service workers, Cache API, Notifications (only an embed hook),
-Permissions API, WebGL, WebGPU, WebAudio, WebCodecs, WebRTC, Gamepad, popover, scroll-snap.
-
-**Networking.** reqwest/hyper HTTP/2, Chromium-compatible TLS and header shape (nytimes and
-npr unblocked), per-profile HTTP cache and cookie jar, brotli/zstd, streaming binary bodies,
-Basic/Digest auth. Missing: CORS enforcement, mixed-content blocking, HSTS (no code), CSP (no
-code), Referrer-Policy header handling, public-suffix list, certificate error UI, HTTP/3. The
-Fetcher spawns a thread per request.
-
-**Process model and security.** Process per tab works (opt-in `SARKO_PROCESS=1`; the code
-comment in bin/browser_parts/proc_mode.rs 19-21 says opt-in, process-model.md line 4 says
-default: the doc is stale). Restricted token + job object; content processes have no network
-(broker fetches). Content processes paint on the CPU (no GPU in process mode). AppContainer
-blocked: Windows relocates the exe, so revive is refused (needs a `.reloc`-less content exe).
-Restricted mode can still read user files and open sockets. No site isolation, no fuzzing.
-Snapshots are trusted by header check only. Crash handling: crash.log + message box
-(32600e4), GPU-crash CPU fallback; content-process crashes are contained.
-
-**DevTools.** F12 diagnostics panel (chrome/panel.rs): arena, snapshot and frame numbers,
-console of page logs. No element inspector, network panel, profiler or remote protocol.
-Tools exist as env vars (SARKO_NET_LOG, SARKO_JS_SAMPLE, SARKO_FRAME_STATS, PROBE_EVAL).
-
-**Embedding.** sarko-host protocol v2 (stdio, child HWND per view, interception, adblock
-subset, proxy, cookies, downloads, execute JS, find, IPC bridge), Node/Bun client and an
-Electron-shaped facade. sarko-host is not on process-per-tab yet; frames are CPU-blitted (GDI).
-
-**Footprint.** Fixture mix: ~16 MB private per live tab in-process (QuickJS), 13-37 MB per tab
-process (atlas off), 7.3 MB empty content process; base with GPU renderer 128 MB; N=20 live
-445 MB vs Edge headless 1012 MB; idle CPU 14.8 ms/s with 20 live tabs, 2.6 ms/s with
-background tabs hibernated, Edge 55-89 ms/s (bench.md, render-memory.md, process-model.md).
-These are QuickJS-era numbers; re-measure on SpiderMonkey.
-
-**Platforms.** Windows only. Linux and macOS: plan only (platform-ports.md: Phase -1 seams,
-Phase 0 headless QuickJS on Linux, ...). rust-toolchain.toml pins the Windows MSVC host
-(Phase 0 blocker). Linux spot VM (8 vCPU, 32 GB) set up (5a294f5); Windows cross builds with
-cargo-xwin not yet validated (lld and the map format).
-
-**Code health.** Over 800 lines: jsdom.rs 1686, arena.rs 1644, embed/mod.rs 1405, platform.js
-1193, engine.rs 1141, input.rs 977. No rustfmt/clippy baseline, no CI.
+Areas at a glance (details in section 8):
+- Hibernation: v4 snapshots; example 8 MB, Wikipedia 36 MB; revive 0.2-0.6 ms idle, re-hibernate
+  2-12 ms; warm process revive 3-8 ms. Open: decoded images in the arena (B9), saved last
+  frame, cold revive, warm hibernation.
+- JS: SpiderMonkey default (Octane ~29x QuickJS), JIT survives cross-process revive; per-tab
+  memory high (5 tabs 1.0 GB vs 330 MB QuickJS, before the nursery cap; re-measure).
+- DOM: one `__n(op)` dispatcher; WebIDL generator in progress. WPT whole manifest 5206/5917
+  before fetch/streams growth.
+- Render: vello/wgpu, render thread, retained layers, GPU filters; CPU fallback. No GPU in
+  content processes.
+- Interaction: no DnD (in progress), Selection API stub, no contenteditable, no IME.
+- Process model: opt-in `SARKO_PROCESS=1`, restricted token + job; AppContainer blocked on
+  `.reloc`; sarko-host not on it.
+- Embedding: protocol v2 (embed-protocol.md); host CPU-rasters on its UI thread and GDI-blits
+  into a child HWND; no text input in the host; no offscreen frames; no C client.
+- Platforms: Windows; Linux Phase 0 in progress on the VM.
 
 ---------------------------------------------------------------------------------------------
 
-## 2. Architecture decision: native APIs and WebIDL bindings
+## 2. Milestones
 
-### 2.1 The rule
+Durations are calendar estimates at the current throughput (5-6 agents with the VM, 3 without),
+to re-estimate at each milestone exit. Every milestone ends with all earlier gates still green.
+Shared files belong to the lead: engine.rs, jsdom.rs (dispatcher), input.rs, browser.rs,
+src/net.rs, src/arena*.rs, Cargo.toml, .cargo/config.toml, rust-toolchain.toml, CLAUDE.md,
+platform.js/prelude.js outside the section a stream owns. A stream that needs a change there
+writes the exact hook lines into its report; the lead applies them (one commented line each).
+
+### M1: foundations (now -> ~2026-12-24, 1.5 weeks)
+
+| stream | owns | work | exit |
+|---|---|---|---|
+| merge (lead) | branches, gates | merge streams (688/688, fetch.js split), snapshot-perf and retained layers (done today), wpt-infra/bindings/dnd/linux-port as they finish; triage stale branches | master holds all M1 work; stale worktrees deleted |
+| wpt-infra (running) | webstd/wpt.rs -> webstd/wpt/**, tests/wpt/**, scripts/wpt/**, tasks/conformance.md, new webstd/testdriver.rs | upstream `wpt serve` on the VM (tunnel to Windows) or local Python without the VM; `SARKO_HOST_RULES` + `SARKO_EXTRA_CA` (net.rs lines via lead); testdriver (click, send_keys, actions, bless, set_permission) over App methods; reftest mode (CPU renderer, fuzzy); upstream MANIFEST.json for selected dirs; expectations files; sharding on the VM | .py tests of fetch/ and xhr/ run; one reftest dir (css/css-flexbox) produces numbers; expectations gate "no subtest regresses" in check.sh; per-dir table in conformance.md |
+| bindings (running) | tools/webidl-gen/**, spikes/blitz-arena/webidl/**, src/bindings/**, js_sm class registration, js_quickjs.rs + csrc/shim.c class registration, bench_parts/dom.rs | section 7.3 step 1: generator, Node/Element/events pilot behind `SARKO_BINDINGS=gen`, `bench --only dom` | dom microbench both settings and both engines recorded; jstest + jsrevive green on both settings; `webidl-gen --check` in check.sh |
+| dnd (running) | src/dnd/**, webstd/dnd.js; hook lines in input.rs and browser.rs via lead | HTML DnD processing model, DataTransfer/items/files, drop effects, drag image; OS drop target/source (OLE) in the broker; DnD routed through `api::policy` hooks once E1 exists (default: allow, files from the OS) | new `--selftest --dnd` incl. file drop from a fake source and cross-process revive mid-drag-page; html/editing/dnd >= 80% with testdriver |
+| perf fork (running) | render*.rs, vendor/vello, vendor/blitz-paint, vendor/anyrender* | layers follow-ups: hash recorded commands (no replay for unchanged items), pooled views, skip composite when unchanged | main-thread frame within +15% of layers-off on every bench render page; scroll frames gpu ms kept |
+| linux-port (running) | src/arena_os_*.rs (or src/arena/os/**), platform seams it creates, scripts/linux-vm/**, Linux sections of .cargo/config.toml (lead reviews), cfg gates in window-only files (listed in its report) | platform-ports.md Phase -1 remainder + Phase 0 | Phase 0 exit gates (platform-ports.md A): `cargo test -p sarko`, `--selftest`, `--jstest`, `--jsrevive` (QuickJS) on Linux; Windows gates unchanged |
+| planning | tasks/master-plan.md, tasks/embedding-api-plan.md | E0 (this) | lead approves |
+
+M1 exit gates: check.sh; `--jstest` on SM and QuickJS; `--jsrevive`; `--process`; `--media`;
+`--anim`; `--interaction`; `--forms`; `--iframes`; `--dnd`; `sarko-host --selftest`; WPT
+expectations: no subtest regression, streams/ 688/688, fetch/ >= 720, data-urls 154/154,
+encoding >= 3604/3729; Linux Phase 0 gates; bench --quick compared (layers overhead fixed or
+justified); **no known cross-process revive crash on the bench sites (mdn fixed, Q1)**.
+
+### M2: native DOM, interaction depth, embedding API (3-5 weeks)
+
+| stream | owns | work | exit |
+|---|---|---|---|
+| bindings | src/bindings/**, generator; deletes jsdom.rs DOM arms and prelude/platform sections as interfaces move (lead approves each) | section 7.3 step 2: Node, Element, Document, CharacterData, reflected attributes, DOMTokenList, CSSStyleDeclaration, DOMRect + layout queries, URL, TextEncoder/Decoder; flip `SARKO_BINDINGS` default | dom/nodes, html/dom reflection >= 90%; encoding >= 95%; url >= 98%; dom microbench >= 3x M1 baseline (target); boot JS per tab smaller |
+| cssom | webstd/cssom/** (Rust), vendor/blitz-dom cssom patches | getComputedStyle on resolved style incl. non-rendered, sheets/rules, matchMedia live, cssom-view | cssom >= 85%, cssom-view >= 80% |
+| editing | new src/editing/** (lead first splits input.rs into pointer / keyboard+editing / focus) | Selection + Range over Blitz selection, contenteditable basics, execCommand subset, clipboard events + async Clipboard (policy hook), keyboard scroll of overflow boxes, select popup, IME (TSF) first pass | selection >= 80%, clipboard-apis >= 80%, uievents >= 85%, pointerevents >= 80% |
+| observers | webstd/dom.js observer parts, new webstd/perf.js, event-loop rendering steps (hook in engine.rs via lead) | IO/RO timing in rendering steps, rAF on the frame clock, PerformanceObserver, user/resource/navigation timing, hr-time | those dirs >= 90% |
+| embed-core | src/api/**, embed/**, bin/sarko_host.rs, embed-js/** | embedding E1 + E2 (embedding-api-plan.md 7) | E1/E2 exit gates |
+| perf | render*.rs, vendor render crates | A3 event-driven loop, B9 decoded images out of arenas (shared image store), P4.1 NV12 video texture, saved last frame per tab | idle wakeups 0 with all tabs hibernated; snapshot size down on image-heavy pages; video frames do not dirty the page; first frame after revive < 16 ms |
+| linux | Linux files as in M1, js_sm/os/elf.rs | Phase 1 (SpiderMonkey on Linux) | `--jstest`, `--jsrevive` (SM) on Linux; WPT runs on the Linux build next to wptserve |
+
+M2 exit gates: M1 gates; per-dir targets above; first css reftest baselines (flexbox, display,
+box, backgrounds); embed E1/E2 gates; Linux Phase 1 gates; bench within budgets.
+
+### M3: process model default, security, workers, storage, footprint (4 weeks)
+
+| stream | owns | work | exit |
+|---|---|---|---|
+| process | ipc/**, bin/browser_parts/proc_mode.rs, bin/sarko_content.rs | GPU raster in the broker from scene encodings, brokered features (auth, pickers, downloads, clipboard, DnD), grouping per site, process mode default | `--process` with GPU; process mode default |
+| embed-proc | embed/**, client-c/** | embedding E3 (host on process per view, lifecycle/storage/download groups, C ABI + Rust client) | E3 gates |
+| sandbox | ipc/win.rs, ipc/linux_sandbox.rs, content-exe link flags (lead) | `.reloc`-less content exe + AppContainer, win32k lockdown, seccomp/namespaces/landlock, snapshot keyed MAC (if approved) | sandbox probe all denied; revive in AppContainer |
+| websec | src/net/policy/** + hook lines in net.rs | CORS, ORB, CSP, mixed content, HSTS, Referrer-Policy, PSL + partitioned cookies, COOP/COEP, timer coarsening; every block decision goes through the network policy group | cors, CSP core, mixed-content, referrer-policy >= 85%; cookies >= 80% |
+| workers | web/worker.rs, web/worker.js, web/thread.rs | workers on their own threads (tab slot, parked at freeze), module workers, SharedWorker, native structured clone | workers >= 85%, webmessaging >= 90%; cross-process revive with a running worker |
+| storage | web/store.rs, web/idb.js, web/idb/** | native IndexedDB backend, partitioning, quotas, StorageManager; clear-by-origin for the embed storage group | IndexedDB >= 90%, webstorage >= 95% |
+| lifecycle + template | src/lifecycle/**, src/tmpl.rs, multitasking.md | tab states, throttling, freeze, warm hibernation, keep-alive, budget manager, settings.toml (= api::Settings); tab template snapshots (section 7.4) | `--lifecycle` selftest; idle CPU and per-tab RAM targets; new-tab ms down |
+
+M3 exit: M2 gates; process mode default with GPU; sandbox probe; footprint targets met or
+justified; sarko-host in process mode.
+
+### M4: media, graphics APIs, devtools, Linux desktop (4-6 weeks)
+
+media (zero-copy P4.2, MSE typed-array append + WebM + eviction, WebAudio, WebCodecs);
+gpu-apis (WebGPU on wgpu, WebGL2 subset, canvas 2D on GPU, OffscreenCanvas); devtools (CDP
+subset in the broker, also tunnelled through sarko-host = E4); linux-desktop (Phases 2-4:
+process + sandbox, X11/Wayland window + GPU, VA-API/PipeWire); embed E4 (shared textures).
+Exit: mediasource >= 90%, media-elements >= 80%, webaudio >= 70%, WebGPU CTS subset, html/canvas
+>= 85%, Playwright connectOverCDP smoke, `--media`/`--process` on Linux.
+
+### M5: breadth to 95% and hardening (6-8 weeks)
+
+Streams by remaining WPT gap (section 9.1): service workers + Cache API, Navigation API + bfcache,
+accessibility (accesskit -> UIA, AT-SPI), web component gaps, CSS layout gaps found by reftests,
+getUserMedia/WebRTC, permissions/notifications; fuzzing nightly on the VM; 24 h soak; test262
+subsets; embed E5 (Linux presenters, Panes branch).
+Exit: every curated directory >= 95% or an owner-approved exception; fuzzers clean 72 h; soak
+without crash; footprint and frame targets held.
+
+### M6: beta (2 weeks)
+
+backlog.md "decent engine" definition met on the top-30 corpus on Windows and Linux; Panes hosts
+sarko tabs through protocol v3; alpha releases only on owner request.
+
+---------------------------------------------------------------------------------------------
+
+## 3. Embedding track (summary)
+
+Full plan: **tasks/embedding-api-plan.md**. Key decisions:
+- The engine never loads into a foreign process (no-ASLR exe + arena allocator). In-process
+  API (`src/api/`) only for Rust programs built with sarko's link rules (browser, sarko-host,
+  content process); everyone else drives sarko-host through a client: JS (exists), C ABI
+  client (`sarko_client.h`, JSON control + typed frames/input), Rust client.
+- browser.rs becomes a client of `src/api/` like sarko-host: one engine API, the duplicated
+  render/hit-test/click code in embed/mod.rs goes, and the host gets real text input.
+- Host control through policy groups: navigation, network, permissions, downloads, dialogs,
+  lifecycle/hibernation, input/clipboard/DnD, content settings, process model. Each hook is
+  declarative (rules in the engine, zero per-call cost), sync (Rust embedders) or async (only
+  when the host subscribes; timeout + default).
+- Rendering targets per view: child window, shared memory with damage, shared GPU texture,
+  headless. Host-driven frame pacing optional.
+- Protocol v3 = v2 + capability negotiation + shared-memory side channels; protocol.rs is the
+  one schema; d.ts and C header checked against it.
+- Phases: E0 plan (M1, done), E1 API unification + send_input + stable snapshot keys (M2), E2
+  shm frames + GPU raster in host + first policy groups + isolated world (M2), E3 host on
+  process per view + lifecycle/storage/downloads + C/Rust clients (M3), E4 shared textures +
+  CDP (M4), E5 Linux presenters + Panes (M5).
+
+**Policy-hook rule (merge gate from M1 on):** every new engine feature that makes a decision a
+host could want (permission, prompt, network, file, device, OS integration, lifecycle) calls
+`api::policy` with a default and has a selftest case where a host override changes the
+outcome. Until E1 lands `src/api/`, such features keep the decision in one function and name
+it in their task file so E1 can route it.
+
+---------------------------------------------------------------------------------------------
+
+## 4. Performance and efficiency rules
+
+Budgets (CLAUDE.md, apply to every merge): revive +20%, hibernate +20%, snapshot size +10%,
+per-tab arena +10%, frame time +15%, idle CPU no increase, JS scores -5%. Release builds,
+medians, machine load reported; exFAT E: and NTFS C: for snapshot numbers.
+
+Global targets (GTX 1070 machine): main-thread frame < 6.9 ms on every bench render page,
+scroll-only frames < 3 ms; idle CPU < 1 ms/s with 20 tabs (19 hibernated), < 5 ms/s with 20
+live idle tabs; live tab <= 15 MB private (SM, fixture mix); empty content process <= 7 MB;
+broker + GPU <= 100 MB; revive in-process < 1 ms, warm cross-process < 5 ms, first frame after
+revive < 16 ms; Octane never -5%; Speedometer 3 tracked from M1.
+
+Native vs JS (section 7): hot paths and byte movers native (DOM, attributes, CSSOM, layout
+queries, URL, encoding, canvas, media, crypto, storage backends, workers); promise/callback
+orchestration in boot JS as spec steps (Streams, fetch/XHR state machines, event dispatch,
+IndexedDB request objects). Every move from JS to native reports before/after.
+
+Per milestone, what must be measured and must not regress:
+
+| M | new measurement | must hold or improve |
+|---|---|---|
+| M1 | `bench --only dom` both engines and both bindings settings; Speedometer 3 baseline; WPT wall time per shard; SM per-tab memory re-measured (owner's 5-tab session) | layers main-thread overhead within +15%; snapshot/revive numbers of snapshot-perf.md; build of the VM exe stays reproducible |
+| M2 | dom microbench (>= 3x target), boot JS ms per tab, embed frame delivery ms and bytes per mode, input-to-frame latency, idle wakeups | Octane, frame times, per-tab arena (+10%), snapshot size (images out of arena should cut it) |
+| M3 | process-mode footprint (broker, per content process, spare), tab creation ms with templates, idle CPU with lifecycle | all M2 numbers in process mode as well as in-process |
+| M4 | video: decoder ms, main-thread ms per frame, dropped frames, copies per frame; WebGL/WebGPU call overhead | idle CPU with media paused = 0 wakeups; per-tab RAM |
+| M5 | soak memory growth, fuzz exec/s | everything above on Windows and Linux |
+
+Efficiency rules for the work itself: one source of truth (generated bindings delete hand
+code in the same commit; protocol.rs is the only schema); lazy init of every subsystem; no new
+thread per request/task (use the existing pools); measure before optimising.
+
+---------------------------------------------------------------------------------------------
+
+## 5. Next-agent queue
+
+Launch in this order as a slot frees (section 6 for slot counts). Each agent reads CLAUDE.md,
+tasks/agents-vm.md, this file and the inputs listed; works in E:/Software/sarko-wt/<name> on
+branch `<name>`; reports per agents-vm.md "Report". Running now: wpt-infra, bindings, dnd,
+linux-port, streams, perf fork.
+
+| # | agent | launch when | owns | inputs | work | exit |
+|---|---|---|---|---|---|---|
+| Q1 | sm-revive | first free slot | js_sm/**, new tests for the case; blitz-statics.md findings written into tasks/js-engine.md for the lead | snapshot-perf.md "Open" (mdn crash repro: `bench --quick --only hib --sites mdn`), blitz-statics.md, js-engine.md | find the process global (ICU/fmt state) reachable from the arena after revive; fix by pinning, saving with the snapshot or re-initialising outside the arena; add the hazard to the audit | mdn child revive passes 10/10; `--jsrevive`, `--jstest` both engines; bench hib child column for all sites |
+| Q2 | embed-core | when dnd or streams finishes | src/api/** (new), embed/**, bin/sarko_host.rs, embed-js/**; hook edits in engine.rs/input.rs/browser.rs listed for the lead | embedding-api-plan.md (E1, E2), embed.md "Engine changes needed", embed-protocol.md | E1 then E2 | E1/E2 gates (embedding-api-plan.md 7); sarko-host text input via send_input; restore after host restart |
+| Q3 | editing | when dnd merges (input.rs split by the lead first) | src/editing/**, webstd/selection.js | section 8.1 rows Selection/contenteditable/clipboard/IME, interaction.md | M2 editing row | M2 editing exit |
+| Q4 | observers | when streams merges (JS-heavy, light builds) | webstd/dom.js observer parts, webstd/perf.js; event-loop hook lines for the lead | animations.md (rAF), multitasking.md (throttling), WPT dirs | M2 observers row | M2 observers exit |
+| Q5 | perf-2 (continuation of the perf fork) | when the perf fork reports | as perf fork | perf-plan.md (A3, B9, P4.1, saved last frame) | M2 perf row; then GPU raster hook for embed E2 | M2 perf exit |
+| Q6 | bindings-2 (continuation) | when the bindings pilot merges and is faster | as bindings + approved deletions | dom bench numbers, WPT expectations | M2 bindings row | M2 bindings exit |
+| Q7 | cssom | after Q6 lands Element + CSSStyleDeclaration bindings | webstd/cssom/**, vendor/blitz-dom cssom patches | animations.md (getComputedStyle), web-standards.md | M2 cssom row | M2 cssom exit |
+| Q8 | linux-p1 (continuation of linux-port) | when Phase 0 merges; VM required | Linux files, js_sm/os/elf.rs | platform-ports.md Phase 1 | Phase 1 | Phase 1 gates |
+| Q9 | wpt-triage | when wpt-infra merges with expectations | per directory: the JS/Rust files of that API (one directory family per agent, JS-only preferred) | conformance.md table | raise the lowest-scoring shipped dirs (html/webappapis, dom/nodes, FileAPI, xhr) | dir >= 90% with no regressions elsewhere |
+| Q10 | process | M3 start (after Q2 E1 so the host and broker share `src/api/`) | ipc/**, proc_mode.rs, sarko_content.rs | process-model.md | M3 process row | M3 process exit |
+| Q11 | websec | M3 start or when a slot is free and wpt-infra (W tests) works | src/net/policy/** | section 8.5, networking.md | M3 websec row | M3 websec exit |
+| Q12 | lifecycle + template | after Q10 has process mode default | src/lifecycle/**, src/tmpl.rs | multitasking.md, section 7.4 | M3 lifecycle row | M3 lifecycle exit |
+
+Then M3 workers, storage, sandbox, embed-proc (E3), and the M4 rows in order.
+
+---------------------------------------------------------------------------------------------
+
+## 6. Agent strategy and build capacity
+
+- **With the VM** (billed, temporary): at most 6 writers (lead + 5 agents, the perf fork
+  counts). Builds and checks go to the VM (`scripts/linux-vm/run.sh`, agents-vm.md); at most 3
+  concurrent builds there. The Windows exe is cross-built there and fetched with its map.
+  Local machine: test runs only (GPU, media, sandbox gates one at a time), no local cargo
+  builds by agents.
+- **Without the VM**: at most 3 build-heavy writers locally including the lead, each with its
+  own `CARGO_TARGET_DIR=target-agents/<stream>` and `CARGO_BUILD_JOBS=4`; JS-only agents
+  (streams, observers, wpt-triage) iterate with `SARKO_BOOT_JS_DIR` against the lead's binary
+  and do not count. Linux work pauses. WPT `.py` tests run against `wpt serve` under local
+  Python (3.9 installed; wpt compatibility unverified) one directory at a time with the disk
+  cache off; full and sharded runs wait for the VM.
+- **Windows-only agents** (need GPU, Media Foundation, OLE, TSF, AppContainer): perf, media,
+  dnd OS side, editing IME, sandbox, embed frames/textures. They still build on the VM.
+- **Merge flow**: agents commit in their worktree on `<stream>`; the lead merges master into
+  it, runs gates (VM for build + headless gates, local for GPU/media/sandbox), merges to
+  master, pushes master + integration. Backup before usage limits (.verify/snapshot-all.sh).
+- **Gates per merge**: check.sh; the stream's selftests; WPT expectations of touched dirs (no
+  subtest regression); cross-process revive for anything touching engine state; bench for hot
+  paths; policy-hook rule (section 3).
+- **Lost VM**: nothing authoritative there; rerun lost work from pushed commits.
+- Exploration-only subagents run on Haiku (owner rule).
+
+---------------------------------------------------------------------------------------------
+
+## 7. Architecture decision: native APIs and WebIDL bindings
+
+### 7.1 The rule
 
 "Native" means two different things here and the plan separates them:
 - **Native bindings**: the JS-visible object is an engine-level native class (SpiderMonkey
@@ -166,7 +295,7 @@ half is concrete: a JS-to-JS call is inlined by SpiderMonkey's JIT, a Rust-to-JS
 full engine re-entry, so moving a callback-heavy algorithm (event listener invocation, stream
 pull/write, promise reactions) to Rust makes it slower, not faster.
 
-### 2.2 Per family
+### 7.2 Per family
 
 | family | bindings | implementation | reasons |
 |---|---|---|---|
@@ -186,13 +315,13 @@ pull/write, promise reactions) to Rust makes it slower, not faster.
 | WebGL 1/2, WebGPU | native, typed arrays zero-copy | Rust on wgpu (gpu-apis.md): per-tab object table outside the arena, descriptions inside, command stream to the render thread | Extremely hot; WebGL call overhead decides game frame rates. |
 | media: HTMLMediaElement, MSE, EME | native | Rust (MF on Windows, FFmpeg/VA-API on Linux) | appendBuffer must take a typed array without the latin-1 string (media.js). Element state stays saved in the arena as today. |
 | WebAudio | native | Rust audio graph on a real-time thread outside arenas; graph description in the arena; AudioWorklet = JS on a worklet thread, parked at snapshot | Real-time constraint; nodes are created per sound in games. |
-| WebRTC, getUserMedia | native | Rust (capture: MF/WASAPI, PipeWire on Linux) | Data volume; device handles outside arenas. Library choice open (section 7). |
+| WebRTC, getUserMedia | native | Rust (capture: MF/WASAPI, PipeWire on Linux) | Data volume; device handles outside arenas. Library choice open (section 10 Q6). |
 | storage: localStorage | native (exists) | Rust | Synchronous API, hot on startup. |
 | storage: IndexedDB | generated JS glue for the request/transaction objects | backend native (Rust, per-origin store in the profile, incremental writes, real indexes) | API is event/promise orchestration; the cost is the backend (today a whole-database JSON write per commit). |
 | workers | native (Worker, MessagePort, structured clone) | each dedicated worker gets its own thread and JS context, allocating in its tab's slot (per-slot lock exists), parked at quiescent points for hibernation | Today workers run on the page thread: no parallelism. |
 | crypto | native | Rust (ring / RustCrypto): getRandomValues into the typed array, full SubtleCrypto | Data volume; constant-time code must not be JS. Also an attestation signal (envcheck: `crypto.subtle` missing). |
 
-### 2.3 WebIDL-generated bindings: assessment
+### 7.3 WebIDL-generated bindings: assessment
 
 What the references do:
 - **Servo**: `components/script_bindings/codegen/CodegenRust.py` (Python, Mozilla's WebIDL.py
@@ -206,7 +335,7 @@ What the references do:
 - **Gecko**: dom/bindings/Codegen.py, same design family as Servo.
 
 Decision: **yes, replace the hand-written prelude/platform bindings with WebIDL codegen**, for
-SpiderMonkey first and QuickJS second (QuickJS stays a gated fallback, section 7 Q3).
+SpiderMonkey first and QuickJS second (QuickJS stays a gated fallback, section 10 Q3).
 
 Design:
 1. IDL source: the spec .webidl files from webref (`@webref/idl`), vendored into
@@ -258,7 +387,7 @@ Migration path (tree compiles and gates stay green at every step):
 Budgets per step: WPT never lower per directory, snapshot size +10%, per-tab arena +10%,
 Octane -5% (CLAUDE.md), dom microbench must improve.
 
-### 2.4 Tab template snapshots (sarko-specific)
+### 7.4 Tab template snapshots (sarko-specific)
 
 New tabs currently boot every JS context and evaluate all boot scripts. With hibernation we
 can do what V8 startup snapshots do, more completely: build one "blank tab" arena at first
@@ -270,18 +399,18 @@ MB per tab).
 
 ---------------------------------------------------------------------------------------------
 
-## 3. Feature and consistency inventory
+## 8. Feature inventory
 
 Status: done / partial / missing, judged from code and task files. Priority: P0 blocks common
 sites or the core promise; P1 visible gap; P2 polish; P3 later or niche. Proof: the suite that
 must pass (WPT dir, test262 subset, or own selftest). "+rt" = needs the runner upgrades in
-section 5 (wptserve, testdriver, reftests).
+section 9 (wptserve, testdriver, reftests).
 
-### 3.1 Site compatibility
+### 8.1 Site compatibility
 
 | item | status | P | proof |
 |---|---|---|---|
-| HTML drag and drop (draggable, dragstart..drop, DataTransfer, effectAllowed/dropEffect, drag image) | missing | P0 | html/editing/dnd (+rt testdriver actions), new `--selftest --dnd` |
+| HTML drag and drop (draggable, dragstart..drop, DataTransfer, effectAllowed/dropEffect, drag image) | in progress (dnd stream) | P0 | html/editing/dnd (+rt testdriver actions), new `--selftest --dnd` |
 | Pointer-driven drag (pointer events, capture, touch-action, `user-select: none` during drag) | partial (pointer capture landed; no touch-action) | P0 | pointerevents (+rt), uievents |
 | Drag from OS into page (files, text) and from page to OS | missing | P1 | `--dnd` (OLE IDropTarget/IDropSource on Windows; XDND/wl_data_device on Linux) |
 | Selection API (getSelection, Range, Selection, selectionchange) | partial (Blitz drag selection; JS API is a stub) | P0 | selection, dom/ranges |
@@ -315,7 +444,7 @@ section 5 (wptserve, testdriver, reftests).
 | Accessibility tree (accesskit in blitz-dom; UIA on Windows, AT-SPI on Linux) | missing (not wired) | P1 | accname, wai-aria (+rt testdriver get_computed_role) |
 | Printing / PDF | missing | P3 | print reftests |
 
-### 3.2 Media
+### 8.2 Media
 
 | item | status | P | proof |
 |---|---|---|---|
@@ -333,7 +462,7 @@ section 5 (wptserve, testdriver, reftests).
 | WebRTC | missing | P2 | webrtc (+rt) |
 | playbackRate audio time-stretch, Picture-in-Picture, Media Session | missing | P2-P3 | media-elements, mediasession |
 
-### 3.3 Graphics
+### 8.3 Graphics
 
 | item | status | P | proof |
 |---|---|---|---|
@@ -350,7 +479,7 @@ section 5 (wptserve, testdriver, reftests).
 | WebGL 1/2 | missing | P1 | webgl conformance subset |
 | HDR, color management (wide gamut images) | missing | P3 | css/css-color reftests |
 
-### 3.4 Stability
+### 8.4 Stability
 
 | item | status | P | proof |
 |---|---|---|---|
@@ -362,7 +491,7 @@ section 5 (wptserve, testdriver, reftests).
 | Memory limits per tab (job object 2 GiB exists), arena exhaustion handling (verge) | partial | P1 | bench mem stress |
 | Long-run soak (24 h corpus browse, hibernate/revive loops) | missing | P1 | `corpus --soak` on the VM |
 
-### 3.5 Security hardening
+### 8.5 Security hardening
 
 | item | status | P | proof |
 |---|---|---|---|
@@ -378,7 +507,7 @@ section 5 (wptserve, testdriver, reftests).
 | Untrusted input parsing: snapshots (keyed MAC), IPC (no panics, exists), images/fonts/media decoders out of the content process or sandboxed | partial | P1 | fuzz targets |
 | Referrer-Policy (header, meta, per element) | partial | P1 | referrer-policy (+rt) |
 
-### 3.6 DevTools
+### 8.6 DevTools
 
 | item | status | P | proof |
 |---|---|---|---|
@@ -389,18 +518,7 @@ section 5 (wptserve, testdriver, reftests).
 Decision: CDP subset first. One protocol serves the embedder (Panes), automation, the owner's
 debugging, and later a WebDriver BiDi bridge for wptrunner if we ever want it.
 
-### 3.7 Embedding (Panes)
-
-| item | status | P | proof |
-|---|---|---|---|
-| Protocol v2, Node/Bun client, Electron facade | done | - | `sarko-host --selftest`, embed-js/test.mjs |
-| sarko-host on process per tab (Tabs table keyed by view id) | missing | P0 | `sarko-host --selftest` with `SARKO_PROCESS=1` |
-| Frame delivery: shared-memory frames (offscreen, Wayland) and GPU presentation (shared texture / DirectComposition) instead of GDI blit | missing | P0 | embed selftest, bench |
-| Cross-process restore across host restarts | partial (per-tab folders in process mode) | P1 | embed selftest |
-| Rounded corners, airspace, onHeadersReceived, auth events | missing | P1-P2 | embed selftest |
-| Footprint contract (documented settings, budget events, keep-alive API from multitasking.md) | missing | P1 | bench mem through sarko-host |
-
-### 3.8 Memory and CPU footprint
+### 8.7 Memory and CPU footprint
 
 | item | status | P | proof |
 |---|---|---|---|
@@ -408,10 +526,10 @@ debugging, and later a WebDriver BiDi bridge for wptrunner if we ever want it.
 | Background throttling, freeze, warm hibernation, budget manager (multitasking.md) | partial (idle hibernate after 90 s in process mode) | P0 | bench mem, new `--lifecycle` selftest |
 | Per-tab RAM on SM (nursery, GC tuning, JIT tiers for background tabs) | partial | P0 | bench mem on SM, owner's 5-tab session |
 | Lazy init (GPU device in background, Intl/IDB lazy, boot JS shrink via bindings, tab templates) | partial | P1 | bench startup, tab creation ms |
-| One settings file (profile `settings.toml`) replacing scattered env vars for policy knobs, exposed through the embed API | missing | P1 | selftest reads/writes settings |
+| One settings file (profile `settings.toml`) replacing scattered env vars for policy knobs, = `api::Settings`, exposed through the embed API (embedding-api-plan.md) | missing | P1 | selftest reads/writes settings |
 | Fetcher thread per request -> async pool | missing | P2 | bench mem threads count |
 
-### 3.9 Linux and Windows parity
+### 8.8 Linux and Windows parity
 
 | item | status | P | proof |
 |---|---|---|---|
@@ -423,102 +541,9 @@ debugging, and later a WebDriver BiDi bridge for wptrunner if we ever want it.
 
 ---------------------------------------------------------------------------------------------
 
-## 4. Roadmap
+## 9. WPT at scale
 
-Milestones are ordered by dependency, not dates. Each milestone lists streams that can run in
-parallel: each owns its files; shared files (engine.rs, jsdom.rs, browser.rs, Cargo.toml,
-src/arena.rs, .cargo/config.toml, CLAUDE.md) stay with the lead, and a stream that needs a
-change there writes it into its task file for the lead to apply (CLAUDE.md "Working style").
-Hook lines into shared files stay one commented line each, as the existing streams do.
-
-Global targets (all milestones measure against them; numbers are release builds, GTX 1070
-machine for GPU, medians, report machine load):
-- WPT: about 95% per curated directory by M5 (interim targets per milestone below).
-- Frame time: main-thread median < 6.9 ms (144 Hz) on every bench render page; scroll-only
-  frames < 3 ms after compositor step 3.
-- Idle CPU: < 1 ms/s with 20 tabs (19 hibernated), < 5 ms/s with 20 live idle tabs (today
-  2.6 and 14.8, QuickJS era).
-- RAM: per live tab private <= 15 MB median on the fixture mix on SM; empty content process
-  <= 7 MB; broker+GPU base <= 100 MB.
-- Revive: in-process < 1 ms, warm cross-process < 5 ms, first frame after revive < 16 ms
-  (needs the saved last frame or GPU raster).
-- JS: Octane/JetStream SM never -5%; Speedometer 3 tracked from M1.
-
-### M1: foundations (conformance infrastructure, bindings pilot, DnD, compositor cache)
-
-| stream | owns | work | exit |
-|---|---|---|---|
-| wpt-infra | webstd/wpt.rs (split into webstd/wpt/ if it grows), tests/wpt/**, scripts/wpt/**, tasks/conformance.md | Section 5 steps 1-4: upstream MANIFEST.json, expectations files, external wptserve over an SSH tunnel, testdriver.js backed by input.rs App methods, reftest mode (CPU renderer), sharding, wptreport JSON. Needs from the lead: a host-resolver rule and extra-CA switch in src/net.rs | runner runs dom/, url/, encoding/, fetch/ (incl. .py tests) against wptserve; first reftest dir (css/css-flexbox) produces numbers |
-| streams | webstd/streams.js | Streams per spec, byte streams, BYOB, pipeTo, tee; Response.body becomes a real ReadableStream (platform.js fetch body section by arrangement with fetch stream) | streams/ >= 95% (from 17/629) |
-| fetch | webstd/headers.js, new webstd/fetch.js (fetch/Request/Response/Body/XHR move out of platform.js), forms.js body encoding hooks | Fetch spec steps; CORS mode/credentials/redirect semantics in JS with the enforcement point requested in net.rs from the lead | fetch/ >= 800/847 (from 590); xhr/ baseline recorded |
-| bindings | tools/webidl-gen, spikes/blitz-arena/webidl/, src/bindings/ (new), js_sm/ (class registration only), src/js_quickjs.rs + csrc/shim.c (class registration only) | Section 2.3 step 1 and `bench --only dom` (bench_parts/dom.rs) + Speedometer 3 fixture | pilot behind SARKO_BINDINGS=gen; dom microbench numbers both settings; jstest, jsrevive green |
-| dnd | new spikes/blitz-arena/src/dnd/ (mod.rs, datatransfer, os/windows.rs OLE), new webstd/dnd.js; one hook line in input.rs | HTML DnD processing model (drag start on draggable after threshold, dragenter/over/leave/drop/end, DataTransfer + items + files, drop effects, drag image as a snapshot of the element); OS drop target/source in the broker | new `--selftest --dnd` (sortable list, file drop from a fake source, cross-process revive mid-page); html/editing/dnd >= 80% |
-| perf (running fork) | render*.rs, vendor/vello, vendor/blitz-paint | P3 step 2 (segment cache), A3 event-driven loop request, A6 pipeline cache | panes/glass GPU ms below the old filter-cache path; idle CPU < 1 ms/s with all background tabs hibernated |
-| lead | shared files, merges, gates | Phase -1 seams (arena.rs split per code-health.md, platform module, rust-toolchain.toml channel), cargo-xwin validation (build-vm.md 4 steps), net.rs switches for wpt-infra, jsdom.rs hook lines | Windows gates unchanged; Linux `cargo check` of the root crate passes on the VM |
-
-M1 exit gates: check.sh; `--jstest` both engines; `--jsrevive`; `--process`; `--media`;
-`--anim`; `--interaction`; `--forms`; `--iframes`; new `--dnd`; WPT fetch/ >= 800/847,
-streams/ >= 95%, data-urls 154/154 kept, dom/events + dom/abort + timers + encoding + url
-reported per directory with no regression from 5206/5917; bench --quick compared.
-
-### M2: native DOM, CSSOM, interaction depth, Linux headless
-
-| stream | owns | work | exit |
-|---|---|---|---|
-| bindings | src/bindings/**, jsdom.rs DOM-op arms as they are deleted (lead approves each), prelude.js/platform.js sections that move | Section 2.3 step 2: Node, Element, Document, CharacterData, HTML reflected attributes, CSSStyleDeclaration, DOMRect + layout queries, URL, TextEncoder/Decoder (encoding_rs) | dom/nodes, dom/ranges (partial), html/dom reflection >= 90%; encoding/ >= 95%; url/ >= 98%; dom microbench >= 3x faster than M1 baseline (target, to verify) |
-| cssom | new webstd/cssom/ (Rust) + vendor/blitz-dom cssom.rs patches | getComputedStyle on resolved style (incl. non-rendered elements), CSSOM sheets/rules, matchMedia live, cssom-view geometry | cssom/ >= 85%, cssom-view/ >= 80% |
-| editing | input.rs (selection/editing parts; lead splits input.rs into pointer / keyboard+editing / focus first), new webstd/selection | Selection API over Blitz selection, Range, contenteditable basics, execCommand subset, clipboard events + async Clipboard API, brokered clipboard in process mode, keyboard scrolling of overflow boxes, select popup (shell-drawn) | selection/ >= 80%, editing/ basics, clipboard-apis >= 80%, uievents >= 85%, pointerevents >= 80% |
-| observers | webstd/dom.js observer parts, new webstd/perf.js | IntersectionObserver/ResizeObserver timing in the rendering steps, PerformanceObserver, user timing, hr-time, event loop rendering steps with rAF on the frame clock | intersection-observer, resize-observer, performance-timeline, user-timing, hr-time >= 90% |
-| linux | src/arena/os/linux.rs, platform/linux.rs, scripts/linux-vm/**, Cargo target sections (via lead) | Phase 0 and Phase 1 (platform-ports.md): headless, CPU renderer, QuickJS then SpiderMonkey, font set | `cargo test -p sarko`, `--selftest`, `--jsrevive` pass on Linux; WPT runs on Linux |
-| perf (fork) | as M1 | P3 step 3 (layers: scroll transform, video/canvas textures, compositor-run transform/opacity animations), P4.1 NV12 video texture, B7/B9 | wikipedia/panes scroll frame < 3 ms; video frame does not dirty the page |
-
-M2 exit gates: all M1 gates; WPT per-dir targets above; first css reftest dirs reported
-(css-flexbox, css-display, css-box, css-backgrounds) with baselines; Linux gates green.
-
-### M3: security and process model, GPU in process mode, workers, footprint
-
-| stream | owns | work | exit |
-|---|---|---|---|
-| process | ipc/**, bin/browser_parts/proc_mode.rs, bin/sarko_content.rs | GPU raster in the broker from scene encodings, shared image store, brokered features (auth prompt, file pickers, downloads, clipboard), process grouping per site, sarko-host on process per tab, then default on | `--process` with GPU; sarko-host selftest in process mode; process mode default |
-| sandbox | ipc/win.rs, new ipc/linux_sandbox.rs, .cargo/config.toml content-exe flags (via lead) | `.reloc`-less content exe + AppContainer, win32k lockdown, seccomp/namespaces/landlock on Linux, snapshot keyed MAC | sandbox probe table all "denied" for files/network; revive in AppContainer |
-| websec | new src/net/policy/ (cors.rs, csp.rs, mixed.rs, hsts.rs, psl), hook lines in net.rs | CORS, ORB, CSP, mixed content, HSTS + preload, Referrer-Policy, cookie PSL + partitioning, COOP/COEP + timer coarsening | fetch/api/cors, cors/, content-security-policy (core dirs), mixed-content, referrer-policy >= 85%; cookies/ >= 80% |
-| workers | web/worker.rs, web/worker.js, new web/thread.rs | dedicated workers on their own threads (own context, tab slot, parked at freeze), module workers, SharedWorker, structured clone native, transferables | workers/ >= 85%, webmessaging >= 90%; cross-process revive with a running worker |
-| storage | web/store.rs, web/idb.js, new web/idb/ backend | native IndexedDB backend (incremental, indexes), storage partitioning, quotas, StorageManager | IndexedDB/ >= 90%, webstorage/ >= 95% |
-| template | new src/tmpl.rs (tab template snapshot), one hook in engine.rs | section 2.4 | new tab ms and per-tab private MB down vs M2; cross-process test |
-| lifecycle | new src/lifecycle/ (budget manager), multitasking.md | tab states, background throttling, freeze, warm hibernation, keep-alive API, settings.toml | `--lifecycle` selftest; idle CPU target met |
-
-M3 exit gates: M2 gates; process mode default with GPU; sandbox probe; footprint targets
-(idle CPU, per-tab RAM on SM) met or explained in the commit message.
-
-### M4: media, graphics APIs, devtools
-
-| stream | owns | work | exit |
-|---|---|---|---|
-| media | media/** , media.js | zero-copy P4.2 (D3D11 -> wgpu import; VA-API dmabuf on Linux), MSE typed-array append + WebM + eviction, media-elements WPT, WebAudio (native graph, cpal/WASAPI output), WebCodecs | mediasource >= 90%, media-elements >= 80%, webaudio >= 70% (first pass), bench video targets |
-| gpu-apis | new web/gpu/ (webgpu.rs, webgl/), gpu.webidl bindings | WebGPU on wgpu (gpu-apis.md steps 1-3), WebGL2 subset on wgpu, canvas 2D on GPU, OffscreenCanvas | WebGPU CTS subset, WebGL conformance subset, html/canvas >= 85%, hibernate/revive of GPU state cross-process |
-| devtools | new src/devtools/ (CDP server in the broker), chrome/panel.rs | CDP subset (3.6), inspector panel basics, network panel from SARKO_NET_LOG data, trace export of frame stats + JS samples | CDP selftest; Playwright connectOverCDP smoke runs |
-| linux-desktop | platform/linux window, GPU, media, embedding (Phases 2-5) | X11 + Wayland via minifb/wgpu Vulkan, PipeWire/ALSA audio, FFmpeg | `--media`, `--process`, sarko-host selftest on Linux |
-
-### M5: breadth to 95% and hardening at scale
-
-Streams by remaining WPT gap (section 5.1 table): service workers + Cache API, Navigation API
-+ bfcache, accessibility (accesskit -> UIA, AT-SPI), web components gaps (style scoping,
-retargeting, slotchange, customized built-ins), CSS layout gaps found by reftests (sticky,
-multicol, tables, writing modes, scroll-snap), getUserMedia/WebRTC, permissions/
-notifications, fuzzing on the VM nightly, 24 h soak, test262 subsets on both OSes.
-Exit: every curated directory >= 95% or an owner-approved exception with the reason;
-fuzzers clean for 72 h; soak without crash; footprint and frame targets held.
-
-### M6: beta
-
-backlog.md "decent engine" definition met on the top-30 corpus on both OSes; Panes branch
-hosts sarko tabs; alpha releases only on owner request (unchanged policy).
-
----------------------------------------------------------------------------------------------
-
-## 5. WPT at scale
-
-### 5.1 Directories, server needs, today, milestone, target
+### 9.1 Directories, server needs, today, milestone, target
 
 "Today" is measured only where a task file or the coordinator gives it; otherwise "not run".
 Server column: S = static files suffice (today's runner); W = needs wptserve (Python handlers
@@ -527,13 +552,13 @@ handlers); T = needs testdriver.js (synthetic input, permissions, etc.); R = ref
 
 | directory | server | today | milestone | target |
 |---|---|---|---|---|
-| fetch/api | S+W (cors, redirect, inspect-headers .py) | fetch/ 590/847 | M1 | 95% (800+) |
+| fetch/api | S+W (cors, redirect, inspect-headers .py) | fetch/ 644/847 master, 722/859 streams branch | M1 | 95% (800+) |
 | fetch/data-urls | S | 154/154 | M1 | keep 100% |
 | fetch/ (cors, orb, metadata, range, stale-while-revalidate, private-network-access) | W | not run | M3 | 95% |
 | xhr | W (nearly all .py) | not run | M1 baseline, M3 | 95% |
-| streams | S | 17/629 | M1 | 95% |
+| streams | S | 688/688 (streams branch) | M1 | 95% |
 | url | S | in 5206/5917 aggregate, per-dir not recorded | M1 | 98% |
-| encoding | S (+W for a few legacy decode .py) | in aggregate; legacy encodings fail | M2 (encoding_rs) | 95% |
+| encoding | S (+W for a few legacy decode .py) | 3604/3729 | M2 (encoding_rs) | 95% |
 | dom (events, abort, nodes, ranges, traversal, collections, lists) | S (+W .sub few) | events/abort in aggregate; nodes/ranges not run | M1-M2 | 95% |
 | html/webappapis (timers, scripting/event-loops, microtask, structured-clone, atob) | S/W | timers in aggregate | M2 | 95% |
 | html/dom (reflection, documents, elements) | S | not run | M2 | 95% |
@@ -567,7 +592,7 @@ handlers); T = needs testdriver.js (synthetic input, permissions, etc.); R = ref
 | accname, wai-aria | T | not run | M5 | 90% |
 | wasm/jsapi | S | not run | M3 | 95% |
 
-### 5.2 Runner upgrades (wpt-infra stream, M1)
+### 9.2 Runner upgrades (wpt-infra stream, M1)
 
 Our runner stays the executor (in-process, headless, tabs reused, no WebDriver): it is faster
 than wptrunner + a WebDriver bridge and needs no Python on Windows. What changes:
@@ -585,6 +610,8 @@ than wptrunner + a WebDriver bridge and needs no Python on Windows. What changes
      wpt's test CA (`SARKO_EXTRA_CA=<pem>`), both in src/net.rs (lead). HTTP disk cache off
      for WPT runs (`SARKO_NO_DISK_CACHE=1`), so test files never touch the local HDD.
    - Phase B (after Linux Phase 0/1): the Linux build runs on the VM next to wptserve.
+   - No VM: `wpt serve` under local Python (3.9 installed; compatibility unverified), one
+     directory at a time, same host rules and CA switches.
    - A minimal Rust wptserve subset was considered and rejected: the handlers are Python
      (`*.py`, pipes, `.sub.` substitution, pywebsocket handlers); reimplementing them is
      unbounded work, while the real server is free.
@@ -612,103 +639,56 @@ sharded runs happen only on the VM. When the VM is down, full runs wait.
 
 ---------------------------------------------------------------------------------------------
 
-## 6. Agent strategy
-
-Constraints: E: is an HDD (one local build queue); the Linux spot VM (8 vCPU, 32 GB, NVMe)
-is the main build machine and can vanish; the owner's machine has the only GPU (GTX 1070)
-and Media Foundation; JS-only work needs no build (SARKO_BOOT_JS_DIR).
-
-- **How many at once**: the lead plus at most **3 stream agents** plus the running **perf
-  fork** = 4 writers. Two builds at a time on the VM (4 jobs each), one local build queue
-  (`target-agents/lead`, 4 jobs) owned by the lead. More agents than builds only when the
-  extra agents are JS-only.
-- **Which agents need Windows**: perf/compositor (GPU), media (MF, WASAPI, D3D11), sandbox
-  (AppContainer, job objects), dnd OS side (OLE), editing (TSF IME, clipboard), devtools front
-  end checks, accessibility (UIA). They edit source in worktrees and build on the VM when
-  cargo-xwin is validated; until then their Windows builds go through the lead's local queue.
-  Test runs needing the GPU happen locally, one at a time.
-- **VM-only agents**: wpt-infra, streams, fetch, bindings (codegen and check), linux, websec,
-  workers, storage, fuzzing, test262. JS-only ones (streams, fetch, most webstd work) iterate
-  with SARKO_BOOT_JS_DIR against a binary the lead built once.
-- **No local churn**: no agent runs a release build locally; `cargo check` and builds go to the
-  VM (`scripts/linux-vm/run.sh`); WPT full runs only on the VM; bench release runs locally
-  only by the lead, batched, with nothing else building.
-- **Merge flow** (unchanged from handoff.md): agents never run git; the lead commits agent
-  work on `agent/<stream>`, merges master into it in the worktree, runs the gates (VM for
-  build + headless gates, local for GPU/media/sandbox gates), merges into master, pushes
-  master + integration. Snapshot backup before usage limits (.verify/snapshot-all.sh).
-- **Gates per merge**: check.sh; the stream's selftests; WPT directories the stream touches
-  (no subtest regression against the expectations files); `--jsrevive` and cross-process
-  revive for anything touching engine state; bench for hot paths with the CLAUDE.md budgets.
-- **Spot VM loss**: nothing authoritative there; worktrees rebuild from pushed commits; a lost
-  run is rerun. Long WPT runs write results incrementally (avoid the empty-report-on-crash
-  problem seen in third-party wptrunner CI).
-- **Exploration subagents** (searches only) run on Haiku per the owner's global rule.
-
----------------------------------------------------------------------------------------------
-
-## 7. Risks and open questions for the owner
+## 10. Risks and open questions
 
 Risks
-1. **Bindings migration touches every hot path.** Mitigation: SARKO_BINDINGS switch, both
+1. **Bindings migration touches every hot path.** Mitigation: `SARKO_BINDINGS` switch, both
    paths live until the default flips, per-interface commits, WPT expectations as the gate.
-2. **SpiderMonkey per-tab memory** (1 GB for 5 tabs reported) can defeat the footprint goal.
-   Re-measure in M1; tab templates (2.4) and GC/nursery tuning are the levers; if still high,
-   QuickJS for background-only tabs is a fallback.
-3. **YouTube and Google attestation** depend on BotGuard's verdict on our environment, not on
-   features; WPT and envcheck progress helps but may not be enough.
-4. **Cross-built Windows binaries** need lld + a second map format (build-vm.md); until
-   validated, Windows builds stay local and slow.
-5. **Linux address space and noexec mounts** (platform-ports.md 1.1) can disable hibernation
-   on some systems; the startup check must degrade to "no hibernation", not crash.
-6. **wgpu on the VM has no GPU**: GPU gates on Linux rely on lavapipe (Mesa software Vulkan);
-   assumption, not checked. Real GPU numbers stay Windows-local.
-7. **Compositor-owned scrolling** conflicts with perf-plan's rule that Blitz owns scroll
-   state; the APZ-style plan keeps Blitz authoritative after each commit, but async scroll
-   adds a second source of truth between commits. Needs care and tests.
-8. **WPT 95% everywhere** includes layout directories where Taffy/Blitz lack features
-   (tables, writing modes, multicol); those need upstream Blitz/Taffy work or patches in
-   vendor/, which is slow.
-9. Doc drift: process-model.md says process mode is the default; the code says opt-in.
+2. **SpiderMonkey per-tab memory** can defeat the footprint goal. Re-measure in M1; tab
+   templates (7.4), GC/nursery tuning, interpreter-only background tabs are the levers;
+   QuickJS for background tabs is the fallback.
+3. **Process globals in SpiderMonkey/ICU** (mdn revive crash) may not be the last; every new
+   SM feature (Intl, wasm, workers) needs a cross-process revive case.
+4. **Embedding API breadth vs speed**: policy groups could stall feature work. Mitigation: a
+   feature only needs one routed decision function and one override test; protocol exposure
+   can follow in the embed stream.
+5. **Linux address space and noexec mounts** (platform-ports.md 1.1) can disable hibernation;
+   the startup check must degrade to "no hibernation", not crash.
+6. **wgpu on the VM has no GPU**: Linux GPU gates rely on lavapipe (assumption, unchecked).
+7. **Async scrolling** adds a second source of truth for scroll between commits (perf-plan);
+   needs tests before it lands.
+8. **WPT 95% in layout dirs** (tables, writing modes, multicol) needs Blitz/Taffy work in
+   vendor/; slow, may need owner-approved exceptions.
+9. **VM dependency**: the plan's speed assumes the VM; without it throughput drops to ~3
+   build-heavy writers and Linux pauses.
 
-Open questions
-1. **License**: still undecided (README). Porting Ladybird code (BSD-2) and vendoring WPT and
-   webref IDL is fine under most choices; WebRTC/FFmpeg choices depend on it.
-2. **lld rule**: approve lifting the lld ban for the cross-compiled Windows target once the
-   four checks in build-vm.md pass?
-3. **QuickJS parity**: keep generating QuickJS bindings for every interface (doubles binding
-   test work) or freeze QuickJS at M2 level as a fallback engine? Recommendation: keep it
-   generated (it is the same IDL) but gate only SM on new APIs.
-4. **WebRTC library**: libwebrtc (large C++ build, battle-tested) vs a Rust stack (str0m or
-   webrtc-rs; smaller, less proven). Needs a spike in M4; owner preference on binary size?
-5. **EME**: ClearKey only (Widevine needs a Google license). Confirm DRM sites are out of
-   scope.
-6. **DevTools front end**: rely on Chrome DevTools frontend over CDP (needs any Chromium to
-   view), or invest in a native inspector in sarko's chrome? Recommendation: CDP first.
-7. **Moving CARGO_TARGET_DIR to the C: SSD** (20-40 GB free needed) would make the local queue
-   several times faster (handoff.md). Decide when the VM is unavailable.
-8. **Linux distros/fonts**: which distro is the reference for Linux pixel gates (VM is Ubuntu
-   24.04), and is shipping a font bundle acceptable (platform-ports.md option B)?
-9. **Settings surface**: one `settings.toml` in the profile replacing policy env vars (idle
-   hibernate seconds, background throttling, nursery, glyph atlas, spare process, process
-   grouping): approve the file and its exposure through the embed protocol?
-10. **Snapshot trust**: keyed MAC per profile (M3) or keep header-only as chosen earlier?
+Open questions for the owner
+1. **lld rule**: the VM-built exe (lld-link, no DYNAMIC_BASE, base 0x140000000) passed all
+   gates. Recommendation: lift the lld ban in CLAUDE.md for the cross-built Windows target
+   only (local MSVC builds keep link.exe). Lead edits CLAUDE.md after approval.
+2. **License**: undecided (README); affects WebRTC/FFmpeg choices.
+3. **QuickJS parity**: keep generating QuickJS bindings from the same IDL but gate only SM on
+   new APIs (recommended), or freeze QuickJS at M2?
+4. **Embedding clients**: C ABI client as JSON control + typed frames/input (recommended), or
+   a fully typed C API (hundreds of symbols to version)?
+5. **settings.toml = api::Settings** exposed through the protocol, replacing policy env vars:
+   approve?
+6. **WebRTC library**: libwebrtc vs a Rust stack (str0m/webrtc-rs); spike in M4.
+7. **EME**: ClearKey only; confirm DRM sites are out of scope.
+8. **DevTools front end**: Chrome DevTools frontend over CDP first (recommended).
+9. **Local target dir on the C: SSD** (20-40 GB) for the no-VM mode.
+10. **Linux reference distro and font bundle** (VM is Ubuntu 24.04; platform-ports.md option B).
+11. **Snapshot trust**: keyed MAC per profile in M3, or keep header-only? Embedders may want
+    to supply the key (embedding-api-plan.md lifecycle row).
 
 ---------------------------------------------------------------------------------------------
 
-## 8. Sources
+## 11. Sources
 
-Repository: README, CLAUDE.md and every tasks/*.md as of 114d108; code read in src/js.rs,
-src/prelude.js, spikes/blitz-arena/src/jsdom.rs (native dispatcher), js_sm/mod.rs (`__n`),
-webstd/wpt.rs, tests/wpt/MANIFEST.txt, bin/browser_parts/proc_mode.rs, vendor/quickjs-ng
-quickjs.h (JS_NewClassID), vendor/stylo_taffy convert.rs (sticky).
-
-External (used for section 2.3 and 5.2):
-- Servo WebIDL codegen: https://doc.servo.org/script/dom/bindings/index.html ,
-  https://github.com/servo/servo/wiki/Servo-and-SpiderMonkey-Report ,
-  https://github.com/servo/servo/pull/47794
-- Ladybird bindings generator: https://deepwiki.com/LadybirdBrowser/ladybird/1.2-build-system-and-code-generation ,
-  https://github.com/LadybirdBrowser/ladybird/pull/12672 (Rust-implemented interfaces),
-  https://github.com/LadybirdBrowser/ladybird/pull/12678 , https://github.com/LadybirdBrowser/ladybird/pull/11575
-- wptrunner sharding and reftest flags: https://web-platform-tests.org/running-tests/command-line-arguments.html ,
-  https://github.com/ericc-ch/tinybrowser/pull/86 (chunked full-suite runs; empty report on crash)
+Repository at bb54ceb: CLAUDE.md, tasks/*.md (agents-vm, backlog, roadmap, platform-ports,
+perf-plan, snapshot-perf, conformance, embed, embed-protocol, electron-plan, multitasking,
+process-model, handoff), streams.md on the streams branch, embed/*.rs, bin/sarko_host.rs,
+embed-js/sarko.d.ts, src/net.rs (Interceptor). Section 7 and 9 external sources:
+Servo WebIDL codegen (doc.servo.org/script/dom/bindings), Ladybird bindings generator and
+`[ImplementedIn=Rust]` (LadybirdBrowser/ladybird PRs 12672, 12678, 11575), wptrunner
+command-line arguments (web-platform-tests.org/running-tests/command-line-arguments.html).
