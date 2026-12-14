@@ -20,9 +20,10 @@
 //!   ids restart in every process, so a revived tab's ids collide with fresh ones.
 
 use crate::arena::{self, Arena};
-pub(crate) use crate::render_mirror::{Mirror, replay_outside};
+pub(crate) use crate::render_mirror::Mirror;
 use crate::render_gpu::{Frame, GpuRender, RenderThread, Target};
 use crate::render_mirror::Outside;
+use crate::render_segments::{Record, SegPainter, Shared};
 use anyrender::{ImageRenderer, PaintScene};
 use anyrender_vello::VelloScenePainter;
 use anyrender_vello_cpu::VelloCpuImageRenderer;
@@ -124,6 +125,15 @@ struct Gpu {
     fx: bool,
     /// Pixels are read back into the 0RGB frame (probes, tests, minifb fallback).
     readback: bool,
+    /// Backdrops read rendered pixels (render_segments.rs): on while the last frame had one,
+    /// if `segments_on` (SARKO_BACKDROP_SEGMENTS=1; off by default until segments are cached
+    /// across frames: tasks/perf-plan.md, P3 step 1 numbers).
+    segments_on: bool,
+    segment_mode: bool,
+    /// This frame asked for a backdrop.
+    saw_backdrop: bool,
+    /// Backdrop segment placeholders, stable across frames (render_segments.rs `stable`).
+    placeholders: Vec<vello::peniko::ImageData>,
     name: String,
     /// For gpu_report (wgpu devices are shared handles).
     device: wgpu::Device,
@@ -311,20 +321,42 @@ impl Renderer {
                     g.painted.clear();
                 }
                 g.painted.push((x, y, w, h));
-                let Frame { scene, jobs, keeps, .. } = &mut g.frame;
-                let mut vp = VelloScenePainter::new(scene);
-                let mut p = Outside { inner: &mut vp, mirror: &self.mirror };
                 let clip = Rect::new(x as f64, y as f64, (x + w) as f64, (y + h) as f64);
-                p.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
                 // Media frames are painted inside paint_scene via blitz_paint::EXTERNAL_CONTENT.
                 if g.fx {
-                    // Filtered regions become jobs for the render side (render_fx.rs).
-                    let mut rec = crate::render_fx::Record { jobs, keeps, mirror: &self.mirror };
-                    blitz_paint::with_gpu_filters(&mut rec, || blitz_paint::paint_scene_cached(&mut p, doc, scale, w, h, x, y, &self.fx));
+                    // Filtered regions become jobs for the render side (render_fx.rs); while the
+                    // page has backdrops, they split the frame into segments (render_segments.rs).
+                    let stock = std::mem::take(&mut g.placeholders);
+                    let shared = std::cell::RefCell::new(Shared::new(g.segment_mode, (self.w, self.h), stock, g.frame.segments.len()));
+                    let mut rec = Record { shared: &shared, mirror: &self.mirror };
+                    if g.segment_mode {
+                        let mut sp = SegPainter::new(&shared);
+                        {
+                            let mut p = Outside { inner: &mut sp, mirror: &self.mirror };
+                            p.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
+                            blitz_paint::with_gpu_filters(&mut rec, || blitz_paint::paint_scene_cached(&mut p, doc, scale, w, h, x, y, &self.fx));
+                            p.pop_layer();
+                        }
+                        sp.finish(&mut g.frame);
+                    } else {
+                        let mut vp = VelloScenePainter::new(&mut g.frame.scene);
+                        let mut p = Outside { inner: &mut vp, mirror: &self.mirror };
+                        p.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
+                        blitz_paint::with_gpu_filters(&mut rec, || blitz_paint::paint_scene_cached(&mut p, doc, scale, w, h, x, y, &self.fx));
+                        p.pop_layer();
+                    }
+                    let mut sh = shared.into_inner();
+                    g.placeholders = sh.take_stock();
+                    g.frame.jobs.extend(sh.jobs.into_iter().map(|(_, j)| j));
+                    g.frame.keeps.extend(sh.keeps);
+                    g.saw_backdrop |= sh.saw_backdrop;
                 } else {
+                    let mut vp = VelloScenePainter::new(&mut g.frame.scene);
+                    let mut p = Outside { inner: &mut vp, mirror: &self.mirror };
+                    p.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
                     blitz_paint::paint_scene_cached(&mut p, doc, scale, w, h, x, y, &self.fx);
+                    p.pop_layer();
                 }
-                p.pop_layer();
             }
             Backend::Cpu(c) => {
                 let i = match c.by_size.iter().position(|(s, _)| *s == (w, h)) {
@@ -388,6 +420,8 @@ impl Renderer {
         let shown = arena::outside(|| match &mut self.backend {
             Backend::Gpu(g) => {
                 g.painted.clear();
+                // Segment mode follows the page: on while its last frame asked for a backdrop.
+                g.segment_mode = std::mem::take(&mut g.saw_backdrop) && g.segments_on;
                 match &mut g.link {
                     Link::Inline(r) => {
                         (g.frame.w, g.frame.h) = (w, h);
@@ -506,7 +540,7 @@ impl Gpu {
             // side runs on its own thread (render_gpu.rs); SARKO_RENDER_THREAD=0: inline (A/B).
             let thread = (surface || !readback) && std::env::var("SARKO_RENDER_THREAD").as_deref() != Ok("0");
             let link = if thread { Link::Thread(RenderThread::spawn(r)) } else { Link::Inline(Box::new(r)) };
-            return Ok(Box::new(Gpu { frame: Frame::new(), painted: Vec::new(), fx, readback, name, device, link }));
+            return Ok(Box::new(Gpu { frame: Frame::new(), painted: Vec::new(), fx, readback, segments_on: std::env::var_os("SARKO_BACKDROP_SEGMENTS").is_some_and(|v| v == "1"), segment_mode: false, saw_backdrop: false, placeholders: Vec::new(), name, device, link }));
         }
         Err(err)
     }
