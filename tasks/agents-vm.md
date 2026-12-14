@@ -31,6 +31,9 @@ Local builds thrash the owner's HDD. Do not run `cargo build`/`cargo check` loca
 - Local builds are allowed when the VM is gone or saturated (the owner's OK, 2026-12-14),
   one at a time per agent: `CARGO_TARGET_DIR=E:/Software/sarko/target-agents/<stream>`,
   `CARGO_BUILD_JOBS=4`, `--profile fast` for functional tests. Prefer the VM.
+- The VM runs at most two commands at once (others wait for a slot, 4 jobs each), with
+  sccache (shared cache across streams) and mold for Linux links. Keep commands short-lived:
+  do not run long tests inside run.sh, they hold a build slot.
 - Batch edits, build once, test. A full first build takes ~8 min; incremental ~1 min.
 - The VM is billed and temporary (the lead terminates it within a few hours). Keep
   nothing on it; everything that matters is in your worktree. If ssh fails, the VM is gone:
