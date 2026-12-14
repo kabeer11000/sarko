@@ -82,6 +82,8 @@ Measured with the bench + corpus, not by feel:
 - [todo] P1 WebGL/WebGPU (context lost/restored on hibernate), OffscreenCanvas
 - [wip] P0 Forms + navigation: form POST, FormData, file input, redirects, history,
   window.open, HTTP auth -- forms.md
+- [wip] P1 WHATWG Streams (Readable/Writable/TransformStream, byte streams, pipeTo) and fetch
+  body streams -- streams.md
 - [todo] P1 Clipboard API, Notifications, Geolocation, Permissions (embedder decides)
 - [todo] P2 Service workers / Cache API, WebRTC, Web Audio API, Gamepad, WebUSB (likely never)
 
