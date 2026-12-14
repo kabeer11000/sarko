@@ -458,7 +458,10 @@ impl Gpu {
         if let Some(b) = wgpu::Backends::from_env() {
             return vec![b];
         }
-        if cfg!(windows) { vec![wgpu::Backends::VULKAN, wgpu::Backends::DX12, wgpu::Backends::GL] } else { vec![wgpu::Backends::all()] }
+        // D3D12 first on Windows, as Chrome and Firefox render through D3D: GPU vendors test
+        // their D3D drivers far more (Intel's Vulkan driver crashes on UHD Graphics, see
+        // GpuGuard in bin/browser.rs). Vulkan vs DX12 on a GTX 1070: no clear difference.
+        if cfg!(windows) { vec![wgpu::Backends::DX12, wgpu::Backends::VULKAN, wgpu::Backends::GL] } else { vec![wgpu::Backends::all()] }
     }
 
     fn open(w: u32, h: u32, surface: Option<&SurfaceFn>, readback: bool) -> Result<Box<Gpu>, String> {

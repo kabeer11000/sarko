@@ -186,6 +186,8 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         crate::frames::capture(ctx); // iframes (src/frames): native handle for frames.js
         js::eval(ctx, boot_js!("../../../src/prelude.js"), "sarko:prelude");
         js::eval(ctx, boot_js!("webstd/events.js"), "sarko:events"); // webstd: event model, messaging
+        js::eval(ctx, boot_js!("webstd/streams.js"), "sarko:streams"); // WHATWG Streams (tasks/conformance.md)
+        js::eval(ctx, boot_js!("webstd/headers.js"), "sarko:headers"); // Fetch Headers (tasks/conformance.md)
         js::eval(ctx, boot_js!("platform.js"), "sarko:platform");
         js::eval(ctx, boot_js!("webstd/encoding.js"), "sarko:encoding"); // webstd: TextEncoder/Decoder (also in workers)
         js::eval(ctx, boot_js!("webstd/dom.js"), "sarko:webstd"); // webstd: CSSOM, geometry, URL, crypto

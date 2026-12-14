@@ -235,6 +235,9 @@ pub fn user_agent() -> String {
 }
 
 /// When Some, every fetch appends "status-or-ERR, ms, bytes, content-type, url[, error]" (tab-separated) (corpus tool).
+#[path = "data_url.rs"]
+pub mod data_url;
+
 pub static TRACE: Mutex<Option<Vec<String>>> = Mutex::new(None);
 
 pub fn fetch(url: &str) -> Result<Response, String> {
@@ -326,7 +329,7 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
         return std::fs::read(&path).map_err(|e| format!("{path}: {e}")).and_then(|b| ok(b, ct));
     }
     if let Some(rest) = url.strip_prefix("data:") {
-        let (ct, body) = data_url(rest).ok_or_else(|| "malformed data: URL".to_string())?;
+        let (ct, body) = data_url::process(rest).ok_or_else(|| "malformed data: URL".to_string())?;
         return ok(body, &ct);
     }
     if !url.starts_with("http://") && !url.starts_with("https://") {
@@ -601,61 +604,6 @@ pub fn open_stream(url: &str, headers: &[(String, String)]) -> Result<(u16, Stri
     let status = resp.status().as_u16();
     let ct = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
     Ok((status, ct, Box::new(resp)))
-}
-
-/// Decode the part of a data: URL after "data:" into (content type, bytes) (RFC 2397).
-fn data_url(rest: &str) -> Option<(String, Vec<u8>)> {
-    let (meta, data) = rest.split_once(',')?;
-    let base64 = meta.to_ascii_lowercase().ends_with(";base64");
-    let ct = meta.split(';').next().filter(|t| !t.is_empty()).unwrap_or("text/plain");
-    let mut raw = Vec::with_capacity(data.len());
-    let b = data.as_bytes();
-    let mut i = 0;
-    while i < b.len() {
-        let hex = |c: u8| (c as char).to_digit(16);
-        match (b[i], b.get(i + 1).and_then(|&c| hex(c)), b.get(i + 2).and_then(|&c| hex(c))) {
-            (b'%', Some(h), Some(l)) => {
-                raw.push((h * 16 + l) as u8);
-                i += 3;
-            }
-            (c, _, _) => {
-                raw.push(c);
-                i += 1;
-            }
-        }
-    }
-    if !base64 {
-        return Some((ct.to_string(), raw));
-    }
-    let mut out = Vec::with_capacity(raw.len() * 3 / 4);
-    let (mut acc, mut bits) = (0u32, 0);
-    for c in raw {
-        let v = match c {
-            b'A'..=b'Z' => c - b'A',
-            b'a'..=b'z' => c - b'a' + 26,
-            b'0'..=b'9' => c - b'0' + 52,
-            b'+' | b'-' => 62,
-            b'/' | b'_' => 63,
-            b'=' => continue,
-            c if c.is_ascii_whitespace() => continue,
-            _ => return None,
-        };
-        acc = acc << 6 | v as u32;
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((acc >> bits) as u8);
-        }
-    }
-    Some((ct.to_string(), out))
-}
-
-#[test]
-fn data_urls() {
-    assert_eq!(data_url("text/css,a%20b").unwrap(), ("text/css".into(), b"a b".to_vec()));
-    assert_eq!(data_url(";base64,aGk=").unwrap(), ("text/plain".into(), b"hi".to_vec()));
-    assert_eq!(data_url("font/woff;charset=utf-8;base64,d09G Rg==").unwrap().1, b"wOFF");
-    assert!(data_url("image/png;base64,***").is_none());
 }
 
 #[test]

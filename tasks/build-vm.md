@@ -42,3 +42,41 @@ Streams on the VM: jsengine, forms, webcomponents, networking, firstload, webapi
 no GPU/Edge/codec needs). Local: media (Media Foundation codecs), render (GPU), csseffects (Edge
 pixel comparisons), interaction, process. The VM's IP is in India (Azure South India); sites may
 answer differently than from the owner's network.
+
+## Linux build VM (from 2026-12-14): the main build machine
+Ubuntu 24.04, 8 vCPU, 32 GB RAM, local NVMe, **spot**: it can disappear at any time, so
+nothing authoritative lives there. The repo is cloned from GitHub (public); worktrees are
+recreated from pushed commits plus uploaded local changes; results come back with `--get`.
+- Setup (also after every spot restart, idempotent): `ssh sarko-linux 'bash -s' < scripts/linux-vm/setup.sh`
+  (packages, Rust 1.99.1 + the x86_64-pc-windows-msvc target, cargo-xwin, sccache, the clone).
+- Run: `scripts/linux-vm/run.sh <stream> <command>` from the local worktree. HEAD must be
+  pushed; uncommitted changes are uploaded and CRLF-normalized. CARGO_TARGET_DIR is
+  ~/sarko/target/<stream>, 4 jobs per build (two builds at once on 8 vCPU), sccache on.
+- SSH alias `sarko-linux` in ~/.ssh/config (address and key from the owner; never committed).
+
+### Who builds what
+| work | where |
+|------|-------|
+| cargo check / clippy / unit tests of portable crates | VM |
+| Linux builds, Linux gates (once the port runs: tasks/platform-ports.md) | VM |
+| Windows release builds (cross, cargo-xwin) once validated (below) | VM, exe + map copied back |
+| Windows test runs: GPU, Media Foundation, SpiderMonkey selftests, WPT, preview, releases | local |
+| quick one-off Windows builds while the VM is off | local (target-agents/lead) |
+Tests and conformance suites (selftests, jstest, WPT, test262) run on **both** OSes once the
+Linux build runs; results are reported per OS.
+
+### Validating Windows cross builds (first VM session)
+CLAUDE.md forbids lld because its no-ASLR handling was unverified, and cargo-xwin links with
+lld-link. Before any shipped binary comes from the VM:
+1. `run.sh lead 'cargo xwin build --target x86_64-pc-windows-msvc -p blitz-arena --release --bin browser'`
+   (the [target.x86_64-pc-windows-msvc] rustflags pass /DYNAMICBASE:NO /HIGHENTROPYVA:NO
+   /STACK /MAP to lld-link). mozjs-sys must find its prebuilt MSVC archive; if it tries to
+   build SpiderMonkey from source, point MOZJS_ARCHIVE at the archive.
+2. `llvm-readobj --file-headers browser.exe`: DllCharacteristics without DYNAMIC_BASE and
+   HIGH_ENTROPY_VA, ImageBase 0x140000000; compare with the local MSVC build.
+3. lld-link writes its own map format (`Address Size Align Out In Symbol`), not MSVC's; the
+   SpiderMonkey statics parser (spikes/blitz-arena/src/js_sm/statics.rs) needs a second format
+   (address, symbol, owning object per line).
+4. Copy exe + map back (`run.sh --get`), run every Windows gate locally, including
+   cross-process revive and `--jsrevive`. Only then lift the lld rule for this target in
+   CLAUDE.md (owner decision) and switch release builds to the VM.
