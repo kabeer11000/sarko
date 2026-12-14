@@ -227,6 +227,10 @@ impl Decoder {
             return self.fail();
         };
         trace(format_args!("open_feed video={video}: decoder ready {:?}", m.size()));
+        let mut m = m;
+        if self.base > 0.0 {
+            m.seek(self.base); // a seek asked for before this track existed (revive, early seek)
+        }
         if m.is_video() {
             (self.w, self.h) = m.size();
             let mut s = self.sh.lock().unwrap();

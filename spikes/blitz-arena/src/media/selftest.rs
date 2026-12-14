@@ -133,6 +133,13 @@ pub fn run(app: &mut App, child: bool) -> bool {
         let saved = eval(app, 1, "window.__saved");
         let playing1 = wait(app, 1, "!v.paused && v.currentTime > window.__saved + 0.3", 5);
         c.check("playing tab: resumes from saved position", playing1, format!("saved {saved}, now {}", eval(app, 1, STATE)));
+        // MSE tab (tab 2, bytes appended by the page, no endOfStream): the appended data must
+        // survive hibernation (kept in the tab, re-appended) and play on from 1.0 s.
+        let mse_back = wait(app, 2, "v.readyState === 4 && v.videoWidth > 0 && Math.abs(v.currentTime - 1.0) < 0.2", 8);
+        c.check("MSE tab: appended media survives revive", mse_back, eval(app, 2, STATE));
+        eval(app, 2, "(v.muted = true, v.play(), 1)");
+        let mse_plays = wait(app, 2, "v.currentTime > 1.5", 6);
+        c.check("MSE tab: plays after revive", mse_plays, eval(app, 2, STATE));
         let pause_fired = eval(app, 1, "window.__ev.includes('pause')");
         c.check("hibernate fired pause", pause_fired == "true", String::new());
         println!("MEDIA CHILD {} passed, {} failed", c.0, c.1);
@@ -215,6 +222,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
     app.new_tab(&page("mse-open.html"));
     let open = wait(app, 4, "v.readyState === 4 && v.currentTime > 0.5 && v.videoWidth > 0", 10);
     c.check("MSE plays before endOfStream", open, eval(app, 4, STATE));
+    app.close_tab(4);
     app.close_tab(3);
     app.close_tab(2);
     app.close_tab(1);
@@ -224,6 +232,11 @@ pub fn run(app: &mut App, child: bool) -> bool {
     wait(app, 1, "v.currentTime > 0.8", 6);
     eval(app, 1, "(window.__saved = v.currentTime, 1)");
     pump(app, 100);
+    // Tab 2: MSE (bytes appended by the page, no endOfStream), paused at 1.0 s.
+    app.new_tab(&page("mse-open.html"));
+    wait(app, 2, "v.readyState === 4 && v.videoWidth > 0", 10);
+    eval(app, 2, "(v.pause(), v.currentTime = 1.0, 1)");
+    wait(app, 2, "!v.seeking && Math.abs(v.currentTime - 1.0) < 0.15", 5);
     println!("  before hibernate: tab 0 {} | tab 1 {}", eval(app, 0, STATE), eval(app, 1, STATE));
     app.renderer = None;
     app.save_session();

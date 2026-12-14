@@ -57,6 +57,10 @@ impl Feed {
         let d = self.data.lock().unwrap();
         d.eos || d.closed
     }
+    /// Every appended byte (saved into the tab before hibernation, re-appended on revive).
+    pub fn bytes(&self) -> Vec<u8> {
+        self.data.lock().unwrap().bytes.clone()
+    }
     pub fn len(&self) -> usize {
         self.data.lock().unwrap().bytes.len()
     }

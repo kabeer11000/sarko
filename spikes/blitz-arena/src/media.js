@@ -295,6 +295,7 @@
       this._el = el; this._h = h;
       if (!isNaN(this._d)) N(226, h, this._d);
       for (const sb of this.sourceBuffers) { sb._bind(); for (const q of sb._q.splice(0)) N(222, h, sb._i, q); }
+      if (this.readyState === 'ended') N(225, h); // re-attached after a revive
       if (this.readyState === 'closed') { this.readyState = 'open'; setTimeout(() => this._event('sourceopen'), 0); }
     }
     _buffered() {
@@ -372,8 +373,15 @@
       const s = st(el);
       s.wasPlaying = !s.paused;
       if (!s.paused) el.pause();
+      // MSE: the appended bytes are native (they die with the player); keep them in the tab
+      // so resume re-appends them (MediaSource._attach replays SourceBuffer._q).
+      if (s.ms && s.h) {
+        for (const sb of s.ms.sourceBuffers) {
+          if (sb._i >= 0) sb._q = [N(227, s.h, sb._i)];
+          sb._i = -1;
+        }
+      }
       release(el);
-      // ponytail: MSE bytes are native and dropped here; the page must re-append after revive.
     }
   });
   document.addEventListener('resume', () => {

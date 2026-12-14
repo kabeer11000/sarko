@@ -14,6 +14,7 @@
 //! 220 mseOpen(node) -> handle  221 addSourceBuffer(h, mime) -> index or -1
 //! 222 append(h, sb, bytes as a latin-1 string)  223 buffered(h, sb) -> [s0, e0, s1, e1, ...]
 //! 224 remove(h, sb, start, end)  225 endOfStream(h)  226 setDuration(h, d)
+//! 227 mseData(h, sb) -> appended bytes (Latin-1), kept by media.js across hibernation
 //!
 //! The renderer composites each element's latest frame at its content box (`paint`), plus the
 //! native controls when the element has a `controls` attribute.
@@ -196,6 +197,13 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         226 => {
             with(h, |e| e.player.shared.lock().unwrap().duration = arg(1).num());
             Ret::Undef
+        }
+        227 => {
+            // mseData(h, sb): every byte appended to SourceBuffer `sb`, as a Latin-1 string, so
+            // media.js can keep it in the tab arena across hibernation (the native feed dies).
+            let sb = arg(1).num() as usize;
+            let bytes = with(h, |e| e.feeds.get(sb).map(|f| f.bytes())).flatten().unwrap_or_default();
+            Ret::Str(bytes.iter().map(|&b| b as char).collect())
         }
         _ => Ret::Throw(format!("unknown media op {op}")),
     }
