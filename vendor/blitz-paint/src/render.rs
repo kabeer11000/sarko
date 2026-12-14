@@ -150,6 +150,8 @@ pub struct BlitzDomPainter<'dom, 'a> {
     pub(crate) stopped: std::cell::Cell<bool>,
     /// Offscreen passes do not run backdrop filters (bounds recursion; see effects.rs).
     pub(crate) nested: bool,
+    /// Filtered images reused across frames (effects::EffectsCache), if the embedder keeps one.
+    pub(crate) fx_cache: Option<&'a RefCell<crate::effects::EffectsCache>>,
 }
 
 impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
@@ -210,6 +212,7 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
             stop_at: None,
             stopped: std::cell::Cell::new(false),
             nested: false,
+            fx_cache: None,
         }
     }
 
@@ -226,6 +229,7 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
             self.custom_widget_scenes,
         );
         p.nested = true;
+        p.fx_cache = self.fx_cache;
         p
     }
 
@@ -257,22 +261,28 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
         let Some(r) = effects::region(want, limit) else {
             return;
         };
-        let (w, h) = (r.width() as u32, r.height() as u32);
+        let t0 = std::time::Instant::now();
+        // Large blurs run at 1/k resolution (effects::downscale): the region is recorded in
+        // target pixels and replayed k times smaller, and the image is drawn k times larger.
+        let k = effects::downscale(ops);
+        let (w, h) = effects::scaled_size(r, k);
         let mut sub = self.offscreen_painter(r.x0, r.y0);
         sub.raw_node = Some(node_id);
-        let clip = Rect::new(0.0, 0.0, w as f64, h as f64) + Vec2::new(-sub.initial_x, -sub.initial_y);
-        let mut px = effects::raster(w, h, |s| {
+        let clip = Rect::new(0.0, 0.0, r.width(), r.height()) + Vec2::new(-sub.initial_x, -sub.initial_y);
+        let image = effects::filtered(self.fx_cache, w, h, k, &effects::scale_ops(ops, k), false, |s| {
             sub.render_element(s, node_id, Affine::translate((-r.x0, -r.y0)) * parent_style_transform, clip)
         });
-        effects::apply(&mut px, w as usize, h as usize, ops, false);
         scene.fill(
             Fill::NonZero,
-            Affine::translate((r.x0, r.y0)),
-            effects::brush(px, w, h).as_ref(),
+            Affine::translate((r.x0, r.y0)) * Affine::scale(k),
+            effects::brush(image, k).as_ref(),
             None,
             &Rect::new(0.0, 0.0, w as f64, h as f64),
             AntiAliasing::Enabled,
         );
+        if !self.nested {
+            effects::add_effects_time(t0);
+        }
     }
 
     /// sarko patch: `backdrop-filter`: repaints everything before `node_id` under its border
@@ -294,20 +304,22 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
         let Some(r) = effects::region(want, self.target_viewport()) else {
             return;
         };
-        let (w, h) = (r.width() as u32, r.height() as u32);
+        let t0 = std::time::Instant::now();
+        let k = effects::downscale(ops);
+        let (w, h) = effects::scaled_size(r, k);
         let mut sub = self.offscreen_painter(r.x0, r.y0);
         sub.stop_at = Some(node_id);
-        let clip = Rect::new(0.0, 0.0, w as f64, h as f64) + Vec2::new(-sub.initial_x, -sub.initial_y);
-        let mut px = effects::raster(w, h, |s| sub.paint_root(s, clip));
-        effects::apply(&mut px, w as usize, h as usize, ops, true);
+        let clip = Rect::new(0.0, 0.0, r.width(), r.height()) + Vec2::new(-sub.initial_x, -sub.initial_y);
+        let image = effects::filtered(self.fx_cache, w, h, k, &effects::scale_ops(ops, k), true, |s| sub.paint_root(s, clip));
         scene.fill(
             Fill::NonZero,
             transform,
-            effects::brush(px, w, h).as_ref(),
-            Some(transform.inverse() * Affine::translate((r.x0, r.y0))),
+            effects::brush(image, k).as_ref(),
+            Some(transform.inverse() * Affine::translate((r.x0, r.y0)) * Affine::scale(k)),
             shape,
             AntiAliasing::Enabled,
         );
+        effects::add_effects_time(t0);
     }
 
     /// Draw the current tree to current render surface

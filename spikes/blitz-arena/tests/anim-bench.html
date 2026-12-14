@@ -1,0 +1,18 @@
+<!doctype html>
+<html><head><title>anim bench</title><style>
+body { margin: 0; background: #fff; font: 12px sans-serif }
+.b { display: inline-block; width: 40px; height: 40px; margin: 4px; background: #2457c5; border-radius: 6px }
+.paint .b { animation: spin 1s linear infinite }
+@keyframes spin { from { transform: rotate(0deg); opacity: 1 } to { transform: rotate(360deg); opacity: 0.3 } }
+.layout .b { animation: grow 1s linear infinite alternate }
+@keyframes grow { from { width: 20px } to { width: 60px } }
+</style></head><body>
+<p>300 boxes; the test sets #c's class: idle, paint (transform + opacity), layout (width).</p>
+<div id="c"></div>
+<script>
+const c = document.getElementById('c');
+let html = '';
+for (let i = 0; i < 300; i++) html += '<div class="b"></div>';
+c.innerHTML = html;
+</script>
+</body></html>

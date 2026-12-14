@@ -22,6 +22,8 @@ use std::collections::HashMap;
 use anyrender::{PaintScene, Scene};
 use blitz_dom::{BaseDocument, NodeId, util::Color};
 use render::BlitzDomPainter;
+// sarko patch: time spent in software filters, for frame statistics.
+pub use effects::{EffectsCache, effects_time};
 
 const FONT_EMBOLDEN_ENABLED: bool = cfg!(any(
     feature = "font-embolden",
@@ -81,6 +83,34 @@ pub fn paint_scene(
         y_offset as f64,
         &custom_widget_scenes,
     );
+    generator.paint_scene(scene);
+}
+
+/// sarko patch: [`paint_scene`] reusing filtered images (CSS `filter` / `backdrop-filter`)
+/// from `cache` where a region draws the same commands as in a recent frame. The caller calls
+/// [`EffectsCache::end_frame`] once per presented frame. (No custom-widget scenes.)
+#[allow(clippy::too_many_arguments)]
+pub fn paint_scene_cached(
+    scene: &mut impl PaintScene,
+    doc: &BaseDocument,
+    scale: f64,
+    width: u32,
+    height: u32,
+    x_offset: u32,
+    y_offset: u32,
+    cache: &std::cell::RefCell<EffectsCache>,
+) {
+    let custom_widget_scenes: CustomWidgetSceneMap = HashMap::new();
+    let mut generator = BlitzDomPainter::new(
+        doc,
+        scale,
+        width,
+        height,
+        x_offset as f64,
+        y_offset as f64,
+        &custom_widget_scenes,
+    );
+    generator.fx_cache = Some(cache);
     generator.paint_scene(scene);
 
     // println!(

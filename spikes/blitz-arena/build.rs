@@ -1,8 +1,13 @@
 fn main() {
     // QuickJS + the sarko C shim, shared with the root crate (see ../../build.rs).
     let q = "../../vendor/quickjs-ng";
-    cc::Build::new()
-        .file("../../csrc/shim.c")
+    let mut b = cc::Build::new();
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        // SpiderMonkey builds (feature `spidermonkey`) are MSVC builds; quickjs-ng needs C11
+        // atomics there (flags as in its CMakeLists.txt).
+        b.flag("/std:c11").flag("/experimental:c11atomics");
+    }
+    b.file("../../csrc/shim.c")
         .file(format!("{q}/libregexp.c"))
         .file(format!("{q}/libunicode.c"))
         .file(format!("{q}/dtoa.c"))

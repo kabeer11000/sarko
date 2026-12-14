@@ -80,6 +80,10 @@ pub use stylo_to_kurbo::resolve_2d_transform;
 pub mod net;
 pub mod util;
 
+/// sarko patch: process-wide `prefers-reduced-motion: reduce` setting, copied into each
+/// document's media data when its device is (re)built (see `sarko_refresh_media`).
+pub static SARKO_REDUCED_MOTION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 #[cfg(feature = "accessibility")]
 mod accessibility;
 

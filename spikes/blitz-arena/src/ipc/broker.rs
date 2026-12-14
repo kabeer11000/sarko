@@ -14,9 +14,11 @@ use std::time::{Duration, Instant};
 pub struct Spawn<'a> {
     pub exe: &'a std::path::Path,
     pub sandbox: Sandbox,
-    /// Frame size in pixels (the section holds one w * h 0RGB frame).
+    /// Initial view size in pixels (content area, without the browser chrome).
     pub w: u32,
     pub h: u32,
+    /// Largest frame in pixels the section must hold (later `Resize`s stay within it).
+    pub cap: usize,
     /// Per-profile hash seed: every arena of a profile must hash identically.
     pub seed: u64,
     /// Job memory cap per content process (0 = none).
@@ -30,8 +32,6 @@ pub struct Content {
     tx: Arc<Mutex<File>>,
     pub rx: Receiver<Msg>,
     section: Section,
-    pub w: u32,
-    pub h: u32,
     pub spawned: Instant,
 }
 
@@ -40,17 +40,18 @@ impl Content {
         let spawned = Instant::now();
         let (to_r, to_w) = win::pipe(true)?;
         let (from_r, from_w) = win::pipe(false)?;
-        let bytes = (o.w * o.h * 4) as usize;
+        let bytes = o.cap.max((o.w * o.h) as usize) * 4;
         let section = Section::create(bytes)?;
         let cmd = format!(
-            "\"{}\" --content {} {} {} {} {} {}",
+            "\"{}\" --content {} {} {} {} {} {} {}",
             o.exe.display(),
             to_r.0 as usize,
             from_w.0 as usize,
             section.handle.0 as usize,
             o.w,
             o.h,
-            o.seed
+            o.seed,
+            bytes
         );
         let child = win::spawn(&cmd, &[to_r.0, from_w.0, section.handle.0], o.sandbox, o.memory_limit)?;
         drop((to_r, from_w)); // the child's ends; our copies would keep EOF from arriving
@@ -84,7 +85,7 @@ impl Content {
                 }
             }
         });
-        Ok(Content { child, tx, rx, section, w: o.w, h: o.h, spawned })
+        Ok(Content { child, tx, rx, section, spawned })
     }
 
     pub fn send(&self, m: &Msg) -> io::Result<()> {
@@ -119,10 +120,12 @@ impl Content {
         Err("timed out".into())
     }
 
-    /// The last frame the process reported with `Frame` (valid until the next `Render`).
-    pub fn frame(&self) -> &[u32] {
-        // Safety: the section holds w * h u32s and lives as long as self.
-        unsafe { std::slice::from_raw_parts(self.section.ptr as *const u32, (self.w * self.h) as usize) }
+    /// The frame of size (w, h) the process reported with `Frame` (valid until the next
+    /// `Render`). Sizes come from the content process, so they are clamped to the section.
+    pub fn frame(&self, w: u32, h: u32) -> &[u32] {
+        let n = (w as usize * h as usize).min(self.section.len / 4);
+        // Safety: n u32s fit in the section, which lives as long as self.
+        unsafe { std::slice::from_raw_parts(self.section.ptr as *const u32, n) }
     }
 }
 

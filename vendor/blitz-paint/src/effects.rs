@@ -8,15 +8,78 @@
 //! on every backend and implements every filter function exactly (blur and drop-shadow use the
 //! three-box-blur Gaussian approximation the Filter Effects spec describes).
 //!
-//! Cost: one CPU raster of the filtered region per frame (nothing is cached: painting keeps no
-//! state across frames). Pages without filters pay nothing.
+//! Cost: one CPU raster of the filtered region per frame, unless the embedder passes an
+//! [`EffectsCache`] and the region draws the same commands as in a recent frame (then the
+//! previous filtered image is reused). Pages without filters pay nothing. Chains whose blurs
+//! are large run at 1/2 or 1/4 resolution ([`downscale`]): 4-16x fewer pixels to raster and blur.
 
-use anyrender::ImageRenderer;
+use anyrender::{ImageRenderer, Scene};
 use anyrender_vello_cpu::{VelloCpuImageRenderer, VelloCpuScenePainter};
 use blitz_dom::util::ToColorColor as _;
 use kurbo::{Affine, Rect};
 use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageQuality};
+use std::cell::RefCell;
+use std::hash::Hasher;
+use std::sync::atomic::{AtomicU64, Ordering};
 use style::color::AbsoluteColor;
+
+/// Nanoseconds spent in top-level filter and backdrop passes since process start (a statistic
+/// for frame timing; nothing reads it back into painting).
+static EFFECTS_NANOS: AtomicU64 = AtomicU64::new(0);
+
+/// Total time spent in software filter and backdrop-filter passes so far.
+pub fn effects_time() -> std::time::Duration {
+    std::time::Duration::from_nanos(EFFECTS_NANOS.load(Ordering::Relaxed))
+}
+
+pub(crate) fn add_effects_time(t: std::time::Instant) {
+    EFFECTS_NANOS.fetch_add(t.elapsed().as_nanos() as u64, Ordering::Relaxed);
+}
+
+/// Resolution divisor for a chain. Large blurs lose nothing visible at a lower resolution
+/// (Chrome and Skia downsample them too): a Gaussian of deviation s keeps almost nothing above
+/// 1 / (2 pi s) cycles per pixel, well under the 1 / (2 k) a 1/k pixmap can hold for s >= k.
+/// So 1/2 from a deviation of 2 px, 1/4 from 8 px.
+/// Chains with drop shadows keep full resolution (their source is drawn crisp on top), as
+/// do chains without a blur.
+pub(crate) fn downscale(ops: &[Op]) -> f64 {
+    // A/B switch for measurements and pixel comparisons (tasks/render-perf.md).
+    if std::env::var_os("SARKO_FX_FULLRES").is_some() {
+        return 1.0;
+    }
+    let mut min = f32::INFINITY;
+    for op in ops {
+        match *op {
+            Op::Blur(s) => min = min.min(s),
+            Op::Shadow(..) => return 1.0,
+            Op::Color(..) => {}
+        }
+    }
+    if !min.is_finite() || min < 2.0 {
+        1.0
+    } else if min < 8.0 {
+        2.0
+    } else {
+        4.0
+    }
+}
+
+/// `ops` for a pixmap at 1/`k` resolution.
+pub(crate) fn scale_ops(ops: &[Op], k: f64) -> Vec<Op> {
+    let k = k as f32;
+    ops.iter()
+        .map(|op| match *op {
+            Op::Blur(s) => Op::Blur(s / k),
+            Op::Shadow(dx, dy, s, c) => Op::Shadow(dx / k, dy / k, s / k, c),
+            o => o,
+        })
+        .collect()
+}
+
+/// The pixmap size for region `r` at 1/`k` resolution.
+pub(crate) fn scaled_size(r: Rect, k: f64) -> (u32, u32) {
+    ((r.width() / k).ceil() as u32, (r.height() / k).ceil() as u32)
+}
 
 pub(crate) use style::computed_values::filter::single_value::T as StyloFilter;
 
@@ -25,7 +88,7 @@ pub(crate) use style::computed_values::filter::single_value::T as StyloFilter;
 const MAX_SIDE: u32 = 4096;
 
 /// One filter function in device pixels.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Op {
     Blur(f32),
     /// dx, dy, standard deviation, premultiplied RGBA colour.
@@ -178,16 +241,177 @@ pub(crate) fn raster(w: u32, h: u32, draw: impl FnOnce(&mut VelloCpuScenePainter
     buf
 }
 
-/// An image brush over a premultiplied RGBA8 pixmap.
-pub(crate) fn brush(px: Vec<u8>, w: u32, h: u32) -> ImageBrush {
-    ImageBrush::new(ImageData {
+/// An image brush over a filtered pixmap: pixel-aligned at full resolution (nearest sampling),
+/// bilinear when a downscaled pixmap is drawn `k` times larger.
+pub(crate) fn brush(image: ImageData, k: f64) -> ImageBrush {
+    ImageBrush::new(image).with_quality(if k == 1.0 { ImageQuality::Low } else { ImageQuality::Medium })
+}
+
+/// Filtered images of the last frames, keyed by a hash of the drawing commands they were made
+/// from (plus size, resolution and filter chain). Owned by the embedder; sarko keeps one per
+/// Renderer, outside every arena. Entries hold only filtered pixels (no document data).
+#[derive(Default)]
+pub struct EffectsCache {
+    entries: Vec<(u64, ImageData, u64)>,
+    frame: u64,
+    /// (hits, misses) since the last `end_frame`, for frame statistics.
+    pub stats: (u32, u32),
+}
+
+impl EffectsCache {
+    /// Call once per presented frame: forgets images not reused in the last two frames.
+    pub fn end_frame(&mut self) {
+        self.frame += 1;
+        let f = self.frame;
+        self.entries.retain(|e| f - e.2 <= 2);
+        self.stats = (0, 0);
+    }
+}
+
+/// Feeds formatted text to a hasher (`Debug` output of small values, without a string).
+struct HashWrite<'h, H>(&'h mut H);
+impl<H: Hasher> std::fmt::Write for HashWrite<'_, H> {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        self.0.write(s.as_bytes());
+        Ok(())
+    }
+}
+
+/// Hashes recorded commands: numbers by their bits (paths, transforms, glyph positions), small
+/// enums and styles by `Debug`, blobs by id and size (never their bytes). Blob ids are unique
+/// among the live blobs of this process, and cache entries live two frames.
+fn hash_commands(h: &mut impl Hasher, cmds: &[anyrender::recording::RenderCommand]) {
+    use anyrender::Paint;
+    use anyrender::recording::RenderCommand as C;
+    use std::fmt::Write as _;
+    fn dbg(h: &mut impl Hasher, v: &impl std::fmt::Debug) {
+        let _ = write!(HashWrite(h), "{v:?}");
+    }
+    fn affine(h: &mut impl Hasher, a: &Affine) {
+        a.as_coeffs().iter().for_each(|c| h.write_u64(c.to_bits()));
+    }
+    fn path(h: &mut impl Hasher, p: &kurbo::BezPath) {
+        for el in p.elements() {
+            let (tag, pts) = match el {
+                kurbo::PathEl::MoveTo(a) => (0, [a, a, a]),
+                kurbo::PathEl::LineTo(a) => (1, [a, a, a]),
+                kurbo::PathEl::QuadTo(a, b) => (2, [a, b, b]),
+                kurbo::PathEl::CurveTo(a, b, c) => (3, [a, b, c]),
+                kurbo::PathEl::ClosePath => (4, [&kurbo::Point::ZERO; 3]),
+            };
+            h.write_u8(tag);
+            for p in pts {
+                h.write_u64(p.x.to_bits());
+                h.write_u64(p.y.to_bits());
+            }
+        }
+    }
+    fn paint(h: &mut impl Hasher, p: &anyrender::Paint) {
+        match p {
+            Paint::Solid(c) => c.components.iter().for_each(|v| h.write_u32(v.to_bits())),
+            Paint::Image(i) => {
+                h.write_u64(i.image.data.id());
+                h.write_u32(i.image.width);
+                h.write_u32(i.image.height);
+                dbg(h, &(i.image.format, i.image.alpha_type, i.sampler));
+            }
+            other => dbg(h, other), // gradients, resources, patterns: small
+        }
+    }
+    for cmd in cmds {
+        h.write_u8(0xc0);
+        match cmd {
+            C::PushLayer(c) => {
+                dbg(h, &(c.fill, c.blend, c.alpha, c.filter.is_some(), c.backdrop_filter.is_some()));
+                affine(h, &c.transform);
+                path(h, &c.clip);
+            }
+            C::PushClipLayer(c) => {
+                dbg(h, &c.fill);
+                affine(h, &c.transform);
+                path(h, &c.clip);
+            }
+            C::PushMaskLayer(c) => {
+                dbg(h, &(c.fill, c.mode));
+                affine(h, &c.transform);
+                path(h, &c.clip);
+            }
+            C::PopLayer => h.write_u8(1),
+            C::Stroke(c) => {
+                dbg(h, &(&c.style, c.brush_transform, c.anti_aliasing));
+                affine(h, &c.transform);
+                paint(h, &c.brush);
+                path(h, &c.shape);
+            }
+            C::Fill(c) => {
+                dbg(h, &(c.fill, c.brush_transform, c.anti_aliasing));
+                affine(h, &c.transform);
+                paint(h, &c.brush);
+                path(h, &c.shape);
+            }
+            C::GlyphRun(c) => {
+                h.write_u64(c.font_data.data.id());
+                h.write_u32(c.font_data.index);
+                dbg(h, &(c.font_size, c.pixel_snap, &c.normalized_coords, c.embolden, &c.style, c.brush_alpha, c.glyph_transform, c.anti_aliasing));
+                affine(h, &c.transform);
+                paint(h, &c.brush);
+                for g in &c.glyphs {
+                    h.write_u32(g.id);
+                    h.write_u32(g.x.to_bits());
+                    h.write_u32(g.y.to_bits());
+                }
+            }
+            C::BoxShadow(c) => dbg(h, c),
+        }
+    }
+}
+
+/// Records `draw` (in the region's target pixel space), then returns its filtered image at
+/// 1/`k` resolution (`w` x `h`, premultiplied): from `cache` if the same commands were filtered
+/// in a recent frame, else rastered with vello_cpu and filtered with `ops` (already scaled with
+/// [`scale_ops`]). `clamp_edges`: see [`apply`].
+pub(crate) fn filtered(
+    cache: Option<&RefCell<EffectsCache>>,
+    w: u32,
+    h: u32,
+    k: f64,
+    ops: &[Op],
+    clamp_edges: bool,
+    draw: impl FnOnce(&mut Scene),
+) -> ImageData {
+    use std::fmt::Write as _;
+    let mut rec = Scene::new();
+    draw(&mut rec);
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let _ = write!(HashWrite(&mut hasher), "{w} {h} {k} {clamp_edges} {ops:?}");
+    hash_commands(&mut hasher, &rec.commands);
+    let key = hasher.finish();
+    if let Some(c) = cache {
+        let mut c = c.borrow_mut();
+        let frame = c.frame;
+        if let Some(e) = c.entries.iter_mut().find(|e| e.0 == key) {
+            e.2 = frame;
+            let image = e.1.clone();
+            c.stats.0 += 1;
+            return image;
+        }
+        c.stats.1 += 1;
+    }
+    let mut px = raster(w, h, |s| rec.replay(s, Affine::scale(1.0 / k)));
+    apply(&mut px, w as usize, h as usize, ops, clamp_edges);
+    let image = ImageData {
         data: Blob::from(px),
         format: ImageFormat::Rgba8,
         alpha_type: ImageAlphaType::AlphaPremultiplied,
         width: w,
         height: h,
-    })
-    .with_quality(ImageQuality::Low)
+    };
+    if let Some(c) = cache {
+        let mut c = c.borrow_mut();
+        let frame = c.frame;
+        c.entries.push((key, image.clone(), frame));
+    }
+    image
 }
 
 /// Runs the filter chain on a premultiplied RGBA8 pixmap in place. `clamp_edges` extends the
@@ -255,23 +479,43 @@ fn blur_channels<const N: usize>(px: &mut [u8], w: usize, h: usize, s: f32, clam
         return;
     }
     let kernel = Kernel::new(s);
-    let (mut padded, mut tmp) = (Vec::new(), Vec::new());
     // Rows are blurred in place (contiguous); columns as rows of the transposed image.
     let mut img: Vec<[f32; N]> = px.chunks_exact(N).map(|p| std::array::from_fn(|c| p[c] as f32)).collect();
     let mut t = vec![[0.0f32; N]; img.len()];
-    for row in img.chunks_exact_mut(w) {
-        kernel.run(row, &mut padded, &mut tmp, clamp_edges);
-    }
+    blur_lines(&kernel, &mut img, w, clamp_edges);
     transpose(&img, &mut t, w, h);
-    for col in t.chunks_exact_mut(h) {
-        kernel.run(col, &mut padded, &mut tmp, clamp_edges);
-    }
+    blur_lines(&kernel, &mut t, h, clamp_edges);
     transpose(&t, &mut img, h, w);
     for (p, v) in px.chunks_exact_mut(N).zip(&img) {
         for c in 0..N {
             p[c] = (v[c] + 0.5).clamp(0.0, 255.0) as u8;
         }
     }
+}
+
+/// Blurs every `len`-pixel line of `data` with `kernel`, on up to 4 scoped threads for large
+/// images (lines are independent). Workers allocate only their scratch lines, on whatever heap
+/// their (arena-less) thread uses, and finish before this returns.
+fn blur_lines<const N: usize>(kernel: &Kernel, data: &mut [[f32; N]], len: usize, clamp_edges: bool) {
+    let run = |chunk: &mut [[f32; N]]| {
+        let (mut padded, mut tmp) = (Vec::new(), Vec::new());
+        for line in chunk.chunks_exact_mut(len) {
+            kernel.run(line, &mut padded, &mut tmp, clamp_edges);
+        }
+    };
+    let lines = data.len() / len;
+    // ponytail: threads are spawned per pass (~20-50 us each); a persistent pool owned by the
+    // embedder would save that if many small filtered regions show up per frame.
+    let threads = if data.len() < 32 * 1024 { 1 } else { std::thread::available_parallelism().map_or(1, |n| n.get()).min(4) };
+    if threads <= 1 {
+        return run(data);
+    }
+    let per = lines.div_ceil(threads) * len;
+    std::thread::scope(|s| {
+        for chunk in data.chunks_mut(per) {
+            s.spawn(|| run(chunk));
+        }
+    });
 }
 
 /// `src` is `h` rows of `w` pixels; `dst` gets `w` rows of `h`.
@@ -398,6 +642,39 @@ mod tests {
         assert_eq!(run(&inv), vec![0, 255, 255, 255]);
         let op = ops(&[StyloFilter::Opacity(style::values::generics::ZeroToOne(0.5))], Affine::IDENTITY, &AbsoluteColor::BLACK);
         assert_eq!(run(&op), vec![128, 0, 0, 128]);
+    }
+
+    #[test]
+    fn downscale_thresholds() {
+        assert_eq!(downscale(&[Op::Blur(1.4)]), 1.0);
+        assert_eq!(downscale(&[Op::Blur(2.8)]), 2.0);
+        assert_eq!(downscale(&[Op::Blur(5.6)]), 2.0);
+        assert_eq!(downscale(&[Op::Blur(20.0), Op::Color(IDENTITY, 1.0)]), 4.0);
+        assert_eq!(downscale(&[Op::Blur(20.0), Op::Shadow(1.0, 1.0, 20.0, [0.0; 4])]), 1.0);
+        assert_eq!(downscale(&[Op::Color(IDENTITY, 0.5)]), 1.0);
+        assert_eq!(scale_ops(&[Op::Blur(8.0)], 2.0), vec![Op::Blur(4.0)]);
+    }
+
+    #[test]
+    fn cache_hits_same_commands_only() {
+        use anyrender::{AntiAliasing, PaintScene};
+        use peniko::{Color, Fill};
+        let cache = RefCell::new(EffectsCache::default());
+        let run = |c: Color| {
+            filtered(Some(&cache), 10, 10, 1.0, &[Op::Blur(1.0)], false, |s| {
+                s.fill(Fill::NonZero, Affine::IDENTITY, c, None, &Rect::new(2.0, 2.0, 8.0, 8.0), AntiAliasing::Enabled)
+            })
+        };
+        let (red, blue) = (Color::from_rgb8(255, 0, 0), Color::from_rgb8(0, 0, 255));
+        let a = run(red);
+        assert_eq!(a.data.id(), run(red).data.id(), "same commands: cached image");
+        let b = run(blue);
+        assert_ne!(a.data.id(), b.data.id(), "different commands: new image");
+        assert!(b.data.data()[(5 * 10 + 5) * 4 + 2] > 200, "rastered and filtered");
+        for _ in 0..3 {
+            cache.borrow_mut().end_frame();
+        }
+        assert_ne!(a.data.id(), run(red).data.id(), "unused entries expire");
     }
 
     #[test]

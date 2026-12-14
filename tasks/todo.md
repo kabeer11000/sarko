@@ -1,54 +1,28 @@
-# sarko v0 -- hibernating web engine
+# Current priorities (lead queue)
 
-Goal: simple browsing engine whose core property is that each tab's whole state lives
-in one fixed-address arena, so a tab can be written to disk and revived by mmap.
+Ordered; the lead works through these serially (one local build queue). Details per item in the
+linked task files; everything else is in backlog.md. The v0 engine notes are in history-v0.md.
 
-## Decisions (2026-12-13)
-- Own small engine: own HTML parser (html5ever's global atom table would leak into arenas),
-  own CSS subset, block/inline/table/flex-row layout, fontdue text, CPU raster via minifb.
-- quickjs-ng compiled in (single TU: csrc/shim.c includes quickjs.c), allocator hooked to the tab arena.
-- DOM API implemented in a JS prelude over one native dispatcher (only C types cross FFI).
-- Snapshot protection: header check only (magic, build id, base address, code address).
-- TLS via rustls + ring (aws-lc needs nasm/cmake); ring lacks post-quantum kx.
-- Build dir stays on E:. Blitz/GPU stack planned later once disk space is added.
-
-## Invariants
-1. Tab arena = slot at 0x1000_0000_0000 + slot * 1 GiB. Header at slot base holds allocator
-   state + root Page pointer.
-2. Nothing in the arena points outside it except into the exe image (exe built with
-   --disable-dynamicbase so code/rodata addresses are stable across runs).
-3. Snapshots only taken between event-loop tasks (no native stack to capture).
-4. OS resources (fonts, glyph cache, framebuffer, sockets, threads) live outside arenas.
-   Anything lazily created during page work must use `arena::outside` (see fonts.rs fallback).
-5. Revive: map file copy-on-write at the same address, reserve the rest, JS_UpdateStackTop,
-   reseed Math.random, fire `resume`; in-flight requests are re-issued from page.requests.
-
-## Tasks
-- [x] Project skeleton, non-ASLR link flags, quickjs-ng vendored + building
-- [x] arena.rs: slot allocator, global allocator routing, hibernate/revive (file mapping)
-- [x] arena self-check: allocate in arena, hibernate, revive in a fresh process, verify data
-- [x] js: shim.c + prelude.js + Rust dispatcher; JS runtime inside arena
-- [x] dom.rs + html.rs: node tree + tolerant HTML parser
-- [x] css.rs + style.rs: parser, selectors, indexed cascade, UA stylesheet, presentational attrs
-- [x] layout.rs: block + inline + table + flex row -> display list
-- [x] paint.rs + fonts.rs: raster, glyph cache, lazy symbol/CJK fallback (outside arena)
-- [x] net.rs: fetch on worker threads (http/https/file/about), subresources (css, scripts)
-- [x] main.rs: window, tabs, URL bar, scroll, click -> links + JS events, timers
-- [x] session: hibernate all tabs on exit, revive on start; Ctrl+H round trip; idle auto-hibernate
-- [x] Verify: JS page state survives process restart (e2e test); real sites render
-
-## Review
-- 18 tests pass (`cargo test`); 3 ignored helpers/network tests
-  (`cargo test e2e -- --include-ignored --nocapture` also loads example.com and HN).
-- Cross-process revive of the home page: ~0.4 ms; clicks, notes, random token, listeners and a
-  running setInterval all continue in the new process.
-- HN: 1212 nodes, style+layout 2.7 ms (dev profile), 2.1 MB arena.
-- Real window verified by screenshot: home page renders, interval ticks, Ctrl+H round trip works.
-
-### Known gaps (v0)
-- No images, no text input editing, no fetch/XHR, no dynamic <script>/<link> insertion,
-  no position:absolute/fixed, grid is stacked, no inline padding/borders, calc() single term.
-- Large-block allocator has no coalescing (ponytail note in arena.rs).
-- Snapshots are tied to the exact exe (size + mtime + code address); after a rebuild, saved
-  tabs reload from their URL instead of reviving.
-- Snapshot write is full (no dirty-page tracking yet); no saved-frame bitmap.
+1. [ ] Preview: build merged master (SpiderMonkey + DPI + animations), gates, swap the user's preview.
+2. [ ] Video flashing and video painted above later content -- media.md (agent/media wip).
+3. [ ] Stacking/z-index (fixed header vs transformed content), Google box-shadows -- agent/layout wip.
+4. [ ] Clicks: Wikipedia/YouTube/GitHub menus and sidebars, label/details/dialog -- agent/clicks wip.
+5. [ ] DuckDuckGo: window.parent, webpack chunk loading -- agent/webstd wip.
+   oee.procheck.io (2026-12-14 findings): SessionExpired is expected (Chromium logs it too and
+   then shows the login page). Ours: the app pushState()s to /user/login, webpack chunks
+   (commons, BasicLayout, UserLayout) load and fire onload, MessageChannel/postMessage/microtasks
+   work, no unhandled rejection -- but #root stays empty (React commits nothing, not even the
+   loading component) and the p__User__Login chunk is never requested. Next: hook React
+   (window.__REACT_DEVTOOLS_GLOBAL_HOOK__ stub logging onCommitFiberRoot) via SARKO_PRELOAD_JS
+   to see whether React renders at all; check document.getElementById("root") identity across
+   the umi render call and ReactDOM.render's container checks (nodeType, ownerDocument,
+   _reactRootContainer). Chromium also shows GET /user/login/ 404 (a real navigation).
+6. [ ] SpiderMonkey memory per tab on real sessions (1 GB for 5 tabs reported) -- js-engine.md.
+7. [ ] YouTube: feed, watch memory blow-up, player POST body, BotGuard environment -- web-components.md, js-engine.md.
+8. [ ] Rendering performance: scroll, effects caching -- agent/renderperf wip.
+9. [ ] Browser UI polish + diagnostics/console panel -- agent/chromeui wip.
+10. [ ] Iframes with scripts -- agent/iframes wip.
+11. [ ] Network first-load: streamed HTML, priorities, preconnect, bfcache -- agent/networking wip.
+12. [ ] Process per tab: GPU raster in broker, then default on -- process-model.md.
+13. [ ] Multitasking: lifecycle states, warm hibernation -- multitasking.md.
+14. [ ] Code health: split engine.rs (>1150 lines), CI on GitHub Actions.

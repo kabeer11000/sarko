@@ -1,0 +1,82 @@
+//! Window-system bits of the chrome (outside every arena): the Windows app theme, a dark title
+//! bar, and the window's placement remembered across runs. Stored in `<data>/ui.txt`.
+
+use std::path::Path;
+use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWNORMAL, SetWindowPlacement, WINDOWPLACEMENT};
+
+fn prefs(dir: &Path) -> String {
+    std::fs::read_to_string(dir.join("ui.txt")).unwrap_or_default()
+}
+
+fn pref(dir: &Path, key: &str) -> Option<String> {
+    prefs(dir).lines().find_map(|l| l.strip_prefix(key)?.strip_prefix(' ').map(str::to_owned))
+}
+
+fn set_pref(dir: &Path, key: &str, value: &str) {
+    let mut out: String = prefs(dir).lines().filter(|l| l.split(' ').next() != Some(key)).map(|l| format!("{l}\n")).collect();
+    out += &format!("{key} {value}\n");
+    let _ = std::fs::write(dir.join("ui.txt"), out);
+}
+
+/// Dark theme: the user's choice from the menu, else the Windows app theme.
+pub fn dark_theme(dir: &Path) -> bool {
+    match pref(dir, "theme").as_deref() {
+        Some("dark") => true,
+        Some("light") => false,
+        _ => system_dark(),
+    }
+}
+
+pub fn save_theme(dir: &Path, dark: bool) {
+    set_pref(dir, "theme", if dark { "dark" } else { "light" });
+}
+
+/// Windows "app mode" is dark (HKCU ...\Themes\Personalize AppsUseLightTheme = 0).
+pub fn system_dark() -> bool {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    let w = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let (key, name) = (w(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"), w("AppsUseLightTheme"));
+    let (mut v, mut n) = (1u32, 4u32);
+    // SAFETY: FFI with NUL-terminated strings and a correctly sized DWORD out buffer.
+    let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), &mut v as *mut u32 as *mut _, &mut n) };
+    r == 0 && v == 0
+}
+
+/// Dark or light title bar to match the chrome (Windows 10 2004+; ignored elsewhere).
+pub fn title_bar(hwnd: usize, dark: bool) {
+    use windows_sys::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
+    let v: i32 = dark as i32;
+    // SAFETY: FFI; the attribute value is a BOOL-sized int.
+    unsafe { DwmSetWindowAttribute(hwnd as HWND, DWMWA_USE_IMMERSIVE_DARK_MODE as u32, &v as *const i32 as *const _, 4) };
+}
+
+/// Restore the saved window placement (size, position, maximized). Windows moves a window
+/// whose saved rectangle is off every monitor back onto one.
+pub fn restore_placement(dir: &Path, hwnd: usize) {
+    let Some(v) = pref(dir, "window") else { return };
+    let n: Vec<i32> = v.split(' ').filter_map(|s| s.parse().ok()).collect();
+    let [show, l, t, r, b] = n[..] else { return };
+    if r - l < 200 || b - t < 150 {
+        return;
+    }
+    let p = WINDOWPLACEMENT {
+        length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
+        showCmd: if show == SW_SHOWMAXIMIZED { SW_SHOWMAXIMIZED as u32 } else { SW_SHOWNORMAL as u32 },
+        rcNormalPosition: RECT { left: l, top: t, right: r, bottom: b },
+        ..Default::default()
+    };
+    // SAFETY: FFI with a fully initialised WINDOWPLACEMENT.
+    unsafe { SetWindowPlacement(hwnd as HWND, &p) };
+}
+
+pub fn save_placement(dir: &Path, hwnd: usize) {
+    let mut p = WINDOWPLACEMENT { length: std::mem::size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+    // SAFETY: FFI with a correctly sized out struct.
+    if unsafe { GetWindowPlacement(hwnd as HWND, &mut p) } == 0 {
+        return;
+    }
+    let show = if p.showCmd == SW_SHOWMINIMIZED as u32 { SW_SHOWNORMAL as u32 } else { p.showCmd };
+    let r = p.rcNormalPosition;
+    set_pref(dir, "window", &format!("{show} {} {} {} {}", r.left, r.top, r.right, r.bottom));
+}

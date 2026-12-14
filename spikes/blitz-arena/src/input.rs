@@ -150,7 +150,7 @@ pub fn use_fake_clipboard() {
     FAKE_CLIP_ON.store(true, Relaxed);
 }
 
-fn clip_set(s: &str) {
+pub fn clip_set(s: &str) {
     if FAKE_CLIP_ON.load(Relaxed) {
         *FAKE_CLIP.lock().unwrap() = Some(s.to_owned());
         return;
@@ -176,7 +176,7 @@ fn clip_set(s: &str) {
     }
 }
 
-fn clip_get() -> Option<String> {
+pub fn clip_get() -> Option<String> {
     if FAKE_CLIP_ON.load(Relaxed) {
         return FAKE_CLIP.lock().unwrap().clone();
     }
@@ -255,10 +255,16 @@ const SHIM: &str = r#"(function () {
   owner('blur').blur = function () { if (active === this) req = 2; };
   try { Object.defineProperty(document, 'activeElement', { configurable: true, get: () => active || document.body }); } catch (e) {}
 
-  const fire = (t, type, props, C) => {
-    const ev = new (C || cls(type))(type, { bubbles: true });
-    Object.assign(ev, props || {});
+  // Event fields go through the constructor's init dictionary (pageX/offsetX are getters
+  // derived from clientX); fields the class does not know are set afterwards.
+  const make = (C, type, base, p) => {
+    const ev = new C(type, Object.assign(base, p));
+    for (const k in p) if (!(k in ev)) ev[k] = p[k];
     ev.isTrusted = true;
+    return ev;
+  };
+  const fire = (t, type, props, C) => {
+    const ev = make(C || cls(type), type, { bubbles: true, cancelable: type === 'keypress' }, props || {});
     return t.dispatchEvent(ev);
   };
   const checkable = (t) => t.localName === 'input' && (t.type === 'checkbox' || t.type === 'radio');
@@ -280,11 +286,7 @@ const SHIM: &str = r#"(function () {
     }
     if (type === 'focus') { active = t; live(t); t.__fv = t.value; }
     if (type === 'blur' && active === t) active = null;
-    const ev = new (cls(type))(type, { bubbles: d.bubbles });
-    Object.assign(ev, p);
-    ev.cancelable = d.cancelable;
-    ev.isTrusted = true;
-    ev.view = window;
+    const ev = make(cls(type), type, { bubbles: d.bubbles, cancelable: d.cancelable, view: window }, p);
     let ok = t.dispatchEvent(ev);
     if (ok && type === 'keydown' && p.key.length === 1 && !p.ctrlKey) ok = fire(t, 'keypress', p);
     if (type === 'input' && checkable(t)) fire(t, 'change', {}, Ev);
@@ -533,7 +535,7 @@ impl App {
             if r.doc.viewport_scroll().y != r.scroll {
                 r.doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: r.scroll });
             }
-            r.doc.resolve_at_time_origin();
+            crate::anim::resolve(id, &mut r.doc); // advances the animation clock (anim.rs)
             // A panic inside Blitz or a handler must not take the whole browser down.
             let out = catch_unwind(AssertUnwindSafe(|| f(p))).ok();
             let r = rt(p);
@@ -562,6 +564,7 @@ impl App {
     }
 
     pub fn pointer_move(&mut self, x: f32, y: f32, mods: Mods) {
+        let (x, y) = self.page_xy(x, y); // zoom/DPI (src/chrome)
         let ok = LAST_MOVE.get().is_none_or(|t| t.elapsed() >= MOVE_JS_INTERVAL);
         if ok {
             LAST_MOVE.set(Some(Instant::now()));
@@ -573,6 +576,7 @@ impl App {
     }
 
     pub fn pointer_down(&mut self, x: f32, y: f32, button: u8, mods: Mods) {
+        let (x, y) = self.page_xy(x, y);
         let (btn, bit) = button_of(button);
         BUTTONS.set(BUTTONS.get() | bit);
         let b = BUTTONS.get();
@@ -580,6 +584,7 @@ impl App {
     }
 
     pub fn pointer_up(&mut self, x: f32, y: f32, button: u8, mods: Mods) {
+        let (x, y) = self.page_xy(x, y);
         let (btn, bit) = button_of(button);
         BUTTONS.set(BUTTONS.get() & !bit);
         let b = BUTTONS.get();
@@ -595,6 +600,7 @@ impl App {
     /// Wheel at (x, y) by (dx, dy) pixels; positive dy scrolls down (DOM deltaY). Scrolls the
     /// innermost scrollable box under the pointer, chaining to the viewport.
     pub fn wheel(&mut self, x: f32, y: f32, dx: f64, dy: f64) {
+        let (x, y) = self.page_xy(x, y);
         let b = BUTTONS.get();
         self.ui(|s| {
             let ptr = pointer(x, y, s, MouseEventButton::Main, b, Mods::default());
@@ -744,6 +750,7 @@ impl App {
 
     /// URL of the link at window coordinates (middle-click, ctrl+click).
     pub fn link_at(&self, x: f32, y: f32) -> Option<String> {
+        let (x, y) = self.page_xy(x, y);
         let tab = &self.tabs[self.active];
         let (a, r) = (tab.arena()?, tab.root()?);
         a.enter(|| {
@@ -756,7 +763,7 @@ impl App {
         let Some(id) = self.focused() else { return };
         self.with_page(|p| {
             let doc = &mut rt(p).doc;
-            let (Some(rect), vh) = (doc.get_client_bounding_rect(id), doc.viewport().window_size.1 as f64) else { return };
+            let (Some(rect), vh) = (doc.get_client_bounding_rect(id), doc.viewport().logical_size().1 as f64) else { return };
             let dy = if rect.y < 0.0 {
                 rect.y - 24.0
             } else if rect.y + rect.height > vh {

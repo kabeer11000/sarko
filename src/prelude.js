@@ -9,11 +9,17 @@
     setHTML: 10, parent: 11, children: 12, childNodes: 13, create: 14, createText: 15, insert: 16,
     remove: 17, setTimer: 19, clearTimer: 20, nodeType: 21, docNode: 22, title: 23, setTitle: 24,
     location: 25, navigate: 26, setStyle: 27, getStyle: 28, getHTML: 29, matches: 31, viewport: 32,
-    attrNames: 34, rect: 35,
+    attrNames: 34, rect: 35, wantFrame: 60, geom: 52, computed: 53, urlParse: 54, urlSet: 55, random: 56, digest: 57, observe: 58,
   };
 
   const wrappers = new Map();
-  const listeners = new Map(); // node id or 'window' -> Map(type -> [fn])
+  const listeners = new Map(); // node id or 'window' -> Map(type -> [listener record])
+  // Objects (EventTarget instances) keep their own map, so they can be collected.
+  const lmap = (key, make) => {
+    if (typeof key !== 'object') { let m = listeners.get(key); if (!m && make) listeners.set(key, (m = new Map())); return m; }
+    if (!Object.prototype.hasOwnProperty.call(key, '__ls')) { if (!make) return undefined; Object.defineProperty(key, '__ls', { value: new Map() }); }
+    return key.__ls;
+  };
   const timers = new Map();
 
   // Hooks an engine-specific layer (platform.js) may set: make(id, nodeType) builds the
@@ -33,68 +39,133 @@
   const idOf = (n) => (n && n.__id !== undefined ? n.__id : -1);
   const kebab = (p) => p.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
 
-  function addListener(key, type, fn) {
-    if (typeof fn !== 'function' && !(fn && typeof fn.handleEvent === 'function')) return;
-    let m = listeners.get(key);
-    if (!m) listeners.set(key, (m = new Map()));
+  // Listener records per target key (node id, 'window', or any EventTarget object):
+  // {fn, capture, once, passive}. Phases follow the DOM spec: capture (window down to the
+  // target's parent), target (capture listeners, then the rest), bubble.
+  function flags(o) { return typeof o === 'boolean' || o == null ? { capture: !!o } : { capture: !!o.capture, once: !!o.once, passive: !!o.passive, signal: o.signal }; }
+  function addListener(key, type, fn, opts) {
+    if (typeof fn !== 'function' && !(fn && typeof fn === 'object')) return;
+    const f = flags(opts);
+    if (f.signal && f.signal.aborted) return;
+    const m = lmap(key, true);
     let l = m.get(type);
     if (!l) m.set(type, (l = []));
-    if (!l.includes(fn)) l.push(fn);
+    if (l.some((x) => x.fn === fn && x.capture === f.capture)) return;
+    l.push({ fn, capture: f.capture, once: !!f.once, passive: !!f.passive, removed: false });
+    if (f.signal) f.signal.addEventListener('abort', () => removeListener(key, type, fn, f.capture));
   }
-  function removeListener(key, type, fn) {
-    const l = listeners.get(key)?.get(type);
-    if (l) { const i = l.indexOf(fn); if (i >= 0) l.splice(i, 1); }
+  function removeListener(key, type, fn, opts) {
+    const capture = flags(opts).capture;
+    const l = lmap(key)?.get(type);
+    if (!l) return;
+    const i = l.findIndex((x) => x.fn === fn && x.capture === capture);
+    if (i >= 0) { l[i].removed = true; l.splice(i, 1); }
   }
-  function invoke(key, target, ev) {
-    const l = listeners.get(key)?.get(ev.type);
+  const report = (e) => console.error(String(e) + (e && e.stack ? '\n' + e.stack : ''));
+  // phase: 1 capture, 2 at target, 3 bubble.
+  function invoke(key, target, ev, phase) {
+    phase = phase || 2;
     ev.currentTarget = target;
-    if (l) for (const fn of l.slice()) {
-      try { typeof fn === 'function' ? fn.call(target, ev) : fn.handleEvent(ev); }
-      catch (e) { console.error(String(e) + (e && e.stack ? '\n' + e.stack : '')); }
-      if (ev.__stopNow) return;
+    ev.eventPhase = phase;
+    const l = lmap(key)?.get(ev.type);
+    if (l) {
+      const run = (rec) => {
+        if (rec.removed) return;
+        if (rec.once) removeListener(key, ev.type, rec.fn, rec.capture);
+        ev.__passive = rec.passive;
+        try {
+          const fn = rec.fn;
+          if (typeof fn === 'function') fn.call(target, ev);
+          else if (typeof fn.handleEvent === 'function') fn.handleEvent(ev);
+        } catch (e) { report(e); }
+        ev.__passive = false;
+      };
+      const all = l.slice();
+      if (phase !== 3) for (const rec of all) { if (ev.__stopNow) return; if (rec.capture) run(rec); }
+      if (phase !== 1) for (const rec of all) { if (ev.__stopNow) return; if (!rec.capture) run(rec); }
     }
+    if (phase === 1 || ev.__stopNow) return;
     const prop = target && target['on' + ev.type];
     if (typeof prop === 'function') {
-      try { if (prop.call(target, ev) === false) ev.preventDefault(); }
-      catch (e) { console.error(String(e)); }
+      try {
+        const winErr = ev.type === 'error' && target === window && ev.message !== undefined;
+        const r = winErr ? prop.call(target, ev.message, ev.filename, ev.lineno, ev.colno, ev.error) : prop.call(target, ev);
+        if (winErr ? r === true : r === false) ev.preventDefault();
+      } catch (e) { report(e); }
     } else if (typeof key === 'number') {
       const code = N(OP.getAttr, key, 'on' + ev.type);
       if (code) {
         try { if (new Function('event', code).call(target, ev) === false) ev.preventDefault(); }
-        catch (e) { console.error(String(e)); }
+        catch (e) { report(e); }
       }
     }
   }
 
+  const perfStart = Date.now();
   class Event {
     constructor(type, init) {
-      this.type = type;
+      if (arguments.length === 0) throw new TypeError("Failed to construct 'Event': 1 argument required, but only 0 present.");
+      this.type = String(type);
       this.bubbles = !!(init && init.bubbles);
-      this.cancelable = true;
+      this.cancelable = !!(init && init.cancelable);
+      this.composed = !!(init && init.composed);
       this.defaultPrevented = false;
       this.target = null;
       this.currentTarget = null;
-      this.timeStamp = Date.now();
-      this.__stop = false;
+      this.eventPhase = 0;
+      this.isTrusted = false;
+      this.timeStamp = Date.now() - perfStart;
+      for (const k of ['__stop', '__stopNow', '__passive', '__path', '__dispatching']) Object.defineProperty(this, k, { value: k === '__path' ? null : false, writable: true });
     }
-    preventDefault() { this.defaultPrevented = true; }
+    preventDefault() { if (this.cancelable && !this.__passive) this.defaultPrevented = true; }
     stopPropagation() { this.__stop = true; }
     stopImmediatePropagation() { this.__stop = true; this.__stopNow = true; }
+    get returnValue() { return !this.defaultPrevented; }
+    set returnValue(v) { if (!v) this.preventDefault(); }
+    get cancelBubble() { return this.__stop; }
+    set cancelBubble(v) { if (v) this.__stop = true; }
+    get srcElement() { return this.target; }
+    composedPath() { return this.__path && this.__dispatching ? this.__path.slice() : []; }
   }
+  for (const o of [Event, Event.prototype]) Object.assign(o, { NONE: 0, CAPTURING_PHASE: 1, AT_TARGET: 2, BUBBLING_PHASE: 3 });
   class CustomEvent extends Event {
-    constructor(type, init) { super(type, init); this.detail = init ? init.detail : null; }
+    constructor(type, init) { super(type, init); this.detail = init && init.detail !== undefined ? init.detail : null; }
   }
 
+  // Dispatch to a node: path = target and its (composed) ancestors, then window when the
+  // path reaches the document.
   function dispatch(target, ev) {
+    if (ev.__dispatching) throw new Error('InvalidStateError: the event is already being dispatched');
+    ev.__dispatching = true;
     ev.target = target;
+    ev.__stop = ev.__stopNow = false;
     let path = [];
     if (D.path) path = D.path(idOf(target));
     else for (let id = idOf(target); id >= 0; id = N(OP.parent, id)) path.push(id);
-    for (const id of path) {
-      invoke(id, wrap(id), ev);
-      if (ev.__stop || !ev.bubbles) break;
+    const keys = path.slice();
+    const objs = path.map(wrap);
+    if (path.length && path[path.length - 1] === 0) { keys.push('window'); objs.push(window); }
+    ev.__path = objs;
+    try {
+      for (let i = keys.length - 1; i > 0 && !ev.__stop; i--) invoke(keys[i], objs[i], ev, 1);
+      if (!ev.__stop && keys.length) invoke(keys[0], objs[0], ev, 2);
+      if (ev.bubbles) for (let i = 1; i < keys.length && !ev.__stop; i++) invoke(keys[i], objs[i], ev, 3);
+    } finally {
+      ev.__dispatching = false;
+      ev.eventPhase = 0;
+      ev.currentTarget = null;
     }
-    if (ev.bubbles && !ev.__stop && path.length && path[path.length - 1] === 0) invoke('window', window, ev);
+    return !ev.defaultPrevented;
+  }
+  // Dispatch to a target outside the tree (window, XHR, AbortSignal, MessagePort, ...).
+  function dispatchFlat(key, target, ev) {
+    if (ev.__dispatching) throw new Error('InvalidStateError: the event is already being dispatched');
+    ev.__dispatching = true;
+    ev.target = target;
+    ev.__stop = ev.__stopNow = false;
+    ev.__path = [target];
+    try { invoke(key, target, ev, 2); }
+    finally { ev.__dispatching = false; ev.eventPhase = 0; ev.currentTarget = null; }
     return !ev.defaultPrevented;
   }
 
@@ -130,8 +201,8 @@
       if (deep) e.innerHTML = this.innerHTML;
       return e;
     }
-    addEventListener(t, fn) { addListener(this.__id, t, fn); }
-    removeEventListener(t, fn) { removeListener(this.__id, t, fn); }
+    addEventListener(t, fn, o) { addListener(this.__id, String(t), fn, o); }
+    removeEventListener(t, fn, o) { removeListener(this.__id, String(t), fn, o); }
     dispatchEvent(ev) { return dispatch(this, ev); }
   }
   class Text extends Node {
@@ -162,23 +233,43 @@
     return s;
   }
 
+  // DOMTokenList over the class attribute. Reads and writes the attribute through
+  // Element.prototype, never the element's `className` property: pages may shadow that
+  // (Polymer's className property observer calls classList.add, which recursed forever).
+  const EPget = (el) => Element.prototype.getAttribute.call(el, 'class');
+  const EPset = (el, v) => Element.prototype.setAttribute.call(el, 'class', v);
+  const token = (c) => {
+    c = String(c);
+    if (c === '') throw new DOMException("The token provided must not be empty.", 'SyntaxError');
+    if (/[\t\n\f\r ]/.test(c)) throw new DOMException("The token provided ('" + c + "') contains HTML space characters, which are not valid in tokens.", 'InvalidCharacterError');
+    return c;
+  };
   class ClassList {
     constructor(el) { this.el = el; }
-    get list() { return (this.el.className || '').split(/\s+/).filter(Boolean); }
+    get list() { return [...new Set((EPget(this.el) || '').split(/[\t\n\f\r ]+/).filter(Boolean))]; }
     get length() { return this.list.length; }
-    item(i) { return this.list[i] || null; }
-    contains(c) { return this.list.includes(c); }
-    add(...cs) { const l = this.list; for (const c of cs) if (!l.includes(c)) l.push(c); this.el.className = l.join(' '); }
-    remove(...cs) { this.el.className = this.list.filter((c) => !cs.includes(c)).join(' '); }
+    item(i) { return this.list[i] ?? null; }
+    contains(c) { return this.list.includes(String(c)); }
+    add(...cs) { cs = cs.map(token); const l = this.list; for (const c of cs) if (!l.includes(c)) l.push(c); EPset(this.el, l.join(' ')); }
+    remove(...cs) { cs = cs.map(token); EPset(this.el, this.list.filter((c) => !cs.includes(c)).join(' ')); }
     toggle(c, force) {
+      c = token(c);
       const has = this.contains(c);
       const want = force === undefined ? !has : !!force;
       if (want && !has) this.add(c); else if (!want && has) this.remove(c);
       return want;
     }
-    replace(a, b) { if (!this.contains(a)) return false; this.remove(a); this.add(b); return true; }
-    forEach(fn) { this.list.forEach(fn); }
-    toString() { return this.el.className; }
+    replace(a, b) { a = token(a); b = token(b); const l = this.list; const i = l.indexOf(a); if (i < 0) return false; l[i] = b; EPset(this.el, [...new Set(l)].join(' ')); return true; }
+    supports() { return true; }
+    forEach(fn, self) { this.list.forEach(fn, self); }
+    toString() { return EPget(this.el) || ''; }
+    get value() { return EPget(this.el) || ''; }
+    set value(v) { EPset(this.el, String(v)); }
+    // DOMTokenList is iterable (YouTube's base module spreads classList).
+    [Symbol.iterator]() { return this.list[Symbol.iterator](); }
+    values() { return this.list.values(); }
+    keys() { return this.list.keys(); }
+    entries() { return this.list.entries(); }
   }
 
   class Element extends Node {
@@ -262,7 +353,7 @@
     get clientHeight() { return this.offsetHeight; }
     focus() {}
     blur() {}
-    click() { this.dispatchEvent(new Event('click', { bubbles: true })); }
+    click() { this.dispatchEvent(new Event('click', { bubbles: true, cancelable: true, composed: true })); }
     scrollIntoView() {}
   }
 
@@ -322,12 +413,31 @@
   const mkLog = (lvl) => (...a) => N(OP.log, lvl, a.map(fmt).join(' '));
   globalThis.console = { log: mkLog(0), info: mkLog(0), debug: mkLog(0), warn: mkLog(1), error: mkLog(2), trace: mkLog(0), table: mkLog(0), group() {}, groupEnd() {}, time() {}, timeEnd() {}, assert(c, ...a) { if (!c) mkLog(2)(...a); } };
 
-  function schedule(fn, ms, args, interval) {
-    const id = N(OP.setTimer, Math.max(0, Number(ms) || 0), interval ? 1 : 0);
-    timers.set(id, { fn, args, interval });
+  // Timers are tasks: Rust (jsdom.rs run_timers) fires due ones in (due, id) order, one
+  // task per callback with a microtask checkpoint after each. HTML clamps a timer nested
+  // more than 5 levels deep to 4 ms; `level` < 0 marks internal tasks (MessagePort,
+  // postMessage), which are never clamped.
+  let nesting = 0;
+  function schedule(fn, ms, args, interval, level) {
+    ms = Math.max(0, Number(ms) || 0);
+    if (level === undefined) { level = nesting + 1; if (level > 5 && ms < 4) ms = 4; }
+    const id = N(OP.setTimer, ms, interval ? 1 : 0);
+    timers.set(id, { fn, args, interval, level });
     return id;
   }
-  const clear = (id) => { if (timers.delete(id)) N(OP.clearTimer, id); };
+  const clear = (id) => { id = Number(id); if (timers.delete(id)) N(OP.clearTimer, id); };
+  const task = (fn) => schedule(fn, 0, [], false, -1);
+  // requestAnimationFrame: callbacks run once per rendered frame of the active tab, before
+  // style/layout/paint (engine.rs tick_js -> __sarko_raf), all with the frame's timestamp.
+  const rafs = new Map();
+  let nextRaf = 1;
+  function requestAnimationFrame(fn) {
+    if (typeof fn !== 'function') throw new TypeError("Failed to execute 'requestAnimationFrame': The callback provided as parameter 1 is not a function.");
+    const id = nextRaf++;
+    rafs.set(id, fn);
+    if (rafs.size === 1) N(OP.wantFrame);
+    return id;
+  }
 
   const storage = () => {
     const m = new Map();
@@ -345,18 +455,35 @@
   const NativePromise = Promise;
   let currentScript = null;
   Object.defineProperty(document, 'currentScript', { get: () => currentScript });
-  const perfStart = Date.now();
+  // document.write during a parser script inserts after that script (written scripts run
+  // next, in order: jsdom.rs write_at); later calls append to the body.
+  // ponytail: no document.open() reset after load; add if a site needs it.
+  document.write = (...parts) => {
+    const html = parts.join('');
+    const cs = currentScript, parent = cs && cs.parentNode;
+    if (!parent) { if (document.body) document.body.insertAdjacentHTML('beforeend', html); return; }
+    // Several writes from one script keep their order: insert before an end marker.
+    let end = cs.__writeEnd;
+    if (!end || end.parentNode !== parent) { end = document.createComment(''); parent.insertBefore(end, cs.nextSibling); cs.__writeEnd = end; }
+    const tmp = document.createElement('div');
+    tmp.innerHTML = html;
+    while (tmp.firstChild) parent.insertBefore(tmp.firstChild, end);
+  };
+  document.writeln = (...parts) => document.write(parts.join('') + String.fromCharCode(10));
   Object.assign(window, {
-    window, self: window, document, location, Event, CustomEvent, Node, Element, HTMLElement: Element, Text,
+    window, self: window, parent: window, top: window, frames: window, document, location, Event, CustomEvent, Node, Element, HTMLElement: Element, Text,
     setTimeout: (fn, ms, ...a) => schedule(fn, ms, a, false),
     setInterval: (fn, ms, ...a) => schedule(fn, ms, a, true),
     clearTimeout: clear, clearInterval: clear,
-    requestAnimationFrame: (fn) => schedule(() => fn(Date.now()), 16, [], false),
-    cancelAnimationFrame: clear,
-    queueMicrotask: (fn) => NativePromise.resolve().then(fn),
-    addEventListener: (t, fn) => addListener('window', t, fn),
-    removeEventListener: (t, fn) => removeListener('window', t, fn),
-    dispatchEvent: (ev) => { ev.target = window; invoke('window', window, ev); return !ev.defaultPrevented; },
+    requestAnimationFrame,
+    cancelAnimationFrame: (id) => { rafs.delete(Number(id)); },
+    queueMicrotask: (fn) => {
+      if (typeof fn !== 'function') throw new TypeError("Failed to execute 'queueMicrotask': parameter 1 is not of type 'Function'.");
+      NativePromise.resolve().then(() => { try { fn(); } catch (e) { globalThis.reportError ? globalThis.reportError(e) : report(e); } });
+    },
+    addEventListener: (t, fn, o) => addListener('window', String(t), fn, o),
+    removeEventListener: (t, fn, o) => removeListener('window', String(t), fn, o),
+    dispatchEvent: (ev) => dispatchFlat('window', window, ev),
     alert: (m) => N(OP.log, 1, '[alert] ' + m),
     confirm: () => false,
     prompt: () => null,
@@ -378,7 +505,7 @@
   Object.defineProperty(window, 'scrollY', { get: () => N(OP.viewport, 2) });
   Object.defineProperty(window, 'pageYOffset', { get: () => N(OP.viewport, 2) });
 
-  globalThis.__sarko_dom = { D, N, OP, wrap, wrappers, idOf, dispatch, invoke, listeners };
+  globalThis.__sarko_dom = { D, N, OP, wrap, wrappers, idOf, dispatch, dispatchFlat, invoke, listeners, addListener, removeListener, task, report };
   // Entry points called from Rust.
   globalThis.__sarko_current_script = (id) => { currentScript = id >= 0 ? wrap(id) : null; };
   globalThis.__sarko_node_event = (id, type) => { const t = wrap(id); if (t) dispatch(t, new Event(type)); };
@@ -386,18 +513,40 @@
     const t = timers.get(id);
     if (!t) return;
     if (!t.interval) timers.delete(id);
+    nesting = Math.max(0, t.level);
     try { typeof t.fn === 'function' ? t.fn(...t.args) : (0, eval)(String(t.fn)); }
-    catch (e) { console.error(String(e) + (e && e.stack ? '\n' + e.stack : '')); }
+    catch (e) { globalThis.reportError ? globalThis.reportError(e) : report(e); }
+    finally { nesting = 0; }
+  };
+  // One animation frame; returns 1 if callbacks were requested for the next one.
+  globalThis.__sarko_raf = () => {
+    const now = window.performance.now();
+    const due = [...rafs];
+    rafs.clear();
+    for (const [, fn] of due) {
+      try { fn(now); } catch (e) { globalThis.reportError ? globalThis.reportError(e) : report(e); }
+    }
+    return rafs.size ? 1 : 0;
   };
   // Returns 1 if the default action was prevented.
-  globalThis.__sarko_event = (id, type) => (dispatch(wrap(id), new Event(type, { bubbles: true })) ? 0 : 1);
+  globalThis.__sarko_event = (id, type) => { const ev = new Event(type, { bubbles: true, cancelable: true }); ev.isTrusted = true; return dispatch(wrap(id), ev) ? 0 : 1; };
   // Lifecycle: DOMContentLoaded, load, freeze (before hibernate), resume (after revive).
   globalThis.__sarko_lifecycle = (_, type) => {
-    if (type === 'DOMContentLoaded') readyState = 'interactive';
-    if (type === 'load') readyState = 'complete';
-    const ev = new Event(type, { bubbles: false });
-    ev.target = document;
-    invoke(0, document, ev);
-    invoke('window', window, ev);
+    const ready = (s) => { readyState = s; const e = new Event('readystatechange'); e.isTrusted = true; dispatchFlat(0, document, e); };
+    const ev = new Event(type, { bubbles: type === 'DOMContentLoaded' });
+    ev.isTrusted = true;
+    if (type === 'DOMContentLoaded') { ready('interactive'); dispatch(document, ev); return; }
+    if (type === 'load') {
+      ready('complete');
+      // load targets the document but is dispatched at the window only.
+      ev.__dispatching = true; ev.target = document; ev.__path = [window];
+      try { invoke('window', window, ev); } finally { ev.__dispatching = false; ev.eventPhase = 0; ev.currentTarget = null; }
+      const ps = new Event('pageshow'); ps.persisted = false; ps.isTrusted = true;
+      dispatchFlat('window', window, ps);
+      return;
+    }
+    dispatchFlat(0, document, ev);
+    const w = new Event(type); w.isTrusted = true;
+    dispatchFlat('window', window, w);
   };
 })();
