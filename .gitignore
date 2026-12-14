@@ -24,3 +24,6 @@ spikes/blitz-arena/embed-js/out/
 # Vendored engine sources used only by spikes (huge; rebuildable)
 spikes/spidermonkey-arena/mozjs-sys/
 spikes/spidermonkey-arena/fromsource/target/
+
+# Conversation exports (may contain credentials)
+2026-*.txt
