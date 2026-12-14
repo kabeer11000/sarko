@@ -180,3 +180,13 @@ still there), a revive in another process dangles.
   the first forced layout resolves. Hazard accepted, recorded here.
 - blitz-dom patch: `BaseDocument::change_gen` (counter, in the document, arena) and
   `forced_layout_key`.
+
+## 2026-12-15: boot-fast globals (outside arenas; arenas get copies; tasks/boot-fast.md)
+- js_sm/world.rs `SELF_HOSTED`: self-hosted code XDR from the first world's
+  `InitSelfHostedCode` writer (system heap, Mutex<Option<Box<[u8]>>>). Each new world copies it
+  into its own arena before passing it as the (borrowed) cache.
+- js_sm/stencil.rs `CACHE`: script XDR by name + fixed-key SipHash of the source (system heap,
+  64 MB cap). Decoding copies into the arena (borrowBuffer off); nothing keeps a pointer to it.
+- `JS::SetProcessBuildIdOp(xdr_build_id)`: a SpiderMonkey static set once before the pristine
+  statics are captured, so every world carries the same exe-image function pointer.
+- boot.rs `STATS`/`SUBS`/`PRINT`, `cache_on` MODE: fixed-size profile counters and flags, no heap.
