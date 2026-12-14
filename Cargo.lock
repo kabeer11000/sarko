@@ -417,6 +417,7 @@ dependencies = [
  "blitz-traits",
  "bytemuck",
  "color",
+ "foldhash 0.2.0",
  "kurbo",
  "parley",
  "peniko",

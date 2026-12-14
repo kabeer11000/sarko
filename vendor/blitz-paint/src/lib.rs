@@ -23,7 +23,7 @@ use anyrender::{PaintScene, Scene};
 use blitz_dom::{BaseDocument, NodeId, util::Color};
 use render::BlitzDomPainter;
 // sarko patch: time spent in software filters, for frame statistics.
-pub use effects::{EffectsCache, GpuFilters, Op as FilterOp, effects_time, with_gpu_filters};
+pub use effects::{EffectsCache, GpuFilters, Kernel as BlurKernel, Op as FilterOp, apply as apply_filters, effects_time, with_gpu_filters};
 
 const FONT_EMBOLDEN_ENABLED: bool = cfg!(any(
     feature = "font-embolden",

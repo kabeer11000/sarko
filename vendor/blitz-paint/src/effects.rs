@@ -328,6 +328,30 @@ fn hash_commands(h: &mut impl Hasher, cmds: &[anyrender::recording::RenderComman
     fn affine(h: &mut impl Hasher, a: &Affine) {
         a.as_coeffs().iter().for_each(|c| h.write_u64(c.to_bits()));
     }
+    // Hot commands hash numbers by their bits and enums by discriminant: `Debug` formatting
+    // of floats cost ~5 us a command (2.6 ms a frame on panes-header, cache hits included).
+    fn disc<T>(h: &mut impl Hasher, v: &T) {
+        use std::hash::Hash as _;
+        std::mem::discriminant(v).hash(h);
+    }
+    fn opt_affine(h: &mut impl Hasher, a: &Option<Affine>) {
+        match a {
+            Some(a) => {
+                h.write_u8(1);
+                affine(h, a);
+            }
+            None => h.write_u8(0),
+        }
+    }
+    fn stroke(h: &mut impl Hasher, s: &kurbo::Stroke) {
+        for v in [s.width, s.miter_limit, s.dash_offset] {
+            h.write_u64(v.to_bits());
+        }
+        disc(h, &s.join);
+        disc(h, &s.start_cap);
+        disc(h, &s.end_cap);
+        s.dash_pattern.iter().for_each(|d| h.write_u64(d.to_bits()));
+    }
     fn path(h: &mut impl Hasher, p: &kurbo::BezPath) {
         for el in p.elements() {
             let (tag, pts) = match el {
@@ -360,29 +384,38 @@ fn hash_commands(h: &mut impl Hasher, cmds: &[anyrender::recording::RenderComman
         h.write_u8(0xc0);
         match cmd {
             C::PushLayer(c) => {
-                dbg(h, &(c.fill, c.blend, c.alpha, c.filter.is_some(), c.backdrop_filter.is_some()));
+                disc(h, &c.fill);
+                disc(h, &c.blend.mix);
+                disc(h, &c.blend.compose);
+                h.write_u32(c.alpha.to_bits());
+                h.write_u8(c.filter.is_some() as u8 | (c.backdrop_filter.is_some() as u8) << 1);
                 affine(h, &c.transform);
                 path(h, &c.clip);
             }
             C::PushClipLayer(c) => {
-                dbg(h, &c.fill);
+                disc(h, &c.fill);
                 affine(h, &c.transform);
                 path(h, &c.clip);
             }
             C::PushMaskLayer(c) => {
-                dbg(h, &(c.fill, c.mode));
+                disc(h, &c.fill);
+                disc(h, &c.mode);
                 affine(h, &c.transform);
                 path(h, &c.clip);
             }
             C::PopLayer => h.write_u8(1),
             C::Stroke(c) => {
-                dbg(h, &(&c.style, c.brush_transform, c.anti_aliasing));
+                stroke(h, &c.style);
+                opt_affine(h, &c.brush_transform);
+                disc(h, &c.anti_aliasing);
                 affine(h, &c.transform);
                 paint(h, &c.brush);
                 path(h, &c.shape);
             }
             C::Fill(c) => {
-                dbg(h, &(c.fill, c.brush_transform, c.anti_aliasing));
+                disc(h, &c.fill);
+                opt_affine(h, &c.brush_transform);
+                disc(h, &c.anti_aliasing);
                 affine(h, &c.transform);
                 paint(h, &c.brush);
                 path(h, &c.shape);
@@ -390,7 +423,18 @@ fn hash_commands(h: &mut impl Hasher, cmds: &[anyrender::recording::RenderComman
             C::GlyphRun(c) => {
                 h.write_u64(c.font_data.data.id());
                 h.write_u32(c.font_data.index);
-                dbg(h, &(c.font_size, c.pixel_snap, &c.normalized_coords, c.embolden, &c.style, c.brush_alpha, c.glyph_transform, c.anti_aliasing));
+                h.write_u32(c.font_size.to_bits());
+                disc(h, &c.pixel_snap);
+                c.normalized_coords.iter().for_each(|v| h.write_i16(*v));
+                h.write_u64(c.embolden.x.to_bits());
+                h.write_u64(c.embolden.y.to_bits());
+                match &c.style {
+                    peniko::Style::Fill(f) => disc(h, f),
+                    peniko::Style::Stroke(s) => stroke(h, s),
+                }
+                h.write_u32(c.brush_alpha.to_bits());
+                opt_affine(h, &c.glyph_transform);
+                disc(h, &c.anti_aliasing);
                 affine(h, &c.transform);
                 paint(h, &c.brush);
                 for g in &c.glyphs {
@@ -420,7 +464,9 @@ pub(crate) fn filtered(
     use std::fmt::Write as _;
     let mut rec = Scene::new();
     draw(&mut rec);
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    // foldhash with a fixed seed: no process-global state; ~10x SipHash's speed on the many
+    // small writes (glyph positions, path points) of a backdrop's recording.
+    let mut hasher = std::hash::BuildHasher::build_hasher(&foldhash::fast::FixedState::default());
     let _ = write!(HashWrite(&mut hasher), "{w} {h} {k} {clamp_edges} {ops:?}");
     hash_commands(&mut hasher, &rec.commands);
     let key = hasher.finish();
@@ -460,7 +506,7 @@ pub(crate) fn filtered(
 
 /// Runs the filter chain on a premultiplied RGBA8 pixmap in place. `clamp_edges` extends the
 /// edge pixels outwards for blurs (backdrop filters) instead of treating outside as transparent.
-pub(crate) fn apply(px: &mut [u8], w: usize, h: usize, ops: &[Op], clamp_edges: bool) {
+pub fn apply(px: &mut [u8], w: usize, h: usize, ops: &[Op], clamp_edges: bool) {
     for op in ops {
         match *op {
             Op::Blur(s) => blur(px, w, h, s, clamp_edges),
@@ -574,7 +620,8 @@ fn transpose<T: Copy>(src: &[T], dst: &mut [T], w: usize, h: usize) {
 /// A 1D Gaussian: an exact kernel for small deviations, else three box blurs (Filter Effects 1,
 /// feGaussianBlur: d odd -> three boxes of d centred; d even -> two boxes of d offset left then
 /// right, and one of d + 1 centred).
-enum Kernel {
+// sarko patch: public so the GPU filters (render_fx.rs) use the same kernels.
+pub enum Kernel {
     Exact(Vec<f32>),
     Boxes([(usize, usize); 3]),
 }
@@ -584,7 +631,7 @@ fn add<const N: usize>(a: [f32; N], b: [f32; N]) -> [f32; N] {
 }
 
 impl Kernel {
-    fn new(s: f32) -> Kernel {
+    pub fn new(s: f32) -> Kernel {
         if s < 2.0 {
             let r = (3.0 * s).ceil() as i32;
             let k: Vec<f32> = (-r..=r).map(|i| (-(i * i) as f32 / (2.0 * s * s)).exp()).collect();
