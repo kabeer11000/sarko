@@ -19,13 +19,13 @@ Local builds thrash the owner's HDD. Do not run `cargo build`/`cargo check` loca
   uploads your diff from master (committed + uncommitted) and runs the command in
   `~/sarko/wt/<stream>` with `CARGO_TARGET_DIR=/mnt/nvme/sarko/target/<stream>`.
 - Type check: `cargo xwin check --target x86_64-pc-windows-msvc -p blitz-arena`
-- Windows exe:
+- Windows exe (build, then fetch only the outputs that changed; ~3 s when nothing changed):
   ```
-  bash /e/Software/sarko/scripts/linux-vm/run.sh <stream> 'cargo xwin build --target x86_64-pc-windows-msvc -p blitz-arena --release --bin browser 2>&1 | grep -E "^(error|warning: unused)|lld-link: error|Finished" ; cd $CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/deps && tar -cf - browser.exe browser.map | zstd -T8 -q -o /tmp/<stream>.tar.zst -f'
-  mkdir -p E:/Software/sarko/target-agents/<stream>-vm
-  scp -q sarko-linux:/tmp/<stream>.tar.zst E:/Software/sarko/target-agents/<stream>-vm/
-  cd E:/Software/sarko/target-agents/<stream>-vm && /c/Windows/System32/tar.exe -xf <stream>.tar.zst
+  bash /e/Software/sarko/scripts/linux-vm/run.sh <stream> 'cargo xwin build --target x86_64-pc-windows-msvc -p blitz-arena --release --bin browser 2>&1 | grep -E "^(error|warning: unused)|lld-link: error|Finished"'
+  bash /e/Software/sarko/scripts/linux-vm/run.sh --fetch <stream> E:/Software/sarko/target-agents/<stream>-vm browser.exe browser.map
   ```
+  Add sarko_content.exe/.map, bench.exe/.map etc. to the fetch list as needed.
+  A new stream's target dir starts as a copy of the lead's, so the first build is incremental.
   The exe and its `.map` must stay together (SpiderMonkey reads the map).
 - Linux-native commands (linux-port stream) run the same way without `xwin`/`--target`.
 - Local builds are allowed when the VM is gone or saturated (the owner's OK, 2026-12-14),
