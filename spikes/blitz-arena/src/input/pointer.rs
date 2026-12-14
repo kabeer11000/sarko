@@ -1,0 +1,154 @@
+//! Pointer input: moves (throttled to JS), buttons, wheel, the CSS cursor and links under the
+//! pointer. HTML drag and drop takes the pointer over first (src/dnd).
+
+use super::{BUTTONS, LAST_MOVE, MOVE_JS_INTERVAL, MOVE_TO_JS, Mods};
+use crate::engine::{App, CHROME_H, outside_copy};
+use blitz_dom::{BaseDocument, NodeId, local_name};
+use blitz_traits::events::{
+    BlitzPointerEvent, BlitzPointerId, BlitzWheelDelta, BlitzWheelEvent, BlitzWheelPhase, BlitzWheelSource, MouseEventButton, MouseEventButtons, PointerCoords, UiEventData,
+};
+use cursor_icon::CursorIcon;
+use std::time::Instant;
+
+fn pointer(x: f32, y: f32, scroll: f32, button: MouseEventButton, buttons: u8, mods: Mods) -> BlitzPointerEvent {
+    let cy = y - CHROME_H as f32;
+    BlitzPointerEvent {
+        id: BlitzPointerId::MOUSE,
+        is_primary: true,
+        coords: PointerCoords { page_x: x, page_y: cy + scroll, screen_x: x, screen_y: y, client_x: x, client_y: cy },
+        button,
+        buttons: MouseEventButtons::from_bits_truncate(buttons),
+        mods: mods.kt(),
+        details: Default::default(),
+        element: Default::default(),
+        active_pointers: Default::default(),
+    }
+}
+
+fn button_of(b: u8) -> (MouseEventButton, u8) {
+    match b {
+        1 => (MouseEventButton::Auxiliary, 4),
+        2 => (MouseEventButton::Secondary, 2),
+        _ => (MouseEventButton::Main, 1),
+    }
+}
+
+fn link_of(doc: &BaseDocument, mut n: NodeId) -> Option<String> {
+    loop {
+        let node = doc.get_node(n)?;
+        if node.element_data().is_some_and(|el| el.name.local == local_name!("a")) {
+            if let Some(href) = node.attr(local_name!("href")) {
+                let href = href.trim();
+                if href.starts_with('#') || href.to_ascii_lowercase().starts_with("javascript:") {
+                    return None;
+                }
+                return Some(outside_copy(doc.url().join(href).ok()?.as_str()));
+            }
+        }
+        n = node.parent?;
+    }
+}
+
+impl App {
+
+    pub fn pointer_move(&mut self, x: f32, y: f32, mods: Mods) {
+        if crate::dnd::moved(self, x, y, mods) {
+            return; // an HTML drag runs (src/dnd)
+        }
+        let (x, y) = self.page_xy(x, y); // zoom/DPI (src/chrome)
+        let ok = LAST_MOVE.get().is_none_or(|t| t.elapsed() >= MOVE_JS_INTERVAL);
+        if ok {
+            LAST_MOVE.set(Some(Instant::now()));
+        }
+        MOVE_TO_JS.set(ok);
+        let b = BUTTONS.get();
+        self.ui(|s| UiEventData::PointerMove(pointer(x, y, s, MouseEventButton::Main, b, mods)));
+        MOVE_TO_JS.set(true);
+    }
+
+    pub fn pointer_down(&mut self, x: f32, y: f32, button: u8, mods: Mods) {
+        crate::dnd::press(self, x, y, button); // a press may start an HTML drag (src/dnd)
+        let (x, y) = self.page_xy(x, y);
+        let (btn, bit) = button_of(button);
+        BUTTONS.set(BUTTONS.get() | bit);
+        let b = BUTTONS.get();
+        self.ui(|s| UiEventData::PointerDown(pointer(x, y, s, btn, b, mods)));
+        crate::dnd::pressed(self);
+    }
+
+    pub fn pointer_up(&mut self, x: f32, y: f32, button: u8, mods: Mods) {
+        let (_, bit) = button_of(button);
+        BUTTONS.set(BUTTONS.get() & !bit);
+        if crate::dnd::released(self, x, y, button, mods) {
+            return; // the drop of an HTML drag (src/dnd)
+        }
+        let (x, y) = self.page_xy(x, y);
+        let (btn, _) = button_of(button);
+        let b = BUTTONS.get();
+        self.ui(|s| UiEventData::PointerUp(pointer(x, y, s, btn, b, mods)));
+    }
+
+    /// An HTML drag took the pointer over (src/dnd): pointercancel; :active and capture end.
+    pub(crate) fn pointer_cancel(&mut self, x: f32, y: f32) {
+        let (x, y) = self.page_xy(x, y);
+        let b = BUTTONS.get();
+        self.ui(|s| UiEventData::PointerCancel(pointer(x, y, s, MouseEventButton::Main, b, Mods::default())));
+    }
+
+    /// The pointer left the page area (into the chrome or out of the window).
+    pub fn pointer_leave(&mut self) {
+        crate::dnd::cancel(self);
+        BUTTONS.set(0);
+        self.ui(|s| UiEventData::PointerLeave(pointer(-1.0, -1.0, s, MouseEventButton::Main, 0, Mods::default())));
+    }
+
+    /// Wheel at (x, y) by (dx, dy) pixels; positive dy scrolls down (DOM deltaY). Scrolls the
+    /// innermost scrollable box under the pointer, chaining to the viewport.
+    pub fn wheel(&mut self, x: f32, y: f32, dx: f64, dy: f64) {
+        let (x, y) = self.page_xy(x, y);
+        let b = BUTTONS.get();
+        self.ui(|s| {
+            let ptr = pointer(x, y, s, MouseEventButton::Main, b, Mods::default());
+            UiEventData::Wheel(BlitzWheelEvent {
+                delta: BlitzWheelDelta::Pixels(-dx, -dy),
+                phase: BlitzWheelPhase::Moved,
+                source: BlitzWheelSource::Wheel,
+                coords: ptr.coords,
+                buttons: ptr.buttons,
+                mods: ptr.mods,
+                element: Default::default(),
+            })
+        });
+    }
+
+    /// CSS cursor over the hovered element.
+    pub fn cursor(&self) -> CursorIcon {
+        if let Some(c) = crate::dnd::cursor() {
+            return c;
+        }
+        let tab = &self.tabs[self.active];
+        match (tab.arena(), tab.root()) {
+            (Some(a), Some(r)) => a.enter(|| r.doc.get_cursor()).unwrap_or(CursorIcon::Default),
+            _ => CursorIcon::Default,
+        }
+    }
+
+    /// URL of the link under the pointer (status bar).
+    pub fn hover_link(&self) -> Option<String> {
+        let tab = &self.tabs[self.active];
+        let (a, r) = (tab.arena()?, tab.root()?);
+        a.enter(|| link_of(&r.doc, r.doc.get_hover_node_id()?))
+    }
+
+    /// URL of the link at window coordinates (middle-click, ctrl+click).
+    pub fn link_at(&self, x: f32, y: f32) -> Option<String> {
+        let (x, y) = self.page_xy(x, y);
+        let tab = &self.tabs[self.active];
+        let (a, r) = (tab.arena()?, tab.root()?);
+        a.enter(|| {
+            let hit = r.doc.hit(x, y - CHROME_H as f32 + r.scroll as f32)?;
+            link_of(&r.doc, hit.node_id)
+        })
+    }
+
+}
