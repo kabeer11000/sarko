@@ -450,6 +450,37 @@ fn v4_written_view_pages_are_dirty() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// Rapid round trips in place: each revive must wait for the release of the previous mapping.
+/// (The race fixed with per-slot counters, a release still closing one file while the next is
+/// queued, needs a slow close to show; the bench hibernation suite on C: hit it.)
+#[test]
+fn rapid_round_trips_in_place() {
+    let path = snap_path("rapid");
+    let a = Arena::create().unwrap();
+    a.enter(|| {
+        let root: Box<(Vec<u64>, u64)> = Box::new(((0..300_000u64).collect(), 0));
+        a.set_root(Box::into_raw(root) as usize);
+    });
+    let mut h = a.hibernate(&path).unwrap();
+    for round in 1..=200u64 {
+        let a = h.revive(&path).unwrap();
+        let root = unsafe { &mut *(a.root() as *mut (Vec<u64>, u64)) };
+        assert_eq!(root.1, round - 1);
+        root.1 = round;
+        root.0[(round as usize * 1009) % 300_000] += 1;
+        h = a.hibernate(&path).unwrap();
+        if round % 7 == 0 {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+    let a = h.revive(&path).unwrap();
+    let root = unsafe { &*(a.root() as *const (Vec<u64>, u64)) };
+    assert_eq!(root.1, 200);
+    assert_eq!(root.0.iter().sum::<u64>(), (0..300_000u64).sum::<u64>() + 200);
+    drop(a);
+    let _ = std::fs::remove_file(&path);
+}
+
 /// Phase timings of the snapshot paths on a synthetic 64 MB arena (not a gate; run with
 /// `cargo test -p sarko --release -- --ignored --nocapture snapshot_timings`, folder from
 /// SARKO_SNAP_BENCH_DIR, default temp). Numbers go to tasks/snapshot-perf.md.

@@ -18,7 +18,7 @@ use std::fs::File;
 use std::io;
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 pub const BASE: usize = 0x1000_0000_0000;
 // ponytail: decoded images live in the arena for now; 4 GiB slots until they move out.
@@ -620,7 +620,7 @@ impl Arena {
     }
 
     fn fresh(claim: Claim) -> io::Result<Arena> {
-        wait_released(claim.0, false);
+        wait_released(claim.0, true); // also closed: the new tab may write a file of the same name
         let base = slot_base(claim.0) as *mut c_void;
         let p = unsafe { VirtualAlloc(base, SLOT_SIZE, MEM_RESERVE, PAGE_READWRITE) };
         if p != base {
@@ -710,7 +710,8 @@ impl Arena {
     fn release_later(mut self) -> Claim {
         let slot = self.slot();
         let job = Release(slot, std::mem::replace(&mut self.backing, Backing::Gone));
-        RELEASING[slot].store(UNMAPPING, Ordering::Release);
+        UNMAPPING[slot].fetch_add(1, Ordering::AcqRel);
+        CLOSING[slot].fetch_add(1, Ordering::AcqRel);
         // One long-lived thread: starting a thread per job cost ~5 ms (DLL thread attach). If
         // it cannot start, the job comes back and is dropped (unmapped) right here.
         outside(|| {
@@ -732,16 +733,16 @@ impl Arena {
     }
 }
 
-/// Per slot: what the `arena-release` thread still does (UNMAPPING, then CLOSING, then 0).
-static RELEASING: [AtomicU8; MAX_SLOTS] = [const { AtomicU8::new(0) }; MAX_SLOTS];
-const UNMAPPING: u8 = 2; // the slot's address space is still in use
-const CLOSING: u8 = 1; // only the snapshot file and its mapping object are still open
+/// Per slot: release jobs whose unmapping is not done, and jobs whose snapshot file and mapping
+/// object are not closed yet. Counters, not states: a job may still be closing the file of one
+/// hibernate when the next hibernate of the slot queues its job.
+static UNMAPPING: [AtomicU32; MAX_SLOTS] = [const { AtomicU32::new(0) }; MAX_SLOTS];
+static CLOSING: [AtomicU32; MAX_SLOTS] = [const { AtomicU32::new(0) }; MAX_SLOTS];
 
 /// Wait until `slot`'s address space is free (before mapping it again), or with `closed`
-/// also until the file it was mapped from is closed (before replacing that file).
+/// also until the files it was mapped from are closed (before replacing one).
 fn wait_released(slot: usize, closed: bool) {
-    let busy = if closed { 0 } else { CLOSING };
-    while RELEASING[slot].load(Ordering::Acquire) > busy {
+    while UNMAPPING[slot].load(Ordering::Acquire) > 0 || (closed && CLOSING[slot].load(Ordering::Acquire) > 0) {
         std::thread::yield_now();
     }
 }
@@ -756,9 +757,9 @@ unsafe impl Send for Release {}
 impl Drop for Release {
     fn drop(&mut self) {
         let open = unmap_backing(self.0, std::mem::replace(&mut self.1, Backing::Gone));
-        RELEASING[self.0].store(CLOSING, Ordering::Release);
+        UNMAPPING[self.0].fetch_sub(1, Ordering::Release);
         drop(open);
-        RELEASING[self.0].store(0, Ordering::Release);
+        CLOSING[self.0].fetch_sub(1, Ordering::Release);
     }
 }
 
