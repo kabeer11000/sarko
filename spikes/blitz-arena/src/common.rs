@@ -5,7 +5,9 @@
 /// every process, so arena pointers into font data stay valid across processes (like the exe
 /// image). File mappings are shared by the OS page cache, so N processes cost one copy.
 pub mod pack {
+    #[cfg(windows)]
     use std::ffi::c_void;
+    #[cfg(windows)]
     use std::os::windows::io::AsRawHandle;
 
     pub const PACK_BASE: usize = 0x0F00_0000_0000;
@@ -66,6 +68,62 @@ pub mod pack {
         "ebrima.ttf",
     ];
 
+    /// Where the font for pack entry `name` lives on this OS. Linux: a metric-compatible free font
+    /// (fonts-liberation, fonts-dejavu, fonts-noto-*) stands in under the Windows name, so the
+    /// family table of `pack_font_ctx` applies unchanged. Unlisted entries stay empty slots.
+    #[cfg(windows)]
+    fn path(name: &str) -> Option<String> {
+        Some(std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into()) + r"\Fonts\" + name)
+    }
+
+    #[cfg(not(windows))]
+    fn path(name: &str) -> Option<String> {
+        // ponytail: fixed Debian/Ubuntu paths; resolve through fontconfig when other distros matter.
+        let file = match name {
+            "arial.ttf" | "segoeui.ttf" | "verdana.ttf" | "tahoma.ttf" | "trebuc.ttf" | "calibri.ttf" => "truetype/liberation/LiberationSans-Regular.ttf",
+            "arialbd.ttf" | "segoeuib.ttf" | "verdanab.ttf" | "tahomabd.ttf" | "trebucbd.ttf" | "calibrib.ttf" => "truetype/liberation/LiberationSans-Bold.ttf",
+            "ariali.ttf" | "segoeuii.ttf" | "verdanai.ttf" | "trebucit.ttf" | "calibrii.ttf" => "truetype/liberation/LiberationSans-Italic.ttf",
+            "arialbi.ttf" | "segoeuiz.ttf" | "verdanaz.ttf" | "trebucbi.ttf" | "calibriz.ttf" => "truetype/liberation/LiberationSans-BoldItalic.ttf",
+            "times.ttf" | "georgia.ttf" => "truetype/liberation/LiberationSerif-Regular.ttf",
+            "timesbd.ttf" | "georgiab.ttf" => "truetype/liberation/LiberationSerif-Bold.ttf",
+            "timesi.ttf" | "georgiai.ttf" => "truetype/liberation/LiberationSerif-Italic.ttf",
+            "timesbi.ttf" | "georgiaz.ttf" => "truetype/liberation/LiberationSerif-BoldItalic.ttf",
+            "consola.ttf" | "cour.ttf" => "truetype/liberation/LiberationMono-Regular.ttf",
+            "consolab.ttf" | "courbd.ttf" => "truetype/liberation/LiberationMono-Bold.ttf",
+            "consolai.ttf" | "couri.ttf" => "truetype/liberation/LiberationMono-Italic.ttf",
+            "courbi.ttf" => "truetype/liberation/LiberationMono-BoldItalic.ttf",
+            "seguiemj.ttf" => "truetype/noto/NotoColorEmoji.ttf",
+            "seguisym.ttf" => "truetype/dejavu/DejaVuSans.ttf",
+            "msyh.ttc" => "opentype/noto/NotoSansCJK-Regular.ttc",
+            "Nirmala.ttc" => "truetype/noto/NotoSansDevanagari-Regular.ttf",
+            "ebrima.ttf" => "truetype/noto/NotoSansEthiopic-Regular.ttf",
+            _ => return None,
+        };
+        Some(format!("/usr/share/fonts/{file}"))
+    }
+
+    /// Map a font file read-only at exactly `at`; panics if the address is taken (a pinned
+    /// region must be identical in every process).
+    #[cfg(windows)]
+    unsafe fn map_at(f: &std::fs::File, at: usize, name: &str) {
+        unsafe {
+            let m = CreateFileMappingW(f.as_raw_handle() as _, std::ptr::null_mut(), 0x02, 0, 0, std::ptr::null());
+            let p = MapViewOfFileEx(m, 0x0004, 0, 0, 0, at as *mut c_void) as usize;
+            assert_eq!(p, at, "cannot map {name} at its pinned address");
+        }
+    }
+
+    #[cfg(unix)]
+    unsafe fn map_at(f: &std::fs::File, at: usize, name: &str) {
+        use std::os::fd::AsRawFd;
+        let len = f.metadata().map(|m| m.len() as usize).unwrap_or(0);
+        // NOREPLACE: never clobber an existing mapping; checked because old kernels ignore it.
+        let flags = libc::MAP_PRIVATE | libc::MAP_FIXED_NOREPLACE;
+        let p = unsafe { libc::mmap(at as *mut libc::c_void, len, libc::PROT_READ, flags, f.as_raw_fd(), 0) } as usize;
+        assert_eq!(p, at, "cannot map {name} at its pinned address");
+    }
+
+    #[cfg(windows)]
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn CreateFileMappingW(f: *mut c_void, a: *mut c_void, p: u32, hi: u32, lo: u32, n: *const u16) -> *mut c_void;
@@ -75,19 +133,17 @@ pub mod pack {
     /// Map every available font in FILES; missing files keep their slot so addresses of the
     /// others never shift. Returns (file name, bytes).
     pub fn map() -> Vec<(&'static str, &'static [u8])> {
-        let dir = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into()) + r"\Fonts\";
         let mut at = PACK_BASE;
         let mut out = Vec::new();
         for name in FILES {
             let slot = 32 << 20; // fixed 32 MiB per font keeps addresses independent of sizes
-            if let Ok(f) = std::fs::File::open(format!("{dir}{name}")) {
+            if let Some(Ok(f)) = path(name).map(std::fs::File::open) {
                 let len = f.metadata().map(|m| m.len() as usize).unwrap_or(0);
                 if len > 0 && len <= slot {
+                    // Safety: the pack range is reserved for these mappings, never unmapped.
                     unsafe {
-                        let m = CreateFileMappingW(f.as_raw_handle() as _, std::ptr::null_mut(), 0x02, 0, 0, std::ptr::null());
-                        let p = MapViewOfFileEx(m, 0x0004, 0, 0, 0, at as *mut c_void) as usize;
-                        assert_eq!(p, at, "cannot map {name} at its pinned address");
-                        out.push((name, std::slice::from_raw_parts(p as *const u8, len)));
+                        map_at(&f, at, name);
+                        out.push((name, std::slice::from_raw_parts(at as *const u8, len)));
                     }
                     std::mem::forget(f); // the mapping keeps the file referenced; never unmapped
                 }

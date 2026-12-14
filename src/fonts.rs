@@ -9,7 +9,9 @@ pub const BOLD: usize = 1;
 pub const ITALIC: usize = 2;
 pub const MONO: usize = 3;
 const TABLE: usize = 0x2500; // precomputed advances for this many code points
-const FALLBACK_FILES: [&str; 3] = ["seguisym.ttf", "seguiemj.ttf", "msyh.ttc"];
+// Windows names, then Linux paths under /usr/share/fonts (fonts-dejavu, fonts-liberation,
+// fonts-noto-cjk); missing files are skipped.
+const FALLBACK_FILES: [&str; 5] = ["seguisym.ttf", "seguiemj.ttf", "msyh.ttc", "truetype/dejavu/DejaVuSans.ttf", "opentype/noto/NotoSansCJK-Regular.ttc"];
 
 pub struct Fonts {
     pub faces: Vec<Font>,
@@ -19,6 +21,12 @@ pub struct Fonts {
     pub descent: f32, // at 1px, positive
 }
 
+#[cfg(not(windows))]
+fn font_dir() -> String {
+    "/usr/share/fonts/".into()
+}
+
+#[cfg(windows)]
 fn font_dir() -> String {
     std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into()) + "\\Fonts\\"
 }
@@ -38,10 +46,10 @@ fn load_face(candidates: &[&str]) -> Font {
 impl Fonts {
     pub fn load() -> Fonts {
         let faces = vec![
-            load_face(&["segoeui.ttf", "arial.ttf", "tahoma.ttf"]),
-            load_face(&["segoeuib.ttf", "arialbd.ttf", "tahomabd.ttf", "segoeui.ttf"]),
-            load_face(&["segoeuii.ttf", "ariali.ttf", "segoeui.ttf"]),
-            load_face(&["consola.ttf", "cour.ttf", "lucon.ttf"]),
+            load_face(&["segoeui.ttf", "arial.ttf", "tahoma.ttf", "truetype/liberation/LiberationSans-Regular.ttf"]),
+            load_face(&["segoeuib.ttf", "arialbd.ttf", "tahomabd.ttf", "segoeui.ttf", "truetype/liberation/LiberationSans-Bold.ttf"]),
+            load_face(&["segoeuii.ttf", "ariali.ttf", "segoeui.ttf", "truetype/liberation/LiberationSans-Italic.ttf"]),
+            load_face(&["consola.ttf", "cour.ttf", "lucon.ttf", "truetype/liberation/LiberationMono-Regular.ttf"]),
         ];
         let adv = faces
             .iter()

@@ -15,6 +15,10 @@ webpki-roots = "1"
 [build-dependencies]
 cc = "1.14.0"
 
+# Arena page calls on Linux (src/arena_os/linux.rs).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [profile.dev]
 opt-level = 1
 

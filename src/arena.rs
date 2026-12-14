@@ -16,7 +16,6 @@ use std::cell::Cell;
 use std::ffi::c_void;
 use std::fs::File;
 use std::io;
-use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -24,7 +23,7 @@ pub const BASE: usize = 0x1000_0000_0000;
 // ponytail: decoded images live in the arena for now; 4 GiB slots until they move out.
 pub const SLOT_SIZE: usize = 1 << 32;
 pub const MAX_SLOTS: usize = 64;
-const GRAN: usize = 64 * 1024; // Windows allocation granularity
+const GRAN: usize = 64 * 1024; // Windows allocation granularity; snapshot chunk size
 const COMMIT_CHUNK: usize = 1 << 20;
 const MAGIC: u64 = u64::from_le_bytes(*b"SARKOTAB");
 const VERSION: u32 = 4;
@@ -62,128 +61,17 @@ struct Header {
 const HEADER_SIZE: usize = (std::mem::size_of::<Header>() + 15) & !15;
 
 // ---------------------------------------------------------------------------------------
-// Win32
+// Page states (snapshot page table, OS queries): 0 = not committed, else the Win32 PAGE_*
+// value, the neutral encoding on every OS (arena_os/<os>.rs translates).
 
-type Handle = *mut c_void;
-const MEM_COMMIT: u32 = 0x1000;
-const MEM_RESERVE: u32 = 0x2000;
-const MEM_RELEASE: u32 = 0x8000;
-const PAGE_READWRITE: u32 = 0x04;
-const PAGE_WRITECOPY: u32 = 0x08;
-const FILE_MAP_COPY: u32 = 0x0001;
-const FILE_MAP_WRITE: u32 = 0x0002;
-const FILE_MAP_EXECUTE: u32 = 0x0020;
 const PAGE_NOACCESS: u32 = 0x01;
 const PAGE_READONLY: u32 = 0x02;
+const PAGE_READWRITE: u32 = 0x04;
+const PAGE_WRITECOPY: u32 = 0x08;
 const PAGE_EXECUTE_READ: u32 = 0x20;
 const PAGE_EXECUTE_READWRITE: u32 = 0x40;
 const PAGE_EXECUTE_WRITECOPY: u32 = 0x80;
 const PAGE_GUARD: u32 = 0x100;
-const GENERIC_READ: u32 = 0x8000_0000;
-const GENERIC_EXECUTE: u32 = 0x2000_0000;
-const GENERIC_WRITE: u32 = 0x4000_0000;
-
-// The SpiderMonkey backend (spikes/blitz-arena/src/js_sm/hooks.rs) patches the exe's kernel32
-// VirtualAlloc/VirtualFree imports to carve engine pages out of the current slot. The
-// arena's own page calls must bypass those hooks, so they go to KernelBase's exports directly.
-static REAL_VA: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-static REAL_VF: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-fn kernelbase(cache: &std::sync::atomic::AtomicUsize, name: &std::ffi::CStr) -> usize {
-    let f = cache.load(Ordering::Relaxed);
-    if f != 0 {
-        return f;
-    }
-    // No allocation here: this runs inside the slot lock (an allocation would re-enter it).
-    const DLL: [u16; 15] = {
-        let b = b"kernelbase.dll\0";
-        let mut w = [0u16; 15];
-        let mut i = 0;
-        while i < 15 {
-            w[i] = b[i] as u16;
-            i += 1;
-        }
-        w
-    };
-    let dll = DLL;
-    // Safety: plain lookups; KernelBase is loaded in every Win32 process and exports both.
-    let f = unsafe { GetProcAddress(GetModuleHandleW(dll.as_ptr()), name.as_ptr()) };
-    assert!(f != 0, "KernelBase!{name:?} not found");
-    cache.store(f, Ordering::Relaxed);
-    f
-}
-
-#[allow(non_snake_case)]
-unsafe fn VirtualAlloc(addr: *mut c_void, size: usize, kind: u32, protect: u32) -> *mut c_void {
-    let f: unsafe extern "system" fn(*mut c_void, usize, u32, u32) -> *mut c_void =
-        unsafe { std::mem::transmute(kernelbase(&REAL_VA, c"VirtualAlloc")) };
-    unsafe { f(addr, size, kind, protect) }
-}
-
-#[allow(non_snake_case)]
-unsafe fn VirtualFree(addr: *mut c_void, size: usize, kind: u32) -> i32 {
-    let f: unsafe extern "system" fn(*mut c_void, usize, u32) -> i32 = unsafe { std::mem::transmute(kernelbase(&REAL_VF, c"VirtualFree")) };
-    unsafe { f(addr, size, kind) }
-}
-
-#[link(name = "kernel32")]
-unsafe extern "system" {
-    fn GetProcAddress(module: Handle, name: *const std::ffi::c_char) -> usize;
-    fn CreateFileMappingW(
-        file: Handle,
-        attrs: *mut c_void,
-        protect: u32,
-        max_hi: u32,
-        max_lo: u32,
-        name: *const u16,
-    ) -> Handle;
-    fn MapViewOfFileEx(
-        map: Handle,
-        access: u32,
-        off_hi: u32,
-        off_lo: u32,
-        bytes: usize,
-        base: *mut c_void,
-    ) -> *mut c_void;
-    fn UnmapViewOfFile(base: *const c_void) -> i32;
-    fn FlushViewOfFile(base: *const c_void, bytes: usize) -> i32;
-    fn CloseHandle(h: Handle) -> i32;
-    fn VirtualQuery(addr: *const c_void, info: *mut MemInfo, len: usize) -> usize;
-    fn GetModuleHandleW(name: *const u16) -> Handle;
-    fn GetModuleFileNameW(module: Handle, buf: *mut u16, len: u32) -> u32;
-    fn K32GetMappedFileNameW(process: Handle, addr: *const c_void, buf: *mut u16, len: u32) -> u32;
-    fn GetCurrentProcess() -> Handle;
-    fn VirtualProtect(addr: *mut c_void, size: usize, new: u32, old: *mut u32) -> i32;
-    fn GetProcessHeaps(n: u32, heaps: *mut Handle) -> u32;
-    fn HeapLock(heap: Handle) -> i32;
-    fn HeapUnlock(heap: Handle) -> i32;
-    fn HeapWalk(heap: Handle, entry: *mut HeapEntry) -> i32;
-}
-
-/// PROCESS_HEAP_ENTRY (64-bit).
-#[repr(C)]
-struct HeapEntry {
-    data: usize,
-    size: u32,
-    overhead: u8,
-    region: u8,
-    flags: u16,
-    rest: [u8; 24],
-}
-
-/// MEMORY_BASIC_INFORMATION (64-bit).
-#[repr(C)]
-#[derive(Default)]
-struct MemInfo {
-    base: usize,
-    alloc_base: usize,
-    alloc_protect: u32,
-    partition: u16,
-    region_size: usize,
-    state: u32,
-    protect: u32,
-    kind: u32,
-}
 
 /// Whether a committed page with this protection can be read.
 fn readable(state: u32) -> bool {
@@ -192,9 +80,13 @@ fn readable(state: u32) -> bool {
         && state & (PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY) != 0
 }
 
-const MEM_PRIVATE: u32 = 0x20000;
-const MEM_MAPPED: u32 = 0x40000;
-const MEM_IMAGE: u32 = 0x100_0000;
+// Page calls, snapshot views and audit classification: one file per OS, same functions.
+#[cfg(windows)]
+#[path = "arena_os/windows.rs"]
+mod os;
+#[cfg(target_os = "linux")]
+#[path = "arena_os/linux.rs"]
+mod os;
 
 fn slot_base(slot: usize) -> usize {
     BASE + slot * SLOT_SIZE
@@ -235,9 +127,7 @@ unsafe fn commit_to(h: &mut Header, slot: usize, end: usize) -> bool {
         return false;
     }
     let new = round_up(end, COMMIT_CHUNK).min(SLOT_SIZE);
-    let at = (slot_base(slot) + h.committed) as *mut c_void;
-    let p = unsafe { VirtualAlloc(at, new - h.committed, MEM_COMMIT, PAGE_READWRITE) };
-    if p.is_null() {
+    if !unsafe { os::commit(slot_base(slot) + h.committed, new - h.committed, PAGE_READWRITE) } {
         return false;
     }
     h.committed = new;
@@ -565,7 +455,7 @@ enum Backing {
     /// Revived from a snapshot: file views for stored chunks, separate reservations for
     /// skipped chunks and for the rest of the slot.
     /// `file` is the snapshot, kept open to write it in place and to hand to the Hibernated.
-    View { file: Option<File>, mapping: Handle, views: Vec<usize>, allocs: Vec<usize>, snap: snapshot::Mapped },
+    View { file: Option<File>, view: os::View, snap: snapshot::Mapped },
 }
 
 /// A mapped, live arena. Dropping it discards the contents and frees the slot.
@@ -619,20 +509,16 @@ impl Arena {
 
     fn fresh(claim: Claim) -> io::Result<Arena> {
         wait_released(claim.0, true); // also closed: the new tab may write a file of the same name
-        let base = slot_base(claim.0) as *mut c_void;
-        let p = unsafe { VirtualAlloc(base, SLOT_SIZE, MEM_RESERVE, PAGE_READWRITE) };
-        if p != base {
-            return Err(io::Error::other(format!(
-                "cannot reserve arena slot {} at {:#x}: {}",
-                claim.0,
-                base as usize,
-                io::Error::last_os_error()
-            )));
+        let base = slot_base(claim.0);
+        // Safety: the claim makes this slot's address range ours; reserve fails if anything
+        // else is mapped there.
+        if !unsafe { os::reserve(base, SLOT_SIZE) } {
+            return Err(io::Error::other(format!("cannot reserve arena slot {} at {base:#x}: {}", claim.0, io::Error::last_os_error())));
         }
-        let ok = unsafe { VirtualAlloc(base, COMMIT_CHUNK, MEM_COMMIT, PAGE_READWRITE) };
-        if ok.is_null() {
-            unsafe { VirtualFree(base, 0, MEM_RELEASE) };
-            return Err(io::Error::last_os_error());
+        if !unsafe { os::commit(base, COMMIT_CHUNK, PAGE_READWRITE) } {
+            let e = io::Error::last_os_error();
+            unsafe { os::release(base, SLOT_SIZE) };
+            return Err(e);
         }
         let h = unsafe { header(claim.0) };
         // Committed memory is zeroed, so only non-zero fields need setting.
@@ -673,20 +559,8 @@ impl Arena {
         let base = slot_base(self.slot());
         // Safety: the slot is mapped while `self` lives.
         let top = unsafe { header(self.slot()).top };
-        let mut uncommitted = 0;
-        let mut at = 0;
-        while at < top {
-            let mut mi = MemInfo::default();
-            // Safety: VirtualQuery only reads the address-space layout.
-            if unsafe { VirtualQuery((base + at) as *const c_void, &mut mi, std::mem::size_of::<MemInfo>()) } == 0 {
-                break;
-            }
-            let end = (mi.base + mi.region_size - base).min(top);
-            if mi.state != MEM_COMMIT {
-                uncommitted += end - at;
-            }
-            at = end;
-        }
+        // Safety: the query only reads the address-space layout.
+        let uncommitted: usize = outside(|| unsafe { os::query_pages(base, top) }.iter().filter(|r| r.2 == 0).map(|r| r.1).sum());
         top - uncommitted
     }
 

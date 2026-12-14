@@ -19,6 +19,13 @@ struct Root {
     pet: Box<dyn Speak>,
 }
 
+/// State of the page holding `addr` (0 = not committed; Linux reports no-access pages as 0 too).
+pub(super) fn page_state(addr: usize) -> u32 {
+    let page = addr & !(PAGE - 1);
+    let q = unsafe { os::query_pages(page, PAGE) };
+    q[0].2
+}
+
 fn snap_path(name: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("sarko-test-{name}-{}.snap", std::process::id()))
 }
@@ -137,7 +144,6 @@ fn audit_finds_outside_pointers() {
 /// Hibernate into and revive from open files only (the broker-handle path).
 #[test]
 fn handles_round_trip() {
-    use std::os::windows::fs::OpenOptionsExt;
     let path = snap_path("handles");
     let a = Arena::create().unwrap();
     let slot = a.slot();
@@ -146,7 +152,7 @@ fn handles_round_trip() {
         a.set_root(Box::into_raw(root) as usize);
     });
     let h = a.hibernate_to(File::create(&path).unwrap(), false).unwrap();
-    let f = std::fs::OpenOptions::new().read(true).access_mode(GENERIC_READ | GENERIC_EXECUTE).open(&path).unwrap();
+    let f = os::open_rx(&path).unwrap();
     // revive_from (fresh process, slot free) differs only in claiming the slot itself.
     let a = h.revive_file(f).unwrap();
     assert_eq!(a.slot(), slot);
@@ -201,10 +207,9 @@ fn v3_protections_and_exec_in_child() {
             // mov eax, 42 ; ret
             std::ptr::copy_nonoverlapping([0xB8u8, 42, 0, 0, 0, 0xC3].as_ptr(), p as *mut u8, 6);
             *((p + PAGE) as *mut u64) = 0xC0FFEE;
-            let mut old = 0;
-            assert!(VirtualProtect(p as *mut c_void, PAGE, PAGE_EXECUTE_READ, &mut old) != 0);
-            assert!(VirtualProtect((p + PAGE) as *mut c_void, PAGE, PAGE_READONLY, &mut old) != 0);
-            assert!(VirtualProtect((p + 2 * PAGE) as *mut c_void, PAGE, PAGE_NOACCESS, &mut old) != 0);
+            assert!(os::protect(p, PAGE, PAGE_EXECUTE_READ));
+            assert!(os::protect(p + PAGE, PAGE, PAGE_READONLY));
+            assert!(os::protect(p + 2 * PAGE, PAGE, PAGE_NOACCESS));
         }
         (p, p + PAGE, p + 2 * PAGE)
     });
@@ -228,14 +233,9 @@ fn v3_child_side() {
     let path = std::path::PathBuf::from(path);
     let addrs: Vec<usize> = std::env::var("SARKO_V3_ADDRS").unwrap().split(',').map(|v| v.parse().unwrap()).collect();
     let a = Hibernated::open(&path).unwrap().revive(&path).unwrap();
-    let prot = |addr: usize| {
-        let mut mi = MemInfo::default();
-        unsafe { VirtualQuery(addr as *const c_void, &mut mi, std::mem::size_of::<MemInfo>()) };
-        mi.protect
-    };
-    assert_eq!(prot(addrs[0]), PAGE_EXECUTE_READ);
-    assert_eq!(prot(addrs[1]), PAGE_READONLY);
-    assert_eq!(prot(addrs[2]), PAGE_NOACCESS);
+    assert_eq!(page_state(addrs[0]), PAGE_EXECUTE_READ);
+    assert_eq!(page_state(addrs[1]), PAGE_READONLY);
+    assert_eq!(page_state(addrs[2]), if cfg!(windows) { PAGE_NOACCESS } else { 0 });
     assert_eq!(unsafe { *(addrs[1] as *const u64) }, 0xC0FFEE);
     let f: extern "C" fn() -> u32 = unsafe { std::mem::transmute(addrs[0]) };
     assert_eq!(f(), 42);
@@ -423,8 +423,7 @@ fn v4_written_view_pages_are_dirty() {
     };
     assert!((0..n).all(clean));
     unsafe {
-        let mut old = 0;
-        let mut protect = |i: usize, prot: u32| assert!(VirtualProtect(pg(i) as *mut c_void, PAGE, prot, &mut old) != 0);
+        let protect = |i: usize, prot: u32| assert!(os::protect(pg(i), PAGE, prot));
         *(pg(0) as *mut u8) = 2; // written
         protect(1, PAGE_EXECUTE_READ); // not written, protection changed
         *(pg(2) as *mut u8) = 3; // written, then RX and back to write-copy
@@ -438,7 +437,8 @@ fn v4_written_view_pages_are_dirty() {
         protect(4, PAGE_WRITECOPY);
     }
     assert!(!clean(0), "written page");
-    assert!(!clean(1), "re-protected page counts as dirty (conservative)");
+    // Windows: a re-protected page counts as dirty (conservative); Linux sees it was not written.
+    assert_eq!(clean(1), !cfg!(windows), "re-protected page");
     assert!(!clean(2), "written, then write-copy requested again");
     assert!(!clean(3), "written, no-access, write-copy, written");
     assert!(clean(4) && clean(5), "untouched pages");

@@ -1,0 +1,532 @@
+//! Win32 layer of the arena: page calls, snapshot file views, region queries for hibernate and
+//! the audit. One file per OS with the same free functions (tasks/platform-ports.md section B);
+//! page states use the Win32 PAGE_* values, which are the neutral encoding (arena.rs).
+
+use super::*;
+use std::os::windows::fs::{FileExt, OpenOptionsExt};
+use std::os::windows::io::AsRawHandle;
+
+/// os << 16 | arch (tasks/platform-ports.md section D): 1 = windows, 1 = x86_64.
+pub(super) const PLATFORM: u32 = 1 << 16 | 1;
+
+type Handle = *mut c_void;
+const MEM_COMMIT: u32 = 0x1000;
+const MEM_RESERVE: u32 = 0x2000;
+const MEM_RELEASE: u32 = 0x8000;
+const FILE_MAP_COPY: u32 = 0x0001;
+const FILE_MAP_WRITE: u32 = 0x0002;
+const FILE_MAP_EXECUTE: u32 = 0x0020;
+const GENERIC_READ: u32 = 0x8000_0000;
+const GENERIC_EXECUTE: u32 = 0x2000_0000;
+const GENERIC_WRITE: u32 = 0x4000_0000;
+const MEM_PRIVATE: u32 = 0x20000;
+const MEM_MAPPED: u32 = 0x40000;
+const MEM_IMAGE: u32 = 0x100_0000;
+
+// The SpiderMonkey backend (spikes/blitz-arena/src/js_sm/hooks.rs) patches the exe's kernel32
+// VirtualAlloc/VirtualFree imports to carve engine pages out of the current slot. The
+// arena's own page calls must bypass those hooks, so they go to KernelBase's exports directly.
+static REAL_VA: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static REAL_VF: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn kernelbase(cache: &std::sync::atomic::AtomicUsize, name: &std::ffi::CStr) -> usize {
+    let f = cache.load(Ordering::Relaxed);
+    if f != 0 {
+        return f;
+    }
+    // No allocation here: this runs inside the slot lock (an allocation would re-enter it).
+    const DLL: [u16; 15] = {
+        let b = b"kernelbase.dll\0";
+        let mut w = [0u16; 15];
+        let mut i = 0;
+        while i < 15 {
+            w[i] = b[i] as u16;
+            i += 1;
+        }
+        w
+    };
+    let dll = DLL;
+    // Safety: plain lookups; KernelBase is loaded in every Win32 process and exports both.
+    let f = unsafe { GetProcAddress(GetModuleHandleW(dll.as_ptr()), name.as_ptr()) };
+    assert!(f != 0, "KernelBase!{name:?} not found");
+    cache.store(f, Ordering::Relaxed);
+    f
+}
+
+#[allow(non_snake_case)]
+unsafe fn VirtualAlloc(addr: *mut c_void, size: usize, kind: u32, protect: u32) -> *mut c_void {
+    let f: unsafe extern "system" fn(*mut c_void, usize, u32, u32) -> *mut c_void =
+        unsafe { std::mem::transmute(kernelbase(&REAL_VA, c"VirtualAlloc")) };
+    unsafe { f(addr, size, kind, protect) }
+}
+
+#[allow(non_snake_case)]
+unsafe fn VirtualFree(addr: *mut c_void, size: usize, kind: u32) -> i32 {
+    let f: unsafe extern "system" fn(*mut c_void, usize, u32) -> i32 = unsafe { std::mem::transmute(kernelbase(&REAL_VF, c"VirtualFree")) };
+    unsafe { f(addr, size, kind) }
+}
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetProcAddress(module: Handle, name: *const std::ffi::c_char) -> usize;
+    fn CreateFileMappingW(
+        file: Handle,
+        attrs: *mut c_void,
+        protect: u32,
+        max_hi: u32,
+        max_lo: u32,
+        name: *const u16,
+    ) -> Handle;
+    fn MapViewOfFileEx(
+        map: Handle,
+        access: u32,
+        off_hi: u32,
+        off_lo: u32,
+        bytes: usize,
+        base: *mut c_void,
+    ) -> *mut c_void;
+    fn UnmapViewOfFile(base: *const c_void) -> i32;
+    fn FlushViewOfFile(base: *const c_void, bytes: usize) -> i32;
+    fn CloseHandle(h: Handle) -> i32;
+    fn VirtualQuery(addr: *const c_void, info: *mut MemInfo, len: usize) -> usize;
+    fn GetModuleHandleW(name: *const u16) -> Handle;
+    fn GetModuleFileNameW(module: Handle, buf: *mut u16, len: u32) -> u32;
+    fn K32GetMappedFileNameW(process: Handle, addr: *const c_void, buf: *mut u16, len: u32) -> u32;
+    fn GetCurrentProcess() -> Handle;
+    fn VirtualProtect(addr: *mut c_void, size: usize, new: u32, old: *mut u32) -> i32;
+    fn GetProcessHeaps(n: u32, heaps: *mut Handle) -> u32;
+    fn HeapLock(heap: Handle) -> i32;
+    fn HeapUnlock(heap: Handle) -> i32;
+    fn HeapWalk(heap: Handle, entry: *mut HeapEntry) -> i32;
+}
+
+/// PROCESS_HEAP_ENTRY (64-bit).
+#[repr(C)]
+struct HeapEntry {
+    data: usize,
+    size: u32,
+    overhead: u8,
+    region: u8,
+    flags: u16,
+    rest: [u8; 24],
+}
+
+/// MEMORY_BASIC_INFORMATION (64-bit).
+#[repr(C)]
+#[derive(Default)]
+struct MemInfo {
+    base: usize,
+    alloc_base: usize,
+    alloc_protect: u32,
+    partition: u16,
+    region_size: usize,
+    state: u32,
+    protect: u32,
+    kind: u32,
+}
+
+fn query(addr: usize) -> Option<MemInfo> {
+    let mut mi = MemInfo::default();
+    // Safety: VirtualQuery only reads the address-space layout.
+    let ok = unsafe { VirtualQuery(addr as *const c_void, &mut mi, std::mem::size_of::<MemInfo>()) };
+    (ok != 0).then_some(mi)
+}
+
+// ---------------------------------------------------------------------------------------
+// Pages
+
+/// Reserve `len` bytes at exactly `addr`; false if anything is mapped there.
+pub(super) unsafe fn reserve(addr: usize, len: usize) -> bool {
+    unsafe { VirtualAlloc(addr as *mut c_void, len, MEM_RESERVE, PAGE_READWRITE) as usize == addr }
+}
+
+/// Back reserved pages with zeroed memory with protection `state`.
+pub(super) unsafe fn commit(addr: usize, len: usize, state: u32) -> bool {
+    unsafe { !VirtualAlloc(addr as *mut c_void, len, MEM_COMMIT, state).is_null() }
+}
+
+/// Free a reservation made by `reserve` (Win32 frees the whole allocation; `len` is for POSIX).
+pub(super) unsafe fn release(addr: usize, _len: usize) {
+    unsafe { VirtualFree(addr as *mut c_void, 0, MEM_RELEASE) };
+}
+
+/// Change the protection of committed pages.
+#[allow(dead_code)] // tests and engine backends
+pub(super) unsafe fn protect(addr: usize, len: usize, state: u32) -> bool {
+    let mut old = 0;
+    unsafe { VirtualProtect(addr as *mut c_void, len, state, &mut old) != 0 }
+}
+
+/// Protection to use for a page of a copy-on-write file view.
+fn cow_form(state: u32) -> u32 {
+    let p = match state & 0xff {
+        PAGE_READWRITE | PAGE_WRITECOPY => PAGE_WRITECOPY,
+        PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY => PAGE_EXECUTE_WRITECOPY,
+        p => p,
+    };
+    p | (state & PAGE_GUARD)
+}
+
+/// Protection to use for a page of private (VirtualAlloc) memory.
+fn private_form(state: u32) -> u32 {
+    let p = match state & 0xff {
+        PAGE_WRITECOPY => PAGE_READWRITE,
+        PAGE_EXECUTE_WRITECOPY => PAGE_EXECUTE_READWRITE,
+        p => p,
+    };
+    p | (state & PAGE_GUARD)
+}
+
+/// Page runs of [0, len) from the OS: (offset, len, state with write-copy forms folded into
+/// their private forms, clean), where `clean` marks view pages never written since the revive.
+/// Windows marks a copy-on-write page PAGE_READWRITE (PAGE_EXECUTE_READWRITE) once it has been
+/// written, so a view page still in a write-copy form holds exactly the bytes at its file offset.
+pub(super) unsafe fn query_pages(base: usize, len: usize) -> Vec<(usize, usize, u32, bool)> {
+    let mut pages: Vec<(usize, usize, u32, bool)> = Vec::new();
+    let mut at = 0;
+    while at < len {
+        let mi = query(base + at);
+        let end = mi.as_ref().map_or(len, |mi| (mi.base + mi.region_size - base).min(len));
+        let committed = mi.as_ref().is_some_and(|mi| mi.state == MEM_COMMIT);
+        let state = match &mi {
+            Some(mi) if committed => private_form(mi.protect),
+            _ => 0,
+        };
+        let clean = mi.is_some_and(|mi| committed && mi.kind == MEM_MAPPED && matches!(mi.protect & 0xff, PAGE_WRITECOPY | PAGE_EXECUTE_WRITECOPY));
+        match pages.last_mut() {
+            Some(last) if last.2 == state && last.3 == clean && last.0 + last.1 == at => last.1 += end - at,
+            _ => pages.push((at, end - at, state, clean)),
+        }
+        at = end;
+    }
+    pages
+}
+
+// ---------------------------------------------------------------------------------------
+// Snapshot files
+
+pub(super) fn pwrite(f: &File, buf: &[u8], at: u64) -> io::Result<usize> {
+    f.seek_write(buf, at)
+}
+
+pub(super) fn pread(f: &File, buf: &mut [u8], at: u64) -> io::Result<usize> {
+    f.seek_read(buf, at)
+}
+
+/// Open a snapshot with execute access (revived JIT code pages run from the copy-on-write
+/// view) and write access (in-place hibernate), or with `create` create it empty.
+pub(super) fn open_rwx(path: &Path, create: bool) -> io::Result<File> {
+    let mut o = std::fs::OpenOptions::new();
+    o.read(true).write(true).access_mode(GENERIC_READ | GENERIC_WRITE | GENERIC_EXECUTE);
+    if create {
+        o.create(true).truncate(true);
+    }
+    o.open(path)
+}
+
+/// Open a snapshot read-only with the access a revive needs (read and execute).
+pub(super) fn open_rx(path: &Path) -> io::Result<File> {
+    std::fs::OpenOptions::new().read(true).access_mode(GENERIC_READ | GENERIC_EXECUTE).open(path)
+}
+
+/// Copy pages (source address, file offset) into the first `len` bytes of the file through a
+/// writable view: a page fault and a 4 KiB copy each, where a positioned write call costs ~20 us.
+pub(super) unsafe fn copy_pages(f: &File, len: usize, pages: impl Iterator<Item = (usize, usize)>, durable: bool) -> io::Result<()> {
+    // Safety: the mapping and view are private to this call; callers keep every copy inside
+    // the first `len` bytes and read readable arena pages.
+    unsafe {
+        let m = CreateFileMappingW(f.as_raw_handle() as Handle, std::ptr::null_mut(), PAGE_READWRITE, (len >> 32) as u32, len as u32, std::ptr::null());
+        if m.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let v = MapViewOfFileEx(m, FILE_MAP_WRITE, 0, 0, len, std::ptr::null_mut()) as usize;
+        if v == 0 {
+            let e = io::Error::last_os_error();
+            CloseHandle(m);
+            return Err(e);
+        }
+        for (src, at) in pages {
+            std::ptr::copy_nonoverlapping(src as *const u8, (v + at) as *mut u8, PAGE);
+        }
+        let flushed = !durable || FlushViewOfFile(v as *const c_void, 0) != 0;
+        let e = io::Error::last_os_error();
+        UnmapViewOfFile(v as *const c_void);
+        CloseHandle(m);
+        if !flushed {
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+
+/// A revived arena's file views and the reservations between them.
+pub(super) struct View {
+    mapping: Handle,
+    views: Vec<usize>,
+    allocs: Vec<usize>,
+}
+
+/// The file mapping object of an unmapped view, closed on drop (slow on exFAT: done on the
+/// release thread, arena_release.rs).
+pub(super) struct Mapping(Handle);
+
+impl Drop for Mapping {
+    fn drop(&mut self) {
+        // Safety: the mapping handle is owned by this value; its views are unmapped.
+        unsafe { CloseHandle(self.0) };
+    }
+}
+
+/// Unmap a revived arena's views and reservations.
+pub(super) unsafe fn unmap(_base: usize, v: View) -> Mapping {
+    unsafe {
+        for a in v.views {
+            UnmapViewOfFile(a as *const c_void);
+        }
+        for a in v.allocs {
+            VirtualFree(a as *mut c_void, 0, MEM_RELEASE);
+        }
+    }
+    Mapping(v.mapping)
+}
+
+/// Map a snapshot's stored runs (first chunk, count, file chunk) copy-on-write at `base`,
+/// reserve the rest of the slot and restore the page states (offset, len, state) of [0, len).
+pub(super) unsafe fn map_snapshot(file: &File, base: usize, len: usize, runs: &[(usize, usize, usize)], pages: &[(usize, usize, u32)]) -> io::Result<View> {
+    let mut views: Vec<usize> = Vec::new();
+    let mut allocs: Vec<usize> = Vec::new();
+    let fail = |views: &[usize], allocs: &[usize], mapping: Handle, e: io::Error| -> io::Error {
+        unsafe {
+            for &v in views {
+                UnmapViewOfFile(v as *const c_void);
+            }
+            for &a in allocs {
+                VirtualFree(a as *mut c_void, 0, MEM_RELEASE);
+            }
+            if !mapping.is_null() {
+                CloseHandle(mapping);
+            }
+        }
+        e
+    };
+    unsafe {
+        let fh = file.as_raw_handle() as Handle;
+        let mapping = CreateFileMappingW(fh, std::ptr::null_mut(), PAGE_EXECUTE_WRITECOPY, 0, 0, std::ptr::null());
+        if mapping.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        // Regions covering [0, len): (start, end, is_view).
+        let mut regions: Vec<(usize, usize, bool)> = Vec::new();
+        let mut at = 0usize;
+        let reserve = |lo: usize, hi: usize, allocs: &mut Vec<usize>| -> io::Result<()> {
+            if hi > lo {
+                let p = VirtualAlloc((base + lo) as *mut c_void, hi - lo, MEM_RESERVE, PAGE_NOACCESS);
+                if p as usize != base + lo {
+                    return Err(io::Error::last_os_error());
+                }
+                allocs.push(base + lo);
+            }
+            Ok(())
+        };
+        for &(g0, n, fc) in runs {
+            let (lo, hi) = (g0 * GRAN, (g0 + n) * GRAN);
+            if let Err(e) = reserve(at, lo, &mut allocs) {
+                return Err(fail(&views, &allocs, mapping, e));
+            }
+            if lo > at {
+                regions.push((at, lo, false));
+            }
+            let file_off = fc * GRAN;
+            let v = MapViewOfFileEx(
+                mapping,
+                FILE_MAP_COPY | FILE_MAP_EXECUTE,
+                (file_off >> 32) as u32,
+                file_off as u32,
+                hi - lo,
+                (base + lo) as *mut c_void,
+            );
+            if v as usize != base + lo {
+                let e = io::Error::other(format!("cannot map snapshot chunk at {:#x}: {}", base + lo, io::Error::last_os_error()));
+                if !v.is_null() {
+                    UnmapViewOfFile(v);
+                }
+                return Err(fail(&views, &allocs, mapping, e));
+            }
+            views.push(base + lo);
+            regions.push((lo, hi, true));
+            at = hi;
+        }
+        if let Err(e) = reserve(at, len, &mut allocs) {
+            return Err(fail(&views, &allocs, mapping, e));
+        }
+        if len > at {
+            regions.push((at, len, false));
+        }
+        if let Err(e) = reserve(len, SLOT_SIZE, &mut allocs) {
+            return Err(fail(&views, &allocs, mapping, e));
+        }
+        // Restore page states.
+        for &(off, plen, state) in pages {
+            let end = off + plen;
+            let first = regions.partition_point(|r| r.1 <= off);
+            for &(rlo, rhi, is_view) in &regions[first..] {
+                if rlo >= end {
+                    break;
+                }
+                let (lo, hi) = (off.max(rlo), end.min(rhi));
+                let addr = (base + lo) as *mut c_void;
+                let mut old = 0;
+                let ok = if is_view {
+                    // Views start as execute-write-copy; narrow to the saved protection.
+                    let want = if state == 0 { PAGE_NOACCESS } else { cow_form(state) };
+                    want == PAGE_EXECUTE_WRITECOPY || VirtualProtect(addr, hi - lo, want, &mut old) != 0
+                } else if state != 0 {
+                    !VirtualAlloc(addr, hi - lo, MEM_COMMIT, private_form(state)).is_null()
+                } else {
+                    true
+                };
+                if !ok {
+                    let e = io::Error::other(format!("cannot restore page state at {:#x}: {}", base + lo, io::Error::last_os_error()));
+                    return Err(fail(&views, &allocs, mapping, e));
+                }
+            }
+        }
+        Ok(View { mapping, views, allocs })
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Audit
+
+/// Start addresses of every allocated block in every process heap, sorted.
+fn heap_block_starts() -> Vec<usize> {
+    const BUSY: u16 = 0x0004;
+    let mut heaps = vec![std::ptr::null_mut(); 256];
+    let n = unsafe { GetProcessHeaps(heaps.len() as u32, heaps.as_mut_ptr()) } as usize;
+    let mut out = Vec::new();
+    for &h in &heaps[..n.min(heaps.len())] {
+        unsafe {
+            HeapLock(h);
+            let mut e: HeapEntry = std::mem::zeroed();
+            while HeapWalk(h, &mut e) != 0 {
+                if e.flags & BUSY != 0 {
+                    out.push(e.data);
+                }
+            }
+            HeapUnlock(h);
+        }
+    }
+    out.sort_unstable();
+    out
+}
+
+/// What an outside pointer found by the audit points at.
+pub(super) enum Target {
+    /// Not a violation: unmapped, uncommitted or our own exe image.
+    Skip,
+    /// Looks like an integer that happens to hit memory.
+    Noise,
+    /// (kind: "heap", "mapped", "dll" or "other"; label naming the target).
+    Hit(&'static str, String),
+}
+
+/// Classifies audit targets; caches regions and the heap walk for one audit.
+pub(super) struct Classifier {
+    exe: usize,
+    regions: Vec<(usize, usize, u32, usize)>, // start, end, kind, alloc_base
+    heap_blocks: Option<Vec<usize>>,
+}
+
+impl Classifier {
+    pub(super) fn new() -> Classifier {
+        // Safety: a plain lookup of our own module.
+        Classifier { exe: unsafe { GetModuleHandleW(std::ptr::null()) } as usize, regions: Vec::new(), heap_blocks: None }
+    }
+
+    pub(super) fn classify(&mut self, v: usize) -> Target {
+        let region = match self.regions.iter().find(|r| v >= r.0 && v < r.1) {
+            Some(r) => *r,
+            None => {
+                let Some(mi) = query(v).filter(|mi| mi.state == MEM_COMMIT) else { return Target::Skip };
+                let r = (mi.base, mi.base + mi.region_size, mi.kind, mi.alloc_base);
+                self.regions.push(r);
+                r
+            }
+        };
+        if region.2 == MEM_IMAGE && region.3 == self.exe {
+            return Target::Skip;
+        }
+        let label = describe(region.2, region.3, v);
+        let kind = match region.2 {
+            MEM_IMAGE => "dll",
+            // Anonymous sections and the system locale tables sit at low addresses
+            // where small integers land; too ambiguous to call a violation.
+            MEM_MAPPED if label.ends_with("(anonymous)") || label.to_ascii_lowercase().ends_with(".nls") => return Target::Noise,
+            MEM_MAPPED => "mapped",
+            MEM_PRIVATE => {
+                let blocks = self.heap_blocks.get_or_insert_with(heap_block_starts);
+                // A real pointer to a heap object is (near) the start of a live block.
+                let i = blocks.partition_point(|&b| b <= v);
+                if i == 0 || v - blocks[i - 1] > 64 {
+                    return Target::Noise;
+                }
+                "heap"
+            }
+            _ => "other",
+        };
+        Target::Hit(kind, label)
+    }
+}
+
+fn wide_to_string(buf: &[u16], n: u32) -> String {
+    let s = String::from_utf16_lossy(&buf[..n as usize]);
+    s.rsplit(['\\', '/']).next().unwrap_or(&s).to_string()
+}
+
+fn describe(kind: u32, alloc_base: usize, v: usize) -> String {
+    let mut buf = [0u16; 512];
+    match kind {
+        MEM_IMAGE => {
+            let n = unsafe { GetModuleFileNameW(alloc_base as Handle, buf.as_mut_ptr(), buf.len() as u32) };
+            let sym = unsafe { nearest_export(alloc_base, v) }.map_or(String::new(), |(name, off)| format!("!{name}+{off:#x}"));
+            format!("dll {}{sym}", wide_to_string(&buf, n))
+        }
+        MEM_MAPPED => {
+            let n = unsafe { K32GetMappedFileNameW(GetCurrentProcess(), v as *const c_void, buf.as_mut_ptr(), buf.len() as u32) };
+            format!("mapped {}", if n > 0 { wide_to_string(&buf, n) } else { "(anonymous)".into() })
+        }
+        _ => format!("heap region {alloc_base:#x}"),
+    }
+}
+
+/// Nearest exported symbol at or below `v` in the PE image loaded at `base`.
+unsafe fn nearest_export(base: usize, v: usize) -> Option<(String, usize)> {
+    unsafe {
+        let rd32 = |off: usize| std::ptr::read_unaligned((base + off) as *const u32) as usize;
+        let rd16 = |off: usize| std::ptr::read_unaligned((base + off) as *const u16) as usize;
+        if rd16(0) != 0x5a4d {
+            return None; // "MZ"
+        }
+        let pe = rd32(0x3c);
+        let export_rva = rd32(pe + 0x88); // optional header (PE32+) data directory 0
+        if export_rva == 0 {
+            return None;
+        }
+        let n_names = rd32(export_rva + 0x18);
+        let funcs = rd32(export_rva + 0x1c);
+        let names = rd32(export_rva + 0x20);
+        let ords = rd32(export_rva + 0x24);
+        let mut best: Option<(usize, usize)> = None; // (address, name index)
+        for i in 0..n_names {
+            let ord = rd16(ords + i * 2);
+            let addr = base + rd32(funcs + ord * 4);
+            if addr <= v && best.is_none_or(|(b, _)| addr > b) {
+                best = Some((addr, i));
+            }
+        }
+        let (addr, i) = best?;
+        let name_ptr = (base + rd32(names + i * 4)) as *const std::ffi::c_char;
+        let name = std::ffi::CStr::from_ptr(name_ptr).to_string_lossy().into_owned();
+        Some((name, v - addr))
+    }
+}
