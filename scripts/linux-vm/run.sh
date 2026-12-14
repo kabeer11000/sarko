@@ -87,9 +87,12 @@ chmod +x scripts/linux-vm/rustc-host.sh; export RUSTC_WRAPPER="$PWD/scripts/linu
 export XWIN_ACCEPT_LICENSE=1 XWIN_CACHE_DIR="$B/xwin"
 # The SDK is on a case-sensitive file system; mozjs asks for "Dbghelp.lib".
 um="$B/xwin/xwin/sdk/lib/um/x86_64"; [ -f "$um/dbghelp.lib" ] && ln -sf dbghelp.lib "$um/Dbghelp.lib"
-# At most two commands build at once (8 vCPU, 4 jobs each); the others wait for a slot.
+# The sccache server is a daemon: start it before taking a slot, or it inherits the slot's
+# lock fd and holds that slot forever.
+[ -n "${SARKO_INNER_WRAPPER:-}" ] && sccache --start-server >/dev/null 2>&1 9>&- || true
+# At most three commands build at once (8 vCPU, 4 jobs each); the others wait for a slot.
 while :; do
-  for i in 1 2; do exec 9>"$B/slot.$i"; flock -n 9 && break 2; done
+  for i in 1 2 3; do exec 9>"$B/slot.$i"; flock -n 9 && break 2; done
   exec 9>&-; sleep 3
 done
 # mold links Linux (ELF) executables, build scripts included; lld-link (Windows) is untouched.
