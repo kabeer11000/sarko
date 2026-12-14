@@ -6,7 +6,7 @@
 #   scripts/linux-vm/run.sh --get <remote path> <local path>   (copy a result back)
 # The VM checks out the local HEAD (which must be pushed: the VM fetches it from GitHub), then
 # applies the uncommitted local changes (uploaded as a tar, CRLF normalized to LF). The command
-# runs under bash in ~/sarko/wt/<stream> with CARGO_TARGET_DIR=~/sarko/target/<stream>.
+# runs under bash in ~/sarko/wt/<stream> with CARGO_TARGET_DIR=/mnt/nvme/sarko/target/<stream>.
 # Host: $SARKO_LINUX_VM or the ssh alias `sarko-linux` (~/.ssh/config). Spot VM: nothing there
 # is kept; copy anything worth keeping back with --get.
 set -euo pipefail
@@ -48,7 +48,10 @@ while IFS= read -r f; do
 done < changed
 while IFS= read -r f; do [ -n "$f" ] && rm -f "$f"; done < deleted
 rm -f changed deleted
-export RUSTUP_TOOLCHAIN=1.99.1 CARGO_TARGET_DIR="$R/target/$name" CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
-command -v sccache >/dev/null && export RUSTC_WRAPPER=sccache SCCACHE_DIR="$R/sccache"
+B="${SARKO_VM_BUILD:-/mnt/nvme/sarko}"
+export RUSTUP_TOOLCHAIN=1.99.1 CARGO_TARGET_DIR="$B/target/$name" CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
+command -v sccache >/dev/null && export RUSTC_WRAPPER=sccache SCCACHE_DIR="$B/sccache"
+# cargo-xwin: Microsoft's CRT/SDK, licence accepted by the lead for build use (tasks/build-vm.md).
+export XWIN_ACCEPT_LICENSE=1 XWIN_CACHE_DIR="$B/xwin"
 bash -c "$cmd"
 REMOTE

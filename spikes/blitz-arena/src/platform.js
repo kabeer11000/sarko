@@ -63,33 +63,137 @@
     }
   }
 
+  // Response (Fetch "Response class"): metadata in private slots, attributes on the prototype.
+  // The browser's own responses (network, error, redirect) pass INTERNAL to skip the checks
+  // that apply to page-constructed ones (they may carry 204/304 with a body source).
+  const INTERNAL = Symbol('internal');
+  const resSlots = new WeakMap();
+  const rslot = (r) => { const s = resSlots.get(r); if (!s) throw new TypeError('Illegal invocation'); return s; };
+  const NULL_BODY_STATUS = [101, 103, 204, 205, 304];
+  const REDIRECT_STATUS = [301, 302, 303, 307, 308];
+  // WebIDL unsigned short.
+  const u16 = (v) => { const n = Math.trunc(Number(v)); return Number.isFinite(n) ? ((n % 65536) + 65536) % 65536 : 0; };
   class Response {
-    constructor(body, init) {
-      if (body instanceof BodySource) this._src = body;
-      else { this._src = new BodySource(); if (body != null) this._src.push(toBytes(body)); this._src.end(); }
+    constructor(body, init, internal) {
+      init = init == null ? {} : init;
+      const own = internal === INTERNAL;
+      let bytes = body, type = null;
+      if (!own && body != null && !(body instanceof BodySource)) [bytes, type] = extractBody(body);
+      const status = init.status === undefined ? 200 : own ? Number(init.status) : u16(init.status);
+      const statusText = init.statusText === undefined ? '' : String(init.statusText);
+      if (!own) {
+        // Fetch "initialize a response".
+        if (status < 200 || status > 599) throw new RangeError("Failed to construct 'Response': The status provided (" + status + ') is outside the range [200, 599].');
+        if (!/^[\t\x20-\x7e\x80-\xff]*$/.test(statusText)) throw new TypeError("Failed to construct 'Response': Invalid statusText");
+        if (body != null && NULL_BODY_STATUS.includes(status)) throw new TypeError("Failed to construct 'Response': Response with null body status cannot have body");
+      }
+      if (bytes instanceof BodySource) this._src = bytes;
+      else { this._src = new BodySource(); if (bytes != null) this._src.push(toBytes(bytes)); this._src.end(); }
       this._null = body == null;
-      this.status = (init && init.status) || 200;
-      this.ok = this.status >= 200 && this.status < 300;
-      this.statusText = (init && init.statusText) || '';
-      this.headers = HI.create('response', init && init.headers);
-      // Fetch "initialize a response": the body's Content-Type if the headers lack one.
-      const bt = body instanceof BodySource ? null : bodyType(body);
-      if (bt && !this.headers.has('content-type')) HI.appendRaw(this.headers, 'content-type', bt);
-      this.url = (init && init.url) || '';
-      this.type = 'basic';
-      this.redirected = false;
       this.bodyUsed = false;
+      const headers = HI.create('response', init.headers);
+      if (type && !headers.has('content-type')) HI.appendRaw(headers, 'content-type', type);
+      resSlots.set(this, { status, statusText, headers, url: own ? init.url || '' : '', type: own ? init.type || 'basic' : 'default', redirected: false });
     }
     get body() { if (this._null) return null; if (!this._stream) this._stream = this._src.stream(); return this._stream; }
-    bytes() { this.bodyUsed = true; return this._src.all().then((u) => u.slice()); }
+    bytes() { if (this.bodyUsed) return Promise.reject(new TypeError('Body has already been consumed.')); this.bodyUsed = true; return this._src.all().then((u) => u.slice()); }
     arrayBuffer() { return this.bytes().then((u) => u.buffer); }
-    text() { this.bodyUsed = true; return this._src.all().then(utf8); }
+    text() { return this.bytes().then(utf8); }
     json() { return this.text().then(JSON.parse); }
     blob() { return this.bytes().then((u) => new Blob([u], { type: this.headers.get('content-type') || '' })); }
-    clone() { return new Response(this._src, { status: this.status, statusText: this.statusText, headers: this.headers, url: this.url }); }
-    static json(data, init) { const h = new Headers(init && init.headers); if (!h.has('content-type')) h.set('content-type', 'application/json'); return new Response(JSON.stringify(data), Object.assign({}, init, { headers: h })); }
-    static error() { const r = new Response(null, { status: 0 }); HI.guard(r.headers, 'immutable'); return r; }
+    formData() { return this.bytes().then((u) => parseFormData(u, this.headers.get('content-type'))); }
+    clone() {
+      const q = rslot(this);
+      if (this.bodyUsed) throw new TypeError("Failed to execute 'clone' on 'Response': Response body is already used");
+      const r = new Response(this._null ? null : this._src, { status: q.status, statusText: q.statusText, url: q.url, type: q.type }, INTERNAL);
+      const c = rslot(r);
+      c.headers = HI.create(HI.guard(q.headers), undefined);
+      for (const [n, v] of HI.list(q.headers)) HI.appendRaw(c.headers, n, v);
+      c.redirected = q.redirected;
+      return r;
+    }
+    // Fetch Response.json(): the serialized data with application/json unless init sets a type.
+    static json(data, init) {
+      const text = JSON.stringify(data);
+      if (text === undefined) throw new TypeError("Failed to execute 'json' on 'Response': The data is not JSON serializable");
+      const bytes = new TextEncoder().encode(text);
+      init = init == null ? {} : init;
+      const status = init.status === undefined ? 200 : u16(init.status);
+      if (status < 200 || status > 599) throw new RangeError("Failed to execute 'json' on 'Response': The status provided (" + status + ') is outside the range [200, 599].');
+      if (NULL_BODY_STATUS.includes(status)) throw new TypeError("Failed to execute 'json' on 'Response': Response with null body status cannot have body");
+      const statusText = init.statusText === undefined ? '' : String(init.statusText);
+      if (!/^[\t\x20-\x7e\x80-\xff]*$/.test(statusText)) throw new TypeError("Failed to execute 'json' on 'Response': Invalid statusText");
+      const r = new Response(bytes, { status, statusText, type: 'default' }, INTERNAL);
+      const h = rslot(r).headers;
+      if (init.headers !== undefined) for (const [n, v] of HI.list(new Headers(init.headers))) HI.appendRaw(h, n, v);
+      if (!h.has('content-type')) HI.appendRaw(h, 'content-type', 'application/json');
+      return r;
+    }
+    static redirect(url, status) {
+      let parsed;
+      const base = (globalThis.document && document.baseURI) || (globalThis.location && location.href);
+      try { parsed = new URL(String(url), base && base !== 'about:blank' ? base : undefined); } catch (e) { throw new TypeError("Failed to execute 'redirect' on 'Response': Invalid URL"); }
+      status = status === undefined ? 302 : u16(status);
+      if (!REDIRECT_STATUS.includes(status)) throw new RangeError("Failed to execute 'redirect' on 'Response': Invalid status code");
+      const r = new Response(null, { status, type: 'default' }, INTERNAL);
+      const h = rslot(r).headers;
+      HI.appendRaw(h, 'location', parsed.href);
+      HI.guard(h, 'immutable');
+      return r;
+    }
+    static error() { const r = new Response(null, { status: 0, type: 'error' }, INTERNAL); HI.guard(r.headers, 'immutable'); return r; }
   }
+  for (const k of ['type', 'url', 'redirected', 'status', 'statusText', 'headers']) {
+    Object.defineProperty(Response.prototype, k, { get() { return rslot(this)[k]; }, configurable: true, enumerable: true });
+  }
+  Object.defineProperty(Response.prototype, 'ok', { get() { const s = rslot(this).status; return s >= 200 && s <= 299; }, configurable: true, enumerable: true });
+
+  // Fetch "extract a body" for page-provided bodies: [bytes or original value, Content-Type].
+  // FormData is encoded here so its boundary and the Content-Type agree (forms.js encoder).
+  function extractBody(b) {
+    if (globalThis.FormData && b instanceof FormData && globalThis.__sarko_body) {
+      const [text, binary, ct] = globalThis.__sarko_body(b);
+      const u = binary ? Uint8Array.from(text, (c) => c.charCodeAt(0)) : new TextEncoder().encode(text);
+      return [u, ct];
+    }
+    return [b, bodyType(b)];
+  }
+
+  // Fetch "package data" for formData(): multipart/form-data or application/x-www-form-urlencoded.
+  const fromLatin1 = (s) => utf8(Uint8Array.from(s, (c) => c.charCodeAt(0)));
+  function parseFormData(u, ct) {
+    const essence = String(ct || '').split(';')[0].trim().toLowerCase();
+    const fd = new FormData();
+    if (essence === 'application/x-www-form-urlencoded') {
+      for (const [k, v] of new URLSearchParams(utf8(u))) fd.append(k, v);
+      return fd;
+    }
+    if (essence === 'multipart/form-data') {
+      const m = /;\s*boundary=(?:"([^"]+)"|([^;]+))/i.exec(String(ct));
+      if (!m) throw new TypeError('Could not parse content as FormData.');
+      const boundary = '--' + (m[1] || m[2]).trim();
+      const parts = latin1(u).split(boundary);
+      if (parts.length < 3) throw new TypeError('Could not parse content as FormData.');
+      for (let i = 1; i < parts.length - 1; i++) {
+        const part = parts[i].replace(/^\r\n/, '');
+        const end = part.indexOf('\r\n\r\n');
+        if (end < 0) throw new TypeError('Could not parse content as FormData.');
+        const head = part.slice(0, end);
+        let data = part.slice(end + 4);
+        if (data.endsWith('\r\n')) data = data.slice(0, -2);
+        const name = /name="([^"]*)"/i.exec(head);
+        if (!name) throw new TypeError('Could not parse content as FormData.');
+        const file = /filename="([^"]*)"/i.exec(head);
+        if (file) {
+          const type = (/content-type:\s*([^\r\n]*)/i.exec(head) || [])[1] || 'text/plain';
+          fd.append(fromLatin1(name[1]), new File([Uint8Array.from(data, (c) => c.charCodeAt(0))], fromLatin1(file[1]), { type }));
+        } else fd.append(fromLatin1(name[1]), fromLatin1(data));
+      }
+      return fd;
+    }
+    throw new TypeError('Could not parse content as FormData.');
+  }
+
 
   // Body as text for Request.text() and the fallback when forms.js (__sarko_body, which also
   // sends binary bodies as bytes) is not loaded.
@@ -152,7 +256,7 @@
     const q = reqSlots.get(r);
     if (q.signal && q.signal.aborted) return Promise.reject(q.signal.reason || new DOMException('The operation was aborted.', 'AbortError'));
     return startFetch(q.url, q.method, q.body, q.headers).then(
-      (res) => { const r = new Response(res.src, { status: res.status, headers: res.ct ? { 'content-type': res.ct } : undefined, url: res.url }); HI.guard(r.headers, 'immutable'); return r; }
+      (res) => { const r = new Response(res.src, { status: res.status, statusText: /^data:/i.test(res.url) ? 'OK' : '', headers: res.ct ? { 'content-type': res.ct } : undefined, url: res.url, type: 'basic' }, INTERNAL); HI.guard(r.headers, 'immutable'); return r; }
     );
   };
   globalThis.Headers = Headers;
@@ -167,11 +271,33 @@
       init = init == null ? {} : init;
       const src = input instanceof Request ? slot(input) : null;
       const base = (globalThis.document && document.baseURI) || (globalThis.location && location.href);
-      const url = src ? src.url : String(new URL(String(input), base && base !== 'about:blank' ? base : undefined));
+      let url;
+      if (src) url = src.url;
+      else {
+        let parsed;
+        try { parsed = new URL(String(input), base && base !== 'about:blank' ? base : undefined); } catch (e) { throw new TypeError("Failed to construct 'Request': Invalid URL"); }
+        if (parsed.username || parsed.password) throw new TypeError("Failed to construct 'Request': Request cannot be constructed from a URL that includes credentials");
+        url = parsed.href;
+      }
+      if (init.window !== undefined && init.window !== null) throw new TypeError("Failed to construct 'Request': 'window' can only be null");
+      if (init.mode === 'navigate') throw new TypeError("Failed to construct 'Request': Cannot construct a Request with a RequestInit whose mode member is set as 'navigate'");
+      if (init.referrer !== undefined && String(init.referrer) !== '') {
+        try { new URL(String(init.referrer), base && base !== 'about:blank' ? base : undefined); } catch (e) { throw new TypeError("Failed to construct 'Request': Invalid referrer URL"); }
+      }
       // Fetch "normalize a method": only the six standard methods are uppercased.
       let method = src ? src.method : 'GET';
-      if (init.method !== undefined) { method = String(init.method); if (/^(delete|get|head|options|post|put)$/i.test(method)) method = method.toUpperCase(); }
-      const body = init.body !== undefined ? init.body : src ? src.body : null;
+      if (init.method !== undefined) {
+        method = String(init.method);
+        if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(method)) throw new TypeError("Failed to construct 'Request': '" + method + "' is not a valid HTTP method.");
+        if (/^(connect|trace|track)$/i.test(method)) throw new TypeError("Failed to construct 'Request': '" + method + "' HTTP method is unsupported.");
+        if (/^(delete|get|head|options|post|put)$/i.test(method)) method = method.toUpperCase();
+      }
+      const mode = init.mode || (src ? src.mode : 'cors');
+      if (mode === 'no-cors' && !['GET', 'HEAD', 'POST'].includes(method)) throw new TypeError("Failed to construct 'Request': '" + method + "' is unsupported in no-cors mode.");
+      if ((init.cache || (src ? src.cache : 'default')) === 'only-if-cached' && mode !== 'same-origin') throw new TypeError("Failed to construct 'Request': 'only-if-cached' can be set only with 'same-origin' mode");
+      let body = init.body !== undefined ? init.body : src ? src.body : null;
+      let bodyCt = null;
+      if (init.body != null) [body, bodyCt] = extractBody(init.body);
       if (body != null && (method === 'GET' || method === 'HEAD')) throw new TypeError('Request with GET/HEAD method cannot have body.');
       reqSlots.set(this, {
         url, method, body,
@@ -188,7 +314,7 @@
         used: false, stream: null,
       });
       // Fetch Request constructor: the body's Content-Type goes into the headers if missing.
-      const bt = bodyType(body);
+      const bt = bodyCt;
       if (bt && !this.headers.has('content-type')) this.headers.append('content-type', bt);
     }
     get body() {
@@ -197,7 +323,14 @@
       if (!q.stream) { const b = new BodySource(); b.push(toBytes(q.body)); b.end(); q.stream = b.stream(); }
       return q.stream;
     }
-    bytes() { const q = slot(this); if (q.used) return Promise.reject(new TypeError('Body has already been consumed.')); q.used = true; return Promise.resolve(toBytes(q.body).slice()); }
+    bytes() {
+      const q = slot(this);
+      if (q.signal && q.signal.aborted) return Promise.reject(q.signal.reason !== undefined ? q.signal.reason : new DOMException('The operation was aborted.', 'AbortError'));
+      if (q.used) return Promise.reject(new TypeError('Body has already been consumed.'));
+      q.used = true;
+      return Promise.resolve(q.body == null ? new Uint8Array(0) : toBytes(q.body).slice());
+    }
+    formData() { return this.bytes().then((u) => parseFormData(u, this.headers.get('content-type'))); }
     arrayBuffer() { return this.bytes().then((u) => u.buffer); }
     text() { return this.bytes().then(utf8); }
     json() { return this.text().then(JSON.parse); }
@@ -209,6 +342,9 @@
   }
   Object.defineProperty(globalThis.Request.prototype, 'bodyUsed', { get() { return slot(this).used; }, configurable: true, enumerable: true });
   Object.defineProperty(globalThis.Request.prototype, 'destination', { get() { slot(this); return ''; }, configurable: true, enumerable: true });
+  for (const [k, v] of [['isReloadNavigation', false], ['isHistoryNavigation', false], ['duplex', 'half']]) {
+    Object.defineProperty(globalThis.Request.prototype, k, { get() { slot(this); return v; }, configurable: true, enumerable: true });
+  }
   const Request = globalThis.Request;
 
   class XMLHttpRequest {
