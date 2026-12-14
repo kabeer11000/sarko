@@ -131,7 +131,7 @@ pub fn blitz_navigation(tab: u64, o: &blitz_traits::navigation::NavigationOption
 /// Perform a page's navigation request in tab `i`.
 pub(crate) fn navigate(app: &mut App, i: usize, req: NavRequest) {
     if req.new_tab() {
-        return open_tab(app, req, false);
+        return open_tab(app, app.tabs[i].id, req, false);
     }
     let referer = app.tabs[i].url().to_string();
     let mut headers: Vec<(String, String)> = Vec::new();
@@ -177,7 +177,11 @@ pub(crate) fn navigate(app: &mut App, i: usize, req: NavRequest) {
 }
 
 /// window.open / target=_blank: a new foreground tab.
-fn open_tab(app: &mut App, req: NavRequest, noopener: bool) {
+fn open_tab(app: &mut App, opener: u64, req: NavRequest, noopener: bool) {
+    // Embedder policy (src/api): an embedder opens new windows itself.
+    if !crate::api::policy::new_window(opener, &req.url) {
+        return;
+    }
     if !noopener {
         OPENED.lock().unwrap().push(app.next_tab);
     }
@@ -269,7 +273,7 @@ fn apply_ops(app: &mut App, i: usize) {
             // go(0) / location.reload() reload; back/forward may come from the bfcache.
             Op::Go(d) => app.go(i, d as isize),
             Op::Nav(req) => navigate(app, i, req),
-            Op::Open(req, noopener) => open_tab(app, req, noopener),
+            Op::Open(req, noopener) => open_tab(app, app.tabs[i].id, req, noopener),
             Op::Pick(node, multiple) => {
                 let rx = match TEST_FILES.lock().unwrap().clone() {
                     Some(files) => {
@@ -277,7 +281,8 @@ fn apply_ops(app: &mut App, i: usize) {
                         let _ = tx.send(files);
                         rx
                     }
-                    None => super::filedlg::open(multiple),
+                    // Embedder policy (src/api): the host may pick the files itself.
+                    None => crate::api::policy::file_chooser(app.tabs[i].id, multiple).unwrap_or_else(|| super::filedlg::open(multiple)),
                 };
                 PICKS.lock().unwrap().push(Pick { tab: app.tabs[i].id, node, rx });
             }

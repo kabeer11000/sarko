@@ -4,7 +4,7 @@
 //! thread-locals on the page thread (TlsContext, TlsGCContext, TlsJitContext, ...).
 //!
 //! Located through the linker map (`/MAP` lists every public and file-static symbol with its
-//! object file). A world is saved into and loaded from a flat buffer of fixed layout:
+//! object file), parsed once per exe build and cached beside the exe (`<exe>.smlayout`). A world is saved into and loaded from a flat buffer of fixed layout:
 //! [u64 addr|tls-tag, u64 len, bytes]...
 
 use std::path::PathBuf;
@@ -98,9 +98,74 @@ fn map_path() -> Option<PathBuf> {
         .map(|e| e.path())
 }
 
-/// Parse the map. `anchor` is (symbol, runtime address) of a SpiderMonkey function, used to
-/// reject a map that belongs to another build.
+/// The running image's PE TimeDateStamp and SizeOfImage: a new link changes them.
+fn image_key() -> (u64, u64) {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetModuleHandleW(name: *const u16) -> usize;
+    }
+    // Safety: reads the PE headers of our own mapped image.
+    unsafe {
+        let base = GetModuleHandleW(std::ptr::null());
+        let rd32 = |off: usize| std::ptr::read_unaligned((base + off) as *const u32) as u64;
+        let pe = rd32(0x3c) as usize;
+        (rd32(pe + 8), rd32(pe + 24 + 56))
+    }
+}
+
+const CACHE_MAGIC: u64 = 0x7361_726b_6f53_4d31; // "sarkoSM1"; bump when the layout rules change
+
+/// The parsed layout cached next to the exe (`<exe>.smlayout`, a few KB). Parsing the ~80 MB
+/// map cost 430-700 ms (seconds when the map is not in the file cache) in every process
+/// that runs JS, i.e. on every revive into a new process; the cache read is 0.2-0.6 ms. Words: magic, PE stamp, image size, anchor
+/// address, tls index address, data count, tls count, then (addr, len) pairs.
+fn cache_path() -> Option<PathBuf> {
+    Some(std::env::current_exe().ok()?.with_extension("smlayout"))
+}
+
+fn load_cache(anchor: usize) -> Option<Layout> {
+    let bytes = std::fs::read(cache_path()?).ok()?;
+    let w: Vec<u64> = bytes.chunks_exact(8).map(|c| u64::from_le_bytes(c.try_into().unwrap())).collect();
+    let (stamp, size) = image_key();
+    // The anchor check of `layout` holds for the cache too: it recorded the map's anchor.
+    if w.len() < 7 || w[0] != CACHE_MAGIC || w[1] != stamp || w[2] != size || w[3] != anchor as u64 {
+        return None;
+    }
+    let (nd, nt) = (w[5] as usize, w[6] as usize);
+    let pairs = w.get(7..7 + 2 * (nd + nt))?;
+    let mut r = pairs.chunks_exact(2).map(|p| Range { addr: p[0] as usize, len: p[1] as usize });
+    let data = r.by_ref().take(nd).collect();
+    Some(Layout { data, tls: r.collect(), tls_index_addr: w[4] as usize })
+}
+
+fn save_cache(l: &Layout, anchor: usize) {
+    let Some(path) = cache_path() else { return };
+    let (stamp, size) = image_key();
+    let mut w = vec![CACHE_MAGIC, stamp, size, anchor as u64, l.tls_index_addr as u64, l.data.len() as u64, l.tls.len() as u64];
+    w.extend(l.data.iter().chain(&l.tls).flat_map(|r| [r.addr as u64, r.len as u64]));
+    let bytes: Vec<u8> = w.iter().flat_map(|x| x.to_le_bytes()).collect();
+    // Several processes may start at once: write a private file, then replace atomically.
+    // ponytail: a read-only exe folder just means no cache (every process parses the map);
+    // fall back to the data folder if sarko is ever installed read-only.
+    let tmp = path.with_extension(format!("smlayout.{}", std::process::id()));
+    if std::fs::write(&tmp, bytes).is_ok() && std::fs::rename(&tmp, &path).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+
+/// The layout of this exe: from the cache, else parsed from the map (and cached). `anchor` is
+/// (symbol, runtime address) of a SpiderMonkey function, used to reject a map or cache that
+/// belongs to another build.
 pub fn layout(anchor: (&str, usize)) -> Result<Layout, String> {
+    if let Some(l) = load_cache(anchor.1) {
+        return Ok(l);
+    }
+    let l = parse_map(anchor)?;
+    save_cache(&l, anchor.1);
+    Ok(l)
+}
+
+fn parse_map(anchor: (&str, usize)) -> Result<Layout, String> {
     let path = map_path().ok_or("no linker map next to the exe (link with /MAP)")?;
     // Streamed (the map is ~80 MB); a symbol list (address, owner) is kept.
     // ponytail: filtering it to .data/.tls broke TLS ranges once (not root-caused); kept whole.

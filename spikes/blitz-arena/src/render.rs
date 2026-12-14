@@ -421,7 +421,9 @@ impl Renderer {
             let mut rgba = vec![0u8; (w * h * 4) as usize];
             let (mirror, fx) = (&self.mirror, &self.fx);
             let scroll = Some(blitz_dom::Point { x: rect.0, y: rect.1 });
-            r.render(|s| blitz_paint::paint_scene_scrolled(&mut Outside { inner: s, mirror }, doc, scale, w, h, 0, 0, fx, scroll), &mut rgba);
+            // Fixed backgrounds sit against the document's own viewport (device px tall).
+            let view_h = doc.viewport().window_size.1;
+            r.render(|s| blitz_paint::paint_scene_scrolled(&mut Outside { inner: s, mirror }, doc, scale, w, h, 0, 0, fx, scroll, view_h), &mut rgba);
             for c in &mut rgba {
                 *c = (*c as f32 * alpha) as u8;
             }

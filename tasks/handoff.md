@@ -50,6 +50,10 @@ Running agents (worktree E:/Software/sarko-wt/<name>, branch <name>):
 - observers (Q4): IO/RO in rendering steps, PerformanceObserver, timing APIs.
 - chrome-ui: blur root cause, frameless window + own title bar, settings page, debug HUD (FPS).
 - dnd2 (old dnd agent, resumed by owner): iframe drops, OLE drag-out.
+- revive-fast: fresh-process revive hooks 280-480 ms (statics map parse? SM init?) -> target <50 ms to interactive.
+- snapshot-cold: cold revive done (prefetch: wikipedia cold 3934 -> 913 ms); re-merging master (arena_os split) + NVMe SSD numbers; squash-merge it.
+- reload-cache: fast reload/back-forward: HTTP cache completion, SM stencil cache, decoded image/font caches, bfcache via warm hibernation.
+WebIDL: pilot merged (generator + Node/Element subset, flag SARKO_BINDINGS=gen). Full rollout = queue Q6 bindings-2 (native wrapper classes), launch after drop-quickjs lands (both touch js_sm/jsdom).
 - embed-core (Q2): embedding API E1/E2 (src/api, policy hooks, sarko-host text input).
 - wpt-infra: import many WPT dirs, per-dir report/JSON, sharding, wptserve if time.
 - snapshot-cold: cold-cache revive measurement (per-file eviction, E: only; SSD on VM), then

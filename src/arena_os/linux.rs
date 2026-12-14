@@ -204,6 +204,23 @@ pub(super) unsafe fn unmap(base: usize, _v: View) -> Mapping {
     Mapping
 }
 
+/// Start reading address ranges [start, len] of mapped snapshot runs into the page cache
+/// (madvise MADV_WILLNEED on a file mapping schedules readahead and returns). The kernel reads
+/// at most about one readahead window (read_ahead_kb, 128 KiB by default) per call and drops
+/// the rest, so the ranges go in 128 KiB calls: measured on NVMe (ext4, kernel 7.0), one call
+/// per range left a cold revive as slow as none (230 ms to touch 58 MB), 128 KiB calls made it
+/// as fast as warm (15 ms) for ~21 ms of calls. Failure only loses the hint.
+// ponytail: fixed 128 KiB; read the device's read_ahead_kb if a larger default shows up.
+pub(super) fn prefetch(ranges: &[[usize; 2]]) {
+    const STEP: usize = 128 << 10;
+    for &[at, len] in ranges {
+        for k in (0..len).step_by(STEP) {
+            // Safety: advice only; the range is ours or no longer mapped (then ENOMEM).
+            unsafe { libc::syscall(libc::SYS_madvise, at + k, STEP.min(len - k), libc::MADV_WILLNEED) };
+        }
+    }
+}
+
 /// Map a snapshot's stored runs (first chunk, count, file chunk) copy-on-write at `base`,
 /// reserve the rest of the slot and restore the page states (offset, len, state) of [0, len).
 pub(super) unsafe fn map_snapshot(file: &File, base: usize, _len: usize, runs: &[(usize, usize, usize)], pages: &[(usize, usize, u32)]) -> io::Result<View> {
@@ -247,7 +264,7 @@ pub(super) enum Target {
     /// Not a violation: unmapped or our own exe image.
     Skip,
     /// Looks like an integer that happens to hit memory (unused here: glibc has no heap walk,
-    /// so heap hits are confirmed by the e2e differential check instead).
+    /// so heap hits need a differential check: rebuild the page in a child and compare).
     #[allow(dead_code)]
     Noise,
     /// (kind: "heap", "mapped", "dll" or "other"; label naming the target).

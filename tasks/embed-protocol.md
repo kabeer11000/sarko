@@ -241,3 +241,67 @@ cancel it); otherwise a click on a link navigates (or `navigation_requested`, se
 Page timers run in the host loop. Wheel scrolls; arrow keys, Page Up/Down, Space, Home, End
 scroll; Alt+Left/Right go back/forward; F5 reloads. Everything else is reported as
 `unhandled_key`. No text input, selection or context menu yet.
+
+## v3 (2026-12-15, embed-core E1/E2)
+
+The host announces `protocol: 3` and a `features` list in its hello event (`send_input`,
+`headless`, `shared_memory`, `restore_key`, `policy`, `content_settings`, `gpu_raster`);
+additive work extends the list instead of bumping the number. v1/v2 clients keep working.
+Handshake: `hello {protocol: 3, subscribe: [...]}`; the result echoes `features`.
+
+### Questions and policy (src/api/policy.rs, src/embed/policy.rs)
+
+Every decision is taken in this order: declarative rules (`set_policy`,
+`set_content_settings`, no round trip) -> a Rust embedder's own `api::policy::Policy` (sync)
+-> the client, only for questions it subscribed to (event + answer + timeout) -> default.
+Subscribable: `permission_request` (default deny; timeout 30 s, deny), `will_navigate`
+(default allow; timeout 10 s, allow), `file_chooser` (default: OS dialog; timeout 120 s,
+cancel), `auth` (default cancel; timeout 120 s), `dialog` (informational). v1/v2 clients
+are subscribed to `permission_request` only. Navigations the embedder starts (navigate,
+history, reload) are never asked.
+
+| method | params | result |
+|---|---|---|
+| `send_input` | `view`, `event` {`type`: mouse_move, mouse_down, mouse_up, mouse_leave, wheel, key_down, key_up, text; `x`, `y` (device px), `button` (0/1/2), `dx`, `dy` (device px, +dy scrolls down), `key`, `code` (DOM values), `text`, `ctrl`, `shift`, `alt`} | `{}`. Same path as the window's own input (input.rs: focus, typing, selection, clipboard keys, Tab). |
+| `set_policy` | `permissions?` {origin or "*": {name: granted}}, `block_navigation?` [URL prefixes], `confirm?` (bool), `prompt?` (string), `subscribe?` | `{}` |
+| `set_content_settings` | `view?` (none = profile default), `javascript?`, `images?`, `color_scheme?` (light/dark, view only), `languages?` (navigator.languages + Accept-Language; [] clears), `popups?` (false drops window.open / target windows) | `{}`; javascript applies from the next document |
+| `navigation_decision` | `id`, `allow`, `url?` | `{}` |
+| `file_chooser_reply` | `id`, `paths` ([] cancels) | `{}` |
+| `auth_reply` | `id`, `user?` (absent cancels), `password?` | `{}` |
+| `get_saved_views` | | `{views: [{key, url, title, snapshot}]}` |
+| `discard_saved_view` | `key` | `{discarded}` |
+
+`create_view` gains `target` (`window` default with a parent, `shared_memory`, `headless`;
+`parent_hwnd` may then be omitted) and `restore_key`; the result gains `restored` and
+`frames_path`.
+
+| event | fields | when |
+|---|---|---|
+| `will_navigate` | `id, view, url` | subscribed; a page-initiated document navigation waits |
+| `file_chooser` | `id, view, multiple` | subscribed; `<input type=file>` |
+| `auth_required` | `id, view, url, realm, scheme` | subscribed; HTTP auth challenge |
+| `dialog` | `view, kind (alert/confirm/prompt), message` | subscribed; answered from `set_policy` (pages never block) |
+| `frame_ready` | `view, seq, slot, offset, width, height, damage [x,y,w,h], copy_ms` | shared_memory view rendered a frame |
+| `cursor_changed` | `view, cursor` (CSS name) | |
+| `unhandled_key` | + `dom_key`, `code` | `key` (VK) is 0 for `send_input` events |
+
+New windows a page opens (target links, forms, window.open) are always
+`navigation_requested`; the host never opens views itself.
+
+### Shared-memory frames
+
+`frames_path` is a file in `<profile>/frames/`: header `"SRKF"`, version, slots (2),
+capacity (px); per slot 64 bytes (`seq` u64 written after the pixels, width, height,
+damage x/y/w/h as u32); pixels from byte 192, 0x00RRGGBB, stride width*4. Read
+`width*height*4` bytes at `offset` (Node: `view.readFrame(ev)`); a reader two frames behind
+compares the slot's `seq` before and after. Damage is the band of changed rows.
+
+### Restore after a host restart
+
+A view created with `restore_key` is hibernated durably when the host exits; its snapshot
+becomes `<profile>/view-<key>.snap` and its host state (history, zoom, UA, preload, content
+settings) `view-<key>.json`. The next host on the same profile folder (same exe) claims the
+snapshots' arena slots at startup; `create_view {restore_key}` adopts one (`restored: true`):
+visible views revive at once, hidden ones stay on disk until shown. Closing the view
+discards it. A view still loading at exit is saved as URL + history. Snapshots from another
+build fail the statics check and reload their URL.

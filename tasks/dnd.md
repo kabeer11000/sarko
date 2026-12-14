@@ -44,7 +44,7 @@ page's drag state is in its JS heap (arena). Drag images are CPU pixels outside 
 - Op registry: dnd owns 800-819 (800 drag image, 801 drop text, 802 delete dragged text).
 
 ## Tests
-- `browser --selftest --dnd` (tests/dnd.html): sortable list (event order, relatedTarget,
+- `browser --selftest --dnd` (tests/dnd.html, 36 checks after dnd2): sortable list (event order, relatedTarget,
   protected mode, drop/dragend effects, pointercancel, no click), drag image pixels, Escape,
   link drag (uri-list, no navigation), text moved between inputs (insertFromDrop /
   deleteByDrag), files from a fake OS source, a mousedown/mousemove slider and a cancelled
@@ -68,11 +68,27 @@ page's drag state is in its JS heap (arena). Drag images are CPU pixels outside 
   on a press of the main button and during drags; one RefCell check per pointer move).
 
 ## Not done / next
-- Drag from the page to other applications (OLE IDropSource + DoDragDrop; needs a data
-  object with CF_UNICODETEXT / CF_HDROP / CFSTR_INETURL). Linux: XDND / wl_data_device.
-- Process mode (SARKO_PROCESS=1): page drags work in the content process (same App code);
-  OS drops need a broker -> content message (OsEvent over ipc).
-- Drops into iframes (hit testing stops at the frame element), contenteditable targets,
+- Drag from the page to other applications: done (dnd2). When the pointer leaves the window
+  (not into the chrome) the page fires dragleave and hands its data over (op 803); a shell data
+  object (SHCreateDataObject) gets CF_UNICODETEXT and UniformResourceLocatorW, DoDragDrop runs
+  modally with an IDropSource (button up drops, Escape cancels), and dragend reports the
+  target's operation (a move out of a text control deletes the text). The selftest covers it
+  with a fake OS drag (`set_drag_out_hook`) plus a data-object round trip; the real
+  DoDragDrop needs a person at the mouse and is untested by automation. Not done: files
+  (CF_HDROP for dragged images), a drag image for the OS drag (IDragSourceHelper), dropping
+  back into this window during the modal loop (our target only queues). Linux: XDND /
+  wl_data_device.
+- Process mode (SARKO_PROCESS=1): page drags work in the content process (same App code).
+  OS drops: done (dnd2). The broker's OLE target queues as usual; proc_mode forwards the
+  events to the active tab as `Msg::OsDrag` (ipc code 20), the content process replays them
+  through `os_tick` and answers `Msg::DragOp` (73), which sets the effect the broker's OLE
+  target reports. Tested: IPC round trip in `--dnd`, `--process` gate passes; no end-to-end
+  OS drop into a content process in automation. Ceilings: the content process reads dropped
+  files by path (a sandboxed one needs the bytes from the broker); drag-out from a content
+  process is not wired (its drags cancel when the pointer leaves).
+- Drops into iframes: done for same-origin frames (dnd2: hit testing descends through
+  contentDocument, events built in the frame's realm with frame coordinates); text inserts into
+  frame text controls and cross-origin frames are not done. Contenteditable targets,
   `drag` events every 350 ms without movement, selection drag image (text rendering),
   the 76 testdriver tests (wpt-infra stream: testdriver Actions -> App pointer methods).
 - minifb has no copy / no-drop cursors (shown as the arrow).

@@ -6,7 +6,7 @@ use anyrender::render_to_buffer;
 use anyrender_vello_cpu::VelloCpuImageRenderer;
 use crate::arena::{self, Arena, Hibernated};
 use crate::{common, net};
-use blitz_dom::{local_name, BaseDocument, DocumentConfig, NodeId};
+use blitz_dom::DocumentConfig;
 use blitz_html::HtmlDocument;
 use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request};
 use blitz_traits::shell::{ColorScheme, Viewport};
@@ -70,7 +70,7 @@ pub struct Root {
     pub scroll: f64,
     /// Fingerprint of the statics arena this document's pointers into slot 0 assume.
     pub statics_fp: usize,
-    /// JavaScript state (QuickJS context and its heap live in this arena too).
+    /// JavaScript state (the JS context and its heap live in this arena too).
     pub js: crate::jsdom::JsState,
     /// iframes (src/frames): this document's place in the tab's frame tree.
     pub frame: crate::frames::Link,
@@ -188,7 +188,7 @@ p { color: #5b6475; line-height: 1.5 }
 kbd { background: #e9ebf1; border-radius: 4px; padding: 1px 6px; font-family: monospace }
 </style></head><body><div class="wrap">
 <h1>sarko on Blitz</h1>
-<p>Every tab is one memory arena: Stylo styles, Taffy and Parley lay out, Vello paints, QuickJS
+<p>Every tab is one memory arena: Stylo styles, Taffy and Parley lay out, Vello paints, SpiderMonkey
 runs scripts. Press <kbd>Ctrl+H</kbd> (or the moon button) to hibernate a tab to disk and revive
 it, or close the window and start again: tabs come back from their snapshots.</p>
 <div class="sites">
@@ -299,6 +299,12 @@ impl App {
         if crate::forms::same_document(self, i, &url, push) {
             return;
         }
+        // Embedder policy (src/api/policy.rs): cancel or redirect a new document load.
+        let url = match crate::api::policy::will_navigate(self.tabs[i].id, &url) {
+            crate::api::policy::Nav::Allow => url,
+            crate::api::policy::Nav::Redirect(u) => u,
+            crate::api::policy::Nav::Cancel => return,
+        };
         if mode == net::CacheMode::ForceCache && crate::bfcache::restore(self, i, &url) {
             self.content_dirty = true;
             self.chrome_dirty = true;
@@ -411,7 +417,8 @@ impl App {
         let vp = self.page_viewport(i);
         // <noscript> is raw text while page JS runs (vendor/blitz-html SARKO_SCRIPTING); also
         // covers iframe documents and innerHTML parsed later in this process.
-        blitz_html::SARKO_SCRIPTING.store(self.js_enabled, std::sync::atomic::Ordering::Relaxed);
+        let js = self.js_enabled && crate::api::policy::javascript(tab_id); // embedder content setting (src/api)
+        blitz_html::SARKO_SCRIPTING.store(js, std::sync::atomic::Ordering::Relaxed);
         let files = &self.files;
         let fp = self.statics_fp;
         let t_parse = Instant::now();
@@ -444,7 +451,7 @@ impl App {
         let p = arena.root() as *mut Root;
         // Embedding hook (src/embed/hooks.rs): register the document, run a view's preload. No-op outside sarko-host.
         arena.enter(|| crate::embed::hooks::document_created(tab_id, p));
-        let wanted = if self.js_enabled { arena.enter(|| crate::jsdom::collect_scripts(p)) } else { Vec::new() };
+        let wanted = if js { arena.enter(|| crate::jsdom::collect_scripts(p)) } else { Vec::new() };
         let urls: Vec<(usize, String)> = wanted.into_iter().map(|(k, u)| (k, outside_copy(&u))).collect();
         for (k, url) in urls {
             let id = self.next_req;
@@ -454,7 +461,7 @@ impl App {
         }
         // Forms/navigation hook (src/forms): history entry, opener, meta refresh, before page scripts.
         arena.enter(|| crate::forms::document_created(p, tab_id, self.tabs[i].hist, self.tabs[i].history.len()));
-        if self.js_enabled {
+        if js {
             arena.enter(|| crate::jsdom::run_scripts(p));
         }
         let tab = &mut self.tabs[i];
@@ -891,51 +898,6 @@ impl App {
         due
     }
 
-    /// Click at window coordinates: JS listeners first, then the default action (links).
-    /// Returns a URL to navigate to.
-    pub fn click(&mut self, x: f32, y: f32) -> Option<String> {
-        let tab = &self.tabs[self.active];
-        let (a, r) = (tab.arena()?, tab.root()?);
-        let p = r as *mut Root;
-        let node = a.enter(|| r.doc.element_from_point(x, y - CHROME_H as f32))?;
-        let prevented = a.enter(|| crate::jsdom::click(p, node));
-        let nav = a.enter(|| unsafe { (*p).js.nav.take() }.map(|n| outside_copy(&n)));
-        self.content_dirty = true;
-        if nav.is_some() {
-            return nav;
-        }
-        if prevented {
-            return None;
-        }
-        self.page_hit(x, y).map(|(_, url)| url)
-    }
-
-    pub fn page_hit(&self, x: f32, y: f32) -> Option<(NodeId, String)> {
-        let tab = &self.tabs[self.active];
-        let root = tab.root()?;
-        let a = tab.arena()?;
-        a.enter(|| {
-            let doc: &BaseDocument = &root.doc;
-            let mut n = doc.element_from_point(x, y - CHROME_H as f32)?;
-            loop {
-                let node = doc.get_node(n)?;
-                if let Some(el) = node.element_data() {
-                    if el.name.local == local_name!("a") {
-                        if let Some(href) = node.attr(local_name!("href")) {
-                            let href = href.trim();
-                            if href.starts_with('#') || href.to_ascii_lowercase().starts_with("javascript:") {
-                                return None;
-                            }
-                            let url = doc.url().join(href).ok()?.to_string();
-                            return Some((n, outside_copy(&url)));
-                        }
-                    }
-                }
-                n = node.parent?;
-            }
-        })
-    }
-
     /// Keyboard / chrome scrolling of the page by `dy` CSS px. Goes through Blitz's viewport
     /// scroll like the wheel does: the range is the viewport's scrolling area (including
     /// boxes positioned against the initial containing block), `overflow: hidden` on the
@@ -949,12 +911,25 @@ impl App {
         let (vw, vh) = self.view();
         let i = self.active;
         let vp = self.page_viewport(i);
+        let w = self.w;
+        let animating = self.render_tab(i, vp, (0, CHROME_H as u32, vw, vh), &mut buf[CHROME_H * w..]);
+        crate::dnd::paint_overlay(self); // the drag image (src/dnd)
+        // Frames only while a CSS animation or transition runs (anim.rs).
+        if animating {
+            self.content_dirty = true;
+        }
+    }
+
+    /// Style, lay out and paint tab `i` at viewport `vp` into `region` (x, y, w, h in the
+    /// renderer's CSS px) of the renderer's frame; without a renderer (legacy) into `content`
+    /// (rows of `region.2` pixels). Shared by the browser (`render_content`) and embedders
+    /// (src/api). True while a CSS animation or transition runs (render again).
+    pub fn render_tab(&mut self, i: usize, vp: Viewport, region: (u32, u32, u32, u32), content: &mut [u32]) -> bool {
+        let (vw, vh) = (region.2, region.3);
         let dirty = self.content_dirty;
         let open = self.check_gate(i);
         self.content_dirty = dirty;
         let tab = &self.tabs[i];
-        let w = self.w;
-        let content = &mut buf[CHROME_H * w..];
         // While first paint is held, the previous page is shown as it was (no restyle).
         let target = if open {
             tab.arena().zip(tab.root())
@@ -994,7 +969,7 @@ impl App {
                 }
                 match self.renderer.as_mut() {
                     // Painting only reads the document and keeps every cache outside (render.rs).
-                    Some(r) => r.paint_document(a, &mut root.doc, (0, CHROME_H as u32, vw, vh)),
+                    Some(r) => r.paint_document(a, &mut root.doc, region),
                     None => a.enter(|| {
                         // Legacy path (no Renderer installed): raster inside the arena.
                         let doc = &mut root.doc;
@@ -1013,12 +988,11 @@ impl App {
                 // Held new tab: the blank initial canvas, not a half-styled page.
                 let shade = if !open { 0xffffff } else if tab.doc_req.is_some() { 0xf3f4f8 } else { 0xe8e8ec };
                 match self.renderer.as_mut() {
-                    Some(r) => r.fill((0, CHROME_H as u32, vw, vh), shade),
+                    Some(r) => r.fill(region, shade),
                     None => content.iter_mut().for_each(|p| *p = shade),
                 }
             }
         }
-        crate::dnd::paint_overlay(self); // the drag image (src/dnd)
         let load = &mut self.tabs[i].load;
         if let Some(t) = resolved {
             load.resolved(t);
@@ -1028,11 +1002,8 @@ impl App {
         } else if !open {
             load.t.held_frames += 1;
         }
-        // Frames only while a CSS animation or transition runs (anim.rs).
-        if animating {
-            self.content_dirty = true;
-        }
         self.refresh_title(i);
+        animating
     }
 
     pub fn auto_sleep(&mut self) {
@@ -1155,6 +1126,8 @@ pub fn prewarm(files: &Files) -> Arena {
         // seal it: shared entries become permanent and nothing may allocate there again.
         style::sarko_seal_statics(arena::BASE, arena::SLOT_SIZE);
     });
+    #[cfg(feature = "spidermonkey")]
+    crate::js_sm::prewarm(); // JS engine process state: not on a tab's open or revive path
     statics
 }
 

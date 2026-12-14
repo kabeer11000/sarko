@@ -301,6 +301,7 @@ impl Tabs {
                         frame |= i == self.active;
                     }
                     Msg::OpenTab { url } => self.opened.push(url),
+                    Msg::DragOp { op } => crate::dnd::OS_OP.store(op, std::sync::atomic::Ordering::Relaxed), // the OLE target reports it
                     Msg::Error { text } => t.note = text,
                     _ => {}
                 }
