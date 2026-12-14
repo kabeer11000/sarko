@@ -82,6 +82,8 @@ pub struct Shell {
     pub zoom: HashMap<u64, f32>,
     /// First tab shown when the strip overflows.
     pub tab_scroll: usize,
+    /// Console lines scrolled up from the newest (diagnostics panel; 0 = follow new output).
+    pub console_scroll: usize,
     pub drag: Option<Drag>,
     /// Page scrollbar thumb drag: (pointer y, scroll) at the press.
     pub sb_drag: Option<(f32, f64)>,

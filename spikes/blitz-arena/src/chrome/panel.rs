@@ -43,6 +43,17 @@ pub fn clear_console() {
     CHANGED.store(true, Relaxed);
 }
 
+/// Number of console lines kept.
+pub fn console_len() -> usize {
+    CONSOLE.lock().unwrap_or_else(|e| e.into_inner()).len()
+}
+
+/// Every console line as text, oldest first ("Copy all" in the panel).
+pub fn console_text() -> String {
+    let c = CONSOLE.lock().unwrap_or_else(|e| e.into_inner());
+    c.iter().map(|l| format!("[{}] {}", ["log", "warn", "error"][l.level.clamp(0, 2) as usize], l.msg)).collect::<Vec<_>>().join("\n")
+}
+
 /// Messages of the console lines logged by arena `slot` (tests).
 pub fn console_of(slot: usize) -> Vec<String> {
     CONSOLE.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|l| l.slot == Some(slot)).map(|l| l.msg.clone()).collect()
@@ -131,8 +142,9 @@ pub fn html(app: &App, _wc: f32) -> String {
     let c = CONSOLE.lock().unwrap_or_else(|e| e.into_inner());
     let mut lines = String::new();
     let mut shown = 0;
-    for l in c.iter().rev() {
-        if shown == 60 {
+    let skip = sh.console_scroll.min(c.len().saturating_sub(1));
+    for l in c.iter().rev().skip(skip) {
+        if shown == 40 {
             break;
         }
         let mine = slot.is_some() && l.slot == slot;
@@ -149,9 +161,12 @@ pub fn html(app: &App, _wc: f32) -> String {
             60..3600 => format!("{}m", ago / 60),
             _ => format!("{}h", ago / 3600),
         };
-        let msg: String = l.msg.chars().take(300).collect();
+        let msg: String = l.msg.chars().take(2000).collect();
         lines = format!("<div class='c {class}'><span class='tm'>{time}</span>{src}{}</div>", esc(&msg)) + &lines;
         shown += 1;
+    }
+    if skip > 0 {
+        lines += &format!("<div class='c more'>{skip} newer lines below (scroll down)</div>");
     }
     if lines.is_empty() {
         lines = "<div class='c empty'>No console output yet. console.log/warn/error and uncaught JS errors of every tab appear here.</div>".into();
@@ -173,7 +188,8 @@ body {{ border-top: 1px solid var(--line); box-sizing: border-box; display: flex
 .k {{ width: 104px; color: var(--muted); flex-shrink: 0 }}
 .cons {{ flex: 1; padding: 4px 10px; overflow: hidden; font-family: Consolas, monospace; font-size: 11.5px;
   display: flex; flex-direction: column; justify-content: flex-end }}
-.c {{ white-space: nowrap; overflow: hidden; padding: 1px 0; border-bottom: 1px solid var(--info) }}
+.c {{ white-space: pre-wrap; word-break: break-all; max-height: 5.6em; overflow: hidden; padding: 1px 0; border-bottom: 1px solid var(--info); flex-shrink: 0 }}
+.c.more {{ color: var(--accent); font-family: "Segoe UI", sans-serif }}
 .c.warn {{ color: #a66a00 }}
 .c.error {{ color: var(--warn) }}
 .c.empty {{ color: var(--muted); font-family: "Segoe UI", sans-serif }}
@@ -182,7 +198,7 @@ body {{ border-top: 1px solid var(--line); box-sizing: border-box; display: flex
 .btn {{ width: 26px; height: 26px }}
 </style></head><body>
 <div class="head"><span class="title">Diagnostics</span>
-<span class="act{h1}{off1}" id="p-roundtrip">Hibernate + revive</span><span class="act{h2}" id="m-sleep-bg">Hibernate background tabs</span><span class="act{h3}" id="p-clear">Clear console</span>
+<span class="act{h1}{off1}" id="p-roundtrip">Hibernate + revive</span><span class="act{h2}" id="m-sleep-bg">Hibernate background tabs</span><span class="act{h5}" id="p-copy">Copy all</span><span class="act{h3}" id="p-clear">Clear console</span>
 <span class="btn{h4}" id="panel-close">{close}</span></div>
 <div class="main"><div class="diag">{diag}</div><div class="cons">{lines}</div></div>
 </body></html>"#,
@@ -191,6 +207,7 @@ body {{ border-top: 1px solid var(--line); box-sizing: border-box; display: flex
         off1 = if live_tab { "" } else { " off" },
         h2 = hov("m-sleep-bg"),
         h3 = hov("p-clear"),
+        h5 = hov("p-copy"),
         h4 = hov("panel-close"),
         close = icon("close", text, 16),
     )

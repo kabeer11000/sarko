@@ -221,6 +221,18 @@ pub fn run(app: &mut App) -> bool {
     let hit = click(app, "p-roundtrip", 0);
     let id1 = app.tabs[1].id;
     c.check("F12 panel takes space; its Hibernate + revive works", shrunk == super::PANEL_H as u32 && hit && app.shell.hib.get(&id1).is_some_and(|h| h.wake_ms.is_some()), format!("content {vh} -> {}", app.view().1));
+    // Console history: wheel over the panel scrolls it; "Copy all" puts every line on the clipboard.
+    for k in 0..100 {
+        super::panel::log(None, 2, &format!("bulk error {k}"));
+    }
+    let panel_y = (CHROME_H as u32 + app.view().1 + 40) as f32;
+    let took = app.chrome_wheel(400.0, panel_y, 1.0) && app.chrome_wheel(400.0, panel_y, 1.0);
+    let more = super::panel::html(app, 1100.0).contains("6 newer lines below");
+    app.command("p-copy");
+    let copied = crate::input::clip_get().unwrap_or_default();
+    c.check("console scrolls (wheel over panel) and copies", took && app.shell.console_scroll == 6 && more && copied.contains("bulk error 0") && copied.contains("bulk error 99"), format!("scroll {}", app.shell.console_scroll));
+    app.chrome_wheel(400.0, panel_y, -1.0);
+    app.chrome_wheel(400.0, panel_y, -1.0);
     app.command("m-theme");
     app.find_open();
     app.shell_text("needle");

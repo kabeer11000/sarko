@@ -72,7 +72,11 @@ impl App {
             "find-next" => self.find_step(1),
             "find-prev" => self.find_step(-1),
             "find-close" => self.find_close(),
-            "p-clear" => super::panel::clear_console(),
+            "p-clear" => {
+                super::panel::clear_console();
+                self.shell.console_scroll = 0;
+            }
+            "p-copy" => crate::input::clip_set(&super::panel::console_text()),
             _ => {
                 if let Some(k) = n("m-reload-") {
                     self.reload(k);
@@ -326,6 +330,13 @@ impl App {
 
     /// Wheel over the chrome: scrolls an overflowing tab strip. True if taken.
     pub fn chrome_wheel(&mut self, _x: f32, y: f32, dy: f32) -> bool {
+        // Over the diagnostics panel: scroll the console history (3 lines per notch).
+        if self.shell.panel && y >= (CHROME_H + self.view().1 as usize) as f32 {
+            let max = super::panel::console_len().saturating_sub(1);
+            self.shell.console_scroll = if dy > 0.0 { (self.shell.console_scroll + 3).min(max) } else { self.shell.console_scroll.saturating_sub(3) };
+            self.chrome_dirty = true;
+            return true;
+        }
         if y >= 38.0 * self.ui_scale() {
             return false;
         }
