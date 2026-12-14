@@ -267,6 +267,18 @@ pub fn run(app: &mut App, child: bool) -> bool {
     let files = eval(app, "window.__files + ' ' + window.__items + ' ' + window.__ftext");
     c.check("OS drop: File objects with name, size, type and bytes", files == "dnd-drop.txt:12:text/plain file:text/plain file body 42", &files);
     let _ = std::fs::remove_file(&file);
+    // Process mode: the broker forwards OS drag events to the content process over IPC.
+    os_push(OsEvent::Enter { files: vec![file.clone()], text: Some("t".into()), x: 3.0, y: 4.0, mods: Mods { shift: true, ..none } });
+    let msgs = super::os_take_msgs();
+    let back = msgs.first().map(|m| crate::ipc::Msg::decode(&m.encode()));
+    let ok = match back {
+        Some(Ok(crate::ipc::Msg::OsDrag { kind, x, y, mods, files, text })) => match super::os_event(kind, x, y, crate::ipc::mods_from_bits(mods), files, text) {
+            OsEvent::Enter { files, text, x, y, mods } => files == vec![file.clone()] && text.as_deref() == Some("t") && (x, y) == (3.0, 4.0) && mods.shift,
+            _ => false,
+        },
+        _ => false,
+    };
+    c.check("OS drag events survive the broker-content IPC", msgs.len() == 1 && ok, "");
 
     // 7. Pointer-driven dragging is left alone.
     eval(app, "__ev.length = 0");

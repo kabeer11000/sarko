@@ -44,7 +44,7 @@ page's drag state is in its JS heap (arena). Drag images are CPU pixels outside 
 - Op registry: dnd owns 800-819 (800 drag image, 801 drop text, 802 delete dragged text).
 
 ## Tests
-- `browser --selftest --dnd` (tests/dnd.html): sortable list (event order, relatedTarget,
+- `browser --selftest --dnd` (tests/dnd.html, 36 checks after dnd2): sortable list (event order, relatedTarget,
   protected mode, drop/dragend effects, pointercancel, no click), drag image pixels, Escape,
   link drag (uri-list, no navigation), text moved between inputs (insertFromDrop /
   deleteByDrag), files from a fake OS source, a mousedown/mousemove slider and a cancelled
@@ -78,8 +78,14 @@ page's drag state is in its JS heap (arena). Drag images are CPU pixels outside 
   (CF_HDROP for dragged images), a drag image for the OS drag (IDragSourceHelper), dropping
   back into this window during the modal loop (our target only queues). Linux: XDND /
   wl_data_device.
-- Process mode (SARKO_PROCESS=1): page drags work in the content process (same App code);
-  OS drops need a broker -> content message (OsEvent over ipc).
+- Process mode (SARKO_PROCESS=1): page drags work in the content process (same App code).
+  OS drops: done (dnd2). The broker's OLE target queues as usual; proc_mode forwards the
+  events to the active tab as `Msg::OsDrag` (ipc code 20), the content process replays them
+  through `os_tick` and answers `Msg::DragOp` (73), which sets the effect the broker's OLE
+  target reports. Tested: IPC round trip in `--dnd`, `--process` gate passes; no end-to-end
+  OS drop into a content process in automation. Ceilings: the content process reads dropped
+  files by path (a sandboxed one needs the bytes from the broker); drag-out from a content
+  process is not wired (its drags cancel when the pointer leaves).
 - Drops into iframes: done for same-origin frames (dnd2: hit testing descends through
   contentDocument, events built in the frame's realm with frame coordinates); text inserts into
   frame text controls and cross-origin frames are not done. Contenteditable targets,
