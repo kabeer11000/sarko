@@ -96,8 +96,11 @@ def read_expect(path):
 
 
 def passed_before(e, name):
-    """Did this subtest pass in the baseline? (Unknown names count as passing in fail lists.)"""
-    return name in e["subs"] if e["passes"] else name not in e["subs"]
+    """Did this subtest pass in the baseline? In a fail list an unknown name counts as passing,
+    unless the harness did not finish then (ERROR/TIMEOUT runs list no later subtests)."""
+    if e["passes"]:
+        return name in e["subs"]
+    return name not in e["subs"] and e["status"] == "OK"
 
 
 def update(results):

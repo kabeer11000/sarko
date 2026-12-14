@@ -7,7 +7,7 @@
 /eventsource/dedicated-worker/eventsource-onopen.htm	OK	0/1	passes
 /eventsource/dedicated-worker/eventsource-prototype.htm	OK	0/1	passes
 /eventsource/eventsource-constructor-empty-url.any.html	OK	1/1
-/eventsource/eventsource-constructor-non-same-origin.window.html	CRASH	0/1
+/eventsource/eventsource-constructor-non-same-origin.window.html	OK	0/4	passes
 /eventsource/eventsource-constructor-url-bogus.any.html	OK	0/2	passes
 /eventsource/request-accept.any.html	TIMEOUT	0/1	passes
 /eventsource/shared-worker/eventsource-close.htm	TIMEOUT	0/1	passes

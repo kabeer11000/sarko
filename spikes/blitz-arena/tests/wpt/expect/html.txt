@@ -402,10 +402,10 @@
 /html/dom/documents/resource-metadata-management/document-cookie.html	OK	3/5
 	FAIL	A null char
 	FAIL	getting cookie for a cookie-averse document returns empty string, setting does nothing
-/html/dom/documents/resource-metadata-management/document-lastModified-01.html	OK	0/3	passes
+/html/dom/documents/resource-metadata-management/document-lastModified-01.html	TIMEOUT	0/1
 /html/dom/documents/resource-metadata-management/document-promises-with-defer-script.tentative.html	TIMEOUT	0/1
 /html/dom/documents/resource-metadata-management/document-promises-with-document-open-inside-domcontentloaded-of-parsed-document.tentative.html	TIMEOUT	0/2	passes
-/html/dom/documents/resource-metadata-management/document-promises-with-document-open-inside-domcontentloaded.tentative.html	TIMEOUT	0/1
+/html/dom/documents/resource-metadata-management/document-promises-with-document-open-inside-domcontentloaded.tentative.html	OK	0/1	passes
 /html/dom/documents/resource-metadata-management/document-promises-with-document-open.tentative.html	OK	0/1	passes
 /html/dom/documents/resource-metadata-management/document-promises.tentative.html	OK	2/8	passes
 	PASS	The promises of a document created without a parser are already fulfilled
@@ -20054,7 +20054,8 @@
 /html/dom/render-blocking/parser-inserted-defer-script.html	TIMEOUT	0/2	passes
 /html/dom/render-blocking/parser-inserted-inline-module-with-import.html	TIMEOUT	0/1
 /html/dom/render-blocking/parser-inserted-module-script.html	OK	0/2	passes
-/html/dom/render-blocking/parser-inserted-style-element.html	OK	0/2	passes
+/html/dom/render-blocking/parser-inserted-style-element.html	OK	1/2
+	FAIL	Rendering is blocked before render-blocking resources are loaded
 /html/dom/render-blocking/parser-inserted-stylesheet-link.html	OK	1/2
 	FAIL	Rendering is blocked before render-blocking resources are loaded
 /html/dom/render-blocking/remove-attr-script-keeps-blocking.html	TIMEOUT	0/2	passes
@@ -20081,177 +20082,25 @@
 /html/dom/self-origin.any.html	OK	1/1
 /html/editing/activation/click-bail-on-disabled.html	OK	0/4	passes
 /html/editing/activation/click.html	OK	1/1
-/html/editing/dnd/datastore/datatransfer-constructor-001.html	OK	0/1	passes
-/html/editing/dnd/datastore/datatransfer-getdata-url.html	OK	0/11	passes
-/html/editing/dnd/datastore/datatransfer-text-plain-prefix-format.html	OK	0/10	passes
-/html/editing/dnd/datastore/datatransfer-types.html	OK	0/5	passes
-/html/editing/dnd/datastore/datatransferitem-disabled-mode.html	OK	0/5	passes
-/html/editing/dnd/datastore/datatransferitemlist-clear.html	OK	0/2	passes
-/html/editing/dnd/datastore/datatransferitemlist-indexed-getter.html	OK	0/6	passes
-/html/editing/dnd/datastore/datatransferitemlist-remove-file.html	OK	0/3	passes
-/html/editing/dnd/datastore/datatransferitemlist-remove.html	OK	0/2	passes
-/html/editing/dnd/dom/draggable.html	OK	3/27	passes
-	PASS	a <div> element should have a draggable property
-	PASS	an <a> element should have a draggable property
-	PASS	an <img> element should have a draggable property
+/html/editing/dnd/datastore/datatransfer-constructor-001.html	OK	1/1
+/html/editing/dnd/datastore/datatransfer-getdata-url.html	OK	11/11
+/html/editing/dnd/datastore/datatransfer-text-plain-prefix-format.html	OK	10/10
+/html/editing/dnd/datastore/datatransfer-types.html	OK	5/5
+/html/editing/dnd/datastore/datatransferitem-disabled-mode.html	OK	5/5
+/html/editing/dnd/datastore/datatransferitemlist-clear.html	OK	2/2
+/html/editing/dnd/datastore/datatransferitemlist-indexed-getter.html	OK	6/6
+/html/editing/dnd/datastore/datatransferitemlist-remove-file.html	OK	3/3
+/html/editing/dnd/datastore/datatransferitemlist-remove.html	OK	2/2
+/html/editing/dnd/dom/draggable.html	OK	27/27
 /html/editing/dnd/dom/events.html	OK	7/7
 /html/editing/dnd/dom/specials.html	OK	21/21
 /html/editing/dnd/historical.html	OK	1/1
-/html/editing/dnd/synthetic/001.html	OK	15/16
-	FAIL	DragEvent constructor with custom object as the dataTransfer parameter should throw TypeError
+/html/editing/dnd/synthetic/001.html	OK	16/16
 /html/editing/dnd/target-origin/202.html	OK	0/1	passes
-/html/editing/dnd/the-draggable-attribute/draggable-enumerated-ascii-case-insensitive.html	OK	0/1	passes
-/html/editing/dnd/the-draggable-attribute/draggable_attribute.html	OK	150/302	passes
-	PASS	Element a should have draggable property
-	PASS	Element abbr should have draggable property
-	PASS	Element acronym should have draggable property
-	PASS	Element address should have draggable property
-	PASS	Element applet should have draggable property
-	PASS	Element area should have draggable property
-	PASS	Element article should have draggable property
-	PASS	Element aside should have draggable property
-	PASS	Element attachment should have draggable property
-	PASS	Element audio should have draggable property
-	PASS	Element b should have draggable property
-	PASS	Element base should have draggable property
-	PASS	Element basefont should have draggable property
-	PASS	Element bdi should have draggable property
-	PASS	Element bdo should have draggable property
-	PASS	Element bgsound should have draggable property
-	PASS	Element big should have draggable property
-	PASS	Element blink should have draggable property
-	PASS	Element blockquote should have draggable property
-	PASS	Element body should have draggable property
-	PASS	Element br should have draggable property
-	PASS	Element button should have draggable property
-	PASS	Element canvas should have draggable property
-	PASS	Element caption should have draggable property
-	PASS	Element center should have draggable property
-	PASS	Element cite should have draggable property
-	PASS	Element code should have draggable property
-	PASS	Element col should have draggable property
-	PASS	Element colgroup should have draggable property
-	PASS	Element command should have draggable property
-	PASS	Element data should have draggable property
-	PASS	Element datalist should have draggable property
-	PASS	Element dd should have draggable property
-	PASS	Element del should have draggable property
-	PASS	Element details should have draggable property
-	PASS	Element dfn should have draggable property
-	PASS	Element dialog should have draggable property
-	PASS	Element dir should have draggable property
-	PASS	Element directory should have draggable property
-	PASS	Element div should have draggable property
-	PASS	Element dl should have draggable property
-	PASS	Element dt should have draggable property
-	PASS	Element em should have draggable property
-	PASS	Element embed should have draggable property
-	PASS	Element fieldset should have draggable property
-	PASS	Element figcaption should have draggable property
-	PASS	Element figure should have draggable property
-	PASS	Element font should have draggable property
-	PASS	Element foo should have draggable property
-	PASS	Element foo-BAR should have draggable property
-	PASS	Element foo-bar should have draggable property
-	PASS	Element footer should have draggable property
-	PASS	Element form should have draggable property
-	PASS	Element frame should have draggable property
-	PASS	Element frameset should have draggable property
-	PASS	Element h1 should have draggable property
-	PASS	Element h2 should have draggable property
-	PASS	Element h3 should have draggable property
-	PASS	Element h4 should have draggable property
-	PASS	Element h5 should have draggable property
-	PASS	Element h6 should have draggable property
-	PASS	Element head should have draggable property
-	PASS	Element header should have draggable property
-	PASS	Element hgroup should have draggable property
-	PASS	Element hr should have draggable property
-	PASS	Element html should have draggable property
-	PASS	Element i should have draggable property
-	PASS	Element iframe should have draggable property
-	PASS	Element img should have draggable property
-	PASS	Element input should have draggable property
-	PASS	Element ins should have draggable property
-	PASS	Element isindex should have draggable property
-	PASS	Element kbd should have draggable property
-	PASS	Element keygen should have draggable property
-	PASS	Element label should have draggable property
-	PASS	Element layer should have draggable property
-	PASS	Element legend should have draggable property
-	PASS	Element li should have draggable property
-	PASS	Element link should have draggable property
-	PASS	Element listing should have draggable property
-	PASS	Element main should have draggable property
-	PASS	Element map should have draggable property
-	PASS	Element mark should have draggable property
-	PASS	Element marquee should have draggable property
-	PASS	Element menu should have draggable property
-	PASS	Element meta should have draggable property
-	PASS	Element meter should have draggable property
-	PASS	Element mod should have draggable property
-	PASS	Element multicol should have draggable property
-	PASS	Element nav should have draggable property
-	PASS	Element nextid should have draggable property
-	PASS	Element nobr should have draggable property
-	PASS	Element noembed should have draggable property
-	PASS	Element noframes should have draggable property
-	PASS	Element nolayer should have draggable property
-	PASS	Element noscript should have draggable property
-	PASS	Element object should have draggable property
-	PASS	Element ol should have draggable property
-	PASS	Element optgroup should have draggable property
-	PASS	Element option should have draggable property
-	PASS	Element output should have draggable property
-	PASS	Element p should have draggable property
-	PASS	Element param should have draggable property
-	PASS	Element picture should have draggable property
-	PASS	Element plaintext should have draggable property
-	PASS	Element pre should have draggable property
-	PASS	Element progress should have draggable property
-	PASS	Element q should have draggable property
-	PASS	Element quasit should have draggable property
-	PASS	Element rb should have draggable property
-	PASS	Element rp should have draggable property
-	PASS	Element rt should have draggable property
-	PASS	Element rtc should have draggable property
-	PASS	Element ruby should have draggable property
-	PASS	Element s should have draggable property
-	PASS	Element samp should have draggable property
-	PASS	Element script should have draggable property
-	PASS	Element section should have draggable property
-	PASS	Element select should have draggable property
-	PASS	Element slot should have draggable property
-	PASS	Element small should have draggable property
-	PASS	Element source should have draggable property
-	PASS	Element spacer should have draggable property
-	PASS	Element span should have draggable property
-	PASS	Element strike should have draggable property
-	PASS	Element strong should have draggable property
-	PASS	Element style should have draggable property
-	PASS	Element sub should have draggable property
-	PASS	Element summary should have draggable property
-	PASS	Element sup should have draggable property
-	PASS	Element table should have draggable property
-	PASS	Element tbody should have draggable property
-	PASS	Element td should have draggable property
-	PASS	Element textarea should have draggable property
-	PASS	Element tfoot should have draggable property
-	PASS	Element th should have draggable property
-	PASS	Element thead should have draggable property
-	PASS	Element time should have draggable property
-	PASS	Element title should have draggable property
-	PASS	Element tr should have draggable property
-	PASS	Element track should have draggable property
-	PASS	Element tt should have draggable property
-	PASS	Element u should have draggable property
-	PASS	Element ul should have draggable property
-	PASS	Element var should have draggable property
-	PASS	Element video should have draggable property
-	PASS	Element wbr should have draggable property
-	PASS	Element xmp should have draggable property
-	PASS	Element xxx should have draggable property
-	PASS	Element å-bar should have draggable property
+/html/editing/dnd/the-draggable-attribute/draggable-enumerated-ascii-case-insensitive.html	OK	1/1
+/html/editing/dnd/the-draggable-attribute/draggable_attribute.html	OK	300/302
+	FAIL	Element image draggable attribute test
+	FAIL	Element image should have draggable property
 /html/editing/dnd/the-dropzone-attribute/dropzone_attribute.html	OK	2/4
 	FAIL	div dropzone idl attribute must reflect the content attribute of the same name
 	FAIL	div.dropzone should not be null
@@ -20941,14 +20790,13 @@
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-horizontal-far.html	OK	1/1
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-horizontal.html	OK	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-nested-2.html	OK	1/1
-/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-nested-3.html	OK	1/1
-/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-nested-4.html	OK	0/1	passes
-/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-nested-5.html	OK	0/1	passes
-/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-nested.html	OK	0/1	passes
-/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller.html	OK	0/1	passes
-/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-load-event.html	TIMEOUT	1/2
-	NOTRUN	In-viewport loading=lazy iframe does not block the load event
-/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-multiple-queued-navigations.html	OK	1/1
+/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-nested-3.html	OK	0/1	passes
+/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-nested-4.html	OK	1/1
+/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-nested-5.html	OK	1/1
+/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-nested.html	OK	1/1
+/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller.html	OK	1/1
+/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-load-event.html	OK	2/2
+/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-multiple-queued-navigations.html	OK	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-multiple-times.html	OK	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-nav-form-submit.html	OK	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-nav-link-click-fragment.html	OK	0/1	passes
@@ -20990,7 +20838,7 @@
 /html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_history_go_back-2.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_history_go_back-3.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_history_go_back.html	TIMEOUT	0/1	passes
-/html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_history_go_forward.html	TIMEOUT	0/1	passes
+/html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_history_go_forward.html	OK	1/1
 /html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_itself.html	OK	1/1
 /html/semantics/embedded-content/the-iframe-element/iframe_sandbox_popups_escaping-1.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe_sandbox_popups_escaping-2.html	TIMEOUT	0/1	passes
@@ -21027,7 +20875,7 @@
 /html/semantics/embedded-content/the-iframe-element/sandbox_027.htm	OK	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/sandbox_028.htm	OK	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/sandbox_029.htm	OK	0/1	passes
-/html/semantics/embedded-content/the-iframe-element/sandbox_030.htm	OK	0/1	passes
+/html/semantics/embedded-content/the-iframe-element/sandbox_030.htm	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/sandbox_031.htm	OK	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/sandbox_032.htm	OK	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/src-repeated-in-ancestor.html	TIMEOUT	0/4	passes
@@ -21081,26 +20929,28 @@
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-empty-src.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-script-disabled-iframe.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-far.html	OK	0/1	passes
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-horizontal-far.html	OK	0/1	passes
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-horizontal-far.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-horizontal.html	OK	1/1
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested-2.html	OK	0/1	passes
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested-3.html	OK	0/1	passes
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested-4.html	OK	0/1	passes
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested-5.html	OK	0/1	passes
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested.html	OK	0/1	passes
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested-2.html	OK	1/1
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested-3.html	OK	1/1
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested-4.html	OK	1/1
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested-5.html	OK	1/1
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-viewport-dynamic.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-move-document.html	OK	0/1	passes
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-move-into-script-disabled-iframe.html	OK	1/1
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-multiple-times.html	OK	1/1
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-negative-margin.html	OK	1/1
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-relevant-mutations.html	OK	3/4
-	FAIL	Image src mutation does not cause deferred loading=lazy images to be fetched
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-move-into-script-disabled-iframe.html	OK	0/1	passes
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-multiple-times.html	OK	0/1	passes
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-negative-margin.html	OK	0/1	passes
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-relevant-mutations.html	OK	1/4	passes
+	PASS	Images are lazyloaded
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-srcset.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-to-eager.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-use-list-of-available-images.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-zero-intersection-area.html	OK	1/1
-/html/semantics/embedded-content/the-img-element/image-loading-lazy.html	TIMEOUT	0/4	passes
+/html/semantics/embedded-content/the-img-element/image-loading-lazy.html	TIMEOUT	2/4
+	NOTRUN	Below-viewport blob URL images only load when in the viewport and do not block the window load event
+	NOTRUN	Below-viewport data:url images only load when in the viewport and do not block the window load event
 /html/semantics/embedded-content/the-img-element/img-complete-after-error.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/img-complete-invalid-url.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/img-picture-ancestor.html	OK	0/4	passes
@@ -21117,7 +20967,7 @@
 /html/semantics/embedded-content/the-img-element/invalid-src.html	TIMEOUT	0/2	passes
 /html/semantics/embedded-content/the-img-element/invisible-image.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/many-same-src.html	OK	0/1	passes
-/html/semantics/embedded-content/the-img-element/move-element-and-scroll.html	OK	0/1	passes
+/html/semantics/embedded-content/the-img-element/move-element-and-scroll.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/natural-size-orientation.html	TIMEOUT	0/3	passes
 /html/semantics/embedded-content/the-img-element/naturalWidth-naturalHeight-width-height.html	OK	30/258	passes
 	PASS	SVG image, with natural height of 0, and aspect ratio from viewBox
@@ -21152,7 +21002,7 @@
 	PASS	non existent image, no natural dimensions (with srcset/2x) (when not rendered)
 /html/semantics/embedded-content/the-img-element/non-active-document.html	OK	3/3
 /html/semantics/embedded-content/the-img-element/nonexistent-image.html	OK	1/1
-/html/semantics/embedded-content/the-img-element/not-rendered-below-viewport-image-loading-lazy.html	OK	1/1
+/html/semantics/embedded-content/the-img-element/not-rendered-below-viewport-image-loading-lazy.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/not-rendered-dimension-getter.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/not-rendered-image-loading-lazy.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/null-image-source.html	TIMEOUT	2/3
@@ -21192,9 +21042,9 @@
 /html/semantics/embedded-content/the-img-element/remove-element-and-scroll.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-img-element/reuse-img.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/scrolling-below-viewport-image-lazy-loading-in-iframe.html	TIMEOUT	0/1	passes
-/html/semantics/embedded-content/the-img-element/sizes/parse-a-sizes-attribute-display-none.html	ERROR	0/1
-/html/semantics/embedded-content/the-img-element/sizes/parse-a-sizes-attribute-quirks-mode.html	ERROR	0/1
-/html/semantics/embedded-content/the-img-element/sizes/parse-a-sizes-attribute-standards-mode.html	ERROR	0/1
+/html/semantics/embedded-content/the-img-element/sizes/parse-a-sizes-attribute-display-none.html	OK	0/179	passes
+/html/semantics/embedded-content/the-img-element/sizes/parse-a-sizes-attribute-quirks-mode.html	OK	0/179	passes
+/html/semantics/embedded-content/the-img-element/sizes/parse-a-sizes-attribute-standards-mode.html	OK	0/179	passes
 /html/semantics/embedded-content/the-img-element/sizes/parse-a-sizes-attribute-width-1000px.html	OK	0/179	passes
 /html/semantics/embedded-content/the-img-element/sizes/sizes-2d.tentative.html	ERROR	0/108	passes
 /html/semantics/embedded-content/the-img-element/sizes/sizes-auto-2d.tentative.html	TIMEOUT	0/20	passes
@@ -21272,7 +21122,7 @@
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-to-eager.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-window-onload.html	OK	1/1
 /html/semantics/embedded-content/the-video-element/video-loading-load-deferred.html	OK	1/1
-/html/semantics/embedded-content/the-video-element/video-loading-load-preload-auto-deferred.html	OK	1/1
+/html/semantics/embedded-content/the-video-element/video-loading-load-preload-auto-deferred.html	CRASH	0/1
 /html/semantics/embedded-content/the-video-element/video-loading-load-preload-metadata-deferred.html	OK	1/1
 /html/semantics/embedded-content/the-video-element/video-loading-poster-deferred.html	OK	1/1
 /html/semantics/embedded-content/the-video-element/video-tabindex.html	OK	1/1
@@ -21292,7 +21142,7 @@
 	FAIL	On getting, when formaction is missing, the document's address must be returned
 	FAIL	On getting, when formaction value is the empty string, the document's address must be returned
 	FAIL	formAction relative URL value on input reflects correct value after being updated by the DOM
-/html/semantics/forms/constraints/form-validation-checkValidity.html	OK	86/130
+/html/semantics/forms/constraints/form-validation-checkValidity.html	OK	88/130
 	FAIL	[INPUT in DATE status] suffering from a step mismatch
 	FAIL	[INPUT in DATE status] suffering from a step mismatch (in a form)
 	FAIL	[INPUT in DATE status] suffering from an overflow
@@ -21307,8 +21157,6 @@
 	FAIL	[INPUT in DATETIME-LOCAL status] suffering from an underflow (in a form)
 	FAIL	[INPUT in EMAIL status] not suffering from being too long
 	FAIL	[INPUT in EMAIL status] not suffering from being too long (in a form)
-	FAIL	[INPUT in FILE status] suffering from being missing
-	FAIL	[INPUT in FILE status] suffering from being missing (in a form)
 	FAIL	[INPUT in MONTH status] suffering from a step mismatch
 	FAIL	[INPUT in MONTH status] suffering from a step mismatch (in a form)
 	FAIL	[INPUT in MONTH status] suffering from an overflow
@@ -21337,7 +21185,7 @@
 	FAIL	[INPUT in WEEK status] suffering from an overflow (in a form)
 	FAIL	[INPUT in WEEK status] suffering from an underflow
 	FAIL	[INPUT in WEEK status] suffering from an underflow (in a form)
-/html/semantics/forms/constraints/form-validation-reportValidity.html	OK	86/130
+/html/semantics/forms/constraints/form-validation-reportValidity.html	OK	88/130
 	FAIL	[INPUT in DATE status] suffering from a step mismatch
 	FAIL	[INPUT in DATE status] suffering from a step mismatch (in a form)
 	FAIL	[INPUT in DATE status] suffering from an overflow
@@ -21352,8 +21200,6 @@
 	FAIL	[INPUT in DATETIME-LOCAL status] suffering from an underflow (in a form)
 	FAIL	[INPUT in EMAIL status] not suffering from being too long
 	FAIL	[INPUT in EMAIL status] not suffering from being too long (in a form)
-	FAIL	[INPUT in FILE status] suffering from being missing
-	FAIL	[INPUT in FILE status] suffering from being missing (in a form)
 	FAIL	[INPUT in MONTH status] suffering from a step mismatch
 	FAIL	[INPUT in MONTH status] suffering from a step mismatch (in a form)
 	FAIL	[INPUT in MONTH status] suffering from an overflow
@@ -21541,7 +21387,7 @@
 	PASS	[INPUT in WEEK status] Valid week string(2000-W12)
 	PASS	[INPUT in WEEK status] Valid week string(9999-W01)
 	PASS	validationMessage should return empty string when willValidate is false and valueMissing is true
-/html/semantics/forms/constraints/form-validation-validity-valueMissing.html	OK	50/80
+/html/semantics/forms/constraints/form-validation-validity-valueMissing.html	OK	51/80
 	FAIL	[INPUT in CHECKBOX status] The checked attribute is false
 	FAIL	[INPUT in DATE status] Invalid date string(2000/01/01)
 	FAIL	[INPUT in DATE status] Invalid date string(37-01-01)
@@ -21556,7 +21402,6 @@
 	FAIL	[INPUT in FILE status] No files selected
 	FAIL	[INPUT in FILE status] Selected one file
 	FAIL	[INPUT in FILE status] Selected two files
-	FAIL	[INPUT in FILE status] The required attribute is not set
 	FAIL	[INPUT in NUMBER status] Value is Math.pow(-2, 1024)
 	FAIL	[INPUT in NUMBER status] Value is Math.pow(2, 1024)
 	FAIL	[INPUT in NUMBER status] Value is a number with some white spaces
@@ -21634,7 +21479,10 @@
 	FAIL	Failing SubmitEvent constructor
 	FAIL	SubmitEvent.submitter remains set after dispatch in a shadow tree
 /html/semantics/forms/form-submission-0/action-encoding.html	TIMEOUT	0/1	passes
-/html/semantics/forms/form-submission-0/constructing-form-data-set.html	TIMEOUT	3/13	passes
+/html/semantics/forms/form-submission-0/constructing-form-data-set.html	TIMEOUT	6/13	passes
+	PASS	Files in a application/x-www-form-urlencoded form show up as File objects in the "formData" IDL attribute
+	PASS	Files in a multipart/form-data form show up as File objects in the "formData" IDL attribute
+	PASS	Files in a text/plain form show up as File objects in the "formData" IDL attribute
 	PASS	FormData constructor always produces UTF-8 _charset_ value.
 	PASS	The constructed FormData object should not contain an entry for the image submit button that was used to submit the form.
 	PASS	The constructed FormData object should not contain an entry for the submit button that was used to submit the form.
@@ -21672,7 +21520,7 @@
 /html/semantics/forms/form-submission-0/submit-event-shadow-host.html	OK	1/1
 /html/semantics/forms/form-submission-0/submit-event.html	OK	3/3
 /html/semantics/forms/form-submission-0/text-plain.window.html	TIMEOUT	0/62	passes
-/html/semantics/forms/form-submission-0/url-encoded.html	TIMEOUT	0/3	passes
+/html/semantics/forms/form-submission-0/url-encoded.html	OK	3/3
 /html/semantics/forms/form-submission-0/urlencoded2.window.html	TIMEOUT	0/62	passes
 /html/semantics/forms/form-submission-target/rel-base-target.html	TIMEOUT	0/7	passes
 /html/semantics/forms/form-submission-target/rel-button-target.html	TIMEOUT	0/7	passes
@@ -22450,6 +22298,7 @@
 /html/semantics/forms/the-select-element/select-value-option.tentative.html	OK	1/1
 /html/semantics/forms/the-select-element/select-value.html	OK	4/4
 /html/semantics/forms/the-select-element/select-willvalidate-readonly-attribute.html	OK	1/1
+/html/semantics/forms/the-select-element/selected-index.html	OK	0/14	passes
 /html/semantics/forms/the-select-element/show-picker-cross-origin-iframe.html	TIMEOUT	0/4	passes
 /html/semantics/forms/the-textarea-element/cloning-steps.html	OK	0/2	passes
 /html/semantics/forms/the-textarea-element/textarea-maxlength.html	OK	2/5	passes
@@ -23032,7 +22881,7 @@
 /html/semantics/scripting-1/the-script-element/execution-timing/104.html	OK	1/1
 /html/semantics/scripting-1/the-script-element/execution-timing/105.html	OK	1/1
 /html/semantics/scripting-1/the-script-element/execution-timing/106-defer-import.html	OK	0/1	passes
-/html/semantics/scripting-1/the-script-element/execution-timing/106-defer-noimport.html	OK	0/1	passes
+/html/semantics/scripting-1/the-script-element/execution-timing/106-defer-noimport.html	OK	1/1
 /html/semantics/scripting-1/the-script-element/execution-timing/106-external-import.html	OK	0/1	passes
 /html/semantics/scripting-1/the-script-element/execution-timing/106-external-module-import.html	OK	0/1	passes
 /html/semantics/scripting-1/the-script-element/execution-timing/106-external-module-noimport.html	OK	1/1
@@ -23793,7 +23642,7 @@
 	FAIL	clientHeight
 /html/semantics/tabular-data/processing-model-1/span-limits.html	TIMEOUT	2/4
 	FAIL	colspan of 1001 must be treated as 1000
-	NOTRUN	rowspan of 65535 must be treated as 65534
+	TIMEOUT	rowspan of 65535 must be treated as 65534
 /html/semantics/tabular-data/the-caption-element/caption_001.html	OK	0/5	passes
 /html/semantics/tabular-data/the-table-element/caption-methods.html	TIMEOUT	0/18	passes
 /html/semantics/tabular-data/the-table-element/createTBody.html	OK	0/15	passes

@@ -344,7 +344,7 @@
 /dom/nodes/Document-characterSet-normalization-1.html	TIMEOUT	0/315	passes
 /dom/nodes/Document-characterSet-normalization-2.html	TIMEOUT	0/339	passes
 /dom/nodes/Document-cloneNode-about-base-url-relative.window.html	OK	0/4	passes
-/dom/nodes/Document-cloneNode-about-base-url.window.html	OK	0/5	passes
+/dom/nodes/Document-cloneNode-about-base-url.window.html	CRASH	0/1
 /dom/nodes/Document-cloneNode-base-url-xml.window.html	OK	0/3	passes
 /dom/nodes/Document-cloneNode-base-url.window.html	TIMEOUT	0/11	passes
 /dom/nodes/Document-cloneNode-srcdoc-base-url.window.html	TIMEOUT	0/4	passes
@@ -724,9 +724,9 @@
 	PASS	normalize() queues no mutation records for a single nonempty text node
 /dom/nodes/Node-parentElement.html	OK	11/12
 	FAIL	When the parent is a document, parentElement should be null (doctype)
-/dom/nodes/Node-parentNode.html	TIMEOUT	3/5
+/dom/nodes/Node-parentNode.html	OK	3/5
 	FAIL	Doctype
-	NOTRUN	Removed iframe
+	FAIL	Removed iframe
 /dom/nodes/Node-properties.html	ERROR	0/1
 /dom/nodes/Node-removeChild.html	OK	0/28	passes
 /dom/nodes/Node-replaceChild.html	OK	4/29	passes
