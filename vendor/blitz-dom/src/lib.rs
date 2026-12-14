@@ -162,3 +162,9 @@ pub fn build_single_font_ctx(font_data: &[u8]) -> FontContext {
     }
     ctx
 }
+
+/// sarko patch: the embedder's native image decoder, tried when the `image` crate cannot decode
+/// a response (AVIF, HEIF, JPEG XL through the OS codecs). Returns (width, height, RGBA8). A fn
+/// pointer into the exe image (built without ASLR), set once at start-up outside arenas.
+pub type SarkoImageDecoder = fn(&[u8]) -> Option<(u32, u32, Vec<u8>)>;
+pub static SARKO_IMAGE_DECODER: std::sync::OnceLock<SarkoImageDecoder> = std::sync::OnceLock::new();

@@ -105,3 +105,12 @@ unrelated).
    `style::sarko_restore_id_counter(..)` with the saved values. Spike helpers:
    `save_counters` / `restore_counters` in spikes/blitz-arena/src/main.rs.
 4. Keep `StyleThreading::Sequential` and `parallel-construct` off.
+
+## 2026-12-14 additions (hazard check)
+- `blitz_dom::SARKO_IMAGE_DECODER` (OnceLock<fn>): a fn pointer into the exe image (no ASLR), set
+  in `engine::prewarm` before any arena is entered. Safe.
+- `blitz_html::SARKO_SCRIPTING` (AtomicBool): process-wide parser flag, no arena data. Safe.
+- `imagecodec` (WIC): COM factory, stream, decoder and converter are created and released within
+  one decode, outside arenas; pixels are copied into the caller's arena. No cached COM objects.
+- `blitz_dom::Document::sarko_image_events` / `sarko_image_ok`: document fields (in the arena,
+  hibernate with it). Pending image requests are not in flight across a hibernate (quiescent).

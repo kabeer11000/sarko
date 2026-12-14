@@ -1103,6 +1103,7 @@ pub fn profile_seed(dir: &std::path::Path) -> u64 {
 /// Initialise Stylo/Parley/Vello lazy globals inside the statics arena (slot 0), which is
 /// never freed or hibernated, so no tab arena ever hosts them.
 pub fn prewarm(files: &Files) -> Arena {
+    crate::imagecodec::install(); // native decoders for AVIF/HEIF/JPEG XL (outside arenas)
     let statics = Arena::create().expect("statics arena");
     assert_eq!(statics.slot(), 0);
     statics.enter(|| {

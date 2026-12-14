@@ -428,11 +428,17 @@ impl DocumentMutator<'_> {
         // If node if not in the document, then don't apply any special behaviours
         // and simply set the attribute value
         if !node.flags.is_in_document() {
+            // sarko patch: HTML runs "update the image data" when an <img>'s src changes whether
+            // or not it is connected (`new Image().src = url` preloads and fires load/error).
+            let img_src = (tag, attr) == tag_and_attr!("img", "src") && element.name.ns == ns!(html);
             // Except checkedness, which is read back from the checkbox state once it exists
             if (tag, attr) == tag_and_attr!("input", "checked")
                 && element.checkbox_input_checked().is_some()
             {
                 set_input_checked_state(element, value.to_string());
+            }
+            if img_src {
+                self.load_image(node_id);
             }
             return;
         }

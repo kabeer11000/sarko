@@ -638,6 +638,15 @@ impl ImageHandler {
             Err(e) => e.to_string(),
         };
 
+        // sarko patch: formats the image crate lacks (AVIF from YouTube's thumbnail CDN) go to
+        // the embedder's native decoder (crate::SARKO_IMAGE_DECODER).
+        if std::env::var_os("SARKO_LOG_IMAGES").is_some() {
+            eprintln!("[image] {} bytes: image crate: {image_err}", bytes.len());
+        }
+        if let Some((width, height, rgba)) = crate::SARKO_IMAGE_DECODER.get().and_then(|decode| decode(&bytes)) {
+            return Ok(Resource::Image(self.kind, width, height, Arc::new(rgba)));
+        }
+
         #[cfg(feature = "svg")]
         let svg_err = {
             use crate::util::parse_svg;
