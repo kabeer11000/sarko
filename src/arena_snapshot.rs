@@ -396,7 +396,7 @@ impl Arena {
         let tmp = path.with_extension("tmp");
         let h = self.hibernate_to(File::create(&tmp)?, durable)?;
         if compacting {
-            wait_released(h.slot()); // a mapped file cannot be replaced
+            wait_released(h.slot(), true); // a file with an open mapping cannot be replaced
         }
         std::fs::rename(&tmp, path)?;
         Ok(h)
@@ -539,7 +539,7 @@ impl Hibernated {
         if info.slot != self.claim.0 {
             return Err(io::Error::other("snapshot belongs to another slot"));
         }
-        wait_released(info.slot);
+        wait_released(info.slot, false);
         let base = slot_base(info.slot);
         let mut views: Vec<usize> = Vec::new();
         let mut allocs: Vec<usize> = Vec::new();

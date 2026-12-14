@@ -18,7 +18,7 @@ use std::fs::File;
 use std::io;
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 pub const BASE: usize = 0x1000_0000_0000;
 // ponytail: decoded images live in the arena for now; 4 GiB slots until they move out.
@@ -614,7 +614,7 @@ impl Arena {
     }
 
     fn fresh(claim: Claim) -> io::Result<Arena> {
-        wait_released(claim.0);
+        wait_released(claim.0, false);
         let base = slot_base(claim.0) as *mut c_void;
         let p = unsafe { VirtualAlloc(base, SLOT_SIZE, MEM_RESERVE, PAGE_READWRITE) };
         if p != base {
@@ -697,30 +697,45 @@ impl Arena {
         self.claim.take().unwrap()
     }
 
-    /// `release` with the unmapping on a short-lived thread: freeing a large arena, unmapping
-    /// its views and closing the snapshot it was mapped from take 1-15 ms (closing a modified
-    /// file is slow on exFAT), which a hibernate need not wait for. The slot is reused only
-    /// once that thread is done (`wait_released`).
+    /// `release` with the unmapping on the `arena-release` thread: freeing a large arena,
+    /// unmapping its views and closing the snapshot it was mapped from take 1-15 ms (closing a
+    /// modified file is slow on exFAT), which a hibernate need not wait for. The slot is mapped
+    /// again only once its address space is free (`wait_released`).
     fn release_later(mut self) -> Claim {
         let slot = self.slot();
         let job = Release(slot, std::mem::replace(&mut self.backing, Backing::Gone));
-        RELEASING[slot].store(true, Ordering::Release);
-        // If the thread cannot start, the dropped closure drops `job`, which unmaps right here.
-        let _ = outside(|| std::thread::Builder::new().name("arena-release".into()).spawn(move || drop(job)));
+        RELEASING[slot].store(UNMAPPING, Ordering::Release);
+        // One long-lived thread: starting a thread per job cost ~5 ms (DLL thread attach). If
+        // it cannot start, the job comes back and is dropped (unmapped) right here.
+        outside(|| {
+            static WORKER: std::sync::OnceLock<Option<std::sync::mpsc::Sender<Release>>> = std::sync::OnceLock::new();
+            let tx = WORKER.get_or_init(|| {
+                let (tx, rx) = std::sync::mpsc::channel::<Release>();
+                let started = std::thread::Builder::new().name("arena-release".into()).spawn(move || rx.into_iter().for_each(drop));
+                started.ok().map(|_| tx)
+            });
+            if let Some(tx) = tx {
+                let _ = tx.send(job);
+            }
+        });
         self.claim.take().unwrap()
     }
 
     fn unmap(&mut self) {
-        unmap_backing(self.slot(), std::mem::replace(&mut self.backing, Backing::Gone));
+        drop(unmap_backing(self.slot(), std::mem::replace(&mut self.backing, Backing::Gone)));
     }
 }
 
-/// Slots whose memory an `arena-release` thread is still freeing.
-static RELEASING: [AtomicBool; MAX_SLOTS] = [const { AtomicBool::new(false) }; MAX_SLOTS];
+/// Per slot: what the `arena-release` thread still does (UNMAPPING, then CLOSING, then 0).
+static RELEASING: [AtomicU8; MAX_SLOTS] = [const { AtomicU8::new(0) }; MAX_SLOTS];
+const UNMAPPING: u8 = 2; // the slot's address space is still in use
+const CLOSING: u8 = 1; // only the snapshot file and its mapping object are still open
 
-/// Wait until `slot`'s previous mapping is gone (before mapping it again).
-fn wait_released(slot: usize) {
-    while RELEASING[slot].load(Ordering::Acquire) {
+/// Wait until `slot`'s address space is free (before mapping it again), or with `closed`
+/// also until the file it was mapped from is closed (before replacing that file).
+fn wait_released(slot: usize, closed: bool) {
+    let busy = if closed { 0 } else { CLOSING };
+    while RELEASING[slot].load(Ordering::Acquire) > busy {
         std::thread::yield_now();
     }
 }
@@ -734,29 +749,43 @@ unsafe impl Send for Release {}
 
 impl Drop for Release {
     fn drop(&mut self) {
-        unmap_backing(self.0, std::mem::replace(&mut self.1, Backing::Gone));
-        RELEASING[self.0].store(false, Ordering::Release);
+        let open = unmap_backing(self.0, std::mem::replace(&mut self.1, Backing::Gone));
+        RELEASING[self.0].store(CLOSING, Ordering::Release);
+        drop(open);
+        RELEASING[self.0].store(0, Ordering::Release);
     }
 }
 
-fn unmap_backing(slot: usize, backing: Backing) {
+/// The mapping object and file of a revived arena, closed on drop.
+struct Opened(Handle, File);
+
+impl Drop for Opened {
+    fn drop(&mut self) {
+        // Safety: the mapping handle is owned by this value; its views are unmapped.
+        unsafe { CloseHandle(self.0) };
+    } // the file closes here
+}
+
+/// Free a backing's address space; returns what is still open.
+fn unmap_backing(slot: usize, backing: Backing) -> Option<Opened> {
     let base = slot_base(slot) as *mut c_void;
     // Safety: nothing outside the arena may point into it (module rules).
     unsafe {
         match backing {
-            Backing::Gone => {}
+            Backing::Gone => None,
             Backing::Fresh => {
                 VirtualFree(base, 0, MEM_RELEASE);
+                None
             }
-            Backing::View { mapping, views, allocs, .. } => {
+            Backing::View { _file, mapping, views, allocs, .. } => {
                 for v in views {
                     UnmapViewOfFile(v as *const c_void);
                 }
                 for a in allocs {
                     VirtualFree(a as *mut c_void, 0, MEM_RELEASE);
                 }
-                CloseHandle(mapping);
-            } // the file closes here
+                Some(Opened(mapping, _file))
+            }
         }
     }
 }
