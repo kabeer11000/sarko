@@ -614,6 +614,7 @@ impl Arena {
     }
 
     fn fresh(claim: Claim) -> io::Result<Arena> {
+        wait_released(claim.0);
         let base = slot_base(claim.0) as *mut c_void;
         let p = unsafe { VirtualAlloc(base, SLOT_SIZE, MEM_RESERVE, PAGE_READWRITE) };
         if p != base {
@@ -696,26 +697,66 @@ impl Arena {
         self.claim.take().unwrap()
     }
 
+    /// `release` with the unmapping on a short-lived thread: freeing a large arena, unmapping
+    /// its views and closing the snapshot it was mapped from take 1-15 ms (closing a modified
+    /// file is slow on exFAT), which a hibernate need not wait for. The slot is reused only
+    /// once that thread is done (`wait_released`).
+    fn release_later(mut self) -> Claim {
+        let slot = self.slot();
+        let job = Release(slot, std::mem::replace(&mut self.backing, Backing::Gone));
+        RELEASING[slot].store(true, Ordering::Release);
+        // If the thread cannot start, the dropped closure drops `job`, which unmaps right here.
+        let _ = outside(|| std::thread::Builder::new().name("arena-release".into()).spawn(move || drop(job)));
+        self.claim.take().unwrap()
+    }
+
     fn unmap(&mut self) {
-        let base = slot_base(self.slot()) as *mut c_void;
-        // Safety: nothing outside the arena may point into it (module rules).
-        unsafe {
-            match std::mem::replace(&mut self.backing, Backing::Gone) {
-                Backing::Gone => {}
-                Backing::Fresh => {
-                    VirtualFree(base, 0, MEM_RELEASE);
-                }
-                Backing::View { mapping, views, allocs, .. } => {
-                    let _ = base;
-                    for v in views {
-                        UnmapViewOfFile(v as *const c_void);
-                    }
-                    for a in allocs {
-                        VirtualFree(a as *mut c_void, 0, MEM_RELEASE);
-                    }
-                    CloseHandle(mapping);
-                } // the file closes here
+        unmap_backing(self.slot(), std::mem::replace(&mut self.backing, Backing::Gone));
+    }
+}
+
+/// Slots whose memory an `arena-release` thread is still freeing.
+static RELEASING: [AtomicBool; MAX_SLOTS] = [const { AtomicBool::new(false) }; MAX_SLOTS];
+
+/// Wait until `slot`'s previous mapping is gone (before mapping it again).
+fn wait_released(slot: usize) {
+    while RELEASING[slot].load(Ordering::Acquire) {
+        std::thread::yield_now();
+    }
+}
+
+/// A backing being released by another thread; unmaps when dropped.
+struct Release(usize, Backing);
+
+// Safety: the backing's handles and addresses are owned by this job alone (the arena gave
+// them up), and Win32 handles may be closed from any thread.
+unsafe impl Send for Release {}
+
+impl Drop for Release {
+    fn drop(&mut self) {
+        unmap_backing(self.0, std::mem::replace(&mut self.1, Backing::Gone));
+        RELEASING[self.0].store(false, Ordering::Release);
+    }
+}
+
+fn unmap_backing(slot: usize, backing: Backing) {
+    let base = slot_base(slot) as *mut c_void;
+    // Safety: nothing outside the arena may point into it (module rules).
+    unsafe {
+        match backing {
+            Backing::Gone => {}
+            Backing::Fresh => {
+                VirtualFree(base, 0, MEM_RELEASE);
             }
+            Backing::View { mapping, views, allocs, .. } => {
+                for v in views {
+                    UnmapViewOfFile(v as *const c_void);
+                }
+                for a in allocs {
+                    VirtualFree(a as *mut c_void, 0, MEM_RELEASE);
+                }
+                CloseHandle(mapping);
+            } // the file closes here
         }
     }
 }

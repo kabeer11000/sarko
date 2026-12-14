@@ -371,6 +371,7 @@ impl Arena {
             Backing::View { snap, .. } if snap.path.as_deref() == Some(path) => Some(snap),
             _ => None,
         };
+        let compacting = old.is_some();
         if let Some(old) = old {
             let (h, base, len) = self.prepare();
             let p = unsafe { plan(h, base, len, Some(old)) };
@@ -389,11 +390,14 @@ impl Arena {
                 if durable {
                     f.sync_data()?;
                 }
-                return Ok(Hibernated { claim: self.release() });
+                return Ok(Hibernated { claim: self.release_later() });
             }
         }
         let tmp = path.with_extension("tmp");
         let h = self.hibernate_to(File::create(&tmp)?, durable)?;
+        if compacting {
+            wait_released(h.slot()); // a mapped file cannot be replaced
+        }
         std::fs::rename(&tmp, path)?;
         Ok(h)
     }
@@ -422,7 +426,7 @@ impl Arena {
             f.sync_all()?;
         }
         drop(f);
-        Ok(Hibernated { claim: self.release() })
+        Ok(Hibernated { claim: self.release_later() })
     }
 }
 
@@ -535,6 +539,7 @@ impl Hibernated {
         if info.slot != self.claim.0 {
             return Err(io::Error::other("snapshot belongs to another slot"));
         }
+        wait_released(info.slot);
         let base = slot_base(info.slot);
         let mut views: Vec<usize> = Vec::new();
         let mut allocs: Vec<usize> = Vec::new();
