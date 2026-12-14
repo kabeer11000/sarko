@@ -105,6 +105,12 @@ Restricted sandbox unless noted; frame 1100 x 706.
 | warm revive (pre-spawned process): Revive -> live, round trip, median per run | **3.0 / 3.9 ms** | **8.4 / 7.9 ms** |
 | warm revive -> first frame (incl. CPU paint 35-95 ms), median per run | 99 / 104 ms | 53 / 68 ms |
 
+- 2026-12-15 (revive-fast): with SpiderMonkey the default engine, every revive into a new
+  process had grown to 330-500 ms: the first JS entry parsed the 80 MB linker map
+  (js_sm/statics.rs). Now cached per exe build and done at process start (tasks/js-engine.md).
+  Release build, E:, loaded machine: `--selftest --process` revive (map + wake) 449-493 ->
+  2.9-10 ms, until live 11-35 ms; `sarko_content --selftest` warm revive to live 3.9-6.7 ms
+  (was 322-411), to first frame 33-56 ms; cold revive total 92 ms (was 1089).
 - The target "revive into a new process < 20 ms end to end, excluding page work" is met only
   with a pre-spawned spare process (3-8 ms). A cold spawn costs 60-90 ms before the process
   can map anything: about 15 ms is our init (statics prewarm, font pack, renderer), the rest
