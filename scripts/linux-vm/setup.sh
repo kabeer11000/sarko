@@ -15,7 +15,7 @@ sudo apt-get update -qq
 sudo apt-get install -y -qq \
   build-essential clang lld llvm pkg-config git curl python3 binutils m4 python3-venv \
   libfontconfig1 libfontconfig1-dev fontconfig fonts-liberation fonts-dejavu-core fonts-noto-core \
-  fonts-noto-color-emoji \
+  fonts-noto-color-emoji fonts-noto-cjk mold sccache \
   xvfb libx11-6 libxcursor1 libxkbcommon0 libxkbcommon-x11-0 libxrandr2 libxi6 \
   libwayland-client0 libvulkan1 mesa-vulkan-drivers vulkan-tools \
   libasound2-dev exfatprogs gdb strace zstd rsync >/dev/null
