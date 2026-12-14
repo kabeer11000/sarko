@@ -101,6 +101,12 @@ pub fn install(hwnd: usize) {
         DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE as u32, &round as *const i32 as *const _, 4);
         // Recompute the frame now (WM_NCCALCSIZE).
         SetWindowPos(h, std::ptr::null_mut(), 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        // The client grew by the caption but the window did not resize, so no WM_SIZE came:
+        // without one minifb (and the swapchain) keep the old height and the frame is
+        // stretched vertically (measured: 1px lines went grey at 100%).
+        let mut r = windows_sys::Win32::Foundation::RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        GetClientRect(h, &mut r);
+        SendMessageW(h, WM_SIZE, SIZE_RESTORED as WPARAM, ((r.bottom as u32 & 0xffff) << 16 | (r.right as u32 & 0xffff)) as LPARAM);
     }
 }
 

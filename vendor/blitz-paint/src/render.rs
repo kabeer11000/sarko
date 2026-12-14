@@ -1452,10 +1452,12 @@ impl ElementCx<'_, '_> {
                 let child_transform = if child.position() == Position::Fixed
                     && Some(self.node.id) == self.context.root_element_id
                 {
+                    // sarko patch: rounded like the root's scroll (render_element), so fixed
+                    // boxes stay on whole device pixels and exactly cancel it.
                     let scroll = self.context.dom.as_ref().viewport_scroll();
                     parent_style_transform.pre_translate(kurbo::Vec2 {
-                        x: scroll.x * self.scale,
-                        y: scroll.y * self.scale,
+                        x: (scroll.x * self.scale).round(),
+                        y: (scroll.y * self.scale).round(),
                     })
                 } else if let Some(offset) = child.lifted_paint_offset(self.node.id) {
                     parent_style_transform.pre_translate(kurbo::Vec2 {

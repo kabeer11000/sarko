@@ -105,11 +105,24 @@ processes running meanwhile)
 - `--chrome`: 32 passed (new: sarko://settings opens; settings apply + persist in the data
   folder; Escape closes; defaults restored; Ctrl+Shift+F HUD shown, refreshed, hidden costs
   nothing).
-- bench --quick: see the report section of the merge request / handoff.
+- bench --quick (base = master bench.exe, after = this branch, alternated, same machine, other
+  agents' browsers running, so +-30% noise on CPU numbers): scroll CPU/GPU medians and idle
+  CPU (memory.runs.n1/n5/n20 cpu_*_ms_per_s) mixed signs across 3 load and 2 mem/hib pairs,
+  e.g. n1 idle live 3.42 -> 3.17 and 4.57 -> 3.24 ms/s; hibernate/revive and snapshot size
+  unchanged (snapshot +-1%). Bench runs at scale 1, where layout rounding is unchanged.
+  A first after-build regressed scroll_gpu_median (+50..200% in 5 of 5 pairs): viewport-fixed
+  boxes and the layer band viewport still used the unrounded scroll while the root was rounded,
+  so retained fixed items changed every frame. Rounding those too (blitz-paint render.rs fixed
+  children, lib.rs band_viewport) brought it back to noise.
+- Frameless + crisp: a first frameless build stretched the frame vertically (SWP_FRAMECHANGED
+  with SWP_NOSIZE sends no WM_SIZE, so minifb and the swapchain kept the captioned height; 1px
+  lines went grey even at 100%). `frame::install` now sends WM_SIZE; crisp sweep on the final
+  frameless build: grey 0 at 100/125/150/200%.
 
 ## Shared-file edits
 - `engine.rs` normalize_url: search URL from `chrome::settings::search_url` (1 line).
 - `bin/browser.rs`: settings load + apply_env before the DPI/window code; `frame::install`
   after window creation; idle from settings; startup restore/home; `enforce_live_limit` after
   auto_sleep; `has_overlay()` for the CPU repaint rule; present time for the HUD.
-- `vendor/blitz-dom` (layout rounding), `vendor/blitz-paint` (scroll rounding).
+- `vendor/blitz-dom` (layout rounding), `vendor/blitz-paint` (root, element and fixed-box scroll
+  rounding; band viewport).
