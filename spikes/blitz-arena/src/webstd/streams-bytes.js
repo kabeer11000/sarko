@@ -15,7 +15,8 @@
   function TransferArrayBuffer(buffer) {
     if (typeof SharedArrayBuffer === 'function' && buffer instanceof SharedArrayBuffer) throw new TypeError('Cannot transfer a SharedArrayBuffer');
     if (IsDetachedBuffer(buffer)) throw new TypeError('Cannot transfer a detached ArrayBuffer');
-    return buffer.transfer();
+    // Non-detachable buffers (WebAssembly.Memory) make transfer() throw; the spec wants a TypeError.
+    try { return buffer.transfer(); } catch (e) { throw new TypeError('Cannot transfer this ArrayBuffer'); }
   }
   const CanTransferArrayBuffer = (buffer) => !IsDetachedBuffer(buffer) && !(typeof SharedArrayBuffer === 'function' && buffer instanceof SharedArrayBuffer);
   const CloneArrayBuffer = (buffer, byteOffset, byteLength) => buffer.slice(byteOffset, byteOffset + byteLength);

@@ -5,7 +5,7 @@
   'use strict';
   const g = globalThis;
   const I = g.__sarko_streams;
-  const { newPromise, resolvePromise, rejectPromise, isPending, resolvedWith, rejectedWith, then, upon, markHandled, waitForAll, noop,
+  const { newPromise, resolvePromise, rejectPromise, isPending, resolvedWith, rejectedWith, then, upon, markHandled, microtask, waitForAll,
     isObject, member, callback, invokeP, attach, brand, promiseOp, expose, illegal, DOMEx, apply,
     DequeueValue, EnqueueValueWithSize, PeekQueueValue, ResetQueue, toStrategy, ExtractHighWaterMark, ExtractSizeAlgorithm,
     ReadableStreamCancel, AcquireReadableStreamDefaultReader, ReadableStreamDefaultReaderRead, ReadableStreamDefaultReaderRelease } = I;
@@ -462,8 +462,15 @@
       return then(writer.readyPromise, () => {
         const read = newPromise();
         ReadableStreamDefaultReaderRead(reader, {
+          // The write runs in a microtask, so enqueue() never runs the sink's write algorithm
+          // synchronously (piping/general-addition); currentWrite covers the queued write.
           chunk: (chunk) => {
-            currentWrite = then(WritableStreamDefaultWriterWrite(writer, chunk), undefined, noop);
+            const write = newPromise();
+            currentWrite = write;
+            microtask(() => {
+              if (writer.stream === undefined) { resolvePromise(write, undefined); return; }
+              upon(WritableStreamDefaultWriterWrite(writer, chunk), () => resolvePromise(write, undefined), () => resolvePromise(write, undefined));
+            });
             resolvePromise(read, false);
           },
           close: () => resolvePromise(read, true),
