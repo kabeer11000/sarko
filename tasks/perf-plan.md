@@ -2,8 +2,9 @@
 
 Goal: every painted frame well under one refresh interval at 144 Hz (< 6.9 ms on the main
 thread), video and scrolling without hitches, no per-frame full-size copies, idle CPU ~0.
-Status: analysis done 2026-12-14, nothing implemented yet. Related: render-perf.md,
-gpu-render.md, render-memory.md, media.md.
+Status: P1 items 1-3 and the P0 bench columns done on branch `worktree-perf-plan` (2026-12-14,
+see "Progress" at the end); B1, B2, B3 fixed; a new bug found and fixed (B15). Related:
+render-perf.md, gpu-render.md, render-memory.md, media.md.
 
 ## Baseline (measured 2026-12-14)
 
@@ -172,3 +173,35 @@ Bugs found while analysing. "Confirmed" means seen in code and measured or repro
 engines, `--media`, `--anim`, `--interaction`, `bench --only render --quick` before and after
 (budgets in CLAUDE.md), and a cross-process revive for anything that touches images, media or
 layers.
+
+## Progress (branch worktree-perf-plan)
+
+| commit | what | measured |
+|---|---|---|
+| 26ac5d3 | B1: vello frames submitted without waiting (render_guard.rs: GPU-side overflow guard, async counter readback, repaint on overflow). B2: filter regions on dynamic sizes. B15 fixed. render.rs split (render_mirror.rs). | GPU raster ms before -> after: wikipedia 3.31 -> 2.50, hn 2.13 -> 1.39, article 2.54 -> 1.87, cards 2.36 -> 1.38, glass 4.28 -> 2.02, panes-header 2.27 -> 0.90, panes 9.58 -> 5.33 |
+| 420ffaf | A5: every filter op on the GPU (blur, drop-shadow, colour matrices) with the CPU's kernels; pooled textures, one uniform buffer per frame. Filter-cache hash without Debug formatting, foldhash. | `gpu_matches_cpu`: max 1/255 difference. panes-header effects 3.2 -> 1.95 ms (hash 2.6 -> 1.3 ms) |
+| b3cc838 | P0: bench columns wheel / hover / js / gpu (timestamp queries through the guard's ring). | gpu ms: hn 3.3, article 4.4, glass 9.1, panes 23.9 |
+
+Checks on the final build: `--selftest` revive identical (example.com, Wikipedia; HN differs
+by design), `--anim` 29/29, `--media` 14/14 + child 5/5, PROBE_GPU readback of panes correct,
+`SARKO_VELLO_SIZES=tiny` (forced overflow) matches the normal render outside live video.
+
+B15 (new): on the GPU a paint adds to the frame's scene until `present()`. The probe's load
+loop painted for 25 s without presenting: 366k paths, a 400 MB scene buffer, wgpu abort
+(`PROBE_GPU=1 --probe panes.kabeers.network` crashed on master too). Fixed: the probe presents
+like the browser, and the renderer drops a region painted twice before a present.
+
+Also found: SVG background images ignore `background-repeat` (one copy at the origin,
+blitz-paint `draw_svg_image_layer`); pre-existing `tests/web` integration test does not compile
+(`App` gained `shell`).
+
+### What the new columns say (next steps, in order)
+1. Panes is now GPU-bound (24 ms): five backdrop layers each re-render the page beneath them
+   (vello, about 1 ms CPU + GPU each) and run box blurs as direct sums (O(d) taps per pixel).
+   Fix in the compositor (P3): a backdrop blurs the pixels already rendered for the layers
+   below, once, shared by sibling backdrops with the same input. Short of P3: running-sum or
+   two-level box passes (O(1) per pixel), rgba16float intermediates.
+2. js 5.9 ms per frame on panes (timers / animation frames): profile which callbacks.
+3. wheel 1-2 ms (scroll event dispatch) on wikipedia / cards: profile.
+4. P2 render thread: with CPU and GPU now overlapping, moving present/vsync off the main thread
+   is the next frame-time win; needs browser.rs / engine.rs (lead-owned files).
