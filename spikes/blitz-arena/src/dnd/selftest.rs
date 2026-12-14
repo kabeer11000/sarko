@@ -9,6 +9,8 @@ use crate::input::Mods;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 
+static OUT_SEEN: std::sync::Mutex<Option<super::Out>> = std::sync::Mutex::new(None);
+
 fn page_url() -> String {
     let path = crate::tests_dir().join("dnd.html");
     format!("file:///{}", path.display().to_string().replace('\\', "/"))
@@ -201,6 +203,33 @@ pub fn run(app: &mut App, child: bool) -> bool {
     c.check("drop into a same-origin iframe", fd == "drop:B:true:true" || fd.starts_with("drop:") && fd.ends_with(":true:true"), &fd);
     let order = eval(app, "order()");
     c.check("iframe drop leaves the list alone", order == "BCAD", &order);
+
+    // 4c. A drag leaving the window continues as an OS drag (a fake one here; the real
+    // DoDragDrop needs a person at the mouse). The link offers its URL; the target links it.
+    fn fake_out(o: &super::Out) -> u8 {
+        *OUT_SEEN.lock().unwrap() = Some(o.clone());
+        3
+    }
+    super::set_drag_out_hook(Some(fake_out));
+    eval(app, "__ev.length = 0");
+    let l = at(app, "lnk", 0.0, 0.0);
+    app.pointer_move(l.0, l.1, none);
+    app.pointer_down(l.0, l.1, 0, none);
+    app.pointer_move(l.0 + 10.0, l.1, none);
+    app.pointer_leave();
+    app.pointer_up(-1.0, -1.0, 0, none);
+    super::set_drag_out_hook(None);
+    let ev = eval(app, "__ev.join(' ')");
+    c.check("drag out of the window: dragend with the OS operation", ev.ends_with("dragend:lnk:link"), &ev);
+    let seen = OUT_SEEN.lock().unwrap().clone().unwrap_or_default();
+    let url = Some("https://example.invalid/x".to_string());
+    c.check("drag out offers text, URL and all effects", seen.text == url && seen.url == url && seen.allowed == 7, format!("{seen:?}"));
+    #[cfg(windows)]
+    {
+        let o = super::Out { text: Some("two\nlines".into()), url: url.clone(), allowed: 1 };
+        let back = super::os::ole_init().then(|| super::os::data_object(&o)).flatten().and_then(|d| super::os::text_of(&d));
+        c.check("OLE data object carries CF_UNICODETEXT", back.as_deref() == Some("two\nlines"), format!("{back:?}"));
+    }
 
     // 5. Text moved between inputs.
     eval(app, "__ev.length = 0");

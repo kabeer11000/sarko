@@ -68,8 +68,16 @@ page's drag state is in its JS heap (arena). Drag images are CPU pixels outside 
   on a press of the main button and during drags; one RefCell check per pointer move).
 
 ## Not done / next
-- Drag from the page to other applications (OLE IDropSource + DoDragDrop; needs a data
-  object with CF_UNICODETEXT / CF_HDROP / CFSTR_INETURL). Linux: XDND / wl_data_device.
+- Drag from the page to other applications: done (dnd2). When the pointer leaves the window
+  (not into the chrome) the page fires dragleave and hands its data over (op 803); a shell data
+  object (SHCreateDataObject) gets CF_UNICODETEXT and UniformResourceLocatorW, DoDragDrop runs
+  modally with an IDropSource (button up drops, Escape cancels), and dragend reports the
+  target's operation (a move out of a text control deletes the text). The selftest covers it
+  with a fake OS drag (`set_drag_out_hook`) plus a data-object round trip; the real
+  DoDragDrop needs a person at the mouse and is untested by automation. Not done: files
+  (CF_HDROP for dragged images), a drag image for the OS drag (IDragSourceHelper), dropping
+  back into this window during the modal loop (our target only queues). Linux: XDND /
+  wl_data_device.
 - Process mode (SARKO_PROCESS=1): page drags work in the content process (same App code);
   OS drops need a broker -> content message (OsEvent over ipc).
 - Drops into iframes: done for same-origin frames (dnd2: hit testing descends through

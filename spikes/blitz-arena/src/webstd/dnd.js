@@ -346,6 +346,9 @@
       else if (isTextControl(t) && hasText()) insert(t);
       else drag.op = 'none';
     }
+    return dragEnd();
+  }
+  function dragEnd() {
     if (drag.source) {
       fire('dragend', drag.source);
       if (drag.op === 'move' && drag.fromInput && N(802)) inputEvent(drag.source, 'deleteByDrag', null);
@@ -353,6 +356,19 @@
     const op = drag.op;
     drag = null;
     return OPS.indexOf(op);
+  }
+
+  // The pointer left the window: leave the current target and offer the data to other
+  // applications (op 803; DROPEFFECT bits: 1 copy, 2 move, 4 link).
+  const bits = { none: 0, copy: 1, move: 2, link: 4, copyMove: 3, copyLink: 5, linkMove: 6, all: 7, uninitialized: 7 };
+  function leaveWindow() {
+    if (!drag.source) return 0;
+    if (drag.target) fire('dragleave', drag.target, null);
+    drag.target = null; drag.imm = undefined; drag.op = 'none';
+    const str = (t) => { const r = drag.store.items.find((x) => x.kind === 'string' && x.type === t); return r ? r.data : ''; };
+    const url = str('text/uri-list').split(/\r\n|\n|\r/).find((l) => l !== '' && l[0] !== '#') || '';
+    N(803, str('text/plain'), url, bits[drag.store.allowed] || 0);
+    return 1;
   }
 
   // Drop's default action on a text control: beforeinput, the text at the drop point, input.
@@ -393,6 +409,8 @@
       return finish(true);
     }
     if (code === 4) return finish(false);
+    if (code === 6) return leaveWindow();
+    if (code === 7) { drag.op = OPS[d.op] || 'none'; return dragEnd(); }
     return -1;
   };
 
