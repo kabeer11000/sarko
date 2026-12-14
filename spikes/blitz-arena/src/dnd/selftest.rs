@@ -194,6 +194,14 @@ pub fn run(app: &mut App, child: bool) -> bool {
     c.check("link drag carries its URL", ev == "dragstart:lnk:https://example.invalid/x:https://example.invalid/x dragend:lnk:none", &ev);
     c.check("link drag does not navigate", app.take_navigation().is_none(), "");
 
+    // 4b. A drop inside a same-origin iframe: its realm's DragEvent, frame coordinates.
+    let (a, f) = (at(app, "A", 0.0, 0.0), at(app, "fr", 0.0, 0.0));
+    drag(app, a, &[(a.0, a.1 + 10.0), f]);
+    let fd = eval(app, "window.__frameDrop");
+    c.check("drop into a same-origin iframe", fd == "drop:B:true:true" || fd.starts_with("drop:") && fd.ends_with(":true:true"), &fd);
+    let order = eval(app, "order()");
+    c.check("iframe drop leaves the list alone", order == "BCAD", &order);
+
     // 5. Text moved between inputs.
     eval(app, "__ev.length = 0");
     let s = at(app, "src", 60.0, 0.0);

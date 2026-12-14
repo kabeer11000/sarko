@@ -72,7 +72,9 @@ page's drag state is in its JS heap (arena). Drag images are CPU pixels outside 
   object with CF_UNICODETEXT / CF_HDROP / CFSTR_INETURL). Linux: XDND / wl_data_device.
 - Process mode (SARKO_PROCESS=1): page drags work in the content process (same App code);
   OS drops need a broker -> content message (OsEvent over ipc).
-- Drops into iframes (hit testing stops at the frame element), contenteditable targets,
+- Drops into iframes: done for same-origin frames (dnd2: hit testing descends through
+  contentDocument, events built in the frame's realm with frame coordinates); text inserts into
+  frame text controls and cross-origin frames are not done. Contenteditable targets,
   `drag` events every 350 ms without movement, selection drag image (text rendering),
   the 76 testdriver tests (wpt-infra stream: testdriver Actions -> App pointer methods).
 - minifb has no copy / no-drop cursors (shown as the arrow).

@@ -215,7 +215,28 @@
   // ------------------------------------------------------------------ processing model
   const OPS = ['none', 'copy', 'move', 'link'];
   const textTypes = ['text', 'search', 'url', 'tel', 'email', 'password'];
+  // Hit testing descends into same-origin iframes: (realm window, frame offset) per element.
+  const frameOf = new WeakMap();
+  const docOf = (el) => (frameOf.has(el) ? frameOf.get(el).win.document : document);
+  function deepFromPoint(x, y) {
+    let el = fromPoint(x, y), fr = null;
+    for (let depth = 0; el && el.localName === 'iframe' && depth < 8; depth++) {
+      let win = null;
+      try { win = el.contentDocument && el.contentWindow; } catch (e) { win = null; }
+      if (!win) break;
+      const r = el.getBoundingClientRect();
+      const ox = (fr ? fr.x : 0) + r.left + (el.clientLeft || 0), oy = (fr ? fr.y : 0) + r.top + (el.clientTop || 0);
+      const inner = win.document.elementFromPoint(x - ox, y - oy);
+      if (!inner) break;
+      fr = { win, x: ox, y: oy };
+      el = inner;
+    }
+    if (el && fr) frameOf.set(el, fr);
+    return el;
+  }
   const isTextControl = (el) => {
+    // ponytail: text drops into iframes are not inserted (ops 801/802 act on this document).
+    if (frameOf.has(el)) return false;
     if (!el || el.nodeType !== 1 || hasAttr.call(el, 'disabled') || hasAttr.call(el, 'readonly')) return false;
     if (el.localName === 'textarea') return true;
     return el.localName === 'input' && textTypes.includes(lower(getAttr.call(el, 'type') || 'text'));
@@ -252,11 +273,16 @@
     const dt = forStore(store), s = st(dt);
     s.dropEffect = type === 'dragstart' || type === 'drag' || type === 'dragleave' ? 'none' : type === 'drop' || type === 'dragend' ? drag.op : initialEffect();
     const m = drag.mods;
-    const ev = new DragEvent(type, {
-      bubbles: true, cancelable: type !== 'dragleave' && type !== 'dragend', composed: true, view: window, detail: 0,
-      screenX: drag.x, screenY: drag.y, clientX: drag.x, clientY: drag.y, button: 0, buttons: drag.source ? 1 : 0,
-      ctrlKey: m.ctrl, shiftKey: m.shift, altKey: m.alt, metaKey: false, relatedTarget: related || null, dataTransfer: dt,
+    // A target inside a same-origin iframe gets its realm's DragEvent and frame-relative
+    // coordinates (the frame's own DragEvent does not know this realm's DataTransfer).
+    const fr = frameOf.get(target) || { win: window, x: 0, y: 0 };
+    const E = fr.win === window ? DragEvent : fr.win.DragEvent || DragEvent;
+    const ev = new E(type, {
+      bubbles: true, cancelable: type !== 'dragleave' && type !== 'dragend', composed: true, view: fr.win, detail: 0,
+      screenX: drag.x, screenY: drag.y, clientX: drag.x - fr.x, clientY: drag.y - fr.y, button: 0, buttons: drag.source ? 1 : 0,
+      ctrlKey: m.ctrl, shiftKey: m.shift, altKey: m.alt, metaKey: false, relatedTarget: related || null,
     });
+    ev.dataTransfer = dt;
     ev.isTrusted = true;
     let ok = true;
     try { ok = target.dispatchEvent(ev); } catch (e) { console.error(String(e)); }
@@ -295,13 +321,13 @@
   function move(d) {
     drag.x = d.x; drag.y = d.y; drag.mods = d;
     if (drag.source && fire('drag', drag.source)[0]) { drag.op = 'none'; return; }
-    const imm = d.y < 0 ? null : fromPoint(d.x, d.y);
+    const imm = d.y < 0 ? null : deepFromPoint(d.x, d.y);
     if (imm !== drag.imm) {
       drag.imm = imm;
       const prev = drag.target;
       if (!imm) drag.target = null;
       else if (fire('dragenter', imm, prev)[0] || (isTextControl(imm) && hasText())) drag.target = imm;
-      else if (imm !== document.body) { const b = document.body || document; fire('dragenter', b, prev); drag.target = b; }
+      else if (imm !== docOf(imm).body) { const b = docOf(imm).body || docOf(imm); if (frameOf.has(imm)) frameOf.set(b, frameOf.get(imm)); fire('dragenter', b, prev); drag.target = b; }
       if (prev && prev !== drag.target && prev.isConnected) fire('dragleave', prev, drag.target);
     }
     if (!drag.target) { drag.op = 'none'; return; }
