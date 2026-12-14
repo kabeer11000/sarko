@@ -245,6 +245,8 @@
     return c;
   };
   const HTML_NS = 'http://www.w3.org/1999/xhtml';
+  function DOMStringMap() { throw new TypeError('Illegal constructor'); }
+  const datasets = new WeakMap();
   // DOM "get/set/remove an attribute by name": lowercased only for HTML elements (SVG keeps
   // viewBox). Shared with platform.js (custom element and MutationObserver attribute hooks).
   class ClassList {
@@ -293,12 +295,28 @@
     get className() { return this.getAttribute('class') || ''; }
     set className(v) { this.setAttribute('class', v); }
     get classList() { return new ClassList(this); }
+    // https://html.spec.whatwg.org/multipage/dom.html#dom-dataset: the same DOMStringMap each
+    // time, its names the camel-cased data-* attributes (get, set, delete, in, Object.keys).
     get dataset() {
+      let d = datasets.get(this);
+      if (d) return d;
       const el = this;
-      return new Proxy({}, {
-        get: (_, p) => typeof p === 'string' ? el.getAttribute('data-' + kebab(p)) ?? undefined : undefined,
-        set: (_, p, v) => { el.setAttribute('data-' + kebab(String(p)), v); return true; },
+      const attr = (p) => 'data-' + kebab(p);
+      d = new Proxy(Object.create(DOMStringMap.prototype), {
+        get: (t, p) => (typeof p === 'string' && el.hasAttribute(attr(p)) ? el.getAttribute(attr(p)) : Reflect.get(t, p)),
+        set: (t, p, v) => {
+          if (typeof p !== 'string') return Reflect.set(t, p, v);
+          if (/-[a-z]/.test(p)) throw new DOMException("'" + p + "' is not a valid property name", 'SyntaxError');
+          el.setAttribute(attr(p), String(v));
+          return true;
+        },
+        has: (t, p) => (typeof p === 'string' && el.hasAttribute(attr(p))) || p in t,
+        deleteProperty: (t, p) => { if (typeof p === 'string') el.removeAttribute(attr(p)); return true; },
+        ownKeys: () => el.getAttributeNames().filter((n) => n.startsWith('data-')).map((n) => n.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())),
+        getOwnPropertyDescriptor: (t, p) => (typeof p === 'string' && el.hasAttribute(attr(p)) ? { value: el.getAttribute(attr(p)), writable: true, enumerable: true, configurable: true } : undefined),
       });
+      datasets.set(this, d);
+      return d;
     }
     get children() { return N(OP.children, this.__id).map(wrap); }
     get childElementCount() { return N(OP.children, this.__id).length; }
@@ -477,7 +495,7 @@
   };
   document.writeln = (...parts) => document.write(parts.join('') + String.fromCharCode(10));
   Object.assign(window, {
-    window, self: window, parent: window, top: window, frames: window, document, location, Event, CustomEvent, Node, Element, HTMLElement: Element, Text,
+    window, self: window, parent: window, top: window, frames: window, document, location, Event, CustomEvent, Node, Element, HTMLElement: Element, Text, DOMStringMap,
     setTimeout: (fn, ms, ...a) => schedule(fn, ms, a, false),
     setInterval: (fn, ms, ...a) => schedule(fn, ms, a, true),
     clearTimeout: clear, clearInterval: clear,

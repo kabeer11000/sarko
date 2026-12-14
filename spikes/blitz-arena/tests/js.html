@@ -28,6 +28,9 @@ body { font-family: sans-serif; margin: 20px }
   check('querySelectorAll', document.querySelectorAll('#grid div').length === 6);
   grid.firstElementChild.classList.add('first');
   check('classList', grid.querySelector('.first') !== null);
+  const ds = document.createElement('div'); ds.dataset.fooBar = '1'; ds.setAttribute('data-x', '2');
+  let dsBad = false; try { ds.dataset['a-b'] = 1; } catch (e) { dsBad = e.name === 'SyntaxError'; }
+  check('dataset is a live DOMStringMap', ds.dataset === ds.dataset && ds.dataset instanceof DOMStringMap && ds.getAttribute('data-foo-bar') === '1' && Object.keys(ds.dataset).join() === 'fooBar,x' && 'x' in ds.dataset && (delete ds.dataset.x, !ds.hasAttribute('data-x')) && dsBad);
   check('<noscript> content is text while scripting', document.getElementById('nojs') === null && /nojs/.test(document.querySelector('noscript').textContent));
   // classList works on the attribute even when a page shadows className (Polymer: its
   // className observer calls classList.add; going through className recursed forever).
