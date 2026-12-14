@@ -143,6 +143,18 @@ body { font-family: sans-serif; margin: 20px }
     later('inserted <script src> runs, fires load (chunk loading)', new Promise((r) => { const s = document.createElement('script'); s.src = 'js-chunk.js'; s.async = true; s.onload = () => r(window.__chunk === 1); s.onerror = () => r(false); document.head.appendChild(s); })),
     later('inserted <link rel=stylesheet> fires load (CSS chunk loading)', new Promise((r) => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'js-chunk.js'; l.onload = () => r(true); l.onerror = () => r(true); document.head.appendChild(l); })),
     later('AVIF image via the native decoder (load event, natural size)', new Promise((r) => { const i = new Image(); i.onload = () => r(i.naturalWidth === 64 && i.naturalHeight === 48 && i.complete); i.onerror = () => r(false); i.src = 'media/sample.avif'; })),
+    // Fetch reads a Request's internal state, not its (redefinable) properties: YouTube's
+    // fetch-integrity probe disguises a data: Request as a POST to its API this way.
+    later('fetch(Request) uses internal slots; Request body, clone, accessors', (() => {
+      const r = new Request('data:application/json;base64,' + btoa('{"ok":1}'));
+      Object.defineProperty(r, 'url', { get() { return 'https://invalid.example/'; } });
+      Object.defineProperty(r, 'method', { get() { return 'POST'; } });
+      const p = new Request('/x', { method: 'post', body: 'abc', headers: { 'x-a': '1' } });
+      const c = p.clone();
+      let threw = false; try { new Request('/y', { body: 'z' }); } catch (e) { threw = e instanceof TypeError; }
+      const shape = !Object.getOwnPropertyNames(p).includes('url') && p.method === 'POST' && p.url.endsWith('/x') && c.headers.get('x-a') === '1' && threw && p.body !== null && new Request('/z').body === null;
+      return fetch(r).then((res) => res.json()).then((j) => c.text().then((t) => shape && j.ok === 1 && t === 'abc' && !p.bodyUsed && c.bodyUsed));
+    })()),
     later('fetch arrayBuffer (binary body, Response.body reader)', (() => { const bin = 'data:application/octet-stream;base64,AP+AAX/+'; return fetch(bin).then((r) => r.arrayBuffer()).then((ab) => { const u = new Uint8Array(ab); return fetch(bin).then((r) => r.body.getReader().read()).then((c) => u.length === 6 && u[0] === 0 && u[1] === 255 && u[2] === 128 && u[5] === 254 && c.value[1] === 255); }); })()),
   ];
   Promise.all(all).then(() => { document.getElementById('title').textContent = 'JS DONE ' + pass + '/' + (pass + fail); });

@@ -141,33 +141,67 @@
     else p.reject(new TypeError('Failed to fetch: ' + (err || 'no response')));
   };
 
+  // Fetch spec: fetch(input) reads the Request's internal state (`reqSlots`), never its public
+  // properties; pages probe this by redefining url/method/body on an instance (YouTube's
+  // fetch-integrity check posts a data: Request disguised as a player request).
   globalThis.fetch = function (input, init) {
-    const url = typeof input === 'string' ? input : input && input.url ? input.url : String(input);
-    const method = (init && init.method) || (input && input.method) || 'GET';
-    const body = init && init.body !== undefined ? init.body : input && (input._body !== undefined ? input._body : input._bodyInit !== undefined ? input._bodyInit : input._bodyText);
-    if (init && init.signal && init.signal.aborted) return Promise.reject(init.signal.reason || new Error('AbortError'));
-    return startFetch(url, method, body, (init && init.headers) || (input && input.headers)).then(
-      (r) => new Response(r.src, { status: r.status, headers: { 'content-type': r.ct }, url: r.url })
+    let r;
+    try { r = new Request(input, init); } catch (e) { return Promise.reject(e); }
+    const q = reqSlots.get(r);
+    if (q.signal && q.signal.aborted) return Promise.reject(q.signal.reason || new DOMException('The operation was aborted.', 'AbortError'));
+    return startFetch(q.url, q.method, q.body, q.headers).then(
+      (res) => new Response(res.src, { status: res.status, headers: { 'content-type': res.ct }, url: res.url })
     );
   };
   globalThis.Headers = Headers;
   // For TextDecoder below (a later IIFE without the native handle).
   Object.defineProperty(globalThis, '__sarko_utf8', { value: utf8 });
   globalThis.Response = Response;
+  const reqSlots = new WeakMap();
+  const slot = (r) => { const q = reqSlots.get(r); if (!q) throw new TypeError('Illegal invocation'); return q; };
   globalThis.Request = class Request {
     constructor(input, init) {
-      const src = input instanceof Request ? input : null;
-      this.url = src ? src.url : String(input);
-      this.method = (init && init.method) || (src && src.method) || 'GET';
-      this.headers = new Headers((init && init.headers) || (src && src.headers));
-      this._body = init && init.body !== undefined ? init.body : src ? src._body : undefined;
-      this.signal = (init && init.signal) || (src && src.signal) || null;
-      this.credentials = (init && init.credentials) || 'same-origin';
-      this.mode = (init && init.mode) || 'cors';
+      if (new.target === undefined) throw new TypeError("Constructor Request requires 'new'");
+      init = init == null ? {} : init;
+      const src = input instanceof Request ? slot(input) : null;
+      const base = (globalThis.document && document.baseURI) || (globalThis.location && location.href);
+      const url = src ? src.url : String(new URL(String(input), base && base !== 'about:blank' ? base : undefined));
+      const method = init.method !== undefined ? String(init.method).toUpperCase() : src ? src.method : 'GET';
+      const body = init.body !== undefined ? init.body : src ? src.body : null;
+      if (body != null && (method === 'GET' || method === 'HEAD')) throw new TypeError('Request with GET/HEAD method cannot have body.');
+      reqSlots.set(this, {
+        url, method, body,
+        headers: new Headers(init.headers !== undefined ? init.headers : src ? src.headers : undefined),
+        signal: init.signal !== undefined ? init.signal : src ? src.signal : null,
+        credentials: init.credentials || (src ? src.credentials : 'same-origin'),
+        mode: init.mode || (src ? src.mode : 'cors'),
+        cache: init.cache || (src ? src.cache : 'default'),
+        redirect: init.redirect || (src ? src.redirect : 'follow'),
+        referrer: init.referrer !== undefined ? String(init.referrer) : src ? src.referrer : 'about:client',
+        referrerPolicy: init.referrerPolicy || (src ? src.referrerPolicy : ''),
+        integrity: init.integrity || (src ? src.integrity : ''),
+        keepalive: init.keepalive !== undefined ? !!init.keepalive : src ? src.keepalive : false,
+        used: false, stream: null,
+      });
     }
-    clone() { return new Request(this); }
-    text() { return Promise.resolve(bodyText(this._body)); }
+    get body() {
+      const q = slot(this);
+      if (q.body == null) return null;
+      if (!q.stream) { const b = new BodySource(); b.push(toBytes(q.body)); b.end(); q.stream = b.stream(); }
+      return q.stream;
+    }
+    bytes() { const q = slot(this); if (q.used) return Promise.reject(new TypeError('Body has already been consumed.')); q.used = true; return Promise.resolve(toBytes(q.body).slice()); }
+    arrayBuffer() { return this.bytes().then((u) => u.buffer); }
+    text() { return this.bytes().then(utf8); }
+    json() { return this.text().then(JSON.parse); }
+    blob() { const t = this.headers.get('content-type') || ''; return this.bytes().then((u) => new Blob([u], { type: t })); }
+    clone() { if (slot(this).used) throw new TypeError('Body has already been consumed.'); return new Request(this); }
   };
+  for (const k of ['url', 'method', 'headers', 'signal', 'credentials', 'mode', 'cache', 'redirect', 'referrer', 'referrerPolicy', 'integrity', 'keepalive']) {
+    Object.defineProperty(globalThis.Request.prototype, k, { get() { return slot(this)[k]; }, configurable: true, enumerable: true });
+  }
+  Object.defineProperty(globalThis.Request.prototype, 'bodyUsed', { get() { return slot(this).used; }, configurable: true, enumerable: true });
+  Object.defineProperty(globalThis.Request.prototype, 'destination', { get() { slot(this); return ''; }, configurable: true, enumerable: true });
   const Request = globalThis.Request;
 
   class XMLHttpRequest {
