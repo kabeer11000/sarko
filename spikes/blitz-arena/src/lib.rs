@@ -30,6 +30,8 @@ pub fn tests_dir() -> std::path::PathBuf {
 pub mod arena;
 pub mod anim;
 pub mod api;
+pub mod bfcache;
+pub mod cache_selftest;
 pub mod bindings;
 pub mod chrome;
 pub mod common;

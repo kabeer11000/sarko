@@ -21,7 +21,7 @@ mod cache;
 #[path = "net/cookies.rs"]
 mod cookies;
 
-pub use cache::{cache_dir, set_cache_dir};
+pub use cache::{cache_dir, set_cache_dir, set_tab_mode as set_tab_cache_mode, stats as cache_stats, Mode as CacheMode, Stats as CacheStats};
 pub use cookies::{cookie_header_for, cookies, load_cookies, remove_cookies, save_cookies, set_cookie, store_set_cookies, Cookie, SameSite};
 
 pub struct Response {
@@ -365,6 +365,7 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
     // when a 401 names a realm we hold credentials for.
     let mut auth_tried = false;
     let mut base: Vec<(String, String)> = headers.to_vec();
+    let mode = cache::take_mode(&mut base);
     loop {
         let mut hdrs = base.clone();
         if let Some(a) = auth::preemptive(&url) {
@@ -372,18 +373,20 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
         }
         let parsed = url::Url::parse(&url).map_err(|e| format!("bad URL {url}: {e}"))?;
         let req = Request { url: &parsed, method: &method, kind, initiator: initiator.as_ref(), headers: &hdrs };
-        // Sub-resource GETs go through the HTTP cache (documents always hit the network).
-        let mut cached = req.cacheable().then(|| cache::lookup(&url)).flatten();
-        if let Some(e) = cached.take_if(|e| e.fresh()) {
-            return Ok(e.response());
-        }
-        let mut resp = send(&req, body.clone(), cached.as_ref())?;
+        // GETs go through the HTTP cache (cache.rs), selected by the header list as sent.
+        let sent = req.cacheable().then(|| req.header_list(None));
+        let cached = match sent.as_ref().map(|l| cache::before(&url, l, mode, headers, kind)) {
+            Some(cache::Before::Hit(r)) => return Ok(r),
+            Some(cache::Before::Fail(e)) => return Err(e),
+            Some(cache::Before::Validate(e)) => Some(e),
+            _ => None,
+        };
+        let mut resp = send(&req, body.clone(), cached.as_deref())?;
         let status = resp.status().as_u16();
         let set: Vec<String> = resp.headers().get_all("set-cookie").iter().filter_map(|v| v.to_str().ok().map(String::from)).collect();
         cookies::store(&parsed, &set, req.cookie_context());
-        if let (304, Some(e)) = (status, cached) {
-            cache::refresh(&e, resp.headers());
-            return Ok(e.response());
+        if let (304, Some(e), Some(sent)) = (status, &cached, &sent) {
+            return Ok(cache::revalidated(e, resp.headers(), sent));
         }
         if status == 401 {
             let challenge = resp.headers().get("www-authenticate").and_then(|v| v.to_str().ok()).map(String::from);
@@ -447,8 +450,10 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
                 s(&url, status, &content_type, &resp_headers, &chunk[..n]);
             }
         }
-        if status == 200 && req.cacheable() && !req.has("cache-control", "no-store") {
-            cache::store(&url, resp.headers(), &content_type, &bytes);
+        match &sent {
+            Some(sent) if status == 200 => cache::after(&url, sent, mode, resp.headers(), &content_type, &resp_headers, &bytes),
+            None if !matches!(method.as_str(), "GET" | "HEAD") && status < 400 => cache::invalidate(&url),
+            _ => {}
         }
         return Ok(Response { url, status, content_type, body: bytes, headers: resp_headers });
     }
@@ -478,12 +483,10 @@ impl Request<'_> {
         matches!(self.kind, "document" | "download")
     }
 
-    fn has(&self, name: &str, needle: &str) -> bool {
-        self.headers.iter().any(|(k, v)| k.eq_ignore_ascii_case(name) && v.to_ascii_lowercase().contains(needle))
-    }
-
+    /// Through the HTTP cache: GETs except downloads, credentials and ranges (the cache mode
+    /// and Cache-Control / Pragma request headers are cache.rs's business).
     fn cacheable(&self) -> bool {
-        self.method == "GET" && !self.navigation() && !self.headers.iter().any(|(k, _)| ["authorization", "cache-control", "pragma", "range"].iter().any(|n| k.eq_ignore_ascii_case(n)))
+        self.method == "GET" && self.kind != "download" && !self.headers.iter().any(|(k, _)| ["authorization", "range"].iter().any(|n| k.eq_ignore_ascii_case(n)))
     }
 
     fn same_origin(&self) -> bool {
@@ -589,6 +592,7 @@ fn send(req: &Request, body: Option<Vec<u8>>, validators: Option<&cache::Entry>)
         let value = reqwest::header::HeaderValue::from_str(&v).map_err(|e| format!("header {k}: {e}"))?;
         map.insert(name, value);
     }
+    cache::NETWORK.fetch_add(1, std::sync::atomic::Ordering::Relaxed); // bench counters
     let mut rb = client()?.request(method, req.url.as_str()).headers(map);
     if let Some(b) = body {
         rb = rb.body(b);
@@ -799,7 +803,12 @@ impl Fetcher {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn spawn(&self, tab: u64, req: u32, url: String, method: String, body: Option<Vec<u8>>, headers: Vec<(String, String)>, kind: &'static str, stream: bool) {
+    fn spawn(&self, tab: u64, req: u32, url: String, method: String, body: Option<Vec<u8>>, mut headers: Vec<(String, String)>, kind: &'static str, stream: bool) {
+        // A hard reload's sub-resources bypass the cache too (cache.rs `set_tab_mode`); page
+        // fetch()/XHR ("xhr") use their own cache mode.
+        if let Some(m) = cache::tab_mode(tab).filter(|_| kind != "xhr" && !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case(cache::MODE_HEADER))) {
+            headers.push(m.header());
+        }
         let (tx, parts) = (self.tx.clone(), self.parts_tx.clone());
         let ic = self.interceptor.clone();
         // ponytail: one thread per request (they share the client's connection pool); a

@@ -64,6 +64,10 @@ fn selftest_run(app: &mut App, child: bool) {
     if std::env::args().any(|a| a == "--forms") {
         std::process::exit(if blitz_arena::forms::selftest::run(app, child) { 0 } else { 1 });
     }
+    if std::env::args().any(|a| a == "--cache") {
+        // reload-cache stream: HTTP cache modes and the back/forward cache (src/cache_selftest.rs).
+        std::process::exit(if blitz_arena::cache_selftest::run(app) { 0 } else { 1 });
+    }
     if std::env::args().any(|a| a == "--iframes") {
         std::process::exit(if blitz_arena::frames::selftest::run(app, child) { 0 } else { 1 });
     }

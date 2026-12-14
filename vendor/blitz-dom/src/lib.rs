@@ -169,6 +169,13 @@ pub fn build_single_font_ctx(font_data: &[u8]) -> FontContext {
 pub type SarkoImageDecoder = fn(&[u8]) -> Option<(u32, u32, Vec<u8>)>;
 pub static SARKO_IMAGE_DECODER: std::sync::OnceLock<SarkoImageDecoder> = std::sync::OnceLock::new();
 
+/// sarko patch: the embedder's cache of decoded images, keyed by the encoded bytes (reloads,
+/// revisits and other tabs skip decoding). `get` copies the pixels into the caller's
+/// allocation context (the tab arena); `put` copies them out. Fn pointers into the exe image,
+/// set once at start-up outside arenas.
+pub type SarkoImageCache = (fn(&[u8]) -> Option<(u32, u32, Vec<u8>)>, fn(&[u8], u32, u32, &[u8]));
+pub static SARKO_IMAGE_CACHE: std::sync::OnceLock<SarkoImageCache> = std::sync::OnceLock::new();
+
 /// sarko patch: rasterize SVG source if it uses filters (see util::rasterize_filtered_svg); for
 /// the embedder's tests. None when the SVG does not parse or has no filters.
 #[cfg(feature = "svg")]

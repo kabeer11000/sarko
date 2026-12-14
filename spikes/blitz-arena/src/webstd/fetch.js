@@ -262,13 +262,15 @@
     if (b._t !== undefined) return b._t;
     return String(b);
   }
-  function startFetch(url, method, body, headers) {
+  function startFetch(url, method, body, headers, cache) {
     // forms.js encodes FormData / URLSearchParams / Blob / ArrayBuffer bodies: [text, binary?, content type].
     const enc = globalThis.__sarko_body ? globalThis.__sarko_body(body) : [bodyText(body), 0, ''];
     const h = new Headers(headers);
     if (enc[2] && !h.has('content-type')) h.set('content-type', enc[2]);
     let hs = '';
     h.forEach((v, k) => { hs += k + ':' + String(v).replace(/[\r\n]/g, ' ') + '\n'; });
+    // Fetch cache mode for the HTTP cache (src/net/cache.rs MODE_HEADER; never sent).
+    if (cache && cache !== 'default') hs += 'sarko-cache-mode:' + cache + '\n';
     const id = native(40, String(url), method || 'GET', enc[0], hs, enc[1]);
     // Resolves with the head ({ status, ct, url, src }) once it arrives; the body keeps
     // filling `src` (__sarko_fetch_chunk) until __sarko_fetch_end.
@@ -306,7 +308,7 @@
     try { r = new Request(input, init); } catch (e) { return Promise.reject(e); }
     const q = reqSlots.get(r);
     if (q.signal && q.signal.aborted) return Promise.reject(q.signal.reason || new DOMException('The operation was aborted.', 'AbortError'));
-    const send = (body) => startFetch(q.url, q.method, body, q.headers).then(
+    const send = (body) => startFetch(q.url, q.method, body, q.headers, q.cache).then(
       (res) => {
         const r = new Response(res.src, { status: res.status, statusText: /^data:/i.test(res.url) ? 'OK' : '', url: res.url, type: 'basic' }, INTERNAL);
         const list = res.headers.length ? res.headers : res.ct ? [['content-type', res.ct]] : [];

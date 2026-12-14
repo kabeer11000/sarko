@@ -557,8 +557,22 @@
   };
   // Returns 1 if the default action was prevented.
   globalThis.__sarko_event = (id, type) => { const ev = new Event(type, { bubbles: true, cancelable: true }); ev.isTrusted = true; return dispatch(wrap(id), ev) ? 0 : 1; };
-  // Lifecycle: DOMContentLoaded, load, freeze (before hibernate), resume (after revive).
+  // Lifecycle: DOMContentLoaded, load, freeze (before hibernate), resume (after revive);
+  // pagehide / unload (unloaded), pagehide-persisted / pageshow-persisted (into and out of
+  // the back/forward cache, blitz-arena/src/bfcache.rs). bfcheck: what keeps the page out of
+  // the bfcache (1 unload listener, 2 open BroadcastChannel).
   globalThis.__sarko_lifecycle = (_, type) => {
+    if (type === 'bfcheck') {
+      const unload = (lmap('window')?.get('unload')?.length || 0) > 0 || typeof window.onunload === 'function';
+      return (unload ? 1 : 0) | (globalThis.__sarko_bc_open && globalThis.__sarko_bc_open() ? 2 : 0);
+    }
+    if (/^(pagehide|pageshow|unload)/.test(type)) {
+      const e = new Event(type.replace('-persisted', ''));
+      if (type !== 'unload') e.persisted = type.endsWith('-persisted');
+      e.isTrusted = true;
+      dispatchFlat('window', window, e);
+      return 0;
+    }
     const ready = (s) => { readyState = s; const e = new Event('readystatechange'); e.isTrusted = true; dispatchFlat(0, document, e); };
     const ev = new Event(type, { bubbles: type === 'DOMContentLoaded' });
     ev.isTrusted = true;

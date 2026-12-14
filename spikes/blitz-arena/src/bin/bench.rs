@@ -2,14 +2,15 @@
 //! first load.
 //!
 //!   cargo build -p blitz-arena --release --bin bench
-//!   target/release/bench [--quick] [--edge|--no-edge] [--no-net] [--only hib,mem,load,js,dom,first,render]
+//!   target/release/bench [--quick] [--edge|--no-edge] [--no-net] [--only hib,mem,load,js,dom,first,reload,render]
 //!                        [--sites example,wikipedia] (real sites by name from sites.txt)
 //!                        [--cold] (implies --no-c; adds cold revive: bench_parts/cold.rs)
 //!                        [--no-c] (hibernation suite on E: only, no C: temp folder)
 //!   target/release/bench --compare <old.json> [<new.json>]   (default new: latest report)
 //!
 //! Writes .verify/bench/<UTC timestamp>/report.{md,json}. Methodology: tasks/bench.md.
-//! Child modes (spawned by the suite itself): --child-revive, --child-mem, --child-firstload.
+//! Child modes (spawned by the suite itself): --child-revive, --child-mem, --child-firstload,
+//! --child-reload.
 
 #[path = "bench_parts/firstload.rs"]
 mod firstload;
@@ -26,6 +27,8 @@ mod hib;
 use hib::{child_revive, suite_hibernation};
 #[path = "bench_parts/dom.rs"]
 mod dom;
+#[path = "bench_parts/reload.rs"]
+mod reload;
 use load::suite_load;
 use memory::{child_mem, suite_memory};
 
@@ -547,6 +550,9 @@ fn markdown(r: &Value) -> String {
     if r["first"].is_object() {
         firstload::markdown(&mut s, &r["first"]);
     }
+    if r["reload"].is_object() {
+        reload::markdown(&mut s, &r["reload"]);
+    }
     if r["render"].is_object() {
         render::markdown(&mut s, &r["render"]);
     }
@@ -621,6 +627,9 @@ fn main() {
     if let Some(i) = args.iter().position(|a| a == "--child-firstload") {
         return firstload::child(&args[i + 1..]);
     }
+    if let Some(i) = args.iter().position(|a| a == "--child-reload") {
+        return reload::child(&args[i + 1..]);
+    }
     if let Some(i) = args.iter().position(|a| a == "--compare") {
         let old = PathBuf::from(args.get(i + 1).expect("--compare <old.json> [<new.json>]"));
         let new = args.get(i + 2).map(PathBuf::from).or_else(latest_report).expect("no report to compare against");
@@ -679,6 +688,9 @@ fn main() {
     }
     if want("first") && !args.iter().any(|a| a == "--no-net") {
         report["first"] = firstload::suite(&cfg);
+    }
+    if want("reload") {
+        report["reload"] = reload::suite(&cfg);
     }
     report["meta"]["wall_s"] = r2(t_start.elapsed().as_secs_f64());
     let md = markdown(&report);

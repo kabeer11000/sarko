@@ -118,6 +118,12 @@ pub struct Timeline {
     pub parse_ms: f64,
     /// Inline and already-available scripts run at commit.
     pub scripts_ms: f64,
+    /// All script execution charged to this load: `scripts_ms` plus external and late
+    /// scripts as they arrive (compile + run).
+    pub js_ms: f64,
+    /// Time in Blitz's response handlers: images (decode) and the rest (CSS parse, fonts).
+    pub image_ms: f64,
+    pub sub_ms: f64,
     /// Document committed (parsed, scripts run).
     pub commit_ms: f64,
     pub first_fetch_ms: Option<f64>,
