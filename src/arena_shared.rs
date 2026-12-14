@@ -70,18 +70,14 @@ pub fn reserve_in(slot: usize, len: usize, align: usize) -> usize {
         // Safety: the slot is mapped (caller contract); its header is at the slot base.
         let h = unsafe { header(slot) };
         let base = slot_base(slot);
-        // align >= GRAN, so `start` lies past every view of a revived snapshot (views end at
-        // round_up(top at revive, GRAN)): everything from `start` on is private memory.
-        let start = round_up(h.top, align);
+        // Start at or past `committed`, never just past `top`: `committed` begins at the end of
+        // a revived snapshot's views and only grows, while `top` can drop when the last free
+        // block is trimmed (arena.rs free_large). Everything from `start` on is private,
+        // uncommitted and unused. Costs at most the 1 MiB commit step of address space.
+        let start = round_up(h.top.max(h.committed), align);
         let end = start + len;
         if end > SLOT_SIZE {
             return 0;
-        }
-        if h.committed > start {
-            // The bump allocator commits in 1 MiB steps, so the head may be committed already.
-            let hi = h.committed.min(end);
-            // Safety: [start, hi) is private, committed and unused (above the old top).
-            unsafe { VirtualFree((base + start) as *mut c_void, hi - start, MEM_DECOMMIT) };
         }
         h.top = end;
         h.committed = h.committed.max(end);

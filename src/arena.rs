@@ -264,7 +264,7 @@ unsafe fn bump(h: &mut Header, slot: usize, size: usize, align: usize) -> usize 
     slot_base(slot) + start
 }
 
-/// Returns a block address and its real size.
+/// Returns a block address and its real size (0 when the slot is full).
 unsafe fn alloc_block(h: &mut Header, slot: usize, need: usize) -> (usize, usize) {
     if need <= MAX_SMALL {
         let c = CLASSES.partition_point(|&s| s < need);
@@ -274,11 +274,36 @@ unsafe fn alloc_block(h: &mut Header, slot: usize, need: usize) -> (usize, usize
             h.free[c] = unsafe { *(head as *const usize) };
             return (head, size);
         }
-        return (unsafe { bump(h, slot, size, 16) }, size);
+        let b = unsafe { bump(h, slot, size, 16) };
+        if b != 0 {
+            return (b, size);
+        }
+        // Slot full: refill this class from a free large block instead of failing (the
+        // carved run stays small-class memory for good).
+        let (run, len) = unsafe { take_large(h, SMALL_REFILL.max(size)) };
+        if run == 0 {
+            return (0, 0);
+        }
+        let n = len / size;
+        for k in (1..n).rev() {
+            let blk = run + k * size;
+            unsafe { *(blk as *mut usize) = h.free[c] };
+            h.free[c] = blk;
+        }
+        return (run, size);
     }
     let need = round_up(need, PAGE);
-    // ponytail: first-fit list without coalescing; fragments under heavy large churn,
-    // switch to a size-ordered tree with coalescing if arenas bloat.
+    match unsafe { take_large(h, need) } {
+        (0, _) => (unsafe { bump(h, slot, need, PAGE) }, need),
+        found => found,
+    }
+}
+
+/// Bytes carved from a free large block to refill an empty small class when the slot is full.
+const SMALL_REFILL: usize = 64 << 10;
+
+/// First fit from the large free list (address-ordered); splits off the remainder.
+unsafe fn take_large(h: &mut Header, need: usize) -> (usize, usize) {
     let mut prev: *mut usize = &mut h.large;
     let mut cur = h.large;
     while cur != 0 {
@@ -299,7 +324,46 @@ unsafe fn alloc_block(h: &mut Header, slot: usize, need: usize) -> (usize, usize
         prev = cur as *mut usize;
         cur = next;
     }
-    (unsafe { bump(h, slot, need, PAGE) }, need)
+    (0, 0)
+}
+
+/// Return a large block to the free list: kept in address order and merged with free
+/// neighbours, and handed back to the bump region when it ends at the top. Without the
+/// merge, growing buffers (2x reallocs of multi-MB strings) left the slot full of fragments
+/// too small to reuse: YouTube ran a 4 GiB slot dry with 909 MB live.
+unsafe fn free_large(h: &mut Header, slot: usize, block: usize, size: usize) {
+    unsafe {
+        let mut plink: *mut usize = std::ptr::null_mut(); // link pointing at prev
+        let mut link: *mut usize = &mut h.large; // link pointing at cur
+        let mut prev = 0;
+        let mut cur = h.large;
+        while cur != 0 && cur < block {
+            plink = link;
+            prev = cur;
+            link = cur as *mut usize;
+            cur = *link;
+        }
+        let (mut next, mut s) = (cur, size);
+        if cur != 0 && block + s == cur {
+            s += *((cur + 8) as *const usize);
+            next = *(cur as *const usize);
+        }
+        let (b, blink) = if prev != 0 && prev + *((prev + 8) as *const usize) == block {
+            *((prev + 8) as *mut usize) += s;
+            *(prev as *mut usize) = next;
+            (prev, plink)
+        } else {
+            *(block as *mut usize) = next;
+            *((block + 8) as *mut usize) = s;
+            *link = block;
+            (block, link)
+        };
+        let base = slot_base(slot);
+        if next == 0 && b + *((b + 8) as *const usize) == base + h.top {
+            *blink = 0;
+            h.top = b - base;
+        }
+    }
 }
 
 unsafe fn arena_alloc(slot: usize, layout: Layout) -> *mut u8 {
@@ -338,11 +402,7 @@ unsafe fn arena_free(ptr: *mut u8) {
         unsafe { *(block as *mut usize) = h.free[c] };
         h.free[c] = block;
     } else {
-        unsafe {
-            *(block as *mut usize) = h.large;
-            *((block + 8) as *mut usize) = size;
-        }
-        h.large = block;
+        unsafe { free_large(h, slot, block, size) };
     }
 }
 
@@ -1311,6 +1371,80 @@ mod tests {
         assert!(slot_of(s.as_ptr() as usize).is_none());
     }
 
+    /// Growing buffers that double (a JS engine's string builders) must reuse freed space:
+    /// before free-list merging, every round bumped fresh space until the slot was full.
+    #[test]
+    fn large_churn_reuses_space() {
+        let a = Arena::create().unwrap();
+        let top = || unsafe { header(a.slot()).top };
+        a.enter(|| {
+            let keep = vec![1u8; 40]; // a small live block in front, as in real heaps
+            let mut after_first = 0;
+            for round in 0..200 {
+                let mut parts = Vec::new();
+                let mut b: Vec<u8> = Vec::with_capacity(64 << 10);
+                while b.capacity() < (8 << 20) {
+                    b.reserve(b.capacity() * 2 - b.len());
+                    b.resize(b.capacity() / 2, round as u8);
+                    parts.push(vec![0u8; 50_000]); // interleaved large blocks that die later
+                }
+                drop(parts);
+                drop(b);
+                if round == 0 {
+                    after_first = top();
+                }
+            }
+            // 200 rounds of ~16 MB each would need 3+ GB without reuse.
+            assert!(top() <= after_first + (1 << 20), "top grew from {after_first} to {}", top());
+            assert_eq!(keep[39], 1);
+        });
+    }
+
+    /// Adjacent free large blocks merge, so a request larger than either fits again, and a
+    /// freed block at the top returns to the bump region.
+    #[test]
+    fn large_free_merges_and_trims() {
+        let a = Arena::create().unwrap();
+        let top = || unsafe { header(a.slot()).top };
+        a.enter(|| {
+            let x = vec![0u8; 100_000];
+            let y = vec![0u8; 100_000];
+            let z = vec![0u8; 100_000];
+            let fence = vec![0u8; 100_000];
+            let (xp, t0) = (x.as_ptr() as usize, top());
+            drop(y);
+            drop(x);
+            drop(z);
+            let big = vec![0u8; 290_000]; // fits only in x+y+z merged
+            assert_eq!(big.as_ptr() as usize, xp, "merged block reused");
+            assert_eq!(top(), t0, "no new bump space");
+            drop(big);
+            drop(fence);
+            assert!(top() < t0, "free blocks at the top return to the bump region");
+        });
+    }
+
+    /// A full slot still serves small allocations from free large blocks.
+    #[test]
+    fn small_refill_from_large_when_full() {
+        let a = Arena::create().unwrap();
+        a.enter(|| {
+            let big = vec![0u8; 1 << 20];
+            let fence = vec![0u8; 16];
+            let h = unsafe { header(a.slot()) };
+            drop(big);
+            // Pretend the slot is full: bump() cannot commit past SLOT_SIZE.
+            let old_top = h.top;
+            h.top = SLOT_SIZE;
+            let v: Vec<Box<[u64; 5]>> = (0..2000).map(|i| Box::new([i; 5])).collect();
+            assert!(v.iter().enumerate().all(|(i, b)| b[4] == i as u64));
+            assert!(v.iter().all(|b| slot_of(&**b as *const _ as usize) == Some(a.slot())));
+            drop(v);
+            h.top = old_top;
+            assert_eq!(fence.len(), 16);
+        });
+    }
+
     #[test]
     fn audit_finds_outside_pointers() {
         let a = Arena::create().unwrap();
@@ -1359,18 +1493,19 @@ mod tests {
         a.enter(|| {
             let zeros = vec![0u8; 24 << 20]; // committed, never written: zero chunks
             let freed = vec![7u8; 16 << 20]; // written, then freed: free-block interior
+            let fence = vec![1u8; 1 << 20]; // keeps the freed block below the top (else trimmed)
             drop(freed);
             let data: Vec<u64> = (0..100_000).collect();
-            let root = Box::new((zeros, data));
+            let root = Box::new((zeros, data, fence));
             a.set_root(Box::into_raw(root) as usize);
         });
         let used = a.used();
         let h = a.hibernate(&path).unwrap();
         let file = std::fs::metadata(&path).unwrap().len() as usize;
         assert!(used > 40 << 20, "arena used {used}");
-        assert!(file < 4 << 20, "snapshot {file} bytes for {used} bytes of arena");
+        assert!(file < 6 << 20, "snapshot {file} bytes for {used} bytes of arena"); // + 1 MB fence
         let a = h.revive(&path).unwrap();
-        let root = unsafe { &*(a.root() as *const (Vec<u8>, Vec<u64>)) };
+        let root = unsafe { &*(a.root() as *const (Vec<u8>, Vec<u64>, Vec<u8>)) };
         assert!(root.0.iter().all(|&b| b == 0) && root.0.len() == 24 << 20);
         assert_eq!(root.1[99_999], 99_999);
         // The freed region is reusable after revive.
