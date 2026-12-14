@@ -39,12 +39,28 @@ chrome 27/27, forms 43/43, iframes 7/7, interaction ok, jsrevive pass, --process
 
 Merged ~23:55: dnd (30/30 --dnd, WPT html/editing/dnd 417/420; ops 800-819; OLE drop target
 never tested with a real Explorer drag). Full curated WPT on master 913b41b: 7997/8360.
+Merged ~00:15 (2026-12-15): linux-port phase 0 (arena_os split, cargo test -p sarko passes on
+Linux, mold verified non-PIE), bindings pilot (SARKO_BINDINGS=gen, tree walk ~2x; rollout needs
+native wrapper classes in M2), sm-revive (mdn crash = usvg lazy bboxes filled outside the arena;
+MSVC RTTI ??_R0 name cache excluded from worlds; SARKO_SM_AUDIT=1 world audit in --jsrevive).
+VM bug fixed: the sccache daemon inherited the slot lock fd and held a slot forever; now 3 slots.
+Merged ~01:20 (2026-12-15): snapshot-cold (squashed; cold prefetch, bench --cold, NVMe numbers),
+revive-fast (statics layout cache <exe>.smlayout: fresh-process revive 449-493 -> 3-10 ms),
+embed-core (src/api, policy hooks, protocol v3, offscreen views, restore after host restart;
+open: headers_received hook needs net.rs Interceptor::after(&mut resp), resolver rules, preload
+isolated world, GPU raster untested, idle host wakes every 250 ms), dnd2 (iframe drops, OLE
+drag-out, process-mode drops), drop-quickjs (QuickJS + vendor/quickjs-ng + legacy root browser
+deleted; root crate = arena + net library; CLAUDE.md updated). All gates pass on 81a7e2a
+(cargo test 25 pass, jstest 44, process PASS, sarko-host 0 FAIL). release-alpha.sh now ships
+sarko_content.map.
 Running agents (worktree E:/Software/sarko-wt/<name>, branch <name>):
-- embed-core (Q2): embedding API E1/E2 (src/api, policy hooks, sarko-host text input).
+- bindings2 (Q6): native SpiderMonkey DOM wrappers (JSJitInfo), string fast paths, hot interfaces; flip default.
+- linux-port (phase 1): SpiderMonkey browser on Linux (statics/hooks/world ELF ports).
+- observers (Q4): IO/RO in rendering steps, PerformanceObserver, timing APIs.
+- chrome-ui: blur root cause, frameless window + own title bar, settings page, debug HUD (FPS).
+- reload-cache: fast reload/back-forward: HTTP cache completion, SM stencil cache, decoded image/font caches, bfcache via warm hibernation.
+WebIDL: pilot merged (generator + Node/Element subset, flag SARKO_BINDINGS=gen). Full rollout = queue Q6 bindings-2 (native wrapper classes), launch after drop-quickjs lands (both touch js_sm/jsdom).
 - wpt-infra: import many WPT dirs, per-dir report/JSON, sharding, wptserve if time.
-- bindings: WebIDL generator + pilot (Node/Element) behind SARKO_BINDINGS=gen, bench --only dom.
-- linux-port: Phase 0 (arena on mmap, QuickJS, cargo test -p sarko on Linux).
-- sm-revive (Q1): mdn cross-process revive crash (SpiderMonkey/ICU global).
 - snapshot-cold: cold-cache revive measurement (per-file eviction, E: only; SSD on VM), then
   prefetch/hot-page ordering.
 - perf fork (separate session, worktree .claude/worktrees/perf-plan): layer follow-ups

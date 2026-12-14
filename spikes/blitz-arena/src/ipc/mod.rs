@@ -58,6 +58,9 @@ pub enum Msg {
     FetchDone { id: u32, res: Result<Response, String> },
     /// Test hook: fault inside the content process (crash isolation selftest).
     Crash,
+    /// A drag from another application over the window (src/dnd `OsEvent`): kind 0 enter
+    /// (with files and text), 1 over, 2 leave, 3 drop; client device px. Answered by `DragOp`.
+    OsDrag { kind: u8, x: f32, y: f32, mods: u8, files: Vec<String>, text: String },
     // content -> broker
     /// Process is initialised (statics prewarmed, fonts mapped). `probe` = sandbox findings.
     Ready { backend: String, fonts: u32, init_us: u64, probe: String },
@@ -68,6 +71,8 @@ pub enum Msg {
     Dirty,
     /// The page asked for a new tab (Ctrl+click, middle click on a link).
     OpenTab { url: String },
+    /// The page's drag operation after an `OsDrag` (0 none, 1 copy, 2 move, 3 link).
+    DragOp { op: u8 },
     /// Network request on the content process's behalf; answered by `FetchDone`.
     Fetch { id: u32, url: String, method: String, kind: String, headers: Vec<(String, String)>, body: Option<Vec<u8>> },
     Frame { w: u32, h: u32, us: u64 },
@@ -181,6 +186,7 @@ impl Msg {
             Msg::Text { text, mods } => w.u8(17).str(text).u8(*mods),
             Msg::Resize { w: rw, h } => w.u8(18).u32(*rw).u32(*h),
             Msg::Go { delta } => w.u8(19).u32(*delta as u32),
+            Msg::OsDrag { kind, x, y, mods, files, text } => w.u8(20).u8(*kind).f32(*x).f32(*y).u8(*mods).strs(files).str(text),
             Msg::Render => w.u8(6),
             Msg::Hibernate { durable } => w.u8(7).u8(*durable as u8),
             Msg::FetchDone { id, res } => {
@@ -195,6 +201,7 @@ impl Msg {
             Msg::State { url, title, loading, history, hist, hover, cursor } => w.u8(65).str(url).str(title).u8(*loading as u8).strs(history).u32(*hist).str(hover).str(cursor),
             Msg::Dirty => w.u8(71),
             Msg::OpenTab { url } => w.u8(72).str(url),
+            Msg::DragOp { op } => w.u8(73).u8(*op),
             Msg::Fetch { id, url, method, kind, headers, body } => {
                 w.u8(66).u32(*id).str(url).str(method).str(kind).u32(headers.len() as u32);
                 for (k, v) in headers {
@@ -229,6 +236,7 @@ impl Msg {
             17 => Msg::Text { text: r.str()?, mods: r.u8()? },
             18 => Msg::Resize { w: r.u32()?, h: r.u32()? },
             19 => Msg::Go { delta: r.u32()? as i32 },
+            20 => Msg::OsDrag { kind: r.u8()?, x: r.f32()?, y: r.f32()?, mods: r.u8()?, files: r.strs()?, text: r.str()? },
             6 => Msg::Render,
             7 => Msg::Hibernate { durable: r.u8()? != 0 },
             8 => {
@@ -245,6 +253,7 @@ impl Msg {
             65 => Msg::State { url: r.str()?, title: r.str()?, loading: r.u8()? != 0, history: r.strs()?, hist: r.u32()?, hover: r.str()?, cursor: r.str()? },
             71 => Msg::Dirty,
             72 => Msg::OpenTab { url: r.str()? },
+            73 => Msg::DragOp { op: r.u8()? },
             66 => {
                 let (id, url, method, kind) = (r.u32()?, r.str()?, r.str()?, r.str()?);
                 let n = r.u32()? as usize;

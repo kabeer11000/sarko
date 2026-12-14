@@ -45,7 +45,7 @@ pub fn eval(t: &Tab, code: &str) -> Result<(), String> {
     if ok { Ok(()) } else { Err("cannot create a JS context".into()) }
 }
 
-/// QuickJS heap bytes of the page (0 without a JS context).
+/// JS heap bytes of the page (0 without a JS context).
 pub fn js_heap(t: &Tab) -> usize {
     enter(t, |r, _| if r.js.has_ctx() { crate::js::heap_size(r.js.ctx as *mut crate::js::Context) } else { 0 }).unwrap_or(0)
 }

@@ -72,7 +72,7 @@ const pageUrl = 'file:///' + page.replaceAll('\\', '/')
 let t0 = performance.now()
 const host = await SarkoHost.spawn(exe, { dataDir, idleSecs: 1 })
 const startupMs = performance.now() - t0
-check(host.info.protocol === 2,`host up in ${startupMs.toFixed(0)} ms (pid ${host.info.pid}, protocol ${host.info.protocol})`)
+check(host.info.protocol === 3,`host up in ${startupMs.toFixed(0)} ms (pid ${host.info.pid}, protocol ${host.info.protocol})`)
 host.on('crashed', (e) => check(false, `view ${e.view} crashed: ${e.reason}`))
 
 try {
@@ -220,6 +220,34 @@ ipcRenderer.on('hello', (_e, who) => { document.title = 'got ' + who })`
   check(wc.getTitle() === 'panes settings', 'facade: protocol.handle')
   await wc.close()
   await E.app.quit()
+
+  // ---- offscreen view: shared-memory frames, all input through sendInput (protocol v3)
+  fs.writeFileSync(path.join(dataDir, 'form.html'), '<!doctype html><title>Offscreen</title><body style="margin:0"><input id=q style="width:300px;height:40px"></body>')
+  const framesOf = (v) => {
+    const list = []
+    v.on('frame_ready', (e) => list.push(e))
+    return list
+  }
+  const s = await host.createView({ url: 'file:///' + path.join(dataDir, 'form.html').replaceAll('\\', '/'), rect: { x: 0, y: 0, width: 640, height: 360 }, target: 'shared_memory' })
+  const frames = framesOf(s)
+  await s.waitFor(loaded)
+  const f1 = frames.at(-1) ?? (await once(s, 'frame_ready'))
+  const px1 = s.readFrame(f1)
+  check(s.framesPath && f1.width === 640 && px1.length === 640 * 360 * 4 && px1.some((b) => b !== 0xff), `offscreen view: frame_ready + readFrame (${(px1.length / 1048576).toFixed(2)} MB, ${f1.copy_ms.toFixed(2)} ms to store)`)
+  const q = await s.querySelector('#q')
+  const at = { x: q.x + 10, y: q.y + q.height / 2 }
+  const typed = once(s, 'frame_ready', (e) => e.seq > f1.seq)
+  await s.sendInputEvent({ type: 'mouseDown', ...at })
+  await s.sendInputEvent({ type: 'mouseUp', ...at })
+  for (const ch of 'sarko') await s.sendInputEvent({ type: 'char', keyCode: ch })
+  await s.sendInputEvent({ type: 'keyDown', keyCode: 'Backspace' })
+  const f2 = await typed
+  const value = await s.executeJavaScript("document.getElementById('q').value")
+  check(value === 'sark', `sendInputEvent typed into the offscreen page (${JSON.stringify(value)})`)
+  const last = frames.at(-1)
+  const px2 = s.readFrame(last)
+  check(!px2.equals(px1) && last.damage[3] > 0 && last.damage[3] < 360, `typing produced new frames (seq ${f2.seq}..${last.seq}) with damage ${JSON.stringify(last.damage)}`)
+  await s.close()
 
   await a.close()
   await b.close()

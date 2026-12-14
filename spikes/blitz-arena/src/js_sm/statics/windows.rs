@@ -46,9 +46,24 @@ fn owned(syms: &[(usize, bool)], lo: usize, hi: usize) -> Vec<Range> {
     out
 }
 
+/// The running image's PE TimeDateStamp and SizeOfImage: a new link changes them.
+pub(super) fn image_key() -> (u64, u64) {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetModuleHandleW(name: *const u16) -> usize;
+    }
+    // Safety: reads the PE headers of our own mapped image.
+    unsafe {
+        let base = GetModuleHandleW(std::ptr::null());
+        let rd32 = |off: usize| std::ptr::read_unaligned((base + off) as *const u32) as u64;
+        let pe = rd32(0x3c) as usize;
+        (rd32(pe + 8), rd32(pe + 24 + 56))
+    }
+}
+
 /// Parse the map. `anchor` is (symbol, runtime address) of a SpiderMonkey function, used to
 /// reject a map that belongs to another build.
-pub fn layout(anchor: (&str, usize)) -> Result<Layout, String> {
+pub(super) fn parse_map(anchor: (&str, usize)) -> Result<Layout, String> {
     let path = map_path().ok_or("no linker map next to the exe (link with /MAP)")?;
     // Streamed (the map is ~80 MB); a symbol list (address, owner) is kept.
     // ponytail: filtering it to .data/.tls broke TLS ranges once (not root-caused); kept whole.

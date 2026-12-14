@@ -11,8 +11,8 @@
 //! cache (prelude.js `wrappers`) live in the JS heap in the tab arena, so hibernation and
 //! cross-process revive need nothing new.
 //!
-//! Pilot: off unless `SARKO_BINDINGS=gen` (master-plan 2.3 migration step 1). SpiderMonkey only
-//! (QuickJS is being dropped; there `define_bindings` is false and the op path stays).
+//! Pilot: off unless `SARKO_BINDINGS=gen` (master-plan 2.3 migration step 1). The op path stays
+//! the default until the migration completes.
 
 pub mod dom;
 mod generated {

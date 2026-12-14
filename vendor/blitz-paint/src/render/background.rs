@@ -234,6 +234,19 @@ impl ElementCx<'_, '_> {
 
     /// Draw a single layer of a CSS image layer list (`background-image` or `mask-image`)
     pub(super) fn draw_image_layer(&self, scene: &mut impl PaintScene, layer: &ImageLayerStyles) {
+        // sarko patch: a `background-attachment: fixed` layer does not move with the root
+        // scroll; tell the embedder's compositor like for a viewport-fixed box.
+        let fixed = self.layer_is_fixed(layer);
+        if fixed {
+            crate::effects::gpu_fixed(true);
+        }
+        self.draw_image_layer_inner(scene, layer);
+        if fixed {
+            crate::effects::gpu_fixed(false);
+        }
+    }
+
+    fn draw_image_layer_inner(&self, scene: &mut impl PaintScene, layer: &ImageLayerStyles) {
         match layer.stylo_image {
             GenericImage::None => {
                 // Do nothing
@@ -415,6 +428,11 @@ impl ElementCx<'_, '_> {
     /// space to the scene for a fixed layer: the viewport, unaffected by any
     /// scrolling.
     fn fixed_positioning_area(&self) -> (Rect, Affine) {
+        // sarko patch: painting a band of the page (`paint_scene_scrolled`), the viewport is a
+        // part of the painted area, not all of it.
+        if let Some(v) = self.context.band_viewport {
+            return (Rect::new(0.0, 0.0, v.width(), v.height()), Affine::translate((v.x0, v.y0)));
+        }
         let viewport_rect = Rect::new(
             0.0,
             0.0,

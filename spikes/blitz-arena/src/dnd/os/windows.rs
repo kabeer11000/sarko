@@ -1,23 +1,32 @@
-//! Drops from other applications on Windows: an OLE `IDropTarget` on the browser window
-//! (outside every arena: a COM object on the system heap, rebuilt by registering again).
+//! OLE drag and drop with other applications on Windows (outside every arena: COM objects on
+//! the system heap, rebuilt by registering again).
+//!
+//! Drops in: an `IDropTarget` on the browser window.
 //!
 //! OLE calls it on the window's thread while the message loop runs (inside minifb's update),
 //! where the App is not reachable: the callbacks read what the drag carries (CF_HDROP file
 //! paths, CF_UNICODETEXT) and queue `OsEvent`s that `dnd::os_tick` replays through the page
 //! on the next frame. The effect reported back to the source is the page's operation at the
 //! last processed dragover (one frame behind, as in Chromium's async renderer replies).
-//! ponytail: drop target only; dragging out of the page to other applications (IDropSource
-//! with DoDragDrop) is not done.
+//!
+//! Drags out: a page drag whose pointer leaves the window becomes an OLE drag (`drag_out`:
+//! DoDragDrop with a shell data object carrying CF_UNICODETEXT and, for links,
+//! UniformResourceLocatorW). DoDragDrop is modal until the drop; our own drop target only
+//! queues while it runs, so dropping back on this window gives "none".
 
-use super::{OS_OP, OsEvent, os_push};
+use super::{OS_OP, OsEvent, Out, os_push};
 use crate::input::Mods;
 use std::path::PathBuf;
-use std::sync::atomic::Ordering::Relaxed;
-use windows::Win32::Foundation::{HWND, POINTL};
-use windows::Win32::System::Com::{DVASPECT_CONTENT, FORMATETC, IDataObject, TYMED_HGLOBAL};
-use windows::Win32::System::Ole::{DROPEFFECT, IDropTarget, IDropTarget_Impl, OleInitialize, RegisterDragDrop, ReleaseStgMedium};
-use windows::Win32::System::SystemServices::{MK_CONTROL, MK_SHIFT, MODIFIERKEYS_FLAGS};
-use windows_core::{Ref, implement};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use windows::Win32::Foundation::{DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, HGLOBAL, HWND, POINTL, S_OK};
+use windows::Win32::System::Com::{DVASPECT_CONTENT, FORMATETC, IDataObject, STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL};
+use windows::Win32::System::Ole::{DROPEFFECT, DoDragDrop, IDropSource, IDropSource_Impl, IDropTarget, IDropTarget_Impl, OleInitialize, RegisterDragDrop, ReleaseStgMedium};
+use windows::Win32::System::SystemServices::{MK_CONTROL, MK_LBUTTON, MK_SHIFT, MODIFIERKEYS_FLAGS};
+use windows::Win32::UI::Shell::SHCreateDataObject;
+use windows_core::{BOOL, HRESULT, Ref, implement};
+
+/// The browser window (0 until `register`).
+static HWND_: AtomicUsize = AtomicUsize::new(0);
 
 const CF_UNICODETEXT: u16 = 13;
 const CF_HDROP: u16 = 15;
@@ -25,15 +34,27 @@ const CF_HDROP: u16 = 15;
 /// Make `hwnd` (the browser window) accept drops. Call once, on the window's thread.
 pub fn register(hwnd: usize) {
     // SAFETY: plain OLE calls on the window's thread; OLE keeps its own reference to the target.
+    if !ole_init() {
+        return;
+    }
     unsafe {
-        if let Err(e) = OleInitialize(None) {
-            // RPC_E_CHANGED_MODE: the thread joined the multithreaded apartment first.
-            eprintln!("dnd: OleInitialize failed ({e}); drops from other applications are off");
-            return;
-        }
+        HWND_.store(hwnd, Relaxed);
         let target: IDropTarget = Target { hwnd }.into();
         if let Err(e) = RegisterDragDrop(HWND(hwnd as *mut _), &target) {
             eprintln!("dnd: RegisterDragDrop failed ({e})");
+        }
+    }
+}
+
+/// OLE on this thread (once is enough; repeats are counted by OLE). False if it is unavailable.
+pub fn ole_init() -> bool {
+    // SAFETY: plain OLE call on the calling thread.
+    match unsafe { OleInitialize(None) } {
+        Ok(()) => true,
+        Err(e) => {
+            // RPC_E_CHANGED_MODE: the thread joined the multithreaded apartment first.
+            eprintln!("dnd: OleInitialize failed ({e}); drag and drop with other applications is off");
+            false
         }
     }
 }
@@ -141,5 +162,104 @@ impl IDropTarget_Impl for Target_Impl {
         os_push(OsEvent::Drop { x, y, mods: mods(grfkeystate) });
         report(pdweffect);
         Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Drags out.
+
+/// Whether the cursor is outside the browser window's client area (false without a window).
+pub fn cursor_outside() -> bool {
+    use windows_sys::Win32::Foundation::{POINT, RECT};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetClientRect, GetCursorPos};
+    let hwnd = HWND_.load(Relaxed);
+    if hwnd == 0 {
+        return false;
+    }
+    let (mut p, mut r) = (POINT { x: 0, y: 0 }, RECT { left: 0, top: 0, right: 0, bottom: 0 });
+    // SAFETY: plain Win32 queries on our live window.
+    unsafe {
+        if GetCursorPos(&mut p) == 0 || GetClientRect(hwnd as _, &mut r) == 0 {
+            return false;
+        }
+        windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd as _, &mut p);
+    }
+    p.x < r.left || p.y < r.top || p.x >= r.right || p.y >= r.bottom
+}
+
+/// A shell data object with what a page drag offers: CF_UNICODETEXT and UniformResourceLocatorW.
+pub fn data_object(out: &Out) -> Option<IDataObject> {
+    // SAFETY: SHCreateDataObject returns an owned object; SetData takes ownership of each
+    // HGLOBAL (fRelease = true), which is only written while locked.
+    unsafe {
+        let obj: IDataObject = SHCreateDataObject(None, None, None::<&IDataObject>).ok()?;
+        let put = |cf: u16, s: &str| {
+            use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+            let w: Vec<u16> = s.encode_utf16().chain(Some(0)).collect();
+            let h = GlobalAlloc(GMEM_MOVEABLE, w.len() * 2);
+            let p = if h.is_null() { std::ptr::null_mut() } else { GlobalLock(h) as *mut u16 };
+            if p.is_null() {
+                return;
+            }
+            std::ptr::copy_nonoverlapping(w.as_ptr(), p, w.len());
+            GlobalUnlock(h);
+            let fmt = FORMATETC { cfFormat: cf, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32 };
+            let med = STGMEDIUM { tymed: TYMED_HGLOBAL.0 as u32, u: STGMEDIUM_0 { hGlobal: HGLOBAL(h) }, pUnkForRelease: std::mem::ManuallyDrop::new(None) };
+            let _ = obj.SetData(&fmt, &med, true);
+        };
+        if let Some(t) = out.text.as_deref() {
+            put(CF_UNICODETEXT, &t.replace('\n', "\r\n"));
+        }
+        if let Some(u) = out.url.as_deref() {
+            let name: Vec<u16> = "UniformResourceLocatorW".encode_utf16().chain(Some(0)).collect();
+            let cf = windows_sys::Win32::System::DataExchange::RegisterClipboardFormatW(name.as_ptr());
+            if cf != 0 {
+                put(cf as u16, u);
+            }
+        }
+        Some(obj)
+    }
+}
+
+/// CF_UNICODETEXT of a data object (selftest round trip).
+pub fn text_of(obj: &IDataObject) -> Option<String> {
+    text(obj)
+}
+
+#[implement(IDropSource)]
+struct Source;
+
+impl IDropSource_Impl for Source_Impl {
+    fn QueryContinueDrag(&self, fescapepressed: BOOL, grfkeystate: MODIFIERKEYS_FLAGS) -> HRESULT {
+        if fescapepressed.as_bool() {
+            DRAGDROP_S_CANCEL
+        } else if grfkeystate.0 & MK_LBUTTON.0 == 0 {
+            DRAGDROP_S_DROP
+        } else {
+            S_OK
+        }
+    }
+
+    fn GiveFeedback(&self, _dweffect: DROPEFFECT) -> HRESULT {
+        DRAGDROP_S_USEDEFAULTCURSORS
+    }
+}
+
+/// Hand a page drag that left the window to the OS; returns when it is dropped or cancelled
+/// with the operation the target performed (0 none, 1 copy, 2 move, 3 link).
+pub fn drag_out(out: &Out) -> u8 {
+    let Some(obj) = data_object(out) else { return 0 };
+    let src: IDropSource = Source.into();
+    let mut eff = DROPEFFECT(0);
+    // SAFETY: both objects live across the modal call.
+    let hr = unsafe { DoDragDrop(&obj, &src, DROPEFFECT(out.allowed as u32), &mut eff) };
+    if hr != DRAGDROP_S_DROP {
+        return 0;
+    }
+    match eff.0 & out.allowed as u32 {
+        e if e & 2 != 0 => 2,
+        e if e & 1 != 0 => 1,
+        e if e & 4 != 0 => 3,
+        _ => 0,
     }
 }

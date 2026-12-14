@@ -1,6 +1,7 @@
 //! Releasing a hibernated arena's memory on the `arena-release` thread: freeing the slot,
 //! unmapping its views and closing the snapshot it was mapped from take 1-15 ms, which a
-//! hibernate need not wait for (tasks/snapshot-perf.md).
+//! hibernate need not wait for (tasks/snapshot-perf.md). Also the long-lived worker threads
+//! (`background`) that run such jobs; the revive prefetch uses one too.
 
 use super::*;
 use std::sync::atomic::AtomicU32;
@@ -15,21 +16,29 @@ impl Arena {
         let job = Release(slot, std::mem::replace(&mut self.backing, Backing::Gone));
         UNMAPPING[slot].fetch_add(1, Ordering::AcqRel);
         CLOSING[slot].fetch_add(1, Ordering::AcqRel);
-        // One long-lived thread: starting a thread per job cost ~5 ms (DLL thread attach). If
-        // it cannot start, the job comes back and is dropped (unmapped) right here.
-        outside(|| {
-            static WORKER: std::sync::OnceLock<Option<std::sync::mpsc::Sender<Release>>> = std::sync::OnceLock::new();
-            let tx = WORKER.get_or_init(|| {
-                let (tx, rx) = std::sync::mpsc::channel::<Release>();
-                let started = std::thread::Builder::new().name("arena-release".into()).spawn(move || rx.into_iter().for_each(drop));
-                started.ok().map(|_| tx)
-            });
-            if let Some(tx) = tx {
-                let _ = tx.send(job);
-            }
-        });
+        static WORKER: Worker<Release> = std::sync::OnceLock::new();
+        background(&WORKER, "arena-release", job);
         self.claim.take().unwrap()
     }
+}
+
+/// A long-lived thread that drops the jobs sent to it (a job's work is its `Drop`).
+pub(super) type Worker<T> = std::sync::OnceLock<Option<std::sync::mpsc::Sender<T>>>;
+
+/// Drop `job` on `worker`'s thread, started on first use: starting a thread per job cost ~5 ms
+/// (DLL thread attach). If it cannot start, the job is dropped right here. Process globals
+/// created outside every arena; the threads run outside arenas and allocate nothing in one.
+pub(super) fn background<T: Send + 'static>(worker: &'static Worker<T>, name: &str, job: T) {
+    outside(|| {
+        let tx = worker.get_or_init(|| {
+            let (tx, rx) = std::sync::mpsc::channel::<T>();
+            let started = std::thread::Builder::new().name(name.into()).spawn(move || rx.into_iter().for_each(drop));
+            started.ok().map(|_| tx)
+        });
+        if let Some(tx) = tx {
+            let _ = tx.send(job);
+        }
+    });
 }
 
 /// Per slot: release jobs whose unmapping is not done, and jobs whose snapshot file and mapping

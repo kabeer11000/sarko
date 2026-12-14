@@ -146,9 +146,6 @@ pub struct GpuFx {
     finish_layout: wgpu::BindGroupLayout,
     /// Unused textures by (width, height, format).
     pool: Vec<((u32, u32, wgpu::TextureFormat), wgpu::Texture)>,
-    /// Pass parameters of this frame; `uoff` bytes used.
-    ubuf: wgpu::Buffer,
-    uoff: u64,
     /// (image registered with vello, its texture, frame it was last drawn).
     live: Vec<(ImageData, wgpu::Texture, u64)>,
     frame: u64,
@@ -216,6 +213,23 @@ enum Kind {
     Conv,
     Shadow,
     Color,
+    /// vello output to premultiplied, downsampled (the chain's first pass, `GpuFx::chain`).
+    Crop,
+    /// Premultiplied f32 to the straight-alpha RGBA8 result.
+    Finish,
+}
+
+/// A filter chain built once (`GpuFx::chain`): its passes' bind groups and textures. Recording
+/// it again costs only the dispatches.
+pub(crate) struct Chain {
+    steps: Vec<(Kind, wgpu::BindGroup)>,
+    w: u32,
+    h: u32,
+    /// The result (straight alpha).
+    pub out: wgpu::Texture,
+    temps: Vec<wgpu::Texture>,
+    /// Holds the chain's parameters (the bind groups refer to it).
+    _ubuf: wgpu::Buffer,
 }
 
 /// The 1D passes of a blur of deviation `s` along `dir` (blitz-paint's Kernel, as on the CPU).
@@ -271,8 +285,6 @@ impl GpuFx {
             ops_layout,
             finish_layout,
             pool: Vec::new(),
-            ubuf: uniform_buffer(device, 64 * STRIDE),
-            uoff: 0,
             live: Vec::new(),
             frame: 0,
         }
@@ -289,7 +301,6 @@ impl GpuFx {
             self.give(tex);
         }
         self.live = keep;
-        self.uoff = 0;
         // ponytail: the pool keeps every size seen; a resize or a scrolled-in region leaves a
         // few unused textures until the renderer is rebuilt. Trim by age if memory shows it.
     }
@@ -315,25 +326,10 @@ impl GpuFx {
         self.pool.push(((t.width(), t.height(), t.format()), t));
     }
 
-    /// Room for `n` passes' parameters in this frame's buffer: the byte offset of the first.
-    fn params<'p>(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, all: impl ExactSizeIterator<Item = &'p Params> + Clone) -> u64 {
-        let need = self.uoff + all.len() as u64 * STRIDE;
-        if need > self.ubuf.size() {
-            // Passes already encoded keep the old buffer alive until they ran.
-            self.ubuf = uniform_buffer(device, need.next_power_of_two());
-            self.uoff = 0;
-        }
-        let base = self.uoff;
-        let bytes: Vec<u8> = all.flat_map(Params::bytes).collect();
-        if !bytes.is_empty() {
-            queue.write_buffer(&self.ubuf, base, &bytes);
-        }
-        self.uoff += bytes.len() as u64;
-        base
-    }
-
-    /// Bindings of one ops pass: `input`, `aux`, the parameters at byte `offset`, output `out`.
-    fn ops_bind(&self, device: &wgpu::Device, input: &wgpu::Texture, aux: &wgpu::Texture, offset: u64, out: &wgpu::Texture) -> wgpu::BindGroup {
+    /// Bindings of one ops pass: `input`, `aux`, the parameters in `buf` at byte `offset`,
+    /// output `out`.
+    #[allow(clippy::too_many_arguments)]
+    fn ops_bind(&self, device: &wgpu::Device, input: &wgpu::Texture, aux: &wgpu::Texture, buf: &wgpu::Buffer, offset: u64, out: &wgpu::Texture) -> wgpu::BindGroup {
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("sarko-fx"),
@@ -341,39 +337,98 @@ impl GpuFx {
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view(input)) },
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view(aux)) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.ubuf, offset, size: std::num::NonZeroU64::new(192) }) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: buf, offset, size: std::num::NonZeroU64::new(192) }) },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&view(out)) },
             ],
         })
     }
 
-    /// A backdrop from rendered pixels (render_compose.rs): the region at `off` of `frame` (the
-    /// composite so far), downsampled by `k` into `w` x `h`, filtered with edges clamped; a
-    /// straight-alpha texture from the pool (give it back after use).
+    /// Build a filter chain once (textures, parameters, bind groups): optionally `crop`
+    /// (origin, k) of `src` first (vello's straight alpha to premultiplied, downsampled), else
+    /// `src` is premultiplied already; then `ops`; then the straight-alpha RGBA8 `out`.
+    /// Recording it again (`record`) costs only the dispatches; `release` gives its textures back.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn backdrop_texture(&mut self, frame: &wgpu::Texture, off: [i32; 2], k: f64, w: u32, h: u32, ops: &[FilterOp], device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Texture {
-        let mut enc = device.create_command_encoder(&Default::default());
-        let input = self.premultiplied(device, queue, &mut enc, frame, off, k, w, h);
-        let out = self.run(device, queue, &mut enc, &input, w, h, ops, true);
-        queue.submit([enc.finish()]);
-        self.give(input);
-        out
+    pub(crate) fn chain(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, src: &wgpu::Texture, crop: Option<([i32; 2], f64)>, w: u32, h: u32, ops: &[FilterOp], clamp_edges: bool) -> Chain {
+        // The passes as (op index, kind, params); the crop is op "usize::MAX".
+        let mut plan: Vec<(usize, Kind, Params)> = Vec::new();
+        if let Some((off, k)) = crop {
+            plan.push((usize::MAX, Kind::Crop, Params { off, n: (k.round() as u32).max(1), ..Default::default() }));
+        }
+        for (n, op) in ops.iter().enumerate() {
+            match *op {
+                FilterOp::Blur(s) if s > 0.0 => plan.extend(blur(s, clamp_edges).into_iter().map(|p| (n, Kind::Conv, p))),
+                FilterOp::Blur(_) => {}
+                FilterOp::Shadow(dx, dy, s, color) => {
+                    // The shadow's blur samples transparent outside (the CPU blurs the alpha so).
+                    if s > 0.0 {
+                        plan.extend(blur(s, false).into_iter().map(|p| (n, Kind::Conv, p)));
+                    }
+                    let off = [dx.round() as i32, dy.round() as i32];
+                    plan.push((n, Kind::Shadow, Params { off, color, quant: true, ..Default::default() }));
+                }
+                FilterOp::Color(m, alpha) => plan.push((n, Kind::Color, Params { m, alpha, quant: true, ..Default::default() })),
+            }
+        }
+        let ubuf = uniform_buffer(device, (plan.len().max(1) as u64) * STRIDE);
+        let bytes: Vec<u8> = plan.iter().flat_map(|(_, _, p)| p.bytes()).collect();
+        if !bytes.is_empty() {
+            queue.write_buffer(&ubuf, 0, &bytes);
+        }
+        let mut steps = Vec::with_capacity(plan.len() + 1);
+        let mut temps: Vec<wgpu::Texture> = Vec::new();
+        let mut cur: wgpu::Texture = src.clone();
+        // The input of the op being run: a drop shadow draws it over the shadow.
+        let mut op_input: wgpu::Texture = src.clone();
+        for (i, (n, kind, _)) in plan.iter().enumerate() {
+            if i == 0 || plan[i - 1].0 != *n {
+                op_input = cur.clone();
+            }
+            let out = self.take(device, w, h, F32);
+            // Shadow: `src` is the blurred input (the input itself without a blur), aux the input.
+            let (input, aux) = match kind {
+                Kind::Shadow => (&cur, &op_input),
+                _ => (&cur, &cur),
+            };
+            steps.push((*kind, self.ops_bind(device, input, aux, &ubuf, i as u64 * STRIDE, &out)));
+            temps.push(out.clone());
+            cur = out;
+        }
+        let out = self.take(device, w, h, U8);
+        let view = |t: &wgpu::Texture| t.create_view(&Default::default());
+        let finish = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("sarko-fx-finish"),
+            layout: &self.finish_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view(&cur)) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view(&out)) },
+            ],
+        });
+        steps.push((Kind::Finish, finish));
+        Chain { steps, w, h, out, temps, _ubuf: ubuf }
     }
 
-    /// The chain's input from a vello render (`crop`): `w` x `h` premultiplied pixels of
-    /// `src` from `off`, downsampled by `k`.
-    #[allow(clippy::too_many_arguments)]
-    fn premultiplied(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, src: &wgpu::Texture, off: [i32; 2], k: f64, w: u32, h: u32) -> wgpu::Texture {
-        let crop = Params { off, n: (k.round() as u32).max(1), ..Default::default() };
-        let base = self.params(device, queue, [crop].iter());
-        let out = self.take(device, w, h, F32);
-        let bind = self.ops_bind(device, src, src, base, &out);
+    /// Encode a built chain's passes.
+    pub(crate) fn record(&self, c: &Chain, enc: &mut wgpu::CommandEncoder) {
         let mut pass = enc.begin_compute_pass(&Default::default());
-        pass.set_pipeline(&self.crop);
-        pass.set_bind_group(0, &bind, &[]);
-        pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
-        drop(pass);
-        out
+        for (kind, bind) in &c.steps {
+            pass.set_pipeline(match kind {
+                Kind::Conv => &self.conv,
+                Kind::Shadow => &self.shadow,
+                Kind::Color => &self.color,
+                Kind::Crop => &self.crop,
+                Kind::Finish => &self.finish,
+            });
+            pass.set_bind_group(0, bind, &[]);
+            pass.dispatch_workgroups(c.w.div_ceil(8), c.h.div_ceil(8), 1);
+        }
+    }
+
+    /// Give a chain's textures back to the pool (queue order keeps them until its passes ran).
+    pub(crate) fn release(&mut self, c: Chain) {
+        for t in c.temps {
+            self.give(t);
+        }
+        self.give(c.out);
     }
 
     /// Draw `image` (a placeholder) from `texture` this frame; both live until unused for two
@@ -394,11 +449,6 @@ impl GpuFx {
         }
     }
 
-    /// A pooled RGBA8 texture (layer items and composites, render_compose.rs).
-    pub(crate) fn segment_target(&mut self, device: &wgpu::Device, w: u32, h: u32) -> wgpu::Texture {
-        self.take(device, w, h, U8)
-    }
-
     /// A new (zeroed) RGBA8 texture, not from the pool; give it back like a pooled one.
     pub(crate) fn fresh_target(&mut self, device: &wgpu::Device, w: u32, h: u32) -> wgpu::Texture {
         let pooled = std::mem::take(&mut self.pool);
@@ -411,79 +461,18 @@ impl GpuFx {
         self.give(t);
     }
 
+    #[cfg(test)]
     /// Run `ops` on `src` (premultiplied RGBA8, `w` x `h`) into a straight-alpha RGBA8 texture
-    /// from the pool. Encodes into `enc`; the caller submits.
+    /// from the pool, encoded into `enc` (the caller submits). A one-off `chain`.
+    #[allow(clippy::too_many_arguments)]
     fn run(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, src: &wgpu::Texture, w: u32, h: u32, ops: &[FilterOp], clamp_edges: bool) -> wgpu::Texture {
-        // Plan the passes as (op index, kind, params).
-        let mut plan: Vec<(usize, Kind, Params)> = Vec::new();
-        for (n, op) in ops.iter().enumerate() {
-            match *op {
-                FilterOp::Blur(s) if s > 0.0 => plan.extend(blur(s, clamp_edges).into_iter().map(|p| (n, Kind::Conv, p))),
-                FilterOp::Blur(_) => {}
-                FilterOp::Shadow(dx, dy, s, color) => {
-                    // The shadow's blur samples transparent outside (the CPU blurs the alpha so).
-                    if s > 0.0 {
-                        plan.extend(blur(s, false).into_iter().map(|p| (n, Kind::Conv, p)));
-                    }
-                    let off = [dx.round() as i32, dy.round() as i32];
-                    plan.push((n, Kind::Shadow, Params { off, color, quant: true, ..Default::default() }));
-                }
-                FilterOp::Color(m, alpha) => plan.push((n, Kind::Color, Params { m, alpha, quant: true, ..Default::default() })),
-            }
+        let c = self.chain(device, queue, src, None, w, h, ops, clamp_edges);
+        self.record(&c, enc);
+        // Later passes in queue order may reuse the intermediates.
+        for t in c.temps {
+            self.give(t);
         }
-        let base = self.params(device, queue, plan.iter().map(|(_, _, p)| p));
-        let view = |t: &wgpu::Texture| t.create_view(&Default::default());
-        let mut used: Vec<wgpu::Texture> = Vec::new();
-        let mut cur: wgpu::Texture = src.clone();
-        // The input of the op being run: a drop shadow draws it over the shadow.
-        let mut op_input: wgpu::Texture = src.clone();
-        for (i, (n, kind, _)) in plan.iter().enumerate() {
-            if i == 0 || plan[i - 1].0 != *n {
-                op_input = cur.clone();
-            }
-            let out = self.take(device, w, h, F32);
-            // Shadow: `src` is the blurred input (the input itself without a blur), aux the input.
-            let (input, aux) = match kind {
-                Kind::Shadow => (&cur, &op_input),
-                _ => (&cur, &cur),
-            };
-            let bind = self.ops_bind(device, input, aux, base + i as u64 * STRIDE, &out);
-            {
-                let mut pass = enc.begin_compute_pass(&Default::default());
-                pass.set_pipeline(match kind {
-                    Kind::Conv => &self.conv,
-                    Kind::Shadow => &self.shadow,
-                    Kind::Color => &self.color,
-                });
-                pass.set_bind_group(0, &bind, &[]);
-                pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
-            }
-            used.push(std::mem::replace(&mut cur, out));
-        }
-        let result = self.take(device, w, h, U8);
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("sarko-fx-finish"),
-            layout: &self.finish_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view(&cur)) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view(&result)) },
-            ],
-        });
-        {
-            let mut pass = enc.begin_compute_pass(&Default::default());
-            pass.set_pipeline(&self.finish);
-            pass.set_bind_group(0, &bind, &[]);
-            pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
-        }
-        used.push(cur);
-        // Intermediates go back to the pool (later passes in queue order may reuse them); the
-        // source belongs to the caller.
-        for t in used {
-            if t != *src {
-                self.give(t);
-            }
-        }
-        result
+        c.out
     }
 }
 
@@ -514,11 +503,13 @@ impl GpuFx {
             Ok(()) => {
                 let mut enc = device.create_command_encoder(&Default::default());
                 // vello's straight alpha to the chain's premultiplied colour.
-                let input = self.premultiplied(device, queue, &mut enc, &src, [0, 0], 1.0, w, h);
-                let out = self.run(device, queue, &mut enc, &input, w, h, &job.ops, job.clamp_edges);
+                let c = self.chain(device, queue, &src, Some(([0, 0], 1.0)), w, h, &job.ops, job.clamp_edges);
+                self.record(&c, &mut enc);
                 queue.submit([enc.finish()]);
-                self.give(input);
-                out
+                for t in c.temps {
+                    self.give(t);
+                }
+                c.out
             }
             // New textures start zeroed (transparent); pooled ones may hold old pixels.
             Err(_) => device.create_texture(&wgpu::TextureDescriptor {

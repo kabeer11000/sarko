@@ -80,6 +80,8 @@ pub struct Shell {
     pub closed: Vec<(Vec<String>, usize)>,
     /// Page zoom per tab id (absent: 100%).
     pub zoom: HashMap<u64, f32>,
+    /// Embedder-sized tabs (src/api): their own viewport instead of the window's.
+    pub viewports: HashMap<u64, Viewport>,
     /// First tab shown when the strip overflows.
     pub tab_scroll: usize,
     /// Console lines scrolled up from the newest (diagnostics panel; 0 = follow new output).
@@ -143,6 +145,9 @@ impl App {
 
     /// Viewport for tab `i`'s document: content size, DPI scale, the tab's zoom.
     pub fn page_viewport(&self, i: usize) -> Viewport {
+        if let Some(vp) = self.tabs.get(i).and_then(|t| self.shell.viewports.get(&t.id)) {
+            return vp.clone(); // an embedder's view (src/api)
+        }
         let (vw, vh) = self.view();
         let mut vp = self.viewport(vw, vh);
         vp.zoom = self.tabs.get(i).and_then(|t| self.shell.zoom.get(&t.id)).copied().unwrap_or(1.0);

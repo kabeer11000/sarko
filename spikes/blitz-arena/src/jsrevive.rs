@@ -1,8 +1,8 @@
-//! `browser --selftest --jsrevive`: cross-process revive of JS-heavy tabs, for any JS backend.
+//! `browser --selftest --jsrevive`: cross-process revive of JS-heavy tabs.
 //! Tab 0 is the jstest page plus a hot function warmed until the JIT has compiled it; tab 1 is
 //! react.dev. The session is hibernated, a child process restores it and calls the hot
-//! function first thing. With SpiderMonkey (SARKO_SM_TESTING=1 exposes the engine's testing
-//! function `inIon()`), the child must run the parent's Ion code: inIon() true on the first
+//! function first thing (SARKO_SM_TESTING=1 exposes SpiderMonkey's testing function
+//! `inIon()`): the child must run the parent's Ion code: inIon() true on the first
 //! call and no new JIT code pages.
 
 use crate::engine::{App, QUEUE};
@@ -29,9 +29,6 @@ globalThis.__ionflag = function () { return globalThis.__ion; };
   d.insertAdjacentHTML('afterend', "<svg width='48' height='48'>" + g + '</svg>');
 })();
 // Intl after revive (mdn crashed here): formatters cached before hibernation and fresh ones.
-// QuickJS has no Intl: -1.
-globalThis.__intlCheck = function () { return -1; };
-if (typeof Intl === 'object') {
 globalThis.__intlFmt = [new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' }),
   new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }), new Intl.Collator('sv')];
 globalThis.__intlRun = function () {
@@ -43,7 +40,6 @@ globalThis.__intlRun = function () {
 };
 globalThis.__intlExpect = __intlRun();
 globalThis.__intlCheck = function () { const s = __intlRun(); if (s !== __intlExpect) console.log('intl differs: ' + s + ' vs ' + __intlExpect); return s === __intlExpect ? 1 : 0; };
-}
 "#;
 
 fn ctx(app: &App, i: usize) -> Option<*mut js::Context> {
@@ -85,31 +81,18 @@ fn settle(app: &mut App, secs: u64) {
     println!("  (timed out waiting for loads)");
 }
 
-#[cfg(feature = "spidermonkey")]
 fn jit_bytes(app: &App, i: usize) -> usize {
     app.tabs[i].arena().map_or(0, |a| crate::js_sm::jit_code_bytes(a.slot()))
 }
-#[cfg(not(feature = "spidermonkey"))]
-fn jit_bytes(_: &App, _: usize) -> usize {
-    0
-}
 
 /// SpiderMonkey world words that point outside arenas, found at hibernation (SARKO_SM_AUDIT).
-#[cfg(feature = "spidermonkey")]
 fn world_audit_hits() -> usize {
     crate::js_sm::world_audit_hits()
-}
-#[cfg(not(feature = "spidermonkey"))]
-fn world_audit_hits() -> usize {
-    0
 }
 
 /// Returns true on success. `jstest_url` is the file URL of tests/js.html.
 pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
-    println!("engine: {}", {
-        crate::select_js_engine();
-        js::engine_name()
-    });
+    println!("engine: {}", js::engine_name());
     if child {
         assert!(app.restore_session(), "no session");
         let expect: f64 = std::env::var("EXPECT").ok().and_then(|v| v.parse().ok()).unwrap_or(f64::NAN);
@@ -122,11 +105,10 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
         let ion = call(app, 0, "__ionflag");
         let jit1 = jit_bytes(app, 0);
         println!("child: tab 0 first call hot() = {v} (parent {expect}) in {ms:.1} ms, inIon {ion}, JIT code {} KB before, {} KB after", jit0 / 1024, jit1 / 1024);
-        // QuickJS has no inIon (-1); SpiderMonkey must run the parent's Ion code (1).
-        let sm = js::engine_name().starts_with("SpiderMonkey");
+        // The child must run the parent's Ion code (inIon 1).
         let intl = call(app, 0, "__intlCheck");
-        println!("child: Intl output identical to parent: {intl} (-1 = no Intl)");
-        let mut ok = v == expect && ion == if sm { 1.0 } else { -1.0 } && jit0 == jit1 && (intl == 1.0 || intl == -1.0);
+        println!("child: Intl output identical to parent: {intl}");
+        let mut ok = v == expect && ion == 1.0 && jit0 == jit1 && intl == 1.0;
         paint(app, 0);
         println!("child: tab 0 painted (SVG background + inline SVG)");
         app.active = 1;

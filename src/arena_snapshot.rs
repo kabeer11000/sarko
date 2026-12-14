@@ -23,10 +23,15 @@
 //! from its URL) rather than a mix of two states. A snapshot is never truncated (a mapped
 //! file must not shrink: SIGBUS on Linux, ERROR_USER_MAPPED_FILE on Windows); the footer stays
 //! at the end, behind zero padding when the new table is shorter.
+//!
+//! Revive maps the file lazily and has the `arena-prefetch` thread read every stored chunk
+//! into the OS file cache in large I/Os meanwhile: from disk (not the cache), page faults one
+//! by one cost 1.2-4x longer to interactive (tasks/snapshot-perf.md, "Cold revive").
 
 use super::*;
 pub(super) use os::query_pages;
 use os::PLATFORM;
+use super::release::{background, Worker};
 use std::path::PathBuf;
 
 const FOOTER_MAGIC: u64 = u64::from_le_bytes(*b"SARKOv4T");
@@ -182,6 +187,19 @@ unsafe fn plan(h: &Header, base: usize, len: usize, old: Option<&Mapped>) -> Pla
         g += 1;
     }
     p
+}
+
+/// Address ranges [start, len] to read from the snapshot file into the OS cache in large
+/// I/Os, when dropped (on the `arena-prefetch` thread; os::prefetch). Cached pages cost
+/// nothing; the first touch of a prefetched page is a soft fault instead of a read. A range
+/// unmapped by then (the tab hibernated again) only fails the hint.
+struct Prefetch(Vec<[usize; 2]>);
+static PREFETCH: Worker<Prefetch> = std::sync::OnceLock::new();
+
+impl Drop for Prefetch {
+    fn drop(&mut self) {
+        os::prefetch(&self.0);
+    }
 }
 
 /// Coalesces positioned writes of arena memory (or of zeros, `from` 0) into as few system
@@ -415,11 +433,7 @@ fn open_snapshot(path: &Path) -> io::Result<(File, bool)> {
     }
 }
 
-fn read_info(path: &Path) -> io::Result<(File, SnapInfo)> {
-    read_info_from(open_snapshot(path)?.0, &path.display().to_string())
-}
-
-/// `read_info` for an open snapshot file (`name` is for error messages).
+/// Validate an open snapshot and read its table (`name` is for error messages).
 fn read_info_from(f: File, name: &str) -> io::Result<(File, SnapInfo)> {
     let file_len = f.metadata()?.len();
     let bad = |why: &str| Err(io::Error::new(io::ErrorKind::InvalidData, format!("{name}: {why}")));
@@ -477,13 +491,23 @@ fn read_info_from(f: File, name: &str) -> io::Result<(File, SnapInfo)> {
 
 impl Hibernated {
     /// Claim the slot recorded in a snapshot file (e.g. at session restore).
+    /// The file stays open (with its table) for the revive.
     pub fn open(path: &Path) -> io::Result<Hibernated> {
-        let (_, info) = read_info(path)?;
-        Ok(Hibernated { claim: Claim::exact(info.slot)?, kept: None })
+        let (f, writable) = open_snapshot(path)?;
+        let (file, info) = read_info_from(f, &path.display().to_string())?;
+        Ok(Hibernated { claim: Claim::exact(info.slot)?, kept: Some(Kept { path: path.to_path_buf(), file, writable, info }) })
     }
 
     pub fn slot(&self) -> usize {
         self.claim.0
+    }
+
+    /// Close the snapshot kept open since the hibernate and wait until the slot is unmapped
+    /// and its old files are closed: this process then holds nothing of the snapshot (needed
+    /// to evict it from the OS file cache, as the cold-revive bench does).
+    pub fn close_file(&mut self) {
+        self.kept = None;
+        wait_released(self.claim.0, true);
     }
 
     /// Map the snapshot copy-on-write at its original address. Stored chunks load lazily from
@@ -522,6 +546,11 @@ impl Hibernated {
         let view = unsafe { os::map_snapshot(&file, base, info.len, &info.layout.runs, &info.layout.pages)? };
         // Safety: the header is mapped now (run 0 is always stored).
         unsafe { header(info.slot).committed = info.len };
+        // Every stored chunk, in address order (file order for a full snapshot): mostly one
+        // sequential read, while the caller goes on to paint and faults in what it needs.
+        // ponytail: one queue for all slots; a revive waits behind an earlier tab's prefetch.
+        let job = outside(|| Prefetch(info.layout.runs.iter().map(|r| [base + r.0 * GRAN, r.1 * GRAN]).collect()));
+        background(&PREFETCH, "arena-prefetch", job);
         let snap = Mapped { path, writable, layout: info.layout, data_chunks: info.data_chunks, file_len: info.file_len };
         Ok(Arena { claim: Some(self.claim), backing: Backing::View { file: Some(file), view, snap } })
     }

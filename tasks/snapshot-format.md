@@ -27,6 +27,9 @@ Changes from v3:
   file (tmp + rename), straight from arena memory in <= 1 MiB write calls.
 - The snapshot file handle (read, write, execute) stays open in the `Hibernated` and is reused
   by the next revive of the same path (no open: no antivirus scan, no exFAT close).
+- Revive queues a prefetch of every stored chunk (PrefetchVirtualMemory on the
+  `arena-prefetch` thread): from disk, faulting pages in one by one was 1.2-4x slower to
+  interactive (tasks/snapshot-perf.md, "Cold revive"). No format change.
 - Memory is released on the `arena-release` thread; mapping the slot again waits until its
   address space is free (arena.rs `wait_released`).
 - v3 files fail the version check and the tab reloads from its URL.

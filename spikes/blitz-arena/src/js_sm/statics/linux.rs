@@ -38,9 +38,17 @@ const PROCESS: [&str; 9] = [
     "gTimeZoneBufferPtr",
 ];
 
+/// The exe file's modification time (ns) and size: a new link changes them. (An ELF has no
+/// link timestamp; the anchor address in the cache is checked as well.)
+pub(super) fn image_key() -> (u64, u64) {
+    let m = std::env::current_exe().and_then(std::fs::metadata);
+    let mtime = m.as_ref().ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+    (mtime.map_or(0, |d| d.as_nanos() as u64), m.map_or(0, |m| m.len()))
+}
+
 /// Parse the map. `anchor` is (symbol, runtime address) of a SpiderMonkey C symbol, used to
 /// reject a map that belongs to another build.
-pub fn layout(anchor: (&str, usize)) -> Result<Layout, String> {
+pub(super) fn parse_map(anchor: (&str, usize)) -> Result<Layout, String> {
     use std::io::BufRead;
     let path = map_path().ok_or("no linker map next to the exe (link with -Map, build.rs)")?;
     let file = std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;

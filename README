@@ -22,7 +22,7 @@ What is in it
 
   Engine        Blitz (Stylo CSS engine, Taffy layout, Parley text), patched to live in
                 per-tab arenas.
-  JavaScript    SpiderMonkey with its JIT (default) or QuickJS, behind one interface.
+  JavaScript    SpiderMonkey with its JIT, inside the tab arena.
                 Compiled JIT code survives hibernation and runs after revive.
   Rendering     Vello on the GPU (Vulkan/DX12 via wgpu), CPU fallback. DPI aware.
   Web platform  ES modules, custom elements, shadow DOM, MutationObserver, fetch/XHR with
@@ -39,7 +39,7 @@ What is in it
 
 Measured (see tasks/bench.md, tasks/process-model.md): revive into a running process in
 3-8 ms; private memory per tab 13-37 MB on typical pages in process-per-tab mode;
-SpiderMonkey runs Octane about 25x faster than QuickJS.
+SpiderMonkey runs Octane about 25x faster than QuickJS (the engine sarko used before).
 
 
 Building
@@ -54,11 +54,6 @@ clang. The first build downloads a prebuilt SpiderMonkey library (about 90 MB).
 The browser executable needs its linker map file beside it (SpiderMonkey state capture):
 copy target/release/deps/browser.map next to target/release/browser.exe.
 
-QuickJS-only build on the GNU toolchain:
-
-  cargo +1.99.1-x86_64-pc-windows-gnu build -p blitz-arena --release --bin browser
-      --no-default-features --features media-wip
-
 
 Running
 -------
@@ -70,7 +65,6 @@ Running
 
 Environment switches:
 
-  SARKO_JS=quickjs       use QuickJS instead of SpiderMonkey
   SARKO_PROCESS=1        process per tab
   SARKO_RENDER=cpu       CPU renderer
   SARKO_SCALE=1.5        override display scale
@@ -95,8 +89,7 @@ Release channels
 Repository layout
 -----------------
 
-  src/                      arena, snapshot format, JS bindings, network (crate "sarko")
-  csrc/shim.c               QuickJS build unit
+  src/                      arena, snapshot format, network (crate "sarko"), prelude.js
   spikes/blitz-arena/       the engine, browser, embedding host, benchmarks
   vendor/                   patched third-party crates (every change marked "sarko patch:")
   tasks/                    design notes, status and plans per area (start at roadmap.md

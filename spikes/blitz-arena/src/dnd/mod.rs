@@ -11,15 +11,17 @@
 //!   draggable element, link, image) and fires dragstart. If that is not cancelled the press
 //!   ends for Blitz (pointercancel) and, until the release, moves and the release are the
 //!   drag's: no mouse events, no selection extension, no click.
-//! - `__sarko_dnd(2 move, 3 drop, 4 cancel, 5 OS drag entered)` return the current drag
-//!   operation (0 none, 1 copy, 2 move, 3 link), shown as the cursor and told to OS sources.
+//! - `__sarko_dnd(2 move, 3 drop, 4 cancel, 5 OS drag entered, 6 left the window, 7 ended
+//!   outside)` return the current drag operation (0 none, 1 copy, 2 move, 3 link), shown as
+//!   the cursor and told to OS sources.
+//! - A page drag whose pointer leaves the window continues as an OS drag (`drag_out`).
 //! - Drags from other applications (os/windows.rs, OLE IDropTarget) arrive as `OsEvent`s that
 //!   `os_tick` replays through the same steps; dropped files' bytes go to the page at the drop.
 //!
 //! State is per thread on the system heap (invariant 4: drag images are pixels outside the
 //! arenas). The page's half (drag data store, targets) lives in its JS heap inside the tab
 //! arena, so nothing here needs saving with a snapshot; drags never span one.
-//! Native ops 800-802 (jsdom.rs dispatcher): see `native`.
+//! Native ops 800-803 (jsdom.rs dispatcher): see `native`.
 
 #[cfg(windows)]
 #[path = "os/windows.rs"]
@@ -97,6 +99,21 @@ pub enum OsEvent {
     Over { x: f32, y: f32, mods: Mods },
     Leave,
     Drop { x: f32, y: f32, mods: Mods },
+}
+
+/// What a page drag that left the window offers other applications (op 803). `allowed` uses
+/// the DROPEFFECT bits: 1 copy, 2 move, 4 link.
+#[derive(Clone, Debug, Default)]
+pub struct Out {
+    pub text: Option<String>,
+    pub url: Option<String>,
+    pub allowed: u8,
+}
+
+thread_local! {
+    static OUT: RefCell<Option<Out>> = const { RefCell::new(None) };
+    /// Tests: stands in for the OS drag (os::drag_out), returning the operation performed.
+    static OUT_HOOK: Cell<Option<fn(&Out) -> u8>> = const { Cell::new(None) };
 }
 
 static OS_QUEUE: Mutex<Vec<OsEvent>> = Mutex::new(Vec::new());
@@ -327,8 +344,45 @@ pub(crate) fn cancel(app: &mut App) -> bool {
         DRAG.with(|d| *d.borrow_mut() = Phase::Idle);
         return false;
     }
-    cancel_page(app);
+    if !drag_out(app) {
+        cancel_page(app);
+    }
     true
+}
+
+/// The pointer left the window during a page drag: it continues as an OS drag to other
+/// applications (os/windows.rs), then ends with the operation they performed. False if it
+/// left into the browser's own chrome or the page has nothing to offer.
+fn drag_out(app: &mut App) -> bool {
+    let hook = OUT_HOOK.get();
+    #[cfg(windows)]
+    let outside = hook.is_some() || os::cursor_outside();
+    #[cfg(not(windows))]
+    let outside = hook.is_some();
+    if !outside {
+        return false;
+    }
+    OUT.with(|o| *o.borrow_mut() = None);
+    // The page leaves its current target and hands over its data (op 803).
+    if page(app, 6, "{}") != 1.0 {
+        return false;
+    }
+    let Some(out) = OUT.with(|o| o.borrow_mut().take()) else { return false };
+    let op = match hook {
+        Some(h) => h(&out),
+        #[cfg(windows)]
+        None => os::drag_out(&out),
+        #[cfg(not(windows))]
+        None => 0,
+    };
+    page(app, 7, &format!(r#"{{"op":{op}}}"#));
+    end(app);
+    true
+}
+
+/// Tests: replace the OS drag of `drag_out`.
+pub fn set_drag_out_hook(h: Option<fn(&Out) -> u8>) {
+    OUT_HOOK.set(h);
 }
 
 fn cancel_page(app: &mut App) {
@@ -405,7 +459,7 @@ fn dragged_input() -> Option<(NodeId, usize, usize)> {
 /// 800 dragImage(node, x, y): the drag image is `node` (0: none), held at (x, y).
 /// 801 dropText(node, clientX, clientY, text): drop's default action on a text control, see
 /// `drop_text`. 802 deleteDragged(): dragend's default action after a move out of a text
-/// control: the dragged text leaves it.
+/// control: the dragged text leaves it. 803 dragOut: see `Out`.
 pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     let none = Arg::None;
     let arg = |i: usize| a.get(i).unwrap_or(&none);
@@ -427,6 +481,13 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 d.delete_selection();
             });
             Ret::Bool(true)
+        }
+        // 803 dragOut(text, url, allowed): what the drag offers other applications ('' none).
+        803 => {
+            let some = |s: &str| (!s.is_empty()).then(|| s.to_owned());
+            let out = crate::arena::outside(|| Out { text: some(arg(0).str()), url: some(arg(1).str()), allowed: arg(2).num().clamp(0.0, 7.0) as u8 });
+            crate::arena::outside(|| OUT.with(|o| *o.borrow_mut() = Some(out)));
+            Ret::Undef
         }
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
@@ -472,9 +533,41 @@ fn drop_text(r: &mut Root, id: NodeId, x: f32, y: f32, text: &str) -> bool {
 // ---------------------------------------------------------------------------------------
 // Drags from other applications.
 
+fn os_take() -> Vec<OsEvent> {
+    std::mem::take(&mut *OS_QUEUE.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// Process mode: the broker's OLE target queues as usual; the broker loop forwards the
+/// events to the active tab's content process as `Msg::OsDrag` (answered by `Msg::DragOp`).
+// ponytail: the content process reads dropped files itself by path; a sandboxed content
+// process needs the broker to send the bytes instead.
+pub fn os_take_msgs() -> Vec<crate::ipc::Msg> {
+    use crate::ipc::{Msg, mods_to_bits};
+    let s = |p: &std::path::Path| p.to_string_lossy().into_owned();
+    os_take()
+        .into_iter()
+        .map(|e| match e {
+            OsEvent::Enter { files, text, x, y, mods } => Msg::OsDrag { kind: 0, x, y, mods: mods_to_bits(mods), files: files.iter().map(|f| s(f)).collect(), text: text.unwrap_or_default() },
+            OsEvent::Over { x, y, mods } => Msg::OsDrag { kind: 1, x, y, mods: mods_to_bits(mods), files: Vec::new(), text: String::new() },
+            OsEvent::Leave => Msg::OsDrag { kind: 2, x: 0.0, y: 0.0, mods: 0, files: Vec::new(), text: String::new() },
+            OsEvent::Drop { x, y, mods } => Msg::OsDrag { kind: 3, x, y, mods: mods_to_bits(mods), files: Vec::new(), text: String::new() },
+        })
+        .collect()
+}
+
+/// Content process: a forwarded `Msg::OsDrag` back into an event.
+pub(crate) fn os_event(kind: u8, x: f32, y: f32, mods: Mods, files: Vec<String>, text: String) -> OsEvent {
+    match kind {
+        0 => OsEvent::Enter { files: files.into_iter().map(PathBuf::from).collect(), text: (!text.is_empty()).then_some(text), x, y, mods },
+        1 => OsEvent::Over { x, y, mods },
+        3 => OsEvent::Drop { x, y, mods },
+        _ => OsEvent::Leave,
+    }
+}
+
 /// input.rs `tick_input`: replay the OS drag events queued since the last frame.
 pub(crate) fn os_tick(app: &mut App) {
-    let events = std::mem::take(&mut *OS_QUEUE.lock().unwrap_or_else(|e| e.into_inner()));
+    let events = os_take();
     for e in events {
         let s = app.scale() as f32;
         let os_drag = DRAG.with(|d| matches!(&*d.borrow(), Phase::Active(a) if a.os.is_some()));

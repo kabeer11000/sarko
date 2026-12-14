@@ -110,13 +110,14 @@ work (owner decision 2026-12-14).
 ### Gates (VM: Ubuntu 24.04, kernel 7.0, `randomize_va_space=2`, `--profile fast`)
 | gate | result |
 |---|---|
-| `cargo test -p sarko` | 40 passed, 0 failed (8 ignored, as in Phase 0) |
+| `cargo test -p sarko` | 40 passed, 0 failed (8 ignored, as in Phase 0); after merging master (root crate = arena + net): 25 passed, 0 failed, 7 ignored |
 | `browser --selftest --jstest` | 43 PASS, 1 FAIL: "AVIF image via the native decoder" (no AVIF decoder off Windows, imagecodec.rs; see Open). js errors 0. Hibernate 20 MB in 6.7 ms, revive 1.5 ms |
 | `browser --selftest --jsrevive` (cross-process) | PASS 5/5 under full ASLR; the child runs the parent's Ion code (`hot()` 999912, inIon 1, JIT code 384 KB before = after), Intl output identical, react.dev revived with js errors 0 |
 | same with `SARKO_SM_AUDIT=1` | world audit: 0 pointers at hibernation (3/3, after the exclusions below) |
 | same with `SARKO_DATA` on a `noexec` tmpfs | PASS 3/3, audit 0; 13 executable runs moved to anonymous memory (strace: 13 mremap) |
 | `cargo test -p sarko v3_protections_and_exec_in_child`, `TMPDIR` on noexec | ok |
 | `browser --selftest` (session restore, network) | example.com and Wikipedia pixel-identical in the child process; HN differs (by design, as on Windows) |
+| Windows exe (xwin, release) run locally, after the merge | `--jstest` 44/44 PASS, `--jsrevive` PASS (audit 0), `--selftest` example.com + Wikipedia identical, HN differs (as before) |
 | `--wpt` subsets | dom/ 229/248, url/ 1846/1972, encoding/ 3604/3729, html/ 437/443, streams/ 1159/1164, fetch/ 777/859; encoding, streams and fetch equal the Windows numbers in master-plan.md / streams.md |
 
 ### What changed
@@ -125,7 +126,7 @@ work (owner decision 2026-12-14).
     `hooks/windows.rs`: IAT patching, VirtualAlloc/VirtualFree, the CRT entry points.
     `hooks/linux.rs`: `-Wl,--wrap=` targets (`malloc calloc realloc free malloc_usable_size
     memalign aligned_alloc posix_memalign strdup strndup mmap munmap exit`; list in
-    spikes/blitz-arena/build.rs, Linux + `spidermonkey` feature only), operator new/delete
+    spikes/blitz-arena/build.rs, Linux only), operator new/delete
     (`_Znwm` and co. defined in our link win over libstdc++'s, so mozjs's C++ allocations take
     the hooks), `exit` -> `_exit`. mold supports `--wrap` (the link resolves `__real_*`).
   - Linux page semantics (gc/Memory.cpp and jit/ProcessExecutableMemory.cpp POSIX paths): an
@@ -136,11 +137,12 @@ work (owner decision 2026-12-14).
     reads as zero on reuse) and keeps the range carved; `madvise(DONTNEED)` passes through (the
     GC never relies on decommitted contents).
   - `statics.rs`: shared `Layout` save/load/audit. `statics/windows.rs`: MSVC /MAP, PE headers,
-    TEB TLS. `statics/linux.rs`: mold `-Map` (build.rs writes `<profile>/deps/<bin>.map` for
+    TEB TLS, PE image key for the `<exe>.smlayout` cache (revive-fast). `statics/linux.rs`: mold `-Map` (build.rs writes `<profile>/deps/<bin>.map` for
     browser, sarko_content, sarko-host, bench, corpus); keeps input sections of mozjs objects in
     `.data`/`.bss`/`.tdata`/`.tbss` (mozjs is built `-fdata-sections`: one variable per
     section); TLS offsets from PT_TLS, the thread's block from `dl_iterate_phdr`
-    (`dlpi_tls_data`). Anchor: `gMozCrashReason` (mold writes demangled C++ names).
+    (`dlpi_tls_data`). Anchor: `gMozCrashReason` (mold writes demangled C++ names). Cache key
+    for `<exe>.smlayout`: the exe file's mtime and size (no link timestamp in an ELF).
   - `world.rs`: Itanium link names, `mapped()` = mincore, `jit_code_bytes()` from
     /proc/self/maps, crash reporter = sigaction (SEGV/BUS/ILL/TRAP/FPE/ABRT; SpiderMonkey's wasm
     handlers, installed later, chain to it) printing the MOZ_CRASH reason and a backtrace.
@@ -192,8 +194,9 @@ work (owner decision 2026-12-14).
 Cargo.toml (libc target dep), spikes/blitz-arena/Cargo.toml (same), build.rs and
 spikes/blitz-arena/build.rs (`-no-pie` on Linux), src/fonts.rs, src/e2e.rs (Linux report-only
 heap check). Owned: src/arena*.rs, src/arena_os/*, .cargo/config.toml, rust-toolchain.toml.
-Phase 1: spikes/blitz-arena/build.rs (`--wrap` list and `-Map` per bin, Linux + spidermonkey
-only), src/net.rs (file URL path, 2 lines), bin/browser.rs (`os_win` facade, `main` ->
+Phase 1: spikes/blitz-arena/build.rs (`--wrap` list and `-Map` per bin, Linux only), src/net.rs (file URL path, 2 lines), bin/browser.rs (`os_win` facade, `main` ->
 `on_page_thread` + exit), input.rs (clipboard cfg), common.rs (`process_cpu_ms`,
 `on_page_thread`, `PAGE_STACK`), anim/selftest.rs and media/selftest.rs (use
-`process_cpu_ms`), js_sm/* (per-OS split), src/arena.rs (`proc_maps` re-export).
+`process_cpu_ms`), js_sm/* (per-OS split), src/arena.rs (`proc_maps` re-export). Merge of master: js_sm/engine.rs `prewarm()` lost its
+`cfg(feature = "spidermonkey")` (the feature is gone, so master never prewarmed), embed/frames.rs
+positioned write portable (`seek_write` was Windows-only).

@@ -389,36 +389,8 @@ fn with_current<R>(slot: usize, f: impl FnOnce() -> R) -> R {
 }
 
 // ---------------------------------------------------------------------------------------
-// C allocator hooks for QuickJS (opaque = slot number)
+// C allocator hook (SpiderMonkey's _msize, js_sm/hooks.rs)
 
-pub unsafe extern "C" fn js_malloc(opaque: *mut c_void, size: usize) -> *mut c_void {
-    let slot = opaque as usize;
-    shared::locked(slot, || unsafe { arena_alloc(slot, Layout::from_size_align_unchecked(size, 16)) as _ })
-}
-pub unsafe extern "C" fn js_calloc(opaque: *mut c_void, n: usize, size: usize) -> *mut c_void {
-    let Some(total) = n.checked_mul(size) else { return std::ptr::null_mut() };
-    let p = unsafe { js_malloc(opaque, total) };
-    if !p.is_null() {
-        unsafe { std::ptr::write_bytes(p as *mut u8, 0, total) };
-    }
-    p
-}
-pub unsafe extern "C" fn js_free(_opaque: *mut c_void, ptr: *mut c_void) {
-    if let Some(slot) = slot_of(ptr as usize) {
-        shared::locked(slot, || unsafe { arena_free(ptr as *mut u8) })
-    }
-}
-pub unsafe extern "C" fn js_realloc(opaque: *mut c_void, ptr: *mut c_void, size: usize) -> *mut c_void {
-    if ptr.is_null() {
-        return unsafe { js_malloc(opaque, size) };
-    }
-    if size == 0 {
-        unsafe { js_free(opaque, ptr) };
-        return std::ptr::null_mut();
-    }
-    let slot = slot_of(ptr as usize).expect("js_realloc of a pointer outside the arenas");
-    shared::locked(slot, || unsafe { arena_realloc(ptr as *mut u8, 16, size) as _ })
-}
 pub unsafe extern "C" fn js_usable_size(ptr: *const c_void) -> usize {
     if ptr.is_null() { 0 } else { unsafe { usable(ptr as *const u8) } }
 }

@@ -2,7 +2,7 @@
 //! off-thread Ion compiles run on a worker inside the tab's arena while the page thread
 //! allocates there too), and reserve-only carving of address space (GC chunks, JIT code pool).
 //!
-//! Every allocator entry point of a slot (Router, the QuickJS hooks, `alloc_in`...) holds that
+//! Every allocator entry point of a slot (Router, `alloc_in`, the SpiderMonkey hooks...) holds that
 //! slot's lock. The lock is process-local and never part of a snapshot.
 
 use super::*;
