@@ -47,6 +47,10 @@ path = "src/lib.rs"
 [dependencies.anyrender]
 version = "0.16.0"
 
+# sarko patch: fast fixed-seed hashing of recorded commands (src/effects.rs filter cache).
+[dependencies.foldhash]
+version = "0.2"
+
 # sarko patch: offscreen raster for software CSS filters (src/effects.rs).
 [dependencies.anyrender_vello_cpu]
 version = "0.20"

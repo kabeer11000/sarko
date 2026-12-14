@@ -101,6 +101,9 @@ fn selftest_run(app: &mut App, child: bool) {
             if app.content_dirty {
                 app.content_dirty = false;
                 app.render_content(&mut buf);
+                // Like the browser: every painted frame is presented (on the GPU a paint adds to
+                // the frame's scene until present() submits it).
+                let _ = app.renderer.as_mut().map(|r| r.present());
             }
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -146,10 +149,15 @@ fn selftest_run(app: &mut App, child: bool) {
             if root.js.has_ctx() { mb(blitz_arena::js::heap_size(root.js.ctx as *mut _)) } else { "-".into() }
         );
         if gpu {
-            app.content_dirty = true;
-            app.render_content(&mut buf);
-            if let Some(px) = app.renderer.as_mut().and_then(|r| r.present()) {
-                buf[..app.w * app.h].copy_from_slice(&px[..app.w * app.h]);
+            // A frame that overflowed vello's (small, growing) buffers is not shown: paint again.
+            for attempt in 0..6 {
+                app.content_dirty = true;
+                app.render_content(&mut buf);
+                if let Some(px) = app.renderer.as_mut().and_then(|r| r.present()) {
+                    buf[..app.w * app.h].copy_from_slice(&px[..app.w * app.h]);
+                    println!("probe gpu frame after {} held-back frame(s)", attempt);
+                    break;
+                }
             }
         }
         if let Ok(path) = std::env::var("PROBE_PNG") {
@@ -644,6 +652,10 @@ fn main() {
         app.auto_sleep();
         app.chrome_tick();
 
+        // A GPU frame held back for overflowing vello's buffers (render_guard.rs): paint again.
+        if app.renderer.as_mut().is_some_and(|r| r.take_repaint()) {
+            (app.content_dirty, app.chrome_dirty) = (true, true);
+        }
         let painted = app.content_dirty || app.chrome_dirty;
         if painted {
             // SARKO_FRAME_STATS=1 appends the frame-phase medians (tasks/render-perf.md).

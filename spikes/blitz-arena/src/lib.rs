@@ -31,6 +31,8 @@ pub mod media;
 pub mod net;
 pub mod render;
 pub mod render_fx;
+pub mod render_guard;
+mod render_mirror;
 pub mod web;
 
 /// Choose the process's JS engine (once): SpiderMonkey when built in (feature `spidermonkey`)
