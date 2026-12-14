@@ -81,6 +81,7 @@ const PAGE_EXECUTE_WRITECOPY: u32 = 0x80;
 const PAGE_GUARD: u32 = 0x100;
 const GENERIC_READ: u32 = 0x8000_0000;
 const GENERIC_EXECUTE: u32 = 0x2000_0000;
+const GENERIC_WRITE: u32 = 0x4000_0000;
 
 // The SpiderMonkey backend (spikes/blitz-arena/src/js_sm/hooks.rs) patches the exe's kernel32
 // VirtualAlloc/VirtualFree imports to carve engine pages out of the current slot. The
@@ -563,7 +564,8 @@ enum Backing {
     Fresh,
     /// Revived from a snapshot: file views for stored chunks, separate reservations for
     /// skipped chunks and for the rest of the slot.
-    View { _file: File, mapping: Handle, views: Vec<usize>, allocs: Vec<usize>, snap: snapshot::Mapped },
+    /// `file` is the snapshot, kept open to write it in place and to hand to the Hibernated.
+    View { file: Option<File>, mapping: Handle, views: Vec<usize>, allocs: Vec<usize>, snap: snapshot::Mapped },
 }
 
 /// A mapped, live arena. Dropping it discards the contents and frees the slot.
@@ -575,6 +577,10 @@ pub struct Arena {
 /// A slot whose contents are on disk.
 pub struct Hibernated {
     claim: Claim,
+    /// The snapshot, still open from the hibernate (path, file, opened writable): reviving
+    /// from it skips an open, and with it the antivirus scan of a just-written file and the
+    /// exFAT close of a modified one (several ms each).
+    kept: Option<(std::path::PathBuf, File, bool)>,
 }
 
 /// Identifies the exact binary: snapshots contain raw code pointers, so they only make
@@ -756,8 +762,8 @@ impl Drop for Release {
     }
 }
 
-/// The mapping object and file of a revived arena, closed on drop.
-struct Opened(Handle, File);
+/// The mapping object (and file, unless kept) of a revived arena, closed on drop.
+struct Opened(Handle, Option<File>);
 
 impl Drop for Opened {
     fn drop(&mut self) {
@@ -777,14 +783,14 @@ fn unmap_backing(slot: usize, backing: Backing) -> Option<Opened> {
                 VirtualFree(base, 0, MEM_RELEASE);
                 None
             }
-            Backing::View { _file, mapping, views, allocs, .. } => {
+            Backing::View { file, mapping, views, allocs, .. } => {
                 for v in views {
                     UnmapViewOfFile(v as *const c_void);
                 }
                 for a in allocs {
                     VirtualFree(a as *mut c_void, 0, MEM_RELEASE);
                 }
-                Some(Opened(mapping, _file))
+                Some(Opened(mapping, file))
             }
         }
     }

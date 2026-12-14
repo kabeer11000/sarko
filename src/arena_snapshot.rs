@@ -79,6 +79,7 @@ impl SnapLayout {
 /// What a revived arena remembers about the file it is mapped from.
 pub(super) struct Mapped {
     path: Option<PathBuf>,
+    writable: bool, // the backing file handle has write access
     layout: SnapLayout,
     data_chunks: usize, // chunks in the file's data region (live and garbage)
     file_len: u64,
@@ -377,7 +378,14 @@ impl Arena {
             let p = unsafe { plan(h, base, len, Some(old)) };
             // Compact once garbage would outweigh the live data.
             if p.reused * 2 >= old.data_chunks {
-                let f = std::fs::OpenOptions::new().read(true).write(true).open(path)?;
+                let opened;
+                let f = match &self.backing {
+                    Backing::View { file: Some(f), .. } if old.writable => f,
+                    _ => {
+                        opened = std::fs::OpenOptions::new().read(true).write(true).open(path)?;
+                        &opened
+                    }
+                };
                 // Invalidate first: a crash part-way must not leave a valid mix of two states.
                 write_at(&f, &[0; 16], old.file_len - 16)?;
                 if durable {
@@ -390,16 +398,23 @@ impl Arena {
                 if durable {
                     f.sync_data()?;
                 }
-                return Ok(Hibernated { claim: self.release_later() });
+                let writable = old.writable;
+                let mut this = self;
+                let kept = match &mut this.backing {
+                    Backing::View { file, .. } => file.take().map(|f| (path.to_path_buf(), f, writable)),
+                    _ => None,
+                };
+                return Ok(Hibernated { claim: this.release_later(), kept });
             }
         }
         let tmp = path.with_extension("tmp");
-        let h = self.hibernate_to(File::create(&tmp)?, durable)?;
+        let f = open_rwx(&tmp, true)?;
+        let claim = self.write_full(&f, durable)?;
         if compacting {
-            wait_released(h.slot(), true); // a file with an open mapping cannot be replaced
+            wait_released(claim.0, true); // a file with an open mapping cannot be replaced
         }
         std::fs::rename(&tmp, path)?;
-        Ok(h)
+        Ok(Hibernated { claim, kept: Some((path.to_path_buf(), f, true)) })
     }
 
     /// Stamp the header for a snapshot; returns it with the slot base and the stored length.
@@ -418,15 +433,19 @@ impl Arena {
     /// `hibernate` into an open, empty, writable file: a sandboxed content process gets the
     /// handle from its broker and needs no file system access of its own.
     pub fn hibernate_to(self, f: File, durable: bool) -> io::Result<Hibernated> {
+        Ok(Hibernated { claim: self.write_full(&f, durable)?, kept: None })
+    }
+
+    /// Write the whole snapshot into an empty file and release the arena.
+    fn write_full(self, f: &File, durable: bool) -> io::Result<Claim> {
         let (h, base, len) = self.prepare();
         // Safety: the slot is mapped and quiescent (module rules: between tasks).
         let p = unsafe { plan(h, base, len, None) };
-        unsafe { write(&f, base, &p, 0)? };
+        unsafe { write(f, base, &p, 0)? };
         if durable {
             f.sync_all()?;
         }
-        drop(f);
-        Ok(Hibernated { claim: self.release_later() })
+        Ok(self.release_later())
     }
 }
 
@@ -439,11 +458,32 @@ pub(super) struct SnapInfo {
     file_len: u64,
 }
 
-fn read_info(path: &Path) -> io::Result<(File, SnapInfo)> {
+/// Open a snapshot with execute access (revived JIT code pages run from the copy-on-write
+/// view) and write access (in-place hibernate), or with `create` create it empty.
+fn open_rwx(path: &Path, create: bool) -> io::Result<File> {
     use std::os::windows::fs::OpenOptionsExt;
-    // Execute access lets revived JIT code pages run from the copy-on-write view.
-    let f = std::fs::OpenOptions::new().read(true).access_mode(GENERIC_READ | GENERIC_EXECUTE).open(path)?;
-    read_info_from(f, &path.display().to_string())
+    let mut o = std::fs::OpenOptions::new();
+    o.read(true).write(true).access_mode(GENERIC_READ | GENERIC_WRITE | GENERIC_EXECUTE);
+    if create {
+        o.create(true).truncate(true);
+    }
+    o.open(path)
+}
+
+/// Open a snapshot to revive it: (file, writable). Falls back to read and execute access.
+fn open_snapshot(path: &Path) -> io::Result<(File, bool)> {
+    use std::os::windows::fs::OpenOptionsExt;
+    match open_rwx(path, false) {
+        Ok(f) => Ok((f, true)),
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+            Ok((std::fs::OpenOptions::new().read(true).access_mode(GENERIC_READ | GENERIC_EXECUTE).open(path)?, false))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+fn read_info(path: &Path) -> io::Result<(File, SnapInfo)> {
+    read_info_from(open_snapshot(path)?.0, &path.display().to_string())
 }
 
 /// `read_info` for an open snapshot file (`name` is for error messages).
@@ -506,7 +546,7 @@ impl Hibernated {
     /// Claim the slot recorded in a snapshot file (e.g. at session restore).
     pub fn open(path: &Path) -> io::Result<Hibernated> {
         let (_, info) = read_info(path)?;
-        Ok(Hibernated { claim: Claim::exact(info.slot)? })
+        Ok(Hibernated { claim: Claim::exact(info.slot)?, kept: None })
     }
 
     pub fn slot(&self) -> usize {
@@ -516,9 +556,13 @@ impl Hibernated {
     /// Map the snapshot copy-on-write at its original address. Stored chunks load lazily from
     /// the file; skipped chunks are fresh zero (or reserved) memory; page protections are
     /// restored. Hibernating back to `path` later writes only what changed.
-    pub fn revive(self, path: &Path) -> io::Result<Arena> {
-        let (file, info) = read_info(path)?;
-        self.map(file, info, Some(path.to_path_buf()))
+    pub fn revive(mut self, path: &Path) -> io::Result<Arena> {
+        let (f, writable) = match self.kept.take() {
+            Some((p, f, w)) if p == path => (f, w),
+            _ => open_snapshot(path)?,
+        };
+        let (file, info) = read_info_from(f, &path.display().to_string())?;
+        self.map(file, info, Some(path.to_path_buf()), writable)
     }
 
     /// Claim the snapshot's slot and revive it from an open file (opened with read and
@@ -526,16 +570,16 @@ impl Hibernated {
     /// that get the handle from their broker.
     pub fn revive_from(f: File) -> io::Result<Arena> {
         let (file, info) = read_info_from(f, "snapshot")?;
-        Hibernated { claim: Claim::exact(info.slot)? }.map(file, info, None)
+        Hibernated { claim: Claim::exact(info.slot)?, kept: None }.map(file, info, None, false)
     }
 
     /// `revive` from an open file, for a caller that already holds the slot.
     pub fn revive_file(self, f: File) -> io::Result<Arena> {
         let (file, info) = read_info_from(f, "snapshot")?;
-        self.map(file, info, None)
+        self.map(file, info, None, false)
     }
 
-    fn map(self, file: File, info: SnapInfo, path: Option<PathBuf>) -> io::Result<Arena> {
+    fn map(self, file: File, info: SnapInfo, path: Option<PathBuf>, writable: bool) -> io::Result<Arena> {
         if info.slot != self.claim.0 {
             return Err(io::Error::other("snapshot belongs to another slot"));
         }
@@ -640,8 +684,8 @@ impl Hibernated {
                 }
             }
             header(info.slot).committed = info.len;
-            let snap = Mapped { path, layout: info.layout, data_chunks: info.data_chunks, file_len: info.file_len };
-            Ok(Arena { claim: Some(self.claim), backing: Backing::View { _file: file, mapping, views, allocs, snap } })
+            let snap = Mapped { path, writable, layout: info.layout, data_chunks: info.data_chunks, file_len: info.file_len };
+            Ok(Arena { claim: Some(self.claim), backing: Backing::View { file: Some(file), mapping, views, allocs, snap } })
         }
     }
 }
