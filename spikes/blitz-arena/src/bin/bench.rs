@@ -47,7 +47,7 @@ const MIB: f64 = 1048576.0;
 // ------------------------------------------------------------------------------- setup
 
 fn repo() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap().to_path_buf()
+    blitz_arena::tests_dir().join("../../..")
 }
 
 fn bench_dir() -> PathBuf {
@@ -55,7 +55,7 @@ fn bench_dir() -> PathBuf {
 }
 
 fn fixture(name: &str) -> String {
-    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("bench").join(name);
+    let p = blitz_arena::tests_dir().join("bench").join(name);
     format!("file:///{}", p.display().to_string().replace('\\', "/"))
 }
 
@@ -724,7 +724,7 @@ fn main() {
     let sites: Vec<(String, String)> = if args.iter().any(|a| a == "--no-net") {
         Vec::new()
     } else {
-        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/bench/sites.txt"))
+        std::fs::read_to_string(blitz_arena::tests_dir().join("bench/sites.txt"))
             .unwrap_or_default()
             .lines()
             .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))

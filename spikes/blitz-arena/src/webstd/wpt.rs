@@ -90,7 +90,7 @@ fn serve(root: PathBuf, mut s: TcpStream) {
 
 /// Runs the manifest (or the entries containing `filter`). Returns (passed, total).
 pub fn run(app: &mut App, filter: Option<&str>) -> (usize, usize) {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("wpt");
+    let root = crate::tests_dir().join("wpt");
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind wpt server");
     let port = listener.local_addr().expect("wpt server address").port();
     let serve_root = root.clone();

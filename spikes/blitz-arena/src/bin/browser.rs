@@ -173,13 +173,13 @@ fn selftest_run(app: &mut App, child: bool) {
         return;
     }
     if std::env::args().any(|a| a == "--jsrevive") {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("js.html");
+        let path = blitz_arena::tests_dir().join("js.html");
         let url = format!("file:///{}", path.display().to_string().replace('\\', "/"));
         let ok = blitz_arena::jsrevive::run(app, child, &url);
         std::process::exit(if ok { 0 } else { 1 });
     }
     if std::env::args().any(|a| a == "--jstest") {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("js.html");
+        let path = blitz_arena::tests_dir().join("js.html");
         let url = format!("file:///{}", path.display().to_string().replace('\\', "/"));
         app.new_tab(&url);
         let t0 = Instant::now();

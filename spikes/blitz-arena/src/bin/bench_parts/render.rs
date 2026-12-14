@@ -11,7 +11,7 @@ use blitz_arena::input::Mods;
 use blitz_arena::render::FrameStats;
 
 fn css_fixture(name: &str) -> String {
-    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("css").join(name);
+    let p = blitz_arena::tests_dir().join("css").join(name);
     format!("file:///{}", p.display().to_string().replace('\\', "/"))
 }
 
