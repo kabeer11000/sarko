@@ -1,4 +1,4 @@
-//! Embedding protocol v2 (spec: tasks/embed-protocol.md). Frames on stdin/stdout of
+//! Embedding protocol v3 (spec: tasks/embed-protocol.md). Frames on stdin/stdout of
 //! sarko-host: u32 little-endian byte length, then that many bytes of UTF-8 JSON.
 
 use serde::{Deserialize, Serialize};
@@ -6,10 +6,17 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
 
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
+/// What this host supports beyond the protocol number (v3 hello `features`): additive work is
+/// announced here instead of bumping the version.
+pub const FEATURES: &[&str] = &["send_input", "headless", "shared_memory", "restore_key", "policy", "content_settings", "gpu_raster"];
+/// Questions a v3 client may subscribe to (hello `subscribe`); unsubscribed ones take their
+/// default without a round trip. v1/v2 clients are subscribed to `permission_request`.
+pub const SUBSCRIBABLE: &[&str] = &["permission_request", "will_navigate", "file_chooser", "auth", "dialog"];
 /// Oldest protocol a client may ask for in `hello` (v1 clients get v1 behaviour: no
 /// download flow; every v2 addition is otherwise additive).
 pub const MIN_PROTOCOL: u32 = 1;
+
 /// Frames larger than this are a protocol error (a capture of a 4K view is ~10 MB base64).
 pub const MAX_FRAME: usize = 64 << 20;
 
@@ -36,9 +43,16 @@ fn yes() -> bool {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "method", content = "params", rename_all = "snake_case")]
 pub enum Call {
-    Hello { protocol: u32 },
+    Hello {
+        protocol: u32,
+        /// v3: questions the client answers (SUBSCRIBABLE).
+        #[serde(default)]
+        subscribe: Vec<String>,
+    },
     CreateView {
         url: String,
+        /// Child window of this HWND; absent or 0: no window (`target` shared_memory/headless).
+        #[serde(default)]
         parent_hwnd: u64,
         rect: Rect,
         #[serde(default)]
@@ -54,6 +68,14 @@ pub enum Call {
         trusted: bool,
         #[serde(default)]
         user_agent: Option<String>,
+        /// v3: "window" (default with a parent), "shared_memory" (frames in a mapped file,
+        /// `frame_ready` events) or "headless" (capture only).
+        #[serde(default)]
+        target: Option<String>,
+        /// v3: save the view under this key when the host exits and restore it here if a view
+        /// was saved under it (`url` is then only the fallback).
+        #[serde(default)]
+        restore_key: Option<String>,
     },
     Navigate { view: String, url: String },
     GoBack { view: String },
@@ -249,6 +271,70 @@ pub enum Call {
         idle_secs: Option<u64>,
     },
     SetAudioMuted { view: String, muted: bool },
+
+    // ---- v3
+    /// One input event (crate::api::InputEvent: type, x, y, button, dx, dy, key, code, text,
+    /// ctrl, shift, alt); device px of the view.
+    SendInput { view: String, event: crate::api::InputEvent },
+    /// Answer to `will_navigate`: allow (optionally to another `url`) or cancel.
+    NavigationDecision {
+        id: u64,
+        allow: bool,
+        #[serde(default)]
+        url: Option<String>,
+    },
+    /// Answer to `file_chooser` (empty = cancelled).
+    FileChooserReply {
+        id: u64,
+        #[serde(default)]
+        paths: Vec<String>,
+    },
+    /// Answer to `auth_required`; no `user` cancels.
+    AuthReply {
+        id: u64,
+        #[serde(default)]
+        user: Option<String>,
+        #[serde(default)]
+        password: Option<String>,
+    },
+    /// Declarative policy (decided in the host, no round trip); fields given replace the
+    /// current ones.
+    SetPolicy {
+        /// origin ("*" = any) -> permission name -> granted.
+        #[serde(default)]
+        permissions: Option<BTreeMap<String, BTreeMap<String, bool>>>,
+        /// URL prefixes page-initiated navigations may not load.
+        #[serde(default)]
+        block_navigation: Option<Vec<String>>,
+        /// confirm() result.
+        #[serde(default)]
+        confirm: Option<bool>,
+        /// prompt() result (until set: null, as if cancelled).
+        #[serde(default)]
+        prompt: Option<String>,
+        #[serde(default)]
+        subscribe: Option<Vec<String>>,
+    },
+    /// Without `view`: the profile default for later documents. Fields given replace.
+    SetContentSettings {
+        #[serde(default)]
+        view: Option<String>,
+        #[serde(default)]
+        javascript: Option<bool>,
+        #[serde(default)]
+        images: Option<bool>,
+        /// "light" or "dark" (prefers-color-scheme), view only.
+        #[serde(default)]
+        color_scheme: Option<String>,
+        /// navigator.languages and Accept-Language, e.g. ["de-DE", "en"].
+        #[serde(default)]
+        languages: Option<Vec<String>>,
+        /// false: window.open and target links are dropped instead of navigation_requested.
+        #[serde(default)]
+        popups: Option<bool>,
+    },
+    GetSavedViews {},
+    DiscardSavedView { key: String },
 }
 
 fn ok_status() -> u16 {
@@ -288,8 +374,10 @@ impl Call {
             | Call::PermissionDecision { view, .. }
             | Call::CheckBeforeUnload { view }
             | Call::SetHibernation { view, .. }
-            | Call::SetAudioMuted { view, .. } => Some(view),
-            Call::GetState { view } | Call::SetUserAgent { view, .. } | Call::SetExtraHeaders { view, .. } | Call::DownloadUrl { view, .. } | Call::GetMemory { view } => view.as_deref(),
+            | Call::SetAudioMuted { view, .. }
+            | Call::SendInput { view, .. } => Some(view),
+            Call::GetState { view }
+            | Call::SetContentSettings { view, .. } | Call::SetUserAgent { view, .. } | Call::SetExtraHeaders { view, .. } | Call::DownloadUrl { view, .. } | Call::GetMemory { view } => view.as_deref(),
             _ => None,
         }
     }
@@ -343,7 +431,7 @@ pub struct ViewState {
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum Event {
     /// First frame the host writes.
-    Hello { protocol: u32, version: String, pid: u32, profile: String },
+    Hello { protocol: u32, version: String, pid: u32, profile: String, features: Vec<String> },
     ViewState(ViewState),
     /// A link asked for a new window (target=_blank, middle click, ctrl+click). The host does
     /// not open it; the embedder decides (usually create_view in a new tab).
@@ -353,7 +441,9 @@ pub enum Event {
     Revived { view: String, ms: f64 },
     Crashed { view: String, reason: String },
     /// A key the view did not use (accelerators such as Ctrl+T belong to the embedder).
-    UnhandledKey { view: String, key: u32, ctrl: bool, shift: bool, alt: bool },
+    /// `key` is the Windows virtual-key code (0 for injected events); v3 adds the DOM
+    /// `dom_key` and `code`.
+    UnhandledKey { view: String, key: u32, ctrl: bool, shift: bool, alt: bool, dom_key: String, code: String },
 
     // ---- v2
     /// level: log, warn or error.
@@ -384,6 +474,22 @@ pub enum Event {
     DownloadDone { id: u64, state: String, path: Option<String>, error: Option<String> },
     /// The page kept the host busy this long in one go (script or render).
     Unresponsive { view: String, ms: f64 },
+
+    // ---- v3
+    /// A shared-memory view has a new frame: `width * height` 0x00RRGGBB pixels at byte
+    /// `offset` of its frames file (frames.rs has the layout); `damage` = [x, y, width,
+    /// height] of what changed since the previous frame; `copy_ms` = host time to store it.
+    FrameReady { view: String, seq: u64, slot: u32, offset: u64, width: u32, height: u32, damage: [u32; 4], copy_ms: f64 },
+    /// The CSS cursor over the view changed (offscreen views draw it themselves).
+    CursorChanged { view: String, cursor: String },
+    /// Subscribed: a page-initiated navigation waits for `navigation_decision` (allowed after 10 s).
+    WillNavigate { id: u64, view: String, url: String },
+    /// Subscribed: `<input type=file>` waits for `file_chooser_reply` (cancelled after 120 s).
+    FileChooser { id: u64, view: String, multiple: bool },
+    /// Subscribed: HTTP authentication, answer with `auth_reply` (cancelled after 120 s).
+    AuthRequired { id: u64, view: String, url: String, realm: String, scheme: String },
+    /// Subscribed: alert/confirm/prompt ran (answered from `set_policy`, the page did not wait).
+    Dialog { view: String, kind: String, message: String },
 }
 
 pub fn read_frame(r: &mut impl Read) -> io::Result<Option<Vec<u8>>> {

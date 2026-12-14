@@ -1,10 +1,11 @@
-// Client for sarko-host (embedding protocol v2, see tasks/embed-protocol.md).
+// Client for sarko-host (embedding protocol v3, see tasks/embed-protocol.md).
 // Plain ESM, no dependencies; works in Node and Bun (and an Electron main process).
 
 import { spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
+import fs from 'node:fs'
 
-export const PROTOCOL = 2
+export const PROTOCOL = 3
 
 /** HWND as a number: accepts a number, a bigint or Electron's getNativeWindowHandle() Buffer. */
 export function hwndToNumber(h) {
@@ -35,7 +36,9 @@ async function protocolAnswer(r) {
 export class SarkoHost extends EventEmitter {
   /**
    * Start sarko-host and complete the handshake.
-   * opts: { profile, dataDir, idleSecs, proxy, args, env, stderr: 'inherit' | 'pipe' | 'ignore', timeoutMs }
+   * opts: { profile, dataDir, idleSecs, proxy, gpu, subscribe, args, env, stderr: 'inherit' | 'pipe' | 'ignore', timeoutMs }
+   * subscribe: questions this client answers ('permission_request', 'will_navigate', 'file_chooser',
+   * 'auth', 'dialog'); the host decides the rest itself (default: ['permission_request']).
    */
   static async spawn(exePath, opts = {}) {
     const args = [...(opts.args ?? [])]
@@ -43,6 +46,7 @@ export class SarkoHost extends EventEmitter {
     if (opts.dataDir) args.push('--data-dir', opts.dataDir)
     if (opts.idleSecs != null) args.push('--idle-secs', String(opts.idleSecs))
     if (opts.proxy) args.push('--proxy', opts.proxy)
+    if (opts.gpu) args.push('--gpu')
     const child = spawn(exePath, args, {
       stdio: ['pipe', 'pipe', opts.stderr ?? 'inherit'],
       env: opts.env ?? process.env,
@@ -69,7 +73,7 @@ export class SarkoHost extends EventEmitter {
       throw new Error(`sarko-host speaks protocol ${hello.protocol}, client needs ${PROTOCOL}`)
     }
     host.info = hello
-    await host.request('hello', { protocol: PROTOCOL })
+    await host.request('hello', { protocol: PROTOCOL, subscribe: opts.subscribe ?? ['permission_request'] })
     return host
   }
 
@@ -173,6 +177,16 @@ export class SarkoHost extends EventEmitter {
       case 'download_started':
         if (!this.#listeners('download_started', view)) this.request('download_decision', { id: msg.id, path: null }).catch(ignore)
         return
+      // v3 questions (sent only when subscribed): unanswered ones take the host's default now.
+      case 'will_navigate':
+        if (!this.#listeners('will_navigate', view)) this.request('navigation_decision', { id: msg.id, allow: true }).catch(ignore)
+        return
+      case 'file_chooser':
+        if (!this.#listeners('file_chooser', view)) this.request('file_chooser_reply', { id: msg.id, paths: [] }).catch(ignore)
+        return
+      case 'auth_required':
+        if (!this.#listeners('auth_required', view)) this.request('auth_reply', { id: msg.id }).catch(ignore)
+        return
     }
   }
 
@@ -189,11 +203,15 @@ export class SarkoHost extends EventEmitter {
     })
   }
 
-  /** opts: { url, parent (HWND), rect: {x, y, width, height} in device pixels, scale?, visible?, profile?, preload?, trusted?, userAgent? } */
+  /**
+   * opts: { url, parent (HWND; omit for offscreen), rect: {x, y, width, height} in device pixels, scale?,
+   * visible?, profile?, preload?, trusted?, userAgent?, target?: 'window' | 'shared_memory' | 'headless',
+   * restoreKey? (saved when the host exits, restored by a later host) }
+   */
   async createView(opts) {
-    const { view } = await this.request('create_view', {
+    const r = await this.request('create_view', {
       url: opts.url,
-      parent_hwnd: hwndToNumber(opts.parent),
+      parent_hwnd: opts.parent == null ? 0 : hwndToNumber(opts.parent),
       rect: opts.rect,
       scale: opts.scale,
       visible: opts.visible ?? true,
@@ -201,11 +219,44 @@ export class SarkoHost extends EventEmitter {
       preload: opts.preload,
       trusted: opts.trusted ?? false,
       user_agent: opts.userAgent,
+      target: opts.target,
+      restore_key: opts.restoreKey,
     })
-    const v = new SarkoView(this, view)
-    v.state = this.states.get(view) ?? null
-    this.views.set(view, v)
+    const v = new SarkoView(this, r.view)
+    v.state = this.states.get(r.view) ?? null
+    v.restored = !!r.restored
+    v.framesPath = r.frames_path ?? null
+    this.views.set(r.view, v)
     return v
+  }
+
+  // ---- policy (decided in the host without a round trip) and questions
+  /** { permissions: {origin|'*': {name: granted}}, blockNavigation: [url prefixes], confirm, prompt, subscribe } */
+  setPolicy({ permissions, blockNavigation, confirm, prompt, subscribe } = {}) {
+    return this.request('set_policy', { permissions, block_navigation: blockNavigation, confirm, prompt, subscribe })
+  }
+  /** Profile defaults: { javascript, images, languages, popups } (see SarkoView.setContentSettings). */
+  setContentSettings(settings) {
+    return this.request('set_content_settings', settings)
+  }
+  /** Answer 'will_navigate' (url: go somewhere else instead). */
+  decideNavigation(id, allow, url) {
+    return this.request('navigation_decision', { id, allow, url })
+  }
+  /** Answer 'file_chooser' ([] cancels). */
+  chooseFiles(id, paths) {
+    return this.request('file_chooser_reply', { id, paths })
+  }
+  /** Answer 'auth_required' (no user cancels). */
+  replyAuth(id, user, password) {
+    return this.request('auth_reply', { id, user, password })
+  }
+  /** Views an earlier host saved: [{key, url, title, snapshot}]. */
+  async getSavedViews() {
+    return (await this.request('get_saved_views', {})).views
+  }
+  discardSavedView(key) {
+    return this.request('discard_saved_view', { key })
   }
 
   async getState() {
@@ -419,6 +470,48 @@ export class SarkoView extends EventEmitter {
   }
   downloadURL(url) {
     return this.#call('download_url', { url })
+  }
+
+  // ---- input (offscreen views get all their input this way; window views may too)
+  /** One protocol input event: { type: mouse_move|mouse_down|mouse_up|mouse_leave|wheel|key_down|key_up|text,
+   * x, y (device px), button (0 main, 1 middle, 2 right), dx, dy, key, code (DOM values), text, ctrl, shift, alt } */
+  sendInput(event) {
+    return this.#call('send_input', { event })
+  }
+  /** Electron's webContents.sendInputEvent shape: mouseDown/mouseUp/mouseMove/mouseWheel/keyDown/keyUp/char. */
+  sendInputEvent(e) {
+    const m = new Set((e.modifiers ?? []).map((x) => x.toLowerCase()))
+    const base = { x: e.x ?? 0, y: e.y ?? 0, ctrl: m.has('control') || m.has('ctrl'), shift: m.has('shift'), alt: m.has('alt') }
+    const button = { left: 0, middle: 1, right: 2 }[e.button ?? 'left'] ?? 0
+    const key = e.keyCode ?? ''
+    const named = key.length > 1 ? key[0].toUpperCase() + key.slice(1) : key
+    switch (e.type) {
+      case 'mouseDown': return this.sendInput({ type: 'mouse_down', button, ...base })
+      case 'mouseUp': return this.sendInput({ type: 'mouse_up', button, ...base })
+      case 'mouseMove': return this.sendInput({ type: 'mouse_move', ...base })
+      case 'mouseLeave': return this.sendInput({ type: 'mouse_leave', ...base })
+      // Electron: positive deltaY scrolls up.
+      case 'mouseWheel': return this.sendInput({ type: 'wheel', ...base, dx: -(e.deltaX ?? 0), dy: -(e.deltaY ?? 0) })
+      case 'keyDown': return this.sendInput({ type: 'key_down', ...base, key: named, code: named })
+      case 'keyUp': return this.sendInput({ type: 'key_up', ...base, key: named, code: named })
+      case 'char': return this.sendInput({ type: 'text', ...base, text: key })
+      default: return Promise.reject(new Error(`sendInputEvent: unsupported type ${e.type}`))
+    }
+  }
+  /** { javascript, images, colorScheme: 'light'|'dark', languages: [...], popups } for this view. */
+  setContentSettings({ javascript, images, colorScheme, languages, popups } = {}) {
+    return this.#call('set_content_settings', { javascript, images, color_scheme: colorScheme, languages, popups })
+  }
+  /** Pixels of a 'frame_ready' event of a shared_memory view: width*height 0x00RRGGBB u32s (BGRA bytes). */
+  readFrame(ev) {
+    const buf = Buffer.alloc(ev.width * ev.height * 4)
+    const fd = fs.openSync(this.framesPath, 'r')
+    try {
+      fs.readSync(fd, buf, 0, buf.length, ev.offset)
+    } finally {
+      fs.closeSync(fd)
+    }
+    return buf
   }
 
   /** Resolves once a view_state event satisfies pred (checks the latest state first). */

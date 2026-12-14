@@ -2,7 +2,7 @@
 import { EventEmitter } from 'node:events'
 import { ChildProcess } from 'node:child_process'
 
-export declare const PROTOCOL: 2
+export declare const PROTOCOL: 3
 
 /** Device pixels relative to the parent window's client area. */
 export interface Rect {
@@ -35,13 +35,13 @@ export interface ViewState {
   hibernation: 'auto' | 'never'
 }
 
-export interface HelloEvent { event: 'hello'; protocol: number; version: string; pid: number; profile: string }
+export interface HelloEvent { event: 'hello'; protocol: number; version: string; pid: number; profile: string; features: string[] }
 export interface NavigationRequestedEvent { event: 'navigation_requested'; view: string; url: string; disposition: 'foreground_tab' | 'background_tab' | 'new_window' }
 export interface LinkHoverEvent { event: 'link_hover'; view: string; url: string | null }
 export interface HibernatedEvent { event: 'hibernated'; view: string; ms: number; bytes: number; reason: 'requested' | 'idle' }
 export interface RevivedEvent { event: 'revived'; view: string; ms: number }
 export interface CrashedEvent { event: 'crashed'; view: string; reason: string }
-export interface UnhandledKeyEvent { event: 'unhandled_key'; view: string; key: number; ctrl: boolean; shift: boolean; alt: boolean }
+export interface UnhandledKeyEvent { event: 'unhandled_key'; view: string; key: number; ctrl: boolean; shift: boolean; alt: boolean; dom_key: string; code: string }
 export interface ConsoleMessageEvent { event: 'console_message'; view: string; level: 'log' | 'warn' | 'error'; message: string }
 export interface PageErrorEvent { event: 'page_error'; view: string; message: string }
 export interface IpcMessageEvent { event: 'ipc_message'; view: string; channel: string; args: unknown[]; invoke_id?: number }
@@ -55,11 +55,39 @@ export interface DownloadStartedEvent { event: 'download_started'; id: number; v
 export interface DownloadProgressEvent { event: 'download_progress'; id: number; received: number; total: number | null }
 export interface DownloadDoneEvent { event: 'download_done'; id: number; state: 'completed' | 'cancelled' | 'interrupted'; path: string | null; error: string | null }
 export interface UnresponsiveEvent { event: 'unresponsive'; view: string; ms: number }
+// v3
+export interface FrameReadyEvent { event: 'frame_ready'; view: string; seq: number; slot: number; offset: number; width: number; height: number; damage: [number, number, number, number]; copy_ms: number }
+export interface CursorChangedEvent { event: 'cursor_changed'; view: string; cursor: string }
+export interface WillNavigateEvent { event: 'will_navigate'; id: number; view: string; url: string }
+export interface FileChooserEvent { event: 'file_chooser'; id: number; view: string; multiple: boolean }
+export interface AuthRequiredEvent { event: 'auth_required'; id: number; view: string; url: string; realm: string; scheme: string }
+export interface DialogEvent { event: 'dialog'; view: string; kind: 'alert' | 'confirm' | 'prompt'; message: string }
+export type Question = 'permission_request' | 'will_navigate' | 'file_chooser' | 'auth' | 'dialog'
+/** send_input event; coordinates and deltas in device px of the view. */
+export interface InputEvent {
+  type: 'mouse_move' | 'mouse_down' | 'mouse_up' | 'mouse_leave' | 'wheel' | 'key_down' | 'key_up' | 'text'
+  x?: number
+  y?: number
+  /** 0 main, 1 middle, 2 right. */
+  button?: number
+  dx?: number
+  /** Positive scrolls down. */
+  dy?: number
+  /** DOM KeyboardEvent.key / .code ("Enter", "a"; "KeyA"). */
+  key?: string
+  code?: string
+  text?: string
+  ctrl?: boolean
+  shift?: boolean
+  alt?: boolean
+}
+export interface ContentSettings { javascript?: boolean; images?: boolean; languages?: string[]; popups?: boolean }
 
 export type HostEvent =
   | HelloEvent | ViewState | NavigationRequestedEvent | LinkHoverEvent | HibernatedEvent | RevivedEvent | CrashedEvent | UnhandledKeyEvent
   | ConsoleMessageEvent | PageErrorEvent | IpcMessageEvent | RequestEvent | ProtocolRequestEvent | LoadFailedEvent | PermissionRequestEvent
   | NotificationEvent | DownloadStartedEvent | DownloadProgressEvent | DownloadDoneEvent | UnresponsiveEvent
+  | FrameReadyEvent | CursorChangedEvent | WillNavigateEvent | FileChooserEvent | AuthRequiredEvent | DialogEvent
 
 interface EventMap {
   view_state: ViewState
@@ -81,6 +109,12 @@ interface EventMap {
   download_progress: DownloadProgressEvent
   download_done: DownloadDoneEvent
   unresponsive: UnresponsiveEvent
+  frame_ready: FrameReadyEvent
+  cursor_changed: CursorChangedEvent
+  will_navigate: WillNavigateEvent
+  file_chooser: FileChooserEvent
+  auth_required: AuthRequiredEvent
+  dialog: DialogEvent
 }
 
 export interface SpawnOptions {
@@ -92,6 +126,10 @@ export interface SpawnOptions {
   idleSecs?: number
   /** Proxy for every request of the profile, e.g. 'socks5h://127.0.0.1:9050'. */
   proxy?: string
+  /** Raster on the GPU (device opened at the first frame) instead of the CPU. */
+  gpu?: boolean
+  /** Questions this client answers (default ['permission_request']); the host decides the rest. */
+  subscribe?: Question[]
   args?: string[]
   env?: NodeJS.ProcessEnv
   stderr?: 'inherit' | 'pipe' | 'ignore'
@@ -100,8 +138,8 @@ export interface SpawnOptions {
 
 export interface CreateViewOptions {
   url: string
-  /** HWND of the embedder window: number, bigint, or BrowserWindow.getNativeWindowHandle(). */
-  parent: number | bigint | Uint8Array
+  /** HWND of the embedder window: number, bigint, or BrowserWindow.getNativeWindowHandle(). Omit for offscreen views. */
+  parent?: number | bigint | Uint8Array
   rect: Rect
   /** Device pixel ratio (default 1). */
   scale?: number
@@ -112,6 +150,10 @@ export interface CreateViewOptions {
   /** Allow the preload and the IPC bridge on any origin (the preload shares the page's JS context). */
   trusted?: boolean
   userAgent?: string
+  /** 'window' (default with a parent), 'shared_memory' (frame_ready events + readFrame) or 'headless' (capture only). */
+  target?: 'window' | 'shared_memory' | 'headless'
+  /** Save the view when the host exits; a later host restores it from this key. */
+  restoreKey?: string
 }
 
 export interface CaptureResult {
@@ -158,6 +200,13 @@ export declare class SarkoHost extends EventEmitter {
   getMemory(): Promise<{ views: MemoryInfo[]; process: { working_set_bytes: number; private_bytes: number } }>
   handle(channel: string, handler: IpcHandler): void
   removeHandler(channel: string): void
+  setPolicy(p: { permissions?: Record<string, Record<string, boolean>>; blockNavigation?: string[]; confirm?: boolean; prompt?: string; subscribe?: Question[] }): Promise<{}>
+  setContentSettings(s: ContentSettings): Promise<{}>
+  decideNavigation(id: number, allow: boolean, url?: string): Promise<{}>
+  chooseFiles(id: number, paths: string[]): Promise<{}>
+  replyAuth(id: number, user?: string, password?: string): Promise<{}>
+  getSavedViews(): Promise<{ key: string; url: string; title: string; snapshot: boolean }[]>
+  discardSavedView(key: string): Promise<{ discarded: boolean }>
   close(): Promise<void>
   on<K extends keyof EventMap>(event: K, cb: (e: EventMap[K]) => void): this
   on(event: 'event', cb: (e: HostEvent) => void): this
@@ -169,6 +218,16 @@ export declare class SarkoView extends EventEmitter {
   readonly id: string
   /** Latest view_state (updated from events). */
   state: ViewState | null
+  /** createView restored a saved view (restoreKey). */
+  restored: boolean
+  /** Frames file of a shared_memory view. */
+  framesPath: string | null
+  sendInput(event: InputEvent): Promise<{}>
+  /** Electron's sendInputEvent shape (mouseDown, mouseUp, mouseMove, mouseWheel, keyDown, keyUp, char). */
+  sendInputEvent(e: { type: string; x?: number; y?: number; button?: 'left' | 'middle' | 'right'; modifiers?: string[]; deltaX?: number; deltaY?: number; keyCode?: string }): Promise<{}>
+  setContentSettings(s: ContentSettings & { colorScheme?: 'light' | 'dark' }): Promise<{}>
+  /** Pixels of a frame_ready event: width*height 0x00RRGGBB (BGRA bytes). */
+  readFrame(ev: FrameReadyEvent): Buffer
   navigate(url: string): Promise<{}>
   goBack(): Promise<{}>
   goForward(): Promise<{}>

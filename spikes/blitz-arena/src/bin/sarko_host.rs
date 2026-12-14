@@ -2,7 +2,9 @@
 //! protocol (tasks/embed-protocol.md) on stdin/stdout and shows each view in a child window
 //! of an HWND the embedder passes in.
 //!
-//!   sarko-host [--profile NAME] [--data-dir DIR] [--idle-secs N] [--proxy URL]   protocol on stdio
+//!   sarko-host [--profile NAME] [--data-dir DIR] [--idle-secs N] [--proxy URL] [--gpu]
+//!                                                                   protocol on stdio
+//!                                                                   (--gpu: GPU raster)
 //!   sarko-host --selftest                                           in-process protocol test
 //!   sarko-host --test-parent [--hidden]                             a stand-in embedder window:
 //!       prints {"hwnd":N} on stdout, lives until stdin closes (used by embed-js/test.mjs)
@@ -15,6 +17,9 @@ use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
+
+#[path = "host_parts/v3.rs"]
+mod v3;
 
 #[global_allocator]
 static GLOBAL: arena::Router = arena::Router;
@@ -46,10 +51,11 @@ fn main() {
     if has("--selftest") {
         let dir = std::env::temp_dir().join(format!("sarko-host-selftest-{}", std::process::id()));
         let ok = selftest(dir.clone());
+        let ok = v3::restart(&dir.join("restart")) && ok;
         let _ = std::fs::remove_dir_all(&dir);
         std::process::exit(if ok { 0 } else { 1 });
     }
-    serve(dir, profile, idle);
+    serve(dir, profile, idle, has("--gpu"));
 }
 
 /// Take over the real stdout for protocol frames and point the process's stdout at stderr,
@@ -86,9 +92,9 @@ fn stdin_frames() -> mpsc::Receiver<Option<Vec<u8>>> {
     rx
 }
 
-fn serve(dir: PathBuf, profile: String, idle: Duration) {
+fn serve(dir: PathBuf, profile: String, idle: Duration, gpu: bool) {
     let mut out = protocol_stdout();
-    let mut host = match Host::new(dir, profile, idle) {
+    let mut host = match Host::new(dir, profile, idle, gpu) {
         Ok(h) => h,
         Err(e) => {
             eprintln!("sarko-host: {e}");
@@ -161,7 +167,7 @@ fn test_parent(show: bool) {
 // ---------------------------------------------------------------------------------------
 // --selftest: the whole protocol in-process, against a hidden stand-in parent window.
 
-struct T {
+pub(crate) struct T {
     host: Host,
     id: u64,
     events: Vec<Value>,
@@ -278,7 +284,7 @@ fn selftest(dir: PathBuf) -> bool {
     .unwrap();
     let page_url = format!("file:///{}", page.display().to_string().replace('\\', "/"));
     let parent = win::create_test_parent(1240, 760, false);
-    let host = match Host::new(dir.clone(), "default".into(), Duration::from_secs(3600)) {
+    let host = match Host::new(dir.clone(), "default".into(), Duration::from_secs(3600), false) {
         Ok(h) => h,
         Err(e) => {
             println!("  [FAIL] Host::new: {e}");
@@ -287,7 +293,7 @@ fn selftest(dir: PathBuf) -> bool {
     };
     let mut t = T { host, id: 0, events: Vec::new(), late: Vec::new(), failures: 0 };
     let hello = serde_json::to_value(t.host.hello()).unwrap();
-    t.check(hello["event"] == "hello" && hello["protocol"] == 2, "hello event announces protocol 2");
+    t.check(hello["event"] == "hello" && hello["protocol"] == 3 && hello["features"].as_array().is_some_and(|f| !f.is_empty()), "hello event announces protocol 3 and its features");
 
     let r = t.raw(json!({ "method": "get_state" }));
     t.check(r["ok"] == false, "requests before the handshake are refused");
@@ -344,14 +350,20 @@ fn selftest(dir: PathBuf) -> bool {
     let ok = t.capture(&b) == cap_b;
     t.check(ok, "view b pixels identical after policy hibernate + revive");
 
-    // Input path (synthetic, never through the OS): a click on the target=_blank link.
+    // Input path (synthetic, never through the OS): the window path for the hover, then
+    // send_input for a click on the target=_blank link and a wheel.
     let hwnd_b = t.host.views.iter().find(|v| v.id == b).map_or(0, |v| v.hwnd);
-    t.host.on_input(win::Input::Move { hwnd: hwnd_b, x: 50, y: 50 });
-    t.host.on_input(win::Input::Down { hwnd: hwnd_b, x: 50, y: 50, button: 0, ctrl: false, shift: false });
+    let ev = |kind: &str, x: f32, y: f32| blitz_arena::api::InputEvent { kind: kind.into(), x, y, ..Default::default() };
+    t.host.on_input(win::Input::Event { hwnd: hwnd_b, ev: ev("mouse_move", 50.0, 50.0), vk: 0 });
     t.drain();
-    t.check(t.event("link_hover", &b).is_some_and(|e| e["url"] == "https://example.com/"), "hover over a link reports link_hover");
-    t.check(t.event("navigation_requested", &b).is_some_and(|e| e["disposition"] == "foreground_tab"), "target=_blank click reports navigation_requested");
-    t.host.on_input(win::Input::Wheel { hwnd: hwnd_b, delta: -240 });
+    t.check(t.event("link_hover", &b).is_some_and(|e| e["url"] == "https://example.com/"), "hover over a link reports link_hover (window input)");
+    t.check(t.event("cursor_changed", &b).is_some_and(|e| e["cursor"] == "pointer"), "the pointer cursor over a link reports cursor_changed");
+    t.call("send_input", json!({ "view": b, "event": { "type": "mouse_down", "x": 50, "y": 50 } }));
+    t.call("send_input", json!({ "view": b, "event": { "type": "mouse_up", "x": 50, "y": 50 } }));
+    t.check(t.event("navigation_requested", &b).is_some_and(|e| e["disposition"] == "foreground_tab"), "target=_blank click (send_input) reports navigation_requested");
+    let ok = t.state(&b)["url"].as_str().is_some_and(|u| u.ends_with("page.html"));
+    t.check(ok, "the view stays on its page");
+    t.call("send_input", json!({ "view": b, "event": { "type": "wheel", "x": 50, "y": 300, "dy": 200 } }));
     t.tick();
     let ok = t.capture(&b) != cap_b;
     t.check(ok, "wheel scrolled view b");
@@ -376,6 +388,7 @@ fn selftest(dir: PathBuf) -> bool {
     t.check(ok, "scale changes the rendering");
 
     selftest_v2(&mut t, parent, &dir, &b, &page_url);
+    v3::run(&mut t, parent, &dir);
 
     t.call("close_view", json!({ "view": a }));
     let r = t.raw(json!({ "method": "get_state", "params": { "view": a } }));
