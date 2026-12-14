@@ -411,108 +411,7 @@
   };
   Object.assign(W, { IntersectionObserver, IntersectionObserverEntry, ResizeObserver, ResizeObserverEntry });
 
-  // MutationObserver over the DOM methods page script calls (the parser's own insertions
-  // before load are not reported, which is what the spec observes anyway: scripts attach
-  // observers after the nodes they watch exist).
-  const mos = new Set();
-  let moQueued = false;
-  class MutationRecord { constructor(o) { Object.assign(this, { type: '', target: null, addedNodes: [], removedNodes: [], previousSibling: null, nextSibling: null, attributeName: null, attributeNamespace: null, oldValue: null }, o); } }
-  class MutationObserver {
-    constructor(cb) {
-      if (typeof cb !== 'function') throw new TypeError("Failed to construct 'MutationObserver': The callback provided as parameter 1 is not a function.");
-      this.__cb = cb; this.__t = new Map(); this.__q = [];
-    }
-    observe(target, o) {
-      if (!target || target.__id === undefined) throw new TypeError("Failed to execute 'observe' on 'MutationObserver': parameter 1 is not of type 'Node'.");
-      o = Object.assign({}, o);
-      if (o.attributeOldValue !== undefined || o.attributeFilter !== undefined) o.attributes = o.attributes === undefined ? true : o.attributes;
-      if (o.characterDataOldValue !== undefined) o.characterData = o.characterData === undefined ? true : o.characterData;
-      if (!o.childList && !o.attributes && !o.characterData) throw new TypeError("Failed to execute 'observe' on 'MutationObserver': The options object must set at least one of 'attributes', 'characterData', or 'childList' to true.");
-      this.__t.set(target, o);
-      mos.add(this);
-    }
-    disconnect() { this.__t.clear(); this.__q = []; mos.delete(this); }
-    takeRecords() { const q = this.__q; this.__q = []; return q; }
-  }
-  function notify(type, target, rec, attr, old) {
-    if (!mos.size) return;
-    for (const mo of mos) {
-      let hit = null;
-      for (const [node, o] of mo.__t) {
-        if (node !== target && !(o.subtree && node.contains(target))) continue;
-        if (type === 'childList' && !o.childList) continue;
-        if (type === 'attributes' && (!o.attributes || (o.attributeFilter && !o.attributeFilter.includes(attr)))) continue;
-        if (type === 'characterData' && !o.characterData) continue;
-        hit = o;
-        break;
-      }
-      if (!hit) continue;
-      const keepOld = type === 'attributes' ? hit.attributeOldValue : type === 'characterData' ? hit.characterDataOldValue : false;
-      mo.__q.push(new MutationRecord(Object.assign({ type, target, attributeName: attr || null, oldValue: keepOld ? old : null }, rec)));
-      if (!moQueued) {
-        moQueued = true;
-        queueMicrotask(() => {
-          moQueued = false;
-          for (const m of [...mos]) { const q = m.takeRecords(); if (q.length) { try { m.__cb.call(m, q, m); } catch (e) { report(e); } } }
-        });
-      }
-    }
-  }
-  const origIns = NP.insertBefore, origRem = NP.removeChild;
-  NP.insertBefore = function (c, r) {
-    if (!mos.size) return origIns.call(this, c, r);
-    const added = c && c.nodeType === 11 ? c.childNodes : [c];
-    const from = c && c.parentNode;
-    if (from && c.nodeType !== 11) notify('childList', from, { removedNodes: [c], previousSibling: c.previousSibling, nextSibling: c.nextSibling });
-    const prev = r ? r.previousSibling : this.lastChild;
-    const out = origIns.call(this, c, r);
-    if (added.length) notify('childList', this, { addedNodes: added, previousSibling: prev, nextSibling: r || null });
-    return out;
-  };
-  NP.removeChild = function (c) {
-    if (!mos.size) return origRem.call(this, c);
-    const prev = c.previousSibling, next = c.nextSibling;
-    const out = origRem.call(this, c);
-    notify('childList', this, { removedNodes: [c], previousSibling: prev, nextSibling: next });
-    return out;
-  };
-  const origSet = EP.setAttribute, origRemA = EP.removeAttribute;
-  EP.setAttribute = function (k, v) {
-    if (!mos.size) return origSet.call(this, k, v);
-    const old = this.getAttribute(k);
-    const out = origSet.call(this, k, v);
-    notify('attributes', this, {}, String(k).toLowerCase(), old);
-    return out;
-  };
-  EP.removeAttribute = function (k) {
-    if (!mos.size) return origRemA.call(this, k);
-    const old = this.getAttribute(k);
-    const out = origRemA.call(this, k);
-    if (old !== null) notify('attributes', this, {}, String(k).toLowerCase(), old);
-    return out;
-  };
-  for (const [proto, key] of [[EP, 'innerHTML'], [NP, 'textContent']]) {
-    const d = Object.getOwnPropertyDescriptor(proto, key);
-    def(proto, key, {
-      get: d.get,
-      set(v) {
-        if (!mos.size || this.nodeType === 3 || this.nodeType === 8) {
-          const old = mos.size ? this.data : null;
-          d.set.call(this, v);
-          if (mos.size) notify('characterData', this, {}, null, old);
-          return;
-        }
-        const removed = this.childNodes;
-        d.set.call(this, v);
-        notify('childList', this, { removedNodes: removed, addedNodes: this.childNodes });
-      },
-    });
-  }
-  for (const k of ['data', 'nodeValue']) {
-    const d = Object.getOwnPropertyDescriptor(NP, k);
-    if (d && d.set) def(NP, k, { get: d.get, set(v) { if (this.nodeType === 3 || this.nodeType === 8) this.textContent = v; else d.set.call(this, v); } });
-  }
-  Object.assign(W, { MutationObserver, MutationRecord, WebKitMutationObserver: MutationObserver });
+  // MutationObserver: platform.js (webcomponents stream; shadow roots, characterData for Shady DOM).
 
   // ------------------------------------------------------------------ URL, URLSearchParams
   const PARTS = ['href', 'protocol', 'username', 'password', 'host', 'hostname', 'port', 'pathname', 'search', 'hash', 'origin'];
@@ -577,7 +476,7 @@
       sp.__url = this;
       Object.defineProperty(this, '__sp', { value: sp });
     }
-    __apply(p) { if (p) { this.__p = p; } }
+    __apply(p) { if (p) { this.__p = p.split('\x1f'); } } // op urlSet returns parts like urlParse
     get searchParams() { return this.__sp; }
     toString() { return this.href; }
     toJSON() { return this.href; }
@@ -686,7 +585,10 @@
       const st = this.__s, stream = !!(opts && opts.stream);
       let b = bytesOf(buf);
       let out = '';
-      if (st.enc === 'utf-8') out = utf8Decode(b, st, st.fatal, !stream);
+      // Native fast path (platform.js op 51, from_utf8_lossy: same U+FFFD rules) for whole,
+      // non-fatal buffers; the JS decoder handles fatal mode and streamed chunks.
+      if (st.enc === 'utf-8' && !st.fatal && !stream && !st.pending.length && globalThis.__sarko_utf8) out = globalThis.__sarko_utf8(b);
+      else if (st.enc === 'utf-8') out = utf8Decode(b, st, st.fatal, !stream);
       else if (st.enc === 'windows-1252') { for (const c of b) out += String.fromCharCode(c >= 0x80 && c < 0xa0 ? W1252[c - 0x80] : c); }
       else {
         const be = st.enc === 'utf-16be';

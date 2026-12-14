@@ -54,6 +54,18 @@ foreach ($p in @("$env:USERPROFILE\.cargo\bin", "$root\tools\mingw64\bin")) {
 [Environment]::SetEnvironmentVariable('Path', $userPath, 'User')
 $env:Path = "$root\tools\mingw64\bin;$env:Path"
 
+# SpiderMonkey (cargo feature `spidermonkey`, tasks/js-engine.md): the prebuilt mozjs is an
+# MSVC library, so those builds use the MSVC Rust toolchain plus VS Build Tools (C++ + SDK).
+& "$env:USERPROFILE\.cargo\bin\rustup.exe" toolchain install 1.99.1-x86_64-pc-windows-msvc --profile minimal | Out-Null
+if (-not (Test-Path 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Tools\MSVC')) {
+    Write-Output 'installing VS 2022 Build Tools (C++ workload, Windows SDK)'
+    Invoke-WebRequest https://aka.ms/vs/17/release/vs_BuildTools.exe -OutFile "$root\tools\vs_BuildTools.exe"
+    $p = Start-Process "$root\tools\vs_BuildTools.exe" -Wait -PassThru -ArgumentList '--quiet', '--wait', '--norestart', '--nocache',
+        '--add', 'Microsoft.VisualStudio.Workload.VCTools', '--add', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
+        '--add', 'Microsoft.VisualStudio.Component.Windows11SDK.22621'
+    Write-Output "vs_BuildTools exit $($p.ExitCode)"
+}
+
 if (-not (Test-Path "$root\repo\.git")) {
     git clone https://github.com/kabeer11000/sarko.git "$root\repo"
 }

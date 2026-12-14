@@ -1,64 +1,53 @@
-//! QuickJS bindings, independent of any particular engine. The runtime is allocated through
-//! the arena hooks (opaque = slot), so the entire JS heap is inside the tab's arena and
-//! survives hibernation with it. Only plain C types cross the FFI boundary; DOM APIs are
-//! built in JS on top of one native dispatcher (`__n(op, ...args)`) provided by the host.
+//! Engine-neutral JS interface. A page's JS engine runs inside the tab's arena; only plain
+//! Rust types cross this boundary. DOM APIs are built in JS (prelude.js, platform.js) on top
+//! of one native dispatcher, `__n(op, ...args)`, which every backend exposes and routes to the
+//! host registered with `set_host`.
 //!
-//! A host registers its dispatcher once per process with `set_host`. Each context carries an
-//! opaque host pointer (e.g. the page that owns it), handed back to the dispatcher.
+//! Backends implement `JsBackend`: QuickJS (`js_quickjs.rs`, the default and the only one in
+//! the root crate) and SpiderMonkey (spikes/blitz-arena/src/js_sm, cargo feature
+//! `spidermonkey`). One backend per process, chosen before the first context (`set_backend`);
+//! a snapshot can only be revived by the backend that wrote it.
+//!
+//! Each context carries an opaque host pointer (e.g. the page that owns it), handed back to
+//! the dispatcher.
 
-use crate::arena;
-use std::ffi::{c_char, c_int, c_void, CString};
+use std::ffi::c_void;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
+#[path = "js_quickjs.rs"]
+mod quickjs;
+
+/// An engine context (opaque; owned by the backend, allocated in the tab's arena).
 #[repr(C)]
 pub struct Context {
     _private: [u8; 0],
 }
 
-#[repr(C)]
-struct MallocFns {
-    calloc: unsafe extern "C" fn(*mut c_void, usize, usize) -> *mut c_void,
-    malloc: unsafe extern "C" fn(*mut c_void, usize) -> *mut c_void,
-    free: unsafe extern "C" fn(*mut c_void, *mut c_void),
-    realloc: unsafe extern "C" fn(*mut c_void, *mut c_void, usize) -> *mut c_void,
-    usable: unsafe extern "C" fn(*const c_void) -> usize,
-}
-
-static FNS: MallocFns = MallocFns {
-    calloc: arena::js_calloc,
-    malloc: arena::js_malloc,
-    free: arena::js_free,
-    realloc: arena::js_realloc,
-    usable: arena::js_usable_size,
-};
-
-#[repr(C)]
-struct SkArg {
-    kind: c_int,
-    num: f64,
-    str: *const c_char,
-    len: usize,
-}
-
-#[repr(C)]
-struct SkRet {
-    kind: c_int,
-    num: f64,
-    str: *const c_char,
-    len: usize,
-    list: *const f64,
-    list_len: usize,
-}
-
-unsafe extern "C" {
-    fn sk_new(mf: *const MallocFns, opaque: *mut c_void, host: *mut c_void) -> *mut Context;
-    fn sk_eval(ctx: *mut Context, src: *const c_char, len: usize, file: *const c_char) -> c_int;
-    fn sk_call(ctx: *mut Context, name: *const c_char, a: f64, s: *const c_char, slen: usize) -> f64;
-    fn sk_page(ctx: *mut Context) -> *mut c_void;
-    fn sk_revived(ctx: *mut Context);
-    fn sk_heap_size(ctx: *mut Context) -> usize;
-    fn sk_load_module(ctx: *mut Context, base: *const c_char, name: *const c_char) -> c_int;
-    fn sk_finish_import(ctx: *mut Context, id: c_int, base: *const c_char, spec: *const c_char);
+/// A JS engine behind the native-op interface. All methods run on the page thread inside
+/// the context's arena (`Arena::enter`).
+pub trait JsBackend: Sync {
+    /// Engine name for reports (bench, probes).
+    fn name(&self) -> &'static str;
+    /// Create a context inside `slot`'s arena; null on failure. Contexts of one slot share a
+    /// heap (workers get their own global).
+    fn new_context(&self, slot: usize, host: *mut c_void) -> *mut Context;
+    /// Run a classic script. False if it threw (reported through the log sink).
+    fn eval(&self, ctx: *mut Context, src: &str, file: &str) -> bool;
+    /// Call global function `name(a, s)`; its numeric (or boolean) result, else 0.
+    fn call(&self, ctx: *mut Context, name: &str, a: f64, s: Option<&str>) -> f64;
+    /// Call global function `name(a, buffer)` with a fresh ArrayBuffer copy of `bytes`.
+    fn call_bytes(&self, ctx: *mut Context, name: &str, a: f64, bytes: &[u8]) -> f64;
+    /// Load, link and evaluate the prefetched module graph of `name`. False if it threw.
+    fn load_module(&self, ctx: *mut Context, base: &str, name: &str) -> bool;
+    /// Settle a parked import() whose module graph has been prefetched (or has failed).
+    fn finish_import(&self, ctx: *mut Context, id: i32, base: &str, spec: &str);
+    /// The arena was mapped back in, possibly in another process.
+    fn revived(&self, ctx: *mut Context);
+    /// The arena is about to be written to disk: quiesce background work.
+    fn freeze(&self, ctx: *mut Context);
+    /// Bytes of JS heap in use.
+    fn heap_size(&self, ctx: *mut Context) -> usize;
 }
 
 pub enum Arg {
@@ -122,60 +111,21 @@ pub struct ModuleHost {
 }
 
 static MODULES: OnceLock<ModuleHost> = OnceLock::new();
+static BACKEND: OnceLock<&'static dyn JsBackend> = OnceLock::new();
+
+/// Choose the process's JS engine. Call before the first context; later calls are ignored
+/// (returns false). Without a call, QuickJS is used.
+pub fn set_backend(b: &'static dyn JsBackend) -> bool {
+    BACKEND.set(b).is_ok()
+}
+
+fn backend() -> &'static dyn JsBackend {
+    *BACKEND.get_or_init(|| &quickjs::QuickJs)
+}
 
 /// Register the process-wide module host (optional: without one, modules fail to load).
 pub fn set_module_host(m: ModuleHost) {
     let _ = MODULES.set(m);
-}
-
-fn cstr(s: &str) -> CString {
-    CString::new(s.replace(char::from(0), "")).unwrap_or_default()
-}
-
-/// Load, link and evaluate the (prefetched) module `name`. False if it threw (reported).
-pub fn load_module(ctx: *mut Context, base: &str, name: &str) -> bool {
-    let (b, n) = (cstr(base), cstr(name));
-    unsafe { sk_load_module(ctx, b.as_ptr(), n.as_ptr()) == 0 }
-}
-
-/// Settle a parked import() whose module graph has been prefetched (or has failed).
-pub fn finish_import(ctx: *mut Context, id: i32, base: &str, spec: &str) {
-    let (b, s) = (cstr(base), cstr(spec));
-    unsafe { sk_finish_import(ctx, id, b.as_ptr(), s.as_ptr()) }
-}
-
-fn c_to_str<'a>(p: *const c_char) -> std::borrow::Cow<'a, str> {
-    if p.is_null() {
-        return "".into();
-    }
-    unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy()
-}
-
-fn ret_str(out: *mut SkRet, s: Option<String>) {
-    let out = unsafe { &mut *out };
-    if let Some(s) = s {
-        let b: Box<[u8]> = s.into_bytes().into_boxed_slice();
-        out.kind = 2;
-        out.len = b.len();
-        out.str = Box::into_raw(b) as *const u8 as *const c_char;
-    }
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn sarko_module_resolve(ctx: *mut Context, base: *const c_char, spec: *const c_char, out: *mut SkRet) {
-    let r = MODULES.get().and_then(|m| (m.resolve)(unsafe { sk_page(ctx) }, &c_to_str(base), &c_to_str(spec)));
-    ret_str(out, r);
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn sarko_module_source(ctx: *mut Context, name: *const c_char, out: *mut SkRet) {
-    let r = MODULES.get().and_then(|m| (m.source)(unsafe { sk_page(ctx) }, &c_to_str(name)));
-    ret_str(out, r);
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn sarko_module_dynamic(ctx: *mut Context, base: *const c_char, spec: *const c_char) -> c_int {
-    MODULES.get().map_or(0, |m| (m.dynamic)(unsafe { sk_page(ctx) }, &c_to_str(base), &c_to_str(spec)))
 }
 
 /// Register the process-wide dispatcher. Call once before creating contexts.
@@ -183,112 +133,110 @@ pub fn set_host(native: NativeFn, log: LogFn) {
     let _ = HOST.set((native, log));
 }
 
-/// Create a runtime + context inside `slot`'s arena. Must run inside `Arena::enter`.
+// ---- Host side, shared by every backend.
+
+/// Run the host's native op `op` (panics become a thrown error: a panic must not unwind
+/// through engine frames).
+pub fn dispatch(host: *mut c_void, op: i32, args: &[Arg]) -> Ret {
+    match HOST.get() {
+        Some((native, _)) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| native(host, op, args)))
+            .unwrap_or_else(|_| Ret::Throw(format!("internal error in native op {op}"))),
+        None => Ret::Throw("no JS host registered".into()),
+    }
+}
+
+/// Report console output or an error (level 2) to the host.
+pub fn log(host: *mut c_void, level: i32, msg: &str) {
+    if let Some((_, log)) = HOST.get() {
+        log(host, level, msg);
+    }
+}
+
+pub fn module_resolve(host: *mut c_void, base: &str, spec: &str) -> Option<String> {
+    MODULES.get().and_then(|m| (m.resolve)(host, base, spec))
+}
+
+pub fn module_source(host: *mut c_void, name: &str) -> Option<String> {
+    MODULES.get().and_then(|m| (m.source)(host, name))
+}
+
+pub fn module_dynamic(host: *mut c_void, base: &str, spec: &str) -> i32 {
+    MODULES.get().map_or(0, |m| (m.dynamic)(host, base, spec))
+}
+
+// ---- Script time limit (watchdog), per engine entry.
+
+static TIME_LIMIT_MS: AtomicU64 = AtomicU64::new(0);
+
+/// Run `f` with every engine entry inside it limited to `ms` of script time (0 = the engine's
+/// default: QuickJS 5 s, SpiderMonkey 10 s). A script over the limit is terminated
+/// (uncatchable) and reported as an error.
+pub fn with_time_limit<R>(ms: u64, f: impl FnOnce() -> R) -> R {
+    struct Restore(u64);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            TIME_LIMIT_MS.store(self.0, Ordering::Relaxed);
+        }
+    }
+    let _restore = Restore(TIME_LIMIT_MS.swap(ms, Ordering::Relaxed));
+    f()
+}
+
+/// The time limit for the next entry, given the engine's default.
+pub fn time_limit_ms(default_ms: u64) -> u64 {
+    match TIME_LIMIT_MS.load(Ordering::Relaxed) {
+        0 => default_ms,
+        ms => ms,
+    }
+}
+
+// ---- Page side: forwards to the selected backend.
+
+/// Name of the process's JS engine.
+pub fn engine_name() -> &'static str {
+    backend().name()
+}
+
+/// Create a context inside `slot`'s arena. Must run inside `Arena::enter`.
 pub fn new_context(slot: usize, host: *mut c_void) -> *mut Context {
-    unsafe { sk_new(&FNS, slot as *mut c_void, host) }
+    backend().new_context(slot, host)
 }
 
 pub fn eval(ctx: *mut Context, src: &str, file: &str) -> bool {
-    let file = CString::new(file.replace('\0', "")).unwrap_or_default();
-    // JS_Eval requires input[len] == '\0'.
-    let mut code = String::with_capacity(src.len() + 1);
-    code.push_str(src);
-    code.push('\0');
-    unsafe { sk_eval(ctx, code.as_ptr() as *const c_char, src.len(), file.as_ptr()) == 0 }
+    backend().eval(ctx, src, file)
 }
 
 /// Call a global JS function with (number, optional string).
 pub fn call(ctx: *mut Context, name: &str, a: f64, s: Option<&str>) -> f64 {
-    let name = CString::new(name).unwrap();
-    let (p, l) = s.map_or((std::ptr::null(), 0), |s| (s.as_ptr() as *const c_char, s.len()));
-    unsafe { sk_call(ctx, name.as_ptr(), a, p, l) }
+    backend().call(ctx, name, a, s)
+}
+
+/// Load, link and evaluate the (prefetched) module `name`. False if it threw (reported).
+pub fn load_module(ctx: *mut Context, base: &str, name: &str) -> bool {
+    backend().load_module(ctx, base, name)
+}
+
+/// Settle a parked import() whose module graph has been prefetched (or has failed).
+pub fn finish_import(ctx: *mut Context, id: i32, base: &str, spec: &str) {
+    backend().finish_import(ctx, id, base, spec)
+}
+
+/// Call a global JS function with (number, ArrayBuffer copy of `bytes`).
+/// Call a global JS function with (number, ArrayBuffer copy of `bytes`): binary data
+/// (fetch body chunks) without a string round trip.
+pub fn call_bytes(ctx: *mut Context, name: &str, a: f64, bytes: &[u8]) -> f64 {
+    backend().call_bytes(ctx, name, a, bytes)
 }
 
 pub fn revived(ctx: *mut Context) {
-    unsafe { sk_revived(ctx) }
+    backend().revived(ctx)
+}
+
+/// Quiesce before the context's arena is hibernated.
+pub fn freeze(ctx: *mut Context) {
+    backend().freeze(ctx)
 }
 
 pub fn heap_size(ctx: *mut Context) -> usize {
-    unsafe { sk_heap_size(ctx) }
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn sarko_native(ctx: *mut Context, op: c_int, argc: c_int, args: *const SkArg, ret: *mut SkRet) {
-    let host = unsafe { sk_page(ctx) };
-    let raw = unsafe { std::slice::from_raw_parts(args, argc.max(0) as usize) };
-    let args: Vec<Arg> = raw
-        .iter()
-        .map(|a| match a.kind {
-            1 | 3 => Arg::Num(a.num),
-            2 => {
-                let bytes = unsafe { std::slice::from_raw_parts(a.str as *const u8, a.len) };
-                Arg::Str(String::from_utf8_lossy(bytes).into_owned())
-            }
-            _ => Arg::None,
-        })
-        .collect();
-    let result = match HOST.get() {
-        Some((native, _)) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| native(host, op, &args)))
-            .unwrap_or_else(|_| Ret::Throw(format!("internal error in native op {op}"))),
-        None => Ret::Throw("no JS host registered".into()),
-    };
-    let out = unsafe { &mut *ret };
-    // Strings and lists are handed to C as leaked boxes; C copies them into JS values and
-    // calls `sarko_ret_free` right away, so nothing outlives the call (and nothing can dangle
-    // into an arena that is later hibernated).
-    let leak_str = |s: String, out: &mut SkRet| {
-        let b: Box<[u8]> = s.into_bytes().into_boxed_slice();
-        out.len = b.len();
-        out.str = Box::into_raw(b) as *const u8 as *const c_char;
-    };
-    match result {
-        Ret::Undef => out.kind = 0,
-        Ret::Num(n) => {
-            out.kind = 1;
-            out.num = n;
-        }
-        Ret::Bool(b) => {
-            out.kind = 3;
-            out.num = b as i32 as f64;
-        }
-        Ret::Null => out.kind = 4,
-        Ret::Str(s) => {
-            out.kind = 2;
-            leak_str(s, out);
-        }
-        Ret::Throw(s) => {
-            out.kind = 6;
-            leak_str(s, out);
-        }
-        Ret::List(v) => {
-            let b: Box<[f64]> = v.into_boxed_slice();
-            out.kind = 5;
-            out.list_len = b.len();
-            out.list = Box::into_raw(b) as *const f64;
-        }
-    }
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn sarko_ret_free(ret: *mut SkRet) {
-    let r = unsafe { &mut *ret };
-    unsafe {
-        if !r.str.is_null() {
-            drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(r.str as *mut u8, r.len)));
-            r.str = std::ptr::null();
-        }
-        if !r.list.is_null() {
-            drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(r.list as *mut f64, r.list_len)));
-            r.list = std::ptr::null();
-        }
-    }
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn sarko_log(ctx: *mut Context, level: c_int, msg: *const c_char, len: usize) {
-    let bytes = unsafe { std::slice::from_raw_parts(msg as *const u8, len) };
-    let text = String::from_utf8_lossy(bytes);
-    if let Some((_, log)) = HOST.get() {
-        log(unsafe { sk_page(ctx) }, level, &text);
-    }
+    backend().heap_size(ctx)
 }

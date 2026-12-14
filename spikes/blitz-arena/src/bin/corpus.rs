@@ -86,6 +86,7 @@ fn main() {
         hover: None,
         status: String::new(),
         exiting: false,
+        shell: Default::default(),
         idle_after: Duration::from_secs(3600),
         dir,
     };

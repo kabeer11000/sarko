@@ -9,6 +9,21 @@ itself never depends on Panes.
 Order agreed 2026-12-13: Blitz (CSS/layout) -> glue/embedding API -> JIT -> the rest.
 Plans for each stage are refined in their own task files before the stage starts.
 
+## Status 2026-12-14 (alpha)
+- Stage 1 (Blitz in arenas): done for the corpus basics; layout/paint correctness continues
+  (layout-corpus, z-index, SVG, text quality).
+- Stage 2 (embedding): sarko-host protocol v2 working; process per tab with restricted sandbox
+  working (opt-in, no GPU raster in content processes yet); AppContainer blocked on .reloc.
+- Stage 3 (JIT): done. SpiderMonkey is the default engine, JIT code survives cross-process
+  revive; Octane ~25x QuickJS. Shared runtime per process deferred (spidermonkey-arena.md).
+- Stage 4 (platform): modules, custom elements, shadow DOM, forms, history, canvas, storage,
+  IndexedDB, sockets, workers, Intl, media + MSE, CSS effects, animations landed. Open:
+  iframes with scripts, WebGL, IME, accessibility, service workers.
+- Product: alpha release channel (scripts/release-alpha.sh, owner-triggered only); DPI-aware
+  test browser; multitasking plan (multitasking.md).
+Goals for beta: definition of "decent engine" in backlog.md met on the top-30 corpus,
+YouTube watch page playing, Panes integration branch, process per tab default with GPU.
+
 ## Invariants every feature must keep (from tasks/todo.md, extended)
 1. All page state in the tab arena; nothing in the arena points outside it except into the
    executable image (stable address: no ASLR on Windows; macOS see tasks/macos-aslr.md).
