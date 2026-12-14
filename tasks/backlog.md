@@ -86,6 +86,8 @@ Measured with the bench + corpus, not by feel:
   window.open, HTTP auth -- forms.md
 - [wip] P1 WHATWG Streams (Readable/Writable/TransformStream, byte streams, pipeTo) and fetch
   body streams -- streams.md
+- [wip] P0 IntersectionObserver / ResizeObserver in the rendering steps, Performance Timeline,
+  PerformanceObserver, user/resource/navigation/paint timing, hr-time -- observers.md
 - [todo] P1 Clipboard API, Notifications, Geolocation, Permissions (embedder decides)
 - [todo] P2 Service workers / Cache API, WebRTC, Web Audio API, Gamepad, WebUSB (likely never)
 

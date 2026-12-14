@@ -99,6 +99,11 @@ fn point_at(path: &BezPath, distance: f64) -> Point {
 
 /// Op 62: (node, mode, distance). Mode 0: total length. Mode 1: [x, y] at `distance`. Null
 /// when the element has no path (the binding throws InvalidStateError).
+/// The element's path bounding box in user units (ResizeObserver sizes of SVG elements).
+pub(super) fn bbox(doc: &BaseDocument, n: NodeId) -> Option<Rect> {
+    path_of(doc, n).map(|p| p.bounding_box())
+}
+
 pub fn geometry(doc: &BaseDocument, n: NodeId, mode: i64, distance: f64) -> crate::js::Ret {
     use crate::js::Ret;
     let Some(path) = path_of(doc, n) else { return Ret::Null };

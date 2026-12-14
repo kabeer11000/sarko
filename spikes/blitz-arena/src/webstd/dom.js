@@ -1,11 +1,10 @@
 // Web-standard DOM surface for page JS (webstd stream, tasks/web-standards.md). Evaluated
 // after platform.js: window self-references and named access, CSSOM (CSSStyleDeclaration,
 // getComputedStyle from Stylo, document.styleSheets), CSSOM View geometry from Blitz layout,
-// IntersectionObserver / ResizeObserver / MutationObserver, URL / URLSearchParams (WHATWG,
+// MutationObserver (pointer), URL / URLSearchParams (WHATWG,
 // via the url crate), TextEncoder / TextDecoder, crypto, requestIdleCallback.
 (function () {
-  const { N, OP, wrap, report } = globalThis.__sarko_webstd;
-  delete globalThis.__sarko_webstd;
+  const { N, OP, wrap, report } = globalThis.__sarko_webstd; // deleted by webstd/observers.js
   const W = globalThis;
   const EP = Element.prototype, NP = Node.prototype;
   const def = (o, k, d) => Object.defineProperty(o, k, Object.assign({ configurable: true }, d));
@@ -32,6 +31,8 @@
   const winOnly = 'afterprint beforeprint beforeunload hashchange languagechange message messageerror offline online pagehide pageshow popstate rejectionhandled storage unhandledrejection unload'.split(' ');
   for (const h of handlers) for (const o of [EP, Object.getPrototypeOf(document)]) if (!('on' + h in o)) o['on' + h] = null;
   for (const h of handlers.concat(winOnly)) if (!('on' + h in W)) W['on' + h] = null;
+  // HTML "window-reflecting body element event handler set": body.onload etc. are the window's.
+  if (W.HTMLBodyElement) for (const h of ['blur', 'error', 'focus', 'load', 'resize', 'scroll'].concat(winOnly)) def(W.HTMLBodyElement.prototype, 'on' + h, { get() { return W['on' + h]; }, set(v) { W['on' + h] = v; }, enumerable: true });
 
   // Named access on the window (HTML 7.2.2.3): an element id resolves as a global when no
   // real property has that name. A proxy between Window.prototype and EventTarget.prototype,
@@ -349,96 +350,7 @@
   class DOMPoint extends DOMPointReadOnly {}
   Object.assign(W, { DOMRect, DOMRectReadOnly, DOMPoint, DOMPointReadOnly });
 
-  // ------------------------------------------------------------------ observers
-  // Checked by the engine after DOM or scroll changes, right before paint
-  // (jsdom.rs run_frame -> __sarko_observe). Returns 1 while any target is observed.
-  const ios = new Set(), ros = new Set();
-  const visibleRect = (el) => (el && el.isConnected ? el.getBoundingClientRect() : null);
-  const margin = (m, w, h) => {
-    const p = String(m || '0px').trim().split(/\s+/).map((v, i) => (v.endsWith('%') ? (parseFloat(v) / 100) * (i % 2 ? w : h) : parseFloat(v) || 0));
-    const [t, r = t, b = t, l = r] = p;
-    return { t, r, b, l };
-  };
-  class IntersectionObserverEntry { constructor(o) { Object.assign(this, o); } }
-  class IntersectionObserver {
-    constructor(cb, opts) {
-      if (typeof cb !== 'function') throw new TypeError("Failed to construct 'IntersectionObserver': The callback provided as parameter 1 is not a function.");
-      opts = opts || {};
-      let th = opts.threshold === undefined ? [0] : Array.isArray(opts.threshold) ? opts.threshold.slice() : [opts.threshold];
-      th = th.map(Number);
-      if (th.some((t) => !(t >= 0 && t <= 1))) throw new RangeError('Threshold values must be numbers between 0 and 1');
-      th.sort((a, b) => a - b);
-      Object.defineProperties(this, { root: { value: opts.root || null, enumerable: true }, rootMargin: { value: opts.rootMargin || '0px 0px 0px 0px', enumerable: true }, thresholds: { value: Object.freeze(th), enumerable: true } });
-      this.__cb = cb; this.__t = new Map(); this.__q = [];
-    }
-    observe(el) { if (!this.__t.has(el)) { this.__t.set(el, { idx: -1, hit: null }); ios.add(this); N(OP.observe); } }
-    unobserve(el) { this.__t.delete(el); if (!this.__t.size) ios.delete(this); }
-    disconnect() { this.__t.clear(); ios.delete(this); }
-    takeRecords() { const q = this.__q; this.__q = []; return q; }
-    __check(now) {
-      const vw = W.innerWidth, vh = W.innerHeight;
-      const rr = this.root && this.root.getBoundingClientRect ? this.root.getBoundingClientRect() : new DOMRect(0, 0, vw, vh);
-      const m = margin(this.rootMargin, rr.width, rr.height);
-      const rb = new DOMRect(rr.left - m.l, rr.top - m.t, rr.width + m.l + m.r, rr.height + m.t + m.b);
-      for (const [el, st] of this.__t) {
-        const r = visibleRect(el) || new DOMRect(0, 0, 0, 0);
-        const x0 = Math.max(r.left, rb.left), y0 = Math.max(r.top, rb.top), x1 = Math.min(r.right, rb.right), y1 = Math.min(r.bottom, rb.bottom);
-        const hit = !!el.isConnected && x1 >= x0 && y1 >= y0 && (!this.root || this.root.contains(el));
-        const ir = hit ? new DOMRect(x0, y0, x1 - x0, y1 - y0) : new DOMRect(0, 0, 0, 0);
-        const area = r.width * r.height;
-        const ratio = hit ? (area > 0 ? (ir.width * ir.height) / area : 1) : 0;
-        let idx = 0;
-        while (idx < this.thresholds.length && this.thresholds[idx] <= ratio) idx++;
-        if (!hit) idx = 0;
-        if (idx !== st.idx || hit !== st.hit) {
-          st.idx = idx; st.hit = hit;
-          this.__q.push(new IntersectionObserverEntry({ time: now, rootBounds: this.root ? rr : rb, boundingClientRect: r, intersectionRect: ir, isIntersecting: hit, intersectionRatio: ratio, target: el, isVisible: false }));
-        }
-      }
-    }
-  }
-  const sizeOf = (el) => {
-    const g = G(el);
-    const bw = g[2] || 0, bh = g[3] || 0;
-    const cw = Math.max(0, (g[7] || 0) - (g[13] || 0) - (g[15] || 0)), ch = Math.max(0, (g[8] || 0) - (g[14] || 0) - (g[16] || 0));
-    return { bw, bh, cw, ch, px: g[13] || 0, py: g[14] || 0 };
-  };
-  class ResizeObserverEntry { constructor(o) { Object.assign(this, o); } }
-  class ResizeObserver {
-    constructor(cb) {
-      if (typeof cb !== 'function') throw new TypeError("Failed to construct 'ResizeObserver': The callback provided as parameter 1 is not a function.");
-      this.__cb = cb; this.__t = new Map();
-    }
-    observe(el, opts) { this.__t.set(el, { box: (opts && opts.box) || 'content-box', last: null }); ros.add(this); N(OP.observe); }
-    unobserve(el) { this.__t.delete(el); if (!this.__t.size) ros.delete(this); }
-    disconnect() { this.__t.clear(); ros.delete(this); }
-    __check() {
-      const out = [];
-      for (const [el, st] of this.__t) {
-        const s = el.isConnected ? sizeOf(el) : { bw: 0, bh: 0, cw: 0, ch: 0, px: 0, py: 0 };
-        const key = st.box === 'border-box' ? s.bw + 'x' + s.bh : s.cw + 'x' + s.ch;
-        if (key === st.last) continue;
-        st.last = key;
-        const size = (i, b) => Object.freeze([{ inlineSize: i, blockSize: b }]);
-        out.push(new ResizeObserverEntry({ target: el, contentRect: new DOMRectReadOnly(s.px, s.py, s.cw, s.ch), contentBoxSize: size(s.cw, s.ch), borderBoxSize: size(s.bw, s.bh), devicePixelContentBoxSize: size(s.cw, s.ch) }));
-      }
-      return out;
-    }
-  }
-  W.__sarko_observe = () => {
-    const now = W.performance.now();
-    for (const o of [...ios]) {
-      o.__check(now);
-      if (o.__q.length) { const q = o.takeRecords(); try { o.__cb.call(o, q, o); } catch (e) { report(e); } }
-    }
-    for (const o of [...ros]) {
-      const entries = o.__check();
-      if (entries.length) { try { o.__cb.call(o, entries, o); } catch (e) { report(e); } }
-    }
-    return ios.size || ros.size ? 1 : 0;
-  };
-  Object.assign(W, { IntersectionObserver, IntersectionObserverEntry, ResizeObserver, ResizeObserverEntry });
-
+  // IntersectionObserver / ResizeObserver: webstd/observers.js (observers stream).
   // MutationObserver: platform.js (webcomponents stream; shadow roots, characterData for Shady DOM).
 
   // ------------------------------------------------------------------ URL, URLSearchParams

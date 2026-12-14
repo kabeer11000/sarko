@@ -4,9 +4,11 @@
 //!
 //! Ops 52..=59 (names in src/prelude.js `OP`, the one table JS sees):
 //! 52 geometry, 53 computed style, 54 URL parse, 55 URL setter, 56 random bytes, 57 digest;
-//! 60 (requestAnimationFrame) and 58 (observers) are handled in jsdom.rs (JsState flags).
+//! 60 (requestAnimationFrame) and 58 (observers) are handled in jsdom.rs (JsState flags);
+//! 820..=839 (clock, observer geometry) in observe.rs.
 //! Binary data crosses as Latin-1 strings (one char per byte), like forms.js bodies.
 
+pub mod observe; // observers stream: ops 820..=839
 pub mod svg;
 pub mod wpt;
 
