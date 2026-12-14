@@ -60,7 +60,8 @@ Stream `jsengine`, branch `agent/jsengine`. Builds and gates run on the build VM
 - `.cargo/config.toml` links the MSVC target without ASLR (`/DYNAMICBASE:NO /HIGHENTROPYVA:NO`),
   with a 32 MiB stack and `/MAP`. MSVC bins are `target/<profile>/deps/<name>.exe` (no hash) and
   the map `deps/<name>.map`; the backend reads the map at startup (next to the exe as
-  `<name>.map`, or in `deps/`). Ship both together: a map from another build is rejected.
+  `<name>.map`, or in `deps/`) unless `<exe>.smlayout` (its parsed result, written on the first
+  run) matches the exe. Ship both together: a map from another build is rejected.
 - `SARKO_JS=quickjs` runs QuickJS from the same exe.
 - QuickJS-only build (the only option on GNU): `cargo +1.99.1-x86_64-pc-windows-gnu build -p
   blitz-arena --no-default-features --features media-wip ...`.
@@ -154,9 +155,19 @@ unreadable runs (example.com hibernate with SpiderMonkey went from 16.6 to 10.6 
 - **Per-slot lock cost for QuickJS**: every arena allocation now takes an uncontended
   per-slot spin lock. Not yet measured on the GNU build against the previous bench report.
   Run `bench --only js` there before merging; the budget is -5%.
-- **Linker map at runtime**: statics.rs parses the 80 MB map once per process (well under a
-  second in release). A build-time table needs a post-link step; a cache keyed by exe
-  size+mtime would also do.
+- **Linker map at runtime** -- DONE (revive-fast, 2026-12-15): parsing the 80 MB map cost
+  430-700 ms per process (seconds with the map out of the file cache) and sat on every revive
+  into a new process (the first JS entry). The parsed layout (a few hundred bytes) is now cached
+  beside the exe as `<exe>.smlayout`, keyed by the PE TimeDateStamp + SizeOfImage and the anchor
+  symbol's address (the anchor check still holds: the cache records the map's anchor). Read
+  0.2-0.6 ms. A stale cache (new link) is rejected and rewritten; a read-only exe folder means
+  no cache (parse every time). `engine::prewarm` also runs `js_sm::prewarm` (hooks, layout,
+  helper worker) at process start, so a spare process has it done before the tab arrives.
+  Measured (release, E: exFAT, loaded machine): process-mode revive (map + wake) 449-493 ms ->
+  2.9-10 ms; `sarko_content --selftest` warm revive to live median 322-411 ms -> 3.9-6.7 ms, to
+  first frame 351-451 -> 33-56 ms; jsrevive child wake (map 0.3 + hooks 2-2.5 ms, of which JS_Init
+  0.3, world load 0.04, `__sarko_lifecycle resume` ~2 ms); bench hib child wall 221-2073 ->
+  82-214 ms.
 - **Testing functions** (`inIon` etc.) are on globals only with `SARKO_SM_TESTING=1` (selftest).
 - **Not evaluated**: wasm (process-wide code tables), workers on SpiderMonkey beyond the shared
   runtime (contexts are extra globals in the tab's runtime),
