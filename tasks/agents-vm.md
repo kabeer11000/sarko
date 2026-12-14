@@ -44,7 +44,7 @@ Local builds thrash the owner's HDD. Do not run `cargo build`/`cargo check` loca
 - Run the fetched exe from your worktree root (fixtures resolve via `spikes/blitz-arena/tests`
   under the cwd): `E:/Software/sarko/target-agents/<stream>-vm/browser.exe --selftest --jstest`.
 - Never use the C: drive (owner rule). SSD measurements run on the VM NVMe. Use a private data folder on E:: `SARKO_DATA='E:\Software\sarko\target-agents\<stream>-vm\data'`.
-- `unset SARKO_JS` for SpiderMonkey; `SARKO_JS=quickjs` for QuickJS. Gates run on both.
+- Gates run on SpiderMonkey (the only JS engine; QuickJS was removed).
 - WPT: `browser.exe --selftest --wpt <dir/>` (`SARKO_WPT_OUT=<file>` for per-test results).
 - JS-only iteration needs no build: `SARKO_BOOT_JS_DIR=<worktree>/spikes/blitz-arena/src`.
 - Never send input to the desktop; never kill processes by name.

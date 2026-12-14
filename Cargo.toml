@@ -4,16 +4,11 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-fontdue = "0.9.5"
-minifb = "0.29.1"
 url = "2.5.9"
 # HTTP client (src/net.rs): hyper with HTTP/2 + rustls (preconfigured ring provider).
 reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "http2", "rustls-no-provider", "gzip", "deflate", "brotli", "zstd", "socks"] }
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12", "logging", "brotli"] }
 webpki-roots = "1"
-
-[build-dependencies]
-cc = "1.14.0"
 
 # Arena page calls on Linux (src/arena_os/linux.rs).
 [target.'cfg(unix)'.dependencies]
@@ -51,7 +46,7 @@ stylo = { path = "vendor/stylo" }
 servo_arc = { path = "vendor/servo_arc" }
 fontique = { path = "vendor/fontique" }
 linebender_resource_handle = { path = "vendor/linebender_resource_handle" }
-# SpiderMonkey (blitz-arena feature `spidermonkey`): ICU4X version unification, see vendor/icu_capi.
+# SpiderMonkey (blitz-arena src/js_sm): ICU4X version unification, see vendor/icu_capi.
 icu_capi = { path = "vendor/icu_capi" }
 mozjs_icu_collator = { path = "vendor/mozjs_icu_collator" }
 # CSS visual effects (filter, backdrop-filter, mask, blend) on backends without image filters.

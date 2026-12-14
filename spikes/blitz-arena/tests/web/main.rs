@@ -255,7 +255,7 @@ fn child(profile: PathBuf) {
 
 #[test]
 fn web_platform() {
-    // QuickJS and deep layouts want the browser's 32 MiB main-thread stack.
+    // Deep JS recursion and layouts want the browser's 32 MiB main-thread stack.
     let run = || match std::env::var("WEB_CHILD") {
         Ok(p) => child(PathBuf::from(p)),
         Err(_) => {

@@ -82,6 +82,11 @@ fn mapped(slot: usize) -> bool {
     ok && mi[4] as u32 == 0x1000 // MEM_COMMIT: the header page is there
 }
 
+/// Process start-up: hooks, statics layout and helper worker before any tab needs them.
+pub fn prewarm() {
+    process();
+}
+
 fn process() -> &'static Process {
     PROCESS.get_or_init(|| {
         arena::outside(|| {

@@ -20,7 +20,7 @@ Machine: 16 threads; E: exFAT on an HDD, C: NTFS SSD with real-time antivirus. O
 builds ran during some runs (CPU load 0-36%). Numbers are medians of 3 bench runs (each 3
 cycles per disk) unless noted. Reports: .verify/bench/20261214-1555{19,54}Z, 155616Z (before),
 20261214-1705{50}Z, 170609Z, 170628Z (after). The snapshot is in the OS file cache when revived
-(warm revive); cold revive after a reboot is not measured.
+(warm revive); cold revive is measured separately, see "Cold revive" below.
 
 ## Results (before = master 93b689f v3, after = c20d340 v4)
 
@@ -125,9 +125,8 @@ the arena read after revive, so all 15k pages are resident when it is unmapped):
 9. **Lazy (mapped) vs eager (read) revive** -- KEPT lazy: eager costs a copy of every stored
    page (5-15 ms for 30-50 MB), doubles memory (private copy plus file cache) and loses the
    clean/dirty tracking incremental hibernate relies on.
-10. **PrefetchVirtualMemory** -- NOT DONE: it reads into the file cache but does not map pages,
-   so warm revives gain nothing; for cold revives (session restore after a reboot) it would
-   replace many small HDD reads by large ones. Needs a cold-cache measurement first (Open).
+10. **PrefetchVirtualMemory** -- DONE (branch snapshot-cold): all stored chunks, on a
+   background thread, at every revive. See "Cold revive".
 11. **Skipping zero / freed pages inside stored chunks** -- NOT POSSIBLE with views: Windows maps
    file views at 64 KiB granularity. Whole zero/free chunks are already skipped.
 12. **Avoiding work after revive** -- nothing to remove in arena code: style and layout survive
@@ -138,15 +137,10 @@ the arena read after revive, so all 15k pages are resident when it is unmapped):
 
 ## Open
 
-- **mdn cross-process revive crashes** (access violation in the child, stack in
-  fmt::v11::detail::buffer<wchar_t>::append, i.e. SpiderMonkey/ICU formatting) on master
-  93b689f already and after this branch; same-process revive is pixel-identical. Likely a
-  process-global in SpiderMonkey/ICU state reachable from the arena (tasks/blitz-statics.md);
-  repro: `bench --quick --only hib --sites mdn` (child column). For the JS engine stream.
+- mdn cross-process revive crash: fixed on master by sm-revive (mdn revives in the cold
+  bench child, 2026-12-15).
 - Child first paint ~30-45 ms vs ~3-12 ms in the parent: cold renderer caches in a fresh
   process (render stream: render.rs, glyph/image caches are outside arenas by design).
-- Cold revive: measure revive + first frame with the file not in the cache (after a reboot,
-  or RAMMap "empty standby list"); then decide on PrefetchVirtualMemory over the views.
 - exFAT stalls (100 ms - 3 s) on file create/rename (full hibernate) and section creation
   (revive) during lazy-writer flushes: worth a look with procmon/ETW; NTFS does not show them.
   Ideas: keep the section object too when a re-hibernate appended nothing (revive = views
@@ -162,6 +156,202 @@ the arena read after revive, so all 15k pages are resident when it is unmapped):
 - Hazard record for tasks/blitz-statics.md (lead's file): arena.rs adds process globals
   `RELEASING` (per-slot AtomicU8) and the `arena-release` worker's channel (OnceLock, created
   under `outside`); neither holds arena memory, and the worker allocates nothing in an arena.
+
+## Cold revive (branch snapshot-cold, 2026-12-15)
+
+All numbers above are warm: the snapshot was written moments before and its pages were still
+in the OS file cache. A tab revived after a reboot, or after the cache dropped its pages, reads
+them from disk. This section measures that and makes it fast.
+
+### Method
+
+```
+# from the worktree root; private data dir on E:; nothing on C:
+SARKO_DATA='E:\...\data' bench.exe --quick --only hib --cold --sites example,wikipedia
+```
+
+`--cold` runs the hibernation suite on E: only (the C: disk row is skipped, the owner's C:
+stays untouched) and adds per page, 3 rounds each (bench_parts/cold.rs):
+
+1. hibernate the tab into its own folder, then `Hibernated::close_file()`: drops the handle the
+   hibernate keeps for the next revive and waits until the release thread has unmapped the
+   slot and closed the files (the cache cannot be purged while this process holds them);
+2. a fresh child process (`--child-revive`) opens + revives + paints + runs one JS turn with
+   the file in the cache: **warm**;
+3. evict the file from the OS cache, prove it, evict again;
+4. a fresh child does the same from disk: **cold**; then the parent revives and paints again.
+
+Child columns: `open` (Hibernated::open: open, read header, footer, table), `revive` (map),
+`wake` (revive + the engine's revive hooks: JS world, frames, web), `1st paint`, `JS turn`
+(`document.querySelectorAll('*').length` evaluated in the page), `open to interactive` (open
+through the JS turn).
+
+Eviction, per file, no admin rights, the system standby list untouched: open the file with
+FILE_FLAG_NO_BUFFERING and close it. When a non-cached handle opens a file that has no cached
+handles open and no mapped views, the file system flushes and purges the file's data section
+(FastFAT's FatOpenExistingFcb does exactly this; NTFS and, as measured, exFAT behave alike).
+Proof, every round: read the whole file through the cache before and after. Before: 4-29 ms
+(memory copy) for 9-49 MB; after: 130-660 ms, 55-80 MB/s, the HDD's speed. Medians per page:
+
+| page | snapshot MB | cached read | read after eviction |
+|---|---|---|---|
+| example | 8.75 | 4.4 ms | 148-229 ms |
+| wikipedia | 33.6 | 19-25 ms | 468-656 ms |
+| table | 49.1 | 23-29 ms | 633-660 ms |
+
+Caveats: the first read of a file just written is slow for another reason (on-access antivirus
+scan, 7-400 ms), so the cached reference is the second read. The HDD's own DRAM cache is not
+cleared (a reboot also power-cycles it); some cold `open` times of 1-3 ms suggest the drive
+served the just-written header from it. Linux (later): posix_fadvise(POSIX_FADV_DONTNEED) after
+closing every handle.
+
+### Before (no prefetch): cold is 1.2-10x slower to interactive
+
+E: (exFAT, HDD), medians of 3 runs x 3 rounds (reports .verify/bench/20261214-190949Z,
+-191054Z, -191211Z; CPU load 8-43% from other agents and the owner). ms, warm -> cold:
+
+| page | snapshot MB | open | wake (revive + hooks) | 1st paint | JS turn | open to interactive |
+|---|---|---|---|---|---|---|
+| simple | 0.31 | 8.5 -> 3.0 | 0.14 -> 0.65 | 28 -> 28 | - | 38 -> 33 |
+| article | 18.9 | 7.5 -> 3.1 | 372 -> 705 | 34 -> 73 | 5.2 -> 129 | 426 -> 954 |
+| cards | 19.1 | 7.6 -> 2.9 | 323 -> 734 | 40 -> 500 | 20 -> 179 | 402 -> 1356 |
+| table | 49.1 | 20 -> 2.1 | 389 -> 790 | 41 -> 202 | 11 -> 282 | 519 -> 1255 |
+| timers | 8.9 | 6.9 -> 3.5 | 285 -> 1049 | 18 -> 20 | 0.75 -> 77 | 386 -> 1177 |
+| example | 8.75 | 7.6 -> 2.3 | 477 -> 592 | 25 -> 34 | 1.0 -> 32 | 534 -> 652 |
+| wikipedia | 33.6 | 7.5 -> 18 | 356 -> 2158 | 39 -> 907 | 9.1 -> 927 | 407 -> 3934 |
+| mdn | 38.6 | child crashes (pre-existing, see Open) | | | | |
+
+- The mapping itself (`revive`, 0.05-0.5 ms) does no I/O; the cost is the page faults that
+  follow, one small read per fault cluster, scattered over the file: 50-80 MB/s sequential
+  becomes a few MB/s of random reads. The revive hooks, the first paint and the first JS turn
+  each fault in their own part of the arena.
+- `open` is pure HDD latency (header at the start of the file, table at the end): 1 ms to 2 s
+  per round in both builds, no trend; median 2-18 ms.
+- Warm `wake` in a fresh child is 280-480 ms for every page with JS (0.14 ms without): the
+  revive hooks in a process whose JS engine is still cold, not snapshot I/O (`revive` is
+  < 1 ms). This dominates warm time to interactive in a new process (session restore, process
+  mode): for the JS engine stream.
+
+### Options tried (one run each, E:, reports 20261214-185351Z .. -185941Z)
+
+Cold open to interactive, ms (wikipedia / table / article):
+
+| prefetch | wikipedia | table | article | note |
+|---|---|---|---|---|
+| none | 2578 | 3436 | 1892 | |
+| all stored chunks, synchronous in revive | 1442 | 1849 | 800 | revive itself +120-660 ms |
+| hot pages (in the working set at hibernate, new table section), synchronous | 2209 | 1584 | 1092 | JS turn still cold: pages not touched before the last hibernate |
+| hot pages, background thread | 5201 | 1163 | 880 | |
+| **all stored chunks, background thread** | **847** | 1269 | **673** | kept |
+
+- Prefetching everything beats a hot list: a snapshot holds only live data (zero and free
+  chunks are skipped), so "everything" is close to "what a tab touches" anyway, and one
+  sequential read is what an HDD does best. A hot list cost a QueryWorkingSetEx over every
+  stored page at hibernate and a format addition, and missed pages the next session needed.
+- Background beats synchronous: the hooks and the paint fault in what they need first (the
+  pages being read are waited for, not read twice) while the prefetch streams the rest.
+- Not done: ordering chunks in the file by first use (the file is already in address order
+  and read whole); a thread per revive (a long-lived worker instead, see below).
+
+### Kept: background prefetch of every stored chunk (arena_snapshot.rs `Prefetch`)
+
+`Hibernated::map` queues one PrefetchVirtualMemory job over all stored runs (address order,
+file order for a full snapshot) to the `arena-prefetch` worker and returns. The OS reads the
+ranges into the file cache in large I/Os; cached pages cost nothing, so warm revives are
+unaffected. Pages are not added to the working set: first touch is a soft fault. A job whose
+slot was hibernated (unmapped) or remapped in the meantime only fails or wastes the hint.
+`arena_release.rs` now has one generic `background(worker, name, job)` (the release thread
+and the prefetch thread are both long-lived workers that drop their jobs).
+Also: `Hibernated::open` keeps the file and its parsed table for the revive (no second open
+and no second header/table read at session restore).
+
+After (reports 20261214-190628Z, -190742Z, -190835Z; CPU load 6-33%), warm -> cold:
+
+| page | open | wake | 1st paint | JS turn | open to interactive | cold before -> after |
+|---|---|---|---|---|---|---|
+| simple | 7.9 -> 2.5 | 0.23 -> 0.77 | 19 -> 22 | - | 26 -> 30 | 33 -> 30 |
+| article | 8.9 -> 19 | 353 -> 491 | 27 -> 30 | 3.1 -> 3.9 | 402 -> 546 | 954 -> **546** (1.7x) |
+| cards | 6.0 -> 16 | 274 -> 480 | 41 -> 40 | 6.0 -> 5.8 | 330 -> 602 | 1356 -> **602** (2.3x) |
+| table | 8.0 -> 46 | 286 -> 860 | 43 -> 49 | 13 -> 12 | 345 -> 1036 | 1255 -> **1036** (1.2x) |
+| timers | 7.1 -> 3.3 | 416 -> 412 | 25 -> 20 | 0.84 -> 0.83 | 454 -> 472 | 1177 -> **472** (2.5x) |
+| example | 7.6 -> 2.6 | 305 -> 389 | 21 -> 23 | 0.68 -> 0.81 | 334 -> 471 | 652 -> **471** (1.4x) |
+| wikipedia | 9.3 -> 2.4 | 320 -> 850 | 49 -> 45 | 9.2 -> 9.4 | 388 -> 913 | 3934 -> **913** (4.3x) |
+
+- Cold first paint and first JS turn are now at warm levels; what remains is the hooks
+  waiting for the part of the sequential read they need (table: 49 MB at ~75 MB/s = 650 ms
+  is the floor for reading it all; the hooks need most of it).
+- Warm, same process (bench hibernation table, medians of the same runs, before -> after):
+  revive 0.06-3.0 -> 0.05-2.9 ms, hibernate 13-42 -> 8-36 ms, re-hibernate 0.2-13 -> 0.2-12
+  ms, first paint after revive unchanged, snapshot size unchanged (no format change). Within
+  noise; nothing on the hibernate path changed.
+- `revive 200 ms later` shows 100-470 ms outliers in 0-4 of 7 pages per run in both builds
+  (exFAT stall while the lazy writer flushes, see "Where the time went"), not attributable.
+
+### After the merge with master (os layer, mdn revives)
+
+Since linux-port phase 0 the OS calls live in src/arena_os/{windows,linux}.rs: the revive
+queues `Prefetch` (arena_snapshot.rs) on the os-neutral `arena-prefetch` worker, whose job
+calls `os::prefetch(ranges)`: PrefetchVirtualMemory on Windows, MADV_WILLNEED on Linux.
+
+Windows bench, merged build (c0642ea), E:, medians of 3 runs (reports
+.verify/bench/20261214-195250Z, -195428Z, -195621Z; CPU load 30-44%, heavier than the runs
+above, so cold reads are slower: 155-900 ms), warm -> cold open to interactive, ms:
+
+| page | warm | cold | cold before the prefetch |
+|---|---|---|---|
+| article | 500 | 841 | 954 |
+| cards | 526 | 883 | 1356 |
+| table | 446 | 1510 | 1255 |
+| timers | 464 | 895 | 1177 |
+| example | 414 | 654 | 652 |
+| wikipedia | 567 | 1074 | 3934 |
+| mdn (revives now: sm-revive fix) | 678 | 1199 | not measured |
+
+Cold first paint and JS turn stay at warm levels (mdn 48 -> 53 ms, 10.7 -> 8.9 ms); the rest
+is the revive hooks waiting for their share of the sequential read on a busy disk.
+
+Synthetic arena, same test on both systems (`arena::tests::cold_revive_timings`, ignored:
+58 MB file of 500k small objects + 24 MB data; children revive alternately warm and evicted
+and read every page in a scattered order), medians of 5 children per side, 3 runs:
+
+| disk | whole-file read cached -> evicted | revive warm / cold | read every page warm / cold |
+|---|---|---|---|
+| E: exFAT HDD (Windows) | 29-35 -> 832-1046 ms | 0.7-0.9 / 31-570 ms | 38-41 / 748-827 ms |
+| NVMe ext4 (Linux VM, /mnt/nvme, kernel 7.0, load avg ~10) | 36-43 -> 65-85 ms | 0.09-0.12 / 0.33-0.42 ms | 11-15 / 28-29 ms |
+
+- On the HDD the cold touch is bound by reading the file (~65 MB/s): the prefetch turns
+  scattered faults into one sequential read; little more is possible without reading less.
+- On NVMe, before the Linux fix below, a cold touch took 205-243 ms (8x the 28 ms now; warm
+  11-15 ms), although the whole file reads cold in 65-85 ms: scattered faults read it in small
+  pieces.
+- Linux readahead cap: MADV_WILLNEED (and readahead(2)) over a large range reads only about one
+  readahead window (read_ahead_kb, 128 KiB here) and drops the rest. Measured (sync, in the
+  revive path, cold touch afterwards): one call per run 220-230 ms (no gain), 2 MiB calls
+  208-228 ms (no gain), 128 KiB calls 15-19 ms (+21-26 ms spent in the calls); readahead(2) in
+  128 KiB calls the same; a plain pread of the whole file 15-17 ms (+47-50 ms, and a cached
+  copy on every warm revive). Kept: madvise in 128 KiB calls on the worker thread (warm cost
+  ~1 ms there, off the revive path; ponytail note on the fixed step in arena_os/linux.rs).
+- Eviction on Linux: fsync, then posix_fadvise(POSIX_FADV_DONTNEED) on the closed-elsewhere
+  file; proof as on Windows (whole-file read 36-43 -> 65-85 ms on NVMe).
+- Reproduce (Linux VM): `bash scripts/linux-vm/run.sh <stream> 'SARKO_SNAP_BENCH_DIR=/mnt/nvme/
+  sarko/coldtest cargo test -p sarko --release -- --ignored --nocapture --exact
+  arena::tests::cold_revive_timings'`; Windows: the test exe with SARKO_SNAP_BENCH_DIR on E:.
+- NTFS SSD (C:) not measured on purpose (owner: nothing on C:).
+
+### Hazard record (for tasks/blitz-statics.md)
+
+New process global: the `arena-prefetch` worker (a OnceLock'd channel sender, created under
+`outside`) and its thread. It holds address ranges only, never arena memory; the thread runs
+outside every arena, allocates nothing in one, and its job is a syscall hint that reads no
+memory on our behalf. It does not run page code, so quiescence for snapshots is unaffected.
+
+### Open (cold)
+
+- The JS engine's revive hooks in a fresh process: 280-480 ms warm (above). The largest
+  remaining cost of time to interactive in a new process, cold or warm.
+- One prefetch queue for all slots: at session restore a background tab's prefetch can delay
+  the active tab's (ponytail note in `map`). Restore the active tab first, or per-slot jobs
+  with cancellation, if session restore shows it.
 
 ## Commits (branch snapshot-perf)
 

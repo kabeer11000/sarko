@@ -1,4 +1,4 @@
-// Worker global scope (body of function (N, OP, C, WID, HREF), evaluated in a fresh QuickJS
+// Worker global scope (body of function (N, OP, C, WID, HREF), evaluated in a fresh JS
 // context of the tab arena; src/web/worker.rs). No DOM. Messages and timers are delivered
 // by the page's event loop through __sarko_wmsg / __sarko_wtimer / __sarko_wfetch.
 'use strict';

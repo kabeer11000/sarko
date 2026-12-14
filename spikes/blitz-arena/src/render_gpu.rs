@@ -172,7 +172,11 @@ impl GpuRender {
             let n = lf.items.len();
             let changed = lf.items.iter().filter(|i| i.scene.is_some()).count();
             if let Some(fx) = &mut self.fx {
+                let t0 = std::time::Instant::now();
                 self.compose.run(lf, fx, &mut self.vello, &mut self.guard, &self.device, &self.queue);
+                if crate::render::trace_on() {
+                    eprintln!("render: compose {changed}/{n} items re-rendered, {:.2} ms on the render thread", t0.elapsed().as_secs_f64() * 1e3);
+                }
             }
             (n, changed)
         });

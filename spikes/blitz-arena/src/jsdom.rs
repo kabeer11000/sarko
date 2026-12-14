@@ -1,9 +1,9 @@
-//! JavaScript for Blitz documents. Each tab gets a QuickJS context allocated in its own
+//! JavaScript for Blitz documents. Each tab gets a JS context allocated in its own
 //! arena (so the JS heap hibernates with the page). The DOM API lives in prelude.js /
 //! platform.js on top of one native dispatcher; this module implements that dispatcher over
 //! blitz-dom, plus script loading, timers, events and fetch.
 //!
-//! Host pointer handed to QuickJS = `*mut Root` (the tab's root object in its arena).
+//! Host pointer handed to the engine = `*mut Root` (the tab's root object in its arena).
 
 use crate::bindings::{dom::Dom, ElementImpl as _, NodeImpl as _};
 use crate::engine::Root;
@@ -52,7 +52,7 @@ pub struct JsFetch {
 struct Module {
     src: Option<String>,
     deps: Vec<String>,
-    state: u8, // 0 fetching, 1 fetched, 2 failed, 3 handed to QuickJS
+    state: u8, // 0 fetching, 1 fetched, 2 failed, 3 handed to the engine
 }
 
 #[derive(Default)]
@@ -128,7 +128,6 @@ fn root<'a>(p: *mut Root) -> &'a mut Root {
 
 /// Register the Blitz engine as the process's JS host (idempotent).
 pub fn install_host() {
-    crate::select_js_engine();
     crate::bindings::register(); // bindings stream: generated natives (src/bindings)
     js::set_host(|h, op, args| native(h as *mut Root, op, args), log);
     js::set_module_host(js::ModuleHost {
