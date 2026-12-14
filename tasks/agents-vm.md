@@ -28,6 +28,9 @@ Local builds thrash the owner's HDD. Do not run `cargo build`/`cargo check` loca
   ```
   The exe and its `.map` must stay together (SpiderMonkey reads the map).
 - Linux-native commands (linux-port stream) run the same way without `xwin`/`--target`.
+- Local builds are allowed when the VM is gone or saturated (the owner's OK, 2026-12-14),
+  one at a time per agent: `CARGO_TARGET_DIR=E:/Software/sarko/target-agents/<stream>`,
+  `CARGO_BUILD_JOBS=4`, `--profile fast` for functional tests. Prefer the VM.
 - Batch edits, build once, test. A full first build takes ~8 min; incremental ~1 min.
 - The VM is billed and temporary (the lead terminates it within a few hours). Keep
   nothing on it; everything that matters is in your worktree. If ssh fails, the VM is gone:
