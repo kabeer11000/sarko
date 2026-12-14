@@ -54,7 +54,10 @@
   } catch (e) { report(e); }
 
   // ------------------------------------------------------------------ CSSOM: declarations
-  const kebab = (p) => (p.startsWith('--') ? p : p.replace(/^(webkit|moz|ms)(?=[A-Z])/, '-$1').replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()));
+  const kebabOf = (p) => (p.startsWith('--') ? p : p.replace(/^(webkit|moz|ms)(?=[A-Z])/, '-$1').replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()));
+  // Style property names repeat (el.style.transform every frame): convert each once.
+  const kebabs = new Map();
+  const kebab = (p) => { let k = kebabs.get(p); if (k === undefined) { k = kebabOf(p); if (kebabs.size < 4096) kebabs.set(p, k); } return k; };
   const camel = (p) => p.replace(/^-(webkit|moz|ms)-/, (m, v) => v + '-').replace(/-([a-z])/g, (m, c) => c.toUpperCase());
   const decls = (text) => {
     const out = [];
@@ -117,8 +120,11 @@
       let s = inline.get(this);
       if (!s) {
         const el = this, d = Object.create(CSSStyleDeclaration.prototype);
-        d.__get = () => decls(el.getAttribute('style'));
-        d.__set = (l) => { const t = ser(l); if (t || el.hasAttribute('style')) el.setAttribute('style', t); };
+        // The parsed declarations of the last attribute text seen (lists are never mutated in
+        // place), so reads and one-property writes do not reparse the whole attribute.
+        let text = null, list = [];
+        d.__get = () => { const t = el.getAttribute('style'); if (t !== text) { text = t; list = decls(t); } return list; };
+        d.__set = (l) => { const t = ser(l); if (t || el.hasAttribute('style')) { el.setAttribute('style', t); text = t; list = l; } };
         inline.set(this, (s = styleProxy(d)));
       }
       return s;

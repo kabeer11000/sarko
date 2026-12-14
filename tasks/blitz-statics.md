@@ -166,3 +166,17 @@ still there), a revive in another process dangles.
   handles and released Arenas, main thread only, built under `arena::outside`.
 - vendor/blitz-dom `SARKO_IMAGE_CACHE`: OnceLock of two fn pointers into the exe image, set at
   start-up outside arenas (same pattern as `SARKO_IMAGE_DECODER`).
+
+## 2026-12-15: DOM bindings (bindings2 stream, tasks/bindings.md)
+- `bindings/sm.rs`: JSClass, JSJitInfo, JSPropertySpec/JSFunctionSpec tables, DOM callbacks
+  and preserve-wrapper callbacks are immutable statics in the exe image; each tab runtime
+  stores pointers to them (`SetDOMCallbacks`, `SetPreserveWrapperCallbacks` at runtime
+  creation). Valid in every process of the same exe (no ASLR).
+- Reflector slots hold the node id (Double) and a pointer to the realm's SmCtx (arena).
+  The id -> reflector table (`RealmDom`) is inside SmCtx, in the arena, traced as roots.
+- `js::TURN` (js.rs): a process-global counter of outermost engine entries, seeded from the
+  clock. Arena data depends on it only as a cache key (blitz-dom `forced_layout_key`, sarko
+  patch): after a revive in another process the seed differs, so the key cannot match and
+  the first forced layout resolves. Hazard accepted, recorded here.
+- blitz-dom patch: `BaseDocument::change_gen` (counter, in the document, arena) and
+  `forced_layout_key`.

@@ -31,7 +31,7 @@
   // 41 custom-element candidates in a subtree, 42 createComment, 43 clone, 44 template
   // contents, 45 attachShadow, 46 host/shadow-root link, 47 isConnected, 48 tree navigation,
   // 49 composed event path, 50 inert (inside template contents).
-  const { D, N, OP, wrap, wrappers, idOf } = globalThis.__sarko_dom;
+  const { D, N, OP, B, wrap, idOf } = globalThis.__sarko_dom;
   delete globalThis.__sarko_dom;
   // A child frame's window.frameElement is this document's element, wrapped by this realm.
   Object.defineProperty(globalThis, '__sarko_wrap', { value: wrap });
@@ -43,12 +43,8 @@
   Object.assign(Node, consts);
   Object.assign(Node.prototype, consts);
 
-  const nav = (n, w) => wrap(N(48, n.__id, w));
+  // Tree navigation is native (src/bindings, logical tree through shadow roots).
   Object.defineProperties(Node.prototype, {
-    firstChild: { get() { return nav(this, 2); }, configurable: true },
-    lastChild: { get() { return nav(this, 3); }, configurable: true },
-    nextSibling: { get() { return nav(this, 0); }, configurable: true },
-    previousSibling: { get() { return nav(this, 1); }, configurable: true },
     isConnected: { get() { return !!N(47, this.__id); }, configurable: true },
   });
   Node.prototype.getRootNode = function (opts) {
@@ -129,7 +125,7 @@
     get wholeText() { return this.data; }
   }
   Object.setPrototypeOf(Text.prototype, CharacterData.prototype);
-  class Comment extends CharacterData { get nodeName() { return '#comment'; } }
+  class Comment extends CharacterData { constructor(data) { return document.createComment(data === undefined ? '' : data); } }
   class CDATASection extends Text {}
   class ProcessingInstruction extends CharacterData {}
   class DocumentType extends Node {}
@@ -137,6 +133,7 @@
   Object.assign(globalThis, { CDATASection, ProcessingInstruction, DocumentType, Attr });
 
   class DocumentFragment extends Node {
+    constructor() { return document.createDocumentFragment(); }
     get nodeType() { return 11; }
     get nodeName() { return '#document-fragment'; }
     getElementById(id) { return this.querySelector('#' + CSS.escape(String(id))); }
@@ -180,10 +177,8 @@
       }
       const name = names.get(new.target);
       if (!name) throw new TypeError('Illegal constructor');
-      const el = Object.create(new.target.prototype);
-      el.__id = N(OP.create, name);
+      const el = B.reflect(N(OP.create, name), new.target.prototype);
       el.__ce = 'custom';
-      wrappers.set(el.__id, el);
       return el;
     }
   }
@@ -284,18 +279,13 @@
     if (t === 1) {
       const tag = N(OP.tag, id);
       const C = tag === 'sarko-fragment' || tag === '#document-fragment' ? DocumentFragment : tag === 'sarko-shadow-root' ? ShadowRoot : tagClass[tag] || HTMLElement;
-      o = Object.create(C.prototype);
-      o.__id = id;
-      wrappers.set(id, o);
+      o = B.reflect(id, C.prototype);
       // Upgrade when first seen only if created now (createElement) or connected; detached
       // trees and template contents stay undefined until connected (see react()).
       if (autoUpgrade && registry.size && tag.includes('-') && registry.has(tag) && (creating || N(47, id))) upgrade(o, registry.get(tag));
       return o;
     }
-    o = Object.create((t === 3 ? Text : t === 8 ? Comment : Node).prototype);
-    o.__id = id;
-    wrappers.set(id, o);
-    return o;
+    return B.reflect(id, (t === 3 ? Text : t === 8 ? Comment : Node).prototype);
   };
   D.path = (id) => N(49, id);
 
@@ -308,7 +298,7 @@
   function react(rootId, connected, force) {
     if (!registry.size || (!force && !connected)) return;
     for (const id of N(41, rootId, 0)) {
-      let el = wrappers.get(id);
+      let el = B.cached(id);
       if (!el) { autoUpgrade = false; try { el = wrap(id); } finally { autoUpgrade = true; } }
       if (!el.__ce) { const C = registry.get(N(OP.tag, id)); if (C) upgrade(el, C); }
       else if (connected && el.__ce === 'custom') call(el, 'connectedCallback');
@@ -317,7 +307,7 @@
   function customIn(id) {
     if (!registry.size) return [];
     const out = [];
-    for (const x of N(41, id, 1)) { const el = wrappers.get(x); if (el && el.__ce === 'custom') out.push(el); }
+    for (const x of N(41, id, 1)) { const el = B.cached(x); if (el && el.__ce === 'custom') out.push(el); }
     return out;
   }
 
@@ -372,16 +362,18 @@
   const EP = Element.prototype, origSet = EP.setAttribute, origRemoveAttr = EP.removeAttribute;
   EP.setAttribute = function (k, v) {
     const obs = this.__ce === 'custom' && this.constructor.__observed;
+    if (!obs) return origSet.call(this, k, v);
     k = Element.__attrKey(this, k);
-    if (!obs || !obs.has(k)) return origSet.call(this, k, v);
+    if (!obs.has(k)) return origSet.call(this, k, v);
     const old = this.getAttribute(k);
     origSet.call(this, k, v);
     call(this, 'attributeChangedCallback', k, old, String(v));
   };
   EP.removeAttribute = function (k) {
     const obs = this.__ce === 'custom' && this.constructor.__observed;
+    if (!obs) return origRemoveAttr.call(this, k);
     k = Element.__attrKey(this, k);
-    if (!obs || !obs.has(k)) return origRemoveAttr.call(this, k);
+    if (!obs.has(k)) return origRemoveAttr.call(this, k);
     const old = this.getAttribute(k);
     if (old === null) return;
     origRemoveAttr.call(this, k);
@@ -399,7 +391,7 @@
       registry.set(name, C);
       names.set(C, name);
       for (const id of N(41, 0, 0, name)) {
-        const el = wrappers.get(id);
+        const el = B.cached(id);
         if (!el) wrap(id);
         else if (!el.__ce) upgrade(el, C);
       }
@@ -817,7 +809,7 @@
   globalThis.MutationRecord = function MutationRecord() {};
 
   const child = (o) => o.childList;
-  const wrapMethod = (proto, name, f) => { const orig = proto[name]; proto[name] = function (...a) { return f.call(this, orig, ...a); }; };
+  const wrapMethod = (proto, name, f) => { const orig = proto[name]; proto[name] = function (a, b) { return f.call(this, orig, a, b); }; };
   wrapMethod(NP, 'insertBefore', function (orig, c, ref) {
     if (!regs.length) return orig.call(this, c, ref);
     const nodes = c && c.nodeType === 11 ? c.childNodes : [c];

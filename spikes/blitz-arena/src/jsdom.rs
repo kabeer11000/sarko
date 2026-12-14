@@ -133,7 +133,6 @@ fn root<'a>(p: *mut Root) -> &'a mut Root {
 
 /// Register the Blitz engine as the process's JS host (idempotent).
 pub fn install_host() {
-    crate::bindings::register(); // bindings stream: generated natives (src/bindings)
     js::set_host(|h, op, args| native(h as *mut Root, op, args), log);
     js::set_module_host(js::ModuleHost {
         resolve: |h, base, spec| resolve(h as *mut Root, base, spec),
@@ -191,8 +190,8 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         crate::forms::capture(ctx); // forms stream (src/forms): native handle for forms.js
         crate::frames::capture(ctx); // iframes (src/frames): native handle for frames.js
         js::eval(ctx, "globalThis.__sarko_dnd_native = globalThis.__n;", "sarko:dnd-boot"); // dnd: handle for webstd/dnd.js
+        crate::bindings::install(ctx); // bindings stream: DOM reflectors + generated members (src/bindings)
         js::eval(ctx, boot_js!("../../../src/prelude.js"), "sarko:prelude");
-        crate::bindings::install(ctx, 1); // bindings stream: SARKO_BINDINGS=gen
         js::eval(ctx, boot_js!("webstd/events.js"), "sarko:events"); // webstd: event model, messaging
         js::eval(ctx, boot_js!("webstd/streams.js"), "sarko:streams"); // WHATWG Streams (tasks/streams.md)
         js::eval(ctx, boot_js!("webstd/streams-bytes.js"), "sarko:streams-bytes");
@@ -201,7 +200,6 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, boot_js!("webstd/headers.js"), "sarko:headers"); // Fetch Headers (tasks/conformance.md)
         js::eval(ctx, boot_js!("webstd/fetch.js"), "sarko:fetch"); // Fetch: Request, Response, fetch(), XHR
         js::eval(ctx, boot_js!("platform.js"), "sarko:platform");
-        crate::bindings::install(ctx, 2); // bindings stream: accessors platform.js redefines
         js::eval(ctx, boot_js!("webstd/encoding.js"), "sarko:encoding"); // webstd: TextEncoder/Decoder (also in workers)
         js::eval(ctx, boot_js!("webstd/dom.js"), "sarko:webstd"); // webstd: CSSOM, geometry, URL, crypto
         if let Some(t) = root(p).js.nav_timing {
@@ -826,7 +824,16 @@ pub(crate) fn attr_name(doc: &BaseDocument, n: NodeId, name: &str) -> QualName {
 
 pub(crate) fn attr_local(doc: &BaseDocument, n: NodeId, name: &str) -> LocalName {
     let html = doc.get_node(n).and_then(|x| x.element_data()).is_none_or(|e| e.name.ns == ns!(html));
-    LocalName::from(if html { name.to_ascii_lowercase() } else { name.to_string() })
+    if html && name.bytes().any(|b| b.is_ascii_uppercase()) { LocalName::from(name.to_ascii_lowercase()) } else { LocalName::from(name) }
+}
+
+/// The value of attribute `name` of element `n` by the same rule as `attr_local`, without
+/// allocating or atomizing the name (getAttribute/hasAttribute are hot).
+pub(crate) fn find_attr<'d>(doc: &'d BaseDocument, n: NodeId, name: &str) -> Option<&'d str> {
+    let e = doc.get_node(n)?.element_data()?;
+    let html = e.name.ns == ns!(html);
+    let same = |l: &str| l.len() == name.len() && if html { l.bytes().zip(name.bytes()).all(|(a, b)| a == b.to_ascii_lowercase()) } else { l == name };
+    e.attrs.iter().find(|a| same(&a.name.local)).map(|a| &*a.value)
 }
 
 pub(crate) fn is_element(doc: &BaseDocument, id: NodeId) -> bool {
@@ -864,7 +871,7 @@ fn nid(k: u64) -> NodeId {
 }
 
 impl Shadow {
-    fn active(&self) -> bool {
+    pub(crate) fn active(&self) -> bool {
         !self.roots.is_empty()
     }
     pub(crate) fn parent(&self, doc: &BaseDocument, n: NodeId) -> Option<NodeId> {
@@ -900,7 +907,7 @@ impl Shadow {
         self.tree_root(doc, n).map(|r| self.hosts[&r])
     }
     /// `n` is a logical descendant of `scope` (not crossing into or out of shadow trees).
-    fn within(&self, doc: &BaseDocument, n: NodeId, scope: NodeId) -> bool {
+    pub(crate) fn within(&self, doc: &BaseDocument, n: NodeId, scope: NodeId) -> bool {
         let mut c = self.parent(doc, n);
         while let Some(x) = c {
             if x == scope {
@@ -910,7 +917,7 @@ impl Shadow {
         }
         false
     }
-    fn text(&self, doc: &BaseDocument, n: NodeId, out: &mut String) {
+    pub(crate) fn text(&self, doc: &BaseDocument, n: NodeId, out: &mut String) {
         let Some(node) = doc.get_node(n) else { return };
         match &node.data {
             NodeData::Text(t) => out.push_str(&t.content),
@@ -1232,7 +1239,7 @@ pub(crate) fn set_attr(r: &mut Root, n: NodeId, name: &str, value: &str) {
     }
 }
 
-fn is_template(doc: &BaseDocument, n: NodeId) -> bool {
+pub(crate) fn is_template(doc: &BaseDocument, n: NodeId) -> bool {
     doc.get_node(n).and_then(|n| n.element_data()).is_some_and(|e| e.name.local == local_name!("template"))
 }
 
@@ -1575,7 +1582,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 .unwrap_or_default(),
         ),
         35 => {
-            doc.resolve_at_frame_time(); // forced layout: the rect must reflect DOM changes so far
+            crate::webstd::fresh(doc); // forced layout: the rect must reflect DOM changes so far
             let rect = node_ok(doc, 0).and_then(|n| doc.get_client_bounding_rect(n));
             Ret::List(match rect {
                 Some(b) => vec![b.x, b.y, b.width, b.height],

@@ -403,6 +403,11 @@ pub struct BaseDocument {
     pub(crate) iframe_loads: HashMap<NodeId, crate::iframe::IframeLoad>,
     /// Whether the DOM or focus changed since the accessibility tree was last pushed
     pub(crate) has_changes: bool,
+    // sarko patch: a counter of the changes that set `has_changes` (never reset), so the
+    // embedder can skip a forced reflow when nothing changed since the last one (getBoundingClientRect
+    // in a loop resolved the whole tree per call), and the embedder's key for it.
+    pub(crate) change_gen: u64,
+    pub forced_layout_key: (u64, u64),
     /// Set of changed nodes for updating the accessibility tree
     pub(crate) deferred_construction_nodes: Vec<ConstructionTask>,
 
@@ -598,6 +603,8 @@ impl BaseDocument {
             pending_resource_deallocations: Vec::new(),
 
             has_changes: false,
+            change_gen: 0,
+            forced_layout_key: (0, 0),
             deferred_construction_nodes: Vec::new(),
             image_cache: HashMap::new(),
             pending_images: HashMap::new(),
@@ -1198,6 +1205,7 @@ impl BaseDocument {
             .insert_with_key(|id| Node::new(tree_ptr, id, guard, node_data));
 
         self.has_changes = true;
+        self.change_gen += 1; // sarko patch: see change_gen
         id
     }
 
@@ -1363,6 +1371,11 @@ impl BaseDocument {
     /// (i.e. whether the accessibility tree is out of date)
     pub fn has_changes(&self) -> bool {
         self.has_changes
+    }
+
+    /// sarko patch: changes so far (see `change_gen`).
+    pub fn change_gen(&self) -> u64 {
+        self.change_gen
     }
 
     /// Mark the accessibility tree as up to date
@@ -2134,6 +2147,7 @@ impl BaseDocument {
             }
             self.focus_node_id = None;
             self.has_changes = true;
+            self.change_gen += 1; // sarko patch: see change_gen
             self.shell_provider.request_redraw();
 
             self.queue_ua_event(id, DomEventData::Blur(BlitzFocusEvent), timestamp);
@@ -2204,6 +2218,7 @@ impl BaseDocument {
 
         self.focus_node_id = Some(focus_node_id);
         self.has_changes = true;
+        self.change_gen += 1; // sarko patch: see change_gen
 
         // The focus is styled (:focus, :focus-visible, :focus-within), so
         // moving it changes what is on screen. Nothing else asks for the

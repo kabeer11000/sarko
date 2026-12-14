@@ -382,6 +382,13 @@ fn install_crash_reporter() {
             let n = unsafe { RtlCaptureStackBackTrace(0, 64, frames.as_mut_ptr(), std::ptr::null_mut()) } as usize;
             let list: Vec<String> = frames[..n].iter().map(|f| format!("{f:#x}")).collect();
             eprintln!("CRASH frames {}", list.join(" "));
+            // The faulting thread's stack: words that look like exe code addresses (the caller
+            // of a null call, JIT exits). CONTEXT.Rsp is at 0x98 on x64.
+            // Safety: the OS context is valid; the top of a live stack is readable.
+            let rsp = unsafe { *((*p).ctx as *const u8).add(0x98).cast::<usize>() };
+            let words = unsafe { std::slice::from_raw_parts(rsp as *const usize, 256) };
+            let code: Vec<String> = words.iter().filter(|&&w| (0x1_4000_0000..0x1_5000_0000).contains(&w)).take(24).map(|w| format!("{w:#x}")).collect();
+            eprintln!("CRASH stack {}", code.join(" "));
             eprintln!("{}", std::backtrace::Backtrace::force_capture());
         });
         1 // EXCEPTION_EXECUTE_HANDLER: terminate

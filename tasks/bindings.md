@@ -1,47 +1,154 @@
-# Bindings: WebIDL-generated native DOM bindings (M1 pilot)
+# Bindings: WebIDL-generated native DOM bindings
 
-Stream `bindings`, branch `bindings`. Plan: master-plan.md 2.3 (migration step 1) and the M1
-bindings row. Status: pilot behind `SARKO_BINDINGS=gen` (default off).
+Stream `bindings` (M1 pilot) and `bindings2` (M2, branch `bindings2`). Plan: master-plan.md 7.3
+and the M2 bindings row. Status (2026-12-15): native reflectors and JIT-callable members are the
+only path (no `SARKO_BINDINGS` switch any more).
 
-## What exists
-- `spikes/blitz-arena/webidl/dom.webidl`: the members bound natively, lines copied from the DOM
-  Standard IDL (Node: nodeType, nodeName, parentNode, childNodes, first/lastChild,
-  previous/nextSibling; Element: getAttribute, setAttribute, removeAttribute, hasAttribute).
-- `tools/webidl-gen/gen.mjs` (node, no dependencies): hand parser for the WebIDL subset in use
-  (interfaces, readonly attributes, operations with required arguments, extended attributes
-  ignored; anything else is an error). Writes, per .webidl file:
-  - `spikes/blitz-arena/src/bindings/generated/<file>.rs`: an `<Iface>Impl` trait per interface
-    (the spec contract, typed: `&str` arguments, `Option<Id>` for `Node?`, `Vec<Id>` for
-    NodeList...), one engine-neutral native per member (`js::BindFn`: (host, args) -> Ret)
-    and the table `TABLE` registered with `js::set_bindings`;
-  - `.../generated/<file>.js`: per member the JS glue (brand check `this.__id`, WebIDL conversion,
-    arity TypeError, native call, node ids mapped to wrappers by prelude.js `wrap`) and the
-    installer `__sarko_bind(phase)` (WebIDL property attributes: enumerable + configurable).
-  - Run by hand, output committed (no build script, no node on the build path):
-    `node tools/webidl-gen/gen.mjs`; `--check` fails if the committed output is stale.
-- `spikes/blitz-arena/src/bindings/mod.rs`: `register()` (table, once per process, also on
-  revive via jsdom::install_host) and `install(ctx, phase)` (phase 1 after prelude.js, before
-  platform.js/media.js wrap setAttribute etc.; phase 2 after platform.js, which redefines the
-  sibling accessors).
-- `spikes/blitz-arena/src/bindings/dom.rs`: the single implementation of the traits over
-  blitz-dom + jsdom::Shadow (logical tree). jsdom.rs ops 5, 6, 7, 11, 13, 21, 48 now call it
-  too, so `SARKO_BINDINGS` unset and `=gen` run the same DOM code; only the call path differs.
-  Sibling/child navigation no longer copies the parent's child list per call.
-- Engine (`js::JsBackend::define_bindings`): a global `__sarko_b` with one native function
-  per table entry holding only its index (SpiderMonkey `NewFunctionWithReserved`, reserved
-  slot 0) -> `js::bind_call(host, index, args)`. `__n` and the bindings share the
-  argument/result conversion (js_sm `call_host`), which no longer allocates the argument
-  vector. **SpiderMonkey only** (owner decision 2026-12-14: QuickJS is being dropped): the
-  trait's default `define_bindings` returns false, so `SARKO_JS=quickjs` keeps the op path.
+## What exists (M2)
+- `spikes/blitz-arena/webidl/dom.webidl`: the bound members, lines copied from the DOM Standard
+  IDL. Node: nodeType, nodeName, parentNode, parentElement, hasChildNodes(), childNodes,
+  first/lastChild, previous/nextSibling, textContent (getter), contains(). Element: localName,
+  tagName, id and className (getters), get/set/remove/hasAttribute, matches, children,
+  first/lastElementChild, childElementCount, querySelector(All), previous/nextElementSibling.
+- `tools/webidl-gen/gen.mjs` (node, no dependencies, run by hand, output committed; `--check`
+  fails when stale) writes `src/bindings/generated/dom.rs`: an `<Iface>Impl` trait per
+  interface plus, per member, a SpiderMonkey JIT op (WebIDL conversion of the arguments, the
+  trait call, conversion of the result), its `JSJitInfo`, and the `JSPropertySpec` /
+  `JSFunctionSpec` tables. Supported: readonly attributes, writable `[CEReactions]`
+  attributes (native getter, setter kept in boot JS, see below), operations with required
+  `DOMString` / `Node?` arguments, `[Throws]` (DOMException), results `undefined`, `boolean`,
+  `unsigned short/long`, `DOMString(?)`, `Node?/Element?`, `NodeList/HTMLCollection` (Arrays).
+- `src/bindings/dom.rs`: the one implementation of the traits over blitz-dom +
+  `jsdom::Shadow` (logical tree); the remaining jsdom.rs ops for these members call it too.
+- `src/bindings/sm.rs`: the engine runtime.
+  - Reflectors: one object per node of a DOM class (`JSCLASS_IS_DOMJSCLASS`):
+    `ELEMENT_CLASS` (elements, fragments, shadow roots, the document) and `NODE_CLASS`
+    (text, comments). Reserved slot 0 = node id as a Double (blitz ids are slotmap keys,
+    version << 32 | index, so they do not fit Int32), slot 1 = PrivateValue(the realm's
+    SmCtx). The prototype is whatever boot JS passes (`__sarko_b.reflect(id, proto)`), so the
+    platform.js classes and custom element constructors (JS subclasses of HTMLElement) work
+    unchanged.
+  - `RealmDom` (a field of js_sm's SmCtx, in the tab arena): id -> reflector, chunked
+    `Heap<*mut JSObject>` keyed by slot index and checked against the version, traced by the
+    realm's extra-roots tracer. It replaces prelude.js's `wrappers` Map (same lifetime: a
+    reflector lives as long as its realm) and fixes stale wrappers for reused node slots.
+    Misses call prelude.js `wrap` (registered with `setMake`), which picks the class/prototype
+    (custom element upgrade rules stay in platform.js `D.make`).
+  - Ion calls the ops directly through `JSJitInfo` (DOM callbacks registered per runtime);
+    the interpreter and baseline use `generic_getter` / `generic_method`, which brand-check
+    `this` (class vs. protoID) and call the same op. `__id` is a native, non-enumerable getter
+    on Node.prototype (undefined on non-reflectors) for boot JS.
+  - Strings: arguments are ToString'd, linearized, rooted, then read in place when they are
+    ASCII Latin-1 (no copy); results are created with `JS_NewStringCopyN` when ASCII.
+  - Required runtime callbacks (SpiderMonkey calls them for DOM classes without null checks):
+    `instanceClassIsError`, `extractExceptionInfo` (stubs), and the preserve-wrapper callbacks
+    (an expando or a WeakMap key on a reflector; reflectors are always held, so they return
+    true / false). A missing preserve-wrapper callback crashed every page in a minor GC.
+- Boot: `jsdom::ensure_ctx` defines `__sarko_b` before prelude.js; prelude.js creates the
+  document reflector, registers `wrap`, and calls `B.install()` after its classes are global,
+  then puts the JS setters of `[CEReactions]` attributes back on top of the native getters.
+- Hooks: custom element and MutationObserver hooks still wrap the (now native) prototype
+  methods and the JS setters in platform.js; the custom element setAttribute/removeAttribute
+  wrappers compute the attribute key only for custom elements with observed attributes, the
+  MutationObserver wrappers no longer use rest/spread.
+- Forced layout (`webstd::fresh`, used by getBoundingClientRect and the geometry ops) skips
+  `resolve_at_frame_time` when the document has not changed since the last forced layout in
+  the same script turn: key = (blitz-dom `change_gen`, sarko patch counting the changes that
+  set `has_changes`; `js::turn()`, bumped on every outermost engine entry). It was 0.4 ms per
+  call on the 4101-node fixture even with nothing to do.
+- classList: [SameObject] (cached per element), contains/toggle read the class attribute
+  without building token lists. Inline style: the parsed declarations of the last `style`
+  text are cached per element (no reparse per read or one-property write); property names
+  are converted to kebab-case once.
 
 ## Hibernation
-Nothing new crosses the arena boundary: the binding functions are JS objects in the tab's
-heap holding an int (index) and a native address in the exe image (no ASLR); wrappers stay in
-prelude.js's `wrappers` Map (JS heap). The table is process-global, static, in the exe image
-and registered before any context or revive in every process. A snapshot made with `gen` revives in a
-process without `SARKO_BINDINGS` (the env only decides installation in new contexts).
+Reflectors and RealmDom live in the tab arena (JS heap and SmCtx); slots hold a double and an
+arena pointer. Classes, specs, JSJitInfo, DOM callbacks and preserve-wrapper callbacks are
+statics in the exe image (no ASLR), stored in the runtime (arena) by pointer. `js::turn()` is a
+process-global counter seeded from the clock (blitz-statics.md): a forced-layout key saved in
+an arena cannot match a turn of another process. Checked: `--jsrevive` with
+`SARKO_SM_AUDIT=1` (0 audit hits, child checks DOM natives after the cross-process revive),
+`--selftest` pixel-identical tabs 0 and 2.
 
-## Design decision: native functions under JS reflectors (pilot) vs native reflectors (M2)
+## Measurements M2 (2026-12-15, owner's machine, release exes cross-built on the VM)
+`bench --only dom --no-net`, 3 runs per exe interleaved with the master exe (81a7e2a), median
+ms per case; machine shared with other agents (single runs vary up to 2x). New cases:
+reflect_attr (className + id), style_write / style_read (`el.style.transform`), rect
+(getBoundingClientRect on a laid-out tree).
+
+| case | master | bindings2 | speedup |
+|---|---|---|---|
+| tree_walk | 45 | 15 | 3.0x |
+| tree_walk_back | 50 | 16 | 3.1x |
+| parent_chain | 63 | 26 | 2.4x |
+| child_nodes | 48 | 30 | 1.6x |
+| node_type_name | 59 | 14 | 4.2x |
+| get_attribute | 88 | 35 | 2.5x |
+| has_attribute | 80 | 23 | 3.5x |
+| set_attribute | 78 | 23 | 3.4x |
+| text_content | 47 | 32 | 1.5x |
+| create_append | 26 | 19 | 1.4x |
+| query_selector | 91 | 1 | ~90x |
+| class_list | 102 | 47 | 2.2x |
+| reflect_attr | 46 | 13 | 3.5x |
+| style_write | 111 | 59 | 1.9x |
+| style_read | 26 | 11 | 2.4x |
+| rect | 4126 | 6 | ~690x |
+
+Where the time went (found while measuring): reading the reflector's slots through the
+`JS_GetReservedSlot` FFI cost more than everything else per getter (tree walks went from
+1.4x to 3x when slots are read inline); getAttribute lowercased into a String and atomized
+the name per call (string_cache dynamic set); querySelector collected every match before
+taking the first; forced layout resolved the whole tree per query.
+
+Gates (same exes): `--jstest` 44/44 PASS, 0 JS errors; `--jsrevive` PASS with
+`SARKO_SM_AUDIT=1`; `--selftest` tabs 0 and 2 identical (tab 1 HN differs by design);
+`--forms` 49/49, `--dnd` 40/40, `--media` 21/21, `--iframes` 12/12 (master identical);
+`--wpt dom/` 229/248 (master 229/248); full `--wpt` 7997/8360 (master 7997/8360, per-test
+results identical apart from blob URL ports). dom/nodes and html/dom are not in this
+branch's manifest (wpt-infra imports them).
+
+
+## How to reproduce
+```
+node tools/webidl-gen/gen.mjs                    # after editing webidl/*.webidl (--check: stale?)
+bench.exe --only dom --no-net                    # interleave with a master exe, take medians
+browser.exe --selftest --jstest
+SARKO_SM_AUDIT=1 browser.exe --selftest --jsrevive
+browser.exe --selftest --wpt dom/
+```
+
+## Remaining / next
+- Below 3x: childNodes (1.6x; a new Array per call, `[SameObject]` live NodeList next),
+  textContent (1.5x; the Rust String copy, then UTF-8 -> JS), create+append (1.4x;
+  createElement and appendChild are still JS: custom element `created()`, the
+  appendChild/insertBefore hook chain and op 16), style writes (1.9x; CSSStyleDeclaration is a
+  JS Proxy over the style attribute; next: native named accessors on
+  CSSStyleDeclaration.prototype and a native setProperty over the attribute, keeping the
+  MutationObserver path), classList (2.2x; a native DOMTokenList needs the same hook path),
+  getAttribute (2.5x; the result is copied into a Rust String before the JS string).
+- Native setters for `[CEReactions]` members need a native hook point: today custom element
+  reactions and MutationObserver records are produced by JS wrappers above the native
+  methods/JS setters. Plan: a per-realm "observed" flag set by platform.js (registry or MO
+  registrations non-empty); natives take the fast path when it is clear and call the JS
+  wrapper path otherwise.
+- Not yet bound: Document (createElement/createTextNode/getElementById), insertBefore /
+  appendChild / removeChild, CharacterData data, innerHTML, isConnected, DOMRect +
+  getBoundingClientRect (op 35 + JS DOMRect today, now cheap), URL, TextEncoder/Decoder.
+  Each move deletes its prelude/platform code and jsdom op (ops 5, 6, 7, 11, 13, 21, 48 are
+  still used internally by boot JS: event paths, contains loops, platform.js navigation).
+- Generator: optional arguments/defaults, nullable DOMString arguments, unions,
+  dictionaries, `[Reflect]`, `[LegacyNullToEmptyString]`, constants, native setters.
+- `scripts/check.sh` should run `node tools/webidl-gen/gen.mjs --check` (lead: shared file).
+- `new Node()` now throws Illegal constructor; `new Text(data)`, `new Comment(data)` and
+  `new DocumentFragment()` return real nodes (they built broken objects before).
+- document.textContent is null (spec); it used to return the document's text.
+
+## M1 pilot (history)
+
+The pilot (M1) kept JS reflectors (`__id` + the `wrappers` Map) with one engine-neutral native per member behind `SARKO_BINDINGS=gen`, and generated JS glue for conversions.
+
+### Design decision: native functions under JS reflectors (pilot) vs native reflectors (M2)
 The pilot keeps today's reflectors (plain JS objects of the platform.js classes with `__id`),
 because custom elements subclass `HTMLElement` in JS (`D.make`, `upgrade`), MutationObserver,
 custom-element reactions and media wrap prototype methods in JS, and all boot JS reads
@@ -57,7 +164,7 @@ native `idOf`, and the wrapper Map replaced by a per-node reflector slot traced 
 document (master-plan 2.3 point 5). The generator's trait + table stay; only the per-engine
 emitters change.
 
-## Measurements (2026-12-14, owner's machine, release exes cross-built on the Linux VM)
+### Measurements (2026-12-14, owner's machine, release exes cross-built on the Linux VM)
 `bench --only dom --no-net` (tests/bench/js/dom.html): each case runs 3 times in the page
 (median), then 15 bench runs interleaved base/ops/gen, median per case; ms, lower is better.
 The machine was loaded (other agents); single runs vary up to 2x, so only the 15-run
@@ -98,31 +205,3 @@ Gates (same exe, SARKO_BINDINGS unset and =gen, SpiderMonkey): `--jstest` 44/44 
 `--jsrevive` PASS both (child now also checks parentNode/firstChild/nodeName/nodeType/
 getAttribute after the cross-process revive); `--selftest` tab 0 and tab 2 pixel-identical
 (tab 1 HN differs by design); `--wpt dom/` 174/193 both (dom/nodes is not vendored).
-
-## How to reproduce
-```
-node tools/webidl-gen/gen.mjs                    # after editing webidl/*.webidl
-bench.exe --only dom --no-net                    # SARKO_BINDINGS unset vs =gen; SARKO_JS=quickjs
-browser.exe --selftest --jstest                  # with SARKO_BINDINGS=gen (and unset)
-                                                  # jsrevive's child checks DOM natives after revive
-browser.exe --selftest --jsrevive
-browser.exe --selftest --wpt dom/
-```
-
-## Remaining / next
-- Roll out per master-plan 2.3 step 2: more Node/Element members (textContent, children,
-  insertBefore/appendChild/removeChild need the custom-element and MutationObserver hooks
-  moved into the native path or kept as JS wrappers above the native), Document, CharacterData.
-  Each member that moves deletes its prelude/platform code and its jsdom op.
-- M2 speed: native reflectors + `JSJitInfo` (above); strings: read Latin-1/two-byte chars
-  in place (no String per argument), cache lowercase LocalName atoms for HTML names, return
-  attribute values as JS strings without the Rust copy; move the custom-element /
-  MutationObserver hooks for attributes into the native path (one call instead of three
-  JS wrappers).
-- `scripts/check.sh` should run `node tools/webidl-gen/gen.mjs --check` (lead: shared file).
-- Generator: writable attributes, optional arguments/defaults, nullable DOMString arguments,
-  unions, dictionaries, `[Reflect]`, `[LegacyNullToEmptyString]`, constants.
-- childNodes returns a new Array per call (as before), not a live `[SameObject]` NodeList.
-- setAttribute does not validate the name (InvalidCharacterError), as before.
-- WPT dom/nodes is not vendored in tests/wpt (wpt-infra stream); the dom/ subset is abort +
-  events only.

@@ -22,10 +22,18 @@ fn root<'a>(p: *mut Root) -> &'a mut Root {
     unsafe { &mut *p }
 }
 
-/// Style and layout must reflect DOM changes made by the script so far (a forced reflow);
-/// Blitz's resolve is incremental, so this is cheap when nothing changed.
+/// Style and layout must reflect DOM changes made by the script so far (a forced reflow).
+/// Skipped when the document has not changed since the last forced reflow of the same script
+/// turn (a resolve walks the whole tree even when nothing changed: getBoundingClientRect in a
+/// loop cost 0.4 ms per call). Between turns the engine may have changed the viewport, focus
+/// or loaded resources, so a new turn always resolves once.
 pub(crate) fn fresh(doc: &mut BaseDocument) {
+    let turn = crate::js::turn();
+    if doc.forced_layout_key == (doc.change_gen(), turn) {
+        return;
+    }
     doc.resolve_at_frame_time();
+    doc.forced_layout_key = (doc.change_gen(), turn);
 }
 
 fn node(doc: &BaseDocument, a: &Arg) -> Option<NodeId> {

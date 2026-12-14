@@ -56,6 +56,13 @@ var cases = {
   query_selector: function () { for (var i = 0; i < 1000; i++) sink += document.querySelector('.c' + (i % 5) + '[data-k="v' + (i % 20) + '"]') ? 1 : 0; },
   // 20k classList.toggle + contains.
   class_list: function () { for (var r = 0; r < 10; r++) for (var i = 0; i < items.length; i++) { var cl = items[i].classList; cl.toggle('on'); sink += cl.contains('on') ? 1 : 0; } },
+  // 200k reflected attribute reads (className, id).
+  reflect_attr: function () { for (var r = 0; r < 50; r++) for (var i = 0; i < items.length; i++) { var n = items[i]; sink += n.className.length + n.id.length; } },
+  // 20k inline style writes (animation-library pattern), then 20k reads.
+  style_write: function () { for (var r = 0; r < 10; r++) for (var i = 0; i < items.length; i++) items[i].style.transform = 'translateX(' + r + 'px)'; },
+  style_read: function () { for (var r = 0; r < 10; r++) for (var i = 0; i < items.length; i++) sink += items[i].style.transform.length; },
+  // 20k getBoundingClientRect on a laid-out tree (no writes in between).
+  rect: function () { for (var r = 0; r < 10; r++) for (var i = 0; i < items.length; i++) sink += items[i].getBoundingClientRect().width > 0 ? 1 : 0; },
 };
 
 var names = Object.keys(cases), results = {}, errors = [], k = 0, rep = 0, times = [];
