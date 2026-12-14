@@ -2,6 +2,7 @@
 //!
 //!   cargo build -p blitz-arena --release --bin bench
 //!   target/release/bench [--quick] [--edge|--no-edge] [--no-net] [--only hib,mem,load,js,first,render]
+//!                        [--sites example,wikipedia] (real sites by name from sites.txt)
 //!   target/release/bench --compare <old.json> [<new.json>]   (default new: latest report)
 //!
 //! Writes .verify/bench/<UTC timestamp>/report.{md,json}. Methodology: tasks/bench.md.
@@ -411,6 +412,8 @@ fn child_revive(args: &[String], t_start: Instant) {
 
 struct Cfg {
     quick: bool,
+    /// Real sites in the hibernation suite (`--sites` picks them by name and uses them all).
+    hib_sites: usize,
     profile: PathBuf,
     sites: Vec<(String, String)>,
 }
@@ -422,8 +425,7 @@ fn suite_hibernation(app: &mut App, cfg: &Cfg) -> Value {
     let disks = [("E", cfg.profile.join("snaps")), ("C", std::env::temp_dir().join("sarko-bench"))];
     let disk_info: Vec<Value> = disks.iter().map(|(n, p)| json!({ "name": n, "path": p.display().to_string(), "fs": fs_name(p) })).collect();
     let mut pages: Vec<(String, String)> = FIXTURES.iter().map(|f| (f.trim_end_matches(".html").to_string(), fixture(f))).collect();
-    let net_n = if cfg.quick { 1 } else { 4 };
-    pages.extend(cfg.sites.iter().take(net_n).cloned());
+    pages.extend(cfg.sites.iter().take(cfg.hib_sites).cloned());
     app.renderer = Some(Renderer::offscreen(Want::Cpu, W as u32, H as u32));
     let mut buf = Vec::new();
     warm_up(app, &mut buf);
@@ -731,10 +733,16 @@ fn main() {
             .filter_map(|l| l.split_once(' ').map(|(n, u)| (n.to_string(), u.trim().to_string())))
             .collect()
     };
+    let picked: Option<Vec<String>> = args.iter().position(|a| a == "--sites").and_then(|i| args.get(i + 1)).map(|s| s.split(',').map(String::from).collect());
+    let sites: Vec<(String, String)> = match &picked {
+        Some(names) => sites.into_iter().filter(|(n, _)| names.contains(n)).collect(),
+        None => sites,
+    };
+    let hib_sites = if picked.is_some() { sites.len() } else if quick { 1 } else { 4 };
     let stamp = utc_stamp();
     let out_dir = bench_dir().join(&stamp);
     std::fs::create_dir_all(&out_dir).unwrap();
-    let cfg = Cfg { quick, profile: bench_dir().join("data"), sites };
+    let cfg = Cfg { quick, hib_sites, profile: bench_dir().join("data"), sites };
     let (mut app, statics) = boot(&cfg.profile);
 
     let mut report = json!({ "meta": {
