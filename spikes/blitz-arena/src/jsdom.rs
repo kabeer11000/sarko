@@ -1388,6 +1388,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             r.js.timers.retain(|t| t.id != id);
             Ret::Undef
         }
+        65 => return crate::webstd::elements_from_point(p, arg(0).num(), arg(1).num(), arg(2).int() != 0),
         64 => {
             // pointerCapture (node, DOM pointerId, mode): 0 set, 1 release, 2 has. Blitz retargets
             // captured pointer events and fires got/lostpointercapture itself.

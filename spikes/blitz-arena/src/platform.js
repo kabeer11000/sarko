@@ -357,8 +357,11 @@
     get activeElement() { return null; }
     get delegatesFocus() { return false; }
     get slotAssignment() { return 'named'; }
-    elementFromPoint() { return null; }
   }
+
+  // CSSOM View hit testing, native (op fromPoint; Blitz's element_from_point semantics).
+  document.elementFromPoint = (x, y) => { const l = N(OP.fromPoint, Number(x), Number(y), 0); return l.length ? wrap(l[0]) : null; };
+  document.elementsFromPoint = (x, y) => N(OP.fromPoint, Number(x), Number(y), 1).map(wrap);
 
   function Document() { throw new TypeError('Illegal constructor'); }
   Document.prototype = Object.create(Element.prototype, { constructor: { value: Document, writable: true, configurable: true } });

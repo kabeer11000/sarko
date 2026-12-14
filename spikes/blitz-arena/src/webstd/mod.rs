@@ -31,6 +31,17 @@ fn node(doc: &BaseDocument, a: &Arg) -> Option<NodeId> {
     (n >= 0.0).then(|| if n == 0.0 { doc.root_node().id } else { NodeId::from_u64(n as u64) }).filter(|&id| doc.get_node(id).is_some())
 }
 
+/// Op 65 elementsFromPoint(x, y, all): CSSOM View document.elementFromPoint (all = 0, the
+/// topmost element) / elementsFromPoint (all = 1, topmost first), viewport CSS pixels; layout
+/// is brought up to date first. https://drafts.csswg.org/cssom-view/#dom-document-elementfrompoint
+pub fn elements_from_point(p: *mut Root, x: f64, y: f64, all: bool) -> Ret {
+    let doc: &mut BaseDocument = &mut root(p).doc;
+    fresh(doc);
+    let (x, y) = (x as f32, y as f32);
+    let ids: Vec<NodeId> = if all { doc.elements_from_point(x, y) } else { doc.element_from_point(x, y).into_iter().collect() };
+    Ret::List(ids.into_iter().map(|n| n.as_u64() as f64).collect())
+}
+
 pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     let none = Arg::None;
     let arg = |i: usize| a.get(i).unwrap_or(&none);
