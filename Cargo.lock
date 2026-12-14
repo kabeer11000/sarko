@@ -334,6 +334,7 @@ dependencies = [
  "png",
  "pollster",
  "reqwest",
+ "ring",
  "rustls",
  "serde",
  "serde_json",
