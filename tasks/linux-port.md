@@ -175,7 +175,7 @@ work (owner decision 2026-12-14).
 | L6 | libstdc++ `operator new` escapes `--wrap` | mozjs objects reference `_Znwm`, `_Znam`, `_ZnwmRKSt9nothrow_t`, `_ZdlPv`, `_ZdaPv` | **Fixed**: defined in hooks/linux.rs |
 
 ### Open
-1. **AVIF/HEIF/JXL decode off Windows** (imagecodec.rs returns None; jstest's AVIF check fails
+1. Done in Phase 2: **AVIF/HEIF/JXL decode off Windows** (imagecodec.rs returns None; jstest's AVIF check fails
    on Linux). Options: `image`'s `avif-native` (dav1d, system libdav1d; hazard checklist: dav1d
    has its own thread pool) or a pure-Rust AV1 decoder. Not started.
 2. **Other binaries**: `sarko_content` and the process-per-tab mode (ipc, Phase 2),
@@ -190,6 +190,69 @@ work (owner decision 2026-12-14).
 5. GNU ld maps: statics/linux.rs parses mold's map only (`ponytail:`); a Linux build linked
    without mold fails at the first JS_Init with "no SpiderMonkey sections".
 
+## Phase 2: codecs, process per tab, sarko-host, bench, GUI (2026-12-15)
+
+### What changed
+- **AVIF / JPEG XL off Windows** (imagecodec.rs; Windows keeps WIC). AVIF: the `image` crate's
+  `avif-native` decoder (mp4parse + dav1d, VideoLAN's AV1 decoder, the one Firefox and Chrome
+  ship; links the system `libdav1d.so.7`, build needs `libdav1d-dev`). JPEG XL: `jxl-oxide`
+  0.12 (pure Rust) with default features off (no rayon pool). Both are Linux-only target
+  dependencies (spikes/blitz-arena/Cargo.toml `cfg(unix)` table). Hazard checklist: decoding
+  runs in `arena::outside`; dav1d's worker threads are created and joined inside the decoder's
+  lifetime (one call) and allocate with libc's own malloc; its CPU-feature init is a
+  pthread_once in libdav1d's data (process state, outside arenas); jxl-oxide has no globals
+  without rayon. New transitive crate `ahash` (mp4parse -> fallible_collections -> hashbrown) has a
+  process-global random seed: harmless here, mp4parse's maps live only inside one decode call
+  outside arenas. HEIF (HEVC): no decoder, as in Firefox and Chrome (Windows has it only through
+  the optional WIC extension). Unit test `imagecodec::tests::avif_and_jxl_decode`.
+- **Process per tab on Linux** (ipc/unix.rs, same API as ipc/win.rs; the module is `ipc::os`
+  on both): pipes (pipe2, CLOEXEC; `spawn` clears it on exactly the descriptors the child
+  gets), frame section = memfd + MAP_SHARED, children via `Command` + `pre_exec`.
+  `os::spawn(exe, args, ...)` takes arguments instead of a command line on both OSes;
+  `os::into_file` replaces the per-OS `from_raw_handle` calls in broker/content.
+  sarko_content, sarko-host and bench start through `common::on_page_thread` and end in
+  `process::exit` (as browser does). browser's process mode (`SARKO_PROCESS=1`,
+  `--selftest --process`) is no longer Windows-only.
+- **Linux sandbox** (every `--sandbox` level but `none`): `PR_SET_NO_NEW_PRIVS`, a seccomp
+  filter that fails `socket()` with EPERM unless AF_UNIX (a content process has no network of
+  its own; other ABIs are denied outright), `PR_SET_PDEATHSIG` = SIGKILL (dies with the
+  broker). Plan for the rest: Landlock (unprivileged since 5.13) for the file system: read the
+  exe, its `.map`/`.smlayout`, fonts and shared libraries; read-write only the tabs folder.
+  User/network namespaces cannot be the base: Ubuntu 24.04 restricts unprivileged user
+  namespaces through AppArmor (`kernel.apparmor_restrict_unprivileged_userns=1`). Memory cap:
+  a cgroup v2 child group (RLIMIT_AS would count the reserved arena slots and the 2 GiB JIT
+  pool).
+- **sarko-host on Linux**: embed/headless.rs (same API as embed/win.rs): a view "window" is an
+  id, frames are kept but not shown, input comes only through the protocol; `target:
+  "shared_memory"` views (embed-core) are the way to show pages from an embedder here. The
+  protocol stdout takeover is dup/dup2. Embedder windows (X11/Wayland child windows) are open.
+- **bench on Linux** (bench_parts/procstat.rs, per OS): private = RssAnon, resident = VmRSS,
+  CPU from the process CPU clock or /proc/<pid>/stat, process trees from /proc, file system
+  from statfs; cold eviction (bench_parts/cold.rs) = `posix_fadvise(DONTNEED)`.
+- **GUI on Linux**: the windowed browser runs as is (minifb X11 window, wgpu on Vulkan).
+
+### Gates (VM, `--profile fast` unless noted)
+| gate | result |
+|---|---|
+| `browser --selftest --jstest` | 44/44 PASS (AVIF now decodes) |
+| `sarko_content --selftest --sandbox restricted` | SELFTEST PASS: fresh tabs paint, hibernated process exits and its memory is gone, cold revive in a new process pixel-identical (spawn to ready 7.7 ms, map 1.75 ms, total 24 ms), 5 warm revives pixel-identical (round trip 1.7-1.9 ms), crash isolation (deliberate fault, broker alive, other tab identical) |
+| sandbox probe (`SARKO_PROBE=1`) | restricted: `tcp connect denied`; none: `tcp connect ALLOWED`; file writes allowed in both (no Landlock yet) |
+| `SARKO_PROCESS=1 browser --selftest --process` | PROCESS SELFTEST PASS: tabs hibernate (process ends), revive in a new process pixel-identical (5 ms map + wake, 10 ms with the hand-over), session restored in a new broker pixel-identical |
+| `sarko-host --selftest` | 0 failures, including shared_memory views and restore after a host restart (JS state survives) |
+| `bench --quick --no-net` | runs end to end (59 s). Hibernate 0.45-22.5 ms, revive 0.05-3.2 ms, child revive 0.10-0.25 ms; Octane geomean 21967 (fast profile, not a release number); GPU renderer = llvmpipe Vulkan |
+| full `--wpt` (after the master merge) | Linux 7997/8360, Windows 7997/8360 (same exe tree; the one no-result test, draggable-enumerated-ascii-case-insensitive.html, times out on both) |
+| Windows exes (xwin release) run locally | `--jstest` 44/44, `--jsrevive` PASS (audit 0), `--selftest` (example.com, Wikipedia identical; HN differs), `SARKO_PROCESS=1 --selftest --process` PASS, `sarko_content --selftest --sandbox restricted` PASS, `sarko-host --selftest` 0 failures |
+| GUI under Xvfb (1280x900) | GPU (llvmpipe Vulkan) and CPU: window with chrome, js.html shows `JS DONE 44/44` (screenshots: target-agents/linux-port-vm/lp-gui-{gpu,cpu}.png on the lead PC) |
+
+VM packages added by hand (setup.sh is lead-owned): `libdav1d-dev` (build), `xvfb`,
+`mesa-vulkan-drivers`, `x11-apps` (xwd), `imagemagick` (xwd -> png).
+
+### Open
+1. Landlock file-system confinement and a cgroup memory cap for content processes (plan above).
+2. Embedder child windows on X11/Wayland for sarko-host (headless ids today).
+3. Window integration on Linux: DPI scale, clipboard selections, drops, window placement.
+4. Release-build bench numbers on Linux (the run above is `--profile fast`).
+
 ## Shared-file edits (lead review)
 Cargo.toml (libc target dep), spikes/blitz-arena/Cargo.toml (same), build.rs and
 spikes/blitz-arena/build.rs (`-no-pie` on Linux), src/fonts.rs, src/e2e.rs (Linux report-only
@@ -200,3 +263,9 @@ Phase 1: spikes/blitz-arena/build.rs (`--wrap` list and `-Map` per bin, Linux on
 `process_cpu_ms`), js_sm/* (per-OS split), src/arena.rs (`proc_maps` re-export). Merge of master: js_sm/engine.rs `prewarm()` lost its
 `cfg(feature = "spidermonkey")` (the feature is gone, so master never prewarmed), embed/frames.rs
 positioned write portable (`seek_write` was Windows-only).
+Phase 2: spikes/blitz-arena/Cargo.toml (`cfg(unix)`: image avif-native, jxl-oxide),
+imagecodec.rs, ipc/mod.rs (`os` module), ipc/unix.rs (new), ipc/win.rs (`spawn(exe, args)`,
+`into_file`), ipc/broker.rs, ipc/content.rs, ipc/tabs.rs, embed/mod.rs (`Input` moved here),
+embed/win.rs, embed/headless.rs (new), bin/sarko_content.rs, bin/sarko_host.rs, bin/bench.rs,
+bench_parts/procstat.rs (new, the Windows helpers moved from bench.rs), bench_parts/cold.rs,
+browser_parts/proc_mode.rs, bin/browser.rs (process mode on every OS), common.rs (`exe_base`).

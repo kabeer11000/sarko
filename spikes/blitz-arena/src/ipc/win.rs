@@ -220,6 +220,13 @@ impl Drop for Owned {
     }
 }
 
+/// The handle as a File (pipe ends).
+pub fn into_file(h: Owned) -> std::fs::File {
+    use std::os::windows::io::FromRawHandle;
+    // Safety: ownership moves to the File.
+    unsafe { std::fs::File::from_raw_handle(h.into_raw()) }
+}
+
 // Safety: kernel handles are process-wide values, usable from any thread.
 unsafe impl Send for Owned {}
 unsafe impl Sync for Owned {}
@@ -307,9 +314,11 @@ pub struct Child {
     pub pid: u32,
 }
 
-/// Start `cmd` (full command line) suspended, confine it, resume it. `inherit` are the only
-/// handles the child receives; its stdout/stderr go to this process's stderr.
-pub fn spawn(cmd: &str, inherit: &[Handle], sandbox: Sandbox, memory_limit: usize) -> io::Result<Child> {
+/// Start `exe args` suspended, confine it, resume it. `inherit` are the only handles the
+/// child receives; its stdout/stderr go to this process's stderr.
+pub fn spawn(exe: &Path, args: &[String], inherit: &[Handle], sandbox: Sandbox, memory_limit: usize) -> io::Result<Child> {
+    let cmd = format!("\"{}\" {}", exe.display(), args.join(" "));
+    let cmd = cmd.as_str();
     unsafe {
         let me = GetCurrentProcess();
         let mut err: Handle = std::ptr::null_mut();

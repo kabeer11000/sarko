@@ -1,5 +1,5 @@
-//! Native image decoding through the Windows Imaging Component (WIC) for formats the `image`
-//! crate lacks: AVIF and HEIF (ISO-BMFF `ftyp` boxes; AVIF needs the AV1 Video Extension that
+//! Native image decoding (Windows Imaging Component; off Windows dav1d and jxl-oxide, see
+//! `wic` below) for formats the `image` crate's pure-Rust set lacks: AVIF and HEIF (ISO-BMFF `ftyp` boxes; AVIF needs the AV1 Video Extension that
 //! Windows 11 ships) and JPEG XL. vendor/blitz-dom calls `decode` (SARKO_IMAGE_DECODER) when its
 //! own decoders fail; common formats (JPEG, PNG, GIF, WebP) stay on the pure-Rust path.
 //!
@@ -104,10 +104,42 @@ pub fn decode(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     Some((w, h, copy))
 }
 
-// ponytail: no AVIF/HEIF/JXL decoder outside Windows yet (platform-ports.md 1.9: jxl-oxide, dav1d).
+/// Off Windows: AVIF through the `image` crate's dav1d decoder (system libdav1d; a decoder's
+/// worker threads live and die within the call, outside arenas), JPEG XL through jxl-oxide
+/// (pure Rust, built without its rayon pool). HEIF (HEVC) has no decoder here, as in Firefox
+/// and Chrome.
 #[cfg(not(windows))]
-fn wic(_bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
-    None
+fn wic(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    let log = |what: &str, e: &dyn std::fmt::Display| {
+        if std::env::var_os("SARKO_LOG_IMAGES").is_some() {
+            eprintln!("[image] {what}: {e}");
+        }
+    };
+    if &bytes[4..8] == b"ftyp" {
+        let mut r = image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Avif);
+        let mut limits = image::Limits::default();
+        limits.max_alloc = Some(256 << 20); // 64 Mpx of RGBA, as the WIC path
+        r.limits(limits);
+        let img = r.decode().map_err(|e| log("avif", &e)).ok()?.into_rgba8();
+        return Some((img.width(), img.height(), img.into_raw()));
+    }
+    let img = jxl_oxide::JxlImage::builder().read(bytes).map_err(|e| log("jxl", &e)).ok()?;
+    if img.width() == 0 || img.height() == 0 || (img.width() as u64) * (img.height() as u64) > 64 << 20 {
+        return None;
+    }
+    let render = img.render_frame(0).map_err(|e| log("jxl render", &e)).ok()?;
+    let mut stream = render.stream();
+    let (w, h, ch) = (stream.width(), stream.height(), stream.channels() as usize);
+    let mut buf = vec![0u8; w as usize * h as usize * ch];
+    stream.write_to_buffer(&mut buf);
+    let rgba = match ch {
+        1 => buf.iter().flat_map(|&g| [g, g, g, 255]).collect(),
+        2 => buf.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
+        3 => buf.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+        4 => buf,
+        _ => return None, // CMYK needs a colour management system (not built)
+    };
+    Some((w, h, rgba))
 }
 
 /// A WIC call's result; failures are logged under SARKO_LOG_IMAGES=1.
@@ -151,6 +183,25 @@ fn wic(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
 
 #[cfg(test)]
 mod tests {
+    /// The native decoders (WIC, or dav1d + jxl-oxide): the jstest AVIF fixture and a tiny JPEG
+    /// XL codestream (jxl-oxide's doc example).
+    #[test]
+    fn avif_and_jxl_decode() {
+        let avif = std::fs::read(crate::tests_dir().join("media/sample.avif")).unwrap();
+        let (w, h, px) = super::decode(&avif).expect("avif");
+        assert_eq!((w, h, px.len()), (64, 48, 64 * 48 * 4));
+        let jxl = [
+            0xff, 0x0a, 0x30, 0x54, 0x10, 0x09, 0x08, 0x06, 0x01, 0x00, 0x78, 0x00, 0x4b, 0x38, 0x41, 0x3c, 0xb6, 0x3a, 0x51, 0xfe, 0x00, 0x47, 0x1e, 0xa0, 0x85,
+            0xb8, 0x27, 0x1a, 0x48, 0x45, 0x84, 0x1b, 0x71, 0x4f, 0xa8, 0x3e, 0x8e, 0x30, 0x03, 0x92, 0x84, 0x01,
+        ];
+        #[cfg(not(windows))] // WIC's JPEG XL codec is an optional Store extension
+        {
+            let (w, h, px) = super::decode(&jxl).expect("jxl");
+            assert_eq!(px.len(), (w * h * 4) as usize);
+        }
+        let _ = jxl;
+    }
+
     /// vendor/blitz-dom rasterizes SVG images that use filters (anyrender_svg has no SVG
     /// filters): the result shows the filter output (a green flood), not the black source rect.
     #[test]

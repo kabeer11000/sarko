@@ -4,22 +4,22 @@
 //!
 //! Wire format: anonymous pipes carrying frames `[u32 len][u8 tag][payload]`, little endian;
 //! strings and byte blobs are `[u32 len][bytes]`, lists `[u32 count][items]`. Pixels travel
-//! through a shared-memory section (`win::Section`) that the broker creates per process; the
+//! through a shared-memory section (`os::Section`) that the broker creates per process; the
 //! content process writes a frame there and then sends `Frame`, so no lock is needed.
 //!
 //! Everything a content process sends is untrusted: decoding never panics, sizes are capped,
 //! and a malformed message ends that process (the broker survives).
 
-// ponytail: process per tab is Win32 only until the Linux port's Phase 2 (pipes, memfd
-// section, seccomp; tasks/platform-ports.md 1.11).
-#[cfg(windows)]
 pub mod broker;
-#[cfg(windows)]
 pub mod content;
+/// OS plumbing: pipes, frame section, child processes, sandbox (win.rs / unix.rs).
 #[cfg(windows)]
+#[path = "win.rs"]
+pub mod os;
+#[cfg(unix)]
+#[path = "unix.rs"]
+pub mod os;
 pub mod tabs;
-#[cfg(windows)]
-pub mod win;
 
 use crate::net::Response;
 use std::io::{self, Read, Write};

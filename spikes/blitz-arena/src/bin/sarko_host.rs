@@ -25,6 +25,12 @@ mod v3;
 static GLOBAL: arena::Router = arena::Router;
 
 fn main() {
+    // SpiderMonkey runs here: page thread on the pinned stack, never return from main
+    // (common::on_page_thread, js_sm/hooks).
+    std::process::exit(if blitz_arena::common::on_page_thread(run) { 0 } else { 101 })
+}
+
+fn run() {
     let args: Vec<String> = std::env::args().collect();
     let has = |f: &str| args.iter().any(|a| a == f);
     let opt = |f: &str| args.iter().position(|a| a == f).and_then(|i| args.get(i + 1)).cloned();
@@ -38,7 +44,10 @@ fn main() {
         std::process::exit(2);
     }
     let dir = opt("--data-dir").map(PathBuf::from).unwrap_or_else(|| {
-        let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+        let base = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("share")))
+            .unwrap_or_else(|| PathBuf::from("."));
         base.join("sarko-host").join(&profile)
     });
     let idle = Duration::from_secs(opt("--idle-secs").and_then(|v| v.parse().ok()).unwrap_or(60));
@@ -60,6 +69,18 @@ fn main() {
 
 /// Take over the real stdout for protocol frames and point the process's stdout at stderr,
 /// so a stray println! in any dependency cannot corrupt the frame stream.
+#[cfg(unix)]
+fn protocol_stdout() -> BufWriter<std::fs::File> {
+    use std::os::fd::FromRawFd;
+    // Safety: duplicates of our own standard descriptors.
+    unsafe {
+        let out = libc::dup(1);
+        libc::dup2(2, 1);
+        BufWriter::new(std::fs::File::from_raw_fd(out))
+    }
+}
+
+#[cfg(windows)]
 fn protocol_stdout() -> BufWriter<std::fs::File> {
     use std::os::windows::io::FromRawHandle;
     use windows_sys::Win32::System::Console::{GetStdHandle, SetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE};

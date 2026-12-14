@@ -8,7 +8,7 @@ use super::{cursor_style, dom_key, letter};
 use blitz_arena::engine::*;
 use blitz_arena::input::{CursorIcon, Mods};
 use blitz_arena::ipc::tabs::Tabs;
-use blitz_arena::ipc::win::Sandbox;
+use blitz_arena::ipc::os::Sandbox;
 use blitz_arena::ipc::{mods_to_bits, Msg};
 use minifb::{Key, KeyRepeat, MouseButton, MouseMode, Window};
 use std::path::{Path, PathBuf};
@@ -21,7 +21,7 @@ pub fn content_exe() -> Option<PathBuf> {
     if !std::env::var("SARKO_PROCESS").is_ok_and(|v| v == "1") {
         return None;
     }
-    let exe = std::env::current_exe().ok()?.with_file_name("sarko_content.exe");
+    let exe = std::env::current_exe().ok()?.with_file_name(format!("sarko_content{}", std::env::consts::EXE_SUFFIX));
     if exe.exists() {
         Some(exe)
     } else {
@@ -32,8 +32,15 @@ pub fn content_exe() -> Option<PathBuf> {
 
 /// Largest view any tab can get: the virtual screen (all monitors), at least 4K.
 fn frame_cap() -> usize {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN};
-    let (w, h) = unsafe { (GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN)) };
+    #[cfg(windows)]
+    // SAFETY: plain metric queries.
+    let (w, h) = unsafe {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN};
+        (GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN))
+    };
+    // ponytail: no screen query off Windows yet; 4K covers most single-monitor setups.
+    #[cfg(not(windows))]
+    let (w, h) = (0, 0);
     (w.max(3840) as usize) * (h.max(2160) as usize)
 }
 
@@ -49,7 +56,7 @@ pub fn new_tabs(exe: PathBuf, dir: &Path, tabs_dir: Option<&Path>, w: usize, h: 
         _ => dir.to_path_buf(),
     };
     let _ = std::fs::create_dir_all(&tabs_dir);
-    let _ = blitz_arena::ipc::win::label_low(&tabs_dir); // fails harmlessly on exFAT
+    let _ = blitz_arena::ipc::os::label_low(&tabs_dir); // fails harmlessly on exFAT
     Tabs::new(exe, sandbox, profile_seed(dir), &tabs_dir, w as u32, h.saturating_sub(CHROME_H).max(1) as u32, frame_cap())
 }
 
