@@ -119,15 +119,27 @@
   for (const k of ['scrollHeight', 'clientHeight']) Object.defineProperty(Element.prototype, k, { get() { return this.getBoundingClientRect().height; }, configurable: true });
   Object.defineProperty(Element.prototype, 'offsetParent', { get() { return this.parentElement; }, configurable: true });
 
+  const need = (a, n, m) => { if (a.length < n) throw new TypeError("Failed to execute '" + m + "' on 'CharacterData': " + n + " arguments required, but only " + a.length + " present."); };
   class CharacterData extends Node {
     get length() { return this.data.length; }
     appendData(s) { this.data += s; }
+    // https://dom.spec.whatwg.org/#concept-cd-replace (offsets in UTF-16 code units).
+    substringData(o, c) { need(arguments, 2, "substringData"); const d = this.data; o >>>= 0; c >>>= 0; if (o > d.length) throw new DOMException("The offset is larger than the data length.", "IndexSizeError"); return d.substring(o, o + c); }
+    replaceData(o, c, s) { need(arguments, 3, "replaceData"); const d = this.data; o >>>= 0; c >>>= 0; if (o > d.length) throw new DOMException("The offset is larger than the data length.", "IndexSizeError"); this.data = d.slice(0, o) + String(s) + d.slice(o + c); }
+    insertData(o, s) { need(arguments, 2, "insertData"); this.replaceData(o, 0, s); }
+    deleteData(o, c) { need(arguments, 2, "deleteData"); this.replaceData(o, c, ""); }
     get wholeText() { return this.data; }
   }
   Object.setPrototypeOf(Text.prototype, CharacterData.prototype);
   class Comment extends CharacterData { constructor(data) { return document.createComment(data === undefined ? '' : data); } }
   class CDATASection extends Text {}
-  class ProcessingInstruction extends CharacterData {}
+  // A processing instruction is a comment node natively (Blitz has no PI nodes) with this
+  // prototype: nodeType 7, nodeName = target.
+  class ProcessingInstruction extends CharacterData {
+    get nodeType() { return 7; }
+    get nodeName() { return this.__target; }
+    get target() { return this.__target; }
+  }
   class DocumentType extends Node {}
   class Attr extends Node {}
   Object.assign(globalThis, { CDATASection, ProcessingInstruction, DocumentType, Attr });
@@ -156,6 +168,21 @@
   function Document() { throw new TypeError('Illegal constructor'); }
   Document.prototype = Object.create(Element.prototype, { constructor: { value: Document, writable: true, configurable: true } });
   Object.setPrototypeOf(document, Document.prototype);
+  // https://dom.spec.whatwg.org/#dom-document-createprocessinginstruction
+  document.createProcessingInstruction = function (target, data) {
+    if (arguments.length < 2) throw new TypeError("Failed to execute 'createProcessingInstruction' on 'Document': 2 arguments required, but only " + arguments.length + " present.");
+    target = String(target); data = String(data);
+    if (!/^[:A-Z_a-zÀ-￿][:A-Z_a-zÀ-￿.0-9·-]*$/.test(target) || data.includes("?>")) throw new DOMException("The target or data is not valid.", "InvalidCharacterError");
+    const pi = document.createComment(data);
+    Object.setPrototypeOf(pi, ProcessingInstruction.prototype);
+    Object.defineProperty(pi, "__target", { value: target });
+    return pi;
+  };
+  // https://dom.spec.whatwg.org/#concept-getelementsbytagnamens: "*" matches any namespace/name.
+  Element.prototype.getElementsByTagNameNS = function (ns, local) {
+    ns = ns === null || ns === undefined || ns === "" ? null : String(ns); local = String(local);
+    return this.querySelectorAll("*").filter((e) => (local === "*" || e.localName === local) && (ns === "*" || e.namespaceURI === ns));
+  };
 
   // --- Custom elements -------------------------------------------------------------------
   const registry = new Map(); // name -> constructor
@@ -245,6 +272,9 @@
   });
   class SVGElement extends Element {}
   globalThis.SVGElement = SVGElement;
+  // Legacy alias (https://dom.spec.whatwg.org/#dom-element-webkitmatchesselector), the same
+  // function. On the element classes, not Element.prototype, which the document inherits here.
+  for (const P of [HTMLElement.prototype, SVGElement.prototype]) Object.defineProperty(P, "webkitMatchesSelector", { value: Element.prototype.matches, writable: true, enumerable: true, configurable: true });
   globalThis.SVGSVGElement = class SVGSVGElement extends SVGElement { createSVGPoint() { return { x: 0, y: 0, matrixTransform() { return this; } }; } };
   // SVG 2 geometry interfaces: SVGGraphicsElement > SVGGeometryElement > basic shapes.
   // https://svgwg.org/svg2-draft/types.html#InterfaceSVGGeometryElement; path measurement is
@@ -348,7 +378,7 @@
     Object.defineProperty(proto, key, {
       get: d.get,
       set(v) {
-        if (!registry.size || this.nodeType === 3 || this.nodeType === 8) return d.set.call(this, v);
+        if (!registry.size || this.nodeType === 3 || this.nodeType === 7 || this.nodeType === 8) return d.set.call(this, v);
         const gone = this.childNodes.flatMap((n) => customIn(n.__id));
         d.set.call(this, v);
         for (const el of gone) call(el, 'disconnectedCallback');
@@ -677,7 +707,26 @@
     compareBoundaryPoints() { return 0; }
   }
   globalThis.Range = Range;
-  globalThis.StaticRange = Range;
+  // https://dom.spec.whatwg.org/#interface-staticrange
+  class StaticRange {
+    #sc; #so; #ec; #eo;
+    constructor(init) {
+      if (init === undefined || init === null || typeof init !== "object") throw new TypeError("Failed to construct 'StaticRange': 1 argument required, but only 0 present.");
+      for (const k of ["startContainer", "startOffset", "endContainer", "endOffset"]) if (init[k] === undefined) throw new TypeError("Failed to construct 'StaticRange': required member " + k + " is undefined.");
+      const sc = init.startContainer, ec = init.endContainer;
+      for (const n of [sc, ec]) {
+        if (!n || n.__id === undefined) throw new TypeError("Failed to construct 'StaticRange': member is not of type 'Node'.");
+        if (n.nodeType === 10 || n.nodeType === 2) throw new DOMException("The container is a DocumentType or Attr.", "InvalidNodeTypeError");
+      }
+      this.#sc = sc; this.#so = Number(init.startOffset) >>> 0; this.#ec = ec; this.#eo = Number(init.endOffset) >>> 0;
+    }
+    get startContainer() { return this.#sc; }
+    get startOffset() { return this.#so; }
+    get endContainer() { return this.#ec; }
+    get endOffset() { return this.#eo; }
+    get collapsed() { return this.#sc === this.#ec && this.#so === this.#eo; }
+  }
+  globalThis.StaticRange = StaticRange;
   document.createRange = () => new Range();
   globalThis.getSelection = document.getSelection = () => ({ rangeCount: 0, isCollapsed: true, type: 'None', anchorNode: null, focusNode: null, getRangeAt: () => new Range(), removeAllRanges() {}, addRange() {}, collapse() {}, toString: () => '', containsNode: () => false });
   globalThis.Selection = globalThis.Selection || function Selection() {};
@@ -849,7 +898,7 @@
       set(v) {
         if (!regs.length) return d.set.call(this, v);
         const t = this.nodeType;
-        if (t === 3 || t === 8) {
+        if (t === 3 || t === 7 || t === 8) {
           const old = d.get.call(this);
           d.set.call(this, v);
           queue('characterData', this, { oldValue: old }, (o) => o.characterData);
@@ -872,8 +921,8 @@
   });
   for (const key of ['nodeValue']) {
     Object.defineProperty(NP, key, {
-      get() { return this.nodeType === 3 || this.nodeType === 8 ? this.textContent : null; },
-      set(v) { if (this.nodeType === 3 || this.nodeType === 8) this.textContent = v; },
+      get() { return this.nodeType === 3 || this.nodeType === 7 || this.nodeType === 8 ? this.textContent : null; },
+      set(v) { if (this.nodeType === 3 || this.nodeType === 7 || this.nodeType === 8) this.textContent = v; },
       configurable: true,
     });
   }

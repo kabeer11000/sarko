@@ -1151,7 +1151,20 @@ pub fn prewarm(files: &Files) -> Arena {
         style::sarko_seal_statics(arena::BASE, arena::SLOT_SIZE);
     });
     crate::js_sm::prewarm(); // JS engine process state: not on a tab's open or revive path
+    seed_blob_ids();
     statics
+}
+
+/// Blob ids are cache and binding keys (vello image overrides, glyph and image atlases), and
+/// revived arenas carry ids issued by older processes. Restoring the saved counter only raises
+/// it after the revive, so an id this process issued before (a layer placeholder, a chrome
+/// image) could equal one inside the revived arena: vello then drew an unbound placeholder and
+/// the render thread panicked. Each process continues from its start time in ns instead, above
+/// every id an earlier process issued (unless it made more blobs than ns elapsed in between).
+/// The statics arena's ids stay deterministic: they are issued before this point.
+fn seed_blob_ids() {
+    let ns = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+    fontique::sarko_restore_id_counters([0, 0, ns]);
 }
 
 /// Per-arena atom tables: atoms created while an arena is active live in that arena's own

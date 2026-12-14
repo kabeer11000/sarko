@@ -12,6 +12,7 @@
 
 mod hooks;
 mod statics;
+mod stencil;
 mod watchdog;
 mod world;
 
@@ -207,6 +208,36 @@ unsafe extern "C" fn htmldda(cx: *mut JSContext, argc: u32, vp: *mut Value) -> b
             return false;
         }
         args.rval().set(ObjectValue(o));
+        true
+    }
+}
+
+/// `__sarko_platform_fn(f)`: whether `f` was defined by a boot script (conform.js shows such
+/// functions as native code). Boot scripts are evaluated as "sarko:<name>"; code they compile
+/// at run time (event handler attributes, string timers) is "sarko:<name> line N > eval"
+/// (SpiderMonkey's FormatIntroducedFilename) and stays page code.
+unsafe extern "C" fn platform_fn(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bool {
+    // Safety: called by SpiderMonkey with a valid argument vector; the function is rooted
+    // while its script is looked up.
+    unsafe {
+        let args = CallArgs::from_vp(vp, argc);
+        let mut yes = false;
+        if argc > 0 && args.get(0).is_object() {
+            rooted!(in(cx) let f = mozjs::jsapi::JS_GetObjectFunction(args.get(0).to_object()));
+            if !f.get().is_null() {
+                let script = mozjs::jsapi::JS_GetFunctionScript(cx, f.handle().into());
+                if script.is_null() {
+                    mozjs::jsapi::JS_ClearPendingException(cx); // natives have no script; OOM delazifying
+                } else {
+                    let name = mozjs::jsapi::JS_GetScriptFilename(script);
+                    if !name.is_null() {
+                        let name = std::ffi::CStr::from_ptr(name).to_bytes();
+                        yes = name.starts_with(b"sarko:") && !name.windows(3).any(|w| w == b" > ");
+                    }
+                }
+            }
+        }
+        args.rval().set(mozjs::jsval::BooleanValue(yes));
         true
     }
 }
@@ -496,6 +527,7 @@ impl SpiderMonkey {
             rooted!(in(cx) let global = g);
             mozjs::jsapi::JS_DefineFunction(cx, global.handle().into(), c"__n".as_ptr(), Some(native), 1, 0);
             mozjs::jsapi::JS_DefineFunction(cx, global.handle().into(), c"__sarko_htmldda".as_ptr(), Some(htmldda), 0, 0);
+            mozjs::jsapi::JS_DefineFunction(cx, global.handle().into(), c"__sarko_platform_fn".as_ptr(), Some(platform_fn), 1, 0);
             if std::env::var_os("SARKO_SM_TESTING").is_some() {
                 define_testing_functions(cx, global.handle().into(), true, true);
             }
@@ -507,10 +539,16 @@ impl SpiderMonkey {
 
     pub fn eval(&self, ctx: *mut Context, src: &str, file: &str) -> bool {
         with_cx(ctx, |cx, c| unsafe {
-            let opts = CompileOptionsWrapper::new(&wrap(cx), cstr(file), 1);
-            let mut source = transform_str_to_source_text(src);
-            rooted!(in(cx) let mut rval = UndefinedValue());
-            let ok = mozjs::jsapi::Evaluate2(cx, opts.ptr, &mut source, rval.handle_mut().into());
+            // Boot scripts: decoded from the process's stencil cache (stencil.rs).
+            let ok = match stencil::eval(cx, src, file) {
+                Some(ok) => ok,
+                None => {
+                    let opts = CompileOptionsWrapper::new(&wrap(cx), cstr(file), 1);
+                    let mut source = transform_str_to_source_text(src);
+                    rooted!(in(cx) let mut rval = UndefinedValue());
+                    mozjs::jsapi::Evaluate2(cx, opts.ptr, &mut source, rval.handle_mut().into())
+                }
+            };
             if !ok {
                 report(cx, c.host);
             }

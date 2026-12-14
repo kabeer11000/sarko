@@ -164,7 +164,7 @@
 	PASS	Event listeners added during dispatch should be called
 	PASS	Exceptions from event listeners must not be propagated.
 /dom/events/EventTarget-removeEventListener.any.html	OK	1/1
-/dom/events/EventTarget-this-of-listener.html	OK	0/6	passes
+/dom/events/EventTarget-this-of-listener.html	OK	6/6
 /dom/events/EventTarget-window-constructor.html	OK	1/1
 /dom/events/KeyEvent-initKeyEvent.html	OK	3/3
 /dom/events/element-click.html	OK	3/3
@@ -187,8 +187,7 @@
 /dom/events/mouse-event-retarget.html	OK	1/1
 /dom/events/non-cancelable-when-passive/generic-events-stay-cancelable.html	OK	1/1
 /dom/events/non-cancelable-when-passive/synthetic-events-cancelable.html	OK	12/12
-/dom/events/passive-by-default-non-node.html	OK	1/2
-	FAIL	wheel listeners on Performance are not passive by default
+/dom/events/passive-by-default-non-node.html	OK	2/2
 /dom/events/passive-by-default.html	OK	68/100
 	FAIL	mousewheel listener is passive by default for Document
 	FAIL	mousewheel listener is passive by default for HTMLBodyElement
@@ -230,7 +229,7 @@
 /dom/events/scrolling/scroll-event-fired-to-iframe.html	TIMEOUT	0/4	passes
 /dom/events/scrolling/scroll-event-not-fired-on-ancestor-style-change.html	TIMEOUT	0/1	passes
 /dom/events/scrolling/scroll-events-fired-once-per-frame-across-display-none.html	TIMEOUT	0/2	passes
-/dom/events/scrolling/scrollend-event-fired-after-instant-scroll-in-microtask.html	OK	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-after-instant-scroll-in-microtask.html	TIMEOUT	0/1	passes
 /dom/events/scrolling/scrollend-event-fired-after-layout-clamping.html	TIMEOUT	0/1	passes
 /dom/events/scrolling/scrollend-fires-to-text-input.html	TIMEOUT	0/5	passes
 /dom/events/scrolling/scrollend-with-snap-on-fractional-offset.html	OK	0/1	passes
@@ -302,14 +301,14 @@
 /dom/nodes/CharacterData-data.html	OK	14/16
 	FAIL	Comment.data = undefined
 	FAIL	Text.data = undefined
-/dom/nodes/CharacterData-deleteData.html	OK	0/18	passes
-/dom/nodes/CharacterData-insertData.html	OK	0/18	passes
-/dom/nodes/CharacterData-remove.html	ERROR	0/1
-/dom/nodes/CharacterData-replaceData.html	OK	0/34	passes
-/dom/nodes/CharacterData-substringData.html	OK	2/28	passes
-	PASS	Comment.substringData() with too few arguments
-	PASS	Text.substringData() with too few arguments
-/dom/nodes/CharacterData-surrogates.html	OK	0/8	passes
+/dom/nodes/CharacterData-deleteData.html	OK	18/18
+/dom/nodes/CharacterData-insertData.html	OK	18/18
+/dom/nodes/CharacterData-remove.html	OK	12/12
+/dom/nodes/CharacterData-replaceData.html	OK	34/34
+/dom/nodes/CharacterData-substringData.html	OK	28/28
+/dom/nodes/CharacterData-surrogates.html	OK	2/8	passes
+	PASS	Comment.substringData() splitting surrogate pairs
+	PASS	Text.substringData() splitting surrogate pairs
 /dom/nodes/ChildNode-after.html	OK	4/45	passes
 	PASS	Comment.after() on a child without any parent.
 	PASS	Element.after() on a child without any parent.
@@ -324,9 +323,9 @@
 	PASS	Element.replaceWith() with empty string as an argument.
 	PASS	Element.replaceWith() with only text as an argument.
 	PASS	Element.replaceWith() without any argument.
-/dom/nodes/Comment-constructor.html	TIMEOUT	2/16	passes
-	PASS	new Comment(): instanceof
-	PASS	new Comment(): prototype chain
+/dom/nodes/Comment-constructor.html	TIMEOUT	14/16
+	TIMEOUT	new Comment() should get the correct ownerDocument across globals
+	FAIL	new Comment(): null
 /dom/nodes/DOMImplementation-createDocument-no-browsing-context.html	OK	3/5
 	FAIL	createHTMLDocument: proxied event handlers on body are null without a window
 	FAIL	new DOMImplementation() throws
@@ -370,8 +369,18 @@
 /dom/nodes/Document-createElement.html	OK	0/147	passes
 /dom/nodes/Document-createElementNS.html	OK	0/596	passes
 /dom/nodes/Document-createEvent-touchevent.window.html	OK	0/3	passes
-/dom/nodes/Document-createProcessingInstruction.html	OK	1/49	passes
-	PASS	Document.createProcessingInstruction in HTML documents
+/dom/nodes/Document-createProcessingInstruction.html	OK	38/49
+	FAIL	Should throw an INVALID_CHARACTER_ERR for target "A×" and data "x".
+	FAIL	Should throw an INVALID_CHARACTER_ERR for target "A÷" and data "x".
+	FAIL	Should throw an INVALID_CHARACTER_ERR for target "U+d800" and data "x".
+	FAIL	Should throw an INVALID_CHARACTER_ERR for target "\\ufffe" and data "x".
+	FAIL	Should throw an INVALID_CHARACTER_ERR for target "\\uffff" and data "x".
+	FAIL	Should throw an INVALID_CHARACTER_ERR for target "×A" and data "x".
+	FAIL	Should throw an INVALID_CHARACTER_ERR for target "÷A" and data "x".
+	FAIL	Should throw an INVALID_CHARACTER_ERR for target ";" and data "x".
+	FAIL	Should throw an INVALID_CHARACTER_ERR for target " " and data "x".
+	FAIL	Should throw an INVALID_CHARACTER_ERR for target "󰀀" and data "x".
+	FAIL	Should throw an INVALID_CHARACTER_ERR for target "􏿿" and data "x".
 /dom/nodes/Document-createTextNode.html	OK	6/6
 /dom/nodes/Document-createTreeWalker.html	OK	4/5
 	FAIL	Required arguments to createTreeWalker should be required.
@@ -383,12 +392,15 @@
 	PASS	Caching is allowed
 	PASS	Element in HTML namespace, no prefix, non-ascii characters in name
 	PASS	getElementsByTagName('*')
-/dom/nodes/Document-getElementsByTagNameNS.html	OK	0/14	passes
+/dom/nodes/Document-getElementsByTagNameNS.html	OK	4/14	passes
+	PASS	Empty lists
+	PASS	abc element in html namespace
+	PASS	getElementsByTagNameNS('*', '*')
+	PASS	getElementsByTagNameNS('*', 'body')
 /dom/nodes/Document-implementation.html	OK	1/2
 	FAIL	Getting implementation off the same document
 /dom/nodes/Document-importNode.html	OK	0/7	passes
-/dom/nodes/DocumentFragment-constructor.html	OK	1/2
-	FAIL	Create a valid document DocumentFragment
+/dom/nodes/DocumentFragment-constructor.html	OK	2/2
 /dom/nodes/DocumentFragment-getElementById.html	OK	4/6
 	FAIL	Empty string ID values
 	FAIL	It must return null when there are no matches
@@ -467,7 +479,13 @@
 	PASS	Element in HTML namespace, no prefix, non-ascii characters in name
 	PASS	Matching the context object
 	PASS	getElementsByTagName('*')
-/dom/nodes/Element-getElementsByTagNameNS.html	OK	0/16	passes
+/dom/nodes/Element-getElementsByTagNameNS.html	OK	6/16	passes
+	PASS	Empty lists
+	PASS	Matching the context object (specific namespace)
+	PASS	Matching the context object (wildcard namespace)
+	PASS	abc element in html namespace
+	PASS	getElementsByTagNameNS('*', '*')
+	PASS	getElementsByTagNameNS('*', 'body')
 /dom/nodes/Element-hasAttribute.html	OK	2/2
 /dom/nodes/Element-hasAttributes.html	OK	2/2
 /dom/nodes/Element-insertAdjacentElement.html	OK	0/6	passes
@@ -477,48 +495,10 @@
 /dom/nodes/Element-matches-complex-nth-last-of-type.html	OK	1/1
 /dom/nodes/Element-matches-disabled-pseudo-class.html	OK	1/11	passes
 	PASS	Input in enabled fieldset should match :enabled pseudo-class
-/dom/nodes/Element-matches-namespaced-elements.html	OK	3/6
-	FAIL	empty string namespace, webkitMatchesSelector
-	FAIL	has a namespace, *|, webkitMatchesSelector
-	FAIL	has a namespace, webkitMatchesSelector
-/dom/nodes/Element-matches.html	OK	586/669
-	FAIL	DIV Element.matches no parameter
+/dom/nodes/Element-matches-namespaced-elements.html	OK	6/6
+/dom/nodes/Element-matches.html	OK	657/669
 	FAIL	Detached Element.matches: :lang pseudo-class selector, matching specified language with exact value (with no refNodes): #pseudo-lang-div2:lang(fr)
 	FAIL	Detached Element.matches: :lang pseudo-class selector, matching specified language with partial value (with no refNodes): #pseudo-lang-div3:lang(en)
-	FAIL	Detached Element.matches: Empty String: 
-	FAIL	Detached Element.matches: Invalid ID: #
-	FAIL	Detached Element.matches: Invalid [att=value] selector: [*=test]
-	FAIL	Detached Element.matches: Invalid [att=value] selector: [*|*=test]
-	FAIL	Detached Element.matches: Invalid [att=value] selector: [class= space unquoted ]
-	FAIL	Detached Element.matches: Invalid character: (
-	FAIL	Detached Element.matches: Invalid character: )
-	FAIL	Detached Element.matches: Invalid character: <
-	FAIL	Detached Element.matches: Invalid character: >
-	FAIL	Detached Element.matches: Invalid character: [
-	FAIL	Detached Element.matches: Invalid character: ]
-	FAIL	Detached Element.matches: Invalid character: {
-	FAIL	Detached Element.matches: Invalid character: }
-	FAIL	Detached Element.matches: Invalid class: .
-	FAIL	Detached Element.matches: Invalid class: ..test
-	FAIL	Detached Element.matches: Invalid class: .5cm
-	FAIL	Detached Element.matches: Invalid class: .bar.
-	FAIL	Detached Element.matches: Invalid class: .foo..quux
-	FAIL	Detached Element.matches: Invalid combinator: div % address, p
-	FAIL	Detached Element.matches: Invalid combinator: div ++ address, p
-	FAIL	Detached Element.matches: Invalid combinator: div ~~ address, p
-	FAIL	Detached Element.matches: Invalid group of selectors: div,
-	FAIL	Detached Element.matches: Invalid namespace: $|div
-	FAIL	Detached Element.matches: Invalid namespace: ^|div
-	FAIL	Detached Element.matches: Invalid pseudo-element: :: before
-	FAIL	Detached Element.matches: Invalid pseudo-element: :::before
-	FAIL	Detached Element.matches: Relative selector: >*
-	FAIL	Detached Element.matches: Undeclared namespace: :not(ns|div)
-	FAIL	Detached Element.matches: Undeclared namespace: ns|div
-	FAIL	Detached Element.matches: Unknown pseudo-class: :example
-	FAIL	Detached Element.matches: Unknown pseudo-class: div:example
-	FAIL	Detached Element.matches: Unknown pseudo-class: div:linkexample
-	FAIL	Detached Element.matches: Unknown pseudo-element: ::example
-	FAIL	Detached Element.matches: Unknown pseudo-element: div::example
 	FAIL	Document should not support matches
 	FAIL	Fragment Element.matches: :lang pseudo-class selector, matching specified language with exact value (with no refNodes): #pseudo-lang-div2:lang(fr)
 	FAIL	Fragment Element.matches: :lang pseudo-class selector, matching specified language with partial value (with no refNodes): #pseudo-lang-div3:lang(en)
@@ -529,42 +509,6 @@
 	FAIL	In-document Element.matches: :lang pseudo-class selector, matching specified language with partial value (1) (with no refNodes): #pseudo-lang-div3:lang(en)
 	FAIL	In-document Element.matches: :lang pseudo-class selector, matching specified language with partial value (with no refNodes): #pseudo-lang-div3:lang(en)
 	FAIL	In-document Element.matches: :target pseudo-class selector, matching the element referenced by the URL fragment identifier (with no refNodes): :target
-	FAIL	In-document Element.matches: Empty String: 
-	FAIL	In-document Element.matches: Invalid ID: #
-	FAIL	In-document Element.matches: Invalid [att=value] selector: [*=test]
-	FAIL	In-document Element.matches: Invalid [att=value] selector: [*|*=test]
-	FAIL	In-document Element.matches: Invalid [att=value] selector: [class= space unquoted ]
-	FAIL	In-document Element.matches: Invalid character: (
-	FAIL	In-document Element.matches: Invalid character: )
-	FAIL	In-document Element.matches: Invalid character: <
-	FAIL	In-document Element.matches: Invalid character: >
-	FAIL	In-document Element.matches: Invalid character: [
-	FAIL	In-document Element.matches: Invalid character: ]
-	FAIL	In-document Element.matches: Invalid character: {
-	FAIL	In-document Element.matches: Invalid character: }
-	FAIL	In-document Element.matches: Invalid class: .
-	FAIL	In-document Element.matches: Invalid class: ..test
-	FAIL	In-document Element.matches: Invalid class: .5cm
-	FAIL	In-document Element.matches: Invalid class: .bar.
-	FAIL	In-document Element.matches: Invalid class: .foo..quux
-	FAIL	In-document Element.matches: Invalid combinator: div % address, p
-	FAIL	In-document Element.matches: Invalid combinator: div ++ address, p
-	FAIL	In-document Element.matches: Invalid combinator: div ~~ address, p
-	FAIL	In-document Element.matches: Invalid group of selectors: div,
-	FAIL	In-document Element.matches: Invalid namespace: $|div
-	FAIL	In-document Element.matches: Invalid namespace: ^|div
-	FAIL	In-document Element.matches: Invalid pseudo-element: :: before
-	FAIL	In-document Element.matches: Invalid pseudo-element: :::before
-	FAIL	In-document Element.matches: Relative selector: >*
-	FAIL	In-document Element.matches: Undeclared namespace: :not(ns|div)
-	FAIL	In-document Element.matches: Undeclared namespace: ns|div
-	FAIL	In-document Element.matches: Unknown pseudo-class: :example
-	FAIL	In-document Element.matches: Unknown pseudo-class: div:example
-	FAIL	In-document Element.matches: Unknown pseudo-class: div:linkexample
-	FAIL	In-document Element.matches: Unknown pseudo-element: ::example
-	FAIL	In-document Element.matches: Unknown pseudo-element: div::example
-	FAIL	NULL Element.matches no parameter
-	FAIL	UNDEFINED Element.matches no parameter
 /dom/nodes/Element-nextElementSibling.html	OK	1/1
 /dom/nodes/Element-previousElementSibling.html	OK	1/1
 /dom/nodes/Element-querySelectorAll-context-element.html	OK	3/3
@@ -579,14 +523,18 @@
 /dom/nodes/Element-tagName.html	OK	2/6	passes
 	PASS	tagName should not upper-case for SVG elements in HTML documents.
 	PASS	tagName should upper-case for HTML elements in HTML documents.
-/dom/nodes/Element-webkitMatchesSelector.html	OK	7/669	passes
-	PASS	Document should not support webkitMatchesSelector
-	PASS	Fragment should not support webkitMatchesSelector
-	PASS	In-document Element.webkitMatchesSelector: :link and :visited pseudo-class selectors, matching no elements (with no refNodes): #head :link, #head :visited
-	PASS	In-document Element.webkitMatchesSelector: :link and :visited pseudo-class selectors, matching no elements (with refNode Element):  :link, #head :visited
-	PASS	NULL Element.webkitMatchesSelector no parameter
-	PASS	Selectors-API Level 2 Test Suite: HTML with Selectors Level 3
-	PASS	UNDEFINED Element.webkitMatchesSelector no parameter
+/dom/nodes/Element-webkitMatchesSelector.html	OK	658/669
+	FAIL	Detached Element.webkitMatchesSelector: :lang pseudo-class selector, matching specified language with exact value (with no refNodes): #pseudo-lang-div2:lang(fr)
+	FAIL	Detached Element.webkitMatchesSelector: :lang pseudo-class selector, matching specified language with partial value (with no refNodes): #pseudo-lang-div3:lang(en)
+	FAIL	Fragment Element.webkitMatchesSelector: :lang pseudo-class selector, matching specified language with exact value (with no refNodes): #pseudo-lang-div2:lang(fr)
+	FAIL	Fragment Element.webkitMatchesSelector: :lang pseudo-class selector, matching specified language with partial value (with no refNodes): #pseudo-lang-div3:lang(en)
+	FAIL	In-document Element.webkitMatchesSelector: :lang pseudo-class selector, matching inherited language (1) (with no refNodes): #pseudo-lang-div1:lang(en)
+	FAIL	In-document Element.webkitMatchesSelector: :lang pseudo-class selector, matching inherited language (with no refNodes): #pseudo-lang-div1:lang(en)
+	FAIL	In-document Element.webkitMatchesSelector: :lang pseudo-class selector, matching specified language with exact value (1) (with no refNodes): #pseudo-lang-div2:lang(fr)
+	FAIL	In-document Element.webkitMatchesSelector: :lang pseudo-class selector, matching specified language with exact value (with no refNodes): #pseudo-lang-div2:lang(fr)
+	FAIL	In-document Element.webkitMatchesSelector: :lang pseudo-class selector, matching specified language with partial value (1) (with no refNodes): #pseudo-lang-div3:lang(en)
+	FAIL	In-document Element.webkitMatchesSelector: :lang pseudo-class selector, matching specified language with partial value (with no refNodes): #pseudo-lang-div3:lang(en)
+	FAIL	In-document Element.webkitMatchesSelector: :target pseudo-class selector, matching the element referenced by the URL fragment identifier (with no refNodes): :target
 /dom/nodes/MutationObserver-attributes.html	TIMEOUT	37/42
 	TIMEOUT	attributes Element.attributes.value: same id mutation
 	TIMEOUT	attributes Element.attributes.value: update mutation
@@ -597,12 +545,11 @@
 /dom/nodes/MutationObserver-callback-order.window.html	OK	1/3	passes
 	PASS	The mutation observer microtask is only queued once a record is queued for an observer
 /dom/nodes/MutationObserver-callback-tricky.html	OK	2/2
-/dom/nodes/MutationObserver-characterData.html	OK	5/12	passes
-	PASS	characterData Text.appendData: empty string mutation
-	PASS	characterData Text.appendData: null string mutation
-	PASS	characterData Text.appendData: simple mutation
-	PASS	characterData Text.data: simple mutation
-	PASS	characterData Text.data: simple mutation without oldValue
+/dom/nodes/MutationObserver-characterData.html	TIMEOUT	19/23
+	TIMEOUT	characterData Range.deleteContents: child and data removal mutation
+	TIMEOUT	characterData Range.deleteContents: child and data removal mutation (2)
+	TIMEOUT	characterData Range.extractContents: child and data removal mutation
+	TIMEOUT	characterData Range.extractContents: child and data removal mutation (2)
 /dom/nodes/MutationObserver-childList.html	TIMEOUT	23/40
 	TIMEOUT	childList Node.appendChild: fragment removal mutations
 	TIMEOUT	childList Node.insertBefore: fragment removal mutations
@@ -707,26 +654,24 @@
 	PASS	comments should be compared on data
 	PASS	document fragments should not be compared based on properties
 	PASS	text nodes should be compared on data
-/dom/nodes/Node-isSameNode.html	OK	5/9
+/dom/nodes/Node-isSameNode.html	OK	6/9
 	FAIL	attributes should be compared on reference
 	FAIL	doctypes should be compared on reference
 	FAIL	documents should be compared on reference
-	FAIL	processing instructions should be compared on reference
 /dom/nodes/Node-lookupNamespaceURI.html	OK	0/68	passes
 /dom/nodes/Node-mutation-adoptNode.html	OK	0/2	passes
 /dom/nodes/Node-nodeName.html	OK	5/6
 	FAIL	For DocumentType nodes, nodeName should return the name.
-/dom/nodes/Node-nodeValue.html	OK	5/7
+/dom/nodes/Node-nodeValue.html	OK	6/7
 	FAIL	DocumentType.nodeValue
-	FAIL	ProcessingInstruction.nodeValue
 /dom/nodes/Node-normalize-2.html	OK	0/2	passes
 /dom/nodes/Node-normalize.html	OK	1/8	passes
 	PASS	normalize() queues no mutation records for a single nonempty text node
 /dom/nodes/Node-parentElement.html	OK	11/12
 	FAIL	When the parent is a document, parentElement should be null (doctype)
-/dom/nodes/Node-parentNode.html	TIMEOUT	3/5
+/dom/nodes/Node-parentNode.html	OK	3/5
 	FAIL	Doctype
-	NOTRUN	Removed iframe
+	FAIL	Removed iframe
 /dom/nodes/Node-properties.html	ERROR	0/1
 /dom/nodes/Node-removeChild.html	OK	0/28	passes
 /dom/nodes/Node-replaceChild.html	OK	4/29	passes
@@ -775,136 +720,30 @@
 /dom/nodes/ParentNode-querySelector-All-comma-selector.html	OK	2/2
 /dom/nodes/ParentNode-querySelector-All-multiple-not.html	OK	1/1
 /dom/nodes/ParentNode-querySelector-All-scope.html	OK	8/8
-/dom/nodes/ParentNode-querySelector-All.html	OK	1563/1975
-	FAIL	Detached Element.querySelector no parameter
+/dom/nodes/ParentNode-querySelector-All.html	OK	1911/1975
 	FAIL	Detached Element.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Detached Element.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
 	FAIL	Detached Element.querySelector: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	Detached Element.querySelector: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	Detached Element.querySelector: :root pseudo-class selector, not matching document root element: :root
-	FAIL	Detached Element.querySelector: Empty String: 
-	FAIL	Detached Element.querySelector: Invalid ID: #
-	FAIL	Detached Element.querySelector: Invalid [att=value] selector: [*=test]
-	FAIL	Detached Element.querySelector: Invalid [att=value] selector: [*|*=test]
-	FAIL	Detached Element.querySelector: Invalid [att=value] selector: [class= space unquoted ]
-	FAIL	Detached Element.querySelector: Invalid character: (
-	FAIL	Detached Element.querySelector: Invalid character: )
-	FAIL	Detached Element.querySelector: Invalid character: <
-	FAIL	Detached Element.querySelector: Invalid character: >
-	FAIL	Detached Element.querySelector: Invalid character: [
-	FAIL	Detached Element.querySelector: Invalid character: ]
-	FAIL	Detached Element.querySelector: Invalid character: {
-	FAIL	Detached Element.querySelector: Invalid character: }
-	FAIL	Detached Element.querySelector: Invalid class: .
-	FAIL	Detached Element.querySelector: Invalid class: ..test
-	FAIL	Detached Element.querySelector: Invalid class: .5cm
-	FAIL	Detached Element.querySelector: Invalid class: .bar.
-	FAIL	Detached Element.querySelector: Invalid class: .foo..quux
-	FAIL	Detached Element.querySelector: Invalid combinator: div % address, p
-	FAIL	Detached Element.querySelector: Invalid combinator: div ++ address, p
-	FAIL	Detached Element.querySelector: Invalid combinator: div ~~ address, p
-	FAIL	Detached Element.querySelector: Invalid group of selectors: div,
-	FAIL	Detached Element.querySelector: Invalid namespace: $|div
-	FAIL	Detached Element.querySelector: Invalid namespace: ^|div
-	FAIL	Detached Element.querySelector: Invalid pseudo-element: :: before
-	FAIL	Detached Element.querySelector: Invalid pseudo-element: :::before
 	FAIL	Detached Element.querySelector: Namespace selector, matching any elements in no namespace only: #no-namespace |*
 	FAIL	Detached Element.querySelector: Namespace selector, matching div elements in no namespace only: #no-namespace |div
-	FAIL	Detached Element.querySelector: Relative selector: >*
-	FAIL	Detached Element.querySelector: Undeclared namespace: :not(ns|div)
-	FAIL	Detached Element.querySelector: Undeclared namespace: ns|div
-	FAIL	Detached Element.querySelector: Unknown pseudo-class: :example
-	FAIL	Detached Element.querySelector: Unknown pseudo-class: div:example
-	FAIL	Detached Element.querySelector: Unknown pseudo-class: div:linkexample
-	FAIL	Detached Element.querySelector: Unknown pseudo-element: ::example
-	FAIL	Detached Element.querySelector: Unknown pseudo-element: div::example
-	FAIL	Detached Element.querySelectorAll no parameter
 	FAIL	Detached Element.querySelectorAll returns NodeList instance
 	FAIL	Detached Element.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Detached Element.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
 	FAIL	Detached Element.querySelectorAll: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	Detached Element.querySelectorAll: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	Detached Element.querySelectorAll: :root pseudo-class selector, not matching document root element: :root
-	FAIL	Detached Element.querySelectorAll: Empty String: 
-	FAIL	Detached Element.querySelectorAll: Invalid ID: #
-	FAIL	Detached Element.querySelectorAll: Invalid [att=value] selector: [*=test]
-	FAIL	Detached Element.querySelectorAll: Invalid [att=value] selector: [*|*=test]
-	FAIL	Detached Element.querySelectorAll: Invalid [att=value] selector: [class= space unquoted ]
-	FAIL	Detached Element.querySelectorAll: Invalid character: (
-	FAIL	Detached Element.querySelectorAll: Invalid character: )
-	FAIL	Detached Element.querySelectorAll: Invalid character: <
-	FAIL	Detached Element.querySelectorAll: Invalid character: >
-	FAIL	Detached Element.querySelectorAll: Invalid character: [
-	FAIL	Detached Element.querySelectorAll: Invalid character: ]
-	FAIL	Detached Element.querySelectorAll: Invalid character: {
-	FAIL	Detached Element.querySelectorAll: Invalid character: }
-	FAIL	Detached Element.querySelectorAll: Invalid class: .
-	FAIL	Detached Element.querySelectorAll: Invalid class: ..test
-	FAIL	Detached Element.querySelectorAll: Invalid class: .5cm
-	FAIL	Detached Element.querySelectorAll: Invalid class: .bar.
-	FAIL	Detached Element.querySelectorAll: Invalid class: .foo..quux
-	FAIL	Detached Element.querySelectorAll: Invalid combinator: div % address, p
-	FAIL	Detached Element.querySelectorAll: Invalid combinator: div ++ address, p
-	FAIL	Detached Element.querySelectorAll: Invalid combinator: div ~~ address, p
-	FAIL	Detached Element.querySelectorAll: Invalid group of selectors: div,
-	FAIL	Detached Element.querySelectorAll: Invalid namespace: $|div
-	FAIL	Detached Element.querySelectorAll: Invalid namespace: ^|div
-	FAIL	Detached Element.querySelectorAll: Invalid pseudo-element: :: before
-	FAIL	Detached Element.querySelectorAll: Invalid pseudo-element: :::before
 	FAIL	Detached Element.querySelectorAll: Namespace selector, matching any elements in no namespace only: #no-namespace |*
 	FAIL	Detached Element.querySelectorAll: Namespace selector, matching div elements in no namespace only: #no-namespace |div
-	FAIL	Detached Element.querySelectorAll: Relative selector: >*
-	FAIL	Detached Element.querySelectorAll: Undeclared namespace: :not(ns|div)
-	FAIL	Detached Element.querySelectorAll: Undeclared namespace: ns|div
-	FAIL	Detached Element.querySelectorAll: Unknown pseudo-class: :example
-	FAIL	Detached Element.querySelectorAll: Unknown pseudo-class: div:example
-	FAIL	Detached Element.querySelectorAll: Unknown pseudo-class: div:linkexample
-	FAIL	Detached Element.querySelectorAll: Unknown pseudo-element: ::example
-	FAIL	Detached Element.querySelectorAll: Unknown pseudo-element: div::example
-	FAIL	Document.querySelector no parameter
 	FAIL	Document.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Document.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
 	FAIL	Document.querySelector: :lang pseudo-class selector, matching inherited language: #pseudo-lang-div1:lang(en)
 	FAIL	Document.querySelector: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	Document.querySelector: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	Document.querySelector: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
-	FAIL	Document.querySelector: Empty String: 
-	FAIL	Document.querySelector: Invalid ID: #
-	FAIL	Document.querySelector: Invalid [att=value] selector: [*=test]
-	FAIL	Document.querySelector: Invalid [att=value] selector: [*|*=test]
-	FAIL	Document.querySelector: Invalid [att=value] selector: [class= space unquoted ]
-	FAIL	Document.querySelector: Invalid character: (
-	FAIL	Document.querySelector: Invalid character: )
-	FAIL	Document.querySelector: Invalid character: <
-	FAIL	Document.querySelector: Invalid character: >
-	FAIL	Document.querySelector: Invalid character: [
-	FAIL	Document.querySelector: Invalid character: ]
-	FAIL	Document.querySelector: Invalid character: {
-	FAIL	Document.querySelector: Invalid character: }
-	FAIL	Document.querySelector: Invalid class: .
-	FAIL	Document.querySelector: Invalid class: ..test
-	FAIL	Document.querySelector: Invalid class: .5cm
-	FAIL	Document.querySelector: Invalid class: .bar.
-	FAIL	Document.querySelector: Invalid class: .foo..quux
-	FAIL	Document.querySelector: Invalid combinator: div % address, p
-	FAIL	Document.querySelector: Invalid combinator: div ++ address, p
-	FAIL	Document.querySelector: Invalid combinator: div ~~ address, p
-	FAIL	Document.querySelector: Invalid group of selectors: div,
-	FAIL	Document.querySelector: Invalid namespace: $|div
-	FAIL	Document.querySelector: Invalid namespace: ^|div
-	FAIL	Document.querySelector: Invalid pseudo-element: :: before
-	FAIL	Document.querySelector: Invalid pseudo-element: :::before
 	FAIL	Document.querySelector: Namespace selector, matching any elements in no namespace only: #no-namespace |*
 	FAIL	Document.querySelector: Namespace selector, matching div elements in no namespace only: #no-namespace |div
-	FAIL	Document.querySelector: Relative selector: >*
-	FAIL	Document.querySelector: Undeclared namespace: :not(ns|div)
-	FAIL	Document.querySelector: Undeclared namespace: ns|div
-	FAIL	Document.querySelector: Unknown pseudo-class: :example
-	FAIL	Document.querySelector: Unknown pseudo-class: div:example
-	FAIL	Document.querySelector: Unknown pseudo-class: div:linkexample
-	FAIL	Document.querySelector: Unknown pseudo-element: ::example
-	FAIL	Document.querySelector: Unknown pseudo-element: div::example
-	FAIL	Document.querySelectorAll no parameter
 	FAIL	Document.querySelectorAll returns NodeList instance
 	FAIL	Document.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Document.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
@@ -912,239 +751,31 @@
 	FAIL	Document.querySelectorAll: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	Document.querySelectorAll: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	Document.querySelectorAll: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
-	FAIL	Document.querySelectorAll: Empty String: 
-	FAIL	Document.querySelectorAll: Invalid ID: #
-	FAIL	Document.querySelectorAll: Invalid [att=value] selector: [*=test]
-	FAIL	Document.querySelectorAll: Invalid [att=value] selector: [*|*=test]
-	FAIL	Document.querySelectorAll: Invalid [att=value] selector: [class= space unquoted ]
-	FAIL	Document.querySelectorAll: Invalid character: (
-	FAIL	Document.querySelectorAll: Invalid character: )
-	FAIL	Document.querySelectorAll: Invalid character: <
-	FAIL	Document.querySelectorAll: Invalid character: >
-	FAIL	Document.querySelectorAll: Invalid character: [
-	FAIL	Document.querySelectorAll: Invalid character: ]
-	FAIL	Document.querySelectorAll: Invalid character: {
-	FAIL	Document.querySelectorAll: Invalid character: }
-	FAIL	Document.querySelectorAll: Invalid class: .
-	FAIL	Document.querySelectorAll: Invalid class: ..test
-	FAIL	Document.querySelectorAll: Invalid class: .5cm
-	FAIL	Document.querySelectorAll: Invalid class: .bar.
-	FAIL	Document.querySelectorAll: Invalid class: .foo..quux
-	FAIL	Document.querySelectorAll: Invalid combinator: div % address, p
-	FAIL	Document.querySelectorAll: Invalid combinator: div ++ address, p
-	FAIL	Document.querySelectorAll: Invalid combinator: div ~~ address, p
-	FAIL	Document.querySelectorAll: Invalid group of selectors: div,
-	FAIL	Document.querySelectorAll: Invalid namespace: $|div
-	FAIL	Document.querySelectorAll: Invalid namespace: ^|div
-	FAIL	Document.querySelectorAll: Invalid pseudo-element: :: before
-	FAIL	Document.querySelectorAll: Invalid pseudo-element: :::before
 	FAIL	Document.querySelectorAll: Namespace selector, matching any elements in no namespace only: #no-namespace |*
 	FAIL	Document.querySelectorAll: Namespace selector, matching div elements in no namespace only: #no-namespace |div
-	FAIL	Document.querySelectorAll: Relative selector: >*
-	FAIL	Document.querySelectorAll: Undeclared namespace: :not(ns|div)
-	FAIL	Document.querySelectorAll: Undeclared namespace: ns|div
-	FAIL	Document.querySelectorAll: Unknown pseudo-class: :example
-	FAIL	Document.querySelectorAll: Unknown pseudo-class: div:example
-	FAIL	Document.querySelectorAll: Unknown pseudo-class: div:linkexample
-	FAIL	Document.querySelectorAll: Unknown pseudo-element: ::example
-	FAIL	Document.querySelectorAll: Unknown pseudo-element: div::example
-	FAIL	Empty Element.querySelector: Empty String: 
-	FAIL	Empty Element.querySelector: Invalid ID: #
-	FAIL	Empty Element.querySelector: Invalid [att=value] selector: [*=test]
-	FAIL	Empty Element.querySelector: Invalid [att=value] selector: [*|*=test]
-	FAIL	Empty Element.querySelector: Invalid [att=value] selector: [class= space unquoted ]
-	FAIL	Empty Element.querySelector: Invalid character: (
-	FAIL	Empty Element.querySelector: Invalid character: )
-	FAIL	Empty Element.querySelector: Invalid character: <
-	FAIL	Empty Element.querySelector: Invalid character: >
-	FAIL	Empty Element.querySelector: Invalid character: [
-	FAIL	Empty Element.querySelector: Invalid character: ]
-	FAIL	Empty Element.querySelector: Invalid character: {
-	FAIL	Empty Element.querySelector: Invalid character: }
-	FAIL	Empty Element.querySelector: Invalid class: .
-	FAIL	Empty Element.querySelector: Invalid class: ..test
-	FAIL	Empty Element.querySelector: Invalid class: .5cm
-	FAIL	Empty Element.querySelector: Invalid class: .bar.
-	FAIL	Empty Element.querySelector: Invalid class: .foo..quux
-	FAIL	Empty Element.querySelector: Invalid combinator: div % address, p
-	FAIL	Empty Element.querySelector: Invalid combinator: div ++ address, p
-	FAIL	Empty Element.querySelector: Invalid combinator: div ~~ address, p
-	FAIL	Empty Element.querySelector: Invalid group of selectors: div,
-	FAIL	Empty Element.querySelector: Invalid namespace: $|div
-	FAIL	Empty Element.querySelector: Invalid namespace: ^|div
-	FAIL	Empty Element.querySelector: Invalid pseudo-element: :: before
-	FAIL	Empty Element.querySelector: Invalid pseudo-element: :::before
-	FAIL	Empty Element.querySelector: Relative selector: >*
-	FAIL	Empty Element.querySelector: Undeclared namespace: :not(ns|div)
-	FAIL	Empty Element.querySelector: Undeclared namespace: ns|div
-	FAIL	Empty Element.querySelector: Unknown pseudo-class: :example
-	FAIL	Empty Element.querySelector: Unknown pseudo-class: div:example
-	FAIL	Empty Element.querySelector: Unknown pseudo-class: div:linkexample
-	FAIL	Empty Element.querySelector: Unknown pseudo-element: ::example
-	FAIL	Empty Element.querySelector: Unknown pseudo-element: div::example
-	FAIL	Empty Element.querySelectorAll: Empty String: 
-	FAIL	Empty Element.querySelectorAll: Invalid ID: #
-	FAIL	Empty Element.querySelectorAll: Invalid [att=value] selector: [*=test]
-	FAIL	Empty Element.querySelectorAll: Invalid [att=value] selector: [*|*=test]
-	FAIL	Empty Element.querySelectorAll: Invalid [att=value] selector: [class= space unquoted ]
-	FAIL	Empty Element.querySelectorAll: Invalid character: (
-	FAIL	Empty Element.querySelectorAll: Invalid character: )
-	FAIL	Empty Element.querySelectorAll: Invalid character: <
-	FAIL	Empty Element.querySelectorAll: Invalid character: >
-	FAIL	Empty Element.querySelectorAll: Invalid character: [
-	FAIL	Empty Element.querySelectorAll: Invalid character: ]
-	FAIL	Empty Element.querySelectorAll: Invalid character: {
-	FAIL	Empty Element.querySelectorAll: Invalid character: }
-	FAIL	Empty Element.querySelectorAll: Invalid class: .
-	FAIL	Empty Element.querySelectorAll: Invalid class: ..test
-	FAIL	Empty Element.querySelectorAll: Invalid class: .5cm
-	FAIL	Empty Element.querySelectorAll: Invalid class: .bar.
-	FAIL	Empty Element.querySelectorAll: Invalid class: .foo..quux
-	FAIL	Empty Element.querySelectorAll: Invalid combinator: div % address, p
-	FAIL	Empty Element.querySelectorAll: Invalid combinator: div ++ address, p
-	FAIL	Empty Element.querySelectorAll: Invalid combinator: div ~~ address, p
-	FAIL	Empty Element.querySelectorAll: Invalid group of selectors: div,
-	FAIL	Empty Element.querySelectorAll: Invalid namespace: $|div
-	FAIL	Empty Element.querySelectorAll: Invalid namespace: ^|div
-	FAIL	Empty Element.querySelectorAll: Invalid pseudo-element: :: before
-	FAIL	Empty Element.querySelectorAll: Invalid pseudo-element: :::before
-	FAIL	Empty Element.querySelectorAll: Relative selector: >*
-	FAIL	Empty Element.querySelectorAll: Undeclared namespace: :not(ns|div)
-	FAIL	Empty Element.querySelectorAll: Undeclared namespace: ns|div
-	FAIL	Empty Element.querySelectorAll: Unknown pseudo-class: :example
-	FAIL	Empty Element.querySelectorAll: Unknown pseudo-class: div:example
-	FAIL	Empty Element.querySelectorAll: Unknown pseudo-class: div:linkexample
-	FAIL	Empty Element.querySelectorAll: Unknown pseudo-element: ::example
-	FAIL	Empty Element.querySelectorAll: Unknown pseudo-element: div::example
-	FAIL	Fragment.querySelector no parameter
 	FAIL	Fragment.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Fragment.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
 	FAIL	Fragment.querySelector: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	Fragment.querySelector: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	Fragment.querySelector: :root pseudo-class selector, not matching document root element: :root
-	FAIL	Fragment.querySelector: Empty String: 
-	FAIL	Fragment.querySelector: Invalid ID: #
-	FAIL	Fragment.querySelector: Invalid [att=value] selector: [*=test]
-	FAIL	Fragment.querySelector: Invalid [att=value] selector: [*|*=test]
-	FAIL	Fragment.querySelector: Invalid [att=value] selector: [class= space unquoted ]
-	FAIL	Fragment.querySelector: Invalid character: (
-	FAIL	Fragment.querySelector: Invalid character: )
-	FAIL	Fragment.querySelector: Invalid character: <
-	FAIL	Fragment.querySelector: Invalid character: >
-	FAIL	Fragment.querySelector: Invalid character: [
-	FAIL	Fragment.querySelector: Invalid character: ]
-	FAIL	Fragment.querySelector: Invalid character: {
-	FAIL	Fragment.querySelector: Invalid character: }
-	FAIL	Fragment.querySelector: Invalid class: .
-	FAIL	Fragment.querySelector: Invalid class: ..test
-	FAIL	Fragment.querySelector: Invalid class: .5cm
-	FAIL	Fragment.querySelector: Invalid class: .bar.
-	FAIL	Fragment.querySelector: Invalid class: .foo..quux
-	FAIL	Fragment.querySelector: Invalid combinator: div % address, p
-	FAIL	Fragment.querySelector: Invalid combinator: div ++ address, p
-	FAIL	Fragment.querySelector: Invalid combinator: div ~~ address, p
-	FAIL	Fragment.querySelector: Invalid group of selectors: div,
-	FAIL	Fragment.querySelector: Invalid namespace: $|div
-	FAIL	Fragment.querySelector: Invalid namespace: ^|div
-	FAIL	Fragment.querySelector: Invalid pseudo-element: :: before
-	FAIL	Fragment.querySelector: Invalid pseudo-element: :::before
 	FAIL	Fragment.querySelector: Namespace selector, matching any elements in no namespace only: #no-namespace |*
 	FAIL	Fragment.querySelector: Namespace selector, matching div elements in no namespace only: #no-namespace |div
-	FAIL	Fragment.querySelector: Relative selector: >*
-	FAIL	Fragment.querySelector: Undeclared namespace: :not(ns|div)
-	FAIL	Fragment.querySelector: Undeclared namespace: ns|div
-	FAIL	Fragment.querySelector: Unknown pseudo-class: :example
-	FAIL	Fragment.querySelector: Unknown pseudo-class: div:example
-	FAIL	Fragment.querySelector: Unknown pseudo-class: div:linkexample
-	FAIL	Fragment.querySelector: Unknown pseudo-element: ::example
-	FAIL	Fragment.querySelector: Unknown pseudo-element: div::example
-	FAIL	Fragment.querySelectorAll no parameter
 	FAIL	Fragment.querySelectorAll returns NodeList instance
 	FAIL	Fragment.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Fragment.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
 	FAIL	Fragment.querySelectorAll: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	Fragment.querySelectorAll: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	Fragment.querySelectorAll: :root pseudo-class selector, not matching document root element: :root
-	FAIL	Fragment.querySelectorAll: Empty String: 
-	FAIL	Fragment.querySelectorAll: Invalid ID: #
-	FAIL	Fragment.querySelectorAll: Invalid [att=value] selector: [*=test]
-	FAIL	Fragment.querySelectorAll: Invalid [att=value] selector: [*|*=test]
-	FAIL	Fragment.querySelectorAll: Invalid [att=value] selector: [class= space unquoted ]
-	FAIL	Fragment.querySelectorAll: Invalid character: (
-	FAIL	Fragment.querySelectorAll: Invalid character: )
-	FAIL	Fragment.querySelectorAll: Invalid character: <
-	FAIL	Fragment.querySelectorAll: Invalid character: >
-	FAIL	Fragment.querySelectorAll: Invalid character: [
-	FAIL	Fragment.querySelectorAll: Invalid character: ]
-	FAIL	Fragment.querySelectorAll: Invalid character: {
-	FAIL	Fragment.querySelectorAll: Invalid character: }
-	FAIL	Fragment.querySelectorAll: Invalid class: .
-	FAIL	Fragment.querySelectorAll: Invalid class: ..test
-	FAIL	Fragment.querySelectorAll: Invalid class: .5cm
-	FAIL	Fragment.querySelectorAll: Invalid class: .bar.
-	FAIL	Fragment.querySelectorAll: Invalid class: .foo..quux
-	FAIL	Fragment.querySelectorAll: Invalid combinator: div % address, p
-	FAIL	Fragment.querySelectorAll: Invalid combinator: div ++ address, p
-	FAIL	Fragment.querySelectorAll: Invalid combinator: div ~~ address, p
-	FAIL	Fragment.querySelectorAll: Invalid group of selectors: div,
-	FAIL	Fragment.querySelectorAll: Invalid namespace: $|div
-	FAIL	Fragment.querySelectorAll: Invalid namespace: ^|div
-	FAIL	Fragment.querySelectorAll: Invalid pseudo-element: :: before
-	FAIL	Fragment.querySelectorAll: Invalid pseudo-element: :::before
 	FAIL	Fragment.querySelectorAll: Namespace selector, matching any elements in no namespace only: #no-namespace |*
 	FAIL	Fragment.querySelectorAll: Namespace selector, matching div elements in no namespace only: #no-namespace |div
-	FAIL	Fragment.querySelectorAll: Relative selector: >*
-	FAIL	Fragment.querySelectorAll: Undeclared namespace: :not(ns|div)
-	FAIL	Fragment.querySelectorAll: Undeclared namespace: ns|div
-	FAIL	Fragment.querySelectorAll: Unknown pseudo-class: :example
-	FAIL	Fragment.querySelectorAll: Unknown pseudo-class: div:example
-	FAIL	Fragment.querySelectorAll: Unknown pseudo-class: div:linkexample
-	FAIL	Fragment.querySelectorAll: Unknown pseudo-element: ::example
-	FAIL	Fragment.querySelectorAll: Unknown pseudo-element: div::example
-	FAIL	In-document Element.querySelector no parameter
 	FAIL	In-document Element.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	In-document Element.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
 	FAIL	In-document Element.querySelector: :lang pseudo-class selector, matching inherited language: #pseudo-lang-div1:lang(en)
 	FAIL	In-document Element.querySelector: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	In-document Element.querySelector: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	In-document Element.querySelector: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
-	FAIL	In-document Element.querySelector: Empty String: 
-	FAIL	In-document Element.querySelector: Invalid ID: #
-	FAIL	In-document Element.querySelector: Invalid [att=value] selector: [*=test]
-	FAIL	In-document Element.querySelector: Invalid [att=value] selector: [*|*=test]
-	FAIL	In-document Element.querySelector: Invalid [att=value] selector: [class= space unquoted ]
-	FAIL	In-document Element.querySelector: Invalid character: (
-	FAIL	In-document Element.querySelector: Invalid character: )
-	FAIL	In-document Element.querySelector: Invalid character: <
-	FAIL	In-document Element.querySelector: Invalid character: >
-	FAIL	In-document Element.querySelector: Invalid character: [
-	FAIL	In-document Element.querySelector: Invalid character: ]
-	FAIL	In-document Element.querySelector: Invalid character: {
-	FAIL	In-document Element.querySelector: Invalid character: }
-	FAIL	In-document Element.querySelector: Invalid class: .
-	FAIL	In-document Element.querySelector: Invalid class: ..test
-	FAIL	In-document Element.querySelector: Invalid class: .5cm
-	FAIL	In-document Element.querySelector: Invalid class: .bar.
-	FAIL	In-document Element.querySelector: Invalid class: .foo..quux
-	FAIL	In-document Element.querySelector: Invalid combinator: div % address, p
-	FAIL	In-document Element.querySelector: Invalid combinator: div ++ address, p
-	FAIL	In-document Element.querySelector: Invalid combinator: div ~~ address, p
-	FAIL	In-document Element.querySelector: Invalid group of selectors: div,
-	FAIL	In-document Element.querySelector: Invalid namespace: $|div
-	FAIL	In-document Element.querySelector: Invalid namespace: ^|div
-	FAIL	In-document Element.querySelector: Invalid pseudo-element: :: before
-	FAIL	In-document Element.querySelector: Invalid pseudo-element: :::before
 	FAIL	In-document Element.querySelector: Namespace selector, matching any elements in no namespace only: #no-namespace |*
 	FAIL	In-document Element.querySelector: Namespace selector, matching div elements in no namespace only: #no-namespace |div
-	FAIL	In-document Element.querySelector: Relative selector: >*
-	FAIL	In-document Element.querySelector: Undeclared namespace: :not(ns|div)
-	FAIL	In-document Element.querySelector: Undeclared namespace: ns|div
-	FAIL	In-document Element.querySelector: Unknown pseudo-class: :example
-	FAIL	In-document Element.querySelector: Unknown pseudo-class: div:example
-	FAIL	In-document Element.querySelector: Unknown pseudo-class: div:linkexample
-	FAIL	In-document Element.querySelector: Unknown pseudo-element: ::example
-	FAIL	In-document Element.querySelector: Unknown pseudo-element: div::example
-	FAIL	In-document Element.querySelectorAll no parameter
 	FAIL	In-document Element.querySelectorAll returns NodeList instance
 	FAIL	In-document Element.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	In-document Element.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
@@ -1152,42 +783,8 @@
 	FAIL	In-document Element.querySelectorAll: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	In-document Element.querySelectorAll: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	In-document Element.querySelectorAll: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
-	FAIL	In-document Element.querySelectorAll: Empty String: 
-	FAIL	In-document Element.querySelectorAll: Invalid ID: #
-	FAIL	In-document Element.querySelectorAll: Invalid [att=value] selector: [*=test]
-	FAIL	In-document Element.querySelectorAll: Invalid [att=value] selector: [*|*=test]
-	FAIL	In-document Element.querySelectorAll: Invalid [att=value] selector: [class= space unquoted ]
-	FAIL	In-document Element.querySelectorAll: Invalid character: (
-	FAIL	In-document Element.querySelectorAll: Invalid character: )
-	FAIL	In-document Element.querySelectorAll: Invalid character: <
-	FAIL	In-document Element.querySelectorAll: Invalid character: >
-	FAIL	In-document Element.querySelectorAll: Invalid character: [
-	FAIL	In-document Element.querySelectorAll: Invalid character: ]
-	FAIL	In-document Element.querySelectorAll: Invalid character: {
-	FAIL	In-document Element.querySelectorAll: Invalid character: }
-	FAIL	In-document Element.querySelectorAll: Invalid class: .
-	FAIL	In-document Element.querySelectorAll: Invalid class: ..test
-	FAIL	In-document Element.querySelectorAll: Invalid class: .5cm
-	FAIL	In-document Element.querySelectorAll: Invalid class: .bar.
-	FAIL	In-document Element.querySelectorAll: Invalid class: .foo..quux
-	FAIL	In-document Element.querySelectorAll: Invalid combinator: div % address, p
-	FAIL	In-document Element.querySelectorAll: Invalid combinator: div ++ address, p
-	FAIL	In-document Element.querySelectorAll: Invalid combinator: div ~~ address, p
-	FAIL	In-document Element.querySelectorAll: Invalid group of selectors: div,
-	FAIL	In-document Element.querySelectorAll: Invalid namespace: $|div
-	FAIL	In-document Element.querySelectorAll: Invalid namespace: ^|div
-	FAIL	In-document Element.querySelectorAll: Invalid pseudo-element: :: before
-	FAIL	In-document Element.querySelectorAll: Invalid pseudo-element: :::before
 	FAIL	In-document Element.querySelectorAll: Namespace selector, matching any elements in no namespace only: #no-namespace |*
 	FAIL	In-document Element.querySelectorAll: Namespace selector, matching div elements in no namespace only: #no-namespace |div
-	FAIL	In-document Element.querySelectorAll: Relative selector: >*
-	FAIL	In-document Element.querySelectorAll: Undeclared namespace: :not(ns|div)
-	FAIL	In-document Element.querySelectorAll: Undeclared namespace: ns|div
-	FAIL	In-document Element.querySelectorAll: Unknown pseudo-class: :example
-	FAIL	In-document Element.querySelectorAll: Unknown pseudo-class: div:example
-	FAIL	In-document Element.querySelectorAll: Unknown pseudo-class: div:linkexample
-	FAIL	In-document Element.querySelectorAll: Unknown pseudo-element: ::example
-	FAIL	In-document Element.querySelectorAll: Unknown pseudo-element: div::example
 /dom/nodes/ParentNode-querySelector-argument-stringification.html	OK	3/3
 /dom/nodes/ParentNode-querySelector-attribute-change.html	OK	7/7
 /dom/nodes/ParentNode-querySelector-basic-has.html	OK	0/1	passes
@@ -1200,19 +797,17 @@
 	FAIL	"surrogateSecond\\udd11" should never match with "#surrogateSecond\\\\dd11"
 /dom/nodes/ParentNode-querySelector-external-siblings.html	OK	4/4
 /dom/nodes/ParentNode-querySelector-host-pseudo-class.html	OK	0/1	passes
-/dom/nodes/ParentNode-querySelector-hyphen-prefix.html	OK	2/4
-	FAIL	Class selector with hyphen-prefix followed by numbers
-	FAIL	ID selector with hyphen-prefix followed by numbers
+/dom/nodes/ParentNode-querySelector-hyphen-prefix.html	OK	4/4
 /dom/nodes/ParentNode-querySelector-innerHTML.html	OK	1/1
-/dom/nodes/ParentNode-querySelector-invalid-comment-like.html	OK	0/3	passes
+/dom/nodes/ParentNode-querySelector-invalid-comment-like.html	OK	3/3
 /dom/nodes/ParentNode-querySelector-is-nested-pseudo-class.html	OK	2/2
 /dom/nodes/ParentNode-querySelector-is-not.html	OK	1/1
 /dom/nodes/ParentNode-querySelector-last-child-combinator.html	OK	1/1
 /dom/nodes/ParentNode-querySelector-matches.html	OK	4/4
-/dom/nodes/ParentNode-querySelector-namespace-tagname-attribute.html	OK	3/8	passes
-	PASS	does not match attriubte selector without prefix
-	PASS	does not throw on specified namespace attriubte selector if forgiven
-	PASS	does not throw on specified namespace selector if forgiven
+/dom/nodes/ParentNode-querySelector-namespace-tagname-attribute.html	OK	5/8
+	FAIL	match namespace attriubte selector with universal prefix
+	FAIL	match namespace selector with universal prefix
+	FAIL	match selector without prefix
 /dom/nodes/ParentNode-querySelector-nested-nth-child.html	OK	1/1
 /dom/nodes/ParentNode-querySelector-nested.html	OK	1/1
 /dom/nodes/ParentNode-querySelector-nth-of-type-complex.html	OK	1/1
@@ -1252,9 +847,8 @@
 	PASS	HTMLDataListElement.options is [SameObject]
 	PASS	HTMLTableElement.rows is [SameObject]
 	PASS	HTMLTableSectionElement.rows is [SameObject]
-/dom/nodes/Text-constructor.html	TIMEOUT	2/16	passes
-	PASS	new Text(): instanceof
-	PASS	new Text(): prototype chain
+/dom/nodes/Text-constructor.html	TIMEOUT	15/16
+	TIMEOUT	new Text() should get the correct ownerDocument across globals
 /dom/nodes/Text-splitText.html	OK	0/6	passes
 /dom/nodes/Text-wholeText.html	OK	0/1	passes
 /dom/nodes/adoption.window.html	OK	1/6	passes
@@ -1277,7 +871,7 @@
 	PASS	setAttribute should not throw even when qualifiedName starts with 'xmlns'
 	PASS	setAttributeNode, if it fires mutation events, should fire one with the new node when resetting an existing attribute
 	PASS	toggleAttribute should not throw even when qualifiedName starts with 'xmlns'
-/dom/nodes/case.html	OK	55/285	passes
+/dom/nodes/case.html	OK	74/285	passes
 	PASS	createElement ABC
 	PASS	createElement Abc
 	PASS	createElement abc
@@ -1286,38 +880,55 @@
 	PASS	getAttribute ABC
 	PASS	getAttribute Abc
 	PASS	getAttribute abc
+	PASS	getAttribute Ä
 	PASS	getAttribute ä
 	PASS	getAttributeNS abc
 	PASS	getAttributeNS http://FOO,ABC,abc
+	PASS	getAttributeNS http://FOO,ABC,Ä
 	PASS	getAttributeNS http://FOO,ABC,ä
 	PASS	getAttributeNS http://FOO,Abc,abc
+	PASS	getAttributeNS http://FOO,Abc,Ä
 	PASS	getAttributeNS http://FOO,Abc,ä
 	PASS	getAttributeNS http://FOO,abc,abc
+	PASS	getAttributeNS http://FOO,abc,Ä
 	PASS	getAttributeNS http://FOO,abc,ä
 	PASS	getAttributeNS http://FOO,Ä,abc
+	PASS	getAttributeNS http://FOO,Ä,Ä
 	PASS	getAttributeNS http://FOO,Ä,ä
 	PASS	getAttributeNS http://FOO,ä,abc
+	PASS	getAttributeNS http://FOO,ä,Ä
 	PASS	getAttributeNS http://FOO,ä,ä
 	PASS	getAttributeNS http://www.w3.org/1999/xhtml,ABC,abc
+	PASS	getAttributeNS http://www.w3.org/1999/xhtml,ABC,Ä
 	PASS	getAttributeNS http://www.w3.org/1999/xhtml,ABC,ä
 	PASS	getAttributeNS http://www.w3.org/1999/xhtml,Abc,abc
+	PASS	getAttributeNS http://www.w3.org/1999/xhtml,Abc,Ä
 	PASS	getAttributeNS http://www.w3.org/1999/xhtml,Abc,ä
 	PASS	getAttributeNS http://www.w3.org/1999/xhtml,abc,abc
+	PASS	getAttributeNS http://www.w3.org/1999/xhtml,abc,Ä
 	PASS	getAttributeNS http://www.w3.org/1999/xhtml,abc,ä
 	PASS	getAttributeNS http://www.w3.org/1999/xhtml,Ä,abc
+	PASS	getAttributeNS http://www.w3.org/1999/xhtml,Ä,Ä
 	PASS	getAttributeNS http://www.w3.org/1999/xhtml,Ä,ä
 	PASS	getAttributeNS http://www.w3.org/1999/xhtml,ä,abc
+	PASS	getAttributeNS http://www.w3.org/1999/xhtml,ä,Ä
 	PASS	getAttributeNS http://www.w3.org/1999/xhtml,ä,ä
 	PASS	getAttributeNS http://www.w3.org/2000/svg,ABC,abc
+	PASS	getAttributeNS http://www.w3.org/2000/svg,ABC,Ä
 	PASS	getAttributeNS http://www.w3.org/2000/svg,ABC,ä
 	PASS	getAttributeNS http://www.w3.org/2000/svg,Abc,abc
+	PASS	getAttributeNS http://www.w3.org/2000/svg,Abc,Ä
 	PASS	getAttributeNS http://www.w3.org/2000/svg,Abc,ä
 	PASS	getAttributeNS http://www.w3.org/2000/svg,abc,abc
+	PASS	getAttributeNS http://www.w3.org/2000/svg,abc,Ä
 	PASS	getAttributeNS http://www.w3.org/2000/svg,abc,ä
 	PASS	getAttributeNS http://www.w3.org/2000/svg,Ä,abc
+	PASS	getAttributeNS http://www.w3.org/2000/svg,Ä,Ä
 	PASS	getAttributeNS http://www.w3.org/2000/svg,Ä,ä
 	PASS	getAttributeNS http://www.w3.org/2000/svg,ä,abc
+	PASS	getAttributeNS http://www.w3.org/2000/svg,ä,Ä
 	PASS	getAttributeNS http://www.w3.org/2000/svg,ä,ä
+	PASS	getAttributeNS Ä
 	PASS	getAttributeNS ä
 	PASS	getElementsByTagName a:ABC
 	PASS	getElementsByTagName a:Abc
@@ -1330,8 +941,10 @@
 	PASS	setAttribute ABC
 	PASS	setAttribute Abc
 	PASS	setAttribute abc
+	PASS	setAttribute Ä
 	PASS	setAttribute ä
 	PASS	setAttributeNS abc
+	PASS	setAttributeNS Ä
 	PASS	setAttributeNS ä
 /dom/nodes/create-element-realm-after-adoption.html	OK	0/5	passes
 /dom/nodes/getElementById-namespaced-id.html	OK	0/4	passes
@@ -1502,8 +1115,7 @@
 /dom/nodes/remove-and-adopt-thcrash.html	OK	0/1	passes
 /dom/nodes/remove-next-sibling-during-replace-with.html	OK	0/1	passes
 /dom/nodes/remove-unscopable.html	OK	0/6	passes
-/dom/nodes/rootNode.html	OK	1/5	passes
-	PASS	getRootNode() must return context object's shadow-including root if options's composed is true, and context object's root otherwise
+/dom/nodes/rootNode.html	OK	5/5
 /dom/nodes/svg-template-querySelector.html	OK	3/3
 /dom/observable/tentative/crashtests/observable-gc.any.html	OK	0/8	passes
 /dom/observable/tentative/crashtests/observable-takeUntil-toArray.any.html	OK	0/1	passes
@@ -1630,7 +1242,9 @@
 /dom/ranges/Range-stringifier.html	OK	1/5	passes
 	PASS	Range stringifier
 /dom/ranges/Range-surroundContents.html	ERROR	0/1
-/dom/ranges/StaticRange-constructor.html	TIMEOUT	0/1
+/dom/ranges/StaticRange-constructor.html	OK	15/17
+	FAIL	Construct static range with CDATASection container
+	FAIL	Throw on DocumentType or Attr container
 /dom/ranges/tentative/OpaqueRange-auto-disconnect.html	OK	0/17	passes
 /dom/ranges/tentative/OpaqueRange-basic.html	OK	0/3	passes
 /dom/ranges/tentative/OpaqueRange-disconnect.html	OK	0/5	passes

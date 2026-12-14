@@ -532,6 +532,9 @@
     Object.defineProperty(window, p, { get: () => N(OP.viewport, p.endsWith('Width') ? 0 : 1) });
   }
   window.screen = { get width() { return window.innerWidth; }, get height() { return window.innerHeight; } };
+  // CSSOM View: device pixels per CSS pixel (display scale x zoom). Pages size canvas backing
+  // stores and pick srcset candidates by it; a fixed 1 made both blurry at 125% and up.
+  Object.defineProperty(window, 'devicePixelRatio', { get: () => N(OP.viewport, 4), set(v) { Object.defineProperty(window, 'devicePixelRatio', { value: v, writable: true, configurable: true }); }, configurable: true, enumerable: true });
   Object.defineProperty(window, 'scrollY', { get: () => N(OP.viewport, 2) });
   Object.defineProperty(window, 'pageYOffset', { get: () => N(OP.viewport, 2) });
 

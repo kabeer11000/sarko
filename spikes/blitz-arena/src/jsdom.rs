@@ -179,9 +179,11 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
     let r = root(p);
     if r.js.ctx == 0 {
         install_host();
+        let mut laps = crate::boot::Laps::start(); // boot.rs profile (bench --only boot)
         let slot = crate::arena::slot_of(p as usize).expect("roots live in arenas");
         // iframes (src/frames): a frame gets a realm on its tab's runtime.
         let ctx = if crate::frames::is_frame(p) { crate::frames::new_realm(p) } else { js::new_context(slot, p as *mut c_void) };
+        laps.lap("context");
         if ctx.is_null() {
             return ctx;
         }
@@ -191,18 +193,29 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         crate::web::capture(ctx); // web stream (src/web): native handle for web.js
         crate::forms::capture(ctx); // forms stream (src/forms): native handle for forms.js
         crate::frames::capture(ctx); // iframes (src/frames): native handle for frames.js
+        laps.lap("captures");
         js::eval(ctx, "globalThis.__sarko_dnd_native = globalThis.__n;", "sarko:dnd-boot"); // dnd: handle for webstd/dnd.js
         crate::bindings::install(ctx); // bindings stream: DOM reflectors + generated members (src/bindings)
         js::eval(ctx, boot_js!("../../../src/prelude.js"), "sarko:prelude");
+        laps.lap("prelude");
         js::eval(ctx, boot_js!("webstd/events.js"), "sarko:events"); // webstd: event model, messaging
+        laps.lap("events");
         js::eval(ctx, boot_js!("webstd/streams.js"), "sarko:streams"); // WHATWG Streams (tasks/streams.md)
+        laps.lap("streams");
         js::eval(ctx, boot_js!("webstd/streams-bytes.js"), "sarko:streams-bytes");
+        laps.lap("streams-bytes");
         js::eval(ctx, boot_js!("webstd/streams-writable.js"), "sarko:streams-writable");
+        laps.lap("streams-writable");
         js::eval(ctx, boot_js!("webstd/streams-transform.js"), "sarko:streams-transform");
+        laps.lap("streams-transform");
         js::eval(ctx, boot_js!("webstd/headers.js"), "sarko:headers"); // Fetch Headers (tasks/conformance.md)
+        laps.lap("headers");
         js::eval(ctx, boot_js!("webstd/fetch.js"), "sarko:fetch"); // Fetch: Request, Response, fetch(), XHR
+        laps.lap("fetch");
         js::eval(ctx, boot_js!("platform.js"), "sarko:platform");
+        laps.lap("platform");
         js::eval(ctx, boot_js!("webstd/encoding.js"), "sarko:encoding"); // webstd: TextEncoder/Decoder (also in workers)
+        laps.lap("encoding");
         js::eval(ctx, boot_js!("webstd/dom.js"), "sarko:webstd"); // webstd: CSSOM, geometry, URL, crypto
         if let Some(t) = root(p).js.nav_timing {
             js::eval(ctx, &format!("globalThis.__sarko_nav = {t:?};"), "sarko:nav-timing");
@@ -212,22 +225,32 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
             js::call(ctx, "__sarko_resource", 0.0, Some(&json));
         }
         js::eval(ctx, boot_js!("webstd/observers.js"), "sarko:observers"); // observers: IntersectionObserver, ResizeObserver
+        laps.lap("webstd");
         js::eval(ctx, boot_js!("media.js"), "sarko:media");
+        laps.lap("media");
         js::eval(ctx, boot_js!("anim/anim.js"), "sarko:anim"); // animations stream: events, WAAPI
+        laps.lap("anim");
         crate::web::install(ctx); // web stream (src/web): storage, canvas, sockets, workers
+        laps.lap("web");
         // navigator.userAgent is the User-Agent the network layer sends (HTML: "default User-Agent value").
         js::eval(ctx, &format!("globalThis.__sarko_ua = {};", crate::web::js_string(&crate::net::user_agent())), "sarko:ua");
         js::eval(ctx, boot_js!("conform.js"), "sarko:conform"); // last boot script (tasks/js-engine.md)
+        laps.lap("conform");
         crate::forms::install(ctx); // forms stream (src/forms): forms, files, history, location
+        laps.lap("forms");
         js::eval(ctx, boot_js!("webstd/dnd.js"), "sarko:dnd"); // dnd stream (src/dnd): DataTransfer, drag and drop
+        laps.lap("dnd");
         crate::frames::install(ctx); // iframes (src/frames): parent/top/frames, contentWindow, postMessage
+        laps.lap("frames");
         // Embedding hook (src/embed/hooks.rs): IPC bridge + preload, before page scripts. No-op outside sarko-host.
         crate::embed::hooks::context_created(p, ctx);
+        laps.lap("embed");
         // Debug hook: SARKO_PRELOAD_JS runs before page scripts (e.g. console/error hooks).
         if let Some(code) = crate::arena::outside(|| std::env::var("SARKO_PRELOAD_JS").ok()) {
             let code = code.clone();
             js::eval(ctx, &code, "sarko:preload-env");
         }
+        laps.done();
     }
     root(p).js.ctx()
 }
@@ -1575,6 +1598,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 0 => vp.window_size.0 as f64 / vp.scale_f64(),
                 1 => vp.window_size.1 as f64 / vp.scale_f64(),
                 3 => doc.viewport_scroll().x,
+                4 => vp.scale_f64(), // devicePixelRatio
                 _ => r.scroll,
             })
         }
