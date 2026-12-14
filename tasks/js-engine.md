@@ -3,20 +3,18 @@
 Stream `jsengine`, branch `agent/jsengine`. Builds and gates run on the build VM (SSD numbers).
 
 ## Architecture
-- `src/js.rs` is engine-neutral: `Arg`/`Ret`, the host registration (`set_host`,
-  `set_module_host`), the shared dispatcher (`dispatch`, `log`, `module_*`) and a `JsBackend`
-  trait (new context in a slot, eval, call global function with (number, string), module
-  load / import() completion, `revived`, `freeze`, heap size, name). The free functions
-  (`js::eval`, `js::call`, ...) forward to the process's backend (`set_backend`, once, before
-  the first context; default QuickJS). One backend per process; a snapshot can only be revived
-  by the backend that wrote it.
-- `src/js_quickjs.rs`: the QuickJS backend (csrc/shim.c), unchanged behaviour.
-- `spikes/blitz-arena/src/js_sm/` (feature `spidermonkey`): the SpiderMonkey backend.
+- SpiderMonkey is the only JS engine (QuickJS removed 2026-12-15, see "QuickJS removed").
+- `spikes/blitz-arena/src/js.rs`: the page side: `Arg`/`Ret`, the host registration
+  (`set_host`, `set_module_host`, `set_bindings`), the shared dispatcher (`dispatch`, `log`,
+  `module_*`, `bind_call`) and free functions (`js::eval`, `js::call`, new context in a slot,
+  module load / import() completion, `revived`, `freeze`, heap size, realms, name) that call
+  `js_sm::SpiderMonkey` directly.
+- `spikes/blitz-arena/src/js_sm/`: the SpiderMonkey engine.
   - `mod.rs`: contexts (one global per context; contexts of a slot share one JSRuntime), eval,
     call, `__n` as a JSNative calling `js::dispatch`, error reporting (message + stack, as in
     the shim), promise jobs (internal job queue + script environment preparer for uncaught job
     errors), ES modules (load hook, synchronous graph from the host's prefetch, import() parked
-    by id like the QuickJS shim, import.meta.url), Math.random reseed on revive.
+    by id, import.meta.url), Math.random reseed on revive.
   - `hooks.rs`: IAT hooks on the exe (malloc family, VirtualAlloc/VirtualFree, CRT exit).
     C heap goes to the current arena; GC chunks are carved from the slot with
     `arena::reserve_in` (16 MiB batches of 1 MiB chunks, released chunks recycled); the 2 GiB
@@ -41,19 +39,17 @@ Stream `jsengine`, branch `agent/jsengine`. Builds and gates run on the build VM
     browser today hosts several tabs per process, which this supports at the cost of a 49 KB
     copy per tab switch.
 - `src/arena.rs` + `src/arena_shared.rs`: per-slot allocator lock taken by every allocator
-  entry point (Router, QuickJS hooks), `alloc_in` / `free_in` / `realloc_in` (any thread),
+  entry point (Router, the SpiderMonkey hooks), `alloc_in` / `free_in` / `realloc_in` (any thread),
   `reserve_in(slot, len, align)` / `Arena::reserve` (reserve-only carve, always past revived
   views). The arena's own page calls go to KernelBase directly so the engine hooks never see
   them. Snapshot format unchanged (v3).
 - `spikes/blitz-arena/src/jsrevive.rs`: `browser --selftest --jsrevive`, cross-process revive
-  of a JS-heavy session (jstest page + hot function, react.dev) for either engine; with
-  SpiderMonkey it checks the child runs the parent's Ion code (`inIon()`, testing functions
+  of a JS-heavy session (jstest page + hot function, react.dev); it checks the child runs the parent's Ion code (`inIon()`, testing functions
   enabled by `SARKO_SM_TESTING=1`) and commits no new JIT pages.
 
-## How to switch engines
-- **SpiderMonkey is the default** (wave 3): `rust-toolchain.toml` selects
-  1.99.1-x86_64-pc-windows-msvc (the prebuilt mozjs is an MSVC library) and blitz-arena's default
-  features are `media-wip` + `spidermonkey`. Plain `cargo build -p blitz-arena --release --bin
+## Building
+- `rust-toolchain.toml` leaves the host to rustup: on Windows that is MSVC, which the prebuilt
+  mozjs (an MSVC library) needs; `mozjs` is a plain dependency of blitz-arena. Plain `cargo build -p blitz-arena --release --bin
   browser` builds it; VS 2022 Build Tools (C++ workload + Windows SDK) are required (VMs:
   `scripts/vm-setup.ps1`; the owner's machine has 14.44 + SDK 10.0.26100 in Program Files (x86)).
   The first build downloads the prebuilt `libmozjs` archive (~90 MB) from servo/mozjs releases.
@@ -62,11 +58,8 @@ Stream `jsengine`, branch `agent/jsengine`. Builds and gates run on the build VM
   the map `deps/<name>.map`; the backend reads the map at startup (next to the exe as
   `<name>.map`, or in `deps/`) unless `<exe>.smlayout` (its parsed result, written on the first
   run) matches the exe. Ship both together: a map from another build is rejected.
-- `SARKO_JS=quickjs` runs QuickJS from the same exe.
-- QuickJS-only build (the only option on GNU): `cargo +1.99.1-x86_64-pc-windows-gnu build -p
-  blitz-arena --no-default-features --features media-wip ...`.
-- Script time limit: `js::with_time_limit(ms, || ...)` per engine entry; defaults QuickJS 5 s,
-  SpiderMonkey 10 s (js_sm/watchdog.rs: interrupt callback + timer thread calling
+- Script time limit: `js::with_time_limit(ms, || ...)` per engine entry; default 10 s
+  (js_sm/watchdog.rs: interrupt callback + timer thread calling
   `JS_RequestInterruptCallback`).
 - Dependency conflict: mozjs_sys 153.9 pins ICU4X `~2.1` (icu_capi, mozjs_icu_collator) while
   parley 0.14 needs ICU4X ^2.4, and Cargo unifies one 2.x. `vendor/icu_capi` and
@@ -141,10 +134,49 @@ unreadable runs (example.com hibernate with SpiderMonkey went from 16.6 to 10.6 
   ytInitialData, ytcfg, Polymer and `<ytd-app>` exist; 0 `ytd-rich-item-renderer`. This is a
   DOM gap (jsdom/platform.js), not an engine one.
 
+## QuickJS removed (Q0, stream drop-quickjs, 2026-12-15)
+Owner decision 2026-12-14: SpiderMonkey only. What went and why:
+- `src/js_quickjs.rs`, `csrc/shim.c` (all of it was QuickJS), `vendor/quickjs-ng` (56 files,
+  100k lines), the cc build of both crates (build.rs files keep only the Linux `-no-pie` link).
+  The arena's QuickJS malloc hooks (`js_malloc`/`calloc`/`free`/`realloc`) went;
+  `js_usable_size` stays (SpiderMonkey's `_msize` hook).
+- `SARKO_JS`, `select_js_engine`, `js::set_backend` and the `JsBackend` trait: with one engine
+  the trait was indirection only. `js.rs` moved to spikes/blitz-arena/src (its only user) and
+  calls `js_sm::SpiderMonkey`'s methods directly; the dispatcher/bindings/module registries
+  are unchanged. `mozjs` is a plain dependency (feature `spidermonkey` gone; default features
+  `media-wip`). `.cargo/config.toml` lost the windows-gnu section; rust-toolchain.toml and
+  README lost the GNU/QuickJS build.
+- web/intl.js (the Intl polyfill QuickJS needed; SpiderMonkey has ICU Intl) and its loader in
+  web.js. jsrevive's -1 (no Intl / no inIon) branches.
+- The legacy own-engine browser in the root crate (src/main.rs, page, dom, html, css, style,
+  layout, paint, fonts; nothing built or ran it: no script, bench or doc used the `sarko` bin)
+  and its QuickJS e2e test (src/e2e.rs). The root crate is now a library (`src/lib.rs`: arena +
+  net) whose tests keep the cross-process hibernation proof without a JS engine
+  (`arena::tests::revive_in_child_process`, the v3/v4 child tests). Cross-process JS revive
+  coverage is blitz-arena's `--jsrevive`, `--selftest` and the stream selftests.
+- Already on SpiderMonkey, only comments changed: workers (web/worker.rs: `js::new_context` on
+  the tab's slot = another global on the tab's runtime), iframes (`new_realm`), embed heap
+  bytes.
+- Left as is: spikes/qjit and spikes/v8-arena/bench/qjsbench.c compile against the removed
+  vendor/quickjs-ng by hand (archived evaluations; restore the folder from git history to rerun
+  them). scripts/vm-setup.ps1 still installs the GNU host for the old Windows VMs (off).
+- Measured (VM-built release exes, run locally on E: exFAT; master = c273d14 built the same
+  way; `bench --quick --no-c --no-net --only mem,hib`, medians of 3 alternating runs):
+  browser.exe 71.66 -> 70.55 MB. Per-tab arena (N=5/20) 24.52/24.53 -> 24.54/24.52 MB,
+  per-page arena and snapshot sizes within +-0.5% (timers snapshot 8.69 -> 9.00 MB, +3.6%,
+  run-to-run spread). Child boot 17-25 -> 15-20 ms. Hibernate/revive times were lower on
+  every page (HDD noise dominates; not claimed as a gain). WPT full: 7993/8357 on both builds,
+  per-subtest results identical (only blob: URL ports differ). jstest 44 PASS on both.
+  Gates: `cargo test -p sarko` 25 passed / 5 ignored; `--selftest` (tab 0/2 cross-process
+  pixel-identical), `--jsrevive` PASS (inIon 1, Intl identical), `--media` 16+5, `--forms`
+  43+6, `--dnd` 30+4, `--iframes` 7+5, `--anim` 29+4, `--interaction` 0 failed,
+  `SARKO_PROCESS=1 --process` PASS (scratch under SARKO_DATA on E:), `sarko-host --selftest`
+  0 failures.
+
 ## Remaining gaps
 - (done) `Arena::used()` now excludes uncommitted space inside the bump region (reserve-only
-  JIT pool and GC batches), via a VirtualQuery walk; QuickJS arenas report the same as before.
-- (done) Watchdog for SpiderMonkey, see "How to switch engines".
+  JIT pool and GC batches), via a VirtualQuery walk.
+- (done) Watchdog for SpiderMonkey, see "Building".
 - **Background work is drained at the end of every entry** (world.rs): off-thread Ion and
   background sweeping cannot outlive a call. This is safe for arena reset, close and tab
   switches, which the engine does without telling the backend. Upgrade path: a `js::discard(slot)`
@@ -152,9 +184,6 @@ unreadable runs (example.com hibernate with SpiderMonkey went from 16.6 to 10.6 
 - **Several tabs per process**: works through world swapping (49 KB copy, drain per switch).
   Process per tab (sarko_content, process stream) needs no swap. The patched-mozjs route for
   shared JS_Init is still in spidermonkey-arena.md "Deferred".
-- **Per-slot lock cost for QuickJS**: every arena allocation now takes an uncontended
-  per-slot spin lock. Not yet measured on the GNU build against the previous bench report.
-  Run `bench --only js` there before merging; the budget is -5%.
 - **Linker map at runtime** -- DONE (revive-fast, 2026-12-15): parsing the 80 MB map cost
   430-700 ms per process (seconds with the map out of the file cache) and sat on every revive
   into a new process (the first JS entry). The parsed layout (a few hundred bytes) is now cached
@@ -170,8 +199,8 @@ unreadable runs (example.com hibernate with SpiderMonkey went from 16.6 to 10.6 
   82-214 ms.
 - **Testing functions** (`inIon` etc.) are on globals only with `SARKO_SM_TESTING=1` (selftest).
 - **Not evaluated**: wasm (process-wide code tables), workers on SpiderMonkey beyond the shared
-  runtime (contexts are extra globals in the tab's runtime),
-  GNU target (the prebuilt mozjs is MSVC-only; the GNU build stays QuickJS-only).
+  runtime (contexts are extra globals in the tab's runtime). The Windows GNU target is not
+  supported (the prebuilt mozjs is MSVC-only).
 - **ICU4X patch**: vendor/icu_capi and vendor/mozjs_icu_collator relax `~2.1.1` pins. They
   compile against ICU4X 2.4 with deprecation warnings only. Drop the patch when mozjs moves
   to ICU4X >= 2.4.
@@ -220,9 +249,9 @@ unreadable runs (example.com hibernate with SpiderMonkey went from 16.6 to 10.6 
 
 ## How to reproduce (VM)
 ```
-bash ../../sarko/scripts/vm-build.sh jsengine 'cargo +1.99.1-x86_64-pc-windows-msvc build -p blitz-arena --features spidermonkey --target x86_64-pc-windows-msvc --profile fast --bin browser'
-# then, with SARKO_DATA set to a scratch folder:
-browser.exe --selftest [--jstest|--jsrevive|--probe <url>]      # SARKO_JS=quickjs for QuickJS
+bash /e/Software/sarko/scripts/linux-vm/run.sh <stream> 'cargo xwin build --target x86_64-pc-windows-msvc -p blitz-arena --release --bin browser'
+# fetch browser.exe + browser.map (tasks/agents-vm.md), then, with SARKO_DATA set to a scratch folder:
+browser.exe --selftest [--jstest|--jsrevive|--probe <url>]
 bench.exe --only js --no-edge                                   # release build
 ```
 

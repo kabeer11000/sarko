@@ -1,5 +1,5 @@
-//! Web Workers as separate QuickJS contexts in the same tab arena, run cooperatively on the
-//! main thread: messages are queued in the arena and delivered by `tick` (correctness over
+//! Web Workers as separate JS contexts (SpiderMonkey globals on the tab's runtime) in the
+//! same tab arena, run cooperatively on the main thread: messages are queued in the arena and delivered by `tick` (correctness over
 //! parallelism). A worker context's host pointer is the tab's Root, so its native calls
 //! reach the same dispatcher; worker.js tags its calls with the worker id.
 //!

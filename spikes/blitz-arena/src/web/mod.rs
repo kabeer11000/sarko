@@ -273,7 +273,6 @@ pub fn native(p: *mut Root, op_: i32, a: &[Arg]) -> Ret {
         310 => match arg(0).str() {
             "canvas" => Ret::Str(boot_js!("web/canvas.js").into()),
             "idb" => Ret::Str(boot_js!("web/idb.js").into()),
-            "intl" => Ret::Str(boot_js!("web/intl.js").into()),
             _ => Ret::Null,
         },
         320..=329 => canvas::native(p, op_, a),

@@ -1,7 +1,7 @@
 //! DOM bindings suite (bench `--only dom`): microbenchmarks of DOM calls from JS
 //! (tests/bench/js/dom.html), median ms of 3 runs per case, lower is better. Run once with
 //! `SARKO_BINDINGS` unset and once with `SARKO_BINDINGS=gen` to compare the bindings
-//! (tasks/bindings.md); `SARKO_JS=quickjs` for QuickJS.
+//! (tasks/bindings.md).
 
 use super::*;
 

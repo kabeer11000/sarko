@@ -264,7 +264,7 @@ pub(super) enum Target {
     /// Not a violation: unmapped or our own exe image.
     Skip,
     /// Looks like an integer that happens to hit memory (unused here: glibc has no heap walk,
-    /// so heap hits are confirmed by the e2e differential check instead).
+    /// so heap hits need a differential check: rebuild the page in a child and compare).
     #[allow(dead_code)]
     Noise,
     /// (kind: "heap", "mapped", "dll" or "other"; label naming the target).

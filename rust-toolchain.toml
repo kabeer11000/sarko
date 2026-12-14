@@ -1,8 +1,6 @@
 # No host triple, so Linux builds get the Linux host. On Windows rustup's default host is MSVC,
-# which Windows builds need: SpiderMonkey (the default JS engine, prebuilt mozjs) is an MSVC
-# library. Links without ASLR via .cargo/config.toml (Linux: build.rs). QuickJS-only GNU builds:
-# cargo +1.99.1-x86_64-pc-windows-gnu ... --no-default-features --features media-wip
-# (tasks/js-engine.md).
+# which Windows builds need: SpiderMonkey (the JS engine, prebuilt mozjs) is an MSVC library.
+# Links without ASLR via .cargo/config.toml (Linux: build.rs).
 [toolchain]
 channel = "1.99.1"
 profile = "minimal"

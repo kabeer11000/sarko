@@ -245,17 +245,3 @@ globalThis.SharedWorker = globalThis.SharedWorker || class SharedWorker extends 
   constructor(url) { super(); const w = new Worker(url); this.port = { postMessage: (d) => w.postMessage(d), start() {}, close() {}, addEventListener: (t, f) => w.addEventListener(t, f), removeEventListener: (t, f) => w.removeEventListener(t, f), set onmessage(f) { w.onmessage = f; }, get onmessage() { return w.onmessage; } }; }
 };
 
-// ---------------------------------------------------------------------------- Intl
-// QuickJS has no Intl; web/intl.js is a compact en-first implementation, evaluated on first
-// use (so pages that never touch Intl pay nothing). toLocaleString & co. load it too.
-if (!globalThis.Intl) {
-  let intlMod = null;
-  const intl = () => intlMod || (intlMod = new Function('N', 'OP', N(OP.module, 'intl'))(N, OP));
-  Object.defineProperty(globalThis, 'Intl', { get: () => intl().Intl, set(v) { Object.defineProperty(globalThis, 'Intl', { value: v, writable: true, configurable: true }); }, configurable: true });
-  const patch = (proto, name) => { Object.defineProperty(proto, name, { value: function (...a) { return intl().methods[name].apply(this, a); }, writable: true, configurable: true }); };
-  patch(Number.prototype, 'toLocaleString');
-  patch(Date.prototype, 'toLocaleString');
-  patch(Date.prototype, 'toLocaleDateString');
-  patch(Date.prototype, 'toLocaleTimeString');
-  if (typeof BigInt === 'function') Object.defineProperty(BigInt.prototype, 'toLocaleString', { value: function (l, o) { return intl().methods.toLocaleString.call(Number(this), l, o); }, writable: true, configurable: true });
-}

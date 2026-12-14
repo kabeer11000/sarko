@@ -70,7 +70,7 @@ pub struct Root {
     pub scroll: f64,
     /// Fingerprint of the statics arena this document's pointers into slot 0 assume.
     pub statics_fp: usize,
-    /// JavaScript state (QuickJS context and its heap live in this arena too).
+    /// JavaScript state (the JS context and its heap live in this arena too).
     pub js: crate::jsdom::JsState,
     /// iframes (src/frames): this document's place in the tab's frame tree.
     pub frame: crate::frames::Link,
@@ -188,7 +188,7 @@ p { color: #5b6475; line-height: 1.5 }
 kbd { background: #e9ebf1; border-radius: 4px; padding: 1px 6px; font-family: monospace }
 </style></head><body><div class="wrap">
 <h1>sarko on Blitz</h1>
-<p>Every tab is one memory arena: Stylo styles, Taffy and Parley lay out, Vello paints, QuickJS
+<p>Every tab is one memory arena: Stylo styles, Taffy and Parley lay out, Vello paints, SpiderMonkey
 runs scripts. Press <kbd>Ctrl+H</kbd> (or the moon button) to hibernate a tab to disk and revive
 it, or close the window and start again: tabs come back from their snapshots.</p>
 <div class="sites">
