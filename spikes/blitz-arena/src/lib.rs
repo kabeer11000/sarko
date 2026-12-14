@@ -29,8 +29,10 @@ pub fn tests_dir() -> std::path::PathBuf {
 #[allow(dead_code)]
 pub mod arena;
 pub mod anim;
+pub mod bindings;
 pub mod chrome;
 pub mod common;
+pub mod dnd;
 pub mod embed;
 pub mod engine;
 pub mod forms;
@@ -47,9 +49,10 @@ pub mod jsdom;
 pub mod jsrevive;
 pub mod webstd;
 pub mod loading;
-#[cfg(feature = "media-wip")]
+// Media Foundation backend: Windows only until a Linux decoder exists (platform-ports.md 1.8).
+#[cfg(all(feature = "media-wip", windows))]
 pub mod media;
-#[cfg(not(feature = "media-wip"))]
+#[cfg(not(all(feature = "media-wip", windows)))]
 #[path = "media/stub.rs"]
 pub mod media;
 #[path = "../../../src/net.rs"]

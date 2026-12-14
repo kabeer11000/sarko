@@ -10,6 +10,8 @@ scratch=".verify/check"
 rm -rf "$scratch" && mkdir -p "$scratch"
 export SARKO_DATA="$(cygpath -w "$PWD/$scratch" 2>/dev/null || echo "$PWD/$scratch")"
 
+node tools/webidl-gen/gen.mjs --check >/dev/null || fail "webidl-gen output stale (node tools/webidl-gen/gen.mjs)"
+ok "webidl-gen output up to date"
 cargo test -p sarko 2>&1 | tail -3 | grep -q "test result: ok" || fail "cargo test -p sarko"
 ok "cargo test -p sarko"
 

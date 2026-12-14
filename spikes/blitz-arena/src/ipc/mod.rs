@@ -10,9 +10,15 @@
 //! Everything a content process sends is untrusted: decoding never panics, sizes are capped,
 //! and a malformed message ends that process (the broker survives).
 
+// ponytail: process per tab is Win32 only until the Linux port's Phase 2 (pipes, memfd
+// section, seccomp; tasks/platform-ports.md 1.11).
+#[cfg(windows)]
 pub mod broker;
+#[cfg(windows)]
 pub mod content;
+#[cfg(windows)]
 pub mod tabs;
+#[cfg(windows)]
 pub mod win;
 
 use crate::net::Response;

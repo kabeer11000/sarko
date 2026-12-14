@@ -9,3 +9,9 @@ rustflags = ["-C", "link-arg=-Wl,--disable-dynamicbase", "-C", "link-arg=-Wl,--d
 # /MAP: the linker map locates SpiderMonkey's process statics (spikes/blitz-arena/src/js_sm/statics.rs).
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "link-arg=/DYNAMICBASE:NO", "-C", "link-arg=/HIGHENTROPYVA:NO", "-C", "link-arg=/STACK:33554432", "-C", "link-arg=/MAP"]
+
+# Linux (tasks/linux-port.md): no lld until its output is verified (CLAUDE.md; rustc 1.90+ links
+# with rust-lld by default here). The non-PIE link (-no-pie) is in build.rs: as a rustflag it
+# would also apply to proc macros, which cargo builds with these flags when not cross-compiling.
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["-C", "linker-features=-lld"]

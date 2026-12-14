@@ -987,6 +987,7 @@ impl App {
                 }
             }
         }
+        crate::dnd::paint_overlay(self); // the drag image (src/dnd)
         let load = &mut self.tabs[i].load;
         if let Some(t) = resolved {
             load.resolved(t);

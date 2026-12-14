@@ -11,7 +11,7 @@
 //! Each context carries an opaque host pointer (e.g. the page that owns it), handed back to
 //! the dispatcher.
 
-use std::ffi::c_void;
+use std::ffi::{c_void, CStr};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -54,6 +54,12 @@ pub trait JsBackend: Sync {
     /// Detach a realm from its host (the frame's document is gone) and release it. Functions
     /// of the realm may still be referenced; their native calls throw from then on.
     fn free_realm(&self, ctx: *mut Context);
+    /// Define global object `name` holding one native function per registered binding
+    /// (`set_bindings`), each calling `bind_call` with its table index. False on failure or
+    /// if the engine has no bindings (QuickJS: SpiderMonkey only, owner decision 2026-12-14).
+    fn define_bindings(&self, _ctx: *mut Context, _name: &CStr) -> bool {
+        false
+    }
 }
 
 pub enum Arg {
@@ -119,6 +125,19 @@ pub struct ModuleHost {
 }
 
 static MODULES: OnceLock<ModuleHost> = OnceLock::new();
+
+/// A generated binding (spikes/blitz-arena/src/bindings, tasks/bindings.md): the native of one
+/// WebIDL member, called with its already-converted JS arguments (`this` id first).
+pub struct Binding {
+    pub name: &'static CStr,
+    pub nargs: u32,
+    pub f: BindFn,
+}
+pub type BindFn = fn(*mut c_void, &[Arg]) -> Ret;
+
+/// Process-wide, like the host: the engines' binding functions hold only a table index, so a
+/// revived heap calls through this table in whatever process maps it.
+static BINDINGS: OnceLock<&'static [Binding]> = OnceLock::new();
 static BACKEND: OnceLock<&'static dyn JsBackend> = OnceLock::new();
 
 /// Choose the process's JS engine. Call before the first context; later calls are ignored
@@ -146,6 +165,32 @@ pub fn set_host(native: NativeFn, log: LogFn) {
 /// Run the host's native op `op` (panics become a thrown error: a panic must not unwind
 /// through engine frames).
 pub fn dispatch(host: *mut c_void, op: i32, args: &[Arg]) -> Ret {
+    match HOST.get() {
+        Some((native, _)) => guarded(host, || native(host, op, args), || format!("internal error in native op {op}")),
+        None => Ret::Throw("no JS host registered".into()),
+    }
+}
+
+/// Register the generated bindings (once per process, before any context or revive).
+pub fn set_bindings(table: &'static [Binding]) {
+    let _ = BINDINGS.set(table);
+}
+
+/// The registered bindings (empty without `set_bindings`).
+pub fn bindings() -> &'static [Binding] {
+    BINDINGS.get().copied().unwrap_or(&[])
+}
+
+/// Run binding `i` (as `dispatch`).
+pub fn bind_call(host: *mut c_void, i: usize, args: &[Arg]) -> Ret {
+    match bindings().get(i) {
+        Some(b) => guarded(host, || (b.f)(host, args), || format!("internal error in {}", b.name.to_string_lossy())),
+        None => Ret::Throw(format!("unknown binding {i}")),
+    }
+}
+
+/// A native call for `host`: nothing for a removed realm, a panic becomes a thrown error.
+fn guarded(host: *mut c_void, f: impl FnOnce() -> Ret, what: impl FnOnce() -> String) -> Ret {
     if host.is_null() {
         // A function of a removed iframe's realm (free_realm): its document is gone. Browsers
         // do not throw there (a detached browsing context's setTimeout etc. do nothing), and
@@ -153,11 +198,12 @@ pub fn dispatch(host: *mut c_void, op: i32, args: &[Arg]) -> Ret {
         // iframe), so the call quietly does nothing.
         return Ret::Undef;
     }
-    match HOST.get() {
-        Some((native, _)) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| native(host, op, args)))
-            .unwrap_or_else(|_| Ret::Throw(format!("internal error in native op {op}"))),
-        None => Ret::Throw("no JS host registered".into()),
-    }
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| Ret::Throw(what()))
+}
+
+/// See `JsBackend::define_bindings`.
+pub fn define_bindings(ctx: *mut Context, name: &CStr) -> bool {
+    backend().define_bindings(ctx, name)
 }
 
 /// Report console output or an error (level 2) to the host.

@@ -208,11 +208,29 @@ unsafe extern "C" fn native(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bo
     unsafe {
         let args = CallArgs::from_vp(vp, argc);
         let op = if argc > 0 && args.get(0).get().is_number() { args.get(0).get().to_number() as i32 } else { 0 };
-        let mut list = Vec::with_capacity(argc.saturating_sub(1) as usize);
-        for i in 1..argc.min(MAX_ARGS + 1) {
+        call_host(cx, &args, argc, 1, |host, a| js::dispatch(host, op, a))
+    }
+}
+
+/// A generated binding (js::bind_call): its table index is in the function's reserved slot 0.
+unsafe extern "C" fn bind_native(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bool {
+    unsafe {
+        let args = CallArgs::from_vp(vp, argc);
+        let i = (*mozjs::jsapi::js::GetFunctionNativeReserved(args.callee(), 0)).to_int32() as usize;
+        call_host(cx, &args, argc, 0, |host, a| js::bind_call(host, i, a))
+    }
+}
+
+/// Shared by `__n` and the bindings: arguments from index `first` on (at most MAX_ARGS),
+/// `f(host, args)`, result into rval. False with an exception pending if it threw.
+unsafe fn call_host(cx: *mut JSContext, args: &CallArgs, argc: u32, first: u32, f: impl FnOnce(*mut c_void, &[Arg]) -> Ret) -> bool {
+    unsafe {
+        let mut list: [Arg; MAX_ARGS as usize] = std::array::from_fn(|_| Arg::None);
+        let n = argc.min(first + MAX_ARGS).saturating_sub(first);
+        for (k, i) in (first..first + n).enumerate() {
             let v = args.get(i);
             let val = v.get();
-            list.push(if val.is_undefined() || val.is_null() {
+            list[k] = if val.is_undefined() || val.is_null() {
                 Arg::None
             } else if val.is_boolean() {
                 Arg::Num(val.to_boolean() as i32 as f64)
@@ -224,12 +242,12 @@ unsafe extern "C" fn native(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bo
                     return false; // ToString threw
                 }
                 Arg::Str(string_of(cx, s))
-            });
+            };
         }
         // The realm the native runs in, not the entry's context (iframes call each other).
         let rc = mozjs::jsapi::JS::GetRealmPrivate(mozjs::jsapi::JS::GetCurrentRealmOrNull(cx)) as *const SmCtx;
         let host = if rc.is_null() { current().host } else { (*rc).host };
-        let ret = js::dispatch(host, op, &list);
+        let ret = f(host, &list[..n as usize]);
         let rval = args.rval();
         match ret {
             Ret::Undef => rval.set(UndefinedValue()),
@@ -526,6 +544,30 @@ impl JsBackend for SpiderMonkey {
         let slot = unsafe { (*(parent as *const SmCtx)).slot };
         self.new_context(slot, host)
     }
+    fn define_bindings(&self, ctx: *mut Context, name: &std::ffi::CStr) -> bool {
+        with_cx(ctx, |cx, c| unsafe {
+            rooted!(in(cx) let global = c.global.get());
+            rooted!(in(cx) let obj = mozjs::jsapi::JS_NewPlainObject(cx));
+            if obj.get().is_null() {
+                return false;
+            }
+            for (i, b) in js::bindings().iter().enumerate() {
+                // The function holds its index (reserved slot) and bind_native's address in
+                // the exe image: nothing that a revive in another process could invalidate.
+                let f = mozjs::jsapi::js::NewFunctionWithReserved(cx, Some(bind_native), b.nargs, 0, b.name.as_ptr());
+                if f.is_null() {
+                    return false;
+                }
+                rooted!(in(cx) let fv = ObjectValue(mozjs::jsapi::JS_GetFunctionObject(f)));
+                mozjs::jsapi::js::SetFunctionNativeReserved(fv.get().to_object(), 0, &mozjs::jsval::Int32Value(i as i32));
+                if !mozjs::jsapi::JS_SetProperty(cx, obj.handle().into(), b.name.as_ptr(), fv.handle().into()) {
+                    return false;
+                }
+            }
+            rooted!(in(cx) let ov = ObjectValue(obj.get()));
+            mozjs::jsapi::JS_SetProperty(cx, global.handle().into(), name.as_ptr(), ov.handle().into())
+        })
+    }
     fn free_realm(&self, ctx: *mut Context) {
         let c = ctx as *mut SmCtx;
         // Safety: `ctx` is an SmCtx made by `new_context`; its slot's world exists.
@@ -641,7 +683,7 @@ fn finish_import(ctx: *mut Context, id: i32, base: &str, spec: &str) {
     })
 }
 
-pub use world::jit_code_bytes;
+pub use world::{jit_code_bytes, world_audit_hits};
 
 /// Bytes of SpiderMonkey process state swapped per tab world (diagnostics).
 pub fn world_bytes() -> usize {

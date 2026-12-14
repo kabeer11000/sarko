@@ -82,6 +82,33 @@ pub struct SvgImageData {
     pub intrinsic_dimensions: SvgIntrinsicDimensions,
 }
 
+/// sarko patch: usvg computes Group/Path bounding boxes lazily (`OnceLock<Box<..>>`) on first
+/// use, which is the paint, and painting runs outside every arena: the boxes landed on the
+/// system heap while the tree lives in the tab arena, and a tab revived in another process
+/// crashed on the dangling pointers (mdn, background SVG). Force every one of them here, at parse
+/// time, where the allocation goes to the document's arena.
+fn sarko_force_bounding_boxes(tree: &usvg::Tree) {
+    fn group(g: &usvg::Group) {
+        let _ = (g.bounding_box(), g.abs_bounding_box(), g.stroke_bounding_box(), g.abs_stroke_bounding_box());
+        let _ = (g.layer_bounding_box(), g.abs_layer_bounding_box());
+        for n in g.children() {
+            match n {
+                usvg::Node::Group(c) => group(c),
+                usvg::Node::Path(p) => {
+                    let _ = (p.bounding_box(), p.abs_bounding_box(), p.stroke_bounding_box(), p.abs_stroke_bounding_box());
+                }
+                usvg::Node::Image(_) | usvg::Node::Text(_) => {}
+            }
+            // Clip paths, masks, filter images, patterns, nested SVG images, flattened text.
+            n.subroots(group);
+        }
+    }
+    group(tree.root());
+    tree.clip_paths().iter().for_each(|c| group(c.root()));
+    tree.masks().iter().for_each(|m| group(m.root()));
+    tree.patterns().iter().for_each(|p| group(p.root()));
+}
+
 impl SvgImageData {
     /// Parse an SVG image from raw data, capturing both the rendered
     /// [`usvg::Tree`] and the declared root dimensions from a single XML
@@ -111,6 +138,7 @@ impl SvgImageData {
         let doc = roxmltree::Document::parse_with_options(text, xml_options)
             .map_err(usvg::Error::ParsingFailed)?;
         let tree = usvg::Tree::from_xmltree(&doc, options, resolvers)?;
+        sarko_force_bounding_boxes(&tree);
         Ok(Self {
             tree: Arc::new(tree),
             intrinsic_dimensions: SvgIntrinsicDimensions::from_xmltree(&doc),

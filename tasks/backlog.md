@@ -49,7 +49,7 @@ Measured with the bench + corpus, not by feel:
 - [wip] P0 Content-process JS backend on the chosen JIT engine behind the native-op interface
   (prelude.js stays engine-neutral): SpiderMonkey backend behind `JsBackend`, feature
   `spidermonkey` -- js-engine.md
-- [todo] P1 WebIDL-generated bindings instead of the op switch
+- [wip] P1 WebIDL-generated bindings instead of the op switch -- bindings.md (pilot behind SARKO_BINDINGS=gen)
 - [wip] P0 ES modules, custom elements, shadow DOM -- web-components.md
 - [wip] P0 Intl (NumberFormat/DateTimeFormat/PluralRules/Collator/...): stopgap for QuickJS (web-apis
   stream); SpiderMonkey brings ICU Intl natively. Seen on oee.procheck.io (React Intl).
@@ -71,7 +71,7 @@ Measured with the bench + corpus, not by feel:
 
 ## Interaction
 - [wip] P0 Hover/active/focus, text input, selection, cursor, keyboard nav -- interaction.md
-- [todo] P1 IME (Chinese/Japanese input), spellcheck, context menu, drag and drop, zoom
+- [todo] P1 IME (Chinese/Japanese input), spellcheck, context menu, drag and drop (in-page + OS drops done: tasks/dnd.md), zoom
   (Ctrl +/-), find in page UI, smooth scrolling + scrollbars, touchpad gestures
 - [todo] P1 Accessibility tree (UIA on Windows) from Blitz's accesskit integration
 
@@ -82,6 +82,8 @@ Measured with the bench + corpus, not by feel:
 - [todo] P1 WebGL/WebGPU (context lost/restored on hibernate), OffscreenCanvas
 - [wip] P0 Forms + navigation: form POST, FormData, file input, redirects, history,
   window.open, HTTP auth -- forms.md
+- [wip] P1 WHATWG Streams (Readable/Writable/TransformStream, byte streams, pipeTo) and fetch
+  body streams -- streams.md
 - [todo] P1 Clipboard API, Notifications, Geolocation, Permissions (embedder decides)
 - [todo] P2 Service workers / Cache API, WebRTC, Web Audio API, Gamepad, WebUSB (likely never)
 

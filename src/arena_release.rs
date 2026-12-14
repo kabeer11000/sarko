@@ -50,7 +50,7 @@ pub(super) fn wait_released(slot: usize, closed: bool) {
 struct Release(usize, Backing);
 
 // Safety: the backing's handles and addresses are owned by this job alone (the arena gave
-// them up), and Win32 handles may be closed from any thread.
+// them up), and OS handles may be closed from any thread.
 unsafe impl Send for Release {}
 
 impl Drop for Release {
@@ -62,36 +62,23 @@ impl Drop for Release {
     }
 }
 
-/// The mapping object (and file, unless kept) of a revived arena, closed on drop.
-pub(super) struct Opened(Handle, Option<File>);
-
-impl Drop for Opened {
-    fn drop(&mut self) {
-        // Safety: the mapping handle is owned by this value; its views are unmapped.
-        unsafe { CloseHandle(self.0) };
-    } // the file closes here
-}
+/// The mapping object (and file, unless kept) of a revived arena, closed on drop in this
+/// order.
+#[allow(dead_code)] // held for its drop
+pub(super) struct Opened(os::Mapping, Option<File>);
 
 /// Free a backing's address space; returns what is still open.
 pub(super) fn unmap_backing(slot: usize, backing: Backing) -> Option<Opened> {
-    let base = slot_base(slot) as *mut c_void;
+    let base = slot_base(slot);
     // Safety: nothing outside the arena may point into it (module rules).
     unsafe {
         match backing {
             Backing::Gone => None,
             Backing::Fresh => {
-                VirtualFree(base, 0, MEM_RELEASE);
+                os::release(base, SLOT_SIZE);
                 None
             }
-            Backing::View { file, mapping, views, allocs, .. } => {
-                for v in views {
-                    UnmapViewOfFile(v as *const c_void);
-                }
-                for a in allocs {
-                    VirtualFree(a as *mut c_void, 0, MEM_RELEASE);
-                }
-                Some(Opened(mapping, file))
-            }
+            Backing::View { file, view, .. } => Some(Opened(os::unmap(base, view), file)),
         }
     }
 }

@@ -1,8 +1,10 @@
-//! sarko benchmark suite: hibernation, memory, load/render, JS speed, idle CPU, first load.
+//! sarko benchmark suite: hibernation, memory, load/render, JS speed, DOM bindings, idle CPU,
+//! first load.
 //!
 //!   cargo build -p blitz-arena --release --bin bench
-//!   target/release/bench [--quick] [--edge|--no-edge] [--no-net] [--only hib,mem,load,js,first,render]
+//!   target/release/bench [--quick] [--edge|--no-edge] [--no-net] [--only hib,mem,load,js,dom,first,render]
 //!                        [--sites example,wikipedia] (real sites by name from sites.txt)
+//!                        [--no-c] (hibernation suite on E: only, no C: temp folder)
 //!   target/release/bench --compare <old.json> [<new.json>]   (default new: latest report)
 //!
 //! Writes .verify/bench/<UTC timestamp>/report.{md,json}. Methodology: tasks/bench.md.
@@ -16,6 +18,8 @@ mod render;
 mod memory;
 #[path = "bench_parts/load.rs"]
 mod load;
+#[path = "bench_parts/dom.rs"]
+mod dom;
 use load::suite_load;
 use memory::{child_mem, suite_memory};
 
@@ -364,6 +368,8 @@ fn spawn_child(args: &[String]) -> (Value, f64) {
         None => {
             let err = String::from_utf8_lossy(&out.stderr);
             let tail: Vec<&str> = err.lines().filter(|l| !l.starts_with("[js")).collect();
+            // The report keeps a short tail; the whole stderr (crash address, frames) goes here.
+            eprintln!("bench: child failed, stderr:\n{}", tail.join("\n"));
             let tail = tail[tail.len().saturating_sub(6)..].join(" | ");
             (json!({ "error": format!("child exit {:?}: {tail}", out.status.code()) }), wall)
         }
@@ -416,13 +422,16 @@ struct Cfg {
     hib_sites: usize,
     profile: PathBuf,
     sites: Vec<(String, String)>,
+    /// `--no-c`: hibernation suite on E: only (agents must not write to C:).
+    no_c: bool,
 }
 
 /// Suite 1: snapshot size, hibernate / revive time, first paint after revive, pixel equality,
 /// in this process and in a fresh child process, on E: and C:.
 fn suite_hibernation(app: &mut App, cfg: &Cfg) -> Value {
     let iters = if cfg.quick { 3 } else { 5 };
-    let disks = [("E", cfg.profile.join("snaps")), ("C", std::env::temp_dir().join("sarko-bench"))];
+    let mut disks = vec![("E", cfg.profile.join("snaps")), ("C", std::env::temp_dir().join("sarko-bench"))];
+    disks.truncate(if cfg.no_c { 1 } else { 2 });
     let disk_info: Vec<Value> = disks.iter().map(|(n, p)| json!({ "name": n, "path": p.display().to_string(), "fs": fs_name(p) })).collect();
     let mut pages: Vec<(String, String)> = FIXTURES.iter().map(|f| (f.trim_end_matches(".html").to_string(), fixture(f))).collect();
     pages.extend(cfg.sites.iter().take(cfg.hib_sites).cloned());
@@ -504,7 +513,9 @@ fn suite_hibernation(app: &mut App, cfg: &Cfg) -> Value {
             }
         }
     }
-    let _ = std::fs::remove_dir_all(&disks[1].1);
+    if let Some((_, c)) = disks.get(1) {
+        let _ = std::fs::remove_dir_all(c);
+    }
     app.dir = cfg.profile.clone();
     json!({ "iterations": iters, "disks": disk_info, "pages": rows })
 }
@@ -512,12 +523,22 @@ fn suite_hibernation(app: &mut App, cfg: &Cfg) -> Value {
 /// Suite 4: Octane subset (richards, deltablue, raytrace, navier-stokes) in a sarko tab.
 fn suite_js(app: &mut App) -> Value {
     eprintln!("bench: js (octane subset)");
+    let (res, errors, wall) = run_json_page(app, &fixture("js/jsbench.html"), Duration::from_secs(240));
+    if res.is_null() {
+        return json!({ "error": "no result (timeout or script failure)", "js_errors": errors, "wall_ms": r2(wall) });
+    }
+    json!({ "engine": blitz_arena::js::engine_name(), "total": res["total"], "results": res["results"], "errors": res["errors"], "js_errors": errors, "wall_ms": r2(wall) })
+}
+
+/// Load `url` in a fresh tab and wait (up to `cap`) for the JSON object the page writes into
+/// #out. Returns (that JSON or null, console errors, wall ms); closes the tab.
+fn run_json_page(app: &mut App, url: &str, cap: Duration) -> (Value, u32, f64) {
     let t0 = Instant::now();
-    app.new_tab(&fixture("js/jsbench.html"));
+    app.new_tab(url);
     app.active = 0;
     let mut last_poll = Instant::now();
     let mut res = Value::Null;
-    while t0.elapsed() < Duration::from_secs(240) {
+    while t0.elapsed() < cap {
         app.pump_network();
         app.tick_js();
         if last_poll.elapsed() > Duration::from_millis(100) {
@@ -535,10 +556,7 @@ fn suite_js(app: &mut App) -> Value {
     }
     let errors = app.tabs[0].root().map_or(0, |r| r.js.errors);
     close_all(app);
-    if res.is_null() {
-        return json!({ "error": "no result (timeout or script failure)", "js_errors": errors, "wall_ms": r2(ms(t0)) });
-    }
-    json!({ "engine": blitz_arena::js::engine_name(), "total": res["total"], "results": res["results"], "errors": res["errors"], "js_errors": errors, "wall_ms": r2(ms(t0)) })
+    (res, errors, ms(t0))
 }
 
 // ------------------------------------------------------------------------------ report
@@ -643,6 +661,9 @@ fn markdown(r: &Value) -> String {
             }
             let _ = writeln!(s, "| **geomean** | **{}** |\n\nself-check errors: {}, console errors: {}, wall {} ms\n", f(&j["total"]), j["errors"], f(&j["js_errors"]), f(&j["wall_ms"]));
         }
+    }
+    if r["dom"].is_object() {
+        dom::markdown(&mut s, &r["dom"]);
     }
     if r["first"].is_object() {
         firstload::markdown(&mut s, &r["first"]);
@@ -749,7 +770,7 @@ fn main() {
     let stamp = utc_stamp();
     let out_dir = bench_dir().join(&stamp);
     std::fs::create_dir_all(&out_dir).unwrap();
-    let cfg = Cfg { quick, hib_sites, profile: bench_dir().join("data"), sites };
+    let cfg = Cfg { quick, hib_sites, profile: bench_dir().join("data"), sites, no_c: args.iter().any(|a| a == "--no-c") };
     let (mut app, statics) = boot(&cfg.profile);
 
     let mut report = json!({ "meta": {
@@ -769,6 +790,9 @@ fn main() {
     }
     if want("js") {
         report["js"] = suite_js(&mut app);
+    }
+    if want("dom") {
+        report["dom"] = dom::suite(&mut app);
     }
     // Opt-in (not part of the default run): `--only render`.
     if only.iter().any(|o| o == "render") {

@@ -10,10 +10,12 @@
 //! per thread outside arenas if image-heavy pages show it in profiles.
 
 use crate::arena;
+#[cfg(windows)]
 use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_WICPixelFormat32bppRGBA, IWICImagingFactory, IWICPalette, WICBitmapDitherTypeNone,
     WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand,
 };
+#[cfg(windows)]
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
 
 /// Register the decoder with blitz-dom (once, at start-up, outside arenas).
@@ -39,7 +41,14 @@ pub fn decode(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     Some((w, h, copy))
 }
 
+// ponytail: no AVIF/HEIF/JXL decoder outside Windows yet (platform-ports.md 1.9: jxl-oxide, dav1d).
+#[cfg(not(windows))]
+fn wic(_bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    None
+}
+
 /// A WIC call's result; failures are logged under SARKO_LOG_IMAGES=1.
+#[cfg(windows)]
 fn step<T>(r: windows::core::Result<T>, what: &str) -> Option<T> {
     r.map_err(|e| {
         if std::env::var_os("SARKO_LOG_IMAGES").is_some() {
@@ -49,6 +58,7 @@ fn step<T>(r: windows::core::Result<T>, what: &str) -> Option<T> {
     .ok()
 }
 
+#[cfg(windows)]
 fn wic(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     // Safety: plain COM calls on this thread; every interface is released before returning and
     // `bytes` outlives the stream that reads it.

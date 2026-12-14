@@ -159,11 +159,53 @@ unreadable runs (example.com hibernate with SpiderMonkey went from 16.6 to 10.6 
   size+mtime would also do.
 - **Testing functions** (`inIon` etc.) are on globals only with `SARKO_SM_TESTING=1` (selftest).
 - **Not evaluated**: wasm (process-wide code tables), workers on SpiderMonkey beyond the shared
-  runtime (contexts are extra globals in the tab's runtime), Intl-heavy pages after revive,
+  runtime (contexts are extra globals in the tab's runtime),
   GNU target (the prebuilt mozjs is MSVC-only; the GNU build stays QuickJS-only).
 - **ICU4X patch**: vendor/icu_capi and vendor/mozjs_icu_collator relax `~2.1.1` pins. They
   compile against ICU4X 2.4 with deprecation warnings only. Drop the patch when mozjs moves
   to ICU4X >= 2.4.
+
+## mdn cross-process revive crash (Q1, sm-revive, 2026-12-14)
+- Symptom: `bench --quick --only hib --sites mdn`, child column: access violation in the child,
+  stack printed as `fmt::v11::detail::...` / `mozilla::TimeStamp::Shutdown`, so it was filed as
+  SpiderMonkey/ICU state. Those names are nearest exports (release exe, no PDB) and wrong.
+- Diagnosis: the crash reporter (js_sm/world.rs) now also prints raw frame addresses
+  (`CRASH frames ...`); resolve them against the exe's linker map (symbol with the greatest
+  address <= frame). Faulting IP: `usvg::tree::Group::layer_bounding_box+0x1a`, reading
+  0xfe443e0 (parent's system heap), from the first paint: background image -> anyrender_svg
+  `render_group` -> usvg. Not a JS engine bug: usvg fills bounding-box caches lazily on first
+  paint, and paint runs outside arenas (details and fix: blitz-statics.md, 2026-12-14 section).
+- A second, real world bug, found by the new Intl check in `--jsrevive` (crashed the child in
+  about half the runs, also latent on mdn): ICU's `UnifiedCache` keys hash
+  `typeid(T).name()`. MSVC's `type_info::name()` caches the undecorated name in the `spare`
+  word of the RTTI type descriptor (`??_R0?AV...@8`, in .data, owned by libmozjs_sys), and
+  allocates it with vcruntime's own malloc (not through our IAT hooks): system heap. The
+  descriptor was part of the swapped world, so a tab's world carried the parent's heap pointer
+  into the child (crash: strlen in `LocaleCacheKey<SharedCalendar>::hashCode`, from
+  `toLocaleDateString` -> DateTimePatternGenerator -> Calendar). Fix (statics.rs): `??_R0`
+  symbols are not world state; they stay process-wide and every process fills its own cache.
+  Five such descriptors were cached (RelativeDateTimeCacheData, SharedNumberFormat,
+  SharedCalendar, SharedDateFormatSymbols, SharedPluralRules).
+- World audit (statics.rs `Layout::audit`, run at `freeze` when `SARKO_SM_AUDIT=1`): every word
+  of the saved world that points into this process's private memory outside arenas is printed
+  with its static's address (resolve against the map) and counted; `--jsrevive` sets the
+  variable and fails on any hit. Before the fix it found exactly the five descriptors above.
+- ICU4C otherwise lives entirely in libmozjs_sys (statics in the world, data `icudt78_dat` in
+  the image, allocations through the hooked malloc); ICU4X (Rust icu_* crates) uses baked data.
+  `--jsrevive` now checks Intl after a cross-process revive: DateTimeFormat / NumberFormat /
+  Collator created before hibernation and fresh ones, toLocaleString, toLocaleDateString,
+  localeCompare, time zones, RelativeTimeFormat, PluralRules, ListFormat; the child's output
+  must equal the parent's.
+- Bench: `bench` prints the whole stderr of a failed child (the report keeps the short tail).
+  `--no-c` runs the hibernation suite on E: only.
+- Results (2026-12-15, VM release build, local Windows run, other agents' benches running):
+  `bench --quick --only hib --sites mdn --no-c` child revive 10/10 (0-8 px differing, max
+  channel diff 1); `--jsrevive` 10/10 PASS, world audit 0 hits, Intl identical; before the RTTI
+  fix the Intl check crashed the child in 2 of 3 runs. All quick sites (`--sites example,hn,
+  wikipedia,lobsters,mdn,rustlang,python,gnu,w3c,github,docsrs,ddg --no-c`): every child
+  revives and paints; python and github differ in the parent too (live content), gnu did not
+  load. `--jstest` 44 PASS, 0 FAIL (same as master); `--selftest` tabs 0 and 2 pixel-identical
+  cross-process, HN differs by design. QuickJS gates not run (QuickJS is being dropped).
 
 ## How to reproduce (VM)
 ```

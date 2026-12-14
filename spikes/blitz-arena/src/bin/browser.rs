@@ -17,6 +17,8 @@ use minifb::{CursorStyle, Key, KeyRepeat, MouseButton, MouseMode, Window, Window
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+// Process per tab: Win32 only until the Linux port's Phase 2 (tasks/linux-port.md).
+#[cfg(windows)]
 #[path = "browser_parts/proc_mode.rs"]
 mod proc_mode;
 
@@ -70,6 +72,9 @@ fn selftest_run(app: &mut App, child: bool) {
         let filter = std::env::args().nth(i + 1).filter(|f| !f.starts_with("--"));
         let (pass, total) = blitz_arena::webstd::wpt::run(app, filter.as_deref());
         std::process::exit(if total > 0 && pass > 0 { 0 } else { 1 });
+    }
+    if std::env::args().any(|a| a == "--dnd") {
+        std::process::exit(if blitz_arena::dnd::selftest::run(app, child) { 0 } else { 1 });
     }
     if std::env::args().any(|a| a == "--chrome") {
         std::process::exit(if blitz_arena::chrome::selftest::run(app) { 0 } else { 1 });
@@ -460,6 +465,7 @@ fn main() {
 
     blitz_arena::anim::init_reduced_motion();
     let selftest = std::env::args().find(|a| a.starts_with("--selftest"));
+    #[cfg(windows)]
     if selftest.as_deref() == Some("--selftest") && std::env::args().any(|a| a == "--process") {
         let Some(exe) = proc_mode::content_exe() else {
             println!("process selftest: sarko_content.exe must be built beside this exe");
@@ -494,6 +500,7 @@ fn main() {
     }
     window.set_input_callback(Box::new(Sink(input.clone())));
     blitz_arena::input::set_clipboard_owner(hwnd);
+    blitz_arena::dnd::os::register(hwnd); // drops from other applications (src/dnd)
 
     let idle = Duration::from_secs(std::env::var("SARKO_IDLE_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(90));
     let (w0, h0) = window.get_size();
@@ -505,6 +512,7 @@ fn main() {
     // HTTP auth prompt in the address bar: (tab, challenge, typed "user:password").
     let mut auth: Option<(u64, net::Challenge, String)> = None;
     // Process per tab (SARKO_PROCESS=1): this process keeps the window, chrome and network.
+    #[cfg(windows)]
     if let Some(exe) = proc_mode::content_exe() {
         let tabs = proc_mode::new_tabs(exe, &app.dir.clone(), None, app.w, app.h);
         return proc_mode::run(window, app, input, tabs);

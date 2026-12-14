@@ -1,0 +1,78 @@
+<!doctype html>
+<html><head><title>bench: dom</title></head><body>
+<pre id="out">running</pre>
+<div id="root"></div>
+<script>
+// DOM microbenchmarks (bench --only dom, bench_parts/dom.rs): the cost of DOM calls from JS,
+// i.e. of the bindings (tasks/bindings.md). Each case runs 3 times; the median ms is
+// reported (lower is better). Cases chain through setTimeout so no script turn hits a watchdog.
+var root = document.getElementById('root');
+// Fixed tree: 100 sections x 20 items, each item with a text child (4101 nodes).
+for (var i = 0; i < 100; i++) {
+  var s = document.createElement('section');
+  s.setAttribute('data-i', String(i));
+  for (var j = 0; j < 20; j++) {
+    var it = document.createElement('div');
+    it.className = 'item c' + (j % 5);
+    it.setAttribute('data-k', 'v' + j);
+    it.appendChild(document.createTextNode('item ' + j));
+    s.appendChild(it);
+  }
+  root.appendChild(s);
+}
+var items = [];
+for (var s = root.firstChild; s; s = s.nextSibling) for (var c = s.firstChild; c; c = c.nextSibling) items.push(c);
+var sink = 0;
+
+function walk(n) { var k = 1; for (var c = n.firstChild; c; c = c.nextSibling) k += walk(c); return k; }
+function walkBack(n) { var k = 1; for (var c = n.lastChild; c; c = c.previousSibling) k += walkBack(c); return k; }
+
+var cases = {
+  // 50 full walks of the 4101-node tree: firstChild/nextSibling.
+  tree_walk: function () { for (var r = 0; r < 50; r++) sink += walk(root); },
+  tree_walk_back: function () { for (var r = 0; r < 50; r++) sink += walkBack(root); },
+  // 60 x 2000 leaves up to the root: parentNode.
+  parent_chain: function () { for (var r = 0; r < 60; r++) for (var i = 0; i < items.length; i++) for (var n = items[i]; n; n = n.parentNode) sink++; },
+  // childNodes length + indexed access over every section, 400 times.
+  child_nodes: function () { for (var r = 0; r < 400; r++) for (var s = root.firstChild; s; s = s.nextSibling) { var l = s.childNodes; for (var i = 0; i < l.length; i++) sink += l[i] ? 1 : 0; } },
+  // nodeType + nodeName over 2000 items, 60 times.
+  node_type_name: function () { for (var r = 0; r < 60; r++) for (var i = 0; i < items.length; i++) { var n = items[i]; sink += n.nodeType + n.nodeName.length; } },
+  // 300k getAttribute.
+  get_attribute: function () { for (var r = 0; r < 150; r++) for (var i = 0; i < items.length; i++) sink += items[i].getAttribute('data-k').length; },
+  // 300k hasAttribute.
+  has_attribute: function () { for (var r = 0; r < 150; r++) for (var i = 0; i < items.length; i++) sink += items[i].hasAttribute('data-k') ? 1 : 0; },
+  // 80k setAttribute.
+  set_attribute: function () { for (var r = 0; r < 40; r++) for (var i = 0; i < items.length; i++) items[i].setAttribute('data-x', 'r' + r); },
+  // textContent of every section, 400 times.
+  text_content: function () { for (var r = 0; r < 400; r++) for (var s = root.firstChild; s; s = s.nextSibling) sink += s.textContent.length; },
+  // 5000 createElement + appendChild, then removal.
+  create_append: function () {
+    var box = document.createElement('div');
+    root.appendChild(box);
+    for (var i = 0; i < 5000; i++) { var e = document.createElement('span'); e.appendChild(document.createTextNode('x')); box.appendChild(e); }
+    root.removeChild(box);
+  },
+  // 1000 querySelector by class + attribute.
+  query_selector: function () { for (var i = 0; i < 1000; i++) sink += document.querySelector('.c' + (i % 5) + '[data-k="v' + (i % 20) + '"]') ? 1 : 0; },
+  // 20k classList.toggle + contains.
+  class_list: function () { for (var r = 0; r < 10; r++) for (var i = 0; i < items.length; i++) { var cl = items[i].classList; cl.toggle('on'); sink += cl.contains('on') ? 1 : 0; } },
+};
+
+var names = Object.keys(cases), results = {}, errors = [], k = 0, rep = 0, times = [];
+function step() {
+  var name = names[k];
+  try {
+    var t0 = performance.now();
+    cases[name]();
+    times.push(performance.now() - t0);
+  } catch (e) { errors.push(name + ': ' + e); times = [NaN, NaN, NaN]; }
+  if (++rep === 3) {
+    times.sort(function (a, b) { return a - b; });
+    results[name] = Math.round(times[1] * 100) / 100;
+    times = []; rep = 0; k++;
+  }
+  if (k < names.length) setTimeout(step, 0);
+  else document.getElementById('out').textContent = JSON.stringify({ done: true, results: results, errors: errors, sink: sink });
+}
+setTimeout(step, 0);
+</script></body></html>
