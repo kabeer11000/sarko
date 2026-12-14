@@ -144,7 +144,10 @@
     else for (let id = idOf(target); id >= 0; id = N(OP.parent, id)) path.push(id);
     const keys = path.slice();
     const objs = path.map(wrap);
-    if (path.length && path[path.length - 1] === 0) { keys.push('window'); objs.push(window); }
+    // DOM "get the parent" of a Document is its Window, except for load events: an element's
+    // load (img, script, link, iframe) never reaches window listeners, not even capturing ones.
+    // https://dom.spec.whatwg.org/#ref-for-get-the-parent%E2%91%A0 (Document, last step)
+    if (path.length && path[path.length - 1] === 0 && ev.type !== 'load') { keys.push('window'); objs.push(window); }
     ev.__path = objs;
     try {
       for (let i = keys.length - 1; i > 0 && !ev.__stop; i--) invoke(keys[i], objs[i], ev, 1);

@@ -55,6 +55,17 @@ body { font-family: sans-serif; margin: 20px }
     box.remove(); tall.remove();
     check('scrollTo / scrollBy / scrollTop (element + viewport, abspos in scrolling area)', a === 30 && b === 40 && c === 5 && w1 === 120 && w2 === 150 && w3 === 0 && threw && sh >= 5000);
   })();
+  (function () {
+    // DOM "get the parent": an element's load event stops at the document (web-vitals adds a
+    // capturing window load listener that re-adds itself; element loads must not reach it).
+    let win = 0, docHit = 0, el = 0;
+    const onWin = () => win++, onDoc = () => docHit++;
+    addEventListener('load', onWin, true); document.addEventListener('load', onDoc, true);
+    const d = document.createElement('div'); document.body.append(d); d.addEventListener('load', () => el++);
+    d.dispatchEvent(new Event('load')); d.dispatchEvent(new Event('error'));
+    removeEventListener('load', onWin, true); document.removeEventListener('load', onDoc, true); d.remove();
+    check('element load events do not reach window (DOM get-the-parent)', win === 0 && docHit === 1 && el === 1);
+  })();
   check('<noscript> content is text while scripting', document.getElementById('nojs') === null && /nojs/.test(document.querySelector('noscript').textContent));
   // classList works on the attribute even when a page shadows className (Polymer: its
   // className observer calls classList.add; going through className recursed forever).
