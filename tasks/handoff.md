@@ -73,6 +73,12 @@ dom/ +472 passes, 7 regressions sent back to bindings2). run.sh pipefail bug fix
 runs silently skipped the build!). Worktree checkouts now write ~7800 WPT files: slow on HDD.
 How to measure WPT: --wpt <dir>/ --wpt-jobs 6 with SARKO_WPT_OUT=<json>, then
 python -I scripts/wpt/report.py compare <json>.
+Merged ~03:20: boot-fast (conform.js graph walk replaced by a native; self-hosted code and
+script stencils cached per process (js_sm/stencil.rs, EncodeStencil via its exported symbol);
+example.com new-document JS setup 63 -> 17.6 ms, arena -2..3 MB per JS page; SARKO_BOOT_CACHE=0
+for A/B; deferred: tab templates (~10 ms more), stencils on disk). Open: SARKO_SM_AUDIT flags
+0x110000 (regex Unicode table data) in ~1/4 jsrevive runs: audit false positive in
+js_sm/statics.rs, needs a fix (ignore non-pointer-looking values or that table).
 Running agents (worktree E:/Software/sarko-wt/<name>, branch <name>):
 - bindings2 (resumed): fix 7 dom regressions, CE/MO native hook, reflection (~15k), DOM core gaps.
 - editing: input.rs split, Selection/Range, contenteditable, execCommand (~45k cluster).
