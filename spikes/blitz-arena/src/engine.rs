@@ -172,7 +172,7 @@ pub fn normalize_url(input: &str) -> String {
         format!("https://{s}")
     } else {
         let q: String = url::form_urlencoded::byte_serialize(s.as_bytes()).collect();
-        format!("https://html.duckduckgo.com/html/?q={q}")
+        crate::chrome::settings::search_url(&q) // the search engine setting
     }
 }
 

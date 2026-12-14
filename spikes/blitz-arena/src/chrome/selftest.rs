@@ -248,6 +248,45 @@ pub fn run(app: &mut App) -> bool {
     click(app, "tab-0", 1);
     c.check("middle click closes a tab", app.tabs.len() == n - 1, app.tabs_summary());
 
+    // Settings: sarko://settings opens the popup; choices apply at once and persist.
+    app.shell_key("L", CTRL);
+    app.shell_text("sarko://settings");
+    app.shell_key("Enter", NONE);
+    frame(app);
+    c.check("sarko://settings opens settings", app.shell.settings_open && find(app, "s-search-1").is_some(), app.tabs[app.active].url());
+    shot(app, "settings");
+    let hit = ["s-search-1", "s-zoom-inc", "s-idle-4", "s-live-2", "s-theme-2"].iter().all(|id| click(app, id, 0));
+    let s = app.shell.settings.clone();
+    let stored = super::settings::load(&app.dir);
+    let applied = normalize_url("a b").starts_with("https://www.google.com/search?q=a") && (app.zoom() - 1.1).abs() < 0.001 && app.idle_after.as_secs() == 3600 && app.shell.dark;
+    c.check("settings apply and persist in the data folder", hit && applied && s.max_live == 4 && stored == s, format!("{s:?}"));
+    app.shell_key("Escape", NONE);
+    c.check("Escape closes settings", !app.shell.settings_open, "");
+    app.apply_settings(super::settings::Settings::default());
+    c.check("defaults restored", normalize_url("a b").starts_with("https://html.duckduckgo.com/") && super::settings::load(&app.dir) == super::settings::Settings::default(), "");
+
+    // Debug HUD: Ctrl+Shift+F shows it and refreshes it; hidden it costs no chrome work.
+    settle(app);
+    frame(app);
+    app.chrome_tick(); // one-off upkeep left from the steps above (favicons, spinner)
+    frame(app);
+    app.chrome_dirty = false;
+    app.chrome_tick();
+    let idle_off = !app.chrome_dirty;
+    app.shell_key("F", CTRL_SHIFT);
+    frame(app);
+    let shown = find(app, "hud").is_some() && super::settings::load(&app.dir).hud;
+    shot(app, "hud");
+    std::thread::sleep(Duration::from_millis(550));
+    app.chrome_dirty = false;
+    app.chrome_tick();
+    let refreshes = app.chrome_dirty;
+    app.shell_key("F", CTRL_SHIFT);
+    frame(app);
+    app.chrome_dirty = false;
+    app.chrome_tick();
+    c.check("Ctrl+Shift+F toggles the HUD; hidden it costs nothing", idle_off && shown && refreshes && !app.chrome_dirty && find(app, "hud").is_none(), format!("idle {idle_off} shown {shown} refresh {refreshes}"));
+
     println!("chrome selftest: {} passed, {} failed", c.0, c.1);
     c.1 == 0
 }

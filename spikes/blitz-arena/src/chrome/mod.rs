@@ -1,5 +1,6 @@
-//! Browser chrome of the test browser: tab strip, toolbar, info bar, popups (menus, find bar,
-//! tooltips) and the diagnostics panel. Design and status: tasks/chrome-ui.md.
+//! Browser chrome of the test browser: tab strip (the title bar of the frameless window,
+//! frame.rs), toolbar, info bar, popups (menus, find bar, tooltips, settings, debug HUD) and the
+//! diagnostics panel. Design and status: tasks/chrome-ui.md.
 //!
 //! The chrome is HTML built from `Shell` state (html.rs, panel.rs) and laid out by Blitz in the
 //! chrome arena (slot 1). That arena is reset on every rebuild and never hibernated; its root
@@ -13,9 +14,12 @@
 pub mod commands;
 pub mod favicon;
 pub mod find;
+pub mod frame;
 mod html;
+pub mod hud;
 pub mod panel;
 pub mod selftest;
+pub mod settings;
 pub mod win;
 
 use crate::arena::Arena;
@@ -102,6 +106,10 @@ pub struct Shell {
     panel_at: Option<Instant>,
     /// Window title last set (set only on change).
     pub title: String,
+    /// Persisted settings (settings.rs) and whether their popup is open.
+    pub settings: settings::Settings,
+    pub settings_open: bool,
+    hud_at: Option<Instant>,
 }
 
 /// Root of the chrome arena: the bar and the popups, each with its region (CSS px).
@@ -117,6 +125,11 @@ impl Shell {
 
     pub fn note_wake(&mut self, tab: u64, ms: f64) {
         self.hib.entry(tab).or_default().wake_ms = Some(ms);
+    }
+
+    /// A chrome popup draws over the content (it must be repainted under it when that changes).
+    pub fn has_overlay(&self) -> bool {
+        self.menu.is_some() || self.find.is_some() || self.tip.is_some() || self.panel || self.settings_open || self.settings.hud
     }
 
     /// Window pixels the diagnostics panel takes from the content area.
@@ -138,14 +151,19 @@ impl App {
 
     /// Zoom of the active tab's page.
     pub fn zoom(&self) -> f32 {
-        self.tabs.get(self.active).and_then(|t| self.shell.zoom.get(&t.id)).copied().unwrap_or(1.0)
+        self.tab_zoom(self.active)
+    }
+
+    /// Zoom of tab i: its own, else the default from the settings.
+    fn tab_zoom(&self, i: usize) -> f32 {
+        self.tabs.get(i).and_then(|t| self.shell.zoom.get(&t.id)).copied().unwrap_or(self.shell.settings.zoom)
     }
 
     /// Viewport for tab `i`'s document: content size, DPI scale, the tab's zoom.
     pub fn page_viewport(&self, i: usize) -> Viewport {
         let (vw, vh) = self.view();
         let mut vp = self.viewport(vw, vh);
-        vp.zoom = self.tabs.get(i).and_then(|t| self.shell.zoom.get(&t.id)).copied().unwrap_or(1.0);
+        vp.zoom = self.tab_zoom(i);
         vp
     }
 
@@ -179,6 +197,13 @@ impl App {
         if panel::console_changed() && self.shell.panel {
             self.chrome_dirty = true;
         }
+        if self.shell.settings.hud && self.shell.hud_at.is_none_or(|t| now.duration_since(t).as_millis() >= 500) {
+            self.shell.hud_at = Some(now);
+            self.chrome_dirty = true;
+        }
+        if frame::take_changed() {
+            self.chrome_dirty = true; // window button hover (frameless window)
+        }
     }
 
     /// Rebuild the chrome documents in the chrome arena (call when `chrome_dirty`).
@@ -194,6 +219,16 @@ impl App {
             let fw = 400f32.min(wc - 16.0);
             layers.push(((wc - fw - 16.0, CHROME_H as f32, fw, 46.0), html::find_bar(self, f)));
         }
+        if self.shell.settings_open {
+            let (sw, sh) = settings::size(wc, hc);
+            let x = ((wc - sw) / 2.0).max(0.0);
+            layers.push(((x, CHROME_H as f32 + 8.0, sw, sh), settings::html(self)));
+        }
+        if self.shell.settings.hud {
+            let (w, h) = hud::SIZE;
+            let x = (wc - w - SCROLLBAR_W - 8.0).max(0.0);
+            layers.push(((x, CHROME_H as f32 + 8.0, w, h), hud::html(self)));
+        }
         if let Some(i) = self.shell.tip.filter(|&i| i < self.tabs.len()) {
             let (x, _) = html::tab_x(self, wc, i);
             layers.push(((x.min(wc - 368.0).max(0.0), 38.0, 360.0, 62.0), html::tooltip(self, i)));
@@ -204,6 +239,9 @@ impl App {
             layers.push(((x, m.y.min(hc - h).max(0.0), 264.0, h), items));
         }
         let dpi = self.scale() as f32;
+        if frame::active() {
+            frame::publish(dpi, wc, html::strip_end(self, wc), 6.0, self.shell.menu.is_some());
+        }
         let t0 = Instant::now();
         let chrome = self.chrome.take().expect("chrome arena").reset().expect("chrome arena");
         let files = &self.files;
