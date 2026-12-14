@@ -79,7 +79,17 @@ example.com new-document JS setup 63 -> 17.6 ms, arena -2..3 MB per JS page; SAR
 for A/B; deferred: tab templates (~10 ms more), stencils on disk). Open: SARKO_SM_AUDIT flags
 0x110000 (regex Unicode table data) in ~1/4 jsrevive runs: audit false positive in
 js_sm/statics.rs, needs a fix (ignore non-pointer-looking values or that table).
-## PAUSED by the owner 2026-12-15 ~03:31. Resume each agent from its worktree + this list:
+## LEAD PAUSED by the owner 2026-12-15 ~03:48. Uncommitted in the main tree: devicePixelRatio getter
+(src/prelude.js, op 32 index 4 in jsdom.rs) -- built, jstest 44/44, selftest/chrome pass, but the
+headless probe reports dpr 1 even with SARKO_SCALE=1.25 (headless has no renderer scale), so it is
+NOT verified in the windowed browser yet. Pixelation causes found: devicePixelRatio was a fixed 1
+(canvas backing stores and srcset at 1x, then upscaled 1.25x); images sampled bilinear without
+mipmaps (blitz-paint render.rs ImageRendering::Auto -> Medium) alias when downscaled.
+Fixed and pushed 8874d2f: GPU render-thread panic on session restore with retained layers
+(vello unbound placeholder; skip + log once; blob ids seeded per process). Root cause of the
+unbound placeholder not found yet (repro: SARKO_DATA copy of the owner's profile,
+.verify/vm/repro.ps1; SARKO_LAYERS=0 or SARKO_RENDER=cpu avoid it). Preview swapped to 8874d2f.
+## Agents PAUSED by the owner 2026-12-15 ~03:31. Resume each agent from its worktree + this list:
 - editing d7fc119 (input.rs split into input/, gated interaction/dnd/forms; next: src/editing ranges +
   Selection + execCommand port from editing/include/implementation.js). Ops: use 850-899.
 - encoding ca5dcc3 WIP not built (encoding_rs ops 840-849, document charset, form/URL encoding,
