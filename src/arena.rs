@@ -87,6 +87,9 @@ mod os;
 #[cfg(target_os = "linux")]
 #[path = "arena_os/linux.rs"]
 mod os;
+/// /proc/self/maps rows (start, end, perms, file-backed, path); engine audits use it too.
+#[cfg(target_os = "linux")]
+pub use os::maps as proc_maps;
 
 fn slot_base(slot: usize) -> usize {
     BASE + slot * SLOT_SIZE

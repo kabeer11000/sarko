@@ -150,11 +150,14 @@ pub fn use_fake_clipboard() {
     FAKE_CLIP_ON.store(true, Relaxed);
 }
 
+// ponytail: off Windows the clipboard is in-process only; X11/Wayland selections come with a
+// native window layer (tasks/linux-port.md).
 pub fn clip_set(s: &str) {
-    if FAKE_CLIP_ON.load(Relaxed) {
+    if FAKE_CLIP_ON.load(Relaxed) || cfg!(not(windows)) {
         *FAKE_CLIP.lock().unwrap() = Some(s.to_owned());
         return;
     }
+    #[cfg(windows)]
     unsafe {
         use windows_sys::Win32::System::DataExchange::*;
         use windows_sys::Win32::System::Memory::*;
@@ -177,9 +180,19 @@ pub fn clip_set(s: &str) {
 }
 
 pub fn clip_get() -> Option<String> {
-    if FAKE_CLIP_ON.load(Relaxed) {
+    if FAKE_CLIP_ON.load(Relaxed) || cfg!(not(windows)) {
         return FAKE_CLIP.lock().unwrap().clone();
     }
+    win_clip_get()
+}
+
+#[cfg(not(windows))]
+fn win_clip_get() -> Option<String> {
+    None
+}
+
+#[cfg(windows)]
+fn win_clip_get() -> Option<String> {
     unsafe {
         use windows_sys::Win32::System::DataExchange::*;
         use windows_sys::Win32::System::Memory::*;

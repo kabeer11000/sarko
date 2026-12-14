@@ -244,3 +244,65 @@ pub fn pack_font_ctx(files: &[(&'static str, &'static [u8])]) -> parley::FontCon
     }
     parley::FontContext { collection, source_cache: SourceCache::new(Default::default()) }
 }
+
+/// CPU time (user + kernel) this process has used, in milliseconds.
+pub fn process_cpu_ms() -> f64 {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::FILETIME;
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+        let z = || FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+        let (mut a, mut b, mut k, mut u) = (z(), z(), z(), z());
+        // SAFETY: plain out-parameters for the current process.
+        unsafe { GetProcessTimes(GetCurrentProcess(), &mut a, &mut b, &mut k, &mut u) };
+        let t = |f: FILETIME| ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) as f64 / 1e4;
+        t(k) + t(u)
+    }
+    #[cfg(unix)]
+    {
+        let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: plain out-parameter.
+        unsafe { libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &mut ts) };
+        ts.tv_sec as f64 * 1e3 + ts.tv_nsec as f64 / 1e6
+    }
+}
+
+/// Pinned stack of the page thread on Linux (32 MiB, just below the font pack).
+pub const PAGE_STACK: usize = 0x0E00_0000_0000;
+
+/// Run the browser's page thread `f`; false if it panicked. SpiderMonkey stores an absolute
+/// stack limit in each tab's JSContext (JS_SetNativeStackQuota), so the page thread's stack
+/// must sit at the same address in every process. Windows: the main thread, whose 32 MiB stack
+/// (/STACK) is not randomised without /DYNAMICBASE. Linux randomises the main stack per exec:
+/// a thread whose stack is mapped at PAGE_STACK (glibc puts its TLS block there too).
+#[cfg(not(target_os = "linux"))]
+pub fn on_page_thread(f: fn()) -> bool {
+    std::panic::catch_unwind(f).is_ok()
+}
+
+/// Linux: see above.
+#[cfg(target_os = "linux")]
+pub fn on_page_thread(f: fn()) -> bool {
+    const SIZE: usize = 32 << 20;
+    extern "C" fn start(arg: *mut libc::c_void) -> *mut libc::c_void {
+        // Safety: `arg` is the `fn()` passed to pthread_create below.
+        let f: fn() = unsafe { std::mem::transmute(arg) };
+        std::panic::catch_unwind(f).is_ok() as usize as *mut libc::c_void
+    }
+    // Safety: maps fresh memory at an address nothing else uses (NOREPLACE fails rather
+    // than clobber), then hands it to a thread we join before returning.
+    unsafe {
+        let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | libc::MAP_STACK | libc::MAP_FIXED_NOREPLACE;
+        let p = libc::mmap(PAGE_STACK as _, SIZE, libc::PROT_READ | libc::PROT_WRITE, flags, -1, 0);
+        assert!(p as usize == PAGE_STACK, "page thread stack at {PAGE_STACK:#x}: {}", std::io::Error::last_os_error());
+        libc::mprotect(p, 4096, libc::PROT_NONE); // guard page
+        let mut attr: libc::pthread_attr_t = std::mem::zeroed();
+        libc::pthread_attr_init(&mut attr);
+        libc::pthread_attr_setstack(&mut attr, p, SIZE);
+        let mut t: libc::pthread_t = 0;
+        assert_eq!(libc::pthread_create(&mut t, &attr, start, f as *mut libc::c_void), 0, "page thread");
+        let mut ret = std::ptr::null_mut();
+        libc::pthread_join(t, &mut ret);
+        ret as usize == 1
+    }
+}

@@ -175,7 +175,8 @@ const MAX_ARGS: u32 = 8;
 
 unsafe extern "C" {
     /// SpiderMonkey's shell testing functions (inIon, gc, ...): only with SARKO_SM_TESTING=1.
-    #[link_name = "?DefineTestingFunctions@js@@YA_NPEAUJSContext@@V?$Handle@PEAVJSObject@@@JS@@_N2@Z"]
+    #[cfg_attr(windows, link_name = "?DefineTestingFunctions@js@@YA_NPEAUJSContext@@V?$Handle@PEAVJSObject@@@JS@@_N2@Z")]
+    #[cfg_attr(not(windows), link_name = "_ZN2js22DefineTestingFunctionsEP9JSContextN2JS6HandleIP8JSObjectEEbb")]
     fn define_testing_functions(cx: *mut JSContext, obj: mozjs::jsapi::HandleObject, fuzzing_safe: bool, disable_oom: bool) -> bool;
 }
 
@@ -448,8 +449,8 @@ impl JsBackend for SpiderMonkey {
                     // ponytail: fixed sizes; tune per tab (foreground vs background) if needed.
                     mozjs::jsapi::JS_SetGCParameter(cx, K::JSGC_MAX_NURSERY_BYTES, 4 << 20);
                     mozjs::jsapi::JS_SetGCParameter(cx, K::JSGC_MIN_EMPTY_CHUNK_COUNT, 0);
-                    // ponytail: 8 MiB of the 32 MiB main-thread stack; the stack base is the
-                    // page thread's, which is the same in every process of this exe (no ASLR).
+                    // ponytail: 8 MiB of the 32 MiB page-thread stack; the stack base is the
+                    // page thread's, the same in every process of this exe (common::on_page_thread).
                     const Q: usize = 8 << 20;
                     mozjs::jsapi::JS_SetNativeStackQuota(cx, Q, Q - (64 << 10), Q - (128 << 10));
                     mozjs::glue::RegisterScriptEnvironmentPreparer(cx, Some(prepare));

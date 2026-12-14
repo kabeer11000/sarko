@@ -335,7 +335,9 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
     if url == "about:home" || url == "about:sarko" {
         return ok(HOME.as_bytes().to_vec(), "text/html");
     }
-    if let Some(path) = url.strip_prefix("file:///").or(url.strip_prefix("file://")) {
+    // file:///C:/x is C:/x on Windows; file:///home/x is /home/x elsewhere.
+    let file_path = if cfg!(windows) { url.strip_prefix("file:///").or(url.strip_prefix("file://")) } else { url.strip_prefix("file://") };
+    if let Some(path) = file_path {
         let path = path.replace("%20", " ");
         let ct = if path.ends_with(".css") {
             "text/css"
