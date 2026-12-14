@@ -325,6 +325,11 @@ impl Proc {
                 app.pointer_leave();
             }
             Msg::Wheel { x, y, dy } if live => app.wheel(x, y, 0.0, dy as f64),
+            Msg::OsDrag { kind, x, y, mods, files, text } if live => {
+                crate::dnd::os_push(crate::dnd::os_event(kind, x, y, mods_from_bits(mods), files, text));
+                crate::dnd::os_tick(app);
+                reply(Msg::DragOp { op: crate::dnd::OS_OP.load(std::sync::atomic::Ordering::Relaxed) });
+            }
             Msg::KeyDown { key, code, mods } if live => {
                 if !app.key_down(&key, &code, mods_from_bits(mods)) {
                     // The shell's scrolling keys, when the page did not take the key.

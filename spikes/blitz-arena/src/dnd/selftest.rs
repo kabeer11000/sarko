@@ -9,6 +9,8 @@ use crate::input::Mods;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 
+static OUT_SEEN: std::sync::Mutex<Option<super::Out>> = std::sync::Mutex::new(None);
+
 fn page_url() -> String {
     let path = crate::tests_dir().join("dnd.html");
     format!("file:///{}", path.display().to_string().replace('\\', "/"))
@@ -194,6 +196,41 @@ pub fn run(app: &mut App, child: bool) -> bool {
     c.check("link drag carries its URL", ev == "dragstart:lnk:https://example.invalid/x:https://example.invalid/x dragend:lnk:none", &ev);
     c.check("link drag does not navigate", app.take_navigation().is_none(), "");
 
+    // 4b. A drop inside a same-origin iframe: its realm's DragEvent, frame coordinates.
+    let (a, f) = (at(app, "A", 0.0, 0.0), at(app, "fr", 0.0, 0.0));
+    drag(app, a, &[(a.0, a.1 + 10.0), f]);
+    let fd = eval(app, "window.__frameDrop");
+    c.check("drop into a same-origin iframe", fd == "drop:B:true:true" || fd.starts_with("drop:") && fd.ends_with(":true:true"), &fd);
+    let order = eval(app, "order()");
+    c.check("iframe drop leaves the list alone", order == "BCAD", &order);
+
+    // 4c. A drag leaving the window continues as an OS drag (a fake one here; the real
+    // DoDragDrop needs a person at the mouse). The link offers its URL; the target links it.
+    fn fake_out(o: &super::Out) -> u8 {
+        *OUT_SEEN.lock().unwrap() = Some(o.clone());
+        3
+    }
+    super::set_drag_out_hook(Some(fake_out));
+    eval(app, "__ev.length = 0");
+    let l = at(app, "lnk", 0.0, 0.0);
+    app.pointer_move(l.0, l.1, none);
+    app.pointer_down(l.0, l.1, 0, none);
+    app.pointer_move(l.0 + 10.0, l.1, none);
+    app.pointer_leave();
+    app.pointer_up(-1.0, -1.0, 0, none);
+    super::set_drag_out_hook(None);
+    let ev = eval(app, "__ev.join(' ')");
+    c.check("drag out of the window: dragend with the OS operation", ev.ends_with("dragend:lnk:link"), &ev);
+    let seen = OUT_SEEN.lock().unwrap().clone().unwrap_or_default();
+    let url = Some("https://example.invalid/x".to_string());
+    c.check("drag out offers text, URL and all effects", seen.text == url && seen.url == url && seen.allowed == 7, format!("{seen:?}"));
+    #[cfg(windows)]
+    {
+        let o = super::Out { text: Some("two\nlines".into()), url: url.clone(), allowed: 1 };
+        let back = super::os::ole_init().then(|| super::os::data_object(&o)).flatten().and_then(|d| super::os::text_of(&d));
+        c.check("OLE data object carries CF_UNICODETEXT", back.as_deref() == Some("two\nlines"), format!("{back:?}"));
+    }
+
     // 5. Text moved between inputs.
     eval(app, "__ev.length = 0");
     let s = at(app, "src", 60.0, 0.0);
@@ -230,6 +267,18 @@ pub fn run(app: &mut App, child: bool) -> bool {
     let files = eval(app, "window.__files + ' ' + window.__items + ' ' + window.__ftext");
     c.check("OS drop: File objects with name, size, type and bytes", files == "dnd-drop.txt:12:text/plain file:text/plain file body 42", &files);
     let _ = std::fs::remove_file(&file);
+    // Process mode: the broker forwards OS drag events to the content process over IPC.
+    os_push(OsEvent::Enter { files: vec![file.clone()], text: Some("t".into()), x: 3.0, y: 4.0, mods: Mods { shift: true, ..none } });
+    let msgs = super::os_take_msgs();
+    let back = msgs.first().map(|m| crate::ipc::Msg::decode(&m.encode()));
+    let ok = match back {
+        Some(Ok(crate::ipc::Msg::OsDrag { kind, x, y, mods, files, text })) => match super::os_event(kind, x, y, crate::ipc::mods_from_bits(mods), files, text) {
+            OsEvent::Enter { files, text, x, y, mods } => files == vec![file.clone()] && text.as_deref() == Some("t") && (x, y) == (3.0, 4.0) && mods.shift,
+            _ => false,
+        },
+        _ => false,
+    };
+    c.check("OS drag events survive the broker-content IPC", msgs.len() == 1 && ok, "");
 
     // 7. Pointer-driven dragging is left alone.
     eval(app, "__ev.length = 0");
