@@ -83,7 +83,7 @@ js_sm/statics.rs, needs a fix (ignore non-pointer-looking values or that table).
 run.sh pre-downloads the xwin SDK). Release alpha-20261215-1 published (zip: browser.exe +
 browser.smlayout + README; the .smlayout replaces the 80 MB map for SpiderMonkey). Agents resumed:
 editing (ops 850-899), encoding (840-849), shadow-dom (900-919), wpt-infra, bindings2 (920-959:
-reflection + CE/MO hook), new render-quality (jagged edges/zoom, image downscale quality, canvas
+reflection + CE/MO hook; P0: bing replaceWith/NodeList/getElementsByTagName bugs), new render-quality (visual quality, Edge-identical pixels), new perf2 (Chrome-level main-thread perf, sarko vs Edge table), render-quality scope: (jagged edges/zoom, image downscale quality, canvas
 AA, root cause of the unbound placeholder).
 ## (old) VM STOPPED (not terminated) 2026-12-15 ~03:51 at the owner's request; resume planned ~04:30.
 On start: `aws ec2 start-instances --region us-east-1 --instance-ids i-0e90a564d9a3c983d`, then
