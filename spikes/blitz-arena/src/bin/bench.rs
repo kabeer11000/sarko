@@ -472,6 +472,11 @@ fn suite_hibernation(app: &mut App, cfg: &Cfg) -> Value {
                 d["revive_ms"] = r2(median(&rev));
                 d["first_paint_after_revive_ms"] = r2(median(&fp));
                 d["pixels_equal"] = json!(eq);
+                // `revive` follows its hibernate at once, so it can include the end of the
+                // arena-release thread's unmapping; a tab revived later never waits for it.
+                sleep_tab(app, 0, Duration::from_secs(10))?;
+                std::thread::sleep(Duration::from_millis(200));
+                d["revive_idle_ms"] = r2(app.wake(0)?);
                 // Cross-process: hibernate, revive + paint in a fresh child, then revive here again.
                 app.dir = droot.join("c");
                 std::fs::create_dir_all(&app.dir).map_err(|e| e.to_string())?;
@@ -561,10 +566,10 @@ fn markdown(r: &Value) -> String {
         for d in h["disks"].as_array().into_iter().flatten() {
             let _ = writeln!(s, "- disk {}: `{}` ({})", f(&d["name"]), f(&d["path"]), f(&d["fs"]));
         }
-        let _ = writeln!(s, "\n| page | disk | arena MB | snapshot MB | hibernate | re-hibernate | revive | 1st paint after revive | pixels | child revive | child 1st paint | child px differing (max diff) | child boot | child wall |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+        let _ = writeln!(s, "\n| page | disk | arena MB | snapshot MB | hibernate | re-hibernate | revive | revive 200 ms later | 1st paint after revive | pixels | child revive | child 1st paint | child px differing (max diff) | child boot | child wall |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
         for p in h["pages"].as_array().into_iter().flatten() {
             if let Some(e) = p.get("error") {
-                let _ = writeln!(s, "| {} | - | {} | {} |||||||||||", f(&p["name"]), f(&p["arena_used_mb"]), f(e));
+                let _ = writeln!(s, "| {} | - | {} | {} ||||||||||||", f(&p["name"]), f(&p["arena_used_mb"]), f(e));
                 continue;
             }
             for d in p["disks"].as_array().into_iter().flatten() {
@@ -572,8 +577,8 @@ fn markdown(r: &Value) -> String {
                 let err = d.get("error").or(c.get("error")).map(|e| format!(" ({})", f(e))).unwrap_or_default();
                 let _ = writeln!(
                     s,
-                    "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {}{err} |",
-                    f(&p["name"]), f(&d["name"]), f(&p["arena_used_mb"]), f(&d["snapshot_mb"]), f(&d["hibernate_ms"]), f(&d["rehibernate_ms"]), f(&d["revive_ms"]),
+                    "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {}{err} |",
+                    f(&p["name"]), f(&d["name"]), f(&p["arena_used_mb"]), f(&d["snapshot_mb"]), f(&d["hibernate_ms"]), f(&d["rehibernate_ms"]), f(&d["revive_ms"]), f(&d["revive_idle_ms"]),
                     f(&d["first_paint_after_revive_ms"]), f(&d["pixels_equal"]), f(&c["revive_ms"]), f(&c["first_paint_ms"]), format!("{} ({})", f(&c["pixels_differing"]), f(&c["max_channel_diff"])), f(&c["boot_ms"]), f(&c["wall_ms"])
                 );
             }
