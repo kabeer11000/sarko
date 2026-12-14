@@ -2,6 +2,7 @@
 //!
 //!   cargo build -p blitz-arena --release --bin bench
 //!   target/release/bench [--quick] [--edge|--no-edge] [--no-net] [--only hib,mem,load,js,first,render]
+//!                        [--sites example,wikipedia] (real sites by name from sites.txt)
 //!   target/release/bench --compare <old.json> [<new.json>]   (default new: latest report)
 //!
 //! Writes .verify/bench/<UTC timestamp>/report.{md,json}. Methodology: tasks/bench.md.
@@ -411,6 +412,8 @@ fn child_revive(args: &[String], t_start: Instant) {
 
 struct Cfg {
     quick: bool,
+    /// Real sites in the hibernation suite (`--sites` picks them by name and uses them all).
+    hib_sites: usize,
     profile: PathBuf,
     sites: Vec<(String, String)>,
 }
@@ -422,8 +425,7 @@ fn suite_hibernation(app: &mut App, cfg: &Cfg) -> Value {
     let disks = [("E", cfg.profile.join("snaps")), ("C", std::env::temp_dir().join("sarko-bench"))];
     let disk_info: Vec<Value> = disks.iter().map(|(n, p)| json!({ "name": n, "path": p.display().to_string(), "fs": fs_name(p) })).collect();
     let mut pages: Vec<(String, String)> = FIXTURES.iter().map(|f| (f.trim_end_matches(".html").to_string(), fixture(f))).collect();
-    let net_n = if cfg.quick { 1 } else { 4 };
-    pages.extend(cfg.sites.iter().take(net_n).cloned());
+    pages.extend(cfg.sites.iter().take(cfg.hib_sites).cloned());
     app.renderer = Some(Renderer::offscreen(Want::Cpu, W as u32, H as u32));
     let mut buf = Vec::new();
     warm_up(app, &mut buf);
@@ -450,8 +452,10 @@ fn suite_hibernation(app: &mut App, cfg: &Cfg) -> Value {
             let mut d = json!({ "name": dname });
             let res = (|| -> Result<(), String> {
                 let (mut hib, mut rev, mut fp, mut eq, mut size) = (Vec::new(), Vec::new(), Vec::new(), true, 0u64);
-                for it in 0..iters {
-                    app.dir = droot.join(["a", "b"][it % 2]);
+                // One folder, as in the browser: re-hibernating a revived tab to its own snapshot
+                // takes the incremental in-place path (arena_snapshot.rs).
+                for _ in 0..iters {
+                    app.dir = droot.join("a");
                     std::fs::create_dir_all(&app.dir).map_err(|e| e.to_string())?;
                     let (h_ms, _) = sleep_tab(app, 0, Duration::from_secs(10))?;
                     let slot = asleep_slot(app, 0).ok_or("not asleep")?;
@@ -468,6 +472,11 @@ fn suite_hibernation(app: &mut App, cfg: &Cfg) -> Value {
                 d["revive_ms"] = r2(median(&rev));
                 d["first_paint_after_revive_ms"] = r2(median(&fp));
                 d["pixels_equal"] = json!(eq);
+                // `revive` follows its hibernate at once, so it can include the end of the
+                // arena-release thread's unmapping; a tab revived later never waits for it.
+                sleep_tab(app, 0, Duration::from_secs(10))?;
+                std::thread::sleep(Duration::from_millis(200));
+                d["revive_idle_ms"] = r2(app.wake(0)?);
                 // Cross-process: hibernate, revive + paint in a fresh child, then revive here again.
                 app.dir = droot.join("c");
                 std::fs::create_dir_all(&app.dir).map_err(|e| e.to_string())?;
@@ -557,10 +566,10 @@ fn markdown(r: &Value) -> String {
         for d in h["disks"].as_array().into_iter().flatten() {
             let _ = writeln!(s, "- disk {}: `{}` ({})", f(&d["name"]), f(&d["path"]), f(&d["fs"]));
         }
-        let _ = writeln!(s, "\n| page | disk | arena MB | snapshot MB | hibernate | re-hibernate | revive | 1st paint after revive | pixels | child revive | child 1st paint | child px differing (max diff) | child boot | child wall |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+        let _ = writeln!(s, "\n| page | disk | arena MB | snapshot MB | hibernate | re-hibernate | revive | revive 200 ms later | 1st paint after revive | pixels | child revive | child 1st paint | child px differing (max diff) | child boot | child wall |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
         for p in h["pages"].as_array().into_iter().flatten() {
             if let Some(e) = p.get("error") {
-                let _ = writeln!(s, "| {} | - | {} | {} |||||||||||", f(&p["name"]), f(&p["arena_used_mb"]), f(e));
+                let _ = writeln!(s, "| {} | - | {} | {} ||||||||||||", f(&p["name"]), f(&p["arena_used_mb"]), f(e));
                 continue;
             }
             for d in p["disks"].as_array().into_iter().flatten() {
@@ -568,8 +577,8 @@ fn markdown(r: &Value) -> String {
                 let err = d.get("error").or(c.get("error")).map(|e| format!(" ({})", f(e))).unwrap_or_default();
                 let _ = writeln!(
                     s,
-                    "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {}{err} |",
-                    f(&p["name"]), f(&d["name"]), f(&p["arena_used_mb"]), f(&d["snapshot_mb"]), f(&d["hibernate_ms"]), f(&d["rehibernate_ms"]), f(&d["revive_ms"]),
+                    "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {}{err} |",
+                    f(&p["name"]), f(&d["name"]), f(&p["arena_used_mb"]), f(&d["snapshot_mb"]), f(&d["hibernate_ms"]), f(&d["rehibernate_ms"]), f(&d["revive_ms"]), f(&d["revive_idle_ms"]),
                     f(&d["first_paint_after_revive_ms"]), f(&d["pixels_equal"]), f(&c["revive_ms"]), f(&c["first_paint_ms"]), format!("{} ({})", f(&c["pixels_differing"]), f(&c["max_channel_diff"])), f(&c["boot_ms"]), f(&c["wall_ms"])
                 );
             }
@@ -731,10 +740,16 @@ fn main() {
             .filter_map(|l| l.split_once(' ').map(|(n, u)| (n.to_string(), u.trim().to_string())))
             .collect()
     };
+    let picked: Option<Vec<String>> = args.iter().position(|a| a == "--sites").and_then(|i| args.get(i + 1)).map(|s| s.split(',').map(String::from).collect());
+    let sites: Vec<(String, String)> = match &picked {
+        Some(names) => sites.into_iter().filter(|(n, _)| names.contains(n)).collect(),
+        None => sites,
+    };
+    let hib_sites = if picked.is_some() { sites.len() } else if quick { 1 } else { 4 };
     let stamp = utc_stamp();
     let out_dir = bench_dir().join(&stamp);
     std::fs::create_dir_all(&out_dir).unwrap();
-    let cfg = Cfg { quick, profile: bench_dir().join("data"), sites };
+    let cfg = Cfg { quick, hib_sites, profile: bench_dir().join("data"), sites };
     let (mut app, statics) = boot(&cfg.profile);
 
     let mut report = json!({ "meta": {

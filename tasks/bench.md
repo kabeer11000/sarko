@@ -37,8 +37,12 @@ on disk).
    determinism), then per disk (E: exFAT data dir, C: NTFS temp) `iterations` cycles of
    `App::sleep` -> file size -> `App::wake` -> paint + compare hash. `hibernate` is the first
    cycle (fresh, never-hibernated arena: the common case); `re-hibernate` is the median of the
-   rest (arena mapped from the previous snapshot, so the write faults pages back in). Cycles
-   alternate two folders so a snapshot is never written over the file its arena is mapped from.
+   rest (arena mapped from the previous snapshot). All cycles use one folder, as the browser
+   does, so `re-hibernate` is the incremental in-place write (only pages written since the
+   revive; tasks/snapshot-perf.md). Before 2026-12-14 cycles alternated two folders and
+   `re-hibernate` was a full rewrite that faulted the whole view back in. `revive` follows its
+   hibernate at once and can include the end of the background unmapping of the slot
+   (arena-release thread); `revive 200 ms later` is one more cycle with a pause, the usual case.
    `revive` = `App::wake` (map + on_revive); `1st paint after revive` = render_content +
    present right after wake (includes page-ins of the lazily mapped file). Then cross-process:
    hibernate, spawn `bench --child-revive`, which boots like the browser (`child boot` = exe
