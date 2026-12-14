@@ -263,13 +263,21 @@ type Hook<'a> = Option<(&'a dyn Interceptor, &'a RequestInfo)>;
 fn fetch_hooked(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(String, String)], kind: &str, hook: Hook, sink: Sink) -> Result<Response, String> {
     let t0 = std::time::Instant::now();
     let res = fetch_inner(url, method, body, headers, kind, hook, sink);
-    if let Some(log) = TRACE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+    let mut trace = TRACE.lock().unwrap_or_else(|e| e.into_inner());
+    let stderr = std::env::var_os("SARKO_NET_LOG").is_some();
+    if trace.is_some() || stderr {
         let ms = t0.elapsed().as_millis();
         let m = if method.eq_ignore_ascii_case("GET") { String::new() } else { format!("{method} ") };
-        log.push(match &res {
+        let line = match &res {
             Ok(r) => format!("{}\t{ms}\t{}\t{}\t{m}{url}", r.status, r.body.len(), r.content_type),
             Err(e) => format!("ERR\t{ms}\t0\t-\t{m}{url}\t{e}"),
-        });
+        };
+        if stderr {
+            eprintln!("[net] {line}");
+        }
+        if let Some(log) = trace.as_mut() {
+            log.push(line);
+        }
     }
     res
 }
