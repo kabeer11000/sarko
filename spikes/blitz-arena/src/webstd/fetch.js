@@ -7,6 +7,7 @@
   const pending = new Map();
   const native = globalThis.__sarko_native;
   delete globalThis.__sarko_native;
+  const hooks = globalThis.__sarko_dom.hooks; // hooks.rt: Resource Timing (webstd/perf.js)
 
   // Headers: webstd/headers.js (Fetch spec, guards, sort-and-combine); HI reaches its internals.
   const HI = globalThis.__sarko_headers_internal;
@@ -262,7 +263,7 @@
     if (b._t !== undefined) return b._t;
     return String(b);
   }
-  function startFetch(url, method, body, headers) {
+  function startFetch(url, method, body, headers, initiator) {
     // forms.js encodes FormData / URLSearchParams / Blob / ArrayBuffer bodies: [text, binary?, content type].
     const enc = globalThis.__sarko_body ? globalThis.__sarko_body(body) : [bodyText(body), 0, ''];
     const h = new Headers(headers);
@@ -272,12 +273,15 @@
     const id = native(40, String(url), method || 'GET', enc[0], hs, enc[1]);
     // Resolves with the head ({ status, ct, url, src }) once it arrives; the body keeps
     // filling `src` (__sarko_fetch_chunk) until __sarko_fetch_end.
-    return new Promise((resolve, reject) => pending.set(id, { resolve, reject, url: String(url), src: null }));
+    // Resource Timing record (webstd/perf.js).
+    const rt = hooks.rt ? hooks.rt(String(url), initiator || 'fetch') : null;
+    return new Promise((resolve, reject) => pending.set(id, { resolve, reject, url: String(url), src: null, rt }));
   }
 
   globalThis.__sarko_fetch_head = (id, payload) => {
     const p = pending.get(id);
     if (!p || p.src) return;
+    if (p.rt) p.rt.head(parseInt(payload, 10), payload.split('\n')[1]);
     const a = payload.indexOf('\n');
     const b = payload.indexOf('\n', a + 1);
     const c = payload.indexOf('\n', b + 1);
@@ -288,12 +292,13 @@
   };
   globalThis.__sarko_fetch_chunk = (id, buf) => {
     const p = pending.get(id);
-    if (p && p.src) p.src.push(new Uint8Array(buf));
+    if (p && p.src) { if (p.rt) p.rt.size(buf.byteLength); p.src.push(new Uint8Array(buf)); }
   };
   globalThis.__sarko_fetch_end = (id, err) => {
     const p = pending.get(id);
     if (!p) return;
     pending.delete(id);
+    if (p.rt) p.rt.end();
     if (p.src) p.src.end(err);
     else p.reject(new TypeError('Failed to fetch: ' + (err || 'no response')));
   };
@@ -439,7 +444,7 @@
     }
     send(body) {
       const fail = () => { this.readyState = 4; this._emit('readystatechange'); this._emit('error'); this._emit('loadend'); };
-      startFetch(this._u, this._m, body, this._h).then((r) => {
+      startFetch(this._u, this._m, body, this._h, 'xmlhttprequest').then((r) => {
         this.status = r.status; this._ct = r.ct; this.responseURL = r.url; this._hl = r.headers.length ? r.headers : r.ct ? [['content-type', r.ct]] : [];
         this.readyState = 2; this._emit('readystatechange');
         return r.src.all().then((u) => {
@@ -458,5 +463,5 @@
   }
   XMLHttpRequest.DONE = 4;
   globalThis.XMLHttpRequest = XMLHttpRequest;
-  globalThis.navigator.sendBeacon = function (url, data) { startFetch(url, 'POST', bodyText(data)).catch(() => {}); return true; };
+  globalThis.navigator.sendBeacon = function (url, data) { startFetch(url, 'POST', bodyText(data), undefined, 'beacon').catch(() => {}); return true; };
 })();

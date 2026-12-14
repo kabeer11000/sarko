@@ -46,6 +46,9 @@ pub struct Waiting {
     /// Stylesheets get the response URL, against which their relative URLs resolve.
     url: String,
     image: bool,
+    /// Resource Timing (observers stream): request start (wall ms) and initiatorType.
+    t0: f64,
+    initiator: &'static str,
 }
 
 pub struct TabNet(pub u64);
@@ -216,7 +219,7 @@ pub struct App {
     pub handlers: HashMap<u32, Waiting>,
     pub doc_reqs: HashMap<u32, u64>,
     /// Script fetches: request id -> (tab id, script index).
-    pub script_reqs: HashMap<u32, (u64, usize)>,
+    pub script_reqs: HashMap<u32, (u64, usize, f64)>,
     /// fetch() from page JS: request id -> (tab id, JS fetch id).
     pub js_fetch_reqs: HashMap<u32, (u64, u32)>,
     pub js_enabled: bool,
@@ -427,7 +430,7 @@ impl App {
         for (k, url) in urls {
             let id = self.next_req;
             self.next_req += 1;
-            self.script_reqs.insert(id, (tab_id, k));
+            self.script_reqs.insert(id, (tab_id, k, crate::jsdom::now_ms()));
             self.fetcher.start_kind(tab_id, id, url, "script"); // resource type for embedder request hooks
         }
         // Forms/navigation hook (src/forms): history entry, opener, meta refresh, before page scripts.
@@ -593,15 +596,22 @@ impl App {
         let queued: Vec<PendingFetch> = std::mem::take(&mut *QUEUE.lock().unwrap());
         for p in queued {
             let mut headers = p.headers;
+            let initiator = match p.kind {
+                crate::loading::Kind::Image => "img",
+                crate::loading::Kind::Css { .. } => "link",
+                crate::loading::Kind::Font { .. } => "css",
+                crate::loading::Kind::Other => "other",
+            };
+            let waiting = Waiting { tab: p.tab, image: matches!(p.kind, crate::loading::Kind::Image), url: p.url.clone(), handler: p.handler, t0: crate::jsdom::now_ms(), initiator };
             if let Some(t) = self.tabs.iter_mut().find(|t| t.id == p.tab) {
                 match t.load.adopt(&p.url, p.kind) {
                     crate::loading::Adopt::Flight(req) => {
-                        self.handlers.insert(req, Waiting { tab: p.tab, image: matches!(p.kind, crate::loading::Kind::Image), url: p.url.clone(), handler: p.handler });
+                        self.handlers.insert(req, waiting);
                         continue;
                     }
                     crate::loading::Adopt::Ready(req) => {
                         t.pending += 1;
-                        self.handlers.insert(req, Waiting { tab: p.tab, image: matches!(p.kind, crate::loading::Kind::Image), url: p.url.clone(), handler: p.handler });
+                        self.handlers.insert(req, waiting);
                         continue;
                     }
                     crate::loading::Adopt::No => {}
@@ -616,7 +626,7 @@ impl App {
                     headers.push(("referer".into(), t.url().to_owned()));
                 }
             }
-            self.handlers.insert(id, Waiting { tab: p.tab, image: matches!(p.kind, crate::loading::Kind::Image), url: p.url.clone(), handler: p.handler });
+            self.handlers.insert(id, waiting);
             self.fetcher.start_with(p.tab, id, p.url, "GET".into(), None, headers);
         }
     }
@@ -685,7 +695,7 @@ impl App {
         for (tab, k, url) in script_starts {
             let id = self.next_req;
             self.next_req += 1;
-            self.script_reqs.insert(id, (tab, k));
+            self.script_reqs.insert(id, (tab, k, crate::jsdom::now_ms()));
             self.fetcher.start_kind(tab, id, url, "script"); // resource type for embedder request hooks
         }
         for (tab, fid, url, method, (body, extra), referer) in starts {
@@ -725,7 +735,7 @@ impl App {
                 continue;
             }
             let Some(i) = self.tabs.iter().position(|t| t.id == tab_id) else { continue };
-            if let Some((_, k)) = self.script_reqs.remove(&req) {
+            if let Some((_, k, t0)) = self.script_reqs.remove(&req) {
                 if let (Some(a), Some(r)) = (self.tabs[i].arena(), self.tabs[i].root()) {
                     let p = r as *mut Root;
                     a.enter(|| {
@@ -733,6 +743,9 @@ impl App {
                             Ok(r) if r.status < 400 => String::from_utf8_lossy(&r.body).into_owned(),
                             _ => String::new(),
                         };
+                        if let Ok(r) = &res {
+                            crate::webstd::observe::resource(p, r, "script", t0); // Resource Timing
+                        }
                         crate::jsdom::script_arrived(p, k, code);
                     });
                     if i == self.active {
@@ -747,7 +760,7 @@ impl App {
                 }
                 continue;
             }
-            let Some(Waiting { handler, url: req_url, image, .. }) = self.handlers.remove(&req) else {
+            let Some(Waiting { handler, url: req_url, image, t0, initiator, .. }) = self.handlers.remove(&req) else {
                 // A preload Blitz has not asked for yet: keep the response for when it does.
                 if self.tabs[i].load.park(req, res) {
                     self.tabs[i].pending = self.tabs[i].pending.saturating_sub(1);
@@ -772,6 +785,7 @@ impl App {
                 root.doc.handle_messages();
                 // webstd: load/error events for <link> elements (CSS chunk loaders wait for them).
                 if let Ok(r) = &res {
+                    crate::webstd::observe::resource(root as *mut Root, r, initiator, t0); // Resource Timing
                     crate::jsdom::resource_done(root as *mut Root, &r.url, r.status < 400);
                 }
             });

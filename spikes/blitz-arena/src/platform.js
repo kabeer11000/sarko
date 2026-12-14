@@ -611,20 +611,7 @@
 })();
 
 (function () {
-  // performance timeline, CSSStyleSheet (constructable, not adoptable), DOMParser.
-  const perf = globalThis.performance;
-  const entries = [];
-  perf.timeOrigin = Date.now() - perf.now();
-  perf.mark = (name, opts) => { const e = { name, entryType: 'mark', startTime: perf.now(), duration: 0, detail: opts && opts.detail }; entries.push(e); return e; };
-  perf.measure = (name, a, b) => { const t = (x) => (typeof x === 'string' ? (entries.find((e) => e.name === x) || { startTime: 0 }).startTime : perf.now()); const s = typeof a === 'string' ? t(a) : 0; const e = { name, entryType: 'measure', startTime: s, duration: (b ? t(b) : perf.now()) - s }; entries.push(e); return e; };
-  perf.getEntries = () => entries.slice();
-  perf.getEntriesByName = (n, ty) => entries.filter((e) => e.name === n && (!ty || e.entryType === ty));
-  perf.getEntriesByType = (ty) => entries.filter((e) => e.entryType === ty);
-  perf.clearMarks = perf.clearMeasures = perf.clearResourceTimings = (n) => { for (let i = entries.length - 1; i >= 0; i--) if (!n || entries[i].name === n) entries.splice(i, 1); };
-  perf.setResourceTimingBufferSize = () => {};
-  perf.toJSON = () => ({});
-  perf.navigation = perf.navigation || { type: 0 };
-  perf.memory = perf.memory || { usedJSHeapSize: 0, totalJSHeapSize: 0, jsHeapSizeLimit: 0 };
+  // CSSStyleSheet (constructable, not adoptable), DOMParser. Performance: webstd/perf.js.
 
   // Constructable stylesheets. Adopting one (document or shadow root adoptedStyleSheets)
   // materialises it as a <style> element there, kept in sync on change; inside a shadow
@@ -929,15 +916,10 @@
 })();
 
 (function () {
-  // getComputedStyle on nodes without a style (document, text) and the IntersectionObserver
-  // feature test that decides whether sites load their own polyfill.
+  // getComputedStyle on nodes without a style (document, text). IntersectionObserver: webstd/observers.js.
   const gcs = globalThis.getComputedStyle;
   const empty = new Proxy({ getPropertyValue: () => '', setProperty() {}, removeProperty: () => '' }, { get: (o, k) => (k in o ? o[k] : '') });
   globalThis.getComputedStyle = (el, pseudo) => (el && el.nodeType === 1 ? gcs(el, pseudo) : empty);
-  if (!globalThis.IntersectionObserverEntry) {
-    globalThis.IntersectionObserverEntry = function IntersectionObserverEntry() {};
-    for (const k of ['intersectionRatio', 'isIntersecting']) Object.defineProperty(globalThis.IntersectionObserverEntry.prototype, k, { get() { return k === 'isIntersecting' ? true : 1; } });
-  }
 })();
 
 // URL.canParse / URL.parse: webstd/dom.js (GitHub's landing page relies on canParse).

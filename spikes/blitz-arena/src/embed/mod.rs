@@ -57,7 +57,7 @@ impl App {
         let t = &self.tabs[i];
         t.doc_req.is_some()
             || t.pending > 0
-            || self.script_reqs.values().any(|(tab, _)| *tab == t.id)
+            || self.script_reqs.values().any(|(tab, ..)| *tab == t.id)
             || self.js_fetch_reqs.values().any(|(tab, _)| *tab == t.id)
     }
 

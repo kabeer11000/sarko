@@ -10,6 +10,7 @@
     remove: 17, setTimer: 19, clearTimer: 20, nodeType: 21, docNode: 22, title: 23, setTitle: 24,
     location: 25, navigate: 26, setStyle: 27, getStyle: 28, getHTML: 29, matches: 31, viewport: 32,
     attrNames: 34, rect: 35, wantFrame: 60, imageState: 61, svgGeometry: 62, ns: 63, pointerCapture: 64, fromPoint: 65, scroll: 66, geom: 52, computed: 53, urlParse: 54, urlSet: 55, random: 56, digest: 57, observe: 58,
+    now: 820, intersect: 821, boxSizes: 822, // observers stream (webstd/observe.rs)
   };
 
   const wrappers = new Map();
@@ -63,6 +64,7 @@
   }
   const report = (e) => console.error(String(e) + (e && e.stack ? '\n' + e.stack : ''));
   // phase: 1 capture, 2 at target, 3 bubble.
+  const BODY_FWD = new Set(['afterprint', 'beforeprint', 'beforeunload', 'blur', 'error', 'focus', 'hashchange', 'languagechange', 'load', 'message', 'messageerror', 'offline', 'online', 'pagehide', 'pageshow', 'popstate', 'rejectionhandled', 'resize', 'scroll', 'storage', 'unhandledrejection', 'unload']);
   function invoke(key, target, ev, phase) {
     phase = phase || 2;
     ev.currentTarget = target;
@@ -92,8 +94,9 @@
         const r = winErr ? prop.call(target, ev.message, ev.filename, ev.lineno, ev.colno, ev.error) : prop.call(target, ev);
         if (winErr ? r === true : r === false) ev.preventDefault();
       } catch (e) { report(e); }
-    } else if (typeof key === 'number') {
-      const code = N(OP.getAttr, key, 'on' + ev.type);
+    } else if (typeof key === 'number' || (key === 'window' && BODY_FWD.has(ev.type) && document.body)) {
+      // HTML: <body onload=...> (and the other window-reflecting body handlers) target the window.
+      const code = N(OP.getAttr, typeof key === 'number' ? key : document.body.__id, 'on' + ev.type);
       if (code) {
         try { if (new Function('event', code).call(target, ev) === false) ev.preventDefault(); }
         catch (e) { report(e); }
@@ -114,7 +117,7 @@
       this.currentTarget = null;
       this.eventPhase = 0;
       this.isTrusted = false;
-      this.timeStamp = Date.now() - perfStart;
+      this.timeStamp = globalThis.performance.now();
       for (const k of ['__stop', '__stopNow', '__passive', '__path', '__dispatching']) Object.defineProperty(this, k, { value: k === '__path' ? null : false, writable: true });
     }
     preventDefault() { if (this.cancelable && !this.__passive) this.defaultPrevented = true; }
@@ -532,7 +535,10 @@
   Object.defineProperty(window, 'scrollY', { get: () => N(OP.viewport, 2) });
   Object.defineProperty(window, 'pageYOffset', { get: () => N(OP.viewport, 2) });
 
-  globalThis.__sarko_dom = { D, N, OP, wrap, wrappers, idOf, dispatch, dispatchFlat, invoke, listeners, addListener, removeListener, task, report };
+  // hooks: one object shared by every copy of this handle, for boot scripts that plug into each
+  // other (webstd/perf.js: frameTime, rt, renderSteps).
+  const hooks = {};
+  globalThis.__sarko_dom = { D, N, OP, wrap, wrappers, idOf, dispatch, dispatchFlat, invoke, listeners, addListener, removeListener, task, report, hooks };
   // Entry points called from Rust.
   globalThis.__sarko_current_script = (id) => { currentScript = id >= 0 ? wrap(id) : null; };
   globalThis.__sarko_node_event = (id, type) => { const t = wrap(id); if (t) dispatch(t, new Event(type)); };
@@ -546,8 +552,10 @@
     finally { nesting = 0; }
   };
   // One animation frame; returns 1 if callbacks were requested for the next one.
-  globalThis.__sarko_raf = () => {
-    const now = window.performance.now();
+  // t: wall-clock ms of the rendering opportunity (jsdom.rs run_frame); the frame timestamp is
+  // that time on the performance timeline (webstd/perf.js frameTime).
+  globalThis.__sarko_raf = (t) => {
+    const now = hooks.frameTime ? hooks.frameTime(t) : window.performance.now();
     const due = [...rafs];
     rafs.clear();
     for (const [, fn] of due) {
