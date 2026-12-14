@@ -59,7 +59,8 @@ pub mod render_fx;
 mod render_gpu;
 pub mod render_guard;
 mod render_mirror;
-mod render_segments;
+mod render_compose;
+mod render_layers;
 pub mod web;
 
 /// Choose the process's JS engine (once): SpiderMonkey when built in (feature `spidermonkey`)

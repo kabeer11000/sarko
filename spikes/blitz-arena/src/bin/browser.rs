@@ -149,14 +149,24 @@ fn selftest_run(app: &mut App, child: bool) {
             if root.js.has_ctx() { mb(blitz_arena::js::heap_size(root.js.ctx as *mut _)) } else { "-".into() }
         );
         if gpu {
-            // A frame that overflowed vello's (small, growing) buffers is not shown: paint again.
-            for attempt in 0..6 {
-                app.content_dirty = true;
-                app.render_content(&mut buf);
-                if let Some(px) = app.renderer.as_mut().and_then(|r| r.present()) {
-                    buf[..app.w * app.h].copy_from_slice(&px[..app.w * app.h]);
-                    println!("probe gpu frame after {} held-back frame(s)", attempt);
-                    break;
+            // PROBE_SCROLL_BY="40,40,..." (P3 layers): scroll by each step, presenting a frame
+            // after each, so the read-back frame is one that reused retained layers.
+            let steps: Vec<f64> = std::env::var("PROBE_SCROLL_BY").ok().map(|s| s.split(',').filter_map(|v| v.trim().parse().ok()).collect()).unwrap_or_default();
+            for (i, dy) in std::iter::once(0.0).chain(steps.iter().copied()).enumerate() {
+                if dy != 0.0 {
+                    app.scroll_by(dy);
+                }
+                // A frame that overflowed vello's (small, growing) buffers is not shown: paint again.
+                for attempt in 0..6 {
+                    app.content_dirty = true;
+                    app.render_content(&mut buf);
+                    if let Some(px) = app.renderer.as_mut().and_then(|r| r.present()) {
+                        buf[..app.w * app.h].copy_from_slice(&px[..app.w * app.h]);
+                        if i == steps.len() {
+                            println!("probe gpu frame after {} held-back frame(s)", attempt);
+                        }
+                        break;
+                    }
                 }
             }
         }

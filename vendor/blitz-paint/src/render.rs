@@ -152,6 +152,10 @@ pub struct BlitzDomPainter<'dom, 'a> {
     pub(crate) nested: bool,
     /// Filtered images reused across frames (effects::EffectsCache), if the embedder keeps one.
     pub(crate) fx_cache: Option<&'a RefCell<crate::effects::EffectsCache>>,
+    /// sarko patch: root scroll to paint at instead of the document's (a compositor painting a
+    /// band of the page). Viewport-fixed boxes keep cancelling the document's scroll, so they
+    /// come out shifted by the difference (the embedder moves them back).
+    pub(crate) scroll_override: Option<blitz_dom::Point<f64>>,
 }
 
 impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
@@ -213,6 +217,7 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
             stopped: std::cell::Cell::new(false),
             nested: false,
             fx_cache: None,
+            scroll_override: None,
         }
     }
 
@@ -383,7 +388,9 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
     fn paint_root(&self, scene: &mut impl PaintScene, viewport_clip_rect: Rect) {
         // Simply render the document (the root element (note that this is not the same as the root node)))
         // scene.reset();
-        let viewport_scroll = self.dom.as_ref().viewport_scroll();
+        // sarko patch: a compositor painting a band of the page passes its own scroll origin
+        // (viewport-fixed boxes still use the document's: see `scroll_override`).
+        let viewport_scroll = self.scroll_override.unwrap_or_else(|| self.dom.as_ref().viewport_scroll());
 
         // A document without a root element (e.g. an empty iframe sub-document) has
         // nothing to paint.
@@ -936,6 +943,15 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
         clip_rect: Rect,
     ) {
         let node = &self.dom.as_ref().tree()[node_id];
+        // sarko patch: the embedder's compositor keeps viewport-fixed subtrees apart from
+        // scrolled content (the predicate of `hoisted_child_position`).
+        let tree = self.dom.as_ref().tree();
+        let fixed = !self.nested
+            && node.position() == Position::Fixed
+            && node.containing_block().and_then(|id| tree.get(id)).is_some_and(|cb| cb.is_root_element());
+        if fixed {
+            crate::effects::gpu_fixed(true);
+        }
 
         match &node.data {
             NodeData::Element(_) | NodeData::AnonymousBlock(_) => {
@@ -949,6 +965,9 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
             NodeData::Document(_) => {}
             // NodeData::Doctype => {}
             NodeData::Comment { .. } => {} // NodeData::ProcessingInstruction { .. } => {}
+        }
+        if fixed {
+            crate::effects::gpu_fixed(false);
         }
     }
 

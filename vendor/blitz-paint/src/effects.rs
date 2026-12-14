@@ -48,6 +48,15 @@ pub trait GpuFilters {
     fn backdrop(&mut self, _region: Rect, _w: u32, _h: u32, _k: f64, _ops: &[Op]) -> Option<ImageData> {
         None
     }
+    /// Painting enters (`true`) or leaves (`false`) a box fixed to the viewport (`position:
+    /// fixed` contained by the root): its commands do not move with the root scroll. Nested
+    /// calls pair up.
+    fn fixed(&mut self, _enter: bool) {}
+}
+
+/// Tell the embedder's compositor about a viewport-fixed subtree (see [`GpuFilters::fixed`]).
+pub(crate) fn gpu_fixed(enter: bool) {
+    gpu(|g| g.fixed(enter));
 }
 
 /// The embedder's backdrop from rendered pixels, if it has one (see [`GpuFilters::backdrop`]).

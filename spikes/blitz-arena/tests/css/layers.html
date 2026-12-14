@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- Retained page layers (tasks/perf-plan.md P3 step 3): scrolled frames must match a full
+     repaint. Fixed boxes above and below the content (z-index), a sticky box, a fixed box inside
+     a transformed ancestor (it scrolls), a nested scroller, a translucent overlay. -->
+<title>layers</title>
+<style>
+  body { margin: 0; font: 16px/1.5 sans-serif; background: #f4f1ea; }
+  .bg { position: fixed; z-index: -1; left: 0; top: 0; width: 100%; height: 100%;
+        background: linear-gradient(135deg, #e8f0ff, #fff0e8); }
+  header { position: fixed; z-index: 10; left: 0; right: 0; top: 0; height: 56px;
+           background: rgba(30, 30, 60, 0.85); color: white; padding: 0 16px; line-height: 56px; }
+  .badge { position: fixed; z-index: 11; right: 12px; bottom: 12px; width: 90px; height: 40px;
+           background: #c33; color: white; border-radius: 8px; text-align: center; line-height: 40px; }
+  main { padding: 80px 24px; }
+  .row { margin: 0 0 16px; padding: 12px; background: white; border-radius: 6px; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+  .sticky { position: sticky; top: 60px; background: #ffd; padding: 8px; }
+  .moved { transform: translateX(40px); }
+  .moved .inner-fixed { position: fixed; top: 300px; left: 10px; width: 60px; height: 30px; background: #393; }
+  #inner { height: 160px; overflow: auto; border: 2px solid #888; background: #fff; }
+  #inner p { margin: 4px 8px; }
+  .veil { position: fixed; z-index: 12; left: 200px; top: 100px; width: 200px; height: 120px;
+          background: rgba(0, 120, 255, 0.3); }
+</style>
+<div class="bg"></div>
+<header>Fixed header</header>
+<div class="badge">fixed</div>
+<div class="veil"></div>
+<main>
+  <div class="sticky">sticky (Blitz paints it as relative)</div>
+  <div class="moved"><div class="inner-fixed"></div>transformed ancestor with a fixed child</div>
+  <div id="inner"></div>
+  <div id="rows"></div>
+</main>
+<script>
+  const inner = document.getElementById('inner');
+  for (let i = 0; i < 30; i++) { const p = document.createElement('p'); p.textContent = 'nested scroller line ' + i; inner.appendChild(p); }
+  const rows = document.getElementById('rows');
+  for (let i = 0; i < 80; i++) { const d = document.createElement('div'); d.className = 'row'; d.textContent = 'Row ' + i + ' — the quick brown fox jumps over the lazy dog.'; rows.appendChild(d); }
+</script>
