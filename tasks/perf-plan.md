@@ -329,3 +329,23 @@ Engine-side needs (lead-owned files), for step 3 only:
   that expect premultiplied colour, so translucent pixels (anti-aliased edges, translucent
   elements) came out too bright after a blur / shadow. The crop pass now premultiplies every
   vello input (filter jobs at k = 1, backdrops at their k).
+
+### P3 step 2 (segment cache): measured, not built (2026-12-14)
+GPU timestamps between the stages of a segmented frame (glass / panes-header, GTX 1070; another
+agent's build was running, so the absolute values are high but the proportions hold):
+first segment (full frame) 1.8-4.2 ms; each later segment, a 1100x114 header band,
+0.7-1.1 ms; each backdrop crop + blur 0.1-0.4 ms. The bands cost vello's fixed per-render
+overhead (about 15-20 dispatches plus guard fold and submit), not pixels. The image atlas is
+persistent (vello_encoding image_cache), so it is not reallocated per render.
+
+Caching a segment by its command hash can only skip a band whose inputs did not change. A band
+draws the backdrop image cut from the pixels below it, and those change on every scroll frame:
+the frames that matter for frame rate would still render every band. So step 2 cannot make
+segments a strict win, and it was not built. The segment path stays opt-in.
+
+What would remove the cost: step 3 with **retained layer textures and our own composite**.
+Render the scrolled page into a retained texture larger than the viewport (re-rendered only
+when its content changes or the band runs out), and the fixed header into its own retained
+texture. Then a scroll frame is: translate the page layer, crop + blur its region for each
+backdrop (compute only), and composite page, backdrops and header in one compute/raster pass.
+That is no vello render on a pure scroll frame, instead of one full-frame plus one per backdrop.
