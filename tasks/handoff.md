@@ -79,6 +79,11 @@ example.com new-document JS setup 63 -> 17.6 ms, arena -2..3 MB per JS page; SAR
 for A/B; deferred: tab templates (~10 ms more), stencils on disk). Open: SARKO_SM_AUDIT flags
 0x110000 (regex Unicode table data) in ~1/4 jsrevive runs: audit false positive in
 js_sm/statics.rs, needs a fix (ignore non-pointer-looking values or that table).
+## VM STOPPED (not terminated) 2026-12-15 ~03:51 at the owner's request; resume planned ~04:30.
+On start: `aws ec2 start-instances --region us-east-1 --instance-ids i-0e90a564d9a3c983d`, then
+the public IP changes: update HostName of `sarko-linux` in ~/.ssh/config (describe-instances
+PublicIpAddress). The NVMe (/mnt/nvme) is wiped by a stop: remount/format it and rerun
+scripts/linux-vm/setup.sh (targets, sccache and xwin cache rebuild; first builds ~8 min).
 ## LEAD PAUSED by the owner 2026-12-15 ~03:48. Uncommitted in the main tree: devicePixelRatio getter
 (src/prelude.js, op 32 index 4 in jsdom.rs) -- built, jstest 44/44, selftest/chrome pass, but the
 headless probe reports dpr 1 even with SARKO_SCALE=1.25 (headless has no renderer scale), so it is
