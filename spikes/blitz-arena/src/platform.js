@@ -446,6 +446,7 @@
   tagClass.svg = globalThis.SVGSVGElement;
 
   let autoUpgrade = true;
+  let creating = false; // document.createElement in progress: upgrade at creation
   D.make = (id, t) => {
     let o;
     if (t === 1) {
@@ -454,7 +455,9 @@
       o = Object.create(C.prototype);
       o.__id = id;
       wrappers.set(id, o);
-      if (autoUpgrade && registry.size && tag.includes('-') && registry.has(tag) && !N(50, id)) upgrade(o, registry.get(tag));
+      // Upgrade when first seen only if created now (createElement) or connected; detached
+      // trees and template contents stay undefined until connected (see react()).
+      if (autoUpgrade && registry.size && tag.includes('-') && registry.has(tag) && (creating || N(47, id))) upgrade(o, registry.get(tag));
       return o;
     }
     o = Object.create((t === 3 ? Text : t === 8 ? Comment : Node).prototype);
@@ -465,8 +468,13 @@
   D.path = (id) => N(49, id);
 
   // Upgrade (and if connected, connect) every custom element in a subtree.
+  // Insertion upgrades (and connects) custom elements only when the tree is connected (DOM
+  // insertion steps); a detached tree or fragment keeps them undefined. `force`: clones and
+  // imports into this document, which upgrade at creation (HTML create-an-element).
+  // Polymer parses templates in detached fragments of the content's document: upgrading there
+  // ran attributeChangedCallback on raw "[[binding]]" attributes (YouTube).
   function react(rootId, connected, force) {
-    if (!registry.size || (!force && N(50, rootId))) return;
+    if (!registry.size || (!force && !connected)) return;
     for (const id of N(41, rootId, 0)) {
       let el = wrappers.get(id);
       if (!el) { autoUpgrade = false; try { el = wrap(id); } finally { autoUpgrade = true; } }
@@ -507,8 +515,9 @@
   NP.remove = function () { const p = this.parentNode; if (p) p.removeChild(this); };
   NP.cloneNode = function (deep) {
     if (this.nodeType === 9) return this;
+    const inert = N(50, this.__id); // a clone stays in the template contents' inert document
     const c = wrap(N(43, this.__id, deep ? 1 : 0));
-    if (c) react(c.__id, false, true);
+    if (c && !inert) react(c.__id, false, true);
     return c;
   };
   void origClone;
@@ -584,10 +593,12 @@
   Object.defineProperty(EP, 'shadowRoot', { get() { const r = wrap(N(46, this.__id, 1)); return r && r.__mode !== 'closed' ? r : null; }, configurable: true });
   Object.defineProperty(EP, 'assignedSlot', { get() { const p = this.parentNode; const r = p && p.shadowRoot; if (!r) return null; const name = this.getAttribute('slot') || ''; return r.querySelectorAll('slot').find((s) => (s.getAttribute('name') || '') === name) || null; }, configurable: true });
 
-  document.createElement = (t) => wrap(N(OP.create, String(t)));
-  document.createElementNS = (ns, t) => wrap(N(OP.create, String(t), ns == null ? '' : String(ns)));
+  const created = (id) => { creating = true; try { return wrap(id); } finally { creating = false; } };
+  document.createElement = (t) => created(N(OP.create, String(t)));
+  document.createElementNS = (ns, t) => created(N(OP.create, String(t), ns == null ? '' : String(ns)));
   document.createComment = (t) => wrap(N(42, t == null ? '' : String(t)));
-  document.importNode = (n, deep) => n.cloneNode(deep);
+  // Importing into this document upgrades the copies (template stamping), even from inert contents.
+  document.importNode = (n, deep) => { const c = wrap(N(43, n.__id, deep ? 1 : 0)); if (c) react(c.__id, false, true); return c; };
   document.adoptNode = (n) => { if (n.parentNode) n.remove(); return n; };
   document.createRange = () => ({
     setStart() {}, setEnd() {}, setStartBefore() {}, setEndAfter() {}, selectNode() {}, selectNodeContents() {}, collapse() {}, deleteContents() {},
@@ -612,6 +623,21 @@
       getElementById: (id) => root.querySelector('#' + CSS.escape(String(id))), getElementsByTagName: q('getElementsByTagName'), addEventListener() {}, removeEventListener() {} };
   }
   document.implementation = { createHTMLDocument: inertDocument, createDocument: () => inertDocument(''), createDocumentType: () => null, hasFeature: () => true };
+
+  // Template contents belong to the template's inert document (HTML "appropriate template
+  // contents owner document"): elements made through it are never upgraded. Polymer turns
+  // <template is="dom-repeat" items="[[...]]"> into t.ownerDocument.createElement('dom-repeat')
+  // and copies the binding attributes onto it; with the main document as owner that element
+  // was upgraded and decoded "[[...]]" as data (YouTube result lists).
+  let templateDoc = null;
+  Object.defineProperty(NP, 'ownerDocument', {
+    get() {
+      if (this.nodeType === 9) return null;
+      if (!N(50, this.__id)) return document;
+      return templateDoc || (templateDoc = inertDocument(''));
+    },
+    configurable: true,
+  });
 
   EP.attachInternals = function () {
     const el = this;

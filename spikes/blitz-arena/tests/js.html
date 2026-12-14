@@ -53,6 +53,21 @@ body { font-family: sans-serif; margin: 20px }
     connectedCallback() { this.textContent = 'custom element upgraded'; }
   });
   check('customElements', document.getElementById('card').textContent === 'custom element upgraded');
+  // Upgrade timing (Polymer template parsing relies on it): detached trees and template
+  // contents stay undefined; connecting or importing into the document upgrades.
+  let made = 0;
+  class XTiming extends HTMLElement { constructor() { super(); made++; } }
+  customElements.define('x-timing', XTiming);
+  const det = document.createDocumentFragment();
+  det.appendChild(document.createElement('div')).innerHTML = '<x-timing></x-timing>';
+  const tpl = document.createElement('template');
+  tpl.innerHTML = '<x-timing></x-timing>';
+  const inertClone = tpl.content.cloneNode(true);
+  const before = made;
+  const imported = document.importNode(tpl.content, true);
+  const afterImport = made;
+  document.body.appendChild(det);
+  check('custom element upgrade timing (detached, template clone, import, connect)', before === 0 && afterImport === 1 && made === 2 && !(inertClone.firstChild instanceof XTiming) && imported.firstChild instanceof XTiming);
   check('URL', new URL('/a/b?x=1', 'https://example.com/c').href === 'https://example.com/a/b?x=1');
   check('TextEncoder', new TextEncoder().encode('é').length === 2);
   // webstd stream (tasks/web-standards.md): event model, event loop, CSSOM, URL, crypto.
