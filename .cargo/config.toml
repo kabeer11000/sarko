@@ -4,3 +4,8 @@
 rustflags = ["-C", "link-arg=-Wl,--disable-dynamicbase", "-C", "link-arg=-Wl,--disable-high-entropy-va",
   # QuickJS recursion and layout of deep DOMs run on the main thread.
   "-C", "link-arg=-Wl,--stack,33554432"]
+
+# SpiderMonkey builds (feature `spidermonkey`, prebuilt mozjs = MSVC library; tasks/js-engine.md).
+# /MAP: the linker map locates SpiderMonkey's process statics (spikes/blitz-arena/src/js_sm/statics.rs).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "link-arg=/DYNAMICBASE:NO", "-C", "link-arg=/HIGHENTROPYVA:NO", "-C", "link-arg=/STACK:33554432", "-C", "link-arg=/MAP"]

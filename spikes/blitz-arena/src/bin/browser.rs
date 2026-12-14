@@ -17,6 +17,9 @@ use minifb::{CursorStyle, Key, KeyRepeat, MouseButton, MouseMode, Window, Window
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+#[path = "browser_parts/proc_mode.rs"]
+mod proc_mode;
+
 #[global_allocator]
 static GLOBAL: arena::Router = arena::Router;
 
@@ -62,6 +65,18 @@ fn selftest_run(app: &mut App, child: bool) {
     if std::env::args().any(|a| a == "--iframes") {
         std::process::exit(if blitz_arena::frames::selftest::run(app, child) { 0 } else { 1 });
     }
+    if let Some(i) = std::env::args().position(|a| a == "--wpt") {
+        // webstd stream: curated web-platform-tests (tests/wpt/MANIFEST.txt).
+        let filter = std::env::args().nth(i + 1).filter(|f| !f.starts_with("--"));
+        let (pass, total) = blitz_arena::webstd::wpt::run(app, filter.as_deref());
+        std::process::exit(if total > 0 && pass > 0 { 0 } else { 1 });
+    }
+    if std::env::args().any(|a| a == "--chrome") {
+        std::process::exit(if blitz_arena::chrome::selftest::run(app) { 0 } else { 1 });
+    }
+    if std::env::args().any(|a| a == "--anim") {
+        std::process::exit(if blitz_arena::anim::selftest::run(app, child) { 0 } else { 1 });
+    }
     if std::env::args().any(|a| a == "--media") {
         std::process::exit(if blitz_arena::media::selftest::run(app, child) { 0 } else { 1 });
     }
@@ -71,9 +86,15 @@ fn selftest_run(app: &mut App, child: bool) {
         let url = args.get(i + 1).cloned().unwrap_or_else(|| "https://www.youtube.com/".into());
         let t0 = Instant::now();
         app.new_tab(&url);
+        let mut buf = vec![0u32; app.w * app.h];
         while t0.elapsed() < Duration::from_secs(25) {
             app.pump_network();
             app.tick_js();
+            // Paint like the browser loop does (first-paint gate, animations advance per frame).
+            if app.content_dirty {
+                app.content_dirty = false;
+                app.render_content(&mut buf);
+            }
             std::thread::sleep(Duration::from_millis(5));
         }
         if let Ok(code) = std::env::var("PROBE_EVAL") {
@@ -86,7 +107,6 @@ fn selftest_run(app: &mut App, child: bool) {
                 }
             }
         }
-        let mut buf = vec![0u32; app.w * app.h];
         app.content_dirty = true;
         app.render_content(&mut buf);
         let tab = &app.tabs[0];
@@ -129,6 +149,12 @@ fn selftest_run(app: &mut App, child: bool) {
             println!("text: {}", text.split_whitespace().take(400).collect::<Vec<_>>().join(" "));
         }
         return;
+    }
+    if std::env::args().any(|a| a == "--jsrevive") {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("js.html");
+        let url = format!("file:///{}", path.display().to_string().replace('\\', "/"));
+        let ok = blitz_arena::jsrevive::run(app, child, &url);
+        std::process::exit(if ok { 0 } else { 1 });
     }
     if std::env::args().any(|a| a == "--jstest") {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("js.html");
@@ -248,94 +274,9 @@ fn cursor_style(c: CursorIcon) -> CursorStyle {
     }
 }
 
-/// Left click in the browser chrome (tabs, toolbar).
-fn chrome_click(app: &mut App, mouse: (f32, f32)) {
-    let Some(id) = app.chrome_hit(mouse.0, mouse.1) else { return };
-    let i = app.active;
-    match id.as_str() {
-        "new" => app.new_tab(HOME),
-        "back" if app.tabs[i].hist > 0 => {
-            app.tabs[i].hist -= 1;
-            let url = app.tabs[i].url().to_string();
-            app.load(i, url, false);
-        }
-        "fwd" if app.tabs[i].hist + 1 < app.tabs[i].history.len() => {
-            app.tabs[i].hist += 1;
-            let url = app.tabs[i].url().to_string();
-            app.load(i, url, false);
-        }
-        "reload" => {
-            let url = app.tabs[i].url().to_string();
-            app.load(i, url, false);
-        }
-        "url" => app.edit = Some(String::new()),
-        "hib" => app.round_trip(),
-        s => {
-            if let Some(n) = s.strip_prefix("close-").and_then(|n| n.parse().ok()) {
-                app.close_tab(n);
-            } else if let Some(n) = s.strip_prefix("tab-").and_then(|n| n.trim_end_matches("-t").parse().ok()) {
-                app.activate(n);
-            }
-        }
-    }
-}
-
-fn main() {
-    string_cache::set_dynamic_set_locator(atom_locator);
-    let dir = data_dir();
-    assert!(foldhash::set_global_seed(profile_seed(&dir)), "hash seed already set");
-    let files = common::pack::map();
-    let statics = prewarm(&files);
-    let statics_fp = statics.used();
-    let chrome = Arena::create().expect("chrome arena");
-
-    let selftest = std::env::args().find(|a| a.starts_with("--selftest"));
-    if let Some(mode) = selftest {
-        let mut app = App {
-            tabs: Vec::new(),
-            active: 0,
-            next_tab: 1,
-            next_req: 1,
-            fetcher: net::Fetcher::new(),
-            handlers: HashMap::new(),
-            doc_reqs: HashMap::new(),
-            script_reqs: HashMap::new(),
-            js_fetch_reqs: HashMap::new(),
-            js_enabled: true,
-            renderer: None,
-            files,
-            statics_fp,
-            chrome: Some(chrome),
-            chrome_buf: Vec::new(),
-            chrome_dirty: true,
-            content_dirty: true,
-            edit: None,
-            w: 1100,
-            h: 800,
-            hover: None,
-            status: String::new(),
-            exiting: false,
-        idle_after: Duration::from_secs(3600),
-            dir,
-        };
-        selftest_run(&mut app, mode == "--selftest-child");
-        drop(statics);
-        return;
-    }
-
-    let mut window = Window::new("sarko (Blitz)", 1200, 820, WindowOptions { resize: true, ..Default::default() }).expect("window");
-    window.set_target_fps(60);
-    let input = std::rc::Rc::new(std::cell::RefCell::new(Vec::<u32>::new()));
-    struct Sink(std::rc::Rc<std::cell::RefCell<Vec<u32>>>);
-    impl minifb::InputCallback for Sink {
-        fn add_char(&mut self, c: u32) {
-            self.0.borrow_mut().push(c);
-        }
-    }
-    window.set_input_callback(Box::new(Sink(input.clone())));
-    blitz_arena::input::set_clipboard_owner(window.get_window_handle() as usize);
-
-    let mut app = App {
+/// The App every mode starts from (window size in pixels, idle time before auto-hibernate).
+fn new_app(files: blitz_arena::engine::Files, statics_fp: usize, chrome: Arena, dir: std::path::PathBuf, (w, h): (usize, usize), idle_after: Duration) -> App {
+    App {
         tabs: Vec::new(),
         active: 0,
         next_tab: 1,
@@ -354,22 +295,85 @@ fn main() {
         chrome_dirty: true,
         content_dirty: true,
         edit: None,
-        w: 1200,
-        h: 820,
+        w,
+        h,
         hover: None,
         status: String::new(),
         exiting: false,
-        idle_after: Duration::from_secs(std::env::var("SARKO_IDLE_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(90)),
+        shell: Default::default(),
+        idle_after,
         dir,
-    };
+    }
+}
+
+fn main() {
+    string_cache::set_dynamic_set_locator(atom_locator);
+    let dir = data_dir();
+    assert!(foldhash::set_global_seed(profile_seed(&dir)), "hash seed already set");
+    let files = common::pack::map();
+    let statics = prewarm(&files);
+    let statics_fp = statics.used();
+    let chrome = Arena::create().expect("chrome arena");
+
+    blitz_arena::anim::init_reduced_motion();
+    let selftest = std::env::args().find(|a| a.starts_with("--selftest"));
+    if selftest.as_deref() == Some("--selftest") && std::env::args().any(|a| a == "--process") {
+        let Some(exe) = proc_mode::content_exe() else {
+            println!("process selftest: sarko_content.exe must be built beside this exe");
+            std::process::exit(1)
+        };
+        std::process::exit(if proc_mode::selftest(exe, &dir) { 0 } else { 1 });
+    }
+    if let Some(mode) = selftest {
+        let mut app = new_app(files, statics_fp, chrome, dir, (1100, 800), Duration::from_secs(3600));
+        selftest_run(&mut app, mode == "--selftest-child");
+        drop(statics);
+        return;
+    }
+
+    // Per-monitor DPI aware: the frame is rendered at device resolution instead of being
+    // bitmap-stretched (blurry text) by Windows on 125%/150% displays. Sizes stay CSS pixels.
+    blitz_arena::embed::win::dpi_aware();
+    let mut scale = blitz_arena::embed::win::dpi_scale(0);
+    let mut window = Window::new("sarko", (1200.0 * scale) as usize, (820.0 * scale) as usize, WindowOptions { resize: true, ..Default::default() }).expect("window");
+    let hwnd = window.get_window_handle() as usize;
+    // Window chrome (src/chrome/win.rs): last placement, title bar matching the theme.
+    blitz_arena::chrome::win::restore_placement(&dir, hwnd);
+    let dark = blitz_arena::chrome::win::dark_theme(&dir);
+    blitz_arena::chrome::win::title_bar(hwnd, dark);
+    window.set_target_fps(60);
+    let input = std::rc::Rc::new(std::cell::RefCell::new(Vec::<u32>::new()));
+    struct Sink(std::rc::Rc<std::cell::RefCell<Vec<u32>>>);
+    impl minifb::InputCallback for Sink {
+        fn add_char(&mut self, c: u32) {
+            self.0.borrow_mut().push(c);
+        }
+    }
+    window.set_input_callback(Box::new(Sink(input.clone())));
+    blitz_arena::input::set_clipboard_owner(hwnd);
+
+    let idle = Duration::from_secs(std::env::var("SARKO_IDLE_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(90));
+    let (w0, h0) = window.get_size();
+    let css = |v: usize| (v as f64 / scale).ceil() as usize;
+    let mut app = new_app(files, statics_fp, chrome, dir.clone(), (css(w0).max(1), css(h0).max(CHROME_H + 1)), idle);
+    app.shell.dark = dark;
     // Downloads (Content-Disposition, <a download>) go to the Downloads folder (forms stream).
     app.fetcher.set_interceptor(Some(blitz_arena::forms::download_interceptor(None)));
     // HTTP auth prompt in the address bar: (tab, challenge, typed "user:password").
     let mut auth: Option<(u64, net::Challenge, String)> = None;
+    // Process per tab (SARKO_PROCESS=1): this process keeps the window, chrome and network.
+    if let Some(exe) = proc_mode::content_exe() {
+        let tabs = proc_mode::new_tabs(exe, &app.dir.clone(), None, app.w, app.h);
+        return proc_mode::run(window, app, input, tabs);
+    }
     // Renderer outside every arena; GPU when available (SARKO_RENDER=cpu forces CPU,
     // SARKO_RENDER=legacy keeps the old in-arena raster).
     if std::env::var("SARKO_RENDER").as_deref() != Ok("legacy") {
-        app.renderer = Some(blitz_arena::render::Renderer::new(&window, 1200, 820));
+        let (pw, ph) = window.get_size();
+        let mut r = blitz_arena::render::Renderer::new(&window, pw as u32, ph as u32);
+        scale = blitz_arena::embed::win::dpi_scale(hwnd as isize);
+        r.set_scale(scale);
+        app.renderer = Some(r);
     }
     if std::env::args().any(|a| a == "--fresh") || !app.restore_session() {
         app.new_tab(HOME);
@@ -384,18 +388,37 @@ fn main() {
     let mut was_down = [false; 3];
     let mut page_press = [false; 3];
     let mut last_mouse = (-1.0f32, -1.0f32);
+    let mut was_in_page = false;
     let mut last_scroll = 0.0f64;
     let mut cursor = CursorIcon::Default;
     // Wheel distance still to scroll (pixels, DOM sign); spread over a few frames.
     let mut wheel_left = 0.0f64;
+    // SARKO_FRAME_STATS=1: phase medians of the last 30 painted frames in the title and on stderr
+    // (tasks/render-perf.md).
+    let frame_stats = std::env::var_os("SARKO_FRAME_STATS").is_some();
+    let (mut stats_log, mut stats_text, mut last_present) = (Vec::new(), String::new(), Instant::now());
+    let fps_limit = std::env::var_os("SARKO_FPS_LIMIT").is_some();
+    // SARKO_AUTOSCROLL=<px per frame>: the page scrolls itself up and down (frame-time
+    // measurements in a real window without synthetic input).
+    let mut autoscroll: f64 = std::env::var("SARKO_AUTOSCROLL").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+    // Window client size in device pixels; app.w / app.h are CSS pixels (device / scale).
+    let mut device = (0usize, 0usize);
+    let mut had_overlays = false; // chrome popups shown last painted frame
     while window.is_open() {
-        let (w, h) = window.get_size();
-        if (w, h) != (app.w, app.h) || buf.len() != w.max(1) * h.max(CHROME_H + 1) {
-            app.w = w.max(1);
-            app.h = h.max(CHROME_H + 1);
+        let t_frame = Instant::now();
+        // WM_DPICHANGED (moved to a monitor with another scale): GetDpiForWindow follows it.
+        // ponytail: the window keeps its device size (Windows' suggested rect is not applied),
+        // so the CSS size changes instead; apply the suggested rect if that bothers anyone.
+        let s = if app.renderer.is_some() { blitz_arena::embed::win::dpi_scale(hwnd as isize) } else { 1.0 };
+        let (pw, ph) = window.get_size();
+        if (pw, ph) != device || s != scale || buf.is_empty() {
+            (device, scale) = ((pw.max(1), ph.max(1)), s);
+            app.w = (device.0 as f64 / scale).ceil() as usize;
+            app.h = ((device.1 as f64 / scale).ceil() as usize).max(CHROME_H + 1);
             buf = vec![0; app.w * app.h];
             if let Some(r) = app.renderer.as_mut() {
-                r.resize(app.w as u32, app.h as u32);
+                r.set_scale(scale);
+                r.resize(device.0 as u32, device.1 as u32);
             }
             app.chrome_dirty = true;
             app.content_dirty = true;
@@ -406,8 +429,8 @@ fn main() {
         let mods = Mods { ctrl, shift, alt };
         let chars: Vec<u32> = std::mem::take(&mut *input.borrow_mut());
         let typed: String = chars.into_iter().filter_map(char::from_u32).filter(|c| !c.is_control()).collect();
-        // Typed text goes to the address bar while editing it, else to the page (before the
-        // key loop, so Space only scrolls when the page did not take it).
+        // Typed text goes to the address bar or find field while editing them, else to the
+        // page (before the key loop, so Space only scrolls when the page did not take it).
         let mut page_took_text = false;
         if auth.is_none() {
             if let Some((tab, ch)) = blitz_arena::forms::take_auth_prompt() {
@@ -425,18 +448,14 @@ fn main() {
                 Some((u, p)) => format!("{u}:{}", "*".repeat(p.chars().count())),
                 None => typed_secret.clone(),
             };
+            app.shell.caret = shown.chars().count();
+            app.shell.select_all = false;
             app.edit = Some(shown);
             app.chrome_dirty = true;
-        } else if let Some(e) = &mut app.edit {
-            if !ctrl && !typed.is_empty() {
-                e.push_str(&typed);
-                app.chrome_dirty = true;
-            }
-        } else if !ctrl && !alt && !typed.is_empty() {
+        } else if !ctrl && !typed.is_empty() && !app.shell_text(&typed) && !alt {
             page_took_text = app.text_input(&typed);
         }
         for key in window.get_keys_pressed(KeyRepeat::Yes) {
-            app.chrome_dirty = true;
             if let Some((tab, ch, secret)) = &mut auth {
                 match key {
                     Key::Enter | Key::NumPadEnter => {
@@ -455,87 +474,41 @@ fn main() {
                 auth = None;
                 app.edit = None;
                 app.status.clear();
+                app.chrome_dirty = true;
                 continue;
             }
-            app.status.clear();
-            if let Some(e) = &mut app.edit {
+            if !app.status.is_empty() {
+                app.status.clear();
+                app.chrome_dirty = true;
+            }
+            // Browser shortcuts, the address bar and the find field (src/chrome/commands.rs).
+            if app.shell_key(&format!("{key:?}"), mods) {
+                continue;
+            }
+            // The page first (focused input, JS listeners, Tab focus), then the shell's
+            // scrolling keys if the page did not take the key.
+            let took = match dom_key(key) {
+                Some((k, code)) => app.key_down(k, code, mods),
+                None => match letter(key) {
+                    Some((k, code)) if ctrl => app.key_down(&k, &code, mods),
+                    _ => false,
+                },
+            };
+            if !took {
+                let page = app.view().1 as f64 / app.zoom() as f64 * 0.9;
                 match key {
-                    Key::Enter | Key::NumPadEnter => {
-                        let url = normalize_url(e);
-                        app.edit = None;
-                        let i = app.active;
-                        app.load(i, url, true);
-                        continue;
-                    }
-                    Key::Escape => {
-                        app.edit = None;
-                        continue;
-                    }
-                    Key::Backspace => {
-                        e.pop();
-                        continue;
-                    }
+                    Key::Down => app.scroll_by(40.0),
+                    Key::Up => app.scroll_by(-40.0),
+                    Key::PageDown => app.scroll_by(page),
+                    Key::Space if !page_took_text => app.scroll_by(if shift { -page } else { page }),
+                    Key::PageUp => app.scroll_by(-page),
+                    Key::Home => app.scroll_by(-1e9),
+                    Key::End => app.scroll_by(1e9),
                     _ => {}
                 }
             }
-            let i = app.active;
-            match key {
-                Key::L if ctrl => app.edit = Some(String::new()),
-                Key::T if ctrl => app.new_tab(HOME),
-                Key::W if ctrl => app.close_tab(i),
-                Key::Tab if ctrl => {
-                    let n = app.tabs.len();
-                    app.activate(if shift { (i + n - 1) % n } else { (i + 1) % n });
-                }
-                Key::H if ctrl && shift => {
-                    for j in 0..app.tabs.len() {
-                        if j != app.active {
-                            let _ = app.sleep(j);
-                        }
-                    }
-                }
-                Key::H if ctrl => app.round_trip(),
-                Key::F5 => {
-                    let url = app.tabs[i].url().to_string();
-                    app.load(i, url, false);
-                }
-                Key::Left if alt && app.tabs[i].hist > 0 => {
-                    app.tabs[i].hist -= 1;
-                    let url = app.tabs[i].url().to_string();
-                    app.load(i, url, false);
-                }
-                Key::Right if alt && app.tabs[i].hist + 1 < app.tabs[i].history.len() => {
-                    app.tabs[i].hist += 1;
-                    let url = app.tabs[i].url().to_string();
-                    app.load(i, url, false);
-                }
-                _ if app.edit.is_some() => {}
-                _ => {
-                    // The page first (focused input, JS listeners, Tab focus), then the
-                    // shell's scrolling keys if the page did not take the key.
-                    let took = match dom_key(key) {
-                        Some((k, code)) => app.key_down(k, code, mods),
-                        None => match letter(key) {
-                            Some((k, code)) if ctrl => app.key_down(&k, &code, mods),
-                            _ => false,
-                        },
-                    };
-                    if !took {
-                        match key {
-                            Key::Down => app.scroll_by(40.0),
-                            Key::Up => app.scroll_by(-40.0),
-                            Key::PageDown => app.scroll_by(app.view().1 as f64 * 0.9),
-                            Key::Space if !page_took_text => app.scroll_by(app.view().1 as f64 * if shift { -0.9 } else { 0.9 }),
-                            Key::PageUp => app.scroll_by(-(app.view().1 as f64) * 0.9),
-                            Key::Home => app.scroll_by(-1e9),
-                            Key::End => app.scroll_by(1e9),
-                            _ => {}
-                        }
-                    }
-                }
-            }
         }
-        if app.edit.is_none() {
+        if app.edit.is_none() && !app.shell.find.as_ref().is_some_and(|f| f.focused) {
             for key in window.get_keys_released() {
                 if let Some((k, code)) = dom_key(key) {
                     app.key_up(k, code, mods);
@@ -543,14 +516,16 @@ fn main() {
             }
         }
 
-        let mouse = window.get_mouse_pos(MouseMode::Discard).unwrap_or((-1.0, -1.0));
-        let in_page = mouse.0 >= 0.0 && mouse.1 >= CHROME_H as f32;
+        let mouse = window.get_mouse_pos(MouseMode::Discard).map_or((-1.0, -1.0), |(x, y)| ((x as f64 / scale) as f32, (y as f64 / scale) as f32));
+        let in_page = mouse.0 >= 0.0 && !app.over_chrome(mouse.0, mouse.1);
         if mouse != last_mouse {
-            if in_page {
+            app.chrome_move(mouse.0, mouse.1, was_down[0]);
+            if in_page && app.shell.sb_drag.is_none() {
                 app.pointer_move(mouse.0, mouse.1, mods);
-            } else if last_mouse.1 >= CHROME_H as f32 {
+            } else if was_in_page {
                 app.pointer_leave();
             }
+            was_in_page = in_page;
             last_mouse = mouse;
         }
         for (b, button) in [MouseButton::Left, MouseButton::Middle, MouseButton::Right].into_iter().enumerate() {
@@ -560,20 +535,24 @@ fn main() {
             }
             was_down[b] = down;
             if !down {
+                app.chrome_up();
                 if std::mem::take(&mut page_press[b]) {
                     app.pointer_up(mouse.0, mouse.1, b as u8, mods);
                 }
                 continue;
             }
-            app.status.clear();
-            app.chrome_dirty = true;
+            if !app.status.is_empty() {
+                app.status.clear();
+                app.chrome_dirty = true;
+            }
             if !in_page {
-                if b == 0 {
-                    chrome_click(&mut app, mouse);
-                }
+                app.chrome_down(mouse.0, mouse.1, b as u8);
                 continue;
             }
-            app.edit = None;
+            if b == 0 && app.scrollbar_down(mouse.0, mouse.1) {
+                continue;
+            }
+            app.page_pressed();
             page_press[b] = true;
             app.pointer_down(mouse.0, mouse.1, b as u8, mods);
             if b == 1 {
@@ -596,7 +575,13 @@ fn main() {
             }
         }
         if let Some((_, dy)) = window.get_scroll_wheel() {
-            wheel_left -= dy as f64 * 6.0;
+            if ctrl && in_page {
+                app.zoom_step(if dy > 0.0 { 1 } else { -1 });
+            } else if !in_page && mouse.0 >= 0.0 {
+                app.chrome_wheel(mouse.0, mouse.1, dy);
+            } else {
+                wheel_left -= dy as f64 * 6.0;
+            }
         }
         if wheel_left != 0.0 && in_page {
             // Smooth-ish scrolling: a third of the remaining distance per frame.
@@ -620,36 +605,86 @@ fn main() {
             app.hover = link;
             app.chrome_dirty = true;
         }
-        let c = if in_page { app.cursor() } else { CursorIcon::Default };
+        let c = if in_page {
+            app.cursor()
+        } else if matches!(app.shell.hover.as_deref(), Some("url" | "find-q")) {
+            CursorIcon::Text
+        } else {
+            CursorIcon::Default
+        };
         if c != cursor {
             cursor = c;
             window.set_cursor_style(cursor_style(c));
         }
 
+        if autoscroll != 0.0 {
+            let before = app.tabs[app.active].root().map_or(0.0, |r| r.scroll);
+            let (vw, vh) = app.view();
+            app.wheel(vw as f32 / 2.0, (CHROME_H as u32 + vh / 2) as f32, 0.0, autoscroll);
+            if app.tabs[app.active].root().is_some_and(|r| r.scroll == before) {
+                autoscroll = -autoscroll; // bounce at the ends
+            }
+        }
         app.pump_network();
         app.tick_js();
         app.auto_sleep();
+        app.chrome_tick();
 
         let painted = app.content_dirty || app.chrome_dirty;
-        if app.renderer.is_some() {
-            // GPU (or retained CPU) renderer: every region is repainted on each presented frame.
-            if painted {
-                if app.chrome_dirty {
-                    app.render_chrome(); // rebuilds the chrome document only
-                }
-                app.content_dirty = false;
-                app.render_content(&mut buf);
-                app.paint_chrome();
-                let title = format!("{} - sarko (Blitz) [{}]", app.tabs[app.active].title, app.renderer.as_ref().unwrap().backend());
+        if painted {
+            // SARKO_FRAME_STATS=1 appends the frame-phase medians (tasks/render-perf.md).
+            let title = format!("{} - sarko{}{stats_text}", app.tabs[app.active].title, if stats_text.is_empty() { "" } else { " " });
+            if title != app.shell.title {
                 window.set_title(&title);
-                let frame = app.renderer.as_mut().unwrap().present().map(|px| px.to_vec());
-                let ok = match frame {
-                    Some(px) => window.update_with_buffer(&px, app.w, app.h).is_ok(),
+                app.shell.title = title;
+            }
+        }
+        if app.renderer.is_some() {
+            // GPU: every region is repainted on each presented frame. CPU: regions keep their
+            // pixels, so only the dirty ones are repainted.
+            if painted {
+                // Chrome popups (menu, find bar, tooltip, panel) draw over the content region:
+                // while one shows or just closed, retained content pixels are stale.
+                let overlays = app.shell.menu.is_some() || app.shell.find.is_some() || app.shell.tip.is_some() || app.shell.panel;
+                let all = !app.renderer.as_ref().unwrap().retains_regions() || (app.chrome_dirty && (overlays || had_overlays));
+                had_overlays = overlays;
+                let chrome_changed = app.chrome_dirty;
+                if chrome_changed {
+                    app.render_chrome(); // rebuilds the chrome documents only
+                }
+                if app.content_dirty || all {
+                    app.content_dirty = false;
+                    app.render_content(&mut buf);
+                    app.paint_scrollbar(); // drawn over the content region
+                }
+                if chrome_changed || all {
+                    app.paint_chrome();
+                }
+                let (w, h) = device;
+                let r = app.renderer.as_mut().unwrap();
+                let ok = match r.present() {
+                    Some(px) => window.update_with_buffer(px, w, h).is_ok(),
                     None => {
+                        // Window surface: present() waits for vsync, which paces painted frames.
+                        // minifb's sleep limiter on top beats against it (uneven frame times
+                        // while scrolling), so it only paces idle frames.
+                        // SARKO_FPS_LIMIT=1 keeps the limiter (A/B, tasks/render-perf.md).
+                        window.set_target_fps(if fps_limit { 60 } else { 0 });
                         window.update();
+                        window.set_target_fps(60);
                         true
                     }
                 };
+                app.shell.stats.frame(t_frame.elapsed().as_secs_f64() * 1000.0);
+                if frame_stats {
+                    stats_log.push((last_present.elapsed().as_secs_f64() * 1e3, app.renderer.as_ref().unwrap().last));
+                    last_present = Instant::now();
+                    if stats_log.len() == 30 {
+                        stats_text = blitz_arena::render::stats_line(&stats_log);
+                        eprintln!("frame stats: {stats_text}");
+                        stats_log.clear();
+                    }
+                }
                 if !ok {
                     break;
                 }
@@ -668,15 +703,15 @@ fn main() {
             buf[..n].copy_from_slice(&app.chrome_buf[..n]);
         }
         if painted {
-            let title = format!("{} - sarko (Blitz)", app.tabs[app.active].title);
-            window.set_title(&title);
             if window.update_with_buffer(&buf, app.w, app.h).is_err() {
                 break;
             }
+            app.shell.stats.frame(t_frame.elapsed().as_secs_f64() * 1000.0);
         } else {
             window.update();
         }
     }
+    blitz_arena::chrome::win::save_placement(&dir, hwnd);
     app.save_session();
     drop(statics);
 }

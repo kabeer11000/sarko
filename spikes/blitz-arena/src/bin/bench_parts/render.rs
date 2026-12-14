@@ -1,0 +1,156 @@
+//! Render suite (bench `--only render`): per-frame phase times while scrolling, driven like
+//! browser.rs (wheel + hover move + input/JS tick, then render_content + chrome + present) on
+//! vello_cpu and on the GPU (no readback = surface cost). Phases come from
+//! `render::FrameStats`: input (wheel, hover, JS tick), resolve (style + layout), scene
+//! (blitz-paint walk), effects (software filters), raster (backend raster + present).
+//! Also counts how often each page asks for a repaint with no input (idle repaints/s).
+//! Methodology and results: tasks/render-perf.md.
+
+use super::*;
+use blitz_arena::input::Mods;
+use blitz_arena::render::FrameStats;
+
+fn css_fixture(name: &str) -> String {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("css").join(name);
+    format!("file:///{}", p.display().to_string().replace('\\', "/"))
+}
+
+/// Pages: real sites (long article, link list, glass header) unless --no-net, then fixtures.
+fn pages(cfg: &Cfg) -> Vec<(String, String)> {
+    let mut v: Vec<(String, String)> = Vec::new();
+    if !cfg.sites.is_empty() {
+        for (n, u) in [("wikipedia", "https://en.wikipedia.org/wiki/Web_browser"), ("hn", "https://news.ycombinator.com/")] {
+            v.push((n.into(), u.into()));
+        }
+    }
+    v.push(("article".into(), fixture("article.html")));
+    v.push(("cards".into(), fixture("cards.html")));
+    v.push(("glass".into(), fixture("glass.html")));
+    v.push(("panes-header".into(), css_fixture("panes-header.html")));
+    // Last: media.rs keeps per-slot video state after a tab closes, and the next document in
+    // the slot panics in media::paint (stale node id; reported in tasks/render-perf.md).
+    if !cfg.sites.is_empty() {
+        v.push(("panes".into(), "https://panes.kabeers.network/".into()));
+    }
+    v
+}
+
+/// One browser-shaped frame scrolling by `dy`: (input ms, phase stats, total ms).
+fn scroll_frame(app: &mut App, buf: &mut Vec<u32>, dy: f64) -> (f64, FrameStats, f64) {
+    let (x, y) = (W as f32 / 2.0, (CHROME_H + 400) as f32);
+    let t = Instant::now();
+    app.wheel(x, y, 0.0, dy);
+    app.pointer_move(x, y, Mods::default());
+    app.tick_input();
+    app.tick_js();
+    let input = ms(t);
+    app.content_dirty = true;
+    app.render_content(buf);
+    app.paint_chrome();
+    let r = app.renderer.as_mut().expect("renderer");
+    let _ = r.present();
+    let stats = r.last;
+    app.content_dirty = false;
+    (input, stats, ms(t))
+}
+
+/// Frames per second in which the page itself made the content dirty (timers, animations,
+/// late loads) with no input, over `secs`, at ~60 Hz.
+fn idle_repaints(app: &mut App, buf: &mut Vec<u32>, secs: f64) -> f64 {
+    let t0 = Instant::now();
+    let mut n = 0u32;
+    while t0.elapsed().as_secs_f64() < secs {
+        app.content_dirty = false;
+        app.pump_network();
+        app.tick_input();
+        app.tick_js();
+        if app.content_dirty {
+            n += 1;
+            app.render_content(buf);
+            app.paint_chrome();
+            let _ = app.renderer.as_mut().expect("renderer").present();
+        }
+        std::thread::sleep(Duration::from_millis(16));
+    }
+    n as f64 / secs
+}
+
+pub fn suite(app: &mut App, cfg: &Cfg) -> Value {
+    let frames = if cfg.quick { 30 } else { 90 };
+    let cpu = Renderer::offscreen(Want::Cpu, W as u32, H as u32);
+    let gpu = Renderer::offscreen(Want::GpuNoReadback, W as u32, H as u32);
+    let backends = json!({ "cpu": cpu.backend(), "gpu": gpu.backend() });
+    // WARP (the build VM's software DX12 adapter) takes ~1.5 s per frame: CPU numbers only.
+    let labels: &[(usize, &str)] = if gpu.backend().contains("Basic Render") || gpu.backend().starts_with("cpu") { &[(0, "cpu")] } else { &[(0, "cpu"), (1, "gpu")] };
+    let mut rens = [Some(cpu), Some(gpu)];
+    let mut buf = vec![0u32; W * H];
+    for r in &mut rens {
+        app.renderer = r.take();
+        warm_up(app, &mut buf);
+        *r = app.renderer.take();
+    }
+    let cap = Duration::from_secs(if cfg.quick { 12 } else { 20 });
+    let mut rows = Vec::new();
+    for (name, url) in pages(cfg) {
+        eprintln!("bench: render {name}");
+        app.renderer = rens[0].take();
+        app.new_tab(&url);
+        app.active = 0;
+        wait_idle(app, cap);
+        app.render_chrome();
+        let idle = idle_repaints(app, &mut buf, if cfg.quick { 2.0 } else { 4.0 });
+        let mut row = json!({ "name": name, "url": url, "idle_repaints_per_s": r2(idle) });
+        if let Some(root) = app.tabs[0].root() {
+            row["height_px"] = json!(root.doc.try_root_element().map_or(0.0, |r| r.final_layout().size.height as f64).round());
+        }
+        rens[0] = app.renderer.take();
+        for &(k, label) in labels {
+            app.renderer = rens[k].take();
+            if let Some(root) = app.tabs[0].root() {
+                root.scroll = 0.0;
+            }
+            let mut dy = 40.0; // px per frame: a fast wheel scroll as browser.rs spreads it
+            scroll_frame(app, &mut buf, 0.0); // warm this backend's caches for the page
+            let mut cols: [Vec<f64>; 7] = Default::default();
+            for _ in 0..frames {
+                let before = app.tabs[0].root().map_or(0.0, |r| r.scroll);
+                let (input, s, total) = scroll_frame(app, &mut buf, dy);
+                if app.tabs[0].root().is_some_and(|r| r.scroll == before) {
+                    dy = -dy; // an end was reached: scroll back
+                }
+                for (c, v) in cols.iter_mut().zip([input, s.resolve, s.scene, s.effects, s.raster, total, s.total() + input]) {
+                    c.push(v);
+                }
+            }
+            for (c, key) in cols.iter().zip(["input", "resolve", "scene", "effects", "raster", "total", "sum"]) {
+                row[format!("{label}_{key}_ms")] = r2(median(c));
+            }
+            row[format!("{label}_total_p90_ms")] = r2(p90(&cols[5]));
+            row[format!("{label}_total_max_ms")] = r2(cols[5].iter().cloned().fold(0.0, f64::max));
+            rens[k] = app.renderer.take();
+        }
+        rows.push(row);
+        close_all(app);
+    }
+    json!({ "frames": frames, "step_px": 40, "viewport": [W, H - CHROME_H], "renderers": backends, "pages": rows })
+}
+
+pub fn markdown(s: &mut String, r: &Value) {
+    let _ = writeln!(
+        s,
+        "## Render (scroll, {} frames of {} px, viewport {}; medians in ms)\n\nRenderers: cpu `{}`, gpu `{}` (no readback). input = wheel + hover + JS tick; scene = blitz-paint walk without effects; effects = software filters; raster = backend raster + present.\n",
+        f(&r["frames"]), f(&r["step_px"]), f(&r["viewport"]), f(&r["renderers"]["cpu"]), f(&r["renderers"]["gpu"])
+    );
+    let _ = writeln!(s, "| page | backend | total med | p90 | max | input | resolve | scene | effects | raster | idle repaints/s |\n|---|---|---|---|---|---|---|---|---|---|---|");
+    for p in r["pages"].as_array().into_iter().flatten() {
+        for b in ["cpu", "gpu"] {
+            let g = |k: &str| f(&p[format!("{b}_{k}")]);
+            let _ = writeln!(
+                s,
+                "| {} | {b} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+                f(&p["name"]), g("total_ms"), g("total_p90_ms"), g("total_max_ms"), g("input_ms"), g("resolve_ms"), g("scene_ms"), g("effects_ms"), g("raster_ms"), f(&p["idle_repaints_per_s"])
+            );
+        }
+    }
+    let _ = writeln!(s);
+}

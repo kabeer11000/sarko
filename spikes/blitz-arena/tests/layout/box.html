@@ -1,0 +1,28 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{font:14px Arial;margin:20px;background:#fff}
+.row{display:flex;gap:16px;margin:8px 0}
+.row>div{background:#9cf;padding:4px}
+.grid{display:grid;grid-template-columns:repeat(4,60px);gap:10px 20px;margin:8px 0}
+.grid>div{background:#fc9;height:30px}
+.ar{width:160px;aspect-ratio:16/9;background:#c9f}
+.of{width:120px;height:60px;border:1px solid #000;background:#eee}
+.clip{width:100px;height:100px;border-radius:50%;overflow:hidden;background:red}
+.clip>div{width:100px;height:100px;background:#3a3}
+.z{position:relative;height:80px}
+.z div{position:absolute;width:60px;height:60px}
+.fl{float:left;width:80px;height:60px;margin:0 10px 4px 0;background:#9c9}
+table{border-collapse:collapse}td,th{border:1px solid #888;padding:2px 8px}
+</style></head><body>
+<div class="row"><div>flex</div><div>gap</div><div>16px</div></div>
+<div class="grid"><div></div><div></div><div></div><div></div><div></div><div></div></div>
+<div style="display:flex;gap:20px;align-items:start">
+<div class="ar">aspect 16/9</div>
+<img class="of" style="object-fit:contain" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='50'%3E%3Crect width='200' height='50' fill='%23f60'/%3E%3C/svg%3E">
+<img class="of" style="object-fit:cover" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='50'%3E%3Crect width='200' height='50' fill='%2306f'/%3E%3C/svg%3E">
+<div class="clip"><div></div></div>
+<div class="z" style="width:150px"><div style="background:#f00;z-index:2;left:0;top:0"></div><div style="background:#00f;z-index:1;left:30px;top:20px"></div></div>
+</div>
+<div style="width:500px;border:1px solid #ccc"><img class="fl" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='60'%3E%3Crect width='80' height='60' fill='%2393c'/%3E%3C/svg%3E">Text that flows around a floated image on the left. Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.</div>
+<table><tr><th>Head</th><th>Two</th></tr><tr><td>cell</td><td>longer cell text</td></tr></table>
+<div style="height:60px;overflow:auto;width:300px;border:1px solid #888"><div style="position:sticky;top:0;background:#ff9">sticky header</div><div style="height:200px">content</div></div>
+</body></html>

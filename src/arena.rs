@@ -52,7 +52,9 @@ struct Header {
     live: usize,      // bytes currently allocated (stats)
     free: [usize; CLASSES.len()],
     large: usize, // singly linked free list of large blocks: [next, size] at block start
-    user: [usize; 4], // embedder-owned words (e.g. the arena's atom table), saved with it
+    // Embedder-owned words, saved with the arena: 0 atom table, 1 counters, 2 forms, 3 web,
+    // 4 SpiderMonkey world (js_sm/world.rs).
+    user: [usize; 8],
 }
 
 const HEADER_SIZE: usize = (std::mem::size_of::<Header>() + 15) & !15;
@@ -78,10 +80,52 @@ const GENERIC_READ: u32 = 0x8000_0000;
 const GENERIC_EXECUTE: u32 = 0x2000_0000;
 const FOOTER_MAGIC: u64 = u64::from_le_bytes(*b"SARKOv3T");
 
+// The SpiderMonkey backend (spikes/blitz-arena/src/js_sm/hooks.rs) patches the exe's kernel32
+// VirtualAlloc/VirtualFree imports to carve engine pages out of the current slot. The
+// arena's own page calls must bypass those hooks, so they go to KernelBase's exports directly.
+static REAL_VA: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static REAL_VF: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn kernelbase(cache: &std::sync::atomic::AtomicUsize, name: &std::ffi::CStr) -> usize {
+    let f = cache.load(Ordering::Relaxed);
+    if f != 0 {
+        return f;
+    }
+    // No allocation here: this runs inside the slot lock (an allocation would re-enter it).
+    const DLL: [u16; 15] = {
+        let b = b"kernelbase.dll\0";
+        let mut w = [0u16; 15];
+        let mut i = 0;
+        while i < 15 {
+            w[i] = b[i] as u16;
+            i += 1;
+        }
+        w
+    };
+    let dll = DLL;
+    // Safety: plain lookups; KernelBase is loaded in every Win32 process and exports both.
+    let f = unsafe { GetProcAddress(GetModuleHandleW(dll.as_ptr()), name.as_ptr()) };
+    assert!(f != 0, "KernelBase!{name:?} not found");
+    cache.store(f, Ordering::Relaxed);
+    f
+}
+
+#[allow(non_snake_case)]
+unsafe fn VirtualAlloc(addr: *mut c_void, size: usize, kind: u32, protect: u32) -> *mut c_void {
+    let f: unsafe extern "system" fn(*mut c_void, usize, u32, u32) -> *mut c_void =
+        unsafe { std::mem::transmute(kernelbase(&REAL_VA, c"VirtualAlloc")) };
+    unsafe { f(addr, size, kind, protect) }
+}
+
+#[allow(non_snake_case)]
+unsafe fn VirtualFree(addr: *mut c_void, size: usize, kind: u32) -> i32 {
+    let f: unsafe extern "system" fn(*mut c_void, usize, u32) -> i32 = unsafe { std::mem::transmute(kernelbase(&REAL_VF, c"VirtualFree")) };
+    unsafe { f(addr, size, kind) }
+}
+
 #[link(name = "kernel32")]
 unsafe extern "system" {
-    fn VirtualAlloc(addr: *mut c_void, size: usize, kind: u32, protect: u32) -> *mut c_void;
-    fn VirtualFree(addr: *mut c_void, size: usize, kind: u32) -> i32;
+    fn GetProcAddress(module: Handle, name: *const std::ffi::c_char) -> usize;
     fn CreateFileMappingW(
         file: Handle,
         attrs: *mut c_void,
@@ -184,8 +228,15 @@ pub fn slot_of(addr: usize) -> Option<usize> {
     }
 }
 
+// Cross-thread allocation (per-slot lock) and reserve-only carving: arena_shared.rs.
+#[path = "arena_shared.rs"]
+mod shared;
+#[allow(unused_imports)] // used by engine backends, not by every crate including this file
+pub use shared::{alloc_in, free_in, realloc_in, reserve_in};
+
 // ---------------------------------------------------------------------------------------
-// Allocator inside a slot. Not thread safe: arenas are only touched from the page thread.
+// Allocator inside a slot. Callers hold the slot's lock (`shared::locked`): the page thread
+// and an engine's helper threads may allocate in the same slot.
 
 unsafe fn commit_to(h: &mut Header, slot: usize, end: usize) -> bool {
     if end <= h.committed {
@@ -213,7 +264,7 @@ unsafe fn bump(h: &mut Header, slot: usize, size: usize, align: usize) -> usize 
     slot_base(slot) + start
 }
 
-/// Returns a block address and its real size.
+/// Returns a block address and its real size (0 when the slot is full).
 unsafe fn alloc_block(h: &mut Header, slot: usize, need: usize) -> (usize, usize) {
     if need <= MAX_SMALL {
         let c = CLASSES.partition_point(|&s| s < need);
@@ -223,11 +274,36 @@ unsafe fn alloc_block(h: &mut Header, slot: usize, need: usize) -> (usize, usize
             h.free[c] = unsafe { *(head as *const usize) };
             return (head, size);
         }
-        return (unsafe { bump(h, slot, size, 16) }, size);
+        let b = unsafe { bump(h, slot, size, 16) };
+        if b != 0 {
+            return (b, size);
+        }
+        // Slot full: refill this class from a free large block instead of failing (the
+        // carved run stays small-class memory for good).
+        let (run, len) = unsafe { take_large(h, SMALL_REFILL.max(size)) };
+        if run == 0 {
+            return (0, 0);
+        }
+        let n = len / size;
+        for k in (1..n).rev() {
+            let blk = run + k * size;
+            unsafe { *(blk as *mut usize) = h.free[c] };
+            h.free[c] = blk;
+        }
+        return (run, size);
     }
     let need = round_up(need, PAGE);
-    // ponytail: first-fit list without coalescing; fragments under heavy large churn,
-    // switch to a size-ordered tree with coalescing if arenas bloat.
+    match unsafe { take_large(h, need) } {
+        (0, _) => (unsafe { bump(h, slot, need, PAGE) }, need),
+        found => found,
+    }
+}
+
+/// Bytes carved from a free large block to refill an empty small class when the slot is full.
+const SMALL_REFILL: usize = 64 << 10;
+
+/// First fit from the large free list (address-ordered); splits off the remainder.
+unsafe fn take_large(h: &mut Header, need: usize) -> (usize, usize) {
     let mut prev: *mut usize = &mut h.large;
     let mut cur = h.large;
     while cur != 0 {
@@ -248,7 +324,46 @@ unsafe fn alloc_block(h: &mut Header, slot: usize, need: usize) -> (usize, usize
         prev = cur as *mut usize;
         cur = next;
     }
-    (unsafe { bump(h, slot, need, PAGE) }, need)
+    (0, 0)
+}
+
+/// Return a large block to the free list: kept in address order and merged with free
+/// neighbours, and handed back to the bump region when it ends at the top. Without the
+/// merge, growing buffers (2x reallocs of multi-MB strings) left the slot full of fragments
+/// too small to reuse: YouTube ran a 4 GiB slot dry with 909 MB live.
+unsafe fn free_large(h: &mut Header, slot: usize, block: usize, size: usize) {
+    unsafe {
+        let mut plink: *mut usize = std::ptr::null_mut(); // link pointing at prev
+        let mut link: *mut usize = &mut h.large; // link pointing at cur
+        let mut prev = 0;
+        let mut cur = h.large;
+        while cur != 0 && cur < block {
+            plink = link;
+            prev = cur;
+            link = cur as *mut usize;
+            cur = *link;
+        }
+        let (mut next, mut s) = (cur, size);
+        if cur != 0 && block + s == cur {
+            s += *((cur + 8) as *const usize);
+            next = *(cur as *const usize);
+        }
+        let (b, blink) = if prev != 0 && prev + *((prev + 8) as *const usize) == block {
+            *((prev + 8) as *mut usize) += s;
+            *(prev as *mut usize) = next;
+            (prev, plink)
+        } else {
+            *(block as *mut usize) = next;
+            *((block + 8) as *mut usize) = s;
+            *link = block;
+            (block, link)
+        };
+        let base = slot_base(slot);
+        if next == 0 && b + *((b + 8) as *const usize) == base + h.top {
+            *blink = 0;
+            h.top = b - base;
+        }
+    }
 }
 
 unsafe fn arena_alloc(slot: usize, layout: Layout) -> *mut u8 {
@@ -287,11 +402,7 @@ unsafe fn arena_free(ptr: *mut u8) {
         unsafe { *(block as *mut usize) = h.free[c] };
         h.free[c] = block;
     } else {
-        unsafe {
-            *(block as *mut usize) = h.large;
-            *((block + 8) as *mut usize) = size;
-        }
-        h.large = block;
+        unsafe { free_large(h, slot, block, size) };
     }
 }
 
@@ -343,7 +454,7 @@ pub fn with_slot<R>(slot: usize, f: impl FnOnce() -> R) -> R {
     with_current(slot, f)
 }
 
-/// Embedder-owned word `i` (0..4) of a mapped arena's header. Saved and revived with it.
+/// Embedder-owned word `i` (0..8) of a mapped arena's header. Saved and revived with it.
 pub fn user_word(slot: usize, i: usize) -> &'static mut usize {
     unsafe { &mut header(slot).user[i] }
 }
@@ -357,12 +468,12 @@ unsafe impl GlobalAlloc for Router {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         match current() {
             NONE => unsafe { System.alloc(layout) },
-            slot => unsafe { arena_alloc(slot, layout) },
+            slot => shared::locked(slot, || unsafe { arena_alloc(slot, layout) }),
         }
     }
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        if slot_of(ptr as usize).is_some() {
-            unsafe { arena_free(ptr) }
+        if let Some(slot) = slot_of(ptr as usize) {
+            shared::locked(slot, || unsafe { arena_free(ptr) })
         } else {
             unsafe { System.dealloc(ptr, layout) }
         }
@@ -370,8 +481,8 @@ unsafe impl GlobalAlloc for Router {
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         // Memory stays where it was born: a system Vec grown inside an arena scope stays
         // on the system heap. Page code must build its data inside the scope.
-        if slot_of(ptr as usize).is_some() {
-            unsafe { arena_realloc(ptr, layout.align(), new_size) }
+        if let Some(slot) = slot_of(ptr as usize) {
+            shared::locked(slot, || unsafe { arena_realloc(ptr, layout.align(), new_size) })
         } else {
             unsafe { System.realloc(ptr, layout, new_size) }
         }
@@ -399,7 +510,8 @@ fn with_current<R>(slot: usize, f: impl FnOnce() -> R) -> R {
 // C allocator hooks for QuickJS (opaque = slot number)
 
 pub unsafe extern "C" fn js_malloc(opaque: *mut c_void, size: usize) -> *mut c_void {
-    unsafe { arena_alloc(opaque as usize, Layout::from_size_align_unchecked(size, 16)) as _ }
+    let slot = opaque as usize;
+    shared::locked(slot, || unsafe { arena_alloc(slot, Layout::from_size_align_unchecked(size, 16)) as _ })
 }
 pub unsafe extern "C" fn js_calloc(opaque: *mut c_void, n: usize, size: usize) -> *mut c_void {
     let Some(total) = n.checked_mul(size) else { return std::ptr::null_mut() };
@@ -410,8 +522,8 @@ pub unsafe extern "C" fn js_calloc(opaque: *mut c_void, n: usize, size: usize) -
     p
 }
 pub unsafe extern "C" fn js_free(_opaque: *mut c_void, ptr: *mut c_void) {
-    if !ptr.is_null() {
-        unsafe { arena_free(ptr as *mut u8) }
+    if let Some(slot) = slot_of(ptr as usize) {
+        shared::locked(slot, || unsafe { arena_free(ptr as *mut u8) })
     }
 }
 pub unsafe extern "C" fn js_realloc(opaque: *mut c_void, ptr: *mut c_void, size: usize) -> *mut c_void {
@@ -422,7 +534,8 @@ pub unsafe extern "C" fn js_realloc(opaque: *mut c_void, ptr: *mut c_void, size:
         unsafe { js_free(opaque, ptr) };
         return std::ptr::null_mut();
     }
-    unsafe { arena_realloc(ptr as *mut u8, 16, size) as _ }
+    let slot = slot_of(ptr as usize).expect("js_realloc of a pointer outside the arenas");
+    shared::locked(slot, || unsafe { arena_realloc(ptr as *mut u8, 16, size) as _ })
 }
 pub unsafe extern "C" fn js_usable_size(ptr: *const c_void) -> usize {
     if ptr.is_null() { 0 } else { unsafe { usable(ptr as *const u8) } }
@@ -555,9 +668,33 @@ impl Arena {
         unsafe { header(self.slot()).root = root }
     }
 
-    /// Bytes in use by the bump region (approximate snapshot size).
+    /// Reserve `len` bytes of address space at `align` inside the arena without committing
+    /// them (see `reserve_in`).
+    pub fn reserve(&self, len: usize, align: usize) -> usize {
+        reserve_in(self.slot(), len, align)
+    }
+
+    /// Bytes in use by the bump region, not counting reserve-only space inside it (address
+    /// space carved with `reserve`, e.g. a JS engine's JIT pool, that holds no committed pages).
     pub fn used(&self) -> usize {
-        unsafe { header(self.slot()).top }
+        let base = slot_base(self.slot());
+        // Safety: the slot is mapped while `self` lives.
+        let top = unsafe { header(self.slot()).top };
+        let mut uncommitted = 0;
+        let mut at = 0;
+        while at < top {
+            let mut mi = MemInfo::default();
+            // Safety: VirtualQuery only reads the address-space layout.
+            if unsafe { VirtualQuery((base + at) as *const c_void, &mut mi, std::mem::size_of::<MemInfo>()) } == 0 {
+                break;
+            }
+            let end = (mi.base + mi.region_size - base).min(top);
+            if mi.state != MEM_COMMIT {
+                uncommitted += end - at;
+            }
+            at = end;
+        }
+        top - uncommitted
     }
 
     /// Conservatively scan the live allocations of this arena for words that point outside
@@ -686,6 +823,15 @@ impl Arena {
     }
 
     fn hibernate_inner(self, path: &Path, durable: bool) -> io::Result<Hibernated> {
+        let tmp = path.with_extension("tmp");
+        let h = self.hibernate_to(File::create(&tmp)?, durable)?;
+        std::fs::rename(&tmp, path)?;
+        Ok(h)
+    }
+
+    /// `hibernate` into an open, empty, writable file: a sandboxed content process gets the
+    /// handle from its broker and needs no file system access of its own.
+    pub fn hibernate_to(self, f: File, durable: bool) -> io::Result<Hibernated> {
         let slot = self.slot();
         let base = slot_base(slot);
         let h = unsafe { header(slot) };
@@ -693,8 +839,6 @@ impl Arena {
         h.code_addr = code_addr();
         let len = round_up(h.top, GRAN);
         let snap = unsafe { snapshot_layout(h, base, len) };
-        let tmp = path.with_extension("tmp");
-        let f = File::create(&tmp)?;
         let mut w = io::BufWriter::with_capacity(1 << 20, f);
         let mut chunk = vec![0u8; GRAN];
         for &(g0, n) in &snap.runs {
@@ -733,7 +877,6 @@ impl Arena {
         }
         drop(f);
         let claim = self.release();
-        std::fs::rename(&tmp, path)?;
         Ok(Hibernated { claim })
     }
 
@@ -935,7 +1078,20 @@ unsafe fn snapshot_layout(h: &Header, base: usize, len: usize) -> SnapLayout {
         free.get(i).is_some_and(|f| f.0 <= off && off + PAGE <= f.1)
     };
     let mut runs: Vec<(usize, usize)> = Vec::new();
-    for g in 0..len / GRAN {
+    let mut g = 0;
+    while g < len / GRAN {
+        // Skip whole chunks inside one unreadable page run (e.g. a JS engine's reserved-only
+        // JIT pool: 2 GiB would otherwise cost half a million page checks).
+        if g > 0 {
+            let i = layout.pages.partition_point(|p| p.0 + p.1 <= g * GRAN);
+            if let Some(&(off, plen, state)) = layout.pages.get(i) {
+                let end = (off + plen) / GRAN;
+                if !readable(state) && end > g {
+                    g = end;
+                    continue;
+                }
+            }
+        }
         let keep = g == 0
             || (0..GRAN / PAGE).any(|pi| {
                 let off = g * GRAN + pi * PAGE;
@@ -951,6 +1107,7 @@ unsafe fn snapshot_layout(h: &Header, base: usize, len: usize) -> SnapLayout {
                 _ => runs.push((g, 1)),
             }
         }
+        g += 1;
     }
     SnapLayout { runs, ..layout }
 }
@@ -963,12 +1120,17 @@ struct SnapInfo {
 }
 
 fn read_info(path: &Path) -> io::Result<(File, SnapInfo)> {
-    use std::io::{Seek, SeekFrom};
     use std::os::windows::fs::OpenOptionsExt;
     // Execute access lets revived JIT code pages run from the copy-on-write view.
-    let mut f = std::fs::OpenOptions::new().read(true).access_mode(GENERIC_READ | GENERIC_EXECUTE).open(path)?;
+    let f = std::fs::OpenOptions::new().read(true).access_mode(GENERIC_READ | GENERIC_EXECUTE).open(path)?;
+    read_info_from(f, &path.display().to_string())
+}
+
+/// `read_info` for an open snapshot file (`name` is for error messages).
+fn read_info_from(mut f: File, name: &str) -> io::Result<(File, SnapInfo)> {
+    use std::io::{Seek, SeekFrom};
     let file_len = f.metadata()?.len() as usize;
-    let bad = |why: &str| Err(io::Error::new(io::ErrorKind::InvalidData, format!("{}: {why}", path.display())));
+    let bad = |why: &str| Err(io::Error::new(io::ErrorKind::InvalidData, format!("{name}: {why}")));
     if file_len < GRAN + 16 {
         return bad("truncated snapshot");
     }
@@ -1037,6 +1199,24 @@ impl Hibernated {
     /// restored.
     pub fn revive(self, path: &Path) -> io::Result<Arena> {
         let (file, info) = read_info(path)?;
+        self.map(file, info)
+    }
+
+    /// Claim the snapshot's slot and revive it from an open file (opened with read and
+    /// execute access: revived JIT code runs from the view). For sandboxed content processes
+    /// that get the handle from their broker.
+    pub fn revive_from(f: File) -> io::Result<Arena> {
+        let (file, info) = read_info_from(f, "snapshot")?;
+        Hibernated { claim: Claim::exact(info.slot)? }.map(file, info)
+    }
+
+    /// `revive` from an open file, for a caller that already holds the slot.
+    pub fn revive_file(self, f: File) -> io::Result<Arena> {
+        let (file, info) = read_info_from(f, "snapshot")?;
+        self.map(file, info)
+    }
+
+    fn map(self, file: File, info: SnapInfo) -> io::Result<Arena> {
         if info.slot != self.claim.0 {
             return Err(io::Error::other("snapshot belongs to another slot"));
         }
@@ -1191,6 +1371,80 @@ mod tests {
         assert!(slot_of(s.as_ptr() as usize).is_none());
     }
 
+    /// Growing buffers that double (a JS engine's string builders) must reuse freed space:
+    /// before free-list merging, every round bumped fresh space until the slot was full.
+    #[test]
+    fn large_churn_reuses_space() {
+        let a = Arena::create().unwrap();
+        let top = || unsafe { header(a.slot()).top };
+        a.enter(|| {
+            let keep = vec![1u8; 40]; // a small live block in front, as in real heaps
+            let mut after_first = 0;
+            for round in 0..200 {
+                let mut parts = Vec::new();
+                let mut b: Vec<u8> = Vec::with_capacity(64 << 10);
+                while b.capacity() < (8 << 20) {
+                    b.reserve(b.capacity() * 2 - b.len());
+                    b.resize(b.capacity() / 2, round as u8);
+                    parts.push(vec![0u8; 50_000]); // interleaved large blocks that die later
+                }
+                drop(parts);
+                drop(b);
+                if round == 0 {
+                    after_first = top();
+                }
+            }
+            // 200 rounds of ~16 MB each would need 3+ GB without reuse.
+            assert!(top() <= after_first + (1 << 20), "top grew from {after_first} to {}", top());
+            assert_eq!(keep[39], 1);
+        });
+    }
+
+    /// Adjacent free large blocks merge, so a request larger than either fits again, and a
+    /// freed block at the top returns to the bump region.
+    #[test]
+    fn large_free_merges_and_trims() {
+        let a = Arena::create().unwrap();
+        let top = || unsafe { header(a.slot()).top };
+        a.enter(|| {
+            let x = vec![0u8; 100_000];
+            let y = vec![0u8; 100_000];
+            let z = vec![0u8; 100_000];
+            let fence = vec![0u8; 100_000];
+            let (xp, t0) = (x.as_ptr() as usize, top());
+            drop(y);
+            drop(x);
+            drop(z);
+            let big = vec![0u8; 290_000]; // fits only in x+y+z merged
+            assert_eq!(big.as_ptr() as usize, xp, "merged block reused");
+            assert_eq!(top(), t0, "no new bump space");
+            drop(big);
+            drop(fence);
+            assert!(top() < t0, "free blocks at the top return to the bump region");
+        });
+    }
+
+    /// A full slot still serves small allocations from free large blocks.
+    #[test]
+    fn small_refill_from_large_when_full() {
+        let a = Arena::create().unwrap();
+        a.enter(|| {
+            let big = vec![0u8; 1 << 20];
+            let fence = vec![0u8; 16];
+            let h = unsafe { header(a.slot()) };
+            drop(big);
+            // Pretend the slot is full: bump() cannot commit past SLOT_SIZE.
+            let old_top = h.top;
+            h.top = SLOT_SIZE;
+            let v: Vec<Box<[u64; 5]>> = (0..2000).map(|i| Box::new([i; 5])).collect();
+            assert!(v.iter().enumerate().all(|(i, b)| b[4] == i as u64));
+            assert!(v.iter().all(|b| slot_of(&**b as *const _ as usize) == Some(a.slot())));
+            drop(v);
+            h.top = old_top;
+            assert_eq!(fence.len(), 16);
+        });
+    }
+
     #[test]
     fn audit_finds_outside_pointers() {
         let a = Arena::create().unwrap();
@@ -1209,6 +1463,29 @@ mod tests {
         assert_eq!(report.counts.get("heap"), Some(&1), "{report:?}");
     }
 
+    /// Hibernate into and revive from open files only (the broker-handle path).
+    #[test]
+    fn handles_round_trip() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let path = snap_path("handles");
+        let a = Arena::create().unwrap();
+        let slot = a.slot();
+        a.enter(|| {
+            let root = Box::new((vec![String::from("by handle"); 3], (0..50_000u32).collect::<Vec<_>>()));
+            a.set_root(Box::into_raw(root) as usize);
+        });
+        let h = a.hibernate_to(File::create(&path).unwrap(), false).unwrap();
+        let f = std::fs::OpenOptions::new().read(true).access_mode(GENERIC_READ | GENERIC_EXECUTE).open(&path).unwrap();
+        // revive_from (fresh process, slot free) differs only in claiming the slot itself.
+        let a = h.revive_file(f).unwrap();
+        assert_eq!(a.slot(), slot);
+        let root = unsafe { &*(a.root() as *const (Vec<String>, Vec<u32>)) };
+        assert_eq!(root.0[2], "by handle");
+        assert_eq!(root.1[49_999], 49_999);
+        drop(a);
+        let _ = std::fs::remove_file(&path);
+    }
+
     #[test]
     fn v3_skips_zero_and_free_chunks() {
         let path = snap_path("sparse");
@@ -1216,18 +1493,19 @@ mod tests {
         a.enter(|| {
             let zeros = vec![0u8; 24 << 20]; // committed, never written: zero chunks
             let freed = vec![7u8; 16 << 20]; // written, then freed: free-block interior
+            let fence = vec![1u8; 1 << 20]; // keeps the freed block below the top (else trimmed)
             drop(freed);
             let data: Vec<u64> = (0..100_000).collect();
-            let root = Box::new((zeros, data));
+            let root = Box::new((zeros, data, fence));
             a.set_root(Box::into_raw(root) as usize);
         });
         let used = a.used();
         let h = a.hibernate(&path).unwrap();
         let file = std::fs::metadata(&path).unwrap().len() as usize;
         assert!(used > 40 << 20, "arena used {used}");
-        assert!(file < 4 << 20, "snapshot {file} bytes for {used} bytes of arena");
+        assert!(file < 6 << 20, "snapshot {file} bytes for {used} bytes of arena"); // + 1 MB fence
         let a = h.revive(&path).unwrap();
-        let root = unsafe { &*(a.root() as *const (Vec<u8>, Vec<u64>)) };
+        let root = unsafe { &*(a.root() as *const (Vec<u8>, Vec<u64>, Vec<u8>)) };
         assert!(root.0.iter().all(|&b| b == 0) && root.0.len() == 24 << 20);
         assert_eq!(root.1[99_999], 99_999);
         // The freed region is reusable after revive.

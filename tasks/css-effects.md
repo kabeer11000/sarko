@@ -68,7 +68,9 @@ same page with the effects removed:
 The GPU path pays the same CPU work (local fast build, 400x300: 11.5 ms vs 1.5 ms). Most of
 it is the five blurs (box blur, O(1) per pixel per pass) plus five repaints of the region.
 Pages without filters: no measurable change (the no-effects page is the control).
-Upgrade paths (not done): blur at half resolution for deviations >= 2 (4x fewer pixels);
+Update (renderperf, tasks/render-perf.md): large blurs now run at 1/2 or 1/4 resolution and
+filtered images are cached across frames by a hash of the region's drawing commands.
+Upgrade paths (original list): blur at half resolution for deviations >= 2 (4x fewer pixels);
 share one backdrop raster between sibling backdrop layers (panes' five haze layers see
 nearly the same backdrop); cache filtered images across frames in render.rs (outside the
 arena) keyed by region content, which needs damage tracking.

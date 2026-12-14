@@ -2,16 +2,20 @@
 
 sarko is a browser engine whose defining feature is **instant tab hibernation**: each tab's
 entire state lives in one fixed-address memory arena that is written to disk and revived by
-memory-mapping it back, possibly in a different process, in well under a millisecond.
+memory-mapping it back, possibly in a different process, in a few milliseconds.
 Secondary goals: low memory, low CPU. Everything else is negotiable; this is not.
 
-Read before changing anything non-trivial: `tasks/roadmap.md` (stages and status),
+Read before changing anything non-trivial: `README` (overview), `tasks/roadmap.md` (stages and
+status), `tasks/backlog.md` (everything open), `tasks/handoff.md` (current lead state),
 `tasks/blitz-statics.md` (global-state hazards), `tasks/snapshot-format.md`. Each stream has its
 own `tasks/<stream>.md`; read the one you touch.
 
 ## Layout
-- `src/` -- root crate `sarko`: the arena (`arena.rs`, shared by everything), QuickJS bindings
-  (`js.rs`, `prelude.js`), network (`net.rs`), and the first own-engine browser (legacy).
+- `src/` -- root crate `sarko`: the arena (`arena.rs`, shared by everything), the engine-neutral
+  JS interface (`js.rs`, `prelude.js`) with the QuickJS backend (`js_quickjs.rs`), network
+  (`net.rs`), and the first own-engine browser (legacy).
+- `spikes/blitz-arena/src/js_sm/` -- the SpiderMonkey backend, the default JS engine
+  (tasks/js-engine.md).
 - `csrc/shim.c` -- QuickJS single translation unit + C-typed API. Shared by both crates.
 - `spikes/blitz-arena/` -- the current engine and apps: `engine.rs` (tabs as arenas),
   `jsdom.rs` + `platform.js` (DOM for JS), `render.rs` (GPU/CPU renderer, outside arenas),
@@ -53,7 +57,10 @@ Run `scripts/check.sh` (or the individual commands it lists). Minimum:
 - `cargo test -p sarko` -- all pass (arena, snapshot v3, cross-process e2e).
 - `browser --selftest` -- cross-process session restore pixel-identical for example.com and
   Wikipedia (HN differs by design; see tasks).
-- `browser --selftest --jstest` -- 12/12.
+- `browser --selftest --jstest` -- all PASS, no FAIL (13 checks today), on SpiderMonkey and with
+  `SARKO_JS=quickjs`.
+- Stream selftests when touched: `--media`, `--forms`, `--anim`, `--interaction`, `--process`,
+  `--jsrevive`; `sarko-host --selftest`.
 - For engine, render, JS or snapshot changes: `bench --quick` and compare with the last report
   (`bench --compare <old.json>`). See performance rules below.
 - If a gate cannot run, say so explicitly with the reason. Never claim a pass you did not see.
@@ -118,6 +125,10 @@ Run `scripts/check.sh` (or the individual commands it lists). Minimum:
   request.
 
 ## Building without blocking other agents
+- Current mode (since 2026-12-14): the build VMs are off and parallel agents are paused to spare
+  the HDD; the lead works through the streams serially with one build queue
+  (`CARGO_TARGET_DIR=E:/Software/sarko/target-agents/lead`). When agents run again, the rules
+  below apply.
 - Several agents build at once; a shared `target/` serialises everyone on Cargo's lock. Each
   agent uses its own folder: `export CARGO_TARGET_DIR=E:/Software/sarko/target-agents/<stream>`
   and limits jobs: `export CARGO_BUILD_JOBS=4`.
@@ -140,11 +151,23 @@ Run `scripts/check.sh` (or the individual commands it lists). Minimum:
 - Do not use lld: its handling of the no-ASLR link flag is unverified, and stable code
   addresses are what hibernation relies on.
 
+## Shared registries (one place each)
+- Arena header user words (`src/arena.rs`, 8 words): 0 atom table, 1 ID counters, 2 forms,
+  3 web APIs, 4 SpiderMonkey world, 5-7 free. Claim a word there, never reuse one.
+- JS native op numbers: the dispatcher in `jsdom.rs` (media 200-299); never duplicate.
+
+## Releases
+- Alpha channel: GitHub prereleases tagged `alpha-YYYYMMDD-N`, made by
+  `scripts/release-alpha.sh` (builds, gates, zips exe + map). **Only when the owner explicitly
+  asks for a release.** `--dry-run` packages without publishing. A release never pauses other
+  work: it builds a pushed commit in its own worktree and target dir, in the background.
+
 ## Commands
 ```
 cargo test -p sarko                                         # root crate tests
 cargo build -p blitz-arena --release --bin browser          # browser
-target/release/browser.exe [--fresh] [url...]               # run (GPU; SARKO_RENDER=cpu|legacy)
+target/release/browser.exe [--fresh] [url...]               # run (GPU; SARKO_RENDER=cpu|legacy,
+                                                            #  SARKO_PROCESS=1, SARKO_SCALE=1.5)
 target/release/browser.exe --selftest [--jstest|--probe <url>]
 cargo build -p blitz-arena --release --bin sarko-host       # embedding host
 target/release/sarko-host.exe --selftest
@@ -152,5 +175,11 @@ node spikes/blitz-arena/embed-js/test.mjs                   # embedding client (
 cargo build -p blitz-arena --release --bin bench && target/release/bench.exe --quick
 scripts/check.sh                                            # all gates
 ```
-Environment: Windows 11, Rust x86_64-pc-windows-gnu (gcc 15), clang 23, MSVC 2022 for the V8
-spike; E: is exFAT (no sparse files, no symlinks); `SARKO_DATA` overrides the data folder.
+`SARKO_JS=quickjs browser.exe ...` runs QuickJS instead of SpiderMonkey (same exe). QuickJS-only
+build (also the only option on the GNU toolchain): `cargo +1.99.1-x86_64-pc-windows-gnu build -p
+blitz-arena --no-default-features --features media-wip ...`.
+Environment: Windows 11, Rust 1.99.1 x86_64-pc-windows-msvc (rust-toolchain.toml; SpiderMonkey's
+prebuilt mozjs is an MSVC library) with VS 2022 Build Tools, plus the GNU toolchain (gcc 15) for
+QuickJS-only builds; clang 23; E: is exFAT (no sparse files, no symlinks); `SARKO_DATA` overrides
+the data folder. MSVC bins land in `target/<profile>/deps/<name>.exe` (no hash) with a linker map
+next to them that the SpiderMonkey backend reads at startup.

@@ -11,6 +11,8 @@
 //! and a malformed message ends that process (the broker survives).
 
 pub mod broker;
+pub mod content;
+pub mod tabs;
 pub mod win;
 
 use crate::net::Response;
@@ -26,25 +28,54 @@ pub enum Msg {
     Navigate { url: String },
     /// Map the snapshot at `path` (written by an earlier content process) and make it live.
     Revive { path: String, history: Vec<String>, hist: u32 },
-    Click { x: f32, y: f32 },
-    Scroll { dy: f32 },
+    /// Input in window coordinates (the content's view starts at y = CHROME_H, as in the
+    /// browser window); `mods` = ctrl 1 | shift 2 | alt 4. These map 1:1 to App's input.rs API.
+    PointerMove { x: f32, y: f32, mods: u8 },
+    PointerDown { x: f32, y: f32, button: u8, mods: u8 },
+    PointerUp { x: f32, y: f32, button: u8, mods: u8 },
+    PointerLeave,
+    Wheel { x: f32, y: f32, dy: f32 },
+    /// A key with a DOM name (or a Ctrl+letter); unhandled scrolling keys scroll the page.
+    KeyDown { key: String, code: String, mods: u8 },
+    KeyUp { key: String, code: String, mods: u8 },
+    /// Typed text; an unhandled " " scrolls a page (up with shift).
+    Text { text: String, mods: u8 },
+    /// New view size (the frame section was sized for the largest one at spawn).
+    Resize { w: u32, h: u32 },
+    /// History step (-1 back, 1 forward), 0 = reload.
+    Go { delta: i32 },
     /// Paint into the shared section; answered by `Frame`.
     Render,
     /// Write the snapshot and exit; answered by `Hibernated` (or `Error` if busy).
-    Hibernate,
+    /// `durable` flushes it to disk (browser exit).
+    Hibernate { durable: bool },
     FetchDone { id: u32, res: Result<Response, String> },
     /// Test hook: fault inside the content process (crash isolation selftest).
     Crash,
     // content -> broker
     /// Process is initialised (statics prewarmed, fonts mapped). `probe` = sandbox findings.
     Ready { backend: String, fonts: u32, init_us: u64, probe: String },
-    State { url: String, title: String, loading: bool },
+    /// Sent whenever one of these changes. `hover` = link under the pointer ("" none),
+    /// `cursor` = CSS cursor name.
+    State { url: String, title: String, loading: bool, history: Vec<String>, hist: u32, hover: String, cursor: String },
+    /// The page changed since the last `Render` (sent once until the next `Render`).
+    Dirty,
+    /// The page asked for a new tab (Ctrl+click, middle click on a link).
+    OpenTab { url: String },
     /// Network request on the content process's behalf; answered by `FetchDone`.
     Fetch { id: u32, url: String, method: String, kind: String, headers: Vec<(String, String)>, body: Option<Vec<u8>> },
     Frame { w: u32, h: u32, us: u64 },
     Hibernated { path: String, history: Vec<String>, hist: u32, bytes: u64, us: u64 },
     Revived { us: u64 },
     Error { text: String },
+}
+
+pub fn mods_to_bits(m: crate::input::Mods) -> u8 {
+    m.ctrl as u8 | (m.shift as u8) << 1 | (m.alt as u8) << 2
+}
+
+pub fn mods_from_bits(b: u8) -> crate::input::Mods {
+    crate::input::Mods { ctrl: b & 1 != 0, shift: b & 2 != 0, alt: b & 4 != 0 }
 }
 
 #[derive(Default)]
@@ -134,10 +165,18 @@ impl Msg {
             Msg::Open { url, dir } => w.u8(1).str(url).str(dir),
             Msg::Navigate { url } => w.u8(2).str(url),
             Msg::Revive { path, history, hist } => w.u8(3).str(path).strs(history).u32(*hist),
-            Msg::Click { x, y } => w.u8(4).f32(*x).f32(*y),
-            Msg::Scroll { dy } => w.u8(5).f32(*dy),
+            Msg::PointerMove { x, y, mods } => w.u8(10).f32(*x).f32(*y).u8(*mods),
+            Msg::PointerDown { x, y, button, mods } => w.u8(11).f32(*x).f32(*y).u8(*button).u8(*mods),
+            Msg::PointerUp { x, y, button, mods } => w.u8(12).f32(*x).f32(*y).u8(*button).u8(*mods),
+            Msg::PointerLeave => w.u8(13),
+            Msg::Wheel { x, y, dy } => w.u8(14).f32(*x).f32(*y).f32(*dy),
+            Msg::KeyDown { key, code, mods } => w.u8(15).str(key).str(code).u8(*mods),
+            Msg::KeyUp { key, code, mods } => w.u8(16).str(key).str(code).u8(*mods),
+            Msg::Text { text, mods } => w.u8(17).str(text).u8(*mods),
+            Msg::Resize { w: rw, h } => w.u8(18).u32(*rw).u32(*h),
+            Msg::Go { delta } => w.u8(19).u32(*delta as u32),
             Msg::Render => w.u8(6),
-            Msg::Hibernate => w.u8(7),
+            Msg::Hibernate { durable } => w.u8(7).u8(*durable as u8),
             Msg::FetchDone { id, res } => {
                 w.u8(8).u32(*id);
                 match res {
@@ -147,7 +186,9 @@ impl Msg {
             }
             Msg::Crash => w.u8(9),
             Msg::Ready { backend, fonts, init_us, probe } => w.u8(64).str(backend).u32(*fonts).u64(*init_us).str(probe),
-            Msg::State { url, title, loading } => w.u8(65).str(url).str(title).u8(*loading as u8),
+            Msg::State { url, title, loading, history, hist, hover, cursor } => w.u8(65).str(url).str(title).u8(*loading as u8).strs(history).u32(*hist).str(hover).str(cursor),
+            Msg::Dirty => w.u8(71),
+            Msg::OpenTab { url } => w.u8(72).str(url),
             Msg::Fetch { id, url, method, kind, headers, body } => {
                 w.u8(66).u32(*id).str(url).str(method).str(kind).u32(headers.len() as u32);
                 for (k, v) in headers {
@@ -172,10 +213,18 @@ impl Msg {
             1 => Msg::Open { url: r.str()?, dir: r.str()? },
             2 => Msg::Navigate { url: r.str()? },
             3 => Msg::Revive { path: r.str()?, history: r.strs()?, hist: r.u32()? },
-            4 => Msg::Click { x: r.f32()?, y: r.f32()? },
-            5 => Msg::Scroll { dy: r.f32()? },
+            10 => Msg::PointerMove { x: r.f32()?, y: r.f32()?, mods: r.u8()? },
+            11 => Msg::PointerDown { x: r.f32()?, y: r.f32()?, button: r.u8()?, mods: r.u8()? },
+            12 => Msg::PointerUp { x: r.f32()?, y: r.f32()?, button: r.u8()?, mods: r.u8()? },
+            13 => Msg::PointerLeave,
+            14 => Msg::Wheel { x: r.f32()?, y: r.f32()?, dy: r.f32()? },
+            15 => Msg::KeyDown { key: r.str()?, code: r.str()?, mods: r.u8()? },
+            16 => Msg::KeyUp { key: r.str()?, code: r.str()?, mods: r.u8()? },
+            17 => Msg::Text { text: r.str()?, mods: r.u8()? },
+            18 => Msg::Resize { w: r.u32()?, h: r.u32()? },
+            19 => Msg::Go { delta: r.u32()? as i32 },
             6 => Msg::Render,
-            7 => Msg::Hibernate,
+            7 => Msg::Hibernate { durable: r.u8()? != 0 },
             8 => {
                 let id = r.u32()?;
                 let res = if r.u8()? == 1 {
@@ -187,7 +236,9 @@ impl Msg {
             }
             9 => Msg::Crash,
             64 => Msg::Ready { backend: r.str()?, fonts: r.u32()?, init_us: r.u64()?, probe: r.str()? },
-            65 => Msg::State { url: r.str()?, title: r.str()?, loading: r.u8()? != 0 },
+            65 => Msg::State { url: r.str()?, title: r.str()?, loading: r.u8()? != 0, history: r.strs()?, hist: r.u32()?, hover: r.str()?, cursor: r.str()? },
+            71 => Msg::Dirty,
+            72 => Msg::OpenTab { url: r.str()? },
             66 => {
                 let (id, url, method, kind) = (r.u32()?, r.str()?, r.str()?, r.str()?);
                 let n = r.u32()? as usize;
@@ -250,7 +301,9 @@ mod tests {
             Msg::Fetch { id: 7, url: "https://x/".into(), method: "GET".into(), kind: "image".into(), headers: vec![("a".into(), "b".into())], body: Some(vec![1, 2]) },
             Msg::FetchDone { id: 7, res: Ok(Response { url: "u".into(), status: 404, content_type: "t".into(), body: vec![9; 3] }) },
             Msg::FetchDone { id: 8, res: Err("no".into()) },
-            Msg::Click { x: 1.5, y: -2.0 },
+            Msg::PointerDown { x: 1.5, y: -2.0, button: 1, mods: 5 },
+            Msg::Go { delta: -1 },
+            Msg::State { url: "u".into(), title: "t".into(), loading: true, history: vec!["u".into()], hist: 0, hover: String::new(), cursor: "pointer".into() },
         ];
         let mut wire = Vec::new();
         for m in &msgs {

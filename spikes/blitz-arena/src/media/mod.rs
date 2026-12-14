@@ -25,7 +25,7 @@ pub mod selftest;
 use crate::arena;
 use crate::engine::Root;
 use crate::js::{Arg, Ret};
-use anyrender::PaintScene;
+use anyrender::{PaintScene, Scene};
 use blitz_dom::{local_name, BaseDocument, NodeId};
 use mse::Feed;
 use player::{Cmd, Player, Src};
@@ -78,6 +78,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         with(h, |e| e.player.send(c));
         Ret::Undef
     };
+    let _ = blitz_paint::EXTERNAL_CONTENT.set(paint_element); // no-op once set
     match op {
         200 => {
             let r = unsafe { &*p };
@@ -243,48 +244,44 @@ fn controls_hit(w: f64, h: f64, x: f64, y: f64) -> f64 {
     ((x - TRACK.0) / (w - TRACK.0 - TRACK.1)).clamp(0.0, 1.0)
 }
 
-/// Composite the frames (and controls) of the media elements of the document in arena `slot`,
-/// whose viewport origin is at (dx, dy) in the target. Runs after blitz-paint, outside arenas.
-pub fn paint(scene: &mut impl PaintScene, slot: usize, doc: &BaseDocument, dx: f64, dy: f64) {
-    // (node, frame or poster, controls state)
-    let mut items: Vec<(u64, Option<ImageData>, (bool, f64, f64))> = Vec::new();
-    for e in PLAYERS.lock().unwrap().iter().filter(|e| e.slot == slot) {
+/// Paint hook registered with blitz-paint (`EXTERNAL_CONTENT`, layout stream): the latest frame
+/// (or poster) and native controls of media element `id`, in content-box coordinates of size
+/// (w, h). blitz-paint draws it in the element's place in paint order, so fixed headers, clips and
+/// transforms apply. Runs while painting, outside arenas.
+fn paint_element(doc: &BaseDocument, id: NodeId, w: f64, h: f64) -> Option<Scene> {
+    if w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    let slot = arena::slot_of(doc as *const BaseDocument as usize)?;
+    let n = id.as_u64();
+    let mut item = PLAYERS.lock().unwrap().iter().find(|e| e.slot == slot && e.node == n).map(|e| {
         let s = e.player.shared.lock().unwrap();
-        items.push((e.node, s.frame.clone(), (s.playing, s.pos, s.duration)));
-    }
-    for p in POSTERS.lock().unwrap().iter().filter(|p| p.slot == slot) {
+        (s.frame.clone(), (s.playing, s.pos, s.duration))
+    });
+    if let Some(p) = POSTERS.lock().unwrap().iter().find(|p| p.slot == slot && p.node == n) {
         let img = p.img.lock().unwrap().clone();
-        match items.iter_mut().find(|i| i.0 == p.node) {
+        match &mut item {
             // The poster stands until playback starts (or while there is no frame).
-            Some(i) if i.1.is_none() || (!i.2 .0 && i.2 .1 == 0.0 && img.is_some()) => i.1 = img,
+            Some(i) if i.0.is_none() || (!i.1 .0 && i.1 .1 == 0.0 && img.is_some()) => i.0 = img,
             Some(_) => {}
-            None => items.push((p.node, img, (false, 0.0, f64::NAN))),
+            None => item = Some((img, (false, 0.0, f64::NAN))),
         }
     }
-    for (n, img, (playing, pos, dur)) in items {
-        let id = NodeId::from_u64(n);
-        let Some(node) = doc.get_node(id).filter(|n| n.flags.is_in_document()) else { continue };
-        let Some(r) = doc.get_client_bounding_rect(id) else { continue };
-        let l = node.final_layout();
-        let (x, y) = (dx + r.x + (l.border.left + l.padding.left) as f64, dy + r.y + (l.border.top + l.padding.top) as f64);
-        let w = l.content_box_width() as f64;
-        let h = l.content_box_height() as f64;
-        if w <= 0.0 || h <= 0.0 {
-            continue;
-        }
-        let clip = Rect::new(x, y, x + w, y + h);
-        scene.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
-        if let Some(img) = img.filter(|i| i.width > 0 && i.height > 0) {
-            let (iw, ih) = (img.width as f64, img.height as f64);
-            let (sx, sy) = fit(node, w, h, iw, ih);
-            let t = Affine::translate((x + (w - iw * sx) / 2.0, y + (h - ih * sy) / 2.0)) * Affine::scale_non_uniform(sx, sy);
-            scene.draw_image(ImageBrushRef { image: &img, sampler: Default::default() }, t);
-        }
-        if node.attr(local_name!("controls")).is_some() {
-            controls(scene, x, y + h - BAR, w, playing, if dur > 0.0 { pos / dur } else { 0.0 });
-        }
-        scene.pop_layer();
+    let (img, (playing, pos, dur)) = item?;
+    let node = doc.get_node(id)?;
+    let mut scene = Scene::new();
+    scene.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &Rect::new(0.0, 0.0, w, h));
+    if let Some(img) = img.filter(|i| i.width > 0 && i.height > 0) {
+        let (iw, ih) = (img.width as f64, img.height as f64);
+        let (sx, sy) = fit(node, w, h, iw, ih);
+        let t = Affine::translate(((w - iw * sx) / 2.0, (h - ih * sy) / 2.0)) * Affine::scale_non_uniform(sx, sy);
+        scene.draw_image(ImageBrushRef { image: &img, sampler: Default::default() }, t);
     }
+    if node.attr(local_name!("controls")).is_some() {
+        controls(&mut scene, 0.0, h - BAR, w, playing, if dur > 0.0 { pos / dur } else { 0.0 });
+    }
+    scene.pop_layer();
+    Some(scene)
 }
 
 // ---------------------------------------------------------------------------------------

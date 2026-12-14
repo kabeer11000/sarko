@@ -346,6 +346,7 @@ impl Host {
             dir: dir.clone(),
             idle_after,
             exiting: false,
+            shell: Default::default(),
         };
         Ok(Host {
             app,

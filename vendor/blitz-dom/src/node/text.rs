@@ -32,6 +32,9 @@ pub struct TextInputData {
     /// `final_layout`. Paint draws text from the unrounded origin so that it keeps its sub-pixel
     /// position while box edges stay snapped. Set by the `writing-mode` layout pass; zero otherwise.
     pub content_box_subpixel_offset: taffy::Point<f32>,
+    /// sarko patch: the `placeholder` attribute laid out in the input's font, and the
+    /// `::placeholder` colour; painted while the editor is empty.
+    pub placeholder: Option<(Box<parley::Layout<TextBrush>>, style::color::AbsoluteColor)>,
 }
 
 // FIXME: Implement Clone for PlainEditor
@@ -50,6 +53,7 @@ impl TextInputData {
             is_multiline,
             scroll_offset: 0.0,
             content_box_subpixel_offset: taffy::Point::ZERO,
+            placeholder: None,
         }
     }
 

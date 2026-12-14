@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>iframes</title>
+<p id="top">top document</p>
+<iframe id="same" srcdoc="<p id=inner>inner text</p><script>window.name = 'kid'; window.addEventListener('message', (e) => { window.__got = e.data; e.source.postMessage({ echo: e.data, name: window.name }, '*'); });</script>"></iframe>
+<iframe id="boxed" sandbox="allow-scripts" srcdoc="<script>window.addEventListener('message', (e) => e.source.postMessage('boxed:' + e.data + ':' + e.origin, '*'));</script>"></iframe>
+<script>
+  window.__msgs = [];
+  window.addEventListener('message', (e) => {
+    const s = document.getElementById('same').contentWindow, b = document.getElementById('boxed').contentWindow;
+    __msgs.push([e.data, e.origin, e.source === s ? 'same' : e.source === b ? 'boxed' : 'other']);
+  });
+</script>

@@ -184,6 +184,11 @@ option {
     display: none;
 }
 
+/* sarko patch: placeholder colour (Chrome's light-scheme value); read by layout/placeholder.rs */
+::placeholder {
+    color: #757575;
+}
+
 source {
     display: none;
 }

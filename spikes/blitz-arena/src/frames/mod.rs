@@ -146,7 +146,7 @@ impl HtmlParserProvider for Provider {
     }
     fn parse_document(&self, html: &str, config: DocumentConfig) -> Box<dyn Document> {
         let doc = HtmlDocument::from_html(html, config);
-        Box::new(Frame { root: Root { doc, scroll: 0.0, statics_fp: 0, js: Default::default(), frame: Default::default() } })
+        Box::new(Frame { root: Root { doc, scroll: 0.0, statics_fp: 0, js: Default::default(), anim: Default::default(), frame: Default::default() } })
     }
 }
 
@@ -164,6 +164,11 @@ pub fn new_realm(p: *mut Root) -> *mut js::Context {
     js::new_realm(pctx, p as *mut c_void)
 }
 
+/// jsdom::ensure_ctx, before prelude.js (which deletes `__n`): keep a native handle.
+pub fn capture(ctx: *mut js::Context) {
+    js::eval(ctx, "globalThis.__sarko_frames_native = globalThis.__n;", "sarko:frames-boot");
+}
+
 /// jsdom::ensure_ctx: frames.js in every realm.
 pub fn install(ctx: *mut js::Context) {
     let ops: Vec<String> = OPS.iter().map(|(n, v)| format!("{n}:{v}")).collect();
@@ -173,7 +178,6 @@ pub fn install(ctx: *mut js::Context) {
         ops.join(","),
         include_str!("../web/clone.js")
     );
-    js::eval(ctx, "globalThis.__sarko_frames_native = globalThis.__sarko_native;", "sarko:frames-boot");
     js::eval(ctx, &src, "sarko:frames");
 }
 
@@ -684,9 +688,14 @@ pub fn response(app: &mut App, tab: u64, req: u32, res: &Result<crate::net::Resp
                 };
                 jsdom::script_arrived(f, k, code);
             }
+            // ponytail: frame fetch() bodies arrive whole (no streaming as for the top document).
             Want::Fetch(x) => match res {
-                Ok(r) => jsdom::fetch_done(f, x, r.status, &r.content_type, &String::from_utf8_lossy(&r.body)),
-                Err(e) => jsdom::fetch_done(f, x, 0, "", e),
+                Ok(r) => {
+                    jsdom::fetch_head(f, x, r.status, &r.content_type, &r.url);
+                    jsdom::fetch_chunk(f, x, &r.body);
+                    jsdom::fetch_end(f, x, None);
+                }
+                Err(e) => jsdom::fetch_end(f, x, Some(e)),
             },
         }
     });
