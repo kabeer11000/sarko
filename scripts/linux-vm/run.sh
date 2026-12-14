@@ -40,7 +40,7 @@ git fetch -q origin master 2>/dev/null || true
 base=$(git merge-base HEAD origin/master)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-{ git diff --name-only --diff-filter=ACMRT "$base"; git ls-files --others --exclude-standard; } | grep -v "^spikes/blitz-arena/tests/wpt/" | sort -u > "$tmp/files"
+{ git diff --name-only --diff-filter=ACMRT "$base"; git ls-files --others --exclude-standard; } | { grep -v "^spikes/blitz-arena/tests/wpt/" || true; } | sort -u > "$tmp/files"
 git diff --name-only --diff-filter=D "$base" > "$tmp/deleted" || true
 if [ -s "$tmp/files" ]; then tar -cf "$tmp/changes.tar" -T "$tmp/files"; else tar -cf "$tmp/changes.tar" -T /dev/null; fi
 cp "$tmp/files" "$tmp/changed"
