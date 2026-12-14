@@ -163,6 +163,11 @@ fn route(r: &Req) -> (u16, Vec<(String, String)>, Vec<u8>) {
         ("GET", "/digest") if digest_ok(r) => html("<title>digest</title><p id=msg>digest ok</p>".into()),
         ("GET", "/digest") => (401, vec![("WWW-Authenticate".into(), "Digest realm=\"sarko-digest\", nonce=\"n0nce\", qop=\"auth\", opaque=\"op\"".into())], b"no".to_vec()),
         ("GET", "/file.txt") => (200, vec![("Content-Type".into(), "text/plain".into()), ("Content-Disposition".into(), "attachment; filename=\"report.txt\"".into())], b"downloaded bytes".to_vec()),
+        // A body larger than one network read (streamed in many chunks).
+        ("GET", "/big") => {
+            let items: Vec<String> = (0..20000).map(|i| format!("{{\"i\":{i}}}")).collect();
+            (200, vec![("Content-Type".into(), "application/json".into())], format!("{{\"items\":[{}]}}", items.join(",")).into_bytes())
+        }
         ("GET", "/refresh") => html("<title>refresh</title><meta http-equiv=refresh content=\"0; url=/echo?from=refresh\">".into()),
         _ => (404, Vec::new(), b"not found".to_vec()),
     }
@@ -322,6 +327,11 @@ pub fn run(app: &mut App, child: bool) -> bool {
     app.new_tab(&format!("{base}/form"));
     let loaded = until(app, 15, |a| a.tabs[0].root().is_some_and(|r| r.js.has_ctx()));
     c.check("fixture loads with JS", loaded, url(app));
+    // fetch()/XHR bodies arrive in many chunks; text()/json()/responseText see all of them.
+    eval(app, "(window.__big = 'pending', fetch('/big').then((r) => r.json()).then((j) => { window.__big = j.items.length; }, (e) => { window.__big = 'ERR ' + e; }), window.__bigx = 'pending', (() => { const x = new XMLHttpRequest(); x.open('GET', '/big'); x.onload = () => { try { window.__bigx = JSON.parse(x.responseText).items.length; } catch (e) { window.__bigx = 'ERR ' + e; } }; x.send(); })(), 1)");
+    pump(app, 3000);
+    let big = eval(app, "window.__big + '/' + window.__bigx");
+    c.check("large streamed bodies complete (fetch json, XHR)", big == "20000/20000", &big);
 
     // 1. Typed login, implicit submission (Enter clicks the default button), POST, 303, cookie.
     click(app, "user");

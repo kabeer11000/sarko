@@ -37,7 +37,11 @@
     push(u8) { this.chunks.push(u8); this.wake(); }
     end(err) { this.done = true; this.error = err || null; this.wake(); }
     wake() { const w = this.wait; this.wait = []; w.forEach((f) => f()); }
-    settled() { return this.done ? Promise.resolve() : new Promise((r) => this.wait.push(r)); }
+    // Resolves on the next chunk or the end (stream readers wait for either).
+    changed() { return this.done ? Promise.resolve() : new Promise((r) => this.wait.push(r)); }
+    // Resolves once the body is complete. (It used to resolve on the first chunk too, so
+    // text()/json()/arrayBuffer() and XHR saw only the first network read of larger bodies.)
+    settled() { return this.done ? Promise.resolve() : this.changed().then(() => this.settled()); }
     all() {
       return this.settled().then(() => {
         if (this.error) throw new TypeError('Failed to fetch: ' + this.error);
@@ -58,7 +62,7 @@
       const read = () => {
         if (i < src.chunks.length) return Promise.resolve({ done: false, value: src.chunks[i++] });
         if (src.done) return src.error ? Promise.reject(new TypeError(src.error)) : Promise.resolve({ done: true, value: undefined });
-        return src.settled().then(read);
+        return src.changed().then(read);
       };
       return {
         locked: false,
