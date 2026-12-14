@@ -14,48 +14,32 @@
 //! stored as their private forms), reapplied on revive.
 //!
 //! Incremental hibernate: an arena revived from file F and hibernated back to F rewrites only
-//! the pages written since the revive, in place. Windows marks a copy-on-write page
-//! PAGE_READWRITE (PAGE_EXECUTE_READWRITE) once it has been written, so a view page still in a
-//! write-copy form holds exactly the bytes at its file offset. Chunks new since the revive are
+//! the pages written since the revive, in place. The OS layer reports which view pages are
+//! still clean, i.e. hold exactly the bytes at their file offset (`os::query_pages`: write-copy
+//! protection on Windows, pagemap on Linux). Chunks new since the revive are
 //! appended; chunks no longer stored become garbage in the file, which is rewritten whole
 //! (tmp + rename) once garbage would exceed the live data. The footer is cleared before the
 //! first in-place write, so a crash part-way leaves a file that fails to open (the tab reloads
 //! from its URL) rather than a mix of two states. A snapshot is never truncated (a mapped
 //! file must not shrink: SIGBUS on Linux, ERROR_USER_MAPPED_FILE on Windows); the footer stays
 //! at the end, behind zero padding when the new table is shorter.
+//!
+//! Revive maps the file lazily and has the `arena-prefetch` thread read every stored chunk
+//! into the OS file cache in large I/Os meanwhile: from disk (not the cache), page faults one
+//! by one cost 1.2-4x longer to interactive (tasks/snapshot-perf.md, "Cold revive").
 
 use super::*;
-use std::os::windows::fs::FileExt;
+pub(super) use os::query_pages;
+use os::PLATFORM;
+use super::release::{background, Worker};
 use std::path::PathBuf;
 
 const FOOTER_MAGIC: u64 = u64::from_le_bytes(*b"SARKOv4T");
-/// os << 16 | arch (tasks/platform-ports.md section D): 1 = windows, 1 = x86_64.
-pub(super) const PLATFORM: u32 = 1 << 16 | 1;
 static ZERO: [u8; GRAN] = [0; GRAN];
 /// Bytes per write call. Much larger calls are slower: the cache manager throttles a write
 /// that would dirty too many pages at once until the lazy writer catches up (measured 5-30x
 /// slower for one 58 MB call, tasks/snapshot-perf.md).
 const MAX_WRITE: usize = 1 << 20;
-
-/// Protection to use for a page of a copy-on-write file view.
-fn cow_form(state: u32) -> u32 {
-    let p = match state & 0xff {
-        PAGE_READWRITE | PAGE_WRITECOPY => PAGE_WRITECOPY,
-        PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY => PAGE_EXECUTE_WRITECOPY,
-        p => p,
-    };
-    p | (state & PAGE_GUARD)
-}
-
-/// Protection to use for a page of private (VirtualAlloc) memory.
-fn private_form(state: u32) -> u32 {
-    let p = match state & 0xff {
-        PAGE_WRITECOPY => PAGE_READWRITE,
-        PAGE_EXECUTE_WRITECOPY => PAGE_EXECUTE_READWRITE,
-        p => p,
-    };
-    p | (state & PAGE_GUARD)
-}
 
 /// Stored chunks and page states of a snapshot.
 pub(super) struct SnapLayout {
@@ -106,27 +90,6 @@ struct Plan {
     dirty: Vec<usize>,
     data_chunks: usize,
     reused: usize, // chunks of the old file that stay stored
-}
-
-/// Page runs of [0, len) from the OS: (offset, len, state with write-copy forms folded into
-/// their private forms, clean), where `clean` marks view pages never written since the revive.
-pub(super) unsafe fn query_pages(base: usize, len: usize) -> Vec<(usize, usize, u32, bool)> {
-    let mut pages: Vec<(usize, usize, u32, bool)> = Vec::new();
-    let mut at = 0;
-    while at < len {
-        let mut mi = MemInfo::default();
-        let ok = unsafe { VirtualQuery((base + at) as *const c_void, &mut mi, std::mem::size_of::<MemInfo>()) };
-        let end = if ok == 0 { len } else { (mi.base + mi.region_size - base).min(len) };
-        let committed = ok != 0 && mi.state == MEM_COMMIT;
-        let state = if committed { private_form(mi.protect) } else { 0 };
-        let clean = committed && mi.kind == MEM_MAPPED && matches!(mi.protect & 0xff, PAGE_WRITECOPY | PAGE_EXECUTE_WRITECOPY);
-        match pages.last_mut() {
-            Some(last) if last.2 == state && last.3 == clean && last.0 + last.1 == at => last.1 += end - at,
-            _ => pages.push((at, end - at, state, clean)),
-        }
-        at = end;
-    }
-    pages
 }
 
 /// Interiors of free large blocks hold nothing worth saving (the [next, size] node at the
@@ -226,6 +189,19 @@ unsafe fn plan(h: &Header, base: usize, len: usize, old: Option<&Mapped>) -> Pla
     p
 }
 
+/// Address ranges [start, len] to read from the snapshot file into the OS cache in large
+/// I/Os, when dropped (on the `arena-prefetch` thread; os::prefetch). Cached pages cost
+/// nothing; the first touch of a prefetched page is a soft fault instead of a read. A range
+/// unmapped by then (the tab hibernated again) only fails the hint.
+struct Prefetch(Vec<[usize; 2]>);
+static PREFETCH: Worker<Prefetch> = std::sync::OnceLock::new();
+
+impl Drop for Prefetch {
+    fn drop(&mut self) {
+        os::prefetch(&self.0);
+    }
+}
+
 /// Coalesces positioned writes of arena memory (or of zeros, `from` 0) into as few system
 /// calls as possible.
 struct Out<'a> {
@@ -265,7 +241,7 @@ impl Out<'_> {
 
 fn write_at(f: &File, mut buf: &[u8], mut at: u64) -> io::Result<()> {
     while !buf.is_empty() {
-        let n = f.seek_write(buf, at)?;
+        let n = os::pwrite(f, buf, at)?;
         if n == 0 {
             return Err(io::ErrorKind::WriteZero.into());
         }
@@ -277,7 +253,7 @@ fn write_at(f: &File, mut buf: &[u8], mut at: u64) -> io::Result<()> {
 
 fn read_at(f: &File, mut buf: &mut [u8], mut at: u64) -> io::Result<()> {
     while !buf.is_empty() {
-        let n = f.seek_read(buf, at)?;
+        let n = os::pread(f, buf, at)?;
         if n == 0 {
             return Err(io::ErrorKind::UnexpectedEof.into());
         }
@@ -287,43 +263,20 @@ fn read_at(f: &File, mut buf: &mut [u8], mut at: u64) -> io::Result<()> {
     Ok(())
 }
 
-/// Copy the pages written since the revive to their place in the file through a writable
-/// view: a page fault and a 4 KiB copy each, where a positioned write call costs ~20 us.
+/// Copy the pages written since the revive to their place in the file's data region.
 unsafe fn copy_dirty(f: &File, base: usize, p: &Plan, data_chunks: usize, durable: bool) -> io::Result<()> {
     if p.dirty.is_empty() {
         return Ok(());
     }
-    let len = data_chunks * GRAN;
-    // Safety: the mapping and view are private to this call; every copy below stays inside the
-    // view (file chunks of the old data region) and reads readable arena pages.
-    unsafe {
-        let m = CreateFileMappingW(f.as_raw_handle() as Handle, std::ptr::null_mut(), PAGE_READWRITE, (len >> 32) as u32, len as u32, std::ptr::null());
-        if m.is_null() {
-            return Err(io::Error::last_os_error());
+    let mut ci = 0;
+    let pages = p.dirty.iter().map(|&off| {
+        while p.chunks[ci].0 < off / GRAN {
+            ci += 1;
         }
-        let v = MapViewOfFileEx(m, FILE_MAP_WRITE, 0, 0, len, std::ptr::null_mut()) as usize;
-        if v == 0 {
-            let e = io::Error::last_os_error();
-            CloseHandle(m);
-            return Err(e);
-        }
-        let mut ci = 0;
-        for &off in &p.dirty {
-            while p.chunks[ci].0 < off / GRAN {
-                ci += 1;
-            }
-            let at = v + p.chunks[ci].1 * GRAN + off % GRAN;
-            std::ptr::copy_nonoverlapping((base + off) as *const u8, at as *mut u8, PAGE);
-        }
-        let flushed = !durable || FlushViewOfFile(v as *const c_void, 0) != 0;
-        let e = io::Error::last_os_error();
-        UnmapViewOfFile(v as *const c_void);
-        CloseHandle(m);
-        if !flushed {
-            return Err(e);
-        }
-    }
-    Ok(())
+        (base + off, p.chunks[ci].1 * GRAN + off % GRAN)
+    });
+    // Safety: every file offset lies in the old data region; every source is a readable page.
+    unsafe { os::copy_pages(f, data_chunks * GRAN, pages, durable) }
 }
 
 /// Write the planned new chunks (`whole`; `copy_dirty` handles the others), the table and the
@@ -420,7 +373,7 @@ impl Arena {
             }
         }
         let tmp = path.with_extension("tmp");
-        let file = open_rwx(&tmp, true)?;
+        let file = os::open_rwx(&tmp, true)?;
         let (claim, info) = self.write_full(&file, durable)?;
         if compacting {
             wait_released(claim.0, true); // a file with an open mapping cannot be replaced
@@ -471,35 +424,16 @@ pub(super) struct SnapInfo {
     file_len: u64,
 }
 
-/// Open a snapshot with execute access (revived JIT code pages run from the copy-on-write
-/// view) and write access (in-place hibernate), or with `create` create it empty.
-fn open_rwx(path: &Path, create: bool) -> io::Result<File> {
-    use std::os::windows::fs::OpenOptionsExt;
-    let mut o = std::fs::OpenOptions::new();
-    o.read(true).write(true).access_mode(GENERIC_READ | GENERIC_WRITE | GENERIC_EXECUTE);
-    if create {
-        o.create(true).truncate(true);
-    }
-    o.open(path)
-}
-
 /// Open a snapshot to revive it: (file, writable). Falls back to read and execute access.
 fn open_snapshot(path: &Path) -> io::Result<(File, bool)> {
-    use std::os::windows::fs::OpenOptionsExt;
-    match open_rwx(path, false) {
+    match os::open_rwx(path, false) {
         Ok(f) => Ok((f, true)),
-        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-            Ok((std::fs::OpenOptions::new().read(true).access_mode(GENERIC_READ | GENERIC_EXECUTE).open(path)?, false))
-        }
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok((os::open_rx(path)?, false)),
         Err(e) => Err(e),
     }
 }
 
-fn read_info(path: &Path) -> io::Result<(File, SnapInfo)> {
-    read_info_from(open_snapshot(path)?.0, &path.display().to_string())
-}
-
-/// `read_info` for an open snapshot file (`name` is for error messages).
+/// Validate an open snapshot and read its table (`name` is for error messages).
 fn read_info_from(f: File, name: &str) -> io::Result<(File, SnapInfo)> {
     let file_len = f.metadata()?.len();
     let bad = |why: &str| Err(io::Error::new(io::ErrorKind::InvalidData, format!("{name}: {why}")));
@@ -557,13 +491,23 @@ fn read_info_from(f: File, name: &str) -> io::Result<(File, SnapInfo)> {
 
 impl Hibernated {
     /// Claim the slot recorded in a snapshot file (e.g. at session restore).
+    /// The file stays open (with its table) for the revive.
     pub fn open(path: &Path) -> io::Result<Hibernated> {
-        let (_, info) = read_info(path)?;
-        Ok(Hibernated { claim: Claim::exact(info.slot)?, kept: None })
+        let (f, writable) = open_snapshot(path)?;
+        let (file, info) = read_info_from(f, &path.display().to_string())?;
+        Ok(Hibernated { claim: Claim::exact(info.slot)?, kept: Some(Kept { path: path.to_path_buf(), file, writable, info }) })
     }
 
     pub fn slot(&self) -> usize {
         self.claim.0
+    }
+
+    /// Close the snapshot kept open since the hibernate and wait until the slot is unmapped
+    /// and its old files are closed: this process then holds nothing of the snapshot (needed
+    /// to evict it from the OS file cache, as the cold-revive bench does).
+    pub fn close_file(&mut self) {
+        self.kept = None;
+        wait_released(self.claim.0, true);
     }
 
     /// Map the snapshot copy-on-write at its original address. Stored chunks load lazily from
@@ -598,107 +542,16 @@ impl Hibernated {
         }
         wait_released(info.slot, false);
         let base = slot_base(info.slot);
-        let mut views: Vec<usize> = Vec::new();
-        let mut allocs: Vec<usize> = Vec::new();
-        let fail = |views: &[usize], allocs: &[usize], mapping: Handle, e: io::Error| -> io::Error {
-            unsafe {
-                for &v in views {
-                    UnmapViewOfFile(v as *const c_void);
-                }
-                for &a in allocs {
-                    VirtualFree(a as *mut c_void, 0, MEM_RELEASE);
-                }
-                if !mapping.is_null() {
-                    CloseHandle(mapping);
-                }
-            }
-            e
-        };
-        unsafe {
-            let fh = file.as_raw_handle() as Handle;
-            let mapping = CreateFileMappingW(fh, std::ptr::null_mut(), PAGE_EXECUTE_WRITECOPY, 0, 0, std::ptr::null());
-            if mapping.is_null() {
-                return Err(io::Error::last_os_error());
-            }
-            // Regions covering [0, len): (start, end, is_view).
-            let mut regions: Vec<(usize, usize, bool)> = Vec::new();
-            let mut at = 0usize;
-            let reserve = |lo: usize, hi: usize, allocs: &mut Vec<usize>| -> io::Result<()> {
-                if hi > lo {
-                    let p = VirtualAlloc((base + lo) as *mut c_void, hi - lo, MEM_RESERVE, PAGE_NOACCESS);
-                    if p as usize != base + lo {
-                        return Err(io::Error::last_os_error());
-                    }
-                    allocs.push(base + lo);
-                }
-                Ok(())
-            };
-            for &(g0, n, fc) in &info.layout.runs {
-                let (lo, hi) = (g0 * GRAN, (g0 + n) * GRAN);
-                if let Err(e) = reserve(at, lo, &mut allocs) {
-                    return Err(fail(&views, &allocs, mapping, e));
-                }
-                if lo > at {
-                    regions.push((at, lo, false));
-                }
-                let file_off = fc * GRAN;
-                let v = MapViewOfFileEx(
-                    mapping,
-                    FILE_MAP_COPY | FILE_MAP_EXECUTE,
-                    (file_off >> 32) as u32,
-                    file_off as u32,
-                    hi - lo,
-                    (base + lo) as *mut c_void,
-                );
-                if v as usize != base + lo {
-                    let e = io::Error::other(format!("cannot map snapshot chunk at {:#x}: {}", base + lo, io::Error::last_os_error()));
-                    if !v.is_null() {
-                        UnmapViewOfFile(v);
-                    }
-                    return Err(fail(&views, &allocs, mapping, e));
-                }
-                views.push(base + lo);
-                regions.push((lo, hi, true));
-                at = hi;
-            }
-            if let Err(e) = reserve(at, info.len, &mut allocs) {
-                return Err(fail(&views, &allocs, mapping, e));
-            }
-            if info.len > at {
-                regions.push((at, info.len, false));
-            }
-            if let Err(e) = reserve(info.len, SLOT_SIZE, &mut allocs) {
-                return Err(fail(&views, &allocs, mapping, e));
-            }
-            // Restore page states.
-            for &(off, plen, state) in &info.layout.pages {
-                let end = off + plen;
-                let first = regions.partition_point(|r| r.1 <= off);
-                for &(rlo, rhi, is_view) in &regions[first..] {
-                    if rlo >= end {
-                        break;
-                    }
-                    let (lo, hi) = (off.max(rlo), end.min(rhi));
-                    let addr = (base + lo) as *mut c_void;
-                    let mut old = 0;
-                    let ok = if is_view {
-                        // Views start as execute-write-copy; narrow to the saved protection.
-                        let want = if state == 0 { PAGE_NOACCESS } else { cow_form(state) };
-                        want == PAGE_EXECUTE_WRITECOPY || VirtualProtect(addr, hi - lo, want, &mut old) != 0
-                    } else if state != 0 {
-                        !VirtualAlloc(addr, hi - lo, MEM_COMMIT, private_form(state)).is_null()
-                    } else {
-                        true
-                    };
-                    if !ok {
-                        let e = io::Error::other(format!("cannot restore page state at {:#x}: {}", base + lo, io::Error::last_os_error()));
-                        return Err(fail(&views, &allocs, mapping, e));
-                    }
-                }
-            }
-            header(info.slot).committed = info.len;
-            let snap = Mapped { path, writable, layout: info.layout, data_chunks: info.data_chunks, file_len: info.file_len };
-            Ok(Arena { claim: Some(self.claim), backing: Backing::View { file: Some(file), mapping, views, allocs, snap } })
-        }
+        // Safety: the claim makes the slot ours and `wait_released` made its address range free.
+        let view = unsafe { os::map_snapshot(&file, base, info.len, &info.layout.runs, &info.layout.pages)? };
+        // Safety: the header is mapped now (run 0 is always stored).
+        unsafe { header(info.slot).committed = info.len };
+        // Every stored chunk, in address order (file order for a full snapshot): mostly one
+        // sequential read, while the caller goes on to paint and faults in what it needs.
+        // ponytail: one queue for all slots; a revive waits behind an earlier tab's prefetch.
+        let job = outside(|| Prefetch(info.layout.runs.iter().map(|r| [base + r.0 * GRAN, r.1 * GRAN]).collect()));
+        background(&PREFETCH, "arena-prefetch", job);
+        let snap = Mapped { path, writable, layout: info.layout, data_chunks: info.data_chunks, file_len: info.file_len };
+        Ok(Arena { claim: Some(self.claim), backing: Backing::View { file: Some(file), view, snap } })
     }
 }

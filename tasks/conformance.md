@@ -72,17 +72,18 @@ To add a directory: add it to DIRS, rerun import.sh with the same commit, run it
 
 Selection (select.py): testharness tests whose window variant runs off a plain static
 server: no worker/sharedworker/serviceworker/shadowrealm variants, no xhtml/svg, no
-`.https.`/`.h2.`/`.www.`/`.sub.` names, no testdriver, no `.headers` file, no `.py` reference
-or `{{` template in the test itself. Left-out counts per directory and reason:
-tests/wpt/skipped.txt. Totals at 924ba05a: 7242 static test URLs run, 6797 left out
-(2181 worker variants, 1838 testdriver, 1009 https/h2/www/sub names, 839 `.headers`,
-723 Python handlers, 207 xhtml/svg).
+`.https.`/`.h2.`/`.www.`/`.sub.` names, no testdriver, no `.headers` file (its own or one of a
+file it loads), no `.py` reference in the test itself. Left-out counts per directory and reason:
+tests/wpt/skipped.txt. Totals at 924ba05a: 6836 static test URLs run, 7203 left out
+(2181 worker variants, 1990 testdriver, 527 https/h2/www names, 330 `.sub.`, 1247 `.headers`
+(own or of a loaded file), 721 Python handlers, 207 xhtml/svg). MANIFEST-server.txt holds the
+`.sub.`, `.headers` and Python ones (2298).
 
 ### wptserve mode (works for one host today)
 `scripts/wpt/wptserve.sh` starts upstream `wpt serve` on the VM (our report script swapped
 in) and tunnels port 8000 to localhost; then
 `SARKO_WPT_SERVER=http://127.0.0.1:8000 browser --selftest --wpt [filter]` runs
-tests/wpt/MANIFEST-server.txt (1892 tests that need Python handlers, `.headers` or `.sub.`
+tests/wpt/MANIFEST-server.txt (2298 tests that need Python handlers, `.headers` or `.sub.`
 on one plain-http host) against it. First result: xhr/ 256/796 subtests (209 files).
 Tests that address `web-platform.test`, `www1.` etc. (cross-origin) fail until the net.rs
 change below; https tests need the CA too.
@@ -103,7 +104,7 @@ Needed in src/net.rs (lead; a few lines, not done by this stream):
    (checked in the registry source). Names to map (wpt config): `web-platform.test`,
    `not-web-platform.test` and their `www.`, `www1.`, `www2.`, `xn--n8j6ds53lwwkrqhv28a.`,
    `xn--lve-6lad.` subdomains (12 names). The tunnel then forwards 8000, 8001 (http),
-   8443, 8444 (https), 8002 (h2 off) the same way.
+   8443, 8444 (https) the same way.
 2. Extra CA: in `tls_config()`, after building `roots`, add the certificates from the PEM file
    in `SARKO_EXTRA_CA` (wpt's `tools/certs/cacert.pem`) with `roots.add(..)`; parse with
    rustls-pki-types' `CertificateDer::pem_slice_iter` (check the vendored version has the
@@ -115,7 +116,7 @@ from "left out" into MANIFEST-server.txt (and `SARKO_WPT_SERVER` would point at
 `http://web-platform.test:8000`).
 
 ### Not done yet (next steps, in payoff order)
-- testdriver.js (1838 tests left out): vendor `resources/testdriver-vendor.js` mapping
+- testdriver.js (1990 tests left out): vendor `resources/testdriver-vendor.js` mapping
   `test_driver.click/send_keys/action_sequence/bless/set_permission` to engine ops backed by
   input.rs `App` methods (never OS input). Biggest single unlock: editing 444,
   html 782 (dnd, focus, user activation), pointerevents 246, shadow-dom 178, dom 110.
@@ -130,5 +131,179 @@ from "left out" into MANIFEST-server.txt (and `SARKO_WPT_SERVER` would point at
 
 ### Older (2026-12-14, SpiderMonkey, commit c6a27b4, curated 153-file manifest)
 - WPT fetch/ (48 files): 361/847. streams/ (25 files): 17/629.
+- Branch `streams` (2026-12-14, both engines): streams/ 688/688, fetch/ 605/859 (fetch bodies
+  are ReadableStreams).
 
-BASELINE_PLACEHOLDER
+### Full static baseline (2026-12-15, SpiderMonkey, branch wpt-infra before merging master 81a7e2a)
+**80331 / 206239 subtests (39.0%)** over 6834 test files: 5456 files OK, 1251 TIMEOUT, 113 ERROR,
+13 CRASH. The run took 64 min at 14 jobs; per-test results are in tests/wpt/expect/*.txt.
+Master already has streams (688/688 on its branch) and more fetch work, so streams/ and fetch/
+score better there; rerun them before you pick targets there.
+The timeouts are real, not load: 149 of 150 sampled TIMEOUT tests timed out again at 6 jobs.
+
+By top directory, most failing subtests first:
+
+| directory | files | pass | total | % | failing | files not OK |
+|---|---:|---:|---:|---:|---:|---:|
+| editing | 292 | 3463 | 46498 | 7.4 | 43035 | 84 |
+| html | 2607 | 50995 | 84725 | 60.2 | 33730 | 572 |
+| encoding | 62 | 3870 | 18401 | 21.0 | 14531 | 11 |
+| shadow-dom | 188 | 455 | 8886 | 5.1 | 8431 | 20 |
+| dom | 621 | 5082 | 11488 | 44.2 | 6406 | 94 |
+| custom-elements | 210 | 822 | 4627 | 17.8 | 3805 | 55 |
+| url | 44 | 5579 | 9232 | 60.4 | 3653 | 0 |
+| css | 503 | 2098 | 4252 | 49.3 | 2154 | 69 |
+| web-animations | 141 | 2022 | 4172 | 48.5 | 2150 | 27 |
+| streams | 88 | 22 | 1213 | 1.8 | 1191 | 7 |
+| IndexedDB | 230 | 470 | 1376 | 34.2 | 906 | 23 |
+| fetch | 139 | 912 | 1758 | 51.9 | 846 | 14 |
+| webaudio | 237 | 694 | 1482 | 46.8 | 788 | 19 |
+| selection | 136 | 50 | 781 | 6.4 | 731 | 33 |
+| workers | 222 | 192 | 826 | 23.2 | 634 | 92 |
+| xhr | 148 | 125 | 481 | 26.0 | 356 | 38 |
+| FileAPI | 62 | 371 | 712 | 52.1 | 341 | 11 |
+| media-source | 94 | 91 | 431 | 21.1 | 340 | 22 |
+| compression | 19 | 0 | 319 | 0.0 | 319 | 0 |
+| resource-timing | 89 | 6 | 314 | 1.9 | 308 | 27 |
+| webidl | 44 | 110 | 340 | 32.4 | 230 | 4 |
+| intersection-observer | 156 | 127 | 326 | 39.0 | 199 | 24 |
+| wasm | 88 | 849 | 1025 | 82.8 | 176 | 11 |
+| user-timing | 36 | 60 | 181 | 33.1 | 121 | 8 |
+| webstorage | 54 | 1186 | 1301 | 91.2 | 115 | 24 |
+| webmessaging | 121 | 126 | 217 | 58.1 | 91 | 24 |
+| navigation-timing | 44 | 52 | 123 | 42.3 | 71 | 22 |
+| performance-timeline | 50 | 5 | 74 | 6.8 | 69 | 18 |
+| pointerevents | 14 | 308 | 352 | 87.5 | 44 | 3 |
+| uievents | 17 | 88 | 118 | 74.6 | 30 | 2 |
+| resize-observer | 35 | 36 | 60 | 60.0 | 24 | 9 |
+| eventsource | 17 | 2 | 24 | 8.3 | 22 | 9 |
+| input-events | 3 | 7 | 29 | 24.1 | 22 | 0 |
+| console | 7 | 7 | 24 | 29.2 | 17 | 0 |
+| WebCryptoAPI | 2 | 30 | 42 | 71.4 | 12 | 0 |
+| hr-time | 10 | 10 | 17 | 58.8 | 7 | 1 |
+| clipboard-apis | 4 | 9 | 12 | 75.0 | 3 | 1 |
+| **total** | 6834 | 80331 | 206239 | 39.0 | 125908 | |
+
+By second-level directory (top 60 by failing subtests; full list: `report.py table --depth 2`):
+
+| directory | files | pass | total | % | failing | files not OK |
+|---|---:|---:|---:|---:|---:|---:|
+| editing/run | 118 | 3409 | 43397 | 7.9 | 39988 | 65 |
+| html/dom | 227 | 43154 | 65421 | 66.0 | 22267 | 21 |
+| html/semantics | 1592 | 3623 | 11922 | 30.4 | 8299 | 384 |
+| shadow-dom/declarative | 57 | 121 | 7795 | 1.6 | 7674 | 12 |
+| encoding | 38 | 3868 | 11227 | 34.5 | 7359 | 2 |
+| encoding/legacy-mb-tchinese | 7 | 0 | 6399 | 0.0 | 6399 | 7 |
+| dom/nodes | 372 | 4395 | 9678 | 45.4 | 5283 | 36 |
+| url | 44 | 5579 | 9232 | 60.4 | 3653 | 0 |
+| custom-elements/registries | 54 | 458 | 2975 | 15.4 | 2517 | 6 |
+| editing/whitespaces | 10 | 0 | 1482 | 0.0 | 1482 | 3 |
+| html/webappapis | 310 | 991 | 2446 | 40.5 | 1455 | 62 |
+| css/cssom-view | 232 | 922 | 2141 | 43.1 | 1219 | 48 |
+| web-animations/animation-model | 27 | 1653 | 2826 | 58.5 | 1173 | 1 |
+| css/cssom | 271 | 1176 | 2111 | 55.7 | 935 | 21 |
+| editing/other | 138 | 39 | 969 | 4.0 | 930 | 14 |
+| IndexedDB | 229 | 469 | 1375 | 34.1 | 906 | 23 |
+| webaudio/the-audio-api | 236 | 691 | 1475 | 46.8 | 784 | 19 |
+| html/syntax | 266 | 2527 | 3198 | 79.0 | 671 | 19 |
+| encoding/legacy-mb-schinese | 4 | 2 | 660 | 0.3 | 658 | 0 |
+| custom-elements | 46 | 275 | 927 | 29.7 | 652 | 16 |
+| shadow-dom | 63 | 153 | 761 | 20.1 | 608 | 4 |
+| web-animations/interfaces | 44 | 250 | 841 | 29.7 | 591 | 13 |
+| editing/plaintext-only | 22 | 0 | 452 | 0.0 | 452 | 2 |
+| custom-elements/reactions | 57 | 56 | 504 | 11.1 | 448 | 22 |
+| html/infrastructure | 104 | 328 | 771 | 42.5 | 443 | 66 |
+| fetch/api | 85 | 713 | 1142 | 62.4 | 429 | 7 |
+| html/editing | 48 | 232 | 626 | 37.1 | 394 | 9 |
+| dom/events | 101 | 348 | 703 | 49.5 | 355 | 20 |
+| streams/readable-streams | 22 | 17 | 368 | 4.6 | 351 | 1 |
+| xhr | 131 | 58 | 401 | 14.5 | 343 | 38 |
+| dom/ranges | 66 | 55 | 380 | 14.5 | 325 | 25 |
+| compression | 19 | 0 | 319 | 0.0 | 319 | 0 |
+| web-animations/timing-model | 28 | 88 | 403 | 21.8 | 315 | 12 |
+| dom/observable | 31 | 0 | 259 | 0.0 | 259 | 6 |
+| media-source | 77 | 90 | 348 | 25.9 | 258 | 17 |
+| workers/semantics | 25 | 73 | 330 | 22.1 | 257 | 19 |
+| selection | 104 | 30 | 271 | 11.1 | 241 | 32 |
+| resource-timing | 54 | 6 | 242 | 2.5 | 236 | 22 |
+| streams/readable-byte-streams | 11 | 5 | 234 | 2.1 | 229 | 1 |
+| selection/contenteditable | 8 | 0 | 226 | 0.0 | 226 | 0 |
+| fetch/h1-parsing | 17 | 2 | 204 | 1.0 | 202 | 0 |
+| html/interaction | 59 | 139 | 339 | 41.0 | 200 | 11 |
+| streams/writable-streams | 16 | 0 | 197 | 0.0 | 197 | 0 |
+| webidl/ecmascript-binding | 42 | 109 | 306 | 35.6 | 197 | 4 |
+| streams/piping | 13 | 0 | 191 | 0.0 | 191 | 0 |
+| wasm/jsapi | 88 | 849 | 1025 | 82.8 | 176 | 11 |
+| editing | 1 | 14 | 180 | 7.8 | 166 | 0 |
+| intersection-observer | 110 | 94 | 238 | 39.5 | 144 | 19 |
+| FileAPI/file | 15 | 66 | 207 | 31.9 | 141 | 0 |
+| fetch/http-cache | 13 | 0 | 141 | 0.0 | 141 | 0 |
+| workers | 94 | 53 | 193 | 27.5 | 140 | 35 |
+| user-timing | 36 | 60 | 181 | 33.1 | 121 | 8 |
+| workers/modules | 20 | 3 | 119 | 2.5 | 116 | 16 |
+| webstorage | 54 | 1186 | 1301 | 91.2 | 115 | 24 |
+| encoding/streams | 12 | 0 | 114 | 0.0 | 114 | 1 |
+| streams/transform-streams | 11 | 0 | 114 | 0.0 | 114 | 0 |
+| selection/shadow-dom | 14 | 2 | 105 | 1.9 | 103 | 0 |
+| selection/bidi | 4 | 0 | 100 | 0.0 | 100 | 0 |
+| shadow-dom/untriaged | 54 | 169 | 251 | 67.3 | 82 | 2 |
+| workers/interfaces | 50 | 36 | 118 | 30.5 | 82 | 5 |
+| **total** | 6834 | 80331 | 206239 | 39.0 | 125908 | |
+
+### Top failure clusters (root-cause guesses, biggest first)
+Counts are failing subtests that share a message, from the run above.
+1. **execCommand and editing (about 45k: editing/run, editing/other, selection)**:
+   `document.execCommand` is missing ("is not a function", 7.3k; editing/run reports it as
+   "An exception must not be thrown", 31k). Needs execCommand and
+   queryCommandState/Value/Enabled/Supported on top of Selection/Range. Also
+   `Selection.addRange` with several ranges (933) and selection/contenteditable 0/226.
+2. **Attribute reflection (about 15k, html/dom)**: ARIA reflection (`ariaChecked` etc., 13k in
+   aria-attribute-reflection*) and reflected IDL attributes missing on HTML elements (getters
+   return undefined: reflection-embedded/forms/obsolete). A table-driven or generated
+   reflection layer (bindings stream) fixes this in bulk.
+3. **TextDecoder labels (about 7k, encoding/)**: only a few encodings are known. ISO-8859-x,
+   windows-125x, KOI8-R/U, macintosh, x-mac-cyrillic, IBM866, gb18030/gbk and big5 throw "label
+   is invalid". Use encoding_rs for every WHATWG encoding (the master plan already plans it).
+   encoding/legacy-mb-tchinese big5-encode-form (6.4k NOTRUN) also needs form submission that
+   encodes with the document's charset. The legacy multi-byte decode tests rely on `.headers`
+   charsets and are now in MANIFEST-server.txt.
+4. **Declarative shadow DOM and HTML serialization (about 8k, shadow-dom/declarative)**:
+   `setHTMLUnsafe` (3.9k), `getHTML` (380), `Document.parseHTMLUnsafe`, and parsing of
+   `<template shadowrootmode>`.
+5. **DOM core gaps (dom/nodes, 5.3k failing)**: `createProcessingInstruction` is missing (harness
+   errors in selection/ and dom/); constructors throw "Illegal constructor" (30 files abort);
+   the `webkitMatchesSelector` alias is missing (591); `getElementsByTagNameNS` is missing on
+   elements; the base URL of cloned documents is wrong (851 "Invalid URL").
+6. **Custom elements (3.8k)**: `customElements.define` accepts invalid names (1951); scoped
+   registries (tentative) are missing; reactions/ is at 11%.
+7. **URL on `<a>`/`<area>` (about 2k of url/)**: HTMLHyperlinkElementUtils is incomplete
+   (`username`/`password` undefined, href setters), plus IDNA/UTS46 gaps (IdnaTestV2 1919/2676,
+   toascii 506/784).
+8. **Blob / FileAPI (about 1.5k)**: Blob constructor conversions, the FileReader state machine
+   (888 "did not throw"), and Blob.stream, which needs ReadableStream (fixed on master by streams).
+9. **CSSOM (2.1k)**: CSSStyleSheet/CSSRule interface attributes are undefined (1.1k); insertRule
+   throws the wrong error type (935: it must throw a SyntaxError DOMException); the cssom-view
+   scroll APIs (smooth scrolling, scroll events, scrollIntoView) fail on about 600, mostly as
+   timeouts.
+10. **IndexedDB (906)**: cursor update/value plumbing (941 undefined values), key injection,
+    error attributes.
+11. **Timeouts (1251 files)**: html/semantics 364 (load events of iframe/img/object/link,
+    navigations from form submission, script loading order), html/infrastructure 65,
+    html/webappapis 57, editing/run 65 (execCommand), css/cssom-view 47 (scroll events).
+    A missing event usually shows up as a 10 s TIMEOUT, not a FAIL.
+12. **Crashes (13 files; real engine bugs, the worker process died)**: navigated or discarded
+    iframes (dom/events/event-listener-not-fully-active-{adopted-node,navigated},
+    dom/traversal/TreeWalker-acceptNode-filter-cross-realm-null-browsing-context,
+    web-animations/interfaces/Animatable/getAnimations-iframe,
+    html/infrastructure/urls/base-url/matches-about-blank-base-url.window,
+    xhr/open-url-multi-window-{2,3}); edge cases in `<template>` parsing
+    (html/semantics/scripting-1/the-template-element/template-for/{template-for-eof,
+    template-for-navigateerror-dynamic-markup-insertion},
+    html/syntax/parsing/template/creating-an-element-for-the-token/template-owner-document);
+    document.open with type text/plain
+    (html/webappapis/dynamic-markup-insertion/opening-the-input-stream/type-argument-plaintext.window);
+    eventsource/eventsource-constructor-non-same-origin.window;
+    resource-timing/render-blocking-status-link.
+13. **Smaller and cheap**: compression 0/319 (CompressionStream/DecompressionStream are
+    missing), dom/observable 0/259 (Observable is missing; tentative), "ReadableStream is not
+    defined" in fetch (fixed on master), OfflineAudioContext is missing (webaudio).

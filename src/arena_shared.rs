@@ -2,13 +2,11 @@
 //! off-thread Ion compiles run on a worker inside the tab's arena while the page thread
 //! allocates there too), and reserve-only carving of address space (GC chunks, JIT code pool).
 //!
-//! Every allocator entry point of a slot (Router, the QuickJS hooks, `alloc_in`...) holds that
+//! Every allocator entry point of a slot (Router, `alloc_in`, the SpiderMonkey hooks...) holds that
 //! slot's lock. The lock is process-local and never part of a snapshot.
 
 use super::*;
 use std::sync::atomic::AtomicBool;
-
-const MEM_DECOMMIT: u32 = 0x4000;
 
 static LOCKS: [AtomicBool; MAX_SLOTS] = [const { AtomicBool::new(false) }; MAX_SLOTS];
 
@@ -89,11 +87,7 @@ pub fn reserve_in(slot: usize, len: usize, align: usize) -> usize {
 mod tests {
     use super::*;
 
-    fn state(addr: usize) -> (u32, u32) {
-        let mut mi = MemInfo::default();
-        unsafe { VirtualQuery(addr as *const c_void, &mut mi, std::mem::size_of::<MemInfo>()) };
-        (mi.state, mi.protect)
-    }
+    use super::super::tests::page_state as state;
 
     /// A helper thread allocating and freeing in the slot while the page thread does too.
     #[test]
@@ -144,14 +138,13 @@ mod tests {
         let r = a.reserve(256 << 20, 1 << 20);
         assert!(a.used() < used0 + (2 << 20), "reserve-only space is not counted as used");
         assert!(r % (1 << 20) == 0 && slot_of(r) == Some(a.slot()), "{r:#x}");
-        assert_eq!(state(r).0, MEM_RESERVE);
-        assert_eq!(state(r + (200 << 20)).0, MEM_RESERVE);
+        assert_eq!(state(r), 0);
+        assert_eq!(state(r + (200 << 20)), 0);
         let page = r + (100 << 20);
         unsafe {
-            assert!(!VirtualAlloc(page as *mut c_void, PAGE, MEM_COMMIT, PAGE_READWRITE).is_null());
+            assert!(os::commit(page, PAGE, PAGE_READWRITE));
             *(page as *mut u64) = 0x5EED;
-            let mut old = 0;
-            assert!(VirtualProtect(page as *mut c_void, PAGE, PAGE_READONLY, &mut old) != 0);
+            assert!(os::protect(page, PAGE, PAGE_READONLY));
         }
         let after = a.enter(|| Box::into_raw(Box::new([7u64; 512])) as usize);
         assert!(after >= r + (256 << 20), "allocations continue above the reservation");
@@ -161,12 +154,12 @@ mod tests {
         assert!(file < 4 << 20, "snapshot {file} bytes");
         let a = h.revive(&path).unwrap();
         assert_eq!(unsafe { *(page as *const u64) }, 0x5EED);
-        assert_eq!(state(page).1, PAGE_READONLY);
-        assert_eq!(state(r).0, MEM_RESERVE);
+        assert_eq!(state(page), PAGE_READONLY);
+        assert_eq!(state(r), 0);
         assert_eq!(unsafe { (*(a.root() as *const [u64; 512]))[511] }, 7);
         // A second reservation after revive lands past the revived views.
         let r2 = a.reserve(4 << 20, 1 << 20);
-        assert!(r2 > after && state(r2).0 == MEM_RESERVE);
+        assert!(r2 > after && state(r2) == 0);
         drop(a);
         let _ = std::fs::remove_file(&path);
     }

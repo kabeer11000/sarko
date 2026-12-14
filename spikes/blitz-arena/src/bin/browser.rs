@@ -17,11 +17,37 @@ use minifb::{CursorStyle, Key, KeyRepeat, MouseButton, MouseMode, Window, Window
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+// Process per tab: Win32 only until the Linux port's Phase 2 (tasks/linux-port.md).
+#[cfg(windows)]
 #[path = "browser_parts/proc_mode.rs"]
 mod proc_mode;
 
 #[global_allocator]
 static GLOBAL: arena::Router = arena::Router;
+
+/// Window integration: Win32 (DPI, placement, themed title bar, drops from other apps).
+/// Elsewhere minifb's defaults until a native layer exists (tasks/linux-port.md).
+#[cfg(windows)]
+mod os_win {
+    pub use blitz_arena::chrome::win::{dark_theme, restore_placement, save_placement, title_bar};
+    pub use blitz_arena::dnd::os::register as register_drops;
+    pub use blitz_arena::embed::win::{dpi_aware, dpi_scale};
+}
+#[cfg(not(windows))]
+mod os_win {
+    use std::path::Path;
+    pub fn dark_theme(_: &Path) -> bool {
+        false
+    }
+    pub fn restore_placement(_: &Path, _: usize) {}
+    pub fn save_placement(_: &Path, _: usize) {}
+    pub fn title_bar(_: usize, _: bool) {}
+    pub fn register_drops(_: usize) {}
+    pub fn dpi_aware() {}
+    pub fn dpi_scale(_: isize) -> f64 {
+        1.0
+    }
+}
 
 fn wait_loaded(app: &mut App, secs: u64) {
     let t0 = Instant::now();
@@ -62,6 +88,10 @@ fn selftest_run(app: &mut App, child: bool) {
     if std::env::args().any(|a| a == "--forms") {
         std::process::exit(if blitz_arena::forms::selftest::run(app, child) { 0 } else { 1 });
     }
+    if std::env::args().any(|a| a == "--cache") {
+        // reload-cache stream: HTTP cache modes and the back/forward cache (src/cache_selftest.rs).
+        std::process::exit(if blitz_arena::cache_selftest::run(app) { 0 } else { 1 });
+    }
     if std::env::args().any(|a| a == "--iframes") {
         std::process::exit(if blitz_arena::frames::selftest::run(app, child) { 0 } else { 1 });
     }
@@ -74,6 +104,9 @@ fn selftest_run(app: &mut App, child: bool) {
         let filter = std::env::args().nth(i + 1).filter(|f| !f.starts_with("--"));
         let (pass, total) = blitz_arena::webstd::wpt::run(filter.as_deref());
         std::process::exit(if total > 0 && pass > 0 { 0 } else { 1 });
+    }
+    if std::env::args().any(|a| a == "--dnd") {
+        std::process::exit(if blitz_arena::dnd::selftest::run(app, child) { 0 } else { 1 });
     }
     if std::env::args().any(|a| a == "--chrome") {
         std::process::exit(if blitz_arena::chrome::selftest::run(app) { 0 } else { 1 });
@@ -387,6 +420,7 @@ impl GpuGuard {
 
 /// A GUI process has no visible stderr: a panic on any thread (main, render thread) is written
 /// to <data dir>/crash.log with a backtrace, and the window user is told where it is.
+#[cfg_attr(not(windows), allow(unused_variables))] // gui, shown: the Win32 message box
 fn install_crash_report(dir: &std::path::Path) {
     let log = dir.join("crash.log");
     let gui = !std::env::args().any(|a| a.starts_with("--selftest"));
@@ -453,6 +487,12 @@ unsafe extern "system" fn on_fatal(ep: *const windows_sys::Win32::System::Diagno
 }
 
 fn main() {
+    // Never return from main: libc would then run SpiderMonkey's static destructors on whichever
+    // world is live (src/js_sm/hooks); process::exit takes the hooked exit.
+    std::process::exit(if common::on_page_thread(run) { 0 } else { 101 })
+}
+
+fn run() {
     string_cache::set_dynamic_set_locator(atom_locator);
     let dir = data_dir();
     install_crash_report(&dir);
@@ -464,6 +504,7 @@ fn main() {
 
     blitz_arena::anim::init_reduced_motion();
     let selftest = std::env::args().find(|a| a.starts_with("--selftest"));
+    #[cfg(windows)]
     if selftest.as_deref() == Some("--selftest") && std::env::args().any(|a| a == "--process") {
         let Some(exe) = proc_mode::content_exe() else {
             println!("process selftest: sarko_content.exe must be built beside this exe");
@@ -480,14 +521,14 @@ fn main() {
 
     // Per-monitor DPI aware: the frame is rendered at device resolution instead of being
     // bitmap-stretched (blurry text) by Windows on 125%/150% displays. Sizes stay CSS pixels.
-    blitz_arena::embed::win::dpi_aware();
-    let mut scale = blitz_arena::embed::win::dpi_scale(0);
+    os_win::dpi_aware();
+    let mut scale = os_win::dpi_scale(0);
     let mut window = Window::new("sarko", (1200.0 * scale) as usize, (820.0 * scale) as usize, WindowOptions { resize: true, ..Default::default() }).expect("window");
     let hwnd = window.get_window_handle() as usize;
     // Window chrome (src/chrome/win.rs): last placement, title bar matching the theme.
-    blitz_arena::chrome::win::restore_placement(&dir, hwnd);
-    let dark = blitz_arena::chrome::win::dark_theme(&dir);
-    blitz_arena::chrome::win::title_bar(hwnd, dark);
+    os_win::restore_placement(&dir, hwnd);
+    let dark = os_win::dark_theme(&dir);
+    os_win::title_bar(hwnd, dark);
     window.set_target_fps(60);
     let input = std::rc::Rc::new(std::cell::RefCell::new(Vec::<u32>::new()));
     struct Sink(std::rc::Rc<std::cell::RefCell<Vec<u32>>>);
@@ -498,6 +539,7 @@ fn main() {
     }
     window.set_input_callback(Box::new(Sink(input.clone())));
     blitz_arena::input::set_clipboard_owner(hwnd);
+    os_win::register_drops(hwnd); // drops from other applications (src/dnd)
 
     let idle = Duration::from_secs(std::env::var("SARKO_IDLE_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(90));
     let (w0, h0) = window.get_size();
@@ -509,6 +551,7 @@ fn main() {
     // HTTP auth prompt in the address bar: (tab, challenge, typed "user:password").
     let mut auth: Option<(u64, net::Challenge, String)> = None;
     // Process per tab (SARKO_PROCESS=1): this process keeps the window, chrome and network.
+    #[cfg(windows)]
     if let Some(exe) = proc_mode::content_exe() {
         let tabs = proc_mode::new_tabs(exe, &app.dir.clone(), None, app.w, app.h);
         return proc_mode::run(window, app, input, tabs);
@@ -523,7 +566,7 @@ fn main() {
         } else {
             blitz_arena::render::Renderer::new(&window, pw as u32, ph as u32)
         };
-        scale = blitz_arena::embed::win::dpi_scale(hwnd as isize);
+        scale = os_win::dpi_scale(hwnd as isize);
         r.set_scale(scale);
         app.renderer = Some(r);
     }
@@ -561,7 +604,7 @@ fn main() {
         // WM_DPICHANGED (moved to a monitor with another scale): GetDpiForWindow follows it.
         // ponytail: the window keeps its device size (Windows' suggested rect is not applied),
         // so the CSS size changes instead; apply the suggested rect if that bothers anyone.
-        let s = if app.renderer.is_some() { blitz_arena::embed::win::dpi_scale(hwnd as isize) } else { 1.0 };
+        let s = if app.renderer.is_some() { os_win::dpi_scale(hwnd as isize) } else { 1.0 };
         let (pw, ph) = window.get_size();
         if (pw, ph) != device || s != scale || buf.is_empty() {
             (device, scale) = ((pw.max(1), ph.max(1)), s);
@@ -868,7 +911,7 @@ fn main() {
             window.update();
         }
     }
-    blitz_arena::chrome::win::save_placement(&dir, hwnd);
+    os_win::save_placement(&dir, hwnd);
     app.save_session();
     drop(statics);
 }

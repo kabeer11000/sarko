@@ -1,5 +1,97 @@
 # Lead handoff (resume point)
 
+## 2026-12-14 ~23:20 (+05:00) -- lead, VM + parallel agents (supersedes everything below)
+Read first: tasks/master-plan.md (rewritten today: milestones, embedding track, agent queue
+Q1-Q12, build capacity), tasks/embedding-api-plan.md, tasks/agents-vm.md (agent brief).
+
+Owner rules added today (also in memory):
+- Never terminate the build VM without asking; ask by email (kabeer@procheck.pk and
+  kabeer11000@gmail.com, Gmail tool) and in chat. Reminder timer fires at ~$1.80 spend
+  (~21:04 UTC). No auto-terminate timers.
+- Never use the C: drive (tests, snapshots, data, builds). SSD numbers come from the VM NVMe.
+- Delete unused worktrees and target dirs as soon as their work is merged.
+- Preview runs on SpiderMonkey (SARKO_JS unset); swap only when the user's window is closed
+  or with their OK (copy exe with retries, then map, then cmp).
+- Plan updates and agent dispatch come from tasks/master-plan.md; keep this file current.
+
+Build VM (on-demand, $0.475/hr, launched 2026-12-14 17:16:57 UTC): i-0e90a564d9a3c983d,
+ssh alias `sarko-linux` (ubuntu@34.228.191.29), source ~/sarko, builds /mnt/nvme/sarko.
+- `bash scripts/linux-vm/run.sh <stream> '<cmd>'` from a worktree: uploads the diff from
+  merge-base(HEAD, origin/master), runs in ~/sarko/wt/<stream>, CARGO_TARGET_DIR on NVMe.
+- Windows exe: `cargo xwin build --target x86_64-pc-windows-msvc ...`; validated: PE without
+  DYNAMIC_BASE, base 0x140000000, lld map parses (js_sm/statics.rs), all gates pass.
+  Fixes that made it work: scripts/linux-vm/rustc-host.sh (strips MSVC flags from host rustc
+  calls made by nested cargo metadata) and a Dbghelp.lib case alias in run.sh.
+- Fetch result: tar | zstd on VM, scp, extract locally with /c/Windows/System32/tar.exe
+  (no local zstd). Exe + .map must stay together. Run exes from the repo/worktree root
+  (tests_dir() falls back to cwd/spikes/blitz-arena/tests).
+- Agents' git on exFAT worktrees: `git config --global --add safe.directory <path>` for new
+  worktrees (or GIT_CONFIG_COUNT env trick).
+- Last lead build: target-agents/lead-vm/ (browser, sarko_content, bench, sarko test exe).
+
+Merged to master today: snapshot-perf (v4, in-place re-hibernate 8-12x), retained layers
+(perf fork P3 step 3, on by default), streams (fetch bodies are ReadableStreams, fetch.js
+split), response header lists, encoding label fix, proc-fix (content loop stale busy flag),
+tests_dir(), VM scripts. Full curated WPT on master ece117f: 7580/7940.
+Gates on master: jstest 44/44 both engines, selftest identical, media 16/16, anim 29/29,
+chrome 27/27, forms 43/43, iframes 7/7, interaction ok, jsrevive pass, --process pass
+(SARKO_PROCESS=1; its scratch goes to C: LocalLow -- avoid/redirect), cargo test 40 pass.
+
+Merged ~23:55: dnd (30/30 --dnd, WPT html/editing/dnd 417/420; ops 800-819; OLE drop target
+never tested with a real Explorer drag). Full curated WPT on master 913b41b: 7997/8360.
+Merged ~00:15 (2026-12-15): linux-port phase 0 (arena_os split, cargo test -p sarko passes on
+Linux, mold verified non-PIE), bindings pilot (SARKO_BINDINGS=gen, tree walk ~2x; rollout needs
+native wrapper classes in M2), sm-revive (mdn crash = usvg lazy bboxes filled outside the arena;
+MSVC RTTI ??_R0 name cache excluded from worlds; SARKO_SM_AUDIT=1 world audit in --jsrevive).
+VM bug fixed: the sccache daemon inherited the slot lock fd and held a slot forever; now 3 slots.
+Merged ~01:20 (2026-12-15): snapshot-cold (squashed; cold prefetch, bench --cold, NVMe numbers),
+revive-fast (statics layout cache <exe>.smlayout: fresh-process revive 449-493 -> 3-10 ms),
+embed-core (src/api, policy hooks, protocol v3, offscreen views, restore after host restart;
+open: headers_received hook needs net.rs Interceptor::after(&mut resp), resolver rules, preload
+isolated world, GPU raster untested, idle host wakes every 250 ms), dnd2 (iframe drops, OLE
+drag-out, process-mode drops), drop-quickjs (QuickJS + vendor/quickjs-ng + legacy root browser
+deleted; root crate = arena + net library; CLAUDE.md updated). All gates pass on 81a7e2a
+(cargo test 25 pass, jstest 44, process PASS, sarko-host 0 FAIL). release-alpha.sh now ships
+sarko_content.map.
+Running agents (worktree E:/Software/sarko-wt/<name>, branch <name>):
+- bindings2 (Q6): native SpiderMonkey DOM wrappers (JSJitInfo), string fast paths, hot interfaces; flip default.
+- linux-port (phase 1): SpiderMonkey browser on Linux (statics/hooks/world ELF ports).
+- observers (Q4): IO/RO in rendering steps, PerformanceObserver, timing APIs.
+- chrome-ui: blur root cause, frameless window + own title bar, settings page, debug HUD (FPS).
+- reload-cache: fast reload/back-forward: HTTP cache completion, SM stencil cache, decoded image/font caches, bfcache via warm hibernation.
+WebIDL: pilot merged (generator + Node/Element subset, flag SARKO_BINDINGS=gen). Full rollout = queue Q6 bindings-2 (native wrapper classes), launch after drop-quickjs lands (both touch js_sm/jsdom).
+- wpt-infra: import many WPT dirs, per-dir report/JSON, sharding, wptserve if time.
+- snapshot-cold: cold-cache revive measurement (per-file eviction, E: only; SSD on VM), then
+  prefetch/hot-page ordering.
+- perf fork (separate session, worktree .claude/worktrees/perf-plan): layer follow-ups
+  (hash commands to skip replay, texture views/one encoder, item textures sized to bounds,
+  panes-header regression).
+Next from the queue as slots free: Q2 embed-core, Q3 editing, Q4 observers (master-plan 5).
+
+Owner decision 2026-12-14 23:36: DROP QuickJS (SpiderMonkey only). bindings and linux-port were
+told to target SpiderMonkey only. Removal stream (queue it first when bindings + linux-port land):
+delete js_quickjs.rs, QuickJS parts of csrc/shim.c, SARKO_JS switch, GNU-toolchain build path,
+`--no-default-features` QuickJS build; check what still runs on QuickJS (web/worker.rs says
+workers are QuickJS contexts; root crate js.rs/e2e.rs tests and the legacy own-engine browser in
+src/ use QuickJS) and port to SpiderMonkey or delete; gates become SpiderMonkey-only.
+Preview: owner wants the local preview rebuilt continuously as work lands (VM build ->
+target/release when the window is closed; else stage in target-agents/lead-vm and say so).
+VM: two build slots, sccache (60G, shared), mold for ELF links; incremental release rebuild of
+blitz-arena ~7 s, first full release ~8 min, first fast-profile ~6.5 min.
+
+Open issues to remember:
+- Process-mode revive measured 330-480 ms vs 3-8 ms (live) / 50-100 ms (first frame) in
+  tasks/process-model.md: investigate after current agents.
+- Streams: 5 failures outside streams (structuredClone transfer does not detach;
+  WebAssembly.Memory OOM inside a tab; Event ctor assigns `type` -> breaks with
+  Object.prototype getters in prelude.js).
+- platform.js 945 lines, jsdom.rs 1687, embed/mod.rs 1405, engine.rs 1141, input.rs 977
+  (over 800: split).
+- Owner decisions pending: policy-hook merge rule; lld for VM-built Windows exe only;
+  stale branches agent/clicks, agent/media, agent/networking, agent/webcomponents (worktrees
+  removed, branches kept, unmerged wip).
+- YouTube stops ~30 s: SABR attestation rejected (tasks/js-engine.md).
+
 ## 2026-12-14 evening -- lead, serial mode (supersedes the list below where they differ)
 Landed since 10:30: layout + iframes merges (frames.js written, SpiderMonkey realms), noscript,
 custom element upgrade timing + inert template documents, document.all (IsHTMLDDA), native

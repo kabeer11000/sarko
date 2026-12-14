@@ -10,15 +10,80 @@
 //! per thread outside arenas if image-heavy pages show it in profiles.
 
 use crate::arena;
+#[cfg(windows)]
 use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_WICPixelFormat32bppRGBA, IWICImagingFactory, IWICPalette, WICBitmapDitherTypeNone,
     WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand,
 };
+#[cfg(windows)]
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
 
-/// Register the decoder with blitz-dom (once, at start-up, outside arenas).
+/// Register the decoder and the decoded-image cache with blitz-dom (once, at start-up,
+/// outside arenas).
 pub fn install() {
     let _ = blitz_dom::SARKO_IMAGE_DECODER.set(decode);
+    let _ = blitz_dom::SARKO_IMAGE_CACHE.set((cache_get, cache_put));
+}
+
+/// Decoded images by (length, hash) of their encoded bytes, shared by all tabs and kept across
+/// reloads, least recently used out past `DECODED_MAX` bytes of pixels. Process memory outside
+/// every arena; arenas only ever hold copies (invariant 4: nothing to rebuild after a revive).
+const DECODED_MAX: usize = 32 << 20;
+const DECODED_ENTRY: usize = 8 << 20;
+
+struct Decoded {
+    map: std::collections::BTreeMap<(usize, u64), (u32, u32, std::sync::Arc<Vec<u8>>, u64)>,
+    bytes: usize,
+    tick: u64,
+}
+
+static DECODED: std::sync::Mutex<Decoded> = std::sync::Mutex::new(Decoded { map: std::collections::BTreeMap::new(), bytes: 0, tick: 0 });
+
+fn image_key(bytes: &[u8]) -> (usize, u64) {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new(); // fixed keys
+    bytes.hash(&mut h);
+    (bytes.len(), h.finish())
+}
+
+fn cache_get(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    let key = image_key(bytes);
+    let hit = arena::outside(|| {
+        let mut c = DECODED.lock().ok()?;
+        c.tick += 1;
+        let tick = c.tick;
+        c.map.get_mut(&key).map(|e| {
+            e.3 = tick;
+            (e.0, e.1, e.2.clone())
+        })
+    })?;
+    let (w, h, px) = hit;
+    let copy = px.to_vec(); // in the caller's context (the tab arena)
+    arena::outside(|| drop(px));
+    Some((w, h, copy))
+}
+
+fn cache_put(bytes: &[u8], w: u32, h: u32, px: &[u8]) {
+    if px.len() > DECODED_ENTRY {
+        return;
+    }
+    let key = image_key(bytes);
+    arena::outside(|| {
+        let Ok(mut c) = DECODED.lock() else { return };
+        c.tick += 1;
+        let tick = c.tick;
+        if let Some(old) = c.map.insert(key, (w, h, std::sync::Arc::new(px.to_vec()), tick)) {
+            c.bytes -= old.2.len();
+        }
+        c.bytes += px.len();
+        while c.bytes > DECODED_MAX {
+            // ponytail: O(n) scan for the oldest; a few hundred images at most.
+            let Some(old) = c.map.iter().min_by_key(|(_, e)| e.3).map(|(k, _)| *k) else { break };
+            if let Some(e) = c.map.remove(&old) {
+                c.bytes -= e.2.len();
+            }
+        }
+    });
 }
 
 /// Formats routed to WIC: ISO-BMFF images (AVIF, HEIF) and JPEG XL (codestream or container).
@@ -39,7 +104,14 @@ pub fn decode(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     Some((w, h, copy))
 }
 
+// ponytail: no AVIF/HEIF/JXL decoder outside Windows yet (platform-ports.md 1.9: jxl-oxide, dav1d).
+#[cfg(not(windows))]
+fn wic(_bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    None
+}
+
 /// A WIC call's result; failures are logged under SARKO_LOG_IMAGES=1.
+#[cfg(windows)]
 fn step<T>(r: windows::core::Result<T>, what: &str) -> Option<T> {
     r.map_err(|e| {
         if std::env::var_os("SARKO_LOG_IMAGES").is_some() {
@@ -49,6 +121,7 @@ fn step<T>(r: windows::core::Result<T>, what: &str) -> Option<T> {
     .ok()
 }
 
+#[cfg(windows)]
 fn wic(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     // Safety: plain COM calls on this thread; every interface is released before returning and
     // `bytes` outlives the stream that reads it.

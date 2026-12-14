@@ -204,7 +204,7 @@ html/semantics/forms/the-fieldset-element	xhtml/svg 1
 html/semantics/forms/the-input-element	server (https/h2/www) 1, testdriver 29, xhtml/svg 1
 html/semantics/forms/the-label-element	server (.sub) 1, testdriver 3
 html/semantics/forms/the-rangegroup-element	testdriver 1
-html/semantics/forms/the-select-element	server (.py handler) 1, testdriver 15
+html/semantics/forms/the-select-element	testdriver 15
 html/semantics/forms/the-select-element/customizable-select	testdriver 55
 html/semantics/forms/the-select-element/customizable-select-listbox	testdriver 5
 html/semantics/forms/the-select-element/customizable-select-multiple-popup	testdriver 5
@@ -310,7 +310,7 @@ streams/readable-byte-streams/crashtests	worker 3
 streams/readable-streams	worker 54
 streams/readable-streams/crashtests	worker 3
 streams/transferable	server (https/h2/www) 2, worker 1
-streams/transform-streams	server (.py handler) 1, worker 33
+streams/transform-streams	worker 33
 streams/writable-streams	worker 45
 streams/writable-streams/crashtests	worker 3
 uievents/click	testdriver 7

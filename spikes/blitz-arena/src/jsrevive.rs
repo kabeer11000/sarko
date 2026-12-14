@@ -1,8 +1,8 @@
-//! `browser --selftest --jsrevive`: cross-process revive of JS-heavy tabs, for any JS backend.
+//! `browser --selftest --jsrevive`: cross-process revive of JS-heavy tabs.
 //! Tab 0 is the jstest page plus a hot function warmed until the JIT has compiled it; tab 1 is
 //! react.dev. The session is hibernated, a child process restores it and calls the hot
-//! function first thing. With SpiderMonkey (SARKO_SM_TESTING=1 exposes the engine's testing
-//! function `inIon()`), the child must run the parent's Ion code: inIon() true on the first
+//! function first thing (SARKO_SM_TESTING=1 exposes SpiderMonkey's testing function
+//! `inIon()`): the child must run the parent's Ion code: inIon() true on the first
 //! call and no new JIT code pages.
 
 use crate::engine::{App, QUEUE};
@@ -18,6 +18,28 @@ globalThis.__hot = function (n) {
 };
 globalThis.__probe = function () { return __hot(2000000); };
 globalThis.__ionflag = function () { return globalThis.__ion; };
+// SVG painted before hibernation (mdn crashed here): usvg caches bounding boxes on first paint.
+// A group with opacity needs a layer, whose bounds are such a cached box.
+(function () {
+  const g = "<g opacity='0.5'><rect width='24' height='24' fill='red'/></g>";
+  const d = document.createElement('div');
+  d.style.cssText = 'width:48px;height:48px;background-image:url("data:image/svg+xml,' +
+    encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48'>" + g + '</svg>') + '")';
+  document.body.prepend(d);
+  d.insertAdjacentHTML('afterend', "<svg width='48' height='48'>" + g + '</svg>');
+})();
+// Intl after revive (mdn crashed here): formatters cached before hibernation and fresh ones.
+globalThis.__intlFmt = [new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' }),
+  new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }), new Intl.Collator('sv')];
+globalThis.__intlRun = function () {
+  const d = new Date(Date.UTC(2024, 1, 29, 13, 5));
+  return [__intlFmt[0].format(d), __intlFmt[1].format(1234.5), ['z', 'a', 'ä'].sort(__intlFmt[2].compare).join(),
+    d.toLocaleString(), d.toLocaleDateString('fr-FR', { timeZone: 'UTC' }), (9876.5).toLocaleString(), 'b'.localeCompare('a'),
+    new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', hour: 'numeric' }).format(d), new Intl.RelativeTimeFormat('en').format(-3, 'day'),
+    new Intl.PluralRules('en').select(1), new Intl.ListFormat('en').format(['a', 'b', 'c']), d.toString(), d.getTimezoneOffset()].join('|');
+};
+globalThis.__intlExpect = __intlRun();
+globalThis.__intlCheck = function () { const s = __intlRun(); if (s !== __intlExpect) console.log('intl differs: ' + s + ' vs ' + __intlExpect); return s === __intlExpect ? 1 : 0; };
 "#;
 
 fn ctx(app: &App, i: usize) -> Option<*mut js::Context> {
@@ -29,6 +51,19 @@ fn call(app: &App, i: usize, f: &str) -> f64 {
     match (app.tabs[i].arena(), ctx(app, i)) {
         (Some(a), Some(c)) => a.enter(|| js::call(c, f, 0.0, None)),
         _ => f64::NAN,
+    }
+}
+
+/// Paint tab `i` (loads pending images first).
+fn paint(app: &mut App, i: usize) {
+    app.active = i;
+    let mut buf = vec![0u32; app.w * app.h];
+    for _ in 0..50 {
+        app.pump_network();
+        app.tick_js();
+        app.content_dirty = true;
+        app.render_content(&mut buf);
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 
@@ -46,21 +81,18 @@ fn settle(app: &mut App, secs: u64) {
     println!("  (timed out waiting for loads)");
 }
 
-#[cfg(feature = "spidermonkey")]
 fn jit_bytes(app: &App, i: usize) -> usize {
     app.tabs[i].arena().map_or(0, |a| crate::js_sm::jit_code_bytes(a.slot()))
 }
-#[cfg(not(feature = "spidermonkey"))]
-fn jit_bytes(_: &App, _: usize) -> usize {
-    0
+
+/// SpiderMonkey world words that point outside arenas, found at hibernation (SARKO_SM_AUDIT).
+fn world_audit_hits() -> usize {
+    crate::js_sm::world_audit_hits()
 }
 
 /// Returns true on success. `jstest_url` is the file URL of tests/js.html.
 pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
-    println!("engine: {}", {
-        crate::select_js_engine();
-        js::engine_name()
-    });
+    println!("engine: {}", js::engine_name());
     if child {
         assert!(app.restore_session(), "no session");
         let expect: f64 = std::env::var("EXPECT").ok().and_then(|v| v.parse().ok()).unwrap_or(f64::NAN);
@@ -73,14 +105,18 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
         let ion = call(app, 0, "__ionflag");
         let jit1 = jit_bytes(app, 0);
         println!("child: tab 0 first call hot() = {v} (parent {expect}) in {ms:.1} ms, inIon {ion}, JIT code {} KB before, {} KB after", jit0 / 1024, jit1 / 1024);
-        // QuickJS has no inIon (-1); SpiderMonkey must run the parent's Ion code (1).
-        let sm = js::engine_name().starts_with("SpiderMonkey");
-        let mut ok = v == expect && ion == if sm { 1.0 } else { -1.0 } && jit0 == jit1;
+        // The child must run the parent's Ion code (inIon 1).
+        let intl = call(app, 0, "__intlCheck");
+        println!("child: Intl output identical to parent: {intl}");
+        let mut ok = v == expect && ion == 1.0 && jit0 == jit1 && intl == 1.0;
+        paint(app, 0);
+        println!("child: tab 0 painted (SVG background + inline SVG)");
         app.active = 1;
         app.ensure_live();
         let (a, c) = (app.tabs[1].arena(), ctx(app, 1));
         let react = match (a, c) {
-            (Some(a), Some(c)) => a.enter(|| js::eval(c, "globalThis.__alive = (typeof React === 'object' || document.querySelectorAll('*').length > 0) ? 1 : 0;", "jsrevive")),
+            // DOM natives after revive (with SARKO_BINDINGS=gen: the generated bindings, src/bindings).
+            (Some(a), Some(c)) => a.enter(|| js::eval(c, "globalThis.__alive = (typeof React === 'object' || document.querySelectorAll('*').length > 0) ? 1 : 0;\n{ const h = document.documentElement;\n  if (h.parentNode !== document || h.firstChild.parentNode !== h || h.nodeName !== 'HTML' || h.nodeType !== 1 || h.getAttribute('lang') === undefined) throw new Error('DOM after revive'); }", "jsrevive")),
             _ => false,
         };
         let heap = match (app.tabs[1].arena(), ctx(app, 1)) {
@@ -94,7 +130,10 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
     }
     let _ = std::fs::remove_file(app.dir.join("session.txt"));
     // Safety: single-threaded at this point; the child inherits it.
-    unsafe { std::env::set_var("SARKO_SM_TESTING", "1") };
+    unsafe {
+        std::env::set_var("SARKO_SM_TESTING", "1");
+        std::env::set_var("SARKO_SM_AUDIT", "1");
+    }
     app.new_tab(jstest_url);
     app.new_tab("https://react.dev/");
     settle(app, 60);
@@ -106,10 +145,13 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
         v = call(app, 0, "__probe");
     }
     let ion = call(app, 0, "__ionflag");
+    paint(app, 0);
     println!("parent: {} | tab 1 {:?}", app.tabs[0].title, app.tabs[1].title);
     println!("parent: hot() = {v}, inIon {ion}, JIT code {} KB, js errors {} / {}", jit_bytes(app, 0) / 1024, app.tabs[0].root().map_or(0, |r| r.js.errors), app.tabs[1].root().map_or(0, |r| r.js.errors));
     println!("hibernating both tabs (save_session) and reviving them in a new process");
     app.save_session();
+    let hits = world_audit_hits();
+    println!("world audit at hibernation: {hits} pointer(s) out of the SpiderMonkey worlds");
     let out = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--selftest-child", "--jsrevive"])
         .env("EXPECT", format!("{v}"))
@@ -120,7 +162,7 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
     if !err.trim().is_empty() {
         println!("--- child stderr ---\n{}", err.lines().take(20).collect::<Vec<_>>().join("\n"));
     }
-    let ok = out.status.success() && String::from_utf8_lossy(&out.stdout).contains("JSREVIVE CHILD OK");
+    let ok = hits == 0 && out.status.success() && String::from_utf8_lossy(&out.stdout).contains("JSREVIVE CHILD OK");
     println!("JSREVIVE {}", if ok { "PASS" } else { "FAIL" });
     ok
 }

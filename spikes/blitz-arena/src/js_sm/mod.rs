@@ -1,6 +1,6 @@
 #![allow(clashing_extern_declarations)] // small Win32 declarations per module; signatures differ only in pointer types
-//! SpiderMonkey backend (prebuilt mozjs 153, cargo feature `spidermonkey`, MSVC target; see
-//! tasks/js-engine.md). Implements `js::JsBackend`: the same prelude.js/platform.js run on it
+//! SpiderMonkey, the JS engine (prebuilt mozjs 153; Windows: MSVC target; see
+//! tasks/js-engine.md). Behind `js.rs`: prelude.js/platform.js run on it
 //! unchanged, with `__n(op, ...args)` a native function calling the shared dispatcher.
 //!
 //! Memory: hooks.rs routes SpiderMonkey's malloc and page reservations into the tab's arena;
@@ -16,7 +16,7 @@ mod watchdog;
 mod world;
 
 use crate::arena;
-use crate::js::{self, Arg, Context, JsBackend, Ret};
+use crate::js::{self, Arg, Context, Ret};
 use mozjs::conversions::{jsstr_to_string, Utf8Chars};
 use mozjs::gc::ValueArray;
 use mozjs::jsapi::{
@@ -30,10 +30,8 @@ use std::cell::Cell;
 use std::ffi::{c_void, CString};
 use std::ptr::{null_mut, NonNull};
 
+/// The engine (`js.rs` calls it as `js_sm::SpiderMonkey`).
 pub struct SpiderMonkey;
-
-/// The backend; register with `js::set_backend(&js_sm::BACKEND)`.
-pub static BACKEND: SpiderMonkey = SpiderMonkey;
 
 /// One JS context = one global of the slot's runtime. In the tab's arena.
 struct SmCtx {
@@ -112,7 +110,7 @@ unsafe fn to_string(cx: *mut JSContext, v: mozjs::jsapi::HandleValue) -> Option<
     }
 }
 
-/// Report and clear the pending exception (message, then stack), like the QuickJS shim.
+/// Report and clear the pending exception (message, then stack).
 unsafe fn report(cx: *mut JSContext, host: *mut c_void) {
     unsafe {
         if !mozjs::jsapi::JS_IsExceptionPending(cx) {
@@ -175,7 +173,8 @@ const MAX_ARGS: u32 = 8;
 
 unsafe extern "C" {
     /// SpiderMonkey's shell testing functions (inIon, gc, ...): only with SARKO_SM_TESTING=1.
-    #[link_name = "?DefineTestingFunctions@js@@YA_NPEAUJSContext@@V?$Handle@PEAVJSObject@@@JS@@_N2@Z"]
+    #[cfg_attr(windows, link_name = "?DefineTestingFunctions@js@@YA_NPEAUJSContext@@V?$Handle@PEAVJSObject@@@JS@@_N2@Z")]
+    #[cfg_attr(not(windows), link_name = "_ZN2js22DefineTestingFunctionsEP9JSContextN2JS6HandleIP8JSObjectEEbb")]
     fn define_testing_functions(cx: *mut JSContext, obj: mozjs::jsapi::HandleObject, fuzzing_safe: bool, disable_oom: bool) -> bool;
 }
 
@@ -208,11 +207,29 @@ unsafe extern "C" fn native(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bo
     unsafe {
         let args = CallArgs::from_vp(vp, argc);
         let op = if argc > 0 && args.get(0).get().is_number() { args.get(0).get().to_number() as i32 } else { 0 };
-        let mut list = Vec::with_capacity(argc.saturating_sub(1) as usize);
-        for i in 1..argc.min(MAX_ARGS + 1) {
+        call_host(cx, &args, argc, 1, |host, a| js::dispatch(host, op, a))
+    }
+}
+
+/// A generated binding (js::bind_call): its table index is in the function's reserved slot 0.
+unsafe extern "C" fn bind_native(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bool {
+    unsafe {
+        let args = CallArgs::from_vp(vp, argc);
+        let i = (*mozjs::jsapi::js::GetFunctionNativeReserved(args.callee(), 0)).to_int32() as usize;
+        call_host(cx, &args, argc, 0, |host, a| js::bind_call(host, i, a))
+    }
+}
+
+/// Shared by `__n` and the bindings: arguments from index `first` on (at most MAX_ARGS),
+/// `f(host, args)`, result into rval. False with an exception pending if it threw.
+unsafe fn call_host(cx: *mut JSContext, args: &CallArgs, argc: u32, first: u32, f: impl FnOnce(*mut c_void, &[Arg]) -> Ret) -> bool {
+    unsafe {
+        let mut list: [Arg; MAX_ARGS as usize] = std::array::from_fn(|_| Arg::None);
+        let n = argc.min(first + MAX_ARGS).saturating_sub(first);
+        for (k, i) in (first..first + n).enumerate() {
             let v = args.get(i);
             let val = v.get();
-            list.push(if val.is_undefined() || val.is_null() {
+            list[k] = if val.is_undefined() || val.is_null() {
                 Arg::None
             } else if val.is_boolean() {
                 Arg::Num(val.to_boolean() as i32 as f64)
@@ -224,12 +241,12 @@ unsafe extern "C" fn native(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bo
                     return false; // ToString threw
                 }
                 Arg::Str(string_of(cx, s))
-            });
+            };
         }
         // The realm the native runs in, not the entry's context (iframes call each other).
         let rc = mozjs::jsapi::JS::GetRealmPrivate(mozjs::jsapi::JS::GetCurrentRealmOrNull(cx)) as *const SmCtx;
         let host = if rc.is_null() { current().host } else { (*rc).host };
-        let ret = js::dispatch(host, op, &list);
+        let ret = f(host, &list[..n as usize]);
         let rval = args.rval();
         match ret {
             Ret::Undef => rval.set(UndefinedValue()),
@@ -275,7 +292,7 @@ unsafe extern "C" fn native(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bo
 }
 
 // ---------------------------------------------------------------------------------------
-// Modules. The host prefetches whole graphs (as for QuickJS), so loading is synchronous.
+// Modules. The host prefetches whole graphs, so loading is synchronous.
 // Module records are kept by URL on the hidden global `__sarko_modules`; parked import()
 // calls on `__sarko_imports` (payload) and `__sarko_import_reqs` (request), by id.
 
@@ -408,12 +425,12 @@ unsafe fn report_rejection(cx: *mut JSContext, host: *mut c_void, p: *mut JSObje
 
 // ---------------------------------------------------------------------------------------
 
-impl JsBackend for SpiderMonkey {
-    fn name(&self) -> &'static str {
+impl SpiderMonkey {
+    pub fn name(&self) -> &'static str {
         "SpiderMonkey 153 (baseline + Ion JIT, in tab arena)"
     }
 
-    fn new_context(&self, slot: usize, host: *mut c_void) -> *mut Context {
+    pub fn new_context(&self, slot: usize, host: *mut c_void) -> *mut Context {
         arena::with_slot(slot, || unsafe {
             let cx = match world::tab(slot) {
                 Some(t) => {
@@ -430,8 +447,8 @@ impl JsBackend for SpiderMonkey {
                     // ponytail: fixed sizes; tune per tab (foreground vs background) if needed.
                     mozjs::jsapi::JS_SetGCParameter(cx, K::JSGC_MAX_NURSERY_BYTES, 4 << 20);
                     mozjs::jsapi::JS_SetGCParameter(cx, K::JSGC_MIN_EMPTY_CHUNK_COUNT, 0);
-                    // ponytail: 8 MiB of the 32 MiB main-thread stack; the stack base is the
-                    // page thread's, which is the same in every process of this exe (no ASLR).
+                    // ponytail: 8 MiB of the 32 MiB page-thread stack; the stack base is the
+                    // page thread's, the same in every process of this exe (common::on_page_thread).
                     const Q: usize = 8 << 20;
                     mozjs::jsapi::JS_SetNativeStackQuota(cx, Q, Q - (64 << 10), Q - (128 << 10));
                     mozjs::glue::RegisterScriptEnvironmentPreparer(cx, Some(prepare));
@@ -467,7 +484,7 @@ impl JsBackend for SpiderMonkey {
         })
     }
 
-    fn eval(&self, ctx: *mut Context, src: &str, file: &str) -> bool {
+    pub fn eval(&self, ctx: *mut Context, src: &str, file: &str) -> bool {
         with_cx(ctx, |cx, c| unsafe {
             let opts = CompileOptionsWrapper::new(&wrap(cx), cstr(file), 1);
             let mut source = transform_str_to_source_text(src);
@@ -481,7 +498,7 @@ impl JsBackend for SpiderMonkey {
         })
     }
 
-    fn call(&self, ctx: *mut Context, name: &str, a: f64, s: Option<&str>) -> f64 {
+    pub fn call(&self, ctx: *mut Context, name: &str, a: f64, s: Option<&str>) -> f64 {
         call_with(ctx, name, a, |cx| match s {
             // Safety: cx is the live context; the string is rooted by the caller right away.
             Some(s) => unsafe { StringValue(&*new_string(cx, s)) },
@@ -489,7 +506,7 @@ impl JsBackend for SpiderMonkey {
         })
     }
 
-    fn call_bytes(&self, ctx: *mut Context, name: &str, a: f64, bytes: &[u8]) -> f64 {
+    pub fn call_bytes(&self, ctx: *mut Context, name: &str, a: f64, bytes: &[u8]) -> f64 {
         call_with(ctx, name, a, |cx| {
             rooted!(in(cx) let mut buf = null_mut::<JSObject>());
             // Safety: cx is the live context; `buf` roots the new buffer until it is returned.
@@ -498,35 +515,59 @@ impl JsBackend for SpiderMonkey {
         })
     }
 
-    fn load_module(&self, ctx: *mut Context, _base: &str, name: &str) -> bool {
+    pub fn load_module(&self, ctx: *mut Context, _base: &str, name: &str) -> bool {
         load_module(ctx, name)
     }
 
-    fn finish_import(&self, ctx: *mut Context, id: i32, base: &str, spec: &str) {
+    pub fn finish_import(&self, ctx: *mut Context, id: i32, base: &str, spec: &str) {
         finish_import(ctx, id, base, spec)
     }
 
-    fn revived(&self, ctx: *mut Context) {
+    pub fn revived(&self, ctx: *mut Context) {
         // with_cx adopts the tab's world (world::enter takes the revive path once per slot).
         with_cx(ctx, |cx, _| unsafe { mozjs::jsapi::ResetRealmMathRandomSeed(cx) })
     }
 
-    fn freeze(&self, ctx: *mut Context) {
+    pub fn freeze(&self, ctx: *mut Context) {
         // Safety: as in with_cx.
         let c = unsafe { &*(ctx as *const SmCtx) };
         arena::with_slot(c.slot, || world::freeze(c.slot));
     }
 
-    fn heap_size(&self, ctx: *mut Context) -> usize {
+    pub fn heap_size(&self, ctx: *mut Context) -> usize {
         with_cx(ctx, |cx, _| unsafe { mozjs::jsapi::JS_GetGCParameter(cx, mozjs::jsapi::JSGCParamKey::JSGC_BYTES) as usize })
     }
-    fn new_realm(&self, parent: *mut Context, host: *mut c_void) -> *mut Context {
+    pub fn new_realm(&self, parent: *mut Context, host: *mut c_void) -> *mut Context {
         // Contexts of a slot are already separate globals (realms) on the tab's runtime.
         // Safety: `parent` is an SmCtx made by `new_context`.
         let slot = unsafe { (*(parent as *const SmCtx)).slot };
         self.new_context(slot, host)
     }
-    fn free_realm(&self, ctx: *mut Context) {
+    pub fn define_bindings(&self, ctx: *mut Context, name: &std::ffi::CStr) -> bool {
+        with_cx(ctx, |cx, c| unsafe {
+            rooted!(in(cx) let global = c.global.get());
+            rooted!(in(cx) let obj = mozjs::jsapi::JS_NewPlainObject(cx));
+            if obj.get().is_null() {
+                return false;
+            }
+            for (i, b) in js::bindings().iter().enumerate() {
+                // The function holds its index (reserved slot) and bind_native's address in
+                // the exe image: nothing that a revive in another process could invalidate.
+                let f = mozjs::jsapi::js::NewFunctionWithReserved(cx, Some(bind_native), b.nargs, 0, b.name.as_ptr());
+                if f.is_null() {
+                    return false;
+                }
+                rooted!(in(cx) let fv = ObjectValue(mozjs::jsapi::JS_GetFunctionObject(f)));
+                mozjs::jsapi::js::SetFunctionNativeReserved(fv.get().to_object(), 0, &mozjs::jsval::Int32Value(i as i32));
+                if !mozjs::jsapi::JS_SetProperty(cx, obj.handle().into(), b.name.as_ptr(), fv.handle().into()) {
+                    return false;
+                }
+            }
+            rooted!(in(cx) let ov = ObjectValue(obj.get()));
+            mozjs::jsapi::JS_SetProperty(cx, global.handle().into(), name.as_ptr(), ov.handle().into())
+        })
+    }
+    pub fn free_realm(&self, ctx: *mut Context) {
         let c = ctx as *mut SmCtx;
         // Safety: `ctx` is an SmCtx made by `new_context`; its slot's world exists.
         unsafe {
@@ -641,9 +682,15 @@ fn finish_import(ctx: *mut Context, id: i32, base: &str, spec: &str) {
     })
 }
 
-pub use world::jit_code_bytes;
+pub use world::{jit_code_bytes, world_audit_hits};
 
 /// Bytes of SpiderMonkey process state swapped per tab world (diagnostics).
 pub fn world_bytes() -> usize {
     world::world_bytes()
+}
+
+/// Process start-up work (hooks, statics layout, helper worker), done before any tab needs JS
+/// so a spare process revives or opens a tab without it.
+pub fn prewarm() {
+    world::prewarm();
 }

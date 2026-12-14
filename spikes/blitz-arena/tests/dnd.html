@@ -1,0 +1,104 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>dnd</title>
+<style>
+  body { margin: 0; font: 16px sans-serif; background: #fff; }
+  #list { position: absolute; left: 10px; top: 10px; width: 200px; margin: 0; padding: 0; list-style: none; }
+  #list li { display: block; height: 30px; line-height: 30px; margin: 0 0 4px 0; padding: 0 0 0 8px; background: #cde; }
+  #list li.dragging { background: #fc0; }
+  #red { position: absolute; left: 300px; top: 10px; width: 60px; height: 40px; background: #f00; }
+  #zone { position: absolute; left: 300px; top: 80px; width: 200px; height: 80px; background: #eee; }
+  #src { position: absolute; left: 10px; top: 200px; width: 200px; height: 24px; font: 16px monospace; }
+  #dst { position: absolute; left: 10px; top: 250px; width: 200px; height: 24px; font: 16px monospace; }
+  #track { position: absolute; left: 10px; top: 320px; width: 400px; height: 20px; background: #ddd; }
+  #knob { position: absolute; left: 0; top: 0; width: 20px; height: 20px; background: #00f; }
+  #pd { position: absolute; left: 10px; top: 380px; width: 60px; height: 30px; background: #0a0; }
+</style>
+</head>
+<body>
+<ul id="list"><li id="A" draggable="true">A</li><li id="B" draggable="true">B</li><li id="C" draggable="true">C</li><li id="D" draggable="true">D</li></ul>
+<div id="red" draggable="true"></div>
+<div id="zone"></div>
+<input id="src" value="hello world">
+<input id="dst" value="abc">
+<div id="track"><div id="knob"></div></div>
+<div id="pd" draggable="true"></div>
+<iframe id="fr" style="position: absolute; left: 450px; top: 200px; width: 200px; height: 100px; border: 2px solid #888" srcdoc="<body style='margin:0'><div id=fz style='width:200px;height:100px;background:#ccf'></div><script>const fz = document.getElementById('fz'); fz.addEventListener('dragenter', (e) => e.preventDefault()); fz.addEventListener('dragover', (e) => e.preventDefault()); fz.addEventListener('drop', (e) => { e.preventDefault(); parent.__frameDrop = e.type + ':' + e.dataTransfer.getData('text') + ':' + (e instanceof DragEvent) + ':' + (e.clientX < 200); });</script></body>"></iframe>
+<a id="lnk" href="https://example.invalid/x" style="position: absolute; left: 300px; top: 200px">link</a>
+<script>
+  const ev = window.__ev = [];
+  const nm = (n) => (n ? n.id || n.localName || '#document' : 'null');
+  const list = document.getElementById('list');
+  window.order = () => Array.from(list.children).map((l) => l.id).join('');
+
+  // A sortable list on HTML drag and drop.
+  list.addEventListener('dragstart', (e) => {
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', e.target.id);
+    e.target.classList.add('dragging');
+    ev.push('dragstart:' + e.target.id + ':' + e.dataTransfer.types.join(',') + ':' + (e instanceof DragEvent) + ':' + e.isTrusted);
+  });
+  list.addEventListener('dragenter', (e) => { e.preventDefault(); ev.push('dragenter:' + nm(e.target) + ':' + nm(e.relatedTarget)); });
+  list.addEventListener('dragleave', (e) => ev.push('dragleave:' + nm(e.target) + ':' + nm(e.relatedTarget)));
+  list.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    window.__overData = e.dataTransfer.getData('text/plain') + '|' + e.dataTransfer.types.join(',');
+  });
+  list.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const src = document.getElementById(e.dataTransfer.getData('text'));
+    const t = e.target.closest('li');
+    if (src && t && src !== t) {
+      const r = t.getBoundingClientRect();
+      list.insertBefore(src, e.clientY > r.top + r.height / 2 ? t.nextSibling : t);
+    }
+    ev.push('drop:' + (src && src.id) + ':' + e.dataTransfer.dropEffect);
+  });
+  list.addEventListener('dragend', (e) => { e.target.classList.remove('dragging'); ev.push('dragend:' + e.target.id + ':' + e.dataTransfer.dropEffect); });
+  let drags = 0;
+  document.addEventListener('drag', () => drags++);
+  window.dragCount = () => drags;
+  const pointers = [];
+  document.addEventListener('pointercancel', (e) => pointers.push('pointercancel:' + nm(e.target)));
+  document.addEventListener('mouseup', () => pointers.push('mouseup'));
+  document.addEventListener('click', (e) => pointers.push('click:' + nm(e.target)));
+  window.pointers = pointers;
+
+  // A drop zone that reads dropped files.
+  const zone = document.getElementById('zone');
+  zone.addEventListener('dragenter', (e) => e.preventDefault());
+  zone.addEventListener('dragover', (e) => { e.preventDefault(); window.__zoneOver = e.dataTransfer.types.join(',') + '|' + e.dataTransfer.files.length; });
+  zone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const f = e.dataTransfer.files;
+    window.__files = Array.from(f).map((x) => x.name + ':' + x.size + ':' + x.type).join(',');
+    if (f.length) f[0].text().then((t) => { window.__ftext = t; });
+    window.__items = Array.from(e.dataTransfer.items).map((i) => i.kind + ':' + i.type).join(',');
+  });
+
+  // Text controls.
+  for (const id of ['src', 'dst']) document.getElementById(id).addEventListener('input', (e) => ev.push('input:' + id + ':' + e.inputType + ':' + e.data));
+
+  // Pointer-driven dragging (no HTML drag and drop): a slider.
+  const knob = document.getElementById('knob');
+  let grab = null;
+  knob.addEventListener('mousedown', (e) => { grab = e.clientX - knob.offsetLeft; e.preventDefault(); });
+  document.addEventListener('mousemove', (e) => { if (grab !== null) knob.style.left = Math.max(0, Math.min(380, e.clientX - grab)) + 'px'; });
+  document.addEventListener('mouseup', () => { grab = null; });
+
+  // A draggable element whose page does its own dragging: a cancelled mousedown starts no drag.
+  const pd = document.getElementById('pd');
+  let pdx = null;
+  window.__pdMoves = 0;
+  pd.addEventListener('mousedown', (e) => { pdx = e.clientX; e.preventDefault(); });
+  document.addEventListener('mousemove', (e) => { if (pdx !== null) window.__pdMoves++; });
+  document.addEventListener('mouseup', () => { pdx = null; });
+  pd.addEventListener('dragstart', () => ev.push('dragstart:pd'));
+  document.getElementById('lnk').addEventListener('dragstart', (e) => ev.push('dragstart:lnk:' + e.dataTransfer.getData('text/uri-list') + ':' + e.dataTransfer.getData('url')));
+  document.getElementById('lnk').addEventListener('dragend', (e) => ev.push('dragend:lnk:' + e.dataTransfer.dropEffect));
+</script>
+</body>
+</html>

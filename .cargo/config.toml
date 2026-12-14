@@ -1,11 +1,12 @@
-# Snapshots store raw code/rodata pointers (vtables, C function pointers inside the
-# QuickJS heap), so the exe must load at the same address every run: no ASLR.
-[target.x86_64-pc-windows-gnu]
-rustflags = ["-C", "link-arg=-Wl,--disable-dynamicbase", "-C", "link-arg=-Wl,--disable-high-entropy-va",
-  # QuickJS recursion and layout of deep DOMs run on the main thread.
-  "-C", "link-arg=-Wl,--stack,33554432"]
-
-# SpiderMonkey builds (feature `spidermonkey`, prebuilt mozjs = MSVC library; tasks/js-engine.md).
+# Snapshots store raw code/rodata pointers (vtables, function pointers inside the JS heap and
+# SpiderMonkey's statics), so the exe must load at the same address every run: no ASLR.
 # /MAP: the linker map locates SpiderMonkey's process statics (spikes/blitz-arena/src/js_sm/statics.rs).
+# 32 MiB main-thread stack: deep DOMs (layout, JS recursion) run on the main thread.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "link-arg=/DYNAMICBASE:NO", "-C", "link-arg=/HIGHENTROPYVA:NO", "-C", "link-arg=/STACK:33554432", "-C", "link-arg=/MAP"]
+
+# Linux (tasks/linux-port.md): no lld until its output is verified (CLAUDE.md; rustc 1.90+ links
+# with rust-lld by default here). The non-PIE link (-no-pie) is in build.rs: as a rustflag it
+# would also apply to proc macros, which cargo builds with these flags when not cross-compiling.
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["-C", "linker-features=-lld"]

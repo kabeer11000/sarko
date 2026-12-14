@@ -19,6 +19,13 @@ struct Root {
     pet: Box<dyn Speak>,
 }
 
+/// State of the page holding `addr` (0 = not committed; Linux reports no-access pages as 0 too).
+pub(super) fn page_state(addr: usize) -> u32 {
+    let page = addr & !(PAGE - 1);
+    let q = unsafe { os::query_pages(page, PAGE) };
+    q[0].2
+}
+
 fn snap_path(name: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("sarko-test-{name}-{}.snap", std::process::id()))
 }
@@ -137,7 +144,6 @@ fn audit_finds_outside_pointers() {
 /// Hibernate into and revive from open files only (the broker-handle path).
 #[test]
 fn handles_round_trip() {
-    use std::os::windows::fs::OpenOptionsExt;
     let path = snap_path("handles");
     let a = Arena::create().unwrap();
     let slot = a.slot();
@@ -146,7 +152,7 @@ fn handles_round_trip() {
         a.set_root(Box::into_raw(root) as usize);
     });
     let h = a.hibernate_to(File::create(&path).unwrap(), false).unwrap();
-    let f = std::fs::OpenOptions::new().read(true).access_mode(GENERIC_READ | GENERIC_EXECUTE).open(&path).unwrap();
+    let f = os::open_rx(&path).unwrap();
     // revive_from (fresh process, slot free) differs only in claiming the slot itself.
     let a = h.revive_file(f).unwrap();
     assert_eq!(a.slot(), slot);
@@ -201,10 +207,9 @@ fn v3_protections_and_exec_in_child() {
             // mov eax, 42 ; ret
             std::ptr::copy_nonoverlapping([0xB8u8, 42, 0, 0, 0, 0xC3].as_ptr(), p as *mut u8, 6);
             *((p + PAGE) as *mut u64) = 0xC0FFEE;
-            let mut old = 0;
-            assert!(VirtualProtect(p as *mut c_void, PAGE, PAGE_EXECUTE_READ, &mut old) != 0);
-            assert!(VirtualProtect((p + PAGE) as *mut c_void, PAGE, PAGE_READONLY, &mut old) != 0);
-            assert!(VirtualProtect((p + 2 * PAGE) as *mut c_void, PAGE, PAGE_NOACCESS, &mut old) != 0);
+            assert!(os::protect(p, PAGE, PAGE_EXECUTE_READ));
+            assert!(os::protect(p + PAGE, PAGE, PAGE_READONLY));
+            assert!(os::protect(p + 2 * PAGE, PAGE, PAGE_NOACCESS));
         }
         (p, p + PAGE, p + 2 * PAGE)
     });
@@ -228,14 +233,9 @@ fn v3_child_side() {
     let path = std::path::PathBuf::from(path);
     let addrs: Vec<usize> = std::env::var("SARKO_V3_ADDRS").unwrap().split(',').map(|v| v.parse().unwrap()).collect();
     let a = Hibernated::open(&path).unwrap().revive(&path).unwrap();
-    let prot = |addr: usize| {
-        let mut mi = MemInfo::default();
-        unsafe { VirtualQuery(addr as *const c_void, &mut mi, std::mem::size_of::<MemInfo>()) };
-        mi.protect
-    };
-    assert_eq!(prot(addrs[0]), PAGE_EXECUTE_READ);
-    assert_eq!(prot(addrs[1]), PAGE_READONLY);
-    assert_eq!(prot(addrs[2]), PAGE_NOACCESS);
+    assert_eq!(page_state(addrs[0]), PAGE_EXECUTE_READ);
+    assert_eq!(page_state(addrs[1]), PAGE_READONLY);
+    assert_eq!(page_state(addrs[2]), if cfg!(windows) { PAGE_NOACCESS } else { 0 });
     assert_eq!(unsafe { *(addrs[1] as *const u64) }, 0xC0FFEE);
     let f: extern "C" fn() -> u32 = unsafe { std::mem::transmute(addrs[0]) };
     assert_eq!(f(), 42);
@@ -423,8 +423,7 @@ fn v4_written_view_pages_are_dirty() {
     };
     assert!((0..n).all(clean));
     unsafe {
-        let mut old = 0;
-        let mut protect = |i: usize, prot: u32| assert!(VirtualProtect(pg(i) as *mut c_void, PAGE, prot, &mut old) != 0);
+        let protect = |i: usize, prot: u32| assert!(os::protect(pg(i), PAGE, prot));
         *(pg(0) as *mut u8) = 2; // written
         protect(1, PAGE_EXECUTE_READ); // not written, protection changed
         *(pg(2) as *mut u8) = 3; // written, then RX and back to write-copy
@@ -438,7 +437,8 @@ fn v4_written_view_pages_are_dirty() {
         protect(4, PAGE_WRITECOPY);
     }
     assert!(!clean(0), "written page");
-    assert!(!clean(1), "re-protected page counts as dirty (conservative)");
+    // Windows: a re-protected page counts as dirty (conservative); Linux sees it was not written.
+    assert_eq!(clean(1), !cfg!(windows), "re-protected page");
     assert!(!clean(2), "written, then write-copy requested again");
     assert!(!clean(3), "written, no-access, write-copy, written");
     assert!(clean(4) && clean(5), "untouched pages");
@@ -539,3 +539,105 @@ fn snapshot_timings() {
     let _ = (std::fs::remove_file(&pa), std::fs::remove_file(&pb));
 }
 
+
+/// Drop `path`'s pages from the OS file cache (this file only; no handle or view of it may be
+/// open). Windows: a non-buffered open makes the file system flush and purge the file's cache
+/// section; Linux: flush, then POSIX_FADV_DONTNEED. tasks/snapshot-perf.md, "Cold revive".
+fn evict(path: &Path) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_NO_BUFFERING: u32 = 0x2000_0000;
+        drop(std::fs::OpenOptions::new().read(true).custom_flags(FILE_FLAG_NO_BUFFERING).open(path).unwrap());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::fd::AsRawFd;
+        let f = File::open(path).unwrap();
+        f.sync_all().unwrap();
+        // Safety: advice on an open descriptor.
+        assert_eq!(unsafe { libc::posix_fadvise(f.as_raw_fd(), 0, 0, libc::POSIX_FADV_DONTNEED) }, 0);
+    }
+}
+
+/// Cold vs warm revive in a fresh process: a 48 MB arena (500k small objects, 24 MB data) is
+/// hibernated once, then revived by child processes alternately with the file in the OS cache
+/// and evicted from it; each child times the revive and reading every page in a scattered
+/// order (as a first frame faults in DOM, style and layout pages). Run with --ignored
+/// --nocapture; SARKO_SNAP_BENCH_DIR picks the disk.
+#[test]
+#[ignore]
+fn cold_revive_timings() {
+    let dir = std::env::var("SARKO_SNAP_BENCH_DIR").map(std::path::PathBuf::from).unwrap_or_else(|_| std::env::temp_dir());
+    let path = dir.join(format!("sarko-cold-{}.snap", std::process::id()));
+    let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1e3;
+    let a = Arena::create().unwrap();
+    a.enter(|| {
+        let small: Vec<Box<[u64; 6]>> = (0..500_000u64).map(|i| Box::new([i; 6])).collect();
+        let data: Vec<u8> = (0..24usize << 20).map(|i| (i * 7 >> 3) as u8).collect();
+        a.set_root(Box::into_raw(Box::new((small, data))) as usize);
+    });
+    let mut h = a.hibernate(&path).unwrap();
+    h.close_file();
+    drop(h);
+    let read_ms = || {
+        let t = std::time::Instant::now();
+        std::hint::black_box(std::fs::read(&path).unwrap().len());
+        ms(t)
+    };
+    let (mut rows, mut reads): (Vec<(bool, f64, f64)>, Vec<(f64, f64)>) = (Vec::new(), Vec::new());
+    for round in 0..10 {
+        let cold = round % 2 == 1;
+        if cold {
+            let warm_read = read_ms();
+            evict(&path);
+            let cold_read = read_ms();
+            reads.push((warm_read, cold_read));
+            evict(&path);
+        }
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "arena::tests::cold_child_side", "--ignored", "--nocapture"])
+            .env("SARKO_CHILD_SNAP", &path)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        let line = text.lines().find_map(|l| l.strip_prefix("COLDCHILD ")).unwrap_or_else(|| panic!("child failed:\n{text}{}", String::from_utf8_lossy(&out.stderr)));
+        let v: Vec<f64> = line.split(' ').map(|x| x.parse().unwrap()).collect();
+        rows.push((cold, v[0], v[1]));
+    }
+    let med = |mut v: Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        v[v.len() / 2]
+    };
+    let col = |cold: bool, k: usize| med(rows.iter().filter(|r| r.0 == cold).map(|r| if k == 0 { r.1 } else { r.2 }).collect());
+    let mb = std::fs::metadata(&path).map_or(0, |m| m.len()) as f64 / 1048576.0;
+    println!(
+        "COLD file {mb:.1} MB; whole-file read cached {:.2} ms, after eviction {:.2} ms; revive warm {:.2} / cold {:.2} ms; read every page (scattered) warm {:.2} / cold {:.2} ms",
+        med(reads.iter().map(|r| r.0).collect()), med(reads.iter().map(|r| r.1).collect()), col(false, 0), col(true, 0), col(false, 1), col(true, 1)
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+#[ignore]
+fn cold_child_side() {
+    let Ok(path) = std::env::var("SARKO_CHILD_SNAP") else { return };
+    let path = std::path::PathBuf::from(path);
+    let t = std::time::Instant::now();
+    let a = Hibernated::open(&path).unwrap().revive(&path).unwrap();
+    let revive = t.elapsed().as_secs_f64() * 1e3;
+    let root = unsafe { &*(a.root() as *const (Vec<Box<[u64; 6]>>, Vec<u8>)) };
+    let t = std::time::Instant::now();
+    // Scattered: a stride coprime to the length visits every object in a non-sequential order.
+    let n = root.0.len();
+    let mut sum = 0u64;
+    for k in 0..n {
+        sum = sum.wrapping_add(root.0[k * 7919 % n][5]);
+    }
+    for k in (0..root.1.len()).step_by(PAGE).rev() {
+        sum = sum.wrapping_add(root.1[k] as u64);
+    }
+    std::hint::black_box(sum);
+    println!("COLDCHILD {revive:.3} {:.3}", t.elapsed().as_secs_f64() * 1e3);
+    std::mem::forget(a);
+}

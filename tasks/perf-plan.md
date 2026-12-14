@@ -452,3 +452,47 @@ What still costs, in order of value:
    frame, skip the composite when nothing changed and the shift is the same.
 3. Item textures are frame-size even for a header band; item bounds would cut GPU memory
    (~3.5 MB per viewport-size item).
+
+### P3 follow-ups round 1 (2026-12-15)
+1. **Hash recorded commands to skip replay: measured, not done.** Per frame: paint + record
+   0.45-0.75 ms, replay 0.10-0.29 ms, encoding hash 0.01-0.03 ms. Hashing commands instead
+   of the encoding would save at most the replay (~0.2 ms) and costs more than the bulk hash.
+   The main-thread overhead is mostly painting the taller band, the price of reusing it.
+2. **Cached composite plan (done; fixes the panes-header regression).** The render thread
+   spent 5.6-6.2 ms compositing panes-header's 12 items with 0 re-rendered: every pass made
+   texture views and a bind group against textures that changed each frame. Now
+   (render_compose.rs `Plan`, render_fx.rs `Chain`) re-rendered items draw into their
+   existing textures; the accumulators, each backdrop's filter chain and every pass's bindings
+   are built once per item structure (keyed by texture generations, viewport regions and ops).
+   A frame writes the scroll-dependent offsets and records all passes into one encoder with
+   one submit: **0.95-1.26 ms** (3.6 ms on a rebuild frame).
+3. **Item textures sized to bounds: not done.** Items stay frame-size (memory, not time).
+4. **`background-attachment: fixed` (bug, fixed).** blitz-paint positioned fixed backgrounds
+   against the painted band, not the viewport. Now they use the viewport inside the band
+   (`band_viewport`) and are marked like viewport-fixed boxes (`GpuFilters::fixed` around
+   `draw_image_layer`), so they land in a viewport run.
+5. **Churn (bench and real scrolling: hover under a scrolling pointer changes the page every
+   few frames).** "No margin" now needs two consecutive frames that change without moving
+   the band (a one-off late image no longer switches it on). While churning, a page without
+   backdrops paints as one scene: layers would re-render the whole band anyway, plus a
+   composite. Pages with backdrops keep layers (backdrop work stays on the composite).
+   ponytail: one band per page; tiles with their own hashes would keep unchanged parts, each
+   costing a vello render (~0.7 ms fixed).
+
+Known residual (present since step 3, checked on the merged build 5fc7a2c):
+tests/css/layers-grain.html (panes' 180 px raster grain, repeat) differs by up to 40/255 in
+columns just after each tile seam; text and solid content are exact. The sample position of
+bilinear image sampling under an almost-identity tile transform flips texel at columns that
+depend on the absolute render origin, and the band renders from another origin than the frame.
+Neither result is more correct. Fix: snap near-1 tile scales and translations to device pixels in
+blitz-paint `draw_raster_image_layer`.
+
+Gates (this build): --selftest identical, --anim 29/29, --media 16/16 + 5/5, --chrome 27/27,
+render_fx gpu_matches_cpu. Parity: Wikipedia 1/255, tests/css/layers.html 2/255, glass 7/255
+(was 20; regions now on the same grid as blitz-paint's).
+
+Bench (render quick, GPU, interleaved off/on, idle machine, two runs; frame ms / gpu ms):
+glass 13.4-14.7 -> 3.0-6.0 / 13.5-14.8 -> 0.9-1.6; panes 22.6-31.3 -> 16.4-16.9 /
+21.7-32.1 -> 15.1-16.9; panes-header 2.8-3.3 -> 2.5-2.7 / 2.4-3.0 -> 0.7; article 3.2-3.5 ->
+2.8-3.2 / 3.2-3.4 -> 2.0-2.5; wikipedia 7.3-7.7 -> 8.2-8.3 / 7.0 -> 4.5; hn 2.7-2.9 -> 3.3-3.5 /
+2.6-2.8 -> 3.0-3.1; cards 4.3-5.3 -> 5.5-6.4 / 2.2-2.3 -> 2.1-2.7.

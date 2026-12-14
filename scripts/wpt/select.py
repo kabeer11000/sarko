@@ -86,7 +86,7 @@ def main():
                 reason = "server (.headers)"
             else:
                 src = read(root, path)
-                if PY_REF.search(src) or "{{" in src:
+                if PY_REF.search(src):  # (templates only apply to .sub. files, handled above)
                     reason = "server (.py handler)"
                 # A file the test loads relies on its .headers (e.g. a charset for legacy
                 # encoding frames): served without them the test only times out.

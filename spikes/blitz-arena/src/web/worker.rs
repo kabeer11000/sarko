@@ -1,5 +1,5 @@
-//! Web Workers as separate QuickJS contexts in the same tab arena, run cooperatively on the
-//! main thread: messages are queued in the arena and delivered by `tick` (correctness over
+//! Web Workers as separate JS contexts (SpiderMonkey globals on the tab's runtime) in the
+//! same tab arena, run cooperatively on the main thread: messages are queued in the arena and delivered by `tick` (correctness over
 //! parallelism). A worker context's host pointer is the tab's Root, so its native calls
 //! reach the same dispatcher; worker.js tags its calls with the worker id.
 //!
@@ -68,6 +68,11 @@ fn boot(p: *mut Root, w: usize, code: &str) {
         js_string(&crate::net::user_agent())
     );
     js::eval(ctx, boot_js!("webstd/encoding.js"), "sarko:encoding"); // TextEncoder/Decoder
+    // WHATWG Streams (tasks/streams.md); worker.js deletes their internals handle.
+    js::eval(ctx, boot_js!("webstd/streams.js"), "sarko:streams");
+    js::eval(ctx, boot_js!("webstd/streams-bytes.js"), "sarko:streams-bytes");
+    js::eval(ctx, boot_js!("webstd/streams-writable.js"), "sarko:streams-writable");
+    js::eval(ctx, boot_js!("webstd/streams-transform.js"), "sarko:streams-transform");
     js::eval(ctx, &src, "sarko:worker");
     if !js::eval(ctx, code, &url) {
         state(p).up.push((id, "\u{1}error".into()));

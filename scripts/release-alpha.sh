@@ -35,6 +35,7 @@ pkg="$data/sarko-$tag-windows-x64"
 mkdir -p "$pkg"
 cp "$rel/browser.exe" "$rel/sarko_content.exe" "$rel/sarko-host.exe" README "$pkg/"
 cp "$rel/deps/browser.map" "$pkg/browser.map"
+cp "$rel/deps/sarko_content.map" "$pkg/sarko_content.map"
 [ -f "$rel/deps/sarko_host.map" ] && cp "$rel/deps/sarko_host.map" "$pkg/sarko-host.map"
 (cd "$data" && powershell -NoProfile -Command "Compress-Archive -Path 'sarko-$tag-windows-x64' -DestinationPath 'sarko-$tag-windows-x64.zip'")
 zip="$data/sarko-$tag-windows-x64.zip"

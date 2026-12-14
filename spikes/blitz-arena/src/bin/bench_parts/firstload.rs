@@ -26,60 +26,20 @@ const FRAME: Duration = Duration::from_millis(16);
 
 /// --child-firstload <profile> <url> <current|legacy> <cap secs>
 pub fn child(args: &[String]) {
-    use std::hash::{Hash, Hasher};
     let (profile, url, mode, cap) = (PathBuf::from(&args[0]), args[1].clone(), args[2].clone(), args[3].parse::<u64>().unwrap_or(20));
     blitz_arena::loading::set_legacy(mode == "legacy");
     let (mut app, _statics) = boot(&profile);
     app.renderer = Some(Renderer::offscreen(Want::Cpu, W as u32, H as u32));
     let mut buf = vec![0u32; W * H];
-    let cap = Duration::from_secs(cap);
     let t0 = Instant::now();
     app.new_tab(&url);
     app.active = 0;
-    let mut last_hash = None;
-    let (mut frames, mut changes_after_paint, mut last_change_ms, mut frame_ms) = (0u32, 0u32, 0.0f64, Vec::new());
-    let mut idle_since: Option<Instant> = None;
-    loop {
-        let tick = Instant::now();
-        app.pump_network();
-        app.tick_js();
-        if app.content_dirty {
-            app.content_dirty = false;
-            let tf = Instant::now();
-            app.render_content(&mut buf);
-            let px = app.renderer.as_mut().unwrap().present().map(|f| {
-                let mut h = std::collections::hash_map::DefaultHasher::new();
-                f[CHROME_H * W..].hash(&mut h);
-                h.finish()
-            });
-            frame_ms.push(ms(tf));
-            frames += 1;
-            if px != last_hash {
-                if last_hash.is_some() && app.tabs[0].load.t.first_paint_ms.is_some() {
-                    changes_after_paint += 1;
-                }
-                last_hash = px;
-                last_change_ms = ms(t0);
-            }
-        }
-        let quiet = idle(&app) && !app.content_dirty && app.tabs[0].load.gate.is_none();
-        match (quiet, idle_since) {
-            (true, None) => idle_since = Some(Instant::now()),
-            (false, Some(_)) => idle_since = None,
-            _ => {}
-        }
-        if idle_since.is_some_and(|t| t.elapsed() >= SETTLE) || t0.elapsed() > cap {
-            break;
-        }
-        if let Some(rest) = FRAME.checked_sub(tick.elapsed()) {
-            std::thread::sleep(rest);
-        }
-    }
-    let loaded = idle_since.is_some();
+    let d = drive(&mut app, 0, &mut buf, t0, Duration::from_secs(cap));
+    let (loaded, frames, changes_after_paint, last_change_ms, frame_ms) = (d.loaded, d.frames, d.changes_after_paint, d.last_change_ms, d.frame_ms);
     let t = &app.tabs[0].load.t;
     let v = json!({
         "url": url, "mode": mode, "loaded": loaded,
-        "response_ms": r2(t.response_ms), "parse_ms": r2(t.parse_ms), "scripts_ms": r2(t.scripts_ms), "commit_ms": r2(t.commit_ms),
+        "response_ms": r2(t.response_ms), "parse_ms": r2(t.parse_ms), "scripts_ms": r2(t.scripts_ms), "js_ms": r2(t.js_ms), "image_ms": r2(t.image_ms), "sub_ms": r2(t.sub_ms), "commit_ms": r2(t.commit_ms),
         "first_fetch_ms": t.first_fetch_ms.map_or(Value::Null, r2),
         "css": t.css, "css_done_ms": r2(t.css_done_ms), "css_blocking": t.css_blocking, "css_blocking_done_ms": r2(t.css_blocking_done_ms),
         "late_css": t.late_css, "late_fonts": t.late_fonts, "preloads": t.preloads, "preloads_used": t.preloads_used, "fonts": t.fonts, "fonts_done_ms": r2(t.fonts_done_ms), "fonts_dropped": t.fonts_dropped,
@@ -96,8 +56,70 @@ pub fn child(args: &[String]) {
     std::process::exit(0); // skip teardown of in-flight fetch threads
 }
 
+/// What `drive` saw from the action at `t0` until the tab settled.
+pub struct Drive {
+    pub loaded: bool,
+    pub frames: u32,
+    pub changes_after_paint: u32,
+    pub last_change_ms: f64,
+    pub frame_ms: Vec<f64>,
+    /// First frame presented with tab `i` committed and its first-paint gate open.
+    pub paint_ms: Option<f64>,
+}
+
+/// Run the browser loop (pump_network, tick_js, render + present when dirty, ~60 Hz) with
+/// tab `i` active until it is idle for `SETTLE` or `cap` passes.
+pub fn drive(app: &mut App, i: usize, buf: &mut Vec<u32>, t0: Instant, cap: Duration) -> Drive {
+    use std::hash::{Hash, Hasher};
+    let mut last_hash = None;
+    let mut d = Drive { loaded: false, frames: 0, changes_after_paint: 0, last_change_ms: 0.0, frame_ms: Vec::new(), paint_ms: None };
+    let mut idle_since: Option<Instant> = None;
+    loop {
+        let tick = Instant::now();
+        app.pump_network();
+        app.tick_js();
+        if app.content_dirty {
+            app.content_dirty = false;
+            let tf = Instant::now();
+            app.render_content(buf);
+            let px = app.renderer.as_mut().unwrap().present().map(|f| {
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                f[CHROME_H * W..].hash(&mut h);
+                h.finish()
+            });
+            d.frame_ms.push(ms(tf));
+            d.frames += 1;
+            let tab = &app.tabs[i];
+            if d.paint_ms.is_none() && tab.doc_req.is_none() && tab.load.gate.is_none() && tab.root().is_some() {
+                d.paint_ms = Some(ms(t0));
+            }
+            if px != last_hash {
+                if last_hash.is_some() && tab.load.t.first_paint_ms.is_some() {
+                    d.changes_after_paint += 1;
+                }
+                last_hash = px;
+                d.last_change_ms = ms(t0);
+            }
+        }
+        let quiet = idle(app) && !app.content_dirty && app.tabs[i].load.gate.is_none();
+        match (quiet, idle_since) {
+            (true, None) => idle_since = Some(Instant::now()),
+            (false, Some(_)) => idle_since = None,
+            _ => {}
+        }
+        if idle_since.is_some_and(|t| t.elapsed() >= SETTLE) || t0.elapsed() > cap {
+            break;
+        }
+        if let Some(rest) = FRAME.checked_sub(tick.elapsed()) {
+            std::thread::sleep(rest);
+        }
+    }
+    d.loaded = idle_since.is_some();
+    d
+}
+
 /// Median over runs of every numeric field (first run's non-numeric fields).
-fn merge(runs: &[Value]) -> Value {
+pub fn merge(runs: &[Value]) -> Value {
     let ok: Vec<&Value> = runs.iter().filter(|r| r.get("error").is_none()).collect();
     let Some(first) = ok.first() else { return runs.first().cloned().unwrap_or(Value::Null) };
     let mut out = (*first).clone();

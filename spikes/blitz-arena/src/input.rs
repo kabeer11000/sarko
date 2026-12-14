@@ -150,11 +150,14 @@ pub fn use_fake_clipboard() {
     FAKE_CLIP_ON.store(true, Relaxed);
 }
 
+// ponytail: off Windows the clipboard is in-process only; X11/Wayland selections come with a
+// native window layer (tasks/linux-port.md).
 pub fn clip_set(s: &str) {
-    if FAKE_CLIP_ON.load(Relaxed) {
+    if FAKE_CLIP_ON.load(Relaxed) || cfg!(not(windows)) {
         *FAKE_CLIP.lock().unwrap() = Some(s.to_owned());
         return;
     }
+    #[cfg(windows)]
     unsafe {
         use windows_sys::Win32::System::DataExchange::*;
         use windows_sys::Win32::System::Memory::*;
@@ -177,9 +180,19 @@ pub fn clip_set(s: &str) {
 }
 
 pub fn clip_get() -> Option<String> {
-    if FAKE_CLIP_ON.load(Relaxed) {
+    if FAKE_CLIP_ON.load(Relaxed) || cfg!(not(windows)) {
         return FAKE_CLIP.lock().unwrap().clone();
     }
+    win_clip_get()
+}
+
+#[cfg(not(windows))]
+fn win_clip_get() -> Option<String> {
+    None
+}
+
+#[cfg(windows)]
+fn win_clip_get() -> Option<String> {
     unsafe {
         use windows_sys::Win32::System::DataExchange::*;
         use windows_sys::Win32::System::Memory::*;
@@ -338,6 +351,9 @@ impl EventHandler for Bridge {
             state.prevent_default();
             if matches!(event.data, D::KeyDown(_)) {
                 KEY_PREVENTED.set(true);
+            }
+            if matches!(event.data, D::MouseDown(_)) {
+                crate::dnd::mousedown_prevented(); // dnd: no drag from a cancelled mousedown
             }
         }
         // A listener removed the target: skip the default action, it would index a dead node.
@@ -580,6 +596,9 @@ impl App {
     }
 
     pub fn pointer_move(&mut self, x: f32, y: f32, mods: Mods) {
+        if crate::dnd::moved(self, x, y, mods) {
+            return; // an HTML drag runs (src/dnd)
+        }
         let (x, y) = self.page_xy(x, y); // zoom/DPI (src/chrome)
         let ok = LAST_MOVE.get().is_none_or(|t| t.elapsed() >= MOVE_JS_INTERVAL);
         if ok {
@@ -592,23 +611,37 @@ impl App {
     }
 
     pub fn pointer_down(&mut self, x: f32, y: f32, button: u8, mods: Mods) {
+        crate::dnd::press(self, x, y, button); // a press may start an HTML drag (src/dnd)
         let (x, y) = self.page_xy(x, y);
         let (btn, bit) = button_of(button);
         BUTTONS.set(BUTTONS.get() | bit);
         let b = BUTTONS.get();
         self.ui(|s| UiEventData::PointerDown(pointer(x, y, s, btn, b, mods)));
+        crate::dnd::pressed(self);
     }
 
     pub fn pointer_up(&mut self, x: f32, y: f32, button: u8, mods: Mods) {
-        let (x, y) = self.page_xy(x, y);
-        let (btn, bit) = button_of(button);
+        let (_, bit) = button_of(button);
         BUTTONS.set(BUTTONS.get() & !bit);
+        if crate::dnd::released(self, x, y, button, mods) {
+            return; // the drop of an HTML drag (src/dnd)
+        }
+        let (x, y) = self.page_xy(x, y);
+        let (btn, _) = button_of(button);
         let b = BUTTONS.get();
         self.ui(|s| UiEventData::PointerUp(pointer(x, y, s, btn, b, mods)));
     }
 
+    /// An HTML drag took the pointer over (src/dnd): pointercancel; :active and capture end.
+    pub(crate) fn pointer_cancel(&mut self, x: f32, y: f32) {
+        let (x, y) = self.page_xy(x, y);
+        let b = BUTTONS.get();
+        self.ui(|s| UiEventData::PointerCancel(pointer(x, y, s, MouseEventButton::Main, b, Mods::default())));
+    }
+
     /// The pointer left the page area (into the chrome or out of the window).
     pub fn pointer_leave(&mut self) {
+        crate::dnd::cancel(self);
         BUTTONS.set(0);
         self.ui(|s| UiEventData::PointerLeave(pointer(-1.0, -1.0, s, MouseEventButton::Main, 0, Mods::default())));
     }
@@ -636,6 +669,9 @@ impl App {
     /// element is focused, or it moved focus / activated the focused element), in which case
     /// the shell should not apply its own binding (e.g. scrolling).
     pub fn key_down(&mut self, key: &str, code: &str, mods: Mods) -> bool {
+        if key == "Escape" && crate::dnd::cancel(self) {
+            return true;
+        }
         KEY_PREVENTED.set(false);
         let is_tab = key == "Tab";
         let first_tab = is_tab && self.focused().is_none();
@@ -695,6 +731,7 @@ impl App {
 
     /// Run focus()/blur() requests made by page JS. Call once per frame.
     pub fn tick_input(&mut self) {
+        crate::dnd::os_tick(self); // drags from other applications (src/dnd)
         let tab = &self.tabs[self.active];
         let (Some(a), Some(r)) = (tab.arena(), tab.root()) else { return };
         if !r.js.has_ctx() {
@@ -750,6 +787,9 @@ impl App {
 
     /// CSS cursor over the hovered element.
     pub fn cursor(&self) -> CursorIcon {
+        if let Some(c) = crate::dnd::cursor() {
+            return c;
+        }
         let tab = &self.tabs[self.active];
         match (tab.arena(), tab.root()) {
             (Some(a), Some(r)) => a.enter(|| r.doc.get_cursor()).unwrap_or(CursorIcon::Default),

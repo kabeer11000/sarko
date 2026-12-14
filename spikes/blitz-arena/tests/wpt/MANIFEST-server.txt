@@ -1646,7 +1646,6 @@ html/semantics/forms/form-submission-0/submit-file.sub.html
 html/semantics/forms/form-submission-target/form-target-iframe.html
 html/semantics/forms/form-submission-target/form-target-request-header.html
 html/semantics/forms/the-label-element/label-attributes.sub.html
-html/semantics/forms/the-select-element/selected-index.html
 html/semantics/links/hyperlink-auditing/headers.optional.html	long
 html/semantics/scripting-1/the-script-element/async_003.htm	long
 html/semantics/scripting-1/the-script-element/async_004.htm	long
@@ -1994,7 +1993,6 @@ resource-timing/sizes-redirect-img.html
 resource-timing/sizes-redirect.any.html
 resource-timing/status-codes-create-entry.html
 resource-timing/tentative/initiator-url/static-resource.html
-streams/transform-streams/lipfuzz.any.html
 url/percent-encoding.window.html
 web-animations/interfaces/Animatable/animate-no-browsing-context.html
 webaudio/the-audio-api/media-playback-while-not-visible-permission-policy/interrupt-when-created-hidden.tentative.sub.html?origin=cross-origin&frame=direct&visibility=display

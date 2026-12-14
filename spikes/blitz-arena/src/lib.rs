@@ -29,8 +29,13 @@ pub fn tests_dir() -> std::path::PathBuf {
 #[allow(dead_code)]
 pub mod arena;
 pub mod anim;
+pub mod api;
+pub mod bfcache;
+pub mod cache_selftest;
+pub mod bindings;
 pub mod chrome;
 pub mod common;
+pub mod dnd;
 pub mod embed;
 pub mod engine;
 pub mod forms;
@@ -39,17 +44,16 @@ pub mod imagecodec;
 pub mod input;
 // Process-model work in progress on branch agent/process; merged when it compiles.
 pub mod ipc;
-#[path = "../../../src/js.rs"]
 pub mod js;
-#[cfg(feature = "spidermonkey")]
 pub mod js_sm;
 pub mod jsdom;
 pub mod jsrevive;
 pub mod webstd;
 pub mod loading;
-#[cfg(feature = "media-wip")]
+// Media Foundation backend: Windows only until a Linux decoder exists (platform-ports.md 1.8).
+#[cfg(all(feature = "media-wip", windows))]
 pub mod media;
-#[cfg(not(feature = "media-wip"))]
+#[cfg(not(all(feature = "media-wip", windows)))]
 #[path = "media/stub.rs"]
 pub mod media;
 #[path = "../../../src/net.rs"]
@@ -62,17 +66,3 @@ mod render_mirror;
 mod render_compose;
 mod render_layers;
 pub mod web;
-
-/// Choose the process's JS engine (once): SpiderMonkey when built in (feature `spidermonkey`)
-/// unless SARKO_JS=quickjs; otherwise QuickJS.
-pub fn select_js_engine() {
-    #[cfg(feature = "spidermonkey")]
-    {
-        static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| {
-            if std::env::var("SARKO_JS").map_or(true, |v| v != "quickjs") {
-                js::set_backend(&js_sm::BACKEND);
-            }
-        });
-    }
-}

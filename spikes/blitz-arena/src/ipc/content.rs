@@ -194,10 +194,7 @@ pub fn main(a: &[String]) {
     let mut seen = Seen::default();
     loop {
         let app = &p.app;
-        let busy = app.tabs.iter().any(|t| t.doc_req.is_some() || t.pending > 0)
-            || !app.script_reqs.is_empty()
-            || !app.js_fetch_reqs.is_empty()
-            || !QUEUE.lock().unwrap().is_empty();
+        let busy = p.busy();
         // Sleep until the next timer / animation frame (or a message); idle pages cost nothing.
         let due = app.next_js_due().map(|d| Duration::from_secs_f64((d - crate::jsdom::now_ms()).max(0.0) / 1000.0));
         let m = match (busy, due) {
@@ -217,7 +214,9 @@ pub fn main(a: &[String]) {
         p.app.tick_js();
         p.app.tick_input();
         p.after_input(&reply);
-        let s = p.seen(busy);
+        // Fresh, not the `busy` from before the pump: when the last load just finished, this
+        // State is the only `loading: false` the broker gets before the loop sleeps.
+        let s = p.seen();
         if s != seen {
             seen = s;
             reply(Msg::State { url: seen.url.clone(), title: seen.title.clone(), loading: seen.loading, history: seen.history.clone(), hist: seen.hist as u32, hover: seen.hover.clone(), cursor: seen.cursor.clone() });
@@ -230,12 +229,21 @@ pub fn main(a: &[String]) {
 }
 
 impl Proc {
-    fn seen(&self, busy: bool) -> Seen {
+    /// Network work in flight (documents, sub-resources, scripts, page fetches).
+    fn busy(&self) -> bool {
+        let app = &self.app;
+        app.tabs.iter().any(|t| t.doc_req.is_some() || t.pending > 0)
+            || !app.script_reqs.is_empty()
+            || !app.js_fetch_reqs.is_empty()
+            || !QUEUE.lock().unwrap().is_empty()
+    }
+
+    fn seen(&self) -> Seen {
         let t = &self.app.tabs[0];
         Seen {
             url: t.url().to_string(),
             title: t.title.clone(),
-            loading: t.doc_req.is_some() || t.pending > 0 || busy,
+            loading: self.busy(),
             history: t.history.clone(),
             hist: t.hist,
             hover: self.app.hover_link().unwrap_or_default(),
@@ -317,6 +325,11 @@ impl Proc {
                 app.pointer_leave();
             }
             Msg::Wheel { x, y, dy } if live => app.wheel(x, y, 0.0, dy as f64),
+            Msg::OsDrag { kind, x, y, mods, files, text } if live => {
+                crate::dnd::os_push(crate::dnd::os_event(kind, x, y, mods_from_bits(mods), files, text));
+                crate::dnd::os_tick(app);
+                reply(Msg::DragOp { op: crate::dnd::OS_OP.load(std::sync::atomic::Ordering::Relaxed) });
+            }
             Msg::KeyDown { key, code, mods } if live => {
                 if !app.key_down(&key, &code, mods_from_bits(mods)) {
                     // The shell's scrolling keys, when the page did not take the key.
