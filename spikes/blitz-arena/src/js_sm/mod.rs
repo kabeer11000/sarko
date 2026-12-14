@@ -689,10 +689,7 @@ pub fn world_bytes() -> usize {
 }
 
 /// Process start-up work (hooks, statics layout, helper worker), done before any tab needs JS
-/// so a spare process revives or opens a tab without it. No-op on another engine.
+/// so a spare process revives or opens a tab without it.
 pub fn prewarm() {
-    crate::select_js_engine();
-    if js::engine_name() == BACKEND.name() {
-        world::prewarm();
-    }
+    world::prewarm();
 }

@@ -11,12 +11,11 @@ status), `tasks/backlog.md` (everything open), `tasks/handoff.md` (current lead 
 own `tasks/<stream>.md`; read the one you touch.
 
 ## Layout
-- `src/` -- root crate `sarko`: the arena (`arena.rs`, shared by everything), the engine-neutral
-  JS interface (`js.rs`, `prelude.js`) with the QuickJS backend (`js_quickjs.rs`), network
-  (`net.rs`), and the first own-engine browser (legacy).
-- `spikes/blitz-arena/src/js_sm/` -- the SpiderMonkey backend, the default JS engine
-  (tasks/js-engine.md).
-- `csrc/shim.c` -- QuickJS single translation unit + C-typed API. Shared by both crates.
+- `src/` -- root crate `sarko` (library): the arena (`arena.rs` + `arena_os/` per OS, shared by
+  everything), network (`net.rs`) and `prelude.js`; its tests prove cross-process hibernation
+  without a JS engine.
+- `spikes/blitz-arena/src/js.rs` + `js_sm/` -- the JS engine: SpiderMonkey only
+  (tasks/js-engine.md; QuickJS was removed 2026-12-15).
 - `spikes/blitz-arena/` -- the current engine and apps: `engine.rs` (tabs as arenas),
   `jsdom.rs` + `platform.js` (DOM for JS), `render.rs` (GPU/CPU renderer, outside arenas),
   `input.rs`, `embed/` + `bin/sarko_host.rs` + `embed-js/` (embedding API for Panes),
@@ -57,8 +56,7 @@ Run `scripts/check.sh` (or the individual commands it lists). Minimum:
 - `cargo test -p sarko` -- all pass (arena, snapshot v3, cross-process e2e).
 - `browser --selftest` -- cross-process session restore pixel-identical for example.com and
   Wikipedia (HN differs by design; see tasks).
-- `browser --selftest --jstest` -- all PASS, no FAIL (13 checks today), on SpiderMonkey and with
-  `SARKO_JS=quickjs`.
+- `browser --selftest --jstest` -- all PASS, no FAIL (44 checks today).
 - Stream selftests when touched: `--media`, `--forms`, `--anim`, `--interaction`, `--process`,
   `--jsrevive`; `sarko-host --selftest`.
 - For engine, render, JS or snapshot changes: `bench --quick` and compare with the last report
@@ -175,11 +173,7 @@ node spikes/blitz-arena/embed-js/test.mjs                   # embedding client (
 cargo build -p blitz-arena --release --bin bench && target/release/bench.exe --quick
 scripts/check.sh                                            # all gates
 ```
-`SARKO_JS=quickjs browser.exe ...` runs QuickJS instead of SpiderMonkey (same exe). QuickJS-only
-build (also the only option on the GNU toolchain): `cargo +1.99.1-x86_64-pc-windows-gnu build -p
-blitz-arena --no-default-features --features media-wip ...`.
 Environment: Windows 11, Rust 1.99.1 x86_64-pc-windows-msvc (rust-toolchain.toml; SpiderMonkey's
-prebuilt mozjs is an MSVC library) with VS 2022 Build Tools, plus the GNU toolchain (gcc 15) for
-QuickJS-only builds; clang 23; E: is exFAT (no sparse files, no symlinks); `SARKO_DATA` overrides
+prebuilt mozjs is an MSVC library) with VS 2022 Build Tools; clang 23; E: is exFAT (no sparse files, no symlinks); `SARKO_DATA` overrides
 the data folder. MSVC bins land in `target/<profile>/deps/<name>.exe` (no hash) with a linker map
 next to them that the SpiderMonkey backend reads at startup.
