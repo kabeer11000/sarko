@@ -125,7 +125,7 @@ mod tests {
             for round in 0..200u32 {
                 let v: Vec<u32> = (0..round * 50).collect();
                 let s: Vec<String> = (0..100).map(|i| format!("{round}-{i}")).collect();
-                assert_eq!(v.iter().sum::<u32>(), (0..round * 50).sum());
+                assert_eq!(v.iter().sum::<u32>(), (0..round * 50).sum::<u32>());
                 assert_eq!(s[99], format!("{round}-99"));
             }
         });
