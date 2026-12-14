@@ -307,10 +307,18 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
         let t0 = std::time::Instant::now();
         let k = effects::downscale(ops);
         let (w, h) = effects::scaled_size(r, k);
-        let mut sub = self.offscreen_painter(r.x0, r.y0);
-        sub.stop_at = Some(node_id);
-        let clip = Rect::new(0.0, 0.0, r.width(), r.height()) + Vec2::new(-sub.initial_x, -sub.initial_y);
-        let image = effects::filtered(self.fx_cache, w, h, k, &effects::scale_ops(ops, k), true, |s| sub.paint_root(s, clip));
+        let ops = effects::scale_ops(ops, k);
+        // The embedder's compositor can filter the pixels already rendered under the element
+        // (no second paint walk); else repaint everything before the element offscreen.
+        let image = match effects::gpu_backdrop(r, w, h, k, &ops) {
+            Some(image) => image,
+            None => {
+                let mut sub = self.offscreen_painter(r.x0, r.y0);
+                sub.stop_at = Some(node_id);
+                let clip = Rect::new(0.0, 0.0, r.width(), r.height()) + Vec2::new(-sub.initial_x, -sub.initial_y);
+                effects::filtered(self.fx_cache, w, h, k, &ops, true, |s| sub.paint_root(s, clip))
+            }
+        };
         scene.fill(
             Fill::NonZero,
             transform,

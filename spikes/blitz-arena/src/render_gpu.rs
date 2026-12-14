@@ -14,7 +14,7 @@
 //! blobs (Mirror copies, pinned font-pack data, filter placeholders). Its allocations land on
 //! the system heap; nothing it keeps points into an arena (invariants 2 and 4).
 
-use crate::render_fx::{FxJob, GpuFx};
+use crate::render_fx::{Backdrop, FxJob, GpuFx};
 use crate::render_guard::FrameGuard;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -22,8 +22,24 @@ use std::sync::mpsc;
 use vello::peniko::Color;
 use vello::wgpu;
 
+/// A part of a frame split by backdrops (render_segments.rs), composited in order.
+pub(crate) struct Segment {
+    pub scene: vello::Scene,
+    /// None: drawn over the whole frame (the first segment). Some: its content's bounds in
+    /// frame pixels; the scene is translated to them and composited over the frame so far.
+    pub bbox: Option<vello::kurbo::Rect>,
+    /// Filter regions this segment draws.
+    pub jobs: Vec<FxJob>,
+    /// The backdrop cut from the frame after this part (none for the part after the last).
+    pub backdrop: Option<Backdrop>,
+}
+
 /// One painted frame for the render side.
+#[derive(Default)]
 pub(crate) struct Frame {
+    /// Parts before `scene`, in order (backdrops split the frame).
+    pub segments: Vec<Segment>,
+    /// The last part, or the whole frame without backdrops.
     pub scene: vello::Scene,
     /// Filtered regions, in paint order (a later region may draw an earlier one's image).
     pub jobs: Vec<FxJob>,
@@ -35,11 +51,12 @@ pub(crate) struct Frame {
 
 impl Frame {
     pub(crate) fn new() -> Frame {
-        Frame { scene: vello::Scene::new(), jobs: Vec::new(), keeps: Vec::new(), w: 1, h: 1 }
+        Frame { w: 1, h: 1, ..Default::default() }
     }
 
     /// Forget what was painted (a region painted twice before present).
     pub(crate) fn clear(&mut self) {
+        self.segments.clear();
         self.scene.reset();
         self.jobs.clear();
         self.keeps.clear();
@@ -157,6 +174,37 @@ impl GpuRender {
         // take_repaint (bench, probes).
         self.repaint |= self.guard.take_repaint(&self.device, &mut self.vello, false);
         let (w, h) = (f.w, f.h);
+        let segments = std::mem::take(&mut f.segments);
+        let n_segments = segments.len();
+        // A frame split by backdrops (render_segments.rs) is accumulated into a frame-size
+        // texture: the first part renders over the whole frame, later ones at their bounds and
+        // are composited over it; each backdrop is cut from the frame so far. The result is
+        // what the guard shows: no second full-frame render.
+        let mut acc: Option<wgpu::Texture> = None;
+        if let Some(fx) = &mut self.fx {
+            let params = vello::RenderParams { base_color: Color::WHITE, width: w, height: h, antialiasing_method: vello::AaConfig::Area };
+            for seg in segments {
+                for job in seg.jobs {
+                    fx.run_job(job, &mut self.vello, &mut self.guard, &self.device, &self.queue);
+                }
+                // An overflow in these renders is caught by the frame's guard like any other.
+                let t = match (seg.bbox, acc.take()) {
+                    (Some(b), Some(a)) => fx.compose(&mut self.vello, &mut self.guard, &self.device, &self.queue, a, &seg.scene, b),
+                    (_, old) => {
+                        if let Some(old) = old {
+                            fx.give_back(old);
+                        }
+                        let t = fx.segment_target(&self.device, w, h);
+                        let _ = self.guard.render(&mut self.vello, &self.device, &self.queue, &seg.scene, &t.create_view(&Default::default()), &params);
+                        t
+                    }
+                };
+                if let Some(b) = seg.backdrop {
+                    fx.run_backdrop(&t, b, &mut self.vello, &self.device, &self.queue);
+                }
+                acc = Some(t);
+            }
+        }
         // Filtered regions first: the frame's scene draws their images.
         if let Some(fx) = &mut self.fx {
             for job in f.jobs.drain(..) {
@@ -173,19 +221,26 @@ impl GpuRender {
         let (Target::Surface { view, .. } | Target::Offscreen { view, .. }) = &self.target;
         if std::env::var_os("SARKO_RENDER_TRACE").is_some() {
             let e = f.scene.encoding();
-            eprintln!("render: scene {w}x{h}: {} paths, {} path tags, {} path data words, {} draw tags, {} draw data words, {} transforms", e.n_paths, e.path_tags.len(), e.path_data.len(), e.draw_tags.len(), e.draw_data.len(), e.transforms.len());
+            eprintln!("render: scene {w}x{h}, {n_segments} backdrop segments: {} paths, {} path tags, {} path data words, {} draw tags, {} draw data words, {} transforms", e.n_paths, e.path_tags.len(), e.path_data.len(), e.draw_tags.len(), e.draw_data.len(), e.transforms.len());
         }
         // No wait for the GPU here (render_guard.rs): vello's work for this frame, then the
         // guard copies it to `shown` unless it overflowed.
-        let rendered = self.guard.render(&mut self.vello, device, queue, &f.scene, view, &params);
+        let rendered = match acc {
+            Some(_) => Ok(()),
+            None => self.guard.render(&mut self.vello, device, queue, &f.scene, view, &params),
+        };
         f.scene.reset();
         if let Some(fx) = &mut self.fx {
             fx.end_frame(&mut self.vello);
         }
+        let acc_view = acc.as_ref().map(|t| t.create_view(&Default::default()));
         let mut enc = device.create_command_encoder(&Default::default());
-        self.guard.finish(device, &mut enc, view, &self.shown, (w, h));
+        self.guard.finish(device, &mut enc, acc_view.as_ref().unwrap_or(view), &self.shown, (w, h));
         let index = queue.submit([enc.finish()]);
         self.guard.submitted();
+        if let (Some(t), Some(fx)) = (acc, &mut self.fx) {
+            fx.give_back(t); // later frames reuse it after this frame's work, in queue order
+        }
         if rendered.is_err() {
             return false;
         }

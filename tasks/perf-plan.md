@@ -225,3 +225,107 @@ blitz-paint `draw_svg_image_layer`); pre-existing `tests/web` integration test d
   frame in ~240; inline: up to 2 long frames per 30 (max 53 ms).
 - Checks: --selftest identical, --anim 29/29, --media 16/16 + child 5/5, --chrome 27/27,
   PROBE_GPU panes readback (inline path) correct.
+
+## P3 compositor: design (2026-12-14)
+
+### Where frame time goes today
+Every frame repaints the whole viewport into one vello scene and rasters all of it. Three
+things scale badly:
+1. **Backdrop filters** re-run the paint walk for everything before the element (blitz-paint
+   `draw_backdrop`: `offscreen_painter` + `stop_at`), record it, hash it, replay it through the
+   Mirror and raster it in its own vello pipeline. panes stacks five: ~4 ms replay + ~1 ms vello
+   setup each + hashing on the CPU, ~8 ms on the GPU.
+2. **Scrolling** re-encodes and re-rasters the page though only an offset changed.
+3. **Video / canvas** frames dirty the page (media.js poll), so one new frame repaints it all.
+
+### Model
+A frame is a list of **segments** in paint order. Each segment is a vello scene rendered on
+top of the previous segment's pixels. A segment ends where a later one needs the pixels below
+it as input. The layer tree (step 3) extends this with retained, transformed segments.
+
+Step 1 (first slice, this branch): **backdrop from rendered pixels**
+- blitz-paint asks a new `GpuFilters::backdrop(region, size, k, ops)` hook before its
+  re-record path. If the hook returns an image, the element's shape is filled with it and the
+  re-record is skipped. Otherwise the CPU/re-record path runs as before (CPU renderer, nested
+  passes, unsupported layer stacks).
+- Main thread (render.rs): the GPU paint goes through a segmenting painter. On `backdrop`, it
+  closes the current segment: it pops the open layers, which are only allowed to be clips or
+  alpha 1 / normal blend groups, since those composite the same when split; anything else
+  falls back. It then starts a new segment whose first command fills the frame with a
+  placeholder image for the previous segment's pixels, and re-pushes the same layers. It
+  returns a second placeholder: the filtered crop.
+- Render side (render_gpu.rs): render segment i into a pooled frame-size texture Ti. Bind the
+  base placeholder to Ti. Crop Ti to the backdrop region with a k x k box downsample (the CPU
+  path rasters at 1/k), run the filter chain (render_fx `run`, edge-clamped), and bind the
+  filtered placeholder. Then render segment i+1 the same way. The last segment renders into
+  the frame target and goes through the overflow guard as before.
+- Cost: no second paint walk, recording, hash or replay per backdrop. GPU: one extra
+  full-frame render per backdrop (an image fill plus whatever was painted in between) instead
+  of a re-raster of all content under the region.
+- Correctness: the backdrop sees exactly what the frame shows below the element (the spec's
+  "backdrop root image"), including earlier backdrops. Nested filters (blitz-paint `nested`)
+  never run backdrops, as today.
+
+Step 2: **segment cache** (needs damage). A segment whose commands hash the same as last
+frame keeps its texture and is not re-rendered. Hashing is cheap once it is done per segment
+on scene encoding bytes (vello `Encoding` is plain data) instead of per recorded command.
+
+Step 3: **layers: scroll as transform, video as texture**
+- Layer candidates: the root scroller's content, other scroll containers, fixed/sticky
+  boxes, `will-change: transform|opacity`, animated transform/opacity, video, canvas.
+- A scroll layer is painted once for a band larger than the viewport (viewport +/- one screen)
+  into a retained scene. A scroll-only frame re-appends it with a new translation
+  (`Scene::append(&fragment, Some(transform))`). There is no paint walk and no re-encode; vello
+  still rasters, and a retained texture would skip that too (memory trade-off).
+- Consistency with scrolling: the scroll offset stays owned by Blitz (`viewport_scroll` /
+  node scroll offsets; engine.rs re-applies `Root.scroll` each frame; op 66 and
+  `App::scroll_by` go through Blitz). The compositor never owns scroll state; it reads the
+  resolved offset after the frame's input/JS step, so JS-visible scroll positions and the
+  painted ones are the same number in the same frame.
+- Invalidation: a layer is repainted when its subtree's style/layout/paint changed (Blitz
+  dirty flags after resolve, mapped to the nearest layer root) or when it scrolled out of its
+  painted band. When unsure, repaint that layer. A wrong cache hit is a visible bug; a miss
+  only costs time.
+- Video: the player's frame is a wgpu texture (P4.1) drawn through a placeholder image. A new
+  video frame rebinds the texture and re-runs only the final composite: no page dirtying, no
+  resolve.
+- Stacking: layers are emitted in paint order per stacking context, so z-index follows
+  blitz-paint's order and stays exactly as it is now.
+
+Hibernation: all of it is renderer state outside arenas (textures, scenes built through the
+Mirror). It starts empty after a revive; the first frame paints everything, as today.
+
+Engine-side needs (lead-owned files), for step 3 only:
+- engine.rs: a per-frame "only the scroll offset changed" flag (input.rs wheel / scroll_by /
+  op 66 set it; any DOM/style mutation clears it).
+- media.js: stop marking the page dirty for new video frames once the compositor draws video
+  (a native wake instead).
+
+### P3 step 1: implementation and numbers (2026-12-14)
+- Files: render_segments.rs (new: `Record` hook, `SegPainter` recording painter, segment
+  bounds), render_gpu.rs (segments composited into a frame-size accumulator), render_fx.rs
+  (`run_backdrop`, `compose`, `crop`), blitz-paint `GpuFilters::backdrop` hook in
+  `draw_backdrop`.
+- How it ended up (after measuring three variants):
+  1. Chained full-frame segments, each drawing the previous one as an image: +1.1 ms of GPU per
+     backdrop on the GTX 1070 (vello's fixed full-frame pipeline, plus ~0.3 ms for the image).
+  2. Stable placeholder ids (keep vello's atlas slots): no gain. The atlas was not the cost.
+  3. Final: the first segment renders the whole frame, later ones only at their content
+     bounds (the header band), composited over an accumulator by a compute pass, which is then
+     presented directly. One full-frame vello render per frame, as without backdrops.
+- Splitting is exact under clips and under groups that are still empty when the backdrop is
+  drawn: the element's own opacity/mask layers are, since its backdrop is the first thing it
+  paints. Under an opacity/blend/mask layer that already has content, it falls back.
+- Numbers (bench quick, GPU; the lead's build overlapped some runs, so +-20%):
+  main-thread effects ms old path -> segments: panes 4.8 -> 0.11, glass 0.69 -> 0.02,
+  panes-header 1.96 -> 0.04. GPU ms: panes 13.8 -> 13.8-15.5, glass 6.3 -> 8.4,
+  panes-header 2.1 -> 6.8. The old path's filter cache made static backdrops nearly free on the
+  GPU. Segments re-render every frame, about 1 ms of vello fixed cost per segment.
+- Decision: off by default (`SARKO_BACKDROP_SEGMENTS=1` turns it on). It becomes a strict
+  win with step 2: keep a segment's composited result and backdrop image while its commands
+  hash the same (static headers cost ~0); changed segments cost what they cost now.
+- Bug found and fixed on the way (B16, already on master since the GPU filters): vello stores
+  straight alpha (fine.wgsl `rgba_sep`) but render_fx fed vello's region output to filters
+  that expect premultiplied colour, so translucent pixels (anti-aliased edges, translucent
+  elements) came out too bright after a blur / shadow. The crop pass now premultiplies every
+  vello input (filter jobs at k = 1, backdrops at their k).

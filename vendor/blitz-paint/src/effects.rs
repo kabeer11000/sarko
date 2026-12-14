@@ -42,6 +42,17 @@ pub trait GpuFilters {
     fn filter(&mut self, rec: &Scene, transform: Affine, w: u32, h: u32, ops: &[Op], clamp_edges: bool) -> Option<ImageData>;
     /// A cached image from `filter` is drawn again this frame: keep its texture alive.
     fn keep(&mut self, image: &ImageData);
+    /// `backdrop-filter` from the frame's own pixels: what has been painted so far under
+    /// `region` (target pixels), at 1/`k` resolution (`w` x `h`), filtered with `ops`
+    /// (edges clamped). None: blitz-paint repaints the backdrop into an offscreen instead.
+    fn backdrop(&mut self, _region: Rect, _w: u32, _h: u32, _k: f64, _ops: &[Op]) -> Option<ImageData> {
+        None
+    }
+}
+
+/// The embedder's backdrop from rendered pixels, if it has one (see [`GpuFilters::backdrop`]).
+pub(crate) fn gpu_backdrop(region: Rect, w: u32, h: u32, k: f64, ops: &[Op]) -> Option<ImageData> {
+    gpu(|g| g.backdrop(region, w, h, k, ops)).flatten()
 }
 
 thread_local! {
