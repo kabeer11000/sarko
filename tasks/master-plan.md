@@ -239,6 +239,8 @@ linux-port, streams, perf fork.
 | Q10 | process | M3 start (after Q2 E1 so the host and broker share `src/api/`) | ipc/**, proc_mode.rs, sarko_content.rs | process-model.md | M3 process row | M3 process exit |
 | Q11 | websec | M3 start or when a slot is free and wpt-infra (W tests) works | src/net/policy/** | section 8.5, networking.md | M3 websec row | M3 websec exit |
 | Q12 | lifecycle + template | after Q10 has process mode default | src/lifecycle/**, src/tmpl.rs | multitasking.md, section 7.4 | M3 lifecycle row | M3 lifecycle exit |
+| Q0 | drop-quickjs | when bindings and linux-port land (owner decision 2026-12-14) | src/js_quickjs.rs, csrc/shim.c QuickJS parts, js.rs, SARKO_JS switch, web/worker.rs engine, root e2e tests, Cargo features | handoff.md drop-QuickJS note | delete QuickJS; workers, root-crate JS tests and anything else still on QuickJS move to SpiderMonkey or go | all gates SpiderMonkey-only; boot and arena size not worse |
+| Q13 | crate-split | after bindings lands (overlaps jsdom.rs) | spikes/blitz-arena -> crates: engine core, render (render*.rs), media, js bridge (jsdom/js_sm/bindings), webstd JS + Rust, embed; Cargo workspace | code-health.md, build times in handoff.md | split so a change in one area recompiles and relinks less; no behaviour change; also takes the >800-line files apart | incremental release rebuild after a media or render edit measurably faster (record before/after on the VM); all gates |
 
 Then M3 workers, storage, sandbox, embed-proc (E3), and the M4 rows in order.
 
