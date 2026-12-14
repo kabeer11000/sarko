@@ -147,8 +147,11 @@ pub fn set_host(native: NativeFn, log: LogFn) {
 /// through engine frames).
 pub fn dispatch(host: *mut c_void, op: i32, args: &[Arg]) -> Ret {
     if host.is_null() {
-        // A function of a removed iframe's realm (free_realm): its document is gone.
-        return Ret::Throw("the frame of this function was removed".into());
+        // A function of a removed iframe's realm (free_realm): its document is gone. Browsers
+        // do not throw there (a detached browsing context's setTimeout etc. do nothing), and
+        // libraries keep such functions (rrweb/Sentry take untainted ones from a temporary
+        // iframe), so the call quietly does nothing.
+        return Ret::Undef;
     }
     match HOST.get() {
         Some((native, _)) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| native(host, op, args)))
