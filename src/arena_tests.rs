@@ -312,3 +312,60 @@ fn child_side() {
     assert_eq!(root.pet.speak(), "woof 99");
     println!("CHILD OK");
 }
+/// Phase timings of the snapshot paths on a synthetic 64 MB arena (not a gate; run with
+/// `cargo test -p sarko --release -- --ignored --nocapture snapshot_timings`, folder from
+/// SARKO_SNAP_BENCH_DIR, default temp). Numbers go to tasks/snapshot-perf.md.
+#[test]
+#[ignore]
+fn snapshot_timings() {
+    let dir = std::env::var("SARKO_SNAP_BENCH_DIR").map(std::path::PathBuf::from).unwrap_or_else(|_| std::env::temp_dir());
+    let (pa, pb) = (dir.join("sarko-timings-a.snap"), dir.join("sarko-timings-b.snap"));
+    let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1e3;
+    type R = (Vec<Box<[u64; 6]>>, Vec<u8>, Vec<u8>);
+    let mut rows: Vec<[f64; 6]> = Vec::new();
+    for _ in 0..5 {
+        let a = Arena::create().unwrap();
+        a.enter(|| {
+            // ~24 MB of small objects (DOM-like), 24 MB of data, 16 MB of zeros.
+            let small: Vec<Box<[u64; 6]>> = (0..500_000u64).map(|i| Box::new([i; 6])).collect();
+            let data: Vec<u8> = (0..24usize << 20).map(|i| (i * 7 >> 3) as u8).collect();
+            a.set_root(Box::into_raw(Box::new((small, data, vec![0u8; 16 << 20]))) as usize);
+        });
+        let t = std::time::Instant::now();
+        let h = a.hibernate(&pa).unwrap();
+        let hib = ms(t);
+        let t = std::time::Instant::now();
+        let a = h.revive(&pa).unwrap();
+        let rev = ms(t);
+        let root = unsafe { &mut *(a.root() as *mut R) };
+        let t = std::time::Instant::now();
+        let sum: u64 = root.0.iter().map(|b| b[5]).sum::<u64>() + root.1.iter().map(|&b| b as u64).sum::<u64>();
+        std::hint::black_box(sum);
+        let touch = ms(t);
+        let t = std::time::Instant::now();
+        for i in (0..root.0.len()).step_by(500) {
+            root.0[i][0] += 1; // ~1000 small objects written: a frame's worth of style/layout writes
+        }
+        let write = ms(t);
+        let t = std::time::Instant::now();
+        let h = a.hibernate(&pa).unwrap();
+        let rehib = ms(t);
+        let a = h.revive(&pa).unwrap();
+        let t = std::time::Instant::now();
+        let h = a.hibernate(&pb).unwrap();
+        let full = ms(t);
+        drop(h);
+        rows.push([hib, rev, touch, write, rehib, full]);
+    }
+    let med = |k: usize| {
+        let mut v: Vec<f64> = rows.iter().map(|r| r[k]).collect();
+        v.sort_by(f64::total_cmp);
+        v[v.len() / 2]
+    };
+    let size = |p: &Path| std::fs::metadata(p).map_or(0, |m| m.len()) as f64 / 1048576.0;
+    println!(
+        "TIMINGS hibernate {:.2} ms, revive {:.2} ms, read all after revive {:.2} ms, write 1000 objects {:.2} ms, re-hibernate same file {:.2} ms, re-hibernate other file {:.2} ms; files {:.1} / {:.1} MB",
+        med(0), med(1), med(2), med(3), med(4), med(5), size(&pa), size(&pb)
+    );
+    let _ = (std::fs::remove_file(&pa), std::fs::remove_file(&pb));
+}
