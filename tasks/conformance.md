@@ -42,3 +42,5 @@ Intl, Atomics/SharedArrayBuffer, host-defined behaviour), both engines.
   (24/73), base64 (34/81).
 - WPT streams/ (25 files): 17/629: no ReadableStream / WritableStream / TransformStream.
   Owner: streams agent (webstd/streams.js, worktree E:/Software/sarko-wt/streams).
+- Branch `streams` (2026-12-14, both engines): streams/ 688/688, fetch/ 605/859 (fetch bodies
+  are ReadableStreams). Needs the Rust lines in tasks/streams.md.
