@@ -98,6 +98,7 @@ unsafe extern "system" {
     fn HeapLock(heap: Handle) -> i32;
     fn HeapUnlock(heap: Handle) -> i32;
     fn HeapWalk(heap: Handle, entry: *mut HeapEntry) -> i32;
+    fn PrefetchVirtualMemory(process: Handle, n: usize, ranges: *const [usize; 2], flags: u32) -> i32;
 }
 
 /// PROCESS_HEAP_ENTRY (64-bit).
@@ -288,6 +289,15 @@ pub(super) unsafe fn unmap(_base: usize, v: View) -> Mapping {
         }
     }
     Mapping(v.mapping)
+}
+
+/// Read address ranges [start, len] (a WIN32_MEMORY_RANGE_ENTRY each) of mapped snapshot
+/// views into the OS file cache in large I/Os. Measured to block until read: call it off the
+/// revive path. Pages are not added to the working set. Failure only loses the hint.
+pub(super) fn prefetch(ranges: &[[usize; 2]]) {
+    // Safety: a hint about this process's address space; it neither reads nor writes memory on
+    // our behalf.
+    unsafe { PrefetchVirtualMemory(GetCurrentProcess(), ranges.len(), ranges.as_ptr(), 0) };
 }
 
 /// Map a snapshot's stored runs (first chunk, count, file chunk) copy-on-write at `base`,
