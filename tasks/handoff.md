@@ -39,12 +39,19 @@ chrome 27/27, forms 43/43, iframes 7/7, interaction ok, jsrevive pass, --process
 
 Merged ~23:55: dnd (30/30 --dnd, WPT html/editing/dnd 417/420; ops 800-819; OLE drop target
 never tested with a real Explorer drag). Full curated WPT on master 913b41b: 7997/8360.
+Merged ~00:15 (2026-12-15): linux-port phase 0 (arena_os split, cargo test -p sarko passes on
+Linux, mold verified non-PIE), bindings pilot (SARKO_BINDINGS=gen, tree walk ~2x; rollout needs
+native wrapper classes in M2), sm-revive (mdn crash = usvg lazy bboxes filled outside the arena;
+MSVC RTTI ??_R0 name cache excluded from worlds; SARKO_SM_AUDIT=1 world audit in --jsrevive).
+VM bug fixed: the sccache daemon inherited the slot lock fd and held a slot forever; now 3 slots.
 Running agents (worktree E:/Software/sarko-wt/<name>, branch <name>):
+- linux-port (phase 1): SpiderMonkey browser on Linux (statics/hooks/world ELF ports).
+- drop-quickjs (Q0): remove QuickJS, port workers/root tests to SpiderMonkey.
+- observers (Q4): IO/RO in rendering steps, PerformanceObserver, timing APIs.
+- chrome-ui: blur root cause, frameless window + own title bar, settings page, debug HUD (FPS).
+- dnd2 (old dnd agent, resumed by owner): iframe drops, OLE drag-out.
 - embed-core (Q2): embedding API E1/E2 (src/api, policy hooks, sarko-host text input).
 - wpt-infra: import many WPT dirs, per-dir report/JSON, sharding, wptserve if time.
-- bindings: WebIDL generator + pilot (Node/Element) behind SARKO_BINDINGS=gen, bench --only dom.
-- linux-port: Phase 0 (arena on mmap, QuickJS, cargo test -p sarko on Linux).
-- sm-revive (Q1): mdn cross-process revive crash (SpiderMonkey/ICU global).
 - snapshot-cold: cold-cache revive measurement (per-file eviction, E: only; SSD on VM), then
   prefetch/hot-page ordering.
 - perf fork (separate session, worktree .claude/worktrees/perf-plan): layer follow-ups
