@@ -68,6 +68,10 @@ path = "src/bin/sarko_host.rs"
 [build-dependencies]
 cc = "1.14.0"
 
+# Arena page calls on Linux (src/arena_os/linux.rs, included as `arena`).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 # Benchmark suite (src/bin/bench.rs): process memory/CPU, Edge process tree, volume info.
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_ProcessStatus", "Win32_System_Diagnostics_ToolHelp", "Win32_Storage_FileSystem", "Win32_System_WindowsProgramming"] }
