@@ -86,8 +86,14 @@ let nextBlob = 1;
 if (globalThis.URL) {
   const U = globalThis.URL;
   // Keep the Blob behind each URL so Workers can start from blob: URLs.
-  U.createObjectURL = (b) => { const u = 'blob:' + (location.origin || 'null') + '/' + (nextBlob++); blobUrls.set(u, b); return u; };
-  U.revokeObjectURL = (u) => { blobUrls.delete(String(u)); };
+  // Other objects (MediaSource: media.js, evaluated earlier) keep their own URL scheme; this
+  // replaced media.js's version, so MSE players (YouTube) never got sourceopen.
+  const prevCreate = U.createObjectURL, prevRevoke = U.revokeObjectURL;
+  U.createObjectURL = (b) => {
+    if (prevCreate && typeof Blob !== 'undefined' && !(b instanceof Blob)) return prevCreate.call(U, b);
+    const u = 'blob:' + (location.origin || 'null') + '/' + (nextBlob++); blobUrls.set(u, b); return u;
+  };
+  U.revokeObjectURL = (u) => { if (!blobUrls.delete(String(u)) && prevRevoke) prevRevoke.call(U, u); };
 }
 const blobText = (b) => (b && b._t !== undefined ? String(b._t) : b && typeof b.text === 'string' ? b.text : '');
 
