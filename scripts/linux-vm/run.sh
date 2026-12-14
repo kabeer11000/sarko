@@ -4,8 +4,8 @@
 #   scripts/linux-vm/run.sh lead cargo check -p sarko
 #   scripts/linux-vm/run.sh lead 'cargo xwin build --target x86_64-pc-windows-msvc -p blitz-arena --release --bin browser'
 #   scripts/linux-vm/run.sh --get <remote path> <local path>   (copy a result back)
-# The VM checks out the local HEAD (which must be pushed: the VM fetches it from GitHub), then
-# applies the uncommitted local changes (uploaded as a tar, CRLF normalized to LF). The command
+# The VM checks out the merge-base of HEAD and origin/master (fetched from GitHub), then
+# applies every local change since it, committed or not (uploaded as a tar, CRLF normalized to LF). The command
 # runs under bash in ~/sarko/wt/<stream> with CARGO_TARGET_DIR=/mnt/nvme/sarko/target/<stream>.
 # Host: $SARKO_LINUX_VM or the ssh alias `sarko-linux` (~/.ssh/config). Spot VM: nothing there
 # is kept; copy anything worth keeping back with --get.
@@ -17,11 +17,10 @@ if [ "${1:-}" = --get ]; then
 fi
 name="$1"; shift
 cmd="$*"
-base=$(git rev-parse HEAD)
-if ! git branch -r --contains "$base" 2>/dev/null | grep -q origin/; then
-  echo "HEAD $base is not on origin; push it (the lead) or commit onto a pushed base" >&2
-  exit 2
-fi
+# Base: the newest pushed commit this worktree builds on (agents' local commits are uploaded
+# as files on top of it, like uncommitted changes).
+git fetch -q origin master 2>/dev/null || true
+base=$(git merge-base HEAD origin/master)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 { git diff --name-only --diff-filter=ACMRT "$base"; git ls-files --others --exclude-standard; } | sort -u > "$tmp/files"

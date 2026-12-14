@@ -30,7 +30,7 @@ rustup target add --toolchain 1.99.1 x86_64-pc-windows-msvc >/dev/null
 
 echo "== cargo-xwin and sccache (Windows MSVC cross builds; compile cache on the NVMe)"
 command -v cargo-xwin >/dev/null || cargo +1.99.1 install --locked cargo-xwin >/dev/null
-command -v sccache >/dev/null || cargo +1.99.1 install --locked sccache >/dev/null
+[ -n "${SARKO_VM_SCCACHE:-}" ] && { command -v sccache >/dev/null || cargo +1.99.1 install --locked sccache >/dev/null; }
 
 echo "== repo"
 if [ ! -d "$ROOT/repo/.git" ]; then
