@@ -61,13 +61,13 @@ fn boot(p: *mut Root, w: usize, code: &str) {
     let ops: Vec<String> = super::OPS.iter().map(|(n, v)| format!("{n}:{v}")).collect();
     let src = format!(
         "(function (N, OP, C, WID, HREF, UA) {{\n{}\n}})(globalThis.__n, {{{}}}, (function () {{ {} }})(), {id}, {}, {});\ndelete globalThis.__n;",
-        include_str!("worker.js"),
+        boot_js!("web/worker.js"),
         ops.join(","),
-        include_str!("clone.js"),
+        boot_js!("web/clone.js"),
         js_string(&url),
         js_string(&crate::net::user_agent())
     );
-    js::eval(ctx, include_str!("../webstd/encoding.js"), "sarko:encoding"); // TextEncoder/Decoder
+    js::eval(ctx, boot_js!("webstd/encoding.js"), "sarko:encoding"); // TextEncoder/Decoder
     js::eval(ctx, &src, "sarko:worker");
     if !js::eval(ctx, code, &url) {
         state(p).up.push((id, "\u{1}error".into()));

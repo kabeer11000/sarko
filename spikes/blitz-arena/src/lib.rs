@@ -1,5 +1,23 @@
 //! sarko on Blitz: engine library shared by the browser shell and the embedding host.
 
+/// A boot script (path relative to this crate's src/), embedded in the binary. With
+/// SARKO_BOOT_JS_DIR=<a checkout's spikes/blitz-arena/src> it is read from there instead, so
+/// JS-only work (Web API bindings, WPT fixes) iterates against one built binary without
+/// rebuilding (tasks/conformance.md). Must be defined before the modules that use it.
+macro_rules! boot_js {
+    ($rel:literal) => {
+        &*$crate::boot_js_src($rel, include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/", $rel)))
+    };
+}
+
+/// See `boot_js!`. A file missing from the override folder falls back to the embedded copy.
+pub fn boot_js_src(rel: &str, embedded: &'static str) -> std::borrow::Cow<'static, str> {
+    match std::env::var_os("SARKO_BOOT_JS_DIR") {
+        Some(dir) => std::fs::read_to_string(std::path::Path::new(&dir).join(rel)).map_or(std::borrow::Cow::Borrowed(embedded), std::borrow::Cow::Owned),
+        None => std::borrow::Cow::Borrowed(embedded),
+    }
+}
+
 #[path = "../../../src/arena.rs"]
 #[allow(dead_code)]
 pub mod arena;

@@ -328,9 +328,77 @@ fn new_app(files: blitz_arena::engine::Files, statics_fp: usize, chrome: Arena, 
     }
 }
 
+/// A GUI process has no visible stderr: a panic on any thread (main, render thread) is written
+/// to <data dir>/crash.log with a backtrace, and the window user is told where it is.
+fn install_crash_report(dir: &std::path::Path) {
+    let log = dir.join("crash.log");
+    let gui = !std::env::args().any(|a| a.starts_with("--selftest"));
+    let shown = std::sync::atomic::AtomicBool::new(false);
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        blitz_arena::arena::outside(|| {
+            let bt = std::backtrace::Backtrace::force_capture();
+            let thread = std::thread::current().name().unwrap_or("?").to_string();
+            let when = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            let text = format!("sarko {} crashed (unix time {when}, thread {thread}):\n{info}\n{bt}\n\n", env!("CARGO_PKG_VERSION"));
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log) {
+                use std::io::Write;
+                let _ = f.write_all(text.as_bytes());
+            }
+            #[cfg(windows)]
+            if gui && !shown.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                let msg: Vec<u16> = format!("sarko crashed:\n{info}\n\nDetails were saved to:\n{}", log.display()).encode_utf16().chain([0]).collect();
+                let title: Vec<u16> = "sarko".encode_utf16().chain([0]).collect();
+                // SAFETY: both strings are NUL-terminated UTF-16 and outlive the call.
+                unsafe { windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(std::ptr::null_mut(), msg.as_ptr(), title.as_ptr(), windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONERROR) };
+            }
+        });
+        prev(info);
+    }));
+    #[cfg(windows)]
+    {
+        // Hard faults (access violations, C++ aborts in SpiderMonkey or a driver) skip the panic
+        // hook: the unhandled-exception filter records their code and address.
+        let _ = CRASH_LOG.set((log_path_wide(&dir.join("crash.log")), gui));
+        // SAFETY: installs a process-wide filter; the callback only reads CRASH_LOG.
+        unsafe { windows_sys::Win32::System::Diagnostics::Debug::SetUnhandledExceptionFilter(Some(on_fatal)) };
+    }
+}
+
+#[cfg(windows)]
+static CRASH_LOG: std::sync::OnceLock<(Vec<u16>, bool)> = std::sync::OnceLock::new();
+
+#[cfg(windows)]
+fn log_path_wide(p: &std::path::Path) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+    p.as_os_str().encode_wide().chain([0]).collect()
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn on_fatal(ep: *const windows_sys::Win32::System::Diagnostics::Debug::EXCEPTION_POINTERS) -> i32 {
+    // SAFETY: the OS passes valid exception pointers to the filter.
+    let (code, addr) = unsafe { ep.as_ref().and_then(|e| e.ExceptionRecord.as_ref()).map_or((0, 0), |r| (r.ExceptionCode as u32, r.ExceptionAddress as usize)) };
+    if let Some((path, gui)) = CRASH_LOG.get() {
+        let path = String::from_utf16_lossy(&path[..path.len() - 1]);
+        let text = format!("sarko {} fatal exception {code:#010x} at {addr:#x} (see browser.map for the symbol)\n{}\n\n", env!("CARGO_PKG_VERSION"), std::backtrace::Backtrace::force_capture());
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+            use std::io::Write;
+            let _ = f.write_all(text.as_bytes());
+        }
+        if *gui {
+            let msg: Vec<u16> = format!("sarko crashed (exception {code:#010x} at {addr:#x}).\n\nDetails were saved to:\n{path}").encode_utf16().chain([0]).collect();
+            let title: Vec<u16> = "sarko".encode_utf16().chain([0]).collect();
+            // SAFETY: both strings are NUL-terminated UTF-16 and outlive the call.
+            unsafe { windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(std::ptr::null_mut(), msg.as_ptr(), title.as_ptr(), windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONERROR) };
+        }
+    }
+    0 // EXCEPTION_CONTINUE_SEARCH: let Windows end the process as before
+}
+
 fn main() {
     string_cache::set_dynamic_set_locator(atom_locator);
     let dir = data_dir();
+    install_crash_report(&dir);
     assert!(foldhash::set_global_seed(profile_seed(&dir)), "hash seed already set");
     let files = common::pack::map();
     let statics = prewarm(&files);

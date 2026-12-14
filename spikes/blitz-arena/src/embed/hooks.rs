@@ -138,7 +138,7 @@ pub fn context_created(p: *mut Root, ctx: *mut crate::js::Context) {
     };
     let ok = allowed(tab, &url);
     let ua = serde_json::to_string(&ua).unwrap_or_else(|_| "null".into());
-    let boot = format!("({})({:?}, {ok}, {ua});", include_str!("bootstrap.js").trim_end().trim_end_matches(';'), nonce);
+    let boot = format!("({})({:?}, {ok}, {ua});", boot_js!("embed/bootstrap.js").trim_end().trim_end_matches(';'), nonce);
     crate::js::eval(ctx, &boot, "sarko:embed");
     if let (true, Some(pre)) = (ok, cfg.preload.as_deref()) {
         // CommonJS-style wrapper, as Electron runs preloads: `require('electron')` works.
