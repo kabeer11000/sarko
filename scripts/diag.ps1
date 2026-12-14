@@ -57,7 +57,6 @@ if (Test-Path $exe) {
   Run 'default (GPU)' @{}
   Run 'CPU renderer (SARKO_RENDER=cpu)' @{ SARKO_RENDER = 'cpu' }
   Run 'GPU via DX12 only' @{ WGPU_BACKEND = 'dx12' }
-  Run 'QuickJS instead of SpiderMonkey' @{ SARKO_JS = 'quickjs' }
 } else { "browser.exe not found next to this script" | Add-Content $out }
 
 Section 'Windows crash records for browser.exe (last 2 hours)'

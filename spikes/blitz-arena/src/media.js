@@ -272,7 +272,7 @@
     }
     appendBuffer(data) {
       const u8 = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-      // Latin-1 string: QuickJS keeps it 8-bit; the native side maps chars back to bytes.
+      // Latin-1 string: engines keep it 8-bit; the native side maps chars back to bytes.
       let str = '';
       for (let i = 0; i < u8.length; i += 8192) str += String.fromCharCode.apply(null, u8.subarray(i, i + 8192));
       this._op(() => {

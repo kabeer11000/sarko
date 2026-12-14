@@ -1,65 +1,21 @@
-//! Engine-neutral JS interface. A page's JS engine runs inside the tab's arena; only plain
-//! Rust types cross this boundary. DOM APIs are built in JS (prelude.js, platform.js) on top
-//! of one native dispatcher, `__n(op, ...args)`, which every backend exposes and routes to the
-//! host registered with `set_host`.
-//!
-//! Backends implement `JsBackend`: QuickJS (`js_quickjs.rs`, the default and the only one in
-//! the root crate) and SpiderMonkey (spikes/blitz-arena/src/js_sm, cargo feature
-//! `spidermonkey`). One backend per process, chosen before the first context (`set_backend`);
-//! a snapshot can only be revived by the backend that wrote it.
+//! The page side of JS: a page's engine (SpiderMonkey, js_sm/) runs inside the tab's arena;
+//! only plain Rust types cross this boundary. DOM APIs are built in JS (prelude.js,
+//! platform.js) on top of one native dispatcher, `__n(op, ...args)`, routed to the host
+//! registered with `set_host`, plus the generated bindings (`set_bindings`).
 //!
 //! Each context carries an opaque host pointer (e.g. the page that owns it), handed back to
-//! the dispatcher.
+//! the dispatcher. All calls run on the page thread inside the context's arena
+//! (`Arena::enter`).
 
+use crate::js_sm::SpiderMonkey as Engine;
 use std::ffi::{c_void, CStr};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-#[path = "js_quickjs.rs"]
-mod quickjs;
-
-/// An engine context (opaque; owned by the backend, allocated in the tab's arena).
+/// An engine context (opaque; owned by the engine, allocated in the tab's arena).
 #[repr(C)]
 pub struct Context {
     _private: [u8; 0],
-}
-
-/// A JS engine behind the native-op interface. All methods run on the page thread inside
-/// the context's arena (`Arena::enter`).
-pub trait JsBackend: Sync {
-    /// Engine name for reports (bench, probes).
-    fn name(&self) -> &'static str;
-    /// Create a context inside `slot`'s arena; null on failure. Contexts of one slot share a
-    /// heap (workers get their own global).
-    fn new_context(&self, slot: usize, host: *mut c_void) -> *mut Context;
-    /// Run a classic script. False if it threw (reported through the log sink).
-    fn eval(&self, ctx: *mut Context, src: &str, file: &str) -> bool;
-    /// Call global function `name(a, s)`; its numeric (or boolean) result, else 0.
-    fn call(&self, ctx: *mut Context, name: &str, a: f64, s: Option<&str>) -> f64;
-    /// Call global function `name(a, buffer)` with a fresh ArrayBuffer copy of `bytes`.
-    fn call_bytes(&self, ctx: *mut Context, name: &str, a: f64, bytes: &[u8]) -> f64;
-    /// Load, link and evaluate the prefetched module graph of `name`. False if it threw.
-    fn load_module(&self, ctx: *mut Context, base: &str, name: &str) -> bool;
-    /// Settle a parked import() whose module graph has been prefetched (or has failed).
-    fn finish_import(&self, ctx: *mut Context, id: i32, base: &str, spec: &str);
-    /// The arena was mapped back in, possibly in another process.
-    fn revived(&self, ctx: *mut Context);
-    /// The arena is about to be written to disk: quiesce background work.
-    fn freeze(&self, ctx: *mut Context);
-    /// Bytes of JS heap in use.
-    fn heap_size(&self, ctx: *mut Context) -> usize;
-    /// A new realm (own global) on `parent`'s heap, for an iframe of the same tab: objects can
-    /// be shared between the two (same-origin access) and the heap is one GC heap.
-    fn new_realm(&self, parent: *mut Context, host: *mut c_void) -> *mut Context;
-    /// Detach a realm from its host (the frame's document is gone) and release it. Functions
-    /// of the realm may still be referenced; their native calls throw from then on.
-    fn free_realm(&self, ctx: *mut Context);
-    /// Define global object `name` holding one native function per registered binding
-    /// (`set_bindings`), each calling `bind_call` with its table index. False on failure or
-    /// if the engine has no bindings (QuickJS: SpiderMonkey only, owner decision 2026-12-14).
-    fn define_bindings(&self, _ctx: *mut Context, _name: &CStr) -> bool {
-        false
-    }
 }
 
 pub enum Arg {
@@ -135,20 +91,9 @@ pub struct Binding {
 }
 pub type BindFn = fn(*mut c_void, &[Arg]) -> Ret;
 
-/// Process-wide, like the host: the engines' binding functions hold only a table index, so a
+/// Process-wide, like the host: the engine's binding functions hold only a table index, so a
 /// revived heap calls through this table in whatever process maps it.
 static BINDINGS: OnceLock<&'static [Binding]> = OnceLock::new();
-static BACKEND: OnceLock<&'static dyn JsBackend> = OnceLock::new();
-
-/// Choose the process's JS engine. Call before the first context; later calls are ignored
-/// (returns false). Without a call, QuickJS is used.
-pub fn set_backend(b: &'static dyn JsBackend) -> bool {
-    BACKEND.set(b).is_ok()
-}
-
-fn backend() -> &'static dyn JsBackend {
-    *BACKEND.get_or_init(|| &quickjs::QuickJs)
-}
 
 /// Register the process-wide module host (optional: without one, modules fail to load).
 pub fn set_module_host(m: ModuleHost) {
@@ -160,7 +105,7 @@ pub fn set_host(native: NativeFn, log: LogFn) {
     let _ = HOST.set((native, log));
 }
 
-// ---- Host side, shared by every backend.
+// ---- Host side: called by the engine.
 
 /// Run the host's native op `op` (panics become a thrown error: a panic must not unwind
 /// through engine frames).
@@ -201,9 +146,10 @@ fn guarded(host: *mut c_void, f: impl FnOnce() -> Ret, what: impl FnOnce() -> St
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| Ret::Throw(what()))
 }
 
-/// See `JsBackend::define_bindings`.
+/// Define global object `name` holding one native function per registered binding
+/// (`set_bindings`), each calling `bind_call` with its table index. False on failure.
 pub fn define_bindings(ctx: *mut Context, name: &CStr) -> bool {
-    backend().define_bindings(ctx, name)
+    Engine.define_bindings(ctx, name)
 }
 
 /// Report console output or an error (level 2) to the host.
@@ -231,8 +177,7 @@ pub fn module_dynamic(host: *mut c_void, base: &str, spec: &str) -> i32 {
 static TIME_LIMIT_MS: AtomicU64 = AtomicU64::new(0);
 
 /// Run `f` with every engine entry inside it limited to `ms` of script time (0 = the engine's
-/// default: QuickJS 5 s, SpiderMonkey 10 s). A script over the limit is terminated
-/// (uncatchable) and reported as an error.
+/// default, 10 s). A script over the limit is terminated (uncatchable) and reported as an error.
 pub fn with_time_limit<R>(ms: u64, f: impl FnOnce() -> R) -> R {
     struct Restore(u64);
     impl Drop for Restore {
@@ -252,63 +197,68 @@ pub fn time_limit_ms(default_ms: u64) -> u64 {
     }
 }
 
-// ---- Page side: forwards to the selected backend.
+// ---- Page side: forwards to the engine.
 
-/// Name of the process's JS engine.
+/// Engine name for reports (bench, probes).
 pub fn engine_name() -> &'static str {
-    backend().name()
+    Engine.name()
 }
 
-/// Create a context inside `slot`'s arena. Must run inside `Arena::enter`.
+/// Create a context inside `slot`'s arena; null on failure. Contexts of one slot share a heap
+/// (workers get their own global). Must run inside `Arena::enter`.
 pub fn new_context(slot: usize, host: *mut c_void) -> *mut Context {
-    backend().new_context(slot, host)
+    Engine.new_context(slot, host)
 }
 
+/// Run a classic script. False if it threw (reported through the log sink).
 pub fn eval(ctx: *mut Context, src: &str, file: &str) -> bool {
-    backend().eval(ctx, src, file)
+    Engine.eval(ctx, src, file)
 }
 
-/// Call a global JS function with (number, optional string).
+/// Call global function `name(a, s)`; its numeric (or boolean) result, else 0.
 pub fn call(ctx: *mut Context, name: &str, a: f64, s: Option<&str>) -> f64 {
-    backend().call(ctx, name, a, s)
+    Engine.call(ctx, name, a, s)
 }
 
 /// Load, link and evaluate the (prefetched) module `name`. False if it threw (reported).
 pub fn load_module(ctx: *mut Context, base: &str, name: &str) -> bool {
-    backend().load_module(ctx, base, name)
+    Engine.load_module(ctx, base, name)
 }
 
 /// Settle a parked import() whose module graph has been prefetched (or has failed).
 pub fn finish_import(ctx: *mut Context, id: i32, base: &str, spec: &str) {
-    backend().finish_import(ctx, id, base, spec)
+    Engine.finish_import(ctx, id, base, spec)
 }
 
-/// Call a global JS function with (number, ArrayBuffer copy of `bytes`).
 /// Call a global JS function with (number, ArrayBuffer copy of `bytes`): binary data
 /// (fetch body chunks) without a string round trip.
 pub fn call_bytes(ctx: *mut Context, name: &str, a: f64, bytes: &[u8]) -> f64 {
-    backend().call_bytes(ctx, name, a, bytes)
+    Engine.call_bytes(ctx, name, a, bytes)
 }
 
+/// The arena was mapped back in, possibly in another process.
 pub fn revived(ctx: *mut Context) {
-    backend().revived(ctx)
+    Engine.revived(ctx)
 }
 
-/// Quiesce before the context's arena is hibernated.
+/// The arena is about to be written to disk: quiesce background work.
 pub fn freeze(ctx: *mut Context) {
-    backend().freeze(ctx)
+    Engine.freeze(ctx)
 }
 
-/// See `JsBackend::new_realm`.
+/// A new realm (own global) on `parent`'s heap, for an iframe of the same tab: objects can be
+/// shared between the two (same-origin access) and the heap is one GC heap.
 pub fn new_realm(parent: *mut Context, host: *mut c_void) -> *mut Context {
-    backend().new_realm(parent, host)
+    Engine.new_realm(parent, host)
 }
 
-/// See `JsBackend::free_realm`.
+/// Detach a realm from its host (the frame's document is gone) and release it. Functions of
+/// the realm may still be referenced; their native calls do nothing from then on.
 pub fn free_realm(ctx: *mut Context) {
-    backend().free_realm(ctx)
+    Engine.free_realm(ctx)
 }
 
+/// Bytes of JS heap in use.
 pub fn heap_size(ctx: *mut Context) -> usize {
-    backend().heap_size(ctx)
+    Engine.heap_size(ctx)
 }

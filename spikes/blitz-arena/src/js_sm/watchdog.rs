@@ -1,4 +1,4 @@
-//! Script time limit for SpiderMonkey (QuickJS's shim has the same policy): the outermost
+//! Script time limit for SpiderMonkey: the outermost
 //! engine entry arms a deadline (`js::time_limit_ms`, default 10 s here); a timer thread asks
 //! the context to run its interrupt callback once the deadline passes, and the callback ends
 //! the script (uncatchable) and reports it. The callback lives in the exe image, so the
