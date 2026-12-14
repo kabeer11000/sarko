@@ -57,12 +57,22 @@ pub fn world_audit_hits() -> usize {
 static CURRENT: AtomicUsize = AtomicUsize::new(NONE);
 
 unsafe extern "C" {
-    #[link_name = "?SetHelperThreadTaskCallback@JS@@YAXP6AXPEAVHelperThreadTask@1@@Z_K2@Z"]
+    #[cfg_attr(windows, link_name = "?SetHelperThreadTaskCallback@JS@@YAXP6AXPEAVHelperThreadTask@1@@Z_K2@Z")]
+    #[cfg_attr(not(windows), link_name = "_ZN2JS27SetHelperThreadTaskCallbackEPFvPNS_16HelperThreadTaskEEmm")]
     fn set_helper_thread_task_callback(cb: unsafe extern "C" fn(*mut c_void), threads: usize, stack: usize);
-    #[link_name = "?RunHelperThreadTask@JS@@YAXPEAVHelperThreadTask@1@@Z"]
+    #[cfg_attr(windows, link_name = "?RunHelperThreadTask@JS@@YAXPEAVHelperThreadTask@1@@Z")]
+    #[cfg_attr(not(windows), link_name = "_ZN2JS19RunHelperThreadTaskEPNS_16HelperThreadTaskE")]
     fn run_helper_thread_task(task: *mut c_void);
 }
-const ANCHOR: &str = "?SetHelperThreadTaskCallback@JS@@YAXP6AXPEAVHelperThreadTask@1@@Z_K2@Z";
+
+/// A SpiderMonkey symbol and its address here: the linker map must agree (statics::layout).
+/// mold writes demangled C++ names into its map, so Linux anchors on a C symbol.
+fn anchor() -> (&'static str, usize) {
+    #[cfg(windows)]
+    return ("?SetHelperThreadTaskCallback@JS@@YAXP6AXPEAVHelperThreadTask@1@@Z_K2@Z", set_helper_thread_task_callback as *const () as usize);
+    #[cfg(not(windows))]
+    return ("gMozCrashReason", &raw const gMozCrashReason as usize);
+}
 
 /// The slot's SpiderMonkey state, if it has any. The slot must be mapped.
 pub fn tab(slot: usize) -> Option<&'static mut SmTab> {
@@ -71,6 +81,14 @@ pub fn tab(slot: usize) -> Option<&'static mut SmTab> {
     (w != 0).then(|| unsafe { &mut *(w as *mut SmTab) })
 }
 
+#[cfg(not(windows))]
+fn mapped(slot: usize) -> bool {
+    let mut v = 0u8;
+    // Safety: mincore only reads the address-space layout (ENOMEM: the page is unmapped).
+    unsafe { libc::mincore((arena::BASE + slot * arena::SLOT_SIZE) as _, 1, &mut v) == 0 }
+}
+
+#[cfg(windows)]
 fn mapped(slot: usize) -> bool {
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -91,9 +109,8 @@ fn process() -> &'static Process {
     PROCESS.get_or_init(|| {
         arena::outside(|| {
             let hooked = hooks::install();
-            assert!(hooked.iter().any(|h| h == "malloc") && hooked.iter().any(|h| h == "VirtualAlloc"), "SpiderMonkey hooks: {hooked:?}");
-            let anchor = set_helper_thread_task_callback as *const () as usize;
-            let layout = statics::layout((ANCHOR, anchor)).unwrap_or_else(|e| panic!("SpiderMonkey statics: {e}"));
+            assert!(hooked.iter().any(|h| h == "malloc") && hooked.iter().any(|h| h == "VirtualAlloc" || h == "mmap"), "SpiderMonkey hooks: {hooked:?}");
+            let layout = statics::layout(anchor()).unwrap_or_else(|e| panic!("SpiderMonkey statics: {e}"));
             let mut pristine = vec![0u8; layout.size()].into_boxed_slice();
             layout.save(&mut pristine);
             start_worker();
@@ -105,6 +122,17 @@ fn process() -> &'static Process {
 
 /// Committed bytes of the slot's JIT code pool (diagnostics: a revived tab that runs its old
 /// Ion code commits no new pages).
+#[cfg(not(windows))]
+pub fn jit_code_bytes(slot: usize) -> usize {
+    let Some(t) = tab(slot).filter(|t| t.pool != 0) else { return 0 };
+    let (lo, hi) = (t.pool, t.pool + hooks::EXEC_SIZE);
+    let maps = arena::outside(|| arena::proc_maps(lo, hi));
+    maps.iter().filter(|m| &m.2[..3] != b"---").map(|m| m.1.min(hi) - m.0.max(lo)).sum()
+}
+
+/// Committed bytes of the slot's JIT code pool (diagnostics: a revived tab that runs its old
+/// Ion code commits no new pages).
+#[cfg(windows)]
 pub fn jit_code_bytes(slot: usize) -> usize {
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -286,8 +314,42 @@ unsafe extern "C" {
     static gMozCrashReason: *const std::ffi::c_char;
 }
 
+fn crash_reason() -> String {
+    // Safety: the reason is a static string or null.
+    let reason = unsafe { gMozCrashReason };
+    if reason.is_null() { "-".into() } else { unsafe { std::ffi::CStr::from_ptr(reason) }.to_string_lossy().into_owned() }
+}
+
+/// Print the signal, fault address, MOZ_CRASH reason and a stack on a fatal signal (MOZ_CRASH
+/// writes to a null address). SpiderMonkey's own handlers (wasm, JIT faults), installed later,
+/// chain to this one for faults that are not theirs.
+#[cfg(not(windows))]
+fn install_crash_reporter() {
+    unsafe extern "C" fn on_signal(sig: libc::c_int, info: *mut libc::siginfo_t, _ctx: *mut c_void) {
+        arena::outside(|| {
+            // Safety: the kernel passes a valid siginfo.
+            let addr = unsafe { (*info).si_addr() } as usize;
+            eprintln!("CRASH signal {sig} at {addr:#x}, MOZ_CRASH reason: {}, live world slot {}", crash_reason(), CURRENT.load(SeqCst) as isize);
+            eprintln!("{}", std::backtrace::Backtrace::force_capture());
+        });
+        // Safety: back to the default action; returning re-runs the fault, which then ends the
+        // process with the original signal.
+        unsafe { libc::signal(sig, libc::SIG_DFL) };
+    }
+    for sig in [libc::SIGSEGV, libc::SIGBUS, libc::SIGILL, libc::SIGTRAP, libc::SIGFPE, libc::SIGABRT] {
+        // Safety: installs a process-wide handler that only reads and prints.
+        unsafe {
+            let mut sa: libc::sigaction = std::mem::zeroed();
+            sa.sa_sigaction = on_signal as *const () as usize;
+            sa.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
+            libc::sigaction(sig, &sa, std::ptr::null_mut());
+        }
+    }
+}
+
 /// Print the trap code, address, MOZ_CRASH reason and a stack on an unhandled exception
 /// (a SpiderMonkey release assert is a breakpoint trap with no other output).
+#[cfg(windows)]
 fn install_crash_reporter() {
     #[repr(C)]
     struct Record {
@@ -312,9 +374,7 @@ fn install_crash_reporter() {
         arena::outside(|| {
             // Safety: the OS passes valid exception pointers; the reason is a static string or null.
             let r = unsafe { &*(*p).rec };
-            let reason = unsafe { gMozCrashReason };
-            let reason = if reason.is_null() { "-".into() } else { unsafe { std::ffi::CStr::from_ptr(reason) }.to_string_lossy() };
-            eprintln!("CRASH code {:#x} at {:#x}, info {:#x} {:#x}, MOZ_CRASH reason: {reason}, live world slot {}", r.code, r.addr, r.info[0], r.info[1], CURRENT.load(SeqCst) as isize);
+            eprintln!("CRASH code {:#x} at {:#x}, info {:#x} {:#x}, MOZ_CRASH reason: {}, live world slot {}", r.code, r.addr, r.info[0], r.info[1], crash_reason(), CURRENT.load(SeqCst) as isize);
             // Raw return addresses: release builds have no PDB, so symbol names in the backtrace
             // are nearest exports; resolve these against the exe's linker map instead.
             let mut frames = [0usize; 64];

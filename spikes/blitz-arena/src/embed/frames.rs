@@ -15,9 +15,16 @@
 // and partial writes if hosts composite large, mostly static views.
 
 use std::fs::File;
-use std::os::windows::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
+
+/// Positioned write (the file offset is not used).
+fn write_at(f: &File, buf: &[u8], at: u64) -> std::io::Result<usize> {
+    #[cfg(windows)]
+    return std::os::windows::fs::FileExt::seek_write(f, buf, at);
+    #[cfg(unix)]
+    return std::os::unix::fs::FileExt::write_at(f, buf, at);
+}
 
 const SLOTS: u64 = 2;
 const HEADER: u64 = 64;
@@ -74,7 +81,7 @@ impl Frames {
                 head.extend(v.to_le_bytes());
             }
             self.file.set_len(self.offset(SLOTS)).ok()?;
-            self.file.seek_write(&head, 0).ok()?;
+            write_at(&self.file, &head, 0).ok()?;
         }
         // Rows that changed since the previous frame.
         let rows: Vec<u64> = px.chunks_exact(w as usize).map(|r| r.iter().fold(0xcbf29ce484222325u64, |h, &p| (h ^ p as u64).wrapping_mul(0x100000001b3))).collect();
@@ -93,13 +100,13 @@ impl Frames {
         let offset = self.offset(slot);
         // SAFETY: u32 pixels viewed as their bytes (no padding, alignment 1 for u8).
         let bytes = unsafe { std::slice::from_raw_parts(px.as_ptr() as *const u8, px.len() * 4) };
-        self.file.seek_write(bytes, offset).ok()?;
+        write_at(&self.file, bytes, offset).ok()?;
         let mut sh = Vec::with_capacity(32);
         sh.extend(self.seq.to_le_bytes());
         for v in [w, h, damage[0], damage[1], damage[2], damage[3]] {
             sh.extend(v.to_le_bytes());
         }
-        self.file.seek_write(&sh, HEADER + slot * SLOT_HEADER).ok()?;
+        write_at(&self.file, &sh, HEADER + slot * SLOT_HEADER).ok()?;
         Some(Sent { seq: self.seq, slot: slot as u32, offset, damage, copy_ms: t0.elapsed().as_secs_f64() * 1000.0 })
     }
 }

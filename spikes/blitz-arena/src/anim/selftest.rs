@@ -243,16 +243,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
     c.1 == 0
 }
 
-fn cpu_ms() -> f64 {
-    use windows_sys::Win32::Foundation::FILETIME;
-    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
-    let z = || FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
-    let (mut a, mut b, mut k, mut u) = (z(), z(), z(), z());
-    // SAFETY: plain out-parameters for the current process.
-    unsafe { GetProcessTimes(GetCurrentProcess(), &mut a, &mut b, &mut k, &mut u) };
-    let t = |f: FILETIME| ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) as f64 / 1e4;
-    t(k) + t(u)
-}
+use crate::common::process_cpu_ms as cpu_ms;
 
 fn median(mut v: Vec<f64>) -> f64 {
     v.sort_by(f64::total_cmp);

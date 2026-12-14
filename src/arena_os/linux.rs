@@ -80,7 +80,7 @@ pub(super) unsafe fn protect(addr: usize, len: usize, state: u32) -> bool {
 }
 
 /// Mappings overlapping [lo, hi) from /proc/self/maps: (start, end, perms, inode != 0, path).
-fn maps(lo: usize, hi: usize) -> Vec<(usize, usize, [u8; 4], bool, String)> {
+pub fn maps(lo: usize, hi: usize) -> Vec<(usize, usize, [u8; 4], bool, String)> {
     let text = std::fs::read_to_string("/proc/self/maps").unwrap_or_default();
     let mut out = Vec::new();
     for line in text.lines() {
@@ -241,14 +241,33 @@ pub(super) unsafe fn map_snapshot(file: &File, base: usize, _len: usize, runs: &
         }
     }
     // Views and gaps alike: protection is all a page needs (gap pages are zero-fill).
-    // ponytail: PROT_EXEC on a file view fails on noexec mounts; copy executable runs into
-    // anonymous memory when snapshots can live on one (tasks/platform-ports.md 1.1).
     for &(off, plen, state) in pages {
-        if !unsafe { mprotect(base + off, plen, prot(state)) } {
-            return fail("cannot restore page state", base + off);
+        let (at, p) = (base + off, prot(state));
+        // A snapshot on a noexec mount (often /tmp): the kernel refuses PROT_EXEC on its file
+        // views, so executable runs (JIT code) become anonymous copies.
+        if !unsafe { mprotect(at, plen, p) } && !(p & libc::PROT_EXEC != 0 && unsafe { to_anonymous(at, plen) && mprotect(at, plen, p) }) {
+            return fail("cannot restore page state", at);
         }
     }
     Ok(View)
+}
+
+/// Replace the (readable) mapping at [at, at + len) with an anonymous copy of its bytes.
+unsafe fn to_anonymous(at: usize, len: usize) -> bool {
+    let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS;
+    // Safety: `tmp` is fresh; mremap moves its pages over our own slot's range.
+    unsafe {
+        let tmp = mmap(0, len, libc::PROT_READ | libc::PROT_WRITE, flags, -1, 0);
+        if tmp == usize::MAX {
+            return false;
+        }
+        std::ptr::copy_nonoverlapping(at as *const u8, tmp as *mut u8, len);
+        let moved = libc::syscall(libc::SYS_mremap, tmp, len, len, libc::MREMAP_MAYMOVE | libc::MREMAP_FIXED, at) as usize == at;
+        if !moved {
+            munmap(tmp, len);
+        }
+        moved
+    }
 }
 
 // ---------------------------------------------------------------------------------------

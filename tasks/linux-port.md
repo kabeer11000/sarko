@@ -101,43 +101,102 @@ message loop in embed/win.rs), `bench` (Toolhelp, cycle time, volume info). Wind
 unconditional dependency, but it would fail to link: `browser` cannot link on Linux until those
 calls are cfg'd (headless selftest path never reaches them).
 
-## Next blockers (SpiderMonkey first: owner decision 2026-12-14, QuickJS is being dropped)
-1. **Link `browser` on Linux**: cfg the Win32 window/chrome/clipboard calls (embed::win
-   dpi_aware/dpi_scale, chrome::win placement/theme/title_bar, input clipboard owner) behind
-   `cfg(windows)` with no-op fallbacks; move `windows-sys` to a Windows-only table.
-2. **SpiderMonkey on Linux** (platform-ports.md 1.7 has the design; summary and state):
-   - Prebuilt: `libmozjs-x86_64-unknown-linux-gnu.tar.gz` exists for mozjs-sys v153.9.0-0
-     (HTTP 200, 19 MB; also aarch64). mozjs_sys build.rs fetches it by target name, so no
-     source build. `cargo check` with the spidermonkey feature passes on Linux; js_sm itself
-     type-checks only because its kernel32 externs are declarations: hooks.rs, statics.rs and
-     world.rs are Win32 code and will fail to link. They are the Phase 1 work below.
-   - Statics (js_sm/statics.rs, 194 lines): today parses the MSVC `/MAP` (owner object per
-     symbol) + PE headers + `gs:[0x58]` TLS. ELF equivalent: per-bin `-Wl,-Map=<exe>.map` from
-     build.rs (`cargo:rustc-link-arg-bin=browser=-Wl,-Map=...`), parse the GNU-ld/mold map
-     (format differs between bfd and mold: pin one, mold is what the VM links with), keep
-     `.data`/`.bss`/`.tdata`/`.tbss` input sections owned by `libmozjs_sys-*`/`jsglue*`;
-     section addresses are link-time constants (non-PIE). TLS block of the current thread from
-     `dl_iterate_phdr` (`dlpi_tls_data`) of the main program. Cheaper alternative worth trying
-     first: a linker script / `--sort-section` is not needed if the map lists input sections
-     with addresses (mold `-Map` does).
-   - Hooks (hooks.rs, 377 lines): IAT patching of VirtualAlloc/VirtualFree/malloc -> ELF
-     `-Wl,--wrap=malloc,calloc,realloc,free,posix_memalign,aligned_alloc,memalign,
-     malloc_usable_size,mmap,munmap,mprotect,madvise,exit` (check mold supports `--wrap`: it
-     does per its docs, verify). The arena's own page calls already use raw syscalls
-     (src/arena_os/linux.rs), so they bypass the wrap. libstdc++ `operator new` escapes the
-     wrap: audit an SM tab first; fix with `-static-libstdc++` or own operator new.
-   - `main` must end in `std::process::exit` so C++ static destructors never run on an adopted
-     world (`--wrap=exit` -> `_exit`).
-   - Crash reporter (world.rs SetUnhandledExceptionFilter) -> sigaction chaining to SM's own
-     handlers; `mapped()`/`jit_code_bytes()` -> arena `os::query_pages`.
-   - Gates: `--jstest` all PASS, `--jsrevive` (inIon 1 in the child), audit of an SM tab with
-     no "dll" hits under full ASLR (libraries move per exec, so any libc/ld.so pointer in the
-     saved world fails here first).
-3. noexec mounts: PROT_EXEC on a file view fails there; copy executable runs into anonymous
-   memory at revive (`ponytail:` in linux.rs). Matters for revived Ion code.
-4. Phase 2 (ipc on Linux), then sarko-host and bench.
+## Phase 1: browser + SpiderMonkey on Linux (2026-12-15)
+
+`browser` builds, links (mold, non-PIE) and runs headless on Linux with SpiderMonkey (prebuilt
+`libmozjs-x86_64-unknown-linux-gnu`, mozjs_sys 153.9.0-0). QuickJS is not part of the Linux
+work (owner decision 2026-12-14).
+
+### Gates (VM: Ubuntu 24.04, kernel 7.0, `randomize_va_space=2`, `--profile fast`)
+| gate | result |
+|---|---|
+| `cargo test -p sarko` | 40 passed, 0 failed (8 ignored, as in Phase 0); after merging master (root crate = arena + net): 25 passed, 0 failed, 7 ignored |
+| `browser --selftest --jstest` | 43 PASS, 1 FAIL: "AVIF image via the native decoder" (no AVIF decoder off Windows, imagecodec.rs; see Open). js errors 0. Hibernate 20 MB in 6.7 ms, revive 1.5 ms |
+| `browser --selftest --jsrevive` (cross-process) | PASS 5/5 under full ASLR; the child runs the parent's Ion code (`hot()` 999912, inIon 1, JIT code 384 KB before = after), Intl output identical, react.dev revived with js errors 0 |
+| same with `SARKO_SM_AUDIT=1` | world audit: 0 pointers at hibernation (3/3, after the exclusions below) |
+| same with `SARKO_DATA` on a `noexec` tmpfs | PASS 3/3, audit 0; 13 executable runs moved to anonymous memory (strace: 13 mremap) |
+| `cargo test -p sarko v3_protections_and_exec_in_child`, `TMPDIR` on noexec | ok |
+| `browser --selftest` (session restore, network) | example.com and Wikipedia pixel-identical in the child process; HN differs (by design, as on Windows) |
+| Windows exe (xwin, release) run locally, after the merge | `--jstest` 44/44 PASS, `--jsrevive` PASS (audit 0), `--selftest` example.com + Wikipedia identical, HN differs (as before) |
+| `--wpt` subsets | dom/ 229/248, url/ 1846/1972, encoding/ 3604/3729, html/ 437/443, streams/ 1159/1164, fetch/ 777/859; encoding, streams and fetch equal the Windows numbers in master-plan.md / streams.md |
+
+### What changed
+- **js_sm split per OS** (the platform-ports.md 1.7 boundary, without a trait):
+  - `hooks.rs`: shared heap hooks (`h_malloc`...), `Pages`, `carve`, `release`, JIT `pool`.
+    `hooks/windows.rs`: IAT patching, VirtualAlloc/VirtualFree, the CRT entry points.
+    `hooks/linux.rs`: `-Wl,--wrap=` targets (`malloc calloc realloc free malloc_usable_size
+    memalign aligned_alloc posix_memalign strdup strndup mmap munmap exit`; list in
+    spikes/blitz-arena/build.rs, Linux only), operator new/delete
+    (`_Znwm` and co. defined in our link win over libstdc++'s, so mozjs's C++ allocations take
+    the hooks), `exit` -> `_exit`. mold supports `--wrap` (the link resolves `__real_*`).
+  - Linux page semantics (gc/Memory.cpp and jit/ProcessExecutableMemory.cpp POSIX paths): an
+    anonymous non-fixed mmap by a thread inside an arena is carved from the slot (hint ignored,
+    as on Windows) and mprotected to the asked protection; the 2044 MiB PROT_NONE reservation is
+    the JIT pool (`REVIVE_POOL` on revive); `MAP_FIXED` commits/decommits inside the pool pass
+    through; `munmap` in a slot decommits (fresh PROT_NONE anonymous pages: frees view pages and
+    reads as zero on reuse) and keeps the range carved; `madvise(DONTNEED)` passes through (the
+    GC never relies on decommitted contents).
+  - `statics.rs`: shared `Layout` save/load/audit. `statics/windows.rs`: MSVC /MAP, PE headers,
+    TEB TLS, PE image key for the `<exe>.smlayout` cache (revive-fast). `statics/linux.rs`: mold `-Map` (build.rs writes `<profile>/deps/<bin>.map` for
+    browser, sarko_content, sarko-host, bench, corpus); keeps input sections of mozjs objects in
+    `.data`/`.bss`/`.tdata`/`.tbss` (mozjs is built `-fdata-sections`: one variable per
+    section); TLS offsets from PT_TLS, the thread's block from `dl_iterate_phdr`
+    (`dlpi_tls_data`). Anchor: `gMozCrashReason` (mold writes demangled C++ names). Cache key
+    for `<exe>.smlayout`: the exe file's mtime and size (no link timestamp in an ELF).
+  - `world.rs`: Itanium link names, `mapped()` = mincore, `jit_code_bytes()` from
+    /proc/self/maps, crash reporter = sigaction (SEGV/BUS/ILL/TRAP/FPE/ABRT; SpiderMonkey's wasm
+    handlers, installed later, chain to it) printing the MOZ_CRASH reason and a backtrace.
+- **Pinned page-thread stack** (`common::on_page_thread`, `common::PAGE_STACK` =
+  0x0E00_0000_0000, 32 MiB): `JS_SetNativeStackQuota` stores an absolute limit, computed from
+  the thread's stack base, in the JSContext (inside the arena; `nativeStackBase_` is set once in
+  JSContext::init). Windows relies on its non-randomised main-thread stack; Linux randomises the
+  main stack per exec, so a revived context would carry a limit from another process's stack
+  (every call "too much recursion", or no overflow guard at all). The browser now runs on a
+  pthread whose stack is mapped at the pinned address (glibc puts that thread's TLS block there
+  too); it also gives Linux the 32 MiB Windows gets from /STACK. Windows: main thread as before.
+- **main never returns** (browser): `process::exit` after the page thread, so libc never runs
+  mozjs's static destructors on a live world (returning from main calls exit inside libc, which
+  no wrap sees).
+- **noexec mounts** (arena_os/linux.rs `map_snapshot`): when mprotect(PROT_EXEC) on a file view
+  fails, the run is copied into anonymous memory (a filled temp mapping `mremap`ed over it).
+- **Window seams** (browser.rs `os_win`): DPI, placement, themed title bar and OS drops are
+  Win32; Linux gets minifb defaults (scale 1, light theme). Clipboard: in-process off Windows
+  (input.rs, `ponytail:`). Process CPU time: one `common::process_cpu_ms` (was two Win32 copies
+  in the anim/media selftests; Linux: CLOCK_PROCESS_CPUTIME_ID).
+- **file URLs** (net.rs): `file:///home/x` is `/home/x` off Windows (the leading `/` was
+  stripped: jstest's fetch, script and stylesheet loads failed).
+
+### Findings
+| # | Finding | Evidence | Status |
+|---|---|---|---|
+| L3 | libc/libstdc++ pointers in SpiderMonkey's statics | world audit (`SARKO_SM_AUDIT=1`; statics/linux.rs counts every mapping except the exe image and the pinned regions as private, shared libraries included): `DW.ref.__gxx_personality_v0` (libstdc++), `sPrevSEGVHandler`/`sPrevWasmTrapHandler` (libc `__restore_rt` in the saved sigaction), mozglue env interposers `real_setenv`/`real_secure_getenv` (dlsym'd libc) and `gEnvLock` | **Fixed**: process state, not engine state; excluded from the world (`PROCESS` in statics/linux.rs), the live process's values stay. Wasm signal handlers are now installed once per process (their install state is process-wide too); before, every world's JS_Init re-installed them with the previous world's handler as "previous", which would recurse on a real crash |
+| L4 | ICU caches of environment strings | audit, intermittent: `uprv_getPOSIXIDForDefaultLocale::posixID` holds a getenv/setlocale result (environment on the randomised initial stack); same shape: `gTimeZoneBufferPtr` | **Fixed** (excluded as process state) |
+| L5 | absolute stack limit in the JSContext | SpiderMonkey source (JSContext::init, JS_SetNativeStackQuota) | **Fixed**: pinned page-thread stack |
+| L6 | libstdc++ `operator new` escapes `--wrap` | mozjs objects reference `_Znwm`, `_Znam`, `_ZnwmRKSt9nothrow_t`, `_ZdlPv`, `_ZdaPv` | **Fixed**: defined in hooks/linux.rs |
+
+### Open
+1. **AVIF/HEIF/JXL decode off Windows** (imagecodec.rs returns None; jstest's AVIF check fails
+   on Linux). Options: `image`'s `avif-native` (dav1d, system libdav1d; hazard checklist: dav1d
+   has its own thread pool) or a pure-Rust AV1 decoder. Not started.
+2. **Other binaries**: `sarko_content` and the process-per-tab mode (ipc, Phase 2),
+   `sarko-host` (stdout takeover, Win32 message loop), `bench` (Toolhelp, volume info). Each
+   SpiderMonkey binary must start through `common::on_page_thread` and end in `process::exit`,
+   as browser.rs does. bench --quick numbers on Linux wait for this.
+3. **GUI on Linux**: the windowed path compiles and links (minifb; X11/Wayland via dlopen) but
+   was not run (headless VM). Clipboard and drops need a native layer.
+4. **Windows**: the per-world re-install exists there too (AddVectoredExceptionHandler per
+   JS_Init); harmless (handlers stack up), an `sEagerInstallState` exclusion would make it once
+   per process. Not changed.
+5. GNU ld maps: statics/linux.rs parses mold's map only (`ponytail:`); a Linux build linked
+   without mold fails at the first JS_Init with "no SpiderMonkey sections".
 
 ## Shared-file edits (lead review)
 Cargo.toml (libc target dep), spikes/blitz-arena/Cargo.toml (same), build.rs and
 spikes/blitz-arena/build.rs (`-no-pie` on Linux), src/fonts.rs, src/e2e.rs (Linux report-only
 heap check). Owned: src/arena*.rs, src/arena_os/*, .cargo/config.toml, rust-toolchain.toml.
+Phase 1: spikes/blitz-arena/build.rs (`--wrap` list and `-Map` per bin, Linux only), src/net.rs (file URL path, 2 lines), bin/browser.rs (`os_win` facade, `main` ->
+`on_page_thread` + exit), input.rs (clipboard cfg), common.rs (`process_cpu_ms`,
+`on_page_thread`, `PAGE_STACK`), anim/selftest.rs and media/selftest.rs (use
+`process_cpu_ms`), js_sm/* (per-OS split), src/arena.rs (`proc_maps` re-export). Merge of master: js_sm/engine.rs `prewarm()` lost its
+`cfg(feature = "spidermonkey")` (the feature is gone, so master never prewarmed), embed/frames.rs
+positioned write portable (`seek_write` was Windows-only).

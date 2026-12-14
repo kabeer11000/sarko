@@ -54,16 +54,7 @@ impl Checks {
 
 const STATE: &str = "[v.currentTime.toFixed(2), v.paused, v.readyState, v.duration.toFixed(2), v.videoWidth, window.__ev.join(',')].join(' ')";
 
-fn cpu_ms() -> f64 {
-    use windows_sys::Win32::Foundation::FILETIME;
-    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
-    let z = || FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
-    let (mut a, mut b, mut k, mut u) = (z(), z(), z(), z());
-    // SAFETY: plain out-parameters for the current process.
-    unsafe { GetProcessTimes(GetCurrentProcess(), &mut a, &mut b, &mut k, &mut u) };
-    let t = |f: FILETIME| ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) as f64 / 1e4;
-    t(k) + t(u)
-}
+use crate::common::process_cpu_ms as cpu_ms;
 
 /// Decoder counters of every live player: (frames, dropped, mean publish us, hardware).
 fn player_stats() -> Vec<(u64, u64, f64, bool)> {

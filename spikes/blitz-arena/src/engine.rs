@@ -1126,7 +1126,6 @@ pub fn prewarm(files: &Files) -> Arena {
         // seal it: shared entries become permanent and nothing may allocate there again.
         style::sarko_seal_statics(arena::BASE, arena::SLOT_SIZE);
     });
-    #[cfg(feature = "spidermonkey")]
     crate::js_sm::prewarm(); // JS engine process state: not on a tab's open or revive path
     statics
 }
