@@ -200,3 +200,27 @@ Chromium-compatible UA; make the environment standards-correct.
   the watch page's BotGuard script and a trace of property reads, e.g. a Proxy-wrapped
   window in a test page), Error.stack format (SpiderMonkey's `fn@url:line:col` differs from
   Chromium's `    at fn (url:line:col)`; standards do not define it), timing resolution.
+
+### YouTube trace, 2026-12-14 (watch?v=5C_HPTJg5ek, SpiderMonkey)
+What the "seeking breaks playback" report really was: googlevideo serves media only while UMP
+part 58 (STREAM_PROTECTION_STATUS) says 2 (pending, a grace window of about 26-30 s of play);
+then it answers 3 (ATTESTATION_REQUIRED, `0803100a`) with no media. A seek just reaches the end
+of the window sooner. Fixed along the way:
+- MSE playback now stalls (readyState 1, `waiting`) on missing media instead of running the
+  clock (media/player.rs `update_stall`, mft.rs deferred seek target).
+- fetch(Request) read the Request's public properties; YouTube's fetch-integrity probe (kevlar
+  `BJQ`: a data: Request with url/method redefined on the instance) then POSTed an empty body
+  to /youtubei/v1/player (400). Request now keeps internal slots (platform.js).
+- navigator.userAgent was `...sarko/0.1` while every request sent the Chromium UA; it is now
+  `net::user_agent()` in pages, frames and workers (conform.js, web/worker.rs).
+What runs fine (instrumented with SARKO_NET_OVERRIDE, see below): BotGuard loads, its VM
+program runs (kevlar state machine dC 3 -> 8 -> 2, but 8-10 s on SpiderMonkey vs under 1 s in
+Chrome), the snapshot is taken, WAA GenerateIT returns an integrity token, and the player mints
+content PoTokens (`ty` with the minter ready) on every `spsumpreject`. The server still rejects
+them: the BotGuard verdict on our environment is negative. Same result with a Firefox UA
+(SARKO_UA), so the UA alone is not the signal.
+Next: diff what the BotGuard program reads against Chrome/Firefox (Proxy-wrapped globals in the
+VM realm, canvas/WebGL readback values, timing), and measure why the VM takes 8-10 s.
+Tools: `SARKO_NET_LOG=1` (every request on stderr), `SARKO_NET_OVERRIDE="<url substring>=<file>"`
+(serve an instrumented copy of a site script; in Git Bash set `MSYS2_ENV_CONV_EXCL=SARKO_NET_OVERRIDE`
+and avoid a leading `/` in the pattern), `PROBE_SECS=<n>` (probe length), `SARKO_UA`.

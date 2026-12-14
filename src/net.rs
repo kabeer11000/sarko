@@ -227,7 +227,11 @@ pub fn set_user_agent(ua: &str) {
 
 pub fn user_agent() -> String {
     let s = SETTINGS.read().unwrap_or_else(|e| e.into_inner());
-    if s.user_agent.is_empty() { DEFAULT_USER_AGENT.to_string() } else { s.user_agent.clone() }
+    if !s.user_agent.is_empty() {
+        return s.user_agent.clone();
+    }
+    // SARKO_UA: process-wide default (embedders set one per profile/view instead).
+    std::env::var("SARKO_UA").ok().filter(|u| !u.is_empty()).unwrap_or_else(|| DEFAULT_USER_AGENT.to_string())
 }
 
 /// When Some, every fetch appends "status-or-ERR, ms, bytes, content-type, url[, error]" (tab-separated) (corpus tool).
@@ -290,6 +294,20 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
     let ok = |body: Vec<u8>, ct: &str| Ok(Response { url: url.to_string(), status: 200, content_type: ct.into(), body });
     if url == "about:blank" {
         return ok(Vec::new(), "text/html");
+    }
+    // Debugging site scripts: SARKO_NET_OVERRIDE="<url substring>=<file>[;...]" answers matching
+    // GETs from a local file (like a devtools local override), e.g. an instrumented player.js.
+    if let Some(spec) = std::env::var_os("SARKO_NET_OVERRIDE") {
+        for rule in spec.to_string_lossy().split(';') {
+            if let Some((pat, file)) = rule.split_once('=')
+                && !pat.is_empty()
+                && url.contains(pat)
+                && method.eq_ignore_ascii_case("GET")
+            {
+                let ct = if file.ends_with(".css") { "text/css" } else if file.ends_with(".js") { "text/javascript" } else { "text/html" };
+                return std::fs::read(file).map_err(|e| format!("{file}: {e}")).and_then(|b| ok(b, ct));
+            }
+        }
     }
     if url == "about:home" || url == "about:sarko" {
         return ok(HOME.as_bytes().to_vec(), "text/html");

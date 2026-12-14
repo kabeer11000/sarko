@@ -93,7 +93,8 @@ fn selftest_run(app: &mut App, child: bool) {
         let t0 = Instant::now();
         app.new_tab(&url);
         let mut buf = vec![0u32; app.w * app.h];
-        while t0.elapsed() < Duration::from_secs(25) {
+        let secs = std::env::var("PROBE_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(25);
+        while t0.elapsed() < Duration::from_secs(secs) {
             app.pump_network();
             app.tick_js();
             // Paint like the browser loop does (first-paint gate, animations advance per frame).
