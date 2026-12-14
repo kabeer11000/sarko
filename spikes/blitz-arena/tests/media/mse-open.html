@@ -1,0 +1,30 @@
+<!doctype html>
+<title>mse</title>
+<body style="margin:0">
+<video id="v" width="320" height="240" autoplay muted></video>
+<script src="seg.js"></script>
+<script>
+  window.__ev = [];
+  window.__mse = 'start';
+  var v = document.getElementById('v');
+  ['loadedmetadata', 'canplay', 'play', 'playing', 'pause', 'ended', 'error'].forEach(function (t) { v.addEventListener(t, function () { __ev.push(t); }); });
+  function bytes(b64) { var s = atob(b64), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+  // Append in pieces, as a player would (init segment, then media fragments).
+  function feed(sb, u, done) {
+    var off = 0;
+    function next() { if (off >= u.length) return done(); var n = Math.min(16384, u.length - off); sb.appendBuffer(u.subarray(off, off + n)); off += n; }
+    sb.addEventListener('updateend', next);
+    next();
+  }
+  var ms = new MediaSource();
+  ms.addEventListener('sourceopen', function () {
+    __mse = 'open';
+    var sv = ms.addSourceBuffer('video/mp4; codecs="avc1.42C01E"');
+    var sa = ms.addSourceBuffer('audio/mp4; codecs="mp4a.40.2"');
+    var left = 2;
+    function one() { if (--left === 0) { __mse = "appended"; } }
+    feed(sv, bytes(__segV), one);
+    feed(sa, bytes(__segA), one);
+  });
+  v.src = URL.createObjectURL(ms);
+</script>

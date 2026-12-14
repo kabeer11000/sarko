@@ -210,6 +210,11 @@ pub fn run(app: &mut App, child: bool) -> bool {
     }
     let centre = pbuf[(120 + CHROME_H) * app.w + 160];
     c.check("poster shown, no player for preload=none", [16, 8, 0].iter().all(|&k| ((centre >> k) & 255).abs_diff((0x3366cc >> k) & 255) < 8) && eval(app, 3, "v.readyState") == "0", format!("centre px {centre:06x}, readyState {}", eval(app, 3, "v.readyState")));
+    // MSE without endOfStream (YouTube appends as it plays): reads return what has been
+    // appended instead of waiting for whole Media Foundation read blocks.
+    app.new_tab(&page("mse-open.html"));
+    let open = wait(app, 4, "v.readyState === 4 && v.currentTime > 0.5 && v.videoWidth > 0", 10);
+    c.check("MSE plays before endOfStream", open, eval(app, 4, STATE));
     app.close_tab(3);
     app.close_tab(2);
     app.close_tab(1);

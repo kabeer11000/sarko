@@ -6,7 +6,7 @@
 //! The thread owns every COM object. The page side talks to it through `Cmd`s and reads
 //! `Shared` (state the JS API reports, plus the latest frame for the renderer).
 
-use super::mse::{Feed, Stream};
+use super::mse::Feed;
 use std::collections::VecDeque;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -70,6 +70,14 @@ pub struct Shared {
     pub frame_us: u64,
 }
 
+/// SARKO_MEDIA_LOG=1: trace the player's steps on stderr (open, tracks, seeks, preroll).
+fn trace(msg: std::fmt::Arguments) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *ON.get_or_init(|| std::env::var_os("SARKO_MEDIA_LOG").is_some()) {
+        eprintln!("[media] {msg}");
+    }
+}
+
 pub struct Player {
     tx: Sender<Cmd>,
     pub shared: Arc<Mutex<Shared>>,
@@ -106,8 +114,15 @@ impl Player {
     }
 }
 
+/// Where a track's samples come from: a Media Foundation source reader (URLs, files) or an
+/// MSE SourceBuffer decoded by transforms (mft.rs).
+enum TrackKind {
+    Reader(IMFSourceReader),
+    Mse(Box<super::mft::MseTrack>),
+}
+
 struct Track {
-    reader: IMFSourceReader,
+    kind: TrackKind,
     stream: u32,
     eos: bool,
     /// Bytes of a non-MSE source are not ours to close; MSE feeds are.
@@ -128,6 +143,8 @@ struct Audio {
 
 struct Decoder {
     sh: Arc<Mutex<Shared>>,
+    /// SourceBuffers waiting for their init segment before a media source can be made.
+    pending: Vec<(bool, Arc<Feed>)>,
     rx: Receiver<Cmd>,
     video: Option<Track>,
     audio: Option<Track>,
@@ -155,7 +172,7 @@ struct Decoder {
 
 impl Decoder {
     fn new(sh: Arc<Mutex<Shared>>, rx: Receiver<Cmd>) -> Decoder {
-        Decoder { sh, rx, video: None, audio: None, out: None, dxgi: None, opaque: false, staging: None, w: 0, h: 0, playing: false, volume: 1.0, rate: 1.0, base: 0.0, wall: Instant::now(), mark: 0, audio_clock: false, skip_until: 0.0, next: None }
+        Decoder { sh, pending: Vec::new(), rx, video: None, audio: None, out: None, dxgi: None, opaque: false, staging: None, w: 0, h: 0, playing: false, volume: 1.0, rate: 1.0, base: 0.0, wall: Instant::now(), mark: 0, audio_clock: false, skip_until: 0.0, next: None }
     }
 
     /// Reader attributes: D3D11 hardware decode + GPU conversion if a device can be made.
@@ -194,23 +211,33 @@ impl Decoder {
     }
 
     /// Open an MSE SourceBuffer's bytes. Blocks until the init segment has arrived.
-    fn open_feed(&mut self, video: bool, feed: Arc<Feed>) {
-        let stream = Stream::create(feed.clone());
-        let attrs = self.attrs();
-        let reader = unsafe {
-            let Ok(resolver) = MFCreateSourceResolver() else { return self.fail() };
-            let mut kind = MF_OBJECT_TYPE::default();
-            let mut obj = None;
-            let r = resolver.CreateObjectFromByteStream(&stream, &HSTRING::from("sarko-mse.mp4"), MF_RESOLUTION_MEDIASOURCE.0 as u32, None, &mut kind, &mut obj);
-            match (r, obj.and_then(|o| o.cast::<IMFMediaSource>().ok())) {
-                (Ok(()), Some(src)) => MFCreateSourceReaderFromMediaSource(&src, attrs.as_ref()),
-                _ => return self.fail(),
-            }
-        };
-        let Ok(reader) = reader else { return self.fail() };
-        if self.track(&reader, video, Some(feed)) {
-            self.after_open();
+    /// Open the pending SourceBuffers whose init segment has arrived.
+    fn open_ready(&mut self) {
+        let ready: Vec<(bool, Arc<Feed>)>;
+        (ready, self.pending) = std::mem::take(&mut self.pending).into_iter().partition(|(_, f)| f.has_init());
+        for (video, f) in ready {
+            self.open_feed(video, f);
         }
+    }
+
+    /// An MSE SourceBuffer whose init segment has arrived: decode it with a transform.
+    fn open_feed(&mut self, video: bool, feed: Arc<Feed>) {
+        let Some(m) = super::mft::MseTrack::new(feed.clone()) else {
+            trace(format_args!("open_feed video={video}: no decoder for this init segment"));
+            return self.fail();
+        };
+        trace(format_args!("open_feed video={video}: decoder ready {:?}", m.size()));
+        if m.is_video() {
+            (self.w, self.h) = m.size();
+            let mut s = self.sh.lock().unwrap();
+            (s.w, s.h, s.hw) = (self.w, self.h, false);
+            drop(s);
+            self.video = Some(Track { kind: TrackKind::Mse(Box::new(m)), stream: 0, eos: false, feed: Some(feed) });
+        } else {
+            self.out = wasapi(&m.out_type);
+            self.audio = Some(Track { kind: TrackKind::Mse(Box::new(m)), stream: 0, eos: false, feed: Some(feed) });
+        }
+        self.after_open();
     }
 
     /// Select and configure the first video (BGRA) or audio (float PCM) stream of `reader`.
@@ -238,7 +265,7 @@ impl Decoder {
                 return false;
             }
             let Ok(cur) = reader.GetCurrentMediaType(first) else { return false };
-            let t = Track { reader: reader.clone(), stream: first, eos: false, feed };
+            let t = Track { kind: TrackKind::Reader(reader.clone()), stream: first, eos: false, feed };
             if video {
                 let size = cur.GetUINT64(&MF_MT_FRAME_SIZE).unwrap_or(0);
                 (self.w, self.h) = ((size >> 32) as u32, size as u32);
@@ -254,6 +281,7 @@ impl Decoder {
     }
 
     fn after_open(&mut self) {
+        trace(format_args!("after_open (video {}, audio {})", self.video.is_some(), self.audio.is_some()));
         {
             let mut s = self.sh.lock().unwrap();
             s.ready = s.ready.max(HAVE_METADATA);
@@ -268,13 +296,16 @@ impl Decoder {
     }
 
     fn fail(&mut self) {
+        trace(format_args!("fail"));
         self.sh.lock().unwrap().error = 4;
     }
 
     fn run(&mut self) {
         loop {
             // Playing: wake when the next frame is due (audio is queued 200 ms ahead), at most 10 ms.
-            let wait = if self.playing {
+            let wait = if !self.pending.is_empty() || (self.video.is_some() && self.sh.lock().unwrap().frame.is_none()) {
+                Duration::from_millis(10) // a SourceBuffer waits for its init segment
+            } else if self.playing {
                 let due = self.next.as_ref().map_or(0.004, |(pts, _)| pts - self.clock());
                 Duration::from_secs_f64(due.clamp(0.001, 0.010))
             } else {
@@ -287,6 +318,13 @@ impl Decoder {
             }
             while let Ok(c) = self.rx.try_recv() {
                 self.command(c);
+            }
+            if !self.pending.is_empty() {
+                self.open_ready();
+            }
+            // MSE: the first frame can arrive after open; show it while paused (canplay).
+            if !self.playing && self.video.is_some() && self.sh.lock().unwrap().frame.is_none() {
+                self.preroll(self.base);
             }
             if self.sh.lock().unwrap().last_poll.is_some_and(|t| t.elapsed() > ORPHAN) {
                 break;
@@ -331,7 +369,10 @@ impl Decoder {
                     self.start_audio();
                 }
             }
-            Cmd::Feed(video, f) => self.open_feed(video, f),
+            Cmd::Feed(video, f) => {
+                self.pending.push((video, f));
+                self.open_ready();
+            }
             _ => {}
         }
         let mut s = self.sh.lock().unwrap();
@@ -480,13 +521,19 @@ impl Decoder {
 
     /// Seek every reader, discard queued media, show the first frame at or after `t`.
     fn seek(&mut self, t: f64) {
+        trace(format_args!("seek {t:.3}"));
         self.sh.lock().unwrap().seeking = true;
         let pv = time(t);
         let mut seen: Vec<*mut core::ffi::c_void> = Vec::new();
         for tr in [&mut self.video, &mut self.audio].into_iter().flatten() {
-            if !seen.contains(&tr.reader.as_raw()) {
-                seen.push(tr.reader.as_raw());
-                let _ = unsafe { tr.reader.SetCurrentPosition(&GUID::zeroed(), &pv) };
+            match &mut tr.kind {
+                TrackKind::Reader(r) => {
+                    if !seen.contains(&r.as_raw()) {
+                        seen.push(r.as_raw());
+                        let _ = unsafe { r.SetCurrentPosition(&GUID::zeroed(), &pv) };
+                    }
+                }
+                TrackKind::Mse(m) => m.seek(t),
             }
             tr.eos = false;
         }
@@ -510,6 +557,7 @@ impl Decoder {
 
     /// Decode up to the frame covering `t` and show it (poster frame / seek target).
     fn preroll(&mut self, t: f64) {
+        trace(format_args!("preroll to {t:.3}"));
         self.skip_until = t;
         while let Some((pts, s)) = self.video.as_mut().and_then(read) {
             let dur = unsafe { s.GetSampleDuration() }.unwrap_or(0) as f64 / 1e7;
@@ -525,13 +573,17 @@ impl Decoder {
         let t0 = Instant::now();
         let (w, h) = (self.w as usize, self.h as usize);
         let px = unsafe { self.gpu_pixels(s, w, h) }.or_else(|| unsafe { pixels(s, w, h) });
-        let Some(mut px) = px else { return };
+        let Some(mut px) = px else {
+            trace(format_args!("publish {w}x{h}: no pixels (gpu and cpu paths failed)"));
+            return;
+        };
         if self.opaque {
             px.chunks_exact_mut(4).for_each(|p| p[3] = 255);
         }
         let img = ImageData { data: Blob::from(px), format: ImageFormat::Bgra8, alpha_type: ImageAlphaType::Alpha, width: w as u32, height: h as u32 };
         let mut sh = self.sh.lock().unwrap();
         sh.frame = Some(img);
+        sh.ready = HAVE_ENOUGH_DATA; // a frame to show (MSE: may come after open)
         sh.serial += 1;
         sh.frames += 1;
         sh.frame_us += t0.elapsed().as_micros() as u64;
@@ -587,13 +639,30 @@ impl Decoder {
 
 /// Next sample of a track as (presentation time in seconds, sample); None at end or error.
 fn read(t: &mut Track) -> Option<(f64, IMFSample)> {
+    let reader = match &mut t.kind {
+        TrackKind::Reader(r) => r.clone(),
+        TrackKind::Mse(m) => {
+            if t.eos {
+                return None;
+            }
+            return match m.next() {
+                super::mft::Next::Sample(pts, s) => Some((pts, s)),
+                super::mft::Next::Wait => None, // not appended yet: try again later
+                super::mft::Next::End => {
+                    t.eos = true;
+                    None
+                }
+            };
+        }
+    };
     loop {
         if t.eos {
             return None;
         }
         let (mut flags, mut ts, mut sample) = (0u32, 0i64, None);
-        let r = unsafe { t.reader.ReadSample(t.stream, 0, None, Some(&mut flags), Some(&mut ts), Some(&mut sample)) };
+        let r = unsafe { reader.ReadSample(t.stream, 0, None, Some(&mut flags), Some(&mut ts), Some(&mut sample)) };
         if r.is_err() || flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 || flags & 1 != 0 {
+            trace(format_args!("read stream {}: end (result {r:?}, flags {flags:#x})", t.stream));
             t.eos = true;
             return None;
         }
