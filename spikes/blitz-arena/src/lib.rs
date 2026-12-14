@@ -48,6 +48,7 @@ pub mod ipc;
 pub mod js;
 pub mod js_sm;
 pub mod jsdom;
+pub mod shadow;
 pub mod jsrevive;
 pub mod webstd;
 pub mod loading;
