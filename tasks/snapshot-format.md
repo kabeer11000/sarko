@@ -1,6 +1,39 @@
 # Snapshot format
 
-## v3 (current, 2026-12-13) -- filesystem-agnostic, exFAT-friendly
+## v4 (current, 2026-12-14) -- incremental in-place re-hibernate
+Code: src/arena_snapshot.rs (module docs hold the layout). Measurements and the ranked list of
+what was tried: tasks/snapshot-perf.md.
+
+    [64 KiB chunks; file chunk 0 holds address chunk 0 (the Header)]
+    [table: u32 n_runs, (u32 first_chunk, u32 count, u32 file_chunk)*,
+            u32 n_page_runs, (u32 first_page, u32 count, u32 state)*]
+    [zero padding][footer: u64 table_offset, u64 "SARKOv4T"]
+
+Changes from v3:
+- Each run records its first file chunk, so runs are no longer contiguous in the file: chunks
+  stored by an earlier hibernate keep their place, new chunks are appended, dropped chunks are
+  garbage until a full rewrite (when garbage would exceed the live data).
+- Header: `platform` (os << 16 | arch, 1/1 = windows/x86_64) and `page_size`, checked on open
+  (tasks/platform-ports.md section D; the neutral page-state encoding, 16-byte build id and
+  pack hash of that plan are not done yet).
+- Page states store write-copy forms as their private forms (fewer page runs).
+- Re-hibernating an arena revived from file F into F writes in place: only pages written since
+  the revive (a copy-on-write view page reports PAGE_READWRITE / PAGE_EXECUTE_READWRITE once
+  written, never a write-copy form again: arena::tests::v4_written_view_pages_are_dirty), copied
+  through a writable view of F; then new chunks, table, footer. The footer is zeroed first, so
+  a crash part-way leaves a file that fails to open and the tab reloads from its URL. Files are
+  never truncated (a mapped file must not shrink); a shorter table is zero-padded.
+- Any other target (first hibernate, another path, `hibernate_to`, compaction) writes the whole
+  file (tmp + rename), straight from arena memory in <= 1 MiB write calls.
+- The snapshot file handle (read, write, execute) stays open in the `Hibernated` and is reused
+  by the next revive of the same path (no open: no antivirus scan, no exFAT close).
+- Memory is released on the `arena-release` thread; mapping the slot again waits until its
+  address space is free (arena.rs `wait_released`).
+- v3 files fail the version check and the tab reloads from its URL.
+- Tests: v4_incremental_in_place (3 rounds in place, revived in a child process),
+  v4_compacts_when_garbage_dominates, v4_written_view_pages_are_dirty, plus the v3 tests.
+
+## v3 (2026-12-13) -- filesystem-agnostic, exFAT-friendly
 Layout (src/arena.rs, "Snapshot format v3"):
 
     [stored 64 KiB chunks in address order; chunk 0 (Header) always first]
@@ -23,9 +56,9 @@ Layout (src/arena.rs, "Snapshot format v3"):
 - Measured: example.com tab arena 5.1 MB -> 2.36 MB file.
 
 ## Future (not started)
-- Incremental hibernate: a revived arena's unmodified pages are still file-backed; rewrite
-  only dirty chunks (QueryWorkingSetEx shared bit / GetWriteWatch on private regions) and
-  append, compacting occasionally.
+- Incremental hibernate: done in v4 (dirty pages from the view protections, in place, append,
+  compact). Not done: incremental for a never-hibernated arena (GetWriteWatch would need
+  MEM_WRITE_WATCH on the slot reservation; there is no earlier file to be incremental against).
 - NTFS: sparse files (FSCTL_SET_SPARSE + FSCTL_SET_ZERO_DATA) would allow address == file
   offset (single view per arena, fewer mappings); block cloning on ReFS (FSCTL_DUPLICATE_EXTENTS)
   for cheap incremental copies.

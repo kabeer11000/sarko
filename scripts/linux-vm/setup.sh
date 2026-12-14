@@ -5,9 +5,9 @@
 # cloned from GitHub (public), worktrees are recreated from pushed commits plus uploaded
 # changes, and results are copied back to the Windows machine (tasks/build-vm.md).
 set -euo pipefail
-ROOT="${SARKO_VM_ROOT:-$HOME/sarko}"
-# Put build state on the local NVMe if it is mounted somewhere other than $HOME.
-mkdir -p "$ROOT"/{wt,target,upload,out}
+ROOT="${SARKO_VM_ROOT:-$HOME/sarko}"          # source: repo clone, worktrees, uploads (root disk)
+BUILD="${SARKO_VM_BUILD:-/mnt/nvme/sarko}"     # build output and caches (local NVMe, erased on stop)
+mkdir -p "$ROOT"/{wt,upload} "$BUILD"/{target,sccache,xwin}
 
 echo "== packages"
 export DEBIAN_FRONTEND=noninteractive
@@ -30,7 +30,7 @@ rustup target add --toolchain 1.99.1 x86_64-pc-windows-msvc >/dev/null
 
 echo "== cargo-xwin and sccache (Windows MSVC cross builds; compile cache on the NVMe)"
 command -v cargo-xwin >/dev/null || cargo +1.99.1 install --locked cargo-xwin >/dev/null
-command -v sccache >/dev/null || cargo +1.99.1 install --locked sccache >/dev/null
+[ -n "${SARKO_VM_SCCACHE:-}" ] && { command -v sccache >/dev/null || cargo +1.99.1 install --locked sccache >/dev/null; }
 
 echo "== repo"
 if [ ! -d "$ROOT/repo/.git" ]; then
@@ -41,4 +41,5 @@ git -C "$ROOT/repo" fetch -q origin
 echo "== versions"
 rustc +1.99.1 --version; cargo xwin --version 2>/dev/null | head -1; clang --version | head -1
 nproc; free -g | awk 'NR==2{print $2 " GB RAM"}'; df -h "$ROOT" | tail -1
-echo "setup done: $ROOT"
+df -h "$BUILD" | tail -1
+echo "setup done: source $ROOT, builds $BUILD"

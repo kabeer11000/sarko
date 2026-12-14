@@ -308,7 +308,7 @@ impl App {
         tab.doc_req = Some(id);
         self.doc_reqs.insert(id, tab.id);
         if url == HOME {
-            let res = Ok(net::Response { url: url.clone(), status: 200, content_type: "text/html".into(), body: START_PAGE.as_bytes().to_vec() });
+            let res = Ok(net::Response { url: url.clone(), status: 200, content_type: "text/html".into(), body: START_PAGE.as_bytes().to_vec(), headers: Vec::new() });
             self.document_arrived(i, &res);
         } else {
             let headers = referrer.filter(|r| r.starts_with("http")).map(|r| ("referer".to_string(), r)).into_iter().collect();
@@ -707,7 +707,7 @@ impl App {
             let (Some(a), Some(r)) = (self.tabs[i].arena(), self.tabs[i].root()) else { continue };
             let p = r as *mut Root;
             a.enter(|| match &part {
-                net::Part::Head { url, status, content_type } => crate::jsdom::fetch_head(p, fid, *status, content_type, url),
+                net::Part::Head { url, status, content_type, headers } => crate::jsdom::fetch_head(p, fid, *status, content_type, url, headers),
                 net::Part::Data(d) => crate::jsdom::fetch_chunk(p, fid, d),
                 net::Part::End(r) => crate::jsdom::fetch_end(p, fid, r.as_ref().err().map(|e| e.as_str())),
             });

@@ -18,6 +18,13 @@ pub fn boot_js_src(rel: &str, embedded: &'static str) -> std::borrow::Cow<'stati
     }
 }
 
+/// This crate's `tests/` folder. The build-time path, or, for an exe built elsewhere (the
+/// Linux VM cross-builds the Windows exe), `spikes/blitz-arena/tests` under the working folder.
+pub fn tests_dir() -> std::path::PathBuf {
+    let built = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    if built.is_dir() { built } else { std::env::current_dir().unwrap_or_default().join("spikes/blitz-arena/tests") }
+}
+
 #[path = "../../../src/arena.rs"]
 #[allow(dead_code)]
 pub mod arena;
@@ -52,7 +59,8 @@ pub mod render_fx;
 mod render_gpu;
 pub mod render_guard;
 mod render_mirror;
-mod render_segments;
+mod render_compose;
+mod render_layers;
 pub mod web;
 
 /// Choose the process's JS engine (once): SpiderMonkey when built in (feature `spidermonkey`)

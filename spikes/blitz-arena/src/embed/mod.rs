@@ -820,7 +820,7 @@ impl Host {
                     (None, None, None, None) => Ok((Vec::new(), None)),
                 };
                 // The response URL is filled in by the Fetcher thread from the request.
-                let res = res.map(|(body, guessed)| net::Response { url: String::new(), status, content_type: mime.or(guessed.map(String::from)).unwrap_or_else(|| "text/html".into()), body });
+                let res = res.map(|(body, guessed)| net::Response { url: String::new(), status, content_type: mime.or(guessed.map(String::from)).unwrap_or_else(|| "text/html".into()), body, headers: Vec::new() });
                 if !self.net.answer(id, Answer::Protocol(res)) {
                     return Err(format!("no protocol request {id} is waiting (timed out?)"));
                 }

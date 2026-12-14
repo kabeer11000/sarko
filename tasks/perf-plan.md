@@ -329,3 +329,126 @@ Engine-side needs (lead-owned files), for step 3 only:
   that expect premultiplied colour, so translucent pixels (anti-aliased edges, translucent
   elements) came out too bright after a blur / shadow. The crop pass now premultiplies every
   vello input (filter jobs at k = 1, backdrops at their k).
+
+### P3 step 2 (segment cache): measured, not built (2026-12-14)
+GPU timestamps between the stages of a segmented frame (glass / panes-header, GTX 1070; another
+agent's build was running, so the absolute values are high but the proportions hold):
+first segment (full frame) 1.8-4.2 ms; each later segment, a 1100x114 header band,
+0.7-1.1 ms; each backdrop crop + blur 0.1-0.4 ms. The bands cost vello's fixed per-render
+overhead (about 15-20 dispatches plus guard fold and submit), not pixels. The image atlas is
+persistent (vello_encoding image_cache), so it is not reallocated per render.
+
+Caching a segment by its command hash can only skip a band whose inputs did not change. A band
+draws the backdrop image cut from the pixels below it, and those change on every scroll frame:
+the frames that matter for frame rate would still render every band. So step 2 cannot make
+segments a strict win, and it was not built. The segment path stays opt-in.
+
+What would remove the cost: step 3 with **retained layer textures and our own composite**.
+Render the scrolled page into a retained texture larger than the viewport (re-rendered only
+when its content changes or the band runs out), and the fixed header into its own retained
+texture. Then a scroll frame is: translate the page layer, crop + blur its region for each
+backdrop (compute only), and composite page, backdrops and header in one compute/raster pass.
+That is no vello render on a pure scroll frame, instead of one full-frame plus one per backdrop.
+
+## P3 step 3: retained layers + own composite (design v2, 2026-12-14)
+
+Goal: a pure scroll frame needs no vello render of page content. Approved by the lead,
+including the gates: pixel parity on scrolled frames (panes, glass, Wikipedia, HN), fixed and
+sticky elements, nested scrollers, video updating every frame, and layers dropped/rebuilt on
+hibernate/revive.
+
+Why not an engine "only the scroll changed" signal: `content_dirty` is set from many places,
+and video/canvas/iframe frames change pixels without any DOM change. A signal would be easy to
+get wrong in a way that shows stale pixels. Instead, layers are made **correct by
+construction**: the page is painted and recorded every frame as today, and a layer is reused
+only when its recorded commands hash the same.
+
+Main thread (render_layers.rs):
+1. The content document paints into a recorder that splits runs:
+   - at **viewport-fixed** subtree boundaries: blitz-paint calls a new `GpuFilters::fixed(enter)`
+     hook around nodes with `position: fixed` whose containing block is the root (the same
+     predicate as `hoisted_child_position`);
+   - at **backdrops** (`GpuFilters::backdrop`): the element's following fill becomes a coverage
+     item (see below).
+   - Open layers close and reopen at a split. Splitting under a non-clip layer that already has
+     content falls back to the old single-scene path.
+2. **Scrolled runs** are painted at a band origin O (CSS px) with height viewport + 2 margins,
+   instead of at the current scroll S (blitz-paint `scroll_override`). O changes only when the
+   viewport leaves the band, so scrolling keeps their commands identical. **Fixed runs** come out
+   at y + (S - O) in band space and are shifted back to viewport space when converted.
+3. Each run becomes a vello scene and is hashed: encoding bytes plus image/font blob ids
+   (Mirror ids are stable). Same hash as the same item last frame: the render side keeps its
+   texture and the scene is not sent.
+4. Margin is 0 while the scrolled run changes every frame (video, animation), so such pages
+   cost what they cost today plus the composite.
+
+Render side (render_gpu.rs / render_compose.rs):
+- Items in paint order: scrolled run (retained texture, band space), fixed run (retained,
+  viewport space), backdrop (region, ops, retained coverage = the element's fill drawn in solid
+  white inside its layers).
+- Composite into a content texture C, region-sized: blend scrolled runs translated by
+  (O - S) * scale, blend fixed runs, and for a backdrop: C = mix(C, blur(crop(C)), coverage).
+  The backdrop formula equals the element's group compositing when its opacity/mask is 0/1 or
+  it draws nothing else where the mask is fractional (panes' haze layers, glass headers). Other
+  backdrops fall back.
+- The frame's vello scene draws C as an image at the content region. Chrome, scrollbars and
+  popups paint after it and stay on top: no change to browser.rs.
+
+Invariants: textures and scenes live outside arenas (scenes through the Mirror); the retained
+set is keyed by content hashes, so a tab switch, hibernate or revive simply misses and
+re-renders. A new Renderer starts empty (invariant 4).
+
+Old segment path (step 1) is deleted; the backdrop crop + filter (render_fx `run_backdrop`)
+and the `GpuFilters::backdrop` hook are kept.
+
+engine.rs / input.rs edits: none needed with this design (no scroll signal).
+
+### P3 step 3: results (2026-12-14)
+Files: render_layers.rs (new, main thread: recording painter, cuts, band, hashing),
+render_compose.rs (new, render side: retained item textures, composite passes), render.rs (page
+paint goes through layers; SARKO_LAYERS=0 = one scene), render_gpu.rs (layer frame), render_fx.rs
+(`backdrop_texture`; segment code removed), blitz-paint `GpuFilters::fixed` hook in
+`render_node`, `paint_scene_scrolled`, `scroll_override`. render_segments.rs deleted.
+engine.rs / input.rs: **no edits** (design v2 needs no scroll signal).
+browser.rs probe: `PROBE_SCROLL_BY="40,40,..."` scrolls by each step and presents a frame after
+each (the read-back frame reuses layers). Fixture: tests/css/layers.html (fixed below and above
+content, translucent fixed overlay, sticky, fixed inside a transformed ancestor, nested
+scroller).
+
+Gates (PROBE_GPU readback, layers on vs SARKO_LAYERS=0, after scrolling):
+- Wikipedia: max 1/255. HN: max 1/255. layers.html (nested scroller scrolled by script, page
+  through a 300 px jump): max 2/255 on 9 px; all items reused.
+- panes: page outside the glass header max 1/255; header (backdrops) max 8-10/255; the playing
+  video and the animated marker excluded (they differ between any two runs).
+- glass fixture: max 20/255, all inside the backdrop band. The direct path rasters the backdrop
+  region at 1/k with vello; the compositor box-averages full-resolution pixels (as Chrome and
+  Skia do). Strong blurs over high-contrast edges show the difference.
+- Video: panes' band run re-renders every frame while its videos play (hash changes), so frames
+  update. Hibernate/revive: `--selftest` revive identical; the retained set is keyed by content,
+  so a revived tab re-renders on its first frame.
+- `--selftest` identical, `--anim` 29/29, `--media` 16/16 + child 5/5, `--chrome` 27/27.
+- Idle: bench `--only cpu`: 0 frames rendered idle with layers on or off; CPU ms/s within noise
+  (1 tab 5.25 vs 4.96, 5 tabs 104 vs 110, 20 tabs 376 vs 387).
+
+Bench (render, quick, GPU, scroll frames; layers off -> on; GTX 1070, no builds running):
+| page | gpu ms | main-thread frame ms |
+|---|---|---|
+| glass | 6.40 -> 1.18-1.39 | 6.79 -> 3.82-3.99 |
+| panes | 21.7 -> 9.3-15.5 | 25.3 -> 11.4-15.8 |
+| panes-header | 2.16 -> 1.29-1.35 | 2.44 -> 4.25-5.44 |
+| article | 2.62 -> 1.39-2.75 | 2.90 -> 2.78-3.15 |
+| hn | 2.08 -> 1.18-3.29 | 2.11 -> 3.03-3.21 |
+| wikipedia | 6.64 -> 5.69-7.30 | 7.23 -> 8.94-9.73 |
+(Two runs each with layers on; light pages vary +-1 ms run to run.)
+
+What still costs, in order of value:
+1. Main thread +0.5-0.8 ms on every page: recording into an anyrender scene, replaying into
+   vello, hashing. Unchanged items still pay recording and replay. Next: hash the recorded
+   commands (no replay for unchanged items), or record straight into per-item vello scenes
+   (needs anyrender_vello's painter to switch scenes; its `draw_glyphs` signature blocks a
+   per-call painter today).
+2. Render-thread CPU for compositing (panes-header: 12 items, 6 backdrop chains): a bind group
+   and fresh texture views per pass. Next: keep views with pooled textures, one encoder per
+   frame, skip the composite when nothing changed and the shift is the same.
+3. Item textures are frame-size even for a header band; item bounds would cut GPU memory
+   (~3.5 MB per viewport-size item).

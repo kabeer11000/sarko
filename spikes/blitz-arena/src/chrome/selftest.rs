@@ -84,7 +84,7 @@ fn shot(app: &mut App, name: &str) {
 pub fn run(app: &mut App) -> bool {
     crate::input::use_fake_clipboard();
     app.renderer = Some(Renderer::offscreen(Want::Cpu, app.w as u32, app.h as u32));
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("chrome.html");
+    let path = crate::tests_dir().join("chrome.html");
     let url = format!("file:///{}", path.display().to_string().replace('\\', "/"));
     let mut c = Checks(0, 0);
     app.new_tab(&url);

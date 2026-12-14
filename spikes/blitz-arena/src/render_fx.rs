@@ -130,24 +130,6 @@ fn finish(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 "#;
 
-/// A backdrop segment (premultiplied, its bounds' size) over the frame so far, at `off`.
-const COMPOSE_WGSL: &str = r#"
-@group(0) @binding(0) var seg: texture_2d<f32>;
-@group(0) @binding(1) var acc: texture_2d<f32>;
-@group(0) @binding(2) var<uniform> off: vec4<i32>;
-@group(0) @binding(3) var dst: texture_storage_2d<rgba8unorm, write>;
-@compute @workgroup_size(8, 8)
-fn compose(@builtin(global_invocation_id) id: vec3<u32>) {
-    let s = textureDimensions(seg);
-    if (id.x >= s.x || id.y >= s.y) { return; }
-    let xy = vec2<i32>(id.xy) + off.xy;
-    // vello stores straight alpha: premultiply the segment, then source-over. The frame so
-    // far is opaque (rendered over white), so straight and premultiplied agree there.
-    let c = textureLoad(seg, vec2<i32>(id.xy), 0);
-    textureStore(dst, xy, vec4<f32>(c.rgb * c.a, c.a) + textureLoad(acc, xy, 0) * (1.0 - c.a));
-}
-"#;
-
 /// Bytes of one pass's parameters (`P` is 192 bytes; uniform offsets align to 256).
 const STRIDE: u64 = 256;
 const F32: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
@@ -162,8 +144,6 @@ pub struct GpuFx {
     finish: wgpu::ComputePipeline,
     ops_layout: wgpu::BindGroupLayout,
     finish_layout: wgpu::BindGroupLayout,
-    compose: wgpu::ComputePipeline,
-    compose_layout: wgpu::BindGroupLayout,
     /// Unused textures by (width, height, format).
     pool: Vec<((u32, u32, wgpu::TextureFormat), wgpu::Texture)>,
     /// Pass parameters of this frame; `uoff` bytes used.
@@ -262,7 +242,7 @@ fn blur(s: f32, clamp_edges: bool) -> Vec<Params> {
 impl GpuFx {
     pub fn new(device: &wgpu::Device) -> GpuFx {
         let module = |label, src: &str| device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(src.into()) });
-        let (ops, fin, comp) = (module("sarko-fx", OPS_WGSL), module("sarko-fx-finish", FINISH_WGSL), module("sarko-fx-compose", COMPOSE_WGSL));
+        let (ops, fin) = (module("sarko-fx", OPS_WGSL), module("sarko-fx-finish", FINISH_WGSL));
         let uniform = wgpu::BindGroupLayoutEntry {
             binding: 2,
             visibility: wgpu::ShaderStages::COMPUTE,
@@ -271,7 +251,6 @@ impl GpuFx {
         };
         let ops_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("sarko-fx"), entries: &[tex_entry(0), tex_entry(1), uniform, store_entry(3, F32)] });
         let finish_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("sarko-fx-finish"), entries: &[tex_entry(0), store_entry(1, U8)] });
-        let compose_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("sarko-fx-compose"), entries: &[tex_entry(0), tex_entry(1), uniform, store_entry(3, U8)] });
         let pipeline = |layout: &wgpu::BindGroupLayout, module: &wgpu::ShaderModule, entry: &str| {
             let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("sarko-fx"), bind_group_layouts: &[Some(layout)], immediate_size: 0 });
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -289,10 +268,8 @@ impl GpuFx {
             shadow: pipeline(&ops_layout, &ops, "shadow"),
             color: pipeline(&ops_layout, &ops, "color"),
             finish: pipeline(&finish_layout, &fin, "finish"),
-            compose: pipeline(&compose_layout, &comp, "compose"),
             ops_layout,
             finish_layout,
-            compose_layout,
             pool: Vec::new(),
             ubuf: uniform_buffer(device, 64 * STRIDE),
             uoff: 0,
@@ -370,16 +347,17 @@ impl GpuFx {
         })
     }
 
-    /// A backdrop from rendered pixels (render_gpu.rs segments): `b.region` of `frame` (the
-    /// frame so far), downsampled by `b.k`, filtered with edges clamped, bound to `b.image`.
-    pub(crate) fn run_backdrop(&mut self, frame: &wgpu::Texture, b: Backdrop, vello: &mut vello::Renderer, device: &wgpu::Device, queue: &wgpu::Queue) {
-        let off = [b.region.x0.round() as i32, b.region.y0.round() as i32];
+    /// A backdrop from rendered pixels (render_compose.rs): the region at `off` of `frame` (the
+    /// composite so far), downsampled by `k` into `w` x `h`, filtered with edges clamped; a
+    /// straight-alpha texture from the pool (give it back after use).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn backdrop_texture(&mut self, frame: &wgpu::Texture, off: [i32; 2], k: f64, w: u32, h: u32, ops: &[FilterOp], device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Texture {
         let mut enc = device.create_command_encoder(&Default::default());
-        let input = self.premultiplied(device, queue, &mut enc, frame, off, b.k, b.w, b.h);
-        let out = self.run(device, queue, &mut enc, &input, b.w, b.h, &b.ops, true);
+        let input = self.premultiplied(device, queue, &mut enc, frame, off, k, w, h);
+        let out = self.run(device, queue, &mut enc, &input, w, h, ops, true);
         queue.submit([enc.finish()]);
         self.give(input);
-        self.bind(vello, b.image, out);
+        out
     }
 
     /// The chain's input from a vello render (`crop`): `w` x `h` premultiplied pixels of
@@ -403,7 +381,7 @@ impl GpuFx {
     pub(crate) fn bind(&mut self, vello: &mut vello::Renderer, image: ImageData, texture: wgpu::Texture) {
         let base = wgpu::TexelCopyTextureInfoBase { texture: texture.clone(), mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All };
         vello.override_image(&image, Some(base));
-        // A stable placeholder (backdrop segments) is bound again every frame: its last
+        // A stable placeholder (the layer composite) is bound again every frame: its last
         // texture goes back to the pool (queue order keeps it until earlier work read it).
         let id = image.data.id();
         match self.live.iter_mut().find(|(i, _, _)| i.data.id() == id) {
@@ -416,52 +394,21 @@ impl GpuFx {
         }
     }
 
-    /// A pooled frame-size texture a segment renders into (render_gpu.rs).
+    /// A pooled RGBA8 texture (layer items and composites, render_compose.rs).
     pub(crate) fn segment_target(&mut self, device: &wgpu::Device, w: u32, h: u32) -> wgpu::Texture {
         self.take(device, w, h, U8)
     }
 
-    pub(crate) fn give_back(&mut self, t: wgpu::Texture) {
-        self.give(t);
+    /// A new (zeroed) RGBA8 texture, not from the pool; give it back like a pooled one.
+    pub(crate) fn fresh_target(&mut self, device: &wgpu::Device, w: u32, h: u32) -> wgpu::Texture {
+        let pooled = std::mem::take(&mut self.pool);
+        let t = self.take(device, w, h, U8);
+        self.pool = pooled;
+        t
     }
 
-    /// Render `scene` (a backdrop segment translated to `bbox`) at its bounds' size and
-    /// composite it over `acc` (the frame so far): the new frame-so-far texture. `acc` goes
-    /// back to the pool (queue order keeps it until this frame's reads ran).
-    pub(crate) fn compose(&mut self, vello: &mut vello::Renderer, guard: &mut crate::render_guard::FrameGuard, device: &wgpu::Device, queue: &wgpu::Queue, acc: wgpu::Texture, scene: &vello::Scene, bbox: vello::kurbo::Rect) -> wgpu::Texture {
-        let (bw, bh) = (bbox.width() as u32, bbox.height() as u32);
-        if bw == 0 || bh == 0 {
-            return acc;
-        }
-        let seg = self.take(device, bw, bh, U8);
-        let params = vello::RenderParams { base_color: Color::TRANSPARENT, width: bw, height: bh, antialiasing_method: vello::AaConfig::Area };
-        let _ = guard.render(vello, device, queue, scene, &seg.create_view(&Default::default()), &params);
-        let out = self.take(device, acc.width(), acc.height(), U8);
-        let base = self.params(device, queue, [Params { dir: [bbox.x0 as i32, bbox.y0 as i32], ..Default::default() }].iter());
-        let view = |t: &wgpu::Texture| t.create_view(&Default::default());
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("sarko-fx-compose"),
-            layout: &self.compose_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view(&seg)) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view(&acc)) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.ubuf, offset: base, size: std::num::NonZeroU64::new(192) }) },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&view(&out)) },
-            ],
-        });
-        let mut enc = device.create_command_encoder(&Default::default());
-        // Outside the bounds the frame so far is unchanged.
-        enc.copy_texture_to_texture(acc.as_image_copy(), out.as_image_copy(), acc.size());
-        {
-            let mut pass = enc.begin_compute_pass(&Default::default());
-            pass.set_pipeline(&self.compose);
-            pass.set_bind_group(0, &bind, &[]);
-            pass.dispatch_workgroups(bw.div_ceil(8), bh.div_ceil(8), 1);
-        }
-        queue.submit([enc.finish()]);
-        self.give(seg);
-        self.give(acc);
-        out
+    pub(crate) fn give_back(&mut self, t: wgpu::Texture) {
+        self.give(t);
     }
 
     /// Run `ops` on `src` (premultiplied RGBA8, `w` x `h`) into a straight-alpha RGBA8 texture
@@ -538,17 +485,6 @@ impl GpuFx {
         }
         result
     }
-}
-
-/// A `backdrop-filter` on the pixels rendered so far (render_segments.rs): `region` of the frame
-/// (target pixels) at 1/`k` (`w` x `h`), filtered with `ops`, drawn through `image`.
-pub(crate) struct Backdrop {
-    pub region: vello::kurbo::Rect,
-    pub w: u32,
-    pub h: u32,
-    pub k: f64,
-    pub ops: Vec<FilterOp>,
-    pub image: ImageData,
 }
 
 /// A filtered region recorded while painting (main thread), run by the render side

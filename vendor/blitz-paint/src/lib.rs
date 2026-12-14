@@ -100,6 +100,25 @@ pub fn paint_scene_cached(
     y_offset: u32,
     cache: &std::cell::RefCell<EffectsCache>,
 ) {
+    paint_scene_scrolled(scene, doc, scale, width, height, x_offset, y_offset, cache, None);
+}
+
+/// sarko patch: [`paint_scene_cached`] with the root scrolled to `scroll` (CSS px) instead of
+/// the document's own offset: a compositor paints a band of the page around the viewport once
+/// and moves it while scrolling. Viewport-fixed boxes still cancel the document's scroll, so
+/// they come out shifted by `document scroll - scroll` (see [`GpuFilters::fixed`]).
+#[allow(clippy::too_many_arguments)]
+pub fn paint_scene_scrolled(
+    scene: &mut impl PaintScene,
+    doc: &BaseDocument,
+    scale: f64,
+    width: u32,
+    height: u32,
+    x_offset: u32,
+    y_offset: u32,
+    cache: &std::cell::RefCell<EffectsCache>,
+    scroll: Option<blitz_dom::Point<f64>>,
+) {
     let custom_widget_scenes: CustomWidgetSceneMap = HashMap::new();
     let mut generator = BlitzDomPainter::new(
         doc,
@@ -111,6 +130,7 @@ pub fn paint_scene_cached(
         &custom_widget_scenes,
     );
     generator.fx_cache = Some(cache);
+    generator.scroll_override = scroll;
     generator.paint_scene(scene);
 
     // println!(

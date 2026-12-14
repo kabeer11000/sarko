@@ -695,7 +695,7 @@ pub fn response(app: &mut App, tab: u64, req: u32, res: &Result<crate::net::Resp
             // ponytail: frame fetch() bodies arrive whole (no streaming as for the top document).
             Want::Fetch(x) => match res {
                 Ok(r) => {
-                    jsdom::fetch_head(f, x, r.status, &r.content_type, &r.url);
+                    jsdom::fetch_head(f, x, r.status, &r.content_type, &r.url, &r.headers);
                     jsdom::fetch_chunk(f, x, &r.body);
                     jsdom::fetch_end(f, x, None);
                 }

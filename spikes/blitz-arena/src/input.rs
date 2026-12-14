@@ -797,7 +797,7 @@ impl App {
 
 pub fn selftest(app: &mut App) -> bool {
     use_fake_clipboard();
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("interaction.html");
+    let path = crate::tests_dir().join("interaction.html");
     let url = format!("file:///{}", path.display().to_string().replace('\\', "/"));
     app.new_tab(&url);
     let t0 = Instant::now();

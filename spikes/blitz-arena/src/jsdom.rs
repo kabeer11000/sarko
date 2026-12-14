@@ -186,8 +186,12 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         crate::frames::capture(ctx); // iframes (src/frames): native handle for frames.js
         js::eval(ctx, boot_js!("../../../src/prelude.js"), "sarko:prelude");
         js::eval(ctx, boot_js!("webstd/events.js"), "sarko:events"); // webstd: event model, messaging
-        js::eval(ctx, boot_js!("webstd/streams.js"), "sarko:streams"); // WHATWG Streams (tasks/conformance.md)
+        js::eval(ctx, boot_js!("webstd/streams.js"), "sarko:streams"); // WHATWG Streams (tasks/streams.md)
+        js::eval(ctx, boot_js!("webstd/streams-bytes.js"), "sarko:streams-bytes");
+        js::eval(ctx, boot_js!("webstd/streams-writable.js"), "sarko:streams-writable");
+        js::eval(ctx, boot_js!("webstd/streams-transform.js"), "sarko:streams-transform");
         js::eval(ctx, boot_js!("webstd/headers.js"), "sarko:headers"); // Fetch Headers (tasks/conformance.md)
+        js::eval(ctx, boot_js!("webstd/fetch.js"), "sarko:fetch"); // Fetch: Request, Response, fetch(), XHR
         js::eval(ctx, boot_js!("platform.js"), "sarko:platform");
         js::eval(ctx, boot_js!("webstd/encoding.js"), "sarko:encoding"); // webstd: TextEncoder/Decoder (also in workers)
         js::eval(ctx, boot_js!("webstd/dom.js"), "sarko:webstd"); // webstd: CSSOM, geometry, URL, crypto
@@ -700,7 +704,7 @@ pub fn click(p: *mut Root, node: NodeId) -> bool {
 
 /// A fetch()/XHR response head arrived (status 200.., content type, final URL); the body
 /// follows as `fetch_chunk`s and `fetch_end`.
-pub fn fetch_head(p: *mut Root, id: u32, status: u16, content_type: &str, url: &str) {
+pub fn fetch_head(p: *mut Root, id: u32, status: u16, content_type: &str, url: &str, headers: &[(String, String)]) {
     let r = root(p);
     if crate::arena::outside(|| std::env::var_os("SARKO_LOG_FETCH").is_some()) {
         let line = format!("[fetch head] {status} {content_type} {url}");
@@ -709,7 +713,8 @@ pub fn fetch_head(p: *mut Root, id: u32, status: u16, content_type: &str, url: &
     if r.js.has_ctx() {
         js::call(r.js.ctx(), "__sarko_fetch_head", id as f64, Some(&format!("{status}
 {content_type}
-{url}")));
+{url}
+{}", crate::net::headers_to_lines(headers))));
         root(p).js.dirty = true;
     }
 }

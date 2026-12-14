@@ -53,7 +53,9 @@ impl Entry {
     }
 
     pub fn response(self) -> Response {
-        Response { url: self.url, status: 200, content_type: self.content_type, body: self.body }
+        // ponytail: the cache keeps the content type only; store the header list when pages need more.
+        let headers = vec![("content-type".to_string(), self.content_type.clone())];
+        Response { url: self.url, status: 200, content_type: self.content_type, body: self.body, headers }
     }
 }
 

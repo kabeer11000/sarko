@@ -29,6 +29,26 @@ pub struct Response {
     pub status: u16,
     pub content_type: String,
     pub body: Vec<u8>,
+    /// Response header list in arrival order (names lowercase), for fetch()/XHR's
+    /// Response.headers and getAllResponseHeaders(). Empty for synthetic responses.
+    pub headers: Vec<(String, String)>,
+}
+
+/// A header list as "name: value" lines (the fetch head payload and IPC encoding).
+pub fn headers_to_lines(h: &[(String, String)]) -> String {
+    let mut s = String::new();
+    for (k, v) in h {
+        s.push_str(k);
+        s.push_str(": ");
+        s.push_str(v);
+        s.push('\n');
+    }
+    s
+}
+
+/// Inverse of `headers_to_lines`.
+pub fn headers_from_lines(s: &str) -> Vec<(String, String)> {
+    s.lines().filter_map(|l| l.split_once(": ").map(|(k, v)| (k.to_string(), v.to_string()))).collect()
 }
 
 pub type Done = (u64, u32, Result<Response, String>); // (tab, request, result)
@@ -36,7 +56,7 @@ pub type Done = (u64, u32, Result<Response, String>); // (tab, request, result)
 /// Streamed delivery (`Fetcher::start_streaming`): one `Head`, `Data` chunks as they arrive
 /// from the network, then one `End`.
 pub enum Part {
-    Head { url: String, status: u16, content_type: String },
+    Head { url: String, status: u16, content_type: String, headers: Vec<(String, String)> },
     Data(Vec<u8>),
     End(Result<(), String>),
 }
@@ -44,7 +64,7 @@ pub enum Part {
 pub type Chunk = (u64, u32, Part); // (tab, request, part)
 
 /// Called for every body chunk read from the network: (final URL, status, content type, bytes).
-type Sink<'a> = Option<&'a mut dyn FnMut(&str, u16, &str, &[u8])>;
+type Sink<'a> = Option<&'a mut dyn FnMut(&str, u16, &str, &[(String, String)], &[u8])>;
 
 pub struct Fetcher {
     tx: Sender<Done>,
@@ -294,7 +314,7 @@ fn referer(headers: &[(String, String)]) -> Option<&str> {
 }
 
 fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(String, String)], kind: &str, hook: Hook, mut sink: Sink) -> Result<Response, String> {
-    let ok = |body: Vec<u8>, ct: &str| Ok(Response { url: url.to_string(), status: 200, content_type: ct.into(), body });
+    let ok = |body: Vec<u8>, ct: &str| Ok(Response { url: url.to_string(), status: 200, content_type: ct.into(), body, headers: vec![("content-type".to_string(), ct.to_string())] });
     if url == "about:blank" {
         return ok(Vec::new(), "text/html");
     }
@@ -402,6 +422,8 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
             continue;
         }
         let header = |k: &str| resp.headers().get(k).and_then(|v| v.to_str().ok()).map(String::from);
+        // Fetch exposes the header list as received (latin-1 bytes; names lowercase in reqwest).
+        let resp_headers: Vec<(String, String)> = resp.headers().iter().map(|(k, v)| (k.as_str().to_string(), v.as_bytes().iter().map(|&b| b as char).collect())).collect();
         let content_type = header("content-type").unwrap_or_else(|| "text/html".into());
         if let Some((ic, info)) = hook.filter(|(_, r)| r.kind == "document" || r.kind == "download") {
             let head = Head { url: url.clone(), status, content_type: content_type.clone(), disposition: header("content-disposition"), length: header("content-length").and_then(|l| l.parse().ok()) };
@@ -422,13 +444,13 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
             }
             bytes.extend_from_slice(&chunk[..n]);
             if let Some(s) = sink.as_mut() {
-                s(&url, status, &content_type, &chunk[..n]);
+                s(&url, status, &content_type, &resp_headers, &chunk[..n]);
             }
         }
         if status == 200 && req.cacheable() && !req.has("cache-control", "no-store") {
             cache::store(&url, resp.headers(), &content_type, &bytes);
         }
-        return Ok(Response { url, status, content_type, body: bytes });
+        return Ok(Response { url, status, content_type, body: bytes, headers: resp_headers });
     }
 }
 
@@ -784,9 +806,9 @@ impl Fetcher {
         // bounded pool if pages issue hundreds.
         std::thread::spawn(move || {
             let headed = std::cell::Cell::new(false);
-            let mut send_part = |url: &str, status: u16, ct: &str, data: &[u8]| {
+            let mut send_part = |url: &str, status: u16, ct: &str, hs: &[(String, String)], data: &[u8]| {
                 if !headed.replace(true) {
-                    let _ = parts.send((tab, req, Part::Head { url: url.into(), status, content_type: ct.into() }));
+                    let _ = parts.send((tab, req, Part::Head { url: url.into(), status, content_type: ct.into(), headers: hs.to_vec() }));
                 }
                 if !data.is_empty() {
                     let _ = parts.send((tab, req, Part::Data(data.to_vec())));
@@ -841,14 +863,14 @@ impl Fetcher {
 /// Deliver a finished request: whole through `poll`, or (streaming) the parts not sent yet
 /// and `End`. Responses not read from the network (file:, data:, cache hits, interceptor
 /// answers) stream as one chunk.
-fn finish(stream: bool, tx: &Sender<Done>, parts: &Sender<Chunk>, (tab, req): (u64, u32), res: Result<Response, String>, send_part: &mut dyn FnMut(&str, u16, &str, &[u8]), headed: bool) {
+fn finish(stream: bool, tx: &Sender<Done>, parts: &Sender<Chunk>, (tab, req): (u64, u32), res: Result<Response, String>, send_part: &mut dyn FnMut(&str, u16, &str, &[(String, String)], &[u8]), headed: bool) {
     if !stream {
         let _ = tx.send((tab, req, res));
         return;
     }
     let end = res.map(|r| {
         if !headed {
-            send_part(&r.url, r.status, &r.content_type, &r.body);
+            send_part(&r.url, r.status, &r.content_type, &r.headers, &r.body);
         }
     });
     let _ = parts.send((tab, req, Part::End(end)));

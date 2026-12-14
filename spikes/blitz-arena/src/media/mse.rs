@@ -155,7 +155,7 @@ mod tests {
 
     #[test]
     fn fmp4_ranges_and_samples() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/media");
+        let dir = crate::tests_dir().join("media");
         let v = std::fs::read(dir.join("v.mp4")).unwrap();
         let f = Feed::default();
         // Split appends mid-box: the scan must wait for whole boxes.

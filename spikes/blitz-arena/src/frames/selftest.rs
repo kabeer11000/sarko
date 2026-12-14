@@ -6,7 +6,7 @@ use crate::engine::App;
 use std::time::{Duration, Instant};
 
 fn page(name: &str) -> String {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join(name);
+    let path = crate::tests_dir().join(name);
     format!("file:///{}", path.display().to_string().replace('\\', "/"))
 }
 
