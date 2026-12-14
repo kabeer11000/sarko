@@ -29,15 +29,25 @@ fn spawn_timer() {
         crate::arena::outside(|| {
             std::thread::Builder::new()
                 .name("sm-watchdog".into())
-                .spawn(|| loop {
-                    std::thread::sleep(Duration::from_millis(50));
-                    let d = DEADLINE.load(SeqCst);
-                    let cx = CX.load(SeqCst);
-                    if d != 0 && now_ms() > d && !cx.is_null() {
-                        // Safety: thread-safe by contract (js/public/Interrupt.h); cx is the
-                        // context of the running entry. A late request after the entry ended
-                        // only makes the next entry's callback find a fresh deadline.
-                        unsafe { mozjs::jsapi::JS_RequestInterruptCallback(cx) };
+                .spawn(|| {
+                    let sample = std::env::var_os("SARKO_JS_SAMPLE").is_some();
+                    loop {
+                        std::thread::sleep(Duration::from_millis(50));
+                        let d = DEADLINE.load(SeqCst);
+                        let cx = CX.load(SeqCst);
+                        // SARKO_JS_SAMPLE=1: print the JS stack of a running script about every
+                        // 300 ms (finds runaway loops and recursion; stdout).
+                        if sample && d != 0 && !cx.is_null() && now_ms() % 300 < 60 {
+                            SAMPLE.store(true, SeqCst);
+                            // Safety: as below.
+                            unsafe { mozjs::jsapi::JS_RequestInterruptCallback(cx) };
+                        }
+                        if d != 0 && now_ms() > d && !cx.is_null() {
+                            // Safety: thread-safe by contract (js/public/Interrupt.h); cx is the
+                            // context of the running entry. A late request after the entry ended
+                            // only makes the next entry's callback find a fresh deadline.
+                            unsafe { mozjs::jsapi::JS_RequestInterruptCallback(cx) };
+                        }
                     }
                 })
                 .expect("SpiderMonkey watchdog thread");
@@ -57,7 +67,15 @@ pub fn disarm() {
 }
 
 /// JSInterruptCallback: false terminates the running script.
+/// Set by the watchdog when SARKO_JS_SAMPLE wants the next interrupt to print the stack.
+static SAMPLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub unsafe extern "C" fn interrupt(_cx: *mut JSContext) -> bool {
+    if SAMPLE.swap(false, SeqCst) {
+        println!("SAMPLE ----");
+        // Safety: called on the context's own thread inside its interrupt callback.
+        unsafe { mozjs::glue::DumpJSStack(_cx, false, false, false) };
+    }
     let d = DEADLINE.load(SeqCst);
     if d == 0 || now_ms() <= d {
         return true;
