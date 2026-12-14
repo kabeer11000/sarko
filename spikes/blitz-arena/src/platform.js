@@ -1051,13 +1051,4 @@
 
 // URL.canParse / URL.parse: webstd/dom.js (GitHub's landing page relies on canParse).
 
-(function () {
-  // DOMTokenList is iterable (YouTube walks `for (const c of el.classList)`).
-  const CL = Object.getPrototypeOf(document.createElement('div').classList);
-  CL[Symbol.iterator] = function () { return this.list[Symbol.iterator](); };
-  CL.values = CL[Symbol.iterator];
-  CL.keys = function () { return this.list.keys(); };
-  CL.entries = function () { return this.list.entries(); };
-  if (!Object.getOwnPropertyDescriptor(CL, 'value')) Object.defineProperty(CL, 'value', { get() { return this.el.className; }, set(v) { this.el.className = v; }, configurable: true });
-  CL.supports = () => true;
-})();
+// DOMTokenList (iterable, value, supports): prelude.js ClassList.

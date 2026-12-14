@@ -233,24 +233,38 @@
     return s;
   }
 
+  // DOMTokenList over the class attribute. Reads and writes the attribute through
+  // Element.prototype, never the element's `className` property: pages may shadow that
+  // (Polymer's className property observer calls classList.add, which recursed forever).
+  const EPget = (el) => Element.prototype.getAttribute.call(el, 'class');
+  const EPset = (el, v) => Element.prototype.setAttribute.call(el, 'class', v);
+  const token = (c) => {
+    c = String(c);
+    if (c === '') throw new DOMException("The token provided must not be empty.", 'SyntaxError');
+    if (/[\t\n\f\r ]/.test(c)) throw new DOMException("The token provided ('" + c + "') contains HTML space characters, which are not valid in tokens.", 'InvalidCharacterError');
+    return c;
+  };
   class ClassList {
     constructor(el) { this.el = el; }
-    get list() { return (this.el.className || '').split(/\s+/).filter(Boolean); }
+    get list() { return [...new Set((EPget(this.el) || '').split(/[\t\n\f\r ]+/).filter(Boolean))]; }
     get length() { return this.list.length; }
-    item(i) { return this.list[i] || null; }
-    contains(c) { return this.list.includes(c); }
-    add(...cs) { const l = this.list; for (const c of cs) if (!l.includes(c)) l.push(c); this.el.className = l.join(' '); }
-    remove(...cs) { this.el.className = this.list.filter((c) => !cs.includes(c)).join(' '); }
+    item(i) { return this.list[i] ?? null; }
+    contains(c) { return this.list.includes(String(c)); }
+    add(...cs) { cs = cs.map(token); const l = this.list; for (const c of cs) if (!l.includes(c)) l.push(c); EPset(this.el, l.join(' ')); }
+    remove(...cs) { cs = cs.map(token); EPset(this.el, this.list.filter((c) => !cs.includes(c)).join(' ')); }
     toggle(c, force) {
+      c = token(c);
       const has = this.contains(c);
       const want = force === undefined ? !has : !!force;
       if (want && !has) this.add(c); else if (!want && has) this.remove(c);
       return want;
     }
-    replace(a, b) { if (!this.contains(a)) return false; this.remove(a); this.add(b); return true; }
-    forEach(fn) { this.list.forEach(fn); }
-    toString() { return this.el.className; }
-    get value() { return this.el.className; }
+    replace(a, b) { a = token(a); b = token(b); const l = this.list; const i = l.indexOf(a); if (i < 0) return false; l[i] = b; EPset(this.el, [...new Set(l)].join(' ')); return true; }
+    supports() { return true; }
+    forEach(fn, self) { this.list.forEach(fn, self); }
+    toString() { return EPget(this.el) || ''; }
+    get value() { return EPget(this.el) || ''; }
+    set value(v) { EPset(this.el, String(v)); }
     // DOMTokenList is iterable (YouTube's base module spreads classList).
     [Symbol.iterator]() { return this.list[Symbol.iterator](); }
     values() { return this.list.values(); }

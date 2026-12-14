@@ -27,6 +27,15 @@ body { font-family: sans-serif; margin: 20px }
   check('querySelectorAll', document.querySelectorAll('#grid div').length === 6);
   grid.firstElementChild.classList.add('first');
   check('classList', grid.querySelector('.first') !== null);
+  // classList works on the attribute even when a page shadows className (Polymer: its
+  // className observer calls classList.add; going through className recursed forever).
+  const sh = document.createElement('div');
+  let calls = 0;
+  Object.defineProperty(sh, 'className', { get() { return 'shadowed'; }, set(v) { if (++calls < 50) this.classList.add('again'); } });
+  sh.classList.add('a', 'b');
+  sh.classList.toggle('b');
+  let bad = false; try { sh.classList.add('x y'); } catch (e) { bad = e.name === 'InvalidCharacterError'; }
+  check('classList ignores shadowed className, validates tokens', calls === 0 && sh.getAttribute('class') === 'a' && sh.classList.value === 'a' && bad);
   const box = document.createElement('div');
   box.innerHTML = '<b>bold</b> and <i>italic</i>';
   document.body.appendChild(box);
