@@ -17,6 +17,43 @@ g.importScripts = (...urls) => { for (const u of urls) (0, eval)(N(OP.workerImpo
 g.location = { href: HREF, toString: () => HREF, origin: HREF.replace(/^(\w+:\/\/[^/]+).*$/, '$1') };
 g.navigator = { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) sarko/0.1', hardwareConcurrency: 1, language: 'en-US', onLine: true };
 g.structuredClone = (v) => C.clone(v);
+// MessageChannel inside the worker (scheduling libraries post to themselves through one).
+// ponytail: ports stay within this worker; transferring a port to the page is not supported.
+class MessagePort {
+  constructor() { this.onmessage = null; this.__l = []; this.__other = null; }
+  postMessage(data) { const o = this.__other; if (!o) return; const v = C.clone(data); g.setTimeout(() => o.__deliver(v), 0); }
+  __deliver(data) { const ev = { type: 'message', data, target: this, currentTarget: this, ports: [] }; if (typeof this.onmessage === 'function') this.onmessage(ev); for (const f of this.__l) f.call(this, ev); }
+  addEventListener(t, f) { if (t === 'message' && typeof f === 'function') this.__l.push(f); }
+  removeEventListener(t, f) { this.__l = this.__l.filter((x) => x !== f); }
+  start() {}
+  close() { if (this.__other) this.__other.__other = null; this.__other = null; }
+}
+g.MessagePort = MessagePort;
+g.MessageChannel = class MessageChannel { constructor() { this.port1 = new MessagePort(); this.port2 = new MessagePort(); this.port1.__other = this.port2; this.port2.__other = this.port1; } };
+// base64 (not built into the JS engines).
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+g.btoa = (s) => {
+  s = String(s);
+  let out = '';
+  for (let i = 0; i < s.length; i += 3) {
+    const a = s.charCodeAt(i), b = s.charCodeAt(i + 1), c = s.charCodeAt(i + 2);
+    if (a > 255 || b > 255 || c > 255) throw new Error('InvalidCharacterError: btoa: characters outside Latin1');
+    const n = (a << 16) | ((b || 0) << 8) | (c || 0);
+    out += B64[n >> 18] + B64[(n >> 12) & 63] + (i + 1 < s.length ? B64[(n >> 6) & 63] : '=') + (i + 2 < s.length ? B64[n & 63] : '=');
+  }
+  return out;
+};
+g.atob = (s) => {
+  s = String(s).replace(/[\t\n\f\r ]/g, '');
+  if (s.length % 4 === 0) s = s.replace(/==?$/, '');
+  if (s.length % 4 === 1 || /[^A-Za-z0-9+/]/.test(s)) throw new Error('InvalidCharacterError: atob: not base64');
+  let out = '', bits = 0, n = 0;
+  for (const ch of s) { n = (n << 6) | B64.indexOf(ch); bits += 6; if (bits >= 8) { bits -= 8; out += String.fromCharCode((n >> bits) & 255); } }
+  return out;
+};
+const timeOrigin = Date.now();
+// performance in workers (reCAPTCHA's worker reads performance.now()).
+g.performance = { timeOrigin, now: () => Date.now() - timeOrigin, mark() {}, measure() {}, getEntriesByName: () => [], getEntriesByType: () => [], clearMarks() {}, clearMeasures() {} };
 
 const timers = new Map();
 let nextTimer = 1;

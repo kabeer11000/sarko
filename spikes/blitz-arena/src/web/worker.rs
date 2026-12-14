@@ -66,6 +66,7 @@ fn boot(p: *mut Root, w: usize, code: &str) {
         include_str!("clone.js"),
         js_string(&url)
     );
+    js::eval(ctx, include_str!("../webstd/encoding.js"), "sarko:encoding"); // TextEncoder/Decoder
     js::eval(ctx, &src, "sarko:worker");
     if !js::eval(ctx, code, &url) {
         state(p).up.push((id, "\u{1}error".into()));

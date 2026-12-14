@@ -187,7 +187,8 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, include_str!("../../../src/prelude.js"), "sarko:prelude");
         js::eval(ctx, include_str!("webstd/events.js"), "sarko:events"); // webstd: event model, messaging
         js::eval(ctx, include_str!("platform.js"), "sarko:platform");
-        js::eval(ctx, include_str!("webstd/dom.js"), "sarko:webstd"); // webstd: CSSOM, geometry, URL, encoding, crypto
+        js::eval(ctx, include_str!("webstd/encoding.js"), "sarko:encoding"); // webstd: TextEncoder/Decoder (also in workers)
+        js::eval(ctx, include_str!("webstd/dom.js"), "sarko:webstd"); // webstd: CSSOM, geometry, URL, crypto
         js::eval(ctx, include_str!("media.js"), "sarko:media");
         js::eval(ctx, include_str!("anim/anim.js"), "sarko:anim"); // animations stream: events, WAAPI
         crate::web::install(ctx); // web stream (src/web): storage, canvas, sockets, workers
