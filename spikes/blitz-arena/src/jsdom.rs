@@ -1596,6 +1596,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 0 => vp.window_size.0 as f64 / vp.scale_f64(),
                 1 => vp.window_size.1 as f64 / vp.scale_f64(),
                 3 => doc.viewport_scroll().x,
+                4 => vp.scale_f64(), // devicePixelRatio
                 _ => r.scroll,
             })
         }
