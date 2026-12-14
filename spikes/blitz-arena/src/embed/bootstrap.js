@@ -152,10 +152,9 @@ function (nonce, allowed, ua) {
         }
         case 'require': return allowed ? require : undefined;
         case 'beforeunload': {
-          const ev = new Event('beforeunload', { cancelable: true });
-          ev.returnValue = '';
+          const ev = new BeforeUnloadEvent('beforeunload', { cancelable: true });
           G.dispatchEvent(ev);
-          return !!(ev.defaultPrevented || ev.returnValue);
+          return ev.defaultPrevented || ev.returnValue !== '';
         }
       }
     },

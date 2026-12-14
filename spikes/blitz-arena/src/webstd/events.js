@@ -222,6 +222,14 @@
     const C = { [name]: class extends B { constructor(type, init) { super(type, init); for (const k in defs) this[k] = init && init[k] !== undefined ? init[k] : defs[k]; } } }[name];
     globalThis[name] = C;
   }
+  // HTML: BeforeUnloadEvent.returnValue is a DOMString ("" by default) shadowing the boolean
+  // Event.returnValue; a non-empty value asks for the unload prompt, like preventDefault().
+  const buRV = new WeakMap();
+  Object.defineProperty(globalThis.BeforeUnloadEvent.prototype, 'returnValue', {
+    get() { return buRV.has(this) ? buRV.get(this) : ''; },
+    set(v) { buRV.set(this, String(v)); },
+    configurable: true, enumerable: true,
+  });
   const ME = globalThis.MouseEvent.prototype, KE = globalThis.KeyboardEvent.prototype;
   for (const P of [ME, KE, globalThis.TouchEvent.prototype]) P.getModifierState = function (k) { return !!({ Control: this.ctrlKey, Shift: this.shiftKey, Alt: this.altKey, Meta: this.metaKey })[k]; };
   Object.defineProperties(ME, {
