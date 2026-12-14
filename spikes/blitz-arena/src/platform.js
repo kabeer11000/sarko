@@ -5,20 +5,10 @@
   const native = globalThis.__sarko_native;
   delete globalThis.__sarko_native;
 
-  class Headers {
-    constructor(init) {
-      this.m = new Map();
-      if (init) for (const [k, v] of init instanceof Headers ? init.m : Array.isArray(init) ? init : Object.entries(init)) this.m.set(String(k).toLowerCase(), String(v));
-    }
-    get(k) { const v = this.m.get(String(k).toLowerCase()); return v === undefined ? null : v; }
-    set(k, v) { this.m.set(String(k).toLowerCase(), String(v)); }
-    append(k, v) { this.set(k, v); }
-    has(k) { return this.m.has(String(k).toLowerCase()); }
-    delete(k) { this.m.delete(String(k).toLowerCase()); }
-    forEach(fn) { this.m.forEach((v, k) => fn(v, k, this)); }
-    entries() { return this.m.entries(); }
-    [Symbol.iterator]() { return this.m.entries(); }
-  }
+  // Headers: webstd/headers.js (Fetch spec, guards, sort-and-combine); HI reaches its internals.
+  const HI = globalThis.__sarko_headers_internal;
+  delete globalThis.__sarko_headers_internal;
+  const Headers = globalThis.Headers;
 
   // UTF-8 decoding in native code (op 51 takes a binary string: one char per byte).
   const latin1 = (u) => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return s; };
@@ -97,6 +87,12 @@
     src.end();
     return { stream: src.stream(), type };
   }
+  // A Headers copy with the same guard and list (clone()).
+  function copyHeaders(h) {
+    const out = HI.create(HI.guard(h));
+    for (const [k, v] of HI.list(h)) HI.appendRaw(out, k, v);
+    return out;
+  }
   // https://fetch.spec.whatwg.org/#concept-body-consume-body: convert(bytes) gives the value.
   function consumeBody(s, convert) {
     if (unusable(s)) return S.rejectedWith(new TypeError('Body has already been consumed.'));
@@ -129,8 +125,9 @@
       this.status = (init && init.status) || 200;
       this.ok = this.status >= 200 && this.status < 300;
       this.statusText = (init && init.statusText) || '';
-      this.headers = new Headers(init && init.headers);
-      if (b && b.type && !this.headers.has('content-type')) this.headers.set('content-type', b.type);
+      this.headers = HI.create('response', init && init.headers);
+      // Fetch "initialize a response": the body's Content-Type if the headers lack one.
+      if (b && b.type && !this.headers.has('content-type')) HI.appendRaw(this.headers, 'content-type', b.type);
       this.url = (init && init.url) || '';
       this.type = 'basic';
       this.redirected = false;
@@ -139,17 +136,27 @@
     clone() {
       const s = resBody.get(this);
       if (unusable(s)) throw new TypeError('Response body is already used');
-      const r = new Response(null, { status: this.status, statusText: this.statusText, headers: this.headers, url: this.url });
+      const r = new Response(null, { status: this.status, statusText: this.statusText, url: this.url });
+      r.headers = copyHeaders(this.headers);
       if (s) { const [a, b] = S.ReadableStreamTee(s, true); resBody.set(this, a); resBody.set(r, b); }
       return r;
     }
     static json(data, init) { const h = new Headers(init && init.headers); if (!h.has('content-type')) h.set('content-type', 'application/json'); return new Response(JSON.stringify(data), Object.assign({}, init, { headers: h })); }
-    static error() { return new Response(null, { status: 0 }); }
+    static error() { const r = new Response(null, { status: 0 }); HI.guard(r.headers, 'immutable'); return r; }
   }
   bodyMixin(Response, (o) => { if (!resBody.has(o)) throw new TypeError('Illegal invocation'); return resBody.get(o); });
 
   // Body as text for Request.text() and the fallback when forms.js (__sarko_body, which also
   // sends binary bodies as bytes) is not loaded.
+  // Fetch "extract a body": the Content-Type each body kind implies (FormData's boundary is
+  // chosen when the request is sent, by forms.js).
+  function bodyType(b) {
+    if (b == null) return null;
+    if (typeof b === 'string') return 'text/plain;charset=UTF-8';
+    if (globalThis.URLSearchParams && b instanceof URLSearchParams) return 'application/x-www-form-urlencoded;charset=UTF-8';
+    if (globalThis.Blob && b instanceof Blob) return b.type || null;
+    return null;
+  }
   function bodyText(b) {
     if (b == null) return '';
     if (typeof b === 'string') return b;
@@ -200,7 +207,7 @@
     const q = reqSlots.get(r);
     if (q.signal && q.signal.aborted) return Promise.reject(q.signal.reason || new DOMException('The operation was aborted.', 'AbortError'));
     const send = (body) => startFetch(q.url, q.method, body, q.headers).then(
-      (res) => new Response(res.src, { status: res.status, headers: { 'content-type': res.ct }, url: res.url })
+      (res) => { const r = new Response(res.src, { status: res.status, headers: res.ct ? { 'content-type': res.ct } : undefined, url: res.url }); HI.guard(r.headers, 'immutable'); return r; }
     );
     // ponytail: a ReadableStream request body is read fully, then sent (no streaming upload).
     return S.is(q.body, 'RS') ? S.then(consumeBody(q.stream, (u) => u), send) : send(q.body);
@@ -218,12 +225,13 @@
       const src = input instanceof Request ? slot(input) : null;
       const base = (globalThis.document && document.baseURI) || (globalThis.location && location.href);
       const url = src ? src.url : String(new URL(String(input), base && base !== 'about:blank' ? base : undefined));
-      const method = init.method !== undefined ? String(init.method).toUpperCase() : src ? src.method : 'GET';
-      if (method === 'CONNECT' || method === 'TRACE' || method === 'TRACK') throw new TypeError("'" + init.method + "' HTTP method is unsupported.");
+      // Fetch "normalize a method": only the six standard methods are uppercased.
+      let method = src ? src.method : 'GET';
+      if (init.method !== undefined) { method = String(init.method); if (/^(delete|get|head|options|post|put)$/i.test(method)) method = method.toUpperCase(); }
+      if (/^(connect|trace|track)$/i.test(method)) throw new TypeError("'" + method + "' HTTP method is unsupported.");
       // RequestInit.duplex: enum RequestDuplex { "half" }.
       if (init.duplex !== undefined && String(init.duplex) !== 'half') throw new TypeError("RequestInit.duplex must be 'half'");
       const keepalive = init.keepalive !== undefined ? !!init.keepalive : src ? src.keepalive : false;
-      const headers = new Headers(init.headers !== undefined ? init.headers : src ? src.headers : undefined);
       // Body (Fetch, Request constructor steps 36-44): the init body is extracted; otherwise the
       // input request's body moves into this one through a proxy, which disturbs the input.
       const initBody = init.body != null ? init.body : null;
@@ -231,8 +239,7 @@
       let body = null, stream = null;
       if (initBody !== null) {
         const b = extractBody(initBody, keepalive);
-        if (b.type && !headers.has('content-type')) headers.set('content-type', b.type);
-        if (S.is(initBody, 'RS') && init.duplex === undefined) throw new TypeError("RequestInit.duplex is required for a ReadableStream body");
+        if (S.is(initBody, 'RS') && init.duplex === undefined) throw new TypeError('RequestInit.duplex is required for a ReadableStream body');
         body = initBody; stream = b.stream;
       } else if (src && src.stream) {
         if (unusable(src.stream)) throw new TypeError('The input request body is already used');
@@ -241,7 +248,8 @@
         body = src.body; stream = S.slots.get(t.readable);
       }
       reqSlots.set(this, {
-        url, method, body, stream, headers,
+        url, method, body, stream,
+        headers: HI.create((init.mode || (src ? src.mode : 'cors')) === 'no-cors' ? 'request-no-cors' : 'request', init.headers !== undefined ? init.headers : src ? src.headers : undefined),
         signal: init.signal !== undefined ? init.signal : src ? src.signal : null,
         credentials: init.credentials || (src ? src.credentials : 'same-origin'),
         mode: init.mode || (src ? src.mode : 'cors'),
@@ -252,13 +260,17 @@
         integrity: init.integrity || (src ? src.integrity : ''),
         keepalive,
       });
+      // Fetch Request constructor: the init body's Content-Type goes into the headers if missing
+      // (bodyType, not extractBody's: FormData's boundary is chosen when the request is sent).
+      const bt = bodyType(initBody);
+      if (bt && !this.headers.has('content-type')) this.headers.append('content-type', bt);
     }
     // https://fetch.spec.whatwg.org/#dom-request-clone: same state, the body teed.
     clone() {
       const q = slot(this);
       if (unusable(q.stream)) throw new TypeError('Body has already been consumed.');
       const r = Object.create(Request.prototype);
-      const c = Object.assign({}, q, { headers: new Headers(q.headers) });
+      const c = Object.assign({}, q, { headers: copyHeaders(q.headers) });
       if (q.stream) [q.stream, c.stream] = S.ReadableStreamTee(q.stream, true);
       reqSlots.set(r, c);
       return r;

@@ -93,11 +93,14 @@ pub struct Link {
     next: u32,
     kids: Vec<Kid>,
     inbox: Vec<Msg>,
+    /// Top document only: window.name (HTML "browsing context name"; a frame's lives in its
+    /// parent's Kid so it survives the frame's navigations).
+    name: String,
 }
 
 impl Default for Link {
     fn default() -> Self {
-        Link { id: 0, parent: 0, node: 0, sandbox: ALL, started: false, load_fired: false, next: 0, kids: Vec::new(), inbox: Vec::new() }
+        Link { id: 0, parent: 0, node: 0, sandbox: ALL, started: false, load_fired: false, next: 0, kids: Vec::new(), inbox: Vec::new(), name: String::new() }
     }
 }
 
@@ -363,7 +366,7 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
         "info" => {
             let l = &root(p).frame;
             let parent = if l.parent == 0 { -1 } else { root(l.parent as *mut Root).frame.id as i64 };
-            let name = kid(p).map(|k| k.name.clone()).unwrap_or_default();
+            let name = kid(p).map_or_else(|| l.name.clone(), |k| k.name.clone());
             Ret::Str(format!("{{\"id\":{},\"parent\":{parent},\"name\":{},\"origin\":{},\"sandbox\":{}}}", l.id, jstr(&name), jstr(&origin_str(p)), l.sandbox))
         }
         "window" => {
@@ -445,8 +448,9 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
             }
         }
         "setName" => {
-            if let Some(k) = kid(p) {
-                k.name = arg(0).string();
+            match kid(p) {
+                Some(k) => k.name = arg(0).string(),
+                None => root(p).frame.name = arg(0).string(),
             }
             Ret::Undef
         }
