@@ -1,0 +1,248 @@
+# WPT baseline for fetch/ (scripts/wpt/report.py update; format in its docstring).
+/fetch/api/abort/request.any.html	OK	4/18	passes
+	PASS	Aborting a request after calling arrayBuffer()
+	PASS	Aborting a request after calling blob()
+	PASS	Aborting a request after calling json()
+	PASS	Aborting a request after calling text()
+/fetch/api/basic/fetch-in-popup-from-iframe.html	OK	0/1	passes
+/fetch/api/basic/gc.any.html	OK	4/6
+	FAIL	GC/CC should not abruptly close the stream while being consumed by Response
+	FAIL	GC/CC should not discard a FormData body's Blob before its stream is read
+/fetch/api/basic/header-value-combining.any.html	OK	1/6	passes
+	PASS	response.headers.get('content-length') expects 0
+/fetch/api/basic/historical.any.html	OK	3/3
+/fetch/api/basic/mediasource.window.html	OK	1/1
+/fetch/api/basic/request-head.any.html	OK	1/1
+/fetch/api/basic/scheme-about.any.html	OK	3/7	passes
+	PASS	Fetching about:config with method GET is KO
+	PASS	Fetching about:invalid.com with method GET is KO
+	PASS	Fetching about:unicorn with method GET is KO
+/fetch/api/basic/scheme-data.any.html	OK	7/8
+	FAIL	Fetching [HEAD] data:,response%27s%20body is OK
+/fetch/api/basic/stream-safe-creation.any.html	ERROR	3/63	passes
+	PASS	Object.prototype.start accessor returning invalid value should not affect stream creation by 'fetch'
+	PASS	throwing Object.prototype.start accessor should not affect stream creation by 'fetch'
+	PASS	throwing Object.prototype.type accessor should not affect stream creation by 'fetch'
+/fetch/api/body/formdata.any.html	OK	1/3	passes
+	PASS	Consume multipart/form-data headers case-insensitively
+/fetch/api/body/mime-type.any.html	OK	20/20
+/fetch/api/body/textstream.any.html	OK	4/14	passes
+	PASS	Request.textStream() on consumed body throws TypeError
+	PASS	Request.textStream() on locked body throws TypeError
+	PASS	Response.textStream() on consumed body throws TypeError
+	PASS	Response.textStream() on locked body throws TypeError
+/fetch/api/cors/cors-basic.any.html	OK	4/15	passes
+	PASS	Cross domain basic usage [server forbid CORS]
+	PASS	Cross domain different port [server forbid CORS]
+	PASS	Cross domain different protocol [server forbid CORS]
+	PASS	Same domain different protocol different port [server forbid CORS]
+/fetch/api/cors/cors-keepalive.any.html	TIMEOUT	4/55	passes
+	PASS	[keepalive] Cross domain basic usage [cors mode, server forbid CORS]
+	PASS	[keepalive] Cross domain different port [cors mode, server forbid CORS]
+	PASS	[keepalive] Cross domain different protocol [cors mode, server forbid CORS]
+	PASS	[keepalive] Same domain different protocol different port [cors mode, server forbid CORS]
+/fetch/api/cors/data-url-iframe.html	OK	2/3
+	FAIL	fetching "top.txt" without ACAO should be rejected.
+/fetch/api/cors/data-url-shared-worker.html	TIMEOUT	0/3	passes
+/fetch/api/cors/data-url-worker.html	OK	2/3
+	FAIL	fetching "top.txt" without ACAO should be rejected.
+/fetch/api/cors/sandboxed-iframe.html	OK	0/1	passes
+/fetch/api/headers/header-forbidden-compression-dictionary.tentative.any.html	OK	4/6
+	FAIL	Available-Dictionary is a forbidden request header name
+	FAIL	Dictionary-ID is a forbidden request header name
+/fetch/api/headers/header-setcookie.any.html	OK	24/24
+/fetch/api/headers/headers-basic.any.html	OK	23/23
+/fetch/api/headers/headers-casing.any.html	OK	4/4
+/fetch/api/headers/headers-combine.any.html	OK	6/6
+/fetch/api/headers/headers-errors.any.html	OK	18/18
+/fetch/api/headers/headers-forbidden-override.any.html	OK	90/90
+/fetch/api/headers/headers-no-cors.any.html	OK	27/27
+/fetch/api/headers/headers-normalize.any.html	OK	3/3
+/fetch/api/headers/headers-record.any.html	OK	13/13
+/fetch/api/headers/headers-structure.any.html	OK	8/8
+/fetch/api/redirect/redirect-keepalive.any.html	TIMEOUT	0/6	passes
+/fetch/api/request/forbidden-method.any.html	OK	6/6
+/fetch/api/request/multi-globals/construct-in-detached-frame.window.html	OK	0/1	passes
+/fetch/api/request/multi-globals/url-parsing.html	OK	0/1	passes
+/fetch/api/request/request-bad-port.any.html	OK	83/84
+	FAIL	Request on a port that is not bad should succeed through the proxy.
+/fetch/api/request/request-cache-default-conditional.any.html	OK	0/40	passes
+/fetch/api/request/request-cache-default.any.html	OK	0/8	passes
+/fetch/api/request/request-cache-force-cache.any.html	OK	0/16	passes
+/fetch/api/request/request-cache-no-cache.any.html	OK	0/4	passes
+/fetch/api/request/request-cache-no-store.any.html	OK	0/8	passes
+/fetch/api/request/request-cache-only-if-cached.any.html	OK	0/14	passes
+/fetch/api/request/request-cache-reload.any.html	OK	0/12	passes
+/fetch/api/request/request-clone-readable-stream-body.any.html	OK	0/1	passes
+/fetch/api/request/request-constructor-init-body-override.any.html	OK	1/2
+	FAIL	Check that the body of a new request can be duplicated from an existing Request object
+/fetch/api/request/request-consume-empty.any.html	OK	6/14	passes
+	PASS	Consume empty ArrayBuffer request body as text
+	PASS	Consume empty URLSearchParams request body as text
+	PASS	Consume empty blob request body as arrayBuffer
+	PASS	Consume empty blob request body as text
+	PASS	Consume empty text request body as arrayBuffer
+	PASS	Consume empty text request body as text
+/fetch/api/request/request-consume.any.html	OK	45/45
+/fetch/api/request/request-disturbed.any.html	OK	4/9	passes
+	PASS	Check cloning a disturbed request
+	PASS	Check consuming a disturbed request
+	PASS	Check creating a new request with a new body from a disturbed request
+	PASS	Input request used for creating new request with a new body is not disturbed
+/fetch/api/request/request-error.any.html	OK	17/22
+	FAIL	Bad cache init parameter value
+	FAIL	Bad credentials init parameter value
+	FAIL	Bad mode init parameter value
+	FAIL	Bad redirect init parameter value
+	FAIL	Bad referrerPolicy init parameter value
+/fetch/api/request/request-headers.any.html	OK	61/61
+/fetch/api/request/request-init-002.any.html	OK	7/8
+	FAIL	Initialize Request's body with "hi!", text/plain;charset=UTF-8
+/fetch/api/request/request-init-contenttype.any.html	OK	16/18
+	FAIL	Can override Content-Type for Request with ReadableStream body
+	FAIL	Default Content-Type for Request with ReadableStream body
+/fetch/api/request/request-init-priority.any.html	OK	6/8
+	FAIL	fetch() with an invalid priority returns a rejected promise with a TypeError
+	FAIL	new Request() throws a TypeError if any of RequestInit's members' values are invalid
+/fetch/api/request/request-init-stream.any.html	OK	8/23	passes
+	PASS	It is OK to omit .duplex when the body is a Blob.
+	PASS	It is OK to omit .duplex when the body is a Uint8Array.
+	PASS	It is OK to omit .duplex when the body is a string.
+	PASS	It is OK to omit .duplex when the body is null.
+	PASS	It is OK to set .duplex = 'half' when the body is a Blob.
+	PASS	It is OK to set .duplex = 'half' when the body is a Uint8Array.
+	PASS	It is OK to set .duplex = 'half' when the body is a string.
+	PASS	It is OK to set .duplex = 'half' when the body is null.
+/fetch/api/request/request-keepalive.any.html	OK	1/2
+	FAIL	keepalive flag with stream body
+/fetch/api/request/request-structure.any.html	OK	24/24
+/fetch/api/request/url-encoding.html	OK	2/2
+/fetch/api/response/json.any.html	OK	1/2
+	FAIL	Ensure the correct JSON parser is used
+/fetch/api/response/multi-globals/url-parsing.html	OK	0/1	passes
+/fetch/api/response/response-arraybuffer-realm.window.html	TIMEOUT	0/1	passes
+/fetch/api/response/response-blob-realm.any.html	TIMEOUT	0/1	passes
+/fetch/api/response/response-body-read-task-handling.html	OK	1/2
+	FAIL	piping from a body stream to a JS-written WritableStream should occur in a microtask scope
+/fetch/api/response/response-clone-iframe.window.html	TIMEOUT	0/1	passes
+/fetch/api/response/response-consume-empty.any.html	OK	6/14	passes
+	PASS	Consume empty ArrayBuffer response body as text
+	PASS	Consume empty URLSearchParams response body as text
+	PASS	Consume empty blob response body as arrayBuffer
+	PASS	Consume empty blob response body as text
+	PASS	Consume empty text response body as arrayBuffer
+	PASS	Consume empty text response body as text
+/fetch/api/response/response-consume-stream.any.html	OK	14/15
+	FAIL	Reading with offset from Response stream
+/fetch/api/response/response-consume.html	OK	26/40
+	FAIL	Consume response's body: from FormData to blob
+	FAIL	Consume response's body: from URLSearchParams to blob
+	FAIL	Consume response's body: from blob to blob
+	FAIL	Consume response's body: from fetch to blob
+	FAIL	Consume response's body: from multipart form data blob to formData
+	FAIL	Consume response's body: from stream to arrayBuffer
+	FAIL	Consume response's body: from stream to blob
+	FAIL	Consume response's body: from stream to json
+	FAIL	Consume response's body: from stream to text
+	FAIL	Consume response's body: from stream with correct multipart type to formData
+	FAIL	Consume response's body: from stream with correct urlencoded type to formData
+	FAIL	Consume response's body: from stream without correct multipart type to formData (error case)
+	FAIL	Consume response's body: from stream without correct urlencoded type to formData (error case)
+	FAIL	Consume response's body: from text to blob
+/fetch/api/response/response-error-from-stream.any.html	OK	0/2	passes
+/fetch/api/response/response-error.any.html	OK	10/10
+/fetch/api/response/response-form-data.html	OK	13/14
+	FAIL	Empty form data
+/fetch/api/response/response-from-stream.any.html	OK	0/3	passes
+/fetch/api/response/response-headers-guard.any.html	OK	1/1
+/fetch/api/response/response-init-001.any.html	OK	9/9
+/fetch/api/response/response-init-002.any.html	OK	8/8
+/fetch/api/response/response-init-contenttype.any.html	OK	16/18
+	FAIL	Can override Content-Type for Response with ReadableStream body
+	FAIL	Default Content-Type for Response with ReadableStream body
+/fetch/api/response/response-static-error.any.html	OK	2/2
+/fetch/api/response/response-static-json.any.html	OK	16/16
+/fetch/api/response/response-static-redirect.any.html	OK	11/11
+/fetch/api/response/response-stream-bad-chunk.any.html	OK	0/6	passes
+/fetch/api/response/response-stream-disturbed-1.any.html	OK	8/12
+	FAIL	Getting arrayBuffer after getting the Response body - not disturbed, not locked (body source: stream)
+	FAIL	Getting blob after getting the Response body - not disturbed, not locked (body source: stream)
+	FAIL	Getting json after getting the Response body - not disturbed, not locked (body source: stream)
+	FAIL	Getting text after getting the Response body - not disturbed, not locked (body source: stream)
+/fetch/api/response/response-stream-disturbed-2.any.html	OK	0/12	passes
+/fetch/api/response/response-stream-disturbed-3.any.html	OK	0/12	passes
+/fetch/api/response/response-stream-disturbed-4.any.html	OK	0/12	passes
+/fetch/api/response/response-stream-disturbed-5.any.html	OK	0/12	passes
+/fetch/api/response/response-stream-disturbed-6.any.html	OK	0/5	passes
+/fetch/api/response/response-stream-disturbed-by-pipe.any.html	OK	0/2	passes
+/fetch/api/response/response-stream-with-broken-then.any.html	OK	0/6	passes
+/fetch/compression-dictionary/dictionary-insecure-context.tentative.http.html	OK	0/1	passes
+/fetch/content-disposition/multiple-content-disposition.tentative.any.html	OK	0/4	passes
+/fetch/content-encoding/gzip/gzip-body.any.html	OK	0/2	passes
+/fetch/content-length/api-and-duplicate-headers.any.html	OK	0/2	passes
+/fetch/content-type/formdata.any.html	OK	5/7
+	FAIL	formData() with Content-Type: multipart/form-data;boundary= ;boundary=b
+	FAIL	formData() with Content-Type: multipart/form-data;boundary="a\\"b"
+/fetch/content-type/multipart-malformed.any.html	OK	0/1	passes
+/fetch/content-type/multipart.window.html	OK	1/1
+/fetch/data-urls/base64.any.html	OK	81/81
+/fetch/data-urls/navigate.window.html	OK	7/7
+/fetch/data-urls/processing.any.html	OK	73/73
+/fetch/fetch-later/non-secure.window.html	OK	1/1
+/fetch/fetch-later/permissions-policy/deferred-fetch-supported-by-permissions-policy.window.html	OK	0/1	passes
+/fetch/h1-parsing/h1-parsing.tentative.html?include=after-colon	OK	0/12	passes
+/fetch/h1-parsing/h1-parsing.tentative.html?include=after-dot	OK	0/12	passes
+/fetch/h1-parsing/h1-parsing.tentative.html?include=after-num	OK	0/12	passes
+/fetch/h1-parsing/h1-parsing.tentative.html?include=after-reason	OK	0/12	passes
+/fetch/h1-parsing/h1-parsing.tentative.html?include=after-slash	OK	0/12	passes
+/fetch/h1-parsing/h1-parsing.tentative.html?include=after-value	OK	0/12	passes
+/fetch/h1-parsing/h1-parsing.tentative.html?include=after-ver	OK	0/12	passes
+/fetch/h1-parsing/h1-parsing.tentative.html?include=before-colon	OK	0/12	passes
+/fetch/h1-parsing/h1-parsing.tentative.html?include=before-dot	OK	0/12	passes
+/fetch/h1-parsing/h1-parsing.tentative.html?include=before-num	OK	0/12	passes
+/fetch/h1-parsing/h1-parsing.tentative.html?include=before-reason	OK	0/12	passes
+/fetch/h1-parsing/h1-parsing.tentative.html?include=before-slash	OK	0/12	passes
+/fetch/h1-parsing/h1-parsing.tentative.html?include=first	OK	0/12	passes
+/fetch/h1-parsing/h1-parsing.tentative.html?include=in-http	OK	0/12	passes
+/fetch/h1-parsing/h1-parsing.tentative.html?include=in-name	OK	0/12	passes
+/fetch/h1-parsing/h1-parsing.tentative.html?include=in-value	OK	2/12	passes
+	PASS	HTAB at <in-value> should load a frame (XFO Header skipped)
+	PASS	SP at <in-value> should load a frame (XFO Header skipped)
+/fetch/h1-parsing/h1-parsing.tentative.html?include=leading	OK	0/12	passes
+/fetch/http-cache/304-update.any.html	OK	0/5	passes
+/fetch/http-cache/cache-mode.any.html	OK	0/5	passes
+/fetch/http-cache/cc-request.any.html	OK	0/12	passes
+/fetch/http-cache/credentials.tentative.any.html	OK	0/2	passes
+/fetch/http-cache/freshness.any.html	OK	0/17	passes
+/fetch/http-cache/heuristic.any.html	OK	0/17	passes
+/fetch/http-cache/invalidate.any.html	OK	0/15	passes
+/fetch/http-cache/no-vary-search.tentative.any.html	OK	0/13	passes
+/fetch/http-cache/partial.any.html	OK	0/9	passes
+/fetch/http-cache/post-patch.any.html	OK	0/2	passes
+/fetch/http-cache/split-cache.html	OK	0/4	passes
+/fetch/http-cache/status.any.html	OK	0/26	passes
+/fetch/http-cache/vary.any.html	OK	0/14	passes
+/fetch/local-network-access/navigate.tentative.window.html?include=from-local	ERROR	0/1
+/fetch/local-network-access/navigate.tentative.window.html?include=from-loopback	ERROR	0/1
+/fetch/local-network-access/navigate.tentative.window.html?include=from-public	ERROR	0/1
+/fetch/nosniff/importscripts.html	OK	0/1	passes
+/fetch/orb/tentative/hls.html	PRECONDITION_FAILED	0/1
+/fetch/range/blob.any.html	OK	25/35
+	FAIL	A blob range request with no end.
+	FAIL	A blob range request with no start.
+	FAIL	A blob range request with no type.
+	FAIL	A simple blob range request with whitespace.
+	FAIL	A simple blob range request.
+	FAIL	Blob content with short content and a large range end
+	FAIL	Blob content with short content and a range end matching content length
+	FAIL	Blob range with whitespace after hyphen
+	FAIL	Blob range with whitespace around equals sign
+	FAIL	Blob range with whitespace before and after hyphen
+/fetch/range/data.any.html	OK	2/2
+/fetch/security/1xx-response.any.html	OK	0/4	passes
+/fetch/security/dangling-markup/dangling-markup-mitigation.tentative.html	TIMEOUT	0/31	passes
+/fetch/security/dangling-markup/media.html	OK	2/4
+	FAIL	Should load audio
+	FAIL	Should load video
+/fetch/security/dangling-markup/option.html	TIMEOUT	0/6	passes
+/fetch/security/dangling-markup/textarea.html	TIMEOUT	0/3	passes

@@ -1,0 +1,91 @@
+# WPT baseline for webidl/ (scripts/wpt/report.py update; format in its docstring).
+/webidl/current-realm.html	OK	1/33	passes
+	PASS	getContext webgl
+/webidl/ecmascript-binding/allow-resizable.html	OK	0/2	passes
+/webidl/ecmascript-binding/attributes-accessors-unique-function-objects.html	OK	0/1	passes
+/webidl/ecmascript-binding/builtin-function-properties.any.html	OK	2/3
+	FAIL	Constructor property enumeration order of "length", "name", and "prototype"
+/webidl/ecmascript-binding/class-string-interface.any.html	OK	7/8
+	FAIL	@@toStringTag exists on the prototype with the appropriate descriptor
+/webidl/ecmascript-binding/class-string-iterator-prototype-object.any.html	OK	3/5
+	FAIL	@@toStringTag exists with the appropriate descriptor
+	FAIL	Object.prototype.toString
+/webidl/ecmascript-binding/class-string-named-properties-object.window.html	OK	0/2	passes
+/webidl/ecmascript-binding/constructors.html	OK	1/15	passes
+	PASS	Realm for constructed objects
+/webidl/ecmascript-binding/default-iterator-object.html	OK	1/3	passes
+	PASS	Default iterator objects for an interface have the same prototype
+/webidl/ecmascript-binding/default-toJSON-cross-realm.html	TIMEOUT	0/2	passes
+/webidl/ecmascript-binding/es-exceptions/DOMException-constants.any.html	OK	1/51	passes
+	PASS	DOMException-constants
+/webidl/ecmascript-binding/es-exceptions/DOMException-constructor-and-prototype.any.html	OK	2/3
+	FAIL	existence and property descriptor of DOMException
+/webidl/ecmascript-binding/es-exceptions/DOMException-constructor-behavior.any.html	OK	41/46
+	FAIL	new DOMException("bar", "NotSupportedError"): inherited-ness
+	FAIL	new DOMException("foo"): inherited-ness
+	FAIL	new DOMException(): inherited-ness
+	FAIL	new DOMException(undefined): inherited-ness
+	FAIL	new DOMexception("msg", "InUseAttributeError")
+/webidl/ecmascript-binding/es-exceptions/DOMException-custom-bindings.any.html	OK	6/15	passes
+	PASS	Cannot construct without new
+	PASS	If the implementation has a stack property on normal errors, it also does on DOMExceptions
+	PASS	Inherits its toString() from Error.prototype
+	PASS	Object.prototype.toString behavior is like other interfaces
+	PASS	inherits from Error: prototype-side
+	PASS	toString() behavior from Error.prototype applies as expected
+/webidl/ecmascript-binding/es-exceptions/DOMException-is-error.any.html	OK	1/1
+/webidl/ecmascript-binding/es-exceptions/DOMException-stack-accessor.any.html	OK	7/9
+	FAIL	Error.prototype.stack setter ignores Error.prototype itself
+	FAIL	thrown DOMException from DOM API has a stack property that is a string
+/webidl/ecmascript-binding/es-exceptions/exceptions.html	OK	2/12	passes
+	PASS	In iframe: exception.hasOwnProperty("name")
+	PASS	exception.hasOwnProperty("name")
+/webidl/ecmascript-binding/global-immutable-prototype.any.html	OK	1/2
+	FAIL	Setting to a different prototype
+/webidl/ecmascript-binding/global-object-implicit-this-value-cross-realm.html	TIMEOUT	0/6	passes
+/webidl/ecmascript-binding/global-object-implicit-this-value.any.html	OK	3/9	passes
+	PASS	Global object's getter throws when called on incompatible object (document.all)
+	PASS	Global object's getter works when called on null / undefined
+	PASS	Global object's operation works when called on null / undefined
+/webidl/ecmascript-binding/has-instance.html	OK	2/3
+	FAIL	instanceof must return false across different globals, for platform objects
+/webidl/ecmascript-binding/interface-object-set-receiver.html	OK	1/2
+	FAIL	Direct [[Set]] preserves [[Enumerable]]: false property attribute
+/webidl/ecmascript-binding/interface-object.html	OK	4/4
+/webidl/ecmascript-binding/interface-prototype-constructor-set-receiver.html	OK	1/2
+	FAIL	Direct [[Set]] preserves [[Enumerable]]: false property attribute
+/webidl/ecmascript-binding/interface-prototype-object.html	OK	0/1	passes
+/webidl/ecmascript-binding/invalid-this-value-cross-realm.html	TIMEOUT	0/3	passes
+/webidl/ecmascript-binding/iterator-invalidation-foreach.html	OK	0/3	passes
+/webidl/ecmascript-binding/iterator-prototype-object.html	OK	3/4
+	FAIL	next() exists and is writable, enumerable, and configurable
+/webidl/ecmascript-binding/legacy-callback-interface-object.html	OK	2/8	passes
+	PASS	Must not have a .prototype property
+	PASS	Must throw a TypeError when called or constructed
+/webidl/ecmascript-binding/legacy-factor-function-subclass.window.html	OK	0/1	passes
+/webidl/ecmascript-binding/legacy-factory-function-builtin-properties.window.html	OK	0/1	passes
+/webidl/ecmascript-binding/legacy-platform-object/DefineOwnProperty.html	OK	0/4	passes
+/webidl/ecmascript-binding/legacy-platform-object/GetOwnProperty.html	OK	1/3	passes
+	PASS	[[GetOwnProperty]] with named property getters and setters
+/webidl/ecmascript-binding/legacy-platform-object/OwnPropertyKeys.html	OK	1/5	passes
+	PASS	must enumerate property names in list order
+/webidl/ecmascript-binding/legacy-platform-object/Set.html	OK	1/11	passes
+	PASS	must not set the property value when assigning to a numeric property on an object which implements an indexed property getter but not a setter when not in strict mode
+/webidl/ecmascript-binding/no-regexp-special-casing.any.html	OK	4/4
+/webidl/ecmascript-binding/observable-array-no-leak-of-internals.window.html	OK	1/1
+/webidl/ecmascript-binding/observable-array-ownkeys.window.html	OK	1/1
+/webidl/ecmascript-binding/put-forwards.html	OK	1/11	passes
+	PASS	Does not throw when setter of [PutForwards] attribute returns false
+/webidl/ecmascript-binding/replaceable-setter-throws-if-defineownproperty-fails.html	OK	4/8
+	FAIL	window.event setter throws TypeError if called on non-configurable non-writable data property
+	FAIL	window.innerWidth setter throws TypeError if called on non-configurable accessor property
+	FAIL	window.origin setter throws TypeError if called on non-configurable accessor property
+	FAIL	window.outerHeight setter throws TypeError if called on non-configurable non-writable data property
+/webidl/ecmascript-binding/sequence-conversion.html	TIMEOUT	0/1
+/webidl/ecmascript-binding/setter-argument.html	OK	0/17	passes
+/webidl/ecmascript-binding/window-named-properties-object.html	OK	4/13	passes
+	PASS	[[Get]] (named property visibility algorithm)
+	PASS	[[HasProperty]]
+	PASS	[[Set]] (Reflect.set)
+	PASS	[[Set]] (prototype chain)
+/webidl/idlharness.any.html	OK	0/1	passes

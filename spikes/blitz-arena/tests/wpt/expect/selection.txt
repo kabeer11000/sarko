@@ -1,0 +1,160 @@
+# WPT baseline for selection/ (scripts/wpt/report.py update; format in its docstring).
+/selection/Document-open.html	TIMEOUT	0/1	passes
+/selection/addRange-00.html	ERROR	0/1
+/selection/addRange-04.html	ERROR	0/1
+/selection/addRange-08.html	ERROR	0/1
+/selection/addRange-12.html	ERROR	0/1
+/selection/addRange-16.html	ERROR	0/1
+/selection/addRange-20.html	ERROR	0/1
+/selection/addRange-24.html	ERROR	0/1
+/selection/addRange-28.html	ERROR	0/1
+/selection/addRange-32.html	ERROR	0/1
+/selection/addRange-36.html	ERROR	0/1
+/selection/addRange-40.html	ERROR	0/1
+/selection/addRange-44.html	ERROR	0/1
+/selection/addRange-48.html	ERROR	0/1
+/selection/addRange-52.html	ERROR	0/1
+/selection/addRange-56.html	ERROR	0/1
+/selection/addRange.htm	OK	0/1	passes
+/selection/addRange.tentative.html	OK	0/1	passes
+/selection/anonymous/setBaseAndExtent-start-or-end-in-anonymous-shadow-container.html	OK	0/11	passes
+/selection/bidi/modify-extend-by-character.html	OK	0/28	passes
+/selection/bidi/modify-lineboundary-plaintext.tentative.html	OK	0/8	passes
+/selection/bidi/modify-move-by-character.html	OK	0/28	passes
+/selection/bidi/modify.tentative.html	OK	0/36	passes
+/selection/caret-position-should-be-correct-while-moveup-movedown.html	OK	0/24	passes
+/selection/caret/empty-elements.html	OK	0/1	passes
+/selection/collapse-00.html	ERROR	0/1
+/selection/collapse-15.html	ERROR	0/1
+/selection/collapse-30.html	ERROR	0/1
+/selection/collapse-45.html	ERROR	0/1
+/selection/collapse.htm	OK	0/1	passes
+/selection/collapseToStartEnd.html	ERROR	0/1
+/selection/contenteditable/cefalse-on-boundaries.html	OK	0/4	passes
+/selection/contenteditable/collapse.html	OK	0/3	passes
+/selection/contenteditable/initial-selection-on-focus.tentative.html?div	OK	0/100	passes
+/selection/contenteditable/initial-selection-on-focus.tentative.html?span	OK	0/51	passes
+/selection/contenteditable/modify-around-inline-element-boundary.tentative.html	OK	0/36	passes
+/selection/contenteditable/modify-around-non-editable-span.html	OK	0/16	passes
+/selection/contenteditable/modify.tentative.html	OK	0/15	passes
+/selection/contenteditable/selection-outside-focused-editing-host.tentative.html	OK	0/1	passes
+/selection/deleteFromDocument-HTMLDetails.html	OK	0/30	passes
+/selection/deleteFromDocument.html	ERROR	0/1
+/selection/document-selectionchange.html	OK	0/5	passes
+/selection/extend-00.html	ERROR	0/1
+/selection/extend-20.html	ERROR	0/1
+/selection/extend-40.html	ERROR	0/1
+/selection/extend-exception.html	OK	0/1	passes
+/selection/extend-selection-backward-on-input.html	OK	0/1	passes
+/selection/fire-selectionchange-event-on-document-if-textcontrol-element-is-in-shadow-tree.html	OK	0/1	passes
+/selection/getRangeAt.html	OK	1/4	passes
+	PASS	Returns a different range object when with selection change
+/selection/getSelection.html	OK	3/18	passes
+	PASS	Selection's range must initially be null
+	PASS	getSelection() inside and outside iframe must return different objects immediately after appendChild
+	PASS	getSelection() inside and outside iframe must return different objects onload
+/selection/idlharness.window.html	OK	0/1	passes
+/selection/isCollapsed.html	ERROR	0/1
+/selection/modify-extend-word-trailing-inline-block.tentative.html	OK	0/1	passes
+/selection/modify-line-flex-column.tentative.html	OK	0/2	passes
+/selection/modify-line-flex-row.tentative.html	OK	0/2	passes
+/selection/modify-line-grid-basic.tentative.html	OK	0/2	passes
+/selection/modify.tentative.html	OK	0/7	passes
+/selection/move-paragraph-cross-editing-boundary.tentative.html	OK	0/2	passes
+/selection/move-paragraphboundary-cross-editing-boundary.tentative.html	OK	0/2	passes
+/selection/move-selection-range-into-different-root.tentative.html	OK	16/16
+/selection/onselectionchange-on-distinct-text-controls.html	OK	0/2	passes
+/selection/onselectionchange-on-document.html	OK	0/4	passes
+/selection/removeAllRanges.html	ERROR	0/1
+/selection/removeRange.html	ERROR	0/1
+/selection/script-and-style-elements.html	OK	0/1	passes
+/selection/selectAllChildren.html	ERROR	0/1
+/selection/selection-content-visibility-hidden.html	OK	1/1
+/selection/selection-modify-across-minimum-table.html?granularity=character&editable=false	OK	0/2	passes
+/selection/selection-modify-across-minimum-table.html?granularity=character&editable=true	OK	0/2	passes
+/selection/selection-modify-across-minimum-table.html?granularity=line&editable=false	OK	0/2	passes
+/selection/selection-modify-across-minimum-table.html?granularity=line&editable=true	OK	0/2	passes
+/selection/selection-modify-across-minimum-table.html?granularity=word&editable=false	OK	0/2	passes
+/selection/selection-modify-across-minimum-table.html?granularity=word&editable=true	OK	0/2	passes
+/selection/selection-modify-across-table-containing-caption.html?granularity=character&editable=false	OK	0/2	passes
+/selection/selection-modify-across-table-containing-caption.html?granularity=character&editable=true	OK	0/2	passes
+/selection/selection-modify-across-table-containing-caption.html?granularity=line&editable=false	OK	0/2	passes
+/selection/selection-modify-across-table-containing-caption.html?granularity=line&editable=true	OK	0/2	passes
+/selection/selection-modify-across-table-containing-caption.html?granularity=word&editable=false	OK	0/2	passes
+/selection/selection-modify-across-table-containing-caption.html?granularity=word&editable=true	OK	0/2	passes
+/selection/selection-modify-across-table-containing-col.html?granularity=character&editable=false	OK	0/2	passes
+/selection/selection-modify-across-table-containing-col.html?granularity=character&editable=true	OK	0/2	passes
+/selection/selection-modify-across-table-containing-col.html?granularity=line&editable=false	OK	0/2	passes
+/selection/selection-modify-across-table-containing-col.html?granularity=line&editable=true	OK	0/2	passes
+/selection/selection-modify-across-table-containing-col.html?granularity=word&editable=false	OK	0/2	passes
+/selection/selection-modify-across-table-containing-col.html?granularity=word&editable=true	OK	0/2	passes
+/selection/selection-modify-across-table-containing-tfoot-after-tbody.html?granularity=character&editable=false	OK	0/2	passes
+/selection/selection-modify-across-table-containing-tfoot-after-tbody.html?granularity=character&editable=true	OK	0/2	passes
+/selection/selection-modify-across-table-containing-tfoot-after-tbody.html?granularity=line&editable=false	OK	0/2	passes
+/selection/selection-modify-across-table-containing-tfoot-after-tbody.html?granularity=line&editable=true	OK	0/2	passes
+/selection/selection-modify-across-table-containing-tfoot-after-tbody.html?granularity=word&editable=false	OK	0/2	passes
+/selection/selection-modify-across-table-containing-tfoot-after-tbody.html?granularity=word&editable=true	OK	0/2	passes
+/selection/selection-modify-across-table-containing-tfoot-before-tbody.html?granularity=character&editable=false	OK	0/2	passes
+/selection/selection-modify-across-table-containing-tfoot-before-tbody.html?granularity=character&editable=true	OK	0/2	passes
+/selection/selection-modify-across-table-containing-tfoot-before-tbody.html?granularity=line&editable=false	OK	0/2	passes
+/selection/selection-modify-across-table-containing-tfoot-before-tbody.html?granularity=line&editable=true	OK	0/2	passes
+/selection/selection-modify-across-table-containing-tfoot-before-tbody.html?granularity=word&editable=false	OK	0/2	passes
+/selection/selection-modify-across-table-containing-tfoot-before-tbody.html?granularity=word&editable=true	OK	0/2	passes
+/selection/selection-modify-across-table-containing-thead.html?granularity=character&editable=false	OK	0/2	passes
+/selection/selection-modify-across-table-containing-thead.html?granularity=character&editable=true	OK	0/2	passes
+/selection/selection-modify-across-table-containing-thead.html?granularity=line&editable=false	OK	0/2	passes
+/selection/selection-modify-across-table-containing-thead.html?granularity=line&editable=true	OK	0/2	passes
+/selection/selection-modify-across-table-containing-thead.html?granularity=word&editable=false	OK	0/2	passes
+/selection/selection-modify-across-table-containing-thead.html?granularity=word&editable=true	OK	0/2	passes
+/selection/selection-modify-extend-word-generated-content.html	OK	0/2	passes
+/selection/selection-nested-video.html	TIMEOUT	0/1	passes
+/selection/selection-range-after-editinghost-removed.html	OK	0/4	passes
+/selection/selection-range-after-textcontrol-removed.html?textControl=number	OK	2/2
+/selection/selection-range-after-textcontrol-removed.html?textControl=password	OK	2/2
+/selection/selection-range-after-textcontrol-removed.html?textControl=text	OK	2/2
+/selection/selection-range-after-textcontrol-removed.html?textControl=textarea	OK	2/2
+/selection/selection-range-in-shadow-after-the-shadow-removed.tentative.html?mode=closed	OK	0/4	passes
+/selection/selection-range-in-shadow-after-the-shadow-removed.tentative.html?mode=open	OK	0/4	passes
+/selection/setBaseAndExtent.html	ERROR	0/1
+/selection/shadow-dom/cross-shadow-boundary-extend.html	OK	0/1	passes
+/selection/shadow-dom/selection-at-nodes-not-part-of-flattened-tree.html	OK	2/24	passes
+	PASS	Test Selection API working with nodes in not part of flattened tree
+	PASS	Test Selection API working with nodes in not part of flattened tree 1
+/selection/shadow-dom/tentative/Range-isPointInRange.html	OK	0/2	passes
+/selection/shadow-dom/tentative/Selection-anchor-focus-rescoping.tentative.html	OK	0/21	passes
+/selection/shadow-dom/tentative/Selection-collapse-and-extend.html	OK	0/4	passes
+/selection/shadow-dom/tentative/Selection-deleteFromDocument-around-shadow.html	OK	0/11	passes
+/selection/shadow-dom/tentative/Selection-getComposedRanges-collapsed.html	OK	0/1	passes
+/selection/shadow-dom/tentative/Selection-getComposedRanges-dom-mutations-removal.html?mode=closed	OK	0/6	passes
+/selection/shadow-dom/tentative/Selection-getComposedRanges-dom-mutations-removal.html?mode=open	OK	0/6	passes
+/selection/shadow-dom/tentative/Selection-getComposedRanges-range-update.html	OK	0/9	passes
+/selection/shadow-dom/tentative/Selection-getComposedRanges-slot.html	OK	0/3	passes
+/selection/shadow-dom/tentative/Selection-getComposedRanges.html	OK	0/12	passes
+/selection/shadow-dom/tentative/Selection-isCollapsed.html	OK	0/4	passes
+/selection/shadow-dom/tentative/Selection-later-become-slotted-content.html	OK	0/1	passes
+/selection/stringifier.tentative.html	OK	0/1	passes
+/selection/textcontrols/onselectionchange-content-attribute.html	OK	2/2
+/selection/textcontrols/selectionchange-bubble.html	TIMEOUT	0/4	passes
+/selection/textcontrols/selectionchange-on-shadow-dom.html	OK	0/1	passes
+/selection/textcontrols/selectionchange.html	OK	16/60	passes
+	PASS	Calling setRangeText() on empty the disconnected input element
+	PASS	Calling setRangeText() on empty the disconnected textarea element
+	PASS	Calling setRangeText() on empty the input element
+	PASS	Calling setRangeText() on empty the textarea element
+	PASS	Setting initial zero selection range on the disconnected input element
+	PASS	Setting initial zero selection range on the disconnected textarea element
+	PASS	Setting initial zero selection range on the input element
+	PASS	Setting initial zero selection range on the textarea element
+	PASS	Setting initial zero selectionEnd value on the disconnected input element
+	PASS	Setting initial zero selectionEnd value on the disconnected textarea element
+	PASS	Setting initial zero selectionEnd value on the input element
+	PASS	Setting initial zero selectionEnd value on the textarea element
+	PASS	Setting initial zero selectionStart value on the disconnected input element
+	PASS	Setting initial zero selectionStart value on the disconnected textarea element
+	PASS	Setting initial zero selectionStart value on the input element
+	PASS	Setting initial zero selectionStart value on the textarea element
+/selection/toString-br.tentative.html	OK	1/10	passes
+	PASS	Selection.toString() returns empty string for collapsed selection inside <br>
+/selection/toString-ff-bug-001.html	OK	0/1	passes
+/selection/toString-user-select-none.html	OK	0/3	passes
+/selection/type.html	ERROR	0/1

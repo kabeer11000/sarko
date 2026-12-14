@@ -1,0 +1,27 @@
+# WPT baseline for pointerevents/ (scripts/wpt/report.py update; format in its docstring).
+/pointerevents/compat/pointerevent_touch-action-verification.html	TIMEOUT	0/1
+/pointerevents/inheritance.html	OK	2/2
+/pointerevents/parsing/touch-action-computed.html	OK	6/6
+/pointerevents/parsing/touch-action-invalid.html	OK	0/3	passes
+/pointerevents/parsing/touch-action-valid.html	OK	5/6
+	FAIL	e.style['touch-action'] = "pan-y pan-x" should set the property value
+/pointerevents/persistentDeviceId/pointer-event-has-persistentdeviceid-from-pointer-event-init.tentative.html	OK	0/2	passes
+/pointerevents/pointerevent_constructor.html	OK	0/1	passes
+/pointerevents/pointerevent_fractional_coordinates_untrusted.html	OK	272/272
+/pointerevents/pointerevent_on_event_handlers.html	OK	20/30
+	FAIL	The ongotpointercapture content attribute must be compiled into the ongotpointercapture property
+	FAIL	The onlostpointercapture content attribute must be compiled into the onlostpointercapture property
+	FAIL	The onpointercancel content attribute must be compiled into the onpointercancel property
+	FAIL	The onpointerdown content attribute must be compiled into the onpointerdown property
+	FAIL	The onpointerenter content attribute must be compiled into the onpointerenter property
+	FAIL	The onpointerleave content attribute must be compiled into the onpointerleave property
+	FAIL	The onpointermove content attribute must be compiled into the onpointermove property
+	FAIL	The onpointerout content attribute must be compiled into the onpointerout property
+	FAIL	The onpointerover content attribute must be compiled into the onpointerover property
+	FAIL	The onpointerup content attribute must be compiled into the onpointerup property
+/pointerevents/pointerevent_root_computed_style.html	OK	1/1
+/pointerevents/pointerevent_root_hit_test.html	OK	1/1
+/pointerevents/pointerevent_tiltX_tiltY_to_azimuth_altitude.html	OK	1/25	passes
+	PASS	azimuth/altitude to tiltX/tiltY when azimuth=0 and altitude=1.5707963267948966
+/pointerevents/pointerevent_touch-action-illegal.html	TIMEOUT	0/1
+/pointerevents/pointerevent_touch-action-verification.html	TIMEOUT	0/1

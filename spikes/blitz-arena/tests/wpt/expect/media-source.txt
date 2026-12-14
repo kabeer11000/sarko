@@ -1,0 +1,149 @@
+# WPT baseline for media-source/ (scripts/wpt/report.py update; format in its docstring).
+/media-source/SourceBuffer-abort-readyState.html	OK	0/2	passes
+/media-source/SourceBuffer-abort-removed.html	OK	0/2	passes
+/media-source/SourceBuffer-abort-updating.html	OK	0/2	passes
+/media-source/SourceBuffer-abort.html	OK	0/2	passes
+/media-source/SourceBuffer-appendWindowEnd-rounding.html	OK	0/3	passes
+/media-source/SourceBuffer-mp4-elst-empty-edit.html	OK	0/4	passes
+/media-source/SourceBuffer-short-frame-endOfStream.html	OK	0/2	passes
+/media-source/URL-createObjectURL-null.html	OK	0/1	passes
+/media-source/URL-createObjectURL-revoke.html	TIMEOUT	2/3
+	TIMEOUT	Check revoking behavior of URL.revokeObjectURL(url).
+/media-source/URL-createObjectURL.html	OK	1/1
+/media-source/dedicated-worker/managed/mediasource-manager-worker-play.html	OK	0/1	passes
+/media-source/dedicated-worker/mediasource-worker-detach-element.html	OK	0/15	passes
+/media-source/dedicated-worker/mediasource-worker-duration.html	OK	0/1	passes
+/media-source/dedicated-worker/mediasource-worker-handle-transfer.html	TIMEOUT	0/7	passes
+/media-source/dedicated-worker/mediasource-worker-handle.html	TIMEOUT	1/3	passes
+	PASS	Test main-thread MediaSource does not have handle getter
+/media-source/dedicated-worker/mediasource-worker-objecturl.html	TIMEOUT	0/1	passes
+/media-source/dedicated-worker/mediasource-worker-play-terminate-worker.html	OK	0/30	passes
+/media-source/dedicated-worker/mediasource-worker-play.html	OK	0/1	passes
+/media-source/idlharness.any.html	OK	0/1	passes
+/media-source/invalid-third-block.html	OK	0/1	passes
+/media-source/last-frame-dimensions.html	OK	0/2	passes
+/media-source/managed/mediasource-manager-bufferedchange-append.html	OK	0/4	passes
+/media-source/managed/mediasource-manager-bufferedchange-endofstream.html	OK	0/2	passes
+/media-source/managed/mediasource-manager-bufferedchange-remove.html	OK	0/3	passes
+/media-source/managed/mediasource-manager-bufferedchangeevent-constructor.html	OK	0/5	passes
+/media-source/managed/mediasource-manager-interfaces.html	OK	0/4	passes
+/media-source/managed/mediasource-manager-streaming-detach.html	OK	0/2	passes
+/media-source/managed/mediasource-manager-streaming.html	OK	0/2	passes
+/media-source/mediasource-activesourcebuffers.html	OK	0/8	passes
+/media-source/mediasource-addsourcebuffer-mode.html	OK	1/2
+	FAIL	addSourceBuffer() sets SourceBuffer.mode to 'sequence' when the generate timestamps flag is true
+/media-source/mediasource-addsourcebuffer.html	OK	4/11	passes
+	PASS	Test addSourceBuffer() does not return a ManagedSourceBuffer
+	PASS	Test addSourceBuffer() in 'ended' state.
+	PASS	Test addSourceBuffer() with null
+	PASS	Test addSourceBuffer() with unsupported type
+/media-source/mediasource-append-buffer.html	TIMEOUT	6/24	passes
+	PASS	Test SourceBuffer.appendBuffer() call during a pending appendBuffer().
+	PASS	Test SourceBuffer.appendBuffer() event dispatching.
+	PASS	Test appending an empty ArrayBuffer.
+	PASS	Test appending an empty ArrayBufferView.
+	PASS	Test appending null.
+	PASS	Test slow appending does not trigger stalled events.
+/media-source/mediasource-appendbuffer-quota-exceeded.html	OK	0/1	passes
+/media-source/mediasource-appendbuffer-sharedarraybuffer.window.html	TIMEOUT	0/1
+/media-source/mediasource-appendwindow.html	OK	3/7	passes
+	PASS	Test appendWindowStart and appendWindowEnd value after a sourceBuffer.abort().
+	PASS	Test correctly reset appendWindowStart and appendWindowEnd values
+	PASS	Test read appendWindowStart and appendWindowEnd initial values.
+/media-source/mediasource-attach-stops-delaying-load-event.html	OK	1/1
+/media-source/mediasource-avtracks.html	OK	0/4	passes
+/media-source/mediasource-buffered-seek.html	TIMEOUT	0/1	passes
+/media-source/mediasource-buffered.html	OK	2/8	passes
+	PASS	Get buffered range when only init segment is appended.
+	PASS	Get buffered range when sourcebuffer is empty.
+/media-source/mediasource-changetype-play-implicit.html	OK	0/5	passes
+/media-source/mediasource-changetype-play-negative.html	OK	1/9	passes
+	PASS	Check if browser supports enough test media types across audio and video for changeType negative tests
+/media-source/mediasource-changetype-play-without-codecs-parameter.html	OK	0/3	passes
+/media-source/mediasource-changetype-play.html	OK	0/3	passes
+/media-source/mediasource-changetype.html	OK	1/8	passes
+	PASS	Test changeType retains previous mode when changing to type that doesn't generate timestamps
+/media-source/mediasource-closed.html	TIMEOUT	2/10	passes
+	PASS	Test addSourceBuffer() while closed.
+	PASS	Test attribute values on a closed MediaSource object.
+/media-source/mediasource-config-change-mp4-a-bitrate.html	OK	0/1	passes
+/media-source/mediasource-config-change-mp4-av-audio-bitrate.html	OK	0/1	passes
+/media-source/mediasource-config-change-mp4-av-framesize.html	OK	0/1	passes
+/media-source/mediasource-config-change-mp4-av-video-bitrate.html	OK	0/1	passes
+/media-source/mediasource-config-change-mp4-v-bitrate.html	OK	0/1	passes
+/media-source/mediasource-config-change-mp4-v-framerate.html	OK	0/1	passes
+/media-source/mediasource-config-change-mp4-v-framesize.html	OK	0/1	passes
+/media-source/mediasource-config-change-webm-a-bitrate.html	OK	0/1	passes
+/media-source/mediasource-config-change-webm-av-audio-bitrate.html	OK	0/1	passes
+/media-source/mediasource-config-change-webm-av-framesize.html	OK	0/1	passes
+/media-source/mediasource-config-change-webm-av-video-bitrate.html	OK	0/1	passes
+/media-source/mediasource-config-change-webm-v-bitrate.html	OK	0/1	passes
+/media-source/mediasource-config-change-webm-v-framerate.html	OK	0/1	passes
+/media-source/mediasource-config-change-webm-v-framesize.html	OK	0/1	passes
+/media-source/mediasource-correct-frames-after-reappend.html	TIMEOUT	0/1	passes
+/media-source/mediasource-correct-frames.html	TIMEOUT	0/1	passes
+/media-source/mediasource-detach.html	TIMEOUT	0/2	passes
+/media-source/mediasource-duration-boundaryconditions.html	TIMEOUT	0/13	passes
+/media-source/mediasource-duration.html	OK	2/9	passes
+	PASS	Increasing the duration does not trigger any SourceBuffer update
+	PASS	Increasing the duration during media playback does not trigger any SourceBuffer update
+/media-source/mediasource-endofstream-invaliderror.html	OK	0/6	passes
+/media-source/mediasource-endofstream.html	OK	1/3	passes
+	PASS	MediaSource.endOfStream(): media element notified that it now has all of the media data
+/media-source/mediasource-errors.html	TIMEOUT	0/7	passes
+/media-source/mediasource-getvideoplaybackquality.html	OK	0/1	passes
+/media-source/mediasource-h264-play-starved.html	OK	1/1
+/media-source/mediasource-invalid-codec.html	TIMEOUT	0/2	passes
+/media-source/mediasource-is-type-supported.html	OK	40/57
+	FAIL	Test invalid codec ID "audio/mp4;codecs="mp4a.40""
+	FAIL	Test invalid codec ID "audio/mp4;codecs="mp4a.40.""
+	FAIL	Test invalid mismatch between MIME type and codec ID "audio/mp4;codecs="avc1.4d001e""
+	FAIL	Test valid MP4 type "audio/mp4;codecs="Opus""
+	FAIL	Test valid MP4 type "audio/mp4;codecs="fLaC""
+	FAIL	Test valid MP4 type "audio/mp4;codecs="mp4a.67""
+	FAIL	Test valid MP4 type "video/mp4;codecs="Opus""
+	FAIL	Test valid MP4 type "video/mp4;codecs="fLaC""
+	FAIL	Test valid WebM type "AUDIO/WEBM;CODECS="vorbis""
+	FAIL	Test valid WebM type "audio/webm;codecs="opus""
+	FAIL	Test valid WebM type "audio/webm;codecs="vorbis""
+	FAIL	Test valid WebM type "audio/webm;codecs=vorbis;test="6""
+	FAIL	Test valid WebM type "video/webm;codecs="opus""
+	FAIL	Test valid WebM type "video/webm;codecs="vorbis""
+	FAIL	Test valid WebM type "video/webm;codecs="vorbis, vp8""
+	FAIL	Test valid WebM type "video/webm;codecs="vp8""
+	FAIL	Test valid WebM type "video/webm;codecs="vp8,vorbis""
+/media-source/mediasource-liveseekable.html	OK	4/10	passes
+	PASS	clearLiveSeekableRange does not restrict to not currently updating
+	PASS	clearLiveSeekableRange returns with no error when conditions are correct
+	PASS	setLiveSeekableRange does not restrict to not currently updating
+	PASS	setLiveSeekableRange returns with no error when conditions are correct
+/media-source/mediasource-mpeg-audio-metadata.html	OK	0/6	passes
+/media-source/mediasource-multiple-attach.html	TIMEOUT	0/3	passes
+/media-source/mediasource-play-then-seek-back.html	TIMEOUT	0/1	passes
+/media-source/mediasource-play.html	OK	0/1	passes
+/media-source/mediasource-preload.html	OK	9/9
+/media-source/mediasource-redundant-seek.html	OK	0/1	passes
+/media-source/mediasource-remove-preserves-currentTime.html	OK	1/1
+/media-source/mediasource-remove.html	TIMEOUT	1/17	passes
+	PASS	Test remove while update pending.
+/media-source/mediasource-removesourcebuffer.html	OK	0/7	passes
+/media-source/mediasource-replay.html	OK	0/1	passes
+/media-source/mediasource-seek-beyond-duration.html	TIMEOUT	0/2	passes
+/media-source/mediasource-seek-during-pending-seek.html	TIMEOUT	0/2	passes
+/media-source/mediasource-seek-unbuffered-readystate.html	TIMEOUT	0/3	passes
+/media-source/mediasource-seekable.html	OK	1/3	passes
+	PASS	Get seekable time ranges when the sourcebuffer is empty.
+/media-source/mediasource-sequencemode-append-buffer.html	OK	0/3	passes
+/media-source/mediasource-sourcebuffer-mode-timestamps.html	OK	0/2	passes
+/media-source/mediasource-sourcebuffer-mode.html	OK	1/6	passes
+	PASS	Test initial value of SourceBuffer.mode is "segments"
+/media-source/mediasource-sourcebufferlist.html	OK	1/5	passes
+	PASS	Test out-of-range SourceBufferList indexed property getter behavior
+/media-source/mediasource-timestamp-offset.html	OK	4/15	passes
+	PASS	Test getting the initial value of timestampOffset.
+	PASS	Test setting SourceBuffer.timestampOffset to a negative number.
+	PASS	Test setting SourceBuffer.timestampOffset to a positive number.
+	PASS	Test setting SourceBuffer.timestampOffset to zero.
+/media-source/mse-for-webcodecs/tentative/mediasource-webcodecs-addsourcebuffer.html	ERROR	0/1
+/media-source/mse-for-webcodecs/tentative/mediasource-webcodecs-appendencodedchunks-play.html	ERROR	0/1
+/media-source/waiting-for-audio.html	OK	0/1	passes

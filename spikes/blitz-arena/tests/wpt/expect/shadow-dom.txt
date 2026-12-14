@@ -1,0 +1,322 @@
+# WPT baseline for shadow-dom/ (scripts/wpt/report.py update; format in its docstring).
+/shadow-dom/Document-caretPositionFromPoint-input-type-change.tentative.html	OK	0/1	passes
+/shadow-dom/Document-caretPositionFromPoint.tentative.html	OK	1/14	passes
+	PASS	document.caretPositionFromPoint() throws when called without the correct parameters
+/shadow-dom/Document-prototype-adoptNode.html	OK	0/2	passes
+/shadow-dom/Document-prototype-currentScript.html	OK	6/8
+	FAIL	document.currentScript must not be set to a script element that loads an external script in a closed shadow tree
+	FAIL	document.currentScript must not be set to a script element that loads an external script in an open shadow tree
+/shadow-dom/Document-prototype-importNode.html	OK	0/2	passes
+/shadow-dom/DocumentOrShadowRoot-prototype-elementFromPoint.html	OK	0/41	passes
+/shadow-dom/Element-interface-attachShadow-custom-element.html	OK	3/6
+	FAIL	Element.attachShadow for a customized built-in element with disabledFeatures=["shadow"] should throw a NotSupportedError
+	FAIL	Element.attachShadow for an autonomous custom element with disabledFeatures=["shadow"] should throw a NotSupportedError
+	FAIL	Element.attachShadow must throw a NotSupportedError for customized built-in elements
+/shadow-dom/Element-interface-attachShadow.html	OK	2/6	passes
+	PASS	Check the existence of Element.attachShadow
+	PASS	Element.attachShadow must create an instance of ShadowRoot
+/shadow-dom/Element-interface-shadowRoot-attribute.html	OK	2/3
+	FAIL	shadowRoot must be defined on Element prototype
+/shadow-dom/Extensions-to-Event-Interface.html	OK	5/16	passes
+	PASS	The event must propagate out of open mode shadow boundaries when the composed flag is set
+	PASS	composed on EventInit must default to false
+	PASS	composed on EventInit must set the composed flag
+	PASS	composedPath() must return an empty array when the event has not been dispatched
+	PASS	composedPath() must return an empty array when the event is no longer dispatched
+/shadow-dom/HTMLSlotElement-interface.html	OK	7/18	passes
+	PASS	HTMLSlotElement must be defined on window
+	PASS	assignedNodes() must return the list of assigned nodes when none of the assigned nodes themselves are slots
+	PASS	assignedNodes() on a HTMLSlotElement must return an empty array when the slot element is not in a tree or in a document tree
+	PASS	assignedNodes({"flattened":false}) must return the list of assigned nodes when none of the assigned nodes themselves are slots
+	PASS	assignedNodes({"flattened":false}) on a HTMLSlotElement must return an empty array when the slot element is not in a tree or in a document tree
+	PASS	assignedNodes({"flattened":true}) must return the list of assigned nodes when none of the assigned nodes themselves are slots
+	PASS	assignedNodes({"flattened":true}) on a HTMLSlotElement must return an empty array when the slot element is not in a tree or in a document tree
+/shadow-dom/HighlightRegistry-highlightsFromPoint.html	OK	0/4	passes
+/shadow-dom/MouseEvent-prototype-offsetX-offsetY.html	OK	1/3	passes
+	PASS	MouseEvent's offsetX and offsetY attributes must be relative to the target when an event is dispatched on a slotted content.
+/shadow-dom/Node-prototype-cloneNode.html	OK	2/4
+	FAIL	cloneNode on a shadow root in closed mode must throw a NotSupportedError
+	FAIL	cloneNode on a shadow root in open mode must throw a NotSupportedError
+/shadow-dom/Range-prototype-insertNode.html	OK	0/1	passes
+/shadow-dom/ShadowRoot-interface.html	OK	5/12	passes
+	PASS	Check the existence of ShadowRoot interface
+	PASS	ShadowRoot must inherit from DocumentFragment
+	PASS	ShadowRoot.host must return the shadow host of the context object.
+	PASS	ShadowRoot.innerHTML must replace all with the result of invoking the fragment parsing algorithm when shadow root is closed.
+	PASS	ShadowRoot.innerHTML must replace all with the result of invoking the fragment parsing algorithm when shadow root is open.
+/shadow-dom/Slottable-mixin.html	OK	0/4	passes
+/shadow-dom/assign-slottables-after-removing-shadow-tree-from-document.html	OK	0/1	passes
+/shadow-dom/attach-shadow-non-html-namespace.html	OK	38/304	passes
+	PASS	attachShadow({mode: "closed"}) should succeed on HTML-namespace 'article'
+	PASS	attachShadow({mode: "closed"}) should succeed on HTML-namespace 'aside'
+	PASS	attachShadow({mode: "closed"}) should succeed on HTML-namespace 'blockquote'
+	PASS	attachShadow({mode: "closed"}) should succeed on HTML-namespace 'body'
+	PASS	attachShadow({mode: "closed"}) should succeed on HTML-namespace 'div'
+	PASS	attachShadow({mode: "closed"}) should succeed on HTML-namespace 'footer'
+	PASS	attachShadow({mode: "closed"}) should succeed on HTML-namespace 'h1'
+	PASS	attachShadow({mode: "closed"}) should succeed on HTML-namespace 'h2'
+	PASS	attachShadow({mode: "closed"}) should succeed on HTML-namespace 'h3'
+	PASS	attachShadow({mode: "closed"}) should succeed on HTML-namespace 'h4'
+	PASS	attachShadow({mode: "closed"}) should succeed on HTML-namespace 'h5'
+	PASS	attachShadow({mode: "closed"}) should succeed on HTML-namespace 'h6'
+	PASS	attachShadow({mode: "closed"}) should succeed on HTML-namespace 'header'
+	PASS	attachShadow({mode: "closed"}) should succeed on HTML-namespace 'main'
+	PASS	attachShadow({mode: "closed"}) should succeed on HTML-namespace 'nav'
+	PASS	attachShadow({mode: "closed"}) should succeed on HTML-namespace 'p'
+	PASS	attachShadow({mode: "closed"}) should succeed on HTML-namespace 'section'
+	PASS	attachShadow({mode: "closed"}) should succeed on HTML-namespace 'span'
+	PASS	attachShadow({mode: "closed"}) should succeed on HTML-namespace custom element 'my-element'
+	PASS	attachShadow({mode: "open"}) should succeed on HTML-namespace 'article'
+	PASS	attachShadow({mode: "open"}) should succeed on HTML-namespace 'aside'
+	PASS	attachShadow({mode: "open"}) should succeed on HTML-namespace 'blockquote'
+	PASS	attachShadow({mode: "open"}) should succeed on HTML-namespace 'body'
+	PASS	attachShadow({mode: "open"}) should succeed on HTML-namespace 'div'
+	PASS	attachShadow({mode: "open"}) should succeed on HTML-namespace 'footer'
+	PASS	attachShadow({mode: "open"}) should succeed on HTML-namespace 'h1'
+	PASS	attachShadow({mode: "open"}) should succeed on HTML-namespace 'h2'
+	PASS	attachShadow({mode: "open"}) should succeed on HTML-namespace 'h3'
+	PASS	attachShadow({mode: "open"}) should succeed on HTML-namespace 'h4'
+	PASS	attachShadow({mode: "open"}) should succeed on HTML-namespace 'h5'
+	PASS	attachShadow({mode: "open"}) should succeed on HTML-namespace 'h6'
+	PASS	attachShadow({mode: "open"}) should succeed on HTML-namespace 'header'
+	PASS	attachShadow({mode: "open"}) should succeed on HTML-namespace 'main'
+	PASS	attachShadow({mode: "open"}) should succeed on HTML-namespace 'nav'
+	PASS	attachShadow({mode: "open"}) should succeed on HTML-namespace 'p'
+	PASS	attachShadow({mode: "open"}) should succeed on HTML-namespace 'section'
+	PASS	attachShadow({mode: "open"}) should succeed on HTML-namespace 'span'
+	PASS	attachShadow({mode: "open"}) should succeed on HTML-namespace custom element 'my-element'
+/shadow-dom/build-deep-detached-shadow-then-append-text.html	OK	1/1
+/shadow-dom/capturing-and-bubbling-event-listeners-across-shadow-trees.html	OK	1/5	passes
+	PASS	Capturing event listeners should be invoked before bubbling event listeners on the target without shadow trees
+/shadow-dom/declarative/declarative-after-attachshadow.html	OK	0/1	passes
+/shadow-dom/declarative/declarative-parser-interaction.html	OK	1/1
+/shadow-dom/declarative/declarative-shadow-dom-attachment.html	OK	0/654	passes
+/shadow-dom/declarative/declarative-shadow-dom-available-to-element-internals.html	OK	1/1
+/shadow-dom/declarative/declarative-shadow-dom-basic.html	OK	3/22	passes
+	PASS	Declarative Shadow DOM: Basic test
+	PASS	Declarative Shadow DOM: declarative shadow roots are not supported by the template element
+	PASS	Declarative Shadow DOM: template containing closed declarative shadow root and UA shadow root
+/shadow-dom/declarative/declarative-shadow-dom-opt-in.html	TIMEOUT	112/120
+	FAIL	XMLHttpRequest - not supported
+	FAIL	XMLHttpRequest cloned document document.open() does not enable declarative shadow DOM when it is previously disabled
+	FAIL	XMLHttpRequest document.open() does not enable declarative shadow DOM when it is previously disabled
+	FAIL	document.open() of a document created with parseHTMLUnsafe keeps declarative shadow DOM opt-in
+	FAIL	document.write allowed from synchronous script loaded from main document
+	FAIL	document.write disallowed on fresh document
+	TIMEOUT	iframe
+	TIMEOUT	iframe, no sandbox
+/shadow-dom/declarative/declarative-shadow-dom-repeats-2.html	OK	0/1	passes
+/shadow-dom/declarative/declarative-shadow-dom-repeats-slot-assignment.html	OK	0/2	passes
+/shadow-dom/declarative/declarative-shadow-dom-repeats.html	OK	0/3	passes
+/shadow-dom/declarative/declarative-shadow-dom-serialization.html	OK	0/2	passes
+/shadow-dom/declarative/declarative-shadow-dom-slot-assignment-serialization.html	OK	0/3	passes
+/shadow-dom/declarative/declarative-shadow-dom-slot-assignment.html	OK	0/8	passes
+/shadow-dom/declarative/declarative-shadow-dom-write-to-iframe.html	OK	0/1	passes
+/shadow-dom/declarative/declarative-with-disabled-shadow.html	OK	0/1	passes
+/shadow-dom/declarative/gethtml-ordering.html	TIMEOUT	0/1
+/shadow-dom/declarative/gethtml.html	OK	0/6908	passes
+/shadow-dom/declarative/innerhtml-before-closing-tag.html	OK	0/1	passes
+/shadow-dom/declarative/innerhtml-on-ordinary-template.html	OK	0/1	passes
+/shadow-dom/declarative/move-template-before-closing-tag.html	OK	2/3
+	FAIL	Moving the template node from invalid parent to valid parent should still not attach
+/shadow-dom/declarative/script-access.html	OK	1/2
+	FAIL	Streaming Declarative Shadow DOM: template .content() should be null
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-disconnect-iframe.html	TIMEOUT	0/1	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-disconnect.html	OK	0/1	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-duplicate-bare-specifier.html	OK	0/1	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-duplicate-importmap.html	OK	0/1	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-duplicate.html	OK	0/1	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-failure.html	OK	0/1	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-mutation-clear.html	OK	0/1	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-mutation-insertrule.html	OK	0/1	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-mutation-reinsert-same.html	OK	0/1	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-mutation-reinsert-swap.html	OK	0/1	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-mutation-remove-middle.html	OK	0/1	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-mutation-replacesync.html	OK	0/1	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-ordering.html	OK	0/1	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-shared.html	OK	0/1	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch.html	OK	0/1	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-basic.html	OK	0/2	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-clonenode-async-fetch.html	OK	0/1	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-clonenode.html	TIMEOUT	0/13	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-fetched-module.html	TIMEOUT	0/1
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-idl-absent-and-empty.html	OK	1/2
+	FAIL	shadowRootAdoptedStyleSheets reflects absent and authored-empty content attributes correctly.
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-idl-feature-detection.html	OK	0/1	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-idl-reflection.html	OK	0/2	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-invalid-specifier.html	OK	0/2	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-modulepreload-async.html	OK	0/1	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-modulepreload-basic.html	TIMEOUT	0/1	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-modulepreload-failure.html	TIMEOUT	0/2	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-modulepreload-identity.html	TIMEOUT	0/1
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-modulepreload-nested.html	TIMEOUT	0/1	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-modulepreload-ordering.html	TIMEOUT	0/1	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-modulepreload-shared.html	TIMEOUT	0/1
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-multiple.html	OK	0/2	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-nested-async.html	OK	0/1	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-nested-sync.html	OK	0/1	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-placeholder-identity.html	OK	0/1	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-same-document.html	TIMEOUT	0/1
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-serialization.html	OK	0/4	passes
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-svg-use.html	OK	0/2	passes
+/shadow-dom/event-composed-path-after-dom-mutation.html	OK	2/2
+/shadow-dom/event-composed-path-with-related-target.html	OK	2/13	passes
+	PASS	Event path for an event with a relatedTarget. Event should be dispatched even when target and relatedTarget are same.
+	PASS	Event path for an event with a relatedTarget. relatedTarget != target.
+/shadow-dom/event-composed-path.html	OK	3/11	passes
+	PASS	Event Path with a slot in an open Shadow Root.
+	PASS	Event Path with slots in nested ShadowRoots: open > open.
+	PASS	Event Path without ShadowRoots.
+/shadow-dom/event-composed.html	OK	2/9	passes
+	PASS	A new events composed value should be set to false by default.
+	PASS	Users should be able to set a composed value.
+/shadow-dom/event-dispatch-order.tentative.html	OK	0/1	passes
+/shadow-dom/event-inside-shadow-tree.html	OK	0/12	passes
+/shadow-dom/event-inside-slotted-node.html	OK	12/20
+	FAIL	Firing an event on a node within a closed shadow tree that is itself a closed shadow tree (the latter being the descendent of a host for a separate closed shadow tree)
+	FAIL	Firing an event on a node within a closed shadow tree that is itself a closed shadow tree (the latter being the descendent of a host for a separate open shadow tree)
+	FAIL	Firing an event on a node within a closed shadow tree that is itself a open shadow tree (the latter being the descendent of a host for a separate closed shadow tree)
+	FAIL	Firing an event on a node within a closed shadow tree that is itself a open shadow tree (the latter being the descendent of a host for a separate open shadow tree)
+	FAIL	Firing an event on a node within a open shadow tree that is itself a closed shadow tree (the latter being the descendent of a host for a separate closed shadow tree)
+	FAIL	Firing an event on a node within a open shadow tree that is itself a closed shadow tree (the latter being the descendent of a host for a separate open shadow tree)
+	FAIL	Firing an event on a node within a open shadow tree that is itself a open shadow tree (the latter being the descendent of a host for a separate closed shadow tree)
+	FAIL	Firing an event on a node within a open shadow tree that is itself a open shadow tree (the latter being the descendent of a host for a separate open shadow tree)
+/shadow-dom/event-post-dispatch-listenerless.html	OK	0/3	passes
+/shadow-dom/event-post-dispatch-no-listeners.html	OK	0/5	passes
+/shadow-dom/event-post-dispatch.html	OK	2/16	passes
+	PASS	Event properties post dispatch without ShadowRoots (composed: false).
+	PASS	Event properties post dispatch without ShadowRoots (composed: true).
+/shadow-dom/event-with-related-target.html	OK	0/18	passes
+/shadow-dom/focus-navigation/tentative/focus-scroller-layout-update.html	OK	0/1	passes
+/shadow-dom/focus-within-shadow.html	OK	0/1	passes
+/shadow-dom/focus/ShadowRoot-delegatesFocus.html	OK	2/3
+	FAIL	delegatesFocus set to true in init dict
+/shadow-dom/focus/delegatesFocus-tabindex-change.html	OK	0/1	passes
+/shadow-dom/focus/focus-preserved-on-slot-reorder.html	OK	0/1	passes
+/shadow-dom/focus/focus-pseudo-matches-on-shadow-host.html	TIMEOUT	0/20	passes
+/shadow-dom/focus/focus-selector-delegatesFocus.html	OK	0/12	passes
+/shadow-dom/focus/focus-shadowhost-display-none.html	OK	0/2	passes
+/shadow-dom/form-control-form-attribute.html	OK	2/3
+	FAIL	Shadow form control's form attribute should work also in shadow DOM.
+/shadow-dom/getElementById-dynamic-001.html	OK	1/1
+/shadow-dom/getElementById-dynamic-002.html	OK	1/1
+/shadow-dom/historical.html	OK	5/5
+/shadow-dom/imperative-slot-api-cross-shadow-root.html	OK	1/2
+	FAIL	HTMLSlotElement.assign drops DidSlotChange for previous_slot in different shadow root
+/shadow-dom/imperative-slot-api-disconnected.html	OK	0/1	passes
+/shadow-dom/imperative-slot-api-slotchange.html	TIMEOUT	3/13	passes
+	PASS	No slotchange event when adding another slotable.
+	PASS	No slotchange event when adding or removing an empty slot.
+	PASS	slotchange event should not fire when assignments do not change assignedNodes.
+/shadow-dom/imperative-slot-api.html	OK	0/16	passes
+/shadow-dom/imperative-slot-fallback-clear.html	OK	2/2
+/shadow-dom/imperative-slot-initial-fallback.html	OK	2/2
+/shadow-dom/imperative-slot-removed-slot-focused-host-removal.html	TIMEOUT	2/4
+	TIMEOUT	Removing a manual slot, then its host (focused slottable, after rendering)
+	FAIL	Removing a manual slot, then its host (focused slottable, before rendering)
+/shadow-dom/input-element-list.html	OK	0/2	passes
+/shadow-dom/input-type-radio.html	OK	0/1	passes
+/shadow-dom/inserting-fragment-under-shadow-host.html	ERROR	0/1	passes
+/shadow-dom/leaktests/get-elements.html	OK	3/5
+	FAIL	getElementsById() should not leak nodes in shadow tree
+	FAIL	getElementsByTagNameNS() should not leak nodes in shadow tree
+/shadow-dom/leaktests/html-collection.html	OK	7/9
+	FAIL	document.all should not contain shadow nodes
+	FAIL	document.applets should not contain any nodes
+/shadow-dom/leaktests/window-frames.html	OK	0/1	passes
+/shadow-dom/manual-slot-assignment-with-details.html	OK	0/1	passes
+/shadow-dom/offsetParent-across-shadow-boundaries.html	OK	6/22	passes
+	PASS	offsetParent must return the fixed position containing block of a fixed element when the context object is assigned to a slot within a fixed containing block in shadow tree of closed mode
+	PASS	offsetParent must return the fixed position containing block of a fixed element when the context object is assigned to a slot within a fixed containing block in shadow tree of open mode
+	PASS	offsetParent must return the offset parent in the same shadow tree of closed mode
+	PASS	offsetParent must return the offset parent in the same shadow tree of closed mode even when nested
+	PASS	offsetParent must return the offset parent in the same shadow tree of open mode
+	PASS	offsetParent must return the offset parent in the same shadow tree of open mode even when nested
+/shadow-dom/offsetTop-offsetLeft-across-shadow-boundaries.html	OK	1/3	passes
+	PASS	Verifies that HTMLElement.offsetLeft accounts for shadow boundaries.
+/shadow-dom/reference-target/tentative/event-path.html	TIMEOUT	0/12	passes
+/shadow-dom/reference-target/tentative/gethtml-serialization.html	OK	0/4	passes
+/shadow-dom/reference-target/tentative/label-lifetime.html	OK	0/3	passes
+/shadow-dom/reference-target/tentative/shadowrootreferencetarget-idl-reflection.html	OK	0/5	passes
+/shadow-dom/scroll-restore-shadow.html	OK	0/1	passes
+/shadow-dom/scroll-to-the-fragment-in-shadow-tree.html	OK	4/10	passes
+	PASS	The user agent scroll to the fragment when there is an anchor element with a name attribute exactly equal to the decoded fragid
+	PASS	The user agent scroll to the fragment when there is an element with an ID exactly equal to the decoded fragid
+	PASS	The user agent should scroll to an anchor element with a name attribute exactly equal to the decoded fragid in the document tree even if there was another element with the same ID inside a closed shadow tree earlier in tree order
+	PASS	The user agent should scroll to an anchor element with a name attribute exactly equal to the decoded fragid in the document tree even if there was another element with the same ID inside an open shadow tree earlier in tree order
+/shadow-dom/shadow-root-clonable.html	OK	0/6	passes
+/shadow-dom/slot-assignment-node-moved-by-script-during-insertion.html	OK	0/1	passes
+/shadow-dom/slot-moved-across-documents-style-recalc.html	OK	2/3
+	FAIL	Moving an active slot to another document does not cross-wire style recalc roots
+/shadow-dom/slot-reconciliation-at-node-removal.html	OK	1/1
+/shadow-dom/slotchange-customelements.html	OK	0/1	passes
+/shadow-dom/slotchange-event.html	OK	0/32	passes
+/shadow-dom/slotchange.html	TIMEOUT	0/17	passes
+/shadow-dom/slots-fallback-in-document.html	OK	0/2	passes
+/shadow-dom/slots-fallback.html	OK	0/13	passes
+/shadow-dom/slots-outside-shadow-dom.html	OK	0/1	passes
+/shadow-dom/slots.html	OK	23/26
+	FAIL	Slots: Mutation: Add a slot: after.
+	FAIL	Slots: Mutation: Add a slot: before.
+	FAIL	Slots: Slot in Slot does not matter in assignment.
+/shadow-dom/untriaged/elements-and-dom-objects/extensions-to-element-interface/attributes/test-006.html	OK	1/1
+/shadow-dom/untriaged/elements-and-dom-objects/extensions-to-element-interface/methods/test-001.html	OK	1/1
+/shadow-dom/untriaged/elements-and-dom-objects/extensions-to-element-interface/methods/test-002.html	OK	1/1
+/shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/activeElement-confirm-return-null.html	OK	3/3
+/shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-007.html	OK	0/1	passes
+/shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-009.html	OK	1/1
+/shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-010.html	OK	1/2
+	FAIL	A_10_01_01_04_02_T01_01
+/shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-011.html	OK	0/2	passes
+/shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-012.html	OK	1/1
+/shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-013.html	OK	1/1
+/shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-001.html	OK	2/2
+/shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-004.html	OK	0/1	passes
+/shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-006.html	OK	1/2
+	FAIL	A_10_01_02_06_01_T02
+/shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-007.html	OK	0/2	passes
+/shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-010.html	OK	0/1	passes
+/shadow-dom/untriaged/events/event-dispatch/test-002.html	OK	1/1
+/shadow-dom/untriaged/events/event-dispatch/test-003.html	TIMEOUT	0/1	passes
+/shadow-dom/untriaged/events/event-retargeting/test-001.html	OK	1/2
+	FAIL	A_05_01_01_T2
+/shadow-dom/untriaged/events/event-retargeting/test-003.html	OK	0/1	passes
+/shadow-dom/untriaged/events/retargeting-focus-events/test-001.html	OK	6/6
+/shadow-dom/untriaged/events/retargeting-focus-events/test-002.html	OK	0/1	passes
+/shadow-dom/untriaged/events/retargeting-focus-events/test-003.html	OK	0/1	passes
+/shadow-dom/untriaged/events/retargeting-relatedtarget/test-001.html	OK	0/1	passes
+/shadow-dom/untriaged/events/retargeting-relatedtarget/test-002.html	OK	0/1	passes
+/shadow-dom/untriaged/events/retargeting-relatedtarget/test-003.html	OK	1/1
+/shadow-dom/untriaged/events/test-001.html	OK	1/1
+/shadow-dom/untriaged/html-elements-in-shadow-trees/html-forms/test-001.html	OK	2/2
+/shadow-dom/untriaged/html-elements-in-shadow-trees/html-forms/test-002.html	OK	3/3
+/shadow-dom/untriaged/html-elements-in-shadow-trees/html-forms/test-003.html	TIMEOUT	0/1	passes
+/shadow-dom/untriaged/html-elements-in-shadow-trees/inert-html-elements/test-001.html	OK	1/1
+/shadow-dom/untriaged/html-elements-in-shadow-trees/inert-html-elements/test-002.html	OK	1/1
+/shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/dom-tree-accessors-001.html	OK	0/14	passes
+/shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/dom-tree-accessors-002.html	OK	3/3
+/shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/ownerdocument-001.html	OK	0/6	passes
+/shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/ownerdocument-002.html	OK	0/18	passes
+/shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/selectors-api-001.html	OK	0/2	passes
+/shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/selectors-api-002.html	OK	2/2
+/shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/shadow-root-001.html	OK	4/4
+/shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/test-005.html	OK	0/2	passes
+/shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/test-007.html	OK	0/2	passes
+/shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/test-009.html	OK	3/14	passes
+	PASS	A_04_01_09_T06
+	PASS	A_04_01_09_T07
+	PASS	A_04_01_09_T13
+/shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/test-011.html	OK	1/1
+/shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/window-named-properties-001.html	OK	1/1
+/shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/window-named-properties-002.html	OK	8/8
+/shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/window-named-properties-003.html	OK	111/111
+/shadow-dom/untriaged/styles/test-001.html	OK	2/2
+/shadow-dom/untriaged/styles/test-003.html	OK	0/3	passes
+/shadow-dom/untriaged/styles/test-005.html	OK	0/1	passes
+/shadow-dom/untriaged/styles/test-008.html	OK	0/1	passes
+/shadow-dom/untriaged/user-interaction/active-element/test-001.html	OK	0/1	passes
+/shadow-dom/untriaged/user-interaction/active-element/test-002.html	OK	0/1	passes
+/shadow-dom/untriaged/user-interaction/editing/inheritance-of-content-editable-001.html	OK	2/3
+	FAIL	contentEditable of shadow trees must be undefined when contentEditable attribute of shadow host is "inherit"
+/shadow-dom/untriaged/user-interaction/ranges-and-selections/test-001.html	OK	2/2
+/shadow-dom/untriaged/user-interaction/ranges-and-selections/test-002.html	OK	0/2	passes

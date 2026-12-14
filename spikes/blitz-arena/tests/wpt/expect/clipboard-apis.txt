@@ -1,0 +1,5 @@
+# WPT baseline for clipboard-apis/ (scripts/wpt/report.py update; format in its docstring).
+/clipboard-apis/clipboard-events-synthetic.html	OK	9/9
+/clipboard-apis/data-transfer-file-list-change-reference-updates.html	OK	0/1	passes
+/clipboard-apis/dataTransfer-clearData.html	TIMEOUT	0/1
+/clipboard-apis/drag-multiple-urls.html	OK	0/1	passes

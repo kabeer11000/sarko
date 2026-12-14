@@ -1,0 +1,10 @@
+# WPT baseline for console/ (scripts/wpt/report.py update; format in its docstring).
+/console/console-is-a-namespace.any.html	OK	2/4
+	FAIL	The prototype chain must be correct
+	FAIL	console has the right property descriptors
+/console/console-label-conversion.any.html	OK	0/10	passes
+/console/console-log-large-array.any.html	OK	1/1
+/console/console-log-symbol.any.html	OK	1/1
+/console/console-namespace-object-class-string.any.html	OK	0/4	passes
+/console/console-tests-historical.any.html	OK	3/3
+/console/idlharness.any.html	OK	0/1	passes

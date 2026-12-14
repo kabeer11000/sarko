@@ -1,0 +1,60 @@
+# WPT baseline for user-timing/ (scripts/wpt/report.py update; format in its docstring).
+/user-timing/buffered-flag.any.html	OK	0/2	passes
+/user-timing/case-sensitivity.any.html	OK	0/1	passes
+/user-timing/clearMarks.html	TIMEOUT	0/1
+/user-timing/clearMeasures.html	TIMEOUT	0/1
+/user-timing/clear_all_marks.any.html	OK	1/1
+/user-timing/clear_all_measures.any.html	OK	1/1
+/user-timing/clear_non_existent_mark.any.html	OK	1/1
+/user-timing/clear_non_existent_measure.any.html	OK	1/1
+/user-timing/clear_one_mark.any.html	OK	1/1
+/user-timing/clear_one_measure.any.html	OK	1/1
+/user-timing/entry_type.any.html	OK	0/2	passes
+/user-timing/idlharness.any.html	OK	0/1	passes
+/user-timing/invoke_with_timing_attributes.html	OK	21/42
+	FAIL	performance.mark should throw if used with timing attribute connectEnd
+	FAIL	performance.mark should throw if used with timing attribute connectStart
+	FAIL	performance.mark should throw if used with timing attribute domComplete
+	FAIL	performance.mark should throw if used with timing attribute domContentLoadedEventEnd
+	FAIL	performance.mark should throw if used with timing attribute domContentLoadedEventStart
+	FAIL	performance.mark should throw if used with timing attribute domInteractive
+	FAIL	performance.mark should throw if used with timing attribute domLoading
+	FAIL	performance.mark should throw if used with timing attribute domainLookupEnd
+	FAIL	performance.mark should throw if used with timing attribute domainLookupStart
+	FAIL	performance.mark should throw if used with timing attribute fetchStart
+	FAIL	performance.mark should throw if used with timing attribute loadEventEnd
+	FAIL	performance.mark should throw if used with timing attribute loadEventStart
+	FAIL	performance.mark should throw if used with timing attribute navigationStart
+	FAIL	performance.mark should throw if used with timing attribute redirectEnd
+	FAIL	performance.mark should throw if used with timing attribute redirectStart
+	FAIL	performance.mark should throw if used with timing attribute requestStart
+	FAIL	performance.mark should throw if used with timing attribute responseEnd
+	FAIL	performance.mark should throw if used with timing attribute responseStart
+	FAIL	performance.mark should throw if used with timing attribute secureConnectionStart
+	FAIL	performance.mark should throw if used with timing attribute unloadEventEnd
+	FAIL	performance.mark should throw if used with timing attribute unloadEventStart
+/user-timing/invoke_without_parameter.html	OK	0/2	passes
+/user-timing/mark-entry-constructor.any.html	OK	0/6	passes
+/user-timing/mark-errors.any.html	OK	0/10	passes
+/user-timing/mark-l3.any.html	OK	0/1	passes
+/user-timing/mark-measure-feature-detection.html	OK	0/2	passes
+/user-timing/mark-measure-return-objects.any.html	OK	0/5	passes
+/user-timing/mark.any.html	OK	22/22
+/user-timing/mark.html	TIMEOUT	0/1
+/user-timing/mark_exceptions.html	OK	0/22	passes
+/user-timing/measure-exceptions.html	OK	0/13	passes
+/user-timing/measure-l3.any.html	OK	3/3
+/user-timing/measure-with-dict.any.html	OK	0/2	passes
+/user-timing/measure.html	TIMEOUT	1/1
+/user-timing/measure_associated_with_navigation_timing.html	TIMEOUT	0/1
+/user-timing/measure_exception.html	OK	0/10	passes
+/user-timing/measure_exceptions_navigation_timing.html	ERROR	0/1
+/user-timing/measure_navigation_timing.html	TIMEOUT	1/1
+/user-timing/measure_syntax_err.any.html	OK	1/5	passes
+	PASS	Create a mark "existing_mark"
+/user-timing/measures.html	TIMEOUT	0/1
+/user-timing/structured-serialize-detail.any.html	OK	1/9	passes
+	PASS	The detail property in the measure method should be the same reference.
+/user-timing/supported-usertiming-types.any.html	OK	0/1	passes
+/user-timing/user-timing-tojson.html	OK	0/2	passes
+/user-timing/user_timing_exists.any.html	OK	4/4

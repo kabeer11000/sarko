@@ -1,0 +1,136 @@
+# WPT baseline for wasm/ (scripts/wpt/report.py update; format in its docstring).
+/wasm/jsapi/constructor/compile.any.html	TIMEOUT	0/1
+/wasm/jsapi/constructor/instantiate-bad-imports.any.html	OK	80/80
+/wasm/jsapi/constructor/instantiate.any.html	TIMEOUT	0/1
+/wasm/jsapi/constructor/multi-value.any.html	TIMEOUT	0/1
+/wasm/jsapi/constructor/toStringTag.any.html	OK	4/4
+/wasm/jsapi/constructor/validate.any.html	OK	62/62
+/wasm/jsapi/custom-descriptors/configure-all.tentative.any.html	ERROR	0/1
+/wasm/jsapi/custom-descriptors/prototype.tentative.any.html	ERROR	0/1
+/wasm/jsapi/esm-integration/exports.tentative.any.html	OK	0/1	passes
+/wasm/jsapi/esm-integration/global-exports-live-bindings.tentative.any.html	OK	0/2	passes
+/wasm/jsapi/esm-integration/global-exports.tentative.any.html	OK	0/5	passes
+/wasm/jsapi/esm-integration/js-wasm-cycle.tentative.any.html	OK	0/1	passes
+/wasm/jsapi/esm-integration/mutable-global-sharing.tentative.any.html	OK	0/5	passes
+/wasm/jsapi/esm-integration/namespace-import.tentative.any.html	OK	0/1	passes
+/wasm/jsapi/esm-integration/namespace-instance.tentative.any.html	OK	0/3	passes
+/wasm/jsapi/esm-integration/reserved-import-names.tentative.any.html	OK	0/5	passes
+/wasm/jsapi/esm-integration/resolve-export.tentative.any.html	OK	0/4	passes
+/wasm/jsapi/esm-integration/source-phase-string-builtins.tentative.any.html	OK	0/3	passes
+/wasm/jsapi/esm-integration/source-phase-string-constants.tentative.any.html	OK	0/3	passes
+/wasm/jsapi/esm-integration/source-phase.tentative.any.html	OK	0/2	passes
+/wasm/jsapi/esm-integration/string-builtins.tentative.any.html	OK	0/1	passes
+/wasm/jsapi/esm-integration/string-constants.tentative.any.html	OK	0/1	passes
+/wasm/jsapi/esm-integration/v128-tdz.tentative.any.html	OK	0/1	passes
+/wasm/jsapi/esm-integration/wasm-import-wasm-export.tentative.any.html	OK	0/1	passes
+/wasm/jsapi/exception/basic.tentative.any.html	TIMEOUT	0/1
+/wasm/jsapi/exception/constructor.tentative.any.html	OK	5/6
+	FAIL	length
+/wasm/jsapi/exception/getArg.tentative.any.html	OK	4/5
+	FAIL	Getting out-of-range argument
+/wasm/jsapi/exception/identity.tentative.any.html	TIMEOUT	0/1
+/wasm/jsapi/exception/is.tentative.any.html	OK	3/3
+/wasm/jsapi/exception/toString.tentative.any.html	OK	2/2
+/wasm/jsapi/function/call.tentative.any.html	OK	0/2	passes
+/wasm/jsapi/function/constructor.tentative.any.html	OK	0/11	passes
+/wasm/jsapi/function/table.tentative.any.html	OK	0/1	passes
+/wasm/jsapi/function/type.tentative.any.html	OK	0/2	passes
+/wasm/jsapi/functions/entry-different-function-realm.html	TIMEOUT	0/1
+/wasm/jsapi/functions/entry.html	TIMEOUT	0/1
+/wasm/jsapi/functions/incumbent.html	TIMEOUT	0/1
+/wasm/jsapi/gc/casts.tentative.any.html	OK	11/11
+/wasm/jsapi/gc/exported-object.tentative.any.html	OK	18/27
+	FAIL	Reflect.set with receiver
+	FAIL	delete (non-strict mode)
+	FAIL	delete (strict mode)
+	FAIL	freezing
+	FAIL	preventExtensions
+	FAIL	property assignment (non-strict mode)
+	FAIL	property assignment on child object (non-strict mode)
+	FAIL	property assignment on child object (strict mode)
+	FAIL	sealing
+/wasm/jsapi/gc/i31.tentative.any.html	OK	6/6
+/wasm/jsapi/global/constructor.any.html	OK	60/60
+/wasm/jsapi/global/toString.any.html	OK	2/2
+/wasm/jsapi/global/type.tentative.any.html	OK	0/13	passes
+/wasm/jsapi/global/value-get-set.any.html	OK	67/68
+	FAIL	Calling setter without argument
+/wasm/jsapi/global/valueOf.any.html	OK	2/2
+/wasm/jsapi/idlharness.any.html	OK	0/1	passes
+/wasm/jsapi/instance/constructor-bad-imports.any.html	OK	80/80
+/wasm/jsapi/instance/constructor-caching.any.html	OK	0/1	passes
+/wasm/jsapi/instance/constructor.any.html	OK	24/29
+	FAIL	No imports
+	FAIL	getter order for imports object
+	FAIL	imports
+	FAIL	imports with empty module names
+	FAIL	imports with empty names
+/wasm/jsapi/instance/exports.any.html	OK	4/4
+/wasm/jsapi/instance/toString.any.html	OK	2/2
+/wasm/jsapi/interface.any.html	OK	71/72
+	FAIL	WebAssembly.Table.set: length
+/wasm/jsapi/js-string/basic.any.html	OK	5/5
+/wasm/jsapi/js-string/constants.any.html	OK	40/40
+/wasm/jsapi/js-string/imports.any.html	OK	1/1
+/wasm/jsapi/jspi/js-promise-integration.any.html	OK	13/13
+/wasm/jsapi/jspi/notraps.any.html	OK	3/3
+/wasm/jsapi/jspi/rejects.any.html	OK	5/5
+/wasm/jsapi/memory/buffer.any.html	OK	1/4	passes
+	PASS	Branding
+/wasm/jsapi/memory/constructor-shared.tentative.any.html	OK	1/3	passes
+	PASS	Shared memory without maximum
+/wasm/jsapi/memory/constructor-types.tentative.any.html	OK	0/3	passes
+/wasm/jsapi/memory/constructor.any.html	OK	19/24
+	FAIL	Non-zero initial
+	FAIL	Order of evaluation for descriptor
+	FAIL	Proxy descriptor
+	FAIL	Stray argument
+	FAIL	Zero initial
+/wasm/jsapi/memory/grow.any.html	OK	1/19	passes
+	PASS	Branding
+/wasm/jsapi/memory/to-fixed-length-buffer-shared.any.html	OK	0/1	passes
+/wasm/jsapi/memory/to-fixed-length-buffer.any.html	OK	1/2
+	FAIL	toFixedLengthBuffer caching behavior
+/wasm/jsapi/memory/to-resizable-buffer-shared.any.html	OK	0/3	passes
+/wasm/jsapi/memory/to-resizable-buffer.any.html	OK	1/5	passes
+	PASS	API surface
+/wasm/jsapi/memory/toString.any.html	OK	1/2
+	FAIL	Object.prototype.toString on an Memory
+/wasm/jsapi/memory/type.tentative.any.html	OK	0/6	passes
+/wasm/jsapi/module/constructor.any.html	OK	10/10
+/wasm/jsapi/module/customSections.any.html	OK	10/11
+	FAIL	Custom sections with U+FFFD
+/wasm/jsapi/module/exports.any.html	OK	11/11
+/wasm/jsapi/module/imports.any.html	OK	11/11
+/wasm/jsapi/module/moduleSource.tentative.any.html	OK	1/4	passes
+	PASS	AbstractModuleSource is not a global
+/wasm/jsapi/module/toString.any.html	OK	2/2
+/wasm/jsapi/proto-from-ctor-realm.html	OK	105/120
+	FAIL	WebAssembly.Memory: Proxy of Proxy of cross-realm NewTarget with `-0` prototype
+	FAIL	WebAssembly.Memory: Proxy of bound cross-realm NewTarget with `NaN` prototype
+	FAIL	WebAssembly.Memory: Proxy of cross-realm NewTarget with `true` prototype
+	FAIL	WebAssembly.Memory: bound Proxy of cross-realm NewTarget with `false` prototype
+	FAIL	WebAssembly.Memory: bound bound cross-realm NewTarget with `null` prototype
+	FAIL	WebAssembly.Memory: bound cross-realm NewTarget with `undefined` prototype
+	FAIL	WebAssembly.Memory: cross-realm NewTarget with `""` prototype
+	FAIL	WebAssembly.Memory: cross-realm NewTarget with `"str"` prototype
+	FAIL	WebAssembly.Memory: cross-realm NewTarget with `-1` prototype
+	FAIL	WebAssembly.Memory: cross-realm NewTarget with `0` prototype
+	FAIL	WebAssembly.Memory: cross-realm NewTarget with `false` prototype
+	FAIL	WebAssembly.Memory: cross-realm NewTarget with `null` prototype
+	FAIL	WebAssembly.Memory: cross-realm NewTarget with `symbol "Symbol()"` prototype
+	FAIL	WebAssembly.Memory: cross-realm NewTarget with `true` prototype
+	FAIL	WebAssembly.Memory: cross-realm NewTarget with `undefined` prototype
+/wasm/jsapi/prototypes.any.html	OK	4/5
+	FAIL	_Memory
+/wasm/jsapi/table/constructor-types.tentative.any.html	OK	0/3	passes
+/wasm/jsapi/table/constructor.any.html	OK	32/32
+/wasm/jsapi/table/get-set.any.html	OK	32/32
+/wasm/jsapi/table/grow.any.html	OK	18/18
+/wasm/jsapi/table/length.any.html	OK	4/4
+/wasm/jsapi/table/toString.any.html	OK	2/2
+/wasm/jsapi/table/type.tentative.any.html	OK	0/4	passes
+/wasm/jsapi/tag/constructor.tentative.any.html	OK	6/6
+/wasm/jsapi/tag/identity.tentative.any.html	TIMEOUT	0/1
+/wasm/jsapi/tag/toString.tentative.any.html	OK	2/2
+/wasm/jsapi/tag/type.tentative.any.html	OK	0/3	passes

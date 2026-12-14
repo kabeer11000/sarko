@@ -1,0 +1,2 @@
+# Upstream WPT files are stored byte-for-byte (some tests depend on exact line endings).
+* -text

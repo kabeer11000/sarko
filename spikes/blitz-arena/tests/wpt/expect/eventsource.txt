@@ -1,0 +1,18 @@
+# WPT baseline for eventsource/ (scripts/wpt/report.py update; format in its docstring).
+/eventsource/dedicated-worker/eventsource-close.htm	OK	0/1	passes
+/eventsource/dedicated-worker/eventsource-close2.htm	TIMEOUT	0/1	passes
+/eventsource/dedicated-worker/eventsource-constructor-no-new.any.html	OK	1/1
+/eventsource/dedicated-worker/eventsource-constructor-non-same-origin.htm	OK	0/4	passes
+/eventsource/dedicated-worker/eventsource-onmessage.htm	OK	0/1	passes
+/eventsource/dedicated-worker/eventsource-onopen.htm	OK	0/1	passes
+/eventsource/dedicated-worker/eventsource-prototype.htm	OK	0/1	passes
+/eventsource/eventsource-constructor-empty-url.any.html	OK	1/1
+/eventsource/eventsource-constructor-non-same-origin.window.html	CRASH	0/1
+/eventsource/eventsource-constructor-url-bogus.any.html	OK	0/2	passes
+/eventsource/request-accept.any.html	TIMEOUT	0/1	passes
+/eventsource/shared-worker/eventsource-close.htm	TIMEOUT	0/1	passes
+/eventsource/shared-worker/eventsource-constructor-non-same-origin.htm	TIMEOUT	0/4	passes
+/eventsource/shared-worker/eventsource-eventtarget.htm	TIMEOUT	0/1	passes
+/eventsource/shared-worker/eventsource-onmessage.htm	TIMEOUT	0/1	passes
+/eventsource/shared-worker/eventsource-onopen.htm	TIMEOUT	0/1	passes
+/eventsource/shared-worker/eventsource-prototype.htm	TIMEOUT	0/1	passes
