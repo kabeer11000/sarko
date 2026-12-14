@@ -500,6 +500,24 @@ fn run_classic(p: *mut Root, code: &str, name: &str, node: u64) {
     root(p).js.dirty = true;
 }
 
+/// HTML "update the image data", last steps: when an `<img>` request completes, queue a task
+/// to fire `load` (completely available) or `error` (broken) at the element. Blitz records the
+/// results (vendor/blitz-dom `sarko_image_events`); they fire here, on the next tick.
+/// https://html.spec.whatwg.org/multipage/images.html#update-the-image-data
+fn image_events(p: *mut Root) {
+    let r = root(p);
+    if r.doc.sarko_image_events.is_empty() {
+        return;
+    }
+    let events = std::mem::take(&mut r.doc.sarko_image_events);
+    if !r.js.has_ctx() {
+        return;
+    }
+    for (node, ok) in events {
+        script_event(p, node.as_u64(), ok);
+    }
+}
+
 /// A sub-resource response was handed to Blitz: fire `load` / `error` on the <link>
 /// elements that requested `url` (CSS chunk loaders such as mini-css-extract wait for it).
 pub fn resource_done(p: *mut Root, url: &str, ok: bool) {
@@ -599,6 +617,7 @@ pub fn run_scripts(p: *mut Root) {
 /// Fire due timers. Returns true if any fired.
 pub fn run_timers(p: *mut Root, now: f64) -> bool {
     run_imports(p);
+    image_events(p);
     // HTML runs timers in order of their due time, ties by creation order.
     let mut due: Vec<(f64, u32)> = root(p).js.timers.iter().filter(|t| t.due <= now).map(|t| (t.due, t.id)).collect();
     due.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
@@ -1357,6 +1376,13 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             let id = arg(0).int() as u32;
             r.js.timers.retain(|t| t.id != id);
             Ret::Undef
+        }
+        61 => {
+            // imageState: [naturalWidth, naturalHeight, state] (state: 0 no request, 1 loading,
+            // 2 completely available, 3 broken) for HTMLImageElement complete / naturalWidth.
+            let Some(n) = node_ok(doc, 0) else { return Ret::List(vec![0.0, 0.0, 0.0]) };
+            let (w, h, st) = doc.sarko_image_state(n);
+            Ret::List(vec![w as f64, h as f64, st as f64])
         }
         60 => {
             r.js.want_frame = true;

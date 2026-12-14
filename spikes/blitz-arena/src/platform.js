@@ -735,6 +735,20 @@
   };
 
   Object.assign(globalThis, { HTMLElement, CharacterData, Comment, DocumentFragment, ShadowRoot, Document, HTMLDocument: Document, NodeFilter, TreeWalker });
+
+  // HTMLImageElement state from the native image request (vendor/blitz-dom sarko_image_state).
+  // https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-complete: true with no
+  // src/srcset, an empty src, or a request that is completely available or broken.
+  // #dom-img-naturalwidth: the natural size when completely available, else 0.
+  if (globalThis.HTMLImageElement) {
+    const IP = globalThis.HTMLImageElement.prototype;
+    const st = (el) => N(OP.imageState, el.__id);
+    Object.defineProperties(IP, {
+      complete: { get() { return st(this)[2] !== 1; }, configurable: true, enumerable: true },
+      naturalWidth: { get() { return st(this)[0]; }, configurable: true, enumerable: true },
+      naturalHeight: { get() { return st(this)[1]; }, configurable: true, enumerable: true },
+    });
+  }
 })();
 
 (function () {
@@ -890,7 +904,7 @@
   refl('HTMLTableCellElement', { colSpan: I('colspan', 1), rowSpan: I('rowspan', 1) });
   refl('HTMLOListElement', { reversed: B('reversed'), start: I('start', 1) });
   refl('HTMLImageElement', { alt: S('alt'), srcset: S('srcset'), sizes: S('sizes'), loading: S('loading'), decoding: S('decoding'), width: I('width', 0), height: I('height', 0), isMap: B('ismap'), crossOrigin: S('crossorigin'), referrerPolicy: S('referrerpolicy'),
-    complete: { get() { return true; } }, naturalWidth: { get() { return this.width; } }, naturalHeight: { get() { return this.height; } } });
+  }); // complete / naturalWidth / naturalHeight: native, defined with the element classes above
   for (const c of ['HTMLAnchorElement', 'HTMLLinkElement']) refl(c, { rel: S('rel'), target: S('target'), download: S('download'), hreflang: S('hreflang'), media: S('media'), as: S('as'), crossOrigin: S('crossorigin'), referrerPolicy: S('referrerpolicy'), integrity: S('integrity') });
   // URL decomposition on links (resolved against the document URL).
   const urlOf = (el) => { try { return new URL(el.getAttribute('href') || '', location.href); } catch (e) { return null; } };

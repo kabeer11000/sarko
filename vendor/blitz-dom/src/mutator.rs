@@ -1492,6 +1492,7 @@ impl<'doc> DocumentMutator<'doc> {
                 SpecialElementData::Image(Box::new(cached_image.clone()));
             node.clear_layout_cache();
             node.insert_damage(ALL_DAMAGE);
+            self.doc.sarko_image_result(target_id, true); // sarko patch: `load` even from cache
             return;
         }
 

@@ -36,6 +36,18 @@ pub struct PendingFetch {
 
 pub static QUEUE: Mutex<Vec<PendingFetch>> = Mutex::new(Vec::new());
 
+/// A sub-resource request Blitz waits on.
+pub struct Waiting {
+    tab: u64,
+    handler: Box<dyn NetHandler>,
+    /// The request URL. Blitz matches results by it: errors always report it (so a failed
+    /// `<img>` becomes broken and fires `error`), and images report it on success too (the
+    /// waiting `<img>` elements are keyed by it; a redirected image was never applied).
+    /// Stylesheets get the response URL, against which their relative URLs resolve.
+    url: String,
+    image: bool,
+}
+
 pub struct TabNet(pub u64);
 
 impl NetProvider for TabNet {
@@ -200,7 +212,8 @@ pub struct App {
     pub next_tab: u64,
     pub next_req: u32,
     pub fetcher: net::Fetcher,
-    pub handlers: HashMap<u32, (u64, Box<dyn NetHandler>)>,
+    /// Request id -> Blitz's handler for a sub-resource request.
+    pub handlers: HashMap<u32, Waiting>,
     pub doc_reqs: HashMap<u32, u64>,
     /// Script fetches: request id -> (tab id, script index).
     pub script_reqs: HashMap<u32, (u64, usize)>,
@@ -307,9 +320,9 @@ impl App {
     /// Drop (without running) every pending sub-resource handler of a tab; used before its
     /// arena is reset or discarded, since the handlers live in that arena.
     pub fn forget_handlers(&mut self, tab: u64) {
-        let ids: Vec<u32> = self.handlers.iter().filter(|(_, (t, _))| *t == tab).map(|(k, _)| *k).collect();
+        let ids: Vec<u32> = self.handlers.iter().filter(|(_, w)| w.tab == tab).map(|(k, _)| *k).collect();
         for id in ids {
-            if let Some((_, h)) = self.handlers.remove(&id) {
+            if let Some(Waiting { handler: h, .. }) = self.handlers.remove(&id) {
                 std::mem::forget(h);
             }
         }
@@ -583,12 +596,12 @@ impl App {
             if let Some(t) = self.tabs.iter_mut().find(|t| t.id == p.tab) {
                 match t.load.adopt(&p.url, p.kind) {
                     crate::loading::Adopt::Flight(req) => {
-                        self.handlers.insert(req, (p.tab, p.handler));
+                        self.handlers.insert(req, Waiting { tab: p.tab, image: matches!(p.kind, crate::loading::Kind::Image), url: p.url.clone(), handler: p.handler });
                         continue;
                     }
                     crate::loading::Adopt::Ready(req) => {
                         t.pending += 1;
-                        self.handlers.insert(req, (p.tab, p.handler));
+                        self.handlers.insert(req, Waiting { tab: p.tab, image: matches!(p.kind, crate::loading::Kind::Image), url: p.url.clone(), handler: p.handler });
                         continue;
                     }
                     crate::loading::Adopt::No => {}
@@ -603,8 +616,8 @@ impl App {
                     headers.push(("referer".into(), t.url().to_owned()));
                 }
             }
+            self.handlers.insert(id, Waiting { tab: p.tab, image: matches!(p.kind, crate::loading::Kind::Image), url: p.url.clone(), handler: p.handler });
             self.fetcher.start_with(p.tab, id, p.url, "GET".into(), None, headers);
-            self.handlers.insert(id, (p.tab, p.handler));
         }
     }
 
@@ -734,7 +747,7 @@ impl App {
                 }
                 continue;
             }
-            let Some((_, handler)) = self.handlers.remove(&req) else {
+            let Some(Waiting { handler, url: req_url, image, .. }) = self.handlers.remove(&req) else {
                 // A preload Blitz has not asked for yet: keep the response for when it does.
                 if self.tabs[i].load.park(req, res) {
                     self.tabs[i].pending = self.tabs[i].pending.saturating_sub(1);
@@ -751,10 +764,10 @@ impl App {
             let root = unsafe { &mut *(a.root() as *mut Root) };
             a.enter(|| {
                 match &res {
-                    Ok(r) if !keep => handler.error(r.url.clone(), "font arrived after its font-display swap period".into()),
-                    Ok(r) if r.status < 400 => handler.bytes(r.url.clone(), Bytes::from(r.body.clone())),
-                    Ok(r) => handler.error(r.url.clone(), format!("HTTP {}", r.status)),
-                    Err(e) => handler.error(String::new(), e.clone()),
+                    Ok(_) if !keep => handler.error(req_url.clone(), "font arrived after its font-display swap period".into()),
+                    Ok(r) if r.status < 400 => handler.bytes(if image { req_url.clone() } else { r.url.clone() }, Bytes::from(r.body.clone())),
+                    Ok(r) => handler.error(req_url.clone(), format!("HTTP {}", r.status)),
+                    Err(e) => handler.error(req_url.clone(), e.clone()),
                 }
                 root.doc.handle_messages();
                 // webstd: load/error events for <link> elements (CSS chunk loaders wait for them).

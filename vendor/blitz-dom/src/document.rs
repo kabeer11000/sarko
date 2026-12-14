@@ -421,6 +421,11 @@ pub struct BaseDocument {
     /// requests for the same URL are queued here instead of starting new fetches.
     /// Value is a list of (node_id, image_type) pairs waiting for the image.
     pub(crate) pending_images: HashMap<String, Vec<(NodeId, ImageType)>>,
+    /// sarko patch: `<img>` request results for the embedder (HTML "update the image data"):
+    /// load/error events to fire, and the last result per element for `complete` /
+    /// `naturalWidth`. Cleared for an element when it starts a new load.
+    pub sarko_image_events: Vec<(NodeId, bool)>,
+    pub sarko_image_ok: HashMap<NodeId, bool>,
 
     /// Nodes whose `background-image`/`mask-image` layers need flushing to
     /// dedicated storage on the node because their style changed (populated by
@@ -596,6 +601,8 @@ impl BaseDocument {
             deferred_construction_nodes: Vec::new(),
             image_cache: HashMap::new(),
             pending_images: HashMap::new(),
+            sarko_image_events: Vec::new(),
+            sarko_image_ok: HashMap::new(),
             pending_style_image_nodes: Vec::new(),
             pending_critical_resources: HashSet::new(),
             controls_to_form: HashMap::new(),
@@ -723,7 +730,38 @@ impl BaseDocument {
 
     /// Fetch the image at `url` for `node_id`, unless it is already being fetched,
     /// in which case `node_id` is queued for it. Callers check `image_cache` first.
+    /// sarko patch: record an `<img>` request result (see `sarko_image_events`).
+    pub(crate) fn sarko_image_result(&mut self, node_id: NodeId, ok: bool) {
+        self.sarko_image_ok.insert(node_id, ok);
+        self.sarko_image_events.push((node_id, ok));
+    }
+
+    /// sarko patch: `<img>` state for the embedder: (natural width, natural height, state) with
+    /// state 0 = no request (no src), 1 = loading, 2 = completely available, 3 = broken.
+    pub fn sarko_image_state(&self, node_id: NodeId) -> (u32, u32, u8) {
+        let Some(node) = self.get_node(node_id) else { return (0, 0, 0) };
+        let loading = self.pending_images.values().any(|w| w.iter().any(|(n, k)| *n == node_id && matches!(k, ImageType::Image)));
+        let size = match node.element_data().and_then(|e| e.image_data()) {
+            Some(crate::node::ImageData::Raster(r)) => (r.width, r.height),
+            #[cfg(feature = "svg")]
+            Some(crate::node::ImageData::Svg(svg)) => {
+                let s = svg.tree.size();
+                (s.width() as u32, s.height() as u32)
+            }
+            _ => (0, 0),
+        };
+        match (loading, self.sarko_image_ok.get(&node_id)) {
+            (true, _) => (0, 0, 1),
+            (false, Some(true)) => (size.0, size.1, 2),
+            (false, Some(false)) => (0, 0, 3),
+            (false, None) => (size.0, size.1, if size.0 > 0 { 2 } else { 0 }),
+        }
+    }
+
     pub(crate) fn fetch_image(&mut self, url: url::Url, node_id: NodeId, image_type: ImageType) {
+        if matches!(image_type, ImageType::Image) {
+            self.sarko_image_ok.remove(&node_id); // sarko patch: a new request starts
+        }
         let waiting = (node_id, image_type);
         if let Some(waiting_list) = self.pending_images.get_mut(url.as_str()) {
             #[cfg(feature = "tracing")]
@@ -1655,6 +1693,12 @@ impl BaseDocument {
             Err(err) => {
                 if let Some(url) = res.resolved_url.as_ref() {
                     let waiting_nodes = self.pending_images.remove(url).unwrap_or_default();
+                    // sarko patch: <img> request failed -> broken, `error` event.
+                    for &(node_id, ref kind) in &waiting_nodes {
+                        if matches!(kind, ImageType::Image) {
+                            self.sarko_image_result(node_id, false);
+                        }
+                    }
                     #[cfg(feature = "tracing")]
                     tracing::warn!(
                         url = url.as_str(),
@@ -1796,6 +1840,7 @@ impl BaseDocument {
                     // Clear layout cache
                     node.clear_layout_cache();
                     node.insert_damage(ALL_DAMAGE);
+                    self.sarko_image_result(node_id, true); // sarko patch: `load` event
                 }
                 ImageType::Background(idx) | ImageType::Mask(idx) => {
                     let layer_image = node.element_data_mut().and_then(|el| {
