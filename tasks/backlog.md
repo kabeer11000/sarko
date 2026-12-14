@@ -49,7 +49,7 @@ Measured with the bench + corpus, not by feel:
 - [wip] P0 Content-process JS backend on the chosen JIT engine behind the native-op interface
   (prelude.js stays engine-neutral): SpiderMonkey backend behind `JsBackend`, feature
   `spidermonkey` -- js-engine.md
-- [todo] P1 WebIDL-generated bindings instead of the op switch
+- [wip] P1 WebIDL-generated bindings instead of the op switch -- bindings.md (pilot behind SARKO_BINDINGS=gen)
 - [wip] P0 ES modules, custom elements, shadow DOM -- web-components.md
 - [wip] P0 Intl (NumberFormat/DateTimeFormat/PluralRules/Collator/...): stopgap for QuickJS (web-apis
   stream); SpiderMonkey brings ICU Intl natively. Seen on oee.procheck.io (React Intl).
