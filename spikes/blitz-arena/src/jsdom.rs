@@ -83,6 +83,11 @@ pub struct JsState {
     /// Import map entries (specifier or "prefix/", absolute URL).
     import_map: Vec<(String, String)>,
     pub shadow: Shadow,
+    /// Navigation Timing of this document (observers stream, webstd/perf.js `__sarko_nav`):
+    /// [navigation start, response start, response end, body bytes, status], wall ms.
+    pub nav_timing: Option<[f64; 5]>,
+    /// Resource Timing records that arrived before the realm existed (webstd/observe.rs).
+    pub early_resources: Vec<String>,
     /// requestAnimationFrame callbacks are waiting for the next frame (op 51).
     pub want_frame: bool,
     /// Wall-clock ms of the last animation frame run in this tab.
@@ -199,7 +204,13 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         crate::bindings::install(ctx, 2); // bindings stream: accessors platform.js redefines
         js::eval(ctx, boot_js!("webstd/encoding.js"), "sarko:encoding"); // webstd: TextEncoder/Decoder (also in workers)
         js::eval(ctx, boot_js!("webstd/dom.js"), "sarko:webstd"); // webstd: CSSOM, geometry, URL, crypto
+        if let Some(t) = root(p).js.nav_timing {
+            js::eval(ctx, &format!("globalThis.__sarko_nav = {t:?};"), "sarko:nav-timing");
+        }
         js::eval(ctx, boot_js!("webstd/perf.js"), "sarko:perf"); // observers: Performance, timing APIs
+        for json in std::mem::take(&mut root(p).js.early_resources) {
+            js::call(ctx, "__sarko_resource", 0.0, Some(&json));
+        }
         js::eval(ctx, boot_js!("webstd/observers.js"), "sarko:observers"); // observers: IntersectionObserver, ResizeObserver
         js::eval(ctx, boot_js!("media.js"), "sarko:media");
         js::eval(ctx, boot_js!("anim/anim.js"), "sarko:anim"); // animations stream: events, WAAPI
@@ -1421,6 +1432,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 let instant = blitz_dom::ScrollBehavior::Instant;
                 if by { doc.scroll_by(id, x, y, instant) } else { doc.scroll_to(id, x, y, instant) }
                 r.scroll = doc.viewport_scroll().y;
+                r.js.dirty = true; // element scrolls move IntersectionObserver targets too
             }
             Ret::Undef
         }

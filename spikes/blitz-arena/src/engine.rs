@@ -348,6 +348,9 @@ impl App {
         let tab_id = self.tabs[i].id;
         self.forget_handlers(tab_id);
         self.tabs[i].load.response();
+        // Navigation Timing (observers stream): navigation start, response, body size, status.
+        let now = crate::jsdom::now_ms();
+        let nav_timing = [now - self.tabs[i].load.t.response_ms, now, now, res.as_ref().map_or(0, |r| r.body.len()) as f64, res.as_ref().map_or(0.0, |r| r.status as f64)];
         let state = std::mem::replace(&mut self.tabs[i].state, State::Blank);
         // A painted page stays on screen (in its own arena) until the new one may paint.
         let mut prev = None;
@@ -430,6 +433,8 @@ impl App {
         let t_scripts = Instant::now();
         // Scripts: external ones are fetched; all run in document order as code arrives.
         let p = arena.root() as *mut Root;
+        // SAFETY: p is the new document's live root; a plain array, no allocation.
+        unsafe { (*p).js.nav_timing = Some(nav_timing) };
         // Embedding hook (src/embed/hooks.rs): register the document, run a view's preload. No-op outside sarko-host.
         arena.enter(|| crate::embed::hooks::document_created(tab_id, p));
         let wanted = if js { arena.enter(|| crate::jsdom::collect_scripts(p)) } else { Vec::new() };

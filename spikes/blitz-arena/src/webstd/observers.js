@@ -21,7 +21,9 @@
     }
   };
   const ops = (C) => { for (const k of Object.getOwnPropertyNames(C.prototype)) if (k !== 'constructor') { const d = Object.getOwnPropertyDescriptor(C.prototype, k); if (d.value) Object.defineProperty(C.prototype, k, { enumerable: true }); } };
-  const isEl = (x) => x instanceof W.Element;
+  // CSSOM View document.scrollingElement: the root element (standards mode), body in quirks mode.
+  if (!('scrollingElement' in W.Document.prototype)) Object.defineProperty(W.Document.prototype, 'scrollingElement', { get() { return this.compatMode === 'BackCompat' ? this.body : this.documentElement; }, enumerable: true, configurable: true });
+  const isEl = (x) => x !== null && typeof x === 'object' && x.nodeType === 1 && '__id' in x;
   const rect = (a, i) => new W.DOMRectReadOnly(a[i], a[i + 1], a[i + 2], a[i + 3]);
   const empty = () => new W.DOMRectReadOnly(0, 0, 0, 0);
 
@@ -38,7 +40,8 @@
       const n = Number(m[1]), u = m[2].toLowerCase();
       if (u === '%') return [n, '%'];
       if (!(u in ABS)) bad();
-      return [n * ABS[u], 'px'];
+      // Other absolute units convert to whole pixels (as Blink and Gecko serialize them).
+      return [u === 'px' ? n : Math.trunc(n * ABS[u]), 'px'];
     });
     const [t, r = t, b = t, l = r] = out;
     return [t, r, b, l];
@@ -80,6 +83,7 @@
       const scrollMargin = parseMargin(o.scrollMargin === undefined ? '0px' : o.scrollMargin, 'scrollMargin');
       let th = o.threshold === undefined ? [0] : (typeof o.threshold === 'object' && o.threshold !== null ? Array.from(o.threshold) : [o.threshold]);
       th = th.map(Number);
+      if (th.some((t) => !Number.isFinite(t))) throw new TypeError("Failed to construct 'IntersectionObserver': The provided double value is non-finite.");
       for (const t of th) if (!(t >= 0 && t <= 1)) throw new RangeError("Failed to construct 'IntersectionObserver': Threshold values must be numbers between 0 and 1");
       if (!th.length) th = [0];
       th.sort((a, b) => a - b);
@@ -136,6 +140,8 @@
           ratio = area > 0 ? Math.min(1, (r[2] * r[3]) / area) : 1;
           idx = 0;
           while (idx < s.thresholds.length && s.thresholds[idx] <= ratio) idx++;
+          // Below the first threshold the target does not count as intersecting (Blink, Gecko, WPT).
+          if (idx === 0) hit = false;
         }
       }
       if (idx !== reg.prevIndex || hit !== reg.prevHit) {
@@ -272,5 +278,8 @@
   };
   Object.defineProperty(IntersectionObserver, 'length', { value: 1 });
   Object.defineProperty(ResizeObserver.prototype.observe, 'length', { value: 1 });
-  for (const C of [IntersectionObserver, IntersectionObserverEntry, ResizeObserver, ResizeObserverEntry, ResizeObserverSize]) Object.defineProperty(W, C.name, { value: C, writable: true, enumerable: false, configurable: true });
+  for (const C of [IntersectionObserver, IntersectionObserverEntry, ResizeObserver, ResizeObserverEntry, ResizeObserverSize]) {
+    Object.defineProperty(W, C.name, { value: C, writable: true, enumerable: false, configurable: true });
+    Object.defineProperty(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
+  }
 })();

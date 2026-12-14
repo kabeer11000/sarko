@@ -159,9 +159,6 @@ fn box_sizes(doc: &mut BaseDocument, id: Option<NodeId>) -> Ret {
 /// ponytail: no per-phase network timings (DNS/connect/TLS); net.rs would have to report them.
 pub fn resource(p: *mut super::Root, res: &crate::net::Response, initiator: &str, t0: f64) {
     let r = root(p);
-    if !r.js.has_ctx() {
-        return;
-    }
     let end = crate::jsdom::now_ms();
     // Called inside the tab's arena (engine contract): the JSON is page data.
     let json = {
@@ -174,7 +171,12 @@ pub fn resource(p: *mut super::Root, res: &crate::net::Response, initiator: &str
             res.body.len()
         )
     };
-    crate::js::call(r.js.ctx as *mut crate::js::Context, "__sarko_resource", 0.0, Some(&json));
+    // Scripts in the head arrive before the realm exists: their entries wait in JsState.
+    if r.js.has_ctx() {
+        crate::js::call(r.js.ctx as *mut crate::js::Context, "__sarko_resource", 0.0, Some(&json));
+    } else {
+        r.js.early_resources.push(json);
+    }
 }
 
 pub fn native(p: *mut super::Root, op: i32, a: &[Arg]) -> Ret {

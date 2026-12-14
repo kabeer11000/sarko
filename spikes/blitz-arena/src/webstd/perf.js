@@ -31,7 +31,11 @@
 
   // ------------------------------------------------------------------ clock
   const wall = () => N(OP.now);
-  const origin = wall();
+  // The engine's navigation timing ([navigation start, response start, response end, body
+  // bytes, status], wall ms; jsdom.rs ensure_ctx): the time origin is the navigation start.
+  const navInit = W.__sarko_nav;
+  delete W.__sarko_nav;
+  const origin = navInit ? navInit[0] : wall();
   const coarse = (t) => Math.floor(t * 10) / 10;
   let last = 0;
   const now = () => { const t = coarse(wall() - origin); if (t > last) last = t; return last; };
@@ -168,6 +172,13 @@
     responseStatus: 200, renderBlockingStatus: 'non-blocking', contentType: 'text/html', unloadEventStart: 0, unloadEventEnd: 0, domInteractive: 0, domContentLoadedEventStart: 0,
     domContentLoadedEventEnd: 0, domComplete: 0, loadEventStart: 0, loadEventEnd: 0, type: 'navigate', redirectCount: 0, criticalCHRestart: 0, notRestoredReasons: null,
   };
+  if (navInit) {
+    nav.responseStart = nav.finalResponseHeadersStart = coarse(navInit[1] - origin);
+    nav.responseEnd = coarse(navInit[2] - origin);
+    nav.encodedBodySize = nav.decodedBodySize = navInit[3];
+    nav.transferSize = navInit[3] + 300;
+    nav.responseStatus = navInit[4];
+  }
   // Engine hook: the document request's real timings (ms relative to timeOrigin, names as above).
   W.__sarko_nav_timing = (_, json) => { try { Object.assign(nav, JSON.parse(json)); } catch (e) {} };
   // DOMContentLoaded and load bracket the engine's lifecycle calls (prelude.js).
@@ -178,7 +189,9 @@
       nav.domComplete = nav.loadEventStart = Math.max(now(), nav.domContentLoadedEventEnd);
       lifecycle(x, type);
       nav.loadEventEnd = now();
-      // first-paint may still be pending on a page with nothing contentful: the load ends the wait.
+      // The navigation entry is queued for observers once the load event is over (it is in the
+      // buffer from the start).
+      queueEntry(navEntry, false);
       return;
     }
     return lifecycle(x, type);
@@ -220,7 +233,7 @@
   function fireBufferFull() {
     while (secondary.length) {
       const before = secondary.length;
-      if (!canAdd()) { const ev = new W.Event('resourcetimingbufferfull', { bubbles: true }); ev.isTrusted = true; perf.dispatchEvent(ev); }
+      if (!canAdd()) { const ev = new W.Event('resourcetimingbufferfull'); ev.isTrusted = true; perf.dispatchEvent(ev); }
       while (secondary.length && canAdd()) buffers.resource.push(secondary.shift());
       if (before <= secondary.length) { droppedCount.resource += secondary.length; secondary = []; break; }
     }
@@ -464,11 +477,12 @@
   for (const k of ['timeOrigin', 'timing', 'navigation', 'onresourcetimingbufferfull']) Object.defineProperty(Performance.prototype, k, { enumerable: true });
   const perf = Object.create(Performance.prototype);
   S.set(perf, { onfull: null });
-  perf.addEventListener('resourcetimingbufferfull', (e) => { const h = S.get(perf).onfull; if (typeof h === 'function') h.call(perf, e); else if (h && typeof h.handleEvent === 'function') h.handleEvent(e); });
+  // onresourcetimingbufferfull runs from prelude.js invoke (it reads target['on' + type]).
   // Non-standard members pages still read (Chrome).
   Object.defineProperty(perf, 'memory', { value: { usedJSHeapSize: 0, totalJSHeapSize: 0, jsHeapSizeLimit: 0 }, configurable: true, writable: true });
 
   Object.defineProperty(W, 'performance', { get: getter('performance', function () { if (this !== W && this != null) throw new TypeError('Illegal invocation'); return perf; }), set(v) { if (this !== W && this != null) throw new TypeError('Illegal invocation'); Object.defineProperty(W, 'performance', { value: v, writable: true, configurable: true, enumerable: true }); }, enumerable: true, configurable: true });
+  Object.defineProperty(Object.getOwnPropertyDescriptor(W, 'performance').set, 'name', { value: 'set performance' });
   // HTML: this engine never sets up cross-origin isolation (hr-time coarsening depends on it).
   if (!('crossOriginIsolated' in W)) Object.defineProperty(W, 'crossOriginIsolated', { get: getter('crossOriginIsolated', () => false), enumerable: true, configurable: true });
   // Operations with an own toJSON ([Default] toJSON on the interface).
@@ -479,5 +493,8 @@
   for (const C of [Performance, PerformanceObserverEntryList]) len(C.prototype.getEntriesByName, 1);
   len(Performance.prototype.mark, 1); len(Performance.prototype.measure, 1); len(Performance.prototype.clearMarks, 0); len(Performance.prototype.clearMeasures, 0);
   for (const C of [Performance, PerformanceEntry, PerformanceMark, PerformanceMeasure, PerformanceObserver, PerformanceObserverEntryList, PerformanceResourceTiming,
-    PerformanceNavigationTiming, PerformanceTiming, PerformanceNavigation, PerformancePaintTiming]) Object.defineProperty(W, C.name, { value: C, writable: true, enumerable: false, configurable: true });
+    PerformanceNavigationTiming, PerformanceTiming, PerformanceNavigation, PerformancePaintTiming]) {
+    Object.defineProperty(W, C.name, { value: C, writable: true, enumerable: false, configurable: true });
+    Object.defineProperty(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
+  }
 })();

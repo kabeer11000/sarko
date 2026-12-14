@@ -3022,10 +3022,14 @@ impl BaseDocument {
         let (pos, layout) = self.physical_unrounded_geometry(node_id);
         let size = layout.size;
         let scroll = self.client_scroll_offset(node);
+        // sarko patch: physical_unrounded_geometry also subtracts the node's own scroll offset
+        // (right for content inside it, e.g. inline fragments); a scroll container's own border
+        // box does not move when it scrolls its content (CSSOM View getBoundingClientRect).
+        let own = node.scroll_offset();
 
         Some(BoundingRect {
-            x: snap_to_layout_unit(pos.x as f64 - scroll.x),
-            y: snap_to_layout_unit(pos.y as f64 - scroll.y),
+            x: snap_to_layout_unit(pos.x as f64 + own.x - scroll.x),
+            y: snap_to_layout_unit(pos.y as f64 + own.y - scroll.y),
             width: snap_to_layout_unit(size.width as f64),
             height: snap_to_layout_unit(size.height as f64),
         })
