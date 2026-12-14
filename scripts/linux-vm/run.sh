@@ -53,5 +53,7 @@ command -v sccache >/dev/null && export SARKO_INNER_WRAPPER=sccache SCCACHE_DIR=
 chmod +x scripts/linux-vm/rustc-host.sh; export RUSTC_WRAPPER="$PWD/scripts/linux-vm/rustc-host.sh"
 # cargo-xwin: Microsoft's CRT/SDK, licence accepted by the lead for build use (tasks/build-vm.md).
 export XWIN_ACCEPT_LICENSE=1 XWIN_CACHE_DIR="$B/xwin"
+# The SDK is on a case-sensitive file system; mozjs asks for "Dbghelp.lib".
+um="$B/xwin/xwin/sdk/lib/um/x86_64"; [ -f "$um/dbghelp.lib" ] && ln -sf dbghelp.lib "$um/Dbghelp.lib"
 bash -c "$cmd"
 REMOTE
