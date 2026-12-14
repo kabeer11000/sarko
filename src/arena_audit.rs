@@ -71,7 +71,7 @@ impl Arena {
             };
             *report.counts.entry(kind).or_default() += 1;
             *report.targets.entry(label).or_default() += 1;
-            // Callers confirm heap hits by offset (e2e::real_heap_hits): keep all of them.
+            // Callers may confirm heap hits by offset (data vs pointer): keep all of them.
             if report.samples.len() < 40 || kind == "heap" {
                 report.samples.push((addr - 8 - base, v, kind));
             }

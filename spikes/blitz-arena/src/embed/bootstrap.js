@@ -1,9 +1,10 @@
 // sarko embedding bootstrap (see hooks.rs). Runs in every page's JS context right after
 // prelude.js / platform.js and before any page script. Called as
-// (this function)(nonce, allowed, ua): `nonce` tags messages for the host on the console
-// channel, `allowed` = this page may use the preload + IPC bridge (trusted view or local
-// origin), `ua` = User-Agent override or null.
-function (nonce, allowed, ua) {
+// (this function)(nonce, allowed, ua, settings): `nonce` tags messages for the host on the
+// console channel, `allowed` = this page may use the preload + IPC bridge (trusted view or
+// local origin), `ua` = User-Agent override or null, `settings` = {confirm, prompt,
+// languages} (dialog answers and navigator.languages, from the host's policy).
+function (nonce, allowed, ua, settings) {
   const G = globalThis;
   // The prelude's native console sink, captured before page code can replace console.log.
   const sink = console.log;
@@ -124,6 +125,18 @@ function (nonce, allowed, ua) {
     try { Object.defineProperty(nav, 'userAgent', { get: () => ua, configurable: true }); } catch (e) {}
   }
 
+  // Dialogs never block the page: the host's policy answers them (set_policy confirm /
+  // prompt) and a subscribed embedder hears about them ('dialog' events).
+  let cfg = settings || {};
+  G.alert = (m) => { send('d', ['alert', String(m === undefined ? '' : m)]); };
+  G.confirm = (m) => { send('d', ['confirm', String(m === undefined ? '' : m)]); return !!cfg.confirm; };
+  G.prompt = (m, d) => { send('d', ['prompt', String(m === undefined ? '' : m)]); return cfg.prompt == null ? null : String(cfg.prompt); };
+  const lang0 = nav.language, langs0 = nav.languages;
+  try {
+    Object.defineProperty(nav, 'languages', { get: () => (cfg.languages ? Object.freeze(cfg.languages.slice()) : langs0), configurable: true });
+    Object.defineProperty(nav, 'language', { get: () => (cfg.languages ? cfg.languages[0] : lang0), configurable: true });
+  } catch (e) {}
+
   // window.open: the embedder decides (navigation_requested); there is no window object to return.
   G.open = (url, target, features) => {
     let u = url === undefined ? 'about:blank' : String(url);
@@ -151,6 +164,7 @@ function (nonce, allowed, ua) {
           return;
         }
         case 'require': return allowed ? require : undefined;
+        case 'settings': cfg = a || {}; return;
         case 'beforeunload': {
           const ev = new BeforeUnloadEvent('beforeunload', { cancelable: true });
           G.dispatchEvent(ev);

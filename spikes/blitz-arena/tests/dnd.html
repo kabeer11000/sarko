@@ -25,6 +25,7 @@
 <input id="dst" value="abc">
 <div id="track"><div id="knob"></div></div>
 <div id="pd" draggable="true"></div>
+<iframe id="fr" style="position: absolute; left: 450px; top: 200px; width: 200px; height: 100px; border: 2px solid #888" srcdoc="<body style='margin:0'><div id=fz style='width:200px;height:100px;background:#ccf'></div><script>const fz = document.getElementById('fz'); fz.addEventListener('dragenter', (e) => e.preventDefault()); fz.addEventListener('dragover', (e) => e.preventDefault()); fz.addEventListener('drop', (e) => { e.preventDefault(); parent.__frameDrop = e.type + ':' + e.dataTransfer.getData('text') + ':' + (e instanceof DragEvent) + ':' + (e.clientX < 200); });</script></body>"></iframe>
 <a id="lnk" href="https://example.invalid/x" style="position: absolute; left: 300px; top: 200px">link</a>
 <script>
   const ev = window.__ev = [];

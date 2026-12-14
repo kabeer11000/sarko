@@ -24,6 +24,8 @@ pub struct PageCfg {
     /// The embedder vouches for this view: preload + IPC bridge on any origin.
     pub trusted: bool,
     pub user_agent: Option<String>,
+    /// navigator.languages override (content setting).
+    pub languages: Option<Vec<String>>,
 }
 
 pub enum PageMsg {
@@ -44,6 +46,10 @@ struct State {
     /// Custom protocol schemes: count as local origins (preload allowed).
     schemes: Vec<String>,
     profile_ua: Option<String>,
+    profile_languages: Option<Vec<String>>,
+    /// confirm() / prompt() answers (set_policy).
+    confirm: bool,
+    prompt: Option<String>,
     nonce: String,
     out: Vec<(u64, PageMsg)>,
 }
@@ -59,7 +65,7 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 }
 
 pub fn enable(nonce: String) {
-    *STATE.lock().unwrap() = Some(State { roots: HashMap::new(), docs: HashMap::new(), cfg: HashMap::new(), schemes: Vec::new(), profile_ua: None, nonce, out: Vec::new() });
+    *STATE.lock().unwrap() = Some(State { roots: HashMap::new(), docs: HashMap::new(), cfg: HashMap::new(), schemes: Vec::new(), profile_ua: None, profile_languages: None, confirm: false, prompt: None, nonce, out: Vec::new() });
     ENABLED.store(true, Ordering::Relaxed);
 }
 
@@ -86,6 +92,40 @@ pub fn set_schemes(schemes: Vec<String>) {
 
 pub fn set_profile_ua(ua: Option<String>) {
     with(|s| s.profile_ua = ua);
+}
+
+pub fn set_profile_languages(l: Option<Vec<String>>) {
+    with(|s| s.profile_languages = l);
+}
+
+pub fn set_dialogs(confirm: Option<bool>, prompt: Option<String>) {
+    with(|s| {
+        if let Some(c) = confirm {
+            s.confirm = c;
+        }
+        if prompt.is_some() {
+            s.prompt = prompt;
+        }
+    });
+}
+
+/// What the bootstrap needs besides nonce/allowed/ua: dialog answers and languages.
+pub fn page_settings(tab: u64) -> serde_json::Value {
+    with(|s| {
+        let langs = s.cfg.get(&tab).and_then(|c| c.languages.clone()).or_else(|| s.profile_languages.clone());
+        serde_json::json!({ "confirm": s.confirm, "prompt": s.prompt, "languages": langs })
+    })
+    .unwrap_or_default()
+}
+
+/// A document revived from a snapshot an earlier host wrote: register it with the page
+/// channel (its JS context already ran the bootstrap with this profile's nonce).
+pub fn adopt(tab: u64, p: *mut Root) {
+    with(|s| {
+        s.roots.retain(|_, t| *t != tab);
+        s.roots.insert(p as usize, tab);
+        s.docs.entry(tab).or_insert(1);
+    });
 }
 
 /// Generation of the tab's current document (changes on every navigation).
@@ -138,7 +178,8 @@ pub fn context_created(p: *mut Root, ctx: *mut crate::js::Context) {
     };
     let ok = allowed(tab, &url);
     let ua = serde_json::to_string(&ua).unwrap_or_else(|_| "null".into());
-    let boot = format!("({})({:?}, {ok}, {ua});", boot_js!("embed/bootstrap.js").trim_end().trim_end_matches(';'), nonce);
+    let settings = page_settings(tab);
+    let boot = format!("({})({:?}, {ok}, {ua}, {settings});", boot_js!("embed/bootstrap.js").trim_end().trim_end_matches(';'), nonce);
     crate::js::eval(ctx, &boot, "sarko:embed");
     if let (true, Some(pre)) = (ok, cfg.preload.as_deref()) {
         // CommonJS-style wrapper, as Electron runs preloads: `require('electron')` works.

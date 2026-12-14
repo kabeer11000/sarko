@@ -43,6 +43,8 @@ pub enum Answer {
 pub struct Headers {
     pub user_agent: Option<String>,
     pub extra: BTreeMap<String, String>,
+    /// Content setting: Some(false) blocks images (None inherits the profile's).
+    pub images: Option<bool>,
 }
 
 pub struct Net {
@@ -136,6 +138,10 @@ impl Interceptor for Net {
         }
         {
             let h = self.headers.read().unwrap();
+            let images = [h.get(&req.tab), h.get(&0)].into_iter().flatten().find_map(|c| c.images);
+            if req.kind == "image" && images == Some(false) {
+                return Verdict::Block("images are off for this view (ERR_BLOCKED_BY_CLIENT)".into());
+            }
             // Profile first, then the view's own values replace them.
             for cfg in [h.get(&0), h.get(&req.tab)].into_iter().flatten() {
                 let ua = cfg.user_agent.iter().map(|u| ("user-agent".to_string(), u.clone()));

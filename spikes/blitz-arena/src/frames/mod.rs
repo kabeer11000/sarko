@@ -1,8 +1,7 @@
 //! iframes: every frame of a tab is a full `Root` (document + JS state) owned by the iframe
 //! element of its parent document (Blitz's sub-document slot), so it lives in the tab arena
-//! and hibernates with the tab. Each frame gets its own JS realm on the tab's runtime
-//! (QuickJS: a JSContext on the tab's JSRuntime), created lazily: on its first script, or
-//! when another frame asks for its window. Design and status: tasks/iframes.md.
+//! and hibernates with the tab. Each frame gets its own JS realm (global) on the tab's runtime,
+//! created lazily: on its first script, or when another frame asks for its window. Design and status: tasks/iframes.md.
 //!
 //! - `Provider` makes Blitz build `Frame` documents for iframes (srcdoc, src, about:blank).
 //! - `Link` (Root.frame) places a document in the tree: frame id (0 = top), parent, iframe

@@ -250,6 +250,9 @@ pub fn run(mut window: Window, mut app: App, input: std::rc::Rc<std::cell::RefCe
             }
         }
         let i = tabs.active;
+        for m in blitz_arena::dnd::os_take_msgs() {
+            tabs.send(i, &m); // drags from other applications go to the page (src/dnd)
+        }
         let mouse = window.get_mouse_pos(MouseMode::Discard).unwrap_or((-1.0, -1.0));
         let in_page = mouse.0 >= 0.0 && mouse.1 >= CHROME_H as f32;
         if mouse != last_mouse {
