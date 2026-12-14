@@ -3,6 +3,8 @@
 // by the page's event loop through __sarko_wmsg / __sarko_wtimer / __sarko_wfetch.
 'use strict';
 const g = globalThis;
+// WHATWG Streams internals (webstd/streams*.js, evaluated before this file) stay private.
+delete g.__sarko_streams;
 const report = (e) => N(OP.workerUp, WID, String(e && e.message ? e.message : e) + (e && e.stack ? '\n' + e.stack : ''), 1);
 const fmt = (a) => a.map((x) => (typeof x === 'string' ? x : (() => { try { return JSON.stringify(x); } catch (e) { return String(x); } })())).join(' ');
 g.console = { log: (...a) => N(1, 0, '[worker] ' + fmt(a)), info: (...a) => N(1, 0, '[worker] ' + fmt(a)), debug() {}, warn: (...a) => N(1, 1, '[worker] ' + fmt(a)), error: (...a) => N(1, 2, '[worker] ' + fmt(a)), trace() {}, group() {}, groupEnd() {}, time() {}, timeEnd() {} };

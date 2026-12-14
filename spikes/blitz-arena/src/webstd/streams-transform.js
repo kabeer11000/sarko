@@ -202,4 +202,5 @@
 
   expose(TransformStream, 'TransformStream');
   expose(TransformStreamDefaultController, 'TransformStreamDefaultController');
+  I.TransformStream = TransformStream;
 })();

@@ -55,48 +55,98 @@
         return out;
       });
     }
-    // ponytail: a reader object, not a full WHATWG ReadableStream (no tee/pipeTo/locking).
+    // The body's ReadableStream record (Fetch: "set up with byte reading support"), pulling
+    // from this source, which it then owns: enqueue() transfers (detaches) each chunk's buffer,
+    // so a source read by stream() must not also be read by all() (XHR has its own).
+    // ponytail: cancel() does not abort the network request; the source keeps filling.
     stream() {
       let i = 0;
       const src = this;
-      const read = () => {
-        if (i < src.chunks.length) return Promise.resolve({ done: false, value: src.chunks[i++] });
-        if (src.done) return src.error ? Promise.reject(new TypeError(src.error)) : Promise.resolve({ done: true, value: undefined });
-        return src.changed().then(read);
+      const pull = (c) => {
+        while (i < src.chunks.length) { const u = src.chunks[i]; src.chunks[i++] = null; if (u.byteLength) { c.enqueue(u); return; } }
+        // Streams "close" for a byte stream: a pending BYOB read is answered with 0 bytes.
+        if (src.done) { if (src.error) c.error(new TypeError('Failed to fetch: ' + src.error)); else { c.close(); if (c.byobRequest) c.byobRequest.respond(0); } return; }
+        return S.then(src.changed(), () => pull(c));
       };
-      return {
-        locked: false,
-        getReader() { return { read, releaseLock() {}, cancel() { i = Infinity; return Promise.resolve(); }, closed: src.settled() }; },
-        cancel() { i = Infinity; return Promise.resolve(); },
-        [Symbol.asyncIterator]() { return { next: read, return() { return Promise.resolve({ done: true }); } }; },
-      };
+      return S.slots.get(new S.ReadableStream({ type: 'bytes', pull }));
     }
+  }
+
+  // Fetch body mixin (https://fetch.spec.whatwg.org/#body-mixin): a body is a ReadableStream
+  // record of webstd/streams.js (null for no body); Response keeps it in resBody, Request in
+  // its slots. Reads use read requests, never page-visible promise plumbing.
+  const S = globalThis.__sarko_streams;
+  delete globalThis.__sarko_streams;
+  const resBody = new WeakMap();
+  const unusable = (s) => s != null && (s.disturbed || S.IsReadableStreamLocked(s));
+  // https://fetch.spec.whatwg.org/#concept-bodyinit-extract: { stream, type }.
+  function extractBody(x, keepalive) {
+    if (S.is(x, 'RS')) {
+      if (keepalive) throw new TypeError('A keepalive request cannot have a ReadableStream body');
+      const s = S.slots.get(x);
+      if (unusable(s)) throw new TypeError('The ReadableStream is disturbed or locked');
+      return { stream: s, type: null };
+    }
+    let bytes, type = null;
+    if (typeof x === 'string') { bytes = new TextEncoder().encode(x); type = 'text/plain;charset=UTF-8'; }
+    else if (x instanceof ArrayBuffer || ArrayBuffer.isView(x)) bytes = toBytes(x).slice();
+    else if (globalThis.__sarko_body) { const e = globalThis.__sarko_body(x); bytes = e[1] ? Uint8Array.from(e[0], (ch) => ch.charCodeAt(0)) : new TextEncoder().encode(e[0]); type = e[2] || null; }
+    else bytes = toBytes(x).slice();
+    const src = new BodySource();
+    src.push(bytes);
+    src.end();
+    return { stream: src.stream(), type };
+  }
+  // https://fetch.spec.whatwg.org/#concept-body-consume-body: convert(bytes) gives the value.
+  function consumeBody(s, convert) {
+    if (unusable(s)) return S.rejectedWith(new TypeError('Body has already been consumed.'));
+    const p = S.newPromise();
+    const ok = (bytes) => { try { S.resolvePromise(p, convert(bytes)); } catch (e) { S.rejectPromise(p, e); } };
+    if (s == null) ok(new Uint8Array(0));
+    else S.readAllBytes(S.AcquireReadableStreamDefaultReader(s), ok, (e) => S.rejectPromise(p, e));
+    return p;
+  }
+  // The body methods of Response and Request; body(o) gives the stream record (brand check).
+  function bodyMixin(C, body) {
+    const ct = (o) => o.headers.get('content-type') || '';
+    const consume = (o, convert) => { let s; try { s = body(o); } catch (e) { return S.rejectedWith(e); } return consumeBody(s, convert); };
+    const m = {
+      arrayBuffer() { return consume(this, (u) => u.buffer); },
+      blob() { const t = ct(this); return consume(this, (u) => new Blob([u], { type: t })); },
+      bytes() { return consume(this, (u) => u); },
+      json() { return consume(this, (u) => JSON.parse(utf8(u))); },
+      text() { return consume(this, utf8); },
+    };
+    for (const k of Object.keys(m)) Object.defineProperty(C.prototype, k, { value: m[k], writable: true, enumerable: true, configurable: true });
+    Object.defineProperty(C.prototype, 'body', { get() { const s = body(this); return s ? s.pub : null; }, enumerable: true, configurable: true });
+    Object.defineProperty(C.prototype, 'bodyUsed', { get() { const s = body(this); return !!s && s.disturbed; }, enumerable: true, configurable: true });
   }
 
   class Response {
     constructor(body, init) {
-      if (body instanceof BodySource) this._src = body;
-      else { this._src = new BodySource(); if (body != null) this._src.push(toBytes(body)); this._src.end(); }
-      this._null = body == null;
+      const b = body instanceof BodySource ? { stream: body.stream(), type: null } : body == null ? null : extractBody(body, false);
+      resBody.set(this, b && b.stream);
       this.status = (init && init.status) || 200;
       this.ok = this.status >= 200 && this.status < 300;
       this.statusText = (init && init.statusText) || '';
       this.headers = new Headers(init && init.headers);
+      if (b && b.type && !this.headers.has('content-type')) this.headers.set('content-type', b.type);
       this.url = (init && init.url) || '';
       this.type = 'basic';
       this.redirected = false;
-      this.bodyUsed = false;
     }
-    get body() { if (this._null) return null; if (!this._stream) this._stream = this._src.stream(); return this._stream; }
-    bytes() { this.bodyUsed = true; return this._src.all().then((u) => u.slice()); }
-    arrayBuffer() { return this.bytes().then((u) => u.buffer); }
-    text() { this.bodyUsed = true; return this._src.all().then(utf8); }
-    json() { return this.text().then(JSON.parse); }
-    blob() { return this.bytes().then((u) => new Blob([u], { type: this.headers.get('content-type') || '' })); }
-    clone() { return new Response(this._src, { status: this.status, statusText: this.statusText, headers: this.headers, url: this.url }); }
+    // https://fetch.spec.whatwg.org/#dom-response-clone: tee the body.
+    clone() {
+      const s = resBody.get(this);
+      if (unusable(s)) throw new TypeError('Response body is already used');
+      const r = new Response(null, { status: this.status, statusText: this.statusText, headers: this.headers, url: this.url });
+      if (s) { const [a, b] = S.ReadableStreamTee(s, true); resBody.set(this, a); resBody.set(r, b); }
+      return r;
+    }
     static json(data, init) { const h = new Headers(init && init.headers); if (!h.has('content-type')) h.set('content-type', 'application/json'); return new Response(JSON.stringify(data), Object.assign({}, init, { headers: h })); }
     static error() { return new Response(null, { status: 0 }); }
   }
+  bodyMixin(Response, (o) => { if (!resBody.has(o)) throw new TypeError('Illegal invocation'); return resBody.get(o); });
 
   // Body as text for Request.text() and the fallback when forms.js (__sarko_body, which also
   // sends binary bodies as bytes) is not loaded.
@@ -149,9 +199,11 @@
     try { r = new Request(input, init); } catch (e) { return Promise.reject(e); }
     const q = reqSlots.get(r);
     if (q.signal && q.signal.aborted) return Promise.reject(q.signal.reason || new DOMException('The operation was aborted.', 'AbortError'));
-    return startFetch(q.url, q.method, q.body, q.headers).then(
+    const send = (body) => startFetch(q.url, q.method, body, q.headers).then(
       (res) => new Response(res.src, { status: res.status, headers: { 'content-type': res.ct }, url: res.url })
     );
+    // ponytail: a ReadableStream request body is read fully, then sent (no streaming upload).
+    return S.is(q.body, 'RS') ? S.then(consumeBody(q.stream, (u) => u), send) : send(q.body);
   };
   globalThis.Headers = Headers;
   // For TextDecoder below (a later IIFE without the native handle).
@@ -167,11 +219,29 @@
       const base = (globalThis.document && document.baseURI) || (globalThis.location && location.href);
       const url = src ? src.url : String(new URL(String(input), base && base !== 'about:blank' ? base : undefined));
       const method = init.method !== undefined ? String(init.method).toUpperCase() : src ? src.method : 'GET';
-      const body = init.body !== undefined ? init.body : src ? src.body : null;
-      if (body != null && (method === 'GET' || method === 'HEAD')) throw new TypeError('Request with GET/HEAD method cannot have body.');
+      if (method === 'CONNECT' || method === 'TRACE' || method === 'TRACK') throw new TypeError("'" + init.method + "' HTTP method is unsupported.");
+      // RequestInit.duplex: enum RequestDuplex { "half" }.
+      if (init.duplex !== undefined && String(init.duplex) !== 'half') throw new TypeError("RequestInit.duplex must be 'half'");
+      const keepalive = init.keepalive !== undefined ? !!init.keepalive : src ? src.keepalive : false;
+      const headers = new Headers(init.headers !== undefined ? init.headers : src ? src.headers : undefined);
+      // Body (Fetch, Request constructor steps 36-44): the init body is extracted; otherwise the
+      // input request's body moves into this one through a proxy, which disturbs the input.
+      const initBody = init.body != null ? init.body : null;
+      if ((initBody !== null || (src && src.stream)) && (method === 'GET' || method === 'HEAD')) throw new TypeError('Request with GET/HEAD method cannot have body.');
+      let body = null, stream = null;
+      if (initBody !== null) {
+        const b = extractBody(initBody, keepalive);
+        if (b.type && !headers.has('content-type')) headers.set('content-type', b.type);
+        if (S.is(initBody, 'RS') && init.duplex === undefined) throw new TypeError("RequestInit.duplex is required for a ReadableStream body");
+        body = initBody; stream = b.stream;
+      } else if (src && src.stream) {
+        if (unusable(src.stream)) throw new TypeError('The input request body is already used');
+        const t = new S.TransformStream();
+        S.markHandled(S.ReadableStreamPipeTo(src.stream, S.slots.get(t.writable), false, false, false, undefined));
+        body = src.body; stream = S.slots.get(t.readable);
+      }
       reqSlots.set(this, {
-        url, method, body,
-        headers: new Headers(init.headers !== undefined ? init.headers : src ? src.headers : undefined),
+        url, method, body, stream, headers,
         signal: init.signal !== undefined ? init.signal : src ? src.signal : null,
         credentials: init.credentials || (src ? src.credentials : 'same-origin'),
         mode: init.mode || (src ? src.mode : 'cors'),
@@ -180,27 +250,24 @@
         referrer: init.referrer !== undefined ? String(init.referrer) : src ? src.referrer : 'about:client',
         referrerPolicy: init.referrerPolicy || (src ? src.referrerPolicy : ''),
         integrity: init.integrity || (src ? src.integrity : ''),
-        keepalive: init.keepalive !== undefined ? !!init.keepalive : src ? src.keepalive : false,
-        used: false, stream: null,
+        keepalive,
       });
     }
-    get body() {
+    // https://fetch.spec.whatwg.org/#dom-request-clone: same state, the body teed.
+    clone() {
       const q = slot(this);
-      if (q.body == null) return null;
-      if (!q.stream) { const b = new BodySource(); b.push(toBytes(q.body)); b.end(); q.stream = b.stream(); }
-      return q.stream;
+      if (unusable(q.stream)) throw new TypeError('Body has already been consumed.');
+      const r = Object.create(Request.prototype);
+      const c = Object.assign({}, q, { headers: new Headers(q.headers) });
+      if (q.stream) [q.stream, c.stream] = S.ReadableStreamTee(q.stream, true);
+      reqSlots.set(r, c);
+      return r;
     }
-    bytes() { const q = slot(this); if (q.used) return Promise.reject(new TypeError('Body has already been consumed.')); q.used = true; return Promise.resolve(toBytes(q.body).slice()); }
-    arrayBuffer() { return this.bytes().then((u) => u.buffer); }
-    text() { return this.bytes().then(utf8); }
-    json() { return this.text().then(JSON.parse); }
-    blob() { const t = this.headers.get('content-type') || ''; return this.bytes().then((u) => new Blob([u], { type: t })); }
-    clone() { if (slot(this).used) throw new TypeError('Body has already been consumed.'); return new Request(this); }
   };
+  bodyMixin(globalThis.Request, (o) => slot(o).stream);
   for (const k of ['url', 'method', 'headers', 'signal', 'credentials', 'mode', 'cache', 'redirect', 'referrer', 'referrerPolicy', 'integrity', 'keepalive']) {
     Object.defineProperty(globalThis.Request.prototype, k, { get() { return slot(this)[k]; }, configurable: true, enumerable: true });
   }
-  Object.defineProperty(globalThis.Request.prototype, 'bodyUsed', { get() { return slot(this).used; }, configurable: true, enumerable: true });
   Object.defineProperty(globalThis.Request.prototype, 'destination', { get() { slot(this); return ''; }, configurable: true, enumerable: true });
   const Request = globalThis.Request;
 
