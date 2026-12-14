@@ -59,6 +59,17 @@ static void sk_report(JSContext *ctx)
     JS_FreeValue(ctx, exc);
 }
 
+// document.all (HTML IsHTMLDDA, Annex B): falsy and typeof "undefined", yet a distinct object.
+// Scripts test `x !== document.all` (polymer-resin on YouTube); a plain undefined there makes
+// every undefined binding look like an object.
+static JSValue sk_htmldda(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+    JSValue o = JS_NewObject(ctx);
+    if (!JS_IsException(o))
+        JS_SetIsHTMLDDA(ctx, o);
+    return o;
+}
+
 static JSValue sk_native(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
 {
     SkArg args[SK_MAX_ARGS];
@@ -271,6 +282,7 @@ JSContext *sk_new(const JSMallocFunctions *mf, void *opaque, void *page)
     JS_SetContextOpaque(ctx, page);
     JSValue global = JS_GetGlobalObject(ctx);
     JS_SetPropertyStr(ctx, global, "__n", JS_NewCFunction(ctx, sk_native, "__n", 1));
+    JS_SetPropertyStr(ctx, global, "__sarko_htmldda", JS_NewCFunction(ctx, sk_htmldda, "__sarko_htmldda", 0));
     JS_FreeValue(ctx, global);
     return ctx;
 }
@@ -325,6 +337,7 @@ JSContext *sk_new_realm(JSContext *parent, void *page)
     JS_SetContextOpaque(ctx, page);
     JSValue global = JS_GetGlobalObject(ctx);
     JS_SetPropertyStr(ctx, global, "__n", JS_NewCFunction(ctx, sk_native, "__n", 1));
+    JS_SetPropertyStr(ctx, global, "__sarko_htmldda", JS_NewCFunction(ctx, sk_htmldda, "__sarko_htmldda", 0));
     JS_FreeValue(ctx, global);
     return ctx;
 }

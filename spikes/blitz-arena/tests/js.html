@@ -38,6 +38,8 @@ body { font-family: sans-serif; margin: 20px }
   sh.classList.toggle('b');
   let bad = false; try { sh.classList.add('x y'); } catch (e) { bad = e.name === 'InvalidCharacterError'; }
   check('classList ignores shadowed className, validates tokens', calls === 0 && sh.getAttribute('class') === 'a' && sh.classList.value === 'a' && bad);
+  // document.all is IsHTMLDDA: falsy, typeof "undefined", == null, but not undefined.
+  check('document.all (IsHTMLDDA)', !document.all && typeof document.all === 'undefined' && document.all == null && document.all !== undefined && document.all.length > 0 && document.all.namedItem('grid') === grid);
   const box = document.createElement('div');
   box.innerHTML = '<b>bold</b> and <i>italic</i>';
   document.body.appendChild(box);

@@ -624,6 +624,23 @@
   }
   document.implementation = { createHTMLDocument: inertDocument, createDocument: () => inertDocument(''), createDocumentType: () => null, hasFeature: () => true };
 
+  // document.all: an IsHTMLDDA object made by the engine (falsy, typeof "undefined", but not
+  // undefined), with the HTMLAllCollection surface over the live document. polymer-resin tests
+  // `value !== document.all`; with document.all undefined every undefined binding value was
+  // replaced by "zClosurez" (YouTube's search results stayed hidden).
+  // ponytail: no indexed access (document.all[0]); item(i) covers it.
+  if (typeof globalThis.__sarko_htmldda === 'function') {
+    const all = globalThis.__sarko_htmldda();
+    const els = () => document.getElementsByTagName('*');
+    Object.defineProperties(all, {
+      length: { get: () => els().length },
+      namedItem: { value: (n) => document.getElementById(String(n)) || document.querySelector('[name="' + CSS.escape(String(n)) + '"]') },
+      item: { value: (i) => (typeof i === 'number' ? els()[i] || null : all.namedItem(i)) },
+    });
+    Object.defineProperty(document, 'all', { value: all, configurable: true, enumerable: true });
+  }
+  delete globalThis.__sarko_htmldda;
+
   // Template contents belong to the template's inert document (HTML "appropriate template
   // contents owner document"): elements made through it are never upgraded. Polymer turns
   // <template is="dom-repeat" items="[[...]]"> into t.ownerDocument.createElement('dom-repeat')

@@ -179,6 +179,31 @@ unsafe extern "C" {
     fn define_testing_functions(cx: *mut JSContext, obj: mozjs::jsapi::HandleObject, fuzzing_safe: bool, disable_oom: bool) -> bool;
 }
 
+/// document.all (HTML IsHTMLDDA, Annex B): falsy and typeof "undefined", yet a distinct object.
+/// Scripts test `x !== document.all` (polymer-resin on YouTube). The class lives in the exe
+/// image (no ASLR), so objects of it hibernate with the tab.
+static HTMLDDA_CLASS: mozjs::jsapi::JSClass = mozjs::jsapi::JSClass {
+    name: c"HTMLAllCollection".as_ptr(),
+    flags: mozjs::jsapi::JSCLASS_EMULATES_UNDEFINED,
+    cOps: std::ptr::null(),
+    spec: std::ptr::null(),
+    ext: std::ptr::null(),
+    oOps: std::ptr::null(),
+};
+
+unsafe extern "C" fn htmldda(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bool {
+    // Safety: called by SpiderMonkey with a valid argument vector.
+    unsafe {
+        let args = CallArgs::from_vp(vp, argc);
+        let o = mozjs::jsapi::JS_NewObject(cx, &HTMLDDA_CLASS);
+        if o.is_null() {
+            return false;
+        }
+        args.rval().set(ObjectValue(o));
+        true
+    }
+}
+
 unsafe extern "C" fn native(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bool {
     unsafe {
         let args = CallArgs::from_vp(vp, argc);
@@ -432,6 +457,7 @@ impl JsBackend for SpiderMonkey {
             let realm = mozjs::jsapi::EnterRealm(cx, g);
             rooted!(in(cx) let global = g);
             mozjs::jsapi::JS_DefineFunction(cx, global.handle().into(), c"__n".as_ptr(), Some(native), 1, 0);
+            mozjs::jsapi::JS_DefineFunction(cx, global.handle().into(), c"__sarko_htmldda".as_ptr(), Some(htmldda), 0, 0);
             if std::env::var_os("SARKO_SM_TESTING").is_some() {
                 define_testing_functions(cx, global.handle().into(), true, true);
             }
