@@ -93,6 +93,7 @@ impl Drop for DocumentMutator<'_> {
         self.flush(); // Defined at bottom of file
         if self.mutations_occurred {
             self.doc.has_changes = true;
+            self.doc.change_gen += 1; // sarko patch: see BaseDocument::change_gen
             self.doc.shell_provider.request_redraw();
         }
     }

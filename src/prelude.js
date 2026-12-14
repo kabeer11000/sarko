@@ -4,6 +4,10 @@
 (function () {
   const N = globalThis.__n;
   delete globalThis.__n;
+  // DOM binding natives (src/bindings/sm.rs): reflect(id, proto) makes the reflector of node
+  // id (a native DOM object, Ion-callable members), cached(id) returns it if it exists.
+  const B = globalThis.__sarko_b;
+  delete globalThis.__sarko_b;
   const OP = {
     log: 1, byId: 2, qsa: 3, tag: 4, getAttr: 5, setAttr: 6, removeAttr: 7, text: 8, setText: 9,
     setHTML: 10, parent: 11, children: 12, childNodes: 13, create: 14, createText: 15, insert: 16,
@@ -12,7 +16,6 @@
     attrNames: 34, rect: 35, wantFrame: 60, imageState: 61, svgGeometry: 62, ns: 63, pointerCapture: 64, fromPoint: 65, scroll: 66, geom: 52, computed: 53, urlParse: 54, urlSet: 55, random: 56, digest: 57, observe: 58,
   };
 
-  const wrappers = new Map();
   const listeners = new Map(); // node id or 'window' -> Map(type -> [listener record])
   // Objects (EventTarget instances) keep their own map, so they can be collected.
   const lmap = (key, make) => {
@@ -23,19 +26,18 @@
   const timers = new Map();
 
   // Hooks an engine-specific layer (platform.js) may set: make(id, nodeType) builds the
-  // wrapper for a new id (and must register it in `wrappers`), path(id) gives the event path.
+  // reflector for a new id (with B.reflect), path(id) gives the event path.
   const D = { make: null, path: null };
+  // The reflector of node id; natives call it (B.setMake) for nodes JS has not seen yet.
   function wrap(id) {
     if (id === undefined || id === null || id < 0) return null;
-    let o = wrappers.get(id);
-    if (!o) {
-      const t = N(OP.nodeType, id);
-      if (D.make && t !== 9) return D.make(id, t);
-      o = t === 9 ? document : t === 1 ? new Element(id) : t === 3 ? new Text(id) : new Node(id);
-      wrappers.set(id, o);
-    }
-    return o;
+    const o = B.cached(id);
+    if (o) return o;
+    const t = N(OP.nodeType, id);
+    if (D.make && t !== 9) return D.make(id, t);
+    return B.reflect(id, (t === 1 ? Element : t === 3 ? Text : Node).prototype);
   }
+  B.setMake(wrap);
   const idOf = (n) => (n && n.__id !== undefined ? n.__id : -1);
   const kebab = (p) => p.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
 
@@ -172,17 +174,10 @@
     return !ev.defaultPrevented;
   }
 
+  // Node and Element members listed in webidl/dom.webidl are native (src/bindings), installed
+  // over these classes by B.install() below; [CEReactions] setters stay here.
   class Node {
-    constructor(id) { this.__id = id; }
-    get nodeType() { return N(OP.nodeType, this.__id); }
-    get parentNode() { return wrap(N(OP.parent, this.__id)); }
-    get parentElement() { const p = this.parentNode; return p && p.nodeType === 1 ? p : null; }
-    get childNodes() { return N(OP.childNodes, this.__id).map(wrap); }
-    get firstChild() { return this.childNodes[0] || null; }
-    get lastChild() { const c = this.childNodes; return c[c.length - 1] || null; }
-    get nextSibling() { const p = this.parentNode; if (!p) return null; const c = p.childNodes; return c[c.indexOf(this) + 1] || null; }
-    get previousSibling() { const p = this.parentNode; if (!p) return null; const c = p.childNodes; return c[c.indexOf(this) - 1] || null; }
-    get textContent() { return N(OP.text, this.__id); }
+    constructor() { throw new TypeError('Illegal constructor'); }
     set textContent(v) { N(OP.setText, this.__id, v == null ? '' : String(v)); }
     get nodeValue() { return this.nodeType === 3 ? this.textContent : null; }
     set nodeValue(v) { if (this.nodeType === 3) this.textContent = v; }
@@ -190,13 +185,11 @@
     set data(v) { this.textContent = v; }
     get isConnected() { let n = this.__id; while (n > 0) n = N(OP.parent, n); return n === 0; }
     get ownerDocument() { return document; }
-    hasChildNodes() { return this.childNodes.length > 0; }
     appendChild(c) { if (!N(OP.insert, this.__id, idOf(c), -1)) throw new Error('HierarchyRequestError'); return c; }
     insertBefore(c, r) { N(OP.insert, this.__id, idOf(c), r ? idOf(r) : -1); return c; }
     replaceChild(n, o) { this.insertBefore(n, o); this.removeChild(o); return o; }
     removeChild(c) { N(OP.remove, this.__id, idOf(c)); return c; }
     remove() { const p = N(OP.parent, this.__id); if (p >= 0) N(OP.remove, p, this.__id); }
-    contains(o) { for (let id = idOf(o); id >= 0; id = N(OP.parent, id)) if (id === this.__id) return true; return false; }
     cloneNode(deep) {
       if (this.nodeType === 3) return document.createTextNode(this.textContent);
       const e = document.createElement(this.tagName);
@@ -209,7 +202,7 @@
     dispatchEvent(ev) { return dispatch(this, ev); }
   }
   class Text extends Node {
-    get nodeName() { return '#text'; }
+    constructor(data) { return document.createTextNode(data === undefined ? '' : data); }
   }
 
   const styleCache = new Map();
@@ -252,12 +245,31 @@
   const datasets = new WeakMap();
   // DOM "get/set/remove an attribute by name": lowercased only for HTML elements (SVG keeps
   // viewBox). Shared with platform.js (custom element and MutationObserver attribute hooks).
+  // The ordered set of tokens of a class attribute value.
+  const tokens = (v) => {
+    if (!v) return [];
+    const l = v.split(/[\t\n\f\r ]+/);
+    let k = 0;
+    for (let i = 0; i < l.length; i++) if (l[i] && l.indexOf(l[i]) === i) l[k++] = l[i];
+    l.length = k;
+    return l;
+  };
+  // DOMTokenList contains without building the list (the common read: toggle, contains).
+  const hasToken = (v, c) => {
+    if (!v || !c) return false;
+    for (let i = v.indexOf(c); i >= 0; i = v.indexOf(c, i + 1)) {
+      const a = i === 0 ? 32 : v.charCodeAt(i - 1), b = i + c.length === v.length ? 32 : v.charCodeAt(i + c.length);
+      if ((a === 32 || a === 9 || a === 10 || a === 12 || a === 13) && (b === 32 || b === 9 || b === 10 || b === 12 || b === 13)) return true;
+    }
+    return false;
+  };
+  const classLists = new WeakMap();
   class ClassList {
     constructor(el) { this.el = el; }
-    get list() { return [...new Set((EPget(this.el) || '').split(/[\t\n\f\r ]+/).filter(Boolean))]; }
+    get list() { return tokens(EPget(this.el)); }
     get length() { return this.list.length; }
     item(i) { return this.list[i] ?? null; }
-    contains(c) { return this.list.includes(String(c)); }
+    contains(c) { return hasToken(EPget(this.el), String(c)); }
     add(...cs) { cs = cs.map(token); const l = this.list; for (const c of cs) if (!l.includes(c)) l.push(c); EPset(this.el, l.join(' ')); }
     remove(...cs) { cs = cs.map(token); EPset(this.el, this.list.filter((c) => !cs.includes(c)).join(' ')); }
     toggle(c, force) {
@@ -281,23 +293,14 @@
   }
 
   class Element extends Node {
-    // https://dom.spec.whatwg.org/#dom-element-tagname: uppercased only for HTML elements.
     get namespaceURI() { return N(OP.ns, this.__id) || null; }
-    get tagName() { const t = N(OP.tag, this.__id); return this.namespaceURI === HTML_NS ? t.toUpperCase() : t; }
-    get nodeName() { return this.tagName; }
-    get localName() { return N(OP.tag, this.__id); }
-    getAttribute(k) { const v = N(OP.getAttr, this.__id, String(k)); return v === undefined ? null : v; }
-    setAttribute(k, v) { N(OP.setAttr, this.__id, String(k), String(v)); }
-    removeAttribute(k) { N(OP.removeAttr, this.__id, String(k)); }
-    hasAttribute(k) { return this.getAttribute(k) !== null; }
     toggleAttribute(k, f) { const h = this.hasAttribute(k); const w = f === undefined ? !h : !!f; w ? this.setAttribute(k, '') : this.removeAttribute(k); return w; }
     getAttributeNames() { const s = N(OP.attrNames, this.__id); return s ? s.split('\x1f') : []; }
     get attributes() { return this.getAttributeNames().map((name) => ({ name, value: this.getAttribute(name) })); }
-    get id() { return this.getAttribute('id') || ''; }
     set id(v) { this.setAttribute('id', v); }
-    get className() { return this.getAttribute('class') || ''; }
     set className(v) { this.setAttribute('class', v); }
-    get classList() { return new ClassList(this); }
+    // [SameObject]
+    get classList() { let l = classLists.get(this); if (!l) classLists.set(this, (l = new ClassList(this))); return l; }
     // https://html.spec.whatwg.org/multipage/dom.html#dom-dataset: the same DOMStringMap each
     // time, its names the camel-cased data-* attributes (get, set, delete, in, Object.keys).
     get dataset() {
@@ -321,12 +324,6 @@
       datasets.set(this, d);
       return d;
     }
-    get children() { return N(OP.children, this.__id).map(wrap); }
-    get childElementCount() { return N(OP.children, this.__id).length; }
-    get firstElementChild() { return this.children[0] || null; }
-    get lastElementChild() { const c = this.children; return c[c.length - 1] || null; }
-    get nextElementSibling() { const p = this.parentNode; if (!p) return null; const c = p.children; return c[c.indexOf(this) + 1] || null; }
-    get previousElementSibling() { const p = this.parentNode; if (!p) return null; const c = p.children; return c[c.indexOf(this) - 1] || null; }
     get innerHTML() { return N(OP.getHTML, this.__id); }
     set innerHTML(v) { N(OP.setHTML, this.__id, v == null ? '' : String(v)); }
     get outerHTML() { const t = this.localName; return '<' + t + '>' + this.innerHTML + '</' + t + '>'; }
@@ -349,11 +346,8 @@
     set title(v) { this.setAttribute('title', v); }
     get name() { return this.getAttribute('name') || ''; }
     get type() { return this.getAttribute('type') || ''; }
-    querySelector(s) { const l = N(OP.qsa, this.__id, String(s)); return l.length ? wrap(l[0]) : null; }
-    querySelectorAll(s) { return N(OP.qsa, this.__id, String(s)).map(wrap); }
     getElementsByTagName(t) { return this.querySelectorAll(t); }
     getElementsByClassName(c) { return this.querySelectorAll(String(c).trim().split(/\s+/).map((x) => '.' + x).join('')); }
-    matches(s) { return !!N(OP.matches, this.__id, String(s)); }
     closest(s) { for (let e = this; e && e.nodeType === 1; e = e.parentNode) if (e.matches(s)) return e; return null; }
     append(...ns) { for (const n of ns) this.appendChild(typeof n === 'string' ? document.createTextNode(n) : n); }
     prepend(...ns) { const f = this.firstChild; for (const n of ns) this.insertBefore(typeof n === 'string' ? document.createTextNode(n) : n, f); }
@@ -383,11 +377,8 @@
     scrollIntoView() {}
   }
 
-  const document = Object.create(Element.prototype);
-  document.__id = 0;
+  const document = B.reflect(0, Element.prototype);
   Object.defineProperties(document, {
-    nodeType: { get: () => 9 },
-    nodeName: { get: () => '#document' },
     documentElement: { get: () => wrap(N(OP.docNode, 3)) },
     head: { get: () => wrap(N(OP.docNode, 2)) },
     body: { get: () => wrap(N(OP.docNode, 1)) },
@@ -408,7 +399,6 @@
   document.createDocumentFragment = () => wrap(N(OP.create, '#fragment'));
   document.createEvent = () => new Event('');
   document.hasFocus = () => true;
-  wrappers.set(0, document);
   let readyState = 'loading';
 
   const location = {
@@ -525,6 +515,16 @@
     devicePixelRatio: 1,
     history: { pushState() {}, replaceState() {}, back() {}, forward() {}, length: 1, state: null },
   });
+  // The native members, over the JS classes above. A getter-only native keeps the JS setter
+  // ([CEReactions] attributes: custom element and MutationObserver hooks wrap the JS path).
+  {
+    const protos = [Node.prototype, Element.prototype];
+    const setters = protos.map((P) => Object.entries(Object.getOwnPropertyDescriptors(P)).filter(([, d]) => d.set));
+    B.install();
+    protos.forEach((P, i) => {
+      for (const [k, d] of setters[i]) { const n = Object.getOwnPropertyDescriptor(P, k); if (n && n.get && !n.set) Object.defineProperty(P, k, { set: d.set }); }
+    });
+  }
   for (const p of ['innerWidth', 'innerHeight', 'outerWidth', 'outerHeight']) {
     Object.defineProperty(window, p, { get: () => N(OP.viewport, p.endsWith('Width') ? 0 : 1) });
   }
@@ -532,7 +532,7 @@
   Object.defineProperty(window, 'scrollY', { get: () => N(OP.viewport, 2) });
   Object.defineProperty(window, 'pageYOffset', { get: () => N(OP.viewport, 2) });
 
-  globalThis.__sarko_dom = { D, N, OP, wrap, wrappers, idOf, dispatch, dispatchFlat, invoke, listeners, addListener, removeListener, task, report };
+  globalThis.__sarko_dom = { D, N, OP, B, wrap, idOf, dispatch, dispatchFlat, invoke, listeners, addListener, removeListener, task, report };
   // Entry points called from Rust.
   globalThis.__sarko_current_script = (id) => { currentScript = id >= 0 ? wrap(id) : null; };
   globalThis.__sarko_node_event = (id, type) => { const t = wrap(id); if (t) dispatch(t, new Event(type)); };

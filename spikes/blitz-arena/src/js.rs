@@ -1,7 +1,7 @@
 //! The page side of JS: a page's engine (SpiderMonkey, js_sm/) runs inside the tab's arena;
 //! only plain Rust types cross this boundary. DOM APIs are built in JS (prelude.js,
 //! platform.js) on top of one native dispatcher, `__n(op, ...args)`, routed to the host
-//! registered with `set_host`, plus the generated bindings (`set_bindings`).
+//! registered with `set_host`, plus the generated DOM bindings (src/bindings).
 //!
 //! Each context carries an opaque host pointer (e.g. the page that owns it), handed back to
 //! the dispatcher. All calls run on the page thread inside the context's arena
@@ -82,19 +82,6 @@ pub struct ModuleHost {
 
 static MODULES: OnceLock<ModuleHost> = OnceLock::new();
 
-/// A generated binding (spikes/blitz-arena/src/bindings, tasks/bindings.md): the native of one
-/// WebIDL member, called with its already-converted JS arguments (`this` id first).
-pub struct Binding {
-    pub name: &'static CStr,
-    pub nargs: u32,
-    pub f: BindFn,
-}
-pub type BindFn = fn(*mut c_void, &[Arg]) -> Ret;
-
-/// Process-wide, like the host: the engine's binding functions hold only a table index, so a
-/// revived heap calls through this table in whatever process maps it.
-static BINDINGS: OnceLock<&'static [Binding]> = OnceLock::new();
-
 /// Register the process-wide module host (optional: without one, modules fail to load).
 pub fn set_module_host(m: ModuleHost) {
     let _ = MODULES.set(m);
@@ -116,24 +103,6 @@ pub fn dispatch(host: *mut c_void, op: i32, args: &[Arg]) -> Ret {
     }
 }
 
-/// Register the generated bindings (once per process, before any context or revive).
-pub fn set_bindings(table: &'static [Binding]) {
-    let _ = BINDINGS.set(table);
-}
-
-/// The registered bindings (empty without `set_bindings`).
-pub fn bindings() -> &'static [Binding] {
-    BINDINGS.get().copied().unwrap_or(&[])
-}
-
-/// Run binding `i` (as `dispatch`).
-pub fn bind_call(host: *mut c_void, i: usize, args: &[Arg]) -> Ret {
-    match bindings().get(i) {
-        Some(b) => guarded(host, || (b.f)(host, args), || format!("internal error in {}", b.name.to_string_lossy())),
-        None => Ret::Throw(format!("unknown binding {i}")),
-    }
-}
-
 /// A native call for `host`: nothing for a removed realm, a panic becomes a thrown error.
 fn guarded(host: *mut c_void, f: impl FnOnce() -> Ret, what: impl FnOnce() -> String) -> Ret {
     if host.is_null() {
@@ -146,8 +115,8 @@ fn guarded(host: *mut c_void, f: impl FnOnce() -> Ret, what: impl FnOnce() -> St
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| Ret::Throw(what()))
 }
 
-/// Define global object `name` holding one native function per registered binding
-/// (`set_bindings`), each calling `bind_call` with its table index. False on failure.
+/// Define global object `name` holding the DOM binding natives boot JS builds reflectors with
+/// (bindings/sm.rs). False on failure.
 pub fn define_bindings(ctx: *mut Context, name: &CStr) -> bool {
     Engine.define_bindings(ctx, name)
 }
@@ -170,6 +139,27 @@ pub fn module_source(host: *mut c_void, name: &str) -> Option<String> {
 
 pub fn module_dynamic(host: *mut c_void, base: &str, spec: &str) -> i32 {
     MODULES.get().map_or(0, |m| (m.dynamic)(host, base, spec))
+}
+
+// ---- Script turns
+
+/// Outermost engine entries so far (a "turn": a task, callback or event dispatch from Rust).
+/// Process-global, seeded from the clock so a key saved in an arena (webstd::fresh) cannot
+/// match a turn of another process after revive (tasks/blitz-statics.md).
+static TURN: AtomicU64 = AtomicU64::new(0);
+
+/// The engine starts an outermost entry (js_sm with_cx).
+pub fn begin_turn() {
+    if TURN.load(Ordering::Relaxed) == 0 {
+        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64 | 1);
+        TURN.store(seed, Ordering::Relaxed);
+    }
+    TURN.fetch_add(1, Ordering::Relaxed);
+}
+
+/// The current turn (see `begin_turn`).
+pub fn turn() -> u64 {
+    TURN.load(Ordering::Relaxed)
 }
 
 // ---- Script time limit (watchdog), per engine entry.

@@ -53,7 +53,10 @@
   } catch (e) { report(e); }
 
   // ------------------------------------------------------------------ CSSOM: declarations
-  const kebab = (p) => (p.startsWith('--') ? p : p.replace(/^(webkit|moz|ms)(?=[A-Z])/, '-$1').replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()));
+  const kebabOf = (p) => (p.startsWith('--') ? p : p.replace(/^(webkit|moz|ms)(?=[A-Z])/, '-$1').replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()));
+  // Style property names repeat (el.style.transform every frame): convert each once.
+  const kebabs = new Map();
+  const kebab = (p) => { let k = kebabs.get(p); if (k === undefined) { k = kebabOf(p); if (kebabs.size < 4096) kebabs.set(p, k); } return k; };
   const camel = (p) => p.replace(/^-(webkit|moz|ms)-/, (m, v) => v + '-').replace(/-([a-z])/g, (m, c) => c.toUpperCase());
   const decls = (text) => {
     const out = [];

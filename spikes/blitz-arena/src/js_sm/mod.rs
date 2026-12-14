@@ -33,11 +33,14 @@ use std::ptr::{null_mut, NonNull};
 /// The engine (`js.rs` calls it as `js_sm::SpiderMonkey`).
 pub struct SpiderMonkey;
 
-/// One JS context = one global of the slot's runtime. In the tab's arena.
-struct SmCtx {
+/// One JS context = one global of the slot's runtime. In the tab's arena. The box is never
+/// freed (realm privates and DOM reflectors point at it; `host` is null once removed).
+pub struct SmCtx {
     global: Heap<*mut JSObject>,
-    host: *mut c_void,
+    pub(crate) host: *mut c_void,
     slot: usize,
+    /// The realm's DOM reflectors (bindings/sm.rs).
+    pub(crate) dom: crate::bindings::sm::RealmDom,
 }
 
 thread_local! {
@@ -61,6 +64,7 @@ fn with_cx<R>(ctx: *mut Context, f: impl FnOnce(*mut JSContext, &SmCtx) -> R) ->
         let prev = CURRENT.with(|cur| cur.replace(c));
         let outer = prev.is_null();
         if outer {
+            js::begin_turn(); // forced-layout cache key (webstd::fresh)
             watchdog::arm(cx, js::time_limit_ms(10_000));
         }
         // Safety (realm): the global is rooted by the context's tracer.
@@ -163,7 +167,11 @@ unsafe extern "C" fn prepare(global: mozjs::jsapi::HandleObject, closure: *mut m
 unsafe extern "C" fn trace_ctx(trc: *mut JSTracer, data: *mut c_void) {
     use mozjs::gc::Traceable;
     // Safety: `data` is a live SmCtx registered in `new_context`.
-    unsafe { (*(data as *const SmCtx)).global.trace(trc) };
+    unsafe {
+        let c = &*(data as *const SmCtx);
+        c.global.trace(trc);
+        c.dom.trace(trc);
+    }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -210,16 +218,7 @@ unsafe extern "C" fn native(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bo
     }
 }
 
-/// A generated binding (js::bind_call): its table index is in the function's reserved slot 0.
-unsafe extern "C" fn bind_native(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bool {
-    unsafe {
-        let args = CallArgs::from_vp(vp, argc);
-        let i = (*mozjs::jsapi::js::GetFunctionNativeReserved(args.callee(), 0)).to_int32() as usize;
-        call_host(cx, &args, argc, 0, |host, a| js::bind_call(host, i, a))
-    }
-}
-
-/// Shared by `__n` and the bindings: arguments from index `first` on (at most MAX_ARGS),
+/// `__n`: arguments from index `first` on (at most MAX_ARGS),
 /// `f(host, args)`, result into rval. False with an exception pending if it threw.
 unsafe fn call_host(cx: *mut JSContext, args: &CallArgs, argc: u32, first: u32, f: impl FnOnce(*mut c_void, &[Arg]) -> Ret) -> bool {
     unsafe {
@@ -455,10 +454,11 @@ impl SpiderMonkey {
                     let rt = mozjs::jsapi::JS_GetRuntime(cx);
                     mozjs::jsapi::SetModuleLoadHook(rt, Some(load_hook));
                     mozjs::jsapi::SetModuleMetadataHook(rt, Some(meta_hook));
+                    crate::bindings::sm::runtime_created(cx); // DOM classes for Ion (bindings stream)
                     cx
                 }
             };
-            let c = Box::into_raw(Box::new(SmCtx { global: Heap::default(), host, slot }));
+            let c = Box::into_raw(Box::new(SmCtx { global: Heap::default(), host, slot, dom: Default::default() }));
             let opts = RealmOptions::default();
             let g = mozjs::jsapi::JS_NewGlobalObject(cx, &SIMPLE_GLOBAL_CLASS, null_mut(), OnNewGlobalHookOption::FireOnNewGlobalHook, &*opts);
             if g.is_null() {
@@ -545,25 +545,7 @@ impl SpiderMonkey {
     pub fn define_bindings(&self, ctx: *mut Context, name: &std::ffi::CStr) -> bool {
         with_cx(ctx, |cx, c| unsafe {
             rooted!(in(cx) let global = c.global.get());
-            rooted!(in(cx) let obj = mozjs::jsapi::JS_NewPlainObject(cx));
-            if obj.get().is_null() {
-                return false;
-            }
-            for (i, b) in js::bindings().iter().enumerate() {
-                // The function holds its index (reserved slot) and bind_native's address in
-                // the exe image: nothing that a revive in another process could invalidate.
-                let f = mozjs::jsapi::js::NewFunctionWithReserved(cx, Some(bind_native), b.nargs, 0, b.name.as_ptr());
-                if f.is_null() {
-                    return false;
-                }
-                rooted!(in(cx) let fv = ObjectValue(mozjs::jsapi::JS_GetFunctionObject(f)));
-                mozjs::jsapi::js::SetFunctionNativeReserved(fv.get().to_object(), 0, &mozjs::jsval::Int32Value(i as i32));
-                if !mozjs::jsapi::JS_SetProperty(cx, obj.handle().into(), b.name.as_ptr(), fv.handle().into()) {
-                    return false;
-                }
-            }
-            rooted!(in(cx) let ov = ObjectValue(obj.get()));
-            mozjs::jsapi::JS_SetProperty(cx, global.handle().into(), name.as_ptr(), ov.handle().into())
+            crate::bindings::sm::define(cx, global.handle().into(), name)
         })
     }
     pub fn free_realm(&self, ctx: *mut Context) {
