@@ -71,6 +71,9 @@ fn selftest_run(app: &mut App, child: bool) {
         let (pass, total) = blitz_arena::webstd::wpt::run(app, filter.as_deref());
         std::process::exit(if total > 0 && pass > 0 { 0 } else { 1 });
     }
+    if std::env::args().any(|a| a == "--dnd") {
+        std::process::exit(if blitz_arena::dnd::selftest::run(app, child) { 0 } else { 1 });
+    }
     if std::env::args().any(|a| a == "--chrome") {
         std::process::exit(if blitz_arena::chrome::selftest::run(app) { 0 } else { 1 });
     }
@@ -494,6 +497,7 @@ fn main() {
     }
     window.set_input_callback(Box::new(Sink(input.clone())));
     blitz_arena::input::set_clipboard_owner(hwnd);
+    blitz_arena::dnd::os::register(hwnd); // drops from other applications (src/dnd)
 
     let idle = Duration::from_secs(std::env::var("SARKO_IDLE_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(90));
     let (w0, h0) = window.get_size();
