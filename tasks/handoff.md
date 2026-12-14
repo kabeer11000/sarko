@@ -79,6 +79,34 @@ example.com new-document JS setup 63 -> 17.6 ms, arena -2..3 MB per JS page; SAR
 for A/B; deferred: tab templates (~10 ms more), stencils on disk). Open: SARKO_SM_AUDIT flags
 0x110000 (regex Unicode table data) in ~1/4 jsrevive runs: audit false positive in
 js_sm/statics.rs, needs a fix (ignore non-pointer-looking values or that table).
+## VM STOPPED (not terminated) 2026-12-15 ~03:51 at the owner's request; resume planned ~04:30.
+On start: `aws ec2 start-instances --region us-east-1 --instance-ids i-0e90a564d9a3c983d`, then
+the public IP changes: update HostName of `sarko-linux` in ~/.ssh/config (describe-instances
+PublicIpAddress). The NVMe (/mnt/nvme) is wiped by a stop: remount/format it and rerun
+scripts/linux-vm/setup.sh (targets, sccache and xwin cache rebuild; first builds ~8 min).
+## LEAD PAUSED by the owner 2026-12-15 ~03:48. Uncommitted in the main tree: devicePixelRatio getter
+(src/prelude.js, op 32 index 4 in jsdom.rs) -- built, jstest 44/44, selftest/chrome pass, but the
+headless probe reports dpr 1 even with SARKO_SCALE=1.25 (headless has no renderer scale), so it is
+NOT verified in the windowed browser yet. Pixelation causes found: devicePixelRatio was a fixed 1
+(canvas backing stores and srcset at 1x, then upscaled 1.25x); images sampled bilinear without
+mipmaps (blitz-paint render.rs ImageRendering::Auto -> Medium) alias when downscaled.
+Fixed and pushed 8874d2f: GPU render-thread panic on session restore with retained layers
+(vello unbound placeholder; skip + log once; blob ids seeded per process). Root cause of the
+unbound placeholder not found yet (repro: SARKO_DATA copy of the owner's profile,
+.verify/vm/repro.ps1; SARKO_LAYERS=0 or SARKO_RENDER=cpu avoid it). Preview swapped to 8874d2f.
+## Agents PAUSED by the owner 2026-12-15 ~03:31. Resume each agent from its worktree + this list:
+- editing d7fc119 (input.rs split into input/, gated interaction/dnd/forms; next: src/editing ranges +
+  Selection + execCommand port from editing/include/implementation.js). Ops: use 850-899.
+- encoding ca5dcc3 WIP not built (encoding_rs ops 840-849, document charset, form/URL encoding,
+  Arg::Bytes/Ret::Bytes in js.rs). Next: build, --wpt encoding/, gates, tasks/encoding.md.
+- shadow-dom 64fdf41 WIP not built (ad15ccc fixed all 13 crashes: iframe doc freed while in use,
+  preload scanner EOF, stylesheet after link removed; 64fdf41 moves Shadow into shadow.rs). Next:
+  build, shadow root flags, serializer/getHTML (gethtml.html 6908 subtests), declarative SD, CE
+  names. Ops: give it 900-919 (840-849 encoding, 850-899 editing).
+- bindings2 merged (0f346de): next attribute/ARIA reflection, native CE/MO hook point.
+- wpt-infra: see its pause reply.
+- perf fork session: address stale, not reachable; may have ended.
+Master 3454179 pushed, all gates pass (dom/ 6406/11528, 3 flaky iframe-navigation subtests).
 Running agents (worktree E:/Software/sarko-wt/<name>, branch <name>):
 - bindings2 (resumed): fix 7 dom regressions, CE/MO native hook, reflection (~15k), DOM core gaps.
 - editing: input.rs split, Selection/Range, contenteditable, execCommand (~45k cluster).
