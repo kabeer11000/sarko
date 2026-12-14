@@ -452,8 +452,10 @@ fn suite_hibernation(app: &mut App, cfg: &Cfg) -> Value {
             let mut d = json!({ "name": dname });
             let res = (|| -> Result<(), String> {
                 let (mut hib, mut rev, mut fp, mut eq, mut size) = (Vec::new(), Vec::new(), Vec::new(), true, 0u64);
-                for it in 0..iters {
-                    app.dir = droot.join(["a", "b"][it % 2]);
+                // One folder, as in the browser: re-hibernating a revived tab to its own snapshot
+                // takes the incremental in-place path (arena_snapshot.rs).
+                for _ in 0..iters {
+                    app.dir = droot.join("a");
                     std::fs::create_dir_all(&app.dir).map_err(|e| e.to_string())?;
                     let (h_ms, _) = sleep_tab(app, 0, Duration::from_secs(10))?;
                     let slot = asleep_slot(app, 0).ok_or("not asleep")?;

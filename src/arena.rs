@@ -15,7 +15,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::ffi::c_void;
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io;
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -27,7 +27,7 @@ pub const MAX_SLOTS: usize = 64;
 const GRAN: usize = 64 * 1024; // Windows allocation granularity
 const COMMIT_CHUNK: usize = 1 << 20;
 const MAGIC: u64 = u64::from_le_bytes(*b"SARKOTAB");
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 const HDR: usize = 16; // per-allocation header: [block_size, offset_from_block_start]
 const NONE: usize = usize::MAX;
 
@@ -44,6 +44,8 @@ struct Header {
     magic: u64,
     version: u32,
     slot: u32,
+    platform: u32,  // snapshot::PLATFORM
+    page_size: u32, // bytes per page of the page-state table
     build_id: u64,
     code_addr: u64,
     top: usize,       // bump offset from slot base
@@ -69,6 +71,7 @@ const MEM_RELEASE: u32 = 0x8000;
 const PAGE_READWRITE: u32 = 0x04;
 const PAGE_WRITECOPY: u32 = 0x08;
 const FILE_MAP_COPY: u32 = 0x0001;
+const FILE_MAP_WRITE: u32 = 0x0002;
 const FILE_MAP_EXECUTE: u32 = 0x0020;
 const PAGE_NOACCESS: u32 = 0x01;
 const PAGE_READONLY: u32 = 0x02;
@@ -78,7 +81,6 @@ const PAGE_EXECUTE_WRITECOPY: u32 = 0x80;
 const PAGE_GUARD: u32 = 0x100;
 const GENERIC_READ: u32 = 0x8000_0000;
 const GENERIC_EXECUTE: u32 = 0x2000_0000;
-const FOOTER_MAGIC: u64 = u64::from_le_bytes(*b"SARKOv3T");
 
 // The SpiderMonkey backend (spikes/blitz-arena/src/js_sm/hooks.rs) patches the exe's kernel32
 // VirtualAlloc/VirtualFree imports to carve engine pages out of the current slot. The
@@ -143,6 +145,7 @@ unsafe extern "system" {
         base: *mut c_void,
     ) -> *mut c_void;
     fn UnmapViewOfFile(base: *const c_void) -> i32;
+    fn FlushViewOfFile(base: *const c_void, bytes: usize) -> i32;
     fn CloseHandle(h: Handle) -> i32;
     fn VirtualQuery(addr: *const c_void, info: *mut MemInfo, len: usize) -> usize;
     fn GetModuleHandleW(name: *const u16) -> Handle;
@@ -558,9 +561,9 @@ impl Drop for Claim {
 enum Backing {
     Gone,
     Fresh,
-    /// Revived from a v3 snapshot: file views for stored chunks, separate reservations for
+    /// Revived from a snapshot: file views for stored chunks, separate reservations for
     /// skipped chunks and for the rest of the slot.
-    View { _file: File, mapping: Handle, views: Vec<usize>, allocs: Vec<usize> },
+    View { _file: File, mapping: Handle, views: Vec<usize>, allocs: Vec<usize>, snap: snapshot::Mapped },
 }
 
 /// A mapped, live arena. Dropping it discards the contents and frees the slot.

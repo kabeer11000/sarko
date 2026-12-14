@@ -312,6 +312,144 @@ fn child_side() {
     assert_eq!(root.pet.speak(), "woof 99");
     println!("CHILD OK");
 }
+/// Root of the incremental tests: a large buffer, a counter page and a grow-only list.
+type IncRoot = (Vec<u64>, Vec<u64>, Vec<Vec<u8>>);
+
+fn inc_check(root: &IncRoot, rounds: u64) {
+    assert!(root.0.iter().enumerate().all(|(i, &v)| v == i as u64 * 3 + if i % 100_000 == 0 { rounds } else { 0 }));
+    assert_eq!(root.1[0], rounds);
+    assert_eq!(root.2.len() as u64, rounds);
+    assert!(root.2.iter().enumerate().all(|(i, b)| b.len() == 300_000 && b.iter().all(|&x| x == i as u8 + 1)));
+}
+
+/// Re-hibernating a revived arena to its own file rewrites only what changed, in place, and
+/// the result revives correctly here and in a fresh process.
+#[test]
+fn v4_incremental_in_place() {
+    let path = snap_path("inc");
+    let a = Arena::create().unwrap();
+    a.enter(|| {
+        let root: Box<IncRoot> = Box::new(((0..2_000_000u64).map(|i| i * 3).collect(), vec![0; 16], Vec::new()));
+        a.set_root(Box::into_raw(root) as usize);
+    });
+    let mut h = a.hibernate(&path).unwrap();
+    let first = std::fs::metadata(&path).unwrap().len();
+    for round in 1..=3u64 {
+        let a = h.revive(&path).unwrap();
+        let root = unsafe { &mut *(a.root() as *mut IncRoot) };
+        inc_check(root, round - 1);
+        a.enter(|| {
+            for i in (0..root.0.len()).step_by(100_000) {
+                root.0[i] += 1;
+            }
+            root.1[0] = round;
+            root.2.push(vec![round as u8; 300_000]);
+        });
+        h = a.hibernate(&path).unwrap();
+        let len = std::fs::metadata(&path).unwrap().len();
+        // Appended: about one 300 KB buffer (+ chunk rounding and the vec's growth) per round.
+        assert!(len <= first + round * (300_000 + 4 * GRAN as u64), "round {round}: {len} bytes, first {first}");
+    }
+    let a = h.revive(&path).unwrap();
+    inc_check(unsafe { &*(a.root() as *const IncRoot) }, 3);
+    drop(a);
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "arena::tests::v4_inc_child_side", "--ignored", "--nocapture"])
+        .env("SARKO_V4_SNAP", &path)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+    let _ = std::fs::remove_file(&path);
+    assert!(out.status.success() && text.contains("V4 CHILD OK"), "child failed:\n{text}");
+}
+
+#[test]
+#[ignore]
+fn v4_inc_child_side() {
+    let Ok(path) = std::env::var("SARKO_V4_SNAP") else { return };
+    let path = std::path::PathBuf::from(path);
+    let a = Hibernated::open(&path).unwrap().revive(&path).unwrap();
+    inc_check(unsafe { &*(a.root() as *const IncRoot) }, 3);
+    drop(a);
+    println!("V4 CHILD OK");
+}
+
+/// Once most of the stored data is gone, the in-place file is rewritten whole (no garbage).
+#[test]
+fn v4_compacts_when_garbage_dominates() {
+    let path = snap_path("compact");
+    let a = Arena::create().unwrap();
+    a.enter(|| {
+        let root: Box<(Vec<u8>, Vec<u8>, Vec<u8>)> = Box::new((vec![5u8; 8 << 20], vec![6u8; 64 << 10], vec![7u8; 16]));
+        a.set_root(Box::into_raw(root) as usize);
+    });
+    let h = a.hibernate(&path).unwrap();
+    let first = std::fs::metadata(&path).unwrap().len();
+    let a = h.revive(&path).unwrap();
+    let root = unsafe { &mut *(a.root() as *mut (Vec<u8>, Vec<u8>, Vec<u8>)) };
+    a.enter(|| root.0 = Vec::new()); // frees 8 MB below a live block: a free large block
+    let h = a.hibernate(&path).unwrap();
+    let second = std::fs::metadata(&path).unwrap().len();
+    assert!(second < first / 4, "not compacted: {first} -> {second}");
+    let a = h.revive(&path).unwrap();
+    let root = unsafe { &*(a.root() as *const (Vec<u8>, Vec<u8>, Vec<u8>)) };
+    assert!(root.0.is_empty() && root.1.iter().all(|&b| b == 6) && root.2 == [7u8; 16]);
+    drop(a);
+    let _ = std::fs::remove_file(&path);
+}
+
+/// The dirty-page rule incremental hibernate relies on: a view page stays in a write-copy
+/// form until written, and a written page never reports one again, even when a write-copy
+/// protection is requested later (what SpiderMonkey's page hooks do on recommit).
+#[test]
+fn v4_written_view_pages_are_dirty() {
+    let path = snap_path("dirty");
+    let a = Arena::create().unwrap();
+    let n = 6;
+    let p = a.enter(|| {
+        let layout = std::alloc::Layout::from_size_align(n * PAGE, PAGE).unwrap();
+        let p = unsafe { std::alloc::alloc(layout) } as usize;
+        unsafe { std::ptr::write_bytes(p as *mut u8, 1, n * PAGE) };
+        p
+    });
+    let h = a.hibernate(&path).unwrap();
+    let a = h.revive(&path).unwrap();
+    let base = slot_base(a.slot());
+    let pg = |i: usize| p + i * PAGE;
+    let clean = |i: usize| {
+        let q = unsafe { snapshot::query_pages(base, round_up(header(a.slot()).top, GRAN)) };
+        let off = pg(i) - base;
+        q.iter().find(|r| r.0 <= off && off < r.0 + r.1).unwrap().3
+    };
+    assert!((0..n).all(clean));
+    unsafe {
+        let mut old = 0;
+        let mut protect = |i: usize, prot: u32| assert!(VirtualProtect(pg(i) as *mut c_void, PAGE, prot, &mut old) != 0);
+        *(pg(0) as *mut u8) = 2; // written
+        protect(1, PAGE_EXECUTE_READ); // not written, protection changed
+        *(pg(2) as *mut u8) = 3; // written, then RX and back to write-copy
+        protect(2, PAGE_EXECUTE_READ);
+        protect(2, PAGE_WRITECOPY);
+        *(pg(3) as *mut u8) = 9; // written, decommitted (no-access), recommitted, written again
+        protect(3, PAGE_NOACCESS);
+        protect(3, PAGE_WRITECOPY);
+        *(pg(3) as *mut u8) = 4;
+        protect(4, PAGE_EXECUTE_READ); // not written: RX and back
+        protect(4, PAGE_WRITECOPY);
+    }
+    assert!(!clean(0), "written page");
+    assert!(!clean(1), "re-protected page counts as dirty (conservative)");
+    assert!(!clean(2), "written, then write-copy requested again");
+    assert!(!clean(3), "written, no-access, write-copy, written");
+    assert!(clean(4) && clean(5), "untouched pages");
+    let h = a.hibernate(&path).unwrap();
+    let a = h.revive(&path).unwrap();
+    let got: Vec<u8> = (0..n).map(|i| unsafe { *(pg(i) as *const u8) }).collect();
+    assert_eq!(got, [2, 1, 3, 4, 1, 1]);
+    drop(a);
+    let _ = std::fs::remove_file(&path);
+}
+
 /// Phase timings of the snapshot paths on a synthetic 64 MB arena (not a gate; run with
 /// `cargo test -p sarko --release -- --ignored --nocapture snapshot_timings`, folder from
 /// SARKO_SNAP_BENCH_DIR, default temp). Numbers go to tasks/snapshot-perf.md.
@@ -369,3 +507,4 @@ fn snapshot_timings() {
     );
     let _ = (std::fs::remove_file(&pa), std::fs::remove_file(&pb));
 }
+
