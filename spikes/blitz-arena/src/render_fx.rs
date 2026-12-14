@@ -114,6 +114,8 @@ pub struct Paint<'a> {
     pub device: &'a wgpu::Device,
     pub queue: &'a wgpu::Queue,
     pub vello: &'a mut vello::Renderer,
+    /// Region renders join the frame's overflow check (render_guard.rs).
+    pub guard: &'a mut crate::render_guard::FrameGuard,
 }
 
 fn texture(device: &wgpu::Device, w: u32, h: u32, extra: wgpu::TextureUsages) -> wgpu::Texture {
@@ -140,7 +142,9 @@ impl blitz_paint::GpuFilters for Paint<'_> {
         crate::render::replay_outside(rec, &mut scene, transform, self.mirror);
         let src = texture(self.device, w, h, wgpu::TextureUsages::empty());
         let params = vello::RenderParams { base_color: Color::TRANSPARENT, width: w, height: h, antialiasing_method: vello::AaConfig::Area };
-        self.vello.render_to_texture(self.device, self.queue, &scene, &src.create_view(&Default::default()), &params).ok()?;
+        // vello's dynamic buffer sizes, no wait (render_guard.rs); upstream's render_to_texture
+        // would bring its fixed ~165 MB buffers into the pool.
+        self.guard.render(self.vello, self.device, self.queue, &scene, &src.create_view(&Default::default()), &params).ok()?;
         // 2. Horizontal then vertical pass per blur; the last pass un-premultiplies.
         let mut enc = self.device.create_command_encoder(&Default::default());
         let mut cur = src;

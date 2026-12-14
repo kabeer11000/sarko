@@ -88,7 +88,7 @@ impl Shader {
 }
 
 pub(crate) enum ExternalResource<'a> {
-    #[expect(unused, reason = "No buffers are accepted as arguments currently")]
+    /// sarko patch: the caller's bump-allocator buffer (`Renderer::render_to_texture_with_bump`).
     Buffer(BufferProxy, &'a Buffer),
     Image(ImageProxy, &'a TextureView),
 }
@@ -756,7 +756,11 @@ impl WgpuEngine {
                     self.downloads.insert(proxy.id, buf);
                 }
                 Command::Clear(proxy, offset, size) => {
-                    if let Some(buf) = self.bind_map.get_buf(*proxy) {
+                    // sarko patch: an external buffer is not in the bind map; clear it directly
+                    // (upstream would queue a clear that never runs).
+                    if let Some(TransientBuf::Gpu(b)) = transient_map.bufs.get(&proxy.id) {
+                        encoder.clear_buffer(b, *offset, *size);
+                    } else if let Some(buf) = self.bind_map.get_buf(*proxy) {
                         match &buf.buffer {
                             MaterializedBuffer::Gpu(b) => encoder.clear_buffer(b, *offset, *size),
                             MaterializedBuffer::Cpu(b) => {

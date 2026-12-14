@@ -480,51 +480,108 @@ impl Renderer {
         if self.dynamic_sizes.is_none() {
             return self.render_to_texture(device, queue, scene, texture, params).map(|()| 0);
         }
+        // One stage's overflow hides the next stages' needs, so this can take a few rounds.
+        for retry in 0..8 {
+            let Some(b) = self.render_with_bump(device, queue, scene, texture, params)? else {
+                return Ok(retry);
+            };
+            if !self.grow_dynamic_sizes(&b, params.width, params.height) {
+                return Ok(retry);
+            }
+        }
+        Ok(8)
+    }
+
+    /// sarko patch: bytes of the bump-allocator block (`render_to_texture_with_bump`).
+    pub const BUMP_SIZE: u64 = size_of::<BumpAllocators>() as u64;
+
+    /// sarko patch: render with the bump allocators in the caller's `bump` buffer (STORAGE |
+    /// COPY_SRC | COPY_DST, `BUMP_SIZE` bytes; cleared here) and return without waiting for the
+    /// GPU. The caller must not show `texture` if `failed` is set in `bump` after the frame (a
+    /// coarse overflow leaves undefined pixels) and feeds the counters it reads back later to
+    /// `grow_dynamic_sizes`. Keeps the CPU and GPU working in parallel, unlike
+    /// `render_to_texture_robust`, which waits for every frame.
+    pub fn render_to_texture_with_bump(
+        &mut self,
+        device: &Device,
+        queue: &Queue,
+        scene: &Scene,
+        texture: &TextureView,
+        params: &RenderParams,
+        bump: &wgpu::Buffer,
+    ) -> Result<()> {
+        let mut render = Render::new();
+        render.sizes = self.dynamic_sizes;
+        let mut recording = render.render_encoding_coarse(
+            scene.encoding(),
+            &mut self.resolver,
+            &self.shaders,
+            &mut self.image_atlas,
+            params,
+            false,
+        );
+        let target = render.out_image();
+        let bump_proxy = render.bump_buf();
+        render.record_fine(&self.shaders, &mut recording);
+        let external_resources = [
+            ExternalResource::Image(target, texture),
+            ExternalResource::Buffer(bump_proxy, bump),
+        ];
+        self.engine.run_recording(
+            device,
+            queue,
+            &recording,
+            &external_resources,
+            "render_to_texture_with_bump",
+            #[cfg(feature = "wgpu-profiler")]
+            &mut self.profiler,
+        )
+    }
+
+    /// sarko patch: grow `dynamic_sizes` to what a frame of `width` x `height` with these bump
+    /// counters needed (plus headroom). True if anything grew (render again to get a correct
+    /// frame). No-op without `dynamic_sizes`.
+    pub fn grow_dynamic_sizes(&mut self, b: &BumpAllocators, width: u32, height: u32) -> bool {
         use vello_encoding::{LineSoup, PathSegment, SegmentCount, Tile};
         // Capacity limit per buffer: the default max_storage_buffer_binding_size (128 MiB).
         const fn cap<T>() -> u32 {
             ((128 << 20) / size_of::<T>()) as u32
         }
-        // One stage's overflow hides the next stages' needs, so this can take a few rounds.
-        for retry in 0..8 {
-            let bump = self.render_with_bump(device, queue, scene, texture, params)?;
-            let (Some(b), Some(s)) = (bump, self.dynamic_sizes.as_mut()) else {
-                return Ok(retry);
-            };
-            // ptcl: the dynamic part starts after 64 words per tile (coarse.wgsl alloc_cmd).
-            let tiles = params.width.div_ceil(16) * params.height.div_ceil(16);
-            let ptcl = b.ptcl.saturating_add(tiles * 64 + 256);
-            let mut fields = [
-                (&mut s.binning, b.binning, cap::<u32>()),
-                (&mut s.ptcl, ptcl, cap::<u32>()),
-                (&mut s.tile, b.tile, cap::<Tile>()),
-                (&mut s.seg_counts, b.seg_counts, cap::<SegmentCount>()),
-                (&mut s.segments, b.segments, cap::<PathSegment>()),
-                (&mut s.blend, b.blend, cap::<u32>()),
-                (&mut s.lines, b.lines, cap::<LineSoup>()),
-            ];
-            let mut grew = false;
-            for (have, need, max) in &mut fields {
-                if *need > **have && **have < *max {
-                    // Headroom so a scrolling page does not grow again every few frames.
-                    **have = need.saturating_add(*need / 2).next_power_of_two().min(*max);
-                    grew = true;
-                }
+        let Some(s) = self.dynamic_sizes.as_mut() else {
+            return false;
+        };
+        // ptcl: the dynamic part starts after 64 words per tile (coarse.wgsl alloc_cmd).
+        let tiles = width.div_ceil(16) * height.div_ceil(16);
+        let ptcl = b.ptcl.saturating_add(tiles * 64 + 256);
+        let mut fields = [
+            (&mut s.binning, b.binning, cap::<u32>()),
+            (&mut s.ptcl, ptcl, cap::<u32>()),
+            (&mut s.tile, b.tile, cap::<Tile>()),
+            (&mut s.seg_counts, b.seg_counts, cap::<SegmentCount>()),
+            (&mut s.segments, b.segments, cap::<PathSegment>()),
+            (&mut s.blend, b.blend, cap::<u32>()),
+            (&mut s.lines, b.lines, cap::<LineSoup>()),
+        ];
+        let mut grew = false;
+        for (have, need, max) in &mut fields {
+            if *need > **have && **have < *max {
+                // Headroom so a scrolling page does not grow again every few frames.
+                **have = need.saturating_add(*need / 2).next_power_of_two().min(*max);
+                grew = true;
             }
-            if b.failed != 0 && !grew {
-                // A stage failed without a counter showing why: double everything.
-                for (have, _, max) in &mut fields {
-                    grew |= **have < *max;
-                    **have = have.saturating_mul(2).min(*max);
-                }
+        }
+        if b.failed != 0 && !grew {
+            // A stage failed without a counter showing why: double everything.
+            for (have, _, max) in &mut fields {
+                grew |= **have < *max;
+                **have = have.saturating_mul(2).min(*max);
             }
-            if !grew {
-                return Ok(retry);
-            }
+        }
+        if grew {
             // Buffers of the old sizes would sit in the pool unused forever.
             self.engine.clear_pool();
         }
-        Ok(8)
+        grew
     }
 
     /// sarko patch: coarse and fine in one submission (like `render_to_texture`, with

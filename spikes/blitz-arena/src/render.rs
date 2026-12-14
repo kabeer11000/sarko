@@ -15,18 +15,14 @@
 //!   ids restart in every process, so a revived tab's ids collide with fresh ones.
 
 use crate::arena::{self, Arena};
-use crate::common::pack;
-use anyrender::{
-    AntiAliasing, BoxShadowKind, Filter, Glyph, GlyphPixelSnap, ImageRenderer, MaskMode,
-    NonUniformRoundedRect, NormalizedCoord, Paint, PaintRef, PaintScene, RenderContext,
-};
+pub(crate) use crate::render_mirror::{Mirror, replay_outside};
+use crate::render_mirror::Outside;
+use anyrender::{ImageRenderer, PaintScene};
 use anyrender_vello::VelloScenePainter;
 use anyrender_vello_cpu::VelloCpuImageRenderer;
 use blitz_dom::BaseDocument;
-use std::collections::HashMap;
-use std::sync::Arc;
-use vello::kurbo::{Affine, Rect, Shape, Stroke, Vec2};
-use vello::peniko::{Blob, BlendMode, Color, Fill, FontData, ImageBrush, ImageData, StyleRef};
+use vello::kurbo::{Affine, Rect};
+use vello::peniko::{Color, Fill};
 use vello::wgpu;
 use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
 
@@ -120,6 +116,17 @@ struct Gpu {
     name: String,
     /// CSS filters on the GPU (render_fx.rs); SARKO_GPU_FX=0 keeps them on the CPU (A/B).
     fx: Option<crate::render_fx::GpuFx>,
+    /// vello renders are submitted without waiting; frames that overflowed are not shown
+    /// (render_guard.rs).
+    guard: crate::render_guard::FrameGuard,
+    /// The last frame that rendered without overflow: what the surface / readback shows.
+    shown: wgpu::TextureView,
+    /// Offscreen without readback (bench): submissions in flight, bounded like a swapchain.
+    in_flight: std::collections::VecDeque<wgpu::SubmissionIndex>,
+    /// A frame was not shown (overflow found while waiting for a readback): repaint.
+    repaint: bool,
+    /// Regions painted into `scene` since the last present.
+    painted: Vec<(u32, u32, u32, u32)>,
 }
 
 enum Target {
@@ -161,7 +168,7 @@ impl Target {
                 mapped_at_creation: false,
             })
         });
-        Target::Offscreen { view: target_view(device, w, h, wgpu::TextureUsages::COPY_SRC), readback }
+        Target::Offscreen { view: target_view(device, w, h, wgpu::TextureUsages::TEXTURE_BINDING), readback }
     }
 }
 
@@ -257,6 +264,20 @@ impl Renderer {
         matches!(self.backend, Backend::Cpu(_))
     }
 
+    /// True if the screen does not show the latest frame (a GPU frame overflowed vello's
+    /// buffers and was held back, or the surface was rebuilt): paint again. Never blocks; call
+    /// on every loop iteration, painting or not, so a held-back frame is noticed while idle.
+    pub fn take_repaint(&mut self) -> bool {
+        match &mut self.backend {
+            Backend::Gpu(g) => {
+                let Gpu { guard, device, vello, repaint, .. } = &mut **g;
+                let r = guard.take_repaint(device, vello, false);
+                r | std::mem::take(repaint)
+            }
+            Backend::Cpu(_) => false,
+        }
+    }
+
     pub fn backend(&self) -> &'static str {
         self.name
     }
@@ -317,7 +338,15 @@ impl Renderer {
         let gpu = matches!(self.backend, Backend::Gpu(_));
         arena::outside(|| match &mut self.backend {
             Backend::Gpu(g) => {
-                let Gpu { scene, fx, device, queue, vello, .. } = &mut **g;
+                // The same region painted again before present(): the earlier paint is stale.
+                // Without this the scene grows with every unpresented paint (a probe loading for
+                // 25 s reached a 400 MB scene buffer and wgpu aborted).
+                if g.painted.contains(&(x, y, w, h)) {
+                    g.scene.reset();
+                    g.painted.clear();
+                }
+                g.painted.push((x, y, w, h));
+                let Gpu { scene, fx, device, queue, vello, guard, .. } = &mut **g;
                 let mut vp = VelloScenePainter::new(scene);
                 let mut p = Outside { inner: &mut vp, mirror: &self.mirror };
                 let clip = Rect::new(x as f64, y as f64, (x + w) as f64, (y + h) as f64);
@@ -326,7 +355,7 @@ impl Renderer {
                 match fx {
                     // Filters run on the GPU (render_fx.rs) while this document paints.
                     Some(fx) => {
-                        let mut gp = crate::render_fx::Paint { fx, device, queue, vello, mirror: &self.mirror };
+                        let mut gp = crate::render_fx::Paint { fx, device, queue, vello, guard, mirror: &self.mirror };
                         blitz_paint::with_gpu_filters(&mut gp, || blitz_paint::paint_scene_cached(&mut p, doc, scale, w, h, x, y, &self.fx));
                     }
                     None => blitz_paint::paint_scene_cached(&mut p, doc, scale, w, h, x, y, &self.fx),
@@ -475,9 +504,11 @@ impl Gpu {
             };
             let mut vello = vello::Renderer::new(&device, opts).map_err(|e| e.to_string())?;
             // Start the bump-allocated buffers small (vendor/vello patch); present() grows them
-            // on overflow. Upstream's fixed sizes are ~165 MB. SARKO_VELLO_SIZES=fixed: upstream.
-            if !std::env::var("SARKO_VELLO_SIZES").is_ok_and(|v| v == "fixed") {
-                let k = 1 << 16;
+            // on overflow. Upstream's fixed sizes are ~165 MB. SARKO_VELLO_SIZES=fixed: upstream;
+            // =tiny: start so small that first frames overflow (tests render_guard.rs).
+            let sizes = std::env::var("SARKO_VELLO_SIZES").unwrap_or_default();
+            if sizes != "fixed" {
+                let k = if sizes == "tiny" { 64 } else { 1 << 16 };
                 vello.dynamic_sizes = Some(vello::low_level::vello_encoding::BumpAllocators { failed: 0, binning: k, ptcl: 8 * k, tile: k, seg_counts: k, segments: k, blend: k, lines: k });
             }
             trace("vello pipelines", t0);
@@ -485,12 +516,16 @@ impl Gpu {
             let mode = if matches!(target, Target::Surface { .. }) { "" } else { " (offscreen)" };
             let name = format!("gpu: {} [{:?}]{mode}", info.name, info.backend);
             let fx = (std::env::var("SARKO_GPU_FX").as_deref() != Ok("0")).then(|| crate::render_fx::GpuFx::new(&device));
-            return Ok(Box::new(Gpu { device, queue, target, vello, scene: vello::Scene::new(), name, fx }));
+            let guard = crate::render_guard::FrameGuard::new(&device);
+            let shown = target_view(&device, w, h, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC);
+            return Ok(Box::new(Gpu { device, queue, target, vello, scene: vello::Scene::new(), name, fx, guard, shown, in_flight: Default::default(), repaint: false, painted: Vec::new() }));
         }
         Err(err)
     }
 
     fn resize(&mut self, w: u32, h: u32) {
+        self.shown = target_view(&self.device, w, h, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC);
+        self.repaint = true; // the new `shown` is blank until a frame passes the guard
         match &mut self.target {
             Target::Surface { surface, config, view, .. } => {
                 *view = target_view(&self.device, w, h, wgpu::TextureUsages::TEXTURE_BINDING);
@@ -509,38 +544,61 @@ impl Gpu {
         let (device, queue) = (&self.device, &self.queue);
         let params = vello::RenderParams { base_color: Color::WHITE, width: w, height: h, antialiasing_method: vello::AaConfig::Area };
         let (Target::Surface { view, .. } | Target::Offscreen { view, .. }) = &self.target;
-        let rendered = self.vello.render_to_texture_robust(device, queue, &self.scene, view, &params);
+        if std::env::var_os("SARKO_RENDER_TRACE").is_some() {
+            let e = self.scene.encoding();
+            eprintln!("render: scene {w}x{h}: {} paths, {} path tags, {} path data words, {} draw tags, {} draw data words, {} transforms", e.n_paths, e.path_tags.len(), e.path_data.len(), e.draw_tags.len(), e.draw_data.len(), e.transforms.len());
+        }
+        // No wait for the GPU here (render_guard.rs): vello's work for this frame, then the
+        // guard copies it to `shown` unless it overflowed.
+        let rendered = self.guard.render(&mut self.vello, device, queue, &self.scene, view, &params);
         self.scene.reset();
+        self.painted.clear();
         if let Some(fx) = &mut self.fx {
             fx.end_frame(&mut self.vello);
         }
-        match rendered {
-            Ok(0) => {}
-            Ok(n) => trace(&format!("vello buffers grew ({n} re-render): {:?}", self.vello.dynamic_sizes), std::time::Instant::now()),
-            Err(_) => return false,
+        let mut enc = device.create_command_encoder(&Default::default());
+        self.guard.finish(device, &mut enc, view, &self.shown, (w, h));
+        let index = queue.submit([enc.finish()]);
+        self.guard.submitted();
+        if rendered.is_err() {
+            return false;
         }
         match &self.target {
-            Target::Surface { surface, config, view, blitter } => {
+            Target::Surface { surface, config, blitter, .. } => {
                 let tex = match surface.get_current_texture() {
                     wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
                     wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
                         surface.configure(device, config);
+                        self.repaint = true;
                         return false;
                     }
                     _ => return false, // timeout / occluded: skip this frame
                 };
                 let mut enc = device.create_command_encoder(&Default::default());
-                blitter.copy(device, &mut enc, view, &tex.texture.create_view(&Default::default()));
+                blitter.copy(device, &mut enc, &self.shown, &tex.texture.create_view(&Default::default()));
                 queue.submit([enc.finish()]);
                 queue.present(tex);
                 false
             }
-            Target::Offscreen { view, readback: None } => {
-                let _ = view;
-                let _ = device.poll(wgpu::PollType::wait_indefinitely());
+            Target::Offscreen { readback: None, .. } => {
+                // Like a swapchain with two frames of latency: wait only for the frame before
+                // the last one, so CPU and GPU overlap as they do on screen.
+                self.in_flight.push_back(index);
+                if self.in_flight.len() > 2
+                    && let Some(old) = self.in_flight.pop_front()
+                {
+                    let _ = device.poll(wgpu::PollType::Wait { submission_index: Some(old), timeout: None });
+                }
                 false
             }
-            Target::Offscreen { view, readback: Some(buf) } => {
+            Target::Offscreen { readback: Some(buf), .. } => {
+                // Readback (probes, tests): the pixels are needed now, so wait for the counters
+                // and report an overflowed frame as not shown.
+                if self.guard.take_repaint(device, &mut self.vello, true) {
+                    self.repaint = true;
+                    return false;
+                }
+                let view = &self.shown;
                 let stride = (w * 4).next_multiple_of(256);
                 let mut enc = device.create_command_encoder(&Default::default());
                 enc.copy_texture_to_buffer(
@@ -607,146 +665,5 @@ fn blit(rgba: &[u8], w: u32, h: u32, frame: &mut [u32], fw: u32, fh: u32, x: u32
             let bg = 255 - c[3] as u32;
             *px = (c[0] as u32 + bg) << 16 | (c[1] as u32 + bg) << 8 | (c[2] as u32 + bg);
         }
-    }
-}
-
-// ---------------------------------------------------------------------------------------
-// Mirror: outside copies of arena blobs
-
-/// Frames a mirrored blob survives without being painted.
-const KEEP_FRAMES: u64 = 300;
-
-/// Outside stand-ins for blobs (fonts, decoded images) that live in tab arenas. Pinned font
-/// pack data is borrowed (mapped forever at the same address, shared by every tab, so all tabs
-/// share one glyph cache entry per font); anything else is copied once.
-#[derive(Default)]
-pub(crate) struct Mirror {
-    /// (data address, length, arena blob id or 0 for pack data) -> (outside blob, last frame used)
-    map: HashMap<(usize, usize, u64), (Blob<u8>, u64)>,
-    frame: u64,
-}
-
-struct Pinned(&'static [u8]);
-impl AsRef<[u8]> for Pinned {
-    fn as_ref(&self) -> &[u8] {
-        self.0
-    }
-}
-
-impl Mirror {
-    fn blob(&mut self, b: &Blob<u8>) -> Blob<u8> {
-        let d = b.data();
-        let addr = d.as_ptr() as usize;
-        let pinned = (pack::PACK_BASE..pack::PACK_BASE + pack::FILES.len() * (32 << 20)).contains(&addr);
-        // csseffects hook: a blob outside every arena (blitz-paint's per-frame filter images,
-        // vendor/blitz-paint/src/effects.rs) cannot dangle; pass it through rather than copy it
-        // and retain the copy for KEEP_FRAMES (MBs per frame on filter-heavy pages).
-        if !pinned && arena::slot_of(addr).is_none() {
-            return b.clone();
-        }
-        // The id tells apart two blobs that reuse an address after a navigation reset.
-        let key = (addr, d.len(), if pinned { 0 } else { b.id() });
-        let frame = self.frame;
-        let e = self.map.entry(key).or_insert_with(|| {
-            let blob = if pinned {
-                // SAFETY: the pack is mapped for the life of the process and never written.
-                Blob::new(Arc::new(Pinned(unsafe { std::slice::from_raw_parts(d.as_ptr(), d.len()) })))
-            } else {
-                Blob::from(d.to_vec())
-            };
-            (blob, frame)
-        });
-        e.1 = frame;
-        e.0.clone()
-    }
-
-    fn font(&mut self, f: &FontData) -> FontData {
-        FontData::new(self.blob(&f.data), f.index)
-    }
-
-    fn image(&mut self, i: &ImageData) -> ImageData {
-        ImageData { data: self.blob(&i.data), format: i.format, alpha_type: i.alpha_type, width: i.width, height: i.height }
-    }
-
-    fn end_frame(&mut self) {
-        self.frame += 1;
-        let f = self.frame;
-        self.map.retain(|_, (_, used)| f - *used <= KEEP_FRAMES);
-    }
-}
-
-/// PaintScene adapter that forwards to `inner`, swapping arena fonts and images for mirrors.
-// ponytail: Paint::Pattern scenes pass through unmirrored; blitz-paint 0.3.0-beta.7 never
-// emits patterns. Mirror pattern scenes (replay through Outside) if it starts to.
-/// Replay a recording into a vello scene through the mirror (render_fx.rs): arena fonts and
-/// images reach vello only as outside copies, never as references into a tab arena.
-pub(crate) fn replay_outside(rec: &anyrender::Scene, scene: &mut vello::Scene, transform: Affine, mirror: &std::cell::RefCell<Mirror>) {
-    let mut vp = VelloScenePainter::new(scene);
-    rec.replay(&mut Outside { inner: &mut vp, mirror }, transform);
-}
-
-struct Outside<'m, S> {
-    inner: &'m mut S,
-    mirror: &'m std::cell::RefCell<Mirror>,
-}
-
-fn swap<'b>(m: &mut Mirror, p: PaintRef<'b>, keep: &'b mut Option<ImageData>) -> PaintRef<'b> {
-    match p {
-        Paint::Image(b) => Paint::Image(ImageBrush { image: &*keep.insert(m.image(b.image)), sampler: b.sampler }),
-        p => p,
-    }
-}
-
-impl<S: PaintScene> RenderContext for Outside<'_, S> {}
-
-impl<S: PaintScene> PaintScene for Outside<'_, S> {
-    fn reset(&mut self) {
-        self.inner.reset()
-    }
-    fn push_layer(&mut self, fill: Fill, blend: impl Into<BlendMode>, alpha: f32, transform: Affine, clip: &impl Shape, filter: Option<Arc<Filter>>, backdrop: Option<Arc<Filter>>) {
-        self.inner.push_layer(fill, blend, alpha, transform, clip, filter, backdrop)
-    }
-    fn push_clip_layer(&mut self, fill: Fill, transform: Affine, clip: &impl Shape) {
-        self.inner.push_clip_layer(fill, transform, clip)
-    }
-    fn push_mask_layer(&mut self, fill: Fill, mode: MaskMode, transform: Affine, clip: &impl Shape) {
-        self.inner.push_mask_layer(fill, mode, transform, clip)
-    }
-    fn pop_layer(&mut self) {
-        self.inner.pop_layer()
-    }
-    fn stroke<'a>(&mut self, style: &Stroke, transform: Affine, brush: impl Into<PaintRef<'a>>, brush_transform: Option<Affine>, shape: &impl Shape, aa: AntiAliasing) {
-        let mut keep = None;
-        let brush = swap(&mut self.mirror.borrow_mut(), brush.into(), &mut keep);
-        self.inner.stroke(style, transform, brush, brush_transform, shape, aa)
-    }
-    fn fill<'a>(&mut self, style: Fill, transform: Affine, brush: impl Into<PaintRef<'a>>, brush_transform: Option<Affine>, shape: &impl Shape, aa: AntiAliasing) {
-        let mut keep = None;
-        let brush = swap(&mut self.mirror.borrow_mut(), brush.into(), &mut keep);
-        self.inner.fill(style, transform, brush, brush_transform, shape, aa)
-    }
-    fn draw_glyphs<'a, 's: 'a>(
-        &'s mut self,
-        font: &'a FontData,
-        font_size: f32,
-        pixel_snap: GlyphPixelSnap,
-        normalized_coords: &'a [NormalizedCoord],
-        embolden: Vec2,
-        style: impl Into<StyleRef<'a>>,
-        brush: impl Into<PaintRef<'a>>,
-        brush_alpha: f32,
-        transform: Affine,
-        glyph_transform: Option<Affine>,
-        glyphs: impl Iterator<Item = Glyph> + Clone,
-        aa: AntiAliasing,
-    ) {
-        let font = self.mirror.borrow_mut().font(font);
-        let style: StyleRef = style.into();
-        let mut keep = None;
-        let brush = swap(&mut self.mirror.borrow_mut(), brush.into(), &mut keep);
-        self.inner.draw_glyphs(&font, font_size, pixel_snap, normalized_coords, embolden, style, brush, brush_alpha, transform, glyph_transform, glyphs, aa)
-    }
-    fn draw_box_shadow(&mut self, transform: Affine, box_shape: &NonUniformRoundedRect, offset: Vec2, spread: f64, std_dev: f64, color: Color, kind: BoxShadowKind) {
-        self.inner.draw_box_shadow(transform, box_shape, offset, spread, std_dev, color, kind)
     }
 }
