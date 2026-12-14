@@ -7,6 +7,11 @@
 set -euo pipefail
 ROOT="${SARKO_VM_ROOT:-$HOME/sarko}"          # source: repo clone, worktrees, uploads (root disk)
 BUILD="${SARKO_VM_BUILD:-/mnt/nvme/sarko}"     # build output and caches (local NVMe, erased on stop)
+# The instance-store NVMe comes back blank after every stop: format and mount it if needed.
+if ! mountpoint -q /mnt/nvme; then
+  dev=$(lsblk -dpno NAME,MOUNTPOINT | awk '$2=="" && $1 ~ /nvme/ {print $1}' | while read -r d; do lsblk -no MOUNTPOINT "$d" | grep -q . || echo "$d"; done | head -1)
+  [ -n "$dev" ] && { sudo mkfs.ext4 -q -F "$dev"; sudo mkdir -p /mnt/nvme; sudo mount -o noatime "$dev" /mnt/nvme; sudo chown "$USER:$USER" /mnt/nvme; }
+fi
 mkdir -p "$ROOT"/{wt,upload} "$BUILD"/{target,sccache,xwin}
 
 echo "== packages"

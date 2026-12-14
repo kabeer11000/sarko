@@ -70,31 +70,12 @@
   for (const k of Object.getOwnPropertyNames(g)) if (/^__/.test(k)) hide(g, k);
 
   // Platform functions are built-ins: Function.prototype.toString returns NativeFunction
-  // syntax for them ("function name() { [native code] }"). Everything reachable from the
-  // global at this point is platform (page scripts have not run yet).
-  const natives = new WeakSet();
-  const seen = new WeakSet();
-  const mark = (o, depth) => {
-    if (o === null || (typeof o !== 'object' && typeof o !== 'function') || seen.has(o) || depth > 4) return;
-    seen.add(o);
-    if (typeof o === 'function') natives.add(o);
-    let keys;
-    try { keys = Reflect.ownKeys(o); } catch (e) { return; }
-    for (const k of keys) {
-      let d;
-      try { d = Object.getOwnPropertyDescriptor(o, k); } catch (e) { continue; }
-      if (!d) continue;
-      if (d.get) natives.add(d.get);
-      if (d.set) natives.add(d.set);
-      if (typeof d.value === 'function') mark(d.value, depth + 1);
-      else if (d.value && typeof d.value === 'object' && depth < 2 && k !== 'document' && !(typeof k === 'string' && /^__/.test(k))) mark(d.value, depth + 1);
-    }
-    if (typeof o === 'function' && o.prototype && typeof o.prototype === 'object') mark(o.prototype, depth + 1);
-  };
-  mark(g, 0);
-  for (const o of [g.document, Object.getPrototypeOf(g.document || {}), nav, g.location, g.history, g.screen, g.performance, g.console, g.localStorage, g.sessionStorage, g.crypto]) mark(o, 1);
+  // syntax for them ("function name() { [native code] }"). A platform function is one a boot
+  // script defined (the engine knows each function's script; code boot scripts compile for
+  // the page, e.g. event handler attributes, is page code).
+  const isPlatform = g.__sarko_platform_fn;
+  delete g.__sarko_platform_fn;
   const fts = Function.prototype.toString;
-  const toString = { toString() { return natives.has(this) ? 'function ' + String(this.name).replace(/^bound /, '') + '() { [native code] }' : fts.call(this); } }.toString;
-  natives.add(toString);
+  const toString = { toString() { return typeof this === 'function' && isPlatform(this) ? 'function ' + String(this.name).replace(/^bound /, '') + '() { [native code] }' : fts.call(this); } }.toString;
   Object.defineProperty(Function.prototype, 'toString', { value: toString, writable: true, configurable: true, enumerable: false });
 })();

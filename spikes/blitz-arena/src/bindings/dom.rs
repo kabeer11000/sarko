@@ -196,8 +196,13 @@ impl NodeImpl for Dom<'_> {
         self.sibling(this, 1)
     }
 
+    /// Fragments and shadow roots are elements natively (sarko-fragment, #document-fragment,
+    /// sarko-shadow-root) but not Elements for JS.
     fn parent_element(&mut self, this: Id) -> Option<Id> {
-        self.parent_node(this).filter(|&p| self.element(p).is_some())
+        let p = self.parent_node(this)?;
+        let e = self.doc().get_node(self.element(p)?)?.element_data()?;
+        let fragment = matches!(&*e.name.local, "sarko-fragment" | "#document-fragment" | "sarko-shadow-root");
+        (!fragment).then_some(p)
     }
 
     fn has_child_nodes(&mut self, this: Id) -> bool {

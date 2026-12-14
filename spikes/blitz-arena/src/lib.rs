@@ -31,6 +31,7 @@ pub mod arena;
 pub mod anim;
 pub mod api;
 pub mod bfcache;
+pub mod boot;
 pub mod cache_selftest;
 pub mod bindings;
 pub mod chrome;

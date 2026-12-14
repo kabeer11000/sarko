@@ -505,12 +505,15 @@ impl WgpuEngine {
                         );
                     } else {
                         if image.data.is_empty() && image.width != 0 && image.height != 0 {
-                            panic!(
-                                "Tried to draw an invalid empty image (id: {}). \
-                                Maybe it was registered to a different renderer, or \
-                                unregistered before this render was submitted.",
-                                image.data.id()
-                            );
+                            // sarko patch: an unbound placeholder image (sarko's retained layers
+                            // bind them with override_image) draws as transparent instead of
+                            // killing the render thread; the cause is logged once
+                            // (tasks/perf-plan.md, "unbound placeholder").
+                            static ONCE: std::sync::Once = std::sync::Once::new();
+                            ONCE.call_once(|| {
+                                eprintln!("vello: skipped an unbound empty image (id {}, {}x{})", image.data.id(), image.width, image.height);
+                            });
+                            continue;
                         }
                         queue.write_texture(
                             wgpu::TexelCopyTextureInfo {
