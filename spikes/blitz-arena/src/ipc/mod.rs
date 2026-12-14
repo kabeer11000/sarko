@@ -180,7 +180,7 @@ impl Msg {
             Msg::FetchDone { id, res } => {
                 w.u8(8).u32(*id);
                 match res {
-                    Ok(r) => w.u8(1).str(&r.url).u32(r.status as u32).str(&r.content_type).bytes(&r.body),
+                    Ok(r) => w.u8(1).str(&r.url).u32(r.status as u32).str(&r.content_type).str(&crate::net::headers_to_lines(&r.headers)).bytes(&r.body),
                     Err(e) => w.u8(0).str(e),
                 }
             }
@@ -228,7 +228,7 @@ impl Msg {
             8 => {
                 let id = r.u32()?;
                 let res = if r.u8()? == 1 {
-                    Ok(Response { url: r.str()?, status: r.u32()? as u16, content_type: r.str()?, body: r.bytes()? })
+                    Ok(Response { url: r.str()?, status: r.u32()? as u16, content_type: r.str()?, headers: crate::net::headers_from_lines(&r.str()?), body: r.bytes()? })
                 } else {
                     Err(r.str()?)
                 };
@@ -299,7 +299,7 @@ mod tests {
         let msgs = [
             Msg::Revive { path: "p".into(), history: vec!["a".into(), "b".into()], hist: 1 },
             Msg::Fetch { id: 7, url: "https://x/".into(), method: "GET".into(), kind: "image".into(), headers: vec![("a".into(), "b".into())], body: Some(vec![1, 2]) },
-            Msg::FetchDone { id: 7, res: Ok(Response { url: "u".into(), status: 404, content_type: "t".into(), body: vec![9; 3] }) },
+            Msg::FetchDone { id: 7, res: Ok(Response { url: "u".into(), status: 404, content_type: "t".into(), body: vec![9; 3], headers: vec![("x-a".into(), "1".into())] }) },
             Msg::FetchDone { id: 8, res: Err("no".into()) },
             Msg::PointerDown { x: 1.5, y: -2.0, button: 1, mods: 5 },
             Msg::Go { delta: -1 },

@@ -232,8 +232,11 @@
     if (!p || p.src) return;
     const a = payload.indexOf('\n');
     const b = payload.indexOf('\n', a + 1);
+    const c = payload.indexOf('\n', b + 1);
+    const headers = [];
+    if (c >= 0) for (const line of payload.slice(c + 1).split('\n')) { const i = line.indexOf(': '); if (i > 0) headers.push([line.slice(0, i), line.slice(i + 2)]); }
     p.src = new BodySource();
-    p.resolve({ status: Number(payload.slice(0, a)), ct: payload.slice(a + 1, b), url: payload.slice(b + 1) || p.url, src: p.src });
+    p.resolve({ status: Number(payload.slice(0, a)), ct: payload.slice(a + 1, b), url: payload.slice(b + 1, c < 0 ? undefined : c) || p.url, headers, src: p.src });
   };
   globalThis.__sarko_fetch_chunk = (id, buf) => {
     const p = pending.get(id);
@@ -256,7 +259,13 @@
     const q = reqSlots.get(r);
     if (q.signal && q.signal.aborted) return Promise.reject(q.signal.reason || new DOMException('The operation was aborted.', 'AbortError'));
     return startFetch(q.url, q.method, q.body, q.headers).then(
-      (res) => { const r = new Response(res.src, { status: res.status, statusText: /^data:/i.test(res.url) ? 'OK' : '', headers: res.ct ? { 'content-type': res.ct } : undefined, url: res.url, type: 'basic' }, INTERNAL); HI.guard(r.headers, 'immutable'); return r; }
+      (res) => {
+        const r = new Response(res.src, { status: res.status, statusText: /^data:/i.test(res.url) ? 'OK' : '', url: res.url, type: 'basic' }, INTERNAL);
+        const list = res.headers.length ? res.headers : res.ct ? [['content-type', res.ct]] : [];
+        for (const [n, v] of list) if (!/^set-cookie2?$/i.test(n)) HI.appendRaw(r.headers, n, v);
+        HI.guard(r.headers, 'immutable');
+        return r;
+      }
     );
   };
   globalThis.Headers = Headers;
@@ -351,8 +360,18 @@
     constructor() { this.readyState = 0; this.status = 0; this.responseText = ''; this.response = ''; this.responseType = ''; this._h = {}; this.onload = null; this.onerror = null; this.onreadystatechange = null; this._l = {}; }
     open(method, url) { this._m = method; this._u = url; this.readyState = 1; }
     setRequestHeader(k, v) { this._h[k] = v; }
-    getResponseHeader(k) { return String(k).toLowerCase() === 'content-type' ? this._ct || null : null; }
-    getAllResponseHeaders() { return this._ct ? 'content-type: ' + this._ct + '\r\n' : ''; }
+    // XHR: combined values, set-cookie hidden; getAllResponseHeaders sorts lowercase names.
+    getResponseHeader(k) {
+      if (!this._hl) return null;
+      const n = String(k).toLowerCase();
+      const vs = this._hl.filter((e) => e[0].toLowerCase() === n && !/^set-cookie2?$/.test(n)).map((e) => e[1]);
+      return vs.length ? vs.join(', ') : null;
+    }
+    getAllResponseHeaders() {
+      if (!this._hl) return '';
+      const names = [...new Set(this._hl.map((e) => e[0].toLowerCase()).filter((n) => !/^set-cookie2?$/.test(n)))].sort();
+      return names.map((n) => n + ': ' + this.getResponseHeader(n) + '\r\n').join('');
+    }
     addEventListener(t, fn) { (this._l[t] = this._l[t] || []).push(fn); }
     removeEventListener(t, fn) { const l = this._l[t]; if (l) { const i = l.indexOf(fn); if (i >= 0) l.splice(i, 1); } }
     _emit(t) {
@@ -363,7 +382,7 @@
     send(body) {
       const fail = () => { this.readyState = 4; this._emit('readystatechange'); this._emit('error'); this._emit('loadend'); };
       startFetch(this._u, this._m, body, this._h).then((r) => {
-        this.status = r.status; this._ct = r.ct; this.responseURL = r.url;
+        this.status = r.status; this._ct = r.ct; this.responseURL = r.url; this._hl = r.headers.length ? r.headers : r.ct ? [['content-type', r.ct]] : [];
         this.readyState = 2; this._emit('readystatechange');
         return r.src.all().then((u) => {
           const t = this.responseType;

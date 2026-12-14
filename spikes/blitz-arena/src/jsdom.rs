@@ -700,7 +700,7 @@ pub fn click(p: *mut Root, node: NodeId) -> bool {
 
 /// A fetch()/XHR response head arrived (status 200.., content type, final URL); the body
 /// follows as `fetch_chunk`s and `fetch_end`.
-pub fn fetch_head(p: *mut Root, id: u32, status: u16, content_type: &str, url: &str) {
+pub fn fetch_head(p: *mut Root, id: u32, status: u16, content_type: &str, url: &str, headers: &[(String, String)]) {
     let r = root(p);
     if crate::arena::outside(|| std::env::var_os("SARKO_LOG_FETCH").is_some()) {
         let line = format!("[fetch head] {status} {content_type} {url}");
@@ -709,7 +709,8 @@ pub fn fetch_head(p: *mut Root, id: u32, status: u16, content_type: &str, url: &
     if r.js.has_ctx() {
         js::call(r.js.ctx(), "__sarko_fetch_head", id as f64, Some(&format!("{status}
 {content_type}
-{url}")));
+{url}
+{}", crate::net::headers_to_lines(headers))));
         root(p).js.dirty = true;
     }
 }
