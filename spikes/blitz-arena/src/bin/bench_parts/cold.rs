@@ -10,11 +10,24 @@ use std::fmt::Write as _;
 /// its cached data section when no cached handle is open and no view maps it (FastFAT
 /// FatOpenExistingFcb; NTFS and exFAT behave alike, proven per run by `read_ms`), so every
 /// handle and view must be closed first (`Hibernated::close_file`, child processes exited).
-// ponytail: Windows only; Linux takes posix_fadvise(POSIX_FADV_DONTNEED) when bench builds there.
+#[cfg(windows)]
 pub fn evict(path: &Path) -> std::io::Result<()> {
     use std::os::windows::fs::OpenOptionsExt;
     use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_NO_BUFFERING;
     std::fs::OpenOptions::new().read(true).custom_flags(FILE_FLAG_NO_BUFFERING).open(path).map(drop)
+}
+
+/// Linux: drop the file's clean pages from the page cache (all handles and views closed first,
+/// as on Windows: mapped pages stay).
+#[cfg(unix)]
+pub fn evict(path: &Path) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    let f = std::fs::File::open(path)?;
+    // Safety: advice on our own descriptor.
+    match unsafe { libc::posix_fadvise(f.as_raw_fd(), 0, 0, libc::POSIX_FADV_DONTNEED) } {
+        0 => Ok(()),
+        e => Err(std::io::Error::from_raw_os_error(e)),
+    }
 }
 
 /// Time to read the whole file through the cache: a memory copy when cached (~1 ms per

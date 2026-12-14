@@ -29,6 +29,9 @@ use hib::{child_revive, suite_hibernation};
 mod dom;
 #[path = "bench_parts/reload.rs"]
 mod reload;
+#[path = "bench_parts/procstat.rs"]
+mod procstat;
+use procstat::{fs_name, self_cpu, self_mem, tree_stats};
 use load::suite_load;
 use memory::{child_mem, suite_memory};
 
@@ -42,11 +45,6 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
-use windows_sys::Win32::System::WindowsProgramming::QueryProcessCycleTime;
-use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
-use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
-use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 
 #[global_allocator]
 static GLOBAL: arena::Router = arena::Router;
@@ -254,100 +252,7 @@ fn read_pixels(path: &Path) -> Vec<u32> {
 }
 
 // --------------------------------------------------------------------- process metrics
-
-/// (private bytes, working set) of a process.
-fn proc_mem(h: HANDLE) -> (usize, usize) {
-    let mut c = PROCESS_MEMORY_COUNTERS_EX { cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32, ..Default::default() };
-    let ok = unsafe { K32GetProcessMemoryInfo(h, &mut c as *mut _ as *mut PROCESS_MEMORY_COUNTERS, c.cb) };
-    if ok == 0 { (0, 0) } else { (c.PrivateUsage, c.WorkingSetSize) }
-}
-
-fn cycles(h: HANDLE) -> u64 {
-    let mut c = 0u64;
-    unsafe { QueryProcessCycleTime(h, &mut c) };
-    c
-}
-
-/// CPU time of a process in ms. GetProcessTimes only moves in 15.6 ms ticks (useless for a
-/// mostly idle process over a few seconds), so this counts CPU cycles (QueryProcessCycleTime,
-/// constant-rate reference cycles) and converts with a rate measured once by busy-spinning.
-fn proc_cpu(h: HANDLE) -> f64 {
-    static PER_MS: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
-    let per_ms = *PER_MS.get_or_init(|| {
-        let me = unsafe { GetCurrentProcess() };
-        let (c0, t0) = (cycles(me), Instant::now());
-        while t0.elapsed() < Duration::from_millis(100) {
-            std::hint::spin_loop();
-        }
-        (cycles(me) - c0) as f64 / ms(t0)
-    });
-    cycles(h) as f64 / per_ms
-}
-
-fn self_mem() -> (usize, usize) {
-    proc_mem(unsafe { GetCurrentProcess() })
-}
-
-fn self_cpu() -> f64 {
-    proc_cpu(unsafe { GetCurrentProcess() })
-}
-
-/// `root` and all its descendants (by parent pid).
-fn process_tree(root: u32) -> Vec<u32> {
-    let mut all = Vec::new();
-    unsafe {
-        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        let mut e: PROCESSENTRY32W = std::mem::zeroed();
-        e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
-        if Process32FirstW(snap, &mut e) != 0 {
-            loop {
-                all.push((e.th32ProcessID, e.th32ParentProcessID));
-                if Process32NextW(snap, &mut e) == 0 {
-                    break;
-                }
-            }
-        }
-        CloseHandle(snap);
-    }
-    let mut tree = vec![root];
-    let mut i = 0;
-    while i < tree.len() {
-        let p = tree[i];
-        tree.extend(all.iter().filter(|(c, pp)| *pp == p && *c != p).map(|(c, _)| *c));
-        i += 1;
-    }
-    tree
-}
-
-/// Sum of (private, working set, cpu ms) over a process tree.
-fn tree_stats(root: u32) -> (usize, usize, f64, usize) {
-    let pids = process_tree(root);
-    let (mut p, mut w, mut c) = (0, 0, 0.0);
-    for &pid in &pids {
-        let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-        if h.is_null() {
-            continue;
-        }
-        let (pp, ww) = proc_mem(h);
-        p += pp;
-        w += ww;
-        c += proc_cpu(h);
-        unsafe { CloseHandle(h) };
-    }
-    (p, w, c, pids.len())
-}
-
-fn fs_name(path: &Path) -> String {
-    use windows_sys::Win32::Storage::FileSystem::GetVolumeInformationW;
-    let root: Vec<u16> = format!("{}\\", &path.display().to_string()[..2]).encode_utf16().chain([0]).collect();
-    let mut name = [0u16; 64];
-    let ok = unsafe { GetVolumeInformationW(root.as_ptr(), std::ptr::null_mut(), 0, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), name.as_mut_ptr(), 64) };
-    if ok == 0 {
-        return "?".into();
-    }
-    let n = name.iter().position(|&c| c == 0).unwrap_or(0);
-    String::from_utf16_lossy(&name[..n])
-}
+// self_mem, self_cpu, tree_stats, fs_name: bench_parts/procstat.rs (per OS).
 
 fn utc_stamp() -> String {
     let s = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
@@ -616,6 +521,12 @@ fn compare(old: &Path, new: &Path) {
 }
 
 fn main() {
+    // SpiderMonkey runs here: page thread on the pinned stack, never return from main
+    // (common::on_page_thread, js_sm/hooks).
+    std::process::exit(if common::on_page_thread(run) { 0 } else { 101 })
+}
+
+fn run() {
     let t_start = Instant::now();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(i) = args.iter().position(|a| a == "--child-revive") {

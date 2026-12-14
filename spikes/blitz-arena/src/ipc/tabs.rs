@@ -11,7 +11,7 @@
 //!   written while it is read.
 
 use super::broker::{Content, Spawn};
-use super::win::Sandbox;
+use super::os::Sandbox;
 use super::Msg;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
