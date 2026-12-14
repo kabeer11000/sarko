@@ -85,6 +85,17 @@ pub(super) struct Mapped {
     file_len: u64,
 }
 
+/// A snapshot just written by this process, kept for the next revive of the same path: the
+/// open file (no open: no antivirus scan of a just-written file, no exFAT close of a modified
+/// one, several ms each) and its table (no reads: reading a file the lazy writer is flushing
+/// stalled 40-650 ms on exFAT).
+pub(super) struct Kept {
+    path: PathBuf,
+    file: File,
+    writable: bool,
+    info: SnapInfo,
+}
+
 /// One planned hibernate: the new layout, and per stored chunk where it goes and what to write.
 struct Plan {
     layout: SnapLayout,
@@ -391,30 +402,31 @@ impl Arena {
                 if durable {
                     f.sync_data()?;
                 }
-                unsafe {
+                let end = unsafe {
                     copy_dirty(&f, base, &p, old.data_chunks, durable)?;
-                    write(&f, base, &p, old.file_len)?;
-                }
+                    write(&f, base, &p, old.file_len)?
+                };
                 if durable {
                     f.sync_data()?;
                 }
                 let writable = old.writable;
+                let info = SnapInfo { slot: self.slot(), len, layout: p.layout, data_chunks: p.data_chunks, file_len: end };
                 let mut this = self;
                 let kept = match &mut this.backing {
-                    Backing::View { file, .. } => file.take().map(|f| (path.to_path_buf(), f, writable)),
+                    Backing::View { file, .. } => file.take().map(|file| Kept { path: path.to_path_buf(), file, writable, info }),
                     _ => None,
                 };
                 return Ok(Hibernated { claim: this.release_later(), kept });
             }
         }
         let tmp = path.with_extension("tmp");
-        let f = open_rwx(&tmp, true)?;
-        let claim = self.write_full(&f, durable)?;
+        let file = open_rwx(&tmp, true)?;
+        let (claim, info) = self.write_full(&file, durable)?;
         if compacting {
             wait_released(claim.0, true); // a file with an open mapping cannot be replaced
         }
         std::fs::rename(&tmp, path)?;
-        Ok(Hibernated { claim, kept: Some((path.to_path_buf(), f, true)) })
+        Ok(Hibernated { claim, kept: Some(Kept { path: path.to_path_buf(), file, writable: true, info }) })
     }
 
     /// Stamp the header for a snapshot; returns it with the slot base and the stored length.
@@ -433,19 +445,20 @@ impl Arena {
     /// `hibernate` into an open, empty, writable file: a sandboxed content process gets the
     /// handle from its broker and needs no file system access of its own.
     pub fn hibernate_to(self, f: File, durable: bool) -> io::Result<Hibernated> {
-        Ok(Hibernated { claim: self.write_full(&f, durable)?, kept: None })
+        Ok(Hibernated { claim: self.write_full(&f, durable)?.0, kept: None })
     }
 
     /// Write the whole snapshot into an empty file and release the arena.
-    fn write_full(self, f: &File, durable: bool) -> io::Result<Claim> {
+    fn write_full(self, f: &File, durable: bool) -> io::Result<(Claim, SnapInfo)> {
         let (h, base, len) = self.prepare();
         // Safety: the slot is mapped and quiescent (module rules: between tasks).
         let p = unsafe { plan(h, base, len, None) };
-        unsafe { write(f, base, &p, 0)? };
+        let end = unsafe { write(f, base, &p, 0)? };
         if durable {
             f.sync_all()?;
         }
-        Ok(self.release_later())
+        let info = SnapInfo { slot: self.slot(), len, layout: p.layout, data_chunks: p.data_chunks, file_len: end };
+        Ok((self.release_later(), info))
     }
 }
 
@@ -557,10 +570,10 @@ impl Hibernated {
     /// the file; skipped chunks are fresh zero (or reserved) memory; page protections are
     /// restored. Hibernating back to `path` later writes only what changed.
     pub fn revive(mut self, path: &Path) -> io::Result<Arena> {
-        let (f, writable) = match self.kept.take() {
-            Some((p, f, w)) if p == path => (f, w),
-            _ => open_snapshot(path)?,
-        };
+        if let Some(k) = self.kept.take().filter(|k| k.path == path) {
+            return self.map(k.file, k.info, Some(k.path), k.writable);
+        }
+        let (f, writable) = open_snapshot(path)?;
         let (file, info) = read_info_from(f, &path.display().to_string())?;
         self.map(file, info, Some(path.to_path_buf()), writable)
     }

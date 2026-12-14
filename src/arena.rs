@@ -577,10 +577,8 @@ pub struct Arena {
 /// A slot whose contents are on disk.
 pub struct Hibernated {
     claim: Claim,
-    /// The snapshot, still open from the hibernate (path, file, opened writable): reviving
-    /// from it skips an open, and with it the antivirus scan of a just-written file and the
-    /// exFAT close of a modified one (several ms each).
-    kept: Option<(std::path::PathBuf, File, bool)>,
+    /// The snapshot as the hibernate left it, still open (see `snapshot::Kept`).
+    kept: Option<snapshot::Kept>,
 }
 
 /// Identifies the exact binary: snapshots contain raw code pointers, so they only make
