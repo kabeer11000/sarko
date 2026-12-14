@@ -31,6 +31,7 @@ pub mod arena;
 pub mod anim;
 pub mod chrome;
 pub mod common;
+pub mod dnd;
 pub mod embed;
 pub mod engine;
 pub mod forms;

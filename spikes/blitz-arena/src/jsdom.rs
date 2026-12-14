@@ -184,6 +184,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         crate::web::capture(ctx); // web stream (src/web): native handle for web.js
         crate::forms::capture(ctx); // forms stream (src/forms): native handle for forms.js
         crate::frames::capture(ctx); // iframes (src/frames): native handle for frames.js
+        js::eval(ctx, "globalThis.__sarko_dnd_native = globalThis.__n;", "sarko:dnd-boot"); // dnd: handle for webstd/dnd.js
         js::eval(ctx, boot_js!("../../../src/prelude.js"), "sarko:prelude");
         js::eval(ctx, boot_js!("webstd/events.js"), "sarko:events"); // webstd: event model, messaging
         js::eval(ctx, boot_js!("webstd/streams.js"), "sarko:streams"); // WHATWG Streams (tasks/conformance.md)
@@ -198,6 +199,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, &format!("globalThis.__sarko_ua = {};", crate::web::js_string(&crate::net::user_agent())), "sarko:ua");
         js::eval(ctx, boot_js!("conform.js"), "sarko:conform"); // last boot script (tasks/js-engine.md)
         crate::forms::install(ctx); // forms stream (src/forms): forms, files, history, location
+        js::eval(ctx, boot_js!("webstd/dnd.js"), "sarko:dnd"); // dnd stream (src/dnd): DataTransfer, drag and drop
         crate::frames::install(ctx); // iframes (src/frames): parent/top/frames, contentWindow, postMessage
         // Embedding hook (src/embed/hooks.rs): IPC bridge + preload, before page scripts. No-op outside sarko-host.
         crate::embed::hooks::context_created(p, ctx);
@@ -1682,6 +1684,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         // iframes: a frame's navigation/history/popup ops act on the frame (src/frames).
         400..=499 => crate::frames::forms_op(p, op, a).unwrap_or_else(|| crate::forms::native(p, op, a)),
         700..=799 => crate::frames::native(p, op, a),
+        800..=819 => crate::dnd::native(p, op, a),
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }
