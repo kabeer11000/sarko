@@ -119,6 +119,19 @@ browser.exe --selftest --wpt dom/
 ```
 
 ## Remaining / next
+- 2026-12-15 after the merge (c6106e5): parentElement no longer returns a fragment's backing
+  element; createProcessingInstruction, webkitMatchesSelector (HTML/SVG elements),
+  getElementsByTagNameNS, CharacterData substring/replace/insert/deleteData and a real
+  StaticRange landed in platform.js. WPT dom/ 6406/11526 (+1297 subtests over the baseline);
+  expect/dom.txt updated. Known fails newly reached: Range mutation methods are stubs
+  (MutationObserver-characterData times out on Range.deleteContents/extractContents),
+  document.doctype is null, no CDATASection. Flaky against the baseline:
+  event-listener-not-fully-active-navigated (passed on the second run), scrollend after
+  instant scroll (also fails on the pre-bindings2 exe).
+- Not started yet (next, in this order): attribute reflection from generated IDL (HTML
+  reflected attributes + ARIA, conformance.md cluster #2, about 15k html/dom subtests); the
+  native custom element / MutationObserver reaction hook point, then native setters,
+  createElement/appendChild, style and classList for 3x on every hot case.
 - Below 3x: childNodes (1.6x; a new Array per call, `[SameObject]` live NodeList next),
   textContent (1.5x; the Rust String copy, then UTF-8 -> JS), create+append (1.4x;
   createElement and appendChild are still JS: custom element `created()`, the

@@ -63,11 +63,29 @@ Merged ~02:00: chrome-ui (blur = layout rounded to CSS px then x1.25; now device
 vendor blitz-dom/blitz-paint; frameless window chrome/frame.rs, SARKO_FRAME=native to revert;
 settings sarko://settings in <data>/ui.txt; HUD Ctrl+Shift+F). jsrevive flaked once (react.dev
 live page), passed on rerun. Preview swapped to 6af39d3+chrome-ui at ~02:00 and relaunched.
+Merged ~03:00: wpt-infra (full import 6834 static URLs/37 dirs, supervisor + --wpt-jobs N,
+--wpt-shard, SARKO_WPT_OUT json, scripts/wpt/report.py update|compare|table, baselines in
+tests/wpt/expect/*.txt, wptserve over SSH tunnel SARKO_WPT_SERVER; manifest names .any.html),
+observers (perf.js/observers.js, ops 820-839; 8 dirs 88%), linux-port phase 2 (AVIF via dav1d,
+JXL via jxl-oxide, ipc/unix.rs, seccomp sandbox, headless sarko-host, GUI under Xvfb),
+bindings2 (native SM reflectors + JSJitInfo; querySelector ~90x, rect ~690x, tree walk 3x;
+dom/ +472 passes, 7 regressions sent back to bindings2). run.sh pipefail bug fixed (no-change
+runs silently skipped the build!). Worktree checkouts now write ~7800 WPT files: slow on HDD.
+How to measure WPT: --wpt <dir>/ --wpt-jobs 6 with SARKO_WPT_OUT=<json>, then
+python -I scripts/wpt/report.py compare <json>.
+Merged ~03:20: boot-fast (conform.js graph walk replaced by a native; self-hosted code and
+script stencils cached per process (js_sm/stencil.rs, EncodeStencil via its exported symbol);
+example.com new-document JS setup 63 -> 17.6 ms, arena -2..3 MB per JS page; SARKO_BOOT_CACHE=0
+for A/B; deferred: tab templates (~10 ms more), stencils on disk). Open: SARKO_SM_AUDIT flags
+0x110000 (regex Unicode table data) in ~1/4 jsrevive runs: audit false positive in
+js_sm/statics.rs, needs a fix (ignore non-pointer-looking values or that table).
 Running agents (worktree E:/Software/sarko-wt/<name>, branch <name>):
+- bindings2 (resumed): fix 7 dom regressions, CE/MO native hook, reflection (~15k), DOM core gaps.
+- editing: input.rs split, Selection/Range, contenteditable, execCommand (~45k cluster).
+- encoding: encoding_rs for all WHATWG encodings, document charset, form encoding (~7k).
+- shadow-dom: 13 crashes first, declarative shadow DOM + getHTML, custom elements (~12k).
+- wpt-infra: post-merge full static rerun + wptserve baseline, then report.
 - boot-fast: per-document JS setup 80-125 ms -> tab template snapshots / stencil cache / lazy boot modules.
-- linux-port phase 2: AVIF off Windows, sarko_content/sarko-host/bench on Linux, GUI under Xvfb.
-- bindings2 (Q6): native SpiderMonkey DOM wrappers (JSJitInfo), string fast paths, hot interfaces; flip default.
-- observers (Q4): IO/RO in rendering steps, PerformanceObserver, timing APIs.
 
 WebIDL: pilot merged (generator + Node/Element subset, flag SARKO_BINDINGS=gen). Full rollout = queue Q6 bindings-2 (native wrapper classes), launch after drop-quickjs lands (both touch js_sm/jsdom).
 - wpt-infra: import many WPT dirs, per-dir report/JSON, sharding, wptserve if time.
