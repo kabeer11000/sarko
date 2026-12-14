@@ -116,15 +116,16 @@ pub fn html(app: &App, _wc: f32) -> String {
     let h = sh.hib.get(&tab.id);
     diag += &row("Last hibernate", &h.map_or("-".into(), |h| format!("{:.1} ms, {}", h.sleep_ms, mb(h.bytes))));
     diag += &row("Last revive", &h.and_then(|h| h.wake_ms).map_or("-".into(), |ms| format!("{ms:.2} ms")));
+    let engine = crate::js::engine_name();
     let js = match tab.root() {
         Some(r) if r.js.has_ctx() => format!(
-            "QuickJS, heap {}, {} scripts, {} errors",
+            "{engine}, heap {}, {} scripts, {} errors",
             mb(crate::js::heap_size(r.js.ctx as *mut _)),
             r.js.scripts.len(),
             r.js.errors
         ),
-        Some(_) => "QuickJS (no context: page has no scripts)".into(),
-        None => "QuickJS".into(),
+        Some(_) => format!("{engine} (no context: page has no scripts)"),
+        None => engine.into(),
     };
     diag += &row("JS", &js);
     let t = &tab.load.t;
