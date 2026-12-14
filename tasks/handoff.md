@@ -1,5 +1,26 @@
 # Lead handoff (resume point)
 
+## 2026-12-14 ~10:30 (+05:00) -- lead, serial mode
+Landed on master today: chromeui (shortcuts, address-bar clipboard, find, zoom, scrollbar, tab
+menu, F12 console panel), webstd (WPT runner, 3546/4172), arena fix (free large blocks merge,
+top trim, small refill when full: YouTube search no longer kills the browser), classList on
+the class attribute (Polymer recursion), SARKO_JS_SAMPLE stack sampler, renderperf (vsync
+pacing, wheel fix, dirty regions, blur cache/downsample; panes header 38.8 -> 8.5 ms).
+Open, in order:
+1. Merge agent/layout (video in paint order, input placeholders, serialize).
+2. YouTube: Polymer "couldn't decode Array as JSON: [[...]]" (template-stamped elements upgraded
+   with binding attributes; suspect inert-fragment ownerDocument / importNode path) -- probe
+   with SARKO_PRELOAD_JS; add WPT template-element + custom-elements dirs.
+3. oee.procheck.io: React root stays empty after pushState to /user/login (todo.md item 5).
+4. z-index: concrete repros vs Edge (panes header); Blitz paint_tree already hoists per CSS 2.1
+   App. E, so fixes are targeted.
+5. Compositor: cache rasterised layers (fixed/sticky, scrolled, transform/opacity animations) as
+   GPU textures; GPU filters (glass still 30 ms of software blur per frame).
+6. encoding_rs for TextDecoder/Encoder; WebIDL binding codegen (tasks/web-standards.md).
+7. media --selftest: 3 MSE failures (pre-existing before today's merges).
+User-side: build speed is HDD-bound (target on E: exFAT); moving CARGO_TARGET_DIR to C: SSD
+needs ~20-40 GB free there (user decision).
+
 Last updated 2026-12-13 ~24:00 (+05:00). If the lead session ends, resume from here.
 
 ## How work is organised
