@@ -532,12 +532,13 @@
     const ins = NP.insertBefore, rm = NP.removeChild, setA = EP.setAttribute, rmA = EP.removeAttribute;
     const text = Object.getOwnPropertyDescriptor(NP, 'textContent').set;
     // A node of another document is adopted (copied in) first: the natives send it here.
-    hookPoint('Node.insertBefore', NP, 'insertBefore', false, function (c, ...r) { return B.raw(ins, this, adopt(c), ...r); });
+    // Fixed arities on the common path (no spread); the natives check the argument count.
+    hookPoint('Node.insertBefore', NP, 'insertBefore', false, function (c, r) { return arguments.length === 2 ? B.raw(ins, this, adopt(c), r) : B.raw(ins, this, adopt(c), ...Array.prototype.slice.call(arguments, 1)); });
     hookPoint('Node.appendChild', NP, 'appendChild', false, function (c) { return this.insertBefore(c, null); });
-    hookPoint('Node.removeChild', NP, 'removeChild', false, function () { return B.raw(rm, this, ...arguments); });
+    hookPoint('Node.removeChild', NP, 'removeChild', false, function (c) { return arguments.length === 1 ? B.raw(rm, this, c) : B.raw(rm, this, ...arguments); });
     hookPoint('Node.textContent', NP, 'textContent', true, function (v) { B.raw(text, this, v); });
-    hookPoint('Element.setAttribute', EP, 'setAttribute', false, function () { return B.raw(setA, this, ...arguments); });
-    hookPoint('Element.removeAttribute', EP, 'removeAttribute', false, function () { return B.raw(rmA, this, ...arguments); });
+    hookPoint('Element.setAttribute', EP, 'setAttribute', false, function (k, v) { return arguments.length === 2 ? B.raw(setA, this, k, v) : B.raw(setA, this, ...arguments); });
+    hookPoint('Element.removeAttribute', EP, 'removeAttribute', false, function (k) { return arguments.length === 1 ? B.raw(rmA, this, k) : B.raw(rmA, this, ...arguments); });
     hookPoint('Element.id', EP, 'id', true, function (v) { this.setAttribute('id', v); });
     hookPoint('Element.className', EP, 'className', true, function (v) { this.setAttribute('class', v); });
     hookPoint('Element.innerHTML', EP, 'innerHTML', true); // boot JS (prelude.js)
