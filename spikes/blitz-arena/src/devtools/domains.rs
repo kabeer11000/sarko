@@ -33,6 +33,13 @@ impl Devtools {
             }
             return;
         }
+        if method == "Input.synthesizeScrollGesture" {
+            // Answered by scroll_step when the gesture ends, as Chrome does.
+            if let Err(e) = self.start_gesture(app, tab, &p, Route { conn, session: session.clone(), id: id.clone() }) {
+                self.reply(conn, &session, &id, Err(e));
+            }
+            return;
+        }
         let res = self.handle(app, conn, &session, tab, &method, &p);
         self.reply(conn, &session, &id, res);
         if method == "Runtime.enable" {
@@ -48,6 +55,46 @@ impl Devtools {
                     self.emit_one(conn, &session, "Runtime.executionContextCreated", ev);
                 }
             }
+        }
+    }
+
+    /// Input.synthesizeScrollGesture: wheel `xDistance`/`yDistance` (positive scrolls up/left,
+    /// as in Chrome) at `speed` px/s (default 800) from (x, y), one step per frame.
+    fn start_gesture(&mut self, app: &mut App, tab: Option<u64>, p: &Value, route: Route) -> Result<(), String> {
+        let i = tab.and_then(|t| index(app, t)).ok_or("'Input.synthesizeScrollGesture' needs a page session")?;
+        self.live(app, i)?;
+        let (x, y) = (p["x"].as_f64().unwrap_or(0.0) as f32, p["y"].as_f64().unwrap_or(0.0) as f32 + CHROME_H as f32);
+        let left = (-p["xDistance"].as_f64().unwrap_or(0.0), -p["yDistance"].as_f64().unwrap_or(0.0));
+        let speed = p["speed"].as_f64().filter(|s| *s > 0.0).unwrap_or(800.0);
+        let g = super::cdp::Gesture { tab: app.tabs[i].id, x, y, left, speed, last: std::time::Instant::now(), route };
+        if let Some(old) = self.gesture.replace(g) {
+            self.reply(old.route.conn, &old.route.session, &old.route.id, Err("replaced by a newer scroll gesture".into()));
+        }
+        Ok(())
+    }
+
+    /// One frame of the scroll gesture: the distance elapsed time at its speed covers.
+    pub(super) fn scroll_step(&mut self, app: &mut App) {
+        let Some(g) = self.gesture.as_mut() else { return };
+        let Some(i) = index(app, g.tab) else {
+            let g = self.gesture.take().unwrap();
+            return self.reply(g.route.conn, &g.route.session, &g.route.id, Err("target closed".into()));
+        };
+        let max = g.speed * g.last.elapsed().as_secs_f64().min(0.1);
+        g.last = std::time::Instant::now();
+        let step = |left: f64| left.abs().min(max).copysign(left);
+        let (dx, dy) = (step(g.left.0), step(g.left.1));
+        g.left = (g.left.0 - dx, g.left.1 - dy);
+        let (x, y, done) = (g.x, g.y, g.left == (0.0, 0.0));
+        let prev = std::mem::replace(&mut app.active, i);
+        app.wheel(x, y, dx, dy);
+        app.tick_input();
+        if prev < app.tabs.len() {
+            app.active = prev;
+        }
+        if done {
+            let g = self.gesture.take().unwrap();
+            self.reply(g.route.conn, &g.route.session, &g.route.id, Ok(json!({})));
         }
     }
 
@@ -281,6 +328,21 @@ impl Devtools {
                 let i = target(p)?;
                 json!({ "ms": app.wake(i)? })
             }
+            "Sarko.getFrameLog" => {
+                // Quality gates (src/framelog.rs): presents, long tasks and process counters
+                // since `sinceUs` (wall-clock us), plus the session tab's load timeline.
+                use crate::framelog as fl;
+                let since = p["sinceUs"].as_u64().unwrap_or(0);
+                let (private, ws) = crate::render::process_memory();
+                let t = tab.and_then(|t| index(app, t)).map(|i| &app.tabs[i].load.t);
+                json!({
+                    "now": fl::now_us(), "presents": fl::presents(since),
+                    "longTasks": fl::long_tasks(since).iter().map(|&(end, ms)| json!([end, ms])).collect::<Vec<_>>(),
+                    "scriptsKilled": fl::scripts_killed(), "privateBytes": private, "workingSet": ws, "cpuMs": crate::common::process_cpu_ms(),
+                    "renderer": app.renderer.as_ref().map(|r| r.backend()), "scale": app.renderer.as_ref().map(|r| r.scale()),
+                    "firstPaintMs": t.and_then(|t| t.first_paint_ms), "commitMs": t.map(|t| t.commit_ms),
+                })
+            }
             "Sarko.getTargetState" => {
                 let i = target(p)?;
                 json!({ "state": match app.tabs[i].state { State::Live(_) => "live", State::Asleep(_) => "hibernated", State::Blank => "blank" } })
@@ -387,7 +449,8 @@ fn mouse(app: &mut App, i: usize, p: &Value) {
             app.pointer_down(x, y, b, m);
         }
         Some("mouseReleased") => app.pointer_up(x, y, b, m),
-        Some("mouseWheel") => app.wheel(x, y, -p["deltaX"].as_f64().unwrap_or(0.0), -p["deltaY"].as_f64().unwrap_or(0.0)),
+        // CDP deltas have the DOM sign (positive deltaY scrolls down), as app.wheel's.
+        Some("mouseWheel") => app.wheel(x, y, p["deltaX"].as_f64().unwrap_or(0.0), p["deltaY"].as_f64().unwrap_or(0.0)),
         _ => app.pointer_move(x, y, m),
     }
     app.tick_input();

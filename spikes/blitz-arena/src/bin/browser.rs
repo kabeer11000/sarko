@@ -575,6 +575,15 @@ fn run() {
     // reads them (GpuGuard, renderer, content processes); env vars set by hand still win.
     let settings = blitz_arena::chrome::settings::load(&dir);
     blitz_arena::chrome::settings::apply_env(&settings);
+    // --proxy-server=[scheme://]host:port, as Chromium: every request through that proxy (the
+    // quality gates' record/replay proxy, scripts/gate/replay.mjs).
+    if let Some(p) = std::env::args().find_map(|a| a.strip_prefix("--proxy-server=").map(String::from)) {
+        let p = if p.contains("://") { p } else { format!("http://{p}") };
+        if let Err(e) = net::set_proxy(Some(&p)) {
+            eprintln!("{e}");
+            std::process::exit(2);
+        }
+    }
     // Per-monitor DPI aware: the frame is rendered at device resolution instead of being
     // bitmap-stretched (blurry text) by Windows on 125%/150% displays. Sizes stay CSS pixels.
     os_win::dpi_aware();
@@ -582,8 +591,12 @@ fn run() {
     let mut window = Window::new("sarko", (1200.0 * scale) as usize, (820.0 * scale) as usize, WindowOptions { resize: true, ..Default::default() }).expect("window");
     let hwnd = window.get_window_handle() as usize;
     blitz_arena::chrome::frame::install(hwnd); // frameless: tabs in the title bar row
-    // Window chrome (src/chrome/win.rs): last placement, title bar matching the theme.
-    os_win::restore_placement(&dir, hwnd);
+    // Window chrome (src/chrome/win.rs): last placement, title bar matching the theme. Not with
+    // SARKO_WINDOW_POS (vendor/minifb: the gates' off-screen window), which Windows would move
+    // back onto a monitor.
+    if std::env::var_os("SARKO_WINDOW_POS").is_none() {
+        os_win::restore_placement(&dir, hwnd);
+    }
     let dark = os_win::dark_theme(&dir);
     os_win::title_bar(hwnd, dark);
     window.set_target_fps(60);
@@ -941,6 +954,7 @@ fn run() {
                 let (w, h) = device;
                 let r = app.renderer.as_mut().unwrap();
                 gpu_guard.frame_ok();
+                blitz_arena::framelog::turn(t_frame.elapsed());
                 let t_present = Instant::now();
                 let ok = match r.present() {
                     Some(px) => window.update_with_buffer(px, w, h).is_ok(),
@@ -997,6 +1011,7 @@ fn run() {
                     break;
                 }
             } else {
+                blitz_arena::framelog::turn(t_frame.elapsed());
                 idle_update(&mut window, t_frame, app.next_js_due());
             }
             continue;

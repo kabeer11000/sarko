@@ -257,6 +257,7 @@ impl GpuRender {
                 queue.submit([enc.finish()]);
                 queue.present(tex);
                 f.times.present = ms(t);
+                crate::framelog::present(); // quality gates: frames that reached the window
                 false
             }
             Target::Offscreen { readback: None, .. } => {

@@ -27,3 +27,6 @@ spikes/spidermonkey-arena/fromsource/target/
 
 # Conversation exports (may contain credentials)
 2026-*.txt
+
+# Quality-gate site archives (recorded responses, large; scripts/gate/replay.mjs)
+/site-archives/

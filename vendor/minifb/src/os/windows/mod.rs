@@ -607,6 +607,7 @@ impl Window {
             flags
         };
 
+        let mut place_quietly = false;
         let handle = unsafe {
             let class = winuser::WNDCLASSW {
                 style: winuser::CS_HREDRAW | winuser::CS_VREDRAW | winuser::CS_OWNDC,
@@ -646,13 +647,24 @@ impl Window {
             rect.right -= rect.left;
             rect.bottom -= rect.top;
 
+            // sarko patch: SARKO_WINDOW_POS=x,y places the window there (off-screen for the
+            // quality gates' real-window measurements, scripts/gate), out of the taskbar and
+            // never activated, so it does not take the user's focus.
+            let pos = std::env::var("SARKO_WINDOW_POS").ok().and_then(|v| {
+                let (x, y) = v.split_once(',')?;
+                Some((x.trim().parse::<i32>().ok()?, y.trim().parse::<i32>().ok()?))
+            });
+            if pos.is_some() {
+                place_quietly = true;
+            }
+            let (x, y) = pos.unwrap_or((winuser::CW_USEDEFAULT, winuser::CW_USEDEFAULT));
             winuser::CreateWindowExW(
-                0,
+                if pos.is_some() { winuser::WS_EX_TOOLWINDOW | winuser::WS_EX_NOACTIVATE } else { 0 },
                 class_name.as_ptr(),
                 window_name.as_ptr(),
                 flags,
-                winuser::CW_USEDEFAULT,
-                winuser::CW_USEDEFAULT,
+                x,
+                y,
                 rect.right,
                 rect.bottom,
                 std::ptr::null_mut(),
@@ -669,7 +681,8 @@ impl Window {
             );
             None
         } else {
-            unsafe { winuser::ShowWindow(handle, winuser::SW_NORMAL) };
+            let show = if place_quietly { winuser::SW_SHOWNOACTIVATE } else { winuser::SW_NORMAL };
+            unsafe { winuser::ShowWindow(handle, show) };
             Some((handle, hinstance))
         }
     }
