@@ -30,7 +30,9 @@
 /webstorage/inherited-origin.window.html?urlType=origin	TIMEOUT	2/6	passes
 	PASS	localStorage set by its parent can be read in a origin frame
 	PASS	localStorage set in a origin frame can be read by its parent
-/webstorage/inherited-origin.window.html?urlType=srcdoc	TIMEOUT	0/6	passes
+/webstorage/inherited-origin.window.html?urlType=srcdoc	TIMEOUT	2/6	passes
+	PASS	localStorage set by its parent can be read in a srcdoc frame
+	PASS	localStorage set in a srcdoc frame can be read by its parent
 /webstorage/localstorage-about-blank-3P-iframe-opens-3P-window.partitioned.html	TIMEOUT	0/1	passes
 /webstorage/localstorage-share-data-unrelated-origins.html	TIMEOUT	0/1	passes
 /webstorage/missing_arguments.window.html	OK	0/10	passes

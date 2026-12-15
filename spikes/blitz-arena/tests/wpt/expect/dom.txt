@@ -222,7 +222,8 @@
 /dom/events/label-default-action.html	OK	1/1
 /dom/events/legacy-pre-activation-behavior.window.html	OK	1/1
 /dom/events/mouse-event-retarget.html	OK	1/1
-/dom/events/no-focus-events-at-clicking-editable-content-in-link.html	TIMEOUT	0/2	passes
+/dom/events/no-focus-events-at-clicking-editable-content-in-link.html	TIMEOUT	1/2
+	TIMEOUT	Click editable link
 /dom/events/non-cancelable-when-passive/generic-events-stay-cancelable.html	OK	1/1
 /dom/events/non-cancelable-when-passive/non-passive-mousewheel-event-listener-on-body.html	OK	0/1	passes
 /dom/events/non-cancelable-when-passive/non-passive-mousewheel-event-listener-on-div.html	OK	0/1	passes
@@ -377,12 +378,24 @@
 /dom/events/window-composed-path.html	OK	1/1
 /dom/events/window-event-restored-after-throwing-onerror.html	OK	0/1	passes
 /dom/historical-mutation-events.html	OK	10/10
-/dom/historical.html	OK	65/80
+/dom/historical.html	OK	52/80
 	FAIL	Attr member must be removed: isId
 	FAIL	Attr member must be removed: schemaTypeInfo
-	FAIL	DocumentType member must be removed: entities
-	FAIL	DocumentType member must be removed: internalSubset
-	FAIL	DocumentType member must be removed: notations
+	FAIL	Historical DOM features must be removed: async
+	FAIL	Historical DOM features must be removed: commands
+	FAIL	Historical DOM features must be removed: createEntityReference
+	FAIL	Historical DOM features must be removed: cssElementMap
+	FAIL	Historical DOM features must be removed: defaultCharset
+	FAIL	Historical DOM features must be removed: domConfig
+	FAIL	Historical DOM features must be removed: height
+	FAIL	Historical DOM features must be removed: normalizeDocument
+	FAIL	Historical DOM features must be removed: origin
+	FAIL	Historical DOM features must be removed: renameNode
+	FAIL	Historical DOM features must be removed: strictErrorChecking
+	FAIL	Historical DOM features must be removed: width
+	FAIL	Historical DOM features must be removed: xmlEncoding
+	FAIL	Historical DOM features must be removed: xmlStandalone
+	FAIL	Historical DOM features must be removed: xmlVersion
 	FAIL	Node member must be removed: attributes
 	FAIL	Node member must be removed: getFeature
 	FAIL	Node member must be removed: getUserData
@@ -393,8 +406,222 @@
 	FAIL	Node member must be removed: prefix
 	FAIL	Node member must be removed: rootNode
 	FAIL	Node member must be removed: setUserData
-/dom/idlharness.window.html?exclude=Node	OK	0/1	passes
-/dom/idlharness.window.html?include=Node	OK	0/1	passes
+	FAIL	XMLDocument.load
+/dom/idlharness.window.html?exclude=Node	OK	196/632	passes
+	PASS	AbortController interface object length
+	PASS	AbortController interface object name
+	PASS	AbortController interface: existence and properties of interface prototype object
+	PASS	AbortController interface: existence and properties of interface prototype object's "constructor" property
+	PASS	AbortController interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	AbortSignal interface object length
+	PASS	AbortSignal interface object name
+	PASS	AbortSignal interface: existence and properties of interface prototype object
+	PASS	AbortSignal interface: existence and properties of interface prototype object's "constructor" property
+	PASS	AbortSignal interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	AbstractRange interface object length
+	PASS	AbstractRange interface object name
+	PASS	AbstractRange interface: existence and properties of interface prototype object
+	PASS	AbstractRange interface: existence and properties of interface prototype object's "constructor" property
+	PASS	AbstractRange interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	Attr interface object length
+	PASS	Attr interface object name
+	PASS	Attr interface: existence and properties of interface prototype object
+	PASS	Attr interface: existence and properties of interface prototype object's "constructor" property
+	PASS	Attr interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	CDATASection interface object length
+	PASS	CDATASection interface object name
+	PASS	CDATASection interface: existence and properties of interface prototype object
+	PASS	CDATASection interface: existence and properties of interface prototype object's "constructor" property
+	PASS	CDATASection interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	CharacterData includes ChildNode: member names are unique
+	PASS	CharacterData includes NonDocumentTypeChildNode: member names are unique
+	PASS	CharacterData interface object length
+	PASS	CharacterData interface object name
+	PASS	CharacterData interface: existence and properties of interface prototype object
+	PASS	CharacterData interface: existence and properties of interface prototype object's "constructor" property
+	PASS	Comment interface object name
+	PASS	Comment interface: existence and properties of interface prototype object
+	PASS	Comment interface: existence and properties of interface prototype object's "constructor" property
+	PASS	Comment interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	CustomEvent interface object name
+	PASS	CustomEvent interface: existence and properties of interface prototype object
+	PASS	CustomEvent interface: existence and properties of interface prototype object's "constructor" property
+	PASS	CustomEvent interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	Document includes DocumentOrShadowRoot: member names are unique
+	PASS	Document includes GlobalEventHandlers: member names are unique
+	PASS	Document includes NonElementParentNode: member names are unique
+	PASS	Document includes ParentNode: member names are unique
+	PASS	Document includes XPathEvaluatorBase: member names are unique
+	PASS	Document interface object length
+	PASS	Document interface object name
+	PASS	Document interface: existence and properties of interface prototype object's "constructor" property
+	PASS	DocumentFragment includes NonElementParentNode: member names are unique
+	PASS	DocumentFragment includes ParentNode: member names are unique
+	PASS	DocumentFragment interface object length
+	PASS	DocumentFragment interface object name
+	PASS	DocumentFragment interface: attribute childElementCount
+	PASS	DocumentFragment interface: attribute children
+	PASS	DocumentFragment interface: attribute firstElementChild
+	PASS	DocumentFragment interface: attribute lastElementChild
+	PASS	DocumentFragment interface: existence and properties of interface prototype object
+	PASS	DocumentFragment interface: existence and properties of interface prototype object's "constructor" property
+	PASS	DocumentFragment interface: operation querySelector(DOMString)
+	PASS	DocumentFragment interface: operation querySelectorAll(DOMString)
+	PASS	DocumentType includes ChildNode: member names are unique
+	PASS	DocumentType interface object length
+	PASS	DocumentType interface object name
+	PASS	DocumentType interface: existence and properties of interface prototype object
+	PASS	DocumentType interface: existence and properties of interface prototype object's "constructor" property
+	PASS	Element includes ChildNode: member names are unique
+	PASS	Element includes NonDocumentTypeChildNode: member names are unique
+	PASS	Element includes ParentNode: member names are unique
+	PASS	Element includes Slottable: member names are unique
+	PASS	Element interface object length
+	PASS	Element interface object name
+	PASS	Element interface: attribute childElementCount
+	PASS	Element interface: attribute children
+	PASS	Element interface: attribute className
+	PASS	Element interface: attribute firstElementChild
+	PASS	Element interface: attribute id
+	PASS	Element interface: attribute lastElementChild
+	PASS	Element interface: attribute localName
+	PASS	Element interface: attribute nextElementSibling
+	PASS	Element interface: attribute prefix
+	PASS	Element interface: attribute previousElementSibling
+	PASS	Element interface: attribute tagName
+	PASS	Element interface: existence and properties of interface prototype object
+	PASS	Element interface: existence and properties of interface prototype object's "constructor" property
+	PASS	Element interface: operation attachShadow(ShadowRootInit)
+	PASS	Element interface: operation getAttribute(DOMString)
+	PASS	Element interface: operation hasAttribute(DOMString)
+	PASS	Element interface: operation matches(DOMString)
+	PASS	Element interface: operation querySelector(DOMString)
+	PASS	Element interface: operation querySelectorAll(DOMString)
+	PASS	Event interface object name
+	PASS	Event interface: existence and properties of interface prototype object
+	PASS	Event interface: existence and properties of interface prototype object's "constructor" property
+	PASS	Event interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	EventListener interface: existence and properties of interface object
+	PASS	EventListener interface: existence and properties of interface prototype object
+	PASS	EventListener interface: existence and properties of interface prototype object's "constructor" property
+	PASS	EventListener interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	EventListener interface: operation handleEvent(Event)
+	PASS	EventTarget interface object length
+	PASS	EventTarget interface object name
+	PASS	EventTarget interface: existence and properties of interface prototype object
+	PASS	EventTarget interface: existence and properties of interface prototype object's "constructor" property
+	PASS	EventTarget interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	HTMLCollection interface object length
+	PASS	HTMLCollection interface object name
+	PASS	HTMLCollection interface: existence and properties of interface prototype object's "constructor" property
+	PASS	HTMLCollection interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	HTMLElement includes ElementContentEditable: member names are unique
+	PASS	HTMLElement includes GlobalEventHandlers: member names are unique
+	PASS	HTMLElement includes HTMLOrSVGOrMathMLElement: member names are unique
+	PASS	MutationObserver interface object length
+	PASS	MutationObserver interface object name
+	PASS	MutationObserver interface: existence and properties of interface prototype object
+	PASS	MutationObserver interface: existence and properties of interface prototype object's "constructor" property
+	PASS	MutationObserver interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	MutationRecord interface object length
+	PASS	MutationRecord interface object name
+	PASS	MutationRecord interface: existence and properties of interface prototype object's "constructor" property
+	PASS	MutationRecord interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	NodeFilter interface: constant FILTER_ACCEPT on interface prototype object
+	PASS	NodeFilter interface: constant FILTER_REJECT on interface prototype object
+	PASS	NodeFilter interface: constant FILTER_SKIP on interface prototype object
+	PASS	NodeFilter interface: constant SHOW_ALL on interface prototype object
+	PASS	NodeFilter interface: constant SHOW_ATTRIBUTE on interface prototype object
+	PASS	NodeFilter interface: constant SHOW_CDATA_SECTION on interface prototype object
+	PASS	NodeFilter interface: constant SHOW_COMMENT on interface prototype object
+	PASS	NodeFilter interface: constant SHOW_DOCUMENT on interface prototype object
+	PASS	NodeFilter interface: constant SHOW_DOCUMENT_FRAGMENT on interface prototype object
+	PASS	NodeFilter interface: constant SHOW_DOCUMENT_TYPE on interface prototype object
+	PASS	NodeFilter interface: constant SHOW_ELEMENT on interface prototype object
+	PASS	NodeFilter interface: constant SHOW_ENTITY on interface prototype object
+	PASS	NodeFilter interface: constant SHOW_ENTITY_REFERENCE on interface prototype object
+	PASS	NodeFilter interface: constant SHOW_NOTATION on interface prototype object
+	PASS	NodeFilter interface: constant SHOW_PROCESSING_INSTRUCTION on interface prototype object
+	PASS	NodeFilter interface: constant SHOW_TEXT on interface prototype object
+	PASS	NodeFilter interface: existence and properties of interface prototype object
+	PASS	NodeFilter interface: existence and properties of interface prototype object's "constructor" property
+	PASS	NodeFilter interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	NodeFilter interface: operation acceptNode(Node)
+	PASS	NodeList interface object length
+	PASS	NodeList interface object name
+	PASS	NodeList interface: existence and properties of interface prototype object's "constructor" property
+	PASS	NodeList interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	Partial interface Document: member names are unique
+	PASS	Partial interface Document: original interface defined
+	PASS	Partial interface Document[2]: member names are unique
+	PASS	Partial interface Document[3]: member names are unique
+	PASS	Partial interface Document[4]: member names are unique
+	PASS	Partial interface Element: member names are unique
+	PASS	Partial interface Element: original interface defined
+	PASS	Partial interface Element[2]: member names are unique
+	PASS	Partial interface Window: member names are unique
+	PASS	Partial interface Window: original interface defined
+	PASS	Partial interface Window[2]: member names are unique
+	PASS	Partial interface mixin DocumentOrShadowRoot: member names are unique
+	PASS	Partial interface mixin DocumentOrShadowRoot: original interface mixin defined
+	PASS	ProcessingInstruction interface object name
+	PASS	ProcessingInstruction interface: existence and properties of interface prototype object
+	PASS	ProcessingInstruction interface: existence and properties of interface prototype object's "constructor" property
+	PASS	ProcessingInstruction interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	Range interface object length
+	PASS	Range interface object name
+	PASS	Range interface: existence and properties of interface prototype object's "constructor" property
+	PASS	Range interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	ShadowRoot includes DocumentOrShadowRoot: member names are unique
+	PASS	ShadowRoot interface object length
+	PASS	ShadowRoot interface object name
+	PASS	ShadowRoot interface: existence and properties of interface prototype object
+	PASS	ShadowRoot interface: existence and properties of interface prototype object's "constructor" property
+	PASS	ShadowRoot interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	StaticRange interface object length
+	PASS	StaticRange interface object name
+	PASS	StaticRange interface: existence and properties of interface prototype object's "constructor" property
+	PASS	StaticRange interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	Text includes Slottable: member names are unique
+	PASS	Text interface object name
+	PASS	Text interface: existence and properties of interface prototype object
+	PASS	Text interface: existence and properties of interface prototype object's "constructor" property
+	PASS	Text interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	TreeWalker interface object name
+	PASS	TreeWalker interface: existence and properties of interface prototype object
+	PASS	TreeWalker interface: existence and properties of interface prototype object's "constructor" property
+	PASS	TreeWalker interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	Window includes AnimationFrameProvider: member names are unique
+	PASS	Window includes GlobalEventHandlers: member names are unique
+	PASS	Window includes WindowEventHandlers: member names are unique
+	PASS	Window includes WindowLocalStorage: member names are unique
+	PASS	Window includes WindowOrWorkerGlobalScope: member names are unique
+	PASS	Window includes WindowSessionStorage: member names are unique
+	PASS	XPathEvaluator includes XPathEvaluatorBase: member names are unique
+	PASS	XPathNSResolver interface: existence and properties of interface object
+	PASS	XPathNSResolver interface: existence and properties of interface prototype object
+	PASS	XPathNSResolver interface: existence and properties of interface prototype object's "constructor" property
+	PASS	XPathNSResolver interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	XPathNSResolver interface: operation lookupNamespaceURI(DOMString?)
+	PASS	idl_test validation
+/dom/idlharness.window.html?include=Node	OK	17/73	passes
+	PASS	Node interface object length
+	PASS	Node interface object name
+	PASS	Node interface: attribute childNodes
+	PASS	Node interface: attribute firstChild
+	PASS	Node interface: attribute lastChild
+	PASS	Node interface: attribute nextSibling
+	PASS	Node interface: attribute nodeName
+	PASS	Node interface: attribute nodeType
+	PASS	Node interface: attribute parentElement
+	PASS	Node interface: attribute parentNode
+	PASS	Node interface: attribute previousSibling
+	PASS	Node interface: existence and properties of interface prototype object
+	PASS	Node interface: existence and properties of interface prototype object's "constructor" property
+	PASS	Node interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	Node interface: operation contains(Node?)
+	PASS	Node interface: operation hasChildNodes()
+	PASS	idl_test validation
 /dom/interface-objects.html	ERROR	1/2
 	FAIL	Interface objects properties should not be Enumerable
 /dom/lists/DOMTokenList-Iterable.html	OK	6/6
@@ -449,9 +676,7 @@
 /dom/lists/DOMTokenList-value.html	OK	0/1	passes
 /dom/nodes/Attr-prefix.html	OK	0/6	passes
 /dom/nodes/CharacterData-appendChild.html	OK	0/9	passes
-/dom/nodes/CharacterData-appendData.html	OK	12/14
-	FAIL	Comment.appendData()
-	FAIL	Text.appendData()
+/dom/nodes/CharacterData-appendData.html	OK	14/14
 /dom/nodes/CharacterData-data.html	OK	14/16
 	FAIL	Comment.data = undefined
 	FAIL	Text.data = undefined
@@ -469,10 +694,11 @@
 /dom/nodes/Comment-constructor.html	TIMEOUT	14/16
 	TIMEOUT	new Comment() should get the correct ownerDocument across globals
 	FAIL	new Comment(): null
-/dom/nodes/DOMImplementation-createDocument-no-browsing-context.html	OK	3/5
-	FAIL	createHTMLDocument: proxied event handlers on body are null without a window
-	FAIL	new DOMImplementation() throws
-/dom/nodes/DOMImplementation-createDocument.html	OK	0/2	passes
+/dom/nodes/DOMImplementation-createDocument-no-browsing-context.html	OK	2/5	passes
+	PASS	createHTMLDocument: defaultView is null
+	PASS	createHTMLDocument: iframe should not load in a document without a browsing context
+/dom/nodes/DOMImplementation-createDocument.html	OK	1/2
+	FAIL	DOMImplementation.createDocument(namespace, qualifiedName, doctype)
 /dom/nodes/DOMImplementation-createDocumentType.html	OK	1/82	passes
 	PASS	DOMImplementation.createDocumentType(qualifiedName, publicId, systemId)
 /dom/nodes/DOMImplementation-createHTMLDocument-with-saved-implementation.html	OK	1/1
@@ -481,7 +707,8 @@
 /dom/nodes/DOMImplementation-hasFeature.html	OK	137/137
 /dom/nodes/Document-adoptNode-DocumentFragment-with-host.window.html	OK	1/7	passes
 	PASS	appendChild() template.content: moves children, fragment ownerDocument stays
-/dom/nodes/Document-adoptNode.html	OK	0/7	passes
+/dom/nodes/Document-adoptNode.html	OK	1/7	passes
+	PASS	Explicitly adopting a DocumentType should work.
 /dom/nodes/Document-base-url-not-live.window.html	OK	0/2	passes
 /dom/nodes/Document-characterSet-normalization-1.html	TIMEOUT	0/315	passes
 /dom/nodes/Document-characterSet-normalization-2.html	TIMEOUT	0/339	passes
@@ -503,9 +730,9 @@
 /dom/nodes/Document-contentType/contentType/contenttype_txt.html	OK	0/1	passes
 /dom/nodes/Document-contentType/contentType/contenttype_xml.html	OK	0/1	passes
 /dom/nodes/Document-contentType/contentType/createDocument.html	OK	0/1	passes
-/dom/nodes/Document-contentType/contentType/createHTMLDocument.html	OK	0/1	passes
+/dom/nodes/Document-contentType/contentType/createHTMLDocument.html	OK	1/1
 /dom/nodes/Document-contentType/contentType/xhr_responseType_document.html	OK	0/1	passes
-/dom/nodes/Document-createAttribute.html	OK	0/36	passes
+/dom/nodes/Document-createAttribute.html	ERROR	0/1
 /dom/nodes/Document-createCDATASection.html	TIMEOUT	0/1	passes
 /dom/nodes/Document-createComment.html	OK	4/6
 	FAIL	createComment(null)
@@ -672,7 +899,7 @@
 	FAIL	It must return null when there are no matches
 /dom/nodes/DocumentFragment-querySelectorAll-after-modification.html	OK	1/1
 /dom/nodes/DocumentType-literal.html	OK	0/1	passes
-/dom/nodes/DocumentType-remove.html	OK	0/4	passes
+/dom/nodes/DocumentType-remove.html	ERROR	0/1
 /dom/nodes/Element-childElement-null.html	OK	1/1
 /dom/nodes/Element-childElementCount-dynamic-add.html	OK	1/1
 /dom/nodes/Element-childElementCount-dynamic-remove.html	OK	1/1
@@ -829,7 +1056,7 @@
 	TIMEOUT	childList Range.extractContents: child and data removal mutation
 	TIMEOUT	childList Range.extractContents: child removal mutation
 	TIMEOUT	childList Range.insertNode: child insertion mutation
-	FAIL	childList Range.insertNode: children insertion mutation
+	TIMEOUT	childList Range.insertNode: children insertion mutation
 	TIMEOUT	childList Range.surroundContents: children removal and addition mutation
 /dom/nodes/MutationObserver-cross-realm-callback-report-exception.html	TIMEOUT	0/1
 /dom/nodes/MutationObserver-disconnect.html	OK	2/2
@@ -855,12 +1082,12 @@
 	PASS	disconnect() stops observing a subtree removed from a removed subtree
 	PASS	observe() on a node in a removed subtree keeps observing it after mutation observers are notified
 /dom/nodes/Node-appendChild-cereactions-vs-script.window.html	OK	0/1	passes
-/dom/nodes/Node-appendChild.html	OK	5/11	passes
-	PASS	Appending null to a comment
-	PASS	Appending null to a doctype
-	PASS	Appending null to a text node
-	PASS	Appending to a leaf node.
-	PASS	WebIDL tests
+/dom/nodes/Node-appendChild.html	OK	6/11
+	FAIL	Adopting a non-orphan
+	FAIL	Adopting an orphan
+	FAIL	Appending a document
+	FAIL	Appending to a comment
+	FAIL	Appending to a text node
 /dom/nodes/Node-baseURI.html	OK	0/9	passes
 /dom/nodes/Node-childNodes-cache-2.html	OK	1/1
 /dom/nodes/Node-childNodes-cache.html	OK	1/1
@@ -868,7 +1095,8 @@
 	PASS	Iterator behavior of Node.childNodes
 /dom/nodes/Node-cloneNode-XMLDocument.html	OK	0/1	passes
 /dom/nodes/Node-cloneNode-document-allow-declarative-shadow-roots.window.html	OK	0/1	passes
-/dom/nodes/Node-cloneNode-document-with-doctype.html	OK	0/3	passes
+/dom/nodes/Node-cloneNode-document-with-doctype.html	OK	1/3	passes
+	PASS	Created with the createHTMLDocument
 /dom/nodes/Node-cloneNode-parser-created-names.html	OK	2/2
 /dom/nodes/Node-cloneNode-svg.html	OK	2/4
 	FAIL	cloned <svg>'s xmlns:xlink attribute should have the right properties
@@ -885,7 +1113,8 @@
 /dom/nodes/Node-compareDocumentPosition.html	ERROR	0/1
 /dom/nodes/Node-constants.html	OK	0/8	passes
 /dom/nodes/Node-contains.html	ERROR	0/1
-/dom/nodes/Node-insertBefore.html	OK	1/40	passes
+/dom/nodes/Node-insertBefore.html	OK	2/40	passes
+	PASS	Calling insertBefore an a leaf node DocumentType must throw HIERARCHY_REQUEST_ERR.
 	PASS	Calling insertBefore with a non-Node first argument on a leaf node DocumentType must throw TypeError.
 /dom/nodes/Node-isConnected-shadow-dom.html	OK	2/2
 /dom/nodes/Node-isConnected.html	OK	1/2
@@ -894,31 +1123,33 @@
 	PASS	comments should be compared on data
 	PASS	document fragments should not be compared based on properties
 	PASS	text nodes should be compared on data
-/dom/nodes/Node-isSameNode.html	OK	6/9
+/dom/nodes/Node-isSameNode.html	OK	7/9
 	FAIL	attributes should be compared on reference
-	FAIL	doctypes should be compared on reference
 	FAIL	documents should be compared on reference
 /dom/nodes/Node-lookupNamespaceURI.html	OK	0/68	passes
 /dom/nodes/Node-mutation-adoptNode.html	OK	0/2	passes
-/dom/nodes/Node-nodeName.html	OK	5/6
-	FAIL	For DocumentType nodes, nodeName should return the name.
-/dom/nodes/Node-nodeValue.html	OK	6/7
-	FAIL	DocumentType.nodeValue
-/dom/nodes/Node-normalize-2.html	OK	0/2	passes
-/dom/nodes/Node-normalize.html	OK	1/8	passes
-	PASS	normalize() queues no mutation records for a single nonempty text node
-/dom/nodes/Node-parentElement.html	OK	11/12
-	FAIL	When the parent is a document, parentElement should be null (doctype)
-/dom/nodes/Node-parentNode.html	OK	4/5
-	FAIL	Doctype
+/dom/nodes/Node-nodeName.html	OK	6/6
+/dom/nodes/Node-nodeValue.html	OK	7/7
+/dom/nodes/Node-normalize-2.html	OK	2/2
+/dom/nodes/Node-normalize.html	OK	4/8
+	FAIL	Non-text nodes with empty textContent values.
+	FAIL	normalize() appends each nonempty text sibling's data immediately before removing it
+	FAIL	normalize() merges text inside an element before merging its following text siblings
+	FAIL	normalize() removes a trailing empty text node without changing the preceding text node
+/dom/nodes/Node-parentElement.html	OK	12/12
+/dom/nodes/Node-parentNode.html	OK	5/5
 /dom/nodes/Node-properties.html	ERROR	0/1
-/dom/nodes/Node-removeChild.html	OK	0/28	passes
-/dom/nodes/Node-replaceChild.html	OK	4/29	passes
+/dom/nodes/Node-removeChild.html	OK	1/28	passes
+	PASS	Passing a value that is not a Node reference to removeChild should throw TypeError.
+/dom/nodes/Node-replaceChild.html	OK	7/29	passes
 	PASS	Replacing a node with its next sibling should work (2 children)
 	PASS	Replacing a node with its next sibling should work (4 children)
 	PASS	Replacing an element with a DocumentFragment should allow a child of the DocumentFragment to be found by Id.
+	PASS	Replacing the document element with a DocumentFragment containing a single element and comments should work.
+	PASS	Replacing the document element with a DocumentFragment containing a single element should work.
+	PASS	Replacing the document element with a single element should work.
 	PASS	replaceChild should work in the presence of mutation events.
-/dom/nodes/Node-textContent.html	TIMEOUT	0/1
+/dom/nodes/Node-textContent.html	ERROR	0/1
 /dom/nodes/NodeList-Iterable.html	OK	7/8
 	FAIL	live NodeLists are for-of iterable and update appropriately
 /dom/nodes/NodeList-live-mutations.window.html	OK	0/4	passes
@@ -1047,13 +1278,9 @@
 /dom/nodes/ParentNode-querySelectors-exclusive.html	OK	1/1
 /dom/nodes/ParentNode-querySelectors-namespaces.html	OK	1/1
 /dom/nodes/ParentNode-querySelectors-space-and-dash-attribute-value.html	OK	2/2
-/dom/nodes/ParentNode-replaceChildren.html	TIMEOUT	16/31
-	FAIL	Document.replaceChildren() with a DocumentFragment containing a single element, replacing an existing doctype and element.
-	FAIL	Document.replaceChildren() with a doctype, replacing an existing doctype and element.
-	FAIL	Document.replaceChildren() with an element, replacing an existing doctype and element.
+/dom/nodes/ParentNode-replaceChildren.html	TIMEOUT	20/31
 	FAIL	Document.replaceChildren() with text throws a HierarchyRequestError.
 	FAIL	Document.replaceChildren() with two elements throws a HierarchyRequestError.
-	FAIL	Document.replaceChildren() without any argument, removing an existing doctype and element.
 	FAIL	DocumentFragment.replaceChildren() should move nodes in the right order
 	FAIL	Element.replaceChildren() should move nodes in the right order
 	FAIL	If node is a DocumentFragment with multiple elements and parent is a document, then throw a HierarchyRequestError DOMException.
@@ -1069,11 +1296,11 @@
 	PASS	HTMLTableSectionElement.rows is [SameObject]
 /dom/nodes/Text-constructor.html	TIMEOUT	15/16
 	TIMEOUT	new Text() should get the correct ownerDocument across globals
-/dom/nodes/Text-splitText.html	OK	0/6	passes
-/dom/nodes/Text-wholeText.html	OK	0/1	passes
+/dom/nodes/Text-splitText.html	OK	6/6
+/dom/nodes/Text-wholeText.html	OK	1/1
 /dom/nodes/adoption.window.html	OK	1/6	passes
 	PASS	appendChild() and DocumentFragment with host
-/dom/nodes/append-on-Document.html	OK	0/5	passes
+/dom/nodes/append-on-Document.html	TIMEOUT	0/1
 /dom/nodes/attach-shadow-realm-after-adoption.html	OK	0/5	passes
 /dom/nodes/attr-identity-preserved-across-gc.html	OK	0/3	passes
 /dom/nodes/attr-realm-preserved-across-adoption.html	OK	0/1	passes
@@ -1261,9 +1488,10 @@
 /dom/nodes/insertion-removing-steps/later-script-removed-by-earlier-script.html	OK	2/2
 /dom/nodes/insertion-removing-steps/script-does-not-run-on-child-removal.window.html	OK	1/1
 /dom/nodes/live-collections-batched-mutations.window.html	OK	0/2	passes
-/dom/nodes/moveBefore/Node-moveBefore.html	OK	2/32	passes
+/dom/nodes/moveBefore/Node-moveBefore.html	OK	3/32	passes
 	PASS	Calling moveBefore with a non-Node first argument must throw TypeError.
 	PASS	Calling moveBefore with second argument missing, or other than Node, null, or undefined, must throw TypeError.
+	PASS	moveBefore() method does not exist on non-ParentNode Nodes
 /dom/nodes/moveBefore/active-style-update.html	OK	0/1	passes
 /dom/nodes/moveBefore/child-style-preserve.html	OK	0/1	passes
 /dom/nodes/moveBefore/continue-css-animation-left.html	TIMEOUT	0/1	passes
@@ -1357,7 +1585,7 @@
 /dom/nodes/node-realm-preserved-across-adoption.html	OK	0/5	passes
 /dom/nodes/node-realm-preserved-across-frameless-adoption.html	OK	0/4	passes
 /dom/nodes/post-connection-steps-shadow-tree.html	OK	0/1	passes
-/dom/nodes/prepend-on-Document.html	OK	0/5	passes
+/dom/nodes/prepend-on-Document.html	TIMEOUT	0/1
 /dom/nodes/processing-instruction-attributes-clone-and-range.html	OK	0/136	passes
 /dom/nodes/processing-instruction-attributes-greater-than.html	OK	0/21	passes
 /dom/nodes/processing-instruction-attributes.html	OK	1/755	passes
@@ -1366,7 +1594,7 @@
 /dom/nodes/query-target-in-load-event.html	OK	0/1	passes
 /dom/nodes/querySelector-empty-id.html	OK	1/1
 /dom/nodes/querySelector-id-nth-child.html	OK	2/2
-/dom/nodes/querySelector-mixed-case.html	OK	0/1	passes
+/dom/nodes/querySelector-mixed-case.html	OK	1/1
 /dom/nodes/remove-and-adopt-thcrash.html	OK	0/1	passes
 /dom/nodes/remove-next-sibling-during-replace-with.html	OK	0/1	passes
 /dom/nodes/remove-unscopable.html	OK	0/6	passes
@@ -1374,7 +1602,9 @@
 /dom/nodes/svg-template-querySelector.html	OK	3/3
 /dom/observable/tentative/crashtests/observable-gc.any.html	OK	0/8	passes
 /dom/observable/tentative/crashtests/observable-takeUntil-toArray.any.html	OK	0/1	passes
-/dom/observable/tentative/idlharness.html	OK	0/1	passes
+/dom/observable/tentative/idlharness.html	OK	2/36	passes
+	PASS	idl_test setup
+	PASS	idl_test validation
 /dom/observable/tentative/observable-catch.any.html	OK	0/9	passes
 /dom/observable/tentative/observable-constructor.any.html	OK	0/44	passes
 /dom/observable/tentative/observable-constructor.window.html	TIMEOUT	0/4	passes
@@ -1403,82 +1633,44 @@
 /dom/observable/tentative/observable-takeUntil.any.html	OK	0/12	passes
 /dom/observable/tentative/observable-takeUntil.window.html	TIMEOUT	0/2	passes
 /dom/observable/tentative/observable-toArray.any.html	OK	0/6	passes
-/dom/ranges/Range-adopt-test.html	OK	0/4	passes
+/dom/ranges/Range-adopt-test.html	OK	1/4	passes
+	PASS	Range in document: Removing the only element in the range must collapse the range
 /dom/ranges/Range-attribute-nodes.html	OK	0/26	passes
 /dom/ranges/Range-attributes.html	OK	1/1
-/dom/ranges/Range-cloneContents-around-shadow.html	OK	8/25	passes
-	PASS	Range.cloneContents() when "<div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned[Text</span></div><p>abc]def</p>"
-	PASS	Range.cloneContents() when "<div><shadow-root><span>InnerText</span></shadow-root>{<span>UnassignedText</span></div><p>abc]def</p>"
-	PASS	Range.cloneContents() when "<p>abc[def</p><div><shadow-root></slot><span>InnerText</span></shadow-root><slot><span>Assigned]Text</span></div>"
-	PASS	Range.cloneContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>"
-	PASS	Range.cloneContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned]Text</span></div>"
-	PASS	Range.cloneContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>Assigned]Text</span><span>UnassignedText</span></div>"
-	PASS	Range.cloneContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>UnassignedText</span><span>Assigned]Text</span></div>"
-	PASS	Range.cloneContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot></slot></shadow-root><span>Assigned]Text</span></div>"
-/dom/ranges/Range-cloneContents-around-shadow.tentative.html	OK	1/5	passes
+/dom/ranges/Range-cloneContents-around-shadow.html	OK	25/25
+/dom/ranges/Range-cloneContents-around-shadow.tentative.html	OK	2/5	passes
 	PASS	Range.cloneContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>" (the shadow is clonable)
-/dom/ranges/Range-cloneContents-in-ShadowRoot.html	OK	1/4	passes
-	PASS	Range.cloneContents() when "<div><shadow-root>{}</shadow-root></div>"
+	PASS	Range.cloneContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>" (the shadow is clonable): range.cloneContents() should clone a part of the text and the unassigned <span>
+/dom/ranges/Range-cloneContents-in-ShadowRoot.html	OK	4/4
 /dom/ranges/Range-cloneContents.html	ERROR	0/1
 /dom/ranges/Range-cloneRange.html	ERROR	0/1
 /dom/ranges/Range-collapse.html	ERROR	0/1
-/dom/ranges/Range-commonAncestorContainer-2.html	OK	2/6	passes
-	PASS	Detached Range
-	PASS	Normal Ranges
+/dom/ranges/Range-commonAncestorContainer-2.html	OK	6/6
 /dom/ranges/Range-commonAncestorContainer.html	ERROR	0/1
 /dom/ranges/Range-compareBoundaryPoints.html	ERROR	0/1
-/dom/ranges/Range-comparePoint-2.html	OK	1/3	passes
-	PASS	Range.comparePoint 1
+/dom/ranges/Range-comparePoint-2.html	OK	3/3
 /dom/ranges/Range-comparePoint.html	ERROR	0/1
 /dom/ranges/Range-constructor.html	OK	1/1
-/dom/ranges/Range-deleteContents-around-shadow.html	OK	18/27
-	FAIL	Range.deleteContents() when "<div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned[Text</span></div><p>abc]def</p>": range.deleteContents() should delete a part of the unassigned text and a part of the text
-	FAIL	Range.deleteContents() when "<div><shadow-root><span>InnerText</span></shadow-root><span>{UnassignedText}</span></div>": range.deleteContents() should delete the unassigned text
-	FAIL	Range.deleteContents() when "<div><shadow-root><span>InnerText</span></shadow-root>{<span>UnassignedText</span></div><p>abc]def</p>": range.deleteContents() should delete the unassigned text and a part of the text
-	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root></slot><span>InnerText</span></shadow-root><slot><span>Assigned]Text</span></div>": range.deleteContents() should delete a part of the text and a part of the assigned text
-	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>": range.deleteContents() should delete a part of the text and the unassigned <span>
-	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned]Text</span></div>": range.deleteContents() should delete a part of the text and a part of the unassigned text
-	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>Assigned]Text</span><span>UnassignedText</span></div>": range.deleteContents() should delete a part of the text and a part of the assigned text
-	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>UnassignedText</span><span>Assigned]Text</span></div>": range.deleteContents() should delete a part of the text, the unassigned <span> and a part of the assigned text
-	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot></slot></shadow-root><span>Assigned]Text</span></div>": range.deleteContents() should delete a part of the text and a part of the assigned text
+/dom/ranges/Range-deleteContents-around-shadow.html	OK	27/27
 /dom/ranges/Range-deleteContents-around-shadow.tentative.html	OK	0/2	passes
-/dom/ranges/Range-deleteContents-in-ShadowRoot.html	OK	1/4	passes
-	PASS	Range.deleteContents() when "<div><shadow-root>{}</shadow-root></div>"
+/dom/ranges/Range-deleteContents-in-ShadowRoot.html	OK	4/4
 /dom/ranges/Range-deleteContents.html	ERROR	0/1
 /dom/ranges/Range-detach.html	OK	1/1
 /dom/ranges/Range-expand-shadow.tentative.html	OK	0/13	passes
-/dom/ranges/Range-extractContents-around-shadow.html	OK	18/44	passes
-	PASS	Range.extractContents() when "<div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned[Text</span></div><p>abc]def</p>"
-	PASS	Range.extractContents() when "<div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned[Text</span></div><p>abc]def</p>": range.extractContents() shouldn't delete the content in the shadow
-	PASS	Range.extractContents() when "<div><shadow-root><span>InnerText</span></shadow-root><span>{UnassignedText}</span></div>"
-	PASS	Range.extractContents() when "<div><shadow-root><span>InnerText</span></shadow-root><span>{UnassignedText}</span></div>": range.extractContents() shouldn't delete the content in the shadow
-	PASS	Range.extractContents() when "<div><shadow-root><span>InnerText</span></shadow-root>{<span>UnassignedText</span></div><p>abc]def</p>"
-	PASS	Range.extractContents() when "<div><shadow-root><span>InnerText</span></shadow-root>{<span>UnassignedText</span></div><p>abc]def</p>": range.extractContents() shouldn't delete the content in the shadow
-	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root></slot><span>InnerText</span></shadow-root><slot><span>Assigned]Text</span></div>"
-	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root></slot><span>InnerText</span></shadow-root><slot><span>Assigned]Text</span></div>": range.extractContents() shouldn't delete the content in the shadow
-	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>"
-	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>": range.extractContents() shouldn't delete the content in the shadow
-	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned]Text</span></div>"
-	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned]Text</span></div>": range.extractContents() shouldn't delete the content in the shadow
-	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>Assigned]Text</span><span>UnassignedText</span></div>"
-	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>Assigned]Text</span><span>UnassignedText</span></div>": range.extractContents() shouldn't delete the content in the shadow
-	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>UnassignedText</span><span>Assigned]Text</span></div>"
-	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>UnassignedText</span><span>Assigned]Text</span></div>": range.extractContents() shouldn't delete the content in the shadow
-	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot></slot></shadow-root><span>Assigned]Text</span></div>"
-	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot></slot></shadow-root><span>Assigned]Text</span></div>": range.extractContents() shouldn't delete the content in the shadow
-/dom/ranges/Range-extractContents-around-shadow.tentative.html	OK	2/7	passes
-	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>" (the shadow is clonable)
-	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>" (the shadow is clonable): range.extractContents() shouldn't delete the content in the shadow
+/dom/ranges/Range-extractContents-around-shadow.html	OK	44/44
+/dom/ranges/Range-extractContents-around-shadow.tentative.html	OK	4/7
+	FAIL	Range.extractContents() when "<div><shadow-root><span>Inner[Text</span></shadow-root><span>UnassignedText</span></div><p>abc]def</p>"
+	FAIL	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>" (the shadow is clonable): range.extractContents() should clone the host with the shadow
+	FAIL	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>Inner]Text</span></shadow-root><span>UnassignedText</span></div>"
 /dom/ranges/Range-extractContents-dynamic-end.html	OK	1/1
-/dom/ranges/Range-extractContents-in-ShadowRoot.html	OK	1/4	passes
-	PASS	Range.extractContents() when "<div><shadow-root>{}</shadow-root></div>"
+/dom/ranges/Range-extractContents-in-ShadowRoot.html	OK	4/4
 /dom/ranges/Range-extractContents.html	ERROR	0/1
 /dom/ranges/Range-in-shadow-after-the-shadow-removed.html?mode=closed	OK	2/2
 /dom/ranges/Range-in-shadow-after-the-shadow-removed.html?mode=open	OK	2/2
 /dom/ranges/Range-insertNode.html	ERROR	0/1
-/dom/ranges/Range-intersectsNode-2.html	OK	0/1	passes
+/dom/ranges/Range-intersectsNode-2.html	OK	1/1
 /dom/ranges/Range-intersectsNode-binding.html	OK	1/1
-/dom/ranges/Range-intersectsNode-shadow.html	OK	0/1	passes
+/dom/ranges/Range-intersectsNode-shadow.html	OK	1/1
 /dom/ranges/Range-intersectsNode.html	ERROR	0/1
 /dom/ranges/Range-isPointInRange.html	ERROR	0/1
 /dom/ranges/Range-mutations-appendChild.html	ERROR	0/1
@@ -1487,18 +1679,19 @@
 /dom/ranges/Range-mutations-deleteData.html	ERROR	0/1
 /dom/ranges/Range-mutations-insertBefore.html	ERROR	0/1
 /dom/ranges/Range-mutations-insertData.html	ERROR	0/1
-/dom/ranges/Range-mutations-normalize.html	OK	0/6	passes
+/dom/ranges/Range-mutations-normalize.html	OK	5/6
+	FAIL	normalize() collapses a range at a trailing empty text node to a position in the parent
 /dom/ranges/Range-mutations-removeChild.html	ERROR	0/1
 /dom/ranges/Range-mutations-replaceChild.html	ERROR	0/1
 /dom/ranges/Range-mutations-replaceData.html	ERROR	0/1
 /dom/ranges/Range-mutations-splitText.html	ERROR	0/1
 /dom/ranges/Range-selectNode.html	ERROR	0/1
 /dom/ranges/Range-set.html	ERROR	0/1
-/dom/ranges/Range-stringifier.html	OK	1/5	passes
-	PASS	Range stringifier
+/dom/ranges/Range-stringifier.html	OK	5/5
 /dom/ranges/Range-surroundContents.html	ERROR	0/1
-/dom/ranges/StaticRange-constructor.html	OK	15/17
+/dom/ranges/StaticRange-constructor.html	OK	14/17
 	FAIL	Construct static range with CDATASection container
+	FAIL	Construct static range with endpoints in disconnected documents
 	FAIL	Throw on DocumentType or Attr container
 /dom/ranges/tentative/OpaqueRange-auto-disconnect.html	OK	0/17	passes
 /dom/ranges/tentative/OpaqueRange-basic.html	OK	0/3	passes

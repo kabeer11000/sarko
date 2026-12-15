@@ -1,13 +1,162 @@
 # WPT baseline for pointerevents/ (scripts/wpt/report.py update; format in its docstring).
-/pointerevents/compat/pointerevent_touch-action-verification.html	TIMEOUT	0/1
+/pointerevents/bugs/drag_on_added_range_input.html	OK	0/1	passes
+/pointerevents/bugs/events_after_lostpointercapture_remove_setcapture_node.html	OK	0/1	passes
+/pointerevents/capturing_boundary_event_handler_at_ua_shadowdom.html?mouse	OK	3/3
+/pointerevents/capturing_boundary_event_handler_at_ua_shadowdom.html?pen	OK	3/3
+/pointerevents/capturing_boundary_event_handler_at_ua_shadowdom.html?touch	OK	3/3
+/pointerevents/compat/pointerevent_compat-mouse-events-when-removing-nodes.html	OK	1/4	passes
+	PASS	Compat mouse events with no node removal
+/pointerevents/compat/pointerevent_mouse-on-object.html	OK	0/2	passes
+/pointerevents/compat/pointerevent_mouse-pointer-on-scrollbar.html	OK	1/1
+/pointerevents/compat/pointerevent_mouse-pointer-preventdefault-passive.html	OK	1/1
+/pointerevents/compat/pointerevent_mouse-pointer-preventdefault.html	OK	4/7
+	FAIL	Effect of canceling pointerdown on compat mouse events
+	FAIL	Effect of canceling pointermove on compat mouse events
+	FAIL	Effect of canceling pointerup on compat mouse events
+/pointerevents/compat/pointerevent_mouse-pointer-updown-events.html	OK	1/1
+/pointerevents/compat/pointerevent_mouse_target_after_pointer_target_host_of_shadow_removed.html	OK	0/3	passes
+/pointerevents/compat/pointerevent_mouse_target_after_pointer_target_root_element_in_shadow_removed.html	OK	0/3	passes
+/pointerevents/compat/pointerevent_mouse_target_after_pointer_target_slot_removed.html	OK	0/3	passes
+/pointerevents/compat/pointerevent_mouseevent_key_pressed.html	OK	3/5
+	FAIL	Pointer events correctly show Alt,Control,Meta,Shift pressed
+	FAIL	Pointer events correctly show Meta pressed
+/pointerevents/compat/pointerevent_preventdefault_pointerdown_dblclick.html?mouse	OK	1/1
+/pointerevents/compat/pointerevent_preventdefault_pointerdown_dblclick.html?touch	OK	1/1
+/pointerevents/compat/pointerevent_touch-action-verification.html	OK	2/4
+	FAIL	explicit-pinch-zoom-pan-x-pan-up
+	FAIL	explicit-pinch-zoom-pan-x-pan-y
+/pointerevents/compat/pointerevent_touch-action_two-finger_interaction.html	OK	0/2	passes
+/pointerevents/compat/pointerevent_touch_target_after_pointerdown_target_removed.tentative.html	OK	6/18	passes
+	PASS	After a pointerdown listener moves the target to different position
+	PASS	After a pointerdown listener removes but appends the target to same position again
+	PASS	After a pointerdown listener removes its target
+	PASS	After a touchstart listener moves the target to different position
+	PASS	After a touchstart listener removes but appends the target to same position again
+	PASS	After a touchstart listener removes its target
 /pointerevents/inheritance.html	OK	2/2
+/pointerevents/mouse-pointer-boundary-events-for-shadowdom.html	OK	0/1	passes
 /pointerevents/parsing/touch-action-computed.html	OK	6/6
-/pointerevents/parsing/touch-action-invalid.html	OK	0/3	passes
-/pointerevents/parsing/touch-action-valid.html	OK	5/6
-	FAIL	e.style['touch-action'] = "pan-y pan-x" should set the property value
+/pointerevents/parsing/touch-action-invalid.html	OK	3/3
+/pointerevents/parsing/touch-action-valid.html	OK	6/6
+/pointerevents/persistentDeviceId/get-persistendeviceid-from-pointer-event.tentative.html	OK	1/1
+/pointerevents/persistentDeviceId/get-persistendeviceid-from-pointer-mouse-event.tentative.html	OK	1/1
 /pointerevents/persistentDeviceId/pointer-event-has-persistentdeviceid-from-pointer-event-init.tentative.html	OK	0/2	passes
+/pointerevents/pointer-events-none-skip-scroll-in-iframe.html	TIMEOUT	0/1	passes
+/pointerevents/pointer-events-none-skip-scroll-scrollbar.html	TIMEOUT	0/1	passes
+/pointerevents/pointer-events-none-skip-scroll-will-change-in-iframe.html	TIMEOUT	0/1	passes
+/pointerevents/pointer-events-none-skip-scroll-will-change-scrollbar.html	TIMEOUT	0/1	passes
+/pointerevents/pointer-events-none-skip-scroll-will-change.html	TIMEOUT	0/1	passes
+/pointerevents/pointer-events-none-skip-scroll.html	TIMEOUT	0/1	passes
+/pointerevents/pointer_boundary_events_after_removing_last_over_element_through_innerhtml.html	OK	0/2	passes
+/pointerevents/pointerevent-boundary-event-target-when-hover-generates-content-under-pointer.html	OK	1/1
+/pointerevents/pointerevent-drag-interaction.html	OK	4/4
+/pointerevents/pointerevent_after_target_appended.html?mouse	OK	0/8	passes
+/pointerevents/pointerevent_after_target_appended.html?pen	OK	0/8	passes
+/pointerevents/pointerevent_after_target_appended.html?touch	OK	0/8	passes
+/pointerevents/pointerevent_after_target_appended_interleaved.tentative.html?mouse	OK	0/4	passes
+/pointerevents/pointerevent_after_target_appended_interleaved.tentative.html?pen	OK	0/4	passes
+/pointerevents/pointerevent_after_target_appended_interleaved.tentative.html?touch	OK	0/4	passes
+/pointerevents/pointerevent_after_target_removed.html?mouse	OK	0/4	passes
+/pointerevents/pointerevent_after_target_removed.html?pen	OK	0/4	passes
+/pointerevents/pointerevent_after_target_removed.html?touch	OK	0/4	passes
+/pointerevents/pointerevent_after_target_removed_from_slot.html?mouse	OK	0/6	passes
+/pointerevents/pointerevent_after_target_removed_interleaved.tentative.html?mouse	OK	0/2	passes
+/pointerevents/pointerevent_after_target_removed_interleaved.tentative.html?pen	OK	0/2	passes
+/pointerevents/pointerevent_after_target_removed_interleaved.tentative.html?touch	OK	0/2	passes
+/pointerevents/pointerevent_attributes.html?mouse	TIMEOUT	0/1
+/pointerevents/pointerevent_attributes.html?mouse-right	TIMEOUT	0/1
+/pointerevents/pointerevent_attributes.html?pen	TIMEOUT	0/1
+/pointerevents/pointerevent_attributes.html?pen-right	TIMEOUT	0/1
+/pointerevents/pointerevent_attributes.html?touch	TIMEOUT	0/1
+/pointerevents/pointerevent_attributes.optional.html?mouse	TIMEOUT	0/1
+/pointerevents/pointerevent_attributes.optional.html?mouse-right	TIMEOUT	0/1
+/pointerevents/pointerevent_attributes.optional.html?pen	TIMEOUT	0/1
+/pointerevents/pointerevent_attributes.optional.html?pen-right	TIMEOUT	0/1
+/pointerevents/pointerevent_attributes.optional.html?touch	TIMEOUT	0/1
+/pointerevents/pointerevent_auxclick_is_a_pointerevent.html?mouse	TIMEOUT	0/2	passes
+/pointerevents/pointerevent_auxclick_is_a_pointerevent.html?pen	TIMEOUT	0/2	passes
+/pointerevents/pointerevent_boundary_events_at_implicit_release_hoverable_pointers.html	OK	0/1	passes
+/pointerevents/pointerevent_boundary_events_attributes_during_drag.html	OK	0/2	passes
+/pointerevents/pointerevent_boundary_events_cross_document_same_origin.tentative.html	OK	2/5	passes
+	PASS	Same-origin iframe to parent with iframe removed: relatedTarget is null
+	PASS	Sibling same-origin iframes: relatedTarget is not exposed across documents
+/pointerevents/pointerevent_boundary_events_cross_origin.html	TIMEOUT	0/5	passes
+/pointerevents/pointerevent_boundary_events_in_capturing.html?mouse	OK	0/1	passes
+/pointerevents/pointerevent_boundary_events_in_capturing.html?pen	OK	0/1	passes
+/pointerevents/pointerevent_boundary_events_in_capturing.html?touch	OK	0/1	passes
+/pointerevents/pointerevent_boundary_events_modifier_no_pointer_movement.html?Alt	TIMEOUT	0/2	passes
+/pointerevents/pointerevent_boundary_events_modifier_no_pointer_movement.html?Control	TIMEOUT	0/2	passes
+/pointerevents/pointerevent_boundary_events_modifier_no_pointer_movement.html?Meta	TIMEOUT	0/2	passes
+/pointerevents/pointerevent_boundary_events_modifier_no_pointer_movement.html?Shift	TIMEOUT	0/2	passes
+/pointerevents/pointerevent_boundary_events_on_image_map.html	OK	0/8	passes
+/pointerevents/pointerevent_bubble_ancestors_none.html	OK	1/1
+/pointerevents/pointerevent_bubble_display_none.html	OK	1/1
+/pointerevents/pointerevent_bubble_mousedown_mouseup_different_target.html	OK	1/1
+/pointerevents/pointerevent_capture_mouse.html	OK	8/8
+/pointerevents/pointerevent_capture_mouse_and_release_and_capture_again.html	OK	0/1	passes
+/pointerevents/pointerevent_capture_suppressing_mouse.html	OK	1/2
+	FAIL	Test pointer capture.
+/pointerevents/pointerevent_capture_touch_and_release_at_got_capture.html	OK	0/1	passes
+/pointerevents/pointerevent_change-touch-action-onpointerdown_touch.html	OK	1/2
+	FAIL	scroll should be received before the test finishes
+/pointerevents/pointerevent_click_during_capture.html?mouse-auxclick	OK	0/6	passes
+/pointerevents/pointerevent_click_during_capture.html?mouse-click	OK	1/6	passes
+	PASS	pointerdown/up at child1, no capture
+/pointerevents/pointerevent_click_during_parent_capture.html?pointerType=mouse&preventDefault=	OK	8/9
+	FAIL	Test in the iframe: all expected events should be fired
+/pointerevents/pointerevent_click_during_parent_capture.html?pointerType=mouse&preventDefault=pointerdown	OK	5/7
+	FAIL	Test in the iframe: all expected events should be fired
+	FAIL	Test in the topmost document: all expected events should be fired
+/pointerevents/pointerevent_click_during_parent_capture.html?pointerType=touch&preventDefault=	OK	6/9
+	FAIL	Test in the iframe: all expected events should be fired
+	FAIL	Test in the topmost document: "mouseup" event should be fired on expected target
+	FAIL	Test in the topmost document: all expected events should be fired
+/pointerevents/pointerevent_click_during_parent_capture.html?pointerType=touch&preventDefault=pointerdown	OK	5/7
+	FAIL	Test in the iframe: all expected events should be fired
+	FAIL	Test in the topmost document: all expected events should be fired
+/pointerevents/pointerevent_click_during_parent_capture.html?pointerType=touch&preventDefault=touchstart	OK	4/6
+	FAIL	Test in the iframe: all expected events should be fired
+	FAIL	Test in the topmost document: all expected events should be fired
+/pointerevents/pointerevent_click_is_a_pointerevent.html?mouse	TIMEOUT	0/4	passes
+/pointerevents/pointerevent_click_is_a_pointerevent.html?pen	TIMEOUT	0/3	passes
+/pointerevents/pointerevent_click_is_a_pointerevent.html?touch	TIMEOUT	0/3	passes
+/pointerevents/pointerevent_click_is_a_pointerevent_multiple_clicks.html?mouse	OK	0/1	passes
+/pointerevents/pointerevent_click_is_a_pointerevent_multiple_clicks.html?pen	OK	0/1	passes
+/pointerevents/pointerevent_click_is_a_pointerevent_multiple_clicks.html?touch	OK	0/1	passes
+/pointerevents/pointerevent_click_on_chorded_mouse_button.tentative.html	OK	0/2	passes
 /pointerevents/pointerevent_constructor.html	OK	0/1	passes
+/pointerevents/pointerevent_contextmenu_is_a_pointerevent.html?mouse	OK	0/2	passes
+/pointerevents/pointerevent_contextmenu_is_a_pointerevent.html?touch	OK	0/2	passes
+/pointerevents/pointerevent_disabled_form_control.html?mouse	OK	0/1	passes
+/pointerevents/pointerevent_disabled_form_control.html?pen	OK	0/1	passes
+/pointerevents/pointerevent_disabled_form_control.html?touch	OK	0/1	passes
+/pointerevents/pointerevent_element_haspointercapture.html?mouse	OK	0/1	passes
+/pointerevents/pointerevent_element_haspointercapture.html?pen	OK	0/1	passes
+/pointerevents/pointerevent_element_haspointercapture.html?touch	OK	0/1	passes
+/pointerevents/pointerevent_element_haspointercapture_release_pending_capture.html?mouse	OK	0/1	passes
+/pointerevents/pointerevent_element_haspointercapture_release_pending_capture.html?pen	OK	0/1	passes
+/pointerevents/pointerevent_element_haspointercapture_release_pending_capture.html?touch	OK	0/1	passes
+/pointerevents/pointerevent_fractional_coordinates.html?mouse	TIMEOUT	0/1	passes
+/pointerevents/pointerevent_fractional_coordinates.html?pen	TIMEOUT	0/1	passes
+/pointerevents/pointerevent_fractional_coordinates.html?touch	TIMEOUT	0/1	passes
 /pointerevents/pointerevent_fractional_coordinates_untrusted.html	OK	272/272
+/pointerevents/pointerevent_hit_test_scroll.html	TIMEOUT	0/1	passes
+/pointerevents/pointerevent_hit_test_scroll_visible_descendant.html	TIMEOUT	0/1	passes
+/pointerevents/pointerevent_iframe-touch-action-none_touch.html	TIMEOUT	0/1	passes
+/pointerevents/pointerevent_lostpointercapture_for_disconnected_node.html	TIMEOUT	1/2
+	NOTRUN	lostpointercapture event received
+/pointerevents/pointerevent_lostpointercapture_for_disconnected_node_in_shadow_dom.html	TIMEOUT	0/1	passes
+/pointerevents/pointerevent_lostpointercapture_for_disconnected_shadow_host.html	TIMEOUT	0/1	passes
+/pointerevents/pointerevent_lostpointercapture_is_first.html	OK	1/1
+/pointerevents/pointerevent_lostpointercapture_remove_setcapture_node.html	OK	0/1	passes
+/pointerevents/pointerevent_mouse_capture_change_hover.html	OK	1/3	passes
+	PASS	Mouse down and capture to green.
+/pointerevents/pointerevent_mouse_pointercapture_inactivate_pointer.html	OK	2/2
+/pointerevents/pointerevent_movementxy.html?mouse	OK	0/1	passes
+/pointerevents/pointerevent_movementxy.html?pen	OK	0/1	passes
+/pointerevents/pointerevent_movementxy.html?touch	OK	0/1	passes
+/pointerevents/pointerevent_multi_touch_pointerdown_prevented.html	OK	0/2	passes
+/pointerevents/pointerevent_multiple_pointerover_no_pointer_movement.html	OK	0/1	passes
 /pointerevents/pointerevent_on_event_handlers.html	OK	20/30
 	FAIL	The ongotpointercapture content attribute must be compiled into the ongotpointercapture property
 	FAIL	The onlostpointercapture content attribute must be compiled into the onlostpointercapture property
@@ -19,9 +168,166 @@
 	FAIL	The onpointerout content attribute must be compiled into the onpointerout property
 	FAIL	The onpointerover content attribute must be compiled into the onpointerover property
 	FAIL	The onpointerup content attribute must be compiled into the onpointerup property
+/pointerevents/pointerevent_pointerId_scope.html	TIMEOUT	0/1
+/pointerevents/pointerevent_pointer_boundary_events_after_reappending_last_over_target.html	OK	0/3	passes
+/pointerevents/pointerevent_pointer_boundary_events_after_removing_last_over_element.html	OK	0/2	passes
+/pointerevents/pointerevent_pointercancel_touch.html	OK	0/1	passes
+/pointerevents/pointerevent_pointercapture-in-custom-element.html	OK	1/1
+/pointerevents/pointerevent_pointercapture-in-shadow-dom.html	OK	1/1
+/pointerevents/pointerevent_pointercapture-not-lost-in-chorded-buttons.html	OK	0/2	passes
+/pointerevents/pointerevent_pointercapture_in_frame.html?mouse	OK	2/6	passes
+	PASS	Test mousepointer capture in same-origin frame: Pointer down at outer frame body and set pointer capture in inner frame should not capture.
+	PASS	Test mousepointer capture in same-origin frame: Pointer down at outer frame body and set pointer capture.
+/pointerevents/pointerevent_pointercapture_in_frame.html?pen	OK	2/6	passes
+	PASS	Test penpointer capture in same-origin frame: Pointer down at outer frame body and set pointer capture in inner frame should not capture.
+	PASS	Test penpointer capture in same-origin frame: Pointer down at outer frame body and set pointer capture.
+/pointerevents/pointerevent_pointercapture_in_frame.html?touch	OK	2/6	passes
+	PASS	Test touchpointer capture in same-origin frame: Pointer down at outer frame body and set pointer capture in inner frame should not capture.
+	PASS	Test touchpointer capture in same-origin frame: Pointer down at outer frame body and set pointer capture.
+/pointerevents/pointerevent_pointerenter_does_not_bubble.html	OK	1/1
+/pointerevents/pointerevent_pointerleave_after_pointercancel_touch.html	TIMEOUT	0/1	passes
+/pointerevents/pointerevent_pointerleave_descendant_over.html	OK	1/1
+/pointerevents/pointerevent_pointerleave_descendants.html	OK	1/1
+/pointerevents/pointerevent_pointerleave_does_not_bubble.html	OK	1/1
+/pointerevents/pointerevent_pointermove.html	OK	1/1
+/pointerevents/pointerevent_pointermove_after_pointerup_target_removed.html	OK	2/2
+/pointerevents/pointerevent_pointermove_isprimary_same_as_pointerdown.html?mouse	OK	1/1
+/pointerevents/pointerevent_pointermove_isprimary_same_as_pointerdown.html?touch	OK	0/1	passes
+/pointerevents/pointerevent_pointermove_on_chorded_mouse_button.html	OK	0/1	passes
+/pointerevents/pointerevent_pointerout_after_pointercancel_touch.html	TIMEOUT	0/1	passes
+/pointerevents/pointerevent_pointerout_no_pointer_movement.html	TIMEOUT	0/2	passes
+/pointerevents/pointerevent_pointerout_pen.html	OK	0/1	passes
+/pointerevents/pointerevent_pointerout_received_once.html	OK	1/1
+/pointerevents/pointerevent_pointerrawupdate.html	OK	1/2
+	FAIL	pointerrawupdate event is not fired
+/pointerevents/pointerevent_range_input.html?mouse	OK	0/5	passes
+/pointerevents/pointerevent_range_input.html?touch	OK	0/5	passes
+/pointerevents/pointerevent_releasepointercapture_events_to_original_target.html?mouse	OK	9/18
+	FAIL	mouse gotpointercapture event is a PointerEvent event
+	FAIL	mouse gotpointercapture properties for pointerType = mouse
+	FAIL	mouse gotpointercapture.composed value is valid
+	FAIL	mouse gotpointercapture.pressure value is valid
+	FAIL	mouse lostpointercapture event is a PointerEvent event
+	FAIL	mouse lostpointercapture properties for pointerType = mouse
+	FAIL	mouse lostpointercapture.composed value is valid
+	FAIL	mouse lostpointercapture.pressure value is valid
+	FAIL	mouse pointerover/enter should be received before the target receives gotpointercapture even when the pointer is not over it.
+/pointerevents/pointerevent_releasepointercapture_events_to_original_target.html?pen	OK	7/18	passes
+	PASS	pen got/lost pointercapture: subsequent events to target
+	PASS	pen gotpointercapture.bubbles value is valid
+	PASS	pen gotpointercapture.cancelable value is valid
+	PASS	pen gotpointercapture.isTrusted value is true
+	PASS	pen lostpointercapture.bubbles value is valid
+	PASS	pen lostpointercapture.cancelable value is valid
+	PASS	pen lostpointercapture.isTrusted value is true
+/pointerevents/pointerevent_releasepointercapture_events_to_original_target.html?touch	OK	7/18	passes
+	PASS	touch got/lost pointercapture: subsequent events to target
+	PASS	touch gotpointercapture.bubbles value is valid
+	PASS	touch gotpointercapture.cancelable value is valid
+	PASS	touch gotpointercapture.isTrusted value is true
+	PASS	touch lostpointercapture.bubbles value is valid
+	PASS	touch lostpointercapture.cancelable value is valid
+	PASS	touch lostpointercapture.isTrusted value is true
+/pointerevents/pointerevent_releasepointercapture_invalid_pointerid.html	OK	1/1
+/pointerevents/pointerevent_releasepointercapture_onpointercancel_touch.html	OK	0/1	passes
+/pointerevents/pointerevent_releasepointercapture_onpointerup_mouse.html	OK	1/1
+/pointerevents/pointerevent_releasepointercapture_pointerup_mouse.html	OK	2/2
+/pointerevents/pointerevent_releasepointercapture_pointerup_touch.html	OK	0/1	passes
+/pointerevents/pointerevent_releasepointercapture_release_right_after_capture.html?mouse	OK	0/1	passes
+/pointerevents/pointerevent_releasepointercapture_release_right_after_capture.html?pen	OK	0/1	passes
+/pointerevents/pointerevent_releasepointercapture_release_right_after_capture.html?touch	OK	0/1	passes
 /pointerevents/pointerevent_root_computed_style.html	OK	1/1
 /pointerevents/pointerevent_root_hit_test.html	OK	1/1
+/pointerevents/pointerevent_sequence_at_implicit_release_on_click.html?mouse	OK	2/2
+/pointerevents/pointerevent_sequence_at_implicit_release_on_click.html?pen	OK	2/2
+/pointerevents/pointerevent_sequence_at_implicit_release_on_click.html?touch	OK	2/2
+/pointerevents/pointerevent_sequence_at_implicit_release_on_drag.html	OK	0/1	passes
+/pointerevents/pointerevent_setpointercapture_disconnected.html	OK	1/1
+/pointerevents/pointerevent_setpointercapture_inactive_button_mouse.html	TIMEOUT	0/1	passes
+/pointerevents/pointerevent_setpointercapture_invalid_pointerid.html	OK	1/1
+/pointerevents/pointerevent_setpointercapture_override_pending_capture_element.html?mouse	OK	0/1	passes
+/pointerevents/pointerevent_setpointercapture_override_pending_capture_element.html?pen	OK	0/1	passes
+/pointerevents/pointerevent_setpointercapture_override_pending_capture_element.html?touch	OK	0/1	passes
+/pointerevents/pointerevent_setpointercapture_pointerup_mouse.html	OK	1/4	passes
+	PASS	target0.setPointerCapture should not throw
+/pointerevents/pointerevent_setpointercapture_pointerup_touch.html	OK	0/1	passes
+/pointerevents/pointerevent_setpointercapture_relatedtarget.html	OK	1/2
+	FAIL	relatedTarget should not be null even when the capture is set.
+/pointerevents/pointerevent_setpointercapture_to_same_element_twice.html?mouse	OK	0/2	passes
+/pointerevents/pointerevent_setpointercapture_to_same_element_twice.html?pen	OK	0/2	passes
+/pointerevents/pointerevent_setpointercapture_to_same_element_twice.html?touch	OK	0/2	passes
+/pointerevents/pointerevent_suppress_compat_events_on_click.html	OK	3/4
+	FAIL	Event log
+/pointerevents/pointerevent_suppress_compat_events_on_drag_mouse.html	OK	3/4
+	FAIL	Event log
+/pointerevents/pointerevent_target_at_clicking_link_in_image_map.html?capture=	OK	0/1	passes
+/pointerevents/pointerevent_target_at_clicking_link_in_image_map.html?capture=area	OK	0/1	passes
 /pointerevents/pointerevent_tiltX_tiltY_to_azimuth_altitude.html	OK	1/25	passes
 	PASS	azimuth/altitude to tiltX/tiltY when azimuth=0 and altitude=1.5707963267948966
-/pointerevents/pointerevent_touch-action-illegal.html	TIMEOUT	0/1
-/pointerevents/pointerevent_touch-action-verification.html	TIMEOUT	0/1
+/pointerevents/pointerevent_to_slotted_target.html?mouse	OK	0/1	passes
+/pointerevents/pointerevent_to_slotted_target.html?pen	OK	0/1	passes
+/pointerevents/pointerevent_to_slotted_target.html?touch	OK	0/1	passes
+/pointerevents/pointerevent_touch-action-auto-css_touch.html	OK	0/1	passes
+/pointerevents/pointerevent_touch-action-button-none-test_touch.html	OK	1/1
+/pointerevents/pointerevent_touch-action-illegal.html	OK	3/3
+/pointerevents/pointerevent_touch-action-inherit_child-auto-child-none_touch.html	OK	1/1
+/pointerevents/pointerevent_touch-action-inherit_child-none_touch.html	OK	1/1
+/pointerevents/pointerevent_touch-action-inherit_child-pan-x-child-pan-x_touch.html	OK	0/1	passes
+/pointerevents/pointerevent_touch-action-inherit_child-pan-x-child-pan-y_touch.html	OK	1/1
+/pointerevents/pointerevent_touch-action-inherit_highest-parent-none_touch.html	TIMEOUT	0/1	passes
+/pointerevents/pointerevent_touch-action-inherit_parent-none_touch.html	OK	1/1
+/pointerevents/pointerevent_touch-action-keyboard.html	TIMEOUT	0/1	passes
+/pointerevents/pointerevent_touch-action-modified_touch.html	OK	1/1
+/pointerevents/pointerevent_touch-action-mouse.html	TIMEOUT	0/1	passes
+/pointerevents/pointerevent_touch-action-none-css_touch.html	OK	1/1
+/pointerevents/pointerevent_touch-action-none-on-body-when-style-propagates-to-viewport_touch.html	OK	1/1
+/pointerevents/pointerevent_touch-action-overflow-hidden_touch.html	TIMEOUT	0/3	passes
+/pointerevents/pointerevent_touch-action-pan-down-css_touch.html	OK	0/1	passes
+/pointerevents/pointerevent_touch-action-pan-left-css_touch.html	OK	0/1	passes
+/pointerevents/pointerevent_touch-action-pan-right-css_touch.html	OK	0/1	passes
+/pointerevents/pointerevent_touch-action-pan-up-css_touch.html	OK	0/1	passes
+/pointerevents/pointerevent_touch-action-pan-x-css_touch.html	OK	0/1	passes
+/pointerevents/pointerevent_touch-action-pan-x-pan-y-pan-y_touch.html	OK	0/1	passes
+/pointerevents/pointerevent_touch-action-pan-x-pan-y_touch.html	TIMEOUT	0/1	passes
+/pointerevents/pointerevent_touch-action-pan-y-css_touch.html	OK	0/1	passes
+/pointerevents/pointerevent_touch-action-single-axis_touch.html	TIMEOUT	0/2	passes
+/pointerevents/pointerevent_touch-action-span-none-test_touch.html	OK	0/1	passes
+/pointerevents/pointerevent_touch-action-svg-none-test_touch.html	TIMEOUT	0/1	passes
+/pointerevents/pointerevent_touch-action-table-none-test_touch.html	TIMEOUT	0/2	passes
+/pointerevents/pointerevent_touch-action-verification.html	OK	25/37
+	FAIL	explicit-pan-down
+	FAIL	explicit-pan-down-pan-left
+	FAIL	explicit-pan-down-pan-right
+	FAIL	explicit-pan-left
+	FAIL	explicit-pan-left-pan-down
+	FAIL	explicit-pan-left-pan-up
+	FAIL	explicit-pan-right
+	FAIL	explicit-pan-right-pan-down
+	FAIL	explicit-pan-right-pan-up
+	FAIL	explicit-pan-up
+	FAIL	explicit-pan-up-pan-left
+	FAIL	explicit-pan-up-pan-right
+/pointerevents/pointerevent_touch-adjustment_click_target.html	OK	1/1
+/pointerevents/pointerevent_touch-propagates-when-target-is-video_touch.html	TIMEOUT	0/1	passes
+/pointerevents/pointerlock/pointerevent_coordinates_when_locked.html	TIMEOUT	0/1	passes
+/pointerevents/pointerlock/pointerevent_movementxy_with_pointerlock.html	OK	0/1	passes
+/pointerevents/pointerlock/pointerevent_pointerlock_after_pointercapture.html	OK	0/1	passes
+/pointerevents/pointerlock/pointerevent_pointerlock_supercedes_capture.html	OK	0/1	passes
+/pointerevents/pointerlock/pointerevent_pointermove_in_pointerlock.html	TIMEOUT	0/2	passes
+/pointerevents/pointerlock/pointerevent_pointermove_on_chorded_mouse_button_when_locked.html	TIMEOUT	0/1	passes
+/pointerevents/pointermove_after_pointerover_target_removed.tentative.html	OK	4/4
+/pointerevents/pointerup_after_pointerdown_target_removed.html?mouse	OK	1/1
+/pointerevents/pointerup_after_pointerdown_target_removed.html?pen	OK	1/1
+/pointerevents/pointerup_after_pointerdown_target_removed.html?touch	OK	1/1
+/pointerevents/pointerup_button_value_matches_corresponding_pointerdown.html	OK	1/1
+/pointerevents/predicted_events_attributes.html?mouse	OK	1/4	passes
+	PASS	Predicted list in pointercancel event
+/pointerevents/predicted_events_attributes.html?pen	OK	1/4	passes
+	PASS	Predicted list in pointercancel event
+/pointerevents/predicted_events_attributes.html?touch	TIMEOUT	0/4	passes
+/pointerevents/touch-action-with-swipe-dir-change.html?touch	OK	4/8
+	FAIL	touch-action:auto with down,right swipe
+	FAIL	touch-action:auto with right,down swipe
+	FAIL	touch-action:pan-x with right,down swipe
+	FAIL	touch-action:pan-y with down,right swipe
+/pointerevents/touch-scroll-axis-lock-with-scroll-chain.html?touch	OK	0/2	passes

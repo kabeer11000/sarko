@@ -51,15 +51,76 @@
 	FAIL	testFormDataSetToFormString
 	FAIL	testFormDataSetToFormWrongPlatformObject
 /xhr/formdata/set.any.html	OK	7/7
+/xhr/formdata/submitter-coordinate-value.html	OK	0/1	passes
 /xhr/getallresponseheaders-after-reuse.html	OK	0/1	passes
 /xhr/getallresponseheaders.htm	OK	0/7	passes
 /xhr/getresponseheader-error-state.htm	OK	1/1
 /xhr/getresponseheader.any.html	OK	1/6	passes
 	PASS	getResponseHeader('content-length') expects 0
 /xhr/historical.html	OK	0/3	passes
-/xhr/idlharness.any.html	OK	0/1	passes
+/xhr/idlharness.any.html	OK	60/196	passes
+	PASS	Document includes DocumentOrShadowRoot: member names are unique
+	PASS	Document includes GlobalEventHandlers: member names are unique
+	PASS	Document includes NonElementParentNode: member names are unique
+	PASS	Document includes ParentNode: member names are unique
+	PASS	Document includes XPathEvaluatorBase: member names are unique
+	PASS	FormData interface object name
+	PASS	FormData interface: existence and properties of interface prototype object
+	PASS	FormData interface: existence and properties of interface prototype object's "constructor" property
+	PASS	FormData interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	FormData interface: new FormData() must inherit property "append(USVString, Blob, optional USVString)" with the proper type
+	PASS	FormData interface: new FormData() must inherit property "append(USVString, USVString)" with the proper type
+	PASS	FormData interface: new FormData() must inherit property "delete(USVString)" with the proper type
+	PASS	FormData interface: new FormData() must inherit property "get(USVString)" with the proper type
+	PASS	FormData interface: new FormData() must inherit property "getAll(USVString)" with the proper type
+	PASS	FormData interface: new FormData() must inherit property "has(USVString)" with the proper type
+	PASS	FormData interface: new FormData() must inherit property "set(USVString, Blob, optional USVString)" with the proper type
+	PASS	FormData interface: new FormData() must inherit property "set(USVString, USVString)" with the proper type
+	PASS	FormData interface: new FormData(form) must inherit property "append(USVString, Blob, optional USVString)" with the proper type
+	PASS	FormData interface: new FormData(form) must inherit property "append(USVString, USVString)" with the proper type
+	PASS	FormData interface: new FormData(form) must inherit property "delete(USVString)" with the proper type
+	PASS	FormData interface: new FormData(form) must inherit property "get(USVString)" with the proper type
+	PASS	FormData interface: new FormData(form) must inherit property "getAll(USVString)" with the proper type
+	PASS	FormData interface: new FormData(form) must inherit property "has(USVString)" with the proper type
+	PASS	FormData interface: new FormData(form) must inherit property "set(USVString, Blob, optional USVString)" with the proper type
+	PASS	FormData interface: new FormData(form) must inherit property "set(USVString, USVString)" with the proper type
+	PASS	FormData interface: new FormData(form, submitter) must inherit property "append(USVString, Blob, optional USVString)" with the proper type
+	PASS	FormData interface: new FormData(form, submitter) must inherit property "append(USVString, USVString)" with the proper type
+	PASS	FormData interface: new FormData(form, submitter) must inherit property "delete(USVString)" with the proper type
+	PASS	FormData interface: new FormData(form, submitter) must inherit property "get(USVString)" with the proper type
+	PASS	FormData interface: new FormData(form, submitter) must inherit property "getAll(USVString)" with the proper type
+	PASS	FormData interface: new FormData(form, submitter) must inherit property "has(USVString)" with the proper type
+	PASS	FormData interface: new FormData(form, submitter) must inherit property "set(USVString, Blob, optional USVString)" with the proper type
+	PASS	FormData interface: new FormData(form, submitter) must inherit property "set(USVString, USVString)" with the proper type
+	PASS	FormData must be primary interface of new FormData()
+	PASS	FormData must be primary interface of new FormData(form)
+	PASS	FormData must be primary interface of new FormData(form, submitter)
+	PASS	Partial interface Document: member names are unique
+	PASS	Partial interface Document[2]: member names are unique
+	PASS	ProgressEvent interface object name
+	PASS	ProgressEvent interface: existence and properties of interface prototype object
+	PASS	ProgressEvent interface: existence and properties of interface prototype object's "constructor" property
+	PASS	ProgressEvent interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	ProgressEvent must be primary interface of new ProgressEvent("type")
+	PASS	Stringification of new XMLHttpRequest()
+	PASS	XMLHttpRequest interface object length
+	PASS	XMLHttpRequest interface object name
+	PASS	XMLHttpRequest interface: calling send(optional (Document or XMLHttpRequestBodyInit)?) on new XMLHttpRequest() with too few arguments must throw TypeError
+	PASS	XMLHttpRequest interface: existence and properties of interface prototype object's "constructor" property
+	PASS	XMLHttpRequest interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	XMLHttpRequest interface: new XMLHttpRequest() must inherit property "abort()" with the proper type
+	PASS	XMLHttpRequest interface: new XMLHttpRequest() must inherit property "getAllResponseHeaders()" with the proper type
+	PASS	XMLHttpRequest interface: new XMLHttpRequest() must inherit property "getResponseHeader(ByteString)" with the proper type
+	PASS	XMLHttpRequest interface: new XMLHttpRequest() must inherit property "open(ByteString, USVString)" with the proper type
+	PASS	XMLHttpRequest interface: new XMLHttpRequest() must inherit property "open(ByteString, USVString, boolean, optional USVString?, optional USVString?)" with the proper type
+	PASS	XMLHttpRequest interface: new XMLHttpRequest() must inherit property "overrideMimeType(DOMString)" with the proper type
+	PASS	XMLHttpRequest interface: new XMLHttpRequest() must inherit property "send(optional (Document or XMLHttpRequestBodyInit)?)" with the proper type
+	PASS	XMLHttpRequest interface: new XMLHttpRequest() must inherit property "setRequestHeader(ByteString, ByteString)" with the proper type
+	PASS	XMLHttpRequest must be primary interface of new XMLHttpRequest()
+	PASS	idl_test setup
+	PASS	idl_test validation
 /xhr/json.any.html	TIMEOUT	1/6	passes
-	PASS	Ensure UTF-16 results in an error
+	PASS	Ensure the correct JSON parser is used
 /xhr/loadstart-and-state.html	TIMEOUT	0/2	passes
 /xhr/open-after-abort.htm	OK	0/1	passes
 /xhr/open-after-stop.window.html	OK	0/1	passes
@@ -81,8 +142,8 @@
 /xhr/open-url-bogus.htm	OK	0/5	passes
 /xhr/open-url-javascript-window-2.htm	TIMEOUT	0/1	passes
 /xhr/open-url-javascript-window.htm	TIMEOUT	0/1	passes
-/xhr/open-url-multi-window-2.htm	CRASH	0/1
-/xhr/open-url-multi-window-3.htm	CRASH	0/1
+/xhr/open-url-multi-window-2.htm	OK	0/1	passes
+/xhr/open-url-multi-window-3.htm	OK	0/1	passes
 /xhr/open-url-multi-window-4.htm	TIMEOUT	0/1	passes
 /xhr/open-url-multi-window-5.htm	OK	0/1	passes
 /xhr/open-url-multi-window-6.htm	TIMEOUT	0/1	passes

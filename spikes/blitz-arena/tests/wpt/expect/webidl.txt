@@ -1,6 +1,7 @@
 # WPT baseline for webidl/ (scripts/wpt/report.py update; format in its docstring).
-/webidl/current-realm.html	OK	1/33	passes
+/webidl/current-realm.html	OK	2/33	passes
 	PASS	getContext webgl
+	PASS	querySelectorAll
 /webidl/ecmascript-binding/allow-resizable.html	OK	0/2	passes
 /webidl/ecmascript-binding/attributes-accessors-unique-function-objects.html	OK	0/1	passes
 /webidl/ecmascript-binding/builtin-function-properties.any.html	OK	2/3
@@ -74,8 +75,9 @@
 /webidl/ecmascript-binding/no-regexp-special-casing.any.html	OK	4/4
 /webidl/ecmascript-binding/observable-array-no-leak-of-internals.window.html	OK	1/1
 /webidl/ecmascript-binding/observable-array-ownkeys.window.html	OK	1/1
-/webidl/ecmascript-binding/put-forwards.html	OK	1/11	passes
-	PASS	Does not throw when setter of [PutForwards] attribute returns false
+/webidl/ecmascript-binding/put-forwards.html	OK	2/11	passes
+	PASS	Exception propagation from setter of [PutForwards] target attribute
+	PASS	Overriding setter of [PutForwards] target attribute
 /webidl/ecmascript-binding/replaceable-setter-throws-if-defineownproperty-fails.html	OK	4/8
 	FAIL	window.event setter throws TypeError if called on non-configurable non-writable data property
 	FAIL	window.innerWidth setter throws TypeError if called on non-configurable accessor property
@@ -88,4 +90,79 @@
 	PASS	[[HasProperty]]
 	PASS	[[Set]] (Reflect.set)
 	PASS	[[Set]] (prototype chain)
-/webidl/idlharness.any.html	OK	0/1	passes
+/webidl/idlharness.any.html	OK	75/159	passes
+	PASS	DOMException interface object name
+	PASS	DOMException interface: existence and properties of interface prototype object
+	PASS	DOMException interface: existence and properties of interface prototype object's "constructor" property
+	PASS	DOMException interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	DOMException interface: new DOMException("my message") must inherit property "ABORT_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message") must inherit property "DATA_CLONE_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message") must inherit property "HIERARCHY_REQUEST_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message") must inherit property "INDEX_SIZE_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message") must inherit property "INVALID_ACCESS_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message") must inherit property "INVALID_CHARACTER_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message") must inherit property "INVALID_MODIFICATION_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message") must inherit property "INVALID_NODE_TYPE_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message") must inherit property "INVALID_STATE_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message") must inherit property "NAMESPACE_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message") must inherit property "NETWORK_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message") must inherit property "NOT_FOUND_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message") must inherit property "NOT_SUPPORTED_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message") must inherit property "NO_MODIFICATION_ALLOWED_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message") must inherit property "QUOTA_EXCEEDED_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message") must inherit property "SECURITY_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message") must inherit property "SYNTAX_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message") must inherit property "TIMEOUT_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message") must inherit property "TYPE_MISMATCH_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message") must inherit property "WRONG_DOCUMENT_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message") must inherit property "code" with the proper type
+	PASS	DOMException interface: new DOMException("my message", "myName") must inherit property "ABORT_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message", "myName") must inherit property "DATA_CLONE_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message", "myName") must inherit property "HIERARCHY_REQUEST_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message", "myName") must inherit property "INDEX_SIZE_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message", "myName") must inherit property "INVALID_ACCESS_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message", "myName") must inherit property "INVALID_CHARACTER_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message", "myName") must inherit property "INVALID_MODIFICATION_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message", "myName") must inherit property "INVALID_NODE_TYPE_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message", "myName") must inherit property "INVALID_STATE_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message", "myName") must inherit property "NAMESPACE_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message", "myName") must inherit property "NETWORK_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message", "myName") must inherit property "NOT_FOUND_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message", "myName") must inherit property "NOT_SUPPORTED_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message", "myName") must inherit property "NO_MODIFICATION_ALLOWED_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message", "myName") must inherit property "QUOTA_EXCEEDED_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message", "myName") must inherit property "SECURITY_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message", "myName") must inherit property "SYNTAX_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message", "myName") must inherit property "TIMEOUT_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message", "myName") must inherit property "TYPE_MISMATCH_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message", "myName") must inherit property "WRONG_DOCUMENT_ERR" with the proper type
+	PASS	DOMException interface: new DOMException("my message", "myName") must inherit property "code" with the proper type
+	PASS	DOMException interface: new DOMException() must inherit property "ABORT_ERR" with the proper type
+	PASS	DOMException interface: new DOMException() must inherit property "DATA_CLONE_ERR" with the proper type
+	PASS	DOMException interface: new DOMException() must inherit property "HIERARCHY_REQUEST_ERR" with the proper type
+	PASS	DOMException interface: new DOMException() must inherit property "INDEX_SIZE_ERR" with the proper type
+	PASS	DOMException interface: new DOMException() must inherit property "INVALID_ACCESS_ERR" with the proper type
+	PASS	DOMException interface: new DOMException() must inherit property "INVALID_CHARACTER_ERR" with the proper type
+	PASS	DOMException interface: new DOMException() must inherit property "INVALID_MODIFICATION_ERR" with the proper type
+	PASS	DOMException interface: new DOMException() must inherit property "INVALID_NODE_TYPE_ERR" with the proper type
+	PASS	DOMException interface: new DOMException() must inherit property "INVALID_STATE_ERR" with the proper type
+	PASS	DOMException interface: new DOMException() must inherit property "NAMESPACE_ERR" with the proper type
+	PASS	DOMException interface: new DOMException() must inherit property "NETWORK_ERR" with the proper type
+	PASS	DOMException interface: new DOMException() must inherit property "NOT_FOUND_ERR" with the proper type
+	PASS	DOMException interface: new DOMException() must inherit property "NOT_SUPPORTED_ERR" with the proper type
+	PASS	DOMException interface: new DOMException() must inherit property "NO_MODIFICATION_ALLOWED_ERR" with the proper type
+	PASS	DOMException interface: new DOMException() must inherit property "QUOTA_EXCEEDED_ERR" with the proper type
+	PASS	DOMException interface: new DOMException() must inherit property "SECURITY_ERR" with the proper type
+	PASS	DOMException interface: new DOMException() must inherit property "SYNTAX_ERR" with the proper type
+	PASS	DOMException interface: new DOMException() must inherit property "TIMEOUT_ERR" with the proper type
+	PASS	DOMException interface: new DOMException() must inherit property "TYPE_MISMATCH_ERR" with the proper type
+	PASS	DOMException interface: new DOMException() must inherit property "WRONG_DOCUMENT_ERR" with the proper type
+	PASS	DOMException interface: new DOMException() must inherit property "code" with the proper type
+	PASS	DOMException must be primary interface of new DOMException("my message")
+	PASS	DOMException must be primary interface of new DOMException("my message", "myName")
+	PASS	DOMException must be primary interface of new DOMException()
+	PASS	Stringification of new DOMException("my message")
+	PASS	Stringification of new DOMException("my message", "myName")
+	PASS	Stringification of new DOMException()
+	PASS	idl_test setup
+	PASS	idl_test validation

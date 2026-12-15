@@ -3,3 +3,4 @@
 /clipboard-apis/data-transfer-file-list-change-reference-updates.html	OK	0/1	passes
 /clipboard-apis/dataTransfer-clearData.html	OK	1/1
 /clipboard-apis/drag-multiple-urls.html	OK	1/1
+/clipboard-apis/events/copy-event.html	OK	1/1

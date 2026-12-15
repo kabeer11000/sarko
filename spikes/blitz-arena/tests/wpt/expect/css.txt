@@ -8,13 +8,13 @@
 	PASS	Ensure that style.overflowY can be set properly.
 	PASS	When body potentially scrollable, document.body.scrollHeight changes when changing the height of the body content in quirks.
 /css/cssom-view/HTMLImageElement-x-and-y-ignore-transforms.html	OK	1/1
-/css/cssom-view/MediaQueryList-addListener-handleEvent.html	TIMEOUT	0/6	passes
-/css/cssom-view/MediaQueryList-addListener-removeListener.html	TIMEOUT	1/8	passes
+/css/cssom-view/MediaQueryList-addListener-handleEvent.html	OK	0/6	passes
+/css/cssom-view/MediaQueryList-addListener-removeListener.html	OK	1/8	passes
 	PASS	EventListener parameter is optional
-/css/cssom-view/MediaQueryList-change-event-matches-value.html	TIMEOUT	0/1	passes
-/css/cssom-view/MediaQueryList-extends-EventTarget-interop.html	TIMEOUT	0/8	passes
-/css/cssom-view/MediaQueryList-extends-EventTarget.html	TIMEOUT	0/7	passes
-/css/cssom-view/MediaQueryListEvent.html	TIMEOUT	0/6	passes
+/css/cssom-view/MediaQueryList-change-event-matches-value.html	OK	0/1	passes
+/css/cssom-view/MediaQueryList-extends-EventTarget-interop.html	OK	0/8	passes
+/css/cssom-view/MediaQueryList-extends-EventTarget.html	OK	0/7	passes
+/css/cssom-view/MediaQueryListEvent.html	OK	0/6	passes
 /css/cssom-view/Screen-pixelDepth-Screen-colorDepth001.html	OK	2/2
 /css/cssom-view/background-change-during-smooth-scroll.html	OK	1/1
 /css/cssom-view/checkVisibility.html	OK	5/21	passes
@@ -38,7 +38,7 @@
 /css/cssom-view/cssom-geometryutils-fragmentation.html	OK	0/4	passes
 /css/cssom-view/cssom-geometryutils-getBoxQuads-options.html	OK	0/17	passes
 /css/cssom-view/cssom-geometryutils-lifecycle.html	TIMEOUT	0/4	passes
-/css/cssom-view/cssom-geometryutils-same-origin-iframe.html	TIMEOUT	0/2	passes
+/css/cssom-view/cssom-geometryutils-same-origin-iframe.html	OK	0/2	passes
 /css/cssom-view/cssom-geometryutils-shadow-dom.html	OK	0/2	passes
 /css/cssom-view/cssom-geometryutils-text.html	OK	0/2	passes
 /css/cssom-view/cssom-geometryutils-transforms.html	OK	0/10	passes
@@ -87,18 +87,18 @@
 	FAIL	Hit test top left corner of box
 	FAIL	Hit test top right corner of box
 /css/cssom-view/elementFromPoint-visibility-hidden-resizer.html	OK	1/1
-/css/cssom-view/elementFromPoint.html	OK	6/11
-	FAIL	Fieldsets
-	FAIL	Image Maps
-	FAIL	No viewport available
-	FAIL	no hit target at x,y
-	FAIL	transformed element at x,y
+/css/cssom-view/elementFromPoint.html	OK	5/11	passes
+	PASS	First element to get mouse events with pointer-events css
+	PASS	Negative co-ordinates
+	PASS	Return first element that is the target for hit testing
+	PASS	SVG element at x,y
+	PASS	co-ordinates larger than the viewport
 /css/cssom-view/elementFromPosition.html	OK	14/16
 	FAIL	Point (0, 0), return root element(HTML)
 	FAIL	document.elementFromPoint
 /css/cssom-view/elementScroll-002.html	OK	4/4
 /css/cssom-view/elementScroll.html	OK	8/8
-/css/cssom-view/elementsFromPoint-iframes.html	TIMEOUT	0/2	passes
+/css/cssom-view/elementsFromPoint-iframes.html	OK	0/2	passes
 /css/cssom-view/elementsFromPoint-inline-htb-ltr.html	OK	1/1
 /css/cssom-view/elementsFromPoint-inline-htb-rtl.html	OK	1/1
 /css/cssom-view/elementsFromPoint-inline-nested.html	OK	1/1
@@ -146,12 +146,188 @@
 	FAIL	getBoundingClientRect for elements with css zoom 4
 /css/cssom-view/historical.html	OK	2/2
 /css/cssom-view/htmlelement-offset-width-001.html	OK	1/1
-/css/cssom-view/idlharness.html	OK	0/1	passes
+/css/cssom-view/idlharness.html	OK	175/417	passes
+	PASS	CSSPseudoElement includes GeometryUtils: member names are unique
+	PASS	CharacterData includes ChildNode: member names are unique
+	PASS	CharacterData includes NonDocumentTypeChildNode: member names are unique
+	PASS	Document includes DocumentOrShadowRoot: member names are unique
+	PASS	Document includes GeometryUtils: member names are unique
+	PASS	Document includes GlobalEventHandlers: member names are unique
+	PASS	Document includes NonElementParentNode: member names are unique
+	PASS	Document includes ParentNode: member names are unique
+	PASS	Document includes XPathEvaluatorBase: member names are unique
+	PASS	Document interface: document must inherit property "scrollingElement" with the proper type
+	PASS	Element includes ChildNode: member names are unique
+	PASS	Element includes GeometryUtils: member names are unique
+	PASS	Element includes NonDocumentTypeChildNode: member names are unique
+	PASS	Element includes ParentNode: member names are unique
+	PASS	Element includes Slottable: member names are unique
+	PASS	Element interface: calling checkVisibility(optional CheckVisibilityOptions) on document.createElement("div") with too few arguments must throw TypeError
+	PASS	Element interface: calling checkVisibility(optional CheckVisibilityOptions) on document.createElement("img") with too few arguments must throw TypeError
+	PASS	Element interface: calling checkVisibility(optional CheckVisibilityOptions) on document.createElementNS("x", "y") with too few arguments must throw TypeError
+	PASS	Element interface: calling scroll(optional ScrollToOptions) on document.createElement("div") with too few arguments must throw TypeError
+	PASS	Element interface: calling scroll(optional ScrollToOptions) on document.createElement("img") with too few arguments must throw TypeError
+	PASS	Element interface: calling scroll(optional ScrollToOptions) on document.createElementNS("x", "y") with too few arguments must throw TypeError
+	PASS	Element interface: calling scroll(unrestricted double, unrestricted double) on document.createElement("div") with too few arguments must throw TypeError
+	PASS	Element interface: calling scroll(unrestricted double, unrestricted double) on document.createElement("img") with too few arguments must throw TypeError
+	PASS	Element interface: calling scroll(unrestricted double, unrestricted double) on document.createElementNS("x", "y") with too few arguments must throw TypeError
+	PASS	Element interface: calling scrollBy(optional ScrollToOptions) on document.createElement("div") with too few arguments must throw TypeError
+	PASS	Element interface: calling scrollBy(optional ScrollToOptions) on document.createElement("img") with too few arguments must throw TypeError
+	PASS	Element interface: calling scrollBy(optional ScrollToOptions) on document.createElementNS("x", "y") with too few arguments must throw TypeError
+	PASS	Element interface: calling scrollBy(unrestricted double, unrestricted double) on document.createElement("div") with too few arguments must throw TypeError
+	PASS	Element interface: calling scrollBy(unrestricted double, unrestricted double) on document.createElement("img") with too few arguments must throw TypeError
+	PASS	Element interface: calling scrollBy(unrestricted double, unrestricted double) on document.createElementNS("x", "y") with too few arguments must throw TypeError
+	PASS	Element interface: calling scrollIntoView(optional (boolean or ScrollIntoViewOptions)) on document.createElement("div") with too few arguments must throw TypeError
+	PASS	Element interface: calling scrollIntoView(optional (boolean or ScrollIntoViewOptions)) on document.createElement("img") with too few arguments must throw TypeError
+	PASS	Element interface: calling scrollIntoView(optional (boolean or ScrollIntoViewOptions)) on document.createElementNS("x", "y") with too few arguments must throw TypeError
+	PASS	Element interface: calling scrollTo(optional ScrollToOptions) on document.createElement("div") with too few arguments must throw TypeError
+	PASS	Element interface: calling scrollTo(optional ScrollToOptions) on document.createElement("img") with too few arguments must throw TypeError
+	PASS	Element interface: calling scrollTo(optional ScrollToOptions) on document.createElementNS("x", "y") with too few arguments must throw TypeError
+	PASS	Element interface: calling scrollTo(unrestricted double, unrestricted double) on document.createElement("div") with too few arguments must throw TypeError
+	PASS	Element interface: calling scrollTo(unrestricted double, unrestricted double) on document.createElement("img") with too few arguments must throw TypeError
+	PASS	Element interface: calling scrollTo(unrestricted double, unrestricted double) on document.createElementNS("x", "y") with too few arguments must throw TypeError
+	PASS	Element interface: document.createElement("div") must inherit property "checkVisibility(optional CheckVisibilityOptions)" with the proper type
+	PASS	Element interface: document.createElement("div") must inherit property "clientHeight" with the proper type
+	PASS	Element interface: document.createElement("div") must inherit property "clientLeft" with the proper type
+	PASS	Element interface: document.createElement("div") must inherit property "clientTop" with the proper type
+	PASS	Element interface: document.createElement("div") must inherit property "clientWidth" with the proper type
+	PASS	Element interface: document.createElement("div") must inherit property "getBoundingClientRect()" with the proper type
+	PASS	Element interface: document.createElement("div") must inherit property "getClientRects()" with the proper type
+	PASS	Element interface: document.createElement("div") must inherit property "scroll(optional ScrollToOptions)" with the proper type
+	PASS	Element interface: document.createElement("div") must inherit property "scroll(unrestricted double, unrestricted double)" with the proper type
+	PASS	Element interface: document.createElement("div") must inherit property "scrollBy(optional ScrollToOptions)" with the proper type
+	PASS	Element interface: document.createElement("div") must inherit property "scrollBy(unrestricted double, unrestricted double)" with the proper type
+	PASS	Element interface: document.createElement("div") must inherit property "scrollHeight" with the proper type
+	PASS	Element interface: document.createElement("div") must inherit property "scrollIntoView(optional (boolean or ScrollIntoViewOptions))" with the proper type
+	PASS	Element interface: document.createElement("div") must inherit property "scrollLeft" with the proper type
+	PASS	Element interface: document.createElement("div") must inherit property "scrollTo(optional ScrollToOptions)" with the proper type
+	PASS	Element interface: document.createElement("div") must inherit property "scrollTo(unrestricted double, unrestricted double)" with the proper type
+	PASS	Element interface: document.createElement("div") must inherit property "scrollTop" with the proper type
+	PASS	Element interface: document.createElement("div") must inherit property "scrollWidth" with the proper type
+	PASS	Element interface: document.createElement("img") must inherit property "checkVisibility(optional CheckVisibilityOptions)" with the proper type
+	PASS	Element interface: document.createElement("img") must inherit property "clientHeight" with the proper type
+	PASS	Element interface: document.createElement("img") must inherit property "clientLeft" with the proper type
+	PASS	Element interface: document.createElement("img") must inherit property "clientTop" with the proper type
+	PASS	Element interface: document.createElement("img") must inherit property "clientWidth" with the proper type
+	PASS	Element interface: document.createElement("img") must inherit property "getBoundingClientRect()" with the proper type
+	PASS	Element interface: document.createElement("img") must inherit property "getClientRects()" with the proper type
+	PASS	Element interface: document.createElement("img") must inherit property "scroll(optional ScrollToOptions)" with the proper type
+	PASS	Element interface: document.createElement("img") must inherit property "scroll(unrestricted double, unrestricted double)" with the proper type
+	PASS	Element interface: document.createElement("img") must inherit property "scrollBy(optional ScrollToOptions)" with the proper type
+	PASS	Element interface: document.createElement("img") must inherit property "scrollBy(unrestricted double, unrestricted double)" with the proper type
+	PASS	Element interface: document.createElement("img") must inherit property "scrollHeight" with the proper type
+	PASS	Element interface: document.createElement("img") must inherit property "scrollIntoView(optional (boolean or ScrollIntoViewOptions))" with the proper type
+	PASS	Element interface: document.createElement("img") must inherit property "scrollLeft" with the proper type
+	PASS	Element interface: document.createElement("img") must inherit property "scrollTo(optional ScrollToOptions)" with the proper type
+	PASS	Element interface: document.createElement("img") must inherit property "scrollTo(unrestricted double, unrestricted double)" with the proper type
+	PASS	Element interface: document.createElement("img") must inherit property "scrollTop" with the proper type
+	PASS	Element interface: document.createElement("img") must inherit property "scrollWidth" with the proper type
+	PASS	Element interface: document.createElementNS("x", "y") must inherit property "checkVisibility(optional CheckVisibilityOptions)" with the proper type
+	PASS	Element interface: document.createElementNS("x", "y") must inherit property "clientHeight" with the proper type
+	PASS	Element interface: document.createElementNS("x", "y") must inherit property "clientLeft" with the proper type
+	PASS	Element interface: document.createElementNS("x", "y") must inherit property "clientTop" with the proper type
+	PASS	Element interface: document.createElementNS("x", "y") must inherit property "clientWidth" with the proper type
+	PASS	Element interface: document.createElementNS("x", "y") must inherit property "getBoundingClientRect()" with the proper type
+	PASS	Element interface: document.createElementNS("x", "y") must inherit property "getClientRects()" with the proper type
+	PASS	Element interface: document.createElementNS("x", "y") must inherit property "scroll(optional ScrollToOptions)" with the proper type
+	PASS	Element interface: document.createElementNS("x", "y") must inherit property "scroll(unrestricted double, unrestricted double)" with the proper type
+	PASS	Element interface: document.createElementNS("x", "y") must inherit property "scrollBy(optional ScrollToOptions)" with the proper type
+	PASS	Element interface: document.createElementNS("x", "y") must inherit property "scrollBy(unrestricted double, unrestricted double)" with the proper type
+	PASS	Element interface: document.createElementNS("x", "y") must inherit property "scrollHeight" with the proper type
+	PASS	Element interface: document.createElementNS("x", "y") must inherit property "scrollIntoView(optional (boolean or ScrollIntoViewOptions))" with the proper type
+	PASS	Element interface: document.createElementNS("x", "y") must inherit property "scrollLeft" with the proper type
+	PASS	Element interface: document.createElementNS("x", "y") must inherit property "scrollTo(optional ScrollToOptions)" with the proper type
+	PASS	Element interface: document.createElementNS("x", "y") must inherit property "scrollTo(unrestricted double, unrestricted double)" with the proper type
+	PASS	Element interface: document.createElementNS("x", "y") must inherit property "scrollTop" with the proper type
+	PASS	Element interface: document.createElementNS("x", "y") must inherit property "scrollWidth" with the proper type
+	PASS	HTMLElement includes ElementCSSInlineStyle: member names are unique
+	PASS	HTMLElement includes ElementContentEditable: member names are unique
+	PASS	HTMLElement includes GlobalEventHandlers: member names are unique
+	PASS	HTMLElement includes HTMLOrSVGOrMathMLElement: member names are unique
+	PASS	HTMLElement interface: document.createElement("div") must inherit property "offsetHeight" with the proper type
+	PASS	HTMLElement interface: document.createElement("div") must inherit property "offsetLeft" with the proper type
+	PASS	HTMLElement interface: document.createElement("div") must inherit property "offsetParent" with the proper type
+	PASS	HTMLElement interface: document.createElement("div") must inherit property "offsetTop" with the proper type
+	PASS	HTMLElement interface: document.createElement("div") must inherit property "offsetWidth" with the proper type
+	PASS	HTMLElement interface: document.createElement("img") must inherit property "offsetHeight" with the proper type
+	PASS	HTMLElement interface: document.createElement("img") must inherit property "offsetLeft" with the proper type
+	PASS	HTMLElement interface: document.createElement("img") must inherit property "offsetParent" with the proper type
+	PASS	HTMLElement interface: document.createElement("img") must inherit property "offsetTop" with the proper type
+	PASS	HTMLElement interface: document.createElement("img") must inherit property "offsetWidth" with the proper type
+	PASS	MouseEvent interface: new MouseEvent("foo") must inherit property "offsetX" with the proper type
+	PASS	MouseEvent interface: new MouseEvent("foo") must inherit property "offsetY" with the proper type
+	PASS	MouseEvent interface: new MouseEvent("foo") must inherit property "pageX" with the proper type
+	PASS	MouseEvent interface: new MouseEvent("foo") must inherit property "pageY" with the proper type
+	PASS	MouseEvent interface: new MouseEvent("foo") must inherit property "x" with the proper type
+	PASS	MouseEvent interface: new MouseEvent("foo") must inherit property "y" with the proper type
+	PASS	Partial interface Document: member names are unique
+	PASS	Partial interface Document: original interface defined
+	PASS	Partial interface Document[2]: member names are unique
+	PASS	Partial interface Document[3]: member names are unique
+	PASS	Partial interface Document[4]: member names are unique
+	PASS	Partial interface Element: member names are unique
+	PASS	Partial interface Element: original interface defined
+	PASS	Partial interface Element[2]: member names are unique
+	PASS	Partial interface Element[3]: member names are unique
+	PASS	Partial interface Element[4]: member names are unique
+	PASS	Partial interface HTMLElement: member names are unique
+	PASS	Partial interface HTMLElement: original interface defined
+	PASS	Partial interface HTMLImageElement: member names are unique
+	PASS	Partial interface HTMLImageElement: original interface defined
+	PASS	Partial interface HTMLImageElement[2]: member names are unique
+	PASS	Partial interface MouseEvent: member names are unique
+	PASS	Partial interface MouseEvent: original interface defined
+	PASS	Partial interface MouseEvent[2]: member names are unique
+	PASS	Partial interface Range: member names are unique
+	PASS	Partial interface Range: original interface defined
+	PASS	Partial interface Range[2]: member names are unique
+	PASS	Partial interface UIEvent: member names are unique
+	PASS	Partial interface UIEvent[2]: member names are unique
+	PASS	Partial interface Window: member names are unique
+	PASS	Partial interface Window: original interface defined
+	PASS	Partial interface Window[2]: member names are unique
+	PASS	Partial interface Window[3]: member names are unique
+	PASS	Range interface: new Range() must inherit property "getBoundingClientRect()" with the proper type
+	PASS	Range interface: new Range() must inherit property "getClientRects()" with the proper type
+	PASS	Text includes GeometryUtils: member names are unique
+	PASS	Text includes Slottable: member names are unique
+	PASS	Window includes AnimationFrameProvider: member names are unique
+	PASS	Window includes GlobalEventHandlers: member names are unique
+	PASS	Window includes WindowEventHandlers: member names are unique
+	PASS	Window includes WindowLocalStorage: member names are unique
+	PASS	Window includes WindowOrWorkerGlobalScope: member names are unique
+	PASS	Window includes WindowSessionStorage: member names are unique
+	PASS	Window interface: calling scroll(optional ScrollToOptions) on window with too few arguments must throw TypeError
+	PASS	Window interface: calling scroll(unrestricted double, unrestricted double) on window with too few arguments must throw TypeError
+	PASS	Window interface: calling scrollBy(optional ScrollToOptions) on window with too few arguments must throw TypeError
+	PASS	Window interface: calling scrollBy(unrestricted double, unrestricted double) on window with too few arguments must throw TypeError
+	PASS	Window interface: calling scrollTo(optional ScrollToOptions) on window with too few arguments must throw TypeError
+	PASS	Window interface: calling scrollTo(unrestricted double, unrestricted double) on window with too few arguments must throw TypeError
+	PASS	Window interface: window must inherit property "devicePixelRatio" with the proper type
+	PASS	Window interface: window must inherit property "innerHeight" with the proper type
+	PASS	Window interface: window must inherit property "innerWidth" with the proper type
+	PASS	Window interface: window must inherit property "matchMedia(CSSOMString)" with the proper type
+	PASS	Window interface: window must inherit property "outerHeight" with the proper type
+	PASS	Window interface: window must inherit property "outerWidth" with the proper type
+	PASS	Window interface: window must inherit property "pageXOffset" with the proper type
+	PASS	Window interface: window must inherit property "pageYOffset" with the proper type
+	PASS	Window interface: window must inherit property "screen" with the proper type
+	PASS	Window interface: window must inherit property "scroll(optional ScrollToOptions)" with the proper type
+	PASS	Window interface: window must inherit property "scroll(unrestricted double, unrestricted double)" with the proper type
+	PASS	Window interface: window must inherit property "scrollBy(optional ScrollToOptions)" with the proper type
+	PASS	Window interface: window must inherit property "scrollBy(unrestricted double, unrestricted double)" with the proper type
+	PASS	Window interface: window must inherit property "scrollTo(optional ScrollToOptions)" with the proper type
+	PASS	Window interface: window must inherit property "scrollTo(unrestricted double, unrestricted double)" with the proper type
+	PASS	Window interface: window must inherit property "scrollX" with the proper type
+	PASS	Window interface: window must inherit property "scrollY" with the proper type
+	PASS	idl_test setup
+	PASS	idl_test validation
 /css/cssom-view/image-x-y-zoom.html	OK	0/2	passes
 /css/cssom-view/inheritance.html	OK	2/2
 /css/cssom-view/interrupt-hidden-smooth-scroll.html	TIMEOUT	0/2	passes
 /css/cssom-view/matchMedia-display-none-iframe.html	TIMEOUT	0/1
-/css/cssom-view/matchMedia.html	TIMEOUT	1/10	passes
+/css/cssom-view/matchMedia.html	OK	2/10	passes
+	PASS	iframe.matchMedia("(max-height: 50px)") matches
 	PASS	window.matchMedia is a function
 /css/cssom-view/mouseEvent-offsetXY-svg.html	TIMEOUT	0/2	passes
 /css/cssom-view/mouseEvent.html	OK	2/3
@@ -203,7 +379,8 @@
 	PASS	Page loaded
 /css/cssom-view/scroll-behavior-scrollintoview-nested.html	TIMEOUT	0/2	passes
 /css/cssom-view/scroll-behavior-smooth-after-hiding-iframe.html	TIMEOUT	0/1	passes
-/css/cssom-view/scroll-behavior-smooth-navigation.html	TIMEOUT	0/3	passes
+/css/cssom-view/scroll-behavior-smooth-navigation.html	TIMEOUT	2/3
+	TIMEOUT	Make sure the page is ready for animation.
 /css/cssom-view/scroll-behavior-smooth-positions.html	TIMEOUT	0/23	passes
 /css/cssom-view/scroll-behavior-smooth.html	TIMEOUT	0/3	passes
 /css/cssom-view/scroll-behavior-subframe-root.html	TIMEOUT	0/1	passes
@@ -222,7 +399,8 @@
 /css/cssom-view/scrollIntoView-align-scrollport-covering-child.html	OK	0/1	passes
 /css/cssom-view/scrollIntoView-container.html	OK	0/5	passes
 /css/cssom-view/scrollIntoView-fixed-outside-of-viewport.html	OK	0/1	passes
-/css/cssom-view/scrollIntoView-fixed.html	OK	0/4	passes
+/css/cssom-view/scrollIntoView-fixed.html	OK	1/4	passes
+	PASS	[Box A] scrollIntoView from unscrollable position:fixed
 /css/cssom-view/scrollIntoView-horizontal-partially-visible.html	OK	0/1	passes
 /css/cssom-view/scrollIntoView-horizontal-tb-writing-mode-and-rtl-direction.html	OK	0/9	passes
 /css/cssom-view/scrollIntoView-horizontal-tb-writing-mode.html	OK	0/9	passes
@@ -272,7 +450,7 @@
 /css/cssom-view/scrollWidthHeight-overflow-visible-margin-collapsing.html	OK	140/140
 /css/cssom-view/scrollWidthHeight-overflow-visible-negative-margins.html	OK	50/50
 /css/cssom-view/scrollWidthHeight-subpixel-position.tentative.html	OK	36/36
-/css/cssom-view/scrolling-no-browsing-context.html	OK	1/1
+/css/cssom-view/scrolling-no-browsing-context.html	OK	0/1	passes
 /css/cssom-view/scrolling-quirks-vs-nonquirks.html	TIMEOUT	0/2	passes
 /css/cssom-view/scrollingElement.html	TIMEOUT	0/8	passes
 /css/cssom-view/scrollintoview-containingblock-chain.html	OK	0/1	passes
@@ -455,7 +633,7 @@
 /css/cssom/caretPositionFromPoint-in-flex-container.html	OK	0/3	passes
 /css/cssom/caretPositionFromPoint-svg-text-scaled.html	OK	0/2	passes
 /css/cssom/caretPositionFromPoint-textarea.html	OK	0/4	passes
-/css/cssom/caretPositionFromPoint-with-transformation.html	TIMEOUT	0/1	passes
+/css/cssom/caretPositionFromPoint-with-transformation.html	OK	0/1	passes
 /css/cssom/caretPositionFromPoint.html	OK	1/7	passes
 	PASS	document.caretPositionFromPoint() throws when called without the correct parameters
 /css/cssom/caretRangeFromPoint-replace-document.tentative.html	OK	0/1	passes
@@ -549,19 +727,199 @@
 /css/cssom/getComputedStyle-important.html	OK	2/2
 /css/cssom/getComputedStyle-inset-inline-containing-block-vertical.html	OK	0/2	passes
 /css/cssom/getComputedStyle-insets-absolute-roundtrip.html	OK	4/4
-/css/cssom/getComputedStyle-insets-absolute.html	TIMEOUT	0/1
-/css/cssom/getComputedStyle-insets-fixed.html	TIMEOUT	0/1
+/css/cssom/getComputedStyle-insets-absolute.html	OK	306/324
+	FAIL	horizontal-tb ltr inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
+	FAIL	horizontal-tb ltr inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
+	FAIL	horizontal-tb ltr inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
+	FAIL	horizontal-tb rtl inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
+	FAIL	horizontal-tb rtl inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
+	FAIL	horizontal-tb rtl inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
+	FAIL	vertical-lr ltr inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
+	FAIL	vertical-lr ltr inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
+	FAIL	vertical-lr ltr inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
+	FAIL	vertical-lr rtl inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
+	FAIL	vertical-lr rtl inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
+	FAIL	vertical-lr rtl inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
+	FAIL	vertical-rl ltr inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
+	FAIL	vertical-rl ltr inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
+	FAIL	vertical-rl ltr inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
+	FAIL	vertical-rl rtl inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
+	FAIL	vertical-rl rtl inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
+	FAIL	vertical-rl rtl inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
+/css/cssom/getComputedStyle-insets-fixed.html	OK	306/324
+	FAIL	horizontal-tb ltr inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
+	FAIL	horizontal-tb ltr inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
+	FAIL	horizontal-tb ltr inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
+	FAIL	horizontal-tb rtl inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
+	FAIL	horizontal-tb rtl inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
+	FAIL	horizontal-tb rtl inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
+	FAIL	vertical-lr ltr inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
+	FAIL	vertical-lr ltr inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
+	FAIL	vertical-lr ltr inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
+	FAIL	vertical-lr rtl inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
+	FAIL	vertical-lr rtl inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
+	FAIL	vertical-lr rtl inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
+	FAIL	vertical-rl ltr inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
+	FAIL	vertical-rl ltr inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
+	FAIL	vertical-rl ltr inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
+	FAIL	vertical-rl rtl inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
+	FAIL	vertical-rl rtl inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
+	FAIL	vertical-rl rtl inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
 /css/cssom/getComputedStyle-insets-grid.html	OK	0/5	passes
-/css/cssom/getComputedStyle-insets-nobox.html	TIMEOUT	0/1
-/css/cssom/getComputedStyle-insets-relative.html	TIMEOUT	0/1
+/css/cssom/getComputedStyle-insets-nobox.html	OK	216/216
+/css/cssom/getComputedStyle-insets-relative.html	OK	252/252
 /css/cssom/getComputedStyle-insets-relpos-block-in-inline.html	OK	2/4
 	FAIL	bottom
 	FAIL	top
 /css/cssom/getComputedStyle-insets-relpos-inline-002.html	OK	0/4	passes
 /css/cssom/getComputedStyle-insets-relpos-inline.html	TIMEOUT	0/1
-/css/cssom/getComputedStyle-insets-static.html	TIMEOUT	0/1
-/css/cssom/getComputedStyle-insets-sticky-container-for-abspos.html	TIMEOUT	0/1
-/css/cssom/getComputedStyle-insets-sticky.html	TIMEOUT	0/1
+/css/cssom/getComputedStyle-insets-static.html	OK	216/216
+/css/cssom/getComputedStyle-insets-sticky-container-for-abspos.html	OK	180/252
+	FAIL	horizontal-tb ltr inside horizontal-tb ltr - Percentages are absolutized into pixels
+	FAIL	horizontal-tb ltr inside horizontal-tb ltr - calc() is absolutized into pixels
+	FAIL	horizontal-tb ltr inside horizontal-tb rtl - Percentages are absolutized into pixels
+	FAIL	horizontal-tb ltr inside horizontal-tb rtl - calc() is absolutized into pixels
+	FAIL	horizontal-tb ltr inside vertical-lr ltr - Percentages are absolutized into pixels
+	FAIL	horizontal-tb ltr inside vertical-lr ltr - calc() is absolutized into pixels
+	FAIL	horizontal-tb ltr inside vertical-lr rtl - Percentages are absolutized into pixels
+	FAIL	horizontal-tb ltr inside vertical-lr rtl - calc() is absolutized into pixels
+	FAIL	horizontal-tb ltr inside vertical-rl ltr - Percentages are absolutized into pixels
+	FAIL	horizontal-tb ltr inside vertical-rl ltr - calc() is absolutized into pixels
+	FAIL	horizontal-tb ltr inside vertical-rl rtl - Percentages are absolutized into pixels
+	FAIL	horizontal-tb ltr inside vertical-rl rtl - calc() is absolutized into pixels
+	FAIL	horizontal-tb rtl inside horizontal-tb ltr - Percentages are absolutized into pixels
+	FAIL	horizontal-tb rtl inside horizontal-tb ltr - calc() is absolutized into pixels
+	FAIL	horizontal-tb rtl inside horizontal-tb rtl - Percentages are absolutized into pixels
+	FAIL	horizontal-tb rtl inside horizontal-tb rtl - calc() is absolutized into pixels
+	FAIL	horizontal-tb rtl inside vertical-lr ltr - Percentages are absolutized into pixels
+	FAIL	horizontal-tb rtl inside vertical-lr ltr - calc() is absolutized into pixels
+	FAIL	horizontal-tb rtl inside vertical-lr rtl - Percentages are absolutized into pixels
+	FAIL	horizontal-tb rtl inside vertical-lr rtl - calc() is absolutized into pixels
+	FAIL	horizontal-tb rtl inside vertical-rl ltr - Percentages are absolutized into pixels
+	FAIL	horizontal-tb rtl inside vertical-rl ltr - calc() is absolutized into pixels
+	FAIL	horizontal-tb rtl inside vertical-rl rtl - Percentages are absolutized into pixels
+	FAIL	horizontal-tb rtl inside vertical-rl rtl - calc() is absolutized into pixels
+	FAIL	vertical-lr ltr inside horizontal-tb ltr - Percentages are absolutized into pixels
+	FAIL	vertical-lr ltr inside horizontal-tb ltr - calc() is absolutized into pixels
+	FAIL	vertical-lr ltr inside horizontal-tb rtl - Percentages are absolutized into pixels
+	FAIL	vertical-lr ltr inside horizontal-tb rtl - calc() is absolutized into pixels
+	FAIL	vertical-lr ltr inside vertical-lr ltr - Percentages are absolutized into pixels
+	FAIL	vertical-lr ltr inside vertical-lr ltr - calc() is absolutized into pixels
+	FAIL	vertical-lr ltr inside vertical-lr rtl - Percentages are absolutized into pixels
+	FAIL	vertical-lr ltr inside vertical-lr rtl - calc() is absolutized into pixels
+	FAIL	vertical-lr ltr inside vertical-rl ltr - Percentages are absolutized into pixels
+	FAIL	vertical-lr ltr inside vertical-rl ltr - calc() is absolutized into pixels
+	FAIL	vertical-lr ltr inside vertical-rl rtl - Percentages are absolutized into pixels
+	FAIL	vertical-lr ltr inside vertical-rl rtl - calc() is absolutized into pixels
+	FAIL	vertical-lr rtl inside horizontal-tb ltr - Percentages are absolutized into pixels
+	FAIL	vertical-lr rtl inside horizontal-tb ltr - calc() is absolutized into pixels
+	FAIL	vertical-lr rtl inside horizontal-tb rtl - Percentages are absolutized into pixels
+	FAIL	vertical-lr rtl inside horizontal-tb rtl - calc() is absolutized into pixels
+	FAIL	vertical-lr rtl inside vertical-lr ltr - Percentages are absolutized into pixels
+	FAIL	vertical-lr rtl inside vertical-lr ltr - calc() is absolutized into pixels
+	FAIL	vertical-lr rtl inside vertical-lr rtl - Percentages are absolutized into pixels
+	FAIL	vertical-lr rtl inside vertical-lr rtl - calc() is absolutized into pixels
+	FAIL	vertical-lr rtl inside vertical-rl ltr - Percentages are absolutized into pixels
+	FAIL	vertical-lr rtl inside vertical-rl ltr - calc() is absolutized into pixels
+	FAIL	vertical-lr rtl inside vertical-rl rtl - Percentages are absolutized into pixels
+	FAIL	vertical-lr rtl inside vertical-rl rtl - calc() is absolutized into pixels
+	FAIL	vertical-rl ltr inside horizontal-tb ltr - Percentages are absolutized into pixels
+	FAIL	vertical-rl ltr inside horizontal-tb ltr - calc() is absolutized into pixels
+	FAIL	vertical-rl ltr inside horizontal-tb rtl - Percentages are absolutized into pixels
+	FAIL	vertical-rl ltr inside horizontal-tb rtl - calc() is absolutized into pixels
+	FAIL	vertical-rl ltr inside vertical-lr ltr - Percentages are absolutized into pixels
+	FAIL	vertical-rl ltr inside vertical-lr ltr - calc() is absolutized into pixels
+	FAIL	vertical-rl ltr inside vertical-lr rtl - Percentages are absolutized into pixels
+	FAIL	vertical-rl ltr inside vertical-lr rtl - calc() is absolutized into pixels
+	FAIL	vertical-rl ltr inside vertical-rl ltr - Percentages are absolutized into pixels
+	FAIL	vertical-rl ltr inside vertical-rl ltr - calc() is absolutized into pixels
+	FAIL	vertical-rl ltr inside vertical-rl rtl - Percentages are absolutized into pixels
+	FAIL	vertical-rl ltr inside vertical-rl rtl - calc() is absolutized into pixels
+	FAIL	vertical-rl rtl inside horizontal-tb ltr - Percentages are absolutized into pixels
+	FAIL	vertical-rl rtl inside horizontal-tb ltr - calc() is absolutized into pixels
+	FAIL	vertical-rl rtl inside horizontal-tb rtl - Percentages are absolutized into pixels
+	FAIL	vertical-rl rtl inside horizontal-tb rtl - calc() is absolutized into pixels
+	FAIL	vertical-rl rtl inside vertical-lr ltr - Percentages are absolutized into pixels
+	FAIL	vertical-rl rtl inside vertical-lr ltr - calc() is absolutized into pixels
+	FAIL	vertical-rl rtl inside vertical-lr rtl - Percentages are absolutized into pixels
+	FAIL	vertical-rl rtl inside vertical-lr rtl - calc() is absolutized into pixels
+	FAIL	vertical-rl rtl inside vertical-rl ltr - Percentages are absolutized into pixels
+	FAIL	vertical-rl rtl inside vertical-rl ltr - calc() is absolutized into pixels
+	FAIL	vertical-rl rtl inside vertical-rl rtl - Percentages are absolutized into pixels
+	FAIL	vertical-rl rtl inside vertical-rl rtl - calc() is absolutized into pixels
+/css/cssom/getComputedStyle-insets-sticky.html	OK	180/252
+	FAIL	horizontal-tb ltr inside horizontal-tb ltr - Percentages are absolutized into pixels
+	FAIL	horizontal-tb ltr inside horizontal-tb ltr - calc() is absolutized into pixels
+	FAIL	horizontal-tb ltr inside horizontal-tb rtl - Percentages are absolutized into pixels
+	FAIL	horizontal-tb ltr inside horizontal-tb rtl - calc() is absolutized into pixels
+	FAIL	horizontal-tb ltr inside vertical-lr ltr - Percentages are absolutized into pixels
+	FAIL	horizontal-tb ltr inside vertical-lr ltr - calc() is absolutized into pixels
+	FAIL	horizontal-tb ltr inside vertical-lr rtl - Percentages are absolutized into pixels
+	FAIL	horizontal-tb ltr inside vertical-lr rtl - calc() is absolutized into pixels
+	FAIL	horizontal-tb ltr inside vertical-rl ltr - Percentages are absolutized into pixels
+	FAIL	horizontal-tb ltr inside vertical-rl ltr - calc() is absolutized into pixels
+	FAIL	horizontal-tb ltr inside vertical-rl rtl - Percentages are absolutized into pixels
+	FAIL	horizontal-tb ltr inside vertical-rl rtl - calc() is absolutized into pixels
+	FAIL	horizontal-tb rtl inside horizontal-tb ltr - Percentages are absolutized into pixels
+	FAIL	horizontal-tb rtl inside horizontal-tb ltr - calc() is absolutized into pixels
+	FAIL	horizontal-tb rtl inside horizontal-tb rtl - Percentages are absolutized into pixels
+	FAIL	horizontal-tb rtl inside horizontal-tb rtl - calc() is absolutized into pixels
+	FAIL	horizontal-tb rtl inside vertical-lr ltr - Percentages are absolutized into pixels
+	FAIL	horizontal-tb rtl inside vertical-lr ltr - calc() is absolutized into pixels
+	FAIL	horizontal-tb rtl inside vertical-lr rtl - Percentages are absolutized into pixels
+	FAIL	horizontal-tb rtl inside vertical-lr rtl - calc() is absolutized into pixels
+	FAIL	horizontal-tb rtl inside vertical-rl ltr - Percentages are absolutized into pixels
+	FAIL	horizontal-tb rtl inside vertical-rl ltr - calc() is absolutized into pixels
+	FAIL	horizontal-tb rtl inside vertical-rl rtl - Percentages are absolutized into pixels
+	FAIL	horizontal-tb rtl inside vertical-rl rtl - calc() is absolutized into pixels
+	FAIL	vertical-lr ltr inside horizontal-tb ltr - Percentages are absolutized into pixels
+	FAIL	vertical-lr ltr inside horizontal-tb ltr - calc() is absolutized into pixels
+	FAIL	vertical-lr ltr inside horizontal-tb rtl - Percentages are absolutized into pixels
+	FAIL	vertical-lr ltr inside horizontal-tb rtl - calc() is absolutized into pixels
+	FAIL	vertical-lr ltr inside vertical-lr ltr - Percentages are absolutized into pixels
+	FAIL	vertical-lr ltr inside vertical-lr ltr - calc() is absolutized into pixels
+	FAIL	vertical-lr ltr inside vertical-lr rtl - Percentages are absolutized into pixels
+	FAIL	vertical-lr ltr inside vertical-lr rtl - calc() is absolutized into pixels
+	FAIL	vertical-lr ltr inside vertical-rl ltr - Percentages are absolutized into pixels
+	FAIL	vertical-lr ltr inside vertical-rl ltr - calc() is absolutized into pixels
+	FAIL	vertical-lr ltr inside vertical-rl rtl - Percentages are absolutized into pixels
+	FAIL	vertical-lr ltr inside vertical-rl rtl - calc() is absolutized into pixels
+	FAIL	vertical-lr rtl inside horizontal-tb ltr - Percentages are absolutized into pixels
+	FAIL	vertical-lr rtl inside horizontal-tb ltr - calc() is absolutized into pixels
+	FAIL	vertical-lr rtl inside horizontal-tb rtl - Percentages are absolutized into pixels
+	FAIL	vertical-lr rtl inside horizontal-tb rtl - calc() is absolutized into pixels
+	FAIL	vertical-lr rtl inside vertical-lr ltr - Percentages are absolutized into pixels
+	FAIL	vertical-lr rtl inside vertical-lr ltr - calc() is absolutized into pixels
+	FAIL	vertical-lr rtl inside vertical-lr rtl - Percentages are absolutized into pixels
+	FAIL	vertical-lr rtl inside vertical-lr rtl - calc() is absolutized into pixels
+	FAIL	vertical-lr rtl inside vertical-rl ltr - Percentages are absolutized into pixels
+	FAIL	vertical-lr rtl inside vertical-rl ltr - calc() is absolutized into pixels
+	FAIL	vertical-lr rtl inside vertical-rl rtl - Percentages are absolutized into pixels
+	FAIL	vertical-lr rtl inside vertical-rl rtl - calc() is absolutized into pixels
+	FAIL	vertical-rl ltr inside horizontal-tb ltr - Percentages are absolutized into pixels
+	FAIL	vertical-rl ltr inside horizontal-tb ltr - calc() is absolutized into pixels
+	FAIL	vertical-rl ltr inside horizontal-tb rtl - Percentages are absolutized into pixels
+	FAIL	vertical-rl ltr inside horizontal-tb rtl - calc() is absolutized into pixels
+	FAIL	vertical-rl ltr inside vertical-lr ltr - Percentages are absolutized into pixels
+	FAIL	vertical-rl ltr inside vertical-lr ltr - calc() is absolutized into pixels
+	FAIL	vertical-rl ltr inside vertical-lr rtl - Percentages are absolutized into pixels
+	FAIL	vertical-rl ltr inside vertical-lr rtl - calc() is absolutized into pixels
+	FAIL	vertical-rl ltr inside vertical-rl ltr - Percentages are absolutized into pixels
+	FAIL	vertical-rl ltr inside vertical-rl ltr - calc() is absolutized into pixels
+	FAIL	vertical-rl ltr inside vertical-rl rtl - Percentages are absolutized into pixels
+	FAIL	vertical-rl ltr inside vertical-rl rtl - calc() is absolutized into pixels
+	FAIL	vertical-rl rtl inside horizontal-tb ltr - Percentages are absolutized into pixels
+	FAIL	vertical-rl rtl inside horizontal-tb ltr - calc() is absolutized into pixels
+	FAIL	vertical-rl rtl inside horizontal-tb rtl - Percentages are absolutized into pixels
+	FAIL	vertical-rl rtl inside horizontal-tb rtl - calc() is absolutized into pixels
+	FAIL	vertical-rl rtl inside vertical-lr ltr - Percentages are absolutized into pixels
+	FAIL	vertical-rl rtl inside vertical-lr ltr - calc() is absolutized into pixels
+	FAIL	vertical-rl rtl inside vertical-lr rtl - Percentages are absolutized into pixels
+	FAIL	vertical-rl rtl inside vertical-lr rtl - calc() is absolutized into pixels
+	FAIL	vertical-rl rtl inside vertical-rl ltr - Percentages are absolutized into pixels
+	FAIL	vertical-rl rtl inside vertical-rl ltr - calc() is absolutized into pixels
+	FAIL	vertical-rl rtl inside vertical-rl rtl - Percentages are absolutized into pixels
+	FAIL	vertical-rl rtl inside vertical-rl rtl - calc() is absolutized into pixels
 /css/cssom/getComputedStyle-layout-dependent-removed-ib-sibling.html	OK	1/1
 /css/cssom/getComputedStyle-layout-dependent-replaced-into-ib-split.html	OK	1/1
 /css/cssom/getComputedStyle-line-height.html	OK	4/4
@@ -617,8 +975,260 @@
 /css/cssom/getComputedStyle-visibility-unset.html	OK	2/2
 /css/cssom/getComputedStyle-width-scroll.tentative.html	OK	1/1
 /css/cssom/grouping-rule-no-nested-declarations.html	OK	5/5
-/css/cssom/historical.html	OK	20/20
-/css/cssom/idlharness.html	OK	0/1	passes
+/css/cssom/historical.html	OK	13/20
+	FAIL	Historical Document member: enableStyleSheetsForSet
+	FAIL	Historical Document member: lastStyleSheetSet
+	FAIL	Historical Document member: preferredStyleSheetSet
+	FAIL	Historical Document member: preferredStylesheetSet
+	FAIL	Historical Document member: selectedStyleSheetSet
+	FAIL	Historical Document member: selectedStylesheetSet
+	FAIL	Historical Document member: styleSheetSets
+/css/cssom/idlharness.html	OK	252/497
+	FAIL	CSS namespace: property descriptor
+	FAIL	CSSGroupingRule interface: attribute cssRules
+	FAIL	CSSGroupingRule interface: calling deleteRule(unsigned long) on sheet.cssRules[4] with too few arguments must throw TypeError
+	FAIL	CSSGroupingRule interface: calling insertRule(CSSOMString, optional unsigned long) on sheet.cssRules[4] with too few arguments must throw TypeError
+	FAIL	CSSGroupingRule interface: existence and properties of interface object
+	FAIL	CSSGroupingRule interface: operation deleteRule(unsigned long)
+	FAIL	CSSGroupingRule interface: operation insertRule(CSSOMString, optional unsigned long)
+	FAIL	CSSGroupingRule interface: sheet.cssRules[4] must inherit property "cssRules" with the proper type
+	FAIL	CSSGroupingRule interface: sheet.cssRules[4] must inherit property "deleteRule(unsigned long)" with the proper type
+	FAIL	CSSGroupingRule interface: sheet.cssRules[4] must inherit property "insertRule(CSSOMString, optional unsigned long)" with the proper type
+	FAIL	CSSImportRule interface: attribute href
+	FAIL	CSSImportRule interface: attribute layerName
+	FAIL	CSSImportRule interface: attribute media
+	FAIL	CSSImportRule interface: attribute styleSheet
+	FAIL	CSSImportRule interface: attribute supportsText
+	FAIL	CSSImportRule interface: existence and properties of interface object
+	FAIL	CSSMarginRule interface: attribute name
+	FAIL	CSSMarginRule interface: attribute style
+	FAIL	CSSMarginRule interface: existence and properties of interface object
+	FAIL	CSSMarginRule interface: sheet.cssRules[2].cssRules[0] must inherit property "name" with the proper type
+	FAIL	CSSMarginRule interface: sheet.cssRules[2].cssRules[0] must inherit property "style" with the proper type
+	FAIL	CSSMarginRule must be primary interface of sheet.cssRules[2].cssRules[0]
+	FAIL	CSSNamespaceRule interface: attribute namespaceURI
+	FAIL	CSSNamespaceRule interface: attribute prefix
+	FAIL	CSSNamespaceRule interface: existence and properties of interface object
+	FAIL	CSSPageDescriptors interface object length
+	FAIL	CSSPageDescriptors interface object name
+	FAIL	CSSPageDescriptors interface: attribute bleed
+	FAIL	CSSPageDescriptors interface: attribute margin
+	FAIL	CSSPageDescriptors interface: attribute margin-bottom
+	FAIL	CSSPageDescriptors interface: attribute margin-left
+	FAIL	CSSPageDescriptors interface: attribute margin-right
+	FAIL	CSSPageDescriptors interface: attribute margin-top
+	FAIL	CSSPageDescriptors interface: attribute marginBottom
+	FAIL	CSSPageDescriptors interface: attribute marginLeft
+	FAIL	CSSPageDescriptors interface: attribute marginRight
+	FAIL	CSSPageDescriptors interface: attribute marginTop
+	FAIL	CSSPageDescriptors interface: attribute marks
+	FAIL	CSSPageDescriptors interface: attribute page-orientation
+	FAIL	CSSPageDescriptors interface: attribute pageOrientation
+	FAIL	CSSPageDescriptors interface: attribute size
+	FAIL	CSSPageDescriptors interface: existence and properties of interface object
+	FAIL	CSSPageDescriptors interface: existence and properties of interface prototype object
+	FAIL	CSSPageDescriptors interface: existence and properties of interface prototype object's "constructor" property
+	FAIL	CSSPageDescriptors interface: existence and properties of interface prototype object's @@unscopables property
+	FAIL	CSSPageDescriptors interface: sheet.cssRules[2].style must inherit property "bleed" with the proper type
+	FAIL	CSSPageDescriptors interface: sheet.cssRules[2].style must inherit property "margin" with the proper type
+	FAIL	CSSPageDescriptors interface: sheet.cssRules[2].style must inherit property "margin-bottom" with the proper type
+	FAIL	CSSPageDescriptors interface: sheet.cssRules[2].style must inherit property "margin-left" with the proper type
+	FAIL	CSSPageDescriptors interface: sheet.cssRules[2].style must inherit property "margin-right" with the proper type
+	FAIL	CSSPageDescriptors interface: sheet.cssRules[2].style must inherit property "margin-top" with the proper type
+	FAIL	CSSPageDescriptors interface: sheet.cssRules[2].style must inherit property "marginBottom" with the proper type
+	FAIL	CSSPageDescriptors interface: sheet.cssRules[2].style must inherit property "marginLeft" with the proper type
+	FAIL	CSSPageDescriptors interface: sheet.cssRules[2].style must inherit property "marginRight" with the proper type
+	FAIL	CSSPageDescriptors interface: sheet.cssRules[2].style must inherit property "marginTop" with the proper type
+	FAIL	CSSPageDescriptors interface: sheet.cssRules[2].style must inherit property "marks" with the proper type
+	FAIL	CSSPageDescriptors interface: sheet.cssRules[2].style must inherit property "page-orientation" with the proper type
+	FAIL	CSSPageDescriptors interface: sheet.cssRules[2].style must inherit property "pageOrientation" with the proper type
+	FAIL	CSSPageDescriptors interface: sheet.cssRules[2].style must inherit property "size" with the proper type
+	FAIL	CSSPageDescriptors must be primary interface of sheet.cssRules[2].style
+	FAIL	CSSPageRule interface: attribute selectorText
+	FAIL	CSSPageRule interface: attribute style
+	FAIL	CSSPageRule interface: existence and properties of interface object
+	FAIL	CSSPageRule interface: sheet.cssRules[2] must inherit property "selectorText" with the proper type
+	FAIL	CSSPageRule interface: sheet.cssRules[2] must inherit property "style" with the proper type
+	FAIL	CSSPageRule must be primary interface of sheet.cssRules[2]
+	FAIL	CSSRule interface: attribute cssText
+	FAIL	CSSRule interface: attribute parentRule
+	FAIL	CSSRule interface: attribute parentStyleSheet
+	FAIL	CSSRule interface: attribute type
+	FAIL	CSSRule interface: existence and properties of interface object
+	FAIL	CSSRule interface: sheet.cssRules[2].cssRules[0] must inherit property "CHARSET_RULE" with the proper type
+	FAIL	CSSRule interface: sheet.cssRules[2].cssRules[0] must inherit property "FONT_FACE_RULE" with the proper type
+	FAIL	CSSRule interface: sheet.cssRules[2].cssRules[0] must inherit property "IMPORT_RULE" with the proper type
+	FAIL	CSSRule interface: sheet.cssRules[2].cssRules[0] must inherit property "MARGIN_RULE" with the proper type
+	FAIL	CSSRule interface: sheet.cssRules[2].cssRules[0] must inherit property "MEDIA_RULE" with the proper type
+	FAIL	CSSRule interface: sheet.cssRules[2].cssRules[0] must inherit property "NAMESPACE_RULE" with the proper type
+	FAIL	CSSRule interface: sheet.cssRules[2].cssRules[0] must inherit property "PAGE_RULE" with the proper type
+	FAIL	CSSRule interface: sheet.cssRules[2].cssRules[0] must inherit property "STYLE_RULE" with the proper type
+	FAIL	CSSRule interface: sheet.cssRules[2].cssRules[0] must inherit property "cssText" with the proper type
+	FAIL	CSSRule interface: sheet.cssRules[2].cssRules[0] must inherit property "parentRule" with the proper type
+	FAIL	CSSRule interface: sheet.cssRules[2].cssRules[0] must inherit property "parentStyleSheet" with the proper type
+	FAIL	CSSRule interface: sheet.cssRules[2].cssRules[0] must inherit property "type" with the proper type
+	FAIL	CSSRule interface: sheet.cssRules[4] must inherit property "CHARSET_RULE" with the proper type
+	FAIL	CSSRule interface: sheet.cssRules[4] must inherit property "FONT_FACE_RULE" with the proper type
+	FAIL	CSSRule interface: sheet.cssRules[4] must inherit property "IMPORT_RULE" with the proper type
+	FAIL	CSSRule interface: sheet.cssRules[4] must inherit property "MARGIN_RULE" with the proper type
+	FAIL	CSSRule interface: sheet.cssRules[4] must inherit property "MEDIA_RULE" with the proper type
+	FAIL	CSSRule interface: sheet.cssRules[4] must inherit property "NAMESPACE_RULE" with the proper type
+	FAIL	CSSRule interface: sheet.cssRules[4] must inherit property "PAGE_RULE" with the proper type
+	FAIL	CSSRule interface: sheet.cssRules[4] must inherit property "STYLE_RULE" with the proper type
+	FAIL	CSSRule interface: sheet.cssRules[4] must inherit property "cssText" with the proper type
+	FAIL	CSSRule interface: sheet.cssRules[4] must inherit property "parentRule" with the proper type
+	FAIL	CSSRule interface: sheet.cssRules[4] must inherit property "parentStyleSheet" with the proper type
+	FAIL	CSSRule interface: sheet.cssRules[4] must inherit property "type" with the proper type
+	FAIL	CSSRuleList interface: attribute length
+	FAIL	CSSRuleList interface: calling item(unsigned long) on sheet.cssRules with too few arguments must throw TypeError
+	FAIL	CSSRuleList interface: existence and properties of interface object
+	FAIL	CSSRuleList interface: operation item(unsigned long)
+	FAIL	CSSStyleDeclaration interface: attribute cssText
+	FAIL	CSSStyleDeclaration interface: attribute length
+	FAIL	CSSStyleDeclaration interface: attribute parentRule
+	FAIL	CSSStyleDeclaration interface: calling getPropertyPriority(CSSOMString) on getComputedStyle(svg_element) with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling getPropertyPriority(CSSOMString) on sheet.cssRules[2].cssRules[0].style with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling getPropertyPriority(CSSOMString) on sheet.cssRules[2].style with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling getPropertyPriority(CSSOMString) on sheet.cssRules[4].style with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling getPropertyPriority(CSSOMString) on style_element.style with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling getPropertyPriority(CSSOMString) on svg_element.style with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling getPropertyValue(CSSOMString) on getComputedStyle(svg_element) with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling getPropertyValue(CSSOMString) on sheet.cssRules[2].cssRules[0].style with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling getPropertyValue(CSSOMString) on sheet.cssRules[2].style with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling getPropertyValue(CSSOMString) on sheet.cssRules[4].style with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling getPropertyValue(CSSOMString) on style_element.style with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling getPropertyValue(CSSOMString) on svg_element.style with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling item(unsigned long) on getComputedStyle(svg_element) with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling item(unsigned long) on sheet.cssRules[2].cssRules[0].style with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling item(unsigned long) on sheet.cssRules[2].style with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling item(unsigned long) on sheet.cssRules[4].style with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling item(unsigned long) on style_element.style with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling item(unsigned long) on svg_element.style with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling removeProperty(CSSOMString) on getComputedStyle(svg_element) with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling removeProperty(CSSOMString) on sheet.cssRules[2].cssRules[0].style with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling removeProperty(CSSOMString) on sheet.cssRules[2].style with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling removeProperty(CSSOMString) on sheet.cssRules[4].style with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling removeProperty(CSSOMString) on style_element.style with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling removeProperty(CSSOMString) on svg_element.style with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling setProperty(CSSOMString, CSSOMString, optional CSSOMString) on getComputedStyle(svg_element) with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling setProperty(CSSOMString, CSSOMString, optional CSSOMString) on sheet.cssRules[2].cssRules[0].style with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling setProperty(CSSOMString, CSSOMString, optional CSSOMString) on sheet.cssRules[2].style with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling setProperty(CSSOMString, CSSOMString, optional CSSOMString) on sheet.cssRules[4].style with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling setProperty(CSSOMString, CSSOMString, optional CSSOMString) on style_element.style with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: calling setProperty(CSSOMString, CSSOMString, optional CSSOMString) on svg_element.style with too few arguments must throw TypeError
+	FAIL	CSSStyleDeclaration interface: existence and properties of interface object
+	FAIL	CSSStyleDeclaration interface: operation getPropertyPriority(CSSOMString)
+	FAIL	CSSStyleDeclaration interface: operation getPropertyValue(CSSOMString)
+	FAIL	CSSStyleDeclaration interface: operation item(unsigned long)
+	FAIL	CSSStyleDeclaration interface: operation removeProperty(CSSOMString)
+	FAIL	CSSStyleDeclaration interface: operation setProperty(CSSOMString, CSSOMString, optional CSSOMString)
+	FAIL	CSSStyleDeclaration interface: sheet.cssRules[2].cssRules[0].style must inherit property "cssText" with the proper type
+	FAIL	CSSStyleDeclaration interface: sheet.cssRules[2].cssRules[0].style must inherit property "getPropertyPriority(CSSOMString)" with the proper type
+	FAIL	CSSStyleDeclaration interface: sheet.cssRules[2].cssRules[0].style must inherit property "getPropertyValue(CSSOMString)" with the proper type
+	FAIL	CSSStyleDeclaration interface: sheet.cssRules[2].cssRules[0].style must inherit property "item(unsigned long)" with the proper type
+	FAIL	CSSStyleDeclaration interface: sheet.cssRules[2].cssRules[0].style must inherit property "length" with the proper type
+	FAIL	CSSStyleDeclaration interface: sheet.cssRules[2].cssRules[0].style must inherit property "parentRule" with the proper type
+	FAIL	CSSStyleDeclaration interface: sheet.cssRules[2].cssRules[0].style must inherit property "removeProperty(CSSOMString)" with the proper type
+	FAIL	CSSStyleDeclaration interface: sheet.cssRules[2].cssRules[0].style must inherit property "setProperty(CSSOMString, CSSOMString, optional CSSOMString)" with the proper type
+	FAIL	CSSStyleDeclaration interface: sheet.cssRules[2].style must inherit property "cssText" with the proper type
+	FAIL	CSSStyleDeclaration interface: sheet.cssRules[2].style must inherit property "getPropertyPriority(CSSOMString)" with the proper type
+	FAIL	CSSStyleDeclaration interface: sheet.cssRules[2].style must inherit property "getPropertyValue(CSSOMString)" with the proper type
+	FAIL	CSSStyleDeclaration interface: sheet.cssRules[2].style must inherit property "item(unsigned long)" with the proper type
+	FAIL	CSSStyleDeclaration interface: sheet.cssRules[2].style must inherit property "length" with the proper type
+	FAIL	CSSStyleDeclaration interface: sheet.cssRules[2].style must inherit property "parentRule" with the proper type
+	FAIL	CSSStyleDeclaration interface: sheet.cssRules[2].style must inherit property "removeProperty(CSSOMString)" with the proper type
+	FAIL	CSSStyleDeclaration interface: sheet.cssRules[2].style must inherit property "setProperty(CSSOMString, CSSOMString, optional CSSOMString)" with the proper type
+	FAIL	CSSStyleDeclaration interface: sheet.cssRules[4].style must inherit property "cssText" with the proper type
+	FAIL	CSSStyleDeclaration interface: sheet.cssRules[4].style must inherit property "getPropertyPriority(CSSOMString)" with the proper type
+	FAIL	CSSStyleDeclaration interface: sheet.cssRules[4].style must inherit property "getPropertyValue(CSSOMString)" with the proper type
+	FAIL	CSSStyleDeclaration interface: sheet.cssRules[4].style must inherit property "item(unsigned long)" with the proper type
+	FAIL	CSSStyleDeclaration interface: sheet.cssRules[4].style must inherit property "length" with the proper type
+	FAIL	CSSStyleDeclaration interface: sheet.cssRules[4].style must inherit property "parentRule" with the proper type
+	FAIL	CSSStyleDeclaration interface: sheet.cssRules[4].style must inherit property "removeProperty(CSSOMString)" with the proper type
+	FAIL	CSSStyleDeclaration interface: sheet.cssRules[4].style must inherit property "setProperty(CSSOMString, CSSOMString, optional CSSOMString)" with the proper type
+	FAIL	CSSStyleProperties interface object length
+	FAIL	CSSStyleProperties interface object name
+	FAIL	CSSStyleProperties interface: attribute cssFloat
+	FAIL	CSSStyleProperties interface: existence and properties of interface object
+	FAIL	CSSStyleProperties interface: existence and properties of interface prototype object
+	FAIL	CSSStyleProperties interface: existence and properties of interface prototype object's "constructor" property
+	FAIL	CSSStyleProperties interface: existence and properties of interface prototype object's @@unscopables property
+	FAIL	CSSStyleProperties interface: sheet.cssRules[2].cssRules[0].style must inherit property "cssFloat" with the proper type
+	FAIL	CSSStyleProperties interface: sheet.cssRules[4].style must inherit property "cssFloat" with the proper type
+	FAIL	CSSStyleProperties must be primary interface of getComputedStyle(svg_element)
+	FAIL	CSSStyleProperties must be primary interface of sheet.cssRules[2].cssRules[0].style
+	FAIL	CSSStyleProperties must be primary interface of sheet.cssRules[4].style
+	FAIL	CSSStyleProperties must be primary interface of style_element.style
+	FAIL	CSSStyleProperties must be primary interface of svg_element.style
+	FAIL	CSSStyleRule interface: attribute selectorText
+	FAIL	CSSStyleRule interface: attribute style
+	FAIL	CSSStyleRule interface: existence and properties of interface object
+	FAIL	CSSStyleRule interface: sheet.cssRules[4] must inherit property "selectorText" with the proper type
+	FAIL	CSSStyleRule interface: sheet.cssRules[4] must inherit property "style" with the proper type
+	FAIL	CSSStyleRule must be primary interface of sheet.cssRules[4]
+	FAIL	CSSStyleSheet interface: attribute cssRules
+	FAIL	CSSStyleSheet interface: attribute ownerRule
+	FAIL	CSSStyleSheet interface: attribute rules
+	FAIL	CSSStyleSheet interface: calling replace(USVString) on sheet with too few arguments must throw TypeError
+	FAIL	CSSStyleSheet interface: existence and properties of interface object
+	FAIL	CSSStyleSheet interface: existence and properties of interface prototype object
+	FAIL	CSSStyleSheet interface: operation addRule(optional DOMString, optional DOMString, optional unsigned long)
+	FAIL	CSSStyleSheet interface: operation deleteRule(unsigned long)
+	FAIL	CSSStyleSheet interface: operation insertRule(CSSOMString, optional unsigned long)
+	FAIL	CSSStyleSheet interface: operation removeRule(optional unsigned long)
+	FAIL	CSSStyleSheet interface: operation replace(USVString)
+	FAIL	CSSStyleSheet interface: operation replaceSync(USVString)
+	FAIL	Document interface: attribute adoptedStyleSheets
+	FAIL	Document interface: attribute styleSheets
+	FAIL	Document interface: document must inherit property "styleSheets" with the proper type
+	FAIL	Document interface: new Document() must inherit property "adoptedStyleSheets" with the proper type
+	FAIL	Document interface: new Document() must inherit property "styleSheets" with the proper type
+	FAIL	HTMLElement interface: attribute style
+	FAIL	HTMLLinkElement interface: attribute sheet
+	FAIL	HTMLStyleElement interface: attribute sheet
+	FAIL	MathMLElement interface: attribute style
+	FAIL	MediaList interface: attribute length
+	FAIL	MediaList interface: attribute mediaText
+	FAIL	MediaList interface: calling appendMedium(CSSOMString) on sheet.media with too few arguments must throw TypeError
+	FAIL	MediaList interface: calling deleteMedium(CSSOMString) on sheet.media with too few arguments must throw TypeError
+	FAIL	MediaList interface: calling item(unsigned long) on sheet.media with too few arguments must throw TypeError
+	FAIL	MediaList interface: existence and properties of interface object
+	FAIL	MediaList interface: existence and properties of interface prototype object
+	FAIL	MediaList interface: operation appendMedium(CSSOMString)
+	FAIL	MediaList interface: operation deleteMedium(CSSOMString)
+	FAIL	MediaList interface: operation item(unsigned long)
+	FAIL	MediaList interface: sheet.media must inherit property "length" with the proper type
+	FAIL	MediaList interface: stringifier
+	FAIL	ProcessingInstruction interface: attribute sheet
+	FAIL	ProcessingInstruction interface: xmlss_pi must inherit property "sheet" with the proper type
+	FAIL	SVGElement interface: attribute style
+	FAIL	SVGStyleElement interface: attribute sheet
+	FAIL	ShadowRoot interface: attribute adoptedStyleSheets
+	FAIL	ShadowRoot interface: attribute styleSheets
+	FAIL	Stringification of document.styleSheets
+	FAIL	Stringification of getComputedStyle(svg_element)
+	FAIL	Stringification of sheet.cssRules[2]
+	FAIL	Stringification of sheet.cssRules[2].cssRules[0]
+	FAIL	Stringification of sheet.cssRules[2].cssRules[0].style
+	FAIL	Stringification of sheet.cssRules[2].style
+	FAIL	Stringification of sheet.cssRules[4]
+	FAIL	Stringification of sheet.cssRules[4].style
+	FAIL	Stringification of style_element.style
+	FAIL	Stringification of svg_element.style
+	FAIL	StyleSheet interface object name
+	FAIL	StyleSheet interface: attribute disabled
+	FAIL	StyleSheet interface: attribute href
+	FAIL	StyleSheet interface: attribute media
+	FAIL	StyleSheet interface: attribute ownerNode
+	FAIL	StyleSheet interface: attribute parentStyleSheet
+	FAIL	StyleSheet interface: attribute title
+	FAIL	StyleSheet interface: attribute type
+	FAIL	StyleSheet interface: existence and properties of interface object
+	FAIL	StyleSheetList interface: attribute length
+	FAIL	StyleSheetList interface: calling item(unsigned long) on document.styleSheets with too few arguments must throw TypeError
+	FAIL	StyleSheetList interface: existence and properties of interface object
+	FAIL	StyleSheetList interface: operation item(unsigned long)
+	FAIL	Window interface: operation getComputedStyle(Element, optional CSSOMString?)
 /css/cssom/import-namespace-invalid-prelude.html	OK	8/8
 /css/cssom/inline-style-001.html	OK	5/5
 /css/cssom/insertRule-across-context.html	OK	0/2	passes
@@ -634,8 +1244,7 @@
 /css/cssom/medialist-appendmedium-parse-single-and-dedup.html	OK	1/3	passes
 	PASS	appendMedium does not append a duplicate medium
 /css/cssom/medialist-deletemedium-parse-and-remove-all.html	OK	0/2	passes
-/css/cssom/medialist-interfaces-001.html	OK	1/4	passes
-	PASS	mediatest_medialist_serialize_empty
+/css/cssom/medialist-interfaces-001.html	OK	4/4
 /css/cssom/medialist-interfaces-002.html	OK	1/3	passes
 	PASS	deleteMedium_removes_correct_medium
 /css/cssom/medialist-interfaces-004.html	OK	2/2

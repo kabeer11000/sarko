@@ -58,7 +58,7 @@
 /wasm/jsapi/global/value-get-set.any.html	OK	67/68
 	FAIL	Calling setter without argument
 /wasm/jsapi/global/valueOf.any.html	OK	2/2
-/wasm/jsapi/idlharness.any.html	OK	0/1	passes
+/wasm/jsapi/idlharness.any.html	TIMEOUT	0/1
 /wasm/jsapi/instance/constructor-bad-imports.any.html	OK	80/80
 /wasm/jsapi/instance/constructor-caching.any.html	OK	0/1	passes
 /wasm/jsapi/instance/constructor.any.html	OK	24/29

@@ -109,14 +109,17 @@
 /IndexedDB/idbdatabase_deleteObjectStore.any.html	OK	0/3	passes
 /IndexedDB/idbdatabase_transaction.any.html	OK	1/5	passes
 	PASS	Opening a transaction defaults to a read-only mode
-/IndexedDB/idbfactory-databases-opaque-origin.html	TIMEOUT	0/4	passes
-/IndexedDB/idbfactory-deleteDatabase-opaque-origin.html	TIMEOUT	0/4	passes
+/IndexedDB/idbfactory-databases-opaque-origin.html	TIMEOUT	1/4	passes
+	PASS	IDBFactory.databases() in non-sandboxed iframe should not reject
+/IndexedDB/idbfactory-deleteDatabase-opaque-origin.html	TIMEOUT	1/4	passes
+	PASS	IDBFactory.deleteDatabase() in non-sandboxed iframe should not throw
 /IndexedDB/idbfactory-deleteDatabase-request-success.any.html	OK	1/1
 /IndexedDB/idbfactory-inherited-origin.window.html?urlType=blank	TIMEOUT	0/1	passes
 /IndexedDB/idbfactory-inherited-origin.window.html?urlType=origin	TIMEOUT	0/1	passes
 /IndexedDB/idbfactory-inherited-origin.window.html?urlType=srcdoc	TIMEOUT	0/1	passes
 /IndexedDB/idbfactory-open-error-properties.any.html	OK	0/1	passes
-/IndexedDB/idbfactory-open-opaque-origin.html	TIMEOUT	0/4	passes
+/IndexedDB/idbfactory-open-opaque-origin.html	TIMEOUT	1/4	passes
+	PASS	IDBFactory.open() in non-sandboxed iframe should not throw
 /IndexedDB/idbfactory-open-request-error.any.html	OK	1/1
 /IndexedDB/idbfactory-open-request-success.any.html	OK	1/1
 /IndexedDB/idbfactory-origin-isolation.html	TIMEOUT	0/1	passes
@@ -261,7 +264,74 @@
 	FAIL	IDBTransaction.objectStoreNames - unusual names
 	FAIL	IDBTransaction.objectStoreNames - value after close
 /IndexedDB/idbversionchangeevent.any.html	OK	0/1	passes
-/IndexedDB/idlharness.any.html	OK	0/1	passes
+/IndexedDB/idlharness.any.html	ERROR	67/207	passes
+	PASS	IDBCursor interface object name
+	PASS	IDBCursor interface: existence and properties of interface prototype object
+	PASS	IDBCursor interface: existence and properties of interface prototype object's "constructor" property
+	PASS	IDBCursor interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	IDBCursorWithValue interface object length
+	PASS	IDBCursorWithValue interface object name
+	PASS	IDBCursorWithValue interface: existence and properties of interface prototype object
+	PASS	IDBCursorWithValue interface: existence and properties of interface prototype object's "constructor" property
+	PASS	IDBCursorWithValue interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	IDBDatabase interface object name
+	PASS	IDBDatabase interface: existence and properties of interface prototype object's "constructor" property
+	PASS	IDBDatabase interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	IDBFactory interface object length
+	PASS	IDBFactory interface object name
+	PASS	IDBFactory interface: [object Object] must inherit property "cmp(any, any)" with the proper type
+	PASS	IDBFactory interface: [object Object] must inherit property "databases()" with the proper type
+	PASS	IDBFactory interface: [object Object] must inherit property "deleteDatabase(DOMString)" with the proper type
+	PASS	IDBFactory interface: [object Object] must inherit property "open(DOMString, optional unsigned long long)" with the proper type
+	PASS	IDBFactory interface: existence and properties of interface prototype object
+	PASS	IDBFactory interface: existence and properties of interface prototype object's "constructor" property
+	PASS	IDBFactory interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	IDBFactory must be primary interface of [object Object]
+	PASS	IDBIndex interface object name
+	PASS	IDBIndex interface: existence and properties of interface prototype object
+	PASS	IDBIndex interface: existence and properties of interface prototype object's "constructor" property
+	PASS	IDBIndex interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	IDBKeyRange interface object name
+	PASS	IDBKeyRange interface: [object Object] must inherit property "bound(any, any, optional boolean, optional boolean)" with the proper type
+	PASS	IDBKeyRange interface: [object Object] must inherit property "includes(any)" with the proper type
+	PASS	IDBKeyRange interface: [object Object] must inherit property "lowerBound(any, optional boolean)" with the proper type
+	PASS	IDBKeyRange interface: [object Object] must inherit property "only(any)" with the proper type
+	PASS	IDBKeyRange interface: [object Object] must inherit property "upperBound(any, optional boolean)" with the proper type
+	PASS	IDBKeyRange interface: existence and properties of interface prototype object
+	PASS	IDBKeyRange interface: existence and properties of interface prototype object's "constructor" property
+	PASS	IDBKeyRange interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	IDBKeyRange must be primary interface of [object Object]
+	PASS	IDBObjectStore interface object name
+	PASS	IDBObjectStore interface: existence and properties of interface prototype object
+	PASS	IDBObjectStore interface: existence and properties of interface prototype object's "constructor" property
+	PASS	IDBObjectStore interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	IDBOpenDBRequest interface object length
+	PASS	IDBOpenDBRequest interface object name
+	PASS	IDBOpenDBRequest interface: existence and properties of interface prototype object
+	PASS	IDBOpenDBRequest interface: existence and properties of interface prototype object's "constructor" property
+	PASS	IDBOpenDBRequest interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	IDBRequest interface object name
+	PASS	IDBRequest interface: existence and properties of interface prototype object's "constructor" property
+	PASS	IDBRequest interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	IDBTransaction interface object name
+	PASS	IDBTransaction interface: existence and properties of interface prototype object's "constructor" property
+	PASS	IDBTransaction interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	IDBVersionChangeEvent interface object name
+	PASS	IDBVersionChangeEvent interface: existence and properties of interface prototype object's "constructor" property
+	PASS	IDBVersionChangeEvent interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	IDBVersionChangeEvent must be primary interface of new IDBVersionChangeEvent("type")
+	PASS	Partial interface Window: member names are unique
+	PASS	Partial interface mixin WindowOrWorkerGlobalScope: member names are unique
+	PASS	Partial interface mixin WindowOrWorkerGlobalScope: original interface mixin defined
+	PASS	Window includes AnimationFrameProvider: member names are unique
+	PASS	Window includes GlobalEventHandlers: member names are unique
+	PASS	Window includes WindowEventHandlers: member names are unique
+	PASS	Window includes WindowLocalStorage: member names are unique
+	PASS	Window includes WindowOrWorkerGlobalScope: member names are unique
+	PASS	Window includes WindowSessionStorage: member names are unique
+	PASS	WorkerGlobalScope includes WindowOrWorkerGlobalScope: member names are unique
+	PASS	idl_test setup
+	PASS	idl_test validation
 /IndexedDB/index_sort_order.any.html	OK	1/1
 /IndexedDB/interleaved-cursors-large.any.html	OK	0/1	passes
 /IndexedDB/interleaved-cursors-small.any.html	OK	0/3	passes

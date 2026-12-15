@@ -1,18 +1,20 @@
 # WPT baseline for resize-observer/ (scripts/wpt/report.py update; format in its docstring).
 /resize-observer/calculate-depth-for-node.html	OK	1/1
 /resize-observer/callback-cross-realm-report-exception.html	TIMEOUT	0/1
-/resize-observer/change-layout-in-error.html	TIMEOUT	0/1	passes
+/resize-observer/change-layout-in-error.html	OK	1/1
+/resize-observer/devicepixel.html	TIMEOUT	0/1
+/resize-observer/devicepixel2.html	TIMEOUT	0/1
 /resize-observer/entry-size-arrays-cached.html	OK	1/1
-/resize-observer/eventloop.html	TIMEOUT	1/2
-	NOTRUN	guard
+/resize-observer/eventloop.html	OK	5/5
 /resize-observer/fragments.html	TIMEOUT	1/5	passes
 	PASS	Single fragment
-/resize-observer/idlharness.window.html	OK	0/1	passes
-/resize-observer/notify.html	ERROR	14/15
-	FAIL	test3: dimensions match
+/resize-observer/idlharness.window.html	OK	49/49
+/resize-observer/iframe-same-origin.html	TIMEOUT	0/1
+/resize-observer/multiple-observers-with-mutation-crash.html	TIMEOUT	0/1
+/resize-observer/notify.html	ERROR	15/15
 /resize-observer/observe-001.html	OK	1/1
 /resize-observer/observe-002.html	OK	1/1
-/resize-observer/observe-003.html	OK	0/1	passes
+/resize-observer/observe-003.html	OK	1/1
 /resize-observer/observe-004.html	OK	1/1
 /resize-observer/observe-005.html	OK	1/1
 /resize-observer/observe-006.html	TIMEOUT	0/1
@@ -25,12 +27,12 @@
 /resize-observer/observe-013.html	OK	0/1	passes
 /resize-observer/observe-014.html	OK	0/1	passes
 /resize-observer/observe-015.html	OK	1/1
-/resize-observer/observe-016.html	OK	0/1	passes
+/resize-observer/observe-016.html	OK	1/1
 /resize-observer/observe-017.html	OK	1/1
 /resize-observer/observe-018.html	OK	1/1
 /resize-observer/observe-019.html	OK	1/1
 /resize-observer/observe-020.html	OK	0/1	passes
-/resize-observer/ordering.html	OK	0/1	passes
+/resize-observer/ordering.html	OK	1/1
 /resize-observer/scrollbars-2.html	OK	1/1
 /resize-observer/scrollbars.html	TIMEOUT	0/1	passes
 /resize-observer/svg-with-css-box-001.html	OK	3/4

@@ -59,7 +59,7 @@
 /workers/WorkerNavigator_platform.htm	OK	0/1	passes
 /workers/WorkerNavigator_userAgent.htm	OK	1/1
 /workers/WorkerNavigator_userAgentData.http.html	OK	1/1
-/workers/WorkerPerformanceNow.html	OK	1/1
+/workers/WorkerPerformanceNow.html	OK	0/1	passes
 /workers/Worker_ErrorEvent_bubbles_cancelable.htm	OK	0/1	passes
 /workers/Worker_ErrorEvent_error.htm	TIMEOUT	1/3	passes
 	PASS	Worker_ErrorEvent_error
@@ -176,7 +176,7 @@
 /workers/interfaces/WorkerUtils/navigator/006.html	OK	1/1
 /workers/interfaces/WorkerUtils/navigator/007.html	OK	0/1	passes
 /workers/interfaces/WorkerUtils/navigator/language.html	OK	1/1
-/workers/modules/dedicated-worker-blob-url-sandboxed-iframe.html	TIMEOUT	0/1
+/workers/modules/dedicated-worker-blob-url-sandboxed-iframe.html	TIMEOUT	0/4	passes
 /workers/modules/dedicated-worker-blob-url.window.html	OK	2/4
 	FAIL	A module worker created from a blob URL can import another blob URL.
 	FAIL	A module worker created from a blob URL revoked immediately after construction can import another blob URL.

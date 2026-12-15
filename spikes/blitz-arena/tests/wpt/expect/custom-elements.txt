@@ -29,24 +29,26 @@
 	FAIL	customElements.whenDefined must return the same promise each time invoked for a valid custom element name which has not been defined
 /custom-elements/Document-createElement-customized-builtins.html	OK	1/4	passes
 	PASS	document.createElement must create an instance of autonomous custom elements when it has is attribute
-/custom-elements/Document-createElement.html	TIMEOUT	8/36	passes
+/custom-elements/Document-createElement.html	TIMEOUT	7/36	passes
 	PASS	document.createElement must create an instance of custom elements
 	PASS	document.createElement must not report a NotSupportedError when an element child is added and removed during construction
 	PASS	document.createElement must not report a NotSupportedError when the element is adopted back from a a cloned document during construction
 	PASS	document.createElement must not report a NotSupportedError when the element is adopted back from a a document created by createHTMLDocument during construction
-	PASS	document.createElement must not report a NotSupportedError when the element is adopted back from a an HTML document created by createDocument during construction
 	PASS	document.createElement must not report a NotSupportedError when the element is adopted back from a the document of the template elements during construction
 	PASS	document.createElement must not report a NotSupportedError when the element is inserted and removed from another element during construction
 	PASS	document.createElement with undefined options value should be upgraded.
 /custom-elements/Document-createElementNS-customized-builtins.html	OK	1/3	passes
 	PASS	builtin: document.createElementNS should check namespaces.
-/custom-elements/Document-createElementNS-prefix-timing.html	OK	0/3	passes
-/custom-elements/Document-createElementNS.html	OK	1/4	passes
-	PASS	autonomous: document.createElementNS with undefined options value should be upgraded.
+/custom-elements/Document-createElementNS-prefix-timing.html	OK	1/3	passes
+	PASS	Nested createElementNS calls do not corrupt prefix state
+/custom-elements/Document-createElementNS.html	OK	2/4
+	FAIL	autonomous: document.createElementNS should check namespaces.
+	FAIL	autonomous: document.createElementNS should not create HTMLUnknownElement for a valid custom element name
 /custom-elements/ElementInternals-accessibility-values.html	OK	0/49	passes
 /custom-elements/ElementInternals-accessibility.html	OK	1/50	passes
 	PASS	ariaErrorMessageElement is not defined in ElementInternals
 /custom-elements/ElementInternals-accessibility.tentative.html	OK	0/3	passes
+/custom-elements/ElementInternals-role.html	OK	0/68	passes
 /custom-elements/HTMLElement-attachInternals.html	OK	0/4	passes
 /custom-elements/HTMLElement-constructor-customized-builtins.html	OK	0/2	passes
 /custom-elements/HTMLElement-constructor.html	OK	8/12
@@ -56,197 +58,242 @@
 	FAIL	HTMLElement constructor must throw a TypeError when NewTarget is equal to itself via a Proxy object
 /custom-elements/adopted-callback.html	TIMEOUT	1/71	passes
 	PASS	Inserting a custom element into the owner document must not enqueue and invoke adoptedCallback
-/custom-elements/append-children-to-new-parent-cycle.html	TIMEOUT	0/1	passes
+/custom-elements/append-children-to-new-parent-cycle.html	OK	1/1
 /custom-elements/attribute-changed-callback.html	OK	9/13
 	FAIL	Mutating attributeChangedCallback after calling customElements.define must not affect the callback being invoked
 	FAIL	setAttributeNS and removeAttributeNS must enqueue and invoke attributeChangedCallback
 	FAIL	setAttributeNode and removeAttributeNS must enqueue and invoke attributeChangedCallback for an SVG attribute
 	FAIL	setAttributeNode and removeAttributeNode must enqueue and invoke attributeChangedCallback for an HTML attribute
-/custom-elements/builtin-coverage.html	OK	176/374	passes
-	PASS	a: Define a customized built-in element
-	PASS	a: Operator 'new' should instantiate a customized built-in element
-	PASS	abbr: Define a customized built-in element
-	PASS	abbr: Operator 'new' should instantiate a customized built-in element
-	PASS	address: Define a customized built-in element
-	PASS	address: Operator 'new' should instantiate a customized built-in element
-	PASS	area: Define a customized built-in element
-	PASS	area: Operator 'new' should instantiate a customized built-in element
-	PASS	article: Define a customized built-in element
-	PASS	article: Operator 'new' should instantiate a customized built-in element
-	PASS	aside: Define a customized built-in element
-	PASS	aside: Operator 'new' should instantiate a customized built-in element
-	PASS	audio: Define a customized built-in element
-	PASS	audio: Operator 'new' should instantiate a customized built-in element
-	PASS	b: Define a customized built-in element
-	PASS	b: Operator 'new' should instantiate a customized built-in element
-	PASS	bdi: Define a customized built-in element
-	PASS	bdi: Operator 'new' should instantiate a customized built-in element
-	PASS	bdo: Define a customized built-in element
-	PASS	bdo: Operator 'new' should instantiate a customized built-in element
-	PASS	body: Define a customized built-in element
-	PASS	body: Operator 'new' should instantiate a customized built-in element
-	PASS	br: Define a customized built-in element
-	PASS	br: Operator 'new' should instantiate a customized built-in element
-	PASS	button: Define a customized built-in element
-	PASS	button: Operator 'new' should instantiate a customized built-in element
-	PASS	canvas: Define a customized built-in element
-	PASS	canvas: Operator 'new' should instantiate a customized built-in element
-	PASS	cite: Define a customized built-in element
-	PASS	cite: Operator 'new' should instantiate a customized built-in element
-	PASS	code: Define a customized built-in element
-	PASS	code: Operator 'new' should instantiate a customized built-in element
-	PASS	dd: Define a customized built-in element
-	PASS	dd: Operator 'new' should instantiate a customized built-in element
-	PASS	details: Define a customized built-in element
-	PASS	details: Operator 'new' should instantiate a customized built-in element
-	PASS	dfn: Define a customized built-in element
-	PASS	dfn: Operator 'new' should instantiate a customized built-in element
-	PASS	dialog: Define a customized built-in element
-	PASS	dialog: Operator 'new' should instantiate a customized built-in element
-	PASS	div: Define a customized built-in element
-	PASS	div: Operator 'new' should instantiate a customized built-in element
-	PASS	dt: Define a customized built-in element
-	PASS	dt: Operator 'new' should instantiate a customized built-in element
-	PASS	em: Define a customized built-in element
-	PASS	em: Operator 'new' should instantiate a customized built-in element
-	PASS	embed: Define a customized built-in element
-	PASS	embed: Operator 'new' should instantiate a customized built-in element
-	PASS	fieldset: Define a customized built-in element
-	PASS	fieldset: Operator 'new' should instantiate a customized built-in element
-	PASS	figcaption: Define a customized built-in element
-	PASS	figcaption: Operator 'new' should instantiate a customized built-in element
-	PASS	figure: Define a customized built-in element
-	PASS	figure: Operator 'new' should instantiate a customized built-in element
-	PASS	footer: Define a customized built-in element
-	PASS	footer: Operator 'new' should instantiate a customized built-in element
-	PASS	form: Define a customized built-in element
-	PASS	form: Operator 'new' should instantiate a customized built-in element
-	PASS	h1: Define a customized built-in element
-	PASS	h1: Operator 'new' should instantiate a customized built-in element
-	PASS	h2: Define a customized built-in element
-	PASS	h2: Operator 'new' should instantiate a customized built-in element
-	PASS	h3: Define a customized built-in element
-	PASS	h3: Operator 'new' should instantiate a customized built-in element
-	PASS	h4: Define a customized built-in element
-	PASS	h4: Operator 'new' should instantiate a customized built-in element
-	PASS	h5: Define a customized built-in element
-	PASS	h5: Operator 'new' should instantiate a customized built-in element
-	PASS	h6: Define a customized built-in element
-	PASS	h6: Operator 'new' should instantiate a customized built-in element
-	PASS	header: Define a customized built-in element
-	PASS	header: Operator 'new' should instantiate a customized built-in element
-	PASS	hgroup: Define a customized built-in element
-	PASS	hgroup: Operator 'new' should instantiate a customized built-in element
-	PASS	hr: Define a customized built-in element
-	PASS	hr: Operator 'new' should instantiate a customized built-in element
-	PASS	html: Define a customized built-in element
-	PASS	html: Operator 'new' should instantiate a customized built-in element
-	PASS	i: Define a customized built-in element
-	PASS	i: Operator 'new' should instantiate a customized built-in element
-	PASS	iframe: Define a customized built-in element
-	PASS	iframe: Operator 'new' should instantiate a customized built-in element
-	PASS	img: Define a customized built-in element
-	PASS	img: Operator 'new' should instantiate a customized built-in element
-	PASS	input: Define a customized built-in element
-	PASS	input: Operator 'new' should instantiate a customized built-in element
-	PASS	kbd: Define a customized built-in element
-	PASS	kbd: Operator 'new' should instantiate a customized built-in element
-	PASS	label: Define a customized built-in element
-	PASS	label: Operator 'new' should instantiate a customized built-in element
-	PASS	li: Define a customized built-in element
-	PASS	li: Operator 'new' should instantiate a customized built-in element
-	PASS	link: Define a customized built-in element
-	PASS	link: Operator 'new' should instantiate a customized built-in element
-	PASS	main: Define a customized built-in element
-	PASS	main: Operator 'new' should instantiate a customized built-in element
-	PASS	mark: Define a customized built-in element
-	PASS	mark: Operator 'new' should instantiate a customized built-in element
-	PASS	meta: Define a customized built-in element
-	PASS	meta: Operator 'new' should instantiate a customized built-in element
-	PASS	nav: Define a customized built-in element
-	PASS	nav: Operator 'new' should instantiate a customized built-in element
-	PASS	noscript: Define a customized built-in element
-	PASS	noscript: Operator 'new' should instantiate a customized built-in element
-	PASS	object: Define a customized built-in element
-	PASS	object: Operator 'new' should instantiate a customized built-in element
-	PASS	ol: Define a customized built-in element
-	PASS	ol: Operator 'new' should instantiate a customized built-in element
-	PASS	option: Define a customized built-in element
-	PASS	option: Operator 'new' should instantiate a customized built-in element
-	PASS	p: Define a customized built-in element
-	PASS	p: Operator 'new' should instantiate a customized built-in element
-	PASS	picture: Define a customized built-in element
-	PASS	picture: Operator 'new' should instantiate a customized built-in element
-	PASS	pre: Define a customized built-in element
-	PASS	pre: Operator 'new' should instantiate a customized built-in element
-	PASS	progress: Define a customized built-in element
-	PASS	progress: Operator 'new' should instantiate a customized built-in element
-	PASS	rp: Define a customized built-in element
-	PASS	rp: Operator 'new' should instantiate a customized built-in element
-	PASS	rt: Define a customized built-in element
-	PASS	rt: Operator 'new' should instantiate a customized built-in element
-	PASS	ruby: Define a customized built-in element
-	PASS	ruby: Operator 'new' should instantiate a customized built-in element
-	PASS	s: Define a customized built-in element
-	PASS	s: Operator 'new' should instantiate a customized built-in element
-	PASS	samp: Define a customized built-in element
-	PASS	samp: Operator 'new' should instantiate a customized built-in element
-	PASS	script: Define a customized built-in element
-	PASS	script: Operator 'new' should instantiate a customized built-in element
-	PASS	section: Define a customized built-in element
-	PASS	section: Operator 'new' should instantiate a customized built-in element
-	PASS	select: Define a customized built-in element
-	PASS	select: Operator 'new' should instantiate a customized built-in element
-	PASS	slot: Define a customized built-in element
-	PASS	slot: Operator 'new' should instantiate a customized built-in element
-	PASS	small: Define a customized built-in element
-	PASS	small: Operator 'new' should instantiate a customized built-in element
-	PASS	source: Define a customized built-in element
-	PASS	source: Operator 'new' should instantiate a customized built-in element
-	PASS	span: Define a customized built-in element
-	PASS	span: Operator 'new' should instantiate a customized built-in element
-	PASS	strong: Define a customized built-in element
-	PASS	strong: Operator 'new' should instantiate a customized built-in element
-	PASS	style: Define a customized built-in element
-	PASS	style: Operator 'new' should instantiate a customized built-in element
-	PASS	sub: Define a customized built-in element
-	PASS	sub: Operator 'new' should instantiate a customized built-in element
-	PASS	summary: Define a customized built-in element
-	PASS	summary: Operator 'new' should instantiate a customized built-in element
-	PASS	sup: Define a customized built-in element
-	PASS	sup: Operator 'new' should instantiate a customized built-in element
-	PASS	table: Define a customized built-in element
-	PASS	table: Operator 'new' should instantiate a customized built-in element
-	PASS	td: Define a customized built-in element
-	PASS	td: Operator 'new' should instantiate a customized built-in element
-	PASS	template: Define a customized built-in element
-	PASS	template: Operator 'new' should instantiate a customized built-in element
-	PASS	textarea: Define a customized built-in element
-	PASS	textarea: Operator 'new' should instantiate a customized built-in element
-	PASS	th: Define a customized built-in element
-	PASS	th: Operator 'new' should instantiate a customized built-in element
-	PASS	title: Define a customized built-in element
-	PASS	title: Operator 'new' should instantiate a customized built-in element
-	PASS	tr: Define a customized built-in element
-	PASS	tr: Operator 'new' should instantiate a customized built-in element
-	PASS	u: Define a customized built-in element
-	PASS	u: Operator 'new' should instantiate a customized built-in element
-	PASS	ul: Define a customized built-in element
-	PASS	ul: Operator 'new' should instantiate a customized built-in element
-	PASS	var: Define a customized built-in element
-	PASS	var: Operator 'new' should instantiate a customized built-in element
-	PASS	video: Define a customized built-in element
-	PASS	video: Operator 'new' should instantiate a customized built-in element
-	PASS	wbr: Define a customized built-in element
-	PASS	wbr: Operator 'new' should instantiate a customized built-in element
+/custom-elements/builtin-coverage.html	OK	222/444
+	FAIL	a: document.createElement() should instantiate a customized built-in element
+	FAIL	a: innerHTML should instantiate a customized built-in element
+	FAIL	abbr: document.createElement() should instantiate a customized built-in element
+	FAIL	abbr: innerHTML should instantiate a customized built-in element
+	FAIL	address: document.createElement() should instantiate a customized built-in element
+	FAIL	address: innerHTML should instantiate a customized built-in element
+	FAIL	area: document.createElement() should instantiate a customized built-in element
+	FAIL	area: innerHTML should instantiate a customized built-in element
+	FAIL	article: document.createElement() should instantiate a customized built-in element
+	FAIL	article: innerHTML should instantiate a customized built-in element
+	FAIL	aside: document.createElement() should instantiate a customized built-in element
+	FAIL	aside: innerHTML should instantiate a customized built-in element
+	FAIL	audio: document.createElement() should instantiate a customized built-in element
+	FAIL	audio: innerHTML should instantiate a customized built-in element
+	FAIL	b: document.createElement() should instantiate a customized built-in element
+	FAIL	b: innerHTML should instantiate a customized built-in element
+	FAIL	base: document.createElement() should instantiate a customized built-in element
+	FAIL	base: innerHTML should instantiate a customized built-in element
+	FAIL	bdi: document.createElement() should instantiate a customized built-in element
+	FAIL	bdi: innerHTML should instantiate a customized built-in element
+	FAIL	bdo: document.createElement() should instantiate a customized built-in element
+	FAIL	bdo: innerHTML should instantiate a customized built-in element
+	FAIL	blockquote: document.createElement() should instantiate a customized built-in element
+	FAIL	blockquote: innerHTML should instantiate a customized built-in element
+	FAIL	body: document parser should instantiate a customized built-in element
+	FAIL	body: document.createElement() should instantiate a customized built-in element
+	FAIL	br: document.createElement() should instantiate a customized built-in element
+	FAIL	br: innerHTML should instantiate a customized built-in element
+	FAIL	button: document.createElement() should instantiate a customized built-in element
+	FAIL	button: innerHTML should instantiate a customized built-in element
+	FAIL	canvas: document.createElement() should instantiate a customized built-in element
+	FAIL	canvas: innerHTML should instantiate a customized built-in element
+	FAIL	caption: document.createElement() should instantiate a customized built-in element
+	FAIL	caption: innerHTML should instantiate a customized built-in element
+	FAIL	cite: document.createElement() should instantiate a customized built-in element
+	FAIL	cite: innerHTML should instantiate a customized built-in element
+	FAIL	code: document.createElement() should instantiate a customized built-in element
+	FAIL	code: innerHTML should instantiate a customized built-in element
+	FAIL	col: document.createElement() should instantiate a customized built-in element
+	FAIL	col: innerHTML should instantiate a customized built-in element
+	FAIL	colgroup: document.createElement() should instantiate a customized built-in element
+	FAIL	colgroup: innerHTML should instantiate a customized built-in element
+	FAIL	data: document.createElement() should instantiate a customized built-in element
+	FAIL	data: innerHTML should instantiate a customized built-in element
+	FAIL	datalist: document.createElement() should instantiate a customized built-in element
+	FAIL	datalist: innerHTML should instantiate a customized built-in element
+	FAIL	dd: document.createElement() should instantiate a customized built-in element
+	FAIL	dd: innerHTML should instantiate a customized built-in element
+	FAIL	del: document.createElement() should instantiate a customized built-in element
+	FAIL	del: innerHTML should instantiate a customized built-in element
+	FAIL	details: document.createElement() should instantiate a customized built-in element
+	FAIL	details: innerHTML should instantiate a customized built-in element
+	FAIL	dfn: document.createElement() should instantiate a customized built-in element
+	FAIL	dfn: innerHTML should instantiate a customized built-in element
+	FAIL	dialog: document.createElement() should instantiate a customized built-in element
+	FAIL	dialog: innerHTML should instantiate a customized built-in element
+	FAIL	div: document.createElement() should instantiate a customized built-in element
+	FAIL	div: innerHTML should instantiate a customized built-in element
+	FAIL	dl: document.createElement() should instantiate a customized built-in element
+	FAIL	dl: innerHTML should instantiate a customized built-in element
+	FAIL	dt: document.createElement() should instantiate a customized built-in element
+	FAIL	dt: innerHTML should instantiate a customized built-in element
+	FAIL	em: document.createElement() should instantiate a customized built-in element
+	FAIL	em: innerHTML should instantiate a customized built-in element
+	FAIL	embed: document.createElement() should instantiate a customized built-in element
+	FAIL	embed: innerHTML should instantiate a customized built-in element
+	FAIL	fieldset: document.createElement() should instantiate a customized built-in element
+	FAIL	fieldset: innerHTML should instantiate a customized built-in element
+	FAIL	figcaption: document.createElement() should instantiate a customized built-in element
+	FAIL	figcaption: innerHTML should instantiate a customized built-in element
+	FAIL	figure: document.createElement() should instantiate a customized built-in element
+	FAIL	figure: innerHTML should instantiate a customized built-in element
+	FAIL	footer: document.createElement() should instantiate a customized built-in element
+	FAIL	footer: innerHTML should instantiate a customized built-in element
+	FAIL	form: document.createElement() should instantiate a customized built-in element
+	FAIL	form: innerHTML should instantiate a customized built-in element
+	FAIL	h1: document.createElement() should instantiate a customized built-in element
+	FAIL	h1: innerHTML should instantiate a customized built-in element
+	FAIL	h2: document.createElement() should instantiate a customized built-in element
+	FAIL	h2: innerHTML should instantiate a customized built-in element
+	FAIL	h3: document.createElement() should instantiate a customized built-in element
+	FAIL	h3: innerHTML should instantiate a customized built-in element
+	FAIL	h4: document.createElement() should instantiate a customized built-in element
+	FAIL	h4: innerHTML should instantiate a customized built-in element
+	FAIL	h5: document.createElement() should instantiate a customized built-in element
+	FAIL	h5: innerHTML should instantiate a customized built-in element
+	FAIL	h6: document.createElement() should instantiate a customized built-in element
+	FAIL	h6: innerHTML should instantiate a customized built-in element
+	FAIL	header: document.createElement() should instantiate a customized built-in element
+	FAIL	header: innerHTML should instantiate a customized built-in element
+	FAIL	hgroup: document.createElement() should instantiate a customized built-in element
+	FAIL	hgroup: innerHTML should instantiate a customized built-in element
+	FAIL	hr: document.createElement() should instantiate a customized built-in element
+	FAIL	hr: innerHTML should instantiate a customized built-in element
+	FAIL	html: document parser should instantiate a customized built-in element
+	FAIL	html: document.createElement() should instantiate a customized built-in element
+	FAIL	i: document.createElement() should instantiate a customized built-in element
+	FAIL	i: innerHTML should instantiate a customized built-in element
+	FAIL	iframe: document.createElement() should instantiate a customized built-in element
+	FAIL	iframe: innerHTML should instantiate a customized built-in element
+	FAIL	img: document.createElement() should instantiate a customized built-in element
+	FAIL	img: innerHTML should instantiate a customized built-in element
+	FAIL	input: document.createElement() should instantiate a customized built-in element
+	FAIL	input: innerHTML should instantiate a customized built-in element
+	FAIL	ins: document.createElement() should instantiate a customized built-in element
+	FAIL	ins: innerHTML should instantiate a customized built-in element
+	FAIL	kbd: document.createElement() should instantiate a customized built-in element
+	FAIL	kbd: innerHTML should instantiate a customized built-in element
+	FAIL	label: document.createElement() should instantiate a customized built-in element
+	FAIL	label: innerHTML should instantiate a customized built-in element
+	FAIL	legend: document.createElement() should instantiate a customized built-in element
+	FAIL	legend: innerHTML should instantiate a customized built-in element
+	FAIL	li: document.createElement() should instantiate a customized built-in element
+	FAIL	li: innerHTML should instantiate a customized built-in element
+	FAIL	link: document.createElement() should instantiate a customized built-in element
+	FAIL	link: innerHTML should instantiate a customized built-in element
+	FAIL	main: document.createElement() should instantiate a customized built-in element
+	FAIL	main: innerHTML should instantiate a customized built-in element
+	FAIL	map: document.createElement() should instantiate a customized built-in element
+	FAIL	map: innerHTML should instantiate a customized built-in element
+	FAIL	mark: document.createElement() should instantiate a customized built-in element
+	FAIL	mark: innerHTML should instantiate a customized built-in element
+	FAIL	menu: document.createElement() should instantiate a customized built-in element
+	FAIL	menu: innerHTML should instantiate a customized built-in element
+	FAIL	meta: document.createElement() should instantiate a customized built-in element
+	FAIL	meta: innerHTML should instantiate a customized built-in element
+	FAIL	meter: document.createElement() should instantiate a customized built-in element
+	FAIL	meter: innerHTML should instantiate a customized built-in element
+	FAIL	nav: document.createElement() should instantiate a customized built-in element
+	FAIL	nav: innerHTML should instantiate a customized built-in element
+	FAIL	noscript: document.createElement() should instantiate a customized built-in element
+	FAIL	noscript: innerHTML should instantiate a customized built-in element
+	FAIL	object: document.createElement() should instantiate a customized built-in element
+	FAIL	object: innerHTML should instantiate a customized built-in element
+	FAIL	ol: document.createElement() should instantiate a customized built-in element
+	FAIL	ol: innerHTML should instantiate a customized built-in element
+	FAIL	optgroup: document.createElement() should instantiate a customized built-in element
+	FAIL	optgroup: innerHTML should instantiate a customized built-in element
+	FAIL	option: document.createElement() should instantiate a customized built-in element
+	FAIL	option: innerHTML should instantiate a customized built-in element
+	FAIL	output: document.createElement() should instantiate a customized built-in element
+	FAIL	output: innerHTML should instantiate a customized built-in element
+	FAIL	p: document.createElement() should instantiate a customized built-in element
+	FAIL	p: innerHTML should instantiate a customized built-in element
+	FAIL	param: document.createElement() should instantiate a customized built-in element
+	FAIL	param: innerHTML should instantiate a customized built-in element
+	FAIL	picture: document.createElement() should instantiate a customized built-in element
+	FAIL	picture: innerHTML should instantiate a customized built-in element
+	FAIL	pre: document.createElement() should instantiate a customized built-in element
+	FAIL	pre: innerHTML should instantiate a customized built-in element
+	FAIL	progress: document.createElement() should instantiate a customized built-in element
+	FAIL	progress: innerHTML should instantiate a customized built-in element
+	FAIL	q: document.createElement() should instantiate a customized built-in element
+	FAIL	q: innerHTML should instantiate a customized built-in element
+	FAIL	rp: document.createElement() should instantiate a customized built-in element
+	FAIL	rp: innerHTML should instantiate a customized built-in element
+	FAIL	rt: document.createElement() should instantiate a customized built-in element
+	FAIL	rt: innerHTML should instantiate a customized built-in element
+	FAIL	ruby: document.createElement() should instantiate a customized built-in element
+	FAIL	ruby: innerHTML should instantiate a customized built-in element
+	FAIL	s: document.createElement() should instantiate a customized built-in element
+	FAIL	s: innerHTML should instantiate a customized built-in element
+	FAIL	samp: document.createElement() should instantiate a customized built-in element
+	FAIL	samp: innerHTML should instantiate a customized built-in element
+	FAIL	script: document.createElement() should instantiate a customized built-in element
+	FAIL	script: innerHTML should instantiate a customized built-in element
+	FAIL	section: document.createElement() should instantiate a customized built-in element
+	FAIL	section: innerHTML should instantiate a customized built-in element
+	FAIL	select: document.createElement() should instantiate a customized built-in element
+	FAIL	select: innerHTML should instantiate a customized built-in element
+	FAIL	slot: document.createElement() should instantiate a customized built-in element
+	FAIL	slot: innerHTML should instantiate a customized built-in element
+	FAIL	small: document.createElement() should instantiate a customized built-in element
+	FAIL	small: innerHTML should instantiate a customized built-in element
+	FAIL	source: document.createElement() should instantiate a customized built-in element
+	FAIL	source: innerHTML should instantiate a customized built-in element
+	FAIL	span: document.createElement() should instantiate a customized built-in element
+	FAIL	span: innerHTML should instantiate a customized built-in element
+	FAIL	strong: document.createElement() should instantiate a customized built-in element
+	FAIL	strong: innerHTML should instantiate a customized built-in element
+	FAIL	style: document.createElement() should instantiate a customized built-in element
+	FAIL	style: innerHTML should instantiate a customized built-in element
+	FAIL	sub: document.createElement() should instantiate a customized built-in element
+	FAIL	sub: innerHTML should instantiate a customized built-in element
+	FAIL	summary: document.createElement() should instantiate a customized built-in element
+	FAIL	summary: innerHTML should instantiate a customized built-in element
+	FAIL	sup: document.createElement() should instantiate a customized built-in element
+	FAIL	sup: innerHTML should instantiate a customized built-in element
+	FAIL	table: document.createElement() should instantiate a customized built-in element
+	FAIL	table: innerHTML should instantiate a customized built-in element
+	FAIL	tbody: document.createElement() should instantiate a customized built-in element
+	FAIL	tbody: innerHTML should instantiate a customized built-in element
+	FAIL	td: document.createElement() should instantiate a customized built-in element
+	FAIL	td: innerHTML should instantiate a customized built-in element
+	FAIL	template: document.createElement() should instantiate a customized built-in element
+	FAIL	template: innerHTML should instantiate a customized built-in element
+	FAIL	textarea: document.createElement() should instantiate a customized built-in element
+	FAIL	textarea: innerHTML should instantiate a customized built-in element
+	FAIL	tfoot: document.createElement() should instantiate a customized built-in element
+	FAIL	tfoot: innerHTML should instantiate a customized built-in element
+	FAIL	th: document.createElement() should instantiate a customized built-in element
+	FAIL	th: innerHTML should instantiate a customized built-in element
+	FAIL	thead: document.createElement() should instantiate a customized built-in element
+	FAIL	thead: innerHTML should instantiate a customized built-in element
+	FAIL	time: document.createElement() should instantiate a customized built-in element
+	FAIL	time: innerHTML should instantiate a customized built-in element
+	FAIL	title: document.createElement() should instantiate a customized built-in element
+	FAIL	title: innerHTML should instantiate a customized built-in element
+	FAIL	tr: document.createElement() should instantiate a customized built-in element
+	FAIL	tr: innerHTML should instantiate a customized built-in element
+	FAIL	track: document.createElement() should instantiate a customized built-in element
+	FAIL	track: innerHTML should instantiate a customized built-in element
+	FAIL	u: document.createElement() should instantiate a customized built-in element
+	FAIL	u: innerHTML should instantiate a customized built-in element
+	FAIL	ul: document.createElement() should instantiate a customized built-in element
+	FAIL	ul: innerHTML should instantiate a customized built-in element
+	FAIL	var: document.createElement() should instantiate a customized built-in element
+	FAIL	var: innerHTML should instantiate a customized built-in element
+	FAIL	video: document.createElement() should instantiate a customized built-in element
+	FAIL	video: innerHTML should instantiate a customized built-in element
+	FAIL	wbr: document.createElement() should instantiate a customized built-in element
+	FAIL	wbr: innerHTML should instantiate a customized built-in element
 /custom-elements/connected-callback-before-insertion-steps.html	OK	0/1	passes
 /custom-elements/connected-callbacks-html-fragment-parsing.html	TIMEOUT	0/8	passes
 /custom-elements/connected-callbacks-template.html	OK	1/1
-/custom-elements/connected-callbacks.html	TIMEOUT	13/40	passes
+/custom-elements/connected-callbacks.html	TIMEOUT	12/40	passes
 	PASS	Inserting a custom element into a cloned document must enqueue and invoke connectedCallback
 	PASS	Inserting a custom element into a detached shadow tree that belongs to a cloned document must not enqueue and invoke connectedCallback
 	PASS	Inserting a custom element into a detached shadow tree that belongs to a document created by createHTMLDocument must not enqueue and invoke connectedCallback
-	PASS	Inserting a custom element into a detached shadow tree that belongs to an HTML document created by createDocument must not enqueue and invoke connectedCallback
 	PASS	Inserting a custom element into a detached shadow tree that belongs to the document must not enqueue and invoke connectedCallback
 	PASS	Inserting a custom element into a detached shadow tree that belongs to the document of the template elements must not enqueue and invoke connectedCallback
 	PASS	Inserting a custom element into a shadow tree in a cloned document must enqueue and invoke connectedCallback
@@ -259,13 +306,14 @@
 /custom-elements/createElement-reentrant-construction.window.html	OK	1/2
 	FAIL	Re-entrant createElement() of the same element before super()
 /custom-elements/cross-realm-callback-report-exception.html	TIMEOUT	0/1
-/custom-elements/custom-element-reaction-queue.html	TIMEOUT	0/6	passes
+/custom-elements/custom-element-reaction-queue.html	OK	2/6	passes
+	PASS	Mutating a undefined custom element while upgrading a custom element must not enqueue or invoke reactions on the mutated element
+	PASS	Upgrading a custom element must invoke attributeChangedCallback and connectedCallback before start upgrading another element
 /custom-elements/customized-built-in-constructor-exceptions.html	OK	0/5	passes
-/custom-elements/disconnected-callbacks.html	TIMEOUT	13/40	passes
+/custom-elements/disconnected-callbacks.html	TIMEOUT	12/40	passes
 	PASS	Removing a custom element from a cloned document must enqueue and invoke disconnectedCallback
 	PASS	Removing a custom element from a detached shadow tree that belongs to a cloned document must not enqueue and invoke disconnectedCallback
 	PASS	Removing a custom element from a detached shadow tree that belongs to a document created by createHTMLDocument must not enqueue and invoke disconnectedCallback
-	PASS	Removing a custom element from a detached shadow tree that belongs to an HTML document created by createDocument must not enqueue and invoke disconnectedCallback
 	PASS	Removing a custom element from a detached shadow tree that belongs to the document must not enqueue and invoke disconnectedCallback
 	PASS	Removing a custom element from a detached shadow tree that belongs to the document of the template elements must not enqueue and invoke disconnectedCallback
 	PASS	Removing a custom element from a shadow tree in a cloned document must enqueue and invoke disconnectedCallback
@@ -279,13 +327,24 @@
 	FAIL	ariaActiveDescendantElement on ElementInternals ignores an element with a different shadow-including root
 	FAIL	ariaActiveDescendantElement on ElementInternals of a disconnected element
 	FAIL	ariaLabelledByElements on ElementInternals skips elements with a different shadow-including root
+/custom-elements/element-internals-aria-element-reflection.html	OK	6/11
+	FAIL	Getting previously-unset ARIA element reflection properties on ElementInternals should return null.
+	FAIL	Present but empty aria-labelledby content attribute on host element overrides a valid ariaLabelledByElements set on ElementInternals
+	FAIL	Setting aria-labelledby or ariaLabelledByElements on the custom element should supersede the value of ariaLabelledByElements on ElementInternals
+	FAIL	Setting ariaLabelledByElements on ElementInternals should change the accessible name of the custom element
+	FAIL	Whitespace-only aria-labelledby content attribute on host element overrides a valid ariaLabelledByElements set on ElementInternals
 /custom-elements/element-internals-behaviors.tentative.html	OK	1/18	passes
 	PASS	attachInternals({ behaviors: [] }) accepts empty behaviors array
 /custom-elements/element-internals-shadowroot.html	OK	2/7	passes
 	PASS	ElementInternals.shadowRoot allows access to open shadow root
 	PASS	ElementInternals.shadowRoot doesn't reveal pre-attached closed shadowRoot
-/custom-elements/enqueue-custom-element-callback-reactions-inside-another-callback.html	TIMEOUT	0/8	passes
+/custom-elements/enqueue-custom-element-callback-reactions-inside-another-callback.html	OK	4/8
+	FAIL	Adopting an element with adoptingCallback while it has a connectedCallback in its custom element reaction queue must result in connectedCallback getting invoked before the adoption completes
+	FAIL	Connecting a element with connectedCallback while it has a disconnectedCallback in its custom element reaction queue must result in disconnectedCallback getting invoked before the insertion completes
+	FAIL	Disconnecting an element with disconnectedCallback while it has a connectedCallback in its custom element reaction queue must result in connectedCallback getting invoked before the removal completes
+	FAIL	Setting an observed attribute on an element with attributeChangedCallback while it has a connectedCallback in its custom element reaction queue must result in connectedCallback getting invoked before the attribute change completes
 /custom-elements/form-associated/ElementInternals-NotSupportedError.html	OK	0/1	passes
+/custom-elements/form-associated/ElementInternals-behavior-accessibility.tentative.html	ERROR	0/10	passes
 /custom-elements/form-associated/ElementInternals-form.html	OK	0/2	passes
 /custom-elements/form-associated/ElementInternals-labels.html	OK	0/3	passes
 /custom-elements/form-associated/ElementInternals-setFormValue-nullish-value.html	OK	2/2
@@ -304,16 +363,21 @@
 /custom-elements/form-associated/form-associated-callback-order-move.html	OK	0/3	passes
 /custom-elements/form-associated/form-associated-callback-order.html	OK	0/6	passes
 /custom-elements/form-associated/form-associated-callback.html	OK	0/5	passes
-/custom-elements/form-associated/form-disabled-callback.html	TIMEOUT	1/10	passes
+/custom-elements/form-associated/form-disabled-callback.html	OK	1/10	passes
 	PASS	A disabled form-associated custom element should not provide an entry for it
 /custom-elements/form-associated/form-disabled-legend.html	OK	0/6	passes
 /custom-elements/form-associated/form-elements-namedItem.html	OK	0/3	passes
 /custom-elements/form-associated/form-reset-callback.html	OK	0/3	passes
 /custom-elements/form-associated/form-upgrade-reactions.html	OK	0/6	passes
+/custom-elements/form-associated/label-delegatesFocus.html	OK	0/2	passes
 /custom-elements/form-associated/upgrade-pseudo-class-invalidation.html	OK	0/5	passes
 /custom-elements/historical.html	OK	3/3
-/custom-elements/htmlconstructor/newtarget-customized-builtins.html	TIMEOUT	0/10	passes
-/custom-elements/htmlconstructor/newtarget.html	TIMEOUT	0/10	passes
+/custom-elements/htmlconstructor/newtarget-customized-builtins.html	OK	2/10	passes
+	PASS	HTMLParagraphElement constructor must not get .prototype until it finishes its extends sanity checks, calling proxy constructor directly
+	PASS	HTMLParagraphElement constructor must not get .prototype until it finishes its extends sanity checks, calling via Reflect
+/custom-elements/htmlconstructor/newtarget.html	OK	2/10	passes
+	PASS	Rethrow any exceptions thrown while getting the prototype
+	PASS	Use NewTarget's prototype, not the one stored at definition time
 /custom-elements/microtasks-and-constructors.html	OK	4/5
 	FAIL	Microtasks evaluate immediately when the stack is empty inside the parser, causing the checks on no attributes to fail
 /custom-elements/overwritten-customElements-global.html	OK	4/4
@@ -326,21 +390,31 @@
 /custom-elements/parser/parser-fallsback-to-unknown-element.html	OK	0/4	passes
 /custom-elements/parser/parser-sets-attributes-after-autonomous-constructor.html	OK	1/3	passes
 	PASS	No attributes: parser attribute mutation records on an autonomous custom element without observedAttributes
-/custom-elements/parser/parser-sets-attributes-after-built-in-constructor.html	ERROR	0/9	passes
+/custom-elements/parser/parser-sets-attributes-after-built-in-constructor.html	OK	0/9	passes
 /custom-elements/parser/parser-sets-attributes-after-built-in-html-script-constructor.html	OK	0/3	passes
 /custom-elements/parser/parser-sets-attributes-and-children.html	OK	1/5	passes
 	PASS	HTML parser must append child nodes
 /custom-elements/parser/parser-uses-constructed-element.html	OK	0/2	passes
-/custom-elements/parser/parser-uses-registry-of-owner-document.html	TIMEOUT	6/10
+/custom-elements/parser/parser-uses-registry-of-owner-document.html	OK	7/10
 	FAIL	HTML parser must use the registry of window.document in a document created by XMLHttpRequest
+	FAIL	HTML parser must use the registry of window.document in a document created by document.implementation.createXHTMLDocument()
 	FAIL	HTML parser must use the registry of window.document in a document created by new Document
-	TIMEOUT	document.write() must not instantiate a custom element without a defined insertion point
-	NOTRUN	document.writeln() must not instantiate a custom element without a defined insertion point
 /custom-elements/parser/serializing-html-fragments-customized-builtins.html	OK	1/3	passes
 	PASS	"is" content attribute should be serialized even if the element is a customized built-in element
-/custom-elements/perform-microtask-checkpoint-before-construction.html	TIMEOUT	0/2	passes
-/custom-elements/pseudo-class-defined-customized-builtins.html	TIMEOUT	0/1
-/custom-elements/pseudo-class-defined.html	TIMEOUT	0/1	passes
+/custom-elements/perform-microtask-checkpoint-before-construction.html	OK	0/2	passes
+/custom-elements/pseudo-class-defined-customized-builtins.html	OK	10/16
+	FAIL	Upgraded createElement("abbr", is:"my-abbr") should be :defined
+	FAIL	Upgraded createElementNS("http://www.w3.org/1999/xhtml", "abbr", is:"my-abbr") should be :defined
+	FAIL	Without browsing context: createElementNS("http://www.w3.org/2000/svg", "abbr", is:"my-abbr") should be :defined
+	FAIL	Without browsing context: createElementNS("http://www.w3.org/2000/svg", "p", is:"") should be :defined
+	FAIL	createElementNS("http://www.w3.org/2000/svg", "abbr", is:"my-abbr") should be :defined
+	FAIL	createElementNS("http://www.w3.org/2000/svg", "p", is:"") should be :defined
+/custom-elements/pseudo-class-defined.html	OK	5/24	passes
+	PASS	<a-a> should not be :defined
+	PASS	Without browsing context: createElement("a-a") should not be :defined
+	PASS	Without browsing context: createElementNS("http://www.w3.org/1999/xhtml", "a-a") should not be :defined
+	PASS	createElement("a-a") should not be :defined
+	PASS	createElementNS("http://www.w3.org/1999/xhtml", "a-a") should not be :defined
 /custom-elements/range-and-constructors.html	OK	0/2	passes
 /custom-elements/reaction-enqueued-after-nested-reactions-customized-builtins.html	OK	0/1	passes
 /custom-elements/reaction-order-with-nested-reactions.html	OK	0/1	passes
@@ -348,19 +422,11 @@
 /custom-elements/reactions/Animation.html	OK	1/3	passes
 	PASS	Animation.animate must not enqueue an attributeChanged reaction when it mutates the style attribute but the style attribute is not observed
 /custom-elements/reactions/AriaMixin-element-attributes.html	OK	0/16	passes
-/custom-elements/reactions/AriaMixin-string-attributes.html	OK	0/80	passes
-/custom-elements/reactions/AriaMixin-string-attributes.tentative.html	OK	0/8	passes
+/custom-elements/reactions/AriaMixin-string-attributes.html	OK	80/80
+/custom-elements/reactions/AriaMixin-string-attributes.tentative.html	OK	8/8
 /custom-elements/reactions/Attr.html	OK	1/2
 	FAIL	value on Attr must enqueue an attributeChanged reaction when replacing an existing attribute
-/custom-elements/reactions/CSSStyleDeclaration.html	OK	22/30
-	FAIL	A webkit prefixed camel case attribute (webkitFilter) on CSSStyleDeclaration must enqueue an attributeChanged reaction when it adds the observed style attribute
-	FAIL	A webkit prefixed camel case attribute (webkitFilter) on CSSStyleDeclaration must enqueue an attributeChanged reaction when it mutates the observed style attribute
-	FAIL	A webkit prefixed camel case attribute (webkitFilter) on CSSStyleDeclaration must not enqueue an attributeChanged reaction when it adds the style attribute but the style attribute is not observed
-	FAIL	A webkit prefixed camel case attribute (webkitFilter) on CSSStyleDeclaration must not enqueue an attributeChanged reaction when it mutates the style attribute but the style attribute is not observed
-	FAIL	A webkit prefixed dashed property (-webkit-filter) on CSSStyleDeclaration must enqueue an attributeChanged reaction when it adds the observed style attribute
-	FAIL	A webkit prefixed dashed property (-webkit-filter) on CSSStyleDeclaration must enqueue an attributeChanged reaction when it mutates the observed style attribute
-	FAIL	A webkit prefixed dashed property (-webkit-filter) on CSSStyleDeclaration must not enqueue an attributeChanged reaction when it adds the style attribute but the style attribute is not observed
-	FAIL	A webkit prefixed dashed property (-webkit-filter) on CSSStyleDeclaration must not enqueue an attributeChanged reaction when it mutates the style attribute but the style attribute is not observed
+/custom-elements/reactions/CSSStyleDeclaration.html	OK	30/30
 /custom-elements/reactions/ChildNode.html	OK	4/7
 	FAIL	after on ChildNode must enqueue a disconnected reaction, an adopted reaction, and a connected reaction when the custom element was in another document
 	FAIL	before on ChildNode must enqueue a disconnected reaction, an adopted reaction, and a connected reaction when the custom element was in another document
@@ -370,7 +436,9 @@
 	FAIL	the stringifier of DOMTokenList must enqueue an attributeChanged reaction when adding an observed attribute
 	FAIL	the stringifier of DOMTokenList must enqueue an attributeChanged reaction when mutating the value of an observed attribute
 	FAIL	the stringifier of DOMTokenList must enqueue an attributeChanged reaction when the setter is called with the original value of the attribute
-/custom-elements/reactions/Document.html	TIMEOUT	0/12	passes
+/custom-elements/reactions/Document.html	OK	2/12	passes
+	PASS	importNode on Document must construct a new custom element when importing a custom element from a template
+	PASS	importNode on Document must not construct a new custom element when importing a custom element into a window-less document
 /custom-elements/reactions/Element.html	OK	30/47
 	FAIL	innerHTML on Element must enqueue a attributeChanged reaction for a newly constructed custom element
 	FAIL	innerHTML on Element must enqueue a connected reaction for a newly constructed custom element
@@ -390,7 +458,7 @@
 	FAIL	setAttributeNodeNS on Element must enqueue an attributeChanged reaction when replacing an existing unobserved attribute
 	FAIL	setAttributeNodeNS on Element must not enqueue an attributeChanged reaction when adding an unobserved attribute
 /custom-elements/reactions/ElementContentEditable.html	OK	2/2
-/custom-elements/reactions/HTMLAnchorElement.html	TIMEOUT	0/1	passes
+/custom-elements/reactions/HTMLAnchorElement.html	OK	0/1	passes
 /custom-elements/reactions/HTMLElement.html	OK	15/22
 	FAIL	outerText on HTMLElement must enqueue a disconnected reaction
 	PRECONDITION_FAILED	popover on HTMLElement must enqueue an attributeChanged reaction when adding popover content attribute
@@ -399,14 +467,18 @@
 	FAIL	spellcheck on HTMLElement must enqueue an attributeChanged reaction when replacing an existing attribute
 	FAIL	translate on HTMLElement must enqueue an attributeChanged reaction when adding translate content attribute
 	FAIL	translate on HTMLElement must enqueue an attributeChanged reaction when replacing an existing attribute
-/custom-elements/reactions/HTMLOptionElement.html	TIMEOUT	0/2	passes
-/custom-elements/reactions/HTMLOptionsCollection.html	TIMEOUT	0/6	passes
-/custom-elements/reactions/HTMLOutputElement.html	TIMEOUT	0/2	passes
-/custom-elements/reactions/HTMLSelectElement.html	TIMEOUT	0/7	passes
-/custom-elements/reactions/HTMLTableElement.html	TIMEOUT	0/10	passes
-/custom-elements/reactions/HTMLTableRowElement.html	TIMEOUT	0/1	passes
-/custom-elements/reactions/HTMLTableSectionElement.html	TIMEOUT	0/2	passes
-/custom-elements/reactions/HTMLTitleElement.html	TIMEOUT	0/1	passes
+/custom-elements/reactions/HTMLOptionElement.html	OK	0/2	passes
+/custom-elements/reactions/HTMLOptionsCollection.html	OK	2/6	passes
+	PASS	add on HTMLOptionsCollection must enqueue connectedCallback when inserting a custom element
+	PASS	remove on HTMLOptionsCollection must enqueue disconnectedCallback when removing a custom element
+/custom-elements/reactions/HTMLOutputElement.html	OK	0/2	passes
+/custom-elements/reactions/HTMLSelectElement.html	OK	2/7	passes
+	PASS	add on HTMLSelectElement must enqueue connectedCallback when inserting a custom element
+	PASS	remove on HTMLSelectElement must enqueue disconnectedCallback when removing a custom element
+/custom-elements/reactions/HTMLTableElement.html	OK	0/10	passes
+/custom-elements/reactions/HTMLTableRowElement.html	OK	0/1	passes
+/custom-elements/reactions/HTMLTableSectionElement.html	OK	0/2	passes
+/custom-elements/reactions/HTMLTitleElement.html	OK	0/1	passes
 /custom-elements/reactions/NamedNodeMap.html	OK	3/14	passes
 	PASS	removeNamedItem on NamedNodeMap must enqueue an attributeChanged reaction when removing an existing attribute
 	PASS	removeNamedItem on NamedNodeMap must not enqueue an attributeChanged reaction when removing an existing unobserved attribute
@@ -421,16 +493,14 @@
 /custom-elements/reactions/ParentNode.html	OK	2/4
 	FAIL	append on ParentNode must enqueue a disconnected reaction, an adopted reaction, and a connected reaction when the custom element was in another document
 	FAIL	prepend on ParentNode must enqueue a disconnected reaction, an adopted reaction, and a connected reaction when the custom element was in another document
-/custom-elements/reactions/Range.html	OK	2/10	passes
-	PASS	insertNode on Range must enqueue a connected reaction
-	PASS	surroundContents on Range must enqueue a connected reaction
+/custom-elements/reactions/Range.html	OK	0/10	passes
 /custom-elements/reactions/Selection.html	OK	0/1	passes
-/custom-elements/reactions/ShadowRoot.html	TIMEOUT	0/3	passes
+/custom-elements/reactions/ShadowRoot.html	OK	0/3	passes
 /custom-elements/reactions/customized-builtins/HTMLAreaElement.html	OK	0/16	passes
-/custom-elements/reactions/customized-builtins/HTMLBaseElement.html	TIMEOUT	0/1
+/custom-elements/reactions/customized-builtins/HTMLBaseElement.html	OK	0/4	passes
 /custom-elements/reactions/customized-builtins/HTMLButtonElement.html	OK	0/20	passes
 /custom-elements/reactions/customized-builtins/HTMLCanvasElement.html	OK	0/4	passes
-/custom-elements/reactions/customized-builtins/HTMLDataElement.html	TIMEOUT	0/1
+/custom-elements/reactions/customized-builtins/HTMLDataElement.html	OK	0/2	passes
 /custom-elements/reactions/customized-builtins/HTMLDetailsElement.html	OK	0/2	passes
 /custom-elements/reactions/customized-builtins/HTMLEmbedElement.html	OK	0/8	passes
 /custom-elements/reactions/customized-builtins/HTMLFieldSetElement.html	OK	0/4	passes
@@ -438,23 +508,23 @@
 /custom-elements/reactions/customized-builtins/HTMLInputElement.html	OK	1/1
 /custom-elements/reactions/customized-builtins/HTMLLIElement.html	OK	0/6	passes
 /custom-elements/reactions/customized-builtins/HTMLLabelElement.html	OK	0/2	passes
-/custom-elements/reactions/customized-builtins/HTMLMapElement.html	TIMEOUT	0/1
+/custom-elements/reactions/customized-builtins/HTMLMapElement.html	OK	0/2	passes
 /custom-elements/reactions/customized-builtins/HTMLMediaElement.html	OK	0/28	passes
 /custom-elements/reactions/customized-builtins/HTMLMetaElement.html	OK	0/6	passes
-/custom-elements/reactions/customized-builtins/HTMLMeterElement.html	TIMEOUT	0/1
-/custom-elements/reactions/customized-builtins/HTMLModElement.html	TIMEOUT	0/1
+/custom-elements/reactions/customized-builtins/HTMLMeterElement.html	OK	0/12	passes
+/custom-elements/reactions/customized-builtins/HTMLModElement.html	OK	0/8	passes
 /custom-elements/reactions/customized-builtins/HTMLOListElement.html	OK	0/6	passes
-/custom-elements/reactions/customized-builtins/HTMLOptGroupElement.html	TIMEOUT	0/1
-/custom-elements/reactions/customized-builtins/HTMLParamElement.html	TIMEOUT	0/1
+/custom-elements/reactions/customized-builtins/HTMLOptGroupElement.html	OK	0/4	passes
+/custom-elements/reactions/customized-builtins/HTMLParamElement.html	OK	0/4	passes
 /custom-elements/reactions/customized-builtins/HTMLProgressElement.html	OK	0/4	passes
-/custom-elements/reactions/customized-builtins/HTMLQuoteElement.html	TIMEOUT	0/1
+/custom-elements/reactions/customized-builtins/HTMLQuoteElement.html	OK	0/4	passes
 /custom-elements/reactions/customized-builtins/HTMLSlotElement.html	OK	0/2	passes
 /custom-elements/reactions/customized-builtins/HTMLSourceElement.html	OK	0/10	passes
 /custom-elements/reactions/customized-builtins/HTMLStyleElement.html	OK	0/2	passes
 /custom-elements/reactions/customized-builtins/HTMLTableCellElement.html	OK	0/16	passes
-/custom-elements/reactions/customized-builtins/HTMLTableColElement.html	TIMEOUT	0/1
-/custom-elements/reactions/customized-builtins/HTMLTimeElement.html	TIMEOUT	0/1
-/custom-elements/reactions/with-exceptions.html	TIMEOUT	0/1	passes
+/custom-elements/reactions/customized-builtins/HTMLTableColElement.html	OK	0/2	passes
+/custom-elements/reactions/customized-builtins/HTMLTimeElement.html	OK	0/2	passes
+/custom-elements/reactions/with-exceptions.html	OK	0/1	passes
 /custom-elements/registries/Construct.html	OK	0/3	passes
 /custom-elements/registries/CustomElementRegistry-define.html	OK	1/3	passes
 	PASS	Create a CustomElementRegistry not identically equal to window.customElements
@@ -501,13 +571,13 @@
 /custom-elements/registries/global-registry-access-timing.window.html	OK	0/16	passes
 /custom-elements/registries/global.window.html	OK	0/5	passes
 /custom-elements/registries/initial-about-blank.window.html	OK	0/4	passes
-/custom-elements/registries/parser-scoped-registry-will-execute-script.html	TIMEOUT	0/3	passes
+/custom-elements/registries/parser-scoped-registry-will-execute-script.html	OK	0/3	passes
 /custom-elements/registries/per-document.html	OK	1/4	passes
 	PASS	Discarding the browsing context must not change window.customElements
 /custom-elements/registries/pseudo-class-defined.window.html	OK	0/3	passes
-/custom-elements/registries/scoped-custom-element-registry-customelementregistry-attribute-keep-null.html	TIMEOUT	1/19	passes
+/custom-elements/registries/scoped-custom-element-registry-customelementregistry-attribute-keep-null.html	OK	1/19	passes
 	PASS	Element and global shadow root registry boundaries serialize independently
-/custom-elements/registries/scoped-custom-element-registry-customelementregistry-attribute.html	TIMEOUT	0/23	passes
+/custom-elements/registries/scoped-custom-element-registry-customelementregistry-attribute.html	OK	0/23	passes
 /custom-elements/registries/scoped-custom-element-registry-serialization.html	OK	4/25	passes
 	PASS	A detached global registry element does not serialize the attribute
 	PASS	Nested template serialization uses the template contents registry
@@ -549,33 +619,37 @@
 	FAIL	state selector influences siblings when state is applied
 	FAIL	states added multiple times counts as one
 	FAIL	style is invalided on clear()
-/custom-elements/state/state-pseudo-class.html	OK	3/8	passes
-	PASS	:state() parsing failures
-	PASS	:state() parsing passes
-	PASS	deprecated :--state parsing failures
-/custom-elements/throw-on-dynamic-markup-insertion-counter-construct.html	TIMEOUT	0/11	passes
+/custom-elements/state/state-pseudo-class.html	OK	4/8
+	FAIL	:state(foo) and ::part()
+	FAIL	:state(foo) and :host()
+	FAIL	:state(foo) and other pseudo classes
+	FAIL	:state(foo) in simple cases
+/custom-elements/throw-on-dynamic-markup-insertion-counter-construct.html	OK	0/11	passes
 /custom-elements/throw-on-dynamic-markup-insertion-counter-cross-document.html	OK	0/24	passes
-/custom-elements/throw-on-dynamic-markup-insertion-counter-reactions.html	TIMEOUT	0/11	passes
-/custom-elements/upgrading.html	TIMEOUT	12/28	passes
+/custom-elements/throw-on-dynamic-markup-insertion-counter-reactions.html	OK	0/11	passes
+/custom-elements/upgrading.html	TIMEOUT	9/28	passes
 	PASS	Creating an element in a cloned document and adopting back to a document with browsing context must enqueue a custom element upgrade reaction
 	PASS	Creating an element in a document created by createHTMLDocument and adopting back to a document with browsing context must enqueue a custom element upgrade reaction
 	PASS	Creating an element in a document created by createHTMLDocument and inserting into the document must not enqueue a custom element upgrade reaction
 	PASS	Creating an element in a document created by createHTMLDocument must not enqueue a custom element upgrade reaction because the document does not have a browsing context
-	PASS	Creating an element in an HTML document created by createDocument and adopting back to a document with browsing context must enqueue a custom element upgrade reaction
-	PASS	Creating an element in an HTML document created by createDocument and inserting into the document must not enqueue a custom element upgrade reaction
-	PASS	Creating an element in an HTML document created by createDocument must not enqueue a custom element upgrade reaction because the document does not have a browsing context
 	PASS	Creating an element in the document of the template elements and adopting back to a document with browsing context must enqueue a custom element upgrade reaction
 	PASS	Creating an element in the document of the template elements and inserting into the document must not enqueue a custom element upgrade reaction
 	PASS	Creating an element in the document of the template elements must not enqueue a custom element upgrade reaction because the document does not have a browsing context
 	PASS	Infinite constructor recursion with appendChild should not be possible
 	PASS	Infinite constructor recursion with upgrade(this) should not be possible
-/custom-elements/upgrading/Document-importNode-customized-builtins.html	TIMEOUT	0/2	passes
-/custom-elements/upgrading/Document-importNode.html	TIMEOUT	0/2	passes
+/custom-elements/upgrading/Document-importNode-customized-builtins.html	OK	0/2	passes
+/custom-elements/upgrading/Document-importNode.html	OK	0/2	passes
 /custom-elements/upgrading/Node-cloneNode-customized-builtins.html	OK	0/1	passes
-/custom-elements/upgrading/Node-cloneNode.html	TIMEOUT	2/13	passes
+/custom-elements/upgrading/Node-cloneNode.html	OK	6/13	passes
 	PASS	Node.prototype.cloneNode(false) must be able to clone a custom element
+	PASS	Node.prototype.cloneNode(false) must be able to clone a custom element inside an iframe
 	PASS	Node.prototype.cloneNode(false) must be able to clone as a autonomous custom element when it contains is attribute
+	PASS	Node.prototype.cloneNode(false) must preserve the namespace prefix of a custom element
+	PASS	Node.prototype.cloneNode(true) must be able to clone a descendent custom element
+	PASS	Node.prototype.cloneNode(true) must set parentNode, previousSibling, and nextSibling before upgrading custom elements
 /custom-elements/upgrading/upgrade-custom-element-error-event.html	TIMEOUT	0/4	passes
-/custom-elements/upgrading/upgrading-enqueue-reactions.html	TIMEOUT	0/5	passes
+/custom-elements/upgrading/upgrading-enqueue-reactions.html	OK	3/5
+	FAIL	Upgrading a custom element must enqueue attributeChangedCallback before connectedCallback
+	FAIL	Upgrading a custom element not must enqueue attributeChangedCallback on unobserved attributes
 /custom-elements/upgrading/upgrading-parser-created-element.html	OK	1/6	passes
 	PASS	Element.prototype.createElement must add an unresolved custom element to the upgrade candidates map

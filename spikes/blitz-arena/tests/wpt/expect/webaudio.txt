@@ -106,9 +106,10 @@
 	FAIL	Executing "getoutputtimestamp-cross-realm"
 /webaudio/the-audio-api/the-audiocontext-interface/audiocontext-getoutputtimestamp.html	OK	4/5
 	FAIL	Executing "getoutputtimestamp-initial-values"
-/webaudio/the-audio-api/the-audiocontext-interface/audiocontext-not-fully-active.html	TIMEOUT	0/10	passes
+/webaudio/the-audio-api/the-audiocontext-interface/audiocontext-not-fully-active.html	OK	0/10	passes
 /webaudio/the-audio-api/the-audiocontext-interface/audiocontext-playbackstats.html	OK	0/4	passes
 /webaudio/the-audio-api/the-audiocontext-interface/audiocontext-rendersizehint.html	OK	0/19	passes
+/webaudio/the-audio-api/the-audiocontext-interface/audiocontext-state-after-creation-suspend-resume.html	OK	0/1	passes
 /webaudio/the-audio-api/the-audiocontext-interface/audiocontext-state-change-after-close.http.window.html	OK	0/3	passes
 /webaudio/the-audio-api/the-audiocontext-interface/audiocontext-suspend-resume-close.html	OK	0/6	passes
 /webaudio/the-audio-api/the-audiocontext-interface/audiocontext-suspend-resume.html	OK	0/4	passes
@@ -119,6 +120,7 @@
 	PASS	> [test-audiocontextoptions-sampleRate] Test creating contexts with non-default sampleRate values.
 	PASS	Audit report
 /webaudio/the-audio-api/the-audiocontext-interface/callback-detached-buffer.html	OK	0/1	passes
+/webaudio/the-audio-api/the-audiocontext-interface/constructor-allowed-to-start.html	TIMEOUT	0/1	passes
 /webaudio/the-audio-api/the-audiocontext-interface/promise-methods-after-discard.html	ERROR	0/1
 /webaudio/the-audio-api/the-audiocontext-interface/suspend-after-construct.html	OK	2/5	passes
 	PASS	State change counting
@@ -492,6 +494,7 @@
 	FAIL	Executing "one-zero"
 /webaudio/the-audio-api/the-iirfilternode-interface/test-iirfilternode.html	OK	0/2	passes
 /webaudio/the-audio-api/the-mediaelementaudiosourcenode-interface/mediaElementAudioSourceToScriptProcessorTest.html	OK	0/1	passes
+/webaudio/the-audio-api/the-mediaelementaudiosourcenode-interface/mediaElementAudioSource_volumeChange.html	OK	0/2	passes
 /webaudio/the-audio-api/the-mediastreamaudiodestinationnode-interface/closed-audiocontext-construction.html	OK	0/1	passes
 /webaudio/the-audio-api/the-mediastreamaudiodestinationnode-interface/ctor-mediastreamaudiodestination.html	OK	0/4	passes
 /webaudio/the-audio-api/the-mediastreamaudiosourcenode-interface/mediastreamaudiosourcenode-ctor.html	TIMEOUT	0/1

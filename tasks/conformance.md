@@ -138,142 +138,176 @@ state, layerX, getTargetRanges.
 - Branch `streams` (2026-12-14, both engines): streams/ 688/688, fetch/ 605/859 (fetch bodies
   are ReadableStreams).
 
-### Full static baseline (2026-12-15, SpiderMonkey, wpt-infra after merging master 81a7e2a)
-**81804 / 206835 subtests (39.6%)** over 6836 test files: 5461 files OK, 1248 TIMEOUT, 111 ERROR,
-15 CRASH. The run took 59 min at 8 jobs. The baseline is tests/wpt/expect/*.txt. Before the merge it was
-80331/206239. Comparing the two runs with `report.py compare` gives 24 regressions,
-mostly timing-dependent (lazy-loading img/iframe, webmessaging event.source, lastModified),
-and 1973 new passes, mostly streams.
-The timeouts are real, not load: 149 of 150 sampled TIMEOUT tests timed out again at 6 jobs.
+### Full static baseline (2026-12-15, SpiderMonkey, wpt-infra at master d7cdd00)
+**239395 / 300578 subtests (79.6%)** over 8904 test files (testdriver tests included):
+7485 files OK, 1284 TIMEOUT, 132 ERROR, 2 CRASH. 58 min at 8 jobs. tests/wpt/expect/*.txt
+is this run. Earlier runs: 81804/206835 before testdriver (pre-editing master);
+203118/284054 at master 4104b10 (execCommand landed).
+
+Real regressions from 4104b10 to d7cdd00 (200 subtests, plus 51 tests whose harness status
+dropped from OK; the rest is the usual lazy-loading/timing noise):
+- `d.documentElement is null` on documents made by DOMImplementation/createDocument/
+  DOMParser (59 subtests plus harness errors in dom/nodes Document-createAttribute,
+  DocumentType-remove, append/prepend-on-Document): a created document lost its root element.
+- CSSOM serialization: longhands such as alignment-baseline, orphans, outline-color auto and
+  page-break-* no longer parse in inline style (css/cssom/serialize-values 24,
+  historical 7), cssom-pagerule selectorText (5), CSSFontFeatureValuesRule.family setter.
+- `<area>.host` returns "x" for IDNA inputs (url/toascii 14, url-setters-a-area 2).
+- html/semantics/interestfor (tentative) CSS properties gone (62).
+- Crash: fetch/api/request/request-clone-readable-stream-body.any.html.
 
 By top directory, most failing subtests first:
 
 | directory | files | pass | total | % | failing | files not OK |
 |---|---:|---:|---:|---:|---:|---:|
-| editing | 292 | 3463 | 46498 | 7.4 | 43035 | 84 |
-| html | 2608 | 51235 | 85271 | 60.1 | 34036 | 568 |
-| encoding | 62 | 3870 | 18401 | 21.0 | 14531 | 11 |
-| shadow-dom | 188 | 455 | 8886 | 5.1 | 8431 | 20 |
-| dom | 621 | 5082 | 11484 | 44.3 | 6402 | 94 |
-| custom-elements | 210 | 822 | 4627 | 17.8 | 3805 | 55 |
-| url | 44 | 5579 | 9232 | 60.4 | 3653 | 0 |
-| css | 503 | 2098 | 4252 | 49.3 | 2154 | 69 |
-| web-animations | 141 | 2022 | 4172 | 48.5 | 2150 | 27 |
-| IndexedDB | 230 | 470 | 1376 | 34.2 | 906 | 23 |
-| webaudio | 237 | 694 | 1482 | 46.8 | 788 | 19 |
-| selection | 136 | 50 | 781 | 6.4 | 731 | 33 |
-| fetch | 139 | 1050 | 1768 | 59.4 | 718 | 14 |
-| workers | 222 | 193 | 826 | 23.4 | 633 | 92 |
-| xhr | 148 | 125 | 481 | 26.0 | 356 | 38 |
-| FileAPI | 62 | 371 | 712 | 52.1 | 341 | 11 |
-| media-source | 94 | 91 | 431 | 21.1 | 340 | 22 |
+| html | 3338 | 70341 | 92607 | 76.0 | 22266 | 632 |
+| editing | 725 | 102772 | 116235 | 88.4 | 13463 | 13 |
+| dom | 731 | 7279 | 12447 | 58.5 | 5168 | 121 |
+| url | 44 | 6234 | 9308 | 67.0 | 3074 | 0 |
+| web-animations | 144 | 2190 | 4393 | 49.9 | 2203 | 25 |
+| input-events | 34 | 1430 | 3366 | 42.5 | 1936 | 2 |
+| css | 509 | 4689 | 6615 | 70.9 | 1926 | 52 |
+| custom-elements | 214 | 3090 | 4860 | 63.6 | 1770 | 14 |
+| IndexedDB | 230 | 540 | 1582 | 34.1 | 1042 | 24 |
+| shadow-dom | 365 | 8660 | 9552 | 90.7 | 892 | 23 |
+| webaudio | 240 | 694 | 1486 | 46.7 | 792 | 19 |
+| fetch | 139 | 1054 | 1770 | 59.5 | 716 | 9 |
+| sarko-webgpu | 169 | 4369 | 5026 | 86.9 | 657 | 9 |
+| workers | 222 | 192 | 829 | 23.2 | 637 | 92 |
+| selection | 178 | 548 | 1143 | 47.9 | 595 | 35 |
+| xhr | 149 | 185 | 677 | 27.3 | 492 | 36 |
+| uievents | 75 | 175 | 632 | 27.7 | 457 | 28 |
+| media-source | 95 | 125 | 579 | 21.6 | 454 | 23 |
+| FileAPI | 62 | 446 | 890 | 50.1 | 444 | 11 |
+| pointerevents | 238 | 510 | 924 | 55.2 | 414 | 53 |
 | compression | 19 | 0 | 319 | 0.0 | 319 | 0 |
-| resource-timing | 89 | 6 | 314 | 1.9 | 308 | 27 |
-| webidl | 44 | 110 | 340 | 32.4 | 230 | 4 |
-| intersection-observer | 156 | 128 | 327 | 39.1 | 199 | 23 |
-| wasm | 88 | 849 | 1025 | 82.8 | 176 | 11 |
-| streams | 89 | 1115 | 1252 | 89.1 | 137 | 9 |
-| user-timing | 36 | 60 | 181 | 33.1 | 121 | 8 |
-| webstorage | 54 | 1186 | 1301 | 91.2 | 115 | 24 |
-| webmessaging | 121 | 124 | 218 | 56.9 | 94 | 26 |
-| navigation-timing | 44 | 52 | 123 | 42.3 | 71 | 22 |
-| performance-timeline | 50 | 5 | 74 | 6.8 | 69 | 18 |
-| pointerevents | 14 | 308 | 352 | 87.5 | 44 | 3 |
-| uievents | 17 | 88 | 118 | 74.6 | 30 | 2 |
+| webidl | 44 | 187 | 498 | 37.6 | 311 | 4 |
+| resource-timing | 91 | 150 | 398 | 37.7 | 248 | 24 |
+| wasm | 88 | 851 | 1025 | 83.0 | 174 | 12 |
+| intersection-observer | 159 | 265 | 423 | 62.6 | 158 | 24 |
+| streams | 89 | 1409 | 1536 | 91.7 | 127 | 6 |
+| webstorage | 54 | 1188 | 1301 | 91.3 | 113 | 24 |
+| webmessaging | 121 | 127 | 218 | 58.3 | 91 | 24 |
+| navigation-timing | 46 | 274 | 330 | 83.0 | 56 | 19 |
+| paint-timing | 59 | 34 | 77 | 44.2 | 43 | 23 |
+| console | 12 | 25 | 56 | 44.6 | 31 | 0 |
+| encoding | 62 | 18442 | 18469 | 99.9 | 27 | 1 |
+| performance-timeline | 50 | 104 | 130 | 80.0 | 26 | 18 |
 | eventsource | 17 | 2 | 27 | 7.4 | 25 | 8 |
-| resize-observer | 35 | 36 | 60 | 60.0 | 24 | 9 |
-| input-events | 3 | 7 | 29 | 24.1 | 22 | 0 |
-| console | 7 | 7 | 24 | 29.2 | 17 | 0 |
+| resize-observer | 39 | 94 | 115 | 81.7 | 21 | 11 |
 | WebCryptoAPI | 2 | 30 | 42 | 71.4 | 12 | 0 |
-| hr-time | 10 | 10 | 17 | 58.8 | 7 | 1 |
-| clipboard-apis | 4 | 11 | 12 | 91.7 | 1 | 0 |
-| **total** | 6836 | 81804 | 206835 | 39.6 | 125031 | |
+| hr-time | 10 | 49 | 51 | 96.1 | 2 | 0 |
+| clipboard-apis | 5 | 12 | 13 | 92.3 | 1 | 0 |
+| user-timing | 36 | 629 | 629 | 100.0 | 0 | 0 |
+| **total** | 8904 | 239395 | 300578 | 79.6 | 61183 | |
 
 By second-level directory (top 60 by failing subtests; full list: `report.py table --depth 2`):
 
 | directory | files | pass | total | % | failing | files not OK |
 |---|---:|---:|---:|---:|---:|---:|
-| editing/run | 118 | 3409 | 43397 | 7.9 | 39988 | 65 |
-| html/dom | 227 | 43155 | 65419 | 66.0 | 22264 | 21 |
-| html/semantics | 1593 | 3641 | 12470 | 29.2 | 8829 | 380 |
-| shadow-dom/declarative | 57 | 121 | 7795 | 1.6 | 7674 | 12 |
-| encoding | 38 | 3868 | 11227 | 34.5 | 7359 | 2 |
-| encoding/legacy-mb-tchinese | 7 | 0 | 6399 | 0.0 | 6399 | 7 |
-| dom/nodes | 372 | 4395 | 9674 | 45.4 | 5279 | 36 |
-| url | 44 | 5579 | 9232 | 60.4 | 3653 | 0 |
-| custom-elements/registries | 54 | 458 | 2975 | 15.4 | 2517 | 6 |
-| editing/whitespaces | 10 | 0 | 1482 | 0.0 | 1482 | 3 |
-| html/webappapis | 310 | 991 | 2446 | 40.5 | 1455 | 62 |
-| css/cssom-view | 232 | 922 | 2141 | 43.1 | 1219 | 48 |
-| web-animations/animation-model | 27 | 1653 | 2826 | 58.5 | 1173 | 1 |
-| css/cssom | 271 | 1176 | 2111 | 55.7 | 935 | 21 |
-| editing/other | 138 | 39 | 969 | 4.0 | 930 | 14 |
-| IndexedDB | 229 | 469 | 1375 | 34.1 | 906 | 23 |
-| webaudio/the-audio-api | 236 | 691 | 1475 | 46.8 | 784 | 19 |
-| html/syntax | 266 | 2527 | 3198 | 79.0 | 671 | 19 |
-| encoding/legacy-mb-schinese | 4 | 2 | 660 | 0.3 | 658 | 0 |
-| custom-elements | 46 | 275 | 927 | 29.7 | 652 | 16 |
-| shadow-dom | 63 | 153 | 761 | 20.1 | 608 | 4 |
-| web-animations/interfaces | 44 | 250 | 841 | 29.7 | 591 | 13 |
-| editing/plaintext-only | 22 | 0 | 452 | 0.0 | 452 | 2 |
-| custom-elements/reactions | 57 | 56 | 504 | 11.1 | 448 | 22 |
-| html/infrastructure | 104 | 328 | 771 | 42.5 | 443 | 66 |
-| dom/events | 101 | 348 | 703 | 49.5 | 355 | 20 |
-| xhr | 131 | 58 | 401 | 14.5 | 343 | 38 |
-| dom/ranges | 66 | 55 | 380 | 14.5 | 325 | 25 |
+| html/semantics | 1938 | 4430 | 18595 | 23.8 | 14165 | 396 |
+| editing/other | 524 | 5336 | 15975 | 33.4 | 10639 | 9 |
+| html/dom | 229 | 60564 | 65434 | 92.6 | 4870 | 18 |
+| dom/nodes | 378 | 6212 | 9666 | 64.3 | 3454 | 36 |
+| url | 44 | 6234 | 9308 | 67.0 | 3074 | 0 |
+| input-events | 34 | 1430 | 3366 | 42.5 | 1936 | 2 |
+| html/webappapis | 312 | 1172 | 2468 | 47.5 | 1296 | 61 |
+| editing/run | 127 | 95473 | 96758 | 98.7 | 1285 | 0 |
+| editing/whitespaces | 26 | 512 | 1654 | 31.0 | 1142 | 0 |
+| css/cssom-view | 238 | 1068 | 2166 | 49.3 | 1098 | 41 |
+| web-animations/animation-model | 27 | 1744 | 2826 | 61.7 | 1082 | 1 |
+| IndexedDB | 229 | 539 | 1581 | 34.1 | 1042 | 24 |
+| css/cssom | 271 | 3621 | 4449 | 81.4 | 828 | 11 |
+| webaudio/the-audio-api | 239 | 691 | 1479 | 46.7 | 788 | 19 |
+| custom-elements | 48 | 364 | 1114 | 32.7 | 750 | 8 |
+| sarko-webgpu | 169 | 4369 | 5026 | 86.9 | 657 | 9 |
+| html/interaction | 208 | 234 | 843 | 27.8 | 609 | 39 |
+| web-animations/interfaces | 44 | 252 | 842 | 29.9 | 590 | 12 |
+| dom | 10 | 278 | 824 | 33.7 | 546 | 2 |
+| html/infrastructure | 104 | 397 | 927 | 42.8 | 530 | 52 |
+| custom-elements/registries | 54 | 2465 | 2975 | 82.9 | 510 | 3 |
+| dom/events | 202 | 393 | 890 | 44.2 | 497 | 50 |
+| xhr | 131 | 118 | 596 | 19.8 | 478 | 36 |
+| html/syntax | 266 | 2999 | 3441 | 87.2 | 442 | 0 |
+| media-source | 78 | 124 | 496 | 25.0 | 372 | 18 |
+| pointerevents | 209 | 472 | 840 | 56.2 | 368 | 50 |
+| editing/plaintext-only | 32 | 1271 | 1609 | 79.0 | 338 | 0 |
+| shadow-dom | 70 | 438 | 771 | 56.8 | 333 | 6 |
+| custom-elements/reactions | 57 | 213 | 538 | 39.6 | 325 | 0 |
 | compression | 19 | 0 | 319 | 0.0 | 319 | 0 |
-| web-animations/timing-model | 28 | 88 | 403 | 21.8 | 315 | 12 |
-| fetch/api | 85 | 851 | 1154 | 73.7 | 303 | 7 |
-| dom/observable | 31 | 0 | 259 | 0.0 | 259 | 6 |
-| media-source | 77 | 90 | 348 | 25.9 | 258 | 17 |
+| web-animations/timing-model | 28 | 88 | 403 | 21.8 | 315 | 11 |
+| html/editing | 238 | 543 | 848 | 64.0 | 305 | 33 |
+| fetch/api | 85 | 852 | 1154 | 73.8 | 302 | 5 |
+| dom/observable | 31 | 2 | 294 | 0.7 | 292 | 6 |
+| uievents/mouse | 24 | 74 | 361 | 20.5 | 287 | 10 |
+| dom/ranges | 69 | 159 | 426 | 37.3 | 267 | 24 |
 | workers/semantics | 25 | 73 | 330 | 22.1 | 257 | 19 |
-| selection | 104 | 30 | 271 | 11.1 | 241 | 32 |
-| resource-timing | 54 | 6 | 242 | 2.5 | 236 | 22 |
-| selection/contenteditable | 8 | 0 | 226 | 0.0 | 226 | 0 |
+| selection | 127 | 278 | 497 | 55.9 | 219 | 34 |
 | fetch/h1-parsing | 17 | 2 | 204 | 1.0 | 202 | 0 |
-| html/interaction | 59 | 139 | 339 | 41.0 | 200 | 11 |
-| webidl/ecmascript-binding | 42 | 109 | 306 | 35.6 | 197 | 4 |
-| wasm/jsapi | 88 | 849 | 1025 | 82.8 | 176 | 11 |
-| html/editing | 48 | 453 | 626 | 72.4 | 173 | 9 |
-| editing | 1 | 14 | 180 | 7.8 | 166 | 0 |
-| intersection-observer | 110 | 95 | 239 | 39.7 | 144 | 18 |
+| webidl/ecmascript-binding | 42 | 110 | 306 | 35.9 | 196 | 4 |
+| shadow-dom/focus-navigation | 126 | 2 | 189 | 1.1 | 187 | 2 |
+| resource-timing | 56 | 143 | 322 | 44.4 | 179 | 19 |
+| wasm/jsapi | 88 | 851 | 1025 | 83.0 | 174 | 12 |
+| selection/contenteditable | 12 | 107 | 252 | 42.5 | 145 | 0 |
+| web-animations | 1 | 73 | 218 | 33.5 | 145 | 0 |
 | FileAPI/file | 15 | 66 | 207 | 31.9 | 141 | 0 |
 | fetch/http-cache | 13 | 0 | 141 | 0.0 | 141 | 0 |
-| workers | 94 | 54 | 193 | 28.0 | 139 | 35 |
-| user-timing | 36 | 60 | 181 | 33.1 | 121 | 8 |
-| workers/modules | 20 | 3 | 119 | 2.5 | 116 | 16 |
-| webstorage | 54 | 1186 | 1301 | 91.2 | 115 | 24 |
-| encoding/streams | 12 | 0 | 114 | 0.0 | 114 | 1 |
-| selection/shadow-dom | 14 | 2 | 105 | 1.9 | 103 | 0 |
-| selection/bidi | 4 | 0 | 100 | 0.0 | 100 | 0 |
-| shadow-dom/untriaged | 54 | 169 | 251 | 67.3 | 82 | 2 |
+| workers | 94 | 53 | 193 | 27.5 | 140 | 35 |
+| workers/modules | 20 | 3 | 122 | 2.5 | 119 | 16 |
+| webidl | 2 | 77 | 192 | 40.1 | 115 | 0 |
+| webstorage | 54 | 1188 | 1301 | 91.3 | 113 | 24 |
+| shadow-dom/reference-target | 16 | 303 | 415 | 73.0 | 112 | 3 |
+| FileAPI | 5 | 82 | 193 | 42.5 | 111 | 1 |
+| uievents | 4 | 67 | 174 | 38.5 | 107 | 0 |
+| intersection-observer | 113 | 232 | 335 | 69.3 | 103 | 20 |
+| shadow-dom/focus | 38 | 13 | 113 | 11.5 | 100 | 2 |
+| custom-elements/form-associated | 26 | 5 | 98 | 5.1 | 93 | 2 |
+| selection/bidi | 8 | 53 | 142 | 37.3 | 89 | 0 |
+| shadow-dom/untriaged | 54 | 168 | 251 | 66.9 | 83 | 2 |
 | workers/interfaces | 50 | 36 | 118 | 30.5 | 82 | 5 |
-| custom-elements/form-associated | 24 | 5 | 86 | 5.8 | 81 | 2 |
-| streams/transferable | 10 | 0 | 79 | 0.0 | 79 | 3 |
-| FileAPI/blob | 15 | 258 | 334 | 77.2 | 76 | 0 |
-| FileAPI/url | 9 | 19 | 93 | 20.4 | 74 | 7 |
-| navigation-timing | 44 | 52 | 123 | 42.3 | 71 | 22 |
-| **total** | 6836 | 81804 | 206835 | 39.6 | 125031 | |
+| **total** | 8904 | 239395 | 300578 | 79.6 | 61183 | |
 
-### WebGPU CTS subset (2026-12-15, gpu-apis, GTX 1070 Vulkan, release build)
-`tests/wpt/sarko-webgpu/` holds gpuweb/cts 4bb3570b7ec5 built for WPT (`scripts/wpt/webgpu-cts.sh`):
-26 spec files (adapter/device, buffers and mapping, labels, uncaptured errors, idl constants,
-basic rendering, createBuffer/createTexture/createBindGroup validation), one manifest URL per
-CTS test (169) in sarko-manifest-extra.txt. Run: `browser --selftest --wpt sarko-webgpu
---wpt-jobs 6` (2-4 min); baseline `expect/sarko-webgpu.txt`.
-- Per-spec URLs, before the module fixes: 132/1762 (dynamic import() and inline-module order
-  were broken, every page timed out).
-- Per-test URLs: 975/4077 -> 4149-4220 of ~4850 subtests (85-86%) after buffer/texture usage
-  validation, requestDevice limit checks, synchronous mapAsync validation, WebIDL error types,
-  adapter consumption and the long harness timeout.
-- Left: ~620 NOTRUN in createTexture/createBindGroup tests that need more than 60 s at ~50 ms
-  per case (the count varies by run and job count), external textures, render bundles,
-  mappedAtCreation on invalid buffers, ArrayBuffer detach on postMessage.
-- Khronos WebGL conformance: not imported (webgl/ is not in select.py's DIRS); WebGL itself is
-  not implemented yet (tasks/gpu-apis.md step 4), so its score is 0.
+### wptserve baseline (2026-12-15, master 4104b10, MANIFEST-server.txt without legacy-mb)
+**1958 / 6495 subtests** over 1122 files, 8 jobs, one plain-http host. Cross-origin and
+https tests still fail until the host rules and CA are wired in (see above).
 
-### Top failure clusters (root-cause guesses, biggest first)
-Counts are failing subtests that share a message, from the run above.
+| directory | files | pass | total | % | failing | files not OK |
+|---|---:|---:|---:|---:|---:|---:|
+| fetch/metadata | 34 | 0 | 783 | 0.0 | 783 | 18 |
+| fetch/api | 93 | 456 | 1196 | 38.1 | 740 | 21 |
+| html/semantics | 263 | 149 | 847 | 17.6 | 698 | 146 |
+| xhr | 209 | 303 | 807 | 37.5 | 504 | 21 |
+| encoding | 9 | 572 | 813 | 70.4 | 241 | 0 |
+| resource-timing | 38 | 9 | 191 | 4.7 | 182 | 17 |
+| html/syntax | 142 | 85 | 221 | 38.5 | 136 | 67 |
+| fetch/content-type | 2 | 21 | 152 | 13.8 | 131 | 1 |
+| fetch/redirect-navigate | 2 | 0 | 121 | 0.0 | 121 | 2 |
+| html/infrastructure | 17 | 37 | 158 | 23.4 | 121 | 7 |
+| workers/modules | 4 | 0 | 96 | 0.0 | 96 | 4 |
+| custom-elements/form-associated | 2 | 4 | 96 | 4.2 | 92 | 2 |
+| fetch/orb | 12 | 98 | 148 | 66.2 | 50 | 4 |
+| webaudio/the-audio-api | 50 | 0 | 50 | 0.0 | 50 | 31 |
+| html/dom | 22 | 4 | 52 | 7.7 | 48 | 11 |
+| eventsource | 47 | 22 | 69 | 31.9 | 47 | 21 |
+| html/webappapis | 13 | 10 | 55 | 18.2 | 45 | 5 |
+| fetch/nosniff | 5 | 21 | 64 | 32.8 | 43 | 0 |
+| fetch/origin | 1 | 0 | 43 | 0.0 | 43 | 1 |
+| dom/nodes | 10 | 23 | 60 | 38.3 | 37 | 0 |
+| fetch/corb | 13 | 47 | 75 | 62.7 | 28 | 5 |
+| navigation-timing | 12 | 0 | 24 | 0.0 | 24 | 10 |
+| resource-timing/initiator-type | 7 | 7 | 31 | 22.6 | 24 | 3 |
+| fetch/cross-origin-resource-policy | 7 | 16 | 38 | 42.1 | 22 | 2 |
+| intersection-observer | 5 | 0 | 20 | 0.0 | 20 | 5 |
+| webmessaging | 18 | 1 | 21 | 4.8 | 20 | 18 |
+| fetch/content-length | 3 | 19 | 38 | 50.0 | 19 | 1 |
+| fetch/security | 2 | 1 | 20 | 5.0 | 19 | 2 |
+| workers | 3 | 1 | 18 | 5.6 | 17 | 3 |
+| html/user-activation | 12 | 0 | 14 | 0.0 | 14 | 5 |
+| **total** | 1122 | 1958 | 6495 | 30.1 | 4537 | |
+
+### Top failure clusters (root-cause guesses, from the 81804/206835 run)
+Counts are failing subtests that share a message, from that run; clusters 1 (execCommand), 4
+(shadow DOM serialization) and parts of 2 and 5 have since been worked on by streams.
 1. **execCommand and editing (about 45k: editing/run, editing/other, selection)**:
    `document.execCommand` is missing ("is not a function", 7.3k; editing/run reports it as
    "An exception must not be thrown", 31k). Needs execCommand and

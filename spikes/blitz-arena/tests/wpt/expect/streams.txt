@@ -1,6 +1,6 @@
 # WPT baseline for streams/ (scripts/wpt/report.py update; format in its docstring).
 /streams/callback-incumbent.html	TIMEOUT	0/5	passes
-/streams/idlharness.any.html	OK	0/1	passes
+/streams/idlharness.any.html	OK	228/228
 /streams/piping/abort.any.html	OK	33/33
 /streams/piping/close-propagation-backward.any.html	OK	16/16
 /streams/piping/close-propagation-forward.any.html	OK	30/30
@@ -14,11 +14,17 @@
 /streams/piping/then-interception.any.html	OK	2/2
 /streams/piping/throwing-options.any.html	OK	8/8
 /streams/piping/transform-streams.any.html	OK	1/1
-/streams/queuing-strategies-size-function-navigation.window.html	TIMEOUT	0/24	passes
+/streams/queuing-strategies-size-function-navigation.window.html	TIMEOUT	6/24	passes
+	PASS	ByteLengthQueuingStrategy size getter in navigated realm is independent of pre-navigation instance (same-host different-port)
+	PASS	ByteLengthQueuingStrategy size getter in navigated realm is independent of pre-navigation instance (same-origin)
+	PASS	ByteLengthQueuingStrategy size getter preserves relevant realm across same-host different-port navigation after caching
+	PASS	ByteLengthQueuingStrategy size getter preserves relevant realm across same-origin navigation after caching
+	PASS	ByteLengthQueuingStrategy size getter uses relevant realm when first accessed after same-host different-port navigation
+	PASS	ByteLengthQueuingStrategy size getter uses relevant realm when first accessed after same-origin navigation
 /streams/queuing-strategies-size-function-per-global.window.html	OK	2/2
-/streams/queuing-strategies.any.html	TIMEOUT	0/1
-/streams/readable-byte-streams/bad-buffers-and-views.any.html	TIMEOUT	0/1
-/streams/readable-byte-streams/construct-byob-request.any.html	TIMEOUT	0/1
+/streams/queuing-strategies.any.html	OK	20/20
+/streams/readable-byte-streams/bad-buffers-and-views.any.html	OK	24/24
+/streams/readable-byte-streams/construct-byob-request.any.html	OK	16/16
 /streams/readable-byte-streams/crashtests/tee-locked-stream.any.html	OK	1/1
 /streams/readable-byte-streams/enqueue-with-detached-buffer.any.html	OK	0/1	passes
 /streams/readable-byte-streams/general.any.html	OK	101/101

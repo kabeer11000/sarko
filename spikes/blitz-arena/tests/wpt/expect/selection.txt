@@ -1,23 +1,30 @@
 # WPT baseline for selection/ (scripts/wpt/report.py update; format in its docstring).
 /selection/Document-open.html	TIMEOUT	0/1	passes
-/selection/addRange-00.html	OK	1624/1624
-/selection/addRange-04.html	OK	1624/1624
-/selection/addRange-08.html	OK	232/232
-/selection/addRange-12.html	OK	928/928
-/selection/addRange-16.html	OK	1276/1276
-/selection/addRange-20.html	OK	928/928
-/selection/addRange-24.html	OK	928/928
-/selection/addRange-28.html	OK	1624/1624
-/selection/addRange-32.html	OK	1276/1276
-/selection/addRange-36.html	OK	1624/1624
-/selection/addRange-40.html	OK	232/232
-/selection/addRange-44.html	OK	232/232
-/selection/addRange-48.html	OK	232/232
-/selection/addRange-52.html	OK	232/232
-/selection/addRange-56.html	OK	116/116
+/selection/addRange-00.html	ERROR	0/1
+/selection/addRange-04.html	ERROR	0/1
+/selection/addRange-08.html	ERROR	0/1
+/selection/addRange-12.html	ERROR	0/1
+/selection/addRange-16.html	ERROR	0/1
+/selection/addRange-20.html	ERROR	0/1
+/selection/addRange-24.html	ERROR	0/1
+/selection/addRange-28.html	ERROR	0/1
+/selection/addRange-32.html	ERROR	0/1
+/selection/addRange-36.html	ERROR	0/1
+/selection/addRange-40.html	ERROR	0/1
+/selection/addRange-44.html	ERROR	0/1
+/selection/addRange-48.html	ERROR	0/1
+/selection/addRange-52.html	ERROR	0/1
+/selection/addRange-56.html	ERROR	0/1
 /selection/addRange.htm	OK	1/1
 /selection/addRange.tentative.html	OK	1/1
+/selection/anchor-removal.html	OK	2/2
+/selection/anonymous/details-ancestor.html	OK	1/1
+/selection/anonymous/details-mutate.html	OK	1/1
 /selection/anonymous/setBaseAndExtent-start-or-end-in-anonymous-shadow-container.html	OK	11/11
+/selection/bidi/caret-around-contenteditable-false.tentative.html	OK	1/19	passes
+	PASS	Wait for document load
+/selection/bidi/caret-multiline-plaintext.tentative.html	OK	1/13	passes
+	PASS	Wait for document load
 /selection/bidi/modify-extend-by-character.html	OK	18/28
 	FAIL	LTR-RTL context in LTR paragraph: extend left 3 chars
 	FAIL	LTR-RTL context in LTR paragraph: extend right 3 chars
@@ -54,16 +61,34 @@
 	PASS	RTL+LTR text with left direction in ltr context (which was previously rtl)
 	PASS	RTL+LTR+RTL text with left direction in ltr context
 	PASS	RTL+LTR+RTL text with left direction in ltr context (which was previously rtl)
+/selection/bidi/textarea-bidi-line-start.tentative.html	OK	1/3	passes
+	PASS	Wait for document load
+/selection/bidi/textarea-bidi-navigation.tentative.html	OK	2/7	passes
+	PASS	Wait for document load
+	PASS	textarea dir=ltr unicode-bidi:plaintext (abc / Hebrew / abc): word ArrowRight sweep
+/selection/canvas-click.html	OK	1/1
+/selection/canvas-drag.html	OK	1/1
 /selection/caret-position-should-be-correct-while-moveup-movedown.html	OK	0/24	passes
 /selection/caret/empty-elements.html	OK	1/1
-/selection/collapse-00.html	OK	2655/2655
-/selection/collapse-15.html	OK	2655/2655
-/selection/collapse-30.html	OK	5133/5133
-/selection/collapse-45.html	OK	2655/2655
+/selection/caret/move-around-contenteditable-false.html	OK	3/9	passes
+	PASS	Initializing tests
+	PASS	Move caret from empty editable paragraph to editable text following non-editable text in next paragraph
+	PASS	Move caret from end of editable text node to <br> following non-editable text in next paragraph
+/selection/caret/move-around-generated-content.html	OK	3/15	passes
+	PASS	Initializing tests
+	PASS	Moving caret between list items using arrow keys
+	PASS	Moving caret past the block-quote using arrow keys
+/selection/caret/move-through-overflow-scroll.html	OK	0/2	passes
+/selection/collapse-00.html	ERROR	0/1
+/selection/collapse-15.html	ERROR	0/1
+/selection/collapse-30.html	ERROR	0/1
+/selection/collapse-45.html	ERROR	0/1
 /selection/collapse.htm	OK	1/1
-/selection/collapseToStartEnd.html	OK	57/57
+/selection/collapseToStartEnd.html	ERROR	0/1
 /selection/contenteditable/cefalse-on-boundaries.html	OK	4/4
 /selection/contenteditable/collapse.html	OK	0/3	passes
+/selection/contenteditable/initial-selection-during-focus-event-propagation.html	OK	1/3	passes
+	PASS	Selection should've already been initialized into the editing host when `focus` event is dispatched
 /selection/contenteditable/initial-selection-on-focus.tentative.html?div	OK	38/100	passes
 	PASS	editor should collapse selection before the non-editable <p> node having a <br> node and followed by a text node
 	PASS	editor should collapse selection before the non-editable <p> node having a <br> node and followed by another <br> node
@@ -145,27 +170,83 @@
 	FAIL	Selection.modify("move", "right", "character") (2 times) when "abc[]<span>  def</span>"
 /selection/contenteditable/modify-around-non-editable-span.html	OK	0/16	passes
 /selection/contenteditable/modify.tentative.html	OK	0/15	passes
+/selection/contenteditable/modifying-selection-with-non-primary-mouse-button.tentative.html?middle	OK	4/7
+	FAIL	Shift + middle click should extend the selection
+	FAIL	middle click should set focus to clicked editable element and collapse selection around the clicked point
+	FAIL	middle mouse button down should move caret, but its button up shouldn't move caret
+/selection/contenteditable/modifying-selection-with-non-primary-mouse-button.tentative.html?secondary	OK	4/7
+	FAIL	Shift + secondary click should extend the selection
+	FAIL	secondary click should set focus to clicked editable element and collapse selection around the clicked point
+	FAIL	secondary mouse button down should move caret, but its button up shouldn't move caret
+/selection/contenteditable/modifying-selection-with-primary-mouse-button.tentative.html	OK	6/7
+	FAIL	Shift + Primary click should extend the selection
 /selection/contenteditable/selection-outside-focused-editing-host.tentative.html	OK	1/3	passes
 	PASS	selection-outside-focused-editing-host
 /selection/deleteFromDocument-HTMLDetails.html	OK	30/30
-/selection/deleteFromDocument.html	OK	1/60	passes
-	PASS	Selection.prototype.deleteFromDocument.length must equal 0
+/selection/deleteFromDocument.html	ERROR	0/1
 /selection/document-selectionchange.html	OK	4/5
 	FAIL	triggers selectionchange event on removeAllRanges
-/selection/extend-00.html	OK	2024/2024
-/selection/extend-20.html	OK	2376/2376
-/selection/extend-40.html	OK	176/176
+/selection/drag-disabled-textarea-shadow-dom.html	OK	1/1
+/selection/drag-out-of-floated-content.html	OK	1/1
+/selection/drag-selection-contenteditable-to-out-of-flow-user-select-none.html	OK	0/1	passes
+/selection/drag-selection-extend-to-user-select-none.html	OK	4/4
+/selection/extend-00.html	ERROR	0/1
+/selection/extend-20.html	ERROR	0/1
+/selection/extend-40.html	ERROR	0/1
 /selection/extend-exception.html	OK	1/1
 /selection/extend-selection-backward-on-input.html	OK	1/1
+/selection/extend-selection-in-shadow-tree.html	OK	0/1	passes
+/selection/fire-selectionchange-event-on-deleting-single-character-inside-inline-element.html	OK	2/3
+	FAIL	selectionchange fires for multi-character deletion from contenteditable inline element (baseline)
 /selection/fire-selectionchange-event-on-document-if-textcontrol-element-is-in-shadow-tree.html	OK	0/1	passes
+/selection/fire-selectionchange-event-on-pressing-backspace.html	OK	0/2	passes
+/selection/fire-selectionchange-event-on-textcontrol-element-on-pressing-backspace.html	OK	0/1	passes
 /selection/getRangeAt.html	OK	4/4
 /selection/getSelection.html	OK	14/18
 	FAIL	getSelection() on HTML document with null defaultView must be null
 	FAIL	getSelection() on HTML document with null defaultView must be null inside an iframe immediately after appendChild
 	FAIL	getSelection() on HTML document with null defaultView must be null inside an iframe onload
 	FAIL	getSelection() on XML document with null defaultView must be null
-/selection/idlharness.window.html	OK	0/1	passes
-/selection/isCollapsed.html	OK	29/29
+/selection/idlharness.window.html	OK	76/112
+	FAIL	Document interface: attribute onselectionchange
+	FAIL	Document interface: attribute onselectstart
+	FAIL	Document interface: document must inherit property "getSelection()" with the proper type
+	FAIL	Document interface: operation getSelection()
+	FAIL	HTMLElement interface: attribute onselectionchange
+	FAIL	HTMLElement interface: attribute onselectstart
+	FAIL	Selection interface: attribute anchorNode
+	FAIL	Selection interface: attribute anchorOffset
+	FAIL	Selection interface: attribute direction
+	FAIL	Selection interface: attribute focusNode
+	FAIL	Selection interface: attribute focusOffset
+	FAIL	Selection interface: attribute isCollapsed
+	FAIL	Selection interface: attribute rangeCount
+	FAIL	Selection interface: attribute type
+	FAIL	Selection interface: existence and properties of interface object
+	FAIL	Selection interface: operation addRange(Range)
+	FAIL	Selection interface: operation collapse(Node?, optional unsigned long)
+	FAIL	Selection interface: operation collapseToEnd()
+	FAIL	Selection interface: operation collapseToStart()
+	FAIL	Selection interface: operation containsNode(Node, optional boolean)
+	FAIL	Selection interface: operation deleteFromDocument()
+	FAIL	Selection interface: operation empty()
+	FAIL	Selection interface: operation extend(Node, optional unsigned long)
+	FAIL	Selection interface: operation getComposedRanges(optional GetComposedRangesOptions)
+	FAIL	Selection interface: operation getRangeAt(unsigned long)
+	FAIL	Selection interface: operation modify(optional DOMString, optional DOMString, optional DOMString)
+	FAIL	Selection interface: operation removeAllRanges()
+	FAIL	Selection interface: operation removeRange(Range)
+	FAIL	Selection interface: operation selectAllChildren(Node)
+	FAIL	Selection interface: operation setBaseAndExtent(Node, unsigned long, Node, unsigned long)
+	FAIL	Selection interface: operation setPosition(Node?, optional unsigned long)
+	FAIL	Selection interface: stringifier
+	FAIL	Stringification of getSelection()
+	FAIL	Window interface: attribute onselectionchange
+	FAIL	Window interface: attribute onselectstart
+	FAIL	Window interface: operation getSelection()
+/selection/isCollapsed.html	ERROR	0/1
+/selection/longpress-selection.html	OK	1/4	passes
+	PASS	Gesture long-press with pending user-select change to none should not select text
 /selection/modify-extend-word-trailing-inline-block.tentative.html	OK	1/1
 /selection/modify-line-flex-column.tentative.html	OK	0/2	passes
 /selection/modify-line-flex-row.tentative.html	OK	0/2	passes
@@ -174,16 +255,27 @@
 	PASS	Jump linefeed backward
 	PASS	Jump linefeed forward
 	PASS	Stop at previous word boundary when whitespaces are trimmed
+/selection/move-by-word-korean.html	OK	0/4	passes
+/selection/move-by-word-with-symbol.html	OK	2/6	passes
+	PASS	Symbols should be included while moving forward by word in input element
+	PASS	Symbols should be included while moving forward by word in textarea element
 /selection/move-paragraph-cross-editing-boundary.tentative.html	OK	0/2	passes
 /selection/move-paragraphboundary-cross-editing-boundary.tentative.html	OK	0/2	passes
 /selection/move-selection-range-into-different-root.tentative.html	OK	16/16
 /selection/onselectionchange-on-distinct-text-controls.html	OK	0/2	passes
 /selection/onselectionchange-on-document.html	OK	4/4
-/selection/removeAllRanges.html	OK	116/116
-/selection/removeRange.html	OK	29/29
+/selection/onselectstart-on-key-in-contenteditable.html?preventDefault=no	OK	30/30
+/selection/onselectstart-on-key-in-contenteditable.html?preventDefault=yes	OK	30/30
+/selection/removeAllRanges.html	ERROR	0/1
+/selection/removeRange.html	ERROR	0/1
 /selection/script-and-style-elements.html	OK	0/1	passes
-/selection/selectAllChildren.html	OK	2242/2242
+/selection/select-end-of-line-image.tentative.html	OK	0/1	passes
+/selection/selectAllChildren.html	ERROR	0/1
 /selection/selection-content-visibility-hidden.html	OK	0/1	passes
+/selection/selection-direction-on-double-click.tentative.html	OK	0/1	passes
+/selection/selection-direction-on-single-click.html	OK	0/1	passes
+/selection/selection-direction-on-triple-click.tentative.html	OK	0/1	passes
+/selection/selection-focused-element-becomes-nonfocusable.html	TIMEOUT	0/2	passes
 /selection/selection-modify-across-minimum-table.html?granularity=character&editable=false	OK	0/2	passes
 /selection/selection-modify-across-minimum-table.html?granularity=character&editable=true	OK	0/2	passes
 /selection/selection-modify-across-minimum-table.html?granularity=line&editable=false	OK	0/2	passes
@@ -229,7 +321,7 @@
 /selection/selection-range-after-textcontrol-removed.html?textControl=textarea	OK	2/2
 /selection/selection-range-in-shadow-after-the-shadow-removed.tentative.html?mode=closed	OK	0/4	passes
 /selection/selection-range-in-shadow-after-the-shadow-removed.tentative.html?mode=open	OK	0/4	passes
-/selection/setBaseAndExtent.html	OK	120/120
+/selection/setBaseAndExtent.html	ERROR	0/1
 /selection/shadow-dom/cross-shadow-boundary-extend.html	OK	0/1	passes
 /selection/shadow-dom/selection-at-nodes-not-part-of-flattened-tree.html	OK	12/24
 	FAIL	Collapse selection to end of the default text
@@ -255,22 +347,11 @@
 /selection/shadow-dom/tentative/Selection-collapse-and-extend.html	OK	2/4
 	FAIL	collapse can set selection to a node inside a shadow tree
 	FAIL	extend can set selection to a node inside a shadow tree
-/selection/shadow-dom/tentative/Selection-deleteFromDocument-around-shadow.html	OK	18/33
-	FAIL	Selection.deleteFromDocument() when "<div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned[Text</span></div><p>abc]def</p>": getSelection().deleteFromDocument() should delete a part of the unassigned text and a part of the text
-	FAIL	Selection.deleteFromDocument() when "<div><shadow-root><span>InnerText</span></shadow-root><span>{UnassignedText}</span></div>": getSelection().deleteFromDocument() should delete the unassigned text
-	FAIL	Selection.deleteFromDocument() when "<div><shadow-root><span>InnerText</span></shadow-root>{<span>UnassignedText</span></div><p>abc]def</p>": getSelection().deleteFromDocument() should delete the unassigned text and a part of the text
-	FAIL	Selection.deleteFromDocument() when "<div><shadow-root><span>Inner[Text</span></shadow-root><span>UnassignedText</span></div><p>abc]def</p>": getSelection().deleteFromDocument() shouldn't delete the content in the parent DOM
-	FAIL	Selection.deleteFromDocument() when "<p>abc[def</p><div><shadow-root></slot><span>InnerText</span></shadow-root><slot><span>Assigned]Text</span></div>": getSelection().deleteFromDocument() should delete a part of the text and a part of the assigned text
-	FAIL	Selection.deleteFromDocument() when "<p>abc[def</p><div><shadow-root></slot><span>InnerText</span></shadow-root><slot><span>Assigned]Text</span></div>": getSelection().deleteFromDocument() shouldn't delete the content in the shadow
-	FAIL	Selection.deleteFromDocument() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>": getSelection().deleteFromDocument() should delete a part of the text and the unassigned <span>
-	FAIL	Selection.deleteFromDocument() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned]Text</span></div>": getSelection().deleteFromDocument() should delete a part of the text and a part of the unassigned text
-	FAIL	Selection.deleteFromDocument() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>Assigned]Text</span><span>UnassignedText</span></div>": getSelection().deleteFromDocument() should delete a part of the text and a part of the assigned text
-	FAIL	Selection.deleteFromDocument() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>Assigned]Text</span><span>UnassignedText</span></div>": getSelection().deleteFromDocument() shouldn't delete the content in the shadow
-	FAIL	Selection.deleteFromDocument() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>UnassignedText</span><span>Assigned]Text</span></div>": getSelection().deleteFromDocument() should delete a part of the text, the unassigned <span> and a part of the assigned text
-	FAIL	Selection.deleteFromDocument() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>UnassignedText</span><span>Assigned]Text</span></div>": getSelection().deleteFromDocument() shouldn't delete the content in the shadow
-	FAIL	Selection.deleteFromDocument() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot></slot></shadow-root><span>Assigned]Text</span></div>": getSelection().deleteFromDocument() should delete a part of the text and a part of the assigned text
-	FAIL	Selection.deleteFromDocument() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot></slot></shadow-root><span>Assigned]Text</span></div>": getSelection().deleteFromDocument() shouldn't delete the content in the shadow
-	FAIL	Selection.deleteFromDocument() when "<p>abc[def</p><div><shadow-root><span>Inner]Text</span></shadow-root><span>UnassignedText</span></div>": getSelection().deleteFromDocument() shouldn't delete the content in the parent DOM
+/selection/shadow-dom/tentative/Selection-deleteFromDocument-around-shadow.html	OK	33/33
+/selection/shadow-dom/tentative/Selection-direction.html	OK	3/7	passes
+	PASS	direction returns "backward" when there is a backward-direction selection in the document tree
+	PASS	direction returns "forward" when there is a forward-direction selection in the document tree
+	PASS	direction returns "none" when there is no selection
 /selection/shadow-dom/tentative/Selection-getComposedRanges-collapsed.html	OK	0/1	passes
 /selection/shadow-dom/tentative/Selection-getComposedRanges-dom-mutations-removal.html?mode=closed	OK	2/6	passes
 	PASS	Range is between two light slotted contents. Removing start container rescopes to its parent in light tree.
@@ -292,6 +373,15 @@
 	PASS	Selection in light tree is not collapsed
 /selection/shadow-dom/tentative/Selection-later-become-slotted-content.html	OK	1/1
 /selection/stringifier.tentative.html	OK	1/1
+/selection/stringifier_editable_element.tentative.html	TIMEOUT	0/12	passes
+/selection/textcontrols/click-input-after-iframe-focus.html	OK	0/1	passes
+/selection/textcontrols/focus.html	OK	0/1	passes
+/selection/textcontrols/initial-selection-during-focus-event-propagation.html?element=password	OK	1/3	passes
+	PASS	Selection should've already been initialized in the text control when `focus` event is dispatched
+/selection/textcontrols/initial-selection-during-focus-event-propagation.html?element=text	OK	1/3	passes
+	PASS	Selection should've already been initialized in the text control when `focus` event is dispatched
+/selection/textcontrols/initial-selection-during-focus-event-propagation.html?element=textarea	OK	1/3	passes
+	PASS	Selection should've already been initialized in the text control when `focus` event is dispatched
 /selection/textcontrols/onselectionchange-content-attribute.html	OK	2/2
 /selection/textcontrols/selectionchange-bubble.html	TIMEOUT	0/4	passes
 /selection/textcontrols/selectionchange-on-shadow-dom.html	OK	0/1	passes
@@ -317,4 +407,5 @@
 	PASS	Selection.toString() returns empty string for collapsed selection inside <br>
 /selection/toString-ff-bug-001.html	OK	1/1
 /selection/toString-user-select-none.html	OK	0/3	passes
-/selection/type.html	OK	29/29
+/selection/type.html	ERROR	0/1
+/selection/user-select-on-input-and-contenteditable.html	OK	0/5	passes

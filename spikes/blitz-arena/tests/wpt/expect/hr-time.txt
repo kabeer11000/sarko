@@ -1,12 +1,13 @@
 # WPT baseline for hr-time/ (scripts/wpt/report.py update; format in its docstring).
-/hr-time/basic.any.html	OK	4/5
-	FAIL	Performance interface extends EventTarget.
-/hr-time/clamped-time-origin.html	OK	0/1	passes
-/hr-time/idlharness.any.html	OK	0/1	passes
+/hr-time/basic.any.html	OK	5/5
+/hr-time/clamped-time-origin.html	OK	1/1
+/hr-time/idlharness.any.html	OK	30/31
+	FAIL	Partial interface AudioWorkletGlobalScope: original interface defined
 /hr-time/monotonic-clock.any.html	OK	2/2
-/hr-time/navigation-start-post-before-unload.html	OK	0/1	passes
-/hr-time/performance-tojson.html	OK	0/1	passes
-/hr-time/test_cross_frame_start.html	TIMEOUT	0/1	passes
+/hr-time/navigation-start-post-before-unload.html	OK	1/1
+/hr-time/performance-tojson.html	OK	1/1
+/hr-time/test_cross_frame_start.html	OK	4/5
+	FAIL	Child and parent time bases are correct
 /hr-time/timeOrigin.html	OK	3/3
-/hr-time/timing-attack.html	OK	0/1	passes
+/hr-time/timing-attack.html	OK	1/1
 /hr-time/window-worker-timeOrigin.window.html	OK	1/1
