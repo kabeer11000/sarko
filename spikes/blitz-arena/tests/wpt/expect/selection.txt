@@ -1,138 +1,297 @@
 # WPT baseline for selection/ (scripts/wpt/report.py update; format in its docstring).
 /selection/Document-open.html	TIMEOUT	0/1	passes
-/selection/addRange-00.html	ERROR	0/1
-/selection/addRange-04.html	ERROR	0/1
-/selection/addRange-08.html	ERROR	0/1
-/selection/addRange-12.html	ERROR	0/1
-/selection/addRange-16.html	ERROR	0/1
-/selection/addRange-20.html	ERROR	0/1
-/selection/addRange-24.html	ERROR	0/1
-/selection/addRange-28.html	ERROR	0/1
-/selection/addRange-32.html	ERROR	0/1
-/selection/addRange-36.html	ERROR	0/1
-/selection/addRange-40.html	ERROR	0/1
-/selection/addRange-44.html	ERROR	0/1
-/selection/addRange-48.html	ERROR	0/1
-/selection/addRange-52.html	ERROR	0/1
-/selection/addRange-56.html	ERROR	0/1
-/selection/addRange.htm	OK	0/1	passes
-/selection/addRange.tentative.html	OK	0/1	passes
-/selection/anonymous/setBaseAndExtent-start-or-end-in-anonymous-shadow-container.html	OK	0/11	passes
-/selection/bidi/modify-extend-by-character.html	OK	0/28	passes
+/selection/addRange-00.html	OK	1624/1624
+/selection/addRange-04.html	OK	1624/1624
+/selection/addRange-08.html	OK	232/232
+/selection/addRange-12.html	OK	928/928
+/selection/addRange-16.html	OK	1276/1276
+/selection/addRange-20.html	OK	928/928
+/selection/addRange-24.html	OK	928/928
+/selection/addRange-28.html	OK	1624/1624
+/selection/addRange-32.html	OK	1276/1276
+/selection/addRange-36.html	OK	1624/1624
+/selection/addRange-40.html	OK	232/232
+/selection/addRange-44.html	OK	232/232
+/selection/addRange-48.html	OK	232/232
+/selection/addRange-52.html	OK	232/232
+/selection/addRange-56.html	OK	116/116
+/selection/addRange.htm	OK	1/1
+/selection/addRange.tentative.html	OK	1/1
+/selection/anonymous/setBaseAndExtent-start-or-end-in-anonymous-shadow-container.html	OK	11/11
+/selection/bidi/modify-extend-by-character.html	OK	18/28
+	FAIL	LTR-RTL context in LTR paragraph: extend left 3 chars
+	FAIL	LTR-RTL context in LTR paragraph: extend right 3 chars
+	FAIL	Mixed context in auto-dir paragraph: extend left 3 chars
+	FAIL	Mixed context in auto-dir paragraph: extend right 3 chars
+	FAIL	RTL text in LTR paragraph: extend left 2 chars
+	FAIL	RTL text in LTR paragraph: extend right 2 chars
+	FAIL	RTL text in RTL paragraph: extend left 2 chars
+	FAIL	RTL text in RTL paragraph: extend right 2 chars
+	FAIL	RTL-LTR context in LTR paragraph: extend left 3 chars
+	FAIL	RTL-LTR context in LTR paragraph: extend right 3 chars
 /selection/bidi/modify-lineboundary-plaintext.tentative.html	OK	0/8	passes
-/selection/bidi/modify-move-by-character.html	OK	0/28	passes
-/selection/bidi/modify.tentative.html	OK	0/36	passes
+/selection/bidi/modify-move-by-character.html	OK	18/28
+	FAIL	LTR-RTL context in LTR paragraph: move left 3 chars
+	FAIL	LTR-RTL context in LTR paragraph: move right 3 chars
+	FAIL	Mixed context in auto-dir paragraph: move left 3 chars
+	FAIL	Mixed context in auto-dir paragraph: move right 3 chars
+	FAIL	RTL text in LTR paragraph: move left 2 chars
+	FAIL	RTL text in LTR paragraph: move right 2 chars
+	FAIL	RTL text in RTL paragraph: move left 2 chars
+	FAIL	RTL text in RTL paragraph: move right 2 chars
+	FAIL	RTL-LTR context in LTR paragraph: move left 3 chars
+	FAIL	RTL-LTR context in LTR paragraph: move right 3 chars
+/selection/bidi/modify.tentative.html	OK	12/36	passes
+	PASS	LTR text with left direction in ltr context
+	PASS	LTR text with left direction in ltr context (which was previously rtl)
+	PASS	LTR+RTL text with left direction in ltr context
+	PASS	LTR+RTL text with left direction in ltr context (which was previously rtl)
+	PASS	LTR+RTL+LTR text with left direction in ltr context
+	PASS	LTR+RTL+LTR text with left direction in ltr context (which was previously rtl)
+	PASS	RTL text with left direction in ltr context
+	PASS	RTL text with left direction in ltr context (which was previously rtl)
+	PASS	RTL+LTR text with left direction in ltr context
+	PASS	RTL+LTR text with left direction in ltr context (which was previously rtl)
+	PASS	RTL+LTR+RTL text with left direction in ltr context
+	PASS	RTL+LTR+RTL text with left direction in ltr context (which was previously rtl)
 /selection/caret-position-should-be-correct-while-moveup-movedown.html	OK	0/24	passes
-/selection/caret/empty-elements.html	OK	0/1	passes
-/selection/collapse-00.html	ERROR	0/1
-/selection/collapse-15.html	ERROR	0/1
-/selection/collapse-30.html	ERROR	0/1
-/selection/collapse-45.html	ERROR	0/1
-/selection/collapse.htm	OK	0/1	passes
-/selection/collapseToStartEnd.html	ERROR	0/1
-/selection/contenteditable/cefalse-on-boundaries.html	OK	0/4	passes
+/selection/caret/empty-elements.html	OK	1/1
+/selection/collapse-00.html	OK	2655/2655
+/selection/collapse-15.html	OK	2655/2655
+/selection/collapse-30.html	OK	5133/5133
+/selection/collapse-45.html	OK	2655/2655
+/selection/collapse.htm	OK	1/1
+/selection/collapseToStartEnd.html	OK	57/57
+/selection/contenteditable/cefalse-on-boundaries.html	OK	4/4
 /selection/contenteditable/collapse.html	OK	0/3	passes
-/selection/contenteditable/initial-selection-on-focus.tentative.html?div	OK	0/100	passes
-/selection/contenteditable/initial-selection-on-focus.tentative.html?span	OK	0/51	passes
-/selection/contenteditable/modify-around-inline-element-boundary.tentative.html	OK	0/36	passes
+/selection/contenteditable/initial-selection-on-focus.tentative.html?div	OK	38/100	passes
+	PASS	editor should collapse selection before the non-editable <p> node having a <br> node and followed by a text node
+	PASS	editor should collapse selection before the non-editable <p> node having a <br> node and followed by another <br> node
+	PASS	editor should collapse selection before the non-editable <p> node having a text node and followed by another text node
+	PASS	editor should collapse selection before the non-editable <p> node having text node and followed by a <br> node
+	PASS	editor should collapse selection before the non-editable <span> node
+	PASS	editor should collapse selection before the non-editable <span> node even if it has a <br> node
+	PASS	editor should collapse selection before the non-editable <span> node even if it has a text node
+	PASS	editor should collapse selection before the non-editable <span> node having a <br> node and followed by a text node
+	PASS	editor should collapse selection before the non-editable <span> node having a <br> node and followed by another <br> node
+	PASS	editor should collapse selection before the non-editable <span> node having a text node and followed by another text node
+	PASS	editor should collapse selection before the non-editable <span> node having text node and followed by a <br> node
+	PASS	editor should collapse selection before the non-editable empty <p> node followed by a <br> node
+	PASS	editor should collapse selection before the non-editable empty <p> node followed by a text node
+	PASS	editor should collapse selection before the non-editable empty <span> node followed by a <br> node
+	PASS	editor should collapse selection before the non-editable empty <span> node followed by a text node
+	PASS	editor should collapse selection to start of itself if first content is an hr element
+	PASS	editor should collapse selection to start of itself if first content is an input element
+	PASS	editor should collapse selection to start of itself if first content is an textarea element
+	PASS	editor should collapse selection to start of itself when there is only empty inline elements before the non-editable node before first editable <br> node
+	PASS	editor should collapse selection to start of itself when there is only empty inline elements before the non-editable node before first editable text node
+	PASS	editor should collapse selection to start of itself when there is only empty inline elements before the non-editable node having a <br> node before first editable <br> node
+	PASS	editor should collapse selection to start of itself when there is only empty inline elements before the non-editable node having a <br> node before first editable text node
+	PASS	editor should collapse selection to start of itself when there is only empty inline elements before the non-editable node having a text node before first editable <br> node
+	PASS	editor should collapse selection to start of itself when there is only empty inline elements before the non-editable node having a text node before first editable text node
+	PASS	editor should set selection to before the <br> node
+	PASS	editor should set selection to before the <img> node
+	PASS	editor should set selection to before the <input> node
+	PASS	editor should set selection to before the empty <a> node
+	PASS	editor should set selection to before the empty <b> node
+	PASS	editor should set selection to before the empty <code> node
+	PASS	editor should set selection to before the empty <foobar> node
+	PASS	editor should set selection to before the empty <i> node
+	PASS	editor should set selection to before the empty <s> node
+	PASS	editor should set selection to before the empty <span> node
+	PASS	editor should set selection to before the empty <u> node
+	PASS	editor should set selection to before the first <br> node
+	PASS	editor shouldn't reset selection when it gets focus again
+	PASS	empty editor should set focus to start of it
+/selection/contenteditable/initial-selection-on-focus.tentative.html?span	OK	31/51
+	FAIL	editor should collapse selection to the first editable <br> node in the first <span> node even if followed by a non-editable node
+	FAIL	editor should collapse selection to the first editable <br> node in the first <span> node even if followed by a non-editable node having a <br> node
+	FAIL	editor should collapse selection to the first editable <br> node in the first <span> node even if followed by a non-editable node having a text node
+	FAIL	editor should collapse selection to the first editable text node in the first <span> node even if followed by a non-editable node
+	FAIL	editor should collapse selection to the first editable text node in the first <span> node even if followed by a non-editable node having a <br> node
+	FAIL	editor should collapse selection to the first editable text node in the first <span> node even if followed by a non-editable node having another text node
+	FAIL	editor should set selection to before the <br> node in the <span> node
+	FAIL	editor should set selection to before the <br> node in the first <span> node #1
+	FAIL	editor should set selection to before the <br> node in the first <span> node #2
+	FAIL	editor should set selection to before the <br> node in the second <span> node
+	FAIL	editor should set selection to before the <br> node in the second <span> node even if there is a whitespace only text node before the first <span> node
+	FAIL	editor should set selection to before the <br> node in the second <span> node since the text node in the first <span> node is only whitespaces
+	FAIL	editor should set selection to before the first <br> node in the <span> node
+	FAIL	editor should set selection to start of the text node
+	FAIL	editor should set selection to start of the text node in the <span> node
+	FAIL	editor should set selection to start of the text node in the first <span> node #1
+	FAIL	editor should set selection to start of the text node in the first <span> node #2
+	FAIL	editor should set selection to start of the text node in the second <span> node
+	FAIL	editor should set selection to start of the text node in the second <span> node even if there is a whitespace only text node before the first <span> node
+	FAIL	editor should set selection to start of the text node in the second <span> node since the text node in the first <span> node is only whitespaces
+/selection/contenteditable/modify-around-inline-element-boundary.tentative.html	OK	18/36
+	FAIL	Selection.modify("move", "left", "character") (2 times) when "<span>abc  </span>[]def"
+	FAIL	Selection.modify("move", "left", "character") (2 times) when "<span>abc </span> []def"
+	FAIL	Selection.modify("move", "left", "character") (2 times) when "<span>abc</span>  []def"
+	FAIL	Selection.modify("move", "left", "character") (2 times) when "abc  <span>[]def</span>"
+	FAIL	Selection.modify("move", "left", "character") (2 times) when "abc <span> []def</span>"
+	FAIL	Selection.modify("move", "left", "character") (2 times) when "abc<span>  []def</span>"
+	FAIL	Selection.modify("move", "left", "character") when "<span>abc  </span>[]def"
+	FAIL	Selection.modify("move", "left", "character") when "<span>abc </span> []def"
+	FAIL	Selection.modify("move", "left", "character") when "<span>abc</span>  []def"
+	FAIL	Selection.modify("move", "left", "character") when "abc  <span>[]def</span>"
+	FAIL	Selection.modify("move", "left", "character") when "abc <span> []def</span>"
+	FAIL	Selection.modify("move", "left", "character") when "abc<span>  []def</span>"
+	FAIL	Selection.modify("move", "right", "character") (2 times) when "<span>abc[]  </span>def"
+	FAIL	Selection.modify("move", "right", "character") (2 times) when "<span>abc[] </span> def"
+	FAIL	Selection.modify("move", "right", "character") (2 times) when "<span>abc[]</span>  def"
+	FAIL	Selection.modify("move", "right", "character") (2 times) when "abc[]  <span>def</span>"
+	FAIL	Selection.modify("move", "right", "character") (2 times) when "abc[] <span> def</span>"
+	FAIL	Selection.modify("move", "right", "character") (2 times) when "abc[]<span>  def</span>"
 /selection/contenteditable/modify-around-non-editable-span.html	OK	0/16	passes
 /selection/contenteditable/modify.tentative.html	OK	0/15	passes
-/selection/contenteditable/selection-outside-focused-editing-host.tentative.html	OK	0/1	passes
-/selection/deleteFromDocument-HTMLDetails.html	OK	0/30	passes
-/selection/deleteFromDocument.html	ERROR	0/1
-/selection/document-selectionchange.html	OK	0/5	passes
-/selection/extend-00.html	ERROR	0/1
-/selection/extend-20.html	ERROR	0/1
-/selection/extend-40.html	ERROR	0/1
-/selection/extend-exception.html	OK	0/1	passes
-/selection/extend-selection-backward-on-input.html	OK	0/1	passes
+/selection/contenteditable/selection-outside-focused-editing-host.tentative.html	OK	1/3	passes
+	PASS	selection-outside-focused-editing-host
+/selection/deleteFromDocument-HTMLDetails.html	OK	30/30
+/selection/deleteFromDocument.html	OK	1/60	passes
+	PASS	Selection.prototype.deleteFromDocument.length must equal 0
+/selection/document-selectionchange.html	OK	4/5
+	FAIL	triggers selectionchange event on removeAllRanges
+/selection/extend-00.html	OK	2024/2024
+/selection/extend-20.html	OK	2376/2376
+/selection/extend-40.html	OK	176/176
+/selection/extend-exception.html	OK	1/1
+/selection/extend-selection-backward-on-input.html	OK	1/1
 /selection/fire-selectionchange-event-on-document-if-textcontrol-element-is-in-shadow-tree.html	OK	0/1	passes
-/selection/getRangeAt.html	OK	1/4	passes
-	PASS	Returns a different range object when with selection change
-/selection/getSelection.html	OK	3/18	passes
-	PASS	Selection's range must initially be null
-	PASS	getSelection() inside and outside iframe must return different objects immediately after appendChild
-	PASS	getSelection() inside and outside iframe must return different objects onload
+/selection/getRangeAt.html	OK	4/4
+/selection/getSelection.html	OK	14/18
+	FAIL	getSelection() on HTML document with null defaultView must be null
+	FAIL	getSelection() on HTML document with null defaultView must be null inside an iframe immediately after appendChild
+	FAIL	getSelection() on HTML document with null defaultView must be null inside an iframe onload
+	FAIL	getSelection() on XML document with null defaultView must be null
 /selection/idlharness.window.html	OK	0/1	passes
-/selection/isCollapsed.html	ERROR	0/1
-/selection/modify-extend-word-trailing-inline-block.tentative.html	OK	0/1	passes
+/selection/isCollapsed.html	OK	29/29
+/selection/modify-extend-word-trailing-inline-block.tentative.html	OK	1/1
 /selection/modify-line-flex-column.tentative.html	OK	0/2	passes
 /selection/modify-line-flex-row.tentative.html	OK	0/2	passes
 /selection/modify-line-grid-basic.tentative.html	OK	0/2	passes
-/selection/modify.tentative.html	OK	0/7	passes
+/selection/modify.tentative.html	OK	3/7	passes
+	PASS	Jump linefeed backward
+	PASS	Jump linefeed forward
+	PASS	Stop at previous word boundary when whitespaces are trimmed
 /selection/move-paragraph-cross-editing-boundary.tentative.html	OK	0/2	passes
 /selection/move-paragraphboundary-cross-editing-boundary.tentative.html	OK	0/2	passes
 /selection/move-selection-range-into-different-root.tentative.html	OK	16/16
 /selection/onselectionchange-on-distinct-text-controls.html	OK	0/2	passes
-/selection/onselectionchange-on-document.html	OK	0/4	passes
-/selection/removeAllRanges.html	ERROR	0/1
-/selection/removeRange.html	ERROR	0/1
+/selection/onselectionchange-on-document.html	OK	4/4
+/selection/removeAllRanges.html	OK	116/116
+/selection/removeRange.html	OK	29/29
 /selection/script-and-style-elements.html	OK	0/1	passes
-/selection/selectAllChildren.html	ERROR	0/1
-/selection/selection-content-visibility-hidden.html	OK	1/1
+/selection/selectAllChildren.html	OK	2242/2242
+/selection/selection-content-visibility-hidden.html	OK	0/1	passes
 /selection/selection-modify-across-minimum-table.html?granularity=character&editable=false	OK	0/2	passes
 /selection/selection-modify-across-minimum-table.html?granularity=character&editable=true	OK	0/2	passes
 /selection/selection-modify-across-minimum-table.html?granularity=line&editable=false	OK	0/2	passes
 /selection/selection-modify-across-minimum-table.html?granularity=line&editable=true	OK	0/2	passes
-/selection/selection-modify-across-minimum-table.html?granularity=word&editable=false	OK	0/2	passes
-/selection/selection-modify-across-minimum-table.html?granularity=word&editable=true	OK	0/2	passes
-/selection/selection-modify-across-table-containing-caption.html?granularity=character&editable=false	OK	0/2	passes
-/selection/selection-modify-across-table-containing-caption.html?granularity=character&editable=true	OK	0/2	passes
+/selection/selection-modify-across-minimum-table.html?granularity=word&editable=false	OK	2/2
+/selection/selection-modify-across-minimum-table.html?granularity=word&editable=true	OK	2/2
+/selection/selection-modify-across-table-containing-caption.html?granularity=character&editable=false	OK	2/2
+/selection/selection-modify-across-table-containing-caption.html?granularity=character&editable=true	OK	2/2
 /selection/selection-modify-across-table-containing-caption.html?granularity=line&editable=false	OK	0/2	passes
 /selection/selection-modify-across-table-containing-caption.html?granularity=line&editable=true	OK	0/2	passes
-/selection/selection-modify-across-table-containing-caption.html?granularity=word&editable=false	OK	0/2	passes
-/selection/selection-modify-across-table-containing-caption.html?granularity=word&editable=true	OK	0/2	passes
+/selection/selection-modify-across-table-containing-caption.html?granularity=word&editable=false	OK	2/2
+/selection/selection-modify-across-table-containing-caption.html?granularity=word&editable=true	OK	2/2
 /selection/selection-modify-across-table-containing-col.html?granularity=character&editable=false	OK	0/2	passes
 /selection/selection-modify-across-table-containing-col.html?granularity=character&editable=true	OK	0/2	passes
 /selection/selection-modify-across-table-containing-col.html?granularity=line&editable=false	OK	0/2	passes
 /selection/selection-modify-across-table-containing-col.html?granularity=line&editable=true	OK	0/2	passes
-/selection/selection-modify-across-table-containing-col.html?granularity=word&editable=false	OK	0/2	passes
-/selection/selection-modify-across-table-containing-col.html?granularity=word&editable=true	OK	0/2	passes
+/selection/selection-modify-across-table-containing-col.html?granularity=word&editable=false	OK	2/2
+/selection/selection-modify-across-table-containing-col.html?granularity=word&editable=true	OK	2/2
 /selection/selection-modify-across-table-containing-tfoot-after-tbody.html?granularity=character&editable=false	OK	0/2	passes
 /selection/selection-modify-across-table-containing-tfoot-after-tbody.html?granularity=character&editable=true	OK	0/2	passes
 /selection/selection-modify-across-table-containing-tfoot-after-tbody.html?granularity=line&editable=false	OK	0/2	passes
 /selection/selection-modify-across-table-containing-tfoot-after-tbody.html?granularity=line&editable=true	OK	0/2	passes
-/selection/selection-modify-across-table-containing-tfoot-after-tbody.html?granularity=word&editable=false	OK	0/2	passes
-/selection/selection-modify-across-table-containing-tfoot-after-tbody.html?granularity=word&editable=true	OK	0/2	passes
+/selection/selection-modify-across-table-containing-tfoot-after-tbody.html?granularity=word&editable=false	OK	2/2
+/selection/selection-modify-across-table-containing-tfoot-after-tbody.html?granularity=word&editable=true	OK	2/2
 /selection/selection-modify-across-table-containing-tfoot-before-tbody.html?granularity=character&editable=false	OK	0/2	passes
 /selection/selection-modify-across-table-containing-tfoot-before-tbody.html?granularity=character&editable=true	OK	0/2	passes
 /selection/selection-modify-across-table-containing-tfoot-before-tbody.html?granularity=line&editable=false	OK	0/2	passes
 /selection/selection-modify-across-table-containing-tfoot-before-tbody.html?granularity=line&editable=true	OK	0/2	passes
-/selection/selection-modify-across-table-containing-tfoot-before-tbody.html?granularity=word&editable=false	OK	0/2	passes
-/selection/selection-modify-across-table-containing-tfoot-before-tbody.html?granularity=word&editable=true	OK	0/2	passes
+/selection/selection-modify-across-table-containing-tfoot-before-tbody.html?granularity=word&editable=false	OK	2/2
+/selection/selection-modify-across-table-containing-tfoot-before-tbody.html?granularity=word&editable=true	OK	2/2
 /selection/selection-modify-across-table-containing-thead.html?granularity=character&editable=false	OK	0/2	passes
 /selection/selection-modify-across-table-containing-thead.html?granularity=character&editable=true	OK	0/2	passes
 /selection/selection-modify-across-table-containing-thead.html?granularity=line&editable=false	OK	0/2	passes
 /selection/selection-modify-across-table-containing-thead.html?granularity=line&editable=true	OK	0/2	passes
-/selection/selection-modify-across-table-containing-thead.html?granularity=word&editable=false	OK	0/2	passes
-/selection/selection-modify-across-table-containing-thead.html?granularity=word&editable=true	OK	0/2	passes
-/selection/selection-modify-extend-word-generated-content.html	OK	0/2	passes
+/selection/selection-modify-across-table-containing-thead.html?granularity=word&editable=false	OK	2/2
+/selection/selection-modify-across-table-containing-thead.html?granularity=word&editable=true	OK	2/2
+/selection/selection-modify-extend-word-generated-content.html	OK	2/2
 /selection/selection-nested-video.html	TIMEOUT	0/1	passes
-/selection/selection-range-after-editinghost-removed.html	OK	0/4	passes
+/selection/selection-range-after-editinghost-removed.html	OK	4/4
 /selection/selection-range-after-textcontrol-removed.html?textControl=number	OK	2/2
 /selection/selection-range-after-textcontrol-removed.html?textControl=password	OK	2/2
 /selection/selection-range-after-textcontrol-removed.html?textControl=text	OK	2/2
 /selection/selection-range-after-textcontrol-removed.html?textControl=textarea	OK	2/2
 /selection/selection-range-in-shadow-after-the-shadow-removed.tentative.html?mode=closed	OK	0/4	passes
 /selection/selection-range-in-shadow-after-the-shadow-removed.tentative.html?mode=open	OK	0/4	passes
-/selection/setBaseAndExtent.html	ERROR	0/1
+/selection/setBaseAndExtent.html	OK	120/120
 /selection/shadow-dom/cross-shadow-boundary-extend.html	OK	0/1	passes
-/selection/shadow-dom/selection-at-nodes-not-part-of-flattened-tree.html	OK	2/24	passes
-	PASS	Test Selection API working with nodes in not part of flattened tree
-	PASS	Test Selection API working with nodes in not part of flattened tree 1
-/selection/shadow-dom/tentative/Range-isPointInRange.html	OK	0/2	passes
-/selection/shadow-dom/tentative/Selection-anchor-focus-rescoping.tentative.html	OK	0/21	passes
-/selection/shadow-dom/tentative/Selection-collapse-and-extend.html	OK	0/4	passes
-/selection/shadow-dom/tentative/Selection-deleteFromDocument-around-shadow.html	OK	0/11	passes
+/selection/shadow-dom/selection-at-nodes-not-part-of-flattened-tree.html	OK	12/24
+	FAIL	Collapse selection to end of the default text
+	FAIL	Extend selection from end of the default span to start of the default span
+	FAIL	Extend selection from start of the default span to end of the default span
+	FAIL	Select all children of the default span
+	FAIL	Select set base to end of the default span and extent to start of the default span
+	FAIL	Select set base to start of the default span and extent to end of the default span
+	FAIL	containsNode of non-assigned node child should return false (when all children of the host is selected)
+	FAIL	containsNode of non-assigned node child should return false (when the host is selected)
+	FAIL	containsNode of non-assigned node should return false (when all children of the host is selected)
+	FAIL	containsNode of non-assigned node should return false (when the host is selected)
+	FAIL	containsNode of the default span child should return false (when all children of the default span is selected)
+	FAIL	getRangeAt(0).comparePoint of the start of the default span child should return 0 (when all children of the default span is selected)
+/selection/shadow-dom/tentative/Range-isPointInRange.html	OK	1/2
+	FAIL	isPointInRange() test for collapsed selection
+/selection/shadow-dom/tentative/Selection-anchor-focus-rescoping.tentative.html	OK	5/21	passes
+	PASS	Document tree, setBaseAndExtent(lightText, 1, lightText, 5): anchor is (lightText, 1), focus is (lightText, 5)
+	PASS	Slotted node, setBaseAndExtent(slottedText, 1, slottedText, 5): anchor is (slottedText, 1), focus is (slottedText, 5)
+	PASS	Slotted node, setBaseAndExtent(slottedText, 5, slottedText, 1): anchor is (slottedText, 5), focus is (slottedText, 1)
+	PASS	Slotted nodes in reverse order, setBaseAndExtent(outerAText, 1, outerBText, 3): anchor is (outerAText, 1), focus is (outerBText, 3)
+	PASS	Slotted nodes in reverse order, setBaseAndExtent(outerBText, 3, outerAText, 1): anchor is (outerBText, 3), focus is (outerAText, 1)
+/selection/shadow-dom/tentative/Selection-collapse-and-extend.html	OK	2/4
+	FAIL	collapse can set selection to a node inside a shadow tree
+	FAIL	extend can set selection to a node inside a shadow tree
+/selection/shadow-dom/tentative/Selection-deleteFromDocument-around-shadow.html	OK	18/33
+	FAIL	Selection.deleteFromDocument() when "<div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned[Text</span></div><p>abc]def</p>": getSelection().deleteFromDocument() should delete a part of the unassigned text and a part of the text
+	FAIL	Selection.deleteFromDocument() when "<div><shadow-root><span>InnerText</span></shadow-root><span>{UnassignedText}</span></div>": getSelection().deleteFromDocument() should delete the unassigned text
+	FAIL	Selection.deleteFromDocument() when "<div><shadow-root><span>InnerText</span></shadow-root>{<span>UnassignedText</span></div><p>abc]def</p>": getSelection().deleteFromDocument() should delete the unassigned text and a part of the text
+	FAIL	Selection.deleteFromDocument() when "<div><shadow-root><span>Inner[Text</span></shadow-root><span>UnassignedText</span></div><p>abc]def</p>": getSelection().deleteFromDocument() shouldn't delete the content in the parent DOM
+	FAIL	Selection.deleteFromDocument() when "<p>abc[def</p><div><shadow-root></slot><span>InnerText</span></shadow-root><slot><span>Assigned]Text</span></div>": getSelection().deleteFromDocument() should delete a part of the text and a part of the assigned text
+	FAIL	Selection.deleteFromDocument() when "<p>abc[def</p><div><shadow-root></slot><span>InnerText</span></shadow-root><slot><span>Assigned]Text</span></div>": getSelection().deleteFromDocument() shouldn't delete the content in the shadow
+	FAIL	Selection.deleteFromDocument() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>": getSelection().deleteFromDocument() should delete a part of the text and the unassigned <span>
+	FAIL	Selection.deleteFromDocument() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned]Text</span></div>": getSelection().deleteFromDocument() should delete a part of the text and a part of the unassigned text
+	FAIL	Selection.deleteFromDocument() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>Assigned]Text</span><span>UnassignedText</span></div>": getSelection().deleteFromDocument() should delete a part of the text and a part of the assigned text
+	FAIL	Selection.deleteFromDocument() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>Assigned]Text</span><span>UnassignedText</span></div>": getSelection().deleteFromDocument() shouldn't delete the content in the shadow
+	FAIL	Selection.deleteFromDocument() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>UnassignedText</span><span>Assigned]Text</span></div>": getSelection().deleteFromDocument() should delete a part of the text, the unassigned <span> and a part of the assigned text
+	FAIL	Selection.deleteFromDocument() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>UnassignedText</span><span>Assigned]Text</span></div>": getSelection().deleteFromDocument() shouldn't delete the content in the shadow
+	FAIL	Selection.deleteFromDocument() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot></slot></shadow-root><span>Assigned]Text</span></div>": getSelection().deleteFromDocument() should delete a part of the text and a part of the assigned text
+	FAIL	Selection.deleteFromDocument() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot></slot></shadow-root><span>Assigned]Text</span></div>": getSelection().deleteFromDocument() shouldn't delete the content in the shadow
+	FAIL	Selection.deleteFromDocument() when "<p>abc[def</p><div><shadow-root><span>Inner]Text</span></shadow-root><span>UnassignedText</span></div>": getSelection().deleteFromDocument() shouldn't delete the content in the parent DOM
 /selection/shadow-dom/tentative/Selection-getComposedRanges-collapsed.html	OK	0/1	passes
-/selection/shadow-dom/tentative/Selection-getComposedRanges-dom-mutations-removal.html?mode=closed	OK	0/6	passes
-/selection/shadow-dom/tentative/Selection-getComposedRanges-dom-mutations-removal.html?mode=open	OK	0/6	passes
-/selection/shadow-dom/tentative/Selection-getComposedRanges-range-update.html	OK	0/9	passes
-/selection/shadow-dom/tentative/Selection-getComposedRanges-slot.html	OK	0/3	passes
-/selection/shadow-dom/tentative/Selection-getComposedRanges.html	OK	0/12	passes
-/selection/shadow-dom/tentative/Selection-isCollapsed.html	OK	0/4	passes
-/selection/shadow-dom/tentative/Selection-later-become-slotted-content.html	OK	0/1	passes
-/selection/stringifier.tentative.html	OK	0/1	passes
+/selection/shadow-dom/tentative/Selection-getComposedRanges-dom-mutations-removal.html?mode=closed	OK	2/6	passes
+	PASS	Range is between two light slotted contents. Removing start container rescopes to its parent in light tree.
+	PASS	Range is in light DOM. Removing startContainer rescopes new composed range to its parent.
+/selection/shadow-dom/tentative/Selection-getComposedRanges-dom-mutations-removal.html?mode=open	OK	2/6	passes
+	PASS	Range is between two light slotted contents. Removing start container rescopes to its parent in light tree.
+	PASS	Range is in light DOM. Removing startContainer rescopes new composed range to its parent.
+/selection/shadow-dom/tentative/Selection-getComposedRanges-range-update.html	OK	3/9	passes
+	PASS	If selection crosses shadow boundaries, getRangeAt(0) should throw an IndexSizeError because the end is not in the document tree.
+	PASS	modify getRangeAt() range: collapse() collapses all ranges.
+	PASS	modify getRangeAt() range: setStart() to disconnected node will collapse and remove the live range from the selection.
+/selection/shadow-dom/tentative/Selection-getComposedRanges-slot.html	OK	1/3	passes
+	PASS	Setting the range to start and end on slotted content, should follow DOM tree order.
+/selection/shadow-dom/tentative/Selection-getComposedRanges.html	OK	3/12	passes
+	PASS	getComposedRanges returns a sequence with a static range when there is a backward-direction selection in the document tree
+	PASS	getComposedRanges returns a sequence with a static range when there is a forward-direction selection in the document tree
+	PASS	getComposedRanges returns an empty sequence when there is no selection
+/selection/shadow-dom/tentative/Selection-isCollapsed.html	OK	1/4	passes
+	PASS	Selection in light tree is not collapsed
+/selection/shadow-dom/tentative/Selection-later-become-slotted-content.html	OK	1/1
+/selection/stringifier.tentative.html	OK	1/1
 /selection/textcontrols/onselectionchange-content-attribute.html	OK	2/2
 /selection/textcontrols/selectionchange-bubble.html	TIMEOUT	0/4	passes
 /selection/textcontrols/selectionchange-on-shadow-dom.html	OK	0/1	passes
@@ -153,8 +312,9 @@
 	PASS	Setting initial zero selectionStart value on the disconnected textarea element
 	PASS	Setting initial zero selectionStart value on the input element
 	PASS	Setting initial zero selectionStart value on the textarea element
-/selection/toString-br.tentative.html	OK	1/10	passes
+/selection/toString-br.tentative.html	OK	2/10	passes
+	PASS	Selection.toString() ignores non-HTML <br> elements
 	PASS	Selection.toString() returns empty string for collapsed selection inside <br>
-/selection/toString-ff-bug-001.html	OK	0/1	passes
+/selection/toString-ff-bug-001.html	OK	1/1
 /selection/toString-user-select-none.html	OK	0/3	passes
-/selection/type.html	ERROR	0/1
+/selection/type.html	OK	29/29

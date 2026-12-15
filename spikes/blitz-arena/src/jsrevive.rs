@@ -90,6 +90,13 @@ fn world_audit_hits() -> usize {
     crate::js_sm::world_audit_hits()
 }
 
+/// A live Range and the Selection over a text node, checked after revive (src/editing).
+const RANGES: &str = "{ const t = document.body.appendChild(document.createTextNode('abcdef'));
+  globalThis.__rng = document.createRange(); __rng.setStart(t, 2); __rng.setEnd(t, 4);
+  getSelection().collapse(t, 5);
+  globalThis.__rangeCheck = () => { t.insertData(0, 'xy'); const s = getSelection();
+    return __rng.startOffset === 4 && __rng.endOffset === 6 && String(__rng) === 'cd' && s.anchorNode === t && s.anchorOffset === 7 ? 1 : 0; }; }";
+
 /// Returns true on success. `jstest_url` is the file URL of tests/js.html.
 pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
     println!("engine: {}", js::engine_name());
@@ -108,7 +115,10 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
         // The child must run the parent's Ion code (inIon 1).
         let intl = call(app, 0, "__intlCheck");
         println!("child: Intl output identical to parent: {intl}");
-        let mut ok = v == expect && ion == 1.0 && jit0 == jit1 && intl == 1.0;
+        // Live ranges and the selection (src/editing) keep tracking DOM mutations after revive.
+        let ranges = call(app, 0, "__rangeCheck");
+        println!("child: live Range and Selection still update: {ranges}");
+        let mut ok = v == expect && ion == 1.0 && jit0 == jit1 && intl == 1.0 && ranges == 1.0;
         paint(app, 0);
         println!("child: tab 0 painted (SVG background + inline SVG)");
         app.active = 1;
@@ -140,6 +150,7 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
     let a = app.tabs[0].arena().expect("tab 0 live");
     let c = ctx(app, 0).expect("tab 0 has JS");
     a.enter(|| js::eval(c, HOT, "jsrevive"));
+    a.enter(|| js::eval(c, RANGES, "jsrevive-ranges"));
     let mut v = 0.0;
     for _ in 0..30 {
         v = call(app, 0, "__probe");

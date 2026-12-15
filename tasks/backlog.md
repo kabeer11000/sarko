@@ -75,6 +75,7 @@ Measured with the bench + corpus, not by feel:
 
 ## Interaction
 - [wip] P0 Hover/active/focus, text input, selection, cursor, keyboard nav -- interaction.md
+- [wip] P0 Range/Selection API, contenteditable, execCommand, clipboard events -- editing.md
 - [todo] P1 IME (Chinese/Japanese input), spellcheck, context menu, drag and drop (in-page + OS drops done: tasks/dnd.md), zoom
   (Ctrl +/-), find in page UI, smooth scrolling + scrollbars, touchpad gestures
 - [todo] P1 Accessibility tree (UIA on Windows) from Blitz's accesskit integration
