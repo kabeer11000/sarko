@@ -57,10 +57,14 @@ fn run() {
         Some(_) if args.len() >= 2 => parent(&args),
         _ => eprintln!("usage: corpus <list> <out-dir> [--jobs N] [--shard K/N] [--limit N] [name...] | corpus --summary <out-dir>... | corpus --compare <old-dir> <new-dir>"),
     }
-    // Skip teardown: std::process::exit still runs the CRT exit path, where a page with
-    // fetches in flight faults (an ImageHandler's Sender dropped in arena memory) and the
-    // js_sm crash reporter then deadlocks, so the child never ends (tasks/backlog.md). The
-    // result line is already written (stdout is line-buffered).
+    end_now();
+}
+
+/// End the process at once. Dropping the App (its hibernated arena is unmapped) or running the
+/// CRT exit path with fetches in flight faults (an ImageHandler's Sender dropped in arena
+/// memory) and the js_sm crash reporter then deadlocks, so a child never ends
+/// (tasks/backlog.md). Result lines are already written (stdout is line-buffered).
+fn end_now() -> ! {
     #[cfg(windows)]
     // SAFETY: ends this process; nothing runs after it.
     unsafe {
@@ -244,7 +248,6 @@ fn child_load(url: &str, name: &str, out: &Path) {
         app.scroll_by(dy);
     }
     let px = render(&mut app);
-    let _ = write_png(&data_dir().join("load.png"), &px, false);
     let (ink, var) = ink_and_variance(&px);
     if ink < 0.2 || var < 1.0 {
         let _ = write_png(&out.join(format!("{name}-blank.png")), &px, true);
@@ -271,13 +274,20 @@ fn child_load(url: &str, name: &str, out: &Path) {
     app.exiting = true;
     // A page that never went quiet (polling, streaming) may still have a moment with nothing in
     // flight: keep pumping and retry for a while, as a browser hibernating a background tab would.
+    // Page JS runs between attempts, so the revive reference is the render taken right before
+    // the attempt that succeeded (nothing runs between a render and its sleep attempt).
     let t = Instant::now();
+    let mut reference = px;
     let mut slept = app.sleep(0);
     while slept.is_err() && t.elapsed() < Duration::from_secs(10) {
         app.pump_network();
         app.tick_js();
         std::thread::sleep(Duration::from_millis(16));
+        reference = render(&mut app);
         slept = app.sleep(0);
+    }
+    if slept.is_ok() {
+        let _ = write_png(&data_dir().join("load.png"), &reference, false);
     }
     match slept {
         Ok((ms, bytes)) => {
@@ -293,6 +303,7 @@ fn child_load(url: &str, name: &str, out: &Path) {
     }
     v["hib_wall_ms"] = json!(t.elapsed().as_millis() as u64);
     println!("CORPUS {v}");
+    end_now();
 }
 
 /// --child-revive <name> <out>: restore the session in this fresh process, compare pixels
@@ -303,7 +314,7 @@ fn child_revive(name: &str, out: &Path) {
     let t = Instant::now();
     if !app.restore_session() {
         println!("CORPUS {}", json!({ "revive": "no session" }));
-        return;
+        end_now();
     }
     app.active = 0;
     let revive_ms = t.elapsed().as_secs_f64() * 1000.0;
@@ -311,7 +322,7 @@ fn child_revive(name: &str, out: &Path) {
     let note = app.tabs[0].note.clone();
     if !note.contains("revived in") {
         println!("CORPUS {}", json!({ "revive": "failed", "revive_error": format!("{} {}", app.status, note) }));
-        return;
+        end_now();
     }
     let px = render(&mut app);
     let expect = read_png(&data_dir().join("load.png")).unwrap_or_default();
@@ -329,6 +340,7 @@ fn child_revive(name: &str, out: &Path) {
         "js_errors_after_revive": app.tabs[0].root().map_or(0, |r| r.js.errors).saturating_sub(errors0),
     });
     println!("CORPUS {v}");
+    end_now();
 }
 
 // ----------------------------------------------------------------------------- parent side
