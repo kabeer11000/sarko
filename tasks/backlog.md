@@ -72,6 +72,8 @@ Measured with the bench + corpus, not by feel:
 - [todo] P1 SVG rendering completeness (inline SVG icons are everywhere)
 - [todo] P1 Fonts: weight 600 Segoe Semibold, @font-face edge cases, font-display, font
   fallback per script verified on CJK/Arabic/Hindi pages
+- [done] P1 WPT reftests measured (--wpt-reftest, 9908 tests, 53.4%) and Interop 2023-2025
+  focus-area scores (report.py interop); top layout/paint failure clusters -- reftest.md
 - [todo] P2 Printing / PDF output, @page
 - [wip] P1 CSSOM: getComputedStyle resolved values, CSSStyleDeclaration, document.styleSheets
   rules, CSS.supports, all native over Stylo; script-blocking style sheets -- cssom.md
