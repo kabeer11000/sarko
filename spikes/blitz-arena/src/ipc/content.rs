@@ -15,7 +15,7 @@ use crate::net::{self, Interceptor, RequestInfo, Response, Verdict};
 use crate::render::{Renderer, Want};
 use std::collections::HashMap;
 use std::fs::File;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -51,29 +51,35 @@ impl Interceptor for BrokerNet {
     fn after(&self, _: &RequestInfo, _: &Result<Response, String>) {}
 }
 
-/// What a sandboxed process can still do (SARKO_PROBE=1): user files, temp, network.
-fn probe() -> String {
+/// What a sandboxed process can still do (SARKO_PROBE=1): user files, registry (Windows),
+/// network, processes. `confined` = what `os::lockdown` applied (Linux). tasks/sandbox.md.
+fn probe(confined: &str) -> String {
     if std::env::var_os("SARKO_PROBE").is_none() {
         return String::new();
     }
-    let ok = |b: bool| if b { "ALLOWED" } else { "denied" };
     let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default();
-    let w_home = std::fs::write(Path::new(&home).join("sarko-probe.tmp"), b"x").is_ok();
-    let _ = std::fs::remove_file(Path::new(&home).join("sarko-probe.tmp"));
-    let r_docs = std::fs::read_dir(Path::new(&home).join("Documents")).is_ok();
+    let home = Path::new(&home);
+    let w_home = std::fs::write(home.join("sarko-probe.tmp"), b"x").is_ok();
+    let _ = std::fs::remove_file(home.join("sarko-probe.tmp"));
     let w_temp = std::fs::write(std::env::temp_dir().join("sarko-probe.tmp"), b"x").is_ok();
-    let net = "1.1.1.1:443".parse().ok().is_some_and(|a| std::net::TcpStream::connect_timeout(&a, Duration::from_secs(2)).is_ok());
+    let _ = std::fs::remove_file(std::env::temp_dir().join("sarko-probe.tmp"));
+    let tcp = "1.1.1.1:443".parse().ok().is_some_and(|a| std::net::TcpStream::connect_timeout(&a, Duration::from_secs(2)).is_ok());
+    let dns = std::net::ToSocketAddrs::to_socket_addrs(&("example.com", 443)).is_ok();
+    let spawn = std::process::Command::new(if cfg!(windows) { "cmd.exe" } else { "/bin/true" }).arg(if cfg!(windows) { "/c" } else { "" }).status().is_ok();
+    let mut checks = vec![
+        ("write home", w_home),
+        ("list home", std::fs::read_dir(home).is_ok()),
+        ("list Documents", std::fs::read_dir(home.join("Documents")).is_ok()),
+        ("write temp", w_temp),
+        ("tcp connect", tcp),
+        ("dns", dns),
+        ("start process", spawn),
+    ];
+    checks.extend(os::probe_os());
+    let list: Vec<String> = checks.iter().map(|(what, ok)| format!("{what} {}", if *ok { "ALLOWED" } else { "denied" })).collect();
     // Snapshots need the exe at its linked base and its metadata readable (arena build_id).
-    let base = crate::common::exe_base();
     let meta = std::env::current_exe().ok().and_then(|p| std::fs::metadata(p).ok()).is_some();
-    if let Ok(dir) = std::env::var("SARKO_PROBE_DIR") {
-        let p = Path::new(&dir).join("probe.tmp");
-        let w = std::fs::write(&p, b"x").map_err(|e| e.to_string());
-        let mv = std::fs::rename(&p, p.with_extension("snap")).map_err(|e| e.to_string());
-        let m = std::env::current_exe().map_err(|e| e.to_string()).and_then(|p| std::fs::metadata(&p).map_err(|e| format!("{}: {e}", p.display())));
-        eprintln!("probe dir {dir}: write {w:?}, rename {mv:?}, exe metadata {:?}", m.map(|_| ()));
-    }
-    format!("write profile {}, list Documents {}, write temp {}, tcp connect {}, exe base {base:#x}, exe metadata {}", ok(w_home), ok(r_docs), ok(w_temp), ok(net), ok(meta))
+    format!("{}; exe base {:#x}, exe metadata {}{}{confined}", list.join(", "), crate::common::exe_base(), if meta { "readable" } else { "UNREADABLE" }, if confined.is_empty() { "" } else { "; " })
 }
 
 /// What the broker last heard about the tab; a `State` goes out when it changes.
@@ -131,6 +137,9 @@ pub fn main(a: &[String]) {
         // Safety: no other thread exists yet (the pipe reader and Fetcher threads start later).
         unsafe { std::env::set_var("SARKO_GLYPH_CACHE", "0") };
     }
+    // The job (Windows) blocks the OS clipboard and win32k lockdown would fault on user32:
+    // pages get a process-local clipboard. ponytail: brokered Clipboard messages (process-model.md).
+    crate::input::use_fake_clipboard();
     let want = if std::env::var("SARKO_RENDER").is_ok_and(|v| v == "gpu") { Want::Gpu } else { Want::Cpu };
     let renderer = Renderer::offscreen(want, w, h + CHROME_H as u32);
     let backend = renderer.backend().to_string();
@@ -157,7 +166,7 @@ pub fn main(a: &[String]) {
         h: h as usize + CHROME_H,
         hover: None,
         status: String::new(),
-        dir: PathBuf::new(),
+        dir: Default::default(),
         idle_after: Duration::from_secs(u64::MAX / 4),
         exiting: false,
         shell: Default::default(),
@@ -186,7 +195,10 @@ pub fn main(a: &[String]) {
         }
     };
     let init_us = t0.elapsed().as_micros() as u64;
-    reply(Msg::Ready { backend, fonts, init_us, probe: probe() });
+    // Init is done (fonts mapped, statics prewarmed, SpiderMonkey's layout cache written):
+    // from here on the process runs page code, fully confined.
+    let confined = os::lockdown();
+    reply(Msg::Ready { backend, fonts, init_us, probe: probe(&confined) });
 
     let scratch = vec![0u32; app.w * CHROME_H];
     let mut p = Proc { app, section, scratch, mods: Mods::default(), pointer: None, scroll: 0.0, dirty_sent: false };
@@ -279,24 +291,19 @@ impl Proc {
         let live = !app.tabs.is_empty();
         match m {
             Msg::Open { url, dir } if !live => {
-                app.dir = PathBuf::from(dir);
+                app.dir = dir.into();
                 app.new_tab(&url);
             }
             Msg::Navigate { url } if live => app.load(0, normalize_url(&url), true),
-            Msg::Revive { path, history, hist } if !live && (hist as usize) < history.len() => {
+            Msg::Revive { file, history, hist } if !live && (hist as usize) < history.len() => {
                 let t0 = Instant::now();
-                let path = PathBuf::from(path);
-                let h = match Hibernated::open(&path) {
-                    Ok(h) => h,
+                let a = match os::take_file(file).and_then(Hibernated::revive_from_rw) {
+                    Ok(a) => a,
                     Err(e) => return err(format!("revive: {e}")),
                 };
-                app.dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
-                if app.snap_path(h.slot()) != path {
-                    return err("revive: snapshot is not named slot-<n>.snap".into());
-                }
                 let title = history[hist as usize].clone();
-                app.tabs.push(Tab { id: TAB, state: State::Asleep(h), history, hist: hist as usize, title, doc_req: None, pending: 0, note: String::new(), last_active: Instant::now(), load: Default::default() });
-                match app.wake(0) {
+                app.tabs.push(Tab { id: TAB, state: State::Blank, history, hist: hist as usize, title, doc_req: None, pending: 0, note: String::new(), last_active: Instant::now(), load: Default::default() });
+                match app.adopt(0, a, t0) {
                     Ok(_) => reply(Msg::Revived { us: t0.elapsed().as_micros() as u64 }),
                     Err(e) => {
                         app.tabs.clear();
@@ -383,15 +390,17 @@ impl Proc {
                 out.copy_from_slice(&frame[CHROME_H * w..CHROME_H * w + w * h]);
                 reply(Msg::Frame { w: w as u32, h: h as u32, us: t0.elapsed().as_micros() as u64 });
             }
-            Msg::Hibernate { durable } if live => {
+            Msg::Hibernate { durable, file } if live => {
                 let t0 = Instant::now();
+                let f = match os::take_file(file) {
+                    Ok(f) => f,
+                    Err(e) => return err(format!("hibernate: {e}")),
+                };
                 app.exiting = durable;
-                match app.sleep(0) {
-                    Ok((_, bytes)) => {
-                        let State::Asleep(h) = &app.tabs[0].state else { return err("not asleep".into()) };
+                match app.sleep_to(0, Some(f)) {
+                    Ok((_, bytes, in_place)) => {
                         let t = &app.tabs[0];
-                        let path = app.snap_path(h.slot()).display().to_string();
-                        reply(Msg::Hibernated { path, history: t.history.clone(), hist: t.hist as u32, bytes: bytes as u64, us: t0.elapsed().as_micros() as u64 });
+                        reply(Msg::Hibernated { history: t.history.clone(), hist: t.hist as u32, bytes: bytes as u64, us: t0.elapsed().as_micros() as u64, in_place });
                         // The snapshot is the tab now: the process ends and its memory goes back to the OS.
                         std::process::exit(0);
                     }

@@ -1,12 +1,12 @@
 //! Win32 plumbing for the process model: anonymous pipes, a shared-memory frame section, child
-//! processes that inherit exactly the handles they are given, and the sandbox (restricted
-//! token at low integrity, job object, AppContainer). Hand-declared FFI: the crate's
-//! windows-sys feature set has no Win32_Security, and adding features would rebuild every
+//! processes that inherit exactly the handles they are given, and the sandbox (tasks/sandbox.md):
+//! AppContainer token without capabilities (or a restricted low-integrity token), job object,
+//! process mitigation policies incl. win32k lockdown, no child processes. Hand-declared FFI: the
+//! crate's windows-sys feature set has no Win32_Security, and adding features would rebuild every
 //! dependent of windows-sys for all agents.
 
 use std::ffi::c_void;
 use std::io;
-use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 
 pub type Handle = *mut c_void;
@@ -54,14 +54,6 @@ struct ProcessInformation {
 struct SidAndAttributes {
     sid: *mut c_void,
     attributes: u32,
-}
-
-#[repr(C)]
-struct SecurityCapabilities {
-    app_container_sid: *mut c_void,
-    capabilities: *mut SidAndAttributes,
-    count: u32,
-    reserved: u32,
 }
 
 #[repr(C)]
@@ -146,9 +138,6 @@ unsafe extern "system" {
     fn ConvertSidToStringSidW(sid: *mut c_void, s: *mut *mut u16) -> i32;
     fn ConvertStringSidToSidW(s: *const u16, sid: *mut *mut c_void) -> i32;
     fn CreateProcessAsUserW(t: Handle, app: *const u16, cmd: *mut u16, pa: *const c_void, ta: *const c_void, inherit: i32, flags: u32, env: *const c_void, dir: *const u16, si: *const StartupInfoExW, pi: *mut ProcessInformation) -> i32;
-    fn ConvertStringSecurityDescriptorToSecurityDescriptorW(s: *const u16, rev: u32, sd: *mut *mut c_void, len: *mut u32) -> i32;
-    fn GetSecurityDescriptorSacl(sd: *mut c_void, present: *mut i32, acl: *mut *mut c_void, defaulted: *mut i32) -> i32;
-    fn SetNamedSecurityInfoW(name: *const u16, kind: u32, info: u32, owner: *mut c_void, group: *mut c_void, dacl: *mut c_void, sacl: *mut c_void) -> u32;
 }
 
 #[link(name = "userenv")]
@@ -166,10 +155,23 @@ const CREATE_SUSPENDED: u32 = 4;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const STARTF_USESTDHANDLES: u32 = 0x100;
 const ATTR_HANDLE_LIST: usize = 0x0002_0002;
-const ATTR_SECURITY_CAPABILITIES: usize = 0x0002_0009;
 const ATTR_MITIGATION_POLICY: usize = 0x0002_0007;
+const ATTR_CHILD_PROCESS_POLICY: usize = 0x0002_000E;
+/// PROCESS_CREATION_CHILD_PROCESS_RESTRICTED
+const CHILD_PROCESS_RESTRICTED: u32 = 1;
 /// PROCESS_CREATION_MITIGATION_POLICY_FORCE_RELOCATE_IMAGES_ALWAYS_OFF
 const FORCE_RELOCATE_IMAGES_ALWAYS_OFF: u64 = 0x2 << 8;
+/// PROCESS_CREATION_MITIGATION_POLICY_* ALWAYS_ON bits for sandboxed processes: terminate on
+/// heap corruption, strict handle checks, no legacy extension points (AppInit DLLs, hooks), no
+/// non-system fonts through GDI, no images from remote shares or with a low mandatory label.
+/// Not set: PROHIBIT_DYNAMIC_CODE (SpiderMonkey's JIT writes code), CONTROL_FLOW_GUARD (not
+/// built with /guard:cf), BLOCK_NON_MICROSOFT_BINARIES (the exe itself and the VC++ runtime).
+const MITIGATIONS: u64 = 1 << 12 | 1 << 24 | 1 << 32 | 1 << 48 | 1 << 52 | 1 << 56;
+/// PROCESS_CREATION_MITIGATION_POLICY_WIN32K_SYSTEM_CALL_DISABLE_ALWAYS_ON: no window manager or
+/// GDI system calls (the content exe delay-loads user32 and friends, see build.rs).
+const WIN32K_LOCKDOWN: u64 = 1 << 28;
+/// ProcessAccessToken (NtSetInformationProcess)
+const PROCESS_ACCESS_TOKEN: u32 = 9;
 const TOKEN_ASSIGN_PRIMARY: u32 = 1;
 const TOKEN_DUPLICATE: u32 = 2;
 const TOKEN_QUERY: u32 = 8;
@@ -284,12 +286,10 @@ impl Drop for Section {
 pub enum Sandbox {
     None,
     /// Restricted token (no privileges, every group but Everyone/Users/logon deny-only), low
-    /// integrity, job object (one process, UI restrictions, kill on broker exit).
+    /// integrity, job object (one process, UI restrictions, kill on broker exit), mitigations.
     Restricted,
-    /// `Restricted` plus restricting SIDs (Everyone, Users, RESTRICTED, logon): a second
-    /// access check that the user's own profile folders fail.
-    Limited,
-    /// AppContainer (no capabilities: no network, no user files) plus the job object.
+    /// AppContainer (lowbox) token without capabilities derived from the restricted token: no
+    /// network, no user files or registry; plus the job and mitigations of `Restricted`.
     AppContainer,
 }
 
@@ -298,7 +298,6 @@ impl Sandbox {
         Some(match s {
             "none" => Sandbox::None,
             "restricted" => Sandbox::Restricted,
-            "limited" => Sandbox::Limited,
             "appcontainer" => Sandbox::AppContainer,
             _ => return None,
         })
@@ -327,13 +326,9 @@ pub fn spawn(exe: &Path, args: &[String], inherit: &[Handle], sandbox: Sandbox, 
         let mut handles: Vec<Handle> = inherit.to_vec();
         handles.extend(err.as_ref().map(|e| e.0));
 
-        let mut caps_sid: *mut c_void = std::ptr::null_mut();
-        let ac = sandbox == Sandbox::AppContainer;
-        if ac {
-            caps_sid = app_container_sid()?;
-        }
+        let confined = sandbox != Sandbox::None;
         let mut size = 0usize;
-        let nattr = 2 + ac as u32;
+        let nattr = 2 + (sandbox == Sandbox::AppContainer) as u32;
         InitializeProcThreadAttributeList(std::ptr::null_mut(), nattr, 0, &mut size);
         let mut list = vec![0u64; size.div_ceil(8)];
         let lp = list.as_mut_ptr() as *mut c_void;
@@ -350,16 +345,24 @@ pub fn spawn(exe: &Path, args: &[String], inherit: &[Handle], sandbox: Sandbox, 
         if UpdateProcThreadAttribute(lp, 0, ATTR_HANDLE_LIST, handles.as_ptr() as _, handles.len() * 8, std::ptr::null_mut(), std::ptr::null_mut()) == 0 {
             return Err(last_err("handle list"));
         }
-        // Snapshots hold raw code pointers, so the exe must load at its linked base. AppContainer
-        // processes are relocated even with this set (see process-model.md); kept for systems
-        // with mandatory ASLR switched on.
-        let mitigation: u64 = FORCE_RELOCATE_IMAGES_ALWAYS_OFF;
+        // Snapshots hold raw code pointers, so the exe must load at its linked base (kept for
+        // systems with mandatory ASLR switched on). A GPU renderer inside the content process
+        // (SARKO_RENDER=gpu, diagnostics only) needs win32k.
+        let mut mitigation: u64 = FORCE_RELOCATE_IMAGES_ALWAYS_OFF;
+        if confined {
+            mitigation |= MITIGATIONS;
+            if std::env::var("SARKO_RENDER").as_deref() != Ok("gpu") {
+                mitigation |= WIN32K_LOCKDOWN;
+            }
+        }
         if UpdateProcThreadAttribute(lp, 0, ATTR_MITIGATION_POLICY, &mitigation as *const _ as _, 8, std::ptr::null_mut(), std::ptr::null_mut()) == 0 {
             return Err(last_err("mitigation policy"));
         }
-        let caps = SecurityCapabilities { app_container_sid: caps_sid, capabilities: std::ptr::null_mut(), count: 0, reserved: 0 };
-        if ac && UpdateProcThreadAttribute(lp, 0, ATTR_SECURITY_CAPABILITIES, &caps as *const _ as _, std::mem::size_of::<SecurityCapabilities>(), std::ptr::null_mut(), std::ptr::null_mut()) == 0 {
-            return Err(last_err("security capabilities"));
+        // No child processes (the job's one-process limit also stops them). AppContainer only:
+        // with the restricted token, process start fails in DLL init (0xc0000142) under it.
+        let child_policy = CHILD_PROCESS_RESTRICTED;
+        if sandbox == Sandbox::AppContainer && UpdateProcThreadAttribute(lp, 0, ATTR_CHILD_PROCESS_POLICY, &child_policy as *const _ as _, 4, std::ptr::null_mut(), std::ptr::null_mut()) == 0 {
+            return Err(last_err("child process policy"));
         }
         let e = err.as_ref().map_or(std::ptr::null_mut(), |e| e.0);
         let si = StartupInfoExW {
@@ -384,20 +387,29 @@ pub fn spawn(exe: &Path, args: &[String], inherit: &[Handle], sandbox: Sandbox, 
         let mut pi = ProcessInformation::default();
         let (nw, nv): (*const u16, *const c_void) = (std::ptr::null(), std::ptr::null());
         let ok = match sandbox {
-            Sandbox::Restricted | Sandbox::Limited => {
-                let token = restricted_token(sandbox == Sandbox::Limited)?;
-                CreateProcessAsUserW(token.0, nw, cmdw.as_mut_ptr(), nv, nv, 1, flags, nv, nw, &si, &mut pi)
-            }
-            _ => CreateProcessW(nw, cmdw.as_mut_ptr(), nv, nv, 1, flags, nv, nw, &si, &mut pi),
+            Sandbox::Restricted => CreateProcessAsUserW(restricted_token()?.0, nw, cmdw.as_mut_ptr(), nv, nv, 1, flags, nv, nw, &si, &mut pi),
+            // Windows relocates every image of a process created with an AppContainer token,
+            // ignoring /DYNAMICBASE:NO and FORCE_RELOCATE_IMAGES_ALWAYS_OFF (and refuses a
+            // /FIXED image). So the process is created suspended with this process's token,
+            // which maps the exe at its linked base, and gets the lowbox token before its first
+            // instruction runs. Allowed without privileges: the lowbox token is a filtered
+            // child of ours.
+            Sandbox::AppContainer | Sandbox::None => CreateProcessW(nw, cmdw.as_mut_ptr(), nv, nv, 1, flags, nv, nw, &si, &mut pi),
         };
-        if ac {
-            LocalFree(caps_sid);
-        }
         if ok == 0 {
             return Err(last_err("CreateProcess"));
         }
         let process = Owned(pi.process as Handle);
         let thread = Owned(pi.thread as Handle);
+        if sandbox == Sandbox::AppContainer {
+            let token = lowbox_token()?;
+            let info: [Handle; 2] = [token.0, std::ptr::null_mut()]; // PROCESS_ACCESS_TOKEN {token, thread}
+            let st = NtSetInformationProcess(process.0, PROCESS_ACCESS_TOKEN, info.as_ptr() as _, 16);
+            if st != 0 {
+                TerminateProcess(process.0, 1);
+                return Err(io::Error::other(format!("AppContainer token: NTSTATUS {st:#x}")));
+            }
+        }
         let job = if sandbox == Sandbox::None { None } else { Some(confine(&process, memory_limit)?) };
         ResumeThread(thread.0);
         Ok(Child { process, job, pid: pi.pid })
@@ -453,7 +465,7 @@ fn sid(s: &str) -> io::Result<*mut c_void> {
 
 /// This process's token minus privileges, with every group except Everyone, Users,
 /// Authenticated Users, Interactive and the logon session made deny-only, at low integrity.
-fn restricted_token(limited: bool) -> io::Result<Owned> {
+fn restricted_token() -> io::Result<Owned> {
     const KEEP: [&str; 4] = ["S-1-1-0", "S-1-5-32-545", "S-1-5-11", "S-1-5-4"];
     unsafe {
         let mut t = std::ptr::null_mut();
@@ -469,27 +481,13 @@ fn restricted_token(limited: bool) -> io::Result<Owned> {
         }
         let count = *(buf.as_ptr() as *const u32) as usize;
         let groups = std::slice::from_raw_parts((buf.as_ptr() as *const u8).add(8) as *const SidAndAttributes, count);
-        let mut logon = None;
         let disable: Vec<SidAndAttributes> = groups
             .iter()
-            .filter(|g| {
-                if g.attributes & SE_GROUP_LOGON_ID == SE_GROUP_LOGON_ID {
-                    logon = Some(**g);
-                    return false;
-                }
-                g.attributes & SE_GROUP_INTEGRITY == 0 && !KEEP.contains(&sid_string(g.sid).as_str())
-            })
+            .filter(|g| g.attributes & SE_GROUP_LOGON_ID != SE_GROUP_LOGON_ID && g.attributes & SE_GROUP_INTEGRITY == 0 && !KEEP.contains(&sid_string(g.sid).as_str()))
             .map(|g| SidAndAttributes { sid: g.sid, attributes: 0 })
             .collect();
-        let mut restrict = Vec::new();
-        if limited {
-            for s in ["S-1-1-0", "S-1-5-32-545", "S-1-5-12"] {
-                restrict.push(SidAndAttributes { sid: sid(s)?, attributes: 0 });
-            }
-            restrict.extend(logon.map(|l| SidAndAttributes { sid: l.sid, attributes: 0 }));
-        }
         let mut out = std::ptr::null_mut();
-        if CreateRestrictedToken(me.0, DISABLE_MAX_PRIVILEGE, disable.len() as u32, disable.as_ptr(), 0, std::ptr::null(), restrict.len() as u32, restrict.as_ptr(), &mut out) == 0 {
+        if CreateRestrictedToken(me.0, DISABLE_MAX_PRIVILEGE, disable.len() as u32, disable.as_ptr(), 0, std::ptr::null(), 0, std::ptr::null(), &mut out) == 0 {
             return Err(last_err("CreateRestrictedToken"));
         }
         let token = Owned(out);
@@ -516,57 +514,71 @@ fn restricted_token(limited: bool) -> io::Result<Owned> {
     }
 }
 
+#[repr(C)]
+struct ObjectAttributes {
+    len: u32,
+    root: Handle,
+    name: *const c_void,
+    attributes: u32,
+    sd: *const c_void,
+    qos: *const c_void,
+}
+
+#[link(name = "ntdll")]
+unsafe extern "system" {
+    fn NtCreateLowBoxToken(out: *mut Handle, existing: Handle, access: u32, oa: *const ObjectAttributes, sid: *mut c_void, ncaps: u32, caps: *const SidAndAttributes, nhandles: u32, handles: *const Handle) -> i32;
+    fn NtSetInformationProcess(p: Handle, class: u32, info: *const c_void, len: u32) -> i32;
+}
+
+/// AppContainer (lowbox) token for `APP_CONTAINER` with no capabilities, derived from the
+/// restricted token (so the user's groups stay deny-only and no privileges are left).
+fn lowbox_token() -> io::Result<Owned> {
+    const TOKEN_ALL_ACCESS: u32 = 0xF01FF;
+    let base = restricted_token()?;
+    let sid = app_container_sid()?;
+    let oa = ObjectAttributes { len: std::mem::size_of::<ObjectAttributes>() as u32, root: std::ptr::null_mut(), name: std::ptr::null(), attributes: 0, sd: std::ptr::null(), qos: std::ptr::null() };
+    let mut out = std::ptr::null_mut();
+    // Safety: plain FFI; `sid` is freed after the call, `out` is owned on success.
+    let st = unsafe { NtCreateLowBoxToken(&mut out, base.0, TOKEN_ALL_ACCESS, &oa, sid, 0, std::ptr::null(), 0, std::ptr::null()) };
+    unsafe { LocalFree(sid) };
+    if st != 0 {
+        return Err(io::Error::other(format!("NtCreateLowBoxToken: NTSTATUS {st:#x}")));
+    }
+    Ok(Owned(out))
+}
+
+/// The content AppContainer's SID (freed with LocalFree). The profile (named-object folder,
+/// registry entry) is created once per broker; later calls only derive the SID (cheap).
 fn app_container_sid() -> io::Result<*mut c_void> {
+    static PROFILE: std::sync::Once = std::sync::Once::new();
     let name = wide(APP_CONTAINER);
     let mut sid = std::ptr::null_mut();
+    // Safety: plain FFI; the SIDs are freed by LocalFree (here or by the caller).
     unsafe {
-        let hr = CreateAppContainerProfile(name.as_ptr(), name.as_ptr(), name.as_ptr(), std::ptr::null(), 0, &mut sid);
-        if hr == 0x800700B7u32 as i32 {
-            // Already exists.
-            let hr = DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &mut sid);
-            if hr != 0 {
-                return Err(io::Error::other(format!("DeriveAppContainerSid: {hr:#x}")));
+        PROFILE.call_once(|| {
+            // Fails with "already exists" after the first run: fine.
+            if CreateAppContainerProfile(name.as_ptr(), name.as_ptr(), name.as_ptr(), std::ptr::null(), 0, &mut sid) == 0 {
+                LocalFree(sid);
             }
-        } else if hr != 0 {
-            return Err(io::Error::other(format!("CreateAppContainerProfile: {hr:#x}")));
+        });
+        let hr = DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &mut sid);
+        if hr != 0 {
+            return Err(io::Error::other(format!("DeriveAppContainerSid: {hr:#x}")));
         }
     }
     Ok(sid)
 }
 
-/// String form of the content AppContainer's SID (for ACL grants).
-pub fn app_container_sid_string() -> io::Result<String> {
+/// Let the content AppContainer read and run the exe's folder (the exe, its linker map and
+/// SpiderMonkey layout cache). NTFS folders outside Program Files do not grant "ALL APPLICATION
+/// PACKAGES"; exFAT has no ACLs (icacls fails, nothing to grant). ponytail: icacls per start
+/// (tens of ms, process mode only); an installer grant makes this a no-op.
+pub fn grant_app_container(dir: &Path) -> io::Result<()> {
     let s = app_container_sid()?;
-    let out = sid_string(s);
+    let sid = sid_string(s);
     unsafe { LocalFree(s) };
-    Ok(out)
-}
-
-/// Folder an AppContainer process may write: %LOCALAPPDATA%\Packages\<name>\AC.
-pub fn app_container_folder() -> Option<std::path::PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(|d| Path::new(&d).join("Packages").join(APP_CONTAINER).join("AC"))
-}
-
-/// Give `dir` (and what is created in it) a low mandatory label so a low-integrity content
-/// process may write there. Measured: enough under %USERPROFILE%\AppData\LocalLow, not
-/// under AppData\Local (still access denied there; see process-model.md). Fails on volumes without security (exFAT, FAT): there every
-/// process may write anyway.
-pub fn label_low(dir: &Path) -> io::Result<()> {
-    unsafe {
-        let mut sd = std::ptr::null_mut();
-        if ConvertStringSecurityDescriptorToSecurityDescriptorW(wide("S:(ML;OICI;NW;;;LW)").as_ptr(), 1, &mut sd, std::ptr::null_mut()) == 0 {
-            return Err(last_err("label SDDL"));
-        }
-        let (mut present, mut defaulted, mut sacl) = (0, 0, std::ptr::null_mut());
-        GetSecurityDescriptorSacl(sd, &mut present, &mut sacl, &mut defaulted);
-        let name: Vec<u16> = dir.as_os_str().encode_wide().chain([0]).collect();
-        let rc = SetNamedSecurityInfoW(name.as_ptr(), 1, 0x10, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), sacl);
-        LocalFree(sd);
-        if rc != 0 {
-            return Err(io::Error::other(format!("SetNamedSecurityInfo: {}", io::Error::from_raw_os_error(rc as i32))));
-        }
-    }
-    Ok(())
+    let out = std::process::Command::new("icacls").arg(dir).arg("/grant").arg(format!("*{sid}:(OI)(CI)RX")).output()?;
+    if out.status.success() { Ok(()) } else { Err(io::Error::other(format!("icacls {}: {}", dir.display(), String::from_utf8_lossy(&out.stdout).trim()))) }
 }
 
 impl Child {
@@ -600,4 +612,81 @@ pub fn process_memory(p: Handle) -> (usize, usize) {
 
 pub fn self_memory() -> (usize, usize) {
     process_memory(unsafe { GetCurrentProcess() })
+}
+
+impl Child {
+    /// Duplicate `f` into the child; the returned value is the child's handle (for `take_file`
+    /// there). The broker opens snapshot files: the sandboxed content process cannot.
+    pub fn send_file(&self, f: &std::fs::File) -> io::Result<u64> {
+        use std::os::windows::io::AsRawHandle;
+        let mut out: Handle = std::ptr::null_mut();
+        // Safety: both process handles are valid; `out` is only meaningful in the child.
+        if unsafe { DuplicateHandle(GetCurrentProcess(), f.as_raw_handle() as Handle, self.process.0, &mut out, 0, 0, DUPLICATE_SAME_ACCESS) } == 0 {
+            return Err(last_err("DuplicateHandle"));
+        }
+        Ok(out as u64)
+    }
+}
+
+/// The file behind a handle value the broker sent (`Child::send_file`).
+pub fn take_file(token: u64) -> io::Result<std::fs::File> {
+    use std::os::windows::io::FromRawHandle;
+    if token == 0 {
+        return Err(io::Error::other("no file handle"));
+    }
+    // Safety: the broker duplicated this handle into this process for us alone; strict handle
+    // checks (mitigation) turn a bogus value into a fault instead of a stray handle.
+    Ok(unsafe { std::fs::File::from_raw_handle(token as usize as Handle) })
+}
+
+/// Linux confines the content process from inside (Landlock, seccomp); on Windows the broker
+/// applies the whole sandbox at spawn.
+pub fn lockdown() -> String {
+    String::new()
+}
+
+#[link(name = "advapi32")]
+unsafe extern "system" {
+    fn RegOpenKeyExW(key: isize, sub: *const u16, opts: u32, access: u32, out: *mut isize) -> i32;
+    fn RegCreateKeyExW(key: isize, sub: *const u16, res: u32, class: *const u16, opts: u32, access: u32, sa: *const c_void, out: *mut isize, disp: *mut u32) -> i32;
+    fn RegDeleteKeyW(key: isize, sub: *const u16) -> i32;
+    fn RegCloseKey(key: isize) -> i32;
+}
+
+/// Platform part of the sandbox probe (content.rs `probe`): the user's registry hive.
+pub fn probe_os() -> Vec<(&'static str, bool)> {
+    const HKCU: isize = 0x8000_0001u32 as i32 as isize;
+    const KEY_READ: u32 = 0x20019;
+    const KEY_WRITE: u32 = 0x20006;
+    let mut k = 0isize;
+    // Safety: plain registry calls; opened keys are closed.
+    let read = unsafe { RegOpenKeyExW(HKCU, wide("Environment").as_ptr(), 0, KEY_READ, &mut k) } == 0;
+    if read {
+        unsafe { RegCloseKey(k) };
+    }
+    let name = wide(r"Software\sarko-probe");
+    let write = unsafe { RegCreateKeyExW(HKCU, name.as_ptr(), 0, std::ptr::null(), 0, KEY_WRITE, std::ptr::null(), &mut k, std::ptr::null_mut()) } == 0;
+    if write {
+        unsafe {
+            RegCloseKey(k);
+            RegDeleteKeyW(HKCU, name.as_ptr());
+        }
+    }
+    vec![("read HKCU Environment", read), ("write HKCU", write)]
+}
+
+/// Open a snapshot for a content process with read, write and execute access (the writer
+/// maps it; revived JIT code runs from the copy-on-write view; an in-place rewrite writes it):
+/// `create` = a new, empty file to hibernate into, else an existing snapshot to revive.
+pub fn open_snapshot(path: &Path, create: bool) -> io::Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const GENERIC_READ: u32 = 0x8000_0000;
+    const GENERIC_WRITE: u32 = 0x4000_0000;
+    const GENERIC_EXECUTE: u32 = 0x2000_0000;
+    let mut o = std::fs::OpenOptions::new();
+    o.read(true).write(true).access_mode(GENERIC_READ | GENERIC_WRITE | GENERIC_EXECUTE);
+    if create {
+        o.create(true).truncate(true);
+    }
+    o.open(path)
 }

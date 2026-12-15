@@ -172,16 +172,12 @@ impl Tabs {
 
     /// Write tab i's snapshot and end its process. Err while the tab is loading.
     pub fn hibernate(&mut self, i: usize, durable: bool) -> Result<(f64, u64), String> {
+        let path = self.dir(self.tabs[i].id).join("slot-1.snap");
         let t = &mut self.tabs[i];
         let Some(c) = t.proc.as_ref() else { return Err("tab is not live".into()) };
-        c.send(&Msg::Hibernate { durable }).map_err(|e| e.to_string())?;
-        let (path, history, hist, bytes, us) = c.wait_for(30, |m| match m {
-            Msg::Hibernated { path, history, hist, bytes, us } => Some((path.clone(), history.clone(), *hist, *bytes, *us)),
-            _ => None,
-        })?;
-        let _ = c.child.wait(5000);
+        let (history, hist, bytes, us) = c.hibernate(&path, durable)?;
         t.proc = None;
-        t.snapshot = Some(PathBuf::from(path));
+        t.snapshot = Some(path);
         t.history = history;
         t.hist = hist as usize;
         t.rendering = false;
@@ -196,8 +192,7 @@ impl Tabs {
         let t0 = Instant::now();
         let c = self.take_process()?;
         let t = &self.tabs[i];
-        c.send(&Msg::Revive { path: path.display().to_string(), history: t.history.clone(), hist: t.hist as u32 }).map_err(|e| e.to_string())?;
-        let us = c.wait_for(30, |m| if let Msg::Revived { us } = m { Some(*us) } else { None })?;
+        let us = c.revive(&path, t.history.clone(), t.hist as u32)?;
         let total = t0.elapsed().as_secs_f64() * 1000.0;
         let t = &mut self.tabs[i];
         t.proc = Some(c);
