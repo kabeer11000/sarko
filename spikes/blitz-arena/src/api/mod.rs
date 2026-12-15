@@ -103,6 +103,12 @@ impl Engine {
     /// top-down) stays valid until the next call. Second value: an animation runs (render
     /// again soon).
     pub fn render(&mut self, i: usize, g: &Geometry) -> (&[u32], bool) {
+        self.render_to(i, g, true)
+    }
+
+    /// `render`; `readback` false on the GPU leaves the frame in `frame_texture` and returns
+    /// an empty one (embedded views presented on the GPU, src/embed/present.rs).
+    pub fn render_to(&mut self, i: usize, g: &Geometry, readback: bool) -> (&[u32], bool) {
         self.set_geometry(self.app.tabs[i].id, g);
         let (w, h) = (g.width.max(1), g.height.max(1));
         let gpu = self.gpu;
@@ -110,11 +116,17 @@ impl Engine {
         // frame each switch. One renderer per size class if hosts show many views at once.
         let r = self.app.renderer.get_or_insert_with(|| Renderer::offscreen(if gpu { Want::Gpu } else { Want::Cpu }, w, h));
         r.set_scale(1.0); // regions are device px; the document's viewport carries DPI and zoom
+        r.set_readback(readback);
         r.resize(w, h);
         let vp = g.viewport();
         let animating = self.app.render_tab(i, vp, (0, 0, w, h), &mut []);
         let frame = self.app.renderer.as_mut().and_then(|r| r.present()).unwrap_or(&[]);
         (frame, animating)
+    }
+
+    /// The GPU texture of the last `render` (GPU raster), else None.
+    pub fn frame_texture(&self) -> Option<vello::wgpu::Texture> {
+        self.app.renderer.as_ref().and_then(|r| r.frame_texture())
     }
 
     /// One input event for tab `i` shown at `g`. Link clicks navigate the tab, except

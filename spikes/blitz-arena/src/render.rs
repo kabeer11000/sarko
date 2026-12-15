@@ -132,6 +132,8 @@ struct Gpu {
     fx: bool,
     /// Pixels are read back into the 0RGB frame (probes, tests, minifb fallback).
     readback: bool,
+    /// Readback renderer told to skip it (`set_readback`): the frame stays on the GPU.
+    skip_readback: bool,
     /// The page as retained layers (render_layers.rs); SARKO_LAYERS=0 paints it as one scene
     /// every frame (A/B).
     layers_on: bool,
@@ -292,6 +294,27 @@ impl Renderer {
                 Link::Thread(t) => t.gpu_parts(),
             },
             Backend::Cpu(_) | Backend::Scene(_) => [0.0; 4],
+        }
+    }
+
+    /// Readback renderers (GPU): read the next frames back (`present()` returns them) or not
+    /// (present() returns None; the frame is in `frame_texture`). Embedded views that present on
+    /// the GPU skip it (src/embed/present.rs).
+    pub fn set_readback(&mut self, on: bool) {
+        if let Backend::Gpu(g) = &mut self.backend {
+            g.skip_readback = !on;
+        }
+    }
+
+    /// The last frame that rendered (Rgba8Unorm, COPY_SRC), for an inline GPU renderer: what
+    /// readback reads. Copy from it on the renderer's device before the next frame.
+    pub fn frame_texture(&self) -> Option<wgpu::Texture> {
+        match &self.backend {
+            Backend::Gpu(g) => match &g.link {
+                Link::Inline(r) => Some(r.shown().clone()),
+                Link::Thread(_) => None,
+            },
+            Backend::Cpu(_) | Backend::Scene(_) => None,
         }
     }
 
@@ -548,7 +571,8 @@ impl Renderer {
                 match &mut g.link {
                     Link::Inline(r) => {
                         (g.frame.w, g.frame.h) = (w, h);
-                        let shown = r.frame(&mut g.frame, &mut self.frame);
+                        let out = if g.skip_readback { &mut [][..] } else { &mut self.frame[..] };
+                        let shown = r.frame(&mut g.frame, out);
                         self.render_last = g.frame.times;
                         shown
                     }
@@ -721,7 +745,7 @@ impl Gpu {
             // side runs on its own thread (render_gpu.rs); SARKO_RENDER_THREAD=0: inline (A/B).
             let thread = (surface || !readback) && std::env::var("SARKO_RENDER_THREAD").as_deref() != Ok("0");
             let link = if thread { Link::Thread(RenderThread::spawn(r)) } else { Link::Inline(Box::new(r)) };
-            return Ok(Box::new(Gpu { frame: Frame::new(), painted: Vec::new(), fx, readback, layers_on: std::env::var("SARKO_LAYERS").as_deref() != Ok("0"), layer_state: Default::default(), name, device, link }));
+            return Ok(Box::new(Gpu { frame: Frame::new(), painted: Vec::new(), fx, readback, skip_readback: false, layers_on: std::env::var("SARKO_LAYERS").as_deref() != Ok("0"), layer_state: Default::default(), name, device, link }));
         }
         Err(err)
     }

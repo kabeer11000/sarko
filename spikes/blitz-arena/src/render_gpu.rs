@@ -170,6 +170,11 @@ impl GpuRender {
         }
     }
 
+    /// The last frame that passed the guard (what the surface / readback shows).
+    pub(crate) fn shown(&self) -> &wgpu::Texture {
+        self.shown.texture()
+    }
+
     /// Counters of earlier frames (never blocks): true if one was held back.
     pub(crate) fn take_repaint(&mut self) -> bool {
         let r = self.guard.take_repaint(&self.device, &mut self.vello, false);
@@ -271,6 +276,8 @@ impl GpuRender {
                 }
                 false
             }
+            // Readback skipped (Renderer::set_readback): the frame stays in `shown`.
+            Target::Offscreen { readback: Some(_), .. } if out.is_empty() => false,
             Target::Offscreen { readback: Some(buf), .. } => {
                 // Readback (probes, tests): the pixels are needed now, so wait for the counters
                 // and report an overflowed frame as not shown.
