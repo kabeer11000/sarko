@@ -45,7 +45,7 @@ Local builds thrash the owner's HDD. Do not run `cargo build`/`cargo check` loca
   under the cwd): `E:/Software/sarko/target-agents/<stream>-vm/browser.exe --selftest --jstest`.
 - Never use the C: drive (owner rule). SSD measurements run on the VM NVMe. Use a private data folder on E:: `SARKO_DATA='E:\Software\sarko\target-agents\<stream>-vm\data'`.
 - Gates run on SpiderMonkey (the only JS engine; QuickJS was removed).
-- WPT: `browser.exe --selftest --wpt <dir/>` (`SARKO_WPT_OUT=<file>` for per-test results).
+- WPT: `browser.exe --selftest --wpt <dir/> --wpt-jobs 6` with `SARKO_WPT_OUT=<json>`, then `python -I scripts/wpt/report.py compare <json>`; `report.py update` + commit baselines for dirs you improve. New tests go in `tests/wpt/sarko-manifest-extra.txt`, never in the generated MANIFEST.txt. testdriver works (input through App methods).
 - JS-only iteration needs no build: `SARKO_BOOT_JS_DIR=<worktree>/spikes/blitz-arena/src`.
 - Never send input to the desktop; never kill processes by name.
 
