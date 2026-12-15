@@ -292,6 +292,18 @@ impl BaseDocument {
                 return;
             }
 
+            // sarko patch: a subtree with no damage keeps its layout children (the same predicate
+            // `propagate_damage_flags` and `clear_damage_and_dirty_flags` skip by). This walk
+            // used to visit every box on every resolve.
+            {
+                let node = &doc.nodes[node_id];
+                if !node.is_anonymous()
+                    && !node.has_damaged_descendants()
+                    && node.damage().is_some_and(|d| d.is_empty())
+                {
+                    return;
+                }
+            }
             let mut damage = doc.nodes[node_id].damage().unwrap_or(ALL_DAMAGE);
             let _flags = doc.nodes[node_id].flags;
 
@@ -485,6 +497,7 @@ impl BaseDocument {
 
         // println!("\n\nRESOLVE LAYOUT\n===========\n");
 
+        let rounded_k = self.sarko_rounded_k;
         let mut state = LayoutPassState::new(self);
         #[cfg(feature = "writing-mode")]
         let available_space = {
@@ -502,9 +515,16 @@ impl BaseDocument {
         {
             // sarko patch: round to device pixels, not CSS px (see `LayoutPassState::round_k`).
             let k = state.stylist.device().device_pixel_ratio().get();
-            state.round_k = if k.is_finite() && k > 0.0 { k } else { 1.0 };
-            taffy::round_layout(&mut state, root_element_id);
-            state.round_k = 1.0;
+            let k = if k.is_finite() && k > 0.0 { k } else { 1.0 };
+            // sarko patch: rounding walks every box. When the pass laid nothing out (a cache hit
+            // at the root: repaint-only restyles such as opacity/transform/colour animations and
+            // most hovers) at the same scale, every final layout is what the last rounding made.
+            if state.touched || k != rounded_k {
+                state.round_k = k;
+                taffy::round_layout(&mut state, root_element_id);
+                state.round_k = 1.0;
+                state.sarko_rounded_k = k;
+            }
         }
 
         // println!("\n\n");

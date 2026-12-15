@@ -110,6 +110,9 @@ pub struct LayoutPassState<'doc> {
     /// `RoundTree` hands Taffy layouts in device px, so edges round to whole device pixels: at
     /// 125%/150% a CSS-px grid puts every edge between device pixels (grey, blurry lines).
     pub(crate) round_k: f32,
+    /// sarko patch: set when this pass computed a box (cache store) or changed a stored
+    /// unrounded layout. Unset after `compute_root_layout`: nothing moved, rounding is skipped.
+    pub(crate) touched: bool,
 }
 
 impl<'doc> LayoutPassState<'doc> {
@@ -149,6 +152,7 @@ impl<'doc> LayoutPassState<'doc> {
             #[cfg(feature = "writing-mode")]
             orthogonal_percent_basis: None,
             round_k: 1.0,
+            touched: false,
         }
     }
 }
@@ -715,7 +719,10 @@ impl LayoutPartialTree for LayoutPassState<'_> {
     }
 
     fn set_unrounded_layout(&mut self, node_id: NodeId, layout: &Layout) {
-        *self.node_from_id_mut(node_id).unrounded_layout_mut() = *layout;
+        let slot = self.node_from_id_mut(node_id).unrounded_layout_mut();
+        let changed = *slot != *layout;
+        *slot = *layout;
+        self.touched |= changed; // sarko patch: see `touched`
     }
 
     fn resolve_calc_value(&self, calc: CalcHandle, parent_size: f32) -> f32 {
@@ -789,6 +796,7 @@ impl taffy::CacheTree for LayoutPassState<'_> {
         inputs: &taffy::LayoutInput,
         layout_output: taffy::LayoutOutput,
     ) {
+        self.touched = true; // sarko patch: a box was laid out (inline layout writes go with it)
         self.node_from_id_mut(node_id)
             .cache_mut()
             .store(inputs, layout_output);

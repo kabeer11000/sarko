@@ -282,6 +282,9 @@ pub struct BaseDocument {
     /// every node is treated as damaged on every `resolve`, so the same damage
     /// pipeline reconstructs and relays out the whole tree.
     pub(crate) incremental_layout: bool,
+    /// sarko patch: the device scale of the last `round_layout`; 0 before the first. A layout
+    /// pass that laid out nothing at the same scale skips rounding (see `resolve_layout`).
+    pub(crate) sarko_rounded_k: f32,
     /// The time the document was created, on the embedder's clock
     pub(crate) time_origin: Timestamp,
     /// The time of the current frame, set by [`resolve_frame`](Self::resolve_frame)
@@ -573,6 +576,7 @@ impl BaseDocument {
             flags: DocumentFlags::empty(),
             style_threading: config.style_threading,
             incremental_layout: config.incremental.unwrap_or(true),
+            sarko_rounded_k: 0.0,
             time_origin: config.time_origin,
             frame_time: config.time_origin,
             subdocument_depth: config.subdocument_depth,
