@@ -714,19 +714,27 @@ pub fn run_timers(p: *mut Root, now: f64) -> bool {
     !due.is_empty()
 }
 
-/// Frame interval for requestAnimationFrame (60 Hz).
-pub const FRAME_MS: f64 = 1000.0 / 60.0;
-
 /// The rendering steps of the active tab, right before style, layout and paint: run
 /// requestAnimationFrame callbacks if a frame is due, then the resize/intersection
 /// observers and paint timing (webstd/observers.js) if the DOM or the scroll position changed.
-/// Both get `now`, the frame time.
+/// Both get the frame time: the display's latest vblank (src/vsync.rs), else `now`.
 pub fn run_frame(p: *mut Root, now: f64) {
     let r = root(p);
     if !r.js.has_ctx() {
         return;
     }
-    if r.js.want_frame && now - r.js.last_frame >= FRAME_MS - 1.0 {
+    // Once per display refresh, at its rate (tasks/compositor.md). With vblank timing a frame is
+    // due once a new vblank has passed: exact whatever the loop's jitter. Without, once 3/4 of a
+    // period went by (painted frames wait for vsync, so they come about a period apart; a gate
+    // at a whole period minus 1 ms skipped every early one and ran callbacks at 30-40 fps).
+    let (period, vblank) = crate::vsync::timing(now);
+    let frame = vblank.unwrap_or(now);
+    let due = match vblank {
+        Some(v) => v - r.js.last_frame > period / 2.0,
+        None => now - r.js.last_frame >= period * 0.75,
+    };
+    let now = frame;
+    if r.js.want_frame && due {
         r.js.last_frame = now;
         // Web Animations' "update animations and send events" step, its promise jobs run
         // before the rAF callbacks (anim/waapi.js).
@@ -754,7 +762,7 @@ pub fn run_frame(p: *mut Root, now: f64) {
 pub fn next_due(p: *mut Root, frames: bool) -> Option<f64> {
     let js = &root(p).js;
     let t = js.timers.iter().map(|t| t.due).reduce(f64::min);
-    let f = (frames && js.want_frame).then(|| js.last_frame + FRAME_MS);
+    let f = (frames && js.want_frame).then(|| js.last_frame + crate::vsync::period_ms());
     match (t, f) {
         (Some(a), Some(b)) => Some(a.min(b)),
         (a, b) => a.or(b),
