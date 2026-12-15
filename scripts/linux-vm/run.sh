@@ -93,9 +93,9 @@ um="$B/xwin/xwin/sdk/lib/um/x86_64"
 # The sccache server is a daemon: start it before taking a slot, or it inherits the slot's
 # lock fd and holds that slot forever.
 [ -n "${SARKO_INNER_WRAPPER:-}" ] && sccache --start-server >/dev/null 2>&1 9>&- || true
-# At most three commands build at once (8 vCPU, 4 jobs each); the others wait for a slot.
+# At most two commands build at once (4 vCPU, 16 GB: m6id.xlarge since 2026-12-15); others wait.
 while :; do
-  for i in 1 2 3; do exec 9>"$B/slot.$i"; flock -n 9 && break 2; done
+  for i in 1 2; do exec 9>"$B/slot.$i"; flock -n 9 && break 2; done
   exec 9>&-; sleep 3
 done
 # mold links Linux (ELF) executables, build scripts included; lld-link (Windows) is untouched.
