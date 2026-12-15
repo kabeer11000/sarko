@@ -69,7 +69,8 @@ fn substitute(src: &str, port: u16) -> String {
 
 fn content_type(path: &str) -> &'static str {
     match path.rsplit('.').next() {
-        Some("html" | "htm") => "text/html; charset=utf-8",
+        // No charset, as wptserve: tests rely on <meta charset> and the windows-1252 fallback.
+        Some("html" | "htm") => "text/html",
         Some("xhtml") => "application/xhtml+xml",
         Some("js") => "text/javascript; charset=utf-8",
         Some("json") => "application/json",
@@ -108,6 +109,7 @@ fn serve(root: &Path, port: u16, mut s: TcpStream) {
     let path = match path.as_str() {
         "/resources/WebIDLParser.js" => "/resources/webidl2/lib/webidl2.js".to_string(),
         "/resources/testharnessreport.js" => "/sarko-testharnessreport.js".to_string(),
+        "/resources/testdriver-vendor.js" => "/sarko-testdriver-vendor.js".to_string(),
         _ => path,
     };
     let body: Option<Vec<u8>> = if path.contains("..") {

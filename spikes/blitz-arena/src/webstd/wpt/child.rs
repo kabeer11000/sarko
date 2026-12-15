@@ -21,9 +21,11 @@ pub fn run_one(app: &mut App, base: &str, url: &str, limit: Duration) -> Value {
     // is itself under test.
     let report = |app: &App| app.tabs[i].root().and_then(|r| r.doc.get_element_by_id("__wpt").and_then(|n| r.doc.get_node(n)).map(|n| n.text_content()));
     let mut page = None;
+    let mut driver = super::driver::Driver::default();
     while t0.elapsed() < limit {
         app.pump_network();
         app.tick_js();
+        driver.tick(app, i);
         page = report(app);
         if page.is_some() {
             break;

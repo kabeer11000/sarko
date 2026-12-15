@@ -25,7 +25,8 @@
 /intersection-observer/fixed-position-scroll.html	OK	3/3
 /intersection-observer/grow-height-and-scrolled.html	OK	3/3
 /intersection-observer/idlharness.window.html	OK	0/1	passes
-/intersection-observer/iframe-no-root-with-wrapping-scroller.html	TIMEOUT	0/1
+/intersection-observer/iframe-no-root-with-wrapping-scroller.html	OK	1/2
+	FAIL	First rAF.
 /intersection-observer/iframe-no-root.html	TIMEOUT	0/1
 /intersection-observer/iframe-root-with-overflow-propagation.html	OK	1/2
 	FAIL	First rAF.

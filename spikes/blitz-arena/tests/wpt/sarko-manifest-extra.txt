@@ -1,0 +1,25 @@
+# Hand-picked tests other streams added beyond select.py (appended to MANIFEST.txt by
+# scripts/wpt/import.sh; their files must be imported too: add their dir to select.py DIRS).
+intersection-observer/hidden-iframe-target-crash.html
+intersection-observer/observer-in-iframe.html
+intersection-observer/transformed-non-invertible-iframe-same-origin-crash.html
+navigation-timing/nav2-data-uri.html
+navigation-timing/prefetch-transfer-size-executor.html
+paint-timing/basetest.html
+paint-timing/buffered-flag.window.html
+paint-timing/first-contentful-bg-image.html
+paint-timing/first-contentful-canvas-webgl2.html
+paint-timing/first-contentful-canvas.html
+paint-timing/first-contentful-image.html
+paint-timing/first-contentful-paint.html
+paint-timing/first-contentful-svg.html
+paint-timing/first-image-child.html
+paint-timing/idlharness.window.html
+paint-timing/paint-visited.html
+paint-timing/supported-paint-type.window.html
+resize-observer/devicepixel.html
+resize-observer/devicepixel2.html
+resize-observer/iframe-same-origin.html
+resize-observer/multiple-observers-with-mutation-crash.html
+resource-timing/frameset-timing.html
+resource-timing/load-from-mem-cache-transfer-size.html

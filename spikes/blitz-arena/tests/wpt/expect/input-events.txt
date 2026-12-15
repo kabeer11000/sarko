@@ -1,11 +1,13 @@
 # WPT baseline for input-events/ (scripts/wpt/report.py update; format in its docstring).
 /input-events/idlharness.window.html	OK	0/1	passes
-/input-events/input-events-exec-command.html	OK	7/24	passes
-	PASS	Calling execCommand("insertHorizontalRule", false, null) (shouldn't fire beforeinput)
-	PASS	Calling execCommand("insertLineBreak", false, null) (shouldn't fire beforeinput)
-	PASS	Calling execCommand("insertOrderedList", false, null) (shouldn't fire beforeinput)
-	PASS	Calling execCommand("insertParagraph", false, null) (shouldn't fire beforeinput)
-	PASS	Calling execCommand("insertText", false, a) (shouldn't fire beforeinput)
-	PASS	Calling execCommand("insertText", false, bc) (shouldn't fire beforeinput)
-	PASS	Calling execCommand("insertUnorderedList", false, null) (shouldn't fire beforeinput)
+/input-events/input-events-exec-command.html	OK	300/309
+	FAIL	Calling execCommand("paste", false, null) (inputType value)
+	FAIL	Set of execCommand("indent") and execCommand("outdent") should keep same DOM tree
+	FAIL	execCommand("italic") should wrap selected text with <i> element
+	FAIL	execCommand("justifyLeft") should wrap the text with <div> element whose text-align is left
+	FAIL	execCommand("removeFormat") should remove the style of current block
+	FAIL	execCommand("strikeThrough") should wrap selected text with <strike> element
+	FAIL	execCommand("subscript") should wrap selected text with <sub> element
+	FAIL	execCommand("superscript") should wrap selected text with <sup> element
+	FAIL	execCommand("underline") should wrap selected text with <u> element
 /input-events/input-events-range-exceptions.tentative.html	OK	0/4	passes

@@ -31,7 +31,7 @@
   // 41 custom-element candidates in a subtree, 42 createComment, 43 clone, 44 template
   // contents, 45 attachShadow, 46 host/shadow-root link, 47 isConnected, 48 tree navigation,
   // 49 composed event path, 50 inert (inside template contents).
-  const { D, N, OP, B, wrap, idOf } = globalThis.__sarko_dom;
+  const { D, N, OP, B, wrap, idOf, hooks } = globalThis.__sarko_dom;
   delete globalThis.__sarko_dom;
   // A child frame's window.frameElement is this document's element, wrapped by this realm.
   Object.defineProperty(globalThis, '__sarko_wrap', { value: wrap });
@@ -212,6 +212,8 @@
 
   function upgrade(el, C) {
     if (el.__ce) return;
+    // HTML "upgrade an element" step 5: a definition that disables shadow cannot take a host.
+    if (C.__noShadow && N(46, el.__id, 1) >= 0) { el.__ce = 'failed'; report(new DOMException('Cannot upgrade a shadow host to a custom element that disables shadow.', 'NotSupportedError')); return; }
     el.__ce = 'pending';
     upgrading = el;
     try {
@@ -226,7 +228,7 @@
     if (el.__ce !== 'custom') return;
     const obs = C.__observed;
     if (obs && typeof el.attributeChangedCallback === 'function') {
-      for (const a of obs) { const v = el.getAttribute(a); if (v !== null) call(el, 'attributeChangedCallback', a, null, v); }
+      for (const a of obs) { const v = el.getAttribute(a); if (v !== null) call(el, 'attributeChangedCallback', a, null, v, null); }
     }
     if (el.isConnected) call(el, 'connectedCallback');
   }
@@ -397,7 +399,7 @@
     if (!obs.has(k)) return origSet.call(this, k, v);
     const old = this.getAttribute(k);
     origSet.call(this, k, v);
-    call(this, 'attributeChangedCallback', k, old, String(v));
+    call(this, 'attributeChangedCallback', k, old, String(v), null);
   };
   EP.removeAttribute = function (k) {
     const obs = this.__ce === 'custom' && this.constructor.__observed;
@@ -407,17 +409,58 @@
     const old = this.getAttribute(k);
     if (old === null) return;
     origRemoveAttr.call(this, k);
-    call(this, 'attributeChangedCallback', k, old, null);
+    call(this, 'attributeChangedCallback', k, old, null, null);
   };
 
+  // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-customelementregistry-define
+  const ceErr = (msg, name) => new DOMException("Failed to execute 'define' on 'CustomElementRegistry': " + msg, name);
+  const isCtor = (C) => { try { Reflect.construct(String, [], C); return true; } catch (e) { return false; } };
+  const seq = (v, what) => {
+    if (v === undefined) return [];
+    if (v === null || typeof v !== 'object' || typeof v[Symbol.iterator] !== 'function') throw new TypeError("Failed to execute 'define' on 'CustomElementRegistry': " + what + ' is not iterable.');
+    return Array.from(v, String);
+  };
+  let defining = false;
+  hooks.ceDisablesShadow = (el) => { const C = registry.get(el.localName); return !!(C && C.__noShadow); };
   globalThis.customElements = {
-    define(name, C) {
+    define(name, C, options) {
+      if (typeof C !== 'function' || !isCtor(C)) throw new TypeError("Failed to execute 'define' on 'CustomElementRegistry': parameter 2 is not a constructor.");
       name = String(name);
-      if (registry.has(name)) throw new Error("Failed to execute 'define': the name \"" + name + '" has already been used');
-      if (names.has(C)) throw new Error("Failed to execute 'define': this constructor has already been used");
-      let obs = [];
-      try { obs = C.observedAttributes || []; } catch (e) { report(e); }
-      Object.defineProperty(C, '__observed', { value: new Set(Array.from(obs, (a) => String(a).toLowerCase())), configurable: true });
+      if (!N(904, name)) throw ceErr('"' + name + '" is not a valid custom element name', 'SyntaxError');
+      if (registry.has(name)) throw ceErr('the name "' + name + '" has already been used with this registry', 'NotSupportedError');
+      if (names.has(C)) throw ceErr('this constructor has already been used with this registry', 'NotSupportedError');
+      const ext = options && options.extends;
+      if (ext !== undefined && ext !== null) {
+        // ponytail: customized built-ins are validated, not supported (they behave as autonomous).
+        if (N(904, String(ext)) || document.createElement(String(ext)) instanceof globalThis.HTMLUnknownElement) throw ceErr('"' + ext + '" is not a valid local name to extend', 'NotSupportedError');
+      }
+      if (defining) throw ceErr('this registry is already defining an element', 'NotSupportedError');
+      defining = true;
+      let obs = [], disabled = [], formAssociated = false;
+      try {
+        const proto = C.prototype;
+        if (proto === null || (typeof proto !== 'object' && typeof proto !== 'function')) throw new TypeError("Failed to execute 'define' on 'CustomElementRegistry': The prototype is not an object.");
+        let changed;
+        for (const k of ['connectedCallback', 'disconnectedCallback', 'connectedMoveCallback', 'adoptedCallback', 'attributeChangedCallback']) {
+          const f = proto[k];
+          if (f !== undefined && typeof f !== 'function') throw new TypeError("Failed to execute 'define' on 'CustomElementRegistry': The '" + k + "' property on the prototype is not a function.");
+          if (k === 'attributeChangedCallback') changed = f;
+        }
+        if (changed !== undefined) obs = seq(C.observedAttributes, 'observedAttributes');
+        disabled = seq(C.disabledFeatures, 'disabledFeatures');
+        formAssociated = !!C.formAssociated;
+        if (formAssociated) {
+          for (const k of ['formAssociatedCallback', 'formResetCallback', 'formDisabledCallback', 'formStateRestoreCallback']) {
+            const f = proto[k];
+            if (f !== undefined && typeof f !== 'function') throw new TypeError("Failed to execute 'define' on 'CustomElementRegistry': The '" + k + "' property on the prototype is not a function.");
+          }
+        }
+      } finally {
+        defining = false;
+      }
+      Object.defineProperty(C, '__observed', { value: new Set(obs), configurable: true });
+      Object.defineProperty(C, '__noShadow', { value: disabled.includes('shadow'), configurable: true });
+      Object.defineProperty(C, '__noInternals', { value: disabled.includes('internals'), configurable: true });
       registry.set(name, C);
       names.set(C, name);
       for (const id of N(41, 0, 0, name)) {
@@ -432,6 +475,7 @@
     getName(C) { return names.get(C) || null; },
     whenDefined(name) {
       name = String(name);
+      if (!N(904, name)) return Promise.reject(new DOMException("Failed to execute 'whenDefined' on 'CustomElementRegistry': \"" + name + '" is not a valid custom element name', 'SyntaxError'));
       if (registry.has(name)) return Promise.resolve(registry.get(name));
       return new Promise((res) => { const l = waiting.get(name) || []; l.push(res); waiting.set(name, l); });
     },
@@ -463,7 +507,11 @@
   // Inert documents (DOMImplementation): nodes live under a '#document-fragment' root, which
   // makes them inert (op 50), so custom elements in them are not upgraded.
   const noUpgrade = (f) => (...a) => { autoUpgrade = false; try { return f(...a); } finally { autoUpgrade = true; } };
+  // Elements made by an inert document: their URL queries are UTF-8 (`urlOf` below).
+  const inertEls = new WeakSet();
+  Object.defineProperty(globalThis, '__sarko_inert', { value: inertEls });
   function inertDocument(title) {
+    const mk = noUpgrade(document.createElement);
     const root = document.createElement('#document-fragment');
     const html = document.createElement('html'), head = document.createElement('head'), body = document.createElement('body');
     root.appendChild(html);
@@ -471,7 +519,7 @@
     html.appendChild(body);
     const q = (f) => (...a) => root[f](...a);
     return { nodeType: 9, nodeName: '#document', documentElement: html, head, body, title: title || '', defaultView: null, readyState: 'complete',
-      createElement: noUpgrade(document.createElement), createElementNS: noUpgrade(document.createElementNS), createTextNode: document.createTextNode, createComment: document.createComment,
+      createElement(...a) { const e = mk.apply(this, a); inertEls.add(e); return e; }, createElementNS: noUpgrade(document.createElementNS), createTextNode: document.createTextNode, createComment: document.createComment,
       createDocumentFragment: document.createDocumentFragment, importNode: noUpgrade((n, d) => wrap(N(43, n.__id, d ? 1 : 0))), adoptNode: document.adoptNode,
       createTreeWalker: document.createTreeWalker, createRange: document.createRange, querySelector: q('querySelector'), querySelectorAll: q('querySelectorAll'),
       getElementById: (id) => root.querySelector('#' + CSS.escape(String(id))), getElementsByTagName: q('getElementsByTagName'), addEventListener() {}, removeEventListener() {} };
@@ -767,7 +815,8 @@
   }); // complete / naturalWidth / naturalHeight: native, defined with the element classes above
   for (const c of ['HTMLAnchorElement', 'HTMLLinkElement']) refl(c, { rel: S('rel'), target: S('target'), download: S('download'), hreflang: S('hreflang'), media: S('media'), as: S('as'), crossOrigin: S('crossorigin'), referrerPolicy: S('referrerpolicy'), integrity: S('integrity') });
   // URL decomposition on links (resolved against the document URL).
-  const urlOf = (el) => { try { return new URL(el.getAttribute('href') || '', location.href); } catch (e) { return null; } };
+  // The query is encoded in the window document's encoding; other documents (createHTMLDocument) are UTF-8.
+  const urlOf = (el) => { try { return (!globalThis.__sarko_inert.has(el) ? globalThis.__sarko_docurl : (u, b) => new URL(u, b))(el.getAttribute('href') || '', location.href); } catch (e) { return null; } };
   for (const c of ['HTMLAnchorElement', 'HTMLAreaElement']) {
     const props = { href: { get() { const u = urlOf(this); return u ? u.href : this.getAttribute('href') || ''; }, set(v) { this.setAttribute('href', v); } } };
     for (const k of ['protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash', 'origin']) {
@@ -856,6 +905,8 @@
   }
   globalThis.MutationObserver = globalThis.WebKitMutationObserver = MutationObserver;
   globalThis.MutationRecord = function MutationRecord() {};
+  // editing (webstd/selection.js): records for the native CharacterData / splitText paths.
+  Object.defineProperty(globalThis, '__sarko_mo_queue', { value: queue, configurable: true });
 
   const child = (o) => o.childList;
   const wrapMethod = (proto, name, f) => { const orig = proto[name]; proto[name] = function (a, b) { return f.call(this, orig, a, b); }; };

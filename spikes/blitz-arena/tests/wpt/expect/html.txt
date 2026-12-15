@@ -340,7 +340,7 @@
 /html/dom/documents/dom-tree-accessors/document.getElementsByName/document.getElementsByName-same.html	OK	1/1
 /html/dom/documents/dom-tree-accessors/document.head-01.html	OK	1/1
 /html/dom/documents/dom-tree-accessors/document.head-02.html	OK	0/1	passes
-/html/dom/documents/dom-tree-accessors/document.images.html	ERROR	0/1
+/html/dom/documents/dom-tree-accessors/document.images.html	OK	0/11	passes
 /html/dom/documents/dom-tree-accessors/document.links.html	OK	0/1	passes
 /html/dom/documents/dom-tree-accessors/document.scripts.html	OK	0/1	passes
 /html/dom/documents/dom-tree-accessors/document.title-01.html	OK	4/4
@@ -405,8 +405,8 @@
 /html/dom/documents/resource-metadata-management/document-lastModified-01.html	OK	0/3	passes
 /html/dom/documents/resource-metadata-management/document-promises-with-defer-script.tentative.html	TIMEOUT	0/1
 /html/dom/documents/resource-metadata-management/document-promises-with-document-open-inside-domcontentloaded-of-parsed-document.tentative.html	TIMEOUT	0/2	passes
-/html/dom/documents/resource-metadata-management/document-promises-with-document-open-inside-domcontentloaded.tentative.html	TIMEOUT	0/1
-/html/dom/documents/resource-metadata-management/document-promises-with-document-open.tentative.html	OK	0/1	passes
+/html/dom/documents/resource-metadata-management/document-promises-with-document-open-inside-domcontentloaded.tentative.html	OK	0/1	passes
+/html/dom/documents/resource-metadata-management/document-promises-with-document-open.tentative.html	TIMEOUT	0/1
 /html/dom/documents/resource-metadata-management/document-promises.tentative.html	OK	2/8	passes
 	PASS	The promises of a document created without a parser are already fulfilled
 	PASS	document.interactive must not be supported
@@ -827,7 +827,9 @@
 	PASS	Trailing white-space should not appear if white-spaces are collapsible
 	PASS	Trailing white-spaces should not appear if white-spaces are collapsible
 /html/dom/elements/the-innertext-and-outertext-properties/multiple-text-nodes.window.html	OK	0/1	passes
-/html/dom/elements/the-innertext-and-outertext-properties/outertext-setter.html	OK	0/43	passes
+/html/dom/elements/the-innertext-and-outertext-properties/outertext-setter.html	OK	2/43	passes
+	PASS	outerText not supported on MathML elements
+	PASS	outerText not supported on SVG elements
 /html/dom/historical.html	OK	8/13
 	FAIL	<applet> is HTMLUnknownElement
 	FAIL	<attachment> is HTMLUnknownElement
@@ -20054,9 +20056,8 @@
 /html/dom/render-blocking/parser-inserted-defer-script.html	TIMEOUT	0/2	passes
 /html/dom/render-blocking/parser-inserted-inline-module-with-import.html	TIMEOUT	0/1
 /html/dom/render-blocking/parser-inserted-module-script.html	OK	0/2	passes
-/html/dom/render-blocking/parser-inserted-style-element.html	OK	0/2	passes
-/html/dom/render-blocking/parser-inserted-stylesheet-link.html	OK	1/2
-	FAIL	Rendering is blocked before render-blocking resources are loaded
+/html/dom/render-blocking/parser-inserted-style-element.html	OK	2/2
+/html/dom/render-blocking/parser-inserted-stylesheet-link.html	OK	2/2
 /html/dom/render-blocking/remove-attr-script-keeps-blocking.html	TIMEOUT	0/2	passes
 /html/dom/render-blocking/remove-attr-style-keeps-blocking.html	TIMEOUT	0/2	passes
 /html/dom/render-blocking/remove-attr-stylesheet-link-keeps-blocking.html	TIMEOUT	0/2	passes
@@ -20075,183 +20076,30 @@
 /html/dom/render-blocking/script-inserted-module-script.html	TIMEOUT	0/2	passes
 /html/dom/render-blocking/script-inserted-script.html	TIMEOUT	0/2	passes
 /html/dom/render-blocking/script-inserted-style-element.html	TIMEOUT	0/2	passes
-/html/dom/render-blocking/script-inserted-stylesheet-link.html	OK	1/2
-	FAIL	Rendering is blocked before render-blocking resources are loaded
+/html/dom/render-blocking/script-inserted-stylesheet-link.html	OK	2/2
 /html/dom/render-blocking/stylesheet-link-href-change-keeps-blocking.html	OK	0/1	passes
 /html/dom/self-origin.any.html	OK	1/1
 /html/editing/activation/click-bail-on-disabled.html	OK	0/4	passes
 /html/editing/activation/click.html	OK	1/1
-/html/editing/dnd/datastore/datatransfer-constructor-001.html	OK	0/1	passes
-/html/editing/dnd/datastore/datatransfer-getdata-url.html	OK	0/11	passes
-/html/editing/dnd/datastore/datatransfer-text-plain-prefix-format.html	OK	0/10	passes
-/html/editing/dnd/datastore/datatransfer-types.html	OK	0/5	passes
-/html/editing/dnd/datastore/datatransferitem-disabled-mode.html	OK	0/5	passes
-/html/editing/dnd/datastore/datatransferitemlist-clear.html	OK	0/2	passes
-/html/editing/dnd/datastore/datatransferitemlist-indexed-getter.html	OK	0/6	passes
-/html/editing/dnd/datastore/datatransferitemlist-remove-file.html	OK	0/3	passes
-/html/editing/dnd/datastore/datatransferitemlist-remove.html	OK	0/2	passes
-/html/editing/dnd/dom/draggable.html	OK	3/27	passes
-	PASS	a <div> element should have a draggable property
-	PASS	an <a> element should have a draggable property
-	PASS	an <img> element should have a draggable property
+/html/editing/dnd/datastore/datatransfer-constructor-001.html	OK	1/1
+/html/editing/dnd/datastore/datatransfer-getdata-url.html	OK	11/11
+/html/editing/dnd/datastore/datatransfer-text-plain-prefix-format.html	OK	10/10
+/html/editing/dnd/datastore/datatransfer-types.html	OK	5/5
+/html/editing/dnd/datastore/datatransferitem-disabled-mode.html	OK	5/5
+/html/editing/dnd/datastore/datatransferitemlist-clear.html	OK	2/2
+/html/editing/dnd/datastore/datatransferitemlist-indexed-getter.html	OK	6/6
+/html/editing/dnd/datastore/datatransferitemlist-remove-file.html	OK	3/3
+/html/editing/dnd/datastore/datatransferitemlist-remove.html	OK	2/2
+/html/editing/dnd/dom/draggable.html	OK	27/27
 /html/editing/dnd/dom/events.html	OK	7/7
 /html/editing/dnd/dom/specials.html	OK	21/21
 /html/editing/dnd/historical.html	OK	1/1
-/html/editing/dnd/synthetic/001.html	OK	15/16
-	FAIL	DragEvent constructor with custom object as the dataTransfer parameter should throw TypeError
-/html/editing/dnd/target-origin/202.html	OK	0/1	passes
-/html/editing/dnd/the-draggable-attribute/draggable-enumerated-ascii-case-insensitive.html	OK	0/1	passes
-/html/editing/dnd/the-draggable-attribute/draggable_attribute.html	OK	150/302	passes
-	PASS	Element a should have draggable property
-	PASS	Element abbr should have draggable property
-	PASS	Element acronym should have draggable property
-	PASS	Element address should have draggable property
-	PASS	Element applet should have draggable property
-	PASS	Element area should have draggable property
-	PASS	Element article should have draggable property
-	PASS	Element aside should have draggable property
-	PASS	Element attachment should have draggable property
-	PASS	Element audio should have draggable property
-	PASS	Element b should have draggable property
-	PASS	Element base should have draggable property
-	PASS	Element basefont should have draggable property
-	PASS	Element bdi should have draggable property
-	PASS	Element bdo should have draggable property
-	PASS	Element bgsound should have draggable property
-	PASS	Element big should have draggable property
-	PASS	Element blink should have draggable property
-	PASS	Element blockquote should have draggable property
-	PASS	Element body should have draggable property
-	PASS	Element br should have draggable property
-	PASS	Element button should have draggable property
-	PASS	Element canvas should have draggable property
-	PASS	Element caption should have draggable property
-	PASS	Element center should have draggable property
-	PASS	Element cite should have draggable property
-	PASS	Element code should have draggable property
-	PASS	Element col should have draggable property
-	PASS	Element colgroup should have draggable property
-	PASS	Element command should have draggable property
-	PASS	Element data should have draggable property
-	PASS	Element datalist should have draggable property
-	PASS	Element dd should have draggable property
-	PASS	Element del should have draggable property
-	PASS	Element details should have draggable property
-	PASS	Element dfn should have draggable property
-	PASS	Element dialog should have draggable property
-	PASS	Element dir should have draggable property
-	PASS	Element directory should have draggable property
-	PASS	Element div should have draggable property
-	PASS	Element dl should have draggable property
-	PASS	Element dt should have draggable property
-	PASS	Element em should have draggable property
-	PASS	Element embed should have draggable property
-	PASS	Element fieldset should have draggable property
-	PASS	Element figcaption should have draggable property
-	PASS	Element figure should have draggable property
-	PASS	Element font should have draggable property
-	PASS	Element foo should have draggable property
-	PASS	Element foo-BAR should have draggable property
-	PASS	Element foo-bar should have draggable property
-	PASS	Element footer should have draggable property
-	PASS	Element form should have draggable property
-	PASS	Element frame should have draggable property
-	PASS	Element frameset should have draggable property
-	PASS	Element h1 should have draggable property
-	PASS	Element h2 should have draggable property
-	PASS	Element h3 should have draggable property
-	PASS	Element h4 should have draggable property
-	PASS	Element h5 should have draggable property
-	PASS	Element h6 should have draggable property
-	PASS	Element head should have draggable property
-	PASS	Element header should have draggable property
-	PASS	Element hgroup should have draggable property
-	PASS	Element hr should have draggable property
-	PASS	Element html should have draggable property
-	PASS	Element i should have draggable property
-	PASS	Element iframe should have draggable property
-	PASS	Element img should have draggable property
-	PASS	Element input should have draggable property
-	PASS	Element ins should have draggable property
-	PASS	Element isindex should have draggable property
-	PASS	Element kbd should have draggable property
-	PASS	Element keygen should have draggable property
-	PASS	Element label should have draggable property
-	PASS	Element layer should have draggable property
-	PASS	Element legend should have draggable property
-	PASS	Element li should have draggable property
-	PASS	Element link should have draggable property
-	PASS	Element listing should have draggable property
-	PASS	Element main should have draggable property
-	PASS	Element map should have draggable property
-	PASS	Element mark should have draggable property
-	PASS	Element marquee should have draggable property
-	PASS	Element menu should have draggable property
-	PASS	Element meta should have draggable property
-	PASS	Element meter should have draggable property
-	PASS	Element mod should have draggable property
-	PASS	Element multicol should have draggable property
-	PASS	Element nav should have draggable property
-	PASS	Element nextid should have draggable property
-	PASS	Element nobr should have draggable property
-	PASS	Element noembed should have draggable property
-	PASS	Element noframes should have draggable property
-	PASS	Element nolayer should have draggable property
-	PASS	Element noscript should have draggable property
-	PASS	Element object should have draggable property
-	PASS	Element ol should have draggable property
-	PASS	Element optgroup should have draggable property
-	PASS	Element option should have draggable property
-	PASS	Element output should have draggable property
-	PASS	Element p should have draggable property
-	PASS	Element param should have draggable property
-	PASS	Element picture should have draggable property
-	PASS	Element plaintext should have draggable property
-	PASS	Element pre should have draggable property
-	PASS	Element progress should have draggable property
-	PASS	Element q should have draggable property
-	PASS	Element quasit should have draggable property
-	PASS	Element rb should have draggable property
-	PASS	Element rp should have draggable property
-	PASS	Element rt should have draggable property
-	PASS	Element rtc should have draggable property
-	PASS	Element ruby should have draggable property
-	PASS	Element s should have draggable property
-	PASS	Element samp should have draggable property
-	PASS	Element script should have draggable property
-	PASS	Element section should have draggable property
-	PASS	Element select should have draggable property
-	PASS	Element slot should have draggable property
-	PASS	Element small should have draggable property
-	PASS	Element source should have draggable property
-	PASS	Element spacer should have draggable property
-	PASS	Element span should have draggable property
-	PASS	Element strike should have draggable property
-	PASS	Element strong should have draggable property
-	PASS	Element style should have draggable property
-	PASS	Element sub should have draggable property
-	PASS	Element summary should have draggable property
-	PASS	Element sup should have draggable property
-	PASS	Element table should have draggable property
-	PASS	Element tbody should have draggable property
-	PASS	Element td should have draggable property
-	PASS	Element textarea should have draggable property
-	PASS	Element tfoot should have draggable property
-	PASS	Element th should have draggable property
-	PASS	Element thead should have draggable property
-	PASS	Element time should have draggable property
-	PASS	Element title should have draggable property
-	PASS	Element tr should have draggable property
-	PASS	Element track should have draggable property
-	PASS	Element tt should have draggable property
-	PASS	Element u should have draggable property
-	PASS	Element ul should have draggable property
-	PASS	Element var should have draggable property
-	PASS	Element video should have draggable property
-	PASS	Element wbr should have draggable property
-	PASS	Element xmp should have draggable property
-	PASS	Element xxx should have draggable property
-	PASS	Element å-bar should have draggable property
+/html/editing/dnd/synthetic/001.html	OK	16/16
+/html/editing/dnd/target-origin/202.html	TIMEOUT	0/1
+/html/editing/dnd/the-draggable-attribute/draggable-enumerated-ascii-case-insensitive.html	OK	1/1
+/html/editing/dnd/the-draggable-attribute/draggable_attribute.html	OK	300/302
+	FAIL	Element image draggable attribute test
+	FAIL	Element image should have draggable property
 /html/editing/dnd/the-dropzone-attribute/dropzone_attribute.html	OK	2/4
 	FAIL	div dropzone idl attribute must reflect the content attribute of the same name
 	FAIL	div.dropzone should not be null
@@ -20457,7 +20305,7 @@
 /html/infrastructure/terminology/plugins/text-plain.html	OK	0/1	passes
 /html/infrastructure/urls/base-url/document-base-uri-synthetic-document.html	OK	0/2	passes
 /html/infrastructure/urls/base-url/initial-about-blank-baseURI.window.html	TIMEOUT	0/1
-/html/infrastructure/urls/base-url/matches-about-blank-base-url.window.html	CRASH	0/1
+/html/infrastructure/urls/base-url/matches-about-blank-base-url.window.html	OK	0/1	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=base-href	TIMEOUT	0/1
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=css	TIMEOUT	0/1
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=eventsource	TIMEOUT	0/1
@@ -20550,9 +20398,9 @@
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=workers	TIMEOUT	0/6	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=xhr	OK	0/1	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=xml	TIMEOUT	0/1	passes
-/html/infrastructure/urls/terminology-0/document-base-url.html	TIMEOUT	3/6
+/html/infrastructure/urls/terminology-0/document-base-url.html	OK	3/6
 	FAIL	The base URL of an iframe srcdoc document with a <base> tag should be set by that tag.
-	NOTRUN	The document base URL of a document containing one or more base elements with href attributes is the frozen base URL of the first base element in the document that has an href attribute, in tree order.
+	FAIL	The document base URL of a document containing one or more base elements with href attributes is the frozen base URL of the first base element in the document that has an href attribute, in tree order.
 	FAIL	about:blank with a base element.
 /html/interaction/focus/composed.window.html	TIMEOUT	0/1	passes
 /html/interaction/focus/document-level-focus-apis/document-has-system-focus.html	TIMEOUT	0/1	passes
@@ -20771,7 +20619,8 @@
 /html/semantics/document-metadata/the-meta-element/pragma-directives/http-equiv-lang-whitespace-start.html	OK	0/1	passes
 /html/semantics/document-metadata/the-meta-element/the-lang-attribute-012.html	OK	0/1	passes
 /html/semantics/document-metadata/the-style-element/historical.html	OK	1/1
-/html/semantics/document-metadata/the-style-element/mutations.window.html	OK	1/6	passes
+/html/semantics/document-metadata/the-style-element/mutations.window.html	OK	2/6	passes
+	PASS	Mutating the style element: inserting an empty DocumentFragment node
 	PASS	Mutating the style element: normalize() preserves the sheet for a single nonempty text node
 /html/semantics/document-metadata/the-style-element/no-browsing-context-import.html	TIMEOUT	0/1	passes
 /html/semantics/document-metadata/the-style-element/no-browsing-context.html	OK	2/2
@@ -20940,14 +20789,13 @@
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-far.html	OK	1/1
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-horizontal-far.html	OK	1/1
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-horizontal.html	OK	0/1	passes
-/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-nested-2.html	OK	1/1
-/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-nested-3.html	OK	1/1
-/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-nested-4.html	OK	0/1	passes
+/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-nested-2.html	OK	0/1	passes
+/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-nested-3.html	OK	0/1	passes
+/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-nested-4.html	OK	1/1
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-nested-5.html	OK	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-nested.html	OK	0/1	passes
-/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller.html	OK	0/1	passes
-/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-load-event.html	TIMEOUT	1/2
-	NOTRUN	In-viewport loading=lazy iframe does not block the load event
+/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller.html	OK	1/1
+/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-load-event.html	TIMEOUT	0/2	passes
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-multiple-queued-navigations.html	OK	1/1
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-multiple-times.html	OK	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-nav-form-submit.html	OK	0/1	passes
@@ -20989,7 +20837,7 @@
 /html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_descendants.html	OK	1/1
 /html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_history_go_back-2.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_history_go_back-3.html	TIMEOUT	0/1	passes
-/html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_history_go_back.html	TIMEOUT	0/1	passes
+/html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_history_go_back.html	OK	1/1
 /html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_history_go_forward.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_itself.html	OK	1/1
 /html/semantics/embedded-content/the-iframe-element/iframe_sandbox_popups_escaping-1.html	TIMEOUT	0/1	passes
@@ -21041,11 +20889,11 @@
 /html/semantics/embedded-content/the-img-element/already-loaded-image-sync-width.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-img-element/attr-img-fetchpriority.html	OK	0/2	passes
 /html/semantics/embedded-content/the-img-element/available-images-onload.html	OK	1/1
-/html/semantics/embedded-content/the-img-element/below-viewport-image-loading-lazy-load-event.html	OK	0/1	passes
+/html/semantics/embedded-content/the-img-element/below-viewport-image-loading-lazy-load-event.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/current-pixel-density/basic.html	OK	3/14	passes
-	PASS	<img srcset="/images/green-256x256.png 10000x" data-expect="0"></img>
-	PASS	<img srcset="/images/green-256x256.png 256w" sizes="0px" data-expect="0"></img>
-	PASS	<img srcset="/images/green-256x256.png 9e99999999999999999999999x" data-expect="0"></img>
+	PASS	<img srcset="/images/green-256x256.png 10000x" data-expect="0">
+	PASS	<img srcset="/images/green-256x256.png 256w" sizes="0px" data-expect="0">
+	PASS	<img srcset="/images/green-256x256.png 9e99999999999999999999999x" data-expect="0">
 /html/semantics/embedded-content/the-img-element/current-pixel-density/error.html	OK	0/7	passes
 /html/semantics/embedded-content/the-img-element/currentSrc-blob-cache.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-img-element/data-url.html	OK	1/1
@@ -21075,32 +20923,34 @@
 /html/semantics/embedded-content/the-img-element/image-loading-eager.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-available.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-base-url-2.html	OK	1/1
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-base-url.html	OK	1/1
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-below-viewport-dynamic.html	TIMEOUT	0/1	passes
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-base-url.html	TIMEOUT	0/1	passes
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-below-viewport-dynamic.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-different-crossorigin.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-empty-src.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-script-disabled-iframe.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-far.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-horizontal-far.html	OK	0/1	passes
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-horizontal.html	OK	1/1
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested-2.html	OK	0/1	passes
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested-3.html	OK	0/1	passes
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-horizontal.html	OK	0/1	passes
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested-2.html	OK	1/1
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested-3.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested-4.html	OK	0/1	passes
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested-5.html	OK	0/1	passes
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested-5.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-viewport-dynamic.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-move-document.html	OK	0/1	passes
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-move-into-script-disabled-iframe.html	OK	1/1
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-multiple-times.html	OK	1/1
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-move-into-script-disabled-iframe.html	OK	0/1	passes
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-multiple-times.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-negative-margin.html	OK	1/1
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-relevant-mutations.html	OK	3/4
-	FAIL	Image src mutation does not cause deferred loading=lazy images to be fetched
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-relevant-mutations.html	OK	1/4	passes
+	PASS	Images are lazyloaded
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-srcset.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-to-eager.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-use-list-of-available-images.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-zero-intersection-area.html	OK	1/1
-/html/semantics/embedded-content/the-img-element/image-loading-lazy.html	TIMEOUT	0/4	passes
+/html/semantics/embedded-content/the-img-element/image-loading-lazy.html	TIMEOUT	2/4
+	NOTRUN	Below-viewport blob URL images only load when in the viewport and do not block the window load event
+	NOTRUN	Below-viewport data:url images only load when in the viewport and do not block the window load event
 /html/semantics/embedded-content/the-img-element/img-complete-after-error.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/img-complete-invalid-url.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/img-picture-ancestor.html	OK	0/4	passes
@@ -21154,7 +21004,7 @@
 /html/semantics/embedded-content/the-img-element/nonexistent-image.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/not-rendered-below-viewport-image-loading-lazy.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/not-rendered-dimension-getter.html	OK	0/1	passes
-/html/semantics/embedded-content/the-img-element/not-rendered-image-loading-lazy.html	OK	1/1
+/html/semantics/embedded-content/the-img-element/not-rendered-image-loading-lazy.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/null-image-source.html	TIMEOUT	2/3
 	TIMEOUT	img with empty src
 /html/semantics/embedded-content/the-img-element/relevant-mutations-lazy.html	TIMEOUT	0/1
@@ -21189,12 +21039,12 @@
 	PASS	sizes set
 	PASS	srcset removed
 /html/semantics/embedded-content/the-img-element/remove-attribute-src.html	OK	0/1	passes
-/html/semantics/embedded-content/the-img-element/remove-element-and-scroll.html	TIMEOUT	0/1	passes
+/html/semantics/embedded-content/the-img-element/remove-element-and-scroll.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/reuse-img.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/scrolling-below-viewport-image-lazy-loading-in-iframe.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-img-element/sizes/parse-a-sizes-attribute-display-none.html	ERROR	0/1
 /html/semantics/embedded-content/the-img-element/sizes/parse-a-sizes-attribute-quirks-mode.html	ERROR	0/1
-/html/semantics/embedded-content/the-img-element/sizes/parse-a-sizes-attribute-standards-mode.html	ERROR	0/1
+/html/semantics/embedded-content/the-img-element/sizes/parse-a-sizes-attribute-standards-mode.html	OK	0/179	passes
 /html/semantics/embedded-content/the-img-element/sizes/parse-a-sizes-attribute-width-1000px.html	OK	0/179	passes
 /html/semantics/embedded-content/the-img-element/sizes/sizes-2d.tentative.html	ERROR	0/108	passes
 /html/semantics/embedded-content/the-img-element/sizes/sizes-auto-2d.tentative.html	TIMEOUT	0/20	passes
@@ -21221,7 +21071,7 @@
 /html/semantics/embedded-content/the-img-element/svg-img-zero-height-with-viewbox.html	OK	1/2
 	FAIL	<svg width='20' height='0' viewBox='0 0 50 100'>
 /html/semantics/embedded-content/the-img-element/update-media.html	TIMEOUT	0/1	passes
-/html/semantics/embedded-content/the-img-element/update-src-complete.html	OK	1/1
+/html/semantics/embedded-content/the-img-element/update-src-complete.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-img-element/update-the-image-data/current-request-microtask-002.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/update-the-image-data/current-request-microtask.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/update-the-image-data/fail-to-resolve.html	OK	0/4	passes
@@ -21232,7 +21082,7 @@
 	FAIL	src = /images/green.png 2 time(s)
 	FAIL	src = /images/not-found 1 time(s)
 	FAIL	src = /images/not-found 2 time(s)
-/html/semantics/embedded-content/the-img-element/update-the-source-set.html	ERROR	0/89	passes
+/html/semantics/embedded-content/the-img-element/update-the-source-set.html	OK	0/89	passes
 /html/semantics/embedded-content/the-img-element/usemap-casing.html	ERROR	7/8
 	FAIL	Image with usemap of #sanityCheck should match the area with map named sanityCheck
 /html/semantics/embedded-content/the-img-element/width-height-attribute-parsing.html	TIMEOUT	0/17	passes
@@ -21240,7 +21090,9 @@
 /html/semantics/embedded-content/the-object-element/historical.html	TIMEOUT	2/4
 	TIMEOUT	object's codebase content attribute should not be supported
 	TIMEOUT	object's typemustmatch content attribute should not be supported
-/html/semantics/embedded-content/the-object-element/object-attributes.html	TIMEOUT	0/4	passes
+/html/semantics/embedded-content/the-object-element/object-attributes.html	OK	2/4
+	FAIL	object.contentWindow
+	FAIL	object.contentWindow.name
 /html/semantics/embedded-content/the-object-element/object-constraint-validation.html	OK	1/1
 /html/semantics/embedded-content/the-object-element/object-events.html	TIMEOUT	0/4	passes
 /html/semantics/embedded-content/the-object-element/object-handler.html	TIMEOUT	0/2	passes
@@ -21256,24 +21108,24 @@
 /html/semantics/embedded-content/the-persistentwidget-element/tentative/idlharness.window.html	OK	0/1	passes
 /html/semantics/embedded-content/the-video-element/intrinsic_sizes.htm	OK	0/5	passes
 /html/semantics/embedded-content/the-video-element/resize-during-playback.html	OK	0/2	passes
-/html/semantics/embedded-content/the-video-element/video-loading-autoplay-deferred.html	OK	1/1
-/html/semantics/embedded-content/the-video-element/video-loading-eager.html	OK	0/1	passes
-/html/semantics/embedded-content/the-video-element/video-loading-lazy-autoplay-when-visible.html	TIMEOUT	0/1	passes
+/html/semantics/embedded-content/the-video-element/video-loading-autoplay-deferred.html	OK	0/1	passes
+/html/semantics/embedded-content/the-video-element/video-loading-eager.html	OK	1/1
+/html/semantics/embedded-content/the-video-element/video-loading-lazy-autoplay-when-visible.html	OK	0/1	passes
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-below-viewport-load-event.html	OK	3/3
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-disconnected.html	OK	1/1
-/html/semantics/embedded-content/the-video-element/video-loading-lazy-in-scroller.html	OK	0/1	passes
-/html/semantics/embedded-content/the-video-element/video-loading-lazy-in-viewport.html	TIMEOUT	0/1	passes
+/html/semantics/embedded-content/the-video-element/video-loading-lazy-in-scroller.html	OK	1/1
+/html/semantics/embedded-content/the-video-element/video-loading-lazy-in-viewport.html	OK	1/1
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-load-when-visible.html	OK	0/1	passes
-/html/semantics/embedded-content/the-video-element/video-loading-lazy-not-rendered.html	OK	0/1	passes
-/html/semantics/embedded-content/the-video-element/video-loading-lazy-poster-when-visible.html	TIMEOUT	0/1	passes
-/html/semantics/embedded-content/the-video-element/video-loading-lazy-resume-on-loading-attribute-change.html	TIMEOUT	0/3	passes
+/html/semantics/embedded-content/the-video-element/video-loading-lazy-not-rendered.html	OK	1/1
+/html/semantics/embedded-content/the-video-element/video-loading-lazy-poster-when-visible.html	OK	0/1	passes
+/html/semantics/embedded-content/the-video-element/video-loading-lazy-resume-on-loading-attribute-change.html	OK	3/3
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-source-inserted-load-event.html	OK	1/1
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-source-poster-deferred.html	OK	0/1	passes
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-to-eager.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-window-onload.html	OK	1/1
-/html/semantics/embedded-content/the-video-element/video-loading-load-deferred.html	OK	1/1
-/html/semantics/embedded-content/the-video-element/video-loading-load-preload-auto-deferred.html	OK	1/1
-/html/semantics/embedded-content/the-video-element/video-loading-load-preload-metadata-deferred.html	OK	1/1
+/html/semantics/embedded-content/the-video-element/video-loading-load-deferred.html	OK	0/1	passes
+/html/semantics/embedded-content/the-video-element/video-loading-load-preload-auto-deferred.html	OK	0/1	passes
+/html/semantics/embedded-content/the-video-element/video-loading-load-preload-metadata-deferred.html	OK	0/1	passes
 /html/semantics/embedded-content/the-video-element/video-loading-poster-deferred.html	OK	1/1
 /html/semantics/embedded-content/the-video-element/video-tabindex.html	OK	1/1
 /html/semantics/embedded-content/the-video-element/video_crash_empty_src.html	TIMEOUT	0/2	passes
@@ -21292,7 +21144,7 @@
 	FAIL	On getting, when formaction is missing, the document's address must be returned
 	FAIL	On getting, when formaction value is the empty string, the document's address must be returned
 	FAIL	formAction relative URL value on input reflects correct value after being updated by the DOM
-/html/semantics/forms/constraints/form-validation-checkValidity.html	OK	86/130
+/html/semantics/forms/constraints/form-validation-checkValidity.html	OK	88/130
 	FAIL	[INPUT in DATE status] suffering from a step mismatch
 	FAIL	[INPUT in DATE status] suffering from a step mismatch (in a form)
 	FAIL	[INPUT in DATE status] suffering from an overflow
@@ -21307,8 +21159,6 @@
 	FAIL	[INPUT in DATETIME-LOCAL status] suffering from an underflow (in a form)
 	FAIL	[INPUT in EMAIL status] not suffering from being too long
 	FAIL	[INPUT in EMAIL status] not suffering from being too long (in a form)
-	FAIL	[INPUT in FILE status] suffering from being missing
-	FAIL	[INPUT in FILE status] suffering from being missing (in a form)
 	FAIL	[INPUT in MONTH status] suffering from a step mismatch
 	FAIL	[INPUT in MONTH status] suffering from a step mismatch (in a form)
 	FAIL	[INPUT in MONTH status] suffering from an overflow
@@ -21337,7 +21187,7 @@
 	FAIL	[INPUT in WEEK status] suffering from an overflow (in a form)
 	FAIL	[INPUT in WEEK status] suffering from an underflow
 	FAIL	[INPUT in WEEK status] suffering from an underflow (in a form)
-/html/semantics/forms/constraints/form-validation-reportValidity.html	OK	86/130
+/html/semantics/forms/constraints/form-validation-reportValidity.html	OK	88/130
 	FAIL	[INPUT in DATE status] suffering from a step mismatch
 	FAIL	[INPUT in DATE status] suffering from a step mismatch (in a form)
 	FAIL	[INPUT in DATE status] suffering from an overflow
@@ -21352,8 +21202,6 @@
 	FAIL	[INPUT in DATETIME-LOCAL status] suffering from an underflow (in a form)
 	FAIL	[INPUT in EMAIL status] not suffering from being too long
 	FAIL	[INPUT in EMAIL status] not suffering from being too long (in a form)
-	FAIL	[INPUT in FILE status] suffering from being missing
-	FAIL	[INPUT in FILE status] suffering from being missing (in a form)
 	FAIL	[INPUT in MONTH status] suffering from a step mismatch
 	FAIL	[INPUT in MONTH status] suffering from a step mismatch (in a form)
 	FAIL	[INPUT in MONTH status] suffering from an overflow
@@ -21541,7 +21389,7 @@
 	PASS	[INPUT in WEEK status] Valid week string(2000-W12)
 	PASS	[INPUT in WEEK status] Valid week string(9999-W01)
 	PASS	validationMessage should return empty string when willValidate is false and valueMissing is true
-/html/semantics/forms/constraints/form-validation-validity-valueMissing.html	OK	50/80
+/html/semantics/forms/constraints/form-validation-validity-valueMissing.html	OK	51/80
 	FAIL	[INPUT in CHECKBOX status] The checked attribute is false
 	FAIL	[INPUT in DATE status] Invalid date string(2000/01/01)
 	FAIL	[INPUT in DATE status] Invalid date string(37-01-01)
@@ -21556,7 +21404,6 @@
 	FAIL	[INPUT in FILE status] No files selected
 	FAIL	[INPUT in FILE status] Selected one file
 	FAIL	[INPUT in FILE status] Selected two files
-	FAIL	[INPUT in FILE status] The required attribute is not set
 	FAIL	[INPUT in NUMBER status] Value is Math.pow(-2, 1024)
 	FAIL	[INPUT in NUMBER status] Value is Math.pow(2, 1024)
 	FAIL	[INPUT in NUMBER status] Value is a number with some white spaces
@@ -21634,7 +21481,10 @@
 	FAIL	Failing SubmitEvent constructor
 	FAIL	SubmitEvent.submitter remains set after dispatch in a shadow tree
 /html/semantics/forms/form-submission-0/action-encoding.html	TIMEOUT	0/1	passes
-/html/semantics/forms/form-submission-0/constructing-form-data-set.html	TIMEOUT	3/13	passes
+/html/semantics/forms/form-submission-0/constructing-form-data-set.html	TIMEOUT	6/13	passes
+	PASS	Files in a application/x-www-form-urlencoded form show up as File objects in the "formData" IDL attribute
+	PASS	Files in a multipart/form-data form show up as File objects in the "formData" IDL attribute
+	PASS	Files in a text/plain form show up as File objects in the "formData" IDL attribute
 	PASS	FormData constructor always produces UTF-8 _charset_ value.
 	PASS	The constructed FormData object should not contain an entry for the image submit button that was used to submit the form.
 	PASS	The constructed FormData object should not contain an entry for the submit button that was used to submit the form.
@@ -21672,7 +21522,7 @@
 /html/semantics/forms/form-submission-0/submit-event-shadow-host.html	OK	1/1
 /html/semantics/forms/form-submission-0/submit-event.html	OK	3/3
 /html/semantics/forms/form-submission-0/text-plain.window.html	TIMEOUT	0/62	passes
-/html/semantics/forms/form-submission-0/url-encoded.html	TIMEOUT	0/3	passes
+/html/semantics/forms/form-submission-0/url-encoded.html	OK	3/3
 /html/semantics/forms/form-submission-0/urlencoded2.window.html	TIMEOUT	0/62	passes
 /html/semantics/forms/form-submission-target/rel-base-target.html	TIMEOUT	0/7	passes
 /html/semantics/forms/form-submission-target/rel-button-target.html	TIMEOUT	0/7	passes
@@ -22232,10 +22082,10 @@
 	FAIL	noninteractive unlabelable content <details></details> as second child under <label>
 	FAIL	noninteractive unlabelable content <div tabindex=""></div> as second child under <label>
 	FAIL	noninteractive unlabelable content <div></div> as second child under <label>
-	FAIL	noninteractive unlabelable content <img tabindex=""></img> as second child under <label>
-	FAIL	noninteractive unlabelable content <img></img> as second child under <label>
-	FAIL	noninteractive unlabelable content <input type="hidden" tabindex=""></input> as second child under <label>
-	FAIL	noninteractive unlabelable content <input type="hidden"></input> as second child under <label>
+	FAIL	noninteractive unlabelable content <img tabindex=""> as second child under <label>
+	FAIL	noninteractive unlabelable content <img> as second child under <label>
+	FAIL	noninteractive unlabelable content <input type="hidden" tabindex=""> as second child under <label>
+	FAIL	noninteractive unlabelable content <input type="hidden"> as second child under <label>
 	FAIL	noninteractive unlabelable content <object tabindex=""></object> as second child under <label>
 	FAIL	noninteractive unlabelable content <object usemap=""></object> as second child under <label>
 	FAIL	noninteractive unlabelable content <object></object> as second child under <label>
@@ -22289,8 +22139,7 @@
 	PASS	option.value collapses whitespace around an image
 	PASS	option.value recurses into non-HTML img elements
 /html/semantics/forms/the-option-element/option-text-label.html	OK	2/2
-/html/semantics/forms/the-option-element/option-text-recurse.html	OK	7/11
-	FAIL	option.text should ignore PI children
+/html/semantics/forms/the-option-element/option-text-recurse.html	OK	8/11
 	FAIL	option.text should not recurse into HTML script elements
 	FAIL	option.text should not recurse into SVG script elements
 	FAIL	option.text should work if a child of the option ends with a script
@@ -22312,7 +22161,7 @@
 /html/semantics/forms/the-progress-element/progress-max-setting.html	OK	0/1	passes
 /html/semantics/forms/the-progress-element/progress.html	OK	0/11	passes
 /html/semantics/forms/the-progress-element/progress.window.html	OK	0/2	passes
-/html/semantics/forms/the-progress-element/serialization-regression-test.html	OK	0/1	passes
+/html/semantics/forms/the-progress-element/serialization-regression-test.html	OK	1/1
 /html/semantics/forms/the-rangegroup-element/rangegroup-element.tentative.html	OK	0/5	passes
 /html/semantics/forms/the-rangegroup-element/rangegroup-form-controls-disabled.tentative.html	OK	0/22	passes
 /html/semantics/forms/the-rangegroup-element/rangegroup-form-semantics.tentative.html	OK	0/3	passes
@@ -22361,10 +22210,7 @@
 	PASS	Setup
 /html/semantics/forms/the-select-element/customizable-select/select-input-parsing.tentative.html	OK	0/4	passes
 /html/semantics/forms/the-select-element/customizable-select/select-options-id.html	OK	3/3
-/html/semantics/forms/the-select-element/customizable-select/select-parsing.html	OK	14/17
-	FAIL	Divs and imgs should be allowed as direct children of select and within options without a datalist
-	FAIL	hr should generate implied end tags inside select
-	FAIL	textarea tags should parse inside select instead of closing the select
+/html/semantics/forms/the-select-element/customizable-select/select-parsing.html	OK	17/17
 /html/semantics/forms/the-select-element/customizable-select/select-picker-popover-open-invalid.tentative.html	OK	0/2	passes
 /html/semantics/forms/the-select-element/customizable-select/select-picker-pseudo-box-type.html	OK	2/3
 	FAIL	A select rendering as a dropdown box has a ::picker(select).
@@ -22450,6 +22296,7 @@
 /html/semantics/forms/the-select-element/select-value-option.tentative.html	OK	1/1
 /html/semantics/forms/the-select-element/select-value.html	OK	4/4
 /html/semantics/forms/the-select-element/select-willvalidate-readonly-attribute.html	OK	1/1
+/html/semantics/forms/the-select-element/selected-index.html	OK	0/14	passes
 /html/semantics/forms/the-select-element/show-picker-cross-origin-iframe.html	TIMEOUT	0/4	passes
 /html/semantics/forms/the-textarea-element/cloning-steps.html	OK	0/2	passes
 /html/semantics/forms/the-textarea-element/textarea-maxlength.html	OK	2/5	passes
@@ -22753,7 +22600,7 @@
 /html/semantics/links/downloading-resources/header-referrer.html	TIMEOUT	0/1	passes
 /html/semantics/links/following-hyperlinks/activation-behavior.window.html	OK	3/4
 	FAIL	<a> that is not connected should be followed
-/html/semantics/links/following-hyperlinks/active-document.window.html	OK	3/3
+/html/semantics/links/following-hyperlinks/active-document.window.html	OK	0/3	passes
 /html/semantics/links/links-created-by-a-and-area-elements/a-href-javascript-url-carriage-return.html	OK	4/4
 /html/semantics/links/links-created-by-a-and-area-elements/anchor-src-encoding.html	TIMEOUT	0/1	passes
 /html/semantics/links/links-created-by-a-and-area-elements/html-hyperlink-element-utils-href.html	OK	2/2
@@ -22886,7 +22733,7 @@
 	PASS	input type=reset in form should trigger form reset and not toggle popover
 /html/semantics/popovers/popover-active-document.html	OK	0/1	passes
 /html/semantics/popovers/popover-anchor-display-none.tentative.html	OK	0/1	passes
-/html/semantics/popovers/popover-anchor-multicol-display.html	TIMEOUT	0/1
+/html/semantics/popovers/popover-anchor-multicol-display.html	OK	0/2	passes
 /html/semantics/popovers/popover-anchor-transition.tentative.tentative.html	OK	0/1	passes
 /html/semantics/popovers/popover-beforetoggle-opening-event.html	OK	0/1	passes
 /html/semantics/popovers/popover-document-open.html	OK	0/1	passes
@@ -23039,7 +22886,7 @@
 /html/semantics/scripting-1/the-script-element/execution-timing/106-external-noimport.html	OK	1/1
 /html/semantics/scripting-1/the-script-element/execution-timing/106-import.html	OK	0/1	passes
 /html/semantics/scripting-1/the-script-element/execution-timing/106-module-import.html	OK	0/1	passes
-/html/semantics/scripting-1/the-script-element/execution-timing/106-module-noimport.html	OK	1/1
+/html/semantics/scripting-1/the-script-element/execution-timing/106-module-noimport.html	OK	0/1	passes
 /html/semantics/scripting-1/the-script-element/execution-timing/106-noimport.html	OK	1/1
 /html/semantics/scripting-1/the-script-element/execution-timing/107-import.html	OK	1/1
 /html/semantics/scripting-1/the-script-element/execution-timing/107-noimport.html	OK	1/1
@@ -23180,7 +23027,7 @@
 /html/semantics/scripting-1/the-script-element/module/dynamic-import/string-compilation-of-promise-result.html	OK	2/4
 	FAIL	Evaled the script via Function, successful import
 	FAIL	Evaled the script via eval, successful import
-/html/semantics/scripting-1/the-script-element/module/dynamic-import/string-compilation-other-document.html	TIMEOUT	0/1
+/html/semantics/scripting-1/the-script-element/module/dynamic-import/string-compilation-other-document.html	ERROR	0/5	passes
 /html/semantics/scripting-1/the-script-element/module/dynamic-import/tla-deferred-evaluation.tentative.html	TIMEOUT	0/1
 /html/semantics/scripting-1/the-script-element/module/dynamic-import/v8-code-cache.html	TIMEOUT	0/10	passes
 /html/semantics/scripting-1/the-script-element/module/error-type-1.html	OK	0/1	passes
@@ -23252,8 +23099,10 @@
 	FAIL	type=" module"
 	FAIL	type="module "
 /html/semantics/scripting-1/the-script-element/moving-between-documents-during-evaluation.html	OK	0/1	passes
-/html/semantics/scripting-1/the-script-element/moving-between-documents/ordering/delay-load-event-1.html	TIMEOUT	0/2	passes
-/html/semantics/scripting-1/the-script-element/moving-between-documents/ordering/delay-load-event-2.html	TIMEOUT	0/2	passes
+/html/semantics/scripting-1/the-script-element/moving-between-documents/ordering/delay-load-event-1.html	OK	1/2
+	FAIL	Script elements (parser-blocking) still delay the load event in the original Document after move
+/html/semantics/scripting-1/the-script-element/moving-between-documents/ordering/delay-load-event-2.html	OK	1/2
+	FAIL	Script elements (async) still delay the load event in the original Document after move
 /html/semantics/scripting-1/the-script-element/moving-between-documents/ordering/in-order.html	OK	0/1	passes
 /html/semantics/scripting-1/the-script-element/moving-between-documents/ordering/parser-blocking.html	OK	0/1	passes
 /html/semantics/scripting-1/the-script-element/nomodule-reflect.html	OK	10/10
@@ -23282,7 +23131,9 @@
 /html/semantics/scripting-1/the-script-element/script-onload-string.html	OK	0/1	passes
 /html/semantics/scripting-1/the-script-element/script-referrerpolicy-idl.html	OK	0/1	passes
 /html/semantics/scripting-1/the-script-element/script-supports.html	OK	0/5	passes
-/html/semantics/scripting-1/the-script-element/script-text.html	ERROR	0/1
+/html/semantics/scripting-1/the-script-element/script-text.html	OK	2/6	passes
+	PASS	Setter (empty string)
+	PASS	Setter (non-empty string)
 /html/semantics/scripting-1/the-script-element/script-type-and-language-empty.html	OK	4/4
 /html/semantics/scripting-1/the-script-element/script-type-and-language-js.html	OK	228/456
 	FAIL	Script should run with language=""
@@ -23646,8 +23497,8 @@
 	FAIL	template.htmlFor (<template for>): setAttribute() to undefined
 	FAIL	template.htmlFor (<template for>): typeof IDL attribute
 	FAIL	template.tabIndex: setAttribute() to "-0"
-/html/semantics/scripting-1/the-template-element/serializing-html-templates/outerhtml.html	OK	1/3	passes
-	PASS	Template contents should be serialized instead of template element if serializing template element
+/html/semantics/scripting-1/the-template-element/serializing-html-templates/outerhtml.html	OK	2/3
+	FAIL	Template contents should be serialized instead of template element if serializing template element. Test serializing whole document
 /html/semantics/scripting-1/the-template-element/template-element/content-attribute.html	OK	5/7
 	FAIL	Content attribute of template element is read-only. Test content attribute of a document loaded from a file
 	FAIL	Content attribute of template element is read-only. Text value of content attribute of template tag should be ignored, when loading document from a file
@@ -23673,24 +23524,25 @@
 /html/semantics/scripting-1/the-template-element/template-for/template-for-body-scope.html	TIMEOUT	0/8	passes
 /html/semantics/scripting-1/the-template-element/template-for/template-for-case-sensitive-dom-inserted.html	OK	0/1	passes
 /html/semantics/scripting-1/the-template-element/template-for/template-for-case-sensitive.html	OK	0/1	passes
-/html/semantics/scripting-1/the-template-element/template-for/template-for-complexity.html	OK	0/3	passes
+/html/semantics/scripting-1/the-template-element/template-for/template-for-complexity.html	OK	1/3	passes
+	PASS	Unmatched fragment <template for> lookup with no markers across a large DOM should not be O(n^2)
 /html/semantics/scripting-1/the-template-element/template-for/template-for-cross-document-dynamic-markup-insertion.html	OK	0/17	passes
 /html/semantics/scripting-1/the-template-element/template-for/template-for-cross-document-pagehide-parser-document.html	OK	0/5	passes
 /html/semantics/scripting-1/the-template-element/template-for/template-for-customized-builtin-innerhtml.html	OK	0/1	passes
 /html/semantics/scripting-1/the-template-element/template-for/template-for-duplicate-scope-and-mutations.html	OK	0/6	passes
 /html/semantics/scripting-1/the-template-element/template-for/template-for-empty-hash.html	OK	0/1	passes
 /html/semantics/scripting-1/the-template-element/template-for/template-for-empty.html	OK	0/1	passes
-/html/semantics/scripting-1/the-template-element/template-for/template-for-eof.html	CRASH	0/1
+/html/semantics/scripting-1/the-template-element/template-for/template-for-eof.html	OK	0/1	passes
 /html/semantics/scripting-1/the-template-element/template-for/template-for-foster-parenting.html	OK	0/6	passes
 /html/semantics/scripting-1/the-template-element/template-for/template-for-gradual-append.html	OK	0/1	passes
 /html/semantics/scripting-1/the-template-element/template-for/template-for-html-setters.html	OK	7/28	passes
 	PASS	Setter createContextualFragment should not patch existing target in body
-	PASS	Setter createContextualFragment should not patch existing target in head
 	PASS	Setter innerHTML should not patch existing target in head
 	PASS	Setter insertAdjacentHTML should not patch existing target in body
 	PASS	Setter insertAdjacentHTML should not patch existing target in head
 	PASS	Setter outerHTML should not patch existing target in body
 	PASS	Setter outerHTML should not patch existing target in head
+	PASS	Setter setHTMLUnsafe should not patch existing target in head
 /html/semantics/scripting-1/the-template-element/template-for/template-for-innerHTML-ambiguous.html	OK	0/1	passes
 /html/semantics/scripting-1/the-template-element/template-for/template-for-innerHTML-outside.html	OK	1/1
 /html/semantics/scripting-1/the-template-element/template-for/template-for-innerHTML-within.html	OK	0/1	passes
@@ -23711,7 +23563,7 @@
 /html/semantics/scripting-1/the-template-element/template-for/template-for-mutation-records.html	OK	0/1	passes
 /html/semantics/scripting-1/the-template-element/template-for/template-for-namespace-customized-builtin.html	OK	0/2	passes
 /html/semantics/scripting-1/the-template-element/template-for/template-for-namespace.html	OK	0/17	passes
-/html/semantics/scripting-1/the-template-element/template-for/template-for-navigateerror-dynamic-markup-insertion.html	CRASH	0/1
+/html/semantics/scripting-1/the-template-element/template-for/template-for-navigateerror-dynamic-markup-insertion.html	OK	0/9	passes
 /html/semantics/scripting-1/the-template-element/template-for/template-for-nested-patch.html	OK	0/3	passes
 /html/semantics/scripting-1/the-template-element/template-for/template-for-only-html-001.html	TIMEOUT	0/1	passes
 /html/semantics/scripting-1/the-template-element/template-for/template-for-pagehide-dynamic-markup-insertion.html	OK	0/8	passes
@@ -23791,9 +23643,8 @@
 	FAIL	clientHeight
 /html/semantics/tabular-data/processing-model-1/rowspan-0.html	OK	1/2
 	FAIL	clientHeight
-/html/semantics/tabular-data/processing-model-1/span-limits.html	TIMEOUT	2/4
-	FAIL	colspan of 1001 must be treated as 1000
-	NOTRUN	rowspan of 65535 must be treated as 65534
+/html/semantics/tabular-data/processing-model-1/span-limits.html	TIMEOUT	1/3	passes
+	PASS	colspan of 1000 must work
 /html/semantics/tabular-data/the-caption-element/caption_001.html	OK	0/5	passes
 /html/semantics/tabular-data/the-table-element/caption-methods.html	TIMEOUT	0/18	passes
 /html/semantics/tabular-data/the-table-element/createTBody.html	OK	0/15	passes
@@ -23996,17 +23847,10 @@
 /html/syntax/parsing/adoption-agency-reparenting-shadow-cycle.html	TIMEOUT	0/1	passes
 /html/syntax/parsing/adoption-agency-reparenting-template-cycle.html	TIMEOUT	0/1	passes
 /html/syntax/parsing/adoption-agency-reparenting.html	TIMEOUT	0/5	passes
-/html/syntax/parsing/adoption_agency_check_the_end_tag_name.html	OK	0/1	passes
+/html/syntax/parsing/adoption_agency_check_the_end_tag_name.html	OK	1/1
 /html/syntax/parsing/ambiguous-ampersand.html	OK	1/3	passes
 	PASS	Check div structure: network
-/html/syntax/parsing/cdata-in-integration-point-fragment.html	OK	8/15
-	FAIL	CDATA allowed at the start of a fragment with <annotation-xml> context (non-integration-point MathML element)
-	FAIL	CDATA allowed at the start of a fragment with <ms> context (MathML text integration point)
-	FAIL	CDATA allowed when fragment-parsing with <mi> context (MathML text integration point)
-	FAIL	CDATA allowed when fragment-parsing with <mn> context (MathML text integration point)
-	FAIL	CDATA allowed when fragment-parsing with <mo> context (MathML text integration point)
-	FAIL	CDATA allowed when fragment-parsing with <ms> context (MathML text integration point)
-	FAIL	CDATA allowed when fragment-parsing with <mtext> context (MathML text integration point)
+/html/syntax/parsing/cdata-in-integration-point-fragment.html	OK	15/15
 /html/syntax/parsing/custom-element-reparenting-shadow-cycle.html	TIMEOUT	0/1	passes
 /html/syntax/parsing/custom-element-reparenting-template-cycle.html	TIMEOUT	0/1	passes
 /html/syntax/parsing/custom-element-reparenting.html	TIMEOUT	0/4	passes
@@ -24203,7 +24047,7 @@
 	FAIL	p in annotation-xml encoding=application/xhtml+xml stays as child of annotation-xml
 	FAIL	p in annotation-xml encoding=text/html stays as child of annotation-xml
 /html/syntax/parsing/meta-inhead-insertion-mode.html	OK	0/1	passes
-/html/syntax/parsing/misnested-form-in-template.html	OK	0/1	passes
+/html/syntax/parsing/misnested-form-in-template.html	OK	1/1
 /html/syntax/parsing/named-character-references.html	OK	2231/2231
 /html/syntax/parsing/newline-normalization-cr-then-lf.html	OK	6/6
 /html/syntax/parsing/no-doctype-name.html	OK	0/1	passes
@@ -24240,7 +24084,10 @@
 /html/syntax/parsing/template/clearing-the-stack-back-to-a-given-context/clearing-stack-back-to-a-table-body-context.html	OK	0/33	passes
 /html/syntax/parsing/template/clearing-the-stack-back-to-a-given-context/clearing-stack-back-to-a-table-context.html	OK	0/6	passes
 /html/syntax/parsing/template/clearing-the-stack-back-to-a-given-context/clearing-stack-back-to-a-table-row-context.html	OK	0/3	passes
-/html/syntax/parsing/template/creating-an-element-for-the-token/template-owner-document.html	CRASH	0/1
+/html/syntax/parsing/template/creating-an-element-for-the-token/template-owner-document.html	OK	220/223
+	FAIL	Test ownerDocument property of the element in a nested template. Load HTML document from a file, current DOCUMENT has browsing context
+	FAIL	Test ownerDocument property of the element in a template. Load HTML document from a file, current DOCUMENT has browsing context
+	FAIL	Test ownerDocument property of two elements in a template. Load HTML document from a file, current DOCUMENT has browsing context
 /html/syntax/parsing/the-end.html	OK	3/4
 	FAIL	pageshow
 /html/syntax/parsing/truncated-markup-declaration-at-eof.html	TIMEOUT	1/3	passes
@@ -24249,82 +24096,44 @@
 	PASS	SVG scripts with bogus end tag inside should run
 	PASS	SVG scripts with end tag should run
 /html/syntax/parsing/zero.html	OK	14/14
-/html/syntax/serializing-html-fragments/escaping.html	OK	0/9	passes
+/html/syntax/serializing-html-fragments/escaping.html	OK	3/9	passes
+	PASS	div.innerHTML
+	PASS	div.insertAdjacentHTML
+	PASS	document.write on main document
 /html/syntax/serializing-html-fragments/initial-linefeed-pre.html	OK	8/8
-/html/syntax/serializing-html-fragments/outerHTML.html	OK	98/112
-	FAIL	Node for area
-	FAIL	Node for base
-	FAIL	Node for br
-	FAIL	Node for col
-	FAIL	Node for embed
-	FAIL	Node for hr
-	FAIL	Node for img
-	FAIL	Node for input
-	FAIL	Node for link
-	FAIL	Node for meta
-	FAIL	Node for param
-	FAIL	Node for source
-	FAIL	Node for track
-	FAIL	Node for wbr
+/html/syntax/serializing-html-fragments/outerHTML.html	OK	112/112
 /html/syntax/serializing-html-fragments/processing-instructions.html	OK	0/3	passes
 /html/syntax/serializing-html-fragments/serializing-cdata-in-html-document.html	OK	0/1	passes
-/html/syntax/serializing-html-fragments/serializing-lt-gt.html	OK	0/2	passes
-/html/syntax/serializing-html-fragments/serializing.html	OK	54/238	passes
-	PASS	innerHTML 0 
-	PASS	innerHTML 12 a
-	PASS	innerHTML 13 &amp;
-	PASS	innerHTML 15 &lt;
-	PASS	innerHTML 16 &gt;
-	PASS	innerHTML 17 "
-	PASS	innerHTML 18 <style><&></style>
-	PASS	innerHTML 19 <script type="test"><&></script>
-	PASS	innerHTML 20 <&>
-	PASS	innerHTML 21 <xmp><&></xmp>
-	PASS	innerHTML 22 <iframe><&></iframe>
-	PASS	innerHTML 23 <noembed><&></noembed>
-	PASS	innerHTML 24 <noframes><&></noframes>
-	PASS	innerHTML 28 
-	PASS	innerHTML <listing> context not starting with U+000A
-	PASS	innerHTML <listing> context starting with U+000A
-	PASS	innerHTML <listing> non-context not starting with U+000A
-	PASS	innerHTML <listing> non-context starting with U+000A
-	PASS	innerHTML <pre> context not starting with U+000A
-	PASS	innerHTML <pre> context starting with U+000A
-	PASS	innerHTML <pre> non-context not starting with U+000A
-	PASS	innerHTML <pre> non-context starting with U+000A
-	PASS	innerHTML <span> starting with U+000A
-	PASS	innerHTML <textarea> context not starting with U+000A
-	PASS	innerHTML <textarea> context starting with U+000A
-	PASS	innerHTML <textarea> non-context not starting with U+000A
-	PASS	innerHTML <textarea> non-context starting with U+000A
-	PASS	outerHTML 0 <span></span>
-	PASS	outerHTML 12 <span>a</span>
-	PASS	outerHTML 13 <span>&amp;</span>
-	PASS	outerHTML 15 <span>&lt;</span>
-	PASS	outerHTML 16 <span>&gt;</span>
-	PASS	outerHTML 17 <span>"</span>
-	PASS	outerHTML 18 <span><style><&></style></span>
-	PASS	outerHTML 19 <span><script type="test"><&></script></span>
-	PASS	outerHTML 20 <script type="test"><&></script>
-	PASS	outerHTML 21 <span><xmp><&></xmp></span>
-	PASS	outerHTML 22 <span><iframe><&></iframe></span>
-	PASS	outerHTML 23 <span><noembed><&></noembed></span>
-	PASS	outerHTML 24 <span><noframes><&></noframes></span>
-	PASS	outerHTML 28 <span b="c"></span>
-	PASS	outerHTML <listing> context not starting with U+000A
-	PASS	outerHTML <listing> context starting with U+000A
-	PASS	outerHTML <listing> non-context not starting with U+000A
-	PASS	outerHTML <listing> non-context starting with U+000A
-	PASS	outerHTML <pre> context not starting with U+000A
-	PASS	outerHTML <pre> context starting with U+000A
-	PASS	outerHTML <pre> non-context not starting with U+000A
-	PASS	outerHTML <pre> non-context starting with U+000A
-	PASS	outerHTML <span> starting with U+000A
-	PASS	outerHTML <textarea> context not starting with U+000A
-	PASS	outerHTML <textarea> context starting with U+000A
-	PASS	outerHTML <textarea> non-context not starting with U+000A
-	PASS	outerHTML <textarea> non-context starting with U+000A
-/html/syntax/serializing-html-fragments/template.html	OK	0/2	passes
+/html/syntax/serializing-html-fragments/serializing-lt-gt.html	OK	2/2
+/html/syntax/serializing-html-fragments/serializing.html	OK	212/238
+	FAIL	innerHTML Attribute in non-standard namespace
+	FAIL	innerHTML Attribute in the XML namespace
+	FAIL	innerHTML Attribute in the XML namespace with the prefix not set to xml:
+	FAIL	innerHTML Non-'xmlns' attribute in the xmlns namespace
+	FAIL	innerHTML Void context node area
+	FAIL	innerHTML Void context node base
+	FAIL	innerHTML Void context node basefont
+	FAIL	innerHTML Void context node bgsound
+	FAIL	innerHTML Void context node br
+	FAIL	innerHTML Void context node col
+	FAIL	innerHTML Void context node embed
+	FAIL	innerHTML Void context node frame
+	FAIL	innerHTML Void context node hr
+	FAIL	innerHTML Void context node img
+	FAIL	innerHTML Void context node input
+	FAIL	innerHTML Void context node keygen
+	FAIL	innerHTML Void context node link
+	FAIL	innerHTML Void context node meta
+	FAIL	innerHTML Void context node param
+	FAIL	innerHTML Void context node source
+	FAIL	innerHTML Void context node track
+	FAIL	innerHTML Void context node wbr
+	FAIL	outerHTML Attribute in non-standard namespace
+	FAIL	outerHTML Attribute in the XML namespace
+	FAIL	outerHTML Attribute in the XML namespace with the prefix not set to xml:
+	FAIL	outerHTML Non-'xmlns' attribute in the xmlns namespace
+/html/syntax/serializing-html-fragments/template.html	OK	1/2
+	FAIL	HTML fragment serialization algorithm should be applied to the template content
 /html/syntax/serializing-xml-fragments/outerHTML.html	OK	0/1	passes
 /html/syntax/xmldecl/xmldecl-1.html	OK	0/40	passes
 /html/user-activation/message-event-init.tentative.html	OK	1/2
@@ -24506,19 +24315,33 @@
 /html/webappapis/dynamic-markup-insertion/document-writeln/document.writeln-03.html	OK	0/1	passes
 /html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe-encoding.html	ERROR	0/1
 /html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe-quirks.window.html	OK	0/7	passes
-/html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe-style-attribute.html	ERROR	0/1
+/html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe-style-attribute.html	OK	3/4
+	FAIL	Parsing of invalid style attribute
 /html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe-url-base-pushstate.html	OK	0/6	passes
 /html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe-url-base.html	OK	0/6	passes
 /html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe-url-moretests.html	OK	1/5	passes
 	PASS	Document.parseHTMLUnsafe: Document's url
 /html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe-url-pushstate.html	OK	0/6	passes
 /html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe-url.html	OK	0/6	passes
-/html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe.html	ERROR	0/1
+/html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe.html	OK	3/9	passes
+	PASS	Document.parseHTMLUnsafe parses HTML tag soup with no problems
+	PASS	Document.parseHTMLUnsafe should handle the content of <noembed> as raw text
+	PASS	script is found synchronously even when there is a css import
 /html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Element-setHTMLUnsafe-04.html	OK	0/1	passes
 /html/webappapis/dynamic-markup-insertion/html-unsafe-methods/setHTMLUnsafe-CEReactions.html	OK	0/2	passes
-/html/webappapis/dynamic-markup-insertion/html-unsafe-methods/setHTMLUnsafe-runScripts.html	OK	0/28	passes
+/html/webappapis/dynamic-markup-insertion/html-unsafe-methods/setHTMLUnsafe-runScripts.html	OK	18/28
+	FAIL	Element: runScripts is ignored when not "Unsafe" (setHTML).
+	FAIL	Element: runScripts order of operations with custom element callbacks
+	FAIL	Element: setHTMLUnsafe script can remove subsequent scripts and prevent them from running.
+	FAIL	Element: setHTMLUnsafe with runScripts & no shadowdom.
+	FAIL	Element: setHTMLUnsafe with script inside declarative shadow DOM.
+	FAIL	ShadowRoot: runScripts is ignored when not "Unsafe" (setHTML).
+	FAIL	ShadowRoot: runScripts order of operations with custom element callbacks
+	FAIL	ShadowRoot: setHTMLUnsafe script can remove subsequent scripts and prevent them from running.
+	FAIL	ShadowRoot: setHTMLUnsafe with runScripts & no shadowdom.
+	FAIL	ShadowRoot: setHTMLUnsafe with script inside declarative shadow DOM.
 /html/webappapis/dynamic-markup-insertion/html-unsafe-methods/setHTMLUnsafe-xml.html	OK	0/2	passes
-/html/webappapis/dynamic-markup-insertion/html-unsafe-methods/setHTMLUnsafe.html	OK	0/5	passes
+/html/webappapis/dynamic-markup-insertion/html-unsafe-methods/setHTMLUnsafe.html	OK	5/5
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/002.html	OK	0/1	passes
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/004.html	OK	0/1	passes
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/006.html	OK	0/1	passes
@@ -24557,7 +24380,7 @@
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/reload.window.html	OK	0/1	passes
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/remove-initial-about-blankness.window.html	OK	0/2	passes
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/tasks.window.html	OK	0/10	passes
-/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/type-argument-plaintext.window.html	CRASH	0/1
+/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/type-argument-plaintext.window.html	OK	0/8	passes
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/type-argument.window.html	OK	0/8	passes
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/unload.window.html	OK	0/1	passes
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/url-entry-document-sync-call.window.html	OK	0/3	passes
@@ -24566,7 +24389,7 @@
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/url.window.html	TIMEOUT	0/5	passes
 /html/webappapis/dynamic-markup-insertion/the-innerhtml-property/annotation-xml-fragment-parsing.html	OK	1/2
 	FAIL	HTML parsing does apply in <annotation-xml encoding="application/xhtml+xml">
-/html/webappapis/dynamic-markup-insertion/the-outerhtml-property/outerhtml-documentfragment.html	OK	0/1	passes
+/html/webappapis/dynamic-markup-insertion/the-outerhtml-property/outerhtml-documentfragment.html	OK	1/1
 /html/webappapis/dynamic-markup-insertion/the-outerhtml-property/outerhtml-no-parent.html	OK	1/1
 /html/webappapis/events/event-handler-object-environment-instantiation.html	OK	0/1	passes
 /html/webappapis/events/event-handler-processing-algorithm-non-booleans.html	OK	1/1
@@ -24574,9 +24397,10 @@
 /html/webappapis/microtask-queuing/queue-microtask-exceptions.any.html	OK	1/1
 /html/webappapis/microtask-queuing/queue-microtask.any.html	OK	5/5
 /html/webappapis/microtask-queuing/queue-microtask.window.html	OK	2/2
-/html/webappapis/scripting/event-loops/document-without-browsing-context-parsing.window.html	OK	7/8
-	FAIL	Document.parseHTMLUnsafe()
-/html/webappapis/scripting/event-loops/document-without-browsing-context.window.html	OK	0/7	passes
+/html/webappapis/scripting/event-loops/document-without-browsing-context-parsing.window.html	OK	8/8
+/html/webappapis/scripting/event-loops/document-without-browsing-context.window.html	OK	5/7
+	FAIL	Mutation observer watching a new Document()
+	FAIL	Mutation observer watching an XMLHttpRequest response document
 /html/webappapis/scripting/event-loops/microtask_after_raf.html	OK	1/1
 /html/webappapis/scripting/event-loops/microtask_after_script.html	OK	1/1
 /html/webappapis/scripting/event-loops/microtask_before_prepare_the_script_element-01.html	OK	0/1	passes
@@ -24586,7 +24410,7 @@
 /html/webappapis/scripting/event-loops/task_microtask_ordering.html	OK	2/2
 /html/webappapis/scripting/event-loops/update-the-rendering-resize-autofocus.html	TIMEOUT	0/1	passes
 /html/webappapis/scripting/event-loops/worker_microtask_after_raf.html	OK	0/1	passes
-/html/webappapis/scripting/events/body-onload.html	OK	0/1	passes
+/html/webappapis/scripting/events/body-onload.html	OK	1/1
 /html/webappapis/scripting/events/compile-event-handler-lexical-scopes-form-owner.html	OK	1/4	passes
 	PASS	<div> doesn't have a form owner
 /html/webappapis/scripting/events/compile-event-handler-lexical-scopes.html	TIMEOUT	0/3	passes
@@ -24755,7 +24579,7 @@
 	FAIL	onwebkittransitionend: the default value must be null
 	FAIL	onwheel: must be on the appropriate locations for GlobalEventHandlers
 	FAIL	onwheel: the content attribute must be compiled into a function as the corresponding property
-/html/webappapis/scripting/events/event-handler-attributes-body-alt.html	OK	68/118
+/html/webappapis/scripting/events/event-handler-attributes-body-alt.html	OK	106/118
 	FAIL	not shadowed beforematch (document.createElement("body"))
 	FAIL	not shadowed command (document.createElement("body"))
 	FAIL	not shadowed contextlost (document.createElement("body"))
@@ -24764,122 +24588,30 @@
 	FAIL	not shadowed webkitanimationiteration (document.createElement("body"))
 	FAIL	not shadowed webkitanimationstart (document.createElement("body"))
 	FAIL	not shadowed webkittransitionend (document.createElement("body"))
-	FAIL	shadowed afterprint (document.createElement("body"))
-	FAIL	shadowed afterprint removal (document.createElement("body"))
-	FAIL	shadowed beforeprint (document.createElement("body"))
-	FAIL	shadowed beforeprint removal (document.createElement("body"))
-	FAIL	shadowed beforeunload (document.createElement("body"))
-	FAIL	shadowed beforeunload removal (document.createElement("body"))
-	FAIL	shadowed blur (document.createElement("body"))
-	FAIL	shadowed error (document.createElement("body"))
-	FAIL	shadowed focus (document.createElement("body"))
-	FAIL	shadowed hashchange (document.createElement("body"))
-	FAIL	shadowed hashchange removal (document.createElement("body"))
-	FAIL	shadowed languagechange (document.createElement("body"))
-	FAIL	shadowed languagechange removal (document.createElement("body"))
-	FAIL	shadowed load (document.createElement("body"))
-	FAIL	shadowed message (document.createElement("body"))
-	FAIL	shadowed message removal (document.createElement("body"))
-	FAIL	shadowed messageerror (document.createElement("body"))
-	FAIL	shadowed messageerror removal (document.createElement("body"))
-	FAIL	shadowed offline (document.createElement("body"))
-	FAIL	shadowed offline removal (document.createElement("body"))
-	FAIL	shadowed online (document.createElement("body"))
-	FAIL	shadowed online removal (document.createElement("body"))
-	FAIL	shadowed pagehide (document.createElement("body"))
-	FAIL	shadowed pagehide removal (document.createElement("body"))
 	FAIL	shadowed pagereveal (document.createElement("body"))
 	FAIL	shadowed pagereveal removal (document.createElement("body"))
-	FAIL	shadowed pageshow (document.createElement("body"))
-	FAIL	shadowed pageshow removal (document.createElement("body"))
 	FAIL	shadowed pageswap (document.createElement("body"))
 	FAIL	shadowed pageswap removal (document.createElement("body"))
-	FAIL	shadowed popstate (document.createElement("body"))
-	FAIL	shadowed popstate removal (document.createElement("body"))
-	FAIL	shadowed rejectionhandled (document.createElement("body"))
-	FAIL	shadowed rejectionhandled removal (document.createElement("body"))
-	FAIL	shadowed resize (document.createElement("body"))
-	FAIL	shadowed scroll (document.createElement("body"))
-	FAIL	shadowed storage (document.createElement("body"))
-	FAIL	shadowed storage removal (document.createElement("body"))
-	FAIL	shadowed unhandledrejection (document.createElement("body"))
-	FAIL	shadowed unhandledrejection removal (document.createElement("body"))
-	FAIL	shadowed unload (document.createElement("body"))
-	FAIL	shadowed unload removal (document.createElement("body"))
-/html/webappapis/scripting/events/event-handler-attributes-body-window.html	OK	68/140	passes
-	PASS	not shadowed abort (document.body)
-	PASS	not shadowed auxclick (document.body)
-	PASS	not shadowed beforeinput (document.body)
-	PASS	not shadowed beforetoggle (document.body)
-	PASS	not shadowed cancel (document.body)
-	PASS	not shadowed canplay (document.body)
-	PASS	not shadowed canplaythrough (document.body)
-	PASS	not shadowed change (document.body)
-	PASS	not shadowed click (document.body)
-	PASS	not shadowed close (document.body)
-	PASS	not shadowed contextmenu (document.body)
-	PASS	not shadowed copy (document.body)
-	PASS	not shadowed cuechange (document.body)
-	PASS	not shadowed cut (document.body)
-	PASS	not shadowed dblclick (document.body)
-	PASS	not shadowed drag (document.body)
-	PASS	not shadowed dragend (document.body)
-	PASS	not shadowed dragenter (document.body)
-	PASS	not shadowed dragleave (document.body)
-	PASS	not shadowed dragover (document.body)
-	PASS	not shadowed dragstart (document.body)
-	PASS	not shadowed drop (document.body)
-	PASS	not shadowed durationchange (document.body)
-	PASS	not shadowed emptied (document.body)
-	PASS	not shadowed ended (document.body)
-	PASS	not shadowed formdata (document.body)
-	PASS	not shadowed input (document.body)
-	PASS	not shadowed invalid (document.body)
-	PASS	not shadowed keydown (document.body)
-	PASS	not shadowed keypress (document.body)
-	PASS	not shadowed keyup (document.body)
-	PASS	not shadowed loadeddata (document.body)
-	PASS	not shadowed loadedmetadata (document.body)
-	PASS	not shadowed loadstart (document.body)
-	PASS	not shadowed mousedown (document.body)
-	PASS	not shadowed mouseenter (document.body)
-	PASS	not shadowed mouseleave (document.body)
-	PASS	not shadowed mousemove (document.body)
-	PASS	not shadowed mouseout (document.body)
-	PASS	not shadowed mouseover (document.body)
-	PASS	not shadowed mouseup (document.body)
-	PASS	not shadowed paste (document.body)
-	PASS	not shadowed pause (document.body)
-	PASS	not shadowed play (document.body)
-	PASS	not shadowed playing (document.body)
-	PASS	not shadowed progress (document.body)
-	PASS	not shadowed ratechange (document.body)
-	PASS	not shadowed reset (document.body)
-	PASS	not shadowed scrollend (document.body)
-	PASS	not shadowed securitypolicyviolation (document.body)
-	PASS	not shadowed seeked (document.body)
-	PASS	not shadowed seeking (document.body)
-	PASS	not shadowed select (document.body)
-	PASS	not shadowed slotchange (document.body)
-	PASS	not shadowed stalled (document.body)
-	PASS	not shadowed submit (document.body)
-	PASS	not shadowed suspend (document.body)
-	PASS	not shadowed timeupdate (document.body)
-	PASS	not shadowed toggle (document.body)
-	PASS	not shadowed volumechange (document.body)
-	PASS	not shadowed waiting (document.body)
-	PASS	not shadowed wheel (document.body)
-	PASS	shadowed blur removal (document.body)
-	PASS	shadowed error removal (document.body)
-	PASS	shadowed focus removal (document.body)
-	PASS	shadowed load removal (document.body)
-	PASS	shadowed resize removal (document.body)
-	PASS	shadowed scroll removal (document.body)
+/html/webappapis/scripting/events/event-handler-attributes-body-window.html	OK	126/140
+	FAIL	not shadowed beforematch (document.body)
+	FAIL	not shadowed command (document.body)
+	FAIL	not shadowed contextlost (document.body)
+	FAIL	not shadowed contextrestored (document.body)
+	FAIL	not shadowed webkitanimationend (document.body)
+	FAIL	not shadowed webkitanimationiteration (document.body)
+	FAIL	not shadowed webkitanimationstart (document.body)
+	FAIL	not shadowed webkittransitionend (document.body)
+	FAIL	shadowed pagereveal (document.body)
+	FAIL	shadowed pagereveal on body fires when event dispatched on window
+	FAIL	shadowed pagereveal removal (document.body)
+	FAIL	shadowed pageswap (document.body)
+	FAIL	shadowed pageswap on body fires when event dispatched on window
+	FAIL	shadowed pageswap removal (document.body)
 /html/webappapis/scripting/events/event-handler-attributes-frameset-alt.html	OK	0/118	passes
 /html/webappapis/scripting/events/event-handler-attributes-frameset-window.html	TIMEOUT	0/1
 /html/webappapis/scripting/events/event-handler-attributes-no-bc.html	OK	0/3	passes
 /html/webappapis/scripting/events/event-handler-attributes-window-frameset.html	OK	0/118	passes
-/html/webappapis/scripting/events/event-handler-attributes-window.html	OK	68/118
+/html/webappapis/scripting/events/event-handler-attributes-window.html	OK	106/118
 	FAIL	not shadowed beforematch (window)
 	FAIL	not shadowed command (window)
 	FAIL	not shadowed contextlost (window)
@@ -24888,59 +24620,20 @@
 	FAIL	not shadowed webkitanimationiteration (window)
 	FAIL	not shadowed webkitanimationstart (window)
 	FAIL	not shadowed webkittransitionend (window)
-	FAIL	shadowed afterprint (window)
-	FAIL	shadowed afterprint removal (window)
-	FAIL	shadowed beforeprint (window)
-	FAIL	shadowed beforeprint removal (window)
-	FAIL	shadowed beforeunload (window)
-	FAIL	shadowed beforeunload removal (window)
-	FAIL	shadowed blur (window)
-	FAIL	shadowed error (window)
-	FAIL	shadowed focus (window)
-	FAIL	shadowed hashchange (window)
-	FAIL	shadowed hashchange removal (window)
-	FAIL	shadowed languagechange (window)
-	FAIL	shadowed languagechange removal (window)
-	FAIL	shadowed load (window)
-	FAIL	shadowed message (window)
-	FAIL	shadowed message removal (window)
-	FAIL	shadowed messageerror (window)
-	FAIL	shadowed messageerror removal (window)
-	FAIL	shadowed offline (window)
-	FAIL	shadowed offline removal (window)
-	FAIL	shadowed online (window)
-	FAIL	shadowed online removal (window)
-	FAIL	shadowed pagehide (window)
-	FAIL	shadowed pagehide removal (window)
 	FAIL	shadowed pagereveal (window)
 	FAIL	shadowed pagereveal removal (window)
-	FAIL	shadowed pageshow (window)
-	FAIL	shadowed pageshow removal (window)
 	FAIL	shadowed pageswap (window)
 	FAIL	shadowed pageswap removal (window)
-	FAIL	shadowed popstate (window)
-	FAIL	shadowed popstate removal (window)
-	FAIL	shadowed rejectionhandled (window)
-	FAIL	shadowed rejectionhandled removal (window)
-	FAIL	shadowed resize (window)
-	FAIL	shadowed scroll (window)
-	FAIL	shadowed storage (window)
-	FAIL	shadowed storage removal (window)
-	FAIL	shadowed unhandledrejection (window)
-	FAIL	shadowed unhandledrejection removal (window)
-	FAIL	shadowed unload (window)
-	FAIL	shadowed unload removal (window)
 /html/webappapis/scripting/events/event-handler-attributes-windowless-body.html	OK	0/236	passes
 /html/webappapis/scripting/events/event-handler-handleEvent-ignored.html	OK	2/2
 /html/webappapis/scripting/events/event-handler-idl-attribute-realm.window.html	OK	0/2	passes
-/html/webappapis/scripting/events/event-handler-javascript.html	TIMEOUT	0/1	passes
+/html/webappapis/scripting/events/event-handler-javascript.html	OK	1/1
 /html/webappapis/scripting/events/event-handler-no-browsing-context.html	OK	9/12
 	FAIL	Event handler content attribute does not run on an element in a DOMParser document
 	FAIL	Event handler content attribute does not run on an element in a createHTMLDocument document
 	FAIL	Event handler content attribute does not run on an element in a template contents document
 /html/webappapis/scripting/events/event-handler-non-content-document-idl-attributes.html	OK	0/6	passes
-/html/webappapis/scripting/events/event-handler-onresize.html	OK	2/3
-	FAIL	body.onresize should set the window.onresize handler
+/html/webappapis/scripting/events/event-handler-onresize.html	OK	3/3
 /html/webappapis/scripting/events/event-handler-processing-algorithm-error/body-element-synthetic-errorevent.html	OK	0/2	passes
 /html/webappapis/scripting/events/event-handler-processing-algorithm-error/body-element-synthetic-event.html	OK	1/1
 /html/webappapis/scripting/events/event-handler-processing-algorithm-error/document-synthetic-errorevent.html	OK	5/5

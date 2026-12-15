@@ -47,6 +47,21 @@ impl SerializeOpts {
 
 const XLINK_NS: &str = "http://www.w3.org/1999/xlink";
 
+/// sarko patch: HTML fragment serialization's "escaping a string": `&`, U+00A0, `<`, `>`, and
+/// in attribute mode `"`. https://html.spec.whatwg.org/multipage/parsing.html#escapingString
+fn escape_html(s: &str, attr: bool, out: &mut String) {
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '\u{a0}' => out.push_str("&nbsp;"),
+            '"' if attr => out.push_str("&quot;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            c => out.push(c),
+        }
+    }
+}
+
 /// sarko patch (SerializeOpts::computed_paint): an SVG element's computed paint properties as a
 /// `style` attribute value. `url()` paints keep their attribute (Stylo serializes the absolute
 /// URL; usvg resolves only `#id`). The outermost `<svg>`'s opacity and display belong to its
@@ -282,7 +297,14 @@ impl Node {
 
         match &self.data {
             NodeData::Document(_) => {}
-            NodeData::Comment { .. } => {}
+            // sarko patch: comments serialize as `<!--data-->` (HTML fragment serialization).
+            NodeData::Comment { contents } => {
+                if !opts.xml_namespaces && !matches!(style, OutputStyle::Pretty) {
+                    writer.push_str("<!--");
+                    writer.push_str(contents);
+                    writer.push_str("-->");
+                }
+            }
             NodeData::AnonymousBlock(_) => {}
             // NodeData::Doctype { name, .. } => write!(s, "DOCTYPE {name}"),
             NodeData::Text(data) => {
@@ -310,6 +332,8 @@ impl Node {
                     });
                 if in_raw_text_element {
                     writer.push_str(data.content.as_str());
+                } else if !opts.xml_namespaces {
+                    escape_html(data.content.as_str(), false, writer);
                 } else {
                     encode_text_to_string(data.content.as_str(), writer);
                 }
@@ -375,6 +399,8 @@ impl Node {
                             .value
                             .replace("currentColor", current_color.as_ref().unwrap());
                         encode_quoted_attribute_to_string(&value, writer);
+                    } else if !opts.xml_namespaces {
+                        escape_html(&attr.value, true, writer);
                     } else {
                         encode_quoted_attribute_to_string(&attr.value, writer);
                     }
@@ -403,7 +429,15 @@ impl Node {
                 {
                     writer.push_str(" style=\"background-color:initial!important\"");
                 }
-                if !has_children {
+                // sarko patch: HTML serialization (innerHTML) writes `<br>` for void elements
+                // and `<p></p>` for empty ones; the self-closing form stays for XML output.
+                // https://html.spec.whatwg.org/multipage/parsing.html#serialising-html-fragments
+                let void = data.name.ns == ns!(html)
+                    && matches!(
+                        data.name.local.as_ref(),
+                        "area" | "base" | "basefont" | "bgsound" | "br" | "col" | "embed" | "frame" | "hr" | "img" | "input" | "keygen" | "link" | "meta" | "param" | "source" | "track" | "wbr"
+                    );
+                if !has_children && opts.xml_namespaces {
                     writer.push_str(" /");
                 }
                 writer.push('>');
@@ -411,6 +445,11 @@ impl Node {
                     writer.push('\n');
                 }
 
+                if !has_children && !opts.xml_namespaces && !void {
+                    writer.push_str("</");
+                    writer.push_str(&data.name.local);
+                    writer.push('>');
+                }
                 if has_children {
                     for &child_id in &self.children {
                         self.tree()[child_id].write_outer_html_in_style(writer, opts, nesting + 1);

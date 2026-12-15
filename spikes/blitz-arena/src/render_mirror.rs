@@ -13,8 +13,7 @@ use anyrender_vello::VelloScenePainter;
 use std::collections::HashMap;
 use std::sync::Arc;
 use vello::kurbo::{Affine, Shape, Stroke, Vec2};
-use vello::peniko::{Blob, BlendMode, Color, Fill, FontData, ImageBrush, ImageData, StyleRef};
-
+use vello::peniko::{Blob, BlendMode, Color, Fill, FontData, ImageAlphaType, ImageBrush, ImageData, ImageQuality, StyleRef};
 
 /// Frames a mirrored blob survives without being painted.
 const KEEP_FRAMES: u64 = 300;
@@ -26,6 +25,8 @@ const KEEP_FRAMES: u64 = 300;
 pub(crate) struct Mirror {
     /// (data address, length, arena blob id or 0 for pack data) -> (outside blob, last frame used)
     map: HashMap<(usize, usize, u64), (Blob<u8>, u64)>,
+    /// Outside image blob id -> (its mip levels 1.., last frame used): `mip`.
+    mips: HashMap<u64, (Vec<ImageData>, u64)>,
     frame: u64,
 }
 
@@ -71,11 +72,66 @@ impl Mirror {
         ImageData { data: self.blob(&i.data), format: i.format, alpha_type: i.alpha_type, width: i.width, height: i.height }
     }
 
+    /// `image` (outside) drawn with `m` (image space to device px) as the mip level for that
+    /// scale, and the transform from that level's pixels to `image`'s. Sampling an image shrunk
+    /// more than 2x reads only some of its pixels (bilinear has a 2x2 footprint), so fine detail
+    /// aliases into moire and jagged lines; Chrome samples a mipmap there. Level `l` is 1/2^l
+    /// of the image (box filtered, premultiplied), picked so the remaining shrink is under 2x,
+    /// built on first use and kept like the mirrors.
+    fn mip(&mut self, image: &ImageData, m: Affine) -> Option<(ImageData, Affine)> {
+        let [a, b, c, d, _, _] = m.as_coeffs();
+        // The larger axis scale: an image squashed in one axis stays sharp in the other.
+        let s = a.hypot(b).max(c.hypot(d));
+        if !(s > 0.0 && s <= 0.5) || image.width < 2 || image.height < 2 {
+            return None;
+        }
+        let want = ((1.0 / s).log2().floor() as usize).min(12);
+        let frame = self.frame;
+        let (levels, used) = self.mips.entry(image.data.id()).or_insert_with(|| (Vec::new(), frame));
+        *used = frame;
+        while levels.len() < want {
+            let src = levels.last().unwrap_or(image);
+            if src.width < 2 && src.height < 2 {
+                break;
+            }
+            let next = half(src);
+            levels.push(next);
+        }
+        let l = levels.last()?;
+        Some((l.clone(), Affine::scale_non_uniform(image.width as f64 / l.width as f64, image.height as f64 / l.height as f64)))
+    }
+
     pub(crate) fn end_frame(&mut self) {
         self.frame += 1;
         let f = self.frame;
         self.map.retain(|_, (_, used)| f - *used <= KEEP_FRAMES);
+        self.mips.retain(|_, (_, used)| f - *used <= KEEP_FRAMES);
     }
+}
+
+/// `src` at half size (rounded up; edge pixels repeat): each pixel the mean of a 2x2 block,
+/// premultiplied (straight-alpha averaging bleeds the color of transparent pixels into edges).
+fn half(src: &ImageData) -> ImageData {
+    let (w, h) = (src.width as usize, src.height as usize);
+    let (nw, nh) = (w.div_ceil(2), h.div_ceil(2));
+    let data = src.data.data();
+    let premul = src.alpha_type == ImageAlphaType::Alpha;
+    let px = |x: usize, y: usize| {
+        let i = (y.min(h - 1) * w + x.min(w - 1)) * 4;
+        let p = &data[i..i + 4];
+        let a = p[3] as u32;
+        if premul { [p[0] as u32 * a / 255, p[1] as u32 * a / 255, p[2] as u32 * a / 255, a] } else { [p[0] as u32, p[1] as u32, p[2] as u32, a] }
+    };
+    let mut out = Vec::with_capacity(nw * nh * 4);
+    for y in 0..nh {
+        for x in 0..nw {
+            let q = [px(2 * x, 2 * y), px(2 * x + 1, 2 * y), px(2 * x, 2 * y + 1), px(2 * x + 1, 2 * y + 1)];
+            for c in 0..4 {
+                out.push(((q[0][c] + q[1][c] + q[2][c] + q[3][c] + 2) / 4) as u8);
+            }
+        }
+    }
+    ImageData { data: Blob::from(out), format: src.format, alpha_type: ImageAlphaType::AlphaPremultiplied, width: nw as u32, height: nh as u32 }
 }
 
 /// PaintScene adapter that forwards to `inner`, swapping arena fonts and images for mirrors.
@@ -93,8 +149,22 @@ pub(crate) struct Outside<'m, S> {
     pub(crate) mirror: &'m std::cell::RefCell<Mirror>,
 }
 
-fn swap<'b>(m: &mut Mirror, p: PaintRef<'b>, keep: &'b mut Option<ImageData>) -> PaintRef<'b> {
+/// `p` with arena images swapped for outside copies; an image shrunk more than 2x by
+/// `transform` x `brush` for its mip level (`Mirror::mip`), with the brush transform to match.
+fn swap<'b>(m: &mut Mirror, p: PaintRef<'b>, keep: &'b mut Option<ImageData>, transform: Affine, brush: &mut Option<Affine>) -> PaintRef<'b> {
     match p {
+        Paint::Image(b) if b.sampler.quality != ImageQuality::Low => {
+            let image = m.image(b.image);
+            let bt = brush.unwrap_or(Affine::IDENTITY);
+            let image = match m.mip(&image, transform * bt) {
+                Some((level, to_image)) => {
+                    *brush = Some(bt * to_image);
+                    level
+                }
+                None => image,
+            };
+            Paint::Image(ImageBrush { image: &*keep.insert(image), sampler: b.sampler })
+        }
         Paint::Image(b) => Paint::Image(ImageBrush { image: &*keep.insert(m.image(b.image)), sampler: b.sampler }),
         p => p,
     }
@@ -119,13 +189,13 @@ impl<S: PaintScene> PaintScene for Outside<'_, S> {
         self.inner.pop_layer()
     }
     fn stroke<'a>(&mut self, style: &Stroke, transform: Affine, brush: impl Into<PaintRef<'a>>, brush_transform: Option<Affine>, shape: &impl Shape, aa: AntiAliasing) {
-        let mut keep = None;
-        let brush = swap(&mut self.mirror.borrow_mut(), brush.into(), &mut keep);
+        let (mut keep, mut brush_transform) = (None, brush_transform);
+        let brush = swap(&mut self.mirror.borrow_mut(), brush.into(), &mut keep, transform, &mut brush_transform);
         self.inner.stroke(style, transform, brush, brush_transform, shape, aa)
     }
     fn fill<'a>(&mut self, style: Fill, transform: Affine, brush: impl Into<PaintRef<'a>>, brush_transform: Option<Affine>, shape: &impl Shape, aa: AntiAliasing) {
-        let mut keep = None;
-        let brush = swap(&mut self.mirror.borrow_mut(), brush.into(), &mut keep);
+        let (mut keep, mut brush_transform) = (None, brush_transform);
+        let brush = swap(&mut self.mirror.borrow_mut(), brush.into(), &mut keep, transform, &mut brush_transform);
         self.inner.fill(style, transform, brush, brush_transform, shape, aa)
     }
     fn draw_glyphs<'a, 's: 'a>(
@@ -146,7 +216,7 @@ impl<S: PaintScene> PaintScene for Outside<'_, S> {
         let font = self.mirror.borrow_mut().font(font);
         let style: StyleRef = style.into();
         let mut keep = None;
-        let brush = swap(&mut self.mirror.borrow_mut(), brush.into(), &mut keep);
+        let brush = swap(&mut self.mirror.borrow_mut(), brush.into(), &mut keep, Affine::IDENTITY, &mut None);
         self.inner.draw_glyphs(&font, font_size, pixel_snap, normalized_coords, embolden, style, brush, brush_alpha, transform, glyph_transform, glyphs, aa)
     }
     fn draw_box_shadow(&mut self, transform: Affine, box_shape: &NonUniformRoundedRect, offset: Vec2, spread: f64, std_dev: f64, color: Color, kind: BoxShadowKind) {

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Pick the static-servable testharness tests from an upstream WPT checkout.
 
-Usage: select.py <wpt checkout> <MANIFEST.json> <out dir>
+Usage: select.py <wpt checkout> <MANIFEST.json> <out dir> [extra test list]
 Writes <out>/MANIFEST.txt (one test URL per line, `\tlong` for timeout=long),
 <out>/files.txt (every file to copy: tests plus the support files they reference) and
 <out>/skipped.txt (per directory: tests left out and why) and <out>/MANIFEST-server.txt
 (tests that need wptserve's Python handlers, `.headers` or `.sub.` but one plain-http host). Run by scripts/wpt/import.sh.
 
 "Static-servable" = runs off the plain file server in webstd/wpt.rs: no Python handlers,
-no `.headers` files, no https/h2/multi-host, no testdriver, window global only. Everything
+no `.headers` files, no https/h2/multi-host, window global only (testdriver: sarko-testdriver-vendor.js). Everything
 else waits for the wptserve mode (tasks/master-plan.md 5.2).
 """
 import json, os, re, sys
@@ -22,7 +22,7 @@ url encoding webidl console hr-time performance-timeline user-timing FileAPI Ind
 css/cssom css/cssom-view uievents pointerevents intersection-observer resize-observer
 webmessaging xhr compression WebCryptoAPI fetch streams shadow-dom custom-elements webstorage
 selection editing input-events wasm/jsapi web-animations navigation-timing resource-timing
-workers eventsource clipboard-apis media-source webaudio
+workers eventsource clipboard-apis media-source webaudio paint-timing
 """.split()
 # Left out on purpose: media files are large and media-elements is M4 (master-plan 5.1).
 EXCLUDE = ["html/semantics/embedded-content/media-elements"]
@@ -76,8 +76,6 @@ def main():
                 reason = "worker"
             elif not name.endswith((".html", ".htm")):
                 reason = "xhtml/svg"
-            elif extra.get("testdriver"):
-                reason = "testdriver"
             elif any(f in os.path.basename(name) for f in SERVER_FLAGS):
                 reason = "server (https/h2/www)"
             elif ".sub." in os.path.basename(name):
@@ -101,6 +99,13 @@ def main():
 
     # Support files: what tests reference, transitively through text files.
     files, todo = set(), [p for _, _, p in tests]
+    # Optional 4th argument: hand-picked extra test URLs (tests/wpt/sarko-manifest-extra.txt);
+    # their files are imported like selected tests (.any.html / .window.html map to the .js).
+    if len(sys.argv) > 4:
+        for line in open(sys.argv[4], encoding="utf-8"):
+            u = line.split(chr(9))[0].split("?")[0].strip()
+            if u and not u.startswith("#"):
+                todo.append(u[:-5] + ".js" if u.endswith((".any.html", ".window.html")) else u)
     files.update(todo)
     while todo:
         f = todo.pop()
@@ -120,6 +125,7 @@ def main():
         files.add(always)
     # Ours is tests/wpt/sarko-testharnessreport.js (and the VM copy may be swapped for it).
     files.discard("resources/testharnessreport.js")
+    files.discard("resources/testdriver-vendor.js")  # ours: tests/wpt/sarko-testdriver-vendor.js
 
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "MANIFEST.txt"), "w", newline="\n") as f:

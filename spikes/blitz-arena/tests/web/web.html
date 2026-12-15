@@ -73,6 +73,21 @@ step('canvas', async () => {
   check('gradient', gl[0] < 40 && gr[0] > 210, gl[0] + '/' + gr[0]);
   check('stroke arc', px(60, 45).startsWith('0,255,0'), px(60, 45));
   check('measureText', ctx.measureText('sarko').width > 20 && ctx.measureText('sarko').width < 80, ctx.measureText('sarko').width);
+  // fillText draws (it drew nothing when the first script ran before the font pack was set).
+  const tx = ctx.getImageData(5, 72, 50, 16).data;
+  let lit = 0;
+  for (let i = 0; i < tx.length; i += 4) if (tx[i] > 200 && tx[i + 1] > 200) lit++;
+  check('fillText draws', lit > 40, lit);
+  ctx.font = 'italic small-caps bold 12pt/2 "Segoe UI", serif';
+  check('font serialization', ctx.font === 'italic small-caps bold 16px "Segoe UI", serif', ctx.font);
+  ctx.font = 'nonsense';
+  check('invalid font ignored', ctx.font === 'italic small-caps bold 16px "Segoe UI", serif', ctx.font);
+  ctx.font = 'bold 14px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textAlign = 'bogus';
+  const tm = ctx.measureText('sarko');
+  check('textAlign center metrics', ctx.textAlign === 'center' && Math.abs(tm.actualBoundingBoxLeft - tm.actualBoundingBoxRight) < 3 && tm.fontBoundingBoxAscent > tm.actualBoundingBoxAscent - 1, [tm.actualBoundingBoxLeft, tm.actualBoundingBoxRight, tm.fontBoundingBoxAscent, tm.actualBoundingBoxAscent].join('/'));
+  ctx.textAlign = 'start';
   const img = ctx.getImageData(0, 0, 4, 4);
   for (let i = 0; i < img.data.length; i += 4) { img.data[i] = 0; img.data[i + 1] = 128; img.data[i + 2] = 0; img.data[i + 3] = 255; }
   ctx.putImageData(img, 150, 0);

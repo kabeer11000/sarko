@@ -12,6 +12,7 @@
 //!   tab (or another process) is ever delivered to it.
 
 mod canvas;
+mod canvas_text;
 mod socket;
 mod store;
 mod worker;
@@ -97,7 +98,7 @@ pub struct WebState {
     slot: usize,
     epoch: u64,
     pub(crate) canvases: HashMap<u64, canvas::Canvas>,
-    pub(crate) text: Option<canvas::Text>,
+    pub(crate) text: Option<canvas_text::Text>,
     pub(crate) workers: Vec<worker::Worker>,
     /// Messages from workers to the page: (worker id, serialized data).
     pub(crate) up: Vec<(u32, String)>,
@@ -202,7 +203,12 @@ pub fn install(ctx: *mut js::Context) {
 /// App::tick_js, once per loop iteration before the tabs run: profile files, cookie jar.
 pub fn frame(app: &App) {
     store::frame(&app.dir);
-    canvas::set_files(&app.files);
+}
+
+/// engine::prewarm: the font pack for canvas text, before any page script can draw text (set
+/// in `frame` before, a page's inline script ran first and fillText drew nothing).
+pub fn set_fonts(files: &crate::engine::Files) {
+    canvas_text::set_files(files);
 }
 
 /// App::save_session: write pending storage and cookies now.
@@ -240,6 +246,7 @@ pub fn tick(p: *mut Root) {
 /// App::sleep, before hibernating: finish canvas rasters, close sockets with 1001 (close
 /// events fire now), stop EventSource threads (restarted on revive).
 pub fn on_freeze(p: *mut Root) {
+    crate::gpu::on_freeze(p); // gpu-apis: read GPU contents back, drop GPU objects
     let Some(_) = peek(p) else { return };
     canvas::raster_dirty(p);
     socket::freeze(p);
@@ -247,6 +254,7 @@ pub fn on_freeze(p: *mut Root) {
 
 /// App::wake, after revive (possibly in another process).
 pub fn on_revive(p: *mut Root) {
+    crate::gpu::on_revive(p); // gpu-apis: warm the GPU adapter off-thread
     let Some(s) = peek(p) else { return };
     let old = s.key();
     arena::outside(|| {

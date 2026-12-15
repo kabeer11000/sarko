@@ -397,12 +397,13 @@ impl App {
                 return;
             }
         };
-        let (html, url) = match res {
+        let (html, url, enc) = match res {
             Ok(r) => {
                 let ct = r.content_type.to_ascii_lowercase();
-                let body = String::from_utf8_lossy(&r.body);
+                // encoding stream: BOM, charset, <meta> prescan (webstd/encoding.rs).
+                let (body, enc) = crate::webstd::encoding::decode_document(&r.body, &ct, &r.url, None);
                 let html = if ct.contains("html") || ct.contains("xml") || ct.is_empty() {
-                    body.into_owned()
+                    body
                 } else if ct.starts_with("image/") {
                     format!("<body style='margin:0;background:#222'><img src=\"{}\" style='max-width:100%'></body>", esc(&r.url))
                 } else if ct.starts_with("text/") || ct.contains("json") || ct.contains("javascript") {
@@ -410,11 +411,12 @@ impl App {
                 } else {
                     format!("<h1>Cannot display this file</h1><p>{} ({} bytes)</p>", esc(&ct), r.body.len())
                 };
-                (html, r.url.clone())
+                (html, r.url.clone(), Some(enc))
             }
             Err(e) => (
                 format!("<title>Problem loading page</title><body style='font-family:sans-serif;padding:40px'><h1>Problem loading page</h1><p>{}</p></body>", esc(e)),
                 self.tabs[i].url().to_string(),
+                None,
             ),
         };
         if url.starts_with("http") && !crate::loading::legacy() {
@@ -457,6 +459,8 @@ impl App {
         let p = arena.root() as *mut Root;
         // SAFETY: p is the new document's live root; a plain array, no allocation.
         unsafe { (*p).js.nav_timing = Some(nav_timing) };
+        // SAFETY: as above; a `&'static Encoding` points into the exe image.
+        unsafe { (*p).js.text.doc = enc };
         // Embedding hook (src/embed/hooks.rs): register the document, run a view's preload. No-op outside sarko-host.
         arena.enter(|| crate::embed::hooks::document_created(tab_id, p));
         let wanted = if js { arena.enter(|| crate::jsdom::collect_scripts(p)) } else { Vec::new() };
@@ -632,7 +636,9 @@ impl App {
         let queued: Vec<PendingFetch> = std::mem::take(&mut *QUEUE.lock().unwrap());
         for p in queued {
             let mut headers = p.headers;
+            let iframe = headers.iter().any(|(k, v)| k.eq_ignore_ascii_case("accept") && v.starts_with("text/html"));
             let initiator = match p.kind {
+                crate::loading::Kind::Other if iframe => "iframe",
                 crate::loading::Kind::Image => "img",
                 crate::loading::Kind::Css { .. } => "link",
                 crate::loading::Kind::Font { .. } => "css",
@@ -779,7 +785,8 @@ impl App {
                     let t = Instant::now();
                     a.enter(|| {
                         let code = match &res {
-                            Ok(r) if r.status < 400 => String::from_utf8_lossy(&r.body).into_owned(),
+                            // SAFETY: p is the tab's live root (we are inside its arena).
+                            Ok(r) if r.status < 400 => crate::webstd::encoding::decode_script(&r.body, &r.content_type, unsafe { (*p).js.text.encoding() }),
                             _ => String::new(),
                         };
                         if let Ok(r) = &res {
@@ -819,6 +826,15 @@ impl App {
             a.enter(|| {
                 match &res {
                     Ok(_) if !keep => handler.error(req_url.clone(), "font arrived after its font-display swap period".into()),
+                    // encoding stream: an iframe document is sniffed like the top one (BOM, charset,
+                    // <meta>, then the parent's encoding) and handed on as UTF-8 behind a BOM, which
+                    // vendor/blitz-dom's DocumentSrcHandler removes (a second U+FEFF stays content).
+                    // ponytail: the frame's document.characterSet still reports UTF-8.
+                    Ok(r) if r.status < 400 && initiator == "iframe" => {
+                        let ct = r.content_type.to_ascii_lowercase();
+                        let (text, _) = crate::webstd::encoding::decode_document(&r.body, &ct, &r.url, Some(root.js.text.encoding()));
+                        handler.bytes(r.url.clone(), Bytes::from(format!("\u{FEFF}{text}")))
+                    }
                     Ok(r) if r.status < 400 => handler.bytes(if image { req_url.clone() } else { r.url.clone() }, Bytes::from(r.body.clone())),
                     Ok(r) => handler.error(req_url.clone(), format!("HTTP {}", r.status)),
                     Err(e) => handler.error(req_url.clone(), e.clone()),
@@ -1125,6 +1141,7 @@ pub fn profile_seed(dir: &std::path::Path) -> u64 {
 /// never freed or hibernated, so no tab arena ever hosts them.
 pub fn prewarm(files: &Files) -> Arena {
     crate::imagecodec::install(); // native decoders for AVIF/HEIF/JPEG XL (outside arenas)
+    crate::web::set_fonts(files); // canvas text (web/canvas.rs)
     let statics = Arena::create().expect("statics arena");
     assert_eq!(statics.slot(), 0);
     statics.enter(|| {
