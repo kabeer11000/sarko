@@ -46,10 +46,9 @@
 	PASS	Caching invariant different elements.
 	PASS	Reparenting.
 	PASS	ariaErrorMessageElement is not defined
-/html/dom/documents/dom-tree-accessors/Document.body.html	OK	3/26	passes
-	PASS	Setting document.body to a new body element.
-	PASS	Setting document.body to a new frameset element.
-	PASS	existing document's body
+/html/dom/documents/dom-tree-accessors/Document.body.html	OK	24/26
+	FAIL	Setting document.body to a div element.
+	FAIL	Setting document.body to a string.
 /html/dom/documents/dom-tree-accessors/Document.currentScript.html	TIMEOUT	3/18	passes
 	PASS	Script dom-ext
 	PASS	Script parse-ext
@@ -117,8 +116,7 @@
 	PASS	A template name does not appear in a document's property names.
 	PASS	An img id does not appear in a document's property names when the img has no name.
 	PASS	An img name does not appear in a document's property names when the img is in a template's document fragment.
-/html/dom/documents/dom-tree-accessors/nameditem-no-shadowing.tentative.html	OK	4/8
-	FAIL	document.firstChild is not shadowed
+/html/dom/documents/dom-tree-accessors/nameditem-no-shadowing.tentative.html	OK	5/8
 	FAIL	document.foobar works (sanity check)
 	FAIL	document.forms is not shadowed
 	FAIL	document.onreadystatechange is not shadowed
@@ -136,7 +134,7 @@
 	FAIL	getting cookie for a cookie-averse document returns empty string, setting does nothing
 /html/dom/documents/resource-metadata-management/document-lastModified-01.html	OK	0/3	passes
 /html/dom/documents/resource-metadata-management/document-promises-with-defer-script.tentative.html	TIMEOUT	0/1
-/html/dom/documents/resource-metadata-management/document-promises-with-document-open-inside-domcontentloaded-of-parsed-document.tentative.html	TIMEOUT	0/1
+/html/dom/documents/resource-metadata-management/document-promises-with-document-open-inside-domcontentloaded-of-parsed-document.tentative.html	TIMEOUT	0/2	passes
 /html/dom/documents/resource-metadata-management/document-promises-with-document-open-inside-domcontentloaded.tentative.html	OK	0/1	passes
 /html/dom/documents/resource-metadata-management/document-promises-with-document-open.tentative.html	OK	0/1	passes
 /html/dom/documents/resource-metadata-management/document-promises.tentative.html	OK	2/8	passes
@@ -200,8 +198,7 @@
 /html/dom/elements/global-attributes/translate-enumerated-ascii-case-insensitive.html	OK	0/1	passes
 /html/dom/elements/global-attributes/translate-inherit-no-parent-element.html	OK	0/5	passes
 /html/dom/elements/global-attributes/translate-non-html-translation-mode.html	OK	0/3	passes
-/html/dom/elements/name-content-attribute-and-property.html	OK	140/141
-	FAIL	slot element's name property reflects its content attribute
+/html/dom/elements/name-content-attribute-and-property.html	OK	141/141
 /html/dom/elements/the-innertext-and-outertext-properties/dynamic-getter.html	OK	0/9	passes
 /html/dom/elements/the-innertext-and-outertext-properties/getter-first-letter-marker-multicol.html	OK	0/1	passes
 /html/dom/elements/the-innertext-and-outertext-properties/getter.html	OK	0/276	passes
@@ -3181,7 +3178,7 @@
 	FAIL	style.nonce: IDL set to undefined
 	FAIL	style.tabIndex: setAttribute() to "-0"
 	FAIL	title.tabIndex: setAttribute() to "-0"
-/html/dom/reflection-misc.html	OK	5256/5345
+/html/dom/reflection-misc.html	OK	5273/5345
 	FAIL	del.tabIndex: setAttribute() to "-0"
 	FAIL	details.tabIndex: setAttribute() to "-0"
 	FAIL	dialog.tabIndex: setAttribute() to "-0"
@@ -3250,23 +3247,6 @@
 	FAIL	script.src: IDL set to ""
 	FAIL	script.src: setAttribute() to ""
 	FAIL	script.tabIndex: setAttribute() to "-0"
-	FAIL	slot.name: IDL set to " \\0\\x01\\x02\\x03\\x04\\x05\\x06\\x07 \\b\\t\\n\\v\\f\\r\\x0e\\x0f \\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17 \\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f  foo "
-	FAIL	slot.name: IDL set to ""
-	FAIL	slot.name: IDL set to "+100"
-	FAIL	slot.name: IDL set to ".5"
-	FAIL	slot.name: IDL set to "5%"
-	FAIL	slot.name: IDL set to "\\0"
-	FAIL	slot.name: IDL set to -Infinity
-	FAIL	slot.name: IDL set to 1.5
-	FAIL	slot.name: IDL set to 7
-	FAIL	slot.name: IDL set to Infinity
-	FAIL	slot.name: IDL set to NaN
-	FAIL	slot.name: IDL set to false
-	FAIL	slot.name: IDL set to null
-	FAIL	slot.name: IDL set to object "[object Object]"
-	FAIL	slot.name: IDL set to object "test-toString"
-	FAIL	slot.name: IDL set to true
-	FAIL	slot.name: IDL set to undefined
 	FAIL	slot.tabIndex: setAttribute() to "-0"
 	FAIL	summary.tabIndex: setAttribute() to "-0"
 	FAIL	template.tabIndex: setAttribute() to "-0"
@@ -3940,10 +3920,10 @@
 	NOTRUN	script-inserted sync script should eventually be loaded and evaluated
 /html/dom/render-blocking/parser-blocking-script.html	OK	1/2
 	FAIL	Rendering is blocked before render-blocking resources are loaded
-/html/dom/render-blocking/parser-inserted-async-inline-module-with-import.html	TIMEOUT	0/1
+/html/dom/render-blocking/parser-inserted-async-inline-module-with-import.html	OK	0/1	passes
 /html/dom/render-blocking/parser-inserted-async-script.html	TIMEOUT	0/2	passes
 /html/dom/render-blocking/parser-inserted-defer-script.html	TIMEOUT	0/2	passes
-/html/dom/render-blocking/parser-inserted-inline-module-with-import.html	TIMEOUT	0/1
+/html/dom/render-blocking/parser-inserted-inline-module-with-import.html	OK	0/1	passes
 /html/dom/render-blocking/parser-inserted-module-script.html	OK	0/2	passes
 /html/dom/render-blocking/parser-inserted-style-element.html	OK	2/2
 /html/dom/render-blocking/parser-inserted-stylesheet-link.html	OK	2/2
@@ -4184,7 +4164,7 @@
 /html/editing/editing-0/autocapitalization/autocapitalize.html	OK	0/8	passes
 /html/editing/editing-0/autocorrection/autocorrection.html	OK	1/9	passes
 	PASS	Test autocorrection in an editing host.
-/html/editing/editing-0/contenteditable/contentEditable-slotted-inherit.html	OK	0/2	passes
+/html/editing/editing-0/contenteditable/contentEditable-slotted-inherit.html	OK	2/2
 /html/editing/editing-0/contenteditable/contenteditable-enumerated-ascii-case-insensitive.html	OK	6/24	passes
 	PASS	IDL attribute getter for attribute value "false"
 	PASS	IDL attribute getter for attribute value "plaintext-only"
@@ -4192,11 +4172,11 @@
 	PASS	IDL attribute setter for value "false"
 	PASS	IDL attribute setter for value "plaintext-only"
 	PASS	IDL attribute setter for value "true"
-/html/editing/editing-0/contenteditable/selection-in-contentEditable-at-turning-designMode-on-off.tentative.html	OK	0/1	passes
+/html/editing/editing-0/contenteditable/selection-in-contentEditable-at-turning-designMode-on-off.tentative.html	OK	1/1
 /html/editing/editing-0/contenteditable/user-interaction-editing-contenteditable.html	OK	0/9	passes
-/html/editing/editing-0/making-entire-documents-editable-the-designmode-idl-attribute/contenteditable-false-in-design-mode.html	OK	1/2
-	FAIL	contenteditable=true in contenteditable=false should be editable
-/html/editing/editing-0/making-entire-documents-editable-the-designmode-idl-attribute/user-interaction-editing-designMode.html	OK	0/3	passes
+/html/editing/editing-0/making-entire-documents-editable-the-designmode-idl-attribute/contenteditable-false-in-design-mode.html	OK	2/2
+/html/editing/editing-0/making-entire-documents-editable-the-designmode-idl-attribute/user-interaction-editing-designMode.html	OK	1/3	passes
+	PASS	set designMode = "off"
 /html/editing/editing-0/spelling-and-grammar-checking/custom-dictionary/secure-context.tentative.html	ERROR	0/1
 /html/editing/editing-0/spelling-and-grammar-checking/spellcheck-default-behavior.html	OK	0/5	passes
 /html/editing/editing-0/spelling-and-grammar-checking/spellcheck-enumerated-ascii-case-insensitive.html	OK	0/1	passes
@@ -4266,7 +4246,7 @@
 	PASS	Setting length to original value has no effect
 	PASS	namedItem doesn't match anything
 /html/infrastructure/common-dom-interfaces/collections/radionodelist.html	OK	0/5	passes
-/html/infrastructure/conformance-requirements/extensibility/foreign.html	OK	0/1	passes
+/html/infrastructure/conformance-requirements/extensibility/foreign.html	OK	1/1
 /html/infrastructure/fetching-resources/crossorigin-enumerated-ascii-case-insensitive.html	OK	0/2	passes
 /html/infrastructure/safe-passing-of-structured-data/cross-origin-transfer-resizable-arraybuffer.html	TIMEOUT	0/1	passes
 /html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	OK	101/152
@@ -4390,43 +4370,51 @@
 /html/infrastructure/urls/base-url/document-base-uri-synthetic-document.html	OK	0/2	passes
 /html/infrastructure/urls/base-url/initial-about-blank-baseURI.window.html	TIMEOUT	0/1
 /html/infrastructure/urls/base-url/matches-about-blank-base-url.window.html	OK	0/1	passes
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=base-href	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=css	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=eventsource	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=history	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=hyperlink-search	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=loading	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=nested-browsing	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=scheme	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=submit	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=svg	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=url	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=websocket	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=window-open	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=workers	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=xhr	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=xml	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=base-href	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=css	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=eventsource	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=history	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=hyperlink-search	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=loading	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=nested-browsing	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=scheme	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=submit	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=svg	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=url	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=websocket	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=window-open	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=workers	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=xhr	TIMEOUT	0/1
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=xml	TIMEOUT	0/1
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=base-href	TIMEOUT	0/1	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=css	OK	0/21	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=eventsource	TIMEOUT	0/2	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=history	TIMEOUT	0/2	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=hyperlink-search	OK	2/2
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=loading	TIMEOUT	0/11	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=nested-browsing	TIMEOUT	0/4	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=scheme	OK	27/31
+	FAIL	Scheme file (getting <a>.href)
+	FAIL	Scheme ftp (getting <a>.href)
+	FAIL	Scheme http (getting <a>.href)
+	FAIL	Scheme https (getting <a>.href)
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=submit	TIMEOUT	0/3	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=svg	OK	0/4	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=url	OK	2/2
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=websocket	TIMEOUT	0/2	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=window-open	TIMEOUT	0/1	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=workers	TIMEOUT	0/6	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=xhr	OK	0/1	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=xml	TIMEOUT	0/1	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=base-href	TIMEOUT	0/1	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=css	OK	0/21	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=eventsource	TIMEOUT	0/2	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=history	TIMEOUT	0/2	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=hyperlink-search	OK	2/2
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=loading	TIMEOUT	0/11	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=nested-browsing	TIMEOUT	0/4	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=scheme	OK	27/31
+	FAIL	Scheme file (getting <a>.href)
+	FAIL	Scheme ftp (getting <a>.href)
+	FAIL	Scheme http (getting <a>.href)
+	FAIL	Scheme https (getting <a>.href)
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=submit	TIMEOUT	0/3	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=svg	OK	0/4	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=url	OK	2/2
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=websocket	TIMEOUT	0/2	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=window-open	TIMEOUT	0/1	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=workers	TIMEOUT	0/6	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=xhr	OK	0/1	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=xml	TIMEOUT	0/1	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=base-href	TIMEOUT	0/1	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=css	OK	0/21	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=eventsource	TIMEOUT	0/2	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=history	TIMEOUT	0/2	passes
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=hyperlink-search	OK	0/2	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=hyperlink-search	OK	2/2
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=loading	TIMEOUT	0/11	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=nested-browsing	TIMEOUT	0/4	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=scheme	OK	27/31
@@ -4446,7 +4434,7 @@
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=css	OK	0/21	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=eventsource	TIMEOUT	0/2	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=history	TIMEOUT	0/2	passes
-/html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=hyperlink-search	OK	0/2	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=hyperlink-search	OK	2/2
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=loading	TIMEOUT	0/11	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=nested-browsing	TIMEOUT	0/4	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=scheme	OK	27/31
@@ -4466,7 +4454,7 @@
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=css	OK	0/21	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=eventsource	TIMEOUT	0/2	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=history	TIMEOUT	0/2	passes
-/html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=hyperlink-search	OK	0/2	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=hyperlink-search	OK	2/2
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=loading	TIMEOUT	0/11	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=nested-browsing	TIMEOUT	0/4	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=scheme	OK	27/31
@@ -4497,9 +4485,8 @@
 /html/interaction/focus/focus-input-type-switch.html	OK	1/1
 /html/interaction/focus/focus-keyboard-js.html	OK	0/1	passes
 /html/interaction/focus/focus-management/focus-event-targets-simple.html	OK	0/1	passes
-/html/interaction/focus/focus-management/focus-event-view.html	TIMEOUT	3/5
-	NOTRUN	blur event fired at a Window has that Window as target and as view
-	TIMEOUT	focus event fired at a Window has that Window as target and as view
+/html/interaction/focus/focus-management/focus-event-view.html	TIMEOUT	1/5	passes
+	PASS	precondition: the test window has system focus
 /html/interaction/focus/focus-management/focus-events.html	TIMEOUT	0/2	passes
 /html/interaction/focus/focus-selection.html	OK	0/2	passes
 /html/interaction/focus/focusgroup/tentative/ax-role-inference-children.html	OK	0/20	passes
@@ -4727,7 +4714,12 @@
 	FAIL	disconnected frame element .tabIndex should return 0 by default
 /html/interaction/focus/sequential-focus-navigation-and-the-tabindex-attribute/tabindex-getter.html	OK	119/120
 	FAIL	summary.tabIndex should return 0 by default
-/html/interaction/focus/sequential-focus-navigation-starting-point.tentative.html	TIMEOUT	0/1
+/html/interaction/focus/sequential-focus-navigation-starting-point.tentative.html	OK	5/20	passes
+	PASS	Backwards focus navigation should not be stuck when starting point is inside focused element but before any other focusable areas.
+	PASS	Focus navigation starting point should be maintained when focused button is disabled.
+	PASS	Focus navigation starting point should stay on element when it is blurred.
+	PASS	Focus navigation starting point should stay on element when it is disabled and re-enabled.
+	PASS	Should start from focused element if it was focused after the selection was set.
 /html/interaction/focus/setSequentialFocusStartingPoint.tentative.html	OK	0/1	passes
 /html/interaction/focus/tab-table-caption.html?caption-side=bottom	OK	5/6
 	FAIL	Tab on <span tabindex="0">First tabbable span</span> should move focus to <span tabindex="0">Tabbable in cell</span>
@@ -4764,14 +4756,14 @@
 /html/interaction/focus/the-autofocus-attribute/focusable-area-in-top-document.html	OK	0/1	passes
 /html/interaction/focus/the-autofocus-attribute/no-autofocus-on-changing-input-type.html	OK	0/1	passes
 /html/interaction/focus/the-autofocus-attribute/no-cross-origin-autofocus.html	TIMEOUT	0/1	passes
-/html/interaction/focus/the-autofocus-attribute/no-sandboxed-automatic-features.html	TIMEOUT	0/1
-/html/interaction/focus/the-autofocus-attribute/not-on-first-task.html	TIMEOUT	0/1
+/html/interaction/focus/the-autofocus-attribute/no-sandboxed-automatic-features.html	OK	1/1
+/html/interaction/focus/the-autofocus-attribute/not-on-first-task.html	OK	1/1
 /html/interaction/focus/the-autofocus-attribute/queue-non-focusable.html	OK	0/1	passes
 /html/interaction/focus/the-autofocus-attribute/same-origin-autofocus.html	OK	1/1
 /html/interaction/focus/the-autofocus-attribute/skip-another-top-level-browsing-context.html	OK	0/1	passes
-/html/interaction/focus/the-autofocus-attribute/skip-non-focusable.html	TIMEOUT	0/1
-/html/interaction/focus/the-autofocus-attribute/skip-not-fully-active.html	TIMEOUT	0/1
-/html/interaction/focus/the-autofocus-attribute/spin-by-blocking-style-sheet.html	TIMEOUT	0/1
+/html/interaction/focus/the-autofocus-attribute/skip-non-focusable.html	OK	0/1	passes
+/html/interaction/focus/the-autofocus-attribute/skip-not-fully-active.html	OK	0/1	passes
+/html/interaction/focus/the-autofocus-attribute/spin-by-blocking-style-sheet.html	OK	0/1	passes
 /html/interaction/focus/the-autofocus-attribute/supported-elements.html	OK	0/6	passes
 /html/interaction/focus/the-autofocus-attribute/update-the-rendering.html	OK	0/1	passes
 /html/semantics/disabled-elements/disabled-checkbox-click.html	OK	1/1
@@ -4799,11 +4791,12 @@
 /html/semantics/disabled-elements/disabledElement.html	OK	8/10
 	FAIL	A disabled <a> should be focusable
 	FAIL	A disabled <span> should be focusable
-/html/semantics/disabled-elements/event-propagate-disabled-keyboard.tentative.html	OK	27/31
+/html/semantics/disabled-elements/event-propagate-disabled-keyboard.tentative.html	OK	26/31
 	FAIL	Trusted key events on <button disabled=""><span tabindex="0">Span</span></button>, observed from <form>
 	FAIL	Trusted key events on <custom-control disabled="">Text</custom-control>, observed from <form>
 	FAIL	Trusted key events on <fieldset disabled=""><span tabindex="0">Span</span></fieldset>, observed from <form>
 	FAIL	Trusted key events on <input disabled="" type="file">, observed from <form>
+	FAIL	Untrusted key events on <custom-control disabled="">Text</custom-control>, observed from <form>
 /html/semantics/disabled-elements/event-propagate-disabled.tentative.html	OK	150/256
 	FAIL	Trusted click on <button disabled=""><span class="target">Span</span></button>, observed from <body>
 	FAIL	Trusted click on <button disabled=""><span class="target">Span</span></button>, observed from <button>
@@ -4913,8 +4906,7 @@
 	FAIL	click() on <textarea disabled=""></textarea>, observed from <textarea>
 /html/semantics/disabled-elements/fieldset-event-propagation.tentative.html	OK	4/4
 /html/semantics/document-metadata/interactions-of-styling-and-scripting/link-stylesheet-with-non-match-media-does-not-block-render.tentative.html	OK	0/1	passes
-/html/semantics/document-metadata/styling/LinkStyle.html	OK	3/5
-	FAIL	The LinkStyle interface's sheet attribute must return StyleSheet object; the disabled attribute must be same as the StyleSheet's disabled attribute
+/html/semantics/document-metadata/styling/LinkStyle.html	OK	4/5
 	FAIL	The LinkStyle interface's sheet attribute must return null; the disabled attribute must be false
 /html/semantics/document-metadata/the-base-element/base-data.html	OK	0/3	passes
 /html/semantics/document-metadata/the-base-element/base-javascript.html	OK	0/3	passes
@@ -4976,31 +4968,35 @@
 /html/semantics/document-metadata/the-link-element/stylesheet-media-change-no-fetch.html	OK	1/1
 /html/semantics/document-metadata/the-link-element/stylesheet-non-OK-status.html	OK	1/1
 /html/semantics/document-metadata/the-link-element/stylesheet-not-removed-until-next-stylesheet-loads.html	OK	0/1	passes
-/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-atomic-move.html	TIMEOUT	0/1
-/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-basic.html	TIMEOUT	0/1
-/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-cache-lifetime.html	TIMEOUT	0/1
-/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-cached-csp.html	TIMEOUT	0/1
-/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-classic-sharing.html	TIMEOUT	0/1
-/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-classification.html	TIMEOUT	0/1
-/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-constructed.html	TIMEOUT	0/1
-/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-disabled.html	TIMEOUT	0/1
-/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-document-context.html	TIMEOUT	0/1
-/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-failure-events.html	TIMEOUT	0/1
-/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-fetch.html	TIMEOUT	0/1
-/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-implicit-scope.html	TIMEOUT	0/1
-/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-import-map.html	TIMEOUT	0/1
-/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-media.html	TIMEOUT	0/1
-/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-module-map-reuse.html	TIMEOUT	0/1
-/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-modulepreload.html	TIMEOUT	0/1
-/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-ordering.html	TIMEOUT	0/1
-/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-pending-import-removal.html	TIMEOUT	0/1
-/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-queued-events.html	TIMEOUT	0/1
-/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-reference-lifetime.html	TIMEOUT	0/1
-/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-request-counts.html	TIMEOUT	0/1
-/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-scopes.html	TIMEOUT	0/1
-/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-shared-identity.html	TIMEOUT	0/1
-/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-title.html	TIMEOUT	0/1
-/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-transitions.html	TIMEOUT	0/1
+/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-atomic-move.html	TIMEOUT	0/6	passes
+/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-basic.html	TIMEOUT	0/4	passes
+/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-cache-lifetime.html	ERROR	0/2	passes
+/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-cached-csp.html	TIMEOUT	0/4	passes
+/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-classic-sharing.html	TIMEOUT	0/4	passes
+/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-classification.html	TIMEOUT	5/9
+	NOTRUN	A nonempty import attribute takes precedence over a valid href.
+	TIMEOUT	Changing to preload before insertion selects the appropriate fetching mode.
+	FAIL	Restoring import before insertion selects module fetching.
+	NOTRUN	Restoring stylesheet before insertion selects the appropriate fetching mode.
+/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-constructed.html	TIMEOUT	0/2	passes
+/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-disabled.html	ERROR	0/15	passes
+/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-document-context.html	OK	0/3	passes
+/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-failure-events.html	TIMEOUT	0/9	passes
+/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-fetch.html	TIMEOUT	0/7	passes
+/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-implicit-scope.html	TIMEOUT	0/2	passes
+/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-import-map.html	TIMEOUT	0/2	passes
+/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-media.html	ERROR	0/8	passes
+/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-module-map-reuse.html	TIMEOUT	0/3	passes
+/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-modulepreload.html	ERROR	0/1	passes
+/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-ordering.html	TIMEOUT	0/4	passes
+/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-pending-import-removal.html	ERROR	0/2	passes
+/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-queued-events.html	TIMEOUT	0/7	passes
+/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-reference-lifetime.html	TIMEOUT	0/1	passes
+/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-request-counts.html	ERROR	0/5	passes
+/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-scopes.html	TIMEOUT	0/2	passes
+/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-shared-identity.html	TIMEOUT	0/2	passes
+/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-title.html	TIMEOUT	0/3	passes
+/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-transitions.html	TIMEOUT	0/17	passes
 /html/semantics/document-metadata/the-meta-element/color-scheme/meta-color-scheme-attribute-changes.html	OK	5/8
 	FAIL	Meta color-scheme initially 'dark'.
 	FAIL	Set content attribute of meta color-scheme to 'dark'.
@@ -5043,8 +5039,8 @@
 /html/semantics/document-metadata/the-style-element/sheet-with-disconnected-style.html	OK	2/2
 /html/semantics/document-metadata/the-style-element/sheet-with-empty-style.html	OK	1/1
 /html/semantics/document-metadata/the-style-element/style-error-01.html	TIMEOUT	0/1	passes
-/html/semantics/document-metadata/the-style-element/style-hash-collision.html	OK	1/3	passes
-	PASS	Short <style> matching SHA-256 digest bytes of a >= 1024 char <style> does not reuse its cache entry
+/html/semantics/document-metadata/the-style-element/style-hash-collision.html	OK	2/3
+	FAIL	Constructable CSSStyleSheet >= 1024 chars with colliding CityHash64 does not reuse <style> cache
 /html/semantics/document-metadata/the-style-element/style-load-after-mutate.html	TIMEOUT	0/1	passes
 /html/semantics/document-metadata/the-style-element/style_disabled.html	OK	0/1	passes
 /html/semantics/document-metadata/the-style-element/style_events.html	TIMEOUT	0/2	passes
@@ -5075,12 +5071,12 @@
 /html/semantics/document-metadata/the-title-element/title.text-03.html	OK	0/11	passes
 /html/semantics/edits/the-del-element/del_effect.html	OK	1/1
 /html/semantics/edits/the-ins-element/ins_effect.html	OK	1/1
-/html/semantics/embedded-content/bfcache/embedded-html.html	TIMEOUT	0/1
-/html/semantics/embedded-content/bfcache/embedded-img.html	TIMEOUT	0/1
-/html/semantics/embedded-content/bfcache/embedded-js.html	TIMEOUT	0/1
-/html/semantics/embedded-content/bfcache/embedded-mp4.html	TIMEOUT	0/1
-/html/semantics/embedded-content/bfcache/embedded-not-found.html	TIMEOUT	0/1
-/html/semantics/embedded-content/bfcache/embedded-type-only.html	TIMEOUT	0/1
+/html/semantics/embedded-content/bfcache/embedded-html.html	TIMEOUT	0/2	passes
+/html/semantics/embedded-content/bfcache/embedded-img.html	TIMEOUT	0/2	passes
+/html/semantics/embedded-content/bfcache/embedded-js.html	TIMEOUT	0/2	passes
+/html/semantics/embedded-content/bfcache/embedded-mp4.html	TIMEOUT	0/2	passes
+/html/semantics/embedded-content/bfcache/embedded-not-found.html	TIMEOUT	0/2	passes
+/html/semantics/embedded-content/bfcache/embedded-type-only.html	TIMEOUT	0/2	passes
 /html/semantics/embedded-content/image-maps/image-map-processing-model/hash-name-reference-dynamic.html	OK	2/8	passes
 	PASS	Changing id away breaks the match
 	PASS	Changing name away too breaks the match
@@ -5205,11 +5201,11 @@
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-case-insensitive.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-history-pushState.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-history-replaceState.html	TIMEOUT	0/1	passes
-/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-script-disabled-iframe.html	TIMEOUT	0/1	passes
+/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-script-disabled-iframe.html	OK	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-far.html	OK	1/1
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-horizontal-far.html	OK	1/1
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-horizontal.html	OK	0/1	passes
-/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-nested-2.html	OK	0/1	passes
+/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-nested-2.html	OK	1/1
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-nested-3.html	OK	1/1
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-nested-4.html	OK	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-nested-5.html	OK	1/1
@@ -5218,7 +5214,7 @@
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-load-event.html	TIMEOUT	0/2	passes
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-multiple-queued-navigations.html	OK	1/1
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-multiple-times.html	OK	0/1	passes
-/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-nav-form-submit.html	OK	0/1	passes
+/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-nav-form-submit.html	OK	1/1
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-nav-link-click-fragment.html	OK	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-nav-link-click.html	OK	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-nav-location-assign.html	OK	1/1
@@ -5231,7 +5227,7 @@
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-reload-location-reload.html	OK	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-reload-navigation-reload.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-to-eager-srcdoc.html	TIMEOUT	0/1	passes
-/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-to-eager.html	TIMEOUT	0/1	passes
+/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-to-eager.html	OK	1/1
 /html/semantics/embedded-content/the-iframe-element/iframe-nosrc.html	OK	2/2
 /html/semantics/embedded-content/the-iframe-element/iframe-src-encoding.html	OK	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe-synchronously-discard.html	OK	0/1	passes
@@ -5260,7 +5256,7 @@
 /html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_history_go_back-2.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_history_go_back-3.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_history_go_back.html	OK	1/1
-/html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_history_go_forward.html	TIMEOUT	0/1	passes
+/html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_history_go_forward.html	OK	1/1
 /html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_itself.html	OK	1/1
 /html/semantics/embedded-content/the-iframe-element/iframe_sandbox_popups_escaping-1.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe_sandbox_popups_escaping-2.html	TIMEOUT	0/1	passes
@@ -5313,7 +5309,7 @@
 /html/semantics/embedded-content/the-img-element/already-loaded-image-sync-width.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-img-element/attr-img-fetchpriority.html	OK	0/2	passes
 /html/semantics/embedded-content/the-img-element/available-images-onload.html	OK	1/1
-/html/semantics/embedded-content/the-img-element/below-viewport-image-loading-lazy-load-event.html	TIMEOUT	0/1	passes
+/html/semantics/embedded-content/the-img-element/below-viewport-image-loading-lazy-load-event.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/current-pixel-density/basic.html	OK	3/14	passes
 	PASS	<img srcset="/images/green-256x256.png 10000x" data-expect="0">
 	PASS	<img srcset="/images/green-256x256.png 256w" sizes="0px" data-expect="0">
@@ -5347,24 +5343,24 @@
 /html/semantics/embedded-content/the-img-element/image-loading-eager.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-available.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-base-url-2.html	OK	1/1
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-base-url.html	TIMEOUT	0/1	passes
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-base-url.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-below-viewport-dynamic.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-different-crossorigin.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-empty-src.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-script-disabled-iframe.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-far.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-horizontal-far.html	OK	0/1	passes
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-horizontal.html	OK	0/1	passes
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-horizontal.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested-2.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested-3.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested-4.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested-5.html	OK	1/1
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested.html	OK	0/1	passes
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-viewport-dynamic.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-move-document.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-move-into-script-disabled-iframe.html	OK	1/1
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-multiple-times.html	TIMEOUT	0/1	passes
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-multiple-times.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-negative-margin.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-relevant-mutations.html	OK	3/4
 	FAIL	Image src mutation does not cause deferred loading=lazy images to be fetched
@@ -5426,7 +5422,7 @@
 /html/semantics/embedded-content/the-img-element/nonexistent-image.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/not-rendered-below-viewport-image-loading-lazy.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/not-rendered-dimension-getter.html	OK	0/1	passes
-/html/semantics/embedded-content/the-img-element/not-rendered-image-loading-lazy.html	OK	0/1	passes
+/html/semantics/embedded-content/the-img-element/not-rendered-image-loading-lazy.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/null-image-source.html	TIMEOUT	2/3
 	TIMEOUT	img with empty src
 /html/semantics/embedded-content/the-img-element/relevant-mutations-lazy.html	TIMEOUT	0/1
@@ -5485,7 +5481,7 @@
 /html/semantics/embedded-content/the-img-element/remove-element-and-scroll.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/reuse-img.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/scrolling-below-viewport-image-lazy-loading-in-iframe.html	TIMEOUT	0/1	passes
-/html/semantics/embedded-content/the-img-element/sizes/parse-a-sizes-attribute-display-none.html	ERROR	0/1
+/html/semantics/embedded-content/the-img-element/sizes/parse-a-sizes-attribute-display-none.html	OK	0/179	passes
 /html/semantics/embedded-content/the-img-element/sizes/parse-a-sizes-attribute-quirks-mode.html	OK	0/179	passes
 /html/semantics/embedded-content/the-img-element/sizes/parse-a-sizes-attribute-standards-mode.html	OK	0/179	passes
 /html/semantics/embedded-content/the-img-element/sizes/parse-a-sizes-attribute-width-1000px.html	OK	0/179	passes
@@ -5550,7 +5546,9 @@
 /html/semantics/embedded-content/the-object-element/object-setcustomvalidity.html	OK	1/1
 /html/semantics/embedded-content/the-object-element/usemap-casing.html	OK	0/8	passes
 /html/semantics/embedded-content/the-persistentwidget-element/tentative/idlharness.window.html	OK	0/1	passes
-/html/semantics/embedded-content/the-video-element/intrinsic_sizes.htm	OK	0/5	passes
+/html/semantics/embedded-content/the-video-element/intrinsic_sizes.htm	OK	3/5
+	FAIL	default object size after poster is removed
+	FAIL	default object size after src is removed
 /html/semantics/embedded-content/the-video-element/resize-during-playback.html	OK	0/2	passes
 /html/semantics/embedded-content/the-video-element/video-loading-autoplay-deferred.html	OK	1/1
 /html/semantics/embedded-content/the-video-element/video-loading-eager.html	OK	0/1	passes
@@ -5564,20 +5562,20 @@
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-poster-when-visible.html	OK	0/1	passes
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-resume-on-loading-attribute-change.html	TIMEOUT	0/3	passes
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-source-inserted-load-event.html	OK	1/1
-/html/semantics/embedded-content/the-video-element/video-loading-lazy-source-poster-deferred.html	CRASH	0/1
+/html/semantics/embedded-content/the-video-element/video-loading-lazy-source-poster-deferred.html	OK	0/1	passes
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-to-eager.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-window-onload.html	OK	1/1
 /html/semantics/embedded-content/the-video-element/video-loading-load-deferred.html	OK	1/1
 /html/semantics/embedded-content/the-video-element/video-loading-load-preload-auto-deferred.html	OK	1/1
-/html/semantics/embedded-content/the-video-element/video-loading-load-preload-metadata-deferred.html	CRASH	0/1
+/html/semantics/embedded-content/the-video-element/video-loading-load-preload-metadata-deferred.html	OK	1/1
 /html/semantics/embedded-content/the-video-element/video-loading-poster-deferred.html	OK	1/1
 /html/semantics/embedded-content/the-video-element/video-tabindex.html	OK	1/1
 /html/semantics/embedded-content/the-video-element/video_crash_empty_src.html	TIMEOUT	0/2	passes
 /html/semantics/embedded-content/the-video-element/video_size_preserved_after_ended.html	TIMEOUT	0/1	passes
-/html/semantics/forms/attributes-common-to-form-controls/dirname-ltr.html	TIMEOUT	0/2	passes
-/html/semantics/forms/attributes-common-to-form-controls/dirname-only-if-applies.html	TIMEOUT	0/4	passes
+/html/semantics/forms/attributes-common-to-form-controls/dirname-ltr.html	OK	0/2	passes
+/html/semantics/forms/attributes-common-to-form-controls/dirname-only-if-applies.html	OK	0/4	passes
 /html/semantics/forms/attributes-common-to-form-controls/dirname-rtl-auto.html	TIMEOUT	0/2	passes
-/html/semantics/forms/attributes-common-to-form-controls/dirname-rtl-inherited.html	TIMEOUT	0/2	passes
+/html/semantics/forms/attributes-common-to-form-controls/dirname-rtl-inherited.html	OK	0/2	passes
 /html/semantics/forms/attributes-common-to-form-controls/disabled-elements-01.html	OK	12/16
 	FAIL	Test [button]: click() should not dispatch a click event
 	FAIL	Test [input]: click() should not dispatch a click event
@@ -5934,7 +5932,7 @@
 	FAIL	Failing SubmitEvent constructor
 	FAIL	SubmitEvent.submitter remains set after dispatch in a shadow tree
 /html/semantics/forms/form-submission-0/action-encoding.html	TIMEOUT	0/1	passes
-/html/semantics/forms/form-submission-0/constructing-form-data-set.html	TIMEOUT	6/13	passes
+/html/semantics/forms/form-submission-0/constructing-form-data-set.html	OK	6/13	passes
 	PASS	Files in a application/x-www-form-urlencoded form show up as File objects in the "formData" IDL attribute
 	PASS	Files in a multipart/form-data form show up as File objects in the "formData" IDL attribute
 	PASS	Files in a text/plain form show up as File objects in the "formData" IDL attribute
@@ -5944,16 +5942,32 @@
 /html/semantics/forms/form-submission-0/form-data-set-usv.html	OK	0/2	passes
 /html/semantics/forms/form-submission-0/form-double-submit-2.html	OK	0/1	passes
 /html/semantics/forms/form-submission-0/form-double-submit-3.html	TIMEOUT	0/1	passes
-/html/semantics/forms/form-submission-0/form-double-submit-default-action.html	TIMEOUT	0/5	passes
-/html/semantics/forms/form-submission-0/form-double-submit-input-type-change.html	TIMEOUT	0/20	passes
+/html/semantics/forms/form-submission-0/form-double-submit-default-action.html	OK	5/5
+/html/semantics/forms/form-submission-0/form-double-submit-input-type-change.html	OK	20/20
 /html/semantics/forms/form-submission-0/form-double-submit-multiple-targets.html	TIMEOUT	0/1	passes
-/html/semantics/forms/form-submission-0/form-double-submit-preventdefault-click.html	TIMEOUT	0/3	passes
-/html/semantics/forms/form-submission-0/form-double-submit-preventdefault.html	TIMEOUT	0/2	passes
-/html/semantics/forms/form-submission-0/form-double-submit-requestsubmit.html	TIMEOUT	0/36	passes
+/html/semantics/forms/form-submission-0/form-double-submit-preventdefault-click.html	OK	3/3
+/html/semantics/forms/form-submission-0/form-double-submit-preventdefault.html	TIMEOUT	1/2
+	TIMEOUT	PreventDefaulting form onsubmit should allow submit() to succeed and the second submit() which is invalid should not supersede first one
+/html/semantics/forms/form-submission-0/form-double-submit-requestsubmit.html	OK	24/36
+	FAIL	test runTest with submitterType: button, preventDefaultRequestSubmit: false, preventDefaultSubmitButton: false, passSubmitter: false
+	FAIL	test runTest with submitterType: button, preventDefaultRequestSubmit: false, preventDefaultSubmitButton: false, passSubmitter: true
+	FAIL	test runTest with submitterType: button, preventDefaultRequestSubmit: false, preventDefaultSubmitButton: true, passSubmitter: false
+	FAIL	test runTest with submitterType: button, preventDefaultRequestSubmit: false, preventDefaultSubmitButton: true, passSubmitter: true
+	FAIL	test runTest with submitterType: button, preventDefaultRequestSubmit: true, preventDefaultSubmitButton: false, passSubmitter: false
+	FAIL	test runTest with submitterType: button, preventDefaultRequestSubmit: true, preventDefaultSubmitButton: false, passSubmitter: true
+	FAIL	test runTest with submitterType: input, preventDefaultRequestSubmit: false, preventDefaultSubmitButton: false, passSubmitter: false
+	FAIL	test runTest with submitterType: input, preventDefaultRequestSubmit: false, preventDefaultSubmitButton: false, passSubmitter: true
+	FAIL	test runTest with submitterType: input, preventDefaultRequestSubmit: false, preventDefaultSubmitButton: true, passSubmitter: false
+	FAIL	test runTest with submitterType: input, preventDefaultRequestSubmit: false, preventDefaultSubmitButton: true, passSubmitter: true
+	FAIL	test runTest with submitterType: input, preventDefaultRequestSubmit: true, preventDefaultSubmitButton: false, passSubmitter: false
+	FAIL	test runTest with submitterType: input, preventDefaultRequestSubmit: true, preventDefaultSubmitButton: false, passSubmitter: true
 /html/semantics/forms/form-submission-0/form-double-submit-to-different-origin-frame.html	TIMEOUT	0/1	passes
 /html/semantics/forms/form-submission-0/form-double-submit.html	TIMEOUT	0/1	passes
-/html/semantics/forms/form-submission-0/form-submission-algorithm.html	TIMEOUT	1/12	passes
-	PASS	If firing submission events flag of form is true, then return
+/html/semantics/forms/form-submission-0/form-submission-algorithm.html	OK	8/12
+	FAIL	Cannot navigate (after constructing the entry list)
+	FAIL	Cannot navigate when formdata event listener detaches the submitting iframe
+	FAIL	If constructing entry list flag of form is true, then return
+	FAIL	If form's firing submission events is true, then return; 'invalid' event
 /html/semantics/forms/form-submission-0/form-submit-action.html	TIMEOUT	0/10	passes
 /html/semantics/forms/form-submission-0/form-submit-iframe-then-location-navigate.html	OK	0/1	passes
 /html/semantics/forms/form-submission-0/form-submit-invalid.html	OK	3/3
@@ -5970,9 +5984,9 @@
 	FAIL	Constructing the entry list shouldn't perform newline normalization: \\r in the filename
 	FAIL	Constructing the entry list shouldn't perform newline normalization: \\r\\n in the filename
 /html/semantics/forms/form-submission-0/reparent-form-during-planned-navigation-task.html	OK	0/1	passes
-/html/semantics/forms/form-submission-0/request-submit-activation.html	TIMEOUT	0/2	passes
+/html/semantics/forms/form-submission-0/request-submit-activation.html	OK	2/2
 /html/semantics/forms/form-submission-0/submission-checks.window.html	OK	0/3	passes
-/html/semantics/forms/form-submission-0/submit-button-clicked-in-data-document.html	TIMEOUT	0/1	passes
+/html/semantics/forms/form-submission-0/submit-button-clicked-in-data-document.html	OK	1/1
 /html/semantics/forms/form-submission-0/submit-event-shadow-host.html	OK	1/1
 /html/semantics/forms/form-submission-0/submit-event.html	OK	3/3
 /html/semantics/forms/form-submission-0/text-plain.window.html	TIMEOUT	0/62	passes
@@ -6210,11 +6224,41 @@
 	PASS	dirty indeterminateness doesn't trigger dirty checkedness
 /html/semantics/forms/the-input-element/checkbox.html	OK	1/6	passes
 	PASS	click on non-mutable checkbox doesn't fire the input or change event
-/html/semantics/forms/the-input-element/click-user-gesture.html	TIMEOUT	0/1
+/html/semantics/forms/the-input-element/click-user-gesture.html	OK	7/14
+	FAIL	input[type=color] click() consumes user activation
+	FAIL	input[type=date] click() consumes user activation
+	FAIL	input[type=datetime-local] click() consumes user activation
+	FAIL	input[type=file] click() consumes user activation
+	FAIL	input[type=month] click() consumes user activation
+	FAIL	input[type=time] click() consumes user activation
+	FAIL	input[type=week] click() consumes user activation
 /html/semantics/forms/the-input-element/clone.html	OK	17/19
 	FAIL	Checkbox must retain checked state.
 	FAIL	Radiobutton must retain checked state.
-/html/semantics/forms/the-input-element/cloning-steps.html	TIMEOUT	0/1
+/html/semantics/forms/the-input-element/cloning-steps.html	OK	23/68	passes
+	PASS	input element's value should be cloned
+	PASS	input[type=button] element's checkedness should be cloned
+	PASS	input[type=checkbox] element's checkedness should be cloned
+	PASS	input[type=color] element's checkedness should be cloned
+	PASS	input[type=date] element's checkedness should be cloned
+	PASS	input[type=datetime-local] element's checkedness should be cloned
+	PASS	input[type=email] element's checkedness should be cloned
+	PASS	input[type=file] element's checkedness should be cloned
+	PASS	input[type=hidden] element's checkedness should be cloned
+	PASS	input[type=image] element's checkedness should be cloned
+	PASS	input[type=month] element's checkedness should be cloned
+	PASS	input[type=number] element's checkedness should be cloned
+	PASS	input[type=password] element's checkedness should be cloned
+	PASS	input[type=radio] element's checkedness should be cloned
+	PASS	input[type=range] element's checkedness should be cloned
+	PASS	input[type=reset] element's checkedness should be cloned
+	PASS	input[type=search] element's checkedness should be cloned
+	PASS	input[type=submit] element's checkedness should be cloned
+	PASS	input[type=tel] element's checkedness should be cloned
+	PASS	input[type=text] element's checkedness should be cloned
+	PASS	input[type=time] element's checkedness should be cloned
+	PASS	input[type=url] element's checkedness should be cloned
+	PASS	input[type=week] element's checkedness should be cloned
 /html/semantics/forms/the-input-element/color-attributes.window.html	OK	0/2	passes
 /html/semantics/forms/the-input-element/color.html	OK	1/28	passes
 	PASS	Valid simple color: should return #ffffff
@@ -6278,28 +6322,48 @@
 /html/semantics/forms/the-input-element/files.html	OK	22/24
 	FAIL	setting <input type=file>.files
 	FAIL	setting <input type=file>.files from DataTransfer
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-false-0	TIMEOUT	0/1
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-false-1	TIMEOUT	0/1
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-false-2	TIMEOUT	0/1
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-false-3	TIMEOUT	0/1
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-false-4	TIMEOUT	0/1
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-true-0	TIMEOUT	0/1
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-true-1	TIMEOUT	0/1
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-true-2	TIMEOUT	0/1
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-true-3	TIMEOUT	0/1
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-true-4	TIMEOUT	0/1
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-false-0	TIMEOUT	0/1
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-false-1	TIMEOUT	0/1
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-false-2	TIMEOUT	0/1
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-false-3	TIMEOUT	0/1
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-false-4	TIMEOUT	0/1
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-true-0	TIMEOUT	0/1
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-true-1	TIMEOUT	0/1
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-true-2	TIMEOUT	0/1
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-true-3	TIMEOUT	0/1
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-true-4	TIMEOUT	0/1
-/html/semantics/forms/the-input-element/focus-dynamic-type-change.html	TIMEOUT	0/1
-/html/semantics/forms/the-input-element/hidden-charset-case-sensitive.html	TIMEOUT	0/1	passes
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-false-0	OK	1/5	passes
+	PASS	Document is loaded and focused before blur tests
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-false-1	OK	1/5	passes
+	PASS	Document is loaded and focused before blur tests
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-false-2	OK	1/5	passes
+	PASS	Document is loaded and focused before blur tests
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-false-3	OK	1/5	passes
+	PASS	Document is loaded and focused before blur tests
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-false-4	OK	1/5	passes
+	PASS	Document is loaded and focused before blur tests
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-true-0	OK	1/5	passes
+	PASS	Document is loaded and focused before blur tests
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-true-1	OK	1/5	passes
+	PASS	Document is loaded and focused before blur tests
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-true-2	OK	1/5	passes
+	PASS	Document is loaded and focused before blur tests
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-true-3	OK	1/5	passes
+	PASS	Document is loaded and focused before blur tests
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-true-4	OK	1/5	passes
+	PASS	Document is loaded and focused before blur tests
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-false-0	OK	1/5	passes
+	PASS	Document is loaded and focused before blur tests
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-false-1	OK	1/5	passes
+	PASS	Document is loaded and focused before blur tests
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-false-2	OK	1/5	passes
+	PASS	Document is loaded and focused before blur tests
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-false-3	OK	1/5	passes
+	PASS	Document is loaded and focused before blur tests
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-false-4	OK	1/5	passes
+	PASS	Document is loaded and focused before blur tests
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-true-0	OK	1/5	passes
+	PASS	Document is loaded and focused before blur tests
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-true-1	OK	1/5	passes
+	PASS	Document is loaded and focused before blur tests
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-true-2	OK	1/5	passes
+	PASS	Document is loaded and focused before blur tests
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-true-3	OK	1/5	passes
+	PASS	Document is loaded and focused before blur tests
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-true-4	OK	1/5	passes
+	PASS	Document is loaded and focused before blur tests
+/html/semantics/forms/the-input-element/focus-dynamic-type-change.html	OK	0/40	passes
+/html/semantics/forms/the-input-element/hidden-charset-case-sensitive.html	OK	1/1
 /html/semantics/forms/the-input-element/hidden.html	OK	5/9
 	FAIL	list attribute must return null for hidden
 	FAIL	stepDown does not apply for hidden
@@ -6326,7 +6390,7 @@
 /html/semantics/forms/the-input-element/input-stepup.html	OK	0/53	passes
 /html/semantics/forms/the-input-element/input-submit-remove-jssubmit.html	TIMEOUT	0/1	passes
 /html/semantics/forms/the-input-element/input-type-button.html	OK	5/5
-/html/semantics/forms/the-input-element/input-type-change-submit.html	TIMEOUT	0/20	passes
+/html/semantics/forms/the-input-element/input-type-change-submit.html	OK	20/20
 /html/semantics/forms/the-input-element/input-type-change-value.html	OK	0/2	passes
 /html/semantics/forms/the-input-element/input-type-checkbox-switch-activation.window.html	OK	5/9
 	FAIL	A switch contributes to form data like a checkbox
@@ -6342,7 +6406,7 @@
 /html/semantics/forms/the-input-element/input-type-checkbox-switch.window.html	OK	4/4
 /html/semantics/forms/the-input-element/input-type-checkbox.html	OK	6/7
 	FAIL	changing the checked attribute to a string sets the checkedness state
-/html/semantics/forms/the-input-element/input-untrusted-key-event.html	TIMEOUT	0/1
+/html/semantics/forms/the-input-element/input-untrusted-key-event.html	OK	44/44
 /html/semantics/forms/the-input-element/input-validationmessage.html	OK	1/1
 /html/semantics/forms/the-input-element/input-validity.html	OK	1/1
 /html/semantics/forms/the-input-element/input-value-dirty-flag.html	OK	3/5
@@ -6455,7 +6519,7 @@
 /html/semantics/forms/the-input-element/range-2.html	OK	1/5	passes
 	PASS	range input value set to an integer
 /html/semantics/forms/the-input-element/range-drag-after-selection.html	OK	0/2	passes
-/html/semantics/forms/the-input-element/range.html	OK	10/25	passes
+/html/semantics/forms/the-input-element/range.html	OK	11/25	passes
 	PASS	Illegal value of max attribute
 	PASS	Illegal value of min attribute
 	PASS	Illegal value of step attribute
@@ -6465,12 +6529,13 @@
 	PASS	default value of min attribute in input type=range
 	PASS	max attribute support on input element
 	PASS	min attribute support on input element
+	PASS	range overflow styles
 	PASS	range type support on input element
 /html/semantics/forms/the-input-element/required_attribute.html	OK	1/1
 /html/semantics/forms/the-input-element/reset.html	OK	1/6	passes
 	PASS	the element is barred from constraint validation
 /html/semantics/forms/the-input-element/search_input.html	OK	2/2
-/html/semantics/forms/the-input-element/selection-pointer.html	TIMEOUT	0/1
+/html/semantics/forms/the-input-element/selection-pointer.html	OK	21/21
 /html/semantics/forms/the-input-element/selection-weekmonth.html	OK	4/6
 	FAIL	input type month should not support variable-length selections
 	FAIL	input type week should not support variable-length selections
@@ -6491,9 +6556,9 @@
 	FAIL	input type submit should not support variable-length selections
 	FAIL	input type time should not support variable-length selections
 /html/semantics/forms/the-input-element/show-picker-cross-origin-iframe.html	TIMEOUT	0/4	passes
-/html/semantics/forms/the-input-element/show-picker-disabled-readonly.html	TIMEOUT	0/1
-/html/semantics/forms/the-input-element/show-picker-does-not-focus.html	TIMEOUT	0/1
-/html/semantics/forms/the-input-element/show-picker-user-gesture.html	TIMEOUT	0/1
+/html/semantics/forms/the-input-element/show-picker-disabled-readonly.html	OK	0/44	passes
+/html/semantics/forms/the-input-element/show-picker-does-not-focus.html	OK	0/22	passes
+/html/semantics/forms/the-input-element/show-picker-user-gesture.html	OK	0/63	passes
 /html/semantics/forms/the-input-element/telephone.html	OK	8/13
 	FAIL	The value attribute, if specified, must have a value that contains no "CR" (U+000D)
 	FAIL	The value attribute, if specified, must have a value that contains no "LF" (U+000A)
@@ -6932,7 +6997,7 @@
 	FAIL	tests for U+0000 NULL
 	FAIL	tests for the value setter
 	FAIL	value normalizes CRLF even spread over multiple text nodes
-/html/semantics/forms/the-textarea-element/wrap-enumerated-ascii-case-insensitive.html	TIMEOUT	0/1	passes
+/html/semantics/forms/the-textarea-element/wrap-enumerated-ascii-case-insensitive.html	OK	0/1	passes
 /html/semantics/forms/the-textarea-element/wrapping-transformation.window.html	OK	3/8	passes
 	PASS	Textarea wrapping transformation: wrapping round-trips: One\ntwo\nthree\nintermingled\n\nlines\nand so
 	PASS	Textarea wrapping transformation: wrapping round-trips: Some text that is too long for the\n\n\nspecified character width.
@@ -6957,7 +7022,8 @@
 	FAIL	HTMLMenuItemElement must not be not present
 /html/semantics/interactive-elements/the-details-element/auto-expand-details-element-fragment.html	OK	0/1	passes
 /html/semantics/interactive-elements/the-details-element/closed-details-layout-apis.tentative.html	OK	0/1	passes
-/html/semantics/interactive-elements/the-details-element/details-content-user-modify.html	OK	0/2	passes
+/html/semantics/interactive-elements/the-details-element/details-content-user-modify.html	OK	1/2
+	FAIL	Light-DOM contenteditable inside <details> remains editable
 /html/semantics/interactive-elements/the-details-element/details-keyboard-activation.html	OK	0/1	passes
 /html/semantics/interactive-elements/the-details-element/details-name-exclusivity-fragment-insertion.html	OK	0/1	passes
 /html/semantics/interactive-elements/the-details-element/details-toggle-source-commandfor.tentative.html	OK	0/1	passes
@@ -7134,8 +7200,12 @@
 	FAIL	e.style['interest-delay-start'] = "auto" should not set the property value
 	FAIL	e.style['interest-delay-start'] = "foo" should not set the property value
 	FAIL	e.style['interest-delay-start'] = "none" should not set the property value
-/html/semantics/interestfor/interestfor-css-shorthands.tentative.html	OK	1/26	passes
+/html/semantics/interestfor/interestfor-css-shorthands.tentative.html	OK	5/26	passes
 	PASS	e.style['interest-delay'] = "" should not set the property value
+	PASS	e.style['interest-delay'] = "0" should not set the property value
+	PASS	e.style['interest-delay'] = "0.23s 0.23s 0.23s" should not set the property value
+	PASS	e.style['interest-delay'] = "0.23s normal normal" should not set the property value
+	PASS	e.style['interest-delay'] = "normal normal normal" should not set the property value
 /html/semantics/interestfor/interestfor-delay-end.tentative.html?method=focus	OK	0/5	passes
 /html/semantics/interestfor/interestfor-delay-end.tentative.html?method=hover	OK	0/5	passes
 /html/semantics/interestfor/interestfor-delay-start-descendants.tentative.html	ERROR	0/1	passes
@@ -7164,12 +7234,11 @@
 /html/semantics/interestfor/interestfor-pseudo-element-table-cell.tentative.html	OK	0/2	passes
 /html/semantics/interestfor/interestfor-pseudo-element.tentative.html	TIMEOUT	0/5	passes
 /html/semantics/interestfor/interestfor-retrigger-on-esc.tentative.html	OK	0/1	passes
-/html/semantics/interestfor/interestfor-suppress-focus-interest-reset.tentative.html	TIMEOUT	0/2	passes
+/html/semantics/interestfor/interestfor-suppress-focus-interest-reset.tentative.html	ERROR	0/2	passes
 /html/semantics/interestfor/interestfor-svg-a-event-dispatch.tentative.html	TIMEOUT	0/2	passes
 /html/semantics/interestfor/interestfor-user-select.tentative.html	OK	0/1	passes
-/html/semantics/interfaces.html	OK	294/438
+/html/semantics/interfaces.html	OK	297/438
 	FAIL	Interfaces for APPLET: createElement
-	FAIL	Interfaces for AREA: createElement
 	FAIL	Interfaces for ATTACHMENT: createElement
 	FAIL	Interfaces for BASE: createElement
 	FAIL	Interfaces for BGSOUND: createElement
@@ -7219,8 +7288,6 @@
 	FAIL	Interfaces for XXX: createElement
 	FAIL	Interfaces for applet: useNS
 	FAIL	Interfaces for applet: useParser
-	FAIL	Interfaces for area: useNS
-	FAIL	Interfaces for area: useParser
 	FAIL	Interfaces for attachment: useNS
 	FAIL	Interfaces for attachment: useParser
 	FAIL	Interfaces for base: useNS
@@ -7689,10 +7756,10 @@
 /html/semantics/scripting-1/the-script-element/execution-timing/104.html	OK	1/1
 /html/semantics/scripting-1/the-script-element/execution-timing/105.html	OK	1/1
 /html/semantics/scripting-1/the-script-element/execution-timing/106-defer-import.html	OK	0/1	passes
-/html/semantics/scripting-1/the-script-element/execution-timing/106-defer-noimport.html	OK	0/1	passes
+/html/semantics/scripting-1/the-script-element/execution-timing/106-defer-noimport.html	OK	1/1
 /html/semantics/scripting-1/the-script-element/execution-timing/106-external-import.html	OK	0/1	passes
 /html/semantics/scripting-1/the-script-element/execution-timing/106-external-module-import.html	OK	0/1	passes
-/html/semantics/scripting-1/the-script-element/execution-timing/106-external-module-noimport.html	OK	0/1	passes
+/html/semantics/scripting-1/the-script-element/execution-timing/106-external-module-noimport.html	OK	1/1
 /html/semantics/scripting-1/the-script-element/execution-timing/106-external-noimport.html	OK	1/1
 /html/semantics/scripting-1/the-script-element/execution-timing/106-import.html	OK	0/1	passes
 /html/semantics/scripting-1/the-script-element/execution-timing/106-module-import.html	OK	0/1	passes
@@ -8207,8 +8274,12 @@
 /html/semantics/scripting-1/the-script-element/text-module/large-import.window.html	OK	0/1	passes
 /html/semantics/scripting-1/the-script-element/text-module/module.html	OK	0/1	passes
 /html/semantics/scripting-1/the-script-element/text-module/script-element-json-src.html	OK	1/1
-/html/semantics/scripting-1/the-template-element/additions-to-parsing-xhtml-documents/node-document.html	OK	0/5	passes
-/html/semantics/scripting-1/the-template-element/additions-to-parsing-xhtml-documents/template-child-nodes.html	OK	0/4	passes
+/html/semantics/scripting-1/the-template-element/additions-to-parsing-xhtml-documents/node-document.html	OK	2/5	passes
+	PASS	Parsing XHTML: Node's node document must be set to that of the element to which it will be appended. Test empty template
+	PASS	Parsing XHTML: Node's node document must be set to that of the element to which it will be appended. Test not empty template
+/html/semantics/scripting-1/the-template-element/additions-to-parsing-xhtml-documents/template-child-nodes.html	OK	2/4
+	FAIL	Child nodes of nested template element in XHTML documents must be appended to template content. Test loading XHTML document from a file
+	FAIL	Child nodes of template element in XHTML documents must be appended to template content. Test loading XHTML document from a file
 /html/semantics/scripting-1/the-template-element/additions-to-serializing-xhtml-documents/outerhtml.html	OK	0/3	passes
 /html/semantics/scripting-1/the-template-element/additions-to-the-steps-to-clone-a-node/template-clone-children.html	OK	1/3	passes
 	PASS	Clone template node. Test call to cloneNode(true)
@@ -8266,8 +8337,7 @@
 	FAIL	template.htmlFor (<template for>): setAttribute() to undefined
 	FAIL	template.htmlFor (<template for>): typeof IDL attribute
 	FAIL	template.tabIndex: setAttribute() to "-0"
-/html/semantics/scripting-1/the-template-element/serializing-html-templates/outerhtml.html	OK	2/3
-	FAIL	Template contents should be serialized instead of template element if serializing template element. Test serializing whole document
+/html/semantics/scripting-1/the-template-element/serializing-html-templates/outerhtml.html	OK	3/3
 /html/semantics/scripting-1/the-template-element/template-element/content-attribute.html	OK	5/7
 	FAIL	Content attribute of template element is read-only. Test content attribute of a document loaded from a file
 	FAIL	Content attribute of template element is read-only. Text value of content attribute of template tag should be ignored, when loading document from a file
@@ -8358,7 +8428,7 @@
 /html/semantics/scripting-1/the-template-element/template-for/template-for-shadowrootmode-not-attached.html	OK	0/8	passes
 /html/semantics/scripting-1/the-template-element/template-for/template-for-style-in-head.html	OK	0/1	passes
 /html/semantics/scripting-1/the-template-element/template-for/template-for-style.html	OK	1/1
-/html/semantics/scripting-1/the-template-element/template-for/template-for-superseded-by-shadowrootmode.html	OK	0/1	passes
+/html/semantics/scripting-1/the-template-element/template-for/template-for-superseded-by-shadowrootmode.html	OK	1/1
 /html/semantics/scripting-1/the-template-element/template-for/template-for-supersedes-invalid-shadowrootmode.html	OK	0/1	passes
 /html/semantics/scripting-1/the-template-element/template-for/template-for-title.html	OK	0/1	passes
 /html/semantics/scripting-1/the-template-element/template-for/template-for-unclosed-content.html	OK	0/10	passes
@@ -8610,24 +8680,32 @@
 /html/semantics/the-button-element/command-and-commandfor/on-video-behavior.tentative.html	TIMEOUT	0/12	passes
 /html/semantics/the-button-element/command-and-commandfor/source-attribute-retargeting.html	OK	0/3	passes
 /html/semantics/the-button-element/command-and-commandfor/toggleevent-source-attribute-retargeting.html	OK	0/3	passes
-/html/syntax/charset/meta-charset-double-quotes.html	OK	0/1	passes
-/html/syntax/charset/meta-charset-no-quotes.html	OK	0/1	passes
-/html/syntax/charset/meta-charset-single-quotes.html	OK	0/1	passes
+/html/syntax/charset/meta-charset-double-quotes.html	OK	1/1
+/html/syntax/charset/meta-charset-no-quotes.html	OK	1/1
+/html/syntax/charset/meta-charset-single-quotes.html	OK	1/1
 /html/syntax/charset/meta-commented-out.html	OK	1/1
-/html/syntax/charset/meta-http-equiv-attribute-order.html	OK	0/1	passes
-/html/syntax/charset/meta-http-equiv-double-quotes.html	OK	0/1	passes
-/html/syntax/charset/meta-http-equiv-no-quotes.html	OK	0/1	passes
-/html/syntax/charset/meta-http-equiv-single-quotes.html	OK	0/1	passes
+/html/syntax/charset/meta-http-equiv-attribute-order.html	OK	1/1
+/html/syntax/charset/meta-http-equiv-double-quotes.html	OK	1/1
+/html/syntax/charset/meta-http-equiv-no-quotes.html	OK	1/1
+/html/syntax/charset/meta-http-equiv-single-quotes.html	OK	1/1
 /html/syntax/charset/with-inheritance.html	OK	0/22	passes
-/html/syntax/charset/without-inheritance.html	TIMEOUT	0/1
+/html/syntax/charset/without-inheritance.html	OK	8/22	passes
+	PASS	Check http://127.0.0.1:55303/html/syntax/charset/after-bogus-after-1kb.html
+	PASS	Check http://127.0.0.1:55303/html/syntax/charset/after-head-after-1kb-crlf.html
+	PASS	Check http://127.0.0.1:55303/html/syntax/charset/after-head-after-1kb.html
+	PASS	Check http://127.0.0.1:55303/html/syntax/charset/document-write.html
+	PASS	Check http://127.0.0.1:55303/html/syntax/charset/in-comment.html
+	PASS	Check http://127.0.0.1:55303/html/syntax/charset/in-noscript-after-template-after-1kb.html
+	PASS	Check http://127.0.0.1:55303/html/syntax/charset/in-svg-in-cdata.html
+	PASS	Check http://127.0.0.1:55303/html/syntax/charset/in-template-after-1kb.html
 /html/syntax/charset/xhr.html	OK	0/22	passes
 /html/syntax/parsing-html-fragments/fragment-parse-form-in-template-001.html	OK	1/1
 /html/syntax/parsing-html-fragments/fragment-parse-form-in-template-002.html	OK	0/1	passes
 /html/syntax/parsing-html-fragments/fragment-parse-form-owner-001.html	OK	2/4
 	FAIL	parser-assigned form owner in a DOMParser document
 	FAIL	parser-assigned form owner in a document parse
-/html/syntax/parsing-html-fragments/the-input-byte-stream-003.html	TIMEOUT	0/1
-/html/syntax/parsing-html-fragments/the-input-byte-stream-004.html	TIMEOUT	0/1
+/html/syntax/parsing-html-fragments/the-input-byte-stream-003.html	OK	0/1	passes
+/html/syntax/parsing-html-fragments/the-input-byte-stream-004.html	OK	0/1	passes
 /html/syntax/parsing-html-fragments/tokenizer-modes-001.html	OK	9/10
 	FAIL	</noscript> should not break out of noscript.
 /html/syntax/parsing-xml-fragments/innerHTML-already-started.html	OK	3/5
@@ -8854,14 +8932,14 @@
 	FAIL	p in annotation-xml encoding=TEXT/HTML stays as child of annotation-xml
 	FAIL	p in annotation-xml encoding=application/xhtml+xml stays as child of annotation-xml
 	FAIL	p in annotation-xml encoding=text/html stays as child of annotation-xml
-/html/syntax/parsing/meta-inhead-insertion-mode.html	OK	0/1	passes
+/html/syntax/parsing/meta-inhead-insertion-mode.html	OK	1/1
 /html/syntax/parsing/misnested-form-in-template.html	OK	1/1
 /html/syntax/parsing/named-character-references.html	OK	2231/2231
 /html/syntax/parsing/newline-normalization-cr-then-lf.html	OK	6/6
 /html/syntax/parsing/no-doctype-name.html	OK	0/1	passes
 /html/syntax/parsing/noscript-template-querySelector.html	OK	3/3
 /html/syntax/parsing/processing-instruction-parsing.html	OK	0/5	passes
-/html/syntax/parsing/quotes-in-meta.html	OK	0/1	passes
+/html/syntax/parsing/quotes-in-meta.html	OK	1/1
 /html/syntax/parsing/template/additions-to-foster-parenting/template-is-a-foster-parent-element.html	OK	2/2
 /html/syntax/parsing/template/additions-to-foster-parenting/template-is-not-a-foster-parent-element.html	OK	2/2
 /html/syntax/parsing/template/additions-to-the-in-body-insertion-mode/generating-of-implied-end-tags.html	OK	4/6
@@ -8942,7 +9020,8 @@
 	FAIL	outerHTML Non-'xmlns' attribute in the xmlns namespace
 /html/syntax/serializing-html-fragments/template.html	OK	1/2
 	FAIL	HTML fragment serialization algorithm should be applied to the template content
-/html/syntax/serializing-xml-fragments/outerHTML.html	OK	0/1	passes
+/html/syntax/serializing-xml-fragments/outerHTML.html	OK	1/112	passes
+	PASS	HTML Test: element.outerHTML to verify XML fragment serialization algorithm
 /html/syntax/xmldecl/xmldecl-1.html	OK	0/40	passes
 /html/user-activation/activation-trigger-keyboard-enter.html	TIMEOUT	0/1	passes
 /html/user-activation/activation-trigger-keyboard-escape.html	TIMEOUT	0/1	passes
@@ -8965,10 +9044,10 @@
 /html/user-activation/iframe-traverse-to-entry-initiated-by-crossorigin-parent.html	TIMEOUT	0/1	passes
 /html/user-activation/message-event-init.tentative.html	OK	1/2
 	FAIL	MessageEventInit user activation not set
-/html/user-activation/navigate-initiated-by-crossorigin.html	TIMEOUT	0/1	passes
-/html/user-activation/navigate-sameorigin-chain.html	TIMEOUT	0/1	passes
+/html/user-activation/navigate-initiated-by-crossorigin.html	OK	0/1	passes
+/html/user-activation/navigate-sameorigin-chain.html	TIMEOUT	0/1
 /html/user-activation/navigate-to-crossorigin.html	TIMEOUT	0/1	passes
-/html/user-activation/navigate-to-csp-sandboxed-document.html	TIMEOUT	0/1	passes
+/html/user-activation/navigate-to-csp-sandboxed-document.html	OK	0/1	passes
 /html/user-activation/navigate-to-javascript-url.html	TIMEOUT	0/1	passes
 /html/user-activation/navigate-to-sameorigin.html	TIMEOUT	0/1	passes
 /html/user-activation/navigate-top-initiated-by-crossorigin-iframe.html	TIMEOUT	0/1	passes
@@ -8976,8 +9055,8 @@
 /html/user-activation/navigation-api-entry-points.html?navigate	TIMEOUT	0/1	passes
 /html/user-activation/navigation-api-entry-points.html?reload	TIMEOUT	0/1	passes
 /html/user-activation/navigation-api-entry-points.html?traverse	TIMEOUT	0/1	passes
-/html/user-activation/navigation-api-entry-points.html?traverse-to	TIMEOUT	0/1	passes
-/html/user-activation/navigation-state-reset-sameorigin.html	TIMEOUT	0/1	passes
+/html/user-activation/navigation-api-entry-points.html?traverse-to	TIMEOUT	0/1
+/html/user-activation/navigation-state-reset-sameorigin.html	TIMEOUT	0/1
 /html/user-activation/no-activation-thru-escape-key.html	OK	0/1	passes
 /html/user-activation/propagation-sameorigin.html	TIMEOUT	0/1	passes
 /html/user-activation/reload-of-crossorigin-initiated-entry.html?history-go-zero	TIMEOUT	0/1	passes
@@ -9164,20 +9243,17 @@
 /html/webappapis/dynamic-markup-insertion/document-writeln/document.writeln-02.html	OK	1/3	passes
 	PASS	Calling document.writeln with null and undefined
 /html/webappapis/dynamic-markup-insertion/document-writeln/document.writeln-03.html	OK	0/1	passes
-/html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe-encoding.html	ERROR	0/1
-/html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe-quirks.window.html	OK	0/7	passes
-/html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe-style-attribute.html	OK	3/4
-	FAIL	Parsing of invalid style attribute
+/html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe-encoding.html	OK	3/3
+/html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe-quirks.window.html	OK	7/7
+/html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe-style-attribute.html	OK	4/4
 /html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe-url-base-pushstate.html	OK	0/6	passes
 /html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe-url-base.html	OK	0/6	passes
-/html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe-url-moretests.html	OK	1/5	passes
-	PASS	Document.parseHTMLUnsafe: Document's url
+/html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe-url-moretests.html	OK	3/5
+	FAIL	Child window after navigation
+	FAIL	Child window crossing navigation
 /html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe-url-pushstate.html	OK	0/6	passes
 /html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe-url.html	OK	0/6	passes
-/html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe.html	OK	3/9	passes
-	PASS	Document.parseHTMLUnsafe parses HTML tag soup with no problems
-	PASS	Document.parseHTMLUnsafe should handle the content of <noembed> as raw text
-	PASS	script is found synchronously even when there is a css import
+/html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe.html	OK	9/9
 /html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Element-setHTMLUnsafe-04.html	OK	0/1	passes
 /html/webappapis/dynamic-markup-insertion/html-unsafe-methods/setHTMLUnsafe-CEReactions.html	OK	0/2	passes
 /html/webappapis/dynamic-markup-insertion/html-unsafe-methods/setHTMLUnsafe-runScripts.html	OK	18/28
@@ -9210,8 +9286,8 @@
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/bailout-side-effects-xml.window.html	TIMEOUT	0/1	passes
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/beforeunload.window.html	OK	0/1	passes
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/crbug-583445-regression.window.html	TIMEOUT	0/1	passes
-/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/custom-element.window.html	TIMEOUT	0/1
-/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/document-open-cancels-javascript-url-navigation.html	TIMEOUT	0/1
+/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/custom-element.window.html	OK	0/2	passes
+/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/document-open-cancels-javascript-url-navigation.html	OK	0/1	passes
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/document.open-02.html	OK	0/2	passes
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/document.open-03.html	TIMEOUT	0/1	passes
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/encoding.window.html	OK	0/1	passes
@@ -9226,7 +9302,7 @@
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/open-with-defer-script-during-initial-about-blank-load.html	OK	0/1	passes
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/origin-check-in-document-open-basic.html	OK	1/2
 	FAIL	It should be possible to open same origin documents.
-/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/quirks.window.html	ERROR	0/4	passes
+/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/quirks.window.html	TIMEOUT	0/1
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/readiness.window.html	OK	0/1	passes
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/reload.window.html	OK	0/1	passes
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/remove-initial-about-blankness.window.html	OK	0/2	passes
@@ -9236,8 +9312,8 @@
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/unload.window.html	OK	0/1	passes
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/url-entry-document-sync-call.window.html	OK	0/3	passes
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/url-entry-document.window.html	OK	0/1	passes
-/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/url-fragment.window.html	TIMEOUT	0/2	passes
-/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/url.window.html	TIMEOUT	0/5	passes
+/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/url-fragment.window.html	TIMEOUT	0/1
+/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/url.window.html	TIMEOUT	0/1
 /html/webappapis/dynamic-markup-insertion/the-innerhtml-property/annotation-xml-fragment-parsing.html	OK	1/2
 	FAIL	HTML parsing does apply in <annotation-xml encoding="application/xhtml+xml">
 /html/webappapis/dynamic-markup-insertion/the-outerhtml-property/outerhtml-documentfragment.html	OK	1/1
@@ -9556,28 +9632,27 @@
 /html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/promise-rejection-events-many-promises.html	TIMEOUT	0/6	passes
 /html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/promise-rejection-events-onerror.html	TIMEOUT	0/1	passes
 /html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/promise-rejection-events.dedicatedworker.html	TIMEOUT	0/1
-/html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/promise-rejection-events.html	TIMEOUT	21/43	passes
-	PASS	delayed handling: a microtask delay before attaching a handler prevents both events (Promise.reject-created promise)
-	PASS	delayed handling: a microtask delay before attaching a handler prevents both events (immediately-rejected new Promise-created promise)
-	PASS	delayed handling: a microtask delay before attaching the handler, and before rejecting the promise, indirected through Promise.all
-	PASS	delayed handling: a task delay before attaching a handler prevents unhandledrejection
-	PASS	delayed handling: delaying handling by setTimeout(,10) will cause both events to fire
-	PASS	delayed handling: queueTask after promise creation/rejection, plus many promise microtasks, is not too late to attach a rejection handler
-	PASS	delayed handling: queueTask after promise creation/rejection, plus promise microtasks, is not too late to attach a rejection handler
-	PASS	delayed handling: queueTask before promise creation/rejection, plus many promise microtasks, is not too late to attach a rejection handler
-	PASS	microtask nesting: attaching a handler inside a combination of mutationObserverMicrotask + promise microtasks
-	PASS	microtask nesting: attaching a handler inside a combination of mutationObserverMicrotask + promise microtasks, all inside a queueTask
-	PASS	microtask nesting: attaching a handler inside a combination of mutationObserverMicrotask + promise microtasks, all inside a setTimeout
-	PASS	microtask nesting: attaching a handler inside a combination of promise microtasks + mutationObserverMicrotask
-	PASS	microtask nesting: attaching a handler inside a combination of promise microtasks + mutationObserverMicrotask, all inside a queueTask
-	PASS	microtask nesting: attaching a handler inside a combination of promise microtasks + mutationObserverMicrotask, all inside a setTimeout
-	PASS	no unhandledrejection/rejectionhandled: all inside a queued task, a rejection handler attached synchronously to a promise created from returning a Promise.reject-created promise in a fulfillment handler
-	PASS	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise created from returning a Promise.reject-created promise in a fulfillment handler
-	PASS	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise created from returning a setTimeout-delayed rejection in a fulfillment handler
-	PASS	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise created from throwing in a fulfillment handler
-	PASS	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise from Promise.reject
-	PASS	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise from Promise.reject, indirecting through Promise.all
-	PASS	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a synchronously-rejected promise created with new Promise
+/html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/promise-rejection-events.html	TIMEOUT	23/43
+	TIMEOUT	delayed handling: a nested-queueTask after promise creation/rejection, plus many promise microtasks, is too late to attach a rejection handler
+	TIMEOUT	delayed handling: a nested-queueTask after promise creation/rejection, plus promise microtasks, is too late to attach a rejection handler
+	TIMEOUT	delayed handling: a nested-queueTask before promise creation/rejection, plus many promise microtasks, is too late to attach a rejection handler
+	TIMEOUT	delayed handling: a nested-task delay before attaching a handler causes unhandledrejection
+	TIMEOUT	mutationObserverMicrotask vs. queueTask ordering is not disturbed inside unhandledrejection events
+	TIMEOUT	queueTask ordering vs. the task queued for unhandled rejection notification (1)
+	TIMEOUT	queueTask ordering vs. the task queued for unhandled rejection notification (2)
+	TIMEOUT	rejectionhandled is dispatched from a queued task, and not immediately
+	TIMEOUT	unhandledrejection: from Promise.reject
+	TIMEOUT	unhandledrejection: from Promise.reject, indirected through Promise.all
+	TIMEOUT	unhandledrejection: from a setTimeout-delayed rejection
+	TIMEOUT	unhandledrejection: from a synchronous rejection in new Promise
+	TIMEOUT	unhandledrejection: from a task-delayed rejection
+	TIMEOUT	unhandledrejection: from a throw in a fulfillment handler
+	TIMEOUT	unhandledrejection: from a throw in a rejection handler attached one microtask after a setTimeout-delayed rejection
+	TIMEOUT	unhandledrejection: from a throw in a rejection handler chained off of Promise.reject
+	TIMEOUT	unhandledrejection: from a throw in a rejection handler chained off of a setTimeout-delayed rejection
+	TIMEOUT	unhandledrejection: from createImageBitmap which is UA triggered
+	TIMEOUT	unhandledrejection: from returning a Promise.reject-created rejection in a fulfillment handler
+	TIMEOUT	unhandledrejection: from returning a setTimeout-delayed rejection in a fulfillment handler
 /html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/promise-resolution-order.html	TIMEOUT	0/1	passes
 /html/webappapis/scripting/processing-model-2/window-onerror-event-throw-null.html	OK	0/1	passes
 /html/webappapis/scripting/processing-model-2/window-onerror-parse-error.html	OK	0/1	passes
