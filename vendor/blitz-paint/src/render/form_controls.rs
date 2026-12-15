@@ -45,6 +45,47 @@ impl ElementCx<'_, '_> {
     }
 }
 
+impl ElementCx<'_, '_> {
+    /// sarko patch: a drop-down `<select>` (blitz-dom layout/select.rs): the selected option's
+    /// label, vertically centred and clipped to the content box, and with native appearance an
+    /// arrow at the end of the content box.
+    pub(super) fn draw_select(&self, scene: &mut impl PaintScene) {
+        let Some(layout) = self.element.select_label.as_deref() else {
+            return;
+        };
+        let content = self.frame.content_box();
+        let color = self.style.clone_color().as_srgb_color();
+        let arrow = blitz_dom::select::has_arrow(&self.style);
+        let (inset, arrow_w) = if arrow {
+            (blitz_dom::select::TEXT_INSET as f64 * self.scale, blitz_dom::select::ARROW_WIDTH as f64 * self.scale)
+        } else {
+            (0.0, 0.0)
+        };
+        let clip = kurbo::Rect::new(content.x0, content.y0, (content.x1 - arrow_w).max(content.x0), content.y1);
+        let y = content.y0 + ((content.height() - layout.height() as f64) / 2.0).max(0.0);
+        scene.push_clip_layer(Fill::NonZero, self.transform, &clip);
+        crate::text::stroke_text(
+            scene,
+            layout.lines(),
+            self.context.dom,
+            self.transform * Affine::translate((content.x0 + inset, y)),
+            crate::text::TextPaintOptions { scale: self.scale, brush_override: Some(color) },
+            self.node.id,
+            &mut self.context.draw_text_context.borrow_mut(),
+        );
+        scene.pop_layer();
+        if arrow {
+            let (cx, cy, s) = (content.x1 - arrow_w / 2.0, content.center().y, self.scale);
+            let mut path = BezPath::new();
+            path.move_to((cx - 4.0 * s, cy - 2.0 * s));
+            path.line_to((cx, cy + 2.0 * s));
+            path.line_to((cx + 4.0 * s, cy - 2.0 * s));
+            let stroke = Stroke::new(1.5 * s).with_caps(Cap::Round).with_join(Join::Round);
+            scene.stroke(&stroke, self.transform, color, None, &path, AntiAliasing::Enabled);
+        }
+    }
+}
+
 fn draw_checkbox(
     scene: &mut impl PaintScene,
     checked: bool,

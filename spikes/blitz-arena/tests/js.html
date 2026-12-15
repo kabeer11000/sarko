@@ -149,6 +149,21 @@ body { font-family: sans-serif; margin: 20px }
   sheet.insertRule('#fetched { color: blue }', 1);
   check('CSSOM styleSheets / insertRule', document.styleSheets.length >= 2 && sheet.cssRules.length === 2 && sheet.cssRules[1].selectorText === '#fetched');
 
+  (function () {
+    // A drop-down <select> is a box showing its selected option (vendor blitz-dom
+    // layout/select.rs): it has a height without an explicit one, also as a flex item with a
+    // percentage height (icon.kitchen's form fields collapsed to 0 px).
+    const w = document.createElement('div');
+    w.style.cssText = 'display:inline-flex';
+    w.innerHTML = '<select style="appearance:none;height:100%;line-height:24px;font-size:12px;border:0;padding:0"><option>None</option><option>Drop shadow</option></select>';
+    const plain = document.createElement('select');
+    plain.innerHTML = '<option>a</option><option selected>Longer label</option>';
+    document.body.append(w, plain);
+    const a = w.firstChild.getBoundingClientRect(), b = plain.getBoundingClientRect();
+    w.remove(); plain.remove();
+    check('drop-down <select> box: label height, widest-option width', a.height === 24 && a.width > 40 && b.height >= 15 && b.height <= 24 && b.width > a.width - 20);
+  })();
+
   // Asynchronous checks; the page finishes when all settle (or after 5 s).
   const later = (name, p) => Promise.race([p, new Promise((r) => setTimeout(() => r(false), 5000))]).then((ok) => check(name, !!ok), (e) => check(name + ': ' + e, false));
   const log = [];
