@@ -219,7 +219,8 @@ unsafe extern "C" fn fr_queue(cleanup: *mut mozjs::jsapi::JSFunction, incumbent:
 // ---------------------------------------------------------------------------------------
 // __n: the native-op dispatcher
 
-const MAX_ARGS: u32 = 8;
+// WebGL calls carry up to 18 (texImage: context, entry point and 16 arguments).
+const MAX_ARGS: u32 = 20;
 
 unsafe extern "C" {
     /// SpiderMonkey's shell testing functions (inIon, gc, ...): only with SARKO_SM_TESTING=1.

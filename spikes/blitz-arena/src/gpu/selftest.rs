@@ -1,7 +1,7 @@
 //! `browser --selftest --gpu-apis`: WebGPU compute readback, error scopes, a triangle rendered
 //! into a texture and into a <canvas> (pixel-checked through the CPU renderer), then a
-//! cross-process hibernate/revive that reuses the page's buffers and pipelines. Fixture:
-//! tests/gpu/webgpu.html.
+//! cross-process hibernate/revive that reuses the page's buffers and pipelines; the same for a
+//! WebGL 2 textured quad. Fixtures: tests/gpu/webgpu.html, tests/gpu/webgl.html.
 
 use crate::engine::{App, CHROME_H};
 use std::time::{Duration, Instant};
@@ -41,6 +41,9 @@ fn wait(app: &mut App, i: usize, cond: &str, secs: u64) -> bool {
     }
     false
 }
+
+/// webgl.html's four quadrants: red, green (bottom row), blue, white.
+const GL_PX: &str = "255,0,0,255 0,255,0,255 0,0,255,255 255,255,255,255";
 
 struct Checks(u32, u32);
 impl Checks {
@@ -91,6 +94,16 @@ pub fn run(app: &mut App, child: bool) -> bool {
             c.check("GPU renderer: first GPU use after revive opens no device", ms < 200.0, format!("{ms:.0} ms"));
         }
         c.check("no uncaptured errors after revive", eval(app, 0, "window.__r.uncaptured || 0") == "0", eval(app, 0, "window.__r.lastError"));
+        // WebGL tab: default framebuffer read back at freeze, objects rebuilt on use.
+        app.active = 1;
+        app.ensure_live();
+        let t0 = Instant::now();
+        eval(app, 1, "(window.__glAfterRevive(), 1)");
+        let ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let before = eval(app, 1, "window.__glRev.before");
+        c.check("WebGL framebuffer survives cross-process revive", before == GL_PX, before);
+        let after = eval(app, 1, "window.__glRev.after + ' err ' + window.__glRev.err");
+        c.check("WebGL redraw with revived texture, buffer, program, uniform", after == "0,0,0,255 0,255,0,255 0,0,255,255 0,255,255,255 err 0", format!("{after} (first GL use after revive {ms:.0} ms)"));
         println!("GPU CHILD {} passed, {} failed", c.0, c.1);
         return c.1 == 0;
     }
@@ -123,6 +136,11 @@ pub fn run(app: &mut App, child: bool) -> bool {
     let v: Vec<Vec<f64>> = serde_json::from_str(&churn).unwrap_or_default();
     let freed = v.len() == 3 && v[1][0] >= v[0][0] + 600.0 && v[2][0] <= v[0][0] + 100.0 && v[2][2] <= v[0][2] + 100.0;
     c.check("FinalizationRegistry releases dropped GPU objects", freed, format!("[log, released, objects, compositor] before/after create/after gc: {churn}"));
+    // WebGL 2: a textured, tinted quad (tests/gpu/webgl.html).
+    app.new_tab(&page("webgl.html"));
+    let gl_done = wait(app, 1, "window.__gl !== undefined", 20);
+    let px = eval(app, 1, "window.__gl.px + ' err ' + window.__gl.err");
+    c.check("WebGL 2 textured quad (readPixels)", gl_done && px == format!("{GL_PX} err 0"), px);
     // Hibernate (reads GPU contents into the arena) and revive in a new process.
     app.renderer = None;
     app.save_session();

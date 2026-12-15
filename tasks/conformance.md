@@ -269,8 +269,21 @@ CTS test (169) in sarko-manifest-extra.txt. Run: `browser --selftest --wpt sarko
 - Left: ~620 NOTRUN in createTexture/createBindGroup tests that need more than 60 s at ~50 ms
   per case (the count varies by run and job count), external textures, render bundles,
   mappedAtCreation on invalid buffers, ArrayBuffer detach on postMessage.
-- Khronos WebGL conformance: not imported (webgl/ is not in select.py's DIRS); WebGL itself is
-  not implemented yet (tasks/gpu-apis.md step 4), so its score is 0.
+
+### Khronos WebGL conformance subset (2026-12-15, gpu-apis, GTX 1070, release build)
+`tests/wpt/sarko-webgl/` holds KhronosGroup/WebGL 39443210f7f8 sdk/tests (js/, resources/ and
+conformance/{rendering,state,buffers,canvas,context,textures/misc},
+conformance2/{rendering,state,buffers}; `scripts/wpt/webgl-conformance.sh`), with an adapter
+prepended to js/js-test-pre.js that turns testPassed/testFailed into runner subtests. One
+manifest line per page (235). Run: `browser --selftest --wpt sarko-webgl --wpt-jobs 8`
+(about 3 min); baseline `expect/sarko-webgl.txt`.
+- Before WebGL: 6/246 (no context; most pages timed out).
+- WebGL 2/1 on wgpu: 20695/22399 subtests (92.4%): conformance/buffers 252/257, canvas
+  662/846, context 1210/1274, rendering 980/987, state 659/665, textures/misc 11112/11411;
+  conformance2/buffers 1603/1687, rendering 4123/5173, state 94/99.
+- Biggest failure groups: drawImage of a WebGL canvas into a 2D canvas, 16-bit and float
+  texture conversions, copyTexImage format validation, conformance2/rendering blit and
+  multisample cases (tasks/gpu-apis.md, WebGL ponytail limits).
 
 ### Top failure clusters (root-cause guesses, biggest first)
 Counts are failing subtests that share a message, from the run above.

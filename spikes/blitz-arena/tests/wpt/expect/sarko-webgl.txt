@@ -1,0 +1,1515 @@
+# WPT baseline for sarko-webgl/ (scripts/wpt/report.py update; format in its docstring).
+/sarko-webgl/conformance/buffers/buffer-bind-test.html	OK	8/8
+/sarko-webgl/conformance/buffers/buffer-data-and-buffer-sub-data.html	OK	17/18
+	FAIL	successfullyParsed should be true (of type boolean). Was undefined (of type undefined).
+/sarko-webgl/conformance/buffers/buffer-data-array-buffer-delete.html	OK	2/2
+/sarko-webgl/conformance/buffers/buffer-data-dynamic-delay.html	OK	6/6
+/sarko-webgl/conformance/buffers/buffer-uninitialized.html	OK	202/202
+/sarko-webgl/conformance/buffers/element-array-buffer-delete-recreate.html	OK	3/3
+/sarko-webgl/conformance/buffers/index-validation-copies-indices.html	OK	0/1	passes
+/sarko-webgl/conformance/buffers/index-validation-crash-with-buffer-sub-data.html	OK	2/2
+/sarko-webgl/conformance/buffers/index-validation-large-buffer.html	OK	0/1	passes
+/sarko-webgl/conformance/buffers/index-validation-verifies-too-many-indices.html	OK	0/1	passes
+/sarko-webgl/conformance/buffers/index-validation-with-resized-buffer.html	OK	8/8
+/sarko-webgl/conformance/buffers/index-validation.html	OK	0/1	passes
+/sarko-webgl/conformance/buffers/vertex-buffer-updated-after-draw.html	OK	4/4
+/sarko-webgl/conformance/canvas/buffer-offscreen-test.html	OK	8/9
+	FAIL	remainder of buffer should be un-cleared red\nat (0, 0) expected: 255,0,0,255 was 0,0,0,0
+/sarko-webgl/conformance/canvas/buffer-preserve-test.html	TIMEOUT	0/1
+/sarko-webgl/conformance/canvas/canvas-test.html	OK	13/16
+	FAIL	pixels are 255,192,128,255 expected 0,0,0,0
+	FAIL	pixels are 255,192,128,255 expected 0,0,0,0 #2
+	FAIL	pixels are 255,192,128,255 expected 64,128,192,255
+/sarko-webgl/conformance/canvas/canvas-zero-size.html	OK	3/3
+/sarko-webgl/conformance/canvas/draw-static-webgl-to-multiple-canvas-test.html	OK	2/92	passes
+	PASS	context exists
+	PASS	successfullyParsed is true
+/sarko-webgl/conformance/canvas/draw-webgl-to-canvas-test.html	OK	2/32	passes
+	PASS	context exists
+	PASS	successfullyParsed is true
+/sarko-webgl/conformance/canvas/drawingbuffer-hd-dpi-test.html	OK	52/52
+/sarko-webgl/conformance/canvas/drawingbuffer-static-canvas-test.html	OK	18/20
+	FAIL	gl.drawingBufferHeight <= maxSize[1] should be true. Was false.
+	FAIL	gl.drawingBufferWidth <= maxSize[0] should be true. Was false.
+/sarko-webgl/conformance/canvas/drawingbuffer-storage-test.html	OK	2/2
+/sarko-webgl/conformance/canvas/drawingbuffer-test.html	OK	30/30
+/sarko-webgl/conformance/canvas/framebuffer-bindings-affected-by-to-data-url.html	OK	4/4
+/sarko-webgl/conformance/canvas/framebuffer-bindings-unaffected-on-resize.html	OK	16/16
+/sarko-webgl/conformance/canvas/rapid-resizing.html	OK	485/485
+/sarko-webgl/conformance/canvas/render-after-resize-test.html	OK	11/11
+/sarko-webgl/conformance/canvas/texture-bindings-unaffected-on-resize.html	OK	8/8
+/sarko-webgl/conformance/canvas/to-data-url-after-composite.html	OK	1/2
+	FAIL	toDataURL loaded into image, drawn into 2D context, should be green\nat (0, 0) expected: 0,255,0 was 0,0,0
+/sarko-webgl/conformance/canvas/to-data-url-test.html	OK	1/49	passes
+	PASS	successfullyParsed is true
+/sarko-webgl/conformance/canvas/viewport-unchanged-upon-resize.html	OK	5/5
+/sarko-webgl/conformance/canvas/webgl-to-2d-canvas.html	OK	1/9	passes
+	PASS	successfullyParsed is true
+/sarko-webgl/conformance/context/constants-and-properties.html	OK	3/17	passes
+	PASS	All WebGL constants found to have correct values.
+	PASS	All constants removed from WebGL spec were absent from WebGL context.
+	PASS	successfullyParsed is true
+/sarko-webgl/conformance/context/context-attribute-preserve-drawing-buffer-antialias.html	TIMEOUT	0/1
+/sarko-webgl/conformance/context/context-attribute-preserve-drawing-buffer.html	OK	2/4
+	FAIL	Did not render ok with preserveDrawingBuffer false.
+	FAIL	Did not render ok with preserveDrawingBuffer true.
+/sarko-webgl/conformance/context/context-attributes-alpha-depth-stencil-antialias.html	OK	521/525
+	FAIL	should be 255,0,0,255\nat (0, 0) expected: 255,0,0,255 was 0,0,0,0
+	FAIL	should be 255,0,0,255\nat (0, 0) expected: 255,0,0,255 was 0,0,0,0 #2
+	FAIL	should be 255,0,0,255\nat (0, 0) expected: 255,0,0,255 was 0,0,0,255
+	FAIL	should be 255,0,0,255\nat (0, 0) expected: 255,0,0,255 was 0,0,0,255 #2
+/sarko-webgl/conformance/context/context-creation-and-destruction.html	OK	51/51
+/sarko-webgl/conformance/context/context-creation.html	OK	51/51
+/sarko-webgl/conformance/context/context-eviction-with-garbage-collection.html	OK	35/36
+	FAIL	successfullyParsed should be true (of type boolean). Was undefined (of type undefined).
+/sarko-webgl/conformance/context/context-hidden-alpha.html	OK	14/14
+/sarko-webgl/conformance/context/context-lost-restored.html	OK	67/83
+	FAIL	[with context lost] isVertexArrayOES(createVertexArrayOES()) -> false
+	FAIL	[with context lost] isVertexArrayOES(createVertexArrayOES()) -> false #2
+	FAIL	[with new non-lost extension, before bindVAO] isVertexArrayOES(createVertexArrayOES()) -> false
+	FAIL	[with new non-lost extension, before bindVAO] isVertexArrayOES(createVertexArrayOES()) -> false #2
+	FAIL	[with old lost extension] isVertexArrayOES(createVertexArrayOES()) -> false
+	FAIL	[with old lost extension] isVertexArrayOES(createVertexArrayOES()) -> false #2
+	FAIL	contextRestoredEventFired should be false. Was true.
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : after evaluating: WEBGL_lose_context.restoreContext()
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : after evaluating: gl.bindBuffer(gl.ARRAY_BUFFER, bufferObjects[0])
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : after evaluating: gl.bindBuffer(gl.ARRAY_BUFFER, bufferObjects[0]) #2
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : after evaluating: gl.bindTexture(gl.TEXTURE_2D, texture)
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : after evaluating: gl.bindTexture(gl.TEXTURE_2D, texture) #2
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : after evaluating: gl.useProgram(program)
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : after evaluating: gl.useProgram(program) #2
+	FAIL	newExtension.webglTestProperty === true should be true. Was false.
+	FAIL	newExtension.webglTestProperty === true should be true. Was false. #2
+/sarko-webgl/conformance/context/context-lost.html	OK	179/189
+	FAIL	() => OES_vertex_array_object.createVertexArrayOES() -> non-null
+	FAIL	() => gl.createBuffer() -> non-null
+	FAIL	() => gl.createFramebuffer() -> non-null
+	FAIL	() => gl.createProgram() -> non-null
+	FAIL	() => gl.createRenderbuffer() -> non-null
+	FAIL	() => gl.createShader(gl.VERTEX_SHADER) -> non-null
+	FAIL	() => gl.createTexture() -> non-null
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : after evaluating: extension.loseContext()
+	FAIL	gl.checkFramebufferStatus(gl.FRAMEBUFFER) should be 36061. Was 0.
+	FAIL	gl.getVertexAttribOffset(0, gl.VERTEX_ATTRIB_ARRAY_POINTER) should be 0 (of type number). Was null (of type object).
+/sarko-webgl/conformance/context/context-no-alpha-fbo-with-alpha.html	OK	5/5
+/sarko-webgl/conformance/context/context-release-upon-reload.html	OK	76/76
+/sarko-webgl/conformance/context/context-release-with-workers.html	OK	76/76
+/sarko-webgl/conformance/context/context-size-change.html	OK	5/5
+/sarko-webgl/conformance/context/context-type-test.html	OK	5/6
+	FAIL	WebGLRenderingContext should only have Object in it's prototype chain
+/sarko-webgl/conformance/context/deleted-object-behavior.html	OK	35/45
+	FAIL	framebuffer should be green\nat (0, 0) expected: 0,255,0,255 was 0,0,0,0
+	FAIL	framebuffer should be green\nat (0, 0) expected: 0,255,0,255 was 0,0,0,0 #2
+	FAIL	getError expected: NO_ERROR. Was INVALID_FRAMEBUFFER_OPERATION : deleting an object twice is not an error
+	FAIL	getError expected: NO_ERROR. Was INVALID_FRAMEBUFFER_OPERATION : deleting an object twice is not an error #2
+	FAIL	gl.checkFramebufferStatus(gl.FRAMEBUFFER) should be 36053. Was 36055.
+	FAIL	gl.checkFramebufferStatus(gl.FRAMEBUFFER) should be 36053. Was 36055. #2
+	FAIL	gl.getFramebufferAttachmentParameter(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME) should be [object Object]. Was null.
+	FAIL	gl.getFramebufferAttachmentParameter(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME) should be [object Object]. Was null. #2
+	FAIL	gl.getFramebufferAttachmentParameter(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME) should be [object Object]. Was null. #3
+	FAIL	gl.getFramebufferAttachmentParameter(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME) should be [object Object]. Was null. #4
+/sarko-webgl/conformance/context/incorrect-context-object-behaviour.html	OK	0/1	passes
+/sarko-webgl/conformance/context/methods.html	OK	3/3
+/sarko-webgl/conformance/context/premultiplyalpha-test.html	OK	69/73
+	FAIL	should draw with 255,192,128,1\nat (0, 0) expected: 255,192,128,1 was 0,0,0,0
+	FAIL	should draw with 255,192,128,1\nat (0, 0) expected: 255,192,128,1 was 0,0,0,0 #2
+	FAIL	should draw with 64,128,255,128\nat (0, 0) expected: 64,128,255,128 was 0,0,0,0
+	FAIL	should draw with 64,128,255,128\nat (0, 0) expected: 64,128,255,128 was 0,0,0,0 #2
+/sarko-webgl/conformance/context/user-defined-properties-on-context.html	OK	3/3
+/sarko-webgl/conformance/context/zero-sized-canvas.html	OK	10/10
+/sarko-webgl/conformance/rendering/bind-framebuffer-flush-bug.html	OK	2/2
+/sarko-webgl/conformance/rendering/blending.html	OK	6/6
+/sarko-webgl/conformance/rendering/canvas-alpha-bug.html	OK	2/2
+/sarko-webgl/conformance/rendering/clear-after-copyTexImage2D.html	OK	4/4
+/sarko-webgl/conformance/rendering/clear-default-framebuffer-with-scissor-test.html	OK	1/2
+	FAIL	The canvas color at (0, 0) is not expected
+/sarko-webgl/conformance/rendering/clipping-wide-points.html	OK	2/2
+/sarko-webgl/conformance/rendering/color-mask-preserved-during-implicit-clears.html	OK	81/81
+/sarko-webgl/conformance/rendering/color-mask-should-not-affect-antialiased-framebuffer-resolution.html	OK	3/3
+/sarko-webgl/conformance/rendering/culling.html	OK	17/17
+/sarko-webgl/conformance/rendering/default-texture-draw-bug.html	OK	103/103
+/sarko-webgl/conformance/rendering/draw-arrays-out-of-bounds.html	OK	0/1	passes
+/sarko-webgl/conformance/rendering/draw-elements-out-of-bounds.html	OK	0/1	passes
+/sarko-webgl/conformance/rendering/draw-webgl-to-canvas-2d-repeatedly.html	OK	2/2
+/sarko-webgl/conformance/rendering/draw-with-changing-start-vertex-bug.html	OK	4/4
+/sarko-webgl/conformance/rendering/framebuffer-switch.html	OK	9/9
+/sarko-webgl/conformance/rendering/framebuffer-texture-clear.html	OK	17/17
+/sarko-webgl/conformance/rendering/framebuffer-texture-switch.html	OK	9/9
+/sarko-webgl/conformance/rendering/gl-clear.html	OK	8/8
+/sarko-webgl/conformance/rendering/gl-drawarrays.html	OK	6/6
+/sarko-webgl/conformance/rendering/gl-drawelements.html	OK	16/16
+/sarko-webgl/conformance/rendering/gl-scissor-canvas-dimensions.html	OK	7/7
+/sarko-webgl/conformance/rendering/gl-scissor-fbo-test.html	OK	129/129
+/sarko-webgl/conformance/rendering/gl-scissor-test.html	OK	197/197
+/sarko-webgl/conformance/rendering/gl-viewport-test.html	OK	165/165
+/sarko-webgl/conformance/rendering/line-loop-tri-fan.html	OK	10/10
+/sarko-webgl/conformance/rendering/line-rendering-quality.html	OK	13/13
+/sarko-webgl/conformance/rendering/many-draw-calls.html	OK	12/12
+/sarko-webgl/conformance/rendering/more-than-65536-indices.html	OK	19/19
+/sarko-webgl/conformance/rendering/multisample-corruption.html	TIMEOUT	0/1
+/sarko-webgl/conformance/rendering/negative-one-index.html	OK	4/4
+/sarko-webgl/conformance/rendering/out-of-bounds-array-buffers.html	OK	6/6
+/sarko-webgl/conformance/rendering/out-of-bounds-index-buffers.html	OK	6/6
+/sarko-webgl/conformance/rendering/point-no-attributes.html	OK	3/3
+/sarko-webgl/conformance/rendering/point-size.html	OK	16/16
+/sarko-webgl/conformance/rendering/point-specific-shader-variables.html	OK	13/13
+/sarko-webgl/conformance/rendering/point-with-gl-pointcoord-in-fragment-shader.html	OK	1/1
+/sarko-webgl/conformance/rendering/polygon-offset.html	OK	10/10
+/sarko-webgl/conformance/rendering/preservedrawingbuffer-leak.html	OK	51/51
+/sarko-webgl/conformance/rendering/rendering-sampling-feedback-loop.html	OK	4/5
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Feedback loop detection should ignore drawBuffers settings.
+/sarko-webgl/conformance/rendering/rendering-stencil-large-viewport.html	CRASH	0/1
+/sarko-webgl/conformance/rendering/scissor-rect-repeated-rendering.html	OK	11/11
+/sarko-webgl/conformance/rendering/simple.html	OK	4/4
+/sarko-webgl/conformance/rendering/texture-switch-performance.html	OK	2/2
+/sarko-webgl/conformance/rendering/triangle.html	OK	4/4
+/sarko-webgl/conformance/rendering/vertex-texture-fetch.html	OK	1/2
+	FAIL	successfullyParsed should be true (of type boolean). Was undefined (of type undefined).
+/sarko-webgl/conformance/state/fb-attach-implicit-target-assignment.html	OK	14/18
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : framebufferRenderbuffer must be preceeded by some bindRenderbuffer
+	FAIL	gl.isRenderbuffer(rb) should be false. Was true.
+	FAIL	gl.isRenderbuffer(rb) should be false. Was true. #2
+	FAIL	gl.isRenderbuffer(rb) should be false. Was true. #3
+/sarko-webgl/conformance/state/gl-enable-enum-test.html	OK	339/339
+/sarko-webgl/conformance/state/gl-enum-tests.html	OK	1/2
+	FAIL	successfullyParsed should be true (of type boolean). Was undefined (of type undefined).
+/sarko-webgl/conformance/state/gl-get-calls.html	OK	280/280
+/sarko-webgl/conformance/state/gl-geterror.html	OK	5/5
+/sarko-webgl/conformance/state/gl-getstring.html	OK	7/7
+/sarko-webgl/conformance/state/gl-initial-state.html	OK	7/7
+/sarko-webgl/conformance/state/gl-object-get-calls.html	TIMEOUT	0/1
+/sarko-webgl/conformance/state/state-uneffected-after-compositing.html	OK	6/6
+/sarko-webgl/conformance/textures/misc/canvas-teximage-after-multiple-drawimages.html	OK	5/5
+/sarko-webgl/conformance/textures/misc/compressed-tex-image.html	OK	16/18
+	FAIL	Should throw a TypeError: too few args
+	FAIL	Should throw a TypeError: too few args #2
+/sarko-webgl/conformance/textures/misc/copy-tex-image-2d-formats.html	OK	41/51
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : should not be able to copyTexImage2D ALPHA from RGB
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : should not be able to copyTexImage2D LUMINANCE_ALPHA from RGB
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : should not be able to copyTexImage2D RGBA from RGB
+	FAIL	should be 0,0,0,127\nat (0, 0) expected: 0,0,0,127 was 0,0,0,64
+	FAIL	should be 0,0,0,127\nat (0, 0) expected: 0,0,0,127 was 0,0,0,64 #2
+	FAIL	should be 64,255,191,255\nat (0, 0) expected: 64,255,191,255 was 64,255,191,127
+	FAIL	should be 64,255,191,255\nat (0, 0) expected: 64,255,191,255 was 64,255,191,127 #2
+	FAIL	should be 64,255,191,255\nat (0, 0) expected: 64,255,191,255 was 64,255,191,127 #3
+	FAIL	should be 64,64,64,127\nat (0, 0) expected: 64,64,64,127 was 64,64,64,255
+	FAIL	should be 64,64,64,127\nat (0, 0) expected: 64,64,64,127 was 64,64,64,255 #2
+/sarko-webgl/conformance/textures/misc/copy-tex-image-and-sub-image-2d.html	OK	335/503
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #10
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #11
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #12
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #13
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #14
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #15
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #16
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #17
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #18
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #19
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #2
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #20
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #21
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #22
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #23
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #24
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #25
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #26
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #27
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #28
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #29
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #3
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #30
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #31
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #32
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #33
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #34
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #35
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #36
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #37
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #38
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #39
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #4
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #40
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #41
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #42
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #5
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #6
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #7
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #8
+	FAIL	0, 0 should render 136,136,136,136 (+/-1)\nat (0, 0) expected: 136,136,136,136 was 0,0,0,0 #9
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #10
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #11
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #12
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #13
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #14
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #15
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #16
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #17
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #18
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #19
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #2
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #20
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #21
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #22
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #23
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #24
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #25
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #26
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #27
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #28
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #29
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #3
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #30
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #31
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #32
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #33
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #34
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #35
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #36
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #37
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #38
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #39
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #4
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #40
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #41
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #42
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #5
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #6
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #7
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #8
+	FAIL	0, 1 should render 136,136,136,136 (+/-1)\nat (0, 1) expected: 136,136,136,136 was 0,0,0,0 #9
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #10
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #11
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #12
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #13
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #14
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #15
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #16
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #17
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #18
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #19
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #2
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #20
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #21
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #22
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #23
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #24
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #25
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #26
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #27
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #28
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #29
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #3
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #30
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #31
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #32
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #33
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #34
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #35
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #36
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #37
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #38
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #39
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #4
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #40
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #41
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #42
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #5
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #6
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #7
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #8
+	FAIL	1, 0 should render 136,136,136,136 (+/-1)\nat (1, 0) expected: 136,136,136,136 was 0,0,0,0 #9
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #10
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #11
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #12
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #13
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #14
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #15
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #16
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #17
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #18
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #19
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #2
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #20
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #21
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #22
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #23
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #24
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #25
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #26
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #27
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #28
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #29
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #3
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #30
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #31
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #32
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #33
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #34
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #35
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #36
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #37
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #38
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #39
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #4
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #40
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #41
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #42
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #5
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #6
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #7
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #8
+	FAIL	1, 1 should render 136,136,136,136 (+/-1)\nat (1, 1) expected: 136,136,136,136 was 0,0,0,0 #9
+/sarko-webgl/conformance/textures/misc/copy-tex-image-crash.html	OK	1/1
+/sarko-webgl/conformance/textures/misc/copytexsubimage2d-large-partial-copy-corruption.html	OK	21/21
+/sarko-webgl/conformance/textures/misc/copytexsubimage2d-subrects.html	OK	1/1
+/sarko-webgl/conformance/textures/misc/cube-incomplete-fbo.html	OK	3/4
+	FAIL	gl.checkFramebufferStatus(gl.FRAMEBUFFER) should be 36054. Was 36053.
+/sarko-webgl/conformance/textures/misc/cube-map-uploads-out-of-order.html	OK	2/2
+/sarko-webgl/conformance/textures/misc/default-texture.html	OK	2/2
+/sarko-webgl/conformance/textures/misc/exif-orientation.html	TIMEOUT	0/1
+/sarko-webgl/conformance/textures/misc/format-filterable-renderable.html	TIMEOUT	0/1
+/sarko-webgl/conformance/textures/misc/gl-get-tex-parameter.html	OK	51/51
+/sarko-webgl/conformance/textures/misc/gl-pixelstorei.html	OK	25/29
+	FAIL	should be 255,0,0,255\nat (22, 25) expected: 255,0,0,255 was 0,0,0,0
+	FAIL	should be 255,0,0,255\nat (22, 25) expected: 255,0,0,255 was 0,0,0,0 #2
+	FAIL	should be 255,0,0,255\nat (22, 25) expected: 255,0,0,255 was 0,0,0,0 #3
+	FAIL	should be 255,0,0,255\nat (22, 25) expected: 255,0,0,255 was 0,0,0,0 #4
+/sarko-webgl/conformance/textures/misc/gl-teximage.html	OK	103/103
+/sarko-webgl/conformance/textures/misc/image-decoder-to-texture.html	OK	1/1
+/sarko-webgl/conformance/textures/misc/mipmap-fbo.html	OK	5/5
+/sarko-webgl/conformance/textures/misc/origin-clean-conformance-offscreencanvas.html	OK	1/2
+	FAIL	Image setup failed (TypeError: img.decode is not a function).
+/sarko-webgl/conformance/textures/misc/origin-clean-conformance.html	OK	1/2
+	FAIL	Image setup failed (TypeError: img.decode is not a function).
+/sarko-webgl/conformance/textures/misc/png-image-types.html	TIMEOUT	0/1
+/sarko-webgl/conformance/textures/misc/tex-image-and-sub-image-2d-with-array-buffer-view.html	OK	8082/8082
+/sarko-webgl/conformance/textures/misc/tex-image-and-uniform-binding-bugs.html	OK	5/6
+	FAIL	getError expected: NO_ERROR. Was INVALID_OPERATION : 
+/sarko-webgl/conformance/textures/misc/tex-image-canvas-corruption.html	OK	2/2
+/sarko-webgl/conformance/textures/misc/tex-image-svg-image-no-natural-width-and-height.html	OK	5/13	passes
+	PASS	Texture had the expected size 100x100
+	PASS	getError was expected value: INVALID_VALUE : texture size should be 0x0
+	PASS	should be transparent
+	PASS	should be transparent #2
+	PASS	successfullyParsed is true
+/sarko-webgl/conformance/textures/misc/tex-image-webgl.html	OK	4/6
+	FAIL	Canvas should be green\nat (0, 0) expected: 0,255,0,255 was 0,0,0,255
+	FAIL	Canvas should be red\nat (0, 0) expected: 255,0,0,255 was 0,0,0,255
+/sarko-webgl/conformance/textures/misc/tex-image-with-format-and-type.html	OK	61/73
+	FAIL	UNPACK_PREMULTIPLY_ALPHA_WEBGL with LUMINANCE/UNSIGNED_BYTE
+	FAIL	UNPACK_PREMULTIPLY_ALPHA_WEBGL with LUMINANCE/UNSIGNED_BYTE #2
+	FAIL	UNPACK_PREMULTIPLY_ALPHA_WEBGL with LUMINANCE/UNSIGNED_BYTE #3
+	FAIL	UNPACK_PREMULTIPLY_ALPHA_WEBGL with LUMINANCE/UNSIGNED_BYTE #4
+	FAIL	UNPACK_PREMULTIPLY_ALPHA_WEBGL with RGB/UNSIGNED_BYTE
+	FAIL	UNPACK_PREMULTIPLY_ALPHA_WEBGL with RGB/UNSIGNED_BYTE #2
+	FAIL	UNPACK_PREMULTIPLY_ALPHA_WEBGL with RGB/UNSIGNED_BYTE #3
+	FAIL	UNPACK_PREMULTIPLY_ALPHA_WEBGL with RGB/UNSIGNED_BYTE #4
+	FAIL	UNPACK_PREMULTIPLY_ALPHA_WEBGL with RGB/UNSIGNED_SHORT_5_6_5
+	FAIL	UNPACK_PREMULTIPLY_ALPHA_WEBGL with RGB/UNSIGNED_SHORT_5_6_5 #2
+	FAIL	UNPACK_PREMULTIPLY_ALPHA_WEBGL with RGB/UNSIGNED_SHORT_5_6_5 #3
+	FAIL	UNPACK_PREMULTIPLY_ALPHA_WEBGL with RGB/UNSIGNED_SHORT_5_6_5 #4
+/sarko-webgl/conformance/textures/misc/tex-image-with-invalid-data.html	OK	8/10
+	FAIL	did not throw exception
+	FAIL	did not throw exception #2
+/sarko-webgl/conformance/textures/misc/tex-input-validation.html	OK	60/63
+	FAIL	getError expected one of: INVALID_ENUM or INVALID_OPERATION. Was NO_ERROR :  format: RED type: UNSIGNED_BYTE
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR :  colorBufferFormat: RGB565 internalFormat: RGBA target: TEXTURE_2D
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR :  colorBufferFormat: RGB565 internalFormat: RGBA target: TEXTURE_2D border: 0
+/sarko-webgl/conformance/textures/misc/tex-sub-image-2d-bad-args.html	OK	24/37
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : format not same as original
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : format not same as original #2
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : format not same as original #3
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : format not same as original #4
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : format not same as original RGB
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type not same as original
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type not same as original #2
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type not same as original #3
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type not same as original #4
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type not same as original RGB
+	FAIL	getError expected: INVALID_VALUE. Was NO_ERROR : null pixels
+	FAIL	getError expected: NO_ERROR. Was INVALID_ENUM : 
+	FAIL	gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, null) should throw an exception. Was undefined.
+/sarko-webgl/conformance/textures/misc/tex-sub-image-2d.html	OK	2/2
+/sarko-webgl/conformance/textures/misc/tex-video-using-tex-unit-non-zero.html	TIMEOUT	0/1
+/sarko-webgl/conformance/textures/misc/texparameter-test.html	OK	6/6
+/sarko-webgl/conformance/textures/misc/texture-active-bind-2.html	OK	7/7
+/sarko-webgl/conformance/textures/misc/texture-active-bind.html	OK	14/14
+/sarko-webgl/conformance/textures/misc/texture-attachment-formats.html	OK	10/14
+	FAIL	should be 0,0,0,255\nat (0, 0) expected: 0,0,0,255 was 0,0,0,0
+	FAIL	should be 0,0,0,255\nat (0, 0) expected: 0,0,0,255 was 0,0,0,0 #2
+	FAIL	should be 57,125,189,255 with tolerance 9,5,9,0\nat (0, 0) expected: 57,125,189,255 was 64,127,191,64
+	FAIL	should be 63,127,191,255 with tolerance 2,2,2,0\nat (0, 0) expected: 63,127,191,255 was 64,127,191,64
+/sarko-webgl/conformance/textures/misc/texture-clear.html	OK	4/4
+/sarko-webgl/conformance/textures/misc/texture-complete.html	OK	2/2
+/sarko-webgl/conformance/textures/misc/texture-copying-and-deletion.html	OK	4/4
+/sarko-webgl/conformance/textures/misc/texture-copying-feedback-loops.html	OK	7/9
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : after copyTexImage2D to same texture same level, invalid feedback loop
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : after copyTexSubImage2D to same texture same level, invalid feedback loop
+/sarko-webgl/conformance/textures/misc/texture-corner-case-videos.html	OK	4/16	passes
+	PASS	getError was expected value: NO_ERROR : should be no errors
+	PASS	getError was expected value: NO_ERROR : should be no errors #2
+	PASS	getError was expected value: NO_ERROR : should be no errors #3
+	PASS	successfullyParsed is true
+/sarko-webgl/conformance/textures/misc/texture-cube-as-fbo-attachment.html	OK	14/14
+/sarko-webgl/conformance/textures/misc/texture-draw-with-2d-and-cube.html	OK	6/6
+/sarko-webgl/conformance/textures/misc/texture-fakeblack.html	OK	5/5
+/sarko-webgl/conformance/textures/misc/texture-formats-test.html	OK	92/92
+/sarko-webgl/conformance/textures/misc/texture-hd-dpi.html	OK	6/6
+/sarko-webgl/conformance/textures/misc/texture-mips.html	OK	21/29
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : for generateMipmap with 1 faces
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : for generateMipmap with 2 faces
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : for generateMipmap with 3 faces
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : for generateMipmap with 4 faces
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : for generateMipmap with 5 faces
+	FAIL	texture that is only using smallest mips should draw with cyan\nat (0, 0) expected: 128,255,255,255 was 0,0,0,0
+	FAIL	texture that is only using the smallest 2 mips should draw with green\nat (0, 0) expected: 0,255,0,255 was 0,0,0,0
+	FAIL	texture that was built smallest mip first should draw with green\nat (0, 0) expected: 0,255,0,255 was 0,0,0,0
+/sarko-webgl/conformance/textures/misc/texture-npot-video.html	OK	11/19
+	FAIL	shouldBe 0,255,0\nat (4, 4) expected: 0,255,0 was 0,0,0
+	FAIL	shouldBe 0,255,0\nat (4, 4) expected: 0,255,0 was 0,0,0 #2
+	FAIL	shouldBe 0,255,0\nat (4, 40) expected: 0,255,0 was 0,0,0
+	FAIL	shouldBe 0,255,0\nat (4, 40) expected: 0,255,0 was 0,0,0 #2
+	FAIL	shouldBe 255,0,0\nat (4, 4) expected: 255,0,0 was 0,0,0
+	FAIL	shouldBe 255,0,0\nat (4, 4) expected: 255,0,0 was 0,0,0 #2
+	FAIL	shouldBe 255,0,0\nat (4, 40) expected: 255,0,0 was 0,0,0
+	FAIL	shouldBe 255,0,0\nat (4, 40) expected: 255,0,0 was 0,0,0 #2
+/sarko-webgl/conformance/textures/misc/texture-npot.html	OK	76/86
+	FAIL	getError expected: INVALID_VALUE. Was NO_ERROR : copyTexImage2D with NPOT texture with level > 0 should return INVALID_VALUE.
+	FAIL	getError expected: INVALID_VALUE. Was NO_ERROR : copyTexImage2D with NPOT texture with level > 0 should return INVALID_VALUE. #2
+	FAIL	getError expected: INVALID_VALUE. Was NO_ERROR : copyTexImage2D with NPOT texture with level > 0 should return INVALID_VALUE. #3
+	FAIL	getError expected: INVALID_VALUE. Was NO_ERROR : copyTexImage2D with NPOT texture with level > 0 should return INVALID_VALUE. #4
+	FAIL	getError expected: INVALID_VALUE. Was NO_ERROR : copyTexImage2D with NPOT texture with level > 0 should return INVALID_VALUE. #5
+	FAIL	getError expected: INVALID_VALUE. Was NO_ERROR : gl.texImage2D with NPOT texture with level > 0 should return INVALID_VALUE
+	FAIL	getError expected: INVALID_VALUE. Was NO_ERROR : gl.texImage2D with NPOT texture with level > 0 should return INVALID_VALUE #2
+	FAIL	getError expected: INVALID_VALUE. Was NO_ERROR : gl.texImage2D with NPOT texture with level > 0 should return INVALID_VALUE #3
+	FAIL	getError expected: INVALID_VALUE. Was NO_ERROR : gl.texImage2D with NPOT texture with level > 0 should return INVALID_VALUE #4
+	FAIL	getError expected: INVALID_VALUE. Was NO_ERROR : gl.texImage2D with NPOT texture with level > 0 should return INVALID_VALUE #5
+/sarko-webgl/conformance/textures/misc/texture-size-cube-maps.html	OK	362/362
+/sarko-webgl/conformance/textures/misc/texture-size-limit.html	OK	1297/1297
+/sarko-webgl/conformance/textures/misc/texture-size.html	OK	201/205
+	FAIL	cube map of size 128x128 with no mips should draw with magenta\nat (0, 0) expected: 255,0,255,255 was 127,0,127,127
+	FAIL	cube map of size 256x256 with no mips should draw with magenta\nat (0, 0) expected: 255,0,255,255 was 127,0,127,127
+	FAIL	cube map of size 2x2 with no mips should draw with magenta\nat (0, 0) expected: 255,0,255,255 was 127,0,127,127
+	FAIL	cube map of size 4x4 with no mips should draw with magenta\nat (0, 0) expected: 255,0,255,255 was 127,0,127,127
+/sarko-webgl/conformance/textures/misc/texture-srgb-upload.html	OK	1/1
+/sarko-webgl/conformance/textures/misc/texture-sub-image-cube-maps.html	OK	38/38
+/sarko-webgl/conformance/textures/misc/texture-transparent-pixels-initialized.html	OK	3/3
+/sarko-webgl/conformance/textures/misc/texture-upload-cube-maps.html	OK	20/20
+/sarko-webgl/conformance/textures/misc/texture-upload-size.html	OK	31/45
+	FAIL	Texture was smaller than the expected size 0x0
+	FAIL	Texture was smaller than the expected size 0x0 #2
+	FAIL	Texture was smaller than the expected size 0x0 #3
+	FAIL	Texture was smaller than the expected size 0x0 #4
+	FAIL	Texture was smaller than the expected size 80x128
+	FAIL	Texture was smaller than the expected size 80x128 #2
+	FAIL	Texture was smaller than the expected size 80x128 #3
+	FAIL	Texture was smaller than the expected size 80x128 #4
+	FAIL	getError expected: NO_ERROR. Was INVALID_VALUE : when calling texSubImage2D with the same texture upload
+	FAIL	getError expected: NO_ERROR. Was INVALID_VALUE : when calling texSubImage2D with the same texture upload #2
+	FAIL	getError expected: NO_ERROR. Was INVALID_VALUE : when calling texSubImage2D with the same texture upload #3
+	FAIL	getError expected: NO_ERROR. Was INVALID_VALUE : when calling texSubImage2D with the same texture upload #4
+	FAIL	getError expected: NO_ERROR. Was INVALID_VALUE : when calling texSubImage2D with the same texture upload #5
+	FAIL	getError expected: NO_ERROR. Was INVALID_VALUE : when calling texSubImage2D with the same texture upload #6
+/sarko-webgl/conformance/textures/misc/texture-video-transparent.html	OK	1/1
+/sarko-webgl/conformance/textures/misc/texture-with-flip-y-and-premultiply-alpha.html	OK	1/5	passes
+	PASS	successfullyParsed is true
+/sarko-webgl/conformance/textures/misc/upload-from-srcset-with-empty-data.html	OK	1/1
+/sarko-webgl/conformance/textures/misc/video-rotation.html	TIMEOUT	0/1
+/sarko-webgl/conformance2/buffers/bound-buffer-size-change-test.html	OK	26/43
+	FAIL	getError expected: NO_ERROR. Was INVALID_ENUM : 
+	FAIL	getError expected: NO_ERROR. Was INVALID_ENUM :  #2
+	FAIL	gl.getIndexedParameter(gl.TRANSFORM_FEEDBACK_BUFFER_BINDING, 0) should be [object Object]. Was null.
+	FAIL	gl.getIndexedParameter(gl.TRANSFORM_FEEDBACK_BUFFER_BINDING, 0) should be [object Object]. Was null. #2
+	FAIL	gl.getIndexedParameter(gl.TRANSFORM_FEEDBACK_BUFFER_BINDING, 0) should be [object Object]. Was null. #3
+	FAIL	gl.getIndexedParameter(gl.TRANSFORM_FEEDBACK_BUFFER_BINDING, 0) should be [object Object]. Was null. #4
+	FAIL	gl.getIndexedParameter(gl.TRANSFORM_FEEDBACK_BUFFER_BINDING, 0) should be [object Object]. Was null. #5
+	FAIL	gl.getIndexedParameter(gl.TRANSFORM_FEEDBACK_BUFFER_SIZE, 0) should be 0 (of type number). Was null (of type object).
+	FAIL	gl.getIndexedParameter(gl.TRANSFORM_FEEDBACK_BUFFER_SIZE, 0) should be 0 (of type number). Was null (of type object). #2
+	FAIL	gl.getIndexedParameter(gl.TRANSFORM_FEEDBACK_BUFFER_SIZE, 0) should be 8 (of type number). Was null (of type object).
+	FAIL	gl.getIndexedParameter(gl.TRANSFORM_FEEDBACK_BUFFER_SIZE, 0) should be 8 (of type number). Was null (of type object). #2
+	FAIL	gl.getIndexedParameter(gl.TRANSFORM_FEEDBACK_BUFFER_SIZE, 0) should be 8 (of type number). Was null (of type object). #3
+	FAIL	gl.getIndexedParameter(gl.TRANSFORM_FEEDBACK_BUFFER_START, 0) should be 0 (of type number). Was null (of type object).
+	FAIL	gl.getIndexedParameter(gl.TRANSFORM_FEEDBACK_BUFFER_START, 0) should be 0 (of type number). Was null (of type object). #2
+	FAIL	gl.getIndexedParameter(gl.TRANSFORM_FEEDBACK_BUFFER_START, 0) should be 4 (of type number). Was null (of type object).
+	FAIL	gl.getIndexedParameter(gl.TRANSFORM_FEEDBACK_BUFFER_START, 0) should be 4 (of type number). Was null (of type object). #2
+	FAIL	gl.getIndexedParameter(gl.TRANSFORM_FEEDBACK_BUFFER_START, 0) should be 4 (of type number). Was null (of type object). #3
+/sarko-webgl/conformance2/buffers/buffer-copying-contents.html	OK	1213/1249
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #10
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #11
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #12
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #13
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #14
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #15
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #16
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #17
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #18
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #19
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #2
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #20
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #21
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #22
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #23
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #24
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #25
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #26
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #27
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #28
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #29
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #3
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #30
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #31
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #32
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #33
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #34
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #35
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #36
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #4
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #5
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #6
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #7
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #8
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying should fail #9
+/sarko-webgl/conformance2/buffers/buffer-copying-restrictions.html	OK	56/71
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Copying gl.ARRAY_BUFFER bound to gl.COPY_READ_BUFFER to a buffer bound to gl.ELEMENT_ARRAY_BUFFER should fail.
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : copying from a gl.ARRAY_BUFFER buffer to a gl.ELEMENT_ARRAY_BUFFER buffer should fail.
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : copying from a gl.COPY_READ_BUFFER/COPY_READ_BUFFER_BINDING buffer to a gl.ELEMENT_ARRAY_BUFFER buffer should fail.
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : copying from a gl.COPY_WRITE_BUFFER/COPY_WRITE_BUFFER_BINDING buffer to a gl.ELEMENT_ARRAY_BUFFER buffer should fail.
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : copying from a gl.ELEMENT_ARRAY_BUFFER buffer to a gl.ARRAY_BUFFER buffer should fail.
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : copying from a gl.ELEMENT_ARRAY_BUFFER buffer to a gl.COPY_READ_BUFFER/COPY_READ_BUFFER_BINDING buffer should fail.
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : copying from a gl.ELEMENT_ARRAY_BUFFER buffer to a gl.COPY_WRITE_BUFFER/COPY_WRITE_BUFFER_BINDING buffer should fail.
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : copying from a gl.ELEMENT_ARRAY_BUFFER buffer to a gl.PIXEL_PACK_BUFFER buffer should fail.
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : copying from a gl.ELEMENT_ARRAY_BUFFER buffer to a gl.PIXEL_UNPACK_BUFFER buffer should fail.
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : copying from a gl.ELEMENT_ARRAY_BUFFER buffer to a gl.TRANSFORM_FEEDBACK_BUFFER buffer should fail.
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : copying from a gl.ELEMENT_ARRAY_BUFFER buffer to a gl.UNIFORM_BUFFER buffer should fail.
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : copying from a gl.PIXEL_PACK_BUFFER buffer to a gl.ELEMENT_ARRAY_BUFFER buffer should fail.
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : copying from a gl.PIXEL_UNPACK_BUFFER buffer to a gl.ELEMENT_ARRAY_BUFFER buffer should fail.
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : copying from a gl.TRANSFORM_FEEDBACK_BUFFER buffer to a gl.ELEMENT_ARRAY_BUFFER buffer should fail.
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : copying from a gl.UNIFORM_BUFFER buffer to a gl.ELEMENT_ARRAY_BUFFER buffer should fail.
+/sarko-webgl/conformance2/buffers/buffer-data-and-buffer-sub-data-sub-source.html	OK	3/4
+	FAIL	successfullyParsed should be true (of type boolean). Was undefined (of type undefined).
+/sarko-webgl/conformance2/buffers/buffer-overflow-test.html	OK	5/9
+	FAIL	0 should be null (of type object). Was 0 (of type number).
+	FAIL	4 should be null (of type object). Was 4 (of type number).
+	FAIL	buffer1 should be null. Was [object Object].
+	FAIL	getError expected: NO_ERROR. Was INVALID_ENUM : Calling bindBufferRange on a buffer where the storage is not big enough should succeed.
+/sarko-webgl/conformance2/buffers/buffer-type-restrictions.html	OK	147/149
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Binding buffer first with bindBuffer to gl.COPY_READ_BUFFER/COPY_READ_BUFFER_BINDING and then binding buffer with bindBuffer to gl.ELEMENT_ARRAY_BU
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Binding buffer first with bindBuffer to gl.COPY_WRITE_BUFFER/COPY_WRITE_BUFFER_BINDING and then binding buffer with bindBuffer to gl.ELEMENT_ARRAY_
+/sarko-webgl/conformance2/buffers/delete-buffer.html	OK	6/6
+/sarko-webgl/conformance2/buffers/get-buffer-sub-data-validity.html	OK	25/27
+	FAIL	areArraysEqual(dest, srcData) should be true. Was false.
+	FAIL	getError expected: NO_ERROR. Was INVALID_OPERATION : after evaluating: gl.getBufferSubData(gl.COPY_WRITE_BUFFER, 0, dest)
+/sarko-webgl/conformance2/buffers/get-buffer-sub-data.html	OK	66/69
+	FAIL	getError expected: INVALID_VALUE. Was NO_ERROR : after evaluating: gl.getBufferSubData(gl.ARRAY_BUFFER, -1, retArray)
+	FAIL	getError expected: INVALID_VALUE. Was NO_ERROR : after evaluating: gl.getBufferSubData(gl.ARRAY_BUFFER, 0, retArray, retArray.length - 1, 2)
+	FAIL	gl.getBufferSubData(gl.ARRAY_BUFFER, 0, retArray, retArray.length - 1, 2) threw exception RangeError: attempting to construct out-of-bounds Uint8Array on ArrayBuffer
+/sarko-webgl/conformance2/buffers/one-large-uniform-buffer.html	OK	7/9
+	FAIL	canvas should be same as input uniform\nat (0, 0) expected: 127,191,64,255 was 0,0,0,0
+	FAIL	canvas should be same as input uniform\nat (0, 0) expected: 127,191,64,255 was 0,0,0,0 #2
+/sarko-webgl/conformance2/buffers/uniform-buffers-second-compile.html	OK	5/5
+/sarko-webgl/conformance2/buffers/uniform-buffers-state-restoration.html	OK	4/4
+/sarko-webgl/conformance2/buffers/uniform-buffers.html	OK	40/42
+	FAIL	To define the same uniform in two uniform blocks should fail
+	FAIL	could not compile shader with named uniform block arrays without error
+/sarko-webgl/conformance2/rendering/attrib-type-match.html	OK	59/102
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Type mismatch: generic attrib is valid per context. 'a' is set to int type by previous test case
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Type mismatch: type in shader mismatch the default type for a vertex attrib
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : Type mismatch: type in shader mismatch the default type for a vertex attrib #2
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #10
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #11
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #12
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #13
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #14
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #15
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #16
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #17
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #18
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #19
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #2
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #20
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #21
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #22
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #23
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #24
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #25
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #26
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #27
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #28
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #29
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #3
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #30
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #31
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #32
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #33
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #34
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #35
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #36
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #37
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #38
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #39
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #4
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #40
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #5
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #6
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #7
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #8
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : type mismatch #9
+/sarko-webgl/conformance2/rendering/blitframebuffer-filter-outofbounds.html	OK	642/642
+/sarko-webgl/conformance2/rendering/blitframebuffer-filter-srgb.html	OK	178/410	passes
+	PASS	WebGL context exists
+	PASS	pixel at [0, 0] is (0,0,0,255). It is correct!
+	PASS	pixel at [0, 0] is (0,0,0,255). It is correct! #2
+	PASS	pixel at [0, 0] is (0,0,0,255). It is correct! #3
+	PASS	pixel at [0, 0] is (0,0,0,255). It is correct! #4
+	PASS	pixel at [0, 0] is (0,0,0,255). It is correct! #5
+	PASS	pixel at [0, 0] is (0,0,0,255). It is correct! #6
+	PASS	pixel at [0, 0] is (80,80,80,255). It is correct!
+	PASS	pixel at [0, 0] is (80,80,80,255). It is correct! #2
+	PASS	pixel at [0, 1] is (0,0,0,255). It is correct!
+	PASS	pixel at [0, 1] is (0,0,0,255). It is correct! #2
+	PASS	pixel at [0, 1] is (0,0,0,255). It is correct! #3
+	PASS	pixel at [0, 1] is (0,0,0,255). It is correct! #4
+	PASS	pixel at [0, 1] is (0,0,0,255). It is correct! #5
+	PASS	pixel at [0, 1] is (0,0,0,255). It is correct! #6
+	PASS	pixel at [0, 1] is (208,208,208,255). It is correct!
+	PASS	pixel at [0, 1] is (208,208,208,255). It is correct! #2
+	PASS	pixel at [0, 2] is (64,64,64,255). It is correct!
+	PASS	pixel at [0, 2] is (64,64,64,255). It is correct! #2
+	PASS	pixel at [0, 3] is (64,64,64,255). It is correct!
+	PASS	pixel at [0, 3] is (64,64,64,255). It is correct! #2
+	PASS	pixel at [0, 4] is (128,128,128,255). It is correct!
+	PASS	pixel at [0, 4] is (128,128,128,255). It is correct! #2
+	PASS	pixel at [0, 5] is (128,128,128,255). It is correct!
+	PASS	pixel at [0, 5] is (128,128,128,255). It is correct! #2
+	PASS	pixel at [0, 6] is (192,192,192,255). It is correct!
+	PASS	pixel at [0, 6] is (192,192,192,255). It is correct! #2
+	PASS	pixel at [0, 7] is (192,192,192,255). It is correct!
+	PASS	pixel at [0, 7] is (192,192,192,255). It is correct! #2
+	PASS	pixel at [1, 0] is (0,0,255,0). It is correct!
+	PASS	pixel at [1, 0] is (0,0,255,0). It is correct! #2
+	PASS	pixel at [1, 0] is (0,0,255,0). It is correct! #3
+	PASS	pixel at [1, 0] is (0,0,255,0). It is correct! #4
+	PASS	pixel at [1, 0] is (0,0,255,0). It is correct! #5
+	PASS	pixel at [1, 0] is (0,0,255,0). It is correct! #6
+	PASS	pixel at [1, 0] is (80,80,255,112). It is correct!
+	PASS	pixel at [1, 0] is (80,80,255,112). It is correct! #2
+	PASS	pixel at [1, 1] is (0,0,255,0). It is correct!
+	PASS	pixel at [1, 1] is (0,0,255,0). It is correct! #2
+	PASS	pixel at [1, 1] is (0,0,255,0). It is correct! #3
+	PASS	pixel at [1, 1] is (0,0,255,0). It is correct! #4
+	PASS	pixel at [1, 1] is (0,0,255,0). It is correct! #5
+	PASS	pixel at [1, 1] is (0,0,255,0). It is correct! #6
+	PASS	pixel at [1, 1] is (208,208,255,240). It is correct!
+	PASS	pixel at [1, 1] is (208,208,255,240). It is correct! #2
+	PASS	pixel at [1, 2] is (64,64,255,64). It is correct!
+	PASS	pixel at [1, 2] is (64,64,255,64). It is correct! #2
+	PASS	pixel at [1, 3] is (64,64,255,64). It is correct!
+	PASS	pixel at [1, 3] is (64,64,255,64). It is correct! #2
+	PASS	pixel at [1, 4] is (128,128,255,128). It is correct!
+	PASS	pixel at [1, 4] is (128,128,255,128). It is correct! #2
+	PASS	pixel at [1, 5] is (128,128,255,128). It is correct!
+	PASS	pixel at [1, 5] is (128,128,255,128). It is correct! #2
+	PASS	pixel at [1, 6] is (192,192,255,192). It is correct!
+	PASS	pixel at [1, 6] is (192,192,255,192). It is correct! #2
+	PASS	pixel at [1, 7] is (192,192,255,192). It is correct!
+	PASS	pixel at [1, 7] is (192,192,255,192). It is correct! #2
+	PASS	pixel at [2, 0] is (0,255,0,0). It is correct!
+	PASS	pixel at [2, 0] is (0,255,0,0). It is correct! #2
+	PASS	pixel at [2, 0] is (0,255,0,0). It is correct! #3
+	PASS	pixel at [2, 0] is (0,255,0,0). It is correct! #4
+	PASS	pixel at [2, 0] is (0,255,0,0). It is correct! #5
+	PASS	pixel at [2, 0] is (0,255,0,0). It is correct! #6
+	PASS	pixel at [2, 1] is (0,255,0,0). It is correct!
+	PASS	pixel at [2, 1] is (0,255,0,0). It is correct! #2
+	PASS	pixel at [2, 1] is (0,255,0,0). It is correct! #3
+	PASS	pixel at [2, 1] is (0,255,0,0). It is correct! #4
+	PASS	pixel at [2, 1] is (0,255,0,0). It is correct! #5
+	PASS	pixel at [2, 1] is (0,255,0,0). It is correct! #6
+	PASS	pixel at [2, 2] is (64,255,64,64). It is correct!
+	PASS	pixel at [2, 2] is (64,255,64,64). It is correct! #2
+	PASS	pixel at [2, 3] is (64,255,64,64). It is correct!
+	PASS	pixel at [2, 3] is (64,255,64,64). It is correct! #2
+	PASS	pixel at [2, 4] is (128,255,128,128). It is correct!
+	PASS	pixel at [2, 4] is (128,255,128,128). It is correct! #2
+	PASS	pixel at [2, 5] is (128,255,128,128). It is correct!
+	PASS	pixel at [2, 5] is (128,255,128,128). It is correct! #2
+	PASS	pixel at [2, 6] is (192,255,192,192). It is correct!
+	PASS	pixel at [2, 6] is (192,255,192,192). It is correct! #2
+	PASS	pixel at [2, 7] is (192,255,192,192). It is correct!
+	PASS	pixel at [2, 7] is (192,255,192,192). It is correct! #2
+	PASS	pixel at [3, 0] is (255,0,0,0). It is correct!
+	PASS	pixel at [3, 0] is (255,0,0,0). It is correct! #2
+	PASS	pixel at [3, 0] is (255,0,0,0). It is correct! #3
+	PASS	pixel at [3, 0] is (255,0,0,0). It is correct! #4
+	PASS	pixel at [3, 0] is (255,0,0,0). It is correct! #5
+	PASS	pixel at [3, 0] is (255,0,0,0). It is correct! #6
+	PASS	pixel at [3, 1] is (255,0,0,0). It is correct!
+	PASS	pixel at [3, 1] is (255,0,0,0). It is correct! #2
+	PASS	pixel at [3, 1] is (255,0,0,0). It is correct! #3
+	PASS	pixel at [3, 1] is (255,0,0,0). It is correct! #4
+	PASS	pixel at [3, 1] is (255,0,0,0). It is correct! #5
+	PASS	pixel at [3, 1] is (255,0,0,0). It is correct! #6
+	PASS	pixel at [3, 2] is (255,64,64,64). It is correct!
+	PASS	pixel at [3, 2] is (255,64,64,64). It is correct! #2
+	PASS	pixel at [3, 3] is (255,64,64,64). It is correct!
+	PASS	pixel at [3, 3] is (255,64,64,64). It is correct! #2
+	PASS	pixel at [3, 4] is (255,128,128,128). It is correct!
+	PASS	pixel at [3, 4] is (255,128,128,128). It is correct! #2
+	PASS	pixel at [3, 5] is (255,128,128,128). It is correct!
+	PASS	pixel at [3, 5] is (255,128,128,128). It is correct! #2
+	PASS	pixel at [3, 6] is (255,192,192,192). It is correct!
+	PASS	pixel at [3, 6] is (255,192,192,192). It is correct! #2
+	PASS	pixel at [3, 7] is (255,192,192,192). It is correct!
+	PASS	pixel at [3, 7] is (255,192,192,192). It is correct! #2
+	PASS	pixel at [4, 0] is (0,0,0,255). It is correct!
+	PASS	pixel at [4, 0] is (0,0,0,255). It is correct! #2
+	PASS	pixel at [4, 0] is (0,0,0,255). It is correct! #3
+	PASS	pixel at [4, 0] is (0,0,0,255). It is correct! #4
+	PASS	pixel at [4, 0] is (0,0,0,255). It is correct! #5
+	PASS	pixel at [4, 0] is (0,0,0,255). It is correct! #6
+	PASS	pixel at [4, 1] is (0,0,0,255). It is correct!
+	PASS	pixel at [4, 1] is (0,0,0,255). It is correct! #2
+	PASS	pixel at [4, 1] is (0,0,0,255). It is correct! #3
+	PASS	pixel at [4, 1] is (0,0,0,255). It is correct! #4
+	PASS	pixel at [4, 1] is (0,0,0,255). It is correct! #5
+	PASS	pixel at [4, 1] is (0,0,0,255). It is correct! #6
+	PASS	pixel at [4, 2] is (64,64,64,255). It is correct!
+	PASS	pixel at [4, 2] is (64,64,64,255). It is correct! #2
+	PASS	pixel at [4, 3] is (64,64,64,255). It is correct!
+	PASS	pixel at [4, 3] is (64,64,64,255). It is correct! #2
+	PASS	pixel at [4, 4] is (128,128,128,255). It is correct!
+	PASS	pixel at [4, 4] is (128,128,128,255). It is correct! #2
+	PASS	pixel at [4, 5] is (128,128,128,255). It is correct!
+	PASS	pixel at [4, 5] is (128,128,128,255). It is correct! #2
+	PASS	pixel at [4, 6] is (192,192,192,255). It is correct!
+	PASS	pixel at [4, 6] is (192,192,192,255). It is correct! #2
+	PASS	pixel at [4, 7] is (192,192,192,255). It is correct!
+	PASS	pixel at [4, 7] is (192,192,192,255). It is correct! #2
+	PASS	pixel at [5, 0] is (0,0,255,16). It is correct!
+	PASS	pixel at [5, 0] is (0,0,255,16). It is correct! #2
+	PASS	pixel at [5, 1] is (0,0,255,16). It is correct!
+	PASS	pixel at [5, 1] is (0,0,255,16). It is correct! #2
+	PASS	pixel at [5, 2] is (64,64,255,80). It is correct!
+	PASS	pixel at [5, 2] is (64,64,255,80). It is correct! #2
+	PASS	pixel at [5, 3] is (64,64,255,80). It is correct!
+	PASS	pixel at [5, 3] is (64,64,255,80). It is correct! #2
+	PASS	pixel at [5, 4] is (128,128,255,144). It is correct!
+	PASS	pixel at [5, 4] is (128,128,255,144). It is correct! #2
+	PASS	pixel at [5, 5] is (128,128,255,144). It is correct!
+	PASS	pixel at [5, 5] is (128,128,255,144). It is correct! #2
+	PASS	pixel at [5, 6] is (192,192,255,208). It is correct!
+	PASS	pixel at [5, 6] is (192,192,255,208). It is correct! #2
+	PASS	pixel at [5, 7] is (192,192,255,208). It is correct!
+	PASS	pixel at [5, 7] is (192,192,255,208). It is correct! #2
+	PASS	pixel at [6, 0] is (0,255,16,16). It is correct!
+	PASS	pixel at [6, 0] is (0,255,16,16). It is correct! #2
+	PASS	pixel at [6, 1] is (0,255,16,16). It is correct!
+	PASS	pixel at [6, 1] is (0,255,16,16). It is correct! #2
+	PASS	pixel at [6, 2] is (64,255,80,80). It is correct!
+	PASS	pixel at [6, 2] is (64,255,80,80). It is correct! #2
+	PASS	pixel at [6, 3] is (64,255,80,80). It is correct!
+	PASS	pixel at [6, 3] is (64,255,80,80). It is correct! #2
+	PASS	pixel at [6, 4] is (128,255,144,144). It is correct!
+	PASS	pixel at [6, 4] is (128,255,144,144). It is correct! #2
+	PASS	pixel at [6, 5] is (128,255,144,144). It is correct!
+	PASS	pixel at [6, 5] is (128,255,144,144). It is correct! #2
+	PASS	pixel at [6, 6] is (192,255,208,208). It is correct!
+	PASS	pixel at [6, 6] is (192,255,208,208). It is correct! #2
+	PASS	pixel at [6, 7] is (192,255,208,208). It is correct!
+	PASS	pixel at [6, 7] is (192,255,208,208). It is correct! #2
+	PASS	pixel at [7, 0] is (255,16,16,16). It is correct!
+	PASS	pixel at [7, 0] is (255,16,16,16). It is correct! #2
+	PASS	pixel at [7, 1] is (255,16,16,16). It is correct!
+	PASS	pixel at [7, 1] is (255,16,16,16). It is correct! #2
+	PASS	pixel at [7, 2] is (255,80,80,80). It is correct!
+	PASS	pixel at [7, 2] is (255,80,80,80). It is correct! #2
+	PASS	pixel at [7, 3] is (255,80,80,80). It is correct!
+	PASS	pixel at [7, 3] is (255,80,80,80). It is correct! #2
+	PASS	pixel at [7, 4] is (255,144,144,144). It is correct!
+	PASS	pixel at [7, 4] is (255,144,144,144). It is correct! #2
+	PASS	pixel at [7, 5] is (255,144,144,144). It is correct!
+	PASS	pixel at [7, 5] is (255,144,144,144). It is correct! #2
+	PASS	pixel at [7, 6] is (255,208,208,208). It is correct!
+	PASS	pixel at [7, 6] is (255,208,208,208). It is correct! #2
+	PASS	pixel at [7, 7] is (255,208,208,208). It is correct!
+	PASS	pixel at [7, 7] is (255,208,208,208). It is correct! #2
+	PASS	successfullyParsed is true
+/sarko-webgl/conformance2/rendering/blitframebuffer-multisampled-readbuffer.html	OK	10/10
+/sarko-webgl/conformance2/rendering/blitframebuffer-outside-readbuffer.html	OK	506/930
+	FAIL	pixel at [1, 1] should be (16,16,16,255), but the actual color is (0,0,0,0)
+	FAIL	pixel at [1, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #10
+	FAIL	pixel at [1, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #11
+	FAIL	pixel at [1, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #12
+	FAIL	pixel at [1, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #13
+	FAIL	pixel at [1, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #14
+	FAIL	pixel at [1, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #15
+	FAIL	pixel at [1, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #16
+	FAIL	pixel at [1, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #2
+	FAIL	pixel at [1, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #3
+	FAIL	pixel at [1, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #4
+	FAIL	pixel at [1, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #5
+	FAIL	pixel at [1, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #6
+	FAIL	pixel at [1, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #7
+	FAIL	pixel at [1, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #8
+	FAIL	pixel at [1, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #9
+	FAIL	pixel at [1, 2] should be (16,16,16,255), but the actual color is (0,0,0,0)
+	FAIL	pixel at [1, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #10
+	FAIL	pixel at [1, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #11
+	FAIL	pixel at [1, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #12
+	FAIL	pixel at [1, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #13
+	FAIL	pixel at [1, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #14
+	FAIL	pixel at [1, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #15
+	FAIL	pixel at [1, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #16
+	FAIL	pixel at [1, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #17
+	FAIL	pixel at [1, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #18
+	FAIL	pixel at [1, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #19
+	FAIL	pixel at [1, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #2
+	FAIL	pixel at [1, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #20
+	FAIL	pixel at [1, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #3
+	FAIL	pixel at [1, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #4
+	FAIL	pixel at [1, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #5
+	FAIL	pixel at [1, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #6
+	FAIL	pixel at [1, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #7
+	FAIL	pixel at [1, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #8
+	FAIL	pixel at [1, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #9
+	FAIL	pixel at [1, 3] should be (16,16,16,255), but the actual color is (0,0,0,0)
+	FAIL	pixel at [1, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #10
+	FAIL	pixel at [1, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #11
+	FAIL	pixel at [1, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #12
+	FAIL	pixel at [1, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #13
+	FAIL	pixel at [1, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #14
+	FAIL	pixel at [1, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #15
+	FAIL	pixel at [1, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #16
+	FAIL	pixel at [1, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #17
+	FAIL	pixel at [1, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #18
+	FAIL	pixel at [1, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #19
+	FAIL	pixel at [1, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #2
+	FAIL	pixel at [1, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #20
+	FAIL	pixel at [1, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #3
+	FAIL	pixel at [1, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #4
+	FAIL	pixel at [1, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #5
+	FAIL	pixel at [1, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #6
+	FAIL	pixel at [1, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #7
+	FAIL	pixel at [1, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #8
+	FAIL	pixel at [1, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #9
+	FAIL	pixel at [1, 4] should be (16,16,16,255), but the actual color is (0,0,0,0)
+	FAIL	pixel at [1, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #10
+	FAIL	pixel at [1, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #11
+	FAIL	pixel at [1, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #12
+	FAIL	pixel at [1, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #13
+	FAIL	pixel at [1, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #14
+	FAIL	pixel at [1, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #15
+	FAIL	pixel at [1, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #16
+	FAIL	pixel at [1, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #17
+	FAIL	pixel at [1, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #18
+	FAIL	pixel at [1, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #19
+	FAIL	pixel at [1, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #2
+	FAIL	pixel at [1, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #20
+	FAIL	pixel at [1, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #3
+	FAIL	pixel at [1, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #4
+	FAIL	pixel at [1, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #5
+	FAIL	pixel at [1, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #6
+	FAIL	pixel at [1, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #7
+	FAIL	pixel at [1, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #8
+	FAIL	pixel at [1, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #9
+	FAIL	pixel at [1, 5] should be (16,16,16,255), but the actual color is (0,0,0,0)
+	FAIL	pixel at [1, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #10
+	FAIL	pixel at [1, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #11
+	FAIL	pixel at [1, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #12
+	FAIL	pixel at [1, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #13
+	FAIL	pixel at [1, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #14
+	FAIL	pixel at [1, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #15
+	FAIL	pixel at [1, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #16
+	FAIL	pixel at [1, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #2
+	FAIL	pixel at [1, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #3
+	FAIL	pixel at [1, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #4
+	FAIL	pixel at [1, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #5
+	FAIL	pixel at [1, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #6
+	FAIL	pixel at [1, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #7
+	FAIL	pixel at [1, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #8
+	FAIL	pixel at [1, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #9
+	FAIL	pixel at [2, 1] should be (16,16,16,255), but the actual color is (0,0,0,0)
+	FAIL	pixel at [2, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #10
+	FAIL	pixel at [2, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #11
+	FAIL	pixel at [2, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #12
+	FAIL	pixel at [2, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #13
+	FAIL	pixel at [2, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #14
+	FAIL	pixel at [2, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #15
+	FAIL	pixel at [2, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #16
+	FAIL	pixel at [2, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #17
+	FAIL	pixel at [2, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #18
+	FAIL	pixel at [2, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #19
+	FAIL	pixel at [2, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #2
+	FAIL	pixel at [2, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #20
+	FAIL	pixel at [2, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #3
+	FAIL	pixel at [2, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #4
+	FAIL	pixel at [2, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #5
+	FAIL	pixel at [2, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #6
+	FAIL	pixel at [2, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #7
+	FAIL	pixel at [2, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #8
+	FAIL	pixel at [2, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #9
+	FAIL	pixel at [2, 2] should be (208,208,208,255), but the actual color is (160,160,160,255)
+	FAIL	pixel at [2, 2] should be (208,208,208,255), but the actual color is (160,160,160,255) #2
+	FAIL	pixel at [2, 2] should be (4,4,4,255), but the actual color is (32,32,32,255)
+	FAIL	pixel at [2, 2] should be (4,4,4,255), but the actual color is (32,32,32,255) #2
+	FAIL	pixel at [2, 2] should be (4,4,4,255), but the actual color is (32,32,32,255) #3
+	FAIL	pixel at [2, 2] should be (4,4,4,255), but the actual color is (32,32,32,255) #4
+	FAIL	pixel at [2, 2] should be (90,90,90,255), but the actual color is (160,160,160,255)
+	FAIL	pixel at [2, 2] should be (90,90,90,255), but the actual color is (160,160,160,255) #2
+	FAIL	pixel at [2, 2] should be (99,99,99,255), but the actual color is (32,32,32,255)
+	FAIL	pixel at [2, 2] should be (99,99,99,255), but the actual color is (32,32,32,255) #2
+	FAIL	pixel at [2, 2] should be (99,99,99,255), but the actual color is (32,32,32,255) #3
+	FAIL	pixel at [2, 2] should be (99,99,99,255), but the actual color is (32,32,32,255) #4
+	FAIL	pixel at [2, 3] should be (152,152,152,255), but the actual color is (80,80,80,255)
+	FAIL	pixel at [2, 3] should be (152,152,152,255), but the actual color is (80,80,80,255) #2
+	FAIL	pixel at [2, 3] should be (152,152,152,255), but the actual color is (80,80,80,255) #3
+	FAIL	pixel at [2, 3] should be (152,152,152,255), but the actual color is (80,80,80,255) #4
+	FAIL	pixel at [2, 3] should be (152,152,152,255), but the actual color is (80,80,80,255) #5
+	FAIL	pixel at [2, 3] should be (177,177,177,255), but the actual color is (112,112,112,255)
+	FAIL	pixel at [2, 3] should be (177,177,177,255), but the actual color is (112,112,112,255) #2
+	FAIL	pixel at [2, 3] should be (20,20,20,255), but the actual color is (80,80,80,255)
+	FAIL	pixel at [2, 3] should be (20,20,20,255), but the actual color is (80,80,80,255) #2
+	FAIL	pixel at [2, 3] should be (20,20,20,255), but the actual color is (80,80,80,255) #3
+	FAIL	pixel at [2, 3] should be (20,20,20,255), but the actual color is (80,80,80,255) #4
+	FAIL	pixel at [2, 3] should be (20,20,20,255), but the actual color is (80,80,80,255) #5
+	FAIL	pixel at [2, 3] should be (41,41,41,255), but the actual color is (112,112,112,255)
+	FAIL	pixel at [2, 3] should be (41,41,41,255), but the actual color is (112,112,112,255) #2
+	FAIL	pixel at [2, 4] should be (13,13,13,255), but the actual color is (64,64,64,255)
+	FAIL	pixel at [2, 4] should be (13,13,13,255), but the actual color is (64,64,64,255) #2
+	FAIL	pixel at [2, 4] should be (137,137,137,255), but the actual color is (64,64,64,255)
+	FAIL	pixel at [2, 4] should be (137,137,137,255), but the actual color is (64,64,64,255) #2
+	FAIL	pixel at [2, 4] should be (188,188,188,255), but the actual color is (128,128,128,255)
+	FAIL	pixel at [2, 4] should be (188,188,188,255), but the actual color is (128,128,128,255) #2
+	FAIL	pixel at [2, 4] should be (188,188,188,255), but the actual color is (128,128,128,255) #3
+	FAIL	pixel at [2, 4] should be (188,188,188,255), but the actual color is (128,128,128,255) #4
+	FAIL	pixel at [2, 4] should be (55,55,55,255), but the actual color is (128,128,128,255)
+	FAIL	pixel at [2, 4] should be (55,55,55,255), but the actual color is (128,128,128,255) #2
+	FAIL	pixel at [2, 4] should be (55,55,55,255), but the actual color is (128,128,128,255) #3
+	FAIL	pixel at [2, 4] should be (55,55,55,255), but the actual color is (128,128,128,255) #4
+	FAIL	pixel at [2, 5] should be (16,16,16,255), but the actual color is (0,0,0,0)
+	FAIL	pixel at [2, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #10
+	FAIL	pixel at [2, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #11
+	FAIL	pixel at [2, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #12
+	FAIL	pixel at [2, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #13
+	FAIL	pixel at [2, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #14
+	FAIL	pixel at [2, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #15
+	FAIL	pixel at [2, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #16
+	FAIL	pixel at [2, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #17
+	FAIL	pixel at [2, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #18
+	FAIL	pixel at [2, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #19
+	FAIL	pixel at [2, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #2
+	FAIL	pixel at [2, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #20
+	FAIL	pixel at [2, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #3
+	FAIL	pixel at [2, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #4
+	FAIL	pixel at [2, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #5
+	FAIL	pixel at [2, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #6
+	FAIL	pixel at [2, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #7
+	FAIL	pixel at [2, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #8
+	FAIL	pixel at [2, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #9
+	FAIL	pixel at [3, 1] should be (16,16,16,255), but the actual color is (0,0,0,0)
+	FAIL	pixel at [3, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #10
+	FAIL	pixel at [3, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #11
+	FAIL	pixel at [3, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #12
+	FAIL	pixel at [3, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #13
+	FAIL	pixel at [3, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #14
+	FAIL	pixel at [3, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #15
+	FAIL	pixel at [3, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #16
+	FAIL	pixel at [3, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #17
+	FAIL	pixel at [3, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #18
+	FAIL	pixel at [3, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #19
+	FAIL	pixel at [3, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #2
+	FAIL	pixel at [3, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #20
+	FAIL	pixel at [3, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #3
+	FAIL	pixel at [3, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #4
+	FAIL	pixel at [3, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #5
+	FAIL	pixel at [3, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #6
+	FAIL	pixel at [3, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #7
+	FAIL	pixel at [3, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #8
+	FAIL	pixel at [3, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #9
+	FAIL	pixel at [3, 2] should be (120,120,120,255), but the actual color is (48,48,48,255)
+	FAIL	pixel at [3, 2] should be (120,120,120,255), but the actual color is (48,48,48,255) #2
+	FAIL	pixel at [3, 2] should be (120,120,120,255), but the actual color is (48,48,48,255) #3
+	FAIL	pixel at [3, 2] should be (120,120,120,255), but the actual color is (48,48,48,255) #4
+	FAIL	pixel at [3, 2] should be (120,120,120,255), but the actual color is (48,48,48,255) #5
+	FAIL	pixel at [3, 2] should be (198,198,198,255), but the actual color is (144,144,144,255)
+	FAIL	pixel at [3, 2] should be (198,198,198,255), but the actual color is (144,144,144,255) #2
+	FAIL	pixel at [3, 2] should be (71,71,71,255), but the actual color is (144,144,144,255)
+	FAIL	pixel at [3, 2] should be (71,71,71,255), but the actual color is (144,144,144,255) #2
+	FAIL	pixel at [3, 2] should be (8,8,8,255), but the actual color is (48,48,48,255)
+	FAIL	pixel at [3, 2] should be (8,8,8,255), but the actual color is (48,48,48,255) #2
+	FAIL	pixel at [3, 2] should be (8,8,8,255), but the actual color is (48,48,48,255) #3
+	FAIL	pixel at [3, 2] should be (8,8,8,255), but the actual color is (48,48,48,255) #4
+	FAIL	pixel at [3, 2] should be (8,8,8,255), but the actual color is (48,48,48,255) #5
+	FAIL	pixel at [3, 3] should be (165,165,165,255), but the actual color is (96,96,96,255)
+	FAIL	pixel at [3, 3] should be (165,165,165,255), but the actual color is (96,96,96,255) #2
+	FAIL	pixel at [3, 3] should be (165,165,165,255), but the actual color is (96,96,96,255) #3
+	FAIL	pixel at [3, 3] should be (165,165,165,255), but the actual color is (96,96,96,255) #4
+	FAIL	pixel at [3, 3] should be (165,165,165,255), but the actual color is (96,96,96,255) #5
+	FAIL	pixel at [3, 3] should be (165,165,165,255), but the actual color is (96,96,96,255) #6
+	FAIL	pixel at [3, 3] should be (165,165,165,255), but the actual color is (96,96,96,255) #7
+	FAIL	pixel at [3, 3] should be (165,165,165,255), but the actual color is (96,96,96,255) #8
+	FAIL	pixel at [3, 3] should be (30,30,30,255), but the actual color is (96,96,96,255)
+	FAIL	pixel at [3, 3] should be (30,30,30,255), but the actual color is (96,96,96,255) #2
+	FAIL	pixel at [3, 3] should be (30,30,30,255), but the actual color is (96,96,96,255) #3
+	FAIL	pixel at [3, 3] should be (30,30,30,255), but the actual color is (96,96,96,255) #4
+	FAIL	pixel at [3, 3] should be (30,30,30,255), but the actual color is (96,96,96,255) #5
+	FAIL	pixel at [3, 3] should be (30,30,30,255), but the actual color is (96,96,96,255) #6
+	FAIL	pixel at [3, 3] should be (30,30,30,255), but the actual color is (96,96,96,255) #7
+	FAIL	pixel at [3, 3] should be (30,30,30,255), but the actual color is (96,96,96,255) #8
+	FAIL	pixel at [3, 4] should be (120,120,120,255), but the actual color is (48,48,48,255)
+	FAIL	pixel at [3, 4] should be (120,120,120,255), but the actual color is (48,48,48,255) #2
+	FAIL	pixel at [3, 4] should be (198,198,198,255), but the actual color is (144,144,144,255)
+	FAIL	pixel at [3, 4] should be (198,198,198,255), but the actual color is (144,144,144,255) #2
+	FAIL	pixel at [3, 4] should be (198,198,198,255), but the actual color is (144,144,144,255) #3
+	FAIL	pixel at [3, 4] should be (198,198,198,255), but the actual color is (144,144,144,255) #4
+	FAIL	pixel at [3, 4] should be (198,198,198,255), but the actual color is (144,144,144,255) #5
+	FAIL	pixel at [3, 4] should be (71,71,71,255), but the actual color is (144,144,144,255)
+	FAIL	pixel at [3, 4] should be (71,71,71,255), but the actual color is (144,144,144,255) #2
+	FAIL	pixel at [3, 4] should be (71,71,71,255), but the actual color is (144,144,144,255) #3
+	FAIL	pixel at [3, 4] should be (71,71,71,255), but the actual color is (144,144,144,255) #4
+	FAIL	pixel at [3, 4] should be (71,71,71,255), but the actual color is (144,144,144,255) #5
+	FAIL	pixel at [3, 4] should be (8,8,8,255), but the actual color is (48,48,48,255)
+	FAIL	pixel at [3, 4] should be (8,8,8,255), but the actual color is (48,48,48,255) #2
+	FAIL	pixel at [3, 5] should be (16,16,16,255), but the actual color is (0,0,0,0)
+	FAIL	pixel at [3, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #10
+	FAIL	pixel at [3, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #11
+	FAIL	pixel at [3, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #12
+	FAIL	pixel at [3, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #13
+	FAIL	pixel at [3, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #14
+	FAIL	pixel at [3, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #15
+	FAIL	pixel at [3, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #16
+	FAIL	pixel at [3, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #17
+	FAIL	pixel at [3, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #18
+	FAIL	pixel at [3, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #19
+	FAIL	pixel at [3, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #2
+	FAIL	pixel at [3, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #20
+	FAIL	pixel at [3, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #3
+	FAIL	pixel at [3, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #4
+	FAIL	pixel at [3, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #5
+	FAIL	pixel at [3, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #6
+	FAIL	pixel at [3, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #7
+	FAIL	pixel at [3, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #8
+	FAIL	pixel at [3, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #9
+	FAIL	pixel at [4, 1] should be (16,16,16,255), but the actual color is (0,0,0,0)
+	FAIL	pixel at [4, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #10
+	FAIL	pixel at [4, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #11
+	FAIL	pixel at [4, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #12
+	FAIL	pixel at [4, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #13
+	FAIL	pixel at [4, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #14
+	FAIL	pixel at [4, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #15
+	FAIL	pixel at [4, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #16
+	FAIL	pixel at [4, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #17
+	FAIL	pixel at [4, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #18
+	FAIL	pixel at [4, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #19
+	FAIL	pixel at [4, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #2
+	FAIL	pixel at [4, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #20
+	FAIL	pixel at [4, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #3
+	FAIL	pixel at [4, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #4
+	FAIL	pixel at [4, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #5
+	FAIL	pixel at [4, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #6
+	FAIL	pixel at [4, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #7
+	FAIL	pixel at [4, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #8
+	FAIL	pixel at [4, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #9
+	FAIL	pixel at [4, 2] should be (13,13,13,255), but the actual color is (64,64,64,255)
+	FAIL	pixel at [4, 2] should be (13,13,13,255), but the actual color is (64,64,64,255) #2
+	FAIL	pixel at [4, 2] should be (13,13,13,255), but the actual color is (64,64,64,255) #3
+	FAIL	pixel at [4, 2] should be (13,13,13,255), but the actual color is (64,64,64,255) #4
+	FAIL	pixel at [4, 2] should be (137,137,137,255), but the actual color is (64,64,64,255)
+	FAIL	pixel at [4, 2] should be (137,137,137,255), but the actual color is (64,64,64,255) #2
+	FAIL	pixel at [4, 2] should be (137,137,137,255), but the actual color is (64,64,64,255) #3
+	FAIL	pixel at [4, 2] should be (137,137,137,255), but the actual color is (64,64,64,255) #4
+	FAIL	pixel at [4, 2] should be (188,188,188,255), but the actual color is (128,128,128,255)
+	FAIL	pixel at [4, 2] should be (188,188,188,255), but the actual color is (128,128,128,255) #2
+	FAIL	pixel at [4, 2] should be (55,55,55,255), but the actual color is (128,128,128,255)
+	FAIL	pixel at [4, 2] should be (55,55,55,255), but the actual color is (128,128,128,255) #2
+	FAIL	pixel at [4, 3] should be (152,152,152,255), but the actual color is (80,80,80,255)
+	FAIL	pixel at [4, 3] should be (152,152,152,255), but the actual color is (80,80,80,255) #2
+	FAIL	pixel at [4, 3] should be (177,177,177,255), but the actual color is (112,112,112,255)
+	FAIL	pixel at [4, 3] should be (177,177,177,255), but the actual color is (112,112,112,255) #2
+	FAIL	pixel at [4, 3] should be (177,177,177,255), but the actual color is (112,112,112,255) #3
+	FAIL	pixel at [4, 3] should be (177,177,177,255), but the actual color is (112,112,112,255) #4
+	FAIL	pixel at [4, 3] should be (177,177,177,255), but the actual color is (112,112,112,255) #5
+	FAIL	pixel at [4, 3] should be (20,20,20,255), but the actual color is (80,80,80,255)
+	FAIL	pixel at [4, 3] should be (20,20,20,255), but the actual color is (80,80,80,255) #2
+	FAIL	pixel at [4, 3] should be (41,41,41,255), but the actual color is (112,112,112,255)
+	FAIL	pixel at [4, 3] should be (41,41,41,255), but the actual color is (112,112,112,255) #2
+	FAIL	pixel at [4, 3] should be (41,41,41,255), but the actual color is (112,112,112,255) #3
+	FAIL	pixel at [4, 3] should be (41,41,41,255), but the actual color is (112,112,112,255) #4
+	FAIL	pixel at [4, 3] should be (41,41,41,255), but the actual color is (112,112,112,255) #5
+	FAIL	pixel at [4, 4] should be (208,208,208,255), but the actual color is (160,160,160,255)
+	FAIL	pixel at [4, 4] should be (208,208,208,255), but the actual color is (160,160,160,255) #2
+	FAIL	pixel at [4, 4] should be (208,208,208,255), but the actual color is (160,160,160,255) #3
+	FAIL	pixel at [4, 4] should be (208,208,208,255), but the actual color is (160,160,160,255) #4
+	FAIL	pixel at [4, 4] should be (4,4,4,255), but the actual color is (32,32,32,255)
+	FAIL	pixel at [4, 4] should be (4,4,4,255), but the actual color is (32,32,32,255) #2
+	FAIL	pixel at [4, 4] should be (90,90,90,255), but the actual color is (160,160,160,255)
+	FAIL	pixel at [4, 4] should be (90,90,90,255), but the actual color is (160,160,160,255) #2
+	FAIL	pixel at [4, 4] should be (90,90,90,255), but the actual color is (160,160,160,255) #3
+	FAIL	pixel at [4, 4] should be (90,90,90,255), but the actual color is (160,160,160,255) #4
+	FAIL	pixel at [4, 4] should be (99,99,99,255), but the actual color is (32,32,32,255)
+	FAIL	pixel at [4, 4] should be (99,99,99,255), but the actual color is (32,32,32,255) #2
+	FAIL	pixel at [4, 5] should be (16,16,16,255), but the actual color is (0,0,0,0)
+	FAIL	pixel at [4, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #10
+	FAIL	pixel at [4, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #11
+	FAIL	pixel at [4, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #12
+	FAIL	pixel at [4, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #13
+	FAIL	pixel at [4, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #14
+	FAIL	pixel at [4, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #15
+	FAIL	pixel at [4, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #16
+	FAIL	pixel at [4, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #17
+	FAIL	pixel at [4, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #18
+	FAIL	pixel at [4, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #19
+	FAIL	pixel at [4, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #2
+	FAIL	pixel at [4, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #20
+	FAIL	pixel at [4, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #3
+	FAIL	pixel at [4, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #4
+	FAIL	pixel at [4, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #5
+	FAIL	pixel at [4, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #6
+	FAIL	pixel at [4, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #7
+	FAIL	pixel at [4, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #8
+	FAIL	pixel at [4, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #9
+	FAIL	pixel at [5, 1] should be (16,16,16,255), but the actual color is (0,0,0,0)
+	FAIL	pixel at [5, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #10
+	FAIL	pixel at [5, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #11
+	FAIL	pixel at [5, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #12
+	FAIL	pixel at [5, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #13
+	FAIL	pixel at [5, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #14
+	FAIL	pixel at [5, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #15
+	FAIL	pixel at [5, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #16
+	FAIL	pixel at [5, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #2
+	FAIL	pixel at [5, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #3
+	FAIL	pixel at [5, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #4
+	FAIL	pixel at [5, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #5
+	FAIL	pixel at [5, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #6
+	FAIL	pixel at [5, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #7
+	FAIL	pixel at [5, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #8
+	FAIL	pixel at [5, 1] should be (16,16,16,255), but the actual color is (0,0,0,0) #9
+	FAIL	pixel at [5, 2] should be (16,16,16,255), but the actual color is (0,0,0,0)
+	FAIL	pixel at [5, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #10
+	FAIL	pixel at [5, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #11
+	FAIL	pixel at [5, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #12
+	FAIL	pixel at [5, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #13
+	FAIL	pixel at [5, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #14
+	FAIL	pixel at [5, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #15
+	FAIL	pixel at [5, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #16
+	FAIL	pixel at [5, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #17
+	FAIL	pixel at [5, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #18
+	FAIL	pixel at [5, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #19
+	FAIL	pixel at [5, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #2
+	FAIL	pixel at [5, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #20
+	FAIL	pixel at [5, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #3
+	FAIL	pixel at [5, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #4
+	FAIL	pixel at [5, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #5
+	FAIL	pixel at [5, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #6
+	FAIL	pixel at [5, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #7
+	FAIL	pixel at [5, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #8
+	FAIL	pixel at [5, 2] should be (16,16,16,255), but the actual color is (0,0,0,0) #9
+	FAIL	pixel at [5, 3] should be (16,16,16,255), but the actual color is (0,0,0,0)
+	FAIL	pixel at [5, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #10
+	FAIL	pixel at [5, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #11
+	FAIL	pixel at [5, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #12
+	FAIL	pixel at [5, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #13
+	FAIL	pixel at [5, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #14
+	FAIL	pixel at [5, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #15
+	FAIL	pixel at [5, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #16
+	FAIL	pixel at [5, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #17
+	FAIL	pixel at [5, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #18
+	FAIL	pixel at [5, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #19
+	FAIL	pixel at [5, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #2
+	FAIL	pixel at [5, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #20
+	FAIL	pixel at [5, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #3
+	FAIL	pixel at [5, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #4
+	FAIL	pixel at [5, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #5
+	FAIL	pixel at [5, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #6
+	FAIL	pixel at [5, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #7
+	FAIL	pixel at [5, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #8
+	FAIL	pixel at [5, 3] should be (16,16,16,255), but the actual color is (0,0,0,0) #9
+	FAIL	pixel at [5, 4] should be (16,16,16,255), but the actual color is (0,0,0,0)
+	FAIL	pixel at [5, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #10
+	FAIL	pixel at [5, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #11
+	FAIL	pixel at [5, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #12
+	FAIL	pixel at [5, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #13
+	FAIL	pixel at [5, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #14
+	FAIL	pixel at [5, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #15
+	FAIL	pixel at [5, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #16
+	FAIL	pixel at [5, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #17
+	FAIL	pixel at [5, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #18
+	FAIL	pixel at [5, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #19
+	FAIL	pixel at [5, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #2
+	FAIL	pixel at [5, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #20
+	FAIL	pixel at [5, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #3
+	FAIL	pixel at [5, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #4
+	FAIL	pixel at [5, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #5
+	FAIL	pixel at [5, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #6
+	FAIL	pixel at [5, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #7
+	FAIL	pixel at [5, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #8
+	FAIL	pixel at [5, 4] should be (16,16,16,255), but the actual color is (0,0,0,0) #9
+	FAIL	pixel at [5, 5] should be (16,16,16,255), but the actual color is (0,0,0,0)
+	FAIL	pixel at [5, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #10
+	FAIL	pixel at [5, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #11
+	FAIL	pixel at [5, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #12
+	FAIL	pixel at [5, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #13
+	FAIL	pixel at [5, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #14
+	FAIL	pixel at [5, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #15
+	FAIL	pixel at [5, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #16
+	FAIL	pixel at [5, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #2
+	FAIL	pixel at [5, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #3
+	FAIL	pixel at [5, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #4
+	FAIL	pixel at [5, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #5
+	FAIL	pixel at [5, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #6
+	FAIL	pixel at [5, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #7
+	FAIL	pixel at [5, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #8
+	FAIL	pixel at [5, 5] should be (16,16,16,255), but the actual color is (0,0,0,0) #9
+/sarko-webgl/conformance2/rendering/blitframebuffer-r11f-g11f-b10f.html	OK	1/11	passes
+	PASS	successfullyParsed is true
+/sarko-webgl/conformance2/rendering/blitframebuffer-resolve-to-back-buffer.html	OK	23/30
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : incompatible src/dest blitFramebuffer combination must fail
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : incompatible src/dest blitFramebuffer combination must fail #2
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : incompatible src/dest blitFramebuffer combination must fail #3
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : incompatible src/dest blitFramebuffer combination must fail #4
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : incompatible src/dest blitFramebuffer combination must fail #5
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : incompatible src/dest blitFramebuffer combination must fail #6
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : incompatible src/dest blitFramebuffer combination must fail #7
+/sarko-webgl/conformance2/rendering/blitframebuffer-scissor-enabled.html	OK	18/18
+/sarko-webgl/conformance2/rendering/blitframebuffer-size-overflow.html	OK	1/2
+	FAIL	successfullyParsed should be true (of type boolean). Was undefined (of type undefined).
+/sarko-webgl/conformance2/rendering/blitframebuffer-srgb-and-linear-drawbuffers.html	OK	54/54
+/sarko-webgl/conformance2/rendering/blitframebuffer-stencil-only.html	OK	24/26
+	FAIL	stencil test should be green\nat (0, 0) expected: 0,255,0,255 was 255,255,0,255
+	FAIL	stencil test should be green\nat (0, 0) expected: 0,255,0,255 was 255,255,0,255 #2
+/sarko-webgl/conformance2/rendering/blitframebuffer-test.html	OK	13/23
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : blitFramebuffer from a multisampled srgb image, the format/type must be exactly the same.
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : blitFramebuffer from a multisampled srgb image, the src region and the dst region must be exactly the same.
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : blitFramebuffer from a multisampled srgb image, the src region and the dst region must be exactly the same. #2
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : blitFramebuffer should generate INVALID_OPERATION if read/draw buffer are identical.
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : blitFramebuffer should generate INVALID_OPERATION if read/draw buffer are identical. #2
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : blitFramebuffer should generate INVALID_OPERATION if read/draw buffers have identical color buffer attachment.
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : blitFramebuffer should generate INVALID_OPERATION if read/draw color buffer are identical.
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : blitFramebuffer should generate INVALID_OPERATION if read/draw framebuffer have identical depth buffer attachment.
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : blitFramebuffer should generate INVALID_OPERATION if read/draw framebuffer have identical stencil buffer attachment.
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : blitFramebuffer to a multisampled srgb image should generate INVALID_OPERATION.
+/sarko-webgl/conformance2/rendering/blitframebuffer-unaffected-by-colormask.html	OK	3/3
+/sarko-webgl/conformance2/rendering/canvas-resizing-with-pbo-bound.html	OK	43/43
+/sarko-webgl/conformance2/rendering/clear-func-buffer-type-match.html	OK	23/25
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : clear and INT buffer
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : clear and UINT buffer
+/sarko-webgl/conformance2/rendering/clear-srgb-color-buffer.html	OK	5/5
+/sarko-webgl/conformance2/rendering/clearbuffer-and-draw.html	OK	562/562
+/sarko-webgl/conformance2/rendering/clearbuffer-sub-source.html	OK	24/27
+	FAIL	getError expected: INVALID_VALUE. Was NO_ERROR : clearBuffer with srcOffset = 4 should fail: out of bounds
+	FAIL	getError expected: INVALID_VALUE. Was NO_ERROR : clearBuffer with srcOffset = 4 should fail: out of bounds #2
+	FAIL	getError expected: INVALID_VALUE. Was NO_ERROR : clearBuffer with srcOffset = 4 should fail: out of bounds #3
+/sarko-webgl/conformance2/rendering/clearbufferfv-with-alpha-false.html	OK	5/5
+/sarko-webgl/conformance2/rendering/clipping-wide-points.html	OK	2/2
+/sarko-webgl/conformance2/rendering/depth-stencil-feedback-loop.html	OK	3/8	passes
+	PASS	Set up program succeeded
+	PASS	WebGL context exists
+	PASS	successfullyParsed is true
+/sarko-webgl/conformance2/rendering/draw-buffers-dirty-state-bug.html	OK	9/9
+/sarko-webgl/conformance2/rendering/draw-buffers-driver-hang.html	OK	2/2
+/sarko-webgl/conformance2/rendering/draw-buffers-sparse-output-locations.html	OK	8/8
+/sarko-webgl/conformance2/rendering/draw-buffers.html	OK	82/229	passes
+	PASS	WebGL context exists
+	PASS	attachment 0 should be 255,0,0,0
+	PASS	attachment 0 should be 255,0,0,0 #2
+	PASS	attachment 0 should be 255,0,0,0 #3
+	PASS	attachment 1 should be 0,255,0,0
+	PASS	attachment 1 should be 0,255,0,0 #2
+	PASS	attachment 1 should be 0,255,0,0 #3
+	PASS	attachment 1 should be 0,255,0,0 #4
+	PASS	attachment 2 should be 255,255,0,0
+	PASS	attachment 2 should be 255,255,0,0 #2
+	PASS	attachment 2 should be 255,255,0,0 #3
+	PASS	attachment 2 should be 255,255,0,0 #4
+	PASS	attachment 3 should be 0,0,255,0
+	PASS	attachment 3 should be 0,0,255,0 #2
+	PASS	attachment 3 should be 0,0,255,0 #3
+	PASS	attachment 3 should be 0,0,255,0 #4
+	PASS	attachment 4 should be 0,255,0,255
+	PASS	attachment 4 should be 255,0,255,0
+	PASS	attachment 4 should be 255,0,255,0 #2
+	PASS	attachment 4 should be 255,0,255,0 #3
+	PASS	attachment 4 should be 255,0,255,0 #4
+	PASS	attachment 5 should be 0,255,0,255
+	PASS	attachment 5 should be 0,255,255,0
+	PASS	attachment 5 should be 0,255,255,0 #2
+	PASS	attachment 5 should be 0,255,255,0 #3
+	PASS	attachment 5 should be 0,255,255,0 #4
+	PASS	attachment 6 should be 0,255,0,255
+	PASS	attachment 6 should be 255,255,255,0
+	PASS	attachment 6 should be 255,255,255,0 #2
+	PASS	attachment 6 should be 255,255,255,0 #3
+	PASS	attachment 6 should be 255,255,255,0 #4
+	PASS	attachment 7 should be 0,0,0,255
+	PASS	attachment 7 should be 0,0,0,255 #2
+	PASS	attachment 7 should be 0,0,0,255 #3
+	PASS	attachment 7 should be 0,0,0,255 #4
+	PASS	attachment 7 should be 0,255,0,255
+	PASS	getError was expected value: INVALID_ENUM : should not be able to attach pass the max attachment point: gl.COLOR_ATTACHMENT0 + 8
+	PASS	getError was expected value: INVALID_OPERATION : should not be able to call drawBuffers with out of order attachments of size 8
+	PASS	getError was expected value: NO_ERROR : after evaluating: gl.deleteFramebuffer(fb)
+	PASS	getError was expected value: NO_ERROR : after evaluating: gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT0+1])
+	PASS	getError was expected value: NO_ERROR : after evaluating: gl.drawBuffers([gl.NONE,gl.COLOR_ATTACHMENT0+1])
+	PASS	getError was expected value: NO_ERROR : after evaluating: gl.drawBuffers([gl.NONE])
+	PASS	getError was expected value: NO_ERROR : should be able to attach to the max attachment point: gl.COLOR_ATTACHMENT0 + 7
+	PASS	getError was expected value: NO_ERROR : should be able to call drawBuffers with array NONE of size 8
+	PASS	getError was expected value: NO_ERROR : should be able to call drawBuffers with array attachments of size 8
+	PASS	getError was expected value: NO_ERROR : should be able to call drawBuffers with mixed array attachments of size 8
+	PASS	getError was expected value: NO_ERROR : should be able to call drawBuffers with short array of attachments of size 4
+	PASS	getError was expected value: NO_ERROR : there should be no errors
+	PASS	getError was expected value: NO_ERROR : there should be no errors #2
+	PASS	getError was expected value: NO_ERROR : there should be no errors #3
+	PASS	getError was expected value: NO_ERROR : there should be no errors #4
+	PASS	getError was expected value: NO_ERROR : there should be no errors #5
+	PASS	getError was expected value: NO_ERROR : there should be no errors when RASTERIZER_DISCARD is enabled.
+	PASS	getError was expected value: NO_ERROR : there should be no errors when all 4 channels of color mask are disabled.
+	PASS	gl.checkFramebufferStatus(gl.FRAMEBUFFER) is gl.FRAMEBUFFER_COMPLETE
+	PASS	gl.checkFramebufferStatus(gl.FRAMEBUFFER) is gl.FRAMEBUFFER_COMPLETE #2
+	PASS	gl.getParameter(gl.DRAW_BUFFER0 + 0) is gl.COLOR_ATTACHMENT0 + 0
+	PASS	gl.getParameter(gl.DRAW_BUFFER0 + 0) is gl.NONE
+	PASS	gl.getParameter(gl.DRAW_BUFFER0 + 1) is gl.COLOR_ATTACHMENT0 + 1
+	PASS	gl.getParameter(gl.DRAW_BUFFER0 + 1) is gl.NONE
+	PASS	gl.getParameter(gl.DRAW_BUFFER0 + 2) is gl.COLOR_ATTACHMENT0 + 2
+	PASS	gl.getParameter(gl.DRAW_BUFFER0 + 2) is gl.NONE
+	PASS	gl.getParameter(gl.DRAW_BUFFER0 + 3) is gl.COLOR_ATTACHMENT0 + 3
+	PASS	gl.getParameter(gl.DRAW_BUFFER0 + 3) is gl.NONE
+	PASS	gl.getParameter(gl.DRAW_BUFFER0 + 4) is gl.COLOR_ATTACHMENT0 + 4
+	PASS	gl.getParameter(gl.DRAW_BUFFER0 + 4) is gl.NONE
+	PASS	gl.getParameter(gl.DRAW_BUFFER0 + 5) is gl.COLOR_ATTACHMENT0 + 5
+	PASS	gl.getParameter(gl.DRAW_BUFFER0 + 5) is gl.NONE
+	PASS	gl.getParameter(gl.DRAW_BUFFER0 + 6) is gl.COLOR_ATTACHMENT0 + 6
+	PASS	gl.getParameter(gl.DRAW_BUFFER0 + 6) is gl.NONE
+	PASS	gl.getParameter(gl.DRAW_BUFFER0 + 7) is gl.COLOR_ATTACHMENT0 + 7
+	PASS	gl.getParameter(gl.DRAW_BUFFER0 + 7) is gl.NONE
+	PASS	gl.getParameter(gl.DRAW_BUFFER0) is gl.BACK
+	PASS	gl.getParameter(gl.DRAW_BUFFER0) is gl.BACK #2
+	PASS	gl.getParameter(gl.DRAW_BUFFER0) is gl.COLOR_ATTACHMENT0
+	PASS	gl.getParameter(gl.DRAW_BUFFER0) is gl.COLOR_ATTACHMENT0 #2
+	PASS	gl.getParameter(gl.DRAW_BUFFER0) is gl.NONE
+	PASS	gl.getParameter(gl.DRAW_BUFFER0) is gl.NONE #2
+	PASS	gl.getParameter(gl.DRAW_BUFFER0+1) is gl.COLOR_ATTACHMENT0+1
+	PASS	gl.getParameter(gl.DRAW_BUFFER0+1) is gl.COLOR_ATTACHMENT0+1 #2
+	PASS	gl.getParameter(gl.DRAW_BUFFER0+1) is gl.NONE
+	PASS	successfullyParsed is true
+/sarko-webgl/conformance2/rendering/draw-with-integer-texture-base-level.html	OK	2/4
+	FAIL	getError expected: NO_ERROR. Was INVALID_OPERATION : 
+	FAIL	should be 0,255,0,255\nat (0, 0) expected: 0,255,0,255 was 0,0,0,0
+/sarko-webgl/conformance2/rendering/element-index-uint.html	OK	2/3
+	FAIL	successfullyParsed should be true (of type boolean). Was undefined (of type undefined).
+/sarko-webgl/conformance2/rendering/framebuffer-completeness-draw-framebuffer.html	OK	8/8
+/sarko-webgl/conformance2/rendering/framebuffer-completeness-unaffected.html	OK	10/10
+/sarko-webgl/conformance2/rendering/framebuffer-mismatched-attachment-targets.html	OK	163/163
+/sarko-webgl/conformance2/rendering/framebuffer-render-to-layer-angle-issue.html	OK	9/9
+/sarko-webgl/conformance2/rendering/framebuffer-render-to-layer.html	OK	1344/1362
+	FAIL	pixel 0,0 channel 0 was 0 expected 191 +/- 9
+	FAIL	pixel 0,0 channel 0 was 0 expected 191 +/- 9 #2
+	FAIL	pixel 0,0 channel 0 was 0 expected 191 +/- 9 #3
+	FAIL	pixel 0,0 channel 0 was 0 expected 191 +/- 9 #4
+	FAIL	pixel 0,0 channel 0 was 0 expected 191 +/- 9 #5
+	FAIL	pixel 0,0 channel 0 was 0 expected 191 +/- 9 #6
+	FAIL	pixel 0,0 channel 1 was 8 expected 2 +/- 0
+	FAIL	pixel 0,0 channel 1 was 8 expected 2 +/- 0 #2
+	FAIL	pixel 0,0 channel 1 was 8 expected 2 +/- 0 #3
+	FAIL	pixel 0,0 channel 1 was 8 expected 2 +/- 0 #4
+	FAIL	pixel 0,0 channel 1 was 8 expected 2 +/- 0 #5
+	FAIL	pixel 0,0 channel 1 was 8 expected 2 +/- 0 #6
+	FAIL	pixel 0,0 channel 3 was 255 expected 0 +/- 9
+	FAIL	pixel 0,0 channel 3 was 255 expected 0 +/- 9 #2
+	FAIL	pixel 0,0 channel 3 was 255 expected 0 +/- 9 #3
+	FAIL	pixel 0,0 channel 3 was 255 expected 0 +/- 9 #4
+	FAIL	pixel 0,0 channel 3 was 255 expected 0 +/- 9 #5
+	FAIL	pixel 0,0 channel 3 was 255 expected 0 +/- 9 #6
+/sarko-webgl/conformance2/rendering/framebuffer-texture-changing-base-level.html	OK	20/20
+/sarko-webgl/conformance2/rendering/framebuffer-texture-level1.html	OK	4/5
+	FAIL	gl.checkFramebufferStatus(gl.FRAMEBUFFER) should be 36054. Was 36053.
+/sarko-webgl/conformance2/rendering/framebuffer-to-texture.html	OK	12/12
+/sarko-webgl/conformance2/rendering/framebuffer-unsupported.html	OK	9/12
+	FAIL	checkFramebufferStatus expects [FRAMEBUFFER_UNSUPPORTED], was FRAMEBUFFER_COMPLETE
+	FAIL	checkFramebufferStatus expects [FRAMEBUFFER_UNSUPPORTED], was FRAMEBUFFER_COMPLETE #2
+	FAIL	checkFramebufferStatus expects [FRAMEBUFFER_UNSUPPORTED], was FRAMEBUFFER_COMPLETE #3
+/sarko-webgl/conformance2/rendering/fs-color-type-mismatch-color-buffer-type.html	OK	9/15
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : If color buffers' type mismatch the type of fragment shader's outputs, geneate INVALID_OPERATION. Otherwise, it should be NO_ERROR
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : If color buffers' type mismatch the type of fragment shader's outputs, geneate INVALID_OPERATION. Otherwise, it should be NO_ERROR #2
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : If color buffers' type mismatch the type of fragment shader's outputs, geneate INVALID_OPERATION. Otherwise, it should be NO_ERROR #3
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : If color buffers' type mismatch the type of fragment shader's outputs, geneate INVALID_OPERATION. Otherwise, it should be NO_ERROR #4
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : If color buffers' type mismatch the type of fragment shader's outputs, geneate INVALID_OPERATION. Otherwise, it should be NO_ERROR #5
+	FAIL	getError expected: INVALID_OPERATION. Was NO_ERROR : If color buffers' type mismatch the type of fragment shader's outputs, geneate INVALID_OPERATION. Otherwise, it should be NO_ERROR #6
+/sarko-webgl/conformance2/rendering/instanced-arrays.html	OK	64/64
+/sarko-webgl/conformance2/rendering/instanced-rendering-bug.html	OK	26/82	passes
+	PASS	Set up program succeeded
+	PASS	Set up program succeeded #2
+	PASS	Set up program succeeded #3
+	PASS	Set up program succeeded #4
+	PASS	Set up program succeeded #5
+	PASS	Set up program succeeded #6
+	PASS	Set up program succeeded #7
+	PASS	Set up program succeeded #8
+	PASS	WebGL context exists
+	PASS	getError was expected value: NO_ERROR : clean up should succeed
+	PASS	getError was expected value: NO_ERROR : clean up should succeed #2
+	PASS	getError was expected value: NO_ERROR : clean up should succeed #3
+	PASS	getError was expected value: NO_ERROR : clean up should succeed #4
+	PASS	getError was expected value: NO_ERROR : clean up should succeed #5
+	PASS	getError was expected value: NO_ERROR : clean up should succeed #6
+	PASS	getError was expected value: NO_ERROR : clean up should succeed #7
+	PASS	getError was expected value: NO_ERROR : clean up should succeed #8
+	PASS	getError was expected value: NO_ERROR : drawArraysInstanced should succeed
+	PASS	getError was expected value: NO_ERROR : drawArraysInstanced should succeed #2
+	PASS	getError was expected value: NO_ERROR : drawArraysInstanced should succeed #3
+	PASS	getError was expected value: NO_ERROR : drawArraysInstanced should succeed #4
+	PASS	getError was expected value: NO_ERROR : drawElementsInstanced should succeed
+	PASS	getError was expected value: NO_ERROR : drawElementsInstanced should succeed #2
+	PASS	getError was expected value: NO_ERROR : drawElementsInstanced should succeed #3
+	PASS	getError was expected value: NO_ERROR : drawElementsInstanced should succeed #4
+	PASS	successfullyParsed is true
+/sarko-webgl/conformance2/rendering/instanced-rendering-large-divisor.html	OK	7/16	passes
+	PASS	WebGL context exists
+	PASS	getError was expected value: NO_ERROR : Instanced draw should succeed
+	PASS	getError was expected value: NO_ERROR : Instanced draw should succeed #2
+	PASS	getError was expected value: NO_ERROR : Instanced draw should succeed #3
+	PASS	getError was expected value: NO_ERROR : Setting up color buffer should succeed
+	PASS	getError was expected value: NO_ERROR : Setting up vertex buffer should succeed
+	PASS	successfullyParsed is true
+/sarko-webgl/conformance2/rendering/line-rendering-quality.html	OK	13/13
+/sarko-webgl/conformance2/rendering/multisampling-depth-resolve.html	OK	5/5
+/sarko-webgl/conformance2/rendering/multisampling-fragment-evaluation.html	OK	2/2
+/sarko-webgl/conformance2/rendering/out-of-bounds-index-buffers-after-copying.html	OK	12/12
+/sarko-webgl/conformance2/rendering/rasterizer-discard-and-implicit-clear.html	OK	19/19
+/sarko-webgl/conformance2/rendering/read-draw-when-missing-image.html	OK	24/37
+	FAIL	getError expected: INVALID_OPERATION. Was INVALID_FRAMEBUFFER_OPERATION : Should generate INVALID_OPERATION when depth buffer misses image.
+	FAIL	getError expected: INVALID_OPERATION. Was INVALID_FRAMEBUFFER_OPERATION : Should generate INVALID_OPERATION when read buffer misses image.
+	FAIL	getError expected: INVALID_OPERATION. Was INVALID_FRAMEBUFFER_OPERATION : Should generate INVALID_OPERATION when read buffer misses image. #2
+	FAIL	getError expected: INVALID_OPERATION. Was INVALID_FRAMEBUFFER_OPERATION : Should generate INVALID_OPERATION when reading from a color buffer without image.
+	FAIL	getError expected: INVALID_OPERATION. Was INVALID_FRAMEBUFFER_OPERATION : Should generate INVALID_OPERATION when reading from a color buffer without image. #2
+	FAIL	getError expected: INVALID_OPERATION. Was INVALID_FRAMEBUFFER_OPERATION : Should generate INVALID_OPERATION when reading from a color buffer without image. #3
+	FAIL	getError expected: INVALID_OPERATION. Was INVALID_FRAMEBUFFER_OPERATION : Should generate INVALID_OPERATION when stencil buffer misses image.
+	FAIL	getError expected: INVALID_OPERATION. Was INVALID_FRAMEBUFFER_OPERATION : invalid filter
+	FAIL	getError expected: INVALID_OPERATION. Was INVALID_FRAMEBUFFER_OPERATION : invalid filter #2
+	FAIL	getError expected: NO_ERROR. Was INVALID_FRAMEBUFFER_OPERATION : Should be no error.
+	FAIL	getError expected: NO_ERROR. Was INVALID_FRAMEBUFFER_OPERATION : Should be no error. #2
+	FAIL	getError expected: NO_ERROR. Was INVALID_FRAMEBUFFER_OPERATION : Should be no error. #3
+	FAIL	getError expected: NO_ERROR. Was INVALID_OPERATION : Should be no error.
+/sarko-webgl/conformance2/rendering/rgb-format-support.html	OK	17/17
+/sarko-webgl/conformance2/rendering/texture-switch-performance.html	OK	2/2
+/sarko-webgl/conformance2/rendering/uniform-block-buffer-size.html	OK	35/35
+/sarko-webgl/conformance2/rendering/vertex-id-large-count.html	OK	1/2
+	FAIL	successfullyParsed should be true (of type boolean). Was undefined (of type undefined).
+/sarko-webgl/conformance2/rendering/vertex-id.html	OK	4/58	passes
+	PASS	After clearShould be 42
+	PASS	WebGL context exists
+	PASS	getError was expected value: NO_ERROR : No errors after setup
+	PASS	gl.checkFramebufferStatus(gl.FRAMEBUFFER) is gl.FRAMEBUFFER_COMPLETE
+/sarko-webgl/conformance2/state/gl-enum-tests.html	OK	1/2
+	FAIL	successfullyParsed should be true (of type boolean). Was undefined (of type undefined).
+/sarko-webgl/conformance2/state/gl-get-calls.html	OK	86/89
+	FAIL	context.getParameter(context.MAX_COMBINED_UNIFORM_BLOCKS) should be >= 24. Was 20 (of type number).
+	FAIL	context.getParameter(context.MAX_FRAGMENT_UNIFORM_BLOCKS) should be >= 12. Was 10 (of type number).
+	FAIL	context.getParameter(context.MAX_VERTEX_UNIFORM_BLOCKS) should be >= 12. Was 10 (of type number).
+/sarko-webgl/conformance2/state/gl-getstring.html	OK	7/7
+/sarko-webgl/conformance2/state/gl-object-get-calls.html	TIMEOUT	0/1

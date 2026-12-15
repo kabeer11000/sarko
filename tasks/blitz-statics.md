@@ -203,6 +203,10 @@ still there), a revive in another process dangles.
   mapped memory would be a pointer out of the arena).
 - Hazard accepted: a closed tab's table lives until its slot is used again (no close hook;
   `rebuild` drops the slot's previous table).
+- WebGL (gpu/gl/out.rs) `OUTS` (Mutex<Vec<GlOut>>: device, wgpu objects and caches per slot and
+  context, keyed by an epoch from table.rs `next_epoch`). Touched only under `arena::outside`;
+  dropped at freeze and on tab close. naga's GLSL frontend keeps no globals (a `Frontend` per
+  parse). The arena holds only plain GL state (`gl::Ctx` under GpuState).
 
 ## 2026-12-15: encoding_rs (encoding stream, tasks/encoding.md)
 - encoding_rs 0.8.44 (already linked by mozjs/encoding_c): no lazy statics, thread-locals,

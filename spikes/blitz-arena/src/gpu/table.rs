@@ -114,7 +114,7 @@ pub(super) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Process-unique: a revived arena's epoch never names a table of this process.
-fn next_epoch() -> u64 {
+pub(super) fn next_epoch() -> u64 {
     (std::process::id() as u64) << 32 | EPOCH.fetch_add(1, Ordering::Relaxed)
 }
 
@@ -588,7 +588,7 @@ impl Table {
     pub(super) fn present_gpu(&mut self, dev: u32, tex: u32, alpha: &str, slot: usize, node: u64, arena_id: u64) -> bool {
         self.cur = dev;
         match (self.devs.get(&dev), self.obj(tex)) {
-            (Some(d), Some(Obj::Texture { t, .. })) => super::compose::present(d, slot, node, t, alpha, arena_id),
+            (Some(d), Some(Obj::Texture { t, .. })) => super::compose::present(d, slot, node, t, alpha, arena_id, false),
             _ => false,
         }
     }

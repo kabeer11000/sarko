@@ -77,8 +77,8 @@ pub(super) fn drop_slot(slot: usize) {
 /// Fullscreen-triangle copy of a canvas texture into Rgba8Unorm, per alpha mode.
 struct Blit {
     layout: wgpu::BindGroupLayout,
-    opaque: wgpu::RenderPipeline,
-    premul: wgpu::RenderPipeline,
+    /// [opaque, premultiplied] x [as is, flipped vertically (WebGL's bottom-up rows)].
+    pipes: [[wgpu::RenderPipeline; 2]; 2],
 }
 
 const BLIT: &str = r#"
@@ -87,14 +87,18 @@ const BLIT: &str = r#"
   let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
   return vec4f(p * 2.0 - 1.0, 0.0, 1.0);
 }
-@fragment fn opaque(@builtin(position) p: vec4f) -> @location(0) vec4f {
-  return vec4f(textureLoad(src, vec2i(p.xy), 0).rgb, 1.0);
+fn at(p: vec4f, flip: bool) -> vec2i {
+  let y = select(i32(p.y), i32(textureDimensions(src).y) - 1 - i32(p.y), flip);
+  return vec2i(i32(p.x), y);
 }
-@fragment fn premul(@builtin(position) p: vec4f) -> @location(0) vec4f {
-  let c = textureLoad(src, vec2i(p.xy), 0);
+fn unpremul(c: vec4f) -> vec4f {
   if (c.a <= 0.0) { return vec4f(0.0); }
   return vec4f(c.rgb / c.a, c.a);
 }
+@fragment fn opaque(@builtin(position) p: vec4f) -> @location(0) vec4f { return vec4f(textureLoad(src, at(p, false), 0).rgb, 1.0); }
+@fragment fn premul(@builtin(position) p: vec4f) -> @location(0) vec4f { return unpremul(textureLoad(src, at(p, false), 0)); }
+@fragment fn opaque_flip(@builtin(position) p: vec4f) -> @location(0) vec4f { return vec4f(textureLoad(src, at(p, true), 0).rgb, 1.0); }
+@fragment fn premul_flip(@builtin(position) p: vec4f) -> @location(0) vec4f { return unpremul(textureLoad(src, at(p, true), 0)); }
 "#;
 
 fn blit(device: &wgpu::Device) -> &'static Blit {
@@ -125,13 +129,14 @@ fn blit(device: &wgpu::Device) -> &'static Blit {
                 cache: None,
             })
         };
-        Blit { opaque: pipe("opaque"), premul: pipe("premul"), layout }
+        Blit { pipes: [[pipe("opaque"), pipe("opaque_flip")], [pipe("premul"), pipe("premul_flip")]], layout }
     })
 }
 
 /// Present `src` (the canvas texture) for canvas `node` of `slot`, whose element image will
-/// carry arena blob `arena_id`. Submitted, not waited for. False if this device cannot.
-pub(super) fn present(d: &Dev, slot: usize, node: u64, src: &wgpu::Texture, alpha: &str, arena_id: u64) -> bool {
+/// carry arena blob `arena_id`; `flip`: rows are stored bottom-up (WebGL). Submitted, not
+/// waited for. False if this device cannot.
+pub(super) fn present(d: &Dev, slot: usize, node: u64, src: &wgpu::Texture, alpha: &str, arena_id: u64, flip: bool) -> bool {
     if !d.shared || src.sample_count() != 1 {
         return false;
     }
@@ -176,7 +181,7 @@ pub(super) fn present(d: &Dev, slot: usize, node: u64, src: &wgpu::Texture, alph
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.set_pipeline(if alpha == "premultiplied" { &b.premul } else { &b.opaque });
+        pass.set_pipeline(&b.pipes[(alpha == "premultiplied") as usize][flip as usize]);
         pass.set_bind_group(0, &bg, &[]);
         pass.draw(0..3, 0..1);
     }
