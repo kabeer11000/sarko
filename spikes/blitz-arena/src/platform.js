@@ -444,8 +444,10 @@
 
   const NP = Node.prototype;
   const origInsert = NP.insertBefore, origRemoveChild = NP.removeChild, origClone = NP.cloneNode;
+  const adopt = globalThis.__sarko_adopt; delete globalThis.__sarko_adopt;
   NP.insertBefore = function (c, r) {
     if (!registry.size) return origInsert.call(this, c, r);
+    c = adopt(c);
     const nodes = c instanceof DocumentFragment ? c.childNodes : [c];
     const gone = nodes.flatMap((n) => customIn(n.__id));
     const out = origInsert.call(this, c, r);
@@ -609,30 +611,22 @@
   // Elements made by an inert document: their URL queries are UTF-8 (`urlOf` below).
   const inertEls = new WeakSet();
   Object.defineProperty(globalThis, '__sarko_inert', { value: inertEls });
-  function inertDocument(title, empty) {
+  // (webstd/selection.js dresses the root as the Document; it finds it via documentElement.)
+  function inertDocument(title) {
     const mk = noUpgrade(document.createElement);
     const root = document.createElement('#document-fragment');
-    if (!empty) {
-      const html = document.createElement('html');
-      root.appendChild(html);
-      html.appendChild(document.createElement('head'));
-      html.appendChild(document.createElement('body'));
-    }
+    const html = document.createElement('html'), head = document.createElement('head'), body = document.createElement('body');
+    root.appendChild(html);
+    html.appendChild(head);
+    html.appendChild(body);
     const q = (f) => (...a) => root[f](...a);
-    const tree = {};
-    // The tree lives under `root`: the document's children are root's children.
-    for (const k of ['appendChild', 'insertBefore', 'removeChild', 'replaceChild', 'append', 'prepend', 'contains', 'hasChildNodes']) tree[k] = { value: q(k) };
-    for (const k of ['childNodes', 'firstChild', 'lastChild', 'children', 'firstElementChild', 'lastElementChild', 'childElementCount']) tree[k] = { get: () => root[k] };
-    tree.documentElement = { get: () => root.firstElementChild };
-    tree.head = { get: () => root.querySelector('html > head') };
-    tree.body = { get: () => root.querySelector('html > body') };
-    return Object.defineProperties({ nodeType: 9, nodeName: '#document', title: title || '', defaultView: null, readyState: 'complete',
+    return { nodeType: 9, nodeName: '#document', documentElement: html, head, body, title: title || '', defaultView: null, readyState: 'complete',
       createElement(...a) { const e = mk.apply(this, a); inertEls.add(e); return e; }, createElementNS: noUpgrade(document.createElementNS), createTextNode: document.createTextNode, createComment: document.createComment,
       createProcessingInstruction: document.createProcessingInstruction, createDocumentFragment: document.createDocumentFragment, importNode: noUpgrade((n, d) => wrap(N(43, n.__id, d ? 1 : 0))), adoptNode: document.adoptNode,
       createTreeWalker: document.createTreeWalker, createRange: document.createRange, querySelector: q('querySelector'), querySelectorAll: q('querySelectorAll'),
-      getElementById: (id) => root.querySelector('#' + CSS.escape(String(id))), getElementsByTagName: q('getElementsByTagName'), addEventListener() {}, removeEventListener() {} }, tree);
+      getElementById: (id) => root.querySelector('#' + CSS.escape(String(id))), getElementsByTagName: q('getElementsByTagName'), addEventListener() {}, removeEventListener() {} };
   }
-  document.implementation = { createHTMLDocument: (t) => inertDocument(t), createDocument: () => inertDocument('', true), createDocumentType: () => null, hasFeature: () => true };
+  document.implementation = { createHTMLDocument: (t) => inertDocument(t), createDocument: () => inertDocument(''), createDocumentType: () => null, hasFeature: () => true };
 
   // document.all: an IsHTMLDDA object made by the engine (falsy, typeof "undefined", but not
   // undefined), with the HTMLAllCollection surface over the live document. polymer-resin tests
