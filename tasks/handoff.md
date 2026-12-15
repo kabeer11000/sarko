@@ -1,5 +1,20 @@
 # Lead handoff (resume point)
 
+## 2026-12-16 ~00:55 merged: compositor (rAF pacing follow-up, frame trace, bench --only scroll),
+quality-gates (scripts/gate.sh real-window site gate, archives in E:/Software/sarko/site-archives,
+baseline-gate.json), triage1 (url 6234->9175/9308, vendored url crate, base URL, <style> load),
+gpu-cost (GPU time was mismeasured: real ~2.4 ms on panes; render-thread CPU -14..39%: one compute
+pass per vello render/composite, pooled images, Rgba16Float filters), corpus (Speedometer 3.1:
+sarko 1.09 vs Edge 7.01; top-500: 0.8% crash, 99.4% revive identical; import.meta abort fix; rAF
+in iframes). Master 6eae7f32 pushed, gates pass (--gpu-apis flaky under load, 13/13 on reruns).
+Preview swapped. Running: compositor2 (paint-gen skip, composite-time transform/opacity, idle CPU),
+embed-gpu (DirectComposition swapchain + shared-texture output for sarko-host; Panes needs item 1),
+compat (panes/reddit 15 s hang first), quality-gates (rebaseline, visual refs, nightly), triage2
+(ops renumbered to 1160-1169), panes-sarko (Panes experimental build/release).
+Speedometer hotspots for a perf stream: querySelector re-parses + walks whole doc per call (28-33%),
+style damage compares whole computed styles (52% of render in ES6-Complex), class toggle restyles
+beyond the subtree. Lesson: big rm -rf on E: saturates the HDD and stalls every agent's git; delete
+in small batches.
 ## 2026-12-15 ~22:40 (lead session debug-youtube-seek-stall; peer session sarko-1d stood down 21:16)
 Merged on master 036f3b9d: process2 (brokered storage/clipboard/pickers/downloads/auth, broker GPU
 raster of content scenes; process mode still opt-in: media + scroll budget), reftest (reftest mode,
