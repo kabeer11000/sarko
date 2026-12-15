@@ -118,6 +118,7 @@ Measured with the bench + corpus, not by feel:
 
 ## Rendering and performance
 - [wip] P0 sarko vs Edge main-thread perf (scroll/hover/idle fixed; open: CSS animations on the compositor, first paint, window named lookups) -- perf2.md
+- [wip] P0 Locked frame rate while scrolling/animating: rAF per display refresh (done), frame trace + bench --only scroll (done); open: render-thread CPU, paint generation, tiles, compositor animations, async scroll -- compositor.md
 - [done] GPU renderer outside the arena -- gpu-render.md
 - [wip] P1 Renderer baseline memory (~635 MB GPU at first paint per bench) and startup time --
   render-memory.md

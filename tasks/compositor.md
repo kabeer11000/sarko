@@ -86,3 +86,64 @@ frames of 40 px on a 16.7 ms tick, --quick = 1 run; GPU = the 1070):
 Same on 4 threads (`start /affinity F`): github miss 52.5%, news 15.4%, cards 9.2%, panes
 2.5%, wikipedia 0.4%, article 0 (single runs; real sites vary 2x run to run).
 No iGPU on this PC (Ryzen 2700X has none): the weak-GPU case is estimated from GPU ms.
+
+Correction (gpu-cost stream, 2026-12-15): the `gpu` column (render_guard timestamps) spans
+the frame's first to last GPU command across several submissions, so it includes the render
+thread's CPU work between them. Real GPU busy time while scrolling on the 1070 is small
+(panes 2.4 ms p50 / 3.4 p95, wikipedia 2.4, github 1.0, guardian 0.6). The slow frames are
+render-thread CPU (layer composite, vello encode, filters) plus main-thread paint spikes;
+gpu-cost owns profiling that CPU.
+
+## What landed (branch compositor)
+
+1. **rAF once per display refresh** (7be96de2, merged to master as 94d9cc97; follow-up
+   7fb6f848). `src/vsync.rs` reads DWM composition timing (refresh period, last vblank via
+   QueryPerformanceCounter); `jsdom::run_frame` runs callbacks when a new vblank passed (or
+   3/4 of a period, for jitter and non-DWM systems), passes the vblank time capped at now and
+   never going backwards, and survives wall-clock steps; `next_due` uses the period, so
+   120/144 Hz displays get their rate. `browser idle_update` ends its wait when page JS is due
+   (`App::next_js_due`) instead of always 16 ms after the idle turn began. Elsewhere than
+   Windows: 60 Hz (ponytail in vsync.rs: per-output timing via present timing later).
+2. **Measurement**: SARKO_FRAME_TRACE, `bench --only scroll`, scripts/perf/{wheel.mjs,
+   scroll.sh, frames.py, edge-scroll.sh}, SARKO_FRAME_LATENCY (A/B knob, default 2 kept: not
+   measured as better yet).
+
+## Tried and parked (branch compositor-tiles)
+
+Page-anchored strip tiles (render_tiles.rs: 256 device px full-width rows on a page grid,
+content-hashed from per-command fingerprints, textures kept by hash on the render side),
+bounds-sized tiles for self-repainting boxes (blitz-paint `GpuFilters::own` marker for
+running CSS animations/transitions, video, canvas), and a composite limited to each tile's
+rectangle (compute pass + copy-back per tile, cached bind groups with dynamic offsets).
+Correct by construction like the band layers, and it does what it promises on panes (0-2
+tiles re-rastered per frame instead of the band), but it costs more than it saves:
+fingerprinting every command every frame ~2 ms on the main thread, ~25 passes ~3.5 ms of
+render-thread CPU with nothing re-rastered. bench --only scroll back to back under the same
+load: article 22.5% missed frames vs 1.7% with master's band layers, cards 28.8 vs 15,
+panes 96% vs 10%. Also found there: released tile textures went into GpuFx's pool, which
+`fresh_target` never takes from (unbounded VRAM; fixed on that branch).
+First try before that (own layers on the band design, cut as full-band items): panes p95
+23.8 -> 55 ms, also parked.
+
+## Remaining work (in order of value)
+
+1. **Render-thread CPU per frame** (gpu-cost is profiling): r_compose 3-7 ms and vello
+   encode 2-4 ms of the frame scene on a fast CPU are the budget on a 4-core laptop. Ideas:
+   composite with one render pass of blended quads (premultiplied accumulator, one
+   unpremultiply pass) instead of a compute pass + copy per item; draw the content composite
+   straight onto the swapchain under a cached chrome texture instead of re-encoding the
+   whole window through vello every frame.
+2. **Paint generation** (blitz-dom): a counter that moves on DOM change, restyle, relayout,
+   image/video frame, caret, selection, hover. With it, a frame whose document did not change
+   skips the paint walk, recording and fingerprints (scroll inside the band = composite
+   only). That is what makes the tile branch pay; then revive compositor-tiles.
+3. **Transform/opacity animations at composite** (Chrome's compositor animations): own
+   layers only for running transform/opacity animations, the layer raster kept and the
+   animated matrix/alpha applied when compositing (needs the animated value outside Stylo's
+   restyle, or a cheap per-frame sample).
+4. **Compositor thread with scroll off the main thread**: the window's message pump is on
+   the main thread (minifb), so async scroll needs input on another thread first; then the
+   render thread can present at a new band shift while page JS runs, syncing scroll back.
+5. Frame latency 1 vs 2 (`SARKO_FRAME_LATENCY`): needs an input-to-photon measurement.
+6. No iGPU here: run `bench --only scroll` on an Intel/AMD iGPU laptop (Vulkan and DX12) and
+   under `start /affinity F`.
