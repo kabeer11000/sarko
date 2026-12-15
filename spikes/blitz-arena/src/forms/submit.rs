@@ -7,7 +7,7 @@
 use super::{FileRec, NavRequest};
 use blitz_dom::{BaseDocument, LocalName, NodeId};
 use blitz_dom::node::ElementData;
-use encoding_rs::{Encoding, UTF_8};
+use encoding_rs::Encoding;
 use std::collections::HashMap;
 
 pub enum Value {
@@ -225,7 +225,7 @@ fn pairs(entries: &[Entry]) -> Vec<(String, String)> {
 
 /// Names and values in `enc`; unmappable characters become `&#N;` (encoding_rs `encode`).
 pub fn urlencoded(entries: &[Entry], enc: &'static Encoding) -> String {
-    let to = |s: &str| enc.encode(s).0;
+    let to = crate::webstd::encoding::encoder(enc);
     url::form_urlencoded::Serializer::new(String::new()).encoding_override(Some(&to)).extend_pairs(pairs(entries)).finish()
 }
 
@@ -310,6 +310,7 @@ pub fn submission(doc: &BaseDocument, doc_enc: &'static Encoding, files: &HashMa
 
 #[test]
 fn encodings() {
+    use encoding_rs::UTF_8;
     let e = vec![
         Entry { name: "a b".into(), value: Value::Text("x&y\nz".into()) },
         Entry { name: "f\"".into(), value: Value::File { name: "t.txt".into(), mime: "text/plain".into(), bytes: b"hi\0".to_vec() } },

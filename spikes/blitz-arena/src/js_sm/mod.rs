@@ -305,8 +305,8 @@ unsafe fn call_host(cx: *mut JSContext, args: &CallArgs, argc: u32, first: u32, 
             }
             Ret::Bytes(b) => {
                 rooted!(in(cx) let mut arr = null_mut::<JSObject>());
-                // Safety: cx is the live context; `arr` roots the new array until it is returned.
-                if unsafe { mozjs::typedarray::Uint8Array::create(&mut wrap(cx), mozjs::typedarray::CreateWith::Slice(&b), arr.handle_mut()) }.is_err() {
+                // cx is the live context; `arr` roots the new array until it is returned.
+                if mozjs::typedarray::Uint8Array::create(&mut wrap(cx), mozjs::typedarray::CreateWith::Slice(&b), arr.handle_mut()).is_err() {
                     return false;
                 }
                 rval.set(ObjectValue(arr.get()));

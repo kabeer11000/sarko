@@ -293,6 +293,8 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
             let sub = node(doc, arg(1));
             let s = state(p);
             match submit::submission(doc, r.js.text.encoding(), &s.files, form, sub) {
+                // iframes: a target naming a frame of this tab navigates it. ponytail: GET only.
+                Some(req) if req.new_tab() && req.method == "GET" && crate::frames::navigate_named(p, &req.target, &req.url) => Ret::Bool(true),
                 // GET in the same tab: to the shell now, like Blitz's own submissions (input.rs).
                 Some(req) if !req.new_tab() && req.method == "GET" && s.tab != 0 => {
                     let tab = s.tab;

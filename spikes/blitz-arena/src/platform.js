@@ -463,7 +463,11 @@
   // Inert documents (DOMImplementation): nodes live under a '#document-fragment' root, which
   // makes them inert (op 50), so custom elements in them are not upgraded.
   const noUpgrade = (f) => (...a) => { autoUpgrade = false; try { return f(...a); } finally { autoUpgrade = true; } };
+  // Elements made by an inert document: their URL queries are UTF-8 (`urlOf` below).
+  const inertEls = new WeakSet();
+  Object.defineProperty(globalThis, '__sarko_inert', { value: inertEls });
   function inertDocument(title) {
+    const mk = noUpgrade(document.createElement);
     const root = document.createElement('#document-fragment');
     const html = document.createElement('html'), head = document.createElement('head'), body = document.createElement('body');
     root.appendChild(html);
@@ -471,7 +475,7 @@
     html.appendChild(body);
     const q = (f) => (...a) => root[f](...a);
     return { nodeType: 9, nodeName: '#document', documentElement: html, head, body, title: title || '', defaultView: null, readyState: 'complete',
-      createElement: noUpgrade(document.createElement), createElementNS: noUpgrade(document.createElementNS), createTextNode: document.createTextNode, createComment: document.createComment,
+      createElement(...a) { const e = mk.apply(this, a); inertEls.add(e); return e; }, createElementNS: noUpgrade(document.createElementNS), createTextNode: document.createTextNode, createComment: document.createComment,
       createDocumentFragment: document.createDocumentFragment, importNode: noUpgrade((n, d) => wrap(N(43, n.__id, d ? 1 : 0))), adoptNode: document.adoptNode,
       createTreeWalker: document.createTreeWalker, createRange: document.createRange, querySelector: q('querySelector'), querySelectorAll: q('querySelectorAll'),
       getElementById: (id) => root.querySelector('#' + CSS.escape(String(id))), getElementsByTagName: q('getElementsByTagName'), addEventListener() {}, removeEventListener() {} };
@@ -767,7 +771,8 @@
   }); // complete / naturalWidth / naturalHeight: native, defined with the element classes above
   for (const c of ['HTMLAnchorElement', 'HTMLLinkElement']) refl(c, { rel: S('rel'), target: S('target'), download: S('download'), hreflang: S('hreflang'), media: S('media'), as: S('as'), crossOrigin: S('crossorigin'), referrerPolicy: S('referrerpolicy'), integrity: S('integrity') });
   // URL decomposition on links (resolved against the document URL).
-  const urlOf = (el) => { try { return globalThis.__sarko_docurl(el.getAttribute('href') || '', location.href); } catch (e) { return null; } };
+  // The query is encoded in the window document's encoding; other documents (createHTMLDocument) are UTF-8.
+  const urlOf = (el) => { try { return (!globalThis.__sarko_inert.has(el) ? globalThis.__sarko_docurl : (u, b) => new URL(u, b))(el.getAttribute('href') || '', location.href); } catch (e) { return null; } };
   for (const c of ['HTMLAnchorElement', 'HTMLAreaElement']) {
     const props = { href: { get() { const u = urlOf(this); return u ? u.href : this.getAttribute('href') || ''; }, set(v) { this.setAttribute('href', v); } } };
     for (const k of ['protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash', 'origin']) {

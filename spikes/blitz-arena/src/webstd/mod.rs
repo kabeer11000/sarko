@@ -103,7 +103,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 },
             };
             let enc = if arg(2).int() != 0 { root(p).js.text.encoding().output_encoding() } else { encoding_rs::UTF_8 };
-            let to = |s: &str| enc.encode(s).0;
+            let to = crate::webstd::encoding::url_encoder(enc);
             let opts = url::Url::options().base_url(base.as_ref());
             match if enc == encoding_rs::UTF_8 { opts } else { opts.encoding_override(Some(&to)) }.parse(arg(0).str()) {
                 Ok(u) => Ret::Str(parts(&u)),

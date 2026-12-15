@@ -67,12 +67,17 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         // TextDecoder's "get an encoding" (the replacement encoding is an error there).
         840 => Encoding::for_label_no_replacement(arg(0).str().as_bytes()).map_or(Ret::Null, |e| Ret::Str(e.name().to_ascii_lowercase())),
         841 => {
-            // decode(stream id or 0, encoding name, bytes, flags: 1 fatal, 2 ignoreBOM, 4 stream)
-            // -> string, or Null for a fatal error (JS throws the TypeError).
+            // decode(stream id or 0, encoding label, bytes, flags: 1 fatal, 2 ignoreBOM, 4 stream,
+            // 8 BOM sniffing (Encoding "decode": a BOM picks the encoding; XHR text)) -> string,
+            // or Null for a fatal error (JS throws the TypeError) or an unknown label.
             let (id, flags) = (arg(0).int() as u32, arg(3).int());
             let Some(enc) = Encoding::for_label(arg(1).str().as_bytes()) else { return Ret::Null };
             let (fatal, stream) = (flags & 1 != 0, flags & 4 != 0);
-            let fresh = || if flags & 2 != 0 { enc.new_decoder_without_bom_handling() } else { enc.new_decoder_with_bom_removal() };
+            let fresh = || match flags & 10 {
+                0 => enc.new_decoder_with_bom_removal(),
+                8 => enc.new_decoder(),
+                _ => enc.new_decoder_without_bom_handling(),
+            };
             let out = if id == 0 {
                 run(&mut fresh(), arg(2).bytes(), true, fatal)
             } else {
@@ -142,6 +147,34 @@ pub fn decode_document(bytes: &[u8], content_type: &str, url: &str) -> (String, 
 /// encoding (HTML "fetch a classic script").
 pub fn decode_script(bytes: &[u8], content_type: &str, doc: &'static Encoding) -> String {
     charset_param(content_type).unwrap_or(doc).decode(bytes).0.into_owned()
+}
+
+/// `enc`'s "encode" (unmappable characters become `&#N;`) as a url/form_urlencoded override.
+pub fn encoder(enc: &'static Encoding) -> impl for<'a> Fn(&'a str) -> std::borrow::Cow<'a, [u8]> {
+    move |s| enc.encode(s).0
+}
+
+/// The URL parser's query encoding override: as `encoder`, but an unmappable character becomes
+/// `%26%23N%3B` (URL "percent-encode after encoding" percent-encodes its `&#N;` whatever the
+/// set; the url crate leaves `%` alone in queries).
+pub fn url_encoder(enc: &'static Encoding) -> impl for<'a> Fn(&'a str) -> std::borrow::Cow<'a, [u8]> {
+    move |s| {
+        let (b, _, errors) = enc.encode(s);
+        if !errors {
+            return b;
+        }
+        let (mut e, mut out, mut src) = (enc.new_encoder(), Vec::new(), s);
+        loop {
+            out.reserve(e.max_buffer_length_from_utf8_without_replacement(src.len()).unwrap_or(src.len() * 4) + 16);
+            let (r, read) = e.encode_from_utf8_to_vec_without_replacement(src, &mut out, true);
+            src = &src[read..];
+            match r {
+                encoding_rs::EncoderResult::InputEmpty => return out.into(),
+                encoding_rs::EncoderResult::OutputFull => {}
+                encoding_rs::EncoderResult::Unmappable(c) => out.extend_from_slice(format!("%26%23{}%3B", c as u32).as_bytes()),
+            }
+        }
+    }
 }
 
 /// Form submission's encoding: the first label of accept-charset that names an encoding,
@@ -317,6 +350,7 @@ mod tests {
         assert_eq!(d(b"<p>", "text/html"), WINDOWS_1252);
         assert_eq!(decode_document(b"<p>", "text/html", "file:///x.html").1, UTF_8);
         assert_eq!(&*GB18030.encode("\u{20AC}\u{E5E5}").0, b"\xA2\xE3&#58853;");
+        assert_eq!(&*url_encoder(GB18030)("a\u{E5E5}b"), b"a%26%2358853%3Bb");
         assert_eq!(form_encoding(Some("bogus  BIG5"), UTF_8), BIG5);
         assert_eq!(form_encoding(None, UTF_16LE), UTF_8);
     }

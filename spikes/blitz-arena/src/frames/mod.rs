@@ -355,6 +355,34 @@ fn navigate(from: *mut Root, target: *mut Root, url: &str, replace: bool) -> Ret
     Ret::Undef
 }
 
+/// A target name (form or link) naming a frame of `p`'s tab: navigate that frame to `url`.
+/// False when no frame has that name (the caller opens a new tab).
+pub fn navigate_named(p: *mut Root, name: &str, url: &str) -> bool {
+    if name.is_empty() {
+        return false;
+    }
+    let top = top_of(p);
+    let mut docs = vec![top];
+    descendants(top, &mut docs);
+    // An inserted iframe has its about:blank document at once (HTML); ours is made lazily.
+    for d in docs {
+        for id in root(d).doc.query_selector_all("iframe").map(|v| v.to_vec()).unwrap_or_default() {
+            if attr(d, id, "name").as_deref() == Some(name) && frame_of_node(d, id).is_none() {
+                root(d).doc.sarko_blank_iframe(id);
+                // Its load event belonged to the insertion, long past: only the navigation's fires.
+                if let Some(f) = frame_of_node(d, id) {
+                    root(f).frame.load_fired = true;
+                }
+            }
+        }
+    }
+    let mut all = Vec::new();
+    descendants(top, &mut all);
+    let Some(f) = all.into_iter().find(|&f| kid(f).is_some_and(|k| k.name == name)) else { return false };
+    navigate(p, f, url, false);
+    true
+}
+
 pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
     let none = Arg::None;
     let arg = |i: usize| a.get(i).unwrap_or(&none);

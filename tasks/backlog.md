@@ -86,6 +86,8 @@ Measured with the bench + corpus, not by feel:
 - [todo] P1 WebGL/WebGPU (context lost/restored on hibernate), OffscreenCanvas
 - [wip] P0 Forms + navigation: form POST, FormData, file input, redirects, history,
   window.open, HTTP auth -- forms.md
+- [done] P1 WHATWG Encoding (every encoding via encoding_rs, Text*Stream, document charset sniffing,
+  form/URL query encoding) -- encoding.md
 - [wip] P1 WHATWG Streams (Readable/Writable/TransformStream, byte streams, pipeTo) and fetch
   body streams -- streams.md
 - [wip] P0 IntersectionObserver / ResizeObserver in the rendering steps, Performance Timeline,
