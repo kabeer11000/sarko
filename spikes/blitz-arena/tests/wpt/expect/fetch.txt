@@ -57,7 +57,7 @@
 /fetch/api/headers/headers-structure.any.html	OK	8/8
 /fetch/api/redirect/redirect-keepalive.any.html	TIMEOUT	0/6	passes
 /fetch/api/request/forbidden-method.any.html	OK	6/6
-/fetch/api/request/multi-globals/construct-in-detached-frame.window.html	OK	0/1	passes
+/fetch/api/request/multi-globals/construct-in-detached-frame.window.html	OK	1/1
 /fetch/api/request/multi-globals/url-parsing.html	OK	0/1	passes
 /fetch/api/request/request-bad-port.any.html	OK	83/84
 	FAIL	Request on a port that is not bad should succeed through the proxy.
@@ -68,7 +68,7 @@
 /fetch/api/request/request-cache-no-store.any.html	OK	0/8	passes
 /fetch/api/request/request-cache-only-if-cached.any.html	OK	0/14	passes
 /fetch/api/request/request-cache-reload.any.html	OK	0/12	passes
-/fetch/api/request/request-clone-readable-stream-body.any.html	OK	1/1
+/fetch/api/request/request-clone-readable-stream-body.any.html	CRASH	0/1
 /fetch/api/request/request-constructor-init-body-override.any.html	OK	2/2
 /fetch/api/request/request-consume-empty.any.html	OK	13/14
 	FAIL	Consume empty FormData request body as text
@@ -90,17 +90,16 @@
 /fetch/api/request/request-keepalive.any.html	OK	2/2
 /fetch/api/request/request-structure.any.html	OK	24/24
 /fetch/api/request/url-encoding.html	OK	2/2
-/fetch/api/response/json.any.html	OK	1/2
-	FAIL	Ensure the correct JSON parser is used
+/fetch/api/response/json.any.html	OK	2/2
 /fetch/api/response/multi-globals/url-parsing.html	OK	0/1	passes
-/fetch/api/response/response-arraybuffer-realm.window.html	TIMEOUT	0/1	passes
-/fetch/api/response/response-blob-realm.any.html	TIMEOUT	0/1	passes
+/fetch/api/response/response-arraybuffer-realm.window.html	OK	0/1	passes
+/fetch/api/response/response-blob-realm.any.html	OK	0/1	passes
 /fetch/api/response/response-body-read-task-handling.html	OK	2/2
-/fetch/api/response/response-clone-iframe.window.html	TIMEOUT	0/1	passes
+/fetch/api/response/response-clone-iframe.window.html	OK	1/1
 /fetch/api/response/response-consume-empty.any.html	OK	13/14
 	FAIL	Consume empty FormData response body as text
 /fetch/api/response/response-consume-stream.any.html	OK	15/15
-/fetch/api/response/response-consume.html	OK	33/40
+/fetch/api/response/response-consume.html	OK	32/40
 	FAIL	Consume response's body: from FormData to blob
 	FAIL	Consume response's body: from URLSearchParams to blob
 	FAIL	Consume response's body: from blob to blob
@@ -108,6 +107,7 @@
 	FAIL	Consume response's body: from multipart form data blob to formData
 	FAIL	Consume response's body: from stream to blob
 	FAIL	Consume response's body: from text to blob
+	FAIL	Consume response's body: from text with correct multipart type to formData with BOM
 /fetch/api/response/response-error-from-stream.any.html	OK	14/14
 /fetch/api/response/response-error.any.html	OK	10/10
 /fetch/api/response/response-form-data.html	OK	13/14
@@ -193,9 +193,12 @@
 	FAIL	Blob range with whitespace before and after hyphen
 /fetch/range/data.any.html	OK	2/2
 /fetch/security/1xx-response.any.html	OK	0/4	passes
-/fetch/security/dangling-markup/dangling-markup-mitigation.tentative.html	TIMEOUT	0/31	passes
+/fetch/security/dangling-markup/dangling-markup-mitigation.tentative.html	OK	3/31	passes
+	PASS	<img id="dangling" src="/images/green-1x1.png?img=&#10;&lt;b">
+	PASS	<img id="dangling" src="/images/green-1x1.png?img=&lt;&#10;b">
+	PASS	\\n      <img id="dangling" src="/images/green-1x1.png?img=\\n        &lt;\\n        &#10;b\\n      ">\\n    
 /fetch/security/dangling-markup/media.html	OK	2/4
 	FAIL	Should load audio
 	FAIL	Should load video
-/fetch/security/dangling-markup/option.html	TIMEOUT	0/6	passes
-/fetch/security/dangling-markup/textarea.html	CRASH	0/1
+/fetch/security/dangling-markup/option.html	OK	0/6	passes
+/fetch/security/dangling-markup/textarea.html	OK	0/3	passes

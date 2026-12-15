@@ -19,7 +19,41 @@
 /media-source/dedicated-worker/mediasource-worker-objecturl.html	TIMEOUT	0/1	passes
 /media-source/dedicated-worker/mediasource-worker-play-terminate-worker.html	OK	0/30	passes
 /media-source/dedicated-worker/mediasource-worker-play.html	OK	0/1	passes
-/media-source/idlharness.any.html	OK	0/1	passes
+/media-source/idlharness.any.html	OK	34/148	passes
+	PASS	MediaSource interface object length
+	PASS	MediaSource interface object name
+	PASS	MediaSource interface: calling endOfStream(optional EndOfStreamError) on mediaSource with too few arguments must throw TypeError
+	PASS	MediaSource interface: existence and properties of interface prototype object
+	PASS	MediaSource interface: existence and properties of interface prototype object's "constructor" property
+	PASS	MediaSource interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	MediaSource interface: mediaSource must inherit property "addSourceBuffer(DOMString)" with the proper type
+	PASS	MediaSource interface: mediaSource must inherit property "canConstructInDedicatedWorker" with the proper type
+	PASS	MediaSource interface: mediaSource must inherit property "clearLiveSeekableRange()" with the proper type
+	PASS	MediaSource interface: mediaSource must inherit property "duration" with the proper type
+	PASS	MediaSource interface: mediaSource must inherit property "endOfStream(optional EndOfStreamError)" with the proper type
+	PASS	MediaSource interface: mediaSource must inherit property "isTypeSupported(DOMString)" with the proper type
+	PASS	MediaSource interface: mediaSource must inherit property "removeSourceBuffer(SourceBuffer)" with the proper type
+	PASS	MediaSource interface: mediaSource must inherit property "setLiveSeekableRange(double, double)" with the proper type
+	PASS	MediaSource interface: mediaSource must not have property "handle"
+	PASS	MediaSource interface: member handle
+	PASS	MediaSource must be primary interface of mediaSource
+	PASS	Partial interface AudioTrack: member names are unique
+	PASS	Partial interface AudioTrack: original interface defined
+	PASS	Partial interface AudioTrack: valid exposure set
+	PASS	Partial interface TextTrack: member names are unique
+	PASS	Partial interface TextTrack: original interface defined
+	PASS	Partial interface TextTrack: valid exposure set
+	PASS	Partial interface VideoTrack: member names are unique
+	PASS	Partial interface VideoTrack: original interface defined
+	PASS	Partial interface VideoTrack: valid exposure set
+	PASS	SourceBuffer interface object name
+	PASS	SourceBuffer interface: existence and properties of interface prototype object
+	PASS	SourceBuffer interface: existence and properties of interface prototype object's "constructor" property
+	PASS	SourceBuffer interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	SourceBufferList interface: existence and properties of interface prototype object's "constructor" property
+	PASS	SourceBufferList must be primary interface of mediaSource.sourceBuffers
+	PASS	Stringification of mediaSource
+	PASS	idl_test validation
 /media-source/invalid-third-block.html	OK	0/1	passes
 /media-source/last-frame-dimensions.html	OK	0/2	passes
 /media-source/managed/mediasource-manager-bufferedchange-append.html	OK	0/4	passes
@@ -84,7 +118,7 @@
 /media-source/mediasource-correct-frames.html	TIMEOUT	0/1	passes
 /media-source/mediasource-detach.html	TIMEOUT	0/2	passes
 /media-source/mediasource-duration-boundaryconditions.html	TIMEOUT	0/13	passes
-/media-source/mediasource-duration.html	OK	2/9	passes
+/media-source/mediasource-duration.html	TIMEOUT	2/9	passes
 	PASS	Increasing the duration does not trigger any SourceBuffer update
 	PASS	Increasing the duration during media playback does not trigger any SourceBuffer update
 /media-source/mediasource-endofstream-invaliderror.html	OK	0/6	passes
@@ -93,6 +127,7 @@
 /media-source/mediasource-errors.html	TIMEOUT	0/7	passes
 /media-source/mediasource-getvideoplaybackquality.html	OK	0/1	passes
 /media-source/mediasource-h264-play-starved.html	OK	1/1
+/media-source/mediasource-iamf-playback.html	OK	0/1	passes
 /media-source/mediasource-invalid-codec.html	TIMEOUT	0/2	passes
 /media-source/mediasource-is-type-supported.html	OK	40/57
 	FAIL	Test invalid codec ID "audio/mp4;codecs="mp4a.40""

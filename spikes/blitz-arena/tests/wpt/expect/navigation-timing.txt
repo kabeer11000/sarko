@@ -1,52 +1,70 @@
 # WPT baseline for navigation-timing/ (scripts/wpt/report.py update; format in its docstring).
-/navigation-timing/buffered-flag.window.html	OK	0/1	passes
+/navigation-timing/buffered-flag.window.html	OK	1/1
 /navigation-timing/dom-interactive-image-document.html	TIMEOUT	0/1	passes
 /navigation-timing/dom-interactive-media-document.html	TIMEOUT	0/1	passes
-/navigation-timing/idlharness.window.html	OK	0/1	passes
-/navigation-timing/nav2-test-attributes-exist.html	OK	0/1	passes
-/navigation-timing/nav2-test-attributes-values.html	OK	0/1	passes
+/navigation-timing/idlharness.window.html	OK	153/163
+	FAIL	Partial interface AudioWorkletGlobalScope: original interface defined
+	FAIL	PerformanceTimingConfidence interface object length
+	FAIL	PerformanceTimingConfidence interface object name
+	FAIL	PerformanceTimingConfidence interface: attribute randomizedTriggerRate
+	FAIL	PerformanceTimingConfidence interface: attribute value
+	FAIL	PerformanceTimingConfidence interface: existence and properties of interface object
+	FAIL	PerformanceTimingConfidence interface: existence and properties of interface prototype object
+	FAIL	PerformanceTimingConfidence interface: existence and properties of interface prototype object's "constructor" property
+	FAIL	PerformanceTimingConfidence interface: existence and properties of interface prototype object's @@unscopables property
+	FAIL	PerformanceTimingConfidence interface: operation toJSON()
+/navigation-timing/nav2-data-uri.html	TIMEOUT	0/1
+/navigation-timing/nav2-test-attributes-exist.html	OK	1/1
+/navigation-timing/nav2-test-attributes-values.html	OK	1/1
 /navigation-timing/nav2-test-document-open.html	TIMEOUT	0/1	passes
 /navigation-timing/nav2-test-document-replaced.html	TIMEOUT	0/1	passes
 /navigation-timing/nav2-test-frame-removed.html	TIMEOUT	0/1
-/navigation-timing/nav2-test-instance-accessible-from-the-start.html	OK	0/1	passes
-/navigation-timing/nav2-test-instance-accessors.html	OK	0/1	passes
+/navigation-timing/nav2-test-instance-accessible-from-the-start.html	OK	1/1
+/navigation-timing/nav2-test-instance-accessors.html	OK	1/1
 /navigation-timing/nav2-test-navigate-iframe.html	TIMEOUT	0/1	passes
-/navigation-timing/nav2-test-navigate-within-document.html	OK	0/1	passes
+/navigation-timing/nav2-test-navigate-within-document.html	OK	1/1
 /navigation-timing/nav2-test-navigation-type-backforward.html	TIMEOUT	0/1	passes
-/navigation-timing/nav2-test-navigation-type-navigate.html	OK	0/1	passes
-/navigation-timing/nav2-test-navigation-type-reload.html	TIMEOUT	0/1	passes
-/navigation-timing/nav2-test-redirect-none.html	OK	0/1	passes
-/navigation-timing/nav2-test-unique-nav-instances.html	OK	0/1	passes
-/navigation-timing/navigation-entry-live.html	OK	0/1	passes
+/navigation-timing/nav2-test-navigation-type-navigate.html	OK	1/1
+/navigation-timing/nav2-test-navigation-type-reload.html	OK	0/1	passes
+/navigation-timing/nav2-test-redirect-none.html	OK	1/1
+/navigation-timing/nav2-test-unique-nav-instances.html	OK	1/1
+/navigation-timing/navigation-entry-live.html	OK	1/1
 /navigation-timing/navigation-type-post-backforward.html	TIMEOUT	0/1	passes
 /navigation-timing/nested-unload-timing.html	TIMEOUT	0/1	passes
 /navigation-timing/not-fetched-documents.html	TIMEOUT	0/2	passes
-/navigation-timing/po-navigation.html	OK	0/1	passes
+/navigation-timing/po-navigation.html	OK	1/1
+/navigation-timing/prefetch-transfer-size-executor.html	TIMEOUT	0/1	passes
 /navigation-timing/prefetch-transfer-size-iframe.html	TIMEOUT	0/1	passes
 /navigation-timing/redirect-tao.html	TIMEOUT	0/8	passes
-/navigation-timing/supported-navigation-type.window.html	OK	0/1	passes
-/navigation-timing/test-document-onload.html	OK	0/2	passes
+/navigation-timing/supported-navigation-type.window.html	OK	2/2
+/navigation-timing/test-document-onload.html	OK	3/3
 /navigation-timing/test-document-open.html	TIMEOUT	1/1
-/navigation-timing/test-document-readiness-exist.html	TIMEOUT	0/1
+/navigation-timing/test-document-readiness-exist.html	OK	3/3
 /navigation-timing/test-navigate-within-document.html	OK	22/22
-/navigation-timing/test-navigation-attributes-exist.html	OK	3/4
-	FAIL	window.performance.navigation.redirectCount is defined.
-/navigation-timing/test-navigation-redirectCount-none.html	OK	2/5	passes
-	PASS	window.performance is defined
-	PASS	window.performance.navigation is defined
+/navigation-timing/test-navigation-attributes-exist.html	OK	4/4
+/navigation-timing/test-navigation-redirectCount-none.html	OK	5/5
 /navigation-timing/test-navigation-type-backforward.html	TIMEOUT	2/2
-/navigation-timing/test-navigation-type-enums.html	OK	2/10	passes
-	PASS	window.performance is defined
-	PASS	window.performance.navigation is defined
-/navigation-timing/test-navigation-type-reload.html	TIMEOUT	2/2
-/navigation-timing/test-no-previous-document.html	TIMEOUT	0/1
+/navigation-timing/test-navigation-type-enums.html	OK	10/10
+/navigation-timing/test-navigation-type-reload.html	OK	12/23
+	FAIL	Reload connectEnd > Original connectEnd
+	FAIL	Reload connectStart > Original connectStart
+	FAIL	Reload domLoading > Original domLoading
+	FAIL	Reload domainLookupEnd > Original domainLookupEnd
+	FAIL	Reload domainLookupStart > Original domainLookupStart
+	FAIL	Reload fetchStart > Original fetchStart
+	FAIL	Reload navigationStart > Original navigationStart
+	FAIL	Reload requestStart > Original requestStart
+	FAIL	Reload responseEnd > Original responseEnd
+	FAIL	Reload responseStart > Original responseStart
+	FAIL	window.performance.navigation.type == TYPE_RELOAD
+/navigation-timing/test-no-previous-document.html	OK	5/5
 /navigation-timing/test-performance-attributes-exist-in-object.html	TIMEOUT	0/1
 /navigation-timing/test-performance-attributes-exist.html	OK	3/3
-/navigation-timing/test-readwrite.html	OK	3/3
-/navigation-timing/test-timing-attributes-exist.html	OK	2/22	passes
-	PASS	window.performance is defined
-	PASS	window.performance.timing is defined
+/navigation-timing/test-readwrite.html	ERROR	2/2
+/navigation-timing/test-timing-attributes-exist.html	OK	22/22
 /navigation-timing/test-timing-attributes-order.html	TIMEOUT	2/2
-/navigation-timing/test-timing-client-redirect.html	TIMEOUT	3/3
-/navigation-timing/test-timing-reload.html	TIMEOUT	2/2
+/navigation-timing/test-timing-client-redirect.html	OK	7/7
+/navigation-timing/test-timing-reload.html	OK	2/13	passes
+	PASS	window.performance is defined
+	PASS	window.performance.navigation is defined
 /navigation-timing/test-unique-performance-objects.html	OK	3/3

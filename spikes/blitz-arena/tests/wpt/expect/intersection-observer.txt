@@ -6,15 +6,12 @@
 /intersection-observer/client-rect.html	TIMEOUT	0/1
 /intersection-observer/clip-path-animation.html	OK	0/1	passes
 /intersection-observer/clip-path.html	OK	0/1	passes
-/intersection-observer/containing-block.html	OK	3/5
-	FAIL	Not in containing block and intersecting.
-	FAIL	Not in containing block and not intersecting.
+/intersection-observer/containing-block.html	OK	5/5
 /intersection-observer/cross-document-root.html	OK	1/2
 	FAIL	First rAF.
-/intersection-observer/disconnect.html	OK	2/3
-	FAIL	First rAF.
+/intersection-observer/disconnect.html	OK	3/3
 /intersection-observer/display-contents.html	OK	1/1
-/intersection-observer/display-none.html	OK	0/1	passes
+/intersection-observer/display-none.html	OK	1/1
 /intersection-observer/document-scrolling-element-root.html	TIMEOUT	0/1
 /intersection-observer/edge-inclusive-intersection.html	OK	1/5	passes
 	PASS	IntersectionObserver should detect and report edge-adjacent and zero-area intersections.
@@ -24,15 +21,15 @@
 /intersection-observer/fixed-position-iframe-scroll.html	TIMEOUT	0/1
 /intersection-observer/fixed-position-scroll.html	OK	3/3
 /intersection-observer/grow-height-and-scrolled.html	OK	3/3
-/intersection-observer/idlharness.window.html	OK	0/1	passes
-/intersection-observer/iframe-no-root-with-wrapping-scroller.html	OK	1/2
-	FAIL	First rAF.
+/intersection-observer/hidden-iframe-target-crash.html	TIMEOUT	0/1
+/intersection-observer/idlharness.window.html	OK	50/50
+/intersection-observer/iframe-no-root-with-wrapping-scroller.html	OK	2/5	passes
+	PASS	Observer with the implicit root; target in a same-origin iframe.
+	PASS	document.scrollingElement.scrollTop = 200
 /intersection-observer/iframe-no-root.html	TIMEOUT	0/1
-/intersection-observer/iframe-root-with-overflow-propagation.html	OK	1/2
-	FAIL	First rAF.
+/intersection-observer/iframe-root-with-overflow-propagation.html	OK	0/1	passes
 /intersection-observer/img-lazy-loading-not-blocked-by-img-outside-viewport.html	OK	0/1	passes
-/intersection-observer/initial-observation-with-threshold.html	OK	1/3	passes
-	PASS	First observation with a threshold.
+/intersection-observer/initial-observation-with-threshold.html	OK	3/3
 /intersection-observer/inline-client-rect.html	OK	1/3	passes
 	PASS	Inline target
 /intersection-observer/inline-with-block-child-client-rect.html	OK	2/2
@@ -40,73 +37,63 @@
 /intersection-observer/intersection-ratio-with-fractional-bounds-2.html	OK	1/1
 /intersection-observer/intersection-ratio-with-fractional-bounds-in-iframe.html	TIMEOUT	0/1	passes
 /intersection-observer/intersection-ratio-with-fractional-bounds.html	OK	1/1
-/intersection-observer/isIntersecting-change-events.html	OK	4/5
-	FAIL	Set scrollTop=100 and check for one new notification.
-/intersection-observer/isIntersecting-threshold.html	OK	2/3
-	FAIL	Scrolled to half way through target element
+/intersection-observer/isIntersecting-change-events.html	OK	5/5
+/intersection-observer/isIntersecting-threshold.html	OK	3/3
 /intersection-observer/multicol-2.html	OK	1/1
 /intersection-observer/multicol.html	OK	1/1
-/intersection-observer/multiple-targets.html	OK	1/2
-	FAIL	First rAF.
-/intersection-observer/multiple-thresholds.html	OK	1/2
-	FAIL	First rAF.
+/intersection-observer/multiple-targets.html	OK	5/5
+/intersection-observer/multiple-thresholds.html	OK	10/10
 /intersection-observer/not-in-containing-block-chain.html	OK	1/1
 /intersection-observer/observe-after-unobserve.html	OK	1/1
-/intersection-observer/observer-attributes.html	OK	6/9
-	FAIL	empty observer.thresholds
-	FAIL	set observer.rootMargin
-	FAIL	whitespace observer.rootMargin
+/intersection-observer/observer-attributes.html	OK	9/9
 /intersection-observer/observer-callback-arguments.html	OK	1/1
-/intersection-observer/observer-exceptions.html	OK	1/9	passes
-	PASS	IntersectionObserver constructor with { threshold: [1.1] }
-/intersection-observer/observer-without-js-reference.html	OK	1/2
-	FAIL	First rAF
+/intersection-observer/observer-exceptions.html	OK	9/9
+/intersection-observer/observer-in-iframe.html	TIMEOUT	0/1
+/intersection-observer/observer-without-js-reference.html	OK	3/3
 /intersection-observer/offset-iframe-cross-origin.html	OK	0/1	passes
 /intersection-observer/offset-iframe-same-origin.html	OK	0/1	passes
 /intersection-observer/padding-clip.html	OK	1/1
 /intersection-observer/reinsert-element.html	OK	1/1
-/intersection-observer/remove-element.html	OK	1/6	passes
-	PASS	Verify that not-intersecting notifications are sent when a target is removed from the DOM tree.
-/intersection-observer/root-is-table-with-overflow-scroll.html	OK	3/3
+/intersection-observer/remove-element.html	OK	5/6
+	FAIL	root.removeChild(target).
+/intersection-observer/root-is-table-with-overflow-scroll.html	OK	1/3	passes
+	PASS	IntersectionObserver observing an element inside a root table.
 /intersection-observer/root-margin-in-same-origin-iframe.html	TIMEOUT	0/1	passes
-/intersection-observer/root-margin-root-element.html	OK	1/2
-	FAIL	First rAF
-/intersection-observer/root-margin-rounding.html	OK	1/1
-/intersection-observer/root-margin-scroll-margin-units.html	OK	0/14	passes
-/intersection-observer/root-margin.html	OK	1/2
-	FAIL	First rAF.
+/intersection-observer/root-margin-root-element.html	OK	7/7
+/intersection-observer/root-margin-rounding.html	OK	0/1	passes
+/intersection-observer/root-margin-scroll-margin-units.html	OK	14/14
+/intersection-observer/root-margin.html	OK	2/5	passes
+	PASS	Root margin tests
+	PASS	document.scrollingElement.scrollTop = document.documentElement.clientHeight + 200
 /intersection-observer/root-vertical-rl.html	OK	1/3	passes
 	PASS	IntersectionObserver vertical-rl root.
 /intersection-observer/rtl-clipped-root.html	OK	2/2
-/intersection-observer/same-document-no-root.html	OK	1/2
-	FAIL	First rAF.
-/intersection-observer/same-document-root.html	OK	1/2
-	FAIL	First rAF
-/intersection-observer/same-document-with-document-root.html	OK	1/2
-	FAIL	First rAF.
-/intersection-observer/same-document-zero-size-target.html	OK	1/2
-	FAIL	First rAF
+/intersection-observer/same-document-no-root.html	OK	4/4
+/intersection-observer/same-document-root.html	OK	7/7
+/intersection-observer/same-document-with-document-root.html	OK	3/3
+/intersection-observer/same-document-zero-size-target.html	OK	4/4
 /intersection-observer/scroll-and-root-margin.html	OK	0/1	passes
-/intersection-observer/scroll-margin-4-val.html	OK	0/1	passes
+/intersection-observer/scroll-margin-4-val.html	OK	1/1
 /intersection-observer/scroll-margin-clip-path.html	OK	0/1	passes
-/intersection-observer/scroll-margin-dynamic.html	OK	0/1	passes
-/intersection-observer/scroll-margin-horizontal.html	OK	0/1	passes
-/intersection-observer/scroll-margin-iframe.html	TIMEOUT	0/1
-/intersection-observer/scroll-margin-nested-2.html	OK	0/1	passes
-/intersection-observer/scroll-margin-nested-3.html	OK	0/1	passes
-/intersection-observer/scroll-margin-nested.html	OK	0/1	passes
-/intersection-observer/scroll-margin-no-intersect.html	OK	0/1	passes
+/intersection-observer/scroll-margin-dynamic.html	OK	2/2
+/intersection-observer/scroll-margin-horizontal.html	OK	1/1
+/intersection-observer/scroll-margin-iframe.html	OK	1/2
+	FAIL	Test scroll margin intersection
+/intersection-observer/scroll-margin-nested-2.html	OK	1/1
+/intersection-observer/scroll-margin-nested-3.html	OK	1/1
+/intersection-observer/scroll-margin-nested.html	OK	1/1
+/intersection-observer/scroll-margin-no-intersect.html	OK	1/1
 /intersection-observer/scroll-margin-non-scrolling-root.html	OK	1/1
-/intersection-observer/scroll-margin-not-contained.html	OK	0/1	passes
-/intersection-observer/scroll-margin-percent.html	OK	0/1	passes
+/intersection-observer/scroll-margin-not-contained.html	OK	1/1
+/intersection-observer/scroll-margin-percent.html	OK	1/1
 /intersection-observer/scroll-margin-propagation.html	TIMEOUT	0/3	passes
-/intersection-observer/scroll-margin-with-border-outline.html	OK	0/1	passes
-/intersection-observer/scroll-margin-zero.html	OK	0/1	passes
-/intersection-observer/scroll-margin.html	OK	0/1	passes
+/intersection-observer/scroll-margin-with-border-outline.html	OK	1/1
+/intersection-observer/scroll-margin-zero.html	OK	1/1
+/intersection-observer/scroll-margin.html	OK	1/1
 /intersection-observer/shadow-content.html	OK	2/2
 /intersection-observer/slotted-target.html	OK	1/1
-/intersection-observer/svg-clipped-rect-target.html	OK	1/2
-	FAIL	First rAF.
+/intersection-observer/svg-clipped-rect-target.html	OK	1/4	passes
+	PASS	IntersectionObserver observing a clipped SVG <rect> element
 /intersection-observer/svg-container-element.html	OK	1/3	passes
 	PASS	IntersectionObserver observing an SVG container element changing position
 /intersection-observer/svg-group-target.html	OK	1/4	passes
@@ -115,10 +102,10 @@
 	PASS	IntersectionObserver observing an SVG image element changing position
 /intersection-observer/svg-intersection-with-fractional-bounds-2.html	OK	1/6	passes
 	PASS	IntersectionObserver observing an SVG <rect> with fractional bounds element
-/intersection-observer/svg-intersection-with-fractional-bounds.html	OK	1/2
-	FAIL	Initial Observation
-/intersection-observer/svg-rect-target.html	OK	1/2
-	FAIL	First rAF.
+/intersection-observer/svg-intersection-with-fractional-bounds.html	OK	1/4	passes
+	PASS	IntersectionObserver observing an SVG <rect> with fractional bounds element
+/intersection-observer/svg-rect-target.html	OK	1/4	passes
+	PASS	IntersectionObserver observing an SVG <rect> element
 /intersection-observer/svg-stroke-change.html	OK	1/3	passes
 	PASS	IntersectionObserver observing an SVG element while its stroke is changed
 /intersection-observer/svg-target-changes-position.html	OK	1/3	passes
@@ -130,12 +117,12 @@
 /intersection-observer/target-in-detached-document.html	OK	1/2
 	FAIL	First rAF.
 /intersection-observer/target-in-different-window.html	OK	0/1	passes
-/intersection-observer/target-is-root.html	OK	0/1	passes
-/intersection-observer/text-target.html	OK	1/2
-	FAIL	First rAF.
+/intersection-observer/target-is-root.html	OK	1/1
+/intersection-observer/text-target.html	OK	1/4	passes
+	PASS	IntersectionObserver observing a br element.
 /intersection-observer/thresholds-frozen-array.html	OK	1/1
-/intersection-observer/timestamp.html	OK	1/2
-	FAIL	First rAF after iframe is loaded.
+/intersection-observer/timestamp.html	OK	1/3	passes
+	PASS	Check that timestamps correspond to the to execution context that created the observer.
 /intersection-observer/transform-animation.html	TIMEOUT	0/1	passes
 /intersection-observer/transformed-iframe-001-cross-origin.html	TIMEOUT	0/3	passes
 /intersection-observer/transformed-iframe-001-same-origin.html	TIMEOUT	0/3	passes
@@ -145,15 +132,16 @@
 /intersection-observer/transformed-iframe-003-same-origin.html	TIMEOUT	0/2	passes
 /intersection-observer/transformed-iframe-004-cross-origin.html	TIMEOUT	0/2	passes
 /intersection-observer/transformed-iframe-004-same-origin.html	TIMEOUT	0/2	passes
+/intersection-observer/transformed-non-invertible-iframe-same-origin-crash.html	TIMEOUT	0/1
 /intersection-observer/unclipped-root.html	OK	1/3	passes
 	PASS	Test that border bounding box is used to calculate intersection with a non-scrolling root.
 /intersection-observer/v2/3d-transform-flattened-preserve-3d-occlusion.html	OK	1/1
 /intersection-observer/v2/3d-transform-occlusion-2.html	OK	1/1
-/intersection-observer/v2/3d-transform-occlusion.html	TIMEOUT	0/1	passes
+/intersection-observer/v2/3d-transform-occlusion.html	ERROR	0/1	passes
 /intersection-observer/v2/3d-transform-overflow-control-occlusion.html	OK	1/1
 /intersection-observer/v2/3d-transform-z-order-occlusion.html	OK	1/1
 /intersection-observer/v2/animated-occlusion.html	OK	2/2
-/intersection-observer/v2/animated-opacity.html	TIMEOUT	0/1	passes
+/intersection-observer/v2/animated-opacity.html	OK	1/1
 /intersection-observer/v2/blur-filter.html	OK	1/3	passes
 	PASS	IntersectionObserverV2 in a single document using the implicit root, with an occluding element.
 /intersection-observer/v2/border-radius-shadow-occlusion-replaced.html	OK	1/1
@@ -161,12 +149,13 @@
 /intersection-observer/v2/border-shape-dynamic-relevant-side-occlusion.html	OK	0/1	passes
 /intersection-observer/v2/border-shape-occlusion.html	OK	1/1
 /intersection-observer/v2/border-shape-overflow-occlusion.html	OK	1/1
-/intersection-observer/v2/box-reflect.html	OK	2/2
+/intersection-observer/v2/box-reflect.html	OK	1/2
+	FAIL	First rAF.
 /intersection-observer/v2/box-shadow.html	OK	2/4
 	FAIL	occluder.style.boxShadow = ""
 	FAIL	occluder.style.boxShadow = "none"
 /intersection-observer/v2/delay-test.html	OK	0/1	passes
-/intersection-observer/v2/delay-without-track-visibility.html	OK	0/1	passes
+/intersection-observer/v2/delay-without-track-visibility.html	TIMEOUT	0/1	passes
 /intersection-observer/v2/drop-shadow-filter-vertical-rl.html	OK	1/3	passes
 	PASS	IntersectionObserverV2 in a single document using the implicit root, with an occluding element.
 /intersection-observer/v2/first-line-occlusion.html	OK	2/3
@@ -175,14 +164,14 @@
 	PASS	IntersectionObserverV2 with fragmented box-shadow occluders.
 /intersection-observer/v2/gap-decorations-dynamic-occlusion.html	OK	0/4	passes
 /intersection-observer/v2/gap-decorations-interior-cap-inset-occlusion.html	OK	0/4	passes
-/intersection-observer/v2/gap-decorations-negative-margin-occlusion.html	TIMEOUT	0/1	passes
+/intersection-observer/v2/gap-decorations-negative-margin-occlusion.html	OK	1/1
 /intersection-observer/v2/gap-decorations-overflow-occlusion.html	OK	1/1
 /intersection-observer/v2/gap-decorations-overlap-inset-occlusion.html	OK	1/1
 /intersection-observer/v2/iframe-target.html	OK	1/2
 	FAIL	First rAF.
 /intersection-observer/v2/inline-occlusion.html	OK	1/4	passes
 	PASS	IntersectionObserverV2 in a single document using the implicit root, with an occluding element.
-/intersection-observer/v2/position-absolute-overflow-visible-and-not-visible.html	OK	1/1
+/intersection-observer/v2/position-absolute-overflow-visible-and-not-visible.html	OK	0/1	passes
 /intersection-observer/v2/position-relative.html	OK	1/2
 	FAIL	First rAF.
 /intersection-observer/v2/scaled-target.html	TIMEOUT	0/1	passes
@@ -208,8 +197,7 @@
 	FAIL	occluder.style.textShadow = ""
 	FAIL	occluder.style.textShadow = "none"
 /intersection-observer/v2/z-index-changes.html	TIMEOUT	0/1	passes
-/intersection-observer/visibility-hidden.html	OK	1/2
-	FAIL	First rAF.
+/intersection-observer/visibility-hidden.html	OK	3/3
 /intersection-observer/zero-area-element-hidden.html	OK	2/2
 /intersection-observer/zero-area-element-visible.html	OK	2/2
 /intersection-observer/zoom-scaled-target.html	OK	2/2

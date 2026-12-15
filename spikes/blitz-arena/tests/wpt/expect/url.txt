@@ -1362,164 +1362,53 @@
 /url/historical.any.html	OK	6/8
 	FAIL	URL: no structured serialize/deserialize support
 	FAIL	URLSearchParams: no structured serialize/deserialize support
-/url/idlharness.any.html	OK	0/1	passes
+/url/idlharness.any.html	OK	36/77	passes
+	PASS	Stringification of new URL("http://foo")
+	PASS	URL interface object name
+	PASS	URL interface: existence and properties of interface prototype object
+	PASS	URL interface: existence and properties of interface prototype object's "constructor" property
+	PASS	URL interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	URL interface: new URL("http://foo") must inherit property "canParse(USVString, optional USVString)" with the proper type
+	PASS	URL interface: new URL("http://foo") must inherit property "hash" with the proper type
+	PASS	URL interface: new URL("http://foo") must inherit property "host" with the proper type
+	PASS	URL interface: new URL("http://foo") must inherit property "hostname" with the proper type
+	PASS	URL interface: new URL("http://foo") must inherit property "href" with the proper type
+	PASS	URL interface: new URL("http://foo") must inherit property "origin" with the proper type
+	PASS	URL interface: new URL("http://foo") must inherit property "parse(USVString, optional USVString)" with the proper type
+	PASS	URL interface: new URL("http://foo") must inherit property "password" with the proper type
+	PASS	URL interface: new URL("http://foo") must inherit property "pathname" with the proper type
+	PASS	URL interface: new URL("http://foo") must inherit property "port" with the proper type
+	PASS	URL interface: new URL("http://foo") must inherit property "protocol" with the proper type
+	PASS	URL interface: new URL("http://foo") must inherit property "search" with the proper type
+	PASS	URL interface: new URL("http://foo") must inherit property "toJSON()" with the proper type
+	PASS	URL interface: new URL("http://foo") must inherit property "username" with the proper type
+	PASS	URL interface: toJSON operation on new URL("http://foo")
+	PASS	URL must be primary interface of new URL("http://foo")
+	PASS	URLSearchParams interface object name
+	PASS	URLSearchParams interface: existence and properties of interface prototype object
+	PASS	URLSearchParams interface: existence and properties of interface prototype object's "constructor" property
+	PASS	URLSearchParams interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	URLSearchParams interface: new URLSearchParams("hi=there&thank=you") must inherit property "append(USVString, USVString)" with the proper type
+	PASS	URLSearchParams interface: new URLSearchParams("hi=there&thank=you") must inherit property "delete(USVString, optional USVString)" with the proper type
+	PASS	URLSearchParams interface: new URLSearchParams("hi=there&thank=you") must inherit property "get(USVString)" with the proper type
+	PASS	URLSearchParams interface: new URLSearchParams("hi=there&thank=you") must inherit property "getAll(USVString)" with the proper type
+	PASS	URLSearchParams interface: new URLSearchParams("hi=there&thank=you") must inherit property "has(USVString, optional USVString)" with the proper type
+	PASS	URLSearchParams interface: new URLSearchParams("hi=there&thank=you") must inherit property "set(USVString, USVString)" with the proper type
+	PASS	URLSearchParams interface: new URLSearchParams("hi=there&thank=you") must inherit property "size" with the proper type
+	PASS	URLSearchParams interface: new URLSearchParams("hi=there&thank=you") must inherit property "sort()" with the proper type
+	PASS	URLSearchParams must be primary interface of new URLSearchParams("hi=there&thank=you")
+	PASS	idl_test setup
+	PASS	idl_test validation
 /url/javascript-urls.window.html	OK	2/6	passes
 	PASS	javascript: URL that fails to parse due to invalid host and has a U+0009 in scheme
 	PASS	javascript: URL with extra slashes at the start
-/url/toascii.window.html	OK	506/784
-	FAIL	lookout.net (using <a>.host)
-	FAIL	lookout.net (using <area>)
-	FAIL	lookout.net (using <area>.host)
-	FAIL	lookout.net (using <area>.hostname)
-	FAIL	-foo.bar.com (using <a>.hostname)
-	FAIL	-x (using <a>.hostname)
-	FAIL	-x.xn--zca (using <a>.hostname)
-	FAIL	-x.ß (using <a>.hostname)
-	FAIL	-x.ß (using <area>.host)
-	FAIL	-x.ß (using <area>.hostname)
-	FAIL	-† (using <a>.hostname)
-	FAIL	-† (using <area>.host)
-	FAIL	-† (using <area>.hostname)
-	FAIL	01234567890123456789012345678901234567890123456789.01234567890123456789012345678901234567890123456789.01234567890123456789012345678901234567890123456789.01234567890123456789012345678901234567890123456789.0123456789012345678901234567890123456789012345678.x (using <a>.hostname)
-	FAIL	01234567890123456789012345678901234567890123456789.01234567890123456789012345678901234567890123456789.01234567890123456789012345678901234567890123456789.01234567890123456789012345678901234567890123456789.0123456789012345678901234567890123456789012345678.xn--zca (using <a>.hostname)
-	FAIL	01234567890123456789012345678901234567890123456789.01234567890123456789012345678901234567890123456789.01234567890123456789012345678901234567890123456789.01234567890123456789012345678901234567890123456789.0123456789012345678901234567890123456789012345678.ß (using <a>.hostname)
-	FAIL	01234567890123456789012345678901234567890123456789.01234567890123456789012345678901234567890123456789.01234567890123456789012345678901234567890123456789.01234567890123456789012345678901234567890123456789.0123456789012345678901234567890123456789012345678.ß (using <area>.host)
-	FAIL	01234567890123456789012345678901234567890123456789.01234567890123456789012345678901234567890123456789.01234567890123456789012345678901234567890123456789.01234567890123456789012345678901234567890123456789.0123456789012345678901234567890123456789012345678.ß (using <area>.hostname)
-	FAIL	<­̸ (using <a>.hostname)
-	FAIL	<­̸ (using <area>.host)
-	FAIL	<­̸ (using <area>.hostname)
-	FAIL	≮ (using <a>.hostname)
-	FAIL	≮ (using <area>.host)
-	FAIL	≮ (using <area>.hostname)
-	FAIL	=­̸ (using <a>.hostname)
-	FAIL	=­̸ (using <area>.host)
-	FAIL	=­̸ (using <area>.hostname)
-	FAIL	≠ (using <a>.hostname)
-	FAIL	≠ (using <area>.host)
-	FAIL	≠ (using <area>.hostname)
-	FAIL	>­̸ (using <a>.hostname)
-	FAIL	>­̸ (using <area>.host)
-	FAIL	>­̸ (using <area>.hostname)
-	FAIL	≯ (using <a>.hostname)
-	FAIL	≯ (using <area>.host)
-	FAIL	≯ (using <area>.hostname)
-	FAIL	Bücher.de (using <a>.hostname)
-	FAIL	Bücher.de (using <area>.host)
-	FAIL	Bücher.de (using <area>.hostname)
-	FAIL	aa-- (using <a>.hostname)
-	FAIL	ab--c (using <a>.hostname)
-	FAIL	ab--c.xn--zca (using <a>.hostname)
-	FAIL	ab--c.ß (using <a>.hostname)
-	FAIL	ab--c.ß (using <area>.host)
-	FAIL	ab--c.ß (using <area>.hostname)
-	FAIL	ab--cd.com (using <a>.hostname)
-	FAIL	a­b (using <a>.hostname)
-	FAIL	a­b (using <area>.host)
-	FAIL	a­b (using <area>.hostname)
-	FAIL	a†-- (using <a>.hostname)
-	FAIL	a†-- (using <area>.host)
-	FAIL	a†-- (using <area>.hostname)
-	FAIL	faß.de (using <a>.hostname)
-	FAIL	faß.de (using <area>.host)
-	FAIL	faß.de (using <area>.hostname)
-	FAIL	foo-.bar.com (using <a>.hostname)
-	FAIL	foò.bar.com (using <a>.hostname)
-	FAIL	foò.bar.com (using <area>.host)
-	FAIL	foò.bar.com (using <area>.hostname)
-	FAIL	gOoGle.com (using <a>.hostname)
-	FAIL	gOoGle.com (using <area>.host)
-	FAIL	gOoGle.com (using <area>.hostname)
-	FAIL	looḱout.net (using <a>.hostname)
-	FAIL	looḱout.net (using <area>.host)
-	FAIL	looḱout.net (using <area>.hostname)
-	FAIL	look͏out.net (using <a>.hostname)
-	FAIL	look͏out.net (using <area>.host)
-	FAIL	look͏out.net (using <area>.hostname)
-	FAIL	look־out.net (using <a>.host)
-	FAIL	look־out.net (using <area>)
-	FAIL	look־out.net (using <area>.host)
-	FAIL	look־out.net (using <area>.hostname)
-	FAIL	look۝out.net (using <a>.host)
-	FAIL	look۝out.net (using <area>)
-	FAIL	look۝out.net (using <area>.host)
-	FAIL	look۝out.net (using <area>.hostname)
-	FAIL	look᠎out.net (using <a>.hostname)
-	FAIL	look᠎out.net (using <area>.host)
-	FAIL	look᠎out.net (using <area>.hostname)
-	FAIL	look‮out.net (using <a>.host)
-	FAIL	look‮out.net (using <area>)
-	FAIL	look‮out.net (using <area>.host)
-	FAIL	look‮out.net (using <area>.hostname)
-	FAIL	look⁠out.net (using <a>.hostname)
-	FAIL	look⁠out.net (using <area>.host)
-	FAIL	look⁠out.net (using <area>.hostname)
-	FAIL	look⁫out.net (using <a>.hostname)
-	FAIL	look⁫out.net (using <area>.host)
-	FAIL	look⁫out.net (using <area>.hostname)
-	FAIL	look⿰out.net (using <a>.host)
-	FAIL	look⿰out.net (using <area>)
-	FAIL	look⿰out.net (using <area>.host)
-	FAIL	look⿰out.net (using <area>.hostname)
-	FAIL	look﻿out.net (using <a>.hostname)
-	FAIL	look﻿out.net (using <area>.host)
-	FAIL	look﻿out.net (using <area>.hostname)
-	FAIL	look￺out.net (using <a>.host)
-	FAIL	look￺out.net (using <area>)
-	FAIL	look￺out.net (using <area>.host)
-	FAIL	look￺out.net (using <area>.hostname)
-	FAIL	look🿾out.net (using <a>.host)
-	FAIL	look🿾out.net (using <area>)
-	FAIL	look🿾out.net (using <area>.host)
-	FAIL	look🿾out.net (using <area>.hostname)
-	FAIL	look󠀁out.net (using <a>.host)
-	FAIL	look󠀁out.net (using <area>)
-	FAIL	look󠀁out.net (using <area>.host)
-	FAIL	look󠀁out.net (using <area>.hostname)
-	FAIL	look󠀠out.net (using <a>.host)
-	FAIL	look󠀠out.net (using <area>)
-	FAIL	look󠀠out.net (using <area>.host)
-	FAIL	look󠀠out.net (using <area>.hostname)
-	FAIL	www.lookout.net⩴80 (using <a>.host)
-	FAIL	www.lookout.net⩴80 (using <area>)
-	FAIL	www.lookout.net⩴80 (using <area>.host)
-	FAIL	www.lookout.net⩴80 (using <area>.hostname)
-	FAIL	www.lookout.сом (using <a>.hostname)
-	FAIL	www.lookout.сом (using <area>.host)
-	FAIL	www.lookout.сом (using <area>.hostname)
-	FAIL	www.lookout‧net (using <a>.hostname)
-	FAIL	www.lookout‧net (using <area>.host)
-	FAIL	www.lookout‧net (using <area>.hostname)
-	FAIL	www.looĸout.net (using <a>.hostname)
-	FAIL	www.looĸout.net (using <area>.host)
-	FAIL	www.looĸout.net (using <area>.hostname)
-	FAIL	www .lookout.net (using <a>.host)
-	FAIL	www .lookout.net (using <area>)
-	FAIL	www .lookout.net (using <area>.host)
-	FAIL	www .lookout.net (using <area>.hostname)
-	FAIL	www‥lookout.net (using <a>.host)
-	FAIL	www‥lookout.net (using <area>)
-	FAIL	www‥lookout.net (using <area>.host)
-	FAIL	www‥lookout.net (using <area>.hostname)
-	FAIL	x-.xn--zca (using <a>.hostname)
-	FAIL	x-.ß (using <a>.hostname)
-	FAIL	x-.ß (using <area>.host)
-	FAIL	x-.ß (using <area>.hostname)
-	FAIL	x..xn--zca (using <a>.hostname)
-	FAIL	x..ß (using <a>.hostname)
-	FAIL	x..ß (using <area>.host)
-	FAIL	x..ß (using <area>.hostname)
-	FAIL	x01234567890123456789012345678901234567890123456789012345678901x (using <a>.hostname)
-	FAIL	x01234567890123456789012345678901234567890123456789012345678901x.xn--zca (using <a>.hostname)
-	FAIL	x01234567890123456789012345678901234567890123456789012345678901x.ß (using <a>.hostname)
-	FAIL	x01234567890123456789012345678901234567890123456789012345678901x.ß (using <area>.host)
-	FAIL	x01234567890123456789012345678901234567890123456789012345678901x.ß (using <area>.hostname)
-	FAIL	x01234567890123456789012345678901234567890123456789012345678901† (using <a>.hostname)
-	FAIL	x01234567890123456789012345678901234567890123456789012345678901† (using <area>.host)
-	FAIL	x01234567890123456789012345678901234567890123456789012345678901† (using <area>.hostname)
+/url/toascii.window.html	OK	721/784
 	FAIL	xn--0.com (using <a>)
 	FAIL	xn--0.com (using <a>.host)
 	FAIL	xn--0.com (using <a>.hostname)
 	FAIL	xn--0.com (using <area>)
+	FAIL	xn--0.com (using <area>.host)
+	FAIL	xn--0.com (using <area>.hostname)
 	FAIL	xn--0.com (using URL)
 	FAIL	xn--0.com (using URL.host)
 	FAIL	xn--0.com (using URL.hostname)
@@ -1527,6 +1416,8 @@
 	FAIL	xn--1ug.example (using <a>.host)
 	FAIL	xn--1ug.example (using <a>.hostname)
 	FAIL	xn--1ug.example (using <area>)
+	FAIL	xn--1ug.example (using <area>.host)
+	FAIL	xn--1ug.example (using <area>.hostname)
 	FAIL	xn--1ug.example (using URL)
 	FAIL	xn--1ug.example (using URL.host)
 	FAIL	xn--1ug.example (using URL.hostname)
@@ -1534,6 +1425,8 @@
 	FAIL	xn--a (using <a>.host)
 	FAIL	xn--a (using <a>.hostname)
 	FAIL	xn--a (using <area>)
+	FAIL	xn--a (using <area>.host)
+	FAIL	xn--a (using <area>.hostname)
 	FAIL	xn--a (using URL)
 	FAIL	xn--a (using URL.host)
 	FAIL	xn--a (using URL.hostname)
@@ -1541,6 +1434,8 @@
 	FAIL	xn--a-yoc (using <a>.host)
 	FAIL	xn--a-yoc (using <a>.hostname)
 	FAIL	xn--a-yoc (using <area>)
+	FAIL	xn--a-yoc (using <area>.host)
+	FAIL	xn--a-yoc (using <area>.hostname)
 	FAIL	xn--a-yoc (using URL)
 	FAIL	xn--a-yoc (using URL.host)
 	FAIL	xn--a-yoc (using URL.hostname)
@@ -1548,103 +1443,29 @@
 	FAIL	xn--a.xn--zca (using <a>.host)
 	FAIL	xn--a.xn--zca (using <a>.hostname)
 	FAIL	xn--a.xn--zca (using <area>)
+	FAIL	xn--a.xn--zca (using <area>.host)
+	FAIL	xn--a.xn--zca (using <area>.hostname)
 	FAIL	xn--a.xn--zca (using URL)
 	FAIL	xn--a.xn--zca (using URL.host)
 	FAIL	xn--a.xn--zca (using URL.hostname)
-	FAIL	xn--a.ß (using <a>.host)
-	FAIL	xn--a.ß (using <area>)
-	FAIL	xn--a.ß (using <area>.host)
-	FAIL	xn--a.ß (using <area>.hostname)
 	FAIL	xn--ls8h= (using <a>)
 	FAIL	xn--ls8h= (using <a>.host)
 	FAIL	xn--ls8h= (using <a>.hostname)
 	FAIL	xn--ls8h= (using <area>)
+	FAIL	xn--ls8h= (using <area>.host)
+	FAIL	xn--ls8h= (using <area>.hostname)
 	FAIL	xn--ls8h= (using URL)
 	FAIL	xn--ls8h= (using URL.host)
 	FAIL	xn--ls8h= (using URL.hostname)
-	FAIL	xn--tešla (using <a>.host)
-	FAIL	xn--tešla (using <area>)
-	FAIL	xn--tešla (using <area>.host)
-	FAIL	xn--tešla (using <area>.hostname)
-	FAIL	xn--zca.xn--zca (using <a>.hostname)
-	FAIL	xn--zca.ß (using <a>.hostname)
-	FAIL	xn--zca.ß (using <area>.host)
-	FAIL	xn--zca.ß (using <area>.hostname)
 	FAIL	xn--zn7c.com (using <a>)
 	FAIL	xn--zn7c.com (using <a>.host)
 	FAIL	xn--zn7c.com (using <a>.hostname)
 	FAIL	xn--zn7c.com (using <area>)
+	FAIL	xn--zn7c.com (using <area>.host)
+	FAIL	xn--zn7c.com (using <area>.hostname)
 	FAIL	xn--zn7c.com (using URL)
 	FAIL	xn--zn7c.com (using URL.host)
 	FAIL	xn--zn7c.com (using URL.hostname)
-	FAIL	͸.net (using <a>.host)
-	FAIL	͸.net (using <area>)
-	FAIL	͸.net (using <area>.host)
-	FAIL	͸.net (using <area>.hostname)
-	FAIL	βόλος.com (using <a>.hostname)
-	FAIL	βόλος.com (using <area>.host)
-	FAIL	βόλος.com (using <area>.hostname)
-	FAIL	Ӏ.com (using <a>.hostname)
-	FAIL	Ӏ.com (using <area>.host)
-	FAIL	Ӏ.com (using <area>.hostname)
-	FAIL	نامه‌ای (using <a>.hostname)
-	FAIL	نامه‌ای (using <area>.host)
-	FAIL	نامه‌ای (using <area>.hostname)
-	FAIL	نامه‌ای.com (using <a>.hostname)
-	FAIL	نامه‌ای.com (using <area>.host)
-	FAIL	نامه‌ای.com (using <area>.hostname)
-	FAIL	يa (using <a>.host)
-	FAIL	يa (using <area>)
-	FAIL	يa (using <area>.host)
-	FAIL	يa (using <area>.hostname)
-	FAIL	ড়.com (using <a>.hostname)
-	FAIL	ড়.com (using <area>.host)
-	FAIL	ড়.com (using <area>.hostname)
-	FAIL	ශ්‍රී (using <a>.hostname)
-	FAIL	ශ්‍රී (using <area>.host)
-	FAIL	ශ්‍රී (using <area>.hostname)
-	FAIL	ශ්‍රී.com (using <a>.hostname)
-	FAIL	ශ්‍රී.com (using <area>.host)
-	FAIL	ශ්‍රී.com (using <area>.hostname)
-	FAIL	ᗯᗯᗯ.lookout.net (using <a>.hostname)
-	FAIL	ᗯᗯᗯ.lookout.net (using <area>.host)
-	FAIL	ᗯᗯᗯ.lookout.net (using <area>.hostname)
-	FAIL	 lookout.net (using <a>.host)
-	FAIL	 lookout.net (using <area>)
-	FAIL	 lookout.net (using <area>.host)
-	FAIL	 lookout.net (using <area>.hostname)
-	FAIL	ẞ.com (using <a>.hostname)
-	FAIL	ẞ.com (using <area>.host)
-	FAIL	ẞ.com (using <area>.hostname)
-	FAIL	ẞ.foo.com (using <a>.hostname)
-	FAIL	ẞ.foo.com (using <area>.host)
-	FAIL	ẞ.foo.com (using <area>.hostname)
-	FAIL	‍.example (using <a>.host)
-	FAIL	‍.example (using <area>)
-	FAIL	‍.example (using <area>.host)
-	FAIL	‍.example (using <area>.hostname)
-	FAIL	Ↄ.com (using <a>.hostname)
-	FAIL	Ↄ.com (using <area>.host)
-	FAIL	Ↄ.com (using <area>.hostname)
-	FAIL	≠ (using <a>.hostname)
-	FAIL	≠ (using <area>.host)
-	FAIL	≠ (using <area>.hostname)
-	FAIL	≮ (using <a>.hostname)
-	FAIL	≮ (using <area>.host)
-	FAIL	≮ (using <area>.hostname)
-	FAIL	≯ (using <a>.hostname)
-	FAIL	≯ (using <area>.host)
-	FAIL	≯ (using <area>.hostname)
-	FAIL	♥.net (using <a>.hostname)
-	FAIL	♥.net (using <area>.host)
-	FAIL	♥.net (using <area>.hostname)
-	FAIL	�.com (using <a>.host)
-	FAIL	�.com (using <area>)
-	FAIL	�.com (using <area>.host)
-	FAIL	�.com (using <area>.hostname)
-	FAIL	㛼.com (using <a>.hostname)
-	FAIL	㛼.com (using <area>.host)
-	FAIL	㛼.com (using <area>.hostname)
 /url/url-constructor.any.html?exclude=(file|javascript|mailto)	OK	795/819
 	FAIL	Parsing: <..> against <abc://x/y/z/C:/>
 	FAIL	Parsing: <///\\//\\//test> against <http://example.org/>
@@ -1718,88 +1539,100 @@
 	FAIL	Origin parsing: <http://a.b.c.xn--pokxncvks> without base
 	FAIL	Origin parsing: <https://xn--/> without base
 /url/url-searchparams.any.html	OK	4/4
-/url/url-setters-a-area.window.html?exclude=(file|javascript|mailto)	OK	66/499	passes
-	PASS	<a>: Setting <a:/foo>.host = 'example.net' Path-only URLs can gain a host
-	PASS	<a>: Setting <data:text/plain,Stuff>.hostname = 'example.net' Cannot-be-a-base means no host
-	PASS	<a>: Setting <foo:///some/path>.pathname = '' Non-special URLs with an empty host can have their paths erased
-	PASS	<a>: Setting <foo://path/to>.pathname = '/..'
-	PASS	<a>: Setting <foo://somehost/some/path>.pathname = '' Non-special URLs can have their paths erased
-	PASS	<a>: Setting <http://example.com/>.hostname = '///bad.com' Leading / is not stripped
-	PASS	<a>: Setting <http://example.net/>.hostname = '[::1.2.3.4x]'
-	PASS	<a>: Setting <http://example.net/>.hostname = '[::1.2.3.]'
-	PASS	<a>: Setting <http://example.net/>.hostname = '[::1.2.]'
-	PASS	<a>: Setting <http://example.net/>.hostname = '[::1.]'
-	PASS	<a>: Setting <http://example.net/>.hostname = '[google.com]' Broken IPv6
-	PASS	<a>: Setting <http://example.net/home?lang=fr#nav>.pathname = '\\a\\%2E\\b\\%2e.\\c' \\ is a segment delimiter for 'special' URLs
-	PASS	<a>: Setting <http://example.net/path>.host = 'example.com:65535' Port numbers are 16 bit integers
-	PASS	<a>: Setting <http://example.net/path>.hostname = 'example.com:8080' : delimiter invalidates entire value
-	PASS	<a>: Setting <http://example.net:8080/path>.hostname = 'example.com:' : delimiter invalidates entire value
-	PASS	<a>: Setting <http://example.net:8080/path>.port = '65536' Port numbers are 16 bit integers, overflowing is an error
-	PASS	<a>: Setting <http://example.net:8080/path>.port = 'randomstring' Setting port to a string that doesn't parse as a number
-	PASS	<a>: Setting <http://example.net:8080>.host = 'example.com:0'
-	PASS	<a>: Setting <http://example.net:8080>.host = 'example.com:80' Port number is removed if new port is scheme default and existing URL has a non-default port
-	PASS	<a>: Setting <http://example.net>.hash = '#foo bar'
-	PASS	<a>: Setting <http://example.net>.hash = '#foo"bar'
-	PASS	<a>: Setting <http://example.net>.hash = '#foo<bar'
-	PASS	<a>: Setting <http://example.net>.hash = '#foo>bar'
-	PASS	<a>: Setting <http://example.net>.hash = '#foo`bar'
-	PASS	<a>: Setting <http://example.net>.host = '0x7F000001:8080' IPv4 address syntax is normalized
-	PASS	<a>: Setting <http://example.net>.host = '[2001:db8::2]:4002' IPv6 literal address with port, crbug.com/1012416
-	PASS	<a>: Setting <http://example.net>.host = '[::0:01]:2' IPv6 address syntax is normalized
-	PASS	<a>: Setting <http://example.net>.host = 'example.com:80' Default port number is removed
-	PASS	<a>: Setting <http://example.net>.host = 'example.com:8080'
-	PASS	<a>: Setting <http://example.net>.hostname = '' The empty host is not valid for special schemes
-	PASS	<a>: Setting <https://domain.com:3000>.port = '\n\n\t\t'
-	PASS	<a>: Setting <https://example.com/>.host = 'a%C2%ADb'
-	PASS	<a>: Setting <https://example.com/>.hostname = '%C2%AD'
-	PASS	<a>: Setting <https://example.com/>.hostname = '­'
-	PASS	<a>: Setting <https://example.net/home#nav>.pathname = ''
-	PASS	<a>: Setting <https://example.net>.host = 'example.com:443' Default port number is removed
-	PASS	<a>: Setting <https://example.net>.host = 'example.com:80' Default port number is only removed for the relevant scheme
-	PASS	<a>: Setting <https://example.net>.search = ''
-	PASS	<a>: Setting <https://example.net?lang=en-US#nav>.hash = '#'
-	PASS	<a>: Setting <https://example.net?lang=en-US#nav>.hash = '#main'
-	PASS	<a>: Setting <https://example.net?lang=en-US#nav>.hash = ''
-	PASS	<a>: Setting <https://example.net?lang=en-US#nav>.search = ''
-	PASS	<a>: Setting <https://example.net?lang=en-US#nav>.search = '?'
-	PASS	<a>: Setting <https://example.net?lang=en-US#nav>.search = '??lang=fr'
-	PASS	<a>: Setting <https://example.net?lang=en-US#nav>.search = '?lang=fr'
-	PASS	<a>: Setting <https://example.net?lang=en-US>.hash = '##nav'
-	PASS	<a>: Setting <https://example.net?lang=en-US>.search = ''
-	PASS	<a>: Setting <https://test.invalid/>.host = '*'
-	PASS	<a>: Setting <https://test.invalid/>.host = 'foo\t\r\nbar'
-	PASS	<a>: Setting <https://test.invalid/>.hostname = '><'
-	PASS	<a>: Setting <https://test.invalid/>.hostname = 'x@x'
-	PASS	<a>: Setting <https://x/>.host = 'ß' IDNA Nontransitional_Processing
-	PASS	<a>: Setting <non-base:value>.port = '12'
-	PASS	<a>: Setting <non-special://example.net:8080/path>.port = '65536' Port numbers are 16 bit integers, overflowing is an error
-	PASS	<a>: Setting <sc:///>.port = '12'
-	PASS	<a>: Setting <sc://test:12/>.hostname = ''
-	PASS	<a>: Setting <sc://x/>.host = '\t'
-	PASS	<a>: Setting <sc://x/>.host = '\n'
-	PASS	<a>: Setting <sc://x/>.host = '\r'
-	PASS	<a>: Setting <sc://x/>.host = 'ß'
-	PASS	<a>: Setting <sc://x/>.hostname = ' ' Non-special scheme
-	PASS	<a>: Setting <sc://x/>.hostname = ' '
-	PASS	<a>: Setting <sc://x/>.hostname = '@'
-	PASS	<a>: Setting <view-source+http://example.net/foo>.host = '' The empty host is OK for non-special schemes
-	PASS	<a>: Setting <view-source+http://example.net/path>.hostname = 'example.com\\stuff' \\ is not a delimiter for non-special schemes, but still forbidden in hosts
-	PASS	Loading data…
-/url/url-setters-a-area.window.html?include=file	OK	9/47	passes
-	PASS	<a>: Setting <file:///some/path>.pathname = '' Special URLs cannot have their paths erased
-	PASS	<a>: Setting <file:///var/log/system.log>.href = 'http://0300.168.0xF0'
-	PASS	<a>: Setting <file:///x>.host = 'example.net'
-	PASS	<a>: Setting <file://hi/x>.host = ''
-	PASS	<a>: Setting <file://localhost/>.port = '12'
-	PASS	<a>: Setting <file://test/>.port = '12'
-	PASS	<a>: Setting <file://y/>.host = 'loc%41lhost'
-	PASS	<a>: Setting <file://y/>.hostname = 'x:123'
-	PASS	Loading data…
-/url/url-setters-a-area.window.html?include=javascript	OK	1/13	passes
-	PASS	Loading data…
-/url/url-setters-a-area.window.html?include=mailto	OK	2/13	passes
-	PASS	<a>: Setting <mailto:me@example.net>.hostname = 'example.com' Cannot-be-a-base means no host
-	PASS	Loading data…
+/url/url-setters-a-area.window.html?exclude=(file|javascript|mailto)	OK	433/499
+	FAIL	<a>: Setting <data:space                                                                                                                                  #fragment>.hash = '' Trailing spaces and opaque paths
+	FAIL	<a>: Setting <data:space  ?query#fragment>.hash = '' Trailing spaces and opaque paths
+	FAIL	<a>: Setting <data:space  ?query#fragment>.search = '' Trailing spaces and opaque paths
+	FAIL	<a>: Setting <data:space ?query>.search = '' Trailing spaces and opaque paths
+	FAIL	<a>: Setting <foo:///some/path>.pathname = '' Non-special URLs with an empty host can have their paths erased
+	FAIL	<a>: Setting <http://:secret@example.net>.password = ''
+	FAIL	<a>: Setting <http://:secret@example.net>.username = 'me'
+	FAIL	<a>: Setting <http://example.net>.password = ' \t\n\r !"#$%&'()*+,-./09:;<=>?@AZ[\\]^_`az{|}~Éé' UTF-8 percent encoding with the userinfo encode set.
+	FAIL	<a>: Setting <http://example.net>.password = '%c3%89té' Bytes already percent-encoded are left as-is.
+	FAIL	<a>: Setting <http://example.net>.password = 'secret'
+	FAIL	<a>: Setting <http://example.net>.username = ' \t\n\r !"#$%&'()*+,-./09:;<=>?@AZ[\\]^_`az{|}~Éé' UTF-8 percent encoding with the userinfo encode set.
+	FAIL	<a>: Setting <http://example.net>.username = '%c3%89té' Bytes already percent-encoded are left as-is.
+	FAIL	<a>: Setting <http://example.net>.username = 'me'
+	FAIL	<a>: Setting <http://me:secret@example.net>.password = ''
+	FAIL	<a>: Setting <http://me:secret@example.net>.username = ''
+	FAIL	<a>: Setting <http://me@example.net>.password = 'secret'
+	FAIL	<a>: Setting <http://me@example.net>.username = ''
+	FAIL	<a>: Setting <https://domain.com:3000>.port = '\n\n\t\t'
+	FAIL	<a>: Setting <https://example.com/>.host = 'xn--'
+	FAIL	<a>: Setting <https://example.com/>.hostname = 'xn--'
+	FAIL	<a>: Setting <non-spec:/>.pathname = '/..//p'
+	FAIL	<a>: Setting <non-spec:/>.pathname = '/.//p' Serialize /. in path
+	FAIL	<a>: Setting <non-spec:/>.pathname = '//p'
+	FAIL	<a>: Setting <sc:///>.password = 'x'
+	FAIL	<a>: Setting <sc:///>.username = 'x'
+	FAIL	<a>: Setting <sc://test@test/>.host = ''
+	FAIL	<a>: Setting <sc://test@test/>.hostname = ''
+	FAIL	<a>: Setting <sc:space    #fragment>.hash = ''
+	FAIL	<a>: Setting <sc:space  ?query#fragment>.hash = ''
+	FAIL	<a>: Setting <sc:space  ?query#fragment>.search = ''
+	FAIL	<a>: Setting <sc:space ?query>.search = ''
+	FAIL	<a>: Setting <unix:/run/foo.socket>.password = 'secret' No host means no password
+	FAIL	<a>: Setting <unix:/run/foo.socket>.username = 'me' No host means no username
+	FAIL	<area>: Setting <data:space                                                                                                                                  #fragment>.hash = '' Trailing spaces and opaque paths
+	FAIL	<area>: Setting <data:space  ?query#fragment>.hash = '' Trailing spaces and opaque paths
+	FAIL	<area>: Setting <data:space  ?query#fragment>.search = '' Trailing spaces and opaque paths
+	FAIL	<area>: Setting <data:space ?query>.search = '' Trailing spaces and opaque paths
+	FAIL	<area>: Setting <foo:///some/path>.pathname = '' Non-special URLs with an empty host can have their paths erased
+	FAIL	<area>: Setting <http://:secret@example.net>.password = ''
+	FAIL	<area>: Setting <http://:secret@example.net>.username = 'me'
+	FAIL	<area>: Setting <http://example.net>.password = ' \t\n\r !"#$%&'()*+,-./09:;<=>?@AZ[\\]^_`az{|}~Éé' UTF-8 percent encoding with the userinfo encode set.
+	FAIL	<area>: Setting <http://example.net>.password = '%c3%89té' Bytes already percent-encoded are left as-is.
+	FAIL	<area>: Setting <http://example.net>.password = 'secret'
+	FAIL	<area>: Setting <http://example.net>.username = ' \t\n\r !"#$%&'()*+,-./09:;<=>?@AZ[\\]^_`az{|}~Éé' UTF-8 percent encoding with the userinfo encode set.
+	FAIL	<area>: Setting <http://example.net>.username = '%c3%89té' Bytes already percent-encoded are left as-is.
+	FAIL	<area>: Setting <http://example.net>.username = 'me'
+	FAIL	<area>: Setting <http://me:secret@example.net>.password = ''
+	FAIL	<area>: Setting <http://me:secret@example.net>.username = ''
+	FAIL	<area>: Setting <http://me@example.net>.password = 'secret'
+	FAIL	<area>: Setting <http://me@example.net>.username = ''
+	FAIL	<area>: Setting <https://domain.com:3000>.port = '\n\n\t\t'
+	FAIL	<area>: Setting <https://example.com/>.host = 'xn--'
+	FAIL	<area>: Setting <https://example.com/>.hostname = 'xn--'
+	FAIL	<area>: Setting <non-spec:/>.pathname = '/..//p'
+	FAIL	<area>: Setting <non-spec:/>.pathname = '/.//p' Serialize /. in path
+	FAIL	<area>: Setting <non-spec:/>.pathname = '//p'
+	FAIL	<area>: Setting <sc:///>.password = 'x'
+	FAIL	<area>: Setting <sc:///>.username = 'x'
+	FAIL	<area>: Setting <sc://test@test/>.host = ''
+	FAIL	<area>: Setting <sc://test@test/>.hostname = ''
+	FAIL	<area>: Setting <sc:space    #fragment>.hash = ''
+	FAIL	<area>: Setting <sc:space  ?query#fragment>.hash = ''
+	FAIL	<area>: Setting <sc:space  ?query#fragment>.search = ''
+	FAIL	<area>: Setting <sc:space ?query>.search = ''
+	FAIL	<area>: Setting <unix:/run/foo.socket>.password = 'secret' No host means no password
+	FAIL	<area>: Setting <unix:/run/foo.socket>.username = 'me' No host means no username
+/url/url-setters-a-area.window.html?include=file	OK	33/47
+	FAIL	<a>: Setting <file:///home/me/index.html>.password = 'secret' No host means no password
+	FAIL	<a>: Setting <file:///home/you/index.html>.username = 'me' No host means no username
+	FAIL	<a>: Setting <file:///unicorn>.pathname = '//\\/' File URLs and (back)slashes
+	FAIL	<a>: Setting <file:///unicorn>.pathname = '//monkey/..//' File URLs and (back)slashes
+	FAIL	<a>: Setting <file://monkey/>.pathname = '\\\\' File URLs and (back)slashes
+	FAIL	<a>: Setting <file://test/>.password = 'test'
+	FAIL	<a>: Setting <file://test/>.username = 'test'
+	FAIL	<area>: Setting <file:///home/me/index.html>.password = 'secret' No host means no password
+	FAIL	<area>: Setting <file:///home/you/index.html>.username = 'me' No host means no username
+	FAIL	<area>: Setting <file:///unicorn>.pathname = '//\\/' File URLs and (back)slashes
+	FAIL	<area>: Setting <file:///unicorn>.pathname = '//monkey/..//' File URLs and (back)slashes
+	FAIL	<area>: Setting <file://monkey/>.pathname = '\\\\' File URLs and (back)slashes
+	FAIL	<area>: Setting <file://test/>.password = 'test'
+	FAIL	<area>: Setting <file://test/>.username = 'test'
+/url/url-setters-a-area.window.html?include=javascript	OK	7/13
+	FAIL	<a>: Setting <javascript://x/>.password = 'bowser'
+	FAIL	<a>: Setting <javascript://x/>.username = 'wario'
+	FAIL	<a>: Setting <javascript:alert(1)>.username = 'wario'
+	FAIL	<area>: Setting <javascript://x/>.password = 'bowser'
+	FAIL	<area>: Setting <javascript://x/>.username = 'wario'
+	FAIL	<area>: Setting <javascript:alert(1)>.username = 'wario'
+/url/url-setters-a-area.window.html?include=mailto	OK	9/13
+	FAIL	<a>: Setting <mailto:me@example.net>.password = 'secret' Cannot-be-a-base means no password
+	FAIL	<a>: Setting <mailto:you@example.net>.username = 'me' Cannot-be-a-base means no username
+	FAIL	<area>: Setting <mailto:me@example.net>.password = 'secret' Cannot-be-a-base means no password
+	FAIL	<area>: Setting <mailto:you@example.net>.username = 'me' Cannot-be-a-base means no username
 /url/url-setters-lone-surrogates.any.html	OK	5/5
 /url/url-setters-stripping.any.html	OK	320/320
 /url/url-setters.any.html?exclude=(file|javascript|mailto)	OK	232/250

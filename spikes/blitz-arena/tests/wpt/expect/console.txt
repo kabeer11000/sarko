@@ -1,4 +1,6 @@
 # WPT baseline for console/ (scripts/wpt/report.py update; format in its docstring).
+/console/console-count-logging.html	OK	0/1	passes
+/console/console-countReset-logging.html	OK	0/1	passes
 /console/console-is-a-namespace.any.html	OK	2/4
 	FAIL	The prototype chain must be correct
 	FAIL	console has the right property descriptors
@@ -6,5 +8,18 @@
 /console/console-log-large-array.any.html	OK	1/1
 /console/console-log-symbol.any.html	OK	1/1
 /console/console-namespace-object-class-string.any.html	OK	0/4	passes
+/console/console-number-format-specifiers-symbol.html	OK	0/1	passes
 /console/console-tests-historical.any.html	OK	3/3
-/console/idlharness.any.html	OK	0/1	passes
+/console/console-timing-logging.html	OK	0/1	passes
+/console/console-timing-missing-label-warnings.tentative.html	OK	0/1	passes
+/console/idlharness.any.html	OK	18/28
+	FAIL	console namespace: [[Prototype]] is Object.prototype
+	FAIL	console namespace: operation assert(optional boolean, any...)
+	FAIL	console namespace: operation clear()
+	FAIL	console namespace: operation count(optional DOMString)
+	FAIL	console namespace: operation countReset(optional DOMString)
+	FAIL	console namespace: operation dir(optional any, optional object?)
+	FAIL	console namespace: operation dirxml(any...)
+	FAIL	console namespace: operation groupCollapsed(any...)
+	FAIL	console namespace: operation timeLog(optional DOMString, any...)
+	FAIL	console namespace: property descriptor

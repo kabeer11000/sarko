@@ -31,14 +31,14 @@
 /editing/other/delete-at-end-boundary-of-div-followed-by-inline-element-containing-hidden-select-element-with-non-editable-node.html	OK	0/1	passes
 /editing/other/delete-at-start-boundary-of-div-containing-hidden-select-element-with-non-editable-node.html	OK	0/1	passes
 /editing/other/delete-editing-host.html	OK	2/2
-/editing/other/delete-in-child-of-head.tentative.html?designMode=off&method=backspace	TIMEOUT	0/17	passes
-/editing/other/delete-in-child-of-head.tentative.html?designMode=off&method=forwarddelete	TIMEOUT	0/17	passes
-/editing/other/delete-in-child-of-head.tentative.html?designMode=on&method=backspace	TIMEOUT	0/17	passes
-/editing/other/delete-in-child-of-head.tentative.html?designMode=on&method=forwarddelete	TIMEOUT	0/17	passes
-/editing/other/delete-in-child-of-html.tentative.html?designMode=off&method=backspace	TIMEOUT	0/12	passes
-/editing/other/delete-in-child-of-html.tentative.html?designMode=off&method=forwarddelete	TIMEOUT	0/11	passes
-/editing/other/delete-in-child-of-html.tentative.html?designMode=on&method=backspace	TIMEOUT	0/12	passes
-/editing/other/delete-in-child-of-html.tentative.html?designMode=on&method=forwarddelete	TIMEOUT	0/11	passes
+/editing/other/delete-in-child-of-head.tentative.html?designMode=off&method=backspace	OK	0/17	passes
+/editing/other/delete-in-child-of-head.tentative.html?designMode=off&method=forwarddelete	OK	0/17	passes
+/editing/other/delete-in-child-of-head.tentative.html?designMode=on&method=backspace	OK	0/17	passes
+/editing/other/delete-in-child-of-head.tentative.html?designMode=on&method=forwarddelete	OK	0/17	passes
+/editing/other/delete-in-child-of-html.tentative.html?designMode=off&method=backspace	OK	0/12	passes
+/editing/other/delete-in-child-of-html.tentative.html?designMode=off&method=forwarddelete	OK	0/11	passes
+/editing/other/delete-in-child-of-html.tentative.html?designMode=on&method=backspace	OK	0/12	passes
+/editing/other/delete-in-child-of-html.tentative.html?designMode=on&method=forwarddelete	OK	0/11	passes
 /editing/other/delete-in-inline-editing-host-under-shadow-root.html	OK	0/4	passes
 /editing/other/delete-in-last-definition-list-item-when-parent-list-is-editing-host.html?action=Backspace	OK	3/8	passes
 	PASS	Backspace in "<dl contenteditable><dd>{}</dd></dl>"
@@ -848,22 +848,22 @@
 	FAIL	<div contenteditable style="white-space:pre-wrap; display:inline">abc[]</div> (defaultparagraphseparator: p)
 	FAIL	<div contenteditable style="white-space:pre-wrap; display:inline-block">abc[]</div> (defaultparagraphseparator: div)
 	FAIL	<div contenteditable style="white-space:pre-wrap; display:inline-block">abc[]</div> (defaultparagraphseparator: p)
-/editing/other/insertparagraph-in-child-of-head.tentative.html?designMode=off&white-space=normal	TIMEOUT	0/9	passes
-/editing/other/insertparagraph-in-child-of-head.tentative.html?designMode=off&white-space=pre	TIMEOUT	0/9	passes
-/editing/other/insertparagraph-in-child-of-head.tentative.html?designMode=off&white-space=pre-line	TIMEOUT	0/9	passes
-/editing/other/insertparagraph-in-child-of-head.tentative.html?designMode=off&white-space=pre-wrap	TIMEOUT	0/9	passes
-/editing/other/insertparagraph-in-child-of-head.tentative.html?designMode=on&white-space=normal	TIMEOUT	0/9	passes
-/editing/other/insertparagraph-in-child-of-head.tentative.html?designMode=on&white-space=pre	TIMEOUT	0/9	passes
-/editing/other/insertparagraph-in-child-of-head.tentative.html?designMode=on&white-space=pre-line	TIMEOUT	0/9	passes
-/editing/other/insertparagraph-in-child-of-head.tentative.html?designMode=on&white-space=pre-wrap	TIMEOUT	0/9	passes
-/editing/other/insertparagraph-in-child-of-html.tentative.html?designMode=off&white-space=normal	TIMEOUT	0/9	passes
-/editing/other/insertparagraph-in-child-of-html.tentative.html?designMode=off&white-space=pre	TIMEOUT	0/9	passes
-/editing/other/insertparagraph-in-child-of-html.tentative.html?designMode=off&white-space=pre-line	TIMEOUT	0/9	passes
-/editing/other/insertparagraph-in-child-of-html.tentative.html?designMode=off&white-space=pre-wrap	TIMEOUT	0/9	passes
-/editing/other/insertparagraph-in-child-of-html.tentative.html?designMode=on&white-space=normal	TIMEOUT	0/9	passes
-/editing/other/insertparagraph-in-child-of-html.tentative.html?designMode=on&white-space=pre	TIMEOUT	0/9	passes
-/editing/other/insertparagraph-in-child-of-html.tentative.html?designMode=on&white-space=pre-line	TIMEOUT	0/9	passes
-/editing/other/insertparagraph-in-child-of-html.tentative.html?designMode=on&white-space=pre-wrap	TIMEOUT	0/9	passes
+/editing/other/insertparagraph-in-child-of-head.tentative.html?designMode=off&white-space=normal	OK	0/9	passes
+/editing/other/insertparagraph-in-child-of-head.tentative.html?designMode=off&white-space=pre	OK	0/9	passes
+/editing/other/insertparagraph-in-child-of-head.tentative.html?designMode=off&white-space=pre-line	OK	0/9	passes
+/editing/other/insertparagraph-in-child-of-head.tentative.html?designMode=off&white-space=pre-wrap	OK	0/9	passes
+/editing/other/insertparagraph-in-child-of-head.tentative.html?designMode=on&white-space=normal	OK	0/9	passes
+/editing/other/insertparagraph-in-child-of-head.tentative.html?designMode=on&white-space=pre	OK	0/9	passes
+/editing/other/insertparagraph-in-child-of-head.tentative.html?designMode=on&white-space=pre-line	OK	0/9	passes
+/editing/other/insertparagraph-in-child-of-head.tentative.html?designMode=on&white-space=pre-wrap	OK	0/9	passes
+/editing/other/insertparagraph-in-child-of-html.tentative.html?designMode=off&white-space=normal	OK	0/9	passes
+/editing/other/insertparagraph-in-child-of-html.tentative.html?designMode=off&white-space=pre	OK	0/9	passes
+/editing/other/insertparagraph-in-child-of-html.tentative.html?designMode=off&white-space=pre-line	OK	0/9	passes
+/editing/other/insertparagraph-in-child-of-html.tentative.html?designMode=off&white-space=pre-wrap	OK	0/9	passes
+/editing/other/insertparagraph-in-child-of-html.tentative.html?designMode=on&white-space=normal	OK	0/9	passes
+/editing/other/insertparagraph-in-child-of-html.tentative.html?designMode=on&white-space=pre	OK	0/9	passes
+/editing/other/insertparagraph-in-child-of-html.tentative.html?designMode=on&white-space=pre-line	OK	0/9	passes
+/editing/other/insertparagraph-in-child-of-html.tentative.html?designMode=on&white-space=pre-wrap	OK	0/9	passes
 /editing/other/insertparagraph-in-editing-host-cannot-have-div.tentative.html?host=p&white-space=normal&display=block&command=insertParagraph	OK	1/8	passes
 	PASS	<p contenteditable style="display:block; white-space:normal"><div>a[]b</div></p>
 /editing/other/insertparagraph-in-editing-host-cannot-have-div.tentative.html?host=p&white-space=normal&display=block&command=insertText	OK	1/8	passes
@@ -987,10 +987,10 @@
 /editing/other/insertparagraph-in-inline-editing-host.tentative.html?white-space=normal&display=list-item&method=enter	OK	0/22	passes
 /editing/other/insertparagraph-in-inline-editing-host.tentative.html?white-space=normal&display=list-item&method=shift-enter	OK	22/22
 /editing/other/insertparagraph-in-inline-editing-host.tentative.html?white-space=normal&display=table-cell&method=enter	OK	0/22	passes
-/editing/other/insertparagraph-in-inline-editing-host.tentative.html?white-space=normal&display=table-cell&method=shift-enter	OK	21/22
-	FAIL	insertLineBreak in <span contenteditable style="display:table-cell;white-space:normal">{}</span> (defaultParagraphSeparator=div)
+/editing/other/insertparagraph-in-inline-editing-host.tentative.html?white-space=normal&display=table-cell&method=shift-enter	OK	22/22
 /editing/other/insertparagraph-in-inline-editing-host.tentative.html?white-space=pre&display=block&method=enter	OK	0/22	passes
-/editing/other/insertparagraph-in-inline-editing-host.tentative.html?white-space=pre&display=block&method=shift-enter	OK	22/22
+/editing/other/insertparagraph-in-inline-editing-host.tentative.html?white-space=pre&display=block&method=shift-enter	OK	21/22
+	FAIL	insertLineBreak in <span contenteditable style="display:block;white-space:pre">{}</span> (defaultParagraphSeparator=div)
 /editing/other/insertparagraph-in-inline-editing-host.tentative.html?white-space=pre&display=inline&method=enter	OK	13/22
 	FAIL	insertParagraph in <span contenteditable style="display:inline;white-space:pre">abcd[]</span> followed by a <br> element (defaultParagraphSeparator=div)
 	FAIL	insertParagraph in <span contenteditable style="display:inline;white-space:pre">abcd[]</span> followed by a <br> element (defaultParagraphSeparator=p)
@@ -1001,11 +1001,12 @@
 	FAIL	insertParagraph in <span contenteditable style="display:inline;white-space:pre">{}</span> followed by a <br> (defaultParagraphSeparator=p)
 	FAIL	insertParagraph in <span contenteditable style="display:inline;white-space:pre">{}</span> followed by text (defaultParagraphSeparator=div)
 	FAIL	insertParagraph in <span contenteditable style="display:inline;white-space:pre">{}</span> followed by text (defaultParagraphSeparator=p)
-/editing/other/insertparagraph-in-inline-editing-host.tentative.html?white-space=pre&display=inline&method=shift-enter	OK	14/22
+/editing/other/insertparagraph-in-inline-editing-host.tentative.html?white-space=pre&display=inline&method=shift-enter	OK	13/22
 	FAIL	insertLineBreak in <span contenteditable style="display:inline;white-space:pre">abcd[]</span> followed by a <br> element (defaultParagraphSeparator=div)
 	FAIL	insertLineBreak in <span contenteditable style="display:inline;white-space:pre">abcd[]</span> followed by a <br> element (defaultParagraphSeparator=p)
 	FAIL	insertLineBreak in <span contenteditable style="display:inline;white-space:pre">abcd[]</span> followed by text (defaultParagraphSeparator=div)
 	FAIL	insertLineBreak in <span contenteditable style="display:inline;white-space:pre">abcd[]</span> followed by text (defaultParagraphSeparator=p)
+	FAIL	insertLineBreak in <span contenteditable style="display:inline;white-space:pre">{}</span> (defaultParagraphSeparator=div)
 	FAIL	insertLineBreak in <span contenteditable style="display:inline;white-space:pre">{}</span> followed by a <br> (defaultParagraphSeparator=div)
 	FAIL	insertLineBreak in <span contenteditable style="display:inline;white-space:pre">{}</span> followed by a <br> (defaultParagraphSeparator=p)
 	FAIL	insertLineBreak in <span contenteditable style="display:inline;white-space:pre">{}</span> followed by text (defaultParagraphSeparator=div)
@@ -1026,8 +1027,7 @@
 /editing/other/insertparagraph-in-inline-editing-host.tentative.html?white-space=pre&display=list-item&method=shift-enter	OK	21/22
 	FAIL	insertLineBreak in <span contenteditable style="display:list-item;white-space:pre">{}</span> (defaultParagraphSeparator=div)
 /editing/other/insertparagraph-in-inline-editing-host.tentative.html?white-space=pre&display=table-cell&method=enter	OK	0/22	passes
-/editing/other/insertparagraph-in-inline-editing-host.tentative.html?white-space=pre&display=table-cell&method=shift-enter	OK	21/22
-	FAIL	insertLineBreak in <span contenteditable style="display:table-cell;white-space:pre">{}</span> (defaultParagraphSeparator=div)
+/editing/other/insertparagraph-in-inline-editing-host.tentative.html?white-space=pre&display=table-cell&method=shift-enter	OK	22/22
 /editing/other/insertparagraph-in-inline-editing-host.tentative.html?white-space=pre-line&display=block&method=enter	OK	0/22	passes
 /editing/other/insertparagraph-in-inline-editing-host.tentative.html?white-space=pre-line&display=block&method=shift-enter	OK	21/22
 	FAIL	insertLineBreak in <span contenteditable style="display:block;white-space:pre-line">{}</span> (defaultParagraphSeparator=div)
@@ -1041,12 +1041,11 @@
 	FAIL	insertParagraph in <span contenteditable style="display:inline;white-space:pre-line">{}</span> followed by a <br> (defaultParagraphSeparator=p)
 	FAIL	insertParagraph in <span contenteditable style="display:inline;white-space:pre-line">{}</span> followed by text (defaultParagraphSeparator=div)
 	FAIL	insertParagraph in <span contenteditable style="display:inline;white-space:pre-line">{}</span> followed by text (defaultParagraphSeparator=p)
-/editing/other/insertparagraph-in-inline-editing-host.tentative.html?white-space=pre-line&display=inline&method=shift-enter	OK	13/22
+/editing/other/insertparagraph-in-inline-editing-host.tentative.html?white-space=pre-line&display=inline&method=shift-enter	OK	14/22
 	FAIL	insertLineBreak in <span contenteditable style="display:inline;white-space:pre-line">abcd[]</span> followed by a <br> element (defaultParagraphSeparator=div)
 	FAIL	insertLineBreak in <span contenteditable style="display:inline;white-space:pre-line">abcd[]</span> followed by a <br> element (defaultParagraphSeparator=p)
 	FAIL	insertLineBreak in <span contenteditable style="display:inline;white-space:pre-line">abcd[]</span> followed by text (defaultParagraphSeparator=div)
 	FAIL	insertLineBreak in <span contenteditable style="display:inline;white-space:pre-line">abcd[]</span> followed by text (defaultParagraphSeparator=p)
-	FAIL	insertLineBreak in <span contenteditable style="display:inline;white-space:pre-line">{}</span> (defaultParagraphSeparator=div)
 	FAIL	insertLineBreak in <span contenteditable style="display:inline;white-space:pre-line">{}</span> followed by a <br> (defaultParagraphSeparator=div)
 	FAIL	insertLineBreak in <span contenteditable style="display:inline;white-space:pre-line">{}</span> followed by a <br> (defaultParagraphSeparator=p)
 	FAIL	insertLineBreak in <span contenteditable style="display:inline;white-space:pre-line">{}</span> followed by text (defaultParagraphSeparator=div)
@@ -1057,9 +1056,10 @@
 	FAIL	insertParagraph in <span contenteditable style="display:inline-block;white-space:pre-line">{}</span> (defaultParagraphSeparator=div)
 	FAIL	insertParagraph in <span contenteditable style="display:inline-block;white-space:pre-line">{}</span> followed by text (defaultParagraphSeparator=div)
 	FAIL	insertParagraph in <span contenteditable style="display:inline-block;white-space:pre-line">{}</span> followed by text (defaultParagraphSeparator=p)
-/editing/other/insertparagraph-in-inline-editing-host.tentative.html?white-space=pre-line&display=inline-block&method=shift-enter	OK	18/22
+/editing/other/insertparagraph-in-inline-editing-host.tentative.html?white-space=pre-line&display=inline-block&method=shift-enter	OK	17/22
 	FAIL	insertLineBreak in <span contenteditable style="display:inline-block;white-space:pre-line">abcd[]</span> followed by text (defaultParagraphSeparator=div)
 	FAIL	insertLineBreak in <span contenteditable style="display:inline-block;white-space:pre-line">abcd[]</span> followed by text (defaultParagraphSeparator=p)
+	FAIL	insertLineBreak in <span contenteditable style="display:inline-block;white-space:pre-line">{}</span> (defaultParagraphSeparator=div)
 	FAIL	insertLineBreak in <span contenteditable style="display:inline-block;white-space:pre-line">{}</span> followed by text (defaultParagraphSeparator=div)
 	FAIL	insertLineBreak in <span contenteditable style="display:inline-block;white-space:pre-line">{}</span> followed by text (defaultParagraphSeparator=p)
 /editing/other/insertparagraph-in-inline-editing-host.tentative.html?white-space=pre-line&display=list-item&method=enter	OK	0/22	passes
@@ -1107,7 +1107,8 @@
 /editing/other/insertparagraph-in-inline-editing-host.tentative.html?white-space=pre-wrap&display=list-item&method=shift-enter	OK	21/22
 	FAIL	insertLineBreak in <span contenteditable style="display:list-item;white-space:pre-wrap">{}</span> (defaultParagraphSeparator=div)
 /editing/other/insertparagraph-in-inline-editing-host.tentative.html?white-space=pre-wrap&display=table-cell&method=enter	OK	0/22	passes
-/editing/other/insertparagraph-in-inline-editing-host.tentative.html?white-space=pre-wrap&display=table-cell&method=shift-enter	OK	22/22
+/editing/other/insertparagraph-in-inline-editing-host.tentative.html?white-space=pre-wrap&display=table-cell&method=shift-enter	OK	21/22
+	FAIL	insertLineBreak in <span contenteditable style="display:table-cell;white-space:pre-wrap">{}</span> (defaultParagraphSeparator=div)
 /editing/other/insertparagraph-in-non-splittable-element.html	OK	2/14	passes
 	PASS	insertParagraph in meter of <div><meter max="100" value="50">abc</meter></div>
 	PASS	insertParagraph in progress of <div><progress max="100" value="50">abc</progress></div>
@@ -1723,7 +1724,8 @@
 /editing/other/merge-span-with-style-after-backspace-having-contenteditable.html	OK	0/1	passes
 /editing/other/merge-span-with-style-after-forwarddelete-having-contenteditable.html	OK	1/1
 /editing/other/merge-span-with-style-after-pressing-enter-followed-by-backspace-in-contenteditable-div.html	OK	0/1	passes
-/editing/other/no-beforeinput-when-no-selection.html	TIMEOUT	0/5	passes
+/editing/other/no-beforeinput-when-no-selection.html	TIMEOUT	1/5	passes
+	PASS	Typing "a"
 /editing/other/non-html-document.html	OK	0/1	passes
 /editing/other/outdent-preserving-selection.tentative.html?styleWithCSS=false	OK	31/31
 /editing/other/outdent-preserving-selection.tentative.html?styleWithCSS=true	OK	31/31
@@ -1762,7 +1764,7 @@
 /editing/other/setting-value-of-textcontrol-immediately-after-hidden.html?editor=textarea&hide-target=parent	OK	1/7	passes
 	PASS	Wait for load event
 /editing/other/shadow_root_iteration_in_block_style.html	OK	0/1	passes
-/editing/other/trailing-linebreak-of-inline-editing-host.tentative.html?linebreak=br	OK	154/224
+/editing/other/trailing-linebreak-of-inline-editing-host.tentative.html?linebreak=br	OK	163/224
 	FAIL	"delete" should make a linebreak to preserve the empty line (<br><span contenteditable></span>)
 	FAIL	"delete" should make a linebreak to preserve the empty line (<br><span contenteditable></span><div>child block</div>)
 	FAIL	"delete" should make a linebreak to preserve the empty line (<div>child block</div><span contenteditable></span>)
@@ -1822,18 +1824,9 @@
 	FAIL	"paste", "<br>" should make the editing host has 2 lines (<span contenteditable></span><div>child block</div>)
 	FAIL	"paste", "<br>" should make the editing host has 2 lines (<span contenteditable></span>XYZ)
 	FAIL	"paste", "<br>" should make the editing host has 2 lines (XYZ<span contenteditable></span>)
-	FAIL	"paste", "<br>" should make the editing host has 2 lines (XYZ<span contenteditable></span><br>)
 	FAIL	"paste", "<br>" should make the editing host has 2 lines (XYZ<span contenteditable></span><div>child block</div>)
 	FAIL	"paste", "<br>" should make the editing host has 2 lines (XYZ<span contenteditable></span>XYZ)
-	FAIL	"paste", "abc" should work (<br><span contenteditable></span><div>child block</div>)
-	FAIL	"paste", "abc" should work (<div>child block</div><span contenteditable></span>)
-	FAIL	"paste", "abc" should work (<div>child block</div><span contenteditable></span><br>)
-	FAIL	"paste", "abc" should work (<div>child block</div><span contenteditable></span>XYZ)
-	FAIL	"paste", "abc" should work (XYZ<span contenteditable></span>)
-	FAIL	"paste", "abc" should work (XYZ<span contenteditable></span><br>)
-	FAIL	"paste", "abc" should work (XYZ<span contenteditable></span><div>child block</div>)
-	FAIL	"paste", "abc" should work (XYZ<span contenteditable></span>XYZ)
-/editing/other/trailing-linebreak-of-inline-editing-host.tentative.html?linebreak=linefeed	OK	141/224
+/editing/other/trailing-linebreak-of-inline-editing-host.tentative.html?linebreak=linefeed	OK	142/224
 	FAIL	"delete" should make a linebreak to preserve the empty line (<br><span contenteditable></span>)
 	FAIL	"delete" should make a linebreak to preserve the empty line (<br><span contenteditable></span><div>child block</div>)
 	FAIL	"delete" should make a linebreak to preserve the empty line (<div>child block</div><span contenteditable></span>)
@@ -1905,7 +1898,6 @@
 	FAIL	"paste", "<br>" should make the editing host has 2 lines (<br><span contenteditable></span><br>)
 	FAIL	"paste", "<br>" should make the editing host has 2 lines (<br><span contenteditable></span><div>child block</div>)
 	FAIL	"paste", "<br>" should make the editing host has 2 lines (<br><span contenteditable></span>XYZ)
-	FAIL	"paste", "<br>" should make the editing host has 2 lines (<div>child block</div><span contenteditable></span>)
 	FAIL	"paste", "<br>" should make the editing host has 2 lines (<div>child block</div><span contenteditable></span><br>)
 	FAIL	"paste", "<br>" should make the editing host has 2 lines (<div>child block</div><span contenteditable></span><div>child block</div>)
 	FAIL	"paste", "<br>" should make the editing host has 2 lines (<div>child block</div><span contenteditable></span>XYZ)
@@ -3669,7 +3661,7 @@
 	FAIL	[["stylewithcss","true"],["underline",""]] "abc<span style=\\"text-decoration:line-through overline underline\\">[def]</span>ghi" compare innerHTML
 	FAIL	[["stylewithcss","true"],["underline",""]] "abc<span style=\\"text-decoration:underline line-through blue dotted\\">[def]</span>ghi" compare innerHTML
 /editing/run/undo-redo-after-mutation.html	OK	0/7	passes
-/editing/run/undo-redo.html	TIMEOUT	1/18	passes
+/editing/run/undo-redo.html	OK	1/18	passes
 	PASS	Waiting for load...
 /editing/run/unlink.html	OK	387/395
 	FAIL	[["stylewithcss","false"],["unlink",""]] "[foo<a href=https://example.com class=bold>bar</a>baz]" compare innerHTML
@@ -3688,7 +3680,156 @@
 	PASS	document.execCommand("delete") when "<div><br></div><div>[]&nbsp;&nbsp;&nbsp;</div>"
 	PASS	document.execCommand("delete") when "<div><br><div>[]&nbsp;&nbsp;&nbsp;</div></div>"
 	PASS	document.execCommand("delete") when "<div><div>&nbsp;&nbsp;&nbsp;</div>{}<br></div>"
-/editing/whitespaces/chrome-compat/delete.tentative.html	OK	15/584	passes
+/editing/whitespaces/chrome-compat/delete.tentative.html	OK	189/584	passes
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;[]" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;[]b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; []&nbsp;" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; []&nbsp;b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp; &nbsp; &nbsp; &nbsp;&nbsp;[]" (length of whiteSpace sequence: 10)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp; &nbsp; &nbsp; &nbsp;[] &nbsp;" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp; &nbsp; &nbsp; &nbsp;[] &nbsp;b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp; &nbsp; &nbsp; &nbsp;[]&nbsp;" (length of whiteSpace sequence: 10)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp; &nbsp; &nbsp; []&nbsp; &nbsp;" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp; &nbsp; &nbsp; []&nbsp; &nbsp;b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp; &nbsp; &nbsp; []&nbsp;&nbsp;" (length of whiteSpace sequence: 10)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp; &nbsp; &nbsp;[] &nbsp; &nbsp;" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp; &nbsp; &nbsp;[] &nbsp; &nbsp;b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp; &nbsp; &nbsp;[] &nbsp;&nbsp;" (length of whiteSpace sequence: 10)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp; &nbsp; []&nbsp; &nbsp; &nbsp;" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp; &nbsp; []&nbsp; &nbsp; &nbsp;b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp; &nbsp; []&nbsp; &nbsp;&nbsp;" (length of whiteSpace sequence: 10)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp; &nbsp;[] &nbsp; &nbsp; &nbsp;" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp; &nbsp;[] &nbsp; &nbsp; &nbsp;b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp; &nbsp;[] &nbsp; &nbsp;&nbsp;" (length of whiteSpace sequence: 10)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp; &nbsp;[]" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp; &nbsp;[]b" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp; []&nbsp; &nbsp; &nbsp; &nbsp;" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp; []&nbsp; &nbsp; &nbsp; &nbsp;b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp; []&nbsp; &nbsp; &nbsp;&nbsp;" (length of whiteSpace sequence: 10)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp; []&nbsp;" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp; []&nbsp;b" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp;&nbsp;&nbsp;[]" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp;&nbsp;&nbsp;[]b" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp;&nbsp;[]" (length of whiteSpace sequence: 4)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp;&nbsp;[]&nbsp;" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp;&nbsp;[]&nbsp;b" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp;[] &nbsp; &nbsp; &nbsp; &nbsp;" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp;[] &nbsp; &nbsp; &nbsp; &nbsp;b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp;[] &nbsp; &nbsp; &nbsp;&nbsp;" (length of whiteSpace sequence: 10)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp;[] &nbsp;" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp;[] &nbsp;b" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp;[]" (length of whiteSpace sequence: 3)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp;[]&nbsp;" (length of whiteSpace sequence: 4)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp;[]&nbsp;&nbsp;" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp;[]&nbsp;&nbsp;b" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp; &nbsp;[]b" (length of whiteSpace sequence: 3)
+	PASS	execCommand("delete", false, ""): "&nbsp; []&nbsp; &nbsp; &nbsp; &nbsp; &nbsp;" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp; []&nbsp; &nbsp; &nbsp; &nbsp; &nbsp;b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp; []&nbsp; &nbsp; &nbsp; &nbsp;&nbsp;" (length of whiteSpace sequence: 10)
+	PASS	execCommand("delete", false, ""): "&nbsp; []&nbsp; &nbsp;" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp; []&nbsp; &nbsp;b" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp; []&nbsp;" (length of whiteSpace sequence: 3)
+	PASS	execCommand("delete", false, ""): "&nbsp; []&nbsp;&nbsp;" (length of whiteSpace sequence: 4)
+	PASS	execCommand("delete", false, ""): "&nbsp; []&nbsp;&nbsp;&nbsp;" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp; []&nbsp;&nbsp;&nbsp;b" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp; []&nbsp;b" (length of whiteSpace sequence: 3)
+	PASS	execCommand("delete", false, ""): "&nbsp; []b" (length of whiteSpace sequence: 2)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; []b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp; &nbsp; &nbsp;&nbsp;[]" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp; &nbsp; &nbsp;[] b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp; &nbsp; &nbsp;[]" (length of whiteSpace sequence: 10)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp; &nbsp; &nbsp;[]&nbsp;" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp; &nbsp; []&nbsp; b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp; &nbsp; []&nbsp;" (length of whiteSpace sequence: 10)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp; &nbsp; []&nbsp;&nbsp;" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp; &nbsp;[] &nbsp; b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp; &nbsp;[] &nbsp;" (length of whiteSpace sequence: 10)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp; &nbsp;[] &nbsp;&nbsp;" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp; []&nbsp; &nbsp; b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp; []&nbsp; &nbsp;" (length of whiteSpace sequence: 10)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp; []&nbsp; &nbsp;&nbsp;" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp;[] &nbsp; &nbsp; b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp;[] &nbsp; &nbsp;" (length of whiteSpace sequence: 10)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp;[] &nbsp; &nbsp;&nbsp;" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp; []&nbsp; &nbsp; &nbsp; b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp; []&nbsp; &nbsp; &nbsp;" (length of whiteSpace sequence: 10)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp; []&nbsp; &nbsp; &nbsp;&nbsp;" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp;&nbsp;[]" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp;&nbsp;[]b" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp;[] &nbsp; &nbsp; &nbsp; b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp;[] &nbsp; &nbsp; &nbsp;" (length of whiteSpace sequence: 10)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp;[] &nbsp; &nbsp; &nbsp;&nbsp;" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp;[]" (length of whiteSpace sequence: 4)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp;[]&nbsp;" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; &nbsp;[]&nbsp;b" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; []&nbsp; &nbsp; &nbsp; &nbsp; b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; []&nbsp; &nbsp; &nbsp; &nbsp;" (length of whiteSpace sequence: 10)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; []&nbsp; &nbsp; &nbsp; &nbsp;&nbsp;" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; []&nbsp;" (length of whiteSpace sequence: 4)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; []&nbsp;&nbsp;" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; []&nbsp;&nbsp;b" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp; []b" (length of whiteSpace sequence: 3)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp; &nbsp;[]" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp; &nbsp;[]b" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp; []&nbsp;" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp; []&nbsp;b" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]" (length of whiteSpace sequence: 10)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;" (length of whiteSpace sequence: 10)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;" (length of whiteSpace sequence: 10)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;" (length of whiteSpace sequence: 10)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;" (length of whiteSpace sequence: 10)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;" (length of whiteSpace sequence: 10)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]b" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;[]" (length of whiteSpace sequence: 4)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;" (length of whiteSpace sequence: 10)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;b" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;[] &nbsp;" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;[] &nbsp;b" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;[]" (length of whiteSpace sequence: 3)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;[]&nbsp;" (length of whiteSpace sequence: 4)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;" (length of whiteSpace sequence: 10)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;b" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;&nbsp;[]b" (length of whiteSpace sequence: 3)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;[] &nbsp; &nbsp; &nbsp; &nbsp; b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;[] &nbsp; &nbsp; &nbsp; &nbsp;" (length of whiteSpace sequence: 10)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;[] &nbsp; &nbsp; &nbsp; &nbsp;&nbsp;" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;[] &nbsp;" (length of whiteSpace sequence: 4)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;[] &nbsp;&nbsp;" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;[] &nbsp;&nbsp;b" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;[] b" (length of whiteSpace sequence: 3)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;[]" (length of whiteSpace sequence: 2)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;[]&nbsp; &nbsp;" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;[]&nbsp; &nbsp;b" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;[]&nbsp;" (length of whiteSpace sequence: 3)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;[]&nbsp;&nbsp;" (length of whiteSpace sequence: 4)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;" (length of whiteSpace sequence: 10)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;b" (length of whiteSpace sequence: 11)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;b" (length of whiteSpace sequence: 5)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;[]&nbsp;b" (length of whiteSpace sequence: 3)
+	PASS	execCommand("delete", false, ""): "&nbsp;&nbsp;[]b" (length of whiteSpace sequence: 2)
 	PASS	execCommand("delete", false, ""): "&nbsp;[]" (length of whiteSpace sequence: 1)
 	PASS	execCommand("delete", false, ""): "<span style=white-space:pre;>  [] </span>&nbsp;&nbsp;&nbsp;a"
 	PASS	execCommand("delete", false, ""): "<span><span>abc </span>&nbsp;[]def</span>"
@@ -3697,7 +3838,32 @@
 	PASS	execCommand("delete", false, ""): "<span>abc <span>&nbsp;[]def</span></span>"
 	PASS	execCommand("delete", false, ""): "<span>abc&nbsp; </span><span>&nbsp;[]def</span>"
 	PASS	execCommand("delete", false, ""): "<span>abc&nbsp; <span>&nbsp;[]def</span></span>"
+	PASS	execCommand("delete", false, ""): "a &nbsp; []b" (length of whiteSpace sequence: 3)
 	PASS	execCommand("delete", false, ""): "a &nbsp; | []&nbsp; b"
+	PASS	execCommand("delete", false, ""): "a &nbsp;&nbsp;[]b" (length of whiteSpace sequence: 3)
+	PASS	execCommand("delete", false, ""): "a &nbsp;[] b" (length of whiteSpace sequence: 3)
+	PASS	execCommand("delete", false, ""): "a &nbsp;[]" (length of whiteSpace sequence: 2)
+	PASS	execCommand("delete", false, ""): "a &nbsp;[]&nbsp;b" (length of whiteSpace sequence: 3)
+	PASS	execCommand("delete", false, ""): "a &nbsp;[]b" (length of whiteSpace sequence: 2)
+	PASS	execCommand("delete", false, ""): "a []&nbsp; b" (length of whiteSpace sequence: 3)
+	PASS	execCommand("delete", false, ""): "a []&nbsp;" (length of whiteSpace sequence: 2)
+	PASS	execCommand("delete", false, ""): "a []&nbsp;&nbsp;b" (length of whiteSpace sequence: 3)
+	PASS	execCommand("delete", false, ""): "a []&nbsp;b" (length of whiteSpace sequence: 2)
+	PASS	execCommand("delete", false, ""): "a []b" (length of whiteSpace sequence: 1)
+	PASS	execCommand("delete", false, ""): "a&nbsp; &nbsp;[]b" (length of whiteSpace sequence: 3)
+	PASS	execCommand("delete", false, ""): "a&nbsp; []&nbsp;b" (length of whiteSpace sequence: 3)
+	PASS	execCommand("delete", false, ""): "a&nbsp; []b" (length of whiteSpace sequence: 2)
+	PASS	execCommand("delete", false, ""): "a&nbsp;&nbsp;&nbsp;[]b" (length of whiteSpace sequence: 3)
+	PASS	execCommand("delete", false, ""): "a&nbsp;&nbsp;[]" (length of whiteSpace sequence: 2)
+	PASS	execCommand("delete", false, ""): "a&nbsp;&nbsp;[]&nbsp;b" (length of whiteSpace sequence: 3)
+	PASS	execCommand("delete", false, ""): "a&nbsp;&nbsp;[]b" (length of whiteSpace sequence: 2)
+	PASS	execCommand("delete", false, ""): "a&nbsp;[] &nbsp;b" (length of whiteSpace sequence: 3)
+	PASS	execCommand("delete", false, ""): "a&nbsp;[] b" (length of whiteSpace sequence: 2)
+	PASS	execCommand("delete", false, ""): "a&nbsp;[]" (length of whiteSpace sequence: 1)
+	PASS	execCommand("delete", false, ""): "a&nbsp;[]&nbsp;" (length of whiteSpace sequence: 2)
+	PASS	execCommand("delete", false, ""): "a&nbsp;[]&nbsp;&nbsp;b" (length of whiteSpace sequence: 3)
+	PASS	execCommand("delete", false, ""): "a&nbsp;[]&nbsp;b" (length of whiteSpace sequence: 2)
+	PASS	execCommand("delete", false, ""): "a&nbsp;[]b" (length of whiteSpace sequence: 1)
 	PASS	execCommand("delete", false, ""): "a<span style=white-space:pre;> </span>[]b"
 	PASS	execCommand("delete", false, ""): "a<span style=white-space:pre;>b   []</span>c"
 	PASS	execCommand("delete", false, ""): "a<span style=white-space:pre;>b  [] </span>"
@@ -3711,7 +3877,156 @@
 	PASS	document.execCommand("forwarddelete") when "<div>&nbsp;&nbsp;&nbsp;[]<div><br></div></div>"
 	PASS	document.execCommand("forwarddelete") when "<div><div>&nbsp;&nbsp;&nbsp;[]</div><br></div>"
 	PASS	document.execCommand("forwarddelete") when "<div>{}<br></div><div>&nbsp;&nbsp;&nbsp;</div>"
-/editing/whitespaces/chrome-compat/forwarddelete.tentative.html	OK	18/602	passes
+/editing/whitespaces/chrome-compat/forwarddelete.tentative.html	OK	192/602	passes
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; []&nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; []&nbsp;b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp; &nbsp; &nbsp; &nbsp;[] &nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp; &nbsp; &nbsp; &nbsp;[] &nbsp;b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp; &nbsp; &nbsp; &nbsp;[]&nbsp;" (length of whitespace sequence: 10)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp; &nbsp; &nbsp; []&nbsp; &nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp; &nbsp; &nbsp; []&nbsp; &nbsp;b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp; &nbsp; &nbsp; []&nbsp;&nbsp;" (length of whitespace sequence: 10)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp; &nbsp; &nbsp;[] &nbsp; &nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp; &nbsp; &nbsp;[] &nbsp; &nbsp;b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp; &nbsp; &nbsp;[] &nbsp;&nbsp;" (length of whitespace sequence: 10)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp; &nbsp; []&nbsp; &nbsp; &nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp; &nbsp; []&nbsp; &nbsp; &nbsp;b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp; &nbsp; []&nbsp; &nbsp;&nbsp;" (length of whitespace sequence: 10)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp; &nbsp;[] &nbsp; &nbsp; &nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp; &nbsp;[] &nbsp; &nbsp; &nbsp;b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp; &nbsp;[] &nbsp; &nbsp;&nbsp;" (length of whitespace sequence: 10)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp; []&nbsp; &nbsp; &nbsp; &nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp; []&nbsp; &nbsp; &nbsp; &nbsp;b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp; []&nbsp; &nbsp; &nbsp;&nbsp;" (length of whitespace sequence: 10)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp; []&nbsp;" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp; []&nbsp;b" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp;&nbsp;[]&nbsp;" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp;&nbsp;[]&nbsp;b" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp;[] &nbsp; &nbsp; &nbsp; &nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp;[] &nbsp; &nbsp; &nbsp; &nbsp;b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp;[] &nbsp; &nbsp; &nbsp;&nbsp;" (length of whitespace sequence: 10)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp;[] &nbsp;" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp;[] &nbsp;b" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp;[]&nbsp;" (length of whitespace sequence: 4)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp;[]&nbsp;&nbsp;" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; &nbsp;[]&nbsp;&nbsp;b" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; []&nbsp; &nbsp; &nbsp; &nbsp; &nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; []&nbsp; &nbsp; &nbsp; &nbsp; &nbsp;b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; []&nbsp; &nbsp; &nbsp; &nbsp;&nbsp;" (length of whitespace sequence: 10)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; []&nbsp; &nbsp;" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; []&nbsp; &nbsp;b" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; []&nbsp;" (length of whitespace sequence: 3)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; []&nbsp;&nbsp;" (length of whitespace sequence: 4)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; []&nbsp;&nbsp;&nbsp;" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; []&nbsp;&nbsp;&nbsp;b" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp; []&nbsp;b" (length of whitespace sequence: 3)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp; &nbsp; &nbsp;[] b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp; &nbsp; &nbsp;[]&nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp; &nbsp; []&nbsp; b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp; &nbsp; []&nbsp;" (length of whitespace sequence: 10)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp; &nbsp; []&nbsp;&nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp; &nbsp;[] &nbsp; b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp; &nbsp;[] &nbsp;" (length of whitespace sequence: 10)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp; &nbsp;[] &nbsp;&nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp; []&nbsp; &nbsp; b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp; []&nbsp; &nbsp;" (length of whitespace sequence: 10)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp; []&nbsp; &nbsp;&nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp;[] &nbsp; &nbsp; b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp;[] &nbsp; &nbsp;" (length of whitespace sequence: 10)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; &nbsp; &nbsp;[] &nbsp; &nbsp;&nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; &nbsp; []&nbsp; &nbsp; &nbsp; b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; &nbsp; []&nbsp; &nbsp; &nbsp;" (length of whitespace sequence: 10)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; &nbsp; []&nbsp; &nbsp; &nbsp;&nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; &nbsp;[] &nbsp; &nbsp; &nbsp; b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; &nbsp;[] &nbsp; &nbsp; &nbsp;" (length of whitespace sequence: 10)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; &nbsp;[] &nbsp; &nbsp; &nbsp;&nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; &nbsp;[]&nbsp;" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; &nbsp;[]&nbsp;b" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; []&nbsp; &nbsp; &nbsp; &nbsp; b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; []&nbsp; &nbsp; &nbsp; &nbsp;" (length of whitespace sequence: 10)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; []&nbsp; &nbsp; &nbsp; &nbsp;&nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; []&nbsp;" (length of whitespace sequence: 4)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; []&nbsp;&nbsp;" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp; []&nbsp;&nbsp;b" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp; []&nbsp;" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp; []&nbsp;b" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;" (length of whitespace sequence: 10)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;" (length of whitespace sequence: 10)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;" (length of whitespace sequence: 10)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;" (length of whitespace sequence: 10)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;" (length of whitespace sequence: 10)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;" (length of whitespace sequence: 10)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;&nbsp;[]&nbsp;b" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;[] &nbsp;" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;[] &nbsp;b" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;[]&nbsp;" (length of whitespace sequence: 4)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;" (length of whitespace sequence: 10)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;&nbsp;[]&nbsp;&nbsp;b" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;[] &nbsp; &nbsp; &nbsp; &nbsp; b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;[] &nbsp; &nbsp; &nbsp; &nbsp;" (length of whitespace sequence: 10)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;[] &nbsp; &nbsp; &nbsp; &nbsp;&nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;[] &nbsp;" (length of whitespace sequence: 4)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;[] &nbsp;&nbsp;" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;[] &nbsp;&nbsp;b" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;[] b" (length of whitespace sequence: 3)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;[]&nbsp; &nbsp;" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;[]&nbsp; &nbsp;b" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;[]&nbsp;" (length of whitespace sequence: 3)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;[]&nbsp;&nbsp;" (length of whitespace sequence: 4)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;" (length of whitespace sequence: 10)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;[]&nbsp;&nbsp;&nbsp;b" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;&nbsp;[]&nbsp;b" (length of whitespace sequence: 3)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[] &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[] &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[] &nbsp; &nbsp; &nbsp; &nbsp;&nbsp;" (length of whitespace sequence: 10)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[] &nbsp; &nbsp;" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[] &nbsp; &nbsp;b" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[] &nbsp;" (length of whitespace sequence: 3)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[] &nbsp;&nbsp;" (length of whitespace sequence: 4)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[] &nbsp;&nbsp;&nbsp;" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[] &nbsp;&nbsp;&nbsp;b" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[] &nbsp;b" (length of whitespace sequence: 3)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[] b" (length of whitespace sequence: 2)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[]&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[]&nbsp; &nbsp; &nbsp; &nbsp; &nbsp;" (length of whitespace sequence: 10)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[]&nbsp; &nbsp; &nbsp; &nbsp; &nbsp;&nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[]&nbsp; &nbsp;" (length of whitespace sequence: 4)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[]&nbsp; &nbsp;&nbsp;" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[]&nbsp; &nbsp;&nbsp;b" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[]&nbsp; b" (length of whitespace sequence: 3)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[]&nbsp;" (length of whitespace sequence: 2)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[]&nbsp;&nbsp; &nbsp;" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[]&nbsp;&nbsp; &nbsp;b" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[]&nbsp;&nbsp;" (length of whitespace sequence: 3)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[]&nbsp;&nbsp;&nbsp;" (length of whitespace sequence: 4)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;" (length of whitespace sequence: 10)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;b" (length of whitespace sequence: 11)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[]&nbsp;&nbsp;&nbsp;&nbsp;b" (length of whitespace sequence: 5)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[]&nbsp;&nbsp;b" (length of whitespace sequence: 3)
+	PASS	execCommand("forwarddelete", false, ""): "&nbsp;[]&nbsp;b" (length of whitespace sequence: 2)
 	PASS	execCommand("forwarddelete", false, ""): "<span style=white-space:pre;> []  </span>&nbsp;&nbsp;&nbsp;a"
 	PASS	execCommand("forwarddelete", false, ""): "<span><span>abc []</span>&nbsp;def</span>"
 	PASS	execCommand("forwarddelete", false, ""): "<span><span>abc[]&nbsp;</span> &nbsp;def</span>"
@@ -3723,11 +4038,36 @@
 	PASS	execCommand("forwarddelete", false, ""): "<span>abc[]&nbsp;<span> &nbsp;def</span></span>"
 	PASS	execCommand("forwarddelete", false, ""): "<span>abc[]&nbsp;<span>&nbsp; def</span></span>"
 	PASS	execCommand("forwarddelete", false, ""): "[]&nbsp;" (length of whitespace sequence: 1)
+	PASS	execCommand("forwarddelete", false, ""): "a &nbsp;[] b" (length of whitespace sequence: 3)
+	PASS	execCommand("forwarddelete", false, ""): "a &nbsp;[]&nbsp;b" (length of whitespace sequence: 3)
+	PASS	execCommand("forwarddelete", false, ""): "a []&nbsp; b" (length of whitespace sequence: 3)
+	PASS	execCommand("forwarddelete", false, ""): "a []&nbsp;" (length of whitespace sequence: 2)
+	PASS	execCommand("forwarddelete", false, ""): "a []&nbsp;&nbsp;b" (length of whitespace sequence: 3)
+	PASS	execCommand("forwarddelete", false, ""): "a []&nbsp;b" (length of whitespace sequence: 2)
+	PASS	execCommand("forwarddelete", false, ""): "a&nbsp; []&nbsp;b" (length of whitespace sequence: 3)
+	PASS	execCommand("forwarddelete", false, ""): "a&nbsp;&nbsp;[]&nbsp;b" (length of whitespace sequence: 3)
+	PASS	execCommand("forwarddelete", false, ""): "a&nbsp;[] &nbsp;b" (length of whitespace sequence: 3)
+	PASS	execCommand("forwarddelete", false, ""): "a&nbsp;[] b" (length of whitespace sequence: 2)
+	PASS	execCommand("forwarddelete", false, ""): "a&nbsp;[]&nbsp;" (length of whitespace sequence: 2)
+	PASS	execCommand("forwarddelete", false, ""): "a&nbsp;[]&nbsp;&nbsp;b" (length of whitespace sequence: 3)
+	PASS	execCommand("forwarddelete", false, ""): "a&nbsp;[]&nbsp;b" (length of whitespace sequence: 2)
 	PASS	execCommand("forwarddelete", false, ""): "a<span style=white-space:pre;>b   []</span>c"
 	PASS	execCommand("forwarddelete", false, ""): "a<span style=white-space:pre;>b  [] </span>"
 	PASS	execCommand("forwarddelete", false, ""): "a<span style=white-space:pre;>b  [] </span>c"
 	PASS	execCommand("forwarddelete", false, ""): "a<span style=white-space:pre;>b []  </span>c"
 	PASS	execCommand("forwarddelete", false, ""): "a<span style=white-space:pre;>b[]   </span>c"
+	PASS	execCommand("forwarddelete", false, ""): "a[] &nbsp; b" (length of whitespace sequence: 3)
+	PASS	execCommand("forwarddelete", false, ""): "a[] &nbsp;" (length of whitespace sequence: 2)
+	PASS	execCommand("forwarddelete", false, ""): "a[] &nbsp;&nbsp;b" (length of whitespace sequence: 3)
+	PASS	execCommand("forwarddelete", false, ""): "a[] &nbsp;b" (length of whitespace sequence: 2)
+	PASS	execCommand("forwarddelete", false, ""): "a[] b" (length of whitespace sequence: 1)
+	PASS	execCommand("forwarddelete", false, ""): "a[]&nbsp; &nbsp;b" (length of whitespace sequence: 3)
+	PASS	execCommand("forwarddelete", false, ""): "a[]&nbsp; b" (length of whitespace sequence: 2)
+	PASS	execCommand("forwarddelete", false, ""): "a[]&nbsp;" (length of whitespace sequence: 1)
+	PASS	execCommand("forwarddelete", false, ""): "a[]&nbsp;&nbsp;" (length of whitespace sequence: 2)
+	PASS	execCommand("forwarddelete", false, ""): "a[]&nbsp;&nbsp;&nbsp;b" (length of whitespace sequence: 3)
+	PASS	execCommand("forwarddelete", false, ""): "a[]&nbsp;&nbsp;b" (length of whitespace sequence: 2)
+	PASS	execCommand("forwarddelete", false, ""): "a[]&nbsp;b" (length of whitespace sequence: 1)
 	PASS	execCommand("forwarddelete", false, ""): "a[]<span style=white-space:pre;> </span>b"
 	PASS	execCommand("forwarddelete", false, ""): "a[]<span style=white-space:pre;>b   </span>c"
 /editing/whitespaces/chrome-compat/insert-or-paste-image.tentative.html?execCommand-insertHTML	OK	2/12	passes
@@ -3792,7 +4132,8 @@
 	FAIL	Ctrl+Backspace when "<p>abc</p><b> def[]</b>"
 	FAIL	Ctrl+Backspace when "<p>abc</p><b> def[]</b><p>ghi</p>"
 /editing/whitespaces/delete-last-word-in-inline-block-editing-host.html	OK	0/1	passes
-/editing/whitespaces/delete-word-around-span.html?white-space=normal	OK	6/6
+/editing/whitespaces/delete-word-around-span.html?white-space=normal	OK	5/6
+	FAIL	Ctrl/Cmd - Backspace when "abc <span>def</span> ghi[]" should get same innerText as when "abc def ghi[]"
 /editing/whitespaces/delete-word-around-span.html?white-space=pre	OK	5/6
 	FAIL	Ctrl/Cmd - Backspace when "abc <span>def</span> ghi[]" should get same innerText as when "abc def ghi[]"
 /editing/whitespaces/delete-word-around-span.html?white-space=pre-line	OK	5/6
@@ -3819,8 +4160,10 @@
 	PASS	Delete when <p>abc</p>def []g after extending selection forward
 	PASS	Delete when <p>abc</p>def []g<p>hij</p> after extending selection forward
 	PASS	Delete when abc []d<p>ef</p> after extending selection forward
-/editing/whitespaces/forwarddelete-word-around-span.html?white-space=normal	OK	6/6
-/editing/whitespaces/forwarddelete-word-around-span.html?white-space=pre	OK	6/6
+/editing/whitespaces/forwarddelete-word-around-span.html?white-space=normal	OK	5/6
+	FAIL	Ctrl/Cmd - Delete when "[]abc <span>def</span> ghi" should get same innerText as when "[]abc def ghi"
+/editing/whitespaces/forwarddelete-word-around-span.html?white-space=pre	OK	5/6
+	FAIL	Ctrl/Cmd - Delete when "[]abc <span>def</span> ghi" should get same innerText as when "[]abc def ghi"
 /editing/whitespaces/forwarddelete-word-around-span.html?white-space=pre-line	OK	5/6
 	FAIL	Ctrl/Cmd - Delete when "[]abc <span>def</span> ghi" should get same innerText as when "[]abc def ghi"
 /editing/whitespaces/forwarddelete-word-around-span.html?white-space=pre-wrap	OK	5/6

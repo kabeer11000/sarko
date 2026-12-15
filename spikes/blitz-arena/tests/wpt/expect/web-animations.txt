@@ -1,11 +1,5 @@
 # WPT baseline for web-animations/ (scripts/wpt/report.py update; format in its docstring).
-/web-animations/animation-model/animation-types/accumulation-per-property-001.html	OK	233/410
-	FAIL	align-content: "flex-end" onto "flex-start"
-	FAIL	align-content: "flex-start" onto "flex-end"
-	FAIL	align-items: "flex-end" onto "flex-start"
-	FAIL	align-items: "flex-start" onto "flex-end"
-	FAIL	align-self: "flex-end" onto "flex-start"
-	FAIL	align-self: "flex-start" onto "flex-end"
+/web-animations/animation-model/animation-types/accumulation-per-property-001.html	OK	247/410
 	FAIL	anchor-name: "--anchor" onto "none"
 	FAIL	anchor-name: "none" onto "--anchor"
 	FAIL	anchor-scope: "all" onto "none"
@@ -139,7 +133,6 @@
 	FAIL	flex-basis: units "px" onto "%"
 	FAIL	flex-basis: units "rem" onto "%"
 	FAIL	flex-basis: units "rem" onto "em"
-	FAIL	flex-flow: "row" onto "row-reverse wrap"
 	FAIL	flex-grow: positive number
 	FAIL	flex-shrink: positive number
 	FAIL	flood-color supports animating as color of #RGB
@@ -160,13 +153,6 @@
 	FAIL	font-width: percentage
 	FAIL	gap: length
 	FAIL	gap: length of rem
-	FAIL	grid-area: "1" onto "5"
-	FAIL	grid-area: "5" onto "1"
-	FAIL	grid-column: "1" onto "5"
-	FAIL	grid-column: "5" onto "1"
-	FAIL	grid-row: "1" onto "5"
-	FAIL	grid-row: "5" onto "1"
-	FAIL	grid-template: "". . a b" ". . a b"" onto "none"
 	FAIL	hanging-punctuation: "first last" onto "none"
 	FAIL	hanging-punctuation: "none" onto "first last"
 	FAIL	hyphens: "manual" onto "none"
@@ -177,7 +163,7 @@
 	FAIL	ime-mode: "disabled" onto "auto"
 	FAIL	initial-letter: "1 2" onto "3 4"
 	FAIL	initial-letter: "3 4" onto "1 2"
-/web-animations/animation-model/animation-types/accumulation-per-property-002.html	OK	221/419
+/web-animations/animation-model/animation-types/accumulation-per-property-002.html	OK	230/419
 	FAIL	letter-spacing: calc
 	FAIL	letter-spacing: length
 	FAIL	letter-spacing: length of rem
@@ -195,14 +181,13 @@
 	FAIL	lighting-color supports animating as color of hsla()
 	FAIL	lighting-color supports animating as color of rgb() with overflowed  from and to values
 	FAIL	lighting-color supports animating as color of rgba()
+	FAIL	list-style: "outside url("http://localhost/test-2") square" onto "inside url("http://localhost/test-1") circle"
 	FAIL	marker-end: "url("http://localhost/test-1")" onto "url("http://localhost/test-2")"
 	FAIL	marker-end: "url("http://localhost/test-2")" onto "url("http://localhost/test-1")"
 	FAIL	marker-mid: "url("http://localhost/test-1")" onto "url("http://localhost/test-2")"
 	FAIL	marker-mid: "url("http://localhost/test-2")" onto "url("http://localhost/test-1")"
 	FAIL	marker-start: "url("http://localhost/test-1")" onto "url("http://localhost/test-2")"
 	FAIL	marker-start: "url("http://localhost/test-2")" onto "url("http://localhost/test-1")"
-	FAIL	mask: "url("http://localhost/test-1")" onto "url("http://localhost/test-2")"
-	FAIL	mask: "url("http://localhost/test-2")" onto "url("http://localhost/test-1")"
 	FAIL	math-depth: integer
 	FAIL	math-shift: "compact" onto "normal"
 	FAIL	math-shift: "normal" onto "compact"
@@ -339,16 +324,10 @@
 	FAIL	text-shadow: shadow
 	FAIL	text-spacing-trim: "normal" onto "space-all"
 	FAIL	text-spacing-trim: "space-all" onto "normal"
-	FAIL	text-wrap: "nowrap" onto "wrap"
-	FAIL	text-wrap: "wrap" onto "nowrap"
 	FAIL	transform-box: "border-box" onto "fill-box"
 	FAIL	transform-box: "fill-box" onto "border-box"
 	FAIL	transform: matrix
 	FAIL	transform: matrix3d
-	FAIL	transform: non-invertible matrices in matched transform lists (invertible onto non-invertible)
-	FAIL	transform: non-invertible matrices in matched transform lists (non-invertible onto invertible)
-	FAIL	transform: non-invertible matrices in mismatched transform lists (invertible onto non-invertible)
-	FAIL	transform: non-invertible matrices in mismatched transform lists (non-invertible onto invertible)
 	FAIL	transform: none
 	FAIL	transform: rotate
 	FAIL	transform: rotate and translate on rotate
@@ -363,8 +342,6 @@
 	FAIL	translate with transform
 	FAIL	vector-effect: "non-scaling-stroke" onto "none"
 	FAIL	vector-effect: "none" onto "non-scaling-stroke"
-	FAIL	white-space: "nowrap" onto "pre"
-	FAIL	white-space: "pre" onto "nowrap"
 	FAIL	word-spacing: calc
 	FAIL	word-spacing: length
 	FAIL	word-spacing: length of rem
@@ -376,13 +353,7 @@
 	FAIL	word-spacing: units "px" onto "%"
 	FAIL	word-spacing: units "rem" onto "%"
 	FAIL	word-spacing: units "rem" onto "em"
-/web-animations/animation-model/animation-types/addition-per-property-001.html	OK	232/410
-	FAIL	align-content: "flex-end" onto "flex-start"
-	FAIL	align-content: "flex-start" onto "flex-end"
-	FAIL	align-items: "flex-end" onto "flex-start"
-	FAIL	align-items: "flex-start" onto "flex-end"
-	FAIL	align-self: "flex-end" onto "flex-start"
-	FAIL	align-self: "flex-start" onto "flex-end"
+/web-animations/animation-model/animation-types/addition-per-property-001.html	OK	246/410
 	FAIL	anchor-name: "--anchor" onto "none"
 	FAIL	anchor-name: "none" onto "--anchor"
 	FAIL	anchor-scope: "all" onto "none"
@@ -517,7 +488,6 @@
 	FAIL	flex-basis: units "px" onto "%"
 	FAIL	flex-basis: units "rem" onto "%"
 	FAIL	flex-basis: units "rem" onto "em"
-	FAIL	flex-flow: "row" onto "row-reverse wrap"
 	FAIL	flex-grow: positive number
 	FAIL	flex-shrink: positive number
 	FAIL	flood-color supports animating as color of #RGB
@@ -538,13 +508,6 @@
 	FAIL	font-width: percentage
 	FAIL	gap: length
 	FAIL	gap: length of rem
-	FAIL	grid-area: "1" onto "5"
-	FAIL	grid-area: "5" onto "1"
-	FAIL	grid-column: "1" onto "5"
-	FAIL	grid-column: "5" onto "1"
-	FAIL	grid-row: "1" onto "5"
-	FAIL	grid-row: "5" onto "1"
-	FAIL	grid-template: "". . a b" ". . a b"" onto "none"
 	FAIL	hanging-punctuation: "first last" onto "none"
 	FAIL	hanging-punctuation: "none" onto "first last"
 	FAIL	hyphens: "manual" onto "none"
@@ -555,7 +518,7 @@
 	FAIL	ime-mode: "disabled" onto "auto"
 	FAIL	initial-letter: "1 2" onto "3 4"
 	FAIL	initial-letter: "3 4" onto "1 2"
-/web-animations/animation-model/animation-types/addition-per-property-002.html	OK	219/415
+/web-animations/animation-model/animation-types/addition-per-property-002.html	OK	224/415
 	FAIL	letter-spacing: calc
 	FAIL	letter-spacing: length
 	FAIL	letter-spacing: length of rem
@@ -573,14 +536,13 @@
 	FAIL	lighting-color supports animating as color of hsla()
 	FAIL	lighting-color supports animating as color of rgb() with overflowed  from and to values
 	FAIL	lighting-color supports animating as color of rgba()
+	FAIL	list-style: "outside url("http://localhost/test-2") square" onto "inside url("http://localhost/test-1") circle"
 	FAIL	marker-end: "url("http://localhost/test-1")" onto "url("http://localhost/test-2")"
 	FAIL	marker-end: "url("http://localhost/test-2")" onto "url("http://localhost/test-1")"
 	FAIL	marker-mid: "url("http://localhost/test-1")" onto "url("http://localhost/test-2")"
 	FAIL	marker-mid: "url("http://localhost/test-2")" onto "url("http://localhost/test-1")"
 	FAIL	marker-start: "url("http://localhost/test-1")" onto "url("http://localhost/test-2")"
 	FAIL	marker-start: "url("http://localhost/test-2")" onto "url("http://localhost/test-1")"
-	FAIL	mask: "url("http://localhost/test-1")" onto "url("http://localhost/test-2")"
-	FAIL	mask: "url("http://localhost/test-2")" onto "url("http://localhost/test-1")"
 	FAIL	math-depth: integer
 	FAIL	math-shift: "compact" onto "normal"
 	FAIL	math-shift: "normal" onto "compact"
@@ -717,8 +679,6 @@
 	FAIL	text-shadow: shadow
 	FAIL	text-spacing-trim: "normal" onto "space-all"
 	FAIL	text-spacing-trim: "space-all" onto "normal"
-	FAIL	text-wrap: "nowrap" onto "wrap"
-	FAIL	text-wrap: "wrap" onto "nowrap"
 	FAIL	transform-box: "border-box" onto "fill-box"
 	FAIL	transform-box: "fill-box" onto "border-box"
 	FAIL	transform: matrix
@@ -739,8 +699,6 @@
 	FAIL	translate with underlying transform
 	FAIL	vector-effect: "non-scaling-stroke" onto "none"
 	FAIL	vector-effect: "none" onto "non-scaling-stroke"
-	FAIL	white-space: "nowrap" onto "pre"
-	FAIL	white-space: "pre" onto "nowrap"
 	FAIL	word-spacing: calc
 	FAIL	word-spacing: length
 	FAIL	word-spacing: length of rem
@@ -755,16 +713,7 @@
 /web-animations/animation-model/animation-types/clamping-001.tentative.html	OK	0/2	passes
 /web-animations/animation-model/animation-types/discrete.html	OK	5/5
 /web-animations/animation-model/animation-types/display.tentative.html	OK	0/1	passes
-/web-animations/animation-model/animation-types/interpolation-per-property-001.html	OK	375/515
-	FAIL	align-content uses discrete animation when animating between "flex-start" and "flex-end" with effect easing
-	FAIL	align-content uses discrete animation when animating between "flex-start" and "flex-end" with keyframe easing
-	FAIL	align-content uses discrete animation when animating between "flex-start" and "flex-end" with linear easing
-	FAIL	align-items uses discrete animation when animating between "flex-start" and "flex-end" with effect easing
-	FAIL	align-items uses discrete animation when animating between "flex-start" and "flex-end" with keyframe easing
-	FAIL	align-items uses discrete animation when animating between "flex-start" and "flex-end" with linear easing
-	FAIL	align-self uses discrete animation when animating between "flex-start" and "flex-end" with effect easing
-	FAIL	align-self uses discrete animation when animating between "flex-start" and "flex-end" with keyframe easing
-	FAIL	align-self uses discrete animation when animating between "flex-start" and "flex-end" with linear easing
+/web-animations/animation-model/animation-types/interpolation-per-property-001.html	OK	402/515
 	FAIL	anchor-name uses discrete animation when animating between "none" and "--anchor" with effect easing
 	FAIL	anchor-name uses discrete animation when animating between "none" and "--anchor" with keyframe easing
 	FAIL	anchor-name uses discrete animation when animating between "none" and "--anchor" with linear easing
@@ -840,9 +789,6 @@
 	FAIL	column-wrap uses discrete animation when animating between "nowrap" and "wrap" with effect easing
 	FAIL	column-wrap uses discrete animation when animating between "nowrap" and "wrap" with keyframe easing
 	FAIL	column-wrap uses discrete animation when animating between "nowrap" and "wrap" with linear easing
-	FAIL	columns supports animating as a length
-	FAIL	columns supports animating as a length of rem
-	FAIL	columns supports animating as a positive integer
 	FAIL	dominant-baseline uses discrete animation when animating between "ideographic" and "alphabetic" with effect easing
 	FAIL	dominant-baseline uses discrete animation when animating between "ideographic" and "alphabetic" with keyframe easing
 	FAIL	dominant-baseline uses discrete animation when animating between "ideographic" and "alphabetic" with linear easing
@@ -850,9 +796,6 @@
 	FAIL	field-sizing uses discrete animation when animating between "fixed" and "content" with keyframe easing
 	FAIL	field-sizing uses discrete animation when animating between "fixed" and "content" with linear easing
 	FAIL	filter: url function (interpoalte as discrete)
-	FAIL	flex-flow uses discrete animation when animating between "row" and "row-reverse wrap" with effect easing
-	FAIL	flex-flow uses discrete animation when animating between "row" and "row-reverse wrap" with keyframe easing
-	FAIL	flex-flow uses discrete animation when animating between "row" and "row-reverse wrap" with linear easing
 	FAIL	flood-color supports animating as color of #RGB
 	FAIL	flood-color supports animating as color of #RGBa
 	FAIL	flood-color supports animating as color of hsl()
@@ -869,18 +812,6 @@
 	FAIL	font-variant-emoji uses discrete animation when animating between "text" and "emoji" with effect easing
 	FAIL	font-variant-emoji uses discrete animation when animating between "text" and "emoji" with keyframe easing
 	FAIL	font-variant-emoji uses discrete animation when animating between "text" and "emoji" with linear easing
-	FAIL	grid-area uses discrete animation when animating between "1" and "5" with effect easing
-	FAIL	grid-area uses discrete animation when animating between "1" and "5" with keyframe easing
-	FAIL	grid-area uses discrete animation when animating between "1" and "5" with linear easing
-	FAIL	grid-column uses discrete animation when animating between "1" and "5" with effect easing
-	FAIL	grid-column uses discrete animation when animating between "1" and "5" with keyframe easing
-	FAIL	grid-column uses discrete animation when animating between "1" and "5" with linear easing
-	FAIL	grid-row uses discrete animation when animating between "1" and "5" with effect easing
-	FAIL	grid-row uses discrete animation when animating between "1" and "5" with keyframe easing
-	FAIL	grid-row uses discrete animation when animating between "1" and "5" with linear easing
-	FAIL	grid-template uses discrete animation when animating between "". . a b" ". . a b"" and "none" with effect easing
-	FAIL	grid-template uses discrete animation when animating between "". . a b" ". . a b"" and "none" with keyframe easing
-	FAIL	grid-template uses discrete animation when animating between "". . a b" ". . a b"" and "none" with linear easing
 	FAIL	hanging-punctuation uses discrete animation when animating between "none" and "first last" with effect easing
 	FAIL	hanging-punctuation uses discrete animation when animating between "none" and "first last" with keyframe easing
 	FAIL	hanging-punctuation uses discrete animation when animating between "none" and "first last" with linear easing
@@ -896,13 +827,16 @@
 	FAIL	initial-letter uses discrete animation when animating between "1 2" and "3 4" with effect easing
 	FAIL	initial-letter uses discrete animation when animating between "1 2" and "3 4" with keyframe easing
 	FAIL	initial-letter uses discrete animation when animating between "1 2" and "3 4" with linear easing
-/web-animations/animation-model/animation-types/interpolation-per-property-002.html	OK	341/513
+/web-animations/animation-model/animation-types/interpolation-per-property-002.html	OK	360/513
 	FAIL	lighting-color supports animating as color of #RGB
 	FAIL	lighting-color supports animating as color of #RGBa
 	FAIL	lighting-color supports animating as color of hsl()
 	FAIL	lighting-color supports animating as color of hsla()
 	FAIL	lighting-color supports animating as color of rgb()
 	FAIL	lighting-color supports animating as color of rgba()
+	FAIL	list-style uses discrete animation when animating between "inside url("http://localhost/test-1") circle" and "outside url("http://localhost/test-2") square" with effect easing
+	FAIL	list-style uses discrete animation when animating between "inside url("http://localhost/test-1") circle" and "outside url("http://localhost/test-2") square" with keyframe easing
+	FAIL	list-style uses discrete animation when animating between "inside url("http://localhost/test-1") circle" and "outside url("http://localhost/test-2") square" with linear easing
 	FAIL	marker-end uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with effect easing
 	FAIL	marker-end uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with keyframe easing
 	FAIL	marker-end uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with linear easing
@@ -912,9 +846,6 @@
 	FAIL	marker-start uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with effect easing
 	FAIL	marker-start uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with keyframe easing
 	FAIL	marker-start uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with linear easing
-	FAIL	mask uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with effect easing
-	FAIL	mask uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with keyframe easing
-	FAIL	mask uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with linear easing
 	FAIL	math-shift uses discrete animation when animating between "normal" and "compact" with effect easing
 	FAIL	math-shift uses discrete animation when animating between "normal" and "compact" with keyframe easing
 	FAIL	math-shift uses discrete animation when animating between "normal" and "compact" with linear easing
@@ -1043,32 +974,13 @@
 	FAIL	text-spacing-trim uses discrete animation when animating between "normal" and "space-all" with effect easing
 	FAIL	text-spacing-trim uses discrete animation when animating between "normal" and "space-all" with keyframe easing
 	FAIL	text-spacing-trim uses discrete animation when animating between "normal" and "space-all" with linear easing
-	FAIL	text-wrap uses discrete animation when animating between "wrap" and "nowrap" with effect easing
-	FAIL	text-wrap uses discrete animation when animating between "wrap" and "nowrap" with keyframe easing
-	FAIL	text-wrap uses discrete animation when animating between "wrap" and "nowrap" with linear easing
 	FAIL	transform-box uses discrete animation when animating between "fill-box" and "border-box" with effect easing
 	FAIL	transform-box uses discrete animation when animating between "fill-box" and "border-box" with keyframe easing
 	FAIL	transform-box uses discrete animation when animating between "fill-box" and "border-box" with linear easing
-	FAIL	transform: extend shorter list (from)
-	FAIL	transform: extend shorter list (to)
 	FAIL	transform: mismatch order of translate and rotate
-	FAIL	transform: non-invertible matrices in matched transform lists
-	FAIL	transform: non-invertible matrices in mismatched transform lists
-	FAIL	transform: perspective
-	FAIL	transform: rotate
-	FAIL	transform: rotate and translate
-	FAIL	transform: rotate3d
-	FAIL	transform: rotateY
-	FAIL	transform: scale
-	FAIL	transform: skew
-	FAIL	transform: translate
-	FAIL	transform: translate and rotate
 	FAIL	vector-effect uses discrete animation when animating between "none" and "non-scaling-stroke" with effect easing
 	FAIL	vector-effect uses discrete animation when animating between "none" and "non-scaling-stroke" with keyframe easing
 	FAIL	vector-effect uses discrete animation when animating between "none" and "non-scaling-stroke" with linear easing
-	FAIL	white-space uses discrete animation when animating between "pre" and "nowrap" with effect easing
-	FAIL	white-space uses discrete animation when animating between "pre" and "nowrap" with keyframe easing
-	FAIL	white-space uses discrete animation when animating between "pre" and "nowrap" with linear easing
 /web-animations/animation-model/animation-types/scrollbar-interpolation.html	OK	1/1
 /web-animations/animation-model/animation-types/visibility.html	OK	2/2
 /web-animations/animation-model/combining-effects/applying-interpolated-transform.html	OK	0/1	passes
@@ -1087,10 +999,13 @@
 /web-animations/animation-model/keyframe-effects/effect-value-easing-on-keyframe-without-property.html	OK	1/2
 	FAIL	An easing on a keyframe with no value for the target property is not applied
 /web-animations/animation-model/keyframe-effects/effect-value-interval-distance.html	OK	1/1
-/web-animations/animation-model/keyframe-effects/effect-value-iteration-composite-operation.html	OK	3/38	passes
+/web-animations/animation-model/keyframe-effects/effect-value-iteration-composite-operation.html	OK	6/38	passes
+	PASS	iteration composition of discrete type animation (align-content)
 	PASS	iteration composition of filter brightness animation
 	PASS	iteration composition of incompatible intrinsic size keywords (accumulation is skipped)
 	PASS	iteration composition of long-to-short filter list
+	PASS	iteration composition of transform(rotate) animation
+	PASS	iteration composition of transform: [ scale(0), scale(1) ] animation
 /web-animations/animation-model/keyframe-effects/effect-value-overlapping-keyframes.html	OK	0/2	passes
 /web-animations/animation-model/keyframe-effects/effect-value-replaced-animations.html	TIMEOUT	0/5	passes
 /web-animations/animation-model/keyframe-effects/effect-value-step-easing-reversed-direction.html	OK	2/2
@@ -1107,8 +1022,84 @@
 	PASS	A steps(2, start) function on a keyframe affects the resulting style
 	PASS	Linear-equivalent cubic-bezier keyframe easing applied to an effect with a linear function does not alter the result
 /web-animations/animation-model/keyframe-effects/keyframe-exceptions.html	OK	0/3	passes
+/web-animations/animation-trigger/event-trigger-before-handlers.tentative.html	OK	0/1	passes
 /web-animations/animation-trigger/event-trigger-constructor.tentative.html	OK	0/2	passes
-/web-animations/idlharness.window.html	OK	0/1	passes
+/web-animations/animation-trigger/event-trigger-once.tentative.html	OK	0/1	passes
+/web-animations/animation-trigger/event-trigger-repeat.tentative.html	OK	0/1	passes
+/web-animations/idlharness.window.html	OK	73/218	passes
+	PASS	Animation interface object name
+	PASS	Animation interface: existence and properties of interface prototype object's "constructor" property
+	PASS	Animation interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	Animation interface: new Animation() must inherit property "cancel()" with the proper type
+	PASS	Animation interface: new Animation() must inherit property "commitStyles()" with the proper type
+	PASS	Animation interface: new Animation() must inherit property "currentTime" with the proper type
+	PASS	Animation interface: new Animation() must inherit property "finish()" with the proper type
+	PASS	Animation interface: new Animation() must inherit property "pause()" with the proper type
+	PASS	Animation interface: new Animation() must inherit property "pending" with the proper type
+	PASS	Animation interface: new Animation() must inherit property "persist()" with the proper type
+	PASS	Animation interface: new Animation() must inherit property "play()" with the proper type
+	PASS	Animation interface: new Animation() must inherit property "playState" with the proper type
+	PASS	Animation interface: new Animation() must inherit property "playbackRate" with the proper type
+	PASS	Animation interface: new Animation() must inherit property "reverse()" with the proper type
+	PASS	Animation interface: new Animation() must inherit property "startTime" with the proper type
+	PASS	Animation interface: new Animation() must inherit property "updatePlaybackRate(double)" with the proper type
+	PASS	Animation must be primary interface of new Animation()
+	PASS	AnimationEffect interface: calling updateTiming(optional OptionalEffectTiming) on new KeyframeEffect(null, null) with too few arguments must throw TypeError
+	PASS	AnimationEffect interface: new KeyframeEffect(null, null) must inherit property "getComputedTiming()" with the proper type
+	PASS	AnimationEffect interface: new KeyframeEffect(null, null) must inherit property "getTiming()" with the proper type
+	PASS	AnimationEffect interface: new KeyframeEffect(null, null) must inherit property "updateTiming(optional OptionalEffectTiming)" with the proper type
+	PASS	Document includes DocumentOrShadowRoot: member names are unique
+	PASS	Document includes GlobalEventHandlers: member names are unique
+	PASS	Document includes NonElementParentNode: member names are unique
+	PASS	Document includes ParentNode: member names are unique
+	PASS	Document includes XPathEvaluatorBase: member names are unique
+	PASS	DocumentFragment includes NonElementParentNode: member names are unique
+	PASS	DocumentFragment includes ParentNode: member names are unique
+	PASS	DocumentTimeline interface object length
+	PASS	DocumentTimeline interface object name
+	PASS	DocumentTimeline interface: existence and properties of interface prototype object's "constructor" property
+	PASS	DocumentTimeline interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	Element includes Animatable: member names are unique
+	PASS	Element includes ChildNode: member names are unique
+	PASS	Element includes NonDocumentTypeChildNode: member names are unique
+	PASS	Element includes ParentNode: member names are unique
+	PASS	Element includes Slottable: member names are unique
+	PASS	KeyframeEffect interface object name
+	PASS	KeyframeEffect interface: existence and properties of interface prototype object's "constructor" property
+	PASS	KeyframeEffect interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	KeyframeEffect interface: new KeyframeEffect(null, null) must inherit property "getKeyframes()" with the proper type
+	PASS	KeyframeEffect interface: new KeyframeEffect(null, null) must inherit property "setKeyframes(object?)" with the proper type
+	PASS	KeyframeEffect must be primary interface of new KeyframeEffect(null, null)
+	PASS	Partial dictionary ComputedEffectTiming: member names are unique
+	PASS	Partial dictionary ComputedEffectTiming: original dictionary defined
+	PASS	Partial dictionary EffectTiming: member names are unique
+	PASS	Partial dictionary EffectTiming: original dictionary defined
+	PASS	Partial dictionary KeyframeAnimationOptions: member names are unique
+	PASS	Partial dictionary KeyframeAnimationOptions: original dictionary defined
+	PASS	Partial dictionary KeyframeEffectOptions: member names are unique
+	PASS	Partial dictionary KeyframeEffectOptions: original dictionary defined
+	PASS	Partial dictionary OptionalEffectTiming: member names are unique
+	PASS	Partial dictionary OptionalEffectTiming: original dictionary defined
+	PASS	Partial interface Animation: member names are unique
+	PASS	Partial interface Animation: original interface defined
+	PASS	Partial interface Animation: valid exposure set
+	PASS	Partial interface AnimationEffect: member names are unique
+	PASS	Partial interface AnimationEffect: original interface defined
+	PASS	Partial interface AnimationEffect: valid exposure set
+	PASS	Partial interface AnimationTimeline: member names are unique
+	PASS	Partial interface AnimationTimeline: original interface defined
+	PASS	Partial interface AnimationTimeline: valid exposure set
+	PASS	Partial interface Document: member names are unique
+	PASS	Partial interface Document: original interface defined
+	PASS	Partial interface Document[2]: member names are unique
+	PASS	Partial interface Document[3]: member names are unique
+	PASS	Partial interface KeyframeEffect: member names are unique
+	PASS	Partial interface KeyframeEffect: original interface defined
+	PASS	Partial interface mixin DocumentOrShadowRoot: member names are unique
+	PASS	Partial interface mixin DocumentOrShadowRoot: original interface mixin defined
+	PASS	ShadowRoot includes DocumentOrShadowRoot: member names are unique
+	PASS	idl_test setup
+	PASS	idl_test validation
 /web-animations/interfaces/Animatable/animate.html	TIMEOUT	55/153	passes
 	PASS	Element.animate() accepts a KeyframeAnimationOptions argument
 	PASS	Element.animate() accepts a double as an options argument
@@ -1165,16 +1156,15 @@
 	PASS	animate() with pseudoElement an Animation object targeting the correct pseudo-element for ::first-line
 	PASS	animate() with pseudoElement an Animation object targeting the correct pseudo-element for ::marker
 	PASS	animate() with pseudoElement without content creates an Animation object targeting the correct pseudo-element
-/web-animations/interfaces/Animatable/getAnimations-iframe.html	CRASH	0/1
+/web-animations/interfaces/Animatable/getAnimations-iframe.html	OK	0/2	passes
 /web-animations/interfaces/Animatable/getAnimations-pseudoElement-option-on-view-transition.html	OK	0/1	passes
-/web-animations/interfaces/Animatable/getAnimations.html	TIMEOUT	11/34	passes
+/web-animations/interfaces/Animatable/getAnimations.html	TIMEOUT	10/34	passes
 	PASS	Does NOT cross shadow-tree boundaries when subtree: true is specified
 	PASS	Returns an empty array for an element with no animations
 	PASS	Returns animations for a foreign element
 	PASS	Returns animations yet to reach their active phase
 	PASS	Returns both animations for an element with two animations
 	PASS	Returns finished animations that fill forwards
-	PASS	Returns no animation when non-animatable pseudo-element is specified
 	PASS	Returns only the animations specific to each parent/child element
 	PASS	Returns only the animations specific to each sibling element
 	PASS	Returns reversed animations yet to reach their active phase
@@ -1184,15 +1174,17 @@
 /web-animations/interfaces/Animation/cancel.html	OK	2/4
 	FAIL	Animated style is cleared after calling Animation.cancel()
 	FAIL	Animation.finished promise should not be rejected by cancel method once it is resolved with inside finish method
-/web-animations/interfaces/Animation/commitStyles.html	TIMEOUT	10/36	passes
+/web-animations/interfaces/Animation/commitStyles.html	TIMEOUT	12/36	passes
 	PASS	Commit styles of an animation when another animation runs with a different prop
 	PASS	Commits 'none' transform
 	PASS	Commits custom variables
 	PASS	Commits logical properties
 	PASS	Commits relative line-height
+	PASS	Commits shorthand styles
 	PASS	Commits styles
 	PASS	Commits styles for backwards animation
 	PASS	Commits styles for individual transform properties
+	PASS	Commits transforms
 	PASS	Commits transforms as a transform list
 	PASS	Treats display:contents as rendered
 /web-animations/interfaces/Animation/constructor.html	TIMEOUT	5/9
@@ -1384,7 +1376,8 @@
 	PASS	Keyframes can be replaced with a two property two value property-indexed keyframes specification
 	PASS	Keyframes can be replaced with an empty keyframe
 /web-animations/interfaces/KeyframeEffect/style-change-events.html	TIMEOUT	0/1
-/web-animations/interfaces/KeyframeEffect/target.html	TIMEOUT	3/28	passes
+/web-animations/interfaces/KeyframeEffect/target.html	TIMEOUT	4/28	passes
+	PASS	Change target from an existing pseudo-element to the originating element.
 	PASS	Changing pseudoElement to ::highlight(camelCase) preserves custom-ident case as ::highlight(camelCase)
 	PASS	Changing pseudoElement to ::view-transition-old(camelCase) preserves custom-ident case as ::view-transition-old(camelCase)
 	PASS	Test setting target before constructing the associated animation
@@ -1443,9 +1436,9 @@
 /web-animations/responsive/to-inherited-change.html	OK	1/3	passes
 	PASS	Font size responsive to inherited changes at start
 /web-animations/responsive/to-style-change.html	OK	0/3	passes
-/web-animations/responsive/transform.html	OK	0/1	passes
+/web-animations/responsive/transform.html	OK	1/1
 /web-animations/responsive/translate.html	OK	1/1
-/web-animations/responsive/verticalAlign.html	OK	0/1	passes
+/web-animations/responsive/verticalAlign.html	OK	1/1
 /web-animations/responsive/width.html	OK	1/4	passes
 	PASS	width responsive to style changes
 /web-animations/timing-model/animation-effects/active-time.html	OK	9/14
@@ -1549,7 +1542,7 @@
 	PASS	finish event is not fired at the end of the active interval when the endDelay has not expired
 /web-animations/timing-model/time-transformations/transformed-progress.html	OK	1/33	passes
 	PASS	Transformed progress for linear function
-/web-animations/timing-model/timelines/document-timelines.html	TIMEOUT	1/3	passes
+/web-animations/timing-model/timelines/document-timelines.html	OK	1/3	passes
 	PASS	Child frames do not report negative initial times
 /web-animations/timing-model/timelines/sibling-iframe-timeline.html	TIMEOUT	0/1	passes
 /web-animations/timing-model/timelines/timelines.html	TIMEOUT	1/5	passes

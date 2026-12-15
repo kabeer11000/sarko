@@ -1,0 +1,60 @@
+# WPT baseline for paint-timing/ (scripts/wpt/report.py update; format in its docstring).
+/paint-timing/basetest.html	OK	1/1
+/paint-timing/buffered-flag.window.html	OK	1/1
+/paint-timing/fcp-only/buffered-flag.window.html	OK	1/1
+/paint-timing/fcp-only/fcp-after-scroll.html	TIMEOUT	0/1	passes
+/paint-timing/fcp-only/fcp-background-size.html	OK	0/1	passes
+/paint-timing/fcp-only/fcp-bg-image-set.html	TIMEOUT	0/1	passes
+/paint-timing/fcp-only/fcp-bg-image-two-steps.html	TIMEOUT	0/1	passes
+/paint-timing/fcp-only/fcp-border-image-with-svg.html	TIMEOUT	0/1	passes
+/paint-timing/fcp-only/fcp-border-image.html	TIMEOUT	0/1	passes
+/paint-timing/fcp-only/fcp-broken-image.html	TIMEOUT	0/1	passes
+/paint-timing/fcp-only/fcp-canvas-context.html	OK	0/1	passes
+/paint-timing/fcp-only/fcp-gradient.html	OK	0/1	passes
+/paint-timing/fcp-only/fcp-ignore-from-subframe.html	TIMEOUT	0/1	passes
+/paint-timing/fcp-only/fcp-invisible-3d-rotate-descendant.html	OK	0/1	passes
+/paint-timing/fcp-only/fcp-invisible-3d-rotate.html	OK	0/1	passes
+/paint-timing/fcp-only/fcp-invisible-scale-transition.html	OK	0/1	passes
+/paint-timing/fcp-only/fcp-invisible-scale.html	OK	0/1	passes
+/paint-timing/fcp-only/fcp-invisible-text.html	TIMEOUT	0/1	passes
+/paint-timing/fcp-only/fcp-opacity-descendant.html	TIMEOUT	0/1	passes
+/paint-timing/fcp-only/fcp-opacity.html	TIMEOUT	0/1	passes
+/paint-timing/fcp-only/fcp-out-of-bounds-translate.html	OK	0/1	passes
+/paint-timing/fcp-only/fcp-out-of-bounds.html	OK	0/1	passes
+/paint-timing/fcp-only/fcp-pseudo-element-display.html	TIMEOUT	0/1	passes
+/paint-timing/fcp-only/fcp-pseudo-element-image.html	TIMEOUT	0/1	passes
+/paint-timing/fcp-only/fcp-pseudo-element-opacity.html	TIMEOUT	0/1	passes
+/paint-timing/fcp-only/fcp-pseudo-element-text.html	TIMEOUT	0/1	passes
+/paint-timing/fcp-only/fcp-pseudo-element-visibility.html	TIMEOUT	0/1	passes
+/paint-timing/fcp-only/fcp-requires-both-paintable-and-contentful.html	OK	1/1
+/paint-timing/fcp-only/fcp-svg.html	OK	0/1	passes
+/paint-timing/fcp-only/fcp-text-input.html	OK	0/1	passes
+/paint-timing/fcp-only/fcp-typographic-pseudo.html	OK	0/1	passes
+/paint-timing/fcp-only/fcp-video-frame.html	OK	0/1	passes
+/paint-timing/fcp-only/fcp-video-poster.html	OK	0/1	passes
+/paint-timing/fcp-only/fcp-whitespace.html	TIMEOUT	0/1	passes
+/paint-timing/fcp-only/fcp-with-rtl.html	OK	0/1	passes
+/paint-timing/fcp-only/first-contentful-canvas-none.html	OK	0/1	passes
+/paint-timing/fcp-only/input-text.html	OK	0/1	passes
+/paint-timing/fcp-only/mask-image.html	TIMEOUT	0/1	passes
+/paint-timing/fcp-only/replaced-content-image.html	TIMEOUT	0/1	passes
+/paint-timing/fcp-only/svg-in-iframe.html	TIMEOUT	0/1	passes
+/paint-timing/first-contentful-bg-image.html	OK	1/1
+/paint-timing/first-contentful-canvas-webgl2.html	OK	0/1	passes
+/paint-timing/first-contentful-canvas.html	OK	1/1
+/paint-timing/first-contentful-image.html	OK	1/1
+/paint-timing/first-contentful-paint.html	OK	1/1
+/paint-timing/first-contentful-svg.html	OK	1/1
+/paint-timing/first-image-child.html	OK	1/1
+/paint-timing/first-paint-only/child-painting-first-image.html	TIMEOUT	0/1	passes
+/paint-timing/first-paint-only/first-paint-bg-color.html	TIMEOUT	0/1	passes
+/paint-timing/first-paint-only/first-paint-only.html	OK	1/1
+/paint-timing/first-paint-only/iframe-in-invisible-ancestor.html	TIMEOUT	0/1	passes
+/paint-timing/first-paint-only/sibling-painting-first-image.html	TIMEOUT	0/1	passes
+/paint-timing/idlharness.window.html	OK	18/18
+/paint-timing/paint-visited.html	OK	1/1
+/paint-timing/supported-paint-type.window.html	OK	2/2
+/paint-timing/with-lcp/fcp-document-opacity-image.html	OK	0/1	passes
+/paint-timing/with-lcp/fcp-document-opacity-text.html	OK	0/1	passes
+/paint-timing/with-paint-timing-mixin/paint-timing-mixin-to-json.html	OK	1/1
+/paint-timing/with-paint-timing-mixin/paint-timing-mixin.html	OK	1/1

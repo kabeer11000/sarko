@@ -8,7 +8,7 @@
 /encoding/api-surrogates-utf8.any.html	OK	6/6
 /encoding/big5-encoder.html	OK	13/13
 /encoding/encodeInto-tail-unmodified.any.html	OK	1/1
-/encoding/idlharness.any.html	OK	0/1	passes
+/encoding/idlharness.any.html	OK	57/57
 /encoding/iso-2022-jp-decoder.any.html	OK	38/38
 /encoding/iso-2022-jp-encoder.html	OK	12/12
 /encoding/legacy-mb-japanese/iso-2022-jp/iso2022jp-encode-form-errors-stateful.html	TIMEOUT	0/1	passes
@@ -23,7 +23,7 @@
 /encoding/legacy-mb-tchinese/big5/big5-encode-form-errors-pua.html?4001-5000	OK	1000/1000
 /encoding/legacy-mb-tchinese/big5/big5-encode-form-errors-pua.html?5001-6000	OK	1000/1000
 /encoding/legacy-mb-tchinese/big5/big5-encode-form-errors-pua.html?6001-last	OK	399/399
-/encoding/remove-only-one-bom.html	OK	3/3
+/encoding/remove-only-one-bom.html	OK	2/2
 /encoding/replacement-encodings.any.html	OK	12/12
 /encoding/single-byte-encode-form.html	OK	28/28
 /encoding/sniffing.html	OK	1/1
@@ -36,11 +36,11 @@
 /encoding/streams/decode-split-character.any.html	OK	11/11
 /encoding/streams/encode-bad-chunks.any.html	OK	6/6
 /encoding/streams/encode-utf8.any.html	OK	26/26
-/encoding/streams/invalid-realm.window.html	OK	2/4
-	FAIL	TextDecoderStream: close in detached realm should succeed
-	FAIL	TextDecoderStream: write in detached realm should succeed
+/encoding/streams/invalid-realm.window.html	OK	4/4
 /encoding/streams/readable-writable-properties.any.html	OK	2/2
-/encoding/streams/realms.window.html	TIMEOUT	0/1
+/encoding/streams/realms.window.html	OK	2/12	passes
+	PASS	a TextDecoderStream object should be associated with the realm the constructor came from
+	PASS	a TextEncoderStream object should be associated with the realm the constructor came from
 /encoding/textdecoder-arguments.any.html	OK	4/4
 /encoding/textdecoder-byte-order-marks.any.html	OK	3/3
 /encoding/textdecoder-eof.any.html	OK	2/2
