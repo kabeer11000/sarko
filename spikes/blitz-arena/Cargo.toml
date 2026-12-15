@@ -34,6 +34,10 @@ vello = "0.12.1"
 pollster = "1"
 # WebGPU (src/gpu): WebGPU enum names via wgpu-types' serde (same version as vello's wgpu).
 wgpu-types = { version = "30", features = ["serde"] }
+# WebGL (src/gpu/gl): GLSL through naga's GLSL frontend, handed to wgpu as naga IR (same
+# versions as vello's wgpu; features only).
+naga = { version = "30", features = ["glsl-in"] }
+wgpu = { version = "30", default-features = false, features = ["naga-ir"] }
 # Embedding host (src/embed, src/bin/sarko_host.rs): stdio JSON protocol, child-HWND views.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

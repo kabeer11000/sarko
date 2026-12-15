@@ -35,7 +35,7 @@ fn copy_texture(d: &Dev, enc: &mut wgpu::CommandEncoder, t: &wgpu::Texture) -> V
     out
 }
 
-fn unpad(bpp: u32, size: wgpu::Extent3d, row: u32, data: &[u8], out: &mut Vec<u8>) {
+pub(super) fn unpad(bpp: u32, size: wgpu::Extent3d, row: u32, data: &[u8], out: &mut Vec<u8>) {
     let w = (size.width * bpp) as usize;
     for r in 0..(size.height * size.depth_or_array_layers) as usize {
         out.extend_from_slice(&data[r * row as usize..r * row as usize + w]);
@@ -43,7 +43,7 @@ fn unpad(bpp: u32, size: wgpu::Extent3d, row: u32, data: &[u8], out: &mut Vec<u8
 }
 
 /// Map every buffer for reading and wait. False if mapping failed.
-fn map_all(d: &Dev, bufs: &[&wgpu::Buffer]) -> bool {
+pub(super) fn map_all(d: &Dev, bufs: &[&wgpu::Buffer]) -> bool {
     let ok = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     for b in bufs {
         let ok = ok.clone();
@@ -183,4 +183,44 @@ pub(super) fn read_texture_rgba(d: &Dev, t: &wgpu::Texture) -> Option<Vec<u8>> {
         px.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
     }
     Some(px)
+}
+
+/// Every saved mip of a texture (the layout `upload_texture` reads), waited for.
+pub(super) fn read_texture_all(d: &Dev, t: &wgpu::Texture) -> Option<Vec<u8>> {
+    let bpp = texel(t)?;
+    let mut enc = d.device.create_command_encoder(&Default::default());
+    let mips = copy_texture(d, &mut enc, t);
+    d.queue.submit([enc.finish()]);
+    if !map_all(d, &mips.iter().map(|m| &m.3).collect::<Vec<_>>()) {
+        return None;
+    }
+    let mut data = Vec::new();
+    for (_, size, row, s) in &mips {
+        unpad(bpp, *size, *row, &s.get_mapped_range(..).ok()?, &mut data);
+    }
+    Some(data)
+}
+
+/// A region of one mip and layer, tightly packed: (bytes, bytes per texel).
+pub(super) fn read_region(d: &Dev, t: &wgpu::Texture, mip: u32, layer: u32, x: u32, y: u32, w: u32, h: u32, aspect: wgpu::TextureAspect) -> Option<(Vec<u8>, u32)> {
+    let bpp = t.format().block_copy_size(Some(aspect)).or_else(|| t.format().block_copy_size(None))?;
+    if w == 0 || h == 0 {
+        return Some((Vec::new(), bpp));
+    }
+    let row = (w * bpp).div_ceil(256) * 256;
+    let buf = d.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (row * h) as u64, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+    let mut enc = d.device.create_command_encoder(&Default::default());
+    let size = wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 };
+    enc.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo { texture: t, mip_level: mip, origin: wgpu::Origin3d { x, y, z: layer }, aspect },
+        wgpu::TexelCopyBufferInfo { buffer: &buf, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) } },
+        size,
+    );
+    d.queue.submit([enc.finish()]);
+    if !map_all(d, &[&buf]) {
+        return None;
+    }
+    let mut out = Vec::with_capacity((w * h * bpp) as usize);
+    unpad(bpp, size, row, &buf.get_mapped_range(..).ok()?, &mut out);
+    Some((out, bpp))
 }

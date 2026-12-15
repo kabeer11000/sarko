@@ -17,6 +17,7 @@ mod cmd;
 mod compose;
 mod desc;
 mod device;
+pub mod gl;
 mod readback;
 pub mod selftest;
 mod table;
@@ -74,6 +75,12 @@ pub const OPS: &[(&str, i32)] = &[
     ("decodeImage", 994),
     ("release", 995),
     ("stats", 996),
+    // WebGL (gl/mod.rs).
+    ("glModule", 1000),
+    ("glNames", 1001),
+    ("glContext", 1002),
+    ("gl", 1003),
+    ("glPresent", 1004),
 ];
 
 /// Ops that create an object from (parent id, JSON descriptor) and are replayed on rebuild.
@@ -127,6 +134,8 @@ pub struct GpuState {
     /// alpha mode) for the readback at freeze, and the element image's shared bytes.
     gpu_canvases: HashMap<u64, (u32, u32, String)>,
     canvas_px: HashMap<u64, Arc<Vec<u8>>>,
+    /// WebGL contexts (gl/mod.rs).
+    gl: gl::Contexts,
 }
 
 fn peek<'a>(p: *mut Root) -> Option<&'a mut GpuState> {
@@ -141,7 +150,7 @@ fn state<'a>(p: *mut Root, slot: usize) -> &'a mut GpuState {
     if let Some(s) = peek(p) {
         return s;
     }
-    let s = arena::with_slot(slot, || Box::into_raw(Box::new(GpuState { epoch: 0, next_id: 1, log: Vec::new(), dedupe: HashMap::new(), saved: Vec::new(), refs: HashMap::new(), released: 0, gpu_canvases: HashMap::new(), canvas_px: HashMap::new() })));
+    let s = arena::with_slot(slot, || Box::into_raw(Box::new(GpuState { epoch: 0, next_id: 1, log: Vec::new(), dedupe: HashMap::new(), saved: Vec::new(), refs: HashMap::new(), released: 0, gpu_canvases: HashMap::new(), canvas_px: HashMap::new(), gl: Default::default() })));
     *arena::user_word(slot, WORD) = s as usize;
     // SAFETY: just allocated, lives as long as the arena.
     unsafe { &mut *s }
@@ -179,6 +188,7 @@ pub fn on_freeze(p: *mut Root) {
             arena::outside(|| drop(px));
         }
     }
+    gl::on_freeze(p, slot, &mut st.gl);
     st.canvas_px = HashMap::new();
     arena::outside(|| compose::drop_slot(slot));
     let epoch = st.epoch;
@@ -202,6 +212,7 @@ pub fn on_close(slot: usize) {
     arena::outside(|| {
         compose::drop_slot(slot);
         table::drop_slot(slot);
+        gl::on_close(slot);
     });
 }
 
@@ -266,6 +277,9 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         _ => {}
     }
     let Some(slot) = arena::slot_of(p as usize) else { return Ret::Throw("no tab".into()) };
+    if (1000..=1009).contains(&op) {
+        return gl::native(p, slot, op, a);
+    }
     let st = state(p, slot);
     if creates(op) {
         let (parent, json) = (arg(0).num() as u32, arg(1).str());

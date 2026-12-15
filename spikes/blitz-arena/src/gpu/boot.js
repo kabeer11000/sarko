@@ -48,12 +48,28 @@ if (g.isSecureContext !== false) {
       return Promise.resolve(bitmap(dv.getUint32(0, true), dv.getUint32(4, true), out.subarray(8)));
     };
   }
-  const C = g.HTMLCanvasElement && g.HTMLCanvasElement.prototype;
-  if (C) {
-    const prev = C.getContext;
-    C.getContext = function (kind, opts) {
-      if (String(kind) === 'webgpu') return api().canvasContext(this);
-      return prev.call(this, kind, opts);
-    };
-  }
+}
+// WebGL (webgl.js, evaluated on the first WebGL context) and getContext for both APIs.
+let glmod = null;
+const gl = () => glmod || (glmod = new Function('N', 'OP', N(OP.glModule))(N, OP));
+const glNames = ['WebGLRenderingContext', 'WebGL2RenderingContext', 'WebGLObject', 'WebGLBuffer', 'WebGLFramebuffer', 'WebGLProgram', 'WebGLRenderbuffer',
+  'WebGLShader', 'WebGLTexture', 'WebGLVertexArrayObject', 'WebGLSampler', 'WebGLQuery', 'WebGLSync', 'WebGLTransformFeedback', 'WebGLUniformLocation',
+  'WebGLActiveInfo', 'WebGLShaderPrecisionFormat', 'WebGLContextEvent'];
+for (const n of glNames) {
+  if (n in g) continue;
+  Object.defineProperty(g, n, { get: () => gl().classes[n], set(v) { Object.defineProperty(g, n, { value: v, writable: true, configurable: true }); }, configurable: true });
+}
+const C = g.HTMLCanvasElement && g.HTMLCanvasElement.prototype;
+if (C) {
+  const prev = C.getContext;
+  C.getContext = function (kind, opts) {
+    const k = String(kind);
+    if (k === 'webgpu' && g.isSecureContext !== false) return api().canvasContext(this);
+    if (k === 'webgl' || k === 'experimental-webgl' || k === 'webgl2') {
+      if (this._gpuctx) return null;
+      return gl().context(this, k === 'webgl2' ? 'webgl2' : 'webgl', opts);
+    }
+    if (this._glctx) return null;
+    return prev.call(this, kind, opts);
+  };
 }
