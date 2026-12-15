@@ -41,8 +41,7 @@
 /css/cssom-view/cssom-geometryutils-same-origin-iframe.html	TIMEOUT	0/2	passes
 /css/cssom-view/cssom-geometryutils-shadow-dom.html	OK	0/2	passes
 /css/cssom-view/cssom-geometryutils-text.html	OK	0/2	passes
-/css/cssom-view/cssom-geometryutils-transforms.html	OK	1/10	passes
-	PASS	Motion path properties used by this test are supported
+/css/cssom-view/cssom-geometryutils-transforms.html	OK	0/10	passes
 /css/cssom-view/cssom-getBoundingClientRect-001.html	OK	2/2
 /css/cssom-view/cssom-getBoundingClientRect-002.html	OK	1/1
 /css/cssom-view/cssom-getBoundingClientRect-003.html	OK	0/2	passes
@@ -103,8 +102,7 @@
 /css/cssom-view/elementsFromPoint-inline-htb-ltr.html	OK	1/1
 /css/cssom-view/elementsFromPoint-inline-htb-rtl.html	OK	1/1
 /css/cssom-view/elementsFromPoint-inline-nested.html	OK	1/1
-/css/cssom-view/elementsFromPoint-inline-self-painting.html	OK	3/4
-	FAIL	elementsFromPoint includes an inline at its own text that follows a position: relative child
+/css/cssom-view/elementsFromPoint-inline-self-painting.html	OK	4/4
 /css/cssom-view/elementsFromPoint-inline-vlr-ltr.html	OK	1/1
 /css/cssom-view/elementsFromPoint-inline-vlr-rtl.html	OK	0/1	passes
 /css/cssom-view/elementsFromPoint-inline-vrl-ltr.html	OK	0/1	passes
@@ -121,15 +119,16 @@
 	FAIL	no hit target at x,y
 	FAIL	transformed element at x,y
 /css/cssom-view/focused-text-field-resize-does-not-scroll-viewport.html	TIMEOUT	0/2	passes
-/css/cssom-view/getBoundingClientRect-content-visibility-hidden.html	OK	0/4	passes
+/css/cssom-view/getBoundingClientRect-content-visibility-hidden.html	OK	2/4
+	FAIL	assert_not_equals(rectRoot.height, 0, "root rect height should not be zero")
+	FAIL	assert_not_equals(rectRoot.width, 0, "root rect width should not be zero")
 /css/cssom-view/getBoundingClientRect-empty-inline-002.html	OK	2/4
 	FAIL	x
 	FAIL	y
 /css/cssom-view/getBoundingClientRect-empty-inline.html	TIMEOUT	0/1
 /css/cssom-view/getBoundingClientRect-newline.html	OK	0/1	passes
-/css/cssom-view/getBoundingClientRect-scroll.html	OK	4/6
+/css/cssom-view/getBoundingClientRect-scroll.html	OK	5/6
 	FAIL	getBoundingClientRect for a scrolled display none box
-	FAIL	getBoundingClientRect for a scrolled scroll container
 /css/cssom-view/getBoundingClientRect-shy.html	TIMEOUT	0/1
 /css/cssom-view/getBoundingClientRect-svg.html	TIMEOUT	0/1
 /css/cssom-view/getBoundingClientRect-zoom.html	OK	4/5
@@ -154,6 +153,7 @@
 /css/cssom-view/matchMedia-display-none-iframe.html	TIMEOUT	0/1
 /css/cssom-view/matchMedia.html	TIMEOUT	1/10	passes
 	PASS	window.matchMedia is a function
+/css/cssom-view/mouseEvent-offsetXY-svg.html	TIMEOUT	0/2	passes
 /css/cssom-view/mouseEvent.html	OK	2/3
 	FAIL	MouseEvent's offsetX/offsetY attributes should be the same value as its pageX/pageY attributes.
 /css/cssom-view/negativeMargins.html	OK	1/2
@@ -178,21 +178,20 @@
 /css/cssom-view/offsetTopLeftInScrollableParent.html	OK	8/8
 /css/cssom-view/outer-svg.html	OK	2/2
 /css/cssom-view/parsing/scroll-behavior-computed.html	OK	2/2
-/css/cssom-view/parsing/scroll-behavior-invalid.html	OK	0/3	passes
+/css/cssom-view/parsing/scroll-behavior-invalid.html	OK	3/3
 /css/cssom-view/parsing/scroll-behavior-valid.html	OK	2/2
 /css/cssom-view/position-sticky-root-scroller-with-scroll-behavior.html	OK	0/1	passes
 /css/cssom-view/pt-to-px-width.html	OK	1/1
 /css/cssom-view/range-bounding-client-rect-rtl-ligature-split.html	OK	0/1	passes
 /css/cssom-view/range-bounding-client-rect-with-display-contents.html	OK	0/1	passes
 /css/cssom-view/range-bounding-client-rect-with-nested-text.html	OK	0/1	passes
-/css/cssom-view/range-bounding-client-rect-with-shadow-dom.html	OK	2/4
-	FAIL	a collapsed range at a text node returns client rects
+/css/cssom-view/range-bounding-client-rect-with-shadow-dom.html	OK	3/4
 	FAIL	ranges entirely inside a shadow tree return client rects
 /css/cssom-view/range-client-rects-surrogate-indexing.html	OK	0/1	passes
 /css/cssom-view/resize-event-on-initial-layout-001.html	TIMEOUT	0/1	passes
 /css/cssom-view/resize-event-on-initial-layout-002.html	TIMEOUT	0/1	passes
 /css/cssom-view/resizeTo-negative.html	OK	0/1	passes
-/css/cssom-view/screen-detached-frame.html	OK	0/1	passes
+/css/cssom-view/screen-detached-frame.html	OK	1/1
 /css/cssom-view/screenLeftTop.html	OK	0/2	passes
 /css/cssom-view/scroll-back-to-initial-position.html	TIMEOUT	1/2
 	TIMEOUT	Element should scroll back to initial position with auto behavior
@@ -221,7 +220,7 @@
 /css/cssom-view/scroll-zoom.html	OK	1/3	passes
 	PASS	scroll properties for elements with css zoom
 /css/cssom-view/scrollIntoView-align-scrollport-covering-child.html	OK	0/1	passes
-/css/cssom-view/scrollIntoView-container.html	TIMEOUT	0/5	passes
+/css/cssom-view/scrollIntoView-container.html	OK	0/5	passes
 /css/cssom-view/scrollIntoView-fixed-outside-of-viewport.html	OK	0/1	passes
 /css/cssom-view/scrollIntoView-fixed.html	OK	0/4	passes
 /css/cssom-view/scrollIntoView-horizontal-partially-visible.html	OK	0/1	passes
@@ -243,7 +242,7 @@
 /css/cssom-view/scrollIntoView-sideways-lr-writing-mode.html	OK	0/9	passes
 /css/cssom-view/scrollIntoView-sideways-rl-writing-mode-and-rtl-direction.html	OK	0/9	passes
 /css/cssom-view/scrollIntoView-sideways-rl-writing-mode.html	OK	0/9	passes
-/css/cssom-view/scrollIntoView-smooth.html	OK	0/4	passes
+/css/cssom-view/scrollIntoView-smooth.html	TIMEOUT	0/4	passes
 /css/cssom-view/scrollIntoView-stuck.tentative.html	OK	1/1
 /css/cssom-view/scrollIntoView-svg-container.html	OK	4/8
 	FAIL	scrollIntoView on an SVG container element, group
@@ -268,247 +267,7 @@
 /css/cssom-view/scrollWidthHeight-contain-layout.html	OK	128/128
 /css/cssom-view/scrollWidthHeight-flex-column-padding-001.html	OK	2/2
 /css/cssom-view/scrollWidthHeight-negative-margin-001.html	OK	4/4
-/css/cssom-view/scrollWidthHeight-negative-margin-002.html	OK	240/600	passes
-	PASS	scrollHeight with negative margins: display: flex; overflow: auto; direction: ltr; writing-mode: horizontal-tb; flex-direction: column-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: auto; direction: ltr; writing-mode: horizontal-tb; flex-direction: column-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: auto; direction: ltr; writing-mode: horizontal-tb; flex-direction: column; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: auto; direction: ltr; writing-mode: horizontal-tb; flex-direction: column; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: auto; direction: ltr; writing-mode: horizontal-tb; flex-direction: row-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: auto; direction: ltr; writing-mode: horizontal-tb; flex-direction: row-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: auto; direction: ltr; writing-mode: horizontal-tb; flex-direction: row; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: auto; direction: ltr; writing-mode: horizontal-tb; flex-direction: row; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: auto; direction: rtl; writing-mode: horizontal-tb; flex-direction: column-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: auto; direction: rtl; writing-mode: horizontal-tb; flex-direction: column-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: auto; direction: rtl; writing-mode: horizontal-tb; flex-direction: column; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: auto; direction: rtl; writing-mode: horizontal-tb; flex-direction: column; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: auto; direction: rtl; writing-mode: horizontal-tb; flex-direction: row-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: auto; direction: rtl; writing-mode: horizontal-tb; flex-direction: row-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: auto; direction: rtl; writing-mode: horizontal-tb; flex-direction: row; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: auto; direction: rtl; writing-mode: horizontal-tb; flex-direction: row; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: clip; direction: ltr; writing-mode: horizontal-tb; flex-direction: column-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: clip; direction: ltr; writing-mode: horizontal-tb; flex-direction: column-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: clip; direction: ltr; writing-mode: horizontal-tb; flex-direction: column; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: clip; direction: ltr; writing-mode: horizontal-tb; flex-direction: column; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: clip; direction: ltr; writing-mode: horizontal-tb; flex-direction: row-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: clip; direction: ltr; writing-mode: horizontal-tb; flex-direction: row-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: clip; direction: ltr; writing-mode: horizontal-tb; flex-direction: row; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: clip; direction: ltr; writing-mode: horizontal-tb; flex-direction: row; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: clip; direction: rtl; writing-mode: horizontal-tb; flex-direction: column-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: clip; direction: rtl; writing-mode: horizontal-tb; flex-direction: column-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: clip; direction: rtl; writing-mode: horizontal-tb; flex-direction: column; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: clip; direction: rtl; writing-mode: horizontal-tb; flex-direction: column; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: clip; direction: rtl; writing-mode: horizontal-tb; flex-direction: row-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: clip; direction: rtl; writing-mode: horizontal-tb; flex-direction: row-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: clip; direction: rtl; writing-mode: horizontal-tb; flex-direction: row; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: clip; direction: rtl; writing-mode: horizontal-tb; flex-direction: row; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: hidden; direction: ltr; writing-mode: horizontal-tb; flex-direction: column-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: hidden; direction: ltr; writing-mode: horizontal-tb; flex-direction: column-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: hidden; direction: ltr; writing-mode: horizontal-tb; flex-direction: column; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: hidden; direction: ltr; writing-mode: horizontal-tb; flex-direction: column; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: hidden; direction: ltr; writing-mode: horizontal-tb; flex-direction: row-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: hidden; direction: ltr; writing-mode: horizontal-tb; flex-direction: row-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: hidden; direction: ltr; writing-mode: horizontal-tb; flex-direction: row; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: hidden; direction: ltr; writing-mode: horizontal-tb; flex-direction: row; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: hidden; direction: rtl; writing-mode: horizontal-tb; flex-direction: column-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: hidden; direction: rtl; writing-mode: horizontal-tb; flex-direction: column-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: hidden; direction: rtl; writing-mode: horizontal-tb; flex-direction: column; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: hidden; direction: rtl; writing-mode: horizontal-tb; flex-direction: column; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: hidden; direction: rtl; writing-mode: horizontal-tb; flex-direction: row-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: hidden; direction: rtl; writing-mode: horizontal-tb; flex-direction: row-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: hidden; direction: rtl; writing-mode: horizontal-tb; flex-direction: row; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: hidden; direction: rtl; writing-mode: horizontal-tb; flex-direction: row; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: scroll; direction: ltr; writing-mode: horizontal-tb; flex-direction: column-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: scroll; direction: ltr; writing-mode: horizontal-tb; flex-direction: column-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: scroll; direction: ltr; writing-mode: horizontal-tb; flex-direction: column; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: scroll; direction: ltr; writing-mode: horizontal-tb; flex-direction: column; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: scroll; direction: ltr; writing-mode: horizontal-tb; flex-direction: row-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: scroll; direction: ltr; writing-mode: horizontal-tb; flex-direction: row-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: scroll; direction: ltr; writing-mode: horizontal-tb; flex-direction: row; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: scroll; direction: ltr; writing-mode: horizontal-tb; flex-direction: row; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: scroll; direction: rtl; writing-mode: horizontal-tb; flex-direction: column-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: scroll; direction: rtl; writing-mode: horizontal-tb; flex-direction: column-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: scroll; direction: rtl; writing-mode: horizontal-tb; flex-direction: column; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: scroll; direction: rtl; writing-mode: horizontal-tb; flex-direction: column; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: scroll; direction: rtl; writing-mode: horizontal-tb; flex-direction: row-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: scroll; direction: rtl; writing-mode: horizontal-tb; flex-direction: row-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: scroll; direction: rtl; writing-mode: horizontal-tb; flex-direction: row; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: scroll; direction: rtl; writing-mode: horizontal-tb; flex-direction: row; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: visible; direction: ltr; writing-mode: horizontal-tb; flex-direction: column-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: visible; direction: ltr; writing-mode: horizontal-tb; flex-direction: column-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: visible; direction: ltr; writing-mode: horizontal-tb; flex-direction: column; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: visible; direction: ltr; writing-mode: horizontal-tb; flex-direction: column; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: visible; direction: ltr; writing-mode: horizontal-tb; flex-direction: row-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: visible; direction: ltr; writing-mode: horizontal-tb; flex-direction: row-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: visible; direction: ltr; writing-mode: horizontal-tb; flex-direction: row; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: visible; direction: ltr; writing-mode: horizontal-tb; flex-direction: row; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: visible; direction: rtl; writing-mode: horizontal-tb; flex-direction: column-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: visible; direction: rtl; writing-mode: horizontal-tb; flex-direction: column-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: visible; direction: rtl; writing-mode: horizontal-tb; flex-direction: column; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: visible; direction: rtl; writing-mode: horizontal-tb; flex-direction: column; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: visible; direction: rtl; writing-mode: horizontal-tb; flex-direction: row-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: visible; direction: rtl; writing-mode: horizontal-tb; flex-direction: row-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: visible; direction: rtl; writing-mode: horizontal-tb; flex-direction: row; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flex; overflow: visible; direction: rtl; writing-mode: horizontal-tb; flex-direction: row; scrollbar-width: none;
-	PASS	scrollHeight with negative margins: display: flow-root; overflow: auto; direction: ltr; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: flow-root; overflow: auto; direction: ltr; writing-mode: vertical-lr; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: flow-root; overflow: auto; direction: ltr; writing-mode: vertical-rl; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: flow-root; overflow: auto; direction: rtl; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: flow-root; overflow: clip; direction: ltr; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: flow-root; overflow: clip; direction: ltr; writing-mode: vertical-lr; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: flow-root; overflow: clip; direction: ltr; writing-mode: vertical-rl; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: flow-root; overflow: clip; direction: rtl; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: flow-root; overflow: hidden; direction: ltr; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: flow-root; overflow: hidden; direction: ltr; writing-mode: vertical-lr; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: flow-root; overflow: hidden; direction: ltr; writing-mode: vertical-rl; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: flow-root; overflow: hidden; direction: rtl; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: flow-root; overflow: scroll; direction: ltr; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: flow-root; overflow: scroll; direction: ltr; writing-mode: vertical-lr; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: flow-root; overflow: scroll; direction: ltr; writing-mode: vertical-rl; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: flow-root; overflow: scroll; direction: rtl; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: flow-root; overflow: visible; direction: ltr; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: flow-root; overflow: visible; direction: ltr; writing-mode: vertical-lr; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: flow-root; overflow: visible; direction: ltr; writing-mode: vertical-rl; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: flow-root; overflow: visible; direction: rtl; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: grid; overflow: auto; direction: ltr; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: grid; overflow: auto; direction: ltr; writing-mode: vertical-lr; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: grid; overflow: auto; direction: ltr; writing-mode: vertical-rl; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: grid; overflow: auto; direction: rtl; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: grid; overflow: clip; direction: ltr; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: grid; overflow: clip; direction: ltr; writing-mode: vertical-lr; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: grid; overflow: clip; direction: ltr; writing-mode: vertical-rl; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: grid; overflow: clip; direction: rtl; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: grid; overflow: hidden; direction: ltr; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: grid; overflow: hidden; direction: ltr; writing-mode: vertical-lr; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: grid; overflow: hidden; direction: ltr; writing-mode: vertical-rl; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: grid; overflow: hidden; direction: rtl; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: grid; overflow: scroll; direction: ltr; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: grid; overflow: scroll; direction: ltr; writing-mode: vertical-lr; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: grid; overflow: scroll; direction: ltr; writing-mode: vertical-rl; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: grid; overflow: scroll; direction: rtl; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: grid; overflow: visible; direction: ltr; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: grid; overflow: visible; direction: ltr; writing-mode: vertical-lr; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: grid; overflow: visible; direction: ltr; writing-mode: vertical-rl; flex-direction: row;
-	PASS	scrollHeight with negative margins: display: grid; overflow: visible; direction: rtl; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: flex; overflow: auto; direction: ltr; writing-mode: horizontal-tb; flex-direction: column-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: auto; direction: ltr; writing-mode: horizontal-tb; flex-direction: column-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: auto; direction: ltr; writing-mode: horizontal-tb; flex-direction: column; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: auto; direction: ltr; writing-mode: horizontal-tb; flex-direction: column; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: auto; direction: ltr; writing-mode: horizontal-tb; flex-direction: row-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: auto; direction: ltr; writing-mode: horizontal-tb; flex-direction: row-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: auto; direction: ltr; writing-mode: horizontal-tb; flex-direction: row; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: auto; direction: ltr; writing-mode: horizontal-tb; flex-direction: row; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: auto; direction: rtl; writing-mode: horizontal-tb; flex-direction: column-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: auto; direction: rtl; writing-mode: horizontal-tb; flex-direction: column-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: auto; direction: rtl; writing-mode: horizontal-tb; flex-direction: column; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: auto; direction: rtl; writing-mode: horizontal-tb; flex-direction: column; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: auto; direction: rtl; writing-mode: horizontal-tb; flex-direction: row-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: auto; direction: rtl; writing-mode: horizontal-tb; flex-direction: row-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: auto; direction: rtl; writing-mode: horizontal-tb; flex-direction: row; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: auto; direction: rtl; writing-mode: horizontal-tb; flex-direction: row; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: clip; direction: ltr; writing-mode: horizontal-tb; flex-direction: column-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: clip; direction: ltr; writing-mode: horizontal-tb; flex-direction: column-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: clip; direction: ltr; writing-mode: horizontal-tb; flex-direction: column; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: clip; direction: ltr; writing-mode: horizontal-tb; flex-direction: column; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: clip; direction: ltr; writing-mode: horizontal-tb; flex-direction: row-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: clip; direction: ltr; writing-mode: horizontal-tb; flex-direction: row-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: clip; direction: ltr; writing-mode: horizontal-tb; flex-direction: row; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: clip; direction: ltr; writing-mode: horizontal-tb; flex-direction: row; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: clip; direction: rtl; writing-mode: horizontal-tb; flex-direction: column-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: clip; direction: rtl; writing-mode: horizontal-tb; flex-direction: column-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: clip; direction: rtl; writing-mode: horizontal-tb; flex-direction: column; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: clip; direction: rtl; writing-mode: horizontal-tb; flex-direction: column; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: clip; direction: rtl; writing-mode: horizontal-tb; flex-direction: row-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: clip; direction: rtl; writing-mode: horizontal-tb; flex-direction: row-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: clip; direction: rtl; writing-mode: horizontal-tb; flex-direction: row; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: clip; direction: rtl; writing-mode: horizontal-tb; flex-direction: row; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: hidden; direction: ltr; writing-mode: horizontal-tb; flex-direction: column-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: hidden; direction: ltr; writing-mode: horizontal-tb; flex-direction: column-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: hidden; direction: ltr; writing-mode: horizontal-tb; flex-direction: column; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: hidden; direction: ltr; writing-mode: horizontal-tb; flex-direction: column; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: hidden; direction: ltr; writing-mode: horizontal-tb; flex-direction: row-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: hidden; direction: ltr; writing-mode: horizontal-tb; flex-direction: row-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: hidden; direction: ltr; writing-mode: horizontal-tb; flex-direction: row; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: hidden; direction: ltr; writing-mode: horizontal-tb; flex-direction: row; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: hidden; direction: rtl; writing-mode: horizontal-tb; flex-direction: column-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: hidden; direction: rtl; writing-mode: horizontal-tb; flex-direction: column-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: hidden; direction: rtl; writing-mode: horizontal-tb; flex-direction: column; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: hidden; direction: rtl; writing-mode: horizontal-tb; flex-direction: column; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: hidden; direction: rtl; writing-mode: horizontal-tb; flex-direction: row-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: hidden; direction: rtl; writing-mode: horizontal-tb; flex-direction: row-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: hidden; direction: rtl; writing-mode: horizontal-tb; flex-direction: row; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: hidden; direction: rtl; writing-mode: horizontal-tb; flex-direction: row; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: scroll; direction: ltr; writing-mode: horizontal-tb; flex-direction: column-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: scroll; direction: ltr; writing-mode: horizontal-tb; flex-direction: column-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: scroll; direction: ltr; writing-mode: horizontal-tb; flex-direction: column; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: scroll; direction: ltr; writing-mode: horizontal-tb; flex-direction: column; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: scroll; direction: ltr; writing-mode: horizontal-tb; flex-direction: row-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: scroll; direction: ltr; writing-mode: horizontal-tb; flex-direction: row-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: scroll; direction: ltr; writing-mode: horizontal-tb; flex-direction: row; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: scroll; direction: ltr; writing-mode: horizontal-tb; flex-direction: row; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: scroll; direction: rtl; writing-mode: horizontal-tb; flex-direction: column-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: scroll; direction: rtl; writing-mode: horizontal-tb; flex-direction: column-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: scroll; direction: rtl; writing-mode: horizontal-tb; flex-direction: column; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: scroll; direction: rtl; writing-mode: horizontal-tb; flex-direction: column; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: scroll; direction: rtl; writing-mode: horizontal-tb; flex-direction: row-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: scroll; direction: rtl; writing-mode: horizontal-tb; flex-direction: row-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: scroll; direction: rtl; writing-mode: horizontal-tb; flex-direction: row; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: scroll; direction: rtl; writing-mode: horizontal-tb; flex-direction: row; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: visible; direction: ltr; writing-mode: horizontal-tb; flex-direction: column-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: visible; direction: ltr; writing-mode: horizontal-tb; flex-direction: column-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: visible; direction: ltr; writing-mode: horizontal-tb; flex-direction: column; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: visible; direction: ltr; writing-mode: horizontal-tb; flex-direction: column; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: visible; direction: ltr; writing-mode: horizontal-tb; flex-direction: row-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: visible; direction: ltr; writing-mode: horizontal-tb; flex-direction: row-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: visible; direction: ltr; writing-mode: horizontal-tb; flex-direction: row; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: visible; direction: ltr; writing-mode: horizontal-tb; flex-direction: row; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: visible; direction: rtl; writing-mode: horizontal-tb; flex-direction: column-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: visible; direction: rtl; writing-mode: horizontal-tb; flex-direction: column-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: visible; direction: rtl; writing-mode: horizontal-tb; flex-direction: column; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: visible; direction: rtl; writing-mode: horizontal-tb; flex-direction: column; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: visible; direction: rtl; writing-mode: horizontal-tb; flex-direction: row-reverse; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: visible; direction: rtl; writing-mode: horizontal-tb; flex-direction: row-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: visible; direction: rtl; writing-mode: horizontal-tb; flex-direction: row; flex-wrap: wrap-reverse; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flex; overflow: visible; direction: rtl; writing-mode: horizontal-tb; flex-direction: row; scrollbar-width: none;
-	PASS	scrollWidth with negative margins: display: flow-root; overflow: auto; direction: ltr; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: flow-root; overflow: auto; direction: ltr; writing-mode: vertical-lr; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: flow-root; overflow: auto; direction: rtl; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: flow-root; overflow: auto; direction: rtl; writing-mode: vertical-rl; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: flow-root; overflow: clip; direction: ltr; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: flow-root; overflow: clip; direction: ltr; writing-mode: vertical-lr; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: flow-root; overflow: clip; direction: rtl; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: flow-root; overflow: clip; direction: rtl; writing-mode: vertical-rl; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: flow-root; overflow: hidden; direction: ltr; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: flow-root; overflow: hidden; direction: ltr; writing-mode: vertical-lr; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: flow-root; overflow: hidden; direction: rtl; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: flow-root; overflow: hidden; direction: rtl; writing-mode: vertical-rl; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: flow-root; overflow: scroll; direction: ltr; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: flow-root; overflow: scroll; direction: ltr; writing-mode: vertical-lr; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: flow-root; overflow: scroll; direction: rtl; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: flow-root; overflow: scroll; direction: rtl; writing-mode: vertical-rl; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: flow-root; overflow: visible; direction: ltr; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: flow-root; overflow: visible; direction: ltr; writing-mode: vertical-lr; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: flow-root; overflow: visible; direction: rtl; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: flow-root; overflow: visible; direction: rtl; writing-mode: vertical-rl; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: grid; overflow: auto; direction: ltr; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: grid; overflow: auto; direction: ltr; writing-mode: vertical-lr; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: grid; overflow: auto; direction: rtl; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: grid; overflow: auto; direction: rtl; writing-mode: vertical-rl; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: grid; overflow: clip; direction: ltr; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: grid; overflow: clip; direction: ltr; writing-mode: vertical-lr; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: grid; overflow: clip; direction: rtl; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: grid; overflow: clip; direction: rtl; writing-mode: vertical-rl; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: grid; overflow: hidden; direction: ltr; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: grid; overflow: hidden; direction: ltr; writing-mode: vertical-lr; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: grid; overflow: hidden; direction: rtl; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: grid; overflow: hidden; direction: rtl; writing-mode: vertical-rl; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: grid; overflow: scroll; direction: ltr; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: grid; overflow: scroll; direction: ltr; writing-mode: vertical-lr; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: grid; overflow: scroll; direction: rtl; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: grid; overflow: scroll; direction: rtl; writing-mode: vertical-rl; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: grid; overflow: visible; direction: ltr; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: grid; overflow: visible; direction: ltr; writing-mode: vertical-lr; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: grid; overflow: visible; direction: rtl; writing-mode: horizontal-tb; flex-direction: row;
-	PASS	scrollWidth with negative margins: display: grid; overflow: visible; direction: rtl; writing-mode: vertical-rl; flex-direction: row;
+/css/cssom-view/scrollWidthHeight-negative-margin-002.html	OK	200/200
 /css/cssom-view/scrollWidthHeight-not-scrollable-fractional-zoom.html	OK	5/5
 /css/cssom-view/scrollWidthHeight-overflow-visible-margin-collapsing.html	OK	140/140
 /css/cssom-view/scrollWidthHeight-overflow-visible-negative-margins.html	OK	50/50
@@ -523,6 +282,7 @@
 /css/cssom-view/smooth-scroll-nonstop.html	TIMEOUT	1/2
 	TIMEOUT	noop scrollIntoView doesn't interrupt ongoing smooth scroll.
 /css/cssom-view/smooth-scrollIntoView-with-smooth-fragment-scroll.html	TIMEOUT	0/2	passes
+/css/cssom-view/smooth-scrollIntoView-with-unrelated-gesture-scroll.html	TIMEOUT	0/1	passes
 /css/cssom-view/subpixel-sizes-and-offsets.tentative.html	OK	12/15
 	FAIL	clientLeft and clientTop don't round 44.1
 	FAIL	clientLeft and clientTop don't round 44.5
@@ -547,6 +307,11 @@
 	PASS	Table with padding and content-box sizing
 /css/cssom-view/table-with-border-client-width-height.html	OK	0/1	passes
 /css/cssom-view/ttwf-js-cssomview-getclientrects-length.html	OK	3/3
+/css/cssom-view/user-scroll-interrupts-smooth-scroll.html	OK	1/3	passes
+	PASS	Page loaded
+/css/cssom-view/visual-scrollIntoView-001.html	OK	0/1	passes
+/css/cssom-view/visual-scrollIntoView-002.html	OK	0/1	passes
+/css/cssom-view/visual-scrollIntoView-003.html	OK	0/1	passes
 /css/cssom-view/window-screen-height-immutable.html	OK	1/1
 /css/cssom-view/window-screen-height.html	OK	3/3
 /css/cssom-view/window-screen-width-immutable.html	OK	1/1
@@ -556,78 +321,66 @@
 	FAIL	 with an invalid ScrollToOptions argument
 /css/cssom-view/window-scroll-promise-interruption.html	TIMEOUT	0/4	passes
 /css/cssom-view/window-scroll-promises.html	TIMEOUT	0/18	passes
-/css/cssom/CSS-escape-numeric-id.html	OK	1/2
-	FAIL	Sanity check
+/css/cssom/CSS-escape-numeric-id.html	OK	2/2
 /css/cssom/CSS-namespace-object-class-string.html	OK	0/4	passes
-/css/cssom/CSS-supports.html	OK	3/11	passes
-	PASS	CSS.supports and implementation: keyword
-	PASS	CSS.supports and implementation: min function
-	PASS	CSS.supports(property, value) with valid inputs
+/css/cssom/CSS-supports.html	OK	11/11
 /css/cssom/CSSConditionRule-conditionText.html	OK	1/1
 /css/cssom/CSSContainerRule.tentative.html	OK	0/2	passes
 /css/cssom/CSSCounterStyleRule.html	OK	0/1	passes
-/css/cssom/CSSFontFaceRule.html	OK	0/1	passes
-/css/cssom/CSSFontFeatureValuesRule.html	OK	1/8	passes
-	PASS	CSSFontFeatureValuesRule family is settable and readable.
-/css/cssom/CSSGroupingRule-cssRules.html	OK	0/1	passes
-/css/cssom/CSSGroupingRule-insertRule-computed.html	OK	0/1	passes
-/css/cssom/CSSGroupingRule-insertRule.html	OK	0/7	passes
+/css/cssom/CSSFontFaceRule.html	OK	1/1
+/css/cssom/CSSFontFeatureValuesRule.html	OK	0/8	passes
+/css/cssom/CSSGroupingRule-cssRules.html	OK	1/1
+/css/cssom/CSSGroupingRule-insertRule-computed.html	OK	1/1
+/css/cssom/CSSGroupingRule-insertRule.html	OK	7/7
 /css/cssom/CSSImportRule-insertRule-styleSheet-parentStyleSheet.html	OK	0/1	passes
 /css/cssom/CSSImportRule-layer-false-positive.html	TIMEOUT	0/11	passes
 /css/cssom/CSSImportRule-layer-media.html	TIMEOUT	0/6	passes
 /css/cssom/CSSImportRule-media-identity.html	OK	0/1	passes
 /css/cssom/CSSImportRule-styleSheet-insertRule-computed.html	TIMEOUT	0/2	passes
-/css/cssom/CSSKeyframeRule-keyText-edge-cases.html	TIMEOUT	0/1
-/css/cssom/CSSKeyframeRule-keyText.html	OK	0/11	passes
-/css/cssom/CSSKeyframeRule.html	TIMEOUT	0/1
-/css/cssom/CSSKeyframesRule-appendRule-invalid.html	OK	0/4	passes
+/css/cssom/CSSKeyframeRule-keyText-edge-cases.html	OK	7/14
+	FAIL	setter accepts and normalizes .5%
+	FAIL	setter accepts and normalizes 100.0%
+	FAIL	setter accepts and normalizes 1e1%
+	FAIL	setter accepts and normalizes To
+	FAIL	setter accepts and normalizes mixed-case From, TO
+	FAIL	setter trims whitespace
+	FAIL	setter trims whitespace in comma-separated selectors
+/css/cssom/CSSKeyframeRule-keyText.html	OK	5/11	passes
+	PASS	getter normalizes 'from' to '0%'
+	PASS	getter normalizes 'to' to '100%'
+	PASS	getter normalizes comma-separated selectors
+	PASS	getter preserves percentage values
+	PASS	setter normalizes 'from' to '0%'
+/css/cssom/CSSKeyframeRule.html	OK	2/2
+/css/cssom/CSSKeyframesRule-appendRule-invalid.html	OK	4/4
 /css/cssom/CSSKeyframesRule-appendRule-multiple.html	OK	0/2	passes
-/css/cssom/CSSKeyframesRule-deleteRule-detach.html	OK	0/2	passes
-/css/cssom/CSSKeyframesRule-indexed-getter.html	OK	3/6
+/css/cssom/CSSKeyframesRule-deleteRule-detach.html	OK	1/2
+	FAIL	deleteRule() nullifies parentRule and parentStyleSheet on the removed keyframe rule
+/css/cssom/CSSKeyframesRule-indexed-getter.html	OK	4/6
 	FAIL	indexed getter returns the last rule
 	FAIL	indexed getter returns the rule at the given index
-	FAIL	length reflects number of keyframe rules
-/css/cssom/CSSKeyframesRule.html	OK	0/3	passes
-/css/cssom/CSSNamespaceRule.html	OK	0/1	passes
-/css/cssom/CSSRule-type.html	OK	6/14	passes
-	PASS	CSSFontFaceRule.type is FONT_FACE_RULE (5)
-	PASS	CSSImportRule.type is IMPORT_RULE (3)
-	PASS	CSSKeyframesRule.type is KEYFRAMES_RULE (7)
-	PASS	CSSMediaRule.type is MEDIA_RULE (4)
-	PASS	CSSStyleRule.type is STYLE_RULE (1)
-	PASS	CSSSupportsRule.type is SUPPORTS_RULE (12)
+/css/cssom/CSSKeyframesRule.html	OK	1/3	passes
+	PASS	cssText serialization of <string> names
+/css/cssom/CSSNamespaceRule.html	OK	1/1
+/css/cssom/CSSRule-type.html	OK	8/14
+	FAIL	CSSContainerRule.type is 0 (no constant defined)
+	FAIL	CSSCounterStyleRule.type is COUNTER_STYLE_RULE (11)
+	FAIL	CSSLayerBlockRule.type is 0 (no constant defined)
+	FAIL	CSSLayerStatementRule.type is 0 (no constant defined)
+	FAIL	CSSPageRule.type is PAGE_RULE (6)
+	FAIL	CSSScopeRule.type is 0 (no constant defined)
 /css/cssom/CSSRuleList.html	OK	1/1
-/css/cssom/CSSStyleDeclaration-indexed-properties.html	OK	0/6	passes
+/css/cssom/CSSStyleDeclaration-indexed-properties.html	OK	5/6
+	FAIL	indexed properties are enumerable
 /css/cssom/CSSStyleDeclaration-iterator.html	OK	1/1
-/css/cssom/CSSStyleRule-selectorText-setter.html	OK	1/7	passes
-	PASS	selectorText getter returns the initial selector
-/css/cssom/CSSStyleRule-set-selectorText-namespace.html	OK	0/5	passes
-/css/cssom/CSSStyleRule-set-selectorText.html	OK	20/82	passes
-	PASS	CSSStyleRule: Can read selectorText value.
-	PASS	CSSStyleRule: Invalid CSS selector: 
-	PASS	CSSStyleRule: Invalid CSS selector:  
-	PASS	CSSStyleRule: Invalid CSS selector: !!
-	PASS	CSSStyleRule: Invalid CSS selector: #
-	PASS	CSSStyleRule: Invalid CSS selector: $
-	PASS	CSSStyleRule: Invalid CSS selector: (
-	PASS	CSSStyleRule: Invalid CSS selector: ()
-	PASS	CSSStyleRule: Invalid CSS selector: -
-	PASS	CSSStyleRule: Invalid CSS selector: .
-	PASS	CSSStyleRule: Invalid CSS selector: 123
-	PASS	CSSStyleRule: Invalid CSS selector: :
-	PASS	CSSStyleRule: Invalid CSS selector: ::
-	PASS	CSSStyleRule: Invalid CSS selector: :::
-	PASS	CSSStyleRule: Invalid CSS selector: ::gibberish
-	PASS	CSSStyleRule: Invalid CSS selector: :gibberish
-	PASS	CSSStyleRule: Invalid CSS selector: [
-	PASS	CSSStyleRule: Invalid CSS selector: []
-	PASS	CSSStyleRule: Invalid CSS selector: {
-	PASS	CSSStyleRule: Invalid CSS selector: {}
-/css/cssom/CSSStyleRule.html	OK	6/10
-	FAIL	Assigning to CSSStyleRule.style assigns to cssText; CSSStyleRule.style returns the same object
-	FAIL	CSSStyleRule's style has [PutForwards]
-	FAIL	Type of CSSRule#type and constant values
-	FAIL	Values of CSSRule attributes
+/css/cssom/CSSStyleRule-selectorText-setter.html	OK	7/7
+/css/cssom/CSSStyleRule-set-selectorText-namespace.html	OK	5/5
+/css/cssom/CSSStyleRule-set-selectorText.html	OK	78/82
+	FAIL	CSSStyleRule: selectorText value: |::first-line| isMatch: false
+	FAIL	CSSStyleRule: selectorText value: |:first-line| isMatch: false
+	FAIL	CSSStyleRule: selectorText value: |:lang(zh)| isMatch: true
+	FAIL	CSSStyleRule: selectorText value: |:lang(zh-CN)| isMatch: true
+/css/cssom/CSSStyleRule.html	OK	10/10
 /css/cssom/CSSStyleSheet-constructable-baseURL.html	OK	0/3	passes
 /css/cssom/CSSStyleSheet-constructable-cssRules.html	OK	0/1	passes
 /css/cssom/CSSStyleSheet-constructable-disabled-regular-sheet-insertion.html	OK	1/1
@@ -647,17 +400,11 @@
 	PASS	document.adoptedStyleSheets should initially have length 0.
 	PASS	title can be set in the CSSStyleSheet constructor
 /css/cssom/CSSStyleSheet-insertRule-computed.html	OK	1/1
-/css/cssom/CSSStyleSheet-modify-after-removal.html	OK	1/2
-	FAIL	Modify sheet from removed iframe
+/css/cssom/CSSStyleSheet-modify-after-removal.html	OK	2/2
 /css/cssom/CSSStyleSheet-replace-detach-old-rules.html	OK	0/4	passes
 /css/cssom/CSSStyleSheet-replace-parse-errors.html	OK	0/8	passes
 /css/cssom/CSSStyleSheet-template-adoption.html	OK	0/3	passes
-/css/cssom/CSSStyleSheet.html	OK	5/17	passes
-	PASS	deleteRule on empty style sheet throws
-	PASS	deleteRule(1)
-	PASS	insertRule with #bar selector
-	PASS	insertRule with index greater than length throws
-	PASS	preconditions
+/css/cssom/CSSStyleSheet.html	OK	17/17
 /css/cssom/HTMLLinkElement-disabled-001.html	TIMEOUT	0/2	passes
 /css/cssom/HTMLLinkElement-disabled-002.html	TIMEOUT	0/1	passes
 /css/cssom/HTMLLinkElement-disabled-003.html	OK	1/1
@@ -671,13 +418,9 @@
 /css/cssom/MediaList-parsing.html	OK	1/13	passes
 	PASS	Initial media from stylesheet is normalized
 /css/cssom/MediaList.html	OK	0/1	passes
-/css/cssom/MutationObserver-style.html	OK	1/2
-	FAIL	Updating style property with the same value does not trigger an observation callback
-/css/cssom/StyleSheet-properties.html	OK	20/35
-	FAIL	<link>: cssRules is a CSSRuleList with rules
-	FAIL	<link>: disabled is false initially
+/css/cssom/MutationObserver-style.html	OK	2/2
+/css/cssom/StyleSheet-properties.html	OK	23/35
 	FAIL	<link>: href is the resolved URL of the stylesheet
-	FAIL	<style>: disabled is false initially
 	FAIL	@import: imported sheet cssRules is a CSSRuleList with rules
 	FAIL	@import: imported sheet disabled is false initially
 	FAIL	@import: imported sheet href is the resolved URL
@@ -705,128 +448,104 @@
 /css/cssom/adoptedstylesheets-observablearray.html	OK	2/5	passes
 	PASS	adoptedStyleSheets should not expose its backing object via prototype
 	PASS	adoptedStyleSheets should return true for isArray()
-/css/cssom/at-namespace.html	OK	0/1	passes
+/css/cssom/at-namespace.html	OK	1/1
 /css/cssom/base-uri.html	OK	0/3	passes
-/css/cssom/border-shorthand-serialization.html	OK	2/3
-	FAIL	Border shorthand is serialized correctly if all border-image-* are set to their initial specified values.
+/css/cssom/border-shorthand-serialization.html	OK	3/3
 /css/cssom/caretPositionFromPoint-audioVideo.html	OK	0/2	passes
 /css/cssom/caretPositionFromPoint-in-flex-container.html	OK	0/3	passes
 /css/cssom/caretPositionFromPoint-svg-text-scaled.html	OK	0/2	passes
 /css/cssom/caretPositionFromPoint-textarea.html	OK	0/4	passes
 /css/cssom/caretPositionFromPoint-with-transformation.html	TIMEOUT	0/1	passes
-/css/cssom/caretPositionFromPoint.html	OK	0/7	passes
+/css/cssom/caretPositionFromPoint.html	OK	1/7	passes
+	PASS	document.caretPositionFromPoint() throws when called without the correct parameters
 /css/cssom/caretRangeFromPoint-replace-document.tentative.html	OK	0/1	passes
 /css/cssom/caretRangeFromPoint-textarea-transform.tentative.html	OK	0/2	passes
 /css/cssom/caretRangeFromPoint.tentative.html	OK	0/8	passes
-/css/cssom/computed-style-001.html	OK	3/4
-	FAIL	relative_property_values
+/css/cssom/computed-style-001.html	OK	4/4
 /css/cssom/computed-style-002.html	OK	0/1	passes
 /css/cssom/computed-style-003.html	TIMEOUT	0/1
 /css/cssom/computed-style-004.html	TIMEOUT	0/1
-/css/cssom/computed-style-005.html	OK	1/4	passes
-	PASS	absolute_computed_left_and_right
+/css/cssom/computed-style-005.html	OK	4/4
 /css/cssom/computed-style-set-property.html	OK	5/5
-/css/cssom/css-rule-selector-text.html	OK	1/2
-	FAIL	Each cssRule
-/css/cssom/css-style-attr-decl-block.html	OK	5/7
+/css/cssom/css-rule-selector-text.html	OK	2/2
+/css/cssom/css-style-attr-decl-block.html	OK	6/7
 	FAIL	Changes to CSS declaration block after a base URL change
-	FAIL	Removing non-existing property or setting invalid value on CSS declaration block shouldn't queue mutation record
 /css/cssom/css-style-attribute-modifications.html	OK	1/1
 /css/cssom/css-style-declaration-modifications.html	OK	4/4
-/css/cssom/css-style-reparse.html	OK	0/2	passes
+/css/cssom/css-style-reparse.html	OK	1/2
+	FAIL	style.innerHTML modification
 /css/cssom/cssimportrule-parent.html	OK	0/1	passes
 /css/cssom/cssimportrule-sheet-identity.html	OK	0/1	passes
-/css/cssom/cssimportrule.html	OK	2/12	passes
-	PASS	CSSRule and CSSImportRule types
-	PASS	Existence and writability of CSSRule attributes
+/css/cssom/cssimportrule.html	OK	6/12
+	FAIL	CSSImportRule : MediaList mediaText attribute should be updated due to [PutForwards]
+	FAIL	CSSImportRule.styleSheet is null for a false supports condition
+	FAIL	CSSStyleDeclaration cssText attribute should be updated due to [PutForwards]
+	FAIL	StyleSheet : MediaList mediaText attribute should be updated due to [PutForwards]
+	FAIL	Values of CSSImportRule attributes
+	FAIL	Values of CSSRule attributes
 /css/cssom/cssom-cssText-serialize.html	OK	1/1
 /css/cssom/cssom-cssstyledeclaration-set.html	OK	1/1
 /css/cssom/cssom-fontfacerule-constructors.html	OK	1/2
 	FAIL	The style attribute must return a CSSFontFaceDescriptors block
-/css/cssom/cssom-fontfacerule.html	OK	0/1	passes
+/css/cssom/cssom-fontfacerule.html	OK	1/1
 /css/cssom/cssom-getPropertyValue-common-checks.html	OK	11/11
-/css/cssom/cssom-pagerule.html	OK	5/22	passes
-	PASS	Set selectorText to :left pseudo page
-	PASS	Set selectorText to named page
-	PASS	Set selectorText to named page with :first pseudo page
-	PASS	Set selectorText to named page with pseudo pages of :first, :left, :right, :first in order.
-	PASS	Set selectorText to named page with two :first pseudo page
-/css/cssom/cssom-ruleTypeAndOrder.html	OK	5/7
-	FAIL	Type of #s-0 is expected to be namespace rule
+/css/cssom/cssom-pagerule.html	OK	0/22	passes
+/css/cssom/cssom-ruleTypeAndOrder.html	OK	6/7
 	FAIL	Type of #s-6 is expected to be page rule
 /css/cssom/cssom-setProperty-shorthand.html	OK	76/76
-/css/cssom/cssstyledeclaration-all-shorthand.html	OK	3/27	passes
-	PASS	getPropertyValue('all') returns css-wide keyword if possible
-	PASS	getPropertyValue('all') returns empty string
-	PASS	removeProperty('all') removes an 'all' declaration
+/css/cssom/cssstyledeclaration-all-shorthand.html	OK	21/27
+	FAIL	getPropertyValue('all') returns css-wide keyword when 'all' overrides prior property via insertRule
+	FAIL	getPropertyValue('all') returns css-wide keyword when 'all' overrides shorthand 'margin' via insertRule
+	FAIL	getPropertyValue('all') returns empty string when property overridden after 'all' via insertRule
+	FAIL	getPropertyValue('all') returns empty string when single property overridden after 'all' via insertRule
+	FAIL	getPropertyValue('all') returns empty string with shorthand 'margin' via insertRule
+	FAIL	getPropertyValue('all') returns later 'all' value when it overrides earlier 'all' and properties via insertRule
 /css/cssom/cssstyledeclaration-cssfontrule.tentative.html	OK	0/1	passes
-/css/cssom/cssstyledeclaration-csstext-all-shorthand.html	OK	3/6
-	FAIL	'all' shorthand with 'width' and 'height'
-	FAIL	'all' shorthand with 'width', 'height' and custom properties
-	FAIL	'all' shorthand with all longhands
+/css/cssom/cssstyledeclaration-csstext-all-shorthand.html	OK	6/6
 /css/cssom/cssstyledeclaration-csstext-final-delimiter.html	OK	3/3
-/css/cssom/cssstyledeclaration-csstext-important.html	OK	0/1	passes
+/css/cssom/cssstyledeclaration-csstext-important.html	OK	1/1
 /css/cssom/cssstyledeclaration-csstext-setter.window.html	OK	9/9
-/css/cssom/cssstyledeclaration-csstext.html	OK	5/11	passes
-	PASS	another cssText order (non-alphabetical order)
-	PASS	cssText order
-	PASS	uppercase value
-	PASS	use rgb
-	PASS	whitespaces in value
+/css/cssom/cssstyledeclaration-csstext.html	OK	11/11
 /css/cssom/cssstyledeclaration-custom-properties.html	OK	0/1	passes
 /css/cssom/cssstyledeclaration-mutability.html	OK	3/3
 /css/cssom/cssstyledeclaration-mutationrecord-001.html	OK	1/1
-/css/cssom/cssstyledeclaration-mutationrecord-002.html	OK	0/1	passes
-/css/cssom/cssstyledeclaration-mutationrecord-003.html	OK	0/1	passes
-/css/cssom/cssstyledeclaration-mutationrecord-004.html	OK	0/1	passes
-/css/cssom/cssstyledeclaration-mutationrecord-005.html	OK	0/1	passes
-/css/cssom/cssstyledeclaration-nested.html	OK	0/1	passes
+/css/cssom/cssstyledeclaration-mutationrecord-002.html	OK	1/1
+/css/cssom/cssstyledeclaration-mutationrecord-003.html	OK	1/1
+/css/cssom/cssstyledeclaration-mutationrecord-004.html	OK	1/1
+/css/cssom/cssstyledeclaration-mutationrecord-005.html	OK	1/1
+/css/cssom/cssstyledeclaration-nested.html	OK	1/1
 /css/cssom/cssstyledeclaration-properties.html	OK	0/1	passes
 /css/cssom/cssstyledeclaration-registered-custom-properties.html	OK	0/2	passes
-/css/cssom/cssstyledeclaration-removeProperty-all.html	OK	1/2
-	FAIL	CSSStyleDeclaration.removeProperty("all")
-/css/cssom/cssstyledeclaration-setter-attr.html	OK	0/2	passes
-/css/cssom/cssstyledeclaration-setter-declarations.html	OK	2/4
-	FAIL	longhand property setter should update only the decoarations being set
-	FAIL	setProperty with shorthand should update only the declarations being set
+/css/cssom/cssstyledeclaration-removeProperty-all.html	OK	2/2
+/css/cssom/cssstyledeclaration-setter-attr.html	OK	2/2
+/css/cssom/cssstyledeclaration-setter-declarations.html	OK	4/4
 /css/cssom/cssstyledeclaration-setter-form-controls.html	OK	8/8
-/css/cssom/cssstyledeclaration-setter-logical.html	OK	0/1	passes
-/css/cssom/delete-namespace-rule-when-child-rule-exists.html	OK	0/1	passes
-/css/cssom/delete-namespace-rule-when-layer-statement-exists.html	OK	0/2	passes
+/css/cssom/cssstyledeclaration-setter-logical.html	OK	1/1
+/css/cssom/delete-namespace-rule-when-child-rule-exists.html	OK	1/1
+/css/cssom/delete-namespace-rule-when-layer-statement-exists.html	OK	2/2
 /css/cssom/escape.html	OK	9/10
 	FAIL	Number of arguments
-/css/cssom/flex-serialization.html	OK	1/5	passes
-	PASS	Single value flex with CSS-wide keyword should serialize correctly.
-/css/cssom/font-family-serialization-001.html	OK	19/27
+/css/cssom/flex-serialization.html	OK	4/5
+	FAIL	Single value flex with non-CSS-wide value should serialize correctly.
+/css/cssom/font-family-serialization-001.html	OK	25/27
 	FAIL	Serialization of <generic-family>
 	FAIL	Serialization of quoted "<generic-family>"
-	FAIL	Specified: digit-starting family name stays quoted
-	FAIL	Specified: double-space family name stays quoted
-	FAIL	Specified: mixed font-family list serialization
-	FAIL	Specified: quoted multi-word name normalizes to unquoted
-	FAIL	Specified: quoted single-word name normalizes to unquoted
-	FAIL	Specified: single-digit family name stays quoted
-/css/cssom/font-shorthand-serialization.html	OK	0/1	passes
-/css/cssom/font-variant-shorthand-serialization.html	OK	0/7	passes
-/css/cssom/functional-values-comma.html	OK	1/7	passes
-	PASS	rgb(): already spaced input should remain correctly spaced
+/css/cssom/font-shorthand-serialization.html	OK	1/1
+/css/cssom/font-variant-shorthand-serialization.html	OK	6/7
+	FAIL	font: menu serialization
+/css/cssom/functional-values-comma.html	OK	7/7
 /css/cssom/getComputedStyle-animations-replaced-into-ib-split.html	OK	1/1
 /css/cssom/getComputedStyle-basic.html	OK	4/4
-/css/cssom/getComputedStyle-calc.html	OK	4/5
-	FAIL	getComputedStyle() returns computed value for calc(100% - 40px)
+/css/cssom/getComputedStyle-calc.html	OK	5/5
 /css/cssom/getComputedStyle-detached-subtree.html	OK	2/6	passes
 	PASS	getComputedStyle returns no style for detached element
 	PASS	getComputedStyle returns no style for shadow tree outside of flattened tree
-/css/cssom/getComputedStyle-display-none-001.html	OK	0/2	passes
-/css/cssom/getComputedStyle-display-none-002.html	OK	0/1	passes
-/css/cssom/getComputedStyle-display-none-003.html	OK	0/1	passes
-/css/cssom/getComputedStyle-display-none-shadow-invalidation.html	OK	0/2	passes
+/css/cssom/getComputedStyle-display-none-001.html	OK	2/2
+/css/cssom/getComputedStyle-display-none-002.html	OK	1/1
+/css/cssom/getComputedStyle-display-none-003.html	OK	1/1
+/css/cssom/getComputedStyle-display-none-shadow-invalidation.html	OK	2/2
 /css/cssom/getComputedStyle-dynamic-subdoc.html	OK	0/1	passes
-/css/cssom/getComputedStyle-getter-v-properties.tentative.html	OK	6/10
-	FAIL	font-size
-	FAIL	margin-top
-	FAIL	max-width
-	FAIL	width
+/css/cssom/getComputedStyle-getter-v-properties.tentative.html	OK	10/10
 /css/cssom/getComputedStyle-important.html	OK	2/2
 /css/cssom/getComputedStyle-inset-inline-containing-block-vertical.html	OK	0/2	passes
 /css/cssom/getComputedStyle-insets-absolute-roundtrip.html	OK	4/4
@@ -835,31 +554,30 @@
 /css/cssom/getComputedStyle-insets-grid.html	OK	0/5	passes
 /css/cssom/getComputedStyle-insets-nobox.html	TIMEOUT	0/1
 /css/cssom/getComputedStyle-insets-relative.html	TIMEOUT	0/1
-/css/cssom/getComputedStyle-insets-relpos-block-in-inline.html	OK	0/4	passes
+/css/cssom/getComputedStyle-insets-relpos-block-in-inline.html	OK	2/4
+	FAIL	bottom
+	FAIL	top
 /css/cssom/getComputedStyle-insets-relpos-inline-002.html	OK	0/4	passes
 /css/cssom/getComputedStyle-insets-relpos-inline.html	TIMEOUT	0/1
 /css/cssom/getComputedStyle-insets-static.html	TIMEOUT	0/1
 /css/cssom/getComputedStyle-insets-sticky-container-for-abspos.html	TIMEOUT	0/1
 /css/cssom/getComputedStyle-insets-sticky.html	TIMEOUT	0/1
-/css/cssom/getComputedStyle-layout-dependent-removed-ib-sibling.html	OK	0/1	passes
-/css/cssom/getComputedStyle-layout-dependent-replaced-into-ib-split.html	OK	0/1	passes
+/css/cssom/getComputedStyle-layout-dependent-removed-ib-sibling.html	OK	1/1
+/css/cssom/getComputedStyle-layout-dependent-replaced-into-ib-split.html	OK	1/1
 /css/cssom/getComputedStyle-line-height.html	OK	4/4
 /css/cssom/getComputedStyle-live.html	OK	1/1
-/css/cssom/getComputedStyle-logical-enumeration.html	OK	0/1	passes
+/css/cssom/getComputedStyle-logical-enumeration.html	OK	1/1
 /css/cssom/getComputedStyle-margins-roundtrip.html	OK	4/4
-/css/cssom/getComputedStyle-math-function-percentage.html	OK	9/12
-	FAIL	getComputedStyle() returns computed value for font-size: calc(100% + 20px)
-	FAIL	getComputedStyle() returns computed value for font-size: calc(50% + 1rem)
-	FAIL	getComputedStyle() returns computed value for font-size: max(1rem, 150%)
+/css/cssom/getComputedStyle-math-function-percentage.html	OK	12/12
 /css/cssom/getComputedStyle-mutations.html	OK	8/9
 	FAIL	Replacing an attribute updates the computed style
 /css/cssom/getComputedStyle-pointerEvents.html	OK	3/3
 /css/cssom/getComputedStyle-property-order.html	OK	1/1
-/css/cssom/getComputedStyle-pseudo-checkmark.html	OK	1/3	passes
-	PASS	Resolution of width is correct when pseudo-element argument is ignored (due to no colon)
+/css/cssom/getComputedStyle-pseudo-checkmark.html	OK	2/3
+	FAIL	Resolution of width is correct for pseudo-element (due to double-colon)
 /css/cssom/getComputedStyle-pseudo-class.html	OK	1/1
-/css/cssom/getComputedStyle-pseudo-picker-icon.html	OK	1/3	passes
-	PASS	Resolution of width is correct when pseudo-element argument is ignored (due to no colon)
+/css/cssom/getComputedStyle-pseudo-picker-icon.html	OK	2/3
+	FAIL	Resolution of width is correct for pseudo-element (due to double-colon)
 /css/cssom/getComputedStyle-pseudo-picker.html	OK	7/9
 	FAIL	::picker(select) on non-select element resolves the style
 	FAIL	::picker(select) returns picker element style
@@ -870,20 +588,22 @@
 	FAIL	This pseudo-element should parse: ::highlight( name 
 	FAIL	This pseudo-element should parse: ::highlight(name\t
 	FAIL	This pseudo-element should parse: ::highlight(name)
-/css/cssom/getComputedStyle-pseudo.html	OK	3/28	passes
+/css/cssom/getComputedStyle-pseudo.html	OK	12/28	passes
 	PASS	CSSStyleDeclaration is immutable
+	PASS	Dynamically change to display: contents on pseudo-elements
+	PASS	Item-based blockification of pseudo-elements
 	PASS	Prefixed ::-webkit-file-upload-button does not resolve in getComputedStyle
+	PASS	Resolution of pseudo-element styles in display: none elements
+	PASS	Resolution of width is correct for ::before and ::after pseudo-elements (double-colon)
+	PASS	Resolution of width is correct for ::before and ::after pseudo-elements (single-colon)
+	PASS	Resolution of width is correct for ::before and ::after pseudo-elements of display: contents elements
 	PASS	Resolution of width is correct when pseudo-element argument is ignored (due to no colon)
+	PASS	Resolution of width is correct when pseudo-element argument is invalid (due to a trailing token)
+	PASS	Unknown pseudo-elements
+	PASS	display: contents on pseudo-elements
 /css/cssom/getComputedStyle-resolved-colors.html	OK	13/13
 /css/cssom/getComputedStyle-resolved-min-max-clamping.html	OK	1/1
-/css/cssom/getComputedStyle-resolved-min-size-auto.html	OK	9/16
-	FAIL	Resolved value of min-width & min-height 'auto' keyword behaves as expected on element with id="block-box"
-	FAIL	Resolved value of min-width & min-height 'auto' keyword behaves as expected on element with id="display-none"
-	FAIL	Resolved value of min-width & min-height 'auto' keyword behaves as expected on element with id="display-none-subtree-flex-item"
-	FAIL	Resolved value of min-width & min-height 'auto' keyword behaves as expected on element with id="display-none-subtree-grid-item"
-	FAIL	Resolved value of min-width & min-height 'auto' keyword behaves as expected on element with id="display-none-subtree-valid-aspect-ratio"
-	FAIL	Resolved value of min-width & min-height 'auto' keyword behaves as expected on element with id="display-none-valid-aspect-ratio"
-	FAIL	Resolved value of min-width & min-height 'auto' keyword behaves as expected on element with id="inline-box"
+/css/cssom/getComputedStyle-resolved-min-size-auto.html	OK	16/16
 /css/cssom/getComputedStyle-root-variables.html	OK	1/1
 /css/cssom/getComputedStyle-root.html	OK	1/1
 /css/cssom/getComputedStyle-ruby-width-height.html	OK	4/5
@@ -896,25 +616,20 @@
 /css/cssom/getComputedStyle-visibility-override.html	OK	2/2
 /css/cssom/getComputedStyle-visibility-unset.html	OK	2/2
 /css/cssom/getComputedStyle-width-scroll.tentative.html	OK	1/1
-/css/cssom/grouping-rule-no-nested-declarations.html	OK	4/5
-	FAIL	Declaration inside @media in nesting context is correctly wrapped as CSSNestedDeclarations
+/css/cssom/grouping-rule-no-nested-declarations.html	OK	5/5
 /css/cssom/historical.html	OK	20/20
 /css/cssom/idlharness.html	OK	0/1	passes
-/css/cssom/import-namespace-invalid-prelude.html	OK	2/8	passes
-	PASS	Valid @import with URL string is kept
-	PASS	Valid @namespace with URL is kept
-/css/cssom/inline-style-001.html	OK	4/5
-	FAIL	shorthand_properties
-/css/cssom/insertRule-across-context.html	OK	1/2
-	FAIL	The constructor of inserted rule object must be from iframe for new CSSStyleSheet()
-/css/cssom/insertRule-charset-no-index.html	OK	0/2	passes
+/css/cssom/import-namespace-invalid-prelude.html	OK	8/8
+/css/cssom/inline-style-001.html	OK	5/5
+/css/cssom/insertRule-across-context.html	OK	0/2	passes
+/css/cssom/insertRule-charset-no-index.html	OK	2/2
 /css/cssom/insertRule-font-face.html	OK	1/1
-/css/cssom/insertRule-import-no-index.html	OK	0/2	passes
-/css/cssom/insertRule-namespace-after-import.html	OK	0/2	passes
-/css/cssom/insertRule-namespace-no-index.html	OK	0/3	passes
+/css/cssom/insertRule-import-no-index.html	OK	2/2
+/css/cssom/insertRule-namespace-after-import.html	OK	2/2
+/css/cssom/insertRule-namespace-no-index.html	OK	3/3
 /css/cssom/insertRule-no-index.html	OK	2/2
-/css/cssom/insertRule-syntax-error-01.html	OK	0/1	passes
-/css/cssom/invalid-pseudo-elements.html	OK	0/1	passes
+/css/cssom/insertRule-syntax-error-01.html	OK	1/1
+/css/cssom/invalid-pseudo-elements.html	OK	1/1
 /css/cssom/link-element-stylesheet-title.html	OK	0/2	passes
 /css/cssom/medialist-appendmedium-parse-single-and-dedup.html	OK	1/3	passes
 	PASS	appendMedium does not append a duplicate medium
@@ -926,308 +641,101 @@
 /css/cssom/medialist-interfaces-004.html	OK	2/2
 /css/cssom/medialist-mutation-after-owner-gc.html	TIMEOUT	0/9	passes
 /css/cssom/mediaquery-sort-dedup.html	OK	2/2
-/css/cssom/nested-import-namespace-invalid.html	OK	0/4	passes
-/css/cssom/overflow-serialization.html	OK	4/10	passes
-	PASS	Single value overflow on element with CSS-wide keyword should serialize correctly.
-	PASS	Single value overflow on element with non-CSS-wide keyword should serialize correctly.
-	PASS	Single value overflow with CSS-wide keyword should serialize correctly.
-	PASS	Single value overflow with non-CSS-wide keyword should serialize correctly.
+/css/cssom/nested-import-namespace-invalid.html	OK	3/4
+	FAIL	@import inside @media is dropped but subsequent rules survive
+/css/cssom/overflow-serialization.html	OK	10/10
 /css/cssom/page-descriptors.html	OK	0/21	passes
 /css/cssom/preferred-stylesheet-order.html	OK	0/1	passes
 /css/cssom/preferred-stylesheet-reversed-order.html	OK	0/1	passes
-/css/cssom/property-accessors.html	OK	0/9	passes
+/css/cssom/property-accessors.html	OK	9/9
 /css/cssom/resolved-border-width.html	OK	2/2
 /css/cssom/rule-restrictions.html	OK	0/2	passes
-/css/cssom/selectorSerialize.html	OK	14/23
-	FAIL	:nth-child serialization produces canonical form
-	FAIL	escaped character (\\) in element name with any namespace without default
-	FAIL	escaped character as code point in attribute name
-	FAIL	single pseudo (simple) selector ":not" which accepts arguments in the sequence of simple selectors that is not a universal selector
-	FAIL	single pseudo (simple) selector ":nth-last-of-type" which accepts arguments in the sequence of simple selectors that is not a universal selector
-	FAIL	single pseudo (simple) selector "lang" which accepts arguments in the sequence of simple selectors that is not a universal selector
-	FAIL	single pseudo (simple) selector "nth-child" which accepts arguments in the sequence of simple selectors that is not a universal selector
-	FAIL	single pseudo (simple) selector "nth-last-child" which accepts arguments in the sequence of simple selectors that is not a universal selector
-	FAIL	single pseudo (simple) selector "nth-of-child" which accepts arguments in the sequence of simple selectors that is not a universal selector
+/css/cssom/selectorSerialize.html	OK	23/23
 /css/cssom/selectorText-modification-restyle-002.html	OK	1/2
 	FAIL	Check that color changes correctly after shadow stylesheet selector and #container class is changed.
 /css/cssom/serialization-CSSDeclaration-with-important.html	OK	4/4
-/css/cssom/serialize-all-longhands.html	OK	1/2
-	FAIL	Computed style
+/css/cssom/serialize-all-longhands.html	OK	2/2
 /css/cssom/serialize-custom-props.html	OK	20/20
-/css/cssom/serialize-media-rule.html	OK	0/12	passes
-/css/cssom/serialize-namespaced-type-selectors.html	OK	31/60
-	FAIL	Type selector with any namespace
-	FAIL	Type selector with any namespace followed by attribute selector
-	FAIL	Type selector with any namespace followed by class
-	FAIL	Type selector with any namespace followed by id
-	FAIL	Type selector with any namespace followed by pseudo class
-	FAIL	Type selector with any namespace followed by pseudo element
-	FAIL	Type selector with namespace equal to default namespace
-	FAIL	Type selector with namespace equal to default namespace followed by attribute selector
-	FAIL	Type selector with namespace equal to default namespace followed by class
-	FAIL	Type selector with namespace equal to default namespace followed by id
-	FAIL	Type selector with namespace equal to default namespace followed by pseudo class
-	FAIL	Type selector with namespace equal to default namespace followed by pseudo element
-	FAIL	Universal selector followed by attribute selector
-	FAIL	Universal selector followed by class
-	FAIL	Universal selector followed by id
-	FAIL	Universal selector followed by pseudo class
-	FAIL	Universal selector followed by pseudo element
-	FAIL	Universal selector in any namespace
-	FAIL	Universal selector in any namespace followed by attribute selector
-	FAIL	Universal selector in any namespace followed by class
-	FAIL	Universal selector in any namespace followed by id
-	FAIL	Universal selector in any namespace followed by pseudo class
-	FAIL	Universal selector in any namespace followed by pseudo element
-	FAIL	Universal selector with namespace equal to default namespace
-	FAIL	Universal selector with namespace equal to default namespace followed by attribute selector
-	FAIL	Universal selector with namespace equal to default namespace followed by class
-	FAIL	Universal selector with namespace equal to default namespace followed by id
-	FAIL	Universal selector with namespace equal to default namespace followed by pseudo class
-	FAIL	Universal selector with namespace equal to default namespace followed by pseudo element
-/css/cssom/serialize-values.html	OK	533/697
-	FAIL	background-image: url(http://localhost/)
-	FAIL	background-position: -.1em -.1em
-	FAIL	background-position: -.1em -.5%
-	FAIL	background-position: -.1em -0px
-	FAIL	background-position: -.1em -1px
-	FAIL	background-position: -.1em -5%
-	FAIL	background-position: -.1em .1em
-	FAIL	background-position: -.1em .5%
-	FAIL	background-position: -.1em 0px
-	FAIL	background-position: -.1em 1px
-	FAIL	background-position: -.1em 5%
-	FAIL	background-position: -.1em bottom
-	FAIL	background-position: -.1em center
-	FAIL	background-position: -.1em top
-	FAIL	background-position: -.5% -.1em
-	FAIL	background-position: -.5% -.5%
-	FAIL	background-position: -.5% -0px
-	FAIL	background-position: -.5% -1px
-	FAIL	background-position: -.5% -5%
-	FAIL	background-position: -.5% .1em
-	FAIL	background-position: -.5% .5%
-	FAIL	background-position: -.5% 0px
-	FAIL	background-position: -.5% 1px
-	FAIL	background-position: -.5% 5%
-	FAIL	background-position: -.5% bottom
-	FAIL	background-position: -.5% center
-	FAIL	background-position: -.5% top
-	FAIL	background-position: -0px -.1em
-	FAIL	background-position: -0px -.5%
-	FAIL	background-position: -0px -0px
-	FAIL	background-position: -0px -1px
-	FAIL	background-position: -0px -5%
-	FAIL	background-position: -0px .1em
-	FAIL	background-position: -0px .5%
-	FAIL	background-position: -0px 0px
-	FAIL	background-position: -0px 1px
-	FAIL	background-position: -0px 5%
-	FAIL	background-position: -0px bottom
-	FAIL	background-position: -0px center
-	FAIL	background-position: -0px top
-	FAIL	background-position: -1px -.1em
-	FAIL	background-position: -1px -.5%
-	FAIL	background-position: -1px -0px
-	FAIL	background-position: -1px .1em
-	FAIL	background-position: -1px .5%
-	FAIL	background-position: -5% -.1em
-	FAIL	background-position: -5% -.5%
-	FAIL	background-position: -5% -0px
-	FAIL	background-position: -5% .1em
-	FAIL	background-position: -5% .5%
-	FAIL	background-position: .1em -.1em
-	FAIL	background-position: .1em -.5%
-	FAIL	background-position: .1em -0px
-	FAIL	background-position: .1em -1px
-	FAIL	background-position: .1em -5%
-	FAIL	background-position: .1em .1em
-	FAIL	background-position: .1em .5%
-	FAIL	background-position: .1em 0px
-	FAIL	background-position: .1em 1px
-	FAIL	background-position: .1em 5%
-	FAIL	background-position: .1em bottom
-	FAIL	background-position: .1em center
-	FAIL	background-position: .1em top
-	FAIL	background-position: .5% -.1em
-	FAIL	background-position: .5% -.5%
-	FAIL	background-position: .5% -0px
-	FAIL	background-position: .5% -1px
-	FAIL	background-position: .5% -5%
-	FAIL	background-position: .5% .1em
-	FAIL	background-position: .5% .5%
-	FAIL	background-position: .5% 0px
-	FAIL	background-position: .5% 1px
-	FAIL	background-position: .5% 5%
-	FAIL	background-position: .5% bottom
-	FAIL	background-position: .5% center
-	FAIL	background-position: .5% top
-	FAIL	background-position: 0px -.1em
-	FAIL	background-position: 0px -.5%
-	FAIL	background-position: 0px -0px
-	FAIL	background-position: 0px .1em
-	FAIL	background-position: 0px .5%
-	FAIL	background-position: 1px -.1em
-	FAIL	background-position: 1px -.5%
-	FAIL	background-position: 1px -0px
-	FAIL	background-position: 1px .1em
-	FAIL	background-position: 1px .5%
-	FAIL	background-position: 5% -.1em
-	FAIL	background-position: 5% -.5%
-	FAIL	background-position: 5% -0px
-	FAIL	background-position: 5% .1em
-	FAIL	background-position: 5% .5%
-	FAIL	background-position: center -.1em
-	FAIL	background-position: center -.5%
-	FAIL	background-position: center -0px
-	FAIL	background-position: center .1em
-	FAIL	background-position: center .5%
-	FAIL	background-position: left -.1em
-	FAIL	background-position: left -.5%
-	FAIL	background-position: left -0px
-	FAIL	background-position: left .1em
-	FAIL	background-position: left .5%
-	FAIL	background-position: right -.1em
-	FAIL	background-position: right -.5%
-	FAIL	background-position: right -0px
-	FAIL	background-position: right .1em
-	FAIL	background-position: right .5%
-	FAIL	baseline-shift: .1em
-	FAIL	baseline-shift: .5%
-	FAIL	border-bottom-width: .1em
-	FAIL	border-left-width: .1em
-	FAIL	border-right-width: .1em
-	FAIL	border-spacing: .1em
-	FAIL	border-top-width: .1em
-	FAIL	bottom: .1em
-	FAIL	bottom: .5%
-	FAIL	content: 'string'
-	FAIL	content: counter(par-num, decimal)
-	FAIL	content: url(http://localhost/)
-	FAIL	font-family: 'Lucida Grande'
-	FAIL	font-size: .1em
-	FAIL	font-size: .5%
-	FAIL	height: .1em
-	FAIL	height: .5%
-	FAIL	left: .1em
-	FAIL	left: .5%
-	FAIL	letter-spacing: .1em
-	FAIL	line-height: -0
-	FAIL	line-height: .1em
-	FAIL	line-height: .5%
-	FAIL	list-style-image: url(http://localhost/)
-	FAIL	margin-bottom: .1em
-	FAIL	margin-bottom: .5%
-	FAIL	margin-left: .1em
-	FAIL	margin-left: .5%
-	FAIL	margin-right: .1em
-	FAIL	margin-right: .5%
-	FAIL	margin-top: .1em
-	FAIL	margin-top: .5%
-	FAIL	max-height: .1em
-	FAIL	max-height: .5%
-	FAIL	max-width: .1em
-	FAIL	max-width: .5%
-	FAIL	min-height: .1em
-	FAIL	min-height: .5%
-	FAIL	min-width: .1em
-	FAIL	min-width: .5%
-	FAIL	outline-width: .1em
-	FAIL	padding-bottom: .1em
-	FAIL	padding-bottom: .5%
-	FAIL	padding-left: .1em
-	FAIL	padding-left: .5%
-	FAIL	padding-right: .1em
-	FAIL	padding-right: .5%
-	FAIL	padding-top: .1em
-	FAIL	padding-top: .5%
-	FAIL	right: .1em
-	FAIL	right: .5%
-	FAIL	text-indent: .1em
-	FAIL	text-indent: .5%
-	FAIL	top: .1em
-	FAIL	top: .5%
-	FAIL	width: .1em
-	FAIL	width: .5%
-	FAIL	word-spacing: .1em
-/css/cssom/serialize-variable-reference-whitespace.html	OK	7/8
-	FAIL	Longhand set to a color through an IDL attribute is trimmed
+/css/cssom/serialize-media-rule.html	OK	11/12
+	FAIL	features - character case normalization
+/css/cssom/serialize-namespaced-type-selectors.html	OK	60/60
+/css/cssom/serialize-values.html	OK	673/697
+	FAIL	alignment-baseline: alphabetic
+	FAIL	alignment-baseline: central
+	FAIL	alignment-baseline: ideographic
+	FAIL	alignment-baseline: mathematical
+	FAIL	orphans: 101
+	FAIL	orphans: inherit
+	FAIL	outline-color: auto
+	FAIL	page-break-after: always
+	FAIL	page-break-after: auto
+	FAIL	page-break-after: avoid
+	FAIL	page-break-after: inherit
+	FAIL	page-break-after: left
+	FAIL	page-break-after: right
+	FAIL	page-break-before: always
+	FAIL	page-break-before: auto
+	FAIL	page-break-before: avoid
+	FAIL	page-break-before: inherit
+	FAIL	page-break-before: left
+	FAIL	page-break-before: right
+	FAIL	page-break-inside: auto
+	FAIL	page-break-inside: avoid
+	FAIL	page-break-inside: inherit
+	FAIL	widows: 101
+	FAIL	widows: inherit
+/css/cssom/serialize-variable-reference-whitespace.html	OK	8/8
 /css/cssom/serialize-variable-reference.html	OK	4/4
 /css/cssom/serialize-whitespace.html	OK	1/1
 /css/cssom/set-selector-text-attachment.html	OK	1/1
-/css/cssom/setproperty-custom-property-override-important.html	OK	4/5
-	FAIL	Within one declaration block, a later normal custom property does not override an earlier important one
-/css/cssom/setproperty-null-undefined.html	OK	3/4
-	FAIL	Verify that setting a CSS property to undefined has no effect.
-/css/cssom/shadow-dom-style-sheet.html	OK	1/3	passes
-	PASS	Style element in shadow root has a CSSStyleSheet
-/css/cssom/shorthand-serialization.html	OK	3/7	passes
-	PASS	Shorthand serialization with 'initial' value, longhands set individually, one with important flag.
-	PASS	Shorthand serialization with 'initial' value.
-	PASS	Shorthand serialization with variable and variable from other shorthand.
-/css/cssom/shorthand-values.html	OK	6/21	passes
-	PASS	The serialization of border-width: 1px; should be canonical.
-	PASS	The serialization of border: 1px red; should be canonical.
-	PASS	The serialization of border: 1px solid red; should be canonical.
-	PASS	The serialization of border: red; should be canonical.
-	PASS	The serialization of font-family: sans-serif; line-height: 2em; font-size: 3em; font-style: italic; font-weight: bold; should be canonical.
-	PASS	The serialization of list-style-type: lower-alpha; should be canonical.
-/css/cssom/style-attr-stray-braces.tentative.html	OK	4/16	passes
-	PASS	cssText setter: z-index: 1; }
-	PASS	cssText setter: }; z-index: 1
-	PASS	style attribute: z-index: 1; }
-	PASS	style attribute: }; z-index: 1
+/css/cssom/setproperty-custom-property-override-important.html	OK	5/5
+/css/cssom/setproperty-null-undefined.html	OK	4/4
+/css/cssom/shadow-dom-style-sheet.html	OK	2/3
+	FAIL	insertRule() and deleteRule() work on a pre-populated shadow root stylesheet
+/css/cssom/shorthand-serialization.html	OK	7/7
+/css/cssom/shorthand-values.html	OK	19/20
+	FAIL	The serialization of outline-width: 2px; outline-style: dotted; outline-color: blue; should be canonical.
+/css/cssom/style-attr-stray-braces.tentative.html	OK	10/16
+	FAIL	cssText setter: z-index: 1; }color: red
+	FAIL	cssText setter: } color: red; z-index: 1
+	FAIL	cssText setter: }color: red
+	FAIL	style attribute: z-index: 1; }color: red
+	FAIL	style attribute: } color: red; z-index: 1
+	FAIL	style attribute: }color: red
 /css/cssom/style-attr-update-across-documents.html	TIMEOUT	0/1	passes
-/css/cssom/style-background-position-longhands.html	OK	0/3	passes
-/css/cssom/style-background-position.html	OK	1/7	passes
-	PASS	Sanity check
-/css/cssom/style-background-repeat.html	OK	2/3
-	FAIL	2 values
-/css/cssom/style-background-shorthand-overwrite.html	OK	2/4
-	FAIL	overwrite, specified
-	FAIL	without overwrite, specified
-/css/cssom/style-backgroundcolor-oklch.html	OK	0/1	passes
+/css/cssom/style-background-position-longhands.html	OK	3/3
+/css/cssom/style-background-position.html	OK	7/7
+/css/cssom/style-background-repeat.html	OK	3/3
+/css/cssom/style-background-shorthand-overwrite.html	OK	4/4
+/css/cssom/style-backgroundcolor-oklch.html	OK	1/1
 /css/cssom/style-backgroundcolor-table-row.html	OK	1/1
 /css/cssom/style-backgroundimage-lineargradient.html	OK	1/1
-/css/cssom/style-border-shorthand-var.html	OK	0/1	passes
-/css/cssom/style-color-values.html	OK	3/6
-	FAIL	Color function
-	FAIL	Hex color notation
-	FAIL	System color keyword
-/css/cssom/style-color.html	OK	1/4	passes
-	PASS	Setting a color with a decimal transparency should update the style
-/css/cssom/style-cssText-mutations.html	OK	1/4	passes
-	PASS	cssText reflects style attribute replacement and removal
+/css/cssom/style-border-shorthand-var.html	OK	1/1
+/css/cssom/style-color-values.html	OK	6/6
+/css/cssom/style-color.html	OK	4/4
+/css/cssom/style-cssText-mutations.html	OK	3/4
+	FAIL	rule cssText reflects property, priority, shorthand, and declaration replacements
 /css/cssom/style-element-inline-important.html	OK	1/1
 /css/cssom/style-element-insertion-removal-computed.html	OK	2/2
-/css/cssom/style-font-shorthand.html	OK	0/1	passes
+/css/cssom/style-font-shorthand.html	OK	1/1
 /css/cssom/style-global-variable.html	OK	1/1
-/css/cssom/style-set-cssText.html	OK	1/3	passes
-	PASS	initial value of cssRule.style.cssText
+/css/cssom/style-set-cssText.html	OK	3/3
 /css/cssom/style-set-custom-property-priority.html	OK	3/3
 /css/cssom/style-set-custom-property.html	OK	1/1
-/css/cssom/style-set-property.html	OK	15/21
+/css/cssom/style-set-property.html	OK	19/21
 	FAIL	set Symbol for div.style[property]
 	FAIL	set toString() returning whitespace for div.style.setProperty custom property
-	FAIL	set undefined for cssRule.style.setProperty
-	FAIL	set undefined for div.style.setProperty
-	FAIL	set undefined for div.style.setProperty custom property
-	FAIL	set undefined for div.style[property]
-/css/cssom/style-sheet-interfaces-001.html	OK	3/7	passes
-	PASS	CSSStyleSheet_property_values
-	PASS	sheet_property
-	PASS	sheet_property_updates
+/css/cssom/style-sheet-interfaces-001.html	OK	4/7
+	FAIL	CSSStyleSheet_properties
+	FAIL	StyleSheet_property_values
+	FAIL	disabled attribute getter/setter
 /css/cssom/style-sheet-interfaces-002.html	OK	2/2
-/css/cssom/style-width-calc-vh-vw.html	OK	0/1	passes
+/css/cssom/style-width-calc-vh-vw.html	OK	1/1
 /css/cssom/stylesheet-title.html	OK	0/2	passes
 /css/cssom/stylesheets-in-non-rendered-document.html	OK	0/3	passes
 /css/cssom/system-color-inherit.html	OK	2/2
-/css/cssom/system-color-lowercase.html	OK	1/4	passes
-	PASS	Sanity check
-/css/cssom/ttwf-cssom-doc-ext-load-count.html	OK	2/3
-	FAIL	stylesheet.css should be unloaded and styleSheets.length === 0
+/css/cssom/system-color-lowercase.html	OK	4/4
+/css/cssom/ttwf-cssom-doc-ext-load-count.html	OK	3/3
 /css/cssom/ttwf-cssom-doc-ext-load-tree-order.html	OK	6/6
 /css/cssom/ttwf-cssom-document-extension.html	OK	1/1
-/css/cssom/variable-names.html	OK	2/6	passes
-	PASS	custom property '---'
-	PASS	custom property '--a'
+/css/cssom/variable-names.html	OK	6/6

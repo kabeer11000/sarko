@@ -318,6 +318,15 @@ impl BaseDocument {
                 for anon_id in old_anonymous_blocks {
                     doc.deallocate_anonymous_block(anon_id);
                 }
+                // sarko patch: children this round leaves out of layout (collapsed
+                // whitespace, the whitespace in a dropped whitespace-only anonymous block)
+                // are never re-parented below, so they kept pointing at the anonymous
+                // block just freed; inline_root_ancestor then panicked on the stale key.
+                // Collection sets it again for every child it keeps.
+                for i in 0..doc.nodes[node_id].children.len() {
+                    let child_id = doc.nodes[node_id].children[i];
+                    doc.nodes[child_id].layout_parent.set(None);
+                }
 
                 let mut collected = LayoutChildren::default();
                 collect_layout_children(doc, node_id, &mut collected);

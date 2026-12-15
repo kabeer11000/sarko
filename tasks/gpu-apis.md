@@ -1,7 +1,10 @@
 # WebGPU and WebGL
 
 Requested 2026-12-14. Stream `gpu-apis` (worktree sarko-wt/gpu-apis). Steps 1-3 (WebGPU core,
-canvas `webgpu` context, hibernation) landed 2026-12-15; step 4 (WebGL) not started, design below.
+canvas `webgpu` context, hibernation) landed 2026-12-15. Second round (2026-12-15): the
+renderer's device is shared, GPU-renderer canvases present through the compositor, dropped
+wrappers are released (FinalizationRegistry), tab close drops GPU objects, WebGPU CTS subset
+in the WPT runner. Step 4 (WebGL) not started, design below.
 
 ## What exists (src/gpu)
 - `boot.js` (per realm, cheap): `navigator.gpu` (secure contexts), `GPUBufferUsage` and the
@@ -30,22 +33,35 @@ canvas `webgpu` context, hibernation) landed 2026-12-15; step 4 (WebGL) not star
   strings; same js.rs/js_sm change as the encoding stream).
 
 ## Design decisions
-- **Own wgpu device per GPUDevice** on a process-wide adapter (DX12 first, like render.rs),
-  not the renderer's device: the renderer's device lives on the render thread and may be CPU.
-  Upgrade path: share the renderer device and hand canvas textures to the compositor.
+- **The renderer's device** (device.rs `share`, called by render.rs once the GPU renderer is
+  up): a GPUDevice whose required features and limits it covers is that wgpu device, so the
+  first WebGPU call (also after a revive) opens nothing. Errors on it come from per-op wgpu
+  error scopes (`device::scoped`; scopes are per thread, so the render thread keeps its own);
+  page `destroy()` does not destroy it. Otherwise (CPU renderer, content processes, features
+  the renderer lacks) an own device on a process-wide adapter opened in render.rs's backend
+  order (`render::instance_order`). device.features/limits report what was requested over the
+  WebGPU defaults, not what the wgpu device has.
 - **Command recording in JS**: an encoder is one native call at finish() (JSON command list),
   not one per draw. Creating calls are one native call each.
 - **Dedupe** of descriptor-only objects (views, samplers, layouts, bind groups, shaders,
-  pipelines): identical descriptors return the existing id. FinalizationRegistry callbacks do
-  not run here, so per-frame `createBindGroup`/`createView` would otherwise grow forever.
-  Buffers/textures are freed by destroy() only (ponytail: no GC of dropped wrappers).
-- **Presentation by readback** (ponytail): after the task that called getCurrentTexture, the
-  texture is read back (blocking) and becomes the <canvas> element's raster image, exactly like
-  canvas 2D. Works with both renderers and hibernates for free (the bitmap is in the arena).
-  Cost: one w*h*4 readback per frame. Upgrade: compositor texture sharing (render-quality /
-  compositor work).
-- **mapAsync** completes in a later task with a blocking `poll(wait)` (ponytail: waits for the
-  device idle rather than the buffer's last submission).
+  pipelines): identical descriptors return the existing id (counted per live wrapper).
+- **Release** of dropped wrappers: js_sm runs FinalizationRegistry cleanups (after the job
+  queue, then ClearKeptObjects); webgpu.js registers every wrapper with an arena id and op 995
+  drops its reference. When released entries pass 64 and half the log, `compact()` drops those
+  no live entry references (`"#id"` tokens in the JSON) from the log and the table.
+  Selftest: 300 buffers + bind groups churned, log 617 -> 52 entries after gc.
+- **Tab close / navigation** (`gpu::on_close`, engine.rs): the slot's table and compositor
+  textures are dropped at once instead of at process exit.
+- **Presentation**: on the shared device (GPU renderer) present blits the canvas texture
+  into a per-canvas Rgba8Unorm texture (alpha mode applied) that vello draws via
+  `override_image`, keyed by an outside stand-in blob (compose.rs). The element image gets a
+  new arena blob id per present over shared bytes (so retained layers repaint); the mirror
+  swaps it for the stand-in. No readback per frame; at freeze the pixels are read back once so
+  a hibernated tab shows its last frame anywhere. Own devices (CPU renderer) keep the blocking
+  readback into the element image.
+- **mapAsync** validates and maps synchronously with a blocking `poll(wait)` (ponytail: waits
+  for the device idle rather than the buffer's last submission), so error scopes around the
+  call see its errors; the promise settles in a microtask (unmap() before then aborts it).
 - Errors: wgpu reports validation errors synchronously into our handler; scopes are kept in
   Rust per device (wgpu's own scopes are thread-local and !Send). Uncaptured errors are drained
   once per task that used the device and dispatched as GPUUncapturedErrorEvent.
@@ -67,11 +83,12 @@ canvas `webgpu` context, hibernation) landed 2026-12-15; step 4 (WebGL) not star
 
 ## Measured (2026-12-15, GTX-class desktop, release build)
 - Selftest page: 16 objects, freeze readback 32 KB in 0.6-1.0 ms.
-- First GPU use after a cross-process revive: 400-800 ms, almost all of it opening the wgpu
-  instance/adapter (DX12 440-580 ms, Vulkan 234 ms) and the device (DX12 110-170 ms, Vulkan
-  78 ms); replaying 15 objects + uploads ~15 ms. `on_revive` starts the adapter on a thread so
-  a gap between revive and first use hides it. Upgrade: share the renderer's instance/adapter
-  (render.rs) in GUI runs, which removes the adapter cost entirely.
+- First GPU use after a cross-process revive, GPU renderer (shared device): 24-28 ms
+  (replaying the objects + uploads; no adapter or device opened). With an own device (CPU
+  renderer) it was 400-800 ms, almost all opening the instance/adapter (DX12 440-580 ms,
+  Vulkan 234 ms) and the device (DX12 110-170 ms, Vulkan 78 ms); `on_revive` starts the
+  adapter on a thread there so a gap before first use hides it.
+- WebGPU CTS subset (169 tests from 26 spec files): see tasks/conformance.md.
 - Boot: boot.js A/B (SARKO_BOOT_JS_DIR with an empty gpu/boot.js) shows no difference within
   noise; the Wikipedia `conform` lap is bimodal (3-4 ms or 40-75 ms) with or without it.
 - Idle: no timers or threads unless a page uses WebGPU.
@@ -84,7 +101,15 @@ canvas `webgpu` context, hibernation) landed 2026-12-15; step 4 (WebGL) not star
 WGSL compilation messages, triangle into a texture (readback) and into a <canvas> (pixel check
 through the CPU renderer), cross-process hibernate/revive: canvas pixels without GPU work, then
 a compute pass and a redraw with the pre-hibernation buffers and pipelines.
+The parent runs on the CPU renderer (readback path) and checks FinalizationRegistry release
+(gc() via SARKO_SM_TESTING); the child revives on the GPU renderer and checks compositor
+presentation and that the first use opens no device (< 200 ms).
 `SARKO_GPU_TRACE=1` prints freeze/rebuild sizes and times.
+WebGPU CTS: `browser --selftest --wpt sarko-webgpu --wpt-jobs 6` (one URL per CTS test;
+baseline tests/wpt/expect/sarko-webgpu.txt, NOTRUN counts of the timeout-bound tests vary
+between runs). Re-import: `scripts/wpt/webgpu-cts.sh [cts commit]` (builds gpuweb/cts on the
+VM, copies the helpers and the spec files listed in it, then `webgpu-cts-manifest.py`
+regenerates the manifest lines).
 
 ## Shared-file hooks (lead review)
 - jsdom.rs: `gpu::capture` (captures), `gpu::install` (after conform.js), dispatcher
@@ -92,7 +117,17 @@ a compute pass and a redraw with the pre-hibernation buffers and pipelines.
 - web/mod.rs on_freeze: `gpu::on_freeze(p)` first line (before the WebState early return).
 - lib.rs `pub mod gpu`; bin/browser.rs `--gpu-apis` flag; Cargo.toml `wgpu-types` serde.
 - js.rs / js_sm/mod.rs: Arg::Bytes / Ret::Bytes, identical to the encoding stream's hunk.
-- CLAUDE.md registries: user word 5, ops 960-1099.
+- CLAUDE.md registries: user word 5, ops 960-1099 (963 retired).
+- Second round: render.rs `instance_order()` (backend order shared with device.rs) and
+  `crate::gpu::share(...)` before `GpuRender::new`; render_gpu.rs `gpu::sync_overrides` at
+  the start of `frame`; render_mirror.rs `gpu::mirror_blob` in `blob()` and `is_stand_in` in
+  `mip()`; engine.rs `gpu::on_close(slot)` in `document_arrived` and `close_tab`; web/mod.rs
+  `gpu::on_revive`; js_sm/mod.rs FinalizationRegistry host callback (`fr_queue`, run in
+  `run_jobs`) and a dynamic import() fix (`LoadRequestedModules` before
+  `FinishLoadingImportedModule`: import() of a fresh module rejected with "unexpected status:
+  New"); jsdom.rs `need_module` no longer queues fetched-only module sources in `order` (an
+  inline module with imports ran before the classic scripts around it). The last two made the
+  CTS runnable; html/ and wasm/ WPT: 0 regressions, 60 new passes (baselines updated).
 
 ## Remaining
 1. WebGL 2/1 (step 4). Plan: GL state machine in Rust over the same device; GLSL ES 1.00/3.00
@@ -104,6 +139,12 @@ a compute pass and a redraw with the pre-hibernation buffers and pipelines.
    WebGPU (preserveDrawingBuffer: copy-on-present); readPixels via readback. JS side records
    draw calls like encoders and flushes per task. Context loss = device loss.
 2. Render bundles, importExternalTexture, timestamp queries, compressed texture save.
-3. WebGPU CTS subset and Khronos WebGL subset through the WPT runner (tasks/conformance.md);
-   Linux via lavapipe on the VM.
-4. Real sites: webgpu samples (hello triangle, compute boids), three.js WebGPU examples.
+3. CTS: the big createTexture/createBindGroup tests still hit the 60 s harness timeout
+   (~50 ms per case, mostly event-loop hops in the runner); external textures; getMappedRange
+   on invalid mappedAtCreation buffers; map_ArrayBuffer postMessage detach; widen the spec
+   list (command encoding, render/compute operation). Khronos WebGL subset once WebGL exists
+   (webgl/ is not imported yet). Linux via lavapipe on the VM.
+4. prelude.js invoke() calls `on<type>` handler properties after the listeners instead of
+   registering them as listeners (wrong order; double calls for classes that register them);
+   webgpu.js hides `onuncapturederror` during its own dispatch (ponytail).
+5. Real sites: webgpu samples (hello triangle, compute boids), three.js WebGPU examples.
