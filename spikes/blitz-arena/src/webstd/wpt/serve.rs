@@ -108,6 +108,7 @@ fn serve(root: &Path, port: u16, mut s: TcpStream) {
     let path = match path.as_str() {
         "/resources/WebIDLParser.js" => "/resources/webidl2/lib/webidl2.js".to_string(),
         "/resources/testharnessreport.js" => "/sarko-testharnessreport.js".to_string(),
+        "/resources/testdriver-vendor.js" => "/sarko-testdriver-vendor.js".to_string(),
         _ => path,
     };
     let body: Option<Vec<u8>> = if path.contains("..") {

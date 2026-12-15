@@ -180,7 +180,14 @@ fn tls_config() -> Result<rustls::ClientConfig, String> {
     // ring's default puts P-384 first; browsers offer (and key-share) X25519 first.
     use rustls::crypto::ring::kx_group;
     provider.kx_groups = vec![kx_group::X25519, kx_group::SECP256R1, kx_group::SECP384R1];
-    let roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+    let mut roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+    // wpt-infra: SARKO_EXTRA_CA=<pem file> trusts a test CA (wpt's tools/certs/cacert.pem).
+    if let Some(pem) = std::env::var_os("SARKO_EXTRA_CA").and_then(|p| std::fs::read(p).ok()) {
+        use rustls::pki_types::{pem::PemObject, CertificateDer};
+        for cert in CertificateDer::pem_slice_iter(&pem).flatten() {
+            let _ = roots.add(cert);
+        }
+    }
     let mut cfg = rustls::ClientConfig::builder_with_provider(Arc::new(provider))
         .with_safe_default_protocol_versions()
         .map_err(|e| e.to_string())?
@@ -214,6 +221,15 @@ fn client() -> Result<reqwest::blocking::Client, String> {
         Some(p) => b.proxy(p),
         None => b.no_proxy(),
     };
+    // wpt-infra: SARKO_HOST_RULES="a.test,b.test=127.0.0.1;c.test=10.0.0.2" resolves those
+    // names to that address (URL port kept), like Chromium's --host-resolver-rules.
+    for rule in std::env::var("SARKO_HOST_RULES").unwrap_or_default().split(';') {
+        let Some((names, ip)) = rule.split_once('=') else { continue };
+        let Ok(ip) = ip.trim().parse::<std::net::IpAddr>() else { continue };
+        for name in names.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+            b = b.resolve(name, std::net::SocketAddr::new(ip, 0));
+        }
+    }
     let c = b.build().map_err(|e| format!("http client: {e}"))?;
     s.client = Some(c.clone());
     Ok(c)
@@ -488,7 +504,8 @@ impl Request<'_> {
     /// Through the HTTP cache: GETs except downloads, credentials and ranges (the cache mode
     /// and Cache-Control / Pragma request headers are cache.rs's business).
     fn cacheable(&self) -> bool {
-        self.method == "GET" && self.kind != "download" && !self.headers.iter().any(|(k, _)| ["authorization", "range"].iter().any(|n| k.eq_ignore_ascii_case(n)))
+        // wpt-infra: SARKO_NO_DISK_CACHE=1 keeps test runs off the disk cache.
+        std::env::var_os("SARKO_NO_DISK_CACHE").is_none() && self.method == "GET" && self.kind != "download" && !self.headers.iter().any(|(k, _)| ["authorization", "range"].iter().any(|n| k.eq_ignore_ascii_case(n)))
     }
 
     fn same_origin(&self) -> bool {

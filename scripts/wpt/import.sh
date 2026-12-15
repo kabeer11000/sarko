@@ -11,6 +11,7 @@ rev="${1:-master}"
 dest=spikes/blitz-arena/tests/wpt
 here=$(cd "$(dirname "$0")" && pwd)
 scp -q "$here/select.py" "$host:/tmp/wpt-select.py"
+scp -q "$dest/sarko-manifest-extra.txt" "$host:/tmp/wpt-extra.txt"
 ssh "$host" "bash -s -- '$rev'" <<'REMOTE'
 set -euo pipefail
 rev=$1
@@ -23,7 +24,7 @@ git fetch -q --depth 1 origin "$rev" && git checkout -q FETCH_HEAD
 dirs=$(python3 -c "import importlib.util as u; s=u.spec_from_file_location('s','/tmp/wpt-select.py'); m=u.module_from_spec(s); s.loader.exec_module(m); print(' '.join(sorted({d.split('/')[0] for d in m.DIRS} | {d for d in m.DIRS if '/' in d})))")
 git sparse-checkout set resources common tools docs interfaces css/support html/resources $dirs
 python3 wpt.py manifest -p /tmp/wpt-MANIFEST.json --no-download >/dev/null 2>&1
-rm -rf /tmp/wpt-sel && python3 /tmp/wpt-select.py . /tmp/wpt-MANIFEST.json /tmp/wpt-sel
+rm -rf /tmp/wpt-sel && python3 /tmp/wpt-select.py . /tmp/wpt-MANIFEST.json /tmp/wpt-sel /tmp/wpt-extra.txt
 git rev-parse HEAD > /tmp/wpt-sel/UPSTREAM
 tar -czf /tmp/wpt-import.tgz -T /tmp/wpt-sel/files.txt -C /tmp/wpt-sel MANIFEST.txt MANIFEST-server.txt skipped.txt UPSTREAM
 REMOTE
@@ -34,4 +35,7 @@ scp -q "$host:/tmp/wpt-import.tgz" "$tgz"
 find "$dest" -mindepth 1 -maxdepth 1 ! -name expect ! -name .gitattributes ! -name 'sarko-*' -exec rm -rf {} +
 tar -xzf "$tgz" -C "$dest"
 rm -f "$tgz"
+# Hand-picked extras from other streams (sarko-manifest-extra.txt), without duplicates.
+grep -v '^#' "$dest/sarko-manifest-extra.txt" | grep -v '^$' >> "$dest/MANIFEST.txt" || true
+awk -F'	' '/^#/ || !seen[$1]++' "$dest/MANIFEST.txt" > "$dest/MANIFEST.tmp" && mv "$dest/MANIFEST.tmp" "$dest/MANIFEST.txt"
 echo "imported $(grep -vc '^#' "$dest/MANIFEST.txt") tests at $(cat "$dest/UPSTREAM")"
