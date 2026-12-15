@@ -498,6 +498,7 @@ pub(crate) fn paint(
     mirror: &RefCell<Mirror>,
     fx: &RefCell<blitz_paint::EffectsCache>,
     keeps: &mut Vec<u64>,
+    jobs: &mut Vec<FxJob>,
 ) -> Option<LayerFrame> {
     let (w, h) = size;
     if state.size != size {
@@ -542,11 +543,17 @@ pub(crate) fn paint(
     let rec_ms = t_rec.elapsed().as_secs_f64() * 1e3;
     let (mut replay_ms, mut hash_ms) = (0.0, 0.0);
     let mut sh = shared.into_inner();
+    // Every filter job recorded goes to the render side, whatever becomes of this frame:
+    // blitz-paint's EffectsCache now holds their placeholder images and draws them again next
+    // frame without a job, so a dropped job is an unbound image on the render side (the
+    // "unbound placeholder" of tasks/render-quality.md: the single-scene repaint after a
+    // fallback hit the cache entries of the abandoned layer paint).
+    keeps.append(&mut sh.keeps);
     if sh.fallback {
         state.reset();
+        jobs.append(&mut sh.jobs);
         return None;
     }
-    keeps.append(&mut sh.keeps);
 
     // Items: scenes in their space, hashed against what the render side holds.
     let hasher = foldhash::fast::FixedState::default();
@@ -600,6 +607,9 @@ pub(crate) fn paint(
         held.push(hash);
         items.push(Item { space, hash, size, scene: (!same).then_some(scene), jobs, body });
     }
+    // Jobs no changed item draws directly: a filter nested in another filter's region (the
+    // outer job's scene draws it). They run with the frame's jobs, before the items.
+    jobs.append(&mut sh.jobs);
     if crate::render::trace_on() {
         let desc: Vec<String> = items
             .iter()
@@ -627,6 +637,7 @@ pub(crate) fn paint(
     // band with their own hashes would keep the rest; each costs a vello render (~0.7 ms fixed).
     if state.unstable > 0 && !items.iter().any(|i| matches!(i.body, Body::Backdrop { .. })) {
         state.reset();
+        jobs.extend(items.into_iter().flat_map(|i| i.jobs));
         return None;
     }
     state.held = held;

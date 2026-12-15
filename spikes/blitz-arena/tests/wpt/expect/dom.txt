@@ -177,9 +177,10 @@
 /dom/events/event-global-set-before-handleEvent-lookup.window.html	OK	0/1	passes
 /dom/events/event-global.html	OK	0/8	passes
 /dom/events/event-handler-attribute-replace-preserves-passive.html	OK	2/2
-/dom/events/event-listener-not-fully-active-adopted-node.html	CRASH	0/1
+/dom/events/event-listener-not-fully-active-adopted-node.html	OK	1/5	passes
+	PASS	Adopting the target into a fully active iframe's document during dispatch
 /dom/events/event-listener-not-fully-active-callback.html	TIMEOUT	0/4	passes
-/dom/events/event-listener-not-fully-active-navigated.html	CRASH	0/1
+/dom/events/event-listener-not-fully-active-navigated.html	OK	0/3	passes
 /dom/events/event-listener-not-fully-active-target.html	TIMEOUT	0/16	passes
 /dom/events/event-src-element-nullable.html	OK	1/1
 /dom/events/label-default-action.html	OK	1/1
@@ -266,28 +267,50 @@
 /dom/interface-objects.html	ERROR	1/2
 	FAIL	Interface objects properties should not be Enumerable
 /dom/lists/DOMTokenList-Iterable.html	OK	6/6
-/dom/lists/DOMTokenList-coverage-for-attributes.html	ERROR	115/175
+/dom/lists/DOMTokenList-coverage-for-attributes.html	OK	132/175
+	FAIL	a.classList in http://example.com/ namespace should be DOMTokenList.
+	FAIL	a.classList in http://www.w3.org/1998/Math/MathML namespace should be DOMTokenList.
 	FAIL	a.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
 	FAIL	a.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	FAIL	a.classList in null namespace should be DOMTokenList.
+	FAIL	a.relList in http://www.w3.org/1998/Math/MathML namespace should be DOMTokenList.
 	FAIL	a.relList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
 	FAIL	a.relList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	FAIL	area.classList in http://example.com/ namespace should be DOMTokenList.
+	FAIL	area.classList in http://www.w3.org/1998/Math/MathML namespace should be DOMTokenList.
 	FAIL	area.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
 	FAIL	area.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	FAIL	area.classList in null namespace should be DOMTokenList.
 	FAIL	area.relList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	FAIL	iframe.classList in http://example.com/ namespace should be DOMTokenList.
+	FAIL	iframe.classList in http://www.w3.org/1998/Math/MathML namespace should be DOMTokenList.
 	FAIL	iframe.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
 	FAIL	iframe.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	FAIL	iframe.classList in null namespace should be DOMTokenList.
 	FAIL	iframe.sandbox in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	FAIL	link.classList in http://example.com/ namespace should be DOMTokenList.
+	FAIL	link.classList in http://www.w3.org/1998/Math/MathML namespace should be DOMTokenList.
 	FAIL	link.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
 	FAIL	link.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	FAIL	link.classList in null namespace should be DOMTokenList.
 	FAIL	link.relList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
 	FAIL	link.sizes in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	FAIL	output.classList in http://example.com/ namespace should be DOMTokenList.
+	FAIL	output.classList in http://www.w3.org/1998/Math/MathML namespace should be DOMTokenList.
 	FAIL	output.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
 	FAIL	output.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	FAIL	output.classList in null namespace should be DOMTokenList.
 	FAIL	output.htmlFor in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	FAIL	td.classList in http://example.com/ namespace should be DOMTokenList.
+	FAIL	td.classList in http://www.w3.org/1998/Math/MathML namespace should be DOMTokenList.
 	FAIL	td.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
 	FAIL	td.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	FAIL	td.classList in null namespace should be DOMTokenList.
+	FAIL	th.classList in http://example.com/ namespace should be DOMTokenList.
+	FAIL	th.classList in http://www.w3.org/1998/Math/MathML namespace should be DOMTokenList.
 	FAIL	th.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
 	FAIL	th.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	FAIL	th.classList in null namespace should be DOMTokenList.
 /dom/lists/DOMTokenList-iteration.html	OK	4/6
 	FAIL	classList inheritance from Array.prototype
 	FAIL	classList.forEach
@@ -309,18 +332,39 @@
 /dom/nodes/CharacterData-surrogates.html	OK	2/8	passes
 	PASS	Comment.substringData() splitting surrogate pairs
 	PASS	Text.substringData() splitting surrogate pairs
-/dom/nodes/ChildNode-after.html	OK	4/45	passes
+/dom/nodes/ChildNode-after.html	OK	11/45	passes
 	PASS	Comment.after() on a child without any parent.
 	PASS	Element.after() on a child without any parent.
+	PASS	Element.after() when pre-insert behaves like append.
+	PASS	Element.after() with context object itself and node as the arguments, switching positions.
+	PASS	Element.after() with context object itself as the argument.
+	PASS	Element.after() with one element and text as arguments.
+	PASS	Element.after() with only one element as an argument.
+	PASS	Element.after() with only text as an argument.
 	PASS	Element.after() with the empty string as an argument.
+	PASS	Element.after() without any argument.
 	PASS	Text.after() on a child without any parent.
-/dom/nodes/ChildNode-before.html	OK	4/45	passes
+/dom/nodes/ChildNode-before.html	OK	15/45	passes
 	PASS	Comment.before() on a child without any parent.
 	PASS	Element.before() on a child without any parent.
+	PASS	Element.before() when pre-insert behaves like prepend.
+	PASS	Element.before() with all siblings of child as arguments.
+	PASS	Element.before() with context object itself and node as the arguments, switching positions.
+	PASS	Element.before() with context object itself as the argument.
+	PASS	Element.before() with one element and text as arguments.
+	PASS	Element.before() with one sibling of child and text as arguments.
+	PASS	Element.before() with only one element as an argument.
+	PASS	Element.before() with only text as an argument.
+	PASS	Element.before() with some siblings of child as arguments; no changes in tree.
+	PASS	Element.before() with some siblings of child as arguments; no changes in tree; viable sibling is first child.
 	PASS	Element.before() with the empty string as an argument.
+	PASS	Element.before() without any argument.
 	PASS	Text.before() on a child without any parent.
-/dom/nodes/ChildNode-replaceWith.html	OK	3/33	passes
+/dom/nodes/ChildNode-replaceWith.html	OK	6/33	passes
+	PASS	Element.replaceWith() on a parentless child with two elements as arguments.
 	PASS	Element.replaceWith() with empty string as an argument.
+	PASS	Element.replaceWith() with one element and text as arguments.
+	PASS	Element.replaceWith() with only one element as an argument.
 	PASS	Element.replaceWith() with only text as an argument.
 	PASS	Element.replaceWith() without any argument.
 /dom/nodes/Comment-constructor.html	TIMEOUT	14/16
@@ -332,7 +376,7 @@
 /dom/nodes/DOMImplementation-createDocument.html	OK	0/2	passes
 /dom/nodes/DOMImplementation-createDocumentType.html	OK	1/82	passes
 	PASS	DOMImplementation.createDocumentType(qualifiedName, publicId, systemId)
-/dom/nodes/DOMImplementation-createHTMLDocument-with-saved-implementation.html	OK	0/1	passes
+/dom/nodes/DOMImplementation-createHTMLDocument-with-saved-implementation.html	OK	1/1
 /dom/nodes/DOMImplementation-createHTMLDocument.html	OK	1/13	passes
 	PASS	createHTMLDocument(): URL parsing
 /dom/nodes/DOMImplementation-hasFeature.html	OK	137/137
@@ -343,7 +387,8 @@
 /dom/nodes/Document-characterSet-normalization-1.html	TIMEOUT	0/315	passes
 /dom/nodes/Document-characterSet-normalization-2.html	TIMEOUT	0/339	passes
 /dom/nodes/Document-cloneNode-about-base-url-relative.window.html	OK	0/4	passes
-/dom/nodes/Document-cloneNode-about-base-url.window.html	OK	0/5	passes
+/dom/nodes/Document-cloneNode-about-base-url.window.html	OK	1/5	passes
+	PASS	Clone of an about:blank document after detaching the source
 /dom/nodes/Document-cloneNode-base-url-xml.window.html	OK	0/3	passes
 /dom/nodes/Document-cloneNode-base-url.window.html	TIMEOUT	0/11	passes
 /dom/nodes/Document-cloneNode-srcdoc-base-url.window.html	TIMEOUT	0/4	passes
@@ -388,15 +433,14 @@
 /dom/nodes/Document-getElementById.html	OK	17/18
 	FAIL	changing attribute's value via `Attr` gotten from `Element.attribute`.
 /dom/nodes/Document-getElementsByClassName.html	OK	0/1	passes
-/dom/nodes/Document-getElementsByTagName.html	OK	3/18	passes
+/dom/nodes/Document-getElementsByTagName.html	OK	4/18	passes
 	PASS	Caching is allowed
 	PASS	Element in HTML namespace, no prefix, non-ascii characters in name
+	PASS	HTML element with uppercase tagName never matches in HTML Documents
 	PASS	getElementsByTagName('*')
-/dom/nodes/Document-getElementsByTagNameNS.html	OK	4/14	passes
-	PASS	Empty lists
-	PASS	abc element in html namespace
-	PASS	getElementsByTagNameNS('*', '*')
-	PASS	getElementsByTagNameNS('*', 'body')
+/dom/nodes/Document-getElementsByTagNameNS.html	OK	12/14
+	FAIL	Document.getElementsByTagNameNS
+	FAIL	getElementsByTagNameNS() should be a live collection
 /dom/nodes/Document-implementation.html	OK	1/2
 	FAIL	Getting implementation off the same document
 /dom/nodes/Document-importNode.html	OK	0/7	passes
@@ -469,23 +513,20 @@
 	FAIL	Element.closest with context node 'test11' and selector ':invalid'
 	FAIL	Element.closest with context node 'test4' and selector ':has(> :scope)'
 	FAIL	Element.closest with context node 'test4' and selector 'div > :scope'
-/dom/nodes/Element-firstElementChild-namespace.html	OK	0/1	passes
+/dom/nodes/Element-firstElementChild-namespace.html	OK	1/1
 /dom/nodes/Element-firstElementChild.html	OK	1/1
 /dom/nodes/Element-getElementsByClassName.html	OK	1/3	passes
 	PASS	getElementsByClassName should work on disconnected subtrees.
 /dom/nodes/Element-getElementsByTagName-change-document-HTMLNess.html	TIMEOUT	0/1	passes
-/dom/nodes/Element-getElementsByTagName.html	OK	4/19	passes
+/dom/nodes/Element-getElementsByTagName.html	OK	5/19	passes
 	PASS	Caching is allowed
 	PASS	Element in HTML namespace, no prefix, non-ascii characters in name
+	PASS	HTML element with uppercase tagName never matches in HTML Documents
 	PASS	Matching the context object
 	PASS	getElementsByTagName('*')
-/dom/nodes/Element-getElementsByTagNameNS.html	OK	6/16	passes
-	PASS	Empty lists
-	PASS	Matching the context object (specific namespace)
-	PASS	Matching the context object (wildcard namespace)
-	PASS	abc element in html namespace
-	PASS	getElementsByTagNameNS('*', '*')
-	PASS	getElementsByTagNameNS('*', 'body')
+/dom/nodes/Element-getElementsByTagNameNS.html	OK	14/16
+	FAIL	Element.getElementsByTagNameNS
+	FAIL	getElementsByTagNameNS() should be a live collection
 /dom/nodes/Element-hasAttribute.html	OK	2/2
 /dom/nodes/Element-hasAttributes.html	OK	2/2
 /dom/nodes/Element-insertAdjacentElement.html	OK	0/6	passes
@@ -520,9 +561,10 @@
 /dom/nodes/Element-setAttributeNodeNS.html	OK	0/3	passes
 /dom/nodes/Element-siblingElement-null.html	OK	1/1
 /dom/nodes/Element-tagName-adopt.html	OK	0/1	passes
-/dom/nodes/Element-tagName.html	OK	2/6	passes
-	PASS	tagName should not upper-case for SVG elements in HTML documents.
-	PASS	tagName should upper-case for HTML elements in HTML documents.
+/dom/nodes/Element-tagName.html	OK	3/6
+	FAIL	tagName should be updated when changing ownerDocument
+	FAIL	tagName should be updated when changing ownerDocument (createDocument with prefix)
+	FAIL	tagName should be updated when changing ownerDocument (createDocument without prefix)
 /dom/nodes/Element-webkitMatchesSelector.html	OK	658/669
 	FAIL	Detached Element.webkitMatchesSelector: :lang pseudo-class selector, matching specified language with exact value (with no refNodes): #pseudo-lang-div2:lang(fr)
 	FAIL	Detached Element.webkitMatchesSelector: :lang pseudo-class selector, matching specified language with partial value (with no refNodes): #pseudo-lang-div3:lang(en)
@@ -608,7 +650,7 @@
 /dom/nodes/Node-cloneNode-document-with-doctype.html	OK	0/3	passes
 /dom/nodes/Node-cloneNode-parser-created-names.html	OK	2/2
 /dom/nodes/Node-cloneNode-svg.html	OK	0/4	passes
-/dom/nodes/Node-cloneNode.html	OK	102/135
+/dom/nodes/Node-cloneNode.html	OK	103/135
 	FAIL	Node with custom prototype
 	FAIL	createAttribute
 	FAIL	createAttributeNS
@@ -637,7 +679,6 @@
 	FAIL	createElement(time)
 	FAIL	createElement(track)
 	FAIL	createElement(unknown)
-	FAIL	createElementNS HTML
 	FAIL	createProcessingInstruction
 	FAIL	implementation.createDocument
 	FAIL	implementation.createDocumentType
@@ -669,9 +710,8 @@
 	PASS	normalize() queues no mutation records for a single nonempty text node
 /dom/nodes/Node-parentElement.html	OK	11/12
 	FAIL	When the parent is a document, parentElement should be null (doctype)
-/dom/nodes/Node-parentNode.html	OK	3/5
+/dom/nodes/Node-parentNode.html	OK	4/5
 	FAIL	Doctype
-	FAIL	Removed iframe
 /dom/nodes/Node-properties.html	ERROR	0/1
 /dom/nodes/Node-removeChild.html	OK	0/28	passes
 /dom/nodes/Node-replaceChild.html	OK	4/29	passes
@@ -720,30 +760,24 @@
 /dom/nodes/ParentNode-querySelector-All-comma-selector.html	OK	2/2
 /dom/nodes/ParentNode-querySelector-All-multiple-not.html	OK	1/1
 /dom/nodes/ParentNode-querySelector-All-scope.html	OK	8/8
-/dom/nodes/ParentNode-querySelector-All.html	OK	1911/1975
+/dom/nodes/ParentNode-querySelector-All.html	OK	1927/1975
 	FAIL	Detached Element.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Detached Element.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
 	FAIL	Detached Element.querySelector: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	Detached Element.querySelector: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	Detached Element.querySelector: :root pseudo-class selector, not matching document root element: :root
-	FAIL	Detached Element.querySelector: Namespace selector, matching any elements in no namespace only: #no-namespace |*
-	FAIL	Detached Element.querySelector: Namespace selector, matching div elements in no namespace only: #no-namespace |div
 	FAIL	Detached Element.querySelectorAll returns NodeList instance
 	FAIL	Detached Element.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Detached Element.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
 	FAIL	Detached Element.querySelectorAll: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	Detached Element.querySelectorAll: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	Detached Element.querySelectorAll: :root pseudo-class selector, not matching document root element: :root
-	FAIL	Detached Element.querySelectorAll: Namespace selector, matching any elements in no namespace only: #no-namespace |*
-	FAIL	Detached Element.querySelectorAll: Namespace selector, matching div elements in no namespace only: #no-namespace |div
 	FAIL	Document.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Document.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
 	FAIL	Document.querySelector: :lang pseudo-class selector, matching inherited language: #pseudo-lang-div1:lang(en)
 	FAIL	Document.querySelector: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	Document.querySelector: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	Document.querySelector: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
-	FAIL	Document.querySelector: Namespace selector, matching any elements in no namespace only: #no-namespace |*
-	FAIL	Document.querySelector: Namespace selector, matching div elements in no namespace only: #no-namespace |div
 	FAIL	Document.querySelectorAll returns NodeList instance
 	FAIL	Document.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Document.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
@@ -751,31 +785,23 @@
 	FAIL	Document.querySelectorAll: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	Document.querySelectorAll: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	Document.querySelectorAll: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
-	FAIL	Document.querySelectorAll: Namespace selector, matching any elements in no namespace only: #no-namespace |*
-	FAIL	Document.querySelectorAll: Namespace selector, matching div elements in no namespace only: #no-namespace |div
 	FAIL	Fragment.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Fragment.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
 	FAIL	Fragment.querySelector: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	Fragment.querySelector: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	Fragment.querySelector: :root pseudo-class selector, not matching document root element: :root
-	FAIL	Fragment.querySelector: Namespace selector, matching any elements in no namespace only: #no-namespace |*
-	FAIL	Fragment.querySelector: Namespace selector, matching div elements in no namespace only: #no-namespace |div
 	FAIL	Fragment.querySelectorAll returns NodeList instance
 	FAIL	Fragment.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Fragment.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
 	FAIL	Fragment.querySelectorAll: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	Fragment.querySelectorAll: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	Fragment.querySelectorAll: :root pseudo-class selector, not matching document root element: :root
-	FAIL	Fragment.querySelectorAll: Namespace selector, matching any elements in no namespace only: #no-namespace |*
-	FAIL	Fragment.querySelectorAll: Namespace selector, matching div elements in no namespace only: #no-namespace |div
 	FAIL	In-document Element.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	In-document Element.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
 	FAIL	In-document Element.querySelector: :lang pseudo-class selector, matching inherited language: #pseudo-lang-div1:lang(en)
 	FAIL	In-document Element.querySelector: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	In-document Element.querySelector: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	In-document Element.querySelector: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
-	FAIL	In-document Element.querySelector: Namespace selector, matching any elements in no namespace only: #no-namespace |*
-	FAIL	In-document Element.querySelector: Namespace selector, matching div elements in no namespace only: #no-namespace |div
 	FAIL	In-document Element.querySelectorAll returns NodeList instance
 	FAIL	In-document Element.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	In-document Element.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
@@ -783,8 +809,6 @@
 	FAIL	In-document Element.querySelectorAll: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	In-document Element.querySelectorAll: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	In-document Element.querySelectorAll: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
-	FAIL	In-document Element.querySelectorAll: Namespace selector, matching any elements in no namespace only: #no-namespace |*
-	FAIL	In-document Element.querySelectorAll: Namespace selector, matching div elements in no namespace only: #no-namespace |div
 /dom/nodes/ParentNode-querySelector-argument-stringification.html	OK	3/3
 /dom/nodes/ParentNode-querySelector-attribute-change.html	OK	7/7
 /dom/nodes/ParentNode-querySelector-basic-has.html	OK	0/1	passes
@@ -871,7 +895,7 @@
 	PASS	setAttribute should not throw even when qualifiedName starts with 'xmlns'
 	PASS	setAttributeNode, if it fires mutation events, should fire one with the new node when resetting an existing attribute
 	PASS	toggleAttribute should not throw even when qualifiedName starts with 'xmlns'
-/dom/nodes/case.html	OK	74/285	passes
+/dom/nodes/case.html	OK	92/285	passes
 	PASS	createElement ABC
 	PASS	createElement Abc
 	PASS	createElement abc
@@ -930,14 +954,32 @@
 	PASS	getAttributeNS http://www.w3.org/2000/svg,ä,ä
 	PASS	getAttributeNS Ä
 	PASS	getAttributeNS ä
-	PASS	getElementsByTagName a:ABC
-	PASS	getElementsByTagName a:Abc
 	PASS	getElementsByTagName a:abc
 	PASS	getElementsByTagName a:Ä
 	PASS	getElementsByTagName a:ä
 	PASS	getElementsByTagName abc
 	PASS	getElementsByTagName Ä
 	PASS	getElementsByTagName ä
+	PASS	getElementsByTagNameNS ,ABC
+	PASS	getElementsByTagNameNS ,Abc
+	PASS	getElementsByTagNameNS ,abc
+	PASS	getElementsByTagNameNS ,Ä
+	PASS	getElementsByTagNameNS ,ä
+	PASS	getElementsByTagNameNS http://FOO,ABC
+	PASS	getElementsByTagNameNS http://FOO,Abc
+	PASS	getElementsByTagNameNS http://FOO,abc
+	PASS	getElementsByTagNameNS http://FOO,Ä
+	PASS	getElementsByTagNameNS http://FOO,ä
+	PASS	getElementsByTagNameNS http://www.w3.org/1999/xhtml,ABC
+	PASS	getElementsByTagNameNS http://www.w3.org/1999/xhtml,Abc
+	PASS	getElementsByTagNameNS http://www.w3.org/1999/xhtml,abc
+	PASS	getElementsByTagNameNS http://www.w3.org/1999/xhtml,Ä
+	PASS	getElementsByTagNameNS http://www.w3.org/1999/xhtml,ä
+	PASS	getElementsByTagNameNS http://www.w3.org/2000/svg,ABC
+	PASS	getElementsByTagNameNS http://www.w3.org/2000/svg,Abc
+	PASS	getElementsByTagNameNS http://www.w3.org/2000/svg,abc
+	PASS	getElementsByTagNameNS http://www.w3.org/2000/svg,Ä
+	PASS	getElementsByTagNameNS http://www.w3.org/2000/svg,ä
 	PASS	setAttribute ABC
 	PASS	setAttribute Abc
 	PASS	setAttribute abc
@@ -1176,27 +1218,23 @@
 	PASS	Range.comparePoint 1
 /dom/ranges/Range-comparePoint.html	ERROR	0/1
 /dom/ranges/Range-constructor.html	OK	1/1
-/dom/ranges/Range-deleteContents-around-shadow.html	OK	14/27
+/dom/ranges/Range-deleteContents-around-shadow.html	OK	18/27
 	FAIL	Range.deleteContents() when "<div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned[Text</span></div><p>abc]def</p>": range.deleteContents() should delete a part of the unassigned text and a part of the text
 	FAIL	Range.deleteContents() when "<div><shadow-root><span>InnerText</span></shadow-root><span>{UnassignedText}</span></div>": range.deleteContents() should delete the unassigned text
 	FAIL	Range.deleteContents() when "<div><shadow-root><span>InnerText</span></shadow-root>{<span>UnassignedText</span></div><p>abc]def</p>": range.deleteContents() should delete the unassigned text and a part of the text
 	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root></slot><span>InnerText</span></shadow-root><slot><span>Assigned]Text</span></div>": range.deleteContents() should delete a part of the text and a part of the assigned text
-	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root></slot><span>InnerText</span></shadow-root><slot><span>Assigned]Text</span></div>": range.deleteContents() shouldn't delete the content in the shadow
 	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>": range.deleteContents() should delete a part of the text and the unassigned <span>
 	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned]Text</span></div>": range.deleteContents() should delete a part of the text and a part of the unassigned text
 	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>Assigned]Text</span><span>UnassignedText</span></div>": range.deleteContents() should delete a part of the text and a part of the assigned text
-	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>Assigned]Text</span><span>UnassignedText</span></div>": range.deleteContents() shouldn't delete the content in the shadow
 	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>UnassignedText</span><span>Assigned]Text</span></div>": range.deleteContents() should delete a part of the text, the unassigned <span> and a part of the assigned text
-	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>UnassignedText</span><span>Assigned]Text</span></div>": range.deleteContents() shouldn't delete the content in the shadow
 	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot></slot></shadow-root><span>Assigned]Text</span></div>": range.deleteContents() should delete a part of the text and a part of the assigned text
-	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot></slot></shadow-root><span>Assigned]Text</span></div>": range.deleteContents() shouldn't delete the content in the shadow
 /dom/ranges/Range-deleteContents-around-shadow.tentative.html	OK	0/2	passes
 /dom/ranges/Range-deleteContents-in-ShadowRoot.html	OK	1/4	passes
 	PASS	Range.deleteContents() when "<div><shadow-root>{}</shadow-root></div>"
 /dom/ranges/Range-deleteContents.html	ERROR	0/1
 /dom/ranges/Range-detach.html	OK	1/1
 /dom/ranges/Range-expand-shadow.tentative.html	OK	0/13	passes
-/dom/ranges/Range-extractContents-around-shadow.html	OK	14/44	passes
+/dom/ranges/Range-extractContents-around-shadow.html	OK	18/44	passes
 	PASS	Range.extractContents() when "<div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned[Text</span></div><p>abc]def</p>"
 	PASS	Range.extractContents() when "<div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned[Text</span></div><p>abc]def</p>": range.extractContents() shouldn't delete the content in the shadow
 	PASS	Range.extractContents() when "<div><shadow-root><span>InnerText</span></shadow-root><span>{UnassignedText}</span></div>"
@@ -1204,13 +1242,17 @@
 	PASS	Range.extractContents() when "<div><shadow-root><span>InnerText</span></shadow-root>{<span>UnassignedText</span></div><p>abc]def</p>"
 	PASS	Range.extractContents() when "<div><shadow-root><span>InnerText</span></shadow-root>{<span>UnassignedText</span></div><p>abc]def</p>": range.extractContents() shouldn't delete the content in the shadow
 	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root></slot><span>InnerText</span></shadow-root><slot><span>Assigned]Text</span></div>"
+	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root></slot><span>InnerText</span></shadow-root><slot><span>Assigned]Text</span></div>": range.extractContents() shouldn't delete the content in the shadow
 	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>"
 	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>": range.extractContents() shouldn't delete the content in the shadow
 	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned]Text</span></div>"
 	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned]Text</span></div>": range.extractContents() shouldn't delete the content in the shadow
 	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>Assigned]Text</span><span>UnassignedText</span></div>"
+	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>Assigned]Text</span><span>UnassignedText</span></div>": range.extractContents() shouldn't delete the content in the shadow
 	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>UnassignedText</span><span>Assigned]Text</span></div>"
+	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>UnassignedText</span><span>Assigned]Text</span></div>": range.extractContents() shouldn't delete the content in the shadow
 	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot></slot></shadow-root><span>Assigned]Text</span></div>"
+	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot></slot></shadow-root><span>Assigned]Text</span></div>": range.extractContents() shouldn't delete the content in the shadow
 /dom/ranges/Range-extractContents-around-shadow.tentative.html	OK	2/7	passes
 	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>" (the shadow is clonable)
 	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>" (the shadow is clonable): range.extractContents() shouldn't delete the content in the shadow
@@ -1266,7 +1308,7 @@
 /dom/traversal/NodeIterator-removal-during-filtering.html	OK	0/4	passes
 /dom/traversal/NodeIterator-removal.html	ERROR	0/1
 /dom/traversal/NodeIterator.html	ERROR	0/1
-/dom/traversal/TreeWalker-acceptNode-filter-cross-realm-null-browsing-context.html	CRASH	0/1
+/dom/traversal/TreeWalker-acceptNode-filter-cross-realm-null-browsing-context.html	OK	0/1	passes
 /dom/traversal/TreeWalker-acceptNode-filter-cross-realm.html	OK	0/5	passes
 /dom/traversal/TreeWalker-acceptNode-filter.html	OK	14/14
 /dom/traversal/TreeWalker-basic.html	OK	2/6	passes

@@ -166,3 +166,80 @@ Open from this round:
   failure fixed in round 1 (Shady flushes slot distribution through a characterData observer);
   it does not reproduce on this branch.
 - Shadow DOM event retargeting / `slotchange` / native `composedPath` across shadow roots: not done.
+
+## Round 3: conformance (shadow-dom stream, 2026-12-15)
+
+Code: `spikes/blitz-arena/src/shadow/` (moved out of jsdom.rs: `mod.rs` logical tree, slot
+distribution, scoped styles; `html.rs` flags, attachShadow, declarative roots, serialization,
+logical clone, ops 900-919), `webstd/shadow.js` (API surface), custom element registry in
+platform.js. Hooks in shared files: jsdom.rs boot line for shadow.js, dispatcher arm 900..=919,
+op 10 (setHTMLUnsafe flag), op 29 (innerHTML via the serializer), op 43 (logical clone when
+shadow roots exist), op 14 (createElementNS namespaces), `declarative_shadow` body.
+
+### Crashes (conformance.md cluster 12): all 13 fixed at the source
+- Frame documents were freed in place when an iframe was removed or navigated, while
+  `frames::step` (and scripts up the stack) still held `*mut Root` to them: use-after-free in
+  `pending_script_urls` / `navigate`, garbage allocation sizes ("capacity overflow"). Frame
+  now owns a `Box<Root>`; its Drop hands the Root to the top document's graveyard
+  (`Link.graveyard`), released at the next tick or freeze (`reap`). A released grave becomes its
+  own top so nested frames go with it. `step` looks the frame up again after any JS.
+- Preload scanner stepped past the end after an unclosed `<template>`/`<script>` at EOF
+  (`loading.rs`, unit test `preload_scan_unclosed_raw_text`).
+- A stylesheet finishing for a freed `<link>` indexed a dead node (vendor/blitz-dom sarko patch).
+- Finding them: run one test in a worker directly, `printf '/path.html\t20\n' | browser.exe
+  --selftest --wpt-child` prints `CRASH stack 0x...`; symbolize against browser.map (MSVC map:
+  third column is the address; a 15-line bisect script does it).
+
+### Spec work
+- Shadow root flags kept natively (`Shadow.flags`): mode, delegatesFocus, clonable,
+  serializable, declarative, slotAssignment. attachShadow: HTML namespace, valid shadow host
+  names (allow list or valid custom element name), a declarative root is returned emptied to
+  the first attachShadow with the same mode, else NotSupportedError; `disabledFeatures:
+  ["shadow"]` of the global registry's definition.
+- Declarative shadow roots: `Shadow::declarative` walks a freshly parsed subtree (document
+  parse, iframe documents, setHTMLUnsafe; not innerHTML/DOMParser/createContextualFragment), in
+  document order and inside template contents; the context element of a fragment parse never
+  becomes a host; an existing host keeps the template as a normal element.
+  `shadowrootmode/delegatesfocus/clonable/serializable/slotassignment`; template IDL reflection.
+- HTML fragment serialization algorithm natively over the logical tree (light children, slot
+  fallback, template contents, shadow roots when serializable+serializableShadowRoots or listed
+  in shadowRoots), spec escaping (attribute mode escapes `"`, `<`, `>`), void and raw-text
+  elements, foreign attribute prefixes. innerHTML/outerHTML/getHTML all use it.
+- `slot { display: contents }` is now a UA rule (vendor default.css) instead of a style
+  attribute (it leaked into innerHTML).
+- cloneNode/importNode clone the logical tree when shadow roots exist (a host's native children
+  are the composed tree), including clonable shadow roots.
+- customElements.define per spec (valid custom element name natively, op 904; constructor,
+  prototype, callbacks, observedAttributes/disabledFeatures as sequences, formAssociated
+  callbacks, re-entrancy, extends validated), whenDefined rejects invalid names; the
+  attributeChangedCallback namespace argument; upgrade fails for a host when the definition
+  disables shadow.
+
+### Numbers (SpiderMonkey, 6 jobs)
+| | before | after |
+|---|---|---|
+| shadow-dom/ (subtests) | 455 / 8886 | 8336 / 8887 |
+| custom-elements/ | 822 / 4627 | 2907 / 4612 |
+| shadow-dom/declarative/gethtml.html | 0 / 6908 | 6908 / 6908 |
+| custom-elements/registries/valid-custom-element-names.html | 418 / 2371 | 2368 / 2371 |
+| dom/ | baseline | 6511 / 11500; "regressions" are former CRASH tests now FAIL and non-HTML createElementNS elements now really tested |
+| html/ | baseline | 51824 / 85013 (+650 new passes; changed outerHTML-based subtest names) |
+
+Gates (branch head, SpiderMonkey): --jstest 0 js errors, --selftest tabs identical after revive,
+--forms 43/43, --dnd 36/36, --iframes 7/7, --jsrevive with SARKO_SM_AUDIT=1 passed 4 of 5 runs
+(one run under parallel WPT load reported 2 pointers out of the worlds; not reproduced after).
+
+### Remaining (in payoff order)
+- Scoped custom element registries (`new CustomElementRegistry`, `customElementRegistry`
+  options/attribute): ~300 subtests in custom-elements/registries; tentative.
+- Customized built-ins (`is=`, `extends`): builtin-coverage 198, reactions/customized-builtins.
+- CE reactions for other documents (createHTMLDocument/new Document are inert fake objects;
+  `new Document()` throws "Illegal constructor"), iframe documents; createAttribute /
+  getAttributeNode / insertAdjacentElement (dom core) for reactions/Element.
+- slotchange events, imperative slot API (`assign`), event retargeting/relatedTarget,
+  elementFromPoint through shadow roots.
+- Declarative roots during script execution in the parser (scripts that run before the
+  template closes; MutationObserver attaching first): the document is parsed whole before
+  scripts run.
+- Document.parseHTMLUnsafe parses into the body of an inert document (head content lands in
+  the body); getHTML-ordering needs NodeIterator removal steps (dom core).

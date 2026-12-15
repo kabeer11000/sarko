@@ -1,111 +1,92 @@
 # WPT baseline for streams/ (scripts/wpt/report.py update; format in its docstring).
 /streams/callback-incumbent.html	TIMEOUT	0/5	passes
 /streams/idlharness.any.html	OK	0/1	passes
-/streams/piping/abort.any.html	OK	0/33	passes
-/streams/piping/close-propagation-backward.any.html	OK	0/16	passes
-/streams/piping/close-propagation-forward.any.html	OK	0/30	passes
-/streams/piping/error-propagation-backward.any.html	OK	0/36	passes
-/streams/piping/error-propagation-forward.any.html	OK	0/32	passes
-/streams/piping/flow-control.any.html	OK	0/5	passes
-/streams/piping/general-addition.any.html	OK	0/1	passes
-/streams/piping/general.any.html	OK	0/14	passes
-/streams/piping/multiple-propagation.any.html	OK	0/9	passes
-/streams/piping/pipe-through.any.html	OK	0/4	passes
-/streams/piping/then-interception.any.html	OK	0/2	passes
-/streams/piping/throwing-options.any.html	OK	0/8	passes
-/streams/piping/transform-streams.any.html	OK	0/1	passes
-/streams/queuing-strategies-size-function-navigation.window.html	OK	0/24	passes
-/streams/queuing-strategies-size-function-per-global.window.html	OK	0/2	passes
+/streams/piping/abort.any.html	OK	33/33
+/streams/piping/close-propagation-backward.any.html	OK	16/16
+/streams/piping/close-propagation-forward.any.html	OK	30/30
+/streams/piping/error-propagation-backward.any.html	OK	36/36
+/streams/piping/error-propagation-forward.any.html	OK	32/32
+/streams/piping/flow-control.any.html	OK	5/5
+/streams/piping/general-addition.any.html	OK	1/1
+/streams/piping/general.any.html	OK	14/14
+/streams/piping/multiple-propagation.any.html	OK	9/9
+/streams/piping/pipe-through.any.html	OK	43/43
+/streams/piping/then-interception.any.html	OK	2/2
+/streams/piping/throwing-options.any.html	OK	8/8
+/streams/piping/transform-streams.any.html	OK	1/1
+/streams/queuing-strategies-size-function-navigation.window.html	TIMEOUT	0/24	passes
+/streams/queuing-strategies-size-function-per-global.window.html	OK	2/2
 /streams/queuing-strategies.any.html	TIMEOUT	0/1
-/streams/readable-byte-streams/bad-buffers-and-views.any.html	OK	0/24	passes
+/streams/readable-byte-streams/bad-buffers-and-views.any.html	TIMEOUT	0/1
 /streams/readable-byte-streams/construct-byob-request.any.html	TIMEOUT	0/1
-/streams/readable-byte-streams/crashtests/tee-locked-stream.any.html	OK	0/1	passes
+/streams/readable-byte-streams/crashtests/tee-locked-stream.any.html	OK	1/1
 /streams/readable-byte-streams/enqueue-with-detached-buffer.any.html	OK	0/1	passes
-/streams/readable-byte-streams/general.any.html	OK	0/101	passes
+/streams/readable-byte-streams/general.any.html	OK	101/101
 /streams/readable-byte-streams/non-transferable-buffers.any.html	OK	0/4	passes
-/streams/readable-byte-streams/patched-global.any.html	OK	0/1	passes
-/streams/readable-byte-streams/read-min.any.html	OK	0/24	passes
-/streams/readable-byte-streams/respond-after-enqueue.any.html	OK	0/3	passes
-/streams/readable-byte-streams/tee.any.html	OK	1/40	passes
-	PASS	Running templatedRSTeeCancel with ReadableStream teeing with byte source
-/streams/readable-byte-streams/templated.any.html	OK	4/34	passes
-	PASS	Running templatedRSEmpty with ReadableStream with byte source (empty)
-	PASS	Running templatedRSEmptyReader with ReadableStream with byte source (empty) BYOB reader
-	PASS	Running templatedRSEmptyReader with ReadableStream with byte source (empty) default reader
-	PASS	Running templatedRSThrowAfterCloseOrError with ReadableStream with byte source
-/streams/readable-streams/async-iterator.any.html	OK	0/41	passes
-/streams/readable-streams/bad-strategies.any.html	OK	0/8	passes
-/streams/readable-streams/bad-underlying-sources.any.html	OK	0/22	passes
-/streams/readable-streams/cancel.any.html	OK	0/11	passes
-/streams/readable-streams/constructor.any.html	OK	0/1	passes
-/streams/readable-streams/count-queuing-strategy-integration.any.html	OK	0/4	passes
-/streams/readable-streams/crashtests/garbage-collection.any.html	OK	0/3	passes
+/streams/readable-byte-streams/patched-global.any.html	OK	1/1
+/streams/readable-byte-streams/read-min.any.html	OK	24/24
+/streams/readable-byte-streams/respond-after-enqueue.any.html	OK	3/3
+/streams/readable-byte-streams/tee.any.html	OK	40/40
+/streams/readable-byte-streams/templated.any.html	OK	34/34
+/streams/readable-streams/async-iterator.any.html	OK	41/41
+/streams/readable-streams/bad-strategies.any.html	OK	8/8
+/streams/readable-streams/bad-underlying-sources.any.html	OK	22/22
+/streams/readable-streams/cancel.any.html	OK	11/11
+/streams/readable-streams/constructor.any.html	OK	1/1
+/streams/readable-streams/count-queuing-strategy-integration.any.html	OK	4/4
+/streams/readable-streams/crashtests/garbage-collection.any.html	OK	3/3
 /streams/readable-streams/cross-realm-crash.window.html	OK	0/1	passes
-/streams/readable-streams/default-reader.any.html	OK	0/29	passes
-/streams/readable-streams/floating-point-total-queue-size.any.html	OK	0/4	passes
-/streams/readable-streams/from.any.html	OK	0/50	passes
-/streams/readable-streams/garbage-collection.any.html	OK	0/5	passes
-/streams/readable-streams/general.any.html	OK	0/39	passes
-/streams/readable-streams/global.html	OK	0/9	passes
+/streams/readable-streams/default-reader.any.html	OK	29/29
+/streams/readable-streams/floating-point-total-queue-size.any.html	OK	4/4
+/streams/readable-streams/from.any.html	OK	50/50
+/streams/readable-streams/garbage-collection.any.html	OK	5/5
+/streams/readable-streams/general.any.html	OK	39/39
+/streams/readable-streams/global.html	OK	2/9	passes
+	PASS	Closing errored stream throws object in appropriate global
+	PASS	Correct errors and globals for closed streams
 /streams/readable-streams/owning-type-message-port.tentative.any.html	OK	0/2	passes
 /streams/readable-streams/owning-type-video-frame.tentative.any.html	OK	0/5	passes
 /streams/readable-streams/owning-type.tentative.any.html	OK	0/5	passes
-/streams/readable-streams/patched-global.any.html	TIMEOUT	0/1
-/streams/readable-streams/read-task-handling.window.html	OK	0/1	passes
-/streams/readable-streams/reentrant-strategies.any.html	OK	0/10	passes
-/streams/readable-streams/tee.any.html	OK	1/26	passes
-	PASS	Running templatedRSTeeCancel with ReadableStream teeing
-/streams/readable-streams/templated.any.html	OK	16/91	passes
-	PASS	Running templatedRSClosed with ReadableStream (closed via call in start)
-	PASS	Running templatedRSClosed with ReadableStream (closed via cancel)
-	PASS	Running templatedRSClosedReader with ReadableStream reader (closed after getting reader)
-	PASS	Running templatedRSClosedReader with ReadableStream reader (closed before getting reader)
-	PASS	Running templatedRSClosedReader with ReadableStream reader (closed via cancel after getting reader)
-	PASS	Running templatedRSEmpty with ReadableStream (empty)
-	PASS	Running templatedRSEmptyReader with ReadableStream (empty) reader
-	PASS	Running templatedRSErrored with ReadableStream (errored via call in start)
-	PASS	Running templatedRSErrored with ReadableStream (errored via returning a rejected promise in start)
-	PASS	Running templatedRSErroredReader with ReadableStream (errored via returning a rejected promise in start) reader
-	PASS	Running templatedRSErroredReader with ReadableStream reader (errored after getting reader)
-	PASS	Running templatedRSErroredReader with ReadableStream reader (errored before getting reader)
-	PASS	Running templatedRSErroredSyncOnly with ReadableStream (errored via call in start)
-	PASS	Running templatedRSThrowAfterCloseOrError with ReadableStream
-	PASS	Running templatedRSTwoChunksClosedReader with ReadableStream (two chunks enqueued, then closed) reader
-	PASS	Running templatedRSTwoChunksOpenReader with ReadableStream (two chunks enqueued, still open) reader
+/streams/readable-streams/patched-global.any.html	ERROR	1/1
+/streams/readable-streams/read-task-handling.window.html	OK	1/1
+/streams/readable-streams/reentrant-strategies.any.html	OK	10/10
+/streams/readable-streams/tee.any.html	OK	26/26
+/streams/readable-streams/templated.any.html	OK	91/91
 /streams/transferable/deserialize-error.window.html	TIMEOUT	0/1
 /streams/transferable/readable-stream.html	OK	0/16	passes
 /streams/transferable/reason.html	OK	0/26	passes
 /streams/transferable/shared-worker.html	TIMEOUT	0/2	passes
 /streams/transferable/transfer-with-messageport.window.html	OK	0/10	passes
-/streams/transferable/transform-stream-members.any.html	TIMEOUT	0/1
+/streams/transferable/transform-stream-members.any.html	OK	0/4	passes
 /streams/transferable/transform-stream.html	OK	0/5	passes
 /streams/transferable/window.html	OK	0/4	passes
 /streams/transferable/worker.html	OK	0/3	passes
-/streams/transferable/writable-stream.html	OK	0/8	passes
-/streams/transform-streams/backpressure.any.html	OK	0/14	passes
-/streams/transform-streams/cancel.any.html	OK	0/11	passes
-/streams/transform-streams/errors.any.html	OK	0/21	passes
-/streams/transform-streams/flush.any.html	OK	0/6	passes
-/streams/transform-streams/general.any.html	OK	0/26	passes
-/streams/transform-streams/invalid-realm.tentative.window.html	OK	0/1	passes
-/streams/transform-streams/patched-global.any.html	OK	0/2	passes
-/streams/transform-streams/properties.any.html	OK	0/6	passes
-/streams/transform-streams/reentrant-strategies.any.html	OK	0/11	passes
-/streams/transform-streams/strategies.any.html	OK	0/10	passes
-/streams/transform-streams/terminate.any.html	OK	0/6	passes
-/streams/writable-streams/aborting.any.html	OK	0/65	passes
-/streams/writable-streams/bad-strategies.any.html	OK	0/7	passes
-/streams/writable-streams/bad-underlying-sinks.any.html	OK	0/14	passes
-/streams/writable-streams/byte-length-queuing-strategy.any.html	OK	0/1	passes
-/streams/writable-streams/close.any.html	OK	0/26	passes
-/streams/writable-streams/constructor.any.html	OK	0/13	passes
-/streams/writable-streams/count-queuing-strategy.any.html	OK	0/3	passes
-/streams/writable-streams/crashtests/garbage-collection.any.html	OK	0/6	passes
-/streams/writable-streams/error.any.html	OK	0/5	passes
-/streams/writable-streams/floating-point-total-queue-size.any.html	OK	0/4	passes
-/streams/writable-streams/garbage-collection.any.html	OK	0/1	passes
-/streams/writable-streams/general.any.html	OK	0/16	passes
-/streams/writable-streams/properties.any.html	OK	0/8	passes
-/streams/writable-streams/reentrant-strategy.any.html	OK	0/7	passes
-/streams/writable-streams/start.any.html	OK	0/8	passes
-/streams/writable-streams/write.any.html	OK	0/13	passes
+/streams/transferable/writable-stream.html	TIMEOUT	0/8	passes
+/streams/transform-streams/backpressure.any.html	OK	14/14
+/streams/transform-streams/cancel.any.html	OK	11/11
+/streams/transform-streams/errors.any.html	OK	21/21
+/streams/transform-streams/flush.any.html	OK	6/6
+/streams/transform-streams/general.any.html	OK	26/26
+/streams/transform-streams/invalid-realm.tentative.window.html	OK	1/1
+/streams/transform-streams/lipfuzz.any.html	OK	20/20
+/streams/transform-streams/patched-global.any.html	OK	2/2
+/streams/transform-streams/properties.any.html	OK	6/6
+/streams/transform-streams/reentrant-strategies.any.html	OK	11/11
+/streams/transform-streams/strategies.any.html	OK	10/10
+/streams/transform-streams/terminate.any.html	OK	6/6
+/streams/writable-streams/aborting.any.html	OK	65/65
+/streams/writable-streams/bad-strategies.any.html	OK	7/7
+/streams/writable-streams/bad-underlying-sinks.any.html	OK	14/14
+/streams/writable-streams/byte-length-queuing-strategy.any.html	OK	1/1
+/streams/writable-streams/close.any.html	OK	26/26
+/streams/writable-streams/constructor.any.html	OK	13/13
+/streams/writable-streams/count-queuing-strategy.any.html	OK	3/3
+/streams/writable-streams/crashtests/garbage-collection.any.html	OK	6/6
+/streams/writable-streams/error.any.html	OK	5/5
+/streams/writable-streams/floating-point-total-queue-size.any.html	OK	4/4
+/streams/writable-streams/garbage-collection.any.html	OK	1/1
+/streams/writable-streams/general.any.html	OK	16/16
+/streams/writable-streams/properties.any.html	OK	8/8
+/streams/writable-streams/reentrant-strategy.any.html	OK	7/7
+/streams/writable-streams/start.any.html	OK	8/8
+/streams/writable-streams/write.any.html	OK	13/13

@@ -37,6 +37,10 @@ cp "$rel/browser.exe" "$rel/sarko_content.exe" "$rel/sarko-host.exe" README "$pk
 cp "$rel/deps/browser.map" "$pkg/browser.map"
 cp "$rel/deps/sarko_content.map" "$pkg/sarko_content.map"
 [ -f "$rel/deps/sarko_host.map" ] && cp "$rel/deps/sarko_host.map" "$pkg/sarko-host.map"
+# DXC for D3D12 (render.rs dxc_path: without it FXC takes ~9 s at startup and draws scaled
+# images nearest-neighbour). From the newest Windows SDK; DXC_DLL overrides.
+dxc=${DXC_DLL:-$(ls -d "/c/Program Files (x86)/Windows Kits/10/bin/"10.*/x64/dxcompiler.dll 2>/dev/null | sort -V | tail -1)}
+if [ -f "$dxc" ]; then cp "$dxc" "$pkg/"; else echo "warning: no dxcompiler.dll (set DXC_DLL); D3D12 falls back to Vulkan" >&2; fi
 (cd "$data" && powershell -NoProfile -Command "Compress-Archive -Path 'sarko-$tag-windows-x64' -DestinationPath 'sarko-$tag-windows-x64.zip'")
 zip="$data/sarko-$tag-windows-x64.zip"
 notes="Alpha build from $(git rev-parse --short "$commit"). Windows x64. Unzip and run browser.exe (keep browser.map beside it). Snapshots from other builds reload from their URL."
