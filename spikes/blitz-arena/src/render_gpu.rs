@@ -205,10 +205,7 @@ impl GpuRender {
             let changed = lf.items.iter().filter(|i| i.scene.is_some()).count();
             if let Some(fx) = &mut self.fx {
                 let t0 = std::time::Instant::now();
-                // A tile neither sent nor held (a new render side): repaint, resending all.
-                if !self.compose.run(lf, fx, &mut self.vello, &mut self.guard, &self.device, &self.queue) {
-                    self.repaint = true;
-                }
+                self.compose.run(lf, fx, &mut self.vello, &mut self.guard, &self.device, &self.queue);
                 if crate::render::trace_on() {
                     eprintln!("render: compose {changed}/{n} items re-rendered, {:.2} ms on the render thread", t0.elapsed().as_secs_f64() * 1e3);
                 }

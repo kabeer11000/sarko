@@ -69,7 +69,6 @@ pub mod vsync;
 pub mod render_fx;
 mod render_gpu;
 pub mod render_guard;
-mod render_tiles;
 mod render_mirror;
 mod render_compose;
 mod render_layers;
