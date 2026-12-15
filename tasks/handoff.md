@@ -79,6 +79,11 @@ example.com new-document JS setup 63 -> 17.6 ms, arena -2..3 MB per JS page; SAR
 for A/B; deferred: tab templates (~10 ms more), stencils on disk). Open: SARKO_SM_AUDIT flags
 0x110000 (regex Unicode table data) in ~1/4 jsrevive runs: audit false positive in
 js_sm/statics.rs, needs a fix (ignore non-pointer-looking values or that table).
+## 2026-12-15 ~12:35 merged: shadow-dom round 4 (d53de42: slotchange, manual slots, retargeting,
+customized built-ins, ElementInternals, parseHTMLUnsafe; shadow-dom 8843/9549, custom-elements
+3506/4850). Master 7c5935a, gates pass (--gpu-apis flaked 2/13 once under GPU load, 13/13 on rerun).
+Preview swapped. bindings2 closed: area.host IDNA = URL parser (triage1 owns), fetch clone crash not
+reproducible. New: bindings3 (CE/MO hook point per tasks/bindings.md), triage1 (url/ + timeouts).
 ## 2026-12-15 ~11:50 merged: bindings2 r2 (29d1050: live HTMLCollections op 920 + tree_gen, on<type> as
 listeners, deleteFromDocument 60/60), devtools (8d2baf2: CDP server, --remote-debugging-port,
 --headless, Puppeteer/Playwright smoke pass, ops 1120-1139, --selftest --cdp 47/47), perf2 (78999e3:
