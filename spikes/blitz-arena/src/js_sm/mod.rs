@@ -227,6 +227,10 @@ unsafe extern "C" {
     #[cfg_attr(windows, link_name = "?DefineTestingFunctions@js@@YA_NPEAUJSContext@@V?$Handle@PEAVJSObject@@@JS@@_N2@Z")]
     #[cfg_attr(not(windows), link_name = "_ZN2js22DefineTestingFunctionsEP9JSContextN2JS6HandleIP8JSObjectEEbb")]
     fn define_testing_functions(cx: *mut JSContext, obj: mozjs::jsapi::HandleObject, fuzzing_safe: bool, disable_oom: bool) -> bool;
+    /// The module's import.meta object, created through meta_hook on first use and cached.
+    #[cfg_attr(windows, link_name = "?GetOrCreateModuleMetaObject@js@@YAPEAVJSObject@@PEAUJSContext@@V?$Handle@PEAVJSObject@@@JS@@@Z")]
+    #[cfg_attr(not(windows), link_name = "_ZN2js27GetOrCreateModuleMetaObjectEP9JSContextN2JS6HandleIP8JSObjectEE")]
+    fn get_or_create_module_meta(cx: *mut JSContext, module: mozjs::jsapi::HandleObject) -> *mut JSObject;
 }
 
 /// document.all (HTML IsHTMLDDA, Annex B): falsy and typeof "undefined", yet a distinct object.
@@ -423,6 +427,13 @@ unsafe fn module(cx: *mut JSContext, url: &str) -> *mut JSObject {
         let mut source = transform_str_to_source_text(&src);
         rooted!(in(cx) let m = mozjs::jsapi::CompileModule1(cx, opts.ptr, &mut source));
         if m.get().is_null() {
+            return null_mut();
+        }
+        // Create import.meta now: meta_hook reads the module's script, which SpiderMonkey
+        // releases once the module has evaluated (ModuleObject::script() then hits
+        // MOZ_RELEASE_ASSERT(ptr)); a first import.meta inside a function called later aborted
+        // the process (12 of the Tranco top 500, tasks/corpus.md). Later uses get this object.
+        if get_or_create_module_meta(cx, m.handle().into()).is_null() {
             return null_mut();
         }
         rooted!(in(cx) let mv = ObjectValue(m.get()));

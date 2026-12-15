@@ -54,7 +54,16 @@ fn run() {
         Some(_) if args.len() >= 2 => parent(&args),
         _ => eprintln!("usage: corpus <list> <out-dir> [--jobs N] [--shard K/N] [--limit N] [name...] | corpus --summary <out-dir>..."),
     }
-    std::process::exit(0); // skip teardown of in-flight fetch threads
+    // Skip teardown: std::process::exit still runs the CRT exit path, where a page with
+    // fetches in flight faults (an ImageHandler's Sender dropped in arena memory) and the
+    // js_sm crash reporter then deadlocks, so the child never ends (tasks/backlog.md). The
+    // result line is already written (stdout is line-buffered).
+    #[cfg(windows)]
+    // SAFETY: ends this process; nothing runs after it.
+    unsafe {
+        windows_sys::Win32::System::Threading::TerminateProcess(windows_sys::Win32::System::Threading::GetCurrentProcess(), 0);
+    }
+    std::process::exit(0);
 }
 
 // ------------------------------------------------------------------------------ child side
@@ -242,8 +251,17 @@ fn child_load(url: &str, name: &str, out: &Path) {
     // Hibernate for the revive child. Durable like a session save (exiting = true).
     app.active = 0;
     app.exiting = true;
+    // A page that never went quiet (polling, streaming) may still have a moment with nothing in
+    // flight: keep pumping and retry for a while, as a browser hibernating a background tab would.
     let t = Instant::now();
-    match app.sleep(0) {
+    let mut slept = app.sleep(0);
+    while slept.is_err() && t.elapsed() < Duration::from_secs(10) {
+        app.pump_network();
+        app.tick_js();
+        std::thread::sleep(Duration::from_millis(16));
+        slept = app.sleep(0);
+    }
+    match slept {
         Ok((ms, bytes)) => {
             v["hibernated"] = json!(true);
             v["hib_ms"] = json!((ms * 10.0).round() / 10.0);
@@ -354,6 +372,13 @@ fn crash_signature(stderr: &str) -> String {
         let msg = lines.get(i + 1).copied().unwrap_or("").trim();
         return format!("panic: {} @ {at}", msg.chars().take(160).collect::<String>());
     }
+    // js_sm's reporter (src/js_sm/world.rs) replaces ours once JS starts: code and fault
+    // address (no ASLR: the same bug faults at the same address; look it up in corpus.map).
+    if let Some(l) = lines.iter().find(|l| l.starts_with("CRASH code") || l.starts_with("CRASH signal")) {
+        let w: Vec<&str> = l.split_whitespace().collect();
+        let reason = l.split("MOZ_CRASH reason: ").nth(1).and_then(|r| r.split(", live").next()).filter(|r| *r != "-").unwrap_or("");
+        return format!("fatal {} at {} {reason}", w.get(2).unwrap_or(&"?"), w.get(4).unwrap_or(&"?").trim_end_matches(',')).trim().to_string();
+    }
     if let Some(i) = lines.iter().position(|l| l.starts_with("CORPUS FATAL")) {
         // First frames that name a function (skip the filter itself and std's backtrace code).
         let frames: Vec<&str> = lines[i + 1..]
@@ -372,7 +397,10 @@ fn crash_signature(stderr: &str) -> String {
 fn js_errors(stderr: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for l in stderr.lines().filter_map(|l| l.strip_prefix("[js error] ")) {
-        let frame = l.split_whitespace().count() == 1 && l.contains('@') && l.rsplit(':').next().is_some_and(|c| c.chars().all(|c| c.is_ascii_digit()));
+        // Stack frames ("fn@url:1:2") and bare locations ("url (inline #0):1:2") carry no message.
+        let mut tail = l.rsplitn(3, ':');
+        let located = tail.next().is_some_and(|c| !c.is_empty() && c.chars().all(|c| c.is_ascii_digit())) && tail.next().is_some_and(|c| !c.is_empty() && c.chars().all(|c| c.is_ascii_digit()));
+        let frame = located && !l.contains(": ");
         if frame || l.trim().is_empty() {
             continue;
         }
@@ -403,8 +431,13 @@ fn one_site(name: &str, url: &str, out: &Path) -> Value {
     v["load_secs"] = json!((load.secs * 10.0).round() / 10.0);
     v["js_error_msgs"] = json!(js_errors(&load.stderr));
     let mut log = format!("--- load child: {}\n{}", load.status, load.stderr);
+    // A child that printed its result and then hung or died did so after the measured work
+    // (the exit path): keep the row, record the exit.
+    if load.row.is_some() && load.status != "exit 0x0" {
+        v["exit_problem"] = json!(format!("{} {}", load.status, crash_signature(&load.stderr)));
+    }
     v["status"] = json!(match (&load.row, load.status.as_str()) {
-        (_, "hang") => "hang",
+        (None, "hang") => "hang",
         (Some(r), _) if !r["doc_status"].as_str().unwrap_or("").starts_with(['2', '3']) => "netfail",
         (Some(_), _) => "ok",
         (None, _) => "crash",
@@ -511,7 +544,7 @@ fn is_crash(r: &Value) -> bool {
 }
 
 fn write_csv(out: &Path, rows: &[Value]) {
-    let cols = ["name", "url", "status", "load_ms", "timed_out", "doc_status", "js_errors", "blank", "ink_pct", "arena_mb", "hibernated", "hib_ms", "snap_mb", "revive", "revive_ms", "diff_pct", "js_after_revive", "crash", "crash_exit", "revive_crash", "revive_exit", "hib_error"];
+    let cols = ["name", "url", "status", "load_ms", "timed_out", "doc_status", "js_errors", "blank", "ink_pct", "arena_mb", "hibernated", "hib_ms", "snap_mb", "revive", "revive_ms", "diff_pct", "js_after_revive", "crash", "crash_exit", "revive_crash", "revive_exit", "exit_problem", "hib_error"];
     let mut s = cols.join(",") + "\n";
     for r in rows {
         let cells: Vec<String> = cols
@@ -573,6 +606,7 @@ fn summary(rows: &[Value]) -> String {
     let _ = writeln!(s, "| network failure (document) | {} |", pct(count(&|r| r["status"] == "netfail"), n));
     let _ = writeln!(s, "| crash (load or revive process died) | {} |", pct(count(&|r| is_crash(r)), n));
     let _ = writeln!(s, "| hang (load or revive child killed) | {} |", pct(count(&|r| r["status"] == "hang" || r["revive"] == "hang"), n));
+    let _ = writeln!(s, "| process exit failed after the result (crash or hang in exit) | {} |", pct(count(&|r| r["exit_problem"].is_string()), n));
     let _ = writeln!(s, "| load hit the cap (never quiet) | {} |", pct(count(&|r| r["timed_out"] == true), n));
     let _ = writeln!(s, "| blank render (of load ok) | {} |", pct(count(&|r| r["status"] == "ok" && r["blank"] == true), ok));
     let _ = writeln!(s, "| sites with JS errors (of load ok) | {} |", pct(count(&|r| r["status"] == "ok" && r["js_errors"].as_u64().unwrap_or(0) > 0), ok));
