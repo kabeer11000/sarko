@@ -1,0 +1,12 @@
+# Reftest mode self-check: SARKO_WPT_MANIFEST=sarko-reftest-selftest.txt browser --selftest --wpt --wpt-reftest
+# Expected 6/7: fail.html FAILs (red vs green); the rest PASS: ==, != (mismatch), fuzzy range,
+# a chain through chain-mid.html (flag ref: not a test itself), the second of two alternatives,
+# and reftest-wait (red until the class is removed after a frame and 300 ms).
+/sarko-reftest-selftest/pass.html		{"refs":[["/sarko-reftest-selftest/green-ref.html","=="]],"fuzzy":[]}
+/sarko-reftest-selftest/fail.html		{"refs":[["/sarko-reftest-selftest/green-ref.html","=="]],"fuzzy":[]}
+/sarko-reftest-selftest/mismatch.html		{"refs":[["/sarko-reftest-selftest/green-ref.html","!="]],"fuzzy":[]}
+/sarko-reftest-selftest/fuzzy.html		{"refs":[["/sarko-reftest-selftest/green-ref.html","=="]],"fuzzy":[[["/sarko-reftest-selftest/fuzzy.html","/sarko-reftest-selftest/green-ref.html","=="],[[1,1],[10000,10000]]]]}
+/sarko-reftest-selftest/chain.html		{"refs":[["/sarko-reftest-selftest/chain-mid.html","=="]],"fuzzy":[]}
+/sarko-reftest-selftest/chain-mid.html	ref	{"refs":[["/sarko-reftest-selftest/green-ref.html","=="]],"fuzzy":[]}
+/sarko-reftest-selftest/alternative.html		{"refs":[["/sarko-reftest-selftest/red-ref.html","=="],["/sarko-reftest-selftest/green-ref.html","=="]],"fuzzy":[]}
+/sarko-reftest-selftest/wait.html		{"refs":[["/sarko-reftest-selftest/green-ref.html","=="]],"fuzzy":[]}

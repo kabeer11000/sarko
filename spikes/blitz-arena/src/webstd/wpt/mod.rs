@@ -13,10 +13,13 @@
 //! handlers) against an upstream wptserve instead (scripts/wpt/wptserve.sh).
 //! SARKO_WPT_MANIFEST=<file in tests/wpt> picks another list; `sarko-selftest.txt` checks the
 //! runner itself (a hanging test is killed and the next one still runs).
+//! `--wpt-reftest` (after the filter) runs reftests instead: tests/wpt/MANIFEST-reftest.txt,
+//! compared by pixels in the workers (reftest.rs); `sarko-reftest-selftest.txt` checks that mode.
 //! Tests and their expectations: tasks/conformance.md.
 
 mod child;
 mod driver;
+mod reftest;
 mod serve;
 
 use serde_json::{json, Value};
@@ -38,6 +41,11 @@ fn arg(name: &str) -> Option<String> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
 }
 
+/// `--wpt-reftest`: reftests instead of testharness tests (reftest.rs).
+pub fn reftest_mode() -> bool {
+    std::env::args().any(|a| a == "--wpt-reftest")
+}
+
 /// Directory of a test URL (no query), the unit of sharding and of the per-directory table.
 fn dir_of(url: &str) -> &str {
     let path = url.split('?').next().unwrap_or(url);
@@ -49,19 +57,27 @@ fn shard_of(dir: &str, n: u64) -> u64 {
     dir.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3)) % n
 }
 
-/// Manifest lines: `<url>[\tlong]`, `#` comments. Returns (url, long).
+/// Manifest lines: `<url>[\t<flags>[\t...]]`, `#` comments; flags `long`, and `ref` for chain
+/// references in MANIFEST-reftest.txt (not tests themselves). Returns (url, long).
 fn tests(filter: Option<&str>, shard: Option<(u64, u64)>) -> Vec<(String, bool)> {
-    let default = if std::env::var_os("SARKO_WPT_SERVER").is_some() { "MANIFEST-server.txt" } else { "MANIFEST.txt" };
+    let default = if reftest_mode() {
+        "MANIFEST-reftest.txt"
+    } else if std::env::var_os("SARKO_WPT_SERVER").is_some() {
+        "MANIFEST-server.txt"
+    } else {
+        "MANIFEST.txt"
+    };
     let file = std::env::var("SARKO_WPT_MANIFEST").unwrap_or_else(|_| default.into());
     let manifest = std::fs::read_to_string(root().join(file)).unwrap_or_default();
     let parts: Vec<&str> = filter.map_or(Vec::new(), |f| f.split(',').filter(|p| !p.is_empty()).collect());
     manifest
         .lines()
         .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
-        .map(|l| {
-            let (url, flags) = l.split_once('\t').unwrap_or((l, ""));
-            let url = url.trim();
-            (if url.starts_with('/') { url.to_string() } else { format!("/{url}") }, flags.contains("long"))
+        .filter_map(|l| {
+            let mut cols = l.split('\t');
+            let url = cols.next().unwrap_or("").trim();
+            let flags: Vec<&str> = cols.next().unwrap_or("").split(',').map(str::trim).collect();
+            (!flags.contains(&"ref")).then(|| (if url.starts_with('/') { url.to_string() } else { format!("/{url}") }, flags.contains(&"long")))
         })
         // `dom/` is a directory prefix (not `xdom/`); anything else matches anywhere in the URL.
         .filter(|(u, _)| parts.is_empty() || parts.iter().any(|p| if p.ends_with('/') { u[1..].starts_with(p.trim_start_matches('/')) } else { u.contains(p) }))
@@ -88,6 +104,7 @@ fn spawn(slot: usize, generation: u64, tx: Sender<Msg>) -> Worker {
     let data = crate::engine::data_dir().join(format!("wpt{slot}"));
     let mut proc = match Command::new(exe)
         .args(["--selftest", "--wpt-child"])
+        .args(reftest_mode().then_some("--wpt-reftest"))
         .env("SARKO_DATA", &data)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -114,11 +131,14 @@ fn spawn(slot: usize, generation: u64, tx: Sender<Msg>) -> Worker {
     Worker { proc, stdin, generation, current: None }
 }
 
-/// (pass, total) of one result: harness errors with no subtests count as one failure.
+/// (pass, total) of one result: harness errors with no subtests count as one failure; a
+/// reftest (status PASS or FAIL, no subtests) counts as one.
 fn score(r: &Value) -> (usize, usize) {
     let subs = r["subtests"].as_array().map_or(&[][..], |v| v.as_slice());
-    let pass = subs.iter().filter(|s| s["status"] == "PASS").count();
-    (pass, if subs.is_empty() && r["status"] != "OK" { 1 } else { subs.len() })
+    if subs.is_empty() && r["status"] != "OK" {
+        return ((r["status"] == "PASS") as usize, 1);
+    }
+    (subs.iter().filter(|s| s["status"] == "PASS").count(), subs.len())
 }
 
 /// Runs the selected tests. Returns (passed, total) subtests.
@@ -151,7 +171,7 @@ pub fn run(filter: Option<&str>) -> (usize, usize) {
     let record = |results: &mut Vec<Option<Value>>, i: usize, r: Value, done: &mut usize| {
         let (p, t) = score(&r);
         let note = match r["status"].as_str() {
-            Some("OK") | None => String::new(),
+            Some("OK" | "PASS") | None => String::new(),
             Some(s) => format!("  {s} {}", r["message"].as_str().unwrap_or("").chars().take(160).collect::<String>()),
         };
         println!("{p:>4}/{t:<4} {}{note}", tests[i].0);
@@ -212,7 +232,7 @@ pub fn run(filter: Option<&str>) -> (usize, usize) {
         e.0 += p;
         e.1 += t;
         e.2 += 1;
-        e.3 += (r["status"] != "OK") as usize;
+        e.3 += (r["status"] != "OK" && r["status"] != "PASS") as usize;
         pass += p;
         total += t;
     }
@@ -226,7 +246,7 @@ pub fn run(filter: Option<&str>) -> (usize, usize) {
         let upstream = std::fs::read_to_string(root().join("UPSTREAM")).unwrap_or_default();
         let engine = if std::env::var("SARKO_JS").is_ok_and(|v| v == "quickjs") { "quickjs" } else { "spidermonkey" };
         let report = json!({
-            "run_info": { "product": "sarko", "js": engine, "upstream": upstream.trim(), "filter": filter, "shard": arg("--wpt-shard") },
+            "run_info": { "product": "sarko", "js": engine, "upstream": upstream.trim(), "filter": filter, "shard": arg("--wpt-shard"), "reftest": reftest_mode() },
             "results": results.into_iter().flatten().collect::<Vec<_>>(),
         });
         if let Err(e) = std::fs::write(&out, report.to_string()) {
