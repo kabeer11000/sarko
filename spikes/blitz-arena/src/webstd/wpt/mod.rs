@@ -207,7 +207,7 @@ pub fn run(filter: Option<&str>) -> (usize, usize) {
             let _ = w.proc.kill();
             let _ = w.proc.wait();
             if let Some((i, _)) = w.current.take() {
-                let r = json!({ "test": tests[i].0, "status": status, "message": message, "subtests": [] });
+                let r = json!({ "test": tests[i].0, "status": status, "message": message, "subtests": [], "reftest": reftest_mode() });
                 record(&mut results, i, r, &mut done);
             }
             if done < n {

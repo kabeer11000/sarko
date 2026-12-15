@@ -71,7 +71,7 @@ fn content_type(path: &str) -> &'static str {
     match path.rsplit('.').next() {
         // No charset, as wptserve: tests rely on <meta charset> and the windows-1252 fallback.
         Some("html" | "htm") => "text/html",
-        Some("xhtml") => "application/xhtml+xml",
+        Some("xhtml" | "xht") => "application/xhtml+xml",
         Some("js") => "text/javascript; charset=utf-8",
         Some("json") => "application/json",
         Some("css") => "text/css",

@@ -47,8 +47,13 @@ def load_runs(paths):
     results = {}
     for p in paths:
         with open(p, encoding="utf-8") as f:
-            for r in json.load(f)["results"]:
-                results[r["test"]] = r
+            run = json.load(f)
+        # A reftest run's CRASH/TIMEOUT records from the supervisor may lack the flag.
+        reftest = (run.get("run_info") or {}).get("reftest", False)
+        for r in run["results"]:
+            if reftest:
+                r.setdefault("reftest", True)
+            results[r["test"]] = r
     return results
 
 
