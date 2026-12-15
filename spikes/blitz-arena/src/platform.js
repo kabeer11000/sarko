@@ -606,20 +606,29 @@
   // Inert documents (DOMImplementation): nodes live under a '#document-fragment' root, which
   // makes them inert (op 50), so custom elements in them are not upgraded.
   const noUpgrade = (f) => (...a) => { autoUpgrade = false; try { return f(...a); } finally { autoUpgrade = true; } };
-  function inertDocument(title) {
+  function inertDocument(title, empty) {
     const root = document.createElement('#document-fragment');
-    const html = document.createElement('html'), head = document.createElement('head'), body = document.createElement('body');
-    root.appendChild(html);
-    html.appendChild(head);
-    html.appendChild(body);
+    if (!empty) {
+      const html = document.createElement('html');
+      root.appendChild(html);
+      html.appendChild(document.createElement('head'));
+      html.appendChild(document.createElement('body'));
+    }
     const q = (f) => (...a) => root[f](...a);
-    return { nodeType: 9, nodeName: '#document', documentElement: html, head, body, title: title || '', defaultView: null, readyState: 'complete',
+    const tree = {};
+    // The tree lives under `root`: the document's children are root's children.
+    for (const k of ['appendChild', 'insertBefore', 'removeChild', 'replaceChild', 'append', 'prepend', 'contains', 'hasChildNodes']) tree[k] = { value: q(k) };
+    for (const k of ['childNodes', 'firstChild', 'lastChild', 'children', 'firstElementChild', 'lastElementChild', 'childElementCount']) tree[k] = { get: () => root[k] };
+    tree.documentElement = { get: () => root.firstElementChild };
+    tree.head = { get: () => root.querySelector('html > head') };
+    tree.body = { get: () => root.querySelector('html > body') };
+    return Object.defineProperties({ nodeType: 9, nodeName: '#document', title: title || '', defaultView: null, readyState: 'complete',
       createElement: noUpgrade(document.createElement), createElementNS: noUpgrade(document.createElementNS), createTextNode: document.createTextNode, createComment: document.createComment,
-      createDocumentFragment: document.createDocumentFragment, importNode: noUpgrade((n, d) => wrap(N(43, n.__id, d ? 1 : 0))), adoptNode: document.adoptNode,
+      createProcessingInstruction: document.createProcessingInstruction, createDocumentFragment: document.createDocumentFragment, importNode: noUpgrade((n, d) => wrap(N(43, n.__id, d ? 1 : 0))), adoptNode: document.adoptNode,
       createTreeWalker: document.createTreeWalker, createRange: document.createRange, querySelector: q('querySelector'), querySelectorAll: q('querySelectorAll'),
-      getElementById: (id) => root.querySelector('#' + CSS.escape(String(id))), getElementsByTagName: q('getElementsByTagName'), addEventListener() {}, removeEventListener() {} };
+      getElementById: (id) => root.querySelector('#' + CSS.escape(String(id))), getElementsByTagName: q('getElementsByTagName'), addEventListener() {}, removeEventListener() {} }, tree);
   }
-  document.implementation = { createHTMLDocument: inertDocument, createDocument: () => inertDocument(''), createDocumentType: () => null, hasFeature: () => true };
+  document.implementation = { createHTMLDocument: (t) => inertDocument(t), createDocument: () => inertDocument('', true), createDocumentType: () => null, hasFeature: () => true };
 
   // document.all: an IsHTMLDDA object made by the engine (falsy, typeof "undefined", but not
   // undefined), with the HTMLAllCollection surface over the live document. polymer-resin tests
