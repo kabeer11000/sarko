@@ -141,5 +141,8 @@ Measured with the bench + corpus, not by feel:
 ## Code health and process
 - [todo] P1 Split oversized files, remove spike copies of arena.rs, rustfmt baseline --
   code-health.md
+- [wip] P0 Quality gates: owner sites recorded/replayed, real-window frame times, memory, idle CPU,
+  visual diff vs Edge, cross-process revive; scripts/gate.sh per merge, scripts/nightly.sh --
+  quality-gates.md
 - [todo] P1 CI: GitHub Actions running scripts/check.sh on Windows (network tests opt-in)
 - [todo] P2 Docs: architecture overview with diagrams for contributors

@@ -17,7 +17,7 @@
 // session restore: pixels vs before, JS still runs). Crash = the process died; hang = a CDP
 // command got no answer in 15 s.
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { evaluate, sleep } from './cdp.mjs';
@@ -38,7 +38,7 @@ export const BUDGET = {
   frame_ms: 16.7, vsync_slack: 1.2, late_pct: 2, low_power_p95_ms: 33,
   idle_cpu_vs_edge: 1.2, idle_cpu_floor_ms_per_s: 20, // below the floor, the Edge ratio is noise
   private_vs_ws: 3, cycle_growth_pct: 5,
-  compare_slower_pct: 20, compare_visual_drop: 2, revive_score: 99,
+  compare_slower_pct: 20, compare_floor_ms: 250, compare_visual_drop: 2, revive_score: 99,
 };
 const ON_TIME = BUDGET.frame_ms * BUDGET.vsync_slack;
 
@@ -188,16 +188,30 @@ async function runSarko(site, { proxyPort, lowPower = false, revive = true, long
     }
     if (!lowPower) {
       // Hibernate/revive cycles in this process: memory after the first vs after the fifth.
-      const cyc = [];
-      for (let k = 0; k < 5; k++) {
-        const h = await guard('hibernate', () => cdp.send('Sarko.hibernate', { targetId }, undefined, 30000));
-        const w = await guard('revive', () => cdp.send('Sarko.revive', { targetId }, undefined, 30000));
-        const m = await frameLog(cdp, s, Number.MAX_SAFE_INTEGER);
-        cyc.push({ hib_ms: r1(h.ms), revive_ms: r1(w.ms), snapshot_mb: r1(h.bytes / 1048576), private_mb: r1(m.privateBytes / 1048576), ws_mb: r1(m.workingSet / 1048576) });
+      try {
+        const cyc = [];
+        // A tab with requests in flight refuses to hibernate: retry for up to 10 s.
+        const hibernate = async () => {
+          for (let k = 0; ; k++) {
+            try { return await cdp.send('Sarko.hibernate', { targetId }, undefined, 30000); } catch (e) {
+              if (!/still loading/.test(e.message) || k >= 20) throw e;
+              await sleep(500);
+            }
+          }
+        };
+        for (let k = 0; k < 5; k++) {
+          const h = await guard('hibernate', hibernate);
+          const w = await guard('revive', () => cdp.send('Sarko.revive', { targetId }, undefined, 30000));
+          const m = await frameLog(cdp, s, Number.MAX_SAFE_INTEGER);
+          cyc.push({ hib_ms: r1(h.ms), revive_ms: r1(w.ms), snapshot_mb: r1(h.bytes / 1048576), private_mb: r1(m.privateBytes / 1048576), ws_mb: r1(m.workingSet / 1048576) });
+        }
+        v.cycles = cyc;
+        v.cycle_growth_pct = r1((cyc[4].private_mb - cyc[0].private_mb) * 100 / cyc[0].private_mb);
+        v.mem_cycles = { private_mb: cyc[4].private_mb, ws_mb: cyc[4].ws_mb };
+      } catch (e) {
+        if (b.proc.exitCode !== null) throw e;
+        v.cycles_error = e.message; // e.g. a page that never stops loading: reported, run goes on
       }
-      v.cycles = cyc;
-      v.cycle_growth_pct = r1((cyc[4].private_mb - cyc[0].private_mb) * 100 / cyc[0].private_mb);
-      v.mem_cycles = { private_mb: cyc[4].private_mb, ws_mb: cyc[4].ws_mb };
     }
     fl = await frameLog(cdp, s, start);
     v.long_tasks = fl.longTasks.length;
@@ -213,12 +227,21 @@ async function runSarko(site, { proxyPort, lowPower = false, revive = true, long
       const code = await Promise.race([b.exited, sleep(30000).then(() => 'hang')]);
       if (code === 'hang') { hangs.push('close: no exit in 30 s'); kill(b.proc); }
       b = await guard('relaunch', () => launchSarko({ exe, cwd: repo, data, proxyPort, fresh: false, logFile }));
+      // Restored hibernated (revived from its snapshot), or reloaded because it never got quiet?
+      const restored = await guard('targets after relaunch', async () => {
+        for (let k = 0; k < 50; k++) {
+          const page = (await b.cdp.send('Target.getTargets')).targetInfos.find(t => t.type === 'page');
+          if (page) return (await b.cdp.send('Sarko.getTargetState', { targetId: page.targetId })).state;
+          await sleep(100);
+        }
+        return null;
+      });
       const t = await guard('attach after relaunch', () => attachFirstPage(b.cdp));
       await b.cdp.send('Runtime.enable', {}, t.s);
       const after = await guard('screenshot after revive', () => screenshot(b.cdp, t.s, join(dir, 'after-revive.png')));
       const d = diff(before, after, { scale: 1, threshold: 0.05 });
       const js = await guard('js after revive', () => evaluate(b.cdp, t.s, '(() => { let n = 0; for (let i = 0; i < 1000; i++) n += i; return n; })()'));
-      v.revive = { identical: d.identical, score: d.score, worst: d.worst, js: js === 499500 };
+      v.revive = { restored, identical: d.identical, score: d.score, worst: d.worst, js: js === 499500 };
       writeFileSync(join(dir, 'revive-diff.png'), encodePng(d.diff));
     }
     await b.cdp.send('Browser.close').catch(() => {});
@@ -234,6 +257,8 @@ async function runSarko(site, { proxyPort, lowPower = false, revive = true, long
   v.hangs = hangs;
   const crashLog = join(data, 'crash.log');
   if (existsSync(crashLog)) v.crash = (v.crash ? v.crash + '; ' : '') + readFileSync(crashLog, 'utf8').split('\n').slice(0, 2).join(' ').slice(0, 300);
+  // The profile holds snapshots and caches (50-500 MB a site): keep only logs and screenshots.
+  if (!has('--keep-profiles')) await sleep(500).then(() => rmSync(data, { recursive: true, force: true }));
   return v;
 }
 
@@ -296,14 +321,19 @@ async function runEdge(site, { proxyPort, viewport, refs, capture }) {
       await cdp.send('Network.enable', {}, s);
       await cdp.send('Network.setCacheDisabled', { cacheDisabled: true }, s);
     }
-    const nav = await navigate(cdp, s, site.url);
-    Object.assign(v, nav);
-    await sleep(2000);
-    Object.assign(v, await evaluate(cdp, s, `(() => {
-      const nav = performance.getEntriesByType('navigation')[0] || {};
-      const fcp = performance.getEntriesByName('first-contentful-paint')[0];
-      return { fcp_ms: fcp ? Math.round(fcp.startTime) : null, load_event_ms: Math.round(nav.loadEventEnd || 0) || null };
-    })()`));
+    // References: the median of 3 measured loads (one load swings 2-3x on this machine).
+    const loads = [];
+    for (let k = 0; k < (refs ? 3 : 1); k++) {
+      const nav = await navigate(cdp, s, site.url);
+      await sleep(2000);
+      loads.push({ ...nav, ...await evaluate(cdp, s, `(() => {
+        const nav = performance.getEntriesByType('navigation')[0] || {};
+        const fcp = performance.getEntriesByName('first-contentful-paint')[0];
+        return { fcp_ms: fcp ? Math.round(fcp.startTime) : null, load_event_ms: Math.round(nav.loadEventEnd || 0) || null };
+      })()`) });
+    }
+    const med = k => pct(loads.map(l => l[k]).filter(x => x != null), 0.5) ?? null;
+    Object.assign(v, { loaded: loads.every(l => l.loaded), load_ms: med('load_ms'), fcp_ms: med('fcp_ms'), load_event_ms: med('load_event_ms'), loads });
     const cpu = async () => (await cdp.send('SystemInfo.getProcessInfo')).processInfo.reduce((m, p) => m.set(p.id, p.cpuTime * 1000), new Map());
     const c0 = await cpu(), t0 = Date.now();
     await sleep(10000);
@@ -317,6 +347,8 @@ async function runEdge(site, { proxyPort, viewport, refs, capture }) {
   } finally {
     cdp.close();
     kill(e.proc);
+    await sleep(1000);
+    try { rmSync(join(dir, 'edge-profile'), { recursive: true, force: true }); } catch {}
   }
   return v;
 }
@@ -379,7 +411,9 @@ function judge(v, edge) {
     if (m && m.private_mb > BUDGET.private_vs_ws * m.ws_mb) { f.push(`private ${m.private_mb} MB > ${BUDGET.private_vs_ws}x ws ${m.ws_mb} (${k})`); break; }
   }
   if (v.cycle_growth_pct > BUDGET.cycle_growth_pct) f.push(`cycles +${v.cycle_growth_pct}%`);
+  if (v.cycles_error) f.push(`hibernate cycles: ${v.cycles_error}`);
   if (v.scripts_killed) f.push(`${v.scripts_killed} scripts killed`);
+  if (v.revive && v.revive.restored !== 'hibernated') f.push(`revive: tab restored ${v.revive.restored} (not from a snapshot)`);
   if (v.revive && (!v.revive.js || v.revive.score < BUDGET.revive_score)) f.push(`revive ${v.revive.js ? '' : 'JS dead '}pixels ${v.revive.score}%`);
   return f;
 }
@@ -387,9 +421,10 @@ function judge(v, edge) {
 function compare(v, old) {
   const f = [];
   if (!old || old.error) return f;
-  const worse = (a, b) => a != null && b != null && b > 0 && (a - b) * 100 / b > BUDGET.compare_slower_pct;
-  if (worse(v.fcp_ms, old.fcp_ms)) f.push(`fcp ${old.fcp_ms} -> ${v.fcp_ms} ms`);
-  if (worse(v.load_ms, old.load_ms)) f.push(`load ${old.load_ms} -> ${v.load_ms} ms`);
+  // Slower by more than the budget share and by a margin a single run's noise does not reach.
+  const worse = (a, b, floor = 0) => a != null && b != null && b > 0 && a - b > floor && (a - b) * 100 / b > BUDGET.compare_slower_pct;
+  if (worse(v.fcp_ms, old.fcp_ms, BUDGET.compare_floor_ms)) f.push(`fcp ${old.fcp_ms} -> ${v.fcp_ms} ms`);
+  if (worse(v.load_ms, old.load_ms, BUDGET.compare_floor_ms)) f.push(`load ${old.load_ms} -> ${v.load_ms} ms`);
   if (worse(v.scroll?.p95_ms, old.scroll?.p95_ms) && v.scroll.p95_ms > ON_TIME) f.push(`scroll p95 ${old.scroll.p95_ms} -> ${v.scroll.p95_ms} ms`);
   if (v.visual && old.visual && old.visual.score - v.visual.score > BUDGET.compare_visual_drop) f.push(`visual ${old.visual.score} -> ${v.visual.score}`);
   if (v.js_errors > (old.js_errors ?? 0)) f.push(`js errors ${old.js_errors} -> ${v.js_errors}`);
