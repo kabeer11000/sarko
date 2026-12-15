@@ -246,15 +246,15 @@ impl Renderer {
         }
     }
 
-    /// `gpu_ms` by part: vello renders of layer items and filter regions, compute passes
-    /// (filter chains, layer composite), the frame scene's render and guard copy.
-    pub fn gpu_parts(&self) -> [f64; 3] {
+    /// `gpu_ms` by part (render_guard::Part): vello renders of layer items and filter regions,
+    /// the layer composite, the frame scene's render and guard copy, filter chains.
+    pub fn gpu_parts(&self) -> [f64; 4] {
         match &self.backend {
             Backend::Gpu(g) => match &g.link {
                 Link::Inline(r) => r.guard.gpu_parts,
                 Link::Thread(t) => t.gpu_parts(),
             },
-            Backend::Cpu(_) => [0.0; 3],
+            Backend::Cpu(_) => [0.0; 4],
         }
     }
 

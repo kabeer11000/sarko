@@ -212,7 +212,13 @@ impl Compositor {
         }
         for s in &plan.steps {
             match s {
-                Step::Chain(c) => fx.record(c, &mut enc),
+                Step::Chain(c) => {
+                    guard.end(&mut enc);
+                    guard.begin(&mut enc, Part::Filters);
+                    fx.record(c, &mut enc);
+                    guard.end(&mut enc);
+                    guard.begin(&mut enc, Part::Compute);
+                }
                 Step::Compose { backdrop, bind, .. } => {
                     let mut pass = enc.begin_compute_pass(&Default::default());
                     pass.set_pipeline(if *backdrop { &self.backdrop } else { &self.blend });

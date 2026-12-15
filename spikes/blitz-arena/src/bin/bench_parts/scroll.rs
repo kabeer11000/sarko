@@ -27,11 +27,19 @@ pub fn child(args: &[String]) {
     let (profile, url, cap) = (PathBuf::from(&args[0]), args[1].clone(), args[2].parse::<u64>().unwrap_or(20));
     let frames = std::env::var("SARKO_SCROLL_FRAMES").ok().and_then(|v| v.parse().ok()).unwrap_or(240usize);
     let (mut app, _statics) = boot(&profile);
+    // SARKO_SCROLL_VIEW=<w>x<h>: window size in CSS px (1536x826 = a maximized 1920x1080 window
+    // at 1.25, scripts/perf/gpu.sh); default W x H.
+    if let Some((w, h)) = std::env::var("SARKO_SCROLL_VIEW").ok().and_then(|v| {
+        let (w, h) = v.split_once('x')?;
+        Some((w.parse().ok()?, h.parse().ok()?))
+    }) {
+        (app.w, app.h) = (w, h);
+    }
     let dev = |v: usize| (v as f64 * SCALE).ceil() as u32;
-    let mut r = Renderer::offscreen(Want::GpuNoReadback, dev(W), dev(H));
+    let mut r = Renderer::offscreen(Want::GpuNoReadback, dev(app.w), dev(app.h));
     r.set_scale(SCALE);
     app.renderer = Some(r);
-    let mut buf = vec![0u32; W * H];
+    let mut buf = vec![0u32; app.w * app.h];
     let t0 = Instant::now();
     app.new_tab(&url);
     app.active = 0;
@@ -49,7 +57,7 @@ pub fn child(args: &[String]) {
     }
     let budget = 1000.0 / 60.0;
     let (mut main, mut render, mut gpu, mut miss) = (Vec::new(), Vec::new(), Vec::new(), 0usize);
-    let mut parts: [Vec<f64>; 3] = Default::default();
+    let mut parts: [Vec<f64>; 4] = Default::default();
     let mut dy = 40.0;
     let cpu0 = self_cpu();
     let tw = Instant::now();
@@ -87,7 +95,7 @@ pub fn child(args: &[String]) {
         "main_p50": r2(pct(&main, 0.5)), "main_p95": r2(pct(&main, 0.95)), "main_p99": r2(pct(&main, 0.99)),
         "render_p50": r2(pct(&render, 0.5)), "render_p95": r2(pct(&render, 0.95)),
         "gpu_p50": r2(pct(&gpu, 0.5)), "gpu_p95": r2(pct(&gpu, 0.95)),
-        "gpu_items_p50": r2(pct(&parts[0], 0.5)), "gpu_compute_p50": r2(pct(&parts[1], 0.5)), "gpu_frame_p50": r2(pct(&parts[2], 0.5)),
+        "gpu_items_p50": r2(pct(&parts[0], 0.5)), "gpu_compute_p50": r2(pct(&parts[1], 0.5)), "gpu_frame_p50": r2(pct(&parts[2], 0.5)), "gpu_filters_p50": r2(pct(&parts[3], 0.5)),
         "miss_pct": r2(miss as f64 * 100.0 / frames as f64),
         "fps": r2(frames as f64 / wall),
         "cpu_ms_per_frame": r2((self_cpu() - cpu0) / frames as f64),

@@ -504,7 +504,7 @@ impl GpuFx {
                 let mut enc = device.create_command_encoder(&Default::default());
                 // vello's straight alpha to the chain's premultiplied colour.
                 let c = self.chain(device, queue, &src, Some(([0, 0], 1.0)), w, h, &job.ops, job.clamp_edges);
-                guard.begin(&mut enc, crate::render_guard::Part::Compute);
+                guard.begin(&mut enc, crate::render_guard::Part::Filters);
                 self.record(&c, &mut enc);
                 guard.end(&mut enc);
                 queue.submit([enc.finish()]);

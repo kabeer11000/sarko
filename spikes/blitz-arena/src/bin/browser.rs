@@ -950,7 +950,7 @@ fn run() {
                         let r = app.renderer.as_ref().unwrap();
                         let (l, rt) = (r.last, r.render_last);
                         eprintln!(
-                            "frame {interval:.1} ms: input={:.1} js={:.1} build={:.1} (resolve={:.1} paint={:.1} sfx={:.1}) chrome={:.1} handoff={:.1} | r_fx={:.1} r_compose={:.1} r_vello={:.1} r_acquire={:.1} r_present={:.1} | gpu={:.1} g_items={:.1} g_compute={:.1} g_frame={:.1}",
+                            "frame {interval:.1} ms: input={:.1} js={:.1} build={:.1} (resolve={:.1} paint={:.1} sfx={:.1}) chrome={:.1} handoff={:.1} | r_fx={:.1} r_compose={:.1} r_vello={:.1} r_acquire={:.1} r_present={:.1} | gpu={:.1} g_items={:.1} g_compute={:.1} g_frame={:.1} g_filters={:.1}",
                             ms(t_frame, t_input),
                             ms(t_input, t_tick),
                             ms(t_tick, t_content),
@@ -967,7 +967,8 @@ fn run() {
                             r.gpu_ms(),
                             r.gpu_parts()[0],
                             r.gpu_parts()[1],
-                            r.gpu_parts()[2]
+                            r.gpu_parts()[2],
+                            r.gpu_parts()[3]
                         );
                     }
                 }

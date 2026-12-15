@@ -318,7 +318,7 @@ struct Shared {
     repaint: AtomicBool,
     /// f64 bits of the last GPU frame time, ms, and its parts (render_guard::Part).
     gpu_ms: AtomicU64,
-    gpu_parts: [AtomicU64; 3],
+    gpu_parts: [AtomicU64; 4],
 }
 
 /// `GpuRender` on its own thread.
@@ -341,7 +341,16 @@ impl RenderThread {
         let handle = std::thread::Builder::new()
             .name("sarko-render".into())
             .spawn(move || {
+                // SARKO_PROF_RENDER=<file>: sample this thread (src/prof.rs) for SARKO_PROF_SECS
+                // (default 20) s, then write the samples (scripts/perf/prof.py, tasks/gpu-cost.md).
+                let secs = std::env::var("SARKO_PROF_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(20u64);
+                let mut prof = std::env::var_os("SARKO_PROF_RENDER").and_then(|p| Some((crate::prof::Prof::start()?, std::path::PathBuf::from(p), std::time::Instant::now() + std::time::Duration::from_secs(secs))));
                 loop {
+                    if prof.as_ref().is_some_and(|(_, _, end)| std::time::Instant::now() >= *end)
+                        && let Some((p, path, _)) = prof.take()
+                    {
+                        let _ = p.finish(&path);
+                    }
                     // While idle, still read the counters of finished frames: a held-back frame
                     // must be repainted even if nothing else changes.
                     match rx.recv_timeout(std::time::Duration::from_millis(16)) {
@@ -390,7 +399,7 @@ impl RenderThread {
         f64::from_bits(self.shared.gpu_ms.load(Ordering::Relaxed))
     }
 
-    pub(crate) fn gpu_parts(&self) -> [f64; 3] {
+    pub(crate) fn gpu_parts(&self) -> [f64; 4] {
         self.shared.gpu_parts.each_ref().map(|a| f64::from_bits(a.load(Ordering::Relaxed)))
     }
 }

@@ -65,10 +65,12 @@ const SLOT_BYTES: u64 = vello::Renderer::BUMP_SIZE + TS_BYTES;
 pub enum Part {
     /// vello renders of layer items and filter regions.
     Items = 0,
-    /// Compute passes: filter chains and the layer composite.
+    /// Compute passes of the layer composite.
     Compute = 1,
     /// The frame scene's vello render and the guard copy.
     Frame = 2,
+    /// CSS filter and backdrop-filter chains (render_fx.rs).
+    Filters = 3,
 }
 
 struct Slot {
@@ -98,7 +100,7 @@ pub struct FrameGuard {
     counts: [u32; RING],
     /// GPU time of the last frame read back, ms (0 without timestamps), and by `Part`.
     pub gpu_ms: f64,
-    pub gpu_parts: [f64; 3],
+    pub gpu_parts: [f64; 4],
     /// Frame size the counters belong to (vello's ptcl estimate depends on it).
     size: (u32, u32),
     repaint: bool,
@@ -178,7 +180,7 @@ impl FrameGuard {
             parts: [[0; PAIRS]; RING],
             counts: [0; RING],
             gpu_ms: 0.0,
-            gpu_parts: [0.0; 3],
+            gpu_parts: [0.0; 4],
             size: (1, 1),
             repaint: false,
             aa: aa_from_env(),
@@ -319,7 +321,7 @@ impl FrameGuard {
                     {
                         let base = vello::Renderer::BUMP_SIZE as usize;
                         let t = |i: usize| u64::from_le_bytes(data[base + i * 8..base + 8 + i * 8].try_into().unwrap_or_default());
-                        let mut parts = [0.0; 3];
+                        let mut parts = [0.0; 4];
                         for p in 0..self.counts[slot] as usize / 2 {
                             let (a, b) = (t(2 * p), t(2 * p + 1));
                             if b > a {
