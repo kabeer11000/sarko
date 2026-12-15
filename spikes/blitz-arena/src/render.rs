@@ -291,7 +291,7 @@ impl Renderer {
                 Link::Inline(r) => r.guard.gpu_parts,
                 Link::Thread(t) => t.gpu_parts(),
             },
-            Backend::Cpu(_) => [0.0; 4],
+            Backend::Cpu(_) | Backend::Scene(_) => [0.0; 4],
         }
     }
 
