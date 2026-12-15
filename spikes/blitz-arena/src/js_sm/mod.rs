@@ -756,7 +756,23 @@ fn finish_import(ctx: *mut Context, id: i32, base: &str, spec: &str) {
             }
         });
         rooted!(in(cx) let referrer = null_mut::<JSScript>());
-        if m.get().is_null() {
+        // SpiderMonkey's ContinueDynamicImport only links and evaluates: the host loads the
+        // imported module's requests first (the graph is prefetched, so this is synchronous).
+        // Without it a freshly compiled module stays `New` and import() rejected with
+        // "module record has unexpected status: New".
+        let loaded = !m.get().is_null() && {
+            LOAD_ERROR.with(|e| e.set(None));
+            let ok = mozjs::jsapi::LoadRequestedModules(cx, m.handle().into(), undef.handle().into(), Some(loaded_ok), Some(loaded_err));
+            match LOAD_ERROR.with(|e| e.take()) {
+                Some(err) => {
+                    rooted!(in(cx) let err = err);
+                    mozjs::jsapi::JS_SetPendingException(cx, err.handle().into(), mozjs::jsapi::ExceptionStackBehavior::Capture);
+                    false
+                }
+                None => ok,
+            }
+        };
+        if !loaded {
             mozjs::jsapi::FinishLoadingImportedModuleFailedWithPendingException(cx, payload.handle().into());
         } else {
             mozjs::jsapi::FinishLoadingImportedModule(cx, referrer.handle().into(), request.handle().into(), payload.handle().into(), m.handle().into(), true);
