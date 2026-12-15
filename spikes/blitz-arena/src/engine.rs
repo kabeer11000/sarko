@@ -1051,12 +1051,17 @@ impl App {
                 }
             }
         }
+        // A navigation's first paint is its new document's: the previous page painting while
+        // the document request is in flight does not count (quality gates measured 3 ms).
+        let navigating = self.tabs[i].doc_req.is_some();
         let load = &mut self.tabs[i].load;
         if let Some(t) = resolved {
             load.resolved(t);
         }
         if painted {
-            load.painted();
+            if !navigating {
+                load.painted();
+            }
         } else if !open {
             load.t.held_frames += 1;
         }

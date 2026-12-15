@@ -36,6 +36,15 @@ if [ -n "$host" ]; then
   ok "sarko-host --selftest"
 fi
 
+# Real-site gate (tasks/quality-gates.md): replayed owner sites in the real window, compared
+# with the master baseline. Skipped when the archives are not on this machine.
+if [ -d "${SARKO_SITE_ARCHIVES:-E:/Software/sarko/site-archives}/panes" ]; then
+  scripts/gate.sh "$browser" || fail "site gate (scripts/gate.sh; REGRESS lines above)"
+  ok "site gate"
+else
+  echo "skip: site gate (no site archives; node scripts/gate/run.mjs --record)"
+fi
+
 if [ "${1:-}" = "--quick-bench" ] && [ -n "$bench" ]; then
   "$bench" --quick || fail "bench --quick"
   ok "bench --quick (compare with the previous report: bench --compare <old.json>)"

@@ -426,7 +426,11 @@
 
   class XMLHttpRequest {
     constructor() { this.readyState = 0; this.status = 0; this.responseText = ''; this.response = ''; this.responseType = ''; this._h = {}; this.onload = null; this.onerror = null; this.onreadystatechange = null; this._l = {}; }
-    open(method, url) { this._m = method; this._u = url; this.readyState = 1; }
+    open(method, url) {
+      // XHR open() step 5: a URL that does not parse against the base URL is a SyntaxError.
+      try { new URL(url, (globalThis.document && document.baseURI) || globalThis.location.href); } catch (e) { throw new DOMException("Failed to execute 'open' on 'XMLHttpRequest': Invalid URL", 'SyntaxError'); }
+      this._m = method; this._u = url; this.readyState = 1;
+    }
     overrideMimeType(mime) { if (this.readyState >= 3) throw new DOMException('The object is in an invalid state.', 'InvalidStateError'); this._mime = String(mime); }
     setRequestHeader(k, v) { this._h[k] = v; }
     // XHR: combined values, set-cookie hidden; getAllResponseHeaders sorts lowercase names.
@@ -469,5 +473,5 @@
   }
   XMLHttpRequest.DONE = 4;
   globalThis.XMLHttpRequest = XMLHttpRequest;
-  globalThis.navigator.sendBeacon = function (url, data) { startFetch(url, 'POST', bodyText(data), undefined, undefined, 'beacon').catch(() => {}); return true; };
+  globalThis.navigator.sendBeacon = function (url, data) { new URL(url, (globalThis.document && document.baseURI) || globalThis.location.href); /* TypeError when it does not parse */ startFetch(url, 'POST', bodyText(data), undefined, undefined, 'beacon').catch(() => {}); return true; };
 })();

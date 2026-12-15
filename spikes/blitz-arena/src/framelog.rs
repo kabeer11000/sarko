@@ -1,0 +1,102 @@
+//! What the user sees, logged for the quality gates (tasks/quality-gates.md): when frames
+//! reached the screen (window surface presents, on the render thread), main-thread loop turns
+//! over 50 ms (long tasks) and scripts the watchdog killed. Read over CDP with
+//! `Sarko.getFrameLog` (src/devtools), which windows them by time.
+//!
+//! Fixed-size atomic rings, const-initialised: no allocation and no lazy state, so any thread
+//! may record, inside or outside an arena (invariant 5). Times are wall-clock microseconds
+//! (UNIX epoch): no process-start Instant to initialise, and the driver gets `now` with each
+//! read to window by.
+
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
+use std::time::Duration;
+
+/// A main-thread turn longer than this is a long task (as the Long Tasks API counts them).
+pub const LONG_TASK: Duration = Duration::from_millis(50);
+
+/// 8192 presents = 2 minutes at 60 Hz; the gates read every few seconds.
+const N: usize = 8192;
+
+struct Ring {
+    buf: [AtomicU64; N],
+    next: AtomicUsize,
+}
+
+impl Ring {
+    const fn new() -> Ring {
+        Ring { buf: [const { AtomicU64::new(0) }; N], next: AtomicUsize::new(0) }
+    }
+
+    fn push(&self, v: u64) {
+        let i = self.next.fetch_add(1, Relaxed);
+        self.buf[i % N].store(v, Relaxed);
+    }
+
+    /// Entries whose `time(v)` >= since, oldest first (at most the last N).
+    fn since(&self, since: u64, time: fn(u64) -> u64) -> Vec<u64> {
+        let end = self.next.load(Relaxed);
+        let mut v: Vec<u64> = (end.saturating_sub(N)..end).map(|i| self.buf[i % N].load(Relaxed)).filter(|&x| x != 0 && time(x) >= since).collect();
+        v.sort_by_key(|&x| time(x));
+        v
+    }
+}
+
+static PRESENTS: Ring = Ring::new();
+/// Long turns packed as (end ms since epoch << 22) | duration ms (capped at 4M ms).
+static LONG: Ring = Ring::new();
+static KILLED: AtomicU64 = AtomicU64::new(0);
+
+pub fn now_us() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_micros() as u64)
+}
+
+/// A frame was handed to the window surface (render thread, after `queue.present`).
+pub fn present() {
+    PRESENTS.push(now_us());
+}
+
+/// One main-thread loop turn did `work` (input, JS, network, style, layout, paint; not the
+/// vsync or idle waits).
+pub fn turn(work: Duration) {
+    if work >= LONG_TASK {
+        LONG.push((now_us() / 1000) << 22 | (work.as_millis() as u64).min((1 << 22) - 1));
+    }
+}
+
+/// The watchdog ended a script (js_sm/watchdog.rs).
+pub fn script_killed() {
+    KILLED.fetch_add(1, Relaxed);
+}
+
+/// Present times (us) since `since_us`.
+pub fn presents(since_us: u64) -> Vec<u64> {
+    PRESENTS.since(since_us, |v| v)
+}
+
+/// Long turns that ended since `since_us`: (end us, duration ms).
+pub fn long_tasks(since_us: u64) -> Vec<(u64, u64)> {
+    LONG.since(since_us / 1000, |v| v >> 22).into_iter().map(|v| ((v >> 22) * 1000, v & ((1 << 22) - 1))).collect()
+}
+
+pub fn scripts_killed() -> u64 {
+    KILLED.load(Relaxed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rings_window_by_time() {
+        let t0 = now_us();
+        present();
+        present();
+        turn(Duration::from_millis(10));
+        turn(Duration::from_millis(75));
+        let p = presents(t0);
+        assert!(p.len() >= 2 && p.windows(2).all(|w| w[0] <= w[1]));
+        let l = long_tasks(t0);
+        assert!(l.iter().any(|&(_, ms)| ms == 75) && l.iter().all(|&(_, ms)| ms >= 50));
+        assert!(presents(now_us() + 1_000_000).is_empty());
+    }
+}

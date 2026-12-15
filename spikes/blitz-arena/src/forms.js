@@ -135,46 +135,8 @@ class FileReader extends Emitter {
 FileReader.EMPTY = 0; FileReader.LOADING = 1; FileReader.DONE = 2;
 Object.assign(globalThis, { Blob, File, FileList, FileReader });
 
-// ---------------------------------------------------------------------------- URLSearchParams
-// application/x-www-form-urlencoded serialization (spaces as '+'), any init form.
-const formEncode = (s) => encodeURIComponent(s).replace(/%20/g, '+').replace(/[!'()~]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
-const formDecode = (s) => { try { return decodeURIComponent(s.replace(/\+/g, ' ')); } catch (e) { return s; } };
-class URLSearchParams {
-  constructor(init) {
-    this.p = [];
-    if (init == null) return;
-    if (typeof init === 'string') {
-      for (const part of init.replace(/^\?/, '').split('&')) {
-        if (!part) continue;
-        const i = part.indexOf('=');
-        this.p.push(i < 0 ? [formDecode(part), ''] : [formDecode(part.slice(0, i)), formDecode(part.slice(i + 1))]);
-      }
-    } else if (typeof init[Symbol.iterator] === 'function') {
-      for (const [k, v] of init) this.p.push([String(k), String(v)]);
-    } else for (const k of Object.keys(init)) this.p.push([k, String(init[k])]);
-  }
-  get(k) { const e = this.p.find((x) => x[0] === String(k)); return e ? e[1] : null; }
-  getAll(k) { return this.p.filter((x) => x[0] === String(k)).map((x) => x[1]); }
-  set(k, v) {
-    k = String(k);
-    const i = this.p.findIndex((x) => x[0] === k);
-    if (i < 0) { this.p.push([k, String(v)]); return; }
-    this.p[i][1] = String(v);
-    this.p = this.p.filter((x, j) => j <= i || x[0] !== k);
-  }
-  append(k, v) { this.p.push([String(k), String(v)]); }
-  has(k, v) { return this.p.some((x) => x[0] === String(k) && (v === undefined || x[1] === String(v))); }
-  delete(k, v) { this.p = this.p.filter((x) => !(x[0] === String(k) && (v === undefined || x[1] === String(v)))); }
-  forEach(fn, self) { this.p.forEach(([k, v]) => fn.call(self, v, k, this)); }
-  toString() { return this.p.map(([k, v]) => formEncode(k) + '=' + formEncode(v)).join('&'); }
-  [Symbol.iterator]() { return this.p.map((x) => x.slice())[Symbol.iterator](); }
-  entries() { return this[Symbol.iterator](); }
-  keys() { return this.p.map((x) => x[0])[Symbol.iterator](); }
-  values() { return this.p.map((x) => x[1])[Symbol.iterator](); }
-  sort() { this.p.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)); }
-  get size() { return this.p.length; }
-}
-globalThis.URLSearchParams = URLSearchParams;
+// URLSearchParams: webstd/dom.js (the URL Standard one, shared with URL.searchParams).
+const URLSearchParams = globalThis.URLSearchParams;
 
 // ---------------------------------------------------------------------------- file inputs
 const fileCache = new Map(); // input id -> FileList (rebuilt when the choice changes)
@@ -455,7 +417,7 @@ def(Form.prototype, 'elements', function () {
   return els;
 });
 def(Form.prototype, 'length', function () { return this.elements.length; });
-def(Form.prototype, 'action', function () { const a = attr(this, 'action'); return a ? new URL(a, location.href).href : location.href; }, function (v) { this.setAttribute('action', v); });
+def(Form.prototype, 'action', function () { const a = attr(this, 'action'); return a ? new URL(a, document.baseURI).href : location.href; }, function (v) { this.setAttribute('action', v); });
 def(Form.prototype, 'method', function () { const m = (attr(this, 'method') || '').toLowerCase(); return m === 'post' || m === 'dialog' ? m : 'get'; }, function (v) { this.setAttribute('method', v); });
 for (const k of ['enctype', 'encoding']) def(Form.prototype, k, function () { const e = (attr(this, 'enctype') || '').toLowerCase(); return e === 'multipart/form-data' || e === 'text/plain' ? e : 'application/x-www-form-urlencoded'; }, function (v) { this.setAttribute('enctype', v); });
 for (const k of ['target', 'name', 'acceptCharset', 'autocomplete']) def(Form.prototype, k, function () { return attr(this, k === 'acceptCharset' ? 'accept-charset' : k) || ''; }, function (v) { this.setAttribute(k === 'acceptCharset' ? 'accept-charset' : k, v); });
@@ -600,6 +562,8 @@ const here = () => N(OP.location);
 function go(url, replace) {
   url = String(url);
   if (/^\s*javascript:/i.test(url)) { try { (0, eval)(decodeURIComponent(url.trim().slice(11))); } catch (e) { report(e); } return; }
+  // Location href/assign/replace: an unparsable URL throws a SyntaxError (HTML 7.2.4).
+  try { new URL(url, document.baseURI); } catch (e) { throw new DOMException("Failed to set the 'href' property on 'Location': Invalid URL '" + url + "'", 'SyntaxError'); }
   const r = N(OP.navigate, url, replace ? 1 : 0, '');
   if (r) {
     // Same-document fragment navigation (already scrolled); hashchange is queued as a task.
@@ -625,13 +589,7 @@ for (const k of ['protocol', 'host', 'hostname', 'port', 'pathname', 'search', '
     set(v) {
       if (k === 'origin') return;
       const u = parts();
-      v = String(v);
-      if (k === 'hash') u.hash = v && !v.startsWith('#') ? '#' + v : v;
-      else if (k === 'search') { u.searchParams = new URLSearchParams(v); }
-      else if (k === 'pathname') u.pathname = v.startsWith('/') ? v : '/' + v;
-      else if (k === 'protocol') u.protocol = v.endsWith(':') ? v : v + ':';
-      else if (k === 'host') { const [h, p] = v.split(':'); u.hostname = h; u.port = p || ''; }
-      else u[k] = v;
+      u[k] = String(v); // Location setters are the URL setters on a copy of the URL (HTML 7.2.4)
       go(u.href, false);
     },
     enumerable: true,
@@ -651,6 +609,8 @@ try { Object.defineProperty(globalThis, 'opener', { get: () => (N(OP.opener) ? o
 globalThis.open = function (url, target, features) {
   url = url === undefined || url === null || url === '' ? 'about:blank' : String(url);
   target = target ? String(target) : '_blank';
+  // window.open steps: an unparsable URL throws a SyntaxError.
+  try { new URL(url, document.baseURI); } catch (e) { throw new DOMException("Failed to execute 'open' on 'Window': Invalid URL '" + url + "'", 'SyntaxError'); }
   if (['_self', '_top', '_parent'].includes(target.toLowerCase())) { location.assign(url); return globalThis; }
   const noopener = /(^|[,\s])(noopener|noreferrer)(\s*=\s*(1|yes|true))?\s*(,|$)/i.test(features || '');
   N(OP.open, url, noopener ? 1 : 0);

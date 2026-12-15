@@ -43,6 +43,7 @@ pub mod devtools;
 pub mod engine;
 pub mod forms;
 pub mod frames;
+pub mod framelog;
 pub mod gpu;
 pub mod imagecodec;
 pub mod input;

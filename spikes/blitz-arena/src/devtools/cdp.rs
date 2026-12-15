@@ -63,8 +63,22 @@ pub struct Devtools {
     next_session: u64,
     next_loader: u64,
     pub(super) shot: Option<crate::render::Renderer>,
+    /// Input.synthesizeScrollGesture in progress: one wheel step per pump (frame).
+    pub(super) gesture: Option<Gesture>,
     /// Browser.close was received.
     pub quit: bool,
+}
+
+/// A scripted wheel scroll (Input.synthesizeScrollGesture): `left` pixels (DOM sign) at
+/// `speed` px/s, stepped once per frame by elapsed time, answered when done.
+pub(super) struct Gesture {
+    pub tab: u64,
+    pub x: f32,
+    pub y: f32,
+    pub left: (f64, f64),
+    pub speed: f64,
+    pub last: std::time::Instant,
+    pub route: Route,
 }
 
 /// Not listed by Target.getBrowserContexts (Chrome lists only the non-default ones).
@@ -116,6 +130,7 @@ impl Devtools {
             next_session: 1,
             next_loader: 1,
             shot: None,
+            gesture: None,
             quit: false,
         })
     }
@@ -125,6 +140,7 @@ impl Devtools {
         while let Ok(m) = self.rx.try_recv() {
             self.on_msg(app, m);
         }
+        self.scroll_step(app);
         self.after(app);
     }
 

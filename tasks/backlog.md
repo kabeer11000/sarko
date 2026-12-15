@@ -121,6 +121,7 @@ Measured with the bench + corpus, not by feel:
 
 ## Rendering and performance
 - [wip] P0 sarko vs Edge main-thread perf (scroll/hover/idle fixed; open: CSS animations on the compositor, first paint, window named lookups) -- perf2.md
+- [wip] P0 Locked frame rate while scrolling/animating: rAF per display refresh (done), frame trace + bench --only scroll (done); open: render-thread CPU, paint generation, tiles, compositor animations, async scroll -- compositor.md
 - [done] P0 icon.kitchen: CSS Font Loading API (FontFace, document.fonts), drop-down <select> rendering, mirror copy budget, unreachable canvases freed; open: grid paint culling, select popup, general detached-node GC -- sitefix.md
 - [done] GPU renderer outside the arena -- gpu-render.md
 - [wip] P1 Renderer baseline memory (~635 MB GPU at first paint per bench) and startup time --
@@ -145,5 +146,8 @@ Measured with the bench + corpus, not by feel:
 ## Code health and process
 - [todo] P1 Split oversized files, remove spike copies of arena.rs, rustfmt baseline --
   code-health.md
+- [wip] P0 Quality gates: owner sites recorded/replayed, real-window frame times, memory, idle CPU,
+  visual diff vs Edge, cross-process revive; scripts/gate.sh per merge, scripts/nightly.sh --
+  quality-gates.md
 - [todo] P1 CI: GitHub Actions running scripts/check.sh on Windows (network tests opt-in)
 - [todo] P2 Docs: architecture overview with diagrams for contributors
