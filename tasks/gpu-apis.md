@@ -18,7 +18,8 @@ canvas `webgpu` context, hibernation) landed 2026-12-15; step 4 (WebGL) not star
 - `mod.rs`: ops 960-1099 (OPS table), arena state (`GpuState`, user word 5), hooks.
   `table.rs`: devices + objects outside arenas, error scopes, map, submit, present.
   `desc.rs`: JSON descriptors -> wgpu (enum strings via wgpu-types serde = WebGPU names).
-  `cmd.rs`: command buffer replay, render pipelines, readback/upload.
+  `cmd.rs`: command buffer replay, render pipelines. `readback.rs`: freeze/present readback,
+  revive upload. `device.rs`: adapter and device creation.
 - `createImageBitmap(Blob | BufferSource | ImageData)` (boot.js, op 994): decoded through the
   `image` crate (imagecodec for AVIF/JXL) into an ImageBitmap holding RGBA, which
   copyExternalImageToTexture reads. Other sources keep web.js's behaviour (canvas 2D drawImage

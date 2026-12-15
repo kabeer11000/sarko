@@ -15,6 +15,8 @@
 
 mod cmd;
 mod desc;
+mod device;
+mod readback;
 pub mod selftest;
 mod table;
 
@@ -162,7 +164,7 @@ pub fn on_freeze(p: *mut Root) {
 /// adapter (hundreds of ms in a fresh process: instance + driver load) off the page thread now.
 pub fn on_revive(p: *mut Root) {
     if peek(p).is_some_and(|s| !s.log.is_empty()) {
-        arena::outside(|| std::thread::spawn(table::warm));
+        arena::outside(|| std::thread::spawn(device::warm));
     }
 }
 
@@ -179,7 +181,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     let arg = |i: usize| a.get(i).unwrap_or(&none);
     match op {
         960 => return Ret::Str(boot_js!("gpu/webgpu.js").into()),
-        961 => return arena::outside(table::adapter_json).map_or(Ret::Null, Ret::Str),
+        961 => return arena::outside(device::adapter_json).map_or(Ret::Null, Ret::Str),
         994 => {
             // createImageBitmap(blob): (w, h as u32 LE) + straight RGBA, or null.
             let bytes = arg(0).bytes();
