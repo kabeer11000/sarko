@@ -175,14 +175,12 @@ Owner: arena.
 
 ```sh
 cargo build -p blitz-arena --release --bin corpus
-cd .verify/corpus
-export SARKO_DATA="$(cygpath -w $PWD/data)"
-../../target/release/corpus.exe urls.txt out              # all sites (verge aborts the run: use urls-noverge.txt)
-../../target/release/corpus.exe urls.txt out hn w3c      # selected sites
-CORPUS_WHITE=1 ...   # preview the engine canvas fix
-CORPUS_JS=1 ...      # page JS on
+target/release/corpus.exe urls.txt .verify/corpus/out            # all sites (a child process each)
+target/release/corpus.exe urls.txt .verify/corpus/out hn w3c    # selected sites
+CORPUS_NOJS=1 ...    # page JS off (on by default since the corpus stream, tasks/corpus.md)
 CORPUS_SECS=40 ...   # longer load cap (default 20 s)
 node cdp.mjs nojs [name...]   # Edge references (JS off), node cdp.mjs js for JS on
 ```
 
-`urls.txt` is `name url` per line. Outputs `out/<name>.png`, `out/<name>.log`, `out/summary.txt`.
+`urls.txt` is `name url` per line. Outputs `out/<name>.png`, `out/<name>.log`, `out/results.jsonl`,
+`results.csv` and `summary.md` (tasks/corpus.md). `CORPUS_WHITE` is gone: render_content has the fix.
