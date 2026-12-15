@@ -166,6 +166,16 @@ impl GpuRender {
         // take_repaint (bench, probes).
         self.repaint |= self.guard.take_repaint(&self.device, &mut self.vello, false);
         let (w, h) = (f.w, f.h);
+        // Filtered regions first: the frame's scene and the layer items draw their images
+        // (a filter nested in an item's filter region is a frame job, render_layers.rs).
+        if let Some(fx) = &mut self.fx {
+            for job in f.jobs.drain(..) {
+                fx.run_job(job, &mut self.vello, &mut self.guard, &self.device, &self.queue);
+            }
+            for id in f.keeps.drain(..) {
+                fx.keep(id);
+            }
+        }
         // The page's retained layers (render_layers.rs): changed items render, the rest keep
         // their textures, and the composite becomes the image the frame's scene draws.
         let layered = f.layers.take().map(|lf| {
@@ -180,15 +190,6 @@ impl GpuRender {
             }
             (n, changed)
         });
-        // Filtered regions first: the frame's scene draws their images.
-        if let Some(fx) = &mut self.fx {
-            for job in f.jobs.drain(..) {
-                fx.run_job(job, &mut self.vello, &mut self.guard, &self.device, &self.queue);
-            }
-            for id in f.keeps.drain(..) {
-                fx.keep(id);
-            }
-        }
         f.jobs.clear();
         f.keeps.clear();
         let (device, queue) = (&self.device, &self.queue);
