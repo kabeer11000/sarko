@@ -1,5 +1,30 @@
 # Lead handoff (resume point)
 
+## 2026-12-15 ~22:40 (lead session debug-youtube-seek-stall; peer session sarko-1d stood down 21:16)
+Merged on master 036f3b9d: process2 (brokered storage/clipboard/pickers/downloads/auth, broker GPU
+raster of content scenes; process mode still opt-in: media + scroll budget), reftest (reftest mode,
+5288/9908 baseline, Interop scores), bindings3 (native CE/MO hook points, set_attribute 1.66x),
+sitefix (FontFace/document.fonts ops 1140-1149, drop-down select boxes, canvas GC + 96 MB mirror
+budget; icon.kitchen renders like Edge), rAF vblank pacing. Fix 036f3b9d: content process crashed
+0xc0000142 because vsync.rs pulled dwmapi into the win32k-locked process. Gates all pass incl.
+--process. Preview swapped 22:35. E: 37 GB free (filled to 100% at ~17:00; see memory disk-watch).
+VM m6id.2xlarge 3.92.130.212; home IP changed -> security group updated. triage2 must renumber its
+animation ops from 1140 to 1160-1169 before merge. Running: compositor (paint-gen skip, own layers for
+transform/opacity), gpu-cost (render-thread CPU), quality-gates (clean baseline), compat, corpus,
+triage1, triage2, panes-sarko (Panes on sarko, experimental release channel).
+## 2026-12-15 ~20:50 RESUMED after session 2 died on the usage limit (18:42)
+Transcript of the dead session: target-agents/2026-12-15-195607-session-2-wpt-and-more-limit-reached.txt.
+E: back to 43 GB free (the 18:00 disk-full cleanup finished). VM i-0e90a564d9a3c983d m6id.2xlarge
+running (3.92.130.212, 3 slots). All interrupted worktrees got a "wip(<stream>): snapshot after
+session limit" commit (pushed as backup). Relaunched agents (same worktree/branch names):
+compositor (strip tiles, 60 fps scroll), gpu-cost (blur/filters, WARP), sitefix (icon.kitchen:
+14 GB, 2 fps, Font Loading API, select height), compat (owner's daily sites vs Edge; big unverified
+WIP), quality-gates (site record/replay + real-window frame/memory gates), corpus (Speedometer 3 +
+top-500), triage1 (url/ + html timeouts), triage2 (web-animations, input-events, uievents), Panes on
+sarko (E:/Software/panes-wt/sarko, branch exp/sarko-engine, PANES_ENGINE=sarko, experimental
+"sarko" release channel; sarko-host in panes-wt/sarko-bin; gaps go to panes-wt/sarko-gaps.md).
+Finished, lead to merge: process2 (9560cc8b), reftest (5bf7df7a), bindings3 (a1ebf3be).
+
 ## 2026-12-14 ~23:20 (+05:00) -- lead, VM + parallel agents (supersedes everything below)
 Read first: tasks/master-plan.md (rewritten today: milestones, embedding track, agent queue
 Q1-Q12, build capacity), tasks/embedding-api-plan.md, tasks/agents-vm.md (agent brief).

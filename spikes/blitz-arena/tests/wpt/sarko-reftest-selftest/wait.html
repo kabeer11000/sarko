@@ -1,0 +1,11 @@
+<!doctype html>
+<html class="reftest-wait">
+<style>body{margin:0} div{width:100px;height:100px;background:red}</style>
+<div></div>
+<script>
+requestAnimationFrame(() => setTimeout(() => {
+  document.querySelector("div").style.background = "green";
+  document.documentElement.classList.remove("reftest-wait");
+}, 300));
+</script>
+</html>

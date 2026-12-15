@@ -1640,6 +1640,8 @@ dom/nodes/moveBefore/select-option-optgroup.html
 dom/nodes/moveBefore/selection-preserve.html
 dom/nodes/moveBefore/slotchange-events.html
 dom/nodes/moveBefore/style-applies.html
+dom/nodes/moveBefore/stylesheet-cascade-order.html
+dom/nodes/moveBefore/stylesheet-no-refetch.html
 dom/nodes/moveBefore/throws-exception.html
 dom/nodes/name-validation.html	long
 dom/nodes/namespaced-attribute-mutations.html
@@ -3905,6 +3907,7 @@ html/semantics/embedded-content/the-img-element/remove-attribute-src.html
 html/semantics/embedded-content/the-img-element/remove-element-and-scroll.html
 html/semantics/embedded-content/the-img-element/reuse-img.html
 html/semantics/embedded-content/the-img-element/scrolling-below-viewport-image-lazy-loading-in-iframe.html
+html/semantics/embedded-content/the-img-element/sizes/implicit-sizes-ignores-width.html
 html/semantics/embedded-content/the-img-element/sizes/parse-a-sizes-attribute-display-none.html
 html/semantics/embedded-content/the-img-element/sizes/parse-a-sizes-attribute-quirks-mode.html
 html/semantics/embedded-content/the-img-element/sizes/parse-a-sizes-attribute-standards-mode.html
@@ -3930,7 +3933,6 @@ html/semantics/embedded-content/the-img-element/srcset/srcset-w-reselect-on-resi
 html/semantics/embedded-content/the-img-element/svg-image-subpixel-size-loads.html
 html/semantics/embedded-content/the-img-element/svg-img-density-vs-zoom.html
 html/semantics/embedded-content/the-img-element/svg-img-zero-height-with-viewbox.html
-html/semantics/embedded-content/the-img-element/update-media.html
 html/semantics/embedded-content/the-img-element/update-src-complete.html
 html/semantics/embedded-content/the-img-element/update-the-image-data/current-request-microtask-002.html
 html/semantics/embedded-content/the-img-element/update-the-image-data/current-request-microtask.html
@@ -6361,7 +6363,6 @@ media-source/mse-for-webcodecs/tentative/mediasource-webcodecs-addsourcebuffer.h
 media-source/mse-for-webcodecs/tentative/mediasource-webcodecs-appendencodedchunks-play.html
 media-source/waiting-for-audio.html
 navigation-timing/buffered-flag.window.html
-navigation-timing/dom-interactive-image-document.html
 navigation-timing/dom-interactive-media-document.html
 navigation-timing/idlharness.window.html	long
 navigation-timing/nav2-test-attributes-exist.html
@@ -6383,6 +6384,7 @@ navigation-timing/navigation-type-post-backforward.html
 navigation-timing/nested-unload-timing.html	long
 navigation-timing/not-fetched-documents.html
 navigation-timing/po-navigation.html
+navigation-timing/prefetch-transfer-size-executor.html
 navigation-timing/prefetch-transfer-size-iframe.html
 navigation-timing/redirect-tao.html
 navigation-timing/supported-navigation-type.window.html
@@ -6819,7 +6821,6 @@ resource-timing/initiator-type/img.html
 resource-timing/initiator-type/input.html
 resource-timing/initiator-type/picture.html
 resource-timing/initiator-type/script.html
-resource-timing/initiator-type/style.html
 resource-timing/initiator-type/svg.html
 resource-timing/initiator-type/workers.html
 resource-timing/input-sequence-of-events.html
@@ -8728,7 +8729,6 @@ intersection-observer/hidden-iframe-target-crash.html
 intersection-observer/observer-in-iframe.html
 intersection-observer/transformed-non-invertible-iframe-same-origin-crash.html
 navigation-timing/nav2-data-uri.html
-navigation-timing/prefetch-transfer-size-executor.html
 resize-observer/devicepixel.html
 resize-observer/devicepixel2.html
 resize-observer/iframe-same-origin.html

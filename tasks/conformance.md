@@ -128,7 +128,8 @@ state, layerX, getTargetRanges.
   complete (workers stream); the static server would need the worker wrapper
   (`x.any.worker.js` = importScripts testharness + test).
 - https (WebCryptoAPI 168 `.https.` tests need a secure context), multi-host: net.rs above.
-- Reftests (`--wpt-reftest`, CPU renderer, fuzzy matching): not started.
+- Reftests: done (`--wpt-reftest`, tasks/reftest.md); next is importing the testharness
+  tests of the Interop CSS dirs (css-flexbox, css-grid, ...) so Interop scores cover them.
 - test262 runner: not started.
 
 ## Baselines
@@ -394,6 +395,147 @@ Counts are failing subtests that share a message, from that run; clusters 1 (exe
 13. **Smaller and cheap**: compression 0/319 (CompressionStream/DecompressionStream are
     missing), dom/observable 0/259 (Observable is missing; tentative), "ReadableStream is not
     defined" in fetch (fixed on master), OfflineAudioContext is missing (webaudio).
+
+### Reftest baseline (2026-12-15, reftest stream, CPU renderer, 9908 tests)
+**5288 / 9908 (53.4%)**, 26 min at 8 jobs: `browser --selftest --wpt --wpt-reftest --wpt-jobs 8`
+(tasks/reftest.md: how it works, failure clusters). Baselines: expect/<top>.reftest.txt.
+The 11 requested directories plus every Interop-labelled reftest elsewhere:
+
+| directory | files | pass | total | % | failing | files not OK |
+|---|---:|---:|---:|---:|---:|---:|
+| css/css-grid | 1836 | 780 | 1836 | 42.5 | 1056 | 1056 |
+| css/css-text | 1656 | 1032 | 1656 | 62.3 | 624 | 624 |
+| css/css-transforms | 778 | 468 | 778 | 60.2 | 310 | 310 |
+| css/css-images | 465 | 182 | 465 | 39.1 | 283 | 283 |
+| css/css-borders | 385 | 113 | 385 | 29.4 | 272 | 272 |
+| css/css-view-transitions | 206 | 4 | 206 | 1.9 | 202 | 202 |
+| css/css-fonts | 367 | 187 | 367 | 51.0 | 180 | 180 |
+| css/css-contain | 367 | 196 | 367 | 53.4 | 171 | 171 |
+| css/css-backgrounds | 599 | 429 | 599 | 71.6 | 170 | 170 |
+| css/css-flexbox | 1027 | 865 | 1027 | 84.2 | 162 | 162 |
+| css/css-position | 261 | 99 | 261 | 37.9 | 162 | 162 |
+| css/css-display | 226 | 96 | 226 | 42.5 | 130 | 130 |
+| html/rendering | 343 | 214 | 343 | 62.4 | 129 | 129 |
+| css/css-writing-modes | 129 | 8 | 129 | 6.2 | 121 | 121 |
+| html/dom | 93 | 0 | 93 | 0.0 | 93 | 93 |
+| css/css-masking | 220 | 133 | 220 | 60.5 | 87 | 87 |
+| css/selectors | 89 | 6 | 89 | 6.7 | 83 | 83 |
+| css/css-sizing | 173 | 96 | 173 | 55.5 | 77 | 77 |
+| css/css-anchor-position | 77 | 1 | 77 | 1.3 | 76 | 76 |
+| css/motion | 59 | 3 | 59 | 5.1 | 56 | 56 |
+| html/semantics | 47 | 10 | 47 | 21.3 | 37 | 37 |
+| css/filter-effects | 60 | 31 | 60 | 51.7 | 29 | 29 |
+| css/css-conditional | 26 | 2 | 26 | 7.7 | 24 | 24 |
+| css/css-scroll-snap | 19 | 1 | 19 | 5.3 | 18 | 18 |
+| css/css-shapes | 16 | 0 | 16 | 0.0 | 16 | 16 |
+| css/mediaqueries | 41 | 32 | 41 | 78.0 | 9 | 9 |
+| css/css-text-decor | 13 | 5 | 13 | 38.5 | 8 | 8 |
+| css/css-values | 12 | 4 | 12 | 33.3 | 8 | 8 |
+| css/css-viewport | 25 | 20 | 25 | 80.0 | 5 | 5 |
+| css/css-cascade | 20 | 16 | 20 | 80.0 | 4 | 4 |
+| css/css-color | 190 | 186 | 190 | 97.9 | 4 | 4 |
+| css/css-shadow | 5 | 2 | 5 | 40.0 | 3 | 3 |
+| html/editing | 4 | 1 | 4 | 25.0 | 3 | 3 |
+| css/CSS2 | 15 | 13 | 15 | 86.7 | 2 | 2 |
+| shadow-dom/focus | 3 | 1 | 3 | 33.3 | 2 | 2 |
+| css/css-multicol | 1 | 0 | 1 | 0.0 | 1 | 1 |
+| css/css-nesting | 15 | 14 | 15 | 93.3 | 1 | 1 |
+| css/css-overflow | 12 | 11 | 12 | 91.7 | 1 | 1 |
+| custom-elements/form-associated | 1 | 0 | 1 | 0.0 | 1 | 1 |
+| css/css-lists | 1 | 1 | 1 | 100.0 | 0 | 0 |
+| css/css-pseudo | 1 | 1 | 1 | 100.0 | 0 | 0 |
+| css/css-scrollbars | 7 | 7 | 7 | 100.0 | 0 | 0 |
+| css/css-ui | 17 | 17 | 17 | 100.0 | 0 | 0 |
+| css/cssom | 1 | 1 | 1 | 100.0 | 0 | 0 |
+| **total** | 9908 | 5288 | 9908 | 53.4 | 4620 | |
+
+### Interop focus areas (report.py interop, 2026-12-15)
+wpt.fyi scoring: a test scores its passing fraction (reftest 0/1), an area the mean over its
+tests, a year the mean over the areas that count. Results: all expect/ baselines (testharness
+and reftest). Tests we do not import score 0; `run` is coverage, `run score` the score over
+the tests we ran. Areas from wpt.fyi interop-data.json, labels from wpt-metadata
+(tests/wpt/interop/, scripts/wpt/interop.sh). Only the areas that count are listed here;
+`report.py interop` also prints the carried-over ones.
+
+#### Interop 2023
+
+| focus area | tests | run | score % | run score % |
+|---|---:|---:|---:|---:|
+| Transforms | 751 | 675 | 55.5 | 61.8 |
+| Scrolling | 109 | 32 | 3.7 | 12.7 |
+| Subgrid | 75 | 64 | 18.7 | 21.9 |
+| Color Spaces and Functions | 210 | 183 | 82.4 | 94.5 |
+| Containment | 474 | 395 | 41.8 | 50.1 |
+| Container Queries | 121 | 24 | 1.7 | 8.3 |
+| Border Image | 76 | 49 | 5.3 | 8.2 |
+| Masking | 352 | 220 | 37.8 | 60.5 |
+| Pointer and Mouse Events | 42 | 40 | 20.6 | 21.7 |
+| Flexbox | 1135 | 823 | 63.8 | 88.0 |
+| Font Feature Detection and Palettes | 55 | 44 | 40.0 | 50.0 |
+| Forms | 230 | 182 | 32.3 | 40.9 |
+| Grid | 1042 | 545 | 43.4 | 82.9 |
+| :has() | 38 | 6 | 0.0 | 0.0 |
+| Inert | 19 | 0 | 0.0 | - |
+| CSS Math Functions | 39 | 0 | 0.0 | - |
+| Media Queries 4 | 49 | 41 | 65.3 | 78.0 |
+| Modules | 48 | 12 | 0.3 | 1.4 |
+| Motion Path | 94 | 59 | 3.2 | 5.1 |
+| Offscreen Canvas | 1711 | 1 | 0.0 | 0.0 |
+| Custom Properties | 15 | 0 | 0.0 | - |
+| CSS Pseudo-classes | 92 | 83 | 6.5 | 7.2 |
+| URL | 25 | 14 | 40.5 | 72.4 |
+| Web Codecs (video) | 66 | 0 | 0.0 | - |
+| Web Compat 2023 | 88 | 84 | 46.1 | 48.3 |
+| Web Components | 89 | 85 | 15.7 | 16.4 |
+| **Interop 2023 score** (mean of 26 areas) | | | **24.0** | |
+
+#### Interop 2024
+
+| focus area | tests | run | score % | run score % |
+|---|---:|---:|---:|---:|
+| Pointer and Mouse Events | 42 | 40 | 20.6 | 21.7 |
+| Custom Properties | 15 | 0 | 0.0 | - |
+| URL | 25 | 14 | 40.5 | 72.4 |
+| Accessibility | 42 | 3 | 0.4 | 6.2 |
+| Text Directionality | 100 | 100 | 0.0 | 0.0 |
+| Declarative Shadow DOM | 11 | 11 | 55.2 | 55.2 |
+| font-size-adjust | 25 | 18 | 20.0 | 27.8 |
+| IndexedDB | 192 | 136 | 18.4 | 26.0 |
+| Layout | 2252 | 1432 | 52.8 | 83.1 |
+| CSS Nesting | 39 | 20 | 41.0 | 80.0 |
+| Popover | 43 | 41 | 7.1 | 7.4 |
+| Relative Color Syntax | 20 | 16 | 75.0 | 93.8 |
+| Scrollbar Styling | 49 | 18 | 34.7 | 94.4 |
+| @starting-style & transition-behavior | 12 | 0 | 0.0 | - |
+| text-wrap: balance | 17 | 5 | 17.6 | 60.0 |
+| requestVideoFrameCallback | 6 | 0 | 0.0 | - |
+| HTTPS URLs for WebSocket | 7 | 0 | 0.0 | - |
+| **Interop 2024 score** (mean of 17 areas) | | | **22.6** | |
+
+#### Interop 2025
+
+| focus area | tests | run | score % | run score % |
+|---|---:|---:|---:|---:|
+| Pointer and mouse events | 42 | 40 | 20.6 | 21.7 |
+| Layout | 2252 | 1432 | 52.8 | 83.1 |
+| CSS anchor positioning | 234 | 77 | 0.4 | 1.3 |
+| backdrop-filter | 69 | 60 | 44.9 | 51.7 |
+| Core Web Vitals | 117 | 0 | 0.0 | - |
+| <details> element | 46 | 39 | 28.4 | 33.5 |
+| Modules | 30 | 13 | 13.9 | 32.1 |
+| Navigation API | 378 | 0 | 0.0 | - |
+| Remove mutation events | 1 | 1 | 100.0 | 100.0 |
+| @scope | 29 | 4 | 3.4 | 25.0 |
+| scrollend event | 28 | 28 | 0.9 | 0.9 |
+| Storage Access API | 22 | 0 | 0.0 | - |
+| text-decoration | 16 | 0 | 0.0 | - |
+| URLPattern | 12 | 0 | 0.0 | - |
+| View Transition API | 263 | 206 | 1.5 | 1.9 |
+| WebAssembly | 12 | 6 | 30.8 | 61.7 |
+| Web compat | 82 | 30 | 25.9 | 70.7 |
+| WebRTC | 11 | 0 | 0.0 | - |
+| Writing modes | 167 | 142 | 9.6 | 11.3 |
+| **Interop 2025 score** (mean of 19 areas) | | | **17.5** | |
 
 ## Post-editing-merge regression fixes (regfix stream, 2026-12-15)
 A WPT compare after merging editing (7467570) flagged three tests. Fixes (branch `regfix`):

@@ -488,10 +488,63 @@
     return out;
   }
 
-  const NP = Node.prototype;
-  const origInsert = NP.insertBefore, origRemoveChild = NP.removeChild, origClone = NP.cloneNode;
+  // The hook table (tasks/bindings.md "Hook points"): one entry per [CEReactions] entry point
+  // that custom elements or MutationObserver hook. `fast` is the member while the realm has no
+  // custom element definition and no MutationObserver: the generated native (src/bindings),
+  // or boot JS that checks the flag itself. `chain` is the hooked member: the custom element
+  // and MutationObserver wrappers (hooks.wrap, in that order) over `base`, which runs the
+  // operation (natives: B.raw, one call without the hook check). sync() puts one or the other
+  // on the prototype and tells the natives (B.observe), which run `chain` themselves while
+  // observed: a reference to a member taken before a swap stays correct. A member the page
+  // replaced is left alone. The table, the flag and the hooks live in the JS heap and the
+  // realm's RealmDom (tab arena), so they survive hibernation.
+  const NP = Node.prototype, EP = Element.prototype;
+  const table = new Map(); // 'Interface.member' -> entry
+  let hookOn = false;
+  const current = (e) => { const d = Object.getOwnPropertyDescriptor(e.proto, e.name); return d && (e.set ? d.set : d.value); };
+  const install = (e, f) => { if (e.set) Object.defineProperty(e.proto, e.name, { set: f }); else e.proto[e.name] = f; e.live = f; };
+  // `base` given: `fast` is a native hook point; else `fast` is boot JS, wrapped to check the flag.
+  function hookPoint(key, proto, name, set, base) {
+    const e = { proto, name, set, fast: null, chain: null, live: null };
+    const own = current(e);
+    if (base) e.fast = own;
+    else { base = own; e.fast = function (a) { return hookOn ? e.chain.call(this, a) : own.call(this, a); }; }
+    e.chain = base;
+    install(e, e.fast);
+    table.set(key, e);
+  }
+  hooks.wrap = (key, f) => { const e = table.get(key); e.chain = f(e.chain); if (hookOn && current(e) === e.live) install(e, e.chain); };
+  hooks.observers = () => 0; // MutationObserver registrations (set below)
+  const chains = () => { const o = {}; for (const [k, e] of table) o[k] = e.chain; return o; };
+  // After the last hooks.wrap (end of boot): the natives also need the hooks while unobserved,
+  // for nodes of another document (adopted by the insertBefore chain).
+  hooks.register = () => B.observe(hookOn, chains());
+  hooks.sync = () => {
+    const on = registry.size > 0 || hooks.observers() > 0;
+    if (on === hookOn) return;
+    hookOn = on;
+    B.observe(on, chains());
+    for (const e of table.values()) if (current(e) === e.live) install(e, on ? e.chain : e.fast);
+  };
   const adopt = globalThis.__sarko_adopt; delete globalThis.__sarko_adopt;
-  NP.insertBefore = function (c, r) {
+  Object.defineProperty(globalThis, '__sarko_hooks', { value: hooks, configurable: true }); // MutationObserver, below
+  {
+    const ins = NP.insertBefore, rm = NP.removeChild, setA = EP.setAttribute, rmA = EP.removeAttribute;
+    const text = Object.getOwnPropertyDescriptor(NP, 'textContent').set;
+    // A node of another document is adopted (copied in) first: the natives send it here.
+    // Fixed arities on the common path (no spread); the natives check the argument count.
+    hookPoint('Node.insertBefore', NP, 'insertBefore', false, function (c, r) { return arguments.length === 2 ? B.raw(ins, this, adopt(c), r) : B.raw(ins, this, adopt(c), ...Array.prototype.slice.call(arguments, 1)); });
+    hookPoint('Node.appendChild', NP, 'appendChild', false, function (c) { return this.insertBefore(c, null); });
+    hookPoint('Node.removeChild', NP, 'removeChild', false, function (c) { return arguments.length === 1 ? B.raw(rm, this, c) : B.raw(rm, this, ...arguments); });
+    hookPoint('Node.textContent', NP, 'textContent', true, function (v) { B.raw(text, this, v); });
+    hookPoint('Element.setAttribute', EP, 'setAttribute', false, function (k, v) { return arguments.length === 2 ? B.raw(setA, this, k, v) : B.raw(setA, this, ...arguments); });
+    hookPoint('Element.removeAttribute', EP, 'removeAttribute', false, function (k) { return arguments.length === 1 ? B.raw(rmA, this, k) : B.raw(rmA, this, ...arguments); });
+    hookPoint('Element.id', EP, 'id', true, function (v) { this.setAttribute('id', v); });
+    hookPoint('Element.className', EP, 'className', true, function (v) { this.setAttribute('class', v); });
+    hookPoint('Element.innerHTML', EP, 'innerHTML', true); // boot JS (prelude.js)
+  }
+
+  hooks.wrap('Node.insertBefore', (origInsert) => function (c, r) {
     if (!registry.size) return origInsert.call(this, c, r);
     c = adopt(c);
     const nodes = c instanceof DocumentFragment ? c.childNodes : [c];
@@ -501,18 +554,17 @@
     const connected = this.isConnected;
     for (const n of nodes) react(n.__sarko_id, connected);
     return out;
-  };
-  NP.appendChild = function (c) {
-    if (!c || c.__sarko_id === undefined) throw new TypeError("Failed to execute 'appendChild': parameter is not a Node");
-    if (c === this || (c.contains && c.contains(this))) throw new Error('HierarchyRequestError');
+  });
+  hooks.wrap('Node.appendChild', () => function (c) {
+    if (!c || c.__sarko_id === undefined) throw new TypeError("Failed to execute 'appendChild' on 'Node': parameter 1 is not of type 'Node'.");
     return this.insertBefore(c, null);
-  };
-  NP.removeChild = function (c) {
-    const gone = customIn(c.__sarko_id);
-    origRemoveChild.call(this, c);
+  });
+  hooks.wrap('Node.removeChild', (origRemoveChild) => function (c) {
+    const gone = registry.size && c ? customIn(c.__sarko_id) : [];
+    const out = origRemoveChild.call(this, c);
     for (const el of gone) call(el, 'disconnectedCallback');
-    return c;
-  };
+    return out;
+  });
   NP.remove = function () { const p = this.parentNode; if (p) p.removeChild(this); };
   NP.cloneNode = function (deep) {
     if (this.nodeType === 9) return this;
@@ -527,25 +579,19 @@
     }
     return c;
   };
-  void origClone;
-  for (const [proto, key] of [[Element.prototype, 'innerHTML'], [NP, 'textContent']]) {
-    const d = Object.getOwnPropertyDescriptor(proto, key);
-    Object.defineProperty(proto, key, {
-      get: d.get,
-      set(v) {
-        if (!registry.size || this.nodeType === 3 || this.nodeType === 7 || this.nodeType === 8) return d.set.call(this, v);
-        const gone = this.childNodes.flatMap((n) => customIn(n.__sarko_id));
-        d.set.call(this, v);
-        for (const el of gone) call(el, 'disconnectedCallback');
-        const connected = this.isConnected;
-        for (const n of this.childNodes) react(n.__sarko_id, connected);
-      },
-      configurable: true,
+  for (const key of ['Element.innerHTML', 'Node.textContent']) {
+    hooks.wrap(key, (set) => function (v) {
+      if (!registry.size || this.nodeType === 3 || this.nodeType === 7 || this.nodeType === 8) return set.call(this, v);
+      const gone = this.childNodes.flatMap((n) => customIn(n.__sarko_id));
+      set.call(this, v);
+      for (const el of gone) call(el, 'disconnectedCallback');
+      const connected = this.isConnected;
+      for (const n of this.childNodes) react(n.__sarko_id, connected);
     });
   }
-  Object.defineProperty(DocumentFragment.prototype, 'innerHTML', Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML'));
-  const EP = Element.prototype, origSet = EP.setAttribute, origRemoveAttr = EP.removeAttribute;
-  EP.setAttribute = function (k, v) {
+  // The same accessor (its fast setter runs the Element.innerHTML chain while observed).
+  Object.defineProperty(DocumentFragment.prototype, 'innerHTML', Object.getOwnPropertyDescriptor(EP, 'innerHTML'));
+  hooks.wrap('Element.setAttribute', (origSet) => function (k, v) {
     const obs = this.__ce === 'custom' && this.constructor.__observed;
     if (!obs) return origSet.call(this, k, v);
     k = Element.__attrKey(this, k);
@@ -553,8 +599,8 @@
     const old = this.getAttribute(k);
     origSet.call(this, k, v);
     call(this, 'attributeChangedCallback', k, old, String(v), null);
-  };
-  EP.removeAttribute = function (k) {
+  });
+  hooks.wrap('Element.removeAttribute', (origRemoveAttr) => function (k) {
     const obs = this.__ce === 'custom' && this.constructor.__observed;
     if (!obs) return origRemoveAttr.call(this, k);
     k = Element.__attrKey(this, k);
@@ -563,7 +609,7 @@
     if (old === null) return;
     origRemoveAttr.call(this, k);
     call(this, 'attributeChangedCallback', k, old, null, null);
-  };
+  });
 
   // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-customelementregistry-define
   const ceErr = (msg, name) => new DOMException("Failed to execute 'define' on 'CustomElementRegistry': " + msg, name);
@@ -618,6 +664,7 @@
       Object.defineProperty(C, '__face', { value: formAssociated, configurable: true });
       registry.set(name, C);
       names.set(C, name);
+      hooks.sync(); // the realm's first definition: hook points start running reactions
       if (extend) { local.set(name, extend); Object.defineProperty(C, '__local', { value: extend, configurable: true }); }
       for (const id of N(41, 0, 0, extend || name)) {
         const el = B.cached(id);
@@ -1038,7 +1085,10 @@
   // and text changes), delivered in a microtask. Polyfills rely on it as a microtask queue
   // (Shady DOM flushes slot distribution through a characterData observer).
   const NP = globalThis.Node.prototype, EP = globalThis.Element.prototype;
+  const hooks = globalThis.__sarko_hooks; // the hook table (custom elements, above)
+  delete globalThis.__sarko_hooks;
   const regs = []; // { mo, target, o }
+  hooks.observers = () => regs.length;
   const NativePromise = Promise;
   const pending = new Set();
   let scheduled = false;
@@ -1072,8 +1122,10 @@
       if (o.characterDataOldValue) o.characterData = o.characterData !== false;
       const r = regs.find((x) => x.mo === this && x.target === target);
       if (r) r.o = o; else regs.push({ mo: this, target, o });
+      hooks.sync();
     }
-    disconnect() { for (let i = regs.length - 1; i >= 0; i--) if (regs[i].mo === this) regs.splice(i, 1); this._q = []; pending.delete(this); }
+    // The last disconnect turns the hook points back to their fast members (hooks.sync).
+    disconnect() { for (let i = regs.length - 1; i >= 0; i--) if (regs[i].mo === this) regs.splice(i, 1); this._q = []; pending.delete(this); hooks.sync(); }
     takeRecords() { return this._q.splice(0); }
   }
   globalThis.MutationObserver = globalThis.WebKitMutationObserver = MutationObserver;
@@ -1082,8 +1134,8 @@
   Object.defineProperty(globalThis, '__sarko_mo_queue', { value: queue, configurable: true });
 
   const child = (o) => o.childList;
-  const wrapMethod = (proto, name, f) => { const orig = proto[name]; proto[name] = function (a, b) { return f.call(this, orig, a, b); }; };
-  wrapMethod(NP, 'insertBefore', function (orig, c, ref) {
+  const wrapMethod = (key, f) => hooks.wrap(key, (orig) => function (a, b) { return f.call(this, orig, a, b); });
+  wrapMethod('Node.insertBefore', function (orig, c, ref) {
     if (!regs.length) return orig.call(this, c, ref);
     const nodes = c && c.nodeType === 11 ? c.childNodes : [c];
     const oldParent = c && c.nodeType !== 11 ? c.parentNode : null;
@@ -1093,7 +1145,7 @@
     if (nodes.length) queue('childList', this, { addedNodes: nodes, previousSibling: nodes[0].previousSibling, nextSibling: ref || null }, child);
     return out;
   });
-  wrapMethod(NP, 'removeChild', function (orig, c) {
+  wrapMethod('Node.removeChild', function (orig, c) {
     if (!regs.length) return orig.call(this, c);
     const prev = c.previousSibling, next = c.nextSibling;
     const out = orig.call(this, c);
@@ -1101,14 +1153,14 @@
     return out;
   });
   const attr = (name) => (o) => o.attributes && (!o.attributeFilter || o.attributeFilter.includes(name));
-  wrapMethod(EP, 'setAttribute', function (orig, k, v) {
+  wrapMethod('Element.setAttribute', function (orig, k, v) {
     if (!regs.length) return orig.call(this, k, v);
     const name = Element.__attrKey(this, k), old = this.getAttribute(name);
     const out = orig.call(this, k, v);
     queue('attributes', this, { attributeName: name, oldValue: old }, attr(name));
     return out;
   });
-  wrapMethod(EP, 'removeAttribute', function (orig, k) {
+  wrapMethod('Element.removeAttribute', function (orig, k) {
     if (!regs.length) return orig.call(this, k);
     const name = Element.__attrKey(this, k), old = this.getAttribute(name);
     const out = orig.call(this, k);
@@ -1116,25 +1168,22 @@
     return out;
   });
   for (const [proto, key] of [[NP, 'textContent'], [EP, 'innerHTML']]) {
-    const d = Object.getOwnPropertyDescriptor(proto, key);
-    Object.defineProperty(proto, key, {
-      get: d.get,
-      set(v) {
-        if (!regs.length) return d.set.call(this, v);
-        const t = this.nodeType;
-        if (t === 3 || t === 7 || t === 8) {
-          const old = d.get.call(this);
-          d.set.call(this, v);
-          queue('characterData', this, { oldValue: old }, (o) => o.characterData);
-          return;
-        }
-        const removed = this.childNodes;
-        d.set.call(this, v);
-        queue('childList', this, { removedNodes: removed, addedNodes: this.childNodes }, child);
-      },
-      configurable: true,
+    const get = Object.getOwnPropertyDescriptor(proto, key).get;
+    hooks.wrap(key === 'textContent' ? 'Node.textContent' : 'Element.innerHTML', (set) => function (v) {
+      if (!regs.length) return set.call(this, v);
+      const t = this.nodeType;
+      if (t === 3 || t === 7 || t === 8) {
+        const old = get.call(this);
+        set.call(this, v);
+        queue('characterData', this, { oldValue: old }, (o) => o.characterData);
+        return;
+      }
+      const removed = this.childNodes;
+      set.call(this, v);
+      queue('childList', this, { removedNodes: removed, addedNodes: this.childNodes }, child);
     });
   }
+  hooks.register();
   // `data` exists only on CharacterData: on elements it must stay a plain (own) property, which
   // component frameworks use (Polymer/YouTube renderers' `data`, set before upgrade).
   delete NP.data;

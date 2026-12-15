@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 static GLOBAL: arena::Router = arena::Router;
 
 fn main() {
+    blitz_arena::vsync::disable_display_timing(); // no DWM under win32k lockdown
     // A content process runs SpiderMonkey: page thread on the pinned stack, never return from
     // main (common::on_page_thread, js_sm/hooks).
     std::process::exit(if blitz_arena::common::on_page_thread(run) { 0 } else { 101 })

@@ -23,7 +23,7 @@ fn main() {
     // calls; loaded eagerly, their init makes win32k calls, which the win32k lockdown refuses.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         println!("cargo:rustc-link-arg-bin=sarko_content=/FIXED");
-        for dll in ["user32", "gdi32", "d3d11", "dxgi", "opengl32", "dwrite", "ole32", "oleaut32", "shell32", "setupapi", "mfplat", "mfreadwrite", "combase", "crypt32", "dbghelp", "userenv"] {
+        for dll in ["user32", "gdi32", "d3d11", "dxgi", "opengl32", "dwrite", "ole32", "oleaut32", "shell32", "setupapi", "mfplat", "mfreadwrite", "combase", "crypt32", "dbghelp", "userenv", "dwmapi"] {
             println!("cargo:rustc-link-arg-bin=sarko_content=/DELAYLOAD:{dll}.dll");
         }
         println!("cargo:rustc-link-arg-bin=sarko_content=delayimp.lib");

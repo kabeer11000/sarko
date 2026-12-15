@@ -105,7 +105,13 @@ pub struct WebState {
     pub(crate) fetches: Vec<worker::Fetch>,
     pub(crate) sockets: Vec<u32>,
     pub(crate) streams: Vec<socket::Stream>,
+    /// Canvas bitmap bytes when the last GC was asked for (or the lowest since): see `tick`.
+    gc_mark: usize,
 }
+
+/// Canvas bitmap growth that asks for a GC: bitmaps live outside the JS heap, so the GC does
+/// not see them, and detached canvases are only freed once their reflectors are collected.
+const CANVAS_GC_BYTES: usize = 64 << 20;
 
 impl WebState {
     pub(crate) fn key(&self) -> (usize, u64) {
@@ -144,6 +150,7 @@ pub(crate) fn state<'a>(p: *mut Root) -> &'a mut WebState {
             fetches: Vec::new(),
             sockets: Vec::new(),
             streams: Vec::new(),
+            gc_mark: 0,
         }))
     });
     *arena::user_word(slot, WORD) = s as usize;
@@ -205,12 +212,6 @@ pub fn frame(app: &App) {
     store::frame(&app.dir);
 }
 
-/// engine::prewarm: the font pack for canvas text, before any page script can draw text (set
-/// in `frame` before, a page's inline script ran first and fillText drew nothing).
-pub fn set_fonts(files: &crate::engine::Files) {
-    canvas_text::set_files(files);
-}
-
 /// App::save_session: write pending storage and cookies now.
 pub fn flush_profile() {
     store::flush();
@@ -238,9 +239,33 @@ pub fn tick(p: *mut Root) {
         }
     }
     worker::tick(p);
+    if root(p).js.has_ctx() {
+        let ctx = root(p).js.ctx as *mut js::Context;
+        for id in crate::js::take_dead_nodes(ctx) {
+            canvas::drop_canvas(p, id as u64);
+        }
+        // Scratch canvases (drawn, read, dropped) hold MBs each outside the JS heap: once
+        // they grew by CANVAS_GC_BYTES since the last GC, collect so dead ones are freed.
+        if let Some(s) = peek(p) {
+            let bytes: usize = s.canvases.values().map(canvas::bytes).sum();
+            s.gc_mark = s.gc_mark.min(bytes);
+            if bytes > s.gc_mark + CANVAS_GC_BYTES {
+                s.gc_mark = bytes;
+                crate::js::collect_garbage(ctx);
+                for id in crate::js::take_dead_nodes(ctx) {
+                    canvas::drop_canvas(p, id as u64);
+                }
+            }
+        }
+    }
     if canvas::raster_dirty(p) {
         root(p).js.dirty = true;
     }
+}
+
+/// Canvas 2D bitmaps the tab holds: (count, bytes) (diagnostics: browser --probe).
+pub fn canvas_stats(p: *mut Root) -> (usize, usize) {
+    peek(p).map_or((0, 0), |s| (s.canvases.len(), s.canvases.values().map(canvas::bytes).sum()))
 }
 
 /// App::sleep, before hibernating: finish canvas rasters, close sockets with 1001 (close

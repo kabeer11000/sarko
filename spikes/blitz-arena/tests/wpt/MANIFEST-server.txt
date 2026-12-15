@@ -24,8 +24,6 @@ dom/nodes/Document-createElement-namespace.html
 dom/nodes/Node-cloneNode-external-stylesheet-no-bc.sub.html
 dom/nodes/insertion-removing-steps/Node-append-meta-referrer-and-script-from-fragment.html
 dom/nodes/moveBefore/nonce.html
-dom/nodes/moveBefore/stylesheet-cascade-order.html
-dom/nodes/moveBefore/stylesheet-no-refetch.html
 dom/observable/tentative/observable-event-target-window-realm.window.html
 encoding/bom-handling.html
 encoding/encodeInto.any.html
@@ -1638,7 +1636,7 @@ html/semantics/embedded-content/the-img-element/image-loading-lazy-multicol.html
 html/semantics/embedded-content/the-img-element/image-loading-lazy-referrerpolicy-change.sub.html
 html/semantics/embedded-content/the-img-element/list-of-available-images-does-not-coalesce-in-flight-requests.sub.tentative.html
 html/semantics/embedded-content/the-img-element/picture-loading-lazy.html
-html/semantics/embedded-content/the-img-element/sizes/implicit-sizes-ignores-width.html
+html/semantics/embedded-content/the-img-element/update-media.html
 html/semantics/embedded-content/the-object-element/object-allowed-schemas.sub.window.html
 html/semantics/embedded-content/the-object-element/object-fallback-failed-cross-origin-navigation.sub.html
 html/semantics/embedded-content/the-object-element/object-image-click.sub.html
@@ -1947,13 +1945,13 @@ intersection-observer/svg-overflow-clip-margin-iframe.sub.html
 intersection-observer/v2/cross-origin-effects.sub.html
 intersection-observer/v2/cross-origin-occlusion.sub.html
 intersection-observer/v2/nested-cross-origin.sub.html
+navigation-timing/dom-interactive-image-document.html
 navigation-timing/nav2-test-redirect-chain-xserver-final-original-origin.html
 navigation-timing/nav2-test-redirect-chain-xserver-partial-opt-in.html
 navigation-timing/nav2-test-redirect-server.html
 navigation-timing/nav2-test-redirect-xserver.html
 navigation-timing/nav2-test-response-end-and-duration-before-during-and-after-load-event.html	long
 navigation-timing/nav2-test-timing-persistent.html
-navigation-timing/prefetch-transfer-size-executor.html
 navigation-timing/test-performance-attributes.sub.html
 navigation-timing/test-timing-attributes-dependent-on-document-load.html
 navigation-timing/test-timing-server-redirect.html
@@ -1986,6 +1984,7 @@ resource-timing/initiator-type/frameset.html
 resource-timing/initiator-type/iframe.html
 resource-timing/initiator-type/link.html
 resource-timing/initiator-type/misc.html
+resource-timing/initiator-type/style.html
 resource-timing/initiator-type/video.html
 resource-timing/interim-response-times.html	long
 resource-timing/load-from-mem-cache-transfer-size.html

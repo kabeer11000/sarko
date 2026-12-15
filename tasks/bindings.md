@@ -45,12 +45,8 @@ only path (no `SARKO_BINDINGS` switch any more).
     (an expando or a WeakMap key on a reflector; reflectors are always held, so they return
     true / false). A missing preserve-wrapper callback crashed every page in a minor GC.
 - Boot: `jsdom::ensure_ctx` defines `__sarko_b` before prelude.js; prelude.js creates the
-  document reflector, registers `wrap`, and calls `B.install()` after its classes are global,
-  then puts the JS setters of `[CEReactions]` attributes back on top of the native getters.
-- Hooks: custom element and MutationObserver hooks still wrap the (now native) prototype
-  methods and the JS setters in platform.js; the custom element setAttribute/removeAttribute
-  wrappers compute the attribute key only for custom elements with observed attributes, the
-  MutationObserver wrappers no longer use rest/spread.
+  document reflector, registers `wrap`, and calls `B.install()` after its classes are global.
+- Hook points (bindings3): see "Hook points" below.
 - Forced layout (`webstd::fresh`, used by getBoundingClientRect and the geometry ops) skips
   `resolve_at_frame_time` when the document has not changed since the last forced layout in
   the same script turn: key = (blitz-dom `change_gen`, sarko patch counting the changes that
@@ -60,6 +56,93 @@ only path (no `SARKO_BINDINGS` switch any more).
   without building token lists. Inline style: the parsed declarations of the last `style`
   text are cached per element (no reparse per read or one-property write); property names
   are converted to kebab-case once.
+
+## Hook points (bindings3, 2026-12-15)
+Custom element reactions and MutationObserver records come from JS (platform.js), but the
+members they hook are native. The hook point keeps the unobserved path native end to end:
+- IDL: every `[CEReactions]` member is a hook point: Node.textContent (setter),
+  insertBefore, appendChild, removeChild (now native, `[Throws]`), Element.id and className
+  (native setters), setAttribute, removeAttribute. The generator numbers them
+  (generated `HOOK_NAMES`) and emits the check; writable attributes get native setters
+  (`setter_info`, `prop_rw`, `generic_setter`).
+- Native side (`bindings/hooks.rs`): RealmDom (SmCtx, tab arena) holds `observed`, `raw` and
+  one JS hook function per hook point. A hook point's op first takes `raw`; unless set, if the
+  realm is observed it calls the hook (`this` = reflector, the call's own arguments) and
+  returns its result. A node argument of another document (FOREIGN) also goes to the hook,
+  observed or not: the JS chain adopts (copies) it first. `B.raw(f, this, ...args)` is the
+  hooks' way back into the native: it sets `raw` on `this`'s realm, the op takes it on entry
+  (before any argument conversion can run page JS), and raw clears it afterwards in any case.
+  After the operation the ops call `shadow::after_op` (slotchange), like jsdom ops do.
+- JS side (platform.js "hook table"): one entry per hook point (plus Element.innerHTML, still
+  boot JS): `fast` (the native; for boot JS members a wrapper that checks the flag), `chain`
+  (custom element wrapper, then MutationObserver wrapper, over `base` = B.raw of the native,
+  with adoption for insertBefore). `hooks.sync()` runs on customElements.define,
+  MutationObserver.observe and disconnect: observed = definitions exist or registrations
+  exist; it calls `B.observe(on, chains)` and swaps the prototype members (only where the
+  prototype still holds the member the table put there; a page override stays). The last
+  disconnect swaps back (definitions are never removed, so a realm with custom elements stays
+  observed). `hooks.register()` at the end of boot gives the natives the chains while
+  unobserved too (adoption of other documents' nodes).
+- References taken before a swap stay correct: media.js keeps the setAttribute native it took
+  at boot; a page's captured `Node.prototype.appendChild` runs the hooks through the native's
+  flag check.
+- Semantics that changed with the native tree members (DOM Standard): pre-insertion validity
+  steps 1-5 (HierarchyRequestError DOMException for text/comment parents, a document child,
+  text into the document, inserting an ancestor; NotFoundError for a reference child of
+  another parent; a reference child equal to the node means its next sibling; insertBefore
+  needs 2 arguments, `undefined` is null), removeChild of a non-child throws NotFoundError,
+  textContent on the document does nothing. Template elements keep sarko's old quirk
+  (children go to the contents). The document's own child rules (step 6) are not checked.
+- Removed: prelude.js JS appendChild/insertBefore/removeChild/textContent/id/className and the
+  "put JS setters back" loop; platform.js wrapper chains on the prototypes.
+- Hibernation: the flags and hook functions live in RealmDom (traced with the reflector
+  table), the table and chains in the JS heap. `--jsrevive` checks it: the parent defines a
+  custom element and observes a subtree on the jstest tab; the child process, after the
+  cross-process revive, appends/sets attributes/id/textContent and must see the reactions and
+  records, including a `<video>` setAttribute (media.js holds the fast native, so this goes
+  through the native flag check).
+- Measured (2026-12-15, owner's machine, release exes from the VM: master 7c5935a vs this
+  branch; `bench --only dom --no-net`, 10 runs per exe interleaved, median and minimum per
+  case in ms; the machine was shared with other agents' WPT/reftest runs, CPU 6-55%, single
+  runs vary up to 5x, so only the cases far outside that spread mean anything):
+
+  | case | master median | bindings3 median | master min | bindings3 min |
+  |---|---|---|---|---|
+  | set_attribute | 32.8 | 19.7 (1.66x) | 22.9 | 15.8 (1.45x) |
+  | create_append | 24.9 | 17.6 (1.41x) | 20.4 | 16.5 (1.24x) |
+  | set_attribute_observed (new) | 200.5 | 191.5 | 128 | 166 |
+  | class_list | 53.6 | 54.7 | 39.1 | 37.9 |
+  | style_write | 83.2 | 77.0 | 61.0 | 60.2 |
+  | reflect_attr | 17.9 | 17.8 | 11.6 | 11.6 |
+  | all other dom cases | | within noise (0.87-1.19x median, 0.95-1.12x min) | | |
+
+  set_attribute and create_append (appendChild native, no CE/MO/media wrapper chain) gain;
+  class_list and style_write spend their time in the JS DOMTokenList / declaration code and
+  the attribute write itself, not in the wrappers. set_attribute_observed (new case: a
+  MutationObserver on the tree, records taken per round, then disconnected) is the JS
+  chain plus B.raw; its spread is too wide to call (median faster, minimum slower).
+- WPT against expect/ (same exes): dom/ 8184/14238, 1172 new passes (pre-insertion validity,
+  NotFoundError, textContent), 1 "regression" (events/shadow-relatedTarget TIMEOUT, also on
+  master's exe); custom-elements/ 3507/4860, +26, 2 (reactions/Range insertNode and
+  surroundContents, fail identically on master: stale baseline); shadow-dom/ 8844/9552, +15,
+  3 (html-forms/test-003 TIMEOUT and ranges-and-selections/test-001, identical on master);
+  html/dom/ 60591/65435, +17, 1 (render-blocking/script-inserted-stylesheet-link, flaky on
+  both). Baselines not updated (lead: the new passes are real; `report.py update` on a quiet
+  machine). Note: runs with SARKO_BOOT_JS_DIR time out iframe-heavy tests (boot JS from disk
+  is compiled per realm, the stencil cache is skipped); judge iframe tests with built exes.
+- Gates: `--jstest` 44/44, 0 JS errors (one run under load hibernated a still-loading tab and
+  crashed in the panic: "tab is still loading", passes on rerun); `--jsrevive` PASS with
+  SARKO_SM_AUDIT=1 (0 audit hits, hook point check 1 in parent and child); `--selftest` tabs
+  identical; `--forms` 43/43; `--interaction` 0 failed.
+- Found on the way: textContent/innerHTML drop the replaced children
+  (remove_and_drop_all_children) while JS may still hold them (jQuery buildFragment). The
+  native tree members treat such nodes as before (no-op, `Dom::dropped`) instead of throwing;
+  the real fix is to detach instead of drop (ponytail note in dom.rs).
+- Not done (step 3): per-element/subtree refinement (an observed realm still runs the JS
+  chain for every node; the chains are cheap when the node has no custom element and no
+  observer applies, but a native "this node can be affected" check would skip them).
+  createElement, style and classList are not native yet: they reach the hook points through
+  setAttribute / appendChild, so no JS wrapper runs while unobserved.
 
 ## Hibernation
 Reflectors and RealmDom live in the tab arena (JS heap and SmCtx); slots hold a double and an

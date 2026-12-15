@@ -4,9 +4,13 @@ use super::super::sm::{self as rt, Kind, MArgs, Table};
 #[allow(unused_imports)]
 use super::super::sm::{Collection, DomErr};
 use super::super::Id;
-use mozjs::jsapi::{HandleObject, JSContext, JSFunctionSpec, JSJitGetterCallArgs, JSJitInfo, JSJitMethodCallArgs, JSPropertySpec, JSValueType};
+use mozjs::jsapi::{HandleObject, JSContext, JSFunctionSpec, JSJitGetterCallArgs, JSJitInfo, JSJitMethodCallArgs, JSJitSetterCallArgs, JSPropertySpec, JSValueType};
 use mozjs::rooted;
 use std::ffi::{c_void, CStr};
+
+/// The hook points ([CEReactions] members), by number: platform.js registers a JS function
+/// per name (`__sarko_b.observe`), which the natives call while the realm is observed.
+pub static HOOK_NAMES: [&CStr; 8] = [c"Node.textContent", c"Node.insertBefore", c"Node.appendChild", c"Node.removeChild", c"Element.id", c"Element.className", c"Element.setAttribute", c"Element.removeAttribute"];
 
 /// interface Node : EventTarget. `this` is the node's JS id (0 = the document).
 pub trait NodeImpl {
@@ -32,8 +36,15 @@ pub trait NodeImpl {
     fn next_sibling(&mut self, this: Id) -> Option<Id>;
     /// attribute DOMString? textContent
     fn text_content(&mut self, this: Id) -> Option<String>;
+    fn set_text_content(&mut self, this: Id, value: Option<&str>);
     /// boolean contains(Node? other)
     fn contains(&mut self, this: Id, other: Option<Id>) -> bool;
+    /// Node insertBefore(Node node, Node? child)
+    fn insert_before(&mut self, this: Id, node: Id, child: Option<Id>) -> Result<Id, DomErr>;
+    /// Node appendChild(Node node)
+    fn append_child(&mut self, this: Id, node: Id) -> Result<Id, DomErr>;
+    /// Node removeChild(Node child)
+    fn remove_child(&mut self, this: Id, child: Id) -> Result<Id, DomErr>;
 }
 
 /// interface Element : Node. `this` is the node's JS id (0 = the document).
@@ -46,8 +57,10 @@ pub trait ElementImpl {
     fn tag_name(&mut self, this: Id) -> String;
     /// attribute DOMString id
     fn id(&mut self, this: Id) -> String;
+    fn set_id(&mut self, this: Id, value: &str);
     /// attribute DOMString className
     fn class_name(&mut self, this: Id) -> String;
+    fn set_class_name(&mut self, this: Id, value: &str);
     /// DOMString? getAttribute(DOMString qualifiedName)
     fn get_attribute(&mut self, this: Id, qualified_name: &str) -> Option<String>;
     /// undefined setAttribute(DOMString qualifiedName, DOMString value)
@@ -134,6 +147,18 @@ unsafe extern "C" fn node_text_content(cx: *mut JSContext, obj: HandleObject, th
     unsafe { rt::run(cx, obj, this, args.rval(), |d, id| NodeImpl::text_content(d, id)) }
 }
 static NODE_TEXT_CONTENT: JSJitInfo = rt::getter_info(node_text_content, rt::PROTO_NODE, 0, Kind::Effectful);
+unsafe extern "C" fn node_text_content_set(cx: *mut JSContext, obj: HandleObject, this: *mut c_void, args: JSJitSetterCallArgs) -> bool {
+    unsafe {
+        let v = args.get(0);
+        if let Some(ok) = rt::hooked_set(cx, obj, 0, v) { return ok; }
+        let n0 = v.get().is_null();
+        rooted!(in(cx) let s0 = if n0 { std::ptr::null_mut() } else { rt::str_arg(cx, v.get()) });
+        if !n0 && s0.get().is_null() { return false; }
+        let r = if n0 { let value = None; rt::apply(obj, this, |d, id| NodeImpl::set_text_content(d, id, value)) } else { rt::chars(cx, s0.get(), |value| { let value = Some(value); rt::apply(obj, this, |d, id| NodeImpl::set_text_content(d, id, value)) }) };
+        rt::finish_set(cx, obj, r)
+    }
+}
+static NODE_TEXT_CONTENT_SET: JSJitInfo = rt::setter_info(node_text_content_set, rt::PROTO_NODE, 0);
 
 unsafe extern "C" fn node_contains(cx: *mut JSContext, obj: HandleObject, this: *mut c_void, args: *const JSJitMethodCallArgs) -> bool {
     unsafe {
@@ -146,6 +171,52 @@ unsafe extern "C" fn node_contains(cx: *mut JSContext, obj: HandleObject, this: 
 }
 static NODE_CONTAINS: JSJitInfo = rt::method_info(node_contains, rt::PROTO_NODE, 0, Kind::Effectful);
 
+unsafe extern "C" fn node_insert_before(cx: *mut JSContext, obj: HandleObject, this: *mut c_void, args: *const JSJitMethodCallArgs) -> bool {
+    unsafe {
+        let a = MArgs::of(args);
+        let raw = rt::take_raw(obj);
+        if !raw && rt::observed(obj) { if let Some(ok) = rt::hooked(cx, obj, 1, &a) { return ok; } }
+        if !rt::need(cx, &a, 2, "insertBefore", "Node") { return false; }
+        let Some(node) = rt::node_arg_req(cx, a.get(0), "insertBefore", "Node") else { return false };
+        if !raw && node == rt::FOREIGN { if let Some(ok) = rt::hooked(cx, obj, 1, &a) { return ok; } }
+        let Some(child) = rt::node_arg(cx, a.get(1), "insertBefore", "Node") else { return false };
+        let r = rt::apply(obj, this, |d, id| NodeImpl::insert_before(d, id, node, child));
+        rt::mutated(obj);
+        rt::finish(cx, r, a.rval())
+    }
+}
+static NODE_INSERT_BEFORE: JSJitInfo = rt::method_info(node_insert_before, rt::PROTO_NODE, 0, Kind::Effectful);
+
+unsafe extern "C" fn node_append_child(cx: *mut JSContext, obj: HandleObject, this: *mut c_void, args: *const JSJitMethodCallArgs) -> bool {
+    unsafe {
+        let a = MArgs::of(args);
+        let raw = rt::take_raw(obj);
+        if !raw && rt::observed(obj) { if let Some(ok) = rt::hooked(cx, obj, 2, &a) { return ok; } }
+        if !rt::need(cx, &a, 1, "appendChild", "Node") { return false; }
+        let Some(node) = rt::node_arg_req(cx, a.get(0), "appendChild", "Node") else { return false };
+        if !raw && node == rt::FOREIGN { if let Some(ok) = rt::hooked(cx, obj, 2, &a) { return ok; } }
+        let r = rt::apply(obj, this, |d, id| NodeImpl::append_child(d, id, node));
+        rt::mutated(obj);
+        rt::finish(cx, r, a.rval())
+    }
+}
+static NODE_APPEND_CHILD: JSJitInfo = rt::method_info(node_append_child, rt::PROTO_NODE, 0, Kind::Effectful);
+
+unsafe extern "C" fn node_remove_child(cx: *mut JSContext, obj: HandleObject, this: *mut c_void, args: *const JSJitMethodCallArgs) -> bool {
+    unsafe {
+        let a = MArgs::of(args);
+        let raw = rt::take_raw(obj);
+        if !raw && rt::observed(obj) { if let Some(ok) = rt::hooked(cx, obj, 3, &a) { return ok; } }
+        if !rt::need(cx, &a, 1, "removeChild", "Node") { return false; }
+        let Some(child) = rt::node_arg_req(cx, a.get(0), "removeChild", "Node") else { return false };
+        if !raw && child == rt::FOREIGN { if let Some(ok) = rt::hooked(cx, obj, 3, &a) { return ok; } }
+        let r = rt::apply(obj, this, |d, id| NodeImpl::remove_child(d, id, child));
+        rt::mutated(obj);
+        rt::finish(cx, r, a.rval())
+    }
+}
+static NODE_REMOVE_CHILD: JSJitInfo = rt::method_info(node_remove_child, rt::PROTO_NODE, 0, Kind::Effectful);
+
 static NODE_PROPS: Table<[JSPropertySpec; 11]> = Table([
     rt::prop(c"nodeType", &NODE_NODE_TYPE, true),
     rt::prop(c"nodeName", &NODE_NODE_NAME, true),
@@ -156,12 +227,15 @@ static NODE_PROPS: Table<[JSPropertySpec; 11]> = Table([
     rt::prop(c"lastChild", &NODE_LAST_CHILD, true),
     rt::prop(c"previousSibling", &NODE_PREVIOUS_SIBLING, true),
     rt::prop(c"nextSibling", &NODE_NEXT_SIBLING, true),
-    rt::prop(c"textContent", &NODE_TEXT_CONTENT, true),
+    rt::prop_rw(c"textContent", &NODE_TEXT_CONTENT, &NODE_TEXT_CONTENT_SET, true),
     rt::PROP_END,
 ]);
-static NODE_METHODS: Table<[JSFunctionSpec; 3]> = Table([
+static NODE_METHODS: Table<[JSFunctionSpec; 6]> = Table([
     rt::method(c"hasChildNodes", &NODE_HAS_CHILD_NODES, 0),
     rt::method(c"contains", &NODE_CONTAINS, 1),
+    rt::method(c"insertBefore", &NODE_INSERT_BEFORE, 2),
+    rt::method(c"appendChild", &NODE_APPEND_CHILD, 1),
+    rt::method(c"removeChild", &NODE_REMOVE_CHILD, 1),
     rt::FN_END,
 ]);
 
@@ -184,11 +258,33 @@ unsafe extern "C" fn element_id(cx: *mut JSContext, obj: HandleObject, this: *mu
     unsafe { rt::run(cx, obj, this, args.rval(), |d, id| ElementImpl::id(d, id)) }
 }
 static ELEMENT_ID: JSJitInfo = rt::getter_info(element_id, rt::PROTO_ELEMENT, 1, Kind::Pure(JSValueType::JSVAL_TYPE_STRING));
+unsafe extern "C" fn element_id_set(cx: *mut JSContext, obj: HandleObject, this: *mut c_void, args: JSJitSetterCallArgs) -> bool {
+    unsafe {
+        let v = args.get(0);
+        if let Some(ok) = rt::hooked_set(cx, obj, 4, v) { return ok; }
+        rooted!(in(cx) let s0 = rt::str_arg(cx, v.get()));
+        if s0.get().is_null() { return false; }
+        let r = rt::chars(cx, s0.get(), |value| rt::apply(obj, this, |d, id| ElementImpl::set_id(d, id, value)));
+        rt::finish_set(cx, obj, r)
+    }
+}
+static ELEMENT_ID_SET: JSJitInfo = rt::setter_info(element_id_set, rt::PROTO_ELEMENT, 1);
 
 unsafe extern "C" fn element_class_name(cx: *mut JSContext, obj: HandleObject, this: *mut c_void, args: JSJitGetterCallArgs) -> bool {
     unsafe { rt::run(cx, obj, this, args.rval(), |d, id| ElementImpl::class_name(d, id)) }
 }
 static ELEMENT_CLASS_NAME: JSJitInfo = rt::getter_info(element_class_name, rt::PROTO_ELEMENT, 1, Kind::Pure(JSValueType::JSVAL_TYPE_STRING));
+unsafe extern "C" fn element_class_name_set(cx: *mut JSContext, obj: HandleObject, this: *mut c_void, args: JSJitSetterCallArgs) -> bool {
+    unsafe {
+        let v = args.get(0);
+        if let Some(ok) = rt::hooked_set(cx, obj, 5, v) { return ok; }
+        rooted!(in(cx) let s0 = rt::str_arg(cx, v.get()));
+        if s0.get().is_null() { return false; }
+        let r = rt::chars(cx, s0.get(), |value| rt::apply(obj, this, |d, id| ElementImpl::set_class_name(d, id, value)));
+        rt::finish_set(cx, obj, r)
+    }
+}
+static ELEMENT_CLASS_NAME_SET: JSJitInfo = rt::setter_info(element_class_name_set, rt::PROTO_ELEMENT, 1);
 
 unsafe extern "C" fn element_get_attribute(cx: *mut JSContext, obj: HandleObject, this: *mut c_void, args: *const JSJitMethodCallArgs) -> bool {
     unsafe {
@@ -205,12 +301,15 @@ static ELEMENT_GET_ATTRIBUTE: JSJitInfo = rt::method_info(element_get_attribute,
 unsafe extern "C" fn element_set_attribute(cx: *mut JSContext, obj: HandleObject, this: *mut c_void, args: *const JSJitMethodCallArgs) -> bool {
     unsafe {
         let a = MArgs::of(args);
+        let raw = rt::take_raw(obj);
+        if !raw && rt::observed(obj) { if let Some(ok) = rt::hooked(cx, obj, 6, &a) { return ok; } }
         if !rt::need(cx, &a, 2, "setAttribute", "Element") { return false; }
         rooted!(in(cx) let s0 = rt::str_arg(cx, a.get(0)));
         if s0.get().is_null() { return false; }
         rooted!(in(cx) let s1 = rt::str_arg(cx, a.get(1)));
         if s1.get().is_null() { return false; }
         let r = rt::chars(cx, s0.get(), |qualified_name| rt::chars(cx, s1.get(), |value| rt::apply(obj, this, |d, id| ElementImpl::set_attribute(d, id, qualified_name, value))));
+        rt::mutated(obj);
         rt::finish(cx, r, a.rval())
     }
 }
@@ -219,10 +318,13 @@ static ELEMENT_SET_ATTRIBUTE: JSJitInfo = rt::method_info(element_set_attribute,
 unsafe extern "C" fn element_remove_attribute(cx: *mut JSContext, obj: HandleObject, this: *mut c_void, args: *const JSJitMethodCallArgs) -> bool {
     unsafe {
         let a = MArgs::of(args);
+        let raw = rt::take_raw(obj);
+        if !raw && rt::observed(obj) { if let Some(ok) = rt::hooked(cx, obj, 7, &a) { return ok; } }
         if !rt::need(cx, &a, 1, "removeAttribute", "Element") { return false; }
         rooted!(in(cx) let s0 = rt::str_arg(cx, a.get(0)));
         if s0.get().is_null() { return false; }
         let r = rt::chars(cx, s0.get(), |qualified_name| rt::apply(obj, this, |d, id| ElementImpl::remove_attribute(d, id, qualified_name)));
+        rt::mutated(obj);
         rt::finish(cx, r, a.rval())
     }
 }
@@ -310,8 +412,8 @@ static ELEMENT_PROPS: Table<[JSPropertySpec; 12]> = Table([
     rt::prop(c"prefix", &ELEMENT_PREFIX, true),
     rt::prop(c"localName", &ELEMENT_LOCAL_NAME, true),
     rt::prop(c"tagName", &ELEMENT_TAG_NAME, true),
-    rt::prop(c"id", &ELEMENT_ID, true),
-    rt::prop(c"className", &ELEMENT_CLASS_NAME, true),
+    rt::prop_rw(c"id", &ELEMENT_ID, &ELEMENT_ID_SET, true),
+    rt::prop_rw(c"className", &ELEMENT_CLASS_NAME, &ELEMENT_CLASS_NAME_SET, true),
     rt::prop(c"children", &ELEMENT_CHILDREN, true),
     rt::prop(c"firstElementChild", &ELEMENT_FIRST_ELEMENT_CHILD, true),
     rt::prop(c"lastElementChild", &ELEMENT_LAST_ELEMENT_CHILD, true),

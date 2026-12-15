@@ -15,6 +15,8 @@ use style::{
 
 use stylo_taffy::CopyStyleGetters;
 
+use style::servo_arc::Arc as ServoArc;
+
 use crate::{BaseDocument, stylo::BlitzNode, text::parley::stylo_to_parley};
 
 pub(crate) fn build(
@@ -26,7 +28,7 @@ pub(crate) fn build(
     // Line breaks in the attribute are stripped for single-line inputs and kept for textareas;
     // the layout never wraps, so both read as one line here.
     let text = text.replace(['\r', '\n'], " ");
-    let style = node.primary_styles()?;
+    let style = ServoArc::clone(&*node.primary_styles()?);
 
     let color = {
         let guard = doc.guard.read();
@@ -44,8 +46,19 @@ pub(crate) fn build(
             .map_or_else(|| style.clone_color(), |s| s.clone_color())
     };
 
-    let parley_style = stylo_to_parley::style(id, &style);
-    drop(style);
+    let layout = line(doc, id, &style, &text);
+    Some((Box::new(layout), color))
+}
+
+/// `text` laid out on one unwrapped line in the style of element `id` (also used for the
+/// label of drop-down `<select>` boxes, layout/select.rs).
+pub(crate) fn line(
+    doc: &mut BaseDocument,
+    id: NodeId,
+    style: &style::properties::ComputedValues,
+    text: &str,
+) -> parley::Layout<crate::text::parley::TextBrush> {
+    let parley_style = stylo_to_parley::style(id, style);
     let mut font_ctx = doc.font_ctx.lock().unwrap();
     let runs = doc
         .layout_ctx
@@ -57,9 +70,9 @@ pub(crate) fn build(
         CaseTransform::NONE,
         String::new(),
     );
-    builder.push_generated_text(id, &text);
+    builder.push_generated_text(id, text);
     let mut layout = parley::Layout::new();
     builder.build_into(&mut layout);
     layout.break_all_lines(None);
-    Some((Box::new(layout), color))
+    layout
 }

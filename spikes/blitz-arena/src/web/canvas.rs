@@ -533,6 +533,26 @@ fn raster(c: &mut Canvas) {
     c.fresh = true;
 }
 
+/// Bytes of a canvas's bitmap.
+pub(super) fn bytes(c: &Canvas) -> usize {
+    c.blob.data().len()
+}
+
+/// A canvas element script can no longer reach (its weak reflector was collected,
+/// bindings/sm.rs): free its state and bitmap, in WebState and on the element.
+pub(super) fn drop_canvas(p: *mut Root, node: u64) {
+    let Some(s) = super::peek(p) else { return };
+    if s.canvases.remove(&node).is_none() {
+        return;
+    }
+    let r = unsafe { &mut *p };
+    if let Some(el) = r.doc.get_node_mut(NodeId::from_u64(node)).and_then(|n| n.element_data_mut()) {
+        if matches!(el.special_data, SpecialElementData::Image(_)) {
+            el.special_data = SpecialElementData::None;
+        }
+    }
+}
+
 /// Rasterize every canvas with pending ops and hand fresh bitmaps to their elements.
 /// Returns true if any element image changed.
 pub(super) fn raster_dirty(p: *mut Root) -> bool {

@@ -2,9 +2,11 @@
 // lines are copied from the spec IDL (mixin members such as ParentNode's are listed on the
 // interface that includes them); interfaces list only what is generated today
 // (tools/webidl-gen, tasks/bindings.md). Everything else on these interfaces is still
-// implemented in boot JS (prelude.js, platform.js). A writable [CEReactions] attribute gets a
-// native getter; its setter stays in boot JS, where the custom element and MutationObserver
-// hooks wrap it. NodeList and HTMLCollection are snapshots (Arrays), as before.
+// implemented in boot JS (prelude.js, platform.js). Every [CEReactions] member (operations and
+// attribute setters) is a hook point: while the realm has custom element definitions or
+// MutationObservers its native calls the JS hook (platform.js hook table), which queues the
+// reactions and records around the native operation. NodeList and HTMLCollection are
+// snapshots (Arrays), as before.
 
 [Exposed=Window]
 interface Node : EventTarget {
@@ -23,6 +25,10 @@ interface Node : EventTarget {
   [CEReactions] attribute DOMString? textContent;
 
   boolean contains(Node? other);
+
+  [CEReactions, Throws] Node insertBefore(Node node, Node? child);
+  [CEReactions, Throws] Node appendChild(Node node);
+  [CEReactions, Throws] Node removeChild(Node child);
 };
 
 [Exposed=Window]

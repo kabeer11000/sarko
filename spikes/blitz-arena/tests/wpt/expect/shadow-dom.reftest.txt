@@ -1,0 +1,4 @@
+# WPT baseline for shadow-dom/ reftests (scripts/wpt/report.py update; format in its docstring).
+/shadow-dom/focus/focus-pseudo-on-shadow-host-1.html	FAIL	0/1
+/shadow-dom/focus/focus-pseudo-on-shadow-host-2.html	FAIL	0/1
+/shadow-dom/focus/focus-pseudo-on-shadow-host-3.html	PASS	1/1

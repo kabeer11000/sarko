@@ -341,72 +341,49 @@ impl NetHandler for ResourceHandler<FontFaceHandler> {
 }
 impl FontFaceHandler {
     fn parse(&mut self, bytes: Bytes) -> Result<Resource, String> {
-        if self.format == FontFaceSourceFormatKeyword::None && bytes.len() >= 4 {
-            self.format = match &bytes.as_ref()[0..4] {
-                // WOFF (v1) files begin with 0x774F4646 ('wOFF' in ascii)
-                // See: <https://w3c.github.io/woff/woff1/spec/Overview.html#WOFFHeader>
-                #[cfg(feature = "woff")]
-                b"wOFF" => FontFaceSourceFormatKeyword::Woff,
-                // WOFF2 files begin with 0x774F4632 ('wOF2' in ascii)
-                // See: <https://w3c.github.io/woff/woff2/#woff20Header>
-                #[cfg(feature = "woff")]
-                b"wOF2" => FontFaceSourceFormatKeyword::Woff2,
-                // Opentype fonts with CFF data begin with 0x4F54544F ('OTTO' in ascii)
-                // See: <https://learn.microsoft.com/en-us/typography/opentype/spec/otff#organization-of-an-opentype-font>
-                b"OTTO" => FontFaceSourceFormatKeyword::Opentype,
-                // Opentype fonts truetype outlines begin with 0x00010000
-                // See: <https://learn.microsoft.com/en-us/typography/opentype/spec/otff#organization-of-an-opentype-font>
-                &[0x00, 0x01, 0x00, 0x00] => FontFaceSourceFormatKeyword::Truetype,
-                // Truetype fonts begin with 0x74727565 ('true' in ascii)
-                // See: <https://developer.apple.com/fonts/TrueType-Reference-Manual/RM06/Chap6.html#ScalerTypeNote>
-                b"true" => FontFaceSourceFormatKeyword::Truetype,
-                _ => FontFaceSourceFormatKeyword::None,
-            }
+        match decode_font(self.format, bytes) {
+            Some(bytes) => Ok(Resource::Font(bytes, std::mem::take(&mut self.overrides))),
+            // Should this be an error?
+            None => Ok(Resource::None),
         }
+    }
+}
 
-        // Satisfy rustc's mutability linting with woff feature both enabled/disabled
+/// sarko patch: the font data in `bytes` as an sfnt (WOFF / WOFF2 decompressed), the format
+/// sniffed from its signature when `format` is `None`; None if the format is unknown. Shared
+/// by `@font-face` loads and the CSS Font Loading API's `FontFace` (sarko webstd/fonts.rs).
+pub fn decode_font(mut format: FontFaceSourceFormatKeyword, bytes: Bytes) -> Option<Bytes> {
+    if format == FontFaceSourceFormatKeyword::None && bytes.len() >= 4 {
+        format = match &bytes.as_ref()[0..4] {
+            // WOFF (v1) files begin with 0x774F4646 ('wOFF' in ascii)
+            // See: <https://w3c.github.io/woff/woff1/spec/Overview.html#WOFFHeader>
+            #[cfg(feature = "woff")]
+            b"wOFF" => FontFaceSourceFormatKeyword::Woff,
+            // WOFF2 files begin with 0x774F4632 ('wOF2' in ascii)
+            // See: <https://w3c.github.io/woff/woff2/#woff20Header>
+            #[cfg(feature = "woff")]
+            b"wOF2" => FontFaceSourceFormatKeyword::Woff2,
+            // Opentype fonts with CFF data begin with 0x4F54544F ('OTTO' in ascii)
+            // See: <https://learn.microsoft.com/en-us/typography/opentype/spec/otff#organization-of-an-opentype-font>
+            b"OTTO" => FontFaceSourceFormatKeyword::Opentype,
+            // Opentype fonts truetype outlines begin with 0x00010000
+            // See: <https://learn.microsoft.com/en-us/typography/opentype/spec/otff#organization-of-an-opentype-font>
+            &[0x00, 0x01, 0x00, 0x00] => FontFaceSourceFormatKeyword::Truetype,
+            // Truetype fonts begin with 0x74727565 ('true' in ascii)
+            // See: <https://developer.apple.com/fonts/TrueType-Reference-Manual/RM06/Chap6.html#ScalerTypeNote>
+            b"true" => FontFaceSourceFormatKeyword::Truetype,
+            _ => FontFaceSourceFormatKeyword::None,
+        }
+    }
+
+    match format {
+        // Use wuff crate to decompress font
         #[cfg(feature = "woff")]
-        let mut bytes = bytes;
-
-        match self.format {
-            #[cfg(feature = "woff")]
-            FontFaceSourceFormatKeyword::Woff => {
-                #[cfg(feature = "tracing")]
-                tracing::info!("Decompressing woff1 font");
-
-                // Use wuff crate to decompress font
-                let decompressed = wuff::decompress_woff1(&bytes).ok();
-
-                if let Some(decompressed) = decompressed {
-                    bytes = Bytes::from(decompressed);
-                } else {
-                    #[cfg(feature = "tracing")]
-                    tracing::warn!("Failed to decompress woff1 font");
-                }
-            }
-            #[cfg(feature = "woff")]
-            FontFaceSourceFormatKeyword::Woff2 => {
-                #[cfg(feature = "tracing")]
-                tracing::info!("Decompressing woff2 font");
-
-                // Use wuff crate to decompress font
-                let decompressed = wuff::decompress_woff2(&bytes).ok();
-
-                if let Some(decompressed) = decompressed {
-                    bytes = Bytes::from(decompressed);
-                } else {
-                    #[cfg(feature = "tracing")]
-                    tracing::warn!("Failed to decompress woff2 font");
-                }
-            }
-            FontFaceSourceFormatKeyword::None => {
-                // Should this be an error?
-                return Ok(Resource::None);
-            }
-            _ => {}
-        }
-
-        Ok(Resource::Font(bytes, std::mem::take(&mut self.overrides)))
+        FontFaceSourceFormatKeyword::Woff => wuff::decompress_woff1(&bytes).ok().map(Bytes::from),
+        #[cfg(feature = "woff")]
+        FontFaceSourceFormatKeyword::Woff2 => wuff::decompress_woff2(&bytes).ok().map(Bytes::from),
+        FontFaceSourceFormatKeyword::None => None,
+        _ => Some(bytes),
     }
 }
 
