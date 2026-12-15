@@ -120,3 +120,49 @@ node scripts/gate/pngdiff.mjs a.png b.png [diff.png]
 ```
 Results: `target-agents/gate-runs/<time>/results.json` (+ per-site screenshots, diff
 images, browser.log, profile). The exe must sit next to its `.map` (SpiderMonkey).
+
+## 6. First baseline (2026-12-15, gate suite, one run)
+Build: master 7da9a41 + this stream's hooks (VM-built release browser.exe, GTX 1070 D3D12,
+scale 1.25, off-screen window); driver a5d4baf1; 10 min for 11 sites (google: archive was a
+reCAPTCHA page, deleted, re-record from another IP). Saved as the comparison baseline
+`site-archives/baseline-gate.json`; raw: target-agents/gate-runs/baseline2/results.json.
+Edge references: median of 3 warm-connection loads on the same archive.
+
+| site | scroll p95 ms / fps / late | idle anim p95 ms | idle CPU ms/s (Edge) | private/ws MB after load | after cycles | fcp / load ms (Edge) | visual vs Edge | JS err / long tasks / killed | cross-process revive |
+|---|---|---|---|---|---|---|---|---|---|
+| panes | hang: `Sarko.getFrameLog` unanswered 15 s after load | - | - | - | - | - | - | - | - |
+| icon-kitchen | not scrollable | static | 208 (86) | 323/206 | 503/271 | 9008 / no load in 15 s (144/1585) | 71.4 | 0/12/0 | snapshot, identical |
+| bing | **95.8 / 27 / 7.1%** | **182** | 762 (429) | 332/214 | 513/268 | 1700 / - (148/465) | 85.9 | 3/33/**2** | reloaded, 49% |
+| bing-images | 17.1 / 60 / 0% | **496** | 150 (263) | 417/245 | 585/309 | 3541 / - (384/2236) | 3.5 | 0/18/0 | snapshot, identical |
+| youtube | not scrollable | 32.7 | 264 (133) | 616/441 | 675/284 | 2998 / 9920 (2216/5598) | 0.3 | 0/11/0 | snapshot, identical |
+| wikipedia | 17.0 / 60 / 0% | 17.0 | **501 (23)** | 371/234 | 588/285 | 1486 / 6501 (1280/2235) | 85.0 | 1/14/0 | snapshot, 99.9% |
+| github | 17.4 / 57 / 4.1% | static | 16 (193) | 519/346 | 653/462 (no cycles: never quiet) | 856 / - (12280/28976) | 7.5 | 0/23/0 | reloaded, 96.6% |
+| guardian | 17.1 / 59 / 2.7% | 17.0 | 416 (133) | 536/370 | 970/376 | 1149 / 10454 (504/2085) | 49.9 | 0/33/0 | snapshot, identical |
+| mdn | 17.0 / 60 / 0.6% | static | 5 (81) | 393/256 | 572/338 (never quiet) | 2444 / - (1548/2345) | 1.5 | 0/13/0 | reloaded, 99% |
+| reddit | hang: `Sarko.getFrameLog` unanswered 15 s after load | - | - | - | - | - | - | - | - |
+| x | not scrollable | static | 15 (685) | 447/271 | 524/348 (never quiet) | 581 / - (1972/3929) | 7.1 | 1/3/0 | reloaded, 88% |
+
+Reading it:
+- panes: in an earlier single-site run (same build) scroll was **52 ms p95, 30 fps, 99% late**,
+  idle 937 ms/s vs Edge 210-477, private 1239 MB vs 385 MB working set (over 3x), +1.3 GB
+  private after the first hibernate. In this run its main thread did not answer for 15 s after
+  load (counted as a hang); reddit the same. Both need a profile (SARKO_PROF) of the load.
+- Frame times: on most sites scrolling makes vsync (p95 ~17 ms); bing (96 ms) and the earlier
+  panes run do not. Idle animations miss frames on bing / bing-images / youtube.
+- Idle CPU over Edge x1.2 on icon-kitchen, bing, youtube, wikipedia (22x), guardian.
+- Pages that never stop loading cannot hibernate (github, mdn, x, bing): the session restores
+  them by reload, so cross-process revive is untested there. That is a hibernation gap, not
+  only a gate result.
+- Visual scores under ~50 (bing-images, youtube, github, mdn, x) need eyeballing before
+  trusting: references include video frames, consent/overlay states and lazily loaded
+  content that differ in timing; per-site diff images are in the run's `vs-edge.png`.
+- Load events: several pages never fire `load` within the gate's 15 s cap in sarko.
+- Earlier run only: wikipedia's process died during hibernate cycles (CDP connection closed),
+  and every launch after github's failed with 0xC0000142 (STATUS_DLL_INIT_FAILED; process mode
+  off, no orphaned processes found). Neither recurred in this run; the driver now keeps the
+  crashed profile (crash.log) and exit code, and retries a failed launch once
+  (`launch_retries` in the results).
+
+Archive hygiene (2026-12-15): all index.json headers and all 1931 bodies scanned for Microsoft
+account hosts, Authorization headers, MSA/AAD cookies (ESTSAUTH, MSPAuth, RPSSecAuth, _U) and
+the owner's addresses: none.
