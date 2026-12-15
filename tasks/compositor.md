@@ -108,6 +108,32 @@ gpu-cost owns profiling that CPU.
    scroll.sh, frames.py, edge-scroll.sh}, SARKO_FRAME_LATENCY (A/B knob, default 2 kept: not
    measured as better yet).
 
+## After (branch head, real window, 1280x672 device px: the desktop was 1280x720 then)
+
+Interleaved runs, scroll.sh (CDP wheel 30 Hz + pointer moves, 12 s), A = master + trace,
+C = branch head. The network was down for this round (pages did not load: these are the
+loaded shells / error pages, so they measure the loop and the rAF pacing, not page cost):
+
+| site | rAF fps A -> C | frame interval p50 / p95, % over 20 ms: A -> C |
+|---|---|---|
+| example.com | 20.3 -> 47.6 | 30.5 / 75.4, 86.5% -> 16.5 / 23.7, 7.2% |
+| panes | 35.0 -> 60.4 | 30.4 / 31.7, 73.6% -> 16.7 / 17.1, 0.3% |
+| wikipedia | 34.2 -> 60.3 | 30.5 / 31.5, 90.4% -> 16.6 / 17.0, 0.9% |
+| github | 38.2 -> 60.4 | 30.6 / 31.8, 68.4% -> 16.7 / 17.0, 0.4% |
+| guardian | 36.8 -> 60.4 | 30.4 / 31.7, 77.2% -> 16.7 / 17.2, 1.0% |
+
+With the page loaded (earlier round, panes): rAF 35-39 fps -> 55.5-59.8 fps; Edge 51-60.
+
+Gates (branch head after merging master 036f3b9d): --selftest pixel-identical (3 tabs),
+--jstest 46 PASS 0 FAIL js errors 0, --anim 29/0, --interaction 0 failed, --chrome 32/0,
+--gpu-apis 13/0 (one run failed 12/13 with "first GPU use after revive opens no device
+1963 ms" under GPU start-up contention; passed on rerun), --jsrevive PASS. bench --quick
+--no-net --only hib,mem, A vs C twice interleaved (CPU 90% busy, HDD): revive 0.4-2 ms
+both, hibernate +9% / -21%, snapshot -2% / +1%, arena +3-4% (master's merged streams, not
+this branch), private MB +-1%; idle CPU swung +130% / -50% between the two pairs (noise at
+this load; pages that run requestAnimationFrame now get 60 frames/s instead of 30, which
+costs CPU by design).
+
 ## Tried and parked (branch compositor-tiles)
 
 Page-anchored strip tiles (render_tiles.rs: 256 device px full-width rows on a page grid,
