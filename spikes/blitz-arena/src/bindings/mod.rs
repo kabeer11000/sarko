@@ -9,7 +9,9 @@
 //! through it (`reflect`), registers its `wrap` as the factory for reflectors natives need,
 //! and calls `install()` to put the generated members on Node.prototype/Element.prototype.
 
+mod convert;
 pub mod dom;
+mod hooks;
 pub mod sm;
 mod generated {
     pub mod dom;
