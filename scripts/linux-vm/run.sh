@@ -88,7 +88,8 @@ export XWIN_ACCEPT_LICENSE=1 XWIN_CACHE_DIR="$B/xwin"
 # The SDK is on a case-sensitive file system; mozjs asks for "Dbghelp.lib".
 um="$B/xwin/xwin/sdk/lib/um/x86_64"
 # A fresh NVMe has no SDK yet: let cargo-xwin download it before the build needs the alias.
-[ -f "$um/dbghelp.lib" ] || cargo xwin env --target x86_64-pc-windows-msvc >/dev/null 2>&1 || true
+# One download at a time: concurrent unpacks into the shared xwin cache fail ("unpack dir not empty").
+[ -f "$um/dbghelp.lib" ] || flock "$B/xwin.lock" bash -c "[ -f '$um/dbghelp.lib' ] || cargo xwin env --target x86_64-pc-windows-msvc" >/dev/null 2>&1 || true
 [ -f "$um/dbghelp.lib" ] && ln -sf dbghelp.lib "$um/Dbghelp.lib"
 # The sccache server is a daemon: start it before taking a slot, or it inherits the slot's
 # lock fd and holds that slot forever.
