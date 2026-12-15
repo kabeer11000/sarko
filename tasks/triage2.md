@@ -24,7 +24,8 @@ Now:
 - **Effect values from Stylo, invisible to the page.** Each effect's keyframes are an
   @keyframes rule in an author sheet that no DOM node owns (op 1140,
   `BaseDocument::sarko_set_anim_sheet`). Each target element carries sampler declarations
-  (`animation-*` longhands: a paused 1 s animation per effect whose negative delay is the
+  (`animation-*` longhands: a paused 1000 s animation per effect (long: Stylo solves keyframe
+  easing curves to a precision relative to the interval) whose negative delay encodes the
   transformed progress, fill forwards, so "not in effect" is a positive delay) in a new
   `ElementData::sarko_anim` block that Blitz returns as Stylo's SMIL override (op 1141).
   Stylo interpolates (per-keyframe easing included) and composites (`animation-composition`
@@ -70,7 +71,45 @@ Now:
 
 ## Op numbers
 animations 1140-1149 (1140 keyframes sheet, 1141 sampler declarations), input 1150-1159
-(1150 focus, 1151 blur). Registered in CLAUDE.md.
+(1150 focus, 1151 blur). Registration in CLAUDE.md is for the lead (see report).
 
-## Results
-(see the end of this file)
+- window.event; EventModifierInit modifier* flags in getModifierState(); DOM_KEY_LOCATION_*
+  on KeyboardEvent and its prototype; UA UI events are composed (not enter/leave/capture);
+  auxclick for non-primary buttons (shim: Blitz synthesizes click for the main button only);
+  InputEvent.getTargetRanges() (init targetRanges; user edits in editing hosts pass the
+  selection, or for a deletion at a caret the range Selection.modify extends over).
+- jsdom.rs run_frame: `want_frame` is cleared before the rAF call and OR-ed with its result,
+  so a frame requested by promise jobs that run inside the call is not lost (it stopped
+  Web Animations whose play() came from a `ready.then`).
+
+## Results (2026-12-15, release build, 8 jobs, subtests pass/total)
+| dir | before | after |
+|---|---|---|
+| web-animations | 2190/4393 | 3225/3617 |
+| input-events | 1430/3366 | 2435/3366 |
+| uievents | 175/632 | 302/670 |
+
+web-animations' total dropped: the animation-types tests create subtests only for
+properties KeyframeEffect accepts (the old shim read every property, so Stylo-unsupported
+ones counted as failures); the drop is ~780 subtests of unsupported properties.
+Compare vs the old baselines: web-animations +1238 new passes, 4 regressions; input-events
++ uievents +1140, 5 regressions. The regressions:
+- effect-value-step-easing-reversed-direction "left limit in the after phase": keyframe
+  step easing needs the before flag, which Stylo's sampler cannot get.
+- commitStyles "relative line-height" / "transforms as a transform list": the committed
+  value is the computed value (15px, matrix()); the old shim copied the last keyframe text.
+- style-change-events "commitStyles produces expected style change events" (a transition).
+- input-events-cut-paste: harness OK -> TIMEOUT. All 3 subtests failed before too (on
+  "event is not defined"); with window.event they now wait for textarea cut/paste input
+  events that Blitz's text controls do not fire.
+- get-target-ranges-backspace Shift/Alt/Meta + Backspace at `   abc[] def`, and
+  deleting-range-across-editing-host-boundaries: passed only because no beforeinput fired
+  at all; now beforeinput fires, then Selection.modify / delete (editing stream) do nothing.
+
+## Next
+- Range shapes for deletions (478 failing getTargetRanges subtests): Selection.modify across
+  block boundaries and whitespace (editing stream).
+- input only when the command acted (needs execCommand to report it).
+- iterationComposite, overshooting easings, pseudo-element targets, CSS animations as
+  Animation subclasses, effect values responding to base-style changes (responsive/).
+- textInput / TextEvent, cut/paste events for text controls, layerX.

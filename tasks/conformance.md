@@ -395,6 +395,11 @@ Counts are failing subtests that share a message, from that run; clusters 1 (exe
     missing), dom/observable 0/259 (Observable is missing; tentative), "ReadableStream is not
     defined" in fetch (fixed on master), OfflineAudioContext is missing (webaudio).
 
+## triage2 (2026-12-15): Web Animations, input events, UI events
+Details: tasks/triage2.md. web-animations 2190/4393 -> 3225/3617 (total drops: unsupported
+properties are no longer generated as subtests), input-events 1430/3366 -> 2435/3366,
+uievents 175/632 -> 302/670. Baselines updated.
+
 ## Post-editing-merge regression fixes (regfix stream, 2026-12-15)
 A WPT compare after merging editing (7467570) flagged three tests. Fixes (branch `regfix`):
 - **dom/nodes/case.html** `getElementsByTagName a:ABC/a:Abc` (also `ABC`/`Abc`): already failing
