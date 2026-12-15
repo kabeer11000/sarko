@@ -119,6 +119,33 @@ browser.exe --selftest --wpt dom/
 ```
 
 ## Remaining / next
+- 2026-12-15 (2f94792): HTML + ARIA reflection from a generated table (import-reflect.mjs ->
+  webidl/html-reflect.json -> generated/reflect-data.js, runtime bindings/reflect.js; rerun the
+  importer after a WPT import). WPT html/ +17916 subtests, 417 regressions NOT yet triaged and
+  baselines NOT updated: img sizes parsing (358, `currentSrc` undefined on img refs), selection
+  (12), document.images (11, named access + an extra img), script text (4, the reflected/child
+  text getter), lazy-loading img/video (about 15), link URL setters (2). dom/ +143, 8 left:
+  getElementsByTagName on an HTMLCollection allows indexed writes (arrays), case.html (1),
+  insertion-removing-steps-iframe, 3 flaky event-listener-not-fully-active. Tokenlist
+  reflections (relList, sandbox, htmlFor on output, sizes) are not generated yet.
+- 2026-12-15 triage after merging master (55791d6): the "417 html regressions" were mostly a
+  comparison against a stale pre-merge baseline (img sizes, document.images, script text,
+  textfield selection are ERROR/0-pass in the current baseline). Fixed: cross-realm brand
+  check (sm.rs `unwrap_this` unwraps cross-compartment wrappers, `in_realm_of` runs the native
+  in the reflector's realm, `node_arg` accepts any sarko reflector and maps a foreign-document
+  node to "not in this tree"); HTMLCollection results are frozen (no indexed writes) with named
+  properties (id, then name for HTML elements); document.images/forms/... list HTML elements
+  only; native `Element.prefix`; getElementsByTagName uses ASCII lowercase and skips prefixed
+  elements on the type-selector fast path; replaceChildren queues one MutationRecord again.
+  Lazy-loading img/video/iframe "regressions" fail identically on master (lead-vm exe) and on
+  the pre-bindings2 exe (environment/timing: trickle pipes, 2 s step timeouts); left to the
+  media/loading owner. Node-parentNode "Removed iframe" is flaky (iframe load timing).
+  Still open: liveness of document.images & co (snapshots, not live collections).
+  a/area URL setters now go through URL (area hostname/port passed only as expandos before).
+  Result: dom/ 6961/11755 (0 regressions, +554); html/ 0 regressions in every chunk except
+  ones that fail identically on master (lazy loading, autofocus under load, document.open
+  timeouts). Baselines updated from per-directory runs (html/infrastructure not rerun: its
+  utf-16 query-encoding tests exceed the 10 minute run limit and crash workers on master too).
 - 2026-12-15 after the merge (c6106e5): parentElement no longer returns a fragment's backing
   element; createProcessingInstruction, webkitMatchesSelector (HTML/SVG elements),
   getElementsByTagNameNS, CharacterData substring/replace/insert/deleteData and a real

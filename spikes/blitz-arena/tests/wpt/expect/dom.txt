@@ -8,9 +8,11 @@
 /dom/abort/timeout.any.html	OK	3/3
 /dom/attributes-are-nodes.html	OK	0/4	passes
 /dom/collections/HTMLCollection-as-prototype.html	OK	0/2	passes
-/dom/collections/HTMLCollection-delete.html	OK	0/4	passes
+/dom/collections/HTMLCollection-delete.html	OK	2/4
+	FAIL	Loose name
+	FAIL	Strict name
 /dom/collections/HTMLCollection-detached-root-gc.html	OK	0/5	passes
-/dom/collections/HTMLCollection-empty-name.html	OK	0/7	passes
+/dom/collections/HTMLCollection-empty-name.html	OK	7/7
 /dom/collections/HTMLCollection-iterator.html	OK	3/6
 	FAIL	HTMLCollection does not have iterable's entries method.
 	FAIL	HTMLCollection does not have iterable's forEach method.
@@ -18,7 +20,10 @@
 /dom/collections/HTMLCollection-live-item-removal.html	OK	0/2	passes
 /dom/collections/HTMLCollection-live-mutations.window.html	OK	0/5	passes
 /dom/collections/HTMLCollection-own-props.html	OK	0/8	passes
-/dom/collections/HTMLCollection-supported-property-indices.html	OK	0/7	passes
+/dom/collections/HTMLCollection-supported-property-indices.html	OK	3/7	passes
+	PASS	Handling of property names that look like integers around 2^31
+	PASS	Handling of property names that look like small nonnegative integers
+	PASS	Trying to set an expando with an indexed property name past the end of the list
 /dom/collections/HTMLCollection-supported-property-names.html	OK	0/6	passes
 /dom/collections/domstringmap-supported-property-names.html	OK	5/5
 /dom/collections/namednodemap-supported-property-names.html	OK	0/3	passes
@@ -29,8 +34,19 @@
 /dom/events/AddEventListenerOptions-signal.any.html	OK	9/11
 	FAIL	Passing null as the signal should throw
 	FAIL	Passing null as the signal should throw (listener is also null)
-/dom/events/Body-FrameSet-Event-Handlers.html	OK	1/5	passes
+/dom/events/Body-FrameSet-Event-Handlers.html	OK	12/48	passes
 	PASS	Enumerate HTMLBodyElement.onblur
+	PASS	Enumerate HTMLBodyElement.onerror
+	PASS	Enumerate HTMLBodyElement.onfocus
+	PASS	Enumerate HTMLBodyElement.onload
+	PASS	Enumerate HTMLBodyElement.onresize
+	PASS	Enumerate HTMLBodyElement.onscroll
+	PASS	Enumerate HTMLFrameSetElement.onblur
+	PASS	Enumerate HTMLFrameSetElement.onerror
+	PASS	Enumerate HTMLFrameSetElement.onfocus
+	PASS	Enumerate HTMLFrameSetElement.onload
+	PASS	Enumerate HTMLFrameSetElement.onresize
+	PASS	Enumerate HTMLFrameSetElement.onscroll
 /dom/events/CustomEvent.html	OK	2/3
 	FAIL	First parameter to initCustomEvent should be mandatory.
 /dom/events/Event-cancelBubble.html	OK	7/8
@@ -71,18 +87,30 @@
 /dom/events/Event-dispatch-multiple-cancelBubble.html	OK	1/1
 /dom/events/Event-dispatch-multiple-stopPropagation.html	OK	1/1
 /dom/events/Event-dispatch-omitted-capture.html	OK	1/1
+/dom/events/Event-dispatch-on-disabled-elements.html	TIMEOUT	3/9	passes
+	PASS	Can dispatch CustomEvents at disabled HTML elements.
+	PASS	Can dispatch untrusted 'click' Events at disabled HTML elements.
+	PASS	Can dispatch untrusted Events at disabled HTML elements.
 /dom/events/Event-dispatch-order-at-target.html	OK	5/5
 /dom/events/Event-dispatch-order.html	OK	1/1
 /dom/events/Event-dispatch-other-document.html	OK	1/1
 /dom/events/Event-dispatch-propagation-stopped.html	OK	0/1	passes
+/dom/events/Event-dispatch-redispatch.html	OK	1/4	passes
+	PASS	Synthesizing click on button...
 /dom/events/Event-dispatch-reenter.html	OK	1/1
-/dom/events/Event-dispatch-single-activation-behavior.html	OK	44/132	passes
+/dom/events/Event-dispatch-single-activation-behavior.html	OK	50/132	passes
 	PASS	When clicking child <A></A> of parent <AREA></AREA>, only child should be activated.
 	PASS	When clicking child <A></A> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
 	PASS	When clicking child <A></A> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
 	PASS	When clicking child <A></A> of parent <FORM><BUTTON type=submit></BUTTON></FORM>, only child should be activated.
 	PASS	When clicking child <A></A> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
 	PASS	When clicking child <A></A> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
+	PASS	When clicking child <AREA></AREA> of parent <A></A>, only child should be activated.
+	PASS	When clicking child <AREA></AREA> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
+	PASS	When clicking child <AREA></AREA> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
+	PASS	When clicking child <AREA></AREA> of parent <FORM><BUTTON type=submit></BUTTON></FORM>, only child should be activated.
+	PASS	When clicking child <AREA></AREA> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
+	PASS	When clicking child <AREA></AREA> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
 	PASS	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <A></A>, only child should be activated.
 	PASS	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <AREA></AREA>, only child should be activated.
 	PASS	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
@@ -123,7 +151,7 @@
 	PASS	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
 /dom/events/Event-dispatch-target-moved.html	OK	1/1
 /dom/events/Event-dispatch-target-removed.html	OK	1/1
-/dom/events/Event-dispatch-throwing-multiple-globals.html	TIMEOUT	0/2	passes
+/dom/events/Event-dispatch-throwing-multiple-globals.html	OK	0/2	passes
 /dom/events/Event-dispatch-throwing.html	OK	0/2	passes
 /dom/events/Event-init-while-dispatching.html	OK	1/5	passes
 	PASS	Calling initEvent while dispatching.
@@ -167,6 +195,7 @@
 /dom/events/EventTarget-this-of-listener.html	OK	6/6
 /dom/events/EventTarget-window-constructor.html	OK	1/1
 /dom/events/KeyEvent-initKeyEvent.html	OK	3/3
+/dom/events/click-on-absolute-pseudo.html	OK	0/1	passes
 /dom/events/element-click.html	OK	3/3
 /dom/events/event-disabled-dynamic.html	OK	1/1
 /dom/events/event-global-event-targets.html	OK	0/5	passes
@@ -177,16 +206,64 @@
 /dom/events/event-global-set-before-handleEvent-lookup.window.html	OK	0/1	passes
 /dom/events/event-global.html	OK	0/8	passes
 /dom/events/event-handler-attribute-replace-preserves-passive.html	OK	2/2
-/dom/events/event-listener-not-fully-active-adopted-node.html	OK	1/5	passes
+/dom/events/event-listener-not-fully-active-adopted-node.html	OK	2/5	passes
 	PASS	Adopting the target into a fully active iframe's document during dispatch
-/dom/events/event-listener-not-fully-active-callback.html	TIMEOUT	0/4	passes
+	PASS	Node created in an iframe's realm and adopted into this document, iframe removed
+/dom/events/event-listener-not-fully-active-callback.html	OK	1/4	passes
+	PASS	Listener added from a removed iframe, with a fully active target and callback
 /dom/events/event-listener-not-fully-active-navigated.html	OK	0/3	passes
-/dom/events/event-listener-not-fully-active-target.html	TIMEOUT	0/16	passes
+/dom/events/event-listener-not-fully-active-target.html	OK	1/16	passes
+	PASS	AbortSignal from a removed iframe is still aborted
 /dom/events/event-src-element-nullable.html	OK	1/1
+/dom/events/focus-event-document-move.html	OK	0/1	passes
+/dom/events/handler-count.html?document	OK	2/2
+/dom/events/handler-count.html?element	OK	2/2
+/dom/events/handler-count.html?window	OK	2/2
 /dom/events/label-default-action.html	OK	1/1
 /dom/events/legacy-pre-activation-behavior.window.html	OK	1/1
 /dom/events/mouse-event-retarget.html	OK	1/1
+/dom/events/no-focus-events-at-clicking-editable-content-in-link.html	TIMEOUT	0/2	passes
 /dom/events/non-cancelable-when-passive/generic-events-stay-cancelable.html	OK	1/1
+/dom/events/non-cancelable-when-passive/non-passive-mousewheel-event-listener-on-body.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/non-passive-mousewheel-event-listener-on-div.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/non-passive-mousewheel-event-listener-on-document.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/non-passive-mousewheel-event-listener-on-root.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/non-passive-mousewheel-event-listener-on-window.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/non-passive-touchmove-event-listener-on-body.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/non-passive-touchmove-event-listener-on-div.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/non-passive-touchmove-event-listener-on-document.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/non-passive-touchmove-event-listener-on-root.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/non-passive-touchmove-event-listener-on-window.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/non-passive-touchstart-event-listener-on-body.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/non-passive-touchstart-event-listener-on-div.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/non-passive-touchstart-event-listener-on-document.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/non-passive-touchstart-event-listener-on-root.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/non-passive-touchstart-event-listener-on-window.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-body.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-div.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-document.html	OK	1/1
+/dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-root.html	OK	1/1
+/dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-window.html	OK	1/1
+/dom/events/non-cancelable-when-passive/passive-mousewheel-event-listener-on-body.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/passive-mousewheel-event-listener-on-div.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/passive-mousewheel-event-listener-on-document.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/passive-mousewheel-event-listener-on-root.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/passive-mousewheel-event-listener-on-window.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/passive-touchmove-event-listener-on-body.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/passive-touchmove-event-listener-on-div.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/passive-touchmove-event-listener-on-document.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/passive-touchmove-event-listener-on-root.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/passive-touchmove-event-listener-on-window.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/passive-touchstart-event-listener-on-body.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/passive-touchstart-event-listener-on-div.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/passive-touchstart-event-listener-on-document.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/passive-touchstart-event-listener-on-root.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/passive-touchstart-event-listener-on-window.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/passive-wheel-event-listener-on-body.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/passive-wheel-event-listener-on-div.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/passive-wheel-event-listener-on-document.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/passive-wheel-event-listener-on-root.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/passive-wheel-event-listener-on-window.html	OK	0/1	passes
 /dom/events/non-cancelable-when-passive/synthetic-events-cancelable.html	OK	12/12
 /dom/events/passive-by-default-non-node.html	OK	2/2
 /dom/events/passive-by-default.html	OK	68/100
@@ -222,18 +299,72 @@
 	FAIL	wheel listener is passive with {passive:undefined} for HTMLBodyElement
 	FAIL	wheel listener is passive with {passive:undefined} for HTMLHtmlElement
 	FAIL	wheel listener is passive with {passive:undefined} for Window
+/dom/events/pointer-event-document-move.html	OK	1/1
 /dom/events/preventDefault-during-activation-behavior.html	OK	1/1
 /dom/events/relatedTarget.window.html	OK	0/6	passes
 /dom/events/remove-all-listeners.html	OK	2/2
+/dom/events/scrolling/iframe-chains.html	OK	0/1	passes
+/dom/events/scrolling/input-text-scroll-event-when-using-arrow-keys.html	TIMEOUT	0/2	passes
 /dom/events/scrolling/save-iframe-scroll-offset-when-display-none.html	TIMEOUT	0/2	passes
+/dom/events/scrolling/scroll-cross-origin-iframes.html	TIMEOUT	0/1	passes
 /dom/events/scrolling/scroll-event-fired-to-element.html	TIMEOUT	0/4	passes
 /dom/events/scrolling/scroll-event-fired-to-iframe.html	TIMEOUT	0/4	passes
 /dom/events/scrolling/scroll-event-not-fired-on-ancestor-style-change.html	TIMEOUT	0/1	passes
 /dom/events/scrolling/scroll-events-fired-once-per-frame-across-display-none.html	TIMEOUT	0/2	passes
+/dom/events/scrolling/scrollIntoView-in-onscroll-to-sticky.html	OK	1/1
 /dom/events/scrolling/scrollend-event-fired-after-instant-scroll-in-microtask.html	TIMEOUT	0/1	passes
 /dom/events/scrolling/scrollend-event-fired-after-layout-clamping.html	TIMEOUT	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-after-sequence-of-scrolls.tentative.html	TIMEOUT	0/2	passes
+/dom/events/scrolling/scrollend-event-fired-after-snap.html	TIMEOUT	0/2	passes
+/dom/events/scrolling/scrollend-event-fired-for-mandatory-snap-point-after-load.html	TIMEOUT	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=root-scrollBy-auto	OK	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=root-scrollBy-smooth	OK	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=root-scrollTo-auto	OK	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=root-scrollTo-smooth	OK	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=subframe-scrollBy-auto	OK	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=subframe-scrollBy-smooth	OK	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=subframe-scrollTo-auto	OK	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=subframe-scrollTo-smooth	OK	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=root-scrollLeft-auto	OK	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=root-scrollLeft-smooth	OK	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=root-scrollTop-auto	OK	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=root-scrollTop-smooth	OK	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=subframe-scrollLeft-auto	OK	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=subframe-scrollLeft-smooth	OK	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=subframe-scrollTop-auto	OK	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=subframe-scrollTop-smooth	OK	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=nested-scrollIntoView	TIMEOUT	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=root-inline-end-block-end-behavior-auto	TIMEOUT	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=root-inline-start-block-start-behavior-smooth	TIMEOUT	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=subframe-inline-end-block-end-behavior-auto	TIMEOUT	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=subframe-inline-start-block-start-behavior-smooth	TIMEOUT	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-to-document.html	TIMEOUT	0/2	passes
+/dom/events/scrolling/scrollend-event-fired-to-element-with-overscroll-behavior.html	OK	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-to-window.html	TIMEOUT	0/1	passes
+/dom/events/scrolling/scrollend-event-fires-for-repeat-key-ending-after-scroll-container-end-is-reached.html	TIMEOUT	0/1	passes
+/dom/events/scrolling/scrollend-event-fires-on-visual-viewport.html	TIMEOUT	0/1
+/dom/events/scrolling/scrollend-event-fires-to-iframe-window.html	TIMEOUT	0/6	passes
+/dom/events/scrolling/scrollend-event-for-user-scroll.html	TIMEOUT	0/5	passes
+/dom/events/scrolling/scrollend-event-handler-content-attributes.html	TIMEOUT	0/4	passes
+/dom/events/scrolling/scrollend-event-not-fired-after-removing-scroller.tentative.html	TIMEOUT	0/3	passes
+/dom/events/scrolling/scrollend-event-not-fired-on-no-scroll.html	ERROR	1/4	passes
+	PASS	No scroll via wheel on div shouldn't fire scrollend.
 /dom/events/scrolling/scrollend-fires-to-text-input.html	TIMEOUT	0/5	passes
 /dom/events/scrolling/scrollend-with-snap-on-fractional-offset.html	OK	0/1	passes
+/dom/events/scrolling/visibility-hidden-scrolls.html	TIMEOUT	0/2	passes
+/dom/events/scrolling/wheel-event-composed.html	OK	0/1	passes
+/dom/events/scrolling/wheel-event-no-scroll-after-prevent-default.html	TIMEOUT	0/1	passes
+/dom/events/scrolling/wheel-event-transactions-basic.html?include=scroll-over-scrollable-child	TIMEOUT	0/1	passes
+/dom/events/scrolling/wheel-event-transactions-basic.html?include=target-basic	TIMEOUT	0/1	passes
+/dom/events/scrolling/wheel-event-transactions-basic.html?include=transaction-not-bound-to-scroll-frame	TIMEOUT	0/1	passes
+/dom/events/scrolling/wheel-event-transactions-multiple-action-chains.html	TIMEOUT	0/1	passes
+/dom/events/scrolling/wheel-event-transactions-target-display-change.html?include=contents	TIMEOUT	0/1	passes
+/dom/events/scrolling/wheel-event-transactions-target-display-change.html?include=none	TIMEOUT	0/1	passes
+/dom/events/scrolling/wheel-event-transactions-target-elements.html	TIMEOUT	0/1	passes
+/dom/events/scrolling/wheel-event-transactions-target-move.html	TIMEOUT	0/1	passes
+/dom/events/scrolling/wheel-event-transactions-target-removal.html	TIMEOUT	0/1	passes
+/dom/events/scrolling/wheel-event-transactions-target-resize.html?include=passive-false	TIMEOUT	0/1	passes
+/dom/events/scrolling/wheel-event-transactions-target-resize.html?include=passive-true	TIMEOUT	0/1	passes
 /dom/events/shadow-relatedTarget.html	TIMEOUT	0/2	passes
 /dom/events/webkit-animation-end-event.html	TIMEOUT	1/13	passes
 	PASS	dispatchEvent of a webkitAnimationEnd event does not trigger an unprefixed event handler or listener
@@ -332,41 +463,9 @@
 /dom/nodes/CharacterData-surrogates.html	OK	2/8	passes
 	PASS	Comment.substringData() splitting surrogate pairs
 	PASS	Text.substringData() splitting surrogate pairs
-/dom/nodes/ChildNode-after.html	OK	11/45	passes
-	PASS	Comment.after() on a child without any parent.
-	PASS	Element.after() on a child without any parent.
-	PASS	Element.after() when pre-insert behaves like append.
-	PASS	Element.after() with context object itself and node as the arguments, switching positions.
-	PASS	Element.after() with context object itself as the argument.
-	PASS	Element.after() with one element and text as arguments.
-	PASS	Element.after() with only one element as an argument.
-	PASS	Element.after() with only text as an argument.
-	PASS	Element.after() with the empty string as an argument.
-	PASS	Element.after() without any argument.
-	PASS	Text.after() on a child without any parent.
-/dom/nodes/ChildNode-before.html	OK	15/45	passes
-	PASS	Comment.before() on a child without any parent.
-	PASS	Element.before() on a child without any parent.
-	PASS	Element.before() when pre-insert behaves like prepend.
-	PASS	Element.before() with all siblings of child as arguments.
-	PASS	Element.before() with context object itself and node as the arguments, switching positions.
-	PASS	Element.before() with context object itself as the argument.
-	PASS	Element.before() with one element and text as arguments.
-	PASS	Element.before() with one sibling of child and text as arguments.
-	PASS	Element.before() with only one element as an argument.
-	PASS	Element.before() with only text as an argument.
-	PASS	Element.before() with some siblings of child as arguments; no changes in tree.
-	PASS	Element.before() with some siblings of child as arguments; no changes in tree; viable sibling is first child.
-	PASS	Element.before() with the empty string as an argument.
-	PASS	Element.before() without any argument.
-	PASS	Text.before() on a child without any parent.
-/dom/nodes/ChildNode-replaceWith.html	OK	6/33	passes
-	PASS	Element.replaceWith() on a parentless child with two elements as arguments.
-	PASS	Element.replaceWith() with empty string as an argument.
-	PASS	Element.replaceWith() with one element and text as arguments.
-	PASS	Element.replaceWith() with only one element as an argument.
-	PASS	Element.replaceWith() with only text as an argument.
-	PASS	Element.replaceWith() without any argument.
+/dom/nodes/ChildNode-after.html	OK	45/45
+/dom/nodes/ChildNode-before.html	OK	45/45
+/dom/nodes/ChildNode-replaceWith.html	OK	33/33
 /dom/nodes/Comment-constructor.html	TIMEOUT	14/16
 	TIMEOUT	new Comment() should get the correct ownerDocument across globals
 	FAIL	new Comment(): null
@@ -383,7 +482,7 @@
 /dom/nodes/Document-adoptNode-DocumentFragment-with-host.window.html	OK	1/7	passes
 	PASS	appendChild() template.content: moves children, fragment ownerDocument stays
 /dom/nodes/Document-adoptNode.html	OK	0/7	passes
-/dom/nodes/Document-base-url-not-live.window.html	TIMEOUT	0/2	passes
+/dom/nodes/Document-base-url-not-live.window.html	OK	0/2	passes
 /dom/nodes/Document-characterSet-normalization-1.html	TIMEOUT	0/315	passes
 /dom/nodes/Document-characterSet-normalization-2.html	TIMEOUT	0/339	passes
 /dom/nodes/Document-cloneNode-about-base-url-relative.window.html	OK	0/4	passes
@@ -391,7 +490,7 @@
 	PASS	Clone of an about:blank document after detaching the source
 /dom/nodes/Document-cloneNode-base-url-xml.window.html	OK	0/3	passes
 /dom/nodes/Document-cloneNode-base-url.window.html	TIMEOUT	0/11	passes
-/dom/nodes/Document-cloneNode-srcdoc-base-url.window.html	TIMEOUT	0/4	passes
+/dom/nodes/Document-cloneNode-srcdoc-base-url.window.html	OK	0/4	passes
 /dom/nodes/Document-constructor.html	OK	0/5	passes
 /dom/nodes/Document-contentType/contentType/contenttype_bmp.html	OK	0/1	passes
 /dom/nodes/Document-contentType/contentType/contenttype_css.html	OK	0/1	passes
@@ -411,8 +510,132 @@
 /dom/nodes/Document-createComment.html	OK	4/6
 	FAIL	createComment(null)
 	FAIL	createComment(undefined)
-/dom/nodes/Document-createElement.html	OK	0/147	passes
-/dom/nodes/Document-createElementNS.html	OK	0/596	passes
+/dom/nodes/Document-createElement.html	OK	38/147	passes
+	PASS	createElement(":") in HTML document
+	PASS	createElement(":foo") in HTML document
+	PASS	createElement("FOO") in HTML document
+	PASS	createElement("\\ufffffoo") in HTML document
+	PASS	createElement("f1oo") in HTML document
+	PASS	createElement("f::oo") in HTML document
+	PASS	createElement("f::oo:") in HTML document
+	PASS	createElement("f:o:o") in HTML document
+	PASS	createElement("f:oo") in HTML document
+	PASS	createElement("f\\uffffoo") in HTML document
+	PASS	createElement("foo") in HTML document
+	PASS	createElement("foo1") in HTML document
+	PASS	createElement("foo:") in HTML document
+	PASS	createElement("foo:0") in HTML document
+	PASS	createElement("foo:_") in HTML document
+	PASS	createElement("foo:fooெ") in HTML document
+	PASS	createElement("foo:ெ") in HTML document
+	PASS	createElement("foo\\uffff") in HTML document
+	PASS	createElement("foo}") in HTML document
+	PASS	createElement("fooெ") in HTML document
+	PASS	createElement("fooெ:foo") in HTML document
+	PASS	createElement("f}oo") in HTML document
+	PASS	createElement("fெ") in HTML document
+	PASS	createElement("marK") in HTML document
+	PASS	createElement("math") in HTML document
+	PASS	createElement("svg") in HTML document
+	PASS	createElement("xml") in HTML document
+	PASS	createElement("xml:foo") in HTML document
+	PASS	createElement("xmlfoo") in HTML document
+	PASS	createElement("xmlfoo:bar") in HTML document
+	PASS	createElement("xmlns") in HTML document
+	PASS	createElement("xmlns:foo") in HTML document
+	PASS	createElement("İnput") in HTML document
+	PASS	createElement("ınput") in HTML document
+	PASS	createElement("̀") in HTML document
+	PASS	createElement("̀foo") in HTML document
+	PASS	createElement(null) in HTML document
+	PASS	createElement(undefined) in HTML document
+/dom/nodes/Document-createElementNS.html	OK	86/596	passes
+	PASS	Lower-case HTML element with a prefix
+	PASS	Lower-case HTML element without a prefix
+	PASS	Upper-case HTML element with a prefix
+	PASS	createElementNS test in HTML document: "",null,null
+	PASS	createElementNS test in HTML document: "/","f1oo",null
+	PASS	createElementNS test in HTML document: "/","f:oo",null
+	PASS	createElementNS test in HTML document: "/","foo",null
+	PASS	createElementNS test in HTML document: "/","foo1",null
+	PASS	createElementNS test in HTML document: "/","xml",null
+	PASS	createElementNS test in HTML document: "/","xmlfoo",null
+	PASS	createElementNS test in HTML document: "/","xmlfoo:bar",null
+	PASS	createElementNS test in HTML document: "/",null,null
+	PASS	createElementNS test in HTML document: "foo:","f1oo",null
+	PASS	createElementNS test in HTML document: "foo:","f:oo",null
+	PASS	createElementNS test in HTML document: "foo:","foo",null
+	PASS	createElementNS test in HTML document: "foo:","foo1",null
+	PASS	createElementNS test in HTML document: "foo:","xml",null
+	PASS	createElementNS test in HTML document: "foo:","xmlfoo",null
+	PASS	createElementNS test in HTML document: "foo:","xmlfoo:bar",null
+	PASS	createElementNS test in HTML document: "foo:",null,null
+	PASS	createElementNS test in HTML document: "http://example.com/","0:a",null
+	PASS	createElementNS test in HTML document: "http://example.com/","XML:foo",null
+	PASS	createElementNS test in HTML document: "http://example.com/","XMLNS",null
+	PASS	createElementNS test in HTML document: "http://example.com/","XMLNS:foo",null
+	PASS	createElementNS test in HTML document: "http://example.com/","_:_",null
+	PASS	createElementNS test in HTML document: "http://example.com/","_:h0",null
+	PASS	createElementNS test in HTML document: "http://example.com/","_:test",null
+	PASS	createElementNS test in HTML document: "http://example.com/","a-b:c",null
+	PASS	createElementNS test in HTML document: "http://example.com/","a.b:c",null
+	PASS	createElementNS test in HTML document: "http://example.com/","a:_",null
+	PASS	createElementNS test in HTML document: "http://example.com/","a:aெ",null
+	PASS	createElementNS test in HTML document: "http://example.com/","a:̀",null
+	PASS	createElementNS test in HTML document: "http://example.com/","a:;",null
+	PASS	createElementNS test in HTML document: "http://example.com/","a:ெ",null
+	PASS	createElementNS test in HTML document: "http://example.com/","aெ:a",null
+	PASS	createElementNS test in HTML document: "http://example.com/","f1oo",null
+	PASS	createElementNS test in HTML document: "http://example.com/","f::oo",null
+	PASS	createElementNS test in HTML document: "http://example.com/","f:o:o",null
+	PASS	createElementNS test in HTML document: "http://example.com/","f:oo",null
+	PASS	createElementNS test in HTML document: "http://example.com/","foo",null
+	PASS	createElementNS test in HTML document: "http://example.com/","foo1",null
+	PASS	createElementNS test in HTML document: "http://example.com/","l_:_",null
+	PASS	createElementNS test in HTML document: "http://example.com/","ns0:test",null
+	PASS	createElementNS test in HTML document: "http://example.com/","ns:_0",null
+	PASS	createElementNS test in HTML document: "http://example.com/","ns:a0",null
+	PASS	createElementNS test in HTML document: "http://example.com/","prefix::local",null
+	PASS	createElementNS test in HTML document: "http://example.com/","test:xmlns",null
+	PASS	createElementNS test in HTML document: "http://example.com/","xml",null
+	PASS	createElementNS test in HTML document: "http://example.com/","xmlfoo",null
+	PASS	createElementNS test in HTML document: "http://example.com/","xmlfoo:bar",null
+	PASS	createElementNS test in HTML document: "http://example.com/","̀:a",null
+	PASS	createElementNS test in HTML document: "http://example.com/",";:a",null
+	PASS	createElementNS test in HTML document: "http://example.com/","ெ:a",null
+	PASS	createElementNS test in HTML document: "http://example.com/",null,null
+	PASS	createElementNS test in HTML document: "http://www.w3.org/2000/xmlns/","xmlns",null
+	PASS	createElementNS test in HTML document: "http://www.w3.org/2000/xmlns/","xmlns:foo",null
+	PASS	createElementNS test in HTML document: "http://www.w3.org/XML/1998/namespace","f1oo",null
+	PASS	createElementNS test in HTML document: "http://www.w3.org/XML/1998/namespace","f:oo",null
+	PASS	createElementNS test in HTML document: "http://www.w3.org/XML/1998/namespace","foo",null
+	PASS	createElementNS test in HTML document: "http://www.w3.org/XML/1998/namespace","foo1",null
+	PASS	createElementNS test in HTML document: "http://www.w3.org/XML/1998/namespace","xml",null
+	PASS	createElementNS test in HTML document: "http://www.w3.org/XML/1998/namespace","xml:foo",null
+	PASS	createElementNS test in HTML document: "http://www.w3.org/XML/1998/namespace","xmlfoo",null
+	PASS	createElementNS test in HTML document: "http://www.w3.org/XML/1998/namespace","xmlfoo:bar",null
+	PASS	createElementNS test in HTML document: "http://www.w3.org/XML/1998/namespace",null,null
+	PASS	createElementNS test in HTML document: null,"\\ufffffoo",null
+	PASS	createElementNS test in HTML document: null,"f1oo",null
+	PASS	createElementNS test in HTML document: null,"f\\uffffoo",null
+	PASS	createElementNS test in HTML document: null,"foo",null
+	PASS	createElementNS test in HTML document: null,"foo1",null
+	PASS	createElementNS test in HTML document: null,"foo\\uffff",null
+	PASS	createElementNS test in HTML document: null,"foo}",null
+	PASS	createElementNS test in HTML document: null,"f}oo",null
+	PASS	createElementNS test in HTML document: null,"xml",null
+	PASS	createElementNS test in HTML document: null,"xmlfoo",null
+	PASS	createElementNS test in HTML document: null,";foo",null
+	PASS	createElementNS test in HTML document: null,"ெfoo",null
+	PASS	createElementNS test in HTML document: null,null,null
+	PASS	createElementNS test in HTML document: null,undefined,null
+	PASS	createElementNS test in HTML document: undefined,"f1oo",null
+	PASS	createElementNS test in HTML document: undefined,"foo",null
+	PASS	createElementNS test in HTML document: undefined,"foo1",null
+	PASS	createElementNS test in HTML document: undefined,"xml",null
+	PASS	createElementNS test in HTML document: undefined,"xmlfoo",null
+	PASS	createElementNS test in HTML document: undefined,null,null
+	PASS	createElementNS test in HTML document: undefined,undefined,null
 /dom/nodes/Document-createEvent-touchevent.window.html	OK	0/3	passes
 /dom/nodes/Document-createProcessingInstruction.html	OK	38/49
 	FAIL	Should throw an INVALID_CHARACTER_ERR for target "A×" and data "x".
@@ -433,13 +656,12 @@
 /dom/nodes/Document-getElementById.html	OK	17/18
 	FAIL	changing attribute's value via `Attr` gotten from `Element.attribute`.
 /dom/nodes/Document-getElementsByClassName.html	OK	0/1	passes
-/dom/nodes/Document-getElementsByTagName.html	OK	4/18	passes
-	PASS	Caching is allowed
-	PASS	Element in HTML namespace, no prefix, non-ascii characters in name
-	PASS	HTML element with uppercase tagName never matches in HTML Documents
-	PASS	getElementsByTagName('*')
-/dom/nodes/Document-getElementsByTagNameNS.html	OK	12/14
-	FAIL	Document.getElementsByTagNameNS
+/dom/nodes/Document-getElementsByTagName.html	OK	14/18
+	FAIL	Should be able to set expando shadowing a proto prop (item)
+	FAIL	Should be able to set expando shadowing a proto prop (namedItem)
+	FAIL	getElementsByTagName() should be a live collection
+	FAIL	hasOwnProperty, getOwnPropertyDescriptor, getOwnPropertyNames
+/dom/nodes/Document-getElementsByTagNameNS.html	OK	13/14
 	FAIL	getElementsByTagNameNS() should be a live collection
 /dom/nodes/Document-implementation.html	OK	1/2
 	FAIL	Getting implementation off the same document
@@ -456,7 +678,8 @@
 /dom/nodes/Element-childElementCount-dynamic-remove.html	OK	1/1
 /dom/nodes/Element-childElementCount-nochild.html	OK	1/1
 /dom/nodes/Element-childElementCount.html	OK	1/1
-/dom/nodes/Element-children.html	OK	0/2	passes
+/dom/nodes/Element-children.html	OK	1/2
+	FAIL	HTMLCollection edge cases 1
 /dom/nodes/Element-classlist.html	OK	1370/1420
 	FAIL	.supports() must throw TypeError (HTML node)
 	FAIL	.supports() must throw TypeError (MathML node)
@@ -515,17 +738,15 @@
 	FAIL	Element.closest with context node 'test4' and selector 'div > :scope'
 /dom/nodes/Element-firstElementChild-namespace.html	OK	1/1
 /dom/nodes/Element-firstElementChild.html	OK	1/1
-/dom/nodes/Element-getElementsByClassName.html	OK	1/3	passes
-	PASS	getElementsByClassName should work on disconnected subtrees.
+/dom/nodes/Element-getElementsByClassName.html	OK	2/3
+	FAIL	getElementsByClassName() should be a live collection
 /dom/nodes/Element-getElementsByTagName-change-document-HTMLNess.html	TIMEOUT	0/1	passes
-/dom/nodes/Element-getElementsByTagName.html	OK	5/19	passes
-	PASS	Caching is allowed
-	PASS	Element in HTML namespace, no prefix, non-ascii characters in name
-	PASS	HTML element with uppercase tagName never matches in HTML Documents
-	PASS	Matching the context object
-	PASS	getElementsByTagName('*')
-/dom/nodes/Element-getElementsByTagNameNS.html	OK	14/16
-	FAIL	Element.getElementsByTagNameNS
+/dom/nodes/Element-getElementsByTagName.html	OK	15/19
+	FAIL	Should be able to set expando shadowing a proto prop (item)
+	FAIL	Should be able to set expando shadowing a proto prop (namedItem)
+	FAIL	getElementsByTagName() should be a live collection
+	FAIL	hasOwnProperty, getOwnPropertyDescriptor, getOwnPropertyNames
+/dom/nodes/Element-getElementsByTagNameNS.html	OK	15/16
 	FAIL	getElementsByTagNameNS() should be a live collection
 /dom/nodes/Element-hasAttribute.html	OK	2/2
 /dom/nodes/Element-hasAttributes.html	OK	2/2
@@ -649,35 +870,13 @@
 /dom/nodes/Node-cloneNode-document-allow-declarative-shadow-roots.window.html	OK	0/1	passes
 /dom/nodes/Node-cloneNode-document-with-doctype.html	OK	0/3	passes
 /dom/nodes/Node-cloneNode-parser-created-names.html	OK	2/2
-/dom/nodes/Node-cloneNode-svg.html	OK	0/4	passes
-/dom/nodes/Node-cloneNode.html	OK	103/135
+/dom/nodes/Node-cloneNode-svg.html	OK	2/4
+	FAIL	cloned <svg>'s xmlns:xlink attribute should have the right properties
+	FAIL	cloned <use>'s xlink:href attribute should have the right properties
+/dom/nodes/Node-cloneNode.html	OK	127/135
 	FAIL	Node with custom prototype
 	FAIL	createAttribute
 	FAIL	createAttributeNS
-	FAIL	createElement(area)
-	FAIL	createElement(base)
-	FAIL	createElement(caption)
-	FAIL	createElement(col)
-	FAIL	createElement(colgroup)
-	FAIL	createElement(data)
-	FAIL	createElement(datalist)
-	FAIL	createElement(del)
-	FAIL	createElement(dir)
-	FAIL	createElement(dl)
-	FAIL	createElement(font)
-	FAIL	createElement(frame)
-	FAIL	createElement(frameset)
-	FAIL	createElement(ins)
-	FAIL	createElement(legend)
-	FAIL	createElement(map)
-	FAIL	createElement(meter)
-	FAIL	createElement(optgroup)
-	FAIL	createElement(output)
-	FAIL	createElement(param)
-	FAIL	createElement(q)
-	FAIL	createElement(tbody)
-	FAIL	createElement(time)
-	FAIL	createElement(track)
 	FAIL	createElement(unknown)
 	FAIL	createProcessingInstruction
 	FAIL	implementation.createDocument
@@ -732,41 +931,36 @@
 /dom/nodes/NonDocumentTypeChildNode-sibling-element.html	OK	2/6	passes
 	PASS	Element's nextElementSibling chains correctly and ends with null
 	PASS	Element's previousElementSibling chains correctly and ends with null
-/dom/nodes/ParentNode-append.html	OK	10/25	passes
-	PASS	DocumentFragment.append() with one element and text as argument, on a parent having a child.
-	PASS	DocumentFragment.append() with only one element as an argument, on a parent having no child.
-	PASS	DocumentFragment.append() with only text as an argument, on a parent having no child.
-	PASS	DocumentFragment.append() with the same element twice.
-	PASS	DocumentFragment.append() without any argument, on a parent having no child.
-	PASS	Element.append() with one element and text as argument, on a parent having a child.
-	PASS	Element.append() with only one element as an argument, on a parent having no child.
-	PASS	Element.append() with only text as an argument, on a parent having no child.
-	PASS	Element.append() with the same element twice.
-	PASS	Element.append() without any argument, on a parent having no child.
+/dom/nodes/ParentNode-append.html	OK	16/25
+	FAIL	If node is a DocumentFragment with an element and parent is a document with another element, then throw a HierarchyRequestError DOMException.
+	FAIL	If node is a DocumentFragment with multiple elements and parent is a document, then throw a HierarchyRequestError DOMException.
+	FAIL	If node is a Text node and parent is a document, then throw a HierarchyRequestError DOMException.
+	FAIL	If node is a doctype and parent is a document with an element, then throw a HierarchyRequestError DOMException.
+	FAIL	If node is a doctype and parent is a document with another doctype, then throw a HierarchyRequestError DOMException.
+	FAIL	If node is a doctype and parent is not a document, then throw a HierarchyRequestError DOMException.
+	FAIL	If node is a host-including inclusive ancestor of parent, then throw a HierarchyRequestError DOMException.
+	FAIL	If node is an Element and parent is a document with another element, then throw a HierarchyRequestError DOMException.
+	FAIL	If node is not a DocumentFragment, DocumentType, Element, Text, ProcessingInstruction, or Comment node, then throw a HierarchyRequestError DOMException.
 /dom/nodes/ParentNode-children.html	OK	0/1	passes
-/dom/nodes/ParentNode-prepend.html	OK	8/22	passes
-	PASS	DocumentFragment.prepend() with one element and text as argument, on a parent having a child.
-	PASS	DocumentFragment.prepend() with only one element as an argument, on a parent having no child.
-	PASS	DocumentFragment.prepend() with only text as an argument, on a parent having no child.
-	PASS	DocumentFragment.prepend() without any argument, on a parent having no child.
-	PASS	Element.prepend() with one element and text as argument, on a parent having a child.
-	PASS	Element.prepend() with only one element as an argument, on a parent having no child.
-	PASS	Element.prepend() with only text as an argument, on a parent having no child.
-	PASS	Element.prepend() without any argument, on a parent having no child.
-/dom/nodes/ParentNode-properties.html	OK	9/12
-	FAIL	Document.children
-	FAIL	DocumentFragment.children
-	FAIL	Element.children
+/dom/nodes/ParentNode-prepend.html	OK	14/22
+	FAIL	If node is a DocumentFragment with an element and parent is a document with another element, then throw a HierarchyRequestError DOMException.
+	FAIL	If node is a DocumentFragment with multiple elements and parent is a document, then throw a HierarchyRequestError DOMException.
+	FAIL	If node is a Text node and parent is a document, then throw a HierarchyRequestError DOMException.
+	FAIL	If node is a doctype and parent is a document with another doctype, then throw a HierarchyRequestError DOMException.
+	FAIL	If node is a doctype and parent is not a document, then throw a HierarchyRequestError DOMException.
+	FAIL	If node is a host-including inclusive ancestor of parent, then throw a HierarchyRequestError DOMException.
+	FAIL	If node is an Element and parent is a document with another element, then throw a HierarchyRequestError DOMException.
+	FAIL	If node is not a DocumentFragment, DocumentType, Element, Text, ProcessingInstruction, or Comment node, then throw a HierarchyRequestError DOMException.
+/dom/nodes/ParentNode-properties.html	OK	12/12
 /dom/nodes/ParentNode-querySelector-All-comma-selector.html	OK	2/2
 /dom/nodes/ParentNode-querySelector-All-multiple-not.html	OK	1/1
 /dom/nodes/ParentNode-querySelector-All-scope.html	OK	8/8
-/dom/nodes/ParentNode-querySelector-All.html	OK	1927/1975
+/dom/nodes/ParentNode-querySelector-All.html	OK	1931/1975
 	FAIL	Detached Element.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Detached Element.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
 	FAIL	Detached Element.querySelector: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	Detached Element.querySelector: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	Detached Element.querySelector: :root pseudo-class selector, not matching document root element: :root
-	FAIL	Detached Element.querySelectorAll returns NodeList instance
 	FAIL	Detached Element.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Detached Element.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
 	FAIL	Detached Element.querySelectorAll: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
@@ -778,7 +972,6 @@
 	FAIL	Document.querySelector: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	Document.querySelector: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	Document.querySelector: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
-	FAIL	Document.querySelectorAll returns NodeList instance
 	FAIL	Document.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Document.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
 	FAIL	Document.querySelectorAll: :lang pseudo-class selector, matching inherited language: #pseudo-lang-div1:lang(en)
@@ -790,7 +983,6 @@
 	FAIL	Fragment.querySelector: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	Fragment.querySelector: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	Fragment.querySelector: :root pseudo-class selector, not matching document root element: :root
-	FAIL	Fragment.querySelectorAll returns NodeList instance
 	FAIL	Fragment.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Fragment.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
 	FAIL	Fragment.querySelectorAll: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
@@ -802,7 +994,6 @@
 	FAIL	In-document Element.querySelector: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	In-document Element.querySelector: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	In-document Element.querySelector: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
-	FAIL	In-document Element.querySelectorAll returns NodeList instance
 	FAIL	In-document Element.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	In-document Element.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
 	FAIL	In-document Element.querySelectorAll: :lang pseudo-class selector, matching inherited language: #pseudo-lang-div1:lang(en)
@@ -849,24 +1040,29 @@
 /dom/nodes/ParentNode-querySelectorAll-nested-not-has.html	OK	0/1	passes
 /dom/nodes/ParentNode-querySelectorAll-not-descendant.html	OK	1/1
 /dom/nodes/ParentNode-querySelectorAll-removed-elements.html	OK	1/1
-/dom/nodes/ParentNode-querySelectorAll-scope-change.html	OK	0/1	passes
+/dom/nodes/ParentNode-querySelectorAll-scope-change.html	OK	1/1
 /dom/nodes/ParentNode-querySelectorAll-scope-colon-id-class.html	OK	2/2
 /dom/nodes/ParentNode-querySelectorAll-svg-append.html	OK	2/2
 /dom/nodes/ParentNode-querySelectorAll-svg-class.html	OK	1/1
 /dom/nodes/ParentNode-querySelectors-exclusive.html	OK	1/1
 /dom/nodes/ParentNode-querySelectors-namespaces.html	OK	1/1
 /dom/nodes/ParentNode-querySelectors-space-and-dash-attribute-value.html	OK	2/2
-/dom/nodes/ParentNode-replaceChildren.html	TIMEOUT	10/31	passes
-	PASS	DocumentFragment.replaceChildren() with one element and text as argument, on a parent having a child.
-	PASS	DocumentFragment.replaceChildren() with only one element as an argument, on a parent having no child.
-	PASS	DocumentFragment.replaceChildren() with only text as an argument, on a parent having no child.
-	PASS	DocumentFragment.replaceChildren() without any argument, on a parent having a child.
-	PASS	DocumentFragment.replaceChildren() without any argument, on a parent having no child.
-	PASS	Element.replaceChildren() with one element and text as argument, on a parent having a child.
-	PASS	Element.replaceChildren() with only one element as an argument, on a parent having no child.
-	PASS	Element.replaceChildren() with only text as an argument, on a parent having no child.
-	PASS	Element.replaceChildren() without any argument, on a parent having a child.
-	PASS	Element.replaceChildren() without any argument, on a parent having no child.
+/dom/nodes/ParentNode-replaceChildren.html	TIMEOUT	16/31
+	FAIL	Document.replaceChildren() with a DocumentFragment containing a single element, replacing an existing doctype and element.
+	FAIL	Document.replaceChildren() with a doctype, replacing an existing doctype and element.
+	FAIL	Document.replaceChildren() with an element, replacing an existing doctype and element.
+	FAIL	Document.replaceChildren() with text throws a HierarchyRequestError.
+	FAIL	Document.replaceChildren() with two elements throws a HierarchyRequestError.
+	FAIL	Document.replaceChildren() without any argument, removing an existing doctype and element.
+	FAIL	DocumentFragment.replaceChildren() should move nodes in the right order
+	FAIL	Element.replaceChildren() should move nodes in the right order
+	FAIL	If node is a DocumentFragment with multiple elements and parent is a document, then throw a HierarchyRequestError DOMException.
+	FAIL	If node is a Text node and parent is a document, then throw a HierarchyRequestError DOMException.
+	FAIL	If node is a doctype and parent is not a document, then throw a HierarchyRequestError DOMException.
+	FAIL	If node is a host-including inclusive ancestor of parent, then throw a HierarchyRequestError DOMException.
+	FAIL	If node is not a DocumentFragment, DocumentType, Element, Text, ProcessingInstruction, or Comment node, then throw a HierarchyRequestError DOMException.
+	TIMEOUT	There should be MutationRecords for the nodes removed from another parent node.
+	TIMEOUT	There should be a MutationRecord for the node removed from another parent node.
 /dom/nodes/SameObject-collections.window.html	OK	3/7	passes
 	PASS	HTMLDataListElement.options is [SameObject]
 	PASS	HTMLTableElement.rows is [SameObject]
@@ -895,99 +1091,116 @@
 	PASS	setAttribute should not throw even when qualifiedName starts with 'xmlns'
 	PASS	setAttributeNode, if it fires mutation events, should fire one with the new node when resetting an existing attribute
 	PASS	toggleAttribute should not throw even when qualifiedName starts with 'xmlns'
-/dom/nodes/case.html	OK	92/285	passes
-	PASS	createElement ABC
-	PASS	createElement Abc
-	PASS	createElement abc
-	PASS	createElement Ä
-	PASS	createElement ä
-	PASS	getAttribute ABC
-	PASS	getAttribute Abc
-	PASS	getAttribute abc
-	PASS	getAttribute Ä
-	PASS	getAttribute ä
-	PASS	getAttributeNS abc
-	PASS	getAttributeNS http://FOO,ABC,abc
-	PASS	getAttributeNS http://FOO,ABC,Ä
-	PASS	getAttributeNS http://FOO,ABC,ä
-	PASS	getAttributeNS http://FOO,Abc,abc
-	PASS	getAttributeNS http://FOO,Abc,Ä
-	PASS	getAttributeNS http://FOO,Abc,ä
-	PASS	getAttributeNS http://FOO,abc,abc
-	PASS	getAttributeNS http://FOO,abc,Ä
-	PASS	getAttributeNS http://FOO,abc,ä
-	PASS	getAttributeNS http://FOO,Ä,abc
-	PASS	getAttributeNS http://FOO,Ä,Ä
-	PASS	getAttributeNS http://FOO,Ä,ä
-	PASS	getAttributeNS http://FOO,ä,abc
-	PASS	getAttributeNS http://FOO,ä,Ä
-	PASS	getAttributeNS http://FOO,ä,ä
-	PASS	getAttributeNS http://www.w3.org/1999/xhtml,ABC,abc
-	PASS	getAttributeNS http://www.w3.org/1999/xhtml,ABC,Ä
-	PASS	getAttributeNS http://www.w3.org/1999/xhtml,ABC,ä
-	PASS	getAttributeNS http://www.w3.org/1999/xhtml,Abc,abc
-	PASS	getAttributeNS http://www.w3.org/1999/xhtml,Abc,Ä
-	PASS	getAttributeNS http://www.w3.org/1999/xhtml,Abc,ä
-	PASS	getAttributeNS http://www.w3.org/1999/xhtml,abc,abc
-	PASS	getAttributeNS http://www.w3.org/1999/xhtml,abc,Ä
-	PASS	getAttributeNS http://www.w3.org/1999/xhtml,abc,ä
-	PASS	getAttributeNS http://www.w3.org/1999/xhtml,Ä,abc
-	PASS	getAttributeNS http://www.w3.org/1999/xhtml,Ä,Ä
-	PASS	getAttributeNS http://www.w3.org/1999/xhtml,Ä,ä
-	PASS	getAttributeNS http://www.w3.org/1999/xhtml,ä,abc
-	PASS	getAttributeNS http://www.w3.org/1999/xhtml,ä,Ä
-	PASS	getAttributeNS http://www.w3.org/1999/xhtml,ä,ä
-	PASS	getAttributeNS http://www.w3.org/2000/svg,ABC,abc
-	PASS	getAttributeNS http://www.w3.org/2000/svg,ABC,Ä
-	PASS	getAttributeNS http://www.w3.org/2000/svg,ABC,ä
-	PASS	getAttributeNS http://www.w3.org/2000/svg,Abc,abc
-	PASS	getAttributeNS http://www.w3.org/2000/svg,Abc,Ä
-	PASS	getAttributeNS http://www.w3.org/2000/svg,Abc,ä
-	PASS	getAttributeNS http://www.w3.org/2000/svg,abc,abc
-	PASS	getAttributeNS http://www.w3.org/2000/svg,abc,Ä
-	PASS	getAttributeNS http://www.w3.org/2000/svg,abc,ä
-	PASS	getAttributeNS http://www.w3.org/2000/svg,Ä,abc
-	PASS	getAttributeNS http://www.w3.org/2000/svg,Ä,Ä
-	PASS	getAttributeNS http://www.w3.org/2000/svg,Ä,ä
-	PASS	getAttributeNS http://www.w3.org/2000/svg,ä,abc
-	PASS	getAttributeNS http://www.w3.org/2000/svg,ä,Ä
-	PASS	getAttributeNS http://www.w3.org/2000/svg,ä,ä
-	PASS	getAttributeNS Ä
-	PASS	getAttributeNS ä
-	PASS	getElementsByTagName a:abc
-	PASS	getElementsByTagName a:Ä
-	PASS	getElementsByTagName a:ä
-	PASS	getElementsByTagName abc
-	PASS	getElementsByTagName Ä
-	PASS	getElementsByTagName ä
-	PASS	getElementsByTagNameNS ,ABC
-	PASS	getElementsByTagNameNS ,Abc
-	PASS	getElementsByTagNameNS ,abc
-	PASS	getElementsByTagNameNS ,Ä
-	PASS	getElementsByTagNameNS ,ä
-	PASS	getElementsByTagNameNS http://FOO,ABC
-	PASS	getElementsByTagNameNS http://FOO,Abc
-	PASS	getElementsByTagNameNS http://FOO,abc
-	PASS	getElementsByTagNameNS http://FOO,Ä
-	PASS	getElementsByTagNameNS http://FOO,ä
-	PASS	getElementsByTagNameNS http://www.w3.org/1999/xhtml,ABC
-	PASS	getElementsByTagNameNS http://www.w3.org/1999/xhtml,Abc
-	PASS	getElementsByTagNameNS http://www.w3.org/1999/xhtml,abc
-	PASS	getElementsByTagNameNS http://www.w3.org/1999/xhtml,Ä
-	PASS	getElementsByTagNameNS http://www.w3.org/1999/xhtml,ä
-	PASS	getElementsByTagNameNS http://www.w3.org/2000/svg,ABC
-	PASS	getElementsByTagNameNS http://www.w3.org/2000/svg,Abc
-	PASS	getElementsByTagNameNS http://www.w3.org/2000/svg,abc
-	PASS	getElementsByTagNameNS http://www.w3.org/2000/svg,Ä
-	PASS	getElementsByTagNameNS http://www.w3.org/2000/svg,ä
-	PASS	setAttribute ABC
-	PASS	setAttribute Abc
-	PASS	setAttribute abc
-	PASS	setAttribute Ä
-	PASS	setAttribute ä
-	PASS	setAttributeNS abc
-	PASS	setAttributeNS Ä
-	PASS	setAttributeNS ä
+/dom/nodes/case.html	OK	176/285
+	FAIL	getAttributeNS ABC
+	FAIL	getAttributeNS Abc
+	FAIL	getAttributeNS http://FOO,ABC,ABC
+	FAIL	getAttributeNS http://FOO,ABC,Abc
+	FAIL	getAttributeNS http://FOO,Abc,ABC
+	FAIL	getAttributeNS http://FOO,Abc,Abc
+	FAIL	getAttributeNS http://FOO,abc,ABC
+	FAIL	getAttributeNS http://FOO,abc,Abc
+	FAIL	getAttributeNS http://FOO,Ä,ABC
+	FAIL	getAttributeNS http://FOO,Ä,Abc
+	FAIL	getAttributeNS http://FOO,ä,ABC
+	FAIL	getAttributeNS http://FOO,ä,Abc
+	FAIL	getAttributeNS http://www.w3.org/1999/xhtml,ABC,ABC
+	FAIL	getAttributeNS http://www.w3.org/1999/xhtml,ABC,Abc
+	FAIL	getAttributeNS http://www.w3.org/1999/xhtml,Abc,ABC
+	FAIL	getAttributeNS http://www.w3.org/1999/xhtml,Abc,Abc
+	FAIL	getAttributeNS http://www.w3.org/1999/xhtml,abc,ABC
+	FAIL	getAttributeNS http://www.w3.org/1999/xhtml,abc,Abc
+	FAIL	getAttributeNS http://www.w3.org/1999/xhtml,Ä,ABC
+	FAIL	getAttributeNS http://www.w3.org/1999/xhtml,Ä,Abc
+	FAIL	getAttributeNS http://www.w3.org/1999/xhtml,ä,ABC
+	FAIL	getAttributeNS http://www.w3.org/1999/xhtml,ä,Abc
+	FAIL	getAttributeNS http://www.w3.org/2000/svg,ABC,ABC
+	FAIL	getAttributeNS http://www.w3.org/2000/svg,ABC,Abc
+	FAIL	getAttributeNS http://www.w3.org/2000/svg,Abc,ABC
+	FAIL	getAttributeNS http://www.w3.org/2000/svg,Abc,Abc
+	FAIL	getAttributeNS http://www.w3.org/2000/svg,abc,ABC
+	FAIL	getAttributeNS http://www.w3.org/2000/svg,abc,Abc
+	FAIL	getAttributeNS http://www.w3.org/2000/svg,Ä,ABC
+	FAIL	getAttributeNS http://www.w3.org/2000/svg,Ä,Abc
+	FAIL	getAttributeNS http://www.w3.org/2000/svg,ä,ABC
+	FAIL	getAttributeNS http://www.w3.org/2000/svg,ä,Abc
+	FAIL	setAttributeNS ABC
+	FAIL	setAttributeNS Abc
+	FAIL	setAttributeNS http://FOO,ABC,ABC
+	FAIL	setAttributeNS http://FOO,ABC,Abc
+	FAIL	setAttributeNS http://FOO,ABC,abc
+	FAIL	setAttributeNS http://FOO,ABC,Ä
+	FAIL	setAttributeNS http://FOO,ABC,ä
+	FAIL	setAttributeNS http://FOO,Abc,ABC
+	FAIL	setAttributeNS http://FOO,Abc,Abc
+	FAIL	setAttributeNS http://FOO,Abc,abc
+	FAIL	setAttributeNS http://FOO,Abc,Ä
+	FAIL	setAttributeNS http://FOO,Abc,ä
+	FAIL	setAttributeNS http://FOO,abc,ABC
+	FAIL	setAttributeNS http://FOO,abc,Abc
+	FAIL	setAttributeNS http://FOO,abc,abc
+	FAIL	setAttributeNS http://FOO,abc,Ä
+	FAIL	setAttributeNS http://FOO,abc,ä
+	FAIL	setAttributeNS http://FOO,Ä,ABC
+	FAIL	setAttributeNS http://FOO,Ä,Abc
+	FAIL	setAttributeNS http://FOO,Ä,abc
+	FAIL	setAttributeNS http://FOO,Ä,Ä
+	FAIL	setAttributeNS http://FOO,Ä,ä
+	FAIL	setAttributeNS http://FOO,ä,ABC
+	FAIL	setAttributeNS http://FOO,ä,Abc
+	FAIL	setAttributeNS http://FOO,ä,abc
+	FAIL	setAttributeNS http://FOO,ä,Ä
+	FAIL	setAttributeNS http://FOO,ä,ä
+	FAIL	setAttributeNS http://www.w3.org/1999/xhtml,ABC,ABC
+	FAIL	setAttributeNS http://www.w3.org/1999/xhtml,ABC,Abc
+	FAIL	setAttributeNS http://www.w3.org/1999/xhtml,ABC,abc
+	FAIL	setAttributeNS http://www.w3.org/1999/xhtml,ABC,Ä
+	FAIL	setAttributeNS http://www.w3.org/1999/xhtml,ABC,ä
+	FAIL	setAttributeNS http://www.w3.org/1999/xhtml,Abc,ABC
+	FAIL	setAttributeNS http://www.w3.org/1999/xhtml,Abc,Abc
+	FAIL	setAttributeNS http://www.w3.org/1999/xhtml,Abc,abc
+	FAIL	setAttributeNS http://www.w3.org/1999/xhtml,Abc,Ä
+	FAIL	setAttributeNS http://www.w3.org/1999/xhtml,Abc,ä
+	FAIL	setAttributeNS http://www.w3.org/1999/xhtml,abc,ABC
+	FAIL	setAttributeNS http://www.w3.org/1999/xhtml,abc,Abc
+	FAIL	setAttributeNS http://www.w3.org/1999/xhtml,abc,abc
+	FAIL	setAttributeNS http://www.w3.org/1999/xhtml,abc,Ä
+	FAIL	setAttributeNS http://www.w3.org/1999/xhtml,abc,ä
+	FAIL	setAttributeNS http://www.w3.org/1999/xhtml,Ä,ABC
+	FAIL	setAttributeNS http://www.w3.org/1999/xhtml,Ä,Abc
+	FAIL	setAttributeNS http://www.w3.org/1999/xhtml,Ä,abc
+	FAIL	setAttributeNS http://www.w3.org/1999/xhtml,Ä,Ä
+	FAIL	setAttributeNS http://www.w3.org/1999/xhtml,Ä,ä
+	FAIL	setAttributeNS http://www.w3.org/1999/xhtml,ä,ABC
+	FAIL	setAttributeNS http://www.w3.org/1999/xhtml,ä,Abc
+	FAIL	setAttributeNS http://www.w3.org/1999/xhtml,ä,abc
+	FAIL	setAttributeNS http://www.w3.org/1999/xhtml,ä,Ä
+	FAIL	setAttributeNS http://www.w3.org/1999/xhtml,ä,ä
+	FAIL	setAttributeNS http://www.w3.org/2000/svg,ABC,ABC
+	FAIL	setAttributeNS http://www.w3.org/2000/svg,ABC,Abc
+	FAIL	setAttributeNS http://www.w3.org/2000/svg,ABC,abc
+	FAIL	setAttributeNS http://www.w3.org/2000/svg,ABC,Ä
+	FAIL	setAttributeNS http://www.w3.org/2000/svg,ABC,ä
+	FAIL	setAttributeNS http://www.w3.org/2000/svg,Abc,ABC
+	FAIL	setAttributeNS http://www.w3.org/2000/svg,Abc,Abc
+	FAIL	setAttributeNS http://www.w3.org/2000/svg,Abc,abc
+	FAIL	setAttributeNS http://www.w3.org/2000/svg,Abc,Ä
+	FAIL	setAttributeNS http://www.w3.org/2000/svg,Abc,ä
+	FAIL	setAttributeNS http://www.w3.org/2000/svg,abc,ABC
+	FAIL	setAttributeNS http://www.w3.org/2000/svg,abc,Abc
+	FAIL	setAttributeNS http://www.w3.org/2000/svg,abc,abc
+	FAIL	setAttributeNS http://www.w3.org/2000/svg,abc,Ä
+	FAIL	setAttributeNS http://www.w3.org/2000/svg,abc,ä
+	FAIL	setAttributeNS http://www.w3.org/2000/svg,Ä,ABC
+	FAIL	setAttributeNS http://www.w3.org/2000/svg,Ä,Abc
+	FAIL	setAttributeNS http://www.w3.org/2000/svg,Ä,abc
+	FAIL	setAttributeNS http://www.w3.org/2000/svg,Ä,Ä
+	FAIL	setAttributeNS http://www.w3.org/2000/svg,Ä,ä
+	FAIL	setAttributeNS http://www.w3.org/2000/svg,ä,ABC
+	FAIL	setAttributeNS http://www.w3.org/2000/svg,ä,Abc
+	FAIL	setAttributeNS http://www.w3.org/2000/svg,ä,abc
+	FAIL	setAttributeNS http://www.w3.org/2000/svg,ä,Ä
+	FAIL	setAttributeNS http://www.w3.org/2000/svg,ä,ä
 /dom/nodes/create-element-realm-after-adoption.html	OK	0/5	passes
 /dom/nodes/getElementById-namespaced-id.html	OK	0/4	passes
 /dom/nodes/getElementsByClassName-01.htm	OK	1/1
@@ -1004,9 +1217,9 @@
 /dom/nodes/getElementsByClassName-14.htm	OK	1/2
 	FAIL	document.getElementsByClassName(): case-insensitive (quirks mode)
 /dom/nodes/getElementsByClassName-15.htm	OK	1/1
-/dom/nodes/getElementsByClassName-16.htm	OK	0/1	passes
+/dom/nodes/getElementsByClassName-16.htm	OK	1/1
 /dom/nodes/getElementsByClassName-17.htm	OK	1/1
-/dom/nodes/getElementsByClassName-18.htm	OK	0/1	passes
+/dom/nodes/getElementsByClassName-18.htm	OK	1/1
 /dom/nodes/getElementsByClassName-19.htm	OK	1/1
 /dom/nodes/getElementsByClassName-20.htm	OK	0/1	passes
 /dom/nodes/getElementsByClassName-21.htm	OK	0/1	passes
@@ -1021,14 +1234,8 @@
 /dom/nodes/getElementsByClassName-30.htm	OK	1/1
 /dom/nodes/getElementsByClassName-31.htm	OK	1/1
 /dom/nodes/getElementsByClassName-32.html	OK	4/4
-/dom/nodes/getElementsByClassName-empty-set.html	OK	0/3	passes
-/dom/nodes/getElementsByClassName-whitespace-class-names.html	OK	6/26	passes
-	PASS	Passing a MONGOLIAN VOWEL SEPARATOR to getElementsByClassName still finds the span
-	PASS	Passing a NEXT LINE to getElementsByClassName still finds the span
-	PASS	Passing a WORD JOINER to getElementsByClassName still finds the span
-	PASS	Passing a ZERO WIDTH JOINER to getElementsByClassName still finds the span
-	PASS	Passing a ZERO WIDTH NON-JOINER to getElementsByClassName still finds the span
-	PASS	Passing a ZERO WIDTH SPACE to getElementsByClassName still finds the span
+/dom/nodes/getElementsByClassName-empty-set.html	OK	3/3
+/dom/nodes/getElementsByClassName-whitespace-class-names.html	OK	26/26
 /dom/nodes/insert-adjacent.html	OK	1/14	passes
 	PASS	invalid object argument insertAdjacentElement
 /dom/nodes/insertion-removing-steps/Node-append-form-and-script-from-fragment.html	OK	0/1	passes
@@ -1046,7 +1253,7 @@
 /dom/nodes/insertion-removing-steps/Node-appendChild-three-scripts-from-fragment.html	OK	0/1	passes
 /dom/nodes/insertion-removing-steps/Node-appendChild-three-scripts.html	OK	0/1	passes
 /dom/nodes/insertion-removing-steps/blur-event.window.html	OK	2/2
-/dom/nodes/insertion-removing-steps/change-event.window.html	TIMEOUT	0/2	passes
+/dom/nodes/insertion-removing-steps/change-event.window.html	OK	2/2
 /dom/nodes/insertion-removing-steps/frame-post-connection-steps.html	OK	0/4	passes
 /dom/nodes/insertion-removing-steps/insertion-removing-steps-iframe.window.html	OK	3/4
 	FAIL	Insertion steps: load event fires synchronously *after* iframe DOM insertion, as part of the iframe element's insertion steps
@@ -1057,6 +1264,7 @@
 /dom/nodes/moveBefore/Node-moveBefore.html	OK	2/32	passes
 	PASS	Calling moveBefore with a non-Node first argument must throw TypeError.
 	PASS	Calling moveBefore with second argument missing, or other than Node, null, or undefined, must throw TypeError.
+/dom/nodes/moveBefore/active-style-update.html	OK	0/1	passes
 /dom/nodes/moveBefore/child-style-preserve.html	OK	0/1	passes
 /dom/nodes/moveBefore/continue-css-animation-left.html	TIMEOUT	0/1	passes
 /dom/nodes/moveBefore/continue-css-animation-transform.html	TIMEOUT	0/1	passes
@@ -1078,6 +1286,8 @@
 /dom/nodes/moveBefore/focus-within.html	OK	0/5	passes
 /dom/nodes/moveBefore/form-associated-custom-element-reset.html	OK	0/4	passes
 /dom/nodes/moveBefore/form-owner-after-move.html	OK	0/28	passes
+/dom/nodes/moveBefore/fullscreen-preserve.html	OK	0/1	passes
+/dom/nodes/moveBefore/hover-style-update.html	OK	0/2	passes
 /dom/nodes/moveBefore/iframe-document-preserve.window.html	TIMEOUT	0/7	passes
 /dom/nodes/moveBefore/listed-form-element-reset.html	OK	0/6	passes
 /dom/nodes/moveBefore/live-range-updates.html	OK	0/3	passes
@@ -1119,12 +1329,15 @@
 /dom/nodes/moveBefore/mutation-observer-moved-subtree.window.html	OK	0/1	passes
 /dom/nodes/moveBefore/mutation-observer.html	OK	0/2	passes
 /dom/nodes/moveBefore/object-crash-regression.html	OK	0/1	passes
+/dom/nodes/moveBefore/pointer-events.html	OK	0/1	passes
 /dom/nodes/moveBefore/popover-preserve.html	OK	0/1	passes
 /dom/nodes/moveBefore/preserve-render-blocking-script.html	TIMEOUT	0/1	passes
 /dom/nodes/moveBefore/preserve-render-blocking-style.html	OK	0/1	passes
 /dom/nodes/moveBefore/relevant-mutations.html	TIMEOUT	0/2	passes
+/dom/nodes/moveBefore/role-updates-after-move.html	OK	0/1	passes
 /dom/nodes/moveBefore/script-move-before.html	OK	0/2	passes
 /dom/nodes/moveBefore/select-option-optgroup.html	OK	0/2	passes
+/dom/nodes/moveBefore/selection-preserve.html	OK	0/6	passes
 /dom/nodes/moveBefore/slotchange-events.html	OK	0/4	passes
 /dom/nodes/moveBefore/style-applies.html	OK	0/1	passes
 /dom/nodes/moveBefore/throws-exception.html	OK	0/1	passes
@@ -1297,11 +1510,14 @@
 /dom/ranges/tentative/OpaqueRange-geometry-mutations.html	OK	0/12	passes
 /dom/ranges/tentative/OpaqueRange-highlight.html	OK	0/8	passes
 /dom/ranges/tentative/OpaqueRange-highlightsFromPoint.html	OK	0/11	passes
+/dom/ranges/tentative/OpaqueRange-interactive-basic.html	OK	0/16	passes
+/dom/ranges/tentative/OpaqueRange-interactive-overlap-and-selection.html	OK	0/10	passes
 /dom/ranges/tentative/OpaqueRange-offset.html	OK	0/11	passes
 /dom/ranges/tentative/OpaqueRange-programmatic-updates.html	OK	0/28	passes
 /dom/ranges/tentative/OpaqueRange-range-updates.html	OK	0/4	passes
 /dom/ranges/tentative/OpaqueRange-supported-elements.html	OK	0/6	passes
 /dom/ranges/tentative/OpaqueRange-unsupported-elements.html	OK	0/1	passes
+/dom/ranges/tentative/OpaqueRange-update-event-order.html	OK	0/4	passes
 /dom/ranges/tentative/OpaqueRange-validation.html	OK	0/2	passes
 /dom/traversal/NodeFilter-constants.html	OK	1/2
 	FAIL	Constants for whatToShow on NodeFilter interface object.

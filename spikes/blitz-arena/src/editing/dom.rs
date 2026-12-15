@@ -462,35 +462,11 @@ pub fn style_set(r: &mut Root, n: N, prop: &str, value: &str) {
     }
 }
 
-/// Computed value of `prop` (style resolved first), as getComputedStyle serializes it.
+/// Computed value of `prop` (style resolved first), as getComputedStyle serializes it; a text
+/// node reads its parent element's.
 pub fn computed(r: &mut Root, n: N, prop: &str) -> String {
-    use style::properties::{PropertyDeclarationId, PropertyId};
     let el = if is_element(r, n) { Some(n) } else { parent(r, n).filter(|&p| is_element(r, p)) };
     let Some(el) = el else { return String::new() };
-    if prop == "white-space" {
-        // Stylo's white-space is a shorthand of white-space-collapse and text-wrap-mode;
-        // getComputedStyle serializes the CSS Text 4 keyword they map to.
-        let collapse = computed(r, el, "white-space-collapse");
-        let wrap = computed(r, el, "text-wrap-mode") != "nowrap";
-        return match (collapse.as_str(), wrap) {
-            ("collapse", true) => "normal",
-            ("collapse", false) => "nowrap",
-            ("preserve", false) => "pre",
-            ("preserve", true) => "pre-wrap",
-            ("preserve-breaks", true) => "pre-line",
-            ("break-spaces", true) => "break-spaces",
-            _ => "normal",
-        }
-        .to_string();
-    }
     crate::webstd::fresh(&mut r.doc);
-    let Some(style) = r.doc.get_node(el).and_then(|x| x.primary_styles()) else { return String::new() };
-    let Ok(id) = PropertyId::parse_enabled_for_all_content(prop) else { return String::new() };
-    match id.as_shorthand() {
-        Err(decl) => style.computed_value_to_string(decl),
-        Ok(sh) => {
-            let vals: Vec<String> = sh.longhands().map(|lh| style.computed_value_to_string(PropertyDeclarationId::Longhand(lh))).collect();
-            if vals.windows(2).all(|w| w[0] == w[1]) { vals.into_iter().next().unwrap_or_default() } else { vals.join(" ") }
-        }
-    }
+    crate::webstd::computed_value(&r.doc, el, prop)
 }

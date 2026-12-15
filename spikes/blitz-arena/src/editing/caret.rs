@@ -19,7 +19,8 @@ use blitz_dom::TextAffinity;
 
 /// The inline root laying out `n` and its offset map.
 fn root_map(r: &Root, n: N) -> Option<(N, &blitz_dom::node::TextOffsetMap)> {
-    let root = r.doc.get_node(n)?.inline_root_ancestor()?;
+    // Detached nodes keep stale layout links; only connected ones are laid out.
+    let root = r.doc.get_node(n).filter(|x| x.flags.is_in_document())?.inline_root_ancestor()?;
     let map = &root.element_data()?.inline_layout_data.as_ref()?.offset_map;
     Some((root.id, map))
 }

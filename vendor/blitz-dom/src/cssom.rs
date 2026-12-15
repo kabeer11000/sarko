@@ -761,9 +761,12 @@ impl BaseDocument {
                     Importance::Normal
                 };
                 let mut guard = lock.write();
-                block
-                    .write_with(&mut guard)
-                    .extend(source.drain(), importance);
+                // sarko patch: update in place (CSSOM), not cascade-extend.
+                crate::resolved_style::sarko_set_declarations(
+                    block.write_with(&mut guard),
+                    source,
+                    importance,
+                );
                 match rule_type {
                     CssRuleType::PositionTry => RuleChangeKind::PositionTryDeclarations,
                     _ => RuleChangeKind::StyleRuleDeclarations,
@@ -868,8 +871,42 @@ impl BaseDocument {
             let handle =
                 Self::resolve_rule(&sheet, &guard, path, |rule| ancestors.push(rule.clone()))
                     .ok_or(CssomError::NotFound)?;
-            let RuleHandle::Rule(CssRule::Style(style_rule)) = handle else {
-                return Err(CssomError::NotSupported);
+            let style_rule = match handle {
+                RuleHandle::Rule(CssRule::Style(style_rule)) => style_rule,
+                // sarko patch: CSSPageRule.selectorText (page selectors; invalid ones ignored).
+                RuleHandle::Rule(CssRule::Page(page_rule)) => {
+                    drop(guard);
+                    let url_data = self.url.url_extra_data();
+                    let context =
+                        author_parser_context(&url_data, CssRuleType::Page, QuirksMode::NoQuirks);
+                    let mut parser = Parser::new(selectors);
+                    let parsed = if selectors.trim().is_empty() {
+                        Ok(style::stylesheets::PageSelectors::new(Vec::new()))
+                    } else {
+                        parser.parse_entirely(|input| {
+                            <style::stylesheets::PageSelectors as style::parser::Parse>::parse(
+                                &context, input,
+                            )
+                        })
+                    };
+                    let Ok(new_selectors) = parsed else {
+                        return Ok(());
+                    };
+                    page_rule.write_with(&mut lock.write()).selectors = new_selectors;
+                    let guard = lock.read();
+                    let rule = CssRule::Page(page_rule);
+                    let ancestor_refs: Vec<CssRuleRef> =
+                        ancestors.iter().map(CssRuleRef::from).collect();
+                    self.stylist.rule_changed(
+                        &sheet,
+                        &rule,
+                        &guard,
+                        RuleChangeKind::Generic,
+                        &ancestor_refs,
+                    );
+                    return Ok(());
+                }
+                _ => return Err(CssomError::NotSupported),
             };
             (ancestors, style_rule)
         };

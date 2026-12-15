@@ -443,6 +443,11 @@ pub struct BaseDocument {
     // Tracks in-flight "critical" resources (e.g. stylesheets linked from the `<head>`),
     // keyed by request id
     pub(crate) pending_critical_resources: HashSet<usize>,
+    /// sarko patch: in-flight `<link rel=stylesheet>` fetches whose media matches, as
+    /// (request id, link element), wherever the link is; the embedder makes parser scripts
+    /// wait for them (HTML "a style sheet that is blocking scripts"). Unlike
+    /// `pending_critical_resources` it is never released early.
+    pub sarko_pending_sheets: Vec<(usize, NodeId)>,
 
     // Service providers
     /// Network provider. Can be used to fetch assets.
@@ -615,6 +620,7 @@ impl BaseDocument {
             sarko_image_ok: HashMap::new(),
             pending_style_image_nodes: Vec::new(),
             pending_critical_resources: HashSet::new(),
+            sarko_pending_sheets: Vec::new(),
             controls_to_form: HashMap::new(),
             net_provider,
             navigation_provider,
@@ -1683,6 +1689,16 @@ impl BaseDocument {
         self.pending_critical_resources.clear();
     }
 
+    /// sarko patch: resolve style and layout even while render-blocking stylesheets load.
+    /// Script that reads style or geometry forces a style update with the sheets loaded so
+    /// far (CSSOM getComputedStyle, CSSOM View); only rendering waits for them.
+    pub fn sarko_resolve_forced(&mut self) {
+        self.handle_messages();
+        let pending = std::mem::take(&mut self.pending_critical_resources);
+        self.resolve_at_frame_time();
+        self.pending_critical_resources = pending;
+    }
+
     /// sarko patch: the document's CSS animations and transitions, read by the embedder to
     /// dispatch animation/transition events and answer getAnimations().
     pub fn sarko_animations(&self) -> &DocumentAnimationSet {
@@ -1704,6 +1720,7 @@ impl BaseDocument {
 
     pub fn load_resource(&mut self, res: ResourceLoadResponse) {
         self.pending_critical_resources.remove(&res.request_id);
+        self.sarko_pending_sheets.retain(|(r, _)| *r != res.request_id); // sarko patch
 
         let resource = match res.result {
             Ok(resource) => resource,

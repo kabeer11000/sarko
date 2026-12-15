@@ -27,6 +27,7 @@ interface Node : EventTarget {
 
 [Exposed=Window]
 interface Element : Node {
+  readonly attribute DOMString? prefix;
   readonly attribute DOMString localName;
   readonly attribute DOMString tagName;
 

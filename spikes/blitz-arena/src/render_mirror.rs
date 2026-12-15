@@ -48,6 +48,10 @@ impl Mirror {
         if !pinned && arena::slot_of(addr).is_none() {
             return b.clone();
         }
+        // gpu-apis: a WebGPU canvas on the compositor (src/gpu/compose.rs): its stand-in.
+        if let Some(s) = crate::gpu::mirror_blob(b.id()) {
+            return s;
+        }
         // The id tells apart two blobs that reuse an address after a navigation reset.
         let key = (addr, d.len(), if pinned { 0 } else { b.id() });
         let frame = self.frame;
@@ -82,7 +86,7 @@ impl Mirror {
         let [a, b, c, d, _, _] = m.as_coeffs();
         // The larger axis scale: an image squashed in one axis stays sharp in the other.
         let s = a.hypot(b).max(c.hypot(d));
-        if !(s > 0.0 && s <= 0.5) || image.width < 2 || image.height < 2 {
+        if !(s > 0.0 && s <= 0.5) || image.width < 2 || image.height < 2 || crate::gpu::is_stand_in(image.data.id()) {
             return None;
         }
         let want = ((1.0 / s).log2().floor() as usize).min(12);

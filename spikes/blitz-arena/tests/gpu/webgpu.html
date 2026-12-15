@@ -32,9 +32,9 @@ async function compute() {
   return out.join(',');
 }
 
-function draw() {
+function draw(clear = [0, 0, 1, 1]) {
   const enc = dev.createCommandEncoder();
-  const pass = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), clearValue: [0, 0, 1, 1], loadOp: 'clear', storeOp: 'store' }] });
+  const pass = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), clearValue: clear, loadOp: 'clear', storeOp: 'store' }] });
   pass.setPipeline(triPipe); pass.draw(3); pass.end();
   dev.queue.submit([enc.finish()]);
 }
@@ -109,12 +109,24 @@ async function main() {
   setTimeout(() => { window.__r.uncaptured = 0; window.__done = true; }, 50); // after the canvas presented (the bad shader's error counted above)
 }
 
+// FinalizationRegistry release: 300 buffers and bind groups dropped, then a GC (gc() exists
+// with SARKO_SM_TESTING=1); the released entries are compacted away.
+window.__churn = () => {
+  const before = __sarko_gpu_stats();
+  for (let i = 0; i < 300; i++) {
+    const b = dev.createBuffer({ size: 16 + 4 * i, usage: GPUBufferUsage.STORAGE });
+    dev.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: b } }, { binding: 1, resource: { buffer: dst } }] });
+  }
+  const mid = __sarko_gpu_stats();
+  if (typeof gc === 'function') gc();
+  window.__churned = [before, mid];
+};
 // Called in the revived tab (possibly another process): the objects made before hibernation.
 window.__afterRevive = async () => {
   window.__rev = 'pending';
   try {
     const c = await compute();
-    draw();
+    draw([0, 1, 0, 1]);
     window.__rev = c;
   } catch (e) { window.__rev = 'ERR ' + e; }
 };

@@ -47,8 +47,13 @@ fn label(v: &V) -> Option<&str> {
     v.get("label").and_then(V::as_str)
 }
 
-fn id(v: &V) -> u32 {
-    v.as_f64().unwrap_or(0.0) as u32
+/// A GPU object reference: webgpu.js writes them as "#<id>" (so the log compaction in mod.rs
+/// can tell ids from other numbers); bare numbers are accepted too.
+pub(super) fn id(v: &V) -> u32 {
+    match v {
+        V::String(s) => s.strip_prefix('#').and_then(|n| n.parse().ok()).unwrap_or(0),
+        _ => v.as_f64().unwrap_or(0.0) as u32,
+    }
 }
 
 /// GPUExtent3D / GPUOrigin3D: a sequence or a dictionary.
@@ -109,6 +114,10 @@ pub(super) fn create(t: &Table, op: i32, _id: u32, parent: u32, dev: u32, v: &V)
         964 => {
             let size = u(v, "size", 0);
             let usage = u32_(v, "usage", 0);
+            // Checked here: the copy usages added below would hide these from wgpu.
+            if usage == 0 || usage & !0x3ff != 0 || (usage & 1 != 0 && usage & !(1 | 8) != 0) || (usage & 2 != 0 && usage & !(2 | 4) != 0) {
+                return Err(E::Invalid(format!("invalid buffer usage {usage:#x}")));
+            }
             let mut wu = wgpu::BufferUsages::from_bits_truncate(usage);
             // Extra copy usages for freeze/revive, within what each map mode allows.
             wu |= if usage & 1 != 0 { wgpu::BufferUsages::COPY_DST } else if usage & 2 != 0 { wgpu::BufferUsages::COPY_SRC } else { wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST };
@@ -130,7 +139,12 @@ pub(super) fn create(t: &Table, op: i32, _id: u32, parent: u32, dev: u32, v: &V)
         965 => {
             let format: wgpu::TextureFormat = en(v.get("format").and_then(V::as_str).unwrap_or(""))?;
             let samples = u32_(v, "sampleCount", 1);
-            let mut usage = wgpu::TextureUsages::from_bits_truncate(u32_(v, "usage", 0));
+            let bits = u32_(v, "usage", 0);
+            // Checked here: the copy usages added below would hide these from wgpu.
+            if bits == 0 || bits & !0x1f != 0 {
+                return Err(E::Invalid(format!("invalid texture usage {bits:#x}")));
+            }
+            let mut usage = wgpu::TextureUsages::from_bits_truncate(bits);
             if saveable(format, samples) {
                 usage |= wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST;
             }

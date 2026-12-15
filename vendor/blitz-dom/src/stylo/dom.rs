@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 use crate::layout::damage::compute_layout_damage;
 use crate::node::Node;
 use crate::node::NodeData;
-use markup5ever::{LocalName, LocalNameStaticSet, Namespace, NamespaceStaticSet, local_name};
+use markup5ever::{LocalName, LocalNameStaticSet, Namespace, NamespaceStaticSet, local_name, ns};
 use selectors::bloom::BLOOM_HASH_MASK;
 use selectors::{
     OpaqueElement,
@@ -237,7 +237,11 @@ impl selectors::Element for BlitzNode<'_> {
     }
 
     fn is_html_element_in_html_document(&self) -> bool {
-        true // self.has_namespace(ns!(html))
+        // sarko patch: was `true` for every element, so type and attribute selectors
+        // (and getElementsByTagName, which goes through querySelectorAll) matched SVG and
+        // other foreign elements case-insensitively. Selectors 4: only HTML elements.
+        // ponytail: every sarko document is an HTML document; no XML documents yet.
+        self.element_data().is_some_and(|e| e.name.ns == ns!(html))
     }
 
     fn has_local_name(&self, local_name: &LocalName) -> bool {

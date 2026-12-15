@@ -245,7 +245,7 @@ impl BaseDocument {
             } else {
                 Importance::Normal
             };
-            block.extend(source.drain(), importance);
+            sarko_set_declarations(&mut block, source, importance);
         }
 
         let mut css = CssStringWriter::new();
@@ -276,6 +276,28 @@ impl BaseDocument {
         let mut css = CssStringWriter::new();
         let _ = block.to_css(&mut css);
         Some((css, removed_value))
+    }
+
+    /// sarko patch: the properties declared in a `style` attribute string, in order, with
+    /// their `!important` flag (`CSSStyleDeclaration.length` / `item()`; shorthands appear
+    /// as their longhands).
+    pub fn sarko_style_attr_items(&self, style_attr: &str) -> Vec<(String, bool)> {
+        let block = self.parse_style_attr_block(style_attr);
+        block
+            .declaration_importance_iter()
+            .map(|(decl, importance)| (decl.id().name().into_owned(), importance.important()))
+            .collect()
+    }
+
+    /// sarko patch: whether `property` (a shorthand: all its longhands) is `!important` in
+    /// a `style` attribute string (`CSSStyleDeclaration.getPropertyPriority()`).
+    pub fn sarko_style_attr_important(&self, style_attr: &str, property: &str) -> bool {
+        let Ok(property_id) = PropertyId::parse_enabled_for_all_content(property) else {
+            return false;
+        };
+        self.parse_style_attr_block(style_attr)
+            .property_priority(&property_id)
+            .important()
     }
 
     /// Evaluate a `@supports` condition (e.g. `(display: grid)`,
@@ -357,8 +379,11 @@ impl BaseDocument {
                     || *tag == local_name!("textarea")
                     || *tag == local_name!("button"))
             });
-        let generates_box =
-            node.flags.is_in_document() && !display.is_none() && stored_styles.is_some();
+        // sarko patch: display: contents generates no box either (CSSOM resolved values).
+        let generates_box = node.flags.is_in_document()
+            && !display.is_none()
+            && !display.is_contents()
+            && stored_styles.is_some();
         let has_layout_box = generates_box && !is_non_atomic_inline;
 
         let Ok(property_id) = PropertyId::parse_enabled_for_all_content(property_name) else {
@@ -706,6 +731,21 @@ impl BaseDocument {
 
 /// Serialize the values of a two-sided (start, end) or four-sided (top, right,
 /// bottom, left) shorthand, omitting sides that repeat the opposite side.
+/// sarko patch: CSSOM "set a CSS declaration": a declaration already in the block is
+/// updated in place, and a value without priority replaces an `!important` one.
+/// (`PropertyDeclarationBlock::extend` applies cascade rules instead: it keeps an important
+/// value over a normal one and moves updated declarations to the end.)
+pub(crate) fn sarko_set_declarations(
+    block: &mut PropertyDeclarationBlock,
+    mut source: SourcePropertyDeclaration,
+    importance: Importance,
+) {
+    let mut updates = Default::default();
+    if block.prepare_for_update(&source, importance, &mut updates) {
+        block.update(source.drain(), importance, &mut updates);
+    }
+}
+
 fn serialize_sides(sides: &[String]) -> String {
     let len = match sides {
         [start, end] if start == end => 1,

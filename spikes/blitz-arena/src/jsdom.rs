@@ -70,6 +70,13 @@ pub struct JsState {
     /// While a parser script runs: where scripts it inserts (document.write) go in `order`.
     write_at: Option<usize>,
     loaded: bool,
+    /// Style sheets that block the parser's scripts (HTML "has a style sheet that is
+    /// blocking scripts"): the media-matching `<link rel=stylesheet>` fetches in flight when
+    /// parsing ended, as (request id, raw link id). Blitz parses the whole document before
+    /// any script runs, so a classic script waits only for the sheets before it in tree
+    /// order (lower node ids: a parse allocates ids in order), deferred ones and the load
+    /// event for all of them.
+    css_wait: Vec<(usize, u64)>,
     pub nav: Option<String>,
     pub errors: u32,
     pub fetches: Vec<JsFetch>,
@@ -250,6 +257,9 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, boot_js!("webstd/selection.js"), "sarko:selection"); // editing (src/editing): Range, Selection, execCommand
         laps.lap("dnd");
         crate::frames::install(ctx); // iframes (src/frames): parent/top/frames, contentWindow, postMessage
+        // bindings stream: HTML/ARIA reflected attributes (generated table), after every boot script.
+        js::eval(ctx, boot_js!("bindings/generated/reflect-data.js"), "sarko:reflect-data");
+        js::eval(ctx, boot_js!("bindings/reflect.js"), "sarko:reflect");
         laps.lap("frames");
         // Embedding hook (src/embed/hooks.rs): IPC bridge + preload, before page scripts. No-op outside sarko-host.
         crate::embed::hooks::context_created(p, ctx);
@@ -334,8 +344,10 @@ fn need_module(p: *mut Root, url: &str) {
         return;
     }
     r.js.mods.insert(url.to_string(), Module { src: None, deps: Vec::new(), state: 0 });
+    // Fetched only, never run in order (run_scripts skips sources): no `order` entry. One made
+    // here went stale when collect_scripts moved the sources after the module entries, and an
+    // inline module with imports then ran before the classic scripts around it.
     r.js.scripts.push(Script { url: Some(url.to_string()), kind: Kind::Source, ..Default::default() });
-    r.js.order.push(r.js.scripts.len() - 1);
 }
 
 fn module_arrived(p: *mut Root, url: &str, code: Option<String>) {
@@ -447,6 +459,8 @@ fn script_for(p: *mut Root, id: NodeId) -> Option<Script> {
 /// module scripts (deferred, as in browsers). Returns URLs to fetch (index, url).
 pub fn collect_scripts(p: *mut Root) -> Vec<(usize, String)> {
     declarative_shadow(p);
+    let r = root(p);
+    r.js.css_wait = r.doc.sarko_pending_sheets.iter().map(|&(req, n)| (req, n.as_u64())).collect();
     let ids = root(p).doc.query_selector_all("script").map(|v| v.to_vec()).unwrap_or_default();
     let mut modules = Vec::new();
     for id in ids {
@@ -558,6 +572,11 @@ fn image_events(p: *mut Root) {
 /// elements that requested `url` (CSS chunk loaders such as mini-css-extract wait for it).
 pub fn resource_done(p: *mut Root, url: &str, ok: bool) {
     let r = root(p);
+    if !r.js.css_wait.is_empty() {
+        // A script-blocking sheet may have arrived (Blitz ingested it before this call).
+        run_scripts(p);
+    }
+    let r = root(p);
     if !r.js.has_ctx() {
         return;
     }
@@ -599,6 +618,11 @@ pub fn script_arrived(p: *mut Root, index: usize, code: String) {
 /// Run scripts in document order as their code arrives, then fire load events.
 pub fn run_scripts(p: *mut Root) {
     run_imports(p);
+    let r = root(p);
+    if !r.js.css_wait.is_empty() {
+        let pending = &r.doc.sarko_pending_sheets;
+        r.js.css_wait.retain(|(req, _)| pending.iter().any(|(q, _)| q == req));
+    }
     loop {
         let r = root(p);
         if r.js.next_script >= r.js.order.len() {
@@ -606,6 +630,11 @@ pub fn run_scripts(p: *mut Root) {
         }
         let i = r.js.order[r.js.next_script];
         let (kind, node) = (r.js.scripts[i].kind, r.js.scripts[i].node);
+        // Wait for the style sheets that block this script. ponytail: scripts inserted while
+        // the parser's sheets load queue behind them too (browsers run those at once).
+        if r.js.css_wait.iter().any(|&(_, sheet)| kind != Kind::Classic || node == 0 || sheet < node) {
+            return;
+        }
         match kind {
             Kind::Source => r.js.next_script += 1,
             Kind::Module => {
@@ -639,7 +668,7 @@ pub fn run_scripts(p: *mut Root) {
         }
     }
     let r = root(p);
-    if !r.js.loaded {
+    if !r.js.loaded && r.js.css_wait.is_empty() {
         r.js.loaded = true;
         if r.js.has_ctx() {
             let ctx = r.js.ctx();
@@ -1408,6 +1437,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         850..=899 => crate::editing::native(p, op, a), // editing: Range, Selection, execCommand
         900..=919 => crate::shadow::native(p, op, a), // shadow-dom: attachShadow, getHTML, DSD
         960..=1099 => crate::gpu::native(p, op, a), // gpu-apis: WebGPU, WebGL (src/gpu)
+        1100..=1119 => crate::webstd::cssom::native(p, op, a), // cssom: declarations, CSS.supports, style sheets
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }
