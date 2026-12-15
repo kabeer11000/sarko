@@ -79,6 +79,14 @@ example.com new-document JS setup 63 -> 17.6 ms, arena -2..3 MB per JS page; SAR
 for A/B; deferred: tab templates (~10 ms more), stencils on disk). Open: SARKO_SM_AUDIT flags
 0x110000 (regex Unicode table data) in ~1/4 jsrevive runs: audit false positive in
 js_sm/statics.rs, needs a fix (ignore non-pointer-looking values or that table).
+## 2026-12-15 ~13:15 merged: sandbox (c0217fe: Windows AppContainer via suspended-start token swap,
+win32k lockdown + mitigations, broker-held snapshot handles; Linux namespaces+landlock+seccomp; probe
+all denied both OSes; process mode still opt-in), Linux browser build fix 34c7450 (frameless/win.rs
+were Windows-only; Linux browser --selftest + jstest 44/0 pass on the VM), dragfix (546c367:
+getBoundingClientRect ignored CSS transforms -- the Panes sticker offset). Master cd8d48d, gates pass
+incl. SARKO_PROCESS=1 --process. Preview swapped. New: process2 (storage/GPU/brokered features ->
+process mode default), triage2 (web-animations, input-events, uievents). Running: reftest, corpus,
+triage1 (url + timeouts), bindings3 (CE/MO hook point).
 ## 2026-12-15 ~12:35 merged: shadow-dom round 4 (d53de42: slotchange, manual slots, retargeting,
 customized built-ins, ElementInternals, parseHTMLUnsafe; shadow-dom 8843/9549, custom-elements
 3506/4850). Master 7c5935a, gates pass (--gpu-apis flaked 2/13 once under GPU load, 13/13 on rerun).
