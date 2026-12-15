@@ -166,9 +166,8 @@ impl Compositor {
         self.frame += 1;
         let frame = self.frame;
         if self.acc.as_ref().is_none_or(|a| (a[0].width(), a[0].height()) != (w, h)) {
-            if let Some(old) = self.acc.take() {
-                old.into_iter().for_each(|t| fx.give_back(t));
-            }
+            self.acc = None;
+            self.free.clear();
             for (_, (c, _)) in self.chains.drain() {
                 fx.release(c); // they read the old accumulator
             }
@@ -327,10 +326,10 @@ impl Compositor {
         let stale: Vec<u64> = self.held.iter().filter(|(_, (_, f))| *f != frame).map(|(k, _)| *k).collect();
         for k in stale {
             if let Some((t, _)) = self.held.remove(&k) {
+                // Beyond FREE_MAX it is dropped: fx's pool keeps every texture it is given, and
+                // fresh_target never takes from it (tiles leaked VRAM until the GPU paged).
                 if self.free.len() < FREE_MAX {
                     self.free.push(t);
-                } else {
-                    fx.give_back(t);
                 }
             }
         }
