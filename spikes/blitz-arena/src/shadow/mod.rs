@@ -107,26 +107,30 @@ impl Shadow {
         }
     }
     /// Remove `n` from its logical parent. Returns the host whose distribution changed.
-    pub(crate) fn detach(&mut self, doc: &mut BaseDocument, n: NodeId) -> Option<u64> {
+    pub(crate) fn detach(&mut self, doc: &mut BaseDocument, n: NodeId) -> Vec<u64> {
         let k = n.as_u64();
-        let mut affected = None;
+        let mut affected = Vec::new();
         if let Some(p) = self.lparent.remove(&k) {
             if let Some(v) = self.light.get_mut(&p) {
                 v.retain(|&x| x != k);
-                affected = Some(p);
+                affected.push(p);
+                // A slot leaving a host's light children also leaves the tree the host is in.
+                if has_slot(doc, n) {
+                    affected.extend(self.host_of_tree(doc, nid(p)));
+                }
             } else if let Some(v) = self.fallback.get_mut(&p) {
                 v.retain(|&x| x != k);
-                affected = self.host_of_tree(doc, nid(p));
+                affected.extend(self.host_of_tree(doc, nid(p)));
             }
         } else if let Some(p) = doc.get_node(n).and_then(|x| x.parent) {
-            affected = self.host_of_tree(doc, p);
+            affected.extend(self.host_of_tree(doc, p));
         }
         detach(doc, n);
         affected
     }
     /// Logical insert of `nodes` into `parent` before `before`. Returns hosts to redistribute.
     pub(crate) fn insert(&mut self, doc: &mut BaseDocument, parent: NodeId, nodes: &[NodeId], before: Option<NodeId>) -> Vec<u64> {
-        let mut dirty: Vec<u64> = nodes.iter().filter_map(|&c| self.detach(doc, c)).collect();
+        let mut dirty: Vec<u64> = nodes.iter().flat_map(|&c| self.detach(doc, c)).collect();
         let pk = parent.as_u64();
         let is_host = self.roots.contains_key(&pk);
         if is_host || self.fallback.contains_key(&pk) {
@@ -137,6 +141,9 @@ impl Shadow {
                 self.lparent.insert(c.as_u64(), pk);
             }
             dirty.extend(if is_host { Some(pk) } else { self.host_of_tree(doc, parent) });
+            if is_host && nodes.iter().any(|&c| has_slot(doc, c)) {
+                dirty.extend(self.host_of_tree(doc, parent));
+            }
         } else {
             let mut m = doc.mutate();
             match before {
@@ -254,6 +261,11 @@ impl Shadow {
             m.append_children(st, &[t]);
         }
     }
+}
+
+/// `n` is a slot or has slot descendants (native subtree).
+fn has_slot(doc: &BaseDocument, n: NodeId) -> bool {
+    doc.get_node(n).and_then(|x| x.element_data()).is_some_and(|e| &*e.name.local == "slot") || doc.query_selector_all_in(n, "slot").is_ok_and(|v| !v.is_empty())
 }
 
 fn hash_str(s: &str) -> u64 {

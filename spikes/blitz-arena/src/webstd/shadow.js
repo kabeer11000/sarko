@@ -8,7 +8,7 @@
   const { N, D, wrap } = W.__sarko_webstd;
   const hooks = W.__sarko_webstd.hooks;
   const EP = W.Element.prototype, SRP = W.ShadowRoot.prototype;
-  const CLOSED = 1, DELEGATES = 2, CLONABLE = 4, SERIALIZABLE = 8, MANUAL = 32;
+  const CLOSED = 1, DELEGATES = 2, CLONABLE = 4, SERIALIZABLE = 8, MANUAL = 32, AVAIL = 64;
   const flags = (r) => N(903, r.__id);
   const dict = (v, what) => {
     if (v === undefined || v === null) return {};
@@ -30,7 +30,9 @@
     // Custom element definitions that disable shadow (custom elements code sets the hook).
     if (hooks.ceDisablesShadow && hooks.ceDisablesShadow(this)) throw new DOMException(what + ': This element does not support attachShadow.', 'NotSupportedError');
     const f = (mode === 'closed' ? CLOSED : 0) | (delegatesFocus ? DELEGATES : 0) | (clonable ? CLONABLE : 0) | (serializable ? SERIALIZABLE : 0) | (sa === 'manual' ? MANUAL : 0);
-    const r = N(902, this.__id, f);
+    // DOM attach a shadow root: available to element internals when the host is custom or being constructed.
+    const avail = this.__ce === 'custom' || this.__ce === 'pending' ? AVAIL : 0;
+    const r = N(902, this.__id, f | avail);
     if (typeof r === 'string') throw new DOMException(what + ': This element does not support attachShadow.', r);
     return wrap(r);
   });
@@ -95,14 +97,11 @@
     setters('shadowRootCustomElementRegistry', 'shadowrootcustomelementregistry', false);
   }
 
-  // Document.parseHTMLUnsafe(html): a new document with declarative shadow roots.
-  // ponytail: parsed into the body of an inert createHTMLDocument document (head content
-  // lands in the body); a real Document object per parse would fix it.
+  // Document.parseHTMLUnsafe(html): a whole document parsed natively (scripting disabled,
+  // declarative shadow roots) into a new inert document.
   Object.defineProperty(W.Document, 'parseHTMLUnsafe', {
     value: function parseHTMLUnsafe(html) {
-      const d = document.implementation.createHTMLDocument('');
-      setHTMLUnsafe.call(d.body, String(html));
-      return d;
+      return hooks.inertDocument('', N(911, String(html)));
     },
     writable: true,
     configurable: true,

@@ -54,6 +54,11 @@ pub struct DocumentHtmlParser<'m, 'doc> {
     /// The document's quirks mode.
     pub quirks_mode: Cell<QuirksMode>,
     pub is_xml: bool,
+    // sarko patch: parse a whole document into an element standing for the document
+    // (Document.parseHTMLUnsafe): the node used as the document, and where the quirks mode the
+    // parser found is reported (instead of being dropped with the sink).
+    root_override: Option<NodeId>,
+    quirks_out: Option<std::rc::Rc<Cell<QuirksMode>>>,
 }
 
 impl<'m, 'doc> DocumentHtmlParser<'m, 'doc> {
@@ -71,7 +76,24 @@ impl<'m, 'doc> DocumentHtmlParser<'m, 'doc> {
             errors: RefCell::new(Vec::new()),
             quirks_mode: Cell::new(QuirksMode::NoQuirks),
             is_xml: false,
+            root_override: None,
+            quirks_out: None,
         }
+    }
+
+    /// sarko patch: parse `html` as a whole HTML document whose nodes go under `root` (an
+    /// element of this document standing in for a new Document). Returns true in quirks mode.
+    pub fn parse_document_into<'a, 'd>(mutr: &'a mut DocumentMutator<'d>, root: NodeId, html: &str, scripting: bool) -> bool {
+        let quirks = std::rc::Rc::new(Cell::new(QuirksMode::NoQuirks));
+        let mut sink = DocumentHtmlParser::new(mutr);
+        sink.root_override = Some(root);
+        sink.quirks_out = Some(quirks.clone());
+        let opts = ParseOpts {
+            tokenizer: TokenizerOpts::default(),
+            tree_builder: TreeBuilderOpts { exact_errors: false, scripting_enabled: scripting, iframe_srcdoc: false, drop_doctype: true, quirks_mode: QuirksMode::NoQuirks },
+        };
+        html5ever::parse_document(sink, opts).from_utf8().read_from(&mut html.as_bytes()).unwrap();
+        quirks.get() == QuirksMode::Quirks
     }
 
     /// Detects documents without an XML or DOCTYPE declaration whose root `<html>` element
@@ -190,6 +212,9 @@ impl<'m, 'doc> TreeSink for DocumentHtmlParser<'m, 'doc> {
     }
 
     fn get_document(&self) -> Self::Handle {
+        if let Some(root) = self.root_override {
+            return root; // sarko patch: parse_document_into
+        }
         self.document_mutator.borrow().doc.root_node().id
     }
 
@@ -295,6 +320,9 @@ impl<'m, 'doc> TreeSink for DocumentHtmlParser<'m, 'doc> {
 
     fn set_quirks_mode(&self, mode: QuirksMode) {
         self.quirks_mode.set(mode);
+        if let Some(out) = &self.quirks_out {
+            out.set(mode); // sarko patch: parse_document_into
+        }
     }
 
     fn add_attrs_if_missing(&self, target: &Self::Handle, attrs: Vec<html5ever::Attribute>) {

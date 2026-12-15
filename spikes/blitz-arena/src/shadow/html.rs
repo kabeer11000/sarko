@@ -11,6 +11,7 @@
 //! 903 flags of a shadow root (-1: not a shadow root)
 //! 904 valid custom element name(str)
 //! 905 valid element local name(str) (createElement)
+//! 911 parse a whole document into a new inert root (Document.parseHTMLUnsafe): [root, quirks]
 
 use super::{nid, Shadow};
 use crate::engine::Root;
@@ -23,6 +24,8 @@ pub const CLONABLE: u32 = 4;
 pub const SERIALIZABLE: u32 = 8;
 pub const DECLARATIVE: u32 = 16;
 pub const MANUAL_SLOTS: u32 = 32;
+/// Shadow root "available to element internals".
+pub const AVAIL_TO_INTERNALS: u32 = 64;
 
 /// HTML "valid custom element name" (with the relaxed name production of whatwg/html#7991).
 pub fn valid_custom_element_name(name: &str) -> bool {
@@ -89,7 +92,7 @@ impl Shadow {
                 let kids = doc.get_node(tc).map(|c| c.children.to_vec()).unwrap_or_default();
                 self.detach(doc, n);
                 let r = self.attach(doc, host);
-                self.flags.insert(r.as_u64(), flags | DECLARATIVE);
+                self.flags.insert(r.as_u64(), flags | DECLARATIVE | AVAIL_TO_INTERNALS);
                 for &k in &kids {
                     crate::jsdom::detach(doc, k);
                 }
@@ -389,6 +392,16 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 true => Ret::Num(sh.flags.get(&k).copied().unwrap_or(0) as f64),
                 false => Ret::Num(-1.0),
             }
+        }
+        911 => {
+            // The root stands in for the new Document; '#document-fragment' makes it inert
+            // like the other script-made documents (platform.js inertDocument).
+            let mut m = doc.mutate();
+            let root = m.create_element(blitz_dom::QualName::new(None, ns!(html), blitz_dom::LocalName::from("#document-fragment")), Vec::new());
+            let quirks = blitz_html::DocumentHtmlParser::parse_document_into(&mut m, root, arg(0).str(), false);
+            drop(m);
+            sh.declarative(doc, root, false);
+            Ret::List(vec![root.as_u64() as f64, quirks as i32 as f64])
         }
         904 => Ret::Bool(valid_custom_element_name(arg(0).str())),
         905 => Ret::Bool(valid_element_local_name(arg(0).str())),
