@@ -194,12 +194,18 @@ fn enabled_inner(r: &mut Root, c: &str) -> bool {
     let mut a = Some(range::common_ancestor(r, s, e));
     while let Some(x) = a {
         if util::is_editing_host(r, Some(x)) {
-            return true;
+            // A plaintext-only editing host takes no rich text formatting.
+            // https://w3c.github.io/editing/docs/execCommand/ (plaintext-only, HTML 6.8.1)
+            let plain = util::editing_host_of(r, Some(s.node)).and_then(|h| super::dom::attr(r, h, "contenteditable")).is_some_and(|v| v.eq_ignore_ascii_case("plaintext-only"));
+            return !(plain && !PLAINTEXT_OK.contains(&c));
         }
         a = super::dom::parent(r, x);
     }
     false
 }
+
+/// Commands that stay enabled in a plaintext-only editing host.
+const PLAINTEXT_OK: &[&str] = &["delete", "forwarddelete", "inserthtml", "insertlinebreak", "insertparagraph", "inserttext"];
 
 /// https://w3c.github.io/editing/docs/execCommand/#execcommand()
 pub fn exec(r: &mut Root, cmd: &str, value: &str) -> bool {

@@ -818,9 +818,15 @@ fn insert_paragraph(r: &mut Root) -> bool {
     // Browsers insert a line break instead when the editing host is inline (it cannot hold
     // paragraphs).
     let (s, _) = active(r).unwrap();
-    let host = editing_host_of(r, Some(s.node));
-    if host.is_some_and(|h| dom::is_element(r, h) && matches!(display(r, h).as_str(), "inline" | "inline-block")) {
-        return insert_line_break(r);
+    if let Some(h) = editing_host_of(r, Some(s.node)).filter(|&h| dom::is_element(r, h) && matches!(display(r, h).as_str(), "inline" | "inline-block")) {
+        // ... unless a block inside the host holds the insertion point.
+        let mut b = if dom::is_text(r, s.node) { dom::parent(r, s.node) } else { Some(s.node) };
+        while let Some(x) = b.filter(|&x| x != h && is_inline(r, Some(x))) {
+            b = dom::parent(r, x);
+        }
+        if b == Some(h) {
+            return insert_line_break(r);
+        }
     }
     let (s, _) = active(r).unwrap();
     let (mut node, mut offset) = (s.node, s.off);

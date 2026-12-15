@@ -12,9 +12,9 @@
     return v;
   };
   const need = (args, n, what) => { if (args.length < n) throw new TypeError("Failed to execute '" + what + "': " + n + ' argument(s) required, but only ' + args.length + ' present.'); };
-  const node = (n, what) => {
+  const node = (n, what, doctypeOk) => {
     if (!(n instanceof NodeC) || typeof n.__id !== 'number') throw new TypeError("Failed to execute '" + what + "': parameter is not of type 'Node'.");
-    if (n.nodeType === 10) throw new DOMException('The node is a doctype.', 'InvalidNodeTypeError');
+    if (n.nodeType === 10 && !doctypeOk) throw new DOMException('The node is a doctype.', 'InvalidNodeTypeError');
     return n.__id;
   };
   const u32 = (v) => { v = Number(v); return Number.isFinite(v) ? ((Math.trunc(v) % 4294967296) + 4294967296) % 4294967296 : 0; };
@@ -217,7 +217,7 @@
     collapseToStart() { done(N(884, 0)); }
     collapseToEnd() { done(N(884, 1)); }
     extend(n, o) { need(arguments, 1, 'extend'); done(N(878, node(n, 'extend'), u32(o))); }
-    setBaseAndExtent(a, ao, f, fo) { need(arguments, 4, 'setBaseAndExtent'); done(N(879, node(a, 'setBaseAndExtent'), u32(ao), node(f, 'setBaseAndExtent'), u32(fo))); }
+    setBaseAndExtent(a, ao, f, fo) { need(arguments, 4, 'setBaseAndExtent'); done(N(879, node(a, 'setBaseAndExtent', true), u32(ao), node(f, 'setBaseAndExtent', true), u32(fo))); }
     selectAllChildren(n) { need(arguments, 1, 'selectAllChildren'); done(N(880, node(n, 'selectAllChildren'))); }
     deleteFromDocument() { done(N(881)); }
     containsNode(n, partial) {
@@ -247,6 +247,65 @@
   document.queryCommandValue = function (cmd) { need(arguments, 1, 'queryCommandValue'); return ex(895, cmd); };
 
   document.createRange = () => new Range();
+
+  // Documents made by DOMImplementation are native nodes here (an inert fragment root, see
+  // platform.js inertDocument) dressed as Documents, so ranges and selections see them as
+  // their own trees: setStart(foreignDoc, 0), root checks, compareBoundaryPoints.
+  // ponytail: one native document per tab; ownerDocument of their nodes stays `document`.
+  const impl = document.implementation;
+  const origHTML = impl.createHTMLDocument, origXML = impl.createDocument;
+  const docMethods = ['createElement', 'createElementNS', 'createTextNode', 'createComment', 'createDocumentFragment', 'importNode', 'adoptNode', 'createTreeWalker', 'getElementById', 'getElementsByTagName'];
+  const asDocument = (d, contentType) => {
+    const root = d.documentElement.parentNode;
+    const el = (name) => () => { for (let c = root.firstChild; c; c = c.nextSibling) if (c.nodeType === 1) { if (!name) return c; for (let e = c.firstChild; e; e = e.nextSibling) if (e.localName === name) return e; } return null; };
+    const props = {
+      nodeType: { value: 9 }, nodeName: { value: '#document' }, ownerDocument: { value: null }, contentType: { value: contentType },
+      documentElement: { get: el(null) }, head: { get: el('head') }, body: { get: el('body') },
+      doctype: { get() { for (let c = root.firstChild; c; c = c.nextSibling) if (c.nodeType === 10) return c; return null; } },
+      title: { value: d.title, writable: true }, defaultView: { value: null }, readyState: { value: 'complete' },
+      createRange: { value: () => { const r = new Range(); r.setStart(root, 0); return r; } },
+      createProcessingInstruction: { value: document.createProcessingInstruction },
+      implementation: { get() { return this.__impl || (this.__impl = Object.create(Object.getPrototypeOf(impl), Object.getOwnPropertyDescriptors(impl))); } },
+    };
+    for (const k of docMethods) if (typeof d[k] === 'function') props[k] = { value: d[k], writable: true, configurable: true };
+    Object.defineProperties(root, props);
+    return root;
+  };
+  // https://dom.spec.whatwg.org/#dom-domimplementation-createhtmldocument: doctype, html,
+  // head (with a title when one is given), body.
+  impl.createHTMLDocument = function (title) {
+    const d = asDocument(origHTML.call(this, title), 'text/html');
+    d.insertBefore(impl.createDocumentType('html', '', ''), d.firstChild);
+    if (title !== undefined) {
+      const t = d.createElement('title');
+      t.appendChild(d.createTextNode(String(title)));
+      d.head.appendChild(t);
+    }
+    return d;
+  };
+  impl.createDocument = function (ns, qname, doctype) {
+    const d = asDocument(origXML.call(this, ''), 'application/xml');
+    d.removeChild(d.documentElement);
+    if (doctype) d.appendChild(doctype);
+    if (qname) d.appendChild(d.createElementNS(ns, String(qname)));
+    return d;
+  };
+  // https://dom.spec.whatwg.org/#dom-domimplementation-createdocumenttype (a comment natively:
+  // no children, length 0, rejected as a range boundary by the nodeType check above).
+  impl.createDocumentType = function (name, publicId, systemId) {
+    need(arguments, 3, 'createDocumentType');
+    const n = document.createComment('');
+    Object.setPrototypeOf(n, globalThis.DocumentType.prototype);
+    Object.defineProperties(n, { nodeType: { value: 10 }, nodeName: { value: String(name) }, name: { value: String(name) }, publicId: { value: String(publicId) }, systemId: { value: String(systemId) } });
+    return n;
+  };
+  // The document's doctype: Blitz's parser drops it, so the document gets one as its first
+  // child, as in browsers (document.childNodes is [doctype, html]; ranges count it).
+  // ponytail: always "html", also for quirks-mode pages; upgrade path: a native doctype node
+  // from the parser (vendor/blitz-html append_doctype_to_document).
+  const docType = impl.createDocumentType('html', '', '');
+  document.insertBefore(docType, document.firstChild);
+  Object.defineProperty(document, 'doctype', { get: () => (docType.parentNode === document ? docType : null), configurable: true });
   Object.assign(globalThis, { AbstractRange, StaticRange, Range, Selection });
 })(globalThis.__sarko_edit_native);
 delete globalThis.__sarko_edit_native;
