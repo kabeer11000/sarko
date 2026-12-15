@@ -1264,6 +1264,18 @@ impl ElementCx<'_, '_> {
                 self.node.id,
                 &mut draw_text_context,
             );
+
+            // sarko patch: the caret of an editing host (contenteditable).
+            if let Some((id, index)) = self.context.dom.caret
+                && id == self.node.id
+            {
+                let color = self.style.get_inherited_text().color;
+                let caret = match &self.style.get_inherited_ui().caret_color.0 {
+                    ColorOrAuto::Auto => color,
+                    ColorOrAuto::Color(c) => c.resolve_to_absolute(&color),
+                };
+                crate::text::draw_caret(scene, &text_layout.layout, transform, index, caret.as_srgb_color());
+            }
         }
     }
 

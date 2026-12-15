@@ -2,9 +2,11 @@
 //! handles clipboard shortcuts), Enter/Space activation of the focused element, typed text.
 
 use super::focus::focus_order;
+use super::bridge::ctx;
 use super::{Bridge, KEY_PREVENTED, Mods, PASTE, clip_get, now, rt};
 use crate::arena;
-use crate::engine::App;
+use crate::engine::{App, Root};
+use crate::js;
 use blitz_dom::{BaseDocument, EventDriver, NodeId, local_name};
 use blitz_traits::events::{BlitzKeyEvent, DomEvent, DomEventData as D, EventDispatchSource, KeyState, UiEvent, UiEventData};
 use keyboard_types::{Code, Key, Location, NamedKey};
@@ -27,6 +29,17 @@ fn key_event(key: &str, code: &str, mods: Mods, state: KeyState) -> BlitzKeyEven
         state,
         text,
     }
+}
+
+/// A key in the focused editing host (contenteditable): its editing command with
+/// beforeinput/input, caret movement, clipboard (src/editing, webstd/selection.js).
+fn edit_key(p: *mut Root, key: &str, mods: Mods) -> bool {
+    let r = rt(p);
+    if !r.js.has_ctx() || !crate::editing::caret::editable(r) {
+        return false;
+    }
+    let bits = mods.ctrl as u8 | (mods.shift as u8) << 1 | (mods.alt as u8) << 2;
+    js::call(ctx(r), "__sarko_edit_key", bits as f64, Some(key)) != 0.0
 }
 
 /// Whether Enter / Space on this focused element act like a click.
@@ -54,6 +67,7 @@ impl App {
         let is_tab = key == "Tab";
         let first_tab = is_tab && self.focused().is_none();
         let mut activated = false;
+        let mut edited = false;
         self.with_page(|p| {
             let doc = &mut rt(p).doc;
             if first_tab {
@@ -83,11 +97,17 @@ impl App {
                     EventDriver::new(&mut rt(p).doc, Bridge(p)).handle_ui_event(UiEvent::new(UiEventData::Paste(text), now()));
                 }
             }
+            if !KEY_PREVENTED.get() && !activated {
+                edited = edit_key(p, key, mods);
+            }
         });
         if is_tab {
             self.scroll_focus_into_view();
         }
-        KEY_PREVENTED.get() || is_tab || activated || self.editable_focus()
+        if edited {
+            self.content_dirty = true;
+        }
+        KEY_PREVENTED.get() || is_tab || activated || edited || self.editable_focus()
     }
 
     pub fn key_up(&mut self, key: &str, code: &str, mods: Mods) {

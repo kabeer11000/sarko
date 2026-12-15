@@ -186,6 +186,33 @@ pub fn selftest(app: &mut App) -> bool {
     app.tick_js();
     let cap = eval(app, "if (!(__cap.includes('down:1:true') && __cap.includes('got') && __cap.includes('move') && __cap.includes('lost'))) throw new Error(JSON.stringify(__cap))");
     check("pointer capture retargets moves outside the element", cap, String::new());
+
+    // contenteditable (src/editing): a click puts the caret, keys run editing commands with
+    // beforeinput/input, the caret is painted.
+    eval(app, "const ce = document.createElement('div'); ce.id = 'ce'; ce.contentEditable = 'true'; ce.style.cssText = 'position:fixed;top:300px;left:10px;width:300px;font-size:20px'; ce.textContent = 'hello'; document.body.appendChild(ce); window.__ie = []; ce.addEventListener('beforeinput', (e) => __ie.push('b:' + e.inputType)); ce.addEventListener('input', (e) => __ie.push(e.inputType + ':' + e.data));");
+    render(app);
+    let r = doc_of(app).get_client_bounding_rect(id(app, "ce")).unwrap();
+    let (cx, cy) = ((r.x + r.width - 5.0) as f32, (r.y + r.height / 2.0) as f32 + CHROME_H as f32);
+    app.pointer_move(cx, cy, none);
+    app.pointer_down(cx, cy, 0, none);
+    app.pointer_up(cx, cy, 0, none);
+    app.tick_input();
+    check("click focuses the editing host", app.focused() == Some(id(app, "ce")), format!("{:?}", app.focused()));
+    let caret = doc_of(app).caret;
+    check("caret painted in the editing host", caret.is_some(), format!("{caret:?}"));
+    app.text_input("X");
+    app.key_down("Backspace", "Backspace", none);
+    app.text_input("!");
+    app.key_down("Enter", "Enter", none);
+    app.text_input("w");
+    let html = doc_of(app).get_node(id(app, "ce")).map(|n| n.outer_html()).unwrap_or_default();
+    check("typing, Backspace and Enter edit the host", html.contains("hello!") && html.contains("<div>w</div>"), html.clone());
+    let ev = eval(app, "if (__ie.join() !== 'b:insertText,insertText:X,b:deleteContentBackward,deleteContentBackward:null,b:insertText,insertText:!,b:insertParagraph,insertParagraph:null,b:insertText,insertText:w') throw new Error(__ie.join())");
+    check("beforeinput/input with inputType", ev, String::new());
+    eval(app, "document.getElementById('ce').addEventListener('beforeinput', (e) => e.preventDefault())");
+    app.text_input("Z");
+    let html2 = doc_of(app).get_node(id(app, "ce")).map(|n| n.outer_html()).unwrap_or_default();
+    check("cancelled beforeinput leaves the host unchanged", html2 == html, html2);
     println!("interaction: {} failed", fails);
     fails == 0
 }

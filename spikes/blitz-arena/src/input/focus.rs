@@ -35,14 +35,17 @@ impl App {
             return;
         }
         let p = r as *mut Root;
-        let req = a.enter(|| {
+        let (req, repaint) = a.enter(|| {
             let r = rt(p);
             let v = js::call(ctx(r), "__sarko_ipoll", 0.0, None);
             if v == 0.0 {
                 js::eval(ctx(r), SHIM, "sarko:input");
             }
-            v
+            (v, crate::editing::caret::to_blitz(r)) // selection highlight and caret (src/editing)
         });
+        if repaint {
+            self.content_dirty = true;
+        }
         if std::env::var_os("SARKO_INPUT_DEBUG").is_some() && req != 1.0 {
             eprintln!("input: focus request {req}");
         }

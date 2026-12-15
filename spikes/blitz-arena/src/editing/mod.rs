@@ -20,7 +20,9 @@
 //!   885 containsNode(node, partial)
 //!   890 execCommand(cmd, value) 891 queryCommandEnabled 892 Indeterm 893 State
 //!   894 Supported 895 Value
+//!   896 clipboard read(script?, origin) -> text or null  897 clipboard write(script?, origin, text)
 
+pub mod caret;
 pub mod dom;
 pub mod exec;
 pub mod hooks;
@@ -39,6 +41,9 @@ pub struct State {
     /// Bumped whenever the selection (or a live range boundary) changes: selectionchange.
     pub sel_version: u64,
     pub exec: exec::ExecState,
+    /// The selection version and focus Blitz's highlight/caret last mirrored (caret.rs).
+    pub painted: u64,
+    pub painted_focus: Option<NodeId>,
 }
 
 fn root<'a>(p: *mut Root) -> &'a mut Root {
@@ -53,6 +58,29 @@ fn node(r: &Root, a: &Arg) -> Option<N> {
         _ => return None,
     };
     dom::exists(r, n).then_some(n)
+}
+
+/// Op 896: the system clipboard's text (user paste, or `script` reads asking the policy:
+/// "clipboard-read", default deny). The clipboard is outside the arena; the text is copied in.
+// ponytail: the policy is asked with tab 0 (no tab id reaches native ops); origin decides.
+fn clipboard_read(script: bool, origin: &str) -> Ret {
+    if script && crate::api::policy::permission(0, origin, "clipboard-read") != Some(true) {
+        return Ret::Null;
+    }
+    match crate::arena::outside(crate::input::clip_get) {
+        Some(t) => Ret::Str(String::from(t.as_str())),
+        None => Ret::Null,
+    }
+}
+
+/// Op 897: write text to the system clipboard (script writes unless the policy denies
+/// "clipboard-write").
+fn clipboard_write(script: bool, origin: &str, text: &str) -> bool {
+    if script && crate::api::policy::permission(0, origin, "clipboard-write") == Some(false) {
+        return false;
+    }
+    crate::arena::outside(|| crate::input::clip_set(text));
+    true
 }
 
 pub fn jid(r: &Root, n: N) -> f64 {
@@ -228,6 +256,8 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         884 => unit(selection::collapse_to(r, arg(0).int() != 0)),
         885 => Ret::Bool(node(r, arg(0)).is_some_and(|n| selection::contains_node(r, n, arg(1).int() != 0))),
         890..=895 => exec::native(r, op, arg(0).str(), arg(1)),
+        896 => clipboard_read(arg(0).num() == 1.0, arg(1).str()),
+        897 => Ret::Bool(clipboard_write(arg(0).num() == 1.0, arg(1).str(), arg(2).str())),
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }

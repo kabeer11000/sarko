@@ -1,7 +1,9 @@
 //! Pointer input: moves (throttled to JS), buttons, wheel, the CSS cursor and links under the
 //! pointer. HTML drag and drop takes the pointer over first (src/dnd).
 
-use super::{BUTTONS, LAST_MOVE, MOVE_JS_INTERVAL, MOVE_TO_JS, Mods};
+use super::bridge::ctx;
+use super::{BUTTONS, LAST_MOVE, MOVE_JS_INTERVAL, MOVE_TO_JS, Mods, rt};
+use crate::js;
 use crate::engine::{App, CHROME_H, outside_copy};
 use blitz_dom::{BaseDocument, NodeId, local_name};
 use blitz_traits::events::{
@@ -64,6 +66,9 @@ impl App {
         let b = BUTTONS.get();
         self.ui(|s| UiEventData::PointerMove(pointer(x, y, s, MouseEventButton::Main, b, mods)));
         MOVE_TO_JS.set(true);
+        if b & 1 != 0 {
+            self.sel_from_blitz();
+        }
     }
 
     pub fn pointer_down(&mut self, x: f32, y: f32, button: u8, mods: Mods) {
@@ -73,6 +78,7 @@ impl App {
         BUTTONS.set(BUTTONS.get() | bit);
         let b = BUTTONS.get();
         self.ui(|s| UiEventData::PointerDown(pointer(x, y, s, btn, b, mods)));
+        self.sel_from_blitz();
         crate::dnd::pressed(self);
     }
 
@@ -86,6 +92,17 @@ impl App {
         let (btn, _) = button_of(button);
         let b = BUTTONS.get();
         self.ui(|s| UiEventData::PointerUp(pointer(x, y, s, btn, b, mods)));
+        self.sel_from_blitz();
+    }
+
+    /// The DOM Selection follows Blitz's text selection after a press or drag (src/editing).
+    fn sel_from_blitz(&mut self) {
+        self.with_page(|p| {
+            let r = rt(p);
+            if crate::editing::caret::from_blitz(r) && r.js.has_ctx() {
+                js::call(ctx(r), "__sarko_sel_bump", 0.0, None);
+            }
+        });
     }
 
     /// An HTML drag took the pointer over (src/dnd): pointercancel; :active and capture end.

@@ -234,12 +234,152 @@
 
   // ------------------------------------------------------------------ execCommand
   const ex = (op, cmd, v) => { const r = N(op, String(cmd), v === undefined ? '' : String(v)); return chk(r); };
+  // The editing host of n: the outermost contenteditable ancestor below a "false" one.
+  const ceState = (e) => {
+    const v = e.getAttribute('contenteditable');
+    return v === null || /^inherit$/i.test(v) ? null : !/^false$/i.test(v) && (v === '' || /^(true|plaintext-only)$/i.test(v));
+  };
+  const hostOf = (n) => {
+    let host = null;
+    for (let e = n && (n.nodeType === 1 ? n : n.parentNode); e && e.nodeType === 1; e = e.parentNode) {
+      const v = ceState(e);
+      if (v === false) break;
+      if (v === true) host = e;
+    }
+    return host || (document.designMode === 'on' && document.body) || null;
+  };
+  const fire = (t, type, C, init) => {
+    const ev = new C(type, Object.assign({ bubbles: true, composed: true }, init));
+    ev.isTrusted = true;
+    return t.dispatchEvent(ev);
+  };
+  // Input Events Level 2 inputType of each command (as browsers fire it for execCommand).
+  const INPUT_TYPE = {
+    bold: 'formatBold', italic: 'formatItalic', underline: 'formatUnderline', strikethrough: 'formatStrikeThrough',
+    superscript: 'formatSuperscript', subscript: 'formatSubscript', backcolor: 'formatBackColor', hilitecolor: 'formatBackColor',
+    forecolor: 'formatFontColor', fontname: 'formatFontName', fontsize: 'formatFontSize', justifycenter: 'formatJustifyCenter',
+    justifyfull: 'formatJustifyFull', justifyright: 'formatJustifyRight', justifyleft: 'formatJustifyLeft', removeformat: 'formatRemove',
+    indent: 'formatIndent', outdent: 'formatOutdent', formatblock: 'formatBlock', inserttext: 'insertText', inserthtml: 'insertHTML',
+    insertorderedlist: 'insertOrderedList', insertunorderedlist: 'insertUnorderedList', insertlinebreak: 'insertLineBreak',
+    insertparagraph: 'insertParagraph', inserthorizontalrule: 'insertHorizontalRule', insertimage: 'insertImage', createlink: 'insertLink',
+    unlink: '', delete: 'deleteContentBackward', forwarddelete: 'deleteContentForward',
+  };
+  const COLOR_KEYWORDS = /^(inherit|initial|reset|currentcolor|unset|revert)$/i;
+  const colorData = (v) => {
+    if (COLOR_KEYWORDS.test(v)) return v.toLowerCase();
+    const probe = document.createElement('span');
+    probe.style.color = v;
+    if (!probe.style.color) return v;
+    (document.body || document.documentElement).appendChild(probe);
+    const c = getComputedStyle(probe).color;
+    probe.remove();
+    return c;
+  };
+  const inputData = (c, value) => {
+    if (c === 'inserttext' || c === 'inserthtml' || c === 'createlink' || c === 'fontname') return value;
+    if (c === 'forecolor' || c === 'backcolor' || c === 'hilitecolor') return colorData(value);
+    return null;
+  };
+
+  // copy / cut / paste: the clipboard event, then its default action.
+  // https://w3c.github.io/clipboard-apis/#clipboard-actions
+  // source 0: the user (keys), 1: script (execCommand; reading asks the embedder's policy).
+  const clipAction = (type, source) => {
+    const t = hostOf(selection.anchorNode) || (selection.anchorNode && selection.anchorNode.parentElement) || document.activeElement || document.body;
+    const dt = new globalThis.DataTransfer();
+    if (type === 'paste') {
+      const s = N(896, source, location.origin);
+      if (typeof s !== 'string') return false;
+      dt.setData('text/plain', s);
+    }
+    if (!fire(t, type, globalThis.ClipboardEvent, { cancelable: true, clipboardData: dt })) {
+      if (type !== 'paste' && dt.types.length) N(897, source, location.origin, dt.getData('text/plain'));
+      return true;
+    }
+    if (type === 'paste') return userEdit('insertFromPaste', 'inserttext', dt.getData('text/plain'), dt), true;
+    if (selection.isCollapsed) return true;
+    N(897, source, location.origin, String(selection));
+    if (type === 'cut' && hostOf(selection.anchorNode)) userEdit('deleteByCut', 'delete', null);
+    return true;
+  };
+
   document.execCommand = function (cmd, showUI, value) {
     need(arguments, 1, 'execCommand');
+    const c = String(cmd).toLowerCase();
+    if (c === 'copy' || c === 'cut' || c === 'paste') return clipAction(c, 1);
+    const host = hostOf(selection.anchorNode);
     const r = ex(890, cmd, value);
     bump();
+    if (r && host && c in INPUT_TYPE) fire(host, 'input', globalThis.InputEvent, { inputType: INPUT_TYPE[c], data: inputData(c, String(value)), dataTransfer: null });
     return r;
   };
+
+  // ------------------------------------------------------------------ user editing
+  // Keys in the focused editing host (src/input/keyboard.rs edit_key): beforeinput
+  // (cancelable), the command, input. https://w3c.github.io/input-events/
+  function userEdit(inputType, cmd, data, dt, before) {
+    const host = hostOf(selection.anchorNode);
+    if (!host) return 0;
+    const init = { inputType, data, dataTransfer: dt || null };
+    if (!fire(host, 'beforeinput', globalThis.InputEvent, Object.assign({ cancelable: true }, init))) return 1;
+    if (before) before();
+    N(890, cmd, data === null ? '' : String(data));
+    bump();
+    fire(host, 'input', globalThis.InputEvent, init);
+    return 1;
+  }
+  const deleteKey = (inputType, cmd, ctrl, dir) => userEdit(inputType, cmd, null, null, () => { if (ctrl && selection.isCollapsed) selection.modify('extend', dir, 'word'); });
+  globalThis.__sarko_edit_key = (bits, key) => {
+    const ctrl = bits & 1, shift = bits & 2, alt = bits & 4;
+    if (ctrl && !alt) {
+      switch (key.toLowerCase()) {
+        case 'b': return userEdit('formatBold', 'bold', null);
+        case 'i': return userEdit('formatItalic', 'italic', null);
+        case 'u': return userEdit('formatUnderline', 'underline', null);
+        case 'c': case 'x': case 'v': return clipAction({ c: 'copy', x: 'cut', v: 'paste' }[key.toLowerCase()], 0) ? 1 : 0;
+        case 'a': { const h = hostOf(selection.anchorNode); if (h) selection.selectAllChildren(h); return h ? 1 : 0; }
+      }
+    }
+    switch (key) {
+      case 'ArrowLeft': case 'ArrowRight': {
+        const fwd = key === 'ArrowRight';
+        if (!shift && !selection.isCollapsed) { if (fwd) selection.collapseToEnd(); else selection.collapseToStart(); }
+        else selection.modify(shift ? 'extend' : 'move', fwd ? 'forward' : 'backward', ctrl ? 'word' : 'character');
+        return 1;
+      }
+      case 'Backspace': return deleteKey(ctrl ? 'deleteWordBackward' : 'deleteContentBackward', 'delete', ctrl, 'backward');
+      case 'Delete': return deleteKey(ctrl ? 'deleteWordForward' : 'deleteContentForward', 'forwarddelete', ctrl, 'forward');
+      case 'Enter': return shift ? userEdit('insertLineBreak', 'insertlinebreak', null) : userEdit('insertParagraph', 'insertparagraph', null);
+    }
+    // ponytail: ArrowUp/Down, Home/End and undo are not handled (they need line layout / an undo stack).
+    if (!ctrl && !alt && [...key].length === 1) return userEdit('insertText', 'inserttext', key);
+    return 0;
+  };
+  globalThis.__sarko_sel_bump = () => { bump(); return 0; };
+
+  // Focusing an editing host puts the caret in it (at its start) unless the selection is
+  // there (called by focus() in src/input/bridge.rs).
+  globalThis.__sarko_focus_host = (el) => {
+    if (el.nodeType === 1 && ceState(el) === true && hostOf(el) === el && hostOf(selection.anchorNode) !== el) selection.collapse(el, 0);
+  };
+
+  // Async Clipboard API (text): reading asks the embedder's policy (src/api/policy.rs,
+  // "clipboard-read", default deny); writing is allowed unless the policy denies "clipboard-write".
+  // ponytail: text only; read()/write() with ClipboardItem come with other formats.
+  class Clipboard extends EventTarget {
+    constructor() { throw new TypeError('Illegal constructor'); }
+    readText() {
+      const s = N(896, 1, location.origin);
+      return typeof s === 'string' ? Promise.resolve(s) : Promise.reject(new DOMException('Read permission denied.', 'NotAllowedError'));
+    }
+    writeText(text) {
+      need(arguments, 1, 'writeText');
+      return N(897, 1, location.origin, String(text)) ? Promise.resolve() : Promise.reject(new DOMException('Write permission denied.', 'NotAllowedError'));
+    }
+  }
+  const clipboard = Object.create(Clipboard.prototype);
+  Object.defineProperty(Object.getPrototypeOf(navigator), 'clipboard', { get() { return clipboard; }, configurable: true, enumerable: true });
+  globalThis.Clipboard = Clipboard;
   document.queryCommandEnabled = function (cmd) { need(arguments, 1, 'queryCommandEnabled'); return ex(891, cmd); };
   document.queryCommandIndeterm = function (cmd) { need(arguments, 1, 'queryCommandIndeterm'); return ex(892, cmd); };
   document.queryCommandState = function (cmd) { need(arguments, 1, 'queryCommandState'); return ex(893, cmd); };

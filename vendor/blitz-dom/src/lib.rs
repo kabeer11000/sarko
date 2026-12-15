@@ -93,6 +93,8 @@ pub use crate::layout::replaced::IntrinsicSizes;
 #[cfg(feature = "custom-widget")]
 pub use crate::node::Widget;
 pub use parley_web::{full_size_kana, full_width};
+// sarko patch: for mapping between layout text offsets and DOM positions (TextOffsetMap).
+pub use parley_web::Affinity as TextAffinity;
 
 pub use blitz_traits::node_id::NodeId;
 // Re-export taffy: it is part of blitz-dom's public API (e.g. `Node::style`,
