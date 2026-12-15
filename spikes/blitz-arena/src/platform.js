@@ -319,6 +319,14 @@
 
   // --- Custom elements -------------------------------------------------------------------
   const registry = new Map(); // name -> constructor
+  const local = new Map(); // customized built-ins: name -> the local name it extends
+  let pendingIs = null; // the is value of the element being created (createElement, clone)
+  // The definition for an element: autonomous by local name, customized built-in by is value.
+  const defFor = (tag, isv) => {
+    if (tag.includes('-')) { const C = registry.get(tag); return C && !local.has(tag) ? C : undefined; }
+    return isv && local.get(isv) === tag ? registry.get(isv) : undefined;
+  };
+  const isOf = (el, id) => (el && el.__is) || (local.size ? N(OP.getAttr, id, 'is') : null) || null;
   const names = new Map(); // constructor -> name
   const waiting = new Map(); // name -> [resolve]
   let upgrading = null;
@@ -337,7 +345,8 @@
       }
       const name = names.get(new.target);
       if (!name) throw new TypeError('Illegal constructor');
-      const el = B.reflect(N(OP.create, name), new.target.prototype);
+      const el = B.reflect(N(OP.create, local.get(name) || name), new.target.prototype);
+      if (local.has(name)) el.__is = name;
       el.__ce = 'custom';
       return el;
     }
@@ -447,9 +456,10 @@
       const tag = N(OP.tag, id);
       const C = tag === 'sarko-fragment' || tag === '#document-fragment' ? DocumentFragment : tag === 'sarko-shadow-root' ? ShadowRoot : tagClass[tag] || HTMLElement;
       o = B.reflect(id, C.prototype);
+      if (pendingIs !== null) { o.__is = pendingIs; pendingIs = null; }
       // Upgrade when first seen only if created now (createElement) or connected; detached
       // trees and template contents stay undefined until connected (see react()).
-      if (autoUpgrade && registry.size && tag.includes('-') && registry.has(tag) && (creating || N(47, id))) upgrade(o, registry.get(tag));
+      if (autoUpgrade && registry.size && (tag.includes('-') || local.size) && (creating || N(47, id))) { const D2 = defFor(tag, tag.includes('-') ? null : isOf(o, id)); if (D2) upgrade(o, D2); }
       return o;
     }
     return B.reflect(id, (t === 3 ? Text : t === 8 ? Comment : Node).prototype);
@@ -467,7 +477,7 @@
     for (const id of N(41, rootId, 0)) {
       let el = B.cached(id);
       if (!el) { autoUpgrade = false; try { el = wrap(id); } finally { autoUpgrade = true; } }
-      if (!el.__ce) { const C = registry.get(N(OP.tag, id)); if (C) upgrade(el, C); }
+      if (!el.__ce) { const tag = N(OP.tag, id); const C = defFor(tag, tag.includes('-') ? null : isOf(el, id)); if (C) upgrade(el, C); }
       else if (connected && el.__ce === 'custom') call(el, 'connectedCallback');
     }
   }
@@ -507,8 +517,14 @@
   NP.cloneNode = function (deep) {
     if (this.nodeType === 9) return this;
     const inert = N(50, this.__id); // a clone stays in the template contents' inert document
+    pendingIs = this.__is || null; // HTML clone: the copy keeps the is value
     const c = wrap(N(43, this.__id, deep ? 1 : 0));
-    if (c && !inert) react(c.__id, false, true);
+    pendingIs = null;
+    if (c && !inert) {
+      // A customized built-in copy has no is attribute to be found by: upgrade it directly.
+      if (c.__is && !c.__ce) { const C = defFor(c.localName, c.__is); if (C) upgrade(c, C); }
+      react(c.__id, false, true);
+    }
     return c;
   };
   void origClone;
@@ -558,7 +574,7 @@
     return Array.from(v, String);
   };
   let defining = false;
-  hooks.ceDisablesShadow = (el) => { const C = registry.get(el.localName); return !!(C && C.__noShadow); };
+  hooks.ceDisablesShadow = (el) => { const C = defFor(el.localName, isOf(el, el.__id)); return !!(C && C.__noShadow); };
   globalThis.customElements = {
     define(name, C, options) {
       if (typeof C !== 'function' || !isCtor(C)) throw new TypeError("Failed to execute 'define' on 'CustomElementRegistry': parameter 2 is not a constructor.");
@@ -567,9 +583,10 @@
       if (registry.has(name)) throw ceErr('the name "' + name + '" has already been used with this registry', 'NotSupportedError');
       if (names.has(C)) throw ceErr('this constructor has already been used with this registry', 'NotSupportedError');
       const ext = options && options.extends;
+      let extend = null;
       if (ext !== undefined && ext !== null) {
-        // ponytail: customized built-ins are validated, not supported (they behave as autonomous).
-        if (N(904, String(ext)) || document.createElement(String(ext)) instanceof globalThis.HTMLUnknownElement) throw ceErr('"' + ext + '" is not a valid local name to extend', 'NotSupportedError');
+        extend = String(ext);
+        if (N(904, extend) || document.createElement(extend) instanceof globalThis.HTMLUnknownElement) throw ceErr('"' + ext + '" is not a valid local name to extend', 'NotSupportedError');
       }
       if (defining) throw ceErr('this registry is already defining an element', 'NotSupportedError');
       defining = true;
@@ -598,10 +615,13 @@
       Object.defineProperty(C, '__observed', { value: new Set(obs), configurable: true });
       Object.defineProperty(C, '__noShadow', { value: disabled.includes('shadow'), configurable: true });
       Object.defineProperty(C, '__noInternals', { value: disabled.includes('internals'), configurable: true });
+      Object.defineProperty(C, '__face', { value: formAssociated, configurable: true });
       registry.set(name, C);
       names.set(C, name);
-      for (const id of N(41, 0, 0, name)) {
+      if (extend) { local.set(name, extend); Object.defineProperty(C, '__local', { value: extend, configurable: true }); }
+      for (const id of N(41, 0, 0, extend || name)) {
         const el = B.cached(id);
+        if (extend && isOf(el, id) !== name) continue;
         if (!el) wrap(id);
         else if (!el.__ce) upgrade(el, C);
       }
@@ -629,8 +649,11 @@
   Object.defineProperty(EP, 'assignedSlot', { get() { const p = this.parentNode; const r = p && p.shadowRoot; if (!r) return null; const name = this.getAttribute('slot') || ''; return r.querySelectorAll('slot').find((s) => (s.getAttribute('name') || '') === name) || null; }, configurable: true });
 
   const created = (id) => { creating = true; try { return wrap(id); } finally { creating = false; } };
-  document.createElement = (t) => created(N(OP.create, String(t)));
-  document.createElementNS = (ns, t) => created(N(OP.create, String(t), ns == null ? '' : String(ns)));
+  // ElementCreationOptions { is }: the is value of a customized built-in.
+  const isOpt = (o) => (o !== null && typeof o === 'object' && o.is !== undefined ? String(o.is) : null);
+  document.createElement = (t, o) => { pendingIs = isOpt(o); try { return created(N(OP.create, String(t))); } finally { pendingIs = null; } };
+  document.createElementNS = (ns, t, o) => { pendingIs = ns === 'http://www.w3.org/1999/xhtml' ? isOpt(o) : null; // definitions are HTML-only
+    try { return created(N(OP.create, String(t), ns == null ? '' : String(ns))); } finally { pendingIs = null; } };
   document.createComment = (t) => wrap(N(42, t == null ? '' : String(t)));
   // Importing into this document upgrades the copies (template stamping), even from inert contents.
   document.importNode = (n, deep) => { const c = wrap(N(43, n.__id, deep ? 1 : 0)); if (c) react(c.__id, false, true); return c; };
@@ -648,20 +671,31 @@
   const inertEls = new WeakSet();
   Object.defineProperty(globalThis, '__sarko_inert', { value: inertEls });
   // (webstd/selection.js dresses the root as the Document; it finds it via documentElement.)
-  function inertDocument(title) {
+  // `parsed`: [root, quirks] of a whole document parsed natively (Document.parseHTMLUnsafe).
+  function inertDocument(title, parsed) {
     const mk = noUpgrade(document.createElement);
-    const root = document.createElement('#document-fragment');
-    const html = document.createElement('html'), head = document.createElement('head'), body = document.createElement('body');
-    root.appendChild(html);
-    html.appendChild(head);
-    html.appendChild(body);
+    let root, html, head, body;
+    if (parsed) {
+      root = wrap(parsed[0]);
+      html = root.firstElementChild;
+      head = html && html.querySelector(':scope > head');
+      body = html && html.querySelector(':scope > body');
+    } else {
+      root = document.createElement('#document-fragment');
+      html = document.createElement('html'); head = document.createElement('head'); body = document.createElement('body');
+      root.appendChild(html);
+      html.appendChild(head);
+      html.appendChild(body);
+    }
     const q = (f) => (...a) => root[f](...a);
     return { nodeType: 9, nodeName: '#document', documentElement: html, head, body, title: title || '', defaultView: null, readyState: 'complete',
+      contentType: 'text/html', compatMode: parsed && parsed[1] ? 'BackCompat' : 'CSS1Compat', URL: 'about:blank', documentURI: 'about:blank', location: null, characterSet: 'UTF-8', charset: 'UTF-8', inputEncoding: 'UTF-8',
       createElement(...a) { const e = mk.apply(this, a); inertEls.add(e); return e; }, createElementNS: noUpgrade(document.createElementNS), createTextNode: document.createTextNode, createComment: document.createComment,
       createProcessingInstruction: document.createProcessingInstruction, createDocumentFragment: document.createDocumentFragment, importNode: noUpgrade((n, d) => wrap(N(43, n.__id, d ? 1 : 0))), adoptNode: document.adoptNode,
       createTreeWalker: document.createTreeWalker, createRange: document.createRange, querySelector: q('querySelector'), querySelectorAll: q('querySelectorAll'),
       getElementById: (id) => root.querySelector('#' + CSS.escape(String(id))), getElementsByTagName: q('getElementsByTagName'), addEventListener() {}, removeEventListener() {} };
   }
+  hooks.inertDocument = inertDocument; // webstd/shadow.js: Document.parseHTMLUnsafe
   document.implementation = { createHTMLDocument: (t) => inertDocument(t), createDocument: () => inertDocument(''), createDocumentType: () => null, hasFeature: () => true };
 
   // document.all: an IsHTMLDDA object made by the engine (falsy, typeof "undefined", but not
@@ -696,12 +730,7 @@
     configurable: true,
   });
 
-  EP.attachInternals = function () {
-    const el = this;
-    return { setFormValue() {}, setValidity() {}, checkValidity: () => true, reportValidity: () => true, states: new Set(), form: null, labels: [], willValidate: false,
-      validity: { valid: true }, validationMessage: '', get shadowRoot() { return el.shadowRoot; } };
-  };
-  globalThis.ElementInternals = globalThis.ElementInternals || function ElementInternals() {};
+  // attachInternals / ElementInternals: webstd/internals.js.
 
   // --- TreeWalker / NodeIterator ---------------------------------------------------------
   const NodeFilter = { FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3, SHOW_ALL: 0xffffffff, SHOW_ELEMENT: 1, SHOW_ATTRIBUTE: 2, SHOW_TEXT: 4, SHOW_CDATA_SECTION: 8,

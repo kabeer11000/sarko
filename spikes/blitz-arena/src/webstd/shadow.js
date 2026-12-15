@@ -5,10 +5,10 @@
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-gethtml
 (function () {
   const W = globalThis;
-  const { N, wrap } = W.__sarko_webstd;
+  const { N, D, wrap } = W.__sarko_webstd;
   const hooks = W.__sarko_webstd.hooks;
   const EP = W.Element.prototype, SRP = W.ShadowRoot.prototype;
-  const CLOSED = 1, DELEGATES = 2, CLONABLE = 4, SERIALIZABLE = 8, MANUAL = 32;
+  const CLOSED = 1, DELEGATES = 2, CLONABLE = 4, SERIALIZABLE = 8, MANUAL = 32, AVAIL = 64;
   const flags = (r) => N(903, r.__id);
   const dict = (v, what) => {
     if (v === undefined || v === null) return {};
@@ -30,7 +30,9 @@
     // Custom element definitions that disable shadow (custom elements code sets the hook).
     if (hooks.ceDisablesShadow && hooks.ceDisablesShadow(this)) throw new DOMException(what + ': This element does not support attachShadow.', 'NotSupportedError');
     const f = (mode === 'closed' ? CLOSED : 0) | (delegatesFocus ? DELEGATES : 0) | (clonable ? CLONABLE : 0) | (serializable ? SERIALIZABLE : 0) | (sa === 'manual' ? MANUAL : 0);
-    const r = N(902, this.__id, f);
+    // DOM attach a shadow root: available to element internals when the host is custom or being constructed.
+    const avail = this.__ce === 'custom' || this.__ce === 'pending' ? AVAIL : 0;
+    const r = N(902, this.__id, f | avail);
     if (typeof r === 'string') throw new DOMException(what + ': This element does not support attachShadow.', r);
     return wrap(r);
   });
@@ -95,16 +97,94 @@
     setters('shadowRootCustomElementRegistry', 'shadowrootcustomelementregistry', false);
   }
 
-  // Document.parseHTMLUnsafe(html): a new document with declarative shadow roots.
-  // ponytail: parsed into the body of an inert createHTMLDocument document (head content
-  // lands in the body); a real Document object per parse would fix it.
+  // Document.parseHTMLUnsafe(html): a whole document parsed natively (scripting disabled,
+  // declarative shadow roots) into a new inert document.
   Object.defineProperty(W.Document, 'parseHTMLUnsafe', {
     value: function parseHTMLUnsafe(html) {
-      const d = document.implementation.createHTMLDocument('');
-      setHTMLUnsafe.call(d.body, String(html));
-      return d;
+      return hooks.inertDocument('', N(911, String(html)));
     },
     writable: true,
+    configurable: true,
+  });
+
+  // Event path across shadow boundaries (shadow/slots.rs): items, retargeted targets,
+  // closed-tree flags; prelude.js dispatch runs it.
+  D.path = (id, ev) => {
+    const rt = ev && ev.relatedTarget;
+    const rid = rt && typeof rt === 'object' && '__id' in rt ? rt.__id : -1;
+    const v = N(906, id, ev && ev.composed ? 1 : 0, rid);
+    const n = v[0];
+    if (n === -2) return { ids: [], targets: [], flags: [], after: wrap(id), rels: null };
+    if (v.length === n + 1) return v.slice(1);
+    const obj = (x) => (x < 0 ? null : wrap(x));
+    return {
+      ids: v.slice(1, n + 1), targets: v.slice(n + 1, 2 * n + 1), flags: v.slice(2 * n + 1, 3 * n + 1), after: obj(v[3 * n + 1]),
+      rels: rid >= 0 ? v.slice(3 * n + 2, 4 * n + 2).map(obj) : null, afterRel: obj(v[4 * n + 2]),
+    };
+  };
+  // https://dom.spec.whatwg.org/#dom-event-composedpath (closed trees hidden from outside).
+  method(W.Event.prototype, 'composedPath', function composedPath() {
+    const path = this.__path, fl = this.__pflags;
+    if (!path || !this.__dispatching) return [];
+    if (!fl) return path.slice();
+    const cur = this.currentTarget, out = [cur];
+    let curIndex = 0, level = 0;
+    for (let i = path.length - 1; i >= 0; i--) {
+      if (fl[i] & 1) level++;
+      if (path[i] === cur) { curIndex = i; break; }
+      if (fl[i] & 2) level--;
+    }
+    let hidden = level, max = level;
+    for (let i = curIndex - 1; i >= 0; i--) {
+      if (fl[i] & 1) hidden++;
+      if (hidden <= max) out.unshift(path[i]);
+      if (fl[i] & 2) { hidden--; if (hidden < max) max = hidden; }
+    }
+    hidden = max = level;
+    for (let i = curIndex + 1; i < path.length; i++) {
+      if (fl[i] & 2) hidden++;
+      if (hidden <= max) out.push(path[i]);
+      if (fl[i] & 1) { hidden--; if (hidden < max) max = hidden; }
+    }
+    return out;
+  });
+
+  // Slots: assigned nodes (native distribution), the imperative API, slotchange.
+  const SP = W.HTMLSlotElement && W.HTMLSlotElement.prototype;
+  if (SP) {
+    const slottable = (n) => n.nodeType === 1 || n.nodeType === 3;
+    const inShadow = (n) => n.getRootNode() instanceof W.ShadowRoot;
+    const flat = (slot, out) => {
+      let list = N(907, slot.__id).map(wrap);
+      if (!list.length) list = Array.from(slot.childNodes).filter(slottable);
+      for (const n of list) {
+        if (n instanceof W.HTMLSlotElement && inShadow(n)) flat(n, out);
+        else out.push(n);
+      }
+      return out;
+    };
+    method(SP, 'assignedNodes', function assignedNodes(options) {
+      const o = dict(options, "Failed to execute 'assignedNodes'");
+      if (!o.flatten) return N(907, this.__id).map(wrap);
+      return inShadow(this) ? flat(this, []) : [];
+    });
+    method(SP, 'assignedElements', function assignedElements(options) { return this.assignedNodes(options).filter((n) => n.nodeType === 1); });
+    method(SP, 'assign', function assign(...nodes) {
+      for (const n of nodes) if (!n || (n.nodeType !== 1 && n.nodeType !== 3)) throw new TypeError("Failed to execute 'assign' on 'HTMLSlotElement': parameter is not of type 'Element' or 'Text'.");
+      N(908, this.__id, nodes.map((n) => n.__id).join(','));
+    });
+    getter(SP, 'name', function () { return this.getAttribute('name') || ''; });
+    const nameDesc = Object.getOwnPropertyDescriptor(SP, 'name');
+    Object.defineProperty(SP, 'name', { get: nameDesc.get, set(v) { this.setAttribute('name', String(v)); }, enumerable: true, configurable: true });
+  }
+  const assignedSlot = { get() { return wrap(N(909, this.__id, 1)); }, enumerable: true, configurable: true };
+  Object.defineProperty(EP, 'assignedSlot', assignedSlot);
+  if (W.Text) Object.defineProperty(W.Text.prototype, 'assignedSlot', assignedSlot);
+  // Called by the engine after an op changed some slot's assigned nodes (shadow/slots.rs).
+  Object.defineProperty(W, '__sarko_slotchange', {
+    value: () => queueMicrotask(() => {
+      for (const id of N(910)) { const s = wrap(id); if (s) s.dispatchEvent(new W.Event('slotchange', { bubbles: true })); }
+    }),
     configurable: true,
   });
 

@@ -133,8 +133,11 @@
   Object.defineProperty(globalThis, '__sarko_handlers', { value: defineHandlers, configurable: true });
   // phase: 1 capture, 2 at target, 3 bubble.
   const BODY_FWD = new Set(['afterprint', 'beforeprint', 'beforeunload', 'blur', 'error', 'focus', 'hashchange', 'languagechange', 'load', 'message', 'messageerror', 'offline', 'online', 'pagehide', 'pageshow', 'popstate', 'rejectionhandled', 'resize', 'scroll', 'storage', 'unhandledrejection', 'unload']);
-  function invoke(key, target, ev, phase) {
+  // part: which listeners (1 capture only, 3 non-capture only; default by phase). A host
+  // reached from its shadow tree is AT_TARGET in both the capture and bubble passes.
+  function invoke(key, target, ev, phase, part) {
     phase = phase || 2;
+    const which = part || phase;
     ev.currentTarget = target;
     ev.eventPhase = phase;
     const l = lmap(key)?.get(ev.type);
@@ -151,10 +154,10 @@
         ev.__passive = false;
       };
       const all = l.slice();
-      if (phase !== 3) for (const rec of all) { if (ev.__stopNow) return; if (rec.capture) run(rec); }
-      if (phase !== 1) for (const rec of all) { if (ev.__stopNow) return; if (!rec.capture) run(rec); }
+      if (which !== 3) for (const rec of all) { if (ev.__stopNow) return; if (rec.capture) run(rec); }
+      if (which !== 1) for (const rec of all) { if (ev.__stopNow) return; if (!rec.capture) run(rec); }
     }
-    if (phase === 1 || ev.__stopNow) return;
+    if (which === 1 || ev.__stopNow) return;
     // Targets without handler accessors (plain on<type> properties): after the listeners.
     const prop = target && target['on' + ev.type];
     if (typeof prop === 'function') {
@@ -183,7 +186,7 @@
       this.eventPhase = 0;
       this.isTrusted = false;
       this.timeStamp = globalThis.performance.now();
-      for (const k of ['__stop', '__stopNow', '__passive', '__path', '__dispatching']) Object.defineProperty(this, k, { value: k === '__path' ? null : false, writable: true });
+      for (const k of ['__stop', '__stopNow', '__passive', '__path', '__pflags', '__origin', '__dispatching']) Object.defineProperty(this, k, { value: k === '__path' || k === '__pflags' || k === '__origin' ? null : false, writable: true });
     }
     preventDefault() { if (this.cancelable && !this.__passive) this.defaultPrevented = true; }
     stopPropagation() { this.__stop = true; }
@@ -208,23 +211,33 @@
     ev.target = target;
     ev.__stop = ev.__stopNow = false;
     let path = [];
-    if (D.path) path = D.path(idOf(target));
+    // D.path (webstd/shadow.js): { ids, targets, flags, after } when shadow roots exist
+    // (retargeting, composed), else the ancestor ids.
+    let sp = null;
+    if (D.path) { path = D.path(idOf(target), ev); if (!Array.isArray(path)) { sp = path; path = sp.ids; } }
     else for (let id = idOf(target); id >= 0; id = N(OP.parent, id)) path.push(id);
     const keys = path.slice();
     const objs = path.map(wrap);
+    const tgts = sp && sp.targets.map(wrap);
     // DOM "get the parent" of a Document is its Window, except for load events: an element's
     // load (img, script, link, iframe) never reaches window listeners, not even capturing ones.
     // https://dom.spec.whatwg.org/#ref-for-get-the-parent%E2%91%A0 (Document, last step)
-    if (path.length && path[path.length - 1] === 0 && ev.type !== 'load') { keys.push('window'); objs.push(window); }
+    if (path.length && path[path.length - 1] === 0 && ev.type !== 'load') { keys.push('window'); objs.push(window); if (sp) { tgts.push(tgts[tgts.length - 1]); sp.flags.push(0); if (sp.rels) sp.rels.push(sp.rels[sp.rels.length - 1]); } }
     ev.__path = objs;
+    ev.__pflags = sp && sp.flags;
+    // The target before retargeting: default actions (activation behavior, forms.js) act on it.
+    ev.__origin = target;
+    const at = (i) => { if (tgts) { ev.target = tgts[i]; if (sp.rels) ev.relatedTarget = sp.rels[i]; } };
+    const own = (i) => sp && i > 0 && sp.flags[i] & 8;
     try {
-      for (let i = keys.length - 1; i > 0 && !ev.__stop; i--) invoke(keys[i], objs[i], ev, 1);
-      if (!ev.__stop && keys.length) invoke(keys[0], objs[0], ev, 2);
-      if (ev.bubbles) for (let i = 1; i < keys.length && !ev.__stop; i++) invoke(keys[i], objs[i], ev, 3);
+      for (let i = keys.length - 1; i > 0 && !ev.__stop; i--) { at(i); invoke(keys[i], objs[i], ev, own(i) ? 2 : 1, 1); }
+      if (!ev.__stop && keys.length) { at(0); invoke(keys[0], objs[0], ev, 2); }
+      for (let i = 1; i < keys.length && !ev.__stop; i++) { if (!ev.bubbles && !own(i)) continue; at(i); invoke(keys[i], objs[i], ev, own(i) ? 2 : 3, 3); }
     } finally {
       ev.__dispatching = false;
       ev.eventPhase = 0;
       ev.currentTarget = null;
+      if (sp) { ev.target = sp.after; if (sp.rels) ev.relatedTarget = sp.afterRel; }
     }
     return !ev.defaultPrevented;
   }

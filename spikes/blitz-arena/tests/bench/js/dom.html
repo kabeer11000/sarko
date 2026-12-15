@@ -70,6 +70,16 @@ var cases = {
   text_decode_sjis: function () { var d = new TextDecoder('shift_jis'); for (var r = 0; r < 20; r++) sink += d.decode(sjisBytes).length; },
   text_encode_1mb: function () { var e = new TextEncoder(); for (var r = 0; r < 20; r++) sink += e.encode(bigText).length; },
   text_encode_small: function () { var e = new TextEncoder(); for (var r = 0; r < 50000; r++) sink += e.encode(smallText).length; },
+  // 20 innerHTML serializations of the 4101-node tree (shadow/html.rs serializer).
+  inner_html: function () { for (var r = 0; r < 20; r++) sink += root.innerHTML.length; },
+  // 20 deep clones of the tree (Blitz deep clone while the document has no shadow roots).
+  clone_deep: function () { for (var r = 0; r < 20; r++) sink += root.cloneNode(true).childNodes.length; },
+  // The same once a shadow root exists anywhere (logical clone, shadow/html.rs). Keep last:
+  // the shadow root it attaches changes the clone path for every later case.
+  clone_deep_shadow: function () {
+    if (!window.__host) { window.__host = document.createElement('div'); document.body.appendChild(window.__host); window.__host.attachShadow({ mode: 'open' }).innerHTML = '<slot></slot>'; }
+    for (var r = 0; r < 20; r++) sink += root.cloneNode(true).childNodes.length;
+  },
 };
 // 1 MiB of mostly-ASCII text with some 2- and 3-byte characters; a 40-byte line; Shift_JIS bytes.
 var bigText = '', smallText = 'The quick brown fox, café 日本 jumps.';
