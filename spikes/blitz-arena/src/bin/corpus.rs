@@ -5,9 +5,11 @@
 //!
 //!   corpus <list> <out-dir> [--jobs N] [--shard K/N] [--limit N] [name...]
 //!   corpus --summary <out-dir>...      (merge shards' results.jsonl into one summary)
+//!   corpus --compare <old> <new>       (per-site regressions -> <new>/compare.json, exit 1 if any)
 //!
 //! <list>: "name url" lines (tests/corpus-top30.txt, tests/corpus/tranco-top500.txt).
-//! Writes <out>/<name>.png (load render), <out>/<name>.log (network trace + child stderr),
+//! Writes <out>/<name>.log (network trace + child stderr), half-size PNGs only for failures
+//! (<name>-blank.png, <name>-loaded.png + <name>-revived.png when the revive differs),
 //! <out>/results.jsonl (one row per site), results.csv, summary.md and summary.json (rates;
 //! `bench --compare old/summary.json new/summary.json` diffs two runs). Each site gets a
 //! scratch data folder <out>/data/<name> (deleted afterwards unless SARKO_CORPUS_KEEP=1).
@@ -51,8 +53,9 @@ fn run() {
             let rows: Vec<Value> = dirs.iter().flat_map(|d| read_rows(d)).collect();
             write_summary(&dirs[0], &rows);
         }
+        Some("--compare") if args.len() == 3 => compare(Path::new(&args[1]), Path::new(&args[2])),
         Some(_) if args.len() >= 2 => parent(&args),
-        _ => eprintln!("usage: corpus <list> <out-dir> [--jobs N] [--shard K/N] [--limit N] [name...] | corpus --summary <out-dir>..."),
+        _ => eprintln!("usage: corpus <list> <out-dir> [--jobs N] [--shard K/N] [--limit N] [name...] | corpus --summary <out-dir>... | corpus --compare <old-dir> <new-dir>"),
     }
     // Skip teardown: std::process::exit still runs the CRT exit path, where a page with
     // fetches in flight faults (an ImageHandler's Sender dropped in arena memory) and the
@@ -140,9 +143,21 @@ fn render(app: &mut App) -> Vec<u32> {
     buf.split_off(CHROME_H * W)
 }
 
-fn write_png(path: &Path, px: &[u32]) -> std::io::Result<()> {
-    let rgb: Vec<u8> = px.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]).collect();
-    let mut enc = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(path)?), W as u32, H as u32);
+/// Full-size PNG (`half` = false: the scratch copy the revive child compares against) or a
+/// half-size one (2x2 box filter) for <out>, kept only for failures (disk budget: 5 GB).
+fn write_png(path: &Path, px: &[u32], half: bool) -> std::io::Result<()> {
+    let ch = |p: u32, s: u32| (p >> s) & 255;
+    let (w, h, rgb): (usize, usize, Vec<u8>) = if half {
+        let at = |x: usize, y: usize| px[y * W + x];
+        let rgb = (0..H / 2).flat_map(|y| (0..W / 2).map(move |x| (x, y))).flat_map(|(x, y)| {
+            let q = [at(2 * x, 2 * y), at(2 * x + 1, 2 * y), at(2 * x, 2 * y + 1), at(2 * x + 1, 2 * y + 1)];
+            [16, 8, 0].map(|s| (q.iter().map(|&p| ch(p, s)).sum::<u32>() / 4) as u8)
+        });
+        (W / 2, H / 2, rgb.collect())
+    } else {
+        (W, H, px.iter().flat_map(|&p| [ch(p, 16) as u8, ch(p, 8) as u8, ch(p, 0) as u8]).collect())
+    };
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(path)?), w as u32, h as u32);
     enc.set_color(png::ColorType::Rgb);
     enc.write_header()?.write_image_data(&rgb).map_err(std::io::Error::other)
 }
@@ -229,8 +244,11 @@ fn child_load(url: &str, name: &str, out: &Path) {
         app.scroll_by(dy);
     }
     let px = render(&mut app);
-    let _ = write_png(&out.join(format!("{name}.png")), &px);
+    let _ = write_png(&data_dir().join("load.png"), &px, false);
     let (ink, var) = ink_and_variance(&px);
+    if ink < 0.2 || var < 1.0 {
+        let _ = write_png(&out.join(format!("{name}-blank.png")), &px, true);
+    }
     let tab = &app.tabs[0];
     let root = tab.root();
     let trace = net::TRACE.lock().unwrap().take().unwrap_or_default();
@@ -296,11 +314,12 @@ fn child_revive(name: &str, out: &Path) {
         return;
     }
     let px = render(&mut app);
-    let expect = read_png(&out.join(format!("{name}.png"))).unwrap_or_default();
+    let expect = read_png(&data_dir().join("load.png")).unwrap_or_default();
     let diff = px.iter().zip(&expect).filter(|(a, b)| (**a & 0xffffff) != (**b & 0xffffff)).count();
     let diff_pct = if expect.len() == px.len() { diff as f64 * 100.0 / px.len() as f64 } else { 100.0 };
     if diff > 0 {
-        let _ = write_png(&out.join(format!("{name}-revived.png")), &px);
+        let _ = write_png(&out.join(format!("{name}-loaded.png")), &expect, true);
+        let _ = write_png(&out.join(format!("{name}-revived.png")), &px, true);
     }
     let errors0 = app.tabs[0].root().map_or(0, |r| r.js.errors);
     let js = js_alive(&mut app);
@@ -504,6 +523,11 @@ fn parent(args: &[String]) {
             s.spawn(|| loop {
                 let i = next.fetch_add(1, Ordering::SeqCst);
                 let Some((name, url)) = sites.get(i) else { break };
+                // Snapshots are arena-sized and E: is shared: never fill the disk.
+                if free_gb(&out).is_some_and(|g| g < MIN_FREE_GB) {
+                    eprintln!("corpus: less than {MIN_FREE_GB} GB free on the output disk, stopping (rerun resumes)");
+                    break;
+                }
                 if done.contains(name) {
                     continue;
                 }
@@ -535,12 +559,83 @@ fn parent(args: &[String]) {
     }
 }
 
+/// Stop starting sites below this much free space (owner's rule for the shared E: drive).
+const MIN_FREE_GB: f64 = 20.0;
+
+/// Free space (GB) of the volume holding `dir`.
+#[cfg(windows)]
+fn free_gb(dir: &Path) -> Option<f64> {
+    use std::os::windows::ffi::OsStrExt;
+    let wide: Vec<u16> = dir.as_os_str().encode_wide().chain([0]).collect();
+    let mut free = 0u64;
+    // SAFETY: NUL-terminated path; the out pointer is valid; the other outputs are optional.
+    let ok = unsafe { windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) };
+    (ok != 0).then(|| free as f64 / 1e9)
+}
+#[cfg(unix)]
+fn free_gb(dir: &Path) -> Option<f64> {
+    let c = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()).ok()?;
+    // SAFETY: NUL-terminated path and a zeroed statvfs the call fills.
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    (unsafe { libc::statvfs(c.as_ptr(), &mut st) } == 0).then(|| st.f_bavail as f64 * st.f_frsize as f64 / 1e9)
+}
+
 fn read_rows(dir: &Path) -> Vec<Value> {
     std::fs::read_to_string(dir.join("results.jsonl")).unwrap_or_default().lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
 }
 
 fn is_crash(r: &Value) -> bool {
     r["status"] == "crash" || r["revive"] == "crash"
+}
+
+/// A site's problems, for before/after comparison. Network failures say nothing about the
+/// engine (live sites), so such a row has no comparable problems (None).
+fn problems(r: &Value) -> Option<Vec<&'static str>> {
+    if r["status"] == "netfail" {
+        return None;
+    }
+    let checks: [(&str, bool); 7] = [
+        ("load crash", r["status"] == "crash"),
+        ("load hang", r["status"] == "hang"),
+        ("blank", r["status"] == "ok" && r["blank"] == true),
+        ("revive crash", r["revive"] == "crash"),
+        ("revive hang", r["revive"] == "hang"),
+        ("revive failed", matches!(r["revive"].as_str(), Some("failed" | "no session"))),
+        ("revive differs", r["revive"] == "differs"),
+    ];
+    Some(checks.iter().filter(|c| c.1).map(|c| c.0).collect())
+}
+
+/// --compare <old> <new>: per-site problems that appeared (regressions) or went away (fixed)
+/// between two runs, as <new>/compare.json; exit 1 on any regression (quality-gates nightly).
+fn compare(old: &Path, new: &Path) {
+    let before: HashMap<String, Value> = read_rows(old).into_iter().filter_map(|r| Some((r["name"].as_str()?.to_string(), r))).collect();
+    let (mut regressed, mut fixed) = (Vec::new(), Vec::new());
+    let mut compared = 0;
+    for r in read_rows(new) {
+        let Some(name) = r["name"].as_str() else { continue };
+        let (Some(a), Some(b)) = (before.get(name).and_then(problems), problems(&r)) else { continue };
+        compared += 1;
+        let new_p: Vec<_> = b.iter().filter(|p| !a.contains(p)).collect();
+        let gone: Vec<_> = a.iter().filter(|p| !b.contains(p)).collect();
+        if !new_p.is_empty() {
+            regressed.push(json!({ "name": name, "problems": new_p }));
+        }
+        if !gone.is_empty() {
+            fixed.push(json!({ "name": name, "problems": gone }));
+        }
+    }
+    let v = json!({ "compared": compared, "regressed": regressed, "fixed": fixed });
+    let _ = std::fs::write(new.join("compare.json"), serde_json::to_string_pretty(&v).unwrap_or_default());
+    println!("corpus compare: {compared} sites, {} regressed, {} fixed", regressed.len(), fixed.len());
+    for (tag, list) in [("regressed", &regressed), ("fixed", &fixed)] {
+        for x in list {
+            println!("  {tag:<9} {:<24} {}", x["name"].as_str().unwrap_or("?"), x["problems"]);
+        }
+    }
+    if !regressed.is_empty() {
+        std::process::exit(1);
+    }
 }
 
 fn write_csv(out: &Path, rows: &[Value]) {
