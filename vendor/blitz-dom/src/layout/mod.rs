@@ -884,17 +884,28 @@ impl taffy::LayoutGridContainer for LayoutPassState<'_> {
 }
 
 /// sarko patch: every length of a layout times `k` (see `LayoutPassState::round_k`).
-fn scale_layout(l: &Layout, k: f32) -> Layout {
-    if k == 1.0 {
+/// Results within 0.06 of a whole device pixel become that pixel: Stylo snaps border widths
+/// to device pixels, but stored in app units (1/60 CSS px, rounded up) times k they come back
+/// as 2.025 at 225%, and taffy's edge rounding then drew a 1px border one device px on one
+/// side and two on the other, and a 0.5px border not at all (tasks/render-quality.md). One
+/// app unit is 0.05 device px at k = 3.
+/// `to_device`: the scale into device pixels (snapped), else back to CSS px.
+fn scale_layout(l: &Layout, factor: f32, to_device: bool) -> Layout {
+    if factor == 1.0 {
         return *l;
     }
-    let rect = |r: taffy::Rect<f32>| r.map(|v| v * k);
+    let k = |v: f32| {
+        let v = v * factor;
+        let r = v.round();
+        if to_device && (v - r).abs() < 0.06 { r } else { v }
+    };
+    let rect = |r: taffy::Rect<f32>| r.map(k);
     let overflow = l.scrollable_overflow_rect;
     Layout {
-        location: taffy::Point { x: l.location.x * k, y: l.location.y * k },
-        size: l.size.map(|v| v * k),
+        location: taffy::Point { x: k(l.location.x), y: k(l.location.y) },
+        size: l.size.map(k),
         scrollable_overflow_rect: taffy::ScrollableOverflow::new(rect(overflow.rect()), overflow.is_reversed()),
-        scrollbar_size: l.scrollbar_size.map(|v| v * k),
+        scrollbar_size: l.scrollbar_size.map(k),
         border: rect(l.border),
         padding: rect(l.padding),
         margin: rect(l.margin),
@@ -904,11 +915,11 @@ fn scale_layout(l: &Layout, k: f32) -> Layout {
 
 impl RoundTree for LayoutPassState<'_> {
     fn get_unrounded_layout(&self, node_id: NodeId) -> Layout {
-        scale_layout(self.node_from_id(node_id).unrounded_layout(), self.round_k)
+        scale_layout(self.node_from_id(node_id).unrounded_layout(), self.round_k, true)
     }
 
     fn set_final_layout(&mut self, node_id: NodeId, layout: &Layout) {
-        let layout = &scale_layout(layout, 1.0 / self.round_k);
+        let layout = &scale_layout(layout, 1.0 / self.round_k, false);
         *self.node_from_id_mut(node_id).final_layout_mut() = *layout;
         self.clamp_node_scroll_offset(dom_node_id(node_id));
     }

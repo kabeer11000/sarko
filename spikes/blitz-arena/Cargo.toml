@@ -15,6 +15,7 @@ fontique = "0.14"
 # sarko patches (vendor/stylo): sarko_seal_statics, anonymous-layer counter save/restore.
 stylo = "0.25"
 parley = "0.14"
+skrifa = "0.50" # canvas measureText ink bounds (same version vello and parley use)
 foldhash = "0.2"
 blitz-paint = "0.3.0-beta.7"
 anyrender = "0.16"

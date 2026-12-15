@@ -379,6 +379,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "skrifa",
  "string_cache",
  "stylo",
  "url",

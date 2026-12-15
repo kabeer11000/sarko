@@ -241,8 +241,17 @@ fn snap_as_border_width(len: Au, context: &Context) -> Au {
         return len;
     }
 
-    let au_per_dev_px = context.device().app_units_per_device_pixel();
-    std::cmp::max(Au(au_per_dev_px), Au(len.0 / au_per_dev_px * au_per_dev_px))
+    // sarko patch: in device pixels as floats. Whole app units per device pixel truncate at
+    // ratios like 2.25 (60 / 2.25 = 26.67 -> 26), so a 1px border became 1.95 device px and
+    // layout rounding drew it 1 px on one side and 2 on the other (tasks/render-quality.md).
+    let dpr = context.device().device_pixel_ratio().get();
+    if !(dpr > 0.0 && dpr.is_finite()) {
+        return len;
+    }
+    let dev = (len.to_f32_px() * dpr + 1e-4).floor().max(1.0);
+    // Rounded up to whole app units: never under the device width, so the box edge that
+    // layout rounds lands where an exact width would put it (blitz-dom snaps the excess).
+    Au((dev / dpr * app_units::AU_PER_PX as f32 - 1e-3).ceil() as i32)
 }
 
 impl ToComputedValue for BorderSideWidth {
