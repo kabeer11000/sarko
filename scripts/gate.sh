@@ -7,6 +7,9 @@
 # Never on C: -- scratch, profiles and TMP live under target-agents/gate-runs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# E: filled up once (2026-12-15): refuse to start under 20 GB free.
+free_gb=$(df -BG --output=avail /e | tail -1 | tr -dc 0-9)
+if [ "${free_gb:-0}" -lt 20 ]; then echo "gate: only ${free_gb} GB free on E: (need 20); not running"; exit 2; fi
 exe="${1:?usage: scripts/gate.sh <browser.exe> [run.mjs options]}"; shift
 export TMP=E:/Software/sarko/target-agents/gate-runs/tmp TEMP=E:/Software/sarko/target-agents/gate-runs/tmp
 mkdir -p "$TMP"
