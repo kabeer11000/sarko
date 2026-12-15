@@ -259,6 +259,17 @@ pub fn free_realm(ctx: *mut Context) {
     Engine.free_realm(ctx)
 }
 
+/// Node ids whose (weak) reflector the GC collected since the last call: nodes script can
+/// no longer reach (bindings/sm.rs `weak`). Call inside the tab's arena.
+pub fn take_dead_nodes(ctx: *mut Context) -> Vec<f64> {
+    Engine.take_dead_nodes(ctx)
+}
+
+/// A full GC of the context's runtime now.
+pub fn collect_garbage(ctx: *mut Context) {
+    Engine.collect_garbage(ctx)
+}
+
 /// Bytes of JS heap in use.
 pub fn heap_size(ctx: *mut Context) -> usize {
     Engine.heap_size(ctx)

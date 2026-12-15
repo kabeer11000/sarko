@@ -125,6 +125,8 @@ pub struct RealmDom {
     make: Heap<Value>,
     /// NodeList.prototype and HTMLCollection.prototype (boot JS, `setListProtos`).
     lists: [Heap<*mut JSObject>; 2],
+    /// Nodes whose weak reflector died in a GC (`sweep`), for `take_dead` outside the GC.
+    dead: std::cell::RefCell<Vec<Id>>,
 }
 
 impl RealmDom {
@@ -145,8 +147,9 @@ impl RealmDom {
         self.chunks[c].get_or_insert_with(|| Box::new(std::array::from_fn(|_| Heap::default())))[i].set(o);
     }
 
-    /// Called from the realm's extra-roots tracer (js_sm trace_ctx).
-    pub unsafe fn trace(&self, trc: *mut JSTracer) {
+    /// Called from the realm's extra-roots tracer (js_sm trace_ctx). Reflectors are roots,
+    /// except weak ones (`weak`), which `sweep` updates after the GC.
+    pub unsafe fn trace(&self, trc: *mut JSTracer, host: *mut c_void) {
         use mozjs::gc::Traceable;
         unsafe {
             self.make.trace(trc);
@@ -157,13 +160,56 @@ impl RealmDom {
             }
             for c in self.chunks.iter().flatten() {
                 for h in c.iter() {
-                    if !h.get().is_null() {
+                    let o = h.get();
+                    if !o.is_null() && !weak(host, slot(o, SLOT_ID).to_number()) {
                         h.trace(trc);
                     }
                 }
             }
         }
     }
+
+    /// The realm's weak-pointer callback (js_sm weak_ctx), during and after every GC: update
+    /// the cells of the weak reflectors (moved or dead) and remember the nodes of dead ones.
+    /// The same nodes are weak here as in `trace`: no script runs inside a GC.
+    pub unsafe fn sweep(&self, trc: *mut JSTracer, host: *mut c_void) {
+        unsafe {
+            for c in self.chunks.iter().flatten() {
+                for h in c.iter() {
+                    let o = h.get();
+                    if o.is_null() {
+                        continue;
+                    }
+                    let id = slot(o, SLOT_ID).to_number();
+                    if weak(host, id) && !mozjs::jsapi::JS_UpdateWeakPointerAfterGC(trc, h as *const Heap<*mut JSObject> as *mut _) {
+                        self.dead.borrow_mut().push(id);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Nodes whose reflector died since the last call (unreachable from script for good).
+    pub fn take_dead(&self) -> Vec<Id> {
+        std::mem::take(&mut *self.dead.borrow_mut())
+    }
+}
+
+/// Whether the reflector of node `id` is weak: a `<canvas>` with no parent and no children,
+/// which script can reach only through that reflector. Once it dies the canvas is garbage, and
+/// its bitmap (WebState.canvases, in the tab arena) is freed (web::drop_dead_canvases); before
+/// this every scratch canvas a page ever drew stayed for the life of the tab.
+/// ponytail: only such canvases; making every detached subtree collectable needs expando
+/// preservation and freeing the nodes (tasks/sitefix.md).
+unsafe fn weak(host: *mut c_void, id: Id) -> bool {
+    if host.is_null() || id <= 0.0 {
+        return false;
+    }
+    // Safety: a live host is the Root of the realm's tab (js_sm::SmCtx), read-only here.
+    let doc = unsafe { &(*(host as *const crate::engine::Root)).doc };
+    doc.get_node(blitz_dom::NodeId::from_u64(id as u64)).is_some_and(|n| {
+        n.parent.is_none() && n.children.is_empty() && n.element_data().is_some_and(|e| &*e.name.local == "canvas")
+    })
 }
 
 /// The SmCtx of the realm the code runs in.

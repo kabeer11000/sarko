@@ -150,9 +150,18 @@ fn selftest_run(app: &mut App, child: bool) {
             app.renderer = Some(blitz_arena::render::Renderer::offscreen(blitz_arena::render::Want::Gpu, app.w as u32, app.h as u32));
         }
         let t0 = Instant::now();
+        let secs = std::env::var("PROBE_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(25);
+        // PROBE_PROF=<file>: sample this thread (src/prof.rs) for PROBE_PROF_SECS (default
+        // PROBE_SECS) and write the stacks from a helper thread, so a hung loop is caught too.
+        if let (Ok(path), Some(p)) = (std::env::var("PROBE_PROF"), blitz_arena::prof::Prof::start()) {
+            let n = std::env::var("PROBE_PROF_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(secs);
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(n));
+                eprintln!("probe prof: {:?} samples -> {path}", p.finish(std::path::Path::new(&path)));
+            });
+        }
         app.new_tab(&url);
         let mut buf = vec![0u32; app.w * app.h];
-        let secs = std::env::var("PROBE_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(25);
         while t0.elapsed() < Duration::from_secs(secs) {
             app.pump_network();
             app.tick_js();
@@ -175,6 +184,9 @@ fn selftest_run(app: &mut App, child: bool) {
                     a.enter(|| blitz_arena::js::eval(ctx, &code, "probe-eval"));
                 }
             }
+            // Let what the code started settle (timers, GC-freed canvases, raster).
+            app.pump_network();
+            app.tick_js();
         }
         app.content_dirty = true;
         app.render_content(&mut buf);
@@ -199,13 +211,15 @@ fn selftest_run(app: &mut App, child: bool) {
         let words = text.split_whitespace().count();
         let scripts = root.js.scripts.len();
         let ink = buf[CHROME_H * app.w..].iter().filter(|&&p| p != 0xffffff).count();
+        let (canvases, canvas_bytes) = tab.arena().unwrap().enter(|| blitz_arena::web::canvas_stats(&mut *root as *mut _));
         println!(
-            "probe {url}: title {:?}, {scripts} scripts {:?}, js errors {}, text words {words}, ink {ink}, arena {}, js heap {}",
+            "probe {url}: title {:?}, {scripts} scripts {:?}, js errors {}, text words {words}, ink {ink}, arena {}, js heap {}, canvases {canvases} ({})",
             tab.title,
             root.js.progress(),
             root.js.errors,
             mb(tab.arena().unwrap().used()),
-            if root.js.has_ctx() { mb(blitz_arena::js::heap_size(root.js.ctx as *mut _)) } else { "-".into() }
+            if root.js.has_ctx() { mb(blitz_arena::js::heap_size(root.js.ctx as *mut _)) } else { "-".into() },
+            mb(canvas_bytes)
         );
         if gpu {
             // PROBE_SCROLL_BY="40,40,..." (P3 layers): scroll by each step, presenting a frame
