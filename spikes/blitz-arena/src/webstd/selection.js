@@ -12,7 +12,10 @@
     return v;
   };
   const need = (args, n, what) => { if (args.length < n) throw new TypeError("Failed to execute '" + what + "': " + n + ' argument(s) required, but only ' + args.length + ' present.'); };
+  // A node of another document's realm (an iframe): outside every tree native ranges see.
+  const FOREIGN = { foreign: true };
   const node = (n, what, doctypeOk) => {
+    if (!(n instanceof NodeC) && n !== null && typeof n === 'object' && typeof n.__id === 'number' && typeof n.nodeType === 'number') throw FOREIGN;
     if (!(n instanceof NodeC) || typeof n.__id !== 'number') throw new TypeError("Failed to execute '" + what + "': parameter is not of type 'Node'.");
     if (n.nodeType === 10 && !doctypeOk) throw new DOMException('The node is a doctype.', 'InvalidNodeTypeError');
     return n.__id;
@@ -216,7 +219,13 @@
     setPosition(n, o) { need(arguments, 1, 'setPosition'); return this.collapse(n, o); }
     collapseToStart() { done(N(884, 0)); }
     collapseToEnd() { done(N(884, 1)); }
-    extend(n, o) { need(arguments, 1, 'extend'); done(N(878, node(n, 'extend'), u32(o))); }
+    extend(n, o) {
+      need(arguments, 1, 'extend');
+      const id = node(n, 'extend', true);
+      // Outside this document: nothing happens (checked before the doctype rule).
+      if (n.nodeType === 10 && n.getRootNode() === document) throw new DOMException('The node is a doctype.', 'InvalidNodeTypeError');
+      done(N(878, id, u32(o)));
+    }
     setBaseAndExtent(a, ao, f, fo) { need(arguments, 4, 'setBaseAndExtent'); done(N(879, node(a, 'setBaseAndExtent', true), u32(ao), node(f, 'setBaseAndExtent', true), u32(fo))); }
     selectAllChildren(n) { need(arguments, 1, 'selectAllChildren'); done(N(880, node(n, 'selectAllChildren'))); }
     deleteFromDocument() { done(N(881)); }
@@ -228,6 +237,18 @@
     modify(alter, dir, gran) { N(882, String(alter), String(dir), String(gran)); bump(); }
     toString() { return N(883); }
   }
+  // Another document's node: a range moved there leaves the selection; selection methods
+  // given one do nothing (its root is not this document).
+  // ponytail: the Range itself is not re-rooted (native ranges hold this document's nodes).
+  const foreignSafe = (proto, names, onForeign) => {
+    for (const k of names) {
+      const f = proto[k];
+      proto[k] = { [k](...a) { try { return f.apply(this, a); } catch (e) { if (e !== FOREIGN) throw e; return onForeign(this); } } }[k];
+    }
+  };
+  foreignSafe(Range.prototype, ['setStart', 'setEnd', 'setStartBefore', 'setStartAfter', 'setEndBefore', 'setEndAfter', 'selectNode', 'selectNodeContents'],
+    (r) => { if (selRange() === r) { N(876); bump(); } });
+  foreignSafe(Selection.prototype, ['collapse', 'setPosition', 'extend', 'setBaseAndExtent', 'selectAllChildren'], () => undefined);
   const selection = Object.create(Selection.prototype);
   globalThis.getSelection = () => selection;
   document.getSelection = () => selection;
@@ -267,13 +288,15 @@
   const COLOR_KEYWORDS = /^(inherit|initial|reset|currentcolor|unset|revert)$/i;
   const colorData = (v) => {
     if (COLOR_KEYWORDS.test(v)) return v.toLowerCase();
-    const probe = document.createElement('span');
+    // An invalid value leaves the probe with its parent's (unlikely) color: kept as given.
+    const outer = document.createElement('span'), probe = document.createElement('span');
+    outer.style.color = 'rgb(1, 2, 3)';
     probe.style.color = v;
-    if (!probe.style.color) return v;
-    (document.body || document.documentElement).appendChild(probe);
+    outer.appendChild(probe);
+    (document.body || document.documentElement).appendChild(outer);
     const c = getComputedStyle(probe).color;
-    probe.remove();
-    return c;
+    outer.remove();
+    return c === 'rgb(1, 2, 3)' ? v : c;
   };
   const inputData = (c, value) => {
     if (c === 'inserttext' || c === 'inserthtml' || c === 'createlink' || c === 'fontname') return value;
@@ -296,10 +319,12 @@
       if (type !== 'paste' && dt.types.length) N(897, source, location.origin, dt.getData('text/plain'));
       return true;
     }
-    if (type === 'paste') return userEdit('insertFromPaste', 'inserttext', dt.getData('text/plain'), dt), true;
+    // execCommand (source 1) fires input only, as for every command.
+    const noBefore = source === 1;
+    if (type === 'paste') return userEdit('insertFromPaste', 'inserttext', dt.getData('text/plain'), dt, null, noBefore), true;
     if (selection.isCollapsed) return true;
     N(897, source, location.origin, String(selection));
-    if (type === 'cut' && hostOf(selection.anchorNode)) userEdit('deleteByCut', 'delete', null);
+    if (type === 'cut' && hostOf(selection.anchorNode)) userEdit('deleteByCut', 'delete', null, null, null, noBefore);
     return true;
   };
 
@@ -308,20 +333,22 @@
     const c = String(cmd).toLowerCase();
     if (c === 'copy' || c === 'cut' || c === 'paste') return clipAction(c, 1);
     const host = hostOf(selection.anchorNode);
+    // Browsers fire input for an enabled command even when its value was rejected.
+    const enabled = host && c in INPUT_TYPE && N(891, String(cmd), '') === true;
     const r = ex(890, cmd, value);
     bump();
-    if (r && host && c in INPUT_TYPE) fire(host, 'input', globalThis.InputEvent, { inputType: INPUT_TYPE[c], data: inputData(c, String(value)), dataTransfer: null });
+    if ((r || enabled) && host && c in INPUT_TYPE) fire(host, 'input', globalThis.InputEvent, { inputType: INPUT_TYPE[c], data: inputData(c, String(value)), dataTransfer: null });
     return r;
   };
 
   // ------------------------------------------------------------------ user editing
   // Keys in the focused editing host (src/input/keyboard.rs edit_key): beforeinput
   // (cancelable), the command, input. https://w3c.github.io/input-events/
-  function userEdit(inputType, cmd, data, dt, before) {
+  function userEdit(inputType, cmd, data, dt, before, noBefore) {
     const host = hostOf(selection.anchorNode);
     if (!host) return 0;
     const init = { inputType, data, dataTransfer: dt || null };
-    if (!fire(host, 'beforeinput', globalThis.InputEvent, Object.assign({ cancelable: true }, init))) return 1;
+    if (!noBefore && !fire(host, 'beforeinput', globalThis.InputEvent, Object.assign({ cancelable: true }, init))) return 1;
     if (before) before();
     N(890, cmd, data === null ? '' : String(data));
     bump();
@@ -362,6 +389,13 @@
   globalThis.__sarko_focus_host = (el) => {
     if (el.nodeType === 1 && ceState(el) === true && hostOf(el) === el && hostOf(selection.anchorNode) !== el) selection.collapse(el, 0);
   };
+  // Until the input shim replaces focus() (first input tick), the boot one calls it too.
+  for (let p = Object.getPrototypeOf(document.documentElement || document); p; p = Object.getPrototypeOf(p)) {
+    if (!Object.prototype.hasOwnProperty.call(p, 'focus')) continue;
+    const focus0 = p.focus;
+    p.focus = function focus(...args) { const r = focus0.apply(this, args); globalThis.__sarko_focus_host(this); return r; };
+    break;
+  }
 
   // Async Clipboard API (text): reading asks the embedder's policy (src/api/policy.rs,
   // "clipboard-read", default deny); writing is allowed unless the policy denies "clipboard-write".
@@ -437,6 +471,13 @@
     const n = document.createComment('');
     Object.setPrototypeOf(n, globalThis.DocumentType.prototype);
     Object.defineProperties(n, { nodeType: { value: 10 }, nodeName: { value: String(name) }, name: { value: String(name) }, publicId: { value: String(publicId) }, systemId: { value: String(systemId) } });
+    // A doctype has no children: https://dom.spec.whatwg.org/#concept-node-ensure-pre-insertion-validity
+    for (const k of ['insertBefore', 'appendChild', 'replaceChild']) {
+      Object.defineProperty(n, k, { value: function (c) {
+        if (!(c instanceof NodeC)) throw new TypeError("Failed to execute '" + k + "' on 'Node': parameter 1 is not of type 'Node'.");
+        throw new DOMException('A doctype cannot have children.', 'HierarchyRequestError');
+      }, writable: true, configurable: true });
+    }
     return n;
   };
   // The document's doctype: Blitz's parser drops it, so the document gets one as its first
