@@ -117,6 +117,7 @@ Measured with the bench + corpus, not by feel:
 - [todo] P1 Content Security Policy, X-Frame-Options, sandboxed iframes
 
 ## Rendering and performance
+- [wip] P0 sarko vs Edge main-thread perf (scroll/hover/idle fixed; open: CSS animations on the compositor, first paint, window named lookups) -- perf2.md
 - [done] GPU renderer outside the arena -- gpu-render.md
 - [wip] P1 Renderer baseline memory (~635 MB GPU at first paint per bench) and startup time --
   render-memory.md

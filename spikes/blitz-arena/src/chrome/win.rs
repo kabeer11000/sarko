@@ -4,7 +4,15 @@
 
 use std::path::Path;
 use windows_sys::Win32::Foundation::{HWND, RECT};
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWNORMAL, SetWindowPlacement, WINDOWPLACEMENT};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, QS_ALLINPUT, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWNORMAL, SetWindowPlacement, WINDOWPLACEMENT};
+
+/// Block until this thread's windows have input or other messages, or `ms` pass. The idle
+/// browser loop waits here instead of sleeping out its 16 ms, so input is handled when it
+/// arrives (it used to wait for the rest of the sleep: 8 ms on average).
+pub fn wait_input(ms: u32) {
+    // SAFETY: no handles; waits on the calling thread's message queue.
+    unsafe { MsgWaitForMultipleObjectsEx(0, std::ptr::null(), ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
+}
 
 fn prefs(dir: &Path) -> String {
     std::fs::read_to_string(dir.join("ui.txt")).unwrap_or_default()

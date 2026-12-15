@@ -295,12 +295,16 @@ impl Renderer {
     /// Paint `doc` into the region (x, y, w, h) of the frame. `arena` is the tab arena that owns
     /// `doc`; style and layout must be resolved (and the scroll set) beforehand, inside it. Call
     /// once per visible document per frame, then `present()`.
+    #[cfg_attr(not(debug_assertions), allow(unused_variables))]
     pub fn paint_document(&mut self, arena: &Arena, doc: &mut BaseDocument, region: (u32, u32, u32, u32)) {
         let (x, y, w, h) = self.device(region);
         let scale = doc.viewport().scale_f64(); // DPI x page zoom (src/chrome)
         if w == 0 || h == 0 {
             return;
         }
+        // Debug builds only: used() walks the slot's pages with VirtualQuery (4-10% of the main
+        // thread on animated pages when it ran in release).
+        #[cfg(debug_assertions)]
         let before = arena.used();
         let (t0, fx0) = (std::time::Instant::now(), blitz_paint::effects_time());
         // CPU: time inside the paint closure (the rest of render() is raster).
@@ -390,7 +394,8 @@ impl Renderer {
         self.stats.effects += fx;
         self.stats.scene += walk - fx;
         self.stats.raster += total - walk;
-        debug_assert_eq!(arena.used(), before, "painting allocated in the tab arena");
+        #[cfg(debug_assertions)]
+        assert_eq!(arena.used(), before, "painting allocated in the tab arena");
     }
 
     /// Fill a region with a 0RGB colour (blank or loading tabs).

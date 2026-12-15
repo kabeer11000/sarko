@@ -28,7 +28,7 @@ static GLOBAL: arena::Router = arena::Router;
 /// Elsewhere minifb's defaults until a native layer exists (tasks/linux-port.md).
 #[cfg(windows)]
 mod os_win {
-    pub use blitz_arena::chrome::win::{dark_theme, restore_placement, save_placement, title_bar};
+    pub use blitz_arena::chrome::win::{dark_theme, restore_placement, save_placement, title_bar, wait_input};
     pub use blitz_arena::dnd::os::register as register_drops;
     pub use blitz_arena::embed::win::{dpi_aware, dpi_scale};
 }
@@ -43,9 +43,25 @@ mod os_win {
     pub fn title_bar(_: usize, _: bool) {}
     pub fn register_drops(_: usize) {}
     pub fn dpi_aware() {}
+    pub fn wait_input(ms: u32) {
+        std::thread::sleep(std::time::Duration::from_millis(ms as u64));
+    }
     pub fn dpi_scale(_: isize) -> f64 {
         1.0
     }
+}
+
+/// A loop turn that painted nothing: wait for input or the rest of a 16 ms frame, then pump
+/// the window's messages. minifb's own limiter slept the whole remainder, so input that
+/// arrived meanwhile waited 8 ms on average before the page saw it.
+fn idle_update(window: &mut Window, t_frame: Instant) {
+    let left = Duration::from_millis(16).saturating_sub(t_frame.elapsed());
+    if !left.is_zero() {
+        os_win::wait_input(left.as_millis() as u32);
+    }
+    window.set_target_fps(0);
+    window.update();
+    window.set_target_fps(60); // paces painted frames without a vsync wait (CPU renderer)
 }
 
 fn wait_loaded(app: &mut App, secs: u64) {
@@ -924,7 +940,7 @@ fn run() {
                     break;
                 }
             } else {
-                window.update();
+                idle_update(&mut window, t_frame);
             }
             continue;
         }
@@ -943,7 +959,7 @@ fn run() {
             }
             app.shell.stats.frame(t_frame.elapsed().as_secs_f64() * 1000.0);
         } else {
-            window.update();
+            idle_update(&mut window, t_frame);
         }
     }
     os_win::save_placement(&dir, hwnd);
