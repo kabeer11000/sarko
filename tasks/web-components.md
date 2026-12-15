@@ -252,19 +252,28 @@ object from `D.path`), vendor/blitz-html `parse_document_into` (sarko patch). Sh
 hooks: jsdom.rs `native` now wraps `dispatch` and calls `shadow::after_op` (slotchange
 signal), `set_attr` also calls it and redistributes the tree a renamed slot is in; op 17 takes
 the host list from `Shadow::detach`; op 41 also lists elements with an `is` attribute.
+forms.js reads `ev.__origin` (the target before retargeting, set by prelude dispatch) for
+default actions, so a click retargeted to a host still submits/toggles the inner control.
+vendor/blitz-dom (sarko patches): `get_client_bounding_rect` returns zeros for nodes without
+a box chain and `physical_unrounded_geometry` tolerates removed nodes (stale containing
+blocks once unassigned nodes moved under the holder, below).
 
 - **Slots**: distribution records each slot's assigned nodes (`Shadow.assigned`) and signals
   slots whose assignment changed, including slots that left the tree; the engine then calls
   `__sarko_slotchange`, which fires `slotchange` from a microtask. Manual slot assignment
   (`slotAssignment: "manual"`, `slot.assign()`), `assignedNodes({flatten})`,
   `assignedElements`, `assignedSlot` (null for closed trees) natively. A slot that is itself a
-  light child of a nested host redistributes both trees.
+  light child of a nested host redistributes both trees. Unassigned light children are moved
+  under a `<sarko-unassigned style="display: none">` holder inside the host (not a light
+  child, invisible to the logical tree) so they stay in the native tree: querySelectorAll,
+  getElementById and focusability keep working on them.
 - **Events**: the dispatch path follows DOM: a slotted node's parent is its slot, non-composed
   events stop at the target's shadow root, `event.target` is retargeted per listener, a host
   reached from its shadow tree is AT_TARGET in both passes, the target is cleared after
   dispatch when it is inside a shadow tree, `composedPath()` hides closed trees from outside
   (spec algorithm with root-of-closed-tree / slot-in-closed-tree flags). Without shadow roots
-  op 906 returns the plain ancestor list (no extra work). Not done: relatedTarget retargeting.
+  op 906 returns the plain ancestor list (no extra work). relatedTarget is retargeted per
+  item; an event whose relatedTarget retargets to the target itself is not dispatched.
 - **ElementInternals**: attachInternals per spec, CustomStateSet (setlike; `:state()` does not
   match in CSS), shadowRoot only when "available to element internals" (root flag 64: attached
   while custom/constructing, or declarative), ARIA default semantics stored, form-associated
@@ -284,10 +293,20 @@ the host list from `Shadow::detach`; op 41 also lists elements with an `is` attr
 | shadow-dom/ + custom-elements/ + dom/ + dynamic-markup-insertion | baseline | +655 new passes |
 | custom-elements/builtin-coverage | 176 / 374 | 352 / 374 |
 
+Bench (release, quick, vs a master build): dom suite inner_html 20.8 -> 10.5 ms, clone_deep
+203 -> 155 ms, clone_deep_shadow 174 -> 115 ms (one run). Hibernation over 4 alternating
+`--only hib` runs: hibernate time unchanged (timers median 17.5 vs 17.3 ms; an earlier +24%
+was noise), snapshot at most +0.3 MB (timers +4.8%). Arena used: timers +10.5% (10.89 ->
+12.03 MB), cards +5.3%; accepted by the lead as GC timing, not growth: the value moves in
+~1 MB steps with where the collector stops, not with boot JS size. Evidence: with
+`SARKO_BOOT_JS_DIR` serving internals.js minus its ARIA accessor block (26 lines), timers is
+10.37 MB (5% under master) and article 22.18 MB, below both master (23.82) and the build
+with no internals.js at all (23.16).
+
 ### Not done (next)
 - Custom element reactions in other documents: needs real Document objects for
   createHTMLDocument/createDocument/`new Document()` (inert documents are plain objects, their
   nodes are not "connected"), per-node owner document and adoptNode with adoptedCallback.
-- relatedTarget retargeting (event-with-related-target, focus events), focus delegation
-  (delegatesFocus), elementFromPoint through shadow roots.
+- Focus delegation (delegatesFocus), focus events through shadow roots, elementFromPoint
+  through shadow roots.
 - Element ARIA reflection (cluster #2, generated reflection).
