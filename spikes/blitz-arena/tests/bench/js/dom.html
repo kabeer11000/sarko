@@ -63,6 +63,16 @@ var cases = {
   style_read: function () { for (var r = 0; r < 10; r++) for (var i = 0; i < items.length; i++) sink += items[i].style.transform.length; },
   // 20k getBoundingClientRect on a laid-out tree (no writes in between).
   rect: function () { for (var r = 0; r < 10; r++) for (var i = 0; i < items.length; i++) sink += items[i].getBoundingClientRect().width > 0 ? 1 : 0; },
+  // 20 innerHTML serializations of the 4101-node tree (shadow/html.rs serializer).
+  inner_html: function () { for (var r = 0; r < 20; r++) sink += root.innerHTML.length; },
+  // 20 deep clones of the tree (Blitz deep clone while the document has no shadow roots).
+  clone_deep: function () { for (var r = 0; r < 20; r++) sink += root.cloneNode(true).childNodes.length; },
+  // The same once a shadow root exists anywhere (logical clone, shadow/html.rs). Keep last:
+  // the shadow root it attaches changes the clone path for every later case.
+  clone_deep_shadow: function () {
+    if (!window.__host) { window.__host = document.createElement('div'); document.body.appendChild(window.__host); window.__host.attachShadow({ mode: 'open' }).innerHTML = '<slot></slot>'; }
+    for (var r = 0; r < 20; r++) sink += root.cloneNode(true).childNodes.length;
+  },
 };
 
 var names = Object.keys(cases), results = {}, errors = [], k = 0, rep = 0, times = [];

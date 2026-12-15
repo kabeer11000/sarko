@@ -800,7 +800,7 @@ thread_local! {
     static DOC_ID: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-fn to_js(n: NodeId) -> f64 {
+pub(crate) fn to_js(n: NodeId) -> f64 {
     if n.as_u64() == DOC_ID.with(|d| d.get()) { 0.0 } else { n.as_u64() as f64 }
 }
 
@@ -886,6 +886,7 @@ pub(crate) fn set_attr(r: &mut Root, n: NodeId, name: &str, value: &str) {
         if let Some(h) = h {
             sh.distribute(doc, h);
         }
+        crate::shadow::after_op(r); // shadow-dom: slotchange
     }
 }
 
@@ -895,8 +896,14 @@ pub(crate) fn is_template(doc: &BaseDocument, n: NodeId) -> bool {
 
 /// Native op dispatcher (op table: CLAUDE.md "Shared registries"). A duplicate op number is a
 /// compile error, not a silently shadowed arm.
-#[deny(unreachable_patterns)]
 pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
+    let ret = dispatch(p, op, a);
+    crate::shadow::after_op(p); // shadow-dom: slotchange events for this op's redistributions
+    ret
+}
+
+#[deny(unreachable_patterns)]
+fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     let r = root(p);
     let none = Arg::None;
     let arg = |i: usize| a.get(i).unwrap_or(&none);

@@ -6,7 +6,9 @@ use blitz_dom::{local_name, ns, BaseDocument, LocalName, NodeData, NodeId, QualN
 use std::collections::HashMap;
 
 mod html;
+mod slots;
 pub use html::native;
+pub use slots::after_op;
 
 // Shadow DOM. Blitz has no shadow trees, so the native tree is the *composed* (flat) tree
 // that Blitz styles and renders: host > <sarko-shadow-root style=display:contents> > shadow
@@ -30,6 +32,15 @@ pub struct Shadow {
     pub(crate) flags: HashMap<u64, u32>,
     /// The next innerHTML parse creates declarative shadow roots (setHTMLUnsafe, op 901).
     pub(crate) dsd: bool,
+    /// slot -> (host, assigned nodes) as of the last distribution (slots.rs).
+    pub(crate) assigned: HashMap<u64, (u64, Vec<u64>)>,
+    /// Imperative slot API: slot -> manually assigned nodes, node -> its manual slot.
+    pub(crate) manual: HashMap<u64, Vec<u64>>,
+    pub(crate) manual_of: HashMap<u64, u64>,
+    /// Slots whose assigned nodes changed (HTML "signal a slot change"), and whether the JS
+    /// microtask that fires their slotchange events is already queued.
+    pub(crate) slot_changes: Vec<u64>,
+    pub(crate) slot_signal: bool,
 }
 
 pub(crate) fn nid(k: u64) -> NodeId {
@@ -184,17 +195,35 @@ impl Shadow {
                 self.fallback.insert(k, kids);
             }
         }
-        let names: Vec<String> = slots.iter().map(|&s| doc.get_node(s).and_then(|n| n.attr(local_name!("name"))).unwrap_or("").to_string()).collect();
         let mut assigned: HashMap<u64, Vec<NodeId>> = HashMap::new();
-        for &l in self.light.get(&host).map(|v| v.as_slice()).unwrap_or(&[]) {
-            let n = doc.get_node(nid(l));
-            let name = n.and_then(|n| n.attr(LocalName::from("slot"))).unwrap_or("");
-            let slottable = n.is_some_and(|n| matches!(n.data, NodeData::Element(_) | NodeData::Text(_)));
-            match names.iter().position(|x| x == name) {
-                Some(i) if slottable => assigned.entry(slots[i].as_u64()).or_default().push(nid(l)),
-                _ => detach(doc, nid(l)),
+        let light: &[u64] = self.light.get(&host).map(|v| v.as_slice()).unwrap_or(&[]);
+        let slottable = |doc: &BaseDocument, l: u64| doc.get_node(nid(l)).is_some_and(|n| matches!(n.data, NodeData::Element(_) | NodeData::Text(_)));
+        if self.flags.get(&rk).is_some_and(|f| f & html::MANUAL_SLOTS != 0) {
+            // DOM "find slottables", manual: the slot's manually assigned nodes that are
+            // children of the host, in assignment order.
+            for &s in &slots {
+                let got: Vec<NodeId> = self.manual.get(&s.as_u64()).into_iter().flatten().filter(|&&l| light.contains(&l) && slottable(doc, l)).map(|&l| nid(l)).collect();
+                if !got.is_empty() {
+                    assigned.insert(s.as_u64(), got);
+                }
+            }
+            let taken: std::collections::HashSet<NodeId> = assigned.values().flatten().copied().collect();
+            for &l in light {
+                if !taken.contains(&nid(l)) {
+                    detach(doc, nid(l));
+                }
+            }
+        } else {
+            let names: Vec<String> = slots.iter().map(|&s| doc.get_node(s).and_then(|n| n.attr(local_name!("name"))).unwrap_or("").to_string()).collect();
+            for &l in light {
+                let name = doc.get_node(nid(l)).and_then(|n| n.attr(LocalName::from("slot"))).unwrap_or("");
+                match names.iter().position(|x| x == name) {
+                    Some(i) if slottable(doc, l) => assigned.entry(slots[i].as_u64()).or_default().push(nid(l)),
+                    _ => detach(doc, nid(l)),
+                }
             }
         }
+        self.note_assignment(host, &slots, &assigned);
         for &s in &slots {
             let want: Vec<NodeId> = match assigned.get(&s.as_u64()) {
                 Some(v) => v.clone(),

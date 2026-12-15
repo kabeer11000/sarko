@@ -223,8 +223,18 @@ impl Shadow {
         }
         // A template serializes its contents.
         let n = node.element_data().and_then(|e| e.template_contents).unwrap_or(n);
-        for c in self.children(doc, n) {
-            self.node(doc, c, Some(n), o, out);
+        // No Vec per node: walk the logical list or the native children in place.
+        match self.list(n) {
+            Some(v) => {
+                for &c in v {
+                    self.node(doc, nid(c), Some(n), o, out);
+                }
+            }
+            None => {
+                for &c in doc.get_node(n).map_or(&[][..], |x| &x.children[..]) {
+                    self.node(doc, c, Some(n), o, out);
+                }
+            }
         }
     }
 
@@ -317,16 +327,28 @@ fn is_void(tag: &str) -> bool {
 
 /// HTML "escaping a string" (attribute mode also escapes `"`; both escape `<` and `>`).
 fn escape(s: &str, attr: bool, out: &mut String) {
-    for c in s.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '\u{a0}' => out.push_str("&nbsp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' if attr => out.push_str("&quot;"),
-            c => out.push(c),
-        }
+    // Byte scan, copying unescaped runs whole (the common case is no escape at all).
+    let b = s.as_bytes();
+    let mut start = 0;
+    let mut i = 0;
+    while i < b.len() {
+        let (rep, len) = match b[i] {
+            b'&' => ("&amp;", 1),
+            b'<' => ("&lt;", 1),
+            b'>' => ("&gt;", 1),
+            b'"' if attr => ("&quot;", 1),
+            0xC2 if b.get(i + 1) == Some(&0xA0) => ("&nbsp;", 2),
+            _ => {
+                i += 1;
+                continue;
+            }
+        };
+        out.push_str(&s[start..i]);
+        out.push_str(rep);
+        i += len;
+        start = i;
     }
+    out.push_str(&s[start..]);
 }
 
 pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
@@ -335,6 +357,9 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     let none = Arg::None;
     let arg = |i: usize| a.get(i).unwrap_or(&none);
     let node = |doc: &BaseDocument, i: usize| crate::jsdom::id_of(arg(i)).filter(|&n| doc.get_node(n).is_some());
+    if (906..=910).contains(&op) {
+        return super::slots::native(p, op, a);
+    }
     let doc: &mut BaseDocument = &mut r.doc;
     let sh = &mut r.js.shadow;
     match op {
