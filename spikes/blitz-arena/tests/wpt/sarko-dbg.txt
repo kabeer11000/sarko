@@ -1,0 +1,16 @@
+/html/interaction/focus/sequential-focus-navigation-starting-point.tentative.html
+/html/semantics/document-metadata/the-style-element/sheet-with-disconnected-style.html
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-horizontal-far.html
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-move-into-script-disabled-iframe.html
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-negative-margin.html
+/html/semantics/embedded-content/the-img-element/move-element-and-scroll.html
+/html/semantics/forms/form-submission-0/form-double-submit-default-action.html
+/html/semantics/forms/form-submission-0/form-double-submit-input-type-change.html
+/html/semantics/forms/form-submission-0/form-double-submit-preventdefault-click.html
+/html/semantics/forms/form-submission-0/form-double-submit-requestsubmit.html
+/html/semantics/forms/form-submission-0/form-submission-algorithm.html
+/html/semantics/forms/form-submission-0/request-submit-activation.html
+/html/semantics/forms/the-input-element/input-type-change-submit.html
+/html/semantics/forms/the-input-element/radio-focus-navigation-checked.html
+/html/semantics/links/following-hyperlinks/activation-behavior.window.html
+/html/semantics/scripting-1/the-script-element/execution-timing/039.html

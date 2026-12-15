@@ -420,3 +420,16 @@ A WPT compare after merging editing (7467570) flagged three tests. Fixes (branch
   recursively through contents nodes if that crash site shows up again.
 - Compare vs baseline: dom/nodes 0 regressions (+177 new passes vs the 12-15 baseline),
   html/dom 0 (+38), html/semantics/interactive-elements 0.
+
+## triage1 stream (2026-12-15): url/ and html/ timeouts
+Details and remaining work: tasks/triage1.md. Run: url-patched release exe, boot JS from the
+branch (SARKO_BOOT_JS_DIR), 6-8 jobs, under load from other agents.
+| directory | before (expect/) | after | regressions |
+|---|---:|---:|---:|
+| url | 6234 / 9308 | 9175 / 9308 | 0 |
+| dom (JS changes: baseURI, URL) | 7279 / 12447 | 8070 / 14158 | 0 (baseline predates master drift) |
+| fetch, xhr, FileAPI | baseline | +6 | 2 expected (xhr: `www1.127.0.0.1` is an invalid host, open() now throws) |
+| html (JS changes only) | 70341 / 92607 | 70440 / 92571 | 0 real: interestfor CSS (known master regression) and lazy-image/render-blocking flakes reproduce on master |
+Root causes fixed: see tasks/triage1.md (URL Standard domain parser in vendor/url, document
+base URL and `<base>`, HTMLHyperlinkElementUtils, URL validation in XHR/beacon/Location/open,
+one URLSearchParams).
