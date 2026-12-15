@@ -8,23 +8,26 @@
 /dom/abort/timeout.any.html	OK	3/3
 /dom/attributes-are-nodes.html	OK	0/4	passes
 /dom/collections/HTMLCollection-as-prototype.html	OK	0/2	passes
-/dom/collections/HTMLCollection-delete.html	OK	2/4
-	FAIL	Loose name
-	FAIL	Strict name
-/dom/collections/HTMLCollection-detached-root-gc.html	OK	0/5	passes
+/dom/collections/HTMLCollection-delete.html	OK	1/4	passes
+	PASS	Loose id
+/dom/collections/HTMLCollection-detached-root-gc.html	OK	4/5
+	FAIL	children
 /dom/collections/HTMLCollection-empty-name.html	OK	7/7
 /dom/collections/HTMLCollection-iterator.html	OK	3/6
 	FAIL	HTMLCollection does not have iterable's entries method.
 	FAIL	HTMLCollection does not have iterable's forEach method.
 	FAIL	HTMLCollection does not have iterable's values method.
-/dom/collections/HTMLCollection-live-item-removal.html	OK	0/2	passes
-/dom/collections/HTMLCollection-live-mutations.window.html	OK	0/5	passes
-/dom/collections/HTMLCollection-own-props.html	OK	0/8	passes
-/dom/collections/HTMLCollection-supported-property-indices.html	OK	3/7	passes
-	PASS	Handling of property names that look like integers around 2^31
+/dom/collections/HTMLCollection-live-item-removal.html	OK	2/2
+/dom/collections/HTMLCollection-live-mutations.window.html	OK	4/5
+	FAIL	HTMLCollection live mutations: HTMLCollection ownPropertyNames
+/dom/collections/HTMLCollection-own-props.html	OK	6/8
+	FAIL	Setting non-array index while named property exists (loose)
+	FAIL	Setting non-array index while named property exists (strict)
+/dom/collections/HTMLCollection-supported-property-indices.html	OK	1/7	passes
 	PASS	Handling of property names that look like small nonnegative integers
-	PASS	Trying to set an expando with an indexed property name past the end of the list
-/dom/collections/HTMLCollection-supported-property-names.html	OK	0/6	passes
+/dom/collections/HTMLCollection-supported-property-names.html	OK	4/6
+	FAIL	Trying to set an expando that shadows a named property that gets added later
+	FAIL	Trying to set an expando that would shadow an already-existing named property
 /dom/collections/domstringmap-supported-property-names.html	OK	5/5
 /dom/collections/namednodemap-supported-property-names.html	OK	0/3	passes
 /dom/eventPathRemoved.html	OK	1/1
@@ -34,19 +37,31 @@
 /dom/events/AddEventListenerOptions-signal.any.html	OK	9/11
 	FAIL	Passing null as the signal should throw
 	FAIL	Passing null as the signal should throw (listener is also null)
-/dom/events/Body-FrameSet-Event-Handlers.html	OK	12/48	passes
-	PASS	Enumerate HTMLBodyElement.onblur
-	PASS	Enumerate HTMLBodyElement.onerror
-	PASS	Enumerate HTMLBodyElement.onfocus
-	PASS	Enumerate HTMLBodyElement.onload
-	PASS	Enumerate HTMLBodyElement.onresize
-	PASS	Enumerate HTMLBodyElement.onscroll
-	PASS	Enumerate HTMLFrameSetElement.onblur
-	PASS	Enumerate HTMLFrameSetElement.onerror
-	PASS	Enumerate HTMLFrameSetElement.onfocus
-	PASS	Enumerate HTMLFrameSetElement.onload
-	PASS	Enumerate HTMLFrameSetElement.onresize
-	PASS	Enumerate HTMLFrameSetElement.onscroll
+/dom/events/Body-FrameSet-Event-Handlers.html	OK	24/48
+	FAIL	Forward HTMLBodyElement.onblur to Window
+	FAIL	Forward HTMLBodyElement.onerror to Window
+	FAIL	Forward HTMLBodyElement.onfocus to Window
+	FAIL	Forward HTMLBodyElement.onload to Window
+	FAIL	Forward HTMLBodyElement.onresize to Window
+	FAIL	Forward HTMLBodyElement.onscroll to Window
+	FAIL	Forward HTMLFrameSetElement.onblur to Window
+	FAIL	Forward HTMLFrameSetElement.onerror to Window
+	FAIL	Forward HTMLFrameSetElement.onfocus to Window
+	FAIL	Forward HTMLFrameSetElement.onload to Window
+	FAIL	Forward HTMLFrameSetElement.onresize to Window
+	FAIL	Forward HTMLFrameSetElement.onscroll to Window
+	FAIL	Reflect HTMLBodyElement.onblur
+	FAIL	Reflect HTMLBodyElement.onerror
+	FAIL	Reflect HTMLBodyElement.onfocus
+	FAIL	Reflect HTMLBodyElement.onload
+	FAIL	Reflect HTMLBodyElement.onresize
+	FAIL	Reflect HTMLBodyElement.onscroll
+	FAIL	Reflect HTMLFrameSetElement.onblur
+	FAIL	Reflect HTMLFrameSetElement.onerror
+	FAIL	Reflect HTMLFrameSetElement.onfocus
+	FAIL	Reflect HTMLFrameSetElement.onload
+	FAIL	Reflect HTMLFrameSetElement.onresize
+	FAIL	Reflect HTMLFrameSetElement.onscroll
 /dom/events/CustomEvent.html	OK	2/3
 	FAIL	First parameter to initCustomEvent should be mandatory.
 /dom/events/Event-cancelBubble.html	OK	7/8
@@ -302,8 +317,7 @@
 	FAIL	wheel listener is passive with {passive:undefined} for Window
 /dom/events/pointer-event-document-move.html	OK	1/1
 /dom/events/preventDefault-during-activation-behavior.html	OK	1/1
-/dom/events/relatedTarget.window.html	OK	1/6	passes
-	PASS	Retarget a shadow-tree relatedTarget, part 2
+/dom/events/relatedTarget.window.html	OK	0/6	passes
 /dom/events/remove-all-listeners.html	OK	2/2
 /dom/events/scrolling/iframe-chains.html	OK	0/1	passes
 /dom/events/scrolling/input-text-scroll-event-when-using-arrow-keys.html	TIMEOUT	0/2	passes
@@ -456,8 +470,7 @@
 /dom/nodes/Comment-constructor.html	TIMEOUT	14/16
 	TIMEOUT	new Comment() should get the correct ownerDocument across globals
 	FAIL	new Comment(): null
-/dom/nodes/DOMImplementation-createDocument-no-browsing-context.html	OK	3/5
-	FAIL	createHTMLDocument: proxied event handlers on body are null without a window
+/dom/nodes/DOMImplementation-createDocument-no-browsing-context.html	OK	4/5
 	FAIL	new DOMImplementation() throws
 /dom/nodes/DOMImplementation-createDocument.html	OK	1/434	passes
 	PASS	DOMImplementation.createDocument(namespace, qualifiedName, doctype)
@@ -644,14 +657,9 @@
 /dom/nodes/Document-doctype.html	OK	0/2	passes
 /dom/nodes/Document-getElementById.html	OK	17/18
 	FAIL	changing attribute's value via `Attr` gotten from `Element.attribute`.
-/dom/nodes/Document-getElementsByClassName.html	OK	0/1	passes
-/dom/nodes/Document-getElementsByTagName.html	OK	14/18
-	FAIL	Should be able to set expando shadowing a proto prop (item)
-	FAIL	Should be able to set expando shadowing a proto prop (namedItem)
-	FAIL	getElementsByTagName() should be a live collection
-	FAIL	hasOwnProperty, getOwnPropertyDescriptor, getOwnPropertyNames
-/dom/nodes/Document-getElementsByTagNameNS.html	OK	13/14
-	FAIL	getElementsByTagNameNS() should be a live collection
+/dom/nodes/Document-getElementsByClassName.html	OK	1/1
+/dom/nodes/Document-getElementsByTagName.html	OK	18/18
+/dom/nodes/Document-getElementsByTagNameNS.html	OK	14/14
 /dom/nodes/Document-implementation.html	OK	1/2
 	FAIL	Getting implementation off the same document
 /dom/nodes/Document-importNode.html	OK	0/7	passes
@@ -727,16 +735,10 @@
 	FAIL	Element.closest with context node 'test4' and selector 'div > :scope'
 /dom/nodes/Element-firstElementChild-namespace.html	OK	1/1
 /dom/nodes/Element-firstElementChild.html	OK	1/1
-/dom/nodes/Element-getElementsByClassName.html	OK	2/3
-	FAIL	getElementsByClassName() should be a live collection
+/dom/nodes/Element-getElementsByClassName.html	OK	3/3
 /dom/nodes/Element-getElementsByTagName-change-document-HTMLNess.html	TIMEOUT	0/1	passes
-/dom/nodes/Element-getElementsByTagName.html	OK	15/19
-	FAIL	Should be able to set expando shadowing a proto prop (item)
-	FAIL	Should be able to set expando shadowing a proto prop (namedItem)
-	FAIL	getElementsByTagName() should be a live collection
-	FAIL	hasOwnProperty, getOwnPropertyDescriptor, getOwnPropertyNames
-/dom/nodes/Element-getElementsByTagNameNS.html	OK	15/16
-	FAIL	getElementsByTagNameNS() should be a live collection
+/dom/nodes/Element-getElementsByTagName.html	OK	19/19
+/dom/nodes/Element-getElementsByTagNameNS.html	OK	16/16
 /dom/nodes/Element-hasAttribute.html	OK	2/2
 /dom/nodes/Element-hasAttributes.html	OK	2/2
 /dom/nodes/Element-insertAdjacentElement.html	OK	0/6	passes
@@ -857,8 +859,8 @@
 	PASS	Iterator behavior of Node.childNodes
 /dom/nodes/Node-cloneNode-XMLDocument.html	OK	0/1	passes
 /dom/nodes/Node-cloneNode-document-allow-declarative-shadow-roots.window.html	OK	0/1	passes
-/dom/nodes/Node-cloneNode-document-with-doctype.html	OK	1/3	passes
-	PASS	Created with the createHTMLDocument
+/dom/nodes/Node-cloneNode-document-with-doctype.html	OK	2/3
+	FAIL	Created with DOMParser
 /dom/nodes/Node-cloneNode-parser-created-names.html	OK	2/2
 /dom/nodes/Node-cloneNode-svg.html	OK	2/4
 	FAIL	cloned <svg>'s xmlns:xlink attribute should have the right properties
@@ -881,13 +883,13 @@
 /dom/nodes/Node-isConnected-shadow-dom.html	OK	2/2
 /dom/nodes/Node-isConnected.html	OK	1/2
 	FAIL	Test with iframes
-/dom/nodes/Node-isEqualNode.html	OK	3/9	passes
+/dom/nodes/Node-isEqualNode.html	OK	4/9	passes
 	PASS	comments should be compared on data
 	PASS	document fragments should not be compared based on properties
+	PASS	documents should not be compared based on properties
 	PASS	text nodes should be compared on data
-/dom/nodes/Node-isSameNode.html	OK	7/9
+/dom/nodes/Node-isSameNode.html	OK	8/9
 	FAIL	attributes should be compared on reference
-	FAIL	documents should be compared on reference
 /dom/nodes/Node-lookupNamespaceURI.html	OK	0/68	passes
 /dom/nodes/Node-mutation-adoptNode.html	OK	0/2	passes
 /dom/nodes/Node-nodeName.html	OK	6/6
@@ -901,8 +903,7 @@
 /dom/nodes/Node-parentElement.html	OK	12/12
 /dom/nodes/Node-parentNode.html	OK	5/5
 /dom/nodes/Node-properties.html	ERROR	0/1
-/dom/nodes/Node-removeChild.html	OK	1/28	passes
-	PASS	Passing a value that is not a Node reference to removeChild should throw TypeError.
+/dom/nodes/Node-removeChild.html	OK	0/28	passes
 /dom/nodes/Node-replaceChild.html	OK	7/29	passes
 	PASS	Replacing a node with its next sibling should work (2 children)
 	PASS	Replacing a node with its next sibling should work (4 children)
@@ -911,7 +912,7 @@
 	PASS	Replacing the document element with a DocumentFragment containing a single element should work.
 	PASS	Replacing the document element with a single element should work.
 	PASS	replaceChild should work in the presence of mutation events.
-/dom/nodes/Node-textContent.html	ERROR	0/1
+/dom/nodes/Node-textContent.html	TIMEOUT	0/1
 /dom/nodes/NodeList-Iterable.html	OK	7/8
 	FAIL	live NodeLists are for-of iterable and update appropriately
 /dom/nodes/NodeList-live-mutations.window.html	OK	0/4	passes
@@ -1196,15 +1197,15 @@
 /dom/nodes/getElementById-namespaced-id.html	OK	0/4	passes
 /dom/nodes/getElementsByClassName-01.htm	OK	1/1
 /dom/nodes/getElementsByClassName-02.htm	OK	1/1
-/dom/nodes/getElementsByClassName-03.htm	OK	0/1	passes
+/dom/nodes/getElementsByClassName-03.htm	OK	1/1
 /dom/nodes/getElementsByClassName-04.htm	OK	1/1
-/dom/nodes/getElementsByClassName-05.htm	OK	0/1	passes
-/dom/nodes/getElementsByClassName-06.htm	OK	0/1	passes
+/dom/nodes/getElementsByClassName-05.htm	OK	1/1
+/dom/nodes/getElementsByClassName-06.htm	OK	1/1
 /dom/nodes/getElementsByClassName-07.htm	OK	1/1
 /dom/nodes/getElementsByClassName-08.htm	OK	1/1
 /dom/nodes/getElementsByClassName-09.htm	OK	1/1
 /dom/nodes/getElementsByClassName-12.htm	OK	1/1
-/dom/nodes/getElementsByClassName-13.htm	OK	0/1	passes
+/dom/nodes/getElementsByClassName-13.htm	OK	1/1
 /dom/nodes/getElementsByClassName-14.htm	OK	1/2
 	FAIL	document.getElementsByClassName(): case-insensitive (quirks mode)
 /dom/nodes/getElementsByClassName-15.htm	OK	1/1

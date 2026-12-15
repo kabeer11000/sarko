@@ -215,12 +215,49 @@
   Object.defineProperty(HTMLCollection.prototype, 'namedItem', { value(name) { name = String(name); if (!name) return null; for (const e of this) if (e.id === name || (e.namespaceURI === 'http://www.w3.org/1999/xhtml' && e.getAttribute('name') === name)) return e; return null; }, writable: true, enumerable: true, configurable: true });
   Object.assign(globalThis, { NodeList, HTMLCollection });
   B.setListProtos(NodeList.prototype, HTMLCollection.prototype);
-  // An HTMLCollection snapshot: read-only like the real (exotic) object, with named properties
-  // (id, and name for HTML elements) when `named` (document.images, forms, ...).
-  const collection = (a, named) => {
-    Object.setPrototypeOf(a, HTMLCollection.prototype);
-    if (named) for (const e of a) for (const k of [e.id, e.namespaceURI === HTML_NS ? e.getAttribute('name') : null]) if (k && !(k in a)) Object.defineProperty(a, k, { value: e, configurable: true });
-    return Object.freeze(a);
+  // A live HTMLCollection (https://dom.spec.whatwg.org/#concept-collection): `query` recomputes
+  // its items when the tree changed since the last read (op 920: the tree change counter), and
+  // the collection's own index and named properties follow. No native DOM proxy, whose
+  // handler would live outside the arena: indices are own accessors (read-only, enumerable),
+  // names (id, and name for HTML elements) own non-enumerable values.
+  // ponytail: own properties catch up on the next index, length, item or namedItem read, so
+  // `c.someId` or `i in c` right after a change can be stale (prototype getters cover any
+  // index below the largest length seen); upgrade path: a native exotic object whose handler
+  // sits at a fixed address.
+  const LIVE = new WeakMap();
+  const getters = [];
+  const getter = (i) => {
+    for (let k = getters.length; k <= i; k++) {
+      getters.push(function () { const s = LIVE.get(this); return s ? items(s)[k] : undefined; });
+      Object.defineProperty(HTMLCollection.prototype, k, { get: getters[k], configurable: true });
+    }
+    return getters[i];
+  };
+  const items = (s) => {
+    const gen = N(920);
+    if (s.gen === gen) return s.items;
+    s.gen = gen;
+    const c = s.c, was = s.items.length;
+    s.items = Array.from(s.query());
+    const n = s.items.length;
+    for (let i = n; i < was; i++) delete c[i];
+    for (let i = was; i < n; i++) Object.defineProperty(c, i, { get: getter(i), enumerable: true, configurable: true });
+    for (const k of s.names) delete c[k];
+    s.names = [];
+    for (const e of s.items) for (const k of [e.id, e.namespaceURI === HTML_NS ? e.getAttribute('name') : null]) {
+      // (an array index is never a name, even past the end)
+      if (k && !(k in c) && !(String(k >>> 0) === k && k !== '4294967295')) { Object.defineProperty(c, k, { value: e, configurable: true }); s.names.push(k); }
+    }
+    return s.items;
+  };
+  getter(15);
+  Object.defineProperty(HTMLCollection.prototype, 'length', { get() { const s = LIVE.get(this); return s ? items(s).length : 0; }, configurable: true });
+  const collection = (query) => {
+    const c = Object.create(HTMLCollection.prototype);
+    const s = { c, query, gen: -1, items: [], names: [] };
+    LIVE.set(c, s);
+    items(s);
+    return c;
   };
   Object.defineProperty(globalThis, '__sarko_collection', { value: collection, configurable: true });
 
@@ -235,17 +272,16 @@
     // (lowercase only: a type selector is case-insensitive for HTML elements, but other
     // namespaces match the qualified name exactly).
     // (a type selector also matches prefixed elements; the qualified name does not).
-    if (/^[a-z][a-z0-9-]*$/.test(qn)) return collection(this.querySelectorAll(qn).filter((e) => e.prefix === null));
-    const all = this.querySelectorAll('*');
-    if (qn === '*') return collection(all);
+    if (/^[a-z][a-z0-9-]*$/.test(qn)) return collection(() => this.querySelectorAll(qn).filter((e) => e.prefix === null));
+    if (qn === '*') return collection(() => this.querySelectorAll('*'));
     const lower = asciiLower(qn);
-    return collection(all.filter((e) => (e.namespaceURI === HTML_NS ? qualified(e) === lower : qualified(e) === qn)));
+    return collection(() => this.querySelectorAll('*').filter((e) => (e.namespaceURI === HTML_NS ? qualified(e) === lower : qualified(e) === qn)));
   };
   Element.prototype.getElementsByClassName = function (names) {
     const want = String(names).split(/[\t\n\f\r ]+/).filter(Boolean);
-    if (!want.length) return collection([]);
-    if (want.every((w) => /^-?[A-Za-z_][A-Za-z0-9_-]*$/.test(w))) return collection(this.querySelectorAll(want.map((w) => '.' + w).join('')));
-    return collection(this.querySelectorAll('*').filter((e) => { const c = e.classList; return want.every((w) => c.contains(w)); }));
+    if (!want.length) return collection(() => []);
+    if (want.every((w) => /^-?[A-Za-z_][A-Za-z0-9_-]*$/.test(w))) { const sel = want.map((w) => '.' + w).join(''); return collection(() => this.querySelectorAll(sel)); }
+    return collection(() => this.querySelectorAll('*').filter((e) => { const c = e.classList; return want.every((w) => c.contains(w)); }));
   };
   for (const k of ['children', 'childElementCount', 'firstElementChild', 'lastElementChild', 'querySelector', 'querySelectorAll', 'append', 'prepend', 'replaceChildren', 'getElementsByTagName', 'getElementsByClassName', 'innerHTML']) {
     Object.defineProperty(DocumentFragment.prototype, k, Object.getOwnPropertyDescriptor(Element.prototype, k));
@@ -278,7 +314,7 @@
   // https://dom.spec.whatwg.org/#concept-getelementsbytagnamens: "*" matches any namespace/name.
   Element.prototype.getElementsByTagNameNS = function (ns, local) {
     ns = ns === null || ns === undefined || ns === "" ? null : String(ns); local = String(local);
-    return collection(this.querySelectorAll("*").filter((e) => (local === "*" || e.localName === local) && (ns === "*" || e.namespaceURI === ns)));
+    return collection(() => this.querySelectorAll("*").filter((e) => (local === "*" || e.localName === local) && (ns === "*" || e.namespaceURI === ns)));
   };
 
   // --- Custom elements -------------------------------------------------------------------
@@ -454,8 +490,10 @@
 
   const NP = Node.prototype;
   const origInsert = NP.insertBefore, origRemoveChild = NP.removeChild, origClone = NP.cloneNode;
+  const adopt = globalThis.__sarko_adopt; delete globalThis.__sarko_adopt;
   NP.insertBefore = function (c, r) {
     if (!registry.size) return origInsert.call(this, c, r);
+    c = adopt(c);
     const nodes = c instanceof DocumentFragment ? c.childNodes : [c];
     const gone = nodes.flatMap((n) => customIn(n.__id));
     const out = origInsert.call(this, c, r);
@@ -632,34 +670,33 @@
   // Elements made by an inert document: their URL queries are UTF-8 (`urlOf` below).
   const inertEls = new WeakSet();
   Object.defineProperty(globalThis, '__sarko_inert', { value: inertEls });
+  // (webstd/selection.js dresses the root as the Document; it finds it via documentElement.)
   // `parsed`: [root, quirks] of a whole document parsed natively (Document.parseHTMLUnsafe).
-  function inertDocument(title, empty, parsed) {
+  function inertDocument(title, parsed) {
     const mk = noUpgrade(document.createElement);
-    const root = parsed ? wrap(parsed[0]) : document.createElement('#document-fragment');
-    if (!empty && !parsed) {
-      const html = document.createElement('html');
+    let root, html, head, body;
+    if (parsed) {
+      root = wrap(parsed[0]);
+      html = root.firstElementChild;
+      head = html && html.querySelector(':scope > head');
+      body = html && html.querySelector(':scope > body');
+    } else {
+      root = document.createElement('#document-fragment');
+      html = document.createElement('html'); head = document.createElement('head'); body = document.createElement('body');
       root.appendChild(html);
-      html.appendChild(document.createElement('head'));
-      html.appendChild(document.createElement('body'));
+      html.appendChild(head);
+      html.appendChild(body);
     }
     const q = (f) => (...a) => root[f](...a);
-    const tree = {};
-    // The tree lives under `root`: the document's children are root's children.
-    for (const k of ['appendChild', 'insertBefore', 'removeChild', 'replaceChild', 'append', 'prepend', 'contains', 'hasChildNodes']) tree[k] = { value: q(k) };
-    for (const k of ['childNodes', 'firstChild', 'lastChild', 'children', 'firstElementChild', 'lastElementChild', 'childElementCount']) tree[k] = { get: () => root[k] };
-    tree.documentElement = { get: () => root.firstElementChild };
-    tree.__root = { value: root }; // webstd/selection.js asDocument (an empty document has no documentElement)
-    tree.head = { get: () => root.querySelector('html > head') };
-    tree.body = { get: () => root.querySelector('html > body') };
-    return Object.defineProperties({ nodeType: 9, nodeName: '#document', title: title || '', defaultView: null, readyState: 'complete',
-      contentType: empty ? 'application/xml' : 'text/html', compatMode: parsed && parsed[1] ? 'BackCompat' : 'CSS1Compat', URL: 'about:blank', documentURI: 'about:blank', location: null, characterSet: 'UTF-8', charset: 'UTF-8', inputEncoding: 'UTF-8',
+    return { nodeType: 9, nodeName: '#document', documentElement: html, head, body, title: title || '', defaultView: null, readyState: 'complete',
+      contentType: 'text/html', compatMode: parsed && parsed[1] ? 'BackCompat' : 'CSS1Compat', URL: 'about:blank', documentURI: 'about:blank', location: null, characterSet: 'UTF-8', charset: 'UTF-8', inputEncoding: 'UTF-8',
       createElement(...a) { const e = mk.apply(this, a); inertEls.add(e); return e; }, createElementNS: noUpgrade(document.createElementNS), createTextNode: document.createTextNode, createComment: document.createComment,
       createProcessingInstruction: document.createProcessingInstruction, createDocumentFragment: document.createDocumentFragment, importNode: noUpgrade((n, d) => wrap(N(43, n.__id, d ? 1 : 0))), adoptNode: document.adoptNode,
       createTreeWalker: document.createTreeWalker, createRange: document.createRange, querySelector: q('querySelector'), querySelectorAll: q('querySelectorAll'),
-      getElementById: (id) => root.querySelector('#' + CSS.escape(String(id))), getElementsByTagName: q('getElementsByTagName'), addEventListener() {}, removeEventListener() {} }, tree);
+      getElementById: (id) => root.querySelector('#' + CSS.escape(String(id))), getElementsByTagName: q('getElementsByTagName'), addEventListener() {}, removeEventListener() {} };
   }
   hooks.inertDocument = inertDocument; // webstd/shadow.js: Document.parseHTMLUnsafe
-  document.implementation = { createHTMLDocument: (t) => inertDocument(t), createDocument: () => inertDocument('', true), createDocumentType: () => null, hasFeature: () => true };
+  document.implementation = { createHTMLDocument: (t) => inertDocument(t), createDocument: () => inertDocument(''), createDocumentType: () => null, hasFeature: () => true };
 
   // document.all: an IsHTMLDDA object made by the engine (falsy, typeof "undefined", but not
   // undefined), with the HTMLAllCollection surface over the live document. polymer-resin tests
@@ -978,8 +1015,10 @@
   const collection = globalThis.__sarko_collection;
   delete globalThis.__sarko_collection;
   const htmlOnly = (l) => l.filter((e) => e.namespaceURI === 'http://www.w3.org/1999/xhtml');
+  // [SameObject]: one live collection per attribute.
   for (const [k, sel] of [['scripts', 'script'], ['forms', 'form'], ['images', 'img'], ['links', 'a[href],area[href]'], ['anchors', 'a[name]'], ['embeds', 'embed'], ['plugins', 'embed']]) {
-    Object.defineProperty(document, k, { get: () => collection(htmlOnly(document.querySelectorAll(sel)), true), configurable: true });
+    let c = null;
+    Object.defineProperty(document, k, { get: () => c || (c = collection(() => htmlOnly(document.querySelectorAll(sel)))), configurable: true });
   }
   document.getElementsByName = (n) => document.querySelectorAll('[name="' + String(n).replace(/"/g, '\\"') + '"]');
   Object.defineProperty(document, 'activeElement', { get: () => document.body, configurable: true });

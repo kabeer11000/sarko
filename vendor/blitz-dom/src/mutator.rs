@@ -79,6 +79,9 @@ pub struct DocumentMutator<'doc> {
     /// Whether any mutation that affects rendered output has been performed
     mutations_occurred: bool,
 
+    /// sarko patch: whether anything changed, in or out of the document (BaseDocument::tree_gen)
+    touched: bool,
+
     /// The (latest) node which has been mounted in and had autofocus=true, if any
     #[cfg(feature = "autofocus")]
     node_to_autofocus: Option<NodeId>,
@@ -91,6 +94,9 @@ pub struct DocumentMutator<'doc> {
 impl Drop for DocumentMutator<'_> {
     fn drop(&mut self) {
         self.flush(); // Defined at bottom of file
+        if self.touched {
+            self.doc.tree_gen += 1; // sarko patch: see BaseDocument::tree_gen
+        }
         if self.mutations_occurred {
             self.doc.has_changes = true;
             self.doc.change_gen += 1; // sarko patch: see BaseDocument::change_gen
@@ -109,6 +115,7 @@ impl DocumentMutator<'_> {
             form_nodes: HashSet::new(),
             recompute_is_animating: false,
             mutations_occurred: false,
+            touched: false, // sarko patch: see BaseDocument::tree_gen
             #[cfg(feature = "autofocus")]
             node_to_autofocus: None,
             #[cfg(feature = "devtools")]
@@ -240,7 +247,7 @@ impl DocumentMutator<'_> {
 
         let changed = text.content != value;
         if changed {
-            self.mutations_occurred |= node_is_in_document;
+            self.mutations_occurred |= node_is_in_document; self.touched = true; // sarko patch: see BaseDocument::tree_gen
             text.content.clear();
             text.content.push_str(value);
             node.insert_damage(ALL_DAMAGE);
@@ -279,7 +286,7 @@ impl DocumentMutator<'_> {
         match node.text_data_mut() {
             Some(data) => {
                 data.content += text;
-                self.mutations_occurred |= node_is_in_document;
+                self.mutations_occurred |= node_is_in_document; self.touched = true; // sarko patch: see BaseDocument::tree_gen
                 if node_is_in_document {
                     devtools!(
                         self,
@@ -340,7 +347,7 @@ impl DocumentMutator<'_> {
             return;
         };
 
-        self.mutations_occurred |= node_is_in_document;
+        self.mutations_occurred |= node_is_in_document; self.touched = true; // sarko patch: see BaseDocument::tree_gen
         // If element is a CustomWidget, then Ccall attribute_changed on it
         #[cfg(feature = "custom-widget")]
         if let SpecialElementData::CustomWidget(widget_data) = &mut element.special_data {
@@ -505,7 +512,7 @@ impl DocumentMutator<'_> {
             element.flush_required_state();
         }
         element.presentational_hints.take();
-        self.mutations_occurred |= node_is_in_document;
+        self.mutations_occurred |= node_is_in_document; self.touched = true; // sarko patch: see BaseDocument::tree_gen
         if node_is_in_document {
             devtools!(
                 self,
@@ -596,39 +603,39 @@ impl DocumentMutator<'_> {
     pub fn set_style_property(&mut self, node_id: NodeId, name: &str, value: &str) {
         let node_is_in_document = self.doc.nodes[node_id].flags.is_in_document();
         self.doc.set_style_property(node_id, name, value);
-        self.mutations_occurred |= node_is_in_document;
+        self.mutations_occurred |= node_is_in_document; self.touched = true; // sarko patch: see BaseDocument::tree_gen
     }
 
     pub fn remove_style_property(&mut self, node_id: NodeId, name: &str) {
         let node_is_in_document = self.doc.nodes[node_id].flags.is_in_document();
         self.doc.remove_style_property(node_id, name);
-        self.mutations_occurred |= node_is_in_document;
+        self.mutations_occurred |= node_is_in_document; self.touched = true; // sarko patch: see BaseDocument::tree_gen
     }
 
     pub fn set_sub_document(&mut self, node_id: NodeId, sub_document: Box<dyn Document>) {
         let node_is_in_document = self.doc.nodes[node_id].flags.is_in_document();
         self.doc.set_sub_document(node_id, sub_document);
-        self.mutations_occurred |= node_is_in_document;
+        self.mutations_occurred |= node_is_in_document; self.touched = true; // sarko patch: see BaseDocument::tree_gen
     }
 
     pub fn remove_sub_document(&mut self, node_id: NodeId) {
         let node_is_in_document = self.doc.nodes[node_id].flags.is_in_document();
         self.doc.remove_sub_document(node_id);
-        self.mutations_occurred |= node_is_in_document;
+        self.mutations_occurred |= node_is_in_document; self.touched = true; // sarko patch: see BaseDocument::tree_gen
     }
 
     #[cfg(feature = "custom-widget")]
     pub fn set_custom_widget(&mut self, node_id: NodeId, widget: Box<dyn crate::Widget>) {
         let node_is_in_document = self.doc.nodes[node_id].flags.is_in_document();
         self.doc.set_custom_widget(node_id, widget);
-        self.mutations_occurred |= node_is_in_document;
+        self.mutations_occurred |= node_is_in_document; self.touched = true; // sarko patch: see BaseDocument::tree_gen
     }
 
     #[cfg(feature = "custom-widget")]
     pub fn remove_custom_widget(&mut self, node_id: NodeId) {
         let node_is_in_document = self.doc.nodes[node_id].flags.is_in_document();
         self.doc.remove_custom_widget(node_id);
-        self.mutations_occurred |= node_is_in_document;
+        self.mutations_occurred |= node_is_in_document; self.touched = true; // sarko patch: see BaseDocument::tree_gen
     }
 
     /// Remove the node from it's parent but don't drop it
@@ -645,7 +652,7 @@ impl DocumentMutator<'_> {
 
         // Update child_idx values
         if let Some(parent_id) = node.parent.take() {
-            self.mutations_occurred |= node_is_in_document;
+            self.mutations_occurred |= node_is_in_document; self.touched = true; // sarko patch: see BaseDocument::tree_gen
             let parent = &mut self.doc.nodes[parent_id];
             parent.insert_damage(ALL_DAMAGE);
             let index = parent.index_of_child(node_id).unwrap_or(0);
@@ -676,7 +683,7 @@ impl DocumentMutator<'_> {
         self.process_removed_subtree(node_id);
 
         let node = self.doc.drop_node_ignoring_parent_with(node_id, on_drop);
-        self.mutations_occurred |= node_is_in_document;
+        self.mutations_occurred |= node_is_in_document; self.touched = true; // sarko patch: see BaseDocument::tree_gen
 
         // Update child_idx values
         if let Some(parent_id) = node.as_ref().and_then(|node| node.parent) {
@@ -704,7 +711,7 @@ impl DocumentMutator<'_> {
         let parent = &mut self.doc.nodes[node_id];
         let parent_is_in_doc = parent.flags.is_in_document();
         let children = mem::take(&mut parent.children);
-        self.mutations_occurred |= parent_is_in_doc && !children.is_empty();
+        self.mutations_occurred |= parent_is_in_doc && !children.is_empty(); self.touched = true; // sarko patch: see BaseDocument::tree_gen
 
         if parent_is_in_doc {
             self.restyle_for_child_list_change(node_id, 0..0);
@@ -898,7 +905,7 @@ impl DocumentMutator<'_> {
         insert_children_fn: &dyn Fn(&mut Node, &[NodeId]) -> usize,
     ) {
         let new_parent_is_in_document = self.doc.nodes[parent_id].flags.is_in_document();
-        self.mutations_occurred |= new_parent_is_in_document && !child_ids.is_empty();
+        self.mutations_occurred |= new_parent_is_in_document && !child_ids.is_empty(); self.touched = true; // sarko patch: see BaseDocument::tree_gen
 
         // If one of the moved subtrees contains the focused node, the ancestors it is
         // detached from stop matching :focus-within. Record them while the parent links
@@ -919,7 +926,7 @@ impl DocumentMutator<'_> {
 
             let child = &mut self.doc.nodes[child_id];
             let child_was_in_doc = child.flags.is_in_document();
-            self.mutations_occurred |= child_was_in_doc;
+            self.mutations_occurred |= child_was_in_doc; self.touched = true; // sarko patch: see BaseDocument::tree_gen
             let Some(old_parent_id) = child.parent.take() else {
                 continue;
             };
