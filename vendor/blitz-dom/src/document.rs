@@ -1524,6 +1524,10 @@ impl BaseDocument {
         let css = self.nodes[target_id].text_content();
         let sheet = self.make_stylesheet(&css, Origin::Author);
         self.add_stylesheet_for_node(sheet, target_id);
+        // sarko patch: HTML "update a style block" ends with a `load` event at the element
+        // (delivered with the <img> results, see `sarko_image_events`).
+        // ponytail: fires without waiting for @import sheets; wait on them if a test needs it.
+        self.sarko_image_events.push((target_id, true));
     }
 
     pub fn remove_user_agent_stylesheet(&mut self, sheet: &UserAgentStylesheet) {

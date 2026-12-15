@@ -1561,6 +1561,13 @@ impl<'doc> DocumentMutator<'doc> {
             self.doc.sarko_navigate_iframe(target_id, url);
             return;
         }
+        // sarko patch: a javascript: src keeps the initial about:blank document (and its load
+        // event); it is not a network load.
+        // ponytail: the URL is not evaluated, so a string result does not become the document.
+        if url.scheme() == "javascript" {
+            self.doc.sarko_blank_iframe(target_id);
+            return;
+        }
         self.doc.start_iframe_load(target_id, url);
     }
 

@@ -60,3 +60,5 @@ stylo_taffy = { path = "vendor/stylo_taffy" }
 vello = { path = "vendor/vello" }
 # Wheel deltas accumulate between frames instead of the last one winning (tasks/render-perf.md).
 minifb = { path = "vendor/minifb" }
+# WHATWG URL changes newer than url 2.5.9: ASCII domains skip UTS 46, opaque-path %20 (tasks/triage1.md).
+url = { path = "vendor/url" }
