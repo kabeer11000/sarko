@@ -37,7 +37,7 @@ fn pages(cfg: &Cfg) -> Vec<(String, String)> {
 
 /// Input phases of a frame, ms: wheel (+ input tick: scroll events), hover (pointer move: hit
 /// test, mouse events), js (timers, animation frames).
-struct Input {
+pub(super) struct Input {
     wheel: f64,
     hover: f64,
     js: f64,
@@ -45,7 +45,7 @@ struct Input {
 
 /// One browser-shaped frame scrolling by `dy`: (input phases, phase stats, GPU ms of a recent
 /// frame, total ms).
-fn scroll_frame(app: &mut App, buf: &mut Vec<u32>, dy: f64) -> (Input, FrameStats, f64, f64) {
+pub(super) fn scroll_frame(app: &mut App, buf: &mut Vec<u32>, dy: f64) -> (Input, FrameStats, f64, f64) {
     let (x, y) = (W as f32 / 2.0, (CHROME_H + 400) as f32);
     let t = Instant::now();
     app.wheel(x, y, 0.0, dy);

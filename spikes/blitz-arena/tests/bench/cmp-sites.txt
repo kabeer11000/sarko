@@ -1,0 +1,10 @@
+# name url: sarko vs Edge comparison (bench --only cmp, scripts/perf/edge.mjs). "fixture:" = tests/bench/<file>
+bing-images https://www.bing.com/images/search?q=mountain+lake
+wikipedia https://en.wikipedia.org/wiki/Web_browser
+youtube https://www.youtube.com/
+mdn https://developer.mozilla.org/en-US/docs/Web/CSS/display
+github https://github.com/servo/servo
+news https://www.theguardian.com/international
+cards fixture:cards.html
+article fixture:article.html
+panes https://panes.kabeers.network/

@@ -59,6 +59,7 @@ pub mod media;
 pub mod media;
 #[path = "../../../src/net.rs"]
 pub mod net;
+pub mod prof;
 pub mod render;
 pub mod render_fx;
 mod render_gpu;
