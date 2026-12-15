@@ -124,6 +124,8 @@ def main():
     for always in ["resources/testharness.js", "resources/idlharness.js", "resources/webidl2/lib/webidl2.js"]:
         files.add(always)
     # Ours is tests/wpt/sarko-testharnessreport.js (and the VM copy may be swapped for it).
+    # idlharness fetches /interfaces/<name>.idl by computed names the reference scan cannot see.
+    files.update("interfaces/" + f for f in os.listdir(os.path.join(root, "interfaces")) if f.endswith(".idl"))
     files.discard("resources/testharnessreport.js")
     files.discard("resources/testdriver-vendor.js")  # ours: tests/wpt/sarko-testdriver-vendor.js
 
