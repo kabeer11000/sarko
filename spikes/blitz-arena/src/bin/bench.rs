@@ -2,7 +2,7 @@
 //! first load.
 //!
 //!   cargo build -p blitz-arena --release --bin bench
-//!   target/release/bench [--quick] [--edge|--no-edge] [--no-net] [--only hib,mem,load,js,dom,first,reload,boot,render,cmp]
+//!   target/release/bench [--quick] [--edge|--no-edge] [--no-net] [--only hib,mem,load,js,dom,first,reload,boot,proc,render,cmp]
 //!                        [--sites example,wikipedia] (real sites by name from sites.txt)
 //!                        [--cold] (implies --no-c; adds cold revive: bench_parts/cold.rs)
 //!                        [--no-c] (hibernation suite on E: only, no C: temp folder)
@@ -36,6 +36,8 @@ use procstat::{fs_name, self_cpu, self_mem, tree_stats};
 mod boot_suite;
 #[path = "bench_parts/cmp.rs"]
 mod cmp;
+#[path = "bench_parts/proc.rs"]
+mod proc_suite;
 use load::suite_load;
 use memory::{child_mem, suite_memory};
 
@@ -394,6 +396,7 @@ fn markdown(r: &Value) -> String {
         let _ = writeln!(s);
         cold::markdown(&mut s, h);
     }
+    proc_suite::markdown(&mut s, &r["proc"]);
     let mem = &r["memory"];
     if mem.is_object() {
         let _ = writeln!(s, "## 2. Memory (MB; fresh process per N; tab mix {})\n", mem["mix"]);
@@ -625,6 +628,9 @@ fn run() {
     }
     if want("boot") {
         report["boot"] = boot_suite::suite(&cfg);
+    }
+    if want("proc") && !args.iter().any(|a| a == "--no-net") {
+        report["proc"] = proc_suite::suite(&mut app, &cfg);
     }
     report["meta"]["wall_s"] = r2(t_start.elapsed().as_secs_f64());
     let md = markdown(&report);
