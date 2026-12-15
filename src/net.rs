@@ -122,7 +122,7 @@ pub trait Interceptor: Send + Sync {
 }
 
 /// Error text of a request whose body became a download (never delivered to the engine).
-const DOWNLOADED: &str = "\u{1}downloaded";
+pub const DOWNLOADED: &str = "\u{1}downloaded";
 
 const HOME: &str = include_str!("home.html");
 
@@ -299,6 +299,13 @@ pub fn fetch_with(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(St
 /// process's type).
 pub fn fetch_kind(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(String, String)], kind: &str) -> Result<Response, String> {
     fetch_hooked(url, method, body, headers, kind, None, None)
+}
+
+/// `fetch_kind` with `ic` deciding downloads (`is_download` / `download`): the process-mode
+/// broker saves a content process's downloads itself. Err(DOWNLOADED) when it became one.
+pub fn fetch_or_download(info: &mut RequestInfo, ic: &dyn Interceptor) -> Result<Response, String> {
+    let body = info.body.take();
+    fetch_hooked(&info.url, &info.method, body, &info.headers, info.kind, Some((ic, &*info)), None)
 }
 
 type Hook<'a> = Option<(&'a dyn Interceptor, &'a RequestInfo)>;

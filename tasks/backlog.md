@@ -30,7 +30,8 @@ Measured with the bench + corpus, not by feel:
 - [done] Snapshot format v3 (skip uncommitted/zero/free, protections, exec) -- snapshot-format.md
 - [wip] P0 Process per tab + sandbox: content process owns one arena; hibernate = write + exit
   (0 RAM), revive = new process maps the file; restricted token / AppContainer; broker for
-  network, storage and GPU -- process-model.md, sandbox.md
+  network, storage and GPU -- process-model.md, sandbox.md; storage, GPU scenes, clipboard,
+  pickers, downloads, auth brokered; default blocked by media and scroll frame time -- process2.md
 - [todo] P0 Multitasking: tab lifecycle states, keep-alive, warm hibernation, budget manager -- multitasking.md
 - [wip] P0 Fast reloads / revisits / back-forward: HTTP cache modes, cached documents, bfcache via
   hibernation (done); JS stencil cache and per-document boot cost (open) -- reload-cache.md

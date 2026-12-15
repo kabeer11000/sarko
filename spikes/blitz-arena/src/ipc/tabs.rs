@@ -34,6 +34,8 @@ pub struct RemoteTab {
     pub frame: Vec<u32>,
     pub frame_w: u32,
     pub frame_h: u32,
+    /// The last frame as a scene for the broker's GPU (when `Tabs::gpu`; `frame` is then empty).
+    pub scene: Option<vello::Scene>,
     /// The process reported changes since the last frame; a `Render` is outstanding.
     pub dirty: bool,
     pub rendering: bool,
@@ -56,13 +58,19 @@ pub struct Tabs {
     w: u32,
     h: u32,
     cap: usize,
+    /// Ask processes for scenes this process rasters on its GPU (ipc/scene.rs) instead of pixels.
+    pub gpu: bool,
+    /// This process's font-pack mapping: scenes refer to pack fonts by address.
+    pub pack: std::sync::Arc<Vec<&'static [u8]>>,
+    /// HTTP auth challenges of this process's fetches not matched to a tab yet.
+    challenges: Vec<(Instant, crate::net::Challenge)>,
 }
 
 impl Tabs {
     /// `exe` = the content binary; `w, h` = the view (content area); `cap` = the largest view
     /// in pixels any tab will get (each process's frame section holds that much).
     pub fn new(exe: PathBuf, sandbox: Sandbox, seed: u64, data: &Path, w: u32, h: u32, cap: usize) -> Tabs {
-        let mut t = Tabs { tabs: Vec::new(), active: 0, opened: Vec::new(), spare: None, exe, sandbox, seed, data: data.join("tabs"), next_id: 1, w, h, cap };
+        let mut t = Tabs { tabs: Vec::new(), active: 0, opened: Vec::new(), spare: None, exe, sandbox, seed, data: data.join("tabs"), next_id: 1, w, h, cap, gpu: false, pack: Default::default(), challenges: Vec::new() };
         t.refill_spare();
         t
     }
@@ -84,10 +92,11 @@ impl Tabs {
     /// A ready content process of the current view size: the spare (replaced at once) or a
     /// new one.
     fn take_process(&mut self) -> Result<Content, String> {
-        let c = match self.spare.take() {
+        let mut c = match self.spare.take() {
             Some(c) => c,
             None => self.spawn().map_err(|e| e.to_string())?,
         };
+        c.scene_rx = Some(super::scene::Rx::new(self.pack.clone()));
         c.wait_for(30, |m| matches!(m, Msg::Ready { .. }).then_some(()))?;
         c.send(&Msg::Resize { w: self.w, h: self.h }).map_err(|e| e.to_string())?;
         self.refill_spare();
@@ -116,6 +125,7 @@ impl Tabs {
             frame: Vec::new(),
             frame_w: 0,
             frame_h: 0,
+            scene: None,
             dirty: true,
             rendering: false,
             last_active: Instant::now(),
@@ -253,7 +263,7 @@ impl Tabs {
     pub fn request_frame(&mut self, i: usize) {
         let t = &mut self.tabs[i];
         if let (Some(c), true, false) = (&t.proc, t.dirty, t.rendering) {
-            if c.send(&Msg::Render).is_ok() {
+            if c.send(&Msg::Render { scene: self.gpu }).is_ok() {
                 t.rendering = true;
                 t.dirty = false;
             }
@@ -266,7 +276,7 @@ impl Tabs {
         let (mut chrome, mut frame) = (false, false);
         for (i, t) in self.tabs.iter_mut().enumerate() {
             loop {
-                let Some(c) = &t.proc else { break };
+                let Some(c) = &mut t.proc else { break };
                 let m = match c.rx.try_recv() {
                     Ok(m) => m,
                     Err(std::sync::mpsc::TryRecvError::Empty) => break,
@@ -287,11 +297,25 @@ impl Tabs {
                         (t.url, t.title, t.loading, t.history, t.hist, t.hover, t.cursor) = (url, title, loading, history, hist as usize, hover, cursor);
                     }
                     Msg::Dirty => t.dirty = true,
-                    Msg::Frame { w, h, .. } => {
+                    Msg::Frame { w, h, scene: 0, .. } => {
                         let px = c.frame(w, h);
                         t.frame.clear();
                         t.frame.extend_from_slice(px);
+                        t.scene = None;
                         (t.frame_w, t.frame_h) = (w, h);
+                        t.rendering = false;
+                        frame |= i == self.active;
+                    }
+                    Msg::Frame { scene: bytes, .. } => {
+                        let mut s = t.scene.take().unwrap_or_default();
+                        match c.scene(bytes, &mut s) {
+                            Ok((w, h)) => {
+                                t.scene = Some(s);
+                                t.frame.clear();
+                                (t.frame_w, t.frame_h) = (w, h);
+                            }
+                            Err(e) => t.note = format!("bad frame from the content process: {e}"),
+                        }
                         t.rendering = false;
                         frame |= i == self.active;
                     }
@@ -303,6 +327,27 @@ impl Tabs {
             }
         }
         (chrome, frame)
+    }
+
+    /// HTTP 401 challenges (this process fetches for every tab) matched to the tab showing that
+    /// URL; unmatched ones wait up to 10 s. The shell asks the user, then `answer_auth`.
+    pub fn auth_challenges(&mut self) -> Vec<(usize, crate::net::Challenge)> {
+        self.challenges.extend(crate::net::take_challenges().into_iter().map(|c| (Instant::now(), c)));
+        let (tabs, mut out) = (&self.tabs, Vec::new());
+        self.challenges.retain(|(t, ch)| match tabs.iter().position(|tab| tab.url == ch.url) {
+            Some(i) => {
+                out.push((i, ch.clone()));
+                false
+            }
+            None => t.elapsed() < Duration::from_secs(10),
+        });
+        out
+    }
+
+    /// The user signed in: keep the credentials (this process sends them) and reload the tab.
+    pub fn answer_auth(&mut self, i: usize, ch: &crate::net::Challenge, user: &str, pass: &str) {
+        crate::net::set_credentials(&ch.url, &ch.realm, user, pass);
+        self.send(i, &Msg::Go { delta: 0 });
     }
 
     /// Hibernate live background tabs idle for longer than `after`.
@@ -362,6 +407,7 @@ impl Tabs {
                 frame: Vec::new(),
                 frame_w: 0,
                 frame_h: 0,
+                scene: None,
                 dirty: true,
                 rendering: false,
                 last_active: Instant::now(),

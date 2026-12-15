@@ -91,8 +91,8 @@ fn loaded(c: &Content, secs: u64) -> Result<String, String> {
 
 /// Render and return (frame hash, ink pixels, content-side paint ms).
 fn render(c: &Content) -> Result<(u64, usize, f64), String> {
-    c.send(&Msg::Render).map_err(|e| e.to_string())?;
-    let (w, h, us) = c.wait_for(30, |m| if let Msg::Frame { w, h, us } = m { Some((*w, *h, *us)) } else { None })?;
+    c.send(&Msg::Render { scene: false }).map_err(|e| e.to_string())?;
+    let (w, h, us) = c.wait_for(30, |m| if let Msg::Frame { w, h, us, .. } = m { Some((*w, *h, *us)) } else { None })?;
     let f = c.frame(w, h);
     if let Ok(dir) = std::env::var("SARKO_DUMP") {
         // Debug: raw 0RGB frames, numbered in render order.

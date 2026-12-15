@@ -14,7 +14,7 @@
 mod canvas;
 mod canvas_text;
 mod socket;
-mod store;
+pub mod store;
 mod worker;
 pub(crate) use worker::js_string;
 
