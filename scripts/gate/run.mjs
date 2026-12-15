@@ -10,10 +10,10 @@
 //   (--record --edge-only: Edge's recording pass alone, no sarko build needed)
 //
 // Per site (sarko, windowed GPU path, scale 1.25, fresh profile): load (first paint, load
-// event), memory after load, 10 s idle (CPU; present intervals over the first 5 s = idle
+// event), memory after load, 6 s idle (nightly 10 s; CPU; present intervals over the first half = idle
 // animation), screenshot vs Edge's (perceptual, per region), scripted wheel scroll down and
 // up (present intervals), long tasks, JS errors, killed scripts, memory after 60 s (nightly),
-// 5 hibernate/revive cycles (memory growth), then a cross-process revive (close, relaunch,
+// 3 hibernate/revive cycles (nightly 5) (memory growth), then a cross-process revive (close, relaunch,
 // session restore: pixels vs before, JS still runs). Crash = the process died; hang = a CDP
 // command got no answer in 15 s.
 
@@ -39,10 +39,14 @@ export const BUDGET = {
   idle_cpu_vs_edge: 1.2, idle_cpu_floor_ms_per_s: 20, // below the floor, the Edge ratio is noise
   private_vs_ws: 3, cycle_growth_pct: 5,
   compare_slower_pct: 20, compare_floor_ms: 250, compare_visual_drop: 2, revive_score: 99,
+  compare_late_points: 5, compare_mem_pct: 10, compare_mem_floor_mb: 30,
 };
 const ON_TIME = BUDGET.frame_ms * BUDGET.vsync_slack;
 
 const SUITE = opt('--suite', 'gate');
+// Per merge the suite must finish in minutes: shorter load cap, idle window and cycle count
+// than nightly (rates and growth are per second / first-vs-last, so both stay comparable).
+const T = SUITE === 'gate' ? { load: 15000, idle: 3000, cycles: 3 } : { load: 30000, idle: 5000, cycles: 5 };
 const SITES_FILE = join(repo, 'spikes/blitz-arena/tests/sites/sites.txt');
 const sites = readFileSync(SITES_FILE, 'utf8').split(/\r?\n/).filter(l => l.trim() && !l.startsWith('#'))
   .map(l => l.trim().split(/\s+/)).map(([name, url, tier = 'gate']) => ({ name, url, tier }))
@@ -142,14 +146,21 @@ async function runSarko(site, { proxyPort, lowPower = false, revive = true, long
     }
   };
   try {
-    b = await guard('launch', () => launchSarko({ exe, cwd: repo, data, proxyPort, lowPower, logFile }));
+    // One retry: a start right after another process died sometimes fails DLL init
+    // (0xC0000142); counted in launch_retries so it stays visible.
+    const launch = fresh => launchSarko({ exe, cwd: repo, data, proxyPort, lowPower, fresh, logFile }).catch(async e => {
+      v.launch_retries = [...(v.launch_retries || []), e.message.slice(0, 120)];
+      await sleep(3000);
+      return launchSarko({ exe, cwd: repo, data, proxyPort, lowPower, fresh, logFile });
+    });
+    b = await guard('launch', () => launch(true));
     const { cdp } = b;
     const { s, targetId } = await guard('attach', () => attachFirstPage(cdp));
     cdp.on('Runtime.exceptionThrown', p => errors.push(p.exceptionDetails?.text?.slice(0, 160)), s);
     cdp.on('Runtime.consoleAPICalled', p => { if (p.type === 'error' && /script terminated/.test(p.args?.[0]?.value || '')) errors.push(p.args[0].value); }, s);
     await guard('enable', async () => { await cdp.send('Runtime.enable', {}, s); await cdp.send('Page.enable', {}, s); });
     const start = (await frameLog(cdp, s, Number.MAX_SAFE_INTEGER)).now;
-    const nav = await guard('load', () => navigate(cdp, s, site.url));
+    const nav = await guard('load', () => navigate(cdp, s, site.url, T.load));
     Object.assign(v, nav);
     await sleep(2000);
     let fl = await guard('frame log', () => frameLog(cdp, s, start));
@@ -158,13 +169,13 @@ async function runSarko(site, { proxyPort, lowPower = false, revive = true, long
     v.fcp_ms = r1(fl.firstPaintMs);
     v.viewport = await guard('viewport', () => evaluate(cdp, s, '[innerWidth, innerHeight]'));
     v.mem_load = { private_mb: r1(fl.privateBytes / 1048576), ws_mb: r1(fl.workingSet / 1048576) };
-    // Idle: 10 s without input. CPU over all of it; presents over the first 5 s.
+    // Idle without input (2 x T.idle): CPU over all of it; presents over the first half.
     const idle0 = fl;
-    await sleep(5000);
+    await sleep(T.idle);
     const mid = await frameLog(cdp, s, idle0.now);
     v.idle_anim = frames(mid.presents, idle0.now, mid.now);
     v.idle_anim.animating = v.idle_anim.frames >= 30;
-    await sleep(5000);
+    await sleep(T.idle);
     fl = await frameLog(cdp, s, idle0.now);
     v.idle_cpu_ms_per_s = r1((fl.cpuMs - idle0.cpuMs) / ((fl.now - idle0.now) / 1e6));
     v.mem_idle = { private_mb: r1(fl.privateBytes / 1048576), ws_mb: r1(fl.workingSet / 1048576) };
@@ -199,15 +210,15 @@ async function runSarko(site, { proxyPort, lowPower = false, revive = true, long
             }
           }
         };
-        for (let k = 0; k < 5; k++) {
+        for (let k = 0; k < T.cycles; k++) {
           const h = await guard('hibernate', hibernate);
           const w = await guard('revive', () => cdp.send('Sarko.revive', { targetId }, undefined, 30000));
           const m = await frameLog(cdp, s, Number.MAX_SAFE_INTEGER);
           cyc.push({ hib_ms: r1(h.ms), revive_ms: r1(w.ms), snapshot_mb: r1(h.bytes / 1048576), private_mb: r1(m.privateBytes / 1048576), ws_mb: r1(m.workingSet / 1048576) });
         }
         v.cycles = cyc;
-        v.cycle_growth_pct = r1((cyc[4].private_mb - cyc[0].private_mb) * 100 / cyc[0].private_mb);
-        v.mem_cycles = { private_mb: cyc[4].private_mb, ws_mb: cyc[4].ws_mb };
+        v.cycle_growth_pct = r1((cyc.at(-1).private_mb - cyc[0].private_mb) * 100 / cyc[0].private_mb);
+        v.mem_cycles = { private_mb: cyc.at(-1).private_mb, ws_mb: cyc.at(-1).ws_mb };
       } catch (e) {
         if (b.proc.exitCode !== null) throw e;
         v.cycles_error = e.message; // e.g. a page that never stops loading: reported, run goes on
@@ -226,16 +237,13 @@ async function runSarko(site, { proxyPort, lowPower = false, revive = true, long
       await cdp.send('Browser.close').catch(() => {});
       const code = await Promise.race([b.exited, sleep(30000).then(() => 'hang')]);
       if (code === 'hang') { hangs.push('close: no exit in 30 s'); kill(b.proc); }
-      b = await guard('relaunch', () => launchSarko({ exe, cwd: repo, data, proxyPort, fresh: false, logFile }));
-      // Restored hibernated (revived from its snapshot), or reloaded because it never got quiet?
-      const restored = await guard('targets after relaunch', async () => {
-        for (let k = 0; k < 50; k++) {
-          const page = (await b.cdp.send('Target.getTargets')).targetInfos.find(t => t.type === 'page');
-          if (page) return (await b.cdp.send('Sarko.getTargetState', { targetId: page.targetId })).state;
-          await sleep(100);
-        }
-        return null;
-      });
+      // Saved as a snapshot (session.txt: a slot number), or as a bare URL that the relaunch
+      // reloads (the tab never got quiet enough to hibernate)? The active tab is revived at
+      // start either way, so its live state after relaunch says nothing.
+      const sess = existsSync(join(data, 'session.txt')) ? readFileSync(join(data, 'session.txt'), 'utf8').split('\n') : [];
+      const active = +(sess[0]?.split('\t')[1] ?? 0);
+      const restored = /^\d+$/.test(sess[1 + active]?.split('\t')[0] ?? '') ? 'hibernated' : 'reloaded';
+      b = await guard('relaunch', () => launch(false));
       const t = await guard('attach after relaunch', () => attachFirstPage(b.cdp));
       await b.cdp.send('Runtime.enable', {}, t.s);
       const after = await guard('screenshot after revive', () => screenshot(b.cdp, t.s, join(dir, 'after-revive.png')));
@@ -418,41 +426,71 @@ function judge(v, edge) {
   return f;
 }
 
+// Regressions against a previous run of the same suite (the merge criterion: master today
+// misses several absolute budgets, so a merge must not make any site worse).
 function compare(v, old) {
   const f = [];
-  if (!old || old.error) return f;
-  // Slower by more than the budget share and by a margin a single run's noise does not reach.
-  const worse = (a, b, floor = 0) => a != null && b != null && b > 0 && a - b > floor && (a - b) * 100 / b > BUDGET.compare_slower_pct;
-  if (worse(v.fcp_ms, old.fcp_ms, BUDGET.compare_floor_ms)) f.push(`fcp ${old.fcp_ms} -> ${v.fcp_ms} ms`);
-  if (worse(v.load_ms, old.load_ms, BUDGET.compare_floor_ms)) f.push(`load ${old.load_ms} -> ${v.load_ms} ms`);
-  if (worse(v.scroll?.p95_ms, old.scroll?.p95_ms) && v.scroll.p95_ms > ON_TIME) f.push(`scroll p95 ${old.scroll.p95_ms} -> ${v.scroll.p95_ms} ms`);
+  if (!old) return f;
+  for (const k of ['error', 'crash']) if (v[k] && !old[k]) f.push(`new ${k}`);
+  if (v.hangs?.length > (old.hangs?.length ?? 0)) f.push('new hang');
+  if (old.error) return f;
+  // Worse by more than `pct` and by a margin a single run's noise does not reach.
+  const worse = (a, b, pct, floor) => a != null && b != null && a - b > floor && (a - b) * 100 / Math.max(b, 1e-9) > pct;
+  const P = BUDGET.compare_slower_pct;
+  if (worse(v.fcp_ms, old.fcp_ms, P, BUDGET.compare_floor_ms)) f.push(`fcp ${old.fcp_ms} -> ${v.fcp_ms} ms`);
+  if (worse(v.load_ms, old.load_ms, P, BUDGET.compare_floor_ms)) f.push(`load ${old.load_ms} -> ${v.load_ms} ms`);
+  if (worse(v.scroll?.p95_ms, old.scroll?.p95_ms, P, 2) && v.scroll.p95_ms > ON_TIME) f.push(`scroll p95 ${old.scroll.p95_ms} -> ${v.scroll.p95_ms} ms`);
+  if (worse(v.scroll?.late_pct, old.scroll?.late_pct, 0, BUDGET.compare_late_points)) f.push(`scroll late ${old.scroll.late_pct} -> ${v.scroll.late_pct}%`);
+  if (worse(v.idle_cpu_ms_per_s, old.idle_cpu_ms_per_s, P, BUDGET.idle_cpu_floor_ms_per_s)) f.push(`idle CPU ${old.idle_cpu_ms_per_s} -> ${v.idle_cpu_ms_per_s} ms/s`);
+  const mem = x => (x.mem_cycles || x.mem_idle)?.private_mb;
+  if (worse(mem(v), mem(old), BUDGET.compare_mem_pct, BUDGET.compare_mem_floor_mb)) f.push(`private ${mem(old)} -> ${mem(v)} MB`);
   if (v.visual && old.visual && old.visual.score - v.visual.score > BUDGET.compare_visual_drop) f.push(`visual ${old.visual.score} -> ${v.visual.score}`);
   if (v.js_errors > (old.js_errors ?? 0)) f.push(`js errors ${old.js_errors} -> ${v.js_errors}`);
+  if (v.scripts_killed > (old.scripts_killed ?? 0)) f.push(`scripts killed ${old.scripts_killed} -> ${v.scripts_killed}`);
+  if (old.revive?.identical && v.revive && !v.revive.identical) f.push(`revive ${v.revive.score}% (was identical)`);
+  if (old.revive?.js && v.revive && !v.revive.js) f.push('revive: JS dead');
+  if (old.revive?.restored === 'hibernated' && v.revive && v.revive.restored !== 'hibernated') f.push('revive: no longer from a snapshot');
   return f;
 }
 
-function line(v, edge, fails) {
+// One before -> after line per site for the merge message.
+function delta(v, old) {
+  const d = (label, a, b, u = '') => (a == null && b == null ? null : `${label} ${b ?? '-'}->${a ?? '-'}${u}`);
+  const mem = x => (x.mem_cycles || x.mem_idle)?.private_mb;
+  return [d('scroll p95', v.scroll?.p95_ms, old.scroll?.p95_ms, 'ms'), d('fps', v.scroll?.fps, old.scroll?.fps),
+    d('idle', v.idle_cpu_ms_per_s, old.idle_cpu_ms_per_s, 'ms/s'), d('private', mem(v), mem(old), 'MB'),
+    d('fcp', v.fcp_ms, old.fcp_ms, 'ms'), d('vis', v.visual?.score, old.visual?.score)].filter(Boolean).join(' | ');
+}
+
+function line(v, edge, verdict, fails) {
   const p = (x, u = '') => (x == null ? '-' : `${x}${u}`);
   const sc = v.scroll || {};
   const scroll = sc.skipped ? 'scroll n/a' : `scroll p95 ${p(sc.p95_ms)} ${p(sc.fps)}fps late ${p(sc.late_pct)}%`;
   const anim = v.idle_anim?.animating ? `anim p95 ${p(v.idle_anim.p95_ms)}` : 'static';
   const m = v.mem_cycles || v.mem_idle || {};
-  return `${v.name.padEnd(13)} ${fails.length ? 'FAIL' : 'PASS'}  ${scroll} | ${anim} | idle ${p(v.idle_cpu_ms_per_s)} (edge ${p(edge?.idle_cpu_ms_per_s)}) ms/s | ` +
+  return `${v.name.padEnd(13)} ${verdict.padEnd(7)} ${scroll} | ${anim} | idle ${p(v.idle_cpu_ms_per_s)} (edge ${p(edge?.idle_cpu_ms_per_s)}) ms/s | ` +
     `mem ${p(m.private_mb)}/${p(m.ws_mb)} MB cyc ${p(v.cycle_growth_pct, '%')} | fcp ${p(v.fcp_ms)} load ${p(v.load_ms)} (edge ${p(edge?.fcp_ms)}/${p(edge?.load_ms)}) | ` +
     `vis ${p(v.visual?.score)}/${p(v.visual?.worst)} | js ${v.js_errors}e ${p(v.long_tasks)}lt ${p(v.scripts_killed)}k | revive ${v.revive ? (v.revive.identical ? 'identical' : v.revive.score + '%') + (v.revive.js ? '' : ' JS dead') : '-'}` +
-    (fails.length ? `\n${' '.repeat(15)}-> ${fails.join('; ')}` : '');
+    fails.map(f => `\n${' '.repeat(15)}${f}`).join('');
 }
 
 function commit() {
   try { return execFileSync('git', ['-C', repo, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { return '?'; }
 }
 
+// Verdict per site: REGRESS (worse than the baseline: blocks the merge), OVER (misses an
+// absolute budget of tasks/quality-gates.md that the baseline missed too: known debt), PASS.
+// Without a baseline every budget miss counts. --strict: OVER fails the run as well.
+// The baseline is a results.json of the same suite on master, machine-specific, kept next to
+// the archives (BASELINE); --save-baseline makes this run the new one.
+const BASELINE = join(ARCHIVES, `baseline-${SUITE}.json`);
 async function gate() {
   if (!existsSync(exe)) throw new Error(`no browser at ${exe} (--exe or SARKO_GATE_EXE)`);
-  const old = opt('--compare') ? JSON.parse(readFileSync(opt('--compare'), 'utf8')) : null;
-  const out = { meta: { commit: commit(), exe, suite: SUITE, date: new Date().toISOString(), budgets: BUDGET, work }, sites: [] };
+  const oldFile = opt('--compare') ?? (has('--save-baseline') || !existsSync(BASELINE) ? null : BASELINE);
+  const old = oldFile ? JSON.parse(readFileSync(oldFile, 'utf8')) : null;
+  if (old) log(`baseline: ${oldFile} (${old.meta.commit}, ${old.meta.date.slice(0, 16)})`);
+  const out = { meta: { commit: commit(), exe, suite: SUITE, date: new Date().toISOString(), budgets: BUDGET, work, baseline: old?.meta.commit }, sites: [] };
   const t0 = Date.now();
-  let pass = true;
   for (const site of sites) {
     const edgeFile = join(ARCHIVES, site.name, 'edge.json');
     if (!existsSync(join(ARCHIVES, site.name, 'index.json'))) { log(`${site.name.padEnd(13)} SKIP  no archive (run.mjs --record --sites ${site.name})`); continue; }
@@ -470,19 +508,25 @@ async function gate() {
       v.replay = { served: p.archive.served, fuzzy: p.archive.fuzzy, misses: p.archive.misses.length, miss_samples: p.archive.misses.slice(0, 5) };
       v.edge = edge && { fcp_ms: edge.fcp_ms, load_ms: edge.load_ms, idle_cpu_ms_per_s: edge.idle_cpu_ms_per_s, mem_idle: edge.mem_idle };
       const prev = old?.sites.find(o => o.name === v.name && o.profile === v.profile);
-      v.fails = [...judge(v, edge), ...compare(v, prev)];
-      v.pass = v.fails.length === 0;
-      pass &&= v.pass;
+      v.over = judge(v, edge);
+      v.regress = prev ? compare(v, prev) : old ? [] : v.over;
+      v.verdict = v.regress.length ? 'REGRESS' : v.over.length ? 'OVER' : 'PASS';
       out.sites.push(v);
-      console.log(line({ ...v, name: v.name + (r.lowPower ? '/lp' : '') }, edge, v.fails));
+      const notes = [...v.regress.map(f => `regress: ${f}`), ...v.over.filter(f => !v.regress.includes(f)).map(f => `over budget: ${f}`)];
+      if (prev) notes.push(`before->after: ${delta(v, prev)}`);
+      console.log(line({ ...v, name: v.name + (r.lowPower ? '/lp' : '') }, edge, v.verdict, notes));
     }
   }
+  const n = k => out.sites.filter(s => s.verdict === k).length;
+  out.pass = n('REGRESS') === 0 && (!has('--strict') || n('OVER') === 0);
   out.meta.minutes = r1((Date.now() - t0) / 60000);
-  out.pass = pass;
   const file = opt('--out', join(work, 'results.json'));
   writeFileSync(file, JSON.stringify(out, null, 1));
-  console.log(`gate ${SUITE} on ${out.meta.commit}: ${pass ? 'PASS' : 'FAIL'} (${out.sites.filter(s => s.pass).length}/${out.sites.length} sites, ${out.meta.minutes} min) -> ${file}`);
-  return pass;
+  if (has('--save-baseline')) writeFileSync(BASELINE, JSON.stringify(out, null, 1));
+  // The summary line goes into the merge commit message.
+  console.log(`gate ${SUITE} on ${out.meta.commit}${old ? ` vs ${old.meta.commit}` : ''}: ${out.pass ? 'PASS' : 'FAIL'} ` +
+    `(${n('PASS')} pass, ${n('OVER')} over budget, ${n('REGRESS')} regressed of ${out.sites.length}; ${out.meta.minutes} min) -> ${file}`);
+  return out.pass;
 }
 
 if (has('--record')) await record();

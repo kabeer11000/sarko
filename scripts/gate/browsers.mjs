@@ -13,7 +13,7 @@ import { caPem, leafSpki } from './replay.mjs';
 export const SCALE = 1.25;
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 
-async function waitPort(file, proc, ms = 60000) {
+async function waitPort(file, proc, ms = 120000) {
   let failed = null;
   proc.on('error', e => { failed = e; });
   for (let t = 0; t < ms; t += 100) {
