@@ -209,6 +209,17 @@ unsafe extern "system" fn wnd_proc(
 ) -> minwindef::LRESULT {
     // This make sure we actually don't do anything before the user data has been setup for the window
 
+    // sarko patch: with SARKO_WINDOW_POS (the quality gates' off-screen window) the size asked
+    // for is kept even when it exceeds the current display (Windows otherwise caps it to the
+    // screen, so the page viewport followed whatever display a remote session had).
+    if msg == winuser::WM_GETMINMAXINFO && std::env::var_os("SARKO_WINDOW_POS").is_some() {
+        let r = winuser::DefWindowProcW(window, msg, wparam, lparam);
+        let mm = &mut *(lparam as *mut winuser::MINMAXINFO);
+        mm.ptMaxTrackSize = windef::POINT { x: 16384, y: 16384 };
+        mm.ptMaxSize = windef::POINT { x: 16384, y: 16384 };
+        return r;
+    }
+
     let user_data = get_window_long(window);
 
     if user_data == 0 {

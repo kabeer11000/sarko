@@ -107,6 +107,10 @@ async function navigate(cdp, s, url, capMs = 30000) {
   return { loaded: !!ok, load_ms: ok ? Date.now() - t0 : null };
 }
 
+// Device-pixel rectangles of media whose pixels depend on decode and timing (pngdiff mask).
+const MEDIA_RECTS = `[...document.querySelectorAll('video, canvas, iframe, embed, object')].map(e => e.getBoundingClientRect())
+  .filter(r => r.width > 0 && r.height > 0).map(r => [r.x, r.y, r.width, r.height].map(v => Math.round(v * ${SCALE})))`;
+
 async function screenshot(cdp, s, file) {
   const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' }, s, 30000);
   const buf = Buffer.from(data, 'base64');
@@ -182,8 +186,11 @@ async function runSarko(site, { proxyPort, lowPower = false, revive = true, long
     if (!lowPower) {
       const shot = await guard('screenshot', () => screenshot(cdp, s, join(dir, 'sarko.png')));
       const ref = join(ARCHIVES, site.name, 'edge.png');
-      if (existsSync(ref)) {
-        const d = diff(shot, decodePng(readFileSync(ref)));
+      // The references were taken at viewport.json's size; another size is no comparison.
+      if (JSON.stringify(v.viewport) !== JSON.stringify(viewport())) v.viewport_mismatch = viewport();
+      else if (existsSync(ref)) {
+        const mask = [...(await evaluate(cdp, s, MEDIA_RECTS).catch(() => [])), ...(edgeRef(site)?.mask || [])];
+        const d = diff(shot, decodePng(readFileSync(ref)), { mask });
         writeFileSync(join(dir, 'vs-edge.png'), encodePng(d.diff));
         v.visual = { score: d.score, worst: d.worst, regions: d.regions, size: d.size };
       }
@@ -326,6 +333,8 @@ async function runEdge(site, { proxyPort, viewport, refs, capture }) {
     await cdp.send('Page.enable', {}, s);
     await cdp.send('Runtime.enable', {}, s);
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: Math.round(viewport[0]), height: Math.round(viewport[1]), deviceScaleFactor: SCALE, mobile: false }, s);
+    // Light, as sarko runs in the gates (headless Edge follows the Windows app theme).
+    await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] }, s);
     if (refs) {
       // Edge verifies the proxy's certificates through Windows, which for an unknown root
       // takes seconds per new connection (root-list lookups); sarko (rustls + SARKO_EXTRA_CA)
@@ -355,7 +364,10 @@ async function runEdge(site, { proxyPort, viewport, refs, capture }) {
     v.idle_cpu_ms_per_s = r1([...c1].reduce((a, [id, t]) => a + (c0.has(id) ? t - c0.get(id) : 0), 0) / ((Date.now() - t0) / 1000));
     const st = treeStats(e.proc.pid);
     v.mem_idle = { private_mb: r1(st.private_mb), ws_mb: r1(st.ws_mb), processes: st.processes };
-    if (refs) await screenshot(cdp, s, join(ARCHIVES, site.name, 'edge.png'));
+    if (refs) {
+      v.mask = await evaluate(cdp, s, MEDIA_RECTS);
+      await screenshot(cdp, s, join(ARCHIVES, site.name, 'edge.png'));
+    }
     v.scroll = await scrollTest(cdp, s, false); // also makes lazy content load while recording
     await sleep(1500);
   } finally {
@@ -366,6 +378,8 @@ async function runEdge(site, { proxyPort, viewport, refs, capture }) {
   }
   return v;
 }
+
+const edgeRef = site => { const f = join(ARCHIVES, site.name, 'edge.json'); return existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : null; };
 
 // The viewport the sarko window shows (CSS px); Edge references use the same.
 const VIEWPORT_FILE = join(ARCHIVES, 'viewport.json');
@@ -379,7 +393,7 @@ async function record() {
       await runEdge(site, { proxyPort: p.port, viewport: viewport(), refs: false, capture: p.archive }).catch(e => log(`  edge record: ${e.message}`));
       if (!has('--edge-only')) {
         const sv = await runSarko(site, { proxyPort: p.port, revive: false });
-        if (sv.viewport) writeFileSync(VIEWPORT_FILE, JSON.stringify(sv.viewport));
+        if (sv.viewport && !existsSync(VIEWPORT_FILE)) writeFileSync(VIEWPORT_FILE, JSON.stringify(sv.viewport));
         log(`  sarko record pass: ${sv.error || 'ok'}`);
       }
     } finally {
@@ -409,6 +423,7 @@ async function edgeRefs(site) {
 function judge(v, edge) {
   const f = [];
   if (v.error) f.push(`error: ${v.error}`);
+  if (v.viewport_mismatch) f.push(`viewport ${v.viewport} != references' ${v.viewport_mismatch}`);
   if (v.crash) f.push('crash');
   if (v.hangs?.length) f.push('hang');
   const sc = v.scroll;
