@@ -2,7 +2,7 @@
 //! first load.
 //!
 //!   cargo build -p blitz-arena --release --bin bench
-//!   target/release/bench [--quick] [--edge|--no-edge] [--no-net] [--only hib,mem,load,js,dom,first,reload,boot,render,cmp]
+//!   target/release/bench [--quick] [--edge|--no-edge] [--no-net] [--only hib,mem,load,js,dom,first,reload,boot,render,cmp,scroll]
 //!                        [--sites example,wikipedia] (real sites by name from sites.txt)
 //!                        [--cold] (implies --no-c; adds cold revive: bench_parts/cold.rs)
 //!                        [--no-c] (hibernation suite on E: only, no C: temp folder)
@@ -36,6 +36,8 @@ use procstat::{fs_name, self_cpu, self_mem, tree_stats};
 mod boot_suite;
 #[path = "bench_parts/cmp.rs"]
 mod cmp;
+#[path = "bench_parts/scroll.rs"]
+mod scroll;
 use load::suite_load;
 use memory::{child_mem, suite_memory};
 
@@ -468,6 +470,9 @@ fn markdown(r: &Value) -> String {
     if r["render"].is_object() {
         render::markdown(&mut s, &r["render"]);
     }
+    if r["scroll"].is_object() {
+        scroll::markdown(&mut s, &r["scroll"]);
+    }
     if r["cmp"].is_object() {
         cmp::markdown(&mut s, &r["cmp"]);
     }
@@ -554,6 +559,9 @@ fn run() {
     if let Some(i) = args.iter().position(|a| a == "--child-cmp") {
         return cmp::child(&args[i + 1..]);
     }
+    if let Some(i) = args.iter().position(|a| a == "--child-scroll") {
+        return scroll::child(&args[i + 1..]);
+    }
     if let Some(i) = args.iter().position(|a| a == "--child-boot") {
         return boot_suite::child(&args[i + 1..]);
     }
@@ -616,6 +624,10 @@ fn run() {
     // Opt-in: `--only cmp` (sarko side of the Edge comparison, tasks/perf2.md).
     if only.iter().any(|o| o == "cmp") {
         report["cmp"] = cmp::suite(&cfg);
+    }
+    // Opt-in: `--only scroll` (frame times while scrolling, tasks/compositor.md).
+    if only.iter().any(|o| o == "scroll") {
+        report["scroll"] = scroll::suite(&cfg);
     }
     if want("first") && !args.iter().any(|a| a == "--no-net") {
         report["first"] = firstload::suite(&cfg);

@@ -642,6 +642,10 @@ fn run() {
     let frame_stats = std::env::var_os("SARKO_FRAME_STATS").is_some();
     let (mut stats_log, mut stats_text, mut last_present) = (Vec::new(), String::new(), Instant::now());
     let fps_limit = std::env::var_os("SARKO_FPS_LIMIT").is_some();
+    // SARKO_FRAME_TRACE=<ms>: one stderr line per painted frame whose interval exceeds <ms>,
+    // with main-thread and render-side phases (tasks/compositor.md).
+    let frame_trace: Option<f64> = std::env::var("SARKO_FRAME_TRACE").ok().and_then(|v| v.parse().ok());
+    let mut trace_last = Instant::now();
     // SARKO_AUTOSCROLL=<px per frame>: the page scrolls itself up and down (frame-time
     // measurements in a real window without synthetic input).
     let mut autoscroll: f64 = std::env::var("SARKO_AUTOSCROLL").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
@@ -869,6 +873,7 @@ fn run() {
                 autoscroll = -autoscroll; // bounce at the ends
             }
         }
+        let t_input = Instant::now();
         if let Some(d) = devtools.as_mut() {
             d.pump(&mut app);
             if d.quit {
@@ -880,6 +885,7 @@ fn run() {
         app.auto_sleep();
         app.enforce_live_limit(); // settings: live tabs at most
         app.chrome_tick();
+        let t_tick = Instant::now();
 
         // A GPU frame held back for overflowing vello's buffers (render_guard.rs): paint again.
         if app.renderer.as_mut().is_some_and(|r| r.take_repaint()) {
@@ -912,6 +918,7 @@ fn run() {
                     app.render_content(&mut buf);
                     app.paint_scrollbar(); // drawn over the content region
                 }
+                let t_content = Instant::now();
                 if chrome_changed || all {
                     app.paint_chrome();
                 }
@@ -934,6 +941,33 @@ fn run() {
                 };
                 app.shell.stats.present_ms = t_present.elapsed().as_secs_f64() * 1000.0;
                 app.shell.stats.frame(t_frame.elapsed().as_secs_f64() * 1000.0);
+                if let Some(min) = frame_trace {
+                    let ms = |a: Instant, b: Instant| b.duration_since(a).as_secs_f64() * 1e3;
+                    let now = Instant::now();
+                    let interval = ms(trace_last, now);
+                    trace_last = now;
+                    if interval > min {
+                        let r = app.renderer.as_ref().unwrap();
+                        let (l, rt) = (r.last, r.render_last);
+                        eprintln!(
+                            "frame {interval:.1} ms: input={:.1} js={:.1} build={:.1} (resolve={:.1} paint={:.1} sfx={:.1}) chrome={:.1} handoff={:.1} | r_fx={:.1} r_compose={:.1} r_vello={:.1} r_acquire={:.1} r_present={:.1} | gpu={:.1}",
+                            ms(t_frame, t_input),
+                            ms(t_input, t_tick),
+                            ms(t_tick, t_content),
+                            l.resolve,
+                            l.scene,
+                            l.effects,
+                            ms(t_content, t_present),
+                            ms(t_present, now),
+                            rt.fx,
+                            rt.compose,
+                            rt.vello,
+                            rt.acquire,
+                            rt.present,
+                            r.gpu_ms()
+                        );
+                    }
+                }
                 if frame_stats {
                     stats_log.push((last_present.elapsed().as_secs_f64() * 1e3, app.renderer.as_ref().unwrap().last));
                     last_present = Instant::now();

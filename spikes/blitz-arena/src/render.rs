@@ -22,6 +22,7 @@
 use crate::arena::{self, Arena};
 pub(crate) use crate::render_mirror::Mirror;
 use crate::render_gpu::{Frame, GpuRender, RenderThread, Target};
+pub use crate::render_gpu::RenderTimes;
 use crate::render_mirror::Outside;
 use crate::render_layers;
 use anyrender::{ImageRenderer, PaintScene};
@@ -92,6 +93,9 @@ pub struct Renderer {
     pub stats: FrameStats,
     /// Phase times of the last presented frame.
     pub last: FrameStats,
+    /// Render-side phase times of the last frame the render side finished (on the render
+    /// thread that is usually the frame before `last`).
+    pub render_last: RenderTimes,
     backend: Backend,
     /// Shared by the frame's painter and the GPU filter replays (render_fx.rs): one at a time.
     mirror: std::cell::RefCell<Mirror>,
@@ -196,7 +200,7 @@ impl Renderer {
             Backend::Cpu(_) if cfg!(feature = "mt") => "cpu (vello_cpu, multithreaded)",
             Backend::Cpu(_) => "cpu (vello_cpu)",
         };
-        let mut r = Renderer { stats: FrameStats::default(), last: FrameStats::default(), backend, mirror: Default::default(), fx: Default::default(), frame: Vec::new(), w, h, scale: 1.0, name };
+        let mut r = Renderer { stats: FrameStats::default(), last: FrameStats::default(), render_last: RenderTimes::default(), backend, mirror: Default::default(), fx: Default::default(), frame: Vec::new(), w, h, scale: 1.0, name };
         r.frame = r.new_frame();
         r
     }
@@ -482,12 +486,18 @@ impl Renderer {
                 match &mut g.link {
                     Link::Inline(r) => {
                         (g.frame.w, g.frame.h) = (w, h);
-                        r.frame(&mut g.frame, &mut self.frame)
+                        let shown = r.frame(&mut g.frame, &mut self.frame);
+                        self.render_last = g.frame.times;
+                        shown
                     }
                     Link::Thread(t) => {
                         // Hand the frame over and paint the next one into a frame the render
                         // thread is done with (its allocations are reused).
-                        let mut f = std::mem::replace(&mut g.frame, t.recycled().unwrap_or_else(Frame::new));
+                        let back = t.recycled();
+                        if let Some(b) = &back {
+                            self.render_last = b.times;
+                        }
+                        let mut f = std::mem::replace(&mut g.frame, back.unwrap_or_else(Frame::new));
                         (f.w, f.h) = (w, h);
                         if !t.send(f) {
                             eprintln!("render: the render thread is gone");
