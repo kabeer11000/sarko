@@ -640,6 +640,8 @@ impl DocumentMutator<'_> {
         self.process_removed_subtree(node_id);
 
         let node = &mut self.doc.nodes[node_id];
+        // sarko patch: a detached node is out of layout; its old container may be freed.
+        node.layout_parent.set(None);
 
         // Update child_idx values
         if let Some(parent_id) = node.parent.take() {
