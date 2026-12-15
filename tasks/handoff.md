@@ -79,6 +79,19 @@ example.com new-document JS setup 63 -> 17.6 ms, arena -2..3 MB per JS page; SAR
 for A/B; deferred: tab templates (~10 ms more), stencils on disk). Open: SARKO_SM_AUDIT flags
 0x110000 (regex Unicode table data) in ~1/4 jsrevive runs: audit false positive in
 js_sm/statics.rs, needs a fix (ignore non-pointer-looking values or that table).
+## 2026-12-15 ~11:50 merged: bindings2 r2 (29d1050: live HTMLCollections op 920 + tree_gen, on<type> as
+listeners, deleteFromDocument 60/60), devtools (8d2baf2: CDP server, --remote-debugging-port,
+--headless, Puppeteer/Playwright smoke pass, ops 1120-1139, --selftest --cdp 47/47), perf2 (78999e3:
+scroll/hover jank to ~Edge level, idle CPU down; sarko-vs-Edge tools, SARKO_PROF profiler), gpu-apis
+(40b2bf0: WebGL 2/1 on wgpu, Khronos subset 92.4%), wpt-infra (790afbd: full static 239395/300578 =
+79.6% on d7cdd00; all expect/ regenerated, dom/html/selection kept from bindings2). Master ed75fae,
+gates pass (--media flaky on both sides under load; --process needs sarko_content.exe fetched).
+Preview swapped 11:38 (before WebGL merge). Shadow-dom (50a6be2) is re-merging master (conflicts in
+platform.js/prelude.js). New streams: dragfix (owner: Panes logo drags with downward offset), reftest
+(reftest mode + Interop focus-area scores), corpus (Speedometer 3 vs Edge + top-500 crash/revive).
+Running: sandbox, shadow-dom, bindings2 (area.host IDNA, fetch clone crash, CE/MO hook).
+Open from perf2: first paint 1.4-10 s vs Edge 0.2-0.6 s (biggest gap); CSS animations repaint the whole
+page (needs compositor layers for transform/opacity); window named-property lookup scans document.
 ## 2026-12-15 ~09:15 merged: bindings2 (f30c4cc: cross-realm brand check, HTMLCollection, Element.prefix,
 DOMImplementation trees; dom +554, html/dom +17400, selection +5572), regfix (3e41a0d: stylo
 is_html_element_in_html_document only for HTML ns, Document.body setter, stale layout_parent after
