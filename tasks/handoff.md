@@ -1,5 +1,24 @@
 # Lead handoff (resume point)
 
+## 2026-12-16 ~01:15 PAUSED by the owner for a few days. Release alpha-20261216-1 published
+(https://github.com/kabeer11000/sarko/releases/tag/alpha-20261216-1, build of master 6eae7f32:
+browser.exe + browser.smlayout + sarko_host.exe + .smlayout + dxcompiler.dll).
+Build VM: owner asked to terminate it (m6id.2xlarge i-0e90a564d9a3c983d + sg-0163c891e7a43b83e);
+see memory sarko-build-vm for whether it was done. Next session: no VM -> build locally (lead target
+dir, RUSTUP_TOOLCHAIN=1.99.1-x86_64-pc-windows-msvc, MOZJS_ARCHIVE in target-agents/mozjs-archive) or
+create a new VM with scripts/linux-vm/setup.sh.
+Paused branches (all pushed to origin; each has "Resume here" at the top of its tasks/<stream>.md):
+- triage2 bfef6b99 (web-animations/input; ops 1160-1169; needs gates + WPT compare, then merge)
+- compat a428fa5c (reddit Lit __id rename -> __sarko_id, wikipedia id=History boot fix, shadow-root
+  style dedupe; fix-3 build needs selftest/jsrevive/forms rerun, then merge)
+- quality-gates 9d001d35 (viewport.json -> [1200,751.2], redo Edge refs, rebaseline, nightly)
+- compositor2 76732ce3 (design for paint-gen skip; no code yet)
+- embed-gpu c45e89ab (DComp visual presenter + shared textures for Panes; WIP, unbuilt)
+- dom-perf 7e1d7294 (Speedometer hotspots plan; no code yet)
+- Panes: E:/Software/panes-wt/sarko branch exp/sarko-engine (sarko engine in Panes; offscreen
+  shared-memory path works, native child window blank until embed-gpu lands; no release yet)
+Open owner issues: panes scroll fps (gate: p95 60 ms, 97% late), panes/bing idle CPU, panes 2.3 GB
+private, reddit blank, Speedometer 1.09 vs Edge 7.01.
 ## 2026-12-16 ~00:55 merged: compositor (rAF pacing follow-up, frame trace, bench --only scroll),
 quality-gates (scripts/gate.sh real-window site gate, archives in E:/Software/sarko/site-archives,
 baseline-gate.json), triage1 (url 6234->9175/9308, vendored url crate, base URL, <style> load),

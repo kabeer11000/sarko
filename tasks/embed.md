@@ -231,3 +231,33 @@ that would remove duplication or limits:
    reporting `loading`. A per-tab "queued" count would make this exact.
 7. Snapshot files named by slot (see "cross-process restore" above): name them by a stable
    tab key chosen by the caller.
+
+## Panes needs (from the panes-sarko build, 2026-12-15)
+
+Panes branch `exp/sarko-engine` (E:/Software/panes-wt/sarko, notes in its tasks/sarko-engine.md)
+runs every normal tab on sarko-host: Chromium keeps a placeholder page per tab (address bar,
+history and tab UI stay Panes'), sarko renders an offscreen `shared_memory` view, and the
+placeholder draws the frames on a canvas and forwards input with `send_input`. Found on the way:
+
+1. **Window target is invisible inside Electron.** The `SarkoView` child HWND is created,
+   positioned and on top (EnumChildWindows), but nothing shows: Electron's top-level window is
+   DirectComposition-composited (WS_EX_NOREDIRECTIONBITMAP) and GDI `SetDIBitsToDevice` into a
+   cross-process child never reaches the screen. Needs a flip-model swapchain / DComp visual on
+   the child (`win::present`), or embedders use shared_memory (what Panes does now).
+2. **Frame pixel format.** 0x00RRGGBB forces a per-pixel swizzle in JS for a canvas
+   (`putImageData` wants RGBA). An opt-in RGBA (or alpha=0xFF BGRA usable as a GPU texture)
+   frames format would remove it; a seqlock read helper that returns only the damage band
+   would save reading the whole frame file per frame.
+3. **Host outlives a killed embedder.** After the Electron process was killed (taskkill /T),
+   its sarko_host.exe kept running and held the profile lock; the next host exited with code 2
+   until it was killed by hand. The stdin-closed exit does not fire in that case (parent gone,
+   pipe handle maybe inherited by a grandchild). A job object or a parent-pid watch would fix it.
+4. **Context menu.** No event for a right click (with link URL / selection / image), so the
+   embedder cannot open its own menu.
+5. **CDP DevTools front end:** Elements shows `<body>` empty for httpbin.org/forms/post
+   (DOM.getDocument / requestChildNodes depth); the front end opens in screencast mode.
+6. **Text input on script-driven fields:** typing into Wikipedia's search box (Codex typeahead)
+   loses and reorders characters; a plain `<input>` (httpbin forms) types correctly.
+7. Nice to have: `find_in_page`, `set_zoom` and `context_menu` events are what Panes maps next;
+   hibernation via the idle policy already works (hidden tab -> hibernated after 60 s,
+   arena 52 MB -> 0, revived on show).
