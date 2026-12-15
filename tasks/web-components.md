@@ -290,11 +290,36 @@ blocks once unassigned nodes moved under the holder, below).
 ### Numbers
 | | before (merged master) | after |
 |---|---|---|
-| shadow-dom/ + custom-elements/ + dom/ + dynamic-markup-insertion | baseline | +655 new passes |
+| shadow-dom/ (subtests) | 8651 / 9544 | 8842 / 9549 |
+| custom-elements/ | 2913 / 4718 | 3505 / 4850 |
 | custom-elements/builtin-coverage | 176 / 374 | 352 / 374 |
+| html/ + dom/ + shadow-dom/ + custom-elements/ vs baselines | | +1706 new passes |
+
+Before: the round-3 merged build (lead's numbers). After: 2e902c9 (master d7cdd00 merged),
+10 jobs, 8 shards. Tests that still regress against the old baselines were left at their old
+baseline so the gate keeps flagging them; all of them fail the same way on the lead's master
+build: interestfor-css-properties (native cssom: `interest-delay-*` unsupported),
+sheet-with-disconnected-style (cssom), custom-elements/reactions/Range (insertNode /
+surroundContents connected reactions), ranges-and-selections/test-001 (Selection: Illegal
+invocation), form submission into a named iframe (html-forms/test-003, url-encoded,
+sandbox_030, iframe_sandbox_navigate_history_go_back), and timeouts that are flaky or
+pre-existing (focusing-focused-noop, srcset/avoid-reload-on-resize, interestfor-keyboard,
+image-loading-lazy-move-into-script-disabled-iframe). One accepted change:
+event-propagate-disabled-keyboard "Untrusted key events on custom-control ... observed from
+form" now fails by spec: the event is dispatched non-composed at a node in the shadow tree,
+so it stops at the shadow root.
+
+Merge fix (2e902c9): master's `createDocument` returns an empty inert document and
+selection.js `asDocument` read `d.documentElement.parentNode` (null), breaking every
+createDocument caller (custom-elements upgrading/connected/disconnected callbacks,
+activation-behavior, dom/nodes createAttribute/append/prepend on Document). The inert
+document now exposes its root as `__root`.
 
 Bench (release, quick, vs a master build): dom suite inner_html 20.8 -> 10.5 ms, clone_deep
-203 -> 155 ms, clone_deep_shadow 174 -> 115 ms (one run). Hibernation over 4 alternating
+203 -> 155 ms, clone_deep_shadow 174 -> 115 ms (one run). On the merged build (2e902c9) the machine was loaded
+(~34% CPU from other processes; runs varied 2x): two alternating `--only dom` pairs against the
+pre-merge master bench gave inner_html 18-36 vs 26-31 ms, clone_deep 185-211 vs 180-218,
+clone_deep_shadow 148-170 vs 158-180; repeat on a quiet machine before trusting either. Hibernation over 4 alternating
 `--only hib` runs: hibernate time unchanged (timers median 17.5 vs 17.3 ms; an earlier +24%
 was noise), snapshot at most +0.3 MB (timers +4.8%). Arena used: timers +10.5% (10.89 ->
 12.03 MB), cards +5.3%; accepted by the lead as GC timing, not growth: the value moves in
