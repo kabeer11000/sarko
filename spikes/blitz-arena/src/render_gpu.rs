@@ -36,6 +36,20 @@ pub(crate) struct Frame {
     pub keeps: Vec<u64>,
     pub w: u32,
     pub h: u32,
+    /// Render-side phase times of this frame (filled by `GpuRender::frame`).
+    pub times: RenderTimes,
+}
+
+/// Render-side phase times of one frame, ms (SARKO_FRAME_TRACE in bin/browser.rs): filter jobs,
+/// retained-layer composite, vello encode + submit of the frame scene, the wait for a surface
+/// image (vsync / frame-latency back-pressure), and blit + present.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct RenderTimes {
+    pub fx: f64,
+    pub compose: f64,
+    pub vello: f64,
+    pub acquire: f64,
+    pub present: f64,
 }
 
 impl Frame {
@@ -73,7 +87,9 @@ impl Target {
             height: h,
             present_mode: wgpu::PresentMode::AutoVsync,
             color_space: wgpu::SurfaceColorSpace::Auto,
-            desired_maximum_frame_latency: 2,
+            // SARKO_FRAME_LATENCY=1|2|3 (A/B, tasks/compositor.md): frames queued ahead of the
+            // display; acquiring the next image waits for vsync once that many are queued.
+            desired_maximum_frame_latency: std::env::var("SARKO_FRAME_LATENCY").ok().and_then(|v| v.parse().ok()).unwrap_or(2),
             alpha_mode: wgpu::CompositeAlphaMode::Auto,
             view_formats: vec![],
         };
@@ -167,6 +183,9 @@ impl GpuRender {
         self.repaint |= self.guard.take_repaint(&self.device, &mut self.vello, false);
         crate::gpu::sync_overrides(&mut self.vello); // gpu-apis: WebGPU canvases (src/gpu/compose.rs)
         let (w, h) = (f.w, f.h);
+        let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1e3;
+        f.times = RenderTimes::default();
+        let t = std::time::Instant::now();
         // Filtered regions first: the frame's scene and the layer items draw their images
         // (a filter nested in an item's filter region is a frame job, render_layers.rs).
         if let Some(fx) = &mut self.fx {
@@ -177,6 +196,8 @@ impl GpuRender {
                 fx.keep(id);
             }
         }
+        f.times.fx = ms(t);
+        let t = std::time::Instant::now();
         // The page's retained layers (render_layers.rs): changed items render, the rest keep
         // their textures, and the composite becomes the image the frame's scene draws.
         let layered = f.layers.take().map(|lf| {
@@ -191,6 +212,8 @@ impl GpuRender {
             }
             (n, changed)
         });
+        f.times.compose = ms(t);
+        let t = std::time::Instant::now();
         f.jobs.clear();
         f.keeps.clear();
         let (device, queue) = (&self.device, &self.queue);
@@ -211,11 +234,13 @@ impl GpuRender {
         self.guard.finish(device, &mut enc, view, &self.shown, (w, h));
         let index = queue.submit([enc.finish()]);
         self.guard.submitted();
+        f.times.vello = ms(t);
         if rendered.is_err() {
             return false;
         }
         match &self.target {
             Target::Surface { surface, config, blitter, .. } => {
+                let t = std::time::Instant::now();
                 let tex = match surface.get_current_texture() {
                     wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
                     wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
@@ -225,10 +250,13 @@ impl GpuRender {
                     }
                     _ => return false, // timeout / occluded: skip this frame
                 };
+                f.times.acquire = ms(t);
+                let t = std::time::Instant::now();
                 let mut enc = device.create_command_encoder(&Default::default());
                 blitter.copy(device, &mut enc, &self.shown, &tex.texture.create_view(&Default::default()));
                 queue.submit([enc.finish()]);
                 queue.present(tex);
+                f.times.present = ms(t);
                 false
             }
             Target::Offscreen { readback: None, .. } => {

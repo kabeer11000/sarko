@@ -11,7 +11,7 @@ use super::render::scroll_frame;
 use super::*;
 use blitz_arena::input::Mods;
 
-fn sites() -> Vec<(String, String)> {
+pub(super) fn sites() -> Vec<(String, String)> {
     let only: Option<Vec<String>> = std::env::var("SARKO_CMP_SITES").ok().map(|s| s.split(',').map(String::from).collect());
     std::fs::read_to_string(blitz_arena::tests_dir().join("bench/cmp-sites.txt"))
         .unwrap_or_default()

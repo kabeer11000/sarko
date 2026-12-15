@@ -725,13 +725,12 @@ pub fn run_frame(p: *mut Root, now: f64) {
     // due once a new vblank has passed: exact whatever the loop's jitter. Without, once 3/4 of a
     // period went by (painted frames wait for vsync, so they come about a period apart; a gate
     // at a whole period minus 1 ms skipped every early one and ran callbacks at 30-40 fps).
+    // The timestamp never exceeds now and only moves forward (HR Time); a wall clock stepped
+    // back (last frame "in the future") does not stall frames.
     let (period, vblank) = crate::vsync::timing(now);
-    let frame = vblank.unwrap_or(now);
-    let due = match vblank {
-        Some(v) => v - r.js.last_frame > period / 2.0,
-        None => now - r.js.last_frame >= period * 0.75,
-    };
-    let now = frame;
+    let last = r.js.last_frame;
+    let due = last > now || now - last >= period * 0.75 || vblank.is_some_and(|v| v - last > period / 2.0);
+    let now = vblank.filter(|&v| v > last).unwrap_or(now).min(now);
     if r.js.want_frame && due {
         r.js.last_frame = now;
         r.js.want_frame = js::call(r.js.ctx(), "__sarko_raf", now, None) != 0.0;
