@@ -6,7 +6,9 @@ use blitz_dom::{local_name, ns, BaseDocument, LocalName, NodeData, NodeId, QualN
 use std::collections::HashMap;
 
 mod html;
+mod slots;
 pub use html::native;
+pub use slots::after_op;
 
 // Shadow DOM. Blitz has no shadow trees, so the native tree is the *composed* (flat) tree
 // that Blitz styles and renders: host > <sarko-shadow-root style=display:contents> > shadow
@@ -30,6 +32,20 @@ pub struct Shadow {
     pub(crate) flags: HashMap<u64, u32>,
     /// The next innerHTML parse creates declarative shadow roots (setHTMLUnsafe, op 901).
     pub(crate) dsd: bool,
+    /// slot -> (host, assigned nodes) as of the last distribution (slots.rs).
+    pub(crate) assigned: HashMap<u64, (u64, Vec<u64>)>,
+    /// Imperative slot API: slot -> manually assigned nodes, node -> its manual slot.
+    pub(crate) manual: HashMap<u64, Vec<u64>>,
+    pub(crate) manual_of: HashMap<u64, u64>,
+    /// Slots whose assigned nodes changed (HTML "signal a slot change"), and whether the JS
+    /// microtask that fires their slotchange events is already queued.
+    pub(crate) slot_changes: Vec<u64>,
+    pub(crate) slot_signal: bool,
+    /// host -> a display:none element under it holding the host's unassigned light children,
+    /// so they stay in the native tree (document queries, getElementById) without rendering;
+    /// and the reverse map (the holder has no logical parent).
+    pub(crate) unassigned: HashMap<u64, u64>,
+    pub(crate) holder_of: HashMap<u64, u64>,
 }
 
 pub(crate) fn nid(k: u64) -> NodeId {
@@ -44,7 +60,7 @@ impl Shadow {
         if let Some(&p) = self.lparent.get(&n.as_u64()) {
             return Some(nid(p));
         }
-        if self.hosts.contains_key(&n.as_u64()) {
+        if self.hosts.contains_key(&n.as_u64()) || self.holder_of.contains_key(&n.as_u64()) {
             return None;
         }
         doc.get_node(n)?.parent
@@ -96,26 +112,30 @@ impl Shadow {
         }
     }
     /// Remove `n` from its logical parent. Returns the host whose distribution changed.
-    pub(crate) fn detach(&mut self, doc: &mut BaseDocument, n: NodeId) -> Option<u64> {
+    pub(crate) fn detach(&mut self, doc: &mut BaseDocument, n: NodeId) -> Vec<u64> {
         let k = n.as_u64();
-        let mut affected = None;
+        let mut affected = Vec::new();
         if let Some(p) = self.lparent.remove(&k) {
             if let Some(v) = self.light.get_mut(&p) {
                 v.retain(|&x| x != k);
-                affected = Some(p);
+                affected.push(p);
+                // A slot leaving a host's light children also leaves the tree the host is in.
+                if has_slot(doc, n) {
+                    affected.extend(self.host_of_tree(doc, nid(p)));
+                }
             } else if let Some(v) = self.fallback.get_mut(&p) {
                 v.retain(|&x| x != k);
-                affected = self.host_of_tree(doc, nid(p));
+                affected.extend(self.host_of_tree(doc, nid(p)));
             }
         } else if let Some(p) = doc.get_node(n).and_then(|x| x.parent) {
-            affected = self.host_of_tree(doc, p);
+            affected.extend(self.host_of_tree(doc, p));
         }
         detach(doc, n);
         affected
     }
     /// Logical insert of `nodes` into `parent` before `before`. Returns hosts to redistribute.
     pub(crate) fn insert(&mut self, doc: &mut BaseDocument, parent: NodeId, nodes: &[NodeId], before: Option<NodeId>) -> Vec<u64> {
-        let mut dirty: Vec<u64> = nodes.iter().filter_map(|&c| self.detach(doc, c)).collect();
+        let mut dirty: Vec<u64> = nodes.iter().flat_map(|&c| self.detach(doc, c)).collect();
         let pk = parent.as_u64();
         let is_host = self.roots.contains_key(&pk);
         if is_host || self.fallback.contains_key(&pk) {
@@ -126,6 +146,9 @@ impl Shadow {
                 self.lparent.insert(c.as_u64(), pk);
             }
             dirty.extend(if is_host { Some(pk) } else { self.host_of_tree(doc, parent) });
+            if is_host && nodes.iter().any(|&c| has_slot(doc, c)) {
+                dirty.extend(self.host_of_tree(doc, parent));
+            }
         } else {
             let mut m = doc.mutate();
             match before {
@@ -167,6 +190,31 @@ impl Shadow {
         self.hosts.insert(r.as_u64(), hk);
         r
     }
+    /// Keep `rest` (the unassigned light children of `host`, in order) in the host's hidden
+    /// holder element.
+    fn hold_unassigned(&mut self, doc: &mut BaseDocument, host: u64, rest: &[NodeId]) {
+        let holder = match self.unassigned.get(&host) {
+            Some(&h) => nid(h),
+            None if rest.is_empty() => return,
+            None => {
+                let mut m = doc.mutate();
+                let h = m.create_element(QualName::new(None, ns!(html), LocalName::from("sarko-unassigned")), Vec::new());
+                m.set_attribute(h, QualName::new(None, ns!(), local_name!("style")), "display: none");
+                m.append_children(nid(host), &[h]);
+                drop(m);
+                self.unassigned.insert(host, h.as_u64());
+                self.holder_of.insert(h.as_u64(), host);
+                h
+            }
+        };
+        let have = doc.get_node(holder).map(|n| n.children.to_vec()).unwrap_or_default();
+        if have != rest {
+            for c in have.into_iter().chain(rest.iter().copied()) {
+                detach(doc, c);
+            }
+            doc.mutate().append_children(holder, rest);
+        }
+    }
     /// Recompute slot assignment for `host` and make the native (composed) tree match.
     pub(crate) fn distribute(&mut self, doc: &mut BaseDocument, host: u64) {
         let Some(&rk) = self.roots.get(&host) else { return };
@@ -184,17 +232,37 @@ impl Shadow {
                 self.fallback.insert(k, kids);
             }
         }
-        let names: Vec<String> = slots.iter().map(|&s| doc.get_node(s).and_then(|n| n.attr(local_name!("name"))).unwrap_or("").to_string()).collect();
         let mut assigned: HashMap<u64, Vec<NodeId>> = HashMap::new();
-        for &l in self.light.get(&host).map(|v| v.as_slice()).unwrap_or(&[]) {
-            let n = doc.get_node(nid(l));
-            let name = n.and_then(|n| n.attr(LocalName::from("slot"))).unwrap_or("");
-            let slottable = n.is_some_and(|n| matches!(n.data, NodeData::Element(_) | NodeData::Text(_)));
-            match names.iter().position(|x| x == name) {
-                Some(i) if slottable => assigned.entry(slots[i].as_u64()).or_default().push(nid(l)),
-                _ => detach(doc, nid(l)),
+        let mut rest: Vec<NodeId> = Vec::new(); // unassigned light children
+        let light: &[u64] = self.light.get(&host).map(|v| v.as_slice()).unwrap_or(&[]);
+        let slottable = |doc: &BaseDocument, l: u64| doc.get_node(nid(l)).is_some_and(|n| matches!(n.data, NodeData::Element(_) | NodeData::Text(_)));
+        if self.flags.get(&rk).is_some_and(|f| f & html::MANUAL_SLOTS != 0) {
+            // DOM "find slottables", manual: the slot's manually assigned nodes that are
+            // children of the host, in assignment order.
+            for &s in &slots {
+                let got: Vec<NodeId> = self.manual.get(&s.as_u64()).into_iter().flatten().filter(|&&l| light.contains(&l) && slottable(doc, l)).map(|&l| nid(l)).collect();
+                if !got.is_empty() {
+                    assigned.insert(s.as_u64(), got);
+                }
+            }
+            let taken: std::collections::HashSet<NodeId> = assigned.values().flatten().copied().collect();
+            for &l in light {
+                if !taken.contains(&nid(l)) {
+                    rest.push(nid(l));
+                }
+            }
+        } else {
+            let names: Vec<String> = slots.iter().map(|&s| doc.get_node(s).and_then(|n| n.attr(local_name!("name"))).unwrap_or("").to_string()).collect();
+            for &l in light {
+                let name = doc.get_node(nid(l)).and_then(|n| n.attr(LocalName::from("slot"))).unwrap_or("");
+                match names.iter().position(|x| x == name) {
+                    Some(i) if slottable(doc, l) => assigned.entry(slots[i].as_u64()).or_default().push(nid(l)),
+                    _ => rest.push(nid(l)),
+                }
             }
         }
+        self.note_assignment(host, &slots, &assigned);
+        self.hold_unassigned(doc, host, &rest);
         for &s in &slots {
             let want: Vec<NodeId> = match assigned.get(&s.as_u64()) {
                 Some(v) => v.clone(),
@@ -225,6 +293,11 @@ impl Shadow {
             m.append_children(st, &[t]);
         }
     }
+}
+
+/// `n` is a slot or has slot descendants (native subtree).
+fn has_slot(doc: &BaseDocument, n: NodeId) -> bool {
+    doc.get_node(n).and_then(|x| x.element_data()).is_some_and(|e| &*e.name.local == "slot") || doc.query_selector_all_in(n, "slot").is_ok_and(|v| !v.is_empty())
 }
 
 fn hash_str(s: &str) -> u64 {

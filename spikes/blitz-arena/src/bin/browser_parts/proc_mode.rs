@@ -47,16 +47,17 @@ fn frame_cap() -> usize {
 /// `dir` = the profile folder (hash seed); `tabs_dir` = where tab snapshots and the session
 /// go (None: the default below).
 pub fn new_tabs(exe: PathBuf, dir: &Path, tabs_dir: Option<&Path>, w: usize, h: usize) -> Tabs {
-    let sandbox = std::env::var("SARKO_SANDBOX").ok().and_then(|s| Sandbox::parse(&s)).unwrap_or(Sandbox::Restricted);
-    // Low-integrity content processes can write only below LocalLow on NTFS
-    // (process-model.md), so tab snapshots live there unless SARKO_DATA picks a folder.
-    let tabs_dir = match (tabs_dir, std::env::var_os("USERPROFILE")) {
-        (Some(t), _) => t.to_path_buf(),
-        (None, Some(home)) if std::env::var_os("SARKO_DATA").is_none() => Path::new(&home).join("AppData").join("LocalLow").join("sarko-blitz"),
-        _ => dir.to_path_buf(),
-    };
+    // tasks/sandbox.md: AppContainer (Windows) / namespaces + Landlock + seccomp (Linux).
+    let sandbox = std::env::var("SARKO_SANDBOX").ok().and_then(|s| Sandbox::parse(&s)).unwrap_or(Sandbox::AppContainer);
+    // This process opens the snapshot files for its content processes, so they live in the
+    // profile like everything else.
+    let tabs_dir = tabs_dir.unwrap_or(dir).to_path_buf();
     let _ = std::fs::create_dir_all(&tabs_dir);
-    let _ = blitz_arena::ipc::os::label_low(&tabs_dir); // fails harmlessly on exFAT
+    if sandbox == Sandbox::AppContainer {
+        if let Some(Err(e)) = exe.parent().map(blitz_arena::ipc::os::grant_app_container) {
+            eprintln!("process mode: {e} (fine on exFAT: no ACLs)");
+        }
+    }
     Tabs::new(exe, sandbox, profile_seed(dir), &tabs_dir, w as u32, h.saturating_sub(CHROME_H).max(1) as u32, frame_cap())
 }
 
@@ -362,11 +363,7 @@ pub fn selftest(exe: PathBuf, dir: &Path) -> bool {
         ok &= pass;
     };
     // Scratch folder for tab snapshots and the session (never the user's own session).
-    let scratch = std::env::temp_dir().join("sarko-proc-selftest");
-    let scratch = match std::env::var_os("SARKO_DATA") {
-        Some(d) => PathBuf::from(d).join("proc-selftest"),
-        None => std::env::var_os("USERPROFILE").map_or(scratch, |h| Path::new(&h).join("AppData").join("LocalLow").join("sarko-proc-selftest")),
-    };
+    let scratch = std::env::var_os("SARKO_DATA").map_or_else(|| std::env::temp_dir().join("sarko-proc-selftest"), |d| PathBuf::from(d).join("proc-selftest"));
     let _ = std::fs::remove_dir_all(&scratch);
     println!("process selftest: tab folders in {}", scratch.display());
     let mut tabs = new_tabs(exe.clone(), dir, Some(&scratch), 1100, 800);

@@ -14,6 +14,7 @@
 pub mod commands;
 pub mod favicon;
 pub mod find;
+#[cfg_attr(not(windows), path = "frame_none.rs")]
 pub mod frame;
 mod html;
 pub mod hud;

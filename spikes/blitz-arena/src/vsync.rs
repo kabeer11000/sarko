@@ -1,0 +1,62 @@
+//! Display refresh timing for requestAnimationFrame (tasks/compositor.md): animation frames run
+//! once per display refresh, at the display's rate (60, 120, 144 Hz), and every callback of a
+//! frame gets that refresh's vblank time as its timestamp, like browsers.
+//!
+//! Windows: DWM composition timing (refresh period and the last vblank, as performance
+//! counter ticks), read on every frame so a monitor or mode change is followed at once.
+//! Elsewhere, or if DWM has no timing (remote sessions): 60 Hz and the current time.
+//! ponytail: DWM reports the composition clock of the primary output; a window on a secondary
+//! monitor with another refresh rate gets the primary's (per-output timing via DXGI
+//! `IDXGIOutput::WaitForVBlank` / frame statistics if that matters).
+//!
+//! Hibernation: nothing here is kept; arena data only ever receives plain timestamps.
+
+/// Refresh period without vblank timing (ms).
+pub const FALLBACK_MS: f64 = 1000.0 / 60.0;
+
+/// (refresh period ms, the latest vblank at or before `now`), both on the wall clock of `now`
+/// (`jsdom::now_ms`). No vblank: frames are paced by the period alone.
+pub fn timing(now: f64) -> (f64, Option<f64>) {
+    os::timing(now).unwrap_or((FALLBACK_MS, None))
+}
+
+/// The refresh period (ms).
+pub fn period_ms() -> f64 {
+    timing(0.0).0
+}
+
+#[cfg(windows)]
+mod os {
+    use windows_sys::Win32::Graphics::Dwm::{DWM_TIMING_INFO, DwmGetCompositionTimingInfo};
+    use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+
+    pub fn timing(now: f64) -> Option<(f64, Option<f64>)> {
+        let mut info = DWM_TIMING_INFO { cbSize: std::mem::size_of::<DWM_TIMING_INFO>() as u32, ..unsafe { std::mem::zeroed() } };
+        let (mut freq, mut qpc) = (0i64, 0i64);
+        // SAFETY: FFI with correctly sized out structs; a null window asks for the composition
+        // timing (the only form Windows 8.1+ accepts).
+        let ok = unsafe { DwmGetCompositionTimingInfo(std::ptr::null_mut(), &mut info) } == 0
+            && unsafe { QueryPerformanceFrequency(&mut freq) } != 0
+            && unsafe { QueryPerformanceCounter(&mut qpc) } != 0;
+        if !ok || freq <= 0 {
+            return None;
+        }
+        let period = info.qpcRefreshPeriod as f64 * 1000.0 / freq as f64;
+        if !(4.0..=50.0).contains(&period) {
+            return None; // no sane refresh (e.g. a disconnected display)
+        }
+        // How long ago the last vblank DWM saw was, then the latest one at or before now.
+        let ago = (qpc as f64 - info.qpcVBlank as f64) * 1000.0 / freq as f64;
+        let ago = ago.rem_euclid(period);
+        Some((period, (now > 0.0).then(|| now - ago)))
+    }
+}
+
+#[cfg(not(windows))]
+mod os {
+    // ponytail: 60 Hz everywhere else; use the surface's present timing (VK_GOOGLE_display_timing
+    // / presentation-time) when Linux needs other rates.
+    pub fn timing(_now: f64) -> Option<(f64, Option<f64>)> {
+        None
+    }
+}

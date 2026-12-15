@@ -1,19 +1,12 @@
 //! Linux plumbing for the process model, same API as win.rs: pipes, a shared-memory frame
-//! section (memfd), child processes that inherit exactly the descriptors they are given, and
-//! the sandbox.
+//! section (memfd), child processes that inherit exactly the descriptors they are given, file
+//! descriptors passed at run time (SCM_RIGHTS), and the sandbox.
 //!
-//! Sandbox (every mode but `None`; Linux has one level today):
-//! - `PR_SET_NO_NEW_PRIVS` (no setuid gains; required for an unprivileged seccomp filter),
-//! - a seccomp filter: `socket()` only for AF_UNIX (EPERM otherwise). The content process has
-//!   no network of its own (net requests go through the broker), so this costs nothing,
-//! - `PR_SET_PDEATHSIG` = SIGKILL: the content process dies with the broker (the Windows job's
-//!   kill-on-close).
-//!
-//! ponytail: no filesystem confinement yet. Next: Landlock (unprivileged, kernel 5.13+): read
-//! the exe, its map/layout files, fonts and shared libraries, read-write only the tabs folder.
-//! User/network namespaces are off by default for unprivileged processes on Ubuntu 24.04
-//! (AppArmor `apparmor_restrict_unprivileged_userns`), so they cannot be the base. Memory cap:
-//! a cgroup (RLIMIT_AS would count the 64 reserved arena slots).
+//! Sandbox (every mode but `None`; Linux has one level): user/PID/network/IPC namespaces at
+//! spawn, Landlock and a seccomp allowlist once the content process is initialised
+//! (linux_sandbox.rs, tasks/sandbox.md); `PR_SET_PDEATHSIG` = SIGKILL, so content processes die
+//! with the broker (the Windows job's kill-on-close). Memory cap: ponytail, none yet (a cgroup;
+//! RLIMIT_AS would count the 64 reserved arena slots).
 
 use std::fs::File;
 use std::io;
@@ -115,7 +108,6 @@ impl Drop for Section {
 pub enum Sandbox {
     None,
     Restricted,
-    Limited,
     AppContainer,
 }
 
@@ -124,7 +116,6 @@ impl Sandbox {
         Some(match s {
             "none" => Sandbox::None,
             "restricted" => Sandbox::Restricted,
-            "limited" => Sandbox::Limited,
             "appcontainer" => Sandbox::AppContainer,
             _ => return None,
         })
@@ -135,33 +126,17 @@ pub struct Child {
     proc: Mutex<std::process::Child>,
     /// Always None on Linux (no job object): dropping the broker side kills the process.
     pub job: Option<Owned>,
+    /// The process the broker started. Sandboxed, that is the waiter outside the PID
+    /// namespace; the content process is its only child.
     pub pid: u32,
+    /// Our end of the socket that carries descriptors (`send_file`).
+    files: Owned,
 }
 
-/// The seccomp program: `socket(domain, ...)` fails with EPERM unless domain is AF_UNIX.
-fn socket_filter() -> [libc::sock_filter; 8] {
-    const LD_ABS: u16 = 0x20; // BPF_LD | BPF_W | BPF_ABS
-    const JEQ: u16 = 0x15; // BPF_JMP | BPF_JEQ | BPF_K
-    const RET: u16 = 0x06; // BPF_RET | BPF_K
-    const ALLOW: u32 = 0x7fff_0000;
-    const EPERM: u32 = 0x0005_0000 | libc::EPERM as u32;
-    #[cfg(target_arch = "x86_64")]
-    const ARCH: u32 = 0xC000_003E;
-    #[cfg(target_arch = "aarch64")]
-    const ARCH: u32 = 0xC000_00B7;
-    let f = |code, jt, jf, k| libc::sock_filter { code, jt, jf, k };
-    // Jumps are relative to the next instruction.
-    [
-        f(LD_ABS, 0, 0, 4),                    // 0: arch
-        f(JEQ, 0, 4, ARCH),                    // 1: another ABI: deny (6)
-        f(LD_ABS, 0, 0, 0),                    // 2: syscall number
-        f(JEQ, 0, 3, libc::SYS_socket as u32), // 3: not socket(): allow (7)
-        f(LD_ABS, 0, 0, 16),                   // 4: args[0] low word = domain
-        f(JEQ, 1, 0, libc::AF_UNIX as u32),    // 5: AF_UNIX: allow (7), else deny (6)
-        f(RET, 0, 0, EPERM),                   // 6
-        f(RET, 0, 0, ALLOW),                   // 7
-    ]
-}
+/// Environment variable naming the content process's end of the descriptor socket.
+const FILE_FD_ENV: &str = "SARKO_FILE_FD";
+/// Set for sandboxed content processes: `lockdown` confines them after init.
+const CONFINED_ENV: &str = "SARKO_CONFINED";
 
 /// Start `exe args`; `inherit` are the only descriptors the child receives (at the same
 /// numbers); its stdout and stderr go to this process's stderr.
@@ -169,11 +144,23 @@ pub fn spawn(exe: &Path, args: &[String], inherit: &[Handle], sandbox: Sandbox, 
     let mut cmd = std::process::Command::new(exe);
     let err = io::stderr().as_fd().try_clone_to_owned()?;
     cmd.args(args).stdin(std::process::Stdio::null()).stdout(err.try_clone()?).stderr(err);
-    let keep: Vec<Handle> = inherit.to_vec();
-    let filter = socket_filter();
+    let mut pair = [0; 2];
+    // Safety: fills `pair`; both ends close-on-exec, the child's is kept open below.
+    if unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC, 0, pair.as_mut_ptr()) } != 0 {
+        return Err(last_err("socketpair"));
+    }
+    let (files, theirs) = (Owned(pair[0]), Owned(pair[1]));
+    cmd.env(FILE_FD_ENV, theirs.0.to_string());
     let confine = sandbox != Sandbox::None;
+    if confine {
+        cmd.env(CONFINED_ENV, "1");
+    } else {
+        cmd.env_remove(CONFINED_ENV);
+    }
+    let mut keep: Vec<Handle> = inherit.to_vec();
+    keep.push(theirs.0);
     // Safety: runs in the forked child before exec; only async-signal-safe calls (fcntl,
-    // prctl) on memory prepared before the fork.
+    // prctl, unshare, fork, waitpid, _exit) on memory prepared before the fork.
     unsafe {
         cmd.pre_exec(move || {
             for &fd in &keep {
@@ -185,21 +172,98 @@ pub fn spawn(exe: &Path, args: &[String], inherit: &[Handle], sandbox: Sandbox, 
                 return Err(io::Error::last_os_error());
             }
             if confine {
-                let prog = libc::sock_fprog { len: filter.len() as u16, filter: filter.as_ptr() as *mut _ };
-                if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0
-                    || libc::prctl(libc::PR_SET_SECCOMP, libc::SECCOMP_MODE_FILTER, &prog as *const libc::sock_fprog) != 0
-                {
-                    return Err(io::Error::last_os_error());
-                }
+                super::linux_sandbox::enter_namespaces()?;
             }
             Ok(())
         });
     }
     let c = cmd.spawn()?;
-    Ok(Child { pid: c.id(), proc: Mutex::new(c), job: None })
+    drop(theirs);
+    Ok(Child { pid: c.id(), proc: Mutex::new(c), job: None, files })
+}
+
+/// Read-write, as the arena's snapshot code expects (`create`: a new, empty file; else an
+/// existing snapshot to revive and maybe rewrite in place).
+pub fn open_snapshot(path: &Path, create: bool) -> io::Result<File> {
+    let mut o = std::fs::OpenOptions::new();
+    o.read(true).write(true);
+    if create {
+        o.create(true).truncate(true);
+    }
+    o.open(path)
+}
+
+/// The descriptor the broker sent with `Child::send_file` (the token is unused on Linux: the
+/// descriptor arrives on the socket named by SARKO_FILE_FD, in send order).
+pub fn take_file(_token: u64) -> io::Result<File> {
+    let fd: RawFd = std::env::var(FILE_FD_ENV).ok().and_then(|v| v.parse().ok()).ok_or_else(|| io::Error::other("no descriptor socket"))?;
+    // Safety: recvmsg into buffers sized for one byte and one descriptor.
+    unsafe {
+        let mut byte = 0u8;
+        let mut iov = libc::iovec { iov_base: &mut byte as *mut u8 as _, iov_len: 1 };
+        let mut cbuf = [0u64; 8];
+        let mut msg: libc::msghdr = std::mem::zeroed();
+        msg.msg_iov = &mut iov;
+        msg.msg_iovlen = 1;
+        msg.msg_control = cbuf.as_mut_ptr() as _;
+        msg.msg_controllen = std::mem::size_of_val(&cbuf) as _;
+        if libc::recvmsg(fd, &mut msg, libc::MSG_CMSG_CLOEXEC) < 0 {
+            return Err(last_err("recvmsg"));
+        }
+        let c = libc::CMSG_FIRSTHDR(&msg);
+        if c.is_null() || (*c).cmsg_level != libc::SOL_SOCKET || (*c).cmsg_type != libc::SCM_RIGHTS {
+            return Err(io::Error::other("no descriptor received"));
+        }
+        let got = std::ptr::read_unaligned(libc::CMSG_DATA(c) as *const RawFd);
+        Ok(File::from_raw_fd(got))
+    }
+}
+
+/// Confine this content process if its broker asked for it (linux_sandbox.rs). Returns a
+/// summary for the probe ("" unconfined).
+pub fn lockdown() -> String {
+    if std::env::var_os(CONFINED_ENV).is_none() {
+        return String::new();
+    }
+    super::linux_sandbox::lockdown()
+}
+
+pub fn probe_os() -> Vec<(&'static str, bool)> {
+    super::linux_sandbox::probe()
 }
 
 impl Child {
+    /// Pass a duplicate of `f` to the process (received by `take_file`); returns 0.
+    pub fn send_file(&self, f: &File) -> io::Result<u64> {
+        use std::os::fd::AsRawFd;
+        // Safety: sendmsg with one byte and one SCM_RIGHTS descriptor in a buffer sized for it.
+        unsafe {
+            let mut byte = 0u8;
+            let mut iov = libc::iovec { iov_base: &mut byte as *mut u8 as _, iov_len: 1 };
+            let mut cbuf = [0u64; 8];
+            let mut msg: libc::msghdr = std::mem::zeroed();
+            msg.msg_iov = &mut iov;
+            msg.msg_iovlen = 1;
+            msg.msg_control = cbuf.as_mut_ptr() as _;
+            msg.msg_controllen = libc::CMSG_SPACE(4) as _;
+            let c = libc::CMSG_FIRSTHDR(&msg);
+            (*c).cmsg_level = libc::SOL_SOCKET;
+            (*c).cmsg_type = libc::SCM_RIGHTS;
+            (*c).cmsg_len = libc::CMSG_LEN(4) as _;
+            std::ptr::write_unaligned(libc::CMSG_DATA(c) as *mut RawFd, f.as_raw_fd());
+            if libc::sendmsg(self.files.0, &msg, 0) < 0 {
+                return Err(last_err("sendmsg"));
+            }
+        }
+        Ok(0)
+    }
+
+    /// The content process: the waiter's only child when sandboxed, else the process itself.
+    fn content_pid(&self) -> u32 {
+        let kids = std::fs::read_to_string(format!("/proc/{0}/task/{0}/children", self.pid)).unwrap_or_default();
+        kids.split_whitespace().next().and_then(|p| p.parse().ok()).unwrap_or(self.pid)
+    }
+
     /// Exit code if the process has ended (128 + signal when killed by one).
     pub fn exit_code(&self) -> Option<u32> {
         use std::os::unix::process::ExitStatusExt;
@@ -226,7 +290,7 @@ impl Child {
         if self.exit_code().is_some() {
             return (0, 0);
         }
-        statm(&format!("/proc/{}/statm", self.pid))
+        statm(&format!("/proc/{}/statm", self.content_pid()))
     }
 }
 
@@ -242,16 +306,7 @@ pub fn self_memory() -> (usize, usize) {
     statm("/proc/self/statm")
 }
 
-/// No integrity labels on Linux: every folder the user can write stays writable.
-pub fn label_low(_dir: &Path) -> io::Result<()> {
+/// No AppContainer on Linux; Landlock grants the exe's folder itself.
+pub fn grant_app_container(_dir: &Path) -> io::Result<()> {
     Ok(())
-}
-
-/// No AppContainer on Linux.
-pub fn app_container_folder() -> Option<std::path::PathBuf> {
-    None
-}
-
-pub fn app_container_sid_string() -> io::Result<String> {
-    Err(io::Error::other("no AppContainer on Linux"))
 }

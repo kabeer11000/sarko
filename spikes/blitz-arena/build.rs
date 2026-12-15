@@ -16,5 +16,17 @@ fn main() {
             println!("cargo:rustc-link-arg-bin={bin}=-Wl,-Map={}", deps.join(format!("{}.map", bin.replace('-', "_"))).display());
         }
     }
+    // Content process (tasks/sandbox.md). /FIXED: no .reloc section, so the image can only load
+    // at its linked base (snapshots hold code pointers; an AppContainer token forces
+    // relocation, which then fails loudly at spawn instead of later at revive).
+    // /DELAYLOAD: the shared library links window, GPU and COM DLLs the content process never
+    // calls; loaded eagerly, their init makes win32k calls, which the win32k lockdown refuses.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        println!("cargo:rustc-link-arg-bin=sarko_content=/FIXED");
+        for dll in ["user32", "gdi32", "d3d11", "dxgi", "opengl32", "dwrite", "ole32", "oleaut32", "shell32", "setupapi", "mfplat", "mfreadwrite", "combase", "crypt32", "dbghelp", "userenv"] {
+            println!("cargo:rustc-link-arg-bin=sarko_content=/DELAYLOAD:{dll}.dll");
+        }
+        println!("cargo:rustc-link-arg-bin=sarko_content=delayimp.lib");
+    }
     println!("cargo:rerun-if-changed=build.rs");
 }
