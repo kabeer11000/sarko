@@ -520,6 +520,6 @@ pub fn action(r: &mut Root, cmd: &'static str, value: &str) -> Option<bool> {
             justify(r, a);
             true
         }
-        _ => return super::delete::action(r, cmd, value),
+        _ => return super::insert::action(r, cmd, value),
     })
 }

@@ -9,8 +9,10 @@
 pub mod block;
 pub mod blockcmd;
 pub mod delete;
+pub mod insert;
 pub mod inline;
 pub mod util;
+pub mod values;
 
 use super::dom::{DomErr, N};
 use super::range::{self, Bp};
@@ -260,7 +262,7 @@ fn raw_action(r: &mut Root, c: &'static str, value: &str) -> bool {
             r.js.editing.exec.css = value.eq_ignore_ascii_case("false");
             true
         }
-        _ => inline::action(r, c, value).or_else(|| blockcmd::action(r, c, value)).or_else(|| delete::action(r, c, value)).unwrap_or(false),
+        _ => inline::action(r, c, value).or_else(|| blockcmd::action(r, c, value)).or_else(|| insert::action(r, c, value)).unwrap_or(false),
     }
 }
 
