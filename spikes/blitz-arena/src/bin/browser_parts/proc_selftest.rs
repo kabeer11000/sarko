@@ -1,0 +1,340 @@
+//! `browser --selftest --process`: tabs as processes, hibernate = process exit, revive in a
+//! new process pixel-identical, session restore across brokers, and the brokered features
+//! (storage shared per origin across processes and persisted by the broker). tasks/process2.md.
+
+use super::proc_mode::new_tabs;
+use blitz_arena::ipc::tabs::Tabs;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+pub fn selftest(exe: PathBuf, dir: &Path, files: &blitz_arena::engine::Files) -> bool {
+    let mut ok = true;
+    let mut check = |name: &str, pass: bool| {
+        println!("  [{}] {name}", if pass { "PASS" } else { "FAIL" });
+        ok &= pass;
+    };
+    // Scratch folder for tab snapshots, the session and the profile store (never the user's).
+    let scratch = std::env::var_os("SARKO_DATA").map_or_else(|| std::env::temp_dir().join("sarko-proc-selftest"), |d| PathBuf::from(d).join("proc-selftest"));
+    let _ = std::fs::remove_dir_all(&scratch);
+    let _ = std::fs::create_dir_all(&scratch);
+    println!("process selftest: tab folders in {}", scratch.display());
+    // The broker's clipboard, file dialog and Downloads folder stand in for the user's.
+    blitz_arena::input::use_fake_clipboard();
+    let pick = scratch.join("pick.txt");
+    let _ = std::fs::write(&pick, "picked-bytes");
+    blitz_arena::forms::set_test_files(Some(vec![pick]));
+    // SAFETY: no other thread of this process reads the environment yet (no tabs started).
+    unsafe { std::env::set_var("SARKO_DOWNLOADS", scratch.join("downloads")) };
+    blitz_arena::web::store::frame(&scratch);
+    let mut tabs = new_tabs(exe.clone(), dir, Some(&scratch), 1100, 800);
+    let sites = ["https://example.com/", "https://en.wikipedia.org/wiki/Hibernation_(computing)"];
+    for s in sites {
+        tabs.open(s);
+    }
+    let mut hashes = Vec::new();
+    for i in 0..sites.len() {
+        tabs.active = i;
+        match settle(&mut tabs, i) {
+            Some(h) => hashes.push(h),
+            None => {
+                println!("  tab {i} never settled: {}", tabs.tabs[i].note);
+                return false;
+            }
+        }
+        let pid = tabs.tabs[i].proc.as_ref().map_or(0, |c| c.child.pid);
+        println!("  tab {i} pid {pid}: {}", tabs.tabs[i].title);
+    }
+    for i in 0..sites.len() {
+        let pid = tabs.tabs[i].proc.as_ref().map_or(0, |c| c.child.pid);
+        let r = tabs.hibernate(i, false);
+        println!("  tab {i}: {}", tabs.tabs[i].note);
+        check(&format!("tab {i} hibernated, process {pid} gone"), r.is_ok() && tabs.tabs[i].proc.is_none());
+        let t0 = Instant::now();
+        let r = tabs.revive(i);
+        println!("  tab {i}: {} ({:.1} ms until live)", tabs.tabs[i].note, t0.elapsed().as_secs_f64() * 1000.0);
+        tabs.tabs[i].dirty = true;
+        let h = settle(&mut tabs, i);
+        check(&format!("tab {i} revived in a new process, pixel-identical"), r.is_ok() && h == Some(hashes[i]));
+    }
+    // Session: hibernate everything durably, then a second broker restores and revives.
+    tabs.save_session();
+    drop(tabs);
+    let mut tabs = new_tabs(exe.clone(), dir, Some(&scratch), 1100, 800);
+    check("session restored", tabs.restore_session() && tabs.tabs.len() == sites.len());
+    for i in 0..sites.len().min(tabs.tabs.len()) {
+        tabs.activate(i);
+        let h = settle(&mut tabs, i);
+        check(&format!("tab {i} restored in a new broker, pixel-identical"), h == Some(hashes[i]));
+    }
+    drop(tabs);
+    storage(&exe, dir, &scratch, &mut check);
+    gpu(&exe, dir, &scratch, files, &mut check);
+    println!("{}", if ok { "PROCESS SELFTEST PASS" } else { "PROCESS SELFTEST FAIL" });
+    ok
+}
+
+/// Writes in one content process are visible in another (same origin), in both directions
+/// between `document.cookie` and HTTP, survive hibernation and reach the profile on disk.
+fn storage(exe: &Path, dir: &Path, scratch: &Path, check: &mut impl FnMut(&str, bool)) {
+    let l = match TcpListener::bind("127.0.0.1:0") {
+        Ok(l) => l,
+        Err(e) => return check(&format!("storage: test server: {e}"), false),
+    };
+    let port = l.local_addr().map_or(0, |a| a.port());
+    std::thread::spawn(move || {
+        for s in l.incoming().flatten() {
+            std::thread::spawn(move || serve(s));
+        }
+    });
+    let base = format!("http://127.0.0.1:{port}");
+    let mut tabs = new_tabs(exe.to_path_buf(), dir, Some(scratch), 800, 600);
+    features(&mut tabs, &base, scratch, check);
+    let w = tabs.open(&format!("{base}/w"));
+    let wt = wait_title(&mut tabs, w, "w|");
+    check(&format!("storage: page writes localStorage, document.cookie, IndexedDB ({wt})"), wt == "w|v1");
+    let r = tabs.open(&format!("{base}/r"));
+    let rt = wait_title(&mut tabs, r, "r|");
+    let want = |page: &str, v: &str| format!("{page}|{v}|js=1,srv=2|js=1,srv=2|i1");
+    let pids = (tabs.tabs[w].proc.as_ref().map(|c| c.child.pid), tabs.tabs[r].proc.as_ref().map(|c| c.child.pid));
+    check(&format!("storage: another process sees them, cookies shared with HTTP ({rt})"), rt == want("r", "v1") && pids.0 != pids.1);
+    // The reader's process has the origin's localStorage cached: a write elsewhere reaches it.
+    tabs.navigate(w, &format!("{base}/w2"));
+    let wt = wait_title(&mut tabs, w, "w2|");
+    tabs.navigate(r, &format!("{base}/r2"));
+    let rt = wait_title(&mut tabs, r, "r2|");
+    check(&format!("storage: a write in one process updates another's cached localStorage ({wt}; {rt})"), wt == "w2|v2" && rt == want("r2", "v2"));
+    // The reader hibernates (process exits) and revives; its next page loads the area afresh.
+    let _ = tabs.hibernate(r, false);
+    let revived = tabs.revive(r).is_ok();
+    tabs.navigate(r, &format!("{base}/r3"));
+    let rt = wait_title(&mut tabs, r, "r3|");
+    check(&format!("storage: next page after a revive in a new process ({rt})"), revived && rt == want("r3", "v2"));
+    let b = tabs.open(&format!("{base}/bench"));
+    let bt = wait_title(&mut tabs, b, "b|");
+    let us: Vec<&str> = bt.split('|').skip(1).collect();
+    println!("  localStorage in process mode: get {} us, set {} us, document.cookie {} us per call", us.first().unwrap_or(&"?"), us.get(1).unwrap_or(&"?"), us.get(2).unwrap_or(&"?"));
+    drop(tabs);
+    blitz_arena::web::flush_profile();
+    let file = |name: String| std::fs::read_to_string(scratch.join(name)).unwrap_or_default();
+    let ls = file(format!("webstorage/http___127.0.0.1_{port}.ls.json"));
+    let idb = file(format!("webstorage/http___127.0.0.1_{port}.idb.json"));
+    let jar = file("cookies.txt".into());
+    check("storage: persisted by the broker (webstorage, cookies.txt)", ls.contains("v2") && idb.contains("i1") && jar.contains("\tjs\t1") && jar.contains("\tsrv\t2"));
+}
+
+/// GPU presentation: the content process sends scenes, this process rasters them; the result
+/// matches the content process's own CPU raster (up to GPU vs CPU anti-aliasing).
+fn gpu(exe: &Path, dir: &Path, scratch: &Path, files: &blitz_arena::engine::Files, check: &mut impl FnMut(&str, bool)) {
+    use blitz_arena::engine::CHROME_H;
+    use blitz_arena::render::{Renderer, Want};
+    let (w, h) = (800u32, 600u32);
+    let mut r = Renderer::offscreen(Want::Gpu, w, h + CHROME_H as u32);
+    if r.retains_regions() {
+        println!("  gpu: no GPU adapter here; scene presentation not checked");
+        return;
+    }
+    let mut tabs = new_tabs(exe.to_path_buf(), dir, Some(scratch), w as usize, h as usize + CHROME_H);
+    tabs.pack = std::sync::Arc::new(files.iter().map(|f| f.1).collect());
+    for (i, url) in ["https://example.com/", "https://en.wikipedia.org/wiki/Hibernation_(computing)"].into_iter().enumerate() {
+        tabs.open(url);
+        tabs.active = i;
+        tabs.gpu = false;
+        if settle(&mut tabs, i).is_none() {
+            return check(&format!("gpu: tab {i} never settled"), false);
+        }
+        let cpu = tabs.tabs[i].frame.clone();
+        tabs.gpu = true;
+        let mut times = Vec::new();
+        let mut bytes = 0;
+        for _ in 0..5 {
+            tabs.tabs[i].dirty = true;
+            tabs.tabs[i].scene = None;
+            let t0 = Instant::now();
+            tabs.request_frame(i);
+            while tabs.tabs[i].rendering && t0.elapsed() < Duration::from_secs(20) {
+                tabs.pump();
+                std::thread::sleep(Duration::from_micros(200));
+            }
+            times.push(t0.elapsed().as_secs_f64() * 1e3);
+            bytes = tabs.tabs[i].scene.as_ref().map_or(0, |s| s.encoding().path_data.len() * 4 + s.encoding().draw_data.len() * 4);
+        }
+        times.sort_by(f64::total_cmp);
+        let Some(scene) = tabs.tabs[i].scene.as_ref() else { return check(&format!("gpu: tab {i} sent no scene ({})", tabs.tabs[i].note), false) };
+        let t0 = Instant::now();
+        r.paint_scene(scene, (0, CHROME_H as u32, w, h));
+        let px = r.present().map(|f| f[CHROME_H * w as usize..].to_vec()).unwrap_or_default();
+        let raster = t0.elapsed().as_secs_f64() * 1e3;
+        let far = px.iter().zip(&cpu).filter(|(a, b)| (0..3).any(|k| ((**a >> (8 * k)) & 255).abs_diff((**b >> (8 * k)) & 255) > 48)).count();
+        let share = far as f64 / cpu.len().max(1) as f64;
+        println!("  gpu tab {i}: scene {:.1} KB, Render -> decoded scene median {:.1} ms, broker GPU raster + readback {raster:.1} ms, {:.2}% pixels differ from the CPU raster", bytes as f64 / 1024.0, times[times.len() / 2], share * 100.0);
+        check(&format!("gpu: tab {i} scene rastered by the broker matches the content process's raster"), px.len() == cpu.len() && share < 0.03);
+    }
+}
+
+/// Clipboard, file picks, downloads and HTTP auth through the broker.
+fn features(tabs: &mut Tabs, base: &str, scratch: &Path, check: &mut impl FnMut(&str, bool)) {
+    use blitz_arena::engine::CHROME_H;
+    use blitz_arena::ipc::Msg;
+    let i = tabs.open(&format!("{base}/f"));
+    tabs.active = i;
+    let t = wait_title(tabs, i, "c|");
+    // Hit testing needs a layout: the visible tab has been painted when the user clicks.
+    settle(tabs, i);
+    let clip = blitz_arena::input::clip_get().unwrap_or_default();
+    check(&format!("clipboard: page writeText reaches the broker's clipboard ({t}, {clip:?})"), t == "c|written" && clip == "from-page");
+    let click = |tabs: &mut Tabs, x: f32, y: f32| {
+        tabs.send(i, &Msg::PointerDown { x, y: y + CHROME_H as f32, button: 0, mods: 0 });
+        tabs.send(i, &Msg::PointerUp { x, y: y + CHROME_H as f32, button: 0, mods: 0 });
+    };
+    click(tabs, 30.0, 30.0);
+    let t = wait_title(tabs, i, "f|");
+    check(&format!("file pick: the broker's dialog, file read through the broker ({t})"), t == "f|pick.txt|picked-bytes");
+    blitz_arena::input::clip_set("pasted");
+    click(tabs, 30.0, 130.0);
+    tabs.send(i, &Msg::KeyDown { key: "v".into(), code: "KeyV".into(), mods: 1 });
+    tabs.send(i, &Msg::KeyUp { key: "v".into(), code: "KeyV".into(), mods: 1 });
+    let t = wait_title(tabs, i, "p|");
+    check(&format!("clipboard: Ctrl+V pastes the broker's clipboard ({t})"), t == "p|pasted");
+
+    tabs.navigate(i, &format!("{base}/dl"));
+    let file = scratch.join("downloads").join("sarko-dl.txt");
+    let t0 = Instant::now();
+    while t0.elapsed() < Duration::from_secs(15) && !(file.exists() && !tabs.tabs[i].loading && !tabs.tabs[i].note.is_empty()) {
+        tabs.pump();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let t = &tabs.tabs[i];
+    let saved = std::fs::read_to_string(&file).unwrap_or_default();
+    check(&format!("download: saved by the broker, the tab keeps its page ({}; {})", t.note, t.url), saved == "download-bytes" && !t.loading && t.note.starts_with("downloaded") && t.url.ends_with("/f"));
+
+    let a = tabs.open(&format!("{base}/auth"));
+    let t0 = Instant::now();
+    let mut asked = None;
+    while t0.elapsed() < Duration::from_secs(15) && asked.is_none() {
+        tabs.pump();
+        asked = tabs.auth_challenges().into_iter().find(|(j, _)| *j == a);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    if let Some((_, ch)) = &asked {
+        tabs.answer_auth(a, ch, "u", "p");
+    }
+    let t = wait_title(tabs, a, "a|");
+    check(&format!("HTTP auth: challenge reaches the broker's prompt, answer reloads signed in ({t})"), asked.is_some() && t == "a|ok");
+}
+
+const FEATURES: &str = r#"<!doctype html><title>f</title>
+<input type=file id=f style="position:fixed;left:0;top:0;width:300px;height:60px">
+<textarea id=t style="position:fixed;left:0;top:100px;width:300px;height:60px"></textarea>
+<script>
+f.onchange = () => { const r = new FileReader(); r.onload = () => { document.title = 'f|' + f.files[0].name + '|' + r.result; }; r.readAsText(f.files[0]); };
+t.oninput = () => { document.title = 'p|' + t.value; };
+navigator.clipboard.writeText('from-page').then(() => { document.title = 'c|written'; }, (e) => { document.title = 'c|' + e; });
+</script>"#;
+
+const WRITE: &str = r#"<!doctype html><title>w</title><script>
+localStorage.setItem('k', 'v1');
+document.cookie = 'js=1; Max-Age=600; Path=/';
+const q = indexedDB.open('d', 1);
+const fail = () => { document.title = 'w|idberr'; };
+q.onupgradeneeded = () => q.result.createObjectStore('s');
+q.onerror = fail;
+q.onsuccess = () => {
+  const t = q.result.transaction('s', 'readwrite');
+  t.objectStore('s').put('i1', 'k');
+  t.oncomplete = () => { document.title = 'w|' + localStorage.getItem('k'); };
+  t.onerror = fail;
+};
+</script>"#;
+
+const READ: &str = r#"<!doctype html><title>r</title><script>
+const c = document.cookie.split('; ').sort().join(',');
+const srv = SERVER.split('; ').sort().join(',');
+const q = indexedDB.open('d', 1);
+const fail = () => { document.title = 'r|idberr'; };
+q.onupgradeneeded = () => q.result.createObjectStore('s');
+q.onerror = fail;
+q.onsuccess = () => {
+  const g = q.result.transaction('s').objectStore('s').get('k');
+  g.onsuccess = () => { document.title = ['r', localStorage.getItem('k'), c, srv, g.result].join('|'); };
+  g.onerror = fail;
+};
+</script>"#;
+
+fn serve(mut s: TcpStream) {
+    let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 4096];
+    while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+        match s.read(&mut chunk) {
+            Ok(0) | Err(_) => return,
+            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+        }
+    }
+    let head = String::from_utf8_lossy(&buf).into_owned();
+    let path = head.lines().next().and_then(|l| l.split_whitespace().nth(1)).unwrap_or("/").to_string();
+    let hdr = |name: &str| head.lines().skip(1).find_map(|l| l.split_once(':').filter(|(k, _)| k.trim().eq_ignore_ascii_case(name)).map(|(_, v)| v.trim().to_string()));
+    let cookie = hdr("cookie").unwrap_or_default();
+    let signed_in = hdr("authorization").as_deref() == Some("Basic dTpw"); // u:p
+    let (status, ct, extra, body) = match path.as_str() {
+        "/w" => ("200 OK", "text/html", "Set-Cookie: srv=2; Max-Age=600; Path=/\r\n", WRITE.to_string()),
+        "/r" => ("200 OK", "text/html", "", READ.replace("SERVER", &format!("{cookie:?}"))),
+        "/r2" | "/r3" => ("200 OK", "text/html", "", READ.replace("SERVER", &format!("{cookie:?}")).replace("['r',", &format!("['{}',", &path[1..]))),
+        "/w2" => ("200 OK", "text/html", "", "<!doctype html><title>w2</title><script>localStorage.setItem('k', 'v2'); document.title = 'w2|' + localStorage.getItem('k');</script>".to_string()),
+        "/bench" => ("200 OK", "text/html", "", std::fs::read_to_string(blitz_arena::tests_dir().join("storage-bench.html")).unwrap_or_default()),
+        "/f" => ("200 OK", "text/html", "", FEATURES.to_string()),
+        "/dl" => ("200 OK", "text/plain", "Content-Disposition: attachment; filename=\"sarko-dl.txt\"\r\n", "download-bytes".to_string()),
+        "/auth" if signed_in => ("200 OK", "text/html", "", "<!doctype html><title>a|ok</title>".to_string()),
+        "/auth" => ("401 Unauthorized", "text/html", "WWW-Authenticate: Basic realm=\"sarko\"\r\n", "<!doctype html><title>denied</title>".to_string()),
+        _ => ("404 Not Found", "text/html", "", String::new()),
+    };
+    let out = format!("HTTP/1.1 {status}\r\nContent-Type: {ct}\r\nCache-Control: no-store\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+    let _ = s.write_all(out.as_bytes());
+}
+
+/// The tab's title once it starts with `prefix` (the test pages report through it), or what
+/// it was after 30 s.
+fn wait_title(tabs: &mut Tabs, i: usize, prefix: &str) -> String {
+    let t0 = Instant::now();
+    while t0.elapsed() < Duration::from_secs(30) {
+        tabs.pump();
+        if tabs.tabs[i].title.starts_with(prefix) || tabs.tabs[i].proc.is_none() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let t = &tabs.tabs[i];
+    if t.proc.is_none() { format!("no process: {}", t.note) } else { t.title.clone() }
+}
+
+/// Frames until two in a row match with no loading in between (styles resolved at paint start
+/// more fetches); returns the frame hash.
+fn settle(tabs: &mut Tabs, i: usize) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    let t0 = Instant::now();
+    let mut last = None;
+    while t0.elapsed() < Duration::from_secs(60) {
+        tabs.pump();
+        let t = &tabs.tabs[i];
+        t.proc.as_ref()?;
+        if t.loading || t.rendering {
+            std::thread::sleep(Duration::from_millis(20));
+            continue;
+        }
+        if t.frame_w != 0 && !t.dirty {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            t.frame.hash(&mut h);
+            let h = h.finish();
+            if last == Some(h) {
+                return last;
+            }
+            last = Some(h);
+            std::thread::sleep(Duration::from_millis(300));
+            tabs.tabs[i].dirty = true; // force one more frame to compare
+        }
+        tabs.request_frame(i);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    None
+}

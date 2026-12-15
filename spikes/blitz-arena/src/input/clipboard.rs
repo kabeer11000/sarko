@@ -19,9 +19,22 @@ pub fn use_fake_clipboard() {
     FAKE_CLIP_ON.store(true, Relaxed);
 }
 
+/// Process mode: the content process has no clipboard of its own; its broker's is used
+/// (Some(text) writes, None reads). Set once at start, outside arenas.
+type Remote = Box<dyn Fn(Option<&str>) -> Option<String> + Send + Sync>;
+static REMOTE: std::sync::OnceLock<Remote> = std::sync::OnceLock::new();
+
+pub fn set_clipboard_remote(f: Remote) {
+    let _ = REMOTE.set(f);
+}
+
 // ponytail: off Windows the clipboard is in-process only; X11/Wayland selections come with a
 // native window layer (tasks/linux-port.md).
 pub fn clip_set(s: &str) {
+    if let Some(r) = REMOTE.get() {
+        r(Some(s));
+        return;
+    }
     if FAKE_CLIP_ON.load(Relaxed) || cfg!(not(windows)) {
         *FAKE_CLIP.lock().unwrap() = Some(s.to_owned());
         return;
@@ -49,6 +62,9 @@ pub fn clip_set(s: &str) {
 }
 
 pub fn clip_get() -> Option<String> {
+    if let Some(r) = REMOTE.get() {
+        return r(None);
+    }
     if FAKE_CLIP_ON.load(Relaxed) || cfg!(not(windows)) {
         return FAKE_CLIP.lock().unwrap().clone();
     }

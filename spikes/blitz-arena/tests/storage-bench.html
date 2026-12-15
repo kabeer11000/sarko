@@ -1,0 +1,17 @@
+<!doctype html><title>storage bench</title>
+<script>
+// localStorage get/set latency per call (us), for in-process vs process mode (tasks/process2.md).
+const N = 4000;
+for (let i = 0; i < 50; i++) localStorage.setItem('b' + i, 'x');
+let t = performance.now();
+for (let i = 0; i < N; i++) localStorage.setItem('b' + (i % 50), 'x' + i);
+const set = (performance.now() - t) * 1000 / N;
+t = performance.now();
+let n = 0;
+for (let i = 0; i < N; i++) n += localStorage.getItem('b' + (i % 50)).length;
+const get = (performance.now() - t) * 1000 / N;
+t = performance.now();
+for (let i = 0; i < N; i++) n += document.cookie.length;
+const cookie = (performance.now() - t) * 1000 / N;
+document.title = 'b|' + get.toFixed(2) + '|' + set.toFixed(2) + '|' + cookie.toFixed(2);
+</script>

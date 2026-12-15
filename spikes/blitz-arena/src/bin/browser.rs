@@ -20,6 +20,8 @@ use std::time::{Duration, Instant};
 // Process per tab (SARKO_PROCESS=1, --selftest --process).
 #[path = "browser_parts/proc_mode.rs"]
 mod proc_mode;
+#[path = "browser_parts/proc_selftest.rs"]
+mod proc_selftest;
 
 #[global_allocator]
 static GLOBAL: arena::Router = arena::Router;
@@ -539,7 +541,7 @@ fn run() {
             println!("process selftest: sarko_content.exe must be built beside this exe");
             std::process::exit(1)
         };
-        std::process::exit(if proc_mode::selftest(exe, &dir) { 0 } else { 1 });
+        std::process::exit(if proc_selftest::selftest(exe, &dir, &files) { 0 } else { 1 });
     }
     if let Some(mode) = selftest {
         let mut app = new_app(files, statics_fp, chrome, dir, (1100, 800), Duration::from_secs(3600));
