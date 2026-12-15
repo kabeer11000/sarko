@@ -248,6 +248,7 @@ pub fn on_freeze(p: *mut Root) {
 
 /// App::wake, after revive (possibly in another process).
 pub fn on_revive(p: *mut Root) {
+    crate::gpu::on_revive(p); // gpu-apis: warm the GPU adapter off-thread
     let Some(s) = peek(p) else { return };
     let old = s.key();
     arena::outside(|| {

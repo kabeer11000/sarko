@@ -214,6 +214,11 @@ fn adapter() -> Option<&'static (wgpu::Instance, wgpu::Adapter)> {
     .as_ref()
 }
 
+/// Open the adapter (on_revive's warm-up thread; no arena active).
+pub(super) fn warm() {
+    let _ = adapter();
+}
+
 /// WebGPU feature names (GPUFeatureName) and their wgpu flags.
 pub(super) const FEATURES: &[(&str, wgpu::Features)] = &[
     ("depth-clip-control", wgpu::Features::DEPTH_CLIP_CONTROL),
@@ -248,7 +253,9 @@ pub(super) fn adapter_json() -> Option<String> {
 }
 
 fn create_device(v: &V) -> Result<Dev, desc::E> {
+    let t0 = std::time::Instant::now();
     let (_, a) = adapter().ok_or_else(|| desc::E::Op("no GPU adapter".into()))?;
+    let t_adapter = t0.elapsed().as_secs_f64() * 1000.0;
     let mut features = wgpu::Features::empty();
     for n in v.get("requiredFeatures").and_then(V::as_array).into_iter().flatten() {
         let n = n.as_str().unwrap_or("");
@@ -280,6 +287,9 @@ fn create_device(v: &V) -> Result<Dev, desc::E> {
         ..Default::default()
     };
     let (device, queue) = pollster::block_on(a.request_device(&dd)).map_err(|e| desc::E::Op(e.to_string()))?;
+    if std::env::var_os("SARKO_GPU_TRACE").is_some() {
+        eprintln!("gpu: adapter {t_adapter:.1} ms, device {:.1} ms ({:?})", t0.elapsed().as_secs_f64() * 1000.0 - t_adapter, a.get_info().backend);
+    }
     let errs = Arc::new(Mutex::new(Errs::default()));
     let sink = errs.clone();
     device.on_uncaptured_error(Arc::new(move |e: wgpu::Error| {

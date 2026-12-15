@@ -157,6 +157,14 @@ pub fn on_freeze(p: *mut Root) {
     arena::outside(|| drop(saved));
 }
 
+/// web::on_revive: a tab that used WebGPU will rebuild its objects on first use; open the
+/// adapter (hundreds of ms in a fresh process: instance + driver load) off the page thread now.
+pub fn on_revive(p: *mut Root) {
+    if peek(p).is_some_and(|s| !s.log.is_empty()) {
+        arena::outside(|| std::thread::spawn(table::warm));
+    }
+}
+
 fn key(op: i32, parent: u32, json: &str) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
