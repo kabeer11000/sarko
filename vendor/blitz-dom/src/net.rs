@@ -166,8 +166,10 @@ pub struct StylesheetHandler {
 }
 
 impl NetHandler for ResourceHandler<StylesheetHandler> {
-    fn error(self: Box<Self>, url: String, error: String) {
-        self.respond(url, Err(error));
+    fn error(self: Box<Self>, url: String, _error: String) {
+        // sarko patch: a sheet that failed to load still exists, empty, like in browsers
+        // (`link.sheet`, `document.styleSheets`; the element gets its `error` event).
+        self.bytes(url, Bytes::new());
     }
 
     fn bytes(self: Box<Self>, resolved_url: String, bytes: Bytes) {
