@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<meta charset="utf-8" />
+<meta name="timeout" content="long">
+<link rel="author" href="mailto:masonf@chromium.org">
+<link rel="help" href="https://open-ui.org/components/interest-invokers.explainer">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/resources/testdriver.js"></script>
+<script src="/resources/testdriver-actions.js"></script>
+<script src="/resources/testdriver-vendor.js"></script>
+<script src="resources/invoker-utils.js"></script>
+
+<div id=examples>
+  <button interestfor=target>Button</button>
+  <a href=# interestfor=target>Link</a>
+</div>
+
+<div id=style-examples>
+  <span id=ref-default>i</span>
+  <span id=ref-hover>i</span>
+  <span id=ref-active>i</span>
+  <button id=ua-state-btn interestfor=target>UA state</button>
+  <button id=author-override-btn interestfor=target>Author override</button>
+</div>
+
+<div id=target popover>Target</div>
+<button id=unrelated>Unrelated</button>
+
+<style>
+  [interestfor] {
+    interest-delay: 1000s;
+  }
+  #examples ::interest-button {
+    content:"pseudo";
+    width: 50px;
+    height: 50px;
+    padding:0;
+    margin:0;
+  }
+  #examples button, #examples a {
+    width: 100px;
+    height: 50px;
+  }
+  #style-examples ::interest-button {
+    content: "i";
+  }
+  #ref-default {
+    color: ButtonText;
+    background-color: ButtonFace;
+  }
+  #ref-hover {
+    color: ButtonText;
+    border: 1px solid color-mix(currentColor 80%, transparent);
+  }
+  #ref-active {
+    color: ButtonText;
+    background-color: color-mix(currentColor 8%, ButtonFace);
+  }
+  #author-override-btn::interest-button:hover {
+    border-color: rgb(0, 128, 0);
+  }
+  #author-override-btn::interest-button:active {
+    background-color: rgb(0, 0, 255);
+  }
+</style>
+
+<script>
+const target = document.getElementById('target');
+const unrelated = document.getElementById('unrelated');
+
+let interestFired = 0;
+let loseInterestFired = 0;
+target.addEventListener('interest', (e) => {
+  ++interestFired;
+});
+target.addEventListener('loseinterest', (e) => {
+  ++loseInterestFired;
+});
+
+function testInvoker(invoker) {
+  promise_test(async (t) => {
+    interestFired = 0, loseInterestFired = 0;
+    await hoverOver(invoker);
+    assert_equals(interestFired, 0, 'Hovering should not immediately show interest (delay)');
+    await hoverOver(unrelated);
+    assert_equals(interestFired, 0, 'No extra events');
+    assert_equals(loseInterestFired, 0, 'No extra events');
+
+    let rect = invoker.getBoundingClientRect();
+    const buttonlocX = rect.right + 25;
+    const buttonlocY = rect.y + 25;
+    await new test_driver.Actions()
+      .pointerMove(buttonlocX, buttonlocY, {})
+      .send();
+    assert_equals(interestFired, 0, 'Hovering the pseudo button should not show interest (delay)');
+    await new test_driver.Actions()
+      .addPointer("touchPointer", "touch")
+      .pointerMove(buttonlocX, buttonlocY, {})
+      .pointerDown()
+      .pointerUp()
+      .send();
+    assert_equals(interestFired, 1, 'Clicking/tapping the pseudo button should show interest immediately');
+    assert_equals(loseInterestFired, 0, 'No loseinterest events');
+    await new test_driver.Actions()
+      .addPointer("touchPointer", "touch")
+      .pointerMove(0,0,{origin: unrelated})
+      .pointerDown()
+      .pointerUp()
+      .send();
+    await waitForRender();
+    assert_equals(interestFired, 1, 'No extra events');
+    assert_equals(loseInterestFired, 1, 'Tapping outside should lose interest');
+
+    let events = [];
+    const controller = new AbortController();
+    const signal = controller.signal;
+    document.addEventListener('pointerdown', () => events.push('pointerdown'), {signal});
+    document.addEventListener('pointerup', () => events.push('pointerup'), {signal});
+    document.addEventListener('click', () => events.push('click'), {signal});
+    target.addEventListener('interest', () => events.push('interest'), {signal});
+    await new test_driver.Actions()
+      .addPointer("touchPointer", "touch")
+      .pointerMove(buttonlocX, buttonlocY, {sourceName: "touchPointer"})
+      .pointerDown({sourceName: "touchPointer"})
+      .pause(800, "pointer", {sourceName: "touchPointer"})
+      .pointerUp({sourceName: "touchPointer"})
+      .send();
+    controller.abort();
+    await waitForRender();
+    assert_equals(interestFired, 2, 'Long-pressing the pseudo button should show interest immediately');
+    assert_equals(loseInterestFired, 1, 'No extra loseinterest events');
+    assert_array_equals(events, ['pointerdown', 'interest', 'pointerup'], 'Interest should be triggered before pointerup, with no click event');
+    await new test_driver.Actions()
+      .addPointer("touchPointer", "touch")
+      .pointerMove(0,0,{origin: unrelated})
+      .pointerDown()
+      .pointerUp()
+      .send();
+    await waitForRender();
+    assert_equals(interestFired, 2, 'No extra events');
+    assert_equals(loseInterestFired, 2, 'Tapping outside should lose interest');
+  },`pseudo element should work for ${invoker.textContent}`);
+}
+
+document.querySelectorAll('#examples > *').forEach(testInvoker);
+
+test(() => {
+  for (const selector of [
+    '::interest-button:hover',
+    '::interest-button:active',
+    '::interest-button:focus',
+    '::interest-button:focus-visible',
+    '::interest-button:focus-within',
+    '::interest-button:is(:hover, :focus)',
+    '[interestfor]::interest-button:hover',
+  ]) {
+    assert_true(CSS.supports(`selector(${selector})`), `${selector} should parse`);
+  }
+  assert_false(
+    CSS.supports('selector(::interest-button:checked)'),
+    'non-user-action pseudo-class ::interest-button:checked should not parse'
+  );
+}, 'Author stylesheets can parse user-action pseudo-classes after ::interest-button');
+
+promise_test(async (t) => {
+  const btn = document.getElementById('ua-state-btn');
+  const refDefault = getComputedStyle(document.getElementById('ref-default'));
+  const refHover = getComputedStyle(document.getElementById('ref-hover'));
+  const refActive = getComputedStyle(document.getElementById('ref-active'));
+  t.add_cleanup(async () => {
+    await hoverOver(unrelated);
+  });
+
+  const rect = btn.getBoundingClientRect();
+  const x = Math.round(rect.right + 12);
+  const y = Math.round(rect.top + rect.height / 2);
+
+  await new test_driver.Actions()
+    .pointerMove(x, y, {})
+    .send();
+  assert_equals(
+    getComputedStyle(btn, '::interest-button').borderTopColor,
+    refHover.borderTopColor,
+    'UA :hover border-color should mix 80% currentColor with transparent'
+  );
+  assert_equals(
+    getComputedStyle(btn, '::interest-button').backgroundColor,
+    refDefault.backgroundColor,
+    'UA :hover should keep ButtonFace background-color'
+  );
+
+  await new test_driver.Actions()
+    .pointerMove(x, y, {})
+    .pointerDown()
+    .send();
+  assert_equals(
+    getComputedStyle(btn, '::interest-button').backgroundColor,
+    refActive.backgroundColor,
+    'UA :active background-color should mix 8% currentColor with ButtonFace'
+  );
+
+  await new test_driver.Actions()
+    .pointerUp()
+    .send();
+}, 'UA :hover and :active styles on ::interest-button');
+
+promise_test(async (t) => {
+  const btn = document.getElementById('author-override-btn');
+  t.add_cleanup(async () => {
+    await hoverOver(unrelated);
+  });
+
+  const rect = btn.getBoundingClientRect();
+  const x = Math.round(rect.right + 12);
+  const y = Math.round(rect.top + rect.height / 2);
+
+  await new test_driver.Actions()
+    .pointerMove(x, y, {})
+    .send();
+  assert_equals(
+    getComputedStyle(btn, '::interest-button').borderTopColor,
+    'rgb(0, 128, 0)',
+    'Author ::interest-button:hover should override UA border-color'
+  );
+
+  await new test_driver.Actions()
+    .pointerMove(x, y, {})
+    .pointerDown()
+    .send();
+  assert_equals(
+    getComputedStyle(btn, '::interest-button').backgroundColor,
+    'rgb(0, 0, 255)',
+    'Author ::interest-button:active should override UA background-color'
+  );
+
+  await new test_driver.Actions()
+    .pointerUp()
+    .send();
+}, 'Author ::interest-button:hover and :active override UA styles');
+</script>

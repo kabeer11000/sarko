@@ -4,6 +4,7 @@ FileAPI/url/multi-global-origin-serialization.sub.html
 FileAPI/url/unicode-origin.sub.html
 IndexedDB/blob-contenttype.any.html	long
 IndexedDB/database-names-by-origin.html	long
+IndexedDB/file_support.sub.html
 IndexedDB/idb-partitioned-basic.sub.html
 IndexedDB/idb-partitioned-coverage.sub.html
 IndexedDB/idb-partitioned-persistence.sub.html
@@ -11,6 +12,7 @@ css/cssom/getComputedStyle-realm.html
 css/cssom/stylesheet-cross-origin-redirect-quirks.sub.html
 css/cssom/stylesheet-same-origin.sub.html
 custom-elements/form-associated/ElementInternals-setFormValue.html
+custom-elements/form-associated/ElementInternals-submit-behavior.tentative.html
 dom/events/EventListener-addEventListener.sub.window.html
 dom/events/EventListener-incumbent-global-1.sub.html
 dom/events/EventListener-incumbent-global-2.sub.html
@@ -1639,6 +1641,7 @@ html/semantics/embedded-content/the-img-element/picture-loading-lazy.html
 html/semantics/embedded-content/the-img-element/sizes/implicit-sizes-ignores-width.html
 html/semantics/embedded-content/the-object-element/object-allowed-schemas.sub.window.html
 html/semantics/embedded-content/the-object-element/object-fallback-failed-cross-origin-navigation.sub.html
+html/semantics/embedded-content/the-object-element/object-image-click.sub.html
 html/semantics/embedded-content/the-video-element/video_timeupdate_on_seek.html
 html/semantics/forms/form-submission-0/form-data-set-empty-file.window.html
 html/semantics/forms/form-submission-0/submit-entity-body.html	long
@@ -1782,6 +1785,7 @@ html/syntax/parsing-html-fragments/the-input-byte-stream-037.html
 html/syntax/parsing-html-fragments/the-input-byte-stream-038.html
 html/syntax/parsing/parser-text-node-coalescing-and-mutations.html
 html/syntax/speculative-charset/speculative-script.tentative.html
+html/syntax/speculative-parsing/expect-no-linked-resources/no-speculative-fetch.tentative.optional.html	long
 html/syntax/speculative-parsing/generated/document-write/base-href-script-src.tentative.sub.html
 html/syntax/speculative-parsing/generated/document-write/base-in-dsd.tentative.sub.html
 html/syntax/speculative-parsing/generated/document-write/base-nonexistent.tentative.sub.html
@@ -1910,6 +1914,18 @@ html/syntax/speculative-parsing/generated/page-load/video-poster.tentative.html
 html/syntax/speculative-parsing/generated/page-load/xmp-script-src.tentative.html
 html/syntax/xmldecl/xmldecl-2.html
 html/syntax/xmldecl/xmldecl-3.html	long
+html/user-activation/consumption-crossorigin.sub.html	long
+html/user-activation/iframe-clicked-after-navigation-started.html
+html/user-activation/message-event-activation-api-iframe-cross-origin.sub.tentative.html
+html/user-activation/navigate-to-crossorigin-redirect.html?cross-site
+html/user-activation/navigate-to-crossorigin-redirect.html?same-site
+html/user-activation/navigate-to-sameorigin-redirect.html
+html/user-activation/navigation-state-reset-crossorigin.sub.html
+html/user-activation/propagation-crossorigin.sub.html	long
+html/user-activation/propagation-same-and-cross-origin.sub.html
+html/user-activation/reload-of-crossorigin-redirected-entry.html
+html/user-activation/reload-through-crossorigin-redirect.html
+html/user-activation/reload-to-crossorigin.html
 html/webappapis/dynamic-markup-insertion/closing-the-input-stream/document-close-with-pending-script.html
 html/webappapis/dynamic-markup-insertion/opening-the-input-stream/abort-active-parser.window.html
 html/webappapis/dynamic-markup-insertion/opening-the-input-stream/abort-refresh-immediate.window.html
