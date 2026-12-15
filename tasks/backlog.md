@@ -30,7 +30,8 @@ Measured with the bench + corpus, not by feel:
 - [done] Snapshot format v3 (skip uncommitted/zero/free, protections, exec) -- snapshot-format.md
 - [wip] P0 Process per tab + sandbox: content process owns one arena; hibernate = write + exit
   (0 RAM), revive = new process maps the file; restricted token / AppContainer; broker for
-  network, storage and GPU -- process-model.md, sandbox.md
+  network, storage and GPU -- process-model.md, sandbox.md; storage, GPU scenes, clipboard,
+  pickers, downloads, auth brokered; default blocked by media and scroll frame time -- process2.md
 - [todo] P0 Multitasking: tab lifecycle states, keep-alive, warm hibernation, budget manager -- multitasking.md
 - [wip] P0 Fast reloads / revisits / back-forward: HTTP cache modes, cached documents, bfcache via
   hibernation (done); JS stencil cache and per-document boot cost (open) -- reload-cache.md
@@ -71,6 +72,8 @@ Measured with the bench + corpus, not by feel:
 - [todo] P1 SVG rendering completeness (inline SVG icons are everywhere)
 - [todo] P1 Fonts: weight 600 Segoe Semibold, @font-face edge cases, font-display, font
   fallback per script verified on CJK/Arabic/Hindi pages
+- [done] P1 WPT reftests measured (--wpt-reftest, 9908 tests, 53.4%) and Interop 2023-2025
+  focus-area scores (report.py interop); top layout/paint failure clusters -- reftest.md
 - [todo] P2 Printing / PDF output, @page
 - [wip] P1 CSSOM: getComputedStyle resolved values, CSSStyleDeclaration, document.styleSheets
   rules, CSS.supports, all native over Stylo; script-blocking style sheets -- cssom.md
@@ -118,6 +121,7 @@ Measured with the bench + corpus, not by feel:
 
 ## Rendering and performance
 - [wip] P0 sarko vs Edge main-thread perf (scroll/hover/idle fixed; open: CSS animations on the compositor, first paint, window named lookups) -- perf2.md
+- [done] P0 icon.kitchen: CSS Font Loading API (FontFace, document.fonts), drop-down <select> rendering, mirror copy budget, unreachable canvases freed; open: grid paint culling, select popup, general detached-node GC -- sitefix.md
 - [done] GPU renderer outside the arena -- gpu-render.md
 - [wip] P1 Renderer baseline memory (~635 MB GPU at first paint per bench) and startup time --
   render-memory.md

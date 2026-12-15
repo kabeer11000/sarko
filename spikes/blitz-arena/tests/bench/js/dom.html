@@ -43,6 +43,14 @@ var cases = {
   has_attribute: function () { for (var r = 0; r < 150; r++) for (var i = 0; i < items.length; i++) sink += items[i].hasAttribute('data-k') ? 1 : 0; },
   // 80k setAttribute.
   set_attribute: function () { for (var r = 0; r < 40; r++) for (var i = 0; i < items.length; i++) items[i].setAttribute('data-x', 'r' + r); },
+  // The same with a MutationObserver on the tree: hook points run the JS chain (records), then
+  // the last disconnect puts the native members back (tasks/bindings.md "Hook points").
+  set_attribute_observed: function () {
+    var mo = new MutationObserver(function () {});
+    mo.observe(root, { attributes: true, subtree: true });
+    for (var r = 0; r < 40; r++) { for (var i = 0; i < items.length; i++) items[i].setAttribute('data-x', 'o' + r); sink += mo.takeRecords().length; }
+    mo.disconnect();
+  },
   // textContent of every section, 400 times.
   text_content: function () { for (var r = 0; r < 400; r++) for (var s = root.firstChild; s; s = s.nextSibling) sink += s.textContent.length; },
   // 5000 createElement + appendChild, then removal.

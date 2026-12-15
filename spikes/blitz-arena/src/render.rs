@@ -116,6 +116,9 @@ pub struct Renderer {
 enum Backend {
     Gpu(Box<Gpu>),
     Cpu(Cpu),
+    /// Process mode: only records the vello scene (no device); the broker rasters it on its GPU
+    /// (ipc/scene.rs, tasks/process2.md). Filters run on the CPU, no retained layers.
+    Scene(vello::Scene),
 }
 
 /// The main-thread half of the GPU renderer: the frame being painted, and the render side
@@ -193,12 +196,45 @@ impl Renderer {
         })
     }
 
+    /// Renderer that records each frame as a vello scene (`scene()`) instead of rastering it:
+    /// the content process when its broker rasters on the GPU.
+    pub fn recorder(w: u32, h: u32) -> Self {
+        Self::with(Backend::Scene(vello::Scene::new()), w.max(1), h.max(1))
+    }
+
+    /// The frame painted since the last `present()` (recorder only).
+    pub fn scene(&self) -> Option<&vello::Scene> {
+        match &self.backend {
+            Backend::Scene(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    /// Draw a recorded `scene` (frame coordinates) clipped to `region` (CSS px) of this frame:
+    /// the broker drawing a content process's frame. GPU and recorder only.
+    pub fn paint_scene(&mut self, scene: &vello::Scene, region: (u32, u32, u32, u32)) {
+        let (x, y, w, h) = self.device(region);
+        let scale = self.scale;
+        let into = match &mut self.backend {
+            Backend::Gpu(g) => &mut g.frame.scene,
+            Backend::Scene(s) => s,
+            Backend::Cpu(_) => return,
+        };
+        let clip = Rect::new(x as f64, y as f64, (x + w) as f64, (y + h) as f64);
+        arena::outside(|| {
+            into.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
+            into.append(scene, Some(Affine::scale(scale)));
+            into.pop_layer();
+        })
+    }
+
     fn with(backend: Backend, w: u32, h: u32) -> Self {
         let name = match &backend {
             // Leaked once per Renderer so backend() can return &'static str.
             Backend::Gpu(g) => Box::leak(g.name.clone().into_boxed_str()),
             Backend::Cpu(_) if cfg!(feature = "mt") => "cpu (vello_cpu, multithreaded)",
             Backend::Cpu(_) => "cpu (vello_cpu)",
+            Backend::Scene(_) => "scene (rastered by the broker)",
         };
         let mut r = Renderer { stats: FrameStats::default(), last: FrameStats::default(), render_last: RenderTimes::default(), backend, mirror: Default::default(), fx: Default::default(), frame: Vec::new(), w, h, scale: 1.0, name };
         r.frame = r.new_frame();
@@ -211,6 +247,7 @@ impl Renderer {
         let used = match &self.backend {
             Backend::Cpu(_) => true,
             Backend::Gpu(g) => g.readback,
+            Backend::Scene(_) => false,
         };
         if used { vec![0xffffff; (self.w * self.h) as usize] } else { Vec::new() }
     }
@@ -230,7 +267,7 @@ impl Renderer {
                 Link::Inline(r) => arena::outside(|| r.take_repaint()),
                 Link::Thread(t) => t.take_repaint(),
             },
-            Backend::Cpu(_) => false,
+            Backend::Cpu(_) | Backend::Scene(_) => false,
         }
     }
 
@@ -242,7 +279,7 @@ impl Renderer {
                 Link::Inline(r) => r.guard.gpu_ms,
                 Link::Thread(t) => t.gpu_ms(),
             },
-            Backend::Cpu(_) => 0.0,
+            Backend::Cpu(_) | Backend::Scene(_) => 0.0,
         }
     }
 
@@ -269,7 +306,7 @@ impl Renderer {
                 Link::Inline(gr) => format!("{r:.top$?}\nvello buffer capacities: {:?}", gr.vello.dynamic_sizes),
                 Link::Thread(_) => format!("{r:.top$?}"),
             }),
-            Backend::Cpu(_) => None,
+            Backend::Cpu(_) | Backend::Scene(_) => None,
         }
     }
 
@@ -325,7 +362,7 @@ impl Renderer {
         let (t0, fx0) = (std::time::Instant::now(), blitz_paint::effects_time());
         // CPU: time inside the paint closure (the rest of render() is raster).
         let mut walk = std::time::Duration::ZERO;
-        let gpu = matches!(self.backend, Backend::Gpu(_));
+        let gpu = !matches!(self.backend, Backend::Cpu(_));
         arena::outside(|| match &mut self.backend {
             Backend::Gpu(g) => {
                 // The same region painted again before present(): the earlier paint is stale.
@@ -377,6 +414,13 @@ impl Renderer {
                     p.pop_layer();
                 }
             }
+            Backend::Scene(scene) => {
+                let mut vp = VelloScenePainter::new(scene);
+                let mut p = Outside { inner: &mut vp, mirror: &self.mirror };
+                p.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &Rect::new(x as f64, y as f64, (x + w) as f64, (y + h) as f64));
+                blitz_paint::paint_scene_cached(&mut p, doc, scale, w, h, x, y, &self.fx);
+                p.pop_layer();
+            }
             Backend::Cpu(c) => {
                 let i = match c.by_size.iter().position(|(s, _)| *s == (w, h)) {
                     Some(i) => i,
@@ -418,9 +462,14 @@ impl Renderer {
     pub fn fill(&mut self, region: (u32, u32, u32, u32), rgb: u32) {
         let (x, y, w, h) = self.device(region);
         arena::outside(|| match &mut self.backend {
-            Backend::Gpu(g) => {
+            b @ (Backend::Gpu(_) | Backend::Scene(_)) => {
+                let scene = match b {
+                    Backend::Gpu(g) => &mut g.frame.scene,
+                    Backend::Scene(s) => s,
+                    Backend::Cpu(_) => return,
+                };
                 let c = Color::from_rgb8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
-                g.frame.scene.fill(Fill::NonZero, Affine::IDENTITY, c, None, &Rect::new(x as f64, y as f64, (x + w) as f64, (y + h) as f64));
+                scene.fill(Fill::NonZero, Affine::IDENTITY, c, None, &Rect::new(x as f64, y as f64, (x + w) as f64, (y + h) as f64));
             }
             Backend::Cpu(_) => {
                 for row in y.min(self.h)..(y + h).min(self.h) {
@@ -464,6 +513,7 @@ impl Renderer {
         let (fw, fh) = (self.w as i64, self.h as i64);
         arena::outside(|| match &mut self.backend {
             Backend::Gpu(g) => g.frame.scene.draw_image(ImageBrushRef { image: img, sampler: Default::default() }, Affine::translate((x, y))),
+            Backend::Scene(s) => s.draw_image(ImageBrushRef { image: img, sampler: Default::default() }, Affine::translate((x, y))),
             Backend::Cpu(_) => {
                 let (iw, d) = (img.width as i64, img.data.data());
                 for row in 0..img.height as i64 {
@@ -519,6 +569,10 @@ impl Renderer {
                 }
             }
             Backend::Cpu(_) => true,
+            Backend::Scene(s) => {
+                s.reset();
+                false
+            }
         });
         self.stats.raster += t0.elapsed().as_secs_f64() * 1e3;
         self.last = std::mem::take(&mut self.stats);

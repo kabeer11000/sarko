@@ -48,11 +48,23 @@ pub fn run_one(app: &mut App, base: &str, url: &str, limit: Duration) -> Value {
 pub fn main(app: &mut App) {
     // SARKO_WPT_SERVER=http://127.0.0.1:8000: an upstream wptserve (scripts/wpt/wptserve.sh).
     let base = std::env::var("SARKO_WPT_SERVER").unwrap_or_else(|_| format!("http://127.0.0.1:{}", super::serve::start(super::root())));
+    // Reftests: an 800x600 viewport painted by an offscreen renderer (reftest.rs).
+    let mut reftests = super::reftest_mode().then(|| {
+        use super::reftest::{H, W};
+        (app.w, app.h) = (W, H + crate::engine::CHROME_H);
+        let want = if std::env::var_os("SARKO_WPT_GPU").is_some() { crate::render::Want::Gpu } else { crate::render::Want::Cpu };
+        app.renderer = Some(crate::render::Renderer::offscreen(want, app.w as u32, app.h as u32));
+        super::reftest::Reftests::load()
+    });
     let stdin = std::io::stdin();
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };
         let (url, secs) = line.split_once('\t').unwrap_or((&line, "15"));
-        let r = run_one(app, &base, url, Duration::from_secs(secs.trim().parse().unwrap_or(15)));
+        let limit = Duration::from_secs(secs.trim().parse().unwrap_or(15));
+        let r = match reftests.as_mut() {
+            Some(rt) => rt.run(app, &base, url, limit),
+            None => run_one(app, &base, url, limit),
+        };
         let mut out = std::io::stdout().lock();
         let _ = writeln!(out, "{PREFIX}{r}");
         let _ = out.flush();

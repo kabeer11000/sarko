@@ -12,6 +12,8 @@
 
 pub mod broker;
 pub mod content;
+pub mod scene;
+pub mod services;
 /// OS plumbing: pipes, frame section, child processes, sandbox (win.rs / unix.rs).
 #[cfg(windows)]
 #[path = "win.rs"]
@@ -55,13 +57,19 @@ pub enum Msg {
     Resize { w: u32, h: u32 },
     /// History step (-1 back, 1 forward), 0 = reload.
     Go { delta: i32 },
-    /// Paint into the shared section; answered by `Frame`.
-    Render,
+    /// Paint into the shared section; answered by `Frame`. `scene`: record a vello scene for
+    /// the broker's GPU (ipc/scene.rs) instead of rastering pixels.
+    Render { scene: bool },
     /// Write the snapshot and exit; answered by `Hibernated` (or `Error` if busy).
     /// `durable` flushes it to disk (browser exit). `file`: an empty, writable file from the
     /// broker (`Child::send_file`).
     Hibernate { durable: bool, file: u64 },
     FetchDone { id: u32, res: Result<Response, String> },
+    /// Answer to a `Call` that asked for one.
+    CallDone { id: u32, res: Result<Option<Vec<u8>>, String> },
+    /// Another process changed localStorage of `origin` (op 301 set, 302 remove, 303 clear):
+    /// update the cached area (ipc/services.rs).
+    LsChanged { origin: String, op: u16, key: String, value: String },
     /// Test hook: fault inside the content process (crash isolation selftest).
     Crash,
     /// A drag from another application over the window (src/dnd `OsEvent`): kind 0 enter
@@ -81,12 +89,37 @@ pub enum Msg {
     DragOp { op: u8 },
     /// Network request on the content process's behalf; answered by `FetchDone`.
     Fetch { id: u32, url: String, method: String, kind: String, headers: Vec<(String, String)>, body: Option<Vec<u8>> },
-    Frame { w: u32, h: u32, us: u64 },
+    /// A broker service (`op`): page storage (300-309, web/store.rs `serve`) for the page at
+    /// `url`, clipboard, file picks (`op::*`). `reply`: answer with `CallDone`, else fire and
+    /// forget (calls of one process are handled in order, so a later read sees the write).
+    Call { id: u32, op: u16, url: String, a: String, b: String, reply: bool },
+    /// The section holds the frame: w * h 0RGB pixels, or (`scene` > 0) that many bytes of an
+    /// encoded scene.
+    Frame { w: u32, h: u32, us: u64, scene: u32 },
     /// `in_place`: written into the snapshot the tab was revived from (the `Revive` file), not
     /// into the `Hibernate` file.
     Hibernated { history: Vec<String>, hist: u32, bytes: u64, us: u64, in_place: bool },
     Revived { us: u64 },
     Error { text: String },
+}
+
+/// `Call` ops besides page storage (300-309): what a sandboxed content process needs the
+/// broker for (tasks/process2.md).
+pub mod op {
+    /// Write `a` to the OS clipboard.
+    pub const CLIP_SET: u16 = 1000;
+    /// The OS clipboard's text (None: empty).
+    pub const CLIP_GET: u16 = 1001;
+    /// Show the open-file dialog (`a` = "1": several files); answer: chosen paths, one per line.
+    pub const PICK: u16 = 1010;
+    /// `a` = a path the user picked in this process: "length modified-ms".
+    pub const FILE_STAT: u16 = 1011;
+    /// `a` = a picked path, `b` = offset: up to `FILE_CHUNK` bytes from there.
+    pub const FILE_READ: u16 = 1012;
+    pub const FILE_CHUNK: usize = 16 << 20;
+    /// The localStorage area of `url`'s origin as JSON; the broker then sends `LsChanged` for
+    /// other processes' writes there.
+    pub const LS_LOAD: u16 = 1020;
 }
 
 pub fn mods_to_bits(m: crate::input::Mods) -> u8 {
@@ -195,7 +228,7 @@ impl Msg {
             Msg::Resize { w: rw, h } => w.u8(18).u32(*rw).u32(*h),
             Msg::Go { delta } => w.u8(19).u32(*delta as u32),
             Msg::OsDrag { kind, x, y, mods, files, text } => w.u8(20).u8(*kind).f32(*x).f32(*y).u8(*mods).strs(files).str(text),
-            Msg::Render => w.u8(6),
+            Msg::Render { scene } => w.u8(6).u8(*scene as u8),
             Msg::Hibernate { durable, file } => w.u8(7).u8(*durable as u8).u64(*file),
             Msg::FetchDone { id, res } => {
                 w.u8(8).u32(*id);
@@ -204,6 +237,16 @@ impl Msg {
                     Err(e) => w.u8(0).str(e),
                 }
             }
+            Msg::CallDone { id, res } => {
+                w.u8(21).u32(*id);
+                match res {
+                    Ok(None) => w.u8(0),
+                    Ok(Some(v)) => w.u8(1).bytes(v),
+                    Err(e) => w.u8(2).str(e),
+                }
+            }
+            Msg::LsChanged { origin, op, key, value } => w.u8(22).str(origin).u32(*op as u32).str(key).str(value),
+            Msg::Call { id, op, url, a, b, reply } => w.u8(74).u32(*id).u32(*op as u32).str(url).str(a).str(b).u8(*reply as u8),
             Msg::Crash => w.u8(9),
             Msg::Ready { backend, fonts, init_us, probe } => w.u8(64).str(backend).u32(*fonts).u64(*init_us).str(probe),
             Msg::State { url, title, loading, history, hist, hover, cursor } => w.u8(65).str(url).str(title).u8(*loading as u8).strs(history).u32(*hist).str(hover).str(cursor),
@@ -220,7 +263,7 @@ impl Msg {
                     None => w.u8(0),
                 }
             }
-            Msg::Frame { w: fw, h, us } => w.u8(67).u32(*fw).u32(*h).u64(*us),
+            Msg::Frame { w: fw, h, us, scene } => w.u8(67).u32(*fw).u32(*h).u64(*us).u32(*scene),
             Msg::Hibernated { history, hist, bytes, us, in_place } => w.u8(68).strs(history).u32(*hist).u64(*bytes).u64(*us).u8(*in_place as u8),
             Msg::Revived { us } => w.u8(69).u64(*us),
             Msg::Error { text } => w.u8(70).str(text),
@@ -245,7 +288,7 @@ impl Msg {
             18 => Msg::Resize { w: r.u32()?, h: r.u32()? },
             19 => Msg::Go { delta: r.u32()? as i32 },
             20 => Msg::OsDrag { kind: r.u8()?, x: r.f32()?, y: r.f32()?, mods: r.u8()?, files: r.strs()?, text: r.str()? },
-            6 => Msg::Render,
+            6 => Msg::Render { scene: r.u8()? != 0 },
             7 => Msg::Hibernate { durable: r.u8()? != 0, file: r.u64()? },
             8 => {
                 let id = r.u32()?;
@@ -256,6 +299,18 @@ impl Msg {
                 };
                 Msg::FetchDone { id, res }
             }
+            21 => {
+                let id = r.u32()?;
+                let res = match r.u8()? {
+                    0 => Ok(None),
+                    1 => Ok(Some(r.bytes()?)),
+                    2 => Err(r.str()?),
+                    _ => return Err(bad()),
+                };
+                Msg::CallDone { id, res }
+            }
+            22 => Msg::LsChanged { origin: r.str()?, op: r.u32()? as u16, key: r.str()?, value: r.str()? },
+            74 => Msg::Call { id: r.u32()?, op: r.u32()? as u16, url: r.str()?, a: r.str()?, b: r.str()?, reply: r.u8()? != 0 },
             9 => Msg::Crash,
             64 => Msg::Ready { backend: r.str()?, fonts: r.u32()?, init_us: r.u64()?, probe: r.str()? },
             65 => Msg::State { url: r.str()?, title: r.str()?, loading: r.u8()? != 0, history: r.strs()?, hist: r.u32()?, hover: r.str()?, cursor: r.str()? },
@@ -272,7 +327,7 @@ impl Msg {
                 let body = if r.u8()? == 1 { Some(r.bytes()?) } else { None };
                 Msg::Fetch { id, url, method, kind, headers, body }
             }
-            67 => Msg::Frame { w: r.u32()?, h: r.u32()?, us: r.u64()? },
+            67 => Msg::Frame { w: r.u32()?, h: r.u32()?, us: r.u64()?, scene: r.u32()? },
             68 => Msg::Hibernated { history: r.strs()?, hist: r.u32()?, bytes: r.u64()?, us: r.u64()?, in_place: r.u8()? != 0 },
             69 => Msg::Revived { us: r.u64()? },
             70 => Msg::Error { text: r.str()? },
@@ -288,12 +343,17 @@ impl Msg {
 /// Write one framed message (single write call, so concurrent writers holding a lock on
 /// the pipe never interleave).
 pub fn send(w: &mut impl Write, m: &Msg) -> io::Result<()> {
+    w.write_all(&framed(m))?;
+    w.flush()
+}
+
+/// `m` as it goes on the wire (length prefix + body).
+pub fn framed(m: &Msg) -> Vec<u8> {
     let body = m.encode();
     let mut f = Vec::with_capacity(body.len() + 4);
     f.extend((body.len() as u32).to_le_bytes());
     f.extend(body);
-    w.write_all(&f)?;
-    w.flush()
+    f
 }
 
 /// Read one framed message; Ok(None) at a clean end of stream.
@@ -326,6 +386,13 @@ mod tests {
             Msg::FetchDone { id: 8, res: Err("no".into()) },
             Msg::PointerDown { x: 1.5, y: -2.0, button: 1, mods: 5 },
             Msg::Go { delta: -1 },
+            Msg::Call { id: 3, op: 301, url: "https://a/".into(), a: "k".into(), b: "v".into(), reply: true },
+            Msg::CallDone { id: 3, res: Ok(Some(b"v".to_vec())) },
+            Msg::CallDone { id: 4, res: Err("QuotaExceededError".into()) },
+            Msg::CallDone { id: 5, res: Ok(None) },
+            Msg::Render { scene: true },
+            Msg::LsChanged { origin: "https://a".into(), op: 301, key: "k".into(), value: "v".into() },
+            Msg::Frame { w: 3, h: 4, us: 5, scene: 6 },
             Msg::State { url: "u".into(), title: "t".into(), loading: true, history: vec!["u".into()], hist: 0, hover: String::new(), cursor: "pointer".into() },
         ];
         let mut wire = Vec::new();

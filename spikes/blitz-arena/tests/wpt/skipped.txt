@@ -41,6 +41,25 @@ clipboard-apis/permissions-policy/clipboard-write	server (https/h2/www) 6
 clipboard-apis/text-write-read	server (https/h2/www) 4
 compression	server (https/h2/www) 1, worker 58
 console	worker 7
+css/css-contain/content-visibility	reftest server (https/h2/www) 2
+css/css-fonts	reftest server (.headers) 15, reftest server (.py handler) 2
+css/css-fonts/font-display	reftest server (.headers) 4
+css/css-images	reftest server (.py handler) 25, reftest server (.sub) 2
+css/css-images/image-orientation	reftest server (.sub) 4
+css/css-masking/clip-path	reftest server (.headers) 1
+css/css-masking/clip-path-svg-content	reftest xhtml/svg 95
+css/css-masking/mask-svg-content	reftest xhtml/svg 7
+css/css-position	reftest server (.sub) 2
+css/css-text/letter-spacing	reftest server (.py handler) 2
+css/css-text/text-transform/math	reftest server (.py handler) 1
+css/css-text/white-space	reftest server (.headers) 1
+css/css-text/word-spacing	reftest server (.headers) 2, reftest server (.py handler) 2
+css/css-transforms	reftest reference needs the server 2
+css/css-transforms/animation	reftest server (.headers) 17
+css/css-ui	reftest server (.py handler) 14
+css/css-ui/compute-kind-widget-generated	reftest server (.py handler) 10
+css/css-view-transitions	reftest server (.sub) 1
+css/css-viewport/zoom	reftest server (.sub) 1
 css/cssom	server (.headers) 1, server (.sub) 2, xhtml/svg 4
 css/cssom-view	server (https/h2/www) 1, xhtml/svg 2
 custom-elements	xhtml/svg 4
@@ -53,7 +72,7 @@ dom/events	server (.sub) 3, server (https/h2/www) 1, worker 10
 dom/nodes	server (.py handler) 2, server (.sub) 1, server (https/h2/www) 1, xhtml/svg 47
 dom/nodes/Document-contentType/contentType	server (.py handler) 3
 dom/nodes/insertion-removing-steps	server (.py handler) 1
-dom/nodes/moveBefore	server (.headers) 3
+dom/nodes/moveBefore	server (.headers) 1
 dom/observable/tentative	server (.headers) 1, worker 21
 dom/observable/tentative/crashtests	worker 2
 editing/edit-context	server (https/h2/www) 1
@@ -138,6 +157,8 @@ html/infrastructure/urls/base-url	server (https/h2/www) 8
 html/infrastructure/urls/dynamic-changes-to-base-urls	server (.sub) 1, xhtml/svg 1
 html/infrastructure/urls/resolving-urls/query-encoding	server (.sub) 11
 html/infrastructure/urls/terminology-0	server (.py handler) 1, server (.sub) 1, server (https/h2/www) 2
+html/rendering/replaced-elements/embedded-content	reftest server (.sub) 3
+html/rendering/replaced-elements/images	reftest reference needs the server 1
 html/semantics/document-metadata/interactions-of-styling-and-scripting	server (.py handler) 7
 html/semantics/document-metadata/the-link-element	server (.headers) 1, server (.py handler) 4, server (https/h2/www) 1
 html/semantics/document-metadata/the-link-element/tentative	server (.py handler) 2
@@ -148,9 +169,8 @@ html/semantics/embedded-content/the-canvas-element	server (.headers) 1, server (
 html/semantics/embedded-content/the-embed-element	server (.sub) 2
 html/semantics/embedded-content/the-iframe-element	server (.headers) 1, server (.py handler) 6, server (.sub) 18, server (https/h2/www) 1
 html/semantics/embedded-content/the-iframe-element/cross-site	server (.sub) 6
-html/semantics/embedded-content/the-img-element	server (.py handler) 4, server (.sub) 5, server (https/h2/www) 2
+html/semantics/embedded-content/the-img-element	server (.headers) 1, server (.py handler) 4, server (.sub) 5, server (https/h2/www) 2
 html/semantics/embedded-content/the-img-element/current-pixel-density	server (.py handler) 1
-html/semantics/embedded-content/the-img-element/sizes	server (.headers) 1
 html/semantics/embedded-content/the-object-element	server (.sub) 3
 html/semantics/embedded-content/the-video-element	server (.py handler) 1
 html/semantics/forms/form-submission-0	server (.py handler) 2, server (.sub) 1
@@ -219,7 +239,7 @@ pointerevents	server (https/h2/www) 22
 pointerevents/pointerlock	server (https/h2/www) 2
 resize-observer	server (.sub) 1, xhtml/svg 1
 resource-timing	server (.headers) 1, server (.py handler) 33, server (.sub) 4, server (https/h2/www) 14, worker 15
-resource-timing/initiator-type	server (.headers) 3, server (.py handler) 4
+resource-timing/initiator-type	server (.headers) 4, server (.py handler) 4
 resource-timing/tentative/initiator-url	server (.headers) 1, worker 12
 shadow-dom	server (https/h2/www) 1, xhtml/svg 2
 streams	worker 6

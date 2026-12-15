@@ -1,0 +1,97 @@
+# Interop focus areas (wpt.fyi interop-data.json; scripts/wpt/interop.py). year, area, counts toward score, labels, description
+2023	interop-2021-aspect-ratio	0	interop-2021-aspect-ratio	Aspect Ratio
+2023	interop-2021-position-sticky	0	interop-2021-position-sticky	Sticky Positioning
+2023	interop-2022-cascade	0	interop-2022-cascade	Cascade Layers
+2023	interop-2022-dialog	0	interop-2022-dialog	Dialog Element
+2023	interop-2022-text	0	interop-2022-text	Typography and Encodings
+2023	interop-2022-viewport	0	interop-2022-viewport	Viewport Units
+2023	interop-2022-webcompat	0	interop-2022-webcompat	Web Compat 2022
+2023	interop-2023-cssborderimage	1	interop-2023-cssborderimage	Border Image
+2023	interop-2023-color	1	interop-2022-color,interop-2023-color	Color Spaces and Functions
+2023	interop-2023-container	1	interop-2023-container	Container Queries
+2023	interop-2023-contain	1	interop-2022-contain,interop-2023-contain	Containment
+2023	interop-2023-pseudos	1	interop-2023-pseudos	CSS Pseudo-classes
+2023	interop-2023-property	1	interop-2023-property	Custom Properties
+2023	interop-2023-flexbox	1	interop-2021-flexbox,interop-2023-flexbox	Flexbox
+2023	interop-2023-fonts	1	interop-2023-fonts	Font Feature Detection and Palettes
+2023	interop-2023-forms	1	interop-2022-forms,interop-2023-forms	Forms
+2023	interop-2023-grid	1	interop-2021-grid,interop-2023-grid	Grid
+2023	interop-2023-has	1	interop-2023-has	:has()
+2023	interop-2023-inert	1	interop-2023-inert	Inert
+2023	interop-2023-cssmasking	1	interop-2023-cssmasking	Masking
+2023	interop-2023-mathfunctions	1	interop-2023-mathfunctions	CSS Math Functions
+2023	interop-2023-mediaqueries	1	interop-2023-mediaqueries	Media Queries 4
+2023	interop-2023-modules	1	interop-2023-modules	Modules
+2023	interop-2023-motion	1	interop-2023-motion	Motion Path
+2023	interop-2023-offscreencanvas	1	interop-2023-offscreencanvas	Offscreen Canvas
+2023	interop-2023-events	1	interop-2023-events	Pointer and Mouse Events
+2023	interop-2022-scrolling	1	interop-2022-scrolling	Scrolling
+2023	interop-2022-subgrid	1	interop-2022-subgrid	Subgrid
+2023	interop-2021-transforms	1	interop-2021-transforms	Transforms
+2023	interop-2023-url	1	interop-2023-url	URL
+2023	interop-2023-webcompat	1	interop-2023-webcompat	Web Compat 2023
+2023	interop-2023-webcodecs	1	interop-2023-webcodecs	Web Codecs (video)
+2023	interop-2023-webcomponents	1	interop-2023-webcomponents	Web Components
+2024	interop-2021-aspect-ratio	0	interop-2021-aspect-ratio	Aspect Ratio
+2024	interop-2021-position-sticky	0	interop-2021-position-sticky	Sticky Positioning
+2024	interop-2022-cascade	0	interop-2022-cascade	Cascade Layers
+2024	interop-2022-dialog	0	interop-2022-dialog	Dialog Element
+2024	interop-2022-text	0	interop-2022-text	Typography and Encodings
+2024	interop-2022-viewport	0	interop-2022-viewport	Viewport Units
+2024	interop-2022-webcompat	0	interop-2022-webcompat	Web Compat 2022
+2024	interop-2024-accessibility	1	interop-2024-accessibility	Accessibility
+2024	interop-2024-starting-style-transition-behavior	1	interop-2024-starting-style,interop-2024-transition-behavior	@starting-style & transition-behavior
+2024	interop-2024-dsd	1	interop-2024-dsd	Declarative Shadow DOM
+2024	interop-2024-dir	1	interop-2024-dir	Text Directionality
+2024	interop-2024-font-size-adjust	1	interop-2024-font-size-adjust	font-size-adjust
+2024	interop-2024-websockets	1	interop-2024-websockets	HTTPS URLs for WebSocket
+2024	interop-2024-indexeddb	1	interop-2024-indexeddb	IndexedDB
+2024	interop-2024-layout	1	interop-2021-flexbox,interop-2021-grid,interop-2022-subgrid,interop-2023-flexbox,interop-2023-grid	Layout
+2024	interop-2024-nesting	1	interop-2024-nesting	CSS Nesting
+2024	interop-2024-popover	1	interop-2024-popover	Popover
+2024	interop-2024-relative-color	1	interop-2024-relative-color	Relative Color Syntax
+2024	interop-2024-video-rvfc	1	interop-2024-video-rvfc	requestVideoFrameCallback
+2024	interop-2024-scrollbar	1	interop-2024-scrollbar	Scrollbar Styling
+2024	interop-2024-text-wrap	1	interop-2024-text-wrap	text-wrap: balance
+2024	interop-2023-cssborderimage	0	interop-2023-cssborderimage	Border Image
+2024	interop-2023-color	0	interop-2022-color,interop-2023-color	Color Spaces and Functions
+2024	interop-2023-container	0	interop-2023-container	Container Queries
+2024	interop-2023-contain	0	interop-2022-contain,interop-2023-contain	Containment
+2024	interop-2023-pseudos	0	interop-2023-pseudos	CSS Pseudo-classes
+2024	interop-2023-property	1	interop-2023-property	Custom Properties
+2024	interop-2023-fonts	0	interop-2023-fonts	Font Feature Detection and Palettes
+2024	interop-2023-forms	0	interop-2022-forms,interop-2023-forms	Forms
+2024	interop-2023-has	0	interop-2023-has	:has()
+2024	interop-2023-inert	0	interop-2023-inert	Inert
+2024	interop-2023-cssmasking	0	interop-2023-cssmasking	Masking
+2024	interop-2023-mathfunctions	0	interop-2023-mathfunctions	CSS Math Functions
+2024	interop-2023-mediaqueries	0	interop-2023-mediaqueries	Media Queries 4
+2024	interop-2023-modules	0	interop-2023-modules	Modules
+2024	interop-2023-motion	0	interop-2023-motion	Motion Path
+2024	interop-2023-offscreencanvas	0	interop-2023-offscreencanvas	Offscreen Canvas
+2024	interop-2023-events	1	interop-2023-events	Pointer and Mouse Events
+2024	interop-2022-scrolling	0	interop-2022-scrolling	Scrolling
+2024	interop-2021-transforms	0	interop-2021-transforms	Transforms
+2024	interop-2023-url	1	interop-2023-url	URL
+2024	interop-2023-webcompat	0	interop-2023-webcompat	Web Compat 2023
+2024	interop-2023-webcodecs	0	interop-2023-webcodecs	Web Codecs (video)
+2024	interop-2023-webcomponents	0	interop-2023-webcomponents	Web Components
+2025	interop-2025-anchor-positioning	1	interop-2025-anchor-positioning	CSS anchor positioning
+2025	interop-2025-core-web-vitals	1	interop-2025-core-web-vitals	Core Web Vitals
+2025	interop-2025-scope	1	interop-2025-scope	@scope
+2025	interop-2025-writingmodes	1	interop-2025-writingmodes	Writing modes
+2025	interop-2024-layout	1	interop-2021-flexbox,interop-2021-grid,interop-2022-subgrid,interop-2023-flexbox,interop-2023-grid	Layout
+2025	interop-2025-modules	1	interop-2025-modules	Modules
+2025	interop-2025-navigation	1	interop-2025-navigation	Navigation API
+2025	interop-2025-backdrop-filter	1	interop-2025-backdrop-filter	backdrop-filter
+2025	interop-2025-remove-mutation-events	1	interop-2025-remove-mutation-events	Remove mutation events
+2025	interop-2023-events	1	interop-2023-events	Pointer and mouse events
+2025	interop-2025-scrollend	1	interop-2025-scrollend	scrollend event
+2025	interop-2025-storageaccess	1	interop-2025-storageaccess	Storage Access API
+2025	interop-2025-details	1	interop-2025-details	<details> element
+2025	interop-2025-textdecoration	1	interop-2025-textdecoration	text-decoration
+2025	interop-2025-view-transitions	1	interop-2025-view-transitions	View Transition API
+2025	interop-2025-webassembly	1	interop-2025-webassembly	WebAssembly
+2025	interop-2025-urlpattern	1	interop-2025-urlpattern	URLPattern
+2025	interop-2025-webcompat	1	interop-2025-webcompat	Web compat
+2025	interop-2025-webrtc	1	interop-2025-webrtc	WebRTC

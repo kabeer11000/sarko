@@ -254,20 +254,17 @@
   }
 
   // Node and Element members listed in webidl/dom.webidl are native (src/bindings), installed
-  // over these classes by B.install() below; [CEReactions] setters stay here.
+  // over these classes by B.install() below (textContent, appendChild, insertBefore,
+  // removeChild, id, className, get/set/removeAttribute, ...).
   class Node {
     constructor() { throw new TypeError('Illegal constructor'); }
-    set textContent(v) { N(OP.setText, this.__id, v == null ? '' : String(v)); }
     get nodeValue() { return this.nodeType === 3 ? this.textContent : null; }
     set nodeValue(v) { if (this.nodeType === 3) this.textContent = v; }
     get data() { return this.textContent; }
     set data(v) { this.textContent = v; }
     get isConnected() { let n = this.__id; while (n > 0) n = N(OP.parent, n); return n === 0; }
     get ownerDocument() { return document; }
-    appendChild(c) { c = adopt(c); if (!N(OP.insert, this.__id, idOf(c), -1)) throw new Error('HierarchyRequestError'); return c; }
-    insertBefore(c, r) { c = adopt(c); N(OP.insert, this.__id, idOf(c), r ? idOf(r) : -1); return c; }
     replaceChild(n, o) { this.insertBefore(n, o); this.removeChild(o); return o; }
-    removeChild(c) { N(OP.remove, this.__id, idOf(c)); return c; }
     remove() { const p = N(OP.parent, this.__id); if (p >= 0) N(OP.remove, p, this.__id); }
     cloneNode(deep) {
       if (this.nodeType === 3) return document.createTextNode(this.textContent);
@@ -376,8 +373,6 @@
     toggleAttribute(k, f) { const h = this.hasAttribute(k); const w = f === undefined ? !h : !!f; w ? this.setAttribute(k, '') : this.removeAttribute(k); return w; }
     getAttributeNames() { const s = N(OP.attrNames, this.__id); return s ? s.split('\x1f') : []; }
     get attributes() { return this.getAttributeNames().map((name) => ({ name, value: this.getAttribute(name) })); }
-    set id(v) { this.setAttribute('id', v); }
-    set className(v) { this.setAttribute('class', v); }
     // [SameObject]
     get classList() { let l = classLists.get(this); if (!l) classLists.set(this, (l = new ClassList(this))); return l; }
     // https://html.spec.whatwg.org/multipage/dom.html#dom-dataset: the same DOMStringMap each
@@ -587,16 +582,9 @@
     devicePixelRatio: 1,
     history: { pushState() {}, replaceState() {}, back() {}, forward() {}, length: 1, state: null },
   });
-  // The native members, over the JS classes above. A getter-only native keeps the JS setter
-  // ([CEReactions] attributes: custom element and MutationObserver hooks wrap the JS path).
-  {
-    const protos = [Node.prototype, Element.prototype];
-    const setters = protos.map((P) => Object.entries(Object.getOwnPropertyDescriptors(P)).filter(([, d]) => d.set));
-    B.install();
-    protos.forEach((P, i) => {
-      for (const [k, d] of setters[i]) { const n = Object.getOwnPropertyDescriptor(P, k); if (n && n.get && !n.set) Object.defineProperty(P, k, { set: d.set }); }
-    });
-  }
+  // The native members, over the JS classes above ([CEReactions] ones are hook points:
+  // platform.js hook table).
+  B.install();
   for (const p of ['innerWidth', 'innerHeight', 'outerWidth', 'outerHeight']) {
     Object.defineProperty(window, p, { get: () => N(OP.viewport, p.endsWith('Width') ? 0 : 1) });
   }
