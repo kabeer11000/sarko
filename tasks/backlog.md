@@ -72,6 +72,8 @@ Measured with the bench + corpus, not by feel:
 - [todo] P1 Fonts: weight 600 Segoe Semibold, @font-face edge cases, font-display, font
   fallback per script verified on CJK/Arabic/Hindi pages
 - [todo] P2 Printing / PDF output, @page
+- [wip] P1 CSSOM: getComputedStyle resolved values, CSSStyleDeclaration, document.styleSheets
+  rules, CSS.supports, all native over Stylo; script-blocking style sheets -- cssom.md
 
 ## Interaction
 - [wip] P0 Hover/active/focus, text input, selection, cursor, keyboard nav -- interaction.md
