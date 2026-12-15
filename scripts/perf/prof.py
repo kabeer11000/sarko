@@ -17,7 +17,8 @@ def demangle(sym):
     """Readable path from a Rust v0 (_R...) or legacy (_ZN...) symbol: its identifiers joined
     with ::. Not a full demangler; generic arguments and hashes are dropped."""
     if sym.startswith('_R') or sym.startswith('_ZN'):
-        out, i, s = [], 2, sym
+        # Crate disambiguators (Cs<base62>_) are not identifiers.
+        out, i, s = [], 2, re.sub(r'Cs[0-9A-Za-z]+_(?=\d)', '', sym)
         while i < len(s):
             m = IDENT.match(s, i)
             if not m:
@@ -33,7 +34,9 @@ def demangle(sym):
                 i = j + n
             else:
                 i = m.end()
-        return '::'.join(out[-4:]) or sym
+        # Generic instantiations (_RI) put the function path first, then the type arguments.
+        keep = out[:4] if sym.startswith('_RI') else out[-4:]
+        return '::'.join(keep) or sym
     return sym
 
 
