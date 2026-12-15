@@ -1,41 +1,29 @@
-//! Canvas 2D text (canvas.rs): fonts from the same pinned pack and family fallbacks the page
-//! uses (`common::pack_font_ctx`), the `font` value canvas.js has already parsed and
+//! Canvas 2D text (canvas.rs): fonts from the document's font context (the pinned pack and
+//! family fallbacks the page uses, plus its web fonts), the `font` value canvas.js has already parsed and
 //! serialized, and the text layout of the HTML spec's "text preparation algorithm": the
 //! anchor from textAlign + direction, the baseline from textBaseline (Blink's em-box
 //! metrics), and TextMetrics from the shaped glyphs' ink bounds.
 
 use super::state;
-use crate::arena;
 use crate::engine::Root;
 use anyrender::Glyph;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use vello::peniko::FontData;
 
-/// Text shaping state of a tab (font context over the pinned pack, built on first use).
+/// Text shaping state of a tab: the document's font context (the pinned pack plus the page's
+/// web fonts: `@font-face` rules and FontFace objects in document.fonts, as the HTML spec's
+/// canvas font source is the document's) and a layout context.
 pub struct Text {
-    fonts: parley::FontContext,
+    fonts: Arc<Mutex<parley::FontContext>>,
     layout: parley::LayoutContext<()>,
-}
-
-/// The pinned font pack (process-global, set by engine::prewarm before any page runs).
-static FILES: Mutex<Option<crate::engine::Files>> = Mutex::new(None);
-
-pub(super) fn set_files(files: &crate::engine::Files) {
-    arena::outside(|| {
-        if let Ok(mut f) = FILES.lock() {
-            if f.is_none() {
-                *f = Some(files.clone());
-            }
-        }
-    });
 }
 
 pub(super) fn text_ctx(p: *mut Root) -> Option<&'static mut Text> {
     let s = state(p);
     if s.text.is_none() {
-        let files = arena::outside(|| FILES.lock().ok().and_then(|f| f.clone()))?;
-        s.text = Some(Text { fonts: crate::common::pack_font_ctx(&files), layout: parley::LayoutContext::new() });
-        arena::outside(|| drop(files));
+        // SAFETY: p is the live root of the arena the calling page runs in (engine contract).
+        let fonts = unsafe { &*p }.doc.font_ctx().clone();
+        s.text = Some(Text { fonts, layout: parley::LayoutContext::new() });
     }
     // SAFETY: WebState outlives this call (arena lifetime); no other borrow is live.
     s.text.as_mut().map(|t| unsafe { &mut *(t as *mut Text) })
@@ -126,7 +114,9 @@ pub(super) fn shape(t: &mut Text, font: &str, text: &str, rtl: bool) -> Shaped {
     let f = parse_font(font);
     // The spec replaces document white space with U+0020 before shaping.
     let text: String = text.chars().map(|c| if matches!(c, '\t' | '\n' | '\x0c' | '\r') { ' ' } else { c }).collect();
-    let mut b = t.layout.ranged_builder(&mut t.fonts, &text, 1.0, true);
+    // Canvas text runs from page script, never during layout: the lock is free.
+    let mut fonts = t.fonts.lock().unwrap_or_else(|e| e.into_inner());
+    let mut b = t.layout.ranged_builder(&mut fonts, &text, 1.0, true);
     b.push_default(StyleProperty::FontSize(f.size));
     b.push_default(StyleProperty::FontFamily(FontFamily::Source(f.family.into())));
     b.push_default(StyleProperty::FontWeight(FontWeight::new(f.weight)));

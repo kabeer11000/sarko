@@ -17,6 +17,8 @@ use vello::peniko::{Blob, BlendMode, Color, Fill, FontData, ImageAlphaType, Imag
 
 /// Frames a mirrored blob survives without being painted.
 const KEEP_FRAMES: u64 = 300;
+/// Bytes of mirrors and mip levels kept while not painted (see `end_frame`).
+const IDLE_BUDGET: usize = 96 << 20;
 
 /// Outside stand-ins for blobs (fonts, decoded images) that live in tab arenas. Pinned font
 /// pack data is borrowed (mapped forever at the same address, shared by every tab, so all tabs
@@ -106,10 +108,43 @@ impl Mirror {
     }
 
     pub(crate) fn end_frame(&mut self) {
+        let last = self.frame;
         self.frame += 1;
         let f = self.frame;
         self.map.retain(|_, (_, used)| f - *used <= KEEP_FRAMES);
         self.mips.retain(|_, (_, used)| f - *used <= KEEP_FRAMES);
+        // A canvas or animated image gets a new arena blob per update, so every update leaves
+        // a full-size copy behind that is never painted again: a page redrawing a large canvas
+        // grew private bytes by GBs within KEEP_FRAMES. Copies not painted in the frame just
+        // drawn share an IDLE_BUDGET, least recently painted dropped first (pack fonts are
+        // borrowed, not copied: they cost nothing).
+        // (last painted, bytes, Ok(mirror key) / Err(mip image id)) of the idle entries.
+        let mut idle: Vec<(u64, usize, Result<(usize, usize, u64), u64>)> = Vec::new();
+        for (k, (b, used)) in &self.map {
+            if *used != last && k.2 != 0 {
+                idle.push((*used, b.data().len(), Ok(*k)));
+            }
+        }
+        for (k, (levels, used)) in &self.mips {
+            if *used != last {
+                idle.push((*used, levels.iter().map(|l| l.data.data().len()).sum(), Err(*k)));
+            }
+        }
+        let mut total: usize = idle.iter().map(|e| e.1).sum();
+        if total <= IDLE_BUDGET {
+            return;
+        }
+        idle.sort_unstable_by_key(|e| e.0);
+        for (_, n, k) in idle {
+            if total <= IDLE_BUDGET {
+                break;
+            }
+            match k {
+                Ok(k) => drop(self.map.remove(&k)),
+                Err(k) => drop(self.mips.remove(&k)),
+            }
+            total -= n;
+        }
     }
 }
 
