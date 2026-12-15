@@ -146,11 +146,10 @@ impl Shadow {
 pub fn after_op(p: *mut Root) {
     // SAFETY: called with the live Root of the realm that just ran a native op.
     let r = unsafe { &mut *p };
-    let sh = &mut r.js.shadow;
-    if sh.slot_changes.is_empty() || sh.slot_signal || !r.js.has_ctx() {
+    if r.js.shadow.slot_changes.is_empty() || r.js.shadow.slot_signal || !r.js.has_ctx() {
         return;
     }
-    sh.slot_signal = true;
+    r.js.shadow.slot_signal = true;
     js::call(r.js.ctx as *mut js::Context, "__sarko_slotchange", 0.0, None);
 }
 
