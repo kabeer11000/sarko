@@ -84,16 +84,17 @@ export RUSTUP_TOOLCHAIN=1.99.1 CARGO_TARGET_DIR="$B/target/$name" CARGO_BUILD_JO
 command -v sccache >/dev/null && export SARKO_INNER_WRAPPER=sccache SCCACHE_DIR="$B/sccache" SCCACHE_CACHE_SIZE=60G
 chmod +x scripts/linux-vm/rustc-host.sh; export RUSTC_WRAPPER="$PWD/scripts/linux-vm/rustc-host.sh"
 # cargo-xwin: Microsoft's CRT/SDK, licence accepted by the lead for build use (tasks/build-vm.md).
-export XWIN_ACCEPT_LICENSE=1 XWIN_CACHE_DIR="$B/xwin"
+export XWIN_ACCEPT_LICENSE=1 XWIN_CACHE_DIR="$B/xwin" XWIN_ARCH=x86_64
 # The SDK is on a case-sensitive file system; mozjs asks for "Dbghelp.lib".
 um="$B/xwin/xwin/sdk/lib/um/x86_64"
 # A fresh NVMe has no SDK yet: let cargo-xwin download it before the build needs the alias.
-[ -f "$um/dbghelp.lib" ] || cargo xwin env --target x86_64-pc-windows-msvc >/dev/null 2>&1 || true
+# One download at a time: concurrent unpacks into the shared xwin cache fail ("unpack dir not empty").
+[ -f "$um/dbghelp.lib" ] || flock "$B/xwin.lock" bash -c "[ -f '$um/dbghelp.lib' ] || cargo xwin env --target x86_64-pc-windows-msvc" >/dev/null 2>&1 || true
 [ -f "$um/dbghelp.lib" ] && ln -sf dbghelp.lib "$um/Dbghelp.lib"
 # The sccache server is a daemon: start it before taking a slot, or it inherits the slot's
 # lock fd and holds that slot forever.
 [ -n "${SARKO_INNER_WRAPPER:-}" ] && sccache --start-server >/dev/null 2>&1 9>&- || true
-# At most three commands build at once (8 vCPU, 4 jobs each); the others wait for a slot.
+# At most three commands build at once (8 vCPU, 32 GB: m6id.2xlarge); others wait.
 while :; do
   for i in 1 2 3; do exec 9>"$B/slot.$i"; flock -n 9 && break 2; done
   exec 9>&-; sleep 3
