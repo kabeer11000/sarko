@@ -509,6 +509,13 @@ impl App {
     /// Hibernate tab `i`. Refused while it still waits for network responses (their
     /// handlers could not survive a revive in another process).
     pub fn sleep(&mut self, i: usize) -> Result<(f64, usize), String> {
+        self.sleep_to(i, None).map(|(ms, bytes, _)| (ms, bytes))
+    }
+
+    /// `sleep` into `file` (an empty, writable file a broker opened) instead of `snap_path`;
+    /// a tab revived with `Hibernated::revive_from_rw` rewrites only what changed into the
+    /// file it came from instead (third value true, `file` unused).
+    pub fn sleep_to(&mut self, i: usize, file: Option<std::fs::File>) -> Result<(f64, usize, bool), String> {
         if self.tabs[i].pending > 0 || self.tabs[i].doc_req.is_some() || self.tabs[i].root().is_some_and(|r| r.js.busy() || crate::frames::busy(r)) {
             return Err("tab is still loading".into());
         }
@@ -529,15 +536,19 @@ impl App {
         let bytes = a.used();
         let path = self.snap_path(a.slot());
         let t0 = Instant::now();
-        let res = if self.exiting { a.hibernate_durable(&path) } else { a.hibernate(&path) };
+        let res = match file {
+            Some(f) => a.hibernate_kept(f, self.exiting),
+            None if self.exiting => a.hibernate_durable(&path).map(|h| (h, false)),
+            None => a.hibernate(&path).map(|h| (h, false)),
+        };
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         match res {
-            Ok(h) => {
+            Ok((h, in_place)) => {
                 self.tabs[i].state = State::Asleep(h);
                 self.tabs[i].note = format!("hibernated {} in {ms:.1} ms", mb(bytes));
                 self.shell.note_sleep(self.tabs[i].id, ms, bytes); // diagnostics panel
                 self.chrome_dirty = true;
-                Ok((ms, bytes))
+                Ok((ms, bytes, in_place))
             }
             Err(e) => Err(format!("hibernate failed: {e}")),
         }
@@ -552,6 +563,12 @@ impl App {
         let path = self.snap_path(h.slot());
         let t0 = Instant::now();
         let a = h.revive(&path).map_err(|e| e.to_string())?;
+        self.adopt(i, a, t0)
+    }
+
+    /// Make tab i live with an arena revived by the caller (a content process maps the
+    /// snapshot from a file handle its broker sent); `t0` = when the revive started.
+    pub fn adopt(&mut self, i: usize, a: Arena, t0: Instant) -> Result<f64, String> {
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         let root = unsafe { &*(a.root() as *const Root) };
         if root.statics_fp != self.statics_fp {
