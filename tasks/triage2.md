@@ -1,6 +1,20 @@
 # triage2: WPT web-animations, input-events, uievents (2026-12-15)
 
 Branch `triage2`. Goal: raise WPT pass counts with root-cause fixes, no regressions.
+
+## Resume here (paused 2026-12-16)
+- State: master merged (d2e07eba; animation ops now 1160-1169, registry in CLAUDE.md), then
+  d551c352: textarea cut/paste beforeinput/input, insertFromPaste data null in editing hosts,
+  headless WPT frames reverted. That code was built on the VM (target/triage2) but NOT tested:
+  no gates or WPT runs since the merge.
+- Next: fetch browser.exe/.map (`scripts/linux-vm/run.sh --fetch triage2
+  E:/Software/sarko/target-agents/triage2-vm browser.exe browser.map`; rebuild first if the VM was
+  reset), then run --selftest, --jstest, --jsrevive, --anim, --interaction, --forms, and WPT
+  web-animations, input-events and uievents. Compare with `python -I scripts/wpt/report.py compare`
+  against tests/wpt/expect/*.txt. Expected: input-events-cut-paste textarea passes; no new
+  regressions beyond those listed under Results.
+- Then: update the baselines and conformance.md numbers, and report to the lead for merge.
+
 Numbers: tasks/conformance.md (baselines) and the table at the end of this file.
 
 ## Web Animations on Stylo (anim/effect.js, anim/waapi.js, anim/mod.rs)
