@@ -80,11 +80,37 @@ stays (nodes are never freed yet).
 Follow-up (bindings stream): the general form, every detached subtree collectable, needs
 expando/identity preservation for nodes reachable through a live descendant and node freeing.
 
-### 2. 2 fps / 10 s script
-See "Numbers" (profile with PROBE_PROF).
+### 2. 2 fps / 10 s script: a consequence of the missing FontFace
+Base build, headless CDP: the page idled ~40 s (1.7 CPU-s) before the icon list appeared, then
+burned ~1.5 CPU-s per second for as long as it was open (the owner's 2 fps; frame time itself
+was 17.9 ms, the loop was busy in script and forced layouts between frames). With FontFace and
+document.fonts the list appears in the first seconds and the page goes idle: 3.7 CPU-s total
+over 100 s (CPU flat after load), no "script terminated" in any run.
+Left (compositor/paint, not changed here): scrolling the 3755-icon grid paints every grid item
+each frame; blitz-paint culls them only after computing each child's transform/position
+(`render_element` 29% self + `Node::position` 18% of a scroll frame). bench child-cmp on
+icon.kitchen: scroll 14.3 ms median (p90 29 ms, 29% jank), hover 23 ms median. Skipping runs of
+children in flow order once past the scrollport would fix it.
 
-## Numbers
-(filled in below as measured)
+## Numbers (this machine, GTX 1070, other agents' builds and benches running)
+| | base (master c1c2f16) | sitefix |
+|---|---|---|
+| icon.kitchen picker / previews / selects | serif names overlapping / empty / collapsed | icons / drawn / "None" boxes (Edge-like) |
+| icon.kitchen CPU after load | ~1.5 CPU-s per s, continuous | idle (3.7 CPU-s total in 100 s) |
+| icon.kitchen private MB (CDP, 100 s) | 316 (list only, no previews) | 577 (with previews; 470-489 during 25 preview re-renders) |
+| canvases held after load (probe) | - (previews never drawn) | 510 / 196 MB before a GC, 0 after (`gc()`); a GC now runs per 64 MB of canvas growth |
+| arena MB after load (probe) | 160 | 365-379 (font data, the drawn previews; bump high-water) |
+| bench --quick memory, per-tab private N=5/20 (MB) | 52.3 / 35.1 (process2 report, master 11:28Z) | 52.2 / 35.3 |
+| per-tab arena N=5/20 (MB) | 24.6 / 24.2 | 24.6 / 24.3 |
+| snapshots on disk N=5 (MB) | 95.1 | 95.3 |
+
+The 14 GB itself was not reproduced headlessly (base never drew the previews). The mirror
+retention and the canvas leak above are the mechanisms that grow private bytes with every
+preview render once the page works; both are now bounded.
+
+## Gates (merged HEAD 59cffc70 + follow-ups, VM build)
+--selftest (4/4 pixel-identical), --jstest 46 PASS / 0 FAIL (44 + 2 new), --jsrevive PASS,
+--chrome 32/0, --forms 43/0, bench --quick (mem, hib) no regression (table above).
 
 ## Regression checks
 - `tests/js.html` (jstest): "CSS Font Loading: FontFace, document.fonts, ligatures in layout and
