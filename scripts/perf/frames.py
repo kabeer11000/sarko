@@ -29,5 +29,6 @@ label = sys.argv[2] if len(sys.argv) > 2 else sys.argv[1]
 print(f"{label}: {len(iv)} frames, interval p50 {pct(iv, .5):.1f} p95 {pct(iv, .95):.1f} p99 {pct(iv, .99):.1f} ms, {100 * sum(i > 16.7 * 1.2 for i in iv) / len(iv):.1f}% over 20 ms")
 keys = [k for k in rows[0][0] if k != "interval"]
 print("  medians: " + ", ".join(f"{k} {pct([r[0].get(k, 0) for r in rows], .5):.1f}" for k in keys))
+print("  p95: " + ", ".join(f"{k} {pct([r[0].get(k, 0) for r in rows], .95):.1f}" for k in keys))
 for _, line in sorted(rows, key=lambda r: -r[0]["interval"])[:5]:
     print("  slow: " + line)
