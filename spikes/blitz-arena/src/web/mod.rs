@@ -205,12 +205,6 @@ pub fn frame(app: &App) {
     store::frame(&app.dir);
 }
 
-/// engine::prewarm: the font pack for canvas text, before any page script can draw text (set
-/// in `frame` before, a page's inline script ran first and fillText drew nothing).
-pub fn set_fonts(files: &crate::engine::Files) {
-    canvas_text::set_files(files);
-}
-
 /// App::save_session: write pending storage and cookies now.
 pub fn flush_profile() {
     store::flush();

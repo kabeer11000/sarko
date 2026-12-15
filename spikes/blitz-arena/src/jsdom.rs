@@ -238,6 +238,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
             js::eval(ctx, &format!("globalThis.__sarko_nav = {t:?};"), "sarko:nav-timing");
         }
         js::eval(ctx, boot_js!("webstd/perf.js"), "sarko:perf"); // observers: Performance, timing APIs
+        js::eval(ctx, boot_js!("webstd/fonts.js"), "sarko:fonts"); // sitefix: FontFace, document.fonts
         for json in std::mem::take(&mut root(p).js.early_resources) {
             js::call(ctx, "__sarko_resource", 0.0, Some(&json));
         }
@@ -1456,6 +1457,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         960..=1099 => crate::gpu::native(p, op, a), // gpu-apis: WebGPU, WebGL (src/gpu)
         1100..=1119 => crate::webstd::cssom::native(p, op, a), // cssom: declarations, CSS.supports, style sheets
         1120..=1139 => crate::devtools::native(op, a), // devtools: page.js replies (src/devtools)
+        1140..=1149 => crate::webstd::fonts::native(p, op, a), // sitefix: CSS Font Loading (FontFace, document.fonts)
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }
