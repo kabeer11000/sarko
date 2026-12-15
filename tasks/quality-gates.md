@@ -1,5 +1,32 @@
 # Quality gates: catch rendering, performance and memory bugs before the owner does
 
+## Resume here (paused 2026-12-16 by the owner)
+State: branch quality-gates = master bf235a61 + 718067de (fixed viewport, light theme, media
+mask, selftests + WPT compare in gate.sh/nightly.sh) + this note. browser.exe for bf235a61
++ the minifb viewport fix: target-agents/quality-gates-vm/ (VM build, fetched; dxcompiler.dll
+copied beside it). Nothing is running.
+
+Next steps, in order:
+1. `echo '[1200,751.2]' > E:/Software/sarko/site-archives/viewport.json`. With the minifb
+   max-size fix the off-screen window now gives a 1200 x 751.2 CSS viewport (was 756.8 before,
+   1028 x 492 under a small remote-session display). viewport.json still says [1028,492] (my
+   reset to 1200 never ran), so the last Edge references (refs2) were taken at 1028 x 492
+   and the interrupted gate run reported "viewport mismatch" (vis -) on every site.
+2. Redo the references: `node scripts/gate/run.mjs --edge-refs` (~12 min; light scheme and
+   media masks are in the code now). google has no archive (reCAPTCHA from this IP).
+3. New baseline on master: `scripts/gate.sh <exe> --save-baseline` (writes
+   site-archives/baseline-gate.json; the current one is from 7da9a41 at the wrong viewport).
+   Then eyeball vs-edge.png for the low scores (bing-images, youtube, github, guardian) again.
+4. `scripts/nightly.sh <exe>` once (with low-power). For a first run keep WPT small:
+   `SARKO_NIGHTLY_WPT="dom/nodes/ css/cssom/" SARKO_NIGHTLY_REFTEST="css/css-flexbox/ css/css-display/"`.
+   gate.sh's selftest/WPT part (scripts/gate/checks.sh) has not run yet at all.
+5. Update section 6 with the new table; commit; report.
+
+Partial numbers from the interrupted run (bf235a61, 5 sites): panes scroll p95 60.6 ms /
+29 fps / 97% late, idle 1216 ms/s (Edge 409), private 2345 MB vs 588 MB ws; bing scroll
+35 ms, idle 844 (Edge 20); icon-kitchen, bing-images, youtube: revive identical.
+Disk: archives ~170 MB; keep E: > 20 GB free (the scripts refuse below that).
+
 Why this exists (2026-12-15): WPT reached 79.6% while the owner hit 12 fps scrolling on Panes,
 2 fps and 14 GB private memory on icon.kitchen, and overlapping icon-font text. perf2 had fixed
 main-thread jank, but measured main-thread ms in an offscreen harness, not frames presented in a
@@ -105,21 +132,37 @@ on the path the user runs, on the sites the user uses.**
   red = different) is written per site. The gate fails when the score drops more than 2
   points against the previous results (`--compare`).
 - Revive check: before-close vs after-relaunch screenshots at full resolution (threshold 0.05).
+- Same conditions on both sides (fixed 2026-12-16 after eyeballing the low scores):
+  - Viewport: `site-archives/viewport.json` = [1200, 756.8] CSS px. Windows capped the
+    off-screen window to the current display, so under a small remote-session display the
+    sarko viewport (and references taken from it) shrank to 1028x492; vendor/minifb now
+    lifts the cap for SARKO_WINDOW_POS windows and a viewport mismatch fails the site.
+  - Colour scheme: sarko profiles get `theme light` (ui.txt), Edge emulates
+    `prefers-color-scheme: light` (bing and youtube followed the Windows dark theme on one
+    side only).
+  - Media: rectangles of video, canvas, iframe, embed and object elements on either side are
+    left out of the score (headless Edge paints videos black; frames depend on decode
+    timing). Masked pixels are blue in `vs-edge.png`.
+  - Timing: both screenshots ~12 s after the load event (after the idle window).
 
 ### Running
 ```
 # record (or re-record) archives + Edge references; needs a sarko build for its pass
 node scripts/gate/run.mjs --record --exe <browser.exe> [--sites panes,icon-kitchen]
-# per merge (< 10 min): 12 owner sites
-scripts/gate.sh <browser.exe> [--compare old.json] [--out new.json]
-# nightly: all sites, memory after 60 s, low-power profile, selftests
+# per merge: 12 owner sites vs site-archives/baseline-gate.json (--save-baseline on master),
+# then selftests (revive, --jstest, --cdp) and WPT compare: SARKO_GATE_WPT (default
+# dom/nodes/) and SARKO_GATE_REFTEST (default css/css-flexbox/) = the dirs a change touches
+scripts/gate.sh <browser.exe> [--compare old.json] [--out new.json] [--save-baseline]
+# nightly: all sites, memory after 60 s, low-power profile, more selftests, WPT
+# (SARKO_NIGHTLY_WPT, SARKO_NIGHTLY_REFTEST)
 scripts/nightly.sh <browser.exe> [--compare old.json]
 # pieces
 node scripts/gate/replay.mjs <site> [--record] [--port N]     # serve an archive by hand
 node scripts/gate/pngdiff.mjs a.png b.png [diff.png]
 ```
 Results: `target-agents/gate-runs/<time>/results.json` (+ per-site screenshots, diff
-images, browser.log, profile). The exe must sit next to its `.map` (SpiderMonkey).
+images, browser.log; the profile only when the run crashed or failed). Selftest and WPT logs:
+`target-agents/gate-runs/checks/`. Both scripts refuse to start under 20 GB free on E:. The exe must sit next to its `.map` (SpiderMonkey).
 
 ## 6. First baseline (2026-12-15, gate suite, one run)
 Build: master 7da9a41 + this stream's hooks (VM-built release browser.exe, GTX 1070 D3D12,
