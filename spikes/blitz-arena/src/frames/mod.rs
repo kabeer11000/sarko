@@ -92,6 +92,8 @@ pub struct Link {
     next: u32,
     kids: Vec<Kid>,
     inbox: Vec<Msg>,
+    /// Top document only: frame documents dropped since the last safe point (Frame::drop).
+    graveyard: Vec<Grave>,
     /// Top document only: window.name (HTML "browsing context name"; a frame's lives in its
     /// parent's Kid so it survives the frame's navigations).
     name: String,
@@ -99,7 +101,7 @@ pub struct Link {
 
 impl Default for Link {
     fn default() -> Self {
-        Link { id: 0, parent: 0, node: 0, sandbox: ALL, started: false, load_fired: false, next: 0, kids: Vec::new(), inbox: Vec::new(), name: String::new() }
+        Link { id: 0, parent: 0, node: 0, sandbox: ALL, started: false, load_fired: false, next: 0, kids: Vec::new(), inbox: Vec::new(), graveyard: Vec::new(), name: String::new() }
     }
 }
 
@@ -112,9 +114,38 @@ fn root<'a>(p: *mut Root) -> &'a mut Root {
 // ---------------------------------------------------------------------------------------
 // Frame documents.
 
-/// The document of an iframe: a Root of its own (document, JS state, link).
+/// The document of an iframe: a Root of its own (document, JS state, link). The Root is
+/// boxed so that dropping the Frame (iframe removed or navigated, possibly from inside a
+/// script of this very frame or of an ancestor) can hand it to the top document's graveyard:
+/// engine code up the stack may still hold `*mut Root` pointers to it, so its memory and
+/// realm are released only at the next safe point (`bury` / `reap`).
 pub struct Frame {
-    pub root: Root,
+    pub root: std::mem::ManuallyDrop<Box<Root>>,
+}
+
+/// A frame document waiting to be released (Link.graveyard of the top document).
+pub struct Grave(Box<Root>);
+
+impl Drop for Grave {
+    fn drop(&mut self) {
+        // This document becomes its own top: its child frames, dropped with its `doc` right
+        // after this, go to its own graveyard (released with it) instead of the real top's
+        // graveyard, which may be the Vec being dropped right now.
+        self.0.frame.parent = 0;
+        // Teardown: the realm loses its host (later native calls throw) and is released.
+        if self.0.js.ctx != 0 {
+            js::free_realm(self.0.js.ctx as *mut js::Context);
+            self.0.js.ctx = 0;
+        }
+    }
+}
+
+/// Release the frame documents dropped since the last safe point (no page code on the
+/// stack: tick start, freeze). Releasing a frame can bury its own child frames: loop.
+fn reap(top: *mut Root) {
+    while !root(top).frame.graveyard.is_empty() {
+        drop(std::mem::take(&mut root(top).frame.graveyard));
+    }
 }
 
 impl Document for Frame {
@@ -125,16 +156,20 @@ impl Document for Frame {
         self.root.doc.inner_mut()
     }
     fn handle_ui_event(&mut self, event: UiEvent) {
-        crate::input::frame_event(&mut self.root, event);
+        crate::input::frame_event(&mut **self.root, event);
     }
 }
 
 impl Drop for Frame {
     fn drop(&mut self) {
-        // Teardown: the realm loses its host (later native calls throw) and is released.
-        if self.root.js.ctx != 0 {
-            js::free_realm(self.root.js.ctx as *mut js::Context);
-            self.root.js.ctx = 0;
+        // SAFETY: the Root is taken exactly once, here; the Frame is not used afterwards.
+        let r = Grave(unsafe { std::mem::ManuallyDrop::take(&mut self.root) });
+        // A frame never adopted has no parent and no pointers to it outside: release now.
+        // Otherwise the top document outlives it (while the top drops, its `doc` field goes
+        // before its `frame` field, so the graveyard is still there and is dropped after).
+        if r.0.frame.parent != 0 {
+            let top = top_of(r.0.frame.parent as *mut Root);
+            root(top).frame.graveyard.push(r);
         }
     }
 }
@@ -148,7 +183,7 @@ impl HtmlParserProvider for Provider {
     }
     fn parse_document(&self, html: &str, config: DocumentConfig) -> Box<dyn Document> {
         let doc = HtmlDocument::from_html(html, config);
-        Box::new(Frame { root: Root { doc, scroll: 0.0, statics_fp: 0, js: Default::default(), anim: Default::default(), frame: Default::default() } })
+        Box::new(Frame { root: std::mem::ManuallyDrop::new(Box::new(Root { doc, scroll: 0.0, statics_fp: 0, js: Default::default(), anim: Default::default(), frame: Default::default() })) })
     }
 }
 
@@ -196,7 +231,7 @@ fn top_of(mut p: *mut Root) -> *mut Root {
 fn frame_of_node(p: *mut Root, node: NodeId) -> Option<*mut Root> {
     let sub = root(p).doc.get_node_mut(node)?.subdoc_mut()?;
     let any: &mut dyn Any = sub;
-    any.downcast_mut::<Frame>().map(|f| &mut f.root as *mut Root)
+    any.downcast_mut::<Frame>().map(|f| &mut **f.root as *mut Root)
 }
 
 /// Child frames of `p` in document order, adopted (ids assigned). Forgets removed iframes.
@@ -546,6 +581,7 @@ pub fn busy(top: &Root) -> bool {
 }
 
 pub fn on_freeze(top: *mut Root) {
+    reap(top);
     let mut all = Vec::new();
     descendants(top, &mut all);
     for f in all {
@@ -579,7 +615,13 @@ fn deliver(p: *mut Root) {
 
 /// Per tick, for one frame (inside the tab arena): start it, run timers and messages, fire
 /// its load event, collect network work. Returns (scripts, fetches) to start.
-fn step(f: *mut Root, js_on: bool, now: f64) -> (Vec<(usize, String)>, Vec<(u32, String, String, Vec<u8>, Vec<(String, String)>, String)>) {
+/// Any JS run here (this frame's or, through the load event, its parent's) may remove or
+/// navigate this frame: its Root then stays readable until `reap`, but it is dead, so the
+/// frame is looked up again after each step and its leftover work is dropped.
+fn step(top: *mut Root, id: u32, js_on: bool, now: f64) -> (Vec<(usize, String)>, Vec<(u32, String, String, Vec<u8>, Vec<(String, String)>, String)>) {
+    let none = || (Vec::new(), Vec::new());
+    let Some(f) = find(top, id) else { return none() };
+    let alive = || find(top, id) == Some(f);
     root(f).doc.handle_messages();
     let mut scripts = Vec::new();
     if !root(f).frame.started {
@@ -589,9 +631,13 @@ fn step(f: *mut Root, js_on: bool, now: f64) -> (Vec<(usize, String)>, Vec<(u32,
         }
         jsdom::run_scripts(f);
     }
-    jsdom::run_timers(f, now);
-    deliver(f);
-    if root(f).js.loaded() && !root(f).frame.load_fired {
+    if alive() {
+        jsdom::run_timers(f, now);
+    }
+    if alive() {
+        deliver(f);
+    }
+    if alive() && root(f).js.loaded() && !root(f).frame.load_fired {
         root(f).frame.load_fired = true;
         let (parent, node) = (root(f).frame.parent as *mut Root, root(f).frame.node);
         if root(parent).js.has_ctx() {
@@ -599,8 +645,15 @@ fn step(f: *mut Root, js_on: bool, now: f64) -> (Vec<(usize, String)>, Vec<(u32,
             root(parent).js.dirty = true;
         }
     }
+    if !alive() {
+        root(top).js.dirty = true;
+        return none();
+    }
     if let Some(nav) = root(f).js.nav.take() {
         navigate(f, f, &nav, false);
+    }
+    if std::mem::take(&mut root(f).js.dirty) {
+        root(top).js.dirty = true;
     }
     scripts.extend(jsdom::pending_script_urls(f));
     let url = root(f).doc.url().to_string();
@@ -624,22 +677,18 @@ pub fn tick(app: &mut App) {
         let top = r as *mut Root;
         let tab = app.tabs[i].id;
         let work = a.enter(|| {
+            reap(top);
             deliver(top);
             let mut ids = Vec::new();
             let mut all = Vec::new();
             descendants(top, &mut all);
             ids.extend(all.iter().map(|&f| root(f).frame.id));
             let mut work = Vec::new();
-            // Look each frame up again: running one frame's JS may remove others.
+            // step looks each frame up again: running one frame's JS may remove others.
             for id in ids {
-                if let Some(f) = find(top, id) {
-                    let (s, x) = step(f, js_on, now);
-                    if !s.is_empty() || !x.is_empty() {
-                        work.push((id, s, x));
-                    }
-                    if std::mem::take(&mut root(f).js.dirty) {
-                        root(top).js.dirty = true;
-                    }
+                let (s, x) = step(top, id, js_on, now);
+                if !s.is_empty() || !x.is_empty() {
+                    work.push((id, s, x));
                 }
             }
             arena::outside(|| work.iter().map(|(i, s, x)| (*i, s.clone(), x.clone())).collect::<Vec<_>>())

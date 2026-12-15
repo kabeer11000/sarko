@@ -1734,7 +1734,11 @@ impl BaseDocument {
         match resource {
             Resource::Css(css) => {
                 let node_id = res.node_id.unwrap();
-                self.add_stylesheet_for_node(css, node_id);
+                // sarko patch: the <link> may have been removed and freed while its sheet
+                // loaded (indexing a freed node panicked: WPT render-blocking-status-link).
+                if self.nodes.get(node_id).is_some() {
+                    self.add_stylesheet_for_node(css, node_id);
+                }
             }
             Resource::ImportedCss(import_rule, sheet) => {
                 let mut guard = self.guard.write();
