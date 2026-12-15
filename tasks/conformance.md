@@ -430,6 +430,12 @@ branch (SARKO_BOOT_JS_DIR), 6-8 jobs, under load from other agents.
 | dom (JS changes: baseURI, URL) | 7279 / 12447 | 8070 / 14158 | 0 (baseline predates master drift) |
 | fetch, xhr, FileAPI | baseline | +6 | 2 expected (xhr: `www1.127.0.0.1` is an invalid host, open() now throws) |
 | html (JS changes only) | 70341 / 92607 | 70440 / 92571 | 0 real: interestfor CSS (known master regression) and lazy-image/render-blocking flakes reproduce on master |
+Head build (master merged; `<style>` load event, javascript: iframe src): html/semantics/
+document-metadata, the-iframe-element, dom/render-blocking, execution-timing: +35 subtests,
+0 regressions after reruns (iframe lazy/sandbox-history and sheet-with-disconnected-style
+fail on master's exe too). url/failure.html times out under machine load (225 iframes; see
+tasks/triage1.md); it passes on a quiet machine. html/ baseline not updated (no full run of
+the head build: the machine was too loaded for a 3338-file run).
 Root causes fixed: see tasks/triage1.md (URL Standard domain parser in vendor/url, document
 base URL and `<base>`, HTMLHyperlinkElementUtils, URL validation in XHR/beacon/Location/open,
 one URLSearchParams).
