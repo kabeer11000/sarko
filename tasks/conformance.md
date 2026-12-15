@@ -261,7 +261,8 @@ Counts are failing subtests that share a message, from the run above.
    aria-attribute-reflection*) and reflected IDL attributes missing on HTML elements (getters
    return undefined: reflection-embedded/forms/obsolete). A table-driven or generated
    reflection layer (bindings stream) fixes this in bulk.
-3. **TextDecoder labels (about 7k, encoding/)**: only a few encodings are known. ISO-8859-x,
+3. **TextDecoder labels (about 7k, encoding/)** [fixed 2026-12-15 by the encoding stream:
+   encoding/ 18382/18403, tasks/encoding.md]: only a few encodings are known. ISO-8859-x,
    windows-125x, KOI8-R/U, macintosh, x-mac-cyrillic, IBM866, gb18030/gbk and big5 throw "label
    is invalid". Use encoding_rs for every WHATWG encoding (the master plan already plans it).
    encoding/legacy-mb-tchinese big5-encode-form (6.4k NOTRUN) also needs form submission that

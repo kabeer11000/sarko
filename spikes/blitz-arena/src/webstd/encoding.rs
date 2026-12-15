@@ -136,7 +136,8 @@ pub fn charset_param(content_type: &str) -> Option<&'static Encoding> {
 /// labelled. Returns the text and the encoding used.
 /// ponytail: no "change the encoding" re-parse for a late `<meta>`, no chardetng-style guess.
 pub fn decode_document(bytes: &[u8], content_type: &str, url: &str, parent: Option<&'static Encoding>) -> (String, &'static Encoding) {
-    let xml = content_type.contains("xml");
+    // XML and JSON are UTF-8 unless labelled (no <meta>, no parent or locale fallback).
+    let xml = content_type.contains("xml") || content_type.contains("json");
     let enc = charset_param(content_type)
         .or_else(|| if xml { None } else { prescan(&bytes[..bytes.len().min(1024)]) })
         .or(parent.filter(|e| *e != UTF_16BE && *e != UTF_16LE && !xml))
