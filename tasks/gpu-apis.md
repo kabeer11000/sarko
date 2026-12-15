@@ -19,6 +19,12 @@ canvas `webgpu` context, hibernation) landed 2026-12-15; step 4 (WebGL) not star
   `table.rs`: devices + objects outside arenas, error scopes, map, submit, present.
   `desc.rs`: JSON descriptors -> wgpu (enum strings via wgpu-types serde = WebGPU names).
   `cmd.rs`: command buffer replay, render pipelines, readback/upload.
+- `createImageBitmap(Blob | BufferSource | ImageData)` (boot.js, op 994): decoded through the
+  `image` crate (imagecodec for AVIF/JXL) into an ImageBitmap holding RGBA, which
+  copyExternalImageToTexture reads. Other sources keep web.js's behaviour (canvas 2D drawImage
+  of such an ImageBitmap is not wired: web stream).
+- A GPUTexture is accepted where a view is expected (bind group resources, render pass
+  attachments): its default view.
 - Binary data crosses the native boundary as `Arg::Bytes`/`Ret::Bytes` (one copy, no latin1
   strings; same js.rs/js_sm change as the encoding stream).
 
@@ -57,6 +63,20 @@ canvas `webgpu` context, hibernation) landed 2026-12-15; step 4 (WebGL) not star
   command buffers, the part of a buffer outside the page's current mapping.
 - Process-wide pipeline cache by source hash: not done; rebuild recompiles (driver caches
   help). Measure on real pages before adding.
+
+## Measured (2026-12-15, GTX-class desktop, release build)
+- Selftest page: 16 objects, freeze readback 32 KB in 0.6-1.0 ms.
+- First GPU use after a cross-process revive: 400-800 ms, almost all of it opening the wgpu
+  instance/adapter (DX12 440-580 ms, Vulkan 234 ms) and the device (DX12 110-170 ms, Vulkan
+  78 ms); replaying 15 objects + uploads ~15 ms. `on_revive` starts the adapter on a thread so
+  a gap between revive and first use hides it. Upgrade: share the renderer's instance/adapter
+  (render.rs) in GUI runs, which removes the adapter cost entirely.
+- Boot: boot.js A/B (SARKO_BOOT_JS_DIR with an empty gpu/boot.js) shows no difference within
+  noise; the Wikipedia `conform` lap is bimodal (3-4 ms or 40-75 ms) with or without it.
+- Idle: no timers or threads unless a page uses WebGPU.
+- Real pages (`--probe`, CPU renderer, PNG checked): webgpu-samples helloTriangle,
+  rotatingCube, texturedCube (createImageBitmap + copyExternalImageToTexture), computeBoids
+  render with no JS errors.
 
 ## Tests
 `browser --selftest --gpu-apis` (tests/gpu/webgpu.html): compute readback, error scopes, bad

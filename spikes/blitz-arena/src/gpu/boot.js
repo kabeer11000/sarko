@@ -25,6 +25,27 @@ if (g.isSecureContext !== false) {
     if (n in g) continue;
     Object.defineProperty(g, n, { get: () => api().classes[n], set(v) { Object.defineProperty(g, n, { value: v, writable: true, configurable: true }); }, configurable: true });
   }
+  // createImageBitmap for encoded images (Blob/ArrayBuffer) and ImageData: decoded pixels the
+  // WebGPU copyExternalImageToTexture path reads (_rgba). Other sources keep web.js's behaviour.
+  if (!g.ImageBitmap) {
+    class ImageBitmap {
+      constructor() { throw new TypeError('Illegal constructor'); }
+      close() { this._rgba = null; this.width = this.height = 0; }
+    }
+    const bitmap = (w, h, rgba) => Object.assign(Object.create(ImageBitmap.prototype), { width: w, height: h, _rgba: rgba });
+    const prev = g.createImageBitmap;
+    g.ImageBitmap = ImageBitmap;
+    g.createImageBitmap = function (src, ...rest) {
+      const bytes = src instanceof ArrayBuffer ? new Uint8Array(src) : ArrayBuffer.isView(src) ? new Uint8Array(src.buffer, src.byteOffset, src.byteLength)
+        : g.Blob && src instanceof g.Blob ? src._b : null;
+      if (g.ImageData && src instanceof g.ImageData) return Promise.resolve(bitmap(src.width, src.height, new Uint8Array(src.data)));
+      if (!bytes) return prev ? prev.call(this, src, ...rest) : Promise.resolve(src);
+      const out = N(OP.decodeImage, bytes);
+      if (!out) return Promise.reject(new DOMException('The source image could not be decoded.', 'InvalidStateError'));
+      const dv = new DataView(out.buffer);
+      return Promise.resolve(bitmap(dv.getUint32(0, true), dv.getUint32(4, true), out.subarray(8)));
+    };
+  }
   const C = g.HTMLCanvasElement && g.HTMLCanvasElement.prototype;
   if (C) {
     const prev = C.getContext;

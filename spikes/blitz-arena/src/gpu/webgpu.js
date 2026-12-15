@@ -172,6 +172,7 @@ class GPUQueue extends GPUObjectBase {
     const src = source.source, d = { destination, size: copySize, origin: source.origin, flipY: !!source.flipY, premultipliedAlpha: !!destination.premultipliedAlpha };
     let node = -1, bytes = null, w = 0, h = 0;
     if (g.ImageData && src instanceof ImageData) { bytes = src.data; w = src.width; h = src.height; }
+    else if (src && src._rgba) { bytes = src._rgba; w = src.width; h = src.height; }
     else if (src && src.tagName === 'CANVAS' && !src._gpuctx) {
       const c = src.getContext('2d');
       if (c) { const id = c.getImageData(0, 0, src.width, src.height); bytes = id.data; w = id.width; h = id.height; }

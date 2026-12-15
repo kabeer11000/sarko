@@ -102,6 +102,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
     c.check("empty error scope pops null", r(app, "scopeClean") == "true", String::new());
     c.check("bad WGSL reports compilation messages", r(app, "badShader") == "true", String::new());
     c.check("triangle into a texture (readback)", r(app, "texCentre") == "0,0,255,255" && r(app, "texCorner") == "255,0,0,255", format!("centre {} corner {}", r(app, "texCentre"), r(app, "texCorner")));
+    c.check("createImageBitmap(PNG) -> copyExternalImageToTexture", r(app, "image") == "2x1 255,0,0,255,0,255,0,255", r(app, "image"));
     let (centre, corner) = canvas_pixels(app);
     c.check("triangle presented into the <canvas>", centre == 0xff0000 && corner == 0x0000ff, format!("centre {centre:06x} corner {corner:06x}"));
     // Hibernate (reads GPU contents into the arena) and revive in a new process.

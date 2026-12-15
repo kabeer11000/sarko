@@ -120,6 +120,15 @@ fn bind_group<'a>(t: &'a Table, v: &V) -> Result<Option<&'a wgpu::BindGroup>, St
 }
 
 fn render_pass<'c>(t: &Table, enc: &mut wgpu::CommandEncoder, v: &V, it: &mut impl Iterator<Item = &'c Vec<V>>) -> Result<(), String> {
+    // A GPUTexture where a view is expected means its default view (made here, owned).
+    let mut owned = std::collections::HashMap::new();
+    let ds = v.get("depthStencilAttachment").filter(|d| !d.is_null());
+    let atts = v.get("colorAttachments").and_then(V::as_array).into_iter().flatten().flat_map(|a| [a.get("view"), a.get("resolveTarget")]);
+    for r in atts.chain([ds.and_then(|d| d.get("view"))]).flatten() {
+        if let Some(Obj::Texture { t: tex, .. }) = t.obj(id(r)) {
+            owned.entry(id(r)).or_insert_with(|| tex.create_view(&Default::default()));
+        }
+    }
     let mut colors = Vec::new();
     for a in v.get("colorAttachments").and_then(V::as_array).into_iter().flatten() {
         if a.is_null() {
@@ -128,10 +137,10 @@ fn render_pass<'c>(t: &Table, enc: &mut wgpu::CommandEncoder, v: &V, it: &mut im
         }
         let load = if a.get("loadOp").and_then(V::as_str) == Some("clear") { wgpu::LoadOp::Clear(color(a.get("clearValue"))) } else { wgpu::LoadOp::Load };
         colors.push(Some(wgpu::RenderPassColorAttachment {
-            view: view_of(t, &a["view"]).map_err(err)?,
+            view: pick(&owned, t, &a["view"]).map_err(err)?,
             depth_slice: opt_u64(a.get("depthSlice")).map(|x| x as u32),
             resolve_target: match a.get("resolveTarget") {
-                Some(r) if !r.is_null() => Some(view_of(t, r).map_err(err)?),
+                Some(r) if !r.is_null() => Some(pick(&owned, t, r).map_err(err)?),
                 _ => None,
             },
             ops: wgpu::Operations { load, store: store(a, "storeOp") },
@@ -161,7 +170,7 @@ fn render_pass<'c>(t: &Table, enc: &mut wgpu::CommandEncoder, v: &V, it: &mut im
                 },
                 store: s,
             });
-            Some(wgpu::RenderPassDepthStencilAttachment { view: view_of(t, &a["view"]).map_err(err)?, depth_ops: dops, stencil_ops: sops })
+            Some(wgpu::RenderPassDepthStencilAttachment { view: pick(&owned, t, &a["view"]).map_err(err)?, depth_ops: dops, stencil_ops: sops })
         }
         _ => None,
     };
@@ -210,6 +219,13 @@ fn render_pass<'c>(t: &Table, enc: &mut wgpu::CommandEncoder, v: &V, it: &mut im
         }
     }
     Ok(())
+}
+
+fn pick<'a>(owned: &'a std::collections::HashMap<u32, wgpu::TextureView>, t: &'a Table, r: &V) -> Result<&'a wgpu::TextureView, E> {
+    match owned.get(&id(r)) {
+        Some(v) => Ok(v),
+        None => view_of(t, r),
+    }
 }
 
 /// createRenderPipeline.

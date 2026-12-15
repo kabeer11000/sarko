@@ -65,6 +65,7 @@ pub const OPS: &[(&str, i32)] = &[
     ("copyExternal", 991),
     ("querySet", 992),
     ("deviceDestroy", 993),
+    ("decodeImage", 994),
 ];
 
 /// Ops that create an object from (parent id, JSON descriptor) and are replayed on rebuild.
@@ -179,6 +180,22 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     match op {
         960 => return Ret::Str(boot_js!("gpu/webgpu.js").into()),
         961 => return arena::outside(table::adapter_json).map_or(Ret::Null, Ret::Str),
+        994 => {
+            // createImageBitmap(blob): (w, h as u32 LE) + straight RGBA, or null.
+            let bytes = arg(0).bytes();
+            let img = arena::outside(|| image::load_from_memory(bytes).ok().map(|i| i.to_rgba8())).map(|i| (i.width(), i.height(), i)).map(|(w, h, i)| {
+                let mut out = Vec::with_capacity(8 + i.len());
+                out.extend_from_slice(&w.to_le_bytes());
+                out.extend_from_slice(&h.to_le_bytes());
+                out.extend_from_slice(&i);
+                arena::outside(|| drop(i));
+                out
+            });
+            return match img.or_else(|| crate::imagecodec::decode(bytes).map(|(w, h, px)| [&w.to_le_bytes()[..], &h.to_le_bytes(), &px].concat())) {
+                Some(b) => Ret::Bytes(b),
+                None => Ret::Null,
+            };
+        }
         _ => {}
     }
     let Some(slot) = arena::slot_of(p as usize) else { return Ret::Throw("no tab".into()) };

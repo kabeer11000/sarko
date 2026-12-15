@@ -90,6 +90,19 @@ async function main() {
   log('texCorner', at(1, 1));
   out.unmap();
 
+  // createImageBitmap(PNG blob) -> copyExternalImageToTexture -> readback.
+  const blob = await (await fetch('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGP4z8DwHwQBEPgD/U6VwW8AAAAASUVORK5CYII=')).blob();
+  const bmp = await createImageBitmap(blob);
+  const itex = dev.createTexture({ size: [bmp.width, bmp.height], format: 'rgba8unorm', usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT });
+  dev.queue.copyExternalImageToTexture({ source: bmp }, { texture: itex }, [bmp.width, bmp.height]);
+  const ib = dev.createBuffer({ size: 256, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+  const e2 = dev.createCommandEncoder();
+  e2.copyTextureToBuffer({ texture: itex }, { buffer: ib, bytesPerRow: 256 }, [2, 1]);
+  dev.queue.submit([e2.finish()]);
+  await ib.mapAsync(GPUMapMode.READ);
+  log('image', bmp.width + 'x' + bmp.height + ' ' + Array.from(new Uint8Array(ib.getMappedRange(0, 8))).join(','));
+  ib.unmap();
+
   // State kept across hibernation: buffer contents written with writeBuffer.
   dev.queue.writeBuffer(src, 0, new Uint32Array([7, 8, 9, 10]));
   await dev.queue.onSubmittedWorkDone();
