@@ -159,6 +159,9 @@ pub struct BlitzDomPainter<'dom, 'a> {
     /// sarko patch: with `scroll_override`, where the viewport sits in the painted band
     /// (`background-attachment: fixed` is positioned against it).
     pub(crate) band_viewport: Option<kurbo::Rect>,
+    /// sarko patch: nodes with a running CSS animation or transition (`NodeId::as_u64`,
+    /// sorted), found on first use: their boxes are `GpuFilters::own` layers.
+    pub(crate) animating: std::cell::OnceCell<Vec<u64>>,
 }
 
 impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
@@ -222,7 +225,38 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
             fx_cache: None,
             scroll_override: None,
             band_viewport: None,
+            animating: std::cell::OnceCell::new(),
         }
+    }
+
+    /// sarko patch: whether `node` repaints by itself every frame (see `GpuFilters::own`):
+    /// a video, a canvas, or a box with a running CSS animation or transition (a `::before` /
+    /// `::after` box is keyed by its element in Stylo's animation sets).
+    fn sarko_own(&self, node: &Node) -> bool {
+        if node.data.is_element_with_tag_name(&local_name!("video")) || node.data.is_element_with_tag_name(&local_name!("canvas")) {
+            return true;
+        }
+        let animating = self.animating.get_or_init(|| {
+            use style::selector_parser::PseudoElement;
+            let sets = self.dom.sarko_animations().sets.read();
+            let mut v: Vec<u64> = sets
+                .iter()
+                .filter(|(_, set)| set.needs_animation_ticks())
+                .filter_map(|(key, _)| {
+                    let id = NodeId::from_u64(key.node.id() as u64);
+                    match key.pseudo_element {
+                        None => Some(id),
+                        Some(PseudoElement::Before) => self.dom.get_node(id)?.element_data()?.before,
+                        Some(PseudoElement::After) => self.dom.get_node(id)?.element_data()?.after,
+                        Some(_) => None,
+                    }
+                })
+                .map(NodeId::as_u64)
+                .collect();
+            v.sort_unstable();
+            v
+        });
+        !animating.is_empty() && animating.binary_search(&node.id.as_u64()).is_ok()
     }
 
     // sarko patch: a painter for an offscreen pass whose pixel (0, 0) is at (x0, y0) of this
@@ -960,6 +994,10 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
         if fixed {
             crate::effects::gpu_fixed(true);
         }
+        let own = !self.nested && self.sarko_own(node);
+        if own {
+            crate::effects::gpu_own(true);
+        }
 
         match &node.data {
             NodeData::Element(_) | NodeData::AnonymousBlock(_) => {
@@ -973,6 +1011,9 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
             NodeData::Document(_) => {}
             // NodeData::Doctype => {}
             NodeData::Comment { .. } => {} // NodeData::ProcessingInstruction { .. } => {}
+        }
+        if own {
+            crate::effects::gpu_own(false);
         }
         if fixed {
             crate::effects::gpu_fixed(false);

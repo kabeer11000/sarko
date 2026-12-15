@@ -226,10 +226,17 @@ impl Renderer {
     /// on every loop iteration, painting or not, so a held-back frame is noticed while idle.
     pub fn take_repaint(&mut self) -> bool {
         match &mut self.backend {
-            Backend::Gpu(g) => match &mut g.link {
-                Link::Inline(r) => arena::outside(|| r.take_repaint()),
-                Link::Thread(t) => t.take_repaint(),
-            },
+            Backend::Gpu(g) => {
+                let r = match &mut g.link {
+                    Link::Inline(r) => arena::outside(|| r.take_repaint()),
+                    Link::Thread(t) => t.take_repaint(),
+                };
+                // The render side may have lost retained tiles (render_compose.rs): resend all.
+                if r {
+                    g.layer_state.reset();
+                }
+                r
+            }
             Backend::Cpu(_) => false,
         }
     }

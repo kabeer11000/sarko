@@ -52,11 +52,21 @@ pub trait GpuFilters {
     /// fixed` contained by the root): its commands do not move with the root scroll. Nested
     /// calls pair up.
     fn fixed(&mut self, _enter: bool) {}
+    /// Painting enters (`true`) or leaves (`false`) a box that repaints by itself every frame
+    /// (a running CSS animation or transition, a video, a canvas): the embedder's compositor
+    /// can keep it apart from the content around it, so that content's raster is reused while
+    /// the box changes. Nested calls pair up.
+    fn own(&mut self, _enter: bool) {}
 }
 
 /// Tell the embedder's compositor about a viewport-fixed subtree (see [`GpuFilters::fixed`]).
 pub(crate) fn gpu_fixed(enter: bool) {
     gpu(|g| g.fixed(enter));
+}
+
+/// Tell the embedder's compositor about a box that changes by itself (see [`GpuFilters::own`]).
+pub(crate) fn gpu_own(enter: bool) {
+    gpu(|g| g.own(enter));
 }
 
 /// The embedder's backdrop from rendered pixels, if it has one (see [`GpuFilters::backdrop`]).

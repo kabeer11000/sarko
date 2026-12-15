@@ -1,6 +1,7 @@
 // Scripted wheel scroll over CDP (no OS input):
 //   node wheel.mjs <port> [seconds=20] [deltaY=100] [hz=30] [move=0]
-// Sends Input.dispatchMouseEvent mouseWheel at (600, 400), reversing direction every 40
+// Sends Input.dispatchMouseEvent mouseWheel near the left edge (x 40, mid-height: away from
+// widgets that take the wheel), reversing direction every 40
 // events, so a running browser's frame stats (SARKO_FRAME_STATS / HUD) cover a long scroll.
 // move=1 also sends a mouseMoved before each wheel (a real pointer resting over the page).
 const [port, secs = 20, dy = 100, hz = 30, move = 0] = process.argv.slice(2).map(Number);
@@ -20,12 +21,14 @@ const ev = async e => (await send('Runtime.evaluate', { expression: e, returnByV
 console.log('page', await ev('JSON.stringify([innerWidth, innerHeight, devicePixelRatio, scrollY, document.documentElement.scrollHeight])'));
 // requestAnimationFrame intervals while scrolling: the same frame-rate measure in any browser.
 await ev('window.__rafT = []; (function f(t) { __rafT.push(t); if (__rafT.length < 100000) requestAnimationFrame(f); })(performance.now()); 1');
+const [vw, vh] = JSON.parse(await ev('JSON.stringify([innerWidth, innerHeight])'));
+const at = { x: 40, y: Math.round(vh / 2) };
 const end = Date.now() + secs * 1000;
 let n = 0;
 while (Date.now() < end) {
   const sign = Math.floor(n++ / 40) % 2 ? -1 : 1;
-  if (move) send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 600 + (n % 3), y: 400 });
-  send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 600, y: 400, deltaX: 0, deltaY: sign * dy });
+  if (move) send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x + (n % 3), y: at.y });
+  send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: 0, deltaY: sign * dy });
   await new Promise(r => setTimeout(r, 1000 / hz));
 }
 console.log(`sent ${n} wheel events; scrollY now`, await ev('scrollY'));
