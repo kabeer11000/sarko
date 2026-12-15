@@ -65,11 +65,11 @@ const SLOT_BYTES: u64 = vello::Renderer::BUMP_SIZE + TS_BYTES;
 pub enum Part {
     /// vello renders of layer items and filter regions.
     Items = 0,
-    /// Compute passes of the layer composite.
+    /// The layer composite, its backdrop-filter chains included (one compute pass).
     Compute = 1,
     /// The frame scene's vello render and the guard copy.
     Frame = 2,
-    /// CSS filter and backdrop-filter chains (render_fx.rs).
+    /// CSS `filter` chains of filter jobs (render_fx.rs `run_job`).
     Filters = 3,
 }
 
@@ -194,21 +194,29 @@ impl FrameGuard {
             vello.begin_timestamp(Some((qs, q)));
         }
         let params = vello::RenderParams { base_color: params.base_color, width: params.width, height: params.height, antialiasing_method: self.aa };
+        // The fold (and the end of the timed pair) ride at the end of vello's own encoder: one
+        // submission per render instead of two (tasks/gpu-cost.md).
+        let (fold, bind) = (self.fold.clone(), self.fold_bind.clone());
+        let stamps = self.stamps;
+        let end = self.end_query();
+        vello.after_render(Some(Box::new(move |enc: &mut wgpu::CommandEncoder| {
+            {
+                let mut pass = enc.begin_compute_pass(&Default::default());
+                pass.set_pipeline(&fold);
+                pass.set_bind_group(0, &bind, &[]);
+                pass.dispatch_workgroups(1, 1, 1);
+            }
+            if let Some((qs, q)) = end {
+                enc.write_timestamp(&qs, q);
+            }
+        })));
         if let Err(e) = vello.render_to_texture_with_bump(device, queue, scene, view, &params, &self.bump) {
-            // vello submitted nothing: drop the pair (its begin query was never written).
+            // vello submitted nothing: drop the pair (neither query was written) and the fold.
             vello.begin_timestamp(None);
-            self.stamps -= self.stamps % 2;
+            vello.after_render(None);
+            self.stamps = stamps - stamps % 2;
             return Err(e);
         }
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("sarko-fold") });
-        {
-            let mut pass = enc.begin_compute_pass(&Default::default());
-            pass.set_pipeline(&self.fold);
-            pass.set_bind_group(0, &self.fold_bind, &[]);
-            pass.dispatch_workgroups(1, 1, 1);
-        }
-        self.end(&mut enc);
-        queue.submit([enc.finish()]);
         Ok(())
     }
 
@@ -244,12 +252,19 @@ impl FrameGuard {
 
     /// Close the open timed submission (no-op without one).
     pub fn end(&mut self, enc: &mut wgpu::CommandEncoder) {
-        if let (Some(i), Some((qs, _, _))) = (self.slot, &self.ts)
-            && self.stamps % 2 == 1
-        {
-            enc.write_timestamp(qs, (2 * PAIRS * i) as u32 + self.stamps);
-            self.stamps += 1;
+        if let Some((qs, q)) = self.end_query() {
+            enc.write_timestamp(&qs, q);
         }
+    }
+
+    /// The query that closes the open timed submission, if one is open (counted as written).
+    fn end_query(&mut self) -> Option<(wgpu::QuerySet, u32)> {
+        let (Some(i), Some((qs, _, _))) = (self.slot, &self.ts) else { return None };
+        if self.stamps % 2 == 0 {
+            return None;
+        }
+        self.stamps += 1;
+        Some((qs.clone(), (2 * PAIRS * i) as u32 + self.stamps - 1))
     }
 
     /// End of a frame of `size`: copy `work` to `shown` unless a render overflowed, queue the

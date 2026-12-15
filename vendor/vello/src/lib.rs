@@ -499,6 +499,13 @@ impl Renderer {
         self.engine.begin_timestamp = ts.map(|(qs, index)| (qs.clone(), index));
     }
 
+    /// sarko patch: record `f` at the end of the next render's encoder (same submission as the
+    /// render, after its work), e.g. a pass reading the bump counters. None: forget a pending
+    /// one (the render failed before submitting).
+    pub fn after_render(&mut self, f: Option<Box<dyn FnOnce(&mut wgpu::CommandEncoder) + Send>>) {
+        self.engine.after_render = f;
+    }
+
     /// sarko patch: bytes of the bump-allocator block (`render_to_texture_with_bump`).
     pub const BUMP_SIZE: u64 = size_of::<BumpAllocators>() as u64;
 

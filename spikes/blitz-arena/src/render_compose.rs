@@ -210,20 +210,19 @@ impl Compositor {
             // frame's pixels under its first backdrop; only pages starting with a backdrop and
             // drivers without the feature. Clear with a compute pass if that ever shows up.
         }
-        for s in &plan.steps {
-            match s {
-                Step::Chain(c) => {
-                    guard.end(&mut enc);
-                    guard.begin(&mut enc, Part::Filters);
-                    fx.record(c, &mut enc);
-                    guard.end(&mut enc);
-                    guard.begin(&mut enc, Part::Compute);
-                }
-                Step::Compose { backdrop, bind, .. } => {
-                    let mut pass = enc.begin_compute_pass(&Default::default());
-                    pass.set_pipeline(if *backdrop { &self.backdrop } else { &self.blend });
-                    pass.set_bind_group(0, bind, &[]);
-                    pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
+        // One compute pass for the whole composite: wgpu-core makes every pass its own D3D12
+        // command list, ~0.1 ms of render-thread CPU each (tasks/gpu-cost.md). Dispatches in a
+        // pass are separate usage scopes, so the order and barriers are as before.
+        {
+            let mut pass = enc.begin_compute_pass(&Default::default());
+            for s in &plan.steps {
+                match s {
+                    Step::Chain(c) => fx.record_in(c, &mut pass),
+                    Step::Compose { backdrop, bind, .. } => {
+                        pass.set_pipeline(if *backdrop { &self.backdrop } else { &self.blend });
+                        pass.set_bind_group(0, bind, &[]);
+                        pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
+                    }
                 }
             }
         }
