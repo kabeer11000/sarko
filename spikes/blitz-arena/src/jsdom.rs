@@ -337,8 +337,10 @@ fn need_module(p: *mut Root, url: &str) {
         return;
     }
     r.js.mods.insert(url.to_string(), Module { src: None, deps: Vec::new(), state: 0 });
+    // Fetched only, never run in order (run_scripts skips sources): no `order` entry. One made
+    // here went stale when collect_scripts moved the sources after the module entries, and an
+    // inline module with imports then ran before the classic scripts around it.
     r.js.scripts.push(Script { url: Some(url.to_string()), kind: Kind::Source, ..Default::default() });
-    r.js.order.push(r.js.scripts.len() - 1);
 }
 
 fn module_arrived(p: *mut Root, url: &str, code: Option<String>) {
