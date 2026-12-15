@@ -57,7 +57,11 @@
 /custom-elements/adopted-callback.html	TIMEOUT	1/71	passes
 	PASS	Inserting a custom element into the owner document must not enqueue and invoke adoptedCallback
 /custom-elements/append-children-to-new-parent-cycle.html	TIMEOUT	0/1	passes
-/custom-elements/attribute-changed-callback.html	OK	0/13	passes
+/custom-elements/attribute-changed-callback.html	OK	9/13
+	FAIL	Mutating attributeChangedCallback after calling customElements.define must not affect the callback being invoked
+	FAIL	setAttributeNS and removeAttributeNS must enqueue and invoke attributeChangedCallback
+	FAIL	setAttributeNode and removeAttributeNS must enqueue and invoke attributeChangedCallback for an SVG attribute
+	FAIL	setAttributeNode and removeAttributeNode must enqueue and invoke attributeChangedCallback for an HTML attribute
 /custom-elements/builtin-coverage.html	OK	176/374	passes
 	PASS	a: Define a customized built-in element
 	PASS	a: Operator 'new' should instantiate a customized built-in element
@@ -348,56 +352,53 @@
 /custom-elements/reactions/AriaMixin-string-attributes.tentative.html	OK	0/8	passes
 /custom-elements/reactions/Attr.html	OK	1/2
 	FAIL	value on Attr must enqueue an attributeChanged reaction when replacing an existing attribute
-/custom-elements/reactions/CSSStyleDeclaration.html	OK	11/30	passes
-	PASS	A camel case attribute (borderWidth) on CSSStyleDeclaration must not enqueue an attributeChanged reaction when it adds the style attribute but the style attribute is not observed
-	PASS	A camel case attribute (borderWidth) on CSSStyleDeclaration must not enqueue an attributeChanged reaction when it mutates the style attribute but the style attribute is not observed
-	PASS	A dashed property (border-width) on CSSStyleDeclaration must not enqueue an attributeChanged reaction when it adds the style attribute but the style attribute is not observed
-	PASS	A dashed property (border-width) on CSSStyleDeclaration must not enqueue an attributeChanged reaction when it mutates the style attribute but the style attribute is not observed
-	PASS	cssFloat on CSSStyleDeclaration must not enqueue an attributeChanged reaction when it adds the style attribute but the style attribute is not observed
-	PASS	cssText on CSSStyleDeclaration must not enqueue an attributeChanged reaction when it adds the style attribute but the style attribute is not observed
-	PASS	cssText on CSSStyleDeclaration must not enqueue an attributeChanged reaction when it mutates the style attribute but the style attribute is not observed
-	PASS	removeProperty on CSSStyleDeclaration must not enqueue an attributeChanged reaction when it removes a property from the style attribute but the style attribute is not observed
-	PASS	setProperty on CSSStyleDeclaration must enqueue an attributeChanged reaction when it makes a property important but the style attribute is not observed
-	PASS	setProperty on CSSStyleDeclaration must not enqueue an attributeChanged reaction when it adds the style attribute but the style attribute is not observed
-	PASS	setProperty on CSSStyleDeclaration must not enqueue an attributeChanged reaction when it mutates the style attribute but the style attribute is not observed
+/custom-elements/reactions/CSSStyleDeclaration.html	OK	22/30
+	FAIL	A webkit prefixed camel case attribute (webkitFilter) on CSSStyleDeclaration must enqueue an attributeChanged reaction when it adds the observed style attribute
+	FAIL	A webkit prefixed camel case attribute (webkitFilter) on CSSStyleDeclaration must enqueue an attributeChanged reaction when it mutates the observed style attribute
+	FAIL	A webkit prefixed camel case attribute (webkitFilter) on CSSStyleDeclaration must not enqueue an attributeChanged reaction when it adds the style attribute but the style attribute is not observed
+	FAIL	A webkit prefixed camel case attribute (webkitFilter) on CSSStyleDeclaration must not enqueue an attributeChanged reaction when it mutates the style attribute but the style attribute is not observed
+	FAIL	A webkit prefixed dashed property (-webkit-filter) on CSSStyleDeclaration must enqueue an attributeChanged reaction when it adds the observed style attribute
+	FAIL	A webkit prefixed dashed property (-webkit-filter) on CSSStyleDeclaration must enqueue an attributeChanged reaction when it mutates the observed style attribute
+	FAIL	A webkit prefixed dashed property (-webkit-filter) on CSSStyleDeclaration must not enqueue an attributeChanged reaction when it adds the style attribute but the style attribute is not observed
+	FAIL	A webkit prefixed dashed property (-webkit-filter) on CSSStyleDeclaration must not enqueue an attributeChanged reaction when it mutates the style attribute but the style attribute is not observed
 /custom-elements/reactions/ChildNode.html	OK	4/7
 	FAIL	after on ChildNode must enqueue a disconnected reaction, an adopted reaction, and a connected reaction when the custom element was in another document
 	FAIL	before on ChildNode must enqueue a disconnected reaction, an adopted reaction, and a connected reaction when the custom element was in another document
 	FAIL	replaceWith on ChildNode must enqueue a disconnected reaction, an adopted reaction, and a connected reaction when the custom element was in another document
-/custom-elements/reactions/DOMStringMap.html	OK	4/8
-	FAIL	deleter on DOMStringMap must enqueue an attributeChanged reaction when removing an observed data attribute
-	FAIL	setter on DOMStringMap must enqueue an attributeChanged reaction when adding an observed data attribute
-	FAIL	setter on DOMStringMap must enqueue an attributeChanged reaction when mutating the value of an observed data attribute
-	FAIL	setter on DOMStringMap must enqueue an attributeChanged reaction when mutating the value of an observed data attribute to the same value
-/custom-elements/reactions/DOMTokenList.html	OK	7/19	passes
-	PASS	add on DOMTokenList must not enqueue an attributeChanged reaction when adding a value to an unobserved attribute
-	PASS	add on DOMTokenList must not enqueue an attributeChanged reaction when adding an unobserved attribute
-	PASS	remove on DOMTokenList must not enqueue an attributeChanged reaction when removing a value from an unobserved attribute
-	PASS	replace on DOMTokenList must not enqueue an attributeChanged reaction when replacing a value in an unobserved attribute
-	PASS	replace on DOMTokenList must not enqueue an attributeChanged reaction when the token to replace does not exist in the attribute
-	PASS	the stringifier of DOMTokenList must not enqueue an attributeChanged reaction when adding an unobserved attribute
-	PASS	the stringifier of DOMTokenList must not enqueue an attributeChanged reaction when mutating the value of an unobserved attribute
+/custom-elements/reactions/DOMStringMap.html	OK	8/8
+/custom-elements/reactions/DOMTokenList.html	OK	16/19
+	FAIL	the stringifier of DOMTokenList must enqueue an attributeChanged reaction when adding an observed attribute
+	FAIL	the stringifier of DOMTokenList must enqueue an attributeChanged reaction when mutating the value of an observed attribute
+	FAIL	the stringifier of DOMTokenList must enqueue an attributeChanged reaction when the setter is called with the original value of the attribute
 /custom-elements/reactions/Document.html	TIMEOUT	0/12	passes
-/custom-elements/reactions/Element.html	OK	15/47	passes
-	PASS	innerHTML on Element must enqueue a disconnected reaction
-	PASS	outerHTML on Element must enqueue a connected reaction for a newly constructed custom element
-	PASS	outerHTML on Element must enqueue a disconnected reaction
-	PASS	removeAttribute on Element must not enqueue an attributeChanged reaction when removing an existing unobserved attribute
-	PASS	removeAttribute on Element must not enqueue an attributeChanged reaction when removing an unobserved attribute
-	PASS	removeAttributeNS on Element must not enqueue an attributeChanged reaction when removing an existing unobserved attribute
-	PASS	removeAttributeNS on Element must not enqueue an attributeChanged reaction when removing an unobserved attribute
-	PASS	setAttribute on Element must enqueue an attributeChanged reaction when replacing an existing unobserved attribute
-	PASS	setAttribute on Element must not enqueue an attributeChanged reaction when adding an unobserved attribute
-	PASS	setAttributeNS on Element must enqueue an attributeChanged reaction when replacing an existing unobserved attribute
-	PASS	setAttributeNS on Element must not enqueue an attributeChanged reaction when adding an unobserved attribute
-	PASS	toggleAttribute (force false) on Element must not enqueue an attributeChanged reaction when removing an existing unobserved attribute
-	PASS	toggleAttribute (force false) on Element must not enqueue an attributeChanged reaction when removing an unobserved attribute
-	PASS	toggleAttribute (only removes) on Element must not enqueue an attributeChanged reaction when removing an existing unobserved attribute
-	PASS	toggleAttribute (only removes) on Element must not enqueue an attributeChanged reaction when removing an unobserved attribute
-/custom-elements/reactions/ElementContentEditable.html	OK	0/2	passes
+/custom-elements/reactions/Element.html	OK	30/47
+	FAIL	innerHTML on Element must enqueue a attributeChanged reaction for a newly constructed custom element
+	FAIL	innerHTML on Element must enqueue a connected reaction for a newly constructed custom element
+	FAIL	insertAdjacentElement on Element must enqueue a connected reaction
+	FAIL	insertAdjacentElement on Element must enqueue a disconnected reaction, an adopted reaction, and a connected reaction when the custom element was in another document
+	FAIL	insertAdjacentHTML on Element must enqueue a attributeChanged reaction for a newly constructed custom element
+	FAIL	insertAdjacentHTML on Element must enqueue a connected reaction for a newly constructed custom element
+	FAIL	removeAttributeNode on Element must enqueue an attributeChanged reaction when removing an existing attribute
+	FAIL	removeAttributeNode on Element must not enqueue an attributeChanged reaction when removing an existing unobserved attribute
+	FAIL	removeAttributeNode on Element must not enqueue an attributeChanged reaction when removing an unobserved attribute
+	FAIL	setAttributeNode on Element must enqueue an attributeChanged reaction when adding an attribute
+	FAIL	setAttributeNode on Element must enqueue an attributeChanged reaction when replacing an existing attribute
+	FAIL	setAttributeNode on Element must enqueue an attributeChanged reaction when replacing an existing unobserved attribute
+	FAIL	setAttributeNode on Element must not enqueue an attributeChanged reaction when adding an unobserved attribute
+	FAIL	setAttributeNodeNS on Element must enqueue an attributeChanged reaction when adding an attribute
+	FAIL	setAttributeNodeNS on Element must enqueue an attributeChanged reaction when replacing an existing attribute
+	FAIL	setAttributeNodeNS on Element must enqueue an attributeChanged reaction when replacing an existing unobserved attribute
+	FAIL	setAttributeNodeNS on Element must not enqueue an attributeChanged reaction when adding an unobserved attribute
+/custom-elements/reactions/ElementContentEditable.html	OK	2/2
 /custom-elements/reactions/HTMLAnchorElement.html	TIMEOUT	0/1	passes
-/custom-elements/reactions/HTMLElement.html	OK	1/22	passes
-	PASS	innerText on HTMLElement must enqueue a disconnected reaction
+/custom-elements/reactions/HTMLElement.html	OK	15/22
+	FAIL	outerText on HTMLElement must enqueue a disconnected reaction
+	PRECONDITION_FAILED	popover on HTMLElement must enqueue an attributeChanged reaction when adding popover content attribute
+	PRECONDITION_FAILED	popover on HTMLElement must enqueue an attributeChanged reaction when replacing an existing attribute
+	FAIL	spellcheck on HTMLElement must enqueue an attributeChanged reaction when adding spellcheck content attribute
+	FAIL	spellcheck on HTMLElement must enqueue an attributeChanged reaction when replacing an existing attribute
+	FAIL	translate on HTMLElement must enqueue an attributeChanged reaction when adding translate content attribute
+	FAIL	translate on HTMLElement must enqueue an attributeChanged reaction when replacing an existing attribute
 /custom-elements/reactions/HTMLOptionElement.html	TIMEOUT	0/2	passes
 /custom-elements/reactions/HTMLOptionsCollection.html	TIMEOUT	0/6	passes
 /custom-elements/reactions/HTMLOutputElement.html	TIMEOUT	0/2	passes
@@ -406,11 +407,13 @@
 /custom-elements/reactions/HTMLTableRowElement.html	TIMEOUT	0/1	passes
 /custom-elements/reactions/HTMLTableSectionElement.html	TIMEOUT	0/2	passes
 /custom-elements/reactions/HTMLTitleElement.html	TIMEOUT	0/1	passes
-/custom-elements/reactions/NamedNodeMap.html	OK	2/14	passes
+/custom-elements/reactions/NamedNodeMap.html	OK	3/14	passes
+	PASS	removeNamedItem on NamedNodeMap must enqueue an attributeChanged reaction when removing an existing attribute
 	PASS	removeNamedItem on NamedNodeMap must not enqueue an attributeChanged reaction when removing an existing unobserved attribute
 	PASS	removeNamedItem on NamedNodeMap must not enqueue an attributeChanged reaction when removing an unobserved attribute
-/custom-elements/reactions/Node.html	OK	5/14	passes
+/custom-elements/reactions/Node.html	OK	6/14	passes
 	PASS	appendChild on ChildNode must enqueue a connected reaction
+	PASS	cloneNode on Node must enqueue an attributeChanged reaction when cloning an element with an observed attribute
 	PASS	cloneNode on Node must not enqueue an attributeChanged reaction when cloning an element with an unobserved attribute
 	PASS	insertBefore on ChildNode must enqueue a connected reaction
 	PASS	removeChild on ChildNode must enqueue a disconnected reaction

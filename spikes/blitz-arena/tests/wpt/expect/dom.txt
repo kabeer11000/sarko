@@ -267,28 +267,50 @@
 /dom/interface-objects.html	ERROR	1/2
 	FAIL	Interface objects properties should not be Enumerable
 /dom/lists/DOMTokenList-Iterable.html	OK	6/6
-/dom/lists/DOMTokenList-coverage-for-attributes.html	ERROR	115/175
+/dom/lists/DOMTokenList-coverage-for-attributes.html	OK	132/175
+	FAIL	a.classList in http://example.com/ namespace should be DOMTokenList.
+	FAIL	a.classList in http://www.w3.org/1998/Math/MathML namespace should be DOMTokenList.
 	FAIL	a.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
 	FAIL	a.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	FAIL	a.classList in null namespace should be DOMTokenList.
+	FAIL	a.relList in http://www.w3.org/1998/Math/MathML namespace should be DOMTokenList.
 	FAIL	a.relList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
 	FAIL	a.relList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	FAIL	area.classList in http://example.com/ namespace should be DOMTokenList.
+	FAIL	area.classList in http://www.w3.org/1998/Math/MathML namespace should be DOMTokenList.
 	FAIL	area.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
 	FAIL	area.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	FAIL	area.classList in null namespace should be DOMTokenList.
 	FAIL	area.relList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	FAIL	iframe.classList in http://example.com/ namespace should be DOMTokenList.
+	FAIL	iframe.classList in http://www.w3.org/1998/Math/MathML namespace should be DOMTokenList.
 	FAIL	iframe.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
 	FAIL	iframe.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	FAIL	iframe.classList in null namespace should be DOMTokenList.
 	FAIL	iframe.sandbox in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	FAIL	link.classList in http://example.com/ namespace should be DOMTokenList.
+	FAIL	link.classList in http://www.w3.org/1998/Math/MathML namespace should be DOMTokenList.
 	FAIL	link.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
 	FAIL	link.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	FAIL	link.classList in null namespace should be DOMTokenList.
 	FAIL	link.relList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
 	FAIL	link.sizes in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	FAIL	output.classList in http://example.com/ namespace should be DOMTokenList.
+	FAIL	output.classList in http://www.w3.org/1998/Math/MathML namespace should be DOMTokenList.
 	FAIL	output.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
 	FAIL	output.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	FAIL	output.classList in null namespace should be DOMTokenList.
 	FAIL	output.htmlFor in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	FAIL	td.classList in http://example.com/ namespace should be DOMTokenList.
+	FAIL	td.classList in http://www.w3.org/1998/Math/MathML namespace should be DOMTokenList.
 	FAIL	td.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
 	FAIL	td.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	FAIL	td.classList in null namespace should be DOMTokenList.
+	FAIL	th.classList in http://example.com/ namespace should be DOMTokenList.
+	FAIL	th.classList in http://www.w3.org/1998/Math/MathML namespace should be DOMTokenList.
 	FAIL	th.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
 	FAIL	th.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	FAIL	th.classList in null namespace should be DOMTokenList.
 /dom/lists/DOMTokenList-iteration.html	OK	4/6
 	FAIL	classList inheritance from Array.prototype
 	FAIL	classList.forEach
@@ -411,15 +433,14 @@
 /dom/nodes/Document-getElementById.html	OK	17/18
 	FAIL	changing attribute's value via `Attr` gotten from `Element.attribute`.
 /dom/nodes/Document-getElementsByClassName.html	OK	0/1	passes
-/dom/nodes/Document-getElementsByTagName.html	OK	3/18	passes
+/dom/nodes/Document-getElementsByTagName.html	OK	4/18	passes
 	PASS	Caching is allowed
 	PASS	Element in HTML namespace, no prefix, non-ascii characters in name
+	PASS	HTML element with uppercase tagName never matches in HTML Documents
 	PASS	getElementsByTagName('*')
-/dom/nodes/Document-getElementsByTagNameNS.html	OK	4/14	passes
-	PASS	Empty lists
-	PASS	abc element in html namespace
-	PASS	getElementsByTagNameNS('*', '*')
-	PASS	getElementsByTagNameNS('*', 'body')
+/dom/nodes/Document-getElementsByTagNameNS.html	OK	12/14
+	FAIL	Document.getElementsByTagNameNS
+	FAIL	getElementsByTagNameNS() should be a live collection
 /dom/nodes/Document-implementation.html	OK	1/2
 	FAIL	Getting implementation off the same document
 /dom/nodes/Document-importNode.html	OK	0/7	passes
@@ -492,23 +513,20 @@
 	FAIL	Element.closest with context node 'test11' and selector ':invalid'
 	FAIL	Element.closest with context node 'test4' and selector ':has(> :scope)'
 	FAIL	Element.closest with context node 'test4' and selector 'div > :scope'
-/dom/nodes/Element-firstElementChild-namespace.html	OK	0/1	passes
+/dom/nodes/Element-firstElementChild-namespace.html	OK	1/1
 /dom/nodes/Element-firstElementChild.html	OK	1/1
 /dom/nodes/Element-getElementsByClassName.html	OK	1/3	passes
 	PASS	getElementsByClassName should work on disconnected subtrees.
 /dom/nodes/Element-getElementsByTagName-change-document-HTMLNess.html	TIMEOUT	0/1	passes
-/dom/nodes/Element-getElementsByTagName.html	OK	4/19	passes
+/dom/nodes/Element-getElementsByTagName.html	OK	5/19	passes
 	PASS	Caching is allowed
 	PASS	Element in HTML namespace, no prefix, non-ascii characters in name
+	PASS	HTML element with uppercase tagName never matches in HTML Documents
 	PASS	Matching the context object
 	PASS	getElementsByTagName('*')
-/dom/nodes/Element-getElementsByTagNameNS.html	OK	6/16	passes
-	PASS	Empty lists
-	PASS	Matching the context object (specific namespace)
-	PASS	Matching the context object (wildcard namespace)
-	PASS	abc element in html namespace
-	PASS	getElementsByTagNameNS('*', '*')
-	PASS	getElementsByTagNameNS('*', 'body')
+/dom/nodes/Element-getElementsByTagNameNS.html	OK	14/16
+	FAIL	Element.getElementsByTagNameNS
+	FAIL	getElementsByTagNameNS() should be a live collection
 /dom/nodes/Element-hasAttribute.html	OK	2/2
 /dom/nodes/Element-hasAttributes.html	OK	2/2
 /dom/nodes/Element-insertAdjacentElement.html	OK	0/6	passes
@@ -543,9 +561,10 @@
 /dom/nodes/Element-setAttributeNodeNS.html	OK	0/3	passes
 /dom/nodes/Element-siblingElement-null.html	OK	1/1
 /dom/nodes/Element-tagName-adopt.html	OK	0/1	passes
-/dom/nodes/Element-tagName.html	OK	2/6	passes
-	PASS	tagName should not upper-case for SVG elements in HTML documents.
-	PASS	tagName should upper-case for HTML elements in HTML documents.
+/dom/nodes/Element-tagName.html	OK	3/6
+	FAIL	tagName should be updated when changing ownerDocument
+	FAIL	tagName should be updated when changing ownerDocument (createDocument with prefix)
+	FAIL	tagName should be updated when changing ownerDocument (createDocument without prefix)
 /dom/nodes/Element-webkitMatchesSelector.html	OK	658/669
 	FAIL	Detached Element.webkitMatchesSelector: :lang pseudo-class selector, matching specified language with exact value (with no refNodes): #pseudo-lang-div2:lang(fr)
 	FAIL	Detached Element.webkitMatchesSelector: :lang pseudo-class selector, matching specified language with partial value (with no refNodes): #pseudo-lang-div3:lang(en)
@@ -631,7 +650,7 @@
 /dom/nodes/Node-cloneNode-document-with-doctype.html	OK	0/3	passes
 /dom/nodes/Node-cloneNode-parser-created-names.html	OK	2/2
 /dom/nodes/Node-cloneNode-svg.html	OK	0/4	passes
-/dom/nodes/Node-cloneNode.html	OK	102/135
+/dom/nodes/Node-cloneNode.html	OK	103/135
 	FAIL	Node with custom prototype
 	FAIL	createAttribute
 	FAIL	createAttributeNS
@@ -660,7 +679,6 @@
 	FAIL	createElement(time)
 	FAIL	createElement(track)
 	FAIL	createElement(unknown)
-	FAIL	createElementNS HTML
 	FAIL	createProcessingInstruction
 	FAIL	implementation.createDocument
 	FAIL	implementation.createDocumentType
@@ -742,30 +760,24 @@
 /dom/nodes/ParentNode-querySelector-All-comma-selector.html	OK	2/2
 /dom/nodes/ParentNode-querySelector-All-multiple-not.html	OK	1/1
 /dom/nodes/ParentNode-querySelector-All-scope.html	OK	8/8
-/dom/nodes/ParentNode-querySelector-All.html	OK	1911/1975
+/dom/nodes/ParentNode-querySelector-All.html	OK	1927/1975
 	FAIL	Detached Element.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Detached Element.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
 	FAIL	Detached Element.querySelector: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	Detached Element.querySelector: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	Detached Element.querySelector: :root pseudo-class selector, not matching document root element: :root
-	FAIL	Detached Element.querySelector: Namespace selector, matching any elements in no namespace only: #no-namespace |*
-	FAIL	Detached Element.querySelector: Namespace selector, matching div elements in no namespace only: #no-namespace |div
 	FAIL	Detached Element.querySelectorAll returns NodeList instance
 	FAIL	Detached Element.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Detached Element.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
 	FAIL	Detached Element.querySelectorAll: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	Detached Element.querySelectorAll: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	Detached Element.querySelectorAll: :root pseudo-class selector, not matching document root element: :root
-	FAIL	Detached Element.querySelectorAll: Namespace selector, matching any elements in no namespace only: #no-namespace |*
-	FAIL	Detached Element.querySelectorAll: Namespace selector, matching div elements in no namespace only: #no-namespace |div
 	FAIL	Document.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Document.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
 	FAIL	Document.querySelector: :lang pseudo-class selector, matching inherited language: #pseudo-lang-div1:lang(en)
 	FAIL	Document.querySelector: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	Document.querySelector: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	Document.querySelector: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
-	FAIL	Document.querySelector: Namespace selector, matching any elements in no namespace only: #no-namespace |*
-	FAIL	Document.querySelector: Namespace selector, matching div elements in no namespace only: #no-namespace |div
 	FAIL	Document.querySelectorAll returns NodeList instance
 	FAIL	Document.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Document.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
@@ -773,31 +785,23 @@
 	FAIL	Document.querySelectorAll: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	Document.querySelectorAll: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	Document.querySelectorAll: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
-	FAIL	Document.querySelectorAll: Namespace selector, matching any elements in no namespace only: #no-namespace |*
-	FAIL	Document.querySelectorAll: Namespace selector, matching div elements in no namespace only: #no-namespace |div
 	FAIL	Fragment.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Fragment.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
 	FAIL	Fragment.querySelector: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	Fragment.querySelector: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	Fragment.querySelector: :root pseudo-class selector, not matching document root element: :root
-	FAIL	Fragment.querySelector: Namespace selector, matching any elements in no namespace only: #no-namespace |*
-	FAIL	Fragment.querySelector: Namespace selector, matching div elements in no namespace only: #no-namespace |div
 	FAIL	Fragment.querySelectorAll returns NodeList instance
 	FAIL	Fragment.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Fragment.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
 	FAIL	Fragment.querySelectorAll: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	Fragment.querySelectorAll: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	Fragment.querySelectorAll: :root pseudo-class selector, not matching document root element: :root
-	FAIL	Fragment.querySelectorAll: Namespace selector, matching any elements in no namespace only: #no-namespace |*
-	FAIL	Fragment.querySelectorAll: Namespace selector, matching div elements in no namespace only: #no-namespace |div
 	FAIL	In-document Element.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	In-document Element.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
 	FAIL	In-document Element.querySelector: :lang pseudo-class selector, matching inherited language: #pseudo-lang-div1:lang(en)
 	FAIL	In-document Element.querySelector: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	In-document Element.querySelector: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	In-document Element.querySelector: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
-	FAIL	In-document Element.querySelector: Namespace selector, matching any elements in no namespace only: #no-namespace |*
-	FAIL	In-document Element.querySelector: Namespace selector, matching div elements in no namespace only: #no-namespace |div
 	FAIL	In-document Element.querySelectorAll returns NodeList instance
 	FAIL	In-document Element.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	In-document Element.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
@@ -805,8 +809,6 @@
 	FAIL	In-document Element.querySelectorAll: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
 	FAIL	In-document Element.querySelectorAll: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	In-document Element.querySelectorAll: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
-	FAIL	In-document Element.querySelectorAll: Namespace selector, matching any elements in no namespace only: #no-namespace |*
-	FAIL	In-document Element.querySelectorAll: Namespace selector, matching div elements in no namespace only: #no-namespace |div
 /dom/nodes/ParentNode-querySelector-argument-stringification.html	OK	3/3
 /dom/nodes/ParentNode-querySelector-attribute-change.html	OK	7/7
 /dom/nodes/ParentNode-querySelector-basic-has.html	OK	0/1	passes
@@ -893,7 +895,7 @@
 	PASS	setAttribute should not throw even when qualifiedName starts with 'xmlns'
 	PASS	setAttributeNode, if it fires mutation events, should fire one with the new node when resetting an existing attribute
 	PASS	toggleAttribute should not throw even when qualifiedName starts with 'xmlns'
-/dom/nodes/case.html	OK	74/285	passes
+/dom/nodes/case.html	OK	92/285	passes
 	PASS	createElement ABC
 	PASS	createElement Abc
 	PASS	createElement abc
@@ -952,14 +954,32 @@
 	PASS	getAttributeNS http://www.w3.org/2000/svg,ä,ä
 	PASS	getAttributeNS Ä
 	PASS	getAttributeNS ä
-	PASS	getElementsByTagName a:ABC
-	PASS	getElementsByTagName a:Abc
 	PASS	getElementsByTagName a:abc
 	PASS	getElementsByTagName a:Ä
 	PASS	getElementsByTagName a:ä
 	PASS	getElementsByTagName abc
 	PASS	getElementsByTagName Ä
 	PASS	getElementsByTagName ä
+	PASS	getElementsByTagNameNS ,ABC
+	PASS	getElementsByTagNameNS ,Abc
+	PASS	getElementsByTagNameNS ,abc
+	PASS	getElementsByTagNameNS ,Ä
+	PASS	getElementsByTagNameNS ,ä
+	PASS	getElementsByTagNameNS http://FOO,ABC
+	PASS	getElementsByTagNameNS http://FOO,Abc
+	PASS	getElementsByTagNameNS http://FOO,abc
+	PASS	getElementsByTagNameNS http://FOO,Ä
+	PASS	getElementsByTagNameNS http://FOO,ä
+	PASS	getElementsByTagNameNS http://www.w3.org/1999/xhtml,ABC
+	PASS	getElementsByTagNameNS http://www.w3.org/1999/xhtml,Abc
+	PASS	getElementsByTagNameNS http://www.w3.org/1999/xhtml,abc
+	PASS	getElementsByTagNameNS http://www.w3.org/1999/xhtml,Ä
+	PASS	getElementsByTagNameNS http://www.w3.org/1999/xhtml,ä
+	PASS	getElementsByTagNameNS http://www.w3.org/2000/svg,ABC
+	PASS	getElementsByTagNameNS http://www.w3.org/2000/svg,Abc
+	PASS	getElementsByTagNameNS http://www.w3.org/2000/svg,abc
+	PASS	getElementsByTagNameNS http://www.w3.org/2000/svg,Ä
+	PASS	getElementsByTagNameNS http://www.w3.org/2000/svg,ä
 	PASS	setAttribute ABC
 	PASS	setAttribute Abc
 	PASS	setAttribute abc
