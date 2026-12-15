@@ -240,6 +240,7 @@ pub fn tick(p: *mut Root) {
 /// App::sleep, before hibernating: finish canvas rasters, close sockets with 1001 (close
 /// events fire now), stop EventSource threads (restarted on revive).
 pub fn on_freeze(p: *mut Root) {
+    crate::gpu::on_freeze(p); // gpu-apis: read GPU contents back, drop GPU objects
     let Some(_) = peek(p) else { return };
     canvas::raster_dirty(p);
     socket::freeze(p);
@@ -247,6 +248,7 @@ pub fn on_freeze(p: *mut Root) {
 
 /// App::wake, after revive (possibly in another process).
 pub fn on_revive(p: *mut Root) {
+    crate::gpu::on_revive(p); // gpu-apis: warm the GPU adapter off-thread
     let Some(s) = peek(p) else { return };
     let old = s.key();
     arena::outside(|| {

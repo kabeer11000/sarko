@@ -193,6 +193,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         crate::web::capture(ctx); // web stream (src/web): native handle for web.js
         crate::forms::capture(ctx); // forms stream (src/forms): native handle for forms.js
         crate::frames::capture(ctx); // iframes (src/frames): native handle for frames.js
+        crate::gpu::capture(ctx); // gpu-apis (src/gpu): native handle for gpu/boot.js
         laps.lap("captures");
         js::eval(ctx, "globalThis.__sarko_dnd_native = globalThis.__n;", "sarko:dnd-boot"); // dnd: handle for webstd/dnd.js
         crate::bindings::install(ctx); // bindings stream: DOM reflectors + generated members (src/bindings)
@@ -236,6 +237,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         // navigator.userAgent is the User-Agent the network layer sends (HTML: "default User-Agent value").
         js::eval(ctx, &format!("globalThis.__sarko_ua = {};", crate::web::js_string(&crate::net::user_agent())), "sarko:ua");
         js::eval(ctx, boot_js!("conform.js"), "sarko:conform"); // last boot script (tasks/js-engine.md)
+        crate::gpu::install(ctx); // gpu-apis (src/gpu): navigator.gpu, getContext('webgpu')
         laps.lap("conform");
         crate::forms::install(ctx); // forms stream (src/forms): forms, files, history, location
         laps.lap("forms");
@@ -1368,6 +1370,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         800..=819 => crate::dnd::native(p, op, a),
         820..=839 => crate::webstd::observe::native(p, op, a), // observers: clock, IO/RO geometry
         900..=919 => crate::shadow::native(p, op, a), // shadow-dom: attachShadow, getHTML, DSD
+        960..=1099 => crate::gpu::native(p, op, a), // gpu-apis: WebGPU, WebGL (src/gpu)
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }
