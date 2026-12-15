@@ -1,0 +1,238 @@
+//! Chrome DevTools Protocol subset (tasks/devtools.md): `browser --remote-debugging-port=N`
+//! (or SARKO_CDP_PORT) and `sarko-host --remote-debugging-port=N` serve HTTP discovery and a
+//! WebSocket per target, so Chrome's DevTools front end, Puppeteer and Playwright
+//! `connectOverCDP` can drive sarko.
+//!
+//!   server.rs   transport threads (outside arenas; block on accept/read, never poll)
+//!   cdp.rs      `Devtools`: sessions, targets, Browser/Target/Page/Emulation/Input/Network
+//!   page.js     Runtime/DOM/CSS inside the page (RemoteObject handles and node ids live in
+//!               the page's JS heap, so they survive hibernation and cross-process revive)
+//!   selftest.rs `browser --selftest --cdp`
+//!
+//! Hooks the engine calls (each a one-line call site): `capture` (jsdom::ensure_ctx),
+//! `native` ops 1120..=1139 (jsdom dispatcher), `on_log` + `in_console` (jsdom::log and the
+//! console op). All are no-ops costing one atomic load unless a server was started.
+//! Global state below is const-initialised system-heap queues (no lazy statics).
+
+mod cdp;
+mod domains;
+pub mod selftest;
+pub mod server;
+
+pub use cdp::Devtools;
+
+use crate::js::{self, Arg, Ret};
+use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
+
+static ENABLED: AtomicBool = AtomicBool::new(false);
+static TX: Mutex<Option<(Sender<server::Msg>, fn())>> = Mutex::new(None);
+/// Page replies: (call id, JSON).
+static OUT: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
+/// Console lines and uncaught errors: (arena slot, level, message, from console.*).
+static LOGS: Mutex<Vec<(Option<usize>, i32, String, bool)>> = Mutex::new(Vec::new());
+/// Network events: (tab id, CDP method, params).
+static NET: Mutex<Vec<(u64, &'static str, serde_json::Value)>> = Mutex::new(Vec::new());
+
+thread_local! {
+    static IN_CONSOLE: Cell<bool> = const { Cell::new(false) };
+}
+
+pub fn enabled() -> bool {
+    ENABLED.load(Relaxed)
+}
+
+/// The port from `--remote-debugging-port=N` / `--remote-debugging-port N` or SARKO_CDP_PORT.
+pub fn port_arg() -> Option<u16> {
+    let args: Vec<String> = std::env::args().collect();
+    let flag = "--remote-debugging-port";
+    args.iter()
+        .enumerate()
+        .find_map(|(i, a)| match a.strip_prefix(flag) {
+            Some(v) if v.starts_with('=') => Some(v[1..].to_string()),
+            Some("") => args.get(i + 1).cloned(),
+            _ => None,
+        })
+        .or_else(|| std::env::var("SARKO_CDP_PORT").ok())
+        .and_then(|v| v.trim().parse().ok())
+}
+
+fn wake() {
+    if let Some((tx, w)) = TX.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        let _ = tx.send(server::Msg::Wake);
+        w();
+    }
+}
+
+fn mut_lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// jsdom::ensure_ctx, with the other captures: keep a native handle for page.js (installed
+/// now when a server runs, else on first use, e.g. a page revived from a non-CDP session).
+pub fn capture(ctx: *mut js::Context) {
+    js::eval(ctx, "Object.defineProperty(globalThis, '__sarko_cdp_n', { value: globalThis.__n, configurable: true });", "sarko:cdp-boot");
+    if enabled() {
+        install(ctx);
+    }
+}
+
+fn install(ctx: *mut js::Context) {
+    js::eval(ctx, boot_js!("devtools/page.js"), "sarko:devtools");
+}
+
+/// Native ops 1120..=1139 (CLAUDE.md registry). 1120 (call id, JSON): a page.js reply.
+pub fn native(op: i32, a: &[Arg]) -> Ret {
+    match (op, a) {
+        (1120, [Arg::Num(id), Arg::Str(s), ..]) if enabled() => {
+            let (id, s) = (*id as u64, s.as_str());
+            crate::arena::outside(|| mut_lock(&OUT).push((id, s.to_string())));
+            wake();
+            Ret::Undef
+        }
+        (1120, _) => Ret::Undef,
+        _ => Ret::Throw(format!("unknown devtools op {op}")),
+    }
+}
+
+/// jsdom::log (outside arenas): console lines and uncaught errors for Runtime events.
+pub fn on_log(slot: Option<usize>, level: i32, msg: &str) {
+    if enabled() {
+        let console = IN_CONSOLE.with(|c| c.get());
+        mut_lock(&LOGS).push((slot, level, msg.to_string(), console));
+        wake();
+    }
+}
+
+/// The console op wraps its log call in this, telling console lines from exceptions.
+pub fn in_console<R>(f: impl FnOnce() -> R) -> R {
+    IN_CONSOLE.with(|c| c.set(true));
+    let r = f();
+    IN_CONSOLE.with(|c| c.set(false));
+    r
+}
+
+/// Network domain: wraps the Fetcher's interceptor (if any) and reports every request it
+/// sees. Runs on request worker threads.
+struct Tap(Option<Arc<dyn crate::net::Interceptor>>);
+
+fn kind_type(k: &str) -> &'static str {
+    match k {
+        "document" => "Document",
+        "script" => "Script",
+        "stylesheet" => "Stylesheet",
+        "image" => "Image",
+        "font" => "Font",
+        "xhr" => "Fetch",
+        _ => "Other",
+    }
+}
+
+fn now_s() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
+}
+
+fn net_event(tab: u64, method: &'static str, params: serde_json::Value) {
+    mut_lock(&NET).push((tab, method, params));
+    wake();
+}
+
+impl crate::net::Interceptor for Tap {
+    fn before(&self, req: &mut crate::net::RequestInfo) -> crate::net::Verdict {
+        let v = self.0.as_ref().map_or(crate::net::Verdict::Allow, |i| i.before(req));
+        let headers: serde_json::Map<String, serde_json::Value> = req.headers.iter().map(|(k, v)| (k.clone(), v.clone().into())).collect();
+        let t = now_s();
+        net_event(
+            req.tab,
+            "Network.requestWillBeSent",
+            serde_json::json!({
+                "requestId": format!("{}.{}", req.tab, req.req), "documentURL": req.initiator.clone().unwrap_or_else(|| req.url.clone()),
+                "request": { "url": req.url, "method": req.method, "headers": headers, "initialPriority": "High", "referrerPolicy": "strict-origin-when-cross-origin" },
+                "timestamp": t, "wallTime": t, "initiator": { "type": if req.initiator.is_some() { "parser" } else { "other" } },
+                "type": kind_type(req.kind), "redirectHasExtraInfo": false,
+            }),
+        );
+        if let crate::net::Verdict::Block(e) = &v {
+            net_event(req.tab, "Network.loadingFailed", serde_json::json!({ "requestId": format!("{}.{}", req.tab, req.req), "timestamp": now_s(), "type": kind_type(req.kind), "errorText": e, "blockedReason": "inspector" }));
+        }
+        v
+    }
+    fn is_download(&self, req: &crate::net::RequestInfo, head: &crate::net::Head) -> bool {
+        self.0.as_ref().is_some_and(|i| i.is_download(req, head))
+    }
+    fn download(&self, req: &crate::net::RequestInfo, head: crate::net::Head, body: &mut dyn std::io::Read) {
+        if let Some(i) = &self.0 {
+            i.download(req, head, body)
+        }
+    }
+    fn after(&self, req: &crate::net::RequestInfo, res: &Result<crate::net::Response, String>) {
+        if let Some(i) = &self.0 {
+            i.after(req, res);
+        }
+        let id = format!("{}.{}", req.tab, req.req);
+        match res {
+            Ok(r) => {
+                let headers: serde_json::Map<String, serde_json::Value> = r.headers.iter().map(|(k, v)| (k.clone(), v.clone().into())).collect();
+                let mime = r.content_type.split(';').next().unwrap_or("").trim().to_string();
+                net_event(
+                    req.tab,
+                    "Network.responseReceived",
+                    serde_json::json!({
+                        "requestId": id, "timestamp": now_s(), "type": kind_type(req.kind),
+                        "response": { "url": r.url, "status": r.status, "statusText": "", "headers": headers, "mimeType": mime,
+                            "connectionReused": false, "connectionId": 0, "encodedDataLength": r.body.len(), "securityState": "unknown", "protocol": "http/1.1" },
+                        "hasExtraInfo": false,
+                    }),
+                );
+                net_event(req.tab, "Network.loadingFinished", serde_json::json!({ "requestId": id, "timestamp": now_s(), "encodedDataLength": r.body.len() }));
+            }
+            Err(e) => net_event(req.tab, "Network.loadingFailed", serde_json::json!({ "requestId": id, "timestamp": now_s(), "type": kind_type(req.kind), "errorText": e })),
+        }
+    }
+}
+
+/// "sarko/<version> Chrome/<major>": the Chromium version the User-Agent claims (net.rs).
+fn product() -> String {
+    let ua = crate::net::user_agent();
+    let chrome = ua.split_whitespace().find(|p| p.starts_with("Chrome/")).unwrap_or("Chrome/0");
+    format!("{chrome} sarko/{}", env!("CARGO_PKG_VERSION"))
+}
+
+/// Put the Network tap in front of the Fetcher's interceptor (installed by then).
+fn tap(app: &mut crate::engine::App) {
+    let inner = app.fetcher.interceptor();
+    app.fetcher.set_interceptor(Some(Arc::new(Tap(inner))));
+}
+
+/// `browser --headless --remote-debugging-port=N [--restore] [url...]`: no window, the CPU
+/// renderer offscreen, the engine turned only while something happens (`run_headless`).
+/// Browser.close saves the session (every tab hibernated); `--restore` revives it in the
+/// next process.
+pub fn headless(app: &mut crate::engine::App) {
+    let Some(port) = port_arg() else {
+        eprintln!("--headless needs --remote-debugging-port=N (or SARKO_CDP_PORT)");
+        std::process::exit(2);
+    };
+    app.fetcher.set_interceptor(Some(crate::forms::download_interceptor(None)));
+    app.renderer = Some(crate::render::Renderer::offscreen(crate::render::Want::Cpu, app.w as u32, app.h as u32));
+    let mut dt = match Devtools::start(app, port, true, || {}) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(2);
+        }
+    };
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Page URLs: the arguments that are neither flags nor the value of a spaced port flag.
+    let urls: Vec<&String> = args.iter().enumerate().filter(|(i, a)| !a.starts_with("--") && (*i == 0 || args[i - 1] != "--remote-debugging-port")).map(|(_, a)| a).collect();
+    if !(std::env::args().any(|a| a == "--restore") && app.restore_session()) && urls.is_empty() {
+        app.new_tab("about:blank");
+    }
+    for u in &urls {
+        app.new_tab(&crate::engine::normalize_url(u));
+    }
+    dt.run_headless(app);
+    app.save_session();
+}

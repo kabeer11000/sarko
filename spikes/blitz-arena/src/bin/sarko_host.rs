@@ -5,6 +5,7 @@
 //!   sarko-host [--profile NAME] [--data-dir DIR] [--idle-secs N] [--proxy URL] [--gpu]
 //!                                                                   protocol on stdio
 //!                                                                   (--gpu: GPU raster)
+//!       [--remote-debugging-port N]                                 + CDP for the views (src/devtools)
 //!   sarko-host --selftest                                           in-process protocol test
 //!   sarko-host --test-parent [--hidden]                             a stand-in embedder window:
 //!       prints {"hwnd":N} on stdout, lives until stdin closes (used by embed-js/test.mjs)
@@ -113,6 +114,8 @@ fn stdin_frames() -> mpsc::Receiver<Option<Vec<u8>>> {
     rx
 }
 
+static MAIN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 fn serve(dir: PathBuf, profile: String, idle: Duration, gpu: bool) {
     let mut out = protocol_stdout();
     let mut host = match Host::new(dir, profile, idle, gpu) {
@@ -124,8 +127,16 @@ fn serve(dir: PathBuf, profile: String, idle: Duration, gpu: bool) {
     };
     send(&mut out, &host.hello());
     let rx = stdin_frames();
+    // CDP for the views (src/devtools): its server threads wake this thread's message wait.
+    MAIN.store(win::thread_id(), std::sync::atomic::Ordering::Relaxed);
+    let mut devtools = blitz_arena::devtools::port_arg().and_then(|port| {
+        blitz_arena::devtools::Devtools::start(&mut host.eng.app, port, false, || win::wake(MAIN.load(std::sync::atomic::Ordering::Relaxed))).map_err(|e| eprintln!("sarko-host: {e}")).ok()
+    });
     loop {
         win::pump();
+        if let Some(d) = devtools.as_mut() {
+            d.pump(&mut host.eng.app);
+        }
         while let Ok(frame) = rx.try_recv() {
             let Some(frame) = frame else {
                 host.quit = true;

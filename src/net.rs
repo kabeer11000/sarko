@@ -788,6 +788,11 @@ impl Fetcher {
         self.interceptor = i;
     }
 
+    /// The installed request hook (devtools wraps it to report Network events).
+    pub fn interceptor(&self) -> Option<Arc<dyn Interceptor>> {
+        self.interceptor.clone()
+    }
+
     /// A navigation (resource type "document").
     pub fn start(&self, tab: u64, req: u32, url: String) {
         self.start_kind(tab, req, url, "document")

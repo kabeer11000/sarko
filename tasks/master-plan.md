@@ -513,7 +513,7 @@ section 9 (wptserve, testdriver, reftests).
 
 | item | status | P | proof |
 |---|---|---|---|
-| Remote protocol: CDP subset over WebSocket (Runtime.evaluate/console, DOM.getDocument/querySelector, CSS computed style, Network events, Page.navigate/captureScreenshot, Input.dispatch*, Target for tabs) | missing | P1 | own CDP selftest; Puppeteer/Playwright `connectOverCDP` smoke script |
+| Remote protocol: CDP subset over WebSocket (Runtime.evaluate/console, DOM.getDocument/querySelector, CSS computed style, Network events, Page.navigate/captureScreenshot, Input.dispatch*, Target for tabs) | done (tasks/devtools.md) | P1 | own CDP selftest; Puppeteer/Playwright `connectOverCDP` smoke script |
 | Console (exists in F12 panel), element inspector, network panel, performance profiler (SARKO_JS_SAMPLE + frame stats as a trace) | partial (console) | P1 | chrome selftest |
 | Front end: Chrome DevTools frontend in any Chromium via CDP first; a native inspector panel in sarko's chrome later | missing | P2 | manual |
 

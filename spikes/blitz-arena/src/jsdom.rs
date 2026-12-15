@@ -183,6 +183,7 @@ fn log(host: *mut c_void, level: i32, msg: &str) {
     crate::arena::outside(|| {
         eprintln!("[js {tag}] {msg}");
         crate::chrome::panel::log(slot, level, &msg); // browser console panel (src/chrome)
+        crate::devtools::on_log(slot, level, &msg); // CDP Runtime events (src/devtools)
     });
 }
 
@@ -205,6 +206,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         crate::forms::capture(ctx); // forms stream (src/forms): native handle for forms.js
         crate::frames::capture(ctx); // iframes (src/frames): native handle for frames.js
         crate::gpu::capture(ctx); // gpu-apis (src/gpu): native handle for gpu/boot.js
+        crate::devtools::capture(ctx); // devtools (src/devtools): native handle for page.js
         laps.lap("captures");
         js::eval(ctx, "globalThis.__sarko_dnd_native = globalThis.__n;", "sarko:dnd-boot"); // dnd: handle for webstd/dnd.js
         js::eval(ctx, "globalThis.__sarko_edit_native = globalThis.__n;", "sarko:edit-boot"); // editing: handle for webstd/selection.js
@@ -988,7 +990,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     match op {
         1 => {
             let level = arg(0).int().clamp(0, 2) as i32;
-            log(p as *mut c_void, level, arg(1).str());
+            crate::devtools::in_console(|| log(p as *mut c_void, level, arg(1).str())); // devtools: console vs exception
             Ret::Undef
         }
         2 => num(doc.get_element_by_id(arg(0).str())),
@@ -1441,6 +1443,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         900..=919 => crate::shadow::native(p, op, a), // shadow-dom: attachShadow, getHTML, DSD
         960..=1099 => crate::gpu::native(p, op, a), // gpu-apis: WebGPU, WebGL (src/gpu)
         1100..=1119 => crate::webstd::cssom::native(p, op, a), // cssom: declarations, CSS.supports, style sheets
+        1120..=1139 => crate::devtools::native(op, a), // devtools: page.js replies (src/devtools)
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }

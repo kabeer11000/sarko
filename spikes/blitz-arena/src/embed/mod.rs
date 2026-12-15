@@ -12,6 +12,7 @@
 //! protocols, downloads).
 
 mod calls;
+pub(crate) use calls::encode_png; // devtools: Page.captureScreenshot
 mod events;
 pub mod frames;
 pub mod hooks;
