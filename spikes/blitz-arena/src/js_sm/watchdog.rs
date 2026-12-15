@@ -83,5 +83,6 @@ pub unsafe extern "C" fn interrupt(_cx: *mut JSContext) -> bool {
     DEADLINE.store(0, SeqCst);
     let msg = format!("script terminated: ran longer than {} ms", LIMIT.load(SeqCst));
     crate::js::log(super::current().host, 2, &msg);
+    crate::framelog::script_killed();
     false
 }

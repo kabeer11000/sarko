@@ -229,6 +229,7 @@ impl GpuRender {
                 blitter.copy(device, &mut enc, &self.shown, &tex.texture.create_view(&Default::default()));
                 queue.submit([enc.finish()]);
                 queue.present(tex);
+                crate::framelog::present(); // quality gates: frames that reached the window
                 false
             }
             Target::Offscreen { readback: None, .. } => {

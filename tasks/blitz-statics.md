@@ -240,3 +240,11 @@ still there), a revive in another process dangles.
   can be installed lazily in pages that were created in a process without a server.
 - Screenshot renderer: `Devtools.shot`, an offscreen CPU `Renderer` (outside arenas, like the
   window's), swapped into `App.renderer` for one `render_tab` and swapped back.
+
+## 2026-12-15: frame log (quality-gates stream, src/framelog.rs)
+- `PRESENTS`, `LONG` (8192 x `AtomicU64` rings + `AtomicUsize` cursor) and `KILLED`
+  (`AtomicU64`): const-initialised, no allocation, no lazy state; written from the render
+  thread (presents), the browser loop (long turns) and the SpiderMonkey watchdog interrupt.
+  Process diagnostics only: no arena data depends on them, nothing is saved with a snapshot.
+- `devtools::cdp::Devtools::gesture` (Input.synthesizeScrollGesture): main-thread state of the
+  CDP server (system heap, outside arenas), like the rest of Devtools.

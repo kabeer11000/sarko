@@ -1,0 +1,24 @@
+# Quality-gate site suite (tasks/quality-gates.md): name url tier. "gate" = per-merge
+# (scripts/gate.sh, the owner's daily sites), "nightly" = scripts/nightly.sh only.
+# Archives (recorded responses) live outside git in E:/Software/sarko/site-archives/<name>/
+# (SARKO_SITE_ARCHIVES); record with: node scripts/gate/run.mjs --record --sites <name>
+panes https://panes.kabeers.network/ gate
+icon-kitchen https://icon.kitchen/ gate
+bing https://www.bing.com/search?q=web+browser gate
+bing-images https://www.bing.com/images/search?q=mountain+lake gate
+youtube https://www.youtube.com/ gate
+wikipedia https://en.wikipedia.org/wiki/Web_browser gate
+github https://github.com/servo/servo gate
+guardian https://www.theguardian.com/international gate
+mdn https://developer.mozilla.org/en-US/docs/Web/CSS/display gate
+reddit https://www.reddit.com/r/rust/ gate
+x https://x.com/ gate
+google https://www.google.com/search?q=web+browser gate
+maps https://www.google.com/maps/@24.86,67.0,12z nightly
+hn https://news.ycombinator.com/ nightly
+stackoverflow https://stackoverflow.com/questions/tagged/rust nightly
+bbc https://www.bbc.com/news nightly
+nytimes https://www.nytimes.com/ nightly
+amazon https://www.amazon.com/ nightly
+apple https://www.apple.com/ nightly
+microsoft https://www.microsoft.com/en-us/ nightly
