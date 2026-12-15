@@ -66,6 +66,7 @@ pub mod media;
 pub mod net;
 pub mod prof;
 pub mod render;
+pub mod vsync;
 pub mod render_fx;
 mod render_gpu;
 pub mod render_guard;
