@@ -97,11 +97,16 @@ pub struct Link {
     /// Top document only: window.name (HTML "browsing context name"; a frame's lives in its
     /// parent's Kid so it survives the frame's navigations).
     name: String,
+    /// This document's iframe elements (document order) as of DOM change `iframes_gen`
+    /// (BaseDocument::change_gen): `children` runs several times per frame per tick, and
+    /// each query walked the whole document (70% of a scroll frame on mdn).
+    iframes: Vec<NodeId>,
+    iframes_gen: u64,
 }
 
 impl Default for Link {
     fn default() -> Self {
-        Link { id: 0, parent: 0, node: 0, sandbox: ALL, started: false, load_fired: false, next: 0, kids: Vec::new(), inbox: Vec::new(), graveyard: Vec::new(), name: String::new() }
+        Link { id: 0, parent: 0, node: 0, sandbox: ALL, started: false, load_fired: false, next: 0, kids: Vec::new(), inbox: Vec::new(), graveyard: Vec::new(), name: String::new(), iframes: Vec::new(), iframes_gen: u64::MAX }
     }
 }
 
@@ -236,7 +241,7 @@ fn frame_of_node(p: *mut Root, node: NodeId) -> Option<*mut Root> {
 
 /// Child frames of `p` in document order, adopted (ids assigned). Forgets removed iframes.
 fn children(p: *mut Root) -> Vec<*mut Root> {
-    let ids = root(p).doc.query_selector_all("iframe").map(|v| v.to_vec()).unwrap_or_default();
+    let ids = iframes(p);
     let mut out = Vec::new();
     for id in &ids {
         if let Some(c) = frame_of_node(p, *id) {
@@ -247,6 +252,22 @@ fn children(p: *mut Root) -> Vec<*mut Root> {
     let doc = &root(p).doc;
     root(p).frame.kids.retain(|k| ids.iter().any(|i| i.as_u64() == k.node) && doc.get_node(NodeId::from_u64(k.node)).is_some_and(|n| n.flags.is_in_document()));
     out
+}
+
+/// The iframe elements of `p`'s document, in document order (cached per DOM change).
+fn iframes(p: *mut Root) -> Vec<NodeId> {
+    let r = root(p);
+    let changes = r.doc.change_gen();
+    // The cache lives in the tab arena: only refill it while allocating there (busy() and
+    // count() also run outside any arena; they read a fresh cache or query).
+    if r.frame.iframes_gen != changes && arena::current_slot() != arena::slot_of(p as usize) {
+        return r.doc.query_selector_all("iframe").map(|v| v.to_vec()).unwrap_or_default();
+    }
+    if r.frame.iframes_gen != changes {
+        r.frame.iframes = r.doc.query_selector_all("iframe").map(|v| v.to_vec()).unwrap_or_default();
+        r.frame.iframes_gen = changes;
+    }
+    r.frame.iframes.clone()
 }
 
 /// Every frame below `p` (depth first, document order), not including `p`.
@@ -401,7 +422,7 @@ pub fn navigate_named(p: *mut Root, name: &str, url: &str) -> bool {
     descendants(top, &mut docs);
     // An inserted iframe has its about:blank document at once (HTML); ours is made lazily.
     for d in docs {
-        for id in root(d).doc.query_selector_all("iframe").map(|v| v.to_vec()).unwrap_or_default() {
+        for id in iframes(d) {
             if attr(d, id, "name").as_deref() == Some(name) && frame_of_node(d, id).is_none() {
                 root(d).doc.sarko_blank_iframe(id);
                 // Its load event belonged to the insertion, long past: only the navigation's fires.
