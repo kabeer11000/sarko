@@ -38,7 +38,16 @@ pub(super) const SHIM: &str = r#"(function () {
 
   let grabbed = null, active = null, req = 1;
   window.addEventListener('__sarko_grab', (e) => { grabbed = e.target; });
-  const node = (id) => { grabbed = null; globalThis.__sarko_event(id, '__sarko_grab'); return grabbed; };
+  // The node a window listener sees as the target of an event at `id` (retargeted out of
+  // shadow trees). Was a dispatch of '__sarko_grab' per input event, which walked the event
+  // path and missed `window.on__sarko_grab` (a named-property lookup: a document query).
+  const wrapId = globalThis.__sarko_wrap;
+  const node = (id) => {
+    if (!wrapId) { grabbed = null; globalThis.__sarko_event(id, '__sarko_grab'); return grabbed; }
+    let t = wrapId(id);
+    while (t && t.getRootNode) { const r = t.getRootNode(); if (!r || !r.host) break; t = r.host; }
+    return t;
+  };
 
   // Live .value / .checked: own accessors on the element wrapper, falling back to the
   // inherited ones (whatever class page code or platform.js put in the chain).
