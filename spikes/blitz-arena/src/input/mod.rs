@@ -33,7 +33,7 @@ mod selftest;
 pub(crate) use bridge::frame_event;
 pub(crate) use focus::native as focus_native;
 use bridge::{Bridge, ensure_shim};
-pub use clipboard::{clip_get, clip_set, set_clipboard_owner, use_fake_clipboard};
+pub use clipboard::{clip_get, clip_set, set_clipboard_owner, set_clipboard_remote, use_fake_clipboard};
 pub use selftest::selftest;
 
 use crate::arena;

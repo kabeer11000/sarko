@@ -283,7 +283,7 @@ pub fn after_frame(p: *mut Root) -> bool {
 // (a paused `animation` whose delay encodes the effect's iteration progress) at Stylo's
 // SMIL override level, so nothing shows up in the page's DOM or style attributes.
 
-/// Ops 1140-1149 (animations; registry in CLAUDE.md).
+/// Ops 1160-1169 (animations; registry in CLAUDE.md).
 pub fn native(p: *mut Root, op: i32, a: &[js::Arg]) -> js::Ret {
     // SAFETY: `p` is the live root of the arena the op runs in (jsdom::native contract).
     let doc = &mut unsafe { &mut *p }.doc;
@@ -291,9 +291,9 @@ pub fn native(p: *mut Root, op: i32, a: &[js::Arg]) -> js::Ret {
     let arg = |i: usize| a.get(i).unwrap_or(&none);
     match op {
         // (css): replace the @keyframes sheet of all live Web Animations.
-        1140 => doc.sarko_set_anim_sheet(arg(0).str()),
+        1160 => doc.sarko_set_anim_sheet(arg(0).str()),
         // (node, declarations): set or clear ("") an element's sampler declarations.
-        1141 => {
+        1161 => {
             if let Some(n) = crate::jsdom::id_of(arg(0)).filter(|&n| doc.get_node(n).is_some()) {
                 doc.sarko_set_anim_decls(n, arg(1).str());
             }

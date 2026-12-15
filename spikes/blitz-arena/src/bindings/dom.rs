@@ -6,7 +6,7 @@
 use super::sm::{Collection, DomErr};
 use super::{ElementImpl, Id, NodeImpl};
 use crate::engine::Root;
-use crate::jsdom::{attr_name, find_attr, is_element, is_template, set_attr, Shadow};
+use crate::jsdom::{attr_name, find_attr, insert_children, is_element, is_template, remove_child as detach, set_attr, set_text, Shadow};
 use blitz_dom::{ns, BaseDocument, NodeData, NodeId};
 use std::ffi::c_void;
 
@@ -239,9 +239,111 @@ impl NodeImpl for Dom<'_> {
             }
         }
     }
+
+    /// https://dom.spec.whatwg.org/#dom-node-textcontent (setter; nothing for the document).
+    fn set_text_content(&mut self, this: Id, value: Option<&str>) {
+        let Some(n) = self.node(this) else { return };
+        if !matches!(self.doc().get_node(n).map(|x| &x.data), Some(NodeData::Document(_))) {
+            set_text(self.r, n, value.unwrap_or(""));
+        }
+    }
+
+    fn insert_before(&mut self, this: Id, node: Id, child: Option<Id>) -> Result<Id, DomErr> {
+        self.pre_insert("insertBefore", this, node, child)
+    }
+
+    fn append_child(&mut self, this: Id, node: Id) -> Result<Id, DomErr> {
+        self.pre_insert("appendChild", this, node, None)
+    }
+
+    /// https://dom.spec.whatwg.org/#concept-node-pre-remove
+    fn remove_child(&mut self, this: Id, child: Id) -> Result<Id, DomErr> {
+        let Some(p) = self.node(this) else { return Ok(child) };
+        let target = self.children_of(p);
+        let c = self.node(child).filter(|&c| {
+            let parent = self.r.js.shadow.parent(self.doc(), c);
+            parent == Some(p) || parent == Some(target)
+        });
+        if self.dropped(child) {
+            return Ok(child);
+        }
+        let Some(c) = c else { return Err(dom_err("removeChild", "NotFoundError", "The node to be removed is not a child of this node.")) };
+        detach(self.r, c);
+        Ok(child)
+    }
+}
+
+fn dom_err(member: &str, name: &'static str, why: &str) -> DomErr {
+    DomErr { name, msg: format!("Failed to execute '{member}' on 'Node': {why}") }
+}
+
+impl Dom<'_> {
+    /// A node JS still holds whose blitz node was dropped: textContent/innerHTML replace
+    /// children with remove_and_drop_all_children. The tree members treat it as before the
+    /// native bindings (op 16/17: nothing to insert or remove, a dropped reference child
+    /// appends) instead of throwing, which jQuery's buildFragment hit on Wikipedia.
+    /// ponytail: removed children should stay alive (DOM "replace all"); upgrade path: detach
+    /// them instead of dropping them, once something collects unreachable detached nodes.
+    fn dropped(&self, id: Id) -> bool {
+        id > 0.0 && self.node(id).is_none()
+    }
+
+    /// Where children of `n` go: a template's contents (as op 16 does), else `n`.
+    fn children_of(&mut self, n: NodeId) -> NodeId {
+        if is_template(self.doc(), n) { self.r.doc.mutate().template_contents(n) } else { n }
+    }
+
+    /// https://dom.spec.whatwg.org/#concept-node-pre-insert: validity steps 1-5 (the
+    /// document's own child rules, step 6, are not checked), then the insertion.
+    fn pre_insert(&mut self, member: &str, parent: Id, node: Id, child: Option<Id>) -> Result<Id, DomErr> {
+        let hierarchy = |why: &str| Err(dom_err(member, "HierarchyRequestError", why));
+        let Some(p) = self.node(parent) else { return Ok(node) };
+        if !matches!(self.doc().get_node(p).map(|x| &x.data), Some(NodeData::Document(_) | NodeData::Element(_))) {
+            return hierarchy("This node type does not support this method.");
+        }
+        let Some(n) = self.node(node) else {
+            if self.dropped(node) {
+                return Ok(node);
+            }
+            return hierarchy("The new child is not a node of this document.");
+        };
+        match self.doc().get_node(n).map(|x| &x.data) {
+            Some(NodeData::Document(_)) => return hierarchy("Nodes of type '#document' may not be inserted inside nodes of type '#document'."),
+            Some(NodeData::Text(_)) if parent == 0.0 => return hierarchy("Nodes of type '#text' may not be inserted inside nodes of type '#document'."),
+            _ => {}
+        }
+        if self.contains(node, Some(parent)) {
+            return hierarchy("The new child element contains the parent.");
+        }
+        let target = self.children_of(p);
+        let mut before = match child {
+            None => None,
+            Some(c) if self.dropped(c) => None,
+            Some(c) => match self.node(c).filter(|&c| self.r.js.shadow.parent(self.doc(), c) == Some(target)) {
+                Some(c) => Some(c),
+                None => return Err(dom_err(member, "NotFoundError", "The node before which the new node is to be inserted is not a child of this node.")),
+            },
+        };
+        // "If referenceChild is node, set it to node's next sibling."
+        if before == Some(n) {
+            before = self.next_sibling(node).and_then(|s| self.node(s));
+        }
+        if !insert_children(self.r, p, n, before) {
+            return hierarchy("The new child element contains the parent.");
+        }
+        Ok(node)
+    }
 }
 
 impl ElementImpl for Dom<'_> {
+    fn set_id(&mut self, this: Id, value: &str) {
+        self.set_attribute(this, "id", value);
+    }
+
+    fn set_class_name(&mut self, this: Id, value: &str) {
+        self.set_attribute(this, "class", value);
+    }
+
     fn get_attribute(&mut self, this: Id, qualified_name: &str) -> Option<String> {
         let n = self.node(this)?;
         find_attr(self.doc(), n, qualified_name).map(str::to_string)

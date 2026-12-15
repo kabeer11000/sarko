@@ -1,5 +1,18 @@
 # Lead handoff (resume point)
 
+## 2026-12-15 ~20:50 RESUMED after session 2 died on the usage limit (18:42)
+Transcript of the dead session: target-agents/2026-12-15-195607-session-2-wpt-and-more-limit-reached.txt.
+E: back to 43 GB free (the 18:00 disk-full cleanup finished). VM i-0e90a564d9a3c983d m6id.2xlarge
+running (3.92.130.212, 3 slots). All interrupted worktrees got a "wip(<stream>): snapshot after
+session limit" commit (pushed as backup). Relaunched agents (same worktree/branch names):
+compositor (strip tiles, 60 fps scroll), gpu-cost (blur/filters, WARP), sitefix (icon.kitchen:
+14 GB, 2 fps, Font Loading API, select height), compat (owner's daily sites vs Edge; big unverified
+WIP), quality-gates (site record/replay + real-window frame/memory gates), corpus (Speedometer 3 +
+top-500), triage1 (url/ + html timeouts), triage2 (web-animations, input-events, uievents), Panes on
+sarko (E:/Software/panes-wt/sarko, branch exp/sarko-engine, PANES_ENGINE=sarko, experimental
+"sarko" release channel; sarko-host in panes-wt/sarko-bin; gaps go to panes-wt/sarko-gaps.md).
+Finished, lead to merge: process2 (9560cc8b), reftest (5bf7df7a), bindings3 (a1ebf3be).
+
 ## 2026-12-14 ~23:20 (+05:00) -- lead, VM + parallel agents (supersedes everything below)
 Read first: tasks/master-plan.md (rewritten today: milestones, embedding track, agent queue
 Q1-Q12, build capacity), tasks/embedding-api-plan.md, tasks/agents-vm.md (agent brief).

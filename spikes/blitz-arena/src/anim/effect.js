@@ -3,7 +3,7 @@
 // section 5, programming interface section 6); https://drafts.csswg.org/css-easing-1/.
 // Animation, timelines and the frame update are in waapi.js, which takes the internals this
 // file leaves in globalThis.__sarko_wa (and deletes it). Effect values are not computed here:
-// Stylo interpolates and composites them (anim/mod.rs ops 1140/1141), fed with the
+// Stylo interpolates and composites them (anim/mod.rs ops 1160/1161), fed with the
 // transformed progress this timing model computes. CSS names are used inside, IDL names
 // (camelCase, cssFloat, cssOffset) at the API.
 (function () {

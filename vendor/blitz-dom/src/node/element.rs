@@ -96,6 +96,10 @@ pub struct ElementData {
     /// does not exclude inline_layout_data
     pub list_item_data: Option<Box<ListItemLayout>>,
 
+    /// sarko patch: the selected option's label of a drop-down `<select>`, laid out in the
+    /// select's font (layout/select.rs) and painted by blitz-paint.
+    pub select_label: Option<Box<parley::Layout<crate::node::TextBrush>>>,
+
     /// The element's template contents (\<template\> elements only)
     pub template_contents: Option<NodeId>,
     // /// Whether the node is a [HTML integration point] (https://html.spec.whatwg.org/multipage/#html-integration-point)
@@ -334,6 +338,7 @@ impl Clone for ElementData {
             mask_images: self.mask_images.clone(),
             inline_layout_data: self.inline_layout_data.clone(),
             list_item_data: self.list_item_data.clone(),
+            select_label: None,
             template_contents: self.template_contents,
 
             // Runtime state: reset to defaults.
@@ -449,6 +454,7 @@ impl ElementData {
             presentational_hints: OnceLock::new(),
             inline_layout_data: None,
             list_item_data: None,
+            select_label: None,
             special_data: SpecialElementData::None,
             template_contents: None,
             background_images: ThinVec::new(),

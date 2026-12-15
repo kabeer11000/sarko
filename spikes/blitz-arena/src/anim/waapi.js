@@ -3,8 +3,8 @@
 // https://drafts.csswg.org/web-animations-1/ sections 4.4 (animations), 4.5.x, 6.
 // The timing model runs here; effect values come from Stylo: every target element gets
 // sampler declarations (a paused `animation` per effect whose delay encodes the effect's
-// transformed progress, op 1141) and each effect's keyframes become an @keyframes rule in a
-// sheet no DOM node owns (op 1140), see anim/mod.rs. The document timeline is the frame
+// transformed progress, op 1161) and each effect's keyframes become an @keyframes rule in a
+// sheet no DOM node owns (op 1160), see anim/mod.rs. The document timeline is the frame
 // clock of requestAnimationFrame; jsdom.rs run_frame calls __sarko_wa_update before the rAF
 // callbacks of each frame, so promise reactions run in between, as the spec's microtask
 // checkpoint does.
@@ -524,12 +524,12 @@
     }
     if (sheetDirty) {
       sheetDirty = false;
-      N(1140, [...rules.values()].map((r) => r[1]).join('\n'));
+      N(1160, [...rules.values()].map((r) => r[1]).join('\n'));
     }
     const decls = names.length ? 'animation-name:' + names.join(',') + ';animation-duration:' + SAMPLER_S + 's;animation-timing-function:linear;animation-delay:' + delays.join(',') + ';animation-iteration-count:1;animation-direction:normal;animation-fill-mode:forwards;animation-play-state:paused;' : '';
     if (decls === renderedDecls.get(el)) return;
     if (decls) renderedDecls.set(el, decls); else renderedDecls.delete(el);
-    if (typeof el.__id === 'number') N(1141, el.__id, decls);
+    if (typeof el.__id === 'number') N(1161, el.__id, decls);
   }
   const renderedDecls = new Map();
   // The sampler's duration: long, because Stylo solves keyframe easing curves to a precision

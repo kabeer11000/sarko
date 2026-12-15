@@ -187,13 +187,25 @@ unsafe extern "C" fn prepare(global: mozjs::jsapi::HandleObject, closure: *mut m
     }
 }
 
+/// Weak-pointer zones callback of a realm (sitefix): weak DOM reflectors (bindings/sm.rs).
+/// Registered per realm and never removed (removal goes by callback, not data); a removed
+/// realm's SmCtx stays allocated with a null host, which makes every reflector strong.
+unsafe extern "C" fn weak_ctx(trc: *mut JSTracer, data: *mut c_void) {
+    // Safety: `data` is an SmCtx made by `new_context`; the box is never freed.
+    unsafe {
+        let c = &*(data as *const SmCtx);
+        // The dead list lives in the tab arena, whichever arena the GC started in.
+        arena::with_slot(c.slot, || c.dom.sweep(trc, c.host));
+    }
+}
+
 unsafe extern "C" fn trace_ctx(trc: *mut JSTracer, data: *mut c_void) {
     use mozjs::gc::Traceable;
     // Safety: `data` is a live SmCtx registered in `new_context`.
     unsafe {
         let c = &*(data as *const SmCtx);
         c.global.trace(trc);
-        c.dom.trace(trc);
+        c.dom.trace(trc, c.host);
         for f in c.fr.borrow().iter() {
             f.trace(trc);
         }
@@ -566,6 +578,7 @@ impl SpiderMonkey {
             // (an iframe's function called by its parent runs in the iframe's realm).
             mozjs::jsapi::JS::SetRealmPrivate(mozjs::jsapi::JS::GetObjectRealmOrNull(g), c as *mut c_void);
             mozjs::jsapi::JS_AddExtraGCRootsTracer(cx, Some(trace_ctx), c as *mut c_void);
+            mozjs::jsapi::JS_AddWeakPointerZonesCallback(cx, Some(weak_ctx), c as *mut c_void); // sitefix: weak reflectors
             let realm = mozjs::jsapi::EnterRealm(cx, g);
             rooted!(in(cx) let global = g);
             mozjs::jsapi::JS_DefineFunction(cx, global.handle().into(), c"__n".as_ptr(), Some(native), 1, 0);
@@ -636,6 +649,13 @@ impl SpiderMonkey {
         arena::with_slot(c.slot, || world::freeze(c.slot));
     }
 
+    pub fn take_dead_nodes(&self, ctx: *mut Context) -> Vec<f64> {
+        // Safety: `ctx` is an SmCtx made by `new_context` (never freed).
+        unsafe { (*(ctx as *const SmCtx)).dom.take_dead() }
+    }
+    pub fn collect_garbage(&self, ctx: *mut Context) {
+        with_cx(ctx, |cx, _| unsafe { mozjs::jsapi::JS_GC(cx, mozjs::jsapi::GCReason::API) })
+    }
     pub fn heap_size(&self, ctx: *mut Context) -> usize {
         with_cx(ctx, |cx, _| unsafe { mozjs::jsapi::JS_GetGCParameter(cx, mozjs::jsapi::JSGCParamKey::JSGC_BYTES) as usize })
     }

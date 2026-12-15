@@ -1,0 +1,2 @@
+# WPT baseline for custom-elements/ reftests (scripts/wpt/report.py update; format in its docstring).
+/custom-elements/form-associated/ElementInternals-reportValidity-bubble.html	FAIL	0/1

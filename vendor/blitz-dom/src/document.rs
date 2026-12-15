@@ -4,8 +4,8 @@ use crate::layout::construct::ConstructionTask;
 use crate::layout::damage::ALL_DAMAGE;
 use crate::mutator::ViewportMut;
 use crate::net::{
-    ImageHandler, Resource, ResourceHandler, ResourceLoadResponse, StylesheetHandler,
-    StylesheetLoader,
+    FontFaceOverrides, ImageHandler, Resource, ResourceHandler, ResourceLoadResponse,
+    StylesheetHandler, StylesheetLoader,
 };
 use crate::node::scrollbar::ScrollbarFade;
 use crate::node::{ImageData, NodeFlags, RasterImageData, SpecialElementData, Status, TextBrush};
@@ -427,6 +427,9 @@ pub struct BaseDocument {
     // recompute their items.
     pub tree_gen: u64,
     pub forced_layout_key: (u64, u64),
+    /// sarko patch: families of the web fonts registered so far (`register_web_font`), for
+    /// the CSS Font Loading API's FontFaceSet.load()/check() on CSS-connected faces.
+    pub web_font_families: Vec<String>,
     /// Set of changed nodes for updating the accessibility tree
     pub(crate) deferred_construction_nodes: Vec<ConstructionTask>,
 
@@ -634,6 +637,7 @@ impl BaseDocument {
             change_gen: 0,
             tree_gen: 0, // sarko patch: see tree_gen
             forced_layout_key: (0, 0),
+            web_font_families: Vec::new(),
             deferred_construction_nodes: Vec::new(),
             image_cache: HashMap::new(),
             pending_images: HashMap::new(),
@@ -1861,53 +1865,70 @@ impl BaseDocument {
                 };
                 self.apply_iframe_html(node_id, res.request_id, res.resolved_url, &html);
             }
-            Resource::Font(bytes, overrides) => {
-                let font = Blob::new(Arc::new(bytes));
-
-                // Build a `FontInfoOverride` from the `@font-face` descriptors
-                // captured during stylesheet parsing. Without this, parley
-                // reads the family name from the TTF's own metadata, which
-                // means CSS `font-family: 'Avenir Book'` won't match a font
-                // file that internally identifies as `Avenir 45 Book`. fontique takes one
-                // weight and one style, so a range registers as its lowest.
-                let info_override = parley::fontique::FontInfoOverride {
-                    family_name: overrides.family_name.as_deref(),
-                    weight: overrides.descriptors.weight.map(|(min, _)| min),
-                    style: overrides.descriptors.style.map(|(min, _)| min),
-                    width: overrides.descriptors.width.map(|(min, _)| min),
-                    ..Default::default()
-                };
-
-                // TODO: Investigate eliminating double-box
-                let mut global_font_ctx = self.font_ctx.lock().unwrap();
-                global_font_ctx
-                    .collection
-                    .register_fonts(font.clone(), Some(info_override));
-
-                #[cfg(feature = "parallel-construct")]
-                {
-                    rayon::broadcast(|_ctx| {
-                        let mut font_ctx = self
-                            .thread_font_contexts
-                            .get_or(|| RefCell::new(Box::new(global_font_ctx.clone())))
-                            .borrow_mut();
-                        font_ctx
-                            .collection
-                            .register_fonts(font.clone(), Some(info_override));
-                    });
-                }
-                drop(global_font_ctx);
-
-                // Font-relative CSS units can have been computed with the fallback face.
-                if let Some(root_id) = self.try_root_element().map(|root| root.id) {
-                    self.nodes[root_id].set_restyle_hint(RestyleHint::recascade_subtree());
-                }
-                self.invalidate_inline_contexts();
-            }
+            Resource::Font(bytes, overrides) => self.register_web_font(bytes, overrides),
             Resource::None => {
                 // Do nothing
             }
         }
+    }
+
+    /// sarko patch: register web font data (an sfnt) under its `@font-face` descriptors and
+    /// restyle what may have used a fallback face. Shared by `@font-face` loads and the CSS
+    /// Font Loading API (`FontFace` in document.fonts, sarko webstd/fonts.rs).
+    pub fn register_web_font(&mut self, bytes: blitz_traits::net::Bytes, overrides: FontFaceOverrides) {
+        if let Some(family) = overrides.family_name.as_deref() {
+            if !self.web_font_families.iter().any(|f| f.eq_ignore_ascii_case(family)) {
+                self.web_font_families.push(family.to_string());
+            }
+        }
+        let font = Blob::new(Arc::new(bytes));
+
+        // Build a `FontInfoOverride` from the `@font-face` descriptors
+        // captured during stylesheet parsing. Without this, parley
+        // reads the family name from the TTF's own metadata, which
+        // means CSS `font-family: 'Avenir Book'` won't match a font
+        // file that internally identifies as `Avenir 45 Book`. fontique takes one
+        // weight and one style, so a range registers as its lowest.
+        let info_override = parley::fontique::FontInfoOverride {
+            family_name: overrides.family_name.as_deref(),
+            weight: overrides.descriptors.weight.map(|(min, _)| min),
+            style: overrides.descriptors.style.map(|(min, _)| min),
+            width: overrides.descriptors.width.map(|(min, _)| min),
+            ..Default::default()
+        };
+
+        // TODO: Investigate eliminating double-box
+        let mut global_font_ctx = self.font_ctx.lock().unwrap();
+        global_font_ctx
+            .collection
+            .register_fonts(font.clone(), Some(info_override));
+
+        #[cfg(feature = "parallel-construct")]
+        {
+            rayon::broadcast(|_ctx| {
+                let mut font_ctx = self
+                    .thread_font_contexts
+                    .get_or(|| RefCell::new(Box::new(global_font_ctx.clone())))
+                    .borrow_mut();
+                font_ctx
+                    .collection
+                    .register_fonts(font.clone(), Some(info_override));
+            });
+        }
+        drop(global_font_ctx);
+
+        // Font-relative CSS units can have been computed with the fallback face.
+        if let Some(root_id) = self.try_root_element().map(|root| root.id) {
+            self.nodes[root_id].set_restyle_hint(RestyleHint::recascade_subtree());
+        }
+        self.invalidate_inline_contexts();
+        // A forced layout later in the same script turn must see the new face.
+        self.change_gen += 1; // sarko patch: see change_gen
+    }
+
+    /// sarko patch: the document's font context (web fonts included), for canvas text.
+    pub fn font_ctx(&self) -> &Arc<Mutex<parley::FontContext>> {
+        &self.font_ctx
     }
 
     /// Cache a loaded image and apply it to all nodes waiting on it
