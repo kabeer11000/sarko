@@ -255,6 +255,23 @@ By second-level directory (top 60 by failing subtests; full list: `report.py tab
 | navigation-timing | 44 | 52 | 123 | 42.3 | 71 | 22 |
 | **total** | 6836 | 81804 | 206835 | 39.6 | 125031 | |
 
+### WebGPU CTS subset (2026-12-15, gpu-apis, GTX 1070 Vulkan, release build)
+`tests/wpt/sarko-webgpu/` holds gpuweb/cts 4bb3570b7ec5 built for WPT (`scripts/wpt/webgpu-cts.sh`):
+26 spec files (adapter/device, buffers and mapping, labels, uncaptured errors, idl constants,
+basic rendering, createBuffer/createTexture/createBindGroup validation), one manifest URL per
+CTS test (169) in sarko-manifest-extra.txt. Run: `browser --selftest --wpt sarko-webgpu
+--wpt-jobs 6` (2-4 min); baseline `expect/sarko-webgpu.txt`.
+- Per-spec URLs, before the module fixes: 132/1762 (dynamic import() and inline-module order
+  were broken, every page timed out).
+- Per-test URLs: 975/4077 -> 4149-4220 of ~4850 subtests (85-86%) after buffer/texture usage
+  validation, requestDevice limit checks, synchronous mapAsync validation, WebIDL error types,
+  adapter consumption and the long harness timeout.
+- Left: ~620 NOTRUN in createTexture/createBindGroup tests that need more than 60 s at ~50 ms
+  per case (the count varies by run and job count), external textures, render bundles,
+  mappedAtCreation on invalid buffers, ArrayBuffer detach on postMessage.
+- Khronos WebGL conformance: not imported (webgl/ is not in select.py's DIRS); WebGL itself is
+  not implemented yet (tasks/gpu-apis.md step 4), so its score is 0.
+
 ### Top failure clusters (root-cause guesses, biggest first)
 Counts are failing subtests that share a message, from the run above.
 1. **execCommand and editing (about 45k: editing/run, editing/other, selection)**:
