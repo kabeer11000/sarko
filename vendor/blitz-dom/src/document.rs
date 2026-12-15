@@ -3011,7 +3011,9 @@ impl BaseDocument {
         let mut pos = crate::util::Point { x: 0.0, y: 0.0 };
         let mut current = Some(node_id);
         while let Some(id) = current {
-            let node = &self.nodes[id];
+            // sarko patch: a node moved under a display:none ancestor keeps the containing
+            // block of its last layout, which may have been freed since: stop there.
+            let Some(node) = self.nodes.get(id) else { break };
             pos.x += node.unrounded_layout().location.x - node.scroll_offset().x as f32;
             pos.y += node.unrounded_layout().location.y - node.scroll_offset().y as f32;
             current = node.containing_block();
@@ -3030,7 +3032,27 @@ impl BaseDocument {
     }
 
     /// Computes the size and position of the `Node` relative to the viewport
+    /// sarko patch: every element from `node_id` up is styled and not `display: none`.
+    fn sarko_generates_box_chain(&self, node_id: NodeId) -> bool {
+        let mut c = Some(node_id);
+        while let Some(id) = c {
+            let Some(n) = self.nodes.get(id) else { return false };
+            if n.is_element() && n.primary_styles().is_none_or(|s| s.clone_display().is_none()) {
+                return false;
+            }
+            c = n.parent;
+        }
+        true
+    }
+
     pub fn get_client_bounding_rect(&self, node_id: NodeId) -> Option<BoundingRect> {
+        // sarko patch: a node in a display:none subtree has no box (all zeros, CSSOM View);
+        // its layout links may be stale (sarko moves unassigned slottables under a
+        // display:none holder after their last layout).
+        self.get_node(node_id)?;
+        if !self.sarko_generates_box_chain(node_id) {
+            return Some(BoundingRect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 });
+        }
         // Non-atomic inline elements have no layout box of their own: return
         // the union of their per-line-box fragment rects.
         if let Some(rects) = self.inline_fragment_rects(node_id) {

@@ -110,10 +110,17 @@
   // Event path across shadow boundaries (shadow/slots.rs): items, retargeted targets,
   // closed-tree flags; prelude.js dispatch runs it.
   D.path = (id, ev) => {
-    const v = N(906, id, ev && ev.composed ? 1 : 0);
+    const rt = ev && ev.relatedTarget;
+    const rid = rt && typeof rt === 'object' && '__id' in rt ? rt.__id : -1;
+    const v = N(906, id, ev && ev.composed ? 1 : 0, rid);
     const n = v[0];
+    if (n === -2) return { ids: [], targets: [], flags: [], after: wrap(id), rels: null };
     if (v.length === n + 1) return v.slice(1);
-    return { ids: v.slice(1, n + 1), targets: v.slice(n + 1, 2 * n + 1), flags: v.slice(2 * n + 1, 3 * n + 1), after: v[3 * n + 1] < 0 ? null : wrap(v[3 * n + 1]) };
+    const obj = (x) => (x < 0 ? null : wrap(x));
+    return {
+      ids: v.slice(1, n + 1), targets: v.slice(n + 1, 2 * n + 1), flags: v.slice(2 * n + 1, 3 * n + 1), after: obj(v[3 * n + 1]),
+      rels: rid >= 0 ? v.slice(3 * n + 2, 4 * n + 2).map(obj) : null, afterRel: obj(v[4 * n + 2]),
+    };
   };
   // https://dom.spec.whatwg.org/#dom-event-composedpath (closed trees hidden from outside).
   method(W.Event.prototype, 'composedPath', function composedPath() {

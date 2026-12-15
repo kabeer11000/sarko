@@ -243,3 +243,51 @@ Gates (branch head, SpiderMonkey): --jstest 0 js errors, --selftest tabs identic
   scripts run.
 - Document.parseHTMLUnsafe parses into the body of an inert document (head content lands in
   the body); getHTML-ordering needs NodeIterator removal steps (dom core).
+
+## Round 4: slots, events, internals, built-ins (shadow-dom stream, 2026-12-15)
+
+Code: `shadow/slots.rs` (ops 906-910), `webstd/internals.js` (new boot script after
+shadow.js), platform.js custom element registry, prelude.js dispatch (shared: takes the path
+object from `D.path`), vendor/blitz-html `parse_document_into` (sarko patch). Shared-file
+hooks: jsdom.rs `native` now wraps `dispatch` and calls `shadow::after_op` (slotchange
+signal), `set_attr` also calls it and redistributes the tree a renamed slot is in; op 17 takes
+the host list from `Shadow::detach`; op 41 also lists elements with an `is` attribute.
+
+- **Slots**: distribution records each slot's assigned nodes (`Shadow.assigned`) and signals
+  slots whose assignment changed, including slots that left the tree; the engine then calls
+  `__sarko_slotchange`, which fires `slotchange` from a microtask. Manual slot assignment
+  (`slotAssignment: "manual"`, `slot.assign()`), `assignedNodes({flatten})`,
+  `assignedElements`, `assignedSlot` (null for closed trees) natively. A slot that is itself a
+  light child of a nested host redistributes both trees.
+- **Events**: the dispatch path follows DOM: a slotted node's parent is its slot, non-composed
+  events stop at the target's shadow root, `event.target` is retargeted per listener, a host
+  reached from its shadow tree is AT_TARGET in both passes, the target is cleared after
+  dispatch when it is inside a shadow tree, `composedPath()` hides closed trees from outside
+  (spec algorithm with root-of-closed-tree / slot-in-closed-tree flags). Without shadow roots
+  op 906 returns the plain ancestor list (no extra work). Not done: relatedTarget retargeting.
+- **ElementInternals**: attachInternals per spec, CustomStateSet (setlike; `:state()` does not
+  match in CSS), shadowRoot only when "available to element internals" (root flag 64: attached
+  while custom/constructing, or declarative), ARIA default semantics stored, form-associated
+  value/validity/willValidate/checkValidity/reportValidity/labels/form. ponytail: FACEs are
+  not part of form submission/reset/disabled propagation yet (formResetCallback,
+  formDisabledCallback, formAssociatedCallback; forms stream owns forms).
+- **Customized built-ins**: `define(name, C, {extends})`, `new C()`, `createElement(tag, {is})`,
+  parser `is=` attributes, cloneNode keeps the is value. Remaining builtin-coverage failures are
+  missing interface classes (HTMLQuoteElement, HTMLTableSectionElement, ...).
+- **Document.parseHTMLUnsafe**: the whole document is parsed (html/head/body structure, quirks
+  mode) under an inert root with scripting disabled; the document object is still the inert
+  plain object (no real Document instance, `new Document()` still throws).
+
+### Numbers
+| | before (merged master) | after |
+|---|---|---|
+| shadow-dom/ + custom-elements/ + dom/ + dynamic-markup-insertion | baseline | +655 new passes |
+| custom-elements/builtin-coverage | 176 / 374 | 352 / 374 |
+
+### Not done (next)
+- Custom element reactions in other documents: needs real Document objects for
+  createHTMLDocument/createDocument/`new Document()` (inert documents are plain objects, their
+  nodes are not "connected"), per-node owner document and adoptNode with adoptedCallback.
+- relatedTarget retargeting (event-with-related-target, focus events), focus delegation
+  (delegatesFocus), elementFromPoint through shadow roots.
+- Element ARIA reflection (cluster #2, generated reflection).

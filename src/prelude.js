@@ -159,10 +159,10 @@
     // DOM "get the parent" of a Document is its Window, except for load events: an element's
     // load (img, script, link, iframe) never reaches window listeners, not even capturing ones.
     // https://dom.spec.whatwg.org/#ref-for-get-the-parent%E2%91%A0 (Document, last step)
-    if (path.length && path[path.length - 1] === 0 && ev.type !== 'load') { keys.push('window'); objs.push(window); if (sp) { tgts.push(tgts[tgts.length - 1]); sp.flags.push(0); } }
+    if (path.length && path[path.length - 1] === 0 && ev.type !== 'load') { keys.push('window'); objs.push(window); if (sp) { tgts.push(tgts[tgts.length - 1]); sp.flags.push(0); if (sp.rels) sp.rels.push(sp.rels[sp.rels.length - 1]); } }
     ev.__path = objs;
     ev.__pflags = sp && sp.flags;
-    const at = (i) => { if (tgts) ev.target = tgts[i]; };
+    const at = (i) => { if (tgts) { ev.target = tgts[i]; if (sp.rels) ev.relatedTarget = sp.rels[i]; } };
     const own = (i) => sp && i > 0 && sp.flags[i] & 8;
     try {
       for (let i = keys.length - 1; i > 0 && !ev.__stop; i--) { at(i); invoke(keys[i], objs[i], ev, own(i) ? 2 : 1, 1); }
@@ -172,7 +172,7 @@
       ev.__dispatching = false;
       ev.eventPhase = 0;
       ev.currentTarget = null;
-      if (sp) ev.target = sp.after;
+      if (sp) { ev.target = sp.after; if (sp.rels) ev.relatedTarget = sp.afterRel; }
     }
     return !ev.defaultPrevented;
   }
