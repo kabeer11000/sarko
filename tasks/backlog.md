@@ -75,6 +75,7 @@ Measured with the bench + corpus, not by feel:
 
 ## Interaction
 - [wip] P0 Hover/active/focus, text input, selection, cursor, keyboard nav -- interaction.md
+- [wip] P0 Range/Selection API, contenteditable, execCommand, clipboard events -- editing.md
 - [todo] P1 IME (Chinese/Japanese input), spellcheck, context menu, drag and drop (in-page + OS drops done: tasks/dnd.md), zoom
   (Ctrl +/-), find in page UI, smooth scrolling + scrollbars, touchpad gestures
 - [todo] P1 Accessibility tree (UIA on Windows) from Blitz's accesskit integration
@@ -86,6 +87,8 @@ Measured with the bench + corpus, not by feel:
 - [todo] P1 WebGL/WebGPU (context lost/restored on hibernate), OffscreenCanvas
 - [wip] P0 Forms + navigation: form POST, FormData, file input, redirects, history,
   window.open, HTTP auth -- forms.md
+- [done] P1 WHATWG Encoding (every encoding via encoding_rs, Text*Stream, document charset sniffing,
+  form/URL query encoding) -- encoding.md
 - [wip] P1 WHATWG Streams (Readable/Writable/TransformStream, byte streams, pipeTo) and fetch
   body streams -- streams.md
 - [wip] P0 IntersectionObserver / ResizeObserver in the rendering steps, Performance Timeline,
@@ -129,8 +132,8 @@ Measured with the bench + corpus, not by feel:
 - [wip] P1 Browser chrome: crisp fractional DPI, frameless title bar, settings, debug HUD;
   next: ClearType-style LCD text, home page URL field -- chrome-ui.md
 - [wip] P1 Render quality: DXC for D3D12 (FXC drew scaled images nearest, 10 s startup), image
-  mip levels, stretched-window fix, unbound placeholder fixed; next: canvas fillText missing,
-  border widths at fractional scale x zoom -- render-quality.md
+  mip levels, stretched-window fix, unbound placeholder, canvas text, border snapping at
+  fractional scale x zoom; next: LCD text on opaque layers (evaluated) -- render-quality.md
 
 ## Code health and process
 - [todo] P1 Split oversized files, remove spike copies of arena.rs, rustfmt baseline --

@@ -15,6 +15,7 @@ fontique = "0.14"
 # sarko patches (vendor/stylo): sarko_seal_statics, anonymous-layer counter save/restore.
 stylo = "0.25"
 parley = "0.14"
+skrifa = "0.50" # canvas measureText ink bounds (same version vello and parley use)
 foldhash = "0.2"
 blitz-paint = "0.3.0-beta.7"
 anyrender = "0.16"
@@ -65,6 +66,8 @@ blitz-dom = { version = "0.3.0-beta.7", features = ["floats"] }
 image = { version = "0.25", default-features = false }
 # SVG geometry (webstd/svg.rs); the version Blitz already uses.
 kurbo = "0.13"
+# WHATWG Encoding (webstd/encoding.rs): the version mozjs already links (const tables only).
+encoding_rs = "0.8.44"
 
 [[bin]]
 name = "sarko-host"

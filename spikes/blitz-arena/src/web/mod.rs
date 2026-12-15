@@ -12,6 +12,7 @@
 //!   tab (or another process) is ever delivered to it.
 
 mod canvas;
+mod canvas_text;
 mod socket;
 mod store;
 mod worker;
@@ -97,7 +98,7 @@ pub struct WebState {
     slot: usize,
     epoch: u64,
     pub(crate) canvases: HashMap<u64, canvas::Canvas>,
-    pub(crate) text: Option<canvas::Text>,
+    pub(crate) text: Option<canvas_text::Text>,
     pub(crate) workers: Vec<worker::Worker>,
     /// Messages from workers to the page: (worker id, serialized data).
     pub(crate) up: Vec<(u32, String)>,
@@ -202,7 +203,12 @@ pub fn install(ctx: *mut js::Context) {
 /// App::tick_js, once per loop iteration before the tabs run: profile files, cookie jar.
 pub fn frame(app: &App) {
     store::frame(&app.dir);
-    canvas::set_files(&app.files);
+}
+
+/// engine::prewarm: the font pack for canvas text, before any page script can draw text (set
+/// in `frame` before, a page's inline script ran first and fillText drew nothing).
+pub fn set_fonts(files: &crate::engine::Files) {
+    canvas_text::set_files(files);
 }
 
 /// App::save_session: write pending storage and cookies now.

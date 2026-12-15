@@ -46,6 +46,51 @@ class ImageData {
 }
 class TextMetrics {}
 
+// CSS `font` shorthand for canvas (HTML spec: parsed like the CSS property, relative sizes
+// against the default 10px... and serialized as the computed value). null if invalid, which
+// the setter ignores. ponytail: em/rem/% resolve against 16px, not the canvas element's
+// computed font-size; system fonts (caption, menu...) map to 13px system-ui.
+const SIZE_KW = { 'xx-small': 9, 'x-small': 10, small: 13, medium: 16, large: 18, 'x-large': 24, 'xx-large': 32, 'xxx-large': 48 };
+const UNIT = { px: 1, pt: 4 / 3, pc: 16, in: 96, cm: 96 / 2.54, mm: 96 / 25.4, q: 96 / 101.6, em: 16, rem: 16, ex: 8, ch: 8, '%': 0.16 };
+const STRETCH = ['ultra-condensed', 'extra-condensed', 'condensed', 'semi-condensed', 'semi-expanded', 'expanded', 'extra-expanded', 'ultra-expanded'];
+const SYSTEM_FONTS = ['caption', 'icon', 'menu', 'message-box', 'small-caption', 'status-bar'];
+function parseFont(v) {
+  v = String(v).trim();
+  if (SYSTEM_FONTS.includes(v.toLowerCase())) return '13px system-ui';
+  let style = '', variant = '', weight = '', stretch = '', i = 0;
+  const toks = v.match(/"[^"]*"|'[^']*'|[^\s,"']+|,|\s+/g) || [];
+  const words = [];
+  for (const t of toks) if (!/^\s+$/.test(t)) words.push(t);
+  for (; i < words.length && i < 4; i++) {
+    const w = words[i].toLowerCase();
+    if (w === 'normal') continue;
+    if (!style && (w === 'italic' || w === 'oblique')) { style = w; continue; }
+    if (!variant && w === 'small-caps') { variant = w; continue; }
+    if (!weight && (w === 'bold' || w === 'bolder' || w === 'lighter' || (/^\d+(\.\d+)?$/.test(w) && +w >= 1 && +w <= 1000))) { weight = /^\d/.test(w) ? String(+w) : w; continue; }
+    if (!stretch && STRETCH.includes(w)) { stretch = w; continue; }
+    break;
+  }
+  if (i >= words.length) return null;
+  let sz = words[i++].toLowerCase(), lh = null;
+  const slash = sz.indexOf('/');
+  if (slash > 0) { lh = sz.slice(slash + 1); sz = sz.slice(0, slash); }
+  let px;
+  if (SIZE_KW[sz] !== undefined) px = SIZE_KW[sz];
+  else if (sz === 'larger') px = 12; else if (sz === 'smaller') px = 8.33;
+  else { const m = /^(\d*\.?\d+)([a-z%]*)$/.exec(sz); if (!m || (m[2] === '' && +m[1] !== 0) || UNIT[m[2] || 'px'] === undefined) return null; px = +m[1] * UNIT[m[2] || 'px']; }
+  if (slash < 0 && words[i] === '/') { i++; lh = words[i++]; } else if (slash < 0 && words[i] && words[i][0] === '/') { lh = words[i++].slice(1) || words[i++]; }
+  if (lh === undefined) return null;
+  const fam = words.slice(i).join(' ').replace(/ ,/g, ',');
+  if (!fam || /^,|,$|,,/.test(fam.replace(/\s/g, ''))) return null;
+  const parts = [style, variant, weight, stretch].filter(Boolean);
+  return parts.concat([(Math.round(px * 1e4) / 1e4) + 'px', fam]).join(' ');
+}
+const ENUMS = {
+  textAlign: ['start', 'end', 'left', 'right', 'center'],
+  textBaseline: ['top', 'hanging', 'middle', 'alphabetic', 'ideographic', 'bottom'],
+  direction: ['ltr', 'rtl', 'inherit'],
+};
+
 // Path commands in user space; replayed into the context (where they are transformed).
 class Path2D {
   constructor(src) {
@@ -103,7 +148,7 @@ const DEFAULTS = {
   letterSpacing: '0px', wordSpacing: '0px', fontKerning: 'auto', textRendering: 'auto',
 };
 // Property -> command for the ones Rust needs.
-const CMD = { fillStyle: 'fs', strokeStyle: 'ss', lineWidth: 'lw', lineCap: 'lc', lineJoin: 'lj', miterLimit: 'ml', globalAlpha: 'ga', globalCompositeOperation: 'gc', font: 'font', textAlign: 'ta', textBaseline: 'tb' };
+const CMD = { fillStyle: 'fs', strokeStyle: 'ss', lineWidth: 'lw', lineCap: 'lc', lineJoin: 'lj', miterLimit: 'ml', globalAlpha: 'ga', globalCompositeOperation: 'gc', font: 'font', textAlign: 'ta', textBaseline: 'tb', direction: 'dir' };
 
 class CanvasRenderingContext2D {
   constructor(el) {
@@ -179,11 +224,22 @@ class CanvasRenderingContext2D {
   fillRect(x, y, w, h) { this._sendStyles(); this._push('fr', fmt(x), fmt(y), fmt(w), fmt(h)); }
   strokeRect(x, y, w, h) { this._sendStyles(); this._push('sr', fmt(x), fmt(y), fmt(w), fmt(h)); }
   clearRect(x, y, w, h) { this._push('cr', fmt(x), fmt(y), fmt(w), fmt(h)); }
-  fillText(t, x, y, mw) { this._sendStyles(); this._push('ft', String(t).replace(/[\u0001-\u0003]/g, ''), fmt(x), fmt(y), mw === undefined ? -1 : fmt(mw)); }
-  strokeText(t, x, y, mw) { this._sendStyles(); this._push('stt', String(t).replace(/[\u0001-\u0003]/g, ''), fmt(x), fmt(y), mw === undefined ? -1 : fmt(mw)); }
+  fillText(t, x, y, mw) { this._sendStyles(); this._sendDir(); this._push('ft', String(t).replace(/[\u0001-\u0003]/g, ''), fmt(x), fmt(y), mw === undefined ? -1 : fmt(mw)); }
+  strokeText(t, x, y, mw) { this._sendStyles(); this._sendDir(); this._push('stt', String(t).replace(/[\u0001-\u0003]/g, ''), fmt(x), fmt(y), mw === undefined ? -1 : fmt(mw)); }
+  // direction "inherit": the canvas element's computed direction (ltr when detached).
+  _dir() {
+    const d = this._s.direction;
+    if (d !== 'inherit') return d;
+    const el = this.canvas;
+    try { return el.isConnected && getComputedStyle(el).direction === 'rtl' ? 'rtl' : 'ltr'; } catch (e) { return 'ltr'; }
+  }
+  _sendDir() { if (this._s.direction === 'inherit') this._push('dir', this._dir()); }
   measureText(t) {
-    const [w, a, d] = N(OP.measureText, this._s.font, String(t));
-    return Object.assign(new TextMetrics(), { width: w, actualBoundingBoxLeft: 0, actualBoundingBoxRight: w, actualBoundingBoxAscent: a, actualBoundingBoxDescent: d, fontBoundingBoxAscent: a, fontBoundingBoxDescent: d, emHeightAscent: a, emHeightDescent: d, alphabeticBaseline: 0, hangingBaseline: a * 0.8, ideographicBaseline: -d });
+    const v = N(OP.measureText, this._s.font, String(t), this._s.textAlign, this._s.textBaseline, this._dir());
+    const k = ['width', 'actualBoundingBoxLeft', 'actualBoundingBoxRight', 'actualBoundingBoxAscent', 'actualBoundingBoxDescent', 'fontBoundingBoxAscent', 'fontBoundingBoxDescent', 'emHeightAscent', 'emHeightDescent', 'hangingBaseline', 'alphabeticBaseline', 'ideographicBaseline'];
+    const m = new TextMetrics();
+    k.forEach((n, i) => Object.defineProperty(m, n, { value: v[i], enumerable: true }));
+    return m;
   }
   drawImage(img, ...a) {
     if (!img || img.__id === undefined) return;
@@ -230,6 +286,8 @@ for (const k in DEFAULTS) {
       if (k.endsWith('Style') && typeof v !== 'string' && !(v instanceof CanvasGradient || v instanceof CanvasPattern)) v = String(v);
       if ((k === 'lineWidth' || k === 'miterLimit') && !(+v > 0)) return;
       if (k === 'globalAlpha' && !(+v >= 0 && +v <= 1)) return;
+      if (k === 'font') { v = parseFont(v); if (v === null) return; }
+      if (ENUMS[k] && !ENUMS[k].includes(String(v))) return;
       this._s[k] = typeof DEFAULTS[k] === 'number' ? +v : v;
       if (k === 'lineDashOffset') this._push('ld', fmt(v), ...this._s.dash.map(fmt));
       else if (CMD[k]) this._push(CMD[k], k.endsWith('Style') ? this._style(v) : String(v));

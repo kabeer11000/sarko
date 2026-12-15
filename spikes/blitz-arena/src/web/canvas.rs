@@ -11,6 +11,7 @@
 //! A bitmap costs w*h*4 bytes of snapshot; replaying recorded commands instead would be
 //! unbounded for animated canvases.
 
+use super::canvas_text::{align_offset, baseline_y, metrics, shape, text_ctx};
 use super::{latin1, state, unlatin1};
 use crate::arena;
 use crate::engine::Root;
@@ -19,7 +20,7 @@ use anyrender::{AntiAliasing, Glyph, GlyphPixelSnap, Paint, PaintScene};
 use anyrender_vello_cpu::VelloCpuImageRenderer;
 use blitz_dom::node::{ImageData as DomImage, RasterImageData, SpecialElementData};
 use blitz_dom::NodeId;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use vello::kurbo::{Affine, BezPath, Cap, Join, Point, Rect, Shape, Stroke};
 use vello::peniko::{self, color::palette, BlendMode, Blob, Color, Compose, Fill, FontData, ImageAlphaType, ImageBrush, ImageFormat, ImageQuality, ImageSampler, Mix};
 
@@ -65,6 +66,8 @@ pub struct Canvas {
     font: String,
     align: String,
     baseline: String,
+    /// `direction` resolved to rtl (canvas.js resolves "inherit" from the element).
+    rtl: bool,
     /// Bitmap changed since it was handed to the element.
     fresh: bool,
 }
@@ -92,6 +95,7 @@ impl Canvas {
             font: "10px sans-serif".into(),
             align: "start".into(),
             baseline: "alphabetic".into(),
+            rtl: false,
             fresh: true,
         }
     }
@@ -105,99 +109,6 @@ impl Canvas {
     }
 }
 
-/// Text shaping state of a tab (font context over the pinned pack, built on first use).
-pub struct Text {
-    fonts: parley::FontContext,
-    layout: parley::LayoutContext<()>,
-}
-
-/// The pinned font pack (process-global, set by `frame`).
-static FILES: Mutex<Option<crate::engine::Files>> = Mutex::new(None);
-
-pub(super) fn set_files(files: &crate::engine::Files) {
-    arena::outside(|| {
-        if let Ok(mut f) = FILES.lock() {
-            if f.is_none() {
-                *f = Some(files.clone());
-            }
-        }
-    });
-}
-
-fn text_ctx(p: *mut Root) -> Option<&'static mut Text> {
-    let s = state(p);
-    if s.text.is_none() {
-        let files = arena::outside(|| FILES.lock().ok().and_then(|f| f.clone()))?;
-        s.text = Some(Text { fonts: crate::common::pack_font_ctx(&files), layout: parley::LayoutContext::new() });
-        arena::outside(|| drop(files));
-    }
-    // SAFETY: WebState outlives this call (arena lifetime); no other borrow is live.
-    s.text.as_mut().map(|t| unsafe { &mut *(t as *mut Text) })
-}
-
-/// Parsed CSS font shorthand: (italic, weight, px size, family list).
-fn parse_font(font: &str) -> (bool, f32, f32, String) {
-    let (mut italic, mut weight, mut size) = (false, 400.0, 10.0);
-    let mut family = String::from("sans-serif");
-    let toks: Vec<&str> = font.split_whitespace().collect();
-    for (i, t) in toks.iter().enumerate() {
-        let lt = t.to_ascii_lowercase();
-        match lt.as_str() {
-            "italic" | "oblique" => italic = true,
-            "bold" | "bolder" => weight = 700.0,
-            "lighter" => weight = 300.0,
-            "normal" | "small-caps" => {}
-            _ if lt.chars().all(|c| c.is_ascii_digit()) && lt.len() == 3 => weight = lt.parse().unwrap_or(400.0),
-            _ if lt.chars().next().is_some_and(|c| c.is_ascii_digit() || c == '.') => {
-                let s = lt.split('/').next().unwrap_or("");
-                let num: String = s.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
-                let v: f32 = num.parse().unwrap_or(10.0);
-                size = match &s[num.len()..] {
-                    "pt" => v * 4.0 / 3.0,
-                    "em" | "rem" => v * 16.0,
-                    "%" => v * 0.16,
-                    _ => v,
-                };
-                let rest = toks[i + 1..].join(" ");
-                if !rest.trim().is_empty() {
-                    family = rest;
-                }
-                break;
-            }
-            _ => {}
-        }
-    }
-    (italic, weight, size, family)
-}
-
-/// Shape `text` with the canvas font: (glyph runs, width, ascent, descent).
-type Runs = Vec<(FontData, f32, Vec<i16>, Vec<Glyph>)>;
-fn shape(t: &mut Text, font: &str, text: &str) -> (Runs, f32, f32, f32) {
-    use parley::style::{FontFamily, FontStyle, FontWeight, StyleProperty};
-    let (italic, weight, size, family) = parse_font(font);
-    let mut b = t.layout.ranged_builder(&mut t.fonts, text, 1.0, true);
-    b.push_default(StyleProperty::FontSize(size));
-    b.push_default(StyleProperty::FontFamily(FontFamily::Source(family.into())));
-    b.push_default(StyleProperty::FontWeight(FontWeight::new(weight)));
-    if italic {
-        b.push_default(StyleProperty::FontStyle(FontStyle::Italic));
-    }
-    let mut layout = b.build(text);
-    layout.break_all_lines(None);
-    let mut runs = Vec::new();
-    if let Some(line) = layout.lines().next() {
-        let baseline = line.metrics().baseline;
-        for item in line.items() {
-            if let parley::PositionedLayoutItem::GlyphRun(gr) = item {
-                let run = gr.run();
-                let glyphs = gr.positioned_glyphs().map(|g| Glyph { id: g.id as u32, x: g.x, y: g.y - baseline }).collect();
-                runs.push((run.font().clone(), run.font_size(), run.normalized_coords().iter().map(|c| c.to_bits()).collect(), glyphs));
-            }
-        }
-    }
-    let (ascent, descent) = layout.root_span_metrics().map_or((size * 0.8, size * 0.2), |m| (m.ascent, m.descent));
-    (runs, layout.width(), ascent, descent)
-}
 
 // ---------------------------------------------------------------------------------------
 // Command parsing.
@@ -436,6 +347,7 @@ fn command(p: *mut Root, c: &mut Canvas, cmd: &str) {
         "font" => c.font = f[1].to_string(),
         "ta" => c.align = f[1].to_string(),
         "tb" => c.baseline = f[1].to_string(),
+        "dir" => c.rtl = f[1] == "rtl",
         "sv" => c.saved.push(c.clips.len()),
         "rs" => {
             if let Some(k) = c.saved.pop() {
@@ -492,26 +404,19 @@ fn command(p: *mut Root, c: &mut Canvas, cmd: &str) {
         "ft" | "stt" => {
             let v = nums(&f[2..]);
             let Some(tc) = text_ctx(p) else { return };
-            let (runs, width, ascent, descent) = shape(tc, &c.font, f[1]);
-            let max_w = v.get(2).copied().filter(|m| *m > 0.0 && (*m as f32) < width);
-            let sx = max_w.map_or(1.0, |m| m / width as f64);
-            let w = width as f64 * sx;
-            let dx = match c.align.as_str() {
-                "center" => -w / 2.0,
-                "right" | "end" => -w,
-                _ => 0.0,
-            };
-            let (a, d) = (ascent as f64, descent as f64);
-            let dy = match c.baseline.as_str() {
-                "top" | "hanging" => a,
-                "middle" => (a - d) / 2.0,
-                "bottom" | "ideographic" => -d,
-                _ => 0.0,
-            };
+            let sh = shape(tc, &c.font, f[1], c.rtl);
+            // maxWidth: squeeze horizontally (the spec allows a condensed font or scaling).
+            let max_w = v.get(2).copied().filter(|m| *m >= 0.0 && *m < sh.width);
+            if max_w == Some(0.0) {
+                return;
+            }
+            let sx = max_w.map_or(1.0, |m| m / sh.width);
+            let dx = -align_offset(&c.align, c.rtl, sh.width * sx);
+            let dy = baseline_y(&c.baseline, &sh);
             let at = t * Affine::translate((v[0] + dx, v[1] + dy)) * Affine::scale_non_uniform(sx, 1.0);
             let stroke = (f[0] == "stt").then(|| c.line.clone());
             let paint = if stroke.is_some() { c.stroke_paint.clone() } else { c.fill.clone() };
-            for (font, size, coords, glyphs) in runs {
+            for (font, size, coords, glyphs) in sh.runs {
                 c.record(Kind::Glyphs { font, size, coords, glyphs, stroke: stroke.clone() }, paint.clone(), at);
             }
         }
@@ -738,9 +643,11 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             Ret::Str(arena::outside(|| png_data_url(cw, ch, data.data())))
         }
         324 => {
-            let Some(t) = text_ctx(p) else { return Ret::List(vec![arg(1).str().chars().count() as f64 * 6.0, 8.0, 2.0]) };
-            let (_, w, a, d) = shape(t, arg(0).str(), arg(1).str());
-            Ret::List(vec![w as f64, a as f64, d as f64])
+            // measureText(font, text, textAlign, textBaseline, direction)
+            let Some(t) = text_ctx(p) else { return Ret::List(vec![arg(1).str().chars().count() as f64 * 6.0; 12]) };
+            let rtl = arg(4).str() == "rtl";
+            let sh = shape(t, arg(0).str(), arg(1).str(), rtl);
+            Ret::List(metrics(&sh, arg(2).str(), arg(3).str(), rtl))
         }
         325 => {
             let (w, h) = size();
@@ -776,11 +683,4 @@ fn png_data_url(w: u32, h: u32, rgba: &[u8]) -> String {
         }
     }
     format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png_bytes))
-}
-
-#[test]
-fn fonts_parse() {
-    assert_eq!(parse_font("bold 16px Arial"), (false, 700.0, 16.0, "Arial".into()));
-    assert_eq!(parse_font("italic 12pt serif").2, 16.0);
-    assert_eq!(parse_font("10px sans-serif").3, "sans-serif");
 }

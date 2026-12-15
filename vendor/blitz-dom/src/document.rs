@@ -375,6 +375,9 @@ pub struct BaseDocument {
 
     /// Text selection state (for non-input text)
     pub(crate) text_selection: TextSelection,
+    /// sarko patch: the caret of an editing host (contenteditable), as (inline root, byte
+    /// offset in its layout text). Set by the engine from the DOM selection; painted as a bar.
+    pub caret: Option<(NodeId, usize)>,
 
     // TODO: collapse animating state into a bitflags
     /// Whether there are active CSS animations/transitions (so we should re-render every frame)
@@ -635,6 +638,7 @@ impl BaseDocument {
             resize_observers: HashMap::new(),
             wheel_gesture: WheelGesture::default(),
             text_selection: TextSelection::default(),
+            caret: None,
             scratch: DocumentScratch::default(),
         };
 
@@ -3312,6 +3316,16 @@ impl BaseDocument {
         }
 
         (Some(parent_id), None)
+    }
+
+    /// sarko patch: the selection's (anchor, focus) as (inline root, layout byte offset), with
+    /// anonymous blocks resolved; None without a selection. The DOM Selection mirrors this.
+    pub fn text_selection_points(&self) -> Option<((NodeId, usize), (NodeId, usize))> {
+        let lookup = |parent_id, idx| self.find_anonymous_block_by_index(parent_id, idx);
+        let s = &self.text_selection;
+        let a = s.anchor.resolve_node_id(lookup)?;
+        let f = s.focus.resolve_node_id(lookup)?;
+        Some(((a, s.anchor.offset), (f, s.focus.offset)))
     }
 
     /// Clear the text selection

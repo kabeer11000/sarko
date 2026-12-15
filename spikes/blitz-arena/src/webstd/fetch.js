@@ -16,7 +16,10 @@
 
   // UTF-8 decoding in native code (op 51 takes a binary string: one char per byte).
   const latin1 = (u) => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return s; };
-  const utf8 = (u) => (u.length ? native(51, latin1(u)) : '');
+  // UTF-8 decode (BOM removed) and XHR's charset decode (BOM sniffed): encoding op 841.
+  const utf8 = (u) => (u.length ? native(841, 0, 'utf-8', u, 0) : '');
+  const decodeAs = (u, charset) => (u.length ? native(841, 0, charset || 'utf-8', u, 8) ?? native(841, 0, 'utf-8', u, 8) : '');
+  const charsetOf = (mime) => { const m = /;\s*charset\s*=\s*(?:"([^"]*)"|([^;\s]*))/i.exec(mime || ''); return m ? m[1] ?? m[2] : null; };
   const toBytes = (b) => {
     if (b == null) return new Uint8Array(0);
     if (b instanceof ArrayBuffer) return new Uint8Array(b);
@@ -214,7 +217,7 @@
     const essence = String(ct || '').split(';')[0].trim().toLowerCase();
     const fd = new FormData();
     if (essence === 'application/x-www-form-urlencoded') {
-      for (const [k, v] of new URLSearchParams(utf8(u))) fd.append(k, v);
+      for (const [k, v] of new URLSearchParams(u.length ? native(841, 0, 'utf-8', u, 2) : '')) fd.append(k, v);
       return fd;
     }
     if (essence === 'multipart/form-data') {
@@ -424,6 +427,7 @@
   class XMLHttpRequest {
     constructor() { this.readyState = 0; this.status = 0; this.responseText = ''; this.response = ''; this.responseType = ''; this._h = {}; this.onload = null; this.onerror = null; this.onreadystatechange = null; this._l = {}; }
     open(method, url) { this._m = method; this._u = url; this.readyState = 1; }
+    overrideMimeType(mime) { if (this.readyState >= 3) throw new DOMException('The object is in an invalid state.', 'InvalidStateError'); this._mime = String(mime); }
     setRequestHeader(k, v) { this._h[k] = v; }
     // XHR: combined values, set-cookie hidden; getAllResponseHeaders sorts lowercase names.
     getResponseHeader(k) {
@@ -454,7 +458,7 @@
           if (t === 'arraybuffer') this.response = u.slice().buffer;
           else if (t === 'blob') this.response = new Blob([u], { type: r.ct });
           else {
-            this.responseText = utf8(u);
+            this.responseText = decodeAs(u, charsetOf(this._mime) ?? charsetOf(r.ct));
             this.response = t === 'json' ? (() => { try { return JSON.parse(this.responseText); } catch (e) { return null; } })() : this.responseText;
           }
           this.readyState = 4; this._emit('readystatechange'); this._emit('load'); this._emit('loadend');

@@ -203,3 +203,11 @@ still there), a revive in another process dangles.
   mapped memory would be a pointer out of the arena).
 - Hazard accepted: a closed tab's table lives until its slot is used again (no close hook;
   `rebuild` drops the slot's previous table).
+
+## 2026-12-15: encoding_rs (encoding stream, tasks/encoding.md)
+- encoding_rs 0.8.44 (already linked by mozjs/encoding_c): no lazy statics, thread-locals,
+  seeds or counters (grepped `static|lazy|thread_local|OnceLock|Atomic` in src/lib.rs: only
+  the const label/encoding tables). An `&'static Encoding` points into the exe image (no ASLR).
+- `JsState.text` (arena): the document's encoding and the streaming TextDecoder states
+  (`encoding_rs::Decoder`: plain data plus an `&'static Encoding`), keyed by an id counter in
+  the same struct. Ids are per tab, so revive in another process keeps them valid.

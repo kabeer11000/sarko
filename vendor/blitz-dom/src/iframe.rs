@@ -136,11 +136,14 @@ impl BaseDocument {
             DocumentSrcHandler,
         );
         let signal = self.new_iframe_generation(node_id, Some(handler.request_id()));
-        self.net_provider.fetch(
-            self.id(),
-            stamped_request(url, Some(&signal)),
-            Box::new(handler),
+        // sarko patch: a document request's Accept (Fetch, destination "iframe"); the embedder
+        // also recognises iframe documents by it (charset sniffing, initiatorType).
+        let mut request = stamped_request(url, Some(&signal));
+        request.headers.insert(
+            "accept",
+            "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8".parse().unwrap(),
         );
+        self.net_provider.fetch(self.id(), request, Box::new(handler));
     }
 
     /// Handle a navigation originating from within an iframe's sub-document

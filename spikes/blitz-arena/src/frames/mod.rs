@@ -390,6 +390,34 @@ fn navigate(from: *mut Root, target: *mut Root, url: &str, replace: bool) -> Ret
     Ret::Undef
 }
 
+/// A target name (form or link) naming a frame of `p`'s tab: navigate that frame to `url`.
+/// False when no frame has that name (the caller opens a new tab).
+pub fn navigate_named(p: *mut Root, name: &str, url: &str) -> bool {
+    if name.is_empty() {
+        return false;
+    }
+    let top = top_of(p);
+    let mut docs = vec![top];
+    descendants(top, &mut docs);
+    // An inserted iframe has its about:blank document at once (HTML); ours is made lazily.
+    for d in docs {
+        for id in root(d).doc.query_selector_all("iframe").map(|v| v.to_vec()).unwrap_or_default() {
+            if attr(d, id, "name").as_deref() == Some(name) && frame_of_node(d, id).is_none() {
+                root(d).doc.sarko_blank_iframe(id);
+                // Its load event belonged to the insertion, long past: only the navigation's fires.
+                if let Some(f) = frame_of_node(d, id) {
+                    root(f).frame.load_fired = true;
+                }
+            }
+        }
+    }
+    let mut all = Vec::new();
+    descendants(top, &mut all);
+    let Some(f) = all.into_iter().find(|&f| kid(f).is_some_and(|k| k.name == name)) else { return false };
+    navigate(p, f, url, false);
+    true
+}
+
 pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
     let none = Arg::None;
     let arg = |i: usize| a.get(i).unwrap_or(&none);
@@ -538,7 +566,7 @@ pub fn forms_op(p: *mut Root, opn: i32, a: &[Arg]) -> Option<Ret> {
             let r = root(p);
             let doc: &blitz_dom::BaseDocument = &r.doc;
             let (Some(form), sub) = (node_arg(doc, arg(0)), node_arg(doc, arg(1))) else { return Some(Ret::Bool(false)) };
-            match crate::forms::submit::submission(doc, &HashMap::new(), form, sub) {
+            match crate::forms::submit::submission(doc, r.js.text.encoding(), &HashMap::new(), form, sub) {
                 Some(req) if req.method == "GET" => {
                     let url = req.url.clone();
                     navigate(p, p, &url, false);
@@ -735,7 +763,7 @@ pub fn response(app: &mut App, tab: u64, req: u32, res: &Result<crate::net::Resp
         match want {
             Want::Script(k) => {
                 let code = match res {
-                    Ok(r) if r.status < 400 => String::from_utf8_lossy(&r.body).into_owned(),
+                    Ok(r) if r.status < 400 => crate::webstd::encoding::decode_script(&r.body, &r.content_type, root(f).js.text.encoding()),
                     _ => String::new(),
                 };
                 jsdom::script_arrived(f, k, code);

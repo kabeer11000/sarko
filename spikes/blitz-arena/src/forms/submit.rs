@@ -7,6 +7,7 @@
 use super::{FileRec, NavRequest};
 use blitz_dom::{BaseDocument, LocalName, NodeId};
 use blitz_dom::node::ElementData;
+use encoding_rs::Encoding;
 use std::collections::HashMap;
 
 pub enum Value {
@@ -133,8 +134,9 @@ pub fn selected_options(doc: &BaseDocument, select: NodeId) -> Vec<NodeId> {
     }
 }
 
-/// The entry list of `form` (submitter: the button that submitted it, if any).
-pub fn entries(doc: &BaseDocument, files: &HashMap<u64, Vec<FileRec>>, form: NodeId, submitter: Option<NodeId>) -> Vec<Entry> {
+/// The entry list of `form` (submitter: the button that submitted it, if any; `charset`: the
+/// submission's encoding, the value of a hidden `_charset_` control).
+pub fn entries(doc: &BaseDocument, files: &HashMap<u64, Vec<FileRec>>, form: NodeId, submitter: Option<NodeId>, charset: &'static Encoding) -> Vec<Entry> {
     let mut out = Vec::new();
     let text = |out: &mut Vec<Entry>, name: &str, v: String| out.push(Entry { name: name.to_string(), value: Value::Text(v) });
     for id in tree(doc, doc.root_node().id) {
@@ -181,7 +183,7 @@ pub fn entries(doc: &BaseDocument, files: &HashMap<u64, Vec<FileRec>>, form: Nod
                 }
                 None => out.push(Entry { name: name.into(), value: Value::File { name: String::new(), mime: "application/octet-stream".into(), bytes: Vec::new() } }),
             },
-            ("input", "hidden") if name.eq_ignore_ascii_case("_charset_") => text(&mut out, name, "UTF-8".into()),
+            ("input", "hidden") if name.eq_ignore_ascii_case("_charset_") => text(&mut out, name, charset.name().into()),
             ("button", _) | ("input", "submit") => text(&mut out, name, at(e, "value").unwrap_or("").to_string()),
             _ => text(&mut out, name, text_value(doc, id)),
         }
@@ -221,12 +223,14 @@ fn pairs(entries: &[Entry]) -> Vec<(String, String)> {
         .collect()
 }
 
-pub fn urlencoded(entries: &[Entry]) -> String {
-    url::form_urlencoded::Serializer::new(String::new()).extend_pairs(pairs(entries)).finish()
+/// Names and values in `enc`; unmappable characters become `&#N;` (encoding_rs `encode`).
+pub fn urlencoded(entries: &[Entry], enc: &'static Encoding) -> String {
+    let to = crate::webstd::encoding::encoder(enc);
+    url::form_urlencoded::Serializer::new(String::new()).encoding_override(Some(&to)).extend_pairs(pairs(entries)).finish()
 }
 
-pub fn text_plain(entries: &[Entry]) -> String {
-    pairs(entries).into_iter().map(|(k, v)| format!("{k}={v}\r\n")).collect()
+pub fn text_plain(entries: &[Entry], enc: &'static Encoding) -> Vec<u8> {
+    pairs(entries).into_iter().flat_map(|(k, v)| enc.encode(&format!("{k}={v}\r\n")).0.into_owned()).collect()
 }
 
 pub fn boundary() -> String {
@@ -236,19 +240,19 @@ pub fn boundary() -> String {
     format!("----sarkoFormBoundary{:016x}", t ^ N.fetch_add(0x9e37_79b9_7f4a_7c15, Ordering::Relaxed))
 }
 
-pub fn multipart(entries: &[Entry], boundary: &str) -> Vec<u8> {
+pub fn multipart(entries: &[Entry], boundary: &str, enc: &'static Encoding) -> Vec<u8> {
     let esc = |s: &str| crlf(s).replace('\r', "%0D").replace('\n', "%0A").replace('"', "%22");
     let mut out = Vec::new();
     for e in entries {
-        out.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"", esc(&e.name)).as_bytes());
+        out.extend_from_slice(&enc.encode(&format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"", esc(&e.name))).0);
         match &e.value {
             Value::Text(t) => {
                 out.extend_from_slice(b"\r\n\r\n");
-                out.extend_from_slice(crlf(t).as_bytes());
+                out.extend_from_slice(&enc.encode(&crlf(t)).0);
             }
             Value::File { name, mime, bytes } => {
                 let mime = if mime.is_empty() { "application/octet-stream" } else { mime };
-                out.extend_from_slice(format!("; filename=\"{}\"\r\nContent-Type: {mime}\r\n\r\n", esc(name)).as_bytes());
+                out.extend_from_slice(&enc.encode(&format!("; filename=\"{}\"\r\nContent-Type: {mime}\r\n\r\n", esc(name))).0);
                 out.extend_from_slice(bytes);
             }
         }
@@ -258,20 +262,21 @@ pub fn multipart(entries: &[Entry], boundary: &str) -> Vec<u8> {
     out
 }
 
-/// Encode `entries` as `enctype` -> (body, content type).
-pub fn encode(entries: &[Entry], enctype: &str) -> (Vec<u8>, String) {
+/// Encode `entries` as `enctype` in `enc` -> (body, content type).
+pub fn encode(entries: &[Entry], enctype: &str, enc: &'static Encoding) -> (Vec<u8>, String) {
     match enctype {
         "multipart/form-data" => {
             let b = boundary();
-            (multipart(entries, &b), format!("multipart/form-data; boundary={b}"))
+            (multipart(entries, &b, enc), format!("multipart/form-data; boundary={b}"))
         }
-        "text/plain" => (text_plain(entries).into_bytes(), "text/plain;charset=UTF-8".into()),
-        _ => (urlencoded(entries).into_bytes(), "application/x-www-form-urlencoded".into()),
+        "text/plain" => (text_plain(entries, enc), format!("text/plain;charset={}", enc.name())),
+        _ => (urlencoded(entries, enc).into_bytes(), "application/x-www-form-urlencoded".into()),
     }
 }
 
 /// The navigation submitting `form` would make (None: nothing to do, e.g. method=dialog).
-pub fn submission(doc: &BaseDocument, files: &HashMap<u64, Vec<FileRec>>, form: NodeId, submitter: Option<NodeId>) -> Option<NavRequest> {
+/// `doc_enc`: the document's character encoding (webstd/encoding.rs).
+pub fn submission(doc: &BaseDocument, doc_enc: &'static Encoding, files: &HashMap<u64, Vec<FileRec>>, form: NodeId, submitter: Option<NodeId>) -> Option<NavRequest> {
     let fe = el(doc, form)?;
     let sub = submitter.and_then(|s| el(doc, s)).filter(|e| is_submit_button(e));
     let attr = |form_name: &str, sub_name: &str| sub.and_then(|s| at(s, sub_name)).or_else(|| at(fe, form_name)).map(str::trim).unwrap_or("").to_string();
@@ -286,17 +291,18 @@ pub fn submission(doc: &BaseDocument, files: &HashMap<u64, Vec<FileRec>>, form: 
     if url.scheme() == "javascript" {
         return None;
     }
-    let list = entries(doc, files, form, submitter);
+    let enc = crate::webstd::encoding::form_encoding(at(fe, "accept-charset"), doc_enc);
+    let list = entries(doc, files, form, submitter, enc);
     let mut req = NavRequest { url: String::new(), method: "GET".into(), body: None, content_type: None, replace: false, target, download: false, form: true };
     if method == "post" && matches!(url.scheme(), "http" | "https") {
-        let (body, ct) = encode(&list, &enctype);
+        let (body, ct) = encode(&list, &enctype, enc);
         req.method = "POST".into();
         req.body = Some(body);
         req.content_type = Some(ct);
     } else if url.scheme() == "mailto" {
         return None;
     } else {
-        url.set_query(Some(&urlencoded(&list)));
+        url.set_query(Some(&urlencoded(&list, enc)));
     }
     req.url = url.to_string();
     Some(req)
@@ -304,13 +310,15 @@ pub fn submission(doc: &BaseDocument, files: &HashMap<u64, Vec<FileRec>>, form: 
 
 #[test]
 fn encodings() {
+    use encoding_rs::UTF_8;
     let e = vec![
         Entry { name: "a b".into(), value: Value::Text("x&y\nz".into()) },
         Entry { name: "f\"".into(), value: Value::File { name: "t.txt".into(), mime: "text/plain".into(), bytes: b"hi\0".to_vec() } },
     ];
-    assert_eq!(urlencoded(&e), "a+b=x%26y%0D%0Az&f%22=t.txt");
-    assert_eq!(text_plain(&e[..1]), "a b=x&y\r\nz\r\n");
-    let m = multipart(&e, "B");
+    assert_eq!(urlencoded(&e, UTF_8), "a+b=x%26y%0D%0Az&f%22=t.txt");
+    assert_eq!(text_plain(&e[..1], UTF_8), b"a b=x&y\r\nz\r\n");
+    assert_eq!(urlencoded(&[Entry { name: "a".into(), value: Value::Text("\u{20AC}\u{4E02}".into()) }], encoding_rs::GBK), "a=%80%81%40");
+    let m = multipart(&e, "B", UTF_8);
     let want = b"--B\r\nContent-Disposition: form-data; name=\"a b\"\r\n\r\nx&y\r\nz\r\n--B\r\nContent-Disposition: form-data; name=\"f%22\"; filename=\"t.txt\"\r\nContent-Type: text/plain\r\n\r\nhi\0\r\n--B--\r\n";
     assert_eq!(m, want.to_vec());
 }
