@@ -79,6 +79,18 @@ example.com new-document JS setup 63 -> 17.6 ms, arena -2..3 MB per JS page; SAR
 for A/B; deferred: tab templates (~10 ms more), stencils on disk). Open: SARKO_SM_AUDIT flags
 0x110000 (regex Unicode table data) in ~1/4 jsrevive runs: audit false positive in
 js_sm/statics.rs, needs a fix (ignore non-pointer-looking values or that table).
+## 2026-12-15 ~07:00 merged: editing (7467570; editing/ 3463->98378/101731, selection 33753/34239,
+input-events 300/314; contenteditable caret/typing/clipboard; tasks/editing.md) and encoding (342f784;
+encoding_rs, encoding/ 18379/18401, page/iframe/form/XHR charsets, ops 840-849; tasks/encoding.md).
+Gates on the merged build: jstest 44/0, jsrevive, interaction, forms 43, dnd 36, chrome 32, iframes 7,
+gpu, selftest all pass. Not run: cargo test -p sarko (src/ untouched), bench --quick (editing's
+per-frame selection sync in tick_input is unmeasured -> perf2 should check). Preview swapped (old exe
+renamed browser.old-HHMM.exe; user had it open). Encoding worktree/targets deleted. Editing agent's
+html/ compare (on 4ae51ec) still pending; its worktree stays until that reports.
+Open bugs from these streams: loader does not hold scripts while a head stylesheet loads (~100
+editing flakes); getComputedStyle op 53 white-space shorthand returns "collapse wrap"; bindings
+cross-realm brand check (bindings2 has it); iframe document.characterSet reports UTF-8; late
+<meta charset> re-parse.
 ## 2026-12-15 ~06:30 merged: wpt-infra (testdriver, manifest 8735, sarko-manifest-extra.txt rule, net.rs
 SARKO_HOST_RULES/EXTRA_CA/NO_DISK_CACHE), shadow-dom (13 crashes fixed; shadow-dom 455->8651/9544,
 custom-elements 822->2913/4718, getHTML 6908/6908), render-quality (FXC miscompiled vello image
