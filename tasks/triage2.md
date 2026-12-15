@@ -22,12 +22,12 @@ Now:
   animation removal, persist, commitStyles, getAnimations (Element, Document, ShadowRoot),
   DocumentTimeline(originTime).
 - **Effect values from Stylo, invisible to the page.** Each effect's keyframes are an
-  @keyframes rule in an author sheet that no DOM node owns (op 1140,
+  @keyframes rule in an author sheet that no DOM node owns (op 1160,
   `BaseDocument::sarko_set_anim_sheet`). Each target element carries sampler declarations
   (`animation-*` longhands: a paused 1000 s animation per effect (long: Stylo solves keyframe
   easing curves to a precision relative to the interval) whose negative delay encodes the
   transformed progress, fill forwards, so "not in effect" is a positive delay) in a new
-  `ElementData::sarko_anim` block that Blitz returns as Stylo's SMIL override (op 1141).
+  `ElementData::sarko_anim` block that Blitz returns as Stylo's SMIL override (op 1161).
   Stylo interpolates (per-keyframe easing included) and composites (`animation-composition`
   per keyframe for composite add/accumulate). No style attribute or <style> mutation, so no
   MutationObserver records and nothing in document.styleSheets.
@@ -70,7 +70,7 @@ Now:
   WebDriver `code` (ShiftLeft, KeyA, Digit1, ...).
 
 ## Op numbers
-animations 1140-1149 (1140 keyframes sheet, 1141 sampler declarations), input 1150-1159
+animations 1160-1169 (1160 keyframes sheet, 1161 sampler declarations; 1140-1149 is sitefix's fonts), input 1150-1159
 (1150 focus, 1151 blur). Registration in CLAUDE.md is for the lead (see report).
 
 - window.event; EventModifierInit modifier* flags in getModifierState(); DOM_KEY_LOCATION_*
@@ -96,15 +96,30 @@ Compare vs the old baselines: web-animations +1238 new passes, 4 regressions; in
 + uievents +1140, 5 regressions. The regressions:
 - effect-value-step-easing-reversed-direction "left limit in the after phase": keyframe
   step easing needs the before flag, which Stylo's sampler cannot get.
+  Fix: sample step easings in JS (pass the eased progress, keyframe easing linear) when the
+  before flag matters; animations stream.
 - commitStyles "relative line-height" / "transforms as a transform list": the committed
   value is the computed value (15px, matrix()); the old shim copied the last keyframe text.
-- style-change-events "commitStyles produces expected style change events" (a transition).
-- input-events-cut-paste: harness OK -> TIMEOUT. All 3 subtests failed before too (on
-  "event is not defined"); with window.event they now wait for textarea cut/paste input
-  events that Blitz's text controls do not fire.
+- style-change-events "commitStyles produces expected style change events": commitStyles
+  flushes style (the transition to the inline opacity starts), then writes the committed
+  value, which cancels that transition before the next frame. sarko derives transition
+  events by diffing Stylo's animation sets once per frame (anim/mod.rs `after_frame`), so a
+  transition created and cancelled between two frames never reports transitionrun. Fix:
+  diff (and queue, not dispatch) after every style flush, not only after the frame's
+  resolve. Not small; left for the animations stream. A headless frame loop in the WPT
+  worker was tried and dropped: it made 26 "does NOT trigger" subtests see transitions and
+  broke uievents layout_change mouseover.
+- input-events-cut-paste: fixed. Text controls now fire cut + beforeinput deleteByCut
+  (input/bridge.rs shim; the keydown JSON carries `textSel`, the editor's selection, because
+  selectionStart/End are still stubs in forms.js) and paste + beforeinput insertFromPaste
+  (`__sarko_text_paste`, called by input/keyboard.rs before Blitz's paste); the input events
+  carry the inputType. In editing hosts beforeinput/input insertFromPaste have data null and
+  the content in dataTransfer (selection.js userEdit). Still open: dataTransfer text/html for
+  rich paste.
 - get-target-ranges-backspace Shift/Alt/Meta + Backspace at `   abc[] def`, and
   deleting-range-across-editing-host-boundaries: passed only because no beforeinput fired
   at all; now beforeinput fires, then Selection.modify / delete (editing stream) do nothing.
+  Left for the editing stream (Selection.modify by word/line, whitespace collapsing).
 
 ## Next
 - Range shapes for deletions (478 failing getTargetRanges subtests): Selection.modify across
@@ -112,4 +127,4 @@ Compare vs the old baselines: web-animations +1238 new passes, 4 regressions; in
 - input only when the command acted (needs execCommand to report it).
 - iterationComposite, overshooting easings, pseudo-element targets, CSS animations as
   Animation subclasses, effect values responding to base-style changes (responsive/).
-- textInput / TextEvent, cut/paste events for text controls, layerX.
+- textInput / TextEvent, layerX, selectionStart/End wired to Blitz's editor.

@@ -104,7 +104,12 @@ impl App {
             if PASTE.swap(false, Relaxed) {
                 if let Some(text) = arena::outside(clip_get) {
                     let text = String::from(text.as_str());
-                    EventDriver::new(&mut rt(p).doc, Bridge(p)).handle_ui_event(UiEvent::new(UiEventData::Paste(text), now()));
+                    // paste / beforeinput first (input/bridge.rs); a cancel skips the paste.
+                    let r = rt(p);
+                    let prevented = r.js.has_ctx() && js::call(ctx(r), "__sarko_text_paste", 0.0, Some(&text)) != 0.0;
+                    if !prevented {
+                        EventDriver::new(&mut rt(p).doc, Bridge(p)).handle_ui_event(UiEvent::new(UiEventData::Paste(text), now()));
+                    }
                 }
             }
             if !KEY_PREVENTED.get() && !activated {

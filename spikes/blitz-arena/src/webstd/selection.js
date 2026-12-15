@@ -363,7 +363,8 @@
   function userEdit(inputType, cmd, data, dt, before, noBefore, gran) {
     const host = hostOf(selection.anchorNode);
     if (!host) return 0;
-    const init = { inputType, data, dataTransfer: dt || null };
+    // In an editing host the pasted/dropped content travels in dataTransfer and data is null.
+    const init = { inputType, data: dt ? null : data, dataTransfer: dt || null };
     const ranges = noBefore ? [] : targetRanges(inputType, gran);
     if (!noBefore && !fire(host, 'beforeinput', globalThis.InputEvent, Object.assign({ cancelable: true, targetRanges: ranges }, init))) return 1;
     if (before) before();

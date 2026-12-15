@@ -86,6 +86,18 @@ pub(super) const SHIM: &str = r#"(function () {
   const TEXTLIKE = /^(text|search|url|tel|email|password|number|)$/;
   const textControl = (t) => !t.disabled && !t.readOnly && (t.localName === 'textarea' || (t.localName === 'input' && TEXTLIKE.test(String(t.getAttribute('type') || '').toLowerCase())));
   const checkable = (t) => t.localName === 'input' && (t.type === 'checkbox' || t.type === 'radio');
+  // Blitz pastes into a text control (input/keyboard.rs, the clipboard text read): paste, then
+  // beforeinput insertFromPaste; 1 = cancelled.
+  globalThis.__sarko_text_paste = (_, text) => {
+    const t = active;
+    if (!t || !textControl(t)) return 0;
+    const dt = new globalThis.DataTransfer();
+    dt.setData('text/plain', text);
+    if (!fire(t, 'paste', { clipboardData: dt }, globalThis.ClipboardEvent, true)) return 1;
+    if (!fire(t, 'beforeinput', { inputType: 'insertFromPaste', data: text, dataTransfer: null, isComposing: false }, IE, true)) return 1;
+    pendingInput = [t, 'insertFromPaste', text];
+    return 0;
+  };
   globalThis.__sarko_iok = () => 1;
   globalThis.__sarko_ipoll = () => 1;
   // Returns 1 if the default action was prevented.
@@ -115,6 +127,14 @@ pub(super) const SHIM: &str = r#"(function () {
     if (ok && type === 'keydown' && p.key.length === 1 && !p.ctrlKey) ok = fire(t, 'keypress', p);
     // https://w3c.github.io/input-events/#event-type-beforeinput: before a text control's
     // edit (Blitz edits in the keydown's default action, which a cancel prevents).
+    // Cut in a text control: the cut event, then beforeinput deleteByCut, before Blitz's cut
+    // (https://w3c.github.io/clipboard-apis/#clipboard-actions). Paste: __sarko_text_paste.
+    if (ok && type === 'keydown' && p.ctrlKey && !p.altKey && String(p.key).toLowerCase() === 'x' && textControl(t) && d.textSel) {
+      const dt = new globalThis.DataTransfer();
+      ok = fire(t, 'cut', { clipboardData: dt }, globalThis.ClipboardEvent, true)
+        && fire(t, 'beforeinput', { inputType: 'deleteByCut', data: null, dataTransfer: null, isComposing: false }, IE, true);
+      pendingInput = ok ? [t, 'deleteByCut', null] : null;
+    }
     if (ok && type === 'keydown' && !p.ctrlKey && !p.altKey && textControl(t)) {
       const k = p.key;
       const it = [...k].length === 1 ? 'insertText' : k === 'Backspace' ? 'deleteContentBackward' : k === 'Delete' ? 'deleteContentForward' : k === 'Enter' && t.localName === 'textarea' ? 'insertLineBreak' : null;
@@ -183,7 +203,18 @@ impl EventHandler for Bridge {
             eprintln!("input: {} {:?}", event.name(), target);
         }
         let id = if target == doc.inner().root_node().id { 0.0 } else { target.as_u64() as f64 };
-        let json = event_json(event);
+        let mut json = event_json(event);
+        // Key events on a text control say whether its editor has a selection (the shim's cut
+        // check; selectionStart/End are not wired to the editor yet).
+        if matches!(event.data, D::KeyDown(_)) {
+            let inner = doc.inner();
+            let ti = inner.get_node(target).and_then(|n| n.element_data()).and_then(|e| e.text_input_data());
+            let sel = ti.and_then(|t| t.editor.selected_text()).is_some_and(|s| !s.is_empty());
+            drop(inner);
+            if sel {
+                json.insert_str(json.len() - 1, r#","textSel":true"#);
+            }
+        }
         let prevented = js::call(ctx(r), "__sarko_input", id, Some(&json)) != 0.0;
         if prevented {
             state.prevent_default();
