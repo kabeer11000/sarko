@@ -1,8 +1,10 @@
 //! Process mode of the browser shell (default; `SARKO_PROCESS=0` keeps every tab in this
 //! process): each tab runs in its own sandboxed `sarko_content` process (ipc::tabs). This
 //! process keeps the window, the chrome (still an `App` whose tab list mirrors `Tabs`) and the
-//! network (the content processes fetch through it). Frames arrive as CPU pixels in shared
-//! memory and are composed under the chrome here.
+//! network (the content processes fetch through it) and the profile store (their storage
+//! requests run here). With a GPU, content processes send their frames as vello scenes this
+//! process rasters with the chrome (ipc/scene.rs); without one, CPU pixels in shared memory
+//! composed under the chrome (tasks/process2.md).
 
 use super::{cursor_style, dom_key, letter};
 use blitz_arena::engine::*;
@@ -12,7 +14,6 @@ use blitz_arena::ipc::os::Sandbox;
 use blitz_arena::ipc::{mods_to_bits, Msg};
 use minifb::{Key, KeyRepeat, MouseButton, MouseMode, Window};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
 /// The content binary beside this exe, if process mode is on and it exists.
 pub fn content_exe() -> Option<PathBuf> {
@@ -155,7 +156,55 @@ fn blit(buf: &mut [u32], w: usize, h: usize, tabs: &Tabs) {
     }
 }
 
+/// The window's GPU renderer, if there is a GPU (SARKO_RENDER=cpu: pixels as before). Content
+/// processes then send scenes.
+fn gpu_renderer(window: &Window, app: &mut App, tabs: &mut Tabs) {
+    if std::env::var("SARKO_RENDER").is_ok_and(|v| v == "cpu") {
+        return;
+    }
+    let (w, h) = window.get_size();
+    let r = blitz_arena::render::Renderer::new(window, w as u32, h as u32);
+    if r.retains_regions() {
+        return; // no GPU: vello_cpu here would only repeat the content process's raster
+    }
+    tabs.gpu = true;
+    tabs.pack = std::sync::Arc::new(app.files.iter().map(|f| f.1).collect());
+    app.renderer = Some(r);
+}
+
+/// Paint chrome and the active tab's frame through the GPU renderer and present.
+fn present_gpu(window: &mut Window, app: &mut App, tabs: &Tabs, chrome_changed: bool) -> bool {
+    if chrome_changed {
+        app.render_chrome(); // builds the chrome documents; paint_chrome draws them
+    }
+    let (w, h) = (app.w as u32, app.h as u32);
+    let region = (0, CHROME_H as u32, w, h - CHROME_H as u32);
+    let t = &tabs.tabs[tabs.active];
+    let r = app.renderer.as_mut().expect("gpu renderer");
+    match &t.scene {
+        Some(s) => r.paint_scene(s, region),
+        // A process that fell back to pixels (scene too big for its section).
+        None if t.frame_w > 0 && t.frame.len() >= (t.frame_w * t.frame_h) as usize => {
+            let rgba: Vec<u8> = t.frame.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8, 255]).collect();
+            let img = vello::peniko::ImageData { data: rgba.into(), format: vello::peniko::ImageFormat::Rgba8, alpha_type: vello::peniko::ImageAlphaType::Alpha, width: t.frame_w, height: t.frame_h };
+            r.fill(region, 0xffffff);
+            r.draw_image(&img, 0.0, CHROME_H as f64);
+        }
+        None => r.fill(region, if t.proc.is_some() { 0xffffff } else { 0xe8e8ec }),
+    }
+    app.paint_chrome();
+    let r = app.renderer.as_mut().expect("gpu renderer");
+    match r.present() {
+        Some(px) => window.update_with_buffer(px, w as usize, h as usize).is_ok(),
+        None => {
+            window.update();
+            true
+        }
+    }
+}
+
 pub fn run(mut window: Window, mut app: App, input: std::rc::Rc<std::cell::RefCell<Vec<u32>>>, mut tabs: Tabs) {
+    gpu_renderer(&window, &mut app, &mut tabs);
     if std::env::args().any(|a| a == "--fresh") || !tabs.restore_session() {
         tabs.open(HOME);
     }
@@ -173,13 +222,20 @@ pub fn run(mut window: Window, mut app: App, input: std::rc::Rc<std::cell::RefCe
     let mut wheel_left = 0.0f64;
     let mut shown = (usize::MAX, 0u64); // (active tab, frame generation) on screen
     let mut generation = 0u64;
+    // HTTP auth prompt in the address bar, as in-process: (tab index, challenge, "user:password").
+    let mut auth: Option<(usize, blitz_arena::net::Challenge, String)> = None;
     while window.is_open() {
+        // Profile store and cookie jar: the content processes' storage runs here (ipc broker).
+        blitz_arena::web::frame(&app);
         let (w, h) = window.get_size();
         let (w, h) = (w.max(1), h.max(CHROME_H + 1));
         if (w, h) != (app.w, app.h) || buf.len() != w * h {
             (app.w, app.h) = (w, h);
             buf = vec![0xffffff; w * h];
             tabs.resize(w as u32, (h - CHROME_H) as u32);
+            if let Some(r) = app.renderer.as_mut() {
+                r.resize(w as u32, h as u32);
+            }
             app.chrome_dirty = true;
             shown.0 = usize::MAX;
         }
@@ -190,7 +246,25 @@ pub fn run(mut window: Window, mut app: App, input: std::rc::Rc<std::cell::RefCe
         let i = tabs.active;
         let chars: Vec<u32> = std::mem::take(&mut *input.borrow_mut());
         let typed: String = chars.into_iter().filter_map(char::from_u32).filter(|c| !c.is_control()).collect();
-        if let Some(e) = &mut app.edit {
+        if auth.is_none() {
+            if let Some((i, ch)) = tabs.auth_challenges().into_iter().next() {
+                // The status line shows the active tab's note (mirror).
+                tabs.activate(i);
+                tabs.tabs[i].note = format!("{} sign-in for \"{}\": type user:password and press Enter (Esc cancels)", ch.scheme, ch.realm);
+                auth = Some((i, ch, String::new()));
+            }
+        }
+        if let Some((_, _, secret)) = &mut auth {
+            if !ctrl {
+                secret.push_str(&typed);
+            }
+            // The user name shows, the password is masked.
+            app.edit = Some(match secret.split_once(':') {
+                Some((u, p)) => format!("{u}:{}", "*".repeat(p.chars().count())),
+                None => secret.clone(),
+            });
+            app.chrome_dirty = true;
+        } else if let Some(e) = &mut app.edit {
             if !ctrl && !typed.is_empty() {
                 e.push_str(&typed);
                 app.chrome_dirty = true;
@@ -200,6 +274,26 @@ pub fn run(mut window: Window, mut app: App, input: std::rc::Rc<std::cell::RefCe
         }
         for key in window.get_keys_pressed(KeyRepeat::Yes) {
             app.chrome_dirty = true;
+            if let Some((ti, ch, secret)) = &mut auth {
+                match key {
+                    Key::Enter | Key::NumPadEnter => {
+                        let (user, pass) = secret.split_once(':').unwrap_or((secret.as_str(), ""));
+                        let (user, pass, ti, ch) = (user.to_string(), pass.to_string(), *ti, ch.clone());
+                        tabs.answer_auth(ti, &ch, &user, &pass);
+                    }
+                    Key::Escape => {}
+                    Key::Backspace => {
+                        secret.pop();
+                        continue;
+                    }
+                    _ => continue,
+                }
+                if let Some(t) = tabs.tabs.get_mut(*ti) {
+                    t.note.clear();
+                }
+                (auth, app.edit) = (None, None);
+                continue;
+            }
             if let Some(e) = &mut app.edit {
                 match key {
                     Key::Enter | Key::NumPadEnter => {
@@ -331,6 +425,22 @@ pub fn run(mut window: Window, mut app: App, input: std::rc::Rc<std::cell::RefCe
         }
 
         let content = shown != (a, generation);
+        if app.renderer.is_some() {
+            if content || app.chrome_dirty || app.renderer.as_mut().is_some_and(|r| r.take_repaint()) {
+                if app.chrome_dirty {
+                    mirror(&mut app, &tabs);
+                    window.set_title(&format!("{} - sarko (Blitz) [process per tab]", tabs.tabs[a].title));
+                }
+                shown = (a, generation);
+                let chrome = std::mem::take(&mut app.chrome_dirty);
+                if !present_gpu(&mut window, &mut app, &tabs, chrome) {
+                    break;
+                }
+            } else {
+                window.update();
+            }
+            continue;
+        }
         if app.chrome_dirty {
             mirror(&mut app, &tabs);
             app.render_chrome();
@@ -352,91 +462,5 @@ pub fn run(mut window: Window, mut app: App, input: std::rc::Rc<std::cell::RefCe
         }
     }
     tabs.save_session();
-}
-
-/// `browser --selftest --process`: tabs as processes, hibernate = process exit, revive in a
-/// new process pixel-identical, session restore across browser runs.
-pub fn selftest(exe: PathBuf, dir: &Path) -> bool {
-    let mut ok = true;
-    let mut check = |name: &str, pass: bool| {
-        println!("  [{}] {name}", if pass { "PASS" } else { "FAIL" });
-        ok &= pass;
-    };
-    // Scratch folder for tab snapshots and the session (never the user's own session).
-    let scratch = std::env::var_os("SARKO_DATA").map_or_else(|| std::env::temp_dir().join("sarko-proc-selftest"), |d| PathBuf::from(d).join("proc-selftest"));
-    let _ = std::fs::remove_dir_all(&scratch);
-    println!("process selftest: tab folders in {}", scratch.display());
-    let mut tabs = new_tabs(exe.clone(), dir, Some(&scratch), 1100, 800);
-    let sites = ["https://example.com/", "https://en.wikipedia.org/wiki/Hibernation_(computing)"];
-    for s in sites {
-        tabs.open(s);
-    }
-    let mut hashes = Vec::new();
-    for i in 0..sites.len() {
-        tabs.active = i;
-        match settle(&mut tabs, i) {
-            Some(h) => hashes.push(h),
-            None => {
-                println!("  tab {i} never settled: {}", tabs.tabs[i].note);
-                return false;
-            }
-        }
-        let pid = tabs.tabs[i].proc.as_ref().map_or(0, |c| c.child.pid);
-        println!("  tab {i} pid {pid}: {}", tabs.tabs[i].title);
-    }
-    for i in 0..sites.len() {
-        let pid = tabs.tabs[i].proc.as_ref().map_or(0, |c| c.child.pid);
-        let r = tabs.hibernate(i, false);
-        println!("  tab {i}: {}", tabs.tabs[i].note);
-        check(&format!("tab {i} hibernated, process {pid} gone"), r.is_ok() && tabs.tabs[i].proc.is_none());
-        let t0 = Instant::now();
-        let r = tabs.revive(i);
-        println!("  tab {i}: {} ({:.1} ms until live)", tabs.tabs[i].note, t0.elapsed().as_secs_f64() * 1000.0);
-        tabs.tabs[i].dirty = true;
-        let h = settle(&mut tabs, i);
-        check(&format!("tab {i} revived in a new process, pixel-identical"), r.is_ok() && h == Some(hashes[i]));
-    }
-    // Session: hibernate everything durably, then a second broker restores and revives.
-    tabs.save_session();
-    drop(tabs);
-    let mut tabs = new_tabs(exe, dir, Some(&scratch), 1100, 800);
-    check("session restored", tabs.restore_session() && tabs.tabs.len() == sites.len());
-    for i in 0..sites.len().min(tabs.tabs.len()) {
-        tabs.activate(i);
-        let h = settle(&mut tabs, i);
-        check(&format!("tab {i} restored in a new broker, pixel-identical"), h == Some(hashes[i]));
-    }
-    println!("{}", if ok { "PROCESS SELFTEST PASS" } else { "PROCESS SELFTEST FAIL" });
-    ok
-}
-
-/// Frames until two in a row match with no loading in between (styles resolved at paint start
-/// more fetches); returns the frame hash.
-fn settle(tabs: &mut Tabs, i: usize) -> Option<u64> {
-    use std::hash::{Hash, Hasher};
-    let t0 = Instant::now();
-    let mut last = None;
-    while t0.elapsed() < Duration::from_secs(60) {
-        tabs.pump();
-        let t = &tabs.tabs[i];
-        t.proc.as_ref()?;
-        if t.loading || t.rendering {
-            std::thread::sleep(Duration::from_millis(20));
-            continue;
-        }
-        if t.frame_w != 0 && !t.dirty {
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            t.frame.hash(&mut h);
-            let h = h.finish();
-            if last == Some(h) {
-                return last;
-            }
-            last = Some(h);
-            std::thread::sleep(Duration::from_millis(300));
-            tabs.tabs[i].dirty = true; // force one more frame to compare
-        }
-        tabs.request_frame(i);
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    None
+    blitz_arena::web::flush_profile();
 }

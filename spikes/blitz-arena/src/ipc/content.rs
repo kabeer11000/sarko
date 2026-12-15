@@ -25,10 +25,11 @@ use std::time::{Duration, Instant};
 const TAB: u64 = 1;
 
 type Waiting = Arc<Mutex<HashMap<u32, Sender<Result<Response, String>>>>>;
-
 /// Routes the Fetcher's requests to the broker (runs on Fetcher worker threads, outside arenas).
 struct BrokerNet {
     tx: Arc<Mutex<File>>,
+    /// Queued storage writes go first (a cookie set by script before a fetch must apply).
+    calls: super::services::Calls,
     waiting: Waiting,
     next: AtomicU32,
 }
@@ -39,10 +40,27 @@ impl Interceptor for BrokerNet {
         let (s, r) = channel();
         self.waiting.lock().unwrap().insert(id, s);
         let m = Msg::Fetch { id, url: req.url.clone(), method: req.method.clone(), kind: req.kind.into(), headers: req.headers.clone(), body: req.body.take() };
+        self.calls.flush();
         if super::send(&mut *self.tx.lock().unwrap(), &m).is_err() {
             return Verdict::Block("broker gone".into());
         }
-        r.recv().map_or_else(|_| Verdict::Block("broker gone".into()), Verdict::Respond)
+        let res = match r.recv() {
+            Ok(res) => res,
+            Err(_) => return Verdict::Block("broker gone".into()),
+        };
+        // The broker saved a download ("<marker><path>" or "<marker>!<error>"): the tab keeps
+        // its page and reports it, as with an in-process download (forms/nav.rs).
+        if let Err(e) = &res {
+            if let Some(rest) = e.strip_prefix(net::DOWNLOADED) {
+                let saved = match rest.strip_prefix('!') {
+                    Some(err) => Err(err.to_string()),
+                    None => Ok(std::path::PathBuf::from(rest)),
+                };
+                crate::forms::note_download(req.tab, req.req, saved);
+                return Verdict::Respond(Err(net::DOWNLOADED.into()));
+            }
+        }
+        Verdict::Respond(res)
     }
     fn is_download(&self, _: &RequestInfo, _: &net::Head) -> bool {
         false
@@ -105,6 +123,12 @@ struct Proc {
     pointer: Option<(f32, f32)>,
     scroll: f64,
     dirty_sent: bool,
+    /// The renderer not in use: the CPU one while the broker asks for scenes, or the recorder.
+    other: Option<Renderer>,
+    scene_tx: super::scene::Tx,
+    /// A frame's scene did not fit the section: pixels from then on (ponytail: per process;
+    /// sending big images over the pipe instead would keep the GPU path).
+    scene_too_big: bool,
 }
 
 /// `sarko_content --content <pipe-in> <pipe-out> <section> <w> <h> <seed> <section bytes>`
@@ -138,7 +162,7 @@ pub fn main(a: &[String]) {
         unsafe { std::env::set_var("SARKO_GLYPH_CACHE", "0") };
     }
     // The job (Windows) blocks the OS clipboard and win32k lockdown would fault on user32:
-    // pages get a process-local clipboard. ponytail: brokered Clipboard messages (process-model.md).
+    // the broker's clipboard is used (ipc/services.rs; the process-local one until then).
     crate::input::use_fake_clipboard();
     let want = if std::env::var("SARKO_RENDER").is_ok_and(|v| v == "gpu") { Want::Gpu } else { Want::Cpu };
     let renderer = Renderer::offscreen(want, w, h + CHROME_H as u32);
@@ -171,10 +195,15 @@ pub fn main(a: &[String]) {
         exiting: false,
         shell: Default::default(),
     };
+    // Storage, clipboard and file picks go to the broker (ipc/services.rs).
+    let calls = super::services::Calls::new(tx.clone());
+    calls.install();
     let waiting: Waiting = Arc::default();
-    app.fetcher.set_interceptor(Some(Arc::new(BrokerNet { tx: tx.clone(), waiting: waiting.clone(), next: AtomicU32::new(1) })));
-
-    let (mtx, mrx) = channel();
+    app.fetcher.set_interceptor(Some(Arc::new(BrokerNet { tx: tx.clone(), calls: calls.clone(), waiting: waiting.clone(), next: AtomicU32::new(1) })));
+    // Messages for the loop; None only wakes it.
+    let (mtx, mrx) = channel::<Option<Msg>>();
+    calls.set_waker(mtx.clone());
+    let reader_calls = calls.clone();
     std::thread::spawn(move || loop {
         match super::recv(&mut from) {
             Ok(Some(Msg::FetchDone { id, res })) => {
@@ -182,14 +211,17 @@ pub fn main(a: &[String]) {
                     let _ = s.send(res);
                 }
             }
+            Ok(Some(Msg::CallDone { id, res })) => reader_calls.done(id, res),
+            Ok(Some(Msg::LsChanged { origin, op, key, value })) => super::services::Calls::ls_changed(&origin, op, &key, &value),
             Ok(Some(m)) => {
-                let _ = mtx.send(m);
+                let _ = mtx.send(Some(m));
             }
             // Broker gone: nothing left to serve.
             _ => std::process::exit(0),
         }
     });
     let reply = |m: Msg| {
+        calls.flush();
         if super::send(&mut *tx.lock().unwrap(), &m).is_err() {
             std::process::exit(0);
         }
@@ -201,7 +233,7 @@ pub fn main(a: &[String]) {
     reply(Msg::Ready { backend, fonts, init_us, probe: probe(&confined) });
 
     let scratch = vec![0u32; app.w * CHROME_H];
-    let mut p = Proc { app, section, scratch, mods: Mods::default(), pointer: None, scroll: 0.0, dirty_sent: false };
+    let mut p = Proc { app, section, scratch, mods: Mods::default(), pointer: None, scroll: 0.0, dirty_sent: false, other: None, scene_tx: Default::default(), scene_too_big: false };
     let mut seen = Seen::default();
     loop {
         let app = &p.app;
@@ -214,8 +246,8 @@ pub fn main(a: &[String]) {
             (false, None) => mrx.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
         match m {
-            Ok(m) => p.handle(m, &reply),
-            Err(RecvTimeoutError::Timeout) => {}
+            Ok(Some(m)) => p.handle(m, &reply),
+            Ok(None) | Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
         if p.app.tabs.is_empty() {
@@ -225,6 +257,8 @@ pub fn main(a: &[String]) {
         p.app.tick_js();
         p.app.tick_input();
         p.after_input(&reply);
+        // Titles are otherwise refreshed by painting, and a background tab is not painted.
+        p.app.refresh_title(0);
         // Fresh, not the `busy` from before the pump: when the last load just finished, this
         // State is the only `loading: false` the broker gets before the loop sleeps.
         let s = p.seen();
@@ -236,6 +270,7 @@ pub fn main(a: &[String]) {
             p.dirty_sent = true;
             reply(Msg::Dirty);
         }
+        calls.flush(); // storage writes of this turn
     }
 }
 
@@ -278,6 +313,19 @@ impl Proc {
                 self.app.pointer_move(x, y, Mods::default());
             }
         }
+    }
+
+    /// Record scenes for the broker's GPU (`scene`) or raster pixels on the CPU.
+    fn use_scene(&mut self, scene: bool) {
+        let recording = self.app.renderer.as_ref().is_some_and(|r| r.scene().is_some());
+        if scene == recording {
+            return;
+        }
+        let (w, h) = (self.app.w as u32, self.app.h as u32);
+        let mut r = self.other.take().unwrap_or_else(|| if scene { Renderer::recorder(w, h) } else { Renderer::offscreen(Want::Cpu, w, h) });
+        r.resize(w, h);
+        self.other = self.app.renderer.replace(r);
+        self.app.content_dirty = true;
     }
 
     fn scroll_page(&mut self, k: f64) {
@@ -378,17 +426,36 @@ impl Proc {
                 let url = t.url().to_string();
                 app.load(0, url, false);
             }
-            Msg::Render if live => {
+            Msg::Render { scene } if live => {
                 let t0 = Instant::now();
+                let scene = scene && !self.scene_too_big;
+                self.use_scene(scene);
+                let app = &mut self.app;
                 app.render_content(&mut self.scratch);
                 app.content_dirty = false;
                 self.dirty_sent = false;
                 let (w, h) = (app.w, app.h - CHROME_H);
+                if scene {
+                    let r = app.renderer.as_mut().expect("recorder");
+                    // Safety: the section stays mapped while self lives, and the broker reads it
+                    // only after `Frame` (one Render in flight).
+                    let out = unsafe { std::slice::from_raw_parts_mut(self.section.ptr, self.section.len) };
+                    let n = r.scene().and_then(|s| self.scene_tx.encode(s, w as u32, h as u32, out));
+                    r.present();
+                    if let Some(n) = n {
+                        return reply(Msg::Frame { w: w as u32, h: h as u32, us: t0.elapsed().as_micros() as u64, scene: n as u32 });
+                    }
+                    eprintln!("content: a frame's scene does not fit the {} MB section; CPU raster from now on", self.section.len >> 20);
+                    self.scene_too_big = true;
+                    self.use_scene(false);
+                    self.app.render_content(&mut self.scratch);
+                }
+                let app = &mut self.app;
                 let Some(frame) = app.renderer.as_mut().and_then(|r| r.present()) else { return err("no frame".into()) };
                 // Safety: Resize keeps w * h within the section, which holds section.len bytes.
                 let out = unsafe { std::slice::from_raw_parts_mut(self.section.ptr as *mut u32, w * h) };
                 out.copy_from_slice(&frame[CHROME_H * w..CHROME_H * w + w * h]);
-                reply(Msg::Frame { w: w as u32, h: h as u32, us: t0.elapsed().as_micros() as u64 });
+                reply(Msg::Frame { w: w as u32, h: h as u32, us: t0.elapsed().as_micros() as u64, scene: 0 });
             }
             Msg::Hibernate { durable, file } if live => {
                 let t0 = Instant::now();

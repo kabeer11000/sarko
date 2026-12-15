@@ -3,7 +3,7 @@
 //! the broker's cookie jar, proxy and user agent apply to every tab.
 
 use super::os::{self, Child, Sandbox, Section};
-use super::{recv, send, Msg};
+use super::{recv, send, services, Msg};
 use std::fs::File;
 use std::io;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
@@ -32,6 +32,8 @@ pub struct Content {
     pub rx: Receiver<Msg>,
     section: Section,
     pub spawned: Instant,
+    /// Blobs this process's scenes refer to (GPU presentation, ipc/scene.rs).
+    pub scene_rx: Option<super::scene::Rx>,
 }
 
 impl Content {
@@ -52,17 +54,41 @@ impl Content {
         let mut from = os::into_file(from_r);
         let (mtx, rx) = channel();
         let (net_tx, allow_file, pid) = (tx.clone(), o.allow_file, child.pid);
+        let served = services::Served::new(child.pid, tx.clone());
         std::thread::spawn(move || loop {
             match recv(&mut from) {
                 Ok(Some(Msg::Fetch { id, url, method, kind, headers, body })) => {
-                    let tx = net_tx.clone();
+                    let (tx, mtx) = (net_tx.clone(), mtx.clone());
                     std::thread::spawn(move || {
                         let res = if url.starts_with("file:") && !allow_file {
                             Err("file: URLs are not served to content processes".into())
+                        } else if kind == "document" || kind == "download" {
+                            // Downloads are saved here; the process only hears where they went.
+                            let ic = services::Downloads { dir: crate::forms::downloads_dir(), saved: Default::default() };
+                            let mut info = crate::net::RequestInfo { tab: 0, req: id, url, method, kind: services::kind(&kind), initiator: None, headers, body };
+                            let res = crate::net::fetch_or_download(&mut info, &ic);
+                            match ic.saved.lock().unwrap().take() {
+                                Some(saved) => {
+                                    let note = saved.as_ref().map_or_else(|e| format!("download failed: {e}"), |p| format!("downloaded {}", p.display()));
+                                    let _ = mtx.send(Msg::Error { text: note }); // the tab's status line
+                                    Err(format!("{}{}", crate::net::DOWNLOADED, saved.map_or_else(|e| format!("!{e}"), |p| p.display().to_string())))
+                                }
+                                None => res,
+                            }
                         } else {
                             crate::net::fetch_kind(&url, &method, body, &headers, &kind)
                         };
                         let _ = send(&mut *tx.lock().unwrap(), &Msg::FetchDone { id, res });
+                    });
+                }
+                // Broker services in arrival order: a write the page did not wait for is applied
+                // before any later read from the same process.
+                Ok(Some(Msg::Call { id, op, url, a, b, reply })) => {
+                    let tx = net_tx.clone();
+                    served.serve(id, op, &url, &a, &b, move |m| {
+                        if reply {
+                            let _ = send(&mut *tx.lock().unwrap(), &m);
+                        }
                     });
                 }
                 Ok(Some(m)) => {
@@ -77,7 +103,7 @@ impl Content {
                 }
             }
         });
-        Ok(Content { child, tx, rx, section, spawned })
+        Ok(Content { child, tx, rx, section, spawned, scene_rx: None })
     }
 
     pub fn send(&self, m: &Msg) -> io::Result<()> {
@@ -151,6 +177,16 @@ impl Content {
         let file = self.child.send_file(&f).map_err(|e| e.to_string())?;
         self.send(&Msg::Revive { file, history, hist }).map_err(|e| e.to_string())?;
         self.wait_for(30, |m| if let Msg::Revived { us } = m { Some(*us) } else { None })
+    }
+
+    /// Decode the scene of `bytes` bytes the process wrote into the section (`Frame`) into
+    /// `scene`; returns its size.
+    pub fn scene(&mut self, bytes: u32, scene: &mut vello::Scene) -> io::Result<(u32, u32)> {
+        let n = (bytes as usize).min(self.section.len);
+        // Safety: n bytes fit in the section, which lives as long as self; the process does not
+        // write it until the next Render.
+        let b = unsafe { std::slice::from_raw_parts(self.section.ptr as *const u8, n) };
+        self.scene_rx.as_mut().ok_or_else(|| io::Error::other("no scene receiver"))?.decode(b, scene)
     }
 
     /// The frame of size (w, h) the process reported with `Frame` (valid until the next

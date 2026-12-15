@@ -1,0 +1,219 @@
+# process2: removing the blockers to process mode as the default
+
+Stream: `process2` (2026-12-15). Goal (tasks/sandbox.md section 4, master-plan M3 process row):
+storage through the broker, GPU presentation, brokered features, then flip the default only if
+every gate and bench budget holds. Owner files: `ipc/**`, `bin/browser_parts/proc_mode.rs`,
+`bin/browser_parts/proc_selftest.rs`, `bin/sarko_content.rs`, `bin/bench_parts/proc.rs`.
+Hook lines in shared files are listed at the end.
+
+## 1. Storage through the broker (done)
+
+Before: localStorage, IndexedDB and `document.cookie` ran in the content process against its
+own `data_dir()` / tab folder and its own (empty) cookie jar. The broker's jar never saw
+`document.cookie` writes, a sandboxed process cannot write the profile, and the broker of
+process mode never loaded or saved `cookies.txt` (`web::frame` only ran in in-process
+`tick_js`), so neither storage nor cookies persisted in process mode.
+
+Now (`ipc/services.rs`, `web/store.rs`):
+- `web/store.rs` is split into `serve(op, url, a, b)` (the old ops 300-309, one profile store)
+  and `native`, which calls `serve` in-process or, in a content process, a remote hook
+  (`store::set_remote`). The content process never initialises a profile, never sets an HTTP
+  cache folder and never reads `cookies.txt` (`store::frame` is a no-op there).
+- Wire: `Msg::Call {id, op, url, a, b, reply}` (tag 74) / `Msg::CallDone {id, Ok(bytes)|Err}`
+  (tag 21). The broker answers calls on the process's pipe reader thread, in arrival order.
+  Reads (get, keys, cookie get, quota-checked set) wait for the answer; remove, clear,
+  `document.cookie = ...` and IndexedDB saves are fire-and-forget: the same pipe and in-order
+  handling mean a later read still sees them. setItem waits because it must throw
+  QuotaExceededError synchronously.
+- The broker loop calls `web::frame(&app)` every iteration (loads `cookies.txt` once, sets the
+  HTTP cache folder, flushes storage and the jar every 2 s) and `flush_profile()` at exit.
+- `document.cookie` and HTTP share the broker's jar both ways (checked).
+- sessionStorage stays in the tab's JS heap (per tab, hibernates with it): nothing to broker.
+
+Security note: the broker trusts the URL a content process sends with a storage op. Without
+site isolation a compromised content process can already fetch with any site's cookies, so an
+origin check here adds nothing yet; with process grouping per site the broker should derive
+the origin from the process's site lock instead.
+
+localStorage is cached per origin in the content process (Chromium does the same): the first
+access loads the whole area (`op::LS_LOAD`, one round trip), reads are local, writes update
+the cache, are queued and sent in one pipe write per loop turn (before any reply, fetch or
+synchronous call, so effects keep their order; the queue also flushes at 256 KB), and the
+broker forwards each write to every other process that cached the origin (`Msg::LsChanged`).
+Ordering argument: the broker registers a process as a watcher before it takes the snapshot
+and answers under the pipe lock, so another process's write is either in the snapshot or its
+`LsChanged` arrives after the answer (applying it twice is harmless). Conflicting writes
+from two processes converge on the broker's order.
+
+Latency per call (`tests/storage-bench.html`, 4000 calls, release, loaded desktop):
+
+| | getItem | setItem | document.cookie get |
+|---|---|---|---|
+| in-process (`--probe file://.../storage-bench.html`, 2 runs) | 3.4 / 4.2 us | 3.7 / 5.2 us | 1.9 / 2.2 us (file: page, empty jar path) |
+| process mode, every op a round trip (first version) | 72 us | 60 us | 74 us |
+| + content-side cache | 4.1 us | 48 us | 83 us |
+| + batched writes (final) | **3.9 us** | **7.3 us** | 150 us (round trip; see section 5) |
+
+The round trip (page thread -> pipe -> broker reader thread -> pipe -> content reader thread
+-> page thread) costs 60-150 us on this machine under load; that is why only reads that must
+see the jar (cookies) and first loads still make one.
+
+## 2. GPU presentation in process mode (done, first version)
+
+Decision: content processes record **vello scenes** (no GPU device: `Renderer::recorder`),
+write the scene's encoding into their frame section and the broker rasters it on its window
+GPU renderer together with the chrome (`ipc/scene.rs`). Considered and rejected:
+- GPU in each content process: 1.5-2 s device init and 30-100 MB per process, needs win32k
+  (tasks/process-model.md "GPU decision").
+- CPU raster in the content process, GPU only to present the pixels: keeps the slow part.
+- anyrender command recording (anyrender::Scene) and replay: the same amount of serialisation
+  work as vello's encoding, plus a second paint walk in the broker.
+vello's `Encoding` is plain data (path/draw/transform/style streams plus late-bound
+resources), so the broker rasters exactly what an in-process GPU frame would contain.
+Resources: font-pack fonts are pinned at the same address in every process and go over as
+(address, length), checked against the broker's own pack mapping; other blobs (web fonts,
+decoded images, CSS filter images) go over once per process with their id and are dropped on
+both sides after 300 unused frames. Decoding is bounds-checked (resource indices and ranges
+must lie in the decoded streams) and never panics.
+
+Not in this version: retained layers (render_layers.rs) and GPU CSS filters (render_fx.rs)
+run only for in-process documents; a recorded frame is one scene with filters done on the CPU
+(blitz-paint effects). A scene larger than the section (33 MB at 4K) switches that process to
+CPU pixels for good (logged; ponytail, upgrade: big blobs over the pipe in pieces). The
+broker without a GPU (`SARKO_RENDER=cpu`, no adapter) keeps the pixel path.
+
+Broker side in the browser (`proc_mode.rs`): with a GPU, the window gets the same
+`Renderer::new` surface as in-process mode; per presented frame the chrome documents are
+painted through it and the active tab's last scene is appended under them
+(`Renderer::paint_scene`, a clip + `vello::Scene::append`). `Tabs::gpu` makes `request_frame`
+send `Render {scene: true}`; `Frame {scene: n}` means the section holds n bytes of encoding.
+The broker's DPI handling is unchanged (process mode still lays out at device pixels).
+
+Checks (`browser --selftest --process`, release): the broker's GPU raster of a content
+process's scene against that process's own CPU raster: 0.00% (Windows, GTX 1070 Vulkan) and
+0.00-0.03% (Linux VM, llvmpipe) of pixels differ by more than 48 in a channel. Render ->
+decoded scene: example.com 1.2 ms, Wikipedia 2.3-2.6 ms (Windows); 0.5 / 0.8 ms (Linux).
+
+Frame time while scrolling (`bench --only proc`, 30 wheel frames of 40 px, GPU offscreen
+without readback; the desktop was heavily loaded by other agents' builds and tests, so runs
+vary 2-3x; four runs, medians in ms):
+
+| page | in-process (runs) | process (runs) |
+|---|---|---|
+| example.com | 1.04, 2.32, 2.91, 2.09 (median 2.2) | 4.93, 1.00, 1.86 (median 1.9; 4th run: spare process timed out under load) |
+| Wikipedia | 5.51, 2.17, 6.77, 3.12 (median 4.3) | 5.56, 6.37, 7.82, 5.82 (median 6.1) |
+
+Wikipedia is about 40% slower per scroll frame in process mode, over the +15% budget: the
+in-process renderer scrolls retained layers (render_layers.rs), a content process re-records
+and the broker re-rasters the whole viewport each frame (section 5, item 2). Small pages are
+equal within noise.
+
+## 3. Brokered features
+
+| feature | status | how |
+|---|---|---|
+| storage (localStorage, IndexedDB, cookies) | done | section 1 |
+| clipboard | done | `input::set_clipboard_remote`: copy, cut, paste and `navigator.clipboard.writeText` use the broker's clipboard (`op::CLIP_SET/GET`) |
+| file pickers | done | the content process's `api::policy` asks the broker (`op::PICK`), the broker shows the dialog; the process reads the chosen files through the broker in 16 MB pieces (`op::FILE_STAT/READ`), only paths the user picked in that process |
+| downloads | done | document and download fetches run through `net::fetch_or_download` in the broker with the shell's download rules; the file is saved there, the content process gets `DOWNLOADED<path>` and keeps its page (`forms::note_download`) |
+| HTTP auth prompt | done | the broker fetched, so the 401 challenge is its own: `Tabs::auth_challenges` matches it to the tab, the address bar prompts as in-process, `Tabs::answer_auth` stores the credentials and reloads |
+| drag and drop from other apps | done before (dnd2) | `OsDrag` / `DragOp` |
+| IME | not a process-mode gap | the in-process shell has no IME either (minifb); composition text would arrive as `Text` |
+| media playback | **not brokered** | see section 5 |
+
+## 4. Default flip: not done
+
+Process mode stays opt-in (`SARKO_PROCESS=1`). Every check that exists for it passes
+(`--process` on Windows and Linux, the sandbox probe on both), but the conditions of the brief
+are not met:
+- media playback does not work in a sandboxed content process (section 5, item 1): flipping
+  would break every `<video>`/`<audio>` page;
+- scroll frame time on a large page is about +40% (budget +15%) until content frames keep
+  retained layers (section 5, item 2);
+- the bench numbers of this session come from a heavily loaded desktop (hibernate times
+  varied from 12 ms to 15.5 s between runs); revive/hibernate budgets cannot be judged from them. The
+  sandbox stream's quiet-machine numbers (tasks/sandbox.md) stand: warm revive 3.7-4.4 ms,
+  re-hibernate 5-10 ms.
+What the flip itself is, once those are done: `content_exe()` in proc_mode.rs returns the
+content binary unless `SARKO_PROCESS=0` (one condition), and the settings page gets the
+switch.
+
+Per-tab cost in process mode (bench, Wikipedia): content process 61-64 MB private / 83-85 MB
+working set vs 48-50 MB arena in-process (the arena is not all of a tab's in-process memory;
+the process adds about 7 MB fixed cost, tasks/process-model.md). Idle CPU, content process +
+broker loop: 12.5 ms/s vs 24.8 ms/s in-process for the same page (one run).
+
+## 5. Remaining blockers
+
+1. **Media playback** (the main one). `media/player.rs` runs Media Foundation (it fetches the
+   URL itself), D3D11 decode and WASAPI output on a thread of the content process. Under the
+   AppContainer + win32k lockdown none of that works (no network, no device access), so media
+   elements in process mode do not play. Design (not built): the player is already a service
+   behind `Player::spawn(Src)`, `Cmd`s and a `Shared` state, all outside arenas:
+   - content side: `Player` becomes a proxy: spawn -> `Call {op: MEDIA_OPEN}` with the URL
+     (or MSE), `Cmd`s -> fire-and-forget calls, `Shared` filled from a `MediaState` push
+     (ready, duration, pos, playing, w, h, serial) the broker sends when it changes;
+   - broker side: one real `Player` per (process, element id), owned by `Served`, dropped
+     with the process; MF fetches with the broker's network;
+   - video frames never cross processes: the recorded scene draws a media frame as a stand-in
+     image blob (`media:<id>` key, as `gpu::mirror_blob` does for WebGPU canvases) and the
+     broker substitutes the decoded frame when it rasters (`scene::Rx`); on the pixel path
+     the frame is copied into the section like any image;
+   - MSE: `Feed` bytes go over in `Call`s (16 MB pieces, as file reads).
+   Test: `--process` plays tests/media/*.mp4 in a content process and checks `currentTime`
+   advances and the broker's raster shows the frame.
+2. **Retained layers and GPU CSS filters** for content frames: a recorded frame is one scene
+   (filters on the CPU through blitz-paint). Scrolling a long page re-records the whole
+   viewport each frame instead of moving layers. Upgrade: record `render_layers::LayerFrame`
+   items (each its own scene) and their offsets, cache layer scenes in the broker by id.
+3. **document.cookie reads** are a round trip (75-150 us). A page reading it in a loop is
+   slow; Chromium keeps a per-renderer cookie cache with a shared-memory version counter.
+   Upgrade: same here (the jar bumps a counter in a section the content processes map).
+4. **bfcache in process mode** writes kept pages into the tab folder from the content
+   process (denied on NTFS under the AppContainer; works on exFAT only because it has no
+   ACLs). Needs broker-opened files like `Hibernate`.
+5. **sarko-host** is not on process mode (embed-proc stream, M3 E3).
+6. Scenes larger than the frame section (33 MB at 4K) put that process back on CPU pixels.
+7. IME: none in either mode (minifb shell); not a process-mode gap.
+
+## Gates (this branch, release exes built on the VM, run on the Windows desktop unless noted)
+
+| gate | result |
+|---|---|
+| `SARKO_PROCESS=1 browser --selftest --process` (Windows) | PROCESS SELFTEST PASS, 19 checks (hibernate/revive/session pixel-identical, clipboard x2, file pick, download, HTTP auth, storage x5, GPU scene x2) |
+| same on Linux (VM, `--profile fast`, llvmpipe) | PROCESS SELFTEST PASS, 19 checks |
+| `SARKO_PROBE=1 sarko_content --selftest` Windows | SELFTEST PASS; probe unchanged: home, Documents, TCP, DNS, process start, HKCU write denied; temp writable (exFAT) |
+| same on Linux (VM) | SELFTEST PASS; probe: everything denied (namespaces user+pid+net+ipc, Landlock ABI 8, seccomp); `strace` no longer shows the refused `mkdir` of page storage |
+| `browser --selftest` | pass (session restore pixel-identical in the child) |
+| `--jstest` | all PASS, js errors 0 |
+| `--jsrevive` | JSREVIVE PASS |
+| `--forms` | 43 passed, 0 failed |
+| `--interaction` | 0 failed |
+| `--media` | 16/16 on the second run; first runs 14/16 and 15/16, master's exe also 15/16 on this loaded desktop (flaky "loadedmetadata + canplay", "poster" timing) |
+| `sarko-host --selftest` | 0 failures |
+| unit tests (VM) | `cargo test -p sarko` 27 passed; `blitz-arena --lib ipc` 2 passed (codec, scene round trip + garbage) |
+| `bench --quick --no-c` before/after | no systematic in-process change; both runs vary 2-30x on hibernate and load numbers (loaded desktop), see section 2 for the proc suite |
+
+## Shared-file hook lines (for the lead)
+
+- `src/net.rs`: `DOWNLOADED` is `pub`; new `fetch_or_download(&mut RequestInfo, &dyn
+  Interceptor)` (5 lines).
+- `web/store.rs` (storage stream): `native` split into `serve` + remote hook (`set_remote`,
+  `is_remote`, `replies`), `ls_snapshot`, `Area`/`set`/`origin_of`/`LS_QUOTA` public; `frame`
+  is a no-op in a content process. `web/mod.rs`: `pub mod store`.
+- `render.rs` (render stream): `Backend::Scene` (recorder), `Renderer::recorder`, `scene()`,
+  `paint_scene()`; match arms for it (+54 lines, file now 750 lines: split before adding more).
+- `forms/nav.rs` + `forms/mod.rs`: `save_download`, `note_download`, `downloads_dir`,
+  `pick_files` (shared by the dialog path and the broker), `set_picked_file_reader`.
+- `input/clipboard.rs` + `input/mod.rs`: `set_clipboard_remote`.
+- `bin/browser.rs`: `proc_selftest` module line, `selftest(exe, &dir, &files)`.
+- `bin/bench.rs`: `proc` suite (module, call, markdown, usage line).
+New files: `ipc/scene.rs` (542 lines, 40 of them tests), `ipc/services.rs`,
+`bin/browser_parts/proc_selftest.rs`, `bin/bench_parts/proc.rs`, `tests/storage-bench.html`.
+
+## How to reproduce
+
+    SARKO_PROCESS=1 browser.exe --selftest --process        # Windows; SARKO_DATA on E:
+    SARKO_PROCESS=1 target/fast/browser --selftest --process # Linux VM
+    browser.exe --selftest --probe file:///.../tests/storage-bench.html   (PROBE_EVAL=document.title)
+    bench.exe --quick --no-c --only proc

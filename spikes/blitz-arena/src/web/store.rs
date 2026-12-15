@@ -16,14 +16,21 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// localStorage quota per origin, as in Chromium (bytes of keys + values, UTF-16 ignored).
-const LS_QUOTA: usize = 5 << 20;
+pub const LS_QUOTA: usize = 5 << 20;
 const FLUSH_EVERY: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
-struct Area {
-    map: BTreeMap<String, String>,
-    bytes: usize,
+pub struct Area {
+    pub map: BTreeMap<String, String>,
+    pub bytes: usize,
     dirty: bool,
+}
+
+impl Area {
+    pub fn new(map: BTreeMap<String, String>) -> Area {
+        let bytes = map.iter().map(|(k, v)| k.len() + v.len()).sum();
+        Area { map, bytes, dirty: false }
+    }
 }
 
 struct Profile {
@@ -44,11 +51,7 @@ fn file_name(origin: &str, area: &str) -> String {
 impl Profile {
     fn area(&mut self, origin: &str, kind: &'static str) -> &mut Area {
         let dir = self.dir.join("webstorage");
-        self.areas.entry((origin.to_string(), kind)).or_insert_with(|| {
-            let map: BTreeMap<String, String> = std::fs::read_to_string(dir.join(file_name(origin, kind))).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-            let bytes = map.iter().map(|(k, v)| k.len() + v.len()).sum();
-            Area { map, bytes, dirty: false }
-        })
+        self.areas.entry((origin.to_string(), kind)).or_insert_with(|| Area::new(std::fs::read_to_string(dir.join(file_name(origin, kind))).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()))
     }
 
     fn flush(&mut self) {
@@ -97,7 +100,11 @@ fn load_cookies(dir: &Path) -> String {
     net::save_cookies()
 }
 
-pub(super) fn frame(dir: &Path) {
+pub fn frame(dir: &Path) {
+    // A content process has no profile and no cache folder of its own (its broker has both).
+    if is_remote() {
+        return;
+    }
     arena::outside(|| {
         let Ok(mut g) = PROFILE.lock() else { return };
         match g.as_mut() {
@@ -113,7 +120,7 @@ pub(super) fn frame(dir: &Path) {
     });
 }
 
-pub(super) fn flush() {
+pub fn flush() {
     arena::outside(|| {
         if let Ok(mut g) = PROFILE.lock() {
             if let Some(p) = g.as_mut() {
@@ -124,7 +131,7 @@ pub(super) fn flush() {
 }
 
 /// The storage origin of a page ("https://host[:port]"; file pages share "file").
-fn origin_of(url: &str) -> String {
+pub fn origin_of(url: &str) -> String {
     match url::Url::parse(url) {
         Ok(u) if u.scheme() == "file" => "file".into(),
         Ok(u) => u.origin().ascii_serialization(),
@@ -141,7 +148,7 @@ fn with_area<R>(origin: &str, kind: &'static str, f: impl FnOnce(&mut Area) -> R
     })
 }
 
-fn set(a: &mut Area, k: &str, v: Option<&str>, quota: usize) -> bool {
+pub fn set(a: &mut Area, k: &str, v: Option<&str>, quota: usize) -> bool {
     let old = a.map.get(k).map_or(0, |o| k.len() + o.len());
     let new = v.map_or(0, |v| k.len() + v.len());
     if a.bytes - old + new > quota && new > old {
@@ -180,47 +187,90 @@ fn cookie_set(url: &str, line: &str) {
     let _ = net::set_cookie(url, line);
 }
 
+/// Process mode (tasks/process2.md): the content process has no profile; every storage op goes
+/// to its broker, which runs `serve` against the one profile all tabs share. Arguments: op,
+/// page URL, two string arguments, whether the caller waits for the answer. Set once at
+/// content-process start, outside any arena; the closure only holds the broker pipe.
+pub type Remote = Box<dyn Fn(i32, &str, &str, &str, bool) -> Result<Option<String>, String> + Send + Sync>;
+static REMOTE: std::sync::OnceLock<Remote> = std::sync::OnceLock::new();
+
+pub fn set_remote(r: Remote) {
+    let _ = REMOTE.set(r);
+}
+
+pub fn is_remote() -> bool {
+    REMOTE.get().is_some()
+}
+
+/// Ops whose result the page needs; the others (remove, clear, cookie and IndexedDB writes)
+/// go to the broker without waiting: one pipe handled in order, so a later read sees them.
+pub fn replies(op: i32) -> bool {
+    matches!(op, 300 | 301 | 304 | 305 | 307 | 309)
+}
+
+/// The whole localStorage area of `url`'s origin as JSON: a content process caches it and
+/// reads locally (ipc/services.rs), so getItem costs no round trip.
+pub fn ls_snapshot(url: &str) -> String {
+    with_area(&origin_of(url), "ls", |m| serde_json::to_string(&m.map).unwrap_or_default())
+}
+
+/// One storage op for the page at `url`: Ok(None) = null / undefined, Err = the exception.
+/// The broker runs this for its content processes; `url` then comes from an untrusted process
+/// (no site isolation yet: such a process can already fetch with any site's cookies).
+pub fn serve(op: i32, url: &str, a: &str, b: &str) -> Result<Option<String>, String> {
+    let origin = origin_of(url);
+    let http = url.starts_with("http");
+    Ok(match op {
+        300 => with_area(&origin, "ls", |m| m.map.get(a).cloned()),
+        301 if !with_area(&origin, "ls", |m| set(m, a, Some(b), LS_QUOTA)) => return Err("QuotaExceededError: localStorage is full".into()),
+        301 => None,
+        302 => {
+            with_area(&origin, "ls", |m| set(m, a, None, usize::MAX));
+            None
+        }
+        303 => {
+            with_area(&origin, "ls", |m| {
+                if !m.map.is_empty() {
+                    m.map.clear();
+                    m.bytes = 0;
+                    m.dirty = true;
+                }
+            });
+            None
+        }
+        304 => Some(with_area(&origin, "ls", |m| m.map.keys().cloned().collect::<Vec<_>>().join("\u{1}"))),
+        305 => Some(if http { arena::outside(|| cookie_get(url)) } else { String::new() }),
+        306 => {
+            if http {
+                arena::outside(|| cookie_set(url, a));
+            }
+            None
+        }
+        307 => with_area(&origin, "idb", |m| m.map.get(a).cloned()),
+        308 => {
+            let v = (!b.is_empty()).then_some(b);
+            with_area(&origin, "idb", |m| set(m, a, v, usize::MAX));
+            None
+        }
+        309 => Some(with_area(&origin, "idb", |m| m.map.keys().cloned().collect::<Vec<_>>().join("\u{1}"))),
+        _ => return Err(format!("unknown storage op {op}")),
+    })
+}
+
 pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     let none = Arg::None;
     let arg = |i: usize| a.get(i).unwrap_or(&none);
     let url = page_url(p);
-    let origin = origin_of(&url);
-    match op {
-        300 => with_area(&origin, "ls", |a| a.map.get(arg(0).str()).cloned()).map_or(Ret::Null, Ret::Str),
-        301 => match with_area(&origin, "ls", |a| set(a, arg(0).str(), Some(arg(1).str()), LS_QUOTA)) {
-            true => Ret::Undef,
-            false => Ret::Throw("QuotaExceededError: localStorage is full".into()),
-        },
-        302 => {
-            with_area(&origin, "ls", |a| set(a, arg(0).str(), None, usize::MAX));
-            Ret::Undef
-        }
-        303 => {
-            with_area(&origin, "ls", |a| {
-                if !a.map.is_empty() {
-                    a.map.clear();
-                    a.bytes = 0;
-                    a.dirty = true;
-                }
-            });
-            Ret::Undef
-        }
-        304 => Ret::Str(with_area(&origin, "ls", |a| a.map.keys().cloned().collect::<Vec<_>>().join("\u{1}"))),
-        305 if url.starts_with("http") => Ret::Str(arena::outside(|| cookie_get(&url))),
-        306 if url.starts_with("http") => {
-            arena::outside(|| cookie_set(&url, arg(0).str()));
-            Ret::Undef
-        }
-        305 => Ret::Str(String::new()),
-        306 => Ret::Undef,
-        307 => with_area(&origin, "idb", |a| a.map.get(arg(0).str()).cloned()).map_or(Ret::Null, Ret::Str),
-        308 => {
-            let v = (!arg(1).str().is_empty()).then(|| arg(1).str());
-            with_area(&origin, "idb", |a| set(a, arg(0).str(), v, usize::MAX));
-            Ret::Undef
-        }
-        309 => Ret::Str(with_area(&origin, "idb", |a| a.map.keys().cloned().collect::<Vec<_>>().join("\u{1}"))),
-        _ => Ret::Throw(format!("unknown storage op {op}")),
+    let (a0, a1) = (arg(0).str(), arg(1).str());
+    let res = match REMOTE.get() {
+        Some(r) => arena::outside(|| r(op, &url, a0, a1, replies(op))),
+        None => serve(op, &url, a0, a1),
+    };
+    match res {
+        Ok(Some(s)) => Ret::Str(s),
+        Ok(None) if matches!(op, 300 | 307) => Ret::Null,
+        Ok(None) => Ret::Undef,
+        Err(e) => Ret::Throw(e),
     }
 }
 
