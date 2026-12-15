@@ -66,9 +66,11 @@ bindings), `input/` (split from input.rs, no behaviour change).
 
 | dir | before | after |
 |---|---|---|
-| editing/ | 3463 passes | 98201 / 101731 |
-| selection/ | 50 / 805 | 33574 / 34239 |
-| dom/ | ~6406 | 6547 / 11960 |
+| editing/ | 3463 passes | 98378 / 101731 |
+| selection/ | 50 / 805 | 33753 / 34239 |
+| dom/ | ~6406 | 6551 / 11960 (3 regressions: cross-realm bindings, not editing) |
+| input-events/ | 7 / 24 | 300 / 314 |
+| clipboard-apis/ | 10 / 12 | 11 / 12 |
 
 Denominators grow because setup stopped erroring. Reproduce:
 `SARKO_WPT_OUT=<json> browser.exe --selftest --wpt editing/ --wpt-jobs 6`, then
