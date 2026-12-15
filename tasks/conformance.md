@@ -255,6 +255,23 @@ By second-level directory (top 60 by failing subtests; full list: `report.py tab
 | navigation-timing | 44 | 52 | 123 | 42.3 | 71 | 22 |
 | **total** | 6836 | 81804 | 206835 | 39.6 | 125031 | |
 
+### WebGPU CTS subset (2026-12-15, gpu-apis, GTX 1070 Vulkan, release build)
+`tests/wpt/sarko-webgpu/` holds gpuweb/cts 4bb3570b7ec5 built for WPT (`scripts/wpt/webgpu-cts.sh`):
+26 spec files (adapter/device, buffers and mapping, labels, uncaptured errors, idl constants,
+basic rendering, createBuffer/createTexture/createBindGroup validation), one manifest URL per
+CTS test (169) in sarko-manifest-extra.txt. Run: `browser --selftest --wpt sarko-webgpu
+--wpt-jobs 6` (2-4 min); baseline `expect/sarko-webgpu.txt`.
+- Per-spec URLs, before the module fixes: 132/1762 (dynamic import() and inline-module order
+  were broken, every page timed out).
+- Per-test URLs: 975/4077 -> 4149-4220 of ~4850 subtests (85-86%) after buffer/texture usage
+  validation, requestDevice limit checks, synchronous mapAsync validation, WebIDL error types,
+  adapter consumption and the long harness timeout.
+- Left: ~620 NOTRUN in createTexture/createBindGroup tests that need more than 60 s at ~50 ms
+  per case (the count varies by run and job count), external textures, render bundles,
+  mappedAtCreation on invalid buffers, ArrayBuffer detach on postMessage.
+- Khronos WebGL conformance: not imported (webgl/ is not in select.py's DIRS); WebGL itself is
+  not implemented yet (tasks/gpu-apis.md step 4), so its score is 0.
+
 ### Top failure clusters (root-cause guesses, biggest first)
 Counts are failing subtests that share a message, from the run above.
 1. **execCommand and editing (about 45k: editing/run, editing/other, selection)**:
@@ -266,7 +283,8 @@ Counts are failing subtests that share a message, from the run above.
    aria-attribute-reflection*) and reflected IDL attributes missing on HTML elements (getters
    return undefined: reflection-embedded/forms/obsolete). A table-driven or generated
    reflection layer (bindings stream) fixes this in bulk.
-3. **TextDecoder labels (about 7k, encoding/)**: only a few encodings are known. ISO-8859-x,
+3. **TextDecoder labels (about 7k, encoding/)** [fixed 2026-12-15 by the encoding stream:
+   encoding/ 18382/18403, tasks/encoding.md]: only a few encodings are known. ISO-8859-x,
    windows-125x, KOI8-R/U, macintosh, x-mac-cyrillic, IBM866, gb18030/gbk and big5 throw "label
    is invalid". Use encoding_rs for every WHATWG encoding (the master plan already plans it).
    encoding/legacy-mb-tchinese big5-encode-form (6.4k NOTRUN) also needs form submission that
@@ -312,3 +330,29 @@ Counts are failing subtests that share a message, from the run above.
 13. **Smaller and cheap**: compression 0/319 (CompressionStream/DecompressionStream are
     missing), dom/observable 0/259 (Observable is missing; tentative), "ReadableStream is not
     defined" in fetch (fixed on master), OfflineAudioContext is missing (webaudio).
+
+## Post-editing-merge regression fixes (regfix stream, 2026-12-15)
+A WPT compare after merging editing (7467570) flagged three tests. Fixes (branch `regfix`):
+- **dom/nodes/case.html** `getElementsByTagName a:ABC/a:Abc` (also `ABC`/`Abc`): already failing
+  in the baseline, not an editing regression. Root cause: blitz-dom's Stylo glue
+  (`vendor/blitz-dom/src/stylo/dom.rs` `is_html_element_in_html_document`) returned true for
+  every element, so selectors (getElementsByTagName goes through querySelectorAll) lowercased
+  the name for SVG/foreign elements too. Now true only for HTML-namespace elements. 92 -> 96/285.
+- **Document.body.html** "Setting document.body to a new body element": the editing stream's
+  `asDocument` (webstd/selection.js) made `body` a getter only, so the assignment was dropped.
+  Implemented the HTML getter (body or frameset child of the html root) and setter (replace, or
+  append to the document element, HierarchyRequestError otherwise). 11 -> 23/26; the remaining 3
+  are the main `document.body` setter not throwing and HTMLFrameSetElement missing.
+- **dialog-canceling.html** CRASH at `Node::inline_root_ancestor` (`with(id).unwrap()`): layout
+  reconstruction re-parents only the children it keeps. Collapsed whitespace, and the whitespace
+  inside a whitespace-only anonymous block that construction drops, kept `layout_parent` pointing
+  at a freed anonymous block (slab keys are versioned, so `with` panicked). The editing caret
+  (`editing/caret.rs` `to_blitz`) walks such nodes every frame; here the trailing whitespace of
+  a dialog after `button.remove()`. Fix: `resolve_layout_children` clears `layout_parent` of the
+  container's children before collecting (collection sets it again for those kept), and
+  `DocumentMutator::remove_node` clears it on detach. The test now runs (OK, fails on
+  `sendEscKey` from close-watcher helpers not being defined).
+  ponytail: hoisted children of display:contents that are left out are not cleared; clear
+  recursively through contents nodes if that crash site shows up again.
+- Compare vs baseline: dom/nodes 0 regressions (+177 new passes vs the 12-15 baseline),
+  html/dom 0 (+38), html/semantics/interactive-elements 0.

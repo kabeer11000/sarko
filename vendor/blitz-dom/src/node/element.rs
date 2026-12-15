@@ -739,6 +739,11 @@ impl ElementData {
                                 local_name!("summary"),
                             ];
                             DEFAULT_FOCUSSABLE_ELEMENTS.contains(&self.name.local)
+                                // sarko patch: contenteditable elements are focusable (HTML
+                                // "focusable area": editing hosts), so a click focuses them.
+                                || self.attr(local_name!("contenteditable")).is_some_and(|v| {
+                                    matches!(v.to_ascii_lowercase().as_str(), "" | "true" | "plaintext-only")
+                                })
                         }
                     }
                 })

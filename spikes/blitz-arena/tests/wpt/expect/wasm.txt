@@ -13,9 +13,11 @@
 /wasm/jsapi/esm-integration/js-wasm-cycle.tentative.any.html	OK	0/1	passes
 /wasm/jsapi/esm-integration/mutable-global-sharing.tentative.any.html	OK	0/5	passes
 /wasm/jsapi/esm-integration/namespace-import.tentative.any.html	OK	0/1	passes
-/wasm/jsapi/esm-integration/namespace-instance.tentative.any.html	OK	0/3	passes
+/wasm/jsapi/esm-integration/namespace-instance.tentative.any.html	OK	1/3	passes
+	PASS	WebAssembly.namespaceInstance() should throw TypeError for non-WebAssembly namespaces
 /wasm/jsapi/esm-integration/reserved-import-names.tentative.any.html	OK	0/5	passes
-/wasm/jsapi/esm-integration/resolve-export.tentative.any.html	OK	0/4	passes
+/wasm/jsapi/esm-integration/resolve-export.tentative.any.html	OK	1/4	passes
+	PASS	ResolveExport on invalid re-export from WebAssembly
 /wasm/jsapi/esm-integration/source-phase-string-builtins.tentative.any.html	OK	0/3	passes
 /wasm/jsapi/esm-integration/source-phase-string-constants.tentative.any.html	OK	0/3	passes
 /wasm/jsapi/esm-integration/source-phase.tentative.any.html	OK	0/2	passes

@@ -507,6 +507,22 @@ impl Renderer {
 }
 
 /// Creates the window surface on an instance (Renderer::new); None means offscreen.
+/// Backends to try and their options, in the renderer's order (D3D12 with DXC first): for
+/// WebGPU devices opened without a GPU renderer (src/gpu/device.rs).
+pub(crate) fn instance_order() -> Vec<(wgpu::Backends, wgpu::BackendOptions)> {
+    let dxc = Gpu::dxc_path();
+    Gpu::backends(dxc.is_some())
+        .into_iter()
+        .map(|b| {
+            let mut o = wgpu::BackendOptions::from_env_or_default();
+            if let Some(p) = &dxc {
+                o.dx12.shader_compiler = wgpu::Dx12Compiler::DynamicDxc { dxc_path: p.clone() };
+            }
+            (b, o)
+        })
+        .collect()
+}
+
 type SurfaceFn<'a> = dyn Fn(&wgpu::Instance) -> Result<wgpu::Surface<'static>, String> + 'a;
 
 impl Gpu {
@@ -617,6 +633,7 @@ impl Gpu {
             let mode = if matches!(target, Target::Surface { .. }) { "" } else { " (offscreen)" };
             let name = format!("gpu: {} [{:?}]{mode}", info.name, info.backend);
             let surface = matches!(target, Target::Surface { .. });
+            crate::gpu::share(&instance, &adapter, &device, &queue); // gpu-apis: WebGPU on this device
             let r = GpuRender::new(device.clone(), queue, target, vello, w, h);
             let fx = r.fx.is_some();
             // Readback needs the pixels when present() returns: inline. Otherwise the render

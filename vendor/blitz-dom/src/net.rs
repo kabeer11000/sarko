@@ -166,8 +166,10 @@ pub struct StylesheetHandler {
 }
 
 impl NetHandler for ResourceHandler<StylesheetHandler> {
-    fn error(self: Box<Self>, url: String, error: String) {
-        self.respond(url, Err(error));
+    fn error(self: Box<Self>, url: String, _error: String) {
+        // sarko patch: a sheet that failed to load still exists, empty, like in browsers
+        // (`link.sheet`, `document.styleSheets`; the element gets its `error` event).
+        self.bytes(url, Bytes::new());
     }
 
     fn bytes(self: Box<Self>, resolved_url: String, bytes: Bytes) {
@@ -587,7 +589,12 @@ pub(crate) struct DocumentSrcHandler;
 
 impl NetHandler for ResourceHandler<DocumentSrcHandler> {
     fn bytes(self: Box<Self>, resolved_url: String, bytes: Bytes) {
-        let html = String::from_utf8_lossy(&bytes).into_owned();
+        // sarko patch: a BOM picks the encoding (UTF-8/UTF-16), as in the HTML encoding sniffing
+        // algorithm; without one, UTF-8. ponytail: no charset header or <meta> for iframes.
+        let html = match encoding_rs::Encoding::for_bom(&bytes) {
+            Some((enc, bom)) => enc.decode_without_bom_handling(&bytes[bom..]).0.into_owned(),
+            None => String::from_utf8_lossy(&bytes).into_owned(),
+        };
         self.respond(resolved_url, Ok(Resource::DocumentSrc(html)));
     }
 }

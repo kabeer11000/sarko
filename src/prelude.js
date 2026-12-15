@@ -362,14 +362,7 @@
     set title(v) { this.setAttribute('title', v); }
     get name() { return this.getAttribute('name') || ''; }
     get type() { return this.getAttribute('type') || ''; }
-    getElementsByTagName(t) { return this.querySelectorAll(t); }
-    getElementsByClassName(c) { return this.querySelectorAll(String(c).trim().split(/\s+/).map((x) => '.' + x).join('')); }
     closest(s) { for (let e = this; e && e.nodeType === 1; e = e.parentNode) if (e.matches(s)) return e; return null; }
-    append(...ns) { for (const n of ns) this.appendChild(typeof n === 'string' ? document.createTextNode(n) : n); }
-    prepend(...ns) { const f = this.firstChild; for (const n of ns) this.insertBefore(typeof n === 'string' ? document.createTextNode(n) : n, f); }
-    replaceChildren(...ns) { this.textContent = ''; this.append(...ns); }
-    before(...ns) { const p = this.parentNode; if (p) for (const n of ns) p.insertBefore(typeof n === 'string' ? document.createTextNode(n) : n, this); }
-    after(...ns) { const p = this.parentNode; const nx = this.nextSibling; if (p) for (const n of ns) p.insertBefore(typeof n === 'string' ? document.createTextNode(n) : n, nx); }
     insertAdjacentHTML(pos, html) {
       const tmp = document.createElement('div');
       tmp.innerHTML = html;

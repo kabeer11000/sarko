@@ -8,6 +8,8 @@
 //! 820..=839 (clock, observer geometry) in observe.rs.
 //! Binary data crosses as Latin-1 strings (one char per byte), like forms.js bodies.
 
+pub mod cssom; // cssom stream: ops 1100..=1119
+pub mod encoding; // encoding stream: ops 840..=849
 pub mod observe; // observers stream: ops 820..=839
 pub mod svg;
 pub mod wpt;
@@ -15,7 +17,6 @@ pub mod wpt;
 use crate::engine::Root;
 use crate::js::{Arg, Ret};
 use blitz_dom::{BaseDocument, NodeId};
-use style::properties::{PropertyDeclarationId, PropertyId};
 
 fn root<'a>(p: *mut Root) -> &'a mut Root {
     // SAFETY: p is the live root of the arena the calling page runs in (engine contract).
@@ -32,7 +33,7 @@ pub(crate) fn fresh(doc: &mut BaseDocument) {
     if doc.forced_layout_key == (doc.change_gen(), turn) {
         return;
     }
-    doc.resolve_at_frame_time();
+    doc.sarko_resolve_forced();
     doc.forced_layout_key = (doc.change_gen(), turn);
 }
 
@@ -74,25 +75,23 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             ])
         }
         53 => {
-            let r = root(p);
-            let doc: &mut BaseDocument = &mut r.doc;
+            // (element, property, pseudo: 0 none, 1 ::before, 2 ::after)
+            let doc: &mut BaseDocument = &mut root(p).doc;
             fresh(doc);
-            let Some(id) = node(doc, arg(0)) else { return Ret::Str(String::new()) };
-            let Some(style) = doc.get_node(id).unwrap().primary_styles() else { return Ret::Str(String::new()) };
-            let Ok(prop) = PropertyId::parse_enabled_for_all_content(arg(1).str().trim()) else { return Ret::Str(String::new()) };
-            Ret::Str(match prop.as_shorthand() {
-                Err(decl) => style.computed_value_to_string(decl),
-                // Shorthands: the common value of their longhands (margin: 0px), else the
-                // longhand values in order (margin: 1px 2px 1px 2px).
-                Ok(sh) => {
-                    let vals: Vec<String> = sh.longhands().map(|lh| style.computed_value_to_string(PropertyDeclarationId::Longhand(lh))).collect();
-                    if vals.windows(2).all(|w| w[0] == w[1]) { vals.into_iter().next().unwrap_or_default() } else { vals.join(" ") }
+            let Some(mut id) = node(doc, arg(0)) else { return Ret::Str(String::new()) };
+            if let pseudo @ (1 | 2) = arg(2).int() {
+                let el = doc.get_node(id).and_then(|n| n.element_data());
+                match el.and_then(|e| if pseudo == 1 { e.before } else { e.after }) {
+                    Some(pid) => id = pid,
+                    None => return Ret::Str(String::new()), // ponytail: no box, no style
                 }
-            })
+            }
+            Ret::Str(computed_value(doc, id, arg(1).str()))
         }
         54 => {
             // URL parse: href, protocol, username, password, host, hostname, port, pathname,
-            // search, hash, origin joined by U+001F; Null when invalid.
+            // search, hash, origin joined by U+001F; Null when invalid. arg 2 = 1: the query
+            // in the document's encoding (HTML "encoding-parse a URL", e.g. <a>.href).
             let base = match arg(1) {
                 Arg::None => None,
                 b => match url::Url::parse(b.str()) {
@@ -100,7 +99,10 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                     Err(_) => return Ret::Null,
                 },
             };
-            match url::Url::options().base_url(base.as_ref()).parse(arg(0).str()) {
+            let enc = if arg(2).int() != 0 { root(p).js.text.encoding().output_encoding() } else { encoding_rs::UTF_8 };
+            let to = crate::webstd::encoding::url_encoder(enc);
+            let opts = url::Url::options().base_url(base.as_ref());
+            match if enc == encoding_rs::UTF_8 { opts } else { opts.encoding_override(Some(&to)) }.parse(arg(0).str()) {
                 Ok(u) => Ret::Str(parts(&u)),
                 Err(_) => Ret::Null,
             }
@@ -166,4 +168,12 @@ fn parts(u: &url::Url) -> String {
         .chain(std::iter::once(q::origin(u)))
         .collect::<Vec<_>>()
         .join("\u{1f}")
+}
+
+/// CSSOM resolved value of `prop` for element `id` (getComputedStyle(el).getPropertyValue):
+/// Stylo's computed values, and the used values from layout where CSSOM asks for them
+/// (Blitz `resolved_style_value`). Style must be fresh (see `fresh`). "" for unknown
+/// properties and unstyled nodes. https://drafts.csswg.org/cssom/#resolved-values
+pub(crate) fn computed_value(doc: &BaseDocument, id: NodeId, prop: &str) -> String {
+    doc.resolved_style_value(id, prop.trim())
 }

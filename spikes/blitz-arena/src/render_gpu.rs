@@ -165,6 +165,7 @@ impl GpuRender {
         // Grow before this frame renders, and keep ring slots free for callers that never ask
         // take_repaint (bench, probes).
         self.repaint |= self.guard.take_repaint(&self.device, &mut self.vello, false);
+        crate::gpu::sync_overrides(&mut self.vello); // gpu-apis: WebGPU canvases (src/gpu/compose.rs)
         let (w, h) = (f.w, f.h);
         // Filtered regions first: the frame's scene and the layer items draw their images
         // (a filter nested in an item's filter region is a frame job, render_layers.rs).

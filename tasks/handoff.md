@@ -79,6 +79,46 @@ example.com new-document JS setup 63 -> 17.6 ms, arena -2..3 MB per JS page; SAR
 for A/B; deferred: tab templates (~10 ms more), stencils on disk). Open: SARKO_SM_AUDIT flags
 0x110000 (regex Unicode table data) in ~1/4 jsrevive runs: audit false positive in
 js_sm/statics.rs, needs a fix (ignore non-pointer-looking values or that table).
+## 2026-12-15 ~09:15 merged: bindings2 (f30c4cc: cross-realm brand check, HTMLCollection, Element.prefix,
+DOMImplementation trees; dom +554, html/dom +17400, selection +5572), regfix (3e41a0d: stylo
+is_html_element_in_html_document only for HTML ns, Document.body setter, stale layout_parent after
+removal -- the top WPT crash site), gpu-apis (b2e65c9: renderer device reuse 400-800 -> 24-28 ms,
+compositor present without readback, CTS subset 85%, FinalizationRegistry, dynamic import() fix),
+cssom (f338669: native getComputedStyle via resolved_style_value, script-blocking stylesheets,
+native CSSOM ops 1100-1119, CSS.supports honest). Master f9803eb; all gates pass; preview swapped.
+Baselines dom.txt/selection.txt took one side of conflicts: wpt-infra refreshes all expect/ from a
+full static run on f9803eb. New streams: devtools (CDP subset, sarko-wt/devtools), sandbox
+(Windows AppContainer/win32k + Linux seccomp/ns/landlock, sarko-wt/sandbox). Continuing: bindings2
+(createDocumentType, live collections, CE/MO hook, on<type> handler order), gpu-apis (WebGL2/1 +
+Khronos), shadow-dom (final WPT shards; timers arena +10.5% = GC timing, lead to decide), perf2,
+wpt-infra.
+## 2026-12-15 ~07:12 merged: render-quality (e3a6ac8; canvas fillText fixed + spec text metrics, fractional
+border snapping in stylo/blitz-dom, frame time no regression; ClearType evaluated and deferred, see
+tasks/render-quality.md). Gates pass; preview swapped; worktree/targets removed. Stream closed; open:
+canvas em sizes, direction base, letterSpacing. New stream: cssom (getComputedStyle + script-blocking
+stylesheets, worktree sarko-wt/cssom).
+## 2026-12-15 ~07:00 merged: editing (7467570; editing/ 3463->98378/101731, selection 33753/34239,
+input-events 300/314; contenteditable caret/typing/clipboard; tasks/editing.md) and encoding (342f784;
+encoding_rs, encoding/ 18379/18401, page/iframe/form/XHR charsets, ops 840-849; tasks/encoding.md).
+Gates on the merged build: jstest 44/0, jsrevive, interaction, forms 43, dnd 36, chrome 32, iframes 7,
+gpu, selftest all pass. Not run: cargo test -p sarko (src/ untouched), bench --quick (editing's
+per-frame selection sync in tick_input is unmeasured -> perf2 should check). Preview swapped (old exe
+renamed browser.old-HHMM.exe; user had it open). Encoding worktree/targets deleted. Editing agent's
+html/ compare (on 4ae51ec) still pending; its worktree stays until that reports.
+Open bugs from these streams: loader does not hold scripts while a head stylesheet loads (~100
+editing flakes); getComputedStyle op 53 white-space shorthand returns "collapse wrap"; bindings
+cross-realm brand check (bindings2 has it); iframe document.characterSet reports UTF-8; late
+<meta charset> re-parse.
+## 2026-12-15 ~06:30 merged: wpt-infra (testdriver, manifest 8735, sarko-manifest-extra.txt rule, net.rs
+SARKO_HOST_RULES/EXTRA_CA/NO_DISK_CACHE), shadow-dom (13 crashes fixed; shadow-dom 455->8651/9544,
+custom-elements 822->2913/4718, getHTML 6908/6908), render-quality (FXC miscompiled vello image
+sampling on D3D12: now DX12+DXC with dxcompiler.dll next to the exe (copied into lead-vm, target/release;
+release-alpha.sh ships it), else Vulkan (not Intel); mip pre-shrink for downscaled images; minifb
+frameless resize patch fixed the 1.037 vertical stretch; unbound placeholder root cause fixed),
+gpu-apis (WebGPU core + canvas + hibernation, ops 960-1099, user word 5). Preview swapped to the
+render-quality build. bindings2 (4f144c2: Bing bugs fixed, reflection +17916 html/ but 417
+regressions) is triaging before merge. Continuing: gpu-apis (adapter reuse, WebGL), render-quality
+(canvas fillText draws nothing, fractional border rounding, text quality), shadow-dom round 3.
 ## RESUMED 2026-12-15 04:30. VM restarted (IP 32.198.117.148; setup.sh now formats/mounts the NVMe;
 run.sh pre-downloads the xwin SDK). Release alpha-20261215-1 published (zip: browser.exe +
 browser.smlayout + README; the .smlayout replaces the 80 MB map for SpiderMonkey). Agents resumed:

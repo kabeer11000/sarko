@@ -372,6 +372,7 @@ impl DocumentMutator<'_> {
         if name.local == local_name!("tabindex")
             || name.local == local_name!("href")
             || name.local == local_name!("disabled")
+            || name.local == local_name!("contenteditable") // sarko patch: editing hosts
         {
             element.flush_is_focussable();
         }
@@ -537,6 +538,7 @@ impl DocumentMutator<'_> {
         if name.local == local_name!("tabindex")
             || name.local == local_name!("href")
             || name.local == local_name!("disabled")
+            || name.local == local_name!("contenteditable") // sarko patch: editing hosts
         {
             element.flush_is_focussable();
         }
@@ -638,6 +640,8 @@ impl DocumentMutator<'_> {
         self.process_removed_subtree(node_id);
 
         let node = &mut self.doc.nodes[node_id];
+        // sarko patch: a detached node is out of layout; its old container may be freed.
+        node.layout_parent.set(None);
 
         // Update child_idx values
         if let Some(parent_id) = node.parent.take() {
@@ -1422,6 +1426,12 @@ impl<'doc> DocumentMutator<'doc> {
         // Like browsers, fetch a stylesheet whose media doesn't match, but don't block
         // rendering on it
         let mut request = crate::net::stylesheet_request(self.doc.build_request(url));
+        // sarko patch: track every media-matching sheet fetch (script-blocking style sheets).
+        if !self.doc.net_provider.is_noop()
+            && media_attr.as_deref().is_none_or(|media| self.doc.media_matches(media))
+        {
+            self.doc.sarko_pending_sheets.push((handler.request_id(), target_id));
+        }
         if is_in_head
             && !self.doc.net_provider.is_noop()
             && media_attr

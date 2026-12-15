@@ -101,7 +101,7 @@
   // declarative shadow roots) into a new inert document.
   Object.defineProperty(W.Document, 'parseHTMLUnsafe', {
     value: function parseHTMLUnsafe(html) {
-      return hooks.inertDocument('', N(911, String(html)));
+      return hooks.inertDocument('', false, N(911, String(html)));
     },
     writable: true,
     configurable: true,

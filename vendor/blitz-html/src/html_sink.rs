@@ -125,7 +125,9 @@ impl<'m, 'doc> DocumentHtmlParser<'m, 'doc> {
             let mut sink = DocumentHtmlParser::new(mutr);
             sink.is_xml = false;
             let opts = ParseOpts {
-                tokenizer: TokenizerOpts::default(),
+                // sarko patch: the document's decoder already removed its BOM (Encoding
+                // "decode"); a second U+FEFF is content (WPT encoding/remove-only-one-bom).
+                tokenizer: TokenizerOpts { discard_bom: false, ..TokenizerOpts::default() },
                 tree_builder: TreeBuilderOpts {
                     exact_errors: false,
                     scripting_enabled: crate::SARKO_SCRIPTING.load(std::sync::atomic::Ordering::Relaxed), // sarko patch: see SARKO_SCRIPTING

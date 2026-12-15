@@ -357,6 +357,12 @@ fn compute_presentational_hints(node: &Node, elem: &ElementData) -> Presentation
                 && let Some(family) = parse_font_face_attr(value)
             {
                 hints.push(family);
+            } else if *name == local_name!("color")
+                && let Ok(color) = style::servo::attr::parse_legacy_color(value)
+            {
+                // sarko patch: `<font color>` maps to `color` (legacy colour value).
+                use style::values::specified::{Color, ColorPropertyValue};
+                hints.push(PropertyDeclaration::Color(ColorPropertyValue(Color::from_absolute_color(color))));
             } else if *name == local_name!("size")
                 && let Some(size) = parse_legacy_font_size(value)
             {
@@ -368,10 +374,14 @@ fn compute_presentational_hints(node: &Node, elem: &ElementData) -> Presentation
 
         if *name == local_name!("align") {
             use style::values::specified::TextAlign;
-            let keyword = match value {
+            // sarko patch: `justify` and `middle`, ASCII case-insensitive (HTML rendering
+            // "align" mapping; editing/run justify* tests use align=justify).
+            let v = value.to_ascii_lowercase();
+            let keyword = match v.as_str() {
                 "left" => Some(StyloTextAlign::MozLeft),
                 "right" => Some(StyloTextAlign::MozRight),
-                "center" => Some(StyloTextAlign::MozCenter),
+                "center" | "middle" => Some(StyloTextAlign::MozCenter),
+                "justify" => Some(StyloTextAlign::Justify),
                 _ => None,
             };
 

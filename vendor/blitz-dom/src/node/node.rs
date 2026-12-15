@@ -1784,7 +1784,8 @@ impl Node {
                 return Some(node);
             }
             let id = node.layout_parent.get()?;
-            node = self.with(id);
+            // sarko patch: a detached node keeps a layout parent that may have been freed.
+            node = self.tree().get(id)?;
         }
     }
 
