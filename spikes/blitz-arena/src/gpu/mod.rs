@@ -40,7 +40,7 @@ pub const OPS: &[(&str, i32)] = &[
     ("module", 960),
     ("adapter", 961),
     ("device", 962),
-    ("deviceInfo", 963),
+    // 963 retired (deviceInfo: device.features/limits are what was requested, webgpu.js).
     ("buffer", 964),
     ("texture", 965),
     ("view", 966),

@@ -364,10 +364,6 @@ impl Table {
         let id = n(a, 0) as u32;
         self.cur = self.dev_of(id);
         match op {
-            963 => match self.devs.get(&id) {
-                Some(d) => Ret::Str(serde_json::json!({ "features": super::device::features_json(d.device.features()), "limits": serde_json::to_value(d.device.limits()).unwrap_or_default() }).to_string()),
-                None => Ret::Null,
-            },
             975 => match self.obj(id) {
                 Some(Obj::Shader(_, info)) => Ret::Str(info.clone()),
                 _ => Ret::Str("[]".into()),
@@ -490,7 +486,8 @@ impl Table {
     fn map_async(&mut self, id: u32, mode: u32, off: u64, size: u64) -> Ret {
         let dev = self.dev_of(id);
         let Some(d) = self.devs.get(&dev) else { return Ret::Str("invalid device".into()) };
-        let Some((_, Obj::Buffer { b, usage, mapped })) = self.objs.get_mut(&id) else {
+        let live = !self.dead.contains(&id);
+        let Some((_, Obj::Buffer { b, usage, mapped })) = self.objs.get_mut(&id).filter(|_| live) else {
             self.invalid(dev, "mapAsync: invalid buffer");
             return Ret::Str("invalid buffer".into());
         };

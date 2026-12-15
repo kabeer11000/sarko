@@ -95,7 +95,7 @@ const FEATURES: &[(&str, wgpu::Features)] = &[
     ("clip-distances", wgpu::Features::CLIP_DISTANCES),
 ];
 
-pub(super) fn features_json(f: wgpu::Features) -> V {
+fn features_json(f: wgpu::Features) -> V {
     V::Array(FEATURES.iter().filter(|(_, b)| f.contains(*b)).map(|(n, _)| V::String((*n).into())).collect())
 }
 
@@ -106,6 +106,8 @@ pub(super) fn adapter_json() -> Option<String> {
     let v = serde_json::json!({
         "features": features_json(a.features()),
         "limits": serde_json::to_value(a.limits()).ok()?,
+        // WebGPU's defaults for the limits wgpu knows (device.limits when none are required).
+        "defaults": serde_json::to_value(wgpu::Limits::default()).ok()?,
         "info": { "vendor": format!("{:04x}", info.vendor), "architecture": "", "device": format!("{:04x}", info.device), "description": info.name },
     });
     Some(v.to_string())

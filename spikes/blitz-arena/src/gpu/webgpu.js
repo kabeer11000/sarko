@@ -18,6 +18,14 @@ const track = (o) => { if (collected && o[ID] < TRANSIENT) collected.register(o,
 // GPU objects as "#<id>" (src/gpu/desc.rs id()).
 const json = (d) => JSON.stringify(d === undefined ? {} : d, (k, v) => (v && typeof v === 'object' && v[ID] !== undefined ? '#' + v[ID] : v));
 const domErr = (name, msg) => new DOMException(msg, name);
+// Native ops throw Errors whose message starts with the WebIDL error name (table.rs Ret::Throw).
+const native = N;
+N = (...a) => {
+  try { return native(...a); } catch (e) {
+    const m = /^(TypeError|OperationError): ([^]*)$/.exec(String(e && e.message));
+    throw !m ? e : m[1] === 'TypeError' ? new TypeError(m[2]) : domErr(m[1], m[2]);
+  }
+};
 const bytesOf = (data, off = 0, size) => {
   // (ArrayBuffer | ArrayBufferView, element offset, element count) -> Uint8Array view.
   if (data instanceof ArrayBuffer || (g.SharedArrayBuffer && data instanceof SharedArrayBuffer)) {
@@ -59,12 +67,12 @@ class GPUCompilationInfo { constructor() { if (!making) illegal(); } }
 
 // ------------------------------------------------------------------ limits and features
 class GPUSupportedFeatures {
-  constructor(list) { if (!making) illegal(); this._s = new Set(list); }
-  get size() { return this._s.size; }
-  has(k) { return this._s.has(k); }
-  keys() { return this._s.keys(); } values() { return this._s.values(); } entries() { return this._s.entries(); }
-  forEach(f, t) { this._s.forEach((v) => f.call(t, v, v, this)); }
-  [Symbol.iterator]() { return this._s.values(); }
+  constructor() { if (!making) illegal(); }
+  get size() { return this[VALS].size; }
+  has(k) { return this[VALS].has(k); }
+  keys() { return this[VALS].keys(); } values() { return this[VALS].values(); } entries() { return this[VALS].entries(); }
+  forEach(f, t) { this[VALS].forEach((v) => f.call(t, v, v, this)); }
+  [Symbol.iterator]() { return this[VALS].values(); }
 }
 const LIMITS = ['maxTextureDimension1D', 'maxTextureDimension2D', 'maxTextureDimension3D', 'maxTextureArrayLayers', 'maxBindGroups',
   'maxBindGroupsPlusVertexBuffers', 'maxBindingsPerBindGroup', 'maxDynamicUniformBuffersPerPipelineLayout', 'maxDynamicStorageBuffersPerPipelineLayout',
@@ -72,10 +80,36 @@ const LIMITS = ['maxTextureDimension1D', 'maxTextureDimension2D', 'maxTextureDim
   'maxUniformBuffersPerShaderStage', 'maxUniformBufferBindingSize', 'maxStorageBufferBindingSize', 'minUniformBufferOffsetAlignment',
   'minStorageBufferOffsetAlignment', 'maxVertexBuffers', 'maxBufferSize', 'maxVertexAttributes', 'maxVertexBufferArrayStride',
   'maxInterStageShaderVariables', 'maxColorAttachments', 'maxColorAttachmentBytesPerSample', 'maxComputeWorkgroupStorageSize',
-  'maxComputeInvocationsPerWorkgroup', 'maxComputeWorkgroupSizeX', 'maxComputeWorkgroupSizeY', 'maxComputeWorkgroupSizeZ', 'maxComputeWorkgroupsPerDimension'];
-const LIMIT_DEFAULTS = { maxBindGroupsPlusVertexBuffers: 24, maxInterStageShaderVariables: 16, maxColorAttachmentBytesPerSample: 32, maxStorageTexturesInFragmentStage: 4 };
-class GPUSupportedLimits { constructor(v) { if (!making) illegal(); this._v = v || {}; } }
-for (const k of LIMITS) Object.defineProperty(GPUSupportedLimits.prototype, k, { get() { const v = this._v[k]; return v === undefined ? LIMIT_DEFAULTS[k] : v; }, enumerable: true, configurable: true });
+  'maxComputeInvocationsPerWorkgroup', 'maxComputeWorkgroupSizeX', 'maxComputeWorkgroupSizeY', 'maxComputeWorkgroupSizeZ', 'maxComputeWorkgroupsPerDimension',
+  'maxStorageBuffersInVertexStage', 'maxStorageBuffersInFragmentStage', 'maxStorageTexturesInVertexStage', 'maxStorageTexturesInFragmentStage'];
+// WebGPU limits wgpu does not report: their defaults (also the only values a device gets).
+const LIMIT_DEFAULTS = { maxBindGroupsPlusVertexBuffers: 24, maxInterStageShaderVariables: 16, maxColorAttachmentBytesPerSample: 32,
+  maxStorageBuffersInVertexStage: 8, maxStorageBuffersInFragmentStage: 8, maxStorageTexturesInVertexStage: 4, maxStorageTexturesInFragmentStage: 4 };
+const VALS = Symbol('values');
+class GPUSupportedLimits { constructor() { if (!making) illegal(); } }
+for (const k of LIMITS) Object.defineProperty(GPUSupportedLimits.prototype, k, { get() { const v = this[VALS][k]; return v === undefined ? LIMIT_DEFAULTS[k] : v; }, enumerable: true, configurable: true });
+const limits = (v) => make(GPUSupportedLimits, { [VALS]: v || {} });
+const DEFAULTS = Symbol('default limits'); // on a GPUAdapter: wgpu's defaults by WebGPU name
+// requiredLimits (a record: own keys) -> the limits wgpu knows. OperationError for unknown names,
+// values better than the adapter's, or alignments that are not powers of two; values worse than
+// the default are raised to it.
+function requiredLimits(req, adapter) {
+  const out = {};
+  for (const k of Object.keys(req || {})) {
+    let v = req[k];
+    if (v === undefined) continue;
+    if (!LIMITS.includes(k)) throw domErr('OperationError', `unknown limit '${k}'`);
+    v = Number(v);
+    if (!(v >= 0 && v <= Number.MAX_SAFE_INTEGER)) throw new TypeError(`limit '${k}' is out of range`); // [EnforceRange]
+    v = Math.trunc(v);
+    const align = k.startsWith('min'), have = adapter.limits[k], def = adapter[DEFAULTS][k] ?? LIMIT_DEFAULTS[k];
+    if (align && !(v > 0 && v <= 2 ** 31 && Number.isInteger(Math.log2(v)))) throw domErr('OperationError', `limit '${k}' must be a power of two`);
+    if (align ? v < have : v > have) throw domErr('OperationError', `limit '${k}' is better than the adapter's ${have}`);
+    if (align ? v > def : v < def) v = def;
+    if (k in adapter.limits[VALS]) out[k] = v;
+  }
+  return out;
+}
 class GPUAdapterInfo { constructor() { if (!making) illegal(); } }
 
 // ------------------------------------------------------------------ resources
@@ -86,16 +120,19 @@ Object.defineProperties(GPUBuffer.prototype, {
 Object.assign(GPUBuffer.prototype, {
   mapAsync(mode, offset = 0, size) {
     const sz = size === undefined ? Math.max(0, this._size - offset) : size;
-    if (this._state !== 'unmapped') { touch(this[DEV]); return Promise.reject(domErr('OperationError', 'buffer is not unmapped')); }
+    if (this[DEV]._destroyed) return new Promise((_, reject) => setTimeout(() => reject(domErr('AbortError', 'the device was destroyed')), 0)); // from the device timeline: not before a task
+    if (this._state !== 'unmapped') { N(OP.mapAsync, this[ID], mode, offset, sz); touch(this[DEV]); return Promise.reject(domErr('OperationError', 'buffer is not unmapped')); } // Rust reports the validation error
     this._state = 'pending';
     const ticket = (this._ticket = {});
-    return new Promise((resolve, reject) => setTimeout(() => {
+    // Mapped (and validated) now, so error scopes around the call see its errors; the promise
+    // settles in a microtask, and unmap() before then aborts it.
+    const r = N(OP.mapAsync, this[ID], mode, offset, sz);
+    touch(this[DEV]);
+    return new Promise((resolve, reject) => queueMicrotask(() => {
       if (this._ticket !== ticket) return reject(domErr('AbortError', 'unmapped before the mapping completed'));
       this._ticket = null;
-      const r = N(OP.mapAsync, this[ID], mode, offset, sz);
-      touch(this[DEV]);
       if (r === '') { this._state = 'mapped'; this._mode = mode; this._ranges = []; resolve(); } else { this._state = 'unmapped'; reject(domErr('OperationError', r)); }
-    }, 0));
+    }));
   },
   getMappedRange(offset = 0, size) {
     if (this._state !== 'mapped') throw domErr('OperationError', 'buffer is not mapped');
@@ -106,7 +143,7 @@ Object.assign(GPUBuffer.prototype, {
     return ab;
   },
   unmap() {
-    if (this._state === 'pending') { this._ticket = null; this._state = 'unmapped'; return; }
+    if (this._state === 'pending') { this._ticket = null; this._state = 'unmapped'; N(OP.unmap, this[ID]); return; }
     if (this._state !== 'mapped') return;
     if (this._mode !== 1) for (const [o, ab] of this._ranges) if (ab.byteLength) N(OP.writeMapped, this[ID], o, new Uint8Array(ab));
     for (const [, ab] of this._ranges) if (ab.transfer) try { ab.transfer(); } catch (e) {} // detach
@@ -154,7 +191,9 @@ const touch = (dev) => {
     const list = JSON.parse(N(OP.errors, dev[ID]) || '[]');
     for (const [kind, msg] of list) {
       const ev = new GPUUncapturedErrorEvent('uncapturederror', { error: new ERRS[kind](msg), cancelable: true });
-      const handled = !dev.dispatchEvent(ev);
+      dev._firing = true;
+      let handled;
+      try { handled = !dev.dispatchEvent(ev); } finally { dev._firing = false; }
       if (!handled && !dev._listened) console.warn('WebGPU: ' + msg);
     }
   }, 0);
@@ -173,7 +212,7 @@ class GPUQueue extends GPUObjectBase {
     const b = bytesOf(data, 0);
     N(OP.writeTexture, this[DEV][ID], json({ destination, dataLayout: { ...dataLayout, offset: 0 }, size }), b.subarray(off)); touch(this[DEV]);
   }
-  onSubmittedWorkDone() { return new Promise((r) => setTimeout(() => { N(OP.workDone, this[DEV][ID]); r(); }, 0)); }
+  onSubmittedWorkDone() { return new Promise((r) => queueMicrotask(() => { N(OP.workDone, this[DEV][ID]); r(); })); }
   copyExternalImageToTexture(source, destination, copySize) {
     const src = source.source, d = { destination, size: copySize, origin: source.origin, flipY: !!source.flipY, premultipliedAlpha: !!destination.premultipliedAlpha };
     let node = -1, bytes = null, w = 0, h = 0;
@@ -192,18 +231,26 @@ class GPUQueue extends GPUObjectBase {
 
 class GPUDevice extends EventTarget {
   constructor() { if (!making) illegal(); super(); this.label = ''; this._onerr = null; }
-  get onuncapturederror() { return this._onerr; }
+  // ponytail: hidden while our own dispatch runs, since prelude.js invoke() also calls
+  // target['on' + type] after the listeners (twice, out of order); drop when invoke registers
+  // handler attributes as listeners.
+  get onuncapturederror() { return this._firing ? null : this._onerr; }
+  // An event handler attribute: one listener that keeps its place while the handler changes.
   set onuncapturederror(f) {
-    if (this._onerr) this.removeEventListener('uncapturederror', this._onerr);
+    const was = this._onerr;
     this._onerr = typeof f === 'function' ? f : null;
-    if (this._onerr) { this.addEventListener('uncapturederror', this._onerr); this._listened = true; }
+    if (!this._hl) this._hl = (e) => { if (this._onerr && this._onerr.call(this, e) === false) e.preventDefault(); };
+    if (was && !this._onerr) this.removeEventListener('uncapturederror', this._hl);
+    if (!was && this._onerr) { this.addEventListener('uncapturederror', this._hl); this._listened = true; }
   }
   addEventListener(t, f, o) { if (t === 'uncapturederror') this._listened = true; return super.addEventListener(t, f, o); }
   _make(C, op, desc, extra) { const id = N(op, this[ID], json(desc)); touch(this); return track(make(C, { [ID]: id, [DEV]: this, label: (desc && desc.label) || '', ...extra })); }
   destroy() {
+    this._destroyed = true;
     if (this._lostResolve) { N(OP.deviceDestroy, this[ID]); this._lostResolve(make(GPUDeviceLostInfo, { reason: 'destroyed', message: 'device destroyed' })); this._lostResolve = null; }
   }
   createBuffer(desc) {
+    if (desc.mappedAtCreation && desc.size % 4) throw new RangeError('mappedAtCreation size must be a multiple of 4');
     const b = this._make(GPUBuffer, OP.buffer, desc, { _size: desc.size, _usage: desc.usage, _state: desc.mappedAtCreation ? 'mapped' : 'unmapped', _mode: 2, _ranges: [] });
     return b;
   }
@@ -318,23 +365,26 @@ class GPUAdapter {
   constructor() { if (!making) illegal(); }
   requestDevice(desc = {}) {
     try {
-      const d = { requiredFeatures: Array.from(desc.requiredFeatures || []), requiredLimits: desc.requiredLimits || {} };
+      // An adapter gives out one device (spec: its state becomes "consumed").
+      if (this._consumed) throw domErr('OperationError', 'the adapter already created a device');
+      const d = { requiredFeatures: Array.from(desc.requiredFeatures || []), requiredLimits: requiredLimits(desc.requiredLimits, this) };
       for (const f of d.requiredFeatures) if (!this.features.has(f)) throw new TypeError(`feature '${f}' is not supported`);
       const id = N(OP.device, 0, json(d));
-      const info = JSON.parse(N(OP.deviceInfo, id));
       let lostResolve;
       const dev = make(GPUDevice, {});
       dev[ID] = id;
       dev.label = (desc && desc.label) || '';
       Object.defineProperties(dev, {
-        features: { value: make(GPUSupportedFeatures, { _s: new Set(info.features) }), enumerable: true },
-        limits: { value: make(GPUSupportedLimits, { _v: info.limits }), enumerable: true },
+        features: { value: make(GPUSupportedFeatures, { [VALS]: new Set(d.requiredFeatures) }), enumerable: true },
+        // What was asked for over the defaults, not the device's (the renderer's may be higher).
+        limits: { value: limits({ ...this[DEFAULTS], ...d.requiredLimits }), enumerable: true },
         adapterInfo: { value: this.info, enumerable: true },
         lost: { value: new Promise((r) => (lostResolve = r)), enumerable: true },
       });
       dev._lostResolve = lostResolve;
       const queue = make(GPUQueue, { [DEV]: dev, label: (desc.defaultQueue && desc.defaultQueue.label) || '' });
       Object.defineProperty(dev, 'queue', { value: queue, enumerable: true });
+      this._consumed = true;
       return Promise.resolve(dev);
     } catch (e) {
       const m = String(e && e.message || e);
@@ -347,21 +397,22 @@ class GPUAdapter {
 class GPU {
   constructor() { if (!making) illegal(); }
   requestAdapter(opts = {}) {
-    if (opts.forceFallbackAdapter) return Promise.resolve(null);
+    if (opts.forceFallbackAdapter || ![undefined, 'core', 'compatibility'].includes(opts.featureLevel)) return Promise.resolve(null);
     const s = N(OP.adapter);
     if (!s) return Promise.resolve(null);
     const v = JSON.parse(s);
     const a = make(GPUAdapter, {});
     Object.defineProperties(a, {
-      features: { value: make(GPUSupportedFeatures, { _s: new Set(v.features) }), enumerable: true },
-      limits: { value: make(GPUSupportedLimits, { _v: v.limits }), enumerable: true },
+      features: { value: make(GPUSupportedFeatures, { [VALS]: new Set(v.features) }), enumerable: true },
+      limits: { value: limits(v.limits), enumerable: true },
       info: { value: make(GPUAdapterInfo, v.info), enumerable: true },
       isFallbackAdapter: { value: false, enumerable: true },
+      [DEFAULTS]: { value: v.defaults },
     });
     return Promise.resolve(a);
   }
   getPreferredCanvasFormat() { return 'bgra8unorm'; }
-  get wgslLanguageFeatures() { return this._wlf || (this._wlf = make(GPUSupportedFeatures, { _s: new Set() })); }
+  get wgslLanguageFeatures() { return this._wlf || (this._wlf = make(GPUSupportedFeatures, { [VALS]: new Set() })); }
 }
 
 // ------------------------------------------------------------------ canvas
