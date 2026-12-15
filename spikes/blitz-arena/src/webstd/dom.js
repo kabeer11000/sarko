@@ -29,8 +29,10 @@
     'securitypolicyviolation seeked seeking select selectionchange selectstart slotchange stalled submit suspend timeupdate toggle volumechange waiting wheel animationstart animationend ' +
     'animationiteration animationcancel transitionstart transitionend transitionrun transitioncancel gotpointercapture lostpointercapture').split(' ');
   const winOnly = 'afterprint beforeprint beforeunload hashchange languagechange message messageerror offline online pagehide pageshow popstate rejectionhandled storage unhandledrejection unload'.split(' ');
-  for (const h of handlers) for (const o of [EP, Object.getPrototypeOf(document)]) if (!('on' + h in o)) o['on' + h] = null;
-  for (const h of handlers.concat(winOnly)) if (!('on' + h in W)) W['on' + h] = null;
+  // Accessors that register the handler as a listener (prelude.js defineHandlers).
+  const defineHandlers = W.__sarko_handlers; delete W.__sarko_handlers;
+  for (const o of [EP, Object.getPrototypeOf(document)]) defineHandlers(o, handlers.filter((h) => !('on' + h in o)));
+  defineHandlers(W, handlers.concat(winOnly).filter((h) => !('on' + h in W)));
   // HTML "window-reflecting body element event handler set": body.onload etc. are the window's.
   if (W.HTMLBodyElement) for (const h of ['blur', 'error', 'focus', 'load', 'resize', 'scroll'].concat(winOnly)) def(W.HTMLBodyElement.prototype, 'on' + h, { get() { return W['on' + h]; }, set(v) { W['on' + h] = v; }, enumerable: true });
 

@@ -1216,6 +1216,9 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         }
         52..=59 => crate::webstd::native(p, op, a),
         21 => Ret::Num(Dom::new(r).node_type(jid(0)) as f64),
+        // The document's tree change counter (blitz-dom tree_gen, detached subtrees included):
+        // live HTMLCollections (platform.js) recompute their items only when it moved.
+        920 => Ret::Num(doc.tree_gen as f64),
         22 => {
             let id = match arg(0).int() {
                 1 => doc.query_selector("body").ok().flatten(),

@@ -410,6 +410,10 @@ pub struct BaseDocument {
     // embedder can skip a forced reflow when nothing changed since the last one (getBoundingClientRect
     // in a loop resolved the whole tree per call), and the embedder's key for it.
     pub(crate) change_gen: u64,
+    // sarko patch: a counter of tree and attribute changes anywhere, detached subtrees
+    // included (change_gen counts only rendered ones), so live HTMLCollections know when to
+    // recompute their items.
+    pub tree_gen: u64,
     pub forced_layout_key: (u64, u64),
     /// Set of changed nodes for updating the accessibility tree
     pub(crate) deferred_construction_nodes: Vec<ConstructionTask>,
@@ -612,6 +616,7 @@ impl BaseDocument {
 
             has_changes: false,
             change_gen: 0,
+            tree_gen: 0, // sarko patch: see tree_gen
             forced_layout_key: (0, 0),
             deferred_construction_nodes: Vec::new(),
             image_cache: HashMap::new(),

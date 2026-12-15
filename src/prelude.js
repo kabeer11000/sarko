@@ -39,7 +39,36 @@
     return B.reflect(id, (t === 1 ? Element : t === 3 ? Text : Node).prototype);
   }
   B.setMake(wrap);
-  const idOf = (n) => (n && n.__id !== undefined ? n.__id : -1);
+  // Node ids are per document: a node of another frame's document (another realm) never
+  // reaches an op, where its id would name an unrelated node of this document.
+  const idOf = (n) => (n && n.__id !== undefined && n instanceof Node ? n.__id : -1);
+  // https://dom.spec.whatwg.org/#concept-node-adopt for a node of another frame's document:
+  // rebuilt here and removed there (blitz documents cannot share nodes).
+  // ponytail: a copy, so identity, listeners and expandos stay behind; upgrade path: a native
+  // cross-document adopt over both frames' documents (frames/mod.rs).
+  const copyIn = (c) => {
+    let n;
+    switch (c.nodeType) {
+      case 1:
+        n = document.createElementNS(c.namespaceURI, c.prefix ? c.prefix + ':' + c.localName : c.localName);
+        for (const a of c.getAttributeNames()) n.setAttribute(a, c.getAttribute(a));
+        break;
+      case 3: return document.createTextNode(c.data);
+      case 8: return document.createComment(c.data);
+      case 10: return document.implementation.createDocumentType(c.name, c.publicId, c.systemId);
+      case 11: n = document.createDocumentFragment(); break;
+      default: throw new DOMException('The node cannot be adopted.', 'NotSupportedError');
+    }
+    for (let k = c.firstChild; k; k = k.nextSibling) n.appendChild(copyIn(k));
+    return n;
+  };
+  const adopt = (c) => {
+    if (!c || c.__id === undefined || c instanceof Node) return c;
+    const n = copyIn(c);
+    if (c.parentNode) c.parentNode.removeChild(c);
+    return n;
+  };
+  Object.defineProperty(globalThis, '__sarko_adopt', { value: adopt, configurable: true });
   const kebab = (p) => p.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
 
   // Listener records per target key (node id, 'window', or any EventTarget object):
@@ -65,6 +94,43 @@
     if (i >= 0) { l[i].removed = true; l.splice(i, 1); }
   }
   const report = (e) => console.error(String(e) + (e && e.stack ? '\n' + e.stack : ''));
+  // An event handler's return value: false cancels; window.onerror gets the error's parts and
+  // cancels with true.
+  function runHandler(target, ev, h) {
+    if (typeof h !== 'function') return;
+    const winErr = ev.type === 'error' && target === window && ev.message !== undefined;
+    const r = winErr ? h.call(target, ev.message, ev.filename, ev.lineno, ev.colno, ev.error) : h.call(target, ev);
+    if (winErr ? r === true : r === false) ev.preventDefault();
+  }
+  // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-attributes: an event
+  // handler IDL attribute adds one listener when first set to non-null and removes it on null,
+  // so the handler runs in registration order among the listeners and keeps its place when
+  // it changes. webstd/dom.js defines them for window, document and elements.
+  const HANDLER = Symbol('event handler');
+  function defineHandlers(o, names) {
+    for (const h of names) {
+      Object.defineProperty(o, 'on' + h, {
+        get() { const r = this.__eh && this.__eh.get(h); return r ? r.value : null; },
+        set(v) {
+          v = typeof v === 'function' || (v !== null && typeof v === 'object') ? v : null;
+          if (!Object.prototype.hasOwnProperty.call(this, '__eh')) Object.defineProperty(this, '__eh', { value: new Map() });
+          let r = this.__eh.get(h);
+          if (!r) this.__eh.set(h, (r = { value: null, fn: null }));
+          r.value = v;
+          if (v && !r.fn) {
+            r.fn = function (ev) { runHandler(this, ev, r.value); };
+            r.fn[HANDLER] = true;
+            this.addEventListener(h, r.fn);
+          } else if (!v && r.fn) {
+            this.removeEventListener(h, r.fn);
+            r.fn = null;
+          }
+        },
+        enumerable: true, configurable: true,
+      });
+    }
+  }
+  Object.defineProperty(globalThis, '__sarko_handlers', { value: defineHandlers, configurable: true });
   // phase: 1 capture, 2 at target, 3 bubble.
   const BODY_FWD = new Set(['afterprint', 'beforeprint', 'beforeunload', 'blur', 'error', 'focus', 'hashchange', 'languagechange', 'load', 'message', 'messageerror', 'offline', 'online', 'pagehide', 'pageshow', 'popstate', 'rejectionhandled', 'resize', 'scroll', 'storage', 'unhandledrejection', 'unload']);
   function invoke(key, target, ev, phase) {
@@ -89,13 +155,10 @@
       if (phase !== 1) for (const rec of all) { if (ev.__stopNow) return; if (!rec.capture) run(rec); }
     }
     if (phase === 1 || ev.__stopNow) return;
+    // Targets without handler accessors (plain on<type> properties): after the listeners.
     const prop = target && target['on' + ev.type];
     if (typeof prop === 'function') {
-      try {
-        const winErr = ev.type === 'error' && target === window && ev.message !== undefined;
-        const r = winErr ? prop.call(target, ev.message, ev.filename, ev.lineno, ev.colno, ev.error) : prop.call(target, ev);
-        if (winErr ? r === true : r === false) ev.preventDefault();
-      } catch (e) { report(e); }
+      if (!(l && l.some((x) => x.fn[HANDLER]))) try { runHandler(target, ev, prop); } catch (e) { report(e); }
     } else if (typeof key === 'number' || (key === 'window' && BODY_FWD.has(ev.type) && document.body)) {
       // HTML: <body onload=...> (and the other window-reflecting body handlers) target the window.
       const code = N(OP.getAttr, typeof key === 'number' ? key : document.body.__id, 'on' + ev.type);
@@ -188,8 +251,8 @@
     set data(v) { this.textContent = v; }
     get isConnected() { let n = this.__id; while (n > 0) n = N(OP.parent, n); return n === 0; }
     get ownerDocument() { return document; }
-    appendChild(c) { if (!N(OP.insert, this.__id, idOf(c), -1)) throw new Error('HierarchyRequestError'); return c; }
-    insertBefore(c, r) { N(OP.insert, this.__id, idOf(c), r ? idOf(r) : -1); return c; }
+    appendChild(c) { c = adopt(c); if (!N(OP.insert, this.__id, idOf(c), -1)) throw new Error('HierarchyRequestError'); return c; }
+    insertBefore(c, r) { c = adopt(c); N(OP.insert, this.__id, idOf(c), r ? idOf(r) : -1); return c; }
     replaceChild(n, o) { this.insertBefore(n, o); this.removeChild(o); return o; }
     removeChild(c) { N(OP.remove, this.__id, idOf(c)); return c; }
     remove() { const p = N(OP.parent, this.__id); if (p >= 0) N(OP.remove, p, this.__id); }

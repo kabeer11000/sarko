@@ -128,6 +128,35 @@ browser.exe --selftest --wpt dom/
   getElementsByTagName on an HTMLCollection allows indexed writes (arrays), case.html (1),
   insertion-removing-steps-iframe, 3 flaky event-listener-not-fully-active. Tokenlist
   reflections (relList, sandbox, htmlFor on output, sizes) are not generated yet.
+- 2026-12-15 after merging master 6423b36 (editing, encoding, gpu-apis):
+  - DOMImplementation documents: webstd/selection.js (editing) dresses the inert root as the
+    Document and makes real DocumentTypes; it finds the root through documentElement, so
+    platform.js inertDocument keeps its html element (my earlier "createDocument starts empty"
+    broke it after the merge and was reverted, with the tree delegation it made redundant).
+  - Cross-frame nodes (selection/deleteFromDocument appends a main-document node into an
+    iframe document): prelude.js `idOf` never passes another realm's node id to an op (ids are
+    per document and named unrelated nodes there), and appendChild/insertBefore adopt such a
+    node by copying it in (copyIn: elements with namespace, prefix and attributes, text,
+    comments, doctypes, fragments) and removing it there. ponytail: a copy (identity,
+    listeners and expandos stay behind); upgrade path: a native adopt across both frames'
+    blitz documents in frames/mod.rs. deleteFromDocument 60/60.
+  - Event handler IDL attributes (prelude.js defineHandlers, wired by webstd/dom.js for the
+    GlobalEventHandlers/WindowEventHandlers names on elements, document and window): the first
+    non-null set adds one listener that runs the current handler, null removes it, so the
+    handler runs in registration order and keeps its place. Objects with plain on<type>
+    properties (XHR, MSE, ...) still run them after the listeners (invoke fallback). Content
+    attributes (onclick="...") still run from the fallback after the listeners.
+  - Live HTMLCollections (getElementsByTagName/NS/ClassName, document.images/forms/scripts/
+    links/anchors/embeds/plugins, the latter [SameObject]): platform.js `collection(query)`
+    recomputes on read when blitz-dom's `tree_gen` moved (op 920; vendor patch: a counter
+    bumped by every DocumentMutator that touched anything, detached subtrees included, since
+    change_gen counts only rendered changes). Own index accessors and non-enumerable named
+    properties are synced on recompute; prototype getters cover indices below the largest
+    length seen. No native proxy: a mozjs BaseProxyHandler is allocated with `new` outside the
+    arena (invariant 2); a native exotic object needs a handler at a fixed address first.
+    `children` is still a native snapshot Array. Known trade-off against the frozen snapshots
+    (2 dom/collections subtests): a strict `delete c[0]` succeeds instead of throwing, and an
+    index past the end can be defined as an expando; both need the exotic object.
 - 2026-12-15 triage after merging master (55791d6): the "417 html regressions" were mostly a
   comparison against a stale pre-merge baseline (img sizes, document.images, script text,
   textfield selection are ERROR/0-pass in the current baseline). Fixed: cross-realm brand
