@@ -856,6 +856,8 @@
   }
   globalThis.MutationObserver = globalThis.WebKitMutationObserver = MutationObserver;
   globalThis.MutationRecord = function MutationRecord() {};
+  // editing (webstd/selection.js): records for the native CharacterData / splitText paths.
+  Object.defineProperty(globalThis, '__sarko_mo_queue', { value: queue, configurable: true });
 
   const child = (o) => o.childList;
   const wrapMethod = (proto, name, f) => { const orig = proto[name]; proto[name] = function (a, b) { return f.call(this, orig, a, b); }; };

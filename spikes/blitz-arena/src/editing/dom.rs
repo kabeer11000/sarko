@@ -441,6 +441,10 @@ pub fn style_set(r: &mut Root, n: N, prop: &str, value: &str) {
     let mut decls: Vec<(String, String)> = style_decls(r, n);
     let pos = decls.iter().position(|(k, _)| k == prop);
     decls.retain(|(k, _)| k != prop);
+    // Removing a shorthand removes its longhands (margin: margin-left, ...).
+    if value.is_empty() && matches!(prop, "margin" | "padding" | "border") {
+        decls.retain(|(k, _)| !k.starts_with(prop));
+    }
     // Shorthands written as text-decoration cover the -line longhand and vice versa.
     if prop == "text-decoration" || prop == "text-decoration-line" {
         decls.retain(|(k, _)| k != "text-decoration" && k != "text-decoration-line");
@@ -463,6 +467,22 @@ pub fn computed(r: &mut Root, n: N, prop: &str) -> String {
     use style::properties::{PropertyDeclarationId, PropertyId};
     let el = if is_element(r, n) { Some(n) } else { parent(r, n).filter(|&p| is_element(r, p)) };
     let Some(el) = el else { return String::new() };
+    if prop == "white-space" {
+        // Stylo's white-space is a shorthand of white-space-collapse and text-wrap-mode;
+        // getComputedStyle serializes the CSS Text 4 keyword they map to.
+        let collapse = computed(r, el, "white-space-collapse");
+        let wrap = computed(r, el, "text-wrap-mode") != "nowrap";
+        return match (collapse.as_str(), wrap) {
+            ("collapse", true) => "normal",
+            ("collapse", false) => "nowrap",
+            ("preserve", false) => "pre",
+            ("preserve", true) => "pre-wrap",
+            ("preserve-breaks", true) => "pre-line",
+            ("break-spaces", true) => "break-spaces",
+            _ => "normal",
+        }
+        .to_string();
+    }
     crate::webstd::fresh(&mut r.doc);
     let Some(style) = r.doc.get_node(el).and_then(|x| x.primary_styles()) else { return String::new() };
     let Ok(id) = PropertyId::parse_enabled_for_all_content(prop) else { return String::new() };

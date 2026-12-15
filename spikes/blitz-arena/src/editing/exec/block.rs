@@ -9,7 +9,8 @@ use super::util::*;
 use super::{V, active};
 use crate::engine::Root;
 
-pub const FORMATTABLE_BLOCK: &[&str] = &["address", "dd", "div", "dt", "h1", "h2", "h3", "h4", "h5", "h6", "p", "pre"];
+/// Browsers (and the WPT expectations) also format blockquote.
+pub const FORMATTABLE_BLOCK: &[&str] = &["address", "blockquote", "dd", "div", "dt", "h1", "h2", "h3", "h4", "h5", "h6", "p", "pre"];
 
 /// https://w3c.github.io/editing/docs/execCommand/#indentation-element
 pub fn is_indentation_element(r: &Root, n: O) -> bool {
@@ -619,10 +620,5 @@ pub fn value(r: &mut Root, cmd: &str) -> Option<String> {
         let nodes = all_contained(r, s, e, &mut |r, n| is_visible(r, Some(n)) && is_editable(r, Some(n)) && dom::child_count(r, n) == 0);
         return Some(nodes.first().map_or("", |&n| block_type(r, n)).to_string());
     }
-    None
-}
-
-/// Block command actions (implemented in later steps); None when `cmd` is not one here.
-pub fn action(_r: &mut Root, _cmd: &'static str, _value: &str) -> Option<bool> {
     None
 }

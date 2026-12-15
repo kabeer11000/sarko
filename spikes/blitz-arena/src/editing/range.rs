@@ -318,7 +318,7 @@ pub fn extract(r: &mut Root, id: usize, clone: bool) -> Res<N> {
 
 fn extract_points(r: &mut Root, id: Option<usize>, s: Bp, e: Bp, clone: bool) -> Res<N> {
     let frag = dom::create_fragment(r);
-    if s == e {
+    if cmp(r, s, e) != Ordering::Less {
         return Ok(frag);
     }
     if s.node == e.node && dom::is_chardata(r, s.node) {

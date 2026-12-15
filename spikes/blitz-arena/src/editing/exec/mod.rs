@@ -7,6 +7,7 @@
 //! starts (kept alive while the command runs, even if the selection moves on).
 
 pub mod block;
+pub mod blockcmd;
 pub mod delete;
 pub mod inline;
 pub mod util;
@@ -72,6 +73,24 @@ pub fn set_active(r: &mut Root, s: Bp, e: Bp) {
     if let Some(a) = active_slot(r) {
         range::set(r, a, s, e);
     }
+}
+
+/// Set the selection (collapse to `s`, extend to `e`) and the active range to (s, e).
+pub fn set_both(r: &mut Root, s: Bp, e: Bp) {
+    if range::cmp(r, s, e) == std::cmp::Ordering::Greater {
+        selection::set_points(r, e, s, 2);
+        set_active(r, e, s);
+    } else {
+        selection::set_points(r, s, e, 1);
+        set_active(r, s, e);
+    }
+}
+
+/// Collapse the selection and the active range to the active range's start or end.
+pub fn collapse_both(r: &mut Root, to_start: bool) {
+    let Some((s, e)) = active(r) else { return };
+    let p = if to_start { s } else { e };
+    set_both(r, p, p);
 }
 
 // ---------------------------------------------------------------------------------------
@@ -235,7 +254,7 @@ fn raw_action(r: &mut Root, c: &'static str, value: &str) -> bool {
             r.js.editing.exec.css = value.eq_ignore_ascii_case("false");
             true
         }
-        _ => inline::action(r, c, value).or_else(|| block::action(r, c, value)).or_else(|| delete::action(r, c, value)).unwrap_or(false),
+        _ => inline::action(r, c, value).or_else(|| blockcmd::action(r, c, value)).or_else(|| delete::action(r, c, value)).unwrap_or(false),
     }
 }
 
@@ -287,8 +306,33 @@ pub fn value_inner(r: &mut Root, c: &str) -> String {
     inline::value(r, c).or_else(|| block::value(r, c)).unwrap_or_default()
 }
 
-/// Ops 890..=895 (src/editing/mod.rs).
+/// Ops 890..=895 (src/editing/mod.rs). Entered only from JS, so no command is running: a
+/// panic in an earlier command (a bug) must not leave a stale active range behind.
 pub fn native(r: &mut Root, op: i32, cmd: &str, v: &Arg) -> Ret {
+    if r.js.editing.exec.depth != 0 {
+        r.js.editing.exec.depth = 0;
+        if let Some(a) = r.js.editing.exec.active.take() {
+            range::drop_native(r, a);
+        }
+    }
+    let p = r as *mut Root;
+    let cmd = cmd.to_string();
+    let v = v.str().to_string();
+    // SAFETY: p is `r`, only used inside this call; AssertUnwindSafe because a caught panic
+    // only leaves the editing state, which the check above resets on the next call.
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(unsafe { &mut *p }, op, &cmd, &v)));
+    match res {
+        Ok(ret) => ret,
+        Err(e) => {
+            let msg = e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned()).unwrap_or_default();
+            crate::arena::outside(|| eprintln!("editing: {cmd} panicked: {msg}"));
+            Ret::Bool(false)
+        }
+    }
+}
+
+fn run(r: &mut Root, op: i32, cmd: &str, v: &str) -> Ret {
+    let v = &Arg::Str(v.to_string());
     match op {
         890 => Ret::Bool(exec(r, cmd, v.str())),
         891 => Ret::Bool(enabled(r, cmd)),

@@ -44,7 +44,8 @@
   }
   class StaticRange extends AbstractRange {
     constructor(init) {
-      if (arguments.length < 1 || init == null) throw new TypeError("Failed to construct 'StaticRange': 1 argument required.");
+      if (arguments.length < 1 || init == null || typeof init !== 'object') throw new TypeError("Failed to construct 'StaticRange': 1 argument required.");
+      for (const k of ['startContainer', 'startOffset', 'endContainer', 'endOffset']) if (init[k] === undefined) throw new TypeError("Failed to construct 'StaticRange': required member " + k + ' is undefined.');
       const sc = init.startContainer, ec = init.endContainer;
       for (const n of [sc, ec]) {
         if (!(n instanceof NodeC)) throw new TypeError("Failed to construct 'StaticRange': container is not a Node.");
@@ -128,12 +129,29 @@
 
   // ------------------------------------------------------------------ CharacterData, Text
   const CD = globalThis.CharacterData.prototype;
-  const cd = (t) => { if (!(t instanceof NodeC) || (t.nodeType !== 3 && t.nodeType !== 8)) throw new TypeError('Illegal invocation'); return t.__id; };
-  CD.substringData = function (o, c) { need(arguments, 2, 'substringData'); return chk(N(869, cd(this), u32(o), u32(c))); };
-  CD.appendData = function (s) { need(arguments, 1, 'appendData'); chk(N(870, cd(this), this.length, 0, String(s))); bump(); };
-  CD.insertData = function (o, s) { need(arguments, 2, 'insertData'); chk(N(870, cd(this), u32(o), 0, String(s))); bump(); };
-  CD.deleteData = function (o, c) { need(arguments, 2, 'deleteData'); chk(N(870, cd(this), u32(o), u32(c), '')); bump(); };
-  CD.replaceData = function (o, c, s) { need(arguments, 3, 'replaceData'); chk(N(870, cd(this), u32(o), u32(c), String(s))); bump(); };
+  const cd = (t) => { if (!(t instanceof NodeC) || (t.nodeType !== 3 && t.nodeType !== 8 && t.nodeType !== 7)) throw new TypeError('Illegal invocation'); return t.__id; };
+  // MutationObserver records (platform.js keeps the observer registry).
+  const moQueue = globalThis.__sarko_mo_queue;
+  delete globalThis.__sarko_mo_queue;
+  const cdChange = (t, op) => {
+    const old = moQueue ? t.data : null;
+    chk(op());
+    if (moQueue) moQueue('characterData', t, { oldValue: old }, (o) => o.characterData);
+    bump();
+  };
+  // substringData stays in JS: the data is a JS string and may split surrogate pairs.
+  CD.substringData = function (o, c) {
+    need(arguments, 2, 'substringData');
+    cd(this);
+    const d = this.data;
+    o = u32(o);
+    if (o > d.length) throw new DOMException('The offset is greater than the length.', 'IndexSizeError');
+    return d.substring(o, o + u32(c));
+  };
+  CD.appendData = function (s) { need(arguments, 1, 'appendData'); const id = cd(this); cdChange(this, () => N(870, id, this.length, 0, String(s))); };
+  CD.insertData = function (o, s) { need(arguments, 2, 'insertData'); const id = cd(this); cdChange(this, () => N(870, id, u32(o), 0, String(s))); };
+  CD.deleteData = function (o, c) { need(arguments, 2, 'deleteData'); const id = cd(this); cdChange(this, () => N(870, id, u32(o), u32(c), '')); };
+  CD.replaceData = function (o, c, s) { need(arguments, 3, 'replaceData'); const id = cd(this); cdChange(this, () => N(870, id, u32(o), u32(c), String(s))); };
   Object.defineProperty(CD, 'length', { get() { return this.data.length; }, configurable: true });
   const TP = globalThis.Text.prototype;
   TP.splitText = function (o) { need(arguments, 1, 'splitText'); const t = wrap(chk(N(871, cd(this), u32(o)))); bump(); return t; };
