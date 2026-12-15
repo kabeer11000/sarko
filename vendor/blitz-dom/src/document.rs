@@ -3064,7 +3064,13 @@ impl BaseDocument {
         // Non-atomic inline elements have no layout box of their own: return
         // the union of their per-line-box fragment rects.
         if let Some(rects) = self.inline_fragment_rects(node_id) {
-            return rects.reduce(BoundingRect::union);
+            let r = rects.reduce(BoundingRect::union)?;
+            // sarko patch: fragments are client rects; transform them in document space.
+            let root = self.get_node(node_id)?.inline_root_ancestor()?.id;
+            let scroll = self.client_scroll_offset(&self.nodes[root]);
+            let r = BoundingRect { x: r.x + scroll.x, y: r.y + scroll.y, ..r };
+            let r = self.transformed_bounds(root, r);
+            return Some(BoundingRect { x: r.x - scroll.x, y: r.y - scroll.y, ..r });
         }
 
         let node = self.get_node(node_id)?;
@@ -3076,12 +3082,60 @@ impl BaseDocument {
         // box does not move when it scrolls its content (CSSOM View getBoundingClientRect).
         let own = node.scroll_offset();
 
+        let r = self.transformed_bounds(
+            node_id,
+            BoundingRect {
+                x: pos.x as f64 + own.x,
+                y: pos.y as f64 + own.y,
+                width: size.width as f64,
+                height: size.height as f64,
+            },
+        );
         Some(BoundingRect {
-            x: snap_to_layout_unit(pos.x as f64 + own.x - scroll.x),
-            y: snap_to_layout_unit(pos.y as f64 + own.y - scroll.y),
-            width: snap_to_layout_unit(size.width as f64),
-            height: snap_to_layout_unit(size.height as f64),
+            x: snap_to_layout_unit(r.x - scroll.x),
+            y: snap_to_layout_unit(r.y - scroll.y),
+            width: snap_to_layout_unit(r.width),
+            height: snap_to_layout_unit(r.height),
         })
+    }
+
+    /// sarko patch: the bounding box of document-space `rect` after the CSS transforms
+    /// (transform, translate, rotate, scale) of `start` and each of its containing blocks.
+    /// CSSOM View's getBoundingClientRect is the box of the *transformed* border box; without
+    /// this, pages that position by it (drag code taking the grab offset from the rect centre)
+    /// were off by the transform, e.g. `translate: -50% -50%` put a dragged sticker half its
+    /// size below-right of the pointer. Same frame model as `Node::hit`: a node's transform
+    /// acts around its position from `physical_unrounded_geometry` and stores translations in
+    /// device pixels.
+    fn transformed_bounds(&self, start: NodeId, rect: BoundingRect) -> BoundingRect {
+        let (x0, y0) = (rect.x, rect.y);
+        let (x1, y1) = (x0 + rect.width, y0 + rect.height);
+        let mut pts = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)].map(|(x, y)| kurbo::Point::new(x, y));
+        let scale = self.viewport().scale_f64();
+        let mut any = false;
+        let mut cur = Some(start);
+        while let Some(id) = cur {
+            let node = &self.nodes[id];
+            if let Some(t) = node.transform().as_deref() {
+                let (o, _) = self.physical_unrounded_geometry(id);
+                let o = kurbo::Vec2::new(o.x as f64, o.y as f64);
+                let [a, b, c, d, e, f] = t.as_coeffs();
+                let t = kurbo::Affine::new([a, b, c, d, e / scale, f / scale]);
+                for p in &mut pts {
+                    *p = t * (*p - o) + o;
+                }
+                any = true;
+            }
+            cur = node.containing_block();
+        }
+        if !any {
+            return rect;
+        }
+        let (mut lo, mut hi) = (pts[0], pts[0]);
+        for p in &pts[1..] {
+            (lo.x, lo.y, hi.x, hi.y) = (lo.x.min(p.x), lo.y.min(p.y), hi.x.max(p.x), hi.y.max(p.y));
+        }
+        BoundingRect { x: lo.x, y: lo.y, width: hi.x - lo.x, height: hi.y - lo.y }
     }
 
     /// CSSOM View's `offsetLeft`/`offsetTop`/`offsetWidth`/`offsetHeight` as a single rect:

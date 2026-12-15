@@ -286,6 +286,29 @@ pub fn run(app: &mut App, child: bool) -> bool {
     drag(app, k, &[(k.0 + 50.0, k.1), (k.0 + 100.0, k.1 + 30.0)]);
     let left = eval(app, "document.getElementById('knob').offsetLeft");
     c.check("mousedown/mousemove slider still drags", left == "100", &left);
+    // A `translate: -50% -50%` sticker dragged by its centre stays under the pointer: the page
+    // takes the grab offset from getBoundingClientRect, which must include the transform.
+    // At 1.5 device pixels per CSS pixel too (transforms keep translations in device pixels).
+    for scale in [1.0, 1.5] {
+        if let Some(r) = app.renderer.as_mut() {
+            r.set_scale(scale);
+        }
+        eval(app, "(stk.style.left = '100px', stk.style.top = '60px')");
+        frame(app, &mut buf);
+        let hero = eval(app, "(() => { const r = document.getElementById('hero').getBoundingClientRect(); return r.left + ' ' + r.top; })()");
+        let hero: Vec<f32> = hero.split(' ').filter_map(|v| v.parse().ok()).collect();
+        if let [hx, hy] = hero[..] {
+            let s = (hx + 100.0, hy + 60.0 + CHROME_H as f32);
+            drag(app, s, &[(s.0 + 30.0, s.1 + 20.0), (s.0 + 60.0, s.1 + 40.0)]);
+        }
+        let res = eval(app, "stkCheck()");
+        let dpr = eval(app, "devicePixelRatio");
+        c.check(&format!("transformed sticker dragged with pointer events stays under the pointer (scale {scale})"), res == "160 100 0 0", format!("{res} (dpr {dpr})"));
+    }
+    if let Some(r) = app.renderer.as_mut() {
+        r.set_scale(1.0);
+    }
+    frame(app, &mut buf);
     let p = at(app, "pd", 0.0, 0.0);
     drag(app, p, &[(p.0 + 20.0, p.1), (p.0 + 60.0, p.1)]);
     let res = eval(app, "__ev.join(' ') + '|' + (__pdMoves > 0)");

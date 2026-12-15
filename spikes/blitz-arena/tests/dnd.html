@@ -15,6 +15,8 @@
   #track { position: absolute; left: 10px; top: 320px; width: 400px; height: 20px; background: #ddd; }
   #knob { position: absolute; left: 0; top: 0; width: 20px; height: 20px; background: #00f; }
   #pd { position: absolute; left: 10px; top: 380px; width: 60px; height: 30px; background: #0a0; }
+  #hero { position: absolute; left: 450px; top: 330px; width: 300px; height: 200px; }
+  #stk { position: absolute; left: 100px; top: 60px; width: 40px; height: 44px; translate: -50% -50%; rotate: -9deg; background: #a6f; touch-action: none; }
 </style>
 </head>
 <body>
@@ -25,6 +27,7 @@
 <input id="dst" value="abc">
 <div id="track"><div id="knob"></div></div>
 <div id="pd" draggable="true"></div>
+<div id="hero"><span id="stk"></span></div>
 <iframe id="fr" style="position: absolute; left: 450px; top: 200px; width: 200px; height: 100px; border: 2px solid #888" srcdoc="<body style='margin:0'><div id=fz style='width:200px;height:100px;background:#ccf'></div><script>const fz = document.getElementById('fz'); fz.addEventListener('dragenter', (e) => e.preventDefault()); fz.addEventListener('dragover', (e) => e.preventDefault()); fz.addEventListener('drop', (e) => { e.preventDefault(); parent.__frameDrop = e.type + ':' + e.dataTransfer.getData('text') + ':' + (e instanceof DragEvent) + ':' + (e.clientX < 200); });</script></body>"></iframe>
 <a id="lnk" href="https://example.invalid/x" style="position: absolute; left: 300px; top: 200px">link</a>
 <script>
@@ -99,6 +102,22 @@
   pd.addEventListener('dragstart', () => ev.push('dragstart:pd'));
   document.getElementById('lnk').addEventListener('dragstart', (e) => ev.push('dragstart:lnk:' + e.dataTransfer.getData('text/uri-list') + ':' + e.dataTransfer.getData('url')));
   document.getElementById('lnk').addEventListener('dragend', (e) => ev.push('dragend:lnk:' + e.dataTransfer.dropEffect));
+
+  // A transformed sticker moved with pointer events, keeping the grab offset from its
+  // getBoundingClientRect centre (panes.kabeers.network's logo stickers).
+  const stk = document.getElementById('stk');
+  stk.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    stk.setPointerCapture(e.pointerId);
+    const h = document.getElementById('hero').getBoundingClientRect();
+    const r = stk.getBoundingClientRect();
+    const ox = e.clientX - (r.left + r.width / 2), oy = e.clientY - (r.top + r.height / 2);
+    const move = (ev) => { stk.style.left = (ev.clientX - ox - h.left) + 'px'; stk.style.top = (ev.clientY - oy - h.top) + 'px'; window.__stkAt = [ev.clientX, ev.clientY]; };
+    const up = () => { stk.removeEventListener('pointermove', move); stk.removeEventListener('pointerup', up); };
+    stk.addEventListener('pointermove', move);
+    stk.addEventListener('pointerup', up);
+  });
+  window.stkCheck = () => { const r = stk.getBoundingClientRect(); return [Math.round(parseFloat(stk.style.left)), Math.round(parseFloat(stk.style.top)), Math.round(r.left + r.width / 2 - __stkAt[0]), Math.round(r.top + r.height / 2 - __stkAt[1])].join(' '); };
 </script>
 </body>
 </html>
