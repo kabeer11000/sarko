@@ -85,6 +85,8 @@ pub struct JsState {
     /// Import map entries (specifier or "prefix/", absolute URL).
     import_map: Vec<(String, String)>,
     pub shadow: Shadow,
+    /// Document character encoding and TextDecoder streams (webstd/encoding.rs).
+    pub text: crate::webstd::encoding::State,
     /// Navigation Timing of this document (observers stream, webstd/perf.js `__sarko_nav`):
     /// [navigation start, response start, response end, body bytes, status], wall ms.
     pub nav_timing: Option<[f64; 5]>,
@@ -1402,6 +1404,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         700..=799 => crate::frames::native(p, op, a),
         800..=819 => crate::dnd::native(p, op, a),
         820..=839 => crate::webstd::observe::native(p, op, a), // observers: clock, IO/RO geometry
+        840..=849 => crate::webstd::encoding::native(p, op, a), // encoding: TextDecoder/Encoder, characterSet
         850..=899 => crate::editing::native(p, op, a), // editing: Range, Selection, execCommand
         900..=919 => crate::shadow::native(p, op, a), // shadow-dom: attachShadow, getHTML, DSD
         960..=1099 => crate::gpu::native(p, op, a), // gpu-apis: WebGPU, WebGL (src/gpu)
