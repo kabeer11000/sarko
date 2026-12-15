@@ -257,6 +257,11 @@ async function runSarko(site, { proxyPort, lowPower = false, revive = true, long
     if (code === 'hang') hangs.push('close: no exit in 30 s');
   } catch (e) {
     v.error = e.message;
+    // A dropped CDP connection is usually the process dying: give it a moment to report.
+    if (b && !v.crash) {
+      const code = await Promise.race([b.exited, sleep(3000).then(() => null)]);
+      if (code !== null) v.crash = `exited with code ${code} (0x${(code >>> 0).toString(16)})`;
+    }
   } finally {
     if (b) kill(b.proc);
   }
@@ -266,7 +271,8 @@ async function runSarko(site, { proxyPort, lowPower = false, revive = true, long
   const crashLog = join(data, 'crash.log');
   if (existsSync(crashLog)) v.crash = (v.crash ? v.crash + '; ' : '') + readFileSync(crashLog, 'utf8').split('\n').slice(0, 2).join(' ').slice(0, 300);
   // The profile holds snapshots and caches (50-500 MB a site): keep only logs and screenshots.
-  if (!has('--keep-profiles')) await sleep(500).then(() => rmSync(data, { recursive: true, force: true }));
+  if (v.crash || v.error) v.profile_kept = data; // crash.log, session and snapshots for the post-mortem
+  else if (!has('--keep-profiles')) await sleep(500).then(() => rmSync(data, { recursive: true, force: true }));
   return v;
 }
 
