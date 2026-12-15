@@ -29,7 +29,7 @@ fn sites() -> Vec<(String, String)> {
 /// One browser-shaped loop turn; paints when dirty. Returns what made it paint: 0 nothing,
 /// 1 network, 2 input, 3 JS (timers, animation frames), 4 the previous frame asked for
 /// another one (CSS animations / transitions).
-fn turn(app: &mut App, buf: &mut Vec<u32>) -> usize {
+pub fn turn(app: &mut App, buf: &mut Vec<u32>) -> usize {
     let mut why = if app.content_dirty { 4 } else { 0 };
     app.pump_network();
     if why == 0 && app.content_dirty {

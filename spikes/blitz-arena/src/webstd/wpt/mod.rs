@@ -17,7 +17,7 @@
 
 mod child;
 mod driver;
-mod serve;
+pub mod serve; // also serves Speedometer (bench --only speedometer)
 
 use serde_json::{json, Value};
 use std::collections::BTreeMap;

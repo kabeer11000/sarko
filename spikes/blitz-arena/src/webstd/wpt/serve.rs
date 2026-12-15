@@ -72,7 +72,7 @@ fn content_type(path: &str) -> &'static str {
         // No charset, as wptserve: tests rely on <meta charset> and the windows-1252 fallback.
         Some("html" | "htm") => "text/html",
         Some("xhtml") => "application/xhtml+xml",
-        Some("js") => "text/javascript; charset=utf-8",
+        Some("js" | "mjs") => "text/javascript; charset=utf-8",
         Some("json") => "application/json",
         Some("css") => "text/css",
         Some("txt") => "text/plain",
@@ -110,6 +110,8 @@ fn serve(root: &Path, port: u16, mut s: TcpStream) {
         "/resources/WebIDLParser.js" => "/resources/webidl2/lib/webidl2.js".to_string(),
         "/resources/testharnessreport.js" => "/sarko-testharnessreport.js".to_string(),
         "/resources/testdriver-vendor.js" => "/sarko-testdriver-vendor.js".to_string(),
+        // Directory URLs serve their index.html (Speedometer's Perf-Dashboard loads public/v3/).
+        _ if path.ends_with('/') => format!("{path}index.html"),
         _ => path,
     };
     let body: Option<Vec<u8>> = if path.contains("..") {
