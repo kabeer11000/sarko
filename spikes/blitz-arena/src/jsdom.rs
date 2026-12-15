@@ -250,6 +250,9 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, boot_js!("webstd/selection.js"), "sarko:selection"); // editing (src/editing): Range, Selection, execCommand
         laps.lap("dnd");
         crate::frames::install(ctx); // iframes (src/frames): parent/top/frames, contentWindow, postMessage
+        // bindings stream: HTML/ARIA reflected attributes (generated table), after every boot script.
+        js::eval(ctx, boot_js!("bindings/generated/reflect-data.js"), "sarko:reflect-data");
+        js::eval(ctx, boot_js!("bindings/reflect.js"), "sarko:reflect");
         laps.lap("frames");
         // Embedding hook (src/embed/hooks.rs): IPC bridge + preload, before page scripts. No-op outside sarko-host.
         crate::embed::hooks::context_created(p, ctx);

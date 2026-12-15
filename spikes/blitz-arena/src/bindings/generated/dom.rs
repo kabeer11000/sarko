@@ -2,7 +2,7 @@
 
 use super::super::sm::{self as rt, Kind, MArgs, Table};
 #[allow(unused_imports)]
-use super::super::sm::DomErr;
+use super::super::sm::{Collection, DomErr};
 use super::super::Id;
 use mozjs::jsapi::{HandleObject, JSContext, JSFunctionSpec, JSJitGetterCallArgs, JSJitInfo, JSJitMethodCallArgs, JSPropertySpec, JSValueType};
 use mozjs::rooted;
@@ -38,6 +38,8 @@ pub trait NodeImpl {
 
 /// interface Element : Node. `this` is the node's JS id (0 = the document).
 pub trait ElementImpl {
+    /// readonly attribute DOMString? prefix
+    fn prefix(&mut self, this: Id) -> Option<String>;
     /// readonly attribute DOMString localName
     fn local_name(&mut self, this: Id) -> String;
     /// readonly attribute DOMString tagName
@@ -57,7 +59,7 @@ pub trait ElementImpl {
     /// boolean matches(DOMString selectors)
     fn matches(&mut self, this: Id, selectors: &str) -> Result<bool, DomErr>;
     /// readonly attribute HTMLCollection children
-    fn children(&mut self, this: Id) -> Vec<Id>;
+    fn children(&mut self, this: Id) -> Collection;
     /// readonly attribute Element? firstElementChild
     fn first_element_child(&mut self, this: Id) -> Option<Id>;
     /// readonly attribute Element? lastElementChild
@@ -162,6 +164,11 @@ static NODE_METHODS: Table<[JSFunctionSpec; 3]> = Table([
     rt::method(c"contains", &NODE_CONTAINS, 1),
     rt::FN_END,
 ]);
+
+unsafe extern "C" fn element_prefix(cx: *mut JSContext, obj: HandleObject, this: *mut c_void, args: JSJitGetterCallArgs) -> bool {
+    unsafe { rt::run(cx, obj, this, args.rval(), |d, id| ElementImpl::prefix(d, id)) }
+}
+static ELEMENT_PREFIX: JSJitInfo = rt::getter_info(element_prefix, rt::PROTO_ELEMENT, 1, Kind::Effectful);
 
 unsafe extern "C" fn element_local_name(cx: *mut JSContext, obj: HandleObject, this: *mut c_void, args: JSJitGetterCallArgs) -> bool {
     unsafe { rt::run(cx, obj, this, args.rval(), |d, id| ElementImpl::local_name(d, id)) }
@@ -299,7 +306,8 @@ unsafe extern "C" fn element_next_element_sibling(cx: *mut JSContext, obj: Handl
 }
 static ELEMENT_NEXT_ELEMENT_SIBLING: JSJitInfo = rt::getter_info(element_next_element_sibling, rt::PROTO_ELEMENT, 1, Kind::Effectful);
 
-static ELEMENT_PROPS: Table<[JSPropertySpec; 11]> = Table([
+static ELEMENT_PROPS: Table<[JSPropertySpec; 12]> = Table([
+    rt::prop(c"prefix", &ELEMENT_PREFIX, true),
     rt::prop(c"localName", &ELEMENT_LOCAL_NAME, true),
     rt::prop(c"tagName", &ELEMENT_TAG_NAME, true),
     rt::prop(c"id", &ELEMENT_ID, true),
