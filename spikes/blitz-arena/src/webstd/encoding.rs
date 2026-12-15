@@ -132,12 +132,14 @@ pub fn charset_param(content_type: &str) -> Option<&'static Encoding> {
 /// HTML "encoding sniffing algorithm" over a whole response: the BOM wins, then the
 /// transport-layer charset, then a `<meta>` in the first 1024 bytes, then the fallback
 /// (windows-1252 for HTTP documents: no UTF-8 sniffing, as in Firefox; UTF-8 for local and
-/// generated ones). XML is UTF-8 unless labelled. Returns the text and the encoding used.
+/// generated ones; a frame's parent encoding, `parent`, when not UTF-16). XML is UTF-8 unless
+/// labelled. Returns the text and the encoding used.
 /// ponytail: no "change the encoding" re-parse for a late `<meta>`, no chardetng-style guess.
-pub fn decode_document(bytes: &[u8], content_type: &str, url: &str) -> (String, &'static Encoding) {
+pub fn decode_document(bytes: &[u8], content_type: &str, url: &str, parent: Option<&'static Encoding>) -> (String, &'static Encoding) {
     let xml = content_type.contains("xml");
     let enc = charset_param(content_type)
         .or_else(|| if xml { None } else { prescan(&bytes[..bytes.len().min(1024)]) })
+        .or(parent.filter(|e| *e != UTF_16BE && *e != UTF_16LE && !xml))
         .unwrap_or(if url.starts_with("http") && !xml { WINDOWS_1252 } else { UTF_8 });
     let (text, used, _) = enc.decode(bytes);
     (text.into_owned(), used)
@@ -339,7 +341,7 @@ mod tests {
 
     #[test]
     fn sniffing() {
-        let d = |b: &[u8], ct: &str| decode_document(b, ct, "http://x/").1;
+        let d = |b: &[u8], ct: &str| decode_document(b, ct, "http://x/", None).1;
         assert_eq!(d(b"<meta charset=big5>", "text/html"), BIG5);
         assert_eq!(d(b"<meta charset='gb18030'>", "text/html; charset=shift_jis"), SHIFT_JIS);
         assert_eq!(d(b"<!-- <meta charset=big5> --><META HTTP-EQUIV=Content-Type CONTENT='text/html; charset=\"gb18030\"'>", "text/html"), GB18030);
@@ -348,7 +350,7 @@ mod tests {
         assert_eq!(d(b"\xEF\xBB\xBF<meta charset=big5>", "text/html; charset=big5"), UTF_8);
         assert_eq!(d(b"<title x='<meta charset=big5>'>", "text/html"), WINDOWS_1252);
         assert_eq!(d(b"<p>", "text/html"), WINDOWS_1252);
-        assert_eq!(decode_document(b"<p>", "text/html", "file:///x.html").1, UTF_8);
+        assert_eq!(decode_document(b"<p>", "text/html", "file:///x.html", None).1, UTF_8);
         assert_eq!(&*GB18030.encode("\u{20AC}\u{E5E5}").0, b"\xA2\xE3&#58853;");
         assert_eq!(&*url_encoder(GB18030)("a\u{E5E5}b"), b"a%26%2358853%3Bb");
         assert_eq!(form_encoding(Some("bogus  BIG5"), UTF_8), BIG5);

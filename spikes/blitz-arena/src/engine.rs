@@ -401,7 +401,7 @@ impl App {
             Ok(r) => {
                 let ct = r.content_type.to_ascii_lowercase();
                 // encoding stream: BOM, charset, <meta> prescan (webstd/encoding.rs).
-                let (body, enc) = crate::webstd::encoding::decode_document(&r.body, &ct, &r.url);
+                let (body, enc) = crate::webstd::encoding::decode_document(&r.body, &ct, &r.url, None);
                 let html = if ct.contains("html") || ct.contains("xml") || ct.is_empty() {
                     body
                 } else if ct.starts_with("image/") {
@@ -636,7 +636,9 @@ impl App {
         let queued: Vec<PendingFetch> = std::mem::take(&mut *QUEUE.lock().unwrap());
         for p in queued {
             let mut headers = p.headers;
+            let iframe = headers.iter().any(|(k, v)| k.eq_ignore_ascii_case("accept") && v.starts_with("text/html"));
             let initiator = match p.kind {
+                crate::loading::Kind::Other if iframe => "iframe",
                 crate::loading::Kind::Image => "img",
                 crate::loading::Kind::Css { .. } => "link",
                 crate::loading::Kind::Font { .. } => "css",
@@ -824,6 +826,15 @@ impl App {
             a.enter(|| {
                 match &res {
                     Ok(_) if !keep => handler.error(req_url.clone(), "font arrived after its font-display swap period".into()),
+                    // encoding stream: an iframe document is sniffed like the top one (BOM, charset,
+                    // <meta>, then the parent's encoding) and handed on as UTF-8 behind a BOM, which
+                    // vendor/blitz-dom's DocumentSrcHandler removes (a second U+FEFF stays content).
+                    // ponytail: the frame's document.characterSet still reports UTF-8.
+                    Ok(r) if r.status < 400 && initiator == "iframe" => {
+                        let ct = r.content_type.to_ascii_lowercase();
+                        let (text, _) = crate::webstd::encoding::decode_document(&r.body, &ct, &r.url, Some(root.js.text.encoding()));
+                        handler.bytes(r.url.clone(), Bytes::from(format!("\u{FEFF}{text}")))
+                    }
                     Ok(r) if r.status < 400 => handler.bytes(if image { req_url.clone() } else { r.url.clone() }, Bytes::from(r.body.clone())),
                     Ok(r) => handler.error(req_url.clone(), format!("HTTP {}", r.status)),
                     Err(e) => handler.error(req_url.clone(), e.clone()),
