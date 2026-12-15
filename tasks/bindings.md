@@ -119,6 +119,15 @@ browser.exe --selftest --wpt dom/
 ```
 
 ## Remaining / next
+- 2026-12-15 (2f94792): HTML + ARIA reflection from a generated table (import-reflect.mjs ->
+  webidl/html-reflect.json -> generated/reflect-data.js, runtime bindings/reflect.js; rerun the
+  importer after a WPT import). WPT html/ +17916 subtests, 417 regressions NOT yet triaged and
+  baselines NOT updated: img sizes parsing (358, `currentSrc` undefined on img refs), selection
+  (12), document.images (11, named access + an extra img), script text (4, the reflected/child
+  text getter), lazy-loading img/video (about 15), link URL setters (2). dom/ +143, 8 left:
+  getElementsByTagName on an HTMLCollection allows indexed writes (arrays), case.html (1),
+  insertion-removing-steps-iframe, 3 flaky event-listener-not-fully-active. Tokenlist
+  reflections (relList, sandbox, htmlFor on output, sizes) are not generated yet.
 - 2026-12-15 after the merge (c6106e5): parentElement no longer returns a fragment's backing
   element; createProcessingInstruction, webkitMatchesSelector (HTML/SVG elements),
   getElementsByTagNameNS, CharacterData substring/replace/insert/deleteData and a real
