@@ -724,7 +724,12 @@ pub fn run_frame(p: *mut Root, now: f64) {
     }
     if r.js.want_frame && now - r.js.last_frame >= FRAME_MS - 1.0 {
         r.js.last_frame = now;
-        r.js.want_frame = js::call(r.js.ctx(), "__sarko_raf", now, None) != 0.0;
+        // Promise jobs of the callbacks run in the call's microtask checkpoint and may request
+        // the next frame through op 60 after __sarko_raf computed its result: keep that request
+        // (`await new Promise(requestAnimationFrame)` then rAF again stalled forever).
+        r.js.want_frame = false;
+        let more = js::call(r.js.ctx(), "__sarko_raf", now, None) != 0.0;
+        root(p).js.want_frame |= more;
         root(p).js.dirty = true;
     }
     let r = root(p);
