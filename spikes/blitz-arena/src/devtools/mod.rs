@@ -217,6 +217,16 @@ pub fn headless(app: &mut crate::engine::App) {
     };
     app.fetcher.set_interceptor(Some(crate::forms::download_interceptor(None)));
     app.renderer = Some(crate::render::Renderer::offscreen(crate::render::Want::Cpu, app.w as u32, app.h as u32));
+    // SARKO_PROF_MAIN=<file>: sample the main thread (src/prof.rs) for SARKO_PROF_MAIN_SECS
+    // (default 60) and write the stacks from a helper thread, so a hung main loop is caught
+    // (compat: pages whose CDP commands go unanswered). scripts/perf/prof.py symbolizes them.
+    if let (Some(path), Some(p)) = (std::env::var_os("SARKO_PROF_MAIN"), crate::prof::Prof::start()) {
+        let secs = std::env::var("SARKO_PROF_MAIN_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(60);
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(secs));
+            eprintln!("main-thread prof: {:?} samples -> {path:?}", p.finish(std::path::Path::new(&path)));
+        });
+    }
     let mut dt = match Devtools::start(app, port, true, || {}) {
         Ok(d) => d,
         Err(e) => {
