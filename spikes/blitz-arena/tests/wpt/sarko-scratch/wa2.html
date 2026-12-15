@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<div id="d" style="width:100px;height:10px"></div>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script>
+promise_test(async () => {
+  const log = [];
+  const g = () => getComputedStyle(d).opacity;
+  const a = d.animate({ opacity: [0, 1] }, 1000);
+  a.currentTime = 500; log.push(g());
+  a.currentTime = 250; log.push(g());
+  a.cancel(); log.push(g());
+  const b = d.animate({ opacity: [0, 1] }, 1000);
+  b.currentTime = 750; log.push(g());
+  b.currentTime = 1000; log.push(g() + b.playState);
+  const c = d.animate({ opacity: [0.2, 0.2] }, { duration: 1000, fill: 'forwards' });
+  c.finish(); log.push(g());
+  c.cancel(); log.push(g());
+  assert_equals(log.join(' '), '');
+}, 'anim');
+</script>

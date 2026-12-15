@@ -1,26 +1,18 @@
 # WPT baseline for uievents/ (scripts/wpt/report.py update; format in its docstring).
-/uievents/click/auxclick_event.html	TIMEOUT	0/1	passes
+/uievents/click/auxclick_event.html	OK	3/3
 /uievents/click/click_event_target_child_parent.html	OK	0/1	passes
 /uievents/click/click_event_target_siblings.html	OK	0/1	passes
 /uievents/click/click_events_on_input.html	OK	1/1
 /uievents/click/contextmenu_event.html	OK	1/1
 /uievents/click/dblclick_event_mouse.html	OK	1/1
 /uievents/click/dblclick_event_on_text_control_inputs.html	OK	1/1
-/uievents/constructors/event-getmodifierstate.html	OK	10/16
-	FAIL	KeyboardEvent.getModifierState('AltGraph') reflects modifierAltGraph in isolation
-	FAIL	KeyboardEvent.getModifierState('CapsLock') reflects modifierCapsLock in isolation
-	FAIL	KeyboardEvent.getModifierState() reports every modifier when all are set
-	FAIL	MouseEvent.getModifierState('AltGraph') reflects modifierAltGraph in isolation
-	FAIL	MouseEvent.getModifierState('CapsLock') reflects modifierCapsLock in isolation
-	FAIL	MouseEvent.getModifierState() reports every modifier when all are set
-/uievents/constructors/inputevent-constructor.html	OK	5/7
-	FAIL	InputEvent constructor with InputEventInit where targetRanges has one item
-	FAIL	InputEvent constructor with InputEventInit where targetRanges is empty
-/uievents/focusevents/blur-relatedTarget.html	TIMEOUT	0/2	passes
-/uievents/getModifierState.html	OK	6/7
-	FAIL	getModifierState true
+/uievents/constructors/event-getmodifierstate.html	OK	16/16
+/uievents/constructors/inputevent-constructor.html	OK	7/7
+/uievents/focusevents/blur-relatedTarget.html	OK	1/2
+	FAIL	relatedTarget for blur when focusing on another element
+/uievents/getModifierState.html	OK	7/7
 /uievents/historical.html	OK	2/2
-/uievents/idlharness.window.html	OK	59/163	passes
+/uievents/idlharness.window.html	OK	67/163	passes
 	PASS	CompositionEvent interface object name
 	PASS	CompositionEvent interface: existence and properties of interface prototype object
 	PASS	CompositionEvent interface: existence and properties of interface prototype object's "constructor" property
@@ -37,6 +29,14 @@
 	PASS	InputEvent interface: existence and properties of interface prototype object's @@unscopables property
 	PASS	InputEvent must be primary interface of new InputEvent("event")
 	PASS	KeyboardEvent interface object name
+	PASS	KeyboardEvent interface: constant DOM_KEY_LOCATION_LEFT on interface object
+	PASS	KeyboardEvent interface: constant DOM_KEY_LOCATION_LEFT on interface prototype object
+	PASS	KeyboardEvent interface: constant DOM_KEY_LOCATION_NUMPAD on interface object
+	PASS	KeyboardEvent interface: constant DOM_KEY_LOCATION_NUMPAD on interface prototype object
+	PASS	KeyboardEvent interface: constant DOM_KEY_LOCATION_RIGHT on interface object
+	PASS	KeyboardEvent interface: constant DOM_KEY_LOCATION_RIGHT on interface prototype object
+	PASS	KeyboardEvent interface: constant DOM_KEY_LOCATION_STANDARD on interface object
+	PASS	KeyboardEvent interface: constant DOM_KEY_LOCATION_STANDARD on interface prototype object
 	PASS	KeyboardEvent interface: existence and properties of interface prototype object
 	PASS	KeyboardEvent interface: existence and properties of interface prototype object's "constructor" property
 	PASS	KeyboardEvent interface: existence and properties of interface prototype object's @@unscopables property
@@ -82,30 +82,42 @@
 	PASS	idl_test validation
 /uievents/interface/click-event.htm	OK	0/1	passes
 /uievents/interface/keyboard-accesskey-click-event.html	TIMEOUT	0/3	passes
-/uievents/interface/keyboard-click-event.html	TIMEOUT	0/4	passes
-/uievents/keyboard/keyboardevent-composed.html	TIMEOUT	0/3	passes
+/uievents/interface/keyboard-click-event.html	OK	4/4
+/uievents/keyboard/keyboardevent-composed.html	OK	3/3
 /uievents/keyboard/keyboardevent-legacy.html	OK	1/1
-/uievents/keyboard/keydown-input-events.html	OK	1/2
-	FAIL	keyDown performs character insertion before completing
-/uievents/keyboard/keypress-not-fired-for-modifier-shortcuts.html	TIMEOUT	0/2	passes
-/uievents/keyboard/modifier-keys-combinations.html	TIMEOUT	0/4	passes
-/uievents/keyboard/modifier-keys.html	TIMEOUT	0/4	passes
+/uievents/keyboard/keydown-input-events.html	OK	2/2
+/uievents/keyboard/keypress-not-fired-for-modifier-shortcuts.html	OK	1/2
+	FAIL	keypress must not be dispatched for Control + v
+/uievents/keyboard/modifier-keys-combinations.html	OK	0/4	passes
+/uievents/keyboard/modifier-keys.html	OK	3/4
+	FAIL	Check sending Meta key
 /uievents/legacy-domevents-tests/approved/dispatchEvent.click.checkbox.html	OK	1/2
 	FAIL	Test Description: MouseEvent: Default action is performed when a synthetic click event is dispatched on a checkbox element
 /uievents/legacy-domevents-tests/approved/stopImmediatePropagation.effect.html	OK	1/1
 /uievents/legacy-domevents-tests/approved/stopPropagation.deferred.effect.html	OK	1/1
 /uievents/legacy-domevents-tests/submissions/Microsoft/converted/EventListener.dispatch.new.event.html	OK	1/1
 /uievents/legacy/Event-subclasses-init.html	OK	0/4	passes
-/uievents/mouse/attributes.html	OK	0/1	passes
+/uievents/mouse/attributes.html	OK	1/1
 /uievents/mouse/cancel-mousedown-in-subframe.html	TIMEOUT	0/2	passes
 /uievents/mouse/layer-coords-transform.html	OK	0/2	passes
-/uievents/mouse/layout_change_should_fire_mouseover.html	TIMEOUT	0/174	passes
-/uievents/mouse/mouse_boundary_events_after_reappending_last_over_target.tentative.html	TIMEOUT	0/11	passes
+/uievents/mouse/layout_change_should_fire_mouseover.html	TIMEOUT	1/188	passes
+	PASS	Tests that the mouseover event is fired and the element has a hover effect when the element underneath the mouse cursor is changed.
+/uievents/mouse/mouse_boundary_events_after_reappending_last_over_target.tentative.html	OK	2/11	passes
+	PASS	After re-appending the last over element to outside the deepest mouseenter target after mouseover, mouse boundary events should be fired only on the element under the cursor
+	PASS	After removing after mouseover and re-appending the last over element at next animation frame, mouse boundary events should be fired
 /uievents/mouse/mouse_boundary_events_after_removing_last_over_element.html	OK	0/2	passes
-/uievents/mouse/mouse_boundary_events_modifier_no_mouse_movement.html?Alt	TIMEOUT	0/2	passes
-/uievents/mouse/mouse_boundary_events_modifier_no_mouse_movement.html?Control	TIMEOUT	0/2	passes
-/uievents/mouse/mouse_boundary_events_modifier_no_mouse_movement.html?Meta	TIMEOUT	0/2	passes
-/uievents/mouse/mouse_boundary_events_modifier_no_mouse_movement.html?Shift	TIMEOUT	0/2	passes
+/uievents/mouse/mouse_boundary_events_modifier_no_mouse_movement.html?Alt	OK	4/6
+	FAIL	Test altKey of mouse boundary events (modifiers are changed after move): altKey of mouseout should be true
+	FAIL	Test altKey of mouse boundary events (modifiers are changed after move): altKey of mouseover should be true
+/uievents/mouse/mouse_boundary_events_modifier_no_mouse_movement.html?Control	OK	4/6
+	FAIL	Test ctrlKey of mouse boundary events (modifiers are changed after move): ctrlKey of mouseout should be true
+	FAIL	Test ctrlKey of mouse boundary events (modifiers are changed after move): ctrlKey of mouseover should be true
+/uievents/mouse/mouse_boundary_events_modifier_no_mouse_movement.html?Meta	OK	2/6	passes
+	PASS	Test metaKey of mouse boundary events (modifiers are changed after move)
+	PASS	Test metaKey of mouse boundary events (modifiers are changed before move)
+/uievents/mouse/mouse_boundary_events_modifier_no_mouse_movement.html?Shift	OK	4/6
+	FAIL	Test shiftKey of mouse boundary events (modifiers are changed after move): shiftKey of mouseout should be true
+	FAIL	Test shiftKey of mouse boundary events (modifiers are changed after move): shiftKey of mouseover should be true
 /uievents/mouse/mouse_boundary_events_on_image_map.html	OK	0/8	passes
 /uievents/mouse/mouse_buttons_back_forward.html	TIMEOUT	0/1	passes
 /uievents/mouse/mouseenter-mouseleave-on-drag.html	OK	1/3	passes
@@ -118,19 +130,19 @@
 /uievents/mouse/mousemove_after_mouseover_target_removed.html	OK	0/4	passes
 /uievents/mouse/mousemove_prevent_default_action.html	OK	1/2
 	FAIL	selectionchange event firing when mousemove event is prevented
-/uievents/mouse/mouseover-at-removing-mousedown-target.html?duration=16	OK	0/30	passes
-/uievents/mouse/mouseover-at-removing-mousedown-target.html?duration=42	OK	0/30	passes
+/uievents/mouse/mouseover-at-removing-mousedown-target.html?duration=16	OK	30/30
+/uievents/mouse/mouseover-at-removing-mousedown-target.html?duration=42	OK	30/30
 /uievents/mouse/offset_and_page_after_dispatch.tentative.html	OK	7/7
-/uievents/mouse/synthetic-mouse-enter-leave-over-out-button-state-after-target-removed.tentative.html?buttonType=LEFT&button=0&buttons=1	TIMEOUT	2/4
-	FAIL	Removing an element at mousedown
-	TIMEOUT	Removing an element at mouseup
-/uievents/mouse/synthetic-mouse-enter-leave-over-out-button-state-after-target-removed.tentative.html?buttonType=MIDDLE&button=1&buttons=4	TIMEOUT	2/4
-	FAIL	Removing an element at mousedown
-	TIMEOUT	Removing an element at mouseup
+/uievents/mouse/synthetic-mouse-enter-leave-over-out-button-state-after-target-removed.tentative.html?buttonType=LEFT&button=0&buttons=1	OK	9/11
+	FAIL	Removing an element at mousedown: mouseout and mouseleave should've been fired on the removed child
+	FAIL	Removing an element at mouseup: mouseout and mouseleave should've been fired on the removed child
+/uievents/mouse/synthetic-mouse-enter-leave-over-out-button-state-after-target-removed.tentative.html?buttonType=MIDDLE&button=1&buttons=4	OK	9/11
+	FAIL	Removing an element at mousedown: mouseout and mouseleave should've been fired on the removed child
+	FAIL	Removing an element at mouseup: mouseout and mouseleave should've been fired on the removed child
 /uievents/order-of-events/focus-events/focus-automated-blink-webkit.html	TIMEOUT	0/2	passes
 /uievents/order-of-events/focus-events/focus-contained.html	OK	1/1
 /uievents/order-of-events/focus-events/focus-management-expectations.html	OK	0/1	passes
-/uievents/order-of-events/focus-events/focus.html	OK	0/1	passes
+/uievents/order-of-events/focus-events/focus.html	OK	1/1
 /uievents/order-of-events/mouse-events/click-cancel.html	OK	1/1
 /uievents/order-of-events/mouse-events/click-on-body.html	OK	1/1
 /uievents/order-of-events/mouse-events/click-on-div.html	OK	1/1
@@ -138,7 +150,7 @@
 /uievents/order-of-events/mouse-events/click-order.html	OK	1/1
 /uievents/order-of-events/mouse-events/mouseevents-mousemove.htm	OK	1/1
 /uievents/order-of-events/mouse-events/mousemove-across.html	OK	0/1	passes
-/uievents/order-of-events/mouse-events/mousemove-between.html	OK	0/1	passes
+/uievents/order-of-events/mouse-events/mousemove-between.html	OK	1/1
 /uievents/order-of-events/mouse-events/mouseover-out.html	OK	1/1
 /uievents/order-of-events/mouse-events/wheel-basic.html	TIMEOUT	0/1
 /uievents/order-of-events/mouse-events/wheel-multiple-sources-deadlock.html	OK	0/1	passes

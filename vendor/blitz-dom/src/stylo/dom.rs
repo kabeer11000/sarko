@@ -483,6 +483,11 @@ impl<'a> TElement for BlitzNode<'a> {
             .map(|f| f.borrow_arc())
     }
 
+    // sarko patch: Web Animations sampler declarations (see ElementData::sarko_anim).
+    fn smil_override(&self) -> Option<ArcBorrow<'_, Locked<PropertyDeclarationBlock>>> {
+        self.element_data().and_then(|e| e.sarko_anim.as_ref()).map(|f| f.borrow_arc())
+    }
+
     fn state(&self) -> ElementState {
         *self.element_state()
     }

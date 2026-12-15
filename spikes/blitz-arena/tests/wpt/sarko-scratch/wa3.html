@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/web-animations/testcommon.js"></script>
+<body>
+<script>
+promise_test(t => {
+  const div = createDiv(t);
+  const animation = div.animate({}, 1000000);
+  return animation.ready.then(waitForAnimationFrames(1)).then(() => { animation.pause(); return animation.ready; });
+}, 'one');
+promise_test(async t => {
+  const div = createDiv(t);
+  const a = div.animate({}, 1000000);
+  a.cancel();
+  a.pause();
+  let err = '';
+  for (let i = 0; i < 5; i++) { await new Promise(r => setTimeout(r, 100)); err += document.timeline.currentTime + ':' + a.pending + ' '; }
+  requestAnimationFrame(() => {});
+  for (let i = 0; i < 3; i++) { await new Promise(r => setTimeout(r, 100)); err += document.timeline.currentTime + ':' + a.pending + ' '; }
+  assert_equals(a.pending + ' ' + err, '');
+}, 'p');
+</script>

@@ -2,7 +2,7 @@
 //! and scrolling it into view.
 
 use super::{Bridge, rt};
-use super::bridge::{SHIM, ctx};
+use super::bridge::{SHIM, ctx, ensure_shim};
 use crate::engine::{App, Root};
 use crate::js;
 use blitz_dom::{BaseDocument, EventDriver, NodeId, local_name};
@@ -26,7 +26,8 @@ pub(super) fn focus_order(doc: &BaseDocument) -> Vec<NodeId> {
 
 impl App {
 
-    /// Run focus()/blur() requests made by page JS. Call once per frame.
+    /// Per frame: install the input shim, sync the caret, and dispatch boundary events for
+    /// hover changes under a still pointer. (focus()/blur() run synchronously: `native`.)
     pub fn tick_input(&mut self) {
         crate::dnd::os_tick(self); // drags from other applications (src/dnd)
         let tab = &self.tabs[self.active];
@@ -35,36 +36,17 @@ impl App {
             return;
         }
         let p = r as *mut Root;
-        let (req, repaint) = a.enter(|| {
+        let repaint = a.enter(|| {
             let r = rt(p);
-            let v = js::call(ctx(r), "__sarko_ipoll", 0.0, None);
-            if v == 0.0 {
+            if js::call(ctx(r), "__sarko_ipoll", 0.0, None) == 0.0 {
                 js::eval(ctx(r), SHIM, "sarko:input");
             }
-            (v, crate::editing::caret::to_blitz(r)) // selection highlight and caret (src/editing)
+            crate::editing::caret::to_blitz(r) // selection highlight and caret (src/editing)
         });
         if repaint {
             self.content_dirty = true;
         }
-        if std::env::var_os("SARKO_INPUT_DEBUG").is_some() && req != 1.0 {
-            eprintln!("input: focus request {req}");
-        }
-        if req == 2.0 || req >= 16.0 {
-            self.with_page(|p| {
-                let doc = &mut rt(p).doc;
-                if req == 2.0 {
-                    doc.clear_focus();
-                } else {
-                    let id = NodeId::from_u64((req - 16.0) as u64);
-                    if doc.get_node(id).is_some() {
-                        doc.set_focus_to(id);
-                    }
-                }
-                EventDriver::new(&mut rt(p).doc, Bridge(p)).flush_pending_events();
-            });
-            self.content_dirty = true;
-            self.scroll_focus_into_view();
-        }
+        self.hover_after_changes();
     }
 
     /// The focused element (Blitz reports the root element when nothing is focused).
@@ -94,4 +76,37 @@ impl App {
             doc.scroll_viewport_by(0.0, -dy);
         });
     }
+}
+
+/// Ops 1150 focus() / 1151 blur() (node): run the focusing / unfocusing steps now, so
+/// blur, focusout, focus and focusin have fired (and activeElement changed) when the call
+/// returns. https://html.spec.whatwg.org/multipage/interaction.html#dom-focus
+pub(crate) fn native(p: *mut Root, op: i32, a: &[js::Arg]) -> js::Ret {
+    let r = rt(p);
+    ensure_shim(r); // the Bridge mirrors the events through the shim
+    let doc = &mut r.doc;
+    let Some(id) = a.first().and_then(crate::jsdom::id_of).filter(|&n| doc.get_node(n).is_some()) else { return js::Ret::Undef };
+    if op == 1150 {
+        // Step 1: "If the element is not a focusable area, return": disabled elements,
+        // elements that are neither focusable by default nor have a tabindex, nodes outside
+        // the document (Blitz's rules, as for clicks).
+        // ponytail: "being rendered" (display:none), inert and delegatesFocus are not checked.
+        let focusable = doc.get_node(id).is_some_and(|n| {
+            n.flags.is_in_document()
+                && n.element_data().is_some_and(|e| !e.has_attr(local_name!("disabled")) && (e.is_focussable || e.attr(local_name!("tabindex")).is_some()))
+        });
+        // Already focused: set_focus_to changes nothing and queues no events.
+        if !focusable || !doc.set_focus_to(id) {
+            return js::Ret::Undef;
+        }
+    } else {
+        // https://html.spec.whatwg.org/multipage/interaction.html#dom-blur: only the focused
+        // element unfocuses (the viewport becomes the focused area).
+        if doc.get_focussed_node_id() != Some(id) {
+            return js::Ret::Undef;
+        }
+        doc.clear_focus();
+    }
+    EventDriver::new(&mut rt(p).doc, Bridge(p)).flush_pending_events();
+    js::Ret::Undef
 }

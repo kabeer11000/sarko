@@ -153,7 +153,7 @@ Run `scripts/check.sh` (or the individual commands it lists). Minimum:
 - Arena header user words (`src/arena.rs`, 8 words): 0 atom table, 1 ID counters, 2 forms,
   3 web APIs, 4 SpiderMonkey world, 5 WebGPU/WebGL (src/gpu), 6-7 free. Claim a word there, never reuse one.
 - JS native op numbers: the dispatcher in `jsdom.rs` (media 200-299, dnd 800-819, observers 820-839, encoding 840-849, editing 850-899,
-  shadow-dom 900-919, bindings 920-959, gpu-apis 960-1099, cssom 1100-1119, devtools 1120-1139); never duplicate.
+  shadow-dom 900-919, bindings 920-959, gpu-apis 960-1099, cssom 1100-1119, devtools 1120-1139, animations 1140-1149, input 1150-1159); never duplicate.
 
 ## Releases
 - Alpha channel: GitHub prereleases tagged `alpha-YYYYMMDD-N`, made by

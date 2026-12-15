@@ -219,11 +219,31 @@
     ['FormDataEvent', 'Event', { formData: null }],
     ['BeforeUnloadEvent', 'Event', {}],
   ];
+  // https://w3c.github.io/input-events/#dom-inputevent-gettargetranges
+  const ranges = new WeakMap();
+  // EventModifierInit's modifier* members (UI Events): states getModifierState() reports
+  // besides the four key flags.
+  const MODS = ['AltGraph', 'CapsLock', 'Fn', 'FnLock', 'Hyper', 'NumLock', 'ScrollLock', 'Super', 'Symbol', 'SymbolLock'];
+  const extraMods = new WeakMap();
   for (const [name, base, defs] of kinds) {
     const B = globalThis[base];
-    const C = { [name]: class extends B { constructor(type, init) { super(type, init); for (const k in defs) this[k] = init && init[k] !== undefined ? init[k] : defs[k]; } } }[name];
+    const C = { [name]: class extends B {
+      constructor(type, init) {
+        super(type, init);
+        for (const k in defs) this[k] = init && init[k] !== undefined ? init[k] : defs[k];
+        if (name === 'InputEvent') ranges.set(this, init && init.targetRanges ? Array.from(init.targetRanges) : []);
+        if (init && (name === 'MouseEvent' || name === 'KeyboardEvent' || name === 'TouchEvent')) {
+          const m = MODS.filter((k) => init['modifier' + k]);
+          if (m.length) extraMods.set(this, m);
+        }
+      }
+    } }[name];
     globalThis[name] = C;
   }
+  Object.defineProperty(globalThis.InputEvent.prototype, 'getTargetRanges', {
+    value: function getTargetRanges() { return (ranges.get(this) || []).slice(); },
+    writable: true, enumerable: true, configurable: true,
+  });
   // HTML: BeforeUnloadEvent.returnValue is a DOMString ("" by default) shadowing the boolean
   // Event.returnValue; a non-empty value asks for the unload prompt, like preventDefault().
   const buRV = new WeakMap();
@@ -233,7 +253,7 @@
     configurable: true, enumerable: true,
   });
   const ME = globalThis.MouseEvent.prototype, KE = globalThis.KeyboardEvent.prototype;
-  for (const P of [ME, KE, globalThis.TouchEvent.prototype]) P.getModifierState = function (k) { return !!({ Control: this.ctrlKey, Shift: this.shiftKey, Alt: this.altKey, Meta: this.metaKey })[k]; };
+  for (const P of [ME, KE, globalThis.TouchEvent.prototype]) P.getModifierState = function (k) { k = String(k); return !!({ Control: this.ctrlKey, Shift: this.shiftKey, Alt: this.altKey, Meta: this.metaKey })[k] || (extraMods.get(this) || []).includes(k); };
   Object.defineProperties(ME, {
     pageX: { get() { return this.clientX + (window.scrollX || 0); }, configurable: true },
     pageY: { get() { return this.clientY + (window.scrollY || 0); }, configurable: true },
@@ -251,7 +271,10 @@
     Object.assign(this, { view, key: key || '', location: location | 0, ctrlKey: !!ctrl, altKey: !!alt, shiftKey: !!shift, metaKey: !!meta });
   };
   globalThis.UIEvent.prototype.initUIEvent = function (type, bubbles, cancelable, view, detail) { this.initEvent(type, bubbles, cancelable); this.view = view; this.detail = detail | 0; };
-  Object.assign(KE, { DOM_KEY_LOCATION_STANDARD: 0, DOM_KEY_LOCATION_LEFT: 1, DOM_KEY_LOCATION_RIGHT: 2, DOM_KEY_LOCATION_NUMPAD: 3 });
+  // https://w3c.github.io/uievents/#idl-keyboardevent constants, on the interface and its prototype.
+  ['DOM_KEY_LOCATION_STANDARD', 'DOM_KEY_LOCATION_LEFT', 'DOM_KEY_LOCATION_RIGHT', 'DOM_KEY_LOCATION_NUMPAD'].forEach((k, i) => {
+    for (const o of [globalThis.KeyboardEvent, KE]) Object.defineProperty(o, k, { value: i, enumerable: true });
+  });
   // document.createEvent(interface): legacy names map onto the constructors (DOM 4.5).
   const legacy = { event: 'Event', events: 'Event', htmlevents: 'Event', svgevents: 'Event', customevent: 'CustomEvent', uievent: 'UIEvent', uievents: 'UIEvent', mouseevent: 'MouseEvent', mouseevents: 'MouseEvent',
     keyboardevent: 'KeyboardEvent', focusevent: 'FocusEvent', compositionevent: 'CompositionEvent', dragevent: 'DragEvent', errorevent: 'ErrorEvent', hashchangeevent: 'HashChangeEvent',

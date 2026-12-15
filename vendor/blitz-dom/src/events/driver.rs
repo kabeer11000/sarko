@@ -61,6 +61,36 @@ impl<'doc, Handler: EventHandler> EventDriver<'doc, Handler> {
         hover_node_id
     }
 
+    /// sarko patch: dispatch the boundary events (pointerout/mouseout ... pointerenter/
+    /// mouseenter) for a hover change that `refresh_hover` made after a layout or DOM change
+    /// under a still pointer (UI Events: the element under the pointer changed). `event`
+    /// carries the pointer's position and buttons. Returns whether anything was pending.
+    pub fn sarko_flush_hover_change(&mut self, event: &BlitzPointerEvent, timestamp: Timestamp) -> bool {
+        let mut doc = self.doc.inner_mut();
+        // The hovered element was removed: the element now under the pointer (its surviving
+        // ancestor, until layout says otherwise) gets over events; it was entered already.
+        // (A hover change resolved since covers it: its over events go to the new node.)
+        if std::mem::take(&mut doc.sarko_hover_removed) && doc.sarko_hover_from.is_none() {
+            if let Some(cur) = doc.hover_node_id {
+                drop(doc);
+                self.dispatch_input_event(cur, DomEventData::PointerOver(event.clone()), timestamp);
+                if event.is_mouse() {
+                    self.dispatch_input_event(cur, DomEventData::MouseOver(event.clone()), timestamp);
+                }
+                doc = self.doc.inner_mut();
+            }
+        }
+        let Some(prev) = doc.sarko_hover_from.take() else { return false };
+        let cur = doc.hover_node_id;
+        // A node removed from the tree gets no out/leave events.
+        let prev = prev.filter(|&id| doc.get_node(id).is_some_and(|n| n.flags.is_in_document()));
+        drop(doc);
+        if prev != cur {
+            self.dispatch_hover_change(prev, cur, event, timestamp);
+        }
+        true
+    }
+
     /// End hover when the pointer leaves the document, dispatching out/leave
     /// events to the previously hovered chain
     pub fn handle_pointer_leave(&mut self, event: &BlitzPointerEvent, timestamp: Timestamp) {

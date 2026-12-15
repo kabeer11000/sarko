@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<div contenteditable></div>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/resources/testdriver.js"></script>
+<script src="/resources/testdriver-vendor.js"></script>
+<script src="/resources/testdriver-actions.js"></script>
+<script>
+promise_test(async (t) => {
+  const ed = document.querySelector('div');
+  const log = [];
+  for (const ty of ['keydown','keyup','beforeinput','input']) ed.addEventListener(ty, e => log.push(ty + ':' + (e.inputType||e.key)));
+  document.addEventListener('keydown', e => log.push('doc-keydown:' + e.key + ':' + (e.target && e.target.nodeName)));
+  ed.innerHTML = '<p>abc</p>';
+  ed.focus();
+  getSelection().collapse(ed.firstChild.firstChild, 1);
+  log.push('active:' + (document.activeElement && document.activeElement.nodeName));
+  await new test_driver.Actions().keyDown("\uE003").keyUp("\uE003").send();
+  assert_equals(log.join(' ') + ' html=' + ed.innerHTML, '');
+}, 'bs');
+</script>

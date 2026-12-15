@@ -344,18 +344,37 @@
   // ------------------------------------------------------------------ user editing
   // Keys in the focused editing host (src/input/keyboard.rs edit_key): beforeinput
   // (cancelable), the command, input. https://w3c.github.io/input-events/
-  function userEdit(inputType, cmd, data, dt, before, noBefore) {
+  // The ranges an edit will change (InputEvent.getTargetRanges()): the selection, or for a
+  // deletion at a collapsed caret what the deletion removes (`gran`: character / word).
+  const staticOf = (r) => new StaticRange({ startContainer: r.startContainer, startOffset: r.startOffset, endContainer: r.endContainer, endOffset: r.endOffset });
+  function targetRanges(inputType, gran) {
+    if (!selection.rangeCount) return [];
+    if (!selection.isCollapsed || !inputType.startsWith('delete')) {
+      const out = [];
+      for (let i = 0; i < selection.rangeCount; i++) out.push(staticOf(selection.getRangeAt(i)));
+      return out;
+    }
+    const [n, o] = [selection.anchorNode, selection.anchorOffset];
+    selection.modify('extend', inputType.endsWith('Backward') ? 'backward' : 'forward', gran || 'character');
+    const r = staticOf(selection.getRangeAt(0));
+    selection.collapse(n, o);
+    return [r];
+  }
+  function userEdit(inputType, cmd, data, dt, before, noBefore, gran) {
     const host = hostOf(selection.anchorNode);
     if (!host) return 0;
     const init = { inputType, data, dataTransfer: dt || null };
-    if (!noBefore && !fire(host, 'beforeinput', globalThis.InputEvent, Object.assign({ cancelable: true }, init))) return 1;
+    const ranges = noBefore ? [] : targetRanges(inputType, gran);
+    if (!noBefore && !fire(host, 'beforeinput', globalThis.InputEvent, Object.assign({ cancelable: true, targetRanges: ranges }, init))) return 1;
     if (before) before();
     N(890, cmd, data === null ? '' : String(data));
     bump();
+    // ponytail: input fires also when the command changed nothing (Chromium skips it then,
+    // except in an empty host); needs the editing commands to report whether they acted.
     fire(host, 'input', globalThis.InputEvent, init);
     return 1;
   }
-  const deleteKey = (inputType, cmd, ctrl, dir) => userEdit(inputType, cmd, null, null, () => { if (ctrl && selection.isCollapsed) selection.modify('extend', dir, 'word'); });
+  const deleteKey = (inputType, cmd, ctrl, dir) => userEdit(inputType, cmd, null, null, () => { if (ctrl && selection.isCollapsed) selection.modify('extend', dir, 'word'); }, false, ctrl ? 'word' : 'character');
   globalThis.__sarko_edit_key = (bits, key) => {
     const ctrl = bits & 1, shift = bits & 2, alt = bits & 4;
     if (ctrl && !alt) {
@@ -389,7 +408,7 @@
   globalThis.__sarko_focus_host = (el) => {
     if (el.nodeType === 1 && ceState(el) === true && hostOf(el) === el && hostOf(selection.anchorNode) !== el) selection.collapse(el, 0);
   };
-  // Until the input shim replaces focus() (first input tick), the boot one calls it too.
+  // Wraps prelude's focus() (op 1150, synchronous).
   for (let p = Object.getPrototypeOf(document.documentElement || document); p; p = Object.getPrototypeOf(p)) {
     if (!Object.prototype.hasOwnProperty.call(p, 'focus')) continue;
     const focus0 = p.focus;

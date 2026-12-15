@@ -135,6 +135,9 @@
   const BODY_FWD = new Set(['afterprint', 'beforeprint', 'beforeunload', 'blur', 'error', 'focus', 'hashchange', 'languagechange', 'load', 'message', 'messageerror', 'offline', 'online', 'pagehide', 'pageshow', 'popstate', 'rejectionhandled', 'resize', 'scroll', 'storage', 'unhandledrejection', 'unload']);
   // part: which listeners (1 capture only, 3 non-capture only; default by phase). A host
   // reached from its shadow tree is AT_TARGET in both the capture and bubble passes.
+  // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-event
+  let windowEvent;
+  try { Object.defineProperty(globalThis, 'event', { get: () => windowEvent, set(v) { Object.defineProperty(globalThis, 'event', { value: v, writable: true, configurable: true, enumerable: false }); }, configurable: true, enumerable: false }); } catch (e) {}
   function invoke(key, target, ev, phase, part) {
     phase = phase || 2;
     const which = part || phase;
@@ -146,11 +149,14 @@
         if (rec.removed) return;
         if (rec.once) removeListener(key, ev.type, rec.fn, rec.capture);
         ev.__passive = rec.passive;
+        const outer = windowEvent; // HTML: window.event is the event being handled
+        windowEvent = ev;
         try {
           const fn = rec.fn;
           if (typeof fn === 'function') fn.call(target, ev);
           else if (typeof fn.handleEvent === 'function') fn.handleEvent(ev);
         } catch (e) { report(e); }
+        windowEvent = outer;
         ev.__passive = false;
       };
       const all = l.slice();
@@ -443,8 +449,8 @@
     get offsetHeight() { return this.getBoundingClientRect().height; }
     get clientWidth() { return this.offsetWidth; }
     get clientHeight() { return this.offsetHeight; }
-    focus() {}
-    blur() {}
+    focus() { N(1150, this.__id); } // input/focus.rs: the focusing steps, synchronously
+    blur() { N(1151, this.__id); }
     click() { this.dispatchEvent(new Event('click', { bubbles: true, cancelable: true, composed: true })); }
     scrollIntoView() {}
   }

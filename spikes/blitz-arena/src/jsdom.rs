@@ -210,6 +210,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         laps.lap("captures");
         js::eval(ctx, "globalThis.__sarko_dnd_native = globalThis.__n;", "sarko:dnd-boot"); // dnd: handle for webstd/dnd.js
         js::eval(ctx, "globalThis.__sarko_edit_native = globalThis.__n;", "sarko:edit-boot"); // editing: handle for webstd/selection.js
+        js::eval(ctx, "globalThis.__sarko_anim_native = globalThis.__n;", "sarko:anim-boot"); // animations: handle for anim/waapi.js
         crate::bindings::install(ctx); // bindings stream: DOM reflectors + generated members (src/bindings)
         js::eval(ctx, boot_js!("../../../src/prelude.js"), "sarko:prelude");
         laps.lap("prelude");
@@ -246,6 +247,8 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, boot_js!("media.js"), "sarko:media");
         laps.lap("media");
         js::eval(ctx, boot_js!("anim/anim.js"), "sarko:anim"); // animations stream: events, WAAPI
+        js::eval(ctx, boot_js!("anim/effect.js"), "sarko:anim-effect"); // Web Animations: effects, timing
+        js::eval(ctx, boot_js!("anim/waapi.js"), "sarko:waapi"); // Web Animations: Animation, timelines
         laps.lap("anim");
         crate::web::install(ctx); // web stream (src/web): storage, canvas, sockets, workers
         laps.lap("web");
@@ -725,7 +728,14 @@ pub fn run_frame(p: *mut Root, now: f64) {
     }
     if r.js.want_frame && now - r.js.last_frame >= FRAME_MS - 1.0 {
         r.js.last_frame = now;
-        r.js.want_frame = js::call(r.js.ctx(), "__sarko_raf", now, None) != 0.0;
+        // Web Animations' "update animations and send events" step, its promise jobs run
+        // before the rAF callbacks (anim/waapi.js).
+        js::call(r.js.ctx(), "__sarko_wa_update", now, None);
+        // Cleared first: promise jobs that run inside the call may ask for a frame (op 60),
+        // which the callbacks' own answer must not overwrite.
+        r.js.want_frame = false;
+        let more = js::call(r.js.ctx(), "__sarko_raf", now, None) != 0.0;
+        root(p).js.want_frame |= more;
         root(p).js.dirty = true;
     }
     let r = root(p);
@@ -1456,6 +1466,8 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         960..=1099 => crate::gpu::native(p, op, a), // gpu-apis: WebGPU, WebGL (src/gpu)
         1100..=1119 => crate::webstd::cssom::native(p, op, a), // cssom: declarations, CSS.supports, style sheets
         1120..=1139 => crate::devtools::native(op, a), // devtools: page.js replies (src/devtools)
+        1140..=1149 => crate::anim::native(p, op, a), // animations: Web Animations keyframes and sampling
+        1150..=1159 => crate::input::focus_native(p, op, a), // input: synchronous focus()/blur()
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }

@@ -26,31 +26,47 @@ fn call(app: &App, i: usize, name: &str, a: f64) -> f64 {
     arena.enter(|| crate::js::call(root.js.ctx as *mut crate::js::Context, name, a, None))
 }
 
-/// WebDriver key values: the Private Use Area codes for named keys, else the character.
-fn key(cp: u32) -> (String, &'static str) {
-    let named = match cp {
-        0xE003 => "Backspace",
-        0xE004 => "Tab",
-        0xE006 | 0xE007 => "Enter",
-        0xE008 | 0xE050 => "Shift",
-        0xE009 | 0xE051 => "Control",
-        0xE00A | 0xE052 => "Alt",
-        0xE03D | 0xE053 => "Meta",
-        0xE00C => "Escape",
-        0xE00D => " ",
-        0xE00E => "PageUp",
-        0xE00F => "PageDown",
-        0xE010 => "End",
-        0xE011 => "Home",
-        0xE012 => "ArrowLeft",
-        0xE013 => "ArrowUp",
-        0xE014 => "ArrowRight",
-        0xE015 => "ArrowDown",
-        0xE016 => "Insert",
-        0xE017 => "Delete",
-        _ => return (char::from_u32(cp).map_or(String::new(), String::from), ""),
+/// WebDriver key values: the Private Use Area codes for named keys (with the physical
+/// key's `code`, as WebDriver's key tables give it), else the character.
+fn key(cp: u32) -> (String, String) {
+    let (named, code) = match cp {
+        0xE003 => ("Backspace", "Backspace"),
+        0xE004 => ("Tab", "Tab"),
+        0xE006 => ("Enter", "NumpadEnter"),
+        0xE007 => ("Enter", "Enter"),
+        0xE008 => ("Shift", "ShiftLeft"),
+        0xE050 => ("Shift", "ShiftRight"),
+        0xE009 => ("Control", "ControlLeft"),
+        0xE051 => ("Control", "ControlRight"),
+        0xE00A => ("Alt", "AltLeft"),
+        0xE052 => ("Alt", "AltRight"),
+        0xE03D => ("Meta", "MetaLeft"),
+        0xE053 => ("Meta", "MetaRight"),
+        0xE00C => ("Escape", "Escape"),
+        0xE00D => (" ", "Space"),
+        0xE00E => ("PageUp", "PageUp"),
+        0xE00F => ("PageDown", "PageDown"),
+        0xE010 => ("End", "End"),
+        0xE011 => ("Home", "Home"),
+        0xE012 => ("ArrowLeft", "ArrowLeft"),
+        0xE013 => ("ArrowUp", "ArrowUp"),
+        0xE014 => ("ArrowRight", "ArrowRight"),
+        0xE015 => ("ArrowDown", "ArrowDown"),
+        0xE016 => ("Insert", "Insert"),
+        0xE017 => ("Delete", "Delete"),
+        _ => {
+            let c = char::from_u32(cp).unwrap_or('\0');
+            // US layout physical keys for letters, digits and space.
+            let code = match c {
+                'a'..='z' | 'A'..='Z' => format!("Key{}", c.to_ascii_uppercase()),
+                '0'..='9' => format!("Digit{c}"),
+                ' ' => "Space".into(),
+                _ => String::new(),
+            };
+            return (if c == '\0' { String::new() } else { c.to_string() }, code);
+        }
     };
-    (named.to_string(), "")
+    (named.to_string(), code.to_string())
 }
 
 impl Driver {
@@ -92,9 +108,9 @@ impl Driver {
                     _ => {}
                 }
                 if down {
-                    app.key_down(&k, code, self.mods);
+                    app.key_down(&k, &code, self.mods);
                 } else {
-                    app.key_up(&k, code, self.mods);
+                    app.key_up(&k, &code, self.mods);
                 }
             }
             6 => self.wait_until = Some(Instant::now() + Duration::from_millis(s[1].max(0.0) as u64)),

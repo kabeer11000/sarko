@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<div id="d" style="width:100px;height:10px"></div>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script>
+test(() => {
+  const st = document.createElement('div').style;
+  st.setProperty('animation-timing-function', 'steps(2, end)');
+  assert_equals(st.getPropertyValue('animation-timing-function') + '|' + CSS.supports('left','initial') + '|' + CSS.supports('unsupported-property','initial'), '');
+}, 'probe');
+test(() => {
+  const e = new KeyframeEffect(null, { left: ['10px', '20px'], opacity: [0, 1] }, { duration: 1000, easing: 'ease-in' });
+  assert_equals(JSON.stringify(e.getKeyframes()) + JSON.stringify(e.getTiming()), '');
+}, 'kf');
+promise_test(async () => {
+  const a = d.animate({ opacity: [0, 1], marginLeft: ['0px', '100px'] }, 1000);
+  a.currentTime = 500;
+  const v1 = getComputedStyle(d).opacity + ' ' + getComputedStyle(d).marginLeft;
+  await a.ready;
+  const s = a.startTime, t = document.timeline.currentTime;
+  a.finish();
+  await a.finished;
+  assert_equals(v1 + ' | ' + s + ' ' + t + ' ' + a.playState + ' ' + getComputedStyle(d).opacity, '');
+}, 'anim');
+</script>

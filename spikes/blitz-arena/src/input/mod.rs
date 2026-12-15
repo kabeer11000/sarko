@@ -31,6 +31,7 @@ mod pointer;
 mod selftest;
 
 pub(crate) use bridge::frame_event;
+pub(crate) use focus::native as focus_native;
 use bridge::{Bridge, ensure_shim};
 pub use clipboard::{clip_get, clip_set, set_clipboard_owner, use_fake_clipboard};
 pub use selftest::selftest;
@@ -86,6 +87,12 @@ pub(super) static PASTE: AtomicBool = AtomicBool::new(false);
 thread_local! {
     pub(super) static BUTTONS: Cell<u8> = const { Cell::new(0) };
     pub(super) static LAST_MOVE: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// The pointer's last position in the page area (page_xy window coordinates) and its
+    /// modifiers; None after it left. Boundary events for hover changes under a still
+    /// pointer are dispatched at it (`flush_hover`).
+    pub(super) static LAST_PTR: Cell<Option<(f32, f32, Mods)>> = const { Cell::new(None) };
+    /// The document change count at the last `tick_input` hover check.
+    pub(super) static HOVER_GEN: Cell<u64> = const { Cell::new(u64::MAX) };
     /// Whether the move being dispatched may reach JS (mousemove/pointermove are throttled).
     pub(super) static MOVE_TO_JS: Cell<bool> = const { Cell::new(true) };
     /// Set when page JS called preventDefault() on the keydown being dispatched.
@@ -101,6 +108,16 @@ pub(super) fn now() -> Timestamp {
 
 pub(super) fn rt<'a>(p: *mut Root) -> &'a mut Root {
     unsafe { &mut *p }
+}
+
+/// UI Events: when the element under a still pointer changes (layout, DOM change), the
+/// boundary events (mouseout/leave, mouseover/enter and their pointer events) fire as for
+/// a move, without mousemove. Blitz re-resolves hover after each layout (refresh_hover).
+fn flush_hover(p: *mut Root) {
+    let Some((x, y, mods)) = LAST_PTR.get() else { return };
+    let r = rt(p);
+    let ev = pointer::pointer(x, y, r.scroll as f32, blitz_traits::events::MouseEventButton::Main, BUTTONS.get(), mods);
+    EventDriver::new(&mut r.doc, Bridge(p)).sarko_flush_hover_change(&ev, now());
 }
 
 struct Nav(u64);
@@ -167,7 +184,11 @@ impl App {
             }
             crate::anim::resolve(id, &mut r.doc); // advances the animation clock (anim.rs)
             // A panic inside Blitz or a handler must not take the whole browser down.
-            let out = catch_unwind(AssertUnwindSafe(|| f(p))).ok();
+            let out = catch_unwind(AssertUnwindSafe(|| {
+                flush_hover(p);
+                f(p)
+            }))
+            .ok();
             let r = rt(p);
             r.scroll = r.doc.viewport_scroll().y;
             out
@@ -177,6 +198,21 @@ impl App {
             self.content_dirty = true;
         }
         out
+    }
+
+    /// After a DOM or layout change under a still pointer: re-resolve hover (Blitz does it
+    /// at the end of each resolve) and dispatch the boundary events. Call once a frame.
+    pub(super) fn hover_after_changes(&mut self) {
+        if LAST_PTR.get().is_none() {
+            return;
+        }
+        let Some(g) = self.tabs[self.active].root().map(|r| r.doc.change_gen()) else { return };
+        if HOVER_GEN.replace(g) != g {
+            self.with_page(|_| ());
+            if let Some(g) = self.tabs[self.active].root().map(|r| r.doc.change_gen()) {
+                HOVER_GEN.set(g);
+            }
+        }
     }
 
     /// Dispatch a UI event built (inside the arena) from the current viewport scroll.

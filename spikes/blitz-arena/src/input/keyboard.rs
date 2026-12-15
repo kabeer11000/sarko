@@ -19,11 +19,21 @@ fn key_event(key: &str, code: &str, mods: Mods, state: KeyState) -> BlitzKeyEven
         Key::Character(s) if !mods.ctrl => Some(s.as_str().into()),
         _ => None,
     };
+    // UI Events KeyboardEvent.location, from the physical key.
+    let location = if code.ends_with("Left") && code != "ArrowLeft" {
+        Location::Left
+    } else if code.ends_with("Right") && code != "ArrowRight" {
+        Location::Right
+    } else if code.starts_with("Numpad") {
+        Location::Numpad
+    } else {
+        Location::Standard
+    };
     BlitzKeyEvent {
         key,
         code: Code::from_str(code).unwrap_or(Code::Unidentified),
         modifiers: mods.kt(),
-        location: Location::Standard,
+        location,
         is_auto_repeating: false,
         is_composing: false,
         state,

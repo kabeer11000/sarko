@@ -36,7 +36,7 @@ pub(super) const SHIM: &str = r#"(function () {
     : t === 'wheel' ? WE : t.startsWith('key') ? KE
     : t.startsWith('focus') || t === 'blur' ? FE : t === 'input' ? IE : Ev;
 
-  let grabbed = null, active = null, req = 1;
+  let grabbed = null, active = null;
   window.addEventListener('__sarko_grab', (e) => { grabbed = e.target; });
   // The node a window listener sees as the target of an event at `id` (retargeted out of
   // shadow trees). Was a dispatch of '__sarko_grab' per input event, which walked the event
@@ -64,14 +64,8 @@ pub(super) const SHIM: &str = r#"(function () {
       get() { return this.__c !== undefined ? this.__c : cd.get.call(this); },
       set(v) { this.__c = !!v; if (cd.set) cd.set.call(this, v); } });
   };
-  // focus()/blur() live wherever the element class chain defines them.
-  const owner = (k) => { for (let p = Object.getPrototypeOf(document.documentElement || document); p; p = Object.getPrototypeOf(p)) if (Object.prototype.hasOwnProperty.call(p, k)) return p; return EP; };
-  owner('focus').focus = function () {
-    if (typeof this.__id !== 'number') return;
-    req = this.__id + 16;
-    if (globalThis.__sarko_focus_host) globalThis.__sarko_focus_host(this); // src/editing: caret into a host
-  };
-  owner('blur').blur = function () { if (active === this) req = 2; };
+  // focus()/blur() are prelude's (ops 1150/1151, input/focus.rs): synchronous, the events
+  // below update `active`.
   try { Object.defineProperty(document, 'activeElement', { configurable: true, get: () => active || document.body }); } catch (e) {}
 
   // Event fields go through the constructor's init dictionary (pageX/offsetX are getters
@@ -82,13 +76,18 @@ pub(super) const SHIM: &str = r#"(function () {
     ev.isTrusted = true;
     return ev;
   };
-  const fire = (t, type, props, C) => {
-    const ev = make(C || cls(type), type, { bubbles: true, cancelable: type === 'keypress' }, props || {});
+  const fire = (t, type, props, C, cancelable) => {
+    const ev = make(C || cls(type), type, { bubbles: true, cancelable: cancelable || type === 'keypress', composed: true }, props || {});
     return t.dispatchEvent(ev);
   };
+  const downAt = [];
+  let auxCount = 0, auxLast = null;
+  let pendingInput = null; // [text control, inputType, data] announced by beforeinput
+  const TEXTLIKE = /^(text|search|url|tel|email|password|number|)$/;
+  const textControl = (t) => !t.disabled && !t.readOnly && (t.localName === 'textarea' || (t.localName === 'input' && TEXTLIKE.test(String(t.getAttribute('type') || '').toLowerCase())));
   const checkable = (t) => t.localName === 'input' && (t.type === 'checkbox' || t.type === 'radio');
   globalThis.__sarko_iok = () => 1;
-  globalThis.__sarko_ipoll = () => { const r = req; req = 1; return r; };
+  globalThis.__sarko_ipoll = () => 1;
   // Returns 1 if the default action was prevented.
   globalThis.__sarko_input = (id, json) => {
     const d = JSON.parse(json);
@@ -101,13 +100,46 @@ pub(super) const SHIM: &str = r#"(function () {
         live(t);
         t.__c = d.value === 'true';
       } else { live(t); t.__v = d.value; }
-      p.inputType = 'insertText';
+      // The edit the keydown's beforeinput announced (Input Events), else typed text.
+      const b = pendingInput && pendingInput[0] === t ? pendingInput : null;
+      pendingInput = null;
+      p.inputType = b ? b[1] : 'insertText';
+      if (b) p.data = b[2];
     }
     if (type === 'focus') { active = t; live(t); t.__fv = t.value; }
     if (type === 'blur' && active === t) active = null;
-    const ev = make(cls(type), type, { bubbles: d.bubbles, cancelable: d.cancelable, view: window }, p);
+    // UA-dispatched UI events are composed, except the enter/leave and capture events.
+    const composed = !/enter$|leave$|pointercapture$/.test(type);
+    const ev = make(cls(type), type, { bubbles: d.bubbles, cancelable: d.cancelable, composed, view: window }, p);
     let ok = t.dispatchEvent(ev);
     if (ok && type === 'keydown' && p.key.length === 1 && !p.ctrlKey) ok = fire(t, 'keypress', p);
+    // https://w3c.github.io/input-events/#event-type-beforeinput: before a text control's
+    // edit (Blitz edits in the keydown's default action, which a cancel prevents).
+    if (ok && type === 'keydown' && !p.ctrlKey && !p.altKey && textControl(t)) {
+      const k = p.key;
+      const it = [...k].length === 1 ? 'insertText' : k === 'Backspace' ? 'deleteContentBackward' : k === 'Delete' ? 'deleteContentForward' : k === 'Enter' && t.localName === 'textarea' ? 'insertLineBreak' : null;
+      if (it) {
+        const data = it === 'insertText' ? k : null;
+        pendingInput = [t, it, data];
+        ok = fire(t, 'beforeinput', { inputType: it, data, dataTransfer: null, isComposing: false }, IE, true);
+        if (!ok) pendingInput = null;
+      }
+    }
+    // https://w3c.github.io/uievents/#event-type-auxclick: a non-primary button press and
+    // release (Blitz synthesizes click for the main button only), at the nearest common
+    // ancestor of the press and release targets; detail counts quick repeats.
+    if (type === 'mousedown') downAt[p.button] = t;
+    if (type === 'mouseup' && p.button !== 0 && downAt[p.button]) {
+      let c = downAt[p.button];
+      downAt[p.button] = null;
+      while (c && !c.contains(t)) c = c.parentNode;
+      if (c && c.nodeType === 1) {
+        const now = performance.now();
+        auxCount = auxLast && auxLast[0] === p.button && now - auxLast[1] < 500 ? auxCount + 1 : 1;
+        auxLast = [p.button, now];
+        fire(c, 'auxclick', Object.assign({}, p, { detail: auxCount }), ME, true);
+      }
+    }
     if (type === 'input' && checkable(t)) fire(t, 'change', {}, Ev);
     if (type === 'blur' && t.__fv !== undefined && t.value !== t.__fv) fire(t, 'change', {}, Ev);
     if (type === 'blur') t.__fv = undefined;
@@ -249,13 +281,21 @@ fn event_json(e: &DomEvent) -> String {
             p.push_str(r#""key":"#);
             jstr(&mut p, &k.key.to_string());
             p.push_str(r#","code":"#);
-            jstr(&mut p, &k.code.to_string());
+            let code = if k.code == keyboard_types::Code::Unidentified { String::new() } else { k.code.to_string() };
+            jstr(&mut p, &code);
+            let location = match k.location {
+                keyboard_types::Location::Left => 1,
+                keyboard_types::Location::Right => 2,
+                keyboard_types::Location::Numpad => 3,
+                _ => 0,
+            };
             let _ = write!(
                 p,
-                r#","keyCode":{0},"which":{0},"charCode":{1},"repeat":{2},"isComposing":false,"location":0,"#,
+                r#","keyCode":{0},"which":{0},"charCode":{1},"repeat":{2},"isComposing":false,"location":{3},"#,
                 k.key.legacy_keycode(),
                 k.key.legacy_charcode(),
-                k.is_auto_repeating
+                k.is_auto_repeating,
+                location
             );
             mods_json(&mut p, k.modifiers);
         }
