@@ -54,8 +54,15 @@ mod os_win {
 /// A loop turn that painted nothing: wait for input or the rest of a 16 ms frame, then pump
 /// the window's messages. minifb's own limiter slept the whole remainder, so input that
 /// arrived meanwhile waited 8 ms on average before the page saw it.
-fn idle_update(window: &mut Window, t_frame: Instant) {
-    let left = Duration::from_millis(16).saturating_sub(t_frame.elapsed());
+/// A loop turn that painted nothing: wait for input for the rest of the 16 ms turn, but no
+/// longer than until page JS is due (`App::next_js_due`, wall-clock ms): an animation frame
+/// callback runs one frame after the last, not a whole idle turn after the painted one (a
+/// requestAnimationFrame loop ran at 30 fps on a 60 Hz display).
+fn idle_update(window: &mut Window, t_frame: Instant, js_due: Option<f64>) {
+    let mut left = Duration::from_millis(16).saturating_sub(t_frame.elapsed());
+    if let Some(at) = js_due {
+        left = left.min(Duration::from_secs_f64((at - blitz_arena::jsdom::now_ms()).clamp(0.0, 16.0) / 1000.0));
+    }
     if !left.is_zero() {
         os_win::wait_input(left.as_millis() as u32);
     }
@@ -940,7 +947,7 @@ fn run() {
                     break;
                 }
             } else {
-                idle_update(&mut window, t_frame);
+                idle_update(&mut window, t_frame, app.next_js_due());
             }
             continue;
         }
@@ -959,7 +966,7 @@ fn run() {
             }
             app.shell.stats.frame(t_frame.elapsed().as_secs_f64() * 1000.0);
         } else {
-            idle_update(&mut window, t_frame);
+            idle_update(&mut window, t_frame, app.next_js_due());
         }
     }
     os_win::save_placement(&dir, hwnd);
