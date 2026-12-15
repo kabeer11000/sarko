@@ -309,11 +309,12 @@ event-propagate-disabled-keyboard "Untrusted key events on custom-control ... ob
 form" now fails by spec: the event is dispatched non-composed at a node in the shadow tree,
 so it stops at the shadow root.
 
-Merge fix (2e902c9): master's `createDocument` returns an empty inert document and
-selection.js `asDocument` read `d.documentElement.parentNode` (null), breaking every
-createDocument caller (custom-elements upgrading/connected/disconnected callbacks,
-activation-behavior, dom/nodes createAttribute/append/prepend on Document). The inert
-document now exposes its root as `__root`.
+Merge with master 3d9fa7f (d3ed369): master reverted "createDocument starts empty", so the
+2e902c9 workaround (`__root` on inert documents, selection.js reading it) was dropped; the
+inert document keeps the `parsed` path for parseHTMLUnsafe. Baselines for html/, dom/,
+shadow-dom/ and custom-elements/ regenerated from a full run on d3ed369 (html 70286/92531,
+dom 7153/12187, custom-elements 3506/4850, shadow-dom 8843/9549); tests that also fail on
+the lead's master build or are flaky when rerun alone kept their old blocks (14 tests).
 
 Bench (release, quick, vs a master build): dom suite inner_html 20.8 -> 10.5 ms, clone_deep
 203 -> 155 ms, clone_deep_shadow 174 -> 115 ms (one run). On the merged build (2e902c9) the machine was loaded

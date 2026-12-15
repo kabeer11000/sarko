@@ -149,8 +149,7 @@
 /shadow-dom/focus-navigation/focus-navigation-web-component-radio.html	OK	0/1	passes
 /shadow-dom/focus-navigation/focus-navigation-with-delegatesFocus.html	OK	0/16	passes
 /shadow-dom/focus-navigation/focus-navigation.html	OK	0/1	passes
-/shadow-dom/focus-navigation/focus-negative-tabindex-at-end-of-shadow-tree.html	TIMEOUT	1/2
-	TIMEOUT	Shift+Tab moves focus before the shadow host, not back to the end of the shadow tree
+/shadow-dom/focus-navigation/focus-negative-tabindex-at-end-of-shadow-tree.html	TIMEOUT	0/2	passes
 /shadow-dom/focus-navigation/focus-nested-slots.html	OK	0/1	passes
 /shadow-dom/focus-navigation/focus-nested-unassignable-slots.html	OK	0/7	passes
 /shadow-dom/focus-navigation/focus-reverse-unassignable-slot.html	OK	0/1	passes
@@ -383,8 +382,8 @@
 	PASS	The user agent should scroll to an anchor element with a name attribute exactly equal to the decoded fragid in the document tree even if there was another element with the same ID inside an open shadow tree earlier in tree order
 /shadow-dom/shadow-root-clonable.html	OK	6/6
 /shadow-dom/slot-assignment-node-moved-by-script-during-insertion.html	OK	0/1	passes
-/shadow-dom/slot-moved-across-documents-style-recalc.html	OK	1/3	passes
-	PASS	Mutating a former assignee after moving its slot to display:none in the same document preserves unrelated style updates
+/shadow-dom/slot-moved-across-documents-style-recalc.html	OK	2/3
+	FAIL	Moving an active slot to another document does not cross-wire style recalc roots
 /shadow-dom/slot-reconciliation-at-node-removal.html	OK	1/1
 /shadow-dom/slotchange-customelements.html	OK	0/1	passes
 /shadow-dom/slotchange-event.html	OK	0/32	passes
@@ -424,7 +423,7 @@
 /shadow-dom/untriaged/events/event-dispatch/test-002.html	OK	1/1
 /shadow-dom/untriaged/events/event-dispatch/test-003.html	TIMEOUT	0/1	passes
 /shadow-dom/untriaged/events/event-retargeting/test-001.html	OK	2/2
-/shadow-dom/untriaged/events/event-retargeting/test-003.html	OK	0/1	passes
+/shadow-dom/untriaged/events/event-retargeting/test-003.html	OK	1/1
 /shadow-dom/untriaged/events/retargeting-focus-events/test-001.html	OK	6/6
 /shadow-dom/untriaged/events/retargeting-focus-events/test-002.html	OK	0/1	passes
 /shadow-dom/untriaged/events/retargeting-focus-events/test-003.html	OK	0/1	passes

@@ -55,8 +55,7 @@
 /custom-elements/ElementInternals-accessibility.html	OK	50/50
 /custom-elements/ElementInternals-accessibility.tentative.html	OK	3/3
 /custom-elements/ElementInternals-role.html	OK	0/68	passes
-/custom-elements/HTMLElement-attachInternals.html	OK	3/4
-	FAIL	If a custom element definition for the local name of the element doesn't exist, throw an NotSupportedError
+/custom-elements/HTMLElement-attachInternals.html	OK	4/4
 /custom-elements/HTMLElement-constructor-customized-builtins.html	OK	0/2	passes
 /custom-elements/HTMLElement-constructor.html	OK	8/12
 	FAIL	Custom element constructor must throw TypeError when it does not extend HTMLElement

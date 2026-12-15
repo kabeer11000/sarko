@@ -23,7 +23,8 @@
 /dom/collections/HTMLCollection-own-props.html	OK	6/8
 	FAIL	Setting non-array index while named property exists (loose)
 	FAIL	Setting non-array index while named property exists (strict)
-/dom/collections/HTMLCollection-supported-property-indices.html	OK	1/7	passes
+/dom/collections/HTMLCollection-supported-property-indices.html	OK	2/7	passes
+	PASS	Handling of property names that look like integers around 2^31
 	PASS	Handling of property names that look like small nonnegative integers
 /dom/collections/HTMLCollection-supported-property-names.html	OK	4/6
 	FAIL	Trying to set an expando that shadows a named property that gets added later
@@ -317,7 +318,8 @@
 	FAIL	wheel listener is passive with {passive:undefined} for Window
 /dom/events/pointer-event-document-move.html	OK	1/1
 /dom/events/preventDefault-during-activation-behavior.html	OK	1/1
-/dom/events/relatedTarget.window.html	OK	0/6	passes
+/dom/events/relatedTarget.window.html	OK	1/6	passes
+	PASS	Retarget a shadow-tree relatedTarget, part 2
 /dom/events/remove-all-listeners.html	OK	2/2
 /dom/events/scrolling/iframe-chains.html	OK	0/1	passes
 /dom/events/scrolling/input-text-scroll-event-when-using-arrow-keys.html	TIMEOUT	0/2	passes
@@ -381,7 +383,7 @@
 /dom/events/scrolling/wheel-event-transactions-target-removal.html	TIMEOUT	0/1	passes
 /dom/events/scrolling/wheel-event-transactions-target-resize.html?include=passive-false	TIMEOUT	0/1	passes
 /dom/events/scrolling/wheel-event-transactions-target-resize.html?include=passive-true	TIMEOUT	0/1	passes
-/dom/events/shadow-relatedTarget.html	TIMEOUT	0/2	passes
+/dom/events/shadow-relatedTarget.html	OK	0/2	passes
 /dom/events/webkit-animation-end-event.html	TIMEOUT	1/13	passes
 	PASS	dispatchEvent of a webkitAnimationEnd event does not trigger an unprefixed event handler or listener
 /dom/events/webkit-animation-iteration-event.html	TIMEOUT	1/13	passes
