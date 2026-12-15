@@ -225,7 +225,7 @@ impl GpuRender {
         }
         // No wait for the GPU here (render_guard.rs): vello's work for this frame, then the
         // guard copies it to `shown` unless it overflowed.
-        let rendered = self.guard.render(&mut self.vello, device, queue, &f.scene, view, &params);
+        let rendered = self.guard.render(&mut self.vello, device, queue, &f.scene, view, &params, crate::render_guard::Part::Frame);
         f.scene.reset();
         if let Some(fx) = &mut self.fx {
             fx.end_frame(&mut self.vello);
@@ -316,8 +316,9 @@ enum Msg {
 #[derive(Default)]
 struct Shared {
     repaint: AtomicBool,
-    /// f64 bits of the last GPU frame time, ms.
+    /// f64 bits of the last GPU frame time, ms, and its parts (render_guard::Part).
     gpu_ms: AtomicU64,
+    gpu_parts: [AtomicU64; 3],
 }
 
 /// `GpuRender` on its own thread.
@@ -356,6 +357,9 @@ impl RenderThread {
                         sh.repaint.store(true, Ordering::Release);
                     }
                     sh.gpu_ms.store(r.guard.gpu_ms.to_bits(), Ordering::Relaxed);
+                    for (a, v) in sh.gpu_parts.iter().zip(r.guard.gpu_parts) {
+                        a.store(v.to_bits(), Ordering::Relaxed);
+                    }
                 }
             })
             .expect("spawn render thread");
@@ -384,6 +388,10 @@ impl RenderThread {
 
     pub(crate) fn gpu_ms(&self) -> f64 {
         f64::from_bits(self.shared.gpu_ms.load(Ordering::Relaxed))
+    }
+
+    pub(crate) fn gpu_parts(&self) -> [f64; 3] {
+        self.shared.gpu_parts.each_ref().map(|a| f64::from_bits(a.load(Ordering::Relaxed)))
     }
 }
 

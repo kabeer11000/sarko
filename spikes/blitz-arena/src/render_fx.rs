@@ -497,14 +497,16 @@ impl GpuFx {
         let params = vello::RenderParams { base_color: Color::TRANSPARENT, width: w, height: h, antialiasing_method: vello::AaConfig::Area };
         // vello's dynamic buffer sizes, no wait (render_guard.rs); upstream's render_to_texture
         // would bring its fixed ~165 MB buffers into the pool.
-        let out = match guard.render(vello, device, queue, &job.scene, &src.create_view(&Default::default()), &params) {
+        let out = match guard.render(vello, device, queue, &job.scene, &src.create_view(&Default::default()), &params, crate::render_guard::Part::Items) {
             // The filter chain, one submission per region (the next region's vello render may
             // reuse pooled textures, so this region's passes go first in queue order).
             Ok(()) => {
                 let mut enc = device.create_command_encoder(&Default::default());
                 // vello's straight alpha to the chain's premultiplied colour.
                 let c = self.chain(device, queue, &src, Some(([0, 0], 1.0)), w, h, &job.ops, job.clamp_edges);
+                guard.begin(&mut enc, crate::render_guard::Part::Compute);
                 self.record(&c, &mut enc);
+                guard.end(&mut enc);
                 queue.submit([enc.finish()]);
                 for t in c.temps {
                     self.give(t);

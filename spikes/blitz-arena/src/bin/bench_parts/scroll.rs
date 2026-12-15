@@ -49,6 +49,7 @@ pub fn child(args: &[String]) {
     }
     let budget = 1000.0 / 60.0;
     let (mut main, mut render, mut gpu, mut miss) = (Vec::new(), Vec::new(), Vec::new(), 0usize);
+    let mut parts: [Vec<f64>; 3] = Default::default();
     let mut dy = 40.0;
     let cpu0 = self_cpu();
     let tw = Instant::now();
@@ -62,6 +63,9 @@ pub fn child(args: &[String]) {
         main.push(total);
         render.push(side);
         gpu.push(g);
+        for (v, p) in parts.iter_mut().zip(app.renderer.as_ref().expect("renderer").gpu_parts()) {
+            v.push(p);
+        }
         if total > budget || side > budget {
             miss += 1;
         }
@@ -83,6 +87,7 @@ pub fn child(args: &[String]) {
         "main_p50": r2(pct(&main, 0.5)), "main_p95": r2(pct(&main, 0.95)), "main_p99": r2(pct(&main, 0.99)),
         "render_p50": r2(pct(&render, 0.5)), "render_p95": r2(pct(&render, 0.95)),
         "gpu_p50": r2(pct(&gpu, 0.5)), "gpu_p95": r2(pct(&gpu, 0.95)),
+        "gpu_items_p50": r2(pct(&parts[0], 0.5)), "gpu_compute_p50": r2(pct(&parts[1], 0.5)), "gpu_frame_p50": r2(pct(&parts[2], 0.5)),
         "miss_pct": r2(miss as f64 * 100.0 / frames as f64),
         "fps": r2(frames as f64 / wall),
         "cpu_ms_per_frame": r2((self_cpu() - cpu0) / frames as f64),

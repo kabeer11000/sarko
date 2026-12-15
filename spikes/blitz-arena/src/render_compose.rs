@@ -14,7 +14,7 @@
 //! main thread resends every item (render_layers `State::reset`).
 
 use crate::render_fx::{Chain, GpuFx};
-use crate::render_guard::FrameGuard;
+use crate::render_guard::{FrameGuard, Part};
 use crate::render_layers::{Body, Item, LayerFrame, Space};
 use vello::peniko::Color;
 use vello::wgpu;
@@ -162,7 +162,7 @@ impl Compositor {
                 }
                 let params = vello::RenderParams { base_color: Color::TRANSPARENT, width: size.0, height: size.1, antialiasing_method: vello::AaConfig::Area };
                 // An overflow here is caught by the frame's guard like any other render.
-                let _ = guard.render(vello, device, queue, &scene, &self.held[i].tex.create_view(&Default::default()), &params);
+                let _ = guard.render(vello, device, queue, &scene, &self.held[i].tex.create_view(&Default::default()), &params, Part::Items);
                 self.held[i].hash = hash;
             }
             let ok = self.held.get(i).is_some_and(|h| h.hash == hash);
@@ -201,6 +201,7 @@ impl Compositor {
             queue.write_buffer(&plan.params, 0, &bytes);
         }
         let mut enc = device.create_command_encoder(&Default::default());
+        guard.begin(&mut enc, Part::Compute);
         if plan.clear {
             if device.features().contains(wgpu::Features::CLEAR_TEXTURE) {
                 enc.clear_texture(&plan.acc[0], &wgpu::ImageSubresourceRange::default());
@@ -220,6 +221,7 @@ impl Compositor {
                 }
             }
         }
+        guard.end(&mut enc);
         queue.submit([enc.finish()]);
         // The frame's scene draws the result (vello copies it into its image atlas).
         let base = wgpu::TexelCopyTextureInfoBase { texture: plan.acc[plan.result].clone(), mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All };

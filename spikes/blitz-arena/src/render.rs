@@ -246,6 +246,18 @@ impl Renderer {
         }
     }
 
+    /// `gpu_ms` by part: vello renders of layer items and filter regions, compute passes
+    /// (filter chains, layer composite), the frame scene's render and guard copy.
+    pub fn gpu_parts(&self) -> [f64; 3] {
+        match &self.backend {
+            Backend::Gpu(g) => match &g.link {
+                Link::Inline(r) => r.guard.gpu_parts,
+                Link::Thread(t) => t.gpu_parts(),
+            },
+            Backend::Cpu(_) => [0.0; 3],
+        }
+    }
+
     pub fn backend(&self) -> &'static str {
         self.name
     }
@@ -630,7 +642,7 @@ impl Gpu {
             };
             let opts = vello::RendererOptions {
                 use_cpu: false,
-                antialiasing_support: vello::AaSupport::area_only(),
+                antialiasing_support: if crate::render_guard::aa_from_env() == vello::AaConfig::Area { vello::AaSupport::area_only() } else { vello::AaSupport::all() },
                 num_init_threads: None,
                 pipeline_cache: None,
             };

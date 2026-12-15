@@ -41,6 +41,9 @@ pub(crate) struct WgpuEngine {
     /// The `Texture` should have the same size as the `Image`.
     pub(crate) image_overrides: HashMap<u64, wgpu::TexelCopyTextureInfoBase<Texture>>,
     pipeline_cache: Option<PipelineCache>,
+    /// sarko patch: a timestamp query written first in the next recording's encoder (after the
+    /// CPU encode), so the caller can time the GPU work alone (`Renderer::begin_timestamp`).
+    pub(crate) begin_timestamp: Option<(wgpu::QuerySet, u32)>,
 }
 
 enum PipelineState {
@@ -392,6 +395,10 @@ impl WgpuEngine {
 
         let mut encoder =
             device.create_command_encoder(&CommandEncoderDescriptor { label: Some(label) });
+        // sarko patch: see `begin_timestamp`.
+        if let Some((qs, index)) = self.begin_timestamp.take() {
+            encoder.write_timestamp(&qs, index);
+        }
         #[cfg(feature = "wgpu-profiler")]
         let query = profiler.begin_query(label, &mut encoder);
         for command in &recording.commands {

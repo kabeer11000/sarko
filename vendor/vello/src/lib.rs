@@ -492,6 +492,13 @@ impl Renderer {
         Ok(8)
     }
 
+    /// sarko patch: write timestamp query `index` of `qs` at the start of the next render's GPU
+    /// work (inside its encoder, after the CPU encode), to time the GPU alone. None: forget a
+    /// pending one (the render failed before submitting).
+    pub fn begin_timestamp(&mut self, ts: Option<(&wgpu::QuerySet, u32)>) {
+        self.engine.begin_timestamp = ts.map(|(qs, index)| (qs.clone(), index));
+    }
+
     /// sarko patch: bytes of the bump-allocator block (`render_to_texture_with_bump`).
     pub const BUMP_SIZE: u64 = size_of::<BumpAllocators>() as u64;
 
