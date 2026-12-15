@@ -5,6 +5,9 @@ use crate::jsdom::detach;
 use blitz_dom::{local_name, ns, BaseDocument, LocalName, NodeData, NodeId, QualName};
 use std::collections::HashMap;
 
+mod html;
+pub use html::native;
+
 // Shadow DOM. Blitz has no shadow trees, so the native tree is the *composed* (flat) tree
 // that Blitz styles and renders: host > <sarko-shadow-root style=display:contents> > shadow
 // content, with each <slot> (display: contents) holding its assigned light nodes (or its
@@ -22,6 +25,11 @@ pub struct Shadow {
     pub(crate) lparent: HashMap<u64, u64>,
     /// style element -> hash of the text we last wrote into it
     scoped: HashMap<u64, u64>,
+    /// shadow root -> its flags (html::CLOSED etc.; DOM "shadow root" mode, delegates focus,
+    /// clonable, serializable, declarative, slot assignment). Absent = open, all false.
+    pub(crate) flags: HashMap<u64, u32>,
+    /// The next innerHTML parse creates declarative shadow roots (setHTMLUnsafe, op 901).
+    pub(crate) dsd: bool,
 }
 
 pub(crate) fn nid(k: u64) -> NodeId {
@@ -174,8 +182,6 @@ impl Shadow {
                     self.lparent.insert(c, k);
                 }
                 self.fallback.insert(k, kids);
-                // ponytail: replaces any author style attribute on <slot>; a UA rule would not.
-                doc.mutate().set_attribute(s, QualName::new(None, ns!(), local_name!("style")), "display: contents");
             }
         }
         let names: Vec<String> = slots.iter().map(|&s| doc.get_node(s).and_then(|n| n.attr(local_name!("name"))).unwrap_or("").to_string()).collect();

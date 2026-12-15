@@ -4,22 +4,29 @@
 /custom-elements/CustomElementRegistry-getName.html	OK	2/4
 	FAIL	customElements.getName must throw when the element interface is not a constructor
 	FAIL	customElements.getName returns the name of the entry with the given constructor when there is a matching entry.
-/custom-elements/CustomElementRegistry.html	TIMEOUT	15/46	passes
-	PASS	A promise returned by customElements.whenDefined must be resolved with the defined class
-	PASS	A promise returned by customElements.whenDefined must be resolved with the defined class once such class is defined
-	PASS	customElements.define must define an instantiatable custom element
-	PASS	customElements.define must not throw even if "observedAttributes" fails to convert if "attributeChangedCallback" is not defined
-	PASS	customElements.define must not throw the constructor is HTMLElement
-	PASS	customElements.define must rethrow an exception thrown while iterating over observedAttributes to sequence<DOMString>
-	PASS	customElements.define must rethrow an exception thrown while retrieving Symbol.iterator on observedAttributes
-	PASS	customElements.define unset the element definition is running flag before upgrading custom elements
-	PASS	customElements.get must return undefined when the registry does not contain an entry with the given name
-	PASS	customElements.get must return undefined when the registry does not contain an entry with the given name even if the name was not a valid custom element name
-	PASS	customElements.get return the constructor of the entry with the given name when there is a matching entry.
-	PASS	customElements.whenDefined must return a new resolved promise each time invoked when the registry contains the entry with the given name
-	PASS	customElements.whenDefined must return a promise for a valid custom element name
-	PASS	customElements.whenDefined must return a resolved promise when the registry contains the entry with the given name
-	PASS	customElements.whenDefined must return an unresolved promise when the registry does not contain the entry with the given name
+/custom-elements/CustomElementRegistry.html	TIMEOUT	24/46
+	FAIL	A promise returned by customElements.whenDefined must be resolved by "define"
+	FAIL	Custom Elements: CustomElementRegistry interface
+	FAIL	CustomElementRegistry interface must have define as a method
+	FAIL	CustomElementRegistry interface must have get as a method
+	FAIL	customElements.define must get "observedAttributes" property on the constructor prototype when "attributeChangedCallback" is present
+	FAIL	customElements.define must get "prototype", "disabledFeatures", and "formAssociated" property of the constructor
+	FAIL	customElements.define must get callbacks of the constructor prototype
+	FAIL	customElements.define must get four additional callbacks on the prototype if formAssociated is converted to true
+	NOTRUN	customElements.define must not throw when defining another custom element in a different global object during Get(constructor, "prototype")
+	FAIL	customElements.define must rethrow an exception thrown while converting a callback value to Function callback type
+	FAIL	customElements.define must rethrow an exception thrown while converting the value of disabledFeatures to sequence<DOMString>
+	FAIL	customElements.define must rethrow an exception thrown while converting the value of observedAttributes to sequence<DOMString>
+	FAIL	customElements.define must rethrow an exception thrown while getting "prototype" property of the constructor
+	FAIL	customElements.define must rethrow an exception thrown while getting additional formAssociated callbacks on the constructor prototype
+	FAIL	customElements.define must rethrow an exception thrown while getting disabledFeatures on the constructor prototype
+	FAIL	customElements.define must rethrow an exception thrown while getting formAssociated on the constructor prototype
+	FAIL	customElements.define must rethrow an exception thrown while getting observedAttributes on the constructor prototype
+	FAIL	customElements.define must throw a NotSupportedError when element definition is running flag is set
+	FAIL	customElements.define must throw when there is already a custom element of the same name
+	FAIL	customElements.define must upgrade elements in the shadow-including tree order
+	FAIL	customElements.define must validate the custom element name before checking the element definition is running flag
+	FAIL	customElements.whenDefined must return the same promise each time invoked for a valid custom element name which has not been defined
 /custom-elements/Document-createElement-customized-builtins.html	OK	1/4	passes
 	PASS	document.createElement must create an instance of autonomous custom elements when it has is attribute
 /custom-elements/Document-createElement.html	TIMEOUT	8/36	passes
@@ -270,8 +277,9 @@
 	FAIL	ariaLabelledByElements on ElementInternals skips elements with a different shadow-including root
 /custom-elements/element-internals-behaviors.tentative.html	OK	1/18	passes
 	PASS	attachInternals({ behaviors: [] }) accepts empty behaviors array
-/custom-elements/element-internals-shadowroot.html	OK	1/7	passes
+/custom-elements/element-internals-shadowroot.html	OK	2/7	passes
 	PASS	ElementInternals.shadowRoot allows access to open shadow root
+	PASS	ElementInternals.shadowRoot doesn't reveal pre-attached closed shadowRoot
 /custom-elements/enqueue-custom-element-callback-reactions-inside-another-callback.html	TIMEOUT	0/8	passes
 /custom-elements/form-associated/ElementInternals-NotSupportedError.html	OK	0/1	passes
 /custom-elements/form-associated/ElementInternals-form.html	OK	0/2	passes
@@ -456,9 +464,7 @@
 /custom-elements/registries/Document-importNode-cross-document.window.html	OK	0/15	passes
 /custom-elements/registries/Document-importNode-explicit-registry.window.html	OK	0/4	passes
 /custom-elements/registries/Document-importNode.html	TIMEOUT	0/1
-/custom-elements/registries/Element-attachShadow-disabled-shadow.window.html	OK	2/7	passes
-	PASS	attachShadow() ignores the global registry for an element in a shadow tree with a scoped registry
-	PASS	attachShadow() ignores the global registry for an element with a scoped registry
+/custom-elements/registries/Element-attachShadow-disabled-shadow.window.html	OK	0/7	passes
 /custom-elements/registries/Element-customElementRegistry-exceptions.html	OK	0/3	passes
 /custom-elements/registries/Element-customElementRegistry.html	OK	0/11	passes
 /custom-elements/registries/Element-innerHTML.html	OK	0/12	passes
@@ -477,33 +483,16 @@
 	PASS	Constructing directly uses the registry of the HTMLElement constructor's window
 /custom-elements/registries/constructor-reentry-createElement.window.html	OK	0/4	passes
 /custom-elements/registries/constructor-reentry-with-different-definition.html	OK	0/4	passes
-/custom-elements/registries/define-customized-builtins.html	OK	0/15	passes
-/custom-elements/registries/define.html	OK	25/70	passes
-	PASS	"window.customElements.define" should exists
-	PASS	Element names: defining an element named a- should succeed
-	PASS	Element names: defining an element named a-.-_ should succeed
-	PASS	Element names: defining an element named a-0123456789 should succeed
-	PASS	Element names: defining an element named a-a should succeed
-	PASS	Element names: defining an element named a-a× should succeed
-	PASS	Element names: defining an element named a-a　 should succeed
-	PASS	Element names: defining an element named a-a󰀀 should succeed
-	PASS	Element names: defining an element named a-漢字 should succeed
-	PASS	Element names: defining an element named a-𠀋 should succeed
-	PASS	Element names: defining an element named aa- should succeed
-	PASS	Element names: defining an element named aa-a should succeed
-	PASS	If constructor is null, should throw a TypeError
-	PASS	If constructor is string, should throw a TypeError
-	PASS	If constructor is undefined, should throw a TypeError
-	PASS	If constructor.prototype.adoptedCallback is function, should succeed
-	PASS	If constructor.prototype.adoptedCallback is undefined, should succeed
-	PASS	If constructor.prototype.attributeChangedCallback is function, should succeed
-	PASS	If constructor.prototype.attributeChangedCallback is undefined, should succeed
-	PASS	If constructor.prototype.connectedCallback is function, should succeed
-	PASS	If constructor.prototype.connectedCallback is undefined, should succeed
-	PASS	If constructor.prototype.disconnectedCallback is function, should succeed
-	PASS	If constructor.prototype.disconnectedCallback is undefined, should succeed
-	PASS	If no arguments, should throw a TypeError
-	PASS	If one argument, should throw a TypeError
+/custom-elements/registries/define-customized-builtins.html	OK	8/15
+	FAIL	If extends is bgsound, should throw a NotSupportedError
+	FAIL	If extends is blink, should throw a NotSupportedError
+	FAIL	If extends is elementnametobeunknownelement, should throw a NotSupportedError
+	FAIL	If extends is isindex, should throw a NotSupportedError
+	FAIL	If extends is multicol, should throw a NotSupportedError
+	FAIL	If extends is nextid, should throw a NotSupportedError
+	FAIL	If extends is spacer, should throw a NotSupportedError
+/custom-elements/registries/define.html	OK	69/70
+	FAIL	If constructor.prototype throws, should rethrow
 /custom-elements/registries/element-mutation-null-registry-removal.html	OK	0/2	passes
 /custom-elements/registries/element-mutation.html	OK	0/15	passes
 /custom-elements/registries/global-registry-access-timing.window.html	OK	0/16	passes
@@ -513,10 +502,14 @@
 /custom-elements/registries/per-document.html	OK	1/4	passes
 	PASS	Discarding the browsing context must not change window.customElements
 /custom-elements/registries/pseudo-class-defined.window.html	OK	0/3	passes
-/custom-elements/registries/scoped-custom-element-registry-customelementregistry-attribute-keep-null.html	TIMEOUT	0/19	passes
+/custom-elements/registries/scoped-custom-element-registry-customelementregistry-attribute-keep-null.html	TIMEOUT	1/19	passes
+	PASS	Element and global shadow root registry boundaries serialize independently
 /custom-elements/registries/scoped-custom-element-registry-customelementregistry-attribute.html	TIMEOUT	0/23	passes
-/custom-elements/registries/scoped-custom-element-registry-serialization.html	OK	1/25	passes
+/custom-elements/registries/scoped-custom-element-registry-serialization.html	OK	4/25	passes
 	PASS	A detached global registry element does not serialize the attribute
+	PASS	Nested template serialization uses the template contents registry
+	PASS	Serialization does not repeat the attribute through a null registry subtree
+	PASS	Serialization preserves an existing non-empty attribute value
 /custom-elements/registries/scoped-custom-element-registry-xml-serialization.html	OK	4/26	passes
 	PASS	XMLSerializer handles a global registry child of a null registry parent
 	PASS	XMLSerializer handles a global registry child of a scoped registry parent
@@ -531,428 +524,14 @@
 /custom-elements/registries/scoped-registry-initialize-upgrades.html	OK	0/12	passes
 /custom-elements/registries/scoped-registry-initialize.html	OK	0/27	passes
 /custom-elements/registries/scoped-registry-registry-define-get-etc.html	OK	0/7	passes
-/custom-elements/registries/template.window.html	OK	0/10	passes
+/custom-elements/registries/template.window.html	OK	2/10	passes
+	PASS	Custom element upgrades inside a declarative shadow root parsed via template.setHTMLUnsafe()
+	PASS	shadowRootCustomElementRegistry reflects as string
 /custom-elements/registries/upgrade.html	OK	4/5
 	FAIL	Elements inside a template contents DocumentFragment node
-/custom-elements/registries/valid-custom-element-names.html	OK	418/2371	passes
-	PASS	The HTML parser creates an HTMLElement for a valid custom element name
-	PASS	Valid custom element name: code points: [100,45,101,108,101,109,101,110,116], string: "d-element"
-	PASS	Valid custom element name: code points: [101,45,101,108,101,109,101,110,116], string: "e-element"
-	PASS	Valid custom element name: code points: [102,45,101,108,101,109,101,110,116], string: "f-element"
-	PASS	Valid custom element name: code points: [103,45,101,108,101,109,101,110,116], string: "g-element"
-	PASS	Valid custom element name: code points: [104,45,101,108,101,109,101,110,116], string: "h-element"
-	PASS	Valid custom element name: code points: [105,45,101,108,101,109,101,110,116], string: "i-element"
-	PASS	Valid custom element name: code points: [106,45,101,108,101,109,101,110,116], string: "j-element"
-	PASS	Valid custom element name: code points: [107,45,101,108,101,109,101,110,116], string: "k-element"
-	PASS	Valid custom element name: code points: [108,45,101,108,101,109,101,110,116], string: "l-element"
-	PASS	Valid custom element name: code points: [109,45,101,108,101,109,101,110,116], string: "m-element"
-	PASS	Valid custom element name: code points: [110,45,101,108,101,109,101,110,116], string: "n-element"
-	PASS	Valid custom element name: code points: [111,45,101,108,101,109,101,110,116], string: "o-element"
-	PASS	Valid custom element name: code points: [112,45,101,108,101,109,101,110,116], string: "p-element"
-	PASS	Valid custom element name: code points: [113,45,101,108,101,109,101,110,116], string: "q-element"
-	PASS	Valid custom element name: code points: [114,45,101,108,101,109,101,110,116], string: "r-element"
-	PASS	Valid custom element name: code points: [115,45,101,108,101,109,101,110,116], string: "s-element"
-	PASS	Valid custom element name: code points: [116,45,101,108,101,109,101,110,116], string: "t-element"
-	PASS	Valid custom element name: code points: [117,45,101,108,101,109,101,110,116], string: "u-element"
-	PASS	Valid custom element name: code points: [118,45,101,108,101,109,101,110,116], string: "v-element"
-	PASS	Valid custom element name: code points: [119,45,101,108,101,109,101,110,116], string: "w-element"
-	PASS	Valid custom element name: code points: [120,45,101,108,101,109,101,110,116], string: "x-element"
-	PASS	Valid custom element name: code points: [121,45,101,108,101,109,101,110,116], string: "y-element"
-	PASS	Valid custom element name: code points: [122,45,101,108,101,109,101,110,116], string: "z-element"
-	PASS	Valid custom element name: code points: [97,1,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,100,45,101,108,101,109,101,110,116], string: "ad-element"
-	PASS	Valid custom element name: code points: [97,101,45,101,108,101,109,101,110,116], string: "ae-element"
-	PASS	Valid custom element name: code points: [97,102,45,101,108,101,109,101,110,116], string: "af-element"
-	PASS	Valid custom element name: code points: [97,103,45,101,108,101,109,101,110,116], string: "ag-element"
-	PASS	Valid custom element name: code points: [97,104,45,101,108,101,109,101,110,116], string: "ah-element"
-	PASS	Valid custom element name: code points: [97,105,45,101,108,101,109,101,110,116], string: "ai-element"
-	PASS	Valid custom element name: code points: [97,106,45,101,108,101,109,101,110,116], string: "aj-element"
-	PASS	Valid custom element name: code points: [97,107,45,101,108,101,109,101,110,116], string: "ak-element"
-	PASS	Valid custom element name: code points: [97,108,45,101,108,101,109,101,110,116], string: "al-element"
-	PASS	Valid custom element name: code points: [97,109,45,101,108,101,109,101,110,116], string: "am-element"
-	PASS	Valid custom element name: code points: [97,11,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,110,110,111,116,97,116,105,111,110,45,120,109,108,45,99,117,115,116,111,109], string: "annotation-xml-custom"
-	PASS	Valid custom element name: code points: [97,110,45,101,108,101,109,101,110,116], string: "an-element"
-	PASS	Valid custom element name: code points: [97,111,45,101,108,101,109,101,110,116], string: "ao-element"
-	PASS	Valid custom element name: code points: [97,112,45,101,108,101,109,101,110,116], string: "ap-element"
-	PASS	Valid custom element name: code points: [97,113,45,101,108,101,109,101,110,116], string: "aq-element"
-	PASS	Valid custom element name: code points: [97,114,45,101,108,101,109,101,110,116], string: "ar-element"
-	PASS	Valid custom element name: code points: [97,115,45,101,108,101,109,101,110,116], string: "as-element"
-	PASS	Valid custom element name: code points: [97,116,45,101,108,101,109,101,110,116], string: "at-element"
-	PASS	Valid custom element name: code points: [97,117,45,101,108,101,109,101,110,116], string: "au-element"
-	PASS	Valid custom element name: code points: [97,118,45,101,108,101,109,101,110,116], string: "av-element"
-	PASS	Valid custom element name: code points: [97,119,45,101,108,101,109,101,110,116], string: "aw-element"
-	PASS	Valid custom element name: code points: [97,120,45,101,108,101,109,101,110,116], string: "ax-element"
-	PASS	Valid custom element name: code points: [97,121,45,101,108,101,109,101,110,116], string: "ay-element"
-	PASS	Valid custom element name: code points: [97,122,45,101,108,101,109,101,110,116], string: "az-element"
-	PASS	Valid custom element name: code points: [97,123,45,101,108,101,109,101,110,116], string: "a{-element"
-	PASS	Valid custom element name: code points: [97,124,45,101,108,101,109,101,110,116], string: "a|-element"
-	PASS	Valid custom element name: code points: [97,125,45,101,108,101,109,101,110,116], string: "a}-element"
-	PASS	Valid custom element name: code points: [97,126,45,101,108,101,109,101,110,116], string: "a~-element"
-	PASS	Valid custom element name: code points: [97,127,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,127345,1,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,100,45,101,108,101,109,101,110,116], string: "a🅱d-element"
-	PASS	Valid custom element name: code points: [97,127345,101,45,101,108,101,109,101,110,116], string: "a🅱e-element"
-	PASS	Valid custom element name: code points: [97,127345,102,45,101,108,101,109,101,110,116], string: "a🅱f-element"
-	PASS	Valid custom element name: code points: [97,127345,103,45,101,108,101,109,101,110,116], string: "a🅱g-element"
-	PASS	Valid custom element name: code points: [97,127345,104,45,101,108,101,109,101,110,116], string: "a🅱h-element"
-	PASS	Valid custom element name: code points: [97,127345,105,45,101,108,101,109,101,110,116], string: "a🅱i-element"
-	PASS	Valid custom element name: code points: [97,127345,106,45,101,108,101,109,101,110,116], string: "a🅱j-element"
-	PASS	Valid custom element name: code points: [97,127345,107,45,101,108,101,109,101,110,116], string: "a🅱k-element"
-	PASS	Valid custom element name: code points: [97,127345,108,45,101,108,101,109,101,110,116], string: "a🅱l-element"
-	PASS	Valid custom element name: code points: [97,127345,109,45,101,108,101,109,101,110,116], string: "a🅱m-element"
-	PASS	Valid custom element name: code points: [97,127345,11,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,110,45,101,108,101,109,101,110,116], string: "a🅱n-element"
-	PASS	Valid custom element name: code points: [97,127345,111,45,101,108,101,109,101,110,116], string: "a🅱o-element"
-	PASS	Valid custom element name: code points: [97,127345,112,45,101,108,101,109,101,110,116], string: "a🅱p-element"
-	PASS	Valid custom element name: code points: [97,127345,113,45,101,108,101,109,101,110,116], string: "a🅱q-element"
-	PASS	Valid custom element name: code points: [97,127345,114,45,101,108,101,109,101,110,116], string: "a🅱r-element"
-	PASS	Valid custom element name: code points: [97,127345,115,45,101,108,101,109,101,110,116], string: "a🅱s-element"
-	PASS	Valid custom element name: code points: [97,127345,116,45,101,108,101,109,101,110,116], string: "a🅱t-element"
-	PASS	Valid custom element name: code points: [97,127345,117,45,101,108,101,109,101,110,116], string: "a🅱u-element"
-	PASS	Valid custom element name: code points: [97,127345,118,45,101,108,101,109,101,110,116], string: "a🅱v-element"
-	PASS	Valid custom element name: code points: [97,127345,119,45,101,108,101,109,101,110,116], string: "a🅱w-element"
-	PASS	Valid custom element name: code points: [97,127345,120,45,101,108,101,109,101,110,116], string: "a🅱x-element"
-	PASS	Valid custom element name: code points: [97,127345,121,45,101,108,101,109,101,110,116], string: "a🅱y-element"
-	PASS	Valid custom element name: code points: [97,127345,122,45,101,108,101,109,101,110,116], string: "a🅱z-element"
-	PASS	Valid custom element name: code points: [97,127345,123,45,101,108,101,109,101,110,116], string: "a🅱{-element"
-	PASS	Valid custom element name: code points: [97,127345,124,45,101,108,101,109,101,110,116], string: "a🅱|-element"
-	PASS	Valid custom element name: code points: [97,127345,125,45,101,108,101,109,101,110,116], string: "a🅱}-element"
-	PASS	Valid custom element name: code points: [97,127345,126,45,101,108,101,109,101,110,116], string: "a🅱~-element"
-	PASS	Valid custom element name: code points: [97,127345,127,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,127345,45,101,108,101,109,101,110,116], string: "a🅱🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,127382,45,101,108,101,109,101,110,116], string: "a🅱🆖-element"
-	PASS	Valid custom element name: code points: [97,127345,14,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,15,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,16,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,17,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,18,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,19,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,2,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,20,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,21,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,22,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,23,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,24,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,25,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,26,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,27,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,28,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,29,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,3,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,30,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,31,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,33,45,101,108,101,109,101,110,116], string: "a🅱!-element"
-	PASS	Valid custom element name: code points: [97,127345,34,45,101,108,101,109,101,110,116], string: "a🅱"-element"
-	PASS	Valid custom element name: code points: [97,127345,35,45,101,108,101,109,101,110,116], string: "a🅱#-element"
-	PASS	Valid custom element name: code points: [97,127345,36,45,101,108,101,109,101,110,116], string: "a🅱$-element"
-	PASS	Valid custom element name: code points: [97,127345,37,45,101,108,101,109,101,110,116], string: "a🅱%-element"
-	PASS	Valid custom element name: code points: [97,127345,38,45,101,108,101,109,101,110,116], string: "a🅱&-element"
-	PASS	Valid custom element name: code points: [97,127345,39,45,101,108,101,109,101,110,116], string: "a🅱'-element"
-	PASS	Valid custom element name: code points: [97,127345,4,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,40,45,101,108,101,109,101,110,116], string: "a🅱(-element"
-	PASS	Valid custom element name: code points: [97,127345,41,45,101,108,101,109,101,110,116], string: "a🅱)-element"
-	PASS	Valid custom element name: code points: [97,127345,42,45,101,108,101,109,101,110,116], string: "a🅱*-element"
-	PASS	Valid custom element name: code points: [97,127345,43,45,101,108,101,109,101,110,116], string: "a🅱+-element"
-	PASS	Valid custom element name: code points: [97,127345,44,45,101,108,101,109,101,110,116], string: "a🅱,-element"
-	PASS	Valid custom element name: code points: [97,127345,45,100], string: "a🅱-d"
-	PASS	Valid custom element name: code points: [97,127345,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,45,101], string: "a🅱-e"
-	PASS	Valid custom element name: code points: [97,127345,45,102], string: "a🅱-f"
-	PASS	Valid custom element name: code points: [97,127345,45,103], string: "a🅱-g"
-	PASS	Valid custom element name: code points: [97,127345,45,104], string: "a🅱-h"
-	PASS	Valid custom element name: code points: [97,127345,45,105], string: "a🅱-i"
-	PASS	Valid custom element name: code points: [97,127345,45,106], string: "a🅱-j"
-	PASS	Valid custom element name: code points: [97,127345,45,107], string: "a🅱-k"
-	PASS	Valid custom element name: code points: [97,127345,45,108], string: "a🅱-l"
-	PASS	Valid custom element name: code points: [97,127345,45,109], string: "a🅱-m"
-	PASS	Valid custom element name: code points: [97,127345,45,110], string: "a🅱-n"
-	PASS	Valid custom element name: code points: [97,127345,45,111], string: "a🅱-o"
-	PASS	Valid custom element name: code points: [97,127345,45,112], string: "a🅱-p"
-	PASS	Valid custom element name: code points: [97,127345,45,113], string: "a🅱-q"
-	PASS	Valid custom element name: code points: [97,127345,45,114], string: "a🅱-r"
-	PASS	Valid custom element name: code points: [97,127345,45,115], string: "a🅱-s"
-	PASS	Valid custom element name: code points: [97,127345,45,116], string: "a🅱-t"
-	PASS	Valid custom element name: code points: [97,127345,45,117], string: "a🅱-u"
-	PASS	Valid custom element name: code points: [97,127345,45,118], string: "a🅱-v"
-	PASS	Valid custom element name: code points: [97,127345,45,119], string: "a🅱-w"
-	PASS	Valid custom element name: code points: [97,127345,45,11], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,120], string: "a🅱-x"
-	PASS	Valid custom element name: code points: [97,127345,45,121], string: "a🅱-y"
-	PASS	Valid custom element name: code points: [97,127345,45,122], string: "a🅱-z"
-	PASS	Valid custom element name: code points: [97,127345,45,123], string: "a🅱-{"
-	PASS	Valid custom element name: code points: [97,127345,45,124], string: "a🅱-|"
-	PASS	Valid custom element name: code points: [97,127345,45,125], string: "a🅱-}"
-	PASS	Valid custom element name: code points: [97,127345,45,126], string: "a🅱-~"
-	PASS	Valid custom element name: code points: [97,127345,45,127345], string: "a🅱-🅱"
-	PASS	Valid custom element name: code points: [97,127345,45,127382], string: "a🅱-🆖"
-	PASS	Valid custom element name: code points: [97,127345,45,127], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,14], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,15], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,16], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,17], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,18], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,19], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,1], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,20], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,21], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,22], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,23], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,24], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,25], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,26], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,27], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,28], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,29], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,2], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,30], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,31], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,33], string: "a🅱-!"
-	PASS	Valid custom element name: code points: [97,127345,45,34], string: "a🅱-""
-	PASS	Valid custom element name: code points: [97,127345,45,35], string: "a🅱-#"
-	PASS	Valid custom element name: code points: [97,127345,45,36], string: "a🅱-$"
-	PASS	Valid custom element name: code points: [97,127345,45,37], string: "a🅱-%"
-	PASS	Valid custom element name: code points: [97,127345,45,38], string: "a🅱-&"
-	PASS	Valid custom element name: code points: [97,127345,45,39], string: "a🅱-'"
-	PASS	Valid custom element name: code points: [97,127345,45,3], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,40], string: "a🅱-("
-	PASS	Valid custom element name: code points: [97,127345,45,41], string: "a🅱-)"
-	PASS	Valid custom element name: code points: [97,127345,45,42], string: "a🅱-*"
-	PASS	Valid custom element name: code points: [97,127345,45,43], string: "a🅱-+"
-	PASS	Valid custom element name: code points: [97,127345,45,44], string: "a🅱-,"
-	PASS	Valid custom element name: code points: [97,127345,45,45,101,108,101,109,101,110,116], string: "a🅱--element"
-	PASS	Valid custom element name: code points: [97,127345,45,45], string: "a🅱--"
-	PASS	Valid custom element name: code points: [97,127345,45,46], string: "a🅱-."
-	PASS	Valid custom element name: code points: [97,127345,45,48], string: "a🅱-0"
-	PASS	Valid custom element name: code points: [97,127345,45,49], string: "a🅱-1"
-	PASS	Valid custom element name: code points: [97,127345,45,4], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,50], string: "a🅱-2"
-	PASS	Valid custom element name: code points: [97,127345,45,51], string: "a🅱-3"
-	PASS	Valid custom element name: code points: [97,127345,45,52], string: "a🅱-4"
-	PASS	Valid custom element name: code points: [97,127345,45,53], string: "a🅱-5"
-	PASS	Valid custom element name: code points: [97,127345,45,54], string: "a🅱-6"
-	PASS	Valid custom element name: code points: [97,127345,45,55], string: "a🅱-7"
-	PASS	Valid custom element name: code points: [97,127345,45,56], string: "a🅱-8"
-	PASS	Valid custom element name: code points: [97,127345,45,57], string: "a🅱-9"
-	PASS	Valid custom element name: code points: [97,127345,45,58], string: "a🅱-:"
-	PASS	Valid custom element name: code points: [97,127345,45,59], string: "a🅱-;"
-	PASS	Valid custom element name: code points: [97,127345,45,5], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,60], string: "a🅱-<"
-	PASS	Valid custom element name: code points: [97,127345,45,61], string: "a🅱-="
-	PASS	Valid custom element name: code points: [97,127345,45,63], string: "a🅱-?"
-	PASS	Valid custom element name: code points: [97,127345,45,64], string: "a🅱-@"
-	PASS	Valid custom element name: code points: [97,127345,45,65536], string: "a🅱-𐀀"
-	PASS	Valid custom element name: code points: [97,127345,45,6], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,7], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,8], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,45,91], string: "a🅱-["
-	PASS	Valid custom element name: code points: [97,127345,45,92], string: "a🅱-\\"
-	PASS	Valid custom element name: code points: [97,127345,45,93], string: "a🅱-]"
-	PASS	Valid custom element name: code points: [97,127345,45,94], string: "a🅱-^"
-	PASS	Valid custom element name: code points: [97,127345,45,95], string: "a🅱-_"
-	PASS	Valid custom element name: code points: [97,127345,45,96], string: "a🅱-`"
-	PASS	Valid custom element name: code points: [97,127345,45,97], string: "a🅱-a"
-	PASS	Valid custom element name: code points: [97,127345,45,98], string: "a🅱-b"
-	PASS	Valid custom element name: code points: [97,127345,45,99], string: "a🅱-c"
-	PASS	Valid custom element name: code points: [97,127345,45], string: "a🅱-"
-	PASS	Valid custom element name: code points: [97,127345,46,45,101,108,101,109,101,110,116], string: "a🅱.-element"
-	PASS	Valid custom element name: code points: [97,127345,48,45,101,108,101,109,101,110,116], string: "a🅱0-element"
-	PASS	Valid custom element name: code points: [97,127345,49,45,101,108,101,109,101,110,116], string: "a🅱1-element"
-	PASS	Valid custom element name: code points: [97,127345,5,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,50,45,101,108,101,109,101,110,116], string: "a🅱2-element"
-	PASS	Valid custom element name: code points: [97,127345,51,45,101,108,101,109,101,110,116], string: "a🅱3-element"
-	PASS	Valid custom element name: code points: [97,127345,52,45,101,108,101,109,101,110,116], string: "a🅱4-element"
-	PASS	Valid custom element name: code points: [97,127345,53,45,101,108,101,109,101,110,116], string: "a🅱5-element"
-	PASS	Valid custom element name: code points: [97,127345,54,45,101,108,101,109,101,110,116], string: "a🅱6-element"
-	PASS	Valid custom element name: code points: [97,127345,55,45,101,108,101,109,101,110,116], string: "a🅱7-element"
-	PASS	Valid custom element name: code points: [97,127345,56,45,101,108,101,109,101,110,116], string: "a🅱8-element"
-	PASS	Valid custom element name: code points: [97,127345,57,45,101,108,101,109,101,110,116], string: "a🅱9-element"
-	PASS	Valid custom element name: code points: [97,127345,58,45,101,108,101,109,101,110,116], string: "a🅱:-element"
-	PASS	Valid custom element name: code points: [97,127345,59,45,101,108,101,109,101,110,116], string: "a🅱;-element"
-	PASS	Valid custom element name: code points: [97,127345,6,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,60,45,101,108,101,109,101,110,116], string: "a🅱<-element"
-	PASS	Valid custom element name: code points: [97,127345,61,45,101,108,101,109,101,110,116], string: "a🅱=-element"
-	PASS	Valid custom element name: code points: [97,127345,63,45,101,108,101,109,101,110,116], string: "a🅱?-element"
-	PASS	Valid custom element name: code points: [97,127345,64,45,101,108,101,109,101,110,116], string: "a🅱@-element"
-	PASS	Valid custom element name: code points: [97,127345,65536,45,101,108,101,109,101,110,116], string: "a🅱𐀀-element"
-	PASS	Valid custom element name: code points: [97,127345,7,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,8,45,101,108,101,109,101,110,116], string: "a🅱-element"
-	PASS	Valid custom element name: code points: [97,127345,91,45,101,108,101,109,101,110,116], string: "a🅱[-element"
-	PASS	Valid custom element name: code points: [97,127345,92,45,101,108,101,109,101,110,116], string: "a🅱\\-element"
-	PASS	Valid custom element name: code points: [97,127345,93,45,101,108,101,109,101,110,116], string: "a🅱]-element"
-	PASS	Valid custom element name: code points: [97,127345,94,45,101,108,101,109,101,110,116], string: "a🅱^-element"
-	PASS	Valid custom element name: code points: [97,127345,95,45,101,108,101,109,101,110,116], string: "a🅱_-element"
-	PASS	Valid custom element name: code points: [97,127345,96,45,101,108,101,109,101,110,116], string: "a🅱`-element"
-	PASS	Valid custom element name: code points: [97,127345,97,45,101,108,101,109,101,110,116], string: "a🅱a-element"
-	PASS	Valid custom element name: code points: [97,127345,98,45,101,108,101,109,101,110,116], string: "a🅱b-element"
-	PASS	Valid custom element name: code points: [97,127345,99,45,101,108,101,109,101,110,116], string: "a🅱c-element"
-	PASS	Valid custom element name: code points: [97,127382,45,101,108,101,109,101,110,116], string: "a🆖-element"
-	PASS	Valid custom element name: code points: [97,14,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,15,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,16,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,17,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,18,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,19,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,2,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,20,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,21,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,22,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,23,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,24,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,25,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,26,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,27,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,28,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,29,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,3,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,30,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,31,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,33,45,101,108,101,109,101,110,116], string: "a!-element"
-	PASS	Valid custom element name: code points: [97,34,45,101,108,101,109,101,110,116], string: "a"-element"
-	PASS	Valid custom element name: code points: [97,35,45,101,108,101,109,101,110,116], string: "a#-element"
-	PASS	Valid custom element name: code points: [97,36,45,101,108,101,109,101,110,116], string: "a$-element"
-	PASS	Valid custom element name: code points: [97,37,45,101,108,101,109,101,110,116], string: "a%-element"
-	PASS	Valid custom element name: code points: [97,38,45,101,108,101,109,101,110,116], string: "a&-element"
-	PASS	Valid custom element name: code points: [97,39,45,101,108,101,109,101,110,116], string: "a'-element"
-	PASS	Valid custom element name: code points: [97,4,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,40,45,101,108,101,109,101,110,116], string: "a(-element"
-	PASS	Valid custom element name: code points: [97,41,45,101,108,101,109,101,110,116], string: "a)-element"
-	PASS	Valid custom element name: code points: [97,42,45,101,108,101,109,101,110,116], string: "a*-element"
-	PASS	Valid custom element name: code points: [97,43,45,101,108,101,109,101,110,116], string: "a+-element"
-	PASS	Valid custom element name: code points: [97,44,45,101,108,101,109,101,110,116], string: "a,-element"
-	PASS	Valid custom element name: code points: [97,45,100], string: "a-d"
-	PASS	Valid custom element name: code points: [97,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,45,101], string: "a-e"
-	PASS	Valid custom element name: code points: [97,45,102], string: "a-f"
-	PASS	Valid custom element name: code points: [97,45,103], string: "a-g"
-	PASS	Valid custom element name: code points: [97,45,104], string: "a-h"
-	PASS	Valid custom element name: code points: [97,45,105], string: "a-i"
-	PASS	Valid custom element name: code points: [97,45,106], string: "a-j"
-	PASS	Valid custom element name: code points: [97,45,107], string: "a-k"
-	PASS	Valid custom element name: code points: [97,45,108], string: "a-l"
-	PASS	Valid custom element name: code points: [97,45,109], string: "a-m"
-	PASS	Valid custom element name: code points: [97,45,110], string: "a-n"
-	PASS	Valid custom element name: code points: [97,45,111], string: "a-o"
-	PASS	Valid custom element name: code points: [97,45,112], string: "a-p"
-	PASS	Valid custom element name: code points: [97,45,113], string: "a-q"
-	PASS	Valid custom element name: code points: [97,45,114], string: "a-r"
-	PASS	Valid custom element name: code points: [97,45,115], string: "a-s"
-	PASS	Valid custom element name: code points: [97,45,116], string: "a-t"
-	PASS	Valid custom element name: code points: [97,45,117], string: "a-u"
-	PASS	Valid custom element name: code points: [97,45,118], string: "a-v"
-	PASS	Valid custom element name: code points: [97,45,119], string: "a-w"
-	PASS	Valid custom element name: code points: [97,45,11], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,120], string: "a-x"
-	PASS	Valid custom element name: code points: [97,45,121], string: "a-y"
-	PASS	Valid custom element name: code points: [97,45,122], string: "a-z"
-	PASS	Valid custom element name: code points: [97,45,123], string: "a-{"
-	PASS	Valid custom element name: code points: [97,45,124], string: "a-|"
-	PASS	Valid custom element name: code points: [97,45,125], string: "a-}"
-	PASS	Valid custom element name: code points: [97,45,126], string: "a-~"
-	PASS	Valid custom element name: code points: [97,45,127345], string: "a-🅱"
-	PASS	Valid custom element name: code points: [97,45,127382], string: "a-🆖"
-	PASS	Valid custom element name: code points: [97,45,127], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,14], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,15], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,16], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,17], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,18], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,19], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,1], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,20], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,21], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,22], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,23], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,24], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,25], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,26], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,27], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,28], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,29], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,2], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,30], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,31], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,33], string: "a-!"
-	PASS	Valid custom element name: code points: [97,45,34], string: "a-""
-	PASS	Valid custom element name: code points: [97,45,35], string: "a-#"
-	PASS	Valid custom element name: code points: [97,45,36], string: "a-$"
-	PASS	Valid custom element name: code points: [97,45,37], string: "a-%"
-	PASS	Valid custom element name: code points: [97,45,38], string: "a-&"
-	PASS	Valid custom element name: code points: [97,45,39], string: "a-'"
-	PASS	Valid custom element name: code points: [97,45,3], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,40], string: "a-("
-	PASS	Valid custom element name: code points: [97,45,41], string: "a-)"
-	PASS	Valid custom element name: code points: [97,45,42], string: "a-*"
-	PASS	Valid custom element name: code points: [97,45,43], string: "a-+"
-	PASS	Valid custom element name: code points: [97,45,44], string: "a-,"
-	PASS	Valid custom element name: code points: [97,45,45,101,108,101,109,101,110,116], string: "a--element"
-	PASS	Valid custom element name: code points: [97,45,45], string: "a--"
-	PASS	Valid custom element name: code points: [97,45,46], string: "a-."
-	PASS	Valid custom element name: code points: [97,45,48], string: "a-0"
-	PASS	Valid custom element name: code points: [97,45,49], string: "a-1"
-	PASS	Valid custom element name: code points: [97,45,4], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,50], string: "a-2"
-	PASS	Valid custom element name: code points: [97,45,51], string: "a-3"
-	PASS	Valid custom element name: code points: [97,45,52], string: "a-4"
-	PASS	Valid custom element name: code points: [97,45,53], string: "a-5"
-	PASS	Valid custom element name: code points: [97,45,54], string: "a-6"
-	PASS	Valid custom element name: code points: [97,45,55], string: "a-7"
-	PASS	Valid custom element name: code points: [97,45,56], string: "a-8"
-	PASS	Valid custom element name: code points: [97,45,57], string: "a-9"
-	PASS	Valid custom element name: code points: [97,45,58], string: "a-:"
-	PASS	Valid custom element name: code points: [97,45,59], string: "a-;"
-	PASS	Valid custom element name: code points: [97,45,5], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,60], string: "a-<"
-	PASS	Valid custom element name: code points: [97,45,61], string: "a-="
-	PASS	Valid custom element name: code points: [97,45,63], string: "a-?"
-	PASS	Valid custom element name: code points: [97,45,64], string: "a-@"
-	PASS	Valid custom element name: code points: [97,45,65536], string: "a-𐀀"
-	PASS	Valid custom element name: code points: [97,45,6], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,7], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,8], string: "a-"
-	PASS	Valid custom element name: code points: [97,45,91], string: "a-["
-	PASS	Valid custom element name: code points: [97,45,92], string: "a-\\"
-	PASS	Valid custom element name: code points: [97,45,93], string: "a-]"
-	PASS	Valid custom element name: code points: [97,45,94], string: "a-^"
-	PASS	Valid custom element name: code points: [97,45,95], string: "a-_"
-	PASS	Valid custom element name: code points: [97,45,96], string: "a-`"
-	PASS	Valid custom element name: code points: [97,45,97], string: "a-a"
-	PASS	Valid custom element name: code points: [97,45,98], string: "a-b"
-	PASS	Valid custom element name: code points: [97,45,99], string: "a-c"
-	PASS	Valid custom element name: code points: [97,45], string: "a-"
-	PASS	Valid custom element name: code points: [97,46,45,101,108,101,109,101,110,116], string: "a.-element"
-	PASS	Valid custom element name: code points: [97,48,45,101,108,101,109,101,110,116], string: "a0-element"
-	PASS	Valid custom element name: code points: [97,49,45,101,108,101,109,101,110,116], string: "a1-element"
-	PASS	Valid custom element name: code points: [97,5,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,50,45,101,108,101,109,101,110,116], string: "a2-element"
-	PASS	Valid custom element name: code points: [97,51,45,101,108,101,109,101,110,116], string: "a3-element"
-	PASS	Valid custom element name: code points: [97,52,45,101,108,101,109,101,110,116], string: "a4-element"
-	PASS	Valid custom element name: code points: [97,53,45,101,108,101,109,101,110,116], string: "a5-element"
-	PASS	Valid custom element name: code points: [97,54,45,101,108,101,109,101,110,116], string: "a6-element"
-	PASS	Valid custom element name: code points: [97,55,45,101,108,101,109,101,110,116], string: "a7-element"
-	PASS	Valid custom element name: code points: [97,56,45,101,108,101,109,101,110,116], string: "a8-element"
-	PASS	Valid custom element name: code points: [97,57,45,101,108,101,109,101,110,116], string: "a9-element"
-	PASS	Valid custom element name: code points: [97,58,45,101,108,101,109,101,110,116], string: "a:-element"
-	PASS	Valid custom element name: code points: [97,59,45,101,108,101,109,101,110,116], string: "a;-element"
-	PASS	Valid custom element name: code points: [97,6,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,60,45,101,108,101,109,101,110,116], string: "a<-element"
-	PASS	Valid custom element name: code points: [97,61,45,101,108,101,109,101,110,116], string: "a=-element"
-	PASS	Valid custom element name: code points: [97,63,45,101,108,101,109,101,110,116], string: "a?-element"
-	PASS	Valid custom element name: code points: [97,64,45,101,108,101,109,101,110,116], string: "a@-element"
-	PASS	Valid custom element name: code points: [97,65536,45,101,108,101,109,101,110,116], string: "a𐀀-element"
-	PASS	Valid custom element name: code points: [97,7,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,8,45,101,108,101,109,101,110,116], string: "a-element"
-	PASS	Valid custom element name: code points: [97,91,45,101,108,101,109,101,110,116], string: "a[-element"
-	PASS	Valid custom element name: code points: [97,92,45,101,108,101,109,101,110,116], string: "a\\-element"
-	PASS	Valid custom element name: code points: [97,93,45,101,108,101,109,101,110,116], string: "a]-element"
-	PASS	Valid custom element name: code points: [97,94,45,101,108,101,109,101,110,116], string: "a^-element"
-	PASS	Valid custom element name: code points: [97,95,45,101,108,101,109,101,110,116], string: "a_-element"
-	PASS	Valid custom element name: code points: [97,96,45,101,108,101,109,101,110,116], string: "a`-element"
-	PASS	Valid custom element name: code points: [97,97,45,101,108,101,109,101,110,116], string: "aa-element"
-	PASS	Valid custom element name: code points: [97,98,45,101,108,101,109,101,110,116], string: "ab-element"
-	PASS	Valid custom element name: code points: [97,99,45,101,108,101,109,101,110,116], string: "ac-element"
-	PASS	Valid custom element name: code points: [98,45,101,108,101,109,101,110,116], string: "b-element"
-	PASS	Valid custom element name: code points: [99,45,101,108,101,109,101,110,116], string: "c-element"
+/custom-elements/registries/valid-custom-element-names.html	OK	2369/2371
+	FAIL	attachShadow() succeeds for a valid custom element name
+	FAIL	document.createElement() creates an HTMLElement for a valid custom element name
 /custom-elements/shadow-descendant-lifecycle-order.html	OK	0/2	passes
 /custom-elements/state/ElementInternals-states.html	OK	3/4
 	FAIL	CustomStateSet behavior of ElementInternals.states: Initial state
@@ -967,8 +546,10 @@
 	FAIL	state selector influences siblings when state is applied
 	FAIL	states added multiple times counts as one
 	FAIL	style is invalided on clear()
-/custom-elements/state/state-pseudo-class.html	OK	1/8	passes
+/custom-elements/state/state-pseudo-class.html	OK	3/8	passes
+	PASS	:state() parsing failures
 	PASS	:state() parsing passes
+	PASS	deprecated :--state parsing failures
 /custom-elements/throw-on-dynamic-markup-insertion-counter-construct.html	TIMEOUT	0/11	passes
 /custom-elements/throw-on-dynamic-markup-insertion-counter-cross-document.html	OK	0/24	passes
 /custom-elements/throw-on-dynamic-markup-insertion-counter-reactions.html	TIMEOUT	0/11	passes

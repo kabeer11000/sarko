@@ -1182,3 +1182,10 @@ noscript {
         background-color: transparent;
     }
 }
+
+/* sarko patch: HTML rendering, "slot { display: contents; }" (sarko renders shadow trees
+   flattened, a slot holds its assigned nodes; the rule used to be a style attribute that
+   showed up in innerHTML). */
+slot {
+    display: contents;
+}

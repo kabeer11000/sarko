@@ -213,6 +213,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, boot_js!("webstd/fetch.js"), "sarko:fetch"); // Fetch: Request, Response, fetch(), XHR
         laps.lap("fetch");
         js::eval(ctx, boot_js!("platform.js"), "sarko:platform");
+        js::eval(ctx, boot_js!("webstd/shadow.js"), "sarko:shadow"); // shadow-dom: attachShadow, getHTML, DSD
         laps.lap("platform");
         js::eval(ctx, boot_js!("webstd/encoding.js"), "sarko:encoding"); // webstd: TextEncoder/Decoder (also in workers)
         laps.lap("encoding");
@@ -386,33 +387,11 @@ fn script_kind(ty: &str) -> Option<Kind> {
     }
 }
 
-/// Declarative shadow DOM: `<template shadowrootmode>` becomes its parent's shadow root
-/// (innermost first, so nested declarative roots attach before their hosts move).
+/// Declarative shadow roots of the parsed document (shadow-dom: shadow/html.rs).
 fn declarative_shadow(p: *mut Root) {
     let r = root(p);
-    let (doc, sh) = (&mut *r.doc, &mut r.js.shadow);
-    let ids = doc.query_selector_all("template[shadowrootmode], template[shadowroot]").map(|v| v.to_vec()).unwrap_or_default();
-    // Templates inside other templates' contents are not found by the query; handle those by
-    // walking each processed root again.
-    let mut todo: Vec<NodeId> = ids.into_iter().rev().collect();
-    while let Some(t) = todo.pop() {
-        let Some(host) = doc.get_node(t).and_then(|n| n.parent) else { continue };
-        if sh.roots.contains_key(&host.as_u64()) {
-            continue;
-        }
-        let contents = doc.mutate().template_contents(t);
-        let kids = doc.get_node(contents).map(|n| n.children.to_vec()).unwrap_or_default();
-        detach(doc, t);
-        let rid = sh.attach(doc, host);
-        for &k in &kids {
-            detach(doc, k);
-        }
-        doc.mutate().append_children(rid, &kids);
-        if let Ok(inner) = doc.query_selector_all_in(rid, "template[shadowrootmode], template[shadowroot]") {
-            todo.extend(inner.into_iter().rev());
-        }
-        sh.distribute(doc, host.as_u64());
-    }
+    let top = r.doc.root_node().id;
+    r.js.shadow.declarative(&mut r.doc, top, false);
 }
 
 /// Build the Script entry for a <script> element (None if it must not run).
@@ -823,7 +802,7 @@ fn to_js(n: NodeId) -> f64 {
     if n.as_u64() == DOC_ID.with(|d| d.get()) { 0.0 } else { n.as_u64() as f64 }
 }
 
-fn id_of(a: &Arg) -> Option<NodeId> {
+pub(crate) fn id_of(a: &Arg) -> Option<NodeId> {
     match a {
         Arg::Num(n) if *n == 0.0 => Some(NodeId::from_u64(DOC_ID.with(|d| d.get()))),
         Arg::Num(n) if *n > 0.0 => Some(NodeId::from_u64(*n as u64)),
@@ -1004,9 +983,13 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         10 => {
             if let Some(n) = node_ok(doc, 0).filter(|&n| is_element(doc, n)) {
                 let n = if is_template(doc, n) { doc.mutate().template_contents(n) } else { n };
+                let dsd = std::mem::take(&mut sh.dsd); // shadow-dom: setHTMLUnsafe (op 901)
                 if sh.list(n).is_some() {
                     let tmp = doc.mutate().create_element(QualName::new(None, ns!(html), local_name!("div")), Vec::new());
                     doc.mutate().set_inner_html(tmp, arg(1).str());
+                    if dsd {
+                        sh.declarative(doc, tmp, true);
+                    }
                     let kids = doc.get_node(tmp).unwrap().children.to_vec();
                     sh.clear(doc, n);
                     let dirty = sh.insert(doc, n, &kids, None);
@@ -1015,6 +998,9 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                     }
                 } else {
                     doc.mutate().set_inner_html(n, arg(1).str());
+                    if dsd {
+                        sh.declarative(doc, n, true);
+                    }
                 }
                 if let Some(h) = sh.active().then(|| sh.host_of_tree(doc, n)).flatten() {
                     sh.distribute(doc, h);
@@ -1228,13 +1214,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 .unwrap_or_default();
             Ret::Str(v)
         }
-        29 => Ret::Str(match node_ok(doc, 0) {
-            Some(n) => {
-                let n = if is_template(doc, n) { doc.mutate().template_contents(n) } else { n };
-                sh.children(doc, n).into_iter().filter_map(|c| doc.get_node(c)).map(|c| c.outer_html()).collect()
-            }
-            None => String::new(),
-        }),
+        29 => Ret::Str(node_ok(doc, 0).map(|n| sh.html(doc, n, false, false, &[])).unwrap_or_default()), // HTML fragment serialization (shadow/html.rs)
         32 => {
             let vp = doc.viewport();
             Ret::Num(match arg(0).int() {
@@ -1300,6 +1280,8 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         }
         42 => num(Some(doc.mutate().create_comment_node(arg(0).str()))),
         43 => match node_ok(doc, 0) {
+            // With shadow roots around, clone the logical tree (shadow-dom: shadow/html.rs).
+            Some(n) if sh.active() => num(sh.clone_node(doc, n, arg(1).int() != 0)),
             Some(n) if arg(1).int() != 0 => num(Some(clone_deep(doc, n))),
             Some(n) => {
                 let c = doc.mutate().deep_clone_node(n);
@@ -1379,6 +1361,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         700..=799 => crate::frames::native(p, op, a),
         800..=819 => crate::dnd::native(p, op, a),
         820..=839 => crate::webstd::observe::native(p, op, a), // observers: clock, IO/RO geometry
+        900..=919 => crate::shadow::native(p, op, a), // shadow-dom: attachShadow, getHTML, DSD
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }

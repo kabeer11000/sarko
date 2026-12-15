@@ -177,9 +177,10 @@
 /dom/events/event-global-set-before-handleEvent-lookup.window.html	OK	0/1	passes
 /dom/events/event-global.html	OK	0/8	passes
 /dom/events/event-handler-attribute-replace-preserves-passive.html	OK	2/2
-/dom/events/event-listener-not-fully-active-adopted-node.html	CRASH	0/1
+/dom/events/event-listener-not-fully-active-adopted-node.html	OK	1/5	passes
+	PASS	Adopting the target into a fully active iframe's document during dispatch
 /dom/events/event-listener-not-fully-active-callback.html	TIMEOUT	0/4	passes
-/dom/events/event-listener-not-fully-active-navigated.html	CRASH	0/1
+/dom/events/event-listener-not-fully-active-navigated.html	OK	0/3	passes
 /dom/events/event-listener-not-fully-active-target.html	TIMEOUT	0/16	passes
 /dom/events/event-src-element-nullable.html	OK	1/1
 /dom/events/label-default-action.html	OK	1/1
@@ -309,18 +310,39 @@
 /dom/nodes/CharacterData-surrogates.html	OK	2/8	passes
 	PASS	Comment.substringData() splitting surrogate pairs
 	PASS	Text.substringData() splitting surrogate pairs
-/dom/nodes/ChildNode-after.html	OK	4/45	passes
+/dom/nodes/ChildNode-after.html	OK	11/45	passes
 	PASS	Comment.after() on a child without any parent.
 	PASS	Element.after() on a child without any parent.
+	PASS	Element.after() when pre-insert behaves like append.
+	PASS	Element.after() with context object itself and node as the arguments, switching positions.
+	PASS	Element.after() with context object itself as the argument.
+	PASS	Element.after() with one element and text as arguments.
+	PASS	Element.after() with only one element as an argument.
+	PASS	Element.after() with only text as an argument.
 	PASS	Element.after() with the empty string as an argument.
+	PASS	Element.after() without any argument.
 	PASS	Text.after() on a child without any parent.
-/dom/nodes/ChildNode-before.html	OK	4/45	passes
+/dom/nodes/ChildNode-before.html	OK	15/45	passes
 	PASS	Comment.before() on a child without any parent.
 	PASS	Element.before() on a child without any parent.
+	PASS	Element.before() when pre-insert behaves like prepend.
+	PASS	Element.before() with all siblings of child as arguments.
+	PASS	Element.before() with context object itself and node as the arguments, switching positions.
+	PASS	Element.before() with context object itself as the argument.
+	PASS	Element.before() with one element and text as arguments.
+	PASS	Element.before() with one sibling of child and text as arguments.
+	PASS	Element.before() with only one element as an argument.
+	PASS	Element.before() with only text as an argument.
+	PASS	Element.before() with some siblings of child as arguments; no changes in tree.
+	PASS	Element.before() with some siblings of child as arguments; no changes in tree; viable sibling is first child.
 	PASS	Element.before() with the empty string as an argument.
+	PASS	Element.before() without any argument.
 	PASS	Text.before() on a child without any parent.
-/dom/nodes/ChildNode-replaceWith.html	OK	3/33	passes
+/dom/nodes/ChildNode-replaceWith.html	OK	6/33	passes
+	PASS	Element.replaceWith() on a parentless child with two elements as arguments.
 	PASS	Element.replaceWith() with empty string as an argument.
+	PASS	Element.replaceWith() with one element and text as arguments.
+	PASS	Element.replaceWith() with only one element as an argument.
 	PASS	Element.replaceWith() with only text as an argument.
 	PASS	Element.replaceWith() without any argument.
 /dom/nodes/Comment-constructor.html	TIMEOUT	14/16
@@ -332,7 +354,7 @@
 /dom/nodes/DOMImplementation-createDocument.html	OK	0/2	passes
 /dom/nodes/DOMImplementation-createDocumentType.html	OK	1/82	passes
 	PASS	DOMImplementation.createDocumentType(qualifiedName, publicId, systemId)
-/dom/nodes/DOMImplementation-createHTMLDocument-with-saved-implementation.html	OK	0/1	passes
+/dom/nodes/DOMImplementation-createHTMLDocument-with-saved-implementation.html	OK	1/1
 /dom/nodes/DOMImplementation-createHTMLDocument.html	OK	1/13	passes
 	PASS	createHTMLDocument(): URL parsing
 /dom/nodes/DOMImplementation-hasFeature.html	OK	137/137
@@ -343,7 +365,8 @@
 /dom/nodes/Document-characterSet-normalization-1.html	TIMEOUT	0/315	passes
 /dom/nodes/Document-characterSet-normalization-2.html	TIMEOUT	0/339	passes
 /dom/nodes/Document-cloneNode-about-base-url-relative.window.html	OK	0/4	passes
-/dom/nodes/Document-cloneNode-about-base-url.window.html	OK	0/5	passes
+/dom/nodes/Document-cloneNode-about-base-url.window.html	OK	1/5	passes
+	PASS	Clone of an about:blank document after detaching the source
 /dom/nodes/Document-cloneNode-base-url-xml.window.html	OK	0/3	passes
 /dom/nodes/Document-cloneNode-base-url.window.html	TIMEOUT	0/11	passes
 /dom/nodes/Document-cloneNode-srcdoc-base-url.window.html	TIMEOUT	0/4	passes
@@ -669,9 +692,8 @@
 	PASS	normalize() queues no mutation records for a single nonempty text node
 /dom/nodes/Node-parentElement.html	OK	11/12
 	FAIL	When the parent is a document, parentElement should be null (doctype)
-/dom/nodes/Node-parentNode.html	OK	3/5
+/dom/nodes/Node-parentNode.html	OK	4/5
 	FAIL	Doctype
-	FAIL	Removed iframe
 /dom/nodes/Node-properties.html	ERROR	0/1
 /dom/nodes/Node-removeChild.html	OK	0/28	passes
 /dom/nodes/Node-replaceChild.html	OK	4/29	passes
@@ -1176,27 +1198,23 @@
 	PASS	Range.comparePoint 1
 /dom/ranges/Range-comparePoint.html	ERROR	0/1
 /dom/ranges/Range-constructor.html	OK	1/1
-/dom/ranges/Range-deleteContents-around-shadow.html	OK	14/27
+/dom/ranges/Range-deleteContents-around-shadow.html	OK	18/27
 	FAIL	Range.deleteContents() when "<div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned[Text</span></div><p>abc]def</p>": range.deleteContents() should delete a part of the unassigned text and a part of the text
 	FAIL	Range.deleteContents() when "<div><shadow-root><span>InnerText</span></shadow-root><span>{UnassignedText}</span></div>": range.deleteContents() should delete the unassigned text
 	FAIL	Range.deleteContents() when "<div><shadow-root><span>InnerText</span></shadow-root>{<span>UnassignedText</span></div><p>abc]def</p>": range.deleteContents() should delete the unassigned text and a part of the text
 	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root></slot><span>InnerText</span></shadow-root><slot><span>Assigned]Text</span></div>": range.deleteContents() should delete a part of the text and a part of the assigned text
-	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root></slot><span>InnerText</span></shadow-root><slot><span>Assigned]Text</span></div>": range.deleteContents() shouldn't delete the content in the shadow
 	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>": range.deleteContents() should delete a part of the text and the unassigned <span>
 	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned]Text</span></div>": range.deleteContents() should delete a part of the text and a part of the unassigned text
 	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>Assigned]Text</span><span>UnassignedText</span></div>": range.deleteContents() should delete a part of the text and a part of the assigned text
-	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>Assigned]Text</span><span>UnassignedText</span></div>": range.deleteContents() shouldn't delete the content in the shadow
 	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>UnassignedText</span><span>Assigned]Text</span></div>": range.deleteContents() should delete a part of the text, the unassigned <span> and a part of the assigned text
-	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>UnassignedText</span><span>Assigned]Text</span></div>": range.deleteContents() shouldn't delete the content in the shadow
 	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot></slot></shadow-root><span>Assigned]Text</span></div>": range.deleteContents() should delete a part of the text and a part of the assigned text
-	FAIL	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot></slot></shadow-root><span>Assigned]Text</span></div>": range.deleteContents() shouldn't delete the content in the shadow
 /dom/ranges/Range-deleteContents-around-shadow.tentative.html	OK	0/2	passes
 /dom/ranges/Range-deleteContents-in-ShadowRoot.html	OK	1/4	passes
 	PASS	Range.deleteContents() when "<div><shadow-root>{}</shadow-root></div>"
 /dom/ranges/Range-deleteContents.html	ERROR	0/1
 /dom/ranges/Range-detach.html	OK	1/1
 /dom/ranges/Range-expand-shadow.tentative.html	OK	0/13	passes
-/dom/ranges/Range-extractContents-around-shadow.html	OK	14/44	passes
+/dom/ranges/Range-extractContents-around-shadow.html	OK	18/44	passes
 	PASS	Range.extractContents() when "<div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned[Text</span></div><p>abc]def</p>"
 	PASS	Range.extractContents() when "<div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned[Text</span></div><p>abc]def</p>": range.extractContents() shouldn't delete the content in the shadow
 	PASS	Range.extractContents() when "<div><shadow-root><span>InnerText</span></shadow-root><span>{UnassignedText}</span></div>"
@@ -1204,13 +1222,17 @@
 	PASS	Range.extractContents() when "<div><shadow-root><span>InnerText</span></shadow-root>{<span>UnassignedText</span></div><p>abc]def</p>"
 	PASS	Range.extractContents() when "<div><shadow-root><span>InnerText</span></shadow-root>{<span>UnassignedText</span></div><p>abc]def</p>": range.extractContents() shouldn't delete the content in the shadow
 	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root></slot><span>InnerText</span></shadow-root><slot><span>Assigned]Text</span></div>"
+	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root></slot><span>InnerText</span></shadow-root><slot><span>Assigned]Text</span></div>": range.extractContents() shouldn't delete the content in the shadow
 	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>"
 	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>": range.extractContents() shouldn't delete the content in the shadow
 	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned]Text</span></div>"
 	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>Unassigned]Text</span></div>": range.extractContents() shouldn't delete the content in the shadow
 	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>Assigned]Text</span><span>UnassignedText</span></div>"
+	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>Assigned]Text</span><span>UnassignedText</span></div>": range.extractContents() shouldn't delete the content in the shadow
 	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>UnassignedText</span><span>Assigned]Text</span></div>"
+	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot name="assigned"></slot></shadow-root><span>UnassignedText</span><span>Assigned]Text</span></div>": range.extractContents() shouldn't delete the content in the shadow
 	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot></slot></shadow-root><span>Assigned]Text</span></div>"
+	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span><slot></slot></shadow-root><span>Assigned]Text</span></div>": range.extractContents() shouldn't delete the content in the shadow
 /dom/ranges/Range-extractContents-around-shadow.tentative.html	OK	2/7	passes
 	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>" (the shadow is clonable)
 	PASS	Range.extractContents() when "<p>abc[def</p><div><shadow-root><span>InnerText</span></shadow-root><span>UnassignedText</span>}</div>" (the shadow is clonable): range.extractContents() shouldn't delete the content in the shadow
@@ -1266,7 +1288,7 @@
 /dom/traversal/NodeIterator-removal-during-filtering.html	OK	0/4	passes
 /dom/traversal/NodeIterator-removal.html	ERROR	0/1
 /dom/traversal/NodeIterator.html	ERROR	0/1
-/dom/traversal/TreeWalker-acceptNode-filter-cross-realm-null-browsing-context.html	CRASH	0/1
+/dom/traversal/TreeWalker-acceptNode-filter-cross-realm-null-browsing-context.html	OK	0/1	passes
 /dom/traversal/TreeWalker-acceptNode-filter-cross-realm.html	OK	0/5	passes
 /dom/traversal/TreeWalker-acceptNode-filter.html	OK	14/14
 /dom/traversal/TreeWalker-basic.html	OK	2/6	passes
