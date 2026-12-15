@@ -16,6 +16,7 @@
 //! Tests and their expectations: tasks/conformance.md.
 
 mod child;
+mod driver;
 mod serve;
 
 use serde_json::{json, Value};

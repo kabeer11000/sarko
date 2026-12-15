@@ -75,7 +75,7 @@
 /resource-timing/tentative/initiator-url/module-script-from-dynamic-importer.html	OK	0/3	passes
 /resource-timing/tentative/initiator-url/module-script-from-static-importer.html	OK	0/4	passes
 /resource-timing/tentative/initiator-url/module-script-from-worker.html	TIMEOUT	0/2	passes
-/resource-timing/tentative/initiator-url/post-message-shared-worker.html	TIMEOUT	0/1	passes
+/resource-timing/tentative/initiator-url/post-message-shared-worker.html	TIMEOUT	0/1
 /resource-timing/tentative/initiator-url/post-message-worker.html	TIMEOUT	0/1	passes
 /resource-timing/tentative/initiator-url/post-task.html	TIMEOUT	0/1
 /resource-timing/tentative/initiator-url/promise.html	OK	0/1	passes

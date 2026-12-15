@@ -5,7 +5,7 @@ FileAPI/blob	worker 16
 FileAPI/file	worker 7
 FileAPI/reading-data-section	worker 13
 FileAPI/url	server (.sub) 3, worker 3
-IndexedDB	server (.headers) 1, server (.py handler) 1, server (.sub) 3, server (https/h2/www) 3, testdriver 1, worker 585
+IndexedDB	server (.headers) 1, server (.py handler) 1, server (.sub) 4, server (https/h2/www) 3, worker 585
 IndexedDB/crashtests	worker 3
 WebCryptoAPI	server (https/h2/www) 7, worker 9
 WebCryptoAPI/derive_bits_keys	server (https/h2/www) 19, worker 19
@@ -33,39 +33,32 @@ WebCryptoAPI/secure_context	server (https/h2/www) 1
 WebCryptoAPI/serialization	server (https/h2/www) 12, worker 12
 WebCryptoAPI/sign_verify	server (https/h2/www) 6, worker 6
 WebCryptoAPI/wrapKey_unwrapKey	server (https/h2/www) 2, worker 2
-clipboard-apis	server (https/h2/www) 2, testdriver 29
-clipboard-apis/detached-iframe	server (https/h2/www) 1, testdriver 5
-clipboard-apis/events	testdriver 1
-clipboard-apis/permissions	testdriver 4
-clipboard-apis/permissions-policy/clipboard-read	testdriver 6
-clipboard-apis/permissions-policy/clipboard-write	testdriver 6
-clipboard-apis/text-write-read	testdriver 4
+clipboard-apis	server (https/h2/www) 31
+clipboard-apis/detached-iframe	server (https/h2/www) 6
+clipboard-apis/permissions	server (https/h2/www) 4
+clipboard-apis/permissions-policy/clipboard-read	server (https/h2/www) 6
+clipboard-apis/permissions-policy/clipboard-write	server (https/h2/www) 6
+clipboard-apis/text-write-read	server (https/h2/www) 4
 compression	server (https/h2/www) 1, worker 58
-console	testdriver 5, worker 7
+console	worker 7
 css/cssom	server (.headers) 1, server (.sub) 2, xhtml/svg 4
-css/cssom-view	server (https/h2/www) 1, testdriver 6, xhtml/svg 2
-custom-elements	testdriver 2, xhtml/svg 4
-custom-elements/form-associated	server (.py handler) 1, testdriver 3
+css/cssom-view	server (https/h2/www) 1, xhtml/svg 2
+custom-elements	xhtml/svg 4
+custom-elements/form-associated	server (.py handler) 2
 custom-elements/parser	xhtml/svg 5
 custom-elements/registries	xhtml/svg 3
 dom	worker 3
 dom/abort	worker 4
-dom/events	server (.sub) 3, server (https/h2/www) 1, testdriver 9, worker 10
-dom/events/non-cancelable-when-passive	testdriver 40
-dom/events/scrolling	testdriver 52
+dom/events	server (.sub) 3, server (https/h2/www) 1, worker 10
 dom/nodes	server (.py handler) 2, server (.sub) 1, server (https/h2/www) 1, xhtml/svg 47
 dom/nodes/Document-contentType/contentType	server (.py handler) 3
 dom/nodes/insertion-removing-steps	server (.py handler) 1
-dom/nodes/moveBefore	server (.headers) 3, testdriver 6
+dom/nodes/moveBefore	server (.headers) 3
 dom/observable/tentative	server (.headers) 1, worker 21
 dom/observable/tentative/crashtests	worker 2
-dom/ranges/tentative	testdriver 3
-editing/edit-context	testdriver 13
-editing/other	testdriver 391
-editing/plaintext-only	testdriver 15
-editing/run	testdriver 9
-editing/whitespaces	testdriver 13
-editing/whitespaces/chrome-compat	testdriver 3
+editing/edit-context	server (https/h2/www) 1
+editing/other	server (https/h2/www) 5
+editing/plaintext-only	server (https/h2/www) 5
 encoding	server (.headers) 4, server (.py handler) 5, server (https/h2/www) 1, worker 44
 encoding/legacy-mb-japanese/euc-jp	server (.headers) 151
 encoding/legacy-mb-japanese/iso-2022-jp	server (.headers) 117
@@ -113,9 +106,9 @@ fetch/fetch-later/send-on-discard	server (https/h2/www) 3
 fetch/h1-parsing	server (.py handler) 3
 fetch/http-cache	server (.py handler) 1, worker 36
 fetch/images	server (.py handler) 1
-fetch/local-network-access	server (https/h2/www) 6, testdriver 8
-fetch/metadata	server (https/h2/www) 17, testdriver 2, worker 9
-fetch/metadata/generated	server (.sub) 31, server (https/h2/www) 28, testdriver 7
+fetch/local-network-access	server (https/h2/www) 14
+fetch/metadata	server (https/h2/www) 19, worker 9
+fetch/metadata/generated	server (.sub) 31, server (https/h2/www) 35
 fetch/metadata/redirect	server (.sub) 3
 fetch/nosniff	server (.py handler) 5
 fetch/orb/tentative	server (.py handler) 1, server (.sub) 11, worker 5
@@ -127,108 +120,54 @@ fetch/security	server (.sub) 1, server (https/h2/www) 3, worker 1
 fetch/security/dangling-markup	server (.sub) 1, server (https/h2/www) 2
 fetch/stale-while-revalidate	server (.py handler) 5, server (https/h2/www) 1, worker 3
 hr-time	server (https/h2/www) 8, worker 5
-html/dom	server (.sub) 1, server (https/h2/www) 4, testdriver 1, worker 2
+html/dom	server (.sub) 1, server (https/h2/www) 4, worker 2
 html/dom/documents/dom-tree-accessors	xhtml/svg 2
 html/dom/documents/dom-tree-accessors/document.getElementsByName	xhtml/svg 6
 html/dom/documents/resource-metadata-management	server (.headers) 1, xhtml/svg 3
-html/dom/elements/global-attributes	server (.headers) 5, testdriver 1
+html/dom/elements/global-attributes	server (.headers) 5
 html/dom/elements/images	server (.py handler) 1
 html/dom/partial-updates/tentative	server (.headers) 1
 html/dom/partial-updates/tentative/fragment	server (.py handler) 8, server (.sub) 5
-html/editing/activation	testdriver 1
-html/editing/dnd	testdriver 2
-html/editing/dnd/canvas	testdriver 5
-html/editing/dnd/datastore	testdriver 2
-html/editing/dnd/drop	testdriver 110, xhtml/svg 6
-html/editing/dnd/events	testdriver 3
-html/editing/dnd/images	testdriver 16, xhtml/svg 5
-html/editing/dnd/interactiveelements	testdriver 24
-html/editing/dnd/layoutshift	testdriver 1
-html/editing/dnd/platform	testdriver 5
-html/editing/dnd/reload	testdriver 8
-html/editing/dnd/remove	testdriver 8
-html/editing/editing-0/making-entire-documents-editable-the-designmode-idl-attribute	testdriver 1, xhtml/svg 2
+html/editing/dnd/drop	xhtml/svg 6
+html/editing/dnd/images	xhtml/svg 5
+html/editing/editing-0/making-entire-documents-editable-the-designmode-idl-attribute	xhtml/svg 2
 html/editing/editing-0/spelling-and-grammar-checking/custom-dictionary	server (https/h2/www) 4
-html/editing/focus/sequential-focus-navigation-and-the-tabindex-attribute	testdriver 1
-html/editing/the-hidden-attribute	testdriver 3
 html/infrastructure/safe-passing-of-structured-data	server (.headers) 2, server (.sub) 1, worker 3
 html/infrastructure/safe-passing-of-structured-data/shared-array-buffers	server (https/h2/www) 19, worker 5
 html/infrastructure/urls/base-url	server (https/h2/www) 8
 html/infrastructure/urls/dynamic-changes-to-base-urls	server (.sub) 1, xhtml/svg 1
 html/infrastructure/urls/resolving-urls/query-encoding	server (.sub) 11
 html/infrastructure/urls/terminology-0	server (.py handler) 1, server (.sub) 1, server (https/h2/www) 2
-html/interaction/focus	testdriver 10
-html/interaction/focus/focusgroup/tentative	testdriver 18
-html/interaction/focus/focusgroup/tentative/backward-navigation	testdriver 13
-html/interaction/focus/focusgroup/tentative/backward-navigation/horizontal	testdriver 5
-html/interaction/focus/focusgroup/tentative/backward-navigation/vertical	testdriver 5
-html/interaction/focus/focusgroup/tentative/behavior-tokens	testdriver 8
-html/interaction/focus/focusgroup/tentative/descendant-navigation	testdriver 5
-html/interaction/focus/focusgroup/tentative/forward-navigation	testdriver 14
-html/interaction/focus/focusgroup/tentative/forward-navigation/horizontal	testdriver 3
-html/interaction/focus/focusgroup/tentative/forward-navigation/vertical	testdriver 2
-html/interaction/focus/focusgroup/tentative/grid-navigation	testdriver 20
-html/interaction/focus/focusgroup/tentative/opt-out-barriers	testdriver 3
-html/interaction/focus/focusgroup/tentative/reading-flow-navigation	testdriver 6
-html/interaction/focus/focusgroup/tentative/sequential-navigation	testdriver 27
-html/interaction/focus/focusgroup/tentative/shadow	testdriver 3
-html/interaction/focus/processing-model	testdriver 1
-html/interaction/focus/sequential-focus-navigation-and-the-tabindex-attribute	testdriver 4
-html/interaction/focus/the-autofocus-attribute	testdriver 2
-html/semantics/disabled-elements	testdriver 5
 html/semantics/document-metadata/interactions-of-styling-and-scripting	server (.py handler) 7
 html/semantics/document-metadata/the-link-element	server (.headers) 1, server (.py handler) 4, server (https/h2/www) 1
 html/semantics/document-metadata/the-link-element/tentative	server (.py handler) 2
 html/semantics/document-metadata/the-meta-element/pragma-directives/attr-meta-http-equiv-refresh	server (.py handler) 14
 html/semantics/document-metadata/the-style-element	xhtml/svg 2
 html/semantics/document-metadata/the-title-element	xhtml/svg 2
-html/semantics/embedded-content/image-maps/image-map-processing-model	testdriver 1
-html/semantics/embedded-content/the-area-element	testdriver 1
 html/semantics/embedded-content/the-canvas-element	server (.headers) 1, server (.py handler) 56, server (.sub) 1
 html/semantics/embedded-content/the-embed-element	server (.sub) 2
-html/semantics/embedded-content/the-iframe-element	server (.headers) 1, server (.py handler) 6, server (.sub) 18, testdriver 5
+html/semantics/embedded-content/the-iframe-element	server (.headers) 1, server (.py handler) 6, server (.sub) 18, server (https/h2/www) 1
 html/semantics/embedded-content/the-iframe-element/cross-site	server (.sub) 6
 html/semantics/embedded-content/the-img-element	server (.py handler) 4, server (.sub) 5, server (https/h2/www) 2
 html/semantics/embedded-content/the-img-element/current-pixel-density	server (.py handler) 1
 html/semantics/embedded-content/the-img-element/sizes	server (.headers) 1
-html/semantics/embedded-content/the-object-element	server (.sub) 2, testdriver 1
+html/semantics/embedded-content/the-object-element	server (.sub) 3
 html/semantics/embedded-content/the-video-element	server (.py handler) 1
-html/semantics/forms	testdriver 3
-html/semantics/forms/constraints	testdriver 1
-html/semantics/forms/customizable-combobox	testdriver 5
-html/semantics/forms/form-submission-0	server (.py handler) 2, server (.sub) 1, testdriver 1
-html/semantics/forms/form-submission-target	server (.py handler) 2, testdriver 2
-html/semantics/forms/textfieldselection	testdriver 3, xhtml/svg 1
-html/semantics/forms/the-button-element	testdriver 2
+html/semantics/forms/form-submission-0	server (.py handler) 2, server (.sub) 1
+html/semantics/forms/form-submission-target	server (.py handler) 2
+html/semantics/forms/textfieldselection	xhtml/svg 1
 html/semantics/forms/the-fieldset-element	xhtml/svg 1
-html/semantics/forms/the-input-element	server (https/h2/www) 1, testdriver 29, xhtml/svg 1
-html/semantics/forms/the-label-element	server (.sub) 1, testdriver 3
-html/semantics/forms/the-rangegroup-element	testdriver 1
-html/semantics/forms/the-select-element	testdriver 15
-html/semantics/forms/the-select-element/customizable-select	testdriver 55
-html/semantics/forms/the-select-element/customizable-select-listbox	testdriver 5
-html/semantics/forms/the-select-element/customizable-select-multiple-popup	testdriver 5
-html/semantics/forms/the-select-element/filterable-select	testdriver 2
-html/semantics/forms/the-textarea-element	testdriver 2, xhtml/svg 1
-html/semantics/interactive-elements/commands/option	testdriver 2
-html/semantics/interactive-elements/the-details-element	testdriver 4
-html/semantics/interactive-elements/the-dialog-element	testdriver 46
-html/semantics/interactive-elements/the-summary-element	testdriver 2
-html/semantics/interestfor	testdriver 34
-html/semantics/links/downloading-resources	testdriver 3
+html/semantics/forms/the-input-element	server (https/h2/www) 1, xhtml/svg 1
+html/semantics/forms/the-label-element	server (.sub) 1
+html/semantics/forms/the-textarea-element	xhtml/svg 1
 html/semantics/links/hyperlink-auditing	server (.py handler) 1
-html/semantics/links/links-created-by-a-and-area-elements	testdriver 2
-html/semantics/menu/tentative	server (https/h2/www) 1, testdriver 20
-html/semantics/permission-element	testdriver 2
-html/semantics/permission-element/camera	testdriver 4
-html/semantics/permission-element/geolocation-element	testdriver 4
-html/semantics/permission-element/icon-only	testdriver 1
-html/semantics/permission-element/install	testdriver 2
-html/semantics/permission-element/microphone	testdriver 4
-html/semantics/permission-element/permission-icon	testdriver 1
-html/semantics/permission-element/usermedia	server (https/h2/www) 1, testdriver 6
-html/semantics/permission-element/usermedia/legacy-mode	testdriver 1
-html/semantics/popovers	testdriver 60
+html/semantics/menu/tentative	server (https/h2/www) 1
+html/semantics/permission-element	server (https/h2/www) 1
+html/semantics/permission-element/camera	server (https/h2/www) 4
+html/semantics/permission-element/install	server (https/h2/www) 1
+html/semantics/permission-element/microphone	server (https/h2/www) 4
+html/semantics/permission-element/usermedia	server (https/h2/www) 5
+html/semantics/permission-element/usermedia/legacy-mode	server (https/h2/www) 1
 html/semantics/scripting-1/the-script-element	server (.py handler) 16, server (.sub) 2, xhtml/svg 6
 html/semantics/scripting-1/the-script-element/css-module	server (.py handler) 8, server (.sub) 2
 html/semantics/scripting-1/the-script-element/execution-timing	xhtml/svg 4
@@ -243,17 +182,15 @@ html/semantics/scripting-1/the-script-element/module/top-level-await	worker 1
 html/semantics/scripting-1/the-script-element/moving-between-documents	server (.py handler) 52
 html/semantics/scripting-1/the-script-element/text-module	server (.py handler) 4, server (.sub) 3, server (https/h2/www) 1, worker 8
 html/semantics/scripting-1/the-template-element/additions-to-parsing-xhtml-documents	xhtml/svg 1
-html/semantics/selectors/pseudo-classes	testdriver 3
-html/semantics/the-button-element/command-and-commandfor	testdriver 14
 html/syntax/charset	server (.py handler) 2
 html/syntax/parsing	server (.py handler) 1
 html/syntax/parsing-html-fragments	server (.headers) 9, xhtml/svg 1
 html/syntax/speculative-charset	server (.py handler) 1
-html/syntax/speculative-parsing/expect-no-linked-resources	testdriver 1
+html/syntax/speculative-parsing/expect-no-linked-resources	server (.py handler) 1
 html/syntax/speculative-parsing/generated/document-write	server (.sub) 63
 html/syntax/speculative-parsing/generated/page-load	server (.py handler) 63
 html/syntax/xmldecl	server (.headers) 1, server (.py handler) 1
-html/user-activation	testdriver 71
+html/user-activation	server (.py handler) 7, server (.sub) 5, server (https/h2/www) 17
 html/webappapis/atob	worker 1
 html/webappapis/dynamic-markup-insertion/closing-the-input-stream	server (.py handler) 1, xhtml/svg 1
 html/webappapis/dynamic-markup-insertion/document-write	xhtml/svg 1
@@ -263,46 +200,28 @@ html/webappapis/dynamic-markup-insertion/the-innerhtml-property	xhtml/svg 1
 html/webappapis/microtask-queuing	worker 6
 html/webappapis/scripting	worker 1
 html/webappapis/scripting/event-loops	xhtml/svg 1
-html/webappapis/scripting/events	server (https/h2/www) 1, testdriver 2
+html/webappapis/scripting/events	server (https/h2/www) 1
 html/webappapis/scripting/events/event-handler-processing-algorithm-error	worker 4
 html/webappapis/scripting/processing-model-2/integration-with-the-javascript-agent-formalism	server (https/h2/www) 2, worker 4
 html/webappapis/scripting/processing-model-2/unhandled-promise-rejections	server (.py handler) 2, server (https/h2/www) 1, worker 1
 html/webappapis/structured-clone	worker 1
-html/webappapis/system-state-and-capabilities/the-navigator-object	server (.py handler) 1, server (https/h2/www) 4, testdriver 5, worker 1
+html/webappapis/system-state-and-capabilities/the-navigator-object	server (.py handler) 1, server (https/h2/www) 9, worker 1
 html/webappapis/timers	worker 10
-input-events	testdriver 31
 intersection-observer	server (.sub) 5
 intersection-observer/v2	server (.sub) 3
-media-source	testdriver 1, worker 1
+media-source	worker 1
 media-source/dedicated-worker	server (https/h2/www) 1
 media-source/mse-for-webcodecs/tentative	server (https/h2/www) 1
 navigation-timing	server (.headers) 1, server (.py handler) 10, server (.sub) 1, server (https/h2/www) 6
 performance-timeline	worker 23
 performance-timeline/not-restored-reasons	server (.py handler) 3
-pointerevents	server (https/h2/www) 2, testdriver 220
-pointerevents/bugs	testdriver 2
-pointerevents/compat	testdriver 14
-pointerevents/persistentDeviceId	testdriver 2
-pointerevents/pointerlock	testdriver 8
+pointerevents	server (https/h2/www) 22
+pointerevents/pointerlock	server (https/h2/www) 2
 resize-observer	server (.sub) 1, xhtml/svg 1
 resource-timing	server (.headers) 1, server (.py handler) 33, server (.sub) 4, server (https/h2/www) 14, worker 15
 resource-timing/initiator-type	server (.headers) 3, server (.py handler) 4
 resource-timing/tentative/initiator-url	server (.headers) 1, worker 12
-selection	testdriver 23
-selection/anonymous	testdriver 2
-selection/bidi	testdriver 4
-selection/caret	testdriver 3
-selection/contenteditable	testdriver 4
-selection/shadow-dom/tentative	testdriver 1
-selection/textcontrols	testdriver 5
-shadow-dom	testdriver 8, xhtml/svg 2
-shadow-dom/focus	testdriver 32
-shadow-dom/focus-navigation	testdriver 23
-shadow-dom/focus-navigation/menu/tentative	testdriver 1
-shadow-dom/focus-navigation/reading-flow	testdriver 98
-shadow-dom/focus-navigation/tentative	testdriver 3
-shadow-dom/leaktests	testdriver 1
-shadow-dom/reference-target/tentative	testdriver 12
+shadow-dom	server (https/h2/www) 1, xhtml/svg 2
 streams	worker 6
 streams/piping	worker 39
 streams/readable-byte-streams	worker 30
@@ -313,13 +232,6 @@ streams/transferable	server (https/h2/www) 2, worker 1
 streams/transform-streams	worker 33
 streams/writable-streams	worker 45
 streams/writable-streams/crashtests	worker 3
-uievents/click	testdriver 7
-uievents/interface	testdriver 2
-uievents/keyboard	testdriver 5
-uievents/mouse	testdriver 23
-uievents/order-of-events/focus-events	testdriver 3
-uievents/order-of-events/mouse-events	testdriver 12
-uievents/textInput	testdriver 6
 url	server (.py handler) 1, worker 29, xhtml/svg 5
 user-timing	worker 25
 wasm/jsapi	worker 3, xhtml/svg 2
@@ -337,20 +249,19 @@ wasm/jsapi/memory	worker 11, xhtml/svg 11
 wasm/jsapi/module	worker 6, xhtml/svg 6
 wasm/jsapi/table	worker 7, xhtml/svg 7
 wasm/jsapi/tag	worker 4, xhtml/svg 4
-web-animations/animation-trigger	testdriver 3
 web-animations/interfaces/Animatable	server (.py handler) 1
 webaudio	server (https/h2/www) 1
 webaudio/the-audio-api	server (https/h2/www) 1
 webaudio/the-audio-api/media-playback-while-not-visible-permission-policy	server (.sub) 50, server (https/h2/www) 1
 webaudio/the-audio-api/the-analysernode-interface	server (https/h2/www) 1
 webaudio/the-audio-api/the-audiobuffersourcenode-interface	server (https/h2/www) 1
-webaudio/the-audio-api/the-audiocontext-interface	server (https/h2/www) 5, testdriver 2
+webaudio/the-audio-api/the-audiocontext-interface	server (https/h2/www) 5
 webaudio/the-audio-api/the-audioparam-interface	server (https/h2/www) 2
-webaudio/the-audio-api/the-audioworklet-interface	server (https/h2/www) 41, testdriver 1
+webaudio/the-audio-api/the-audioworklet-interface	server (https/h2/www) 42
 webaudio/the-audio-api/the-biquadfilternode-interface	server (https/h2/www) 1
 webaudio/the-audio-api/the-channelmergernode-interface	server (https/h2/www) 1
 webaudio/the-audio-api/the-convolvernode-interface	server (https/h2/www) 2
-webaudio/the-audio-api/the-mediaelementaudiosourcenode-interface	server (https/h2/www) 2, testdriver 2
+webaudio/the-audio-api/the-mediaelementaudiosourcenode-interface	server (https/h2/www) 3
 webaudio/the-audio-api/the-mediastreamaudiosourcenode-interface	server (https/h2/www) 1
 webaudio/the-audio-api/the-offlineaudiocontext-interface	server (https/h2/www) 1
 webaudio/the-audio-api/the-scriptprocessornode-interface	server (https/h2/www) 1
@@ -378,4 +289,4 @@ workers/semantics/encodings	server (.headers) 2, worker 1
 workers/semantics/interface-objects	worker 4
 workers/semantics/multiple-workers	worker 3
 xhr	server (.py handler) 200, server (.sub) 9, server (https/h2/www) 1, worker 79
-xhr/formdata	testdriver 1, worker 9
+xhr/formdata	worker 9

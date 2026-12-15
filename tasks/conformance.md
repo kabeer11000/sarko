@@ -57,7 +57,7 @@ In Git Bash set `MSYS_NO_PATHCONV=1` when a filter starts with `/`.
   not list, or a harness status that was OK and is not) and exits 1. New passes are counted;
   commit the updated baseline with the change that made them pass.
 
-Gate for a stream: `SARKO_WPT_OUT=run.json browser --selftest --wpt <its dirs> --wpt-jobs 8`
+Gate for a stream: `SARKO_NO_DISK_CACHE=1 SARKO_WPT_OUT=run.json browser --selftest --wpt <its dirs> --wpt-jobs 8`
 then `report.py compare run.json` shows 0 regressions. A few tests are timing-dependent
 (scroll, animation frame, timers); rerun a single regressed test before believing it.
 
@@ -72,54 +72,58 @@ To add a directory: add it to DIRS, rerun import.sh with the same commit, run it
 
 Selection (select.py): testharness tests whose window variant runs off a plain static
 server: no worker/sharedworker/serviceworker/shadowrealm variants, no xhtml/svg, no
-`.https.`/`.h2.`/`.www.`/`.sub.` names, no testdriver, no `.headers` file (its own or one of a
-file it loads), no `.py` reference in the test itself. Left-out counts per directory and reason:
-tests/wpt/skipped.txt. Totals at 924ba05a: 6836 static test URLs run, 7203 left out
-(2181 worker variants, 1990 testdriver, 527 https/h2/www names, 330 `.sub.`, 1247 `.headers`
-(own or of a loaded file), 721 Python handlers, 207 xhtml/svg). MANIFEST-server.txt holds the
-`.sub.`, `.headers` and Python ones (2298).
+`.https.`/`.h2.`/`.www.`/`.sub.` names, no `.headers` file (its own or one of a file it loads),
+no `.py` reference in the test itself. testdriver tests are included (see below). Left-out
+counts per directory and reason: tests/wpt/skipped.txt. Totals at 924ba05a: 8724 selected
+test URLs plus 11 hand-picked ones, 5374 left out (2181 worker variants, 672
+https/h2/www names, 337 `.sub.`, 1247 `.headers` (own or of a loaded file), 730 Python
+handlers, 207 xhtml/svg). MANIFEST-server.txt holds the `.sub.`, `.headers` and Python
+ones (2314).
+Other streams that need a test select.py leaves out add its URL to
+tests/wpt/sarko-manifest-extra.txt; import.sh imports its files and appends it to
+MANIFEST.txt (duplicates dropped). Directories go into `DIRS` in select.py.
 
 ### wptserve mode (works for one host today)
 `scripts/wpt/wptserve.sh` starts upstream `wpt serve` on the VM (our report script swapped
 in) and tunnels port 8000 to localhost; then
 `SARKO_WPT_SERVER=http://127.0.0.1:8000 browser --selftest --wpt [filter]` runs
-tests/wpt/MANIFEST-server.txt (2298 tests that need Python handlers, `.headers` or `.sub.`
-on one plain-http host) against it. First result: xhr/ 256/796 subtests (209 files).
-Tests that address `web-platform.test`, `www1.` etc. (cross-origin) fail until the net.rs
-change below; https tests need the CA too.
+tests/wpt/MANIFEST-server.txt (2314 tests that need Python handlers, `.headers` or `.sub.`
+on one plain-http host) against it. First results: xhr/ 256/796 subtests (209 files). A partial full run (paused 2026-12-15, 1109 of 1126 tests: the 1106 non-legacy-mb ones plus a 20-test legacy-mb sample, 8 jobs) gave 1420/8555 subtests. The 1192 encoding/legacy-mb decode variants each time out after 60 s (0/1, iframe decode never reports), about 2.5 h at 8 jobs, so leave them out of routine server runs. This run wrote no JSON because it was stopped; rerun with SARKO_WPT_MANIFEST=<list without legacy-mb> to get the per-dir table.
+Tests that address `web-platform.test`, `www1.` etc. (cross-origin) need the host rules below;
+https tests need the CA too.
 
-Needed in src/net.rs (lead; a few lines, not done by this stream):
-1. Host rules: in `client()`, before `b.build()`:
-   ```rust
-   // WPT: SARKO_HOST_RULES="web-platform.test,www.web-platform.test=127.0.0.1" (name list = ip).
-   if let Ok(rules) = std::env::var("SARKO_HOST_RULES") {
-       for rule in rules.split(';') {
-           let Some((names, ip)) = rule.split_once('=') else { continue };
-           let Ok(ip) = ip.trim().parse::<std::net::IpAddr>() else { continue };
-           for n in names.split(',') { b = b.resolve(n.trim(), std::net::SocketAddr::new(ip, 0)); }
-       }
-   }
-   ```
-   reqwest 0.13 `ClientBuilder::resolve` keeps the URL's port when the override port is 0
-   (checked in the registry source). Names to map (wpt config): `web-platform.test`,
-   `not-web-platform.test` and their `www.`, `www1.`, `www2.`, `xn--n8j6ds53lwwkrqhv28a.`,
-   `xn--lve-6lad.` subdomains (12 names). The tunnel then forwards 8000, 8001 (http),
-   8443, 8444 (https) the same way.
-2. Extra CA: in `tls_config()`, after building `roots`, add the certificates from the PEM file
-   in `SARKO_EXTRA_CA` (wpt's `tools/certs/cacert.pem`) with `roots.add(..)`; parse with
-   rustls-pki-types' `CertificateDer::pem_slice_iter` (check the vendored version has the
-   `PemObject` trait, else add rustls-pemfile).
-3. No disk cache for WPT runs: `cacheable()` returns false when `SARKO_NO_DISK_CACHE` is set.
-   (Static runs currently write the HTTP cache into each worker's data folder.)
-With 1+2 the runner can also take `.https.` and `.www.` tests: select.py would move them
-from "left out" into MANIFEST-server.txt (and `SARKO_WPT_SERVER` would point at
-`http://web-platform.test:8000`).
+Switches in src/net.rs (wpt-infra owns these few lines, marked `wpt-infra:`):
+- `SARKO_HOST_RULES="name1,name2=127.0.0.1;name3=10.0.0.2"` resolves those host names to
+  that address (`ClientBuilder::resolve`, port 0 = the URL's port is kept; checked in the
+  reqwest 0.13 source). For wpt map `web-platform.test`, `not-web-platform.test` and their
+  `www.`, `www1.`, `www2.`, `xn--n8j6ds53lwwkrqhv28a.`, `xn--lve-6lad.` subdomains
+  (12 names) to 127.0.0.1, and tunnel 8000, 8001 (http) and 8443, 8444 (https).
+- `SARKO_EXTRA_CA=<pem>` adds certificates to the root store (wpt's
+  `tools/certs/cacert.pem`), parsed with rustls-pki-types' `PemObject::pem_slice_iter`.
+- `SARKO_NO_DISK_CACHE=1` makes every request uncacheable (no reads or writes of the HTTP
+  disk cache). Use it for every WPT run.
+Not wired yet: wptserve.sh tunnels only 8000, and select.py still leaves `.https.`/`.www.`
+tests out. Next step: tunnel all four ports, set the two variables, move those tests
+into MANIFEST-server.txt and point `SARKO_WPT_SERVER` at `http://web-platform.test:8000`.
+
+### testdriver.js
+tests/wpt/sarko-testdriver-vendor.js is served as /resources/testdriver-vendor.js (and copied
+over the VM checkout by wptserve.sh). It implements `test_driver_internal.click`,
+`send_keys` and `action_sequence` (pointer move/down/up, key down/up, pause and wheel scroll;
+the origin can be the viewport, the pointer or an element), and with them `bless`. Calls queue
+numeric steps in the page; webstd/wpt/driver.rs reads them between event-loop turns and plays
+them through input.rs `App::pointer_*`, `key_*` and `wheel`, the same path as real input.
+WebDriver PUA key codes map to key names. Other testdriver calls (set_permission, cookies,
+computed role/label, window state, BiDi) still reject with upstream's "not implemented".
+action_sequence into other browsing contexts is rejected.
+First check, uievents/: 116/485 over 75 files (it was 88/118 over 17 files without
+testdriver). The input arrives, but many tests fail on missing engine behaviour:
+mouseover/mouseenter are not fired on pointer move (119), AltGraph/CapsLock modifier
+state, layerX, getTargetRanges.
 
 ### Not done yet (next steps, in payoff order)
-- testdriver.js (1990 tests left out): vendor `resources/testdriver-vendor.js` mapping
-  `test_driver.click/send_keys/action_sequence/bless/set_permission` to engine ops backed by
-  input.rs `App` methods (never OS input). Biggest single unlock: editing 444,
-  html 782 (dnd, focus, user activation), pointerevents 246, shadow-dom 178, dom 110.
+- testdriver: set_permission, get_computed_role/label (needs accessibility), multiple
+  browsing contexts, touch/pen pointer types (all play as mouse today).
 - Worker variants (2181 left out): run `.any.worker.html` once dedicated workers are
   complete (workers stream); the static server would need the worker wrapper
   (`x.any.worker.js` = importScripts testharness + test).
@@ -134,11 +138,12 @@ from "left out" into MANIFEST-server.txt (and `SARKO_WPT_SERVER` would point at
 - Branch `streams` (2026-12-14, both engines): streams/ 688/688, fetch/ 605/859 (fetch bodies
   are ReadableStreams).
 
-### Full static baseline (2026-12-15, SpiderMonkey, branch wpt-infra before merging master 81a7e2a)
-**80331 / 206239 subtests (39.0%)** over 6834 test files: 5456 files OK, 1251 TIMEOUT, 113 ERROR,
-13 CRASH. The run took 64 min at 14 jobs; per-test results are in tests/wpt/expect/*.txt.
-Master already has streams (688/688 on its branch) and more fetch work, so streams/ and fetch/
-score better there; rerun them before you pick targets there.
+### Full static baseline (2026-12-15, SpiderMonkey, wpt-infra after merging master 81a7e2a)
+**81804 / 206835 subtests (39.6%)** over 6836 test files: 5461 files OK, 1248 TIMEOUT, 111 ERROR,
+15 CRASH. The run took 59 min at 8 jobs. The baseline is tests/wpt/expect/*.txt. Before the merge it was
+80331/206239. Comparing the two runs with `report.py compare` gives 24 regressions,
+mostly timing-dependent (lazy-loading img/iframe, webmessaging event.source, lastModified),
+and 1973 new passes, mostly streams.
 The timeouts are real, not load: 149 of 150 sampled TIMEOUT tests timed out again at 6 jobs.
 
 By top directory, most failing subtests first:
@@ -146,55 +151,55 @@ By top directory, most failing subtests first:
 | directory | files | pass | total | % | failing | files not OK |
 |---|---:|---:|---:|---:|---:|---:|
 | editing | 292 | 3463 | 46498 | 7.4 | 43035 | 84 |
-| html | 2607 | 50995 | 84725 | 60.2 | 33730 | 572 |
+| html | 2608 | 51235 | 85271 | 60.1 | 34036 | 568 |
 | encoding | 62 | 3870 | 18401 | 21.0 | 14531 | 11 |
 | shadow-dom | 188 | 455 | 8886 | 5.1 | 8431 | 20 |
-| dom | 621 | 5082 | 11488 | 44.2 | 6406 | 94 |
+| dom | 621 | 5082 | 11484 | 44.3 | 6402 | 94 |
 | custom-elements | 210 | 822 | 4627 | 17.8 | 3805 | 55 |
 | url | 44 | 5579 | 9232 | 60.4 | 3653 | 0 |
 | css | 503 | 2098 | 4252 | 49.3 | 2154 | 69 |
 | web-animations | 141 | 2022 | 4172 | 48.5 | 2150 | 27 |
-| streams | 88 | 22 | 1213 | 1.8 | 1191 | 7 |
 | IndexedDB | 230 | 470 | 1376 | 34.2 | 906 | 23 |
-| fetch | 139 | 912 | 1758 | 51.9 | 846 | 14 |
 | webaudio | 237 | 694 | 1482 | 46.8 | 788 | 19 |
 | selection | 136 | 50 | 781 | 6.4 | 731 | 33 |
-| workers | 222 | 192 | 826 | 23.2 | 634 | 92 |
+| fetch | 139 | 1050 | 1768 | 59.4 | 718 | 14 |
+| workers | 222 | 193 | 826 | 23.4 | 633 | 92 |
 | xhr | 148 | 125 | 481 | 26.0 | 356 | 38 |
 | FileAPI | 62 | 371 | 712 | 52.1 | 341 | 11 |
 | media-source | 94 | 91 | 431 | 21.1 | 340 | 22 |
 | compression | 19 | 0 | 319 | 0.0 | 319 | 0 |
 | resource-timing | 89 | 6 | 314 | 1.9 | 308 | 27 |
 | webidl | 44 | 110 | 340 | 32.4 | 230 | 4 |
-| intersection-observer | 156 | 127 | 326 | 39.0 | 199 | 24 |
+| intersection-observer | 156 | 128 | 327 | 39.1 | 199 | 23 |
 | wasm | 88 | 849 | 1025 | 82.8 | 176 | 11 |
+| streams | 89 | 1115 | 1252 | 89.1 | 137 | 9 |
 | user-timing | 36 | 60 | 181 | 33.1 | 121 | 8 |
 | webstorage | 54 | 1186 | 1301 | 91.2 | 115 | 24 |
-| webmessaging | 121 | 126 | 217 | 58.1 | 91 | 24 |
+| webmessaging | 121 | 124 | 218 | 56.9 | 94 | 26 |
 | navigation-timing | 44 | 52 | 123 | 42.3 | 71 | 22 |
 | performance-timeline | 50 | 5 | 74 | 6.8 | 69 | 18 |
 | pointerevents | 14 | 308 | 352 | 87.5 | 44 | 3 |
 | uievents | 17 | 88 | 118 | 74.6 | 30 | 2 |
+| eventsource | 17 | 2 | 27 | 7.4 | 25 | 8 |
 | resize-observer | 35 | 36 | 60 | 60.0 | 24 | 9 |
-| eventsource | 17 | 2 | 24 | 8.3 | 22 | 9 |
 | input-events | 3 | 7 | 29 | 24.1 | 22 | 0 |
 | console | 7 | 7 | 24 | 29.2 | 17 | 0 |
 | WebCryptoAPI | 2 | 30 | 42 | 71.4 | 12 | 0 |
 | hr-time | 10 | 10 | 17 | 58.8 | 7 | 1 |
-| clipboard-apis | 4 | 9 | 12 | 75.0 | 3 | 1 |
-| **total** | 6834 | 80331 | 206239 | 39.0 | 125908 | |
+| clipboard-apis | 4 | 11 | 12 | 91.7 | 1 | 0 |
+| **total** | 6836 | 81804 | 206835 | 39.6 | 125031 | |
 
 By second-level directory (top 60 by failing subtests; full list: `report.py table --depth 2`):
 
 | directory | files | pass | total | % | failing | files not OK |
 |---|---:|---:|---:|---:|---:|---:|
 | editing/run | 118 | 3409 | 43397 | 7.9 | 39988 | 65 |
-| html/dom | 227 | 43154 | 65421 | 66.0 | 22267 | 21 |
-| html/semantics | 1592 | 3623 | 11922 | 30.4 | 8299 | 384 |
+| html/dom | 227 | 43155 | 65419 | 66.0 | 22264 | 21 |
+| html/semantics | 1593 | 3641 | 12470 | 29.2 | 8829 | 380 |
 | shadow-dom/declarative | 57 | 121 | 7795 | 1.6 | 7674 | 12 |
 | encoding | 38 | 3868 | 11227 | 34.5 | 7359 | 2 |
 | encoding/legacy-mb-tchinese | 7 | 0 | 6399 | 0.0 | 6399 | 7 |
-| dom/nodes | 372 | 4395 | 9678 | 45.4 | 5283 | 36 |
+| dom/nodes | 372 | 4395 | 9674 | 45.4 | 5279 | 36 |
 | url | 44 | 5579 | 9232 | 60.4 | 3653 | 0 |
 | custom-elements/registries | 54 | 458 | 2975 | 15.4 | 2517 | 6 |
 | editing/whitespaces | 10 | 0 | 1482 | 0.0 | 1482 | 3 |
@@ -213,42 +218,42 @@ By second-level directory (top 60 by failing subtests; full list: `report.py tab
 | editing/plaintext-only | 22 | 0 | 452 | 0.0 | 452 | 2 |
 | custom-elements/reactions | 57 | 56 | 504 | 11.1 | 448 | 22 |
 | html/infrastructure | 104 | 328 | 771 | 42.5 | 443 | 66 |
-| fetch/api | 85 | 713 | 1142 | 62.4 | 429 | 7 |
-| html/editing | 48 | 232 | 626 | 37.1 | 394 | 9 |
 | dom/events | 101 | 348 | 703 | 49.5 | 355 | 20 |
-| streams/readable-streams | 22 | 17 | 368 | 4.6 | 351 | 1 |
 | xhr | 131 | 58 | 401 | 14.5 | 343 | 38 |
 | dom/ranges | 66 | 55 | 380 | 14.5 | 325 | 25 |
 | compression | 19 | 0 | 319 | 0.0 | 319 | 0 |
 | web-animations/timing-model | 28 | 88 | 403 | 21.8 | 315 | 12 |
+| fetch/api | 85 | 851 | 1154 | 73.7 | 303 | 7 |
 | dom/observable | 31 | 0 | 259 | 0.0 | 259 | 6 |
 | media-source | 77 | 90 | 348 | 25.9 | 258 | 17 |
 | workers/semantics | 25 | 73 | 330 | 22.1 | 257 | 19 |
 | selection | 104 | 30 | 271 | 11.1 | 241 | 32 |
 | resource-timing | 54 | 6 | 242 | 2.5 | 236 | 22 |
-| streams/readable-byte-streams | 11 | 5 | 234 | 2.1 | 229 | 1 |
 | selection/contenteditable | 8 | 0 | 226 | 0.0 | 226 | 0 |
 | fetch/h1-parsing | 17 | 2 | 204 | 1.0 | 202 | 0 |
 | html/interaction | 59 | 139 | 339 | 41.0 | 200 | 11 |
-| streams/writable-streams | 16 | 0 | 197 | 0.0 | 197 | 0 |
 | webidl/ecmascript-binding | 42 | 109 | 306 | 35.6 | 197 | 4 |
-| streams/piping | 13 | 0 | 191 | 0.0 | 191 | 0 |
 | wasm/jsapi | 88 | 849 | 1025 | 82.8 | 176 | 11 |
+| html/editing | 48 | 453 | 626 | 72.4 | 173 | 9 |
 | editing | 1 | 14 | 180 | 7.8 | 166 | 0 |
-| intersection-observer | 110 | 94 | 238 | 39.5 | 144 | 19 |
+| intersection-observer | 110 | 95 | 239 | 39.7 | 144 | 18 |
 | FileAPI/file | 15 | 66 | 207 | 31.9 | 141 | 0 |
 | fetch/http-cache | 13 | 0 | 141 | 0.0 | 141 | 0 |
-| workers | 94 | 53 | 193 | 27.5 | 140 | 35 |
+| workers | 94 | 54 | 193 | 28.0 | 139 | 35 |
 | user-timing | 36 | 60 | 181 | 33.1 | 121 | 8 |
 | workers/modules | 20 | 3 | 119 | 2.5 | 116 | 16 |
 | webstorage | 54 | 1186 | 1301 | 91.2 | 115 | 24 |
 | encoding/streams | 12 | 0 | 114 | 0.0 | 114 | 1 |
-| streams/transform-streams | 11 | 0 | 114 | 0.0 | 114 | 0 |
 | selection/shadow-dom | 14 | 2 | 105 | 1.9 | 103 | 0 |
 | selection/bidi | 4 | 0 | 100 | 0.0 | 100 | 0 |
 | shadow-dom/untriaged | 54 | 169 | 251 | 67.3 | 82 | 2 |
 | workers/interfaces | 50 | 36 | 118 | 30.5 | 82 | 5 |
-| **total** | 6834 | 80331 | 206239 | 39.0 | 125908 | |
+| custom-elements/form-associated | 24 | 5 | 86 | 5.8 | 81 | 2 |
+| streams/transferable | 10 | 0 | 79 | 0.0 | 79 | 3 |
+| FileAPI/blob | 15 | 258 | 334 | 77.2 | 76 | 0 |
+| FileAPI/url | 9 | 19 | 93 | 20.4 | 74 | 7 |
+| navigation-timing | 44 | 52 | 123 | 42.3 | 71 | 22 |
+| **total** | 6836 | 81804 | 206835 | 39.6 | 125031 | |
 
 ### Top failure clusters (root-cause guesses, biggest first)
 Counts are failing subtests that share a message, from the run above.
@@ -291,7 +296,7 @@ Counts are failing subtests that share a message, from the run above.
     navigations from form submission, script loading order), html/infrastructure 65,
     html/webappapis 57, editing/run 65 (execCommand), css/cssom-view 47 (scroll events).
     A missing event usually shows up as a 10 s TIMEOUT, not a FAIL.
-12. **Crashes (13 files; real engine bugs, the worker process died)**: navigated or discarded
+12. **Crashes (15 files after the merge, adding dom/nodes/Document-cloneNode-about-base-url.window and the-video-element/video-loading-load-preload-auto-deferred; real engine bugs, the worker process died)**: navigated or discarded
     iframes (dom/events/event-listener-not-fully-active-{adopted-node,navigated},
     dom/traversal/TreeWalker-acceptNode-filter-cross-realm-null-browsing-context,
     web-animations/interfaces/Animatable/getAnimations-iframe,
