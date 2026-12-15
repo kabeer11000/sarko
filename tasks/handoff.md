@@ -79,6 +79,11 @@ example.com new-document JS setup 63 -> 17.6 ms, arena -2..3 MB per JS page; SAR
 for A/B; deferred: tab templates (~10 ms more), stencils on disk). Open: SARKO_SM_AUDIT flags
 0x110000 (regex Unicode table data) in ~1/4 jsrevive runs: audit false positive in
 js_sm/statics.rs, needs a fix (ignore non-pointer-looking values or that table).
+## 2026-12-15 ~07:12 merged: render-quality (e3a6ac8; canvas fillText fixed + spec text metrics, fractional
+border snapping in stylo/blitz-dom, frame time no regression; ClearType evaluated and deferred, see
+tasks/render-quality.md). Gates pass; preview swapped; worktree/targets removed. Stream closed; open:
+canvas em sizes, direction base, letterSpacing. New stream: cssom (getComputedStyle + script-blocking
+stylesheets, worktree sarko-wt/cssom).
 ## 2026-12-15 ~07:00 merged: editing (7467570; editing/ 3463->98378/101731, selection 33753/34239,
 input-events 300/314; contenteditable caret/typing/clipboard; tasks/editing.md) and encoding (342f784;
 encoding_rs, encoding/ 18379/18401, page/iframe/form/XHR charsets, ops 840-849; tasks/encoding.md).
