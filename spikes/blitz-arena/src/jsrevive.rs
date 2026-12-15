@@ -97,6 +97,27 @@ const RANGES: &str = "{ const t = document.body.appendChild(document.createTextN
   globalThis.__rangeCheck = () => { t.insertData(0, 'xy'); const s = getSelection();
     return __rng.startOffset === 4 && __rng.endOffset === 6 && String(__rng) === 'cd' && s.anchorNode === t && s.anchorOffset === 7 ? 1 : 0; }; }";
 
+/// Custom element reactions and MutationObserver records (the hook points, src/bindings and
+/// platform.js hook table) after revive: the realm's observed flag and hook functions live in
+/// RealmDom (tab arena). media.js keeps the setAttribute native it took at boot (before any
+/// observer), so the <video> write checks the flag inside the native itself.
+const HOOKS: &str = "{ const log = [];
+  customElements.define('x-revive', class extends HTMLElement {
+    static get observedAttributes() { return ['v']; }
+    connectedCallback() { log.push('connected'); }
+    attributeChangedCallback(n, o, v) { log.push(n + '=' + v); } });
+  const box = document.body.appendChild(document.createElement('div'));
+  const mo = new MutationObserver(() => {});
+  mo.observe(box, { subtree: true, childList: true, attributes: true });
+  globalThis.__hookCheck = () => {
+    box.textContent = ''; log.length = 0; mo.takeRecords();
+    const el = document.createElement('x-revive'), v = document.createElement('video');
+    box.appendChild(el); el.setAttribute('v', '1'); el.id = 'r'; box.appendChild(v); v.setAttribute('data-x', '1'); el.textContent = 't';
+    const recs = mo.takeRecords().map((r) => r.type + ':' + (r.attributeName || r.addedNodes.length)).join();
+    const ok = log.join() === 'connected,v=1' && recs === 'childList:1,attributes:v,attributes:id,childList:1,attributes:data-x,childList:1';
+    if (!ok) console.log('hook points: ' + log.join() + ' | ' + recs);
+    return ok ? 1 : 0; }; }";
+
 /// Returns true on success. `jstest_url` is the file URL of tests/js.html.
 pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
     println!("engine: {}", js::engine_name());
@@ -118,7 +139,9 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
         // Live ranges and the selection (src/editing) keep tracking DOM mutations after revive.
         let ranges = call(app, 0, "__rangeCheck");
         println!("child: live Range and Selection still update: {ranges}");
-        let mut ok = v == expect && ion == 1.0 && jit0 == jit1 && intl == 1.0 && ranges == 1.0;
+        let hooks = call(app, 0, "__hookCheck");
+        println!("child: custom element reactions and MutationObserver records still run: {hooks}");
+        let mut ok = v == expect && ion == 1.0 && jit0 == jit1 && intl == 1.0 && ranges == 1.0 && hooks == 1.0;
         paint(app, 0);
         println!("child: tab 0 painted (SVG background + inline SVG)");
         app.active = 1;
@@ -151,6 +174,9 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
     let c = ctx(app, 0).expect("tab 0 has JS");
     a.enter(|| js::eval(c, HOT, "jsrevive"));
     a.enter(|| js::eval(c, RANGES, "jsrevive-ranges"));
+    a.enter(|| js::eval(c, HOOKS, "jsrevive-hooks"));
+    let hooks = call(app, 0, "__hookCheck");
+    println!("parent: custom element reactions and MutationObserver records: {hooks}");
     let mut v = 0.0;
     for _ in 0..30 {
         v = call(app, 0, "__probe");
@@ -173,7 +199,7 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
     if !err.trim().is_empty() {
         println!("--- child stderr ---\n{}", err.lines().take(20).collect::<Vec<_>>().join("\n"));
     }
-    let ok = hits == 0 && out.status.success() && String::from_utf8_lossy(&out.stdout).contains("JSREVIVE CHILD OK");
+    let ok = hits == 0 && hooks == 1.0 && out.status.success() && String::from_utf8_lossy(&out.stdout).contains("JSREVIVE CHILD OK");
     println!("JSREVIVE {}", if ok { "PASS" } else { "FAIL" });
     ok
 }

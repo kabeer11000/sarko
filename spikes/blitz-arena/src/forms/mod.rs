@@ -26,7 +26,8 @@ pub mod selftest;
 pub mod submit;
 
 pub(crate) use nav::mime_of; // dnd: types of dropped files
-pub use nav::{answer_auth, blitz_navigation, download_interceptor, same_document, set_auth_responder, set_test_files, take_auth_prompt, tick};
+pub use nav::{answer_auth, blitz_navigation, download_interceptor, downloads_dir, note_download, same_document, set_auth_responder, set_picked_file_reader, set_test_files, take_auth_prompt, tick};
+pub(crate) use nav::{pick_files, save_download};
 
 use crate::arena;
 use crate::engine::Root;

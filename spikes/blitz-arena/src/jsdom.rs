@@ -238,6 +238,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
             js::eval(ctx, &format!("globalThis.__sarko_nav = {t:?};"), "sarko:nav-timing");
         }
         js::eval(ctx, boot_js!("webstd/perf.js"), "sarko:perf"); // observers: Performance, timing APIs
+        js::eval(ctx, boot_js!("webstd/fonts.js"), "sarko:fonts"); // sitefix: FontFace, document.fonts
         for json in std::mem::take(&mut root(p).js.early_resources) {
             js::call(ctx, "__sarko_resource", 0.0, Some(&json));
         }
@@ -977,6 +978,37 @@ pub(crate) fn insert_children(r: &mut Root, parent: NodeId, child: NodeId, befor
     true
 }
 
+/// textContent = `text` (op 9 and the textContent setter, src/bindings): the data of a text
+/// node or comment, else all children replaced by one text node (none for "").
+pub(crate) fn set_text(r: &mut Root, n: NodeId, text: &str) {
+    let doc: &mut BaseDocument = &mut r.doc;
+    if matches!(doc.get_node(n).map(|x| &x.data), Some(NodeData::Text(_) | NodeData::Comment { .. })) {
+        crate::editing::dom::set_data(r, n, text); // editing: live ranges
+        return;
+    }
+    crate::editing::hooks::replacing_all(r, n); // editing: live ranges
+    let (doc, sh) = (&mut r.doc, &mut r.js.shadow);
+    if sh.list(n).is_some() {
+        sh.clear(doc, n);
+        let t = doc.mutate().create_text_node(text);
+        let dirty = sh.insert(doc, n, &[t], None);
+        for h in dirty {
+            sh.distribute(doc, h);
+        }
+    } else {
+        let mut m = doc.mutate();
+        m.remove_and_drop_all_children(n);
+        if !text.is_empty() {
+            let t = m.create_text_node(text);
+            m.append_children(n, &[t]);
+        }
+    }
+    if let Some(h) = sh.active().then(|| sh.host_of_tree(doc, n)).flatten() {
+        sh.distribute(doc, h);
+    }
+    r.js.dirty = true;
+}
+
 /// Remove `child` from its (logical) parent.
 pub(crate) fn remove_child(r: &mut Root, child: NodeId) {
     crate::editing::hooks::removing(r, child); // editing: live ranges
@@ -1056,33 +1088,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         }),
         9 => {
             if let Some(n) = node_ok(doc, 0) {
-                let text = arg(1).string();
-                let is_text = matches!(doc.get_node(n).unwrap().data, NodeData::Text(_) | NodeData::Comment { .. });
-                if is_text {
-                    crate::editing::dom::set_data(r, n, &text); // editing: live ranges
-                    return Ret::Undef;
-                }
-                crate::editing::hooks::replacing_all(r, n); // editing: live ranges
-                let (doc, sh) = (&mut r.doc, &mut r.js.shadow);
-                if sh.list(n).is_some() {
-                    sh.clear(doc, n);
-                    let t = doc.mutate().create_text_node(&text);
-                    let dirty = sh.insert(doc, n, &[t], None);
-                    for h in dirty {
-                        sh.distribute(doc, h);
-                    }
-                } else {
-                    let mut m = doc.mutate();
-                    m.remove_and_drop_all_children(n);
-                    if !text.is_empty() {
-                        let t = m.create_text_node(&text);
-                        m.append_children(n, &[t]);
-                    }
-                }
-                if let Some(h) = sh.active().then(|| sh.host_of_tree(doc, n)).flatten() {
-                    sh.distribute(doc, h);
-                }
-                r.js.dirty = true;
+                set_text(r, n, &arg(1).string());
             }
             Ret::Undef
         }
@@ -1463,6 +1469,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         960..=1099 => crate::gpu::native(p, op, a), // gpu-apis: WebGPU, WebGL (src/gpu)
         1100..=1119 => crate::webstd::cssom::native(p, op, a), // cssom: declarations, CSS.supports, style sheets
         1120..=1139 => crate::devtools::native(op, a), // devtools: page.js replies (src/devtools)
+        1140..=1149 => crate::webstd::fonts::native(p, op, a), // sitefix: CSS Font Loading (FontFace, document.fonts)
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }

@@ -126,6 +126,20 @@ select {
     line-height: initial;
 }
 
+/* sarko patch: drop-down boxes (layout/select.rs) look like Chrome's menulist: native
+   appearance (an arrow), a field border and background. */
+select {
+    display: inline-block;
+    appearance: auto;
+    box-sizing: border-box;
+    border: 1px solid #767676;
+    border-radius: 2px;
+    background-color: white;
+    color: black;
+    font-size: 13.333px;
+    white-space: pre;
+}
+
 input:focus,
 textarea:focus {
     outline: 2px solid #4D90FE;

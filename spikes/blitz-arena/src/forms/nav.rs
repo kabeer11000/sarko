@@ -50,6 +50,18 @@ pub fn set_test_files(files: Option<Vec<PathBuf>>) {
     *TEST_FILES.lock().unwrap() = files;
 }
 
+/// The open-file dialog (or the selftest's files): the chosen paths, empty when cancelled.
+pub(crate) fn pick_files(multiple: bool) -> Receiver<Vec<PathBuf>> {
+    match TEST_FILES.lock().unwrap().clone() {
+        Some(files) => {
+            let (tx, rx) = channel();
+            let _ = tx.send(files);
+            rx
+        }
+        None => super::filedlg::open(multiple),
+    }
+}
+
 /// Answer HTTP auth challenges without asking the user (None: queue prompts for the shell).
 pub fn set_auth_responder(f: Option<Responder>) {
     *RESPONDER.lock().unwrap() = f;
@@ -282,7 +294,7 @@ fn apply_ops(app: &mut App, i: usize) {
                         rx
                     }
                     // Embedder policy (src/api): the host may pick the files itself.
-                    None => crate::api::policy::file_chooser(app.tabs[i].id, multiple).unwrap_or_else(|| super::filedlg::open(multiple)),
+                    None => crate::api::policy::file_chooser(app.tabs[i].id, multiple).unwrap_or_else(|| pick_files(multiple)),
                 };
                 PICKS.lock().unwrap().push(Pick { tab: app.tabs[i].id, node, rx });
             }
@@ -356,9 +368,7 @@ fn deliver_picks(app: &mut App) {
         let read: Vec<(PathBuf, String, String, f64, Vec<u8>)> = paths
             .iter()
             .filter_map(|p| {
-                let meta = std::fs::metadata(p).ok().filter(|m| m.is_file() && m.len() <= MAX_FILE)?;
-                let bytes = std::fs::read(p).ok()?;
-                let modified = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0.0, |d| d.as_millis() as f64);
+                let (modified, bytes) = read_picked(p)?;
                 let name = file_name(p);
                 let mime = mime_of(&name).to_string();
                 Some((p.clone(), name, mime, modified, bytes))
@@ -457,15 +467,66 @@ fn downloads(app: &mut App) {
 /// The browser shell's download handler: saves to `dir` (default: SARKO_DOWNLOADS, else the
 /// user's Downloads folder). Install with `app.fetcher.set_interceptor`.
 pub fn download_interceptor(dir: Option<PathBuf>) -> Arc<dyn net::Interceptor> {
-    let dir = dir
-        .or_else(|| std::env::var_os("SARKO_DOWNLOADS").map(PathBuf::from))
-        .or_else(|| std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join("Downloads")))
-        .unwrap_or_else(|| PathBuf::from("."));
-    Arc::new(Downloads { dir })
+    Arc::new(Downloads { dir: dir.unwrap_or_else(downloads_dir) })
 }
 
 struct Downloads {
     dir: PathBuf,
+}
+
+/// Save a download's body in `dir` under its own name ("name (n).ext" when taken).
+pub(crate) fn save_download(dir: &Path, head: &net::Head, body: &mut dyn std::io::Read) -> Result<PathBuf, String> {
+    let _ = std::fs::create_dir_all(dir);
+    let name = netctl::filename(head.disposition.as_deref(), &head.url);
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
+        _ => (name.clone(), String::new()),
+    };
+    let mut path = dir.join(&name);
+    let mut n = 1;
+    while path.exists() {
+        path = dir.join(format!("{stem} ({n}){ext}"));
+        n += 1;
+    }
+    let res = netctl::save(body, &path.to_string_lossy(), &AtomicBool::new(false), |_| {}).map(|()| path.clone());
+    if res.is_err() {
+        let _ = std::fs::remove_file(&path);
+    }
+    res
+}
+
+/// A document request became a download (here, or in the broker for a content process):
+/// the tab keeps its page and reports where the file went.
+pub fn note_download(tab: u64, req: u32, res: Result<PathBuf, String>) {
+    DOWNLOADS.lock().unwrap().push((tab, req, res));
+}
+
+/// Downloads folder: SARKO_DOWNLOADS, else the user's Downloads folder.
+pub fn downloads_dir() -> PathBuf {
+    std::env::var_os("SARKO_DOWNLOADS")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join("Downloads")))
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// Process mode: a content process cannot open files; picked files are read through its
+/// broker: (length, modified ms, bytes). Set once at start, outside arenas.
+type Reader = Box<dyn Fn(&Path) -> Option<(f64, Vec<u8>)> + Send + Sync>;
+static READER: std::sync::OnceLock<Reader> = std::sync::OnceLock::new();
+
+pub fn set_picked_file_reader(f: Reader) {
+    let _ = READER.set(f);
+}
+
+/// A picked file's modified time (Unix ms) and bytes, at most MAX_FILE.
+fn read_picked(p: &Path) -> Option<(f64, Vec<u8>)> {
+    if let Some(r) = READER.get() {
+        return r(p).filter(|(_, b)| b.len() as u64 <= MAX_FILE);
+    }
+    let meta = std::fs::metadata(p).ok().filter(|m| m.is_file() && m.len() <= MAX_FILE)?;
+    let bytes = std::fs::read(p).ok()?;
+    let modified = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0.0, |d| d.as_millis() as f64);
+    Some((modified, bytes))
 }
 
 impl net::Interceptor for Downloads {
@@ -476,23 +537,8 @@ impl net::Interceptor for Downloads {
         netctl::wants_download(req, head)
     }
     fn download(&self, req: &net::RequestInfo, head: net::Head, body: &mut dyn std::io::Read) {
-        let _ = std::fs::create_dir_all(&self.dir);
-        let name = netctl::filename(head.disposition.as_deref(), &head.url);
-        let (stem, ext) = match name.rsplit_once('.') {
-            Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
-            _ => (name.clone(), String::new()),
-        };
-        let mut path = self.dir.join(&name);
-        let mut n = 1;
-        while path.exists() {
-            path = self.dir.join(format!("{stem} ({n}){ext}"));
-            n += 1;
-        }
-        let res = netctl::save(body, &path.to_string_lossy(), &AtomicBool::new(false), |_| {}).map(|()| path.clone());
-        if res.is_err() {
-            let _ = std::fs::remove_file(&path);
-        }
-        DOWNLOADS.lock().unwrap().push((req.tab, req.req, res));
+        let res = save_download(&self.dir, &head, body);
+        note_download(req.tab, req.req, res);
     }
     fn after(&self, _: &net::RequestInfo, _: &Result<net::Response, String>) {}
 }

@@ -192,18 +192,11 @@ What cannot be locked down on Linux:
 
 ## 4. Process mode as default (not done: blockers)
 
-All gates pass in process mode where they exist (`--process`), but the default would regress
-features that only work in-process. Blockers, each a message pair in the process stream:
-1. **Storage**: localStorage/IndexedDB/`document.cookie` writes stay in the content process
-   (own jar, own files, denied by the sandbox). Needs a storage broker. `Open {dir}` still
-   carries the tab folder only for this (unsandboxed runs write there).
-2. **GPU presentation**: frames are CPU-rastered (vello_cpu) in the content process; the
-   in-process browser uses the GPU. Frame time is a different number entirely; M3 wants the
-   broker to raster scene encodings on its GPU first.
-3. HTTP auth prompt, downloads, file pickers, clipboard, IME, media playback: not brokered.
-4. sarko-host is not on process mode.
-`bench --quick` has no process column yet; `sarko_content --selftest` is the process-mode
-measurement today.
+Updated by the process2 stream (tasks/process2.md): storage (localStorage, IndexedDB,
+cookies), GPU presentation (scenes rastered by the broker), clipboard, file pickers, downloads
+and the HTTP auth prompt are brokered, each checked by `browser --selftest --process`, and
+`bench --only proc` has in-process vs process columns. What still blocks the default is
+listed in process2.md section 5 (media playback first; sarko-host is the embed-proc stream).
 
 ## How to reproduce
 

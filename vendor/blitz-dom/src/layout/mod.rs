@@ -31,6 +31,7 @@ pub(crate) mod list;
 pub(crate) mod paint_tree;
 pub(crate) mod placeholder; // sarko patch
 pub(crate) mod replaced;
+pub mod select; // sarko patch
 pub(crate) mod table;
 #[cfg(feature = "writing-mode")]
 pub(crate) mod writing_mode;
@@ -293,6 +294,11 @@ impl LayoutPassState<'_> {
         });
         let font_size = font_styles.map(|s| s.0);
         let resolved_line_height = font_styles.map(|s| s.1);
+
+        // sarko patch: drop-down <select> boxes show their selected option (layout/select.rs).
+        if node.element_data().is_some_and(select::is_dropdown) && node.taffy_display() != Display::None {
+            return select::compute(&mut *self.doc, dom_node_id(node_id), inputs, resolved_line_height);
+        }
 
         match &mut node.data {
             NodeData::Text(data) => {
