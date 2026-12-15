@@ -218,10 +218,16 @@ shadow roots exist), op 14 (createElementNS namespaces), `declarative_shadow` bo
 ### Numbers (SpiderMonkey, 6 jobs)
 | | before | after |
 |---|---|---|
-| shadow-dom/ + custom-elements/ | 1275 / 13513 | 10949 / 13515 |
+| shadow-dom/ (subtests) | 455 / 8886 | 8336 / 8887 |
+| custom-elements/ | 822 / 4627 | 2907 / 4612 |
 | shadow-dom/declarative/gethtml.html | 0 / 6908 | 6908 / 6908 |
 | custom-elements/registries/valid-custom-element-names.html | 418 / 2371 | 2368 / 2371 |
-| dom/ | baseline | 6439 / 11532, 32 new passes; only "regressions" are former CRASH tests now FAIL |
+| dom/ | baseline | 6511 / 11500; "regressions" are former CRASH tests now FAIL and non-HTML createElementNS elements now really tested |
+| html/ | baseline | 51824 / 85013 (+650 new passes; changed outerHTML-based subtest names) |
+
+Gates (branch head, SpiderMonkey): --jstest 0 js errors, --selftest tabs identical after revive,
+--forms 43/43, --dnd 36/36, --iframes 7/7, --jsrevive with SARKO_SM_AUDIT=1 passed 4 of 5 runs
+(one run under parallel WPT load reported 2 pointers out of the worlds; not reproduced after).
 
 ### Remaining (in payoff order)
 - Scoped custom element registries (`new CustomElementRegistry`, `customElementRegistry`
