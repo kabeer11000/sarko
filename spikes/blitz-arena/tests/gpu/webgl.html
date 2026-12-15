@@ -1,0 +1,50 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>webgl selftest</title>
+<body style="margin:0">
+<canvas id="c" width="16" height="16"></canvas>
+<script>
+// gpu/selftest.rs: a textured quad (2x2 texture: red, green / blue, white from the bottom row
+// up) tinted by a uniform; then hibernated and revived in another process, where the default
+// framebuffer, texture, buffer, program and uniform must all still be there.
+const gl = document.getElementById('c').getContext('webgl2', { preserveDrawingBuffer: true });
+const px = (x, y) => { const p = new Uint8Array(4); gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p); return Array.from(p).join(','); };
+const sample = () => [px(4, 4), px(12, 4), px(4, 12), px(12, 12)].join(' ');
+window.__gl = { ok: !!gl };
+if (gl) {
+  const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; };
+  const p = gl.createProgram();
+  gl.attachShader(p, sh(gl.VERTEX_SHADER, `#version 300 es
+in vec2 pos; out vec2 uv;
+void main() { uv = pos * 0.5 + 0.5; gl_Position = vec4(pos, 0.0, 1.0); }`));
+  gl.attachShader(p, sh(gl.FRAGMENT_SHADER, `#version 300 es
+precision mediump float;
+uniform sampler2D tex; uniform vec4 tint; in vec2 uv; out vec4 color;
+void main() { color = texture(tex, uv) * tint; }`));
+  gl.linkProgram(p);
+  gl.useProgram(p);
+  const b = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(p, 'pos');
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 2, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255]));
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  const tint = gl.getUniformLocation(p, 'tint');
+  gl.uniform4f(tint, 1, 1, 1, 1);
+  gl.drawArrays(gl.TRIANGLES, 0, 6);
+  window.__gl = { ok: true, link: gl.getProgramParameter(p, gl.LINK_STATUS), px: sample(), err: gl.getError() };
+  // After a revive: the framebuffer as left, then a redraw with the same objects and a new tint.
+  window.__glAfterRevive = () => {
+    const before = sample();
+    gl.uniform4f(tint, 0, 1, 1, 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    window.__glRev = { before, after: sample(), err: gl.getError() };
+  };
+}
+</script>
+</body>
