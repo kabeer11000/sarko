@@ -99,18 +99,64 @@ master build without dxcompiler.dll.
 Gates on the final build (dxcompiler.dll beside the exe): `--selftest` pass (pixels identical),
 `--jstest` 44 PASS, `--chrome` 32/32, `--anim` 29/29, `--media` 16/16, `--dnd` 36/36.
 
+## Round 2 (2026-12-15, after the merge)
+
+5. **Canvas fillText drew nothing.** The canvas font pack (`FILES`) was set by
+   `web::frame`, once per loop turn, but a page's inline script runs during the load before
+   that, so `text_ctx` found no fonts and fillText returned silently (measureText fell back to
+   6 px per char). The pack is now set in `engine::prewarm` (`web::set_fonts`). Canvas text
+   moved to `web/canvas_text.rs` and follows the spec's text preparation: canvas.js parses and
+   serializes `font` like Chrome ("italic small-caps bold 12pt/2 \"Segoe UI\", serif" ->
+   "... bold 16px \"Segoe UI\", serif"; invalid values ignored; size keywords and absolute /
+   relative units; system fonts), validates textAlign/textBaseline/direction, resolves
+   direction "inherit" from the element; Rust places the anchor (start/end by direction) and
+   the baseline from Blink's metrics (em box from OS/2 typo ascender/descender, hanging = 80%
+   ascent, font ascent/descent rounded), maxWidth squeezes, and measureText returns all twelve
+   TextMetrics values with actualBoundingBox* from the glyphs' outline bounds (skrifa, same
+   version vello uses). Against Edge on the same strings (20px sans-serif, 5 align/baseline
+   pairs + rtl): width identical, ink boxes within 1 px, font bounding box equal.
+   Tests: tests/web/web.html (fillText draws, font serialization, invalid font, center
+   metrics), 42/42; tests/web/main.rs did not compile on master (App.shell) and is fixed.
+6. **Border widths at fractional scale x zoom.** Stylo snapped border widths with whole app
+   units per device pixel (60 / 2.25 = 26.67 truncated to 26), so a 1px border at 225% was
+   1.95 device px; taffy's edge rounding then drew it 1 px on top and 2 at the bottom, and a
+   0.5px border vanished on top. Now (vendor/stylo border.rs) the width is floored in device
+   pixels as floats and stored rounded up to whole app units, and blitz-dom's device-pixel
+   rounding (`scale_layout`) snaps lengths within 0.06 of a whole device pixel (one app unit
+   is 0.05 device px at k = 3). Fixture "box" region at 150% x 150%: 4.03 -> 0.00, thin-round
+   5.19 -> 0.20, 125% x 125% box 1.80 -> 0.00; all other settings unchanged (0.00).
+7. **Text rendering vs Edge.** Glyph positions match Edge within 1 px per glyph (11 and 16 px
+   lines). Edge renders with ClearType (colour fringes); headless Edge with
+   `--disable-lcd-text` (its greyscale mode) has the same ink as sarko: 5160 vs 5183 (ClearType
+   4683), diff 5.9 to sarko. So gamma/contrast/weight of the greyscale AA already match
+   Chrome's greyscale; no change. The remaining text difference is LCD subpixel AA.
+   ClearType-style AA evaluated, not implemented: vello's fine shader would need per-channel
+   coverage (vendored vello_shaders, 3x horizontal coverage + filtering), and LCD text needs a
+   known opaque background in the same surface. The retained layer items are transparent
+   textures composited later, so (like Chrome, which disables LCD text on non-opaque layers)
+   it could only apply to text drawn in the final frame scene, which on a layered page is
+   almost none. Hibernation is unaffected either way (render side only). Upgrade path if
+   wanted: LCD coverage for glyph runs whose layer is opaque (item over an opaque root
+   background), in vello's fine `CMD_FILL` for glyph paths, plus a `lcd` flag through
+   anyrender's draw_glyphs.
+8. **wikipedia / hn frame time** re-measured against the pre-merge base
+   (`target-agents/lead-vm/base`, with dxcompiler.dll), 4 interleaved runs each, machine still
+   loaded by other agents (CPU 26-31% busy, 35 browser processes): wikipedia total median
+   base 12.7/11.8/9.6/23.6 -> 12.3, ours 20.6/14.5/7.3/9.4 -> 12.0; hn base 4.4/4.3/3.9/7.4 ->
+   4.3, ours 7.0/3.8/4.3/3.9 -> 4.1. Run-to-run spread (2-3x) covers the earlier +15-22%; no
+   regression. The mip lookup per image draw is a hash lookup.
+
+Gates on the round-2 build: `--selftest` pass, `--jstest` all PASS, `--chrome` 32/32,
+`--anim` 29/29, `--dnd` 36/36, `--media` 16/16 (one run failed "poster shown ... <no tab>",
+passed on rerun and on the base exe: flaky), tests/web 42/42.
+
 ## Open
 
-- **Canvas `fillText` draws nothing** (`canvas text Wg` missing in both fixture canvases,
-  present in Edge). Not a sampling issue; web/canvas.rs text path (FILES / family
-  "sans-serif" resolution) - for the canvas owner.
-- **Border widths at fractional k** (e.g. 150% x 150% = 2.25): a 1px border is 1 device px
-  on top and 2 at the bottom, a 0.5px border vanishes on top (Edge: 2/2 and 1/1). Layout
-  rounding of border edges (vendor blitz-dom round_k, chrome-ui stream) - snap border widths
-  to device px before positions, like Chrome.
 - Downscale between 2x and 4x: one mip level then bilinear (soft but alias-free). Trilinear
   or an exact-size area filter would sit closer to Edge; not needed visually.
-- ClearType-style LCD text (Edge) vs greyscale: out of scope (chrome-ui.md).
-- Bing lag beyond the GPU side (main-thread style/layout/paint recording) belongs to perf2;
-  the GPU-side causes found here are the FXC startup (~10 s frozen window) and slower FXC
-  shader code (GPU time +30-100%).
+- ClearType-style LCD text: see 7.
+- Canvas: `direction` moves the anchor; the paragraph base direction of shaped text still
+  comes from parley's bidi of the text itself. em/rem/% font sizes resolve against 16px, not
+  the canvas element's font-size. `letterSpacing`/`wordSpacing`/`fontKerning` are stored but
+  not applied.
+- Bing lag beyond the GPU side belongs to perf2.

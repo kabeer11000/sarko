@@ -129,8 +129,8 @@ Measured with the bench + corpus, not by feel:
 - [wip] P1 Browser chrome: crisp fractional DPI, frameless title bar, settings, debug HUD;
   next: ClearType-style LCD text, home page URL field -- chrome-ui.md
 - [wip] P1 Render quality: DXC for D3D12 (FXC drew scaled images nearest, 10 s startup), image
-  mip levels, stretched-window fix, unbound placeholder fixed; next: canvas fillText missing,
-  border widths at fractional scale x zoom -- render-quality.md
+  mip levels, stretched-window fix, unbound placeholder, canvas text, border snapping at
+  fractional scale x zoom; next: LCD text on opaque layers (evaluated) -- render-quality.md
 
 ## Code health and process
 - [todo] P1 Split oversized files, remove spike copies of arena.rs, rustfmt baseline --
