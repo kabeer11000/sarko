@@ -1,0 +1,301 @@
+//! Editing APIs: document.execCommand and queryCommand* natively, following the W3C Editing
+//! APIs draft (https://w3c.github.io/editing/docs/execCommand/) step by step; structure and
+//! names mirror its reference implementation (WPT editing/include/implementation.js) so
+//! fixes can be compared side by side.
+//!
+//! The active range is a live range slot: the selection's range when the outermost command
+//! starts (kept alive while the command runs, even if the selection moves on).
+
+pub mod block;
+pub mod delete;
+pub mod inline;
+pub mod util;
+
+use super::dom::{DomErr, N};
+use super::range::{self, Bp};
+use super::selection;
+use crate::engine::Root;
+use crate::js::{Arg, Ret};
+use std::collections::HashMap;
+
+pub type V = Option<String>;
+
+pub struct ExecState {
+    /// The CSS styling flag (styleWithCSS).
+    pub css: bool,
+    /// The default single-line container name (defaultParagraphSeparator).
+    pub sep: &'static str,
+    pub design_mode: bool,
+    /// The active range slot while a command runs (the reference's globalRange).
+    pub active: Option<usize>,
+    depth: u32,
+    state_ov: Vec<(&'static str, bool)>,
+    value_ov: Vec<(&'static str, String)>,
+    ov_range: Option<(Bp, Bp)>,
+    /// normalizeColor results (computed `color` of a specified color).
+    pub colors: HashMap<String, V>,
+}
+
+impl Default for ExecState {
+    fn default() -> Self {
+        ExecState { css: false, sep: "div", design_mode: false, active: None, depth: 0, state_ov: Vec::new(), value_ov: Vec::new(), ov_range: None, colors: HashMap::new() }
+    }
+}
+
+/// Every supported command (lowercase).
+pub const COMMANDS: &[&str] = &[
+    "backcolor", "bold", "createlink", "delete", "defaultparagraphseparator", "fontname", "fontsize", "forecolor", "formatblock", "forwarddelete", "hilitecolor", "indent",
+    "inserthorizontalrule", "inserthtml", "insertimage", "insertlinebreak", "insertorderedlist", "insertparagraph", "inserttext", "insertunorderedlist", "italic", "justifycenter",
+    "justifyfull", "justifyleft", "justifyright", "outdent", "removeformat", "selectall", "strikethrough", "stylewithcss", "subscript", "superscript", "underline", "unlink", "usecss",
+];
+
+fn canon(cmd: &str) -> Option<&'static str> {
+    let c = cmd.to_ascii_lowercase();
+    COMMANDS.iter().copied().find(|&x| x == c)
+}
+
+const PRESERVES_OVERRIDES: &[&str] = &[
+    "delete", "formatblock", "forwarddelete", "indent", "inserthorizontalrule", "inserthtml", "insertimage", "insertlinebreak", "insertorderedlist", "insertparagraph", "inserttext",
+    "insertunorderedlist", "justifycenter", "justifyfull", "justifyleft", "justifyright", "outdent",
+];
+
+pub fn active_slot(r: &Root) -> Option<usize> {
+    r.js.editing.exec.active.filter(|&a| r.js.editing.ranges.get(a).is_some()).or(r.js.editing.sel.range)
+}
+
+/// The active range's boundary points.
+pub fn active(r: &Root) -> Option<(Bp, Bp)> {
+    range::get(r, active_slot(r)?)
+}
+
+pub fn set_active(r: &mut Root, s: Bp, e: Bp) {
+    if let Some(a) = active_slot(r) {
+        range::set(r, a, s, e);
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// State and value overrides: unset whenever the active range moved.
+
+fn reset_overrides(r: &mut Root) {
+    let cur = active(r);
+    let x = &mut r.js.editing.exec;
+    if x.ov_range != cur || cur.is_none() {
+        x.state_ov.clear();
+        x.value_ov.clear();
+        x.ov_range = cur;
+    }
+}
+
+pub fn state_override(r: &mut Root, cmd: &str) -> Option<bool> {
+    reset_overrides(r);
+    r.js.editing.exec.state_ov.iter().find(|(c, _)| *c == cmd).map(|x| x.1)
+}
+
+pub fn set_state_override(r: &mut Root, cmd: &'static str, v: bool) {
+    reset_overrides(r);
+    let o = &mut r.js.editing.exec.state_ov;
+    o.retain(|(c, _)| *c != cmd);
+    o.push((cmd, v));
+}
+
+pub fn unset_state_override(r: &mut Root, cmd: &str) {
+    reset_overrides(r);
+    r.js.editing.exec.state_ov.retain(|(c, _)| *c != cmd);
+}
+
+pub fn value_override(r: &mut Root, cmd: &str) -> V {
+    reset_overrides(r);
+    r.js.editing.exec.value_ov.iter().find(|(c, _)| *c == cmd).map(|x| x.1.clone())
+}
+
+pub fn set_value_override(r: &mut Root, cmd: &'static str, v: &str) {
+    reset_overrides(r);
+    let o = &mut r.js.editing.exec.value_ov;
+    let both: &[&'static str] = match cmd {
+        "backcolor" | "hilitecolor" => &["backcolor", "hilitecolor"],
+        _ => &[],
+    };
+    o.retain(|(c, _)| *c != cmd && !both.contains(c));
+    o.push((cmd, v.to_string()));
+    for &b in both {
+        if b != cmd {
+            o.push((b, v.to_string()));
+        }
+    }
+}
+
+pub fn unset_value_override(r: &mut Root, cmd: &str) {
+    reset_overrides(r);
+    let both = matches!(cmd, "backcolor" | "hilitecolor");
+    r.js.editing.exec.value_ov.retain(|(c, _)| *c != cmd && !(both && matches!(*c, "backcolor" | "hilitecolor")));
+}
+
+// ---------------------------------------------------------------------------------------
+// The document methods.
+
+/// Run `f` with the active range set up (outermost call: the selection's range).
+fn with_active<T>(r: &mut Root, f: impl FnOnce(&mut Root) -> T) -> T {
+    let outer = r.js.editing.exec.depth == 0;
+    if outer {
+        let a = r.js.editing.sel.range;
+        if let Some(a) = a {
+            if let Some(l) = r.js.editing.ranges.get_mut(a) {
+                l.native = true;
+            }
+        }
+        r.js.editing.exec.active = a;
+    }
+    r.js.editing.exec.depth += 1;
+    let out = f(r);
+    r.js.editing.exec.depth -= 1;
+    if outer {
+        if let Some(a) = r.js.editing.exec.active.take() {
+            range::drop_native(r, a);
+        }
+    }
+    out
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#dom-document-querycommandenabled
+pub fn enabled(r: &mut Root, cmd: &str) -> bool {
+    let Some(c) = canon(cmd) else { return false };
+    with_active(r, |r| enabled_inner(r, c))
+}
+
+fn enabled_inner(r: &mut Root, c: &str) -> bool {
+    if ["copy", "defaultparagraphseparator", "selectall", "stylewithcss", "usecss"].contains(&c) {
+        return true;
+    }
+    let Some((s, e)) = active(r) else { return false };
+    let ok = |r: &Root, n: N| util::is_editable(r, Some(n)) || util::is_editing_host(r, Some(n));
+    if !ok(r, s.node) || !ok(r, e.node) {
+        return false;
+    }
+    let mut a = Some(range::common_ancestor(r, s, e));
+    while let Some(x) = a {
+        if util::is_editing_host(r, Some(x)) {
+            return true;
+        }
+        a = super::dom::parent(r, x);
+    }
+    false
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#execcommand()
+pub fn exec(r: &mut Root, cmd: &str, value: &str) -> bool {
+    let Some(c) = canon(cmd) else { return false };
+    with_active(r, |r| {
+        if !enabled_inner(r, c) {
+            return false;
+        }
+        action(r, c, value)
+    })
+}
+
+/// A command's action, with the preservesOverrides wrapper.
+pub fn action(r: &mut Root, c: &'static str, value: &str) -> bool {
+    if PRESERVES_OVERRIDES.contains(&c) {
+        let ov = block::record_current_overrides(r);
+        let ret = raw_action(r, c, value);
+        if active(r).is_some_and(|(s, e)| s == e) {
+            block::restore_states_and_values(r, ov);
+        }
+        return ret;
+    }
+    raw_action(r, c, value)
+}
+
+fn raw_action(r: &mut Root, c: &'static str, value: &str) -> bool {
+    match c {
+        "defaultparagraphseparator" => {
+            let v = value.to_ascii_lowercase();
+            r.js.editing.exec.sep = match v.as_str() {
+                "p" => "p",
+                "div" => "div",
+                _ => return false,
+            };
+            true
+        }
+        "selectall" => {
+            let body = r.doc.query_selector("body").ok().flatten().or_else(|| r.doc.try_root_element().map(|e| e.id));
+            match body {
+                Some(b) => {
+                    let _ = selection::select_all_children(r, b);
+                }
+                None => selection::set_range(r, None, 0),
+            }
+            true
+        }
+        "stylewithcss" => {
+            r.js.editing.exec.css = !value.eq_ignore_ascii_case("false");
+            true
+        }
+        "usecss" => {
+            r.js.editing.exec.css = value.eq_ignore_ascii_case("false");
+            true
+        }
+        _ => inline::action(r, c, value).or_else(|| block::action(r, c, value)).or_else(|| delete::action(r, c, value)).unwrap_or(false),
+    }
+}
+
+pub fn indeterm(r: &mut Root, cmd: &str) -> bool {
+    let Some(c) = canon(cmd) else { return false };
+    with_active(r, |r| inline::indeterm(r, c).or_else(|| block::indeterm(r, c)).unwrap_or(false))
+}
+
+pub fn state(r: &mut Root, cmd: &str) -> bool {
+    let Some(c) = canon(cmd) else { return false };
+    with_active(r, |r| state_inner(r, c))
+}
+
+pub fn state_inner(r: &mut Root, c: &str) -> bool {
+    if c == "stylewithcss" {
+        return r.js.editing.exec.css;
+    }
+    let has_state = inline::activated(c).is_some() || matches!(c, "insertorderedlist" | "insertunorderedlist" | "justifycenter" | "justifyfull" | "justifyleft" | "justifyright");
+    if !has_state {
+        return false;
+    }
+    if let Some(v) = state_override(r, c) {
+        return v;
+    }
+    inline::state(r, c).or_else(|| block::state(r, c)).unwrap_or(false)
+}
+
+pub fn value(r: &mut Root, cmd: &str) -> String {
+    let Some(c) = canon(cmd) else { return String::new() };
+    with_active(r, |r| value_inner(r, c))
+}
+
+pub fn value_inner(r: &mut Root, c: &str) -> String {
+    if c == "defaultparagraphseparator" {
+        return r.js.editing.exec.sep.to_string();
+    }
+    let has_value = matches!(c, "backcolor" | "fontname" | "fontsize" | "forecolor" | "hilitecolor" | "formatblock" | "justifycenter" | "justifyfull" | "justifyleft" | "justifyright");
+    if !has_value {
+        return String::new();
+    }
+    if c == "fontsize" {
+        if let Some(v) = value_override(r, "fontsize") {
+            return inline::legacy_font_size(&v).unwrap_or_default();
+        }
+    }
+    if let Some(v) = value_override(r, c) {
+        return v;
+    }
+    inline::value(r, c).or_else(|| block::value(r, c)).unwrap_or_default()
+}
+
+/// Ops 890..=895 (src/editing/mod.rs).
+pub fn native(r: &mut Root, op: i32, cmd: &str, v: &Arg) -> Ret {
+    match op {
+        890 => Ret::Bool(exec(r, cmd, v.str())),
+        891 => Ret::Bool(enabled(r, cmd)),
+        892 => Ret::Bool(indeterm(r, cmd)),
+        893 => Ret::Bool(state(r, cmd)),
+        894 => Ret::Bool(canon(cmd).is_some()),
+        895 => Ret::Str(value(r, cmd)),
+        _ => Ret::Num(DomErr::NotSupported as i32 as f64),
+    }
+}
