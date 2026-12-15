@@ -16,7 +16,18 @@ pub const FALLBACK_MS: f64 = 1000.0 / 60.0;
 
 /// (refresh period ms, the latest vblank at or before `now`), both on the wall clock of `now`
 /// (`jsdom::now_ms`). No vblank: frames are paced by the period alone.
+/// Set by the sandboxed content process: win32k lockdown refuses DWM (dwmapi's init calls
+/// user32), so it paces at the fallback rate. ponytail: the broker could send the period.
+static NO_DWM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn disable_display_timing() {
+    NO_DWM.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub fn timing(now: f64) -> (f64, Option<f64>) {
+    if NO_DWM.load(std::sync::atomic::Ordering::Relaxed) {
+        return (FALLBACK_MS, None);
+    }
     os::timing(now).unwrap_or((FALLBACK_MS, None))
 }
 
