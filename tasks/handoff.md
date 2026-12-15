@@ -79,6 +79,16 @@ example.com new-document JS setup 63 -> 17.6 ms, arena -2..3 MB per JS page; SAR
 for A/B; deferred: tab templates (~10 ms more), stencils on disk). Open: SARKO_SM_AUDIT flags
 0x110000 (regex Unicode table data) in ~1/4 jsrevive runs: audit false positive in
 js_sm/statics.rs, needs a fix (ignore non-pointer-looking values or that table).
+## 2026-12-15 ~06:30 merged: wpt-infra (testdriver, manifest 8735, sarko-manifest-extra.txt rule, net.rs
+SARKO_HOST_RULES/EXTRA_CA/NO_DISK_CACHE), shadow-dom (13 crashes fixed; shadow-dom 455->8651/9544,
+custom-elements 822->2913/4718, getHTML 6908/6908), render-quality (FXC miscompiled vello image
+sampling on D3D12: now DX12+DXC with dxcompiler.dll next to the exe (copied into lead-vm, target/release;
+release-alpha.sh ships it), else Vulkan (not Intel); mip pre-shrink for downscaled images; minifb
+frameless resize patch fixed the 1.037 vertical stretch; unbound placeholder root cause fixed),
+gpu-apis (WebGPU core + canvas + hibernation, ops 960-1099, user word 5). Preview swapped to the
+render-quality build. bindings2 (4f144c2: Bing bugs fixed, reflection +17916 html/ but 417
+regressions) is triaging before merge. Continuing: gpu-apis (adapter reuse, WebGL), render-quality
+(canvas fillText draws nothing, fractional border rounding, text quality), shadow-dom round 3.
 ## RESUMED 2026-12-15 04:30. VM restarted (IP 32.198.117.148; setup.sh now formats/mounts the NVMe;
 run.sh pre-downloads the xwin SDK). Release alpha-20261215-1 published (zip: browser.exe +
 browser.smlayout + README; the .smlayout replaces the 80 MB map for SpiderMonkey). Agents resumed:
