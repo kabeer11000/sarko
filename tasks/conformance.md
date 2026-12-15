@@ -267,14 +267,14 @@ Counts are failing subtests that share a message, from the run above.
    encoding/legacy-mb-tchinese big5-encode-form (6.4k NOTRUN) also needs form submission that
    encodes with the document's charset. The legacy multi-byte decode tests rely on `.headers`
    charsets and are now in MANIFEST-server.txt.
-4. **Declarative shadow DOM and HTML serialization (about 8k, shadow-dom/declarative)**:
+4. **[mostly done, shadow-dom stream: tasks/web-components.md round 3]** **Declarative shadow DOM and HTML serialization (about 8k, shadow-dom/declarative)**:
    `setHTMLUnsafe` (3.9k), `getHTML` (380), `Document.parseHTMLUnsafe`, and parsing of
    `<template shadowrootmode>`.
 5. **DOM core gaps (dom/nodes, 5.3k failing)**: `createProcessingInstruction` is missing (harness
    errors in selection/ and dom/); constructors throw "Illegal constructor" (30 files abort);
    the `webkitMatchesSelector` alias is missing (591); `getElementsByTagNameNS` is missing on
    elements; the base URL of cloned documents is wrong (851 "Invalid URL").
-6. **Custom elements (3.8k)**: `customElements.define` accepts invalid names (1951); scoped
+6. **[names and define done, shadow-dom stream]** **Custom elements (3.8k)**: `customElements.define` accepts invalid names (1951); scoped
    registries (tentative) are missing; reactions/ is at 11%.
 7. **URL on `<a>`/`<area>` (about 2k of url/)**: HTMLHyperlinkElementUtils is incomplete
    (`username`/`password` undefined, href setters), plus IDNA/UTS46 gaps (IdnaTestV2 1919/2676,
@@ -291,7 +291,7 @@ Counts are failing subtests that share a message, from the run above.
     navigations from form submission, script loading order), html/infrastructure 65,
     html/webappapis 57, editing/run 65 (execCommand), css/cssom-view 47 (scroll events).
     A missing event usually shows up as a 10 s TIMEOUT, not a FAIL.
-12. **Crashes (13 files; real engine bugs, the worker process died)**: navigated or discarded
+12. **[fixed, shadow-dom stream: frame graveyard, preload scanner, freed <link>]** **Crashes (13 files; real engine bugs, the worker process died)**: navigated or discarded
     iframes (dom/events/event-listener-not-fully-active-{adopted-node,navigated},
     dom/traversal/TreeWalker-acceptNode-filter-cross-realm-null-browsing-context,
     web-animations/interfaces/Animatable/getAnimations-iframe,

@@ -1023,8 +1023,14 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             if tag.is_empty() || tag.contains(|c: char| c.is_whitespace() || c == '<' || c == '>') {
                 return Ret::Throw(format!("invalid tag name '{tag}'"));
             }
-            let svg = arg(1).str() == "http://www.w3.org/2000/svg";
-            let qn = if svg { QualName::new(None, ns!(svg), LocalName::from(arg(0).str())) } else { QualName::new(None, ns!(html), LocalName::from(tag)) };
+            // createElement (no namespace argument): HTML, lower-cased. createElementNS: the
+            // given namespace (null = ""), "prefix:local" split, no case change.
+            let qn = if arg(1).is_none() {
+                QualName::new(None, ns!(html), LocalName::from(tag))
+            } else {
+                let (prefix, local) = arg(0).str().split_once(':').map_or((None, arg(0).str()), |(p, l)| (Some(blitz_dom::Prefix::from(p)), l));
+                QualName::new(prefix, blitz_dom::Namespace::from(arg(1).str()), LocalName::from(local))
+            };
             let id = doc.mutate().create_element(qn, Vec::new());
             num(Some(id))
         }

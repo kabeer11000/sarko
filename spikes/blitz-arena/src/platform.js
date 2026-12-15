@@ -212,6 +212,8 @@
 
   function upgrade(el, C) {
     if (el.__ce) return;
+    // HTML "upgrade an element" step 5: a definition that disables shadow cannot take a host.
+    if (C.__noShadow && N(46, el.__id, 1) >= 0) { el.__ce = 'failed'; report(new DOMException('Cannot upgrade a shadow host to a custom element that disables shadow.', 'NotSupportedError')); return; }
     el.__ce = 'pending';
     upgrading = el;
     try {
@@ -226,7 +228,7 @@
     if (el.__ce !== 'custom') return;
     const obs = C.__observed;
     if (obs && typeof el.attributeChangedCallback === 'function') {
-      for (const a of obs) { const v = el.getAttribute(a); if (v !== null) call(el, 'attributeChangedCallback', a, null, v); }
+      for (const a of obs) { const v = el.getAttribute(a); if (v !== null) call(el, 'attributeChangedCallback', a, null, v, null); }
     }
     if (el.isConnected) call(el, 'connectedCallback');
   }
@@ -397,7 +399,7 @@
     if (!obs.has(k)) return origSet.call(this, k, v);
     const old = this.getAttribute(k);
     origSet.call(this, k, v);
-    call(this, 'attributeChangedCallback', k, old, String(v));
+    call(this, 'attributeChangedCallback', k, old, String(v), null);
   };
   EP.removeAttribute = function (k) {
     const obs = this.__ce === 'custom' && this.constructor.__observed;
@@ -407,7 +409,7 @@
     const old = this.getAttribute(k);
     if (old === null) return;
     origRemoveAttr.call(this, k);
-    call(this, 'attributeChangedCallback', k, old, null);
+    call(this, 'attributeChangedCallback', k, old, null, null);
   };
 
   // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-customelementregistry-define

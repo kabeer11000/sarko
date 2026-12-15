@@ -278,6 +278,9 @@ impl Shadow {
                 let raw = parent.and_then(|p| doc.get_node(p)?.element_data()).is_some_and(|e| {
                     e.name.ns == ns!(html) && matches!(&*e.name.local, "style" | "script" | "xmp" | "iframe" | "noembed" | "noframes" | "plaintext" | "noscript")
                 });
+                // <noscript> is raw text only where scripting is enabled: not in template
+                // contents (their document has no browsing context).
+                let raw = raw && !(parent.and_then(|p| doc.get_node(p)?.element_data()).is_some_and(|e| &*e.name.local == "noscript") && in_template_contents(doc, n));
                 if raw {
                     out.push_str(&t.content);
                 } else {
@@ -292,6 +295,15 @@ impl Shadow {
             _ => {}
         }
     }
+}
+
+/// `n` is inside a template's contents (its native root is the contents fragment).
+fn in_template_contents(doc: &BaseDocument, n: NodeId) -> bool {
+    let mut top = n;
+    while let Some(p) = doc.get_node(top).and_then(|x| x.parent) {
+        top = p;
+    }
+    doc.get_node(top).and_then(|x| x.element_data()).is_some_and(|e| &*e.name.local == "#document-fragment")
 }
 
 struct Opts<'a> {
