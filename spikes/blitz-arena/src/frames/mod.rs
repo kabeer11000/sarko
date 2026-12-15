@@ -667,11 +667,16 @@ fn deliver(p: *mut Root) {
 /// Any JS run here (this frame's or, through the load event, its parent's) may remove or
 /// navigate this frame: its Root then stays readable until `reap`, but it is dead, so the
 /// frame is looked up again after each step and its leftover work is dropped.
-fn step(top: *mut Root, id: u32, js_on: bool, now: f64) -> (Vec<(usize, String)>, Vec<(u32, String, String, Vec<u8>, Vec<(String, String)>, String)>) {
+fn step(top: *mut Root, id: u32, js_on: bool, active: bool, now: f64) -> (Vec<(usize, String)>, Vec<(u32, String, String, Vec<u8>, Vec<(String, String)>, String)>) {
     let none = || (Vec::new(), Vec::new());
     let Some(f) = find(top, id) else { return none() };
     let alive = || find(top, id) == Some(f);
     root(f).doc.handle_messages();
+    // A frame's style sheets arrive through handle_messages above, not engine.rs's
+    // resource_done (top document only): resume the scripts (and the load event) they blocked.
+    if root(f).frame.started && !root(f).js.loaded() {
+        jsdom::run_scripts(f);
+    }
     let mut scripts = Vec::new();
     if !root(f).frame.started {
         root(f).frame.started = true;
@@ -682,6 +687,11 @@ fn step(top: *mut Root, id: u32, js_on: bool, now: f64) -> (Vec<(usize, String)>
     }
     if alive() {
         jsdom::run_timers(f, now);
+    }
+    // The frame's requestAnimationFrame callbacks and observers, like the top document's in
+    // engine.rs tick_js (visible tab only).
+    if alive() && active {
+        jsdom::run_frame(f, now);
     }
     if alive() {
         deliver(f);
@@ -725,6 +735,7 @@ pub fn tick(app: &mut App) {
         let (Some(a), Some(r)) = (app.tabs[i].arena(), app.tabs[i].root()) else { continue };
         let top = r as *mut Root;
         let tab = app.tabs[i].id;
+        let active = i == app.active;
         let work = a.enter(|| {
             reap(top);
             deliver(top);
@@ -735,7 +746,7 @@ pub fn tick(app: &mut App) {
             let mut work = Vec::new();
             // step looks each frame up again: running one frame's JS may remove others.
             for id in ids {
-                let (s, x) = step(top, id, js_on, now);
+                let (s, x) = step(top, id, js_on, active, now);
                 if !s.is_empty() || !x.is_empty() {
                     work.push((id, s, x));
                 }

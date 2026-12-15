@@ -2,7 +2,7 @@
 //! first load.
 //!
 //!   cargo build -p blitz-arena --release --bin bench
-//!   target/release/bench [--quick] [--edge|--no-edge] [--no-net] [--only hib,mem,load,js,dom,first,reload,boot,proc,render,cmp,scroll]
+//!   target/release/bench [--quick] [--edge|--no-edge] [--no-net] [--only hib,mem,load,js,dom,first,reload,boot,proc,render,cmp,scroll,speedometer]
 //!                        [--sites example,wikipedia] (real sites by name from sites.txt)
 //!                        [--cold] (implies --no-c; adds cold revive: bench_parts/cold.rs)
 //!                        [--no-c] (hibernation suite on E: only, no C: temp folder)
@@ -40,6 +40,8 @@ mod cmp;
 mod scroll;
 #[path = "bench_parts/proc.rs"]
 mod proc_suite;
+#[path = "bench_parts/speedometer.rs"]
+mod speedometer;
 use load::suite_load;
 use memory::{child_mem, suite_memory};
 
@@ -479,6 +481,9 @@ fn markdown(r: &Value) -> String {
     if r["cmp"].is_object() {
         cmp::markdown(&mut s, &r["cmp"]);
     }
+    if r["speedometer"].is_object() {
+        speedometer::markdown(&mut s, &r["speedometer"]);
+    }
     s
 }
 
@@ -565,6 +570,9 @@ fn run() {
     if let Some(i) = args.iter().position(|a| a == "--child-scroll") {
         return scroll::child(&args[i + 1..]);
     }
+    if let Some(i) = args.iter().position(|a| a == "--child-speedometer") {
+        return speedometer::child(&args[i + 1..]);
+    }
     if let Some(i) = args.iter().position(|a| a == "--child-boot") {
         return boot_suite::child(&args[i + 1..]);
     }
@@ -631,6 +639,10 @@ fn run() {
     // Opt-in: `--only scroll` (frame times while scrolling, tasks/compositor.md).
     if only.iter().any(|o| o == "scroll") {
         report["scroll"] = scroll::suite(&cfg);
+    }
+    // Opt-in: `--only speedometer` (tasks/speedometer.md).
+    if only.iter().any(|o| o == "speedometer") {
+        report["speedometer"] = speedometer::suite(&cfg);
     }
     if want("first") && !args.iter().any(|a| a == "--no-net") {
         report["first"] = firstload::suite(&cfg);

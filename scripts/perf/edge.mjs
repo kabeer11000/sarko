@@ -1,5 +1,7 @@
 // Edge side of the sarko vs Edge comparison (sarko side: bench --only cmp; tasks/perf2.md).
 // node scripts/perf/edge.mjs [name,name...]   (sites: spikes/blitz-arena/tests/bench/cmp-sites.txt)
+// node scripts/perf/edge.mjs --speedometer [iterations] [suites]   (tasks/speedometer.md; the
+//   benchmark copy as for bench --only speedometer: SARKO_SPEEDOMETER or .verify/speedometer)
 // Headless Edge, own profile under .verify/bench, 1100x800 viewport, driven over the DevTools
 // protocol. Each site loads once to warm the HTTP cache (sarko's profile cache is warm too),
 // then is measured on a second load. Main-thread time comes from Performance.getMetrics
@@ -7,11 +9,13 @@
 // private memory from Win32_Process over Edge's process tree.
 import { spawn, execFileSync } from 'node:child_process';
 import { readFileSync, rmSync, existsSync, mkdirSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { createServer } from 'node:http';
+import { join, resolve, normalize, extname } from 'node:path';
 
 const repo = resolve(import.meta.dirname, '../..');
 const tests = join(repo, 'spikes/blitz-arena/tests');
-const only = process.argv[2]?.split(',');
+const speedo = process.argv[2] === '--speedometer';
+const only = speedo ? null : process.argv[2]?.split(',');
 const sites = readFileSync(join(tests, 'bench/cmp-sites.txt'), 'utf8').split(/\r?\n/)
   .filter(l => l.trim() && !l.startsWith('#')).map(l => l.split(' '))
   .filter(([n]) => !only || only.includes(n))
@@ -123,7 +127,45 @@ async function measure(name, url) {
   return v;
 }
 
+// Speedometer: served from 127.0.0.1 like sarko's run; same JSON shape as bench's child.
+async function speedometer(iter, suites) {
+  const dir = process.env.SARKO_SPEEDOMETER || join(repo, '.verify/speedometer');
+  const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2' };
+  const server = createServer((req, res) => {
+    let path = normalize(decodeURIComponent(req.url.split(/[?#]/)[0])).replace(/^[\\/]+/, '');
+    if (path === '' || /[\\/]$/.test(path)) path += 'index.html'; // Perf-Dashboard loads public/v3/
+    if (path.startsWith('..')) { res.writeHead(404); res.end(); return; }
+    try { const b = readFileSync(join(dir, path)); res.writeHead(200, { 'content-type': types[extname(path)] || 'application/octet-stream' }); res.end(b); }
+    catch { res.writeHead(404); res.end(); }
+  }).listen(0, '127.0.0.1');
+  await new Promise(r => server.on('listening', r));
+  const url = `http://127.0.0.1:${server.address().port}/index.html?startAutomatically&iterationCount=${iter}${suites ? '&suites=' + suites : ''}`;
+  const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+  const { sessionId: s } = await send('Target.attachToTarget', { targetId, flatten: true });
+  const evalP = async expr => (await send('Runtime.evaluate', { expression: expr, returnByValue: true }, s)).result.value;
+  const t0 = Date.now();
+  await send('Page.navigate', { url }, s);
+  let v = null;
+  for (let k = 1; !v && Date.now() - t0 < 1800e3; k++) {
+    await sleep(500);
+    if (k % 20 === 0) process.stderr.write(`edge: speedometer ${await evalP(`(globalThis.benchmarkClient?._finishedTestCount ?? '-') + '/' + (globalThis.benchmarkClient?.stepCount ?? '-') + ' ' + location.href`)}\n`);
+    v = await evalP(`(() => { const c = globalThis.benchmarkClient; if (!c || !c._hasResults) return null;
+      const m = {}; for (const [k, x] of Object.entries(c.metrics)) if (!k.startsWith('Iteration-')) m[k] = Math.round(x.mean * 1000) / 1000;
+      const sc = c.metrics.Score; return { score: sc ? sc.mean : null, score_delta: sc ? sc.delta : null, metrics: m }; })()`);
+  }
+  server.close();
+  v = v || { error: 'not finished' };
+  v.wall_s = (Date.now() - t0) / 1000; v.iterations = iter; v.browser = 'edge';
+  return v;
+}
+
 const rows = [];
+if (speedo) {
+  console.log(JSON.stringify(await speedometer(Number(process.argv[3] || 5), process.argv[4])));
+  ws.close();
+  try { execFileSync('taskkill', ['/PID', String(edge.pid), '/T', '/F'], { stdio: 'ignore' }); } catch {}
+  process.exit(0);
+}
 for (const [n, u] of sites) {
   process.stderr.write(`edge: ${n}\n`);
   try { rows.push(await measure(n, u)); } catch (e) { rows.push({ name: n, error: String(e).slice(0, 120) }); }
