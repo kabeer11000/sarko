@@ -648,6 +648,7 @@
     for (const k of ['appendChild', 'insertBefore', 'removeChild', 'replaceChild', 'append', 'prepend', 'contains', 'hasChildNodes']) tree[k] = { value: q(k) };
     for (const k of ['childNodes', 'firstChild', 'lastChild', 'children', 'firstElementChild', 'lastElementChild', 'childElementCount']) tree[k] = { get: () => root[k] };
     tree.documentElement = { get: () => root.firstElementChild };
+    tree.__root = { value: root }; // webstd/selection.js asDocument (an empty document has no documentElement)
     tree.head = { get: () => root.querySelector('html > head') };
     tree.body = { get: () => root.querySelector('html > body') };
     return Object.defineProperties({ nodeType: 9, nodeName: '#document', title: title || '', defaultView: null, readyState: 'complete',

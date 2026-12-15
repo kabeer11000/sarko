@@ -430,7 +430,7 @@
   const origHTML = impl.createHTMLDocument, origXML = impl.createDocument;
   const docMethods = ['createElement', 'createElementNS', 'createTextNode', 'createComment', 'createDocumentFragment', 'importNode', 'adoptNode', 'createTreeWalker', 'getElementById', 'getElementsByTagName'];
   const asDocument = (d, contentType) => {
-    const root = d.documentElement.parentNode;
+    const root = d.__root;
     const HTML = 'http://www.w3.org/1999/xhtml';
     const docEl = () => { for (let c = root.firstChild; c; c = c.nextSibling) if (c.nodeType === 1) return c; return null; };
     // https://html.spec.whatwg.org/multipage/dom.html#the-body-element-2 (and the head element):
@@ -478,7 +478,7 @@
   };
   impl.createDocument = function (ns, qname, doctype) {
     const d = asDocument(origXML.call(this, ''), 'application/xml');
-    d.removeChild(d.documentElement);
+    if (d.documentElement) d.removeChild(d.documentElement);
     if (doctype) d.appendChild(doctype);
     if (qname) d.appendChild(d.createElementNS(ns, String(qname)));
     return d;
