@@ -63,7 +63,7 @@ frame ends that process's connection.
 
 | tag | direction | message | reply |
 |---|---|---|---|
-| 1 | B->C | `Open {url, dir}` new tab; `dir` only for page storage until it is brokered (sandbox.md) | `State` |
+| 1 | B->C | `Open {url, dir}` new tab; `dir` = the tab folder, used only by the in-process bfcache now (storage is brokered, tasks/process2.md) | `State` |
 | 2 | B->C | `Navigate {url}` | `State` |
 | 3 | B->C | `Revive {file, history, hist}` (`file`: snapshot handle from `Child::send_file`, read-write) | `Revived {us}` / `Error` |
 | 10..14 | B->C | `PointerMove/Down/Up {x, y, button, mods}`, `PointerLeave`, `Wheel {x, y, dy}` (window coordinates, mods = ctrl 1, shift 2, alt 4) | `State` / `Dirty` / `OpenTab` |
@@ -71,9 +71,12 @@ frame ends that process's connection.
 | 17 | B->C | `Text {text, mods}` (an unhandled " " scrolls) | - |
 | 18 | B->C | `Resize {w, h}` (within the section's capacity) | `Dirty` |
 | 19 | B->C | `Go {delta}` (-1 back, 1 forward, 0 reload) | `State` |
-| 6 | B->C | `Render` | `Frame {w, h, us}` (pixels in the section) |
+| 6 | B->C | `Render {scene}` (`scene`: record a vello scene for the broker's GPU, ipc/scene.rs) | `Frame {w, h, us, scene}` (section: pixels, or `scene` bytes of encoded scene) |
 | 7 | B->C | `Hibernate {durable, file}` (`file`: an empty file from the broker) | `Hibernated {history, hist, bytes, us, in_place}` + exit (`in_place`: rewritten into the `Revive` file instead), or `Error` ("still loading") |
-| 8 | B->C | `FetchDone {id, Ok(url, status, content_type, body) / Err}` | - |
+| 8 | B->C | `FetchDone {id, Ok(url, status, content_type, body) / Err}` (`Err(DOWNLOADED<path>)`: the broker saved a download) | - |
+| 21 | B->C | `CallDone {id, Ok(bytes) / Err}` | - |
+| 22 | B->C | `LsChanged {origin, op, key, value}`: another process wrote localStorage of a cached origin | - |
+| 74 | C->B | `Call {id, op, url, a, b, reply}`: storage ops 300-309, clipboard, file picks, LS_LOAD (`ipc::op`) | `CallDone` when `reply` |
 | 9 | B->C | `Crash` (selftest only) | process faults |
 | 64 | C->B | `Ready {backend, fonts, init_us, probe}` | - |
 | 65 | C->B | `State {url, title, loading, history, hist, hover, cursor}` (on change) | - |
@@ -247,20 +250,17 @@ in-process one:
 7. Crashed tab: the pipe closes, the tab is titled "crashed: ..." and reloads when activated;
    the browser keeps running.
 
-Not done in process mode: GPU presentation; text editing in the address bar is unchanged
-(shell-side); clipboard inside pages (the job's UI restrictions block the clipboard in the
-content process: copy/paste must be brokered, a `Clipboard` message pair); IME; file pickers;
-downloads (the broker's fetch handler would be the place).
+Brokered since process2 (tasks/process2.md): storage, clipboard, file pickers, downloads,
+the HTTP auth prompt, GPU presentation. Not done in process mode: media playback (section 5
+of process2.md), the bfcache (writes into the tab folder), retained layers and GPU CSS filters
+for content frames.
 
 ### GPU / rasterising
 
-Frames are CPU-rastered in the content process and copied (1100 x 706 x 4 bytes = 3.1 MB per
-frame, about 1 ms) into the broker. Measured cost of that choice: no GPU in the browser in
-process mode, paint 8-60 ms per frame on the CPU. Next step (not landed): the content process
-records the Vello scene (it already paints through render.rs's `Outside` painter with all
-caches outside the arena) and sends its encoding; the broker rasterises it on its GPU and
-presents. Glyph atlases and decoded images then live once in the broker instead of per
-process; images must be shared by section.
+With a GPU in the broker (default), content processes record vello scenes and the broker
+rasters them with the chrome (tasks/process2.md section 2). Without one, frames are
+CPU-rastered in the content process and copied (1100 x 706 x 4 bytes = 3.1 MB per frame,
+about 1 ms) into the broker.
 
 ### sarko-host (not started)
 
