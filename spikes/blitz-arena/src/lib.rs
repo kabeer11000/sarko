@@ -39,6 +39,7 @@ pub mod common;
 pub mod dnd;
 pub mod editing;
 pub mod embed;
+pub mod devtools;
 pub mod engine;
 pub mod forms;
 pub mod frames;

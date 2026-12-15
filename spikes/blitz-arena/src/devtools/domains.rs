@@ -1,0 +1,423 @@
+//! CDP command handlers: Browser, Target, Page, Emulation, Input, Network/Log switches and the
+//! sarko domain (Sarko.hibernate / Sarko.revive). Runtime, DOM and CSS commands go to the
+//! page (page.js); unknown methods answer `{}` so front ends that probe optional domains go on.
+
+use super::cdp::{index, tab_of, target_id, Devtools, Route};
+use crate::engine::{App, Root, State, CHROME_H};
+use crate::input::Mods;
+use serde_json::{json, Value};
+
+impl Devtools {
+    pub(super) fn command(&mut self, app: &mut App, conn: u32, text: &str) {
+        let Ok(msg) = serde_json::from_str::<Value>(text) else { return };
+        let id = msg["id"].clone();
+        let method = msg["method"].as_str().unwrap_or("").to_string();
+        let p = msg.get("params").cloned().unwrap_or(json!({}));
+        let session = msg["sessionId"].as_str().unwrap_or("").to_string();
+        let tab = self.conns.get(&conn).and_then(|c| c.sessions.get(&session)).map(|s| s.tab);
+        if !session.is_empty() && tab.is_none() {
+            return self.reply(conn, &session, &id, Err(format!("Session with given id not found: {session}")));
+        }
+        // Runtime/DOM/CSS in the page (answered now, or later for awaitPromise).
+        let page_side = (method.starts_with("DOM.") || method.starts_with("CSS.") || method.starts_with("Runtime."))
+            && !matches!(method.as_str(), "DOM.enable" | "DOM.disable" | "CSS.enable" | "CSS.disable" | "Runtime.enable" | "Runtime.disable" | "Runtime.runIfWaitingForDebugger" | "Runtime.addBinding" | "Runtime.removeBinding" | "Runtime.setAsyncCallStackDepth" | "Runtime.discardConsoleEntries" | "Runtime.getIsolateId" | "Runtime.getHeapUsage");
+        if page_side {
+            // A context id picks the tab when the session does not (browser-level evaluate).
+            let tab = p["executionContextId"].as_i64().or(p["contextId"].as_i64()).and_then(|c| self.ctxs.get(&c).copied()).or(tab);
+            let res = match tab.and_then(|t| index(app, t)) {
+                Some(i) => self.page_call(app, i, &method, &p, Route { conn, session: session.clone(), id: id.clone() }),
+                None => Err("no target for this command".into()),
+            };
+            if let Err(e) = res {
+                self.reply(conn, &session, &id, Err(e));
+            }
+            return;
+        }
+        let res = self.handle(app, conn, &session, tab, &method, &p);
+        self.reply(conn, &session, &id, res);
+        if method == "Runtime.enable" {
+            // Contexts are announced after the enable reply, as Chrome does.
+            if let Some(tab) = tab {
+                let t = self.track(tab);
+                let (ctx, worlds) = (t.ctx, t.worlds.clone());
+                let ev = self.ctx_event(app, tab, ctx, None);
+                self.emit_one(conn, &session, "Runtime.executionContextCreated", ev);
+                for w in worlds {
+                    let id = self.new_ctx(tab);
+                    let ev = self.ctx_event(app, tab, id, Some(&w));
+                    self.emit_one(conn, &session, "Runtime.executionContextCreated", ev);
+                }
+            }
+        }
+    }
+
+    fn emit_one(&self, conn: u32, session: &str, method: &str, params: Value) {
+        let mut m = json!({ "method": method, "params": params });
+        if !session.is_empty() {
+            m["sessionId"] = json!(session);
+        }
+        self.send(conn, &m);
+    }
+
+    fn sess(&mut self, conn: u32, session: &str, f: impl FnOnce(&mut super::cdp::Sess)) {
+        if let Some(s) = self.conns.get_mut(&conn).and_then(|c| c.sessions.get_mut(session)) {
+            f(s);
+        }
+    }
+
+    fn handle(&mut self, app: &mut App, conn: u32, session: &str, tab: Option<u64>, method: &str, p: &Value) -> Result<Value, String> {
+        let target = |p: &Value| p["targetId"].as_str().and_then(tab_of).or(tab).and_then(|t| index(app, t)).ok_or_else(|| "No target with given id found".to_string());
+        let need = || tab.and_then(|t| index(app, t)).ok_or_else(|| format!("'{method}' needs a page session"));
+        let s = |b: bool| move |x: &mut super::cdp::Sess| x.runtime = b;
+        Ok(match method {
+            "Browser.getVersion" => json!({ "protocolVersion": "1.3", "product": super::product(), "revision": "", "userAgent": crate::net::user_agent(), "jsVersion": "" }),
+            "Browser.close" => {
+                self.quit = true;
+                json!({})
+            }
+            "Browser.getWindowForTarget" => json!({ "windowId": 1, "bounds": { "left": 0, "top": 0, "width": app.w, "height": app.h, "windowState": "normal" } }),
+            "Target.getBrowserContexts" => json!({ "browserContextIds": [] }),
+            "Target.setDiscoverTargets" => {
+                let on = p["discover"].as_bool().unwrap_or(false);
+                if let Some(c) = self.conns.get_mut(&conn) {
+                    c.discover = on;
+                }
+                if on {
+                    for t in app.tabs.iter().map(|t| t.id).collect::<Vec<_>>() {
+                        self.send(conn, &json!({ "method": "Target.targetCreated", "params": { "targetInfo": self.target_info(app, t) } }));
+                    }
+                }
+                json!({})
+            }
+            "Target.setAutoAttach" if session.is_empty() => {
+                let on = p["autoAttach"].as_bool().unwrap_or(false);
+                let was = self.conns.get(&conn).is_some_and(|c| c.auto_attach);
+                if let Some(c) = self.conns.get_mut(&conn) {
+                    c.auto_attach = on;
+                }
+                if on && !was {
+                    for t in app.tabs.iter().map(|t| t.id).collect::<Vec<_>>() {
+                        self.track(t);
+                        self.attach(app, conn, t);
+                    }
+                }
+                json!({})
+            }
+            "Target.getTargets" => json!({ "targetInfos": app.tabs.iter().map(|t| self.target_info(app, t.id)).collect::<Vec<_>>() }),
+            "Target.getTargetInfo" => match p["targetId"].as_str().and_then(tab_of).or(tab) {
+                Some(t) => json!({ "targetInfo": self.target_info(app, t) }),
+                None => json!({ "targetInfo": { "targetId": self.browser_id, "type": "browser", "title": "", "url": "", "attached": true, "canAccessOpener": false } }),
+            },
+            "Target.attachToTarget" => {
+                let i = target(p)?;
+                let tab = app.tabs[i].id;
+                let _ = self.live(app, i); // a hibernated tab revives on attach
+                self.track(tab);
+                json!({ "sessionId": self.attach(app, conn, tab) })
+            }
+            "Target.detachFromTarget" => {
+                let sid = p["sessionId"].as_str().unwrap_or(session).to_string();
+                if let Some(c) = self.conns.get_mut(&conn) {
+                    if let Some(s) = c.sessions.remove(&sid) {
+                        self.send(conn, &json!({ "method": "Target.detachedFromTarget", "params": { "sessionId": sid, "targetId": target_id(s.tab) } }));
+                    }
+                }
+                json!({})
+            }
+            "Target.createTarget" if self.own_tabs => {
+                let url = p["url"].as_str().filter(|u| !u.is_empty()).map_or("about:blank".to_string(), crate::engine::normalize_url);
+                let cur = app.active;
+                app.new_tab(&url);
+                let t = app.tabs[app.tabs.len() - 1].id;
+                if p["background"].as_bool() == Some(true) && cur < app.tabs.len() {
+                    app.activate(cur);
+                }
+                // Announce (and auto-attach) now, so the reply follows attachedToTarget.
+                self.after_created(app, t);
+                json!({ "targetId": target_id(t) })
+            }
+            "Target.closeTarget" if self.own_tabs => {
+                let i = target(p)?;
+                app.close_tab(i);
+                json!({ "success": true })
+            }
+            "Target.createTarget" | "Target.closeTarget" => return Err("the embedder owns this browser's views".into()),
+            "Target.createBrowserContext" => return Err("browser contexts are not supported (one profile per process)".into()),
+            "Target.activateTarget" | "Page.bringToFront" => {
+                let i = target(p)?;
+                app.activate(i);
+                json!({})
+            }
+            "Runtime.enable" => {
+                self.sess(conn, session, s(true));
+                json!({})
+            }
+            "Runtime.disable" => {
+                self.sess(conn, session, s(false));
+                json!({})
+            }
+            "Page.enable" => {
+                self.sess(conn, session, |x| x.page = true);
+                json!({})
+            }
+            "Page.disable" => {
+                self.sess(conn, session, |x| x.page = false);
+                json!({})
+            }
+            "Page.setLifecycleEventsEnabled" => {
+                let on = p["enabled"].as_bool().unwrap_or(false);
+                self.sess(conn, session, |x| x.lifecycle = on);
+                json!({})
+            }
+            "Network.enable" => {
+                self.sess(conn, session, |x| x.network = true);
+                json!({})
+            }
+            "Network.disable" => {
+                self.sess(conn, session, |x| x.network = false);
+                json!({})
+            }
+            "Page.navigate" => {
+                let i = need()?;
+                let url = crate::engine::normalize_url(p["url"].as_str().ok_or("url required")?);
+                let loader = self.loader();
+                let t = app.tabs[i].id;
+                self.track(t).loader = loader.clone();
+                app.load(i, url, true);
+                json!({ "frameId": target_id(t), "loaderId": loader })
+            }
+            "Page.reload" => {
+                let i = need()?;
+                let loader = self.loader();
+                self.track(app.tabs[i].id).loader = loader;
+                if p["ignoreCache"].as_bool() == Some(true) { app.reload_hard(i) } else { app.reload(i) }
+                json!({})
+            }
+            "Page.stopLoading" => {
+                app.stop(need()?);
+                json!({})
+            }
+            "Page.getNavigationHistory" => {
+                let t = &app.tabs[need()?];
+                json!({ "currentIndex": t.hist, "entries": t.history.iter().enumerate().map(|(k, u)| json!({ "id": k, "url": u, "userTypedURL": u, "title": if k == t.hist { t.title.as_str() } else { "" }, "transitionType": "link" })).collect::<Vec<_>>() })
+            }
+            "Page.navigateToHistoryEntry" => {
+                let i = need()?;
+                let delta = p["entryId"].as_i64().unwrap_or(0) - app.tabs[i].hist as i64;
+                app.go(i, delta as isize);
+                json!({})
+            }
+            "Page.getFrameTree" => json!({ "frameTree": { "frame": self.frame(app, tab.ok_or("needs a page session")?), "childFrames": [] } }),
+            "Page.getResourceTree" => json!({ "frameTree": { "frame": self.frame(app, tab.ok_or("needs a page session")?), "childFrames": [], "resources": [] } }),
+            "Page.createIsolatedWorld" => {
+                let t = tab.ok_or("needs a page session")?;
+                let name = p["worldName"].as_str().unwrap_or("").to_string();
+                let tr = self.track(t);
+                if !tr.worlds.contains(&name) {
+                    tr.worlds.push(name.clone());
+                }
+                let id = self.new_ctx(t);
+                let ev = self.ctx_event(app, t, id, Some(&name));
+                self.emit(t, |s| s.runtime, "Runtime.executionContextCreated", ev);
+                json!({ "executionContextId": id })
+            }
+            "Page.addScriptToEvaluateOnNewDocument" => json!({ "identifier": "1" }),
+            "Page.getLayoutMetrics" => {
+                let i = need()?;
+                let vp = app.page_viewport(i);
+                let s = (vp.hidpi_scale * vp.zoom) as f64;
+                let (w, h) = (vp.window_size.0 as f64 / s, vp.window_size.1 as f64 / s);
+                let r = app.tabs[i].root();
+                let y = r.as_ref().map_or(0.0, |r| r.scroll);
+                let (cw, ch) = r.map_or((w, h), |r| {
+                    let doc: &blitz_dom::BaseDocument = &r.doc;
+                    doc.try_root_element().map_or((w, h), |e| (e.scroll_width().max(w as f32) as f64, e.scroll_height().max(h as f32) as f64))
+                });
+                let lv = json!({ "pageX": 0, "pageY": y, "clientWidth": w, "clientHeight": h });
+                let vv = json!({ "offsetX": 0, "offsetY": 0, "pageX": 0, "pageY": y, "clientWidth": w, "clientHeight": h, "scale": 1, "zoom": 1 });
+                let cs = json!({ "x": 0, "y": 0, "width": cw, "height": ch });
+                json!({ "layoutViewport": lv, "visualViewport": vv, "contentSize": cs, "cssLayoutViewport": lv, "cssVisualViewport": vv, "cssContentSize": cs })
+            }
+            "Page.captureScreenshot" => {
+                let i = need()?;
+                json!({ "data": self.screenshot(app, i)? })
+            }
+            "Emulation.setDeviceMetricsOverride" => {
+                let i = need()?;
+                let s = p["deviceScaleFactor"].as_f64().filter(|&s| s > 0.0).unwrap_or(1.0);
+                let (w, h) = (p["width"].as_f64().unwrap_or(0.0), p["height"].as_f64().unwrap_or(0.0));
+                let cur = app.page_viewport(i);
+                let w = if w > 0.0 { (w * s).round() as u32 } else { cur.window_size.0 };
+                let h = if h > 0.0 { (h * s).round() as u32 } else { cur.window_size.1 };
+                let id = app.tabs[i].id;
+                crate::arena::outside(|| app.shell.viewports.insert(id, blitz_traits::shell::Viewport::new(w, h, s as f32, blitz_traits::shell::ColorScheme::Light)));
+                app.content_dirty = true;
+                json!({})
+            }
+            "Emulation.clearDeviceMetricsOverride" => {
+                let id = app.tabs[need()?].id;
+                app.shell.viewports.remove(&id);
+                app.content_dirty = true;
+                json!({})
+            }
+            "Input.dispatchMouseEvent" => {
+                let i = need()?;
+                self.live(app, i)?;
+                mouse(app, i, p);
+                json!({})
+            }
+            "Input.dispatchKeyEvent" | "Input.insertText" => {
+                let i = need()?;
+                self.live(app, i)?;
+                key(app, i, method, p);
+                json!({})
+            }
+            "Sarko.hibernate" => {
+                let i = target(p)?;
+                let (ms, bytes) = app.sleep(i)?;
+                json!({ "ms": ms, "bytes": bytes })
+            }
+            "Sarko.revive" => {
+                let i = target(p)?;
+                json!({ "ms": app.wake(i)? })
+            }
+            "Sarko.getTargetState" => {
+                let i = target(p)?;
+                json!({ "state": match app.tabs[i].state { State::Live(_) => "live", State::Asleep(_) => "hibernated", State::Blank => "blank" } })
+            }
+            _ => json!({}),
+        })
+    }
+
+    /// Target.createTarget: announce the new tab (and auto-attach) before the reply.
+    fn after_created(&mut self, app: &App, tab: u64) {
+        if self.tracks.contains_key(&tab) {
+            return;
+        }
+        self.track(tab);
+        let info = self.target_info(app, tab);
+        let conns: Vec<(u32, bool, bool)> = self.conns.iter().map(|(&k, c)| (k, c.discover || c.auto_attach, c.auto_attach)).collect();
+        for (conn, announce, auto) in conns {
+            if announce {
+                self.send(conn, &json!({ "method": "Target.targetCreated", "params": { "targetInfo": info } }));
+            }
+            if auto {
+                self.attach(app, conn, tab);
+            }
+        }
+    }
+
+    /// Call page.js in tab `i`; the reply comes through op 1120 (now or after a promise).
+    fn page_call(&mut self, app: &mut App, i: usize, method: &str, p: &Value, route: Route) -> Result<(), String> {
+        self.live(app, i)?;
+        let tab = &app.tabs[i];
+        let (Some(a), Some(r)) = (tab.arena(), tab.root()) else { return Err("page is loading".into()) };
+        let root = r as *mut Root;
+        let call = self.next_call;
+        self.next_call += 1;
+        self.calls.insert(call, route);
+        let req = json!({ "m": method, "p": p }).to_string();
+        let ret = a.enter(|| {
+            let ctx = crate::jsdom::ensure_ctx(root);
+            if ctx.is_null() {
+                return -1.0;
+            }
+            let mut v = crate::js::call(ctx, "__sarko_cdp", call as f64, Some(&req));
+            if v == 0.0 {
+                super::install(ctx); // a context from a process without the server
+                v = crate::js::call(ctx, "__sarko_cdp", call as f64, Some(&req));
+            }
+            v
+        });
+        // Synchronous replies are already queued: send them now, in order.
+        let outs = std::mem::take(&mut *super::mut_lock(&super::OUT));
+        for (id, json) in outs {
+            self.page_reply(id, &json);
+        }
+        if ret <= 0.0 && self.calls.remove(&call).is_some() {
+            return Err("the page has no JavaScript context".into());
+        }
+        Ok(())
+    }
+
+    /// PNG of tab `i` at its viewport, painted by an offscreen CPU renderer owned here (the
+    /// window's renderer, if any, is put back untouched).
+    fn screenshot(&mut self, app: &mut App, i: usize) -> Result<String, String> {
+        self.live(app, i)?;
+        let vp = app.page_viewport(i);
+        let (w, h) = (vp.window_size.0.max(1), vp.window_size.1.max(1));
+        let mut r = crate::arena::outside(|| self.shot.take().unwrap_or_else(|| crate::render::Renderer::offscreen(crate::render::Want::Cpu, w, h)));
+        r.set_scale(1.0);
+        r.resize(w, h);
+        let prev = app.renderer.replace(r);
+        let dirty = app.content_dirty;
+        app.render_tab(i, vp, (0, 0, w, h), &mut []);
+        let px = app.renderer.as_mut().and_then(|r| r.present()).map(|p| p.to_vec());
+        self.shot = std::mem::replace(&mut app.renderer, prev);
+        app.content_dirty = true; // the window repaints its own frame
+        let _ = dirty;
+        let px = px.ok_or("nothing was painted")?;
+        let png = crate::embed::encode_png(w, h, &px)?;
+        use base64::Engine;
+        Ok(base64::engine::general_purpose::STANDARD.encode(png))
+    }
+}
+
+/// CDP modifiers bit field: Alt 1, Ctrl 2, Meta 4, Shift 8.
+fn mods(p: &Value) -> Mods {
+    let m = p["modifiers"].as_u64().unwrap_or(0);
+    Mods { alt: m & 1 != 0, ctrl: m & 2 != 0, shift: m & 8 != 0 }
+}
+
+/// Input goes through the engine's own input methods (input.rs), as the testdriver and
+/// embedders do, never the OS. They act on the active tab: tab `i` is made active meanwhile.
+fn mouse(app: &mut App, i: usize, p: &Value) {
+    let prev = std::mem::replace(&mut app.active, i);
+    let (x, y) = (p["x"].as_f64().unwrap_or(0.0) as f32, p["y"].as_f64().unwrap_or(0.0) as f32 + CHROME_H as f32);
+    let b = match p["button"].as_str() {
+        Some("middle") => 1,
+        Some("right") => 2,
+        _ => 0,
+    };
+    let m = mods(p);
+    app.tick_input();
+    match p["type"].as_str() {
+        Some("mousePressed") => {
+            app.pointer_move(x, y, m);
+            app.pointer_down(x, y, b, m);
+        }
+        Some("mouseReleased") => app.pointer_up(x, y, b, m),
+        Some("mouseWheel") => app.wheel(x, y, -p["deltaX"].as_f64().unwrap_or(0.0), -p["deltaY"].as_f64().unwrap_or(0.0)),
+        _ => app.pointer_move(x, y, m),
+    }
+    app.tick_input();
+    if prev < app.tabs.len() {
+        app.active = prev;
+    }
+}
+
+fn key(app: &mut App, i: usize, method: &str, p: &Value) {
+    let prev = std::mem::replace(&mut app.active, i);
+    app.tick_input();
+    let text = p["text"].as_str().unwrap_or("");
+    let k = p["key"].as_str().unwrap_or("");
+    let code = p["code"].as_str().unwrap_or("");
+    let m = mods(p);
+    match (method, p["type"].as_str()) {
+        ("Input.insertText", _) | (_, Some("char")) => {
+            app.text_input(text);
+        }
+        (_, Some("keyUp")) => app.key_up(k, code, m),
+        (_, t) => {
+            let took = app.key_down(k, code, m);
+            // keyDown with text types it (rawKeyDown does not), as in Chrome.
+            if t == Some("keyDown") && !took && !text.is_empty() && !m.ctrl && !text.chars().any(char::is_control) {
+                app.text_input(text);
+            }
+        }
+    }
+    app.tick_input();
+    if prev < app.tabs.len() {
+        app.active = prev;
+    }
+}

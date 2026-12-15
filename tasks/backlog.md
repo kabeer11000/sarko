@@ -58,7 +58,7 @@ Measured with the bench + corpus, not by feel:
 - [wip] P0 Intl (NumberFormat/DateTimeFormat/PluralRules/Collator/...): stopgap for QuickJS (web-apis
   stream); SpiderMonkey brings ICU Intl natively. Seen on oee.procheck.io (React Intl).
 - [todo] P1 Microtask/task/rendering event loop semantics (rAF timed to frames, task queues)
-- [todo] P1 Error reporting to a console UI; DevTools-lite (DOM tree, console, network log)
+- [wip] P1 DevTools: CDP subset over WebSocket (browser + sarko-host; Puppeteer and Playwright connectOverCDP work) -- devtools.md; native inspector UI (DOM tree, network log) still todo
 - [todo] P2 WebAssembly (comes with the JIT engine), SharedArrayBuffer, Atomics
 
 ## DOM, CSS, layout (Blitz gaps from layout-triage.md)

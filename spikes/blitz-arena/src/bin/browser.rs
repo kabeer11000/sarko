@@ -119,6 +119,10 @@ fn selftest_run(app: &mut App, child: bool) {
     if std::env::args().any(|a| a == "--media") {
         std::process::exit(if blitz_arena::media::selftest::run(app, child) { 0 } else { 1 });
     }
+    if std::env::args().any(|a| a == "--cdp") {
+        // devtools stream: CDP over WebSocket against headless children (src/devtools).
+        std::process::exit(if blitz_arena::devtools::selftest::run() { 0 } else { 1 });
+    }
     let sites = ["https://example.com/", "https://news.ycombinator.com/", "https://en.wikipedia.org/wiki/Hibernation_(computing)"];
     let args: Vec<String> = std::env::args().collect();
     if let Some(i) = args.iter().position(|a| a == "--probe") {
@@ -425,7 +429,7 @@ impl GpuGuard {
 #[cfg_attr(not(windows), allow(unused_variables))] // gui, shown: the Win32 message box
 fn install_crash_report(dir: &std::path::Path) {
     let log = dir.join("crash.log");
-    let gui = !std::env::args().any(|a| a.starts_with("--selftest"));
+    let gui = !std::env::args().any(|a| a.starts_with("--selftest") || a == "--headless");
     let shown = std::sync::atomic::AtomicBool::new(false);
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -488,6 +492,14 @@ unsafe extern "system" fn on_fatal(ep: *const windows_sys::Win32::System::Diagno
     0 // EXCEPTION_CONTINUE_SEARCH: let Windows end the process as before
 }
 
+/// `--headless`: no window, driven over CDP (src/devtools `headless`).
+fn headless(files: blitz_arena::engine::Files, statics_fp: usize, chrome: Arena, dir: std::path::PathBuf, idle: Duration, statics: Arena) {
+    let mut app = new_app(files, statics_fp, chrome, dir, (1280, 720 + CHROME_H), idle);
+    blitz_arena::devtools::headless(&mut app);
+    drop(app);
+    drop(statics);
+}
+
 fn main() {
     // Never return from main: libc would then run SpiderMonkey's static destructors on whichever
     // world is live (src/js_sm/hooks); process::exit takes the hooked exit.
@@ -548,6 +560,10 @@ fn run() {
     os_win::register_drops(hwnd); // drops from other applications (src/dnd)
 
     let idle = blitz_arena::chrome::settings::idle_after(&settings);
+    if std::env::args().any(|a| a == "--headless") {
+        // No window: the browser is driven over CDP (--remote-debugging-port, src/devtools).
+        return headless(files, statics_fp, chrome, dir, idle, statics);
+    }
     let (w0, h0) = window.get_size();
     let css = |v: usize| (v as f64 / scale).ceil() as usize;
     let mut app = new_app(files, statics_fp, chrome, dir.clone(), (css(w0).max(1), css(h0).max(CHROME_H + 1)), idle);
@@ -585,6 +601,8 @@ fn run() {
         app.new_tab(&normalize_url(&arg));
     }
 
+    // Chrome DevTools Protocol server (--remote-debugging-port / SARKO_CDP_PORT, src/devtools).
+    let mut devtools = blitz_arena::devtools::port_arg().and_then(|port| blitz_arena::devtools::Devtools::start(&mut app, port, true, || {}).map_err(|e| eprintln!("{e}")).ok());
     let mut buf: Vec<u32> = Vec::new();
     // Mouse buttons (left, middle, right): down last frame, and whether the press began on
     // the page (its release then goes to the page too, wherever the pointer is).
@@ -826,6 +844,12 @@ fn run() {
             app.wheel(vw as f32 / 2.0, (CHROME_H as u32 + vh / 2) as f32, 0.0, autoscroll);
             if app.tabs[app.active].root().is_some_and(|r| r.scroll == before) {
                 autoscroll = -autoscroll; // bounce at the ends
+            }
+        }
+        if let Some(d) = devtools.as_mut() {
+            d.pump(&mut app);
+            if d.quit {
+                break;
             }
         }
         app.pump_network();

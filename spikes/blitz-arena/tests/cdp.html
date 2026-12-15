@@ -1,0 +1,22 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>CDP fixture</title>
+<style>
+  body { margin: 0; font: 16px sans-serif; }
+  #btn { position: absolute; left: 40px; top: 60px; width: 160px; height: 50px; display: block; }
+  #inp { position: absolute; left: 40px; top: 140px; width: 200px; }
+</style>
+</head>
+<body>
+<h1 id="head">CDP fixture</h1>
+<button id="btn">Click me</button>
+<input id="inp">
+<script>
+  window.clicks = 0;
+  document.getElementById('btn').addEventListener('click', () => { window.clicks++; });
+  console.log('fixture-ready');
+</script>
+</body>
+</html>

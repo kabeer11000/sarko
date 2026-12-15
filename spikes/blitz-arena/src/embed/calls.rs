@@ -8,7 +8,7 @@ use crate::net;
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
-fn encode_png(w: u32, h: u32, px: &[u32]) -> Result<Vec<u8>, String> {
+pub(crate) fn encode_png(w: u32, h: u32, px: &[u32]) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     let mut enc = png::Encoder::new(&mut out, w, h);
     enc.set_color(png::ColorType::Rgb);

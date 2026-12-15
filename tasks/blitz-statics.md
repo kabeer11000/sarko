@@ -218,3 +218,21 @@ still there), a revive in another process dangles.
   is on the system heap and never captured by a tab arena; a fresh process builds it again.
 - `BaseDocument::sarko_pending_sheets` and `JsState.css_wait` are plain arena data (request
   ids, node ids); a tab is not hibernated while they are non-empty (fetches pending, `busy()`).
+
+## 2026-12-15: CDP server (devtools stream, tasks/devtools.md)
+- No new dependency (std TcpListener, ring SHA-1, base64, serde_json already linked).
+- Threads: `cdp-accept` (blocks on accept) and one `cdp-conn` per connection (blocks on read),
+  spawned from the main thread outside every arena; they allocate on the system heap and
+  never touch arena memory. Sockets live in `Devtools` (main thread, system heap).
+- Globals in src/devtools/mod.rs: `ENABLED` (AtomicBool), `TX` (the server channel sender +
+  wake fn), queues `OUT` / `LOGS` / `NET`: all const-initialised `Mutex<..>` on the system
+  heap, filled from `arena::outside` (op 1120 copies the page's string out first) or from
+  request worker threads (the Network tap). `IN_CONSOLE` is a const thread_local Cell<bool>.
+- Page side: page.js keeps RemoteObject handles and node ids in the page's JS heap (arena),
+  so they are hibernated with the page and stay valid after revive in another process.
+  Execution context ids, session ids and loader ids are per process (main thread state, not
+  saved): a client reconnecting to a new process gets new ones, as with a new Chrome.
+- `__sarko_cdp_n` (the native handle, non-enumerable) is defined in every context so page.js
+  can be installed lazily in pages that were created in a process without a server.
+- Screenshot renderer: `Devtools.shot`, an offscreen CPU `Renderer` (outside arenas, like the
+  window's), swapped into `App.renderer` for one `render_tab` and swapped back.
