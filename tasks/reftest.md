@@ -83,7 +83,8 @@ the desktop (about 6.4 tests/s; css-flexbox alone: 1027 tests in 62 s). Baseline
 tests/wpt/expect/{css,html,shadow-dom,custom-elements}.reftest.txt.
 Measured with the files served by `python -m http.server` (`SARKO_WPT_SERVER`), because the
 build used had the `.xht` MIME bug below; the serve.rs fix makes the built-in server serve
-the same bytes with the same types. A first run with the bug gave 4462/9908: every `.xht`
+the same bytes with the same types (checked with the fixed build: css/mediaqueries and
+css/CSS2 46/56 on the built-in server, 0 regressions against the baseline). A first run with the bug gave 4462/9908: every `.xht`
 test or reference rendered "Cannot display this file".
 
 Per directory: table in tasks/conformance.md "Reftest baseline".
