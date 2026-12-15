@@ -313,3 +313,29 @@ Counts are failing subtests that share a message, from the run above.
 13. **Smaller and cheap**: compression 0/319 (CompressionStream/DecompressionStream are
     missing), dom/observable 0/259 (Observable is missing; tentative), "ReadableStream is not
     defined" in fetch (fixed on master), OfflineAudioContext is missing (webaudio).
+
+## Post-editing-merge regression fixes (regfix stream, 2026-12-15)
+A WPT compare after merging editing (7467570) flagged three tests. Fixes (branch `regfix`):
+- **dom/nodes/case.html** `getElementsByTagName a:ABC/a:Abc` (also `ABC`/`Abc`): already failing
+  in the baseline, not an editing regression. Root cause: blitz-dom's Stylo glue
+  (`vendor/blitz-dom/src/stylo/dom.rs` `is_html_element_in_html_document`) returned true for
+  every element, so selectors (getElementsByTagName goes through querySelectorAll) lowercased
+  the name for SVG/foreign elements too. Now true only for HTML-namespace elements. 92 -> 96/285.
+- **Document.body.html** "Setting document.body to a new body element": the editing stream's
+  `asDocument` (webstd/selection.js) made `body` a getter only, so the assignment was dropped.
+  Implemented the HTML getter (body or frameset child of the html root) and setter (replace, or
+  append to the document element, HierarchyRequestError otherwise). 11 -> 23/26; the remaining 3
+  are the main `document.body` setter not throwing and HTMLFrameSetElement missing.
+- **dialog-canceling.html** CRASH at `Node::inline_root_ancestor` (`with(id).unwrap()`): layout
+  reconstruction re-parents only the children it keeps. Collapsed whitespace, and the whitespace
+  inside a whitespace-only anonymous block that construction drops, kept `layout_parent` pointing
+  at a freed anonymous block (slab keys are versioned, so `with` panicked). The editing caret
+  (`editing/caret.rs` `to_blitz`) walks such nodes every frame; here the trailing whitespace of
+  a dialog after `button.remove()`. Fix: `resolve_layout_children` clears `layout_parent` of the
+  container's children before collecting (collection sets it again for those kept), and
+  `DocumentMutator::remove_node` clears it on detach. The test now runs (OK, fails on
+  `sendEscKey` from close-watcher helpers not being defined).
+  ponytail: hoisted children of display:contents that are left out are not cleared; clear
+  recursively through contents nodes if that crash site shows up again.
+- Compare vs baseline: dom/nodes 0 regressions (+177 new passes vs the 12-15 baseline),
+  html/dom 0 (+38), html/semantics/interactive-elements 0.
