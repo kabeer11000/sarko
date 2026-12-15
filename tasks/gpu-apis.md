@@ -1,32 +1,88 @@
-# WebGPU and WebGL (planned)
+# WebGPU and WebGL
 
-Requested 2026-12-14. Not started.
+Requested 2026-12-14. Stream `gpu-apis` (worktree sarko-wt/gpu-apis). Steps 1-3 (WebGPU core,
+canvas `webgpu` context, hibernation) landed 2026-12-15; step 4 (WebGL) not started, design below.
 
-## Approach
-- **WebGPU on wgpu.** The renderer already owns a wgpu device (render.rs). wgpu is Firefox's
-  WebGPU implementation, so the JS API (GPUAdapter, GPUDevice, buffers, textures, pipelines,
-  WGSL via naga, command encoders, queue.submit, canvas context `webgpu`) maps nearly 1:1 onto
-  native ops. Reference: Servo's `components/webgpu` + `script/dom/webgpu` (MPL-2.0, read only),
-  Firefox `dom/webgpu`, Ladybird LibWeb WebGPU (in progress).
-- **WebGL 1/2 on the same device.** Translate GL state and draws onto wgpu (GLSL ES -> naga ->
-  backend), like WebGL-on-WebGPU translators; avoids a second GPU stack (ANGLE/WGL).
-  Reference: Ladybird LibWeb/WebGL, Servo `canvas` + `webgl` (surfman/glow).
-- JS side: bindings from WebIDL (tasks/web-standards.md "Spec discipline"); objects are JS
-  wrappers holding ids into a per-tab table.
+## What exists (src/gpu)
+- `boot.js` (per realm, cheap): `navigator.gpu` (secure contexts), `GPUBufferUsage` and the
+  other flag namespaces, lazy class globals, `getContext('webgpu')` wrapping web.js's getContext.
+- `webgpu.js` (evaluated on first use): GPU, GPUAdapter, GPUDevice (EventTarget,
+  `uncapturederror`, `lost`), GPUQueue (submit, writeBuffer, writeTexture,
+  onSubmittedWorkDone, copyExternalImageToTexture from img/canvas 2D/ImageData), GPUBuffer
+  (mapAsync/getMappedRange/unmap, mappedAtCreation), GPUTexture/View, GPUSampler, bind group
+  layouts/groups, pipeline layouts, GPUShaderModule (WGSL via naga, getCompilationInfo),
+  compute/render pipelines (+ async variants rejecting with GPUPipelineError),
+  getBindGroupLayout, GPUCommandEncoder (copies, clearBuffer, resolveQuerySet), compute and
+  render passes (draw/drawIndexed/indirect, viewport, scissor, blend constant, stencil ref,
+  occlusion queries), GPUQuerySet, error scopes, GPUCanvasContext.
+- `mod.rs`: ops 960-1099 (OPS table), arena state (`GpuState`, user word 5), hooks.
+  `table.rs`: devices + objects outside arenas, error scopes, map, submit, present.
+  `desc.rs`: JSON descriptors -> wgpu (enum strings via wgpu-types serde = WebGPU names).
+  `cmd.rs`: command buffer replay, render pipelines, readback/upload.
+- Binary data crosses the native boundary as `Arg::Bytes`/`Ret::Bytes` (one copy, no latin1
+  strings; same js.rs/js_sm change as the encoding stream).
 
-## Hibernation (the hard part)
-GPU objects live outside arenas (invariant 4). Per tab, a table (system heap) maps ids to
-wgpu objects. The arena keeps a *description* of each object (descriptor, WGSL/GLSL source,
-pipeline layouts) in the tab heap. At freeze: read back buffer and texture contents into the
-arena (mapped readback, size-capped; skip render targets that are redrawn each frame). On
-revive: recreate from descriptions and upload contents; pipelines recompile (cache by source
-hash, process-wide, rebuilt, never captured in arenas). Cross-process revive must pass like
-every engine feature (selftest).
+## Design decisions
+- **Own wgpu device per GPUDevice** on a process-wide adapter (DX12 first, like render.rs),
+  not the renderer's device: the renderer's device lives on the render thread and may be CPU.
+  Upgrade path: share the renderer device and hand canvas textures to the compositor.
+- **Command recording in JS**: an encoder is one native call at finish() (JSON command list),
+  not one per draw. Creating calls are one native call each.
+- **Dedupe** of descriptor-only objects (views, samplers, layouts, bind groups, shaders,
+  pipelines): identical descriptors return the existing id. FinalizationRegistry callbacks do
+  not run here, so per-frame `createBindGroup`/`createView` would otherwise grow forever.
+  Buffers/textures are freed by destroy() only (ponytail: no GC of dropped wrappers).
+- **Presentation by readback** (ponytail): after the task that called getCurrentTexture, the
+  texture is read back (blocking) and becomes the <canvas> element's raster image, exactly like
+  canvas 2D. Works with both renderers and hibernates for free (the bitmap is in the arena).
+  Cost: one w*h*4 readback per frame. Upgrade: compositor texture sharing (render-quality /
+  compositor work).
+- **mapAsync** completes in a later task with a blocking `poll(wait)` (ponytail: waits for the
+  device idle rather than the buffer's last submission).
+- Errors: wgpu reports validation errors synchronously into our handler; scopes are kept in
+  Rust per device (wgpu's own scopes are thread-local and !Send). Uncaptured errors are drained
+  once per task that used the device and dispatched as GPUUncapturedErrorEvent.
 
-## Steps
-1. WebGPU: adapter/device/buffer/queue/compute pipeline; WGSL compute selftest (readback).
-2. Canvas `webgpu` context: render pipeline, present into the page's canvas region (composited
-   by render.rs; ties into the compositor work, tasks/handoff.md item 5).
-3. Hibernate/revive of WebGPU state (cross-process selftest).
-4. WebGL2 subset (buffers, textures, programs, drawArrays/Elements, framebuffers) on wgpu;
-   WebGL1 as a profile of it. WPT webgl conformance subset.
+## Hibernation
+- Arena (`GpuState`): every creating call (op, parent id, JSON) by id, plus destroyed flags.
+- Freeze (`web::on_freeze` -> `gpu::on_freeze`): all live buffers (non-mappable ones copied
+  through staging; MAP_READ mapped directly; page-mapped ones read from the mapping) and
+  uncompressed single-sample color textures (all mips/layers) are read back into the arena,
+  capped at 256 MB per tab; then the table is dropped (GPU memory freed). Buffers get
+  COPY_SRC|COPY_DST added at creation (within what map modes allow), saveable textures too.
+- Revive does no GPU work. The first GPU op afterwards (any process) rebuilds the table:
+  replays the log in id order (errors muted), recreates page-mapped buffers mapped, uploads
+  contents. Canvas pixels survive without GPU work (element bitmap).
+- Not saved (ponytail): depth/stencil, multisampled and compressed textures, unsubmitted
+  command buffers, the part of a buffer outside the page's current mapping.
+- Process-wide pipeline cache by source hash: not done; rebuild recompiles (driver caches
+  help). Measure on real pages before adding.
+
+## Tests
+`browser --selftest --gpu-apis` (tests/gpu/webgpu.html): compute readback, error scopes, bad
+WGSL compilation messages, triangle into a texture (readback) and into a <canvas> (pixel check
+through the CPU renderer), cross-process hibernate/revive: canvas pixels without GPU work, then
+a compute pass and a redraw with the pre-hibernation buffers and pipelines.
+`SARKO_GPU_TRACE=1` prints freeze/rebuild sizes and times.
+
+## Shared-file hooks (lead review)
+- jsdom.rs: `gpu::capture` (captures), `gpu::install` (after conform.js), dispatcher
+  `960..=1099`.
+- web/mod.rs on_freeze: `gpu::on_freeze(p)` first line (before the WebState early return).
+- lib.rs `pub mod gpu`; bin/browser.rs `--gpu-apis` flag; Cargo.toml `wgpu-types` serde.
+- js.rs / js_sm/mod.rs: Arg::Bytes / Ret::Bytes, identical to the encoding stream's hunk.
+- CLAUDE.md registries: user word 5, ops 960-1099.
+
+## Remaining
+1. WebGL 2/1 (step 4). Plan: GL state machine in Rust over the same device; GLSL ES 1.00/3.00
+   -> GLSL 450 rewrite (attribute/varying/in/out locations, loose uniforms into one std140 UBO
+   per stage, combined samplers kept: naga glsl-in splits them) -> naga glsl-in (needs the
+   `glsl` feature of wgpu + `pp-rs`, a Cargo.lock change) -> WGSL/backend; pipelines cached by
+   (program, vertex layout, blend/depth/stencil/cull state, target formats); uniforms per draw
+   in a ring buffer with dynamic offsets; default framebuffer = canvas texture presented like
+   WebGPU (preserveDrawingBuffer: copy-on-present); readPixels via readback. JS side records
+   draw calls like encoders and flushes per task. Context loss = device loss.
+2. Render bundles, importExternalTexture, timestamp queries, compressed texture save.
+3. WebGPU CTS subset and Khronos WebGL subset through the WPT runner (tasks/conformance.md);
+   Linux via lavapipe on the VM.
+4. Real sites: webgpu samples (hello triangle, compute boids), three.js WebGPU examples.

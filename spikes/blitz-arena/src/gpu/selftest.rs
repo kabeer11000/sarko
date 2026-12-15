@@ -1,0 +1,118 @@
+//! `browser --selftest --gpu-apis`: WebGPU compute readback, error scopes, a triangle rendered
+//! into a texture and into a <canvas> (pixel-checked through the CPU renderer), then a
+//! cross-process hibernate/revive that reuses the page's buffers and pipelines. Fixture:
+//! tests/gpu/webgpu.html.
+
+use crate::engine::{App, CHROME_H};
+use std::time::{Duration, Instant};
+
+/// Run JS in tab `i` and return `String(expr)` (through document.title; as media/selftest.rs,
+/// which the media stub of non-Windows builds does not have).
+fn eval(app: &mut App, i: usize, expr: &str) -> String {
+    let tab = &app.tabs[i];
+    let (Some(a), Some(r)) = (tab.arena(), tab.root()) else { return "<no tab>".into() };
+    if !r.js.has_ctx() {
+        return "<no js>".into();
+    }
+    let ctx = r.js.ctx as *mut crate::js::Context;
+    let code = format!("try {{ document.title = 'R:' + String({expr}); }} catch (e) {{ document.title = 'R:ERR ' + e; }}");
+    a.enter(|| crate::js::eval(ctx, &code, "gpu-selftest"));
+    app.refresh_title(i);
+    app.tabs[i].title.strip_prefix("R:").unwrap_or(&app.tabs[i].title).to_string()
+}
+
+fn page(name: &str) -> String {
+    let path = crate::tests_dir().join("gpu").join(name);
+    format!("file:///{}", path.display().to_string().replace('\\', "/"))
+}
+
+fn wait(app: &mut App, i: usize, cond: &str, secs: u64) -> bool {
+    let t0 = Instant::now();
+    while t0.elapsed() < Duration::from_secs(secs) {
+        let t1 = Instant::now();
+        while t1.elapsed() < Duration::from_millis(20) {
+            app.pump_network();
+            app.tick_js();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        if eval(app, i, cond) == "true" {
+            return true;
+        }
+    }
+    false
+}
+
+struct Checks(u32, u32);
+impl Checks {
+    fn check(&mut self, name: &str, ok: bool, detail: String) {
+        println!("  {} {name} {detail}", if ok { "PASS" } else { "FAIL" });
+        if ok { self.0 += 1 } else { self.1 += 1 }
+    }
+}
+
+/// The <canvas> (64x64 at the page origin) as painted by the CPU renderer: (centre, corner).
+fn canvas_pixels(app: &mut App) -> (u32, u32) {
+    app.content_dirty = true;
+    let mut buf = vec![0u32; app.w * app.h];
+    app.render_content(&mut buf);
+    if let Some(px) = app.renderer.as_mut().and_then(|r| r.present()) {
+        buf.copy_from_slice(&px[..app.w * app.h]);
+    }
+    let at = |x: usize, y: usize| buf[(y + CHROME_H) * app.w + x] & 0xff_ffff;
+    (at(32, 40), at(2, 2))
+}
+
+pub fn run(app: &mut App, child: bool) -> bool {
+    let mut c = Checks(0, 0);
+    app.renderer = Some(crate::render::Renderer::offscreen(crate::render::Want::Cpu, app.w as u32, app.h as u32));
+    if child {
+        println!("child: restoring session in a new process");
+        assert!(app.restore_session(), "no session");
+        app.active = 0;
+        app.ensure_live();
+        let (centre, _) = canvas_pixels(app);
+        c.check("canvas pixels survive revive (no GPU work)", centre == 0xff0000, format!("centre {centre:06x}"));
+        let t0 = Instant::now();
+        eval(app, 0, "(window.__afterRevive(), 1)");
+        let done = wait(app, 0, "window.__rev !== 'pending'", 15);
+        let ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let r = eval(app, 0, "window.__rev");
+        c.check("buffer contents + pipelines rebuilt after cross-process revive", done && r == "14,16,18,20", format!("{r} (first GPU use after revive {ms:.0} ms)"));
+        wait(app, 0, "true", 1);
+        let (centre, corner) = canvas_pixels(app);
+        c.check("canvas redrawn with revived pipeline", centre == 0xff0000 && corner == 0x0000ff, format!("centre {centre:06x} corner {corner:06x}"));
+        c.check("no uncaptured errors after revive", eval(app, 0, "window.__r.uncaptured || 0") == "0", eval(app, 0, "window.__r.lastError"));
+        println!("GPU CHILD {} passed, {} failed", c.0, c.1);
+        return c.1 == 0;
+    }
+    app.new_tab(&page("webgpu.html"));
+    let done = wait(app, 0, "window.__done === true", 20);
+    let r = |app: &mut App, k: &str| eval(app, 0, &format!("window.__r.{k}"));
+    println!("  results: {}", eval(app, 0, "JSON.stringify(window.__r)"));
+    c.check("page finished", done, String::new());
+    if r(app, "adapter") == "none" {
+        println!("  SKIP no GPU adapter on this machine");
+        println!("GPU {} passed, {} failed", c.0, c.1);
+        return c.1 == 0;
+    }
+    c.check("navigator.gpu + constants", r(app, "api") == "object object", r(app, "api"));
+    c.check("WGSL compiles without errors", r(app, "compileErrors") == "0", r(app, "compileErrors"));
+    c.check("compute shader readback", r(app, "compute") == "2,4,6,8", r(app, "compute"));
+    c.check("validation error scope", r(app, "scope") == "GPUValidationError", r(app, "scope"));
+    c.check("empty error scope pops null", r(app, "scopeClean") == "true", String::new());
+    c.check("bad WGSL reports compilation messages", r(app, "badShader") == "true", String::new());
+    c.check("triangle into a texture (readback)", r(app, "texCentre") == "0,0,255,255" && r(app, "texCorner") == "255,0,0,255", format!("centre {} corner {}", r(app, "texCentre"), r(app, "texCorner")));
+    let (centre, corner) = canvas_pixels(app);
+    c.check("triangle presented into the <canvas>", centre == 0xff0000 && corner == 0x0000ff, format!("centre {centre:06x} corner {corner:06x}"));
+    // Hibernate (reads GPU contents into the arena) and revive in a new process.
+    app.renderer = None;
+    app.save_session();
+    let out = std::process::Command::new(std::env::current_exe().unwrap()).args(["--selftest-child", "--gpu-apis"]).output().unwrap();
+    print!("{}", String::from_utf8_lossy(&out.stdout));
+    if !out.status.success() {
+        println!("--- child stderr ---\n{}", String::from_utf8_lossy(&out.stderr).lines().take(20).collect::<Vec<_>>().join("\n"));
+    }
+    c.check("cross-process revive", out.status.success(), format!("exit {:?}", out.status.code()));
+    println!("GPU {} passed, {} failed", c.0, c.1);
+    c.1 == 0
+}

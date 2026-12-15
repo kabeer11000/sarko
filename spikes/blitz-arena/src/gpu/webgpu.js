@@ -1,0 +1,404 @@
+// WebGPU API (src/gpu; spec: https://www.w3.org/TR/webgpu/). Body of function (N, OP), evaluated
+// on first use by boot.js; returns { gpu, canvasContext, classes }.
+// Every GPU object is a wrapper holding an id into the tab's table (src/gpu/table.rs).
+// Descriptors travel as JSON with wrappers replaced by their ids. Encoders record commands into
+// an array sent once at finish() (one native call per command buffer, not per draw).
+'use strict';
+const g = globalThis;
+const ID = Symbol('gpu id');
+const DEV = Symbol('gpu device');
+const illegal = () => { throw new TypeError('Illegal constructor'); };
+let making = false; // wrappers are only made here
+const make = (C, props) => { making = true; try { return Object.assign(new C(), props); } finally { making = false; } };
+const json = (d) => JSON.stringify(d === undefined ? {} : d, (k, v) => (v && typeof v === 'object' && v[ID] !== undefined ? v[ID] : v));
+const domErr = (name, msg) => new DOMException(msg, name);
+const bytesOf = (data, off = 0, size) => {
+  // (ArrayBuffer | ArrayBufferView, element offset, element count) -> Uint8Array view.
+  if (data instanceof ArrayBuffer || (g.SharedArrayBuffer && data instanceof SharedArrayBuffer)) {
+    const len = size === undefined ? data.byteLength - off : size;
+    if (off < 0 || len < 0 || off + len > data.byteLength) throw domErr('OperationError', 'data range out of bounds');
+    return new Uint8Array(data, off, len);
+  }
+  if (ArrayBuffer.isView(data)) {
+    const el = data.BYTES_PER_ELEMENT || 1, n = data.byteLength / el;
+    const cnt = size === undefined ? n - off : size;
+    if (off < 0 || cnt < 0 || off + cnt > n) throw domErr('OperationError', 'data range out of bounds');
+    return new Uint8Array(data.buffer, data.byteOffset + off * el, cnt * el);
+  }
+  throw new TypeError('expected an ArrayBuffer or ArrayBufferView');
+};
+
+// GPUExtent3D (sequence or dictionary) as [w, h, d].
+const ext = (s) => (s && typeof s[Symbol.iterator] === 'function' ? Array.from(s) : [s.width, s.height ?? 1, s.depthOrArrayLayers ?? 1]);
+
+class GPUObjectBase { constructor() { if (!making) illegal(); this.label = ''; } }
+const base = (name) => { const C = class extends GPUObjectBase {}; Object.defineProperty(C, 'name', { value: name }); Object.defineProperty(C.prototype, Symbol.toStringTag, { value: name }); return C; };
+
+// ------------------------------------------------------------------ errors
+class GPUError { constructor(message = '') { this.message = String(message); } }
+class GPUValidationError extends GPUError {}
+class GPUOutOfMemoryError extends GPUError {}
+class GPUInternalError extends GPUError {}
+const ERRS = [GPUValidationError, GPUOutOfMemoryError, GPUInternalError];
+const FILTERS = ['validation', 'out-of-memory', 'internal'];
+class GPUPipelineError extends DOMException {
+  constructor(message = '', options = {}) { super(message, 'GPUPipelineError'); this.reason = options.reason; }
+}
+class GPUUncapturedErrorEvent extends Event {
+  constructor(type, init) { super(type, init); this.error = init && init.error; }
+}
+class GPUDeviceLostInfo { constructor(reason, message) { if (!making) illegal(); this.reason = reason; this.message = message; } }
+class GPUCompilationMessage { constructor() { if (!making) illegal(); } }
+class GPUCompilationInfo { constructor() { if (!making) illegal(); } }
+
+// ------------------------------------------------------------------ limits and features
+class GPUSupportedFeatures {
+  constructor(list) { if (!making) illegal(); this._s = new Set(list); }
+  get size() { return this._s.size; }
+  has(k) { return this._s.has(k); }
+  keys() { return this._s.keys(); } values() { return this._s.values(); } entries() { return this._s.entries(); }
+  forEach(f, t) { this._s.forEach((v) => f.call(t, v, v, this)); }
+  [Symbol.iterator]() { return this._s.values(); }
+}
+const LIMITS = ['maxTextureDimension1D', 'maxTextureDimension2D', 'maxTextureDimension3D', 'maxTextureArrayLayers', 'maxBindGroups',
+  'maxBindGroupsPlusVertexBuffers', 'maxBindingsPerBindGroup', 'maxDynamicUniformBuffersPerPipelineLayout', 'maxDynamicStorageBuffersPerPipelineLayout',
+  'maxSampledTexturesPerShaderStage', 'maxSamplersPerShaderStage', 'maxStorageBuffersPerShaderStage', 'maxStorageTexturesPerShaderStage',
+  'maxUniformBuffersPerShaderStage', 'maxUniformBufferBindingSize', 'maxStorageBufferBindingSize', 'minUniformBufferOffsetAlignment',
+  'minStorageBufferOffsetAlignment', 'maxVertexBuffers', 'maxBufferSize', 'maxVertexAttributes', 'maxVertexBufferArrayStride',
+  'maxInterStageShaderVariables', 'maxColorAttachments', 'maxColorAttachmentBytesPerSample', 'maxComputeWorkgroupStorageSize',
+  'maxComputeInvocationsPerWorkgroup', 'maxComputeWorkgroupSizeX', 'maxComputeWorkgroupSizeY', 'maxComputeWorkgroupSizeZ', 'maxComputeWorkgroupsPerDimension'];
+const LIMIT_DEFAULTS = { maxBindGroupsPlusVertexBuffers: 24, maxInterStageShaderVariables: 16, maxColorAttachmentBytesPerSample: 32, maxStorageTexturesInFragmentStage: 4 };
+class GPUSupportedLimits { constructor(v) { if (!making) illegal(); this._v = v || {}; } }
+for (const k of LIMITS) Object.defineProperty(GPUSupportedLimits.prototype, k, { get() { const v = this._v[k]; return v === undefined ? LIMIT_DEFAULTS[k] : v; }, enumerable: true, configurable: true });
+class GPUAdapterInfo { constructor() { if (!making) illegal(); } }
+
+// ------------------------------------------------------------------ resources
+const GPUBuffer = base('GPUBuffer');
+Object.defineProperties(GPUBuffer.prototype, {
+  size: { get() { return this._size; } }, usage: { get() { return this._usage; } }, mapState: { get() { return this._state; } },
+});
+Object.assign(GPUBuffer.prototype, {
+  mapAsync(mode, offset = 0, size) {
+    const sz = size === undefined ? Math.max(0, this._size - offset) : size;
+    if (this._state !== 'unmapped') { touch(this[DEV]); return Promise.reject(domErr('OperationError', 'buffer is not unmapped')); }
+    this._state = 'pending';
+    const ticket = (this._ticket = {});
+    return new Promise((resolve, reject) => setTimeout(() => {
+      if (this._ticket !== ticket) return reject(domErr('AbortError', 'unmapped before the mapping completed'));
+      this._ticket = null;
+      const r = N(OP.mapAsync, this[ID], mode, offset, sz);
+      touch(this[DEV]);
+      if (r === '') { this._state = 'mapped'; this._mode = mode; this._ranges = []; resolve(); } else { this._state = 'unmapped'; reject(domErr('OperationError', r)); }
+    }, 0));
+  },
+  getMappedRange(offset = 0, size) {
+    if (this._state !== 'mapped') throw domErr('OperationError', 'buffer is not mapped');
+    const sz = size === undefined ? Math.max(0, this._size - offset) : size;
+    for (const [o, b] of this._ranges) if (offset < o + b.byteLength && o < offset + sz) throw domErr('OperationError', 'overlapping getMappedRange');
+    const ab = N(OP.getMapped, this[ID], offset, sz).buffer;
+    this._ranges.push([offset, ab]);
+    return ab;
+  },
+  unmap() {
+    if (this._state === 'pending') { this._ticket = null; this._state = 'unmapped'; return; }
+    if (this._state !== 'mapped') return;
+    if (this._mode !== 1) for (const [o, ab] of this._ranges) if (ab.byteLength) N(OP.writeMapped, this[ID], o, new Uint8Array(ab));
+    for (const [, ab] of this._ranges) if (ab.transfer) try { ab.transfer(); } catch (e) {} // detach
+    this._ranges = []; this._state = 'unmapped';
+    N(OP.unmap, this[ID]);
+  },
+  destroy() { if (this._state !== 'unmapped') this.unmap(); this._state = 'unmapped'; N(OP.destroy, this[ID]); },
+});
+
+const GPUTexture = base('GPUTexture');
+for (const k of ['width', 'height', 'depthOrArrayLayers', 'mipLevelCount', 'sampleCount', 'dimension', 'format', 'usage']) Object.defineProperty(GPUTexture.prototype, k, { get() { return this._d[k]; } });
+Object.assign(GPUTexture.prototype, {
+  createView(desc = {}) { const id = N(OP.view, this[ID], json(desc)); return make(GPUTextureView, { [ID]: id, label: desc.label || '' }); },
+  destroy() { N(OP.destroy, this[ID]); },
+});
+const GPUTextureView = base('GPUTextureView');
+const GPUSampler = base('GPUSampler');
+const GPUBindGroupLayout = base('GPUBindGroupLayout');
+const GPUPipelineLayout = base('GPUPipelineLayout');
+const GPUBindGroup = base('GPUBindGroup');
+const GPUCommandBuffer = base('GPUCommandBuffer');
+const GPUQuerySet = base('GPUQuerySet');
+Object.assign(GPUQuerySet.prototype, { destroy() { N(OP.destroy, this[ID]); } });
+Object.defineProperties(GPUQuerySet.prototype, { type: { get() { return this._type; } }, count: { get() { return this._count; } } });
+const GPUShaderModule = base('GPUShaderModule');
+GPUShaderModule.prototype.getCompilationInfo = function () {
+  const msgs = JSON.parse(N(OP.compilationInfo, this[ID])).map((m) => make(GPUCompilationMessage, m));
+  return Promise.resolve(make(GPUCompilationInfo, { messages: Object.freeze(msgs) }));
+};
+const pipelineBase = (name) => {
+  const C = base(name);
+  C.prototype.getBindGroupLayout = function (index) { const id = N(OP.getBindGroupLayout, this[ID], String(index >>> 0)); return make(GPUBindGroupLayout, { [ID]: id, [DEV]: this[DEV] }); };
+  return C;
+};
+const GPUComputePipeline = pipelineBase('GPUComputePipeline');
+const GPURenderPipeline = pipelineBase('GPURenderPipeline');
+
+// ------------------------------------------------------------------ uncaptured errors
+// Errors are collected per device in Rust; one drain per task that used the device.
+const touch = (dev) => {
+  if (!dev || dev._drain) return;
+  dev._drain = true;
+  setTimeout(() => {
+    dev._drain = false;
+    const list = JSON.parse(N(OP.errors, dev[ID]) || '[]');
+    for (const [kind, msg] of list) {
+      const ev = new GPUUncapturedErrorEvent('uncapturederror', { error: new ERRS[kind](msg), cancelable: true });
+      const handled = !dev.dispatchEvent(ev);
+      if (!handled && !dev._listened) console.warn('WebGPU: ' + msg);
+    }
+  }, 0);
+};
+
+// ------------------------------------------------------------------ device
+class GPUQueue extends GPUObjectBase {
+  submit(cbs) { N(OP.submit, this[DEV][ID], Array.from(cbs, (c) => c[ID]).join(',')); touch(this[DEV]); }
+  writeBuffer(buffer, offset, data, dataOffset = 0, size) {
+    const b = bytesOf(data, dataOffset, size);
+    if (b.byteLength % 4) throw domErr('OperationError', 'writeBuffer size must be a multiple of 4');
+    N(OP.writeBuffer, this[DEV][ID], buffer[ID], offset, b); touch(this[DEV]);
+  }
+  writeTexture(destination, data, dataLayout, size) {
+    const off = dataLayout.offset || 0;
+    const b = bytesOf(data, 0);
+    N(OP.writeTexture, this[DEV][ID], json({ destination, dataLayout: { ...dataLayout, offset: 0 }, size }), b.subarray(off)); touch(this[DEV]);
+  }
+  onSubmittedWorkDone() { return new Promise((r) => setTimeout(() => { N(OP.workDone, this[DEV][ID]); r(); }, 0)); }
+  copyExternalImageToTexture(source, destination, copySize) {
+    const src = source.source, d = { destination, size: copySize, origin: source.origin, flipY: !!source.flipY, premultipliedAlpha: !!destination.premultipliedAlpha };
+    let node = -1, bytes = null, w = 0, h = 0;
+    if (g.ImageData && src instanceof ImageData) { bytes = src.data; w = src.width; h = src.height; }
+    else if (src && src.tagName === 'CANVAS' && !src._gpuctx) {
+      const c = src.getContext('2d');
+      if (c) { const id = c.getImageData(0, 0, src.width, src.height); bytes = id.data; w = id.width; h = id.height; }
+    }
+    else if (src && src.__id !== undefined) node = src.__id;
+    if (node < 0 && !bytes) throw domErr('OperationError', 'unsupported copyExternalImageToTexture source');
+    N(OP.copyExternal, this[DEV][ID], json(d), node, bytes ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : null, w, h);
+    touch(this[DEV]);
+  }
+}
+
+class GPUDevice extends EventTarget {
+  constructor() { if (!making) illegal(); super(); this.label = ''; this._onerr = null; }
+  get onuncapturederror() { return this._onerr; }
+  set onuncapturederror(f) {
+    if (this._onerr) this.removeEventListener('uncapturederror', this._onerr);
+    this._onerr = typeof f === 'function' ? f : null;
+    if (this._onerr) { this.addEventListener('uncapturederror', this._onerr); this._listened = true; }
+  }
+  addEventListener(t, f, o) { if (t === 'uncapturederror') this._listened = true; return super.addEventListener(t, f, o); }
+  _make(C, op, desc, extra) { const id = N(op, this[ID], json(desc)); touch(this); return make(C, { [ID]: id, [DEV]: this, label: (desc && desc.label) || '', ...extra }); }
+  destroy() {
+    if (this._lostResolve) { N(OP.deviceDestroy, this[ID]); this._lostResolve(make(GPUDeviceLostInfo, { reason: 'destroyed', message: 'device destroyed' })); this._lostResolve = null; }
+  }
+  createBuffer(desc) {
+    const b = this._make(GPUBuffer, OP.buffer, desc, { _size: desc.size, _usage: desc.usage, _state: desc.mappedAtCreation ? 'mapped' : 'unmapped', _mode: 2, _ranges: [] });
+    return b;
+  }
+  createTexture(desc) {
+    const a = ext(desc.size), size = { width: a[0], height: a[1] ?? 1, depthOrArrayLayers: a[2] ?? 1 };
+    const d = { ...size, mipLevelCount: desc.mipLevelCount ?? 1, sampleCount: desc.sampleCount ?? 1, dimension: desc.dimension || '2d', format: desc.format, usage: desc.usage };
+    return this._make(GPUTexture, OP.texture, { ...desc, size, viewFormats: desc.viewFormats ? Array.from(desc.viewFormats) : undefined }, { _d: d });
+  }
+  createSampler(desc = {}) { return this._make(GPUSampler, OP.sampler, desc); }
+  importExternalTexture() { throw domErr('NotSupportedError', 'importExternalTexture is not supported yet'); }
+  createBindGroupLayout(desc) { return this._make(GPUBindGroupLayout, OP.bindGroupLayout, desc); }
+  createPipelineLayout(desc) { return this._make(GPUPipelineLayout, OP.pipelineLayout, { ...desc, bindGroupLayouts: Array.from(desc.bindGroupLayouts) }); }
+  createBindGroup(desc) {
+    const entries = Array.from(desc.entries || [], (e) => ({ binding: e.binding, resource: e.resource && e.resource[ID] === undefined && e.resource.buffer ? { buffer: e.resource.buffer, offset: e.resource.offset, size: e.resource.size } : e.resource }));
+    return this._make(GPUBindGroup, OP.bindGroup, { label: desc.label, layout: desc.layout, entries });
+  }
+  createShaderModule(desc) { return this._make(GPUShaderModule, OP.shader, { label: desc.label, code: String(desc.code) }); }
+  createComputePipeline(desc) { return this._make(GPUComputePipeline, OP.computePipeline, desc); }
+  createRenderPipeline(desc) { return this._make(GPURenderPipeline, OP.renderPipeline, desc); }
+  _async(f) {
+    N(OP.pushScope, this[ID], 0); N(OP.pushScope, this[ID], 2);
+    let p;
+    try { p = f(); } finally {
+      const internal = N(OP.popScope, this[ID]), validation = N(OP.popScope, this[ID]);
+      const e = validation || internal;
+      if (e && e !== '!empty') return Promise.reject(new GPUPipelineError(JSON.parse(e)[1], { reason: validation ? 'validation' : 'internal' }));
+    }
+    return Promise.resolve(p);
+  }
+  createComputePipelineAsync(desc) { return this._async(() => this.createComputePipeline(desc)); }
+  createRenderPipelineAsync(desc) { return this._async(() => this.createRenderPipeline(desc)); }
+  createCommandEncoder(desc = {}) { return make(GPUCommandEncoder, { [DEV]: this, label: desc.label || '', _c: [], _open: null }); }
+  createRenderBundleEncoder() { throw domErr('NotSupportedError', 'render bundles are not supported yet'); }
+  createQuerySet(desc) { return this._make(GPUQuerySet, OP.querySet, desc, { _type: desc.type, _count: desc.count }); }
+  pushErrorScope(filter) {
+    const i = FILTERS.indexOf(filter);
+    if (i < 0) throw new TypeError('invalid GPUErrorFilter');
+    N(OP.pushScope, this[ID], i);
+  }
+  popErrorScope() {
+    const r = N(OP.popScope, this[ID]);
+    if (r === '!empty') return Promise.reject(domErr('OperationError', 'error scope stack is empty'));
+    if (!r) return Promise.resolve(null);
+    const [kind, msg] = JSON.parse(r);
+    return Promise.resolve(new ERRS[kind](msg));
+  }
+}
+
+// ------------------------------------------------------------------ encoders
+class GPUCommandEncoder extends GPUObjectBase {
+  _rec(...c) { if (this._open) throw domErr('OperationError', 'a pass is open'); this._c.push(c); }
+  beginComputePass(desc = {}) { this._rec('cp'); const p = make(GPUComputePassEncoder, { _e: this, label: desc.label || '' }); this._open = p; return p; }
+  beginRenderPass(desc) {
+    this._rec('rp', {
+      colorAttachments: Array.from(desc.colorAttachments || [], (a) => (a ? { ...a, clearValue: a.clearValue && typeof a.clearValue[Symbol.iterator] === 'function' ? Array.from(a.clearValue) : a.clearValue } : null)),
+      depthStencilAttachment: desc.depthStencilAttachment, occlusionQuerySet: desc.occlusionQuerySet,
+    });
+    const p = make(GPURenderPassEncoder, { _e: this, label: desc.label || '' }); this._open = p; return p;
+  }
+  copyBufferToBuffer(src, a, b, c, d) {
+    if (typeof a === 'object') this._rec('c2b', src, 0, a, 0, b === undefined ? null : b); // (src, dst[, size])
+    else this._rec('c2b', src, a, b, c, d === undefined ? null : d);
+  }
+  copyBufferToTexture(src, dst, size) { this._rec('b2t', src, dst, ext(size)); }
+  copyTextureToBuffer(src, dst, size) { this._rec('t2b', src, dst, ext(size)); }
+  copyTextureToTexture(src, dst, size) { this._rec('t2t', src, dst, ext(size)); }
+  clearBuffer(buf, offset = 0, size) { this._rec('clr', buf, offset, size === undefined ? null : size); }
+  resolveQuerySet(qs, first, count, dst, dstOffset) { this._rec('rqs', qs, first, count, dst, dstOffset); }
+  writeTimestamp() {}
+  pushDebugGroup() {} popDebugGroup() {} insertDebugMarker() {}
+  finish(desc = {}) {
+    if (this._open) throw domErr('OperationError', 'a pass is still open');
+    const dev = this[DEV];
+    const id = N(OP.finish, dev[ID], json(this._c));
+    this._c = [];
+    touch(dev);
+    return make(GPUCommandBuffer, { [ID]: id, label: desc.label || '' });
+  }
+}
+class PassBase extends GPUObjectBase {
+  _rec(...c) { this._e._c.push(c); }
+  setPipeline(p) { this._rec('pip', p); }
+  setBindGroup(i, bg, offs, start, len) {
+    const o = offs === undefined ? [] : ArrayBuffer.isView(offs) ? Array.from(offs.subarray(start || 0, (start || 0) + (len ?? offs.length - (start || 0)))) : Array.from(offs);
+    this._rec('bg', i, bg || null, o);
+  }
+  end() { this._rec('end'); this._e._open = null; }
+  pushDebugGroup() {} popDebugGroup() {} insertDebugMarker() {}
+}
+class GPUComputePassEncoder extends PassBase {
+  dispatchWorkgroups(x, y = 1, z = 1) { this._rec('wg', x, y, z); }
+  dispatchWorkgroupsIndirect(b, off) { this._rec('wgi', b, off); }
+}
+class GPURenderPassEncoder extends PassBase {
+  setVertexBuffer(slot, b, off = 0, size) { this._rec('vb', slot, b, off, size === undefined ? null : size); }
+  setIndexBuffer(b, fmt, off = 0, size) { this._rec('ib', b, fmt, off, size === undefined ? null : size); }
+  draw(vc, ic = 1, fv = 0, fi = 0) { this._rec('d', vc, ic, fv, fi); }
+  drawIndexed(c, ic = 1, fi = 0, bv = 0, finst = 0) { this._rec('di', c, ic, fi, bv, finst); }
+  drawIndirect(b, off) { this._rec('dind', b, off); }
+  drawIndexedIndirect(b, off) { this._rec('diind', b, off); }
+  setViewport(x, y, w, h, mn, mx) { this._rec('vp', x, y, w, h, mn, mx); }
+  setScissorRect(x, y, w, h) { this._rec('sc', x, y, w, h); }
+  setBlendConstant(c) { this._rec('bc', Array.isArray(c) ? c : c && c[Symbol.iterator] ? Array.from(c) : c); }
+  setStencilReference(r) { this._rec('sr', r); }
+  beginOcclusionQuery(i) { this._rec('oq', i); }
+  endOcclusionQuery() { this._rec('eoq'); }
+  executeBundles() { this._rec('bundles'); }
+}
+
+// ------------------------------------------------------------------ adapter
+class GPUAdapter {
+  constructor() { if (!making) illegal(); }
+  requestDevice(desc = {}) {
+    try {
+      const d = { requiredFeatures: Array.from(desc.requiredFeatures || []), requiredLimits: desc.requiredLimits || {} };
+      for (const f of d.requiredFeatures) if (!this.features.has(f)) throw new TypeError(`feature '${f}' is not supported`);
+      const id = N(OP.device, 0, json(d));
+      const info = JSON.parse(N(OP.deviceInfo, id));
+      let lostResolve;
+      const dev = make(GPUDevice, {});
+      dev[ID] = id;
+      dev.label = (desc && desc.label) || '';
+      Object.defineProperties(dev, {
+        features: { value: make(GPUSupportedFeatures, { _s: new Set(info.features) }), enumerable: true },
+        limits: { value: make(GPUSupportedLimits, { _v: info.limits }), enumerable: true },
+        adapterInfo: { value: this.info, enumerable: true },
+        lost: { value: new Promise((r) => (lostResolve = r)), enumerable: true },
+      });
+      dev._lostResolve = lostResolve;
+      const queue = make(GPUQueue, { [DEV]: dev, label: (desc.defaultQueue && desc.defaultQueue.label) || '' });
+      Object.defineProperty(dev, 'queue', { value: queue, enumerable: true });
+      return Promise.resolve(dev);
+    } catch (e) {
+      const m = String(e && e.message || e);
+      if (e instanceof TypeError || m.startsWith('TypeError')) return Promise.reject(new TypeError(m.replace(/^TypeError: /, '')));
+      return Promise.reject(domErr('OperationError', m.replace(/^OperationError: /, '')));
+    }
+  }
+}
+
+class GPU {
+  constructor() { if (!making) illegal(); }
+  requestAdapter(opts = {}) {
+    if (opts.forceFallbackAdapter) return Promise.resolve(null);
+    const s = N(OP.adapter);
+    if (!s) return Promise.resolve(null);
+    const v = JSON.parse(s);
+    const a = make(GPUAdapter, {});
+    Object.defineProperties(a, {
+      features: { value: make(GPUSupportedFeatures, { _s: new Set(v.features) }), enumerable: true },
+      limits: { value: make(GPUSupportedLimits, { _v: v.limits }), enumerable: true },
+      info: { value: make(GPUAdapterInfo, v.info), enumerable: true },
+      isFallbackAdapter: { value: false, enumerable: true },
+    });
+    return Promise.resolve(a);
+  }
+  getPreferredCanvasFormat() { return 'bgra8unorm'; }
+  get wgslLanguageFeatures() { return this._wlf || (this._wlf = make(GPUSupportedFeatures, { _s: new Set() })); }
+}
+
+// ------------------------------------------------------------------ canvas
+const contexts = new WeakMap();
+class GPUCanvasContext {
+  constructor() { if (!making) illegal(); }
+  configure(c) {
+    if (!c || !c.device) throw new TypeError('configure: device is required');
+    if (!['bgra8unorm', 'rgba8unorm', 'rgba16float'].includes(c.format)) throw new TypeError(`configure: unsupported format '${c.format}'`);
+    this._cfg = { device: c.device, format: c.format, usage: c.usage ?? 16, viewFormats: c.viewFormats || [], colorSpace: c.colorSpace || 'srgb', toneMapping: c.toneMapping || { mode: 'standard' }, alphaMode: c.alphaMode || 'opaque' };
+    this._tex = null;
+  }
+  unconfigure() { this._cfg = null; this._tex = null; }
+  getConfiguration() { return this._cfg ? { ...this._cfg } : null; }
+  getCurrentTexture() {
+    const c = this._cfg;
+    if (!c) throw domErr('InvalidStateError', 'canvas context is not configured');
+    if (this._tex) return this._tex;
+    const el = this.canvas, w = el.width, h = el.height;
+    const id = N(OP.canvasTexture, c.device[ID], el.__id, w, h, c.format, c.usage);
+    this._tex = make(GPUTexture, { [ID]: id, [DEV]: c.device, _d: { width: w, height: h, depthOrArrayLayers: 1, mipLevelCount: 1, sampleCount: 1, dimension: '2d', format: c.format, usage: c.usage } });
+    // Present after the task that rendered (the page submits before returning to the loop).
+    setTimeout(() => {
+      const t = this._tex; this._tex = null;
+      if (t && this._cfg) N(OP.present, c.device[ID], t[ID], el.__id, c.alphaMode);
+    }, 0);
+    return this._tex;
+  }
+}
+
+const gpu = make(GPU, {});
+const classes = {
+  GPU, GPUAdapter, GPUAdapterInfo, GPUDevice, GPUQueue, GPUBuffer, GPUTexture, GPUTextureView, GPUSampler, GPUBindGroupLayout,
+  GPUPipelineLayout, GPUBindGroup, GPUShaderModule, GPUComputePipeline, GPURenderPipeline, GPUCommandEncoder, GPUComputePassEncoder,
+  GPURenderPassEncoder, GPUCommandBuffer, GPUQuerySet, GPUCanvasContext, GPUSupportedLimits, GPUSupportedFeatures, GPUError,
+  GPUValidationError, GPUOutOfMemoryError, GPUInternalError, GPUPipelineError, GPUUncapturedErrorEvent, GPUDeviceLostInfo,
+  GPUCompilationInfo, GPUCompilationMessage,
+};
+return {
+  gpu,
+  classes,
+  canvasContext(el) {
+    let c = contexts.get(el);
+    if (!c) { c = make(GPUCanvasContext, { canvas: el }); contexts.set(el, c); el._gpuctx = c; }
+    return c;
+  },
+};

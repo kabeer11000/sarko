@@ -41,6 +41,7 @@ pub mod embed;
 pub mod engine;
 pub mod forms;
 pub mod frames;
+pub mod gpu;
 pub mod imagecodec;
 pub mod input;
 // Process-model work in progress on branch agent/process; merged when it compiles.

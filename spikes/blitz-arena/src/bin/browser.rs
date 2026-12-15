@@ -113,6 +113,9 @@ fn selftest_run(app: &mut App, child: bool) {
     if std::env::args().any(|a| a == "--anim") {
         std::process::exit(if blitz_arena::anim::selftest::run(app, child) { 0 } else { 1 });
     }
+    if std::env::args().any(|a| a == "--gpu-apis") {
+        std::process::exit(if blitz_arena::gpu::selftest::run(app, child) { 0 } else { 1 });
+    }
     if std::env::args().any(|a| a == "--media") {
         std::process::exit(if blitz_arena::media::selftest::run(app, child) { 0 } else { 1 });
     }

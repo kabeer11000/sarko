@@ -190,3 +190,16 @@ still there), a revive in another process dangles.
 - `JS::SetProcessBuildIdOp(xdr_build_id)`: a SpiderMonkey static set once before the pristine
   statics are captured, so every world carries the same exe-image function pointer.
 - boot.rs `STATS`/`SUBS`/`PRINT`, `cache_on` MODE: fixed-size profile counters and flags, no heap.
+
+## 2026-12-15: WebGPU (gpu-apis stream, tasks/gpu-apis.md)
+- gpu/table.rs `GPU` (OnceLock of wgpu Instance + Adapter) and `TABLES` (Mutex<Vec<Table>>:
+  devices, queues, every wgpu object by id, per arena slot), `GEN` (counter, combined with the
+  pid so a revived arena's table generation never names a table of the new process). All
+  touched only under `arena::outside`; wgpu's own statics, threads and DLL loads happen there.
+- The arena holds only plain data (`GpuState`, user word 5): creating calls (op + JSON
+  descriptor) by id and, between freeze and first use, buffer/texture contents. Freeze reads
+  contents back and drops the table (GPU memory freed); the first GPU op after a revive in any
+  process rebuilds it. Mapped ranges handed to JS are copies (an external ArrayBuffer over
+  mapped memory would be a pointer out of the arena).
+- Hazard accepted: a closed tab's table lives until its slot is used again (no close hook;
+  `rebuild` drops the slot's previous table).

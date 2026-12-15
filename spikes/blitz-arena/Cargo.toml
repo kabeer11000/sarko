@@ -31,6 +31,8 @@ string_cache = "0.11"
 anyrender_vello = "0.17"
 vello = "0.12.1"
 pollster = "1"
+# WebGPU (src/gpu): WebGPU enum names via wgpu-types' serde (same version as vello's wgpu).
+wgpu-types = { version = "30", features = ["serde"] }
 # Embedding host (src/embed, src/bin/sarko_host.rs): stdio JSON protocol, child-HWND views.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
