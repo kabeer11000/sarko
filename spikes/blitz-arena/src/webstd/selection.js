@@ -431,10 +431,29 @@
   const docMethods = ['createElement', 'createElementNS', 'createTextNode', 'createComment', 'createDocumentFragment', 'importNode', 'adoptNode', 'createTreeWalker', 'getElementById', 'getElementsByTagName'];
   const asDocument = (d, contentType) => {
     const root = d.documentElement.parentNode;
-    const el = (name) => () => { for (let c = root.firstChild; c; c = c.nextSibling) if (c.nodeType === 1) { if (!name) return c; for (let e = c.firstChild; e; e = e.nextSibling) if (e.localName === name) return e; } return null; };
+    const HTML = 'http://www.w3.org/1999/xhtml';
+    const docEl = () => { for (let c = root.firstChild; c; c = c.nextSibling) if (c.nodeType === 1) return c; return null; };
+    // https://html.spec.whatwg.org/multipage/dom.html#the-body-element-2 (and the head element):
+    // the first matching HTML child of the html root element.
+    const child = (...names) => () => {
+      const h = docEl();
+      if (h && h.localName === 'html' && h.namespaceURI === HTML) for (let e = h.firstChild; e; e = e.nextSibling) if (e.nodeType === 1 && e.namespaceURI === HTML && names.includes(e.localName)) return e;
+      return null;
+    };
+    const bodyOf = child('body', 'frameset');
+    // https://html.spec.whatwg.org/multipage/dom.html#dom-document-body (setter).
+    const setBody = (v) => {
+      if (!v || v.nodeType !== 1 || v.namespaceURI !== HTML || (v.localName !== 'body' && v.localName !== 'frameset')) throw new DOMException('The new body must be a body or frameset element.', 'HierarchyRequestError');
+      const b = bodyOf();
+      if (v === b) return;
+      if (b) return void b.parentNode.replaceChild(v, b);
+      const de = docEl();
+      if (!de) throw new DOMException('There is no document element.', 'HierarchyRequestError');
+      de.appendChild(v);
+    };
     const props = {
       nodeType: { value: 9 }, nodeName: { value: '#document' }, ownerDocument: { value: null }, contentType: { value: contentType },
-      documentElement: { get: el(null) }, head: { get: el('head') }, body: { get: el('body') },
+      documentElement: { get: docEl }, head: { get: child('head') }, body: { get: bodyOf, set: setBody },
       doctype: { get() { for (let c = root.firstChild; c; c = c.nextSibling) if (c.nodeType === 10) return c; return null; } },
       title: { value: d.title, writable: true }, defaultView: { value: null }, readyState: { value: 'complete' },
       createRange: { value: () => { const r = new Range(); r.setStart(root, 0); return r; } },
