@@ -312,10 +312,15 @@ impl Renderer {
                 // Without this the scene grows with every unpresented paint (a probe loading for
                 // 25 s reached a 400 MB scene buffer and wgpu aborted).
                 if g.painted.contains(&(x, y, w, h)) {
-                    if g.frame.layers.is_some() {
+                    // Its filter jobs still run: the EffectsCache holds their images and the
+                    // next paint draws them without a job (render_layers::paint).
+                    let mut jobs = std::mem::take(&mut g.frame.jobs);
+                    if let Some(lf) = g.frame.layers.take() {
                         g.layer_state.reset(); // its items never reach the render side
+                        jobs.extend(lf.items.into_iter().flat_map(|i| i.jobs));
                     }
                     g.frame.clear();
+                    g.frame.jobs = jobs;
                     g.painted.clear();
                 }
                 g.painted.push((x, y, w, h));
@@ -328,7 +333,7 @@ impl Renderer {
                     let layered = g.layers_on
                         && h >= render_layers::MIN_HEIGHT
                         && g.frame.layers.is_none()
-                        && match render_layers::paint(&mut g.layer_state, doc, scale, (w, h), &self.mirror, &self.fx, &mut g.frame.keeps) {
+                        && match render_layers::paint(&mut g.layer_state, doc, scale, (w, h), &self.mirror, &self.fx, &mut g.frame.keeps, &mut g.frame.jobs) {
                             Some(lf) => {
                                 render_layers::draw(&mut g.frame.scene, &lf, x, y);
                                 g.frame.layers = Some(lf);
@@ -506,29 +511,53 @@ type SurfaceFn<'a> = dyn Fn(&wgpu::Instance) -> Result<wgpu::Surface<'static>, S
 
 impl Gpu {
     /// Backends to try, in order, one Instance each. An all-backends Instance also loads the
-    /// DX12 and GL drivers (+24 MB private, +2.7 s startup on the GTX 1070), and DX12 there
-    /// costs +330 MB and 5 s of shader compiles over Vulkan (tasks/render-memory.md).
+    /// DX12 and GL drivers (+24 MB private, +2.7 s startup on the GTX 1070).
     /// `WGPU_BACKEND` overrides.
-    fn backends() -> Vec<wgpu::Backends> {
+    fn backends(dxc: bool) -> Vec<wgpu::Backends> {
         if let Some(b) = wgpu::Backends::from_env() {
             return vec![b];
         }
         // D3D12 first on Windows, as Chrome and Firefox render through D3D: GPU vendors test
         // their D3D drivers far more (Intel's Vulkan driver crashes on UHD Graphics, see
-        // GpuGuard in bin/browser.rs). Vulkan vs DX12 on a GTX 1070: no clear difference.
-        if cfg!(windows) { vec![wgpu::Backends::DX12, wgpu::Backends::VULKAN, wgpu::Backends::GL] } else { vec![wgpu::Backends::all()] }
+        // GpuGuard in bin/browser.rs). But only with DXC: D3D12 through FXC is wrong and slow
+        // (`dxc_path`), so without it Vulkan goes first, except on Intel (skipped in `open`).
+        match (cfg!(windows), dxc) {
+            (true, true) => vec![wgpu::Backends::DX12, wgpu::Backends::VULKAN, wgpu::Backends::GL],
+            (true, false) => vec![wgpu::Backends::VULKAN, wgpu::Backends::DX12, wgpu::Backends::GL],
+            _ => vec![wgpu::Backends::all()],
+        }
+    }
+
+    /// DXC (`dxcompiler.dll` next to the exe) for D3D12 shaders. Without it wgpu uses FXC, which
+    /// takes ~9 s to compile vello's shaders on a GTX 1070 (DXC 0.6 s, Vulkan 0.5 s) and
+    /// miscompiles vello's fine shader: its optimizer folds the bilinear (Medium) and bicubic
+    /// (High) image weights to constants, so every scaled image and canvas was drawn
+    /// nearest-neighbour or blank (tasks/render-quality.md). An explicit path, not the DLL
+    /// search order: no dxcompiler.dll from the cwd or PATH. `WGPU_DX12_COMPILER` overrides.
+    fn dxc_path() -> Option<String> {
+        if wgpu::Dx12Compiler::from_env().is_some() {
+            return None;
+        }
+        let p = std::env::current_exe().ok()?.with_file_name("dxcompiler.dll");
+        p.is_file().then(|| p.to_string_lossy().into_owned())
     }
 
     fn open(w: u32, h: u32, surface: Option<&SurfaceFn>, readback: bool) -> Result<Box<Gpu>, String> {
         let t0 = std::time::Instant::now();
         let mut err = String::from("no adapter");
-        for backends in Self::backends() {
+        let dxc = Self::dxc_path();
+        let order = Self::backends(dxc.is_some());
+        for (k, &backends) in order.iter().enumerate() {
+            let mut backend_options = wgpu::BackendOptions::from_env_or_default();
+            if let Some(p) = &dxc {
+                backend_options.dx12.shader_compiler = wgpu::Dx12Compiler::DynamicDxc { dxc_path: p.clone() };
+            }
             let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
                 display: None,
                 backends,
                 flags: wgpu::InstanceFlags::from_build_config().with_env(),
                 memory_budget_thresholds: Default::default(),
-                backend_options: wgpu::BackendOptions::from_env_or_default(),
+                backend_options,
             });
             trace("instance", t0);
             let surf = match surface.map(|f| f(&instance)).transpose() {
@@ -541,6 +570,10 @@ impl Gpu {
             let Ok(adapter) = pollster::block_on(wgpu::util::initialize_adapter_from_env_or_default(&instance, surf.as_ref())) else {
                 continue;
             };
+            // Vulkan first only stands in for D3D12 without DXC: not on Intel (see `backends`).
+            if backends == wgpu::Backends::VULKAN && k == 0 && order.len() > 1 && adapter.get_info().vendor == 0x8086 {
+                continue;
+            }
             let desc = wgpu::DeviceDescriptor {
                 label: None,
                 // What vello::util::RenderContext asks for.

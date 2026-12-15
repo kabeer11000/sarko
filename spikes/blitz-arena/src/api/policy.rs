@@ -85,6 +85,10 @@ pub fn file_chooser(tab: u64, multiple: bool) -> Option<Receiver<Vec<PathBuf>>> 
     ask(None, |p| p.file_chooser(tab, multiple))
 }
 
+pub fn permission(tab: u64, origin: &str, name: &str) -> Option<bool> {
+    ask(None, |p| p.permission(tab, origin, name))
+}
+
 pub fn javascript(tab: u64) -> bool {
     ask(true, |p| p.javascript(tab))
 }

@@ -151,8 +151,9 @@ Run `scripts/check.sh` (or the individual commands it lists). Minimum:
 
 ## Shared registries (one place each)
 - Arena header user words (`src/arena.rs`, 8 words): 0 atom table, 1 ID counters, 2 forms,
-  3 web APIs, 4 SpiderMonkey world, 5-7 free. Claim a word there, never reuse one.
-- JS native op numbers: the dispatcher in `jsdom.rs` (media 200-299, dnd 800-819); never duplicate.
+  3 web APIs, 4 SpiderMonkey world, 5 WebGPU/WebGL (src/gpu), 6-7 free. Claim a word there, never reuse one.
+- JS native op numbers: the dispatcher in `jsdom.rs` (media 200-299, dnd 800-819, observers 820-839, encoding 840-849, editing 850-899,
+  shadow-dom 900-919, bindings 920-959, gpu-apis 960-1099); never duplicate.
 
 ## Releases
 - Alpha channel: GitHub prereleases tagged `alpha-YYYYMMDD-N`, made by

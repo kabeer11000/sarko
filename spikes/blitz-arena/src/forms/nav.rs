@@ -122,7 +122,7 @@ pub fn blitz_navigation(tab: u64, o: &blitz_traits::navigation::NavigationOption
             },
         })
         .collect();
-    let (body, ct) = submit::encode(&list, o.content_type.as_deref().unwrap_or(""));
+    let (body, ct) = submit::encode(&list, o.content_type.as_deref().unwrap_or(""), encoding_rs::UTF_8);
     let req = NavRequest { url: o.url.to_string(), method: "POST".into(), body: Some(body), content_type: Some(ct), ..Default::default() };
     OUTSIDE.lock().unwrap().push((tab, req));
     true

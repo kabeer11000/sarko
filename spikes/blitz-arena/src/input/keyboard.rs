@@ -1,0 +1,130 @@
+//! Keyboard input: keydown/keyup through Blitz's driver (which edits <input>/<textarea> and
+//! handles clipboard shortcuts), Enter/Space activation of the focused element, typed text.
+
+use super::focus::focus_order;
+use super::bridge::ctx;
+use super::{Bridge, KEY_PREVENTED, Mods, PASTE, clip_get, now, rt};
+use crate::arena;
+use crate::engine::{App, Root};
+use crate::js;
+use blitz_dom::{BaseDocument, EventDriver, NodeId, local_name};
+use blitz_traits::events::{BlitzKeyEvent, DomEvent, DomEventData as D, EventDispatchSource, KeyState, UiEvent, UiEventData};
+use keyboard_types::{Code, Key, Location, NamedKey};
+use std::str::FromStr;
+use std::sync::atomic::Ordering::Relaxed;
+
+fn key_event(key: &str, code: &str, mods: Mods, state: KeyState) -> BlitzKeyEvent {
+    let key = Key::from_str(key).unwrap_or(Key::Named(NamedKey::Unidentified));
+    let text = match &key {
+        Key::Character(s) if !mods.ctrl => Some(s.as_str().into()),
+        _ => None,
+    };
+    BlitzKeyEvent {
+        key,
+        code: Code::from_str(code).unwrap_or(Code::Unidentified),
+        modifiers: mods.kt(),
+        location: Location::Standard,
+        is_auto_repeating: false,
+        is_composing: false,
+        state,
+        text,
+    }
+}
+
+/// A key in the focused editing host (contenteditable): its editing command with
+/// beforeinput/input, caret movement, clipboard (src/editing, webstd/selection.js).
+fn edit_key(p: *mut Root, key: &str, mods: Mods) -> bool {
+    let r = rt(p);
+    if !r.js.has_ctx() || !crate::editing::caret::editable(r) {
+        return false;
+    }
+    let bits = mods.ctrl as u8 | (mods.shift as u8) << 1 | (mods.alt as u8) << 2;
+    js::call(ctx(r), "__sarko_edit_key", bits as f64, Some(key)) != 0.0
+}
+
+/// Whether Enter / Space on this focused element act like a click.
+fn activates(doc: &BaseDocument, id: NodeId, space: bool) -> bool {
+    let Some(el) = doc.get_node(id).and_then(|n| n.element_data()) else { return false };
+    let ty = el.attr(local_name!("type")).unwrap_or("").to_ascii_lowercase();
+    match el.name.local.as_ref() {
+        "a" => !space && el.attr(local_name!("href")).is_some(),
+        "button" | "summary" => true,
+        "input" => matches!(ty.as_str(), "checkbox" | "radio" | "submit" | "button" | "reset") && (space || !matches!(ty.as_str(), "checkbox" | "radio")),
+        _ => false,
+    }
+}
+
+impl App {
+
+    /// Key pressed. Returns true if the page took it (a listener prevented it, an editable
+    /// element is focused, or it moved focus / activated the focused element), in which case
+    /// the shell should not apply its own binding (e.g. scrolling).
+    pub fn key_down(&mut self, key: &str, code: &str, mods: Mods) -> bool {
+        if key == "Escape" && crate::dnd::cancel(self) {
+            return true;
+        }
+        KEY_PREVENTED.set(false);
+        let is_tab = key == "Tab";
+        let first_tab = is_tab && self.focused().is_none();
+        let mut activated = false;
+        let mut edited = false;
+        self.with_page(|p| {
+            let doc = &mut rt(p).doc;
+            if first_tab {
+                // Blitz moves focus relative to the focused node: start from the first/last.
+                let order = focus_order(doc);
+                if let Some(&id) = if mods.shift { order.last() } else { order.first() } {
+                    doc.set_focus_to(id);
+                }
+                EventDriver::new(&mut rt(p).doc, Bridge(p)).flush_pending_events();
+                return;
+            }
+            let ev = UiEvent::new(UiEventData::KeyDown(key_event(key, code, mods, KeyState::Pressed)), now());
+            EventDriver::new(&mut rt(p).doc, Bridge(p)).handle_ui_event(ev);
+            let doc = &mut rt(p).doc;
+            let space = key == " ";
+            if !KEY_PREVENTED.get() && (space || key == "Enter") && !mods.ctrl {
+                if let Some(id) = doc.get_focussed_node_id().filter(|&id| activates(doc, id, space)) {
+                    let data = doc.get_node(id).unwrap().synthetic_click_event_data(mods.kt());
+                    let click = DomEvent::new(id, D::Click(data), EventDispatchSource::UserAgent, now());
+                    EventDriver::new(&mut rt(p).doc, Bridge(p)).handle_dom_event(click);
+                    activated = true;
+                }
+            }
+            if PASTE.swap(false, Relaxed) {
+                if let Some(text) = arena::outside(clip_get) {
+                    let text = String::from(text.as_str());
+                    EventDriver::new(&mut rt(p).doc, Bridge(p)).handle_ui_event(UiEvent::new(UiEventData::Paste(text), now()));
+                }
+            }
+            if !KEY_PREVENTED.get() && !activated {
+                edited = edit_key(p, key, mods);
+            }
+        });
+        if is_tab {
+            self.scroll_focus_into_view();
+        }
+        if edited {
+            self.content_dirty = true;
+        }
+        KEY_PREVENTED.get() || is_tab || activated || edited || self.editable_focus()
+    }
+
+    pub fn key_up(&mut self, key: &str, code: &str, mods: Mods) {
+        self.ui(|_| UiEventData::KeyUp(key_event(key, code, mods, KeyState::Released)));
+    }
+
+    /// Typed text (already layout-mapped characters, no control characters): one
+    /// keydown/keypress/input/keyup sequence per character. Returns true if the page took it.
+    pub fn text_input(&mut self, text: &str) -> bool {
+        let mut took = false;
+        for c in text.chars().filter(|c| !c.is_control()) {
+            let mut b = [0u8; 4];
+            let s = c.encode_utf8(&mut b);
+            took |= self.key_down(s, "", Mods::default());
+            self.key_up(s, "", Mods::default());
+        }
+        took
+    }
+
+}

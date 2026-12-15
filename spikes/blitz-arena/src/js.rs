@@ -22,6 +22,8 @@ pub enum Arg {
     None,
     Num(f64),
     Str(String),
+    /// An ArrayBuffer or ArrayBufferView argument: a copy of its bytes (empty if detached).
+    Bytes(Vec<u8>),
 }
 
 impl Arg {
@@ -29,7 +31,7 @@ impl Arg {
         match self {
             Arg::Num(n) => *n,
             Arg::Str(s) => s.trim().parse().unwrap_or(0.0),
-            Arg::None => 0.0,
+            Arg::None | Arg::Bytes(_) => 0.0,
         }
     }
     pub fn int(&self) -> i64 {
@@ -45,7 +47,14 @@ impl Arg {
         match self {
             Arg::Str(s) => s.clone(),
             Arg::Num(n) => format!("{n}"),
-            Arg::None => String::new(),
+            Arg::None | Arg::Bytes(_) => String::new(),
+        }
+    }
+    pub fn bytes(&self) -> &[u8] {
+        match self {
+            Arg::Bytes(b) => b,
+            Arg::Str(s) => s.as_bytes(),
+            _ => &[],
         }
     }
     pub fn is_none(&self) -> bool {
@@ -60,6 +69,8 @@ pub enum Ret {
     Bool(bool),
     Null,
     List(Vec<f64>),
+    /// A new Uint8Array holding these bytes.
+    Bytes(Vec<u8>),
     /// The global object of another context of the same heap (iframes, same-origin access).
     Global(*mut Context),
     Throw(String),

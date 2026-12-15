@@ -361,8 +361,9 @@
 
   // ------------------------------------------------------------------ URL, URLSearchParams
   const PARTS = ['href', 'protocol', 'username', 'password', 'host', 'hostname', 'port', 'pathname', 'search', 'hash', 'origin'];
+  let docEnc = 0; // 1 while __sarko_docurl parses: the query in the document's encoding
   const parse = (input, base) => {
-    const s = base === undefined ? N(OP.urlParse, String(input)) : N(OP.urlParse, String(input), String(base));
+    const s = base === undefined ? N(OP.urlParse, String(input)) : N(OP.urlParse, String(input), String(base), docEnc);
     return s === null || s === undefined ? null : s.split('\x1f');
   };
   // application/x-www-form-urlencoded (URL standard 5).
@@ -445,6 +446,8 @@
   });
   // URL.createObjectURL / revokeObjectURL: web.js (it keeps the Blob for workers).
   W.URL = URL;
+  // HTML "encoding-parse a URL" (<a>/<area> URL decomposition): webstd/encoding.rs op 54.
+  Object.defineProperty(W, '__sarko_docurl', { value: (input, base) => { docEnc = 1; try { return new URL(input, base); } finally { docEnc = 0; } } });
   W.webkitURL = URL;
   W.URLSearchParams = URLSearchParams;
 

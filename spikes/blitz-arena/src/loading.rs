@@ -402,7 +402,9 @@ pub fn scan_preloads(html: &str, base: &url::Url) -> Vec<(String, Kind)> {
     let l = lower.as_bytes();
     let mut out: Vec<(String, Kind)> = Vec::new();
     let mut i = 0;
-    while let Some(off) = lower[i..].find('<') {
+    // `get`: skipping an unclosed <script>/<template> runs to the end, and the `i += 1`
+    // below then steps past it.
+    while let Some(off) = lower.get(i..).and_then(|r| r.find('<')) {
         i += off;
         let rest = &lower[i..];
         if rest.starts_with("<!--") {
@@ -512,4 +514,13 @@ fn preload_scan() {
         ("https://cdn.test/x.css".to_string(), Kind::Css { blocking: false }),
     ];
     assert_eq!(got, want);
+}
+
+#[test]
+fn preload_scan_unclosed_raw_text() {
+    // An unclosed <template>/<script> at EOF used to step past the end (WPT template-for-eof).
+    let base = url::Url::parse("https://a.test/").unwrap();
+    for html in ["<p>x</p><template for=p>New content", "<script>var a", "<style"] {
+        assert!(scan_preloads(html, &base).is_empty());
+    }
 }

@@ -372,6 +372,7 @@ impl DocumentMutator<'_> {
         if name.local == local_name!("tabindex")
             || name.local == local_name!("href")
             || name.local == local_name!("disabled")
+            || name.local == local_name!("contenteditable") // sarko patch: editing hosts
         {
             element.flush_is_focussable();
         }
@@ -537,6 +538,7 @@ impl DocumentMutator<'_> {
         if name.local == local_name!("tabindex")
             || name.local == local_name!("href")
             || name.local == local_name!("disabled")
+            || name.local == local_name!("contenteditable") // sarko patch: editing hosts
         {
             element.flush_is_focussable();
         }
