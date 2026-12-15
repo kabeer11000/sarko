@@ -229,6 +229,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         laps.lap("fetch");
         js::eval(ctx, boot_js!("platform.js"), "sarko:platform");
         js::eval(ctx, boot_js!("webstd/shadow.js"), "sarko:shadow"); // shadow-dom: attachShadow, getHTML, DSD
+        js::eval(ctx, boot_js!("webstd/internals.js"), "sarko:internals"); // shadow-dom: ElementInternals
         laps.lap("platform");
         js::eval(ctx, boot_js!("webstd/encoding.js"), "sarko:encoding"); // webstd: TextEncoder/Decoder (also in workers)
         laps.lap("encoding");
@@ -710,19 +711,27 @@ pub fn run_timers(p: *mut Root, now: f64) -> bool {
     !due.is_empty()
 }
 
-/// Frame interval for requestAnimationFrame (60 Hz).
-pub const FRAME_MS: f64 = 1000.0 / 60.0;
-
 /// The rendering steps of the active tab, right before style, layout and paint: run
 /// requestAnimationFrame callbacks if a frame is due, then the resize/intersection
 /// observers and paint timing (webstd/observers.js) if the DOM or the scroll position changed.
-/// Both get `now`, the frame time.
+/// Both get the frame time: the display's latest vblank (src/vsync.rs), else `now`.
 pub fn run_frame(p: *mut Root, now: f64) {
     let r = root(p);
     if !r.js.has_ctx() {
         return;
     }
-    if r.js.want_frame && now - r.js.last_frame >= FRAME_MS - 1.0 {
+    // Once per display refresh, at its rate (tasks/compositor.md). With vblank timing a frame is
+    // due once a new vblank has passed: exact whatever the loop's jitter. Without, once 3/4 of a
+    // period went by (painted frames wait for vsync, so they come about a period apart; a gate
+    // at a whole period minus 1 ms skipped every early one and ran callbacks at 30-40 fps).
+    let (period, vblank) = crate::vsync::timing(now);
+    let frame = vblank.unwrap_or(now);
+    let due = match vblank {
+        Some(v) => v - r.js.last_frame > period / 2.0,
+        None => now - r.js.last_frame >= period * 0.75,
+    };
+    let now = frame;
+    if r.js.want_frame && due {
         r.js.last_frame = now;
         // Promise jobs of the callbacks run in the call's microtask checkpoint and may request
         // the next frame through op 60 after __sarko_raf computed its result: keep that request
@@ -748,7 +757,7 @@ pub fn run_frame(p: *mut Root, now: f64) {
 pub fn next_due(p: *mut Root, frames: bool) -> Option<f64> {
     let js = &root(p).js;
     let t = js.timers.iter().map(|t| t.due).reduce(f64::min);
-    let f = (frames && js.want_frame).then(|| js.last_frame + FRAME_MS);
+    let f = (frames && js.want_frame).then(|| js.last_frame + crate::vsync::period_ms());
     match (t, f) {
         (Some(a), Some(b)) => Some(a.min(b)),
         (a, b) => a.or(b),
@@ -842,7 +851,7 @@ thread_local! {
     static DOC_ID: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-fn to_js(n: NodeId) -> f64 {
+pub(crate) fn to_js(n: NodeId) -> f64 {
     if n.as_u64() == DOC_ID.with(|d| d.get()) { 0.0 } else { n.as_u64() as f64 }
 }
 
@@ -924,10 +933,14 @@ pub(crate) fn set_attr(r: &mut Root, n: NodeId, name: &str, value: &str) {
     doc.mutate().set_attribute(n, qn, value);
     r.js.dirty = true;
     if sh.active() && (name.eq_ignore_ascii_case("slot") || name.eq_ignore_ascii_case("name")) {
-        let h = sh.lparent.get(&n.as_u64()).copied().filter(|h| sh.roots.contains_key(h)).or_else(|| sh.host_of_tree(doc, n));
-        if let Some(h) = h {
+        // The host whose light child `n` is (slot=), and the host of the tree `n` is in
+        // (name= of a slot, which may itself be another host's light child).
+        let light = sh.lparent.get(&n.as_u64()).copied().filter(|h| sh.roots.contains_key(h));
+        let tree = sh.host_of_tree(doc, n);
+        for h in light.into_iter().chain(tree.filter(|t| Some(*t) != light)) {
             sh.distribute(doc, h);
         }
+        crate::shadow::after_op(r); // shadow-dom: slotchange
     }
 }
 
@@ -974,7 +987,7 @@ pub(crate) fn insert_children(r: &mut Root, parent: NodeId, child: NodeId, befor
 pub(crate) fn remove_child(r: &mut Root, child: NodeId) {
     crate::editing::hooks::removing(r, child); // editing: live ranges
     let (doc, sh) = (&mut r.doc, &mut r.js.shadow);
-    if let Some(h) = sh.detach(doc, child) {
+    for h in sh.detach(doc, child) {
         sh.distribute(doc, h);
     }
     r.js.dirty = true;
@@ -982,8 +995,14 @@ pub(crate) fn remove_child(r: &mut Root, child: NodeId) {
 
 /// Native op dispatcher (op table: CLAUDE.md "Shared registries"). A duplicate op number is a
 /// compile error, not a silently shadowed arm.
-#[deny(unreachable_patterns)]
 pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
+    let ret = dispatch(p, op, a);
+    crate::shadow::after_op(p); // shadow-dom: slotchange events for this op's redistributions
+    ret
+}
+
+#[deny(unreachable_patterns)]
+fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     let r = root(p);
     let none = Arg::None;
     let arg = |i: usize| a.get(i).unwrap_or(&none);
@@ -1353,7 +1372,8 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             while let Some(x) = stack.pop() {
                 let Some(node) = doc.get_node(x) else { continue };
                 let tag = arg(2).str();
-                if node.element_data().is_some_and(|e| if tag.is_empty() { e.name.local.contains('-') } else { e.name.local.as_ref() as &str == tag }) {
+                // Candidates: autonomous names, or elements with an is attribute (customized built-ins).
+                if node.element_data().is_some_and(|e| if tag.is_empty() { e.name.local.contains('-') || e.attrs.iter().any(|a| &*a.name.local == "is") } else { e.name.local.as_ref() as &str == tag }) {
                     out.push(x);
                 }
                 stack.extend(node.children.iter().rev().copied());

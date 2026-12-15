@@ -243,3 +243,96 @@ Gates (branch head, SpiderMonkey): --jstest 0 js errors, --selftest tabs identic
   scripts run.
 - Document.parseHTMLUnsafe parses into the body of an inert document (head content lands in
   the body); getHTML-ordering needs NodeIterator removal steps (dom core).
+
+## Round 4: slots, events, internals, built-ins (shadow-dom stream, 2026-12-15)
+
+Code: `shadow/slots.rs` (ops 906-910), `webstd/internals.js` (new boot script after
+shadow.js), platform.js custom element registry, prelude.js dispatch (shared: takes the path
+object from `D.path`), vendor/blitz-html `parse_document_into` (sarko patch). Shared-file
+hooks: jsdom.rs `native` now wraps `dispatch` and calls `shadow::after_op` (slotchange
+signal), `set_attr` also calls it and redistributes the tree a renamed slot is in; op 17 takes
+the host list from `Shadow::detach`; op 41 also lists elements with an `is` attribute.
+forms.js reads `ev.__origin` (the target before retargeting, set by prelude dispatch) for
+default actions, so a click retargeted to a host still submits/toggles the inner control.
+vendor/blitz-dom (sarko patches): `get_client_bounding_rect` returns zeros for nodes without
+a box chain and `physical_unrounded_geometry` tolerates removed nodes (stale containing
+blocks once unassigned nodes moved under the holder, below).
+
+- **Slots**: distribution records each slot's assigned nodes (`Shadow.assigned`) and signals
+  slots whose assignment changed, including slots that left the tree; the engine then calls
+  `__sarko_slotchange`, which fires `slotchange` from a microtask. Manual slot assignment
+  (`slotAssignment: "manual"`, `slot.assign()`), `assignedNodes({flatten})`,
+  `assignedElements`, `assignedSlot` (null for closed trees) natively. A slot that is itself a
+  light child of a nested host redistributes both trees. Unassigned light children are moved
+  under a `<sarko-unassigned style="display: none">` holder inside the host (not a light
+  child, invisible to the logical tree) so they stay in the native tree: querySelectorAll,
+  getElementById and focusability keep working on them.
+- **Events**: the dispatch path follows DOM: a slotted node's parent is its slot, non-composed
+  events stop at the target's shadow root, `event.target` is retargeted per listener, a host
+  reached from its shadow tree is AT_TARGET in both passes, the target is cleared after
+  dispatch when it is inside a shadow tree, `composedPath()` hides closed trees from outside
+  (spec algorithm with root-of-closed-tree / slot-in-closed-tree flags). Without shadow roots
+  op 906 returns the plain ancestor list (no extra work). relatedTarget is retargeted per
+  item; an event whose relatedTarget retargets to the target itself is not dispatched.
+- **ElementInternals**: attachInternals per spec, CustomStateSet (setlike; `:state()` does not
+  match in CSS), shadowRoot only when "available to element internals" (root flag 64: attached
+  while custom/constructing, or declarative), ARIA default semantics stored, form-associated
+  value/validity/willValidate/checkValidity/reportValidity/labels/form. ponytail: FACEs are
+  not part of form submission/reset/disabled propagation yet (formResetCallback,
+  formDisabledCallback, formAssociatedCallback; forms stream owns forms).
+- **Customized built-ins**: `define(name, C, {extends})`, `new C()`, `createElement(tag, {is})`,
+  parser `is=` attributes, cloneNode keeps the is value. Remaining builtin-coverage failures are
+  missing interface classes (HTMLQuoteElement, HTMLTableSectionElement, ...).
+- **Document.parseHTMLUnsafe**: the whole document is parsed (html/head/body structure, quirks
+  mode) under an inert root with scripting disabled; the document object is still the inert
+  plain object (no real Document instance, `new Document()` still throws).
+
+### Numbers
+| | before (merged master) | after |
+|---|---|---|
+| shadow-dom/ (subtests) | 8651 / 9544 | 8842 / 9549 |
+| custom-elements/ | 2913 / 4718 | 3505 / 4850 |
+| custom-elements/builtin-coverage | 176 / 374 | 352 / 374 |
+| html/ + dom/ + shadow-dom/ + custom-elements/ vs baselines | | +1706 new passes |
+
+Before: the round-3 merged build (lead's numbers). After: 2e902c9 (master d7cdd00 merged),
+10 jobs, 8 shards. Tests that still regress against the old baselines were left at their old
+baseline so the gate keeps flagging them; all of them fail the same way on the lead's master
+build: interestfor-css-properties (native cssom: `interest-delay-*` unsupported),
+sheet-with-disconnected-style (cssom), custom-elements/reactions/Range (insertNode /
+surroundContents connected reactions), ranges-and-selections/test-001 (Selection: Illegal
+invocation), form submission into a named iframe (html-forms/test-003, url-encoded,
+sandbox_030, iframe_sandbox_navigate_history_go_back), and timeouts that are flaky or
+pre-existing (focusing-focused-noop, srcset/avoid-reload-on-resize, interestfor-keyboard,
+image-loading-lazy-move-into-script-disabled-iframe). One accepted change:
+event-propagate-disabled-keyboard "Untrusted key events on custom-control ... observed from
+form" now fails by spec: the event is dispatched non-composed at a node in the shadow tree,
+so it stops at the shadow root.
+
+Merge with master 3d9fa7f (d3ed369): master reverted "createDocument starts empty", so the
+2e902c9 workaround (`__root` on inert documents, selection.js reading it) was dropped; the
+inert document keeps the `parsed` path for parseHTMLUnsafe. Baselines for html/, dom/,
+shadow-dom/ and custom-elements/ regenerated from a full run on d3ed369 (html 70286/92531,
+dom 7153/12187, custom-elements 3506/4850, shadow-dom 8843/9549); tests that also fail on
+the lead's master build or are flaky when rerun alone kept their old blocks (14 tests).
+
+Bench (release, quick, vs a master build): dom suite inner_html 20.8 -> 10.5 ms, clone_deep
+203 -> 155 ms, clone_deep_shadow 174 -> 115 ms (one run). On the merged build (2e902c9) the machine was loaded
+(~34% CPU from other processes; runs varied 2x): two alternating `--only dom` pairs against the
+pre-merge master bench gave inner_html 18-36 vs 26-31 ms, clone_deep 185-211 vs 180-218,
+clone_deep_shadow 148-170 vs 158-180; repeat on a quiet machine before trusting either. Hibernation over 4 alternating
+`--only hib` runs: hibernate time unchanged (timers median 17.5 vs 17.3 ms; an earlier +24%
+was noise), snapshot at most +0.3 MB (timers +4.8%). Arena used: timers +10.5% (10.89 ->
+12.03 MB), cards +5.3%; accepted by the lead as GC timing, not growth: the value moves in
+~1 MB steps with where the collector stops, not with boot JS size. Evidence: with
+`SARKO_BOOT_JS_DIR` serving internals.js minus its ARIA accessor block (26 lines), timers is
+10.37 MB (5% under master) and article 22.18 MB, below both master (23.82) and the build
+with no internals.js at all (23.16).
+
+### Not done (next)
+- Custom element reactions in other documents: needs real Document objects for
+  createHTMLDocument/createDocument/`new Document()` (inert documents are plain objects, their
+  nodes are not "connected"), per-node owner document and adoptNode with adoptedCallback.
+- Focus delegation (delegatesFocus), focus events through shadow roots, elementFromPoint
+  through shadow roots.
+- Element ARIA reflection (cluster #2, generated reflection).

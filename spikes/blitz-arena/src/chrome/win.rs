@@ -3,9 +3,12 @@
 //! also holds the settings (settings.rs).
 
 use std::path::Path;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{HWND, RECT};
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, QS_ALLINPUT, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWNORMAL, SetWindowPlacement, WINDOWPLACEMENT};
 
+#[cfg(windows)]
 /// Block until this thread's windows have input or other messages, or `ms` pass. The idle
 /// browser loop waits here instead of sleeping out its 16 ms, so input is handled when it
 /// arrives (it used to wait for the rest of the sleep: 8 ms on average).
@@ -44,6 +47,7 @@ pub fn dark_theme(dir: &Path) -> bool {
     }
 }
 
+#[cfg(windows)]
 /// Windows "app mode" is dark (HKCU ...\Themes\Personalize AppsUseLightTheme = 0).
 pub fn system_dark() -> bool {
     use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
@@ -55,6 +59,7 @@ pub fn system_dark() -> bool {
     r == 0 && v == 0
 }
 
+#[cfg(windows)]
 /// Dark or light title bar to match the chrome (Windows 10 2004+; ignored elsewhere).
 pub fn title_bar(hwnd: usize, dark: bool) {
     use windows_sys::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
@@ -63,6 +68,7 @@ pub fn title_bar(hwnd: usize, dark: bool) {
     unsafe { DwmSetWindowAttribute(hwnd as HWND, DWMWA_USE_IMMERSIVE_DARK_MODE as u32, &v as *const i32 as *const _, 4) };
 }
 
+#[cfg(windows)]
 /// Restore the saved window placement (size, position, maximized). Windows moves a window
 /// whose saved rectangle is off every monitor back onto one.
 pub fn restore_placement(dir: &Path, hwnd: usize) {
@@ -82,6 +88,7 @@ pub fn restore_placement(dir: &Path, hwnd: usize) {
     unsafe { SetWindowPlacement(hwnd as HWND, &p) };
 }
 
+#[cfg(windows)]
 pub fn save_placement(dir: &Path, hwnd: usize) {
     let mut p = WINDOWPLACEMENT { length: std::mem::size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
     // SAFETY: FFI with a correctly sized out struct.
@@ -92,3 +99,19 @@ pub fn save_placement(dir: &Path, hwnd: usize) {
     let r = p.rcNormalPosition;
     set_pref(dir, "window", &format!("{show} {} {} {} {}", r.left, r.top, r.right, r.bottom));
 }
+
+// Elsewhere: no app theme, title bar or saved placement yet (tasks/platform-ports.md Phase 3).
+#[cfg(not(windows))]
+mod other {
+    pub fn wait_input(ms: u32) {
+        std::thread::sleep(std::time::Duration::from_millis(ms as u64));
+    }
+    pub fn system_dark() -> bool {
+        false
+    }
+    pub fn title_bar(_hwnd: usize, _dark: bool) {}
+    pub fn restore_placement(_dir: &std::path::Path, _hwnd: usize) {}
+    pub fn save_placement(_dir: &std::path::Path, _hwnd: usize) {}
+}
+#[cfg(not(windows))]
+pub use other::*;

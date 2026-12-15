@@ -332,54 +332,76 @@ impl Arena {
     }
 
     fn hibernate_inner(self, path: &Path, durable: bool) -> io::Result<Hibernated> {
-        let old = match &self.backing {
-            Backing::View { snap, .. } if snap.path.as_deref() == Some(path) => Some(snap),
-            _ => None,
+        let compacting = matches!(&self.backing, Backing::View { snap, .. } if snap.path.as_deref() == Some(path));
+        let this = match self.in_place(Some(path), durable)? {
+            Ok(h) => return Ok(h),
+            Err(a) => a,
         };
-        let compacting = old.is_some();
-        if let Some(old) = old {
-            let (h, base, len) = self.prepare();
-            let p = unsafe { plan(h, base, len, Some(old)) };
-            // Compact once garbage would outweigh the live data.
-            if p.reused * 2 >= old.data_chunks {
-                let opened;
-                let f = match &self.backing {
-                    Backing::View { file: Some(f), .. } if old.writable => f,
-                    _ => {
-                        opened = std::fs::OpenOptions::new().read(true).write(true).open(path)?;
-                        &opened
-                    }
-                };
-                // Invalidate first: a crash part-way must not leave a valid mix of two states.
-                write_at(&f, &[0; 16], old.file_len - 16)?;
-                if durable {
-                    f.sync_data()?;
-                }
-                let end = unsafe {
-                    copy_dirty(&f, base, &p, old.data_chunks, durable)?;
-                    write(&f, base, &p, old.file_len)?
-                };
-                if durable {
-                    f.sync_data()?;
-                }
-                let writable = old.writable;
-                let info = SnapInfo { slot: self.slot(), len, layout: p.layout, data_chunks: p.data_chunks, file_len: end };
-                let mut this = self;
-                let kept = match &mut this.backing {
-                    Backing::View { file, .. } => file.take().map(|file| Kept { path: path.to_path_buf(), file, writable, info }),
-                    _ => None,
-                };
-                return Ok(Hibernated { claim: this.release_later(), kept });
-            }
-        }
         let tmp = path.with_extension("tmp");
         let file = os::open_rwx(&tmp, true)?;
-        let (claim, info) = self.write_full(&file, durable)?;
+        let (claim, info) = this.write_full(&file, durable)?;
         if compacting {
             wait_released(claim.0, true); // a file with an open mapping cannot be replaced
         }
         std::fs::rename(&tmp, path)?;
         Ok(Hibernated { claim, kept: Some(Kept { path: path.to_path_buf(), file, writable: true, info }) })
+    }
+
+    /// Rewrite only what changed into the snapshot this arena was revived from: `path`, or for
+    /// None the writable file of `Hibernated::revive_from_rw`. Err(self) when the arena was not
+    /// revived from it, or garbage would outweigh the live data (compaction): the caller then
+    /// writes a full snapshot.
+    fn in_place(self, path: Option<&Path>, durable: bool) -> io::Result<Result<Hibernated, Arena>> {
+        let Backing::View { snap: old, file, .. } = &self.backing else { return Ok(Err(self)) };
+        if old.path.as_deref() != path || (path.is_none() && !(old.writable && file.is_some())) {
+            return Ok(Err(self));
+        }
+        let (h, base, len) = self.prepare();
+        // Safety: the slot is mapped and quiescent (module rules: between tasks).
+        let p = unsafe { plan(h, base, len, Some(old)) };
+        if p.reused * 2 < old.data_chunks {
+            return Ok(Err(self));
+        }
+        let opened;
+        let f = match (file, path) {
+            (Some(f), _) if old.writable => f,
+            (_, Some(path)) => {
+                opened = std::fs::OpenOptions::new().read(true).write(true).open(path)?;
+                &opened
+            }
+            (_, None) => unreachable!("checked above"),
+        };
+        // Invalidate first: a crash part-way must not leave a valid mix of two states.
+        write_at(f, &[0; 16], old.file_len - 16)?;
+        if durable {
+            f.sync_data()?;
+        }
+        // Safety: as for plan above.
+        let end = unsafe {
+            copy_dirty(f, base, &p, old.data_chunks, durable)?;
+            write(f, base, &p, old.file_len)?
+        };
+        if durable {
+            f.sync_data()?;
+        }
+        let writable = old.writable;
+        let info = SnapInfo { slot: self.slot(), len, layout: p.layout, data_chunks: p.data_chunks, file_len: end };
+        let mut this = self;
+        let kept = match (&mut this.backing, path) {
+            (Backing::View { file, .. }, Some(path)) => file.take().map(|file| Kept { path: path.to_path_buf(), file, writable, info }),
+            _ => None,
+        };
+        Ok(Ok(Hibernated { claim: this.release_later(), kept }))
+    }
+
+    /// `hibernate_to` for an arena revived with `Hibernated::revive_from_rw`: rewrites only
+    /// what changed into the file it was revived from (true), or writes a full snapshot into
+    /// `fresh` (false), as `hibernate` does for a path.
+    pub fn hibernate_kept(self, fresh: File, durable: bool) -> io::Result<(Hibernated, bool)> {
+        match self.in_place(None, durable)? {
+            Ok(h) => Ok((h, true)),
+            Err(a) => Ok((a.hibernate_to(fresh, durable)?, false)),
+        }
     }
 
     /// Stamp the header for a snapshot; returns it with the slot base and the stored length.
@@ -528,6 +550,13 @@ impl Hibernated {
     pub fn revive_from(f: File) -> io::Result<Arena> {
         let (file, info) = read_info_from(f, "snapshot")?;
         Hibernated { claim: Claim::exact(info.slot)?, kept: None }.map(file, info, None, false)
+    }
+
+    /// `revive_from` a file opened read-write (and execute on Windows), so that
+    /// `Arena::hibernate_kept` can later rewrite only what changed into it.
+    pub fn revive_from_rw(f: File) -> io::Result<Arena> {
+        let (file, info) = read_info_from(f, "snapshot")?;
+        Hibernated { claim: Claim::exact(info.slot)?, kept: None }.map(file, info, None, true)
     }
 
     /// `revive` from an open file, for a caller that already holds the slot.

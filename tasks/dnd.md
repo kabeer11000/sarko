@@ -44,7 +44,7 @@ page's drag state is in its JS heap (arena). Drag images are CPU pixels outside 
 - Op registry: dnd owns 800-819 (800 drag image, 801 drop text, 802 delete dragged text).
 
 ## Tests
-- `browser --selftest --dnd` (tests/dnd.html, 36 checks after dnd2): sortable list (event order, relatedTarget,
+- `browser --selftest --dnd` (tests/dnd.html, 38 checks after dragfix): sortable list (event order, relatedTarget,
   protected mode, drop/dragend effects, pointercancel, no click), drag image pixels, Escape,
   link drag (uri-list, no navigation), text moved between inputs (insertFromDrop /
   deleteByDrag), files from a fake OS source, a mousedown/mousemove slider and a cancelled
@@ -66,6 +66,17 @@ page's drag state is in its JS heap (arena). Drag images are CPU pixels outside 
   --interaction 0 failed, --forms 43/43, --anim 29/29, --iframes 7/7. Not run: cargo test -p
   sarko (no local cargo; root crate untouched), bench (no hot-path change: dnd code only runs
   on a press of the main button and during drags; one RefCell check per pointer move).
+
+## dragfix (2026-12-15): transformed elements dragged with pointer events
+Owner report: on panes.kabeers.network the logo stickers rendered below-right of the pointer
+while dragged. The page (main.js) moves a `translate: -50% -50%; rotate: ...` sticker with
+pointer events and takes the grab offset from `getBoundingClientRect()`'s centre. Blitz's
+`get_client_bounding_rect` ignored CSS transforms, so the rect centre was half the sticker's
+size below-right of the painted centre and the sticker jumped by that much on pointerdown (not
+HTML DnD, not chrome height or DPR). Fix: vendor/blitz-dom `transformed_bounds` (sarko patch)
+maps the border box through the transforms of the node and its containing blocks, as
+`Node::hit` does (translations are stored in device pixels). Regression: `--dnd` sticker check
+at scale 1 and 1.5 (before: `180 122 40 44`, after: `160 100 0 0`).
 
 ## Not done / next
 - Drag from the page to other applications: done (dnd2). When the pointer leaves the window

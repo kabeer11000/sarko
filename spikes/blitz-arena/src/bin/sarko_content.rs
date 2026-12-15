@@ -2,7 +2,7 @@
 //!
 //!   sarko_content --content <pipe-in> <pipe-out> <section> <w> <h> <seed> <section bytes>
 //!       content process (spawned by a broker; handles are inherited): ipc::content
-//!   sarko_content --selftest [--sandbox none|restricted|limited|appcontainer] [--data DIR]
+//!   sarko_content --selftest [--sandbox none|restricted|appcontainer] [--data DIR]
 //!       broker harness: 3 tabs as 3 processes, hibernate = process exit, revive into a new
 //!       process (cold and pre-spawned), pixel comparison, crash isolation, timings.
 
@@ -32,11 +32,11 @@ fn run() {
     }
     if args.iter().any(|a| a == "--selftest") {
         let opt = |f: &str| args.iter().position(|a| a == f).and_then(|i| args.get(i + 1)).cloned();
-        let sandbox = opt("--sandbox").map_or(Some(Sandbox::Restricted), |s| Sandbox::parse(&s)).expect("--sandbox none|restricted|limited|appcontainer");
+        let sandbox = opt("--sandbox").map_or(Some(Sandbox::AppContainer), |s| Sandbox::parse(&s)).expect("--sandbox none|restricted|appcontainer");
         let ok = selftest(sandbox, opt("--data").map(PathBuf::from));
         std::process::exit(if ok { 0 } else { 1 });
     }
-    eprintln!("usage: sarko_content --selftest [--sandbox none|restricted|limited|appcontainer] [--data DIR]");
+    eprintln!("usage: sarko_content --selftest [--sandbox none|restricted|appcontainer] [--data DIR]");
     std::process::exit(2);
 }
 
@@ -127,15 +127,14 @@ fn settle(c: &Content) -> Result<(u64, usize, f64), String> {
     Err("page never settled".into())
 }
 
-/// Ask for a snapshot (retrying while the tab is busy) and wait for the process to end.
-fn hibernate(c: &Content) -> Result<(String, Vec<String>, u32, u64, f64), String> {
+/// A snapshot the harness made: (path, history, hist, bytes, hibernate ms).
+type Snap = (PathBuf, Vec<String>, u32, u64, f64);
+
+/// Snapshot into `path` (retrying while the tab is busy); the process ends.
+fn hibernate(c: &Content, path: &Path) -> Result<Snap, String> {
     for _ in 0..100 {
-        c.send(&Msg::Hibernate { durable: false }).map_err(|e| e.to_string())?;
-        match c.wait_for(30, |m| if let Msg::Hibernated { path, history, hist, bytes, us } = m { Some((path.clone(), history.clone(), *hist, *bytes, *us as f64 / 1000.0)) } else { None }) {
-            Ok(v) => {
-                c.child.wait(5000).ok_or("process did not exit after hibernating")?;
-                return Ok(v);
-            }
+        match c.hibernate(path, false) {
+            Ok((history, hist, bytes, us)) => return Ok((path.to_path_buf(), history, hist, bytes, us as f64 / 1000.0)),
             Err(e) if e.contains("loading") => std::thread::sleep(Duration::from_millis(100)),
             Err(e) => return Err(e),
         }
@@ -143,9 +142,8 @@ fn hibernate(c: &Content) -> Result<(String, Vec<String>, u32, u64, f64), String
     Err("tab stayed busy".into())
 }
 
-fn revive(c: &Content, snap: &(String, Vec<String>, u32, u64, f64)) -> Result<f64, String> {
-    c.send(&Msg::Revive { path: snap.0.clone(), history: snap.1.clone(), hist: snap.2 }).map_err(|e| e.to_string())?;
-    c.wait_for(30, |m| if let Msg::Revived { us } = m { Some(*us as f64 / 1000.0) } else { None })
+fn revive(c: &Content, snap: &Snap) -> Result<f64, String> {
+    c.revive(&snap.0, snap.1.clone(), snap.2).map(|us| us as f64 / 1000.0)
 }
 
 fn selftest(sandbox: Sandbox, data: Option<PathBuf>) -> bool {
@@ -160,26 +158,15 @@ fn selftest(sandbox: Sandbox, data: Option<PathBuf>) -> bool {
 
 fn run_selftest(sandbox: Sandbox, data: Option<PathBuf>) -> Result<bool, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let data = match (data, sandbox) {
-        (Some(d), _) => d,
-        (None, Sandbox::AppContainer) => win::app_container_folder().ok_or("no LOCALAPPDATA")?.join("selftest"),
-        (None, Sandbox::None) => std::env::temp_dir().join("sarko-content-selftest"),
-        // Low integrity can write only below LocalLow on NTFS (process-model.md).
-        (None, _) => PathBuf::from(std::env::var_os("USERPROFILE").ok_or("no USERPROFILE")?).join("AppData").join("LocalLow").join("sarko-content-selftest"),
-    };
+    // The broker (this process) opens every snapshot file, so any folder works.
+    let data = data.unwrap_or_else(|| std::env::temp_dir().join("sarko-content-selftest"));
     let _ = std::fs::remove_dir_all(&data);
     std::fs::create_dir_all(&data).map_err(|e| format!("{}: {e}", data.display()))?;
-    if matches!(sandbox, Sandbox::Restricted | Sandbox::Limited) {
-        if let Err(e) = win::label_low(&data) {
-            println!("note: cannot label {} low ({e}); fine on exFAT (no security)", data.display());
-        }
-    }
     if sandbox == Sandbox::AppContainer {
-        // The container must read and run the exe; grant its folder (no-op on exFAT).
-        let sid = win::app_container_sid_string().map_err(|e| e.to_string())?;
         let dir = exe.parent().ok_or("exe dir")?;
-        let ok = std::process::Command::new("icacls").arg(dir).arg("/grant").arg(format!("*{sid}:(OI)(CI)RX")).output().is_ok_and(|o| o.status.success());
-        println!("appcontainer {sid}: grant read+execute on {}: {}", dir.display(), if ok { "ok" } else { "failed (exFAT has no ACLs)" });
+        if let Err(e) = win::grant_app_container(dir) {
+            println!("note: {e} (fine on exFAT: no ACLs)");
+        }
     }
     let h = Harness { exe, sandbox, seed: profile_seed(&data) };
     let mut ok = true;
@@ -238,7 +225,8 @@ fn run_selftest(sandbox: Sandbox, data: Option<PathBuf>) -> Result<bool, String>
     // 3. Hibernate tab 1: the process writes its snapshot and exits.
     let before = total_ws(&tabs);
     let tab1_ws = tabs[1].child.memory().0;
-    let snap = hibernate(&tabs[1])?;
+    let snap_path = data.join("tab-1").join("slot-1.snap");
+    let snap = hibernate(&tabs[1], &snap_path)?;
     let after = total_ws(&tabs);
     println!("  hibernated tab 1: {} in {:.1} ms; process exit code {:?}", mb(snap.3 as usize), snap.4, tabs[1].child.exit_code());
     println!("  content working sets: {} -> {} (tab 1 had {}, now 0)", mb(before), mb(after), mb(tab1_ws));
@@ -259,7 +247,7 @@ fn run_selftest(sandbox: Sandbox, data: Option<PathBuf>) -> Result<bool, String>
     let mut warm_map = Vec::new();
     for round in 0..5 {
         let (spare, _) = h.spawn()?;
-        let snap = hibernate(&tabs[1])?;
+        let snap = hibernate(&tabs[1], &snap_path)?;
         let t0 = Instant::now();
         let map = revive(&spare, &snap)?;
         let to_live = ms(t0.elapsed());

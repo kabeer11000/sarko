@@ -65,8 +65,8 @@ Areas at a glance (details in section 8):
 - Render: vello/wgpu, render thread, retained layers, GPU filters; CPU fallback. No GPU in
   content processes.
 - Interaction: no DnD (in progress), Selection API stub, no contenteditable, no IME.
-- Process model: opt-in `SARKO_PROCESS=1`, restricted token + job; AppContainer blocked on
-  `.reloc`; sarko-host not on it.
+- Process model: opt-in `SARKO_PROCESS=1`; sandbox AppContainer + win32k lockdown / Linux
+  namespaces + Landlock + seccomp (tasks/sandbox.md); sarko-host not on it.
 - Embedding: protocol v2 (embed-protocol.md); host CPU-rasters on its UI thread and GDI-blits
   into a child HWND; no text input in the host; no offscreen frames; no C client.
 - Platforms: Windows; Linux Phase 0 in progress on the VM.
@@ -497,8 +497,8 @@ section 9 (wptserve, testdriver, reftests).
 
 | item | status | P | proof |
 |---|---|---|---|
-| Sandbox per tab process (Windows: restricted token + job; AppContainer after `.reloc` fix; win32k lockdown once no GPU/UI in content) | partial | P0 | `--process`, `SARKO_PROBE=1` sandbox probe |
-| Sandbox Linux (seccomp-bpf, user/pid/net namespaces, landlock) | missing | P0 (with Linux) | probe on Linux |
+| Sandbox per tab process (Windows: AppContainer token swapped into the suspended process, job, win32k lockdown, mitigations, no child processes; snapshots through broker handles; tasks/sandbox.md) | done (process mode opt-in) | P0 | `--process`, `SARKO_PROBE=1` sandbox probe |
+| Sandbox Linux (seccomp-bpf, user/pid/net namespaces, landlock) | done (tasks/sandbox.md) | P0 (with Linux) | probe on Linux |
 | Site isolation (process per site; cross-origin iframes out of process) | missing | P1 (site per process), P2 (OOPIF) | html/browsers/origin, own `--iframes` |
 | Same-origin enforcement in JS (storage, cookies, frames: done for frames) | partial | P0 | html/browsers/origin (+rt) |
 | CORS for fetch/XHR, CORB/ORB | missing | P0 | fetch/api/cors, cors, fetch/orb (+rt) |

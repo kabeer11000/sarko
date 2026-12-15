@@ -112,6 +112,47 @@ impl Content {
         Err("timed out".into())
     }
 
+    /// Write the tab's snapshot to `path` and let the process end. The broker opens the file
+    /// (a temp file, renamed once the process is gone) and hands the process a handle: the
+    /// sandboxed process has no file system access. A tab revived from `path` (`revive`) may
+    /// instead rewrite only what changed in place. Returns (history, hist, bytes, us).
+    pub fn hibernate(&self, path: &std::path::Path, durable: bool) -> Result<(Vec<String>, u32, u64, u64), String> {
+        let tmp = path.with_extension("tmp");
+        let res = (|| {
+            let f = os::open_snapshot(&tmp, true).map_err(|e| format!("{}: {e}", tmp.display()))?;
+            let file = self.child.send_file(&f).map_err(|e| e.to_string())?;
+            self.send(&Msg::Hibernate { durable, file }).map_err(|e| e.to_string())?;
+            self.wait_for(30, |m| match m {
+                Msg::Hibernated { history, hist, bytes, us, in_place } => Some((history.clone(), *hist, *bytes, *us, *in_place)),
+                _ => None,
+            })
+        })();
+        let (history, hist, bytes, us, in_place) = match res {
+            Ok(v) => v,
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(e);
+            }
+        };
+        // The process exits after replying; until then it may still map the old snapshot.
+        self.child.wait(5000).ok_or("process did not exit after hibernating")?;
+        if in_place {
+            let _ = std::fs::remove_file(&tmp);
+        } else {
+            std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+        Ok((history, hist, bytes, us))
+    }
+
+    /// Revive the snapshot at `path` in this (fresh) process; returns the map + wake time in us.
+    /// The file goes over read-write: hibernating again rewrites only what changed.
+    pub fn revive(&self, path: &std::path::Path, history: Vec<String>, hist: u32) -> Result<u64, String> {
+        let f = os::open_snapshot(path, false).map_err(|e| format!("{}: {e}", path.display()))?;
+        let file = self.child.send_file(&f).map_err(|e| e.to_string())?;
+        self.send(&Msg::Revive { file, history, hist }).map_err(|e| e.to_string())?;
+        self.wait_for(30, |m| if let Msg::Revived { us } = m { Some(*us) } else { None })
+    }
+
     /// The frame of size (w, h) the process reported with `Frame` (valid until the next
     /// `Render`). Sizes come from the content process, so they are clamped to the section.
     pub fn frame(&self, w: u32, h: u32) -> &[u32] {

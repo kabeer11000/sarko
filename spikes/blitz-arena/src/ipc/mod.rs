@@ -20,6 +20,8 @@ pub mod os;
 #[path = "unix.rs"]
 pub mod os;
 pub mod tabs;
+#[cfg(target_os = "linux")]
+mod linux_sandbox;
 
 use crate::net::Response;
 use std::io::{self, Read, Write};
@@ -29,11 +31,14 @@ pub const MAX_FRAME: usize = 40 << 20;
 
 pub enum Msg {
     // broker -> content
-    /// Load `url` as a new tab whose snapshots go to `dir`.
+    /// Load `url` as a new tab. `dir`: the tab's folder, where page storage (localStorage,
+    /// cookies.txt) goes until storage is brokered (tasks/sandbox.md); snapshots never do.
     Open { url: String, dir: String },
     Navigate { url: String },
-    /// Map the snapshot at `path` (written by an earlier content process) and make it live.
-    Revive { path: String, history: Vec<String>, hist: u32 },
+    /// Map the snapshot (written by an earlier content process) and make it live. `file` is a
+    /// handle the broker opened and passed with `Child::send_file`: the sandboxed content
+    /// process cannot open files itself.
+    Revive { file: u64, history: Vec<String>, hist: u32 },
     /// Input in window coordinates (the content's view starts at y = CHROME_H, as in the
     /// browser window); `mods` = ctrl 1 | shift 2 | alt 4. These map 1:1 to App's input.rs API.
     PointerMove { x: f32, y: f32, mods: u8 },
@@ -53,8 +58,9 @@ pub enum Msg {
     /// Paint into the shared section; answered by `Frame`.
     Render,
     /// Write the snapshot and exit; answered by `Hibernated` (or `Error` if busy).
-    /// `durable` flushes it to disk (browser exit).
-    Hibernate { durable: bool },
+    /// `durable` flushes it to disk (browser exit). `file`: an empty, writable file from the
+    /// broker (`Child::send_file`).
+    Hibernate { durable: bool, file: u64 },
     FetchDone { id: u32, res: Result<Response, String> },
     /// Test hook: fault inside the content process (crash isolation selftest).
     Crash,
@@ -76,7 +82,9 @@ pub enum Msg {
     /// Network request on the content process's behalf; answered by `FetchDone`.
     Fetch { id: u32, url: String, method: String, kind: String, headers: Vec<(String, String)>, body: Option<Vec<u8>> },
     Frame { w: u32, h: u32, us: u64 },
-    Hibernated { path: String, history: Vec<String>, hist: u32, bytes: u64, us: u64 },
+    /// `in_place`: written into the snapshot the tab was revived from (the `Revive` file), not
+    /// into the `Hibernate` file.
+    Hibernated { history: Vec<String>, hist: u32, bytes: u64, us: u64, in_place: bool },
     Revived { us: u64 },
     Error { text: String },
 }
@@ -175,7 +183,7 @@ impl Msg {
         match self {
             Msg::Open { url, dir } => w.u8(1).str(url).str(dir),
             Msg::Navigate { url } => w.u8(2).str(url),
-            Msg::Revive { path, history, hist } => w.u8(3).str(path).strs(history).u32(*hist),
+            Msg::Revive { file, history, hist } => w.u8(3).u64(*file).strs(history).u32(*hist),
             Msg::PointerMove { x, y, mods } => w.u8(10).f32(*x).f32(*y).u8(*mods),
             Msg::PointerDown { x, y, button, mods } => w.u8(11).f32(*x).f32(*y).u8(*button).u8(*mods),
             Msg::PointerUp { x, y, button, mods } => w.u8(12).f32(*x).f32(*y).u8(*button).u8(*mods),
@@ -188,7 +196,7 @@ impl Msg {
             Msg::Go { delta } => w.u8(19).u32(*delta as u32),
             Msg::OsDrag { kind, x, y, mods, files, text } => w.u8(20).u8(*kind).f32(*x).f32(*y).u8(*mods).strs(files).str(text),
             Msg::Render => w.u8(6),
-            Msg::Hibernate { durable } => w.u8(7).u8(*durable as u8),
+            Msg::Hibernate { durable, file } => w.u8(7).u8(*durable as u8).u64(*file),
             Msg::FetchDone { id, res } => {
                 w.u8(8).u32(*id);
                 match res {
@@ -213,7 +221,7 @@ impl Msg {
                 }
             }
             Msg::Frame { w: fw, h, us } => w.u8(67).u32(*fw).u32(*h).u64(*us),
-            Msg::Hibernated { path, history, hist, bytes, us } => w.u8(68).str(path).strs(history).u32(*hist).u64(*bytes).u64(*us),
+            Msg::Hibernated { history, hist, bytes, us, in_place } => w.u8(68).strs(history).u32(*hist).u64(*bytes).u64(*us).u8(*in_place as u8),
             Msg::Revived { us } => w.u8(69).u64(*us),
             Msg::Error { text } => w.u8(70).str(text),
         };
@@ -225,7 +233,7 @@ impl Msg {
         let m = match r.u8()? {
             1 => Msg::Open { url: r.str()?, dir: r.str()? },
             2 => Msg::Navigate { url: r.str()? },
-            3 => Msg::Revive { path: r.str()?, history: r.strs()?, hist: r.u32()? },
+            3 => Msg::Revive { file: r.u64()?, history: r.strs()?, hist: r.u32()? },
             10 => Msg::PointerMove { x: r.f32()?, y: r.f32()?, mods: r.u8()? },
             11 => Msg::PointerDown { x: r.f32()?, y: r.f32()?, button: r.u8()?, mods: r.u8()? },
             12 => Msg::PointerUp { x: r.f32()?, y: r.f32()?, button: r.u8()?, mods: r.u8()? },
@@ -238,7 +246,7 @@ impl Msg {
             19 => Msg::Go { delta: r.u32()? as i32 },
             20 => Msg::OsDrag { kind: r.u8()?, x: r.f32()?, y: r.f32()?, mods: r.u8()?, files: r.strs()?, text: r.str()? },
             6 => Msg::Render,
-            7 => Msg::Hibernate { durable: r.u8()? != 0 },
+            7 => Msg::Hibernate { durable: r.u8()? != 0, file: r.u64()? },
             8 => {
                 let id = r.u32()?;
                 let res = if r.u8()? == 1 {
@@ -265,7 +273,7 @@ impl Msg {
                 Msg::Fetch { id, url, method, kind, headers, body }
             }
             67 => Msg::Frame { w: r.u32()?, h: r.u32()?, us: r.u64()? },
-            68 => Msg::Hibernated { path: r.str()?, history: r.strs()?, hist: r.u32()?, bytes: r.u64()?, us: r.u64()? },
+            68 => Msg::Hibernated { history: r.strs()?, hist: r.u32()?, bytes: r.u64()?, us: r.u64()?, in_place: r.u8()? != 0 },
             69 => Msg::Revived { us: r.u64()? },
             70 => Msg::Error { text: r.str()? },
             _ => return Err(bad()),
@@ -312,7 +320,7 @@ mod tests {
     #[test]
     fn round_trip_and_garbage() {
         let msgs = [
-            Msg::Revive { path: "p".into(), history: vec!["a".into(), "b".into()], hist: 1 },
+            Msg::Revive { file: 7, history: vec!["a".into(), "b".into()], hist: 1 },
             Msg::Fetch { id: 7, url: "https://x/".into(), method: "GET".into(), kind: "image".into(), headers: vec![("a".into(), "b".into())], body: Some(vec![1, 2]) },
             Msg::FetchDone { id: 7, res: Ok(Response { url: "u".into(), status: 404, content_type: "t".into(), body: vec![9; 3], headers: vec![("x-a".into(), "1".into())] }) },
             Msg::FetchDone { id: 8, res: Err("no".into()) },

@@ -11,6 +11,7 @@
 //! 903 flags of a shadow root (-1: not a shadow root)
 //! 904 valid custom element name(str)
 //! 905 valid element local name(str) (createElement)
+//! 911 parse a whole document into a new inert root (Document.parseHTMLUnsafe): [root, quirks]
 
 use super::{nid, Shadow};
 use crate::engine::Root;
@@ -23,6 +24,8 @@ pub const CLONABLE: u32 = 4;
 pub const SERIALIZABLE: u32 = 8;
 pub const DECLARATIVE: u32 = 16;
 pub const MANUAL_SLOTS: u32 = 32;
+/// Shadow root "available to element internals".
+pub const AVAIL_TO_INTERNALS: u32 = 64;
 
 /// HTML "valid custom element name" (with the relaxed name production of whatwg/html#7991).
 pub fn valid_custom_element_name(name: &str) -> bool {
@@ -89,7 +92,7 @@ impl Shadow {
                 let kids = doc.get_node(tc).map(|c| c.children.to_vec()).unwrap_or_default();
                 self.detach(doc, n);
                 let r = self.attach(doc, host);
-                self.flags.insert(r.as_u64(), flags | DECLARATIVE);
+                self.flags.insert(r.as_u64(), flags | DECLARATIVE | AVAIL_TO_INTERNALS);
                 for &k in &kids {
                     crate::jsdom::detach(doc, k);
                 }
@@ -223,8 +226,18 @@ impl Shadow {
         }
         // A template serializes its contents.
         let n = node.element_data().and_then(|e| e.template_contents).unwrap_or(n);
-        for c in self.children(doc, n) {
-            self.node(doc, c, Some(n), o, out);
+        // No Vec per node: walk the logical list or the native children in place.
+        match self.list(n) {
+            Some(v) => {
+                for &c in v {
+                    self.node(doc, nid(c), Some(n), o, out);
+                }
+            }
+            None => {
+                for &c in doc.get_node(n).map_or(&[][..], |x| &x.children[..]) {
+                    self.node(doc, c, Some(n), o, out);
+                }
+            }
         }
     }
 
@@ -317,16 +330,28 @@ fn is_void(tag: &str) -> bool {
 
 /// HTML "escaping a string" (attribute mode also escapes `"`; both escape `<` and `>`).
 fn escape(s: &str, attr: bool, out: &mut String) {
-    for c in s.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '\u{a0}' => out.push_str("&nbsp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' if attr => out.push_str("&quot;"),
-            c => out.push(c),
-        }
+    // Byte scan, copying unescaped runs whole (the common case is no escape at all).
+    let b = s.as_bytes();
+    let mut start = 0;
+    let mut i = 0;
+    while i < b.len() {
+        let (rep, len) = match b[i] {
+            b'&' => ("&amp;", 1),
+            b'<' => ("&lt;", 1),
+            b'>' => ("&gt;", 1),
+            b'"' if attr => ("&quot;", 1),
+            0xC2 if b.get(i + 1) == Some(&0xA0) => ("&nbsp;", 2),
+            _ => {
+                i += 1;
+                continue;
+            }
+        };
+        out.push_str(&s[start..i]);
+        out.push_str(rep);
+        i += len;
+        start = i;
     }
+    out.push_str(&s[start..]);
 }
 
 pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
@@ -335,6 +360,9 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     let none = Arg::None;
     let arg = |i: usize| a.get(i).unwrap_or(&none);
     let node = |doc: &BaseDocument, i: usize| crate::jsdom::id_of(arg(i)).filter(|&n| doc.get_node(n).is_some());
+    if (906..=910).contains(&op) {
+        return super::slots::native(p, op, a);
+    }
     let doc: &mut BaseDocument = &mut r.doc;
     let sh = &mut r.js.shadow;
     match op {
@@ -364,6 +392,16 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 true => Ret::Num(sh.flags.get(&k).copied().unwrap_or(0) as f64),
                 false => Ret::Num(-1.0),
             }
+        }
+        911 => {
+            // The root stands in for the new Document; '#document-fragment' makes it inert
+            // like the other script-made documents (platform.js inertDocument).
+            let mut m = doc.mutate();
+            let root = m.create_element(blitz_dom::QualName::new(None, ns!(html), blitz_dom::LocalName::from("#document-fragment")), Vec::new());
+            let quirks = blitz_html::DocumentHtmlParser::parse_document_into(&mut m, root, arg(0).str(), false);
+            drop(m);
+            sh.declarative(doc, root, false);
+            Ret::List(vec![root.as_u64() as f64, quirks as i32 as f64])
         }
         904 => Ret::Bool(valid_custom_element_name(arg(0).str())),
         905 => Ret::Bool(valid_element_local_name(arg(0).str())),
