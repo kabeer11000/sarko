@@ -34,11 +34,106 @@ document has a `<link rel=stylesheet>` before its scripts never ran those script
 `frames::step`'s `handle_messages()`, but only the top document gets engine.rs's
 `resource_done -> run_scripts`, so the frame's script queue, blocked in `css_wait`, never
 resumed. Fix (frames/mod.rs `step`): after `handle_messages`, `run_scripts` while the frame is
-started and not loaded. Repro: `diag/st-inner.html` (an iframe whose page is
+started and not loaded. Repro: `tests/corpus/repro/st-inner.html` (an iframe whose page is
 `<link rel=stylesheet href=a.css><script src=s.js>`): before, `load` never fired; after, it does.
 This affected every real-site iframe with a style sheet (embeds, widgets, consent frames).
 Still open: `<link>` `load`/`error` events inside frames (resource_done is top-only).
 
-## Results
+## Second bug: lost requestAnimationFrame requests; rAF never ran in iframes
 
-(see below, filled from the runs)
+With frames loading, the runner still stalled at 0/58: its RAF test invoker calls
+`requestAnimationFrame` from a promise job that ran in the microtask checkpoint of the previous
+`__sarko_raf` call. Op 60 set `want_frame = true`, then `run_frame` overwrote it with
+`__sarko_raf`'s return value (computed before the checkpoint): false. Any
+`await new Promise(requestAnimationFrame); requestAnimationFrame(...)` stalled forever (common
+in frameworks). Fix (jsdom.rs `run_frame`): clear the flag before the call, OR the result in.
+Also `run_frame` only ran for the top document, so rAF callbacks and observers inside iframes
+never fired; frames::step now runs it for frames of the visible tab. Repros (spikes/blitz-arena/tests/corpus/repro/, serve
+over http, e.g. `python -I -m http.server`; `browser --selftest --probe <url>`): `raf4.html` (base build: title stays
+"PREPARED"; fixed: "DONE raf-only"), `frame-raf.html`.
+
+## Results (2026-12-15, Windows, 16 threads; release, VM-built exe for the fixes)
+
+sarko: `bench --only speedometer --quick` (1 iteration, a fresh process per suite). Edge 159
+headless: `node scripts/perf/edge.mjs --speedometer 5` (5 iterations, one page). Machine:
+other agents' builds were running during the sarko run (+-20%); sarko runs swing far more than
+that per suite (observable-plot 2508 vs 342 ms, chartjs 2192 vs 278 ms in two runs): a single
+iteration is noisy, use 5 (`bench --only speedometer` without --quick) for decisions.
+
+| | score | suites |
+|---|---|---|
+| Edge (official, all 20) | **7.01 +- 1.17** | 20/20 |
+| Edge, same 17 suites as sarko | 7.67 | 17 |
+| sarko | **1.09** | 17/20 (3 stall, below) |
+
+Edge's absolute score is low for this machine (headless, no GPU raster?); the ratio is what
+counts: sarko is ~7x slower overall.
+
+| suite | sarko ms | Edge ms | sarko / Edge |
+|---|---|---|---|
+| TodoMVC-JavaScript-ES6-Webpack-Complex-DOM | 3160 | 111 | 28.5 |
+| TodoMVC-Lit-Complex-DOM | 1446 | 67 | 21.6 |
+| TodoMVC-React-Complex-DOM | 2340 | 139 | 16.8 |
+| Charts-observable-plot | 2508 (342 in run 2) | 161 | 15.6 (2.1) |
+| Charts-chartjs | 2192 (278 in run 2) | 151 | 14.5 (1.8) |
+| TodoMVC-Angular-Complex-DOM | 1756 | 147 | 12.0 |
+| TodoMVC-Preact-Complex-DOM | 530 | 53 | 10.0 |
+| TodoMVC-WebComponents | 637 | 74 | 8.6 |
+| TodoMVC-Backbone | 853 | 101 | 8.4 |
+| TodoMVC-Svelte-Complex-DOM | 317 | 40 | 7.9 |
+| React-Stockcharts-SVG | 2234 | 345 | 6.5 |
+| TodoMVC-JavaScript-ES5 | 752 | 168 | 4.5 |
+| Editor-CodeMirror | 288 | 76 | 3.8 |
+| Editor-TipTap | 599 | 191 | 3.1 |
+| TodoMVC-Vue | 249 | 90 | 2.8 |
+| NewsSite-Nuxt | 463 | 348 | 1.3 |
+| TodoMVC-jQuery | 689 | 586 | 1.2 |
+| TodoMVC-React-Redux | stalls | 155 | - |
+| NewsSite-Next | stalls | 469 | - |
+| Perf-Dashboard | stalls | 314 | - |
+
+The Complex-DOM variants (same apps plus ~6000 extra static nodes) are where sarko falls
+furthest behind: costs that scale with document size dominate (below).
+
+## Suites that do not finish (bugs, filed in tasks/backlog.md)
+
+A step that throws leaves Speedometer waiting forever (the harness stops a suite after 60 s
+without progress).
+- **TodoMVC-React-Redux**: CompletingAllItems finds fewer than 100 `.toggle` checkboxes
+  (`checkboxes[i] is undefined`). Adding 100 items by hand in a probe (same keydown dispatch,
+  top-realm and frame-realm KeyboardEvent) does produce 100 toggles, so the difference is in
+  the benchmark's flow (rAF-timed steps; React 16 delegated handlers). Also: after those 100
+  adds the tab arena is **860 MB, JS heap 210 MB** (Edge: tens of MB): a memory problem of its
+  own (377 MB arena / 94 MB heap right after the app loads).
+- **NewsSite-Next**: after the first client-side navigation (NavigateToUS) the next step's
+  `#navbar-dropdown-toggle` is gone (`page.querySelector(...) is null`): Next.js route change
+  does not re-render the navbar in sarko.
+- **Perf-Dashboard**: the app's mocked data layer reports `Unexpected fetching of
+  /data/measurement-set-55-*.json` (it expects requests to be served from its preloaded
+  cache: a fetch/XHR URL or caching difference), then the chart never renders.
+
+## Hotspots (SARKO_PROF, page thread ~1 kHz, prof.py on bench.map)
+
+Per-suite profiles include child start-up (Vulkan instance creation took 0.5-11 s in
+`render::Gpu::open`; outside Speedometer's measured time but worth a look for bench
+turnaround). Inside the measured part:
+
+1. **`Element.querySelector` walks the whole document and re-parses the selector on every
+   call** (`BaseDocument::query_selector_in` -> `style::dom_apis::query_selector` +
+   `selectors::matching::matches_simple_selector`): **33% of all samples** in
+   TodoMVC-ES6-Webpack-Complex-DOM, 28% in React-Complex-DOM (the apps and the runner call it
+   per item; Complex-DOM makes each call scan ~6000 nodes). In Chart.js the selector parse
+   (`SelectorParser::parse_author_origin_no_namespace`) shows on its own. Fix direction (perf
+   streams): a per-document parsed-selector cache keyed by the string (arena-resident, so it
+   hibernates), fast paths for `#id` (id map), `.class` and tag selectors, and starting from
+   the scope element only. Chromium does all three.
+2. **Style damage computed by comparing whole ComputedValues**: in ES6-Complex-DOM's frames,
+   `style::matching::accumulate_damage_for` -> `PartialEq::eq` is **52% of render_content**
+   (561 samples). Comparing per-struct Arc pointers first (Gecko/Servo restyle damage does)
+   would skip almost all of it.
+3. Restyle breadth: `RecalcStyle` traverses ~95% of render time in ES6-Complex-DOM: a class
+   toggle on one todo item restyles far more than its subtree (invalidation granularity).
+4. Async (layout/paint) share is 30-60% of each TodoMVC step (e.g. React-Complex
+   DeletingAllItems 158 sync / 658 async ms): the per-frame resolve after DOM mutations.
+
+Not fixed here (all are perf-stream work, not trivial wins).

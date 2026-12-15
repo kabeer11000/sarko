@@ -125,6 +125,57 @@ Measured with the bench + corpus, not by feel:
 - [wip] P0 First paint without restyle flash; first-load pipeline speed -- first-load.md
 - [todo] P1 Per-frame budget instrumentation (style/layout/paint/composite timings in bench)
 - [todo] P2 Multi-threaded style (Stylo parallel traversal) once the statics story allows it
+- [todo] P0 Speedometer 3.1: sarko 1.09 vs Edge 7.0 (17/20 suites run) -- speedometer.md.
+  Hotspots for perf streams: (1) Element.querySelector re-parses the selector and walks the
+  whole document per call (28-33% of TodoMVC-Complex samples): parsed-selector cache per
+  document (arena), #id/.class/tag fast paths, scope-rooted walk; (2) style damage compares
+  whole ComputedValues (`accumulate_damage_for` -> `PartialEq::eq`, 52% of render in
+  ES6-Complex): compare per-struct Arcs first; (3) restyle breadth on class toggles.
+- [todo] P1 Speedometer suites that never finish (repro: `SARKO_SPEEDOMETER_SUITES=<name>
+  bench --only speedometer --quick`; details speedometer.md): TodoMVC-React-Redux
+  (CompletingAllItems sees < 100 `.toggle`), NewsSite-Next (navbar gone after the first
+  client-side route change), Perf-Dashboard ("Unexpected fetching of /data/measurement-set-*").
+- [todo] P1 Memory: TodoMVC-React-Redux (Speedometer) tab arena 377 MB / JS heap 94 MB after
+  load, 860 MB / 210 MB after adding 100 todos (Edge: tens of MB) -- speedometer.md.
+
+## Site corpus (corpus stream: corpus.md; nightly in quality-gates.md)
+- [done] Crash: `import.meta` first used after its module evaluated (e.g. inside a function
+  called later) aborted with MOZ_RELEASE_ASSERT(ptr) in ModuleObject::script() via
+  js_sm::meta_hook (12/500 sites: chatgpt, paypal, stripe, wps, ...). Fixed: import.meta is
+  created at module compile (js_sm/mod.rs). Repro: tests/corpus/repro/meta.html (served over http).
+- [done] iframe scripts behind a `<link rel=stylesheet>` never ran and `load` never fired;
+  rAF requests from promise jobs were lost; rAF never ran in iframes (frames/mod.rs,
+  jsdom.rs run_frame) -- speedometer.md.
+- [todo] P1 Process exit with fetches in flight: an access violation writing arena memory in
+  the exit path (a `blitz_dom` ImageHandler's `Sender<DocumentEvent>` dropped after its arena
+  is gone), then js_sm's crash reporter deadlocks in `Backtrace::force_capture()` and the
+  process never ends (repro: corpus pass 1, google.com/youtube.com/apple.com loaded 20 s then
+  `std::process::exit`; the browser's own exit with loading tabs likely hits it). Two fixes:
+  no backtrace symbolization in the reporter during exit (or a timeout), and drop/forget
+  in-flight handlers before exit. The corpus children now end with TerminateProcess.
+- [todo] P1 `<link>` load/error events inside iframes (engine.rs resource_done is top-only).
+- [todo] P1 Dropping an App after its tab hibernated faults (AV writing the unmapped arena;
+  53 corpus children in pass 2 before they switched to TerminateProcess). Same reporter
+  deadlock as above.
+- [todo] P0 Crash: `invalid SlotMap key used @ vendor/blitz-dom/src/layout/mod.rs:215`
+  (`LayoutPassState::node_from_id` gets a stale taffy NodeId, likely a hoisted out-of-flow child
+  removed from the DOM). Repro: `corpus tests/corpus/tranco-top500.txt out 163.com britannica.com zoho.com`.
+- [todo] P1 Crash: image decode panics on a 58 MB allocation (`TryReserveError` in
+  image-0.25.10 metadata/cicp.rs:1186, CICP conversion); must fail the image, not the tab.
+  Repro: `corpus ... out time.com`.
+- [todo] P1 Hangs beyond the 10 s script watchdog (child alive after 65 s): mts.ru, ibm.com,
+  claude.ai, temu.com, optimizely.com, 2gis.com, fiverr.com, poki.com (`corpus ... out <name>`;
+  the stderr in `<out>/<name>.log` ends inside page JS).
+- [todo] P1 Revive not pixel-identical: slack.com (25%), verisign.com (55%) (`corpus ... out
+  slack.com`; PNG pair in the out dir). Video elements show the poster after revive.
+- [todo] P1 Hibernation never possible on 45% of loaded sites: requests always in flight
+  (polling, streaming, analytics beacons). Needs a way to hibernate with fetches pending
+  (abort and replay, or park them outside the arena) -- multitasking.md.
+- [todo] P1 Top JS gaps from the corpus (sites of 366): `document.open()/close()` on iframe
+  documents (19 + 6), `location`-like `.search` of undefined (14), `<style>.sheet` null for
+  script-created styles (6, google.*), `document.URL`, `createAttribute`,
+  `removeAttributeNode`, `insertAdjacentElement`, `XMLHttpRequestEventTarget`, redefining
+  `Symbol.toStringTag` -- corpus.md has the full table; rerun to verify fixes.
 
 ## Embedding (Panes) and product
 - [wip] P0 Embedder controls + Electron-shaped facade -- embed.md; engine API, protocol v3, policy hooks (E1 + part of E2) -- embed-core.md
