@@ -211,3 +211,10 @@ still there), a revive in another process dangles.
 - `JsState.text` (arena): the document's encoding and the streaming TextDecoder states
   (`encoding_rs::Decoder`: plain data plus an `&'static Encoding`), keyed by an id counter in
   the same struct. Ids are per tab, so revive in another process keeps them valid.
+
+## 2026-12-15: CSSOM natives (cssom stream, tasks/cssom.md)
+- blitz-dom `resolved_style_property_names()` is a process-wide `OnceLock<Vec<&'static str>>`
+  (names point into the exe image). Op 1101 initialises it inside `arena::outside`, so its Vec
+  is on the system heap and never captured by a tab arena; a fresh process builds it again.
+- `BaseDocument::sarko_pending_sheets` and `JsState.css_wait` are plain arena data (request
+  ids, node ids); a tab is not hibernated while they are non-empty (fetches pending, `busy()`).

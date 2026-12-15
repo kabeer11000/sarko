@@ -167,7 +167,8 @@ body { font-family: sans-serif; margin: 20px }
     later('event loop: microtask, timers in order, MessageChannel', loopOrder),
     later('requestAnimationFrame (performance.now timestamps)', new Promise((r) => requestAnimationFrame((t) => r(typeof t === 'number' && Math.abs(t - performance.now()) < 1000)))),
     later('MutationObserver', new Promise((r) => { const mo = new MutationObserver((recs) => r(recs[0].type === 'childList' && recs[0].addedNodes.length === 1)); mo.observe(grid, { childList: true }); grid.appendChild(document.createElement('span')); })),
-    later('IntersectionObserver (real geometry)', new Promise((r) => new IntersectionObserver((es) => r(es[0].isIntersecting && es[0].intersectionRatio > 0)).observe(grid))),
+    // The heading: #grid sits below the results list, out of view once layout is current.
+    later('IntersectionObserver (real geometry)', new Promise((r) => new IntersectionObserver((es) => r(es[0].isIntersecting && es[0].intersectionRatio > 0)).observe(document.getElementById('title')))),
     later('ResizeObserver', new Promise((r) => new ResizeObserver((es) => r(es[0].contentRect.width > 0)).observe(grid))),
     later('crypto.subtle.digest SHA-256', crypto.subtle.digest('SHA-256', new TextEncoder().encode('abc')).then((b) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, '0')).join('') === 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')),
     later('inserted <script src> runs, fires load (chunk loading)', new Promise((r) => { const s = document.createElement('script'); s.src = 'js-chunk.js'; s.async = true; s.onload = () => r(window.__chunk === 1); s.onerror = () => r(false); document.head.appendChild(s); })),

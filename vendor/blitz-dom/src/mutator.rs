@@ -1426,6 +1426,12 @@ impl<'doc> DocumentMutator<'doc> {
         // Like browsers, fetch a stylesheet whose media doesn't match, but don't block
         // rendering on it
         let mut request = crate::net::stylesheet_request(self.doc.build_request(url));
+        // sarko patch: track every media-matching sheet fetch (script-blocking style sheets).
+        if !self.doc.net_provider.is_noop()
+            && media_attr.as_deref().is_none_or(|media| self.doc.media_matches(media))
+        {
+            self.doc.sarko_pending_sheets.push((handler.request_id(), target_id));
+        }
         if is_in_head
             && !self.doc.net_provider.is_noop()
             && media_attr
