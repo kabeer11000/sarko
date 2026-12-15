@@ -91,7 +91,6 @@
   Element.prototype.setAttributeNS = function (_, k, v) { this.setAttribute(String(k).replace(/^.*:/, ''), v); };
   Element.prototype.removeAttributeNS = function (_, k) { this.removeAttribute(k); };
   Element.prototype.hasAttributeNS = function (_, k) { return this.hasAttribute(k); };
-  Element.prototype.replaceWith = function (...ns) { const p = this.parentNode; if (!p) return; const nx = this.nextSibling; this.remove(); for (const n of ns) p.insertBefore(typeof n === 'string' ? document.createTextNode(n) : n, nx); };
   Element.prototype.animate = function () { return { finished: Promise.resolve(), cancel() {}, finish() {}, play() {}, pause() {}, addEventListener() {}, onfinish: null }; };
   Element.prototype.getAnimations = function () { return []; };
   Element.prototype.getClientRects = function () { return [this.getBoundingClientRect()]; };
@@ -150,6 +149,92 @@
     get nodeName() { return '#document-fragment'; }
     getElementById(id) { return this.querySelector('#' + CSS.escape(String(id))); }
   }
+  // --- ChildNode / ParentNode mixins (https://dom.spec.whatwg.org/#interface-childnode) ---
+  // "Convert nodes into a node": strings become Text nodes; several nodes go in a fragment.
+  const isNode = (n) => n !== null && typeof n === 'object' && n.__id !== undefined;
+  const intoNode = (nodes) => {
+    const ns = nodes.map((n) => (isNode(n) ? n : document.createTextNode(String(n))));
+    if (ns.length === 1) return ns[0];
+    const f = document.createDocumentFragment();
+    for (const n of ns) f.appendChild(n);
+    return f;
+  };
+  const ChildNode = {
+    before(...nodes) {
+      const parent = this.parentNode;
+      if (!parent) return;
+      let prev = this.previousSibling;
+      while (prev && nodes.includes(prev)) prev = prev.previousSibling;
+      const node = intoNode(nodes);
+      parent.insertBefore(node, prev ? prev.nextSibling : parent.firstChild);
+    },
+    after(...nodes) {
+      const parent = this.parentNode;
+      if (!parent) return;
+      let next = this.nextSibling;
+      while (next && nodes.includes(next)) next = next.nextSibling;
+      parent.insertBefore(intoNode(nodes), next);
+    },
+    replaceWith(...nodes) {
+      const parent = this.parentNode;
+      if (!parent) return;
+      let next = this.nextSibling;
+      while (next && nodes.includes(next)) next = next.nextSibling;
+      const node = intoNode(nodes);
+      if (this.parentNode === parent) parent.replaceChild(node, this);
+      else parent.insertBefore(node, next);
+    },
+    remove() { const p = this.parentNode; if (p) p.removeChild(this); },
+  };
+  const ParentNode = {
+    prepend(...nodes) { this.insertBefore(intoNode(nodes), this.firstChild); },
+    append(...nodes) { this.appendChild(intoNode(nodes)); },
+    replaceChildren(...nodes) {
+      const node = intoNode(nodes);
+      while (this.firstChild) this.removeChild(this.firstChild);
+      if (node.nodeType !== 11 || node.firstChild) this.appendChild(node);
+    },
+  };
+  const mixin = (P, M) => { for (const [k, f] of Object.entries(M)) Object.defineProperty(P, k, { value: f, writable: true, enumerable: true, configurable: true }); };
+  for (const P of [Element.prototype, CharacterData.prototype, DocumentType.prototype]) mixin(P, ChildNode);
+  mixin(Element.prototype, ParentNode); // the document and fragments too (copied below)
+
+  // NodeList / HTMLCollection: snapshot Arrays with these prototypes (native results get them
+  // through B.setListProtos). Not constructible from script.
+  const listItem = function (i) { const v = this[Number(i) >>> 0]; return v === undefined ? null : v; };
+  class NodeList extends Array {}
+  class HTMLCollection extends Array {}
+  for (const C of [NodeList, HTMLCollection]) {
+    Object.defineProperty(C, Symbol.species, { get: () => Array, configurable: true });
+    Object.defineProperty(C.prototype, 'item', { value: listItem, writable: true, enumerable: true, configurable: true });
+  }
+  Object.defineProperty(HTMLCollection.prototype, 'namedItem', { value(name) { name = String(name); if (!name) return null; for (const e of this) if (e.id === name || (e.namespaceURI === 'http://www.w3.org/1999/xhtml' && e.getAttribute('name') === name)) return e; return null; }, writable: true, enumerable: true, configurable: true });
+  Object.assign(globalThis, { NodeList, HTMLCollection });
+  B.setListProtos(NodeList.prototype, HTMLCollection.prototype);
+  const collection = (a) => Object.setPrototypeOf(a, HTMLCollection.prototype);
+
+  // https://dom.spec.whatwg.org/#concept-getelementsbytagname: a qualified name, never a selector.
+  const HTML_NS = 'http://www.w3.org/1999/xhtml';
+  // The qualified name (prefix:localName): nodeName uppercases it for HTML elements, localName keeps the case.
+  const qualified = (e) => { const n = e.nodeName, l = e.localName; return e.namespaceURI === HTML_NS ? n.slice(0, n.length - l.length).toLowerCase() + l : n; };
+  Element.prototype.getElementsByTagName = function (qn) {
+    qn = String(qn);
+    // A plain name matches like a type selector (native, fast); anything else (prefixes,
+    // characters the selector parser rejects) is matched by name.
+    // (lowercase only: a type selector is case-insensitive for HTML elements, but other
+    // namespaces match the qualified name exactly).
+    if (/^[a-z][a-z0-9-]*$/.test(qn)) return collection(this.querySelectorAll(qn));
+    const all = this.querySelectorAll('*');
+    if (qn === '*') return collection(all);
+    const lower = qn.toLowerCase();
+    return collection(all.filter((e) => (e.namespaceURI === HTML_NS ? qualified(e) === lower : qualified(e) === qn)));
+  };
+  Element.prototype.getElementsByClassName = function (names) {
+    const want = String(names).split(/[\t\n\f\r ]+/).filter(Boolean);
+    if (!want.length) return collection([]);
+    if (want.every((w) => /^-?[A-Za-z_][A-Za-z0-9_-]*$/.test(w))) return collection(this.querySelectorAll(want.map((w) => '.' + w).join('')));
+    return collection(this.querySelectorAll('*').filter((e) => { const c = e.classList; return want.every((w) => c.contains(w)); }));
+  };
   for (const k of ['children', 'childElementCount', 'firstElementChild', 'lastElementChild', 'querySelector', 'querySelectorAll', 'append', 'prepend', 'replaceChildren', 'getElementsByTagName', 'getElementsByClassName', 'innerHTML']) {
     Object.defineProperty(DocumentFragment.prototype, k, Object.getOwnPropertyDescriptor(Element.prototype, k));
   }
@@ -181,7 +266,7 @@
   // https://dom.spec.whatwg.org/#concept-getelementsbytagnamens: "*" matches any namespace/name.
   Element.prototype.getElementsByTagNameNS = function (ns, local) {
     ns = ns === null || ns === undefined || ns === "" ? null : String(ns); local = String(local);
-    return this.querySelectorAll("*").filter((e) => (local === "*" || e.localName === local) && (ns === "*" || e.namespaceURI === ns));
+    return collection(this.querySelectorAll("*").filter((e) => (local === "*" || e.localName === local) && (ns === "*" || e.namespaceURI === ns)));
   };
 
   // --- Custom elements -------------------------------------------------------------------
@@ -248,6 +333,8 @@
     HTMLBRElement: ['br'], HTMLHRElement: ['hr'], HTMLDialogElement: ['dialog'], HTMLPictureElement: ['picture'], HTMLSourceElement: ['source'], HTMLTitleElement: ['title'],
     HTMLUnknownElement: [], HTMLFieldSetElement: ['fieldset'], HTMLDetailsElement: ['details'], HTMLProgressElement: ['progress'], HTMLObjectElement: ['object'], HTMLEmbedElement: ['embed'] };
   for (const [n, tags] of Object.entries(simple)) def(n, tags);
+  // The tag -> interface map for bindings/reflect.js (adds the interfaces it lacks).
+  Object.defineProperty(globalThis, '__sarko_tagClass', { value: tagClass, configurable: true });
   const Media = def('HTMLMediaElement', [], class extends HTMLElement {
     play() { return Promise.resolve(); } pause() {} load() {} canPlayType() { return ''; }
     get paused() { return true; } get duration() { return NaN; } get currentTime() { return 0; } set currentTime(v) {}

@@ -123,6 +123,8 @@ const CHUNK: usize = 512;
 pub struct RealmDom {
     chunks: Vec<Option<Box<[Heap<*mut JSObject>; CHUNK]>>>,
     make: Heap<Value>,
+    /// NodeList.prototype and HTMLCollection.prototype (boot JS, `setListProtos`).
+    lists: [Heap<*mut JSObject>; 2],
 }
 
 impl RealmDom {
@@ -148,6 +150,11 @@ impl RealmDom {
         use mozjs::gc::Traceable;
         unsafe {
             self.make.trace(trc);
+            for l in &self.lists {
+                if !l.get().is_null() {
+                    l.trace(trc);
+                }
+            }
             for c in self.chunks.iter().flatten() {
                 for h in c.iter() {
                     if !h.get().is_null() {
@@ -252,6 +259,22 @@ unsafe extern "C" fn set_make(cx: *mut JSContext, argc: u32, vp: *mut Value) -> 
     }
 }
 
+/// Register NodeList.prototype and HTMLCollection.prototype for native list results.
+unsafe extern "C" fn set_list_protos(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bool {
+    unsafe {
+        let args = CallArgs::from_vp(vp, argc);
+        let ctx = current_ctx(cx);
+        if !ctx.is_null() {
+            for i in 0..2 {
+                let v = args.get(i as u32).get();
+                (*ctx).dom.lists[i].set(if v.is_object() { v.to_object() } else { null_mut() });
+            }
+        }
+        args.rval().set(UndefinedValue());
+        true
+    }
+}
+
 /// Define the generated members on `globalThis[<Interface>].prototype`.
 unsafe extern "C" fn install(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bool {
     unsafe {
@@ -288,7 +311,8 @@ pub unsafe fn define(cx: *mut JSContext, global: HandleObject, name: &CStr) -> b
             return false;
         }
         type N = unsafe extern "C" fn(*mut JSContext, u32, *mut Value) -> bool;
-        let natives: [(&CStr, N, u32); 4] = [(c"reflect", reflect, 2), (c"cached", cached, 1), (c"setMake", set_make, 1), (c"install", install, 0)];
+        let natives: [(&CStr, N, u32); 5] =
+            [(c"reflect", reflect, 2), (c"cached", cached, 1), (c"setMake", set_make, 1), (c"install", install, 0), (c"setListProtos", set_list_protos, 2)];
         for (n, f, nargs) in natives {
             if mozjs::jsapi::JS_DefineFunction(cx, obj.handle().into(), n.as_ptr(), Some(f), nargs, 0).is_null() {
                 return false;
@@ -670,23 +694,41 @@ impl ToJs for Option<Id> {
         }
     }
 }
-/// `sequence<Node>` (NodeList / HTMLCollection snapshots: a new Array, as before).
+/// An HTMLCollection result (a snapshot Array with HTMLCollection.prototype).
+pub struct Collection(pub Vec<Id>);
+impl ToJs for Collection {
+    unsafe fn to_js(self, cx: *mut JSContext, ctx: *mut SmCtx, rval: MutableHandleValue) -> bool {
+        unsafe { node_array(cx, ctx, self.0, 1, rval) }
+    }
+}
+/// A NodeList result (a snapshot Array with NodeList.prototype).
 impl ToJs for Vec<Id> {
     unsafe fn to_js(self, cx: *mut JSContext, ctx: *mut SmCtx, rval: MutableHandleValue) -> bool {
+        unsafe { node_array(cx, ctx, self, 0, rval) }
+    }
+}
+/// An Array of the reflectors of `ids` with list prototype `which` (0 NodeList, 1 HTMLCollection).
+unsafe fn node_array(cx: *mut JSContext, ctx: *mut SmCtx, ids: Vec<Id>, which: usize, rval: MutableHandleValue) -> bool {
+    {
+        let this = ids;
         unsafe {
-            rooted!(in(cx) let mut vals = Vec::<Value>::with_capacity(self.len()));
+            rooted!(in(cx) let mut vals = Vec::<Value>::with_capacity(this.len()));
             rooted!(in(cx) let mut v = UndefinedValue());
-            for id in self {
+            for id in this {
                 if !reflector(cx, ctx, id, v.handle_mut().into()) {
                     return false;
                 }
                 vals.push(v.get());
             }
-            let arr = mozjs::jsapi::NewArrayObject(cx, &HandleValueArray::from(&vals));
-            if arr.is_null() {
+            rooted!(in(cx) let arr = mozjs::jsapi::NewArrayObject(cx, &HandleValueArray::from(&vals)));
+            if arr.get().is_null() {
                 return false;
             }
-            rval.set(ObjectValue(arr));
+            rooted!(in(cx) let proto = (*ctx).dom.lists[which].get());
+            if !proto.get().is_null() && !mozjs::jsapi::JS_SetPrototype(cx, arr.handle().into(), proto.handle().into()) {
+                return false;
+            }
+            rval.set(ObjectValue(arr.get()));
             true
         }
     }

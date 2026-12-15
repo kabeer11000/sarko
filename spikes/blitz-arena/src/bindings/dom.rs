@@ -3,7 +3,7 @@
 //! binding paths run the same code. Tree accessors see the logical tree (shadow DOM:
 //! jsdom::Shadow) and allocate nothing.
 
-use super::sm::DomErr;
+use super::sm::{Collection, DomErr};
 use super::{ElementImpl, Id, NodeImpl};
 use crate::engine::Root;
 use crate::jsdom::{attr_name, find_attr, is_element, is_template, set_attr, Shadow};
@@ -288,8 +288,8 @@ impl ElementImpl for Dom<'_> {
         self.doc().matches_selector(n, selectors).map_err(|_| bad_selector(selectors))
     }
 
-    fn children(&mut self, this: Id) -> Vec<Id> {
-        self.element_kids(this).map(|c| self.js(c)).collect()
+    fn children(&mut self, this: Id) -> Collection {
+        Collection(self.element_kids(this).map(|c| self.js(c)).collect())
     }
 
     fn first_element_child(&mut self, this: Id) -> Option<Id> {

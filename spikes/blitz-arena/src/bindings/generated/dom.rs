@@ -2,7 +2,7 @@
 
 use super::super::sm::{self as rt, Kind, MArgs, Table};
 #[allow(unused_imports)]
-use super::super::sm::DomErr;
+use super::super::sm::{Collection, DomErr};
 use super::super::Id;
 use mozjs::jsapi::{HandleObject, JSContext, JSFunctionSpec, JSJitGetterCallArgs, JSJitInfo, JSJitMethodCallArgs, JSPropertySpec, JSValueType};
 use mozjs::rooted;
@@ -57,7 +57,7 @@ pub trait ElementImpl {
     /// boolean matches(DOMString selectors)
     fn matches(&mut self, this: Id, selectors: &str) -> Result<bool, DomErr>;
     /// readonly attribute HTMLCollection children
-    fn children(&mut self, this: Id) -> Vec<Id>;
+    fn children(&mut self, this: Id) -> Collection;
     /// readonly attribute Element? firstElementChild
     fn first_element_child(&mut self, this: Id) -> Option<Id>;
     /// readonly attribute Element? lastElementChild
