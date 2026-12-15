@@ -4,7 +4,7 @@ Requested 2026-12-14. Stream `gpu-apis` (worktree sarko-wt/gpu-apis). Steps 1-3 
 canvas `webgpu` context, hibernation) landed 2026-12-15. Second round (2026-12-15): the
 renderer's device is shared, GPU-renderer canvases present through the compositor, dropped
 wrappers are released (FinalizationRegistry), tab close drops GPU objects, WebGPU CTS subset
-in the WPT runner. Step 4 (WebGL) not started, design below.
+in the WPT runner. Step 4 (WebGL 2 and 1) landed the same day: see "WebGL" below.
 
 ## What exists (src/gpu)
 - `boot.js` (per realm, cheap): `navigator.gpu` (secure contexts), `GPUBufferUsage` and the
@@ -129,15 +129,60 @@ regenerates the manifest lines).
   inline module with imports ran before the classic scripts around it). The last two made the
   CTS runnable; html/ and wasm/ WPT: 0 regressions, 60 new passes (baselines updated).
 
+## WebGL (src/gpu/gl, webgl.js)
+- `webgl.js` (evaluated on the first WebGL getContext): WebGLRenderingContext and
+  WebGL2RenderingContext, object wrappers, overloads (texImage2D/3D sources: ArrayBufferView,
+  ImageData, ImageBitmap, img/video by element image, canvas 2D), typed results, extensions
+  (ANGLE_instanced_arrays, OES_vertex_array_object, OES_standard_derivatives,
+  OES_texture_float/half_float, OES_element_index_uint, EXT_blend_minmax, EXT_frag_depth,
+  EXT_shader_texture_lod, WEBGL_depth_texture, WEBGL_debug_renderer_info, WEBGL_lose_context;
+  WebGL 2: EXT_color_buffer_float/half_float). Constants come from gl/k.rs (generated from the
+  WPT webgl1/webgl2 IDL; one table for Rust and JS). Every GL call is one native op (1003)
+  carrying the entry point number (gl/api.rs `fns!`, names handed to JS by op 1001).
+- The state machine is native and lives in the tab arena (`gl::Ctx` in GpuState): bindings,
+  raster state, VAOs, buffers with CPU shadows (authoritative: copyBufferSubData works on them,
+  index validation reads them), textures as image specs + a GPU allocation shape, framebuffers,
+  renderbuffers, programs (sources, link results, std140 uniform values per stage), samplers,
+  queries/syncs (always available). WebGL validation and errors are done here.
+- Shaders (gl/glsl.rs): GLSL ES 1.00/3.00 -> Vulkan GLSL by a token rewrite (explicit
+  locations, loose uniforms into one std140 block per stage, `sampler2D s` split into texture +
+  sampler with uses rewritten to `sampler2D(s_t, s_s)`, ES 1.00 built-ins, reserved words),
+  parsed by naga's GLSL frontend at link (errors -> link log; validated), handed to wgpu as
+  naga IR (`naga-ir` feature; no WGSL text). Reflection (uniform offsets, blocks) from the
+  naga module.
+- GPU side (gl/out.rs `GlOut`, outside arenas): device (the renderer's when it covers the
+  defaults), buffers by version, textures by generation, default framebuffer, shader modules,
+  pipelines (key: program, vertex layout, topology, targets, blend/depth/stencil, cull, sampler
+  types), samplers, a 4 MB ring for uniforms/constant attributes/generated indices, one pending
+  encoder submitted at flush points (uploads into used resources, readPixels, present).
+  Draws are one render pass each (ponytail: keep the pass open across draws to the same
+  framebuffer). Clears use the load op when unscissored and unmasked, else a quad pipeline.
+- Rendering is y-flipped in clip space (and the GL viewport fitted to the part inside the
+  framebuffer, `_sarko_vp`), so framebuffer memory keeps GL's bottom-up rows: readPixels,
+  texImage and gl_FragCoord need no flipping; present flips (compose.rs `_flip` pipelines on
+  the GPU renderer, CPU flip on the readback path). Front faces are swapped to match.
+- Hibernation: freeze reads every texture (saveable formats) and the default framebuffer
+  into the arena and drops the GPU side; nothing happens at revive; the first GL call in any
+  process recreates objects from the arena state and uploads the saved contents.
+- ponytail limits: antialias is reported false (no MSAA default framebuffer); multisample
+  renderbuffers are single-sampled; blitFramebuffer is color-only nearest through the CPU;
+  generateMipmap is a CPU box filter on RGBA8 only; transform feedback is not implemented;
+  pixel pack/unpack buffers are not implemented; non-normalized 8/16-bit float attributes and
+  3-component 8/16-bit attributes are not drawn (WebGPU has no such vertex formats); points are
+  1 pixel; samplers as function parameters, sampler arrays, mat2 and bool uniforms are not
+  rewritten; getFragDataLocation returns -1.
+- Measured (GTX 1070, release): the selftest's first GL call after a cross-process revive
+  (GPU renderer, shared device) 63 ms, mostly recompiling the program; a pipeline cache by
+  source hash would remove most of it.
+- Shared-file edits: js_sm/mod.rs MAX_ARGS 8 -> 20 (texImage carries 18 arguments);
+  compose.rs present gained `flip`; Cargo.toml `naga` (glsl-in) and `wgpu` (naga-ir) features,
+  Cargo.lock adds pp-rs and unicode-xid.
+
 ## Remaining
-1. WebGL 2/1 (step 4). Plan: GL state machine in Rust over the same device; GLSL ES 1.00/3.00
-   -> GLSL 450 rewrite (attribute/varying/in/out locations, loose uniforms into one std140 UBO
-   per stage, combined samplers kept: naga glsl-in splits them) -> naga glsl-in (needs the
-   `glsl` feature of wgpu + `pp-rs`, a Cargo.lock change) -> WGSL/backend; pipelines cached by
-   (program, vertex layout, blend/depth/stencil/cull state, target formats); uniforms per draw
-   in a ring buffer with dynamic offsets; default framebuffer = canvas texture presented like
-   WebGPU (preserveDrawingBuffer: copy-on-present); readPixels via readback. JS side records
-   draw calls like encoders and flushes per task. Context loss = device loss.
+1. WebGL: the ponytail limits above; Khronos failures (tasks/conformance.md): drawImage of a
+   WebGL canvas into a 2D canvas, copyTexImage format checks, 16-bit/float texture
+   conversions, conformance2/rendering blit and multisample cases. Context loss is JS-only
+   (the native context is replaced on restore).
 2. Render bundles, importExternalTexture, timestamp queries, compressed texture save.
 3. CTS: the big createTexture/createBindGroup tests still hit the 60 s harness timeout
    (~50 ms per case, mostly event-loop hops in the runner); external textures; getMappedRange
