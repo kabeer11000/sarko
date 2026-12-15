@@ -1,5 +1,37 @@
 # compat: real-site breakage on the owner's daily sites
 
+## Resume here (paused 2026-12-16)
+Branch `compat` (worktree E:/Software/sarko-wt/compat), master bf235a61 merged. Done and
+committed: `__id` -> `__sarko_id` rename (Reddit/Lit), named-access fix for late boot globals
+(Wikipedia), shadow style dedupe (11652d47, Reddit hang), `SARKO_PROF_MAIN` headless
+main-thread profiler (cd63a391). Last verified build = branch at cd63a391 (VM, fetched to
+target-agents/compat-vm). Gates on the pre-dedupe merge build: --selftest, --jsrevive,
+--interaction (0 failed), --forms (43/0) pass; --jstest no FAIL except flaky font-loading/rAF
+checks that also fail on master under load; WPT dom/nodes, custom-elements,
+html/browsers/history: the 6 listed "regressions" reproduce identically on a master build
+(stale baselines/load), none from this branch. Dedupe build: jstest checks pass; the other
+gates were NOT rerun on it yet -- rerun them first.
+
+Next, in order:
+1. Reddit still "hangs" in the gate (scroll gesture unanswered 30 s). Remaining main-thread
+   cost (SARKO_PROF_MAIN profile): ~29% `DocumentMutator::flush -> process_style_element`
+   (each component instance's adoptedStyleSheets `<style>` (95 KB) is parsed once before
+   scoping empties it; fix: create copies empty in platform.js's adoptedStyleSheets setter or
+   skip parsing unscoped shadow styles in blitz-dom), ~31% custom element reactions
+   (`bindings::hooks::raw`). Page stays blank: `document.readyState` stuck "loading" (two
+   module scripts never arrive; see open issue 1).
+2. Bing: 2 watchdog-killed scripts + 96 ms scroll p95 in the gate replay; not reproduced on
+   the live site. Rerun `SARKO_JS_SAMPLE=1 node scripts/gate/run.mjs --suite gate --exe <exe>
+   --sites bing --no-revive` and read `[js error] script terminated` + SAMPLE stacks in the
+   run's bing/browser.log.
+3. Panes: no hang in two gate runs here; over budget on scroll p95 26-51 ms, idle CPU
+   808-1124 ms/s (Edge 409), private 2-2.2 GB vs ws ~600 MB.
+4. Then the ranked open issues below.
+
+Profiling recipe: `SARKO_PROF_MAIN=<file> SARKO_PROF_MAIN_SECS=<n less than the run> node
+tools/compat/survey.mjs <exe> <out> <site> --no-edge`, then `python -I scripts/perf/prof.py
+<exe.map> <file> 40 [--focus <frame>]`.
+
 Goal: load the owner's sites live, compare with headless Edge, fix root causes natively,
 deepest impact first. Regression checks go into the existing selftests (`--jstest` js.html).
 
@@ -52,10 +84,18 @@ bing-images), so low scores there are not all sarko's.
 | # | sites | issue | root cause | status | commit |
 |---|---|---|---|---|---|
 | 1 | Reddit, any Lit site with a reactive property `id` | `TypeError: setting getter-only property "__id"`, components fail to render | boot JS reads the node id through a native getter-only `__id` on every node; Lit stores property `id` in `this.__id` | fixed: renamed to `__sarko_id` (mechanical `sed 's/\b__id\b/__sarko_id/g'` over boot JS + `bindings/sm.rs`; redo the sed on branches that add `__id` uses, e.g. bindings3) | in 999fbaf6 |
-| 2 | Wikipedia (`<h2 id="History">`), any page with an id equal to an interface boot JS defines late | forms.js threw at boot: everything after `history` (location, navigation, ...) was never installed | dom.js installs window named access (spec-correct, on the prototype chain) before forms/web/media/anim run; their `globalThis.X \|\| define` checks saw the element | fixed: those checks use `Object.hasOwn(globalThis, X)` (History, Storage, SharedWorker, Audio, DocumentTimeline, CSSAnimation, CSSTransition) | in 999fbaf6 |
+| 2 | Wikipedia (`<h2 id="History">`), any page with an id equal to an interface boot JS defines late | forms.js threw at boot: everything after `history` (location, navigation, ...) was never installed | dom.js installs window named access (spec-correct, on the prototype chain) before forms/web/media/anim run; their `globalThis.X \|\| define` checks saw the element | fixed: those checks use `Object.hasOwn(globalThis, X)` (History, Storage, SharedWorker, Audio, DocumentTimeline, CSSAnimation, CSSTransition) | 999fbaf6 |
+| 3 | Reddit (Lit, 1022 shadow roots), any page with many instances of a shadow-DOM component | main thread busy 60 s+ after load (CDP unanswered, gate "hang") | shadow styles are scoped by host tag, so each instance carried identical rules: 1290 shadow `<style>`s, 122 MB CSS, 85 distinct; each forced style resolve rebuilt the cascade over all of them | improved: one carrier per distinct scoped text, copies empty, promoted when the carrier leaves. Gate reddit: idle CPU 726 -> 398 ms/s, private 954 -> 658 MB, idle anim p95 674 -> 18 ms; still over budget (Resume item 1) | 11652d47 |
 
 Regression check: js.html "named access does not shadow History/Storage; pages own node.__id"
-(`<h2 id="History">` + `<span id="Storage">` in the page, a strict-mode `div.__id = 7`).
+(`<h2 id="History">` + `<span id="Storage">` in the page, a strict-mode `div.__id = 7`), and
+"shared shadow <style> survives its first carrier leaving".
+
+## After survey (fixes 1-2, 2026-12-16, same method)
+wikipedia 86.9 -> 87.0 diff, JS errors 1 -> 0; reddit JS errors 13 -> 4 (remaining: async
+bundle load errors), still blank; other sites unchanged within noise (youtube 49 -> 99, guardian
+87 -> 94, mdn n/a -> 94 are Edge-side timing, not sarko changes). Raw:
+target-agents/compat-run/after.txt (before: base2.txt).
 
 ## Open issues, ranked (sites x severity)
 1. Reddit blank page (body `visibility: hidden`, `document.readyState` stuck at "loading").
