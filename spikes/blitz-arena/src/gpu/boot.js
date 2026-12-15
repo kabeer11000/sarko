@@ -5,6 +5,8 @@ const g = globalThis;
 let mod = null;
 const api = () => mod || (mod = new Function('N', 'OP', N(OP.module))(N, OP));
 
+// Selftest introspection (src/gpu/selftest.rs): [log entries, released, table objects, compositor canvases].
+Object.defineProperty(g, '__sarko_gpu_stats', { value: () => Array.from(N(OP.stats)), configurable: true });
 const flags = {
   GPUBufferUsage: { MAP_READ: 1, MAP_WRITE: 2, COPY_SRC: 4, COPY_DST: 8, INDEX: 16, VERTEX: 32, UNIFORM: 64, STORAGE: 128, INDIRECT: 256, QUERY_RESOLVE: 512 },
   GPUTextureUsage: { COPY_SRC: 1, COPY_DST: 2, TEXTURE_BINDING: 4, STORAGE_BINDING: 8, RENDER_ATTACHMENT: 16 },

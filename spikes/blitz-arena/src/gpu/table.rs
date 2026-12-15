@@ -48,6 +48,8 @@ pub(super) struct Dev {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pub errs: Arc<Mutex<Errs>>,
+    /// The renderer's device (device.rs): never destroyed by a page; errors via `scoped`.
+    pub shared: bool,
 }
 
 impl Dev {
@@ -93,6 +95,10 @@ pub(crate) struct Table {
     dead: std::collections::HashSet<u32>,
     /// Dedupe of transient objects (see super::dedupes).
     transient: HashMap<u64, u32>,
+    /// The device the running op works on, and the object it created (shared-device errors
+    /// arrive after the op: `with`).
+    cur: u32,
+    last: Option<u32>,
 }
 
 static TABLES: Mutex<Vec<Table>> = Mutex::new(Vec::new());
@@ -125,7 +131,21 @@ pub(super) fn with<R>(slot: usize, f: impl FnOnce(&mut Table) -> R) -> R {
             all.len() - 1
         }
     };
-    f(&mut all[i])
+    let t = &mut all[i];
+    t.last = None;
+    let (r, errs) = super::device::scoped(|| f(&mut *t));
+    if !errs.is_empty() {
+        if let Some(id) = t.last {
+            t.dead.insert(id); // an invalid object: never copied from at freeze
+        }
+        if let Some(d) = t.devs.get(&t.cur) {
+            let mut e = lock(&d.errs);
+            for (k, m) in errs {
+                e.report(k, m);
+            }
+        }
+    }
+    r
 }
 
 /// Replace the slot's table with one rebuilt from `log` and `saved`; returns its epoch.
@@ -136,7 +156,10 @@ pub(super) fn rebuild(slot: usize, log: &[Entry], saved: &[Saved]) -> u64 {
         t.remap = saved.iter().map(|s| (s.id, s.mapped)).collect();
         t.rebuilding = true;
         for e in log {
-            let _ = t.create(e.op, e.id, e.parent, &e.json);
+            let (_, errs) = super::device::scoped(|| t.create(e.op, e.id, e.parent, &e.json));
+            if !errs.is_empty() {
+                t.dead.insert(e.id);
+            }
             if e.op == 962 {
                 if let Some(d) = t.devs.get(&e.id) {
                     lock(&d.errs).muted = true;
@@ -147,9 +170,11 @@ pub(super) fn rebuild(slot: usize, log: &[Entry], saved: &[Saved]) -> u64 {
             }
         }
         let bytes: usize = saved.iter().map(|s| s.data.len()).sum();
-        for s in saved {
-            t.restore(s);
-        }
+        super::device::scoped(|| {
+            for s in saved {
+                t.restore(s);
+            }
+        });
         t.remap.clear();
         t.rebuilding = false;
         for d in t.devs.values() {
@@ -166,6 +191,17 @@ pub(super) fn rebuild(slot: usize, log: &[Entry], saved: &[Saved]) -> u64 {
     epoch
 }
 
+/// The slot's document is gone (tab closed, navigated): drop its GPU objects.
+pub(super) fn drop_slot(slot: usize) {
+    let gone: Vec<Table> = {
+        let mut all = tables();
+        let (gone, keep) = std::mem::take(&mut *all).into_iter().partition(|t| t.slot == slot);
+        *all = keep;
+        gone
+    };
+    drop(gone); // outside the lock
+}
+
 /// Read back the slot's buffers and textures and drop its GPU objects.
 pub(super) fn freeze(slot: usize, epoch: u64) -> Vec<(u32, Vec<u8>, bool)> {
     let t = {
@@ -177,7 +213,7 @@ pub(super) fn freeze(slot: usize, epoch: u64) -> Vec<(u32, Vec<u8>, bool)> {
         return Vec::new();
     }
     let t0 = std::time::Instant::now();
-    let out = super::readback::read_all(&t);
+    let (out, _) = super::device::scoped(|| super::readback::read_all(&t));
     if std::env::var_os("SARKO_GPU_TRACE").is_some() {
         eprintln!("gpu: froze {} objects, {} KB read back in {:.1} ms", t.objs.len(), out.iter().map(|o| o.1.len()).sum::<usize>() / 1024, t0.elapsed().as_secs_f64() * 1000.0);
     }
@@ -193,7 +229,7 @@ fn n(a: &[Arg], i: usize) -> f64 {
 
 impl Table {
     fn new(slot: usize, epoch: u64) -> Table {
-        Table { slot, epoch, devs: HashMap::new(), objs: HashMap::new(), canvas: HashMap::new(), next_cmd: TRANSIENT, remap: HashMap::new(), rebuilding: false, dead: Default::default(), transient: HashMap::new() }
+        Table { slot, epoch, devs: HashMap::new(), objs: HashMap::new(), canvas: HashMap::new(), next_cmd: TRANSIENT, remap: HashMap::new(), rebuilding: false, dead: Default::default(), transient: HashMap::new(), cur: 0, last: None }
     }
 
     pub(super) fn dev(&self, id: u32) -> Result<&Dev, String> {
@@ -238,11 +274,13 @@ impl Table {
             };
         }
         let dev = self.dev_of(parent);
+        self.cur = dev;
         let seq = |t: &Table| t.devs.get(&dev).map_or(0, |d| lock(&d.errs).seq);
         let before = seq(self);
         let r = desc::create(self, op, id, parent, dev, &v);
         match r {
             Ok(o) => {
+                self.last = Some(id);
                 if seq(self) != before {
                     // wgpu hands out an invalid object: never copy from it (freeze would fail).
                     self.dead.insert(id);
@@ -273,11 +311,18 @@ impl Table {
         r
     }
 
+    /// Every JS wrapper of `id` is gone: drop our handle (wgpu keeps what other objects use).
+    pub(super) fn release(&mut self, id: u32) {
+        self.objs.remove(&id);
+        self.dead.remove(&id);
+    }
+
     pub(super) fn is_dead(&self, id: u32) -> bool {
         self.dead.contains(&id)
     }
 
     pub(super) fn destroy(&mut self, id: u32) -> Ret {
+        self.cur = self.dev_of(id);
         self.dead.insert(id);
         match self.obj(id) {
             Some(Obj::Buffer { b, .. }) => b.destroy(),
@@ -317,6 +362,7 @@ impl Table {
     /// The remaining ops (not creating, not needing the page).
     pub(super) fn op(&mut self, op: i32, a: &[Arg]) -> Ret {
         let id = n(a, 0) as u32;
+        self.cur = self.dev_of(id);
         match op {
             963 => match self.devs.get(&id) {
                 Some(d) => Ret::Str(serde_json::json!({ "features": super::device::features_json(d.device.features()), "limits": serde_json::to_value(d.device.limits()).unwrap_or_default() }).to_string()),
@@ -429,7 +475,7 @@ impl Table {
             }
             989 => self.canvas_texture(id, n(a, 1) as u64, n(a, 2) as u32, n(a, 3) as u32, a.get(4).map_or("", Arg::str), n(a, 5) as u32),
             993 => {
-                if let Some(d) = self.devs.get(&id) {
+                if let Some(d) = self.devs.get(&id).filter(|d| !d.shared) {
                     d.device.destroy();
                 }
                 Ret::Undef
@@ -500,7 +546,8 @@ impl Table {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: fmt,
-            usage: wgpu::TextureUsages::from_bits_truncate(usage) | wgpu::TextureUsages::COPY_SRC,
+            // COPY_SRC: readback present; TEXTURE_BINDING: the compositor's blit (compose.rs).
+            usage: wgpu::TextureUsages::from_bits_truncate(usage) | wgpu::TextureUsages::COPY_SRC | if d.shared { wgpu::TextureUsages::TEXTURE_BINDING } else { wgpu::TextureUsages::empty() },
             view_formats: &[],
         });
         let id = self.next_cmd;
@@ -512,6 +559,7 @@ impl Table {
 
     /// Read the canvas texture back as straight-alpha RGBA.
     pub(super) fn present(&mut self, dev: u32, tex: u32, alpha: &str) -> Option<(u32, u32, Vec<u8>)> {
+        self.cur = dev;
         let d = self.devs.get(&dev)?;
         let Some(Obj::Texture { t, .. }) = self.obj(tex) else { return None };
         let (w, h) = (t.width(), t.height());
@@ -531,7 +579,25 @@ impl Table {
         Some((w, h, px))
     }
 
+    /// (w, h) if canvas texture `tex` of `dev` can be presented through the compositor.
+    pub(super) fn compositable(&self, dev: u32, tex: u32) -> Option<(u32, u32)> {
+        self.devs.get(&dev).filter(|d| d.shared)?;
+        match self.obj(tex) {
+            Some(Obj::Texture { t, .. }) if t.sample_count() == 1 => Some((t.width(), t.height())),
+            _ => None,
+        }
+    }
+
+    pub(super) fn present_gpu(&mut self, dev: u32, tex: u32, alpha: &str, slot: usize, node: u64, arena_id: u64) -> bool {
+        self.cur = dev;
+        match (self.devs.get(&dev), self.obj(tex)) {
+            (Some(d), Some(Obj::Texture { t, .. })) => super::compose::present(d, slot, node, t, alpha, arena_id),
+            _ => false,
+        }
+    }
+
     pub(super) fn copy_external(&mut self, dev: u32, json: &str, w: u32, h: u32, rgba: &[u8]) -> Ret {
+        self.cur = dev;
         super::cmd::copy_external(self, dev, json, w, h, rgba)
     }
 }

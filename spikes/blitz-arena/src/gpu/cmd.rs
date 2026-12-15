@@ -1,15 +1,11 @@
 //! Command buffers (webgpu.js records an encoder's commands and sends them once, at finish()),
 //! render pipelines, writeTexture and copyExternalImageToTexture.
 
-use super::desc::{self, buffer_of, extent, origin, texture_of, u, view_of, E};
+use super::desc::{self, buffer_of, id, extent, origin, texture_of, u, view_of, E};
 use super::table::{Obj, Table};
 use crate::js::Ret;
 use serde_json::Value as V;
 use vello::wgpu;
-
-fn id(v: &V) -> u32 {
-    v.as_f64().unwrap_or(0.0) as u32
-}
 
 fn num(c: &[V], i: usize) -> f64 {
     c.get(i).and_then(V::as_f64).unwrap_or(0.0)

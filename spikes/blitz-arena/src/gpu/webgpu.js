@@ -10,7 +10,13 @@ const DEV = Symbol('gpu device');
 const illegal = () => { throw new TypeError('Illegal constructor'); };
 let making = false; // wrappers are only made here
 const make = (C, props) => { making = true; try { return Object.assign(new C(), props); } finally { making = false; } };
-const json = (d) => JSON.stringify(d === undefined ? {} : d, (k, v) => (v && typeof v === 'object' && v[ID] !== undefined ? v[ID] : v));
+// Wrappers with an arena id (below the transient range) tell Rust when they are collected,
+// so the object and its description go away (src/gpu/mod.rs op 995).
+const TRANSIENT = 1 << 30;
+const collected = typeof FinalizationRegistry === 'function' ? new FinalizationRegistry((id) => N(OP.release, id)) : null;
+const track = (o) => { if (collected && o[ID] < TRANSIENT) collected.register(o, o[ID]); return o; };
+// GPU objects as "#<id>" (src/gpu/desc.rs id()).
+const json = (d) => JSON.stringify(d === undefined ? {} : d, (k, v) => (v && typeof v === 'object' && v[ID] !== undefined ? '#' + v[ID] : v));
 const domErr = (name, msg) => new DOMException(msg, name);
 const bytesOf = (data, off = 0, size) => {
   // (ArrayBuffer | ArrayBufferView, element offset, element count) -> Uint8Array view.
@@ -113,7 +119,7 @@ Object.assign(GPUBuffer.prototype, {
 const GPUTexture = base('GPUTexture');
 for (const k of ['width', 'height', 'depthOrArrayLayers', 'mipLevelCount', 'sampleCount', 'dimension', 'format', 'usage']) Object.defineProperty(GPUTexture.prototype, k, { get() { return this._d[k]; } });
 Object.assign(GPUTexture.prototype, {
-  createView(desc = {}) { const id = N(OP.view, this[ID], json(desc)); return make(GPUTextureView, { [ID]: id, label: desc.label || '' }); },
+  createView(desc = {}) { const id = N(OP.view, this[ID], json(desc)); return track(make(GPUTextureView, { [ID]: id, label: desc.label || '' })); },
   destroy() { N(OP.destroy, this[ID]); },
 });
 const GPUTextureView = base('GPUTextureView');
@@ -132,7 +138,7 @@ GPUShaderModule.prototype.getCompilationInfo = function () {
 };
 const pipelineBase = (name) => {
   const C = base(name);
-  C.prototype.getBindGroupLayout = function (index) { const id = N(OP.getBindGroupLayout, this[ID], String(index >>> 0)); return make(GPUBindGroupLayout, { [ID]: id, [DEV]: this[DEV] }); };
+  C.prototype.getBindGroupLayout = function (index) { const id = N(OP.getBindGroupLayout, this[ID], String(index >>> 0)); return track(make(GPUBindGroupLayout, { [ID]: id, [DEV]: this[DEV] })); };
   return C;
 };
 const GPUComputePipeline = pipelineBase('GPUComputePipeline');
@@ -193,7 +199,7 @@ class GPUDevice extends EventTarget {
     if (this._onerr) { this.addEventListener('uncapturederror', this._onerr); this._listened = true; }
   }
   addEventListener(t, f, o) { if (t === 'uncapturederror') this._listened = true; return super.addEventListener(t, f, o); }
-  _make(C, op, desc, extra) { const id = N(op, this[ID], json(desc)); touch(this); return make(C, { [ID]: id, [DEV]: this, label: (desc && desc.label) || '', ...extra }); }
+  _make(C, op, desc, extra) { const id = N(op, this[ID], json(desc)); touch(this); return track(make(C, { [ID]: id, [DEV]: this, label: (desc && desc.label) || '', ...extra })); }
   destroy() {
     if (this._lostResolve) { N(OP.deviceDestroy, this[ID]); this._lostResolve(make(GPUDeviceLostInfo, { reason: 'destroyed', message: 'device destroyed' })); this._lostResolve = null; }
   }

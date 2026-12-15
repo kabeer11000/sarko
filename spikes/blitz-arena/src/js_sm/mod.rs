@@ -42,6 +42,9 @@ pub struct SmCtx {
     slot: usize,
     /// The realm's DOM reflectors (bindings/sm.rs).
     pub(crate) dom: crate::bindings::sm::RealmDom,
+    /// FinalizationRegistry cleanup functions SpiderMonkey queued for this realm (`fr_queue`),
+    /// run after the entry's jobs (`run_jobs`). Traced by `trace_ctx`.
+    fr: std::cell::RefCell<Vec<Box<Heap<*mut JSObject>>>>,
 }
 
 thread_local! {
@@ -148,7 +151,26 @@ unsafe fn throw(cx: *mut JSContext, msg: &str) {
 
 /// Run queued promise jobs (microtasks). Uncaught job errors arrive in `prepare`.
 unsafe fn run_jobs(cx: *mut JSContext) {
-    unsafe { mozjs::jsapi::RunJobs(cx) };
+    unsafe {
+        mozjs::jsapi::RunJobs(cx);
+        // FinalizationRegistry callbacks queued during this entry's GCs (as a task would).
+        let c = current();
+        let queued = std::mem::take(&mut *c.fr.borrow_mut());
+        if !queued.is_empty() {
+            rooted!(in(cx) let global = c.global.get());
+            for f in queued {
+                rooted!(in(cx) let fv = ObjectValue(f.get()));
+                rooted!(in(cx) let mut r = UndefinedValue());
+                let none = mozjs::jsapi::HandleValueArray { length_: 0, elements_: std::ptr::null() };
+                if !mozjs::jsapi::JS_CallFunctionValue(cx, global.handle().into(), fv.handle().into(), &none, r.handle_mut().into()) {
+                    report(cx, c.host);
+                }
+            }
+            mozjs::jsapi::RunJobs(cx);
+        }
+        // WeakRef targets are kept alive only until the end of the job (ECMA-262 ClearKeptObjects).
+        mozjs::jsapi::ClearKeptObjects(cx);
+    }
 }
 
 /// Script environment preparer: SpiderMonkey runs uncaught-job reporting (and other host
@@ -172,6 +194,25 @@ unsafe extern "C" fn trace_ctx(trc: *mut JSTracer, data: *mut c_void) {
         let c = &*(data as *const SmCtx);
         c.global.trace(trc);
         c.dom.trace(trc);
+        for f in c.fr.borrow().iter() {
+            f.trace(trc);
+        }
+    }
+}
+
+/// SpiderMonkey's FinalizationRegistry host hook (called during GC, must not GC): queue the
+/// cleanup for the incumbent global's context, like the shell does.
+unsafe extern "C" fn fr_queue(cleanup: *mut mozjs::jsapi::JSFunction, incumbent: *mut JSObject, _: *mut c_void) {
+    // Safety: realm privates are SmCtx boxes (new_context), alive as long as their arena.
+    unsafe {
+        // No incumbent global (GC outside a script): the entry's context, if any.
+        let realm = if incumbent.is_null() { std::ptr::null_mut() } else { mozjs::jsapi::JS::GetObjectRealmOrNull(incumbent) };
+        let c = if realm.is_null() { CURRENT.with(|c| c.get()) } else { mozjs::jsapi::JS::GetRealmPrivate(realm) as *const SmCtx };
+        if let Some(c) = c.as_ref() {
+            let h = Box::new(Heap::default());
+            h.set(cleanup as *mut JSObject);
+            c.fr.borrow_mut().push(h);
+        }
     }
 }
 
@@ -508,10 +549,11 @@ impl SpiderMonkey {
                     mozjs::jsapi::SetModuleLoadHook(rt, Some(load_hook));
                     mozjs::jsapi::SetModuleMetadataHook(rt, Some(meta_hook));
                     crate::bindings::sm::runtime_created(cx); // DOM classes for Ion (bindings stream)
+                    mozjs::jsapi::SetHostCleanupFinalizationRegistryCallback(cx, Some(fr_queue), null_mut()); // gpu-apis: FinalizationRegistry
                     cx
                 }
             };
-            let c = Box::into_raw(Box::new(SmCtx { global: Heap::default(), host, slot, dom: Default::default() }));
+            let c = Box::into_raw(Box::new(SmCtx { global: Heap::default(), host, slot, dom: Default::default(), fr: Default::default() }));
             let opts = RealmOptions::default();
             let g = mozjs::jsapi::JS_NewGlobalObject(cx, &SIMPLE_GLOBAL_CLASS, null_mut(), OnNewGlobalHookOption::FireOnNewGlobalHook, &*opts);
             if g.is_null() {

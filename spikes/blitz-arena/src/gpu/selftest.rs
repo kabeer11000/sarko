@@ -64,9 +64,13 @@ fn canvas_pixels(app: &mut App) -> (u32, u32) {
 
 pub fn run(app: &mut App, child: bool) -> bool {
     let mut c = Checks(0, 0);
-    app.renderer = Some(crate::render::Renderer::offscreen(crate::render::Want::Cpu, app.w as u32, app.h as u32));
+    // Parent: CPU renderer (own device, readback present). Child: GPU renderer when there is
+    // one (its device shared: no device open after revive, compositor present).
+    let want = if child { crate::render::Want::Gpu } else { crate::render::Want::Cpu };
+    app.renderer = Some(crate::render::Renderer::offscreen(want, app.w as u32, app.h as u32));
     if child {
-        println!("child: restoring session in a new process");
+        let gpu = app.renderer.as_ref().is_some_and(|r| r.backend().starts_with("gpu"));
+        println!("child: restoring session in a new process ({})", app.renderer.as_ref().map_or("-", |r| r.backend()));
         assert!(app.restore_session(), "no session");
         app.active = 0;
         app.ensure_live();
@@ -80,11 +84,19 @@ pub fn run(app: &mut App, child: bool) -> bool {
         c.check("buffer contents + pipelines rebuilt after cross-process revive", done && r == "14,16,18,20", format!("{r} (first GPU use after revive {ms:.0} ms)"));
         wait(app, 0, "true", 1);
         let (centre, corner) = canvas_pixels(app);
-        c.check("canvas redrawn with revived pipeline", centre == 0xff0000 && corner == 0x0000ff, format!("centre {centre:06x} corner {corner:06x}"));
+        c.check("canvas redrawn with revived pipeline", centre == 0xff0000 && corner == 0x00ff00, format!("centre {centre:06x} corner {corner:06x}"));
+        if gpu {
+            let s = eval(app, 0, "__sarko_gpu_stats()[3]");
+            c.check("GPU renderer: canvas presented through the compositor (no readback)", s == "1", format!("compositor canvases {s}"));
+            c.check("GPU renderer: first GPU use after revive opens no device", ms < 200.0, format!("{ms:.0} ms"));
+        }
         c.check("no uncaptured errors after revive", eval(app, 0, "window.__r.uncaptured || 0") == "0", eval(app, 0, "window.__r.lastError"));
         println!("GPU CHILD {} passed, {} failed", c.0, c.1);
         return c.1 == 0;
     }
+    // gc() for the FinalizationRegistry check (SpiderMonkey testing functions, read per context).
+    // SAFETY: set before the page's context exists; nothing reads the variable concurrently.
+    unsafe { std::env::set_var("SARKO_SM_TESTING", "1") };
     app.new_tab(&page("webgpu.html"));
     let done = wait(app, 0, "window.__done === true", 20);
     let r = |app: &mut App, k: &str| eval(app, 0, &format!("window.__r.{k}"));
@@ -105,6 +117,12 @@ pub fn run(app: &mut App, child: bool) -> bool {
     c.check("createImageBitmap(PNG) -> copyExternalImageToTexture", r(app, "image") == "2x1 255,0,0,255,0,255,0,255", r(app, "image"));
     let (centre, corner) = canvas_pixels(app);
     c.check("triangle presented into the <canvas>", centre == 0xff0000 && corner == 0x0000ff, format!("centre {centre:06x} corner {corner:06x}"));
+    eval(app, 0, "(window.__churn(), 1)");
+    wait(app, 0, "false", 1);
+    let churn = eval(app, 0, "JSON.stringify([...window.__churned, __sarko_gpu_stats()])");
+    let v: Vec<Vec<f64>> = serde_json::from_str(&churn).unwrap_or_default();
+    let freed = v.len() == 3 && v[1][0] >= v[0][0] + 600.0 && v[2][0] <= v[0][0] + 100.0 && v[2][2] <= v[0][2] + 100.0;
+    c.check("FinalizationRegistry releases dropped GPU objects", freed, format!("[log, released, objects, compositor] before/after create/after gc: {churn}"));
     // Hibernate (reads GPU contents into the arena) and revive in a new process.
     app.renderer = None;
     app.save_session();

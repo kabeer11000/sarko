@@ -368,6 +368,9 @@ impl App {
         // bfcache.rs: unload the shown document (kept when it stays on screen as the previous page).
         let kept = self.tabs[i].root().is_some() && self.tabs[i].load.gate.is_none() && !crate::loading::legacy();
         crate::bfcache::unloading(self, i, kept);
+        if let Some(a) = self.tabs[i].arena() {
+            crate::gpu::on_close(a.slot()); // gpu-apis: the old document's GPU objects
+        }
         self.forget_handlers(tab_id);
         self.tabs[i].load.response();
         // Navigation Timing (observers stream): navigation start, response, body size, status.
@@ -600,6 +603,9 @@ impl App {
         self.forget_handlers(id);
         crate::bfcache::forget_tab(self, id);
         let tab = self.tabs.remove(i);
+        if let Some(a) = tab.arena() {
+            crate::gpu::on_close(a.slot()); // gpu-apis: free the tab's GPU objects
+        }
         if let State::Asleep(h) = tab.state {
             let p = self.snap_path(h.slot());
             drop(h);

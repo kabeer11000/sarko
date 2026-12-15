@@ -14,11 +14,14 @@
 //! Every wgpu call runs in `arena::outside` (wgpu allocates, caches and may start threads).
 
 mod cmd;
+mod compose;
 mod desc;
 mod device;
 mod readback;
 pub mod selftest;
 mod table;
+pub use compose::{is_stand_in, mirror_blob, sync_overrides};
+pub use device::share;
 
 use crate::arena;
 use crate::engine::Root;
@@ -27,6 +30,7 @@ use blitz_dom::node::{ImageData as DomImage, RasterImageData, SpecialElementData
 use blitz_dom::NodeId;
 use std::collections::HashMap;
 use std::sync::Arc;
+use vello::peniko::Blob;
 
 /// Arena user word holding `*mut GpuState` (CLAUDE.md "Shared registries").
 const WORD: usize = 5;
@@ -68,6 +72,8 @@ pub const OPS: &[(&str, i32)] = &[
     ("querySet", 992),
     ("deviceDestroy", 993),
     ("decodeImage", 994),
+    ("release", 995),
+    ("stats", 996),
 ];
 
 /// Ops that create an object from (parent id, JSON descriptor) and are replayed on rebuild.
@@ -76,8 +82,8 @@ fn creates(op: i32) -> bool {
 }
 
 /// Creating ops whose result depends only on the descriptor: an identical call returns the
-/// existing object. Pages recreate bind groups and views every frame; without finalizers
-/// (FinalizationRegistry callbacks do not run here) each would live until the page dies.
+/// existing object (one more reference). Pages recreate bind groups and views every frame;
+/// this keeps one object per distinct descriptor between garbage collections.
 fn dedupes(op: i32) -> bool {
     matches!(op, 966..=974)
 }
@@ -90,6 +96,12 @@ pub(crate) struct Entry {
     pub json: String,
     /// buffer/texture destroy(): recreated destroyed, so dependants stay valid objects.
     pub destroyed: bool,
+    /// Every wrapper was garbage collected (FinalizationRegistry, op 995). The object (and its
+    /// contents) stay while a live entry may use it, e.g. a buffer only a bind group names;
+    /// `compact` drops the rest from the log and the table.
+    pub released: bool,
+    /// Dedupe key (see `dedupes`).
+    key: u64,
 }
 
 /// Contents read back at freeze (buffers: bytes; textures: every mip of every layer, tightly
@@ -108,6 +120,13 @@ pub struct GpuState {
     pub(crate) log: Vec<Entry>,
     dedupe: HashMap<u64, u32>,
     pub(crate) saved: Vec<Saved>,
+    /// Live JS wrappers per id (dedupe hands one id to several wrappers).
+    refs: HashMap<u32, u32>,
+    released: usize,
+    /// Canvases presented through the compositor (compose.rs): node -> (device, texture,
+    /// alpha mode) for the readback at freeze, and the element image's shared bytes.
+    gpu_canvases: HashMap<u64, (u32, u32, String)>,
+    canvas_px: HashMap<u64, Arc<Vec<u8>>>,
 }
 
 fn peek<'a>(p: *mut Root) -> Option<&'a mut GpuState> {
@@ -122,7 +141,7 @@ fn state<'a>(p: *mut Root, slot: usize) -> &'a mut GpuState {
     if let Some(s) = peek(p) {
         return s;
     }
-    let s = arena::with_slot(slot, || Box::into_raw(Box::new(GpuState { epoch: 0, next_id: 1, log: Vec::new(), dedupe: HashMap::new(), saved: Vec::new() })));
+    let s = arena::with_slot(slot, || Box::into_raw(Box::new(GpuState { epoch: 0, next_id: 1, log: Vec::new(), dedupe: HashMap::new(), saved: Vec::new(), refs: HashMap::new(), released: 0, gpu_canvases: HashMap::new(), canvas_px: HashMap::new() })));
     *arena::user_word(slot, WORD) = s as usize;
     // SAFETY: just allocated, lives as long as the arena.
     unsafe { &mut *s }
@@ -152,6 +171,16 @@ pub fn install(ctx: *mut js::Context) {
 pub fn on_freeze(p: *mut Root) {
     let Some(st) = peek(p) else { return };
     let Some(slot) = arena::slot_of(p as usize) else { return };
+    compact(slot, st);
+    // Canvases on the compositor: their pixels into the arena once (shown after a revive).
+    for (node, (dev, tex, alpha)) in std::mem::take(&mut st.gpu_canvases) {
+        if let Some((w, h, px)) = with_table(slot, st, |t| t.present(dev, tex, &alpha)) {
+            set_image(p, node, w, h, Blob::new(Arc::new(px.to_vec())));
+            arena::outside(|| drop(px));
+        }
+    }
+    st.canvas_px = HashMap::new();
+    arena::outside(|| compose::drop_slot(slot));
     let epoch = st.epoch;
     let saved = arena::outside(|| table::freeze(slot, epoch));
     // Inside the arena: copies that hibernate with the tab.
@@ -166,6 +195,42 @@ pub fn on_revive(p: *mut Root) {
     if peek(p).is_some_and(|s| !s.log.is_empty()) {
         arena::outside(|| std::thread::spawn(device::warm));
     }
+}
+
+/// engine.rs close_tab / document_arrived: the slot's document is gone; free its GPU objects.
+pub fn on_close(slot: usize) {
+    arena::outside(|| {
+        compose::drop_slot(slot);
+        table::drop_slot(slot);
+    });
+}
+
+/// Drop released entries no live entry can use, from the log and from the table: a live (or
+/// kept) entry keeps its parent and every "#<id>" in its descriptor (desc::id). Ids only point backwards, so one pass from the end suffices.
+fn compact(slot: usize, st: &mut GpuState) {
+    if st.released == 0 {
+        return;
+    }
+    let mut needed = std::collections::HashSet::new();
+    let mut keep = vec![false; st.log.len()];
+    for (i, e) in st.log.iter().enumerate().rev() {
+        if e.released && !needed.contains(&e.id) {
+            continue;
+        }
+        keep[i] = true;
+        needed.insert(e.parent);
+        needed.extend(e.json.split('#').skip(1).filter_map(|t| t.split(|c: char| !c.is_ascii_digit()).next()?.parse::<u32>().ok()));
+    }
+    let gone: Vec<u32> = st.log.iter().zip(&keep).filter(|(_, k)| !**k).map(|(e, _)| e.id).collect();
+    let mut k = keep.into_iter();
+    st.log.retain(|_| k.next().unwrap_or(true));
+    st.released = st.log.iter().filter(|e| e.released).count();
+    let epoch = st.epoch;
+    arena::outside(|| {
+        if table::is_live(slot, epoch) {
+            table::with(slot, |t| gone.iter().for_each(|&id| t.release(id)));
+        }
+    });
 }
 
 fn key(op: i32, parent: u32, json: &str) -> u64 {
@@ -211,6 +276,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         }
         if dedupes(op) {
             if let Some(&id) = st.dedupe.get(&k) {
+                *st.refs.entry(id).or_insert(0) += 1;
                 return Ret::Num(id as f64);
             }
         }
@@ -220,7 +286,8 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             return r;
         }
         st.next_id += 1;
-        st.log.push(Entry { id, op, parent, json: json.to_string(), destroyed: false });
+        st.log.push(Entry { id, op, parent, json: json.to_string(), destroyed: false, released: false, key: k });
+        st.refs.insert(id, 1);
         if dedupes(op) {
             st.dedupe.insert(k, id);
         }
@@ -229,19 +296,62 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     match op {
         980 => {
             let id = arg(0).num() as u32;
-            if let Some(e) = st.log.iter_mut().find(|e| e.id == id) {
-                e.destroyed = true;
+            if let Ok(i) = st.log.binary_search_by_key(&id, |e| e.id) {
+                st.log[i].destroyed = true;
             }
             with_table(slot, st, |t| t.destroy(id))
+        }
+        996 => {
+            // Selftest introspection: [log entries, released entries, table objects, canvases
+            // presented through the compositor].
+            let n = with_table(slot, st, |t| t.objs.len());
+            Ret::List(vec![st.log.len() as f64, st.released as f64, n as f64, st.gpu_canvases.len() as f64])
+        }
+        995 => {
+            // A wrapper was garbage collected (webgpu.js FinalizationRegistry).
+            let id = arg(0).num() as u32;
+            let Some(n) = st.refs.get_mut(&id) else { return Ret::Undef };
+            *n -= 1;
+            if *n > 0 {
+                return Ret::Undef;
+            }
+            st.refs.remove(&id);
+            if let Ok(i) = st.log.binary_search_by_key(&id, |e| e.id) {
+                let e = &mut st.log[i];
+                e.released = true;
+                if st.dedupe.get(&e.key) == Some(&id) {
+                    st.dedupe.remove(&e.key);
+                }
+                st.released += 1;
+            }
+            if st.released > 64 && st.released * 2 > st.log.len() {
+                compact(slot, st);
+            }
+            Ret::Undef
         }
         990 => {
             // present(device, texture, canvas node, alpha mode): read the frame back and make it
             // the <canvas> element's raster image, like a 2D canvas (ponytail: readback; the
             // upgrade is handing the texture to the GPU compositor, tasks/gpu-apis.md).
-            let node = arg(2).num() as u64;
-            let frame = with_table(slot, st, |t| t.present(arg(0).num() as u32, arg(1).num() as u32, arg(3).str()));
+            let (dev, tex, node, alpha) = (arg(0).num() as u32, arg(1).num() as u32, arg(2).num() as u64, arg(3).str());
+            // On the GPU renderer with its device: no readback (compose.rs). The element image
+            // gets a new blob id over the same arena bytes, so the canvas repaints.
+            if let Some((w, h)) = with_table(slot, st, |t| t.compositable(dev, tex)) {
+                let len = (w * h * 4) as usize;
+                let px = st.canvas_px.entry(node).or_insert_with(|| Arc::new(Vec::new()));
+                if px.len() != len {
+                    *px = Arc::new(vec![0u8; len]);
+                }
+                let blob = Blob::new(px.clone() as Arc<dyn AsRef<[u8]> + Send + Sync>);
+                if with_table(slot, st, |t| t.present_gpu(dev, tex, alpha, slot, node, blob.id())) {
+                    set_image(p, node, w, h, blob);
+                    st.gpu_canvases.insert(node, (dev, tex, alpha.to_string()));
+                    return Ret::Undef;
+                }
+            }
+            let frame = with_table(slot, st, |t| t.present(dev, tex, alpha));
             let Some((w, h, px)) = frame else { return Ret::Undef };
-            set_image(p, node, w, h, &px);
+            set_image(p, node, w, h, Blob::new(Arc::new(px.to_vec()))); // copied into the arena
             arena::outside(|| drop(px));
             Ret::Undef
         }
@@ -271,10 +381,9 @@ fn with_table<R>(slot: usize, st: &mut GpuState, f: impl FnOnce(&mut table::Tabl
 }
 
 /// Make `px` (straight-alpha RGBA, system heap) the raster image of <canvas> `node`.
-fn set_image(p: *mut Root, node: u64, w: u32, h: u32, px: &[u8]) {
+fn set_image(p: *mut Root, node: u64, w: u32, h: u32, blob: Blob<u8>) {
     // SAFETY: p is the live root of the arena we are running in (engine contract).
     let r = unsafe { &mut *p };
-    let blob = vello::peniko::Blob::new(Arc::new(px.to_vec())); // copied into the arena
     if let Some(el) = r.doc.get_node_mut(NodeId::from_u64(node)).and_then(|n| n.element_data_mut()) {
         el.special_data = SpecialElementData::Image(Box::new(DomImage::Raster(RasterImageData { width: w, height: h, data: blob })));
         r.js.dirty = true;

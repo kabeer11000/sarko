@@ -6,23 +6,38 @@ use serde_json::Value as V;
 use std::sync::{Arc, Mutex, OnceLock};
 use vello::wgpu;
 
-/// (instance, adapter) or None without a usable GPU. Initialised outside every arena.
-fn adapter() -> Option<&'static (wgpu::Instance, wgpu::Adapter)> {
-    static GPU: OnceLock<Option<(wgpu::Instance, wgpu::Adapter)>> = OnceLock::new();
-    GPU.get_or_init(|| {
-        // The renderer's order (render.rs Gpu::backends): D3D12 first on Windows.
-        let order = match wgpu::Backends::from_env() {
-            Some(b) => vec![b],
-            None if cfg!(windows) => vec![wgpu::Backends::DX12, wgpu::Backends::VULKAN, wgpu::Backends::GL],
-            None => vec![wgpu::Backends::all()],
-        };
-        for backends in order {
+/// The GPU renderer's device (render.rs calls `share` once it is up): WebGPU devices whose
+/// features and limits it covers are this device, so the first WebGPU call (also after a
+/// revive) opens nothing, and canvases can be handed to the compositor without a readback.
+struct Shared {
+    _instance: wgpu::Instance,
+    adapter: wgpu::Adapter,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+}
+
+static SHARED: OnceLock<Shared> = OnceLock::new();
+
+/// render.rs Gpu::open, outside arenas: the renderer's instance, adapter, device and queue.
+pub fn share(instance: &wgpu::Instance, adapter: &wgpu::Adapter, device: &wgpu::Device, queue: &wgpu::Queue) {
+    let _ = SHARED.set(Shared { _instance: instance.clone(), adapter: adapter.clone(), device: device.clone(), queue: queue.clone() });
+}
+
+/// The renderer's adapter, else one opened here (renderer's backend order; CPU renderer,
+/// content processes). Initialised outside every arena.
+fn adapter() -> Option<&'static wgpu::Adapter> {
+    if let Some(s) = SHARED.get() {
+        return Some(&s.adapter);
+    }
+    static OWN: OnceLock<Option<(wgpu::Instance, wgpu::Adapter)>> = OnceLock::new();
+    OWN.get_or_init(|| {
+        for (backends, backend_options) in crate::render::instance_order() {
             let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
                 display: None,
                 backends,
                 flags: wgpu::InstanceFlags::from_build_config().with_env(),
                 memory_budget_thresholds: Default::default(),
-                backend_options: wgpu::BackendOptions::from_env_or_default(),
+                backend_options,
             });
             if let Ok(a) = pollster::block_on(wgpu::util::initialize_adapter_from_env_or_default(&instance, None)) {
                 return Some((instance, a));
@@ -31,11 +46,36 @@ fn adapter() -> Option<&'static (wgpu::Instance, wgpu::Adapter)> {
         None
     })
     .as_ref()
+    .map(|o| &o.1)
 }
 
 /// Open the adapter (on_revive's warm-up thread; no arena active).
 pub(super) fn warm() {
     let _ = adapter();
+}
+
+/// Run `f` with error scopes on the renderer's device (wgpu's scopes are per thread, so the
+/// render thread's errors stay its own): the errors `f` caused there, by GPUErrorFilter index.
+pub(super) fn scoped<R>(f: impl FnOnce() -> R) -> (R, Vec<(u8, String)>) {
+    let Some(s) = SHARED.get() else { return (f(), Vec::new()) };
+    let oom = s.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let internal = s.device.push_error_scope(wgpu::ErrorFilter::Internal);
+    let validation = s.device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let r = f();
+    let mut errs = Vec::new();
+    for (k, g) in [(0, validation), (2, internal), (1, oom)] {
+        if let Some(e) = pollster::block_on(g.pop()) {
+            errs.push((k, message(e)));
+        }
+    }
+    (r, errs)
+}
+
+fn message(e: wgpu::Error) -> String {
+    match e {
+        wgpu::Error::OutOfMemory { .. } => "out of memory".to_string(),
+        wgpu::Error::Validation { description, .. } | wgpu::Error::Internal { description, .. } => description,
+    }
 }
 
 /// WebGPU feature names (GPUFeatureName) and their wgpu flags.
@@ -61,7 +101,7 @@ pub(super) fn features_json(f: wgpu::Features) -> V {
 
 /// requestAdapter(): {features, limits, info} or None without a GPU.
 pub(super) fn adapter_json() -> Option<String> {
-    let (_, a) = adapter()?;
+    let a = adapter()?;
     let info = a.get_info();
     let v = serde_json::json!({
         "features": features_json(a.features()),
@@ -73,7 +113,7 @@ pub(super) fn adapter_json() -> Option<String> {
 
 pub(super) fn create_device(v: &V) -> Result<Dev, desc::E> {
     let t0 = std::time::Instant::now();
-    let (_, a) = adapter().ok_or_else(|| desc::E::Op("no GPU adapter".into()))?;
+    let a = adapter().ok_or_else(|| desc::E::Op("no GPU adapter".into()))?;
     let t_adapter = t0.elapsed().as_secs_f64() * 1000.0;
     let mut features = wgpu::Features::empty();
     for n in v.get("requiredFeatures").and_then(V::as_array).into_iter().flatten() {
@@ -98,6 +138,11 @@ pub(super) fn create_device(v: &V) -> Result<Dev, desc::E> {
         }
     }
     let limits: wgpu::Limits = serde_json::from_value(limits).map_err(|e| desc::E::Type(e.to_string()))?;
+    let errs = Arc::new(Mutex::new(Errs::default()));
+    if let Some(s) = SHARED.get().filter(|s| s.device.features().contains(features) && limits.check_limits(&s.device.limits())) {
+        // Errors on it come back through `scoped` (table::with), not a device callback.
+        return Ok(Dev { device: s.device.clone(), queue: s.queue.clone(), errs, shared: true });
+    }
     let dd = wgpu::DeviceDescriptor {
         label: None,
         required_features: features,
@@ -109,15 +154,14 @@ pub(super) fn create_device(v: &V) -> Result<Dev, desc::E> {
     if std::env::var_os("SARKO_GPU_TRACE").is_some() {
         eprintln!("gpu: adapter {t_adapter:.1} ms, device {:.1} ms ({:?})", t0.elapsed().as_secs_f64() * 1000.0 - t_adapter, a.get_info().backend);
     }
-    let errs = Arc::new(Mutex::new(Errs::default()));
     let sink = errs.clone();
     device.on_uncaptured_error(Arc::new(move |e: wgpu::Error| {
-        let (kind, msg) = match e {
-            wgpu::Error::OutOfMemory { .. } => (1, "out of memory".to_string()),
-            wgpu::Error::Validation { description, .. } => (0, description),
-            wgpu::Error::Internal { description, .. } => (2, description),
+        let kind = match e {
+            wgpu::Error::OutOfMemory { .. } => 1,
+            wgpu::Error::Validation { .. } => 0,
+            wgpu::Error::Internal { .. } => 2,
         };
-        lock(&sink).report(kind, msg);
+        lock(&sink).report(kind, message(e));
     }));
-    Ok(Dev { device, queue, errs })
+    Ok(Dev { device, queue, errs, shared: false })
 }

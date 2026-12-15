@@ -47,8 +47,13 @@ fn label(v: &V) -> Option<&str> {
     v.get("label").and_then(V::as_str)
 }
 
-fn id(v: &V) -> u32 {
-    v.as_f64().unwrap_or(0.0) as u32
+/// A GPU object reference: webgpu.js writes them as "#<id>" (so the log compaction in mod.rs
+/// can tell ids from other numbers); bare numbers are accepted too.
+pub(super) fn id(v: &V) -> u32 {
+    match v {
+        V::String(s) => s.strip_prefix('#').and_then(|n| n.parse().ok()).unwrap_or(0),
+        _ => v.as_f64().unwrap_or(0.0) as u32,
+    }
 }
 
 /// GPUExtent3D / GPUOrigin3D: a sequence or a dictionary.
