@@ -74,7 +74,7 @@
           if (ArrayBuffer.isView(v)) return keep(new v.constructor(cl(v.buffer), v.byteOffset, v.length));
           if (v instanceof DOMException) return keep(new DOMException(v.message, v.name));
           if (globalThis.Blob && v instanceof globalThis.Blob) return keep(v);
-          if (v.__id !== undefined || tag === 'Promise' || tag === 'WeakMap' || tag === 'WeakSet') fail(tag);
+          if (v.__sarko_id !== undefined || tag === 'Promise' || tag === 'WeakMap' || tag === 'WeakSet') fail(tag);
           out = keep({});
       }
       for (const k of Object.keys(v)) out[k] = cl(v[k]);

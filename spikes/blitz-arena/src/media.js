@@ -12,7 +12,7 @@
   const Media = globalThis.HTMLMediaElement;
   if (typeof N !== 'function' || !Media || !globalThis.HTMLVideoElement) return;
   try { N(212); } catch (e) { return; } // native media not built in (stub); else: new document, drop old posters
-  const poster = (el) => { const p = el.getAttribute && el.getAttribute('poster'); if (p) N(211, el.__id, p); };
+  const poster = (el) => { const p = el.getAttribute && el.getAttribute('poster'); if (p) N(211, el.__sarko_id, p); };
   const P = Media.prototype;
   const live = new Set(); // elements with a native player
   const sources = new Map(); // blob URL -> MediaSource
@@ -76,11 +76,11 @@
     const ms = sources.get(s.url);
     if (ms) {
       s.ms = ms;
-      s.h = N(220, el.__id);
+      s.h = N(220, el.__sarko_id);
       ms._attach(el, s.h);
     } else {
       s.ms = null;
-      s.h = N(200, el.__id, s.url);
+      s.h = N(200, el.__sarko_id, s.url);
     }
     if (!keep) fire(el, 'loadstart');
     if (!s.h) { fail(el, 4); return; }
@@ -236,7 +236,7 @@
       return { totalVideoFrames: v ? v[0] + v[1] : 0, droppedVideoFrames: v ? v[1] : 0, corruptedVideoFrames: 0, creationTime: Date.now() };
     } }),
   });
-  globalThis.Audio = globalThis.Audio || function Audio(src) { const a = document.createElement('audio'); if (src !== undefined) a.src = src; return a; };
+  globalThis.Audio = Object.hasOwn(globalThis, 'Audio') ? globalThis.Audio : function Audio(src) { const a = document.createElement('audio'); if (src !== undefined) a.src = src; return a; };
 
   // Setting `src` via setAttribute (frameworks) loads too.
   const setAttr = Element.prototype.setAttribute;

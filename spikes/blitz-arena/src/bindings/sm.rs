@@ -415,13 +415,13 @@ pub struct Table<T>(pub T);
 // Safety: immutable statics; the pointers inside point at other statics and literals.
 unsafe impl<T> std::marker::Sync for Table<T> {}
 
-// `__id`: the node id for boot JS (not enumerable; undefined on anything but a reflector).
+// `__sarko_id`: the node id for boot JS (not enumerable; undefined on anything but a reflector).
 unsafe extern "C" fn get_id(_cx: *mut JSContext, _obj: HandleObject, this: *mut c_void, args: JSJitGetterCallArgs) -> bool {
     args.rval().set(DoubleValue(id_of_this(this)));
     true
 }
 static ID_INFO: JSJitInfo = getter_info(get_id, PROTO_NODE, 0, Kind::Pure(JSValueType::JSVAL_TYPE_DOUBLE));
-static ID_PROPS: Table<[JSPropertySpec; 2]> = Table([prop(c"__id", &ID_INFO, false), PROP_END]);
+static ID_PROPS: Table<[JSPropertySpec; 2]> = Table([prop(c"__sarko_id", &ID_INFO, false), PROP_END]);
 
 // ---------------------------------------------------------------------------------------
 // Generic natives (interpreter, baseline, and calls Ion cannot specialize)

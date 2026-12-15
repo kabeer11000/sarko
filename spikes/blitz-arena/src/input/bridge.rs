@@ -67,8 +67,8 @@ pub(super) const SHIM: &str = r#"(function () {
   // focus()/blur() live wherever the element class chain defines them.
   const owner = (k) => { for (let p = Object.getPrototypeOf(document.documentElement || document); p; p = Object.getPrototypeOf(p)) if (Object.prototype.hasOwnProperty.call(p, k)) return p; return EP; };
   owner('focus').focus = function () {
-    if (typeof this.__id !== 'number') return;
-    req = this.__id + 16;
+    if (typeof this.__sarko_id !== 'number') return;
+    req = this.__sarko_id + 16;
     if (globalThis.__sarko_focus_host) globalThis.__sarko_focus_host(this); // src/editing: caret into a host
   };
   owner('blur').blur = function () { if (active === this) req = 2; };

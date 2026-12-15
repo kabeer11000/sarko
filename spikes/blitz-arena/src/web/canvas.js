@@ -167,7 +167,7 @@ class CanvasRenderingContext2D {
   _flush() {
     this._queued = false;
     const el = this.canvas;
-    N(OP.canvasCmds, el.__id, el.width, el.height, this._q.join('\u0001'));
+    N(OP.canvasCmds, el.__sarko_id, el.width, el.height, this._q.join('\u0001'));
     this._q = [];
   }
   _style(v) { return typeof v === 'string' ? v : v && v._spec ? v._spec() : '#000000'; }
@@ -185,7 +185,7 @@ class CanvasRenderingContext2D {
   // state
   save() { this._stack.push(Object.assign({}, this._s, { m: this._s.m.slice(), dash: this._s.dash.slice() })); this._push('sv'); }
   restore() { const s = this._stack.pop(); if (!s) return; this._s = s; this._push('rs'); this._sendAll(); }
-  reset() { this._reset(); N(OP.canvasReset, this.canvas.__id, this.canvas.width, this.canvas.height); }
+  reset() { this._reset(); N(OP.canvasReset, this.canvas.__sarko_id, this.canvas.width, this.canvas.height); }
   getContextAttributes() { return { alpha: true, colorSpace: 'srgb', desynchronized: false, willReadFrequently: false }; }
   isContextLost() { return false; }
 
@@ -242,36 +242,36 @@ class CanvasRenderingContext2D {
     return m;
   }
   drawImage(img, ...a) {
-    if (!img || img.__id === undefined) return;
+    if (!img || img.__sarko_id === undefined) return;
     if (img.tagName === 'CANVAS' || img.localName === 'canvas') { const o = ctxs.get(img); if (o && o._q.length) o._flush(); }
     let v;
     if (a.length >= 8) v = a.slice(0, 8);
     else if (a.length >= 4) v = [0, 0, -1, -1, a[0], a[1], a[2], a[3]];
     else v = [0, 0, -1, -1, a[0], a[1], -1, -1];
-    this._push('di', img.__id, ...v.map(fmt));
+    this._push('di', img.__sarko_id, ...v.map(fmt));
   }
   createLinearGradient(x0, y0, x1, y1) { return new CanvasGradient(['L', x0, y0, x1, y1].map(String).join('\u0003')); }
   createRadialGradient(x0, y0, r0, x1, y1, r1) { return new CanvasGradient(['R', x0, y0, r0, x1, y1, r1].map(String).join('\u0003')); }
   createConicGradient() { return new CanvasGradient('C'); }
-  createPattern(img, rep) { return img && img.__id !== undefined ? new CanvasPattern(img.__id, rep || 'repeat') : null; }
+  createPattern(img, rep) { return img && img.__sarko_id !== undefined ? new CanvasPattern(img.__sarko_id, rep || 'repeat') : null; }
   createImageData(w, h) { return typeof w === 'object' ? new ImageData(w.width, w.height) : new ImageData(Math.abs(w), Math.abs(h)); }
   getImageData(x, y, w, h) {
     this._flush();
     const el = this.canvas;
-    const s = N(OP.canvasRead, el.__id, el.width, el.height, x | 0, y | 0, w | 0, h | 0);
+    const s = N(OP.canvasRead, el.__sarko_id, el.width, el.height, x | 0, y | 0, w | 0, h | 0);
     return new ImageData(new Uint8ClampedArray(C.unbin(s).buffer), w | 0, h | 0);
   }
   putImageData(d, x, y) {
     this._flush();
     const el = this.canvas;
-    N(OP.canvasPut, el.__id, el.width, el.height, x | 0, y | 0, d.width, d.height, C.bin(new Uint8Array(d.data.buffer, d.data.byteOffset, d.data.byteLength)));
+    N(OP.canvasPut, el.__sarko_id, el.width, el.height, x | 0, y | 0, d.width, d.height, C.bin(new Uint8Array(d.data.buffer, d.data.byteOffset, d.data.byteLength)));
   }
   isPointInPath(a, b, c) {
     // ponytail: the Path2D form is not supported (answers false).
     if (a instanceof Path2D) return false;
     this._flush();
     const el = this.canvas;
-    return N(OP.pointInPath, el.__id, el.width, el.height, +a, +b, c || 'nonzero');
+    return N(OP.pointInPath, el.__sarko_id, el.width, el.height, +a, +b, c || 'nonzero');
   }
   isPointInStroke() { return false; }
   setLineDash(v) { if (!Array.isArray(v) || v.some((x) => !(x >= 0))) return; const d = v.length % 2 ? v.concat(v) : v.slice(); this._s.dash = d; this._push('ld', fmt(this._s.lineDashOffset), ...d.map(fmt)); }
@@ -305,12 +305,12 @@ function dataUrl(el, type) {
   const c = ctxs.get(el);
   if (c && c._q.length) c._flush();
   // ponytail: always PNG (image/jpeg and image/webp requests get PNG too).
-  return N(OP.canvasUrl, el.__id, el.width, el.height);
+  return N(OP.canvasUrl, el.__sarko_id, el.width, el.height);
 }
 function resized(el) {
   const c = ctxs.get(el);
   if (!c) return;
   c._reset();
-  N(OP.canvasReset, el.__id, el.width, el.height);
+  N(OP.canvasReset, el.__sarko_id, el.width, el.height);
 }
 return { context, dataUrl, resized, Path2D, CanvasRenderingContext2D, ImageData, CanvasGradient, CanvasPattern, TextMetrics, DOMMatrix };

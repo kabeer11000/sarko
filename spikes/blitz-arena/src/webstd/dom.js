@@ -174,14 +174,14 @@
     return /^:(first-line|first-letter)$/.test(ps) || PSEUDOS.test(ps) ? 0 : -1;
   };
   W.getComputedStyle = function (el, pseudo) {
-    if (!el || el.__id === undefined) throw new TypeError("Failed to execute 'getComputedStyle' on 'Window': parameter 1 is not of type 'Element'.");
+    if (!el || el.__sarko_id === undefined) throw new TypeError("Failed to execute 'getComputedStyle' on 'Window': parameter 1 is not of type 'Element'.");
     const ps = pseudoArg(pseudo);
     return declaration({
       ro: true,
       css: () => '',
       // Every longhand, sorted, vendor-prefixed ones last; none for an element not in the document.
       items: () => (ps < 0 || !el.isConnected ? [] : computedNames || (computedNames = split(N(CNAMES)).sort((a, b) => (a[0] === '-') - (b[0] === '-') || (a < b ? -1 : 1)))),
-      get: (k) => (ps < 0 ? '' : N(OP.computed, el.__id, k, ps)),
+      get: (k) => (ps < 0 ? '' : N(OP.computed, el.__sarko_id, k, ps)),
       prio: () => false,
     });
   };
@@ -195,7 +195,7 @@
   const check = (r) => { if (typeof r === 'string') fail('The operation on the style sheet failed: ' + r + '.', r); return r; };
   const STYLE_RULE = 1, IMPORT_RULE = 3, MEDIA_RULE = 4, FONT_FACE_RULE = 5, PAGE_RULE = 6, KEYFRAMES_RULE = 7, KEYFRAME_RULE = 8, NAMESPACE_RULE = 10, SUPPORTS_RULE = 12;
   const pathOf = (rule) => { const parts = []; for (let r = rule; r; r = r.__parentRule) parts.unshift(r.__container.__list.indexOf(r)); return parts.join('.'); };
-  const ownerOf = (rule) => rule.__sheet.__el.__id;
+  const ownerOf = (rule) => rule.__sheet.__el.__sarko_id;
   const sub = (path, i) => (path === '' ? String(i) : path + '.' + i);
   class CSSRule {
     get __info() {
@@ -252,7 +252,7 @@
   };
   // The rule objects of container `c` (path `path` in `sheet`).
   const containerRules = (c, sheet, parentRule, path) => {
-    const owner = sheet.__el.__id;
+    const owner = sheet.__el.__sarko_id;
     const n = S(1, owner, path);
     if (n === null || n === undefined) return (c.__list = []);
     if (!c.__list || c.__list.length !== n || c.__stamp !== sheet.__gen()) {
@@ -265,14 +265,14 @@
   const insertInto = (c, sheet, parentRule, path, rule, index) => {
     const list = c.__rules();
     index = index === undefined ? 0 : Number(index) >>> 0;
-    const i = check(S(3, sheet.__el.__id, path, String(rule), index));
-    list.splice(i, 0, makeRule(split(S(2, sheet.__el.__id, sub(path, i)))[0], sheet, c, parentRule));
+    const i = check(S(3, sheet.__el.__sarko_id, path, String(rule), index));
+    list.splice(i, 0, makeRule(split(S(2, sheet.__el.__sarko_id, sub(path, i)))[0], sheet, c, parentRule));
     return i;
   };
   const deleteFrom = (c, sheet, path, index) => {
     const list = c.__rules();
     index = Number(index) >>> 0;
-    check(S(4, sheet.__el.__id, path, index));
+    check(S(4, sheet.__el.__sarko_id, path, index));
     list.splice(index, 1);
   };
   class CSSGroupingRule extends CSSRule {
@@ -367,7 +367,7 @@
     }
     return s;
   }
-  const hasSheet = (el) => el.__id !== undefined && typeof S(1, el.__id, '') === 'number';
+  const hasSheet = (el) => el.__sarko_id !== undefined && typeof S(1, el.__sarko_id, '') === 'number';
   const isLink = (s) => s.__el && s.__el.localName === 'link';
   const P = PlatformSheet.prototype;
   const crossOrigin = (s) => { try { return isLink(s) && new URL(s.__el.href, location.href).origin !== location.origin; } catch (e) { return true; } };
@@ -383,7 +383,7 @@
   def(P, 'ownerRule', { get() { return null; } });
   def(P, 'parentStyleSheet', { get() { return null; } });
   def(P, 'ownerNode', { get() { return this.__el || null; } });
-  def(P, 'disabled', { get() { return this.__el ? !!S(12, this.__el.__id, '') : !!this.__dis; }, set(v) { if (this.__el) S(13, this.__el.__id, '', '', v ? 1 : 0); else this.__dis = !!v; } });
+  def(P, 'disabled', { get() { return this.__el ? !!S(12, this.__el.__sarko_id, '') : !!this.__dis; }, set(v) { if (this.__el) S(13, this.__el.__sarko_id, '', '', v ? 1 : 0); else this.__dis = !!v; } });
   const origInsert = P.insertRule, origDelete = P.deleteRule, origAdd = P.addRule;
   const need = (n, args, method, iface) => { if (args.length < n) throw new TypeError("Failed to execute '" + method + "' on '" + iface + "': " + n + ' argument required, but only ' + args.length + ' present.'); };
   P.insertRule = function (rule, index) {
@@ -436,7 +436,7 @@
   W.CSS = Object.assign(W.CSS || {}, { escape, supports });
 
   // ------------------------------------------------------------------ CSSOM View geometry
-  const G = (el) => N(OP.geom, el.__id) || [];
+  const G = (el) => N(OP.geom, el.__sarko_id) || [];
   const isRoot = (el) => el === document.documentElement;
   const isBody = (el) => el === document.body;
   def(EP, 'offsetLeft', { get() { return Math.round(G(this)[0] || 0); } });
@@ -465,14 +465,14 @@
   const scrollEl = (by, method) => function (...a) {
     const [x, y] = scrollArgs(a, by, 'Element', method);
     if (isRoot(this) || (isBody(this) && document.compatMode === 'BackCompat')) N(OP.scroll, -1, x, y, by ? 1 : 0);
-    else N(OP.scroll, this.__id, x, y, by ? 1 : 0);
+    else N(OP.scroll, this.__sarko_id, x, y, by ? 1 : 0);
   };
   W.scroll = scrollWin(false, 'scroll'); W.scrollTo = scrollWin(false, 'scrollTo'); W.scrollBy = scrollWin(true, 'scrollBy');
   EP.scroll = scrollEl(false, 'scroll'); EP.scrollTo = scrollEl(false, 'scrollTo'); EP.scrollBy = scrollEl(true, 'scrollBy');
   // scrollTop / scrollLeft: the root (and <body> in quirks mode) reflect the viewport.
   const viewportEl = (el) => isRoot(el) || (isBody(el) && document.compatMode === 'BackCompat');
-  def(EP, 'scrollLeft', { get() { return viewportEl(this) ? W.scrollX : isBody(this) ? 0 : G(this)[11] || 0; }, set(v) { if (viewportEl(this)) N(OP.scroll, -1, fin(v), NaN, 0); else if (!isBody(this)) N(OP.scroll, this.__id, fin(v), NaN, 0); } });
-  def(EP, 'scrollTop', { get() { return viewportEl(this) ? W.scrollY : isBody(this) ? 0 : G(this)[12] || 0; }, set(v) { if (viewportEl(this)) N(OP.scroll, -1, NaN, fin(v), 0); else if (!isBody(this)) N(OP.scroll, this.__id, NaN, fin(v), 0); } });
+  def(EP, 'scrollLeft', { get() { return viewportEl(this) ? W.scrollX : isBody(this) ? 0 : G(this)[11] || 0; }, set(v) { if (viewportEl(this)) N(OP.scroll, -1, fin(v), NaN, 0); else if (!isBody(this)) N(OP.scroll, this.__sarko_id, fin(v), NaN, 0); } });
+  def(EP, 'scrollTop', { get() { return viewportEl(this) ? W.scrollY : isBody(this) ? 0 : G(this)[12] || 0; }, set(v) { if (viewportEl(this)) N(OP.scroll, -1, NaN, fin(v), 0); else if (!isBody(this)) N(OP.scroll, this.__sarko_id, NaN, fin(v), 0); } });
   def(W, 'scrollX', { get: () => N(OP.viewport, 3) });
   def(W, 'pageXOffset', { get: () => N(OP.viewport, 3) });
   class DOMRectReadOnly {
@@ -485,7 +485,7 @@
     static fromRect(r) { return new this(r && r.x, r && r.y, r && r.width, r && r.height); }
   }
   class DOMRect extends DOMRectReadOnly {}
-  const rectOf = (el) => { const [x, y, w, h] = N(OP.rect, el.__id); return new DOMRect(x, y, w, h); };
+  const rectOf = (el) => { const [x, y, w, h] = N(OP.rect, el.__sarko_id); return new DOMRect(x, y, w, h); };
   EP.getBoundingClientRect = function () { return rectOf(this); };
   EP.getClientRects = function () { const r = rectOf(this); const l = r.width || r.height ? [r] : []; l.item = (i) => l[i] || null; return l; };
   // https://drafts.fxtf.org/geometry/#DOMPoint: (x, y, z, w) with defaults 0, 0, 0, 1.

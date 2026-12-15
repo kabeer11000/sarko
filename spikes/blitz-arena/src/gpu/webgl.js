@@ -329,8 +329,8 @@ function texImage(ctx, sub, t, level, internal, r, dims, x = 0, y = 0, z = 0) {
       const c2 = src.getContext('2d');
       const id = c2 && src.width && src.height ? c2.getImageData(0, 0, src.width, src.height) : null;
       kind = 2; w = src.width | 0; h = src.height | 0; data = id ? id.data : new Uint8Array(w * h * 4);
-    } else if (src.__id !== undefined) {
-      kind = 3; node = src.__id;
+    } else if (src.__sarko_id !== undefined) {
+      kind = 3; node = src.__sarko_id;
       w = src.naturalWidth !== undefined ? src.naturalWidth : src.videoWidth !== undefined ? src.videoWidth : src.width | 0;
       h = src.naturalHeight !== undefined ? src.naturalHeight : src.videoHeight !== undefined ? src.videoHeight : src.height | 0;
     } else throw new TypeError('texImage: unsupported source');
@@ -494,7 +494,7 @@ for (const [Ctor, Kt, methods] of [[WebGLRenderingContext, K1, [M]], [WebGL2Rend
 Object.assign(classes, { WebGLRenderingContext, WebGL2RenderingContext });
 
 function newContext(canvas, version, a) {
-  return N(OP.glContext, canvas.__id, version, +a.alpha, +a.depth, +a.stencil, +a.antialias, +a.premultipliedAlpha, +a.preserveDrawingBuffer, Math.max(1, canvas.width | 0), Math.max(1, canvas.height | 0));
+  return N(OP.glContext, canvas.__sarko_id, version, +a.alpha, +a.depth, +a.stencil, +a.antialias, +a.premultipliedAlpha, +a.preserveDrawingBuffer, Math.max(1, canvas.width | 0), Math.max(1, canvas.height | 0));
 }
 
 // HTMLCanvasElement.getContext('webgl' | 'experimental-webgl' | 'webgl2', attributes).

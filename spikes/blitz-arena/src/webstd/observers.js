@@ -23,7 +23,7 @@
   const ops = (C) => { for (const k of Object.getOwnPropertyNames(C.prototype)) if (k !== 'constructor') { const d = Object.getOwnPropertyDescriptor(C.prototype, k); if (d.value) Object.defineProperty(C.prototype, k, { enumerable: true }); } };
   // CSSOM View document.scrollingElement: the root element (standards mode), body in quirks mode.
   if (!('scrollingElement' in W.Document.prototype)) Object.defineProperty(W.Document.prototype, 'scrollingElement', { get() { return this.compatMode === 'BackCompat' ? this.body : this.documentElement; }, enumerable: true, configurable: true });
-  const isEl = (x) => x !== null && typeof x === 'object' && x.nodeType === 1 && '__id' in x;
+  const isEl = (x) => x !== null && typeof x === 'object' && x.nodeType === 1 && '__sarko_id' in x;
   const rect = (a, i) => new W.DOMRectReadOnly(a[i], a[i + 1], a[i + 2], a[i + 3]);
   const empty = () => new W.DOMRectReadOnly(0, 0, 0, 0);
 
@@ -116,14 +116,14 @@
   function updateIO(o, time) {
     const s = S.get(o);
     const root = s.root;
-    const rootId = root && root.nodeType === 1 ? root.__id : -1;
+    const rootId = root && root.nodeType === 1 ? root.__sarko_id : -1;
     for (const [target, reg] of s.targets) {
       if (time - reg.last < s.delay) continue;
       reg.last = time;
       let hit = false, ratio = 0, idx = 0, tr = null, ir = null;
       // Explicit roots must be connected, in the target's document and an ancestor in the
       // containing block chain (checked natively, flag 2).
-      const g = target.isConnected && (!root || (root.nodeType === 9 ? root === target.ownerDocument : root.isConnected && root.ownerDocument === target.ownerDocument)) ? N(OP.intersect, target.__id, rootId, s.sm) : null;
+      const g = target.isConnected && (!root || (root.nodeType === 9 ? root === target.ownerDocument : root.isConnected && root.ownerDocument === target.ownerDocument)) ? N(OP.intersect, target.__sarko_id, rootId, s.sm) : null;
       let rb = g ? applyMargin([g[5], g[6], g[7], g[8]], s.rootMargin) : null;
       if (!rb) {
         const vw = W.innerWidth, vh = W.innerHeight;
@@ -178,7 +178,7 @@
   }
   attrs(ResizeObserverEntry, ['target', 'contentRect', 'borderBoxSize', 'contentBoxSize', 'devicePixelContentBoxSize'], (s, k) => s[k]);
   // Box sizes of a target: [kind, cw, ch, bw, bh, padding left, padding top, vertical].
-  const measure = (el) => (el.isConnected ? N(OP.boxSizes, el.__id) : [1, 0, 0, 0, 0, 0, 0, 0]);
+  const measure = (el) => (el.isConnected ? N(OP.boxSizes, el.__sarko_id) : [1, 0, 0, 0, 0, 0, 0, 0]);
   // "calculate box size" of one observed box: [inline, block].
   const boxOf = (m, box) => {
     const dpr = W.devicePixelRatio || 1;
