@@ -718,6 +718,13 @@ impl Window {
                 }),
             };
 
+            // sarko patch: attach the state now, not at the first update(). Messages sent
+            // before that (sarko's frameless install sends WM_SIZE after the caption is removed)
+            // were dropped, so get_size() kept the captioned height and the swapchain was
+            // stretched vertically into the taller client (blurry window, tasks/render-quality.md).
+            let mut window = window;
+            set_window_long(window_handle, std::mem::transmute(window.state.as_mut() as *mut WindowState));
+
             if opts.topmost {
                 window.topmost(true)
             }

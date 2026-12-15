@@ -505,10 +505,10 @@ impl WgpuEngine {
                         );
                     } else {
                         if image.data.is_empty() && image.width != 0 && image.height != 0 {
-                            // sarko patch: an unbound placeholder image (sarko's retained layers
-                            // bind them with override_image) draws as transparent instead of
-                            // killing the render thread; the cause is logged once
-                            // (tasks/perf-plan.md, "unbound placeholder").
+                            // sarko patch: an unbound placeholder image (sarko binds filter and
+                            // layer images with override_image) draws as transparent instead of
+                            // killing the render thread, logged once. Cause found and fixed:
+                            // dropped filter jobs (tasks/render-quality.md); this stays a net.
                             static ONCE: std::sync::Once = std::sync::Once::new();
                             ONCE.call_once(|| {
                                 eprintln!("vello: skipped an unbound empty image (id {}, {}x{})", image.data.id(), image.width, image.height);

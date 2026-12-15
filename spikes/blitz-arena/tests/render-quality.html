@@ -1,0 +1,55 @@
+<!doctype html>
+<!-- Render quality fixture (tasks/render-quality.md): rounded boxes, thin borders, text,
+     downscaled/upscaled images, canvases with and without devicePixelRatio. Fixed positions so
+     screenshots compare to Edge region by region (scripts/render-quality/compare.py). -->
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; background: #fff; font-family: "Segoe UI", sans-serif; color: #111; }
+  .a { position: absolute; }
+  .box { width: 110px; height: 60px; border: 1px solid #333; background: #e8f0ff; }
+  .round { border-radius: 14px; }
+  .pill { border-radius: 30px; background: #2b6; border: none; }
+  .thin { border: 0.5px solid #000; }
+  .clip { width: 120px; height: 90px; border-radius: 24px; overflow: hidden; }
+  .clip img { width: 120px; height: 90px; display: block; }
+  .shadow { box-shadow: 0 2px 8px rgba(0,0,0,.35); border-radius: 10px; background: #fff; border: none; }
+  p { margin: 0; }
+  canvas { display: block; }
+</style>
+<div class="a box" style="left:10px;top:10px"></div>
+<div class="a box round" style="left:140px;top:10px"></div>
+<div class="a box pill" style="left:270px;top:10px"></div>
+<div class="a box thin round" style="left:400px;top:10px"></div>
+<div class="a box shadow" style="left:530px;top:10px"></div>
+<div class="a clip" style="left:660px;top:10px"><img src="render-quality/zone.jpg"></div>
+
+<div class="a" style="left:10px;top:90px;width:380px">
+  <p style="font-size:11px">11px The quick brown fox jumps over the lazy dog 0123456789</p>
+  <p style="font-size:13px">13px The quick brown fox jumps over the lazy dog</p>
+  <p style="font-size:16px">16px The quick brown fox jumps over the lazy dog</p>
+  <p style="font-size:24px;font-weight:600">24px Bold Heading Wg</p>
+  <p style="font-size:16px;font-style:italic">16px italic gravity Wave</p>
+</div>
+
+<img class="a" src="render-quality/zone.jpg" style="left:400px;top:90px;width:200px;height:150px">
+<img class="a" src="render-quality/zone.jpg" style="left:610px;top:90px;width:133px;height:100px">
+<img class="a" src="render-quality/small.png" style="left:610px;top:200px;width:192px;height:144px">
+
+<canvas id="c1" class="a" width="200" height="100" style="left:10px;top:250px;width:200px;height:100px"></canvas>
+<canvas id="c2" class="a" style="left:220px;top:250px;width:200px;height:100px"></canvas>
+<script>
+  function draw(c, k) {
+    const g = c.getContext('2d');
+    g.scale(k, k);
+    g.fillStyle = '#fff'; g.fillRect(0, 0, 200, 100);
+    g.strokeStyle = '#c00'; g.lineWidth = 1;
+    g.beginPath(); g.arc(50, 50, 40, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = '#06c'; g.beginPath(); g.moveTo(100, 10); g.lineTo(190, 30); g.lineTo(120, 90); g.fill();
+    g.fillStyle = '#111'; g.font = '14px sans-serif'; g.fillText('canvas text Wg', 95, 95);
+    g.strokeStyle = '#000'; g.strokeRect(5.5, 5.5, 30, 20);
+  }
+  draw(document.getElementById('c1'), 1);
+  const c2 = document.getElementById('c2'), r = devicePixelRatio;
+  c2.width = Math.round(200 * r); c2.height = Math.round(100 * r);
+  draw(c2, r);
+</script>
