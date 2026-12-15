@@ -426,18 +426,46 @@ static ID_PROPS: Table<[JSPropertySpec; 2]> = Table([prop(c"__id", &ID_INFO, fal
 // ---------------------------------------------------------------------------------------
 // Generic natives (interpreter, baseline, and calls Ion cannot specialize)
 
-/// `this` as a reflector implementing `proto`: (object, specialized this).
+/// `this` as a reflector implementing `proto`: (object, specialized this). WebIDL brand
+/// checks are about the interface, not the realm: a cross-compartment wrapper of a reflector
+/// (another frame's node) is unwrapped.
 unsafe fn unwrap_this(thisv: Value, proto: u16) -> Option<(*mut JSObject, *mut c_void)> {
     if !thisv.is_object() {
         return None;
     }
-    let o = thisv.to_object();
+    let mut o = thisv.to_object();
     if !class_matches(unsafe { mozjs::rust::get_object_class(o) }, proto) {
-        return None;
+        if !unsafe { mozjs::glue::IsWrapper(o) } {
+            return None;
+        }
+        o = unsafe { mozjs::jsapi::js::UncheckedUnwrap(o, true, null_mut()) };
+        if o.is_null() || !class_matches(unsafe { mozjs::rust::get_object_class(o) }, proto) {
+            return None;
+        }
     }
     let v = unsafe { slot(o, SLOT_ID) };
     // Safety: Value is a 64-bit word; Ion passes exactly these bits.
     Some((o, unsafe { std::mem::transmute::<Value, u64>(v) } as usize as *mut c_void))
+}
+
+/// Run `call` for reflector `o`: directly when it is `this` itself; for a reflector reached
+/// through a cross-compartment wrapper (another frame's node), inside its realm, with the
+/// arguments wrapped in and the result wrapped back out.
+unsafe fn in_realm_of(cx: *mut JSContext, args: &CallArgs, o: *mut JSObject, call: impl FnOnce() -> bool) -> bool {
+    unsafe {
+        let thisv = args.thisv().get();
+        if thisv.is_object() && thisv.to_object() == o {
+            return call();
+        }
+        let realm = mozjs::jsapi::EnterRealm(cx, o);
+        let mut ok = true;
+        for i in 0..args.argc_ {
+            ok = ok && mozjs::jsapi::JS_WrapValue(cx, args.index_mut(i));
+        }
+        ok = ok && call();
+        mozjs::jsapi::LeaveRealm(cx, realm);
+        ok && mozjs::jsapi::JS_WrapValue(cx, args.rval())
+    }
 }
 
 unsafe fn jitinfo(args: &CallArgs) -> &'static JSJitInfo {
@@ -456,7 +484,7 @@ unsafe extern "C" fn generic_getter(cx: *mut JSContext, argc: u32, vp: *mut Valu
             return throw_type(cx, "Illegal invocation");
         };
         rooted!(in(cx) let o = o);
-        mozjs::glue::CallJitGetterOp(info, cx, o.handle().into(), this, argc, vp)
+        in_realm_of(cx, &args, o.get(), || mozjs::glue::CallJitGetterOp(info, cx, o.handle().into(), this, argc, vp))
     }
 }
 
@@ -466,7 +494,7 @@ unsafe extern "C" fn generic_method(cx: *mut JSContext, argc: u32, vp: *mut Valu
         let info = jitinfo(&args);
         let Some((o, this)) = unwrap_this(args.thisv().get(), info.__bindgen_anon_2.protoID) else { return throw_type(cx, "Illegal invocation") };
         rooted!(in(cx) let o = o);
-        mozjs::glue::CallJitMethodOp(info, cx, o.handle().into(), this, argc, vp)
+        in_realm_of(cx, &args, o.get(), || mozjs::glue::CallJitMethodOp(info, cx, o.handle().into(), this, argc, vp))
     }
 }
 
@@ -575,6 +603,8 @@ pub unsafe fn node_arg(cx: *mut JSContext, v: Value, member: &str, iface: &str) 
         return Some(None);
     }
     match unsafe { unwrap_this(v, PROTO_NODE) } {
+        // A node of another document (another realm's reflector) is never in this one.
+        Some((o, _)) if unsafe { slot(o, SLOT_CTX).to_private() } as *mut SmCtx != unsafe { current_ctx(cx) } => Some(Some(-1.0)),
         Some((_, this)) => Some(Some(id_of_this(this))),
         None => {
             unsafe { throw_type(cx, &format!("Failed to execute '{member}' on '{iface}': parameter 1 is not of type 'Node'.")) };

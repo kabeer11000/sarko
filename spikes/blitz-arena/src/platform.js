@@ -191,7 +191,10 @@
     append(...nodes) { this.appendChild(intoNode(nodes)); },
     replaceChildren(...nodes) {
       const node = intoNode(nodes);
-      while (this.firstChild) this.removeChild(this.firstChild);
+      // textContent = '' is the native replace-all: one MutationRecord for all removals
+      // (the document's textContent setter is a no-op, so it removes child by child).
+      if (this.nodeType === 9) while (this.firstChild) this.removeChild(this.firstChild);
+      else this.textContent = '';
       if (node.nodeType !== 11 || node.firstChild) this.appendChild(node);
     },
   };
@@ -199,6 +202,7 @@
   for (const P of [Element.prototype, CharacterData.prototype, DocumentType.prototype]) mixin(P, ChildNode);
   mixin(Element.prototype, ParentNode); // the document and fragments too (copied below)
 
+  const HTML_NS = 'http://www.w3.org/1999/xhtml';
   // NodeList / HTMLCollection: snapshot Arrays with these prototypes (native results get them
   // through B.setListProtos). Not constructible from script.
   const listItem = function (i) { const v = this[Number(i) >>> 0]; return v === undefined ? null : v; };
@@ -211,22 +215,30 @@
   Object.defineProperty(HTMLCollection.prototype, 'namedItem', { value(name) { name = String(name); if (!name) return null; for (const e of this) if (e.id === name || (e.namespaceURI === 'http://www.w3.org/1999/xhtml' && e.getAttribute('name') === name)) return e; return null; }, writable: true, enumerable: true, configurable: true });
   Object.assign(globalThis, { NodeList, HTMLCollection });
   B.setListProtos(NodeList.prototype, HTMLCollection.prototype);
-  const collection = (a) => Object.setPrototypeOf(a, HTMLCollection.prototype);
+  // An HTMLCollection snapshot: read-only like the real (exotic) object, with named properties
+  // (id, and name for HTML elements) when `named` (document.images, forms, ...).
+  const collection = (a, named) => {
+    Object.setPrototypeOf(a, HTMLCollection.prototype);
+    if (named) for (const e of a) for (const k of [e.id, e.namespaceURI === HTML_NS ? e.getAttribute('name') : null]) if (k && !(k in a)) Object.defineProperty(a, k, { value: e, configurable: true });
+    return Object.freeze(a);
+  };
+  Object.defineProperty(globalThis, '__sarko_collection', { value: collection, configurable: true });
 
   // https://dom.spec.whatwg.org/#concept-getelementsbytagname: a qualified name, never a selector.
-  const HTML_NS = 'http://www.w3.org/1999/xhtml';
   // The qualified name (prefix:localName): nodeName uppercases it for HTML elements, localName keeps the case.
-  const qualified = (e) => { const n = e.nodeName, l = e.localName; return e.namespaceURI === HTML_NS ? n.slice(0, n.length - l.length).toLowerCase() + l : n; };
+  const asciiLower = (s) => s.replace(/[A-Z]+/g, (m) => m.toLowerCase());
+  const qualified = (e) => { const n = e.nodeName, l = e.localName; return e.namespaceURI === HTML_NS ? asciiLower(n.slice(0, n.length - l.length)) + l : n; };
   Element.prototype.getElementsByTagName = function (qn) {
     qn = String(qn);
     // A plain name matches like a type selector (native, fast); anything else (prefixes,
     // characters the selector parser rejects) is matched by name.
     // (lowercase only: a type selector is case-insensitive for HTML elements, but other
     // namespaces match the qualified name exactly).
-    if (/^[a-z][a-z0-9-]*$/.test(qn)) return collection(this.querySelectorAll(qn));
+    // (a type selector also matches prefixed elements; the qualified name does not).
+    if (/^[a-z][a-z0-9-]*$/.test(qn)) return collection(this.querySelectorAll(qn).filter((e) => e.prefix === null));
     const all = this.querySelectorAll('*');
     if (qn === '*') return collection(all);
-    const lower = qn.toLowerCase();
+    const lower = asciiLower(qn);
     return collection(all.filter((e) => (e.namespaceURI === HTML_NS ? qualified(e) === lower : qualified(e) === qn)));
   };
   Element.prototype.getElementsByClassName = function (names) {
@@ -902,7 +914,7 @@
   for (const c of ['HTMLAnchorElement', 'HTMLAreaElement']) {
     const props = { href: { get() { const u = urlOf(this); return u ? u.href : this.getAttribute('href') || ''; }, set(v) { this.setAttribute('href', v); } } };
     for (const k of ['protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash', 'origin']) {
-      props[k] = { get() { const u = urlOf(this); return u ? u[k] : ''; }, set(v) { const u = urlOf(this); if (u && k !== 'origin') { const parts = { protocol: u.protocol, host: u.host, pathname: u.pathname, search: u.search, hash: u.hash }; parts[k] = String(v); this.setAttribute('href', (k === 'hostname' || k === 'port' ? u.href : parts.protocol + '//' + parts.host + parts.pathname + parts.search + parts.hash)); } } };
+      props[k] = { get() { const u = urlOf(this); return u ? u[k] : ''; }, set(v) { const u = urlOf(this); if (u && k !== 'origin') { u[k] = String(v); this.setAttribute('href', u.href); } } };
     }
     if (c === 'HTMLAreaElement' && !globalThis[c]) globalThis[c] = class HTMLAreaElement extends globalThis.HTMLElement {};
     const C = globalThis[c];
@@ -926,8 +938,12 @@
     };
   }
   Object.defineProperty(document, 'domain', { get: () => location.hostname, set() {}, configurable: true });
+  // HTML document collections: HTML elements only, named access (HTMLCollection).
+  const collection = globalThis.__sarko_collection;
+  delete globalThis.__sarko_collection;
+  const htmlOnly = (l) => l.filter((e) => e.namespaceURI === 'http://www.w3.org/1999/xhtml');
   for (const [k, sel] of [['scripts', 'script'], ['forms', 'form'], ['images', 'img'], ['links', 'a[href],area[href]'], ['anchors', 'a[name]'], ['embeds', 'embed'], ['plugins', 'embed']]) {
-    Object.defineProperty(document, k, { get: () => document.querySelectorAll(sel), configurable: true });
+    Object.defineProperty(document, k, { get: () => collection(htmlOnly(document.querySelectorAll(sel)), true), configurable: true });
   }
   document.getElementsByName = (n) => document.querySelectorAll('[name="' + String(n).replace(/"/g, '\\"') + '"]');
   Object.defineProperty(document, 'activeElement', { get: () => document.body, configurable: true });
