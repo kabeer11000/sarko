@@ -57,7 +57,7 @@ In Git Bash set `MSYS_NO_PATHCONV=1` when a filter starts with `/`.
   not list, or a harness status that was OK and is not) and exits 1. New passes are counted;
   commit the updated baseline with the change that made them pass.
 
-Gate for a stream: `SARKO_WPT_OUT=run.json browser --selftest --wpt <its dirs> --wpt-jobs 8`
+Gate for a stream: `SARKO_NO_DISK_CACHE=1 SARKO_WPT_OUT=run.json browser --selftest --wpt <its dirs> --wpt-jobs 8`
 then `report.py compare run.json` shows 0 regressions. A few tests are timing-dependent
 (scroll, animation frame, timers); rerun a single regressed test before believing it.
 
@@ -72,54 +72,58 @@ To add a directory: add it to DIRS, rerun import.sh with the same commit, run it
 
 Selection (select.py): testharness tests whose window variant runs off a plain static
 server: no worker/sharedworker/serviceworker/shadowrealm variants, no xhtml/svg, no
-`.https.`/`.h2.`/`.www.`/`.sub.` names, no testdriver, no `.headers` file (its own or one of a
-file it loads), no `.py` reference in the test itself. Left-out counts per directory and reason:
-tests/wpt/skipped.txt. Totals at 924ba05a: 6836 static test URLs run, 7203 left out
-(2181 worker variants, 1990 testdriver, 527 https/h2/www names, 330 `.sub.`, 1247 `.headers`
-(own or of a loaded file), 721 Python handlers, 207 xhtml/svg). MANIFEST-server.txt holds the
-`.sub.`, `.headers` and Python ones (2298).
+`.https.`/`.h2.`/`.www.`/`.sub.` names, no `.headers` file (its own or one of a file it loads),
+no `.py` reference in the test itself. testdriver tests are included (see below). Left-out
+counts per directory and reason: tests/wpt/skipped.txt. Totals at 924ba05a: 8724 selected
+test URLs plus 11 hand-picked ones, 5374 left out (2181 worker variants, 672
+https/h2/www names, 337 `.sub.`, 1247 `.headers` (own or of a loaded file), 730 Python
+handlers, 207 xhtml/svg). MANIFEST-server.txt holds the `.sub.`, `.headers` and Python
+ones (2314).
+Other streams that need a test select.py leaves out add its URL to
+tests/wpt/sarko-manifest-extra.txt; import.sh imports its files and appends it to
+MANIFEST.txt (duplicates dropped). Directories go into `DIRS` in select.py.
 
 ### wptserve mode (works for one host today)
 `scripts/wpt/wptserve.sh` starts upstream `wpt serve` on the VM (our report script swapped
 in) and tunnels port 8000 to localhost; then
 `SARKO_WPT_SERVER=http://127.0.0.1:8000 browser --selftest --wpt [filter]` runs
-tests/wpt/MANIFEST-server.txt (2298 tests that need Python handlers, `.headers` or `.sub.`
+tests/wpt/MANIFEST-server.txt (2314 tests that need Python handlers, `.headers` or `.sub.`
 on one plain-http host) against it. First results: xhr/ 256/796 subtests (209 files). A partial full run (paused 2026-12-15, 1109 of 1126 tests: the 1106 non-legacy-mb ones plus a 20-test legacy-mb sample, 8 jobs) gave 1420/8555 subtests. The 1192 encoding/legacy-mb decode variants each time out after 60 s (0/1, iframe decode never reports), about 2.5 h at 8 jobs, so leave them out of routine server runs. This run wrote no JSON because it was stopped; rerun with SARKO_WPT_MANIFEST=<list without legacy-mb> to get the per-dir table.
-Tests that address `web-platform.test`, `www1.` etc. (cross-origin) fail until the net.rs
-change below; https tests need the CA too.
+Tests that address `web-platform.test`, `www1.` etc. (cross-origin) need the host rules below;
+https tests need the CA too.
 
-Needed in src/net.rs (lead; a few lines, not done by this stream):
-1. Host rules: in `client()`, before `b.build()`:
-   ```rust
-   // WPT: SARKO_HOST_RULES="web-platform.test,www.web-platform.test=127.0.0.1" (name list = ip).
-   if let Ok(rules) = std::env::var("SARKO_HOST_RULES") {
-       for rule in rules.split(';') {
-           let Some((names, ip)) = rule.split_once('=') else { continue };
-           let Ok(ip) = ip.trim().parse::<std::net::IpAddr>() else { continue };
-           for n in names.split(',') { b = b.resolve(n.trim(), std::net::SocketAddr::new(ip, 0)); }
-       }
-   }
-   ```
-   reqwest 0.13 `ClientBuilder::resolve` keeps the URL's port when the override port is 0
-   (checked in the registry source). Names to map (wpt config): `web-platform.test`,
-   `not-web-platform.test` and their `www.`, `www1.`, `www2.`, `xn--n8j6ds53lwwkrqhv28a.`,
-   `xn--lve-6lad.` subdomains (12 names). The tunnel then forwards 8000, 8001 (http),
-   8443, 8444 (https) the same way.
-2. Extra CA: in `tls_config()`, after building `roots`, add the certificates from the PEM file
-   in `SARKO_EXTRA_CA` (wpt's `tools/certs/cacert.pem`) with `roots.add(..)`; parse with
-   rustls-pki-types' `CertificateDer::pem_slice_iter` (check the vendored version has the
-   `PemObject` trait, else add rustls-pemfile).
-3. No disk cache for WPT runs: `cacheable()` returns false when `SARKO_NO_DISK_CACHE` is set.
-   (Static runs currently write the HTTP cache into each worker's data folder.)
-With 1+2 the runner can also take `.https.` and `.www.` tests: select.py would move them
-from "left out" into MANIFEST-server.txt (and `SARKO_WPT_SERVER` would point at
-`http://web-platform.test:8000`).
+Switches in src/net.rs (wpt-infra owns these few lines, marked `wpt-infra:`):
+- `SARKO_HOST_RULES="name1,name2=127.0.0.1;name3=10.0.0.2"` resolves those host names to
+  that address (`ClientBuilder::resolve`, port 0 = the URL's port is kept; checked in the
+  reqwest 0.13 source). For wpt map `web-platform.test`, `not-web-platform.test` and their
+  `www.`, `www1.`, `www2.`, `xn--n8j6ds53lwwkrqhv28a.`, `xn--lve-6lad.` subdomains
+  (12 names) to 127.0.0.1, and tunnel 8000, 8001 (http) and 8443, 8444 (https).
+- `SARKO_EXTRA_CA=<pem>` adds certificates to the root store (wpt's
+  `tools/certs/cacert.pem`), parsed with rustls-pki-types' `PemObject::pem_slice_iter`.
+- `SARKO_NO_DISK_CACHE=1` makes every request uncacheable (no reads or writes of the HTTP
+  disk cache). Use it for every WPT run.
+Not wired yet: wptserve.sh tunnels only 8000, and select.py still leaves `.https.`/`.www.`
+tests out. Next step: tunnel all four ports, set the two variables, move those tests
+into MANIFEST-server.txt and point `SARKO_WPT_SERVER` at `http://web-platform.test:8000`.
+
+### testdriver.js
+tests/wpt/sarko-testdriver-vendor.js is served as /resources/testdriver-vendor.js (and copied
+over the VM checkout by wptserve.sh). It implements `test_driver_internal.click`,
+`send_keys` and `action_sequence` (pointer move/down/up, key down/up, pause and wheel scroll;
+the origin can be the viewport, the pointer or an element), and with them `bless`. Calls queue
+numeric steps in the page; webstd/wpt/driver.rs reads them between event-loop turns and plays
+them through input.rs `App::pointer_*`, `key_*` and `wheel`, the same path as real input.
+WebDriver PUA key codes map to key names. Other testdriver calls (set_permission, cookies,
+computed role/label, window state, BiDi) still reject with upstream's "not implemented".
+action_sequence into other browsing contexts is rejected.
+First check, uievents/: 116/485 over 75 files (it was 88/118 over 17 files without
+testdriver). The input arrives, but many tests fail on missing engine behaviour:
+mouseover/mouseenter are not fired on pointer move (119), AltGraph/CapsLock modifier
+state, layerX, getTargetRanges.
 
 ### Not done yet (next steps, in payoff order)
-- testdriver.js (1990 tests left out): vendor `resources/testdriver-vendor.js` mapping
-  `test_driver.click/send_keys/action_sequence/bless/set_permission` to engine ops backed by
-  input.rs `App` methods (never OS input). Biggest single unlock: editing 444,
-  html 782 (dnd, focus, user activation), pointerevents 246, shadow-dom 178, dom 110.
+- testdriver: set_permission, get_computed_role/label (needs accessibility), multiple
+  browsing contexts, touch/pen pointer types (all play as mouse today).
 - Worker variants (2181 left out): run `.any.worker.html` once dedicated workers are
   complete (workers stream); the static server would need the worker wrapper
   (`x.any.worker.js` = importScripts testharness + test).
