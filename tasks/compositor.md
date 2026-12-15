@@ -1,5 +1,43 @@
 # compositor: locked frame rate while scrolling and animating
 
+## Resume here (compositor2, paused 2026-12-16)
+
+State: no engine code changed yet. Worktree E:/Software/sarko-wt/compositor2 was recreated
+off master 6eae7f32 (the old one was a half checkout). Git there needs
+`GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=E:/Software/sarko-wt/compositor2`
+(exFAT, no ownership) for run.sh. Baseline build (master 6eae7f32, VM release) fetched to
+`target-agents/compositor2-base` (browser.exe/.map, bench.exe/.map).
+
+Added: `scripts/perf/scroll-ab.sh` (interleaved `bench --child-scroll` per build and site,
+1536x826 CSS at 1.25) + `scripts/perf/scroll-sum.py` (medians of main/render p50/p95, miss %,
+CPU ms/frame). Trial baseline, one run each: panes main 3.0/4.24, render 1.85/5.12, miss 0,
+CPU 5.2 ms/frame; wikipedia main 2.91/5.21, render 2.21/4.27, miss 0.42, CPU 6.0 (wikipedia
+not layered: gpu_items 0, it churns and falls back to one scene).
+
+Design for (a) paint generation, worked out from the code (not implemented):
+- Skip point: `render_layers::paint` (render.rs `paint_document`, layered path only). Keep a
+  `Last` in `State`: doc identity (pointer + `doc.id()`), paint key, scale, size, scroll.x, and
+  each item's (space, hash, size, body). Skip when the key matches and the band need not move
+  (same `inside`/margin test as now): return a LayerFrame of the same items with `scene: None`,
+  no jobs, new shift. The render side keeps item textures by hash already.
+- Filter images age in step on both sides (blitz-paint EffectsCache and render_fx `live`,
+  2 frames): keep calling `fx.end_frame()` on skipped frames (a skipped frame is the same as
+  a frame where the filter region was not painted). Do not call `Mirror::end_frame` on a frame
+  that skipped content (else IDLE_BUDGET evicts content images, ids change, items re-render).
+- Paint key sources: blitz-dom already has `nodes.bump_geometry_generation()` on layout and
+  nested scroll (scrolling.rs 193/202/472) -- reuse or add `sarko_paint_gen` next to it,
+  bumped when `propagate_damage_flags(root)` returns non-empty damage and while
+  `scrollbar_activity` is non-empty (fades). Fold in at compare time: text selection ranges,
+  `hovered_scrollbar()`, `scrollbar_drag_target()`, `doc.caret`, focus node, devtools flags.
+- Always repaint (a "volatile" flag set by blitz-paint during the walk): video/audio
+  (`draw_external_content`), canvas raster images (sarko writes `special_data` directly in
+  gpu/mod.rs set_image and web/canvas.rs raster_dirty, no damage), sub-documents, custom
+  widgets, focused text inputs (editor state changes without damage), devtools highlight.
+- Debug verifier: on a skipped frame in debug builds, paint anyway and assert item hashes equal.
+
+Next after (a): (c) composited transform/opacity animations, panes' backdrop rect limiting
+(render_fx/render_compose), idle CPU on wikipedia/guardian (gate: 501 ms/s vs Edge 23).
+
 Owner report (2026-12-15): scrolling https://panes.kabeers.network in the preview build drops
 from 60 fps to 12-27 fps (GTX 1070, 1920x1080 at 125%, frameless maximized window, 7 tabs of
 which 5 hibernated, other agents' builds/WPT running). Goal: the display rate while scrolling
