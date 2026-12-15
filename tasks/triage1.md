@@ -37,18 +37,26 @@ structuredClone of URL must throw, `javascript:` URL navigation timing, data-uri
 ## html/ timeouts
 Sample of 45 TIMEOUT files across html/ (list: run `report.py` on expect/html.txt, every 9th
 TIMEOUT outside query-encoding/focusgroup/permission-element/interestfor/dnd). Groups:
-- **iframe load event missing** (most common harness wait): an iframe without `src` (or with
-  an empty/unparsable or `javascript:` src) never got a document until script touched
-  `contentWindow`, so its `load` never fired. Fix (vendor/blitz-dom mutator.rs `load_iframe`):
-  such iframes get the initial about:blank document at insertion; the frames tick fires
-  `load`. ponytail: javascript: src is not evaluated (string results do not become the
-  document).
+- **iframe load event missing** (most common harness wait): an iframe without `src` never
+  gets a document until script touches `contentWindow`, so its `load` never fires
+  (iframe-load-event, bad-src-means-about-blank). Tried: give it the about:blank document at
+  insertion (vendor/blitz-dom mutator.rs `load_iframe`), load fired on the next frames tick.
+  Reverted: HTML fires that load *synchronously* during insertion; fired a tick later, it
+  lands in handlers attached after insertion and breaks the form-submission tests that wait
+  for a target iframe's navigation load (form-double-submit-*, input-type-change-submit,
+  request-submit-activation, activation-behavior, execution-timing/039: ~80 subtests).
+  Proper fix: create the document and dispatch `load` inside the insertion steps (the
+  appendChild/insertBefore op returns a flag; platform.js dispatches before returning).
+  Kept: a `javascript:` src gets the initial about:blank document (one load event; 13 of 15
+  iframe_javascript_url_in_src cases). ponytail: the URL is not evaluated, so a string
+  result does not become the document.
 - **`<style>` load event never fired**: vendor/blitz-dom document.rs `process_style_element`
   queues `load` through `sarko_image_events`. ponytail: not delayed for @import.
 - **iframe realm cost**: `contentWindow` on a new iframe costs 50-100 ms idle, 200-1000 ms
   under load (boot profile: ~30 ms of boot scripts; the rest is outside ensure_ctx, likely
   the about:blank document and its first style pass). url/failure.html makes 225 iframes and
-  sits near its 70 s limit under load. Not fixed; next step: SARKO_BOOT_PROFILE plus a timer
+  sits near its 70 s limit under load: it times out whenever other agents load the machine
+  (measured 250-1100 ms per iframe under load, ~45 ms idle, same for master's exe). Not fixed; next step: SARKO_BOOT_PROFILE plus a timer
   around `HtmlDocument::from_html` and the first resolve of a frame document.
 - testdriver-driven input (send_keys, Escape, focus): 68 files; user activation, popovers.
 - Navigation: form submission targets, window.open + named targets, history traversal
