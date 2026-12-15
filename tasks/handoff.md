@@ -79,6 +79,19 @@ example.com new-document JS setup 63 -> 17.6 ms, arena -2..3 MB per JS page; SAR
 for A/B; deferred: tab templates (~10 ms more), stencils on disk). Open: SARKO_SM_AUDIT flags
 0x110000 (regex Unicode table data) in ~1/4 jsrevive runs: audit false positive in
 js_sm/statics.rs, needs a fix (ignore non-pointer-looking values or that table).
+## 2026-12-15 ~09:15 merged: bindings2 (f30c4cc: cross-realm brand check, HTMLCollection, Element.prefix,
+DOMImplementation trees; dom +554, html/dom +17400, selection +5572), regfix (3e41a0d: stylo
+is_html_element_in_html_document only for HTML ns, Document.body setter, stale layout_parent after
+removal -- the top WPT crash site), gpu-apis (b2e65c9: renderer device reuse 400-800 -> 24-28 ms,
+compositor present without readback, CTS subset 85%, FinalizationRegistry, dynamic import() fix),
+cssom (f338669: native getComputedStyle via resolved_style_value, script-blocking stylesheets,
+native CSSOM ops 1100-1119, CSS.supports honest). Master f9803eb; all gates pass; preview swapped.
+Baselines dom.txt/selection.txt took one side of conflicts: wpt-infra refreshes all expect/ from a
+full static run on f9803eb. New streams: devtools (CDP subset, sarko-wt/devtools), sandbox
+(Windows AppContainer/win32k + Linux seccomp/ns/landlock, sarko-wt/sandbox). Continuing: bindings2
+(createDocumentType, live collections, CE/MO hook, on<type> handler order), gpu-apis (WebGL2/1 +
+Khronos), shadow-dom (final WPT shards; timers arena +10.5% = GC timing, lead to decide), perf2,
+wpt-infra.
 ## 2026-12-15 ~07:12 merged: render-quality (e3a6ac8; canvas fillText fixed + spec text metrics, fractional
 border snapping in stylo/blitz-dom, frame time no regression; ClearType evaluated and deferred, see
 tasks/render-quality.md). Gates pass; preview swapped; worktree/targets removed. Stream closed; open:
