@@ -123,7 +123,7 @@
       this.eventPhase = 0;
       this.isTrusted = false;
       this.timeStamp = globalThis.performance.now();
-      for (const k of ['__stop', '__stopNow', '__passive', '__path', '__pflags', '__dispatching']) Object.defineProperty(this, k, { value: k === '__path' || k === '__pflags' ? null : false, writable: true });
+      for (const k of ['__stop', '__stopNow', '__passive', '__path', '__pflags', '__origin', '__dispatching']) Object.defineProperty(this, k, { value: k === '__path' || k === '__pflags' || k === '__origin' ? null : false, writable: true });
     }
     preventDefault() { if (this.cancelable && !this.__passive) this.defaultPrevented = true; }
     stopPropagation() { this.__stop = true; }
@@ -162,6 +162,8 @@
     if (path.length && path[path.length - 1] === 0 && ev.type !== 'load') { keys.push('window'); objs.push(window); if (sp) { tgts.push(tgts[tgts.length - 1]); sp.flags.push(0); if (sp.rels) sp.rels.push(sp.rels[sp.rels.length - 1]); } }
     ev.__path = objs;
     ev.__pflags = sp && sp.flags;
+    // The target before retargeting: default actions (activation behavior, forms.js) act on it.
+    ev.__origin = target;
     const at = (i) => { if (tgts) { ev.target = tgts[i]; if (sp.rels) ev.relatedTarget = sp.rels[i]; } };
     const own = (i) => sp && i > 0 && sp.flags[i] & 8;
     try {

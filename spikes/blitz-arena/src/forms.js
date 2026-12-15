@@ -500,7 +500,7 @@ function submitForm(form, submitter) {
 function onClick(ev) {
   if (ev.defaultPrevented || (ev.button && ev.button !== 0)) return;
   // closest(): Blitz renders parts of some controls (file inputs) as child elements.
-  const t = ev.target;
+  const t = ev.__origin || ev.target; // shadow-dom: the un-retargeted target
   let el = t && t.nodeType === 1 && typeof t.closest === 'function' ? t.closest('a,area,button,input') : null;
   if (!el) return;
   const outer = el.parentNode && el.parentNode.nodeType === 1 ? el.parentNode.closest('input') : null;
@@ -547,7 +547,7 @@ function anchor(a, ev) {
 }
 function onKey(ev) {
   if (ev.defaultPrevented || ev.key !== 'Enter' || ev.isComposing || ev.ctrlKey || ev.altKey || ev.metaKey) return;
-  const t = ev.target;
+  const t = ev.__origin || ev.target; // shadow-dom: the un-retargeted target
   if (!t || t.localName !== 'input' || !TEXTY.includes(typeOf(t))) return;
   const form = t.form;
   if (!form) return;

@@ -515,7 +515,8 @@
   // ElementCreationOptions { is }: the is value of a customized built-in.
   const isOpt = (o) => (o !== null && typeof o === 'object' && o.is !== undefined ? String(o.is) : null);
   document.createElement = (t, o) => { pendingIs = isOpt(o); try { return created(N(OP.create, String(t))); } finally { pendingIs = null; } };
-  document.createElementNS = (ns, t, o) => { pendingIs = isOpt(o); try { return created(N(OP.create, String(t), ns == null ? '' : String(ns))); } finally { pendingIs = null; } };
+  document.createElementNS = (ns, t, o) => { pendingIs = ns === 'http://www.w3.org/1999/xhtml' ? isOpt(o) : null; // definitions are HTML-only
+    try { return created(N(OP.create, String(t), ns == null ? '' : String(ns))); } finally { pendingIs = null; } };
   document.createComment = (t) => wrap(N(42, t == null ? '' : String(t)));
   // Importing into this document upgrades the copies (template stamping), even from inert contents.
   document.importNode = (n, deep) => { const c = wrap(N(43, n.__id, deep ? 1 : 0)); if (c) react(c.__id, false, true); return c; };
