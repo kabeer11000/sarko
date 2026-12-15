@@ -381,7 +381,7 @@
     HTMLParagraphElement: ['p'], HTMLHeadingElement: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], HTMLBodyElement: ['body'], HTMLHeadElement: ['head'], HTMLHtmlElement: ['html'],
     HTMLMetaElement: ['meta'], HTMLTableElement: ['table'], HTMLTableRowElement: ['tr'], HTMLTableCellElement: ['td', 'th'], HTMLLabelElement: ['label'], HTMLPreElement: ['pre'],
     HTMLBRElement: ['br'], HTMLHRElement: ['hr'], HTMLDialogElement: ['dialog'], HTMLPictureElement: ['picture'], HTMLSourceElement: ['source'], HTMLTitleElement: ['title'],
-    HTMLUnknownElement: [], HTMLFieldSetElement: ['fieldset'], HTMLDetailsElement: ['details'], HTMLProgressElement: ['progress'], HTMLObjectElement: ['object'], HTMLEmbedElement: ['embed'] };
+    HTMLUnknownElement: [], HTMLFieldSetElement: ['fieldset'], HTMLDetailsElement: ['details'], HTMLProgressElement: ['progress'], HTMLObjectElement: ['object'], HTMLEmbedElement: ['embed'], HTMLBaseElement: ['base'] };
   for (const [n, tags] of Object.entries(simple)) def(n, tags);
   // The tag -> interface map for bindings/reflect.js (adds the interfaces it lacks).
   Object.defineProperty(globalThis, '__sarko_tagClass', { value: tagClass, configurable: true });
@@ -954,11 +954,19 @@
   for (const c of ['HTMLAnchorElement', 'HTMLLinkElement']) refl(c, { rel: S('rel'), target: S('target'), download: S('download'), hreflang: S('hreflang'), media: S('media'), as: S('as'), crossOrigin: S('crossorigin'), referrerPolicy: S('referrerpolicy'), integrity: S('integrity') });
   // URL decomposition on links (resolved against the document URL).
   // The query is encoded in the window document's encoding; other documents (createHTMLDocument) are UTF-8.
-  const urlOf = (el) => { try { return (!globalThis.__sarko_inert.has(el) ? globalThis.__sarko_docurl : (u, b) => new URL(u, b))(el.getAttribute('href') || '', location.href); } catch (e) { return null; } };
+  // HTMLHyperlinkElementUtils (HTML 4.6.3): the url is null without an href attribute or when it
+  // does not parse against the element's base URL; getters then return "" (protocol ":", href the
+  // attribute), setters do nothing. A setter updates the attribute with the new serialization.
+  const urlOf = (el) => {
+    const h = el.getAttribute('href');
+    if (h === null) return null;
+    try { return (!globalThis.__sarko_inert.has(el) ? globalThis.__sarko_docurl : (u, b) => new URL(u, b))(h, el.baseURI); } catch (e) { return null; }
+  };
   for (const c of ['HTMLAnchorElement', 'HTMLAreaElement']) {
     const props = { href: { get() { const u = urlOf(this); return u ? u.href : this.getAttribute('href') || ''; }, set(v) { this.setAttribute('href', v); } } };
-    for (const k of ['protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash', 'origin']) {
-      props[k] = { get() { const u = urlOf(this); return u ? u[k] : ''; }, set(v) { const u = urlOf(this); if (u && k !== 'origin') { u[k] = String(v); this.setAttribute('href', u.href); } } };
+    for (const k of ['protocol', 'username', 'password', 'host', 'hostname', 'port', 'pathname', 'search', 'hash', 'origin']) {
+      props[k] = { get() { const u = urlOf(this); return u ? u[k] : k === 'protocol' ? ':' : ''; } };
+      if (k !== 'origin') props[k].set = function (v) { const u = urlOf(this); if (u) { u[k] = String(v); this.setAttribute('href', u.href); } };
     }
     if (c === 'HTMLAreaElement' && !globalThis[c]) globalThis[c] = class HTMLAreaElement extends globalThis.HTMLElement {};
     const C = globalThis[c];
@@ -999,8 +1007,23 @@
     set(v) { this.setAttribute('src', v); },
     configurable: true,
   });
-  Object.defineProperty(document, 'baseURI', { get: () => location.href, configurable: true });
-  Object.defineProperty(globalThis.Node.prototype, 'baseURI', { get: () => location.href, configurable: true });
+  // Document base URL (HTML 2.4.1): the first <base href> in tree order parsed against the
+  // fallback base URL (the document URL; inert documents use the window's), else the fallback.
+  const baseOf = (doc) => {
+    const b = doc && typeof doc.querySelector === 'function' ? doc.querySelector('base[href]') : null;
+    if (b) try { return new URL(b.getAttribute('href'), location.href).href; } catch (e) { /* fallback */ }
+    return location.href;
+  };
+  // <base>.href (HTML 4.2.3): resolved against the fallback base URL, not the document base URL.
+  Object.defineProperty(globalThis.HTMLBaseElement.prototype, 'href', {
+    get() { const v = this.getAttribute('href') || ''; try { return new URL(v, location.href).href; } catch (e) { return v; } },
+    set(v) { this.setAttribute('href', v); },
+    configurable: true,
+  });
+  Object.defineProperty(document, 'baseURI', { get: () => baseOf(document), configurable: true });
+  // Document.URL / documentURI: the document's URL.
+  for (const k of ['URL', 'documentURI']) if (!(k in document)) Object.defineProperty(document, k, { get: () => location.href, configurable: true });
+  Object.defineProperty(globalThis.Node.prototype, 'baseURI', { get() { return baseOf(this.nodeType === 9 ? this : this.ownerDocument || document); }, configurable: true });
 })();
 
 
