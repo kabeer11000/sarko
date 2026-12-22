@@ -371,16 +371,31 @@
     return false;
   };
   const classLists = new WeakMap();
+  // One-token calls go native (op 923, bindings/tokens.rs) while Element.prototype.setAttribute
+  // is the native fast member: no custom element definitions or MutationObservers to notify
+  // (platform.js swaps in the hooked chain then) and no page override.
+  const nativeClass = (el) => D.fastSetAttr !== undefined && Element.prototype.setAttribute === D.fastSetAttr && el.__sarko_id >= 0;
   class ClassList {
     constructor(el) { this.el = el; }
     get list() { return tokens(EPget(this.el)); }
     get length() { return this.list.length; }
     item(i) { return this.list[i] ?? null; }
-    contains(c) { return hasToken(EPget(this.el), String(c)); }
-    add(...cs) { cs = cs.map(token); const l = this.list; for (const c of cs) if (!l.includes(c)) l.push(c); EPset(this.el, l.join(' ')); }
-    remove(...cs) { cs = cs.map(token); EPset(this.el, this.list.filter((c) => !cs.includes(c)).join(' ')); }
+    contains(c) { c = String(c); return nativeClass(this.el) ? N(923, this.el.__sarko_id, 0, c) : hasToken(EPget(this.el), c); }
+    add(...cs) {
+      cs = cs.map(token);
+      if (cs.length === 1 && nativeClass(this.el)) { N(923, this.el.__sarko_id, 1, cs[0]); return; }
+      const l = this.list; for (const c of cs) if (!l.includes(c)) l.push(c); EPset(this.el, l.join(' '));
+    }
+    remove(...cs) {
+      cs = cs.map(token);
+      if (cs.length === 1 && nativeClass(this.el)) { N(923, this.el.__sarko_id, 2, cs[0]); return; }
+      const v = EPget(this.el);
+      if (v === null) return; // DOMTokenList update steps: no attribute and an empty set
+      EPset(this.el, tokens(v).filter((c) => !cs.includes(c)).join(' '));
+    }
     toggle(c, force) {
       c = token(c);
+      if (nativeClass(this.el)) return N(923, this.el.__sarko_id, 3, c, force === undefined ? -1 : force ? 1 : 0);
       const has = this.contains(c);
       const want = force === undefined ? !has : !!force;
       if (want && !has) this.add(c); else if (!want && has) this.remove(c);

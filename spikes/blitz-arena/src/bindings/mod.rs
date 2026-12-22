@@ -13,6 +13,7 @@ mod convert;
 pub mod dom;
 mod hooks;
 pub mod sm;
+pub mod tokens;
 mod generated {
     pub mod dom;
 }
