@@ -28,7 +28,12 @@
 //  - `default`: Enables the features listed below.
 //  - `tracing`: Enables tracing support.
 
-pub const DEFAULT_CSS: &str = include_str!("../assets/default.css");
+// sarko patch: the predefined @counter-style rules ride along in the default UA sheet.
+pub const DEFAULT_CSS: &str = concat!(
+    include_str!("../assets/default.css"),
+    "\n",
+    include_str!("../assets/counter-styles.css")
+);
 pub const BULLET_FONT: &[u8] = include_bytes!("../assets/moz-bullet-font.otf");
 
 /// The DOM implementation.

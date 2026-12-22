@@ -493,6 +493,8 @@ pub(crate) struct DocumentScratch {
     /// `(paint order, node)` pairs of the paint lists under construction in
     /// `build_paint_tree_impl`.
     pub(crate) keyed_children: Vec<((i32, i32), NodeId)>,
+    /// sarko patch: list markers and counter text from the last counter walk.
+    pub(crate) counters: crate::layout::counters::CounterCache,
 }
 
 bitflags! {

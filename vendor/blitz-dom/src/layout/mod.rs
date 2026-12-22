@@ -25,6 +25,8 @@ use taffy::{
 };
 
 pub(crate) mod construct;
+pub(crate) mod counter_style; // sarko patch
+pub(crate) mod counters; // sarko patch
 pub(crate) mod damage;
 pub(crate) mod inline;
 pub(crate) mod list;
