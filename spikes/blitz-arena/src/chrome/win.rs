@@ -17,6 +17,12 @@ pub fn wait_input(ms: u32) {
     unsafe { MsgWaitForMultipleObjectsEx(0, std::ptr::null(), ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
 }
 
+/// The window is minimized: its tabs are hidden (Page Visibility, throttling: App::visible).
+pub fn minimized(hwnd: usize) -> bool {
+    // SAFETY: reads the state of a window handle; a stale handle answers false.
+    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsIconic(hwnd as HWND) != 0 }
+}
+
 fn prefs(dir: &Path) -> String {
     std::fs::read_to_string(dir.join("ui.txt")).unwrap_or_default()
 }
@@ -105,6 +111,9 @@ pub fn save_placement(dir: &Path, hwnd: usize) {
 mod other {
     pub fn wait_input(ms: u32) {
         std::thread::sleep(std::time::Duration::from_millis(ms as u64));
+    }
+    pub fn minimized(_hwnd: usize) -> bool {
+        false
     }
     pub fn system_dark() -> bool {
         false

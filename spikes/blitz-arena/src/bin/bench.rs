@@ -118,6 +118,7 @@ fn boot(profile: &Path) -> (App, Arena) {
         shell: Default::default(),
         idle_after: Duration::from_secs(3600),
         visible: true,
+        shown_views: Vec::new(),
         dir: profile.to_path_buf(),
     };
     (app, statics)

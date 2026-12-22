@@ -465,8 +465,8 @@
     cookie: { get: () => '', set: () => {}, configurable: true },
     referrer: { get: () => '' },
     defaultView: { get: () => window },
-    visibilityState: { get: () => 'visible' },
-    hidden: { get: () => false },
+    visibilityState: { get: () => visState },
+    hidden: { get: () => visState === 'hidden' },
   });
   document.getElementById = (id) => wrap(N(OP.byId, String(id)));
   document.createElement = (t) => wrap(N(OP.create, String(t)));
@@ -477,6 +477,7 @@
   document.createEvent = () => new Event('');
   document.hasFocus = () => true;
   let readyState = 'loading';
+  let visState = 'visible'; // Page Visibility: set by __sarko_lifecycle('hidden'|'visible')
 
   const location = {
     get href() { return N(OP.location); },
@@ -655,6 +656,18 @@
     if (type === 'bfcheck') {
       const unload = (lmap('window')?.get('unload')?.length || 0) > 0 || typeof window.onunload === 'function';
       return (unload ? 1 : 0) | (globalThis.__sarko_bc_open && globalThis.__sarko_bc_open() ? 2 : 0);
+    }
+    // HTML "update the visibility state" (jsdom.rs set_hidden); '-init' sets the state of a
+    // document that boots in a hidden tab without an event.
+    if (/^(hidden|visible)/.test(type)) {
+      const state = type.replace('-init', '');
+      if (visState === state) return 0;
+      visState = state;
+      if (type.endsWith('-init')) return 0;
+      const e = new Event('visibilitychange', { bubbles: true });
+      e.isTrusted = true;
+      dispatch(document, e);
+      return 0;
     }
     if (/^(pagehide|pageshow|unload)/.test(type)) {
       const e = new Event(type.replace('-persisted', ''));

@@ -411,7 +411,7 @@ pub fn run(mut window: Window, mut app: App, input: std::rc::Rc<std::cell::RefCe
         }
         let a = tabs.active;
         tabs.request_frame(a);
-        tabs.sync_visible();
+        tabs.sync_visible(!blitz_arena::chrome::win::minimized(window.get_window_handle() as usize));
         tabs.auto_sleep(idle);
         let t = &tabs.tabs[a];
         let hover = (in_page && !t.hover.is_empty()).then(|| t.hover.clone());

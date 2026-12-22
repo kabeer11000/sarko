@@ -714,10 +714,11 @@ fn deliver(p: *mut Root) {
 /// Any JS run here (this frame's or, through the load event, its parent's) may remove or
 /// navigate this frame: its Root then stays readable until `reap`, but it is dead, so the
 /// frame is looked up again after each step and its leftover work is dropped.
-fn step(top: *mut Root, id: u32, js_on: bool, active: bool, now: f64) -> (Vec<(usize, String)>, Vec<(u32, String, String, Vec<u8>, Vec<(String, String)>, String)>) {
+fn step(top: *mut Root, id: u32, js_on: bool, active: bool, hidden: bool, now: f64) -> (Vec<(usize, String)>, Vec<(u32, String, String, Vec<u8>, Vec<(String, String)>, String)>) {
     let none = || (Vec::new(), Vec::new());
     let Some(f) = find(top, id) else { return none() };
     let alive = || find(top, id) == Some(f);
+    jsdom::set_hidden(f, hidden); // Page Visibility: a frame follows its tab (before its scripts)
     root(f).doc.handle_messages();
     // A frame's style sheets arrive through handle_messages above, not engine.rs's
     // resource_done (top document only): resume the scripts (and the load event) they blocked.
@@ -785,7 +786,8 @@ pub fn tick(app: &mut App) {
         // Hidden tabs' frames run timers on the throttled clock too (step uses `now` for
         // timers, and for animation frames only when active, i.e. never throttled).
         let now = jsdom::timer_clock(now, app.throttled(i));
-        let shown = app.shown(i);
+        let focused = app.foreground(i);
+        let hidden = !app.shown(i);
         let work = a.enter(|| {
             reap(top);
             deliver(top);
@@ -796,7 +798,7 @@ pub fn tick(app: &mut App) {
             let mut work = Vec::new();
             // step looks each frame up again: running one frame's JS may remove others.
             for id in ids {
-                let (s, x) = step(top, id, js_on, shown, now);
+                let (s, x) = step(top, id, js_on, focused, hidden, now);
                 if !s.is_empty() || !x.is_empty() {
                     work.push((id, s, x));
                 }

@@ -80,6 +80,7 @@ impl Engine {
             dir,
             idle_after,
             visible: true,
+            shown_views: Vec::new(),
             exiting: false,
             shell: Default::default(),
         };

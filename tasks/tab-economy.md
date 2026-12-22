@@ -127,6 +127,24 @@ more private memory than what exists. Windows also compresses trimmed private pa
 Where compression would pay: a cold *disk* tier for tabs hibernated for hours (disk space,
 3.5-6x; lz4 for wake speed), see tasks/snapshot-perf.md Open.
 
+## Round 2 (lead, after merge fb807fd9)
+
+### R2.1 Page Visibility (done)
+- document.visibilityState / document.hidden come from the tab's on-screen state
+  (`App::shown`: the active tab of a non-minimized window, or a view an embedder shows via
+  `App::shown_views`); `visibilitychange` (bubbles, isTrusted) fires once per change, at once on
+  tab switch, minimize (browser.rs `chrome::win::minimized`, IsIconic) and in process mode
+  (`Tabs::sync_visible(window_shown)` -> `Msg::Visible`). `document.onvisibilitychange` exists.
+- A document created while its tab is hidden boots hidden without an event (HTML: the initial
+  visibility state comes from the traversable): `JsState::hidden` is set when the Root is made
+  (engine.rs) and applied at the end of ensure_ctx (`hidden-init`); iframes follow their tab,
+  set before their scripts run. The state hibernates with the page (JsState is in the arena).
+- Embedders no longer refresh `last_active` themselves: they publish `shown_views` each pump.
+  rAF stays on the foreground tab only (`App::foreground`), as before.
+- Check: `--selftest --jstest` "visibilityState hidden in a background tab, visibilitychange on
+  show" (booted hidden, one change event to visible with hidden=false). No page-visibility WPT
+  directory is checked in.
+
 ## 2. Image memory: design and measured opportunity (not implemented)
 
 ### Where decoded pixels live today

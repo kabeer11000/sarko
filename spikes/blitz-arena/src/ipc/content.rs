@@ -193,6 +193,7 @@ pub fn main(a: &[String]) {
         dir: Default::default(),
         idle_after: Duration::from_secs(u64::MAX / 4),
         visible: true,
+        shown_views: Vec::new(),
         exiting: false,
         shell: Default::default(),
     };

@@ -320,13 +320,14 @@ fn selftest_run(app: &mut App, child: bool) {
         println!("revived in {ms:.2} ms; title still: {}", app.tabs[0].title);
         // Hidden-tab throttling (tasks/tab-economy.md): a 10 ms interval in a background tab
         // runs at most once a second; the same tab shown again runs at full rate.
-        app.new_tab("data:text/html,<script>let n=0;setInterval(()=>{document.title='n'+(++n)},10)</script>");
+        // The page also logs its visibility: the state it booted with, then each visibilitychange.
+        app.new_tab("data:text/html,<script>let n=0,v=[document.visibilityState];document.onvisibilitychange=()=>v.push(document.visibilityState+document.hidden);setInterval(()=>{document.title='n'+(++n)+' '+v},10)</script>");
         let k = app.tabs.len() - 1;
         app.active = 0;
         let ticks = |app: &mut App, secs: f64| {
             let count = |app: &mut App| {
                 app.refresh_title(k);
-                app.tabs[k].title.trim_start_matches('n').parse::<i64>().unwrap_or(0)
+                app.tabs[k].title.trim_start_matches('n').split(' ').next().and_then(|n| n.parse::<i64>().ok()).unwrap_or(0)
             };
             let (n0, t0) = (count(app), Instant::now());
             while t0.elapsed().as_secs_f64() < secs {
@@ -342,6 +343,9 @@ fn selftest_run(app: &mut App, child: bool) {
         let shown = ticks(app, 1.0);
         let ok = hidden <= 3 && shown >= 30;
         println!("  {} hidden tab timers throttled to 1/s: {hidden} ticks in 2 s hidden, {shown} in 1 s shown", if ok { "PASS" } else { "FAIL" });
+        // Page Visibility: booted hidden (no event), then one visibilitychange when shown.
+        let vis = app.tabs[k].title.split(' ').nth(1).unwrap_or("").to_string();
+        println!("  {} visibilityState hidden in a background tab, visibilitychange on show: {vis}", if vis == "hidden,visiblefalse" { "PASS" } else { "FAIL" });
         return;
     }
     if child {
@@ -460,6 +464,7 @@ fn new_app(files: blitz_arena::engine::Files, statics_fp: usize, chrome: Arena, 
         shell: Default::default(),
         idle_after,
         visible: true,
+        shown_views: Vec::new(),
         dir,
     }
 }
@@ -955,6 +960,7 @@ fn run() {
                 break;
             }
         }
+        app.visible = !blitz_arena::chrome::win::minimized(hwnd); // minimized: tabs hidden
         app.pump_network();
         app.tick_js();
         app.auto_sleep();
