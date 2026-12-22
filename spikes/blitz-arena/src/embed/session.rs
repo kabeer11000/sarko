@@ -47,7 +47,7 @@ pub fn valid_key(k: &str) -> bool {
     !k.is_empty() && k.len() <= 64 && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-fn files(dir: &Path, key: &str) -> (PathBuf, PathBuf) {
+pub(crate) fn files(dir: &Path, key: &str) -> (PathBuf, PathBuf) {
     (dir.join(format!("view-{key}.json")), dir.join(format!("view-{key}.snap")))
 }
 
@@ -79,38 +79,97 @@ pub fn claim_saved(dir: &Path, app: &mut App) -> HashMap<String, Saved> {
     out
 }
 
+/// Push the tab saved under `key` into `app`: same id, history and title, its snapshot moved
+/// back to its slot file. Second value: the tab is asleep (else it must load its URL).
+pub(crate) fn adopt_tab(app: &mut App, dir: &Path, key: &str, saved: Saved) -> (Meta, bool) {
+    let Saved { meta, snap } = saved;
+    let (json_path, snap_path) = files(dir, key);
+    let state = match snap {
+        Some(h) => {
+            let slot_path = app.snap_path(h.slot());
+            match std::fs::rename(&snap_path, &slot_path) {
+                Ok(()) => State::Asleep(h),
+                Err(_) => State::Blank,
+            }
+        }
+        None => State::Blank,
+    };
+    let _ = std::fs::remove_file(&json_path);
+    let hist = meta.hist.min(meta.history.len() - 1);
+    let asleep = matches!(state, State::Asleep(_));
+    app.tabs.push(Tab {
+        id: meta.tab,
+        state,
+        title: meta.title.clone(),
+        history: meta.history.clone(),
+        hist,
+        doc_req: None,
+        pending: 0,
+        note: String::new(),
+        last_active: Instant::now(),
+        load: Default::default(),
+    });
+    (meta, asleep)
+}
+
+/// Exit: hibernate tab `i` durably and move its snapshot under `key` for the next process
+/// (a tab still loading keeps only its URL and history). Returns the tab's part of the meta;
+/// the caller adds its own settings and writes it with `write_meta`.
+pub(crate) fn save_tab(app: &mut App, dir: &Path, key: &str, i: usize) -> Meta {
+    app.exiting = true; // durable snapshots
+    if matches!(app.tabs[i].state, State::Live(_)) {
+        let _ = app.sleep(i);
+    }
+    let snap_path = files(dir, key).1;
+    let _ = std::fs::remove_file(&snap_path);
+    // Close the snapshot (its file handle) before renaming; the tab keeps no state, so
+    // dropping it later deletes nothing.
+    if let State::Asleep(h) = std::mem::replace(&mut app.tabs[i].state, State::Blank) {
+        let src = app.snap_path(h.slot());
+        drop(h);
+        let _ = std::fs::rename(&src, &snap_path);
+    }
+    let tab = &app.tabs[i];
+    Meta { tab: tab.id, history: tab.history.clone(), hist: tab.hist, title: tab.title.clone(), ..Default::default() }
+}
+
+pub(crate) fn write_meta(dir: &Path, key: &str, meta: &Meta) {
+    if let Ok(b) = serde_json::to_vec(meta) {
+        let _ = std::fs::write(files(dir, key).0, b);
+    }
+}
+
+/// Take the profile folder `dir` (created if missing) for this process: snapshots and saved
+/// views live there, so two processes on it would overwrite each other's. Held while the
+/// returned file is open. Snapshots named by slot belong to tabs of a process that is gone
+/// (saved tabs are renamed to their key at exit) and are deleted.
+pub(crate) fn lock_profile(dir: &Path) -> Result<std::fs::File, String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::share_mode(&mut o, 0);
+    let in_use = || format!("{} is in use by another sarko process", dir.display());
+    let lock = o.open(dir.join("host.lock")).map_err(|_| in_use())?;
+    #[cfg(not(windows))]
+    lock.try_lock().map_err(|_| in_use())?;
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.starts_with("slot-") && name.ends_with(".snap") {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+    Ok(lock)
+}
+
 impl Host {
     /// Create view `id` from the view saved under `key`, if there is one: its tab (same id,
     /// history and snapshot) and host-side settings. A visible view is revived at once; a
     /// hidden one stays on disk until shown.
     pub(super) fn restore_view(&mut self, key: &str, id: &str, hwnd: super::win::Hwnd, rect: Rect, scale: Option<f32>, visible: bool) -> Option<usize> {
-        let Saved { meta, snap } = self.saved.remove(key)?;
-        let (json_path, snap_path) = files(&self.dir, key);
-        let state = match snap {
-            Some(h) => {
-                let slot_path = self.eng.app.snap_path(h.slot());
-                match std::fs::rename(&snap_path, &slot_path) {
-                    Ok(()) => State::Asleep(h),
-                    Err(_) => State::Blank,
-                }
-            }
-            None => State::Blank,
-        };
-        let _ = std::fs::remove_file(&json_path);
-        let hist = meta.hist.min(meta.history.len() - 1);
-        let blank = matches!(state, State::Blank);
-        self.eng.app.tabs.push(Tab {
-            id: meta.tab,
-            state,
-            title: meta.title.clone(),
-            history: meta.history.clone(),
-            hist,
-            doc_req: None,
-            pending: 0,
-            note: String::new(),
-            last_active: Instant::now(),
-            load: Default::default(),
-        });
+        let saved = self.saved.remove(key)?;
+        let (meta, asleep) = adopt_tab(&mut self.eng.app, &self.dir, key, saved);
+        let blank = !asleep;
         let tab = meta.tab;
         hooks::set_cfg(tab, |c| {
             c.preload = meta.preload.clone();
@@ -158,34 +217,17 @@ impl Host {
     /// Exit: hibernate every keyed view durably and keep its snapshot and state for the next
     /// host. A view still loading is saved as its URL and history only.
     pub(super) fn save_views(&mut self) {
-        self.eng.app.exiting = true; // durable snapshots
         for v in 0..self.views.len() {
             let Some(key) = self.views[v].restore_key.clone() else { continue };
             let Some(i) = self.eng.tab_index(self.views[v].tab) else { continue };
-            if matches!(self.eng.app.tabs[i].state, State::Live(_)) {
-                let _ = self.eng.app.sleep(i);
-            }
-            let (json_path, snap_path) = files(&self.dir, &key);
-            let _ = std::fs::remove_file(&snap_path);
-            // Close the snapshot (its file handle) before renaming; the tab keeps no state, so
-            // dropping it later deletes nothing.
-            if let State::Asleep(h) = std::mem::replace(&mut self.eng.app.tabs[i].state, State::Blank) {
-                let src = self.eng.app.snap_path(h.slot());
-                drop(h);
-                let _ = std::fs::rename(&src, &snap_path);
-            }
-            let tab = &self.eng.app.tabs[i];
-            let cfg = hooks::cfg(tab.id);
+            let base = save_tab(&mut self.eng.app, &self.dir, &key, i);
+            let cfg = hooks::cfg(base.tab);
             let (images, js, popups) = {
                 let p = self.policy.lock().unwrap();
-                (self.net.headers.read().unwrap().get(&tab.id).and_then(|h| h.images), p.javascript.get(&tab.id).copied(), p.popups.get(&tab.id).copied())
+                (self.net.headers.read().unwrap().get(&base.tab).and_then(|h| h.images), p.javascript.get(&base.tab).copied(), p.popups.get(&base.tab).copied())
             };
             let view = &self.views[v];
             let meta = Meta {
-                tab: tab.id,
-                history: tab.history.clone(),
-                hist: tab.hist,
-                title: tab.title.clone(),
                 zoom: view.zoom,
                 dark: view.dark,
                 pinned: view.pinned,
@@ -196,10 +238,9 @@ impl Host {
                 javascript: js,
                 images,
                 popups,
+                ..base
             };
-            if let Ok(b) = serde_json::to_vec(&meta) {
-                let _ = std::fs::write(&json_path, b);
-            }
+            write_meta(&self.dir, &key, &meta);
         }
     }
 
