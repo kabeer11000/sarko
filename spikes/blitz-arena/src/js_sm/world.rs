@@ -347,12 +347,21 @@ fn start_worker() {
     spawned.expect("SpiderMonkey helper thread");
 }
 
+/// Page-thread waits in `drain` that found work in flight: (count, total ns). Diagnostics.
+pub static DRAIN_WAITS: [std::sync::atomic::AtomicU64; 2] = [std::sync::atomic::AtomicU64::new(0), std::sync::atomic::AtomicU64::new(0)];
+
 /// Wait until no background task is queued or running.
 pub fn drain() {
     let mut q = lock();
+    if q.inflight == 0 {
+        return;
+    }
+    let t0 = std::time::Instant::now();
     while q.inflight != 0 {
         q = IDLE.wait(q).unwrap_or_else(|e| e.into_inner());
     }
+    DRAIN_WAITS[0].fetch_add(1, SeqCst);
+    DRAIN_WAITS[1].fetch_add(t0.elapsed().as_nanos() as u64, SeqCst);
 }
 
 unsafe extern "C" {

@@ -104,6 +104,26 @@ impl<'a> Dom<'a> {
     }
 }
 
+/// SARKO_QS_LOG=1: every querySelector(All) from JS to stderr with its time, to find which
+/// call takes a slow path (`qs|qsa <us> doc|el <selector>`). Read once, outside the arena.
+fn qs_log_on() -> bool {
+    use std::sync::atomic::{AtomicU8, Ordering};
+    static ON: AtomicU8 = AtomicU8::new(2);
+    match ON.load(Ordering::Relaxed) {
+        2 => {
+            let on = crate::arena::outside(|| std::env::var_os("SARKO_QS_LOG").is_some());
+            ON.store(on as u8, Ordering::Relaxed);
+            on
+        }
+        v => v == 1,
+    }
+}
+
+fn qs_log(kind: &str, sel: &str, at_root: bool, t: std::time::Instant) {
+    let us = t.elapsed().as_micros();
+    crate::arena::outside(|| eprintln!("[qs] {kind} {us} {} {sel}", if at_root { "doc" } else { "el" }));
+}
+
 fn bad_selector(sel: &str) -> DomErr {
     DomErr { name: "SyntaxError", msg: format!("'{sel}' is not a valid selector") }
 }
@@ -440,7 +460,11 @@ impl ElementImpl for Dom<'_> {
     /// the filtered full list decides.
     fn query_selector(&mut self, this: Id, selectors: &str) -> Result<Option<Id>, DomErr> {
         let Some(scope) = self.scope(this) else { return Ok(None) };
+        let t = qs_log_on().then(std::time::Instant::now);
         let r = self.doc().query_selector_in(scope, selectors).map_err(|_| bad_selector(selectors))?;
+        if let Some(t) = t {
+            qs_log("qs", selectors, scope == self.doc().root_node().id, t);
+        }
         let sh = &self.r.js.shadow;
         if sh.active() && r.is_some_and(|n| !sh.within(&self.r.doc, n, scope)) {
             return Ok(self.query_selector_all(this, selectors)?.first().copied());
@@ -451,8 +475,13 @@ impl ElementImpl for Dom<'_> {
     fn query_selector_all(&mut self, this: Id, selectors: &str) -> Result<Vec<Id>, DomErr> {
         let Some(scope) = self.scope(this) else { return Ok(Vec::new()) };
         let doc = self.doc();
-        let v = if scope == doc.root_node().id { doc.query_selector_all(selectors) } else { doc.query_selector_all_in(scope, selectors) };
+        let t = qs_log_on().then(std::time::Instant::now);
+        let at_root = scope == doc.root_node().id;
+        let v = if at_root { doc.query_selector_all(selectors) } else { doc.query_selector_all_in(scope, selectors) };
         let v = v.map_err(|_| bad_selector(selectors))?;
+        if let Some(t) = t {
+            qs_log("qsa", selectors, at_root, t);
+        }
         let sh = &self.r.js.shadow;
         Ok(v.into_iter().filter(|&n| !sh.active() || sh.within(doc, n, scope)).map(|n| self.js(n)).collect())
     }
