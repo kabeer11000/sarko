@@ -1158,7 +1158,7 @@ impl Node {
         let Some(containing_block) = self.containing_block().map(|id| self.with(id)) else {
             return false;
         };
-        (self.position() == Position::Fixed && containing_block.is_root_element())
+        (self.is_fixed() && containing_block.is_root_element())
             || containing_block.is_viewport_anchored()
     }
 
@@ -1388,6 +1388,14 @@ impl Node {
         self.primary_styles()
             .map(|s| s.get_box().position)
             .unwrap_or(Position::Static)
+    }
+
+    /// sarko patch: `position() == Position::Fixed` for a box, tested on the cached
+    /// [`Node::out_of_flow`] flag first so in-flow nodes (almost all) skip the style borrow;
+    /// paint asks this per node (16% of a React-Complex frame was `position`). A fixed
+    /// `display: none` node answers false: it has no box.
+    pub fn is_fixed(&self) -> bool {
+        self.out_of_flow.load(Ordering::Relaxed) && self.position() == Position::Fixed
     }
 
     /// Whether the node is an out-of-flow box that Taffy positions from its containing

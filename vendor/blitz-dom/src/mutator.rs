@@ -3305,6 +3305,45 @@ mod test {
 
     /// Removing a `<style>` relies on the stylist's own invalidation of the removed rules
     /// (no forced full restyle): tag, class, id and `@media`-nested rules all un-apply.
+    /// sarko patch: hiding an ancestor, or removing an element from the document, cancels its
+    /// CSS animations. Their running animation sets kept the document animating (a full
+    /// repaint every frame) forever.
+    #[test]
+    fn hiding_an_ancestor_cancels_css_animations() {
+        let mut doc = BaseDocument::new(DocumentConfig {
+            viewport: Some(Viewport::new(800, 600, 1.0, ColorScheme::Light)),
+            ..Default::default()
+        });
+        doc.add_user_agent_stylesheet(crate::UserAgentStylesheet::parse(
+            "html, div { display: block } .hidden { display: none }",
+        ));
+        let root_id = doc.root_node().id;
+        let ids = {
+            let mut m = doc.mutate();
+            let html = m.create_element(qual_name!("html"), vec![]);
+            m.append_children(root_id, &[html]);
+            let style = m.create_element(qual_name!("style"), vec![]);
+            let css = m.create_text_node(
+                "@keyframes spin { to { opacity: 0 } } div > div { animation: spin 1s infinite }",
+            );
+            m.append_children(style, &[css]);
+            m.append_children(html, &[style]);
+            parent_with_children(&mut m, 2)
+        };
+        doc.resolve_at_frame_time();
+        assert!(doc.sarko_needs_frames(), "the children's animations run");
+        doc.mutate().set_attribute(ids[0], qual_name!("class"), "hidden");
+        doc.resolve_at_frame_time();
+        assert!(!doc.sarko_needs_frames(), "hiding their parent cancelled them");
+        doc.mutate().set_attribute(ids[0], qual_name!("class"), "");
+        doc.resolve_at_frame_time();
+        assert!(doc.sarko_needs_frames(), "shown again, they restart");
+        doc.mutate().remove_node(ids[1]);
+        doc.mutate().remove_node(ids[2]);
+        doc.resolve_at_frame_time();
+        assert!(!doc.sarko_needs_frames(), "removing the elements cancelled them");
+    }
+
     #[test]
     fn removing_a_style_element_unapplies_its_rules() {
         check_incremental_restyle(

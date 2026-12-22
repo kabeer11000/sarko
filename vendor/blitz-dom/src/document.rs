@@ -1816,7 +1816,10 @@ impl BaseDocument {
     }
 
     /// sarko patch: set (or clear, with "") an element's Web Animations sampler declarations
-    /// (`ElementData::sarko_anim`) and restyle it.
+    /// (`ElementData::sarko_anim`) and restyle it. In a `display: none` subtree nothing renders
+    /// the change, so it does not count as one (`change_gen`: no repaint; Reddit runs 31
+    /// spinners inside hidden menus and each frame repainted the page for them); the restyle
+    /// hint stays and the next forced reflow resolves, so getComputedStyle reads it exactly.
     pub fn sarko_set_anim_decls(&mut self, node_id: NodeId, decls: &str) {
         let extra = self.url.url_extra_data();
         let guard = self.guard.clone();
@@ -1840,8 +1843,26 @@ impl BaseDocument {
         el.sarko_anim = (!decls.is_empty()).then(|| {
             ServoArc::new(guard.wrap(style::properties::parse_style_attribute(decls, &extra, None, QuirksMode::NoQuirks, style::stylesheets::CssRuleType::Style)))
         });
-        node.set_restyle_hint(RestyleHint::RESTYLE_SELF);
+        self.nodes[node_id].set_restyle_hint(RestyleHint::RESTYLE_SELF);
+        if self.sarko_in_display_none(node_id) {
+            self.forced_layout_key = (u64::MAX, u64::MAX);
+            return;
+        }
         self.change_gen += 1;
+    }
+
+    /// sarko patch: whether the node or an ancestor has `display: none` (as of the last style
+    /// resolve; nodes never styled count as displayed).
+    fn sarko_in_display_none(&self, node_id: NodeId) -> bool {
+        let mut cur = Some(node_id);
+        while let Some(id) = cur {
+            let Some(node) = self.nodes.get(id) else { return false };
+            if node.primary_styles().is_some_and(|s| s.get_box().display.is_none()) {
+                return true;
+            }
+            cur = node.parent;
+        }
+        false
     }
 
     /// sarko patch: whether a running CSS animation or transition needs another frame.

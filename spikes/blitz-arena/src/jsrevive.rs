@@ -138,6 +138,19 @@ const SELECTORS: &str = "{ const box = document.body.appendChild(document.create
   globalThis.__selExpect = run();
   globalThis.__selCheck = () => { const s = run(); if (s !== __selExpect || s !== want) console.log('selectors: ' + s); return s === __selExpect && s === want ? 1 : 0; }; }";
 
+/// Shadow sheets shared across host tags (shadow/styles.rs): which element carries which piece
+/// lives in the tab arena. In the child the first carrier leaves (its piece must move to the
+/// copy in the other host type) and a third type adopts the same sheet (it must reuse the
+/// revived shared piece and get its own host piece).
+const SHADOW: &str = "{ const css = ':host { display: block; width: 5px } p { color: rgb(9, 8, 7) }';
+  const def = (t) => customElements.define(t, class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<style>' + css + '</style><p>t</p>'; } });
+  def('x-rv-a'); def('x-rv-b'); def('x-rv-c');
+  const a = document.body.appendChild(document.createElement('x-rv-a')), b = document.body.appendChild(document.createElement('x-rv-b'));
+  const ok = (el) => getComputedStyle(el.shadowRoot.querySelector('p')).color === 'rgb(9, 8, 7)' && getComputedStyle(el).width === '5px';
+  globalThis.__shadowPre = () => (ok(a) && ok(b) ? 1 : 0);
+  globalThis.__shadowCheck = () => { a.remove(); const c = document.body.appendChild(document.createElement('x-rv-c'));
+    const r = ok(b) && ok(c); if (!r) console.log('shadow sheets: ' + ok(b) + ' ' + ok(c)); return r ? 1 : 0; }; }";
+
 /// Words in the tab arena that look like system-heap pointers. The jstest tab already shows a
 /// few before the selector queries (also with the cache disabled): the check is that the
 /// queries add none.
@@ -171,7 +184,9 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
         let sel = call(app, 0, "__selCheck");
         let heap = heap_hits(app, 0);
         println!("child: cached selectors and subtree filters answer as before hibernation: {sel}; arena audit: {heap} heap pointer(s)");
-        let mut ok = v == expect && ion == 1.0 && jit0 == jit1 && intl == 1.0 && ranges == 1.0 && hooks == 1.0 && sel == 1.0;
+        let shadow = call(app, 0, "__shadowCheck");
+        println!("child: shared shadow sheets move to a copy and serve a new host type: {shadow}");
+        let mut ok = v == expect && ion == 1.0 && jit0 == jit1 && intl == 1.0 && ranges == 1.0 && hooks == 1.0 && sel == 1.0 && shadow == 1.0;
         paint(app, 0);
         println!("child: tab 0 painted (SVG background + inline SVG)");
         app.active = 1;
@@ -212,6 +227,9 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
     println!("parent: selectors {sel}; arena audit heap pointers {heap0} before the queries, {heap1} after");
     let hooks = call(app, 0, "__hookCheck");
     println!("parent: custom element reactions and MutationObserver records: {hooks}");
+    a.enter(|| js::eval(c, SHADOW, "jsrevive-shadow"));
+    let shadow = call(app, 0, "__shadowPre");
+    println!("parent: shadow sheet shared by two host types: {shadow}");
     let mut v = 0.0;
     for _ in 0..30 {
         v = call(app, 0, "__probe");
@@ -236,7 +254,7 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
     }
     // heap0/heap1 are informational: the audit counts heap-looking words (padding garbage
     // included), which vary by a few between runs. The cross-process answers are the proof.
-    let ok = hits == 0 && hooks == 1.0 && sel == 1.0 && out.status.success() && String::from_utf8_lossy(&out.stdout).contains("JSREVIVE CHILD OK");
+    let ok = hits == 0 && hooks == 1.0 && sel == 1.0 && shadow == 1.0 && out.status.success() && String::from_utf8_lossy(&out.stdout).contains("JSREVIVE CHILD OK");
     println!("JSREVIVE {}", if ok { "PASS" } else { "FAIL" });
     ok
 }
