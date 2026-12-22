@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Per-merge quality gate (tasks/quality-gates.md, < 10 min): the 12 owner sites replayed from
-# their archives in sarko's real windowed GPU path; one line per site and a final PASS/FAIL.
+# Per-merge quality gate (tasks/quality-gates.md): the 12 owner sites replayed from their
+# archives in sarko's real windowed GPU path, selftests and a WPT compare; one line each and a
+# final PASS/FAIL.
 #   scripts/gate.sh <browser.exe> [--compare old.json] [--out new.json] [--sites a,b] [--low-power]
 # Archives: E:/Software/sarko/site-archives (SARKO_SITE_ARCHIVES); record missing ones with
 #   node scripts/gate/run.mjs --record --sites <name>
@@ -13,4 +14,13 @@ if [ "${free_gb:-0}" -lt 20 ]; then echo "gate: only ${free_gb} GB free on E: (n
 exe="${1:?usage: scripts/gate.sh <browser.exe> [run.mjs options]}"; shift
 export TMP=E:/Software/sarko/target-agents/gate-runs/tmp TEMP=E:/Software/sarko/target-agents/gate-runs/tmp
 mkdir -p "$TMP"
-exec node scripts/gate/run.mjs --suite gate --exe "$exe" "$@"
+status=0
+node scripts/gate/run.mjs --suite gate --exe "$exe" "$@" || status=1
+# Selftests and WPT compare (SARKO_GATE_WPT / SARKO_GATE_REFTEST: dirs the change touches;
+# defaults are a quick smoke set).
+. scripts/gate/checks.sh
+selftests "" --jstest --cdp
+wpt testharness ${SARKO_GATE_WPT:-dom/nodes/}
+wpt reftest ${SARKO_GATE_REFTEST:-css/css-flexbox/}
+echo "gate: $([ $status = 0 ] && echo PASS || echo FAIL)"
+exit $status

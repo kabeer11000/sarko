@@ -529,7 +529,7 @@
     const decls = names.length ? 'animation-name:' + names.join(',') + ';animation-duration:' + SAMPLER_S + 's;animation-timing-function:linear;animation-delay:' + delays.join(',') + ';animation-iteration-count:1;animation-direction:normal;animation-fill-mode:forwards;animation-play-state:paused;' : '';
     if (decls === renderedDecls.get(el)) return;
     if (decls) renderedDecls.set(el, decls); else renderedDecls.delete(el);
-    if (typeof el.__id === 'number') N(1161, el.__id, decls);
+    if (typeof el.__sarko_id === 'number') N(1161, el.__sarko_id, decls);
   }
   const renderedDecls = new Map();
   // The sampler's duration: long, because Stylo solves keyframe easing curves to a precision

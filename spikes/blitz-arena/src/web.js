@@ -70,7 +70,7 @@ const session = makeStorage((k) => (sess.has(k) ? sess.get(k) : null), (k, v) =>
 for (const [name, val] of [['localStorage', local], ['sessionStorage', session]]) {
   try { Object.defineProperty(globalThis, name, { get: () => val, configurable: true }); } catch (e) { globalThis[name] = val; }
 }
-globalThis.Storage = globalThis.Storage || function Storage() {};
+globalThis.Storage = Object.hasOwn(globalThis, 'Storage') ? globalThis.Storage : function Storage() {};
 
 // ---------------------------------------------------------------------------- cookies
 try {
@@ -241,7 +241,7 @@ globalThis.Worker = Worker;
 handlers['worker:msg'] = (id, data) => { const w = workers.get(id); if (w) w.dispatchEvent(mkEvent('message', { data: C.de(data) })); };
 handlers['worker:err'] = (id, msg) => { const w = workers.get(id); if (w) w.dispatchEvent(mkEvent('error', { message: msg, error: new Error(msg) })); };
 // ponytail: SharedWorker runs as a dedicated worker per page (no cross-tab sharing).
-globalThis.SharedWorker = globalThis.SharedWorker || class SharedWorker extends Emitter {
+globalThis.SharedWorker = Object.hasOwn(globalThis, 'SharedWorker') ? globalThis.SharedWorker : class SharedWorker extends Emitter {
   constructor(url) { super(); const w = new Worker(url); this.port = { postMessage: (d) => w.postMessage(d), start() {}, close() {}, addEventListener: (t, f) => w.addEventListener(t, f), removeEventListener: (t, f) => w.removeEventListener(t, f), set onmessage(f) { w.onmessage = f; }, get onmessage() { return w.onmessage; } }; }
 };
 

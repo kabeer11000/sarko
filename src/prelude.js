@@ -41,7 +41,7 @@
   B.setMake(wrap);
   // Node ids are per document: a node of another frame's document (another realm) never
   // reaches an op, where its id would name an unrelated node of this document.
-  const idOf = (n) => (n && n.__id !== undefined && n instanceof Node ? n.__id : -1);
+  const idOf = (n) => (n && n.__sarko_id !== undefined && n instanceof Node ? n.__sarko_id : -1);
   // https://dom.spec.whatwg.org/#concept-node-adopt for a node of another frame's document:
   // rebuilt here and removed there (blitz documents cannot share nodes).
   // ponytail: a copy, so identity, listeners and expandos stay behind; upgrade path: a native
@@ -63,7 +63,7 @@
     return n;
   };
   const adopt = (c) => {
-    if (!c || c.__id === undefined || c instanceof Node) return c;
+    if (!c || c.__sarko_id === undefined || c instanceof Node) return c;
     const n = copyIn(c);
     if (c.parentNode) c.parentNode.removeChild(c);
     return n;
@@ -170,7 +170,7 @@
       if (!(l && l.some((x) => x.fn[HANDLER]))) try { runHandler(target, ev, prop); } catch (e) { report(e); }
     } else if (typeof key === 'number' || (key === 'window' && BODY_FWD.has(ev.type) && document.body)) {
       // HTML: <body onload=...> (and the other window-reflecting body handlers) target the window.
-      const code = N(OP.getAttr, typeof key === 'number' ? key : document.body.__id, 'on' + ev.type);
+      const code = N(OP.getAttr, typeof key === 'number' ? key : document.body.__sarko_id, 'on' + ev.type);
       if (code) {
         try { if (new Function('event', code).call(target, ev) === false) ev.preventDefault(); }
         catch (e) { report(e); }
@@ -268,10 +268,10 @@
     set nodeValue(v) { if (this.nodeType === 3) this.textContent = v; }
     get data() { return this.textContent; }
     set data(v) { this.textContent = v; }
-    get isConnected() { let n = this.__id; while (n > 0) n = N(OP.parent, n); return n === 0; }
+    get isConnected() { let n = this.__sarko_id; while (n > 0) n = N(OP.parent, n); return n === 0; }
     get ownerDocument() { return document; }
     replaceChild(n, o) { this.insertBefore(n, o); this.removeChild(o); return o; }
-    remove() { const p = N(OP.parent, this.__id); if (p >= 0) N(OP.remove, p, this.__id); }
+    remove() { const p = N(OP.parent, this.__sarko_id); if (p >= 0) N(OP.remove, p, this.__sarko_id); }
     cloneNode(deep) {
       if (this.nodeType === 3) return document.createTextNode(this.textContent);
       const e = document.createElement(this.tagName);
@@ -279,8 +279,8 @@
       if (deep) e.innerHTML = this.innerHTML;
       return e;
     }
-    addEventListener(t, fn, o) { addListener(this.__id, String(t), fn, o); }
-    removeEventListener(t, fn, o) { removeListener(this.__id, String(t), fn, o); }
+    addEventListener(t, fn, o) { addListener(this.__sarko_id, String(t), fn, o); }
+    removeEventListener(t, fn, o) { removeListener(this.__sarko_id, String(t), fn, o); }
     dispatchEvent(ev) { return dispatch(this, ev); }
   }
   class Text extends Node {
@@ -375,9 +375,9 @@
   }
 
   class Element extends Node {
-    get namespaceURI() { return N(OP.ns, this.__id) || null; }
+    get namespaceURI() { return N(OP.ns, this.__sarko_id) || null; }
     toggleAttribute(k, f) { const h = this.hasAttribute(k); const w = f === undefined ? !h : !!f; w ? this.setAttribute(k, '') : this.removeAttribute(k); return w; }
-    getAttributeNames() { const s = N(OP.attrNames, this.__id); return s ? s.split('\x1f') : []; }
+    getAttributeNames() { const s = N(OP.attrNames, this.__sarko_id); return s ? s.split('\x1f') : []; }
     get attributes() { return this.getAttributeNames().map((name) => ({ name, value: this.getAttribute(name) })); }
     // [SameObject]
     get classList() { let l = classLists.get(this); if (!l) classLists.set(this, (l = new ClassList(this))); return l; }
@@ -404,12 +404,12 @@
       datasets.set(this, d);
       return d;
     }
-    get innerHTML() { return N(OP.getHTML, this.__id); }
-    set innerHTML(v) { N(OP.setHTML, this.__id, v == null ? '' : String(v)); }
+    get innerHTML() { return N(OP.getHTML, this.__sarko_id); }
+    set innerHTML(v) { N(OP.setHTML, this.__sarko_id, v == null ? '' : String(v)); }
     get outerHTML() { const t = this.localName; return '<' + t + '>' + this.innerHTML + '</' + t + '>'; }
     get innerText() { return this.textContent; }
     set innerText(v) { this.textContent = v; }
-    get style() { return styleOf(this.__id); }
+    get style() { return styleOf(this.__sarko_id); }
     get value() { const t = this.localName; return t === 'textarea' ? this.textContent : this.getAttribute('value') || ''; }
     set value(v) { if (this.localName === 'textarea') this.textContent = v; else this.setAttribute('value', v); }
     get checked() { return this.hasAttribute('checked'); }
@@ -437,15 +437,15 @@
       else if (pos === 'afterend') this.after(...nodes);
     }
     getBoundingClientRect() {
-      const [x, y, w, h] = N(OP.rect, this.__id);
+      const [x, y, w, h] = N(OP.rect, this.__sarko_id);
       return { x, y, width: w, height: h, left: x, top: y, right: x + w, bottom: y + h };
     }
     get offsetWidth() { return this.getBoundingClientRect().width; }
     get offsetHeight() { return this.getBoundingClientRect().height; }
     get clientWidth() { return this.offsetWidth; }
     get clientHeight() { return this.offsetHeight; }
-    focus() { N(1170, this.__id); } // input/focus.rs: the focusing steps, synchronously
-    blur() { N(1171, this.__id); }
+    focus() { N(1170, this.__sarko_id); } // input/focus.rs: the focusing steps, synchronously
+    blur() { N(1171, this.__sarko_id); }
     click() { this.dispatchEvent(new Event('click', { bubbles: true, cancelable: true, composed: true })); }
     scrollIntoView() {}
   }

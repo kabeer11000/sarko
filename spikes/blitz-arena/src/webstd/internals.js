@@ -48,8 +48,8 @@
     get shadowRoot() {
       // The host's shadow root, even closed, if it is available to element internals (attached
       // while the element was custom or being constructed, or declaratively).
-      const r = wrap(N(46, slot(this).el.__id, 1));
-      return r && N(903, r.__id) & 64 ? r : null;
+      const r = wrap(N(46, slot(this).el.__sarko_id, 1));
+      return r && N(903, r.__sarko_id) & 64 ? r : null;
     }
     get states() { return slot(this).states; }
     // Form-associated custom elements.

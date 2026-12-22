@@ -222,7 +222,7 @@ class GPUQueue extends GPUObjectBase {
       const c = src.getContext('2d');
       if (c) { const id = c.getImageData(0, 0, src.width, src.height); bytes = id.data; w = id.width; h = id.height; }
     }
-    else if (src && src.__id !== undefined) node = src.__id;
+    else if (src && src.__sarko_id !== undefined) node = src.__sarko_id;
     if (node < 0 && !bytes) throw domErr('OperationError', 'unsupported copyExternalImageToTexture source');
     N(OP.copyExternal, this[DEV][ID], json(d), node, bytes ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : null, w, h);
     touch(this[DEV]);
@@ -432,12 +432,12 @@ class GPUCanvasContext {
     if (!c) throw domErr('InvalidStateError', 'canvas context is not configured');
     if (this._tex) return this._tex;
     const el = this.canvas, w = el.width, h = el.height;
-    const id = N(OP.canvasTexture, c.device[ID], el.__id, w, h, c.format, c.usage);
+    const id = N(OP.canvasTexture, c.device[ID], el.__sarko_id, w, h, c.format, c.usage);
     this._tex = make(GPUTexture, { [ID]: id, [DEV]: c.device, _d: { width: w, height: h, depthOrArrayLayers: 1, mipLevelCount: 1, sampleCount: 1, dimension: '2d', format: c.format, usage: c.usage } });
     // Present after the task that rendered (the page submits before returning to the loop).
     setTimeout(() => {
       const t = this._tex; this._tex = null;
-      if (t && this._cfg) N(OP.present, c.device[ID], t[ID], el.__id, c.alphaMode);
+      if (t && this._cfg) N(OP.present, c.device[ID], t[ID], el.__sarko_id, c.alphaMode);
     }, 0);
     return this._tex;
   }

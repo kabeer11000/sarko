@@ -5,7 +5,7 @@
 // over Sarko.getFrameLog (same counters: private bytes, working set, CPU time).
 
 import { spawn, execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, rmSync, mkdirSync, openSync, closeSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, mkdirSync, openSync, closeSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { connect, sleep } from './cdp.mjs';
 import { caPem, leafSpki } from './replay.mjs';
@@ -38,6 +38,9 @@ function pinFourCores(pid) {
 export async function launchSarko({ exe, cwd, data, proxyPort, fresh = true, lowPower = false, logFile }) {
   mkdirSync(data, { recursive: true });
   rmSync(join(data, 'DevToolsActivePort'), { force: true });
+  // Light theme whatever Windows uses (pages follow it via prefers-color-scheme; Edge's
+  // references are light).
+  if (fresh) writeFileSync(join(data, 'ui.txt'), 'theme light\n');
   const tmp = join(data, 'tmp');
   mkdirSync(tmp, { recursive: true });
   const env = {

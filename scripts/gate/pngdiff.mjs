@@ -95,7 +95,9 @@ function yiq(r1, g1, b1, r2, g2, b2) {
 }
 
 // { score, regions: [[...cols] per row], identical (bytes equal), size: [w, h], diff (image) }
-export function diff(a, b, { scale = SCALE, threshold = THRESHOLD, grid = GRID } = {}) {
+// `mask`: [x, y, w, h] rectangles in device pixels left out of the score (video, canvas and
+// iframes: what they show depends on decode and timing, not on layout or paint).
+export function diff(a, b, { scale = SCALE, threshold = THRESHOLD, grid = GRID, mask = [] } = {}) {
   const identical = a.w === b.w && a.h === b.h && a.px.equals(b.px);
   const A = down(a, scale), B = down(b, scale);
   const W = Math.max(A.w, B.w), H = Math.max(A.h, B.h), [gc, gr] = grid;
@@ -104,8 +106,12 @@ export function diff(a, b, { scale = SCALE, threshold = THRESHOLD, grid = GRID }
   const max = 35215 * threshold * threshold;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const cell = Math.min(gr - 1, Math.floor(y * gr / H)) * gc + Math.min(gc - 1, Math.floor(x * gc / W));
-    all[cell]++;
     const o = (y * W + x) * 4;
+    if (mask.some(([mx, my, mw, mh]) => x * scale >= mx && x * scale < mx + mw && y * scale >= my && y * scale < my + mh)) {
+      vis[o] = 90; vis[o + 1] = 90; vis[o + 2] = 200; vis[o + 3] = 255;
+      continue;
+    }
+    all[cell]++;
     let differs = true, grey = 255;
     if (x < A.w && y < A.h && x < B.w && y < B.h) {
       const oa = (y * A.w + x) * 3, ob = (y * B.w + x) * 3;
