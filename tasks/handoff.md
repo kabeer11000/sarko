@@ -23,6 +23,8 @@
   2. Baseline binaries of master 55807c81: target-agents/base-master (browser/bench + maps).
      Run the full baseline with them on the new tree (tasks/reftest.md "Running"), then each port.
   3. Next ports (tasks/zeroweb.md): import maps, gradient interpolation, corner-shape, counters.
+  0. FIRST: owner reports IconKitchen still dies when scrolling the icon grid (2026-12-22). Repro
+     headless (--probe / bench --only scroll on the site archive), find the root cause, fix.
 - Compression Streams done (webstd/compress.rs + compression.js, ops 1150-1159): WPT compression
   0/319 -> 298/319; the rest need SharedArrayBuffer, the media file we skip, or Blob.stream().pipeThrough.
 - WPT: import.sh has a local mode (SARKO_LINUX_VM=local, checkout E:/Software/ref/wpt-work);
