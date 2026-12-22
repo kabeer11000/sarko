@@ -35,12 +35,20 @@ pub struct TextInputData {
     /// sarko patch: the `placeholder` attribute laid out in the input's font, and the
     /// `::placeholder` colour; painted while the editor is empty.
     pub placeholder: Option<(Box<parley::Layout<TextBrush>>, style::color::AbsoluteColor)>,
+    /// sarko patch: the HTML dirty value flag. Set by user edits and the `value` IDL setter;
+    /// while set, changes to the `value` content attribute (`defaultValue`) leave the value alone.
+    pub dirty: bool,
 }
 
 // FIXME: Implement Clone for PlainEditor
 impl Clone for TextInputData {
     fn clone(&self) -> Self {
-        TextInputData::new(self.is_multiline)
+        // sarko patch: cloning copies the value and the dirty value flag (HTML cloning steps);
+        // the clone's layout is rebuilt when it is laid out.
+        let mut clone = TextInputData::new(self.is_multiline);
+        clone.editor.set_text(self.editor.raw_text());
+        clone.dirty = self.dirty;
+        clone
     }
 }
 
@@ -54,6 +62,7 @@ impl TextInputData {
             scroll_offset: 0.0,
             content_box_subpixel_offset: taffy::Point::ZERO,
             placeholder: None,
+            dirty: false,
         }
     }
 

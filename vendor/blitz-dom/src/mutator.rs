@@ -320,6 +320,35 @@ impl DocumentMutator<'_> {
         }
     }
 
+    /// sarko patch: the `value` IDL setter of a text control (HTML value mode "value"): sets
+    /// the value and the dirty value flag and leaves the `value` attribute alone; `dirty: false`
+    /// is the reset algorithm. Creates the editor if layout has not (yet: `display: none`).
+    /// False for an element without an editor (not a text control).
+    pub fn set_text_control_value(&mut self, node_id: NodeId, value: &str, dirty: bool) -> bool {
+        let node_is_in_document = self.doc.nodes[node_id].flags.is_in_document();
+        let Some(element) = self.doc.nodes[node_id].element_data_mut() else {
+            return false;
+        };
+        if element.text_input_data().is_none() {
+            let Some(is_multiline) = element.text_control_multiline() else {
+                return false;
+            };
+            element.special_data =
+                SpecialElementData::TextInput(crate::node::TextInputData::new(is_multiline));
+        }
+        let input_data = element.text_input_data_mut().unwrap();
+        input_data.set_text(
+            &mut self.doc.font_ctx.lock().unwrap(),
+            &mut self.doc.layout_ctx,
+            value,
+        );
+        input_data.dirty = dirty;
+        self.mutations_occurred |= node_is_in_document;
+        self.touched = true;
+        self.doc.nodes[node_id].mark_ancestors_dirty();
+        true
+    }
+
     pub fn set_attribute(&mut self, node_id: NodeId, name: QualName, value: &str) {
         let node_is_in_document = self.doc.nodes[node_id].flags.is_in_document();
         if node_is_in_document {
@@ -411,7 +440,8 @@ impl DocumentMutator<'_> {
         }
 
         if *attr == local_name!("value") {
-            if let Some(input_data) = element.text_input_data_mut() {
+            // sarko patch: the value follows the attribute only while it is not dirty (HTML).
+            if let Some(input_data) = element.text_input_data_mut().filter(|d| !d.dirty) {
                 // Update text input value
                 input_data.set_text(
                     &mut self.doc.font_ctx.lock().unwrap(),
@@ -559,7 +589,8 @@ impl DocumentMutator<'_> {
 
         // Update text input value
         if name.local == local_name!("value") {
-            if let Some(input_data) = element.text_input_data_mut() {
+            // sarko patch: only while the value is not dirty (HTML).
+            if let Some(input_data) = element.text_input_data_mut().filter(|d| !d.dirty) {
                 input_data.set_text(
                     &mut self.doc.font_ctx.lock().unwrap(),
                     &mut self.doc.layout_ctx,

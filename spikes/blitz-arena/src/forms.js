@@ -251,8 +251,9 @@ for (const P of [Input, Button, Select, TextArea, Fieldset, globalThis.HTMLObjec
   P.setCustomValidity = function (m) { this.__custom = String(m); };
 }
 for (const P of [Input.prototype, TextArea.prototype]) {
-  // Live value: Blitz's text editor holds what the user typed; setting writes the value
-  // attribute, which Blitz copies into the editor.
+  // Live value: Blitz's text editor holds the value. Setting it marks it dirty and leaves the
+  // value attribute (defaultValue) alone (HTML value mode "value"); for other types (no
+  // editor) setting writes the attribute.
   def(P, 'value', function () {
     const t = typeOf(this);
     if (t === 'checkbox' || t === 'radio') return attr(this, 'value') ?? 'on';
@@ -260,7 +261,8 @@ for (const P of [Input.prototype, TextArea.prototype]) {
     return N(OP.value, this.__sarko_id);
   }, function (v) {
     if (typeOf(this) === 'file') { if (String(v) === '') { N(OP.clearFiles, this.__sarko_id); fileCache.delete(this.__sarko_id); } return; }
-    this.setAttribute('value', v == null ? '' : String(v));
+    const s = v == null ? '' : String(v);
+    if (!N(OP.setValue, this.__sarko_id, s, 1)) this.setAttribute('value', s);
   });
   def(P, 'defaultValue', function () { return this.localName === 'textarea' ? this.textContent : attr(this, 'value') || ''; }, function (v) { if (this.localName === 'textarea') this.textContent = v; else this.setAttribute('value', v); });
   for (const k of ['placeholder', 'pattern', 'min', 'max', 'step', 'accept', 'autocomplete', 'inputMode', 'dirName']) {
@@ -436,8 +438,9 @@ Form.prototype.reset = function () {
     const t = typeOf(c);
     if (t === 'checkbox' || t === 'radio') c.toggleAttribute('checked', c.hasAttribute('checked'));
     else if (t === 'file') c.value = '';
-    else if (c.localName === 'textarea') c.setAttribute('value', c.textContent);
-    else if (c.localName === 'input') c.setAttribute('value', attr(c, 'value') || '');
+    // Reset algorithm: the value goes back to the default and stops being dirty.
+    else if (c.localName === 'textarea') N(OP.setValue, c.__sarko_id, c.textContent, 0);
+    else if (c.localName === 'input') N(OP.setValue, c.__sarko_id, attr(c, 'value') || '', 0);
   }
 };
 def(Fieldset.prototype, 'elements', function () { return this.querySelectorAll(LISTED); });

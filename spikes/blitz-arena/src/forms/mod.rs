@@ -58,6 +58,7 @@ pub const OPS: &[(&str, i32)] = &[
     ("value", 415),
     ("checked", 416),
     ("location", 417),
+    ("setValue", 418),
 ];
 
 /// A file chosen for an <input type=file>, bytes copied into the tab arena.
@@ -474,6 +475,12 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
             Ret::Bool(node(doc, arg(0)).and_then(|n| doc.get_node(n)?.element_data().map(submit::checked)).unwrap_or(false))
         }
         "location" => Ret::Str(r.doc.url().to_string()),
+        // setValue(id, value, dirty): a text control's value IDL setter (dirty) or reset (not
+        // dirty), without touching the value attribute. False: not a text control.
+        "setValue" => match node(&r.doc, arg(0)) {
+            Some(n) => Ret::Bool(r.doc.mutate().set_text_control_value(n, arg(1).str(), arg(2).int() != 0)),
+            None => Ret::Bool(false),
+        },
         _ => Ret::Throw(format!("unknown forms op {opn}")),
     }
 }

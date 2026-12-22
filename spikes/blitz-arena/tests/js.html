@@ -181,6 +181,25 @@ body { font-family: sans-serif; margin: 20px }
     check('drop-down <select> box: label height, widest-option width', a.height === 24 && a.width > 40 && b.height >= 15 && b.height <= 24 && b.width > a.width - 20);
   })();
 
+  // HTML dirty value flag: a value set by script survives defaultValue changes; reset restores
+  // the default. The input has no layout box yet (no editor until script needs one).
+  (() => {
+    const f = document.createElement('form'), i = document.createElement('input');
+    f.appendChild(i);
+    document.body.appendChild(f);
+    i.setAttribute('value', 'd1');
+    const a = i.value === 'd1';
+    i.value = 'typed';
+    i.defaultValue = '';
+    const b = i.value === 'typed' && i.getAttribute('value') === '';
+    f.reset();
+    const c = i.value === '';
+    i.setAttribute('value', 'd2');
+    const d = i.value === 'd2';
+    f.remove();
+    check('input dirty value flag: value vs defaultValue, form reset', a && b && c && d);
+  })();
+
   // Asynchronous checks; the page finishes when all settle (or after 5 s).
   const later = (name, p) => Promise.race([p, new Promise((r) => setTimeout(() => r(false), 5000))]).then((ok) => check(name, !!ok), (e) => check(name + ': ' + e, false));
   const log = [];

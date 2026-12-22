@@ -667,6 +667,20 @@ impl ElementData {
         }
     }
 
+    /// sarko patch: whether this element gets a text editor (`TextInputData`), and whether that
+    /// editor is multi-line: `Some(true)` for a textarea, `Some(false)` for a text-like input.
+    pub fn text_control_multiline(&self) -> Option<bool> {
+        match self.name.local.as_ref() {
+            "textarea" => Some(true),
+            "input" => matches!(
+                self.attr(local_name!("type")),
+                None | Some("text" | "password" | "email" | "number" | "search" | "tel" | "url")
+            )
+            .then_some(false),
+            _ => None,
+        }
+    }
+
     #[cfg(feature = "custom-widget")]
     pub fn custom_widget_data(&self) -> Option<&CustomWidgetData> {
         match &self.special_data {
