@@ -78,21 +78,74 @@ access keys, elementFromPoint after scroll).
 - `surface.js` + `surface-diff.mjs`: property names on the prototype chains of the objects
   integrity scripts read, sarko vs Edge.
 
+## Surface fixes (2026-12-23, for Turnstile and the youtube stream)
+Fixed natively, honest values, regression checks in `--jstest`:
+- `Document.prototype` now inherits `Node.prototype` (was `Element.prototype`): `document` keeps
+  only the ParentNode members and getElementsBy* (platform.js). `document instanceof Element`
+  is false, `document.tagName`/`getAttribute`/`classList` are gone.
+- `Storage` is a real interface (web.js): operations on `Storage.prototype`, each instance a
+  WebIDL legacy platform object (named getter/setter/deleter, prototype members win on read,
+  every string-keyed write is setItem). `localStorage instanceof Storage`.
+- `innerText` is the HTML rendered-text algorithm, native (webstd/inner_text.rs, op 1210,
+  ops 1210..=1219 claimed in CLAUDE.md): display:none subtrees and non-visible text left out,
+  white space collapsed as laid out (a collapsible space before a forced break dropped), blocks
+  and <p> add required line breaks, <br> a line feed, table cells a tab, rows a line feed; an
+  element not being rendered answers its textContent. It was an alias of textContent.
+  WPT the-innertext-and-outertext-properties 387 -> 885 of 1406.
+- webstd/environment.js (after conform.js): `navigator.connection` (NetworkInformation from this
+  document's resource timings: rtt rounded to 25 ms, downlink to 25 kbit/s capped at 10 Mbit/s,
+  effectiveType from those, saveData false), `visualViewport` (no pinch zoom: layout viewport
+  less scrollbars, scale 1, events follow the window's), `moveTo/moveBy/resizeTo/resizeBy`
+  (no-ops outside popups, per HTML), `Screen` as an EventTarget. BarProp, screenX/Y,
+  permissions and mediaDevices are the youtube stream's (webstd/navigator.js, merged first).
+
+## Cloudflare Turnstile and the managed challenge (2026-12-23)
+Results, headless, sarko vs headless Edge on the same machine:
+
+| test | sarko | headless Edge |
+|---|---|---|
+| Turnstile test sitekeys (tests/web/turnstile.html: pass, block, invisible pass/block, interactive) | pass gives the dummy token, block 600010 (retried), invisible the same; interactive shows the checkbox, a click ticks it, no callback | identical |
+| 2captcha public Turnstile demo | renders | renders |
+| managed challenge (scrapingcourse.com/cloudflare-challenge) before | orchestrator throws `too much recursion` (no widget) | - |
+| managed challenge now | widget runs, reaches "Verify you are human"; one click ticks it; no redirect within 15 s | reaches "Verify you are human"; a click resets the widget; no redirect |
+
+Neither headless browser passes the interstitial (Cloudflare challenges headless clients);
+sarko now reaches the same interactive stage as Edge and accepts the click. Fixes:
+1. **Window named access re-entered page hooks** (webstd/dom.js, frames.js). The by-name lookup
+   called `String.prototype.replace`, `Map` methods, `querySelectorAll`, `Array.prototype.find`
+   and `Reflect.get/has`, which the challenge replaces with hooks that read globals: each read
+   missed, came back into named access, and recursed until the stack overflowed. Natives are
+   captured at boot; caches are null-prototype objects. A/B on Wikipedia: no slower.
+2. **Workers started by a frame never answered** (web/worker.rs). A tab has one web state; a
+   worker's messages went to the top document, whose Worker table lacks the id. Each worker now
+   records its creating frame and messages/errors go to that realm (`--iframes` check).
+3. **Frame timers did not wake the loop** (engine.rs `next_js_due`): only the top document's
+   timers counted, so a frame waiting on a timer (or on a worker started by one) stalled
+   headless until something else woke the loop.
+4. **Worker message events** (web/worker.js, web.js): trusted `MessageEvent`s both ways, origin
+   '' and source null (the challenge worker evals a message only if `e.isTrusted && e.origin ===
+   '' && e.source === null`); `self` is a `DedicatedWorkerGlobalScope`; `WorkerNavigator` reports
+   the window's values (platform, languages, hardwareConcurrency were missing or 1; shared
+   through jsdom.rs `navigator_globals`).
+5. **postMessage() without a message** threw nothing and posted undefined (delivered as null,
+   which crashed the frame's handler); window, MessagePort and Worker postMessage now throw the
+   WebIDL TypeError.
+
+Reproduce:
+```
+node tools/compat/rcprobe.mjs <browser.exe|--edge> https://www.scrapingcourse.com/cloudflare-challenge <out>   --wait=20000 --click=340,337 --after=15000 "--eval=location.href+' | '+document.title"
+```
+`apilog.js` perturbs the challenge (its Proxy prototypes are detected: the orchestrator loops
+without creating the widget); trace frames with a small error-only `SARKO_PRELOAD_JS` instead.
+
 ## Shared findings (for the youtube stream and the lead)
 Surface diff vs Edge on https://example.com (`surface.js`), the inconsistencies a bot check can
 see; none blocks reCAPTCHA today (scores equal Edge's):
-- `Document.prototype` inherits from `Element.prototype`: `document instanceof Element` is
-  true, `document.tagName`/`getAttribute`/`classList`/`innerHTML` exist. Spec: Document ->
-  Node -> EventTarget. platform.js architecture (bindings stream).
-- `localStorage`'s prototype is Object.prototype, not `Storage.prototype` (which has no
-  getItem/setItem); `localStorage instanceof Storage` is false.
-- `screen` is not an EventTarget; `window.screenX/screenY/screenLeft/screenTop`, `moveTo`,
-  `resizeTo`, `locationbar`/`menubar`/... BarProps, `visualViewport`, `navigator.permissions`,
-  `mediaDevices`, `storage`, `connection` (EventTarget + downlink/rtt/effectiveType),
-  `userActivation`, `trustedTypes` are missing.
-- MouseEvent lacks `layerX/layerY/fromElement/toElement`.
-- `innerText` includes `<script>` text and does not collapse whitespace (visible on the v3
-  demo page).
+- Fixed since (see Surface fixes): Document inheriting Element, localStorage not a Storage,
+  innerText, connection/visualViewport/Screen events (youtube: BarProp, screenX/Y,
+  permissions, mediaDevices, userActivation).
+- Still missing: `navigator.storage`, `trustedTypes` (the challenge worker probes
+  `self.trustedTypes`), MouseEvent `layerX/layerY/fromElement/toElement`, `crypto` in workers.
 - Error objects carry SpiderMonkey's `fileName/lineNumber/columnNumber`; `InternalError`
   exists (honest engine differences, not bugs).
 - Frame fetch() strips `cookie` from page-set headers (correct), and frames share the tab's
@@ -114,5 +167,11 @@ navigator.cookieDeprecationLabel (Chrome-only, correct to lack).
 - Hit testing does not clip z-indexed (hoisted) descendants of an overflow clip.
 - Cross-realm MessagePort ids are never freed; `held` ports are never released.
 - Ports nested inside message data (not in the transfer list) arrive as plain objects.
+- Workers: the global scope is still a shim (web/worker.js): no EventTarget/Event classes, no
+  crypto, WebAssembly untested, MessagePorts do not cross the worker boundary. Sockets and
+  EventSource opened by a frame have the same one-web-state routing bug fixed for workers
+  (web/mod.rs `tick` delivers their events to the top document).
+- After the click on the managed challenge, sarko stays on the interstitial (Edge headless
+  resets the widget instead): next, trace the frame's POSTs after the click.
 - Demo page rendering differences, not reCAPTCHA: `<fieldset><legend>` drawn as plain blocks,
   radio buttons drawn at two sizes (forms stream).
