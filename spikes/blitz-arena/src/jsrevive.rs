@@ -118,15 +118,25 @@ const HOOKS: &str = "{ const log = [];
     if (!ok) console.log('hook points: ' + log.join() + ' | ' + recs);
     return ok ? 1 : 0; }; }";
 
-/// Parsed selectors cached in the document (vendor/blitz-dom query_selector.rs): run before
-/// hibernation, the same queries must give the same answers after revive in the child.
+/// Parsed selectors cached in the document (vendor/blitz-dom query_selector.rs) and the
+/// per-node subtree filters that prune querySelector walks (node/subtree_filter.rs): run
+/// before hibernation, the same queries must give the same answers after revive in the child.
+/// Each run also adds an element with a never-seen attribute name and class deep in the box,
+/// so the child proves that mutations keep updating the revived filters.
 const SELECTORS: &str = "{ const box = document.body.appendChild(document.createElement('div'));
-  box.innerHTML = '<ul class=sel-filters><li><a href=#/ id=sel-a class=x>a</a></li><li><a href=#/b class=x>b</a></li></ul>';
-  const run = () => [document.querySelector('#sel-a') === box.querySelector('a'), document.querySelectorAll('.sel-filters [href]').length,
+  box.innerHTML = '<ul class=sel-filters><li><a href=#/ id=sel-a class=x>a</a></li><li><a href=#/b class=x>b</a></li></ul><p><b data-bloom=b class=bl>c</b><svg viewBox=0,0,1,1><rect/></svg></p>';
+  let n = 0;
+  const run = () => { const late = document.createElement('i'), k = 'late' + (++n);
+    late.setAttribute('data-' + k, 'v'); late.className = k; box.querySelector('b').appendChild(late);
+    const r = [document.querySelector('#sel-a') === box.querySelector('a'), document.querySelectorAll('.sel-filters [href]').length,
     document.querySelector('.sel-filters .x:not(#sel-a)').getAttribute('href'), box.querySelectorAll('li > a.x').length,
-    document.getElementById('sel-a').closest('.sel-filters') === box.firstChild, document.getElementById('sel-a').matches('ul a.x')].join();
+    document.getElementById('sel-a').closest('.sel-filters') === box.firstChild, document.getElementById('sel-a').matches('ul a.x'),
+    document.querySelector('[data-bloom=b]').className, document.querySelectorAll('.bl').length, box.querySelectorAll('[viewBox]').length,
+    document.querySelector('[data-' + k + '=v]') === late, document.querySelector('.' + k) === late, document.querySelector('[data-never]')].join();
+    late.remove(); return r; };
+  const want = 'true,2,#/b,2,true,true,bl,1,1,true,true,';
   globalThis.__selExpect = run();
-  globalThis.__selCheck = () => { const s = run(); if (s !== __selExpect || s !== 'true,2,#/b,2,true,true') console.log('selectors: ' + s); return s === __selExpect && s === 'true,2,#/b,2,true,true' ? 1 : 0; }; }";
+  globalThis.__selCheck = () => { const s = run(); if (s !== __selExpect || s !== want) console.log('selectors: ' + s); return s === __selExpect && s === want ? 1 : 0; }; }";
 
 /// Words in the tab arena that look like system-heap pointers. The jstest tab already shows a
 /// few before the selector queries (also with the cache disabled): the check is that the
@@ -160,7 +170,7 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
         println!("child: custom element reactions and MutationObserver records still run: {hooks}");
         let sel = call(app, 0, "__selCheck");
         let heap = heap_hits(app, 0);
-        println!("child: cached selectors answer as before hibernation: {sel}; arena audit: {heap} heap pointer(s)");
+        println!("child: cached selectors and subtree filters answer as before hibernation: {sel}; arena audit: {heap} heap pointer(s)");
         let mut ok = v == expect && ion == 1.0 && jit0 == jit1 && intl == 1.0 && ranges == 1.0 && hooks == 1.0 && sel == 1.0;
         paint(app, 0);
         println!("child: tab 0 painted (SVG background + inline SVG)");

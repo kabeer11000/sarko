@@ -405,6 +405,9 @@ pub struct BaseDocument {
     pub(crate) nodes_to_id: HashMap<String, SmallVec<[NodeId; 1]>>,
     /// sarko patch: parsed selectors for querySelector/matches/closest (query_selector.rs).
     pub(crate) selector_cache: crate::query_selector::SelectorCache,
+    /// sarko patch: parsed inline `<svg>`s by serialized source (node/svg.rs `parse_inline_svg`).
+    #[cfg(feature = "svg")]
+    pub(crate) svg_cache: HashMap<Box<str>, crate::node::SvgImageData>,
     /// Map of `<style>` and `<link>` node IDs to their associated stylesheet
     pub(crate) nodes_to_stylesheet: BTreeMap<NodeId, DocumentStyleSheet>,
     /// Incremented whenever `nodes_to_stylesheet` changes (a stylesheet is
@@ -599,6 +602,8 @@ impl BaseDocument {
             snapshots,
             nodes_to_id,
             selector_cache: Default::default(),
+            #[cfg(feature = "svg")]
+            svg_cache: Default::default(),
             viewport,
             media_type,
             pending_device_changes: DeviceChanges::empty(),
@@ -1451,9 +1456,12 @@ impl BaseDocument {
         }
 
         let children = node.children.clone();
+        let subtree_filter = node.subtree_filter;
 
         // Create new node
         let new_node_id = self.create_node(data);
+        // sarko patch: the original's filter covers the copy's subtree (node::subtree_filter).
+        self.nodes[new_node_id].subtree_filter = subtree_filter;
 
         // Recursively clone children
         let new_children: ThinVec<NodeId> = children

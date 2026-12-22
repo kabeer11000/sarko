@@ -295,3 +295,84 @@ fn view_box_transform(
     let ty = (height - view_box.height() * sy) * align_y - view_box.y() * sy;
     usvg::Transform::from_row(sx, 0.0, 0.0, sy, tx, ty)
 }
+
+/// sarko patch: at most this many parsed inline SVGs per document.
+/// ponytail: cleared when full instead of LRU; an LRU if pages cycle through more distinct icons.
+const SVG_CACHE_MAX: usize = 256;
+
+impl crate::BaseDocument {
+    /// sarko patch: parse an inline `<svg>` from its serialized source, through a per-document
+    /// cache keyed by that source. Box construction re-parsed every rebuilt `<svg>` (moves,
+    /// re-renders, ancestors' display changes) and icon-heavy shells hold hundreds of copies of
+    /// a few icons. Any change in the subtree changes the source, so the key is its own
+    /// invalidation. Sources that depend on more than their text (`<image>` waiting for a load,
+    /// `<text>` waiting for a web font) are not cached. The cache is document data in the tab
+    /// arena, like the parsed trees the nodes already hold (bounding boxes forced at parse).
+    pub(crate) fn parse_inline_svg(&mut self, source: &str) -> Result<SvgImageData, usvg::Error> {
+        if let Some(svg) = self.svg_cache.get(source) {
+            return Ok(svg.clone());
+        }
+        let svg = crate::util::parse_svg(
+            source.as_bytes(),
+            &self.font_ctx,
+            Some((&self.url, &self.image_cache)),
+        )?;
+        if !source.contains("<image") && !source.contains("<text") {
+            if self.svg_cache.len() >= SVG_CACHE_MAX {
+                self.svg_cache.clear();
+            }
+            self.svg_cache.insert(source.into(), svg.clone());
+        }
+        Ok(svg)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use blitz_traits::node_id::NodeId;
+    use blitz_traits::shell::{ColorScheme, Viewport};
+    use markup5ever::{LocalName, QualName, ns};
+
+    use crate::node::ImageData;
+    use crate::{Attribute, BaseDocument, DocumentConfig};
+
+    fn tree(doc: &BaseDocument, id: NodeId) -> Arc<usvg::Tree> {
+        match doc.nodes[id].element_data().and_then(|e| e.image_data()) {
+            Some(ImageData::Svg(svg)) => svg.tree.clone(),
+            _ => panic!("no parsed svg"),
+        }
+    }
+
+    /// Identical inline SVGs share one parse; a change inside one gets its own.
+    #[test]
+    fn inline_svgs_with_the_same_source_share_a_parse() {
+        let mut doc = BaseDocument::new(DocumentConfig {
+            viewport: Some(Viewport::new(800, 600, 1.0, ColorScheme::Light)),
+            ..Default::default()
+        });
+        doc.add_user_agent_stylesheet(crate::UserAgentStylesheet::parse("html { display: block }"));
+        let q = |ns, name: &str| QualName::new(None, ns, LocalName::from(name));
+        let root = doc.root_node().id;
+        let (a, b, rect_b) = {
+            let mut m = doc.mutate();
+            let html = m.create_element(q(ns!(html), "html"), vec![]);
+            m.append_children(root, &[html]);
+            let mut icon = || {
+                let svg = m.create_element(q(ns!(svg), "svg"), vec![Attribute { name: q(ns!(), "viewBox"), value: "0 0 10 10".into() }]);
+                let rect = m.create_element(q(ns!(svg), "rect"), vec![Attribute { name: q(ns!(), "width"), value: "5".into() }, Attribute { name: q(ns!(), "height"), value: "5".into() }]);
+                m.append_children(svg, &[rect]);
+                m.append_children(html, &[svg]);
+                (svg, rect)
+            };
+            let ((a, _), (b, rect_b)) = (icon(), icon());
+            (a, b, rect_b)
+        };
+        doc.resolve_at_frame_time();
+        assert!(Arc::ptr_eq(&tree(&doc, a), &tree(&doc, b)));
+        doc.mutate().set_attribute(rect_b, q(ns!(), "width"), "7");
+        doc.resolve_at_frame_time();
+        assert!(!Arc::ptr_eq(&tree(&doc, a), &tree(&doc, b)), "a changed icon kept the old parse");
+    }
+}

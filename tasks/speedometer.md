@@ -186,7 +186,7 @@ Profile (SARKO_PROF, ES6-Complex, one iteration): samples with querySelector on 
 from 400 to 245.
 
 What remains:
-- **Whole-document walks for attribute selectors** (ES6's `[data-id="X"]` per toggle/delete,
+- **Done (sp-bloom, below):** whole-document walks for attribute selectors (ES6's `[data-id="X"]` per toggle/delete,
   ~13k nodes, ~50 ns per node because of cache misses on large `Node`s): about 60% of the
   remaining querySelector time. Deferred fix: a **per-element subtree bloom filter**
   (stylo already asks for it through `TElement::subtree_may_have_hashes` /
@@ -303,3 +303,126 @@ DeletingAllItems went from ~190 to ~100 ms.
 - The `--anim` selftest's 4 WAAPI checks (`currentTime 200` reads 213-216) are a timing flake
   that already exists on base 00814008: 2 of 4 runs of the base build fail the same way. It
   depends on whether a vblank passes between two `frame()` calls (`jsdom.rs run_frame` `due`).
+
+## Subtree bloom filter and inline SVG parse cache (sp-bloom stream, 2026-12-22)
+
+### 1. Subtree bloom for querySelector
+Each node carries `subtree_filter: u64` (vendor/blitz-dom `node/subtree_filter.rs`), Gecko's
+design that stylo already consults through `Element::subtree_filter` /
+`subtree_may_have_hashes`: a bloom (63 bits, k=2, `selectors::subtree_filter`) over the local
+names, classes and attribute names of the node and its whole subtree. Stylo's querySelector fast
+paths (single class / tag / attribute, and the rightmost-compound filters) skip a subtree whose
+filter lacks the needed hashes; sarko's `.cls X` path (`query_under_ancestor_class`) now skips
+subtrees without the class too.
+- Maintenance (invariant: a node's filter holds its own hashes and every child's filter):
+  `Node::new` sets the own hashes; `DocumentMutator::set_attribute` (a wrapper around the old
+  body, so every branch, including the `checked` attribute added on its own, is covered) and
+  `add_children_to_parent` (every insertion path) OR new bits up the ancestor chain, stopping at
+  the first ancestor that already has them. `deep_clone_node` copies the original's filter.
+  Removals leave stale bits (false positives only). Detached subtrees keep the same invariant.
+- Foreign elements add the lowercase hash too for attribute names with capitals: stylo's
+  `[viewBox]` test at an HTML ancestor looks for the lowercase hash.
+- Hashes: `style::bloom::AtomExt::get_hash32` (made `pub`, `// sarko patch`), the same function
+  the querySelector side uses. Atom hashes are deterministic (phf with a fixed key, or the
+  inline bytes), and the filter is plain node data in the tab arena: no global state
+  (invariant 5). Cost: 8 bytes per node; one OR walk per insertion and attribute set.
+- Tests: `queries_match_a_full_walk_after_random_mutations` (blitz-dom; 3000 random
+  creations, attribute sets and removals, moves, removals, deep clones, connected and detached,
+  13 selectors, compared with a brute-force walk; it fails when either hook is disabled).
+  `--jsrevive` now also runs attribute, class and `[viewBox]` queries before hibernation and in
+  the revived child, and adds an element with a never-seen attribute and class in each run, so
+  the child proves the revived filters keep updating.
+
+### 2. Inline SVG parse cache
+`draw_svg` itself does not serialize: the paint walks the parsed `usvg::Tree`. The serialize +
+usvg parse happens in box construction (`layout/construct.rs`), each time an inline `<svg>` is
+rebuilt. Parses now go through `BaseDocument::parse_inline_svg` (node/svg.rs): a per-document
+map from serialized source to `SvgImageData` (tree in an `Arc`, so a hit is a refcount bump).
+Any change in the subtree changes the source, so the key invalidates itself. Sources with
+`<image>` or `<text>` are not cached (they depend on image and font loads). Cleared at 256
+entries. The parsed trees were already arena data (bounding boxes forced at parse,
+`sarko_force_bounding_boxes`); nothing GPU-side changes. The serialization itself still runs
+on every rebuild. Test: `inline_svgs_with_the_same_source_share_a_parse`.
+
+### Numbers (release, VM builds; base = ea1eef15; 5 runs each, alternating)
+The machine was shared with other agents' builds and WPT runs. Cases this work cannot affect
+moved by up to +-50% between series (text_content, node_type_name, text_decode_stream), so
+only large changes are signal.
+
+`bench --only dom` (median ms, new = 9f96bfff; two earlier series on d9e6f481 agree on the
+query and SVG rows):
+
+| case | base | new |
+|---|---|---|
+| qs_attr (1000 x `[data-id="tN"]`, new case) | 55.2 | 0.9 |
+| qs_anc_class (1000 x `.filters [data-k]`) | 57.2 | 0.6 |
+| qsa_class (200 x `.c3`) | 14.3 | 9.2 |
+| qs_scoped / qs_nth / query_selector | 0.8 / 5.3 / 1.0 | 0.6 / 4.7 / 0.8 |
+| svg_rebuild (20 rebuilds of 200 icons, new case) | 132 | 76 |
+| set_attribute / create_append (the hooked paths) | 20.3 / 16.6 | 25.2 / 20.7 |
+
+set_attribute and create_append read +24% in this series and -17% / -8% in the first one;
+d9e6f481 recomputed every attribute's hash on each set, which 9f96bfff reduced to the set
+name. A run order flipped to new-first, with the machine quiet for the last pair, gave
+32.5 vs 31.6 ms (set_attribute) and 16.2 vs 17.0 ms (create_append): no regression beyond
+noise, though a quiet machine is needed to bound it under 5%. Node grows from 200 to 208 bytes.
+
+Speedometer (`bench --only speedometer --quick`, median of 5 per build, ms; new = d9e6f481):
+
+| suite | base | new | change |
+|---|---|---|---|
+| **score** (1000 / geomean, 16-17 suites) | 3.18 | 3.25 | +2% |
+| React-Stockcharts-SVG | 632.6 | 635.6 | +0% |
+| TodoMVC-JavaScript-ES6-Webpack-Complex-DOM | 838.4 | 722.6 | -14% |
+| TodoMVC-Lit-Complex-DOM | 576.4 | 515.4 | -11% |
+| TodoMVC-Angular-Complex-DOM | 645.6 | 537.1 | -17% |
+| TodoMVC-WebComponents | 264.4 | 310.8 | +18% |
+| TodoMVC-jQuery | 607.8 | 555.3 | -9% |
+| NewsSite-Nuxt | 299.7 | 230.1 | -23% |
+| TodoMVC-Svelte-Complex-DOM | 251.2 | 175.3 | -30% |
+| Editor-TipTap | 240.7 | 236 | -2% |
+| Charts-chartjs | 251.4 | 248.9 | -1% |
+| Charts-observable-plot | 252.2 | 220.8 | -12% |
+| TodoMVC-React-Redux | 219.85 | 173 | -21% |
+| TodoMVC-Backbone | 220 | 187.6 | -15% |
+| TodoMVC-Preact-Complex-DOM | 237.5 | 166.2 | -30% |
+| TodoMVC-JavaScript-ES5 | 239.9 | 236.4 | -1% |
+| Editor-CodeMirror | 88.6 | 74.5 | -16% |
+| TodoMVC-Vue | 106.5 | 136.2 | +28% |
+
+Scores per run: base 2.42, 2.44, 3.18, 3.59, 4.76; new 3.23, 3.97, 3.25, 3.19, 4.15 (the
+spread is machine load). The Complex-DOM suites, whose queries walk the Spectrum shell, gain
+11-30%; the +18% / +28% on WebComponents and Vue are suites with almost no querySelector or
+inline SVG work and match the noise seen elsewhere. TodoMVC-React-Redux finished in 4 of 5
+runs of both builds (listed above as not finishing; at ea1eef15 it mostly does); React-Complex, NewsSite-Next and Perf-Dashboard still
+do not finish. ES6 steps (median): Adding 354 -> 321, Completing 257 -> 251, Deleting 264 -> 248.
+
+### Gates (final build 9f96bfff)
+`--selftest` (cross-process restore pixel-identical, 3 tabs), `--jstest` (0 FAIL),
+`--interaction` (0 failed), `--forms` (43 + 6 passed), `--jsrevive` PASS; blitz-dom lib tests
+127/127. WPT against the base build, same machine: dom/nodes + css/cssom-view 7603 -> 7605 of
+12432 (d9e6f481 and 9f96bfff), 0 regressions (scrollIntoView-container.html times out intermittently on both builds:
+4 of 4 base runs alone timed out); css/selectors reftests 77/229 on both, 0 regressions. The
+`--jsrevive` child's audit count (not gated) varies between runs (1, 2, 8 with the new build;
+stack and padding words); the parent's gated count is unchanged (6 before and after the queries).
+
+### What remains
+- ES6-Webpack-Complex-DOM still spends ~27% of its samples in querySelector, almost all in
+  `matches_complex_selector_internal` under `dom_apis::query_selector` (prof.py on
+  `TodoMVC-JavaScript-ES6-Webpack-Complex-DOM.txt`, new build). The app's selectors are
+  `[data-id="X"]` (single-attribute path: filter + `attr_matches`, no complex match), scoped
+  `input` / `input.edit`, and the delegated `.toggle` / `.destroy` lists, so which call runs the
+  full matcher per element is not pinned down yet; a selector log (env var in
+  `query_selector_in_raw`) would answer it. The bloom also saturates on the Spectrum shell:
+  with hundreds of distinct classes, subtrees above a few dozen names have nearly all 63 bits
+  set and are not pruned. Gecko has the same limit; a wider filter would need stylo's hash
+  function changed on both sides.
+- SVG: the serialization still runs per rebuild. Skipping it needs a per-subtree "changed since
+  last build" signal (the damage flags are cleared by construction). TodoMVC-React-Complex-DOM,
+  where the 7% was measured, still does not finish (it ran past 15 min here before its child
+  was stopped), so the effect there is unmeasured; in Preact-Complex inline SVG parsing is only
+  at load (1.4% of samples).
+- `Node::position` (16% of React-Complex paint): the three hot callers only test for
+  `Position::Fixed` (`render_node`, `draw_children`, `hoisted_child_position`). Checking the
+  cached `out_of_flow` flag first (a fixed box with a box is out of flow) would skip the stylo
+  data borrow for almost every node. Not done: unmeasurable without React-Complex finishing.

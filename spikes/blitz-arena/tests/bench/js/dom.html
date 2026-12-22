@@ -26,6 +26,10 @@ var filters = document.createElement('ul');
 filters.className = 'filters';
 filters.innerHTML = '<li><a data-k="all">All</a></li>';
 document.body.appendChild(filters);
+// TodoMVC-ES6 style list after the tree: `[data-id="x"]` lookups (subtree filter skips the items).
+var todos = document.createElement('ul');
+for (var i = 0; i < 20; i++) todos.innerHTML += '<li data-id="t' + i + '"><div class="view"><input class="toggle"><label>t</label></div></li>';
+document.body.appendChild(todos);
 var items = [];
 for (var s = root.firstChild; s; s = s.nextSibling) for (var c = s.firstChild; c; c = c.nextSibling) items.push(c);
 var sink = 0;
@@ -78,6 +82,8 @@ var cases = {
   qs_nth: function () { for (var i = 1; i <= 100; i++) sink += document.querySelector('section:nth-child(' + i + ') .c2') ? 1 : 0; },
   // 1000 descendant queries with an ancestor class (TodoMVC setFilter's `.filters [href]`).
   qs_anc_class: function () { for (var r = 0; r < 1000; r++) sink += document.querySelector('.filters [data-k]') ? 1 : 0; },
+  // 1000 attribute-value lookups of one todo (ES6-Webpack-Complex-DOM's toggle/remove).
+  qs_attr: function () { for (var r = 0; r < 1000; r++) sink += document.querySelector('[data-id="t' + (r % 20) + '"]') ? 1 : 0; },
   // 20k matches + 20k closest (2 levels up).
   matches: function () { for (var r = 0; r < 10; r++) for (var i = 0; i < items.length; i++) sink += items[i].matches('.c1') ? 1 : 0; },
   closest: function () { for (var r = 0; r < 10; r++) for (var i = 0; i < items.length; i++) sink += items[i].closest('section') ? 1 : 0; },
@@ -90,6 +96,17 @@ var cases = {
   style_read: function () { for (var r = 0; r < 10; r++) for (var i = 0; i < items.length; i++) sink += items[i].style.transform.length; },
   // 20k getBoundingClientRect on a laid-out tree (no writes in between).
   rect: function () { for (var r = 0; r < 10; r++) for (var i = 0; i < items.length; i++) sink += items[i].getBoundingClientRect().width > 0 ? 1 : 0; },
+  // 20 rebuilds of 200 inline icons (5 distinct, Spectrum-shell style): display toggle + layout.
+  svg_rebuild: function () {
+    if (!window.__icons) {
+      var h = '';
+      for (var i = 0; i < 200; i++) h += '<svg viewBox="0 0 18 18" width="18" height="18"><path d="M' + (i % 5) + ' 2l7 7-7 7h3l7-7-7-7z"/><circle cx="9" cy="9" r="' + (i % 5 + 1) + '"/></svg>';
+      window.__icons = document.createElement('div');
+      window.__icons.innerHTML = h;
+      document.body.appendChild(window.__icons);
+    }
+    for (var r = 0; r < 20; r++) { __icons.style.display = r % 2 ? 'block' : 'none'; sink += __icons.getBoundingClientRect().height; }
+  },
   // Encoding (tasks/encoding.md): TextDecoder/TextEncoder throughput, whole and streamed.
   text_decode_1mb: function () { var d = new TextDecoder(); for (var r = 0; r < 20; r++) sink += d.decode(bigBytes).length; },
   text_decode_stream: function () { var d = new TextDecoder(); for (var r = 0; r < 5; r++) { for (var o = 0; o < bigBytes.length; o += 4096) sink += d.decode(bigBytes.subarray(o, o + 4096), { stream: true }).length; sink += d.decode().length; } },
