@@ -65,7 +65,7 @@ impl<'a> Dom<'a> {
         let n = self.node(this)?;
         let parent = self.r.js.shadow.parent(self.doc(), n)?;
         let k = self.kids(parent);
-        let i = k.index_of(n)?.checked_add_signed(delta)?;
+        let i = k.index_of(self.doc(), n)?.checked_add_signed(delta)?;
         k.at(i).map(|c| self.js(c))
     }
 
@@ -74,7 +74,7 @@ impl<'a> Dom<'a> {
         let n = self.node(this)?;
         let parent = self.r.js.shadow.parent(self.doc(), n)?;
         let k = self.kids(parent);
-        let mut i = k.index_of(n)?;
+        let mut i = k.index_of(self.doc(), n)?;
         loop {
             i = i.checked_add_signed(step)?;
             let c = k.at(i)?;
@@ -126,10 +126,14 @@ impl Kids<'_> {
             Kids::Native(v) => v.get(i).copied(),
         }
     }
-    fn index_of(&self, n: NodeId) -> Option<usize> {
+    /// Native lists use the node's hinted child index (O(1) sibling steps in JS walks).
+    fn index_of(&self, doc: &BaseDocument, n: NodeId) -> Option<usize> {
         match self {
             Kids::Logical(v) => v.iter().position(|&k| k == n.as_u64()),
-            Kids::Native(v) => v.iter().position(|&c| c == n),
+            Kids::Native(v) => match doc.get_node(n).and_then(|x| x.child_index()) {
+                Some(i) if v.get(i) == Some(&n) => Some(i),
+                _ => v.iter().position(|&c| c == n),
+            },
         }
     }
 }
@@ -393,6 +397,24 @@ impl ElementImpl for Dom<'_> {
     fn matches(&mut self, this: Id, selectors: &str) -> Result<bool, DomErr> {
         let Some(n) = self.node(this) else { return Ok(false) };
         self.doc().matches_selector(n, selectors).map_err(|_| bad_selector(selectors))
+    }
+
+    /// https://dom.spec.whatwg.org/#dom-element-closest: inclusive ancestors through the
+    /// logical (shadow-aware) parent, Elements only; one parse for the whole walk.
+    fn closest(&mut self, this: Id, selectors: &str) -> Result<Option<Id>, DomErr> {
+        if self.element(this).is_none() {
+            return Ok(None);
+        }
+        let list = self.doc().cached_selector_list(selectors).map_err(|_| bad_selector(selectors))?;
+        let mut cur = Some(this);
+        while let Some(id) = cur {
+            let doc = self.doc();
+            if self.node(id).and_then(|n| doc.get_node(n)).is_some_and(|x| x.matches_selector_raw(&list)) {
+                return Ok(Some(id));
+            }
+            cur = self.parent_element(id);
+        }
+        Ok(None)
     }
 
     fn children(&mut self, this: Id) -> Collection {

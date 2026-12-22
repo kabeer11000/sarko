@@ -16,7 +16,7 @@ use std::cell::{Cell, RefCell};
 use std::fmt::Write;
 use std::ops::Deref;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use style::computed_values::flex_direction::T as FlexDirection;
 use style::computed_values::isolation::T as Isolation;
 use style::computed_values::overflow_x::T as Overflow;
@@ -132,6 +132,12 @@ pub struct Node {
     /// Written by the style traversal from the node's new primary style, so that layout
     /// passes can test it without reading styles.
     pub out_of_flow: AtomicBool,
+    /// sarko patch: last known position in the parent's `children` (a hint, verified on
+    /// use), so sibling steps are O(1) instead of a linear scan of the parent's children:
+    /// stylo's tree walks (querySelector, nth-child, sibling combinators) step siblings
+    /// per node. Not maintained by mutations: a stale hint costs one scan and is refreshed.
+    /// Atomic because stylo's parallel traversal reads siblings from several threads.
+    child_index_hint: AtomicU32,
 
     /// Node type (Element, TextNode, etc) specific data.
     ///
@@ -468,6 +474,7 @@ impl Node {
 
             flags: NodeFlags::empty(),
             out_of_flow: AtomicBool::new(false),
+            child_index_hint: AtomicU32::new(0),
             data,
         }
     }
@@ -1092,19 +1099,20 @@ impl Node {
 
     // Get the index of the current node in the parents child list
     pub fn child_index(&self) -> Option<usize> {
-        self.tree()[self.parent?]
-            .children
-            .iter()
-            .position(|id| *id == self.id)
+        let siblings = &self.tree()[self.parent?].children;
+        let hint = self.child_index_hint.load(Ordering::Relaxed) as usize;
+        if siblings.get(hint) == Some(&self.id) {
+            return Some(hint);
+        }
+        let idx = siblings.iter().position(|id| *id == self.id)?;
+        self.child_index_hint.store(idx as u32, Ordering::Relaxed);
+        Some(idx)
     }
 
     // Get the nth node in the parents child list
     pub fn forward(&self, n: usize) -> Option<&Node> {
         let child_idx = self.child_index().unwrap_or(0);
-        self.tree()[self.parent?]
-            .children
-            .get(child_idx + n)
-            .map(|id| self.with(*id))
+        self.sibling_at(child_idx + n)
     }
 
     pub fn backward(&self, n: usize) -> Option<&Node> {
@@ -1112,11 +1120,18 @@ impl Node {
         if child_idx < n {
             return None;
         }
+        self.sibling_at(child_idx - n)
+    }
 
-        self.tree()[self.parent?]
-            .children
-            .get(child_idx - n)
-            .map(|id| self.with(*id))
+    /// The parent's child at `idx`, its index hint primed so walking on from it is O(1).
+    fn sibling_at(&self, idx: usize) -> Option<&Node> {
+        let node = self.with(*self.tree()[self.parent?].children.get(idx)?);
+        // Write only on change: parallel style traversal steps siblings from several threads,
+        // and unconditional stores would bounce the nodes' cache lines between them.
+        if node.child_index_hint.load(Ordering::Relaxed) != idx as u32 {
+            node.child_index_hint.store(idx as u32, Ordering::Relaxed);
+        }
+        Some(node)
     }
 
     pub fn is_element(&self) -> bool {

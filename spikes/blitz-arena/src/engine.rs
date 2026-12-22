@@ -1169,6 +1169,8 @@ pub fn profile_seed(dir: &std::path::Path) -> u64 {
 /// never freed or hibernated, so no tab arena ever hosts them.
 pub fn prewarm(files: &Files) -> Arena {
     crate::imagecodec::install(); // native decoders for AVIF/HEIF/JPEG XL (outside arenas)
+    // A document's selector cache only keeps parses made in the document's own arena.
+    let _ = blitz_dom::SARKO_ALLOCATING_NEAR.set(|p| crate::arena::slot_of(p as usize) == crate::arena::current_slot());
     let statics = Arena::create().expect("statics arena");
     assert_eq!(statics.slot(), 0);
     statics.enter(|| {

@@ -71,6 +71,8 @@ pub trait ElementImpl {
     fn has_attribute(&mut self, this: Id, qualified_name: &str) -> bool;
     /// boolean matches(DOMString selectors)
     fn matches(&mut self, this: Id, selectors: &str) -> Result<bool, DomErr>;
+    /// Element? closest(DOMString selectors)
+    fn closest(&mut self, this: Id, selectors: &str) -> Result<Option<Id>, DomErr>;
     /// readonly attribute HTMLCollection children
     fn children(&mut self, this: Id) -> Collection;
     /// readonly attribute Element? firstElementChild
@@ -354,6 +356,18 @@ unsafe extern "C" fn element_matches(cx: *mut JSContext, obj: HandleObject, this
 }
 static ELEMENT_MATCHES: JSJitInfo = rt::method_info(element_matches, rt::PROTO_ELEMENT, 1, Kind::Effectful);
 
+unsafe extern "C" fn element_closest(cx: *mut JSContext, obj: HandleObject, this: *mut c_void, args: *const JSJitMethodCallArgs) -> bool {
+    unsafe {
+        let a = MArgs::of(args);
+        if !rt::need(cx, &a, 1, "closest", "Element") { return false; }
+        rooted!(in(cx) let s0 = rt::str_arg(cx, a.get(0)));
+        if s0.get().is_null() { return false; }
+        let r = rt::chars(cx, s0.get(), |selectors| rt::apply(obj, this, |d, id| ElementImpl::closest(d, id, selectors)));
+        rt::finish(cx, r, a.rval())
+    }
+}
+static ELEMENT_CLOSEST: JSJitInfo = rt::method_info(element_closest, rt::PROTO_ELEMENT, 1, Kind::Effectful);
+
 unsafe extern "C" fn element_children(cx: *mut JSContext, obj: HandleObject, this: *mut c_void, args: JSJitGetterCallArgs) -> bool {
     unsafe { rt::run(cx, obj, this, args.rval(), |d, id| ElementImpl::children(d, id)) }
 }
@@ -422,12 +436,13 @@ static ELEMENT_PROPS: Table<[JSPropertySpec; 12]> = Table([
     rt::prop(c"nextElementSibling", &ELEMENT_NEXT_ELEMENT_SIBLING, true),
     rt::PROP_END,
 ]);
-static ELEMENT_METHODS: Table<[JSFunctionSpec; 8]> = Table([
+static ELEMENT_METHODS: Table<[JSFunctionSpec; 9]> = Table([
     rt::method(c"getAttribute", &ELEMENT_GET_ATTRIBUTE, 1),
     rt::method(c"setAttribute", &ELEMENT_SET_ATTRIBUTE, 2),
     rt::method(c"removeAttribute", &ELEMENT_REMOVE_ATTRIBUTE, 1),
     rt::method(c"hasAttribute", &ELEMENT_HAS_ATTRIBUTE, 1),
     rt::method(c"matches", &ELEMENT_MATCHES, 1),
+    rt::method(c"closest", &ELEMENT_CLOSEST, 1),
     rt::method(c"querySelector", &ELEMENT_QUERY_SELECTOR, 1),
     rt::method(c"querySelectorAll", &ELEMENT_QUERY_SELECTOR_ALL, 1),
     rt::FN_END,

@@ -426,7 +426,6 @@
     set title(v) { this.setAttribute('title', v); }
     get name() { return this.getAttribute('name') || ''; }
     get type() { return this.getAttribute('type') || ''; }
-    closest(s) { for (let e = this; e && e.nodeType === 1; e = e.parentNode) if (e.matches(s)) return e; return null; }
     insertAdjacentHTML(pos, html) {
       const tmp = document.createElement('div');
       tmp.innerHTML = html;

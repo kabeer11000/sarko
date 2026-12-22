@@ -1,7 +1,16 @@
+use std::collections::HashMap;
+use std::sync::Mutex;
+
 use blitz_traits::node_id::NodeId;
-use selectors::SelectorList;
+use selectors::matching::{
+    MatchingContext, MatchingForInvalidation, MatchingMode, NeedsSelectorFlags, SelectorCaches,
+    matches_selector_list,
+};
+use selectors::parser::{Combinator, Component, Selector};
+use selectors::{Element as _, SelectorList};
 use smallvec::SmallVec;
 use style::dom::TDocument;
+use style::values::AtomIdent;
 use style::dom_apis::{
     MayUseInvalidation, QueryAll, QueryFirst, element_closest, element_matches, query_selector,
 };
@@ -10,6 +19,25 @@ use style_traits::ParseError;
 
 use crate::stylo::BlitzNode;
 use crate::{BaseDocument, Node};
+
+/// sarko patch: parsed selector lists by source text, per document (querySelector, matches
+/// and closest re-parsed the string on every call; apps and benchmarks repeat a few selectors
+/// thousands of times). Lives in the document, so in the tab arena: plain data that hibernates
+/// with it. `SelectorList` clones are refcount bumps.
+/// ponytail: cleared when full instead of LRU; an LRU when pages cycle through more than
+/// `SELECTOR_CACHE_MAX` distinct selectors in a hot loop.
+#[derive(Default)]
+pub(crate) struct SelectorCache(Mutex<HashMap<Box<str>, SelectorList<SelectorImpl>>>);
+
+const SELECTOR_CACHE_MAX: usize = 256;
+
+/// sarko patch: whether allocations made now land in the same arena as the given address
+/// (the embedder's allocator routes by thread). The selector cache stores only parses made in
+/// the document's own arena: a parse on the system heap (embedder code outside the tab arena)
+/// stored in the document would leave a pointer out of the arena (hibernation invariant 2).
+/// Unset: no arenas, always true. A fn pointer into the exe image, set once at start-up.
+pub static SARKO_ALLOCATING_NEAR: std::sync::OnceLock<fn(*const ()) -> bool> =
+    std::sync::OnceLock::new();
 
 impl BaseDocument {
     /// Find the node with the specified id attribute (if one exists).
@@ -79,7 +107,7 @@ impl BaseDocument {
         scope: NodeId,
         selector: &str,
     ) -> Result<Option<NodeId>, ParseError> {
-        let selector_list = self.try_parse_selector_list(selector)?;
+        let selector_list = self.cached_selector_list(selector)?;
         Ok(self.query_selector_in_raw(scope, &selector_list))
     }
 
@@ -103,6 +131,17 @@ impl BaseDocument {
         scope: NodeId,
         selector_list: &SelectorList<SelectorImpl>,
     ) -> Option<NodeId> {
+        if let Some(hit) = self.query_id_fast(scope, selector_list) {
+            return hit;
+        }
+        let mut first = None;
+        let walked = self.query_under_ancestor_class(scope, selector_list, |id| {
+            first = Some(id);
+            true
+        });
+        if walked.is_some() {
+            return first;
+        }
         let root_node = &self.nodes[scope];
         let mut result = None;
         query_selector::<BlitzNode, QueryFirst>(
@@ -137,7 +176,7 @@ impl BaseDocument {
         scope: NodeId,
         selector: &str,
     ) -> Result<SmallVec<[NodeId; 32]>, ParseError> {
-        let selector_list = self.try_parse_selector_list(selector)?;
+        let selector_list = self.cached_selector_list(selector)?;
         Ok(self.query_selector_all_in_raw(scope, &selector_list))
     }
 
@@ -164,6 +203,17 @@ impl BaseDocument {
         scope: NodeId,
         selector_list: &SelectorList<SelectorImpl>,
     ) -> SmallVec<[NodeId; 32]> {
+        if let Some(hit) = self.query_id_fast(scope, selector_list) {
+            return hit.into_iter().collect();
+        }
+        let mut all = SmallVec::new();
+        let walked = self.query_under_ancestor_class(scope, selector_list, |id| {
+            all.push(id);
+            false
+        });
+        if walked.is_some() {
+            return all;
+        }
         let root_node = &self.nodes[scope];
         let mut results = SmallVec::new();
         query_selector::<BlitzNode, QueryAll>(
@@ -189,7 +239,7 @@ impl BaseDocument {
     ///
     /// Non-element nodes never match.
     pub fn matches_selector(&self, node_id: NodeId, selector: &str) -> Result<bool, ParseError> {
-        let selector_list = self.try_parse_selector_list(selector)?;
+        let selector_list = self.cached_selector_list(selector)?;
         Ok(self.nodes[node_id].matches_selector_raw(&selector_list))
     }
 
@@ -198,8 +248,152 @@ impl BaseDocument {
     ///
     /// Non-element nodes never match and return `None`.
     pub fn closest(&self, node_id: NodeId, selector: &str) -> Result<Option<NodeId>, ParseError> {
-        let selector_list = self.try_parse_selector_list(selector)?;
+        let selector_list = self.cached_selector_list(selector)?;
         Ok(self.nodes[node_id].closest_raw(&selector_list))
+    }
+
+    /// sarko patch: a lone `#id` under a connected scope, answered from the id map instead of
+    /// a walk of the scope's subtree. `None` when it does not apply (other selectors, a
+    /// disconnected scope, duplicate ids): the caller walks.
+    fn query_id_fast(
+        &self,
+        scope: NodeId,
+        selector_list: &SelectorList<SelectorImpl>,
+    ) -> Option<Option<NodeId>> {
+        let [selector] = selector_list.slice() else {
+            return None;
+        };
+        if selector.len() != 1 {
+            return None;
+        }
+        let Some(Component::ID(id)) = selector.iter().next() else {
+            return None;
+        };
+        // The id map only holds connected elements.
+        if scope != self.root_node_id && !self.nodes.get(scope)?.flags.is_in_document() {
+            return None;
+        }
+        let node_id = match self.nodes_to_id.get(&*id.0).map(SmallVec::as_slice) {
+            None | Some([]) => return Some(None),
+            Some([node_id]) => *node_id,
+            Some(_) => return None,
+        };
+        // A strict descendant of the scope (the scope itself never matches).
+        let mut ancestor = self.nodes.get(node_id)?.parent;
+        while let Some(a) = ancestor {
+            if a == scope {
+                return Some(Some(node_id));
+            }
+            ancestor = self.nodes.get(a)?.parent;
+        }
+        Some(None)
+    }
+
+    /// sarko patch: selectors like `.filters [href]` (descendant/child combinators with a class
+    /// in an ancestor compound). Stylo filters on the rightmost compound and runs the full
+    /// matcher, ancestor walk included, on every element with an `href`; here the walk only
+    /// tests for the class and matches inside the subtrees of the outermost elements that
+    /// have it, where every match must lie. `on_match` gets matches in tree order and returns
+    /// true to stop. `None` when it does not apply: the caller uses stylo.
+    fn query_under_ancestor_class(
+        &self,
+        scope: NodeId,
+        selector_list: &SelectorList<SelectorImpl>,
+        mut on_match: impl FnMut(NodeId) -> bool,
+    ) -> Option<()> {
+        let [selector] = selector_list.slice() else {
+            return None;
+        };
+        let class = ancestor_class(selector)?;
+        let quirks_mode = BlitzNode(&self.nodes[self.root_node_id]).quirks_mode();
+        let mut caches = SelectorCaches::default();
+        let mut context = MatchingContext::new(
+            MatchingMode::Normal,
+            None,
+            &mut caches,
+            quirks_mode,
+            NeedsSelectorFlags::No,
+            MatchingForInvalidation::No,
+        );
+        let case = context.classes_and_ids_case_sensitivity();
+        // A class root at or above the scope would make descendants of the scope match
+        // without a root inside it.
+        let mut up = Some(scope);
+        while let Some(id) = up {
+            let node = self.nodes.get(id)?;
+            if node.is_element() && BlitzNode(node).has_class(class, case) {
+                return None;
+            }
+            up = node.parent;
+        }
+        let scope_node = BlitzNode(&self.nodes[scope]);
+        context.scope_element = scope_node.is_element().then(|| scope_node.opaque());
+
+        let mut stopped = false;
+        self.walk_descendants(scope, |node| {
+            if !(node.is_element() && BlitzNode(node).has_class(class, case)) {
+                return Walk::Children;
+            }
+            // An outermost class root: it cannot match itself (no class root above it).
+            self.walk_descendants(node.id, |inner| {
+                if inner.is_element()
+                    && matches_selector_list(selector_list, BlitzNode(inner), &mut context)
+                    && on_match(inner.id)
+                {
+                    stopped = true;
+                    return Walk::Stop;
+                }
+                Walk::Children
+            });
+            if stopped {
+                Walk::Stop
+            } else {
+                Walk::SkipChildren
+            }
+        });
+        Some(())
+    }
+
+    /// Preorder over the descendants of `root` (not `root` itself) through the child lists,
+    /// with an explicit stack (no parent or sibling lookups per step).
+    fn walk_descendants(&self, root: NodeId, mut visit: impl FnMut(&Node) -> Walk) {
+        let mut stack: SmallVec<[std::slice::Iter<'_, NodeId>; 32]> = SmallVec::new();
+        stack.push(self.nodes[root].children.iter());
+        while let Some(top) = stack.last_mut() {
+            let Some(&id) = top.next() else {
+                stack.pop();
+                continue;
+            };
+            let node = &self.nodes[id];
+            match visit(node) {
+                Walk::Children => stack.push(node.children.iter()),
+                Walk::SkipChildren => {}
+                Walk::Stop => return,
+            }
+        }
+    }
+
+    /// `try_parse_selector_list` through the document's selector cache.
+    pub fn cached_selector_list(
+        &self,
+        input: &str,
+    ) -> Result<SelectorList<SelectorImpl>, ParseError> {
+        let cacheable = SARKO_ALLOCATING_NEAR
+            .get()
+            .is_none_or(|near| near(self as *const Self as *const ()));
+        if !cacheable {
+            return self.try_parse_selector_list(input);
+        }
+        let mut cache = self.selector_cache.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(list) = cache.get(input) {
+            return Ok(list.clone());
+        }
+        let list = self.try_parse_selector_list(input)?;
+        if cache.len() >= SELECTOR_CACHE_MAX {
+            cache.clear();
+        }
+        cache.insert(input.into(), list.clone());
+        Ok(list)
     }
 
     pub fn try_parse_selector_list(
@@ -208,6 +402,32 @@ impl BaseDocument {
     ) -> Result<SelectorList<SelectorImpl>, ParseError> {
         let url_extra_data = self.url.url_extra_data();
         SelectorParser::parse_author_origin_no_namespace(input, &url_extra_data)
+    }
+}
+
+enum Walk {
+    Children,
+    SkipChildren,
+    Stop,
+}
+
+/// A class every match of `selector` has on a strict ancestor: one in a compound left of the
+/// rightmost, when every combinator is a descendant or child combinator.
+fn ancestor_class(selector: &Selector<SelectorImpl>) -> Option<&AtomIdent> {
+    let mut iter = selector.iter();
+    for _ in &mut iter {}
+    let mut class = None;
+    loop {
+        match iter.next_sequence() {
+            None => return class,
+            Some(Combinator::Descendant | Combinator::Child) => {}
+            Some(_) => return None,
+        }
+        for component in &mut iter {
+            if let (None, Component::Class(c)) = (class, component) {
+                class = Some(c);
+            }
+        }
     }
 }
 
