@@ -1103,6 +1103,11 @@
   Object.defineProperty(document, 'baseURI', { get: () => baseOf(document), configurable: true });
   // Document.URL / documentURI: the document's URL.
   for (const k of ['URL', 'documentURI']) if (!(k in document)) Object.defineProperty(document, k, { get: () => location.href, configurable: true });
+  // compatMode: Blitz lays every document out in no-quirks mode, so that is the mode it reports.
+  // ponytail: contentType is text/html for XHTML documents too (the parser choice is not exposed).
+  const DP = Object.getPrototypeOf(document);
+  if (!('compatMode' in DP)) Object.defineProperty(DP, 'compatMode', { get: () => 'CSS1Compat', enumerable: true, configurable: true });
+  if (!('contentType' in DP)) Object.defineProperty(DP, 'contentType', { get: () => 'text/html', enumerable: true, configurable: true });
   Object.defineProperty(globalThis.Node.prototype, 'baseURI', { get() { return baseOf(this.nodeType === 9 ? this : this.ownerDocument || document); }, configurable: true });
 })();
 
