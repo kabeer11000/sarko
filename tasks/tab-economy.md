@@ -145,6 +145,39 @@ Where compression would pay: a cold *disk* tier for tabs hibernated for hours (d
   show" (booted hidden, one change event to visible with hidden=false). No page-visibility WPT
   directory is checked in.
 
+### R2.2 Event-driven browser loop (done)
+- browser.rs `idle_update` waited at most 16 ms per idle turn (60 wake-ups/s with nothing to
+  do). Now, when nothing is polled, it waits for input (MsgWaitForMultipleObjectsEx,
+  QS_ALLINPUT) or the next JS due time (`App::next_js_due`: timers, rAF of the foreground tab,
+  50 ms socket/worker polls), capped at 500 ms. `App::polling()` (chrome/mod.rs) keeps the
+  16 ms cadence while something has no wake-up signal: loads, requests, pending scripts, the
+  tab-tooltip timer, the open panel/HUD, a tab drag; plus smooth wheel scrolling, autoscroll
+  and an attached DevTools in browser.rs. Painting frames is unchanged.
+- Process mode: the broker loop used minifb's 60 fps limiter when idle. It now uses the same
+  wait, and the broker's reader threads wake it with a posted WM_NULL for every message from a
+  content process (`chrome::win::wake_window`), so Dirty/Frame/State arrive without polling.
+  Content processes already slept until their next due time.
+- Measured: windowed browser.exe, simple.html, 8 s settle then 20 s, process CPU (15.6 ms
+  clock ticks, so +-0.8 ms/s per sample), base and new alternating:
+
+| renderer | base median (runs) | new median (runs) |
+|---|---|---|
+| GPU (D3D12, GTX 1070) | 10.2 ms/s (8: 3.9-17.2) | 4.3 ms/s (8: 1.6-13.3) |
+| CPU (SARKO_RENDER=cpu) | 3.9 ms/s (3) | 0.0 ms/s (3: 0, 0, 0) |
+| Edge headless, same page (11 processes) | 17.2 ms/s (3: 10.9-20.3), 321 MB private | |
+
+  The main loop now makes ~2 turns/s on an idle static page (traced). What remains on the GPU
+  path is two threads outside the loop (graphics driver), 1-3 clock ticks per 20 s.
+- Gates (new build): --selftest pixel-identical, --jstest PASS incl. both tab-economy checks,
+  --process 20/0, --jsrevive, --interaction 37/0, --forms 51/0, sarko-host and canvas host 0
+  failures. scripts/gate.sh new then base: visual scores identical on all 11 sites, revive the
+  same, WPT 0 regressions; scroll p95 new 17-21.5 ms vs base 17-28 ms; idle CPU of sites with
+  page timers moves both ways between runs (page work, not the loop). The gate's --jstest
+  FAILs in both builds on two checks the main tree's newer js.html added (perf-js merge).
+- Edge measurement: `--headless=new`, own profile, CPU summed per process id present in both
+  samples (processes come and go). Headless, so no compositor/GPU presentation in Edge's
+  number either way.
+
 ## 2. Image memory: design and measured opportunity (not implemented)
 
 ### Where decoded pixels live today

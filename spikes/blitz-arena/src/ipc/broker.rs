@@ -97,6 +97,7 @@ impl Content {
                     if mtx.send(m).is_err() {
                         return;
                     }
+                    crate::chrome::win::wake_window(); // the broker loop sleeps until input or this
                 }
                 Ok(None) => return,
                 Err(e) => {

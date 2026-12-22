@@ -175,6 +175,21 @@ impl App {
 
     /// Per-frame chrome upkeep: spinner, tooltip delay, favicons, panel refresh. Sets
     /// `chrome_dirty` only when something visible changed.
+    /// Work the browser loop polls for at frame rate because nothing signals it: loads,
+    /// requests and pending scripts, the tab tooltip timer, the open panel or HUD, a tab drag.
+    /// Otherwise the loop sleeps until input or the next JS due time (browser.rs idle_update).
+    pub fn polling(&self) -> bool {
+        self.tabs.iter().any(|t| is_loading(t) || t.root().is_some_and(|r| r.js.busy()))
+            || !self.handlers.is_empty()
+            || !self.script_reqs.is_empty()
+            || !self.js_fetch_reqs.is_empty()
+            || !crate::engine::QUEUE.lock().is_ok_and(|q| q.is_empty())
+            || self.shell.panel
+            || self.shell.settings.hud
+            || self.shell.drag.is_some()
+            || self.shell.hover_since.is_some_and(|t| t.elapsed().as_millis() < 700)
+    }
+
     pub fn chrome_tick(&mut self) {
         let now = Instant::now();
         if self.tabs.iter().any(is_loading) {
