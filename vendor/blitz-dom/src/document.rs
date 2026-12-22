@@ -1564,7 +1564,19 @@ impl BaseDocument {
         ids.sort_unstable();
         ids.dedup();
         for id in ids {
-            if self.get_node(id).is_some_and(|n| n.flags.is_in_document()) {
+            // Connected to a document: this one, or another document's tree kept here
+            // (createHTMLDocument: no browsing context, but its styles still load).
+            let mut top = id;
+            while let Some(p) = self.get_node(top).and_then(|n| n.parent) {
+                top = p;
+            }
+            // sarko's inert documents (createHTMLDocument, DOMParser) are rooted at a
+            // `#document-fragment` element (platform.js inertDocument).
+            let connected = self.get_node(top).is_some_and(|n| {
+                matches!(n.data, NodeData::Document(_))
+                    || n.element_data().is_some_and(|e| &*e.name.local == "#document-fragment")
+            });
+            if connected {
                 self.process_style_element(id);
             }
         }
