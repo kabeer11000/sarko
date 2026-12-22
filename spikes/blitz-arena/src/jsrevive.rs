@@ -118,6 +118,23 @@ const HOOKS: &str = "{ const log = [];
     if (!ok) console.log('hook points: ' + log.join() + ' | ' + recs);
     return ok ? 1 : 0; }; }";
 
+/// Parsed selectors cached in the document (vendor/blitz-dom query_selector.rs): run before
+/// hibernation, the same queries must give the same answers after revive in the child.
+const SELECTORS: &str = "{ const box = document.body.appendChild(document.createElement('div'));
+  box.innerHTML = '<ul class=sel-filters><li><a href=#/ id=sel-a class=x>a</a></li><li><a href=#/b class=x>b</a></li></ul>';
+  const run = () => [document.querySelector('#sel-a') === box.querySelector('a'), document.querySelectorAll('.sel-filters [href]').length,
+    document.querySelector('.sel-filters .x:not(#sel-a)').getAttribute('href'), box.querySelectorAll('li > a.x').length,
+    document.getElementById('sel-a').closest('.sel-filters') === box.firstChild, document.getElementById('sel-a').matches('ul a.x')].join();
+  globalThis.__selExpect = run();
+  globalThis.__selCheck = () => { const s = run(); if (s !== __selExpect || s !== 'true,2,#/b,2,true,true') console.log('selectors: ' + s); return s === __selExpect && s === 'true,2,#/b,2,true,true' ? 1 : 0; }; }";
+
+/// Words in the tab arena that look like system-heap pointers. The jstest tab already shows a
+/// few before the selector queries (also with the cache disabled): the check is that the
+/// queries add none.
+fn heap_hits(app: &App, i: usize) -> usize {
+    app.tabs[i].arena().map_or(usize::MAX, |a| a.audit().counts.get("heap").copied().unwrap_or(0))
+}
+
 /// Returns true on success. `jstest_url` is the file URL of tests/js.html.
 pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
     println!("engine: {}", js::engine_name());
@@ -141,7 +158,10 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
         println!("child: live Range and Selection still update: {ranges}");
         let hooks = call(app, 0, "__hookCheck");
         println!("child: custom element reactions and MutationObserver records still run: {hooks}");
-        let mut ok = v == expect && ion == 1.0 && jit0 == jit1 && intl == 1.0 && ranges == 1.0 && hooks == 1.0;
+        let sel = call(app, 0, "__selCheck");
+        let heap = heap_hits(app, 0);
+        println!("child: cached selectors answer as before hibernation: {sel}; arena audit: {heap} heap pointer(s)");
+        let mut ok = v == expect && ion == 1.0 && jit0 == jit1 && intl == 1.0 && ranges == 1.0 && hooks == 1.0 && sel == 1.0;
         paint(app, 0);
         println!("child: tab 0 painted (SVG background + inline SVG)");
         app.active = 1;
@@ -175,6 +195,11 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
     a.enter(|| js::eval(c, HOT, "jsrevive"));
     a.enter(|| js::eval(c, RANGES, "jsrevive-ranges"));
     a.enter(|| js::eval(c, HOOKS, "jsrevive-hooks"));
+    let heap0 = heap_hits(app, 0);
+    a.enter(|| js::eval(c, SELECTORS, "jsrevive-selectors"));
+    let sel = call(app, 0, "__selCheck");
+    let heap1 = heap_hits(app, 0);
+    println!("parent: selectors {sel}; arena audit heap pointers {heap0} before the queries, {heap1} after");
     let hooks = call(app, 0, "__hookCheck");
     println!("parent: custom element reactions and MutationObserver records: {hooks}");
     let mut v = 0.0;
@@ -199,7 +224,7 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
     if !err.trim().is_empty() {
         println!("--- child stderr ---\n{}", err.lines().take(20).collect::<Vec<_>>().join("\n"));
     }
-    let ok = hits == 0 && hooks == 1.0 && out.status.success() && String::from_utf8_lossy(&out.stdout).contains("JSREVIVE CHILD OK");
+    let ok = hits == 0 && hooks == 1.0 && sel == 1.0 && heap1 <= heap0 && out.status.success() && String::from_utf8_lossy(&out.stdout).contains("JSREVIVE CHILD OK");
     println!("JSREVIVE {}", if ok { "PASS" } else { "FAIL" });
     ok
 }

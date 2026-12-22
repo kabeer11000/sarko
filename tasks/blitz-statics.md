@@ -248,3 +248,20 @@ still there), a revive in another process dangles.
   Process diagnostics only: no arena data depends on them, nothing is saved with a snapshot.
 - `devtools::cdp::Devtools::gesture` (Input.synthesizeScrollGesture): main-thread state of the
   CDP server (system heap, outside arenas), like the rest of Devtools.
+
+## 2026-12-22: selector cache (sp-query stream, vendor/blitz-dom query_selector.rs)
+- `blitz_dom::SARKO_ALLOCATING_NEAR` (OnceLock<fn(*const ()) -> bool>): a fn pointer into the
+  exe image (no ASLR), set once in `engine::prewarm` before the statics arena is created
+  (outside every arena; same pattern as `SARKO_IMAGE_DECODER`). Not lazily initialised
+  inside an arena; no arena data depends on it.
+- `BaseDocument::selector_cache` (Mutex<HashMap<Box<str>, SelectorList>>): per document, in
+  the tab arena, not process-global. Only parses made while allocating in the document's own
+  arena are stored (the hook above), so embedder queries from outside the arena (favicon,
+  frames, embed page.rs) never put system-heap selectors into it. The HashMap's RandomState
+  keys live in the map itself (hibernated with it). Proof: `browser --selftest --jsrevive`
+  runs cached queries before hibernation (the audit's heap count does not grow), and the child
+  re-runs them after a cross-process revive with the same answers. The jstest tab shows a few
+  heap-looking words in every build; clearing the cache removed exactly one, which sits in the
+  unused 4th word of a 32-byte `Component::AttributeInNoNamespace` (enum padding with stack
+  garbage, never read; the same pattern appears in stylesheet selectors without the cache).
+- `Node::child_index_hint` (AtomicU32): plain per-node data, a verified hint; nothing global.
