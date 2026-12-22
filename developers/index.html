@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Developers - Sarko Project</title>
+  <meta name="description" content="Build Sarko from source.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M5 25V11a5 5 0 0 1 5-5h12a5 5 0 0 1 5 5v14z" fill="currentColor"/><rect x="2" y="25" width="28" height="3" rx="1.5" fill="currentColor"/></svg>Sarko Project</a>
+      <nav class="site-nav" aria-label="Main">
+      <ul>
+        <li><a href="/about/">About</a></li>
+        <li><a href="/download/">Download</a></li>
+        <li><a href="/docs/" aria-current="page">Documentation</a></li>
+        <li><a href="/status/">Status</a></li>
+        <li><a href="https://github.com/kabeer11000/sarko">Source</a></li>
+      </ul>
+      </nav>
+    </div>
+  </header>
+  <main id="content" class="wrap">
+<div class="prose">
+<h1>Developers</h1>
+<p class="lede">Build Sarko from source and run its test suites.</p>
+
+<h2>Requirements</h2>
+<ul>
+<li>Windows 10 or 11, x64</li>
+<li>Rust via rustup</li>
+<li>Visual Studio 2022 Build Tools with C++ and the Windows SDK</li>
+<li>clang</li>
+</ul>
+
+<h2>Build</h2>
+<pre><code>git clone https://github.com/kabeer11000/sarko
+cd sarko
+cargo build -p blitz-arena --release --bin browser --bin sarko_content
+cargo build -p blitz-arena --release --bin sarko-host</code></pre>
+<p>Keep the linker map from <code>target/release/deps/</code> next to the executable.</p>
+
+<h2>Test</h2>
+<pre><code>scripts/check.sh                              # all gates
+cargo test -p sarko                           # arena and snapshot tests
+browser --selftest                            # cross-process revive
+browser --selftest --jstest                   # JavaScript and DOM
+browser --selftest --wpt dom/ --wpt-jobs 8    # Web Platform Tests
+bench --quick                                 # benchmarks</code></pre>
+
+<h2>Repository</h2>
+<dl>
+<dt><code>src/</code></dt><dd>Arena, snapshot format, network.</dd>
+<dt><code>spikes/blitz-arena/</code></dt><dd>Engine, JavaScript bindings, renderer, browser, embedding host, benchmarks.</dd>
+<dt><code>vendor/</code></dt><dd>Patched third-party crates.</dd>
+<dt><code>tasks/</code></dt><dd>Design documents and plans.</dd>
+<dt><code>scripts/</code></dt><dd>Build, test and release scripts.</dd>
+</dl>
+
+<h2>Contributing</h2>
+<p>Read the <a href="/architecture/">architecture</a> first: every change must keep tabs revivable across processes. Open an <a href="https://github.com/kabeer11000/sarko/issues">issue</a> to discuss changes.</p>
+</div>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>&copy; 2026 Kabeers Network and the Sarko Project authors. All rights reserved.</p>
+      <ul>
+        <li><a href="https://github.com/kabeer11000/sarko">GitHub</a></li>
+        <li><a href="https://github.com/kabeer11000/sarko/releases">Releases</a></li>
+        <li><a href="https://github.com/kabeer11000/sarko/issues">Issues</a></li>
+      </ul>
+    </div>
+  </footer>
+</body>
+</html>

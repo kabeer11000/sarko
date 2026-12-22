@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Status - Sarko Project</title>
+  <meta name="description" content="Sarko conformance, performance, compatibility and roadmap.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M5 25V11a5 5 0 0 1 5-5h12a5 5 0 0 1 5 5v14z" fill="currentColor"/><rect x="2" y="25" width="28" height="3" rx="1.5" fill="currentColor"/></svg>Sarko Project</a>
+      <nav class="site-nav" aria-label="Main">
+      <ul>
+        <li><a href="/about/">About</a></li>
+        <li><a href="/download/">Download</a></li>
+        <li><a href="/docs/">Documentation</a></li>
+        <li><a href="/status/" aria-current="page">Status</a></li>
+        <li><a href="https://github.com/kabeer11000/sarko">Source</a></li>
+      </ul>
+      </nav>
+    </div>
+  </header>
+  <main id="content" class="wrap">
+<div class="prose">
+<h1>Status</h1>
+<p class="lede">Measured 15 December 2026 on Windows x64 unless noted.</p>
+<nav class="toc" aria-label="On this page">
+<ol>
+<li><a href="#conformance">Conformance</a></li>
+<li><a href="#hibernation">Hibernation</a></li>
+<li><a href="#performance">Performance</a></li>
+<li><a href="#platform">Platform</a></li>
+<li><a href="#next">Next</a></li>
+</ol>
+</nav>
+
+<h2 id="conformance">Conformance</h2>
+<div class="scroll">
+<table>
+<thead><tr><th scope="col">Suite</th><th scope="col" class="num">Passing</th></tr></thead>
+<tbody>
+<tr><td>Web Platform Tests</td><td class="num">239,395 / 300,578 (79.6%)</td></tr>
+<tr><td>Web Platform Tests, reftests</td><td class="num">5,288 / 9,908 (53.4%)</td></tr>
+<tr><td>Khronos WebGL conformance, subset</td><td class="num">20,695 / 22,399 (92.4%)</td></tr>
+<tr><td>WebGPU conformance, subset</td><td class="num">85%</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="hibernation">Hibernation</h2>
+<div class="scroll">
+<table>
+<thead><tr><th scope="col">Measurement</th><th scope="col" class="num">Result</th></tr></thead>
+<tbody>
+<tr><td>Revive into a waiting process</td><td class="num">3.9&ndash;6.7 ms</td></tr>
+<tr><td>Back navigation, Wikipedia article</td><td class="num">27 ms</td></tr>
+<tr><td>Back navigation, example.com</td><td class="num">7.6 ms</td></tr>
+<tr><td>Revived pixel-identical in a new process (320 of the Tranco top 500)</td><td class="num">318 / 320</td></tr>
+<tr><td>JavaScript running after revive (same 320 sites)</td><td class="num">320 / 320</td></tr>
+<tr><td>Crash rate, Tranco top 500</td><td class="num">0.8%</td></tr>
+<tr><td>Snapshot size, Wikipedia article (14 December)</td><td class="num">24&ndash;36 MB</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="performance">Performance</h2>
+<div class="scroll">
+<table>
+<thead><tr><th scope="col">Benchmark</th><th scope="col" class="num">Sarko</th><th scope="col" class="num">Microsoft Edge 159</th></tr></thead>
+<tbody>
+<tr><td>Speedometer 3.1</td><td class="num">1.09</td><td class="num">7.01</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="platform">Platform</h2>
+<div class="split">
+<section>
+<h3>Supported</h3>
+<ul>
+<li>CSS grid, flexbox, filters, transitions, animations, Web Animations</li>
+<li>ES modules, custom elements, shadow DOM, observers</li>
+<li>fetch, streams, XHR, WebSocket, EventSource, workers</li>
+<li>Forms, history, localStorage, IndexedDB, Intl</li>
+<li>Canvas 2D, WebGL 2, WebGPU</li>
+<li>Iframes, drag and drop</li>
+<li>H.264, AAC, VP9, Opus, Media Source Extensions</li>
+<li>Chrome DevTools Protocol subset</li>
+</ul>
+</section>
+<section>
+<h3>In development</h3>
+<ul>
+<li>Service workers and Cache API</li>
+<li>WebRTC and Web Audio</li>
+<li>Input method editors</li>
+<li>Accessibility</li>
+<li>Linux and macOS</li>
+</ul>
+</section>
+</div>
+
+<h2 id="next">Next</h2>
+<p>Targets for the first beta:</p>
+<ul>
+<li>Top 30 sites render close to Edge, without crashes or blank pages</li>
+<li>Logins on standard sites</li>
+<li>YouTube video playback</li>
+<li>First paint within 1.5 times Edge</li>
+<li>Revive under 5 ms for typical tabs</li>
+<li>Process per tab by default, with GPU rendering</li>
+<li>An in-process Rust embedding API that renders into the host's wgpu textures</li>
+</ul>
+</div>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>&copy; 2026 Kabeers Network and the Sarko Project authors. All rights reserved.</p>
+      <ul>
+        <li><a href="https://github.com/kabeer11000/sarko">GitHub</a></li>
+        <li><a href="https://github.com/kabeer11000/sarko/releases">Releases</a></li>
+        <li><a href="https://github.com/kabeer11000/sarko/issues">Issues</a></li>
+      </ul>
+    </div>
+  </footer>
+</body>
+</html>

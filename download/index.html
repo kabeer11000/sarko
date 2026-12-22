@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Download - Sarko Project</title>
+  <meta name="description" content="Download Sarko for Windows.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M5 25V11a5 5 0 0 1 5-5h12a5 5 0 0 1 5 5v14z" fill="currentColor"/><rect x="2" y="25" width="28" height="3" rx="1.5" fill="currentColor"/></svg>Sarko Project</a>
+      <nav class="site-nav" aria-label="Main">
+      <ul>
+        <li><a href="/about/">About</a></li>
+        <li><a href="/download/" aria-current="page">Download</a></li>
+        <li><a href="/docs/">Documentation</a></li>
+        <li><a href="/status/">Status</a></li>
+        <li><a href="https://github.com/kabeer11000/sarko">Source</a></li>
+      </ul>
+      </nav>
+    </div>
+  </header>
+  <main id="content" class="wrap">
+<div class="prose">
+<h1>Download</h1>
+<p class="lede">Alpha builds for Windows 10 and 11, x64.</p>
+<div class="actions">
+<a class="btn primary" href="https://github.com/kabeer11000/sarko/releases/tag/alpha-20261216-1">alpha-20261216-1</a>
+<a class="btn" href="https://github.com/kabeer11000/sarko/releases">All releases</a>
+</div>
+
+<h2>Requirements</h2>
+<ul>
+<li>Windows 10 or 11, 64-bit</li>
+<li>GPU with Vulkan or DirectX 12 (software rendering with <code>SARKO_RENDER=cpu</code>)</li>
+</ul>
+
+<h2>Contents</h2>
+<dl>
+<dt><code>browser.exe</code></dt><dd>The Sarko browser.</dd>
+<dt><code>sarko_host.exe</code></dt><dd>The embedding host.</dd>
+<dt><code>dxcompiler.dll</code></dt><dd>Shader compiler.</dd>
+</dl>
+<p>Keep all files in one folder.</p>
+
+<h2>Usage</h2>
+<pre><code>browser.exe [--fresh] [url ...]</code></pre>
+<div class="scroll">
+<table>
+<tbody>
+<tr><td><kbd>F5</kbd>, <kbd>Ctrl</kbd>+<kbd>R</kbd></td><td>Reload</td></tr>
+<tr><td>Hibernate button</td><td>Hibernate the current tab; select the tab to restore it</td></tr>
+<tr><td><code>--fresh</code></td><td>Start without restoring the last session</td></tr>
+<tr><td><code>SARKO_PROCESS=1</code></td><td>One sandboxed process per tab</td></tr>
+<tr><td><code>SARKO_RENDER=cpu</code></td><td>Software rendering</td></tr>
+<tr><td><code>SARKO_SCALE=1.5</code></td><td>Display scale override</td></tr>
+<tr><td><code>SARKO_DATA=&lt;folder&gt;</code></td><td>Profile folder</td></tr>
+</tbody>
+</table>
+</div>
+<p>Snapshots are tied to the build that wrote them. Report issues on <a href="https://github.com/kabeer11000/sarko/issues">GitHub</a>.</p>
+</div>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>&copy; 2026 Kabeers Network and the Sarko Project authors. All rights reserved.</p>
+      <ul>
+        <li><a href="https://github.com/kabeer11000/sarko">GitHub</a></li>
+        <li><a href="https://github.com/kabeer11000/sarko/releases">Releases</a></li>
+        <li><a href="https://github.com/kabeer11000/sarko/issues">Issues</a></li>
+      </ul>
+    </div>
+  </footer>
+</body>
+</html>
