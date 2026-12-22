@@ -155,6 +155,17 @@ impl crate::document::BaseDocument {
         self.snapshots.clear();
 
         let mut sets = self.animations.sets.write();
+        // sarko patch: an element without style data is not rendered: it left the document or
+        // sits in a `display: none` subtree (the traversal drops those styles; CSS Animations:
+        // such elements' animations end). Their sets were never cancelled, so
+        // has_active_animations stayed set and every frame repainted: Reddit's spinners,
+        // hidden or moved into hidden containers after load, kept the page at 60 fps.
+        for (key, set) in sets.iter_mut() {
+            let id = NodeId::from_u64(key.node.id() as u64);
+            if !self.nodes.get(id).is_some_and(|n| n.flags.is_in_document() && n.primary_styles().is_some()) {
+                set.cancel_all_animations();
+            }
+        }
         for set in sets.values_mut() {
             set.clear_canceled_animations();
             for animation in set.animations.iter_mut() {

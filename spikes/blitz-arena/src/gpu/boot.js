@@ -3,7 +3,12 @@
 // The API itself (webgpu.js) is evaluated on first use, so pages without WebGPU pay nothing.
 const g = globalThis;
 let mod = null;
-const api = () => mod || (mod = new Function('N', 'OP', N(OP.module))(N, OP));
+// Classes made on first use get their WebIDL @@toStringTag then (conform-last.js tags boot ones).
+const tagged = (m) => {
+  for (const [n, K] of Object.entries(m.classes || {})) if (typeof K === 'function' && K.prototype && !Object.prototype.hasOwnProperty.call(K.prototype, Symbol.toStringTag)) Object.defineProperty(K.prototype, Symbol.toStringTag, { value: n, configurable: true });
+  return m;
+};
+const api = () => mod || (mod = tagged(new Function('N', 'OP', N(OP.module))(N, OP)));
 
 // Selftest introspection (src/gpu/selftest.rs): [log entries, released, table objects, compositor canvases].
 Object.defineProperty(g, '__sarko_gpu_stats', { value: () => Array.from(N(OP.stats)), configurable: true });
@@ -51,7 +56,7 @@ if (g.isSecureContext !== false) {
 }
 // WebGL (webgl.js, evaluated on the first WebGL context) and getContext for both APIs.
 let glmod = null;
-const gl = () => glmod || (glmod = new Function('N', 'OP', N(OP.glModule))(N, OP));
+const gl = () => glmod || (glmod = tagged(new Function('N', 'OP', N(OP.glModule))(N, OP)));
 const glNames = ['WebGLRenderingContext', 'WebGL2RenderingContext', 'WebGLObject', 'WebGLBuffer', 'WebGLFramebuffer', 'WebGLProgram', 'WebGLRenderbuffer',
   'WebGLShader', 'WebGLTexture', 'WebGLVertexArrayObject', 'WebGLSampler', 'WebGLQuery', 'WebGLSync', 'WebGLTransformFeedback', 'WebGLUniformLocation',
   'WebGLActiveInfo', 'WebGLShaderPrecisionFormat', 'WebGLContextEvent'];

@@ -69,8 +69,12 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             let cmd = arg(0).int();
             d.flush_pending_styles(); // <style> text set since the last tick
             if matches!(cmd, 3 | 4 | 8..=11 | 13) {
-                // Rules change style without a DOM change: the next forced reflow must resolve.
+                // Rules change style without a DOM change: the next forced reflow must resolve,
+                // and a frame callback that only edits rules must still repaint (jsdom run_frame).
                 d.forced_layout_key = (u64::MAX, u64::MAX);
+                // SAFETY: `p` is the live root of the calling page (jsdom::native contract); the
+                // write goes to a field disjoint from the `doc` borrow.
+                unsafe { (*p).js.dirty = true };
             }
             match cmd {
                 0 => Ret::List(d.stylesheet_owner_nodes().map(|n| n.as_u64() as f64).collect()),

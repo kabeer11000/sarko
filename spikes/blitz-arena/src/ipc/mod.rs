@@ -70,6 +70,9 @@ pub enum Msg {
     /// Another process changed localStorage of `origin` (op 301 set, 302 remove, 303 clear):
     /// update the cached area (ipc/services.rs).
     LsChanged { origin: String, op: u16, key: String, value: String },
+    /// The tab went on or off screen (tab switch): hidden, it gets no animation frames and
+    /// throttled timers (App::visible).
+    Visible { visible: bool },
     /// Test hook: fault inside the content process (crash isolation selftest).
     Crash,
     /// A drag from another application over the window (src/dnd `OsEvent`): kind 0 enter
@@ -247,6 +250,7 @@ impl Msg {
             }
             Msg::LsChanged { origin, op, key, value } => w.u8(22).str(origin).u32(*op as u32).str(key).str(value),
             Msg::Call { id, op, url, a, b, reply } => w.u8(74).u32(*id).u32(*op as u32).str(url).str(a).str(b).u8(*reply as u8),
+            Msg::Visible { visible } => w.u8(23).u8(*visible as u8),
             Msg::Crash => w.u8(9),
             Msg::Ready { backend, fonts, init_us, probe } => w.u8(64).str(backend).u32(*fonts).u64(*init_us).str(probe),
             Msg::State { url, title, loading, history, hist, hover, cursor } => w.u8(65).str(url).str(title).u8(*loading as u8).strs(history).u32(*hist).str(hover).str(cursor),
@@ -311,6 +315,7 @@ impl Msg {
             }
             22 => Msg::LsChanged { origin: r.str()?, op: r.u32()? as u16, key: r.str()?, value: r.str()? },
             74 => Msg::Call { id: r.u32()?, op: r.u32()? as u16, url: r.str()?, a: r.str()?, b: r.str()?, reply: r.u8()? != 0 },
+            23 => Msg::Visible { visible: r.u8()? != 0 },
             9 => Msg::Crash,
             64 => Msg::Ready { backend: r.str()?, fonts: r.u32()?, init_us: r.u64()?, probe: r.str()? },
             65 => Msg::State { url: r.str()?, title: r.str()?, loading: r.u8()? != 0, history: r.strs()?, hist: r.u32()?, hover: r.str()?, cursor: r.str()? },

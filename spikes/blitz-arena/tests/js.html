@@ -124,6 +124,24 @@ body { font-family: sans-serif; margin: 20px }
   // compat: an element id never shadows an interface the boot scripts define (Wikipedia's
   // <h2 id="History">), and pages own node.__id (Lit stores reactive property `id` there: Reddit).
   check('named access does not shadow History/Storage; pages own node.__id', (() => { 'use strict'; const d = document.createElement('div'); let ok; try { d.__id = 7; box.appendChild(d); ok = d.__id === 7 && d.parentNode === box && d.isConnected; d.remove(); } catch (e) { ok = false; } return ok && typeof History === 'function' && history instanceof History && typeof Storage === 'function' && window.History !== document.getElementById('History'); })());
+  // youtube: what attestation scripts check (tasks/youtube.md). Platform functions are built-ins
+  // in every realm (an iframe's toString on the parent's functions), with WebIDL names and tags;
+  // the initial about:blank is complete; navigator.languages matches Accept-Language.
+  check('platform functions are native in every realm, named and tagged', (() => {
+    const f = document.createElement('iframe'); box.appendChild(f);
+    const w = f.contentWindow;
+    const nat = (fn, name) => w.Function.prototype.toString.call(fn) === 'function ' + name + '() {\n    [native code]\n}' && Function.prototype.toString.call(fn) === w.Function.prototype.toString.call(fn);
+    const parts = {
+      toString: nat(document.createElement, 'createElement') && nat(EventTarget.prototype.addEventListener, 'addEventListener') && nat(Object.getOwnPropertyDescriptor(Navigator.prototype, 'userAgent').get, 'userAgent'),
+      name: document.createElement.name === 'createElement', tag: String(document.createEvent('MouseEvents')) === '[object MouseEvent]',
+      blank: w.document.readyState === 'complete', dpr: w.devicePixelRatio === devicePixelRatio, screen: w.screen.width === screen.width,
+      nav: navigator.languages.join() === 'en-US,en' && navigator.hardwareConcurrency >= 1 && String(navigator.userActivation) === '[object UserActivation]' && String(locationbar) === '[object BarProp]',
+    };
+    f.remove();
+    const bad = Object.keys(parts).filter((k) => !parts[k]);
+    if (bad.length) document.getElementById('results').append(' [' + bad.join(',') + ' dpr ' + devicePixelRatio + ' screen ' + screen.width + ']');
+    return !bad.length;
+  })());
   // compat: identical scoped shadow styles are kept once (Reddit: 1290 copies, 122 MB of CSS);
   // a copy takes the CSS over when the element carrying it leaves the document.
   check('shared shadow <style> survives its first carrier leaving', (() => {
@@ -136,6 +154,25 @@ body { font-family: sans-serif; margin: 20px }
     const after = col(b) === 'rgb(1, 2, 3)';
     b.remove();
     return both && after;
+  })());
+  // perf: one sheet adopted by several component types is kept once for all of them (Reddit:
+  // one 248 KB sheet in 31 types); :host rules still follow each host's tag, rules stay inside
+  // the trees that hold the sheet, and the copy in a second type takes over when the first leaves.
+  check('shadow sheet shared across host tags stays scoped', (() => {
+    const css = ':host { display: block; width: 7px } :host(.w) { width: 9px } p { color: rgb(4, 5, 6) } ::slotted(i) { color: rgb(7, 8, 9) }';
+    const def = (t) => customElements.define(t, class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<style>' + css + '</style><p>t</p><slot></slot>'; } });
+    def('x-share-a'); def('x-share-b');
+    const col = (el) => getComputedStyle(el.shadowRoot.querySelector('p')).color;
+    const a = document.createElement('x-share-a'), b = document.createElement('x-share-b');
+    b.className = 'w'; b.innerHTML = '<i>s</i>';
+    const outside = document.createElement('p'); outside.textContent = 'o';
+    document.body.append(a, b, outside);
+    const ok = col(a) === 'rgb(4, 5, 6)' && col(b) === 'rgb(4, 5, 6)' && getComputedStyle(outside).color !== 'rgb(4, 5, 6)'
+      && getComputedStyle(a).width === '7px' && getComputedStyle(b).width === '9px' && getComputedStyle(b.firstChild).color === 'rgb(7, 8, 9)';
+    a.remove();
+    const after = col(b) === 'rgb(4, 5, 6)' && getComputedStyle(b).width === '9px';
+    b.remove(); outside.remove();
+    return ok && after;
   })());
   // compat: :defined matches built-in elements and upgraded custom elements (Reddit hides
   // :not(:defined) and stayed blank while html itself matched).
@@ -207,6 +244,22 @@ body { font-family: sans-serif; margin: 20px }
   check('Event defaults (cancelable false)', !ce.defaultPrevented && new MouseEvent('click').clientX === 0 && new KeyboardEvent('keydown', { key: 'a' }).key === 'a');
   check('window self-references', window.parent === window && window.top === window && window.frames === window && window.self === window && window.frameElement === null);
   check('named element access', window.grid === grid && typeof window.nosuchid === 'undefined');
+  // By name (form/img/embed/object), cached per name until such an element enters, leaves or
+  // is renamed (op 921); other tree changes keep the cache.
+  check('named access by name follows insert, rename and removal', (() => {
+    const miss = window.sknamed === undefined;
+    const f = document.createElement('form'); f.setAttribute('name', 'sknamed');
+    document.body.appendChild(f);
+    const hit = window.sknamed === f && 'sknamed' in window;
+    document.body.appendChild(document.createElement('div')); // unrelated change
+    const still = window.sknamed === f;
+    f.setAttribute('name', 'sknamed2');
+    const renamed = window.sknamed === undefined && window.sknamed2 === f;
+    const d = document.createElement('div'); d.setAttribute('name', 'sknamed3'); document.body.appendChild(d); // not a named kind
+    const notNamed = window.sknamed3 === undefined;
+    f.remove(); d.remove();
+    return miss && hit && still && renamed && notNamed && window.sknamed2 === undefined;
+  })());
   check('getComputedStyle from Stylo', getComputedStyle(grid).display === 'grid' && getComputedStyle(results).getPropertyValue('font-family').length > 0);
   check('offset/client geometry', grid.offsetWidth > 0 && grid.clientWidth > 0 && grid.offsetParent !== undefined);
   const sc = structuredClone({ d: new Date(5), m: new Map([[1, { a: [1] }]]), u: undefined });
@@ -238,6 +291,62 @@ body { font-family: sans-serif; margin: 20px }
     check('drop-down <select> box: label height, widest-option width', a.height === 24 && a.width > 40 && b.height >= 15 && b.height <= 24 && b.width > a.width - 20);
   })();
 
+  // HTML dirty value flag: a value set by script survives defaultValue changes; reset restores
+  // the default. The input has no layout box yet (no editor until script needs one).
+  (() => {
+    const f = document.createElement('form'), i = document.createElement('input');
+    f.appendChild(i);
+    document.body.appendChild(f);
+    i.setAttribute('value', 'd1');
+    const a = i.value === 'd1';
+    i.value = 'typed';
+    i.defaultValue = '';
+    const b = i.value === 'typed' && i.getAttribute('value') === '';
+    f.reset();
+    const c = i.value === '';
+    i.setAttribute('value', 'd2');
+    const d = i.value === 'd2';
+    f.remove();
+    check('input dirty value flag: value vs defaultValue, form reset', a && b && c && d);
+  })();
+  // Checkbox checkedness: the checked setter (dirty: defaultChecked no longer applies), and
+  // click() toggling before dispatch, undone when cancelled, then input and change.
+  (() => {
+    const c = document.createElement('input');
+    c.type = 'checkbox';
+    document.body.appendChild(c);
+    const ev = [];
+    c.addEventListener('click', () => ev.push('click:' + c.checked));
+    c.addEventListener('input', () => ev.push('input'));
+    c.addEventListener('change', () => ev.push('change'));
+    c.checked = true;
+    const a = c.checked && !c.hasAttribute('checked');
+    c.click();
+    const b = !c.checked && ev.join() === 'click:false,input,change';
+    c.addEventListener('click', (e) => e.preventDefault(), { once: true });
+    c.click();
+    const d = !c.checked && ev.join() === 'click:false,input,change,click:true';
+    c.defaultChecked = true;
+    const e = !c.checked && c.hasAttribute('checked');
+    c.remove();
+    check('checkbox checked setter, click() activation and cancel, dirty checkedness', a && b && d && e);
+  })();
+  // DOM replace all: removed children script still holds stay valid nodes.
+  (() => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const held = document.createElement('x-held');
+    host.append(held, document.createElement('span'));
+    host.innerHTML = '';
+    const b = document.createElement('b');
+    host.appendChild(b);
+    host.textContent = 'x';
+    let shadow = false;
+    try { held.attachShadow({ mode: 'open' }); shadow = true; } catch (e) {}
+    host.remove();
+    check('innerHTML / textContent keep removed nodes script holds', held.localName === 'x-held' && held.parentNode === null && shadow && b.localName === 'b' && host.childNodes.length === 1);
+  })();
+
   // Asynchronous checks; the page finishes when all settle (or after 5 s).
   const later = (name, p) => Promise.race([p, new Promise((r) => setTimeout(() => r(false), 5000))]).then((ok) => check(name, !!ok), (e) => check(name + ': ' + e, false));
   const log = [];
@@ -251,10 +360,44 @@ body { font-family: sans-serif; margin: 20px }
     setTimeout(() => res(log[0] === 'micro' && log.includes('msg:1') && log.indexOf('t1') < log.indexOf('t2')), 50);
   });
   const all = [
+    later('Fullscreen API: requestFullscreen without activation rejects; exitFullscreen without one rejects', (() => {
+      const d = document.createElement('div'); box.appendChild(d);
+      let err = 0; d.addEventListener('fullscreenerror', () => err++);
+      return d.requestFullscreen().then(() => false, (e) => e instanceof TypeError && document.fullscreenElement === null && document.fullscreenEnabled === true)
+        .then((a) => document.exitFullscreen().then(() => false, (e) => a && e instanceof TypeError && err === 1)).finally(() => d.remove());
+    })()),
     later('setTimeout', new Promise((r) => setTimeout(() => { document.getElementById('later').textContent = 'timer fired'; r(true); }, 30))),
     later('fetch', fetch(location.href).then((r) => r.text()).then((t) => { document.getElementById('fetched').textContent = 'fetched ' + t.length + ' bytes'; return t.includes('js test'); })),
     later('event loop: microtask, timers in order, MessageChannel', loopOrder),
     later('requestAnimationFrame (performance.now timestamps)', new Promise((r) => requestAnimationFrame((t) => r(typeof t === 'number' && Math.abs(t - performance.now()) < 1000)))),
+    // React's value tracker is an own accessor on the input; focusing must not replace it.
+    later('focus keeps own value accessors (React value tracker)', new Promise((r) => {
+      const i = document.createElement('input');
+      document.body.appendChild(i);
+      const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(i), 'value');
+      let tracked = null;
+      Object.defineProperty(i, 'value', { configurable: true, get() { return d.get.call(this); }, set(v) { tracked = v; d.set.call(this, v); } });
+      i.focus();
+      setTimeout(() => { i.value = 'x'; const ok = tracked === 'x' && i.value === 'x'; i.blur(); i.remove(); r(ok); }, 100);
+    })),
+    // Fragment navigation and pushState in a frame stay in its document (hash routers); the
+    // fragment of the frame's URL is kept.
+    later('frame: fragment navigation, popstate, pushState, URL fragment kept', new Promise((r) => {
+      const f = document.createElement('iframe');
+      f.src = 'frame-hash.html#start';
+      f.onload = () => {
+        f.onload = () => r(false); // a second load: the frame was reloaded
+        const w = f.contentWindow, doc = f.contentDocument, start = w.location.hash === '#start';
+        let pop = 0;
+        w.addEventListener('popstate', () => pop++);
+        w.location.replace('#/route');
+        const frag = f.contentDocument === doc && w.location.hash === '#/route' && pop === 1;
+        w.history.pushState({ a: 1 }, '', '?q=1');
+        const pushed = f.contentDocument === doc && w.location.search === '?q=1' && w.history.state.a === 1;
+        setTimeout(() => { f.remove(); r(start && frag && pushed); }, 50);
+      };
+      document.body.appendChild(f);
+    })),
     later('MutationObserver', new Promise((r) => { const mo = new MutationObserver((recs) => r(recs[0].type === 'childList' && recs[0].addedNodes.length === 1)); mo.observe(grid, { childList: true }); grid.appendChild(document.createElement('span')); })),
     // The heading: #grid sits below the results list, out of view once layout is current.
     later('IntersectionObserver (real geometry)', new Promise((r) => new IntersectionObserver((es) => r(es[0].isIntersecting && es[0].intersectionRatio > 0)).observe(document.getElementById('title')))),

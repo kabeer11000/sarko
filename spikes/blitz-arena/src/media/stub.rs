@@ -5,6 +5,10 @@ use crate::js::{Arg, Ret};
 pub fn native(_: *mut Root, op: i32, _: &[Arg]) -> Ret {
     Ret::Throw(format!("media op {op} unavailable"))
 }
+pub fn audible(_slot: usize) -> bool {
+    false
+}
+pub fn set_hidden(_slot: usize, _hidden: bool) {}
 pub mod selftest {
     pub fn run(_: &mut crate::engine::App, _: bool) -> bool {
         false

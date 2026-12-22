@@ -24,6 +24,9 @@ pub(crate) const MAX_SUBDOCUMENT_DEPTH: usize = 10;
 pub(crate) struct IframeLoad {
     pub(crate) request_id: Option<usize>,
     pub(crate) abort_controller: AbortController,
+    /// sarko patch: the fragment of the URL being loaded. Fetch never sends it, so the response
+    /// URL lacks it; the document's URL keeps it (HTML navigation), or hash routers see no hash.
+    pub(crate) fragment: Option<String>,
 }
 
 /// A [`NavigationProvider`] given to iframe sub-documents. It routes
@@ -54,8 +57,20 @@ impl BaseDocument {
         base_url: Option<String>,
         abort_signal: AbortSignal,
     ) -> DocumentConfig {
+        // sarko patch: the parent's device scale from the start (devicePixelRatio, screen and
+        // media queries agree across frames before the first layout syncs the size), at the
+        // iframe's laid-out size or the default 300x150 CSS px.
+        let s = self.viewport.scale();
+        let size = self.get_node(node_id).map(|n| n.final_layout().size).filter(|z| z.width > 0.0 && z.height > 0.0);
+        let (w, h) = size.map_or((300.0, 150.0), |z| (z.width, z.height));
+        let viewport = blitz_traits::shell::Viewport {
+            color_scheme: self.viewport.color_scheme,
+            window_size: ((w * s) as u32, (h * s) as u32),
+            hidpi_scale: self.viewport.hidpi_scale,
+            zoom: self.viewport.zoom,
+        };
         DocumentConfig {
-            viewport: None,
+            viewport: Some(viewport),
             base_url,
             ua_stylesheets: vec![UserAgentStylesheet::default_sheet()],
             net_provider: Some(self.net_provider.clone()),
@@ -93,6 +108,7 @@ impl BaseDocument {
             IframeLoad {
                 request_id,
                 abort_controller,
+                fragment: None,
             },
         );
         signal
@@ -136,6 +152,9 @@ impl BaseDocument {
             DocumentSrcHandler,
         );
         let signal = self.new_iframe_generation(node_id, Some(handler.request_id()));
+        if let Some(load) = self.iframe_loads.get_mut(&node_id) {
+            load.fragment = url.fragment().map(str::to_string);
+        }
         // sarko patch: a document request's Accept (Fetch, destination "iframe"); the embedder
         // also recognises iframe documents by it (charset sniffing, initiatorType).
         let mut request = stamped_request(url, Some(&signal));
@@ -213,6 +232,17 @@ impl BaseDocument {
         let load = self.iframe_loads.get_mut(&node_id).unwrap();
         load.request_id = None;
         let signal = load.abort_controller.signal.clone();
+        // sarko patch: the response URL takes the request URL's fragment when it has none.
+        let resolved_url = match (resolved_url, load.fragment.take()) {
+            (Some(u), Some(frag)) => Some(match Url::parse(&u) {
+                Ok(mut parsed) if parsed.fragment().is_none() => {
+                    parsed.set_fragment(Some(&frag));
+                    parsed.to_string()
+                }
+                _ => u,
+            }),
+            (u, _) => u,
+        };
 
         let node_is_iframe = self
             .get_node(node_id)

@@ -34,6 +34,8 @@ Measured with the bench + corpus, not by feel:
   network, storage and GPU -- process-model.md, sandbox.md; storage, GPU scenes, clipboard,
   pickers, downloads, auth brokered; default blocked by media and scroll frame time -- process2.md
 - [todo] P0 Multitasking: tab lifecycle states, keep-alive, warm hibernation, budget manager -- multitasking.md
+- [wip] P0 Tab economy: hidden-tab timer throttling + rAF/video pause (done, also process mode), image
+  decode at display size + discard (design), template arenas (design + blocker) -- tab-economy.md
 - [wip] P0 Fast reloads / revisits / back-forward: HTTP cache modes, cached documents, bfcache via
   hibernation (done); JS stencil cache and per-document boot cost (open) -- reload-cache.md
 - [wip] P0 New-document JS setup: self-hosted + script stencil caches, conform.js walk removed
@@ -127,6 +129,7 @@ Measured with the bench + corpus, not by feel:
 
 ## Rendering and performance
 - [wip] P0 sarko vs Edge main-thread perf (scroll/hover/idle fixed; open: CSS animations on the compositor, first paint, window named lookups) -- perf2.md
+- [wip] P0 page load / idle vs Edge (perf-load): named access off the full matcher, shared shadow sheets, no frame when nothing changed; Reddit idle 501 -> 67 ms/s (Edge 222), load 9.5 -> 6.5 s (Edge 1.3); open: forced reflows during load, whole-document tag/name queries -- perf-load.md
 - [wip] P0 Locked frame rate while scrolling/animating: rAF per display refresh (done), frame trace + bench --only scroll (done); open: render-thread CPU, paint generation, tiles, compositor animations, async scroll -- compositor.md
 - [done] P0 icon.kitchen: CSS Font Loading API (FontFace, document.fonts), drop-down <select> rendering, mirror copy budget, unreachable canvases freed; open: grid paint culling, select popup, general detached-node GC -- sitefix.md
 - [done] GPU renderer outside the arena -- gpu-render.md
@@ -142,10 +145,11 @@ Measured with the bench + corpus, not by feel:
   document (arena), #id/.class/tag fast paths, scope-rooted walk; (2) style damage compares
   whole ComputedValues (`accumulate_damage_for` -> `PartialEq::eq`, 52% of render in
   ES6-Complex): compare per-struct Arcs first; (3) restyle breadth on class toggles.
-- [todo] P1 Speedometer suites that never finish (repro: `SARKO_SPEEDOMETER_SUITES=<name>
-  bench --only speedometer --quick`; details speedometer.md): TodoMVC-React-Redux
-  (CompletingAllItems sees < 100 `.toggle`), NewsSite-Next (navbar gone after the first
-  client-side route change), Perf-Dashboard ("Unexpected fetching of /data/measurement-set-*").
+- [done] P1 Speedometer suites that never finished (TodoMVC-React-Complex-DOM, TodoMVC-React-Redux,
+  NewsSite-Next, Perf-Dashboard): all 20 suites finish (sp-react stream, speedometer.md).
+- [todo] P2 jsrevive's "selector queries add no heap pointers" audit is flaky (base fails 1 of
+  3 under load; any blitz-dom code change shifts it): node ThinVecs on the system heap
+  (speedometer.md, sp-react "What remains").
 - [todo] P1 Memory: TodoMVC-React-Redux (Speedometer) tab arena 377 MB / JS heap 94 MB after
   load, 860 MB / 210 MB after adding 100 todos (Edge: tens of MB) -- speedometer.md.
 

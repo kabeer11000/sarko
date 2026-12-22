@@ -7,8 +7,10 @@ use std::collections::HashMap;
 
 mod html;
 mod slots;
+mod styles;
 pub use html::native;
 pub use slots::after_op;
+pub use styles::scope_css;
 
 // Shadow DOM. Blitz has no shadow trees, so the native tree is the *composed* (flat) tree
 // that Blitz styles and renders: host > <sarko-shadow-root style=display:contents> > shadow
@@ -16,7 +18,7 @@ pub use slots::after_op;
 // fallback content). Unassigned light nodes are detached. The logical tree page JS sees is
 // kept here and every structural op is translated: light children of hosts and fallback
 // children of slots have logical parents/children lists. Shadow <style> text is rewritten to
-// approximate scoping (selectors prefixed with the host tag, :host / ::slotted mapped).
+// approximate scoping (styles.rs).
 
 #[derive(Default)]
 pub struct Shadow {
@@ -25,14 +27,8 @@ pub struct Shadow {
     pub(crate) light: HashMap<u64, Vec<u64>>,
     pub(crate) fallback: HashMap<u64, Vec<u64>>,
     pub(crate) lparent: HashMap<u64, u64>,
-    /// style element -> hash of the text we last wrote into it
-    scoped: HashMap<u64, u64>,
-    /// Scoping is by host tag, so every instance of a component gets the same scoped CSS
-    /// (Reddit: 1290 shadow <style>s, 122 MB, 85 distinct). One element per distinct text
-    /// carries it; the copies stay empty. css hash -> (carrier element, css); element -> css
-    /// hash for the empty copies, so one is promoted when the carrier leaves the document.
-    canon: HashMap<u64, (u64, String)>,
-    copies: HashMap<u64, u64>,
+    /// Scoped shadow <style>s: who carries which piece of which sheet (styles.rs).
+    styles: styles::Styles,
     /// shadow root -> its flags (html::CLOSED etc.; DOM "shadow root" mode, delegates focus,
     /// clonable, serializable, declarative, slot assignment). Absent = open, all false.
     pub(crate) flags: HashMap<u64, u32>,
@@ -137,8 +133,8 @@ impl Shadow {
             affected.extend(self.host_of_tree(doc, p));
         }
         detach(doc, n);
-        if !self.canon.is_empty() {
-            self.promote_copies(doc); // the removed subtree may have held a shared style's carrier
+        if !self.styles.is_empty() {
+            self.promote_styles(doc); // the removed subtree may have held a shared style's carrier
         }
         affected
     }
@@ -285,207 +281,14 @@ impl Shadow {
                 doc.mutate().append_children(s, &want);
             }
         }
-        // Approximate style scoping for <style> elements of this shadow tree.
-        let tag = doc.get_node(nid(host)).and_then(|n| n.element_data()).map(|e| e.name.local.to_string()).unwrap_or_default();
-        self.promote_copies(doc);
+        // Approximate style scoping for <style> elements of this shadow tree (styles.rs).
         let found = doc.query_selector_all_in(rid, "style").map(|v| v.to_vec()).unwrap_or_default();
-        for st in in_tree(self, doc, found) {
-            let k = st.as_u64();
-            let text = doc.get_node(st).map(|n| n.text_content()).unwrap_or_default();
-            let h = hash_str(&text);
-            if self.scoped.get(&k) == Some(&h) {
-                continue;
-            }
-            self.copies.remove(&k);
-            let css = scope_css(&text, &tag);
-            let ch = hash_str(&css);
-            // ponytail: an empty copy drops a repeat of rules already in the cascade, which only
-            // moves where identical rules sit in source order; per-root cascade data (as
-            // browsers keep) is the real upgrade.
-            let carried = self.canon.get(&ch).is_some_and(|&(c, _)| c != k && self.carries(doc, c, ch));
-            let written = if carried {
-                self.copies.insert(k, ch);
-                String::new()
-            } else {
-                self.canon.insert(ch, (k, css.clone()));
-                css
-            };
-            self.scoped.insert(k, hash_str(&written));
-            set_text(doc, st, &written);
-        }
-    }
-
-    /// `c` is in the document and still holds the scoped CSS hashed `ch`.
-    fn carries(&self, doc: &BaseDocument, c: u64, ch: u64) -> bool {
-        // The carrier's recorded text hash is the hash of the CSS it was given (`ch`).
-        self.scoped.get(&c) == Some(&ch) && !self.copies.contains_key(&c) && doc.get_node(nid(c)).is_some_and(|n| n.flags.is_in_document())
-    }
-
-    /// Carriers that left the document (or changed text) hand their CSS to a connected copy.
-    fn promote_copies(&mut self, doc: &mut BaseDocument) {
-        let lost: Vec<u64> = self.canon.iter().filter(|&(&ch, &(c, _))| !self.carries(doc, c, ch)).map(|(&ch, _)| ch).collect();
-        for ch in lost {
-            let Some((_, css)) = self.canon.remove(&ch) else { continue };
-            let heir = self.copies.iter().find(|&(&e, &h)| h == ch && doc.get_node(nid(e)).is_some_and(|n| n.flags.is_in_document())).map(|(&e, _)| e);
-            self.copies.retain(|&e, _| doc.get_node(nid(e)).is_some());
-            let Some(e) = heir else { continue };
-            self.copies.remove(&e);
-            self.scoped.insert(e, hash_str(&css));
-            set_text(doc, nid(e), &css);
-            self.canon.insert(ch, (e, css));
-        }
-    }
-}
-
-fn set_text(doc: &mut BaseDocument, st: NodeId, text: &str) {
-    let mut m = doc.mutate();
-    m.remove_and_drop_all_children(st);
-    if !text.is_empty() {
-        let t = m.create_text_node(text);
-        m.append_children(st, &[t]);
+        let styles = in_tree(self, doc, found);
+        self.scope_styles(doc, host, rid, &styles);
     }
 }
 
 /// `n` is a slot or has slot descendants (native subtree).
 fn has_slot(doc: &BaseDocument, n: NodeId) -> bool {
     doc.get_node(n).and_then(|x| x.element_data()).is_some_and(|e| &*e.name.local == "slot") || doc.query_selector_all_in(n, "slot").is_ok_and(|v| !v.is_empty())
-}
-
-fn hash_str(s: &str) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::hash::DefaultHasher::new();
-    s.hash(&mut h);
-    h.finish()
-}
-
-/// Find `name(` ... `)` (balanced) in `s` starting at byte `at`; returns (inner, end).
-fn paren_arg(s: &str, open: usize) -> (String, usize) {
-    let mut depth = 0;
-    for (i, c) in s[open..].char_indices() {
-        match c {
-            '(' => depth += 1,
-            ')' => {
-                depth -= 1;
-                if depth == 0 {
-                    return (s[open + 1..open + i].trim().to_string(), open + i + 1);
-                }
-            }
-            _ => {}
-        }
-    }
-    (s[open + 1..].to_string(), s.len())
-}
-
-/// Map one selector of a shadow stylesheet onto the composed light tree.
-fn scope_selector(sel: &str, tag: &str) -> String {
-    let t = sel.trim();
-    if t.is_empty() {
-        return String::new();
-    }
-    let mut out = String::new();
-    let mut rest = t;
-    let mut has_host = false;
-    while let Some(i) = rest.find(":host").or_else(|| rest.find("::slotted(")) {
-        let (pre, at) = rest.split_at(i);
-        out.push_str(pre);
-        if let Some(r) = at.strip_prefix("::slotted") {
-            let (arg, end) = paren_arg(r, 0);
-            out.push_str(&arg);
-            rest = &r[end..];
-        } else if let Some(r) = at.strip_prefix(":host-context") {
-            has_host = true;
-            let (arg, end) = if r.starts_with('(') { paren_arg(r, 0) } else { (String::new(), 0) };
-            out.push_str(&format!("{arg} {tag}"));
-            rest = &r[end..];
-        } else {
-            has_host = true;
-            let r = &at[5..];
-            if r.starts_with('(') {
-                let (arg, end) = paren_arg(r, 0);
-                if arg.starts_with(['.', '[', ':', '#']) {
-                    out.push_str(&format!("{tag}{arg}"));
-                } else {
-                    out.push_str(&arg);
-                }
-                rest = &r[end..];
-            } else {
-                out.push_str(tag);
-                rest = r;
-            }
-        }
-    }
-    out.push_str(rest);
-    if has_host { out } else { format!("{tag} {out}") }
-}
-
-fn scope_selectors(list: &str, tag: &str) -> String {
-    let mut parts = Vec::new();
-    let (mut depth, mut start) = (0i32, 0);
-    for (i, c) in list.char_indices() {
-        match c {
-            '(' | '[' => depth += 1,
-            ')' | ']' => depth -= 1,
-            ',' if depth == 0 => {
-                parts.push(scope_selector(&list[start..i], tag));
-                start = i + 1;
-            }
-            _ => {}
-        }
-    }
-    parts.push(scope_selector(&list[start..], tag));
-    format!("{} ", parts.join(", "))
-}
-
-/// Rewrite a shadow stylesheet: every style rule's selectors are scoped to `tag`; at-rules
-/// that contain rules (@media, @supports, ...) are recursed into; others pass through.
-pub fn scope_css(css: &str, tag: &str) -> String {
-    if tag.is_empty() {
-        return css.to_string();
-    }
-    let b = css.as_bytes();
-    let mut out = String::with_capacity(css.len() + css.len() / 4);
-    let mut stack: Vec<bool> = Vec::new(); // block holds rules?
-    let (mut i, mut start) = (0, 0);
-    while i < b.len() {
-        match b[i] {
-            b'/' if b.get(i + 1) == Some(&b'*') => {
-                i = css[i + 2..].find("*/").map_or(b.len(), |e| i + 2 + e + 2);
-                continue;
-            }
-            q @ (b'"' | b'\'') => {
-                i += 1;
-                while i < b.len() && b[i] != q {
-                    i += if b[i] == b'\\' { 2 } else { 1 };
-                }
-            }
-            b'{' => {
-                let rules = stack.last().copied().unwrap_or(true);
-                let prelude = &css[start..i];
-                let t = prelude.trim_start();
-                if rules && !t.starts_with('@') {
-                    out.push_str(&scope_selectors(prelude, tag));
-                    stack.push(false);
-                } else {
-                    out.push_str(prelude);
-                    let kw: String = t.trim_start_matches('@').chars().take_while(|c| c.is_alphanumeric() || *c == '-').collect();
-                    stack.push(rules && matches!(kw.as_str(), "media" | "supports" | "container" | "layer" | "scope" | "document"));
-                }
-                out.push('{');
-                start = i + 1;
-            }
-            b'}' => {
-                out.push_str(&css[start..=i]);
-                stack.pop();
-                start = i + 1;
-            }
-            b';' if stack.last().copied().unwrap_or(true) => {
-                out.push_str(&css[start..=i]);
-                start = i + 1;
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-    out.push_str(&css[start.min(css.len())..]);
-    out
 }

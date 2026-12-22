@@ -277,7 +277,9 @@ unsafe extern "C" fn htmldda(cx: *mut JSContext, argc: u32, vp: *mut Value) -> b
 /// `__sarko_platform_fn(f)`: whether `f` was defined by a boot script (conform.js shows such
 /// functions as native code). Boot scripts are evaluated as "sarko:<name>"; code they compile
 /// at run time (event handler attributes, string timers) is "sarko:<name> line N > eval"
-/// (SpiderMonkey's FormatIntroducedFilename) and stays page code.
+/// (SpiderMonkey's FormatIntroducedFilename) and stays page code, except the API modules boot
+/// scripts compile on first use. A function from another realm of the tab (an iframe asking
+/// about its parent's functions) is looked through its cross-compartment wrapper.
 unsafe extern "C" fn platform_fn(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bool {
     // Safety: called by SpiderMonkey with a valid argument vector; the function is rooted
     // while its script is looked up.
@@ -285,16 +287,28 @@ unsafe extern "C" fn platform_fn(cx: *mut JSContext, argc: u32, vp: *mut Value) 
         let args = CallArgs::from_vp(vp, argc);
         let mut yes = false;
         if argc > 0 && args.get(0).is_object() {
-            rooted!(in(cx) let f = mozjs::jsapi::JS_GetObjectFunction(args.get(0).to_object()));
+            // Another realm's function (an iframe's Function.prototype.toString called on the
+            // parent's createElement) arrives as a cross-compartment wrapper: look at its target.
+            let o = args.get(0).to_object();
+            let target = mozjs::jsapi::js::CheckedUnwrapDynamic(o, cx, false);
+            let target = if target.is_null() { o } else { target };
+            rooted!(in(cx) let f = mozjs::jsapi::JS_GetObjectFunction(target));
             if !f.get().is_null() {
+                // The script lookup may delazify: do it in the function's own realm.
+                let realm = mozjs::jsapi::EnterRealm(cx, target);
                 let script = mozjs::jsapi::JS_GetFunctionScript(cx, f.handle().into());
+                mozjs::jsapi::LeaveRealm(cx, realm);
                 if script.is_null() {
                     mozjs::jsapi::JS_ClearPendingException(cx); // natives have no script; OOM delazifying
                 } else {
                     let name = mozjs::jsapi::JS_GetScriptFilename(script);
                     if !name.is_null() {
                         let name = std::ffi::CStr::from_ptr(name).to_bytes();
-                        yes = name.starts_with(b"sarko:") && !name.windows(3).any(|w| w == b" > ");
+                        // Lazily compiled API modules (canvas, IndexedDB, WebGL, WebGPU: a boot
+                        // script's `new Function`, "sarko:web line 102 > Function") are platform
+                        // code too; prelude's are event handler attributes, page code.
+                        let lazy_module = name.ends_with(b" > Function") && !name.starts_with(b"sarko:prelude") && name.windows(3).filter(|w| *w == b" > ").count() == 1;
+                        yes = name.starts_with(b"sarko:") && (lazy_module || !name.windows(3).any(|w| w == b" > "));
                     }
                 }
             }
@@ -577,6 +591,30 @@ unsafe fn report_rejection(cx: *mut JSContext, host: *mut c_void, p: *mut JSObje
     }
 }
 
+/// Measurement knobs (tasks/perf-js.md): SARKO_SM_GC=<JSGCParamKey>=<u32>,... and
+/// SARKO_SM_JIT=<JSJitCompilerOption>=<u32>,... (numeric ids from jsapi), applied when a
+/// tab's runtime is created. Not a product setting: the defaults above are the product.
+unsafe fn tuning(cx: *mut JSContext) {
+    let pairs = |var: &str| -> Vec<(u32, u32)> {
+        std::env::var(var).unwrap_or_default().split(',').filter_map(|kv| {
+            let (k, v) = kv.split_once('=')?;
+            Some((k.trim().parse().ok()?, v.trim().parse().ok()?))
+        }).collect()
+    };
+    for (k, v) in pairs("SARKO_SM_GC") {
+        if k <= mozjs::jsapi::JSGCParamKey::JSGC_CONCURRENT_MARKING_ENABLED as u32 {
+            // Safety: JSGCParamKey is a u32 enum and k is in its range.
+            unsafe { mozjs::jsapi::JS_SetGCParameter(cx, std::mem::transmute::<u32, mozjs::jsapi::JSGCParamKey>(k), v) };
+        }
+    }
+    for (k, v) in pairs("SARKO_SM_JIT") {
+        if k < mozjs::jsapi::JSJitCompilerOption::JSJITCOMPILER_NOT_AN_OPTION as u32 {
+            // Safety: as above, for JSJitCompilerOption.
+            unsafe { mozjs::jsapi::JS_SetGlobalJitCompilerOption(cx, std::mem::transmute::<u32, mozjs::jsapi::JSJitCompilerOption>(k), v) };
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------------
 
 impl SpiderMonkey {
@@ -601,6 +639,7 @@ impl SpiderMonkey {
                     // ponytail: fixed sizes; tune per tab (foreground vs background) if needed.
                     mozjs::jsapi::JS_SetGCParameter(cx, K::JSGC_MAX_NURSERY_BYTES, 4 << 20);
                     mozjs::jsapi::JS_SetGCParameter(cx, K::JSGC_MIN_EMPTY_CHUNK_COUNT, 0);
+                    tuning(cx);
                     // ponytail: 8 MiB of the 32 MiB page-thread stack; the stack base is the
                     // page thread's, the same in every process of this exe (common::on_page_thread).
                     const Q: usize = 8 << 20;
@@ -701,6 +740,10 @@ impl SpiderMonkey {
     pub fn take_dead_nodes(&self, ctx: *mut Context) -> Vec<f64> {
         // Safety: `ctx` is an SmCtx made by `new_context` (never freed).
         unsafe { (*(ctx as *const SmCtx)).dom.take_dead() }
+    }
+    pub fn has_reflector(&self, ctx: *mut Context, id: f64) -> bool {
+        // Safety: `ctx` is an SmCtx made by `new_context` (never freed).
+        unsafe { (*(ctx as *const SmCtx)).dom.has(id) }
     }
     pub fn collect_garbage(&self, ctx: *mut Context) {
         with_cx(ctx, |cx, _| unsafe { mozjs::jsapi::JS_GC(cx, mozjs::jsapi::GCReason::API) })
@@ -852,6 +895,12 @@ fn finish_import(ctx: *mut Context, id: i32, base: &str, spec: &str) {
 }
 
 pub use world::{jit_code_bytes, world_audit_hits};
+
+/// Page-thread waits for background SpiderMonkey work at entry ends: (count, ms). Diagnostics.
+pub fn drain_waits() -> (u64, f64) {
+    use std::sync::atomic::Ordering::Relaxed;
+    (world::DRAIN_WAITS[0].load(Relaxed), world::DRAIN_WAITS[1].load(Relaxed) as f64 / 1e6)
+}
 
 /// Bytes of SpiderMonkey process state swapped per tab world (diagnostics).
 pub fn world_bytes() -> usize {

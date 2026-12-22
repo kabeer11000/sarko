@@ -47,7 +47,24 @@ pub(crate) fn parse_classes(value: &str) -> ThinVec<Atom> {
     value.split_ascii_whitespace().map(Atom::from).collect()
 }
 
+/// sarko patch: HTML form control state the embedder owns (spikes/blitz-arena/src/html/
+/// forms.rs): checkedness with the dirty checkedness flag, and the value with the dirty value
+/// flag of input types that have no text editor (date, range, color, ...; text controls keep
+/// value and dirty flag in their `TextInputData`). Cloning copies it (HTML cloning steps).
+#[derive(Clone, Debug, Default)]
+pub struct SarkoControl {
+    /// The value once it is no longer the default (`None` = the `value` attribute).
+    pub value: Option<String>,
+    pub dirty: bool,
+    /// The checkedness once it is no longer the default (`None` = the `checked` attribute).
+    pub checked: Option<bool>,
+    pub dirty_checked: bool,
+}
+
 pub struct ElementData {
+    /// sarko patch: form control state (see `SarkoControl`).
+    pub sarko_control: Option<Box<SarkoControl>>,
+
     /// The elements tag name, namespace and prefix
     pub name: QualName,
 
@@ -102,6 +119,7 @@ pub struct ElementData {
 
     /// The element's template contents (\<template\> elements only)
     pub template_contents: Option<NodeId>,
+
     // /// Whether the node is a [HTML integration point] (https://html.spec.whatwg.org/multipage/#html-integration-point)
     // pub mathml_annotation_xml_integration_point: bool,
 
@@ -326,6 +344,8 @@ impl Clone for ElementData {
     /// styled or laid out.
     fn clone(&self) -> Self {
         Self {
+            // sarko patch: the cloning steps copy value, dirty flags and checkedness.
+            sarko_control: self.sarko_control.clone(),
             name: self.name.clone(),
             id: self.id.clone(),
             classes: self.classes.clone(),
@@ -346,8 +366,9 @@ impl Clone for ElementData {
             stylo_element_data: Default::default(),
             selector_flags: AtomicSelectorFlags::default(),
             guard: self.guard.clone(),
-            // sarko patch: a clone is a new element; a custom one is undefined until upgraded.
-            element_state: (self.element_state - ElementState::DEFINED)
+            // sarko patch: a clone is a new element (a custom one is undefined until upgraded);
+            // :popover-open / :modal belong to the shown element, not to its clone.
+            element_state: (self.element_state - ElementState::DEFINED - (ElementState::POPOVER_OPEN | ElementState::MODAL))
                 | self.initial_defined(),
             has_snapshot: false,
             snapshot_handled: AtomicBool::new(false),
@@ -466,6 +487,7 @@ impl ElementData {
             .unwrap_or_default();
 
         let mut data = ElementData {
+            sarko_control: None,
             name,
             id: id_attr_atom,
             classes,
@@ -691,6 +713,20 @@ impl ElementData {
         }
     }
 
+    /// sarko patch: whether this element gets a text editor (`TextInputData`), and whether that
+    /// editor is multi-line: `Some(true)` for a textarea, `Some(false)` for a text-like input.
+    pub fn text_control_multiline(&self) -> Option<bool> {
+        match self.name.local.as_ref() {
+            "textarea" => Some(true),
+            "input" => matches!(
+                self.attr(local_name!("type")),
+                None | Some("text" | "password" | "email" | "number" | "search" | "tel" | "url")
+            )
+            .then_some(false),
+            _ => None,
+        }
+    }
+
     #[cfg(feature = "custom-widget")]
     pub fn custom_widget_data(&self) -> Option<&CustomWidgetData> {
         match &self.special_data {
@@ -724,6 +760,53 @@ impl ElementData {
     /// Set the checked state of a checkbox/radio input, keeping the
     /// `ElementState::CHECKED` bit (used for `:checked` selector matching and
     /// invalidation) in sync with the special data.
+    /// sarko patch: the `checked` content attribute was added or removed: it sets the
+    /// checkedness only while the dirty checkedness flag is false (HTML input element).
+    pub fn sarko_checked_attr_changed(&mut self, present: bool) {
+        if self.sarko_control.as_ref().is_some_and(|c| c.dirty_checked) {
+            return;
+        }
+        if let Some(c) = self.sarko_control.as_mut() {
+            c.checked = None;
+        }
+        self.sarko_show_checked(present);
+    }
+
+    /// sarko patch: the HTML checkedness (explicit, else the `checked` attribute).
+    pub fn sarko_checkedness(&self) -> bool {
+        self.sarko_control.as_ref().and_then(|c| c.checked).unwrap_or_else(|| self.has_attr(local_name!("checked")))
+    }
+
+    /// sarko patch: set the checkedness; `dirty` sets the dirty checkedness flag.
+    pub fn sarko_set_checkedness(&mut self, on: bool, dirty: bool) {
+        let c = self.sarko_control.get_or_insert_default();
+        c.checked = Some(on);
+        c.dirty_checked |= dirty;
+        self.sarko_show_checked(on);
+    }
+
+    /// The checkbox/radio rendering state and `:checked` follow the checkedness (other input
+    /// types keep their checkedness without matching `:checked`).
+    fn sarko_show_checked(&mut self, on: bool) {
+        let checkable = self.attr(local_name!("type")).is_some_and(|t| t.eq_ignore_ascii_case("checkbox") || t.eq_ignore_ascii_case("radio"));
+        if checkable {
+            self.set_checkbox_input_checked(on);
+        }
+    }
+
+    /// sarko patch: whether the `value` attribute still drives the control's value (dirty
+    /// value flag false); a change of it drops a materialized value.
+    pub fn sarko_value_attr_changed(&mut self) -> bool {
+        match self.sarko_control.as_mut() {
+            Some(c) if c.dirty => false,
+            Some(c) => {
+                c.value = None;
+                true
+            }
+            None => true,
+        }
+    }
+
     pub fn set_checkbox_input_checked(&mut self, checked: bool) {
         if let Some(is_checked) = self.checkbox_input_checked_mut() {
             *is_checked = checked;

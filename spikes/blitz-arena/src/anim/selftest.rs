@@ -186,6 +186,14 @@ pub fn run(app: &mut App, child: bool) -> bool {
     c.check("WAAPI: cancel() rejects finished with AbortError", st == "idle true", &st);
     let ev = eval(app, "__ev.filter((e) => e.includes('__sarko')).length");
     c.check("internal WAAPI animations fire no page events", ev == "0", &ev);
+    // Samples of a display:none element do not repaint (document.rs sarko_set_anim_decls) but
+    // read exactly, even when seek and read share a script turn. (Its descendants read their
+    // unanimated style: blitz's on-demand style for display:none subtrees skips the samplers.)
+    eval(app, "(window.__wh = document.createElement('div'), __wh.style.display = 'none', document.body.append(__wh), window.__wh1 = __wh.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 400, fill: 'forwards' }), 1)");
+    frame(app, &mut buf);
+    let o = eval(app, "(__wh1.currentTime = 100, getComputedStyle(__wh).opacity) + ' ' + (__wh1.currentTime = 300, getComputedStyle(__wh).opacity)");
+    c.check("WAAPI on a display:none element reads exactly", o == "0.75 0.25", &o);
+    eval(app, "(__wh.remove(), 1)");
 
     // Layout-affecting animation.
     eval(app, "document.getElementById('l').className = 'go'");

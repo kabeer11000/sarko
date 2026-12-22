@@ -1,34 +1,25 @@
-// Standards conformance of the page-visible environment, run after every other boot script
-// and before page scripts (jsdom::ensure_ctx). Attestation scripts (BotGuard, Google's enablejs)
-// probe these; see tasks/js-engine.md "BotGuard". Nothing here imitates another browser: it
-// makes platform objects look like platform objects.
+// Standards conformance of the page-visible environment (jsdom::ensure_ctx): navigator,
+// screen and performance attributes, before the boot scripts that extend navigator
+// (selection.js: clipboard). conform-last.js runs after every boot script. Attestation scripts
+// (BotGuard, Google's enablejs) probe these; see tasks/youtube.md. Nothing here imitates another
+// browser: it makes platform objects look like platform objects.
 (function () {
   'use strict';
   const g = globalThis;
-  const hide = (o, k) => { try { const d = Object.getOwnPropertyDescriptor(o, k); if (d && d.configurable) Object.defineProperty(o, k, { ...d, enumerable: false }); } catch (e) {} };
-
-  // Interface prototypes carry their name as @@toStringTag (WebIDL), so
-  // Object.prototype.toString gives "[object HTMLDivElement]", "[object Window]", ...
-  for (const name of Object.getOwnPropertyNames(g)) {
-    if (!/^[A-Z]/.test(name)) continue;
-    const C = Object.getOwnPropertyDescriptor(g, name).value;
-    if (typeof C !== 'function' || !C.prototype || C.name !== name && name !== 'HTMLDocument') continue;
-    if (!Object.prototype.hasOwnProperty.call(C.prototype, Symbol.toStringTag) && /^(HTML|SVG|Window|Document|Node|Element|Event|Text|Comment|CharacterData|ShadowRoot|DocumentFragment|Navigator|Location|History|Screen|Performance|Storage|DOM|CSS|Media|Mutation|Intersection|Resize|Abort|Blob|File|FormData|Headers|Request|Response|URL|XMLHttpRequest|WebSocket|Worker|Crypto|Canvas)/.test(name)) {
-      Object.defineProperty(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
-    }
-  }
-  if (g.Document) Object.defineProperty(g.Document.prototype, Symbol.toStringTag, { value: 'HTMLDocument', configurable: true });
-
   // navigator: a Navigator instance whose attributes are accessors on Navigator.prototype.
   const old = g.navigator || {};
   const ua = g.__sarko_ua || old.userAgent;
-  delete g.__sarko_ua;
   const values = {
     userAgent: ua, appVersion: String(ua || '').replace(/^Mozilla\//, ''), appName: 'Netscape', appCodeName: 'Mozilla', product: 'Gecko',
-    platform: old.platform || 'Win32', language: old.language || 'en-US', languages: Object.freeze((old.languages || ['en-US']).slice()),
-    onLine: old.onLine !== false, cookieEnabled: true, webdriver: false, hardwareConcurrency: old.hardwareConcurrency || 4, maxTouchPoints: 0,
+    // languages: the Accept-Language list the network layer sends; hardwareConcurrency: the
+    // logical processors (both from jsdom.rs, like the UA).
+    platform: old.platform || 'Win32', language: (g.__sarko_langs || [])[0] || old.language || 'en-US', languages: Object.freeze((g.__sarko_langs || old.languages || ['en-US']).slice()),
+    onLine: old.onLine !== false, cookieEnabled: true, webdriver: false, hardwareConcurrency: g.__sarko_cores || old.hardwareConcurrency || 4, maxTouchPoints: 0,
     vendor: '', vendorSub: '', productSub: '20030107', doNotTrack: null, pdfViewerEnabled: false,
   };
+  delete g.__sarko_ua;
+  delete g.__sarko_langs;
+  delete g.__sarko_cores;
   if (old.userAgentData) values.userAgentData = old.userAgentData;
   function PluginArray() { throw new TypeError('Illegal constructor'); }
   Object.defineProperty(PluginArray.prototype, Symbol.toStringTag, { value: 'PluginArray' });
@@ -51,7 +42,7 @@
   for (const k of Object.getOwnPropertyNames(old)) {
     if (k in values) continue;
     const d = Object.getOwnPropertyDescriptor(old, k);
-    if (typeof d.value === 'function') Object.defineProperty(Navigator.prototype, k, { value: d.value, writable: true, configurable: true, enumerable: true });
+    if (typeof d.value === 'function' || d.get) Object.defineProperty(Navigator.prototype, k, { ...d, configurable: true, enumerable: true });
     else Object.defineProperty(nav, k, d);
   }
   Object.defineProperty(g, 'navigator', { get: Object.getOwnPropertyDescriptor({ get navigator() { return nav; } }, 'navigator').get, configurable: true, enumerable: true });
@@ -66,17 +57,4 @@
     const origin = Date.now() - g.performance.now();
     Object.defineProperty(g.performance, 'timeOrigin', { value: origin, enumerable: true });
   }
-
-  // Engine plumbing (__sarko_*, __n) stays reachable for the host but is not enumerable.
-  for (const k of Object.getOwnPropertyNames(g)) if (/^__/.test(k)) hide(g, k);
-
-  // Platform functions are built-ins: Function.prototype.toString returns NativeFunction
-  // syntax for them ("function name() { [native code] }"). A platform function is one a boot
-  // script defined (the engine knows each function's script; code boot scripts compile for
-  // the page, e.g. event handler attributes, is page code).
-  const isPlatform = g.__sarko_platform_fn;
-  delete g.__sarko_platform_fn;
-  const fts = Function.prototype.toString;
-  const toString = { toString() { return typeof this === 'function' && isPlatform(this) ? 'function ' + String(this.name).replace(/^bound /, '') + '() { [native code] }' : fts.call(this); } }.toString;
-  Object.defineProperty(Function.prototype, 'toString', { value: toString, writable: true, configurable: true, enumerable: false });
 })();

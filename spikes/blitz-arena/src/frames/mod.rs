@@ -362,6 +362,21 @@ fn adopt(parent: *mut Root, node: NodeId, c: *mut Root) {
     l.sandbox = own & root(parent).frame.sandbox;
 }
 
+/// A same-document entry in a frame's session history (fragment navigation, pushState):
+/// pushed after the current one, or replacing it.
+fn same_document_entry(c: *mut Root, url: &str, push: bool) {
+    let Some(k) = kid(c) else { return };
+    if push && !k.hist.is_empty() {
+        k.hist.truncate(k.at + 1);
+        k.at += 1;
+        k.hist.push(url.to_string());
+    } else if let Some(h) = k.hist.get_mut(k.at) {
+        *h = url.to_string();
+    } else {
+        k.hist.push(url.to_string());
+    }
+}
+
 fn kid<'a>(c: *mut Root) -> Option<&'a mut Kid> {
     let l = &root(c).frame;
     if l.parent == 0 {
@@ -478,6 +493,14 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
                 return Ret::Num(0.0);
             }
             let ctx = jsdom::ensure_ctx(f);
+            // A frame document with nothing to load (the initial about:blank, a script-less
+            // srcdoc) is complete as soon as script can see it (HTML "completely finish
+            // loading"): readyState "complete", not "loading" until the next tick.
+            if !ctx.is_null() && !root(f).frame.started && root(f).doc.sarko_pending_sheets.is_empty() && root(f).doc.query_selector_all("script").map_or(true, |v| v.is_empty()) {
+                root(f).frame.started = true;
+                let _ = jsdom::collect_scripts(f);
+                jsdom::run_scripts(f);
+            }
             if ctx.is_null() { Ret::Null } else { Ret::Global(ctx) }
         }
         "frameOf" => {
@@ -615,7 +638,25 @@ pub fn forms_op(p: *mut Root, opn: i32, a: &[Arg]) -> Option<Ret> {
     let name = crate::forms::OPS.iter().find(|(_, v)| *v == opn).map_or("", |(n, _)| *n);
     let sandbox = root(p).frame.sandbox;
     Some(match name {
-        "navigate" => navigate(p, p, arg(0).str(), arg(1).int() != 0),
+        "navigate" => {
+            let replace = arg(1).int() != 0;
+            let cur = root(p).doc.url().clone();
+            let target = cur.join(arg(0).str().trim()).ok();
+            match target.as_ref().and_then(|u| crate::forms::same_document_fragment(&cur, u).map(|f| (u.to_string(), f))) {
+                // A fragment navigation stays in the document (HTML "navigate to a fragment"):
+                // reloading the frame instead made hash routers (history's createHashHistory)
+                // reload it forever.
+                Some((new, frag)) => {
+                    let old = cur.to_string();
+                    let push = !replace && old != new;
+                    same_document_entry(p, &new, push);
+                    crate::forms::enter_fragment(p, &new, &frag);
+                    let i = kid(p).map_or(0, |k| k.at);
+                    Ret::Str(format!("{{\"old\":{},\"new\":{},\"i\":{i},\"push\":{push}}}", jstr(&old), jstr(&new)))
+                }
+                None => navigate(p, p, arg(0).str(), replace),
+            }
+        }
         "histInfo" => {
             let (at, len) = kid(p).map_or((0, 1), |k| (k.at, k.hist.len().max(1)));
             Ret::List(vec![at as f64, len as f64])
@@ -640,9 +681,15 @@ pub fn forms_op(p: *mut Root, opn: i32, a: &[Arg]) -> Option<Ret> {
             }
             Ret::Undef
         }
-        // ponytail: pushState in a frame records nothing (the frame's URL stays); per-frame
-        // same-document entries need the forms stream's history model per frame.
-        "pushState" => Ret::Undef,
+        // ponytail: traversing back to an entry pushState made reloads the frame at that URL
+        // (no per-frame same-document traversal or popstate yet).
+        "pushState" => match crate::forms::state_url(p, arg(0).str()) {
+            Ok(new) => {
+                same_document_entry(p, &new, arg(1).int() == 0);
+                Ret::Num(kid(p).map_or(0, |k| k.at) as f64)
+            }
+            Err(e) => e,
+        },
         "open" if sandbox & POPUPS == 0 => Ret::Undef,
         "submit" if sandbox & FORMS == 0 => Ret::Bool(true),
         "submit" => {
@@ -799,7 +846,10 @@ pub fn tick(app: &mut App) {
         let (Some(a), Some(r)) = (app.tabs[i].arena(), app.tabs[i].root()) else { continue };
         let top = r as *mut Root;
         let tab = app.tabs[i].id;
-        let active = i == app.active;
+        // Hidden tabs' frames run timers on the throttled clock too (step uses `now` for
+        // timers, and for animation frames only when active, i.e. never throttled).
+        let now = jsdom::timer_clock(now, app.throttled(i));
+        let shown = app.shown(i);
         let work = a.enter(|| {
             reap(top);
             deliver(top);
@@ -810,7 +860,7 @@ pub fn tick(app: &mut App) {
             let mut work = Vec::new();
             // step looks each frame up again: running one frame's JS may remove others.
             for id in ids {
-                let (s, x) = step(top, id, js_on, active, now);
+                let (s, x) = step(top, id, js_on, shown, now);
                 if !s.is_empty() || !x.is_empty() {
                     work.push((id, s, x));
                 }

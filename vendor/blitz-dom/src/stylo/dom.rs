@@ -301,7 +301,8 @@ impl selectors::Element for BlitzNode<'_> {
                 self.element_state().contains(ElementState::FOCUS_WITHIN)
             }
             NonTSPseudoClass::FocusVisible => false,
-            NonTSPseudoClass::Fullscreen => false,
+            // sarko patch: the Fullscreen API's fullscreen flag (BaseDocument::sarko_set_fullscreen)
+            NonTSPseudoClass::Fullscreen => self.element_state().contains(ElementState::FULLSCREEN),
             NonTSPseudoClass::Hover => self.element_state().contains(ElementState::HOVER),
             NonTSPseudoClass::Indeterminate => false,
             NonTSPseudoClass::Lang(_) => false,
@@ -317,13 +318,15 @@ impl selectors::Element for BlitzNode<'_> {
             NonTSPseudoClass::Default => false,
 
             NonTSPseudoClass::InRange => false,
-            NonTSPseudoClass::Modal => false,
+            // sarko patch: :modal and :popover-open from the state bits page JS sets
+            // (BaseDocument::sarko_set_state; HTML dialog/popover live in boot JS).
+            NonTSPseudoClass::Modal => self.element_state().contains(ElementState::MODAL),
             NonTSPseudoClass::MozTopmostModal => false,
             NonTSPseudoClass::MozInert => self.element_state().contains(ElementState::INERT),
             NonTSPseudoClass::Open => self.element_state().contains(ElementState::OPEN),
             NonTSPseudoClass::Optional => self.element_state().contains(ElementState::OPTIONAL_),
             NonTSPseudoClass::OutOfRange => false,
-            NonTSPseudoClass::PopoverOpen => false,
+            NonTSPseudoClass::PopoverOpen => self.element_state().contains(ElementState::POPOVER_OPEN), // sarko patch: see Modal
             NonTSPseudoClass::Required => self.element_state().contains(ElementState::REQUIRED),
             NonTSPseudoClass::UserInvalid => false,
             NonTSPseudoClass::UserValid => false,

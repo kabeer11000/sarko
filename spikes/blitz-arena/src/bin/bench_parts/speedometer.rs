@@ -62,9 +62,12 @@ fn poll(app: &App) -> String {
 pub fn child(args: &[String]) {
     let (profile, url, cap) = (PathBuf::from(&args[0]), args[1].clone(), args[2].parse::<u64>().unwrap_or(600));
     let name = args.get(3).cloned().unwrap_or_else(|| "speedometer".into());
-    let prof = std::env::var_os("SARKO_PROF").map(PathBuf::from).and_then(|d| blitz_arena::prof::Prof::start().map(|p| (p, d.join(format!("{name}.txt")))));
     let (mut app, _statics) = boot(&profile);
     app.renderer = Some(Renderer::offscreen(Want::GpuNoReadback, W as u32, H as u32));
+    // After the GPU open: a sample taken while the driver DLLs load deadlocked the sampler
+    // (RtlLookupFunctionEntry vs. the loader's function-table lock, prof.rs), and start-up is
+    // outside Speedometer's measured time anyway.
+    let prof = std::env::var_os("SARKO_PROF").map(PathBuf::from).and_then(|d| blitz_arena::prof::Prof::start().map(|p| (p, d.join(format!("{name}.txt")))));
     let mut buf = vec![0u32; W * H];
     let t0 = Instant::now();
     app.new_tab(&url);
@@ -99,6 +102,8 @@ pub fn child(args: &[String]) {
     };
     v["wall_s"] = r2(t0.elapsed().as_secs_f64());
     v["js_errors"] = json!(errors);
+    let (n, ms) = blitz_arena::js_sm::drain_waits();
+    v["sm_drain"] = json!({ "waits": n, "ms": r2(ms) });
     println!("CHILD {v}");
     std::process::exit(0); // skip teardown of in-flight fetch threads
 }
@@ -121,7 +126,7 @@ pub fn suite(cfg: &Cfg) -> Value {
             metrics.extend(m.iter().filter(|(k, _)| *k != "Score" && *k != "Geomean").map(|(k, x)| (k.clone(), x.clone())));
         }
         totals.extend(total);
-        suites.push(json!({ "name": name, "total_ms": total, "wall_s": v["wall_s"], "js_errors": v["js_errors"], "error": v.get("error") }));
+        suites.push(json!({ "name": name, "total_ms": total, "wall_s": v["wall_s"], "js_errors": v["js_errors"], "sm_drain": v["sm_drain"], "error": v.get("error") }));
     }
     let geomean = (totals.iter().map(|t| t.ln()).sum::<f64>() / totals.len().max(1) as f64).exp();
     json!({

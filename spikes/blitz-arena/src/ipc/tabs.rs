@@ -350,6 +350,21 @@ impl Tabs {
         self.send(i, &Msg::Go { delta: 0 });
     }
 
+    /// Tell processes whose tab went on or off screen (once per change), and keep the active
+    /// tab's `last_active` current so auto_sleep counts from the moment a tab was hidden.
+    pub fn sync_visible(&mut self) {
+        let active = self.active;
+        if let Some(t) = self.tabs.get_mut(active) {
+            t.last_active = Instant::now();
+        }
+        for (i, t) in self.tabs.iter_mut().enumerate() {
+            if let Some(c) = t.proc.as_mut().filter(|c| c.shown != (i == active)) {
+                c.shown = i == active;
+                let _ = c.send(&Msg::Visible { visible: c.shown });
+            }
+        }
+    }
+
     /// Hibernate live background tabs idle for longer than `after`.
     pub fn auto_sleep(&mut self, after: Duration) {
         for i in 0..self.tabs.len() {

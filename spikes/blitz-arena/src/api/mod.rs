@@ -79,6 +79,7 @@ impl Engine {
             status: String::new(),
             dir,
             idle_after,
+            visible: true,
             exiting: false,
             shell: Default::default(),
         };

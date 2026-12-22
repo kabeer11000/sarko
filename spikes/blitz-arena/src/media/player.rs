@@ -63,11 +63,16 @@ pub struct Shared {
     pub frame: Option<ImageData>,
     pub serial: u64,
     pub last_poll: Option<Instant>,
+    /// The tab is hidden (media::set_hidden): presented frames are not converted.
+    pub hidden: bool,
     pub hw: bool,
     pub frames: u64,
     pub dropped: u64,
     /// Total time spent reading + converting presented frames.
     pub frame_us: u64,
+    /// The element's content box in device pixels at the last paint (0 = not painted yet):
+    /// hardware frames are scaled down to it on the GPU (no readback beyond the shown size).
+    pub want: (u32, u32),
 }
 
 /// SARKO_MEDIA_LOG=1: trace the player's steps on stderr (open, tracks, seeks, preroll).
@@ -225,11 +230,14 @@ impl Decoder {
 
     /// An MSE SourceBuffer whose init segment has arrived: decode it with a transform.
     fn open_feed(&mut self, video: bool, feed: Arc<Feed>) {
-        let Some(m) = super::mft::MseTrack::new(feed.clone()) else {
+        if video && self.dxgi.is_none() {
+            self.dxgi = d3d_manager();
+        }
+        let Some(m) = super::mft::MseTrack::new(feed.clone(), if video { self.dxgi.as_ref() } else { None }) else {
             trace(format_args!("open_feed video={video}: no decoder for this init segment"));
             return self.fail();
         };
-        trace(format_args!("open_feed video={video}: decoder ready {:?}", m.size()));
+        trace(format_args!("open_feed video={video}: decoder ready {:?} hw={}", m.size(), m.hw));
         let mut m = m;
         if self.base > 0.0 {
             m.seek(self.base); // a seek asked for before this track existed (revive, early seek)
@@ -237,7 +245,7 @@ impl Decoder {
         if m.is_video() {
             (self.w, self.h) = m.size();
             let mut s = self.sh.lock().unwrap();
-            (s.w, s.h, s.hw) = (self.w, self.h, false);
+            (s.w, s.h, s.hw) = (self.w, self.h, m.hw);
             drop(s);
             self.video = Some(Track { kind: TrackKind::Mse(Box::new(m)), stream: 0, eos: false, feed: Some(feed) });
         } else {
@@ -551,7 +559,8 @@ impl Decoder {
                 _ => break,
             }
         }
-        if let Some((_, s)) = show {
+        let hidden = self.sh.lock().unwrap().hidden;
+        if let Some((_, s)) = show.filter(|_| !hidden) {
             self.publish(&s);
         }
         let mut sh = self.sh.lock().unwrap();
@@ -613,8 +622,25 @@ impl Decoder {
     /// Copy a decoded frame into a BGRA image for the renderer.
     fn publish(&mut self, s: &IMFSample) {
         let t0 = Instant::now();
+        let px = match self.video.as_mut().map(|t| &mut t.kind) {
+            // MSE: the decoder's NV12 frame, converted now that it is shown (the size can
+            // change with a new init segment).
+            Some(TrackKind::Mse(m)) => {
+                let size = m.size();
+                if size != (self.w, self.h) {
+                    (self.w, self.h) = size;
+                    let mut sh = self.sh.lock().unwrap();
+                    (sh.w, sh.h) = size;
+                }
+                let want = self.sh.lock().unwrap().want;
+                m.bgra(s, want)
+            }
+            _ => {
+                let (w, h) = (self.w as usize, self.h as usize);
+                unsafe { self.gpu_pixels(s, w, h) }.or_else(|| unsafe { pixels(s, w, h) })
+            }
+        };
         let (w, h) = (self.w as usize, self.h as usize);
-        let px = unsafe { self.gpu_pixels(s, w, h) }.or_else(|| unsafe { pixels(s, w, h) });
         let Some(mut px) = px else {
             trace(format_args!("publish {w}x{h}: no pixels (gpu and cpu paths failed)"));
             return;

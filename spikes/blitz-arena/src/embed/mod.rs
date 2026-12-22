@@ -448,6 +448,9 @@ impl Host {
         for v in 0..self.views.len() {
             let Some(i) = self.eng.tab_index(self.views[v].tab) else { continue };
             let view = &self.views[v];
+            if view.visible {
+                self.eng.app.tabs[i].last_active = Instant::now(); // shown: not throttled (App::throttled)
+            }
             let idle = !view.pinned && !view.visible && view.hidden_since.elapsed() >= view.idle_after.unwrap_or(self.idle_after);
             if idle && matches!(self.eng.app.tabs[i].state, State::Live(_)) && !self.eng.loading(i) {
                 let _ = self.hibernate(v, "idle");

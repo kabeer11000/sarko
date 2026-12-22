@@ -108,6 +108,7 @@ fn new_app(dir: PathBuf) -> (App, Arena) {
         exiting: false,
         shell: Default::default(),
         idle_after: Duration::from_secs(3600),
+        visible: true,
         dir,
     };
     (app, statics)

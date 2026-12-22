@@ -55,7 +55,11 @@ fn get_parameter(c: &mut Ctx, pname: u32) -> Ret {
         RENDERER => Ret::Str("WebKit WebGL".into()),
         VERSION => Ret::Str(if v2 { "WebGL 2.0 (sarko)" } else { "WebGL 1.0 (sarko)" }.into()),
         SHADING_LANGUAGE_VERSION => Ret::Str(if v2 { "WebGL GLSL ES 3.00 (sarko)" } else { "WebGL GLSL ES 1.0 (sarko)" }.into()),
-        UNMASKED_VENDOR_WEBGL | UNMASKED_RENDERER_WEBGL if c.extensions.iter().any(|e| e == "WEBGL_debug_renderer_info") => Ret::Str("sarko (wgpu)".into()),
+        // The real adapter (WEBGL_debug_renderer_info): its vendor and name, and the wgpu backend.
+        UNMASKED_VENDOR_WEBGL | UNMASKED_RENDERER_WEBGL if c.extensions.iter().any(|e| e == "WEBGL_debug_renderer_info") => {
+            let (vendor, renderer) = super::super::device::adapter_desc();
+            Ret::Str(if pname == UNMASKED_VENDOR_WEBGL { vendor } else { renderer })
+        }
         MAX_TEXTURE_SIZE | MAX_CUBE_MAP_TEXTURE_SIZE | MAX_RENDERBUFFER_SIZE => num(8192),
         MAX_VIEWPORT_DIMS => list(&[8192.0, 8192.0]),
         MAX_VERTEX_ATTRIBS => num(super::MAX_ATTRIBS as u32),

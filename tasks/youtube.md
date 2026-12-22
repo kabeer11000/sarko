@@ -1,0 +1,159 @@
+# YouTube end to end (stream: youtube)
+
+Goal (owner, 2026-12-23): YouTube works as in Chrome/Edge: home, search and watch pages render
+(guide, icons, search placeholder); video plays smoothly at the right size; seeking, quality
+switching and fullscreen work; comments load; no "confirm you're not a bot" interstitial.
+Method: spec-correct native implementations, honest sarko UA, no spoofing or site hacks.
+
+## How to reproduce
+- Build: `bash E:/Software/sarko/scripts/linux-vm/run.sh youtube 'cargo xwin build --target x86_64-pc-windows-msvc -p blitz-arena --release --bin browser --bin sarko_content'`
+  then `run.sh --fetch youtube C:/sarko-build/youtube-vm browser.exe browser.map sarko_content.exe sarko_content.map`.
+- Headless page probe: `node tools/compat/probe.mjs <exe|--edge> <url> <out> [expr|@file] --wait=ms --shot`.
+- Live playback poll: `node tools/youtube/poll.mjs <exe|--edge> <url> <out> <expr|@file>
+  --step=ms --total=ms [--preload=js] [--final=expr] [--ua=...]` loads a page headless and
+  evaluates an expression every step; `--preload` runs before page scripts (sarko:
+  SARKO_PRELOAD_JS; Edge: Page.addScriptToEvaluateOnNewDocument). Diagnostic preloads:
+  `tools/youtube/umptrace.js` (SABR protection status), `tools/youtube/bgtrace.js` (which script
+  reads which platform property; `__bgseq()` = BotGuard's reads in order).
+- Boot JS can be edited without rebuilding: `SARKO_BOOT_JS_DIR=<dir with src/ layout>`.
+- SABR attestation state: UMP part 58 (STREAM_PROTECTION_STATUS) in googlevideo responses,
+  payload `0801` = OK, `0802` = pending (grace window), `0803` = attestation required (media stops
+  after ~60 s of content, player shows "Something went wrong").
+
+## Findings 2026-12-23
+
+### Positive control
+Headless Edge with its default UA (`HeadlessChrome`) and `navigator.webdriver = true` is
+rejected exactly like sarko (`0802` then `0803`, error at ~45 s). Headless Edge with a normal UA
+and `--disable-blink-features=AutomationControlled` (webdriver false) gets `0801` from the third
+request on and plays indefinitely. So the IP is fine and the verdict depends on the environment
+BotGuard (`www.google.com/js/th/<hash>.js`) measures.
+
+### What BotGuard reads (tracer diff, Edge accepted vs sarko rejected)
+Tracer: wraps platform getters/methods, records the calling script per property (scratch
+`bgtrace.js`). In order, Edge's BotGuard reads Math.random, performance.timeOrigin/now,
+document.readyState/hidden, requestIdleCallback, an about:blank iframe's contentWindow,
+createEvent('MouseEvents'), navigator.webdriver, Date.getTimezoneOffset, screen.*, platform,
+connection, devicePixelRatio, history.length, the BarProps, performance.memory, mediaDevices
+.enumerateDevices(), hardwareConcurrency, maxTouchPoints, permissions.query, isSecureContext,
+keyboard.getLayoutMap, doNotTrack, opener, plugins, userAgent, language, WebGL
+UNMASKED_RENDERER, languages, matchMedia(any-pointer), navigator property descriptors,
+deviceMemory, connection.*, getEntriesByType, offsetHeight, gpu, outer/inner sizes, hasFocus,
+userActivation (117 reads). In sarko it stopped right after the iframe's contentWindow, an
+Error.stack and a Function.prototype.toString call (12-65 reads).
+
+Root causes found there (all real conformance bugs):
+1. Cross-realm toString leaked source: `iframe.contentWindow.Function.prototype.toString.call(
+   document.createElement)` returned the boot JS source. conform.js's platform check could not
+   see through the cross-compartment wrapper. Fixed in js_sm `platform_fn` (unwrap, look the
+   script up in the function's realm).
+2. Platform functions printed as `function () { [native code] }` (no name: arrows/computed
+   methods) in Chrome's one-line format, while SpiderMonkey's own built-ins print
+   `function max() {\n    [native code]\n}`. Now every platform function prints exactly like an
+   engine built-in, and the objects pages inspect carry WebIDL names (`createElement`,
+   `get userAgent`).
+3. @@toStringTag only on a regex-selected set of interfaces: `createEvent('MouseEvents')`
+   printed `[object Event]`, `getContext('webgl')` `[object Object]`. Now every interface.
+   conform.js also ran before gpu/forms/dnd/frames installed their interfaces; it is now last.
+4. The initial about:blank iframe reported readyState "loading" (Chrome: "complete") and a
+   different devicePixelRatio/screen than its parent until the first layout.
+5. `window.screen` smaller than the viewport under CDP device emulation (Chrome sizes the screen
+   to the emulated device).
+6. navigator.languages `["en-US"]` while Accept-Language sends `en-US,en`; hardwareConcurrency a
+   constant 4.
+7. Missing standard members: BarProp (locationbar...), screenX/Y, navigator.userActivation,
+   navigator.permissions, navigator.mediaDevices (webstd/navigator.js).
+8. WEBGL_debug_renderer_info reported "sarko (wgpu)"; now the real adapter vendor and name.
+
+Not done (Chromium-only, no standard to implement honestly or not backed by sarko features):
+navigator.deviceMemory, navigator.connection, navigator.keyboard, performance.memory,
+`window.chrome`, PDF plugin entries (sarko has no PDF viewer, so `plugins` is empty and
+`pdfViewerEnabled` false, as the HTML spec says).
+
+### Media (fixed)
+- Hardware H.264 decode for MSE (decoder gets the player's D3D11 device; vp.rs converts NV12 to
+  BGRA on the GPU, only for frames that are shown). 720p60 Big Buck Bunny: dropped frames
+  155/174 -> 0 after startup; YouTube no longer downgrades quality for "perf".
+- MSE track buffer rewritten (mse.rs): frames ordered by decode time, overlapping appends replace
+  old frames, remove() frees memory, abort() resets the parser, timestampOffset, init segment
+  changes (quality switch in one SourceBuffer), appends as bytes instead of Latin-1 strings.
+- media.js: the load algorithm pauses a playing element and rejects pending play() (YouTube
+  re-attaches a MediaSource and calls play() again; before, the element stayed "playing" with no
+  native player playing: 20 s stalls), MediaSource detach (sourceclose), videoWidth/Height
+  updated when known later + `resize` event (was 0x0 while playing), setting `src` loaded twice.
+
+### 1080p60 playback vs Edge (2026-12-23, headless, live youtube.com, BBB 60fps forced hd1080)
+| | process CPU (20 s window, % of one core) | dropped frames after startup |
+|---|---|---|
+| sarko (GPU decode, full-size readback) | 108% | ~6/s (~10%) |
+| Edge headless (normal UA) | 170% | 0 |
+Startup drops: sarko 88 in the first 15 s, Edge 56. The steady drops come from the synchronous
+per-frame readback (VP blit + copy + Map of an 8 MB BGRA frame on the decode thread). Since
+then: frames are scaled down on the GPU to the element's device size before readback (1080p into
+the 950x534 CSS px player at 1.25 = 1186x668: 3.2 MB instead of 8.3 MB per frame), rows copied
+without zero-fill. Remaining (perf rules): one allocation per presented frame (the renderer takes
+an owned image), and the readback itself; zero-copy needs sharing the D3D11 texture with wgpu.
+720p60: 0 dropped after startup (was 155 of the first 174 frames with software decode).
+The `<video>` is drawn at its box (950x534 at 1.25) while playing; the earlier "larger than the
+player box" report did not reproduce with the current build.
+
+### Rendering
+- Search box placeholder missing: Blitz built the placeholder only at box construction and a
+  `placeholder` attribute set later (YouTube sets it after insertion) did not rebuild it
+  (vendor/blitz-dom mutator.rs).
+- Mic (voice search) button: YouTube shows it only when SpeechRecognition exists. sarko has none;
+  not faked.
+
+### Fullscreen (new)
+Fullscreen API (webstd/fullscreen.js, op 1200): requestFullscreen (needs transient user
+activation, as in Chromium), exitFullscreen, fullscreenElement/Enabled, fullscreenchange/
+fullscreenerror (+ webkit aliases), Escape exits; `:fullscreen` matches (Blitz element state)
+and the UA sheet sizes the element to the viewport.
+Remaining: the shell does not switch its window to fullscreen (the element fills the tab
+viewport, not the monitor), no top layer (maximal z-index stands in).
+
+### Attestation status after the fixes
+Still `0802` -> `0803` on the live watch page (headless sarko, Chrome-compatible UA with the
+sarko token). BotGuard now runs its whole read sequence in sarko (48 of Edge's 69 distinct reads;
+the rest are Chromium-only or own-property reads the tracer cannot see). Experiments:
+- Edge accepted with window.chrome, navigator.connection/deviceMemory/keyboard/serviceWorker/
+  bluetooth/usb/... and performance.memory deleted: those are not the signal.
+- Remaining honest differences (not faked): SpiderMonkey's Error.stack and error messages,
+  SpiderMonkey's native-function toString format, WEBGL UNMASKED_RENDERER not an "ANGLE (...)"
+  string (sarko renders with wgpu, not ANGLE), navigator.plugins empty / pdfViewerEnabled false
+  (no PDF viewer), userAgentData brand "Chromium" not "Google Chrome".
+- Conformance gaps still open that a script can see: document members are own properties of
+  `document` (WebIDL: Document.prototype; Edge has one own key, `location`), window has 365
+  enumerable own keys (Edge 239), function `length`s differ from WebIDL (createElement 2 vs 1,
+  addEventListener 0 vs 2, setTimeout 2 vs 1, fetch 2 vs 1), no Notification API, no
+  navigator.serviceWorker. Next step: move document/window members onto their prototypes with
+  WebIDL lengths (platform.js/prelude.js, shared with the bindings stream), then rerun the
+  `0801` check; then try the same build with an engine-consistent UA experiment (diagnostic
+  only) to separate "UA vs engine traits" from "missing APIs".
+- Shared with recaptcha: the same environment (toString across realms, @@toStringTag, iframe
+  readiness, screen/DPR consistency) is what reCAPTCHA's scripts read.
+
+### Boot cost (per document, release, example.com, 7 alternating runs, medians)
+SARKO_BOOT_PROFILE: base (316e5bf2) 94.0 ms, youtube branch 99.4 ms (+5.4 ms, +5.7%).
+conform-last.js costs 8.0 ms (conform.js went 6.2 -> 3.1). It was 33 ms in the first version:
+the naming pass asked `__sarko_platform_fn` about ~2200 functions and JS_GetFunctionScript
+compiled every lazy one; at boot no page code has run, so the pass now skips that check and
+does not call the getters of lazily built APIs. Remaining cost is ~1100 `name` redefinitions;
+ponytail: the upgrade is naming the functions where boot scripts define them.
+
+### MSE readiness policy
+Open-ended MSE (no endOfStream) reports HAVE_ENOUGH_DATA only with 10 s buffered ahead
+(fixed lookahead, not a download-rate estimate); autoplay starts at HAVE_FUTURE_DATA, as in
+Chromium. WPT media-source 126 -> 145 of 579, no regressions.
+
+## Coordination (2026-12-23)
+Already implemented on the youtube branch (recaptcha's "Shared findings" lists some of these; do
+not redo them): BarProp locationbar/menubar/personalbar/scrollbars/statusbar/toolbar,
+screenX/screenY/screenLeft/screenTop, navigator.userActivation, navigator.permissions,
+navigator.mediaDevices (webstd/navigator.js); cross-realm built-in toString, WebIDL names and
+@@toStringTag on every interface incl. lazily built canvas/IndexedDB/WebGL/WebGPU classes
+(conform-last.js, js_sm platform_fn); initial about:blank readiness and parent DPR/screen in
+frames; navigator.languages/hardwareConcurrency; Fullscreen API. Not done here (left to
+recaptcha/bindings): Document.prototype inheriting from Element, localStorage/Storage.prototype,
+screen as EventTarget, moveTo/resizeTo, visualViewport, navigator.storage/connection,
+trustedTypes, MouseEvent layerX/fromElement, innerText.

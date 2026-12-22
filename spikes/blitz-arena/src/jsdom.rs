@@ -115,6 +115,8 @@ pub struct JsState {
     observed_scroll: f64,
     /// Ranges, selection and editing state (src/editing).
     pub editing: crate::editing::State,
+    /// Popover/dialog hook state (src/html, wpt-html).
+    pub html: crate::html::State,
 }
 
 impl JsState {
@@ -215,6 +217,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, "globalThis.__sarko_dnd_native = globalThis.__n;", "sarko:dnd-boot"); // dnd: handle for webstd/dnd.js
         js::eval(ctx, "globalThis.__sarko_edit_native = globalThis.__n;", "sarko:edit-boot"); // editing: handle for webstd/selection.js
         js::eval(ctx, "globalThis.__sarko_anim_native = globalThis.__n;", "sarko:anim-boot"); // animations: handle for anim/waapi.js
+        js::eval(ctx, "globalThis.__sarko_fullscreen_native = globalThis.__n;", "sarko:fullscreen-boot"); // youtube: handle for webstd/fullscreen.js
         crate::bindings::install(ctx); // bindings stream: DOM reflectors + generated members (src/bindings)
         js::eval(ctx, boot_js!("../../../src/prelude.js"), "sarko:prelude");
         laps.lap("prelude");
@@ -245,6 +248,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         }
         js::eval(ctx, boot_js!("webstd/perf.js"), "sarko:perf"); // observers: Performance, timing APIs
         js::eval(ctx, boot_js!("webstd/fonts.js"), "sarko:fonts"); // sitefix: FontFace, document.fonts
+        js::eval(ctx, boot_js!("html/popover.js"), "sarko:popover"); // wpt-html: popover, dialog, commandfor (src/html)
         for json in std::mem::take(&mut root(p).js.early_resources) {
             js::call(ctx, "__sarko_resource", 0.0, Some(&json));
         }
@@ -258,11 +262,18 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         laps.lap("anim");
         crate::web::install(ctx); // web stream (src/web): storage, canvas, sockets, workers
         laps.lap("web");
-        // navigator.userAgent is the User-Agent the network layer sends (HTML: "default User-Agent value").
-        js::eval(ctx, &format!("globalThis.__sarko_ua = {};", crate::web::js_string(&crate::net::user_agent())), "sarko:ua");
-        js::eval(ctx, boot_js!("conform.js"), "sarko:conform"); // last boot script (tasks/js-engine.md)
-        crate::gpu::install(ctx); // gpu-apis (src/gpu): navigator.gpu, getContext('webgpu')
+        js::eval(ctx, boot_js!("webstd/navigator.js"), "sarko:navigator"); // BarProp, userActivation, permissions, mediaDevices
+        js::eval(ctx, boot_js!("webstd/fullscreen.js"), "sarko:fullscreen"); // Fullscreen API (ops 1200-1209)
+        // navigator.userAgent is the User-Agent the network layer sends (HTML: "default User-Agent
+        // value"); navigator.languages its Accept-Language list; hardwareConcurrency the logical
+        // processors (HTML 8.9.1.7).
+        let langs: Vec<String> = crate::net::ACCEPT_LANGUAGE.split(',').map(|l| crate::web::js_string(l.split(';').next().unwrap_or("").trim())).collect();
+        let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+        js::eval(ctx, &format!("globalThis.__sarko_ua = {}; globalThis.__sarko_langs = [{}]; globalThis.__sarko_cores = {cores};", crate::web::js_string(&crate::net::user_agent()), langs.join(",")), "sarko:ua");
+        js::eval(ctx, boot_js!("conform.js"), "sarko:conform"); // navigator, screen (tasks/youtube.md)
         laps.lap("conform");
+        crate::gpu::install(ctx); // gpu-apis (src/gpu): navigator.gpu, getContext('webgpu')
+        laps.lap("gpu");
         crate::forms::install(ctx); // forms stream (src/forms): forms, files, history, location
         laps.lap("forms");
         js::eval(ctx, boot_js!("webstd/dnd.js"), "sarko:dnd"); // dnd stream (src/dnd): DataTransfer, drag and drop
@@ -273,6 +284,9 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, boot_js!("bindings/generated/reflect-data.js"), "sarko:reflect-data");
         js::eval(ctx, boot_js!("bindings/reflect.js"), "sarko:reflect");
         laps.lap("frames");
+        // conform-last.js: the last boot script, once every interface exists.
+        js::eval(ctx, boot_js!("conform-last.js"), "sarko:conform-last");
+        laps.lap("conform-last");
         // Embedding hook (src/embed/hooks.rs): IPC bridge + preload, before page scripts. No-op outside sarko-host.
         crate::embed::hooks::context_created(p, ctx);
         laps.lap("embed");
@@ -408,15 +422,30 @@ fn run_imports(p: *mut Root) {
 // ---------------------------------------------------------------------------------------
 // Scripts.
 
-fn script_kind(ty: &str) -> Option<Kind> {
-    let ty = ty.trim().to_ascii_lowercase();
-    if ty == "module" {
-        Some(Kind::Module)
-    } else if ty.is_empty() || ty.contains("javascript") || ty.contains("ecmascript") {
-        Some(Kind::Classic)
-    } else {
-        None // JSON data blocks, templates; importmap is handled in script_for
+/// https://html.spec.whatwg.org/#prepare-the-script-element steps 8-9 (wpt-html): the script
+/// block's type string from the type attribute (whitespace-stripped) or, without one, from
+/// `language` ("text/" + value, not stripped); a JavaScript MIME type essence match is
+/// classic, "module" a module, anything else is a data block. MIME parameters are tolerated
+/// (ponytail: the spec matches essences only; kept for sites with "; charset=").
+fn script_kind(ty: Option<&str>, language: Option<&str>) -> Option<Kind> {
+    const JS: &[&str] = &[
+        "application/ecmascript", "application/javascript", "application/x-ecmascript", "application/x-javascript", "text/ecmascript",
+        "text/javascript", "text/javascript1.0", "text/javascript1.1", "text/javascript1.2", "text/javascript1.3", "text/javascript1.4",
+        "text/javascript1.5", "text/jscript", "text/livescript", "text/x-ecmascript", "text/x-javascript",
+    ];
+    let ty = match (ty, language) {
+        (Some(""), _) | (None, None) | (None, Some("")) => return Some(Kind::Classic),
+        (Some(t), _) => t.trim_matches(['\t', '\n', '\x0c', '\r', ' ']).to_string(),
+        (None, Some(l)) => format!("text/{l}"),
+    };
+    if ty.eq_ignore_ascii_case("module") {
+        return Some(Kind::Module);
     }
+    let essence = match ty.split_once(';') {
+        Some((e, _)) => e.trim_end_matches([' ', '\t']),
+        None => &ty,
+    };
+    JS.iter().any(|j| j.eq_ignore_ascii_case(essence)).then_some(Kind::Classic)
 }
 
 /// Declarative shadow roots of the parsed document (shadow-dom: shadow/html.rs).
@@ -454,7 +483,7 @@ fn script_for(p: *mut Root, id: NodeId) -> Option<Script> {
         }
         return None;
     }
-    let kind = script_kind(ty)?;
+    let kind = script_kind(node.attr(local_name!("type")), node.attr(LocalName::from("language")))?;
     if kind == Kind::Classic && node.attr(LocalName::from("nomodule")).is_some() {
         return None;
     }
@@ -538,7 +567,9 @@ fn start_inserted_scripts(p: *mut Root, id: NodeId) {
             continue;
         }
         let Some(mut s) = script_for(p, sid) else { continue };
-        if let Some(at) = root(p).js.write_at {
+        // wpt-html: only scripts document.write inserts wait for the running parser script;
+        // scripts the DOM inserts run now (html::State::writing, op 1195).
+        if let Some(at) = root(p).js.write_at.filter(|_| root(p).js.html.writing) {
             // Written by a running parser script (document.write): run next, in order.
             let r = root(p);
             r.js.scripts.push(s);
@@ -564,12 +595,16 @@ fn run_classic(p: *mut Root, code: &str, name: &str, node: u64) {
     if ctx.is_null() {
         return;
     }
-    let cur = if node != 0 { to_js(NodeId::from_u64(node)) } else { -1.0 };
+    // https://html.spec.whatwg.org/#execute-the-script-element: currentScript is the element,
+    // or null in a shadow tree; the previous value is restored afterwards (-2).
+    let r = root(p);
+    let in_shadow = node != 0 && r.js.shadow.host_of_tree(&r.doc, NodeId::from_u64(node)).is_some();
+    let cur = if node != 0 && !in_shadow { to_js(NodeId::from_u64(node)) } else { -1.0 };
     js::call(ctx, "__sarko_current_script", cur, None);
     if !js::eval(ctx, code, name) {
         log(p as *mut c_void, 1, &format!("(script above failed: {name})"));
     }
-    js::call(ctx, "__sarko_current_script", -1.0, None);
+    js::call(ctx, "__sarko_current_script", -2.0, None);
     root(p).js.dirty = true;
 }
 
@@ -717,6 +752,10 @@ pub fn run_timers(p: *mut Root, now: f64) -> bool {
     image_events(p);
     // HTML runs timers in order of their due time, ties by creation order.
     let mut due: Vec<(f64, u32)> = root(p).js.timers.iter().filter(|t| t.due <= now).map(|t| (t.due, t.id)).collect();
+    // Repaint only if the timers changed something (as run_frame): a polling interval that
+    // touches nothing repainted the page each time it fired.
+    let r = root(p);
+    let (was, change, scroll) = (std::mem::replace(&mut r.js.dirty, false), r.doc.change_gen(), r.scroll);
     due.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     for &(_, id) in &due {
         let r = root(p);
@@ -734,9 +773,8 @@ pub fn run_timers(p: *mut Root, now: f64) -> bool {
             js::call(r.js.ctx(), "__sarko_fire", id as f64, None);
         }
     }
-    if !due.is_empty() {
-        root(p).js.dirty = true;
-    }
+    let r = root(p);
+    r.js.dirty |= was || r.doc.change_gen() != change || r.scroll != scroll;
     !due.is_empty()
 }
 
@@ -765,12 +803,18 @@ pub fn run_frame(p: *mut Root, now: f64) {
         // request the next frame through op 60 after __sarko_raf computed its result: keep that
         // request (`await new Promise(requestAnimationFrame)` then rAF again stalled forever).
         r.js.want_frame = false;
+        // Repaint only if the callbacks changed something: the document (change_gen), the
+        // scroll, or state that ops flag themselves (js.dirty: canvas, media, GPU, CSSOM). An
+        // idle rAF loop, or animations of unrendered elements (Reddit's hidden spinners),
+        // repainted and presented the whole page every frame.
+        let (was, change, scroll) = (std::mem::replace(&mut r.js.dirty, false), r.doc.change_gen(), r.scroll);
         // Web Animations' "update animations and send events" step, its promise jobs run
         // before the rAF callbacks (anim/waapi.js).
         js::call(r.js.ctx(), "__sarko_wa_update", now, None);
         let more = js::call(r.js.ctx(), "__sarko_raf", now, None) != 0.0;
-        root(p).js.want_frame |= more;
-        root(p).js.dirty = true;
+        let r = root(p);
+        r.js.want_frame |= more;
+        r.js.dirty |= was || r.doc.change_gen() != change || r.scroll != scroll;
     }
     let r = root(p);
     if r.js.want_observe && (r.js.dirty || r.js.observe_again || r.scroll != r.js.observed_scroll) {
@@ -783,11 +827,19 @@ pub fn run_frame(p: *mut Root, now: f64) {
     }
 }
 
-/// When this tab next needs JS work (wall-clock ms): the earliest timer, or the next frame
-/// if `frames` and requestAnimationFrame callbacks wait. None = nothing scheduled.
-pub fn next_due(p: *mut Root, frames: bool) -> Option<f64> {
+/// The clock `run_timers` sees. A throttled (hidden) tab's timers run only at whole-second
+/// wake-ups, at most once per second, as in Chrome's and Edge's hidden-page throttling, which
+/// sites already tolerate. Timer callbacks still read the real time (Date.now, performance.now).
+pub fn timer_clock(now: f64, throttled: bool) -> f64 {
+    if throttled { (now / 1000.0).floor() * 1000.0 } else { now }
+}
+
+/// When this tab next needs JS work (wall-clock ms): the earliest timer (rounded up to the
+/// next whole-second wake-up when `throttled`, see `timer_clock`), or the next frame if
+/// `frames` and requestAnimationFrame callbacks wait. None = nothing scheduled.
+pub fn next_due(p: *mut Root, frames: bool, throttled: bool) -> Option<f64> {
     let js = &root(p).js;
-    let t = js.timers.iter().map(|t| t.due).reduce(f64::min);
+    let t = js.timers.iter().map(|t| t.due).reduce(f64::min).map(|t| if throttled { (t / 1000.0).ceil() * 1000.0 } else { t });
     let f = (frames && js.want_frame).then(|| js.last_frame + crate::vsync::period_ms());
     match (t, f) {
         (Some(a), Some(b)) => Some(a.min(b)),
@@ -928,9 +980,48 @@ pub(crate) fn is_element(doc: &BaseDocument, id: NodeId) -> bool {
     doc.get_node(id).is_some_and(|n| n.element_data().is_some())
 }
 
+/// The removal half of DOM "replace all" (textContent, innerHTML): a child script can still
+/// reach (a reflector somewhere in its subtree) is detached and stays a valid node; the rest is
+/// unreachable and dropped. Dropping all of them left script holding dead nodes: an empty
+/// localName, attachShadow throwing NotSupportedError (Perf-Dashboard's pages).
+/// ponytail: reflectors are strong, so a detached subtree script touched lives as long as the
+/// tab (as after removeChild); upgrade path: collectable detached nodes (tasks/sitefix.md).
+pub(crate) fn remove_children(doc: &mut BaseDocument, ctx: Option<*mut js::Context>, n: NodeId) {
+    let held = |doc: &BaseDocument, c: NodeId| {
+        let Some(ctx) = ctx else { return false };
+        let mut stack = vec![c];
+        while let Some(x) = stack.pop() {
+            if js::has_reflector(ctx, to_js(x)) {
+                return true;
+            }
+            stack.extend(doc.get_node(x).map(|x| x.children.iter().copied()).into_iter().flatten());
+        }
+        false
+    };
+    doc.mutate().remove_all_children_keeping(n, &held);
+}
+
 pub(crate) fn detach(doc: &mut BaseDocument, child: NodeId) {
     if doc.get_node(child).is_some_and(|n| n.parent.is_some()) {
         doc.mutate().remove_node(child);
+    }
+}
+
+/// Mark the `<script>` elements under `n` as "already started" (fragment-parsed scripts).
+pub(crate) fn mark_scripts_started(r: &mut Root, n: NodeId) {
+    if let Ok(v) = r.doc.query_selector_all_in(n, "script") {
+        r.js.started.extend(v.into_iter().map(|s| s.as_u64()));
+    }
+}
+
+/// The cloning steps of a script element copy its "already started" flag.
+fn copy_started(r: &mut Root, orig: NodeId, copy: NodeId) {
+    if r.js.started.contains(&orig.as_u64()) {
+        r.js.started.insert(copy.as_u64());
+    }
+    let (a, b) = (r.doc.get_node(orig).map(|n| n.children.to_vec()).unwrap_or_default(), r.doc.get_node(copy).map(|n| n.children.to_vec()).unwrap_or_default());
+    for (x, y) in a.into_iter().zip(b) {
+        copy_started(r, x, y);
     }
 }
 
@@ -958,9 +1049,9 @@ fn fix_template_clones(doc: &mut BaseDocument, orig: NodeId, copy: NodeId) {
 /// Element.setAttribute on element `n` (src/bindings/dom.rs): set, mark the page dirty, and
 /// redistribute a shadow host's slots when `slot`/`name` changed.
 pub(crate) fn set_attr(r: &mut Root, n: NodeId, name: &str, value: &str) {
-    let doc: &mut BaseDocument = &mut r.doc;
-    let sh = &mut r.js.shadow;
-    let qn = attr_name(doc, n, name);
+    let qn = attr_name(&r.doc, n, name);
+    let html_had = crate::html::before_attr(r, n, name); // wpt-html: attribute change steps
+    let (doc, sh): (&mut BaseDocument, _) = (&mut r.doc, &mut r.js.shadow);
     doc.mutate().set_attribute(n, qn, value);
     r.js.dirty = true;
     if sh.active() && (name.eq_ignore_ascii_case("slot") || name.eq_ignore_ascii_case("name")) {
@@ -973,6 +1064,7 @@ pub(crate) fn set_attr(r: &mut Root, n: NodeId, name: &str, value: &str) {
         }
         crate::shadow::after_op(r); // shadow-dom: slotchange
     }
+    crate::html::attr_changed(r, n, name, html_had); // wpt-html: popover/dialog/details attribute change steps
 }
 
 pub(crate) fn is_template(doc: &BaseDocument, n: NodeId) -> bool {
@@ -1008,6 +1100,7 @@ pub(crate) fn insert_children(r: &mut Root, parent: NodeId, child: NodeId, befor
     if let Some(&first) = nodes.first() {
         crate::editing::hooks::inserted(r, parent, first, nodes.len()); // editing: live ranges
     }
+    crate::html::tree_changed(r); // wpt-html: dialog insertion steps
     for c in nodes {
         start_inserted_scripts(p, c);
     }
@@ -1023,6 +1116,7 @@ pub(crate) fn set_text(r: &mut Root, n: NodeId, text: &str) {
         return;
     }
     crate::editing::hooks::replacing_all(r, n); // editing: live ranges
+    let ctx = r.js.has_ctx().then_some(r.js.ctx as *mut js::Context);
     let (doc, sh) = (&mut r.doc, &mut r.js.shadow);
     if sh.list(n).is_some() {
         sh.clear(doc, n);
@@ -1032,9 +1126,9 @@ pub(crate) fn set_text(r: &mut Root, n: NodeId, text: &str) {
             sh.distribute(doc, h);
         }
     } else {
-        let mut m = doc.mutate();
-        m.remove_and_drop_all_children(n);
+        remove_children(doc, ctx, n);
         if !text.is_empty() {
+            let mut m = doc.mutate();
             let t = m.create_text_node(text);
             m.append_children(n, &[t]);
         }
@@ -1053,6 +1147,7 @@ pub(crate) fn remove_child(r: &mut Root, child: NodeId) {
         sh.distribute(doc, h);
     }
     r.js.dirty = true;
+    crate::html::tree_changed(r); // wpt-html: popover/dialog removing steps
 }
 
 /// Native op dispatcher (op table: CLAUDE.md "Shared registries"). A duplicate op number is a
@@ -1130,8 +1225,14 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         }
         10 => {
             if let Some(n) = node_ok(doc, 0).filter(|&n| is_element(doc, n)) {
+                // wpt-html: scripts the fragment parser creates are "already started" (never run),
+                // except in template contents, markup document.write inserts and setHTMLUnsafe
+                // with runScripts (taken here so innerHTML in those scripts is unaffected).
+                let run_scripts = std::mem::take(&mut r.js.html.run_scripts);
+                let mark_started = !is_template(doc, n) && !r.js.html.writing && !run_scripts;
                 let n = if is_template(doc, n) { doc.mutate().template_contents(n) } else { n };
                 crate::editing::hooks::replacing_all(r, n); // editing: live ranges
+                let ctx = r.js.has_ctx().then_some(r.js.ctx as *mut js::Context);
                 let (doc, sh) = (&mut r.doc, &mut r.js.shadow);
                 let dsd = std::mem::take(&mut sh.dsd); // shadow-dom: setHTMLUnsafe (op 901)
                 if sh.list(n).is_some() {
@@ -1147,6 +1248,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                         sh.distribute(doc, h);
                     }
                 } else {
+                    remove_children(doc, ctx, n);
                     doc.mutate().set_inner_html(n, arg(1).str());
                     if dsd {
                         sh.declarative(doc, n, true);
@@ -1157,6 +1259,9 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 }
                 r.js.dirty = true;
                 drop(sh);
+                if mark_started {
+                    mark_scripts_started(root(p), n);
+                }
                 start_inserted_scripts(p, n);
             }
             Ret::Undef
@@ -1281,6 +1386,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         // The document's tree change counter (blitz-dom tree_gen, detached subtrees included):
         // live HTMLCollections (platform.js) recompute their items only when it moved.
         920 => Ret::Num(doc.tree_gen as f64),
+        921 => Ret::Num(doc.sarko_named_gen as f64), // window named access cache key (webstd/dom.js)
         22 => {
             let id = match arg(0).int() {
                 1 => doc.query_selector("body").ok().flatten(),
@@ -1420,7 +1526,11 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         43 => match node_ok(doc, 0) {
             // With shadow roots around, clone the logical tree (shadow-dom: shadow/html.rs).
             Some(n) if sh.active() => num(sh.clone_node(doc, n, arg(1).int() != 0)),
-            Some(n) if arg(1).int() != 0 => num(Some(clone_deep(doc, n))),
+            Some(n) if arg(1).int() != 0 => {
+                let c = clone_deep(doc, n);
+                copy_started(r, n, c); // wpt-html: clones keep "already started"
+                num(Some(c))
+            }
             Some(n) => {
                 let c = doc.mutate().deep_clone_node(n);
                 doc.mutate().remove_and_drop_all_children(c);
@@ -1516,6 +1626,8 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         1150..=1159 => crate::webstd::compress::native(p, op, a), // Compression Streams (webstd/compression.js)
         1160..=1169 => crate::anim::native(p, op, a), // animations: Web Animations keyframes and sampling
         1170..=1179 => crate::input::focus_native(p, op, a), // input: synchronous focus()/blur()
+        1180..=1199 => crate::html::native(p, op, a), // wpt-html: popover/dialog state (src/html)
+        1200..=1209 => crate::webstd::fullscreen(p, op, a), // youtube: Fullscreen API flag (webstd/fullscreen.js)
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }

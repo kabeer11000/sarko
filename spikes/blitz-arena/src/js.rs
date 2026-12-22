@@ -265,6 +265,12 @@ pub fn take_dead_nodes(ctx: *mut Context) -> Vec<f64> {
     Engine.take_dead_nodes(ctx)
 }
 
+/// Whether node `id` (jsdom's JS id) has a reflector in the context's realm: script may hold
+/// it. Call inside the tab's arena.
+pub fn has_reflector(ctx: *mut Context, id: f64) -> bool {
+    Engine.has_reflector(ctx, id)
+}
+
 /// A full GC of the context's runtime now.
 pub fn collect_garbage(ctx: *mut Context) {
     Engine.collect_garbage(ctx)

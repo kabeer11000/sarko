@@ -41,24 +41,29 @@
   // where the spec puts the WindowProperties object.
   const WP = Object.getPrototypeOf(W);
   const below = Object.getPrototypeOf(WP);
-  // Every property miss on the window lands here, including `window['on' + type]` on each
-  // dispatch to the window, so the by-name scan (a document-wide querySelector, ~10 ms on a
-  // 7.7k-node page) is cached per name until the tree changes (op 920, the tree change
-  // counter). The id lookup is a native hash lookup and stays live.
+  // Every property miss on the window lands here (feature tests such as `'GPU' in window`
+  // too; zone.js probes `__zone_symbol__ON_PROPERTY<type>` per event), so the by-name scan is
+  // cached per name until a named element (embed, form, img, object with a name) enters,
+  // leaves or is renamed (op 921, blitz-dom sarko_named_gen): other tree changes keep it.
+  // The id lookup is a native hash lookup and stays live. The scan is one
+  // `[name="x"]` query, which takes Stylo's single-attribute path (subtree filter + value test,
+  // ~16 us on a 13k-node page), then a tag test: the four-selector list it replaces always ran
+  // the full matcher on every element (~1.2 ms per miss, 55% of ES6-Complex-DOM).
+  const NAMED_TAGS = new Set(['embed', 'form', 'img', 'object']);
   let namedGen = -1;
   const byNameCache = new Map();
   const named = (k) => {
     if (typeof k !== 'string' || !k || k in below) return null;
     const id = N(OP.byId, k);
     if (id !== undefined && id !== null && id >= 0) return wrap(id);
-    const gen = N(920);
+    const gen = N(921);
     if (gen !== namedGen || byNameCache.size > 1024) { namedGen = gen; byNameCache.clear(); }
     let byName = byNameCache.get(k);
     if (byName === undefined) {
       // Any string can be a property key (a function's source, for one): escape what a CSS
       // string cannot hold raw, so the lookup never throws.
       const q = k.replace(/["\\]/g, '\\$&').replace(/[\n\r\f]/g,(c) => '\\' + c.charCodeAt(0).toString(16) + ' ');
-      byName = document.querySelector('embed[name="' + q + '"],form[name="' + q + '"],img[name="' + q + '"],object[name="' + q + '"]');
+      byName = document.querySelectorAll('[name="' + q + '"]').find((e) => NAMED_TAGS.has(e.localName)) || null;
       byNameCache.set(k, byName);
     }
     return byName;
@@ -118,7 +123,9 @@
     for (const C of [MediaQueryList, MediaQueryListEvent]) Object.defineProperty(W, C.name, { value: C, writable: true, configurable: true });
 
     // window.screen: the monitor (cssom.rs op 1106; the viewport when the embedder reported none).
-    const dims = () => N(SCREEN) || [W.innerWidth, W.innerHeight, W.innerWidth, W.innerHeight];
+    // Without a reported monitor every frame of the tab shares the top-level viewport as its screen.
+    const view = () => { try { const t = W.top || W; return [t.innerWidth, t.innerHeight]; } catch (e) { return [W.innerWidth, W.innerHeight]; } };
+    const dims = () => N(SCREEN) || [...view(), ...view()];
     class ScreenOrientation extends W.EventTarget {
       constructor() { throw new TypeError('Illegal constructor'); }
       get type() { const d = dims(); return d[0] >= d[1] ? 'landscape-primary' : 'portrait-primary'; }

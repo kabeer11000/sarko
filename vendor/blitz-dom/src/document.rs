@@ -436,6 +436,11 @@ pub struct BaseDocument {
     // ponytail: an iframe moved within the document does not bump it (frame order can go
     // stale until the next insert/remove); bump on moves if window.frames order matters.
     pub sarko_iframe_gen: u64,
+    // sarko patch: bumped when the window's named elements (HTML 7.2.2.3: embed, form, img,
+    // object with a name attribute) may have changed: one of them enters or leaves the
+    // document, or its name attribute changes. The embedder caches window named lookups by
+    // it (each miss was a document-wide query; frameworks probe window properties per event).
+    pub sarko_named_gen: u64,
     // sarko patch: scrollers moved so far (never reset), so an embedding document can tell
     // whether a wheel event it forwarded into this sub-document scrolled anything.
     pub sarko_scroll_count: u64,
@@ -661,6 +666,7 @@ impl BaseDocument {
             change_gen: 0,
             tree_gen: 0, // sarko patch: see tree_gen
             sarko_iframe_gen: 0,
+            sarko_named_gen: 0,
             sarko_scroll_count: 0, // sarko patch: see sarko_scroll_count
             forced_layout_key: (0, 0),
             web_font_families: Vec::new(),
@@ -1087,8 +1093,9 @@ impl BaseDocument {
         let Some(is_checked) = el.checkbox_input_checked() else {
             return false;
         };
-        let checked = !is_checked;
-        el.set_checkbox_input_checked(checked);
+        let _ = is_checked;
+        let checked = !el.sarko_checkedness(); // sarko patch: HTML checkedness, dirty flag
+        el.sarko_set_checkedness(checked, true);
 
         checked
     }
@@ -1109,7 +1116,7 @@ impl BaseDocument {
             let checked = i == target_radio_id;
             self.snapshot_node_and(i, ElementState::CHECKED, |node| {
                 if let Some(el) = node.element_data_mut() {
-                    el.set_checkbox_input_checked(checked);
+                    el.sarko_set_checkedness(checked, checked); // sarko patch: checkedness
                 }
                 node.mark_ancestors_dirty();
             });
@@ -1809,7 +1816,10 @@ impl BaseDocument {
     }
 
     /// sarko patch: set (or clear, with "") an element's Web Animations sampler declarations
-    /// (`ElementData::sarko_anim`) and restyle it.
+    /// (`ElementData::sarko_anim`) and restyle it. In a `display: none` subtree nothing renders
+    /// the change, so it does not count as one (`change_gen`: no repaint; Reddit runs 31
+    /// spinners inside hidden menus and each frame repainted the page for them); the restyle
+    /// hint stays and the next forced reflow resolves, so getComputedStyle reads it exactly.
     pub fn sarko_set_anim_decls(&mut self, node_id: NodeId, decls: &str) {
         let extra = self.url.url_extra_data();
         let guard = self.guard.clone();
@@ -1833,8 +1843,26 @@ impl BaseDocument {
         el.sarko_anim = (!decls.is_empty()).then(|| {
             ServoArc::new(guard.wrap(style::properties::parse_style_attribute(decls, &extra, None, QuirksMode::NoQuirks, style::stylesheets::CssRuleType::Style)))
         });
-        node.set_restyle_hint(RestyleHint::RESTYLE_SELF);
+        self.nodes[node_id].set_restyle_hint(RestyleHint::RESTYLE_SELF);
+        if self.sarko_in_display_none(node_id) {
+            self.forced_layout_key = (u64::MAX, u64::MAX);
+            return;
+        }
         self.change_gen += 1;
+    }
+
+    /// sarko patch: whether the node or an ancestor has `display: none` (as of the last style
+    /// resolve; nodes never styled count as displayed).
+    fn sarko_in_display_none(&self, node_id: NodeId) -> bool {
+        let mut cur = Some(node_id);
+        while let Some(id) = cur {
+            let Some(node) = self.nodes.get(id) else { return false };
+            if node.primary_styles().is_some_and(|s| s.get_box().display.is_none()) {
+                return true;
+            }
+            cur = node.parent;
+        }
+        false
     }
 
     /// sarko patch: whether a running CSS animation or transition needs another frame.
@@ -2191,6 +2219,21 @@ impl BaseDocument {
         });
     }
 
+    /// sarko patch: the Fullscreen API's "fullscreen flag" (`:fullscreen`), with a state
+    /// snapshot so dependent styles are invalidated (the UA sheet sizes the element).
+    pub fn sarko_set_fullscreen(&mut self, node_id: NodeId, on: bool) {
+        let Some(el) = self.get_node(node_id).and_then(|n| n.element_data()) else { return };
+        if el.element_state.contains(ElementState::FULLSCREEN) == on {
+            return;
+        }
+        self.snapshot_node_and(node_id, ElementState::FULLSCREEN, |node| {
+            if let Some(el) = node.element_data_mut() {
+                el.element_state.set(ElementState::FULLSCREEN, on);
+            }
+            node.mark_ancestors_dirty();
+        });
+    }
+
     pub fn snapshot_node_and(
         &mut self,
         node_id: NodeId,
@@ -2201,6 +2244,45 @@ impl BaseDocument {
             self.snapshot_node_state_only(node_id);
         }
         cb(&mut self.nodes[node_id]);
+    }
+
+    /// sarko patch: set a checkbox/radio's checkedness from the DOM (`checked` IDL setter,
+    /// radio group rule), restyling `:checked`; `dirty` sets the dirty checkedness flag.
+    pub fn sarko_set_checked(&mut self, node_id: NodeId, on: bool, dirty: bool) {
+        if self.nodes.get(node_id).and_then(|n| n.element_data()).is_none() {
+            return;
+        }
+        self.snapshot_node_and(node_id, ElementState::CHECKED, |node| {
+            if let Some(e) = node.element_data_mut() {
+                e.sarko_set_checkedness(on, dirty);
+            }
+            node.mark_ancestors_dirty();
+        });
+        self.has_changes = true;
+        self.change_gen += 1;
+    }
+
+    /// sarko patch: set or clear a state bit page JS owns (HTML popover/dialog, kept by the
+    /// embedder): `which` 0 = :popover-open, 1 = :modal. Restyles the element (forced layout
+    /// sees the change through `change_gen`).
+    pub fn sarko_set_state(&mut self, node_id: NodeId, which: u8, on: bool) {
+        let state = match which {
+            0 => ElementState::POPOVER_OPEN,
+            1 => ElementState::MODAL,
+            _ => return,
+        };
+        let Some(el) = self.nodes.get(node_id).and_then(|n| n.element_data()) else { return };
+        if el.element_state.contains(state) == on {
+            return;
+        }
+        self.snapshot_node_and(node_id, state, |node| {
+            if let Some(el) = node.element_data_mut() {
+                el.element_state.set(state, on);
+            }
+            node.mark_ancestors_dirty();
+        });
+        self.has_changes = true;
+        self.change_gen += 1;
     }
 
     // Takes (x, y) co-ordinates (relative to the )

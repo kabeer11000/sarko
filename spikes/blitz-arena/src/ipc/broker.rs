@@ -34,6 +34,8 @@ pub struct Content {
     pub spawned: Instant,
     /// Blobs this process's scenes refer to (GPU presentation, ipc/scene.rs).
     pub scene_rx: Option<super::scene::Rx>,
+    /// Visibility last told to the process (a new process starts visible): Tabs::sync_visible.
+    pub shown: bool,
 }
 
 impl Content {
@@ -103,7 +105,7 @@ impl Content {
                 }
             }
         });
-        Ok(Content { child, tx, rx, section, spawned, scene_rx: None })
+        Ok(Content { child, tx, rx, section, spawned, scene_rx: None, shown: true })
     }
 
     pub fn send(&self, m: &Msg) -> io::Result<()> {

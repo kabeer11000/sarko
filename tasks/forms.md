@@ -67,8 +67,6 @@ dropped (ponytail).
 ## Gaps (ponytail)
 - POST result entries reload with GET on back/forward/reload (no re-POST prompt).
 - `<dialog>` method, image-button coordinates (0,0), form-associated custom elements, `dirname`.
-- `.value =` writes the value attribute (Blitz's editor text setter is crate-private), so
-  defaultValue changes too; form.reset() restores from attributes.
 - fetch responses expose only content-type; binary responses are UTF-8 decoded (engine path).
 - window.opener is a stub (no cross-tab scripting); the flag is set when the document is created.
 - Auth prompt only in the browser shell; sarko-host ignores challenges (needs a protocol event).
@@ -91,6 +89,72 @@ dropped (ponytail).
   by this stream). "Enter submits form (GET)" passes: same-tab GET submissions are queued
   through input.rs `queue_navigation` (the shell's NAV queue), like Blitz's own.
 - Not measured: bench (per-frame cost is one arena-header read per live tab when idle).
+
+## Text control selection (stream forms-sel, 2026-12-23)
+
+HTML "APIs for the text control selections" for `<input>` (text, search, url, tel, password,
+and invalid types, which are text) and `<textarea>`: selectionStart/End/Direction,
+setSelectionRange, setRangeText (all four modes), select(), the `select` event and the
+coalesced `selectionchange` at the element; other input types return null and throw
+InvalidStateError. Plus execCommand in a focused text control.
+
+- Code: `forms/textsel.rs` (ops `selection`, `setSelection`, `rangeText`, `setValue`, `tcEdit`,
+  `tcCan` in `forms/mod.rs`), bindings and events in `forms.js`; `webstd/selection.js` asks
+  forms.js (`__sarko_textctl`) first in execCommand / queryCommandEnabled and reports
+  cut/copy/paste/undo/redo as supported.
+- Source of truth: the control's Blitz editor (parley PlainEditor, tab arena). Script, caret
+  keys, mouse, typing and IME all move the same selection; it hibernates with the page.
+  Controls without an editor (disconnected, not laid out) get one on demand; layout keeps it.
+  Direction: anchor after focus = backward; a collapsed backward caret is remembered in
+  `FormsState::back` (dropped once the caret moves). "none" reads as "forward" (allowed by the
+  spec, Chrome/Firefox on Windows).
+- Events: script changes queue `select` (only if start/end/direction changed) and schedule one
+  `selectionchange` per element per task. User changes are seen on focus/keyup/mouseup/input
+  (selectionchange, plus select for a new non-empty selection).
+- Value: the sp-react dirty-value setter (`set_text_control_value`) now gets sanitized values
+  (newlines stripped for inputs, CRLF/CR -> LF for textareas) and forgets undo steps.
+  setRangeText sets the dirty flag. A non-dirty textarea follows its child text when script
+  reads value/selection (`sync_textarea`).
+- execCommand in a focused text control: delete, forwardDelete, insertText, insertHTML (as
+  text), insertLineBreak/insertParagraph (textarea only), selectAll, cut/copy/paste (clipboard
+  events at the control), undo/redo of these edits (native per-control stacks in FormsState);
+  formatting commands disabled; input events with Input Events inputTypes, no beforeinput.
+- blitz-dom patch (events/keyboard.rs): readonly/disabled text controls ignore editing keys.
+- Hibernation: `--selftest --forms` child checks a selection (2..7 backward) and a collapsed
+  backward caret survive a cross-process revive.
+
+Numbers (release, 4 jobs, base = master ebf2b113 built by the lead, per subtest, 0 regressions):
+
+| dir | base | after | gained |
+|---|---|---|---|
+| html/semantics/forms | 2076 / 5698 | 2923 / 5746 | +847 (textfieldselection 115/731 -> 786/795) |
+| editing/ (all) | 112767 / 116680 | 113423 / 117020 | +656 (exec-command-with-text-editor +578) |
+| editing/other | 14399 / 16420 | 15059 / 16760 | +660 |
+| selection/ | 34027 / 34577 | 34079 / 34577 | +52 (textcontrols 27/78 -> 76/78) |
+| input-events, clipboard-apis | 2450 | 2451 | +1 |
+
+The editing/other paste subtests of trailing-linebreak-of-inline-editing-host flip under
+--wpt-jobs 4 (shared system clipboard); run alone they match the base. Gates: --selftest
+(tabs 0/2 pixel-identical), --jstest (57 PASS, 0 FAIL), --interaction (0 failed), --jsrevive
+PASS, --forms 44/44 (child 7/7), unit test `forms::textsel::tests::range_text_modes`. Not
+measured: bench (no per-frame work; listeners run on focus/keyup/mouseup/input only).
+Reproduce: `SARKO_WPT_OUT=<json> browser.exe --selftest --wpt html/semantics/forms/textfieldselection/`.
+
+Overlap: wpt-html's unmerged 3ffd5510 also implements the selection APIs, storing value and
+selection in a separate `SarkoControl` beside the editor. This stream keeps the editor as the
+only store (caret, typing and IME stay consistent with script); when both land, keep one model.
+
+Gaps (ponytail):
+- parley snaps offsets to grapheme cluster starts (a range inside a combining sequence moves).
+- Only script edits are undoable; Blitz's own typing records no undo steps.
+- Non-dirty textareas repaint new child text only once script reads value/selection.
+- styleWithCSS/defaultParagraphSeparator subtests in exec-command-with-text-editor expect
+  `container.isContentEditable` (not implemented: returns undefined); undo/redo "enabled"
+  before any edit and paste (script clipboard read is denied by policy) stay failing.
+- Value sanitization on type change (shortening when switching to url/color), scrollLeft
+  preservation on select(), IME commit into readonly controls.
+- Overlap with wpt-html: textfieldselection and the value setter touch html/semantics/forms;
+  `typeOf` now maps invalid/unknown input types to "text" (spec), which also changes `.type`.
 
 ## Other observations
 - media.js throws "Cannot convert undefined or null to object" at load on every page

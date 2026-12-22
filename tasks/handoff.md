@@ -10,7 +10,23 @@
 - Hib bench vs base-master (morning): simple-page arena 0.22 -> 0.29 MB (+70 KB fixed: per-document
   selector/SVG caches, +8 B/node), article/cards within budget, times within noise.
 - wpt-grid 7ec23b05 (grid-lanes, text-overflow, line-clamp: css-grid reftests 805 -> 1139, overflow 200 -> 322).
-- Running: sp-react, wpt-html.
+- Owner goal (2026-12-23 00:10): "by the end of this i need youtube passing agent verifications
+  google recaptcha working and performance so fast im scared". Approach: spec-correct native APIs,
+  honest UA, no spoofing or challenge bypass.
+- sp-react 6a1238e4: all 20 Speedometer suites finish (focus shim clobbered React value tracker, dirty-value flag, kept removed-but-reachable nodes, frame fragment navigation + popstate, checkbox activation). Score comparable only over 16 suites: 3.12 -> 3.30.
+- forms-sel 0f904b40: text-control selection API on the editor as single store (+847 forms, +656 editing, +52 selection). wpt-html reconciling onto it (one checkedness model: wpt-html op 1189).
+- wpt-html 39e81064 (+6.3k html/semantics: popover, dialog, forms; one form-control model: editor store for
+  text controls, SarkoControl for checkedness and editor-less types). perf-js 964047db (named-access cache
+  survives unrelated DOM changes: Speedometer 3.05 -> 3.52; JIT write-protect off = +7.7%, owner decision).
+- youtube 624b6682 (MSE/hardware decode: 720p60 0 drops; placeholder; WebIDL names; Fullscreen ops
+  1200-1209); still open: playback stops ~60 s, bot check (attestation). tab-economy fb807fd9 (hidden tabs:
+  timers 1/s, rAF/video skip, process-mode visibility, auto-hibernate from hide; 9 hidden tabs -65% CPU;
+  10 tabs 306 MB vs Edge 731). --process needs SARKO_PROCESS=1.
+- Owner approved perf tricks (tasks/perf-rules.md): streams tab-economy (background tabs, image
+  decode/discard, template arena) and caches (page-script stencils, process-wide glyph/shaping caches,
+  struct shrinking, timer coalescing). Content blocking needs owner approval.
+- Running: wpt-html (PC), youtube (VM), recaptcha (VM), perf-load (VM builds, local
+  bench), subgrid (VM), perf-js (VM), tab-economy (VM), caches (VM). Deferred: subgrid (~240 reftests), wpt-dom.
 
 ## 2026-12-22 evening
 - 88ab19b1 native matchMedia (Stylo MediaList, ops 1104/1105), Screen/ScreenOrientation, real
