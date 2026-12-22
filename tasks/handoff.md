@@ -1,5 +1,88 @@
 # Lead handoff (resume point)
 
+## 2026-12-22 resumed. Direction update from the owner
+- Goals unchanged: efficient, performant, compatible; all paused streams continue.
+- Embedding target changed: a new Rust, canvas-only host links sarko in-process and draws
+  views from a shared wgpu texture (roadmap Stage 5, backlog "Embedding and product",
+  embed.md "Canvas host"). Panes integration dropped; embed-gpu kept alive.
+- ZeroWeb (github.com/leizongmin/ZeroWeb, MIT, owner granted full access) cloned to
+  E:/Software/ref/zeroweb for porting candidates; findings in tasks/zeroweb.md.
+- Disk: cleaned to 55 GB free (old VM binary copies, perf target). sccache installed (scoop),
+  cache E:/Software/sarko/target-agents/sccache; lead builds use RUSTC_WRAPPER=sccache.
+- Single-exe release: SpiderMonkey statics layout embedded in the exe (scripts/embed-smlayout.py,
+  js_sm/statics.rs EMBEDDED; fallback cache beside exe then data dir, then the map), dxcompiler.dll
+  compiled in and written once to <data>/dxc-<len>/ (render.rs Gpu::dxc_file; wgpu static-dxc
+  needs atls.lib, absent from VS Build Tools). Verified from a folder holding only the exes:
+  --selftest cross-process pixel-identical, --jstest 46 PASS, --gpu-apis all PASS on Dx12.
+  sarko_content.exe still separate (folding it into browser.exe needs delay-loaded user32/gdi32).
+- Website live: https://sarko.kabeers.network (branch gh-pages, plain HTML; update download page
+  when the next release ships as one exe).
+- PAUSED 15:05 for a hardware upgrade. Resume here:
+  1. The expanded WPT tree is imported (pinned 924ba05a, 9618 testharness tests, 18978 reftest
+     nodes) but NOT committed (39k files; commit it as its own commit after a clean baseline).
+  2. Baseline binaries of master 55807c81: target-agents/base-master (browser/bench + maps).
+     Run the full baseline with them on the new tree (tasks/reftest.md "Running"), then each port.
+  3. Next ports (tasks/zeroweb.md): import maps, gradient interpolation, corner-shape, counters.
+  0. DONE 16:40: IconKitchen scroll hang. Root cause: window named access ran a document-wide
+     querySelector on every window property miss (10.7 ms each); every dispatch to window reads
+     window['on'+type], and ~3.7k tooltip scroll listeners + React turned one wheel into a 10 s
+     script (commits 175dc327 wheel target, b4240f73 named-access cache, 64132d94 MO index).
+     Now 59.5-60 fps p95 17 ms. Open: private bytes grow ~650 -> 970 MB over 20 s of scrolling.
+- Builds now on C: (C:/sarko-build/<stream>, sccache C:/sarko-build/sccache, two slots via
+  scripts/build-slot.sh). Agents: ports-a (import maps, gradients) and ports-b (corner-shape,
+  counters) in worktrees C:/sarko-wt/ports-{a,b}. WPT baseline of master running into
+  C:/sarko-build/baseline. Repro tool: node scripts/gate/scroll-probe.mjs <exe> <site> [sel] [s] [wheel|js|dispatch].
+- Compression Streams done (webstd/compress.rs + compression.js, ops 1150-1159): WPT compression
+  0/319 -> 298/319; the rest need SharedArrayBuffer, the media file we skip, or Blob.stream().pipeThrough.
+- WPT: import.sh has a local mode (SARKO_LINUX_VM=local, checkout E:/Software/ref/wpt-work);
+  select.py adds css/CSS2 + 12 css dirs + import-maps, html/canvas, cookies, CSP.
+
+## 2026-12-16 ~01:15 PAUSED by the owner for a few days. Release alpha-20261216-1 published
+(https://github.com/kabeer11000/sarko/releases/tag/alpha-20261216-1, build of master 6eae7f32:
+browser.exe + browser.smlayout + sarko_host.exe + .smlayout + dxcompiler.dll).
+Build VM: owner asked to terminate it (m6id.2xlarge i-0e90a564d9a3c983d + sg-0163c891e7a43b83e);
+see memory sarko-build-vm for whether it was done. Next session: no VM -> build locally (lead target
+dir, RUSTUP_TOOLCHAIN=1.99.1-x86_64-pc-windows-msvc, MOZJS_ARCHIVE in target-agents/mozjs-archive) or
+create a new VM with scripts/linux-vm/setup.sh.
+Paused branches (all pushed to origin; each has "Resume here" at the top of its tasks/<stream>.md):
+- triage2 bfef6b99 (web-animations/input; ops 1160-1169; needs gates + WPT compare, then merge)
+- compat a428fa5c (reddit Lit __id rename -> __sarko_id, wikipedia id=History boot fix, shadow-root
+  style dedupe; fix-3 build needs selftest/jsrevive/forms rerun, then merge)
+- quality-gates 9d001d35 (viewport.json -> [1200,751.2], redo Edge refs, rebaseline, nightly)
+- compositor2 76732ce3 (design for paint-gen skip; no code yet)
+- embed-gpu c45e89ab (DComp visual presenter + shared textures for Panes; WIP, unbuilt)
+- dom-perf 7e1d7294 (Speedometer hotspots plan; no code yet)
+- Panes: E:/Software/panes-wt/sarko branch exp/sarko-engine (sarko engine in Panes; offscreen
+  shared-memory path works, native child window blank until embed-gpu lands; no release yet)
+Open owner issues: panes scroll fps (gate: p95 60 ms, 97% late), panes/bing idle CPU, panes 2.3 GB
+private, reddit blank, Speedometer 1.09 vs Edge 7.01.
+## 2026-12-16 ~00:55 merged: compositor (rAF pacing follow-up, frame trace, bench --only scroll),
+quality-gates (scripts/gate.sh real-window site gate, archives in E:/Software/sarko/site-archives,
+baseline-gate.json), triage1 (url 6234->9175/9308, vendored url crate, base URL, <style> load),
+gpu-cost (GPU time was mismeasured: real ~2.4 ms on panes; render-thread CPU -14..39%: one compute
+pass per vello render/composite, pooled images, Rgba16Float filters), corpus (Speedometer 3.1:
+sarko 1.09 vs Edge 7.01; top-500: 0.8% crash, 99.4% revive identical; import.meta abort fix; rAF
+in iframes). Master 6eae7f32 pushed, gates pass (--gpu-apis flaky under load, 13/13 on reruns).
+Preview swapped. Running: compositor2 (paint-gen skip, composite-time transform/opacity, idle CPU),
+embed-gpu (DirectComposition swapchain + shared-texture output for sarko-host; Panes needs item 1),
+compat (panes/reddit 15 s hang first), quality-gates (rebaseline, visual refs, nightly), triage2
+(ops renumbered to 1160-1169), panes-sarko (Panes experimental build/release).
+Speedometer hotspots for a perf stream: querySelector re-parses + walks whole doc per call (28-33%),
+style damage compares whole computed styles (52% of render in ES6-Complex), class toggle restyles
+beyond the subtree. Lesson: big rm -rf on E: saturates the HDD and stalls every agent's git; delete
+in small batches.
+## 2026-12-15 ~22:40 (lead session debug-youtube-seek-stall; peer session sarko-1d stood down 21:16)
+Merged on master 036f3b9d: process2 (brokered storage/clipboard/pickers/downloads/auth, broker GPU
+raster of content scenes; process mode still opt-in: media + scroll budget), reftest (reftest mode,
+5288/9908 baseline, Interop scores), bindings3 (native CE/MO hook points, set_attribute 1.66x),
+sitefix (FontFace/document.fonts ops 1140-1149, drop-down select boxes, canvas GC + 96 MB mirror
+budget; icon.kitchen renders like Edge), rAF vblank pacing. Fix 036f3b9d: content process crashed
+0xc0000142 because vsync.rs pulled dwmapi into the win32k-locked process. Gates all pass incl.
+--process. Preview swapped 22:35. E: 37 GB free (filled to 100% at ~17:00; see memory disk-watch).
+VM m6id.2xlarge 3.92.130.212; home IP changed -> security group updated. triage2 must renumber its
+animation ops from 1140 to 1160-1169 before merge. Running: compositor (paint-gen skip, own layers for
+transform/opacity), gpu-cost (render-thread CPU), quality-gates (clean baseline), compat, corpus,
+triage1, triage2, panes-sarko (Panes on sarko, experimental release channel).
 ## 2026-12-15 ~20:50 RESUMED after session 2 died on the usage limit (18:42)
 Transcript of the dead session: target-agents/2026-12-15-195607-session-2-wpt-and-more-limit-reached.txt.
 E: back to 43 GB free (the 18:00 disk-full cleanup finished). VM i-0e90a564d9a3c983d m6id.2xlarge

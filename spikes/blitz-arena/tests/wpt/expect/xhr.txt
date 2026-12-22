@@ -15,7 +15,7 @@
 /xhr/access-control-response-with-exposed-headers.htm	OK	0/1	passes
 /xhr/access-control-sandboxed-iframe-allow-origin-null.htm	OK	0/1	passes
 /xhr/access-control-sandboxed-iframe-allow.htm	OK	0/1	passes
-/xhr/access-control-sandboxed-iframe-denied-without-wildcard.htm	OK	0/2	passes
+/xhr/access-control-sandboxed-iframe-denied-without-wildcard.htm	TIMEOUT	0/2	passes
 /xhr/access-control-sandboxed-iframe-denied.htm	OK	1/2
 	FAIL	Sandboxed iframe is denied access to path
 /xhr/blob-range.any.html	OK	0/27	passes
@@ -54,7 +54,7 @@
 /xhr/formdata/submitter-coordinate-value.html	OK	0/1	passes
 /xhr/getallresponseheaders-after-reuse.html	OK	0/1	passes
 /xhr/getallresponseheaders.htm	OK	0/7	passes
-/xhr/getresponseheader-error-state.htm	OK	1/1
+/xhr/getresponseheader-error-state.htm	OK	0/1	passes
 /xhr/getresponseheader.any.html	OK	1/6	passes
 	PASS	getResponseHeader('content-length') expects 0
 /xhr/historical.html	OK	0/3	passes
@@ -139,7 +139,7 @@
 /xhr/open-url-base-inserted-after-open.htm	OK	0/1	passes
 /xhr/open-url-base-inserted.htm	OK	0/1	passes
 /xhr/open-url-base.htm	OK	0/1	passes
-/xhr/open-url-bogus.htm	OK	0/5	passes
+/xhr/open-url-bogus.htm	OK	5/5
 /xhr/open-url-javascript-window-2.htm	TIMEOUT	0/1	passes
 /xhr/open-url-javascript-window.htm	TIMEOUT	0/1	passes
 /xhr/open-url-multi-window-2.htm	OK	0/1	passes

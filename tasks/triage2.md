@@ -64,7 +64,7 @@ Now:
   longer the manual clock).
 
 ## Input (input/focus.rs, input/bridge.rs, vendor/blitz-dom)
-- **focus()/blur() are synchronous** (ops 1150/1151): the focusing steps run inside the call
+- **focus()/blur() are synchronous** (ops 1170/1171): the focusing steps run inside the call
   (Blitz `set_focus_to` + flushing its queued blur/focusout/focus/focusin through the
   Bridge), so activeElement and focus events are current when focus() returns. Before, a
   request was queued until the next `tick_input` and lost entirely when made during initial
@@ -84,8 +84,8 @@ Now:
   WebDriver `code` (ShiftLeft, KeyA, Digit1, ...).
 
 ## Op numbers
-animations 1160-1169 (1160 keyframes sheet, 1161 sampler declarations; 1140-1149 is sitefix's fonts), input 1150-1159
-(1150 focus, 1151 blur). Registration in CLAUDE.md is for the lead (see report).
+animations 1160-1169 (1160 keyframes sheet, 1161 sampler declarations; 1140-1149 is sitefix's fonts), input 1170-1179
+(1170 focus, 1171 blur; renumbered from 1150 at the master merge: compression owns 1150-1159). Registration in CLAUDE.md is for the lead (see report).
 
 - window.event; EventModifierInit modifier* flags in getModifierState(); DOM_KEY_LOCATION_*
   on KeyboardEvent and its prototype; UA UI events are composed (not enter/leave/capture);

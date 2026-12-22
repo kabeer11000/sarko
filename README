@@ -51,8 +51,9 @@ clang. The first build downloads a prebuilt SpiderMonkey library (about 90 MB).
 
   cargo build -p blitz-arena --release --bin browser --bin sarko_content
 
-The browser executable needs its linker map file beside it (SpiderMonkey state capture):
-copy target/release/deps/browser.map next to target/release/browser.exe.
+Dev builds read the linker map from target/release/deps/ for SpiderMonkey state capture.
+Release builds are one self-contained exe: scripts/embed-smlayout.py embeds that layout and
+the D3D12 shader compiler is compiled in (scripts/release-alpha.sh does both).
 
 
 Running

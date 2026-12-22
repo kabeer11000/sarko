@@ -390,7 +390,7 @@
     HTMLParagraphElement: ['p'], HTMLHeadingElement: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], HTMLBodyElement: ['body'], HTMLHeadElement: ['head'], HTMLHtmlElement: ['html'],
     HTMLMetaElement: ['meta'], HTMLTableElement: ['table'], HTMLTableRowElement: ['tr'], HTMLTableCellElement: ['td', 'th'], HTMLLabelElement: ['label'], HTMLPreElement: ['pre'],
     HTMLBRElement: ['br'], HTMLHRElement: ['hr'], HTMLDialogElement: ['dialog'], HTMLPictureElement: ['picture'], HTMLSourceElement: ['source'], HTMLTitleElement: ['title'],
-    HTMLUnknownElement: [], HTMLFieldSetElement: ['fieldset'], HTMLDetailsElement: ['details'], HTMLProgressElement: ['progress'], HTMLObjectElement: ['object'], HTMLEmbedElement: ['embed'] };
+    HTMLUnknownElement: [], HTMLFieldSetElement: ['fieldset'], HTMLDetailsElement: ['details'], HTMLProgressElement: ['progress'], HTMLObjectElement: ['object'], HTMLEmbedElement: ['embed'], HTMLBaseElement: ['base'] };
   for (const [n, tags] of Object.entries(simple)) def(n, tags);
   // The tag -> interface map for bindings/reflect.js (adds the interfaces it lacks).
   Object.defineProperty(globalThis, '__sarko_tagClass', { value: tagClass, configurable: true });
@@ -1030,11 +1030,19 @@
   for (const c of ['HTMLAnchorElement', 'HTMLLinkElement']) refl(c, { rel: S('rel'), target: S('target'), download: S('download'), hreflang: S('hreflang'), media: S('media'), as: S('as'), crossOrigin: S('crossorigin'), referrerPolicy: S('referrerpolicy'), integrity: S('integrity') });
   // URL decomposition on links (resolved against the document URL).
   // The query is encoded in the window document's encoding; other documents (createHTMLDocument) are UTF-8.
-  const urlOf = (el) => { try { return (!globalThis.__sarko_inert.has(el) ? globalThis.__sarko_docurl : (u, b) => new URL(u, b))(el.getAttribute('href') || '', location.href); } catch (e) { return null; } };
+  // HTMLHyperlinkElementUtils (HTML 4.6.3): the url is null without an href attribute or when it
+  // does not parse against the element's base URL; getters then return "" (protocol ":", href the
+  // attribute), setters do nothing. A setter updates the attribute with the new serialization.
+  const urlOf = (el) => {
+    const h = el.getAttribute('href');
+    if (h === null) return null;
+    try { return (!globalThis.__sarko_inert.has(el) ? globalThis.__sarko_docurl : (u, b) => new URL(u, b))(h, el.baseURI); } catch (e) { return null; }
+  };
   for (const c of ['HTMLAnchorElement', 'HTMLAreaElement']) {
     const props = { href: { get() { const u = urlOf(this); return u ? u.href : this.getAttribute('href') || ''; }, set(v) { this.setAttribute('href', v); } } };
-    for (const k of ['protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash', 'origin']) {
-      props[k] = { get() { const u = urlOf(this); return u ? u[k] : ''; }, set(v) { const u = urlOf(this); if (u && k !== 'origin') { u[k] = String(v); this.setAttribute('href', u.href); } } };
+    for (const k of ['protocol', 'username', 'password', 'host', 'hostname', 'port', 'pathname', 'search', 'hash', 'origin']) {
+      props[k] = { get() { const u = urlOf(this); return u ? u[k] : k === 'protocol' ? ':' : ''; } };
+      if (k !== 'origin') props[k].set = function (v) { const u = urlOf(this); if (u) { u[k] = String(v); this.setAttribute('href', u.href); } };
     }
     if (c === 'HTMLAreaElement' && !globalThis[c]) globalThis[c] = class HTMLAreaElement extends globalThis.HTMLElement {};
     const C = globalThis[c];
@@ -1075,8 +1083,23 @@
     set(v) { this.setAttribute('src', v); },
     configurable: true,
   });
-  Object.defineProperty(document, 'baseURI', { get: () => location.href, configurable: true });
-  Object.defineProperty(globalThis.Node.prototype, 'baseURI', { get: () => location.href, configurable: true });
+  // Document base URL (HTML 2.4.1): the first <base href> in tree order parsed against the
+  // fallback base URL (the document URL; inert documents use the window's), else the fallback.
+  const baseOf = (doc) => {
+    const b = doc && typeof doc.querySelector === 'function' ? doc.querySelector('base[href]') : null;
+    if (b) try { return new URL(b.getAttribute('href'), location.href).href; } catch (e) { /* fallback */ }
+    return location.href;
+  };
+  // <base>.href (HTML 4.2.3): resolved against the fallback base URL, not the document base URL.
+  Object.defineProperty(globalThis.HTMLBaseElement.prototype, 'href', {
+    get() { const v = this.getAttribute('href') || ''; try { return new URL(v, location.href).href; } catch (e) { return v; } },
+    set(v) { this.setAttribute('href', v); },
+    configurable: true,
+  });
+  Object.defineProperty(document, 'baseURI', { get: () => baseOf(document), configurable: true });
+  // Document.URL / documentURI: the document's URL.
+  for (const k of ['URL', 'documentURI']) if (!(k in document)) Object.defineProperty(document, k, { get: () => location.href, configurable: true });
+  Object.defineProperty(globalThis.Node.prototype, 'baseURI', { get() { return baseOf(this.nodeType === 9 ? this : this.ownerDocument || document); }, configurable: true });
 })();
 
 
@@ -1088,6 +1111,9 @@
   const hooks = globalThis.__sarko_hooks; // the hook table (custom elements, above)
   delete globalThis.__sarko_hooks;
   const regs = []; // { mo, target, o }
+  // Registrations by observed node: a mutation looks up only its own inclusive ancestors
+  // (O(depth)), not every registration (React commits make thousands of mutations).
+  const byTarget = new Map();
   hooks.observers = () => regs.length;
   const NativePromise = Promise;
   const pending = new Set();
@@ -1100,17 +1126,23 @@
       if (recs.length) { try { mo._cb.call(mo, recs, mo); } catch (e) { console.error(e); } }
     }
   };
-  const within = (target, node) => { for (let n = node; n; n = n.parentNode || n.host) if (n === target) return true; return false; };
+  // DOM "queue a mutation record": every observer interested through the target or (with
+  // subtree) an ancestor, shadow hosts included, gets one record.
   function queue(type, target, extra, check) {
     if (!regs.length) return;
-    for (const r of regs) {
-      const o = r.o;
-      if (r.target !== target && !(o.subtree && within(r.target, target))) continue;
-      if (!check(o)) continue;
-      const rec = Object.assign({ type, target, addedNodes: [], removedNodes: [], previousSibling: null, nextSibling: null, attributeName: null, attributeNamespace: null, oldValue: null }, extra);
-      if (!((type === 'attributes' && o.attributeOldValue) || (type === 'characterData' && o.characterDataOldValue))) rec.oldValue = null;
-      if (!r.mo._q.includes(rec)) r.mo._q.push(rec);
-      pending.add(r.mo);
+    let seen = null;
+    for (let n = target; n; n = n.parentNode || n.host) {
+      const rs = byTarget.get(n);
+      if (!rs) continue;
+      for (const r of rs) {
+        const o = r.o;
+        if ((n !== target && !o.subtree) || !check(o) || (seen && seen.has(r.mo))) continue;
+        (seen || (seen = new Set())).add(r.mo);
+        const rec = Object.assign({ type, target, addedNodes: [], removedNodes: [], previousSibling: null, nextSibling: null, attributeName: null, attributeNamespace: null, oldValue: null }, extra);
+        if (!((type === 'attributes' && o.attributeOldValue) || (type === 'characterData' && o.characterDataOldValue))) rec.oldValue = null;
+        r.mo._q.push(rec);
+        pending.add(r.mo);
+      }
     }
     if (pending.size && !scheduled) { scheduled = true; NativePromise.resolve().then(deliver); }
   }
@@ -1121,11 +1153,28 @@
       if (o.attributeOldValue || o.attributeFilter) o.attributes = o.attributes !== false;
       if (o.characterDataOldValue) o.characterData = o.characterData !== false;
       const r = regs.find((x) => x.mo === this && x.target === target);
-      if (r) r.o = o; else regs.push({ mo: this, target, o });
+      if (r) r.o = o;
+      else {
+        const nr = { mo: this, target, o };
+        regs.push(nr);
+        const rs = byTarget.get(target);
+        if (rs) rs.push(nr); else byTarget.set(target, [nr]);
+      }
       hooks.sync();
     }
     // The last disconnect turns the hook points back to their fast members (hooks.sync).
-    disconnect() { for (let i = regs.length - 1; i >= 0; i--) if (regs[i].mo === this) regs.splice(i, 1); this._q = []; pending.delete(this); hooks.sync(); }
+    disconnect() {
+      for (let i = regs.length - 1; i >= 0; i--) {
+        const r = regs[i];
+        if (r.mo !== this) continue;
+        regs.splice(i, 1);
+        const rs = byTarget.get(r.target);
+        const k = rs ? rs.indexOf(r) : -1;
+        if (k >= 0) rs.splice(k, 1);
+        if (rs && !rs.length) byTarget.delete(r.target);
+      }
+      this._q = []; pending.delete(this); hooks.sync();
+    }
     takeRecords() { return this._q.splice(0); }
   }
   globalThis.MutationObserver = globalThis.WebKitMutationObserver = MutationObserver;

@@ -357,7 +357,14 @@ impl<'doc, Handler: EventHandler> EventDriver<'doc, Handler> {
             UiEventData::PointerDown(_) => hover_node_id,
             UiEventData::PointerCancel(_) => hover_node_id,
             UiEventData::PointerLeave(_) => hover_node_id,
-            UiEventData::Wheel(_) => hover_node_id,
+            // sarko patch: a wheel event targets the element under the pointer when it is
+            // dispatched (UI Events), not the last hovered node: with no pointer move before
+            // it (scripted gestures, or content that moved under a still pointer) the hover was
+            // missing or stale, the event went to the root and inner scrollers never scrolled.
+            UiEventData::Wheel(ref w) => {
+                let hit = self.doc.inner().hit(w.page_x(), w.page_y()).map(|h| h.node_id);
+                hit.or(hover_node_id)
+            }
             UiEventData::KeyUp(_) => focussed_node_id,
             UiEventData::KeyDown(_) => focussed_node_id,
             UiEventData::Ime(_) => focussed_node_id,

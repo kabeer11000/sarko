@@ -444,8 +444,8 @@
     get offsetHeight() { return this.getBoundingClientRect().height; }
     get clientWidth() { return this.offsetWidth; }
     get clientHeight() { return this.offsetHeight; }
-    focus() { N(1150, this.__id); } // input/focus.rs: the focusing steps, synchronously
-    blur() { N(1151, this.__id); }
+    focus() { N(1170, this.__id); } // input/focus.rs: the focusing steps, synchronously
+    blur() { N(1171, this.__id); }
     click() { this.dispatchEvent(new Event('click', { bubbles: true, cancelable: true, composed: true })); }
     scrollIntoView() {}
   }

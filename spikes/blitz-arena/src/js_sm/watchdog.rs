@@ -30,14 +30,17 @@ fn spawn_timer() {
             std::thread::Builder::new()
                 .name("sm-watchdog".into())
                 .spawn(|| {
-                    let sample = std::env::var_os("SARKO_JS_SAMPLE").is_some();
+                    // SARKO_JS_SAMPLE=<ms> (1 = the default 300 ms): sampling interval.
+                    let every = std::env::var("SARKO_JS_SAMPLE").ok().map(|v| v.parse::<u64>().unwrap_or(300)).map(|v| if v <= 1 { 300 } else { v.max(5) });
+                    let sample = every.is_some();
+                    let (every, tick) = (every.unwrap_or(300), every.unwrap_or(300).min(50));
                     loop {
-                        std::thread::sleep(Duration::from_millis(50));
+                        std::thread::sleep(Duration::from_millis(tick));
                         let d = DEADLINE.load(SeqCst);
                         let cx = CX.load(SeqCst);
-                        // SARKO_JS_SAMPLE=1: print the JS stack of a running script about every
-                        // 300 ms (finds runaway loops and recursion; stdout).
-                        if sample && d != 0 && !cx.is_null() && now_ms() % 300 < 60 {
+                        // SARKO_JS_SAMPLE: print the JS stack of a running script about every `every`
+                        // ms (finds runaway loops and recursion; stdout).
+                        if sample && d != 0 && !cx.is_null() && now_ms() % every < tick + 10 {
                             SAMPLE.store(true, SeqCst);
                             // Safety: as below.
                             unsafe { mozjs::jsapi::JS_RequestInterruptCallback(cx) };
@@ -83,5 +86,6 @@ pub unsafe extern "C" fn interrupt(_cx: *mut JSContext) -> bool {
     DEADLINE.store(0, SeqCst);
     let msg = format!("script terminated: ran longer than {} ms", LIMIT.load(SeqCst));
     crate::js::log(super::current().host, 2, &msg);
+    crate::framelog::script_killed();
     false
 }

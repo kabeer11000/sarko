@@ -44,3 +44,125 @@ on the path the user runs, on the sites the user uses.**
 - reftest stream: WPT reftests + Interop scores (feeds section 1 "visual correctness").
 - corpus stream: top-500 + Speedometer (feeds nightly).
 - compositor / sitefix streams: fix what the gates find (scroll fps, icon.kitchen).
+
+## 5. How it is built (quality-gates stream, 2026-12-15)
+
+### Record / replay (`scripts/gate/replay.mjs`)
+- One HTTP proxy, two browsers: sarko gets `--proxy-server=http://127.0.0.1:<port>` (new
+  browser flag, net::set_proxy) and trusts the archive CA through `SARKO_EXTRA_CA`; Edge gets
+  `--proxy-server` + `--ignore-certificate-errors`. HTTPS goes through CONNECT and is
+  terminated in the proxy with a per-host certificate (openssl, EC P-256) signed by the
+  archive's CA. Both browsers therefore see identical bytes with no DNS and no live network.
+- Record mode answers from the archive when it can and fetches the rest upstream, resolving
+  names through 1.1.1.1 / 8.8.8.8 first (panes.kabeers.network fails on the local resolver).
+  `run.mjs --record` loads each site in Edge (load, scroll down/up, idle) and then in sarko
+  through the same recording proxy, so the archive covers what either browser asks for; when
+  both ask for one URL, the first response recorded is the one both get.
+- Replay: exact key (method + URL + POST body hash), else the recorded URL with the same
+  method, host and path sharing the most query parameters (cache busters, timestamps), else
+  404 (counted as `misses` in the results). Bodies are stored decoded and served without
+  Content-Encoding; HSTS, Alt-Svc, NEL and Report-To are dropped.
+- Browser-service and identity hosts (edge.microsoft.com, office.com, graph.microsoft.com,
+  microsoftonline.com, live.com, msn.com, Safe Browsing ...; bing.com /identity,
+  /accountlinking, /api/shopping) get a 403 and are never fetched or stored: on this
+  work-joined Windows, Edge signs in implicitly and would record the owner's tokens and
+  profile otherwise (seen in the first trial recording, which was deleted).
+- Storage (HDD): `E:/Software/sarko/site-archives` (`SARKO_SITE_ARCHIVES`; git-ignored):
+  `blobs/<sha256>.br` brotli bodies shared by all sites (stored once), `<site>/index.json`,
+  `<site>/edge.json` + `edge.png` (Edge references), `certs/`, `viewport.json`. Caps: 16 MB
+  per body, 2 MB per media response (video/audio over it is skipped and answers 404),
+  150 MB of new bodies per site per recording.
+- Site list: `spikes/blitz-arena/tests/sites/sites.txt` (name url tier; tier gate = the 12 owner
+  sites, nightly = the rest). Re-record monthly: delete `<site>/index.json` and run `--record`.
+
+### Real-path measurement (`scripts/gate/run.mjs`, engine hooks)
+- sarko runs `browser.exe` itself (not the bench harness, not --headless): the windowed GPU
+  path, render thread and vsync presents, display scale 1.25 (`SARKO_SCALE`), a fresh profile
+  per site under target-agents/gate-runs. The window is created off-screen
+  (`SARKO_WINDOW_POS=-20000,-20000`, vendor/minifb patch: WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,
+  SW_SHOWNOACTIVATE, so it never takes focus or shows on the taskbar; the saved placement is
+  not restored while it is set).
+- Driven over CDP like Edge (scripts/gate/cdp.mjs): `Page.navigate`, `Runtime.exceptionThrown`,
+  `Page.captureScreenshot`, `Sarko.hibernate`/`revive`, `Browser.close`.
+- New CDP: `Sarko.getFrameLog {sinceUs}` -> present timestamps (src/framelog.rs ring, recorded
+  on the render thread right after `queue.present`), main-thread turns over 50 ms (browser
+  loop work before present/idle wait), scripts killed by the watchdog, private bytes, working
+  set, CPU ms, renderer name, scale, the tab's first paint. `Input.synthesizeScrollGesture`
+  (Chrome's: x, y, xDistance, yDistance, speed) steps the wheel once per frame by elapsed time
+  and answers when done. Fixed: `Input.dispatchMouseEvent` mouseWheel scrolled the wrong way.
+- Frame time = interval between consecutive presents. Presents are vsync-paced, so a frame is
+  on time when its interval is <= 1.2 x 16.7 ms (vsync jitter); `late %` counts the others,
+  `p95` is the 95th percentile interval.
+- Low-power profile: `WGPU_BACKEND=dx12 WGPU_ADAPTER_NAME="Microsoft Basic Render Driver"`
+  (WARP through wgpu's adapter-from-env) and process affinity 0xF (4 logical CPUs).
+
+### Visual diff (`scripts/gate/pngdiff.mjs`)
+- Edge reference: headless Edge on the replay, `Emulation.setDeviceMetricsOverride` to the
+  sarko window's CSS viewport (`viewport.json`) at scale 1.25, screenshot after load + 2 s.
+- Perceptual diff: both images box-downscaled 2x (rasterizer text AA differences vanish,
+  layout and colour stay), YIQ distance per pixel (pixelmatch's metric, threshold 0.1); score
+  = % of matching pixels, overall and per region (4 x 3 grid). A diff image (`vs-edge.png`,
+  red = different) is written per site. The gate fails when the score drops more than 2
+  points against the previous results (`--compare`).
+- Revive check: before-close vs after-relaunch screenshots at full resolution (threshold 0.05).
+
+### Running
+```
+# record (or re-record) archives + Edge references; needs a sarko build for its pass
+node scripts/gate/run.mjs --record --exe <browser.exe> [--sites panes,icon-kitchen]
+# per merge (< 10 min): 12 owner sites
+scripts/gate.sh <browser.exe> [--compare old.json] [--out new.json]
+# nightly: all sites, memory after 60 s, low-power profile, selftests
+scripts/nightly.sh <browser.exe> [--compare old.json]
+# pieces
+node scripts/gate/replay.mjs <site> [--record] [--port N]     # serve an archive by hand
+node scripts/gate/pngdiff.mjs a.png b.png [diff.png]
+```
+Results: `target-agents/gate-runs/<time>/results.json` (+ per-site screenshots, diff
+images, browser.log, profile). The exe must sit next to its `.map` (SpiderMonkey).
+
+## 6. First baseline (2026-12-15, gate suite, one run)
+Build: master 7da9a41 + this stream's hooks (VM-built release browser.exe, GTX 1070 D3D12,
+scale 1.25, off-screen window); driver a5d4baf1; 10 min for 11 sites (google: archive was a
+reCAPTCHA page, deleted, re-record from another IP). Saved as the comparison baseline
+`site-archives/baseline-gate.json`; raw: target-agents/gate-runs/baseline2/results.json.
+Edge references: median of 3 warm-connection loads on the same archive.
+
+| site | scroll p95 ms / fps / late | idle anim p95 ms | idle CPU ms/s (Edge) | private/ws MB after load | after cycles | fcp / load ms (Edge) | visual vs Edge | JS err / long tasks / killed | cross-process revive |
+|---|---|---|---|---|---|---|---|---|---|
+| panes | hang: `Sarko.getFrameLog` unanswered 15 s after load | - | - | - | - | - | - | - | - |
+| icon-kitchen | not scrollable | static | 208 (86) | 323/206 | 503/271 | 9008 / no load in 15 s (144/1585) | 71.4 | 0/12/0 | snapshot, identical |
+| bing | **95.8 / 27 / 7.1%** | **182** | 762 (429) | 332/214 | 513/268 | 1700 / - (148/465) | 85.9 | 3/33/**2** | reloaded, 49% |
+| bing-images | 17.1 / 60 / 0% | **496** | 150 (263) | 417/245 | 585/309 | 3541 / - (384/2236) | 3.5 | 0/18/0 | snapshot, identical |
+| youtube | not scrollable | 32.7 | 264 (133) | 616/441 | 675/284 | 2998 / 9920 (2216/5598) | 0.3 | 0/11/0 | snapshot, identical |
+| wikipedia | 17.0 / 60 / 0% | 17.0 | **501 (23)** | 371/234 | 588/285 | 1486 / 6501 (1280/2235) | 85.0 | 1/14/0 | snapshot, 99.9% |
+| github | 17.4 / 57 / 4.1% | static | 16 (193) | 519/346 | 653/462 (no cycles: never quiet) | 856 / - (12280/28976) | 7.5 | 0/23/0 | reloaded, 96.6% |
+| guardian | 17.1 / 59 / 2.7% | 17.0 | 416 (133) | 536/370 | 970/376 | 1149 / 10454 (504/2085) | 49.9 | 0/33/0 | snapshot, identical |
+| mdn | 17.0 / 60 / 0.6% | static | 5 (81) | 393/256 | 572/338 (never quiet) | 2444 / - (1548/2345) | 1.5 | 0/13/0 | reloaded, 99% |
+| reddit | hang: `Sarko.getFrameLog` unanswered 15 s after load | - | - | - | - | - | - | - | - |
+| x | not scrollable | static | 15 (685) | 447/271 | 524/348 (never quiet) | 581 / - (1972/3929) | 7.1 | 1/3/0 | reloaded, 88% |
+
+Reading it:
+- panes: in an earlier single-site run (same build) scroll was **52 ms p95, 30 fps, 99% late**,
+  idle 937 ms/s vs Edge 210-477, private 1239 MB vs 385 MB working set (over 3x), +1.3 GB
+  private after the first hibernate. In this run its main thread did not answer for 15 s after
+  load (counted as a hang); reddit the same. Both need a profile (SARKO_PROF) of the load.
+- Frame times: on most sites scrolling makes vsync (p95 ~17 ms); bing (96 ms) and the earlier
+  panes run do not. Idle animations miss frames on bing / bing-images / youtube.
+- Idle CPU over Edge x1.2 on icon-kitchen, bing, youtube, wikipedia (22x), guardian.
+- Pages that never stop loading cannot hibernate (github, mdn, x, bing): the session restores
+  them by reload, so cross-process revive is untested there. That is a hibernation gap, not
+  only a gate result.
+- Visual scores under ~50 (bing-images, youtube, github, mdn, x) need eyeballing before
+  trusting: references include video frames, consent/overlay states and lazily loaded
+  content that differ in timing; per-site diff images are in the run's `vs-edge.png`.
+- Load events: several pages never fire `load` within the gate's 15 s cap in sarko.
+- Earlier run only: wikipedia's process died during hibernate cycles (CDP connection closed),
+  and every launch after github's failed with 0xC0000142 (STATUS_DLL_INIT_FAILED; process mode
+  off, no orphaned processes found). Neither recurred in this run; the driver now keeps the
+  crashed profile (crash.log) and exit code, and retries a failed launch once
+  (`launch_retries` in the results).
+
+Archive hygiene (2026-12-15): all index.json headers and all 1931 bodies scanned for Microsoft
+account hosts, Authorization headers, MSA/AAD cookies (ESTSAUTH, MSPAuth, RPSSecAuth, _U) and
+the owner's addresses: none.

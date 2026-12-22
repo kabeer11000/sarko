@@ -64,7 +64,7 @@ pub(super) const SHIM: &str = r#"(function () {
       get() { return this.__c !== undefined ? this.__c : cd.get.call(this); },
       set(v) { this.__c = !!v; if (cd.set) cd.set.call(this, v); } });
   };
-  // focus()/blur() are prelude's (ops 1150/1151, input/focus.rs): synchronous, the events
+  // focus()/blur() are prelude's (ops 1170/1171, input/focus.rs): synchronous, the events
   // below update `active`.
   try { Object.defineProperty(document, 'activeElement', { configurable: true, get: () => active || document.body }); } catch (e) {}
 

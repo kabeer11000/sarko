@@ -68,7 +68,7 @@
 /fetch/api/request/request-cache-no-store.any.html	OK	0/8	passes
 /fetch/api/request/request-cache-only-if-cached.any.html	OK	0/14	passes
 /fetch/api/request/request-cache-reload.any.html	OK	0/12	passes
-/fetch/api/request/request-clone-readable-stream-body.any.html	CRASH	0/1
+/fetch/api/request/request-clone-readable-stream-body.any.html	OK	1/1
 /fetch/api/request/request-constructor-init-body-override.any.html	OK	2/2
 /fetch/api/request/request-consume-empty.any.html	OK	13/14
 	FAIL	Consume empty FormData request body as text

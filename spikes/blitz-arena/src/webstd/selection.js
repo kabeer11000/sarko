@@ -409,7 +409,7 @@
   globalThis.__sarko_focus_host = (el) => {
     if (el.nodeType === 1 && ceState(el) === true && hostOf(el) === el && hostOf(selection.anchorNode) !== el) selection.collapse(el, 0);
   };
-  // Wraps prelude's focus() (op 1150, synchronous).
+  // Wraps prelude's focus() (op 1170, synchronous).
   for (let p = Object.getPrototypeOf(document.documentElement || document); p; p = Object.getPrototypeOf(p)) {
     if (!Object.prototype.hasOwnProperty.call(p, 'focus')) continue;
     const focus0 = p.focus;

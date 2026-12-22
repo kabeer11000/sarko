@@ -1,0 +1,114 @@
+# gpu-cost: per-frame GPU and render-thread cost
+
+Owner goal (2026-12-15): locked 60+ fps scrolling, low-power laptops (iGPU) included. The
+compositor stream measured "GPU ~10 ms median, 80+ ms slow frames" on panes.kabeers.network
+(GTX 1070). This stream owns the cost of what gets drawn (filters, vello settings and encode);
+the compositor stream owns layers/tiles and what gets re-rendered.
+
+## Finding 1: the GPU number was wrong; the GPU is not the bottleneck
+
+`gpu` (render_guard.rs) was one span: a timestamp submitted before the frame's first vello
+render to one after the guard copy. Between those submissions the render thread encodes on the
+CPU (vello's resolve, wgpu-core command recording, composite setup), and the GPU idles; all of
+that counted as GPU time. The 80 ms "GPU" frames were render-thread CPU stalls
+(`r_compose` 75 ms in the same trace lines).
+
+Now every submission's GPU work is bracketed by its own begin/end timestamp pair and the pairs
+are summed (vello's renders write their begin inside vello's encoder, after its CPU encode:
+`Renderer::begin_timestamp`, vendor patch), split by part (render_guard.rs `Part`): `items`
+(vello renders of layer items and filter regions), `compute` (layer composite with its
+backdrop-filter chains), `frame` (the frame scene's vello render + guard copy), `filters`
+(`filter:` chains of filter jobs). Not counted: the present blit (one full-window copy).
+
+Real GPU busy time while scrolling (GTX 1070, real window, 1280x672 device px: the desktop
+was 1280x720 during these runs, so no 1920x1080 window was possible; ms):
+
+| site | gpu p50 | p95 | items | compute | frame | filters |
+|---|---|---|---|---|---|---|
+| panes | 2.4 | 3.4 | 1.0 | 1.0 | 0.5 | (in compute) |
+| wikipedia | 2.4 | 2.9 | 0 | 0 | 2.4 (not layered) | 0 |
+| github | 1.0 | 2.1 | 0 | 0 | 1.0 | 0 |
+| guardian | 0.6 | 0.6 | 0 | 0.2 | 0.4 | 0 |
+| youtube | 0.5 | 0.9 | 0 | 0 | 0.5 | 0 |
+
+Offscreen at 1920x1080 at 1.25 (`scripts/perf/gpu.sh`, bench --child-scroll, medians of 3-5
+runs): panes 4.4 / 8.8 p95, wikipedia 0.9-1.2, github 1.9-2.1, guardian 1.1-1.2, youtube
+0.6-1.1, glass fixture (panes' header) 3.1-3.2. The 1070 targets (GPU <= 8 ms median) are met
+everywhere; slow frames come from the render thread's CPU and the main thread.
+
+Low-power projection: WARP (`WGPU_ADAPTER_NAME="Microsoft Basic Render"`) runs vello at ~1
+fps (CPU rasteriser of compute shaders) and says nothing about an iGPU. This PC has no iGPU.
+By throughput (1070: 6.5 TFLOPS, 256 GB/s), an Iris Xe class iGPU is ~3-4x slower and a UHD
+620 class ~10x: panes 2.4 ms -> ~8 ms (Xe) / ~24 ms (UHD 620). What dominates there is the
+per-pixel work of full-region passes: the composite runs one full-viewport compute pass per
+layer item (12 on panes) plus a full-window vello render drawing the composite as an image.
+Cutting those to item rects (compositor stream) is the lever for iGPUs, not the blur kernels
+(panes' five backdrop chains are ~0.5 ms on the 1070).
+
+## Finding 2: the render thread spends most of its time in wgpu-core command recording
+
+`SARKO_PROF_RENDER=<file>` (render_gpu.rs, `SARKO_PROF_SECS`, default 20) samples the render
+thread (src/prof.rs); `python -I scripts/perf/prof.py <exe.map> <file> 40 --focus
+GpuRender::frame`. On panes (before): vello renders 47% of the render thread's frame time, and
+inside vello's `run_recording` 44% is wgpu-core `CommandEncoder::finish`: every compute pass
+becomes its own D3D12 command list (begin_encoding, Close, SetName). vello opened one pass per
+dispatch (~16 per render), the composite one pass per item (12-17 per frame). Queue submits
+were another 20% (two per vello render: vello's and the bump-counter fold).
+
+r_compose spikes: `SARKO_RENDER_TRACE` shows 28-38 ms when 7 of panes' 12 items re-render
+(the band moved: 7 vello renders at ~4 ms CPU each) and sporadic 15-63 ms with 1 item.
+
+### Fixes (this branch)
+
+1. vendor/vello `run_recording`: consecutive dispatches share one compute pass (`Batch`);
+   each dispatch stays its own usage scope (wgpu inserts the barriers), a pass ends before any
+   other command.
+2. vendor/vello: freed small images (gradient ramps, uploaded by every render with gradients)
+   go to a pool of 8 reused by `UploadImage` instead of a new texture per render.
+3. render_compose.rs: the composite (every blend/backdrop dispatch and the backdrop filter
+   chains) in one compute pass instead of one per step.
+4. render_guard.rs + vendor/vello `after_render`: the bump-counter fold and the closing
+   timestamp ride at the end of vello's own encoder: one submission per vello render.
+5. render_fx.rs: filter-chain intermediates Rgba16Float instead of Rgba32Float (half the
+   bandwidth), ping-ponging two temporaries instead of one texture per pass. `gpu_matches_cpu`
+   still passes (max diff 2/255, none over 2).
+
+Render-thread ms per frame (filter jobs + composite + vello encode/submit), bench
+--child-scroll at 1920x1080 at 1.25, medians of 5 runs, a = before, b = fixes 1-2 + 5,
+c = all:
+
+| fixture | a | b | c | GPU a -> c |
+|---|---|---|---|---|
+| article | 2.97 | 2.21 | 1.80 | 1.11 -> 0.97 |
+| cards | 2.83 | 2.07 | 1.94 | 0.99 -> 0.97 |
+| glass (panes header) | 3.42 | 3.39 | 2.91 | 3.18 -> 3.06 |
+
+Filter chains on the GPU (glass, a -> b): 0.91 -> 0.84 ms (Rgba16Float). The frame scene's GPU
+time on article dropped 0.88 -> 0.67 ms in the first A/B (fewer command lists). Real sites in
+the same A/B are noisy (page JS and network; 3 runs): render-side panes 11.1 -> 7.9,
+wikipedia 4.0 -> 2.9, guardian 5.1 -> 4.7, youtube 4.7 -> 4.2, github 2.7 -> 3.1 (noise).
+
+## How to measure
+
+- `bash scripts/perf/gpu.sh <runs> <build dir>... -- name=url ...` (from the worktree root,
+  TMP/TEMP on E:): interleaved bench --child-scroll runs at 1920x1080 at 1.25
+  (`SARKO_SCROLL_VIEW`), one line per run; `python -I scripts/perf/gpu-sum.py <output>` for
+  medians. Fixtures: `file:///<worktree>/spikes/blitz-arena/tests/bench/glass.html`.
+- Real window: `bash scripts/perf/scroll.sh` (tasks/compositor.md); its trace now has
+  `g_items g_compute g_frame g_filters` and frames.py prints p95 too.
+- `SARKO_VELLO_AA=msaa8|msaa16` renders everything with that AA (A/B; builds the pipelines).
+
+## Open
+
+- AA mode A/B (`SARKO_VELLO_AA`) not measured yet; area is vello's cheapest in its own docs.
+- Remaining render-thread cost per vello render is wgpu-core recording/submit of ~16
+  dispatches with transient bind groups (`TransientBindMap::create_bind_group` ~12% of
+  run_recording) and `queue.write_buffer` staging (PendingWrites). Caching vello's bind groups
+  across renders (same pooled buffers) is the next step; needs a vello patch.
+- Backdrop result cache (skip a chain while what is under it is unchanged) and limiting
+  composite passes to item rects: composite structure, compositor stream.
+- Larger downsampling for big blurs (k up to 8/16 when sigma/k stays >= 2; now capped at 4 in
+  blitz-paint effects.rs `downscale`): helps modal-style 30-60 px backdrops, not panes
+  (its largest blur is 14 device px).
+- Sporadic 15-60 ms r_compose with one item re-rendered: not explained yet (no per-frame
+  sample attribution); next: log the composite's sub-phases when it exceeds 15 ms.

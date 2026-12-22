@@ -78,7 +78,7 @@ impl App {
     }
 }
 
-/// Ops 1150 focus() / 1151 blur() (node): run the focusing / unfocusing steps now, so
+/// Ops 1170 focus() / 1171 blur() (node): run the focusing / unfocusing steps now, so
 /// blur, focusout, focus and focusin have fired (and activeElement changed) when the call
 /// returns. https://html.spec.whatwg.org/multipage/interaction.html#dom-focus
 pub(crate) fn native(p: *mut Root, op: i32, a: &[js::Arg]) -> js::Ret {
@@ -86,7 +86,7 @@ pub(crate) fn native(p: *mut Root, op: i32, a: &[js::Arg]) -> js::Ret {
     ensure_shim(r); // the Bridge mirrors the events through the shim
     let doc = &mut r.doc;
     let Some(id) = a.first().and_then(crate::jsdom::id_of).filter(|&n| doc.get_node(n).is_some()) else { return js::Ret::Undef };
-    if op == 1150 {
+    if op == 1170 {
         // Step 1: "If the element is not a focusable area, return": disabled elements,
         // elements that are neither focusable by default nor have a tabindex, nodes outside
         // the document (Blitz's rules, as for clicks).

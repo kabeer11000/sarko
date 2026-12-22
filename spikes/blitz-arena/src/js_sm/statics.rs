@@ -68,20 +68,34 @@ fn map_path() -> Option<PathBuf> {
 
 const CACHE_MAGIC: u64 = 0x7361_726b_6f53_4d31; // "sarkoSM1"; bump when the layout rules change
 
-/// The parsed layout cached next to the exe (`<exe>.smlayout`, a few KB). Parsing the ~80 MB
-/// map cost 430-700 ms (seconds when the map is not in the file cache) in every process
-/// that runs JS, i.e. on every revive into a new process; the cache read is 0.2-0.6 ms. Words:
-/// magic, image key (2 words, os::image_key), anchor address, tls key, data count, tls count,
-/// then (addr, len) pairs.
-fn cache_path() -> Option<PathBuf> {
-    Some(std::env::current_exe().ok()?.with_extension("smlayout"))
+/// Where the parsed layout lives, first hit wins:
+/// 1. EMBEDDED, a block inside the exe filled after linking by scripts/embed-smlayout.py
+///    (release builds: one self-contained exe, no map or cache file shipped);
+/// 2. a cache file (`<exe>.smlayout` beside the exe, else `<data dir>/<stem>.smlayout` when
+///    the exe folder is read-only);
+/// 3. the ~80 MB linker map, parsed (430-700 ms, seconds when not in the file cache, in every
+///    process that runs JS, i.e. on every revive into a new process) and written to 2.
+/// Reading 1 or 2 costs 0.2-0.6 ms. Words: magic, image key (2 words, os::image_key), anchor
+/// address, tls key, data count, tls count, then (addr, len) pairs.
+const EMBED_MARK: [u64; 2] = [u64::from_le_bytes(*b"sarkoSML"), u64::from_le_bytes(*b"ayoutEmb")];
+const EMBED_WORDS: usize = 256; // 2 KB; today's layouts take ~80 words
+#[used]
+static EMBEDDED: [u64; EMBED_WORDS] = {
+    let mut w = [0u64; EMBED_WORDS];
+    w[0] = EMBED_MARK[0];
+    w[1] = EMBED_MARK[1];
+    w
+};
+
+fn cache_paths() -> Vec<PathBuf> {
+    let Ok(exe) = std::env::current_exe() else { return Vec::new() };
+    let stem = exe.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    vec![exe.with_extension("smlayout"), crate::engine::data_dir().join(format!("{stem}.smlayout"))]
 }
 
-fn load_cache(anchor: usize) -> Option<Layout> {
-    let bytes = std::fs::read(cache_path()?).ok()?;
-    let w: Vec<u64> = bytes.chunks_exact(8).map(|c| u64::from_le_bytes(c.try_into().unwrap())).collect();
+fn parse_words(w: &[u64], anchor: usize) -> Option<Layout> {
     let (stamp, size) = os::image_key();
-    // The anchor check of `layout` holds for the cache too: it recorded the map's anchor.
+    // The anchor check of `layout` holds here too: the words recorded the map's anchor.
     if w.len() < 7 || w[0] != CACHE_MAGIC || w[1] != stamp || w[2] != size || w[3] != anchor as u64 {
         return None;
     }
@@ -92,26 +106,44 @@ fn load_cache(anchor: usize) -> Option<Layout> {
     Some(Layout { data, tls: r.collect(), tls_key: w[4] as usize })
 }
 
+fn load_embedded(anchor: usize) -> Option<Layout> {
+    // Volatile: the patch lands after compilation, so the optimiser must not fold the zeros.
+    // Safety: in-bounds reads of a static array.
+    let w: Vec<u64> = (2..EMBED_WORDS).map(|i| unsafe { std::ptr::read_volatile(&EMBEDDED[i]) }).collect();
+    parse_words(&w, anchor)
+}
+
+fn load_cache(anchor: usize) -> Option<Layout> {
+    cache_paths().into_iter().find_map(|p| {
+        let bytes = std::fs::read(p).ok()?;
+        let w: Vec<u64> = bytes.chunks_exact(8).map(|c| u64::from_le_bytes(c.try_into().unwrap())).collect();
+        parse_words(&w, anchor)
+    })
+}
+
 fn save_cache(l: &Layout, anchor: usize) {
-    let Some(path) = cache_path() else { return };
     let (stamp, size) = os::image_key();
     let mut w = vec![CACHE_MAGIC, stamp, size, anchor as u64, l.tls_key as u64, l.data.len() as u64, l.tls.len() as u64];
     w.extend(l.data.iter().chain(&l.tls).flat_map(|r| [r.addr as u64, r.len as u64]));
     let bytes: Vec<u8> = w.iter().flat_map(|x| x.to_le_bytes()).collect();
     // Several processes may start at once: write a private file, then replace atomically.
-    // ponytail: a read-only exe folder just means no cache (every process parses the map);
-    // fall back to the data folder if sarko is ever installed read-only.
-    let tmp = path.with_extension(format!("smlayout.{}", std::process::id()));
-    if std::fs::write(&tmp, bytes).is_ok() && std::fs::rename(&tmp, &path).is_err() {
-        let _ = std::fs::remove_file(&tmp);
+    // A read-only exe folder falls through to the data folder.
+    for path in cache_paths() {
+        let tmp = path.with_extension(format!("smlayout.{}", std::process::id()));
+        if std::fs::write(&tmp, &bytes).is_ok() {
+            if std::fs::rename(&tmp, &path).is_ok() {
+                return;
+            }
+            let _ = std::fs::remove_file(&tmp);
+        }
     }
 }
 
-/// The layout of this exe: from the cache, else parsed from the map (and cached). `anchor` is
+/// The layout of this exe: embedded, else from the cache, else parsed from the map (and cached). `anchor` is
 /// (symbol, runtime address) of a SpiderMonkey symbol, used to reject a map or cache that
 /// belongs to another build.
 pub fn layout(anchor: (&str, usize)) -> Result<Layout, String> {
-    if let Some(l) = load_cache(anchor.1) {
+    if let Some(l) = load_embedded(anchor.1).or_else(|| load_cache(anchor.1)) {
         return Ok(l);
     }
     let l = os::parse_map(anchor)?;

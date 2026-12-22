@@ -25,11 +25,14 @@ css/cssom css/cssom-view uievents pointerevents intersection-observer resize-obs
 webmessaging xhr compression WebCryptoAPI fetch streams shadow-dom custom-elements webstorage
 selection editing input-events wasm/jsapi web-animations navigation-timing resource-timing
 workers eventsource clipboard-apis media-source webaudio paint-timing
+import-maps html/canvas cookies content-security-policy
 """.split()
 # Reftests (MANIFEST-reftest.txt, `--wpt-reftest`, tasks/reftest.md). Prefix match like DIRS.
 REFTEST_DIRS = """
 css/css-flexbox css/css-grid css/css-display css/css-position css/css-backgrounds css/css-borders
 css/css-text css/css-fonts css/css-transforms css/css-images html/rendering
+css/CSS2 css/css-ui css/css-overflow css/css-multicol css/css-tables css/css-pseudo css/selectors
+css/css-counter-styles css/css-lists css/css-content css/css-box css/css-logical css/css-ruby
 """.split()
 # Left out on purpose: media files are large and media-elements is M4 (master-plan 5.1).
 EXCLUDE = ["html/semantics/embedded-content/media-elements"]

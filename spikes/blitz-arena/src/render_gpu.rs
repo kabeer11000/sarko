@@ -36,6 +36,20 @@ pub(crate) struct Frame {
     pub keeps: Vec<u64>,
     pub w: u32,
     pub h: u32,
+    /// Render-side phase times of this frame (filled by `GpuRender::frame`).
+    pub times: RenderTimes,
+}
+
+/// Render-side phase times of one frame, ms (SARKO_FRAME_TRACE in bin/browser.rs): filter jobs,
+/// retained-layer composite, vello encode + submit of the frame scene, the wait for a surface
+/// image (vsync / frame-latency back-pressure), and blit + present.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct RenderTimes {
+    pub fx: f64,
+    pub compose: f64,
+    pub vello: f64,
+    pub acquire: f64,
+    pub present: f64,
 }
 
 impl Frame {
@@ -73,7 +87,9 @@ impl Target {
             height: h,
             present_mode: wgpu::PresentMode::AutoVsync,
             color_space: wgpu::SurfaceColorSpace::Auto,
-            desired_maximum_frame_latency: 2,
+            // SARKO_FRAME_LATENCY=1|2|3 (A/B, tasks/compositor.md): frames queued ahead of the
+            // display; acquiring the next image waits for vsync once that many are queued.
+            desired_maximum_frame_latency: std::env::var("SARKO_FRAME_LATENCY").ok().and_then(|v| v.parse().ok()).unwrap_or(2),
             alpha_mode: wgpu::CompositeAlphaMode::Auto,
             view_formats: vec![],
         };
@@ -167,6 +183,9 @@ impl GpuRender {
         self.repaint |= self.guard.take_repaint(&self.device, &mut self.vello, false);
         crate::gpu::sync_overrides(&mut self.vello); // gpu-apis: WebGPU canvases (src/gpu/compose.rs)
         let (w, h) = (f.w, f.h);
+        let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1e3;
+        f.times = RenderTimes::default();
+        let t = std::time::Instant::now();
         // Filtered regions first: the frame's scene and the layer items draw their images
         // (a filter nested in an item's filter region is a frame job, render_layers.rs).
         if let Some(fx) = &mut self.fx {
@@ -177,6 +196,8 @@ impl GpuRender {
                 fx.keep(id);
             }
         }
+        f.times.fx = ms(t);
+        let t = std::time::Instant::now();
         // The page's retained layers (render_layers.rs): changed items render, the rest keep
         // their textures, and the composite becomes the image the frame's scene draws.
         let layered = f.layers.take().map(|lf| {
@@ -191,6 +212,8 @@ impl GpuRender {
             }
             (n, changed)
         });
+        f.times.compose = ms(t);
+        let t = std::time::Instant::now();
         f.jobs.clear();
         f.keeps.clear();
         let (device, queue) = (&self.device, &self.queue);
@@ -202,7 +225,7 @@ impl GpuRender {
         }
         // No wait for the GPU here (render_guard.rs): vello's work for this frame, then the
         // guard copies it to `shown` unless it overflowed.
-        let rendered = self.guard.render(&mut self.vello, device, queue, &f.scene, view, &params);
+        let rendered = self.guard.render(&mut self.vello, device, queue, &f.scene, view, &params, crate::render_guard::Part::Frame);
         f.scene.reset();
         if let Some(fx) = &mut self.fx {
             fx.end_frame(&mut self.vello);
@@ -211,11 +234,13 @@ impl GpuRender {
         self.guard.finish(device, &mut enc, view, &self.shown, (w, h));
         let index = queue.submit([enc.finish()]);
         self.guard.submitted();
+        f.times.vello = ms(t);
         if rendered.is_err() {
             return false;
         }
         match &self.target {
             Target::Surface { surface, config, blitter, .. } => {
+                let t = std::time::Instant::now();
                 let tex = match surface.get_current_texture() {
                     wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
                     wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
@@ -225,10 +250,14 @@ impl GpuRender {
                     }
                     _ => return false, // timeout / occluded: skip this frame
                 };
+                f.times.acquire = ms(t);
+                let t = std::time::Instant::now();
                 let mut enc = device.create_command_encoder(&Default::default());
                 blitter.copy(device, &mut enc, &self.shown, &tex.texture.create_view(&Default::default()));
                 queue.submit([enc.finish()]);
                 queue.present(tex);
+                f.times.present = ms(t);
+                crate::framelog::present(); // quality gates: frames that reached the window
                 false
             }
             Target::Offscreen { readback: None, .. } => {
@@ -288,8 +317,9 @@ enum Msg {
 #[derive(Default)]
 struct Shared {
     repaint: AtomicBool,
-    /// f64 bits of the last GPU frame time, ms.
+    /// f64 bits of the last GPU frame time, ms, and its parts (render_guard::Part).
     gpu_ms: AtomicU64,
+    gpu_parts: [AtomicU64; 4],
 }
 
 /// `GpuRender` on its own thread.
@@ -312,7 +342,16 @@ impl RenderThread {
         let handle = std::thread::Builder::new()
             .name("sarko-render".into())
             .spawn(move || {
+                // SARKO_PROF_RENDER=<file>: sample this thread (src/prof.rs) for SARKO_PROF_SECS
+                // (default 20) s, then write the samples (scripts/perf/prof.py, tasks/gpu-cost.md).
+                let secs = std::env::var("SARKO_PROF_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(20u64);
+                let mut prof = std::env::var_os("SARKO_PROF_RENDER").and_then(|p| Some((crate::prof::Prof::start()?, std::path::PathBuf::from(p), std::time::Instant::now() + std::time::Duration::from_secs(secs))));
                 loop {
+                    if prof.as_ref().is_some_and(|(_, _, end)| std::time::Instant::now() >= *end)
+                        && let Some((p, path, _)) = prof.take()
+                    {
+                        let _ = p.finish(&path);
+                    }
                     // While idle, still read the counters of finished frames: a held-back frame
                     // must be repainted even if nothing else changes.
                     match rx.recv_timeout(std::time::Duration::from_millis(16)) {
@@ -328,6 +367,9 @@ impl RenderThread {
                         sh.repaint.store(true, Ordering::Release);
                     }
                     sh.gpu_ms.store(r.guard.gpu_ms.to_bits(), Ordering::Relaxed);
+                    for (a, v) in sh.gpu_parts.iter().zip(r.guard.gpu_parts) {
+                        a.store(v.to_bits(), Ordering::Relaxed);
+                    }
                 }
             })
             .expect("spawn render thread");
@@ -356,6 +398,10 @@ impl RenderThread {
 
     pub(crate) fn gpu_ms(&self) -> f64 {
         f64::from_bits(self.shared.gpu_ms.load(Ordering::Relaxed))
+    }
+
+    pub(crate) fn gpu_parts(&self) -> [f64; 4] {
+        self.shared.gpu_parts.each_ref().map(|a| f64::from_bits(a.load(Ordering::Relaxed)))
     }
 }
 

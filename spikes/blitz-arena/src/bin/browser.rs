@@ -575,6 +575,15 @@ fn run() {
     // reads them (GpuGuard, renderer, content processes); env vars set by hand still win.
     let settings = blitz_arena::chrome::settings::load(&dir);
     blitz_arena::chrome::settings::apply_env(&settings);
+    // --proxy-server=[scheme://]host:port, as Chromium: every request through that proxy (the
+    // quality gates' record/replay proxy, scripts/gate/replay.mjs).
+    if let Some(p) = std::env::args().find_map(|a| a.strip_prefix("--proxy-server=").map(String::from)) {
+        let p = if p.contains("://") { p } else { format!("http://{p}") };
+        if let Err(e) = net::set_proxy(Some(&p)) {
+            eprintln!("{e}");
+            std::process::exit(2);
+        }
+    }
     // Per-monitor DPI aware: the frame is rendered at device resolution instead of being
     // bitmap-stretched (blurry text) by Windows on 125%/150% displays. Sizes stay CSS pixels.
     os_win::dpi_aware();
@@ -582,8 +591,12 @@ fn run() {
     let mut window = Window::new("sarko", (1200.0 * scale) as usize, (820.0 * scale) as usize, WindowOptions { resize: true, ..Default::default() }).expect("window");
     let hwnd = window.get_window_handle() as usize;
     blitz_arena::chrome::frame::install(hwnd); // frameless: tabs in the title bar row
-    // Window chrome (src/chrome/win.rs): last placement, title bar matching the theme.
-    os_win::restore_placement(&dir, hwnd);
+    // Window chrome (src/chrome/win.rs): last placement, title bar matching the theme. Not with
+    // SARKO_WINDOW_POS (vendor/minifb: the gates' off-screen window), which Windows would move
+    // back onto a monitor.
+    if std::env::var_os("SARKO_WINDOW_POS").is_none() {
+        os_win::restore_placement(&dir, hwnd);
+    }
     let dark = os_win::dark_theme(&dir);
     os_win::title_bar(hwnd, dark);
     window.set_target_fps(60);
@@ -658,6 +671,10 @@ fn run() {
     let frame_stats = std::env::var_os("SARKO_FRAME_STATS").is_some();
     let (mut stats_log, mut stats_text, mut last_present) = (Vec::new(), String::new(), Instant::now());
     let fps_limit = std::env::var_os("SARKO_FPS_LIMIT").is_some();
+    // SARKO_FRAME_TRACE=<ms>: one stderr line per painted frame whose interval exceeds <ms>,
+    // with main-thread and render-side phases (tasks/compositor.md).
+    let frame_trace: Option<f64> = std::env::var("SARKO_FRAME_TRACE").ok().and_then(|v| v.parse().ok());
+    let mut trace_last = Instant::now();
     // SARKO_AUTOSCROLL=<px per frame>: the page scrolls itself up and down (frame-time
     // measurements in a real window without synthetic input).
     let mut autoscroll: f64 = std::env::var("SARKO_AUTOSCROLL").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
@@ -885,6 +902,7 @@ fn run() {
                 autoscroll = -autoscroll; // bounce at the ends
             }
         }
+        let t_input = Instant::now();
         if let Some(d) = devtools.as_mut() {
             d.pump(&mut app);
             if d.quit {
@@ -896,6 +914,7 @@ fn run() {
         app.auto_sleep();
         app.enforce_live_limit(); // settings: live tabs at most
         app.chrome_tick();
+        let t_tick = Instant::now();
 
         // A GPU frame held back for overflowing vello's buffers (render_guard.rs): paint again.
         if app.renderer.as_mut().is_some_and(|r| r.take_repaint()) {
@@ -928,12 +947,14 @@ fn run() {
                     app.render_content(&mut buf);
                     app.paint_scrollbar(); // drawn over the content region
                 }
+                let t_content = Instant::now();
                 if chrome_changed || all {
                     app.paint_chrome();
                 }
                 let (w, h) = device;
                 let r = app.renderer.as_mut().unwrap();
                 gpu_guard.frame_ok();
+                blitz_arena::framelog::turn(t_frame.elapsed());
                 let t_present = Instant::now();
                 let ok = match r.present() {
                     Some(px) => window.update_with_buffer(px, w, h).is_ok(),
@@ -950,6 +971,37 @@ fn run() {
                 };
                 app.shell.stats.present_ms = t_present.elapsed().as_secs_f64() * 1000.0;
                 app.shell.stats.frame(t_frame.elapsed().as_secs_f64() * 1000.0);
+                if let Some(min) = frame_trace {
+                    let ms = |a: Instant, b: Instant| b.duration_since(a).as_secs_f64() * 1e3;
+                    let now = Instant::now();
+                    let interval = ms(trace_last, now);
+                    trace_last = now;
+                    if interval > min {
+                        let r = app.renderer.as_ref().unwrap();
+                        let (l, rt) = (r.last, r.render_last);
+                        eprintln!(
+                            "frame {interval:.1} ms: input={:.1} js={:.1} build={:.1} (resolve={:.1} paint={:.1} sfx={:.1}) chrome={:.1} handoff={:.1} | r_fx={:.1} r_compose={:.1} r_vello={:.1} r_acquire={:.1} r_present={:.1} | gpu={:.1} g_items={:.1} g_compute={:.1} g_frame={:.1} g_filters={:.1}",
+                            ms(t_frame, t_input),
+                            ms(t_input, t_tick),
+                            ms(t_tick, t_content),
+                            l.resolve,
+                            l.scene,
+                            l.effects,
+                            ms(t_content, t_present),
+                            ms(t_present, now),
+                            rt.fx,
+                            rt.compose,
+                            rt.vello,
+                            rt.acquire,
+                            rt.present,
+                            r.gpu_ms(),
+                            r.gpu_parts()[0],
+                            r.gpu_parts()[1],
+                            r.gpu_parts()[2],
+                            r.gpu_parts()[3]
+                        );
+                    }
+                }
                 if frame_stats {
                     stats_log.push((last_present.elapsed().as_secs_f64() * 1e3, app.renderer.as_ref().unwrap().last));
                     last_present = Instant::now();
@@ -963,6 +1015,7 @@ fn run() {
                     break;
                 }
             } else {
+                blitz_arena::framelog::turn(t_frame.elapsed());
                 idle_update(&mut window, t_frame, app.next_js_due());
             }
             continue;

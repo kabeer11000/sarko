@@ -94,6 +94,8 @@ pub struct JsState {
     pub shadow: Shadow,
     /// Document character encoding and TextDecoder streams (webstd/encoding.rs).
     pub text: crate::webstd::encoding::State,
+    /// CompressionStream / DecompressionStream coders in progress (webstd/compress.rs).
+    pub compress: crate::webstd::compress::State,
     /// Navigation Timing of this document (observers stream, webstd/perf.js `__sarko_nav`):
     /// [navigation start, response start, response end, body bytes, status], wall ms.
     pub nav_timing: Option<[f64; 5]>,
@@ -233,6 +235,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, boot_js!("webstd/internals.js"), "sarko:internals"); // shadow-dom: ElementInternals
         laps.lap("platform");
         js::eval(ctx, boot_js!("webstd/encoding.js"), "sarko:encoding"); // webstd: TextEncoder/Decoder (also in workers)
+        js::eval(ctx, boot_js!("webstd/compression.js"), "sarko:compression"); // Compression Streams (webstd/compress.rs)
         laps.lap("encoding");
         js::eval(ctx, boot_js!("webstd/dom.js"), "sarko:webstd"); // webstd: CSSOM, geometry, URL, crypto
         if let Some(t) = root(p).js.nav_timing {
@@ -728,21 +731,21 @@ pub fn run_frame(p: *mut Root, now: f64) {
     // due once a new vblank has passed: exact whatever the loop's jitter. Without, once 3/4 of a
     // period went by (painted frames wait for vsync, so they come about a period apart; a gate
     // at a whole period minus 1 ms skipped every early one and ran callbacks at 30-40 fps).
+    // The timestamp never exceeds now and only moves forward (HR Time); a wall clock stepped
+    // back (last frame "in the future") does not stall frames.
     let (period, vblank) = crate::vsync::timing(now);
-    let frame = vblank.unwrap_or(now);
-    let due = match vblank {
-        Some(v) => v - r.js.last_frame > period / 2.0,
-        None => now - r.js.last_frame >= period * 0.75,
-    };
-    let now = frame;
+    let last = r.js.last_frame;
+    let due = last > now || now - last >= period * 0.75 || vblank.is_some_and(|v| v - last > period / 2.0);
+    let now = vblank.filter(|&v| v > last).unwrap_or(now).min(now);
     if r.js.want_frame && due {
         r.js.last_frame = now;
+        // Cleared first: promise jobs of both calls run in their microtask checkpoints and may
+        // request the next frame through op 60 after __sarko_raf computed its result: keep that
+        // request (`await new Promise(requestAnimationFrame)` then rAF again stalled forever).
+        r.js.want_frame = false;
         // Web Animations' "update animations and send events" step, its promise jobs run
         // before the rAF callbacks (anim/waapi.js).
         js::call(r.js.ctx(), "__sarko_wa_update", now, None);
-        // Cleared first: promise jobs that run inside the call may ask for a frame (op 60),
-        // which the callbacks' own answer must not overwrite.
-        r.js.want_frame = false;
         let more = js::call(r.js.ctx(), "__sarko_raf", now, None) != 0.0;
         root(p).js.want_frame |= more;
         root(p).js.dirty = true;
@@ -1481,8 +1484,9 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         1100..=1119 => crate::webstd::cssom::native(p, op, a), // cssom: declarations, CSS.supports, style sheets
         1120..=1139 => crate::devtools::native(op, a), // devtools: page.js replies (src/devtools)
         1140..=1149 => crate::webstd::fonts::native(p, op, a), // sitefix: CSS Font Loading (FontFace, document.fonts)
-        1150..=1159 => crate::input::focus_native(p, op, a), // input: synchronous focus()/blur()
+        1150..=1159 => crate::webstd::compress::native(p, op, a), // Compression Streams (webstd/compression.js)
         1160..=1169 => crate::anim::native(p, op, a), // animations: Web Animations keyframes and sampling
+        1170..=1179 => crate::input::focus_native(p, op, a), // input: synchronous focus()/blur()
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }
