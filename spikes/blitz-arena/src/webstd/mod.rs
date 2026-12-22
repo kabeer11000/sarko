@@ -8,6 +8,7 @@
 //! 820..=839 (clock, observer geometry) in observe.rs.
 //! Binary data crosses as Latin-1 strings (one char per byte), like forms.js bodies.
 
+pub mod compress; // Compression Streams: ops 1150..=1159
 pub mod cssom; // cssom stream: ops 1100..=1119
 pub mod encoding; // encoding stream: ops 840..=849
 pub mod fonts; // sitefix: CSS Font Loading, ops 1140..=1149

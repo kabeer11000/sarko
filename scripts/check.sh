@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # All verification gates for sarko. Usage: scripts/check.sh [--quick-bench]
+# Optional: SARKO_CHECK_CORPUS=1 (or =<url list>) runs the site corpus (tasks/corpus.md; default
+# list tests/corpus-top30.txt, network needed) and fails above SARKO_CHECK_CORPUS_MAX_CRASH_PCT (2).
 # Exits non-zero on the first failing gate. Uses a scratch data folder under .verify/.
 set -u
 cd "$(dirname "$0")/.."
@@ -15,11 +17,11 @@ ok "webidl-gen output up to date"
 cargo test -p sarko 2>&1 | tail -3 | grep -q "test result: ok" || fail "cargo test -p sarko"
 ok "cargo test -p sarko"
 
-cargo build -p blitz-arena --release --bin browser --bin sarko-host --bin bench >/dev/null 2>&1
+cargo build -p blitz-arena --release --bin browser --bin sarko-host --bin bench ${SARKO_CHECK_CORPUS:+--bin corpus} >/dev/null 2>&1
 # browser.exe may be locked by a running instance; the fresh binaries are in deps/.
 # MSVC builds name them deps/<crate>.exe, GNU builds deps/<crate>-<hash>.exe.
 pick() { ls -t target/release/deps/$1.exe target/release/deps/$1-*.exe 2>/dev/null | head -1; }
-browser=$(pick browser); host=$(pick sarko_host); bench=$(pick bench)
+browser=$(pick browser); host=$(pick sarko_host); bench=$(pick bench); corpus=$(pick corpus)
 [ -n "$browser" ] || fail "browser build"
 
 out=$("$browser" --selftest 2>&1)
@@ -43,6 +45,12 @@ if [ -d "${SARKO_SITE_ARCHIVES:-E:/Software/sarko/site-archives}/panes" ]; then
   ok "site gate"
 else
   echo "skip: site gate (no site archives; node scripts/gate/run.mjs --record)"
+fi
+if [ -n "${SARKO_CHECK_CORPUS:-}" ]; then
+  list="$SARKO_CHECK_CORPUS"; [ -f "$list" ] || list=spikes/blitz-arena/tests/corpus-top30.txt
+  rm -rf .verify/check-corpus
+  CORPUS_MAX_CRASH_PCT="${SARKO_CHECK_CORPUS_MAX_CRASH_PCT:-2}" "$corpus" "$list" .verify/check-corpus --jobs 4 >/dev/null 2>&1     || fail "corpus crash rate above ${SARKO_CHECK_CORPUS_MAX_CRASH_PCT:-2}% (.verify/check-corpus/summary.md)"
+  ok "corpus $(grep -m1 '^| crash' .verify/check-corpus/summary.md)"
 fi
 
 if [ "${1:-}" = "--quick-bench" ] && [ -n "$bench" ]; then

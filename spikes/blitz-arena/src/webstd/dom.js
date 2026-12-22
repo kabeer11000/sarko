@@ -41,11 +41,24 @@
   // where the spec puts the WindowProperties object.
   const WP = Object.getPrototypeOf(W);
   const below = Object.getPrototypeOf(WP);
+  // Every property miss on the window lands here, including `window['on' + type]` on each
+  // dispatch to the window, so the by-name scan (a document-wide querySelector, ~10 ms on a
+  // 7.7k-node page) is cached per name until the tree changes (op 920, the tree change
+  // counter). The id lookup is a native hash lookup and stays live.
+  let namedGen = -1;
+  const byNameCache = new Map();
   const named = (k) => {
     if (typeof k !== 'string' || !k || k in below) return null;
     const id = N(OP.byId, k);
     if (id !== undefined && id !== null && id >= 0) return wrap(id);
-    const byName = document.querySelector('embed[name="' + k.replace(/["\\]/g, '\\$&') + '"],form[name="' + k.replace(/["\\]/g, '\\$&') + '"],img[name="' + k.replace(/["\\]/g, '\\$&') + '"],object[name="' + k.replace(/["\\]/g, '\\$&') + '"]');
+    const gen = N(920);
+    if (gen !== namedGen || byNameCache.size > 1024) { namedGen = gen; byNameCache.clear(); }
+    let byName = byNameCache.get(k);
+    if (byName === undefined) {
+      const q = k.replace(/["\\]/g, '\\$&');
+      byName = document.querySelector('embed[name="' + q + '"],form[name="' + q + '"],img[name="' + q + '"],object[name="' + q + '"]');
+      byNameCache.set(k, byName);
+    }
     return byName;
   };
   try {

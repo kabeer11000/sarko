@@ -225,7 +225,7 @@ impl GpuRender {
         }
         // No wait for the GPU here (render_guard.rs): vello's work for this frame, then the
         // guard copies it to `shown` unless it overflowed.
-        let rendered = self.guard.render(&mut self.vello, device, queue, &f.scene, view, &params);
+        let rendered = self.guard.render(&mut self.vello, device, queue, &f.scene, view, &params, crate::render_guard::Part::Frame);
         f.scene.reset();
         if let Some(fx) = &mut self.fx {
             fx.end_frame(&mut self.vello);
@@ -317,8 +317,9 @@ enum Msg {
 #[derive(Default)]
 struct Shared {
     repaint: AtomicBool,
-    /// f64 bits of the last GPU frame time, ms.
+    /// f64 bits of the last GPU frame time, ms, and its parts (render_guard::Part).
     gpu_ms: AtomicU64,
+    gpu_parts: [AtomicU64; 4],
 }
 
 /// `GpuRender` on its own thread.
@@ -341,7 +342,16 @@ impl RenderThread {
         let handle = std::thread::Builder::new()
             .name("sarko-render".into())
             .spawn(move || {
+                // SARKO_PROF_RENDER=<file>: sample this thread (src/prof.rs) for SARKO_PROF_SECS
+                // (default 20) s, then write the samples (scripts/perf/prof.py, tasks/gpu-cost.md).
+                let secs = std::env::var("SARKO_PROF_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(20u64);
+                let mut prof = std::env::var_os("SARKO_PROF_RENDER").and_then(|p| Some((crate::prof::Prof::start()?, std::path::PathBuf::from(p), std::time::Instant::now() + std::time::Duration::from_secs(secs))));
                 loop {
+                    if prof.as_ref().is_some_and(|(_, _, end)| std::time::Instant::now() >= *end)
+                        && let Some((p, path, _)) = prof.take()
+                    {
+                        let _ = p.finish(&path);
+                    }
                     // While idle, still read the counters of finished frames: a held-back frame
                     // must be repainted even if nothing else changes.
                     match rx.recv_timeout(std::time::Duration::from_millis(16)) {
@@ -357,6 +367,9 @@ impl RenderThread {
                         sh.repaint.store(true, Ordering::Release);
                     }
                     sh.gpu_ms.store(r.guard.gpu_ms.to_bits(), Ordering::Relaxed);
+                    for (a, v) in sh.gpu_parts.iter().zip(r.guard.gpu_parts) {
+                        a.store(v.to_bits(), Ordering::Relaxed);
+                    }
                 }
             })
             .expect("spawn render thread");
@@ -385,6 +398,10 @@ impl RenderThread {
 
     pub(crate) fn gpu_ms(&self) -> f64 {
         f64::from_bits(self.shared.gpu_ms.load(Ordering::Relaxed))
+    }
+
+    pub(crate) fn gpu_parts(&self) -> [f64; 4] {
+        self.shared.gpu_parts.each_ref().map(|a| f64::from_bits(a.load(Ordering::Relaxed)))
     }
 }
 

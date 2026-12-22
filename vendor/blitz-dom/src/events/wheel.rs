@@ -132,7 +132,7 @@ const WHEEL_LINE_PX: f64 = 20.0;
 
 pub(crate) fn handle_wheel(
     doc: &mut BaseDocument,
-    _: NodeId,
+    target: NodeId,
     event: BlitzWheelEvent,
     timestamp: Timestamp,
 ) {
@@ -143,7 +143,11 @@ pub(crate) fn handle_wheel(
         WheelAxes::Vertical => (0.0, scroll_y),
     };
 
-    let has_changed = doc.scroll_chain_by(doc.get_hover_node_id(), scroll_x, scroll_y, timestamp);
+    // sarko patch: scroll from the event's target (the element under the pointer, see
+    // EventDriver), not the hover node, which is missing or stale when no pointer move came
+    // first; the chain then never reached inner scrollers such as icon.kitchen's icon grid.
+    let anchor = doc.get_node(target).map(|_| target).or(doc.get_hover_node_id());
+    let has_changed = doc.scroll_chain_by(anchor, scroll_x, scroll_y, timestamp);
     if has_changed {
         doc.shell_provider.request_redraw();
     }

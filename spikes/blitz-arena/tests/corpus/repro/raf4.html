@@ -1,0 +1,11 @@
+<!doctype html><body><script type=module>
+const m = "raf-only";
+const f = document.createElement("iframe"); document.body.insertBefore(f, document.body.firstChild);
+const waitFor = (sel) => new Promise((resolve) => { const r = () => { const e = f.contentDocument.querySelector(sel); requestAnimationFrame(e ? () => resolve(e) : r); }; r(); });
+if (m === "raf-only") await new Promise((res) => requestAnimationFrame(res));
+if (m === "onload") await new Promise((res) => { f.onload = () => res(); f.src = "inp.html"; });
+if (m === "onload-raf") await new Promise((res) => { f.onload = () => requestAnimationFrame(res); f.src = "inp.html"; });
+if (m === "wait") await new Promise((res) => { f.onload = async () => { await waitFor(".x"); res(); }; f.src = "inp.html"; });
+document.title = "PREPARED";
+await new Promise((res) => { requestAnimationFrame(() => setTimeout(() => { document.title = "DONE " + m; res(); }, 0)); });
+</script>
