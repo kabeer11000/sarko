@@ -40,7 +40,11 @@ pub struct TextInputData {
 // FIXME: Implement Clone for PlainEditor
 impl Clone for TextInputData {
     fn clone(&self) -> Self {
-        TextInputData::new(self.is_multiline)
+        // sarko patch: a clone keeps the value (HTML cloning steps copy the value; script
+        // values live only in the editor, not in the value attribute).
+        let mut data = TextInputData::new(self.is_multiline);
+        data.editor.set_text(self.editor.raw_text());
+        data
     }
 }
 

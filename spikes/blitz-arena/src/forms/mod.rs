@@ -24,6 +24,7 @@ mod filedlg;
 mod nav;
 pub mod selftest;
 pub mod submit;
+mod textsel;
 
 pub(crate) use nav::mime_of; // dnd: types of dropped files
 pub use nav::{answer_auth, blitz_navigation, download_interceptor, downloads_dir, note_download, same_document, set_auth_responder, set_picked_file_reader, set_test_files, take_auth_prompt, tick};
@@ -58,6 +59,12 @@ pub const OPS: &[(&str, i32)] = &[
     ("value", 415),
     ("checked", 416),
     ("location", 417),
+    ("selGet", 418),
+    ("selSet", 419),
+    ("rangeText", 420),
+    ("setValue", 421),
+    ("tcEdit", 422),
+    ("tcCan", 423),
 ];
 
 /// A file chosen for an <input type=file>, bytes copied into the tab arena.
@@ -122,6 +129,11 @@ pub struct FormsState {
     pub(crate) opener: bool,
     /// Id of the tab showing the document (refreshed by `tick`: ids change across processes).
     pub(crate) tab: u64,
+    /// Text controls with a collapsed "backward" selection: node -> caret byte index
+    /// (textsel.rs; parley selections carry no direction when collapsed).
+    pub(crate) back: HashMap<u64, usize>,
+    /// Text control undo / redo stacks of execCommand edits (textsel.rs `edit`).
+    pub(crate) undo: HashMap<u64, (Vec<textsel::Snap>, Vec<textsel::Snap>)>,
 }
 
 fn root<'a>(p: *mut Root) -> &'a mut Root {
@@ -145,7 +157,7 @@ pub(crate) fn state<'a>(p: *mut Root) -> &'a mut FormsState {
     let slot = arena::slot_of(p as usize).expect("roots live in arenas");
     let url = root(p).doc.url().to_string();
     let s = arena::with_slot(slot, || {
-        Box::into_raw(Box::new(FormsState { cur: 0, len: 1, entries: vec![(0, url)], ops: Vec::new(), files: HashMap::new(), refresh: None, opener: false, tab: 0 }))
+        Box::into_raw(Box::new(FormsState { cur: 0, len: 1, entries: vec![(0, url)], ops: Vec::new(), files: HashMap::new(), refresh: None, opener: false, tab: 0, back: HashMap::new(), undo: HashMap::new() }))
     });
     *arena::user_word(slot, WORD) = s as usize;
     // SAFETY: just allocated, lives as long as the arena.
@@ -474,6 +486,57 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
             Ret::Bool(node(doc, arg(0)).and_then(|n| doc.get_node(n)?.element_data().map(submit::checked)).unwrap_or(false))
         }
         "location" => Ret::Str(r.doc.url().to_string()),
+        // Text control selection (textsel.rs). Offsets are UTF-16; forms.js clamps arguments
+        // to u32 and checks applicability. selGet: [start, end, backward] (creates the editor).
+        "selGet" => {
+            let Some(n) = node(&r.doc, arg(0)) else { return Ret::Null };
+            if !textsel::ensure(&mut r.doc, n) {
+                return Ret::Null;
+            }
+            match textsel::get(&r.doc, peek(p).map(|s| &*s), n) {
+                Some((a, b, back)) => Ret::List(vec![a as f64, b as f64, back as u8 as f64]),
+                None => Ret::Null,
+            }
+        }
+        // selSet(node, start, end, backward) -> selection changed.
+        "selSet" => {
+            let Some(n) = node(&r.doc, arg(0)) else { return Ret::Bool(false) };
+            let changed = textsel::set(&mut r.doc, state(p), n, arg(1).num() as usize, arg(2).num() as usize, arg(3).int() != 0);
+            r.js.dirty |= changed;
+            Ret::Bool(changed)
+        }
+        // rangeText(node, text, start (-1: selection), end, mode 0 preserve/1 select/2 start/3 end).
+        "rangeText" => {
+            let Some(n) = node(&r.doc, arg(0)) else { return Ret::Bool(false) };
+            let range = (arg(2).num() >= 0.0).then(|| (arg(2).num() as usize, arg(3).num() as usize));
+            let mode = [textsel::Mode::Preserve, textsel::Mode::Select, textsel::Mode::Start, textsel::Mode::End][arg(4).int().clamp(0, 3) as usize];
+            let changed = textsel::range_text(&mut r.doc, state(p), n, arg(1).str(), range, mode);
+            r.js.dirty = true;
+            Ret::Bool(changed)
+        }
+        // setValue(node, value) -> selection changed (the cursor moves to the end on change).
+        "setValue" => {
+            let Some(n) = node(&r.doc, arg(0)) else { return Ret::Bool(false) };
+            let changed = textsel::set_value(&mut r.doc, state(p), n, arg(1).str());
+            r.js.dirty = true;
+            Ret::Bool(changed)
+        }
+        // tcEdit(node, command, text) -> null (no change) or [selection changed].
+        "tcEdit" => {
+            let Some(n) = node(&r.doc, arg(0)) else { return Ret::Null };
+            match textsel::edit(&mut r.doc, state(p), n, arg(1).str(), arg(2).str()) {
+                Some(sel) => {
+                    r.js.dirty = true;
+                    Ret::List(vec![sel as u8 as f64])
+                }
+                None => Ret::Null,
+            }
+        }
+        // tcCan(node, redo) -> an undo (redo) step exists.
+        "tcCan" => match node(&r.doc, arg(0)) {
+            Some(n) => Ret::Bool(textsel::can(peek(p).map(|s| &*s), n, arg(1).int() != 0)),
+            None => Ret::Bool(false),
+        },
         _ => Ret::Throw(format!("unknown forms op {opn}")),
     }
 }

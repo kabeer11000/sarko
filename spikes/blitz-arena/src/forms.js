@@ -221,11 +221,12 @@ globalThis.__sarko_body = (body) => {
 const Form = globalThis.HTMLFormElement, Input = globalThis.HTMLInputElement, Button = globalThis.HTMLButtonElement;
 const Select = globalThis.HTMLSelectElement, Option = globalThis.HTMLOptionElement, TextArea = globalThis.HTMLTextAreaElement;
 const Fieldset = globalThis.HTMLFieldSetElement;
+const INPUT_TYPES = ['hidden', 'text', 'search', 'tel', 'url', 'email', 'password', 'date', 'month', 'week', 'time', 'datetime-local', 'number', 'range', 'color', 'checkbox', 'radio', 'file', 'submit', 'image', 'reset', 'button'];
 const TEXTY = ['text', 'search', 'url', 'tel', 'email', 'password', 'date', 'month', 'week', 'time', 'datetime-local', 'number'];
 const typeOf = (el) => {
   const t = (attr(el, 'type') || '').trim().toLowerCase();
   if (el.localName === 'button') return t === 'reset' || t === 'button' ? t : 'submit';
-  if (el.localName === 'input') return t || 'text';
+  if (el.localName === 'input') return INPUT_TYPES.includes(t) ? t : 'text';
   return el.localName === 'select' ? (el.hasAttribute('multiple') ? 'select-multiple' : 'select-one') : el.localName;
 };
 const isSubmitter = (el) => (el.localName === 'button' && typeOf(el) === 'submit') || (el.localName === 'input' && (typeOf(el) === 'submit' || typeOf(el) === 'image'));
@@ -260,7 +261,8 @@ for (const P of [Input.prototype, TextArea.prototype]) {
     return N(OP.value, this.__sarko_id);
   }, function (v) {
     if (typeOf(this) === 'file') { if (String(v) === '') { N(OP.clearFiles, this.__sarko_id); fileCache.delete(this.__sarko_id); } return; }
-    this.setAttribute('value', v == null ? '' : String(v));
+    if (hasEditor(this)) N(OP.setValue, this.__sarko_id, v == null ? '' : String(v));
+    else this.setAttribute('value', v == null ? '' : String(v));
   });
   def(P, 'defaultValue', function () { return this.localName === 'textarea' ? this.textContent : attr(this, 'value') || ''; }, function (v) { if (this.localName === 'textarea') this.textContent = v; else this.setAttribute('value', v); });
   for (const k of ['placeholder', 'pattern', 'min', 'max', 'step', 'accept', 'autocomplete', 'inputMode', 'dirName']) {
@@ -272,12 +274,65 @@ for (const P of [Input.prototype, TextArea.prototype]) {
   for (const k of ['maxLength', 'minLength', 'size', 'rows', 'cols']) {
     def(P, k, function () { const v = parseInt(attr(this, k.toLowerCase()), 10); return isNaN(v) ? (k.endsWith('Length') ? -1 : 0) : v; }, function (v) { this.setAttribute(k.toLowerCase(), String(v)); });
   }
-  P.select = function () {};
-  P.setSelectionRange = function () {};
-  P.setRangeText = function () {};
-  def(P, 'selectionStart', function () { return this.value.length; }, function () {});
-  def(P, 'selectionEnd', function () { return this.value.length; }, function () {});
+  // Text control selection (forms/textsel.rs): the editor holds value and selection.
+  P.select = function () { if (selApplies(this)) setSel(this, 0, 0xFFFFFFFF, false); };
+  P.setSelectionRange = function (start, end, dir) {
+    if (arguments.length < 2) throw new TypeError("setSelectionRange: 2 arguments required, but only " + arguments.length + " present");
+    if (!selApplies(this)) throw notApplicable(this);
+    setSel(this, u32(start), u32(end), dir === 'backward');
+  };
+  P.setRangeText = function (repl, start, end, mode) {
+    const n = arguments.length;
+    if (n === 0 || n === 2) throw new TypeError('setRangeText: invalid number of arguments (' + n + ')');
+    if (!selApplies(this)) throw notApplicable(this);
+    repl = String(repl);
+    let a = -1, b = -1, m = 0;
+    if (n > 1) {
+      a = u32(start); b = u32(end);
+      m = mode === undefined ? 0 : MODES.indexOf(String(mode));
+      if (m < 0) throw new TypeError("setRangeText: '" + mode + "' is not a valid value for enumeration SelectionMode");
+      if (a > b) throw new DOMException('The start offset is after the end offset', 'IndexSizeError');
+    }
+    if (N(OP.rangeText, this.__sarko_id, repl, a, b, m)) selChanged(this);
+  };
+  def(P, 'selectionStart', function () { return selApplies(this) ? selOf(this)[0] : null; }, function (v) {
+    if (!selApplies(this)) throw notApplicable(this);
+    const s = selOf(this);
+    v = u32(v);
+    setSel(this, v, Math.max(s[1], v), s[2]);
+  });
+  def(P, 'selectionEnd', function () { return selApplies(this) ? selOf(this)[1] : null; }, function (v) {
+    if (!selApplies(this)) throw notApplicable(this);
+    const s = selOf(this);
+    setSel(this, s[0], u32(v), s[2]);
+  });
+  def(P, 'selectionDirection', function () { return selApplies(this) ? (selOf(this)[2] ? 'backward' : 'forward') : null; }, function (v) {
+    if (!selApplies(this)) throw notApplicable(this);
+    const s = selOf(this);
+    setSel(this, s[0], s[1], String(v) === 'backward');
+  });
   def(P, 'labels', function () { const id = this.id; return document.querySelectorAll('label').filter((l) => (id && attr(l, 'for') === id) || l.contains(this)); });
+}
+// Selection API applies to these input types and textarea; Blitz gives these an editor.
+const SEL_TYPES = ['text', 'search', 'url', 'tel', 'password'];
+const EDITOR_TYPES = SEL_TYPES.concat(['email', 'number']);
+const MODES = ['preserve', 'select', 'start', 'end'];
+function selApplies(el) { return el.localName === 'textarea' || SEL_TYPES.includes(typeOf(el)); }
+function hasEditor(el) { return el.localName === 'textarea' || EDITOR_TYPES.includes(typeOf(el)); }
+function notApplicable(el) { return new DOMException("The input element's type ('" + typeOf(el) + "') does not support selection", 'InvalidStateError'); }
+// WebIDL unsigned long (null -> 0).
+function u32(v) { return Number(v) >>> 0; }
+// [start, end, backward] in UTF-16 units.
+function selOf(el) { return N(OP.selGet, el.__sarko_id) || [0, 0, 0]; }
+function setSel(el, a, b, back) { if (N(OP.selSet, el.__sarko_id, a, b, back ? 1 : 0)) selChanged(el); }
+// A selection change queues `select` and schedules one coalesced `selectionchange` at the
+// element (HTML "set the selection range", "schedule a selectionchange event").
+const selScheduled = new WeakSet();
+function selChanged(el) {
+  setTimeout(() => fire(el, 'select', { bubbles: true }), 0);
+  if (selScheduled.has(el)) return;
+  selScheduled.add(el);
+  setTimeout(() => { selScheduled.delete(el); fire(el, 'selectionchange', { bubbles: true }); }, 0);
 }
 def(Input.prototype, 'checked', function () { return !!N(OP.checked, this.__sarko_id); }, function (v) {
   v = !!v;
@@ -436,7 +491,7 @@ Form.prototype.reset = function () {
     const t = typeOf(c);
     if (t === 'checkbox' || t === 'radio') c.toggleAttribute('checked', c.hasAttribute('checked'));
     else if (t === 'file') c.value = '';
-    else if (c.localName === 'textarea') c.setAttribute('value', c.textContent);
+    else if (hasEditor(c)) N(OP.setValue, c.__sarko_id, c.defaultValue);
     else if (c.localName === 'input') c.setAttribute('value', attr(c, 'value') || '');
   }
 };
