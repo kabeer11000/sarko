@@ -1,0 +1,221 @@
+# Stream: tab-economy (background tabs nearly free, image memory, template arenas)
+
+Branch `tab-economy` (worktree C:/sarko-wt/tab-economy, from master e746cdd3). Builds on the
+Linux VM (`run.sh tab-economy`), binaries in C:/sarko-build/tab-economy-{base,new}.
+Owner brief (2026-12-23), in order: 1. background tabs nearly free, 2. image memory,
+3. new tabs from a pre-booted template arena.
+
+## 1. Background tabs
+
+### What was there (verified in code, master e746cdd3)
+- rAF: only the active tab runs `jsdom::run_frame` (engine.rs tick_js, frames/mod.rs step).
+  Correct in the in-process browser; **not in process mode**: every content process has one tab,
+  always `active`, so hidden tabs ran rAF at display rate. Fixed (below).
+- Timers: **not throttled**. Every live tab ran every due timer each loop turn.
+- Style, layout, paint: only `render_content` of the active tab (in process mode only the tab
+  the broker asks to `Render`). Hidden tabs do style/layout only when their script asks for a
+  layout-dependent value (offsetWidth, getComputedStyle...): exact, lazy, as required.
+- CSS animations/transitions tick in `anim::resolve` at paint time only, and WAAPI in
+  run_frame: both stop in hidden tabs; their clock is wall time, so on return they jump to the
+  right position (hibernated tabs pause their clock: anim::pause).
+- Media: hidden tabs kept converting every decoded video frame (GPU readback + BGRA copy).
+- Auto-hibernate (`App::auto_sleep`, ipc `Tabs::auto_sleep`): counted `idle_after` (settings,
+  default 90 s) from when the tab was last *activated*, so a tab used for an hour was hibernated
+  on the first loop turn after switching away. It also hibernated tabs playing media.
+
+### Changes
+- `jsdom::timer_clock`: a throttled tab's timers run on a clock rounded down to whole seconds,
+  and `next_due` rounds its earliest timer up to the next second: at most one timer wake-up per
+  second, aligned, as in Chrome's/Edge's hidden-page throttling. Timer callbacks still read
+  real time. Applies to iframes of the tab too.
+- `App::hidden(i)` = not (active and `App::visible`) for `HIDDEN_AFTER` (1 s);
+  `App::throttled(i)` = hidden and not playing media (Chrome exempts audible pages).
+  `last_active` now means "last visible": tick_js refreshes it for the active tab, embedders
+  (canvas host api/canvas/run.rs, sarko-host embed/mod.rs) refresh it for every view they show,
+  so visible split views are not throttled.
+- auto_sleep counts from the moment the tab was hidden and skips tabs playing media.
+- Process mode: new `Msg::Visible` (ipc code 23); the broker sends it on each change
+  (`Tabs::sync_visible`, per loop turn, also refreshes `last_active` of the active tab); the
+  content process sets `App::visible`, so its tab gets no rAF and throttled timers when hidden.
+- Media: `media::set_hidden(slot, hidden)` per tick; a hidden tab's players keep decoding
+  (position, audio and events stay exact) but skip `publish` (frame conversion). The first
+  frame after showing the tab is converted as usual.
+
+### Measured (release, this PC, GTX 1070; other agents' builds on the machine)
+10 tabs (bench fixture mix: simple, timers, article, cards, table, twice; tab 0 visible), one
+`bench --child-mem <profile> 10 10` process per run, base and new alternating, 5 runs each,
+medians. CPU = process user+kernel time per wall second over 10 s of a 60 Hz loop.
+
+| metric | base | new |
+|---|---|---|
+| idle CPU, 10 live tabs (ms/s) | 6.98 | 5.89 (-16%) |
+| idle CPU, 9 background tabs hibernated (ms/s) | 4.52 | 5.26 (noise: same work; runs 4.6-8.7) |
+| cost of the 9 hidden live tabs (live - hibernated, per-run median) | 2.54 | 0.88 (-65%) |
+| private MB: base / 10 live / 9 hibernated / all hibernated | 167 / 625 / 305 / 243 | 167 / 624 / 304 / 242 |
+| per live tab private / arena MB | 45.8 / 24.9 | 45.8 / 24.8 |
+
+- The bench loop wakes at 60 Hz whatever is due (like browser.rs, which waits at most 16 ms per
+  turn), so ~4.5 ms/s is loop overhead with one static tab; what throttling removes is the
+  hidden tabs' timer work (2 timers.html tabs: 100 ms + 1 s intervals).
+- Memory is unchanged, as expected: throttling saves CPU; memory comes from hibernation.
+  Per hibernated tab: (all hibernated at N=20 - at N=5) / 15 = ~0.1 MB. The ~75 MB that stays
+  after hibernating every tab is fixed, not per tab (N=5: 241, N=10: 244, N=20: 239 MB vs base
+  166): renderer/GPU high-water buffers and process-wide caches; open, see below.
+- Edge (headless, same fixtures, `bench --only mem --no-net`, one run, report
+  .verify/bench/20261222-213200Z): N=10 731 MB private over 26 processes (73 MB/tab), idle
+  8.9 ms/s; sarko N=10 627 MB live (incl. 168 MB GPU base), 306 MB with 9 tabs hibernated,
+  idle 5.0 ms/s. Edge's tree sampling is unreliable at N=1 (negative CPU) and N=20 (199
+  processes: other msedge trees counted); not used.
+- Selftest check (`--selftest --jstest`, last line): a 10 ms interval ticks <= 3 times in 2 s
+  while its tab is hidden and >= 30 times in 1 s once shown.
+
+- Loop overhead with one static tab (`--child-mem 1 10`, 6 alternating runs each): live 3.80
+  -> 3.79 ms/s, hibernated 3.96 -> 3.84: no idle-CPU increase from the per-tick checks.
+
+### Gates (new = branch build, base = e746cdd3; both VM cross builds)
+- `--selftest` pixel-identical (5/5, cross-process restore), `--jstest` 58 PASS / 0 FAIL
+  (incl. the new throttling check), `--process` PASS (20), `--jsrevive` PASS,
+  `--interaction` 37/0, `--media` 21/0, `--forms` 51/0, sarko-host `--selftest` 0 failures,
+  `--selftest-canvas` 0 failures.
+- `--anim`: 4 WAAPI timing checks failed in one new run; base failed 2 of the same in one of two
+  runs (currentTime drifts 14-17 ms under machine load; the test tab is the active one, so
+  nothing here touches it).
+- scripts/gate.sh, new then base on the same archives (target-agents/gate-runs): visual scores
+  identical on 10 of 11 sites (x 91.3 vs 93.5: base differs from both new and the stored
+  baseline, load timing), revive identical/100% the same on all, selftests + WPT dom/nodes and
+  css-flexbox 0 regressions in both. Single-tab sites run no throttled code; their idle CPU and
+  scroll moved both ways between the two runs (noise). Both FAIL against the stored baseline
+  (2bc2c6c4) on the same budget lines.
+- Not run: `cargo test -p sarko` (root crate untouched), bench --quick hib/load (no snapshot,
+  render or load code changed).
+
+### Open
+- ~75 MB private stays after hibernating every tab (fixed, not per tab): find out what holds
+  it (GPU renderer buffers sized by the heaviest scene, stencil/self-hosted caches, decoded
+  image cache) and release what can be rebuilt when no live tab needs it.
+- The browser loop wakes every 16 ms even when nothing is due (browser.rs idle_update): ~3.8
+  ms/s with one static tab. Waking only on input, network (fetcher threads would signal the
+  loop) or `next_js_due` would make idle close to zero; tick_js also walks every live tab per
+  turn (run_timers allocates its `due` Vec, frames::tick its descendants Vec).
+- Page Visibility (visibilityState, visibilitychange on switch) and freeze/resume events.
+
+### Not done, and why
+- Compressing cold arena pages in RAM (lz4/zstd tier): measured, not worth building. See
+  "Compression tier" below.
+- Chrome's intensive throttling (chained timers 1/min after 5 min hidden): not needed; the
+  auto-hibernate after `idle_after` (90 s) stops all page work earlier.
+- document.visibilityState / visibilitychange on tab switch: prelude.js reports 'visible'
+  always; sites would see a change (Chrome does fire them). Left for a spec-correct Page
+  Visibility pass (tasks/multitasking.md work item 2).
+
+### Compression tier (measured)
+Snapshots from `browser --selftest` (base build): example 11.5 MB, HN 12.4 MB, Wikipedia
+34.2 MB. Whole-file, VM Xeon 8375C (one core):
+
+| codec | ratio | compress MB/s | decompress MB/s |
+|---|---|---|---|
+| lz4 -1 | 3.5-4.0x | 550-800 | 2400-3700 |
+| zstd -1 | 5.3-6.4x | 290-520 | 740-1270 |
+| zstd -3 | 5.7-6.8x | 220-390 | 720-1160 |
+
+Why not a RAM tier: a hibernated tab already costs ~0 private bytes and revives in 0.3-0.7 ms
+(lazy file views; the snapshot sits in the OS standby list, reclaimable at no cost). A
+compressed RAM tier would hold 1/4-1/6 of the arena as private memory and need either an eager
+decompress at wake (10-15 ms for 40 MB with lz4) or page-fault-driven decompression (a vectored
+exception handler on arena pages, faults from SpiderMonkey JIT code included): slower wake and
+more private memory than what exists. Windows also compresses trimmed private pages itself.
+Where compression would pay: a cold *disk* tier for tabs hibernated for hours (disk space,
+3.5-6x; lz4 for wake speed), see tasks/snapshot-perf.md Open.
+
+## 2. Image memory: design and measured opportunity (not implemented)
+
+### Where decoded pixels live today
+vendor/blitz-dom net.rs `ImageHandler::parse` decodes every image at its natural size when it
+arrives (inside the tab arena) into `RasterImageData { width, height, data: Blob<u8> }`
+(node/element.rs); the encoded bytes are dropped. imagecodec.rs keeps a process-wide decoded
+cache (32 MB, outside arenas) that hands arenas copies. So the pixels are page state: they sit in
+the arena, are written into every snapshot, and are paged in again after a revive.
+
+### Measured (live sites, `browser --selftest --probe <url>`, new probe line "probe images")
+DPR 1, 1100x800 viewport; "laid out" = min(natural, layout box) per <img>, the most a
+display-size decode could keep at DPR 1:
+
+| site | arena | decoded <img> | pixels in arena | at laid-out size |
+|---|---|---|---|---|
+| guardian /international | 132.5 MB | 117 | 28.9 MB | 23.5 MB |
+| wikipedia /wiki/Cat | 102.6 MB | 52 | 7.6 MB | 5.4 MB |
+| bing images search | 74.3 MB | 47 | 3.0 MB | 1.5 MB |
+| old.reddit /r/pics | 168.7 MB | 1 | 0.0 MB | 0.0 MB |
+
+Display-size decode alone saves 20-50% of the pixel bytes (5 MB on guardian, ~4% of its
+arena). Discarding offscreen pixels is the larger lever (most of guardian's 117 images are below
+the fold), and taking pixels out of the arena shrinks snapshots by the same amount.
+
+### Design
+1. Keep the encoded bytes in the arena (`RasterImageData::encoded`, plus a content key = length
+   + fixed-key hash, as imagecodec.rs already computes) and make `data` optional.
+2. One pixel accessor for every consumer: blitz-paint (render.rs `raster_image_data`,
+   background.rs), canvas drawImage / getImageData, WebGL/WebGPU texture uploads,
+   createImageBitmap, HTMLImageElement.decode(). Paint asks for (key, device size); canvas and
+   GPU uploads ask for natural size (their results are page-visible: full resolution there).
+3. Decoded cache outside arenas (invariant 4), keyed by (content key, size bucket), LRU with a
+   byte bound; JPEG decodes at 1/2, 1/4, 1/8 scale in the DCT (cheap), other formats decode
+   then resize. Nothing in an arena points into it; after revive it refills from the arena's
+   encoded bytes.
+4. Discard: the renderer marks the images it painted per frame; entries not painted for N
+   frames and outside the viewport +- one screen are dropped; hidden tabs drop theirs after
+   HIDDEN_AFTER (entries are shared by content key, so a visible tab keeps its own alive).
+5. No pop-in: pre-decode on a worker thread for images within one screen ahead of the scroll
+   direction; a paint that finds no pixels decodes synchronously (today's cost, moved).
+6. naturalWidth/Height, load/error events and decode() timing stay as today (intrinsic size
+   comes from the header, decoded at arrival as now).
+
+### Why not done in this pass
+Every consumer of `RasterImageData::data` changes (vendor blitz-dom, blitz-paint, render.rs,
+web/canvas, gpu texture uploads), the renderer's per-Blob GPU atlas must follow cache ids, and
+pre-decode needs a worker and scroll prediction. Gain per page measured above is 0-29 MB of
+arena; the owner's ordering puts it after item 1. Next step: (1)+(2) with paint-time decode at
+natural size (no behaviour change, encoded bytes kept), then (3)-(5).
+
+## 3. Template arena: design and blocker (not implemented)
+
+### Facts that decide it
+- Snapshots are slot-bound: absolute pointers, `Hibernated::map` refuses another slot. In the
+  default in-process browser every tab has its own slot (2..64), so a template booted in one slot
+  cannot back a tab in another; sharing clean pages across tabs is impossible there without
+  relocation (not possible with raw pointers in SpiderMonkey/Stylo data).
+- In process mode (SARKO_PROCESS=1) every content process puts its tab in slot 1 (ipc/content.rs).
+  There a template snapshot can back every new tab: `Hibernated::revive_from(file)` already maps
+  a snapshot copy-on-write, and the broker already hands each tab a fresh file for its own
+  hibernate (`Msg::Hibernate { file }` -> `hibernate_kept`), so the template is never written.
+  Clean pages are shared through the OS file cache across processes.
+- Per-document boot is ~17 ms on example.com and ~30 ms on wikipedia after boot-fast's caches
+  (tasks/boot-fast.md); a template revive costs ~0.5-1 ms plus page faults.
+- The boot needs a Root: natives dispatch on it and ensure_ctx runs after the document is
+  parsed. A template must boot against a placeholder document and then attach the real one.
+
+### Design (process mode)
+1. At idle the broker asks a spare content process to boot a template: placeholder Root and
+   empty document, `jsdom::ensure_ctx`, then hibernate into `<data>/template-<exe build
+   id>-<boot JS hash>.snap` through the broker's file handle.
+2. New tab / navigation in a fresh process: `Msg::Open { url, template: file }` revives the
+   template (read-only, copy-on-write), then an attach step swaps `root.doc` for the parsed
+   document (dropping the placeholder inside the arena) and resets every per-document value boot
+   scripts captured: prelude.js `perfStart` (timeOrigin), readyState, the node `wrappers` map
+   (placeholder node ids would alias the new document's ids), location/history from forms.js,
+   web stream per-document state, Math.random (`ResetRealmMathRandomSeed`, as on revive), the
+   arena ID counters (header word 1), the atom table (word 0) entries the placeholder added.
+3. Invalidation: exe build id and boot JS hash in the file name; a stale or missing template
+   falls back to today's boot.
+4. Proof: cargo test -p sarko (arena untouched), --process, --jsrevive and --selftest with the
+   template on, plus a check that two tabs from one template differ in Math.random and
+   performance.timeOrigin and share no wrapper ids.
+
+### Blocker
+Step 2 is the risk: every boot script (prelude, platform, webstd, forms, web, media, streams,
+events, anim, ...) would need an audit for document-captured state, and a missed one is a
+silent, site-visible bug (stale wrappers alias nodes; a cloned timeOrigin breaks timing).
+The gain is ~15-30 ms per new document in process mode only, and the RAM sharing is smaller than
+the template size because SpiderMonkey's GC writes heap pages (mark bits, free lists) soon after
+the page starts. The default single-process browser gets neither gain. Not forced, per the
+brief; resume here with an attach-step audit of the boot scripts listed in boot.rs.

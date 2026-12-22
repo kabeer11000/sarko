@@ -34,6 +34,8 @@ Measured with the bench + corpus, not by feel:
   network, storage and GPU -- process-model.md, sandbox.md; storage, GPU scenes, clipboard,
   pickers, downloads, auth brokered; default blocked by media and scroll frame time -- process2.md
 - [todo] P0 Multitasking: tab lifecycle states, keep-alive, warm hibernation, budget manager -- multitasking.md
+- [wip] P0 Tab economy: hidden-tab timer throttling + rAF/video pause (done, also process mode), image
+  decode at display size + discard (design), template arenas (design + blocker) -- tab-economy.md
 - [wip] P0 Fast reloads / revisits / back-forward: HTTP cache modes, cached documents, bfcache via
   hibernation (done); JS stencil cache and per-document boot cost (open) -- reload-cache.md
 - [wip] P0 New-document JS setup: self-hosted + script stencil caches, conform.js walk removed
