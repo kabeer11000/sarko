@@ -3,7 +3,7 @@
 <title>iframes</title>
 <p id="top">top document</p>
 <iframe id="same" srcdoc="<p id=inner>inner text</p><script>window.name = 'kid'; window.addEventListener('message', (e) => { window.__got = e.data; e.source.postMessage({ echo: e.data, name: window.name }, '*'); });</script>"></iframe>
-<iframe id="boxed" sandbox="allow-scripts" srcdoc="<script>window.addEventListener('message', (e) => { const p = e.ports[0]; if (p) { p.onmessage = (m) => p.postMessage('port:' + m.data + ':' + m.ports.length + ':' + m.origin); return; } e.source.postMessage('boxed:' + e.data + ':' + e.origin, '*'); });</script>"></iframe>
+<iframe id="boxed" sandbox="allow-scripts" srcdoc="<script>window.addEventListener('message', (e) => { if (e.data === 'worker') { const w = new Worker(URL.createObjectURL(new Blob(['onmessage = (m) => postMessage([m.data + 1, m.isTrusted, m.origin])']))); w.onmessage = (m) => e.source.postMessage('worker:' + JSON.stringify(m.data) + ':' + m.isTrusted, '*'); w.postMessage(1); return; } const p = e.ports[0]; if (p) { p.onmessage = (m) => p.postMessage('port:' + m.data + ':' + m.ports.length + ':' + m.origin); return; } e.source.postMessage('boxed:' + e.data + ':' + e.origin, '*'); });</script>"></iframe>
 <script>
   window.__msgs = [];
   window.addEventListener('message', (e) => {

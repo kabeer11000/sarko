@@ -22,6 +22,9 @@ pub struct Worker {
     ended: bool,
     /// Script to boot on the next tick (blob: workers), never inside the creating call.
     code: Option<String>,
+    /// The frame whose document created it (0 = the tab's document): the tab has one web
+    /// state, so its messages and errors are routed to that realm, not the top document's.
+    frame: u32,
 }
 
 pub struct Fetch {
@@ -73,6 +76,7 @@ fn boot(p: *mut Root, w: usize, code: &str) {
     js::eval(ctx, boot_js!("webstd/streams-bytes.js"), "sarko:streams-bytes");
     js::eval(ctx, boot_js!("webstd/streams-writable.js"), "sarko:streams-writable");
     js::eval(ctx, boot_js!("webstd/streams-transform.js"), "sarko:streams-transform");
+    js::eval(ctx, &crate::jsdom::navigator_globals(), "sarko:ua"); // WorkerNavigator = the window's values
     js::eval(ctx, &src, "sarko:worker");
     if !js::eval(ctx, code, &url) {
         state(p).up.push((id, "\u{1}error".into()));
@@ -110,10 +114,20 @@ pub(super) fn fetch_done(p: *mut Root, id: u32, data: &str) {
             boot(p, wi, body);
         } else {
             s.workers[wi].ended = true;
-            to_page(p, f.worker, "worker:err", &format!("failed to load worker script {}", f.url));
+            let msg = format!("failed to load worker script {}", f.url);
+            to_owner(p, f.worker, "worker:err", &msg);
         }
     } else if s.workers[wi].ctx != 0 {
         js::call(s.workers[wi].ctx as *mut js::Context, "__sarko_wfetch", id as f64, Some(data));
+    }
+}
+
+/// Deliver to the realm that created worker `id` (`p` = the tab's top document); dropped if
+/// that frame is gone.
+fn to_owner(p: *mut Root, id: u32, kind: &str, payload: &str) {
+    let frame = state(p).workers.iter().find(|w| w.id == id).map_or(0, |w| w.frame);
+    if let Some(owner) = crate::frames::find(p, frame) {
+        to_page(owner, id, kind, payload);
     }
 }
 
@@ -150,8 +164,8 @@ pub(super) fn tick(p: *mut Root) {
     let up = std::mem::take(&mut state(p).up);
     for (id, data) in up {
         match data.strip_prefix('\u{1}') {
-            Some(err) => to_page(p, id, "worker:err", err),
-            None => to_page(p, id, "worker:msg", &data),
+            Some(err) => to_owner(p, id, "worker:err", err),
+            None => to_owner(p, id, "worker:msg", &data),
         }
     }
 }
@@ -178,7 +192,8 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             let id = super::next_id();
             let code = (!arg(1).is_none()).then(|| arg(1).string());
             let inline = code.is_some();
-            s.workers.push(Worker { id, ctx: 0, url: url.clone(), inbox: Vec::new(), timers: Vec::new(), ended: false, code });
+            let frame = unsafe { &*p }.frame.id; // SAFETY: p is the calling realm's live Root
+            s.workers.push(Worker { id, ctx: 0, url: url.clone(), inbox: Vec::new(), timers: Vec::new(), ended: false, code, frame });
             if !inline {
                 let f = Fetch { id: super::next_id(), worker: id, script: true, url, method: "GET".into(), body: String::new() };
                 start(s.key(), &f);

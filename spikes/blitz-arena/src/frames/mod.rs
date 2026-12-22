@@ -287,6 +287,13 @@ fn iframes(p: *mut Root) -> Vec<NodeId> {
 }
 
 /// Every frame below `p` (depth first, document order), not including `p`.
+/// Every frame document below `top` (not `top` itself), depth first.
+pub fn all(top: *mut Root) -> Vec<*mut Root> {
+    let mut out = Vec::new();
+    descendants(top, &mut out);
+    out
+}
+
 fn descendants(p: *mut Root, out: &mut Vec<*mut Root>) {
     for c in children(p) {
         out.push(c);
@@ -294,7 +301,7 @@ fn descendants(p: *mut Root, out: &mut Vec<*mut Root>) {
     }
 }
 
-fn find(top: *mut Root, id: u32) -> Option<*mut Root> {
+pub(crate) fn find(top: *mut Root, id: u32) -> Option<*mut Root> {
     if id == 0 {
         return Some(top);
     }

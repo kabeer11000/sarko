@@ -75,6 +75,11 @@ fn relations(app: &mut App, c: &mut Checks, when: &str) {
     let got = settle(app, 5, |app| eval(app, "__pm.length") == "2");
     let m = eval(app, "__pm.join()");
     c.check(&format!("{when}: MessagePort transferred to a cross-origin frame"), got && m == "port:early:0:,port:a:1:", m);
+    // A worker started by a frame runs and answers (frames tick their own web state).
+    eval(app, &format!("(__msgs = [], {B}.contentWindow.postMessage('worker', '*'), 1)"));
+    let got = settle(app, 5, |app| eval(app, "__msgs.length") == "1");
+    let m = eval(app, "__msgs[0] && __msgs[0][0]");
+    c.check(&format!("{when}: a frame's worker answers with trusted messages"), got && m == r#"worker:[2,true,""]:true"#, m);
 }
 
 /// After a cross-process revive: the channel entangled across realms before hibernating.

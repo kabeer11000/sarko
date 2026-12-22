@@ -17,7 +17,21 @@ g.postMessage = (data) => N(OP.workerUp, WID, C.ser(data));
 g.close = () => N(OP.workerEnd, WID);
 g.importScripts = (...urls) => { for (const u of urls) (0, eval)(N(OP.workerImport, WID, String(u))); };
 g.location = { href: HREF, toString: () => HREF, origin: HREF.replace(/^(\w+:\/\/[^/]+).*$/, '$1') };
-g.navigator = { userAgent: UA, hardwareConcurrency: 1, language: 'en-US', onLine: true };
+// WorkerNavigator (HTML 8.9.1): the same values as the window's navigator (jsdom.rs
+// navigator_globals); no webdriver, which only Navigator has.
+{
+  const langs = Object.freeze((g.__sarko_langs || ['en-US']).slice());
+  function WorkerNavigator() { throw new TypeError('Illegal constructor'); }
+  const values = { userAgent: UA, appVersion: String(UA).replace(/^Mozilla\//, ''), appName: 'Netscape', appCodeName: 'Mozilla', product: 'Gecko',
+    platform: g.__sarko_platform, language: langs[0], languages: langs, hardwareConcurrency: g.__sarko_cores || 4, onLine: true };
+  for (const k in values) Object.defineProperty(WorkerNavigator.prototype, k, { get: { [k]() { return values[k]; } }[k], enumerable: true, configurable: true });
+  Object.defineProperty(WorkerNavigator.prototype, Symbol.toStringTag, { value: 'WorkerNavigator', configurable: true });
+  g.WorkerNavigator = WorkerNavigator;
+  const nav = Object.create(WorkerNavigator.prototype);
+  Object.defineProperty(g, 'navigator', { get: { navigator() { return nav; } }.navigator, enumerable: true, configurable: true });
+  for (const k of ['__sarko_ua', '__sarko_langs', '__sarko_cores', '__sarko_platform']) delete g[k];
+}
+Object.defineProperty(g, Symbol.toStringTag, { value: 'DedicatedWorkerGlobalScope', configurable: true });
 g.structuredClone = (v) => C.clone(v);
 // MessageChannel inside the worker (scheduling libraries post to themselves through one).
 // ponytail: ports stay within this worker; transferring a port to the page is not supported.
@@ -72,8 +86,19 @@ g.__sarko_wtimer = (id) => {
   if (!t.repeat) timers.delete(id);
   try { typeof t.fn === 'function' ? t.fn(...t.args) : (0, eval)(String(t.fn)); } catch (e) { report(e); }
 };
+// A message from the page: a trusted MessageEvent, origin '' and source null as HTML's worker
+// "message" steps set them (worker scripts check these before acting on a message).
+class MessageEvent {
+  constructor(type, init) { const i = init || {}; this.type = String(type); this.data = i.data === undefined ? null : i.data; this.origin = i.origin || ''; this.lastEventId = ''; this.source = null; this.ports = Object.freeze([]); this.target = this.currentTarget = null; this.timeStamp = g.performance.now(); }
+  get isTrusted() { return trusted.has(this); }
+  get [Symbol.toStringTag]() { return 'MessageEvent'; }
+}
+const trusted = new WeakSet();
+g.MessageEvent = MessageEvent;
 g.__sarko_wmsg = (_, s) => {
-  const ev = { type: 'message', data: C.de(s), target: g, currentTarget: g, ports: [] };
+  const ev = new MessageEvent('message', { data: C.de(s) });
+  ev.target = ev.currentTarget = g;
+  trusted.add(ev);
   try { if (typeof g.onmessage === 'function') g.onmessage(ev); for (const f of listeners.message.slice()) typeof f === 'function' ? f(ev) : f.handleEvent(ev); } catch (e) { report(e); }
 };
 
