@@ -1555,6 +1555,11 @@ impl<T: GridContainerStyle> GridContainerStyle for &'_ T {
     fn grid_auto_flow(&self) -> GridAutoFlow {
         (*self).grid_auto_flow()
     }
+    // sarko patch: grid lanes (see GridContainerStyle::grid_lanes)
+    #[inline(always)]
+    fn grid_lanes(&self) -> Option<LengthPercentage> {
+        (*self).grid_lanes()
+    }
     #[inline(always)]
     fn gap(&self) -> Size<LengthPercentage> {
         (*self).gap()

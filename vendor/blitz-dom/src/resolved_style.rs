@@ -742,7 +742,7 @@ impl BaseDocument {
                 parent_id = parent.parent;
                 continue;
             }
-            return matches!(display.inside(), DisplayInside::Flex | DisplayInside::Grid);
+            return matches!(display.inside(), DisplayInside::Flex | DisplayInside::Grid | DisplayInside::GridLanes); // sarko patch: grid lanes
         }
         false
     }

@@ -25,12 +25,27 @@ pub(crate) enum AutoRepeatStrategy {
 }
 
 /// Compute the number of rows and columns in the explicit grid
+#[cfg_attr(not(test), allow(dead_code))] // sarko patch: the grid uses the `_with` variant
 pub(crate) fn compute_explicit_grid_size_in_axis(
     style: &impl GridContainerStyle,
     auto_fit_container_size: Option<f32>,
     auto_fit_strategy: AutoRepeatStrategy,
     resolve_calc_value: impl Fn(CalcHandle, f32) -> f32,
     axis: AbsoluteAxis,
+) -> (u16, u16) {
+    compute_explicit_grid_size_in_axis_with(style, auto_fit_container_size, auto_fit_strategy, resolve_calc_value, axis, None)
+}
+
+/// sarko patch: `compute_explicit_grid_size_in_axis` for grid lanes containers too, where an auto
+/// repetition may have intrinsic tracks (CSS Grid 3 section 3.1.1). `intrinsic_sizes` holds the
+/// hypothetical used space of the non-repeating tracks and of one repetition (lanes.rs).
+pub(crate) fn compute_explicit_grid_size_in_axis_with(
+    style: &impl GridContainerStyle,
+    auto_fit_container_size: Option<f32>,
+    auto_fit_strategy: AutoRepeatStrategy,
+    resolve_calc_value: impl Fn(CalcHandle, f32) -> f32,
+    axis: AbsoluteAxis,
+    intrinsic_sizes: Option<(f32, f32)>,
 ) -> (u16, u16) {
     let template = match axis {
         AbsoluteAxis::Horizontal => style.grid_template_columns(),
@@ -80,8 +95,9 @@ pub(crate) fn compute_explicit_grid_size_in_axis(
         }
     });
 
-    let template_is_valid =
-        auto_repetition_count == 0 || (auto_repetition_count == 1 && all_track_defs_have_fixed_component);
+    // sarko patch: grid lanes allow intrinsic tracks with an auto repetition
+    let template_is_valid = auto_repetition_count == 0
+        || (auto_repetition_count == 1 && (all_track_defs_have_fixed_component || style.grid_lanes().is_some()));
 
     // If the template is invalid because it contains multiple auto-repetition definitions or it combines an auto-repetition
     // definition with non-fixed-size track sizing functions, then disregard it entirely and default to zero explicit tracks
@@ -119,6 +135,8 @@ pub(crate) fn compute_explicit_grid_size_in_axis(
     // Determine the number of repetitions
     let num_repetitions: u32 = match auto_fit_container_size {
         None => 1,
+        // sarko patch: intrinsic tracks without hypothetical sizes repeat once
+        Some(_) if !all_track_defs_have_fixed_component && intrinsic_sizes.is_none() => 1,
         Some(inner_container_size) => {
             let parent_size = Some(inner_container_size);
 
@@ -134,7 +152,10 @@ pub(crate) fn compute_explicit_grid_size_in_axis(
                 max_size.map(|max| max.maybe_max(min_size)).or(min_size).unwrap()
             }
 
-            let non_repeating_track_used_space: f32 = template
+            let non_repeating_track_used_space: f32 = if let Some((non_repeating, _)) = intrinsic_sizes {
+                non_repeating
+            } else {
+                template
                 .clone()
                 .map(|track_def| match track_def {
                     GenericGridTemplateComponent::Single(sizing_function) => {
@@ -153,13 +174,17 @@ pub(crate) fn compute_explicit_grid_size_in_axis(
                         RepetitionCount::AutoFit | RepetitionCount::AutoFill => 0.0,
                     },
                 })
-                .sum();
+                .sum()
+            };
             let gap_size = style.gap().get_abs(axis).resolve_or_zero(Some(inner_container_size), &resolve_calc_value);
 
             // Compute the amount of space that a single repetition of the repeated track list takes
-            let per_repetition_track_used_space: f32 = repetition_definition_iter
-                .map(|sizing_function| track_definite_value(sizing_function, parent_size, &resolve_calc_value))
-                .sum::<f32>();
+            let per_repetition_track_used_space: f32 = match intrinsic_sizes {
+                Some((_, per_repetition)) => per_repetition,
+                None => repetition_definition_iter
+                    .map(|sizing_function| track_definite_value(sizing_function, parent_size, &resolve_calc_value))
+                    .sum::<f32>(),
+            };
 
             // We special case the first repetition here because the number of gaps in the first repetition
             // depends on the number of non-repeating tracks in the template

@@ -18,7 +18,7 @@ use crate::{
     RequestedAxis, style_helpers::*,
 };
 use alignment::{align_and_position_item, align_tracks};
-use explicit_grid::{AutoRepeatStrategy, compute_explicit_grid_size_in_axis, initialize_grid_tracks};
+use explicit_grid::{AutoRepeatStrategy, compute_explicit_grid_size_in_axis_with, initialize_grid_tracks};
 use implicit_grid::compute_grid_size_estimate;
 use placement::{ItemPlacement, place_grid_items};
 use track_sizing::{
@@ -38,6 +38,9 @@ pub use types::{GridLineNames, GridLineNamesIter};
 mod alignment;
 mod explicit_grid;
 mod implicit_grid;
+// sarko patch: CSS Grid 3 grid lanes
+mod lanes;
+use lanes::Stacked;
 mod placement;
 mod track_sizing;
 mod types;
@@ -227,6 +230,8 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
 
     let style = tree.get_grid_container_style(node);
     let constants = compute_container_constants(tree, &style, inputs);
+    // sarko patch: grid lanes containers run this algorithm with a single stacking-axis track (lanes.rs)
+    let lanes = lanes::Lanes::from_style(&style);
     let GridContainerConstants {
         direction,
         contain,
@@ -251,6 +256,28 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         inner_max_size,
         mut inner_node_size,
     } = constants;
+
+    // This is very similar to the inner_node_size except if the inner_node_size is not definite but the node
+    // has a min- or max- size style then that will be used in it's place.
+    let auto_fit_container_size = outer_node_size
+        .or(max_size)
+        .or(min_size)
+        .maybe_clamp(min_size, max_size)
+        .maybe_max(padding_border_size)
+        .maybe_sub(content_box_inset.sum_axes());
+
+    // sarko patch: grid lanes: hypothetical sizes of an auto repetition with intrinsic tracks (needs the
+    // tree mutably, so the container style is fetched again afterwards)
+    let (style, lanes_intrinsic_sizes) =
+        match lanes.filter(|lanes| auto_fit_container_size.get_abs(lanes.grid_axis).is_some()) {
+            Some(lanes) => {
+                drop(style);
+                let sizes =
+                    lanes::intrinsic_repeat_sizes(tree, node, lanes, inner_node_size, align_items, justify_items);
+                (tree.get_grid_container_style(node), sizes)
+            }
+            None => (style, None),
+        };
 
     // Note: we avoid accessing the grid rows/columns methods more than once as this can
     // cause an expensive-ish computation
@@ -280,14 +307,6 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
 
     // 2. Resolve the explicit grid
 
-    // This is very similar to the inner_node_size except if the inner_node_size is not definite but the node
-    // has a min- or max- size style then that will be used in it's place.
-    let auto_fit_container_size = outer_node_size
-        .or(max_size)
-        .or(min_size)
-        .maybe_clamp(min_size, max_size)
-        .maybe_max(padding_border_size)
-        .maybe_sub(content_box_inset.sum_axes());
 
     // If the grid container has a definite size or max size in the relevant axis:
     //   - then the number of repetitions is the largest possible positive integer that does not cause the grid to overflow the content
@@ -302,20 +321,28 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
 
     // Compute the number of rows and columns in the explicit grid *template*
     // (explicit tracks from grid_areas are computed separately below)
-    let (col_auto_repetition_count, grid_template_col_count) = compute_explicit_grid_size_in_axis(
+    let (col_auto_repetition_count, grid_template_col_count) = compute_explicit_grid_size_in_axis_with(
         &style,
         auto_fit_container_size.width,
         auto_repeat_fit_strategy.width,
         |val, basis| tree.calc(val, basis),
         AbsoluteAxis::Horizontal,
+        lanes_intrinsic_sizes.filter(|_| lanes.is_some_and(|l| l.grid_axis == AbsoluteAxis::Horizontal)),
     );
-    let (row_auto_repetition_count, grid_template_row_count) = compute_explicit_grid_size_in_axis(
+    let (row_auto_repetition_count, grid_template_row_count) = compute_explicit_grid_size_in_axis_with(
         &style,
         auto_fit_container_size.height,
         auto_repeat_fit_strategy.height,
         |val, basis| tree.calc(val, basis),
         AbsoluteAxis::Vertical,
+        lanes_intrinsic_sizes.filter(|_| lanes.is_some_and(|l| l.grid_axis == AbsoluteAxis::Vertical)),
     );
+
+    // sarko patch: grid lanes: the stacking axis has one track and no template
+    let (col_auto_repetition_count, grid_template_col_count) =
+        if lanes.is_some_and(|l| l.grid_axis == AbsoluteAxis::Vertical) { (0, 1) } else { (col_auto_repetition_count, grid_template_col_count) };
+    let (row_auto_repetition_count, grid_template_row_count) =
+        if lanes.is_some_and(|l| l.grid_axis == AbsoluteAxis::Horizontal) { (0, 1) } else { (row_auto_repetition_count, grid_template_row_count) };
 
     // type CustomIdent<'a> = <<Tree as LayoutPartialTree>::CoreContainerStyle<'_> as CoreStyle>::CustomIdent;
     let mut name_resolver = NamedLineResolver::new(&style, col_auto_repetition_count, row_auto_repetition_count);
@@ -324,6 +351,9 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     // https://www.w3.org/TR/css-grid-1/#overlarge-grids
     let explicit_col_count = grid_template_col_count.max(name_resolver.area_column_count()).min(MAX_GRID_TRACKS);
     let explicit_row_count = grid_template_row_count.max(name_resolver.area_row_count()).min(MAX_GRID_TRACKS);
+    // sarko patch: grid lanes: grid-template-areas does not add stacking-axis tracks
+    let explicit_col_count = if lanes.is_some_and(|l| l.grid_axis == AbsoluteAxis::Vertical) { 1 } else { explicit_col_count };
+    let explicit_row_count = if lanes.is_some_and(|l| l.grid_axis == AbsoluteAxis::Horizontal) { 1 } else { explicit_row_count };
 
     name_resolver.set_explicit_column_count(explicit_col_count);
     name_resolver.set_explicit_row_count(explicit_row_count);
@@ -362,19 +392,39 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     // 4. Implicit Grid: Estimate Track Counts
     // Estimate the number of rows and columns in the implicit grid (= the entire grid)
     // This is necessary as part of placement. Doing it early here is a perf optimisation to reduce allocations.
-    let (est_col_counts, est_row_counts) =
-        compute_grid_size_estimate(explicit_col_count, explicit_row_count, &placements);
+    // sarko patch: grid lanes place items in the grid axis only (lanes.rs); `lanes_auto` marks the
+    // auto-placed items and `lanes_occupied` the grid-axis tracks that count as occupied for auto-fit.
+    let mut lanes_auto = Vec::new();
+    let mut lanes_occupied = Vec::new();
+    let (final_col_counts, final_row_counts, cell_occupancy_matrix) = if let Some(lanes) = lanes {
+        let explicit = match lanes.grid_axis {
+            AbsoluteAxis::Horizontal => explicit_col_count,
+            AbsoluteAxis::Vertical => explicit_row_count,
+        };
+        let (counts, auto, occupied) = lanes::place_items(&mut items, &placements, lanes, explicit);
+        lanes_auto = auto;
+        lanes_occupied = occupied;
+        match lanes.grid_axis {
+            AbsoluteAxis::Horizontal => (counts, lanes::STACKING_COUNTS, None),
+            AbsoluteAxis::Vertical => (lanes::STACKING_COUNTS, counts, None),
+        }
+    } else {
+        let (est_col_counts, est_row_counts) =
+            compute_grid_size_estimate(explicit_col_count, explicit_row_count, &placements);
 
-    // 5. Grid Item Placement
-    // Match items (children) to a definite grid position (row start/end and column start/end position)
-    let mut cell_occupancy_matrix = CellOccupancyMatrix::with_track_counts(est_col_counts, est_row_counts);
-    // `items` is in document order from here on (placement only fills in each item's grid area). The track
-    // sizing and baseline passes sort references to the items rather than the items themselves.
-    place_grid_items(&mut cell_occupancy_matrix, &mut items, &placements, style.grid_auto_flow());
+        // 5. Grid Item Placement
+        // Match items (children) to a definite grid position (row start/end and column start/end position)
+        let mut cell_occupancy_matrix = CellOccupancyMatrix::with_track_counts(est_col_counts, est_row_counts);
+        // `items` is in document order from here on (placement only fills in each item's grid area). The track
+        // sizing and baseline passes sort references to the items rather than the items themselves.
+        place_grid_items(&mut cell_occupancy_matrix, &mut items, &placements, style.grid_auto_flow());
 
-    // Extract track counts from previous step (auto-placement can expand the number of tracks)
-    let final_col_counts = *cell_occupancy_matrix.track_counts(AbsoluteAxis::Horizontal);
-    let final_row_counts = *cell_occupancy_matrix.track_counts(AbsoluteAxis::Vertical);
+        // Extract track counts from previous step (auto-placement can expand the number of tracks)
+        let final_col_counts = *cell_occupancy_matrix.track_counts(AbsoluteAxis::Horizontal);
+        let final_row_counts = *cell_occupancy_matrix.track_counts(AbsoluteAxis::Vertical);
+        (final_col_counts, final_row_counts, Some(cell_occupancy_matrix))
+    };
+    let lanes_track_is_occupied = |index: usize| lanes_occupied.get(index).copied().unwrap_or(false);
 
     // 5. Initialize Tracks
     // Initialize (explicit and implicit) grid tracks (and gutters)
@@ -387,7 +437,10 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         &style,
         AbsoluteAxis::Horizontal,
         col_auto_repetition_count,
-        |column_index| cell_occupancy_matrix.column_is_occupied(column_index),
+        |column_index| match &cell_occupancy_matrix {
+            Some(matrix) => matrix.column_is_occupied(column_index),
+            None => lanes_track_is_occupied(column_index),
+        },
     );
     initialize_grid_tracks(
         &mut rows,
@@ -395,8 +448,23 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         &style,
         AbsoluteAxis::Vertical,
         row_auto_repetition_count,
-        |row_index| cell_occupancy_matrix.row_is_occupied(row_index),
+        |row_index| match &cell_occupancy_matrix {
+            Some(matrix) => matrix.row_is_occupied(row_index),
+            None => lanes_track_is_occupied(row_index),
+        },
     );
+    if let Some(lanes) = lanes {
+        let (grid_tracks, stacking_tracks) = match lanes.grid_axis {
+            AbsoluteAxis::Horizontal => (&columns, &mut rows),
+            AbsoluteAxis::Vertical => (&rows, &mut columns),
+        };
+        lanes::stacking_tracks(stacking_tracks);
+        let counts = match lanes.grid_axis {
+            AbsoluteAxis::Horizontal => final_col_counts,
+            AbsoluteAxis::Vertical => final_row_counts,
+        };
+        lanes::add_virtual_items(tree, &mut items, &lanes_auto, lanes, counts, grid_tracks, align_items, justify_items);
+    }
 
     drop(grid_template_rows);
     drop(grid_template_columns);
@@ -417,7 +485,12 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     // Determine if the grid has any baseline aligned items
     let has_baseline_aligned_item = items.iter().any(|item| item.participates_in_baseline_alignment());
 
+    // sarko patch: grid lanes size only the grid axis with the track sizing algorithm; the stacking
+    // track is sized by `lanes::stack` below.
+    let lanes_grid_axis = lanes.map(|lanes| lanes.grid_axis);
+
     // Run track sizing algorithm for Inline axis
+    if lanes_grid_axis != Some(AbsoluteAxis::Vertical) {
     track_sizing_algorithm(
         tree,
         AbstractAxis::Inline,
@@ -435,13 +508,19 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         },
         has_baseline_aligned_item,
     );
+    }
     let initial_column_sum = columns.iter().map(|track| track.base_size).sum::<f32>();
-    inner_node_size.width = inner_node_size.width.or_else(|| initial_column_sum.into());
+    if lanes_grid_axis != Some(AbsoluteAxis::Vertical) {
+        inner_node_size.width = inner_node_size.width.or_else(|| initial_column_sum.into());
+    }
 
     // If only the container's width has been requested then we can skip sizing the rows entirely (which avoids
     // measuring the height of every item), as column sizing is not re-run when only computing the container's size.
     // Note: the short-circuit above has already handled the case where the container's width is known.
-    if run_mode == RunMode::ComputeSize && inputs.axis == RequestedAxis::Horizontal {
+    if run_mode == RunMode::ComputeSize
+        && inputs.axis == RequestedAxis::Horizontal
+        && lanes_grid_axis != Some(AbsoluteAxis::Vertical)
+    {
         let width = (initial_column_sum + content_box_inset.horizontal_axis_sum())
             .maybe_clamp(min_size.width, max_size.width)
             .max(padding_border_size.width);
@@ -451,6 +530,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     items.iter_mut().for_each(|item| item.grid_area_size_cache = None);
 
     // Run track sizing algorithm for Block axis
+    if lanes_grid_axis != Some(AbsoluteAxis::Horizontal) {
     track_sizing_algorithm(
         tree,
         AbstractAxis::Block,
@@ -463,9 +543,20 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         &mut rows,
         &mut columns,
         &mut items,
-        |track: &GridTrack, _, _| Some(track.base_size),
+        // sarko patch: row lanes measure their items at an indefinite width (their stacking-axis size)
+        if lanes.is_some() { |_: &GridTrack, _, _| None } else { |track: &GridTrack, _, _| Some(track.base_size) },
         false, // TODO: Support baseline alignment in the vertical axis
     );
+    }
+    // sarko patch: grid lanes: place the items into lanes and size the stacking track
+    let lanes_stacked = lanes.map(|lanes| {
+        let (grid_tracks, stacking_tracks, counts) = match lanes.grid_axis {
+            AbsoluteAxis::Horizontal => (&columns, &mut rows, final_col_counts),
+            AbsoluteAxis::Vertical => (&rows, &mut columns, final_row_counts),
+        };
+        lanes::stack(tree, &mut items, &lanes_auto, lanes, counts, grid_tracks, stacking_tracks, inner_node_size)
+    });
+    let initial_column_sum = columns.iter().map(|track| track.base_size).sum::<f32>();
     let initial_row_sum = rows.iter().map(|track| track.base_size).sum::<f32>();
 
     debug_log!("initial_column_sum", dbg:initial_column_sum);
@@ -508,12 +599,14 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     let mut rerun_column_sizing;
     let mut intrinsic_column_contribution_changed = false;
 
-    let has_percentage_column = columns.iter().any(|track| track.uses_percentage());
-    let has_percentage_row = rows.iter().any(|track| track.uses_percentage());
+    // sarko patch: grid lanes skip the re-sizing passes (lanes.rs)
+    let has_percentage_column = lanes.is_none() && columns.iter().any(|track| track.uses_percentage());
+    let has_percentage_row = lanes.is_none() && rows.iter().any(|track| track.uses_percentage());
     let parent_width_indefinite = outer_node_size.width.is_none();
     rerun_column_sizing = parent_width_indefinite && has_percentage_column;
 
-    if !rerun_column_sizing {
+    if lanes.is_some() {
+    } else if !rerun_column_sizing {
         // Note: every item must be visited (no short-circuiting) as the closure updates each item's caches
         intrinsic_column_contribution_changed =
             items.iter_mut().filter(|item| item.crosses_intrinsic_column).fold(false, |any_changed, item| {
@@ -725,7 +818,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         // Tracks are stored in logical order. In RTL the physical offsets are assigned
         // right-to-left, so an item's physical left edge is derived from its logical end
         // line and its physical right edge from its logical start line.
-        let grid_area = Rect {
+        let mut grid_area = Rect {
             top: rows[item.row_indexes.start as usize + 1].offset,
             bottom: rows[item.row_indexes.end as usize].offset,
             left: if direction.is_rtl() {
@@ -739,6 +832,24 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
                 columns[item.column_indexes.end as usize].offset
             },
         };
+        // sarko patch: grid lanes: the stacking-axis area is the item's own outer size at its stacked offset
+        if let (Some(lanes), Some(stacked)) = (lanes, &lanes_stacked) {
+            let Stacked { offset, size } = stacked[index];
+            match lanes.stacking_axis() {
+                AbsoluteAxis::Vertical => {
+                    grid_area.top = rows[1].offset + offset;
+                    grid_area.bottom = grid_area.top + size;
+                }
+                AbsoluteAxis::Horizontal if direction.is_rtl() => {
+                    grid_area.right = columns[1].offset + columns[1].base_size - offset;
+                    grid_area.left = grid_area.right - size;
+                }
+                AbsoluteAxis::Horizontal => {
+                    grid_area.left = columns[1].offset + offset;
+                    grid_area.right = grid_area.left + size;
+                }
+            }
+        }
         #[cfg_attr(not(feature = "content_size"), allow(unused_variables))]
         let (overflow_contribution, y_position, height, baseline) = align_and_position_item(
             tree,

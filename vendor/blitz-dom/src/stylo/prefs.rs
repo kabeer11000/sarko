@@ -14,6 +14,8 @@ pub(crate) fn init_stylo_prefs() {
         style_config::set_pref!("layout.css.progress-function.enabled", true);
         style_config::set_pref!("layout.css.font-variations.enabled", true);
         style_config::set_pref!("layout.css.text-indent-keywords.enabled", true);
+        // sarko patch: CSS Grid 3 grid lanes (laid out by the vendored Taffy grid, tasks/wpt-grid.md)
+        style_config::set_pref!("layout.css.display-grid-lanes.enabled", true);
         style_config::set_pref!("layout.css.word-break.break-word.enabled", true);
         #[cfg(feature = "writing-mode")]
         {

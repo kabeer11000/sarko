@@ -230,6 +230,9 @@ pub fn display(input: stylo::Display) -> taffy::Display {
         stylo::DisplayInside::Flex => taffy::Display::Flex,
         #[cfg(feature = "grid")]
         stylo::DisplayInside::Grid => taffy::Display::Grid,
+        // sarko patch: grid lanes is the Taffy grid algorithm with GridContainerStyle::grid_lanes set
+        #[cfg(feature = "grid")]
+        stylo::DisplayInside::GridLanes => taffy::Display::Grid,
         #[cfg(feature = "block")]
         stylo::DisplayInside::Flow => taffy::Display::Block,
         #[cfg(feature = "block")]

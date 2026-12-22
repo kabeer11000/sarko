@@ -222,6 +222,14 @@ pub trait GridContainerStyle: CoreStyle {
         Style::<Self::CustomIdent>::DEFAULT.grid_auto_flow
     }
 
+    // sarko patch: CSS Grid 3 grid lanes (`display: grid-lanes`). `Some(fit-tolerance)` makes the container a
+    // grid lanes container (`normal` already resolved to 1em, `infinite` as an infinite length).
+    /// The used `fit-tolerance` if this is a grid lanes container
+    #[inline(always)]
+    fn grid_lanes(&self) -> Option<LengthPercentage> {
+        None
+    }
+
     /// How large should the gaps between items in a grid or flex container be?
     #[inline(always)]
     fn gap(&self) -> Size<LengthPercentage> {
