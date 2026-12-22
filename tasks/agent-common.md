@@ -23,6 +23,9 @@ WPT: `SARKO_DATA=<scratch> SARKO_NO_DISK_CACHE=1 SARKO_WPT_OUT=<out.json> browse
 it is rebuilt). Zero regressions required; sarko-webgl/webgpu files flake under load, rerun alone.
 Full-master results for picking targets: C:/sarko-build/wpt-master/th.json, reftest.json.
 
+Disk: C: must stay above 25 GB free. Keep at most two exe copies (base + newest), one scratch dir
+per purpose, and delete SARKO_DATA/WPT run dirs as soon as their results are read.
+
 Before reporting ready: --selftest, --selftest --jstest, --selftest --interaction,
 --selftest --jsrevive (plus stream selftests you touch), WPT of touched areas, bench --quick for
 engine/render hot paths (base vs new, alternating, medians).
