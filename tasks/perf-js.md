@@ -54,3 +54,53 @@ script loader (caches), background tabs (tab-economy).
 6. Per-call DOM binding costs (bench --only dom, base): tree getters ~38 ns, getAttribute
    ~110 ns, hasAttribute ~70 ns, setAttribute ~270 ns, classList toggle+contains ~3 us (JS
    shim), inline style write ~3.4 us (JS proxy). Candidates for native code.
+
+## Measurements (2026-12-23, owner's PC, release VM cross builds; machine shared with other agents' benches)
+Base = master 81c383f1 + 980f227a (perf-load's named-access fix), new = + 11124305.
+`bench --only speedometer --quick`, 5 rounds alternating, medians (ms):
+| | base | new |
+|---|---|---|
+| score (20 suites) | 3.05 | 3.52 (+15%) |
+| TodoMVC-Angular-Complex-DOM | 244 | 187 |
+| TodoMVC-React-Redux | 291 | 213 |
+| TodoMVC-Backbone | 263 | 189 |
+| TodoMVC-WebComponents | 406 | 327 |
+| others | within the run-to-run spread (+-15%) | |
+For scale, the original master (before both fixes) vs new over the same 20 suites: score
+1.99 -> 2.99, Angular-Complex 1895 -> 223, Preact-Complex 601 -> 99, Svelte-Complex 559 -> 118,
+React-Complex 1109 -> 242 ms.
+`bench --only js,dom --no-net --quick` base vs new (5 rounds): Octane total 16430 vs 16360
+(-0.4%, inside the -5% budget); DOM cases within the run spread (none of their paths changed).
+
+Engine knob A/B on the new build (same method, 5 rounds each):
+| variant | Speedometer score | Octane total |
+|---|---|---|
+| default (nursery max 4 MiB, W^X on) | 3.81 | 16210 |
+| nursery max 16 MiB (`SARKO_SM_GC=2=16777216`) | 3.49 | 16600 |
+| nursery max 64 MiB (Firefox's value) | 3.82 | 15830 |
+| JIT write protection off (`SARKO_SM_JIT=27=0`) | 4.11 (+7.7%, tighter spread) | 15850 |
+- Nursery: no gain on either suite, so the 4 MiB per-tab cap stays (memory per tab).
+- W^X off: +7.7% Speedometer (startup-heavy JIT compiles, every patch toggles page
+  protection), Octane flat. **Owner decision**: it trades a hardening measure (Firefox keeps it
+  on) for speed; not enabled. If approved: `JS_SetGlobalJitCompilerOption(cx,
+  JSJITCOMPILER_WRITE_PROTECT_CODE, 0)` in js_sm new_context next to the GC parameters, then
+  re-run `--jsrevive` (JIT pages are in the tab arena; protection state of revived views).
+
+Gates on 11124305 (browser built with it): `--selftest` cross-process pixel-identical (tabs 0-2),
+`--jstest` 58 PASS / 0 FAIL / js errors 0 (new check included), `--jsrevive` PASS with
+SARKO_SM_AUDIT=1 (child runs parent Ion code), `--interaction` 37 / 0 failed. WPT dom/nodes
+6379 -> 6380 of 10226, 0 regressions. Not run: `cargo test -p sarko` (root crate untouched).
+
+## What remains (in order of value)
+1. Re-profile Speedometer on the new build (the first profiles were taken with a build whose map
+   was overwritten; prof.py needs that build's own map) and pick the next boundary hotspot.
+2. Native DOMTokenList (classList toggle+contains ~3 us, a JS shim with regex split/join and
+   two or three native calls) and inline style (`styleOf` Proxy, ~3.4 us per write): native ops
+   that keep the hook-point semantics (MutationObserver / attributeChangedCallback through the
+   realm's observed flag).
+3. Event dispatch in prelude.js: `new Event` defines 7 properties per event; `invoke` calls
+   `N(OP.getAttr, id, 'on' + type)` (string in, string out) for every node of the path in the
+   target and bubble phases to find inline handler attributes.
+4. `nodeName`/`tagName` allocate a new JS string per call (cache per local name in RealmDom).
+5. One SpiderMonkey helper thread (GC sweeping and off-thread Ion share it); drain waits are
+   small today, revisit if Ion compile latency shows in profiles.
