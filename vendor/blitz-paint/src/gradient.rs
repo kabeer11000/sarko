@@ -372,27 +372,15 @@ fn resolve_color_stops<T>(
     item_resolver: impl Fn(CSSPixelLength, &T) -> Option<f32>,
 ) -> (f32, f32) {
     let mut hint: Option<f32> = None;
+    let offsets = fixup_stop_offsets(items, |p| item_resolver(gradient_length, p));
 
     for (idx, item) in items.iter().enumerate() {
         let (color, offset) = match item {
-            GenericGradientItem::SimpleColorStop(color) => {
-                let step = 1.0 / (items.len() as f32 - 1.0);
-                (
-                    color.resolve_to_absolute(current_color).as_dynamic_color(),
-                    step * idx as f32,
-                )
-            }
-            GenericGradientItem::ComplexColorStop { color, position } => {
-                let offset = item_resolver(gradient_length, position);
-                if let Some(offset) = offset {
-                    (
-                        color.resolve_to_absolute(current_color).as_dynamic_color(),
-                        offset,
-                    )
-                } else {
-                    continue;
-                }
-            }
+            GenericGradientItem::SimpleColorStop(color)
+            | GenericGradientItem::ComplexColorStop { color, .. } => (
+                color.resolve_to_absolute(current_color).as_dynamic_color(),
+                offsets[idx],
+            ),
             GenericGradientItem::InterpolationHint(position) => {
                 hint = item_resolver(gradient_length, position);
                 continue;
@@ -405,7 +393,8 @@ fn resolve_color_stops<T>(
                 .push(peniko::ColorStop { color, offset: 0.0 });
         }
 
-        match hint {
+        // sarko patch: a hint applies to the next stop only (upstream kept it for all later ones).
+        match hint.take() {
             None => gradient.stops.push(peniko::ColorStop { color, offset }),
             Some(hint) => {
                 let &last_stop = gradient.stops.last().unwrap();
@@ -517,6 +506,52 @@ fn resolve_color_stops<T>(
     }
 }
 
+/// sarko patch: CSS Images 3 "color stop fixup" (3.4.3), per item (hints keep 0): a missing
+/// first/last position is 0%/100%, a position below an earlier one is raised to it, and runs of
+/// unpositioned stops are spread evenly between their positioned neighbours. Upstream placed an
+/// unpositioned stop at index/(count-1) of the whole gradient, hints counted.
+fn fixup_stop_offsets<T>(
+    items: &[GradientItem<T>],
+    resolve: impl Fn(&T) -> Option<f32>,
+) -> smallvec::SmallVec<[f32; 16]> {
+    let mut out: smallvec::SmallVec<[f32; 16]> = smallvec::smallvec![0.0; items.len()];
+    let is_stop = |i: usize| !matches!(items[i], GenericGradientItem::InterpolationHint(_));
+    let (Some(first), Some(last)) = ((0..items.len()).find(|&i| is_stop(i)), (0..items.len()).rfind(|&i| is_stop(i))) else {
+        return out;
+    };
+    let mut known: smallvec::SmallVec<[Option<f32>; 16]> = items
+        .iter()
+        .map(|item| match item {
+            GenericGradientItem::ComplexColorStop { position, .. } => resolve(position),
+            _ => None,
+        })
+        .collect();
+    known[first] = known[first].or(Some(0.0));
+    known[last] = known[last].or(Some(1.0));
+    let mut max = f32::MIN;
+    for k in known.iter_mut().flatten() {
+        max = max.max(*k);
+        *k = max;
+    }
+    let mut prev = first; // last positioned stop
+    for i in first..=last {
+        if !is_stop(i) {
+            continue;
+        }
+        if let Some(p) = known[i] {
+            // Spread the unpositioned stops between `prev` and `i`.
+            let gap: smallvec::SmallVec<[usize; 16]> = (prev + 1..i).filter(|&j| is_stop(j)).collect();
+            let (a, b) = (out[prev], p);
+            for (n, &j) in gap.iter().enumerate() {
+                out[j] = a + (b - a) * (n + 1) as f32 / (gap.len() + 1) as f32;
+            }
+            out[i] = p;
+            prev = i;
+        }
+    }
+    out
+}
+
 #[inline]
 fn resolve_angle_color_stops(
     current_color: &AbsoluteColor,
@@ -567,6 +602,19 @@ fn get_translation(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn color_stop_fixup() {
+        use GenericGradientItem::{ComplexColorStop as At, InterpolationHint as Hint, SimpleColorStop as Stop};
+        let c = || GenericColor::CurrentColor;
+        let offsets = |items: &[GradientItem<f32>]| fixup_stop_offsets(items, |p| Some(*p)).to_vec();
+        let items = [Stop(c()), At { color: c(), position: 0.5 }, Stop(c()), Stop(c())];
+        assert_eq!(offsets(&items), [0.0, 0.5, 0.75, 1.0]);
+        let items = [At { color: c(), position: 0.6 }, At { color: c(), position: 0.2 }];
+        assert_eq!(offsets(&items), [0.6, 0.6], "positions never go backwards");
+        let items = [Stop(c()), Hint(0.3), Stop(c()), Stop(c())];
+        assert_eq!(offsets(&items), [0.0, 0.0, 0.5, 1.0], "hints are not stops");
+    }
 
     #[test]
     fn gradient_percentage_overflow_is_clamped() {
