@@ -116,6 +116,10 @@ fn selftest_run(app: &mut App, child: bool) {
         // reload-cache stream: HTTP cache modes and the back/forward cache (src/cache_selftest.rs).
         std::process::exit(if blitz_arena::cache_selftest::run(app) { 0 } else { 1 });
     }
+    if std::env::args().any(|a| a == "--stencil") {
+        // caches stream: the on-disk script cache across processes (src/stencil_selftest.rs).
+        std::process::exit(if blitz_arena::stencil_selftest::run(app, child) { 0 } else { 1 });
+    }
     if std::env::args().any(|a| a == "--iframes") {
         std::process::exit(if blitz_arena::frames::selftest::run(app, child) { 0 } else { 1 });
     }
