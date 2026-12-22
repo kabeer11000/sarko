@@ -87,6 +87,15 @@ var cases = {
   // 20k matches + 20k closest (2 levels up).
   matches: function () { for (var r = 0; r < 10; r++) for (var i = 0; i < items.length; i++) sink += items[i].matches('.c1') ? 1 : 0; },
   closest: function () { for (var r = 0; r < 10; r++) for (var i = 0; i < items.length; i++) sink += items[i].closest('section') ? 1 : 0; },
+  // 20k new Event + dispatch on an item (depth 4 below the root) with a listener on its
+  // section and one on the document (the framework-delegation pattern).
+  event_dispatch: function () {
+    var f = function (e) { sink++; };
+    var sec = items[0].parentNode;
+    sec.addEventListener('bench', f); document.addEventListener('bench', f);
+    for (var r = 0; r < 20000; r++) items[r % items.length].dispatchEvent(new Event('bench', { bubbles: true }));
+    sec.removeEventListener('bench', f); document.removeEventListener('bench', f);
+  },
   // 20k classList.toggle + contains.
   class_list: function () { for (var r = 0; r < 10; r++) for (var i = 0; i < items.length; i++) { var cl = items[i].classList; cl.toggle('on'); sink += cl.contains('on') ? 1 : 0; } },
   // 200k reflected attribute reads (className, id).

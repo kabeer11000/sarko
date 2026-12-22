@@ -1359,6 +1359,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         // live HTMLCollections (platform.js) recompute their items only when it moved.
         920 => Ret::Num(doc.tree_gen as f64),
         921 => Ret::Num(doc.sarko_named_gen as f64), // window named access cache key (webstd/dom.js)
+        922 => Ret::Bool(doc.sarko_inline_handlers), // any on* content attribute so far (prelude.js dispatch)
         22 => {
             let id = match arg(0).int() {
                 1 => doc.query_selector("body").ok().flatten(),

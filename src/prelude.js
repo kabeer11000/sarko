@@ -143,7 +143,9 @@
   // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-event
   let windowEvent;
   try { Object.defineProperty(globalThis, 'event', { get: () => windowEvent, set(v) { Object.defineProperty(globalThis, 'event', { value: v, writable: true, configurable: true, enumerable: false }); }, configurable: true, enumerable: false }); } catch (e) {}
-  function invoke(key, target, ev, phase, part) {
+  // inline: whether the document has any on* content attribute (op 922, read once per
+  // dispatch); without one no node of the path needs its handler attribute looked up.
+  function invoke(key, target, ev, phase, part, inline = true) {
     phase = phase || 2;
     const which = part || phase;
     ev.currentTarget = target;
@@ -173,7 +175,7 @@
     const prop = target && target['on' + ev.type];
     if (typeof prop === 'function') {
       if (!(l && l.some((x) => x.fn[HANDLER]))) try { runHandler(target, ev, prop); } catch (e) { report(e); }
-    } else if (typeof key === 'number' || (key === 'window' && BODY_FWD.has(ev.type) && document.body)) {
+    } else if ((typeof key === 'number' && inline) || (key === 'window' && BODY_FWD.has(ev.type) && document.body)) {
       // HTML: <body onload=...> (and the other window-reflecting body handlers) target the window.
       const code = N(OP.getAttr, typeof key === 'number' ? key : document.body.__sarko_id, 'on' + ev.type);
       if (code) {
@@ -197,8 +199,25 @@
       this.eventPhase = 0;
       this.isTrusted = false;
       this.timeStamp = globalThis.performance.now();
-      for (const k of ['__stop', '__stopNow', '__passive', '__path', '__pflags', '__origin', '__dispatching']) Object.defineProperty(this, k, { value: k === '__path' || k === '__pflags' || k === '__origin' ? null : false, writable: true });
     }
+    // Dispatch state, invisible to pages (private fields; the accessors on the prototype are
+    // not enumerable). Defining seven own properties per event cost more than the dispatch.
+    // `#x in this` keeps objects made with Object.create(Event.prototype) from throwing.
+    #stop = false; #stopNow = false; #passive = false; #path = null; #pflags = null; #origin = null; #dispatching = false;
+    get __stop() { return #stop in this && this.#stop; }
+    set __stop(v) { if (#stop in this) this.#stop = v; }
+    get __stopNow() { return #stopNow in this && this.#stopNow; }
+    set __stopNow(v) { if (#stopNow in this) this.#stopNow = v; }
+    get __passive() { return #passive in this && this.#passive; }
+    set __passive(v) { if (#passive in this) this.#passive = v; }
+    get __path() { return #path in this ? this.#path : null; }
+    set __path(v) { if (#path in this) this.#path = v; }
+    get __pflags() { return #pflags in this ? this.#pflags : null; }
+    set __pflags(v) { if (#pflags in this) this.#pflags = v; }
+    get __origin() { return #origin in this ? this.#origin : null; }
+    set __origin(v) { if (#origin in this) this.#origin = v; }
+    get __dispatching() { return #dispatching in this && this.#dispatching; }
+    set __dispatching(v) { if (#dispatching in this) this.#dispatching = v; }
     preventDefault() { if (this.cancelable && !this.__passive) this.defaultPrevented = true; }
     stopPropagation() { this.__stop = true; }
     stopImmediatePropagation() { this.__stop = true; this.__stopNow = true; }
@@ -241,9 +260,10 @@
     const at = (i) => { if (tgts) { ev.target = tgts[i]; if (sp.rels) ev.relatedTarget = sp.rels[i]; } };
     const own = (i) => sp && i > 0 && sp.flags[i] & 8;
     try {
+      const inline = N(922);
       for (let i = keys.length - 1; i > 0 && !ev.__stop; i--) { at(i); invoke(keys[i], objs[i], ev, own(i) ? 2 : 1, 1); }
-      if (!ev.__stop && keys.length) { at(0); invoke(keys[0], objs[0], ev, 2); }
-      for (let i = 1; i < keys.length && !ev.__stop; i++) { if (!ev.bubbles && !own(i)) continue; at(i); invoke(keys[i], objs[i], ev, own(i) ? 2 : 3, 3); }
+      if (!ev.__stop && keys.length) { at(0); invoke(keys[0], objs[0], ev, 2, undefined, inline); }
+      for (let i = 1; i < keys.length && !ev.__stop; i++) { if (!ev.bubbles && !own(i)) continue; at(i); invoke(keys[i], objs[i], ev, own(i) ? 2 : 3, 3, inline); }
     } finally {
       ev.__dispatching = false;
       ev.eventPhase = 0;

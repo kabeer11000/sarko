@@ -185,6 +185,16 @@ body { font-family: sans-serif; margin: 20px }
   const ce = new Event('x', { cancelable: false }); ce.preventDefault();
   check('Event defaults (cancelable false)', !ce.defaultPrevented && new MouseEvent('click').clientX === 0 && new KeyboardEvent('keydown', { key: 'a' }).key === 'a');
   check('window self-references', window.parent === window && window.top === window && window.frames === window && window.self === window && window.frameElement === null);
+  check('event dispatch state is hidden; inline handler attributes still run', (() => {
+    const ev = new Event('x');
+    const hidden = Object.getOwnPropertyNames(ev).every((k) => !k.startsWith('__')) && ev.__stop === false;
+    const d = document.createElement('div'); document.body.appendChild(d);
+    window.__inl = 0; d.setAttribute('onsarkoinline', 'window.__inl++');
+    d.dispatchEvent(new Event('sarkoinline', { bubbles: true }));
+    const stopped = new Event('y'); stopped.stopPropagation();
+    d.remove();
+    return hidden && window.__inl === 1 && stopped.cancelBubble === true && Object.create(Event.prototype).__stop === false;
+  })());
   check('named element access', window.grid === grid && typeof window.nosuchid === 'undefined');
   // By name (form/img/embed/object), cached per name until such an element enters, leaves or
   // is renamed (op 921); other tree changes keep the cache.
