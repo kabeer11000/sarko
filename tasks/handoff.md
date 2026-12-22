@@ -19,6 +19,10 @@
 - Running agents: sp-react (non-finishing Speedometer suites: React-Complex regression since
   Dec 15, React-Redux, NewsSite-Next, Perf-Dashboard) and sp-bloom (subtree bloom for queries,
   inline SVG paint cache). Worktrees C:/sarko-wt/sp-*, builds on the VM or C:/sarko-build/sp-*.
+- 21:10 also running: wpt-html (html/semantics, 13.4k failing), wpt-editing (editing/*, ~13k),
+  wpt-grid (reftests css-grid/overflow/multicol), compat2 (Reddit hang, Instagram Relay #5150).
+  Shared brief tasks/agent-common.md. Worktrees C:/sarko-wt/<stream>; merge each after gates,
+  then delete its worktree, C:/sarko-build/<stream>* and the VM target (/mnt/nvme/sarko/target/<stream>).
 
 ## 2026-12-22 resumed. Direction update from the owner
 - Goals unchanged: efficient, performant, compatible; all paused streams continue.
