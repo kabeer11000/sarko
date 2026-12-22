@@ -42,8 +42,8 @@ E:/Software/ref/taffy-zw.diff (both disposable). Review done 2026-12-22 by three
 | 1 | DONE 2026-12-22 (0/319 -> 298/319; flate2/brotli write coders, not their hand framing) CompressionStream/DecompressionStream | crates/engine/src/js_dom_bridge/compress.rs:183-690 | native ops + TransformStream binding near webstd/streams*.js | S | WPT compression 0/319 today | global stream table -> per-stream state; deps already in lock (flate2, crc32fast, brotli) |
 | 2 | Import maps (scopes, null blocking, merge, normalisation) | crates/script-sandbox/src/import_map.rs | replaces exact/prefix `import_map` in jsdom.rs | S | no-build/esm.sh/importmap-rails sites | pure data, serde_json + url already present |
 | 3 | Gradient interpolation spaces (Stylo method -> peniko interpolation_cs/hue) | (own code; theirs clamps to sRGB u8) | vendor/blitz-paint gradient.rs, vello_encoding ramp_cache.rs | S | many of 66 failing gradient tests | |
-| 4 | corner-shape formulas (css-borders-4 3.9.4.2) | crates/engine/src/paint/helpers.rs:159-345 | vendor/blitz-paint kurbo_css css_box.rs, non_uniform_radii.rs | M | most of 208/240 failing | drop 4 env OnceLocks |
-| 5 | Counters + @counter-style formatters, with tests | crates/engine/src/paint/painter/text/text_list.rs:22-1224, tests 2273-2950 | new vendor/blitz-dom/src/layout/counters.rs | S-M | real sites; css-lists/counter-styles | theirs ignores `fallback`, display:none, implicit list-item |
+| 4 | DONE 2026-12-22 (css-borders 114 -> 219/385, corner-shape dir 16 -> 121/178; written from the spec algorithm, not their polygons) corner-shape formulas (css-borders-4 3.9.4.2) | crates/engine/src/paint/helpers.rs:159-345 | vendor/blitz-paint kurbo_css css_box.rs, non_uniform_radii.rs | M | most of 208/240 failing | drop 4 env OnceLocks |
+| 5 | DONE 2026-12-22 (css-lists 95 -> 144/205, css-counter-styles 19 -> 183/423, CSS2/lists 23 -> 109/156, CSS2/generated-content 129 -> 177/225) Counters + @counter-style formatters, with tests | crates/engine/src/paint/painter/text/text_list.rs:22-1224, tests 2273-2950 | new vendor/blitz-dom/src/layout/counters.rs | S-M | real sites; css-lists/counter-styles | theirs ignores `fallback`, display:none, implicit list-item |
 | 6 | Cookie hardening (__Secure-/__Host-/__Http-, CRLF/NUL, 4096 cap, public suffix Domain=) | crates/net/src/cookie.rs:364-504 | src/net/cookies.rs | S | login correctness | use `psl` crate, not zero-psl; init outside arenas; lift checks not parser |
 | 7 | WebCrypto primitives | crates/engine/src/js_dom_bridge/crypto.rs, crypto_asym.rs | native SubtleCrypto (sarko has digest only) | M-L | auth SDKs, JWT, E2E apps | algorithm normalisation/CryptoKey logic is their JS: write natively. Prefer ring (in lock) + RustCrypto rsa/aes-cbc/ctr/kw only |
 | 8 | border-image tiling | crates/engine/src/paint/painter/border.rs:1418-1445 | new vendor/blitz-paint/src/render/border_image.rs | M | ~50-65 tests | their `space` with one tile stretches; spec centres |
@@ -56,6 +56,44 @@ E:/Software/ref/taffy-zw.diff (both disposable). Review done 2026-12-22 by three
 | 15 | Test vectors only: CSP (csp_tests.rs), HSTS/mixed content/iframe sandbox/COOP/COEP | crates/security/src/* | new, spec-first with Ladybird LibWeb as reference | M / S | security | their code has spec bugs (unsafe-inline with nonce, :80 kept, ws:// ignored) |
 | 16 | Pure-Rust media (WebM demux, VP9, Opus, AAC, H.264) for non-Windows and VP9 MSE | crates/media/src/* | media stream | L | Linux/macOS playback, YouTube VP9 | symphonia MPL-2.0, openh264 patents, rusty_vp9 immature: decide before starting |
 | 17 | Serve Chrome DevTools frontend | apps/browser/src/headless/devtools_serve.rs | devtools/server.rs | S | low until CDP gaps close | |
+
+## Rows 4-5 notes (ports-b, 2026-12-22)
+Measured with A/B runs (base-master browser.exe and the ports-b build back to back, same load,
+`--wpt-reftest --wpt-jobs 6`, main-tree WPT). Neutral elsewhere: css-backgrounds 432/599 both,
+css-masking/clip-path 52/107 both (one animation TIMEOUT moved), css-content 10/67 both.
+
+**corner-shape** (vendor/blitz-paint/src/kurbo_css/corner_shape.rs): css-borders-4 3.9.4.2
+"border contour path" and 3.9.5 opposite-corner radius constraint, ported from the spec text.
+One `CornerShapes` (border box, used radii, K per corner) on `CssBox`; padding/content box,
+border slices, outline and shadow spread are the contour at an inset, so they share one function.
+K = +-1 and -1 < K < 0 are exact (affine kurbo arcs); other superellipses are sampled ~2px.
+Corners leaving the target rect (offset bevels, concave inner contours) are clipped back to it.
+Borders: one ring fill when sides match, else each edge filled inside a wedge clip. Shadows:
+unblurred shaped shadows are drawn as contours; blurred ones still use the rounded-rect shadow
+(ponytail in box_shadow.rs). Background under an opaque border stops at half the border so its
+anti-aliased edge does not tint the border. `clip-path: <geometry-box>` now uses the box contour
+(border-radius and corner-shape). Not done: blurred shaped shadows, `outline-style: auto`,
+overflow-clip-margin, backdrop-filter/replaced-element clips (corner-shape-*-border, -backdrop-*),
+the inner-corner-* tests (Chromium-specific inner contour approximations); render-corner-shape
+variants are flaky under parallel load (pass individually). WPT refs come from Chromium's cubic
+approximation; ours follows the spec, inside the fuzz for most tests.
+
+**Counters** (vendor/blitz-dom/src/layout/counters.rs + counter_style.rs): one document-order
+walk (::before/::after included, display:none skipped) on frames that construct boxes; results
+cached in `doc.scratch.counters`, nodes whose marker/text changed get construction damage (then
+a second, flag-gated damage propagation). Counter-property changes now count as construction
+damage (damage.rs). Implicit `list-item` increment, `ol start/reversed`, `li value`,
+`counter-set`, `counters()`, counters used before a reset live at document scope (as browsers
+do). Reversed start follows the WPT li-value-reversed expectations (comment on
+`reversed_start`). Formatter: all six systems, range, pad, negative, prefix/suffix, fallback
+(chains bounded), extends; predefined simple styles are a UA @counter-style sheet copied from the
+spec (vendor/blitz-dom/assets/counter-styles.css, symbols quoted); decimal/disc/circle/square/
+disclosure-* and the complex styles (longhand CJK extended range, ethiopic-numeric) are in Rust.
+Stylo patch: servo builds now parse `@counter-style` (rule_parser.rs). Atoms are compared by
+text: UA-sheet atoms live in the statics arena's atom table. Tests: counter_style_tests.rs
+(formatter vectors partly from ZeroWeb's tests, MIT notice there). Not done: `::marker` styling
+(content-counter-004 needs `::marker { font-family }`), shadow-DOM slot order, quotes/attr() in
+content, `ol reversed` with an author `counter-reset: list-item` override (li-value-reversed-024).
 
 ## Canvas host API: what carries over
 ZeroWebView returns display lists, not textures, and has almost no real embedders; take shapes only:
