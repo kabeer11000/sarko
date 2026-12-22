@@ -105,7 +105,7 @@ player box" report did not reproduce with the current build.
   not faked.
 
 ### Fullscreen (new)
-Fullscreen API (webstd/fullscreen.js, op 1180): requestFullscreen (needs transient user
+Fullscreen API (webstd/fullscreen.js, op 1200): requestFullscreen (needs transient user
 activation, as in Chromium), exitFullscreen, fullscreenElement/Enabled, fullscreenchange/
 fullscreenerror (+ webkit aliases), Escape exits; `:fullscreen` matches (Blitz element state)
 and the UA sheet sizes the element to the viewport.

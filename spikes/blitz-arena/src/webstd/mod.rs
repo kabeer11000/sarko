@@ -21,11 +21,11 @@ use crate::engine::Root;
 use crate::js::{Arg, Ret};
 use blitz_dom::{BaseDocument, NodeId};
 
-/// Fullscreen API (webstd/fullscreen.js), ops 1180..=1189: 1180 setFullscreen(node, on) sets
+/// Fullscreen API (webstd/fullscreen.js), ops 1200..=1209: 1200 setFullscreen(node, on) sets
 /// the element's fullscreen flag (`:fullscreen`; the UA sheet makes it fill the viewport).
 pub fn fullscreen(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     match op {
-        1180 => {
+        1200 => {
             let node = NodeId::from_u64(a.first().map_or(0.0, Arg::num).max(0.0) as u64);
             let on = a.get(1).is_some_and(|v| v.num() != 0.0);
             root(p).doc.sarko_set_fullscreen(node, on);

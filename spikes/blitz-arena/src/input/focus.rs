@@ -26,6 +26,15 @@ fn focusable_area(doc: &BaseDocument, id: NodeId) -> bool {
     if e.has_attr(local_name!("disabled")) {
         return false;
     }
+    // wpt-html: an inert node (the `inert` attribute on it or an ancestor) is not focusable.
+    // https://html.spec.whatwg.org/#the-inert-attribute
+    let mut a = Some(id);
+    while let Some(x) = a.and_then(|x| doc.get_node(x)) {
+        if x.element_data().is_some_and(|e| e.has_attr(local_name!("inert"))) {
+            return false;
+        }
+        a = x.parent;
+    }
     if e.attr(local_name!("tabindex")).is_some_and(valid_tabindex) {
         return true;
     }
@@ -125,7 +134,7 @@ pub(crate) fn native(p: *mut Root, op: i32, a: &[js::Arg]) -> js::Ret {
         // Step 1: "If the element is not a focusable area, return": disabled elements,
         // elements that are neither focusable by default nor have a tabindex, nodes outside
         // the document (Blitz's rules, as for clicks).
-        // ponytail: "being rendered" (display:none), inert and delegatesFocus are not checked.
+        // ponytail: "being rendered" (display:none) and delegatesFocus are not checked.
         let focusable = doc.get_node(id).is_some_and(|n| n.flags.is_in_document() && focusable_area(doc, id));
         // Already focused: set_focus_to changes nothing and queues no events.
         if !focusable || !doc.set_focus_to(id) {

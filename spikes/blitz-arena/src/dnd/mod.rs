@@ -480,6 +480,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 d.select_byte_range(s, e);
                 d.delete_selection();
             });
+            mark_dirty(doc, id);
             Ret::Bool(true)
         }
         // 803 dragOut(text, url, allowed): what the drag offers other applications ('' none).
@@ -490,6 +491,14 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             Ret::Undef
         }
         _ => Ret::Throw(format!("unknown native op {op}")),
+    }
+}
+
+/// A drag edit is a user edit: it sets the control's dirty value flag (HTML).
+fn mark_dirty(doc: &mut BaseDocument, id: NodeId) {
+    if let Some(t) = doc.get_node_mut(id).and_then(|n| n.element_data_mut()).and_then(|e| e.text_input_data_mut()) {
+        t.dirty = true;
+        t.user_edited = true;
     }
 }
 
@@ -517,6 +526,7 @@ fn drop_text(r: &mut Root, id: NodeId, x: f32, y: f32, text: &str) -> bool {
         return false;
     }
     doc.with_text_input(id, |mut d| d.insert_or_replace_selection(text));
+    mark_dirty(doc, id);
     // Moving within one control: text inserted before the dragged range shifts it.
     if moving.is_some_and(|(_, s, _)| at <= s) {
         DRAG.with(|d| {

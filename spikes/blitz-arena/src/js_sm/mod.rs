@@ -591,6 +591,30 @@ unsafe fn report_rejection(cx: *mut JSContext, host: *mut c_void, p: *mut JSObje
     }
 }
 
+/// Measurement knobs (tasks/perf-js.md): SARKO_SM_GC=<JSGCParamKey>=<u32>,... and
+/// SARKO_SM_JIT=<JSJitCompilerOption>=<u32>,... (numeric ids from jsapi), applied when a
+/// tab's runtime is created. Not a product setting: the defaults above are the product.
+unsafe fn tuning(cx: *mut JSContext) {
+    let pairs = |var: &str| -> Vec<(u32, u32)> {
+        std::env::var(var).unwrap_or_default().split(',').filter_map(|kv| {
+            let (k, v) = kv.split_once('=')?;
+            Some((k.trim().parse().ok()?, v.trim().parse().ok()?))
+        }).collect()
+    };
+    for (k, v) in pairs("SARKO_SM_GC") {
+        if k <= mozjs::jsapi::JSGCParamKey::JSGC_CONCURRENT_MARKING_ENABLED as u32 {
+            // Safety: JSGCParamKey is a u32 enum and k is in its range.
+            unsafe { mozjs::jsapi::JS_SetGCParameter(cx, std::mem::transmute::<u32, mozjs::jsapi::JSGCParamKey>(k), v) };
+        }
+    }
+    for (k, v) in pairs("SARKO_SM_JIT") {
+        if k < mozjs::jsapi::JSJitCompilerOption::JSJITCOMPILER_NOT_AN_OPTION as u32 {
+            // Safety: as above, for JSJitCompilerOption.
+            unsafe { mozjs::jsapi::JS_SetGlobalJitCompilerOption(cx, std::mem::transmute::<u32, mozjs::jsapi::JSJitCompilerOption>(k), v) };
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------------
 
 impl SpiderMonkey {
@@ -615,6 +639,7 @@ impl SpiderMonkey {
                     // ponytail: fixed sizes; tune per tab (foreground vs background) if needed.
                     mozjs::jsapi::JS_SetGCParameter(cx, K::JSGC_MAX_NURSERY_BYTES, 4 << 20);
                     mozjs::jsapi::JS_SetGCParameter(cx, K::JSGC_MIN_EMPTY_CHUNK_COUNT, 0);
+                    tuning(cx);
                     // ponytail: 8 MiB of the 32 MiB page-thread stack; the stack base is the
                     // page thread's, the same in every process of this exe (common::on_page_thread).
                     const Q: usize = 8 << 20;
@@ -715,6 +740,10 @@ impl SpiderMonkey {
     pub fn take_dead_nodes(&self, ctx: *mut Context) -> Vec<f64> {
         // Safety: `ctx` is an SmCtx made by `new_context` (never freed).
         unsafe { (*(ctx as *const SmCtx)).dom.take_dead() }
+    }
+    pub fn has_reflector(&self, ctx: *mut Context, id: f64) -> bool {
+        // Safety: `ctx` is an SmCtx made by `new_context` (never freed).
+        unsafe { (*(ctx as *const SmCtx)).dom.has(id) }
     }
     pub fn collect_garbage(&self, ctx: *mut Context) {
         with_cx(ctx, |cx, _| unsafe { mozjs::jsapi::JS_GC(cx, mozjs::jsapi::GCReason::API) })
@@ -866,6 +895,12 @@ fn finish_import(ctx: *mut Context, id: i32, base: &str, spec: &str) {
 }
 
 pub use world::{jit_code_bytes, world_audit_hits};
+
+/// Page-thread waits for background SpiderMonkey work at entry ends: (count, ms). Diagnostics.
+pub fn drain_waits() -> (u64, f64) {
+    use std::sync::atomic::Ordering::Relaxed;
+    (world::DRAIN_WAITS[0].load(Relaxed), world::DRAIN_WAITS[1].load(Relaxed) as f64 / 1e6)
+}
 
 /// Bytes of SpiderMonkey process state swapped per tab world (diagnostics).
 pub fn world_bytes() -> usize {

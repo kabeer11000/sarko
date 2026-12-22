@@ -1,7 +1,6 @@
 // Window and navigator members pages (and attestation scripts) expect from any browser:
-// BarProp (HTML 7.2.2.1), screenX/screenY (CSSOM View 4), navigator.userActivation (HTML 6.4.3),
-// navigator.permissions (Permissions), navigator.mediaDevices (Media Capture and Streams).
-// Values are what sarko really has: no capture devices, no permission grants yet.
+// BarProp (HTML 7.2.2.1), screenX/screenY (CSSOM View 4), navigator.permissions (Permissions), navigator.mediaDevices (Media Capture and Streams).
+// (navigator.userActivation is html/popover.js's.) Values are what sarko really has: no capture devices, no permission grants yet.
 // conform.js (after this) moves the navigator accessors onto Navigator.prototype.
 (function () {
   'use strict';
@@ -29,25 +28,6 @@
   for (const k of ['screenX', 'screenY', 'screenLeft', 'screenTop']) {
     if (!Object.getOwnPropertyDescriptor(g, k)) Object.defineProperty(g, k, { get: { [k]() { return 0; } }[k], set: { [k](v) { Object.defineProperty(g, k, { value: v, writable: true, configurable: true, enumerable: true }); } }[k], enumerable: true, configurable: true });
   }
-
-  // User activation (HTML 6.4.3): sticky once any activation-triggering input event arrives,
-  // transient for 5 s after the last one (Chromium's transient activation duration).
-  const UserActivation = iface('UserActivation');
-  let last = -Infinity;
-  const activate = (e) => {
-    if (!e.isTrusted) return;
-    if (e.type === 'keydown' && (e.key === 'Escape' || /^(Shift|Control|Alt|Meta|CapsLock|NumLock|ScrollLock|Fn|OS)$/.test(e.key))) return;
-    if (e.type === 'pointerdown' && e.pointerType && e.pointerType !== 'mouse') return;
-    if (e.type === 'pointerup' && (!e.pointerType || e.pointerType === 'mouse')) return;
-    last = performance.now();
-  };
-  for (const t of ['keydown', 'mousedown', 'pointerdown', 'pointerup', 'touchend']) g.addEventListener(t, activate, { capture: true, passive: true });
-  getters(UserActivation.prototype, {
-    hasBeenActive() { return last > -Infinity; },
-    isActive() { return performance.now() - last < 5000; },
-  });
-  const activation = Object.create(UserActivation.prototype);
-  getters(nav, { userActivation() { return activation; } });
 
   // Permissions: every powerful feature sarko knows starts at "prompt"; notifications follows
   // Notification.permission ("default" is "prompt").

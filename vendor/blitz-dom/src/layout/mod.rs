@@ -297,6 +297,13 @@ impl LayoutPassState<'_> {
         let font_size = font_styles.map(|s| s.0);
         let resolved_line_height = font_styles.map(|s| s.1);
 
+        // sarko patch: a display:none element can still be a layout child (collected next to
+        // anonymous blocks) and keep the inline layout data of when it was displayed; its
+        // descendants lost their styles, so laying that out panicked in layout_style().
+        if matches!(node.data, NodeData::Element(_)) && node.taffy_display() == Display::None {
+            return taffy::LayoutOutput::HIDDEN;
+        }
+
         // sarko patch: drop-down <select> boxes show their selected option (layout/select.rs).
         if node.element_data().is_some_and(select::is_dropdown) && node.taffy_display() != Display::None {
             return select::compute(&mut *self.doc, dom_node_id(node_id), inputs, resolved_line_height);

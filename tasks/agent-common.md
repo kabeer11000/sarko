@@ -1,6 +1,6 @@
 # Common brief for stream agents (lead-maintained)
 
-Read E:/Software/sarko/CLAUDE.md first: hibernation invariants, gates, performance rules and git
+Read E:/Software/sarko/CLAUDE.md and tasks/perf-rules.md first: hibernation invariants, gates, performance rules and git
 rules are binding. Work only in your worktree C:/sarko-wt/<stream> (branch <stream>, off master).
 
 Builds (several agents run at once; keep this machine responsive). The lead assigns each stream
@@ -22,6 +22,9 @@ WPT: `SARKO_DATA=<scratch> SARKO_NO_DISK_CACHE=1 SARKO_WPT_OUT=<out.json> browse
 (the lead's master build is C:/sarko-build/lead/release/deps/browser.exe; copy it with its .map,
 it is rebuilt). Zero regressions required; sarko-webgl/webgpu files flake under load, rerun alone.
 Full-master results for picking targets: C:/sarko-build/wpt-master/th.json, reftest.json.
+
+Disk: C: must stay above 25 GB free. Keep at most two exe copies (base + newest), one scratch dir
+per purpose, and delete SARKO_DATA/WPT run dirs as soon as their results are read.
 
 Before reporting ready: --selftest, --selftest --jstest, --selftest --interaction,
 --selftest --jsrevive (plus stream selftests you touch), WPT of touched areas, bench --quick for

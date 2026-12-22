@@ -366,7 +366,9 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
     // file:///C:/x is C:/x on Windows; file:///home/x is /home/x elsewhere.
     let file_path = if cfg!(windows) { url.strip_prefix("file:///").or(url.strip_prefix("file://")) } else { url.strip_prefix("file://") };
     if let Some(path) = file_path {
-        let path = path.replace("%20", " ");
+        // The query and fragment are not part of the file's path (an iframe's src may carry a
+        // fragment, which a document's URL keeps).
+        let path = path.split(['?', '#']).next().unwrap_or_default().replace("%20", " ");
         let ct = if path.ends_with(".css") {
             "text/css"
         } else if path.ends_with(".js") {

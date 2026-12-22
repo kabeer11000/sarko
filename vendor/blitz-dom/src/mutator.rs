@@ -320,6 +320,38 @@ impl DocumentMutator<'_> {
         }
     }
 
+    /// sarko patch: the `value` IDL setter of a text control (HTML value mode "value"): sets
+    /// the value and the dirty value flag and leaves the `value` attribute alone; `dirty: false`
+    /// is the reset algorithm. Creates the editor if layout has not (yet: `display: none`).
+    /// False for an element without an editor (not a text control).
+    pub fn set_text_control_value(&mut self, node_id: NodeId, value: &str, dirty: bool) -> bool {
+        let node_is_in_document = self.doc.nodes[node_id].flags.is_in_document();
+        let Some(element) = self.doc.nodes[node_id].element_data_mut() else {
+            return false;
+        };
+        if element.text_input_data().is_none() {
+            let Some(is_multiline) = element.text_control_multiline() else {
+                return false;
+            };
+            element.special_data =
+                SpecialElementData::TextInput(crate::node::TextInputData::new(is_multiline));
+        }
+        let input_data = element.text_input_data_mut().unwrap();
+        let changed = input_data.editor.raw_text() != value;
+        let font_ctx = &mut self.doc.font_ctx.lock().unwrap();
+        input_data.set_text(font_ctx, &mut self.doc.layout_ctx, value);
+        if changed {
+            // A new value puts the text cursor at its end (HTML value setter).
+            input_data.editor.driver(font_ctx, &mut self.doc.layout_ctx).move_to_text_end();
+        }
+        input_data.dirty = dirty;
+        input_data.user_edited = false;
+        self.mutations_occurred |= node_is_in_document;
+        self.touched = true;
+        self.doc.nodes[node_id].mark_ancestors_dirty();
+        true
+    }
+
     pub fn set_attribute(&mut self, node_id: NodeId, name: QualName, value: &str) {
         let local = name.local.clone();
         self.set_attribute_inner(node_id, name, value);
@@ -329,6 +361,7 @@ impl DocumentMutator<'_> {
 
     fn set_attribute_inner(&mut self, node_id: NodeId, name: QualName, value: &str) {
         let node_is_in_document = self.doc.nodes[node_id].flags.is_in_document();
+        self.sarko_named_attr(node_id, &name, node_is_in_document);
         if node_is_in_document {
             self.doc.snapshot_node(node_id, &name.local);
 
@@ -366,6 +399,15 @@ impl DocumentMutator<'_> {
         element.attrs.set(name.clone(), value);
         if name.ns == ns!() && matches!(name.local, local_name!("required") | local_name!("type")) {
             element.flush_required_state();
+        }
+        // sarko patch: an input that becomes type=file loses its value and dirty flag (HTML
+        // value mode "filename"); a text editor made again later starts from the attribute.
+        if name.ns == ns!()
+            && name.local == local_name!("type")
+            && value.eq_ignore_ascii_case("file")
+            && element.text_input_data().is_some()
+        {
+            element.special_data = SpecialElementData::None;
         }
         element.presentational_hints.take();
         if node_is_in_document {
@@ -418,7 +460,10 @@ impl DocumentMutator<'_> {
         }
 
         if *attr == local_name!("value") {
-            if let Some(input_data) = element.text_input_data_mut() {
+            // sarko patch: the value follows the attribute only while it is not dirty (HTML;
+            // the flag is the editor's for text controls, SarkoControl's for other inputs).
+            let clean = element.sarko_value_attr_changed();
+            if let Some(input_data) = element.text_input_data_mut().filter(|d| clean && !d.dirty) {
                 // Update text input value
                 input_data.set_text(
                     &mut self.doc.font_ctx.lock().unwrap(),
@@ -450,7 +495,7 @@ impl DocumentMutator<'_> {
             if (tag, attr) == tag_and_attr!("input", "checked")
                 && element.checkbox_input_checked().is_some()
             {
-                set_input_checked_state(element, value.to_string());
+                element.sarko_checked_attr_changed(true); // sarko patch: presence, dirty flag
             }
             if img_src {
                 self.load_image(node_id);
@@ -465,7 +510,7 @@ impl DocumentMutator<'_> {
         }
 
         if (tag, attr) == tag_and_attr!("input", "checked") {
-            set_input_checked_state(element, value.to_string());
+            element.sarko_checked_attr_changed(true); // sarko patch: presence, dirty flag
         } else if (tag, attr) == tag_and_attr!("img", "src")
             || (cfg!(feature = "svg")
                 && element.name.ns == ns!(svg)
@@ -486,8 +531,23 @@ impl DocumentMutator<'_> {
         }
     }
 
+    /// sarko patch: see BaseDocument::sarko_named_gen. Before the change, so a name
+    /// attribute being removed still counts; the tag alone decides (cheap, rare).
+    fn sarko_named_attr(&mut self, node_id: NodeId, name: &QualName, in_document: bool) {
+        if in_document && name.ns == ns!() && name.local == local_name!("name") {
+            let named_kind = self.doc.nodes[node_id].element_data().is_some_and(|e| {
+                e.name.ns == ns!(html)
+                    && matches!(e.name.local, local_name!("embed") | local_name!("form") | local_name!("img") | local_name!("object"))
+            });
+            if named_kind {
+                self.doc.sarko_named_gen += 1;
+            }
+        }
+    }
+
     pub fn clear_attribute(&mut self, node_id: NodeId, name: QualName) {
         let node_is_in_document = self.doc.nodes[node_id].flags.is_in_document();
+        self.sarko_named_attr(node_id, &name, node_is_in_document);
         if node_is_in_document {
             self.doc.snapshot_node(node_id, &name.local);
 
@@ -513,6 +573,9 @@ impl DocumentMutator<'_> {
         let had_attr = removed_attr.is_some();
         if !had_attr {
             return;
+        }
+        if name.ns == ns!() && name.local == local_name!("checked") && element.name.local == local_name!("input") {
+            element.sarko_checked_attr_changed(false); // sarko patch: presence, dirty checkedness flag
         }
         if name.ns == ns!() && matches!(name.local, local_name!("required") | local_name!("type")) {
             element.flush_required_state();
@@ -565,8 +628,9 @@ impl DocumentMutator<'_> {
         }
 
         // Update text input value
-        if name.local == local_name!("value") {
-            if let Some(input_data) = element.text_input_data_mut() {
+        // sarko patch: only while the value is not dirty (HTML).
+        if name.local == local_name!("value") && element.sarko_value_attr_changed() {
+            if let Some(input_data) = element.text_input_data_mut().filter(|d| !d.dirty) {
                 input_data.set_text(
                     &mut self.doc.font_ctx.lock().unwrap(),
                     &mut self.doc.layout_ctx,
@@ -594,8 +658,6 @@ impl DocumentMutator<'_> {
         if name.ns == ns!() && *attr == local_name!("style") {
             element.flush_style_attribute(&self.doc.guard, &self.doc.url.url_extra_data());
             node.set_restyle_hint(RestyleHint::RESTYLE_STYLE_ATTRIBUTE);
-        } else if (tag, attr) == tag_and_attr!("input", "checked") {
-            element.set_checkbox_input_checked(false);
         } else if (tag, attr) == tag_and_attr!("canvas", "src") {
             self.recompute_is_animating = true;
         } else if (tag, attr) == tag_and_attr!("link", "href") {
@@ -716,6 +778,17 @@ impl DocumentMutator<'_> {
     }
 
     pub fn remove_and_drop_all_children(&mut self, node_id: NodeId) {
+        self.remove_all_children_keeping(node_id, &|_, _| false);
+    }
+
+    /// sarko patch: remove all children of `node_id`, dropping them except those for which
+    /// `keep` is true, which are detached and stay valid parentless nodes (DOM "replace all"
+    /// while script may still hold some of them).
+    pub fn remove_all_children_keeping(
+        &mut self,
+        node_id: NodeId,
+        keep: &dyn Fn(&BaseDocument, NodeId) -> bool,
+    ) {
         let parent = &mut self.doc.nodes[node_id];
         let parent_is_in_doc = parent.flags.is_in_document();
         let children = mem::take(&mut parent.children);
@@ -728,7 +801,13 @@ impl DocumentMutator<'_> {
 
         for child_id in children {
             self.process_removed_subtree(child_id);
-            let _ = self.doc.drop_node_ignoring_parent(child_id);
+            if keep(self.doc, child_id) {
+                let child = &mut self.doc.nodes[child_id];
+                child.layout_parent.set(None);
+                child.parent = None;
+            } else {
+                let _ = self.doc.drop_node_ignoring_parent(child_id);
+            }
             if parent_is_in_doc {
                 devtools!(
                     self,
@@ -1264,6 +1343,9 @@ impl<'doc> DocumentMutator<'doc> {
             if let Some(id_attr) = node.attr(local_name!("id")).map(ToString::to_string) {
                 doc.add_to_id_map(&id_attr, node_id);
             }
+            if BaseDocument::sarko_is_named(&doc.nodes[node_id]) {
+                doc.sarko_named_gen += 1; // sarko patch: see BaseDocument::sarko_named_gen
+            }
 
             let node = &mut doc.nodes[node_id];
             let NodeData::Element(ref mut element) = node.data else {
@@ -1355,6 +1437,9 @@ impl<'doc> DocumentMutator<'doc> {
             // If the node has an "id" attribute remove it from the ID map.
             if let Some(id_attr) = node.attr(local_name!("id")).map(ToString::to_string) {
                 doc.remove_from_id_map(&id_attr, node_id);
+            }
+            if BaseDocument::sarko_is_named(&doc.nodes[node_id]) {
+                doc.sarko_named_gen += 1; // sarko patch: see BaseDocument::sarko_named_gen
             }
             // sarko patch: see BaseDocument::sarko_iframe_gen
             if doc.nodes[node_id].data.is_element_with_tag_name(&local_name!("iframe")) {
@@ -1630,7 +1715,7 @@ impl<'doc> DocumentMutator<'doc> {
         if let ("input", Some("checkbox" | "radio")) = (tagname, type_attr) {
             let element = self.doc.nodes[target_id].element_data_mut().unwrap();
             if element.checkbox_input_checked().is_none() {
-                let checked = element.has_attr(local_name!("checked"));
+                let checked = element.sarko_checkedness(); // sarko patch: checkedness set before
                 element.special_data = SpecialElementData::CheckboxInput(checked);
                 element.set_checkbox_input_checked(checked);
             }
@@ -1672,30 +1757,14 @@ impl<'doc> DocumentMutator<'doc> {
     }
 }
 
-/// Set 'checked' state on an input based on given attributevalue
 fn is_data_url(url: &str) -> bool {
     url.trim_start()
         .get(..5)
         .is_some_and(|scheme| scheme.eq_ignore_ascii_case("data:"))
 }
 
-fn set_input_checked_state(element: &mut ElementData, value: String) {
-    let Ok(checked) = value.parse() else {
-        return;
-    };
-    match element.special_data {
-        SpecialElementData::CheckboxInput(_) => element.set_checkbox_input_checked(checked),
-        // If we have just constructed the element, set the node attribute,
-        // and NodeSpecificData will be created from that later
-        // this simulates the checked attribute being set in html,
-        // and the element's checked property being set from that
-        SpecialElementData::None => element.attrs.push(Attribute {
-            name: qual_name!("checked", html),
-            value: checked.to_string(),
-        }),
-        _ => {}
-    }
-}
+// sarko patch: set_input_checked_state (parsed "true"/"false") replaced by
+// ElementData::sarko_checked_attr_changed (attribute presence, dirty checkedness flag).
 
 /// Type that allows mutable access to the viewport
 /// And syncs it back to stylist on drop.

@@ -1,7 +1,7 @@
 // Fullscreen API (https://fullscreen.spec.whatwg.org/): Element.requestFullscreen,
 // document.exitFullscreen / fullscreenElement / fullscreenEnabled, fullscreenchange and
 // fullscreenerror, the webkit-prefixed aliases Chromium keeps, and Escape to exit. The
-// element's fullscreen flag (`:fullscreen`, sized by the UA sheet) is native: op 1180.
+// element's fullscreen flag (`:fullscreen`, sized by the UA sheet) is native: op 1200.
 // ponytail: fullscreen fills the tab's viewport, not the monitor (the shell does not switch
 // its window yet), and there is no top layer (the UA sheet uses a maximal z-index).
 (function () {
@@ -10,7 +10,7 @@
   const N = g.__sarko_fullscreen_native;
   delete g.__sarko_fullscreen_native;
   if (typeof N !== 'function' || !g.Element || !g.Document) return;
-  const SET = 1180;
+  const SET = 1200;
   const stack = []; // the document's fullscreen element stack (top = fullscreenElement)
   const active = () => { const ua = g.navigator && g.navigator.userActivation; return !ua || ua.isActive; };
   const fire = (target, type) => {
