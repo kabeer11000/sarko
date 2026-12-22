@@ -1111,6 +1111,9 @@
   const hooks = globalThis.__sarko_hooks; // the hook table (custom elements, above)
   delete globalThis.__sarko_hooks;
   const regs = []; // { mo, target, o }
+  // Registrations by observed node: a mutation looks up only its own inclusive ancestors
+  // (O(depth)), not every registration (React commits make thousands of mutations).
+  const byTarget = new Map();
   hooks.observers = () => regs.length;
   const NativePromise = Promise;
   const pending = new Set();
@@ -1123,17 +1126,23 @@
       if (recs.length) { try { mo._cb.call(mo, recs, mo); } catch (e) { console.error(e); } }
     }
   };
-  const within = (target, node) => { for (let n = node; n; n = n.parentNode || n.host) if (n === target) return true; return false; };
+  // DOM "queue a mutation record": every observer interested through the target or (with
+  // subtree) an ancestor, shadow hosts included, gets one record.
   function queue(type, target, extra, check) {
     if (!regs.length) return;
-    for (const r of regs) {
-      const o = r.o;
-      if (r.target !== target && !(o.subtree && within(r.target, target))) continue;
-      if (!check(o)) continue;
-      const rec = Object.assign({ type, target, addedNodes: [], removedNodes: [], previousSibling: null, nextSibling: null, attributeName: null, attributeNamespace: null, oldValue: null }, extra);
-      if (!((type === 'attributes' && o.attributeOldValue) || (type === 'characterData' && o.characterDataOldValue))) rec.oldValue = null;
-      if (!r.mo._q.includes(rec)) r.mo._q.push(rec);
-      pending.add(r.mo);
+    let seen = null;
+    for (let n = target; n; n = n.parentNode || n.host) {
+      const rs = byTarget.get(n);
+      if (!rs) continue;
+      for (const r of rs) {
+        const o = r.o;
+        if ((n !== target && !o.subtree) || !check(o) || (seen && seen.has(r.mo))) continue;
+        (seen || (seen = new Set())).add(r.mo);
+        const rec = Object.assign({ type, target, addedNodes: [], removedNodes: [], previousSibling: null, nextSibling: null, attributeName: null, attributeNamespace: null, oldValue: null }, extra);
+        if (!((type === 'attributes' && o.attributeOldValue) || (type === 'characterData' && o.characterDataOldValue))) rec.oldValue = null;
+        r.mo._q.push(rec);
+        pending.add(r.mo);
+      }
     }
     if (pending.size && !scheduled) { scheduled = true; NativePromise.resolve().then(deliver); }
   }
@@ -1144,11 +1153,28 @@
       if (o.attributeOldValue || o.attributeFilter) o.attributes = o.attributes !== false;
       if (o.characterDataOldValue) o.characterData = o.characterData !== false;
       const r = regs.find((x) => x.mo === this && x.target === target);
-      if (r) r.o = o; else regs.push({ mo: this, target, o });
+      if (r) r.o = o;
+      else {
+        const nr = { mo: this, target, o };
+        regs.push(nr);
+        const rs = byTarget.get(target);
+        if (rs) rs.push(nr); else byTarget.set(target, [nr]);
+      }
       hooks.sync();
     }
     // The last disconnect turns the hook points back to their fast members (hooks.sync).
-    disconnect() { for (let i = regs.length - 1; i >= 0; i--) if (regs[i].mo === this) regs.splice(i, 1); this._q = []; pending.delete(this); hooks.sync(); }
+    disconnect() {
+      for (let i = regs.length - 1; i >= 0; i--) {
+        const r = regs[i];
+        if (r.mo !== this) continue;
+        regs.splice(i, 1);
+        const rs = byTarget.get(r.target);
+        const k = rs ? rs.indexOf(r) : -1;
+        if (k >= 0) rs.splice(k, 1);
+        if (rs && !rs.length) byTarget.delete(r.target);
+      }
+      this._q = []; pending.delete(this); hooks.sync();
+    }
     takeRecords() { return this._q.splice(0); }
   }
   globalThis.MutationObserver = globalThis.WebKitMutationObserver = MutationObserver;

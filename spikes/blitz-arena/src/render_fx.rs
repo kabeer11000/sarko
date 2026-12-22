@@ -7,8 +7,8 @@
 //! colour matrices (saturate, hue-rotate, grayscale, sepia, invert, brightness, contrast,
 //! opacity). The GPU uses the CPU's kernels (`BlurKernel`: exact weights for small deviations,
 //! three boxes per axis otherwise, each pass re-sampling the edge like the CPU's re-padding),
-//! keeps f32 between passes and rounds to 8 bits where the CPU does (end of each op), so both
-//! paths agree within rounding (`gpu_matches_cpu` checks it).
+//! keeps half floats between passes (f32 inside one) and rounds to 8 bits where the CPU
+//! does (end of each op), so both paths agree within rounding (`gpu_matches_cpu` checks it).
 //!
 //! Textures are pooled by size and format; pass parameters go into one uniform buffer per
 //! frame. GPU objects live here, outside every arena (invariant 4), and are rebuilt with the
@@ -31,7 +31,7 @@ struct P {
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var aux: texture_2d<f32>;
 @group(0) @binding(2) var<uniform> p: P;
-@group(0) @binding(3) var dst: texture_storage_2d<rgba32float, write>;
+@group(0) @binding(3) var dst: texture_storage_2d<rgba16float, write>; // MID
 
 // 8-bit rounding where the CPU path stores u8: floor(v * 255 + 0.5), clamped.
 fn q(c: vec4<f32>) -> vec4<f32> {
@@ -116,7 +116,7 @@ fn color(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 "#;
 
-/// Last pass: premultiplied f32 to the straight-alpha 8-bit image vello draws.
+/// Last pass: premultiplied half floats to the straight-alpha 8-bit image vello draws.
 const FINISH_WGSL: &str = r#"
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var dst: texture_storage_2d<rgba8unorm, write>;
@@ -132,7 +132,10 @@ fn finish(@builtin(global_invocation_id) id: vec3<u32>) {
 
 /// Bytes of one pass's parameters (`P` is 192 bytes; uniform offsets align to 256).
 const STRIDE: u64 = 256;
-const F32: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
+/// Between passes: half floats. Values stay in [0, 1] (premultiplied); 11 significant bits keep
+/// six box passes within half an 8-bit step of f32, at half the bandwidth (tasks/gpu-cost.md).
+/// The WGSL `dst` format (OPS_WGSL, marked MID) must match.
+const MID: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const U8: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// Pipelines, pooled textures, and the textures handed to vello this frame and the last ones.
@@ -215,7 +218,7 @@ enum Kind {
     Color,
     /// vello output to premultiplied, downsampled (the chain's first pass, `GpuFx::chain`).
     Crop,
-    /// Premultiplied f32 to the straight-alpha RGBA8 result.
+    /// Premultiplied half floats to the straight-alpha RGBA8 result.
     Finish,
 }
 
@@ -263,7 +266,7 @@ impl GpuFx {
             ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
             count: None,
         };
-        let ops_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("sarko-fx"), entries: &[tex_entry(0), tex_entry(1), uniform, store_entry(3, F32)] });
+        let ops_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("sarko-fx"), entries: &[tex_entry(0), tex_entry(1), uniform, store_entry(3, MID)] });
         let finish_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("sarko-fx-finish"), entries: &[tex_entry(0), store_entry(1, U8)] });
         let pipeline = |layout: &wgpu::BindGroupLayout, module: &wgpu::ShaderModule, entry: &str| {
             let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("sarko-fx"), bind_group_layouts: &[Some(layout)], immediate_size: 0 });
@@ -383,14 +386,22 @@ impl GpuFx {
             if i == 0 || plan[i - 1].0 != *n {
                 op_input = cur.clone();
             }
-            let out = self.take(device, w, h, F32);
+            // Ping-pong: any intermediate that is neither this pass's input nor the op's input
+            // (dispatches in one compute pass are ordered, so reuse within the chain is safe).
+            let out = match temps.iter().find(|t| **t != cur && **t != op_input) {
+                Some(t) => t.clone(),
+                None => {
+                    let t = self.take(device, w, h, MID);
+                    temps.push(t.clone());
+                    t
+                }
+            };
             // Shadow: `src` is the blurred input (the input itself without a blur), aux the input.
             let (input, aux) = match kind {
                 Kind::Shadow => (&cur, &op_input),
                 _ => (&cur, &cur),
             };
             steps.push((*kind, self.ops_bind(device, input, aux, &ubuf, i as u64 * STRIDE, &out)));
-            temps.push(out.clone());
             cur = out;
         }
         let out = self.take(device, w, h, U8);
@@ -409,7 +420,12 @@ impl GpuFx {
 
     /// Encode a built chain's passes.
     pub(crate) fn record(&self, c: &Chain, enc: &mut wgpu::CommandEncoder) {
-        let mut pass = enc.begin_compute_pass(&Default::default());
+        self.record_in(c, &mut enc.begin_compute_pass(&Default::default()));
+    }
+
+    /// Encode a built chain's dispatches into an open compute pass (each dispatch is its own
+    /// usage scope, so they still run in order).
+    pub(crate) fn record_in(&self, c: &Chain, pass: &mut wgpu::ComputePass<'_>) {
         for (kind, bind) in &c.steps {
             pass.set_pipeline(match kind {
                 Kind::Conv => &self.conv,
@@ -497,14 +513,16 @@ impl GpuFx {
         let params = vello::RenderParams { base_color: Color::TRANSPARENT, width: w, height: h, antialiasing_method: vello::AaConfig::Area };
         // vello's dynamic buffer sizes, no wait (render_guard.rs); upstream's render_to_texture
         // would bring its fixed ~165 MB buffers into the pool.
-        let out = match guard.render(vello, device, queue, &job.scene, &src.create_view(&Default::default()), &params) {
+        let out = match guard.render(vello, device, queue, &job.scene, &src.create_view(&Default::default()), &params, crate::render_guard::Part::Items) {
             // The filter chain, one submission per region (the next region's vello render may
             // reuse pooled textures, so this region's passes go first in queue order).
             Ok(()) => {
                 let mut enc = device.create_command_encoder(&Default::default());
                 // vello's straight alpha to the chain's premultiplied colour.
                 let c = self.chain(device, queue, &src, Some(([0, 0], 1.0)), w, h, &job.ops, job.clamp_edges);
+                guard.begin(&mut enc, crate::render_guard::Part::Filters);
                 self.record(&c, &mut enc);
+                guard.end(&mut enc);
                 queue.submit([enc.finish()]);
                 for t in c.temps {
                     self.give(t);

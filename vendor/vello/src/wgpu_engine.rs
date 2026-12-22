@@ -41,6 +41,50 @@ pub(crate) struct WgpuEngine {
     /// The `Texture` should have the same size as the `Image`.
     pub(crate) image_overrides: HashMap<u64, wgpu::TexelCopyTextureInfoBase<Texture>>,
     pipeline_cache: Option<PipelineCache>,
+    /// sarko patch: a timestamp query written first in the next recording's encoder (after the
+    /// CPU encode), so the caller can time the GPU work alone (`Renderer::begin_timestamp`).
+    pub(crate) begin_timestamp: Option<(wgpu::QuerySet, u32)>,
+    /// sarko patch: textures of freed images (the gradient ramps uploaded by every render with
+    /// gradients, replaced atlases), reused by `UploadImage` instead of a new texture per
+    /// render. Queue order keeps a reused texture's new contents after earlier reads.
+    image_pool: Vec<Texture>,
+    /// sarko patch: commands recorded at the end of the next recording's encoder, in the same
+    /// submission (`Renderer::after_render`).
+    pub(crate) after_render: Option<Box<dyn FnOnce(&mut CommandEncoder) + Send>>,
+}
+
+/// sarko patch: at most this many freed image textures are kept for reuse.
+const IMAGE_POOL: usize = 8;
+/// sarko patch: ... and only small ones (ramps; not atlases): 256K pixels.
+const IMAGE_POOL_PX: u64 = 1 << 18;
+
+/// sarko patch: dispatches waiting to be recorded in one compute pass. Upstream opened a pass
+/// per dispatch; wgpu-core turns every pass into its own D3D12 command list (open, close, name),
+/// ~16 per render: a third of the render thread's CPU per vello render (tasks/gpu-cost.md).
+/// Every dispatch in a compute pass is its own usage scope (wgpu inserts the barriers), so the
+/// order and synchronisation of the work are unchanged. A pass ends before any other command;
+/// the encoder use inside `create_bind_group` (clearing a buffer materialised for the next
+/// dispatch) may move ahead of the batch, which never uses that buffer.
+enum Dispatch {
+    Direct(u32, u32, u32),
+    Indirect(Buffer, u64),
+}
+
+type Batch = Vec<(ComputePipeline, BindGroup, Dispatch)>;
+
+fn flush(encoder: &mut CommandEncoder, batch: &mut Batch) {
+    if batch.is_empty() {
+        return;
+    }
+    let mut cpass = encoder.begin_compute_pass(&ComputePassDescriptor::default());
+    for (pipeline, bind_group, dispatch) in batch.drain(..) {
+        cpass.set_pipeline(&pipeline);
+        cpass.set_bind_group(0, &bind_group, &[]);
+        match dispatch {
+            Dispatch::Direct(x, y, z) => cpass.dispatch_workgroups(x, y, z),
+            Dispatch::Indirect(buf, offset) => cpass.dispatch_workgroups_indirect(&buf, offset),
+        }
+    }
 }
 
 enum PipelineState {
@@ -392,9 +436,18 @@ impl WgpuEngine {
 
         let mut encoder =
             device.create_command_encoder(&CommandEncoderDescriptor { label: Some(label) });
+        // sarko patch: see `begin_timestamp`.
+        if let Some((qs, index)) = self.begin_timestamp.take() {
+            encoder.write_timestamp(&qs, index);
+        }
         #[cfg(feature = "wgpu-profiler")]
         let query = profiler.begin_query(label, &mut encoder);
+        // sarko patch: consecutive dispatches share one compute pass (`Batch`).
+        let mut batch: Batch = Vec::new();
         for command in &recording.commands {
+            if !matches!(command, Command::Dispatch(..) | Command::DispatchIndirect(..)) {
+                flush(&mut encoder, &mut batch);
+            }
             match command {
                 Command::Upload(buf_proxy, bytes) => {
                     transient_map
@@ -430,20 +483,29 @@ impl WgpuEngine {
                     let block_size = format
                         .block_copy_size(None)
                         .expect("ImageFormat must have a valid block size");
-                    let texture = device.create_texture(&wgpu::TextureDescriptor {
-                        label: None,
-                        size: wgpu::Extent3d {
-                            width: image_proxy.width,
-                            height: image_proxy.height,
-                            depth_or_array_layers: 1,
-                        },
-                        mip_level_count: 1,
-                        sample_count: 1,
-                        dimension: wgpu::TextureDimension::D2,
-                        usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
-                        format,
-                        view_formats: &[],
+                    let usage = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST;
+                    // sarko patch: a pooled texture of the same shape if there is one.
+                    let pooled = self.image_pool.iter().position(|t| {
+                        (t.width(), t.height(), t.format(), t.usage())
+                            == (image_proxy.width, image_proxy.height, format, usage)
                     });
+                    let texture = match pooled {
+                        Some(i) => self.image_pool.swap_remove(i),
+                        None => device.create_texture(&wgpu::TextureDescriptor {
+                            label: None,
+                            size: wgpu::Extent3d {
+                                width: image_proxy.width,
+                                height: image_proxy.height,
+                                depth_or_array_layers: 1,
+                            },
+                            mip_level_count: 1,
+                            sample_count: 1,
+                            dimension: wgpu::TextureDimension::D2,
+                            usage,
+                            format,
+                            view_formats: &[],
+                        }),
+                    };
                     let texture_view = texture.create_view(&wgpu::TextureViewDescriptor {
                         label: None,
                         dimension: Some(TextureViewDimension::D2),
@@ -568,12 +630,6 @@ impl WgpuEngine {
                                 &wgpu_shader.bind_group_layout,
                                 bindings,
                             );
-                            let mut cpass =
-                                encoder.begin_compute_pass(&ComputePassDescriptor::default());
-                            #[cfg(feature = "wgpu-profiler")]
-                            let query = profiler
-                                .begin_query(shader.label, &mut cpass)
-                                .with_parent(Some(&query));
                             #[cfg_attr(
                                 not(feature = "debug_layers"),
                                 expect(
@@ -584,11 +640,7 @@ impl WgpuEngine {
                             let PipelineState::Compute(pipeline) = &wgpu_shader.pipeline else {
                                 panic!("cannot issue a dispatch with a render pipeline");
                             };
-                            cpass.set_pipeline(pipeline);
-                            cpass.set_bind_group(0, &bind_group, &[]);
-                            cpass.dispatch_workgroups(x, y, z);
-                            #[cfg(feature = "wgpu-profiler")]
-                            profiler.end_query(&mut cpass, query);
+                            batch.push((pipeline.clone(), bind_group, Dispatch::Direct(x, y, z)));
                         }
                     }
                 }
@@ -626,12 +678,6 @@ impl WgpuEngine {
                                 queue,
                                 proxy,
                             );
-                            let mut cpass =
-                                encoder.begin_compute_pass(&ComputePassDescriptor::default());
-                            #[cfg(feature = "wgpu-profiler")]
-                            let query = profiler
-                                .begin_query(shader.label, &mut cpass)
-                                .with_parent(Some(&query));
                             #[cfg_attr(
                                 not(feature = "debug_layers"),
                                 expect(
@@ -642,14 +688,14 @@ impl WgpuEngine {
                             let PipelineState::Compute(pipeline) = &wgpu_shader.pipeline else {
                                 panic!("cannot issue a dispatch with a render pipeline");
                             };
-                            cpass.set_pipeline(pipeline);
-                            cpass.set_bind_group(0, &bind_group, &[]);
                             let buf = self.bind_map.get_gpu_buf(proxy.id).ok_or(
                                 Error::UnavailableBufferUsed(proxy.name, "indirect dispatch"),
                             )?;
-                            cpass.dispatch_workgroups_indirect(buf, *offset);
-                            #[cfg(feature = "wgpu-profiler")]
-                            profiler.end_query(&mut cpass, query);
+                            batch.push((
+                                pipeline.clone(),
+                                bind_group,
+                                Dispatch::Indirect(buf.clone(), *offset),
+                            ));
                         }
                     }
                 }
@@ -786,6 +832,11 @@ impl WgpuEngine {
                 }
             }
         }
+        flush(&mut encoder, &mut batch);
+        // sarko patch: see `after_render`.
+        if let Some(f) = self.after_render.take() {
+            f(&mut encoder);
+        }
         #[cfg(feature = "wgpu-profiler")]
         profiler.end_query(&mut encoder, query);
         // TODO: This only actually needs to happen once per frame, but run_recording happens two or three times
@@ -806,8 +857,13 @@ impl WgpuEngine {
         }
         for id in free_images {
             if let Some((texture, _view)) = self.bind_map.image_map.remove(&id) {
-                // TODO: have a pool to avoid needless re-allocation
-                texture.destroy();
+                // sarko patch: keep a few for `UploadImage` (see `image_pool`).
+                let small = texture.width() as u64 * texture.height() as u64 <= IMAGE_POOL_PX;
+                if small && self.image_pool.len() < IMAGE_POOL {
+                    self.image_pool.push(texture);
+                } else {
+                    texture.destroy();
+                }
             }
         }
         Ok(())

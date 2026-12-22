@@ -13,8 +13,11 @@
 //!   is done, one or two frames later, without blocking. Overflow grows vello's buffers and
 //!   asks the caller to repaint (`take_repaint`).
 //!
-//! - Where the device supports timestamps inside encoders, the frame's GPU time (first render to
-//!   guard) rides along in the same readback (`gpu_ms`, the bench's gpu column).
+//! - Where the device supports timestamps inside encoders, the frame's GPU time rides along in
+//!   the same readback (`gpu_ms`, the bench's gpu column): the sum of begin/end pairs around
+//!   each submission's GPU work (`begin` / `end`; vello's renders open theirs inside vello's
+//!   encoder, after its CPU encode). A single first-to-last span counted the render thread's
+//!   CPU work between submissions as GPU time (tasks/gpu-cost.md).
 //!
 //! All objects are GPU resources outside every arena (invariant 4).
 
@@ -51,8 +54,24 @@ const FREE: u8 = 0;
 const MAPPING: u8 = 1;
 const READY: u8 = 2;
 const RING: usize = 3;
-/// A ring slot: the bump counters, then the frame's two GPU timestamps.
-const SLOT_BYTES: u64 = vello::Renderer::BUMP_SIZE + 16;
+/// Timestamp pairs per frame (submissions beyond this go untimed).
+const PAIRS: usize = 32;
+const TS_BYTES: u64 = 16 * PAIRS as u64;
+/// A ring slot: the bump counters, then the frame's timestamps.
+const SLOT_BYTES: u64 = vello::Renderer::BUMP_SIZE + TS_BYTES;
+
+/// What a timed submission does (`FrameGuard::gpu_parts`).
+#[derive(Clone, Copy)]
+pub enum Part {
+    /// vello renders of layer items and filter regions.
+    Items = 0,
+    /// The layer composite, its backdrop-filter chains included (one compute pass).
+    Compute = 1,
+    /// The frame scene's vello render and the guard copy.
+    Frame = 2,
+    /// CSS `filter` chains of filter jobs (render_fx.rs `run_job`).
+    Filters = 3,
+}
 
 struct Slot {
     buf: wgpu::Buffer,
@@ -73,13 +92,30 @@ pub struct FrameGuard {
     /// `finish` copied to, mapped by `submitted`.
     slot: Option<usize>,
     copied: Option<usize>,
-    /// Timestamp queries (2 per slot), their resolve buffer, ns per tick.
+    /// Timestamp queries (2 * PAIRS per slot), their resolve buffer, ns per tick.
     ts: Option<(wgpu::QuerySet, wgpu::Buffer, f32)>,
-    /// GPU time of the last frame read back, ms (0 without timestamps).
+    /// Queries written so far this frame; per slot, each pair's `Part` and the query count.
+    stamps: u32,
+    parts: [[u8; PAIRS]; RING],
+    counts: [u32; RING],
+    /// GPU time of the last frame read back, ms (0 without timestamps), and by `Part`.
     pub gpu_ms: f64,
+    pub gpu_parts: [f64; 4],
     /// Frame size the counters belong to (vello's ptcl estimate depends on it).
     size: (u32, u32),
     repaint: bool,
+    /// Antialiasing of every render: area (default); SARKO_VELLO_AA=msaa8|msaa16 for A/B
+    /// (tasks/gpu-cost.md; the renderer then builds those pipelines too, render.rs).
+    aa: vello::AaConfig,
+}
+
+/// SARKO_VELLO_AA (A/B only).
+pub(crate) fn aa_from_env() -> vello::AaConfig {
+    match std::env::var("SARKO_VELLO_AA").as_deref() {
+        Ok("msaa8") => vello::AaConfig::Msaa8,
+        Ok("msaa16") => vello::AaConfig::Msaa16,
+        _ => vello::AaConfig::Area,
+    }
 }
 
 fn storage(read_only: bool) -> wgpu::BindingType {
@@ -111,8 +147,8 @@ impl FrameGuard {
         let ring = (0..RING).map(|_| Slot { buf: buffer("sarko-bump-read", SLOT_BYTES, wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST), state: Arc::new(AtomicU8::new(FREE)) }).collect();
         let want = wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
         let ts = device.features().contains(want).then(|| {
-            let qs = device.create_query_set(&wgpu::QuerySetDescriptor { label: Some("sarko-frame-time"), ty: wgpu::QueryType::Timestamp, count: 2 * RING as u32 });
-            (qs, buffer("sarko-frame-time", 256 * RING as u64, wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC), queue.get_timestamp_period())
+            let qs = device.create_query_set(&wgpu::QuerySetDescriptor { label: Some("sarko-frame-time"), ty: wgpu::QueryType::Timestamp, count: (2 * PAIRS * RING) as u32 });
+            (qs, buffer("sarko-frame-time", TS_BYTES * RING as u64, wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC), queue.get_timestamp_period())
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("sarko-guard"), source: wgpu::ShaderSource::Wgsl(WGSL.into()) });
         let fold_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("sarko-fold"), entries: &[entry(0, storage(true)), entry(1, storage(false))] });
@@ -140,43 +176,102 @@ impl FrameGuard {
             slot: None,
             copied: None,
             ts,
+            stamps: 0,
+            parts: [[0; PAIRS]; RING],
+            counts: [0; RING],
             gpu_ms: 0.0,
+            gpu_parts: [0.0; 4],
             size: (1, 1),
             repaint: false,
+            aa: aa_from_env(),
         }
     }
 
     /// Render `scene` into `view` (Rgba8Unorm, storage) without waiting; its counters join
     /// the frame's.
-    pub fn render(&mut self, vello: &mut vello::Renderer, device: &wgpu::Device, queue: &wgpu::Queue, scene: &vello::Scene, view: &wgpu::TextureView, params: &vello::RenderParams) -> Result<(), vello::Error> {
-        if self.slot.is_none() {
-            // The frame's first render: its readback slot, and the GPU start time.
-            // ponytail: with every slot still in flight (GPU over RING frames behind) this
-            // frame's counters are not read; the GPU-side guard still hides an overflow and a
-            // later frame reports it. Grow RING if that ever shows up.
-            self.slot = self.ring.iter().position(|s| s.state.load(Ordering::Acquire) == FREE);
-            if let (Some(i), Some((qs, _, _))) = (self.slot, &self.ts) {
-                let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("sarko-frame-time") });
-                enc.write_timestamp(qs, 2 * i as u32);
-                queue.submit([enc.finish()]);
+    pub fn render(&mut self, vello: &mut vello::Renderer, device: &wgpu::Device, queue: &wgpu::Queue, scene: &vello::Scene, view: &wgpu::TextureView, params: &vello::RenderParams, part: Part) -> Result<(), vello::Error> {
+        if let (Some(q), Some((qs, _, _))) = (self.next_stamp(part), &self.ts) {
+            vello.begin_timestamp(Some((qs, q)));
+        }
+        let params = vello::RenderParams { base_color: params.base_color, width: params.width, height: params.height, antialiasing_method: self.aa };
+        // The fold (and the end of the timed pair) ride at the end of vello's own encoder: one
+        // submission per render instead of two (tasks/gpu-cost.md).
+        let (fold, bind) = (self.fold.clone(), self.fold_bind.clone());
+        let stamps = self.stamps;
+        let end = self.end_query();
+        vello.after_render(Some(Box::new(move |enc: &mut wgpu::CommandEncoder| {
+            {
+                let mut pass = enc.begin_compute_pass(&Default::default());
+                pass.set_pipeline(&fold);
+                pass.set_bind_group(0, &bind, &[]);
+                pass.dispatch_workgroups(1, 1, 1);
             }
+            if let Some((qs, q)) = end {
+                enc.write_timestamp(&qs, q);
+            }
+        })));
+        if let Err(e) = vello.render_to_texture_with_bump(device, queue, scene, view, &params, &self.bump) {
+            // vello submitted nothing: drop the pair (neither query was written) and the fold.
+            vello.begin_timestamp(None);
+            vello.after_render(None);
+            self.stamps = stamps - stamps % 2;
+            return Err(e);
         }
-        vello.render_to_texture_with_bump(device, queue, scene, view, params, &self.bump)?;
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("sarko-fold") });
-        {
-            let mut pass = enc.begin_compute_pass(&Default::default());
-            pass.set_pipeline(&self.fold);
-            pass.set_bind_group(0, &self.fold_bind, &[]);
-            pass.dispatch_workgroups(1, 1, 1);
-        }
-        queue.submit([enc.finish()]);
         Ok(())
+    }
+
+    /// The frame's readback slot, taken by its first GPU work.
+    // ponytail: with every slot still in flight (GPU over RING frames behind) this frame's
+    // counters are not read; the GPU-side guard still hides an overflow and a later frame
+    // reports it. Grow RING if that ever shows up.
+    fn take_slot(&mut self) -> Option<usize> {
+        if self.slot.is_none() {
+            self.slot = self.ring.iter().position(|s| s.state.load(Ordering::Acquire) == FREE);
+            self.stamps = 0;
+        }
+        self.slot
+    }
+
+    /// The begin query of a timed submission of `part`, if timestamps are on and one is free.
+    fn next_stamp(&mut self, part: Part) -> Option<u32> {
+        let i = self.take_slot()?;
+        if self.ts.is_none() || self.stamps % 2 == 1 || self.stamps as usize + 2 > 2 * PAIRS {
+            return None;
+        }
+        self.parts[i][self.stamps as usize / 2] = part as u8;
+        self.stamps += 1;
+        Some((2 * PAIRS * i) as u32 + self.stamps - 1)
+    }
+
+    /// Start timing `enc`'s GPU work; `end` closes it at the end of the same encoder.
+    pub fn begin(&mut self, enc: &mut wgpu::CommandEncoder, part: Part) {
+        if let (Some(q), Some((qs, _, _))) = (self.next_stamp(part), &self.ts) {
+            enc.write_timestamp(qs, q);
+        }
+    }
+
+    /// Close the open timed submission (no-op without one).
+    pub fn end(&mut self, enc: &mut wgpu::CommandEncoder) {
+        if let Some((qs, q)) = self.end_query() {
+            enc.write_timestamp(&qs, q);
+        }
+    }
+
+    /// The query that closes the open timed submission, if one is open (counted as written).
+    fn end_query(&mut self) -> Option<(wgpu::QuerySet, u32)> {
+        let (Some(i), Some((qs, _, _))) = (self.slot, &self.ts) else { return None };
+        if self.stamps % 2 == 0 {
+            return None;
+        }
+        self.stamps += 1;
+        Some((qs.clone(), (2 * PAIRS * i) as u32 + self.stamps - 1))
     }
 
     /// End of a frame of `size`: copy `work` to `shown` unless a render overflowed, queue the
     /// counters for reading, reset them for the next frame. Call `submitted` after submitting
     /// `enc`.
     pub fn finish(&mut self, device: &wgpu::Device, enc: &mut wgpu::CommandEncoder, work: &wgpu::TextureView, shown: &wgpu::TextureView, size: (u32, u32)) {
+        self.begin(enc, Part::Frame);
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("sarko-guard"),
             layout: &self.guard_layout,
@@ -192,14 +287,18 @@ impl FrameGuard {
             pass.set_bind_group(0, &bind, &[]);
             pass.dispatch_workgroups(size.0.div_ceil(8), size.1.div_ceil(8), 1);
         }
+        self.end(enc);
         self.copied = self.slot.take();
         if let Some(i) = self.copied {
             enc.copy_buffer_to_buffer(&self.acc, 0, &self.ring[i].buf, 0, vello::Renderer::BUMP_SIZE);
-            if let Some((qs, resolve, _)) = &self.ts {
-                let q = 2 * i as u32;
-                enc.write_timestamp(qs, q + 1);
-                enc.resolve_query_set(qs, q..q + 2, resolve, 256 * i as u64);
-                enc.copy_buffer_to_buffer(resolve, 256 * i as u64, &self.ring[i].buf, vello::Renderer::BUMP_SIZE, 16);
+            self.counts[i] = self.stamps;
+            if let Some((qs, resolve, _)) = &self.ts
+                && self.stamps > 0
+            {
+                // Only the queries written this frame (unwritten ones must not be resolved).
+                let (q, at) = ((2 * PAIRS * i) as u32, TS_BYTES * i as u64);
+                enc.resolve_query_set(qs, q..q + self.stamps, resolve, at);
+                enc.copy_buffer_to_buffer(resolve, at, &self.ring[i].buf, vello::Renderer::BUMP_SIZE, 8 * self.stamps as u64);
             }
         }
         enc.clear_buffer(&self.acc, 0, None);
@@ -225,18 +324,27 @@ impl FrameGuard {
         if pending {
             let _ = device.poll(if wait { wgpu::PollType::wait_indefinitely() } else { wgpu::PollType::Poll });
         }
-        for s in &self.ring {
+        for (slot, s) in self.ring.iter().enumerate() {
             if s.state.load(Ordering::Acquire) != READY {
                 continue;
             }
             let b = match s.buf.slice(..).get_mapped_range() {
                 Ok(data) => {
                     let w = |i: usize| u32::from_le_bytes(data[i * 4..i * 4 + 4].try_into().unwrap_or_default());
-                    if let Some((_, _, period)) = &self.ts {
-                        let t = |i: usize| u64::from_le_bytes(data[32 + i * 8..40 + i * 8].try_into().unwrap_or_default());
-                        if t(1) > t(0) {
-                            self.gpu_ms = (t(1) - t(0)) as f64 * *period as f64 / 1e6;
+                    if let Some((_, _, period)) = &self.ts
+                        && self.counts[slot] > 0
+                    {
+                        let base = vello::Renderer::BUMP_SIZE as usize;
+                        let t = |i: usize| u64::from_le_bytes(data[base + i * 8..base + 8 + i * 8].try_into().unwrap_or_default());
+                        let mut parts = [0.0; 4];
+                        for p in 0..self.counts[slot] as usize / 2 {
+                            let (a, b) = (t(2 * p), t(2 * p + 1));
+                            if b > a {
+                                parts[self.parts[slot][p] as usize] += (b - a) as f64 * *period as f64 / 1e6;
+                            }
                         }
+                        self.gpu_parts = parts;
+                        self.gpu_ms = parts.iter().sum();
                     }
                     Some(BumpAllocators { failed: w(0), binning: w(1), ptcl: w(2), tile: w(3), seg_counts: w(4), segments: w(5), blend: w(6), lines: w(7) })
                 }

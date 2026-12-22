@@ -14,7 +14,7 @@
 //! main thread resends every item (render_layers `State::reset`).
 
 use crate::render_fx::{Chain, GpuFx};
-use crate::render_guard::FrameGuard;
+use crate::render_guard::{FrameGuard, Part};
 use crate::render_layers::{Body, Item, LayerFrame, Space};
 use vello::peniko::Color;
 use vello::wgpu;
@@ -162,7 +162,7 @@ impl Compositor {
                 }
                 let params = vello::RenderParams { base_color: Color::TRANSPARENT, width: size.0, height: size.1, antialiasing_method: vello::AaConfig::Area };
                 // An overflow here is caught by the frame's guard like any other render.
-                let _ = guard.render(vello, device, queue, &scene, &self.held[i].tex.create_view(&Default::default()), &params);
+                let _ = guard.render(vello, device, queue, &scene, &self.held[i].tex.create_view(&Default::default()), &params, Part::Items);
                 self.held[i].hash = hash;
             }
             let ok = self.held.get(i).is_some_and(|h| h.hash == hash);
@@ -201,6 +201,7 @@ impl Compositor {
             queue.write_buffer(&plan.params, 0, &bytes);
         }
         let mut enc = device.create_command_encoder(&Default::default());
+        guard.begin(&mut enc, Part::Compute);
         if plan.clear {
             if device.features().contains(wgpu::Features::CLEAR_TEXTURE) {
                 enc.clear_texture(&plan.acc[0], &wgpu::ImageSubresourceRange::default());
@@ -209,17 +210,23 @@ impl Compositor {
             // frame's pixels under its first backdrop; only pages starting with a backdrop and
             // drivers without the feature. Clear with a compute pass if that ever shows up.
         }
-        for s in &plan.steps {
-            match s {
-                Step::Chain(c) => fx.record(c, &mut enc),
-                Step::Compose { backdrop, bind, .. } => {
-                    let mut pass = enc.begin_compute_pass(&Default::default());
-                    pass.set_pipeline(if *backdrop { &self.backdrop } else { &self.blend });
-                    pass.set_bind_group(0, bind, &[]);
-                    pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
+        // One compute pass for the whole composite: wgpu-core makes every pass its own D3D12
+        // command list, ~0.1 ms of render-thread CPU each (tasks/gpu-cost.md). Dispatches in a
+        // pass are separate usage scopes, so the order and barriers are as before.
+        {
+            let mut pass = enc.begin_compute_pass(&Default::default());
+            for s in &plan.steps {
+                match s {
+                    Step::Chain(c) => fx.record_in(c, &mut pass),
+                    Step::Compose { backdrop, bind, .. } => {
+                        pass.set_pipeline(if *backdrop { &self.backdrop } else { &self.blend });
+                        pass.set_bind_group(0, bind, &[]);
+                        pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
+                    }
                 }
             }
         }
+        guard.end(&mut enc);
         queue.submit([enc.finish()]);
         // The frame's scene draws the result (vello copies it into its image atlas).
         let base = wgpu::TexelCopyTextureInfoBase { texture: plan.acc[plan.result].clone(), mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All };

@@ -28,5 +28,25 @@ fn main() {
         }
         println!("cargo:rustc-link-arg-bin=sarko_content=delayimp.lib");
     }
+    // D3D12's shader compiler compiled into the exe (render.rs Gpu::dxc_file writes it to the
+    // data folder at first use), so a release is one file. From DXC_DLL, else the newest
+    // Windows SDK. Without one, builds still work: D3D12 then needs dxcompiler.dll beside the
+    // exe, else Vulkan goes first.
+    println!("cargo:rustc-check-cfg=cfg(sarko_dxc)");
+    println!("cargo:rerun-if-env-changed=DXC_DLL");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        let sdk = std::path::Path::new(r"C:\Program Files (x86)\Windows Kits\10\bin");
+        let newest = || {
+            let mut v: Vec<_> = std::fs::read_dir(sdk).ok()?.filter_map(|e| e.ok()).map(|e| e.path().join(r"x64\dxcompiler.dll")).filter(|p| p.is_file()).collect();
+            // 10.0.N.0 folder names: compare the build numbers, not the strings.
+            v.sort_by_key(|p| p.parent().and_then(|x| x.parent()).and_then(|d| d.file_name()).map(|n| n.to_string_lossy().split('.').map(|x| x.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>()));
+            v.pop()
+        };
+        if let Some(dll) = std::env::var_os("DXC_DLL").map(std::path::PathBuf::from).or_else(newest) {
+            println!("cargo:rustc-cfg=sarko_dxc");
+            println!("cargo:rustc-env=SARKO_DXC_DLL={}", dll.display());
+            println!("cargo:rerun-if-changed={}", dll.display());
+        }
+    }
     println!("cargo:rerun-if-changed=build.rs");
 }
