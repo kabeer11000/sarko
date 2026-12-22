@@ -479,7 +479,11 @@ impl DocumentMutator<'_> {
         }
 
         if name.ns == ns!() && *attr == local_name!("style") {
-            element.flush_style_attribute(&self.doc.guard, &self.doc.url.url_extra_data());
+            // sarko patch: see BaseDocument::sarko_next_style_block
+            match self.doc.sarko_next_style_block.take() {
+                Some(block) => element.style_attribute = Some(style::servo_arc::Arc::new(self.doc.guard.wrap(block))),
+                None => element.flush_style_attribute(&self.doc.guard, &self.doc.url.url_extra_data()),
+            }
             node.set_restyle_hint(RestyleHint::RESTYLE_STYLE_ATTRIBUTE);
             return;
         }

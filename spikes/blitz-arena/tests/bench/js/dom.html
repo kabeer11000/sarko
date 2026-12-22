@@ -102,6 +102,8 @@ var cases = {
   reflect_attr: function () { for (var r = 0; r < 50; r++) for (var i = 0; i < items.length; i++) { var n = items[i]; sink += n.className.length + n.id.length; } },
   // 20k inline style writes (animation-library pattern), then 20k reads.
   style_write: function () { for (var r = 0; r < 10; r++) for (var i = 0; i < items.length; i++) items[i].style.transform = 'translateX(' + r + 'px)'; },
+  // 20k inline style writes with a new value each (tweening: no repeated declaration).
+  style_write_tween: function () { for (var i = 0; i < 20000; i++) items[i % items.length].style.transform = 'translateX(' + (i * 0.37).toFixed(2) + 'px)'; },
   style_read: function () { for (var r = 0; r < 10; r++) for (var i = 0; i < items.length; i++) sink += items[i].style.transform.length; },
   // 20k getBoundingClientRect on a laid-out tree (no writes in between).
   rect: function () { for (var r = 0; r < 10; r++) for (var i = 0; i < items.length; i++) sink += items[i].getBoundingClientRect().width > 0 ? 1 : 0; },

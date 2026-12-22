@@ -1388,6 +1388,20 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         920 => Ret::Num(doc.tree_gen as f64),
         921 => Ret::Num(doc.sarko_named_gen as f64), // window named access cache key (webstd/dom.js)
         922 => Ret::Bool(doc.sarko_inline_handlers), // any on* content attribute so far (prelude.js dispatch)
+        // Inline style setProperty on the element's parsed block (blitz-dom
+        // sarko_inline_style_set; webstd/dom.js): id, property, value, important.
+        924 => match node_ok(doc, 0) {
+            Some(n) => match doc.sarko_inline_style_set(n, arg(1).str(), arg(2).str(), arg(3).int() != 0) {
+                Some(Some(css)) => {
+                    set_attr(r, n, "style", &css);
+                    r.doc.sarko_next_style_block = None;
+                    Ret::Str(css)
+                }
+                Some(None) => Ret::Bool(false),
+                None => Ret::Null,
+            },
+            None => Ret::Null,
+        },
         // classList one-token fast path (bindings/tokens.rs): id, mode, token, force (-1 none).
         923 => match node_ok(doc, 0) {
             Some(n) => {

@@ -219,9 +219,51 @@ impl BaseDocument {
         value: &str,
         important: bool,
     ) -> Option<String> {
-        let property_id = PropertyId::parse_enabled_for_all_content(property).ok()?;
         let mut block = self.parse_style_attr_block(style_attr);
+        self.sarko_apply_property(&mut block, property, value, important)?;
+        let mut css = CssStringWriter::new();
+        let _ = block.to_css(&mut css);
+        Some(css)
+    }
 
+    /// sarko patch: `element.style.setProperty()` on the element's parsed inline style. The
+    /// block the style attribute already parsed to is changed and serialized once; the new
+    /// block is handed to the attribute set (`sarko_next_style_block`), which then skips the
+    /// reparse. Returns the new attribute text, Some(None) when it is unchanged, None for an
+    /// invalid declaration or a non-element. The caller sets the `style` attribute to the text
+    /// (keeping every attribute-change step) and then clears `sarko_next_style_block`.
+    pub fn sarko_inline_style_set(
+        &mut self,
+        node_id: NodeId,
+        property: &str,
+        value: &str,
+        important: bool,
+    ) -> Option<Option<String>> {
+        let element = self.get_node(node_id)?.element_data()?;
+        let mut block = match &element.style_attribute {
+            Some(b) => b.read_with(&self.guard.read()).clone(),
+            None => PropertyDeclarationBlock::new(),
+        };
+        let current = element.attr(local_name!("style")).map(str::to_owned);
+        self.sarko_apply_property(&mut block, property, value, important)?;
+        let mut css = CssStringWriter::new();
+        let _ = block.to_css(&mut css);
+        if current.as_deref() == Some(css.as_str()) || (current.is_none() && css.is_empty()) {
+            return Some(None);
+        }
+        self.sarko_next_style_block = Some(block);
+        Some(Some(css))
+    }
+
+    /// Set (or, for an empty value, remove) one property in a declaration block.
+    fn sarko_apply_property(
+        &self,
+        block: &mut PropertyDeclarationBlock,
+        property: &str,
+        value: &str,
+        important: bool,
+    ) -> Option<()> {
+        let property_id = PropertyId::parse_enabled_for_all_content(property).ok()?;
         if value.trim().is_empty() {
             if let Some(first_declaration) = block.first_declaration_to_remove(&property_id) {
                 block.remove_property(&property_id, first_declaration);
@@ -245,12 +287,9 @@ impl BaseDocument {
             } else {
                 Importance::Normal
             };
-            sarko_set_declarations(&mut block, source, importance);
+            sarko_set_declarations(block, source, importance);
         }
-
-        let mut css = CssStringWriter::new();
-        let _ = block.to_css(&mut css);
-        Some(css)
+        Some(())
     }
 
     /// Remove `property` from a `style` attribute string

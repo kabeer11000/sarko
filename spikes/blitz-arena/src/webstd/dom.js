@@ -4,7 +4,7 @@
 // MutationObserver (pointer), URL / URLSearchParams (WHATWG,
 // via the url crate), TextEncoder / TextDecoder, crypto, requestIdleCallback.
 (function () {
-  const { N, OP, wrap, report } = globalThis.__sarko_webstd; // deleted by webstd/observers.js
+  const { N, OP, wrap, report, D: PD } = globalThis.__sarko_webstd; // deleted by webstd/observers.js
   const W = globalThis;
   const EP = Element.prototype, NP = Node.prototype;
   const def = (o, k, d) => Object.defineProperty(o, k, Object.assign({ configurable: true }, d));
@@ -268,7 +268,19 @@
         return v;
       },
       prio: (k) => D(2, attr(), k),
-      set: (k, v, imp) => { const t = attr(); write(t, D(3, t, k, v, imp ? 1 : 0)); },
+      set: (k, v, imp) => {
+        const t = attr(), i = imp ? 1 : 0;
+        const key = 3 + SEP + t + SEP + k + SEP + v + SEP + i;
+        const hit = memo.get(key);
+        // A repeated write (same text, property and value) is answered by the memo. A new one
+        // goes native while setAttribute is the native fast member (no hooks to run, no page
+        // override): the element's parsed block is changed and serialized once, and the
+        // attribute set skips the reparse (op 924: new text, false unchanged, null invalid).
+        if (hit !== undefined || PD.fastSetAttr === undefined || EP.setAttribute !== PD.fastSetAttr || !(el.__sarko_id >= 0)) { write(t, hit !== undefined ? hit : D(3, t, k, v, i)); return; }
+        const r = N(924, el.__sarko_id, k, v, i);
+        if (memo.size >= 512) memo.clear();
+        memo.set(key, r === false ? t : r);
+      },
       remove: (k) => { if (el.hasAttribute('style')) { const t = attr(); const r = D(4, t, k); if (r !== D(0, t)) write(t, r); } },
       setCss: (v) => el.setAttribute('style', D(0, v)),
     };
