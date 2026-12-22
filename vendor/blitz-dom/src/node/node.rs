@@ -1126,7 +1126,11 @@ impl Node {
     /// The parent's child at `idx`, its index hint primed so walking on from it is O(1).
     fn sibling_at(&self, idx: usize) -> Option<&Node> {
         let node = self.with(*self.tree()[self.parent?].children.get(idx)?);
-        node.child_index_hint.store(idx as u32, Ordering::Relaxed);
+        // Write only on change: parallel style traversal steps siblings from several threads,
+        // and unconditional stores would bounce the nodes' cache lines between them.
+        if node.child_index_hint.load(Ordering::Relaxed) != idx as u32 {
+            node.child_index_hint.store(idx as u32, Ordering::Relaxed);
+        }
         Some(node)
     }
 
