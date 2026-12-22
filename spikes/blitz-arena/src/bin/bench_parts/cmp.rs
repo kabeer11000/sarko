@@ -99,6 +99,9 @@ pub fn child(args: &[String]) {
             let _ = p.finish(&path);
         }
     };
+    if std::env::var_os("SARKO_ARENA_STATS").is_some() {
+        arena::stats::enable();
+    }
     let (mut app, _statics) = boot(&profile);
     app.renderer = Some(Renderer::offscreen(Want::GpuNoReadback, W as u32, H as u32));
     let mut buf = vec![0u32; W * H];
@@ -134,6 +137,9 @@ pub fn child(args: &[String]) {
     v["private_mb"] = r2(private as f64 / MIB);
     v["private_delta_mb"] = r2((private as f64 - mem0 as f64) / MIB);
     v["arena_mb"] = r2(app.tabs[0].arena().map_or(0, |a| a.used()) as f64 / MIB);
+    if std::env::var_os("SARKO_ARENA_STATS").is_some() {
+        v["arena_stats"] = arena_stats(&app);
+    }
 
     // Hover: the pointer jumps across a grid of spots; each move plus the frame it causes.
     let (vw, vh) = app.view();
@@ -218,4 +224,69 @@ pub fn markdown(s: &mut String, r: &Value) {
         );
     }
     let _ = writeln!(s);
+}
+
+/// SARKO_ARENA_STATS=1 (tasks/caches.md, item 3): what the tab's arena holds after load. DOM
+/// counts and struct sizes, attribute values (all / distinct bytes: what interning could
+/// save), text bytes, the JS heap; arena used minus these is style, layout and the rest.
+fn arena_stats(app: &App) -> Value {
+    use blitz_dom::node::NodeData;
+    let tab = &app.tabs[0];
+    let (Some(a), Some(r)) = (tab.arena(), tab.root()) else { return Value::Null };
+    let [js_heap, chunks, unused_chunks, nursery] = if r.js.has_ctx() { a.enter(|| blitz_arena::js::gc_stats(r.js.ctx as *mut blitz_arena::js::Context)) } else { [0; 4] };
+    let (live, free_small, free_large) = a.alloc_stats();
+    // Stacks of the live large blocks, for scripts/perf/prof.py (weighted by 16 KiB).
+    if let Some(d) = std::env::var_os("SARKO_PROF") {
+        let _ = std::fs::write(std::path::Path::new(&d).join("large-blocks.txt"), a.large_samples());
+    }
+    let doc = &r.doc;
+    let (mut nodes, mut elements, mut texts, mut attrs, mut attr_bytes, mut text_bytes, mut layout_data, mut inline_layouts) = (0usize, 0usize, 0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
+    let mut distinct: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    let mut distinct_classes: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    let (mut class_bytes, mut short_attr_bytes) = (0usize, 0usize);
+    let mut stack = vec![doc.root_node().id];
+    while let Some(id) = stack.pop() {
+        let Some(n) = doc.get_node(id) else { continue };
+        nodes += 1;
+        stack.extend(n.children.iter().copied());
+        match &n.data {
+            NodeData::Element(e) | NodeData::AnonymousBlock(e) => {
+                elements += 1;
+                layout_data += e.layout_data.is_some() as usize;
+                inline_layouts += e.inline_layout_data.is_some() as usize;
+                for at in e.attrs() {
+                    attrs += 1;
+                    attr_bytes += at.value.len();
+                    short_attr_bytes += if at.value.len() <= 64 { at.value.len() } else { 0 };
+                    if &*at.name.local == "class" {
+                        class_bytes += at.value.len();
+                        distinct_classes.insert(&at.value);
+                    }
+                    distinct.insert(&at.value);
+                }
+            }
+            NodeData::Text(t) => {
+                texts += 1;
+                text_bytes += t.content.len();
+            }
+            _ => {}
+        }
+    }
+    let distinct_bytes: usize = distinct.iter().map(|s| s.len()).sum();
+    json!({
+        "arena_mb": r2(a.used() as f64 / MIB), "js_heap_mb": r2(js_heap as f64 / MIB),
+        "gc_chunks": chunks, "gc_unused_chunks": unused_chunks, "nursery_mb": r2(nursery as f64 / MIB),
+        "allocs": a.class_counts().iter().map(|c| c.1).sum::<usize>(),
+        "alloc_hdr_mb": r2(a.class_counts().iter().filter(|c| c.0 > 0).map(|c| c.1 * 16).sum::<usize>() as f64 / MIB),
+        "alloc_classes": a.class_counts().iter().filter(|c| c.1 > 0).map(|c| format!("{}:{}", c.0, c.1)).collect::<Vec<_>>().join(" "),
+        "live_mb": r2(live as f64 / MIB), "free_small_mb": r2(free_small as f64 / MIB), "free_large_mb": r2(free_large as f64 / MIB),
+        "pages_mb": r2(a.used().saturating_sub(live + free_small + free_large) as f64 / MIB),
+        "nodes": nodes, "elements": elements, "texts": texts,
+        "size_node": std::mem::size_of::<blitz_dom::Node>(), "size_element_data": std::mem::size_of::<blitz_dom::node::ElementData>(),
+        "size_layout_data": std::mem::size_of::<blitz_dom::node::LayoutData>(),
+        "layout_data": layout_data, "inline_layouts": inline_layouts,
+        "attrs": attrs, "attr_value_kb": r2(attr_bytes as f64 / 1024.0), "attr_value_distinct_kb": r2(distinct_bytes as f64 / 1024.0),
+        "attr_value_short_kb": r2(short_attr_bytes as f64 / 1024.0), "class_kb": r2(class_bytes as f64 / 1024.0),
+        "class_distinct": distinct_classes.len(), "text_kb": r2(text_bytes as f64 / 1024.0),
+    })
 }

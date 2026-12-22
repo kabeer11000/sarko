@@ -280,3 +280,9 @@ pub fn collect_garbage(ctx: *mut Context) {
 pub fn heap_size(ctx: *mut Context) -> usize {
     Engine.heap_size(ctx)
 }
+
+/// GC memory counters (diagnostics, bench SARKO_ARENA_STATS): [GC heap bytes, GC chunks
+/// (1 MiB each), unused chunks, nursery bytes].
+pub fn gc_stats(ctx: *mut Context) -> [usize; 4] {
+    Engine.gc_stats(ctx)
+}

@@ -757,6 +757,10 @@ impl SpiderMonkey {
     pub fn heap_size(&self, ctx: *mut Context) -> usize {
         with_cx(ctx, |cx, _| unsafe { mozjs::jsapi::JS_GetGCParameter(cx, mozjs::jsapi::JSGCParamKey::JSGC_BYTES) as usize })
     }
+    pub fn gc_stats(&self, ctx: *mut Context) -> [usize; 4] {
+        use mozjs::jsapi::JSGCParamKey as K;
+        with_cx(ctx, |cx, _| [K::JSGC_BYTES, K::JSGC_TOTAL_CHUNKS, K::JSGC_UNUSED_CHUNKS, K::JSGC_NURSERY_BYTES].map(|k| unsafe { mozjs::jsapi::JS_GetGCParameter(cx, k) as usize }))
+    }
     pub fn new_realm(&self, parent: *mut Context, host: *mut c_void) -> *mut Context {
         // Contexts of a slot are already separate globals (realms) on the tab's runtime.
         // Safety: `parent` is an SmCtx made by `new_context`.

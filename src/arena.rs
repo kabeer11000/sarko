@@ -248,6 +248,10 @@ unsafe fn free_large(h: &mut Header, slot: usize, block: usize, size: usize) {
     }
 }
 
+// Allocation statistics (bench SARKO_ARENA_STATS): arena_stats.rs.
+#[path = "arena_stats.rs"]
+pub mod stats;
+
 unsafe fn arena_alloc(slot: usize, layout: Layout) -> *mut u8 {
     let h = unsafe { header(slot) };
     let align = layout.align().max(16);
@@ -262,6 +266,7 @@ unsafe fn arena_alloc(slot: usize, layout: Layout) -> *mut u8 {
         *((user - 8) as *mut usize) = user - block;
     }
     h.live += size;
+    stats::on_alloc(slot, user, size);
     user as *mut u8
 }
 
@@ -279,6 +284,7 @@ unsafe fn arena_free(ptr: *mut u8) {
     let h = unsafe { header(slot) };
     let (block, size) = unsafe { block_of(p) };
     h.live -= size;
+    stats::on_free(slot, p, size);
     if size <= MAX_SMALL {
         let c = CLASSES.partition_point(|&s| s < size);
         unsafe { *(block as *mut usize) = h.free[c] };
@@ -537,6 +543,44 @@ impl Arena {
         // Safety: the query only reads the address-space layout.
         let uncommitted: usize = outside(|| unsafe { os::query_pages(base, top) }.iter().filter(|r| r.2 == 0).map(|r| r.1).sum());
         top - uncommitted
+    }
+
+    /// Allocator bytes: (live, free in small-class lists, free large blocks). `used()` minus
+    /// these is page-granular memory an engine took through `reserve`/commit hooks plus headers
+    /// (bench SARKO_ARENA_STATS). Walks the free lists: diagnostics only.
+    pub fn alloc_stats(&self) -> (usize, usize, usize) {
+        shared::locked(self.slot(), || {
+            // Safety: the slot is mapped while `self` lives and its lock is held; free lists
+            // link blocks inside the slot ([next] for small, [next, size] for large).
+            unsafe {
+                let h = header(self.slot());
+                let mut small = 0;
+                for (c, &size) in CLASSES.iter().enumerate() {
+                    let mut b = h.free[c];
+                    while b != 0 {
+                        small += size;
+                        b = *(b as *const usize);
+                    }
+                }
+                let (mut large, mut b) = (0, h.large);
+                while b != 0 {
+                    large += *((b + 8) as *const usize);
+                    b = *(b as *const usize);
+                }
+                (h.live, small, large)
+            }
+        })
+    }
+
+    /// Live allocations per size class (arena_stats.rs; zero unless enabled).
+    pub fn class_counts(&self) -> Vec<(usize, usize)> {
+        stats::class_counts(self.slot())
+    }
+
+    /// This arena's live large blocks as profiler sample lines (arena_stats.rs).
+    pub fn large_samples(&self) -> String {
+        let base = slot_base(self.slot());
+        stats::large_samples(base, base + SLOT_SIZE)
     }
 
     /// Drop all contents, keep the slot (used on navigation).
