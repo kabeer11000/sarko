@@ -6,9 +6,10 @@
 # x86_64 only (the Windows cross builds and the x86_64 Linux port need it). Tries the zones
 # and types in order; spot capacity in a zone comes and goes.
 set -euo pipefail
+export MSYS_NO_PATHCONV=1   # Git Bash would rewrite /dev/sda1 into a Windows path
 REGION=us-east-1
 AMI="${SARKO_VM_AMI:-ami-0a084a1652a5603a3}"      # Ubuntu 24.04 x86_64 (the owner's first VM)
-SG="${SARKO_VM_SG:-sg-0f21063df99ed57fb}"         # SSH from the owner's IP only
+SG="${SARKO_VM_SG:-sg-046e8c1259cf9573a}"         # SSH from the owner's IP only
 TYPES="${SARKO_VM_TYPES:-m6id.2xlarge m5d.2xlarge m6id.4xlarge}"
 ZONES="${SARKO_VM_ZONES:-us-east-1c us-east-1a us-east-1d us-east-1b us-east-1f}"
 PUB=$(cat "$HOME/.ssh/id_ed25519.pub")
