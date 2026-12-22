@@ -75,15 +75,24 @@ function frames(presents, from, to) {
 
 const frameLog = (cdp, s, since = 0) => cdp.send('Sarko.getFrameLog', { sinceUs: since }, s);
 
-// The scroller under the viewport centre and how far it can scroll (px, capped).
+// The page's main scroller and how far it can scroll (px, capped): the document, or the visible
+// overflow:auto/scroll element with the most to scroll (inner panes such as icon.kitchen's icon
+// grid; the element under the viewport centre missed those). x/y: the middle of its visible box.
 const SCROLL_RANGE = `(() => {
-  const x = innerWidth / 2, y = innerHeight / 2;
-  let best = Math.max(0, (document.scrollingElement || document.documentElement).scrollHeight - innerHeight);
-  for (let e = document.elementFromPoint(x, y); e && e !== document.documentElement; e = e.parentElement) {
+  const doc = Math.max(0, (document.scrollingElement || document.documentElement).scrollHeight - innerHeight);
+  let best = { range: doc, x: innerWidth / 2, y: innerHeight / 2 };
+  for (const e of document.querySelectorAll('*')) {
     const o = getComputedStyle(e).overflowY;
-    if ((o === 'auto' || o === 'scroll') && e.scrollHeight - e.clientHeight > best) best = e.scrollHeight - e.clientHeight;
+    if (o !== 'auto' && o !== 'scroll') continue;
+    const range = e.scrollHeight - e.clientHeight;
+    if (range <= best.range) continue;
+    const r = e.getBoundingClientRect();
+    const l = Math.max(r.left, 0), t = Math.max(r.top, 0), rr = Math.min(r.right, innerWidth), b = Math.min(r.bottom, innerHeight);
+    if (rr - l < 50 || b - t < 50) continue;
+    best = { range, x: (l + rr) / 2, y: (t + b) / 2 };
   }
-  return Math.min(best, 3000);
+  best.range = Math.min(best.range, 3000);
+  return best;
 })()`;
 
 async function attachFirstPage(cdp) {
@@ -115,10 +124,9 @@ async function screenshot(cdp, s, file) {
 }
 
 async function scrollTest(cdp, s, sarko) {
-  const range = await evaluate(cdp, s, SCROLL_RANGE);
+  const { range, x, y } = await evaluate(cdp, s, SCROLL_RANGE);
   if (!(range > 200)) return { range, skipped: 'not scrollable' };
-  const vp = await evaluate(cdp, s, '[innerWidth, innerHeight]');
-  const g = d => cdp.send('Input.synthesizeScrollGesture', { x: vp[0] / 2, y: vp[1] / 2, xDistance: 0, yDistance: d, speed: 2400, gestureSourceType: 'mouse' }, s, 30000);
+  const g = d => cdp.send('Input.synthesizeScrollGesture', { x, y, xDistance: 0, yDistance: d, speed: 2400, gestureSourceType: 'mouse' }, s, 30000);
   const t0 = sarko ? (await frameLog(cdp, s, Number.MAX_SAFE_INTEGER)).now : 0;
   await g(-range);
   await g(range);
