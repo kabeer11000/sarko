@@ -7,6 +7,41 @@ use crate::engine::{App, Root};
 use crate::js;
 use blitz_dom::{BaseDocument, EventDriver, NodeId, local_name};
 
+/// HTML "rules for parsing integers" prefix check: a tabindex counts only when it is a valid
+/// integer (optional whitespace and sign, then digits); `tabindex=invalid` does not make an
+/// element focusable.
+fn valid_tabindex(v: &str) -> bool {
+    let v = v.trim_start_matches([' ', '\t', '\n', '\x0c', '\r']);
+    let v = v.strip_prefix(['-', '+']).unwrap_or(v);
+    v.starts_with(|c: char| c.is_ascii_digit())
+}
+
+/// Whether element `id` is a focusable area for focus() (HTML "focusable area"): not disabled,
+/// and focusable by default or with a valid tabindex. Blitz's default set is corrected for
+/// `<input type=hidden>` (never) and `<summary>` (only the first summary child of a
+/// `<details>`, the details' summary).
+fn focusable_area(doc: &BaseDocument, id: NodeId) -> bool {
+    let Some(n) = doc.get_node(id) else { return false };
+    let Some(e) = n.element_data() else { return false };
+    if e.has_attr(local_name!("disabled")) {
+        return false;
+    }
+    if e.attr(local_name!("tabindex")).is_some_and(valid_tabindex) {
+        return true;
+    }
+    if !e.is_focussable {
+        return false;
+    }
+    match &*e.name.local {
+        "input" => !e.attr(local_name!("type")).is_some_and(|t| t.eq_ignore_ascii_case("hidden")),
+        "summary" => n.parent.and_then(|p| doc.get_node(p)).is_some_and(|p| {
+            p.element_data().is_some_and(|pe| &*pe.name.local == "details")
+                && p.children.iter().find(|&&c| doc.get_node(c).and_then(|c| c.element_data()).is_some_and(|ce| &*ce.name.local == "summary")) == Some(&id)
+        }),
+        _ => true,
+    }
+}
+
 /// Focusable elements in tree order (tabindex >= 0, not disabled).
 pub(super) fn focus_order(doc: &BaseDocument) -> Vec<NodeId> {
     let mut out = Vec::new();
@@ -91,10 +126,7 @@ pub(crate) fn native(p: *mut Root, op: i32, a: &[js::Arg]) -> js::Ret {
         // elements that are neither focusable by default nor have a tabindex, nodes outside
         // the document (Blitz's rules, as for clicks).
         // ponytail: "being rendered" (display:none), inert and delegatesFocus are not checked.
-        let focusable = doc.get_node(id).is_some_and(|n| {
-            n.flags.is_in_document()
-                && n.element_data().is_some_and(|e| !e.has_attr(local_name!("disabled")) && (e.is_focussable || e.attr(local_name!("tabindex")).is_some()))
-        });
+        let focusable = doc.get_node(id).is_some_and(|n| n.flags.is_in_document() && focusable_area(doc, id));
         // Already focused: set_focus_to changes nothing and queues no events.
         if !focusable || !doc.set_focus_to(id) {
             return js::Ret::Undef;
