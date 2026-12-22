@@ -94,6 +94,8 @@ pub struct JsState {
     pub shadow: Shadow,
     /// Document character encoding and TextDecoder streams (webstd/encoding.rs).
     pub text: crate::webstd::encoding::State,
+    /// CompressionStream / DecompressionStream coders in progress (webstd/compress.rs).
+    pub compress: crate::webstd::compress::State,
     /// Navigation Timing of this document (observers stream, webstd/perf.js `__sarko_nav`):
     /// [navigation start, response start, response end, body bytes, status], wall ms.
     pub nav_timing: Option<[f64; 5]>,
@@ -232,6 +234,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, boot_js!("webstd/internals.js"), "sarko:internals"); // shadow-dom: ElementInternals
         laps.lap("platform");
         js::eval(ctx, boot_js!("webstd/encoding.js"), "sarko:encoding"); // webstd: TextEncoder/Decoder (also in workers)
+        js::eval(ctx, boot_js!("webstd/compression.js"), "sarko:compression"); // Compression Streams (webstd/compress.rs)
         laps.lap("encoding");
         js::eval(ctx, boot_js!("webstd/dom.js"), "sarko:webstd"); // webstd: CSSOM, geometry, URL, crypto
         if let Some(t) = root(p).js.nav_timing {
@@ -1475,6 +1478,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         1100..=1119 => crate::webstd::cssom::native(p, op, a), // cssom: declarations, CSS.supports, style sheets
         1120..=1139 => crate::devtools::native(op, a), // devtools: page.js replies (src/devtools)
         1140..=1149 => crate::webstd::fonts::native(p, op, a), // sitefix: CSS Font Loading (FontFace, document.fonts)
+        1150..=1159 => crate::webstd::compress::native(p, op, a), // Compression Streams (webstd/compression.js)
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }

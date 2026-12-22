@@ -39,7 +39,7 @@ E:/Software/ref/taffy-zw.diff (both disposable). Review done 2026-12-22 by three
 ## Port list, ranked
 | # | What | ZeroWeb | sarko target | Effort | Impact | Notes |
 |---|---|---|---|---|---|---|
-| 1 | CompressionStream/DecompressionStream | crates/engine/src/js_dom_bridge/compress.rs:183-690 | native ops + TransformStream binding near webstd/streams*.js | S | WPT compression 0/319 today | global stream table -> per-stream state; deps already in lock (flate2, crc32fast, brotli) |
+| 1 | DONE 2026-12-22 (0/319 -> 298/319; flate2/brotli write coders, not their hand framing) CompressionStream/DecompressionStream | crates/engine/src/js_dom_bridge/compress.rs:183-690 | native ops + TransformStream binding near webstd/streams*.js | S | WPT compression 0/319 today | global stream table -> per-stream state; deps already in lock (flate2, crc32fast, brotli) |
 | 2 | Import maps (scopes, null blocking, merge, normalisation) | crates/script-sandbox/src/import_map.rs | replaces exact/prefix `import_map` in jsdom.rs | S | no-build/esm.sh/importmap-rails sites | pure data, serde_json + url already present |
 | 3 | Gradient interpolation spaces (Stylo method -> peniko interpolation_cs/hue) | (own code; theirs clamps to sRGB u8) | vendor/blitz-paint gradient.rs, vello_encoding ramp_cache.rs | S | many of 66 failing gradient tests | |
 | 4 | corner-shape formulas (css-borders-4 3.9.4.2) | crates/engine/src/paint/helpers.rs:159-345 | vendor/blitz-paint kurbo_css css_box.rs, non_uniform_radii.rs | M | most of 208/240 failing | drop 4 env OnceLocks |
