@@ -171,6 +171,29 @@ Open-ended MSE (no endOfStream) reports HAVE_ENOUGH_DATA only with 10 s buffered
 (fixed lookahead, not a download-rate estimate); autoplay starts at HAVE_FUTURE_DATA, as in
 Chromium. WPT media-source 126 -> 145 of 579, no regressions.
 
+### WebIDL surface round 2 (2026-12-23)
+- document's members are on Document.prototype (own keys: `location` only, as in Edge);
+  interface objects and namespaces on the global are not enumerable, attributes/operations are
+  (Object.keys(window) no longer lists ~180 constructors); window's EventTarget methods come from
+  Window.prototype; operation lengths come from the spec IDL (tools/webidl-gen/lengths.mjs ->
+  bindings/generated/idl-lengths.js, 805 operations of 43 interfaces).
+- Notifications API (webstd/navigator.js): permission stays "default" (no prompt UI yet).
+- WPT: dom +15, webidl +5, html/dom +1, no regressions (html/webappapis, user-activation equal).
+- Live check after these: still 0802 -> 0803 (unchanged).
+- navigator.serviceWorker: not added. A container whose register() always rejects would be a
+  stub, not the feature; a real one needs a service worker runtime (fetch interception, cache
+  storage, lifecycle), a stream of its own.
+- Boot cost (same binary, base vs new boot JS via SARKO_BOOT_JS_DIR, 7 alternating runs, under
+  load from another agent): conform-last 9.2 -> 16.0 ms, totals within noise (115.3 vs 113.5).
+  ponytail: the naming/length pass rewrites ~1100 functions per document; the upgrade is
+  declaring names and parameter lists where boot scripts define the functions.
+- What is left that a script can see and sarko can honestly change: Document.prototype
+  inheriting Element.prototype and localStorage/Storage (recaptcha stream), SpiderMonkey's
+  Error.stack/messages (engine), WebGL renderer not ANGLE (real adapter reported), no PDF viewer.
+  Edge flips 0803 -> 0801 on the UA string alone (HeadlessEdg vs Edg); sarko's UA claims
+  Chrome compatibility while the engine is SpiderMonkey, which BotGuard can tell apart. That
+  mismatch may be what remains; not changed (it would need a different UA policy, owner call).
+
 ## Coordination (2026-12-23)
 Already implemented on the youtube branch (recaptcha's "Shared findings" lists some of these; do
 not redo them): BarProp locationbar/menubar/personalbar/scrollbars/statusbar/toolbar,
