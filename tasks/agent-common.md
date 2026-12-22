@@ -3,7 +3,10 @@
 Read E:/Software/sarko/CLAUDE.md first: hibernation invariants, gates, performance rules and git
 rules are binding. Work only in your worktree C:/sarko-wt/<stream> (branch <stream>, off master).
 
-Builds (several agents run at once; keep this machine responsive):
+Builds (several agents run at once; keep this machine responsive). The lead assigns each stream
+one build machine so both stay busy: the VM (4 slots) or this PC (2 slots, 16 GB RAM). Use the
+one named in your brief; if none is named, check `ssh sarko-linux 'for i in 1 2 3 4; do flock -n
+/mnt/nvme/sarko/slot.$i true && echo free; done'` and build locally when the VM shows no free slot.
 - Prefer the Linux build VM: from your worktree
   `bash E:/Software/sarko/scripts/linux-vm/run.sh <stream> 'cargo xwin build --target x86_64-pc-windows-msvc -p blitz-arena --release --bin browser --bin sarko_content'`
   then `bash E:/Software/sarko/scripts/linux-vm/run.sh --fetch <stream> C:/sarko-build/<stream>-vm browser.exe browser.map sarko_content.exe sarko_content.map`
