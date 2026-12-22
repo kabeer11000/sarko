@@ -153,6 +153,25 @@ struct BorderSide {
 }
 
 impl ElementCx<'_, '_> {
+    /// Whether all four border sides are solid, opaque and non-empty.
+    pub(super) fn border_is_opaque(&self) -> bool {
+        let b = self.style.get_border();
+        let current = self.style.clone_color();
+        let w = self.frame.border_width;
+        [
+            (b.border_top_style, &b.border_top_color, w.y0),
+            (b.border_right_style, &b.border_right_color, w.x1),
+            (b.border_bottom_style, &b.border_bottom_color, w.y1),
+            (b.border_left_style, &b.border_left_color, w.x0),
+        ]
+        .into_iter()
+        .all(|(style, color, width)| {
+            style == BorderStyle::Solid
+                && width > 0.0
+                && color.resolve_to_absolute(&current).as_srgb_color().components[3] >= 1.0
+        })
+    }
+
     /// Draw all borders for a node
     pub(crate) fn draw_border(&self, scene: &mut impl PaintScene) {
         let border = self.style.get_border();
@@ -193,7 +212,8 @@ impl ElementCx<'_, '_> {
         let uniform_solid = sides
             .iter()
             .all(|side| side.style == BorderStyle::Solid && side.color == color);
-        if uniform_solid {
+        // sarko patch: shaped corners are not rounded rects or ellipses.
+        if uniform_solid && frame.corner_shapes.is_none() {
             let bw = frame.border_width;
             let uniform_width = bw.x0 == bw.y0 && bw.x0 == bw.x1 && bw.x0 == bw.y1 && bw.x0 > 0.0;
             if uniform_width && color.components[3] > 0.0 {
@@ -264,12 +284,24 @@ impl ElementCx<'_, '_> {
         // and inner halves of a `groove`/`ridge`).
         let mut borders: SmallVec<[(Color, BezPath); 8]> = SmallVec::new();
 
+        // sarko patch: on a shaped box every edge's path is the whole border ring
+        // (`CssBox::border_edge_shape`). Identical solid-like sides fill it once; otherwise
+        // each edge is drawn right away inside the wedge it owns.
+        let shaped = frame.corner_shapes.is_some();
+        let uniform_ring = shaped
+            && sides.iter().all(|s| s.style == sides[0].style && s.color == sides[0].color)
+            && matches!(sides[0].style, BorderStyle::Solid | BorderStyle::Double);
         let edges = [Edge::Top, Edge::Right, Edge::Bottom, Edge::Left];
         for (edge, side) in edges.into_iter().zip(sides) {
             let color = side.color;
-            if color.components[3] <= 0.0 {
+            if color.components[3] <= 0.0 || (uniform_ring && edge != Edge::Top) {
                 continue;
             }
+            let wedge = shaped && !uniform_ring;
+            if wedge {
+                scene.push_clip_layer(Fill::NonZero, self.transform, &frame.edge_wedge(edge));
+            }
+            let first = borders.len();
 
             match side.style {
                 // `none`/`hidden` produce a zero-width border during layout, but
@@ -321,6 +353,12 @@ impl ElementCx<'_, '_> {
                 BorderStyle::Solid => {
                     borders.push((color, frame.border_edge_shape(edge)));
                 }
+            }
+            if wedge {
+                for (color, path) in borders.drain(first..) {
+                    scene.fill(Fill::NonZero, self.transform, color, None, &path, AntiAliasing::Enabled);
+                }
+                scene.pop_layer();
             }
         }
 

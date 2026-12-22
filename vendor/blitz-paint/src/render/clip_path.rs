@@ -54,9 +54,18 @@ impl ElementCx<'_, '_> {
                 let reference_box = self.resolve_geometry_box(geometry_box);
                 self.basic_shape_to_path(basic_shape, reference_box)
             }
+            // sarko patch: a <geometry-box> clips to that box's contour, with its
+            // border-radius and corner-shape (css-masking 1, css-borders-4 3.9.4).
             ClipPath::Box(geometry_box) => {
-                let reference_box = self.resolve_geometry_box(geometry_box);
-                Some(Rect::from(reference_box).into_path(0.1))
+                let mut path = match geometry_box {
+                    ShapeGeometryBox::ShapeBox(ShapeBox::PaddingBox) => self.frame.padding_box_path(),
+                    ShapeGeometryBox::FillBox | ShapeGeometryBox::ShapeBox(ShapeBox::ContentBox) => {
+                        self.frame.content_box_path()
+                    }
+                    _ => self.frame.border_box_path(),
+                };
+                path.apply_affine(kurbo::Affine::scale(1.0 / self.scale));
+                Some(path)
             }
         }
     }

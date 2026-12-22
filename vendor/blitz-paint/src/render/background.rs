@@ -1,7 +1,7 @@
 use super::{ALMOST_OPAQUE, ElementCx, to_image_quality, to_peniko_image};
 use crate::color::{Color, ToColorColor};
 use crate::gradient::to_peniko_gradient;
-use anyrender::{AntiAliasing, NonUniformRoundedRect, PaintScene};
+use anyrender::{AntiAliasing, PaintScene};
 use blitz_dom::CopyStyleGetters;
 use blitz_dom::NodeId;
 use blitz_dom::node::{ImageData, ImageResourceData, SpecialElementData};
@@ -136,7 +136,16 @@ impl ElementCx<'_, '_> {
         // The background color is clipped by the clip of the last layer in the list
         let last_clip = *get_cyclic(&bg_styles.background_clip.0, layer_count - 1);
         let background_clip: BoxModelBox = last_clip.into();
-        let background_clip_path = self.box_path(background_clip);
+        let background_clip_path = match (background_clip, self.frame.corner_shapes) {
+            // sarko patch: under an opaque border a shaped background stops halfway into the
+            // border, so its anti-aliased edge never lies under the border's and tints it.
+            (BoxModelBox::BorderBox, Some(shapes)) if self.border_is_opaque() => {
+                let w = self.frame.border_width;
+                let half = kurbo::Insets::new(w.x0 / 2.0, w.y0 / 2.0, w.x1 / 2.0, w.y1 / 2.0);
+                crate::kurbo_css::CssShape::Path(shapes.contour(self.frame.border_box - half))
+            }
+            _ => self.box_path(background_clip),
+        };
 
         // Draw background color (if any)
         let mut text_run = last_clip == StyloBackgroundClip::Text;
@@ -215,7 +224,7 @@ impl ElementCx<'_, '_> {
     }
 
     /// The path of the given CSS box model box for this element
-    pub(super) fn box_path(&self, css_box: BoxModelBox) -> NonUniformRoundedRect {
+    pub(super) fn box_path(&self, css_box: BoxModelBox) -> crate::kurbo_css::CssShape {
         match css_box {
             BoxModelBox::BorderBox => self.frame.border_box_shape(),
             BoxModelBox::PaddingBox => self.frame.padding_box_shape(),

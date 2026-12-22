@@ -116,6 +116,11 @@ impl BaseDocument {
 
         // Propagate damage flags (from mutation and restyles) up and down the tree
         self.propagate_damage_flags(root_node_id);
+        // sarko patch: counters and list markers; nodes whose generated text changed are
+        // damaged, which the second (flag-gated, so short) propagation spreads.
+        if crate::layout::counters::resolve_counters(self, root_node_id) {
+            self.propagate_damage_flags(root_node_id);
+        }
         timer.record_time("damage");
 
         // Fix up tree for layout (insert anonymous blocks as necessary, etc)

@@ -409,7 +409,16 @@ pub(crate) fn compute_layout_damage(old: &ComputedValues, new: &ComputedValues) 
             }
         }
 
-        new.is_pseudo_style() && old.get_counters().content != new.get_counters().content
+        // sarko patch: counter properties feed the counter walk, which runs on construction.
+        let (old_counters, new_counters) = (old.get_counters(), new.get_counters());
+        if old_counters.counter_reset != new_counters.counter_reset
+            || old_counters.counter_increment != new_counters.counter_increment
+            || old_counters.counter_set != new_counters.counter_set
+        {
+            return true;
+        }
+
+        new.is_pseudo_style() && old_counters.content != new_counters.content
     };
 
     let text_shaping_needs_recollect = || {
