@@ -1283,7 +1283,12 @@ impl BaseDocument {
     /// it so that stale NodeIds are never dereferenced after the slot is freed.
     pub(crate) fn remove_node_from_tree(&mut self, node_id: NodeId) -> Option<Node> {
         self.clear_interaction_state_for_removed_node(node_id);
-        self.nodes.remove(node_id)
+        let node = self.nodes.remove(node_id);
+        // sarko patch: a context root owns its `::first-letter` box, which no children list holds.
+        if let Some(first_letter) = node.as_ref().and_then(|n| n.element_data()?.first_letter.as_deref()) {
+            crate::layout::first_letter::free_first_letter(self, first_letter);
+        }
+        node
     }
 
     /// The nearest element ancestor of `node_id` that is still in the

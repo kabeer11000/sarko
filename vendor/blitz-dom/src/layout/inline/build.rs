@@ -15,7 +15,7 @@ use crate::{
     layout::list::BULLET_FONT_FAMILY,
     layout::replaced::is_inline_box_element,
     node::{
-        InlineLayoutBox, InlineLayoutBoxKind, ListItemLayout, ListItemLayoutPosition, Marker,
+        FirstLetter, InlineLayoutBox, InlineLayoutBoxKind, ListItemLayout, ListItemLayoutPosition, Marker,
         TextBrush, TextLayout,
     },
     text::parley::stylo_to_parley,
@@ -122,7 +122,11 @@ pub(crate) fn build_inline_layout_into(
     let boxes = &mut text_layout.boxes;
     boxes.clear();
 
-    build_inline_children(&mut builder, boxes, nodes, root_node);
+    // sarko patch: the `::first-letter` box (layout/first_letter.rs)
+    let first_letter = root_node
+        .element_data()
+        .and_then(|el| el.first_letter.as_deref().copied());
+    build_inline_children(&mut builder, boxes, nodes, root_node, first_letter);
 
     let (text, offset_map) = builder.build_into(&mut text_layout.layout);
     text_layout.text = text;
@@ -174,15 +178,16 @@ pub(crate) fn build_inline_layout_into(
         boxes: &mut Vec<InlineLayoutBox>,
         nodes: &crate::NodeTree,
         node: &crate::Node,
+        first_letter: Option<FirstLetter>,
     ) {
         if let Some(before_id) = node.before() {
-            build_inline_layout_recursive(builder, boxes, nodes, before_id);
+            build_inline_layout_recursive(builder, boxes, nodes, before_id, first_letter);
         }
         for &child_id in node.children.iter() {
-            build_inline_layout_recursive(builder, boxes, nodes, child_id);
+            build_inline_layout_recursive(builder, boxes, nodes, child_id, first_letter);
         }
         if let Some(after_id) = node.after() {
-            build_inline_layout_recursive(builder, boxes, nodes, after_id);
+            build_inline_layout_recursive(builder, boxes, nodes, after_id, first_letter);
         }
     }
 
@@ -191,6 +196,7 @@ pub(crate) fn build_inline_layout_into(
         boxes: &mut Vec<InlineLayoutBox>,
         nodes: &crate::NodeTree,
         node_id: NodeId,
+        first_letter: Option<FirstLetter>,
     ) {
         let node = &nodes[node_id];
 
@@ -232,7 +238,7 @@ pub(crate) fn build_inline_layout_into(
                         });
                         builder
                             .push_modified_span(properties.into_iter().flatten(), text_transform);
-                        build_inline_children(builder, boxes, nodes, node);
+                        build_inline_children(builder, boxes, nodes, node, first_letter);
                         builder.pop_span();
                     }
                     (DisplayOutside::Inline, DisplayInside::Flow)
@@ -252,7 +258,7 @@ pub(crate) fn build_inline_layout_into(
                                     ..Default::default()
                                 });
                             builder.push_span(style, text_transform);
-                            build_inline_children(builder, boxes, nodes, node);
+                            build_inline_children(builder, boxes, nodes, node, first_letter);
                             builder.pop_span();
                         }
                     }
@@ -299,7 +305,18 @@ pub(crate) fn build_inline_layout_into(
                     }
                 };
             }
-            NodeData::Text(data) => builder.push_text(node_id, &data.content),
+            NodeData::Text(data) => {
+                let split = first_letter
+                    .filter(|f| f.text == node_id)
+                    .and_then(|f| Some((f.pe, data.content.get(f.len as usize..)?)));
+                match split {
+                    Some((pe, rest)) => {
+                        build_inline_layout_recursive(builder, boxes, nodes, pe, None);
+                        builder.push_text(node_id, rest);
+                    }
+                    None => builder.push_text(node_id, &data.content),
+                }
+            }
             NodeData::Comment { .. } => {
                 // node.remove_damage(CONSTRUCT_DESCENDENT | CONSTRUCT_FC | CONSTRUCT_BOX);
             }

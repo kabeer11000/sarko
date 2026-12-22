@@ -59,7 +59,6 @@ svg = [
     "dep:resvg",
     "dep:svgtypes",
     "dep:png",
-    "dep:icu_properties",
 ]
 system-fonts = ["parley/system"]
 text-transform-icu = ["parley_web/text-transform-icu"]
@@ -110,10 +109,10 @@ version = "0.22"
 [dependencies.html-escape]
 version = "0.2.13"
 
+# sarko patch: not optional, `::first-letter` needs general categories (layout/first_letter.rs)
 [dependencies.icu_properties]
 version = "2.3"
 features = ["compiled_data"]
-optional = true
 default-features = false
 
 [dependencies.image]

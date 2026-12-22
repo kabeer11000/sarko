@@ -77,6 +77,8 @@ Measured with the bench + corpus, not by feel:
   focus-area scores (report.py interop); top layout/paint failure clusters -- reftest.md
 - [done] P1 Grid lanes (masonry), text-overflow, line-clamp/-webkit-line-clamp; css-grid reftests
   805 -> 1139, css-overflow 200 -> 322; subgrid and nested-block line-clamp remain -- wpt-grid.md
+- [wip] P1 CSS2 and css-text reftests: ::first-letter (CSS2 4724 -> 5084), inline box edges
+  (margin/border/padding of inline elements) next; tables and ::first-line remain -- wpt-css2.md
 - [todo] P2 Printing / PDF output, @page
 - [wip] P1 CSSOM: getComputedStyle resolved values, CSSStyleDeclaration, document.styleSheets
   rules, CSS.supports, all native over Stylo; script-blocking style sheets -- cssom.md
