@@ -13,6 +13,9 @@ SG="${SARKO_VM_SG:-sg-046e8c1259cf9573a}"         # SSH from the owner's IP only
 TYPES="${SARKO_VM_TYPES:-m6id.2xlarge m5d.2xlarge m6id.4xlarge}"
 ZONES="${SARKO_VM_ZONES:-us-east-1c us-east-1a us-east-1d us-east-1b us-east-1f}"
 PUB=$(cat "$HOME/.ssh/id_ed25519.pub")
+# SARKO_VM_ONDEMAND=1: on-demand (~$0.47/h) instead of spot, which can be reclaimed mid-build.
+market="--instance-market-options MarketType=spot,SpotOptions={SpotInstanceType=one-time,InstanceInterruptionBehavior=terminate}"
+[ -n "${SARKO_VM_ONDEMAND:-}" ] && market=
 # cloud-init: this machine's key for ubuntu; the local NVMe (instance store) at /mnt/nvme.
 userdata=$(cat <<EOF
 #!/bin/bash
@@ -27,7 +30,7 @@ for type in $TYPES; do
     [ "$subnet" = None ] && continue
     id=$(aws ec2 run-instances --region $REGION --image-id "$AMI" --instance-type "$type" \
       --subnet-id "$subnet" --security-group-ids "$SG" \
-      --instance-market-options 'MarketType=spot,SpotOptions={SpotInstanceType=one-time,InstanceInterruptionBehavior=terminate}' \
+      $market \
       --block-device-mappings 'DeviceName=/dev/sda1,Ebs={VolumeSize=100,VolumeType=gp3,DeleteOnTermination=true}' \
       --user-data "$userdata" --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=sarko-build}]' \
       --query 'Instances[0].InstanceId' --output text 2>/dev/null) || continue
