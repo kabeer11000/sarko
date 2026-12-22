@@ -458,7 +458,7 @@
       const tag = N(OP.tag, id);
       const C = tag === 'sarko-fragment' || tag === '#document-fragment' ? DocumentFragment : tag === 'sarko-shadow-root' ? ShadowRoot : tagClass[tag] || HTMLElement;
       o = B.reflect(id, C.prototype);
-      if (pendingIs !== null) { o.__is = pendingIs; pendingIs = null; }
+      if (pendingIs !== null) { o.__is = pendingIs; pendingIs = null; N(OP.defined, id, 0); } // an is value: undefined until upgraded
       // Upgrade when first seen only if created now (createElement) or connected; detached
       // trees and template contents stay undefined until connected (see react()).
       if (autoUpgrade && registry.size && (tag.includes('-') || local.size) && (creating || N(47, id))) { const D2 = defFor(tag, tag.includes('-') ? null : isOf(o, id)); if (D2) upgrade(o, D2); }
