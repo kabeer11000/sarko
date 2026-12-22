@@ -772,6 +772,9 @@ impl DocumentMutator<'_> {
                     | local_name!("src")
                     | local_name!("srcdoc")
                     | local_name!("span")
+                    // sarko patch: the placeholder text is laid out at box construction
+                    // (layout/placeholder.rs); pages often set it after the input is in the tree.
+                    | local_name!("placeholder")
             );
         // A table's `cellpadding` is a presentational hint on its cells, not on the table.
         let restyles_cells = *attr == local_name!("cellpadding")
