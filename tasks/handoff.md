@@ -1,5 +1,15 @@
 # Lead handoff (resume point)
 
+## 2026-12-22 evening
+- 88ab19b1 native matchMedia (Stylo MediaList, ops 1104/1105), Screen/ScreenOrientation, real
+  monitor size (common::report_screen, op 1106), fine pointer + hover in the Stylo device,
+  navigator.userAgentData. Fixes "sites render like a tablet". cssom-view WPT 1114 -> 1240/2206,
+  0 regressions. scripts/gate/device-probe.mjs compares what pages see against Edge.
+- e6d4107a canvas-host merged (sarko-host --selftest-canvas 0 failures; worktree + build dir removed).
+- c3359a2b removed the stale preview bin (broken since e0d889b8).
+- Running: full WPT on master in C:/sarko-build/wpt-master (th.json, then reftest.json);
+  Speedometer agents sp-query / sp-style (worktrees C:/sarko-wt/sp-*).
+
 ## 2026-12-22 resumed. Direction update from the owner
 - Goals unchanged: efficient, performant, compatible; all paused streams continue.
 - Embedding target changed: a new Rust, canvas-only host links sarko in-process and draws
