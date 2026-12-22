@@ -130,6 +130,31 @@
   // keydown since the last cancel"; the per-window group limit is not modelled.
   const watchers = [];
   let historyActivation = false;
+
+  // https://html.spec.whatwg.org/#user-activation-data-model: sticky and transient activation
+  // from trusted activation-triggering input events (keydown other than Escape, mousedown,
+  // pointerdown, pointerup of non-mouse pointers, touchend). Transient activation lasts 5 s.
+  const ACTIVATION_MS = 5000;
+  let lastActivation = -Infinity, hasBeenActive = false;
+  const isActive = () => performance.now() - lastActivation < ACTIVATION_MS;
+  const consumeActivation = () => { lastActivation = -Infinity; };
+  const activationEvent = (ev) => {
+    if (!ev.isTrusted) return;
+    if (ev.type === 'keydown' && (ev.key === 'Escape' || ev.key === 'Shift' || ev.key === 'Control' || ev.key === 'Alt' || ev.key === 'Meta')) return;
+    if (ev.type === 'pointerup' && ev.pointerType === 'mouse') return;
+    lastActivation = performance.now();
+    hasBeenActive = true;
+  };
+  for (const t of ['keydown', 'mousedown', 'pointerdown', 'pointerup', 'touchend']) W.addEventListener(t, activationEvent, true);
+  class UserActivation {
+    get hasBeenActive() { return hasBeenActive; }
+    get isActive() { return isActive(); }
+  }
+  ctor(UserActivation);
+  if (W.navigator && !('userActivation' in W.navigator)) {
+    const ua = Object.create(UserActivation.prototype);
+    Object.defineProperty(W.navigator, 'userActivation', { get: () => ua, configurable: true, enumerable: true });
+  }
   function establishWatcher(cancelAction, closeAction, enabled) {
     const w = { cancelAction, closeAction, enabled, active: true, running: false };
     watchers.push(w);
@@ -779,5 +804,5 @@
   };
 
   // forms.js: the button/input activation behavior after its form owner steps.
-  W.__sarko_html = { activate, init(f) { F = f; } };
+  W.__sarko_html = { activate, init(f) { F = f; }, isActive, consumeActivation };
 })();

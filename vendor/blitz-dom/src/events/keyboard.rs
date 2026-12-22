@@ -108,6 +108,11 @@ impl BaseDocument {
         match event {
             GeneratedTextInputEvent::Input => {
                 let value = input_data.editor.raw_text().to_string();
+                // sarko patch: a user edit sets the dirty value flag and becomes the value.
+                let ctl = element_data.sarko_control.get_or_insert_default();
+                ctl.dirty = true;
+                ctl.user_edit = true;
+                ctl.value = Some(value.clone());
                 self.queue_ua_event(
                     node_id,
                     DomEventData::Input(BlitzInputEvent { value }),

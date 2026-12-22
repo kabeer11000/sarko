@@ -920,7 +920,11 @@ fn create_text_editor(doc: &mut BaseDocument, input_element_id: NodeId, is_multi
         .map(|s| stylo_to_parley::base_direction(s.clone_direction(), s.clone_unicode_bidi()))
         .unwrap_or(parley::BaseDirection::Auto);
 
-    let initial_text = if is_multiline {
+    // sarko patch: a value set through the DOM (SarkoControl) wins over the defaults.
+    let explicit = node.element_data().and_then(|e| e.sarko_control.as_ref()?.value.clone());
+    let initial_text = if let Some(v) = explicit {
+        v
+    } else if is_multiline {
         node.text_content()
     } else {
         node.attr(local_name!("value")).unwrap_or("").to_string()

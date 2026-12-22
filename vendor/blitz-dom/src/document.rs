@@ -1069,8 +1069,9 @@ impl BaseDocument {
         let Some(is_checked) = el.checkbox_input_checked() else {
             return false;
         };
-        let checked = !is_checked;
-        el.set_checkbox_input_checked(checked);
+        let _ = is_checked;
+        let checked = !el.sarko_checkedness(); // sarko patch: HTML checkedness, dirty flag
+        el.sarko_set_checkedness(checked, true);
 
         checked
     }
@@ -1091,7 +1092,7 @@ impl BaseDocument {
             let checked = i == target_radio_id;
             self.snapshot_node_and(i, ElementState::CHECKED, |node| {
                 if let Some(el) = node.element_data_mut() {
-                    el.set_checkbox_input_checked(checked);
+                    el.sarko_set_checkedness(checked, checked); // sarko patch: checkedness
                 }
                 node.mark_ancestors_dirty();
             });
@@ -2136,6 +2137,49 @@ impl BaseDocument {
             self.snapshot_node_state_only(node_id);
         }
         cb(&mut self.nodes[node_id]);
+    }
+
+    /// sarko patch: set a checkbox/radio's checkedness from the DOM (`checked` IDL setter,
+    /// radio group rule), restyling `:checked`; `dirty` sets the dirty checkedness flag.
+    pub fn sarko_set_checked(&mut self, node_id: NodeId, on: bool, dirty: bool) {
+        if self.nodes.get(node_id).and_then(|n| n.element_data()).is_none() {
+            return;
+        }
+        self.snapshot_node_and(node_id, ElementState::CHECKED, |node| {
+            if let Some(e) = node.element_data_mut() {
+                e.sarko_set_checkedness(on, dirty);
+            }
+            node.mark_ancestors_dirty();
+        });
+        self.has_changes = true;
+        self.change_gen += 1;
+    }
+
+    /// sarko patch: the raw text of a text control's editor (input/textarea that has been
+    /// laid out), for the embedder's form control value model.
+    pub fn sarko_editor_text(&self, node_id: NodeId) -> Option<&str> {
+        Some(self.nodes.get(node_id)?.element_data()?.text_input_data()?.editor.raw_text())
+    }
+
+    /// sarko patch: the editor selection of a text control as (anchor, focus) byte offsets.
+    pub fn sarko_editor_selection(&self, node_id: NodeId) -> Option<(usize, usize)> {
+        let sel = self.nodes.get(node_id)?.element_data()?.text_input_data()?.editor.raw_selection();
+        Some((sel.anchor().index(), sel.focus().index()))
+    }
+
+    /// sarko patch: replace a text control editor's text (when `text` is given) and select the
+    /// byte range `sel` (anchor, focus). No-op for a control without an editor.
+    pub fn sarko_editor_set(&mut self, node_id: NodeId, text: Option<&str>, sel: Option<(usize, usize)>) {
+        let Some(input) = self.nodes.get_mut(node_id).and_then(|n| n.element_data_mut()).and_then(|e| e.text_input_data_mut()) else { return };
+        let font_ctx = &mut self.font_ctx.lock().unwrap();
+        if let Some(t) = text {
+            input.set_text(font_ctx, &mut self.layout_ctx, t);
+        }
+        if let Some((a, f)) = sel {
+            let mut driver = input.editor.driver(font_ctx, &mut self.layout_ctx);
+            driver.select_byte_range(a, f);
+        }
+        self.shell_provider.request_redraw();
     }
 
     /// sarko patch: set or clear a state bit page JS owns (HTML popover/dialog, kept by the

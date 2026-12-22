@@ -47,7 +47,29 @@ pub(crate) fn parse_classes(value: &str) -> ThinVec<Atom> {
     value.split_ascii_whitespace().map(Atom::from).collect()
 }
 
+/// sarko patch: HTML form control state the embedder owns (spikes/blitz-arena/src/html/
+/// forms.rs): the value once it is no longer the default (`None` = derived from the `value`
+/// attribute or textarea text), the dirty value / dirty checkedness flags, and the selection
+/// (UTF-16 offsets into the relevant value; direction 0 none, 1 forward, 2 backward).
+/// Cloning copies it except the selection (HTML cloning steps for input/textarea).
+#[derive(Clone, Debug, Default)]
+pub struct SarkoControl {
+    pub value: Option<String>,
+    pub dirty: bool,
+    /// The value was last changed by a user edit (tooLong / tooShort only apply then).
+    pub user_edit: bool,
+    /// The checkedness once it is no longer the default (`None` = the `checked` attribute).
+    pub checked: Option<bool>,
+    pub dirty_checked: bool,
+    pub sel_start: u32,
+    pub sel_end: u32,
+    pub sel_dir: u8,
+}
+
 pub struct ElementData {
+    /// sarko patch: form control state (see `SarkoControl`).
+    pub sarko_control: Option<Box<SarkoControl>>,
+
     /// The elements tag name, namespace and prefix
     pub name: QualName,
 
@@ -326,6 +348,9 @@ impl Clone for ElementData {
     /// styled or laid out.
     fn clone(&self) -> Self {
         Self {
+            // sarko patch: the cloning steps copy value, dirty flags and checkedness; the
+            // clone's selection starts at the beginning.
+            sarko_control: self.sarko_control.as_ref().map(|c| Box::new(SarkoControl { sel_start: 0, sel_end: 0, sel_dir: 0, ..(**c).clone() })),
             name: self.name.clone(),
             id: self.id.clone(),
             classes: self.classes.clone(),
@@ -445,6 +470,7 @@ impl ElementData {
             .unwrap_or_default();
 
         let mut data = ElementData {
+            sarko_control: None,
             name,
             id: id_attr_atom,
             classes,
@@ -701,6 +727,53 @@ impl ElementData {
     /// Set the checked state of a checkbox/radio input, keeping the
     /// `ElementState::CHECKED` bit (used for `:checked` selector matching and
     /// invalidation) in sync with the special data.
+    /// sarko patch: the `checked` content attribute was added or removed: it sets the
+    /// checkedness only while the dirty checkedness flag is false (HTML input element).
+    pub fn sarko_checked_attr_changed(&mut self, present: bool) {
+        if self.sarko_control.as_ref().is_some_and(|c| c.dirty_checked) {
+            return;
+        }
+        if let Some(c) = self.sarko_control.as_mut() {
+            c.checked = None;
+        }
+        self.sarko_show_checked(present);
+    }
+
+    /// sarko patch: the HTML checkedness (explicit, else the `checked` attribute).
+    pub fn sarko_checkedness(&self) -> bool {
+        self.sarko_control.as_ref().and_then(|c| c.checked).unwrap_or_else(|| self.has_attr(local_name!("checked")))
+    }
+
+    /// sarko patch: set the checkedness; `dirty` sets the dirty checkedness flag.
+    pub fn sarko_set_checkedness(&mut self, on: bool, dirty: bool) {
+        let c = self.sarko_control.get_or_insert_default();
+        c.checked = Some(on);
+        c.dirty_checked |= dirty;
+        self.sarko_show_checked(on);
+    }
+
+    /// The checkbox/radio rendering state and `:checked` follow the checkedness (other input
+    /// types keep their checkedness without matching `:checked`).
+    fn sarko_show_checked(&mut self, on: bool) {
+        let checkable = self.attr(local_name!("type")).is_some_and(|t| t.eq_ignore_ascii_case("checkbox") || t.eq_ignore_ascii_case("radio"));
+        if checkable {
+            self.set_checkbox_input_checked(on);
+        }
+    }
+
+    /// sarko patch: whether the `value` attribute still drives the control's value (dirty
+    /// value flag false); a change of it drops a materialized value.
+    pub fn sarko_value_attr_changed(&mut self) -> bool {
+        match self.sarko_control.as_mut() {
+            Some(c) if c.dirty => false,
+            Some(c) => {
+                c.value = None;
+                true
+            }
+            None => true,
+        }
+    }
+
     pub fn set_checkbox_input_checked(&mut self, checked: bool) {
         if let Some(is_checked) = self.checkbox_input_checked_mut() {
             *is_checked = checked;

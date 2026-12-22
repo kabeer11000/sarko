@@ -51,9 +51,10 @@ form controls write the value attribute (no dirty value flag, no sanitization, n
 - UA CSS: the popover rules outside Gecko's pref media query (default.css, sarko patch).
 - Hibernation: all state is in the JS heap / JsState (tab arena); no globals.
 - Not done (ponytail): top layer paint order (popovers render with position:fixed in tree
-  order), modal inertness ("blocked by a modal dialog"), dialog insertion steps (a parsed
-  `<dialog open>` gets its close watcher on first requestClose), history-action user
-  activation (approximated), anchor positioning.
+  order), modal inertness ("blocked by a modal dialog"), insertion steps of a parsed
+  `<dialog open>` (it gets its close watcher on first requestClose; removed and reinserted
+  open dialogs are handled), history-action user activation (approximated), anchor
+  positioning, interestfor.
 
 ### Numbers (popover/dialog/commandfor/details step)
 Base = lead's master build (db07e52c era), same machine, `--wpt html/semantics/`:
@@ -64,6 +65,43 @@ Base = lead's master build (db07e52c era), same machine, `--wpt html/semantics/`
   tests flip on both exes (flaky); interestfor-iframe-popover.tentative.html is 0/6 on both
   but OK -> TIMEOUT (hidePopover used to throw at once; interestfor itself is missing).
   No subtest regressions.
+
+### Form controls (src/html/forms.rs + dates.rs, ops 1182-1194)
+- The HTML value model natively: value modes (value / default / default-on / filename), the
+  dirty value flag, value sanitization for every input type (date/month/week/time/
+  datetime-local/number/range/color/email/url microsyntaxes in dates.rs, unit test
+  `html::dates::tests`), "update an input element's type" (from the `type` attribute hook),
+  checkedness with the dirty checkedness flag (IDL setter, radio groups, user toggles,
+  reset), the textarea API value, form reset per control, valueAsNumber / valueAsDate,
+  stepUp / stepDown, and the text control selection APIs (selectionStart/End/Direction,
+  setSelectionRange, select(), setRangeText, coalesced `select` events).
+- State: blitz-dom `ElementData::sarko_control` (SarkoControl: value once not default,
+  dirty, user_edit, checked, dirty_checked, selection), so it lives in the tab arena and the
+  cloning steps copy it (selection reset). Blitz patches: the `value` / `checked` attributes
+  only drive a non-dirty control; a user edit (keyboard Input event) sets dirty + user_edit;
+  an editor created later starts from the explicit value; checkbox/radio toggles keep the
+  HTML checkedness. Blitz's editor only displays the value: values set through the DOM are
+  pushed into it, and editor text that differs from what was pushed (typing, paste, drop)
+  becomes the value.
+- forms.js keeps the IDL glue: value/checked/selection/valueAs*/stepUp/showPicker; validity
+  tooLong/tooShort only for user-edited values; form submission reads the native value
+  (forms/submit.rs `text_value`, `checked`).
+- `<meter>` IDL (boundaries and actual value), showPicker() (mutability, transient user
+  activation; no picker UI), navigator.userActivation (sticky/transient activation from
+  trusted input events, popover.js).
+- Scripts: the script block's type from `type`/`language` per "prepare the script element"
+  (JavaScript MIME type essence match), and scripts inserted through the DOM while a parser
+  script runs now run at once; only document.write'n scripts wait (op 1195 flags the write).
+
+## Next (not started)
+- img: srcset/sizes parsing and source selection, currentSrc, naturalWidth/Height, decode()
+  (~1500 subtests in embedded-content/the-img-element). Stylo already has
+  `SourceSizeList::parse/evaluate`; Blitz loads `src` only (layout/load_image), so the
+  selected URL has to drive the request.
+- :valid/:invalid/:user-valid state bits from native validity (selectors/pseudo-classes).
+- select element (453): HTMLOptionsCollection, selectedness algorithm, appearance:base-select.
+- template-for / streamAppendHTMLUnsafe (tentative, ~550), JSON/text modules (import
+  attributes in the SpiderMonkey options, ~210).
 
 ## How to reproduce
 ```

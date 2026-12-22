@@ -411,6 +411,9 @@ impl DocumentMutator<'_> {
         }
 
         if *attr == local_name!("value") {
+            if !element.sarko_value_attr_changed() {
+                return; // sarko patch: a dirty value ignores the attribute
+            }
             if let Some(input_data) = element.text_input_data_mut() {
                 // Update text input value
                 input_data.set_text(
@@ -443,7 +446,7 @@ impl DocumentMutator<'_> {
             if (tag, attr) == tag_and_attr!("input", "checked")
                 && element.checkbox_input_checked().is_some()
             {
-                set_input_checked_state(element, value.to_string());
+                element.sarko_checked_attr_changed(true); // sarko patch: presence, dirty flag
             }
             if img_src {
                 self.load_image(node_id);
@@ -458,7 +461,7 @@ impl DocumentMutator<'_> {
         }
 
         if (tag, attr) == tag_and_attr!("input", "checked") {
-            set_input_checked_state(element, value.to_string());
+            element.sarko_checked_attr_changed(true); // sarko patch: presence, dirty flag
         } else if (tag, attr) == tag_and_attr!("img", "src")
             || (cfg!(feature = "svg")
                 && element.name.ns == ns!(svg)
@@ -558,7 +561,7 @@ impl DocumentMutator<'_> {
         }
 
         // Update text input value
-        if name.local == local_name!("value") {
+        if name.local == local_name!("value") && element.sarko_value_attr_changed() {
             if let Some(input_data) = element.text_input_data_mut() {
                 input_data.set_text(
                     &mut self.doc.font_ctx.lock().unwrap(),
@@ -588,7 +591,7 @@ impl DocumentMutator<'_> {
             element.flush_style_attribute(&self.doc.guard, &self.doc.url.url_extra_data());
             node.set_restyle_hint(RestyleHint::RESTYLE_STYLE_ATTRIBUTE);
         } else if (tag, attr) == tag_and_attr!("input", "checked") {
-            element.set_checkbox_input_checked(false);
+            element.sarko_checked_attr_changed(false); // sarko patch: dirty checkedness flag
         } else if (tag, attr) == tag_and_attr!("canvas", "src") {
             self.recompute_is_animating = true;
         } else if (tag, attr) == tag_and_attr!("link", "href") {
@@ -1611,7 +1614,7 @@ impl<'doc> DocumentMutator<'doc> {
         if let ("input", Some("checkbox" | "radio")) = (tagname, type_attr) {
             let element = self.doc.nodes[target_id].element_data_mut().unwrap();
             if element.checkbox_input_checked().is_none() {
-                let checked = element.has_attr(local_name!("checked"));
+                let checked = element.sarko_checkedness(); // sarko patch: checkedness set before
                 element.special_data = SpecialElementData::CheckboxInput(checked);
                 element.set_checkbox_input_checked(checked);
             }
@@ -1660,23 +1663,8 @@ fn is_data_url(url: &str) -> bool {
         .is_some_and(|scheme| scheme.eq_ignore_ascii_case("data:"))
 }
 
-fn set_input_checked_state(element: &mut ElementData, value: String) {
-    let Ok(checked) = value.parse() else {
-        return;
-    };
-    match element.special_data {
-        SpecialElementData::CheckboxInput(_) => element.set_checkbox_input_checked(checked),
-        // If we have just constructed the element, set the node attribute,
-        // and NodeSpecificData will be created from that later
-        // this simulates the checked attribute being set in html,
-        // and the element's checked property being set from that
-        SpecialElementData::None => element.attrs.push(Attribute {
-            name: qual_name!("checked", html),
-            value: checked.to_string(),
-        }),
-        _ => {}
-    }
-}
+// sarko patch: set_input_checked_state (parsed "true"/"false") replaced by
+// ElementData::sarko_checked_attr_changed (attribute presence, dirty checkedness flag).
 
 /// Type that allows mutable access to the viewport
 /// And syncs it back to stylist on drop.
