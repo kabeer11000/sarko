@@ -3,7 +3,7 @@
 // input) and screenshot after each click. Prints exceptions and console errors/warnings.
 //
 //   node tools/compat/rcprobe.mjs <browser.exe|--edge> <url> <out dir> [--click=x,y]... [--wait=ms]
-//        [--after=ms] [--eval=expr]...
+//        [--after=ms] [--eval=expr]... [--hib]
 //
 // Writes 0.png (before clicks), 1.png, 2.png ... (after each click) into <out dir>.
 
@@ -78,6 +78,14 @@ for (const pt of opts('click')) {
   await sleep(+(opts('after')[0] ?? 6000));
   await shot(++n);
   await evals();
+  // --hib (sarko only): hibernate and revive the tab after the first click, so the next clicks
+  // run against the revived arena (frames, entangled ports, challenge state).
+  if (n === 1 && argv.includes('--hib') && !edge) {
+    const h = await c.send('Sarko.hibernate', {}, s, 60000);
+    const r = await c.send('Sarko.revive', {}, s, 60000);
+    console.log('HIB', JSON.stringify(h), 'REVIVE', JSON.stringify(r));
+    await sleep(1500);
+  }
 }
 c.close();
 spawn('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { stdio: 'ignore' });
