@@ -472,11 +472,7 @@ fn collect_layout_children_with_wrap(
                 doc.nodes[id].remove_damage(CONSTRUCT_BOX | CONSTRUCT_DESCENDENT | CONSTRUCT_FC);
             });
 
-            match crate::util::parse_svg(
-                outer_html.as_bytes(),
-                &doc.font_ctx,
-                Some((&doc.url, &doc.image_cache)),
-            ) {
+            match doc.parse_inline_svg(&outer_html) {
                 Ok(svg) => {
                     doc.get_node_mut(container_node_id)
                         .unwrap()
