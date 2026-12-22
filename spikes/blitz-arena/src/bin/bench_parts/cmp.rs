@@ -106,7 +106,9 @@ pub fn child(args: &[String]) {
     let t0 = Instant::now();
     app.new_tab(&url);
     app.active = 0;
+    let pr = prof("load");
     let d = firstload::drive(&mut app, 0, &mut buf, t0, Duration::from_secs(cap));
+    done(pr);
     let t = &app.tabs[0].load.t;
     let (fcp, settled) = (t.first_paint_ms, t.last_resolve_ms);
     let mut v = json!({ "url": url, "loaded": d.loaded, "fcp_ms": fcp.map_or(Value::Null, r2), "settled_ms": r2(settled), "title": app.tabs[0].title.clone() });
