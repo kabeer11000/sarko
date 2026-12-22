@@ -59,6 +59,10 @@ pub const OPS: &[(&str, i32)] = &[
     ("checked", 416),
     ("location", 417),
     ("setValue", 418),
+    ("setChecked", 419),
+    ("userEdited", 420),
+    ("selection", 421),
+    ("setSelection", 422),
 ];
 
 /// A file chosen for an <input type=file>, bytes copied into the tab arena.
@@ -224,6 +228,22 @@ fn node(doc: &BaseDocument, a: &Arg) -> Option<NodeId> {
         Arg::Num(n) if *n > 0.0 => Some(NodeId::from_u64(*n as u64)).filter(|&id| doc.get_node(id).is_some()),
         _ => None,
     }
+}
+
+fn utf16_len(s: &str) -> usize {
+    s.chars().map(char::len_utf16).sum()
+}
+
+/// The byte offset in `s` at UTF-16 offset `u` (clamped to the end, never inside a character).
+fn byte_at_utf16(s: &str, u: f64) -> usize {
+    let mut n = 0.0;
+    for (i, c) in s.char_indices() {
+        if n >= u {
+            return i;
+        }
+        n += c.len_utf16() as f64;
+    }
+    s.len()
 }
 
 fn latin1(b: &[u8]) -> String {
@@ -497,6 +517,42 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
         // dirty), without touching the value attribute. False: not a text control.
         "setValue" => match node(&r.doc, arg(0)) {
             Some(n) => Ret::Bool(r.doc.mutate().set_text_control_value(n, arg(1).str(), arg(2).int() != 0)),
+            None => Ret::Bool(false),
+        },
+        // setChecked(id, checked, dirty): checkedness of a checkbox or radio; dirty 1 (IDL
+        // setter), 0 (reset), -1 (unchecked by its radio group: flag unchanged). False: neither.
+        // userEdited(id): the text control's value was last changed by a user edit.
+        "userEdited" => Ret::Bool(node(&r.doc, arg(0)).and_then(|n| r.doc.get_node(n)?.element_data()?.text_input_data().map(|t| t.user_edited)).unwrap_or(false)),
+        // selection(id): [start, end] of a text control's selection in UTF-16 code units (the
+        // value's length for an element without an editor).
+        "selection" => {
+            let doc: &BaseDocument = &r.doc;
+            let Some(n) = node(doc, arg(0)) else { return Ret::List(vec![0.0, 0.0]) };
+            match doc.get_node(n).and_then(|x| x.element_data()?.text_input_data()) {
+                Some(t) => {
+                    let text = t.editor.raw_text();
+                    let range = t.editor.raw_selection().text_range();
+                    Ret::List(vec![utf16_len(&text[..range.start]) as f64, utf16_len(&text[..range.end]) as f64])
+                }
+                None => {
+                    let len = utf16_len(&submit::text_value(doc, n)) as f64;
+                    Ret::List(vec![len, len])
+                }
+            }
+        }
+        // setSelection(id, start, end): UTF-16 offsets, clamped to the value.
+        "setSelection" => {
+            let Some(n) = node(&r.doc, arg(0)) else { return Ret::Undef };
+            let Some(text) = r.doc.get_node(n).and_then(|x| x.element_data()?.text_input_data()).map(|t| t.editor.raw_text().to_string()) else { return Ret::Undef };
+            let (s, e) = (byte_at_utf16(&text, arg(1).num()), byte_at_utf16(&text, arg(2).num()));
+            r.doc.with_text_input(n, |mut d| d.select_byte_range(s, e.max(s)));
+            Ret::Undef
+        }
+        "setChecked" => match node(&r.doc, arg(0)) {
+            Some(n) => {
+                let dirty = match arg(2).int() { 1 => Some(true), 0 => Some(false), _ => None };
+                Ret::Bool(r.doc.mutate().set_checkedness(n, arg(1).int() != 0, dirty))
+            }
             None => Ret::Bool(false),
         },
         _ => Ret::Throw(format!("unknown forms op {opn}")),

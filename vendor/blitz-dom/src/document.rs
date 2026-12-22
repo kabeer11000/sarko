@@ -1071,6 +1071,7 @@ impl BaseDocument {
         };
         let checked = !is_checked;
         el.set_checkbox_input_checked(checked);
+        el.dirty_checkedness = true; // sarko patch: a user toggle sets the dirty checkedness flag
 
         checked
     }
@@ -1092,6 +1093,7 @@ impl BaseDocument {
             self.snapshot_node_and(i, ElementState::CHECKED, |node| {
                 if let Some(el) = node.element_data_mut() {
                     el.set_checkbox_input_checked(checked);
+                    el.dirty_checkedness |= checked; // sarko patch: the radio the user picked
                 }
                 node.mark_ancestors_dirty();
             });

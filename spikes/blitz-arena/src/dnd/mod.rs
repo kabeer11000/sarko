@@ -498,6 +498,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
 fn mark_dirty(doc: &mut BaseDocument, id: NodeId) {
     if let Some(t) = doc.get_node_mut(id).and_then(|n| n.element_data_mut()).and_then(|e| e.text_input_data_mut()) {
         t.dirty = true;
+        t.user_edited = true;
     }
 }
 

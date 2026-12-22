@@ -102,6 +102,11 @@ pub struct ElementData {
 
     /// The element's template contents (\<template\> elements only)
     pub template_contents: Option<NodeId>,
+
+    /// sarko patch: the HTML dirty checkedness flag of a checkbox or radio input. Set by the
+    /// `checked` IDL setter and user toggles; while set, the `checked` content attribute
+    /// (`defaultChecked`) no longer changes the checkedness.
+    pub dirty_checkedness: bool,
     // /// Whether the node is a [HTML integration point] (https://html.spec.whatwg.org/multipage/#html-integration-point)
     // pub mathml_annotation_xml_integration_point: bool,
 
@@ -340,6 +345,7 @@ impl Clone for ElementData {
             list_item_data: self.list_item_data.clone(),
             select_label: None,
             template_contents: self.template_contents,
+            dirty_checkedness: self.dirty_checkedness,
 
             // Runtime state: reset to defaults.
             presentational_hints: OnceLock::new(),
@@ -457,6 +463,7 @@ impl ElementData {
             select_label: None,
             special_data: SpecialElementData::None,
             template_contents: None,
+            dirty_checkedness: false,
             background_images: ThinVec::new(),
             mask_images: ThinVec::new(),
 

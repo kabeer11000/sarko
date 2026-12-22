@@ -199,6 +199,28 @@ body { font-family: sans-serif; margin: 20px }
     f.remove();
     check('input dirty value flag: value vs defaultValue, form reset', a && b && c && d);
   })();
+  // Checkbox checkedness: the checked setter (dirty: defaultChecked no longer applies), and
+  // click() toggling before dispatch, undone when cancelled, then input and change.
+  (() => {
+    const c = document.createElement('input');
+    c.type = 'checkbox';
+    document.body.appendChild(c);
+    const ev = [];
+    c.addEventListener('click', () => ev.push('click:' + c.checked));
+    c.addEventListener('input', () => ev.push('input'));
+    c.addEventListener('change', () => ev.push('change'));
+    c.checked = true;
+    const a = c.checked && !c.hasAttribute('checked');
+    c.click();
+    const b = !c.checked && ev.join() === 'click:false,input,change';
+    c.addEventListener('click', (e) => e.preventDefault(), { once: true });
+    c.click();
+    const d = !c.checked && ev.join() === 'click:false,input,change,click:true';
+    c.defaultChecked = true;
+    const e = !c.checked && c.hasAttribute('checked');
+    c.remove();
+    check('checkbox checked setter, click() activation and cancel, dirty checkedness', a && b && d && e);
+  })();
   // DOM replace all: removed children script still holds stay valid nodes.
   (() => {
     const host = document.createElement('div');

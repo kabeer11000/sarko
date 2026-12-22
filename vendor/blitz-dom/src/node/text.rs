@@ -38,6 +38,9 @@ pub struct TextInputData {
     /// sarko patch: the HTML dirty value flag. Set by user edits and the `value` IDL setter;
     /// while set, changes to the `value` content attribute (`defaultValue`) leave the value alone.
     pub dirty: bool,
+    /// sarko patch: the value was last changed by a user edit (not by script): constraint
+    /// validation's tooLong / tooShort only apply then.
+    pub user_edited: bool,
 }
 
 // FIXME: Implement Clone for PlainEditor
@@ -48,6 +51,7 @@ impl Clone for TextInputData {
         let mut clone = TextInputData::new(self.is_multiline);
         clone.editor.set_text(self.editor.raw_text());
         clone.dirty = self.dirty;
+        clone.user_edited = self.user_edited;
         clone
     }
 }
@@ -63,6 +67,7 @@ impl TextInputData {
             content_box_subpixel_offset: taffy::Point::ZERO,
             placeholder: None,
             dirty: false,
+            user_edited: false,
         }
     }
 
