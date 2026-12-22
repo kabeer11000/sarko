@@ -103,6 +103,24 @@ body { font-family: sans-serif; margin: 20px }
   // compat: an element id never shadows an interface the boot scripts define (Wikipedia's
   // <h2 id="History">), and pages own node.__id (Lit stores reactive property `id` there: Reddit).
   check('named access does not shadow History/Storage; pages own node.__id', (() => { 'use strict'; const d = document.createElement('div'); let ok; try { d.__id = 7; box.appendChild(d); ok = d.__id === 7 && d.parentNode === box && d.isConnected; d.remove(); } catch (e) { ok = false; } return ok && typeof History === 'function' && history instanceof History && typeof Storage === 'function' && window.History !== document.getElementById('History'); })());
+  // youtube: what attestation scripts check (tasks/youtube.md). Platform functions are built-ins
+  // in every realm (an iframe's toString on the parent's functions), with WebIDL names and tags;
+  // the initial about:blank is complete; navigator.languages matches Accept-Language.
+  check('platform functions are native in every realm, named and tagged', (() => {
+    const f = document.createElement('iframe'); box.appendChild(f);
+    const w = f.contentWindow;
+    const nat = (fn, name) => w.Function.prototype.toString.call(fn) === 'function ' + name + '() {\n    [native code]\n}' && Function.prototype.toString.call(fn) === w.Function.prototype.toString.call(fn);
+    const parts = {
+      toString: nat(document.createElement, 'createElement') && nat(EventTarget.prototype.addEventListener, 'addEventListener') && nat(Object.getOwnPropertyDescriptor(Navigator.prototype, 'userAgent').get, 'userAgent'),
+      name: document.createElement.name === 'createElement', tag: String(document.createEvent('MouseEvents')) === '[object MouseEvent]',
+      blank: w.document.readyState === 'complete', dpr: w.devicePixelRatio === devicePixelRatio, screen: w.screen.width === screen.width,
+      nav: navigator.languages.join() === 'en-US,en' && navigator.hardwareConcurrency >= 1 && String(navigator.userActivation) === '[object UserActivation]' && String(locationbar) === '[object BarProp]',
+    };
+    f.remove();
+    const bad = Object.keys(parts).filter((k) => !parts[k]);
+    if (bad.length) document.getElementById('results').append(' [' + bad.join(',') + ' dpr ' + devicePixelRatio + ' screen ' + screen.width + ']');
+    return !bad.length;
+  })());
   // compat: identical scoped shadow styles are kept once (Reddit: 1290 copies, 122 MB of CSS);
   // a copy takes the CSS over when the element carrying it leaves the document.
   check('shared shadow <style> survives its first carrier leaving', (() => {
@@ -230,6 +248,12 @@ body { font-family: sans-serif; margin: 20px }
     setTimeout(() => res(log[0] === 'micro' && log.includes('msg:1') && log.indexOf('t1') < log.indexOf('t2')), 50);
   });
   const all = [
+    later('Fullscreen API: requestFullscreen without activation rejects; exitFullscreen without one rejects', (() => {
+      const d = document.createElement('div'); box.appendChild(d);
+      let err = 0; d.addEventListener('fullscreenerror', () => err++);
+      return d.requestFullscreen().then(() => false, (e) => e instanceof TypeError && document.fullscreenElement === null && document.fullscreenEnabled === true)
+        .then((a) => document.exitFullscreen().then(() => false, (e) => a && e instanceof TypeError && err === 1)).finally(() => d.remove());
+    })()),
     later('setTimeout', new Promise((r) => setTimeout(() => { document.getElementById('later').textContent = 'timer fired'; r(true); }, 30))),
     later('fetch', fetch(location.href).then((r) => r.text()).then((t) => { document.getElementById('fetched').textContent = 'fetched ' + t.length + ' bytes'; return t.includes('js test'); })),
     later('event loop: microtask, timers in order, MessageChannel', loopOrder),
