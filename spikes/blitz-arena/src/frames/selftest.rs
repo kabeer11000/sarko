@@ -68,6 +68,26 @@ fn relations(app: &mut App, c: &mut Checks, when: &str) {
     let got = settle(app, 5, |app| eval(app, "__msgs.length") == "2");
     let m = eval(app, "JSON.stringify(__msgs.sort())");
     c.check(&format!("{when}: postMessage round trips (data, origin, source)"), got && m == r#"[[{"echo":"hi","name":"kid"},"null","same"],["boxed:yo:null","null","boxed"]]"#, m);
+    // A MessageChannel end transferred into the cross-origin frame: a message queued on it
+    // before the transfer follows it, replies come back through the entangled port, and a port
+    // transferred over the cross-realm port arrives too.
+    eval(app, &format!("(__ch = new MessageChannel(), __pm = [], __ch.port1.onmessage = (e) => __pm.push(e.data), __ch.port1.postMessage('early'), {B}.contentWindow.postMessage('ch', '*', [__ch.port2]), __ch.port1.postMessage('a', [new MessageChannel().port1]), 1)"));
+    let got = settle(app, 5, |app| eval(app, "__pm.length") == "2");
+    let m = eval(app, "__pm.join()");
+    c.check(&format!("{when}: MessagePort transferred to a cross-origin frame"), got && m == "port:early:0:,port:a:1:", m);
+    // A worker started by a frame runs and answers (frames tick their own web state).
+    eval(app, &format!("(__msgs = [], {B}.contentWindow.postMessage('worker', '*'), 1)"));
+    let got = settle(app, 5, |app| eval(app, "__msgs.length") == "1");
+    let m = eval(app, "__msgs[0] && __msgs[0][0]");
+    c.check(&format!("{when}: a frame's worker answers with trusted messages"), got && m == r#"worker:[2,true,""]:true"#, m);
+}
+
+/// After a cross-process revive: the channel entangled across realms before hibernating.
+fn old_channel(app: &mut App, c: &mut Checks) {
+    eval(app, "(__pm = [], __ch.port1.postMessage('again'), 1)");
+    let got = settle(app, 5, |app| eval(app, "__pm.length") == "1");
+    let m = eval(app, "__pm.join()");
+    c.check("after cross-process revive: cross-realm MessagePort still entangled", got && m == "port:again:0:", m);
 }
 
 pub fn run(app: &mut App, child: bool) -> bool {
@@ -78,6 +98,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
         app.active = 0;
         app.ensure_live();
         settle(app, 5, |app| eval(app, "frames.length") == "2");
+        old_channel(app, &mut c);
         relations(app, &mut c, "after cross-process revive");
         println!("child: {} passed, {} failed", c.0, c.1);
         return c.1 == 0;

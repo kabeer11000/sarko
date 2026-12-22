@@ -13,13 +13,14 @@
     userAgent: ua, appVersion: String(ua || '').replace(/^Mozilla\//, ''), appName: 'Netscape', appCodeName: 'Mozilla', product: 'Gecko',
     // languages: the Accept-Language list the network layer sends; hardwareConcurrency: the
     // logical processors (both from jsdom.rs, like the UA).
-    platform: old.platform || 'Win32', language: (g.__sarko_langs || [])[0] || old.language || 'en-US', languages: Object.freeze((g.__sarko_langs || old.languages || ['en-US']).slice()),
+    platform: g.__sarko_platform || old.platform, language: (g.__sarko_langs || [])[0] || old.language || 'en-US', languages: Object.freeze((g.__sarko_langs || old.languages || ['en-US']).slice()),
     onLine: old.onLine !== false, cookieEnabled: true, webdriver: false, hardwareConcurrency: g.__sarko_cores || old.hardwareConcurrency || 4, maxTouchPoints: 0,
     vendor: '', vendorSub: '', productSub: '20030107', doNotTrack: null, pdfViewerEnabled: false,
   };
   delete g.__sarko_ua;
   delete g.__sarko_langs;
   delete g.__sarko_cores;
+  delete g.__sarko_platform;
   if (old.userAgentData) values.userAgentData = old.userAgentData;
   function PluginArray() { throw new TypeError('Illegal constructor'); }
   Object.defineProperty(PluginArray.prototype, Symbol.toStringTag, { value: 'PluginArray' });

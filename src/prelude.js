@@ -447,7 +447,7 @@
     get innerHTML() { return N(OP.getHTML, this.__sarko_id); }
     set innerHTML(v) { N(OP.setHTML, this.__sarko_id, v == null ? '' : String(v)); }
     get outerHTML() { const t = this.localName; return '<' + t + '>' + this.innerHTML + '</' + t + '>'; }
-    get innerText() { return this.textContent; }
+    get innerText() { return N(1210, this.__sarko_id); } // rendered text (webstd/inner_text.rs)
     set innerText(v) { this.textContent = v; }
     get style() { return styleOf(this.__sarko_id); }
     get value() { const t = this.localName; return t === 'textarea' ? this.textContent : this.getAttribute('value') || ''; }

@@ -298,9 +298,6 @@
   document.elementFromPoint = (x, y) => { const l = N(OP.fromPoint, Number(x), Number(y), 0); return l.length ? wrap(l[0]) : null; };
   document.elementsFromPoint = (x, y) => N(OP.fromPoint, Number(x), Number(y), 1).map(wrap);
 
-  function Document() { throw new TypeError('Illegal constructor'); }
-  Document.prototype = Object.create(Element.prototype, { constructor: { value: Document, writable: true, configurable: true } });
-  Object.setPrototypeOf(document, Document.prototype);
   // https://dom.spec.whatwg.org/#dom-document-createprocessinginstruction
   document.createProcessingInstruction = function (target, data) {
     if (arguments.length < 2) throw new TypeError("Failed to execute 'createProcessingInstruction' on 'Document': 2 arguments required, but only " + arguments.length + " present.");
@@ -316,6 +313,15 @@
     ns = ns === null || ns === undefined || ns === "" ? null : String(ns); local = String(local);
     return collection(() => this.querySelectorAll("*").filter((e) => (local === "*" || e.localName === local) && (ns === "*" || e.namespaceURI === ns)));
   };
+
+  // Document is a Node, not an Element (DOM 4.5): it shares only the ParentNode members and the
+  // getElementsBy* queries with Element. (Its own members are own properties of `document`.)
+  function Document() { throw new TypeError('Illegal constructor'); }
+  Document.prototype = Object.create(Node.prototype, { constructor: { value: Document, writable: true, configurable: true } });
+  for (const k of ['children', 'childElementCount', 'firstElementChild', 'lastElementChild', 'querySelector', 'querySelectorAll', 'append', 'prepend', 'replaceChildren', 'getElementsByTagName', 'getElementsByTagNameNS', 'getElementsByClassName']) {
+    Object.defineProperty(Document.prototype, k, Object.getOwnPropertyDescriptor(Element.prototype, k));
+  }
+  Object.setPrototypeOf(document, Document.prototype);
 
   // --- Custom elements -------------------------------------------------------------------
   const registry = new Map(); // name -> constructor
@@ -1105,6 +1111,11 @@
   Object.defineProperty(document, 'baseURI', { get: () => baseOf(document), configurable: true });
   // Document.URL / documentURI: the document's URL.
   for (const k of ['URL', 'documentURI']) if (!(k in document)) Object.defineProperty(document, k, { get: () => location.href, configurable: true });
+  // compatMode: Blitz lays every document out in no-quirks mode, so that is the mode it reports.
+  // ponytail: contentType is text/html for XHTML documents too (the parser choice is not exposed).
+  const DP = Object.getPrototypeOf(document);
+  if (!('compatMode' in DP)) Object.defineProperty(DP, 'compatMode', { get: () => 'CSS1Compat', enumerable: true, configurable: true });
+  if (!('contentType' in DP)) Object.defineProperty(DP, 'contentType', { get: () => 'text/html', enumerable: true, configurable: true });
   Object.defineProperty(globalThis.Node.prototype, 'baseURI', { get() { return baseOf(this.nodeType === 9 ? this : this.ownerDocument || document); }, configurable: true });
 })();
 

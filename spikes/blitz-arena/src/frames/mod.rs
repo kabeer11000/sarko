@@ -43,6 +43,8 @@ pub const OPS: &[(&str, i32)] = &[
     ("exists", 708),
     ("rel", 709),
     ("setName", 710),
+    ("portPair", 711),
+    ("portPost", 712),
 ];
 
 fn op(name: &str) -> i32 {
@@ -57,11 +59,23 @@ pub const POPUPS: u32 = 8;
 pub const TOP_NAV: u32 = 16;
 const ALL: u32 = u32::MAX;
 
-/// A posted message waiting for delivery to a frame's realm.
+/// A posted message waiting for delivery to a frame's realm: to its window (`port` 0) or to
+/// one of its entangled MessagePorts. `ports`: transferred port ids (MessageEvent.ports).
 pub struct Msg {
     from: u32,
     origin: String,
     data: String,
+    port: u32,
+    ports: Vec<u32>,
+}
+
+/// One end of a MessageChannel whose ends live in different realms (top document only, id =
+/// index + 1). Both ends send through the engine, like window messages; a port that stays in
+/// its realm never gets an id. ponytail: entries are never freed (a few per frame).
+struct Port {
+    /// Frame id of the realm holding this end (moves with each transfer).
+    owner: u32,
+    peer: u32,
 }
 
 /// What a parent document keeps about one of its iframes, across the frame's navigations.
@@ -102,11 +116,13 @@ pub struct Link {
     /// each query walked the whole document (70% of a scroll frame on mdn).
     iframes: Vec<NodeId>,
     iframes_gen: u64,
+    /// Top document only: cross-realm MessagePort ends.
+    ports: Vec<Port>,
 }
 
 impl Default for Link {
     fn default() -> Self {
-        Link { id: 0, parent: 0, node: 0, sandbox: ALL, started: false, load_fired: false, next: 0, kids: Vec::new(), inbox: Vec::new(), graveyard: Vec::new(), name: String::new(), iframes: Vec::new(), iframes_gen: u64::MAX }
+        Link { id: 0, parent: 0, node: 0, sandbox: ALL, started: false, load_fired: false, next: 0, kids: Vec::new(), inbox: Vec::new(), graveyard: Vec::new(), name: String::new(), iframes: Vec::new(), iframes_gen: u64::MAX, ports: Vec::new() }
     }
 }
 
@@ -271,6 +287,13 @@ fn iframes(p: *mut Root) -> Vec<NodeId> {
 }
 
 /// Every frame below `p` (depth first, document order), not including `p`.
+/// Every frame document below `top` (not `top` itself), depth first.
+pub fn all(top: *mut Root) -> Vec<*mut Root> {
+    let mut out = Vec::new();
+    descendants(top, &mut out);
+    out
+}
+
 fn descendants(p: *mut Root, out: &mut Vec<*mut Root>) {
     for c in children(p) {
         out.push(c);
@@ -278,7 +301,7 @@ fn descendants(p: *mut Root, out: &mut Vec<*mut Root>) {
     }
 }
 
-fn find(top: *mut Root, id: u32) -> Option<*mut Root> {
+pub(crate) fn find(top: *mut Root, id: u32) -> Option<*mut Root> {
     if id == 0 {
         return Some(top);
     }
@@ -520,7 +543,38 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
                 }
                 return Ret::Undef;
             }
-            let msg = Msg { from: root(p).frame.id, origin: origin_str(p), data: arg(1).string() };
+            let ports = transfer(top, arg(3), root(f).frame.id);
+            let msg = Msg { from: root(p).frame.id, origin: origin_str(p), data: arg(1).string(), port: 0, ports };
+            root(f).frame.inbox.push(msg);
+            Ret::Undef
+        }
+        "portPair" => {
+            // A new entangled pair, both ends held by the caller's realm: [a, b].
+            let (me, t) = (root(p).frame.id, &mut root(top).frame.ports);
+            let a = t.len() as u32 + 1;
+            t.push(Port { owner: me, peer: a + 1 });
+            t.push(Port { owner: me, peer: a });
+            Ret::List(vec![a as f64, (a + 1) as f64])
+        }
+        "portPost" => {
+            // (port, data, transferred ports, to_self): a message to the port's peer, or with
+            // to_self to the port itself (a moved port's queued messages follow it).
+            let port = arg(0).int() as u32;
+            let Some(rec) = port.checked_sub(1).and_then(|i| root(top).frame.ports.get(i as usize)) else { return Ret::Undef };
+            // mode 0: to the peer; 1: to the port itself; 2: forwarded by a realm that got a
+            // message for an end it no longer holds.
+            let mode = arg(3).int();
+            let to = if mode != 0 { port } else { rec.peer };
+            let owner = root(top).frame.ports[to as usize - 1].owner;
+            // Forwarding to itself: the end left this realm without arriving anywhere (it was
+            // sent in a postMessage whose target origin did not match). The message is lost.
+            if mode == 2 && owner == root(p).frame.id {
+                return Ret::Undef;
+            }
+            // The holder's document is gone (frame removed or navigated): the message is lost.
+            let Some(f) = find(top, owner) else { return Ret::Undef };
+            let ports = transfer(top, arg(2), owner);
+            let msg = Msg { from: root(p).frame.id, origin: String::new(), data: arg(1).string(), port: to, ports };
             root(f).frame.inbox.push(msg);
             Ret::Undef
         }
@@ -536,8 +590,14 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
             Ret::Num(l.node as f64)
         }
         "byName" => {
+            // (name) -> the first frame of the tab with that name; (name, frame) -> the first
+            // child frame of `frame` with it (window named access). -1 = none.
             let want = arg(0).string();
             let mut all = Vec::new();
+            if !arg(1).is_none() {
+                let hit = by_id(arg(1)).and_then(|f| children(f).into_iter().find(|&c| kid(c).is_some_and(|k| k.name == want)));
+                return Ret::Num(hit.map_or(-1.0, |f| root(f).frame.id as f64));
+            }
             descendants(top, &mut all);
             let hit = all.into_iter().find(|&f| kid(f).is_some_and(|k| k.name == want));
             Ret::Num(hit.map_or(-1.0, |f| root(f).frame.id as f64))
@@ -562,6 +622,16 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
         }
         _ => Ret::Throw(format!("unknown frames op {opn}")),
     }
+}
+
+/// Transferred port ids ("3,4") of a message to frame `owner`: they now belong to its realm.
+fn transfer(top: *mut Root, a: &Arg, owner: u32) -> Vec<u32> {
+    let t = &mut root(top).frame.ports;
+    let ids: Vec<u32> = a.str().split(',').filter_map(|s| s.parse().ok()).filter(|&i: &u32| i >= 1 && i as usize <= t.len()).collect();
+    for &i in &ids {
+        t[i as usize - 1].owner = owner;
+    }
+    ids
 }
 
 /// Forms-stream ops called from a frame's realm that must act on the frame, not the tab:
@@ -704,7 +774,8 @@ fn deliver(p: *mut Root) {
         return;
     }
     for m in msgs {
-        js::call(ctx, "__sarko_frames_msg", m.from as f64, Some(&format!("{}\n{}", m.origin, m.data)));
+        let ports: Vec<String> = m.ports.iter().map(|i| i.to_string()).collect();
+        js::call(ctx, "__sarko_frames_msg", m.from as f64, Some(&format!("{}\n{}\n{}\n{}", m.origin, m.port, ports.join(","), m.data)));
     }
     root(p).js.dirty = true;
 }

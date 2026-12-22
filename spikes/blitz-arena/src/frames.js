@@ -16,9 +16,54 @@ const WINDOW_KEYS = new Set(['parent', 'top', 'opener', 'window', 'self', 'frame
 
 const securityError = (what) => new DOMException('Blocked a frame with origin "' + me.origin + '" from accessing a cross-origin frame (' + what + ').', 'SecurityError');
 
-function post(id, data, opts) {
-  const target = typeof opts === 'string' ? opts : (opts && opts.targetOrigin) || '/';
-  N(OP.post, id, C.ser(data), String(target));
+// postMessage(message, targetOrigin, transfer) / postMessage(message, { targetOrigin, transfer }).
+// The message argument is required (WebIDL): postMessage() throws, it does not post undefined.
+const needArg = (n) => { if (n < 1) throw new TypeError("Failed to execute 'postMessage' on 'Window': 1 argument required, but only 0 present."); };
+function post(id, data, opts, transfer) {
+  const dict = opts !== null && typeof opts === 'object';
+  const target = dict ? opts.targetOrigin || '/' : opts === undefined ? '/' : String(opts);
+  const s = C.ser(data);
+  ship(dict ? opts.transfer : transfer, (ids) => N(OP.post, id, s, target, ids));
+}
+
+// MessagePorts whose peer lives in another realm: both ends send through the engine by port id
+// (frames/mod.rs Port). `held`: id -> this realm's port object for that end.
+// ponytail: held ports are never released; a GC-aware table if a page churns channels.
+const held = new Map();
+function remote(port, id) {
+  const p = port.__p;
+  p.other = null;
+  p.id = id;
+  p.send = (data, transfer) => { const s = C.ser(data); ship(transfer, (ids) => N(OP.portPost, id, s, ids, 0)); };
+  held.set(id, port);
+  return port;
+}
+// Transfer the MessagePorts of `transfer` out of this realm: `send(ids)` posts the message that
+// carries them; each moved port is detached here and the messages already queued on it follow it.
+// A port entangled within this realm gets an engine id pair first; its peer stays here and now
+// sends through the engine.
+function ship(transfer, send) {
+  const list = Array.isArray(transfer) ? transfer.filter((x) => x instanceof MessagePort) : [];
+  if (new Set(list).size !== list.length) throw new DOMException('Duplicate MessagePort in the transfer list.', 'DataCloneError');
+  const moved = list.map((port) => {
+    const p = port.__p;
+    if (p.closed) throw new DOMException('A MessagePort could not be cloned because it was detached or closed.', 'DataCloneError');
+    let id = p.id;
+    if (id === undefined) {
+      const pair = N(OP.portPair);
+      if (p.other) remote(p.other, pair[0]);
+      id = pair[1];
+    } else held.delete(id);
+    const queued = p.queue.splice(0);
+    p.closed = true;
+    p.send = null;
+    p.other = null;
+    return [id, queued];
+  });
+  send(moved.map((m) => m[0]).join(','));
+  for (const [id, queued] of moved) {
+    for (const ev of queued) ship(ev.ports.slice(), (ids) => N(OP.portPost, id, C.ser(ev.data), ids, 1));
+  }
 }
 
 // The window of frame `id` as this realm sees it: itself, a same-origin frame's global behind a
@@ -38,13 +83,14 @@ function view(id) {
 }
 
 function same(id, g) {
-  const send = (d, t) => post(id, d, t);
+  const send = (...a) => { needArg(a.length); return post(id, ...a); };
   const p = new Proxy(g, {
     get(t, k) {
       if (k === 'postMessage') return send;
       const v = Reflect.get(t, k);
       if (v === t) return p; // window.window / self / frames stay the proxy
-      return WINDOW_KEYS.has(k) ? asView(v) : v;
+      // Windows (relations, named child frames) as this realm sees them.
+      return WINDOW_KEYS.has(k) || (v !== null && typeof v === 'object' && typeof v.__sarko_frame_id === 'number') ? asView(v) : v;
     },
     set: (t, k, v) => Reflect.set(t, k, v),
   });
@@ -61,7 +107,7 @@ function stub(id) {
   let p;
   Object.defineProperties(s, {
     __sarko_frame_id: { value: id },
-    postMessage: { value: (d, t) => post(id, d, t) },
+    postMessage: { value: (...a) => { needArg(a.length); return post(id, ...a); } },
     window: { get: () => p }, self: { get: () => p }, frames: { get: () => p },
     location: { get: () => loc, set: (u) => nav(u, false) },
     parent: { get: () => view(N(OP.rel, id, 0)) || p },
@@ -76,6 +122,8 @@ function stub(id) {
       if (typeof k === 'string' && /^\d+$/.test(k)) return view(N(OP.children, id)[+k]) || undefined;
       if (k in t) return t[k];
       if (typeof k === 'symbol' || k === 'then') return undefined; // promise resolution, inspection
+      const c = k ? N(OP.byName, k, id) : -1; // child frames by name stay reachable (HTML 7.2.3.3)
+      if (c >= 0) return view(c);
       throw securityError(k);
     },
     set(t, k, v) {
@@ -95,6 +143,17 @@ def(W, 'frames', { get: () => W }); // window.frames === window, as in browsers
 // ponytail: indices 0..31; a page with more direct child frames needs a larger table.
 for (let i = 0; i < 32; i++) def(W, String(i), { enumerable: false, get: () => view(N(OP.children, me.id)[i]) || undefined });
 def(W, 'length', { get: () => N(OP.children, me.id).length });
+// Named access (HTML 7.2.2.3): a child frame's name resolves on the window ahead of element ids
+// and names (webstd/dom.js's proxy, one step down the chain), but after real properties.
+{
+  const { get: rget, has: rhas } = Reflect; // the page may replace Reflect's methods
+  const WP = Object.getPrototypeOf(W), below = Object.getPrototypeOf(WP), real = W.EventTarget.prototype;
+  const child = (k) => (typeof k === 'string' && k !== '' && !(k in real) ? N(OP.byName, k, me.id) : -1);
+  Object.setPrototypeOf(WP, new Proxy(below, {
+    get(t, k, r) { const id = child(k); return id >= 0 ? view(id) : rget(t, k, r); },
+    has(t, k) { return child(k) >= 0 || rhas(t, k); },
+  }));
+}
 def(W, 'name', { get: () => JSON.parse(N(OP.info)).name, set: (v) => { N(OP.setName, String(v)); } });
 def(W, 'frameElement', {
   get() {
@@ -109,11 +168,18 @@ def(W, 'frameElement', {
 // themselves constantly); only posts to other frames go through the engine.
 
 // A message posted to this document (frames/mod.rs deliver): "origin\ndata".
+// "origin\nport\nport ids\ndata": port 0 = to this window, else to the port end with that id.
 W.__sarko_frames_msg = (from, s) => {
-  const i = s.indexOf('\n');
+  const i = s.indexOf('\n'), j = s.indexOf('\n', i + 1), k = s.indexOf('\n', j + 1);
+  const port = +s.slice(i + 1, j), ids = s.slice(j + 1, k), raw = s.slice(k + 1);
+  const target = port ? held.get(port) : W;
+  // The end moved on to another realm while this message was queued: forward it there.
+  if (!target) { N(OP.portPost, port, raw, ids, 2); return; }
   let data;
-  try { data = C.de(s.slice(i + 1)); } catch (e) { data = null; }
-  const ev = new MessageEvent('message', { data, origin: s.slice(0, i), source: view(from) });
+  try { data = C.de(raw); } catch (e) { data = null; }
+  const ports = ids ? ids.split(',').map((x) => remote(new MessagePort(), +x)) : [];
+  if (port) { target._enqueue(new MessageEvent('message', { data, ports })); return; }
+  const ev = new MessageEvent('message', { data, origin: s.slice(0, i), source: view(from), ports });
   ev.isTrusted = true;
   W.dispatchEvent(ev);
 };

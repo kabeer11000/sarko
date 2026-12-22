@@ -956,6 +956,10 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
         // sarko patch: the embedder's compositor keeps viewport-fixed subtrees apart from
         // scrolled content (the predicate of `hoisted_child_position`).
         let tree = self.dom.as_ref().tree();
+        // ponytail (sarko): a fixed box stacked inside a z-indexed container
+        // (Node::stacks_below_containing_block) is a viewport run too; if that container has an
+        // opacity/clip layer open, the layer painter reopens it in viewport space, so its clip
+        // can be off while scrolling. Not marking it cost bing-images 2x render time (re-raster).
         let fixed = !self.nested
             && node.is_fixed()
             && node.containing_block().and_then(|id| tree.get(id)).is_some_and(|cb| cb.is_root_element());

@@ -51,26 +51,39 @@
   // `[name="x"]` query, which takes Stylo's single-attribute path (subtree filter + value test,
   // ~16 us on a 13k-node page), then a tag test: the four-selector list it replaces always ran
   // the full matcher on every element (~1.2 ms per miss, 55% of ES6-Complex-DOM).
-  const NAMED_TAGS = new Set(['embed', 'form', 'img', 'object']);
-  let namedGen = -1;
-  const byNameCache = new Map();
+  // Nothing here may call a builtin the page can replace (String.prototype.replace, Map and
+  // Set methods, querySelectorAll, Array.prototype.find, Reflect.get, the localName getter): a
+  // page hook that reads a global would re-enter this lookup and recurse until the stack
+  // overflows, which browsers' native named access never does (Cloudflare's challenge hooks
+  // such methods). Natives are captured at boot, the caches are null-prototype objects and the
+  // escape is a plain index loop.
+  const { apply, get: rget } = Reflect, qsa = EP.querySelectorAll, localName = EP.__lookupGetter__('localName'), doc = document;
+  const NAMED_TAGS = { __proto__: null, embed: 1, form: 1, img: 1, object: 1 };
+  const esc = { __proto__: null, '"': '\\"', '\\': '\\\\', '\n': '\\a ', '\r': '\\d ', '\f': '\\c ' };
+  let namedGen = -1, byNameCache = Object.create(null), cached = 0;
   const named = (k) => {
     if (typeof k !== 'string' || !k || k in below) return null;
     const id = N(OP.byId, k);
     if (id !== undefined && id !== null && id >= 0) return wrap(id);
     const gen = N(921);
-    if (gen !== namedGen || byNameCache.size > 1024) { namedGen = gen; byNameCache.clear(); }
-    let byName = byNameCache.get(k);
+    if (gen !== namedGen || cached > 1024) { namedGen = gen; byNameCache = Object.create(null); cached = 0; }
+    let byName = byNameCache[k];
     if (byName === undefined) {
-      const q = k.replace(/["\\]/g, '\\$&');
-      byName = document.querySelectorAll('[name="' + q + '"]').find((e) => NAMED_TAGS.has(e.localName)) || null;
-      byNameCache.set(k, byName);
+      // Any string can be a property key (a function's source, for one): escape what a CSS
+      // string cannot hold raw, so the lookup never throws.
+      let q = '';
+      for (let i = 0; i < k.length; i++) q += esc[k[i]] || k[i];
+      const list = apply(qsa, doc, ['[name="' + q + '"]']);
+      byName = null;
+      for (let i = 0; i < list.length; i++) if (NAMED_TAGS[apply(localName, list[i], [])]) { byName = list[i]; break; }
+      byNameCache[k] = byName;
+      cached++;
     }
     return byName;
   };
   try {
     Object.setPrototypeOf(WP, new Proxy(below, {
-      get(t, k, recv) { if (k in t) return Reflect.get(t, k, recv); const el = named(k); return el === null ? undefined : el; },
+      get(t, k, recv) { if (k in t) return rget(t, k, recv); const el = named(k); return el === null ? undefined : el; },
       has(t, k) { return k in t || named(k) !== null; },
     }));
   } catch (e) { report(e); }

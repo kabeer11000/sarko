@@ -131,12 +131,18 @@
     get onmessage() { return this.__p.onmessage; }
     set onmessage(f) { this.__p.onmessage = f; this.start(); }
     postMessage(data, transfer) {
+      if (arguments.length < 1) throw new TypeError("Failed to execute 'postMessage' on 'MessagePort': 1 argument required, but only 0 present.");
       const p = this.__p, o = p.other;
-      if (p.closed || !o) return;
       const ports = Array.isArray(transfer) ? transfer : (transfer && transfer.transfer) || [];
+      // An end whose peer lives in another realm (frames.js): the engine carries the message.
+      if (p.send) { if (!p.closed) p.send(data, ports); return; }
+      if (p.closed || !o) return;
       const ev = new MessageEvent('message', { data: structuredClone(data, { transfer: ports.filter((x) => !(x instanceof MessagePort)) }), ports: ports.filter((x) => x instanceof MessagePort) });
-      o.__p.queue.push(ev);
-      if (o.__p.started) o._pump();
+      o._enqueue(ev);
+    }
+    _enqueue(ev) {
+      this.__p.queue.push(ev);
+      if (this.__p.started) this._pump();
     }
     _pump() {
       const p = this.__p;
@@ -163,6 +169,7 @@
     }
   }
   function postMessage(data, opts, transfer) {
+    if (arguments.length < 1) throw new TypeError("Failed to execute 'postMessage' on 'Window': 1 argument required, but only 0 present.");
     const target = typeof opts === 'string' ? opts : (opts && opts.targetOrigin) || '/';
     if (target !== '*' && target !== '/' && target.replace(/\/$/, '') !== location.origin) return;
     const list = Array.isArray(transfer) ? transfer : (opts && opts.transfer) || [];

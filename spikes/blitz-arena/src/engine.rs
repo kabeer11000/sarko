@@ -1008,18 +1008,16 @@ impl App {
                 continue;
             }
             let p = r as *mut Root;
-            // ponytail: tabs with sockets/workers/EventSource keep the 50 ms poll; their
-            // threads would need to wake the loop to drop it.
             let throttled = self.throttled(i);
             let focused = self.foreground(i);
-            let mut d = a.enter(|| crate::jsdom::next_due(p, focused, throttled));
+            // The tab's document and every frame in it (frames run timers and animation frames
+            // too), or the 50 ms poll while the tab has sockets/workers/EventSource.
+            // ponytail: the poll stays until their threads can wake the loop themselves.
+            let mut d = a.enter(|| crate::frames::all(p).into_iter().fold(crate::jsdom::next_due(p, focused, throttled), |d, f| earliest(d, crate::jsdom::next_due(f, focused, throttled))));
             if crate::web::peek(p).is_some_and(|w| !(w.workers.is_empty() && w.sockets.is_empty() && w.streams.is_empty() && w.fetches.is_empty() && w.up.is_empty())) {
-                d = Some(d.map_or(f64::MAX, |x| x).min(crate::jsdom::now_ms() + 50.0));
+                d = earliest(d, Some(crate::jsdom::now_ms() + 50.0));
             }
-            due = match (due, d) {
-                (Some(x), Some(y)) => Some(x.min(y)),
-                (x, y) => x.or(y),
-            };
+            due = earliest(due, d);
         }
         due
     }
@@ -1308,3 +1306,9 @@ pub fn atom_locator(hint: *const u8) -> *const string_cache::DynamicSet {
     *cell as *const string_cache::DynamicSet
 }
 
+fn earliest(a: Option<f64>, b: Option<f64>) -> Option<f64> {
+    match (a, b) {
+        (Some(x), Some(y)) => Some(x.min(y)),
+        (x, y) => x.or(y),
+    }
+}
