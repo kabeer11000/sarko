@@ -18,6 +18,8 @@ pub enum Codec {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Init {
+    /// tkhd track_ID of the track this SourceBuffer plays (fragments of other tracks are skipped).
+    pub track_id: u32,
     pub timescale: u32,
     pub default_duration: u32,
     pub codec: Option<Codec>,
@@ -64,12 +66,29 @@ pub fn find<'a>(b: &'a [u8], path: &[&[u8]]) -> Option<&'a [u8]> {
     if rest.is_empty() { Some(payload) } else { find(payload, rest) }
 }
 
-/// The init segment's track: timescale (mdhd), default sample duration (trex), codec (stsd).
+/// The init segment's first decodable track: its id (tkhd), timescale (mdhd), default sample
+/// duration (its trex), codec (stsd). A muxed init (audio + video) plays its first such track.
 pub fn parse_init(moov: &[u8]) -> Init {
-    let mdhd = find(moov, &[b"trak", b"mdia", b"mdhd"]);
+    let traks: Vec<&[u8]> = boxes(moov).filter(|(t, _, _)| *t == b"trak").map(|(_, p, _)| p).collect();
+    let mut first = None;
+    for trak in traks {
+        let init = parse_trak(moov, trak);
+        if init.codec.is_some() {
+            return init;
+        }
+        first.get_or_insert(init);
+    }
+    first.unwrap_or(Init { track_id: 0, timescale: 0, default_duration: 0, codec: None })
+}
+
+fn parse_trak(moov: &[u8], trak: &[u8]) -> Init {
+    let track_id = find(trak, &[b"tkhd"]).map_or(0, |t| if t[0] == 1 { be32(t, 20) } else { be32(t, 12) });
+    let mdhd = find(trak, &[b"mdia", b"mdhd"]);
     let timescale = mdhd.map_or(0, |m| if m[0] == 1 { be32(m, 20) } else { be32(m, 12) });
-    let default_duration = find(moov, &[b"mvex", b"trex"]).map_or(0, |t| be32(t, 12));
-    let codec = find(moov, &[b"trak", b"mdia", b"minf", b"stbl", b"stsd"]).and_then(|stsd| {
+    let default_duration = find(moov, &[b"mvex"])
+        .and_then(|mvex| boxes(mvex).filter(|(t, _, _)| *t == b"trex").map(|(_, p, _)| p).find(|t| track_id == 0 || be32(t, 4) == track_id))
+        .map_or(0, |t| be32(t, 12));
+    let codec = find(trak, &[b"mdia", b"minf", b"stbl", b"stsd"]).and_then(|stsd| {
         // stsd: version/flags (4), entry count (4), then sample entries.
         let (kind, entry, _) = boxes(stsd.get(8..)?).next()?;
         match kind {
@@ -90,7 +109,7 @@ pub fn parse_init(moov: &[u8]) -> Init {
             _ => None,
         }
     });
-    Init { timescale, default_duration, codec }
+    Init { track_id, timescale, default_duration, codec }
 }
 
 /// avcC (ISO/IEC 14496-15 5.3.3.1): length size and the SPS/PPS parameter sets.
@@ -161,6 +180,9 @@ pub fn parse_fragment(moof: &[u8], moof_off: usize, init: &Init) -> Vec<Sample> 
     let mut out = Vec::new();
     for (_, traf, _) in boxes(moof).filter(|(t, _, _)| *t == b"traf") {
         let Some(tfhd) = find(traf, &[b"tfhd"]) else { continue };
+        if init.track_id != 0 && be32(tfhd, 4) != init.track_id {
+            continue; // another track of a muxed segment
+        }
         let flags = be32(tfhd, 0) & 0xff_ffff;
         let mut o = 8; // version/flags + track id
         // default-base-is-moof (0x020000) or no base: offsets are relative to the moof start.
@@ -272,7 +294,7 @@ mod tests {
 
     #[test]
     fn fragment_samples() {
-        let init = Init { timescale: 1000, default_duration: 0, codec: None };
+        let init = Init { track_id: 1, timescale: 1000, default_duration: 0, codec: None };
         // tfhd: flags default-base-is-moof, track 1.
         let tfhd = bx(b"tfhd", &[0, 2, 0, 0, 0, 0, 0, 1]);
         let tfdt = bx(b"tfdt", &[0, 0, 0, 0, 0, 0, 0x03, 0xe8]); // 1000 = 1 s

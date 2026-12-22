@@ -66,11 +66,19 @@
     if (s.rate !== 1) N(206, s.h, s.rate);
   }
 
-  // Create the native player for el's current source. `keep` resumes at s.time (revive).
+  // The media element load algorithm (HTML 4.8.11.5), then a native player for el's current
+  // source. `keep` resumes at s.time (revive) and skips the reset.
   function load(el, keep) {
     const s = st(el);
+    const had = !!(s.h || s.url);
     release(el);
-    if (!keep) { s.error = null; s.ended = false; s.ready = 0; s.loaded = false; s.time = 0; s.duration = NaN; s.w = s.ht = 0; }
+    if (!keep) {
+      if (s.ms) { s.ms._detach(); s.ms = null; }
+      if (had) { fire(el, 'abort'); fire(el, 'emptied'); }
+      // A playing element stops: pending play() promises reject, the page calls play() again.
+      if (!s.paused) { s.paused = true; s.playing = false; settle(s, false, domError('AbortError', 'The play() request was interrupted by a new load request.')); }
+      s.error = null; s.ended = false; s.ready = 0; s.loaded = false; s.seeking = false; s.time = 0; s.duration = NaN; s.w = s.ht = 0; s.autoplayed = false;
+    }
     s.url = sourceUrl(el);
     if (!s.url) return;
     const ms = sources.get(s.url);
@@ -112,14 +120,27 @@
       s.ready = 1; s.w = w; s.ht = h;
       fire(el, 'durationchange'); fire(el, 'loadedmetadata');
     }
+    // Video dimensions known later (MSE: the audio track can open first) or changed.
+    if (s.ready >= 1 && w && h && (w !== s.w || h !== s.ht)) { s.w = w; s.ht = h; fire(el, 'resize'); }
     // Data at the current time ran out (MSE underrun or a seek past what was appended).
     if (ready >= 1 && ready < s.ready && s.ready >= 3) { s.ready = ready; fire(el, 'timeupdate'); fire(el, 'waiting'); }
-    if (ready >= 4 && s.ready < 4) {
+    // MSE: a decodable frame is HAVE_FUTURE_DATA; HAVE_ENOUGH_DATA (canplaythrough) once 10 s
+    // ahead are buffered or endOfStream() said the rest will not come (checked only on the way up).
+    // ponytail: a fixed lookahead, not Chromium's download-rate estimate.
+    let want = ready;
+    if (want >= 4 && s.ready < 4 && s.ms && s.ms.readyState !== 'ended') {
+      const r = s.ms._buffered()._r.find(([a, b]) => a - 0.1 <= pos && pos < b);
+      if (!r || r[1] - pos < 10) want = 3;
+    }
+    if (want >= 3 && s.ready < 3) {
       const again = s.loaded;
-      s.ready = 4; s.loaded = true;
+      s.ready = 3; s.loaded = true;
       if (!again) fire(el, 'loadeddata');
       fire(el, 'canplay');
       if (again && !s.paused) fire(el, 'playing');
+    }
+    if (want >= 4 && s.ready < 4) {
+      s.ready = 4;
       fire(el, 'canplaythrough');
       if (el.hasAttribute('autoplay') && s.paused && !s.autoplayed) { s.autoplayed = true; el.play().catch(() => {}); }
     }
@@ -165,7 +186,7 @@
     } }),
     load: desc({ writable: true, value: function () { st(this).paused = true; load(this); } }),
     canPlayType: desc({ writable: true, value: (t) => N(208, String(t)) }),
-    src: desc({ get() { const a = this.getAttribute('src'); return a ? new URL(a, document.baseURI || location.href).href : ''; }, set(v) { this.setAttribute('src', String(v)); load(this); } }),
+    src: desc({ get() { const a = this.getAttribute('src'); return a ? new URL(a, document.baseURI || location.href).href : ''; }, set(v) { this.setAttribute('src', String(v)); } }), // setAttribute loads
     currentSrc: desc({ get() { const u = st(this).url; return u ? new URL(u, document.baseURI || location.href).href : ''; } }),
     currentTime: desc({
       get() { return st(this).time; },
@@ -259,30 +280,39 @@
     _bind() { if (this._i < 0 && this._ms._h) this._i = N(221, this._ms._h, this._mime); }
     _event(type) { const e = new Event(type); fire(this, type); const f = this['on' + type]; if (typeof f === 'function') f.call(this, e); }
     _op(run) {
+      if (this._ms.sourceBuffers.indexOf(this) < 0) throw domError('InvalidStateError', 'SourceBuffer was removed');
       if (this.updating) throw domError('InvalidStateError', 'SourceBuffer is updating');
-      if (this._ms.readyState === 'ended') this._ms.readyState = 'open';
+      if (this._ms.readyState === 'ended') { this._ms.readyState = 'open'; this._ms._event('sourceopen'); }
       this.updating = true;
       this._event('updatestart');
-      setTimeout(() => {
-        try { run(); this._event('update'); }
-        catch (e) { this._event('error'); }
-        this.updating = false;
+      this._t = setTimeout(() => {
+        this._t = 0;
+        try { run(); this.updating = false; this._event('update'); }
+        catch (e) { this.updating = false; this._event('error'); }
         this._event('updateend');
       }, 0);
     }
     appendBuffer(data) {
-      const u8 = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-      // Latin-1 string: engines keep it 8-bit; the native side maps chars back to bytes.
-      let str = '';
-      for (let i = 0; i < u8.length; i += 8192) str += String.fromCharCode.apply(null, u8.subarray(i, i + 8192));
+      if (!(data instanceof ArrayBuffer) && !ArrayBuffer.isView(data)) throw new TypeError("Failed to execute 'appendBuffer' on 'SourceBuffer': not a BufferSource.");
+      // Copied now (the page may reuse its buffer); the native side copies again off the arena.
+      const u8 = data instanceof ArrayBuffer ? new Uint8Array(data.slice(0)) : new Uint8Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
+      const tso = this.timestampOffset;
       this._op(() => {
         this._bind();
-        if (this._i < 0) { if (this._ms._h) throw new Error('unsupported'); this._q.push(str); return; }
-        N(222, this._ms._h, this._i, str);
+        if (this._i < 0) { if (this._ms._h) throw new Error('unsupported'); this._q.push([u8, tso]); return; }
+        N(222, this._ms._h, this._i, u8, tso);
       });
     }
-    remove(start, end) { this._op(() => { if (this._i >= 0) N(224, this._ms._h, this._i, start, end); }); }
-    abort() { if (this.updating) this._event('abort'); }
+    remove(start, end) {
+      if (!(start >= 0) || !(end > start)) throw new TypeError("Failed to execute 'remove' on 'SourceBuffer': invalid range.");
+      this._op(() => { if (this._i >= 0) N(224, this._ms._h, this._i, start, end); });
+    }
+    abort() {
+      if (this._ms.readyState !== 'open') throw domError('InvalidStateError', 'MediaSource is not open');
+      if (this.updating) { clearTimeout(this._t); this._t = 0; this.updating = false; this._event('abort'); this._event('updateend'); }
+      if (this._i >= 0) N(228, this._ms._h, this._i);
+      this.appendWindowStart = 0; this.appendWindowEnd = Infinity;
+    }
     changeType(mime) { this._mime = mime; }
   }
 
@@ -300,9 +330,16 @@
     _attach(el, h) {
       this._el = el; this._h = h;
       if (!isNaN(this._d)) N(226, h, this._d);
-      for (const sb of this.sourceBuffers) { sb._bind(); for (const q of sb._q.splice(0)) N(222, h, sb._i, q); }
+      for (const sb of this.sourceBuffers) { sb._bind(); for (const [q, tso] of sb._q.splice(0)) N(222, h, sb._i, q, tso); }
       if (this.readyState === 'ended') N(225, h); // re-attached after a revive
       if (this.readyState === 'closed') { this.readyState = 'open'; setTimeout(() => this._event('sourceopen'), 0); }
+    }
+    // The element loaded another source: this MediaSource closes (MSE "detaching").
+    _detach() {
+      if (this.readyState === 'closed') return;
+      this.readyState = 'closed'; this._h = 0; this._el = null;
+      for (const sb of this.sourceBuffers) { sb._i = -1; sb._q = []; }
+      this._event('sourceclose');
     }
     _buffered() {
       const lists = this.sourceBuffers.map((b) => b.buffered._r);
@@ -383,7 +420,7 @@
       // so resume re-appends them (MediaSource._attach replays SourceBuffer._q).
       if (s.ms && s.h) {
         for (const sb of s.ms.sourceBuffers) {
-          if (sb._i >= 0) sb._q = [N(227, s.h, sb._i)];
+          if (sb._i >= 0) sb._q = [[N(227, s.h, sb._i), 0]];
           sb._i = -1;
         }
       }
