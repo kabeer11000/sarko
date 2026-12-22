@@ -7,8 +7,18 @@
   0 regressions. scripts/gate/device-probe.mjs compares what pages see against Edge.
 - e6d4107a canvas-host merged (sarko-host --selftest-canvas 0 failures; worktree + build dir removed).
 - c3359a2b removed the stale preview bin (broken since e0d889b8).
-- Running: full WPT on master in C:/sarko-build/wpt-master (th.json, then reftest.json);
-  Speedometer agents sp-query / sp-style (worktrees C:/sarko-wt/sp-*).
+- Merged sp-query (3f8c0855: selector cache, #id/ancestor-class paths, native closest, O(1)
+  sibling steps) and sp-style (8cb15b3e: innerHTML parsed off-document, text/comment changes skip
+  sibling restyles, <style> removal no full restyle). Speedometer 3.85 -> 4.78 on finishing suites;
+  ES6-Complex 1160 -> 555 ms. Gates pass; dom/nodes 0 regressions.
+- Full WPT on master (8cb15b3e-era build, GPU suites rerun at 2 jobs since they flake at 8):
+  testharness 301,088/361,334 (83.3%, +1,893 vs 55807c81), reftests 10,949/18,478 (+506).
+  Results in C:/sarko-build/wpt-master (th.json + gpu-*.json, reftest.json).
+- Build VM relaunched (spot i-004f10d7a2caf349b, first spot was reclaimed after 20 min; use
+  SARKO_VM_ONDEMAND=1 next time). Master cross build 4.5 min cold.
+- Running agents: sp-react (non-finishing Speedometer suites: React-Complex regression since
+  Dec 15, React-Redux, NewsSite-Next, Perf-Dashboard) and sp-bloom (subtree bloom for queries,
+  inline SVG paint cache). Worktrees C:/sarko-wt/sp-*, builds on the VM or C:/sarko-build/sp-*.
 
 ## 2026-12-22 resumed. Direction update from the owner
 - Goals unchanged: efficient, performant, compatible; all paused streams continue.
