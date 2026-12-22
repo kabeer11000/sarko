@@ -170,6 +170,14 @@ impl GpuRender {
         }
     }
 
+    /// Frames that pass the guard land in `v` from now on (Renderer::set_output: a canvas
+    /// host's per-view texture). Clears the resize repaint: `v` keeps its pixels, and offscreen
+    /// targets without readback set `repaint` nowhere else.
+    pub(crate) fn set_shown(&mut self, v: &wgpu::TextureView) {
+        self.shown = v.clone();
+        self.repaint = false;
+    }
+
     /// Counters of earlier frames (never blocks): true if one was held back.
     pub(crate) fn take_repaint(&mut self) -> bool {
         let r = self.guard.take_repaint(&self.device, &mut self.vello, false);
