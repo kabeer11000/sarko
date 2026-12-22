@@ -41,6 +41,74 @@ clipboard-apis/permissions-policy/clipboard-write	server (https/h2/www) 6
 clipboard-apis/text-write-read	server (https/h2/www) 4
 compression	server (https/h2/www) 1, worker 58
 console	worker 7
+content-security-policy/base-uri	server (.sub) 6
+content-security-policy/blob	server (.sub) 6
+content-security-policy/child-src	server (.sub) 9
+content-security-policy/connect-src	server (.sub) 27, server (https/h2/www) 4
+content-security-policy/default-src	server (.sub) 3
+content-security-policy/embedded-enforcement	server (.headers) 1, server (.py handler) 3
+content-security-policy/font-src	server (.headers) 1, server (.sub) 4
+content-security-policy/form-action	server (.sub) 11
+content-security-policy/frame-ancestors	server (.sub) 3, server (https/h2/www) 2
+content-security-policy/frame-src	server (.headers) 2, server (.sub) 8
+content-security-policy/gen/top.http-rp/script-src-self	server (.headers) 9, server (https/h2/www) 17
+content-security-policy/gen/top.http-rp/script-src-wildcard	server (.headers) 9, server (https/h2/www) 17
+content-security-policy/gen/top.http-rp/worker-src-none	server (.headers) 9, server (https/h2/www) 17
+content-security-policy/gen/top.http-rp/worker-src-self	server (.headers) 9, server (https/h2/www) 17
+content-security-policy/gen/top.http-rp/worker-src-wildcard	server (.headers) 9, server (https/h2/www) 17
+content-security-policy/gen/top.meta/script-src-self	server (.py handler) 9, server (https/h2/www) 17
+content-security-policy/gen/top.meta/script-src-wildcard	server (.py handler) 9, server (https/h2/www) 17
+content-security-policy/gen/top.meta/worker-src-none	server (.py handler) 9, server (https/h2/www) 17
+content-security-policy/gen/top.meta/worker-src-self	server (.py handler) 9, server (https/h2/www) 17
+content-security-policy/gen/top.meta/worker-src-wildcard	server (.py handler) 9, server (https/h2/www) 17
+content-security-policy/generic	server (.headers) 2, server (.sub) 17, server (https/h2/www) 1, worker 3
+content-security-policy/img-src	server (.py handler) 1, server (.sub) 7
+content-security-policy/inheritance	server (.py handler) 1, server (.sub) 13
+content-security-policy/inside-worker	server (.py handler) 2, server (.sub) 3, server (https/h2/www) 3
+content-security-policy/media-src	server (.sub) 6
+content-security-policy/meta	server (.sub) 2
+content-security-policy/navigation	server (.py handler) 1
+content-security-policy/nonce-hiding	server (.headers) 5, server (.sub) 2
+content-security-policy/object-src	server (.py handler) 7, server (.sub) 1
+content-security-policy/parsing	server (.py handler) 1
+content-security-policy/plugin-types	server (.py handler) 1
+content-security-policy/report-hash	server (https/h2/www) 9
+content-security-policy/reporting	server (.py handler) 15, server (.sub) 10, server (https/h2/www) 4
+content-security-policy/reporting-api	server (.py handler) 1, server (https/h2/www) 15
+content-security-policy/resource-hints	server (.sub) 2
+content-security-policy/sandbox	server (.headers) 3, server (.sub) 9, server (https/h2/www) 1
+content-security-policy/script-src	server (.headers) 31, server (.py handler) 1, server (.sub) 25, server (https/h2/www) 4
+content-security-policy/script-src-attr-elem	server (.sub) 1
+content-security-policy/script-src/tentative	server (https/h2/www) 6
+content-security-policy/securitypolicyviolation	server (.headers) 3, server (.py handler) 1, server (.sub) 9, server (https/h2/www) 5
+content-security-policy/strict-dynamic-url/tentative	server (https/h2/www) 2
+content-security-policy/style-src	server (.sub) 19
+content-security-policy/svg	server (.sub) 2
+content-security-policy/unsafe-eval	server (.headers) 1, server (.py handler) 1, server (.sub) 9
+content-security-policy/unsafe-eval/tentative	server (.sub) 3
+content-security-policy/url-hashes/tentative	server (https/h2/www) 25
+content-security-policy/wasm-unsafe-eval	server (.headers) 10, worker 27
+content-security-policy/worker-src	server (.sub) 20, server (https/h2/www) 11
+content-security-policy/xslt	server (.headers) 2
+cookies/attributes	server (.headers) 1, server (.sub) 2, server (https/h2/www) 2
+cookies/domain	server (.sub) 1, server (https/h2/www) 4
+cookies/ordering	server (.sub) 1
+cookies/origin-bound-cookies	server (.py handler) 1, server (https/h2/www) 1
+cookies/partitioned-cookies	server (https/h2/www) 7
+cookies/path	server (.py handler) 1, server (https/h2/www) 3
+cookies/prefix	server (.py handler) 3, server (https/h2/www) 7
+cookies/samesite	server (https/h2/www) 20
+cookies/samesite-none-secure	server (https/h2/www) 1
+cookies/schemeful-same-site	server (.py handler) 1, server (.sub) 1
+cookies/secure	server (.sub) 3, server (https/h2/www) 3
+cookies/size	server (https/h2/www) 1
+cookies/third-party-cookies	server (https/h2/www) 2
+cookies/value	server (https/h2/www) 1
+css/CSS2/generated-content	reftest reference needs the server 1
+css/CSS2/normal-flow	reftest server (.sub) 1
+css/CSS2/other-formats/xml	reftest xhtml/svg 1
+css/CSS2/selectors	reftest server (.headers) 1
+css/CSS2/syntax	reftest server (.headers) 15
 css/css-contain/content-visibility	reftest server (https/h2/www) 2
 css/css-fonts	reftest server (.headers) 15, reftest server (.py handler) 2
 css/css-fonts/font-display	reftest server (.headers) 4
@@ -49,6 +117,9 @@ css/css-images/image-orientation	reftest server (.sub) 4
 css/css-masking/clip-path	reftest server (.headers) 1
 css/css-masking/clip-path-svg-content	reftest xhtml/svg 95
 css/css-masking/mask-svg-content	reftest xhtml/svg 7
+css/css-multicol	reftest server (https/h2/www) 1
+css/css-overflow	reftest reference needs the server 1
+css/css-overflow/line-clamp	reftest server (.headers) 1
 css/css-position	reftest server (.sub) 2
 css/css-text/letter-spacing	reftest server (.py handler) 2
 css/css-text/text-transform/math	reftest server (.py handler) 1
@@ -56,12 +127,14 @@ css/css-text/white-space	reftest server (.headers) 1
 css/css-text/word-spacing	reftest server (.headers) 2, reftest server (.py handler) 2
 css/css-transforms	reftest reference needs the server 2
 css/css-transforms/animation	reftest server (.headers) 17
-css/css-ui	reftest server (.py handler) 14
-css/css-ui/compute-kind-widget-generated	reftest server (.py handler) 10
+css/css-ui	reftest server (.py handler) 16
+css/css-ui/compute-kind-widget-generated	reftest server (.py handler) 802
 css/css-view-transitions	reftest server (.sub) 1
 css/css-viewport/zoom	reftest server (.sub) 1
 css/cssom	server (.headers) 1, server (.sub) 2, xhtml/svg 4
 css/cssom-view	server (https/h2/www) 1, xhtml/svg 2
+css/selectors	reftest xhtml/svg 3
+css/selectors/old-tests	reftest xhtml/svg 112
 custom-elements	xhtml/svg 4
 custom-elements/form-associated	server (.py handler) 2
 custom-elements/parser	xhtml/svg 5
@@ -139,6 +212,67 @@ fetch/security	server (.sub) 1, server (https/h2/www) 3, worker 1
 fetch/security/dangling-markup	server (.sub) 1, server (https/h2/www) 2
 fetch/stale-while-revalidate	server (.py handler) 5, server (https/h2/www) 1, worker 3
 hr-time	server (https/h2/www) 8, worker 5
+html/canvas	worker 1
+html/canvas/element	server (.py handler) 4
+html/canvas/element/canvas-context	server (.py handler) 11
+html/canvas/element/canvas-host	server (.py handler) 52
+html/canvas/element/color-type	server (.py handler) 27
+html/canvas/element/compositing	server (.py handler) 98
+html/canvas/element/conformance-requirements	server (.py handler) 4
+html/canvas/element/drawing-images-to-the-canvas	server (.py handler) 38
+html/canvas/element/drawing-rectangles-to-the-canvas	server (.py handler) 32
+html/canvas/element/fill-and-stroke-styles	server (.py handler) 268
+html/canvas/element/filters	server (.py handler) 12
+html/canvas/element/layers	server (.py handler) 20
+html/canvas/element/line-styles	server (.py handler) 33
+html/canvas/element/manual/draw-element-image	server (.headers) 5
+html/canvas/element/manual/draw-element-image/privacy	server (.headers) 1, server (https/h2/www) 44
+html/canvas/element/manual/draw-element-image/privacy/pseudos	server (.headers) 4, server (https/h2/www) 13
+html/canvas/element/manual/draw-element-image/privacy/svg	server (.headers) 1, server (https/h2/www) 12
+html/canvas/element/manual/draw-element-image/privacy/visited-link	server (.headers) 2
+html/canvas/element/manual/drawing-images-to-the-canvas	server (.headers) 4, server (.sub) 1
+html/canvas/element/manual/fill-and-stroke-styles	server (.headers) 1, server (https/h2/www) 4
+html/canvas/element/manual/filters	server (https/h2/www) 1
+html/canvas/element/manual/filters/tentative/idl-conversions	server (.headers) 1
+html/canvas/element/manual/imagebitmap	server (.headers) 8, server (.sub) 1, worker 1
+html/canvas/element/manual/imagedata	worker 1
+html/canvas/element/manual/line-styles	server (.headers) 1
+html/canvas/element/manual/wide-gamut-canvas	server (https/h2/www) 1
+html/canvas/element/path-objects	server (.py handler) 213
+html/canvas/element/pixel-manipulation	server (.py handler) 72
+html/canvas/element/reset	server (.py handler) 29
+html/canvas/element/shadows	server (.py handler) 59
+html/canvas/element/text	server (.py handler) 122
+html/canvas/element/the-canvas-state	server (.py handler) 23
+html/canvas/element/transformations	server (.py handler) 22
+html/canvas/element/video	server (.py handler) 1
+html/canvas/element/wide-gamut-canvas	server (.py handler) 8
+html/canvas/offscreen	server (.py handler) 2, worker 2
+html/canvas/offscreen/canvas-context	server (.py handler) 14, worker 16
+html/canvas/offscreen/canvas-host	server (.py handler) 35, worker 35
+html/canvas/offscreen/color-type	server (.py handler) 28, worker 28
+html/canvas/offscreen/compositing	server (.py handler) 98, worker 98
+html/canvas/offscreen/conformance-requirements	server (.py handler) 2, worker 2
+html/canvas/offscreen/drawing-images-to-the-canvas	server (.py handler) 29, worker 27
+html/canvas/offscreen/drawing-rectangles-to-the-canvas	server (.py handler) 32, worker 32
+html/canvas/offscreen/fill-and-stroke-styles	server (.py handler) 253, worker 250
+html/canvas/offscreen/filters	server (.py handler) 12, worker 12
+html/canvas/offscreen/layers	server (.py handler) 20, worker 20
+html/canvas/offscreen/line-styles	server (.py handler) 33, worker 33
+html/canvas/offscreen/manual/context-attributes	worker 1
+html/canvas/offscreen/manual/convert-to-blob	server (.headers) 2
+html/canvas/offscreen/manual/draw-generic-family	server (.headers) 2
+html/canvas/offscreen/manual/image-smoothing	worker 1
+html/canvas/offscreen/manual/the-offscreen-canvas	server (.headers) 10, server (https/h2/www) 1, worker 2
+html/canvas/offscreen/manual/wide-gamut-canvas	server (.headers) 1
+html/canvas/offscreen/path-objects	server (.py handler) 214, worker 214
+html/canvas/offscreen/pixel-manipulation	server (.py handler) 59, worker 59
+html/canvas/offscreen/reset	server (.py handler) 29, worker 29
+html/canvas/offscreen/shadows	server (.py handler) 56, worker 56
+html/canvas/offscreen/text	server (.py handler) 119, worker 114
+html/canvas/offscreen/the-canvas-state	server (.py handler) 20, worker 20
+html/canvas/offscreen/transformations	server (.py handler) 22, worker 22
+html/canvas/offscreen/wide-gamut-canvas	server (.py handler) 3, worker 1
 html/dom	server (.sub) 1, server (https/h2/www) 4, worker 2
 html/dom/documents/dom-tree-accessors	xhtml/svg 2
 html/dom/documents/dom-tree-accessors/document.getElementsByName	xhtml/svg 6
@@ -227,6 +361,11 @@ html/webappapis/scripting/processing-model-2/unhandled-promise-rejections	server
 html/webappapis/structured-clone	worker 1
 html/webappapis/system-state-and-capabilities/the-navigator-object	server (.py handler) 1, server (https/h2/www) 9, worker 1
 html/webappapis/timers	worker 10
+import-maps	server (.headers) 8, server (.sub) 4
+import-maps/acquiring	server (.headers) 6
+import-maps/csp	server (.headers) 5, server (.sub) 2
+import-maps/multiple-import-maps	server (.headers) 8
+import-maps/not-overridden	server (.headers) 5
 intersection-observer	server (.sub) 5
 intersection-observer/v2	server (.sub) 3
 media-source	worker 1
