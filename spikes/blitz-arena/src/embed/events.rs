@@ -35,9 +35,9 @@ impl Host {
     /// One input event for view `v` (tab `i`), from its window or `send_input`. A hibernated
     /// view revives on a press, wheel or key.
     pub(super) fn input(&mut self, v: usize, i: usize, ev: &InputEvent, vk: u32) -> Result<(), String> {
-        let wakes = !matches!(ev.kind.as_str(), "mouse_move" | "mouse_leave" | "key_up");
+        let input = ev.to_input()?;
         if matches!(self.eng.app.tabs[i].state, State::Asleep(_)) {
-            if !wakes {
+            if !input.wakes() {
                 return Ok(());
             }
             self.revive(v)?;
@@ -47,9 +47,8 @@ impl Host {
         }
         let id = self.views[v].id.clone();
         let g = self.views[v].geometry();
-        let scroll = self.eng.app.tabs[i].root().map_or(0.0, |r| r.scroll);
         let t0 = Instant::now();
-        let out = self.eng.input(i, &g, ev)?;
+        let out = self.eng.input(i, &g, &input);
         self.note_busy(v, t0);
         if let Some((url, disposition)) = out.open {
             self.events.push(Event::NavigationRequested { view: id.clone(), url, disposition: disposition.into() });
@@ -66,11 +65,9 @@ impl Host {
                 self.events.push(Event::UnhandledKey { view: id, key: vk, ctrl: ev.ctrl, shift: ev.shift, alt: ev.alt, dom_key: ev.key.clone(), code: ev.code.clone() });
             }
         }
-        // Anything an event does (hover styles, focus, typing, scrolling) may change pixels.
-        if ev.kind != "mouse_move" || self.eng.app.content_dirty || self.eng.app.tabs[i].root().map_or(0.0, |r| r.scroll) != scroll {
+        if out.repaint {
             self.views[v].dirty = true;
         }
-        self.eng.app.content_dirty = false;
         let link = self.eng.hover_link(i);
         self.set_hover(v, link);
         let cursor = self.eng.cursor(i);

@@ -5,8 +5,118 @@ The embedder is a new Rust app whose UI is canvas-only. It links sarko as a crat
 its wgpu device; each view renders into a wgpu texture the host composites itself. No child
 windows, no IPC, no Electron. Panes integration is dropped (branch exp/sarko-engine kept for
 reference). The protocol/host/JS client below stays for window-based hosts, and embed-gpu
-(DirectComposition presenter) stays alive. API outline and steps: roadmap Stage 5; detailed
-design lands here once the ZeroWebView comparison (tasks/zeroweb.md) is in.
+(DirectComposition presenter) stays alive. Roadmap Stage 5.
+
+### API (spikes/blitz-arena/src/api/canvas/, landed 2026-12-22)
+`blitz_arena::api::canvas` (module docs carry the full contract):
+- `seed(profile)` first in `main` (before the host makes its wgpu device: wgpu's hash maps
+  share the process-global foldhash seed, which must be the profile's for snapshots to
+  revive). `Engine::new(Config { profile, gpu: Option<Gpu>, idle_after })`.
+- `Gpu { instance, adapter, device, queue }` (= `render::GpuDevice`): the host's, or
+  `Gpu::open()` / `gpu: None` (sarko's adapter choice, handed out by `engine.gpu()`).
+  `canvas::wgpu` re-exports sarko's exact wgpu; `instance_order()` gives the backend options
+  a host must use for its own instance (DXC on D3D12: FXC miscompiles vello).
+- `set_waker(f)`: called on network threads after a result is queued.
+- `create_view(url, Geometry, restore_key) -> ViewId`, `close_view`, `navigate`, `back`,
+  `forward`, `reload`, `stop`, `set_geometry`, `set_visible`, `hibernate`, `revive`,
+  `is_hibernated`, `url`, `loading`, `shutdown` (saves keyed views, unlocks the profile).
+- `input(view, &Input) -> Outcome`: typed `Input<'a>` (src/api/input.rs, borrowed strings):
+  pointer move/down/up/leave with `Button` + `Mods`, `Wheel::Pixels`/`Wheel::Lines` (40 CSS px),
+  key down/up (DOM key + code), text, `Ime::{Preedit, Commit, Cancel}`. `Outcome { open,
+  unhandled, repaint }`.
+- `pump() -> Pump { dirty: &[ViewId], next_wake: Option<Instant> }`: never blocks.
+- `frame(view) -> Option<Frame>`: `Frame::Gpu(&wgpu::Texture)` (the view's own Rgba8Unorm
+  texture, sRGB-encoded values, opaque) or `Frame::Cpu { pixels, width, height }` (0RGB);
+  None when the view is hidden, unchanged, or throttled while loading.
+- `poll_event() -> Option<Event>`: `Url`, `Title`, `Loading`, `Cursor`, `OpenWindow`,
+  `Hibernated`, `Revived`, `Crashed`.
+
+Host loop: `pump()`, `frame(v)` for each dirty id (clone the texture handle to keep it),
+drain events, composite, sleep until `next_wake` or the waker.
+
+### Decisions and why
+- **One texture per view, rendered into directly** (`Renderer::set_output`): vello renders
+  into the renderer's work texture and the overflow guard's compute pass writes the frame
+  into the view's texture, as it writes `shown` for the browser. The host samples that
+  texture: no readback, no extra copy, no per-view renderer (vello pipelines, filter and
+  compositor state stay shared). Ordering is the queue's: sarko submits before the host's
+  pass, so no fence.
+- **Inline renderer, no render thread** (`Renderer::on_device`): the gap "frame_texture() is
+  None on the render-thread path" is closed by not taking that path. The host's loop decides
+  when frames render, and the texture must be final when `frame()` returns. Cost: vello
+  encoding runs on the host thread (part of the ~1-2 ms below).
+- **The core API got the shared pieces** instead of copies: typed `Input` (sarko-host's
+  protocol `InputEvent` converts with `to_input()`, so both paths share one input function),
+  `Outcome::repaint`, `Engine::{sig, history_step, stop, discard}`; session save/restore
+  (`embed/session.rs` `lock_profile`, `adopt_tab`, `save_tab`, `write_meta`) is shared with
+  sarko-host's restore keys, so a canvas host's saved views use the same files.
+- **Device selection split out of render.rs** into `render/device.rs` (render.rs was at the
+  800-line limit): `GpuDevice::open` is the renderer's own choice, exported.
+- **Waker in `net::Fetcher`** (`set_waker`): called after the result is queued (an
+  interceptor's `after` runs before, so the host could pump too early). Without a waker,
+  `pump` asks for 16 ms polling while something loads.
+- **New windows**: the canvas engine installs a policy whose `new_window` is false and turns
+  the request into `Event::OpenWindow` (otherwise the engine opened a tab no view shows).
+- **Hibernation**: textures, device and waker live in the canvas `Engine`, never in tab state;
+  a hibernated view keeps its last texture (the host can keep showing it at zero cost), and
+  `hibernate` clears its dirty flag so nothing revives it behind the host's back. Revive is
+  explicit (`revive`) or implicit (a waking input, or `frame` once it is dirty again).
+- **No damage rectangles**: the GPU renderer repaints the whole view every frame, so damage
+  would always be the full texture; add it with partial GPU repaint.
+- **Example host on minifb**, not winit: minifb is already a dependency and gives
+  raw-window-handle for the surface; winit is not in the dependency graph. The API is
+  windowing-agnostic (a winit host passes an `EventLoopProxy` sender as the waker).
+
+### Numbers (2026-12-22, GTX 1070, D3D12, `--profile fast`, machine shared with other builds)
+`sarko-host --selftest-canvas`, 400x300 view of a two-colour page:
+- frame time per view: 1.0-2.2 ms CPU inside `frame()` (style, layout, paint, vello encode,
+  submit), 1.2-2.2 ms until the GPU finished (median of 20; spread is machine load). CPU path (`SARKO_RENDER=cpu`):
+  0.20 ms (a trivial page favours the CPU; the GPU path has a fixed per-frame cost).
+- texture handoff: zero copies; `frame()` of an unchanged view 0.005-0.010 us; the host
+  composite in the test is its own pass/copy.
+- two idle views: `pump` reports no dirty view and `next_wake: None`; over 3 s 1 pump, 0
+  waker calls, process CPU 0-31 ms (0-2 GetProcessTimes ticks of 15.6 ms; sarko ran no code
+  on the host thread, the rest is background threads).
+  The example host (minifb polling input every 8 ms) used 125 ms CPU in 5 s idle, which is
+  its polling loop, not sarko.
+- `pump()` with two idle views costs 120-130 us (tick_js walks every tab: timers, web, forms,
+  frames). Hosts that pump only on `next_wake`/waker pay it only when something happens.
+- hibernate view b: 7.7-9.7 ms, 16.2 MB; in-process revive 0.5-1.1 ms; cross-process revive
+  0.6-0.7 ms at the first frame, pixels identical.
+
+- `bench --quick` vs base-master (render.rs was touched: device selection moved, an `inline`
+  flag added): no consistent regression; deltas go both ways by 10-100% on sub-ms and
+  per-page metrics with other agents building (e.g. E: hibernate 19.4 -> 12.0 ms, child revive
+  0.29 -> 0.59 ms, wikipedia frame median 5.87 -> 6.87 ms). Re-measure on a quiet machine.
+
+### Running
+```
+cargo build -p blitz-arena --profile fast --bin sarko-host
+sarko-host --selftest-canvas [--data-dir DIR]     # headless; SARKO_RENDER=cpu: CPU path
+cargo run -p blitz-arena --release --example canvas_host [left-url] [right-url]
+```
+The selftest makes its own wgpu device, two views, reads both textures back and composites
+them on one offscreen target, checks wheel (pixel and line deltas), idle cost, window.open,
+hibernates view b, revives it with a key (its keydown listener runs), saves it by restore
+key and revives it in a child process (`--selftest-canvas-child`): pixels identical, and a
+second key press shows the page's JS counter survived. The example opens a window (never
+run by tests): wheel scrolls, click, H hibernates/revives the right view; both views come
+back from their snapshots at the next start (restore keys "left"/"right").
+
+### What remains
+- IME: `Ime::Preedit`/`Cancel` are accepted and ignored (the engine draws no composition);
+  the caret-rect event for the host's candidate window comes with it. Window focus/blur
+  (`Focus` input) likewise has no engine hook yet. Key `repeat` is not passed (no engine
+  support).
+- Hidden views get no animation frames but their timers run at full rate (no throttling yet).
+  Only the active view (last input) gets requestAnimationFrame; two animating visible views
+  need rAF per visible view in `tick_js`.
+- Views of different sizes share one renderer: switching sizes reallocates vello's work
+  texture (and an unused `shown`) every switch. Upgrade: a work texture sized to the largest
+  view (vello renders a sub-rectangle) or one per size class.
+- Events not yet reported: favicon, hover link, unresponsive. Damage rectangles (above).
+- S5.4: the same API with the page in a child process (shared texture from embed-gpu).
+- A winit example if the owner's host is winit-based (needs winit as a dev-dependency).
 
 
 Spec of the wire protocol: tasks/embed-protocol.md.

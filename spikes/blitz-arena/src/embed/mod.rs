@@ -20,7 +20,7 @@ pub mod netctl;
 pub mod page;
 pub mod policy;
 pub mod protocol;
-mod session;
+pub(crate) mod session;
 /// Window presentation of views: Win32 child windows (win.rs); elsewhere headless.rs (views
 /// are window ids without a screen until a native layer exists).
 #[cfg(windows)]
@@ -203,25 +203,7 @@ impl Host {
     /// Initialise the engine (process-wide: call once) for the profile stored in `dir`.
     /// `gpu`: raster views on the GPU (device opened at the first frame) instead of the CPU.
     pub fn new(dir: PathBuf, profile: String, idle_after: Duration, gpu: bool) -> Result<Host, String> {
-        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        // Snapshots and saved views live in the folder: two hosts on it would overwrite each
-        // other's.
-        let mut o = std::fs::OpenOptions::new();
-        o.write(true).create(true).truncate(true);
-        #[cfg(windows)]
-        std::os::windows::fs::OpenOptionsExt::share_mode(&mut o, 0);
-        let in_use = || format!("{} is in use by another sarko-host", dir.display());
-        let lock = o.open(dir.join("host.lock")).map_err(|_| in_use())?;
-        #[cfg(not(windows))]
-        lock.try_lock().map_err(|_| in_use())?;
-        // Slot-named snapshots belong to views of a host that is gone (saved views are
-        // renamed to their restore key at exit).
-        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-            let name = e.file_name().to_string_lossy().into_owned();
-            if name.starts_with("slot-") && name.ends_with(".snap") {
-                let _ = std::fs::remove_file(e.path());
-            }
-        }
+        let lock = session::lock_profile(&dir)?;
         let mut eng = Engine::new(dir.clone(), gpu, idle_after)?;
         // Tags host-bound messages on the page console channel (see hooks.rs). Per profile,
         // not per process: pages saved by an earlier host keep it in their JS context.
@@ -392,13 +374,7 @@ impl Host {
     /// History step: -1 back, 1 forward, 0 reload.
     fn go(&mut self, view: &str, step: isize) -> Result<Value, String> {
         let (v, i) = self.find(view)?;
-        let tab = &mut self.eng.app.tabs[i];
-        let to = tab.hist as isize + step;
-        if to < 0 || to as usize >= tab.history.len() {
-            return Err(if step < 0 { "cannot go back" } else { "cannot go forward" }.into());
-        }
-        tab.hist = to as usize;
-        let url = tab.url().to_string();
+        let url = self.eng.history_step(i, step)?;
         self.views[v].crashed = false;
         self.load(i, url, false);
         Ok(serde_json::json!({}))
@@ -445,17 +421,7 @@ impl Host {
         view.dirty = false;
         win::forget_frame(view.hwnd);
         if let Some(i) = self.eng.tab_index(view.tab) {
-            let app = &mut self.eng.app;
-            let id = app.tabs[i].id;
-            app.forget_handlers(id);
-            app.doc_reqs.retain(|_, t| *t != id);
-            let tab = &mut app.tabs[i];
-            tab.doc_req = None;
-            if let State::Asleep(h) = std::mem::replace(&mut tab.state, State::Blank) {
-                let p = app.snap_path(h.slot());
-                drop(h);
-                let _ = std::fs::remove_file(p);
-            }
+            self.eng.discard(i);
         }
         self.events.push(Event::Crashed { view: self.views[v].id.clone(), reason: reason.into() });
     }
@@ -469,13 +435,7 @@ impl Host {
     }
 
     fn sig(&self, i: usize) -> (bool, usize, usize, u8) {
-        let t = &self.eng.app.tabs[i];
-        let kind = match t.state {
-            State::Blank => 0,
-            State::Live(_) => 1,
-            State::Asleep(_) => 2,
-        };
-        (t.doc_req.is_some(), t.pending, t.arena().map_or(0, |a| a.used()), kind)
+        self.eng.sig(i)
     }
 
     /// One turn of the host loop (after window messages were pumped): input, network,

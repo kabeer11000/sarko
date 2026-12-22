@@ -106,13 +106,13 @@ evaluation in tasks/quickjs-jit.md.
 The host is a Rust app that draws its whole UI on a canvas. It links sarko as a crate, shares
 one wgpu device, and composites each view's texture itself. Plan and API in tasks/embed.md
 ("Canvas host").
-- [ ] S5.1 Crate API: `Engine` (shares the host's wgpu device/queue), `View` (navigate, resize,
+- [x] S5.1 Crate API (2026-12-22, `api::canvas`, selftest `sarko-host --selftest-canvas`): `Engine` (shares the host's wgpu device/queue), `View` (navigate, resize,
       scale, input, hibernate/revive, events), render into a host-provided or view-owned
       wgpu texture; no windows, no IPC.
-- [ ] S5.2 Event pump the host drives from its own loop (no threads the host doesn't know of);
+- [x] S5.2 Event pump the host drives from its own loop (no threads the host doesn't know of);
       dirty/damage reporting so idle views cost 0 GPU.
 - [ ] S5.3 Input: pointer/wheel/key/IME/text forwarded in view coordinates; cursor and
-      focus reported back.
+      focus reported back. Done except IME composition and focus (no engine support yet).
 - [ ] S5.4 Process mode behind the same API later (child process + shared texture), reusing
       embed-gpu's shared-texture work.
 - Exit: a 200-line Rust test host (winit + wgpu) shows two views on one canvas, scrolls,

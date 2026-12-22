@@ -73,6 +73,9 @@ pub struct Fetcher {
     parts_rx: Receiver<Chunk>,
     /// Embedder hook (sarko-host): sees every request this Fetcher starts.
     interceptor: Option<Arc<dyn Interceptor>>,
+    /// Called on the request's thread after its result was queued (a canvas host's loop
+    /// sleeps until then instead of polling).
+    waker: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 /// A request as an `Interceptor` sees it (only requests started through a `Fetcher`).
@@ -787,7 +790,12 @@ impl Fetcher {
     pub fn new() -> Fetcher {
         let (tx, rx) = channel();
         let (parts_tx, parts_rx) = channel();
-        Fetcher { tx, rx, parts_tx, parts_rx, interceptor: None }
+        Fetcher { tx, rx, parts_tx, parts_rx, interceptor: None, waker: None }
+    }
+
+    /// Install (or remove) the function called whenever a result is ready to `poll`.
+    pub fn set_waker(&mut self, w: Option<Arc<dyn Fn() + Send + Sync>>) {
+        self.waker = w;
     }
 
     /// Install (or remove) the embedder's request hook.
@@ -842,6 +850,7 @@ impl Fetcher {
         }
         let (tx, parts) = (self.tx.clone(), self.parts_tx.clone());
         let ic = self.interceptor.clone();
+        let wake = self.waker.clone();
         // ponytail: one thread per request (they share the client's connection pool); a
         // bounded pool if pages issue hundreds.
         std::thread::spawn(move || {
@@ -857,6 +866,9 @@ impl Fetcher {
             let Some(ic) = ic else {
                 let res = fetch_hooked(&url, &method, body, &headers, kind, None, if stream { Some(&mut send_part) } else { None });
                 finish(stream, &tx, &parts, (tab, req), res, &mut send_part, headed.get());
+                if let Some(w) = &wake {
+                    w();
+                }
                 return;
             };
             let initiator = referer(&headers).map(String::from);
@@ -887,6 +899,9 @@ impl Fetcher {
             }
             ic.after(&info, &res);
             finish(stream, &tx, &parts, (tab, req), res, &mut send_part, headed.get());
+            if let Some(w) = &wake {
+                w();
+            }
         });
     }
 

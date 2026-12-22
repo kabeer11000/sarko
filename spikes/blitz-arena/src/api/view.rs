@@ -85,6 +85,8 @@ pub struct Outcome {
     pub open: Option<(String, &'static str)>,
     /// A key the page and the engine's scrolling did not use (embedder accelerators).
     pub unhandled: bool,
+    /// The event may have changed the view's pixels: render it again.
+    pub repaint: bool,
 }
 
 /// Disposition of a link click that does not stay in the tab. target=_blank links normally

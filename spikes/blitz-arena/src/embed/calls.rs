@@ -111,14 +111,7 @@ impl Host {
             Call::Reload { view } => self.go(&view, 0),
             Call::Stop { view } => {
                 let (_, i) = self.find(&view)?;
-                // ponytail: the pending URL stays in history (as Chromium shows it); restore
-                // the previous entry if embedders want the old URL back.
-                let app = &mut self.eng.app;
-                if let Some(r) = app.tabs[i].doc_req.take() {
-                    app.doc_reqs.remove(&r);
-                }
-                let id = app.tabs[i].id;
-                app.forget_handlers(id);
+                self.eng.stop(i);
                 Ok(json!({}))
             }
             Call::SetRect { view, rect, scale } => {

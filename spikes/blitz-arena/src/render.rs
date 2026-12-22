@@ -21,7 +21,7 @@
 
 use crate::arena::{self, Arena};
 pub(crate) use crate::render_mirror::Mirror;
-use crate::render_gpu::{Frame, GpuRender, RenderThread, Target};
+use crate::render_gpu::{Frame, GpuRender, RenderThread};
 pub use crate::render_gpu::RenderTimes;
 use crate::render_mirror::Outside;
 use crate::render_layers;
@@ -33,6 +33,9 @@ use vello::kurbo::{Affine, Rect};
 use vello::peniko::{Blob, Color, Fill, ImageAlphaType, ImageBrushRef, ImageData, ImageFormat};
 use vello::wgpu;
 use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
+
+mod device;
+pub use device::{instance_order, GpuDevice};
 
 /// Which backend `Renderer::offscreen` should build (benchmarks and the minifb fallback).
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -537,6 +540,11 @@ impl Renderer {
         })
     }
 
+    /// The 0RGB frame `present()` last returned (CPU, GPU readback); empty elsewhere.
+    pub fn pixels(&self) -> &[u32] {
+        &self.frame
+    }
+
     /// Show the frame. GPU surface: presents and returns None. CPU and GPU readback: returns
     /// the 0RGB frame (w * h) for the caller to show (e.g. minifb `update_with_buffer`).
     pub fn present(&mut self) -> Option<&[u32]> {
@@ -584,172 +592,6 @@ impl Renderer {
             *fx = Default::default();
         }
         shown.then_some(&self.frame[..])
-    }
-}
-
-/// Creates the window surface on an instance (Renderer::new); None means offscreen.
-/// Backends to try and their options, in the renderer's order (D3D12 with DXC first): for
-/// WebGPU devices opened without a GPU renderer (src/gpu/device.rs).
-pub(crate) fn instance_order() -> Vec<(wgpu::Backends, wgpu::BackendOptions)> {
-    let dxc = Gpu::dxc();
-    Gpu::backends(dxc.is_some()).into_iter().map(|b| (b, Gpu::backend_options(&dxc))).collect()
-}
-
-type SurfaceFn<'a> = dyn Fn(&wgpu::Instance) -> Result<wgpu::Surface<'static>, String> + 'a;
-
-impl Gpu {
-    /// Backends to try, in order, one Instance each. An all-backends Instance also loads the
-    /// DX12 and GL drivers (+24 MB private, +2.7 s startup on the GTX 1070).
-    /// `WGPU_BACKEND` overrides.
-    fn backends(dxc: bool) -> Vec<wgpu::Backends> {
-        if let Some(b) = wgpu::Backends::from_env() {
-            return vec![b];
-        }
-        // D3D12 first on Windows, as Chrome and Firefox render through D3D: GPU vendors test
-        // their D3D drivers far more (Intel's Vulkan driver crashes on UHD Graphics, see
-        // GpuGuard in bin/browser.rs). But only with DXC: D3D12 through FXC is wrong and slow
-        // (`dxc`), so without it Vulkan goes first, except on Intel (skipped in `open`).
-        match (cfg!(windows), dxc) {
-            (true, true) => vec![wgpu::Backends::DX12, wgpu::Backends::VULKAN, wgpu::Backends::GL],
-            (true, false) => vec![wgpu::Backends::VULKAN, wgpu::Backends::DX12, wgpu::Backends::GL],
-            _ => vec![wgpu::Backends::all()],
-        }
-    }
-
-    /// DXC for D3D12 shaders. Without it wgpu uses FXC, which takes ~9 s to compile vello's
-    /// shaders on a GTX 1070 (DXC 0.6 s, Vulkan 0.5 s) and miscompiles vello's fine shader: its
-    /// optimizer folds the bilinear (Medium) and bicubic (High) image weights to constants, so
-    /// every scaled image and canvas was drawn nearest-neighbour or blank
-    /// (tasks/render-quality.md). An explicit path, never the DLL search order (no
-    /// dxcompiler.dll from the cwd or PATH): beside the exe if present (dev override), else the
-    /// copy compiled into the exe (build.rs, `sarko_dxc`), written once to the data folder so
-    /// the download stays one file. wgpu's static-dxc would avoid the file but needs ATL
-    /// (atls.lib), which VS Build Tools lack. `WGPU_DX12_COMPILER` overrides (None here:
-    /// from_env_or_default picks it up).
-    fn dxc() -> Option<wgpu::Dx12Compiler> {
-        static PATH: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-        if !cfg!(windows) || wgpu::Dx12Compiler::from_env().is_some() {
-            return None;
-        }
-        // Outside: WebGPU device creation (gpu/device.rs) may run from page code in a tab arena.
-        let p = PATH.get_or_init(|| arena::outside(Self::dxc_file)).clone()?;
-        Some(wgpu::Dx12Compiler::DynamicDxc { dxc_path: p })
-    }
-
-    fn dxc_file() -> Option<String> {
-        let beside = std::env::current_exe().ok()?.with_file_name("dxcompiler.dll");
-        if beside.is_file() {
-            return Some(beside.to_string_lossy().into_owned());
-        }
-        #[cfg(sarko_dxc)]
-        {
-            static DLL: &[u8] = include_bytes!(env!("SARKO_DXC_DLL"));
-            // One folder per DLL build (its length), so an upgrade never loads a stale copy
-            // and a running process never has its DLL replaced underneath it.
-            let dir = crate::engine::data_dir().join(format!("dxc-{}", DLL.len()));
-            let path = dir.join("dxcompiler.dll");
-            if std::fs::metadata(&path).is_ok_and(|m| m.len() == DLL.len() as u64) {
-                return Some(path.to_string_lossy().into_owned());
-            }
-            let tmp = dir.join(format!("dxcompiler.{}.tmp", std::process::id()));
-            let ok = std::fs::create_dir_all(&dir).is_ok() && std::fs::write(&tmp, DLL).is_ok() && (std::fs::rename(&tmp, &path).is_ok() || path.is_file());
-            let _ = std::fs::remove_file(&tmp);
-            return ok.then(|| path.to_string_lossy().into_owned());
-        }
-        #[allow(unreachable_code)]
-        None
-    }
-
-    fn backend_options(dxc: &Option<wgpu::Dx12Compiler>) -> wgpu::BackendOptions {
-        let mut o = wgpu::BackendOptions::from_env_or_default();
-        if let Some(c) = dxc {
-            o.dx12.shader_compiler = c.clone();
-        }
-        o
-    }
-
-    fn open(w: u32, h: u32, surface: Option<&SurfaceFn>, readback: bool) -> Result<Box<Gpu>, String> {
-        let t0 = std::time::Instant::now();
-        let mut err = String::from("no adapter");
-        let dxc = Self::dxc();
-        let order = Self::backends(dxc.is_some());
-        for (k, &backends) in order.iter().enumerate() {
-            let backend_options = Self::backend_options(&dxc);
-            let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-                display: None,
-                backends,
-                flags: wgpu::InstanceFlags::from_build_config().with_env(),
-                memory_budget_thresholds: Default::default(),
-                backend_options,
-            });
-            trace("instance", t0);
-            let surf = match surface.map(|f| f(&instance)).transpose() {
-                Ok(s) => s,
-                Err(e) => {
-                    err = e;
-                    continue;
-                }
-            };
-            let Ok(adapter) = pollster::block_on(wgpu::util::initialize_adapter_from_env_or_default(&instance, surf.as_ref())) else {
-                continue;
-            };
-            // Vulkan first only stands in for D3D12 without DXC: not on Intel (see `backends`).
-            if backends == wgpu::Backends::VULKAN && k == 0 && order.len() > 1 && adapter.get_info().vendor == 0x8086 {
-                continue;
-            }
-            let desc = wgpu::DeviceDescriptor {
-                label: None,
-                // What vello::util::RenderContext asks for.
-                // Timestamps: the frame's GPU time (render_guard.rs) where supported.
-                required_features: adapter.features() & (wgpu::Features::CLEAR_TEXTURE | wgpu::Features::PIPELINE_CACHE | wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS),
-                required_limits: wgpu::Limits::default(),
-                // The default (Performance) reserves 128-256 MB device blocks; on the GTX 1070
-                // (Vulkan, WDDM) reserved GPU memory is charged to the process: -270 MB private.
-                memory_hints: wgpu::MemoryHints::MemoryUsage,
-                ..Default::default()
-            };
-            let (device, queue) = match pollster::block_on(adapter.request_device(&desc)) {
-                Ok(d) => d,
-                Err(e) => {
-                    err = e.to_string();
-                    continue;
-                }
-            };
-            trace("adapter + device", t0);
-            let target = match surf {
-                Some(s) => Target::surface(s, &adapter, &device, w, h)?,
-                None => Target::offscreen(&device, w, h, readback),
-            };
-            let opts = vello::RendererOptions {
-                use_cpu: false,
-                antialiasing_support: if crate::render_guard::aa_from_env() == vello::AaConfig::Area { vello::AaSupport::area_only() } else { vello::AaSupport::all() },
-                num_init_threads: None,
-                pipeline_cache: None,
-            };
-            let mut vello = vello::Renderer::new(&device, opts).map_err(|e| e.to_string())?;
-            // Start the bump-allocated buffers small (vendor/vello patch); present() grows them
-            // on overflow. Upstream's fixed sizes are ~165 MB. SARKO_VELLO_SIZES=fixed: upstream;
-            // =tiny: start so small that first frames overflow (tests render_guard.rs).
-            let sizes = std::env::var("SARKO_VELLO_SIZES").unwrap_or_default();
-            if sizes != "fixed" {
-                let k = if sizes == "tiny" { 64 } else { 1 << 16 };
-                vello.dynamic_sizes = Some(vello::low_level::vello_encoding::BumpAllocators { failed: 0, binning: k, ptcl: 8 * k, tile: k, seg_counts: k, segments: k, blend: k, lines: k });
-            }
-            trace("vello pipelines", t0);
-            let info = adapter.get_info();
-            let mode = if matches!(target, Target::Surface { .. }) { "" } else { " (offscreen)" };
-            let name = format!("gpu: {} [{:?}]{mode}", info.name, info.backend);
-            let surface = matches!(target, Target::Surface { .. });
-            crate::gpu::share(&instance, &adapter, &device, &queue); // gpu-apis: WebGPU on this device
-            let r = GpuRender::new(device.clone(), queue, target, vello, w, h);
-            let fx = r.fx.is_some();
-            // Readback needs the pixels when present() returns: inline. Otherwise the render
-            // side runs on its own thread (render_gpu.rs); SARKO_RENDER_THREAD=0: inline (A/B).
-            let thread = (surface || !readback) && std::env::var("SARKO_RENDER_THREAD").as_deref() != Ok("0");
-            let link = if thread { Link::Thread(RenderThread::spawn(r)) } else { Link::Inline(Box::new(r)) };
-            return Ok(Box::new(Gpu { frame: Frame::new(), painted: Vec::new(), fx, readback, layers_on: std::env::var("SARKO_LAYERS").as_deref() != Ok("0"), layer_state: Default::default(), name, device, link }));
-        }
-        Err(err)
     }
 }
 
