@@ -136,4 +136,97 @@ turnaround). Inside the measured part:
 4. Async (layout/paint) share is 30-60% of each TodoMVC step (e.g. React-Complex
    DeletingAllItems 158 sync / 658 async ms): the per-frame resolve after DOM mutations.
 
-Not fixed here (all are perf-stream work, not trivial wins).
+Not fixed here (all are perf-stream work, not trivial wins). Items 2 and 3: see the next
+section (2026-12-22): both were one problem, whole-document restyles.
+
+## Style invalidation fixes (sp-style stream, 2026-12-22)
+
+### What the profile really showed
+Hotspot 2 was not a missing pointer fast path: Stylo's damage code already compares
+per-struct Arc pointers first (`restyle_damage_*` and servo_arc's `PartialEq`). The cost was
+the **custom-property map compare** (`CustomPropertiesMap` / `properties_and_values::Value::eq`,
+236 of 260 samples): the Spectrum CSS of the Complex-DOM shell gives each element a map of
+~1630 entries, and in a whole-document restyle every element's new map is equal to the old
+one but sits in a new Arc, so each compare walks all 1630 entries (~30-40 us per element).
+Hotspot 3 was the cause. Debug counters showed that once per step **all ~4094 elements of the
+document were restyled** while only `main` and `footer` actually changed, at 90-200 ms per
+restyle. The root `<html>` carried `RESTYLE_SELF | RESTYLE_DESCENDANTS`. There were three
+separate sources:
+
+1. **innerHTML** (`vendor/blitz-html/src/html_sink.rs`): html5ever appends its fragment root
+   `<html>` to the document handle, and that handle was the real document node. So every
+   `innerHTML` set briefly gave the document a second root element. The old root stopped
+   being the last child, and the edge-child selector flags then hinted it with
+   `restyle_subtree`. Fix: parse into a detached stand-in node, then attach the children once.
+   This also stops every parsed node from being attached, invalidated and moved again. The
+   ES6 app sets `todoList.innerHTML` on each render.
+2. **Comment/text child changes** (`vendor/blitz-dom/src/mutator.rs`
+   `restyle_for_child_list_change`): sibling and child-index selectors only count elements, but
+   inserting or removing a comment hinted the element siblings as changed edge/later
+   children. Lit inserts a comment marker before `<html>`. Fix: child-list changes carry
+   whether an element moved; without one, only `:empty` and `:has` anchors restyle the parent.
+3. **`<style>` removal** (`mutator.rs` `unload_stylesheet`): it called
+   `force_stylesheet_origins_dirty(all)` after `remove_stylesheet`, which already records the
+   removed rules' invalidations. That meant a full restyle plus a rebuild of every origin's
+   cascade data. sarko's shadow DOM scopes shadow `<style>` elements into document sheets, so
+   Lit's todo deletions hit this on every removal.
+
+All three are `// sarko patch:` with regression tests: `inner_html_leaves_the_document_alone`
+(blitz-html), `non_element_child_changes_leave_sibling_selectors_alone`,
+`appending_text_restyles_empty_parent` and `removing_a_style_element_unapplies_its_rules`
+(blitz-dom). The custom-property dedupe (reuse the old map's Arc when it is equal) was not
+needed after this, so it was not added. If it ever is, it must be an `Arc::ptr_eq` / old-style
+reuse, never a process-global interning cache (invariant 5).
+
+### Numbers (release, `bench --only speedometer --quick`, 5 runs per build alternating back to back)
+Before = sp-style base 00814008, after = 53848fdc. The machine was shared with other agents'
+builds and benches: runs 1-2 of both builds were about 30% slower (scores 2.69/3.36 and
+2.83/3.99; later runs 3.85-4.98). The 17 suites that finish are included; TodoMVC-React-Complex-DOM
+stalls on both builds (below), so the score is over 16 suites.
+
+| suite | before ms (median) | after ms (median) | change |
+|---|---|---|---|
+| **score (16 suites)** | **3.85** | **4.78** | **+24%** |
+| TodoMVC-JavaScript-ES6-Webpack-Complex-DOM | 1160 | 555 | -52% |
+| TodoMVC-Lit-Complex-DOM | 571 | 372 | -35% |
+| TodoMVC-Angular-Complex-DOM | 643 | 472 | -27% |
+| Editor-CodeMirror | 66 | 52 | -21% |
+| TodoMVC-jQuery | 543 | 466 | -14% |
+| TodoMVC-Svelte-Complex-DOM | 154 | 134 | -13% |
+| Charts-chartjs | 215 | 188 | -13% |
+| TodoMVC-Vue | 111 | 97 | -13% |
+| TodoMVC-Backbone | 183 | 162 | -12% |
+| TodoMVC-Preact-Complex-DOM | 162 | 143 | -12% |
+| Charts-observable-plot | 194 | 176 | -9% |
+| Editor-TipTap | 200 | 182 | -9% |
+| React-Stockcharts-SVG | 555 | 521 | -6% |
+| NewsSite-Nuxt | 189 | 180 | -5% |
+| TodoMVC-JavaScript-ES5 | 202 | 196 | -3% |
+| TodoMVC-WebComponents | 216 | 216 | 0% |
+
+In ES6-Complex-DOM the async part (style/layout/paint) of each step went from 190-390 ms to
+5-30 ms; what is left there is sync JS plus querySelector (sp-query stream). Lit-Complex
+DeletingAllItems went from ~190 to ~100 ms.
+
+### What remains
+- **TodoMVC-React-Complex-DOM now stalls** on base 00814008 too (it finished on 2026-12-15).
+  CompletingAllItems fails with `checkboxes[i] is undefined`, so fewer than 100 `.toggle`
+  checkboxes were rendered after Adding100Items. That is the same symptom as React-Redux. The
+  app is React 18 with an uncontrolled input and `onKeyDown` Enter, and ids come from a nanoid on
+  `Math.random` (checked: Math.random is not repeating). Suspects: React 18's update scheduling
+  (SyncLane flushed in a microtask, otherwise scheduler tasks over MessageChannel) not finishing
+  before the next step, in sarko's event loop. To reproduce: serve the Speedometer copy over http,
+  then run `bench --child-speedometer <profile> "<url>/index.html?startAutomatically&iterationCount=1&suites=TodoMVC-React-Complex-DOM" 100 x`;
+  stderr has the `[js error]` lines.
+- **Lit-Complex still restyles about 3700 elements in DeletingAllItems** (~64 ms, damage only
+  6 ms because the maps are pointer-equal). sarko's shadow styles move the scoped CSS to another
+  copy when its carrier is removed (`shadow/mod.rs` `promote_copies`). The sheet swap goes
+  through Stylo's stylesheet invalidation, whose rightmost-compound targets (e.g. `li`) match
+  every `li` of the Spectrum shell. Per-shadow-root cascade data would scope that.
+- Paint now dominates React-Complex frames: `render_layers::paint`, `Node::position` /
+  `hoisted_child_position` (16%), and `draw_svg` re-serializing inline SVG with xmlwriter every
+  frame (7%; the shell has 200+ inline icons). Those belong to the paint stream.
+- React-Redux, NewsSite-Next and Perf-Dashboard still do not finish (see above).
+- The `--anim` selftest's 4 WAAPI checks (`currentTime 200` reads 213-216) are a timing flake
+  that already exists on base 00814008: 2 of 4 runs of the base build fail the same way. It
+  depends on whether a vblank passes between two `frame()` calls (`jsdom.rs run_frame` `due`).
