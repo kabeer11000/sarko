@@ -9,7 +9,8 @@
 - 22f0fcf4 jsrevive heap-word count informational (it drifted 1-2 between runs).
 - Hib bench vs base-master (morning): simple-page arena 0.22 -> 0.29 MB (+70 KB fixed: per-document
   selector/SVG caches, +8 B/node), article/cards within budget, times within noise.
-- Running: sp-react, wpt-html, wpt-grid.
+- wpt-grid 7ec23b05 (grid-lanes, text-overflow, line-clamp: css-grid reftests 805 -> 1139, overflow 200 -> 322).
+- Running: sp-react, wpt-html.
 
 ## 2026-12-22 evening
 - 88ab19b1 native matchMedia (Stylo MediaList, ops 1104/1105), Screen/ScreenOrientation, real
