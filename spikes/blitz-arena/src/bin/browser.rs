@@ -654,6 +654,7 @@ fn run() {
     }
 
     // Chrome DevTools Protocol server (--remote-debugging-port / SARKO_CDP_PORT, src/devtools).
+    blitz_arena::devtools::prof_main();
     let mut devtools = blitz_arena::devtools::port_arg().and_then(|port| blitz_arena::devtools::Devtools::start(&mut app, port, true, || {}).map_err(|e| eprintln!("{e}")).ok());
     let mut buf: Vec<u32> = Vec::new();
     // Mouse buttons (left, middle, right): down last frame, and whether the press began on

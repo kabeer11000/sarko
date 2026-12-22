@@ -78,6 +78,10 @@ try {
     out.t_div_dispatch_x10 = await T("const d = document.createElement('div'); for (let i = 0; i < 10; i++) d.dispatchEvent(new Event('x-none'))");
     out.t_et_dispatch_x10 = await T("const d = new EventTarget(); for (let i = 0; i < 10; i++) d.dispatchEvent(new Event('x-none'))");
   }
+  if (mode === 'inspect') {
+    // Scroll-relevant styles under the gesture point, shadow trees included.
+    out.inspect = await evaluate(cdp, s, `(() => { const res = []; const walk = (root, depth) => { for (const e of root.querySelectorAll('*')) { const cs = getComputedStyle(e); const ob = cs.overscrollBehaviorY || cs.overscrollBehavior; const oy = cs.overflowY; if ((ob && ob !== 'auto') || oy === 'auto' || oy === 'scroll' || e.tagName === 'IFRAME') res.push(depth + ' ' + e.tagName + '.' + String(e.className).slice(0, 30) + ' oy=' + oy + ' ob=' + ob + ' sh=' + e.scrollHeight + ' ch=' + e.clientHeight); if (e.shadowRoot) walk(e.shadowRoot, depth + 1); } }; const ie = document.querySelector('interactive-example'); if (ie) { res.push('host oy=' + getComputedStyle(ie).overflowY); if (ie.shadowRoot) walk(ie.shadowRoot, 1); } return res.slice(0, 40); })()`);
+  }
   if (mode === 'js') {
     // 600 px per frame down to the end and back, for the whole run.
     await evaluate(cdp, s, `(() => { let d = 600; const e = window.__probe; window.__probeMax = 0; const f = () => { e.scrollTop += d; window.__probeMax = Math.max(window.__probeMax, e.scrollTop); if (e.scrollTop + e.clientHeight >= e.scrollHeight - 1) d = -600; else if (e.scrollTop <= 0) d = 600; requestAnimationFrame(f); }; requestAnimationFrame(f); return 1; })()`);
