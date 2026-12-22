@@ -20,6 +20,7 @@ pub mod wpt;
 use crate::engine::Root;
 use crate::js::{Arg, Ret};
 use blitz_dom::{BaseDocument, NodeId};
+use std::sync::atomic::{AtomicU8, Ordering};
 
 fn root<'a>(p: *mut Root) -> &'a mut Root {
     // SAFETY: p is the live root of the arena the calling page runs in (engine contract).
@@ -31,13 +32,35 @@ fn root<'a>(p: *mut Root) -> &'a mut Root {
 /// turn (a resolve walks the whole tree even when nothing changed: getBoundingClientRect in a
 /// loop cost 0.4 ms per call). Between turns the engine may have changed the viewport, focus
 /// or loaded resources, so a new turn always resolves once.
+/// SARKO_FORCED_LOG=1 prints each forced reflow (caller, turn, ms) to stderr.
+#[track_caller]
 pub(crate) fn fresh(doc: &mut BaseDocument) {
     let turn = crate::js::turn();
     if doc.forced_layout_key == (doc.change_gen(), turn) {
         return;
     }
+    static LOG: AtomicU8 = AtomicU8::new(2);
+    let t = env_flag(&LOG, "SARKO_FORCED_LOG").then(std::time::Instant::now);
     doc.sarko_resolve_forced();
     doc.forced_layout_key = (doc.change_gen(), turn);
+    if let Some(t) = t {
+        let at = std::panic::Location::caller();
+        let us = t.elapsed().as_micros();
+        crate::arena::outside(|| eprintln!("[forced] {}:{} turn {turn} {us} us", at.file(), at.line()));
+    }
+}
+
+/// Whether the diagnostic env var `name` is set, read once into `cell` (2 = not read yet),
+/// outside the arena (the OsString would land in the page's arena).
+pub(crate) fn env_flag(cell: &AtomicU8, name: &str) -> bool {
+    match cell.load(Ordering::Relaxed) {
+        2 => {
+            let on = crate::arena::outside(|| std::env::var_os(name).is_some());
+            cell.store(on as u8, Ordering::Relaxed);
+            on
+        }
+        v => v == 1,
+    }
 }
 
 fn node(doc: &BaseDocument, a: &Arg) -> Option<NodeId> {

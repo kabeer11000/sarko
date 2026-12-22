@@ -105,18 +105,10 @@ impl<'a> Dom<'a> {
 }
 
 /// SARKO_QS_LOG=1: every querySelector(All) from JS to stderr with its time, to find which
-/// call takes a slow path (`qs|qsa <us> doc|el <selector>`). Read once, outside the arena.
+/// call takes a slow path (`qs|qsa <us> doc|el <selector>`).
 fn qs_log_on() -> bool {
-    use std::sync::atomic::{AtomicU8, Ordering};
-    static ON: AtomicU8 = AtomicU8::new(2);
-    match ON.load(Ordering::Relaxed) {
-        2 => {
-            let on = crate::arena::outside(|| std::env::var_os("SARKO_QS_LOG").is_some());
-            ON.store(on as u8, Ordering::Relaxed);
-            on
-        }
-        v => v == 1,
-    }
+    static ON: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
+    crate::webstd::env_flag(&ON, "SARKO_QS_LOG")
 }
 
 fn qs_log(kind: &str, sel: &str, at_root: bool, t: std::time::Instant) {
