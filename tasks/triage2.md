@@ -2,18 +2,30 @@
 
 Branch `triage2`. Goal: raise WPT pass counts with root-cause fixes, no regressions.
 
-## Resume here (paused 2026-12-16)
-- State: master merged (d2e07eba; animation ops now 1160-1169, registry in CLAUDE.md), then
-  d551c352: textarea cut/paste beforeinput/input, insertFromPaste data null in editing hosts,
-  headless WPT frames reverted. That code was built on the VM (target/triage2) but NOT tested:
-  no gates or WPT runs since the merge.
-- Next: fetch browser.exe/.map (`scripts/linux-vm/run.sh --fetch triage2
-  E:/Software/sarko/target-agents/triage2-vm browser.exe browser.map`; rebuild first if the VM was
-  reset), then run --selftest, --jstest, --jsrevive, --anim, --interaction, --forms, and WPT
-  web-animations, input-events and uievents. Compare with `python -I scripts/wpt/report.py compare`
-  against tests/wpt/expect/*.txt. Expected: input-events-cut-paste textarea passes; no new
-  regressions beyond those listed under Results.
-- Then: update the baselines and conformance.md numbers, and report to the lead for merge.
+## Resume here (merged and gated 2026-12-22)
+- State: master 60ab984e merged (50c2f390: Compression Streams owns 1150-1159, so input
+  focus()/blur() moved to ops 1170/1171; run_frame clears want_frame before
+  __sarko_wa_update), then quality-gates (which contains compat) merged (92397f77) so master
+  can fast-forward compat -> quality-gates -> triage2; triage2's new node id reads use
+  compat's `__sarko_id` (waapi.js op 1161, prelude focus/blur).
+- Gates on the release build: --selftest 4/4 pixels identical, --jstest 48/0,
+  --interaction 0 failed, --forms 43/0, --jsrevive PASS, --anim 29/0, --cdp 47/0.
+- WPT (expanded tree) vs tests/wpt/expect: web-animations 3225/3617 (4 regressions, the
+  documented ones below, +1238), input-events 2438/3366 (4 regressions, the documented
+  get-target-ranges ones, +1012; cut-paste textarea passes), uievents 304/681 (0, +133),
+  compression 298/319 (0; op renumber did not break it). base-master 55807c81 for reference:
+  2195, 1430, 185.
+- NEW regression, not yet fixed: html/interaction/focus 347/824 (base-master 263) but
+  tabindex-focus-flag.html loses 9 subtests ("should not be focusable": input type=hidden,
+  #summary-out, #summary-second, tabindex=invalid on a/A/text/DIV/SUMMARY/IMG). They passed
+  before only because focus() was asynchronous. Cause: input/focus.rs focusable check
+  `e.is_focussable || e.attr(tabindex).is_some()`. Fix: tabindex counts only when it parses as
+  an HTML integer; input type=hidden is not focusable; a summary only when it is the first
+  summary child of a details. (preventScroll.html and
+  sequential-focus-navigation-starting-point also show in `report.py compare` but fail the
+  same on base-master.)
+- Then: update the baselines (`report.py update` for the four dirs) and conformance.md
+  numbers, and report to the lead for merge.
 
 Numbers: tasks/conformance.md (baselines) and the table at the end of this file.
 
