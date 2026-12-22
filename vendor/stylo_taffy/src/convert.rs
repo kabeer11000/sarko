@@ -237,6 +237,10 @@ pub fn display(input: stylo::Display) -> taffy::Display {
         stylo::DisplayInside::Flow => taffy::Display::Block,
         #[cfg(feature = "block")]
         stylo::DisplayInside::FlowRoot => taffy::Display::FlowRoot,
+        // sarko patch: the legacy `-webkit-box` is laid out as a block formatting context root, which
+        // is what `-webkit-line-clamp` (its main use, with `-webkit-box-orient: vertical`) needs
+        #[cfg(feature = "block")]
+        stylo::DisplayInside::WebkitBox => taffy::Display::FlowRoot,
         #[cfg(feature = "block")]
         stylo::DisplayInside::TableCell => taffy::Display::Block,
         // TODO: Support display:contents in Taffy

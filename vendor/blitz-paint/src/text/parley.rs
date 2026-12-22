@@ -99,6 +99,22 @@ pub(crate) struct TextPaintOptions {
     pub brush_override: Option<Color>,
 }
 
+/// sarko patch: end-of-line markers, laid out in the container's style. `text-overflow` (CSS
+/// Overflow 3 section 4): a line whose content passes `edge` (the end of the scrollport, in layout
+/// units) hides the glyphs that do not fit before the marker and paints the marker after the last
+/// one kept. `line-clamp` (CSS Overflow 4): the block ellipsis always ends the last kept line,
+/// hiding glyphs the same way if it does not fit.
+/// ponytail: LTR only, per glyph rather than per grapheme cluster; shadows, decorations and atomic
+/// inlines past the marker are not hidden.
+#[derive(Clone, Copy)]
+pub(crate) struct LineMarkers<'b> {
+    pub text_overflow: Option<&'b Layout<TextBrush>>,
+    /// The block ellipsis and the index of the line it ends
+    pub block_ellipsis: Option<(&'b Layout<TextBrush>, usize)>,
+    pub edge: f32,
+    pub color: Color,
+}
+
 pub(crate) fn stroke_text<'a>(
     scene: &mut impl PaintScene,
     lines: impl Iterator<Item = Line<'a, TextBrush>>,
@@ -107,6 +123,7 @@ pub(crate) fn stroke_text<'a>(
     options: TextPaintOptions,
     inline_root_id: NodeId,
     context: &mut DrawTextContext,
+    markers: Option<LineMarkers<'_>>,
 ) {
     let TextPaintOptions {
         scale,
@@ -131,7 +148,7 @@ pub(crate) fn stroke_text<'a>(
     // ancestor chain on every run, we cache each node's resolved values here and,
     // for each run, only resolve styles for the nodes newly descended into (popping
     // as we ascend). `path_scratch` is a reusable buffer for the run's node path.
-    for line in lines {
+    for (line_index, line) in lines.enumerate() {
         // Decorations accumulated for this line, keyed by decorating box, so each box is
         // painted once (spanning all its runs) using its own font — matching Firefox, which
         // draws one decoration per box rather than one stepped segment per differently-sized
@@ -278,9 +295,41 @@ pub(crate) fn stroke_text<'a>(
             );
         }
 
-        // Pass 3: the glyphs themselves.
+        // Pass 3: the glyphs themselves (up to the `text-overflow` marker, if the line overflows).
+        let metrics = line.metrics();
+        let line_end = metrics.offset + metrics.advance - metrics.hanging_advance;
+        let overflow = markers.and_then(|markers| match markers.block_ellipsis {
+            Some((marker, index)) if index == line_index => Some((marker, markers)),
+            _ => markers.text_overflow.filter(|_| line_end > markers.edge + 0.5).map(|marker| (marker, markers)),
+        });
+        // The first glyph of a line is always kept (clipped rather than ellipsed); atomic inlines
+        // are not hidden, so the marker follows those that start before the cut.
+        let limit = overflow.map_or(f32::INFINITY, |(marker, markers)| {
+            let first_glyph_end = match line.items().next() {
+                Some(PositionedLayoutItem::GlyphRun(run)) => {
+                    run.positioned_glyphs().next().map_or(f32::NEG_INFINITY, |glyph| glyph.x + glyph.advance)
+                }
+                _ => f32::NEG_INFINITY,
+            };
+            (markers.edge - marker.full_width()).max(first_glyph_end)
+        });
+        let mut kept_end = metrics.offset;
+        if overflow.is_some() {
+            for item in line.items() {
+                if let PositionedLayoutItem::InlineBox(inline_box) = item
+                    && inline_box.x < limit
+                {
+                    kept_end = kept_end.max(inline_box.x + inline_box.width);
+                }
+            }
+        }
         for (glyph_run, record) in glyph_runs(&line).zip(run_records.iter()) {
-            draw_glyph_run(scene, &glyph_run, record.fill_color, transform);
+            kept_end = kept_end.max(draw_glyph_run_until(scene, &glyph_run, record.fill_color, transform, limit));
+        }
+        if let Some((marker, markers)) = overflow {
+            let x = kept_end.min(line_end);
+            let color = brush_override.unwrap_or(markers.color);
+            draw_line_marker(scene, marker, color, x, metrics.baseline, transform);
         }
 
         // Pass 4: decorations, on top of the glyphs.
@@ -326,12 +375,51 @@ pub(crate) fn draw_glyph_run(
     color: Color,
     transform: Affine,
 ) {
+    draw_glyph_run_until(scene, glyph_run, color, transform, f32::INFINITY);
+}
+
+/// sarko patch: paint a line marker's line with its baseline on `baseline`, starting at `x`
+fn draw_line_marker(
+    scene: &mut impl PaintScene,
+    marker: &Layout<TextBrush>,
+    color: Color,
+    x: f32,
+    baseline: f32,
+    transform: Affine,
+) {
+    let Some(line) = marker.lines().next() else {
+        return;
+    };
+    let shift = Affine::translate(((x - line.metrics().offset) as f64, (baseline - line.metrics().baseline) as f64));
+    for glyph_run in glyph_runs(&line) {
+        draw_glyph_run(scene, &glyph_run, color, transform * shift);
+    }
+}
+
+/// Draw the glyphs of a run that end at or before `limit` (all of them for an infinite limit) and
+/// return the end of the last glyph kept (negative infinity if none is).
+fn draw_glyph_run_until(
+    scene: &mut impl PaintScene,
+    glyph_run: &GlyphRun<'_, TextBrush>,
+    color: Color,
+    transform: Affine,
+    limit: f32,
+) -> f32 {
+    let kept_end = if limit.is_finite() {
+        glyph_run
+            .positioned_glyphs()
+            .take_while(|glyph| glyph.x + glyph.advance <= limit + 0.01)
+            .last()
+            .map_or(f32::NEG_INFINITY, |glyph| glyph.x + glyph.advance)
+    } else {
+        glyph_run.offset() + glyph_run.advance()
+    };
     let run = glyph_run.run();
     let font_size = run.font_size();
     // Zero-size text is invisible, but hinting can give its glyphs ink. Fully
     // transparent text is skipped too: backends draw color (emoji) glyphs opaque.
     if font_size <= 0.0 || color.components[3] <= 0.0 {
-        return;
+        return kept_end;
     }
     let glyph_xform = run
         .synthesis()
@@ -360,13 +448,17 @@ pub(crate) fn draw_glyph_run(
         1.0,
         transform,
         glyph_xform,
-        glyph_run.positioned_glyphs().map(|glyph| anyrender::Glyph {
-            id: glyph.id as _,
-            x: glyph.x,
-            y: glyph.y,
-        }),
+        glyph_run
+            .positioned_glyphs()
+            .take_while(|glyph| !limit.is_finite() || glyph.x + glyph.advance <= limit + 0.01)
+            .map(|glyph| anyrender::Glyph {
+                id: glyph.id as _,
+                x: glyph.x,
+                y: glyph.y,
+            }),
         AntiAliasing::Enabled,
     );
+    kept_end
 }
 
 /// The layout-space box covered by a glyph run: its advance horizontally and the font's

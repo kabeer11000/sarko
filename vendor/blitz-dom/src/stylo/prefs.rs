@@ -16,6 +16,10 @@ pub(crate) fn init_stylo_prefs() {
         style_config::set_pref!("layout.css.text-indent-keywords.enabled", true);
         // sarko patch: CSS Grid 3 grid lanes (laid out by the vendored Taffy grid, tasks/wpt-grid.md)
         style_config::set_pref!("layout.css.display-grid-lanes.enabled", true);
+        // sarko patch: CSS Overflow 4 line-clamp and the legacy -webkit-box / -webkit-line-clamp
+        // (display: -webkit-box lays out as a block container)
+        style_config::set_pref!("layout.css.line-clamp.enabled", true);
+        style_config::set_pref!("layout.css.display-webkit-box.enabled", true);
         style_config::set_pref!("layout.css.word-break.break-word.enabled", true);
         #[cfg(feature = "writing-mode")]
         {
