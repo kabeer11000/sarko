@@ -264,13 +264,9 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         laps.lap("web");
         js::eval(ctx, boot_js!("webstd/navigator.js"), "sarko:navigator"); // BarProp, userActivation, permissions, mediaDevices
         js::eval(ctx, boot_js!("webstd/fullscreen.js"), "sarko:fullscreen"); // Fullscreen API (ops 1200-1209)
-        // navigator.userAgent is the User-Agent the network layer sends (HTML: "default User-Agent
-        // value"); navigator.languages its Accept-Language list; hardwareConcurrency the logical
-        // processors (HTML 8.9.1.7).
-        let langs: Vec<String> = crate::net::ACCEPT_LANGUAGE.split(',').map(|l| crate::web::js_string(l.split(';').next().unwrap_or("").trim())).collect();
-        let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
-        js::eval(ctx, &format!("globalThis.__sarko_ua = {}; globalThis.__sarko_langs = [{}]; globalThis.__sarko_cores = {cores};", crate::web::js_string(&crate::net::user_agent()), langs.join(",")), "sarko:ua");
+        js::eval(ctx, &navigator_globals(), "sarko:ua");
         js::eval(ctx, boot_js!("conform.js"), "sarko:conform"); // navigator, screen (tasks/youtube.md)
+        js::eval(ctx, boot_js!("webstd/environment.js"), "sarko:environment"); // recaptcha: NetworkInformation, VisualViewport, Screen events
         laps.lap("conform");
         crate::gpu::install(ctx); // gpu-apis (src/gpu): navigator.gpu, getContext('webgpu')
         laps.lap("gpu");
@@ -1150,6 +1146,20 @@ pub(crate) fn remove_child(r: &mut Root, child: NodeId) {
     crate::html::tree_changed(r); // wpt-html: popover/dialog removing steps
 }
 
+/// The navigator values the window (conform.js) and workers (web/worker.js) share, as
+/// `__sarko_*` globals those scripts read and delete: userAgent is the User-Agent the network
+/// layer sends (HTML: "default User-Agent value"), languages its Accept-Language list,
+/// hardwareConcurrency the logical processors (HTML 8.9.1.7), platform the OS family.
+pub fn navigator_globals() -> String {
+    let langs: Vec<String> = crate::net::ACCEPT_LANGUAGE.split(',').map(|l| crate::web::js_string(l.split(';').next().unwrap_or("").trim())).collect();
+    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+    format!(
+        "globalThis.__sarko_ua = {}; globalThis.__sarko_langs = [{}]; globalThis.__sarko_cores = {cores}; globalThis.__sarko_platform = 'Win32';",
+        crate::web::js_string(&crate::net::user_agent()),
+        langs.join(",")
+    )
+}
+
 /// Native op dispatcher (op table: CLAUDE.md "Shared registries"). A duplicate op number is a
 /// compile error, not a silently shadowed arm.
 pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
@@ -1628,6 +1638,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         1170..=1179 => crate::input::focus_native(p, op, a), // input: synchronous focus()/blur()
         1180..=1199 => crate::html::native(p, op, a), // wpt-html: popover/dialog state (src/html)
         1200..=1209 => crate::webstd::fullscreen(p, op, a), // youtube: Fullscreen API flag (webstd/fullscreen.js)
+        1210..=1219 => crate::webstd::inner_text::native(p, op, a), // recaptcha: innerText (rendered text)
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }

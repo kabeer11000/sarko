@@ -50,11 +50,32 @@ body { font-family: sans-serif; margin: 20px }
   tiles.remove();
   let oddKey; try { oddKey = window[function () { return "x\n'y'"; }] === undefined && !('a\nb' in window); } catch (e) { oddKey = false; }
   check('window named access with any string key (function source) never throws', oddKey);
+  // Named access runs no page-replaceable builtin: hooks that read globals must not re-enter it.
+  const hooked = [[Element.prototype, 'querySelector'], [Document.prototype, 'querySelector'], [String.prototype, 'replace'], [Map.prototype, 'get'], [Reflect, 'get'], [Reflect, 'has']].map(([o, k]) => [o, k, Object.getOwnPropertyDescriptor(o, k)]);
+  let reentered = 0, hookOk;
+  for (const [o, k, d] of hooked) if (d) Object.defineProperty(o, k, Object.assign({}, d, { value: function (...a) { reentered++; void ('sarkoHookProbe' + k in window); return d.value.apply(this, a); } }));
+  try { hookOk = !('noSuchNamedThing' in window) && window.noSuchNamedThing2 === undefined; } catch (e) { hookOk = e.name; }
+  for (const [o, k, d] of hooked) if (d) Object.defineProperty(o, k, d);
+  const noArg = (f) => { try { f(); return false; } catch (e) { return e instanceof TypeError; } };
+  check('postMessage without a message throws (window, MessagePort, Worker); undefined clones as undefined', noArg(() => window.postMessage()) && noArg(() => new MessageChannel().port1.postMessage()) && noArg(() => Worker.prototype.postMessage.call({})) && structuredClone(undefined) === undefined);
+  check('named access calls no page-hooked builtin (no recursion)', hookOk === true && reentered === 0);
   const far = document.createElement('div'); far.style.cssText = 'position:absolute;left:0;top:1000px;width:40px;height:40px';
   document.body.appendChild(far); scrollTo(0, 900);
   const fr = far.getBoundingClientRect();
   check('elementFromPoint takes viewport coordinates after scrolling', scrollY > 0 && document.elementFromPoint(fr.x + 5, fr.y + 5) === far);
   far.remove(); scrollTo(0, 0);
+  // Platform object shapes integrity checks read (tasks/recaptcha.md).
+  check('document is a Node, not an Element', !(document instanceof Element) && document instanceof Node && Object.getPrototypeOf(Document.prototype) === Node.prototype && !('tagName' in document) && !('getAttribute' in document) && document.querySelector('body') === document.body && document.getElementsByTagName('body')[0] === document.body && document.children[0] === document.documentElement);
+  localStorage.setItem('__k', 'v');
+  check('localStorage is a Storage (methods on Storage.prototype, items as named properties)', localStorage instanceof Storage && typeof Storage.prototype.getItem === 'function' && !Object.hasOwn(localStorage, 'getItem') && localStorage.__k === 'v' && Object.keys(localStorage).includes('__k') && localStorage.getItem('nope') === null && String(localStorage) === '[object Storage]' && (delete localStorage.__k, localStorage.getItem('__k') === null));
+  const it = document.createElement('div');
+  it.innerHTML = '<p>a  b</p><span style="display:none">hidden</span><script>var x<\/script>c<br>d<div> e </div><table><tr><td>1</td><td>2</td></tr><tr><td>3</td></tr></table>';
+  document.body.appendChild(it);
+  check('innerText is rendered text (no script or hidden text, blocks and br as line breaks)', it.innerText === 'a b\n\nc\nd\ne\n1\t2\n3', JSON.stringify(it.innerText));
+  it.style.display = 'none';
+  check('innerText of an element that is not rendered is its text content', it.innerText === it.textContent);
+  it.remove();
+  check('navigator.connection, visualViewport, Screen events are interfaces with real state', navigator.connection instanceof NetworkInformation && ['slow-2g', '2g', '3g', '4g'].includes(navigator.connection.effectiveType) && visualViewport instanceof VisualViewport && visualViewport.scale === 1 && visualViewport.width > 0 && screen instanceof EventTarget && typeof moveTo === 'function' && !Object.hasOwn(navigator, 'connection') && Object.getOwnPropertyDescriptor(Navigator.prototype, 'connection').get.name === 'get connection');
   const ds = document.createElement('div'); ds.dataset.fooBar = '1'; ds.setAttribute('data-x', '2');
   let dsBad = false; try { ds.dataset['a-b'] = 1; } catch (e) { dsBad = e.name === 'SyntaxError'; }
   check('dataset is a live DOMStringMap', ds.dataset === ds.dataset && ds.dataset instanceof DOMStringMap && ds.getAttribute('data-foo-bar') === '1' && Object.keys(ds.dataset).join() === 'fooBar,x' && 'x' in ds.dataset && (delete ds.dataset.x, !ds.hasAttribute('data-x')) && dsBad);
@@ -419,6 +440,14 @@ body { font-family: sans-serif; margin: 20px }
       return fetch(r).then((res) => res.json()).then((j) => c.text().then((t) => shape && j.ok === 1 && t === 'abc' && !p.bodyUsed && c.bodyUsed));
     })()),
     later('fetch arrayBuffer (binary body, Response.body reader)', (() => { const bin = 'data:application/octet-stream;base64,AP+AAX/+'; return fetch(bin).then((r) => r.arrayBuffer()).then((ab) => { const u = new Uint8Array(ab); return fetch(bin).then((r) => r.body.getReader().read()).then((c) => u.length === 6 && u[0] === 0 && u[1] === 255 && u[2] === 128 && u[5] === 254 && c.value[1] === 255); }); })()),
+    // Worker messages are trusted MessageEvents both ways (origin '', source null); the worker's
+    // navigator reports the window's values (Cloudflare's challenge worker checks all of these).
+    later('worker: trusted MessageEvents, WorkerNavigator matches navigator', new Promise((res) => {
+      const src = 'onmessage = (e) => postMessage([e.isTrusted, e.origin, e.source, String(e), String(self), String(navigator), navigator.platform, navigator.languages.join(), navigator.hardwareConcurrency, navigator.userAgent, "webdriver" in navigator]);';
+      const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+      w.onmessage = (e) => { w.terminate(); const d = e.data; res(e.isTrusted === true && e instanceof MessageEvent && d[0] === true && d[1] === '' && d[2] === null && d[3] === '[object MessageEvent]' && d[4] === '[object DedicatedWorkerGlobalScope]' && d[5] === '[object WorkerNavigator]' && d[6] === navigator.platform && d[7] === navigator.languages.join() && d[8] === navigator.hardwareConcurrency && d[9] === navigator.userAgent && d[10] === false); };
+      w.postMessage(1);
+    })),
     // CSS Font Loading (webstd/fonts.js): fonts/sym-bolt.woff2 is Material Symbols (Apache 2.0)
     // subset to one icon, reached by the required ligature "bolt" (a 1em-wide glyph).
     later('CSS Font Loading: FontFace, document.fonts, ligatures in layout and canvas', (() => {

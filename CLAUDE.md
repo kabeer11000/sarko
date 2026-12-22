@@ -154,7 +154,7 @@ Run `scripts/check.sh` (or the individual commands it lists). Minimum:
   3 web APIs, 4 SpiderMonkey world, 5 WebGPU/WebGL (src/gpu), 6-7 free. Claim a word there, never reuse one.
 - JS native op numbers: the dispatcher in `jsdom.rs` (media 200-299, dnd 800-819, observers 820-839, encoding 840-849, editing 850-899,
   shadow-dom 900-919, bindings 920-959, gpu-apis 960-1099, cssom 1100-1119, devtools 1120-1139, fonts 1140-1149, compression 1150-1159,
-  animations 1160-1169, input 1170-1179, html-semantics 1180-1199, fullscreen 1200-1209); never duplicate.
+  animations 1160-1169, input 1170-1179, html-semantics 1180-1199, fullscreen 1200-1209, recaptcha 1210-1219); never duplicate.
 
 ## Releases
 - Alpha channel: GitHub prereleases tagged `alpha-YYYYMMDD-N`, made by

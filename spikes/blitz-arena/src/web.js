@@ -39,25 +39,35 @@ const mkEvent = (type, props) => {
 };
 
 // ---------------------------------------------------------------------------- storage
+// The Storage interface (HTML 12.2.1): operations on Storage.prototype, each instance a legacy
+// platform object whose items are its named properties (WebIDL: named getter/setter/deleter, no
+// [LegacyOverrideBuiltIns], so prototype members win on read; every string-keyed write is
+// setItem). `backends`: instance -> { get, set, remove, clear, keys }.
+const backends = new WeakMap();
+const backend = (o) => { const b = backends.get(o); if (!b) throw new TypeError('Illegal invocation'); return b; };
+function Storage() { throw new TypeError('Illegal constructor'); }
+Object.defineProperties(Storage.prototype, {
+  length: { get() { return backend(this).keys().length; }, enumerable: true, configurable: true },
+  key: { value: function key(i) { const ks = backend(this).keys(); i = Number(i) >>> 0; return i < ks.length ? ks[i] : null; }, writable: true, enumerable: true, configurable: true },
+  getItem: { value: function getItem(k) { return backend(this).get(String(k)) ?? null; }, writable: true, enumerable: true, configurable: true },
+  setItem: { value: function setItem(k, v) { backend(this).set(String(k), String(v)); }, writable: true, enumerable: true, configurable: true },
+  removeItem: { value: function removeItem(k) { backend(this).remove(String(k)); }, writable: true, enumerable: true, configurable: true },
+  clear: { value: function clear() { backend(this).clear(); }, writable: true, enumerable: true, configurable: true },
+  [Symbol.toStringTag]: { value: 'Storage', configurable: true },
+});
 function makeStorage(get, set, remove, clear, keys) {
-  const api = {
-    getItem: (k) => get(String(k)),
-    setItem: (k, v) => set(String(k), String(v)),
-    removeItem: (k) => remove(String(k)),
-    clear: () => clear(),
-    key: (i) => { const ks = keys(); return i >= 0 && i < ks.length ? ks[i] : null; },
-    get length() { return keys().length; },
-  };
-  const proto = Object.create(null);
-  Object.assign(proto, api);
-  return new Proxy(api, {
-    get: (o, k) => (typeof k !== 'string' || k in o ? o[k] : (get(k) ?? undefined)),
-    set: (o, k, v) => { if (k in o) return false; set(String(k), String(v)); return true; },
-    has: (o, k) => k in o || get(String(k)) !== null,
-    deleteProperty: (o, k) => { remove(String(k)); return true; },
-    ownKeys: () => keys(),
-    getOwnPropertyDescriptor: (o, k) => { const v = typeof k === 'string' ? get(k) : null; return v === null ? undefined : { value: v, writable: true, enumerable: true, configurable: true }; },
+  const named = (t, k) => typeof k === 'string' && !(k in t) && get(k) != null;
+  const p = new Proxy(Object.create(Storage.prototype), {
+    get: (t, k, r) => (named(t, k) ? get(k) : Reflect.get(t, k, r)),
+    set: (t, k, v, r) => { if (typeof k !== 'string') return Reflect.set(t, k, v, r); set(k, String(v)); return true; },
+    has: (t, k) => k in t || (typeof k === 'string' && get(k) != null),
+    deleteProperty: (t, k) => { if (typeof k === 'string' && get(k) != null) remove(k); else delete t[k]; return true; },
+    defineProperty: (t, k, d) => { if (typeof k !== 'string') return Reflect.defineProperty(t, k, d); if (!('value' in d)) return false; set(k, String(d.value)); return true; },
+    ownKeys: (t) => [...keys(), ...Reflect.ownKeys(t)],
+    getOwnPropertyDescriptor: (t, k) => (typeof k === 'string' && get(k) != null ? { value: get(k), writable: true, enumerable: true, configurable: true } : Reflect.getOwnPropertyDescriptor(t, k)),
   });
+  backends.set(p, { get, set, remove, clear, keys });
+  return p;
 }
 const lsKeys = () => { const s = N(OP.lsKeys); return s ? s.split('\u0001') : []; };
 const local = makeStorage((k) => N(OP.lsGet, k), (k, v) => {
@@ -70,7 +80,7 @@ const session = makeStorage((k) => (sess.has(k) ? sess.get(k) : null), (k, v) =>
 for (const [name, val] of [['localStorage', local], ['sessionStorage', session]]) {
   try { Object.defineProperty(globalThis, name, { get: () => val, configurable: true }); } catch (e) { globalThis[name] = val; }
 }
-globalThis.Storage = Object.hasOwn(globalThis, 'Storage') ? globalThis.Storage : function Storage() {};
+Object.defineProperty(globalThis, 'Storage', { value: Storage, writable: true, configurable: true });
 
 // ---------------------------------------------------------------------------- cookies
 try {
@@ -235,7 +245,10 @@ class Worker extends Emitter {
     else this._id = blob ? N(OP.workerNew, location.href, blobText(blob)) : N(OP.workerNew, u);
     workers.set(this._id, this);
   }
-  postMessage(data) { N(OP.workerPost, this._id, C.ser(data)); }
+  postMessage(data) {
+    if (arguments.length < 1) throw new TypeError("Failed to execute 'postMessage' on 'Worker': 1 argument required, but only 0 present.");
+    N(OP.workerPost, this._id, C.ser(data));
+  }
   terminate() { workers.delete(this._id); N(OP.workerEnd, this._id); }
 }
 function decodeData(u) {
@@ -244,7 +257,14 @@ function decodeData(u) {
   return /;base64$/i.test(meta) ? atob(body) : decodeURIComponent(body);
 }
 globalThis.Worker = Worker;
-handlers['worker:msg'] = (id, data) => { const w = workers.get(id); if (w) w.dispatchEvent(mkEvent('message', { data: C.de(data) })); };
+// A worker's message: a trusted MessageEvent (origin '' and source null, as HTML fires it).
+handlers['worker:msg'] = (id, data) => {
+  const w = workers.get(id);
+  if (!w) return;
+  const ev = globalThis.MessageEvent ? new globalThis.MessageEvent('message', { data: C.de(data) }) : mkEvent('message', { data: C.de(data) });
+  ev.isTrusted = true;
+  w.dispatchEvent(ev);
+};
 handlers['worker:err'] = (id, msg) => { const w = workers.get(id); if (w) w.dispatchEvent(mkEvent('error', { message: msg, error: new Error(msg) })); };
 // ponytail: SharedWorker runs as a dedicated worker per page (no cross-tab sharing).
 globalThis.SharedWorker = Object.hasOwn(globalThis, 'SharedWorker') ? globalThis.SharedWorker : class SharedWorker extends Emitter {

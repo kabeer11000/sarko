@@ -17,6 +17,8 @@ const WINDOW_KEYS = new Set(['parent', 'top', 'opener', 'window', 'self', 'frame
 const securityError = (what) => new DOMException('Blocked a frame with origin "' + me.origin + '" from accessing a cross-origin frame (' + what + ').', 'SecurityError');
 
 // postMessage(message, targetOrigin, transfer) / postMessage(message, { targetOrigin, transfer }).
+// The message argument is required (WebIDL): postMessage() throws, it does not post undefined.
+const needArg = (n) => { if (n < 1) throw new TypeError("Failed to execute 'postMessage' on 'Window': 1 argument required, but only 0 present."); };
 function post(id, data, opts, transfer) {
   const dict = opts !== null && typeof opts === 'object';
   const target = dict ? opts.targetOrigin || '/' : opts === undefined ? '/' : String(opts);
@@ -81,7 +83,7 @@ function view(id) {
 }
 
 function same(id, g) {
-  const send = (d, t, tr) => post(id, d, t, tr);
+  const send = (...a) => { needArg(a.length); return post(id, ...a); };
   const p = new Proxy(g, {
     get(t, k) {
       if (k === 'postMessage') return send;
@@ -105,7 +107,7 @@ function stub(id) {
   let p;
   Object.defineProperties(s, {
     __sarko_frame_id: { value: id },
-    postMessage: { value: (d, t, tr) => post(id, d, t, tr) },
+    postMessage: { value: (...a) => { needArg(a.length); return post(id, ...a); } },
     window: { get: () => p }, self: { get: () => p }, frames: { get: () => p },
     location: { get: () => loc, set: (u) => nav(u, false) },
     parent: { get: () => view(N(OP.rel, id, 0)) || p },
@@ -144,11 +146,12 @@ def(W, 'length', { get: () => N(OP.children, me.id).length });
 // Named access (HTML 7.2.2.3): a child frame's name resolves on the window ahead of element ids
 // and names (webstd/dom.js's proxy, one step down the chain), but after real properties.
 {
+  const { get: rget, has: rhas } = Reflect; // the page may replace Reflect's methods
   const WP = Object.getPrototypeOf(W), below = Object.getPrototypeOf(WP), real = W.EventTarget.prototype;
   const child = (k) => (typeof k === 'string' && k !== '' && !(k in real) ? N(OP.byName, k, me.id) : -1);
   Object.setPrototypeOf(WP, new Proxy(below, {
-    get(t, k, r) { const id = child(k); return id >= 0 ? view(id) : Reflect.get(t, k, r); },
-    has(t, k) { return child(k) >= 0 || Reflect.has(t, k); },
+    get(t, k, r) { const id = child(k); return id >= 0 ? view(id) : rget(t, k, r); },
+    has(t, k) { return child(k) >= 0 || rhas(t, k); },
   }));
 }
 def(W, 'name', { get: () => JSON.parse(N(OP.info)).name, set: (v) => { N(OP.setName, String(v)); } });

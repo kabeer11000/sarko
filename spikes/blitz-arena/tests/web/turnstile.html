@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>turnstile test sitekeys</title>
+<!-- Cloudflare Turnstile with its published test sitekeys (tasks/recaptcha.md): served from
+     http://localhost (Turnstile refuses file://). window.__ts records each widget's callbacks. -->
+<style>body { font: 14px sans-serif; margin: 16px } .w { margin: 8px 0; min-height: 70px }</style>
+<p>pass (visible)</p><div class="w" id="pass"></div>
+<p>block (visible)</p><div class="w" id="block"></div>
+<p>interactive (visible)</p><div class="w" id="inter"></div>
+<p>pass (invisible)</p><div class="w" id="ipass"></div>
+<p>block (invisible)</p><div class="w" id="iblock"></div>
+<script>
+  window.__ts = {};
+  const keys = { pass: '1x00000000000000000000AA', block: '2x00000000000000000000AB', inter: '3x00000000000000000000FF', ipass: '1x00000000000000000000BB', iblock: '2x00000000000000000000BB' };
+  window.onTurnstileLoad = () => {
+    for (const [id, sitekey] of Object.entries(keys)) {
+      const log = (k) => (v) => { (__ts[id] = __ts[id] || []).push(k + ':' + String(v).slice(0, 24)); };
+      turnstile.render('#' + id, { sitekey, callback: log('ok'), 'error-callback': log('error'), 'expired-callback': log('expired'), 'timeout-callback': log('timeout'), 'unsupported-callback': log('unsupported') });
+    }
+  };
+</script>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onTurnstileLoad" async defer></script>

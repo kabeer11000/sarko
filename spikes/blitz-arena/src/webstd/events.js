@@ -131,6 +131,7 @@
     get onmessage() { return this.__p.onmessage; }
     set onmessage(f) { this.__p.onmessage = f; this.start(); }
     postMessage(data, transfer) {
+      if (arguments.length < 1) throw new TypeError("Failed to execute 'postMessage' on 'MessagePort': 1 argument required, but only 0 present.");
       const p = this.__p, o = p.other;
       const ports = Array.isArray(transfer) ? transfer : (transfer && transfer.transfer) || [];
       // An end whose peer lives in another realm (frames.js): the engine carries the message.
@@ -168,6 +169,7 @@
     }
   }
   function postMessage(data, opts, transfer) {
+    if (arguments.length < 1) throw new TypeError("Failed to execute 'postMessage' on 'Window': 1 argument required, but only 0 present.");
     const target = typeof opts === 'string' ? opts : (opts && opts.targetOrigin) || '/';
     if (target !== '*' && target !== '/' && target.replace(/\/$/, '') !== location.origin) return;
     const list = Array.isArray(transfer) ? transfer : (opts && opts.transfer) || [];

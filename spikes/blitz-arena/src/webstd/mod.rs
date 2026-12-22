@@ -13,6 +13,7 @@ pub mod cssom; // cssom stream: ops 1100..=1119
 pub mod encoding; // encoding stream: ops 840..=849
 pub mod fonts; // sitefix: CSS Font Loading, ops 1140..=1149
 pub mod import_map; // import maps (jsdom.rs resolve); no ops
+pub mod inner_text; // recaptcha stream: innerText, ops 1210..=1219
 pub mod observe; // observers stream: ops 820..=839
 pub mod svg;
 pub mod wpt;
