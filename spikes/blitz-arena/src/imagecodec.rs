@@ -39,6 +39,11 @@ struct Decoded {
 
 static DECODED: std::sync::Mutex<Decoded> = std::sync::Mutex::new(Decoded { map: std::collections::BTreeMap::new(), bytes: 0, tick: 0 });
 
+/// Bytes of decoded pixels in the cache (diagnostics).
+pub fn cache_bytes() -> usize {
+    DECODED.lock().map_or(0, |c| c.bytes)
+}
+
 fn image_key(bytes: &[u8]) -> (usize, u64) {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new(); // fixed keys

@@ -51,6 +51,11 @@ struct Cache {
 
 static CACHE: Mutex<Option<Cache>> = Mutex::new(None);
 
+/// Bytes of XDR held by the cache (diagnostics).
+pub(super) fn bytes() -> usize {
+    CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(0, |c| c.bytes)
+}
+
 fn key(src: &str, file: &str) -> u64 {
     // DefaultHasher::new is SipHash with fixed keys: no allocation, no process-random seed.
     let mut h = std::hash::DefaultHasher::new();

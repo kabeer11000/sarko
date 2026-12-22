@@ -178,6 +178,37 @@ Where compression would pay: a cold *disk* tier for tabs hibernated for hours (d
   samples (processes come and go). Headless, so no compositor/GPU presentation in Edge's
   number either way.
 
+### R2.3 The ~75 MB left after hibernating every tab (diagnosed; bench fixed; no trim)
+`SARKO_MEM_BREAKDOWN=1 bench --child-mem <profile> <n> <secs>` prints, after every tab
+hibernated: private bytes, after HeapCompact, after dropping the renderer (+ waiting for the
+shared wgpu device), and the process caches (stencil, self-hosted XDR, decoded images, HTTP
+memory layer). `SARKO_BENCH_RENDER=cpu` and `WGPU_BACKEND=dx12|vulkan` pick the renderer.
+
+| n=10 (MB private) | base | all hibernated | heap compacted | renderer dropped |
+|---|---|---|---|---|
+| GPU, Vulkan (VM builds: no DXC, so Vulkan first) | 167 | 243 | 243 | 232 |
+| GPU, D3D12 (shipped builds with DXC) | 279 | 293 | 293 | 280 |
+| CPU renderer | 83 | 89 | 89 | 13 |
+
+- Process caches are small (stencil 1.3 MB, self-hosted 0.1, decoded images 0, HTTP 0 on
+  the fixtures); the heap holds no free blocks worth compacting.
+- The 75 MB is the Vulkan path: ~10 MB renderer state and ~65 MB kept by the driver /
+  allocator of the shared wgpu device after the renderer is gone (it grows with the heaviest
+  page rendered). On D3D12, what browsers and the shipped build use, the residual is 13.5 MB
+  and all of it goes with the renderer. D3D12's base is ~110 MB higher than Vulkan's (DXC and
+  pipeline state in process): the larger lever, not something an idle trim recovers.
+- Not done: an idle trim. In the browser the active tab is always live, so "everything
+  hibernated" happens only with the window minimized; recovering the renderer's 13 MB there
+  means rebuilding the vello renderer and pipelines on restore (100+ ms on D3D12). Layer
+  textures and caches on the render side could be dropped cheaply, worth doing together with
+  minimized-window handling in the render stream (render_layers.rs State + GpuRender).
+- Bench fix: `bg hibernated` was sampled right after the sleeps, while the arena-release
+  thread was still unmapping the arenas: it overstated by ~60 MB at n=10 (304 -> 243 on
+  Vulkan). Now sampled after the idle window; `all hibernated` after 300 ms.
+- n=10 with the fix (3 runs each, medians): D3D12 base 279, 10 live 545, 9 hibernated + 1 live
+  293, all hibernated 292; Vulkan 167 / 621 / 243 / 242. Edge headless, same 10 fixtures:
+  731 MB over 26 processes (round 1).
+
 ## 2. Image memory: design and measured opportunity (not implemented)
 
 ### Where decoded pixels live today

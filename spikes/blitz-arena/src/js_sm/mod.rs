@@ -903,6 +903,11 @@ pub fn drain_waits() -> (u64, f64) {
 }
 
 /// Bytes of SpiderMonkey process state swapped per tab world (diagnostics).
+/// Process-wide JS caches (system heap): (stencil cache, self-hosted XDR) bytes.
+pub fn cache_bytes() -> (usize, usize) {
+    (stencil::bytes(), world::self_hosted_bytes())
+}
+
 pub fn world_bytes() -> usize {
     world::world_bytes()
 }

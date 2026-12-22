@@ -289,6 +289,11 @@ struct Hot {
 
 static HOT: Mutex<Hot> = Mutex::new(Hot { map: BTreeMap::new(), bytes: 0, tick: 0 });
 
+/// Bytes held by the memory layer (diagnostics).
+pub fn hot_bytes() -> usize {
+    HOT.lock().map_or(0, |h| h.bytes)
+}
+
 impl Hot {
     fn get(&mut self, url: &str) -> Option<Arc<Entry>> {
         self.tick += 1;

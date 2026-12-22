@@ -23,6 +23,13 @@ pub fn share(instance: &wgpu::Instance, adapter: &wgpu::Adapter, device: &wgpu::
     let _ = SHARED.set(Shared { _instance: instance.clone(), adapter: adapter.clone(), device: device.clone(), queue: queue.clone() });
 }
 
+/// Wait for the shared device's queue and let wgpu free what was dropped (diagnostics, trims).
+pub fn poll_shared() {
+    if let Some(s) = SHARED.get() {
+        let _ = s.device.poll(wgpu::PollType::wait_indefinitely());
+    }
+}
+
 /// The renderer's adapter, else one opened here (renderer's backend order; CPU renderer,
 /// content processes). Initialised outside every arena.
 fn adapter() -> Option<&'static wgpu::Adapter> {
