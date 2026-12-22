@@ -15,8 +15,11 @@
   honest UA, no spoofing or challenge bypass.
 - sp-react 6a1238e4: all 20 Speedometer suites finish (focus shim clobbered React value tracker, dirty-value flag, kept removed-but-reachable nodes, frame fragment navigation + popstate, checkbox activation). Score comparable only over 16 suites: 3.12 -> 3.30.
 - forms-sel 0f904b40: text-control selection API on the editor as single store (+847 forms, +656 editing, +52 selection). wpt-html reconciling onto it (one checkedness model: wpt-html op 1189).
+- Owner approved perf tricks (tasks/perf-rules.md): streams tab-economy (background tabs, image
+  decode/discard, template arena) and caches (page-script stencils, process-wide glyph/shaping caches,
+  struct shrinking, timer coalescing). Content blocking needs owner approval.
 - Running: wpt-html (PC), youtube (VM), recaptcha (VM), perf-load (VM builds, local
-  bench), forms-sel (PC: input/textarea selection API). Deferred: subgrid (~240 reftests), wpt-dom.
+  bench), subgrid (VM), perf-js (VM), tab-economy (VM), caches (VM). Deferred: subgrid (~240 reftests), wpt-dom.
 
 ## 2026-12-22 evening
 - 88ab19b1 native matchMedia (Stylo MediaList, ops 1104/1105), Screen/ScreenOrientation, real
