@@ -251,8 +251,9 @@ for (const P of [Input, Button, Select, TextArea, Fieldset, globalThis.HTMLObjec
   P.setCustomValidity = function (m) { this.__custom = String(m); };
 }
 for (const P of [Input.prototype, TextArea.prototype]) {
-  // Live value: Blitz's text editor holds what the user typed; setting writes the value
-  // attribute, which Blitz copies into the editor.
+  // Live value: Blitz's text editor holds the value. Setting it marks it dirty and leaves the
+  // value attribute (defaultValue) alone (HTML value mode "value"); for other types (no
+  // editor) setting writes the attribute.
   def(P, 'value', function () {
     const t = typeOf(this);
     if (t === 'checkbox' || t === 'radio') return attr(this, 'value') ?? 'on';
@@ -260,7 +261,8 @@ for (const P of [Input.prototype, TextArea.prototype]) {
     return N(OP.value, this.__sarko_id);
   }, function (v) {
     if (typeOf(this) === 'file') { if (String(v) === '') { N(OP.clearFiles, this.__sarko_id); fileCache.delete(this.__sarko_id); } return; }
-    this.setAttribute('value', v == null ? '' : String(v));
+    const s = v == null ? '' : String(v);
+    if (!N(OP.setValue, this.__sarko_id, s, 1)) this.setAttribute('value', s);
   });
   def(P, 'defaultValue', function () { return this.localName === 'textarea' ? this.textContent : attr(this, 'value') || ''; }, function (v) { if (this.localName === 'textarea') this.textContent = v; else this.setAttribute('value', v); });
   for (const k of ['placeholder', 'pattern', 'min', 'max', 'step', 'accept', 'autocomplete', 'inputMode', 'dirName']) {
@@ -272,21 +274,46 @@ for (const P of [Input.prototype, TextArea.prototype]) {
   for (const k of ['maxLength', 'minLength', 'size', 'rows', 'cols']) {
     def(P, k, function () { const v = parseInt(attr(this, k.toLowerCase()), 10); return isNaN(v) ? (k.endsWith('Length') ? -1 : 0) : v; }, function (v) { this.setAttribute(k.toLowerCase(), String(v)); });
   }
-  P.select = function () {};
-  P.setSelectionRange = function () {};
+  // Selection of the text editor, in UTF-16 offsets (ops selection / setSelection).
+  P.select = function () { N(OP.setSelection, this.__sarko_id, 0, this.value.length); };
+  P.setSelectionRange = function (s, e) { e = Number(e) >>> 0; s = Math.min(Number(s) >>> 0, e); N(OP.setSelection, this.__sarko_id, s, e); };
   P.setRangeText = function () {};
-  def(P, 'selectionStart', function () { return this.value.length; }, function () {});
-  def(P, 'selectionEnd', function () { return this.value.length; }, function () {});
+  def(P, 'selectionStart', function () { return N(OP.selection, this.__sarko_id)[0]; }, function (v) { v = Number(v) >>> 0; this.setSelectionRange(v, Math.max(v, this.selectionEnd)); });
+  def(P, 'selectionEnd', function () { return N(OP.selection, this.__sarko_id)[1]; }, function (v) { this.setSelectionRange(this.selectionStart, v); });
   def(P, 'labels', function () { const id = this.id; return document.querySelectorAll('label').filter((l) => (id && attr(l, 'for') === id) || l.contains(this)); });
 }
-def(Input.prototype, 'checked', function () { return !!N(OP.checked, this.__sarko_id); }, function (v) {
-  v = !!v;
-  if (v && typeOf(this) === 'radio' && this.name) {
-    const f = this.form;
-    for (const o of document.querySelectorAll('input[type=radio]')) if (o !== this && o.name === this.name && o.form === f) o.toggleAttribute('checked', false);
+// Checkedness lives in Blitz's checkbox state with the dirty checkedness flag (op setChecked);
+// the checked attribute is defaultChecked.
+const checkedOf = (el) => !!N(OP.checked, el.__sarko_id);
+const radioGroup = (el) => { const f = el.form; return el.name ? document.querySelectorAll('input[type=radio]').filter((o) => o !== el && o.name === el.name && o.form === f) : []; };
+function setCheckedness(el, v) {
+  if (v && typeOf(el) === 'radio') for (const o of radioGroup(el)) N(OP.setChecked, o.__sarko_id, 0, -1);
+  if (!N(OP.setChecked, el.__sarko_id, v ? 1 : 0, 1)) el.toggleAttribute('checked', v); // not a checkbox or radio
+}
+def(Input.prototype, 'checked', function () { return checkedOf(this); }, function (v) { setCheckedness(this, !!v); });
+// click() on a checkbox or radio (HTML legacy-pre-activation behavior): the checkedness flips
+// before the click is dispatched and is restored if it was cancelled, then input and change
+// fire. The plain click() only dispatched the event, so scripted clicks never toggled.
+// Checkedness changes here, not through the checked setter: React's value tracker wraps that
+// setter and must see the change as the user's.
+const plainClick = Input.prototype.click;
+Input.prototype.click = function click() {
+  const t = typeOf(this);
+  if (t !== 'checkbox' && t !== 'radio') return plainClick.call(this);
+  if (isDisabled(this)) return;
+  const was = checkedOf(this);
+  const prev = t === 'radio' ? radioGroup(this).find(checkedOf) || null : null;
+  setCheckedness(this, t === 'checkbox' ? !was : true);
+  const C = globalThis.PointerEvent || globalThis.MouseEvent || Ev;
+  const ok = this.dispatchEvent(new C('click', { bubbles: true, cancelable: true, composed: true, view: globalThis, detail: 1 }));
+  if (!ok) {
+    // Legacy-canceled-activation behavior.
+    if (t === 'checkbox') setCheckedness(this, was);
+    else if (!was) { if (prev) setCheckedness(prev, true); else setCheckedness(this, false); }
+    return;
   }
-  this.toggleAttribute('checked', v);
-});
+  if (this.isConnected && (t === 'checkbox' || !was)) { fire(this, 'input', { bubbles: true, composed: true }); fire(this, 'change', { bubbles: true }); }
+};
 def(Input.prototype, 'defaultChecked', function () { return this.hasAttribute('checked'); }, function (v) { this.toggleAttribute('checked', !!v); });
 def(Input.prototype, 'indeterminate', function () { return !!this.__ind; }, function (v) { this.__ind = !!v; });
 def(Input.prototype, 'files', function () { return typeOf(this) === 'file' ? filesOf(this) : null; }, function () {});
@@ -374,8 +401,10 @@ function validity(el) {
         const pat = attr(el, 'pattern');
         if (pat !== null && el.localName === 'input') { try { v.patternMismatch = !new RegExp('^(?:' + pat + ')$', 'u').test(val); } catch (e) {} }
         const maxL = parseInt(attr(el, 'maxlength'), 10), minL = parseInt(attr(el, 'minlength'), 10);
-        v.tooLong = !isNaN(maxL) && val.length > maxL;
-        v.tooShort = !isNaN(minL) && val.length < minL;
+        // Only for a value the user last edited (HTML constraint validation), not script's.
+        const edited = (!isNaN(maxL) || !isNaN(minL)) && N(OP.userEdited, el.__sarko_id);
+        v.tooLong = edited && !isNaN(maxL) && val.length > maxL;
+        v.tooShort = edited && !isNaN(minL) && val.length < minL && val.length > 0;
       }
     }
     v.valid = !Object.keys(v).some((k) => k !== 'valid' && v[k]);
@@ -434,10 +463,11 @@ Form.prototype.reset = function () {
   if (!fire(this, 'reset', { bubbles: true, cancelable: true })) return;
   for (const c of this.elements) {
     const t = typeOf(c);
-    if (t === 'checkbox' || t === 'radio') c.toggleAttribute('checked', c.hasAttribute('checked'));
+    if (t === 'checkbox' || t === 'radio') N(OP.setChecked, c.__sarko_id, c.hasAttribute('checked') ? 1 : 0, 0);
     else if (t === 'file') c.value = '';
-    else if (c.localName === 'textarea') c.setAttribute('value', c.textContent);
-    else if (c.localName === 'input') c.setAttribute('value', attr(c, 'value') || '');
+    // Reset algorithm: the value goes back to the default and stops being dirty.
+    else if (c.localName === 'textarea') N(OP.setValue, c.__sarko_id, c.textContent, 0);
+    else if (c.localName === 'input') N(OP.setValue, c.__sarko_id, attr(c, 'value') || '', 0);
   }
 };
 def(Fieldset.prototype, 'elements', function () { return this.querySelectorAll(LISTED); });
@@ -559,6 +589,14 @@ try { Object.defineProperty(globalThis, 'history', { get: () => history, set() {
 // ---------------------------------------------------------------------------- location
 const oldLoc = globalThis.location;
 const here = () => N(OP.location);
+// After a fragment navigation (HTML "update document for history step application"):
+// popstate now, hashchange as a task. Hash routers (React Router's HashRouter) listen to
+// popstate only.
+function fragmentEvents(d) {
+  if (d.old === d.new) return;
+  fireWin(new PopStateEvent('popstate', { state: stateVal }));
+  setTimeout(() => fireWin(new HashChangeEvent('hashchange', { oldURL: d.old, newURL: d.new })), 0);
+}
 function go(url, replace) {
   url = String(url);
   if (/^\s*javascript:/i.test(url)) { try { (0, eval)(decodeURIComponent(url.trim().slice(11))); } catch (e) { report(e); } return; }
@@ -566,10 +604,10 @@ function go(url, replace) {
   try { new URL(url, document.baseURI); } catch (e) { throw new DOMException("Failed to set the 'href' property on 'Location': Invalid URL '" + url + "'", 'SyntaxError'); }
   const r = N(OP.navigate, url, replace ? 1 : 0, '');
   if (r) {
-    // Same-document fragment navigation (already scrolled); hashchange is queued as a task.
+    // Same-document fragment navigation (already scrolled).
     const d = JSON.parse(r);
     if (d.push) { for (const k of [...states.keys()]) if (k >= d.i) states.delete(k); stateVal = null; }
-    if (d.old !== d.new) setTimeout(() => fireWin(new HashChangeEvent('hashchange', { oldURL: d.old, newURL: d.new })), 0);
+    fragmentEvents(d);
   }
 }
 const parts = () => new URL(here());
@@ -640,7 +678,7 @@ globalThis.__sarko_forms = (code, s) => {
       // Fragment navigation started by the engine (address bar, embedder).
       const d = JSON.parse(s);
       if (d.push) { const i = N(OP.histInfo)[0]; for (const k of [...states.keys()]) if (k >= i) states.delete(k); stateVal = null; }
-      if (d.old !== d.new) setTimeout(() => fireWin(new HashChangeEvent('hashchange', { oldURL: d.old, newURL: d.new })), 0);
+      fragmentEvents(d);
     }
   } catch (e) { report(e); }
   return 0;

@@ -58,6 +58,11 @@ pub const OPS: &[(&str, i32)] = &[
     ("value", 415),
     ("checked", 416),
     ("location", 417),
+    ("setValue", 418),
+    ("setChecked", 419),
+    ("userEdited", 420),
+    ("selection", 421),
+    ("setSelection", 422),
 ];
 
 /// A file chosen for an <input type=file>, bytes copied into the tab arena.
@@ -225,6 +230,22 @@ fn node(doc: &BaseDocument, a: &Arg) -> Option<NodeId> {
     }
 }
 
+fn utf16_len(s: &str) -> usize {
+    s.chars().map(char::len_utf16).sum()
+}
+
+/// The byte offset in `s` at UTF-16 offset `u` (clamped to the end, never inside a character).
+fn byte_at_utf16(s: &str, u: f64) -> usize {
+    let mut n = 0.0;
+    for (i, c) in s.char_indices() {
+        if n >= u {
+            return i;
+        }
+        n += c.len_utf16() as f64;
+    }
+    s.len()
+}
+
 fn latin1(b: &[u8]) -> String {
     b.iter().map(|&c| c as char).collect()
 }
@@ -243,13 +264,7 @@ fn jstr(s: &str) -> String {
 pub(crate) fn fragment_nav(p: *mut Root, url: &url::Url, replace: bool) -> Option<(String, String, bool)> {
     let r = root(p);
     let cur = r.doc.url().clone();
-    let frag = url.fragment()?;
-    let (mut a, mut b) = (cur.clone(), url.clone());
-    a.set_fragment(None);
-    b.set_fragment(None);
-    if a != b {
-        return None;
-    }
+    let frag = same_document_fragment(&cur, url)?;
     let (old, new) = (cur.to_string(), url.to_string());
     let s = state(p);
     let push = !replace && old != new;
@@ -267,14 +282,50 @@ pub(crate) fn fragment_nav(p: *mut Root, url: &url::Url, replace: bool) -> Optio
         }
         s.ops.push(Op::Replace(new.clone()));
     }
-    let frag = percent_encoding_decode(frag);
+    enter_fragment(p, &new, &frag);
+    Some((old, new, push))
+}
+
+/// When navigating from `cur` to `url` is a same-document fragment navigation (`url` has a
+/// fragment and differs from `cur` in nothing else): the fragment, percent-decoded.
+pub(crate) fn same_document_fragment(cur: &url::Url, url: &url::Url) -> Option<String> {
+    let frag = url.fragment()?;
+    let (mut a, mut b) = (cur.clone(), url.clone());
+    a.set_fragment(None);
+    b.set_fragment(None);
+    (a == b).then(|| percent_encoding_decode(frag))
+}
+
+/// The document side of a fragment navigation: the new URL, then scroll to the fragment.
+pub(crate) fn enter_fragment(p: *mut Root, new: &str, frag: &str) {
+    let r = root(p);
     let doc = &mut r.doc;
-    doc.set_base_url(&new);
+    doc.set_base_url(new);
     doc.resolve_at_time_origin();
-    doc.scroll_to_fragment(&frag);
+    doc.scroll_to_fragment(frag);
     r.scroll = r.doc.viewport_scroll().y;
     r.js.dirty = true;
-    Some((old, new, push))
+}
+
+/// pushState / replaceState: the entry's URL, `arg` resolved against the document URL (empty:
+/// the document URL); a SecurityError for an invalid URL or another origin. The document
+/// takes the new URL.
+pub(crate) fn state_url(p: *mut Root, arg: &str) -> Result<String, Ret> {
+    let r = root(p);
+    let cur = r.doc.url().clone();
+    let url = if arg.is_empty() {
+        cur.clone()
+    } else {
+        cur.join(arg).map_err(|_| Ret::Throw(format!("SecurityError: invalid URL '{arg}'")))?
+    };
+    if url.origin() != cur.origin() && !(url.scheme() == "file" && cur.scheme() == "file") {
+        return Err(Ret::Throw(format!("SecurityError: cannot use {url} in a history entry of {cur}")));
+    }
+    let new = url.to_string();
+    if new != cur.as_str() {
+        r.doc.set_base_url(&new);
+    }
+    Ok(new)
 }
 
 fn percent_encoding_decode(s: &str) -> String {
@@ -363,19 +414,10 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
         }
         "pushState" => {
             let replace = arg(1).int() != 0;
-            let cur = r.doc.url().clone();
-            let url = if arg(0).str().is_empty() {
-                cur.clone()
-            } else {
-                match cur.join(arg(0).str()) {
-                    Ok(u) => u,
-                    Err(_) => return Ret::Throw(format!("SecurityError: invalid URL '{}'", arg(0).str())),
-                }
+            let new = match state_url(p, arg(0).str()) {
+                Ok(u) => u,
+                Err(e) => return e,
             };
-            if url.origin() != cur.origin() && !(url.scheme() == "file" && cur.scheme() == "file") {
-                return Ret::Throw(format!("SecurityError: cannot use {url} in a history entry of {cur}"));
-            }
-            let new = url.to_string();
             let s = state(p);
             if replace {
                 let c = s.cur;
@@ -389,10 +431,7 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
                 s.entries.push((at, new.clone()));
                 s.cur = at;
                 s.len = at + 1;
-                s.ops.push(Op::Push(new.clone()));
-            }
-            if new != cur.as_str() {
-                r.doc.set_base_url(&new);
+                s.ops.push(Op::Push(new));
             }
             Ret::Num(state(p).cur as f64)
         }
@@ -474,6 +513,48 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
             Ret::Bool(node(doc, arg(0)).and_then(|n| doc.get_node(n)?.element_data().map(submit::checked)).unwrap_or(false))
         }
         "location" => Ret::Str(r.doc.url().to_string()),
+        // setValue(id, value, dirty): a text control's value IDL setter (dirty) or reset (not
+        // dirty), without touching the value attribute. False: not a text control.
+        "setValue" => match node(&r.doc, arg(0)) {
+            Some(n) => Ret::Bool(r.doc.mutate().set_text_control_value(n, arg(1).str(), arg(2).int() != 0)),
+            None => Ret::Bool(false),
+        },
+        // setChecked(id, checked, dirty): checkedness of a checkbox or radio; dirty 1 (IDL
+        // setter), 0 (reset), -1 (unchecked by its radio group: flag unchanged). False: neither.
+        // userEdited(id): the text control's value was last changed by a user edit.
+        "userEdited" => Ret::Bool(node(&r.doc, arg(0)).and_then(|n| r.doc.get_node(n)?.element_data()?.text_input_data().map(|t| t.user_edited)).unwrap_or(false)),
+        // selection(id): [start, end] of a text control's selection in UTF-16 code units (the
+        // value's length for an element without an editor).
+        "selection" => {
+            let doc: &BaseDocument = &r.doc;
+            let Some(n) = node(doc, arg(0)) else { return Ret::List(vec![0.0, 0.0]) };
+            match doc.get_node(n).and_then(|x| x.element_data()?.text_input_data()) {
+                Some(t) => {
+                    let text = t.editor.raw_text();
+                    let range = t.editor.raw_selection().text_range();
+                    Ret::List(vec![utf16_len(&text[..range.start]) as f64, utf16_len(&text[..range.end]) as f64])
+                }
+                None => {
+                    let len = utf16_len(&submit::text_value(doc, n)) as f64;
+                    Ret::List(vec![len, len])
+                }
+            }
+        }
+        // setSelection(id, start, end): UTF-16 offsets, clamped to the value.
+        "setSelection" => {
+            let Some(n) = node(&r.doc, arg(0)) else { return Ret::Undef };
+            let Some(text) = r.doc.get_node(n).and_then(|x| x.element_data()?.text_input_data()).map(|t| t.editor.raw_text().to_string()) else { return Ret::Undef };
+            let (s, e) = (byte_at_utf16(&text, arg(1).num()), byte_at_utf16(&text, arg(2).num()));
+            r.doc.with_text_input(n, |mut d| d.select_byte_range(s, e.max(s)));
+            Ret::Undef
+        }
+        "setChecked" => match node(&r.doc, arg(0)) {
+            Some(n) => {
+                let dirty = match arg(2).int() { 1 => Some(true), 0 => Some(false), _ => None };
+                Ret::Bool(r.doc.mutate().set_checkedness(n, arg(1).int() != 0, dirty))
+            }
+            None => Ret::Bool(false),
+        },
         _ => Ret::Throw(format!("unknown forms op {opn}")),
     }
 }

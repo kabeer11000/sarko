@@ -102,6 +102,11 @@ pub struct ElementData {
 
     /// The element's template contents (\<template\> elements only)
     pub template_contents: Option<NodeId>,
+
+    /// sarko patch: the HTML dirty checkedness flag of a checkbox or radio input. Set by the
+    /// `checked` IDL setter and user toggles; while set, the `checked` content attribute
+    /// (`defaultChecked`) no longer changes the checkedness.
+    pub dirty_checkedness: bool,
     // /// Whether the node is a [HTML integration point] (https://html.spec.whatwg.org/multipage/#html-integration-point)
     // pub mathml_annotation_xml_integration_point: bool,
 
@@ -340,6 +345,7 @@ impl Clone for ElementData {
             list_item_data: self.list_item_data.clone(),
             select_label: None,
             template_contents: self.template_contents,
+            dirty_checkedness: self.dirty_checkedness,
 
             // Runtime state: reset to defaults.
             presentational_hints: OnceLock::new(),
@@ -479,6 +485,7 @@ impl ElementData {
             select_label: None,
             special_data: SpecialElementData::None,
             template_contents: None,
+            dirty_checkedness: false,
             background_images: ThinVec::new(),
             mask_images: ThinVec::new(),
 
@@ -687,6 +694,20 @@ impl ElementData {
     pub fn text_input_data_mut(&mut self) -> Option<&mut TextInputData> {
         match &mut self.special_data {
             SpecialElementData::TextInput(data) => Some(data),
+            _ => None,
+        }
+    }
+
+    /// sarko patch: whether this element gets a text editor (`TextInputData`), and whether that
+    /// editor is multi-line: `Some(true)` for a textarea, `Some(false)` for a text-like input.
+    pub fn text_control_multiline(&self) -> Option<bool> {
+        match self.name.local.as_ref() {
+            "textarea" => Some(true),
+            "input" => matches!(
+                self.attr(local_name!("type")),
+                None | Some("text" | "password" | "email" | "number" | "search" | "tel" | "url")
+            )
+            .then_some(false),
             _ => None,
         }
     }

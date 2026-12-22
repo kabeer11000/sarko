@@ -107,6 +107,9 @@ impl BaseDocument {
 
         match event {
             GeneratedTextInputEvent::Input => {
+                // sarko patch: a user edit sets the dirty value flag
+                input_data.dirty = true;
+                input_data.user_edited = true;
                 let value = input_data.editor.raw_text().to_string();
                 self.queue_ua_event(
                     node_id,

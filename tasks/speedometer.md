@@ -282,7 +282,7 @@ In ES6-Complex-DOM the async part (style/layout/paint) of each step went from 19
 DeletingAllItems went from ~190 to ~100 ms.
 
 ### What remains
-- **TodoMVC-React-Complex-DOM now stalls** on base 00814008 too (it finished on 2026-12-15).
+- **TodoMVC-React-Complex-DOM now stalls** (fixed: sp-react section below) on base 00814008 too (it finished on 2026-12-15).
   CompletingAllItems fails with `checkboxes[i] is undefined`, so fewer than 100 `.toggle`
   checkboxes were rendered after Adding100Items. That is the same symptom as React-Redux. The
   app is React 18 with an uncontrolled input and `onKeyDown` Enter, and ids come from a nanoid on
@@ -299,7 +299,7 @@ DeletingAllItems went from ~190 to ~100 ms.
 - Paint now dominates React-Complex frames: `render_layers::paint`, `Node::position` /
   `hoisted_child_position` (16%), and `draw_svg` re-serializing inline SVG with xmlwriter every
   frame (7%; the shell has 200+ inline icons). Those belong to the paint stream.
-- React-Redux, NewsSite-Next and Perf-Dashboard still do not finish (see above).
+- React-Redux, NewsSite-Next and Perf-Dashboard still do not finish (see above). Fixed: sp-react section below.
 - The `--anim` selftest's 4 WAAPI checks (`currentTime 200` reads 213-216) are a timing flake
   that already exists on base 00814008: 2 of 4 runs of the base build fail the same way. It
   depends on whether a vblank passes between two `frame()` calls (`jsdom.rs run_frame` `due`).
@@ -426,3 +426,146 @@ stack and padding words); the parent's gated count is unchanged (6 before and af
   `Position::Fixed` (`render_node`, `draw_children`, `hoisted_child_position`). Checking the
   cached `out_of_flow` flag first (a fixed box with a box is out of flow) would skip the stylo
   data borrow for almost every node. Not done: unmeasurable without React-Complex finishing.
+
+## sp-react stream (2026-12-22/23): the four suites that never finished
+
+All 20 suites now finish. None of the causes was in React's scheduling or the event loop
+(MessageChannel, microtasks and timers behaved in frames): each was a DOM or navigation bug
+that a framework hit in the benchmark's flow. Branch sp-react, 6 commits:
+
+1. **TodoMVC-React-Complex-DOM: the input shim replaced React's value tracker**
+   (`fix(input)`, input/bridge.rs). The regression since 2026-12-15: `focus()` became synchronous
+   (triage2), and Speedometer's `prepare` focuses `.new-todo`. On the focus event the input shim
+   gave the element its own `.value`/`.checked` accessors (an overlay for the input event's
+   value), overwriting the own accessor React's value tracker had put there. React then took
+   every scripted `value` for a user edit: the `input` event before each Enter ran its change
+   path, whose restore set `defaultValue = ''`, which (bug 2) wiped the value, so the keydown
+   handler saw an empty field and added nothing. Blitz updates the editor and checkedness
+   before it dispatches the input event, so the overlay was not needed; it is gone.
+   Repro: an iframe with the react-complex app, then the step's loop (`value=`, `input`,
+   `keydown` Enter): base 0 items, fixed 100.
+2. **The dirty value flag** (`fix(forms)`): the value setter wrote the value attribute, so
+   `defaultValue = x` changed the value. Text controls now keep the HTML dirty value flag in
+   Blitz's TextInputData (forms op `setValue`); attribute changes reach a clean value only;
+   reset clears it; cloning copies value and flag; user edits set it.
+3. **Perf-Dashboard: innerHTML / textContent dropped nodes script still held** (`fix(dom)`).
+   `document.body.innerHTML = ''` freed the spinner page's element; its later render got
+   attachShadow NotSupportedError (dead node: empty localName), which left the component
+   render queue stuck, so the charts never rendered. Removed children with a reflector in
+   their subtree are now detached (kept); the rest is still dropped.
+4. **React-Redux and Perf-Dashboard: fragment navigation reloaded frames** (`fix(frames)`).
+   `location.replace('#/')` in a frame (history's createHashHistory) reloaded it, and the
+   reload lost the fragment (the response URL has none), so the app replaced again: the frame
+   reloaded forever and its todos vanished. Perf-Dashboard's `#/charts/...` route was lost the
+   same way (hence "Unexpected fetching of /data/measurement-set-55-1726.json": the default
+   dashboard's data). Now: same-document fragment navigation and pushState/replaceState in
+   frames (frame session history + document URL), iframe documents keep the request
+   fragment, and file: URLs ignore query and fragment (frame-hash.html#start did not load).
+5. **NewsSite-Next: no popstate on fragment navigation** (`fix(forms)`): React Router's
+   HashRouter listens to popstate only; sarko fired only hashchange. The links changed the URL
+   but not the page (the old "navbar gone" symptom came from the frame reload above).
+6. **Checkboxes, selection, length validity** (`fix(forms)`): `checked = true` toggled the
+   attribute, which Blitz parsed as "true"/"false" (so it did nothing), and `click()` only
+   dispatched a plain Event: CompletingAllItems clicked 100 checkboxes that stayed unchecked,
+   in every TodoMVC whose app reads `checked` (the React ones completed nothing). Now
+   checkedness and the dirty checkedness flag per HTML, click() with legacy-pre-activation
+   (toggle before dispatch, undo on cancel, then input and change), selection APIs backed by
+   the editor, and tooLong/tooShort only for user edits. This makes the Completing steps do
+   their real work, so those suites get slower (correct) below.
+
+Regression checks: 5 new js.html checks (`--jstest`, 53 PASS): dirty value flag, checkbox
+activation, replace-all keeps held nodes, focus keeps own value accessors, frame fragment
+navigation/popstate/pushState. Each fails on the base build. The forms selftest expects
+popstate before hashchange.
+
+### Numbers
+Release VM cross builds; base = ea1eef15 (this branch's start), new = 1e95ccf6.
+`bench --only speedometer --quick` (1 iteration, fresh process per suite), base and new
+alternated back to back, 5 runs each, medians. The machine was shared (other agents' builds
+and benches): per-run scores swung 2.5-4.1 on both builds.
+
+| | base | new |
+|---|---|---|
+| suites finishing | 17 of 20 (React-Redux "finishes" with its frame reloading) | **20 of 20** |
+| score, the 16 suites both finish correctly (median of per-run scores) | 3.12 | 3.30 |
+| score, all suites that finish (Speedometer's own) | 3.12 (17) | **3.10 (20)** |
+
+| suite | base ms | new ms | change |
+|---|---|---|---|
+| TodoMVC-Angular-Complex-DOM | 829 | 1190 | +44% (Completing now works) |
+| TodoMVC-jQuery | 565 | 948 | +68% (Completing now works) |
+| TodoMVC-JavaScript-ES6-Webpack-Complex-DOM | 710 | 858 | +21% |
+| TodoMVC-React-Complex-DOM | stalls | 770 | finishes |
+| TodoMVC-Lit-Complex-DOM | 514 | 728 | +42% (Completing now works) |
+| React-Stockcharts-SVG | 723 | 560 | -23% (noise) |
+| NewsSite-Next | stalls | 427 | finishes |
+| NewsSite-Nuxt | 247 | 413 | +67% (routes now render: popstate) |
+| TodoMVC-WebComponents | 230 | 311 | +35% (Completing now works) |
+| Perf-Dashboard | stalls | 281 | finishes |
+| TodoMVC-Preact-Complex-DOM | 183 | 267 | +46% (Completing now works) |
+| TodoMVC-JavaScript-ES5 | 209 | 252 | +20% |
+| TodoMVC-Svelte-Complex-DOM | 198 | 243 | +23% (Completing now works) |
+| Charts-chartjs | 324 | 214 | -34% (noise) |
+| Editor-TipTap | 278 | 193 | -31% (noise) |
+| TodoMVC-React-Redux | 187 | 180 | -4% |
+| Charts-observable-plot | 243 | 175 | -28% (noise) |
+| TodoMVC-Backbone | 266 | 170 | -36% (noise) |
+| TodoMVC-Vue | 119 | 133 | +12% |
+| Editor-CodeMirror | 77 | 58 | -25% (noise) |
+
+CompletingAllItems medians show why the TodoMVC suites got slower: base 16 ms (one frame,
+nothing happened) in Angular, Lit, Preact, Svelte, Vue, WebComponents, jQuery and React-Redux;
+new 42-450 ms (jQuery 444, Angular 450, Lit 290, React-Complex 216). NewsSite-Nuxt's
+Navigate steps went from ~82 to ~140 ms because its hash routes now actually render. The
+earlier scores were inflated by steps that did no work; these are the honest numbers.
+
+### Gates (final build 1e95ccf6, VM cross build)
+- `--selftest`: exit 0, cross-process restore pixel-identical (5 of 5 identical lines).
+- `--selftest --jstest`: 53 PASS, 0 FAIL, js errors 0 (the 5 new checks fail on base).
+- `--selftest --interaction` 37/0, `--forms` 49/0 (43 checks + child), `--iframes` 12/0,
+  `--dnd` 42/0, all exit 0. `--anim`: the 4 known WAAPI timing flakes (`currentTime 200`
+  reads 216.7), documented above as existing on base.
+- `--selftest --jsrevive`: **FAIL** on the heap audit only (selector queries add 1 heap word:
+  18 -> 19, 20 -> 21); the revived child passes every check (`JSREVIVE CHILD OK`). The same
+  audit fails on the base build 1 of 3 runs (29 -> 30) and on base + an unused blitz-dom
+  function 1 of 3: a pre-existing flaky check (What remains).
+- `cargo test -p sarko` (VM-built test exe, run here): 27 passed, 0 failed, 7 ignored.
+- WPT, base vs new build, `--wpt-jobs 4`, subtest diff:
+  - html/webappapis/ 1205/2482 -> 1205/2468: 0 regressions (spurious-frame-callbacks flips
+    on both builds), 3 new passes in the first run.
+  - dom/nodes/ 6365 -> 6379/10226: 0 regressions, 14 new passes (Node-textContent,
+    MutationObserver-textContent).
+  - html/semantics/forms/ 1937/5682 -> 2079/5698: 146 new passes (dirty value flag,
+    cloning, reset, selection, validity); the 5 remaining diffs are harness TIMEOUTs that flip
+    on both builds when rerun (form-data-set-usv, selectedcontent-*restore,
+    select-restore-invalid-option).
+  - html/semantics/embedded-content/the-iframe-element/ 30 -> 31/165: the 9 diffs are lazy-
+    loading/sandbox timeouts that flip on both builds when rerun (base also fails them).
+
+### How to reproduce
+- One suite with its errors: serve the Speedometer copy (`python -I -m http.server 8731` in
+  it), then `bench --child-speedometer <profile dir> "http://127.0.0.1:8731/index.html?startAutomatically&iterationCount=1&suites=<suite>" 100 x`;
+  stderr has the `[js error]` lines, stdout the `CHILD {...}` result.
+- A/B: `SARKO_SPEEDOMETER=<copy> bench --only speedometer --quick` with each build,
+  alternating; scripts used: per-run report.json copied aside, medians per suite.
+
+### What remains
+- **jsrevive heap audit flake**: the check that the selector queries add no system-heap
+  pointers to the tab arena fails on the base build too (1 of 3 runs under load: 29 -> 30), and
+  on this branch it fails by one word in most runs; the base build plus an unused function in
+  blitz-dom fails 1 of 3. The revived child passes every functional check (JIT, Intl, ranges,
+  hooks, cached selectors, paint). The extra words are node ThinVecs (children and a
+  RefCell<ThinVec> cache field of nodes created by the queries) pointing into the system heap,
+  i.e. something fills or reallocates node lists outside the arena (suspects: layout/paint
+  caches written outside `Arena::enter` or from a worker thread). Needs its own investigation
+  (address -> node field, then who allocates it). The audit now loads a frame in js.html
+  (frame-hash.html), which adds arena activity.
+- Text control selection: selectionDirection, setRangeText and the selection after user edits
+  in frames are still stubs; `select()` does not paint a highlight in a not-focused control.
+- Same-document traversal in frames (history.back() to a pushState entry) reloads the frame at
+  that URL (ponytail in frames/mod.rs).
+- Checkedness of non-checkbox inputs falls back to the attribute.
+- DeletingAllItems stays at one frame (16 ms) in Angular, Preact, Svelte and Vue on both
+  builds: check that those deletes really happen (`.destroy` click()).
+- Detached nodes script touched live as long as the tab (reflectors are strong); weak
+  reflectors with expando preservation would let them go.

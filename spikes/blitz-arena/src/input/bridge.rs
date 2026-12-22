@@ -49,21 +49,12 @@ pub(super) const SHIM: &str = r#"(function () {
     return t;
   };
 
-  // Live .value / .checked: own accessors on the element wrapper, falling back to the
-  // inherited ones (whatever class page code or platform.js put in the chain).
-  const inherited = (o, k) => { for (let p = Object.getPrototypeOf(o); p; p = Object.getPrototypeOf(p)) { const d = Object.getOwnPropertyDescriptor(p, k); if (d) return d; } return null; };
-  const live = (t) => {
-    if (Object.prototype.hasOwnProperty.call(t, '__v')) return;
-    const vd = inherited(t, 'value'), cd = inherited(t, 'checked');
-    Object.defineProperty(t, '__v', { writable: true, value: undefined });
-    Object.defineProperty(t, '__c', { writable: true, value: undefined });
-    if (vd && vd.get) Object.defineProperty(t, 'value', { configurable: true,
-      get() { return this.__v !== undefined ? this.__v : vd.get.call(this); },
-      set(v) { this.__v = undefined; if (vd.set) vd.set.call(this, v); } });
-    if (cd && cd.get) Object.defineProperty(t, 'checked', { configurable: true,
-      get() { return this.__c !== undefined ? this.__c : cd.get.call(this); },
-      set(v) { this.__c = !!v; if (cd.set) cd.set.call(this, v); } });
-  };
+  // No own properties on element wrappers: .value / .checked are the prototype's accessors,
+  // which read Blitz's state (editor text, checkedness), already updated when an input event
+  // is dispatched. Pages put their own accessors on elements (React's value tracker wraps
+  // .value per input); the per-element accessors this shim installed replaced them, so React
+  // saw every scripted value as a user edit and reset the input.
+  let focusValue = null; // [element, its value at focus]: the change event on blur
   // focus()/blur() are prelude's (ops 1170/1171, input/focus.rs): synchronous, the events
   // below update `active`.
   try { Object.defineProperty(document, 'activeElement', { configurable: true, get: () => active || document.body }); } catch (e) {}
@@ -107,18 +98,13 @@ pub(super) const SHIM: &str = r#"(function () {
     if (!t) return 0;
     const type = d.type, p = d.p;
     if (type === 'input') {
-      if (checkable(t)) {
-        if (t.type === 'radio' && t.name) for (const o of document.querySelectorAll('input')) if (o.name === t.name) { live(o); o.__c = false; }
-        live(t);
-        t.__c = d.value === 'true';
-      } else { live(t); t.__v = d.value; }
       // The edit the keydown's beforeinput announced (Input Events), else typed text.
       const b = pendingInput && pendingInput[0] === t ? pendingInput : null;
       pendingInput = null;
       p.inputType = b ? b[1] : 'insertText';
       if (b) p.data = b[2];
     }
-    if (type === 'focus') { active = t; live(t); t.__fv = t.value; }
+    if (type === 'focus') { active = t; focusValue = [t, t.value]; }
     if (type === 'blur' && active === t) active = null;
     // UA-dispatched UI events are composed, except the enter/leave and capture events.
     const composed = !/enter$|leave$|pointercapture$/.test(type);
@@ -161,8 +147,11 @@ pub(super) const SHIM: &str = r#"(function () {
       }
     }
     if (type === 'input' && checkable(t)) fire(t, 'change', {}, Ev);
-    if (type === 'blur' && t.__fv !== undefined && t.value !== t.__fv) fire(t, 'change', {}, Ev);
-    if (type === 'blur') t.__fv = undefined;
+    if (type === 'blur' && focusValue && focusValue[0] === t) {
+      const changed = t.value !== focusValue[1];
+      focusValue = null;
+      if (changed) fire(t, 'change', {}, Ev);
+    }
     return ok ? 0 : 1;
   };
 })();"#;
