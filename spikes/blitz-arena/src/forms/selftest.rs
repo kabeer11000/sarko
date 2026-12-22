@@ -420,16 +420,16 @@ pub fn run(app: &mut App, child: bool) -> bool {
     pump(app, 50);
     c.check("history.back() from JS", eval(app, "location.pathname + location.search + '|' + JSON.stringify(history.state)") == "/form|null", eval(app, "location.pathname + location.search + '|' + JSON.stringify(history.state)"));
 
-    // 7. Fragment link: scroll, entry, hashchange; back restores.
+    // 7. Fragment link: scroll, entry, popstate then hashchange; back restores.
     open(app, &format!("{base}/form"));
     let n0 = app.tabs[0].history.len();
     click(app, "frag");
     pump(app, 50);
     let scroll = app.tabs[0].root().map_or(0.0, |r| r.scroll);
-    c.check("fragment link: scrolls, new entry, hashchange", scroll > 500.0 && url(app).ends_with("#target") && app.tabs[0].history.len() == n0 + 1 && eval(app, "__ev.join(',')") == "hashchange:target", format!("scroll {scroll} {} {}", url(app), eval(app, "__ev.join(',')")));
+    c.check("fragment link: scrolls, new entry, popstate + hashchange", scroll > 500.0 && url(app).ends_with("#target") && app.tabs[0].history.len() == n0 + 1 && eval(app, "__ev.join(',')") == "popstate:null,hashchange:target", format!("scroll {scroll} {} {}", url(app), eval(app, "__ev.join(',')")));
     back(app);
     pump(app, 50);
-    c.check("back from fragment: popstate + hashchange, same document", url(app).ends_with("/form") && eval(app, "__ev.join(',')").starts_with("hashchange:target,popstate:null") && eval(app, "window.__marker") == "same-document", eval(app, "__ev.join(',')"));
+    c.check("back from fragment: popstate + hashchange, same document", url(app).ends_with("/form") && eval(app, "__ev.join(',')").starts_with("popstate:null,hashchange:target,popstate:null") && eval(app, "window.__marker") == "same-document", eval(app, "__ev.join(',')"));
 
     // 8. location.replace keeps the history length; location.hash setter.
     let h = app.tabs[0].hist;

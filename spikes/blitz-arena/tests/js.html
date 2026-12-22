@@ -242,6 +242,24 @@ body { font-family: sans-serif; margin: 20px }
       i.focus();
       setTimeout(() => { i.value = 'x'; const ok = tracked === 'x' && i.value === 'x'; i.blur(); i.remove(); r(ok); }, 100);
     })),
+    // Fragment navigation and pushState in a frame stay in its document (hash routers); the
+    // fragment of the frame's URL is kept.
+    later('frame: fragment navigation, popstate, pushState, URL fragment kept', new Promise((r) => {
+      const f = document.createElement('iframe');
+      f.src = 'frame-hash.html#start';
+      f.onload = () => {
+        f.onload = () => r(false); // a second load: the frame was reloaded
+        const w = f.contentWindow, doc = f.contentDocument, start = w.location.hash === '#start';
+        let pop = 0;
+        w.addEventListener('popstate', () => pop++);
+        w.location.replace('#/route');
+        const frag = f.contentDocument === doc && w.location.hash === '#/route' && pop === 1;
+        w.history.pushState({ a: 1 }, '', '?q=1');
+        const pushed = f.contentDocument === doc && w.location.search === '?q=1' && w.history.state.a === 1;
+        setTimeout(() => { f.remove(); r(start && frag && pushed); }, 50);
+      };
+      document.body.appendChild(f);
+    })),
     later('MutationObserver', new Promise((r) => { const mo = new MutationObserver((recs) => r(recs[0].type === 'childList' && recs[0].addedNodes.length === 1)); mo.observe(grid, { childList: true }); grid.appendChild(document.createElement('span')); })),
     // The heading: #grid sits below the results list, out of view once layout is current.
     later('IntersectionObserver (real geometry)', new Promise((r) => new IntersectionObserver((es) => r(es[0].isIntersecting && es[0].intersectionRatio > 0)).observe(document.getElementById('title')))),

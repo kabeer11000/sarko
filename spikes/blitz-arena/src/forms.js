@@ -562,6 +562,14 @@ try { Object.defineProperty(globalThis, 'history', { get: () => history, set() {
 // ---------------------------------------------------------------------------- location
 const oldLoc = globalThis.location;
 const here = () => N(OP.location);
+// After a fragment navigation (HTML "update document for history step application"):
+// popstate now, hashchange as a task. Hash routers (React Router's HashRouter) listen to
+// popstate only.
+function fragmentEvents(d) {
+  if (d.old === d.new) return;
+  fireWin(new PopStateEvent('popstate', { state: stateVal }));
+  setTimeout(() => fireWin(new HashChangeEvent('hashchange', { oldURL: d.old, newURL: d.new })), 0);
+}
 function go(url, replace) {
   url = String(url);
   if (/^\s*javascript:/i.test(url)) { try { (0, eval)(decodeURIComponent(url.trim().slice(11))); } catch (e) { report(e); } return; }
@@ -569,10 +577,10 @@ function go(url, replace) {
   try { new URL(url, document.baseURI); } catch (e) { throw new DOMException("Failed to set the 'href' property on 'Location': Invalid URL '" + url + "'", 'SyntaxError'); }
   const r = N(OP.navigate, url, replace ? 1 : 0, '');
   if (r) {
-    // Same-document fragment navigation (already scrolled); hashchange is queued as a task.
+    // Same-document fragment navigation (already scrolled).
     const d = JSON.parse(r);
     if (d.push) { for (const k of [...states.keys()]) if (k >= d.i) states.delete(k); stateVal = null; }
-    if (d.old !== d.new) setTimeout(() => fireWin(new HashChangeEvent('hashchange', { oldURL: d.old, newURL: d.new })), 0);
+    fragmentEvents(d);
   }
 }
 const parts = () => new URL(here());
@@ -643,7 +651,7 @@ globalThis.__sarko_forms = (code, s) => {
       // Fragment navigation started by the engine (address bar, embedder).
       const d = JSON.parse(s);
       if (d.push) { const i = N(OP.histInfo)[0]; for (const k of [...states.keys()]) if (k >= i) states.delete(k); stateVal = null; }
-      if (d.old !== d.new) setTimeout(() => fireWin(new HashChangeEvent('hashchange', { oldURL: d.old, newURL: d.new })), 0);
+      fragmentEvents(d);
     }
   } catch (e) { report(e); }
   return 0;
