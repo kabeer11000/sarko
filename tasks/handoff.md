@@ -18,6 +18,10 @@
 - wpt-html 39e81064 (+6.3k html/semantics: popover, dialog, forms; one form-control model: editor store for
   text controls, SarkoControl for checkedness and editor-less types). perf-js 964047db (named-access cache
   survives unrelated DOM changes: Speedometer 3.05 -> 3.52; JIT write-protect off = +7.7%, owner decision).
+- youtube 624b6682 (MSE/hardware decode: 720p60 0 drops; placeholder; WebIDL names; Fullscreen ops
+  1200-1209); still open: playback stops ~60 s, bot check (attestation). tab-economy fb807fd9 (hidden tabs:
+  timers 1/s, rAF/video skip, process-mode visibility, auto-hibernate from hide; 9 hidden tabs -65% CPU;
+  10 tabs 306 MB vs Edge 731). --process needs SARKO_PROCESS=1.
 - Owner approved perf tricks (tasks/perf-rules.md): streams tab-economy (background tabs, image
   decode/discard, template arena) and caches (page-script stencils, process-wide glyph/shaping caches,
   struct shrinking, timer coalescing). Content blocking needs owner approval.
