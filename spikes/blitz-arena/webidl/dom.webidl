@@ -46,6 +46,7 @@ interface Element : Node {
   boolean hasAttribute(DOMString qualifiedName);
 
   [Throws] boolean matches(DOMString selectors);
+  [Throws] Element? closest(DOMString selectors);
 
   // ParentNode
   [SameObject] readonly attribute HTMLCollection children;

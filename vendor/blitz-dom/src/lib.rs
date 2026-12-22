@@ -57,6 +57,7 @@ mod iframe;
 mod layout;
 mod mutator;
 mod query_selector;
+pub use query_selector::SARKO_ALLOCATING_NEAR;
 mod resolve;
 /// Computation of resolved CSS property values (`getComputedStyle()`)
 mod resolved_style;

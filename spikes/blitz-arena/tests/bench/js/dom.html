@@ -11,6 +11,7 @@ var root = document.getElementById('root');
 for (var i = 0; i < 100; i++) {
   var s = document.createElement('section');
   s.setAttribute('data-i', String(i));
+  s.id = 's' + i;
   for (var j = 0; j < 20; j++) {
     var it = document.createElement('div');
     it.className = 'item c' + (j % 5);
@@ -20,6 +21,11 @@ for (var i = 0; i < 100; i++) {
   }
   root.appendChild(s);
 }
+// TodoMVC-style footer after the tree: `.filters [data-k]` must skip the 2000 items above it.
+var filters = document.createElement('ul');
+filters.className = 'filters';
+filters.innerHTML = '<li><a data-k="all">All</a></li>';
+document.body.appendChild(filters);
 var items = [];
 for (var s = root.firstChild; s; s = s.nextSibling) for (var c = s.firstChild; c; c = c.nextSibling) items.push(c);
 var sink = 0;
@@ -62,6 +68,19 @@ var cases = {
   },
   // 1000 querySelector by class + attribute.
   query_selector: function () { for (var i = 0; i < 1000; i++) sink += document.querySelector('.c' + (i % 5) + '[data-k="v' + (i % 20) + '"]') ? 1 : 0; },
+  // Selector APIs (tasks/speedometer.md: 28-33% of Complex-DOM samples).
+  // 200 querySelectorAll of one class over the whole tree (400 hits each).
+  qsa_class: function () { for (var r = 0; r < 200; r++) sink += document.querySelectorAll('.c3').length; },
+  // 2000 querySelector by id (last section) and 2000 first-hit class queries scoped to a section.
+  qs_id: function () { for (var r = 0; r < 2000; r++) sink += document.querySelector('#s99') ? 1 : 0; },
+  qs_scoped: function () { for (var r = 0; r < 2000; r++) sink += items[r].parentNode.querySelector('.c4') ? 1 : 0; },
+  // 100 jQuery-TodoMVC style queries: a fresh selector each, nth-child over 100 siblings.
+  qs_nth: function () { for (var i = 1; i <= 100; i++) sink += document.querySelector('section:nth-child(' + i + ') .c2') ? 1 : 0; },
+  // 1000 descendant queries with an ancestor class (TodoMVC setFilter's `.filters [href]`).
+  qs_anc_class: function () { for (var r = 0; r < 1000; r++) sink += document.querySelector('.filters [data-k]') ? 1 : 0; },
+  // 20k matches + 20k closest (2 levels up).
+  matches: function () { for (var r = 0; r < 10; r++) for (var i = 0; i < items.length; i++) sink += items[i].matches('.c1') ? 1 : 0; },
+  closest: function () { for (var r = 0; r < 10; r++) for (var i = 0; i < items.length; i++) sink += items[i].closest('section') ? 1 : 0; },
   // 20k classList.toggle + contains.
   class_list: function () { for (var r = 0; r < 10; r++) for (var i = 0; i < items.length; i++) { var cl = items[i].classList; cl.toggle('on'); sink += cl.contains('on') ? 1 : 0; } },
   // 200k reflected attribute reads (className, id).
