@@ -24,6 +24,29 @@ use parley_web::{CaseTransform, InlineBuilder, InlineBuilderScratch};
 
 type Builder<'a> = InlineBuilder<'a, TextBrush, NodeId>;
 
+/// sarko patch: the `ellipsis` of `text-overflow` and `block-ellipsis`
+const ELLIPSIS: &str = "\u{2026}";
+
+/// sarko patch: CSS Overflow 4 `line-clamp` of a block container: `Some((max lines, auto))`, where
+/// `auto` also clamps at the lines that fit its block size. `-webkit-line-clamp` (the legacy
+/// syntax) applies only to `display: -webkit-box; -webkit-box-orient: vertical` boxes.
+pub(crate) fn line_clamp(style: &style::properties::ComputedValues) -> Option<(Option<usize>, bool)> {
+    use style::values::generics::{Optional, box_::MaxLinesKeyword};
+    let clamp = &style.get_box().line_clamp;
+    let legacy_box = || {
+        style.clone_display().inside() == DisplayInside::WebkitBox
+            && style.get_box()._moz_box_orient == style::values::computed::BoxOrient::Vertical
+    };
+    if clamp.max_lines.is_none() || (clamp.webkit_legacy && !legacy_box()) {
+        return None;
+    }
+    let lines = match &clamp.max_lines.lines {
+        Optional::Some(lines) => Some(lines.0.max(1) as usize),
+        Optional::None => None,
+    };
+    Some((lines, clamp.max_lines.kw == MaxLinesKeyword::Auto))
+}
+
 pub(crate) fn build_inline_layout_into(
     nodes: &crate::NodeTree,
     layout_ctx: &mut LayoutContext<TextBrush>,
@@ -104,6 +127,46 @@ pub(crate) fn build_inline_layout_into(
     let (text, offset_map) = builder.build_into(&mut text_layout.layout);
     text_layout.text = text;
     text_layout.offset_map = offset_map;
+
+    // sarko patch: the `text-overflow` end marker and the `line-clamp` block ellipsis, laid out in
+    // the container's own style (an anonymous block's lines belong to its parent block container)
+    let marker_style = match root_node.is_anonymous() {
+        true => root_node.parent.and_then(|parent| nodes[parent].primary_styles()),
+        false => root_node_style,
+    };
+    let mut marker = |text: Option<&str>| {
+        let (text, style) = (text?, marker_style.as_deref()?);
+        let runs = layout_ctx.style_run_builder(font_ctx, scale, true);
+        let mut builder = InlineBuilder::new(
+            runs,
+            inline_scratch,
+            stylo_to_parley::style(inline_context_root_node_id, style),
+            CaseTransform::NONE,
+            String::new(),
+        );
+        builder.push_generated_text(inline_context_root_node_id, text);
+        let mut layout = parley::Layout::new();
+        builder.build_into(&mut layout);
+        layout.break_all_lines(None);
+        Some(Box::new(layout))
+    };
+    let style = marker_style.as_deref();
+    text_layout.text_overflow_marker = marker(style.and_then(|style| {
+        use style::values::specified::text::TextOverflowSide;
+        match &style.get_text().text_overflow.second {
+            TextOverflowSide::Clip => None,
+            TextOverflowSide::Ellipsis => Some(ELLIPSIS),
+            TextOverflowSide::String(text) => Some(text.as_ref()),
+        }
+    }));
+    text_layout.block_ellipsis_marker = marker(style.filter(|style| line_clamp(style).is_some()).and_then(|style| {
+        use style::values::generics::box_::BlockEllipsis;
+        match &style.get_box().line_clamp.block_ellipsis {
+            BlockEllipsis::NoEllipsis => None,
+            BlockEllipsis::Ellipsis => Some(ELLIPSIS),
+            BlockEllipsis::String(text) => Some(text.as_ref()),
+        }
+    }));
     return;
 
     fn build_inline_children(

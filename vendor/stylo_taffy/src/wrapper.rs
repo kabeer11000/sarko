@@ -884,6 +884,22 @@ impl<T: Deref<Target = ComputedValues>> taffy::GridContainerStyle for TaffyStylo
         convert::grid_auto_flow(self.style.get_position().grid_auto_flow)
     }
 
+    // sarko patch: CSS Grid 3 grid lanes. `fit-tolerance: normal` is 1em in grid lanes layout.
+    #[inline]
+    fn grid_lanes(&self) -> Option<taffy::LengthPercentage> {
+        use style::values::generics::length::GenericFitTolerance as FitTolerance;
+        if self.style.clone_display().inside() != stylo::DisplayInside::GridLanes {
+            return None;
+        }
+        Some(match &self.style.get_box().fit_tolerance {
+            FitTolerance::Normal => {
+                taffy::LengthPercentage::length(self.style.slow_clone_font_size().used_size().px())
+            }
+            FitTolerance::LengthPercentage(lp) => convert::length_percentage(&lp.0),
+            FitTolerance::Infinite => taffy::LengthPercentage::length(f32::INFINITY),
+        })
+    }
+
     #[inline]
     fn gap(&self) -> taffy::Size<taffy::LengthPercentage> {
         let position_styles = self.style.get_position();

@@ -1010,6 +1010,39 @@ impl LayoutPassState<'_> {
             trailing_empty_line = Some(line_count - 1);
         }
 
+        // sarko patch: `line-clamp` keeps the first lines (as many as fit the block size, for
+        // `auto`); the rest are not painted and do not count in the height.
+        inline_layout.clamped_lines = None;
+        // ponytail: form controls (an input's inner text, a fieldset) are left unclamped, as their
+        // own clamping rules are still tentative
+        let is_form_control = self.nodes[node_id]
+            .element_data()
+            .is_some_and(|element| matches!(&*element.name.local, "input" | "fieldset"));
+        let clamp = self.nodes[node_id]
+            .primary_styles()
+            .filter(|_| !is_form_control)
+            .and_then(|style| super::build::line_clamp(&style));
+        if has_inline_content && let Some((max_lines, auto)) = clamp {
+            let counted_lines = trailing_empty_line.unwrap_or(line_count);
+            let mut keep = max_lines.unwrap_or(usize::MAX).min(counted_lines);
+            let block_limit = inputs.known_dimensions.height.or(node_size.height).or(node_max_size.height);
+            if auto && let Some(limit) = block_limit {
+                let limit = (limit - content_box_inset.vertical_axis_sum()) * scale + 0.01;
+                let fitting = (0..counted_lines)
+                    .take_while(|&index| {
+                        inline_layout.layout.get(index).is_some_and(|line| line.metrics().block_max_coord <= limit)
+                    })
+                    .count();
+                keep = keep.min(fitting.max(1));
+            }
+            if keep < counted_lines
+                && let Some(last_kept) = inline_layout.layout.get(keep - 1)
+            {
+                height = last_kept.metrics().block_max_coord;
+                inline_layout.clamped_lines = Some(keep);
+            }
+        }
+
         // Parley's height is the sum of the line heights, which misses the space skipped when a
         // line is moved down past floats, so extend it to the bottom of the last counted line
         // (Parley doesn't count an empty last line either).
@@ -1020,6 +1053,7 @@ impl LayoutPassState<'_> {
                 _ => trailing_empty_line.unwrap_or(line_count),
             };
             if has_inline_content
+                && inline_layout.clamped_lines.is_none()
                 && let Some(bottom) = counted_lines
                     .checked_sub(1)
                     .filter(|&last| last < line_count_so_far && last + 2 >= line_count_so_far)

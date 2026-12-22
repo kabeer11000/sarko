@@ -422,6 +422,17 @@ impl BaseDocument {
 
         // Layout-dependent "used value" special cases
         match property_name {
+            // sarko patch: a -webkit-box made a line-clamp container computes to flow-root (CSS
+            // Overflow 4, -webkit-line-clamp)
+            "display"
+                if display.inside() == DisplayInside::WebkitBox
+                    && crate::layout::inline::line_clamp(styles).is_some() =>
+            {
+                return match display.outside() {
+                    DisplayOutside::Inline => "inline-block".into(),
+                    _ => "flow-root".into(),
+                };
+            }
             // Shorthands of longhands that resolve to used values
             "margin" | "margin-block" | "margin-inline" | "padding" | "padding-block"
             | "padding-inline" | "inset" | "inset-block" | "inset-inline"
@@ -742,7 +753,7 @@ impl BaseDocument {
                 parent_id = parent.parent;
                 continue;
             }
-            return matches!(display.inside(), DisplayInside::Flex | DisplayInside::Grid);
+            return matches!(display.inside(), DisplayInside::Flex | DisplayInside::Grid | DisplayInside::GridLanes); // sarko patch: grid lanes
         }
         false
     }

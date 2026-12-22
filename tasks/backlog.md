@@ -75,6 +75,8 @@ Measured with the bench + corpus, not by feel:
   fallback per script verified on CJK/Arabic/Hindi pages
 - [done] P1 WPT reftests measured (--wpt-reftest, 9908 tests, 53.4%) and Interop 2023-2025
   focus-area scores (report.py interop); top layout/paint failure clusters -- reftest.md
+- [done] P1 Grid lanes (masonry), text-overflow, line-clamp/-webkit-line-clamp; css-grid reftests
+  805 -> 1139, css-overflow 200 -> 322; subgrid and nested-block line-clamp remain -- wpt-grid.md
 - [todo] P2 Printing / PDF output, @page
 - [wip] P1 CSSOM: getComputedStyle resolved values, CSSStyleDeclaration, document.styleSheets
   rules, CSS.supports, all native over Stylo; script-blocking style sheets -- cssom.md

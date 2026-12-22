@@ -230,10 +230,17 @@ pub fn display(input: stylo::Display) -> taffy::Display {
         stylo::DisplayInside::Flex => taffy::Display::Flex,
         #[cfg(feature = "grid")]
         stylo::DisplayInside::Grid => taffy::Display::Grid,
+        // sarko patch: grid lanes is the Taffy grid algorithm with GridContainerStyle::grid_lanes set
+        #[cfg(feature = "grid")]
+        stylo::DisplayInside::GridLanes => taffy::Display::Grid,
         #[cfg(feature = "block")]
         stylo::DisplayInside::Flow => taffy::Display::Block,
         #[cfg(feature = "block")]
         stylo::DisplayInside::FlowRoot => taffy::Display::FlowRoot,
+        // sarko patch: the legacy `-webkit-box` is laid out as a block formatting context root, which
+        // is what `-webkit-line-clamp` (its main use, with `-webkit-box-orient: vertical`) needs
+        #[cfg(feature = "block")]
+        stylo::DisplayInside::WebkitBox => taffy::Display::FlowRoot,
         #[cfg(feature = "block")]
         stylo::DisplayInside::TableCell => taffy::Display::Block,
         // TODO: Support display:contents in Taffy
