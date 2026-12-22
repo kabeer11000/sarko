@@ -139,6 +139,8 @@ macro_rules! chromium {
 }
 const CHROMIUM: &str = chromium!();
 
+/// Accept-Language sent with every request; navigator.languages lists the same tags.
+pub const ACCEPT_LANGUAGE: &str = "en-US,en;q=0.9";
 pub const DEFAULT_USER_AGENT: &str = concat!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/", chromium!(), ".0.0.0 Safari/537.36 sarko/0.1");
 
 /// Response bodies larger than this fail (pages are not a download manager).
@@ -575,7 +577,7 @@ impl Request<'_> {
         }
         h.push(("sec-fetch-dest", dest.into()));
         h.push(("accept-encoding", "gzip, deflate, br, zstd".into()));
-        h.push(("accept-language", "en-US,en;q=0.9".into()));
+        h.push(("accept-language", ACCEPT_LANGUAGE.into()));
         h
     }
 

@@ -57,8 +57,20 @@ impl BaseDocument {
         base_url: Option<String>,
         abort_signal: AbortSignal,
     ) -> DocumentConfig {
+        // sarko patch: the parent's device scale from the start (devicePixelRatio, screen and
+        // media queries agree across frames before the first layout syncs the size), at the
+        // iframe's laid-out size or the default 300x150 CSS px.
+        let s = self.viewport.scale();
+        let size = self.get_node(node_id).map(|n| n.final_layout().size).filter(|z| z.width > 0.0 && z.height > 0.0);
+        let (w, h) = size.map_or((300.0, 150.0), |z| (z.width, z.height));
+        let viewport = blitz_traits::shell::Viewport {
+            color_scheme: self.viewport.color_scheme,
+            window_size: ((w * s) as u32, (h * s) as u32),
+            hidpi_scale: self.viewport.hidpi_scale,
+            zoom: self.viewport.zoom,
+        };
         DocumentConfig {
-            viewport: None,
+            viewport: Some(viewport),
             base_url,
             ua_stylesheets: vec![UserAgentStylesheet::default_sheet()],
             net_provider: Some(self.net_provider.clone()),

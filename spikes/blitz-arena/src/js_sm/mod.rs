@@ -277,7 +277,9 @@ unsafe extern "C" fn htmldda(cx: *mut JSContext, argc: u32, vp: *mut Value) -> b
 /// `__sarko_platform_fn(f)`: whether `f` was defined by a boot script (conform.js shows such
 /// functions as native code). Boot scripts are evaluated as "sarko:<name>"; code they compile
 /// at run time (event handler attributes, string timers) is "sarko:<name> line N > eval"
-/// (SpiderMonkey's FormatIntroducedFilename) and stays page code.
+/// (SpiderMonkey's FormatIntroducedFilename) and stays page code, except the API modules boot
+/// scripts compile on first use. A function from another realm of the tab (an iframe asking
+/// about its parent's functions) is looked through its cross-compartment wrapper.
 unsafe extern "C" fn platform_fn(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bool {
     // Safety: called by SpiderMonkey with a valid argument vector; the function is rooted
     // while its script is looked up.
@@ -285,16 +287,28 @@ unsafe extern "C" fn platform_fn(cx: *mut JSContext, argc: u32, vp: *mut Value) 
         let args = CallArgs::from_vp(vp, argc);
         let mut yes = false;
         if argc > 0 && args.get(0).is_object() {
-            rooted!(in(cx) let f = mozjs::jsapi::JS_GetObjectFunction(args.get(0).to_object()));
+            // Another realm's function (an iframe's Function.prototype.toString called on the
+            // parent's createElement) arrives as a cross-compartment wrapper: look at its target.
+            let o = args.get(0).to_object();
+            let target = mozjs::jsapi::js::CheckedUnwrapDynamic(o, cx, false);
+            let target = if target.is_null() { o } else { target };
+            rooted!(in(cx) let f = mozjs::jsapi::JS_GetObjectFunction(target));
             if !f.get().is_null() {
+                // The script lookup may delazify: do it in the function's own realm.
+                let realm = mozjs::jsapi::EnterRealm(cx, target);
                 let script = mozjs::jsapi::JS_GetFunctionScript(cx, f.handle().into());
+                mozjs::jsapi::LeaveRealm(cx, realm);
                 if script.is_null() {
                     mozjs::jsapi::JS_ClearPendingException(cx); // natives have no script; OOM delazifying
                 } else {
                     let name = mozjs::jsapi::JS_GetScriptFilename(script);
                     if !name.is_null() {
                         let name = std::ffi::CStr::from_ptr(name).to_bytes();
-                        yes = name.starts_with(b"sarko:") && !name.windows(3).any(|w| w == b" > ");
+                        // Lazily compiled API modules (canvas, IndexedDB, WebGL, WebGPU: a boot
+                        // script's `new Function`, "sarko:web line 102 > Function") are platform
+                        // code too; prelude's are event handler attributes, page code.
+                        let lazy_module = name.ends_with(b" > Function") && !name.starts_with(b"sarko:prelude") && name.windows(3).filter(|w| *w == b" > ").count() == 1;
+                        yes = name.starts_with(b"sarko:") && (lazy_module || !name.windows(3).any(|w| w == b" > "));
                     }
                 }
             }

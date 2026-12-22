@@ -217,6 +217,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, "globalThis.__sarko_dnd_native = globalThis.__n;", "sarko:dnd-boot"); // dnd: handle for webstd/dnd.js
         js::eval(ctx, "globalThis.__sarko_edit_native = globalThis.__n;", "sarko:edit-boot"); // editing: handle for webstd/selection.js
         js::eval(ctx, "globalThis.__sarko_anim_native = globalThis.__n;", "sarko:anim-boot"); // animations: handle for anim/waapi.js
+        js::eval(ctx, "globalThis.__sarko_fullscreen_native = globalThis.__n;", "sarko:fullscreen-boot"); // youtube: handle for webstd/fullscreen.js
         crate::bindings::install(ctx); // bindings stream: DOM reflectors + generated members (src/bindings)
         js::eval(ctx, boot_js!("../../../src/prelude.js"), "sarko:prelude");
         laps.lap("prelude");
@@ -261,11 +262,18 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         laps.lap("anim");
         crate::web::install(ctx); // web stream (src/web): storage, canvas, sockets, workers
         laps.lap("web");
-        // navigator.userAgent is the User-Agent the network layer sends (HTML: "default User-Agent value").
-        js::eval(ctx, &format!("globalThis.__sarko_ua = {};", crate::web::js_string(&crate::net::user_agent())), "sarko:ua");
-        js::eval(ctx, boot_js!("conform.js"), "sarko:conform"); // last boot script (tasks/js-engine.md)
-        crate::gpu::install(ctx); // gpu-apis (src/gpu): navigator.gpu, getContext('webgpu')
+        js::eval(ctx, boot_js!("webstd/navigator.js"), "sarko:navigator"); // BarProp, userActivation, permissions, mediaDevices
+        js::eval(ctx, boot_js!("webstd/fullscreen.js"), "sarko:fullscreen"); // Fullscreen API (ops 1200-1209)
+        // navigator.userAgent is the User-Agent the network layer sends (HTML: "default User-Agent
+        // value"); navigator.languages its Accept-Language list; hardwareConcurrency the logical
+        // processors (HTML 8.9.1.7).
+        let langs: Vec<String> = crate::net::ACCEPT_LANGUAGE.split(',').map(|l| crate::web::js_string(l.split(';').next().unwrap_or("").trim())).collect();
+        let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+        js::eval(ctx, &format!("globalThis.__sarko_ua = {}; globalThis.__sarko_langs = [{}]; globalThis.__sarko_cores = {cores};", crate::web::js_string(&crate::net::user_agent()), langs.join(",")), "sarko:ua");
+        js::eval(ctx, boot_js!("conform.js"), "sarko:conform"); // navigator, screen (tasks/youtube.md)
         laps.lap("conform");
+        crate::gpu::install(ctx); // gpu-apis (src/gpu): navigator.gpu, getContext('webgpu')
+        laps.lap("gpu");
         crate::forms::install(ctx); // forms stream (src/forms): forms, files, history, location
         laps.lap("forms");
         js::eval(ctx, boot_js!("webstd/dnd.js"), "sarko:dnd"); // dnd stream (src/dnd): DataTransfer, drag and drop
@@ -276,6 +284,9 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, boot_js!("bindings/generated/reflect-data.js"), "sarko:reflect-data");
         js::eval(ctx, boot_js!("bindings/reflect.js"), "sarko:reflect");
         laps.lap("frames");
+        // conform-last.js: the last boot script, once every interface exists.
+        js::eval(ctx, boot_js!("conform-last.js"), "sarko:conform-last");
+        laps.lap("conform-last");
         // Embedding hook (src/embed/hooks.rs): IPC bridge + preload, before page scripts. No-op outside sarko-host.
         crate::embed::hooks::context_created(p, ctx);
         laps.lap("embed");
@@ -1599,6 +1610,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         1160..=1169 => crate::anim::native(p, op, a), // animations: Web Animations keyframes and sampling
         1170..=1179 => crate::input::focus_native(p, op, a), // input: synchronous focus()/blur()
         1180..=1199 => crate::html::native(p, op, a), // wpt-html: popover/dialog state (src/html)
+        1200..=1209 => crate::webstd::fullscreen(p, op, a), // youtube: Fullscreen API flag (webstd/fullscreen.js)
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }

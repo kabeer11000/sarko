@@ -121,7 +121,9 @@
     for (const C of [MediaQueryList, MediaQueryListEvent]) Object.defineProperty(W, C.name, { value: C, writable: true, configurable: true });
 
     // window.screen: the monitor (cssom.rs op 1106; the viewport when the embedder reported none).
-    const dims = () => N(SCREEN) || [W.innerWidth, W.innerHeight, W.innerWidth, W.innerHeight];
+    // Without a reported monitor every frame of the tab shares the top-level viewport as its screen.
+    const view = () => { try { const t = W.top || W; return [t.innerWidth, t.innerHeight]; } catch (e) { return [W.innerWidth, W.innerHeight]; } };
+    const dims = () => N(SCREEN) || [...view(), ...view()];
     class ScreenOrientation extends W.EventTarget {
       constructor() { throw new TypeError('Illegal constructor'); }
       get type() { const d = dims(); return d[0] >= d[1] ? 'landscape-primary' : 'portrait-primary'; }

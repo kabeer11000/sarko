@@ -5,12 +5,16 @@
 //!
 //! No file parser sits in between, so playback starts as soon as samples are appended and
 //! never waits for read-ahead the page will not append (see fmp4.rs).
-// ponytail: software decode, NV12 -> BGRA on the CPU (fine to 1080p30); hand the decoder the
-// player's D3D11 manager and keep frames on the GPU if 4K / 60 fps matter.
+//!
+//! H.264 decodes on the GPU when the player has a D3D11 device (the decoder outputs NV12
+//! textures, vp.rs converts the frame that is shown); otherwise in software, converted on the
+//! CPU. Either way only presented frames are converted to BGRA; late frames are dropped first.
 
 use super::fmp4::{self, Codec};
 use super::mse::Feed;
 use std::sync::Arc;
+use windows::core::Interface;
+use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 use windows::core::Result;
@@ -28,8 +32,12 @@ pub struct MseTrack {
     feed: Arc<Feed>,
     mft: IMFTransform,
     codec: Codec,
-    /// Next sample (in append order) to give the decoder.
-    next: usize,
+    /// Decode position: the next frame to feed has dts >= `from` and follows one ending at
+    /// `expect` (a gap means the media is not appended yet).
+    from: f64,
+    expect: f64,
+    /// Init segment of the last frame fed (a new one brings new parameter sets).
+    cur_init: usize,
     /// A seek to a time not appended yet: pick its keyframe once that media arrives.
     target: Option<f64>,
     drained: bool,
@@ -42,6 +50,9 @@ pub struct MseTrack {
     display: (u32, u32),
     /// The output media type (float PCM for audio; the player sizes WASAPI from it).
     pub out_type: IMFMediaType,
+    /// The decoder outputs D3D11 textures (hardware decode).
+    pub hw: bool,
+    vp: Option<super::vp::Vp>,
 }
 
 fn hr<T>(r: Result<T>) -> Option<T> {
@@ -49,7 +60,8 @@ fn hr<T>(r: Result<T>) -> Option<T> {
 }
 
 impl MseTrack {
-    pub fn new(feed: Arc<Feed>) -> Option<MseTrack> {
+    /// `dxgi`: the player's D3D11 device manager, for hardware H.264 decoding.
+    pub fn new(feed: Arc<Feed>, dxgi: Option<&IMFDXGIDeviceManager>) -> Option<MseTrack> {
         let codec = feed.init()?.codec?;
         // Safety: COM calls on the player thread; every interface is owned by the track.
         unsafe {
@@ -79,13 +91,24 @@ impl MseTrack {
                 }
             };
             let mft: IMFTransform = hr(CoCreateInstance(&clsid, None, CLSCTX_INPROC_SERVER))?;
-            mft.SetInputType(0, &input, 0).ok()?;
             let video = matches!(codec, Codec::Avc { .. });
+            // Hardware decode: hand the decoder our D3D11 device before any media type is set.
+            let d3d_aware = mft.GetAttributes().ok().and_then(|a| a.GetUINT32(&MF_SA_D3D11_AWARE).ok()).unwrap_or(0) != 0;
+            let mut hw = video && d3d_aware && dxgi.is_some_and(|m| mft.ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, m.as_raw() as usize).is_ok());
+            if mft.SetInputType(0, &input, 0).is_err() {
+                if !hw {
+                    return None;
+                }
+                // The GPU cannot decode this stream: software.
+                let _ = mft.ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, 0);
+                mft.SetInputType(0, &input, 0).ok()?;
+                hw = false;
+            }
             let display = match &codec {
                 Codec::Avc { width, height, .. } => (*width, *height),
                 _ => (0, 0),
             };
-            let mut t = MseTrack { feed, mft, codec, next: 0, target: None, drained: false, provides: false, out_size: 0, frame: display, stride: display.0, display, out_type: hr(MFCreateMediaType())? };
+            let mut t = MseTrack { feed, mft, codec, from: f64::NEG_INFINITY, expect: f64::INFINITY, cur_init: 0, target: None, drained: false, provides: false, out_size: 0, frame: display, stride: display.0, display, out_type: hr(MFCreateMediaType())?, hw, vp: None };
             t.set_output(if video { MFVideoFormat_NV12 } else { MFAudioFormat_Float })?;
             let _ = t.mft.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
             let _ = t.mft.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
@@ -132,7 +155,9 @@ impl MseTrack {
             if !self.feed.buffered(t) {
                 return Next::Wait;
             }
-            self.next = self.feed.keyframe_for(t);
+            if let Some(k) = self.feed.keyframe_for(t) {
+                (self.from, self.expect) = (k.dts, f64::INFINITY);
+            }
             self.target = None;
         }
         loop {
@@ -144,18 +169,21 @@ impl MseTrack {
             if self.drained {
                 return Next::End;
             }
-            match self.feed.sample(self.next) {
-                Some((s, bytes)) => {
-                    self.next += 1;
+            match self.feed.next_frame(self.from, self.expect) {
+                Some(f) => {
+                    (self.from, self.expect) = (f.dts + 1e-7, f.dts + f.dur);
+                    if f.init != self.cur_init {
+                        self.switch_init(f.init);
+                    }
                     let data = match &self.codec {
-                        Codec::Avc { sps, pps, nal_len, .. } => fmp4::avc_annexb(&bytes, s.key, sps, pps, *nal_len),
-                        Codec::Aac { .. } => bytes,
+                        Codec::Avc { sps, pps, nal_len, .. } => fmp4::avc_annexb(f.bytes(), f.key, sps, pps, *nal_len),
+                        Codec::Aac { .. } => f.bytes().to_vec(),
                     };
-                    if self.input(&data, s.pts, s.dur).is_none() {
+                    if self.input(&data, f.pts, f.dur).is_none() {
                         return Next::End;
                     }
                 }
-                None if self.feed.ended() && self.next >= self.feed.sample_count() => {
+                None if self.feed.ended() && !self.feed.has_after(self.from) => {
                     // Safety: as in `new`.
                     let _ = unsafe { self.mft.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0) };
                     self.drained = true;
@@ -213,7 +241,7 @@ impl MseTrack {
                     Ok(()) => {
                         let Some(s) = sample else { return Ok(None) };
                         let pts = s.GetSampleTime().unwrap_or(0) as f64 / 1e7;
-                        return Ok(Some((pts, if self.is_video() { self.bgra(&s).ok_or(())? } else { s })));
+                        return Ok(Some((pts, s)));
                     }
                     Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => return Ok(None),
                     Err(e) if e.code() == MF_E_TRANSFORM_STREAM_CHANGE => {
@@ -228,33 +256,50 @@ impl MseTrack {
         }
     }
 
-    /// The decoder's NV12 frame as a BGRA sample of the displayed size (BT.601 below 720p,
-    /// BT.709 above, limited range), keeping its time and duration.
-    fn bgra(&self, s: &IMFSample) -> Option<IMFSample> {
+    /// A new init segment (quality switch in the same SourceBuffer): its parameter sets go in
+    /// front of keyframes from now on; the decoder reports the new frame size as a stream change.
+    fn switch_init(&mut self, i: usize) {
+        self.cur_init = i;
+        if let Some(c @ Codec::Avc { width, height, .. }) = self.feed.init_at(i).and_then(|n| n.codec) {
+            if self.is_video() {
+                self.display = (width, height);
+                self.codec = c;
+            }
+        }
+    }
+
+    /// A decoded video frame as top-down BGRA rows of the displayed size (BT.601 below 720p,
+    /// BT.709 above, limited range): on the GPU for hardware frames, else on the CPU.
+    /// Hardware frames come out scaled down (aspect kept) to fit `want`, the element's device
+    /// size, when that is smaller than the video.
+    pub fn bgra(&mut self, s: &IMFSample, want: (u32, u32)) -> Option<Vec<u8>> {
         let (w, h) = self.display;
         let (fw, fh) = self.frame;
-        let stride = self.stride.max(fw) as usize;
-        // Safety: the decoder's buffer holds an NV12 frame of `stride` x `fh` (+ chroma).
+        // Safety: the decoder's sample holds either a D3D11 texture (hardware) or an NV12 frame
+        // of `stride` x `fh` (+ chroma) in memory.
         unsafe {
+            let buf = hr(s.GetBufferByIndex(0))?;
+            if self.hw {
+                if let Ok(dx) = buf.cast::<IMFDXGIBuffer>() {
+                    let mut raw = std::ptr::null_mut();
+                    dx.GetResource(&ID3D11Texture2D::IID, &mut raw).ok()?;
+                    let tex = ID3D11Texture2D::from_raw(raw);
+                    let sub = hr(dx.GetSubresourceIndex())?;
+                    let out = fit_within((w, h), want);
+                    if self.vp.as_ref().is_none_or(|v| !v.fits((fw, fh), (w, h), out)) {
+                        self.vp = super::vp::Vp::new(&hr(tex.GetDevice())?, (fw, fh), (w, h), out);
+                    }
+                    return self.vp.as_mut()?.convert(&tex, sub);
+                }
+            }
+            let stride = self.stride.max(fw) as usize;
             let src = hr(s.ConvertToContiguousBuffer())?;
             let mut p = std::ptr::null_mut();
             let mut len = 0u32;
             src.Lock(&mut p, None, Some(&mut len)).ok()?;
-            let nv12 = std::slice::from_raw_parts(p, len as usize);
-            let out = nv12_to_bgra(nv12, stride, fh as usize, w as usize, h as usize);
+            let out = nv12_to_bgra(std::slice::from_raw_parts(p, len as usize), stride, fh as usize, w as usize, h as usize);
             src.Unlock().ok()?;
-            let out = out?;
-            let buf = hr(MFCreateMemoryBuffer(out.len() as u32))?;
-            let mut q = std::ptr::null_mut();
-            buf.Lock(&mut q, None, None).ok()?;
-            std::ptr::copy_nonoverlapping(out.as_ptr(), q, out.len());
-            buf.Unlock().ok()?;
-            buf.SetCurrentLength(out.len() as u32).ok()?;
-            let o = hr(MFCreateSample())?;
-            o.AddBuffer(&buf).ok()?;
-            o.SetSampleTime(s.GetSampleTime().unwrap_or(0)).ok()?;
-            o.SetSampleDuration(s.GetSampleDuration().unwrap_or(0)).ok()?;
-            Some(o)
+            out
         }
     }
 
@@ -262,10 +307,20 @@ impl MseTrack {
     pub fn seek(&mut self, t: f64) {
         // Safety: as in `new`.
         let _ = unsafe { self.mft.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0) };
-        self.next = self.feed.keyframe_for(t);
         self.target = Some(t);
         self.drained = false;
     }
+}
+
+/// `size` scaled down (aspect kept, even dimensions) to fit inside `want`; `size` itself when
+/// `want` is unknown (0) or not smaller.
+fn fit_within(size: (u32, u32), want: (u32, u32)) -> (u32, u32) {
+    let (w, h) = size;
+    if want.0 == 0 || want.1 == 0 || (want.0 >= w && want.1 >= h) || w == 0 || h == 0 {
+        return size;
+    }
+    let k = (want.0 as f64 / w as f64).min(want.1 as f64 / h as f64);
+    (((w as f64 * k) as u32).max(2) & !1, ((h as f64 * k) as u32).max(2) & !1)
 }
 
 /// NV12 (Y plane `stride` x `fh`, then interleaved UV at half resolution) to BGRA `w` x `h`.
@@ -297,6 +352,14 @@ fn nv12_to_bgra(nv12: &[u8], stride: usize, fh: usize, w: usize, h: usize) -> Op
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fit_within_keeps_aspect() {
+        assert_eq!(super::fit_within((1920, 1080), (0, 0)), (1920, 1080));
+        assert_eq!(super::fit_within((1920, 1080), (2560, 1440)), (1920, 1080));
+        assert_eq!(super::fit_within((1920, 1080), (1188, 668)), (1186, 668));
+        assert_eq!(super::fit_within((1920, 1080), (400, 1000)), (400, 224));
+    }
+
     #[test]
     fn nv12_grey_and_colour() {
         // 2x2 frame: Y = 126 (mid grey, limited range), UV neutral.

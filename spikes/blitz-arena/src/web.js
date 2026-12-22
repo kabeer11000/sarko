@@ -98,8 +98,14 @@ if (globalThis.URL) {
 const blobText = (b) => (b && b._t !== undefined ? String(b._t) : b && typeof b.text === 'string' ? b.text : '');
 
 // ---------------------------------------------------------------------------- canvas 2D
+// Lazily built interfaces get their WebIDL @@toStringTag when they are made (conform-last.js
+// tags the ones that exist at boot).
+const tagged = (obj, names) => {
+  for (const n of names) { const K = obj && obj[n]; if (typeof K === 'function' && K.prototype && !Object.prototype.hasOwnProperty.call(K.prototype, Symbol.toStringTag)) Object.defineProperty(K.prototype, Symbol.toStringTag, { value: n, configurable: true }); }
+  return obj;
+};
 let canvasMod = null;
-const canvasApi = () => canvasMod || (canvasMod = new Function('N', 'OP', 'C', N(OP.module, 'canvas'))(N, OP, C));
+const canvasApi = () => canvasMod || (canvasMod = tagged(new Function('N', 'OP', 'C', N(OP.module, 'canvas'))(N, OP, C), ['CanvasRenderingContext2D', 'ImageData', 'CanvasGradient', 'CanvasPattern', 'TextMetrics', 'Path2D']));
 if (globalThis.HTMLCanvasElement) {
   const P = globalThis.HTMLCanvasElement.prototype;
   P.getContext = function (kind) { const k = String(kind).toLowerCase(); return k === '2d' ? canvasApi().context(this) : null; };
@@ -123,7 +129,7 @@ globalThis.createImageBitmap = globalThis.createImageBitmap || ((src) => Promise
 
 // ---------------------------------------------------------------------------- IndexedDB
 let idbMod = null;
-const idbApi = () => idbMod || (idbMod = new Function('N', 'OP', 'C', 'Emitter', 'mkEvent', N(OP.module, 'idb'))(N, OP, C, Emitter, mkEvent));
+const idbApi = () => idbMod || (idbMod = tagged(new Function('N', 'OP', 'C', 'Emitter', 'mkEvent', N(OP.module, 'idb'))(N, OP, C, Emitter, mkEvent), ['IDBKeyRange', 'IDBDatabase', 'IDBTransaction', 'IDBObjectStore', 'IDBIndex', 'IDBCursor', 'IDBCursorWithValue', 'IDBRequest', 'IDBOpenDBRequest', 'IDBFactory', 'IDBVersionChangeEvent']));
 for (const n of ['indexedDB', 'IDBKeyRange', 'IDBDatabase', 'IDBTransaction', 'IDBObjectStore', 'IDBIndex', 'IDBCursor', 'IDBCursorWithValue', 'IDBRequest', 'IDBOpenDBRequest', 'IDBFactory', 'IDBVersionChangeEvent']) {
   Object.defineProperty(globalThis, n, { get: () => idbApi()[n], set(v) { Object.defineProperty(globalThis, n, { value: v, writable: true, configurable: true }); }, configurable: true, enumerable: n === 'indexedDB' });
 }

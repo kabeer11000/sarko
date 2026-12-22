@@ -301,7 +301,8 @@ impl selectors::Element for BlitzNode<'_> {
                 self.element_state().contains(ElementState::FOCUS_WITHIN)
             }
             NonTSPseudoClass::FocusVisible => false,
-            NonTSPseudoClass::Fullscreen => false,
+            // sarko patch: the Fullscreen API's fullscreen flag (BaseDocument::sarko_set_fullscreen)
+            NonTSPseudoClass::Fullscreen => self.element_state().contains(ElementState::FULLSCREEN),
             NonTSPseudoClass::Hover => self.element_state().contains(ElementState::HOVER),
             NonTSPseudoClass::Indeterminate => false,
             NonTSPseudoClass::Lang(_) => false,

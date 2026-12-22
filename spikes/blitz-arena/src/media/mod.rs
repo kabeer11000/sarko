@@ -12,9 +12,10 @@
 //! 210 controlsHit(w, h, x, y) -> -2 toggle, 0..1 seek fraction, -1 nothing
 //! 211 poster(node, url)  212 clearPosters() (new document in this tab)
 //! 220 mseOpen(node) -> handle  221 addSourceBuffer(h, mime) -> index or -1
-//! 222 append(h, sb, bytes as a latin-1 string)  223 buffered(h, sb) -> [s0, e0, s1, e1, ...]
+//! 222 append(h, sb, bytes, timestampOffset)  223 buffered(h, sb) -> [s0, e0, s1, e1, ...]
 //! 224 remove(h, sb, start, end)  225 endOfStream(h)  226 setDuration(h, d)
-//! 227 mseData(h, sb) -> appended bytes (Latin-1), kept by media.js across hibernation
+//! 227 mseData(h, sb) -> buffered media as bytes, kept by media.js across hibernation
+//! 228 abort(h, sb): reset the SourceBuffer's segment parser
 //!
 //! The renderer composites each element's latest frame at its content box (`paint`), plus the
 //! native controls when the element has a `controls` attribute.
@@ -24,6 +25,7 @@ mod mft;
 mod mse;
 mod player;
 pub mod selftest;
+mod vp;
 
 use crate::arena;
 use crate::engine::Root;
@@ -172,13 +174,9 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             .map_or(Ret::Num(-1.0), Ret::Num)
         }
         222 => {
-            // Latin-1 string from JS -> bytes, decoded straight onto the system heap.
-            let s = arg(2).str();
-            let sb = arg(1).num() as usize;
-            arena::outside(|| {
-                let bytes: Vec<u8> = s.chars().map(|c| c as u32 as u8).collect();
-                with(h, |e| e.feeds.get(sb).map(|f| f.append(&bytes)));
-            });
+            // The bytes are copied into the feed on the system heap (`with` runs outside arenas).
+            let (sb, offset) = (arg(1).num() as usize, arg(3).num());
+            with(h, |e| e.feeds.get(sb).map(|f| f.append(arg(2).bytes(), offset)));
             Ret::Undef
         }
         223 => {
@@ -203,7 +201,11 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             // media.js can keep it in the tab arena across hibernation (the native feed dies).
             let sb = arg(1).num() as usize;
             let bytes = with(h, |e| e.feeds.get(sb).map(|f| f.bytes())).flatten().unwrap_or_default();
-            Ret::Str(bytes.iter().map(|&b| b as char).collect())
+            Ret::Bytes(bytes.to_vec()) // copied into the tab arena (`bytes` is system heap)
+        }
+        228 => {
+            with(h, |e| e.feeds.get(arg(1).num() as usize).map(|f| f.abort()));
+            Ret::Undef
         }
         _ => Ret::Throw(format!("unknown media op {op}")),
     }
@@ -264,8 +266,12 @@ fn paint_element(doc: &BaseDocument, id: NodeId, w: f64, h: f64) -> Option<Scene
     }
     let slot = arena::slot_of(doc as *const BaseDocument as usize)?;
     let n = id.as_u64();
+    // The element's size in device pixels: hardware frames are converted at most this large.
+    let k = doc.viewport().scale_f64();
+    let want = ((w * k).round() as u32, (h * k).round() as u32);
     let mut item = PLAYERS.lock().unwrap().iter().find(|e| e.slot == slot && e.node == n).map(|e| {
-        let s = e.player.shared.lock().unwrap();
+        let mut s = e.player.shared.lock().unwrap();
+        s.want = want;
         (s.frame.clone(), (s.playing, s.pos, s.duration))
     });
     if let Some(p) = POSTERS.lock().unwrap().iter().find(|p| p.slot == slot && p.node == n) {

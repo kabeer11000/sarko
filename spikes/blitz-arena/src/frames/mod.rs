@@ -477,6 +477,14 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
                 return Ret::Num(0.0);
             }
             let ctx = jsdom::ensure_ctx(f);
+            // A frame document with nothing to load (the initial about:blank, a script-less
+            // srcdoc) is complete as soon as script can see it (HTML "completely finish
+            // loading"): readyState "complete", not "loading" until the next tick.
+            if !ctx.is_null() && !root(f).frame.started && root(f).doc.sarko_pending_sheets.is_empty() && root(f).doc.query_selector_all("script").map_or(true, |v| v.is_empty()) {
+                root(f).frame.started = true;
+                let _ = jsdom::collect_scripts(f);
+                jsdom::run_scripts(f);
+            }
             if ctx.is_null() { Ret::Null } else { Ret::Global(ctx) }
         }
         "frameOf" => {
