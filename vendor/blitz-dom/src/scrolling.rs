@@ -323,22 +323,37 @@ impl BaseDocument {
         delta: Point<f64>,
         request: ScrollRequest,
     ) -> Option<bool> {
-        let node = self.nodes.get_mut(node_id)?;
-
-        if let Some(mut sub_doc) = node.subdoc_mut().map(|doc| doc.inner_mut()) {
-            let target = sub_doc
-                .get_hover_node_id()
-                .map_or(ScrollTarget::Viewport, ScrollTarget::Node);
-            // TODO: propagate the remaining scroll to the outer document
-            let request = ScrollRequest {
-                target,
-                amount: ScrollAmount::By(delta),
-                ..request
-            };
-            return Some(sub_doc.scroll(request));
+        let sub_changed = {
+            let node = self.nodes.get_mut(node_id)?;
+            node.subdoc_mut().map(|doc| {
+                let mut sub_doc = doc.inner_mut();
+                let target = sub_doc
+                    .get_hover_node_id()
+                    .map_or(ScrollTarget::Viewport, ScrollTarget::Node);
+                sub_doc.scroll(ScrollRequest {
+                    target,
+                    amount: ScrollAmount::By(delta),
+                    ..request
+                })
+            })
+        };
+        if let Some(has_changed) = sub_changed {
+            // sarko patch: a frame that could not scroll (at its end, or not scrollable) hands
+            // the delta to the outer document's chain. Before, every wheel event over an iframe
+            // ended there, so pages with embedded frames (MDN's interactive examples) stopped
+            // scrolling once a frame came under the pointer.
+            // ponytail: all-or-nothing; a frame that consumes part of a delta keeps all of it
+            // (needs the unconsumed remainder back from BaseDocument::scroll).
+            if !has_changed && request.overflow == ScrollOverflow::Chain {
+                if let Some(next) = self.next_scroller_in_chain(ScrollTarget::Node(node_id)) {
+                    return Some(self.scroll(ScrollRequest { target: next, ..request }));
+                }
+            }
+            return Some(has_changed);
         }
 
         // Single-line inputs scroll their text horizontally, multi-line inputs vertically.
+        let node = self.nodes.get_mut(node_id)?;
         node.element_data()?.text_input_data()?;
         let content_box_width = node.final_layout().content_box_width();
         let content_box_height = node.final_layout().content_box_height();
@@ -521,6 +536,7 @@ impl BaseDocument {
 
     /// Record that a scroller moved, so that it gets a `scrollend` event once it settles
     fn track_scroll(&mut self, target: ScrollTarget) {
+        self.sarko_scroll_count += 1; // sarko patch: see BaseDocument::sarko_scroll_count
         let target = self.canonical_scroll_target(target);
         if !self.active_scroll_nodes.contains(&target) {
             self.active_scroll_nodes.push(target);

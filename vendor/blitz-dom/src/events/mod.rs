@@ -188,6 +188,7 @@ pub(crate) fn handle_dom_event(
     // Handle event forwarding for sub-document
     if let Some(sub_doc) = node.subdoc_mut() {
         let viewport_scroll = sub_doc.inner().viewport_scroll();
+        let scrolls_before = sub_doc.inner().sarko_scroll_count;
 
         let set_focus = matches!(
             &event.data,
@@ -198,9 +199,20 @@ pub(crate) fn handle_dom_event(
         if let Some(ui_event) = ui_event {
             sub_doc.handle_ui_event(ui_event);
         }
+        // sarko patch: a wheel event the frame could not use (nothing in it scrolled) scrolls
+        // the embedding document's chain from the frame's parent, as in browsers. Before, a
+        // frame under the pointer swallowed every wheel event (MDN's interactive examples
+        // stopped the page from scrolling).
+        let unused_wheel = matches!(event.data, DomEventData::Wheel(_)) && sub_doc.inner().sarko_scroll_count == scrolls_before;
 
         if set_focus {
             doc.set_focus_to_at(target_node_id, event.timestamp);
+        }
+        if unused_wheel {
+            if let DomEventData::Wheel(data) = &event.data {
+                let anchor = doc.nodes[target_node_id].parent.unwrap_or(target_node_id);
+                handle_wheel(doc, anchor, data.clone(), event.timestamp);
+            }
         }
 
         return;
