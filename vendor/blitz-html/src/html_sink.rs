@@ -164,7 +164,18 @@ impl<'m, 'doc> DocumentHtmlParser<'m, 'doc> {
         element_id: NodeId,
         html: &str,
     ) {
-        let sink = DocumentHtmlParser::new(mutr);
+        // sarko patch: html5ever appends its fragment root `<html>` to the document. Appending
+        // it to the real document node put a second root element in the document: every
+        // innerHTML set restyled the whole document (the old root became a non-last child, so
+        // `:last-child`-style flags hinted it with restyle_subtree), and every parsed node was
+        // attached, styled-invalidated and moved again. A detached stand-in keeps the parse off
+        // the document; the children are attached once, below.
+        let stand_in = mutr.create_element(
+            QualName::new(None, html5ever::ns!(html), html5ever::local_name!("div")),
+            Vec::new(),
+        );
+        let mut sink = DocumentHtmlParser::new(mutr);
+        sink.root_override = Some(stand_in);
 
         let opts = ParseOpts {
             tokenizer: TokenizerOpts::default(),
@@ -181,13 +192,12 @@ impl<'m, 'doc> DocumentHtmlParser<'m, 'doc> {
             .read_from(&mut html.as_bytes())
             .unwrap();
 
-        // html5ever creates a new fragment root node under the document node and parses the nodes into that fragment root.
-        // So here we move the children of the fragment root to element_id and then drop the fragment root.
-        let document_id = mutr.doc.root_node().id;
-        let fragment_root_id = mutr.last_child_id(document_id).unwrap();
+        // html5ever creates a fragment root under the (stand-in) document and parses the nodes into
+        // it. Move its children to element_id, then drop the stand-in with the fragment root.
+        let fragment_root_id = mutr.last_child_id(stand_in).unwrap();
         let child_ids = mutr.child_ids(fragment_root_id);
         mutr.append_children(element_id, &child_ids);
-        mutr.remove_and_drop_node(fragment_root_id);
+        mutr.remove_and_drop_node(stand_in);
     }
 }
 
@@ -340,6 +350,35 @@ impl<'m, 'doc> TreeSink for DocumentHtmlParser<'m, 'doc> {
         self.mutr()
             .reparent_children(*old_parent_id, *new_parent_id);
     }
+}
+
+/// sarko patch: innerHTML parsing must not attach anything to the document node. It used to
+/// append html5ever's fragment root there, which made the real root a non-last child and
+/// restyled the whole document on every innerHTML set.
+#[test]
+fn inner_html_leaves_the_document_alone() {
+    use blitz_dom::DocumentConfig;
+
+    let html = "<!DOCTYPE html><html><head><style>:last-child { color: red }</style></head><body><ul></ul></body></html>";
+    let config = DocumentConfig {
+        html_parser_provider: Some(std::sync::Arc::new(HtmlProvider)),
+        ..Default::default()
+    };
+    let mut doc = crate::HtmlDocument::from_html(html, config);
+    doc.resolve_at_frame_time();
+    let root = doc.root_element().id;
+    let ul = doc.query_selector("ul").unwrap().unwrap();
+    doc.mutate().set_inner_html(ul, "<li>a</li><li>b</li>");
+
+    let doc_node = doc.root_node();
+    let elements = doc_node.children.iter().filter(|id| doc.get_node(**id).unwrap().is_element());
+    assert_eq!(elements.count(), 1, "only the root element is a child of the document");
+    let root_hint_empty = doc.get_node(root).unwrap().try_stylo_element_data().unwrap().get().unwrap().hint.is_empty();
+    assert!(root_hint_empty, "the root element must not be hinted for restyle");
+    assert_eq!(doc.get_node(ul).unwrap().children.len(), 2);
+    doc.resolve_at_frame_time();
+    let li = doc.get_node(ul).unwrap().children[1];
+    assert!(doc.get_node(li).unwrap().primary_styles().is_some(), "inserted nodes are styled");
 }
 
 #[test]
