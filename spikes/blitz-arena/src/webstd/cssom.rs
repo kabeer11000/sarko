@@ -67,6 +67,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             let at = path(arg(2));
             let err = |e: blitz_dom::CssomError| Ret::Str(e.dom_exception_name().into());
             let cmd = arg(0).int();
+            d.flush_pending_styles(); // <style> text set since the last tick
             if matches!(cmd, 3 | 4 | 8..=11 | 13) {
                 // Rules change style without a DOM change: the next forced reflow must resolve.
                 d.forced_layout_key = (u64::MAX, u64::MAX);

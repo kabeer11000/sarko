@@ -348,6 +348,7 @@
       const el = B.reflect(N(OP.create, local.get(name) || name), new.target.prototype);
       if (local.has(name)) el.__is = name;
       el.__ce = 'custom';
+      N(OP.defined, el.__sarko_id, 1);
       return el;
     }
   }
@@ -368,6 +369,7 @@
       upgrading = null;
     }
     if (el.__ce !== 'custom') return;
+    N(OP.defined, el.__sarko_id, 1); // :defined (native element state)
     const obs = C.__observed;
     if (obs && typeof el.attributeChangedCallback === 'function') {
       for (const a of obs) { const v = el.getAttribute(a); if (v !== null) call(el, 'attributeChangedCallback', a, null, v, null); }

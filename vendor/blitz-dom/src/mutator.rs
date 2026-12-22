@@ -1190,9 +1190,8 @@ impl<'doc> DocumentMutator<'doc> {
         }
 
         // Add/Update inline stylesheets (<style> elements)
-        for id in self.style_nodes.drain() {
-            self.doc.process_style_element(id);
-        }
+        // sarko patch: parsed lazily (BaseDocument::flush_pending_styles).
+        self.doc.sarko_pending_styles.extend(self.style_nodes.drain());
 
         for id in self.form_nodes.drain() {
             self.doc.reset_form_owner(id);

@@ -577,6 +577,9 @@ fn run_classic(p: *mut Root, code: &str, name: &str, node: u64) {
 /// https://html.spec.whatwg.org/multipage/images.html#update-the-image-data
 fn image_events(p: *mut Root) {
     let r = root(p);
+    // <style> sheets changed by the last task: parsed now, so their `load` events (and
+    // @font-face loads) are not held until the next style resolution.
+    r.doc.flush_pending_styles();
     if r.doc.sarko_image_events.is_empty() {
         return;
     }
@@ -1441,6 +1444,13 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             let k = node_ok(doc, 0).map_or(0, |n| n.as_u64());
             let m = if arg(1).int() == 0 { &sh.hosts } else { &sh.roots };
             num(m.get(&k).map(|&x| nid(x)))
+        }
+        30 => {
+            // HTML custom element state of arg0 became "custom" (arg1 = 1): `:defined`.
+            if let Some(n) = node_ok(doc, 0) {
+                doc.set_defined(n, arg(1).int() != 0);
+            }
+            Ret::Undef
         }
         47 => {
             // isConnected, through shadow roots.

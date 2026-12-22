@@ -458,6 +458,12 @@ pub struct BaseDocument {
     /// `naturalWidth`. Cleared for an element when it starts a new load.
     pub sarko_image_events: Vec<(NodeId, bool)>,
     pub sarko_image_ok: HashMap<NodeId, bool>,
+    /// sarko patch: `<style>` elements whose sheet must be (re)built, parsed lazily by
+    /// `flush_pending_styles` (before style resolution, CSSOM access and the embedder's
+    /// event tick) instead of on every mutation batch. Shadow styles are rewritten (scoped,
+    /// deduplicated) right after insertion; parsing each intermediate text cost Reddit a
+    /// 95 KB parse per component instance (~30% of its main thread).
+    pub sarko_pending_styles: Vec<NodeId>,
 
     /// Nodes whose `background-image`/`mask-image` layers need flushing to
     /// dedicated storage on the node because their style changed (populated by
@@ -652,6 +658,7 @@ impl BaseDocument {
             pending_images: HashMap::new(),
             sarko_image_events: Vec::new(),
             sarko_image_ok: HashMap::new(),
+            sarko_pending_styles: Vec::new(),
             pending_style_image_nodes: Vec::new(),
             pending_critical_resources: HashSet::new(),
             sarko_pending_sheets: Vec::new(),
@@ -1540,6 +1547,23 @@ impl BaseDocument {
         }
     }
 
+    /// sarko patch: build the sheets of the `<style>` elements changed since the last call.
+    /// HTML "update a style block": an element that is not connected has no sheet (removal
+    /// already unloaded it), so it is skipped; one that left and came back is queued again.
+    pub fn flush_pending_styles(&mut self) {
+        if self.sarko_pending_styles.is_empty() {
+            return;
+        }
+        let mut ids = std::mem::take(&mut self.sarko_pending_styles);
+        ids.sort_unstable();
+        ids.dedup();
+        for id in ids {
+            if self.get_node(id).is_some_and(|n| n.flags.is_in_document()) {
+                self.process_style_element(id);
+            }
+        }
+    }
+
     pub fn process_style_element(&mut self, target_id: NodeId) {
         // The document parser already supplies the style element's text.
         // HTML raw text and XML CDATA must retain literal entity spellings.
@@ -2126,6 +2150,21 @@ impl BaseDocument {
     /// Apply a state change (hover/focus/active/etc affecting the given [`ElementState`]
     /// bits) to a node, taking a state-only snapshot beforehand if any style rule
     /// depends on those bits.
+    /// sarko patch: HTML "custom element state" became "custom" (or "failed": not defined),
+    /// for `:defined`, with a state snapshot so dependent styles are invalidated.
+    pub fn set_defined(&mut self, node_id: NodeId, defined: bool) {
+        let Some(el) = self.get_node(node_id).and_then(|n| n.element_data()) else { return };
+        if el.element_state.contains(ElementState::DEFINED) == defined {
+            return;
+        }
+        self.snapshot_node_and(node_id, ElementState::DEFINED, |node| {
+            if let Some(el) = node.element_data_mut() {
+                el.element_state.set(ElementState::DEFINED, defined);
+            }
+            node.mark_ancestors_dirty();
+        });
+    }
+
     pub fn snapshot_node_and(
         &mut self,
         node_id: NodeId,

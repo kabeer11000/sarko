@@ -116,6 +116,36 @@ body { font-family: sans-serif; margin: 20px }
     b.remove();
     return both && after;
   })());
+  // compat: :defined matches built-in elements and upgraded custom elements (Reddit hides
+  // :not(:defined) and stayed blank while html itself matched).
+  check(':defined: built-ins and upgraded custom elements only', (() => {
+    const u = document.createElement('x-never-defined'), late = document.createElement('x-late-def');
+    document.body.append(u, late);
+    const before = document.documentElement.matches(':defined') && document.body.matches(':defined') && !u.matches(':defined') && !late.matches(':defined')
+      && document.querySelector('html:not(:defined)') === null;
+    customElements.define('x-late-def', class extends HTMLElement {});
+    const after = late.matches(':defined') && !u.matches(':defined');
+    u.remove(); late.remove();
+    return before && after;
+  })());
+  // compat: Instagram asserts 'withCredentials' in xhr (Minified invariant #5150).
+  check('XMLHttpRequest.withCredentials', (() => {
+    const x = new XMLHttpRequest(); const was = 'withCredentials' in x && x.withCredentials === false;
+    x.open('GET', location.href); x.withCredentials = true;
+    return was && x.withCredentials === true && XMLHttpRequest.DONE === 4 && x.OPENED === 1;
+  })());
+  // compat: <style> sheets are built lazily; the sheet still reflects text set just before.
+  check('<style> text change is visible to CSSOM and style at once', (() => {
+    const el = document.body.appendChild(document.createElement('div')); el.id = 'lazy-style';
+    const st = document.createElement('style'); st.textContent = '#lazy-style { outline-color: rgb(4, 5, 6) }';
+    document.head.append(st);
+    st.textContent = '#lazy-style { outline-color: rgb(7, 8, 9) } p {}';
+    const ok = st.sheet && st.sheet.cssRules.length === 2 && getComputedStyle(el).outlineColor === 'rgb(7, 8, 9)';
+    st.remove();
+    const gone = getComputedStyle(el).outlineColor !== 'rgb(7, 8, 9)';
+    el.remove();
+    return ok && gone;
+  })());
   customElements.define('my-card', class extends HTMLElement {
     connectedCallback() { this.textContent = 'custom element upgraded'; }
   });
