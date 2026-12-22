@@ -658,7 +658,8 @@ impl DocumentMutator<'_> {
             let index = parent.index_of_child(node_id).unwrap_or(0);
             parent.children.retain(|id| *id != node_id);
             if node_is_in_document {
-                self.restyle_for_child_list_change(parent_id, index..index);
+                let is_element = self.doc.nodes[node_id].is_element();
+                self.restyle_for_child_list_change(parent_id, index..index, is_element);
                 devtools!(
                     self,
                     MutationRecord::NodeRemoved(NodeRemoved { parent_id, node_id })
@@ -694,7 +695,8 @@ impl DocumentMutator<'_> {
             parent.children.retain(|id| *id != node_id);
 
             if parent_is_in_doc {
-                self.restyle_for_child_list_change(parent_id, index..index);
+                let is_element = node.as_ref().is_some_and(|node| node.is_element());
+                self.restyle_for_child_list_change(parent_id, index..index, is_element);
                 devtools!(
                     self,
                     MutationRecord::NodeRemoved(NodeRemoved { parent_id, node_id })
@@ -714,7 +716,8 @@ impl DocumentMutator<'_> {
         self.mutations_occurred |= parent_is_in_doc && !children.is_empty(); self.touched = true; // sarko patch: see BaseDocument::tree_gen
 
         if parent_is_in_doc {
-            self.restyle_for_child_list_change(node_id, 0..0);
+            let any_element = children.iter().any(|id| self.doc.nodes[*id].is_element());
+            self.restyle_for_child_list_change(node_id, 0..0, any_element);
         }
 
         for child_id in children {
@@ -791,7 +794,8 @@ impl DocumentMutator<'_> {
     /// of the inserted children (empty, at the former position of a removed child). New
     /// children are styled by the traversal regardless; the element and its other children
     /// only need restyling where its selector flags record a selector that depends on them.
-    fn restyle_for_child_list_change(&mut self, parent_id: NodeId, changed: Range<usize>) {
+    /// `elements` is whether any inserted or removed node is an element.
+    fn restyle_for_child_list_change(&mut self, parent_id: NodeId, changed: Range<usize>, elements: bool) {
         let parent = &self.doc.nodes[parent_id];
         let flags = parent.selector_flags().get();
         let mut hint = RestyleHint::empty();
@@ -808,7 +812,13 @@ impl DocumentMutator<'_> {
             && !parent.children[..changed.start]
                 .iter()
                 .any(|id| self.doc.nodes[*id].is_element());
-        if front_change
+        if !elements {
+            // sarko patch: sibling and child-index selectors (`:nth-child`, `:first-child`,
+            // `+`, `~`, sibling-index()) only count elements, so inserting or removing only
+            // text and comments cannot change what they match; only `:empty` (above) sees
+            // text. Lit inserts a comment marker before <html>, which hinted the root as a
+            // changed edge child and restyled the whole document.
+        } else if front_change
             || flags.intersects(
                 ElementSelectorFlags::HAS_SLOW_SELECTOR
                     | ElementSelectorFlags::HAS_SLOW_SELECTOR_NTH_OF
@@ -937,7 +947,8 @@ impl DocumentMutator<'_> {
             old_parent.children.retain(|id| *id != child_id);
 
             if child_was_in_doc {
-                self.restyle_for_child_list_change(old_parent_id, index..index);
+                let is_element = self.doc.nodes[child_id].is_element();
+                self.restyle_for_child_list_change(old_parent_id, index..index, is_element);
                 devtools!(
                     self,
                     MutationRecord::NodeRemoved(NodeRemoved {
@@ -955,7 +966,8 @@ impl DocumentMutator<'_> {
         let index = insert_children_fn(new_parent, child_ids);
 
         if new_parent_is_in_document {
-            self.restyle_for_child_list_change(parent_id, index..index + child_ids.len());
+            let any_element = child_ids.iter().any(|id| self.doc.nodes[*id].is_element());
+            self.restyle_for_child_list_change(parent_id, index..index + child_ids.len(), any_element);
         }
 
         for child_id in child_ids.iter().copied() {
@@ -3142,6 +3154,65 @@ mod test {
                 m.remove_node(ids[2]);
             },
         );
+    }
+
+    #[test]
+    fn appending_text_restyles_empty_parent() {
+        check_incremental_restyle(
+            "div { height: 10px; width: 100px } div:empty { height: 30px }",
+            |m| parent_with_children(m, 0),
+            |m, ids| {
+                let text = m.create_text_node("x");
+                m.append_children(ids[0], &[text]);
+            },
+        );
+    }
+
+    /// Sibling and child-index selectors only count elements: inserting or removing a comment
+    /// or text node must not hint the element siblings (Lit's comment before `<html>` used to
+    /// restyle the whole document).
+    #[test]
+    fn non_element_child_changes_leave_sibling_selectors_alone() {
+        let mut doc = BaseDocument::new(DocumentConfig {
+            viewport: Some(Viewport::new(800, 600, 1.0, ColorScheme::Light)),
+            ..Default::default()
+        });
+        doc.add_user_agent_stylesheet(crate::UserAgentStylesheet::parse(
+            "html, div { display: block } div:first-child, div:last-child, div:nth-child(2), div + div, div ~ div { color: red }",
+        ));
+        let root_id = doc.root_node().id;
+        let ids = {
+            let mut m = doc.mutate();
+            let html = m.create_element(qual_name!("html"), vec![]);
+            m.append_children(root_id, &[html]);
+            parent_with_children(&mut m, 3)
+        };
+        doc.resolve_at_frame_time();
+        let hinted = |doc: &BaseDocument| -> Vec<NodeId> {
+            ids.iter()
+                .copied()
+                .filter(|id| {
+                    let data = doc.nodes[*id].try_stylo_element_data().unwrap();
+                    !data.get().unwrap().hint.is_empty()
+                })
+                .collect()
+        };
+        let (comment, text) = {
+            let mut m = doc.mutate();
+            let comment = m.create_comment_node("");
+            m.insert_nodes_before(ids[1], &[comment]);
+            let text = m.create_text_node("x");
+            m.append_children(ids[0], &[text]);
+            (comment, text)
+        };
+        assert_eq!(hinted(&doc), Vec::<NodeId>::new(), "inserting non-elements hinted siblings");
+        doc.resolve_at_frame_time();
+        {
+            let mut m = doc.mutate();
+            m.remove_node(comment);
+            m.remove_and_drop_node(text);
+        }
+        assert_eq!(hinted(&doc), Vec::<NodeId>::new(), "removing non-elements hinted siblings");
     }
 
     #[test]
