@@ -132,11 +132,16 @@
     set onmessage(f) { this.__p.onmessage = f; this.start(); }
     postMessage(data, transfer) {
       const p = this.__p, o = p.other;
-      if (p.closed || !o) return;
       const ports = Array.isArray(transfer) ? transfer : (transfer && transfer.transfer) || [];
+      // An end whose peer lives in another realm (frames.js): the engine carries the message.
+      if (p.send) { if (!p.closed) p.send(data, ports); return; }
+      if (p.closed || !o) return;
       const ev = new MessageEvent('message', { data: structuredClone(data, { transfer: ports.filter((x) => !(x instanceof MessagePort)) }), ports: ports.filter((x) => x instanceof MessagePort) });
-      o.__p.queue.push(ev);
-      if (o.__p.started) o._pump();
+      o._enqueue(ev);
+    }
+    _enqueue(ev) {
+      this.__p.queue.push(ev);
+      if (this.__p.started) this._pump();
     }
     _pump() {
       const p = this.__p;
