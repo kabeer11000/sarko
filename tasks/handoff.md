@@ -25,6 +25,8 @@
 - perf-load ee22a4f6: Reddit idle 501 -> 67 ms/s (Edge 222), load 9.5 -> 6.5 s, first gate PASS; shadow
   sheets shared per host tag; no repaint after no-op frames. OPEN: confirm no idle-CPU rise for
   1-5 tabs on a quiet machine (bench --only memory); wikipedia idle 372 vs Edge 19 ms/s.
+- caches 7ce5074d: page-script stencils on disk (repeat-load JS github -37%, youtube -24%; --selftest --stencil).
+  perf-js 5769013f: events, classList, interned names ~2x each. Shared shaping cache deferred.
 - Owner approved perf tricks (tasks/perf-rules.md): streams tab-economy (background tabs, image
   decode/discard, template arena) and caches (page-script stencils, process-wide glyph/shaping caches,
   struct shrinking, timer coalescing). Content blocking needs owner approval.
