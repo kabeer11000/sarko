@@ -138,11 +138,12 @@
       if (!again) fire(el, 'loadeddata');
       fire(el, 'canplay');
       if (again && !s.paused) fire(el, 'playing');
+      // Autoplay once playable (Chromium starts MSE autoplay before canplaythrough too).
+      if (el.hasAttribute('autoplay') && s.paused && !s.autoplayed) { s.autoplayed = true; el.play().catch(() => {}); }
     }
     if (want >= 4 && s.ready < 4) {
       s.ready = 4;
       fire(el, 'canplaythrough');
-      if (el.hasAttribute('autoplay') && s.paused && !s.autoplayed) { s.autoplayed = true; el.play().catch(() => {}); }
     }
     if (!s.seeking || !seeking) s.time = pos;
     if (s.seeking && !seeking) { s.seeking = false; fire(el, 'seeked'); fire(el, 'timeupdate'); }

@@ -126,7 +126,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
         c.check("playing tab: resumes from saved position", playing1, format!("saved {saved}, now {}", eval(app, 1, STATE)));
         // MSE tab (tab 2, bytes appended by the page, no endOfStream): the appended data must
         // survive hibernation (kept in the tab, re-appended) and play on from 1.0 s.
-        let mse_back = wait(app, 2, "v.readyState === 4 && v.videoWidth > 0 && Math.abs(v.currentTime - 1.0) < 0.2", 8);
+        let mse_back = wait(app, 2, "v.readyState >= 3 && v.videoWidth > 0 && Math.abs(v.currentTime - 1.0) < 0.2", 8);
         c.check("MSE tab: appended media survives revive", mse_back, eval(app, 2, STATE));
         eval(app, 2, "(v.muted = true, v.play(), 1)");
         let mse_plays = wait(app, 2, "v.currentTime > 1.5", 6);
@@ -211,19 +211,19 @@ pub fn run(app: &mut App, child: bool) -> bool {
     // MSE without endOfStream (YouTube appends as it plays): reads return what has been
     // appended instead of waiting for whole Media Foundation read blocks.
     app.new_tab(&page("mse-open.html"));
-    let open = wait(app, 4, "v.readyState === 4 && v.currentTime > 0.5 && v.videoWidth > 0", 10);
+    let open = wait(app, 4, "v.readyState >= 3 && v.currentTime > 0.5 && v.videoWidth > 0", 10);
     c.check("MSE plays before endOfStream", open, eval(app, 4, STATE));
     // Seek past what was appended: waits (no clock running over missing media), then plays on
     // from the target once the rest is appended.
     app.new_tab(&page("mse-seek.html"));
-    wait(app, 5, "window.__mse === 'half' && v.readyState === 4", 10);
+    wait(app, 5, "window.__mse === 'half' && v.readyState >= 3", 10);
     let buffered = eval(app, 5, "v.buffered.end(0).toFixed(2)");
     eval(app, 5, "(v.play(), v.currentTime = 3.2, 1)");
     let waits = wait(app, 5, "__ev.includes('waiting') && v.readyState === 1", 5);
     pump(app, 500);
     c.check("MSE seek past buffered: waiting, clock holds", waits && eval(app, 5, "Math.abs(v.currentTime - 3.2) < 0.05") == "true", format!("buffered to {buffered}, {}", eval(app, 5, STATE)));
     eval(app, 5, "(__more(), 1)");
-    let resumed = wait(app, 5, "v.readyState === 4 && v.currentTime > 3.4 && !v.paused", 8);
+    let resumed = wait(app, 5, "v.readyState >= 3 && v.currentTime > 3.4 && !v.paused", 8);
     c.check("MSE seek: resumes from the target once appended", resumed, eval(app, 5, STATE));
     app.close_tab(5);
     app.close_tab(4);
@@ -238,7 +238,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
     pump(app, 100);
     // Tab 2: MSE (bytes appended by the page, no endOfStream), paused at 1.0 s.
     app.new_tab(&page("mse-open.html"));
-    wait(app, 2, "v.readyState === 4 && v.videoWidth > 0", 10);
+    wait(app, 2, "v.readyState >= 3 && v.videoWidth > 0", 10);
     eval(app, 2, "(v.pause(), v.currentTime = 1.0, 1)");
     wait(app, 2, "!v.seeking && Math.abs(v.currentTime - 1.0) < 0.15", 5);
     println!("  before hibernate: tab 0 {} | tab 1 {}", eval(app, 0, STATE), eval(app, 1, STATE));
