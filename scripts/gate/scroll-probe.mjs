@@ -48,6 +48,7 @@ try {
   await loaded;
   await sleep(3000);
   out.target = await evaluate(cdp, s, FIND);
+  out.dom_nodes = await evaluate(cdp, s, 'document.getElementsByTagName("*").length');
   if (!out.target) throw new Error('no scroller found');
   const { x, y } = out.target;
   // Wheel diagnostics: events seen, their targets, whether the page cancelled them, and what
@@ -56,17 +57,34 @@ try {
     addEventListener('wheel', e => { w.n++; const t = e.target; const k = t.tagName + '.' + String(t.className).slice(0, 30); w.targets[k] = (w.targets[k] || 0) + 1; }, { capture: true, passive: true });
     addEventListener('wheel', e => { if (e.defaultPrevented) w.prevented++; }, { passive: true });
     const h = document.elementFromPoint(${x}, ${y}); w.hit = h ? h.tagName + '.' + String(h.className).slice(0, 40) : null;
-    w.hitInGrid = !!(h && window.__probe.contains(h)); return 1; })()`);
+    w.hitInGrid = !!(h && window.__probe.contains(h));
+    w.types = {};
+    for (const t of ['scroll', 'scrollend', 'wheel', 'pointermove', 'pointerover', 'pointerout', 'pointerenter', 'pointerleave', 'mousemove', 'mouseover', 'mouseout', 'mouseenter', 'mouseleave', 'focus', 'blur', 'resize'])
+      addEventListener(t, () => { const c = w.types[t] = (w.types[t] || 0) + 1; if (c === 1 || c % 50 === 0) console.log('probe-event ' + t + ' ' + c + ' t=' + Math.round(performance.now())); }, { capture: true, passive: true });
+    return 1; })()`);
   const t0 = (await cdp.send('Sarko.getFrameLog', { sinceUs: Number.MAX_SAFE_INTEGER }, s)).now;
   const deadline = Date.now() + Number(secs) * 1000;
   let dir = 1, flicks = 0, maxTop = 0;
+  if (mode === 'dispatch') {
+    const T = (code) => evaluate(cdp, s, `(() => { const t = performance.now(); ${code}; return Math.round((performance.now() - t) * 1000) / 1000; })()`, 60000).catch(e => e.message);
+    out.signal_removes = await evaluate(cdp, s, `(() => { let n = 0; const c = new AbortController(); addEventListener('x-probe', () => n++, { capture: true, signal: c.signal }); c.abort(); dispatchEvent(new Event('x-probe')); return n === 0; })()`);
+    out.t_idle = await T('0');
+    out.t_new_event_x100 = await T("for (let i = 0; i < 100; i++) new Event('x-none')");
+    out.t_dispatch_none_x10 = await T("for (let i = 0; i < 10; i++) window.dispatchEvent(new Event('x-none'))");
+    out.t_window_miss_x100 = await T("for (let i = 0; i < 100; i++) window['onx-none']");
+    out.t_obj_miss_x100 = await T("const o = {}; for (let i = 0; i < 100; i++) o['onx-none']");
+    out.t_window_hit_x100 = await T("for (let i = 0; i < 100; i++) window['onscroll']");
+    out.t_body_attr_x100 = await T("for (let i = 0; i < 100; i++) document.body.getAttribute('onscroll')");
+    out.t_div_dispatch_x10 = await T("const d = document.createElement('div'); for (let i = 0; i < 10; i++) d.dispatchEvent(new Event('x-none'))");
+    out.t_et_dispatch_x10 = await T("const d = new EventTarget(); for (let i = 0; i < 10; i++) d.dispatchEvent(new Event('x-none'))");
+  }
   if (mode === 'js') {
     // 600 px per frame down to the end and back, for the whole run.
     await evaluate(cdp, s, `(() => { let d = 600; const e = window.__probe; window.__probeMax = 0; const f = () => { e.scrollTop += d; window.__probeMax = Math.max(window.__probeMax, e.scrollTop); if (e.scrollTop + e.clientHeight >= e.scrollHeight - 1) d = -600; else if (e.scrollTop <= 0) d = 600; requestAnimationFrame(f); }; requestAnimationFrame(f); return 1; })()`);
     while (Date.now() < deadline && b.proc.exitCode === null) await sleep(500);
     if (b.proc.exitCode === null) maxTop = await evaluate(cdp, s, 'window.__probeMax', 10000);
   }
-  while (mode !== 'js' && Date.now() < deadline && b.proc.exitCode === null) {
+  while (mode === 'wheel' && Date.now() < deadline && b.proc.exitCode === null) {
     // A flick: 1500 px at 6000 px/s, alternating direction every 4 flicks (down, then back up).
     await cdp.send('Input.synthesizeScrollGesture', { x, y, xDistance: 0, yDistance: -1500 * dir, speed: 6000, gestureSourceType: 'mouse' }, s, 30000);
     flicks++;
