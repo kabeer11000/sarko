@@ -1,0 +1,83 @@
+// reCAPTCHA probe: load a page in headless sarko (or Edge with --edge), screenshot, then click
+// at CSS pixel points through CDP Input.dispatchMouseEvent (sarko's own input path, never OS
+// input) and screenshot after each click. Prints exceptions and console errors/warnings.
+//
+//   node tools/compat/rcprobe.mjs <browser.exe|--edge> <url> <out dir> [--click=x,y]... [--wait=ms]
+//        [--after=ms] [--eval=expr]...
+//
+// Writes 0.png (before clicks), 1.png, 2.png ... (after each click) into <out dir>.
+
+import { spawn } from 'node:child_process';
+import { mkdirSync, writeFileSync, existsSync, readFileSync, rmSync, openSync, closeSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const gateDir = process.env.GATE_DIR ?? resolve(import.meta.dirname, '../../scripts/gate');
+const { connect, sleep } = await import(pathToFileURL(join(gateDir, 'cdp.mjs')));
+const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+
+const argv = process.argv.slice(2);
+const opts = k => argv.filter(a => a.startsWith(`--${k}=`)).map(a => a.slice(k.length + 3));
+const pos = argv.filter(a => !a.startsWith('--') || a === '--edge');
+const [exe, url, outArg] = pos;
+const out = resolve(outArg);
+const edge = exe === '--edge';
+const data = join(out, edge ? 'edge-profile' : 'sarko-data');
+rmSync(data, { recursive: true, force: true });
+mkdirSync(join(data, 'tmp'), { recursive: true });
+const env = { ...process.env, SARKO_DATA: data, TMP: join(data, 'tmp'), TEMP: join(data, 'tmp'), SARKO_NO_DISK_CACHE: '1' };
+delete env.SARKO_JS;
+const fd = openSync(join(out, edge ? 'edge.log' : 'sarko.log'), 'w');
+const proc = edge
+  ? spawn(EDGE, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${data}`, '--no-first-run', '--hide-scrollbars', 'about:blank'], { stdio: 'ignore' })
+  : spawn(resolve(exe), ['--headless', '--remote-debugging-port=0', '--fresh'], { cwd: resolve(import.meta.dirname, '../..'), env, stdio: ['ignore', fd, fd], windowsHide: true });
+closeSync(fd);
+let port;
+for (let t = 0; t < 60000 && !port; t += 100) {
+  const f = join(data, 'DevToolsActivePort');
+  if (existsSync(f)) port = +readFileSync(f, 'utf8').split('\n')[0].trim() || undefined;
+  await sleep(100);
+}
+const c = await connect(port, { timeoutMs: 60000 });
+const { targetInfos } = await c.send('Target.getTargets');
+const { sessionId: s } = await c.send('Target.attachToTarget', { targetId: targetInfos.find(t => t.type === 'page').targetId, flatten: true });
+await c.send('Page.enable', {}, s);
+await c.send('Runtime.enable', {}, s);
+c.on('Runtime.exceptionThrown', p => console.log('EXC', (p.exceptionDetails.exception?.description || p.exceptionDetails.text || '').split('\n').slice(0, 4).join(' | ')), s);
+c.on('Runtime.consoleAPICalled', p => { if (p.type === 'error' || p.type === 'warning') console.log('CONSOLE', p.type, p.args.map(a => a.value ?? a.description).join(' ').slice(0, 300)); }, s);
+await c.send('Emulation.setDeviceMetricsOverride', { width: 1536, height: 864, deviceScaleFactor: 1.25, mobile: false }, s);
+await c.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] }, s);
+const loaded = c.once('Page.loadEventFired', s, 25000);
+await c.send('Page.navigate', { url }, s, 30000);
+await loaded;
+await sleep(+(opts('wait')[0] ?? 5000));
+const shot = async n => {
+  const { data: png } = await c.send('Page.captureScreenshot', { format: 'png' }, s, 60000);
+  writeFileSync(join(out, `${n}.png`), Buffer.from(png, 'base64'));
+};
+const evals = async () => {
+  for (const expression of opts('eval')) {
+    const r = await c.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, s);
+    console.log('>', expression.slice(0, 80));
+    console.log(r.exceptionDetails ? 'THROWS ' + (r.exceptionDetails.exception?.description || r.exceptionDetails.text) : JSON.stringify(r.result.value));
+  }
+};
+await shot(0);
+await evals();
+let n = 0;
+for (const pt of opts('click')) {
+  const [x, y] = pt.split(',').map(Number);
+  // A human moves onto the target before pressing; send the same sequence.
+  for (let k = 5; k >= 0; k--) {
+    await c.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x - k * 7, y: y - k * 3 }, s);
+    await sleep(30);
+  }
+  await c.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 }, s);
+  await sleep(90);
+  await c.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }, s);
+  await sleep(+(opts('after')[0] ?? 6000));
+  await shot(++n);
+  await evals();
+}
+c.close();
+spawn('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { stdio: 'ignore' });
