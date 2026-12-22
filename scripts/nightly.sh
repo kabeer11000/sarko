@@ -10,12 +10,11 @@ if [ "${free_gb:-0}" -lt 20 ]; then echo "gate: only ${free_gb} GB free on E: (n
 exe="${1:?usage: scripts/nightly.sh <browser.exe> [run.mjs options]}"; shift
 export TMP=E:/Software/sarko/target-agents/gate-runs/tmp TEMP=E:/Software/sarko/target-agents/gate-runs/tmp
 mkdir -p "$TMP"
-data=E:/Software/sarko/target-agents/gate-runs/selftest-data
 status=0
 node scripts/gate/run.mjs --suite nightly --exe "$exe" "$@" || status=1
-for t in "" --jstest --anim --forms --interaction --cdp; do
-  if SARKO_DATA="$data" "$exe" --selftest $t > "$data.log" 2>&1; then r=PASS; else r=FAIL; status=1; fi
-  echo "selftest ${t:-(revive)}: $r ($(grep -cE 'FAIL' "$data.log" || true) FAIL lines)"
-done
+. scripts/gate/checks.sh
+selftests "" --jstest --anim --forms --interaction --cdp --iframes --media
+wpt testharness ${SARKO_NIGHTLY_WPT:-dom/ css/cssom/ html/semantics/}
+wpt reftest ${SARKO_NIGHTLY_REFTEST:-css/}
 echo "nightly: $([ $status = 0 ] && echo PASS || echo FAIL)"
 exit $status

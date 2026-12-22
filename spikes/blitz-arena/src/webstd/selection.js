@@ -15,10 +15,10 @@
   // A node of another document's realm (an iframe): outside every tree native ranges see.
   const FOREIGN = { foreign: true };
   const node = (n, what, doctypeOk) => {
-    if (!(n instanceof NodeC) && n !== null && typeof n === 'object' && typeof n.__id === 'number' && typeof n.nodeType === 'number') throw FOREIGN;
-    if (!(n instanceof NodeC) || typeof n.__id !== 'number') throw new TypeError("Failed to execute '" + what + "': parameter is not of type 'Node'.");
+    if (!(n instanceof NodeC) && n !== null && typeof n === 'object' && typeof n.__sarko_id === 'number' && typeof n.nodeType === 'number') throw FOREIGN;
+    if (!(n instanceof NodeC) || typeof n.__sarko_id !== 'number') throw new TypeError("Failed to execute '" + what + "': parameter is not of type 'Node'.");
     if (n.nodeType === 10 && !doctypeOk) throw new DOMException('The node is a doctype.', 'InvalidNodeTypeError');
-    return n.__id;
+    return n.__sarko_id;
   };
   const u32 = (v) => { v = Number(v); return Number.isFinite(v) ? ((Math.trunc(v) % 4294967296) + 4294967296) % 4294967296 : 0; };
   const u16 = (v) => u32(v) % 65536;
@@ -97,24 +97,24 @@
       need(arguments, 2, 'comparePoint');
       if (!(n instanceof NodeC)) throw new TypeError("Failed to execute 'comparePoint': parameter 1 is not of type 'Node'.");
       if (n.nodeType === 10) throw new DOMException('doctype', 'InvalidNodeTypeError');
-      return chk(N(858, rid(this), n.__id, u32(o)));
+      return chk(N(858, rid(this), n.__sarko_id, u32(o)));
     }
     isPointInRange(n, o) {
       need(arguments, 2, 'isPointInRange');
       if (!(n instanceof NodeC)) throw new TypeError("Failed to execute 'isPointInRange': parameter 1 is not of type 'Node'.");
       if (n.nodeType === 10) throw new DOMException('doctype', 'InvalidNodeTypeError');
-      return chk(N(859, rid(this), n.__id, u32(o))) === 1;
+      return chk(N(859, rid(this), n.__sarko_id, u32(o))) === 1;
     }
     intersectsNode(n) {
       need(arguments, 1, 'intersectsNode');
       if (!(n instanceof NodeC)) throw new TypeError("Failed to execute 'intersectsNode': parameter 1 is not of type 'Node'.");
-      return N(860, rid(this), n.__id);
+      return N(860, rid(this), n.__sarko_id);
     }
     deleteContents() { chk(N(862, rid(this))); bump(); }
     extractContents() { const f = wrap(chk(N(863, rid(this)))); bump(); return f; }
     cloneContents() { return wrap(chk(N(864, rid(this)))); }
-    insertNode(n) { need(arguments, 1, 'insertNode'); if (!(n instanceof NodeC)) throw new TypeError("Failed to execute 'insertNode': parameter 1 is not of type 'Node'."); chk(N(865, rid(this), n.__id)); bump(); }
-    surroundContents(n) { need(arguments, 1, 'surroundContents'); if (!(n instanceof NodeC)) throw new TypeError("Failed to execute 'surroundContents': parameter 1 is not of type 'Node'."); chk(N(866, rid(this), n.__id)); bump(); }
+    insertNode(n) { need(arguments, 1, 'insertNode'); if (!(n instanceof NodeC)) throw new TypeError("Failed to execute 'insertNode': parameter 1 is not of type 'Node'."); chk(N(865, rid(this), n.__sarko_id)); bump(); }
+    surroundContents(n) { need(arguments, 1, 'surroundContents'); if (!(n instanceof NodeC)) throw new TypeError("Failed to execute 'surroundContents': parameter 1 is not of type 'Node'."); chk(N(866, rid(this), n.__sarko_id)); bump(); }
     cloneRange() { const id = N(867, rid(this)); const r = Object.create(Range.prototype); RID.set(r, id); gone.register(r, id); return r; }
     detach() {}
     toString() { return N(861, rid(this)); }
@@ -132,7 +132,7 @@
 
   // ------------------------------------------------------------------ CharacterData, Text
   const CD = globalThis.CharacterData.prototype;
-  const cd = (t) => { if (!(t instanceof NodeC) || (t.nodeType !== 3 && t.nodeType !== 8 && t.nodeType !== 7)) throw new TypeError('Illegal invocation'); return t.__id; };
+  const cd = (t) => { if (!(t instanceof NodeC) || (t.nodeType !== 3 && t.nodeType !== 8 && t.nodeType !== 7)) throw new TypeError('Illegal invocation'); return t.__sarko_id; };
   // MutationObserver records (platform.js keeps the observer registry).
   const moQueue = globalThis.__sarko_mo_queue;
   delete globalThis.__sarko_mo_queue;
@@ -168,7 +168,7 @@
     },
     configurable: true,
   });
-  NodeC.prototype.normalize = function () { N(872, this.__id); bump(); };
+  NodeC.prototype.normalize = function () { N(872, this.__sarko_id); bump(); };
 
   // ------------------------------------------------------------------ Selection
   let cached = { id: -1, obj: null };
@@ -232,7 +232,7 @@
     containsNode(n, partial) {
       need(arguments, 1, 'containsNode');
       if (!(n instanceof NodeC)) throw new TypeError("Failed to execute 'containsNode': parameter 1 is not of type 'Node'.");
-      return N(885, n.__id, partial ? 1 : 0);
+      return N(885, n.__sarko_id, partial ? 1 : 0);
     }
     modify(alter, dir, gran) { N(882, String(alter), String(dir), String(gran)); bump(); }
     toString() { return N(883); }
@@ -344,18 +344,38 @@
   // ------------------------------------------------------------------ user editing
   // Keys in the focused editing host (src/input/keyboard.rs edit_key): beforeinput
   // (cancelable), the command, input. https://w3c.github.io/input-events/
-  function userEdit(inputType, cmd, data, dt, before, noBefore) {
+  // The ranges an edit will change (InputEvent.getTargetRanges()): the selection, or for a
+  // deletion at a collapsed caret what the deletion removes (`gran`: character / word).
+  const staticOf = (r) => new StaticRange({ startContainer: r.startContainer, startOffset: r.startOffset, endContainer: r.endContainer, endOffset: r.endOffset });
+  function targetRanges(inputType, gran) {
+    if (!selection.rangeCount) return [];
+    if (!selection.isCollapsed || !inputType.startsWith('delete')) {
+      const out = [];
+      for (let i = 0; i < selection.rangeCount; i++) out.push(staticOf(selection.getRangeAt(i)));
+      return out;
+    }
+    const [n, o] = [selection.anchorNode, selection.anchorOffset];
+    selection.modify('extend', inputType.endsWith('Backward') ? 'backward' : 'forward', gran || 'character');
+    const r = staticOf(selection.getRangeAt(0));
+    selection.collapse(n, o);
+    return [r];
+  }
+  function userEdit(inputType, cmd, data, dt, before, noBefore, gran) {
     const host = hostOf(selection.anchorNode);
     if (!host) return 0;
-    const init = { inputType, data, dataTransfer: dt || null };
-    if (!noBefore && !fire(host, 'beforeinput', globalThis.InputEvent, Object.assign({ cancelable: true }, init))) return 1;
+    // In an editing host the pasted/dropped content travels in dataTransfer and data is null.
+    const init = { inputType, data: dt ? null : data, dataTransfer: dt || null };
+    const ranges = noBefore ? [] : targetRanges(inputType, gran);
+    if (!noBefore && !fire(host, 'beforeinput', globalThis.InputEvent, Object.assign({ cancelable: true, targetRanges: ranges }, init))) return 1;
     if (before) before();
     N(890, cmd, data === null ? '' : String(data));
     bump();
+    // ponytail: input fires also when the command changed nothing (Chromium skips it then,
+    // except in an empty host); needs the editing commands to report whether they acted.
     fire(host, 'input', globalThis.InputEvent, init);
     return 1;
   }
-  const deleteKey = (inputType, cmd, ctrl, dir) => userEdit(inputType, cmd, null, null, () => { if (ctrl && selection.isCollapsed) selection.modify('extend', dir, 'word'); });
+  const deleteKey = (inputType, cmd, ctrl, dir) => userEdit(inputType, cmd, null, null, () => { if (ctrl && selection.isCollapsed) selection.modify('extend', dir, 'word'); }, false, ctrl ? 'word' : 'character');
   globalThis.__sarko_edit_key = (bits, key) => {
     const ctrl = bits & 1, shift = bits & 2, alt = bits & 4;
     if (ctrl && !alt) {
@@ -389,7 +409,7 @@
   globalThis.__sarko_focus_host = (el) => {
     if (el.nodeType === 1 && ceState(el) === true && hostOf(el) === el && hostOf(selection.anchorNode) !== el) selection.collapse(el, 0);
   };
-  // Until the input shim replaces focus() (first input tick), the boot one calls it too.
+  // Wraps prelude's focus() (op 1170, synchronous).
   for (let p = Object.getPrototypeOf(document.documentElement || document); p; p = Object.getPrototypeOf(p)) {
     if (!Object.prototype.hasOwnProperty.call(p, 'focus')) continue;
     const focus0 = p.focus;

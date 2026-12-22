@@ -2,7 +2,7 @@
 //! pointer. HTML drag and drop takes the pointer over first (src/dnd).
 
 use super::bridge::ctx;
-use super::{BUTTONS, LAST_MOVE, MOVE_JS_INTERVAL, MOVE_TO_JS, Mods, rt};
+use super::{BUTTONS, LAST_MOVE, LAST_PTR, MOVE_JS_INTERVAL, MOVE_TO_JS, Mods, rt};
 use crate::js;
 use crate::engine::{App, CHROME_H, outside_copy};
 use blitz_dom::{BaseDocument, NodeId, local_name};
@@ -12,7 +12,7 @@ use blitz_traits::events::{
 use cursor_icon::CursorIcon;
 use std::time::Instant;
 
-fn pointer(x: f32, y: f32, scroll: f32, button: MouseEventButton, buttons: u8, mods: Mods) -> BlitzPointerEvent {
+pub(super) fn pointer(x: f32, y: f32, scroll: f32, button: MouseEventButton, buttons: u8, mods: Mods) -> BlitzPointerEvent {
     let cy = y - CHROME_H as f32;
     BlitzPointerEvent {
         id: BlitzPointerId::MOUSE,
@@ -63,6 +63,7 @@ impl App {
             LAST_MOVE.set(Some(Instant::now()));
         }
         MOVE_TO_JS.set(ok);
+        LAST_PTR.set(Some((x, y, mods)));
         let b = BUTTONS.get();
         self.ui(|s| UiEventData::PointerMove(pointer(x, y, s, MouseEventButton::Main, b, mods)));
         MOVE_TO_JS.set(true);
@@ -75,6 +76,7 @@ impl App {
         crate::dnd::press(self, x, y, button); // a press may start an HTML drag (src/dnd)
         let (x, y) = self.page_xy(x, y);
         let (btn, bit) = button_of(button);
+        LAST_PTR.set(Some((x, y, mods)));
         BUTTONS.set(BUTTONS.get() | bit);
         let b = BUTTONS.get();
         self.ui(|s| UiEventData::PointerDown(pointer(x, y, s, btn, b, mods)));
@@ -116,6 +118,7 @@ impl App {
     pub fn pointer_leave(&mut self) {
         crate::dnd::cancel(self);
         BUTTONS.set(0);
+        LAST_PTR.set(None);
         self.ui(|s| UiEventData::PointerLeave(pointer(-1.0, -1.0, s, MouseEventButton::Main, 0, Mods::default())));
     }
 

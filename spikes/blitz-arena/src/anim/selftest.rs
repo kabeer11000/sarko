@@ -154,11 +154,11 @@ pub fn run(app: &mut App, child: bool) -> bool {
     let ev = eval(app, "__ev.join(' ')");
     c.check("transitioncancel event", ev.contains("transitioncancel:t:opacity"), &ev);
 
-    // Web Animations
+    // Web Animations (anim/waapi.js). Their timeline is the rAF frame clock, not the manual
+    // one, so the checks seek with currentTime / finish() instead of waiting.
     let r = eval(app, "(window.__wa = document.getElementById('w').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 400, fill: 'forwards' }), __wa.finished.then(() => __ev.push('wa:finished')), __wa.playState)");
     c.check("element.animate() returns a running Animation", r == "running", &r);
-    frame(app, &mut buf);
-    super::advance(200);
+    eval(app, "__wa.currentTime = 200");
     frame(app, &mut buf);
     c.near("WAAPI: opacity 0.5 at 200 of 400 ms", opacity(app, "w"), 0.5);
     let ct = eval(app, "__wa.currentTime");
@@ -170,15 +170,12 @@ pub fn run(app: &mut App, child: bool) -> bool {
     c.near("WAAPI: paused holds opacity", opacity(app, "w"), 0.5);
     let st = eval(app, "__wa.playState + ' ' + __wa.currentTime");
     c.check("WAAPI: paused state", st == "paused 200", &st);
-    eval(app, "__wa.play()");
-    frame(app, &mut buf);
-    super::advance(210); // past the end: exactly at it, float rounding may leave it running
+    eval(app, "__wa.play(), __wa.finish()");
     frame(app, &mut buf);
     frame(app, &mut buf);
     c.near("WAAPI: finished, fill forwards", opacity(app, "w"), 0.0);
     let st = eval(app, "__wa.playState + ' ' + __ev.includes('wa:finished')");
-    let dbg = eval(app, "__wa._name + ' | ' + document.getElementById('w').style.animation + ' | ' + (document.getElementById('w').__sarko_wa || []).length");
-    c.check("WAAPI: finished promise resolves", st == "finished true", format!("{st} ({dbg})"));
+    c.check("WAAPI: finished promise resolves", st == "finished true", &st);
     let n = eval(app, "document.getElementById('a').getAnimations().map((a) => a.animationName).join()");
     c.check("getAnimations() lists the filling CSS animation", n == "slide", &n);
     eval(app, "(window.__wc = document.getElementById('w').animate({ transform: ['translateX(0)', 'translateX(100px)'] }, 1000), __wc.finished.catch((e) => __ev.push('wa:' + e.name)), 1)");

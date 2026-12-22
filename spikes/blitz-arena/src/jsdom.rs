@@ -212,6 +212,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         laps.lap("captures");
         js::eval(ctx, "globalThis.__sarko_dnd_native = globalThis.__n;", "sarko:dnd-boot"); // dnd: handle for webstd/dnd.js
         js::eval(ctx, "globalThis.__sarko_edit_native = globalThis.__n;", "sarko:edit-boot"); // editing: handle for webstd/selection.js
+        js::eval(ctx, "globalThis.__sarko_anim_native = globalThis.__n;", "sarko:anim-boot"); // animations: handle for anim/waapi.js
         crate::bindings::install(ctx); // bindings stream: DOM reflectors + generated members (src/bindings)
         js::eval(ctx, boot_js!("../../../src/prelude.js"), "sarko:prelude");
         laps.lap("prelude");
@@ -250,6 +251,8 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, boot_js!("media.js"), "sarko:media");
         laps.lap("media");
         js::eval(ctx, boot_js!("anim/anim.js"), "sarko:anim"); // animations stream: events, WAAPI
+        js::eval(ctx, boot_js!("anim/effect.js"), "sarko:anim-effect"); // Web Animations: effects, timing
+        js::eval(ctx, boot_js!("anim/waapi.js"), "sarko:waapi"); // Web Animations: Animation, timelines
         laps.lap("anim");
         crate::web::install(ctx); // web stream (src/web): storage, canvas, sockets, workers
         laps.lap("web");
@@ -753,10 +756,13 @@ pub fn run_frame(p: *mut Root, now: f64) {
     let now = vblank.filter(|&v| v > last).unwrap_or(now).min(now);
     if r.js.want_frame && due {
         r.js.last_frame = now;
-        // Promise jobs of the callbacks run in the call's microtask checkpoint and may request
-        // the next frame through op 60 after __sarko_raf computed its result: keep that request
-        // (`await new Promise(requestAnimationFrame)` then rAF again stalled forever).
+        // Cleared first: promise jobs of both calls run in their microtask checkpoints and may
+        // request the next frame through op 60 after __sarko_raf computed its result: keep that
+        // request (`await new Promise(requestAnimationFrame)` then rAF again stalled forever).
         r.js.want_frame = false;
+        // Web Animations' "update animations and send events" step, its promise jobs run
+        // before the rAF callbacks (anim/waapi.js).
+        js::call(r.js.ctx(), "__sarko_wa_update", now, None);
         let more = js::call(r.js.ctx(), "__sarko_raf", now, None) != 0.0;
         root(p).js.want_frame |= more;
         root(p).js.dirty = true;
@@ -1496,6 +1502,8 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         1120..=1139 => crate::devtools::native(op, a), // devtools: page.js replies (src/devtools)
         1140..=1149 => crate::webstd::fonts::native(p, op, a), // sitefix: CSS Font Loading (FontFace, document.fonts)
         1150..=1159 => crate::webstd::compress::native(p, op, a), // Compression Streams (webstd/compression.js)
+        1160..=1169 => crate::anim::native(p, op, a), // animations: Web Animations keyframes and sampling
+        1170..=1179 => crate::input::focus_native(p, op, a), // input: synchronous focus()/blur()
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }

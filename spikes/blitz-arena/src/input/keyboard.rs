@@ -19,11 +19,21 @@ fn key_event(key: &str, code: &str, mods: Mods, state: KeyState) -> BlitzKeyEven
         Key::Character(s) if !mods.ctrl => Some(s.as_str().into()),
         _ => None,
     };
+    // UI Events KeyboardEvent.location, from the physical key.
+    let location = if code.ends_with("Left") && code != "ArrowLeft" {
+        Location::Left
+    } else if code.ends_with("Right") && code != "ArrowRight" {
+        Location::Right
+    } else if code.starts_with("Numpad") {
+        Location::Numpad
+    } else {
+        Location::Standard
+    };
     BlitzKeyEvent {
         key,
         code: Code::from_str(code).unwrap_or(Code::Unidentified),
         modifiers: mods.kt(),
-        location: Location::Standard,
+        location,
         is_auto_repeating: false,
         is_composing: false,
         state,
@@ -94,7 +104,12 @@ impl App {
             if PASTE.swap(false, Relaxed) {
                 if let Some(text) = arena::outside(clip_get) {
                     let text = String::from(text.as_str());
-                    EventDriver::new(&mut rt(p).doc, Bridge(p)).handle_ui_event(UiEvent::new(UiEventData::Paste(text), now()));
+                    // paste / beforeinput first (input/bridge.rs); a cancel skips the paste.
+                    let r = rt(p);
+                    let prevented = r.js.has_ctx() && js::call(ctx(r), "__sarko_text_paste", 0.0, Some(&text)) != 0.0;
+                    if !prevented {
+                        EventDriver::new(&mut rt(p).doc, Bridge(p)).handle_ui_event(UiEvent::new(UiEventData::Paste(text), now()));
+                    }
                 }
             }
             if !KEY_PREVENTED.get() && !activated {

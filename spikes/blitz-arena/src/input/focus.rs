@@ -2,10 +2,45 @@
 //! and scrolling it into view.
 
 use super::{Bridge, rt};
-use super::bridge::{SHIM, ctx};
+use super::bridge::{SHIM, ctx, ensure_shim};
 use crate::engine::{App, Root};
 use crate::js;
 use blitz_dom::{BaseDocument, EventDriver, NodeId, local_name};
+
+/// HTML "rules for parsing integers" prefix check: a tabindex counts only when it is a valid
+/// integer (optional whitespace and sign, then digits); `tabindex=invalid` does not make an
+/// element focusable.
+fn valid_tabindex(v: &str) -> bool {
+    let v = v.trim_start_matches([' ', '\t', '\n', '\x0c', '\r']);
+    let v = v.strip_prefix(['-', '+']).unwrap_or(v);
+    v.starts_with(|c: char| c.is_ascii_digit())
+}
+
+/// Whether element `id` is a focusable area for focus() (HTML "focusable area"): not disabled,
+/// and focusable by default or with a valid tabindex. Blitz's default set is corrected for
+/// `<input type=hidden>` (never) and `<summary>` (only the first summary child of a
+/// `<details>`, the details' summary).
+fn focusable_area(doc: &BaseDocument, id: NodeId) -> bool {
+    let Some(n) = doc.get_node(id) else { return false };
+    let Some(e) = n.element_data() else { return false };
+    if e.has_attr(local_name!("disabled")) {
+        return false;
+    }
+    if e.attr(local_name!("tabindex")).is_some_and(valid_tabindex) {
+        return true;
+    }
+    if !e.is_focussable {
+        return false;
+    }
+    match &*e.name.local {
+        "input" => !e.attr(local_name!("type")).is_some_and(|t| t.eq_ignore_ascii_case("hidden")),
+        "summary" => n.parent.and_then(|p| doc.get_node(p)).is_some_and(|p| {
+            p.element_data().is_some_and(|pe| &*pe.name.local == "details")
+                && p.children.iter().find(|&&c| doc.get_node(c).and_then(|c| c.element_data()).is_some_and(|ce| &*ce.name.local == "summary")) == Some(&id)
+        }),
+        _ => true,
+    }
+}
 
 /// Focusable elements in tree order (tabindex >= 0, not disabled).
 pub(super) fn focus_order(doc: &BaseDocument) -> Vec<NodeId> {
@@ -26,7 +61,8 @@ pub(super) fn focus_order(doc: &BaseDocument) -> Vec<NodeId> {
 
 impl App {
 
-    /// Run focus()/blur() requests made by page JS. Call once per frame.
+    /// Per frame: install the input shim, sync the caret, and dispatch boundary events for
+    /// hover changes under a still pointer. (focus()/blur() run synchronously: `native`.)
     pub fn tick_input(&mut self) {
         crate::dnd::os_tick(self); // drags from other applications (src/dnd)
         let tab = &self.tabs[self.active];
@@ -35,36 +71,17 @@ impl App {
             return;
         }
         let p = r as *mut Root;
-        let (req, repaint) = a.enter(|| {
+        let repaint = a.enter(|| {
             let r = rt(p);
-            let v = js::call(ctx(r), "__sarko_ipoll", 0.0, None);
-            if v == 0.0 {
+            if js::call(ctx(r), "__sarko_ipoll", 0.0, None) == 0.0 {
                 js::eval(ctx(r), SHIM, "sarko:input");
             }
-            (v, crate::editing::caret::to_blitz(r)) // selection highlight and caret (src/editing)
+            crate::editing::caret::to_blitz(r) // selection highlight and caret (src/editing)
         });
         if repaint {
             self.content_dirty = true;
         }
-        if std::env::var_os("SARKO_INPUT_DEBUG").is_some() && req != 1.0 {
-            eprintln!("input: focus request {req}");
-        }
-        if req == 2.0 || req >= 16.0 {
-            self.with_page(|p| {
-                let doc = &mut rt(p).doc;
-                if req == 2.0 {
-                    doc.clear_focus();
-                } else {
-                    let id = NodeId::from_u64((req - 16.0) as u64);
-                    if doc.get_node(id).is_some() {
-                        doc.set_focus_to(id);
-                    }
-                }
-                EventDriver::new(&mut rt(p).doc, Bridge(p)).flush_pending_events();
-            });
-            self.content_dirty = true;
-            self.scroll_focus_into_view();
-        }
+        self.hover_after_changes();
     }
 
     /// The focused element (Blitz reports the root element when nothing is focused).
@@ -94,4 +111,34 @@ impl App {
             doc.scroll_viewport_by(0.0, -dy);
         });
     }
+}
+
+/// Ops 1170 focus() / 1171 blur() (node): run the focusing / unfocusing steps now, so
+/// blur, focusout, focus and focusin have fired (and activeElement changed) when the call
+/// returns. https://html.spec.whatwg.org/multipage/interaction.html#dom-focus
+pub(crate) fn native(p: *mut Root, op: i32, a: &[js::Arg]) -> js::Ret {
+    let r = rt(p);
+    ensure_shim(r); // the Bridge mirrors the events through the shim
+    let doc = &mut r.doc;
+    let Some(id) = a.first().and_then(crate::jsdom::id_of).filter(|&n| doc.get_node(n).is_some()) else { return js::Ret::Undef };
+    if op == 1170 {
+        // Step 1: "If the element is not a focusable area, return": disabled elements,
+        // elements that are neither focusable by default nor have a tabindex, nodes outside
+        // the document (Blitz's rules, as for clicks).
+        // ponytail: "being rendered" (display:none), inert and delegatesFocus are not checked.
+        let focusable = doc.get_node(id).is_some_and(|n| n.flags.is_in_document() && focusable_area(doc, id));
+        // Already focused: set_focus_to changes nothing and queues no events.
+        if !focusable || !doc.set_focus_to(id) {
+            return js::Ret::Undef;
+        }
+    } else {
+        // https://html.spec.whatwg.org/multipage/interaction.html#dom-blur: only the focused
+        // element unfocuses (the viewport becomes the focused area).
+        if doc.get_focussed_node_id() != Some(id) {
+            return js::Ret::Undef;
+        }
+        doc.clear_focus();
+    }
+    EventDriver::new(&mut rt(p).doc, Bridge(p)).flush_pending_events();
+    js::Ret::Undef
 }

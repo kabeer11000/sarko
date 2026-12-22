@@ -23,8 +23,15 @@
   2. Baseline binaries of master 55807c81: target-agents/base-master (browser/bench + maps).
      Run the full baseline with them on the new tree (tasks/reftest.md "Running"), then each port.
   3. Next ports (tasks/zeroweb.md): import maps, gradient interpolation, corner-shape, counters.
-  0. FIRST: owner reports IconKitchen still dies when scrolling the icon grid (2026-12-22). Repro
-     headless (--probe / bench --only scroll on the site archive), find the root cause, fix.
+  0. DONE 16:40: IconKitchen scroll hang. Root cause: window named access ran a document-wide
+     querySelector on every window property miss (10.7 ms each); every dispatch to window reads
+     window['on'+type], and ~3.7k tooltip scroll listeners + React turned one wheel into a 10 s
+     script (commits 175dc327 wheel target, b4240f73 named-access cache, 64132d94 MO index).
+     Now 59.5-60 fps p95 17 ms. Open: private bytes grow ~650 -> 970 MB over 20 s of scrolling.
+- Builds now on C: (C:/sarko-build/<stream>, sccache C:/sarko-build/sccache, two slots via
+  scripts/build-slot.sh). Agents: ports-a (import maps, gradients) and ports-b (corner-shape,
+  counters) in worktrees C:/sarko-wt/ports-{a,b}. WPT baseline of master running into
+  C:/sarko-build/baseline. Repro tool: node scripts/gate/scroll-probe.mjs <exe> <site> [sel] [s] [wheel|js|dispatch].
 - Compression Streams done (webstd/compress.rs + compression.js, ops 1150-1159): WPT compression
   0/319 -> 298/319; the rest need SharedArrayBuffer, the media file we skip, or Blob.stream().pipeThrough.
 - WPT: import.sh has a local mode (SARKO_LINUX_VM=local, checkout E:/Software/ref/wpt-work);

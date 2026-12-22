@@ -312,8 +312,8 @@
     drag = { source, store, op: 'none', target: null, imm: undefined, x: d.cx, y: d.cy, mods: d, fromInput: !!d.input, kind };
     if (fire('dragstart', source)[0]) { drag = null; return 0; }
     const img = store.image;
-    if (img) N(800, img.el.__id || 0, img.x, img.y);
-    else if (kind !== 'selection') { const r = source.getBoundingClientRect(); N(800, source.__id, d.x - r.left, d.y - r.top); }
+    if (img) N(800, img.el.__sarko_id || 0, img.x, img.y);
+    else if (kind !== 'selection') { const r = source.getBoundingClientRect(); N(800, source.__sarko_id, d.x - r.left, d.y - r.top); }
     return 1;
   }
 
@@ -376,7 +376,7 @@
     const text = drag.store.items.find((r) => r.kind === 'string' && r.type === 'text/plain').data;
     const ev = new globalThis.InputEvent('beforeinput', { bubbles: true, cancelable: true, composed: true, inputType: 'insertFromDrop', data: text });
     ev.isTrusted = true;
-    if (!t.dispatchEvent(ev) || !N(801, t.__id, drag.x, drag.y, text)) { drag.op = 'none'; return; }
+    if (!t.dispatchEvent(ev) || !N(801, t.__sarko_id, drag.x, drag.y, text)) { drag.op = 'none'; return; }
     inputEvent(t, 'insertFromDrop', text);
   }
   function inputEvent(t, inputType, data) {

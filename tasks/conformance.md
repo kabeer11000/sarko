@@ -396,6 +396,11 @@ Counts are failing subtests that share a message, from that run; clusters 1 (exe
     missing), dom/observable 0/259 (Observable is missing; tentative), "ReadableStream is not
     defined" in fetch (fixed on master), OfflineAudioContext is missing (webaudio).
 
+## triage2 (2026-12-15): Web Animations, input events, UI events
+Details: tasks/triage2.md. web-animations 2190/4393 -> 3225/3617 (total drops: unsupported
+properties are no longer generated as subtests), input-events 1430/3366 -> 2435/3366,
+uievents 175/632 -> 302/670. Baselines updated.
+
 ### Reftest baseline (2026-12-15, reftest stream, CPU renderer, 9908 tests)
 **5288 / 9908 (53.4%)**, 26 min at 8 jobs: `browser --selftest --wpt --wpt-reftest --wpt-jobs 8`
 (tasks/reftest.md: how it works, failure clusters). Baselines: expect/<top>.reftest.txt.

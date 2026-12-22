@@ -69,6 +69,11 @@ pub struct ElementData {
     /// The element's parsed style attribute (used by stylo)
     pub style_attribute: Option<ServoArc<Locked<PropertyDeclarationBlock>>>,
 
+    /// sarko patch: Web Animations sampler declarations (`animation-*` longhands that the
+    /// embedder's WAAPI implementation sets), cascaded at Stylo's SMIL override level so
+    /// they never show up in the DOM style attribute.
+    pub sarko_anim: Option<ServoArc<Locked<PropertyDeclarationBlock>>>,
+
     /// The declaration blocks of the element's presentational hints, built from its
     /// attributes when style matching first asks for them. Cleared when an attribute changes.
     pub(crate) presentational_hints: OnceLock<PresentationalHints>,
@@ -327,6 +332,7 @@ impl Clone for ElementData {
             attrs: self.attrs.clone(),
             is_focussable: self.is_focussable,
             style_attribute: self.style_attribute.clone(),
+            sarko_anim: None,
             special_data: self.special_data.clone(),
             background_images: self.background_images.clone(),
             mask_images: self.mask_images.clone(),
@@ -444,6 +450,7 @@ impl ElementData {
             attrs: Attributes::new(attrs),
             is_focussable: false,
             style_attribute: Default::default(),
+            sarko_anim: None,
             presentational_hints: OnceLock::new(),
             inline_layout_data: None,
             list_item_data: None,

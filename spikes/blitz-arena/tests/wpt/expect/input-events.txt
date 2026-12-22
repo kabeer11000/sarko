@@ -1,14 +1,13 @@
 # WPT baseline for input-events/ (scripts/wpt/report.py update; format in its docstring).
 /input-events/contenteditable-insertfrompaste-type-inputevent-data.html	OK	0/1	passes
-/input-events/idlharness.window.html	OK	9/13
+/input-events/idlharness.window.html	OK	10/13
 	FAIL	InputEvent interface: attribute dataTransfer
 	FAIL	InputEvent interface: new InputEvent("foo") must inherit property "dataTransfer" with the proper type
-	FAIL	InputEvent interface: new InputEvent("foo") must inherit property "getTargetRanges()" with the proper type
 	FAIL	InputEvent interface: operation getTargetRanges()
 /input-events/input-events-arrow-key-on-number-input-delete-document.html	OK	0/1	passes
 /input-events/input-events-arrow-key-on-number-input-prevent-default.html	OK	0/1	passes
 /input-events/input-events-arrow-key-on-number-input.html	OK	0/1	passes
-/input-events/input-events-cut-paste.html	OK	0/3	passes
+/input-events/input-events-cut-paste.html	TIMEOUT	0/3	passes
 /input-events/input-events-delete-selection.html	OK	4/6
 	FAIL	Ctrl+Backspace with non-collapsed selection should report deleteContentBackward
 	FAIL	Ctrl+Delete with non-collapsed selection should report deleteContentForward
@@ -22,9 +21,9 @@
 	FAIL	execCommand("subscript") should wrap selected text with <sub> element
 	FAIL	execCommand("superscript") should wrap selected text with <sup> element
 	FAIL	execCommand("underline") should wrap selected text with <u> element
-/input-events/input-events-get-target-ranges-backspace.tentative.html	OK	68/167	passes
-	PASS	Alt + Backspace at "<p>   abc[] def</p>"
+/input-events/input-events-get-target-ranges-backspace.tentative.html	OK	80/167	passes
 	PASS	Alt + Backspace at "<p>   abc[] def</p>" - comparing innerHTML
+	PASS	Alt + Backspace at "<p>abc def[] ghi</p>"
 	PASS	Alt + Backspace at "<p>abc def[] ghi</p>" - comparing innerHTML
 	PASS	Backspace at "<div><b>abc</b><p><b>[]def</b></p></div>" - comparing innerHTML
 	PASS	Backspace at "<div><i>abc</i><p><b>[]def</b></p></div>" - comparing innerHTML
@@ -42,15 +41,19 @@
 	PASS	Backspace at "<div>abc<p><b>[]def</b></p></div>" - comparing innerHTML
 	PASS	Backspace at "<div>abc<p>[]def<br>ghi</p></div>" - comparing innerHTML
 	PASS	Backspace at "<div>abc<ul><li>def</li></ul>[]ghi</div>" - comparing innerHTML
+	PASS	Backspace at "<p style="white-space:pre-line">abc\\n[]def</p>"
 	PASS	Backspace at "<p style="white-space:pre-line">abc\\n[]def</p>" - comparing innerHTML
 	PASS	Backspace at "<p> a[]bc</p>" - comparing innerHTML
+	PASS	Backspace at "<p>&#x5E9;&#x5DC;&#x5D5;&#x5DD;[]hello</p>"
 	PASS	Backspace at "<p>&#x5E9;&#x5DC;&#x5D5;&#x5DD;[]hello</p>" - comparing innerHTML
 	PASS	Backspace at "<p><b>abc</b></p><p><b>[]def</b></p>" - comparing innerHTML
 	PASS	Backspace at "<p><i>abc</i></p><p><b>[]def</b></p>" - comparing innerHTML
 	PASS	Backspace at "<p>[]abc</p>" - comparing innerHTML
 	PASS	Backspace at "<p>a<span>b</span>[]c</p>" - comparing innerHTML
 	PASS	Backspace at "<p>a<span>b[]</span>c</p>" - comparing innerHTML
+	PASS	Backspace at "<p>a[]bc</p>"
 	PASS	Backspace at "<p>a[]bc</p>" - comparing innerHTML
+	PASS	Backspace at "<p>ab[]c</p>"
 	PASS	Backspace at "<p>ab[]c</p>" - comparing innerHTML
 	PASS	Backspace at "<p>abc   </p><p>   []def</p>" - comparing innerHTML
 	PASS	Backspace at "<p>abc   </p><p>  [] def</p>" - comparing innerHTML
@@ -73,422 +76,462 @@
 	PASS	Backspace at "<p>abc<img>{}<img>def</p>" - comparing innerHTML
 	PASS	Backspace at "<p>abc<span contenteditable="false">def</span></p><p>{}<br></p>" - comparing innerHTML
 	PASS	Backspace at "<p>abc<span contenteditable="false">def</span>[]ghi</p>" - comparing innerHTML
+	PASS	Backspace at "<p>abc[]</p>"
 	PASS	Backspace at "<p>abc[]</p>" - comparing innerHTML
+	PASS	Backspace at "<p>क्षि[]</p>" (Devanagari grapheme cluster)
 	PASS	Backspace at "<p>क्षि[]</p>" (Devanagari grapheme cluster) - comparing innerHTML
+	PASS	Backspace at "<p>ที่[]</p>" (Thai grapheme cluster)
 	PASS	Backspace at "<p>ที่[]</p>" (Thai grapheme cluster) - comparing innerHTML
+	PASS	Backspace at "<p>각[]</p>" (Hangul conjoining jamo)
 	PASS	Backspace at "<p>각[]</p>" (Hangul conjoining jamo) - comparing innerHTML
 	PASS	Backspace at "<pre>abc   </pre><p>   []def   </p>" - comparing innerHTML
 	PASS	Backspace at "<pre>abc   </pre><p>   []def</p>" - comparing innerHTML
+	PASS	Backspace at "<table><tr><td>cell1</td>{<td>cell2</td>}</tr></table>"
 	PASS	Backspace at "<table><tr><td>cell1</td>{<td>cell2</td>}</tr></table>" - comparing innerHTML
 	PASS	Backspace at "<table><tr><td>cell</td></tr></table><p>{}<br></p>" - comparing innerHTML
+	PASS	Backspace at "<table><tr>{<td>cell1</td>}<td>cell2</td></tr></table>"
 	PASS	Backspace at "<table><tr>{<td>cell1</td>}<td>cell2</td></tr></table>" - comparing innerHTML
+	PASS	Backspace at "<table><tr>{<td>cell</td>}</tr></table>"
 	PASS	Backspace at "<table><tr>{<td>cell</td>}</tr></table>" - comparing innerHTML
 	PASS	Control + Backspace at "<p>   abc[] def</p>" - comparing innerHTML
+	PASS	Control + Backspace at "<p>abc def[] ghi</p>"
 	PASS	Control + Backspace at "<p>abc def[] ghi</p>" - comparing innerHTML
-	PASS	Meta + Backspace at "<p>   abc[] def</p>"
 	PASS	Meta + Backspace at "<p>   abc[] def</p>" - comparing innerHTML
+	PASS	Meta + Backspace at "<p>abc def[] ghi</p>"
 	PASS	Meta + Backspace at "<p>abc def[] ghi</p>" - comparing innerHTML
-	PASS	Shift + Backspace at "<p>   abc[] def</p>"
 	PASS	Shift + Backspace at "<p>   abc[] def</p>" - comparing innerHTML
+	PASS	Shift + Backspace at "<p>abc def[] ghi</p>"
 	PASS	Shift + Backspace at "<p>abc def[] ghi</p>" - comparing innerHTML
-/input-events/input-events-get-target-ranges-deleting-in-list-items.tentative.html?Backspace,ol	OK	99/316	passes
-	PASS	Backspace at "<div><ol><li>{}<br></li></ol></div>" - comparing innerHTML
-	PASS	Backspace at "<div>{  <ol><li><br></li></ol>  }</div>" - comparing innerHTML
-	PASS	Backspace at "<div>{<ol><li><br></li></ol>}</div>" - comparing innerHTML
-	PASS	Backspace at "<ol><li><ol><li>[list-item1</li></ol></li></ol><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li><ol><li>[list-item1</li></ol></li></ol><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li><ol><li>[list-item1</li></ol></li></ol><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><li><ol><li>[list-item1</li></ol></li></ol><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><li><ol><li>[list-item1</li></ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li><ol><li>[list-item1</li></ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li><ol><li>[list-item1]</li></ol></li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li><ol><li>list-item1[</li></ol></li></ol><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li><ol><li>list-item1[</li></ol></li></ol><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><li><ul><li>[list-item1</li></ul></li></ol><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li><ul><li>[list-item1</li></ul></li></ol><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li><ul><li>[list-item1</li></ul></li></ol><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><li><ul><li>[list-item1</li></ul></li></ol><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><li><ul><li>[list-item1</li></ul><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li><ul><li>[list-item1</li></ul><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li><ul><li>[list-item1]</li></ul></li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li><ul><li>list-item1[</li></ul></li></ol><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li><ul><li>list-item1[</li></ul></li></ol><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>[list-item1</li></ol><ol><li><ol><li>list-item2]</li></ol></li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>[list-item1</li></ol><ol><li><ul><li>list-item2]</li></ul></li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>[list-item1</li></ol><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>[list-item1</li></ol><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>[list-item1</li></ol><ol><ol><li>list-item2]</li></ol></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>[list-item1</li></ol><ol><ul><li>list-item2]</li></ul></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>[list-item1</li></ol><ul><li><ol><li>list-item2]</li></ol></li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>[list-item1</li></ol><ul><li><ul><li>list-item2]</li></ul></li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>[list-item1</li></ol><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>[list-item1</li></ol><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>[list-item1</li></ol><ul><ol><li>list-item2]</li></ol></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>[list-item1</li></ol><ul><ul><li>list-item2]</li></ul></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>[list-item1</li><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>[list-item1</li><li>list-item2]</li><li>list-item3</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>[list-item1</li><ol><li>list-item2]</li></ol></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>[list-item1</li><ul><li>list-item2]</li></ul></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>[list-item1]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>first line in list-item1<br>list-item1[</li></ol><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>first line in list-item1<br>list-item1[</li></ol><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-[item1</li><li>]list-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-[item1</li><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1</li></ol><ol><li>l[]ist-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1</li><li>[list-item2</li><li>list-item3]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1</li><li>[list-item2]</li><li>list-item3</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1</li><li>list-item2[</li></ol><ol><li>}list-item3</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1</li><li>list-item2[</li></ol><ul><li>}list-item3</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1</li><ol><li>{}<br></li></ol></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1</li><ul><li>{}<br></li></ul></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1</li>{<li>list-item2</li>}<li><ol><li><br></li></ol></li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1</li>{<li>list-item2</li>}<li><ul><li><br></li></ul></li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1</li>{<li>list-item2</li>}<li>list-item3</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1</li>{<li>list-item2</li>}<ol><li><br></li></ol></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1</li>{<li>list-item2</li>}<ul><li><br></li></ul></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1[</li></ol><ol><li><ol><li>}list-item2</li></ol></li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1[</li></ol><ol><li><ul><li>}list-item2</li></ul></li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1[</li></ol><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1[</li></ol><ol><ol><li>}list-item2</li></ol></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1[</li></ol><ol><ul><li>}list-item2</li></ul></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1[</li></ol><ul><li><ol><li>}list-item2</li></ol></li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1[</li></ol><ul><li><ul><li>}list-item2</li></ul></li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1[</li></ol><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1[</li></ol><ul><li>}list-item2</li><li>list-item3</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1[</li></ol><ul><ol><li>}list-item2</li></ol></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1[</li></ol><ul><ul><li>}list-item2</li></ul></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1[</li><li>]list-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1[</li><li>list]-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1[]</li></ol><ol><li>list-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1[]</li></ol><ul><li>list-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1{</li><li>list]-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>{list-item1}</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>{}<br></li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><ol><li>[list-item1</li></ol></ol><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><ol><li>[list-item1</li></ol></ol><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><ol><li>[list-item1</li></ol></ol><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><ol><li>[list-item1</li></ol></ol><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><ol><li>[list-item1</li></ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><ol><li>[list-item1</li></ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><ol><li>[list-item1]</li></ol></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><ol><li>list-item1</li><li>[list-item2</li></ol><li>}list-item3</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><ol><li>list-item1[</li></ol></ol><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><ol><li>list-item1[</li></ol></ol><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><ol><li>{}<br></li></ol></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><ol><li>{}<br></li></ol><li>list-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><ul><li>[list-item1</li></ul></ol><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><ul><li>[list-item1</li></ul></ol><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><ul><li>[list-item1</li></ul></ol><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><ul><li>[list-item1</li></ul></ol><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><ul><li>[list-item1</li></ul><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><ul><li>[list-item1</li></ul><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><ul><li>[list-item1]</li></ul></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><ul><li>list-item1</li><li>[list-item2</li></ul><li>}list-item3</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><ul><li>list-item1[</li></ul></ol><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><ul><li>list-item1[</li></ul></ol><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><ul><li>{}<br></li></ul></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol><ul><li>{}<br></li></ul><li>list-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ol>{<li>list-item1</li>}<li>list-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1</li></ul><ol><li>l[]ist-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "{<ol><li><br></li></ol>}" - comparing innerHTML
-/input-events/input-events-get-target-ranges-deleting-in-list-items.tentative.html?Backspace,ul	OK	99/316	passes
-	PASS	Backspace at "<div><ul><li>{}<br></li></ul></div>" - comparing innerHTML
-	PASS	Backspace at "<div>{  <ul><li><br></li></ul>  }</div>" - comparing innerHTML
-	PASS	Backspace at "<div>{<ul><li><br></li></ul>}</div>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1</li></ol><ul><li>l[]ist-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li><ol><li>[list-item1</li></ol></li></ul><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><li><ol><li>[list-item1</li></ol></li></ul><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><li><ol><li>[list-item1</li></ol></li></ul><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li><ol><li>[list-item1</li></ol></li></ul><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li><ol><li>[list-item1</li></ol><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li><ol><li>[list-item1</li></ol><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li><ol><li>[list-item1]</li></ol></li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li><ol><li>list-item1[</li></ol></li></ul><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><li><ol><li>list-item1[</li></ol></li></ul><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li><ul><li>[list-item1</li></ul></li></ul><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><li><ul><li>[list-item1</li></ul></li></ul><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><li><ul><li>[list-item1</li></ul></li></ul><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li><ul><li>[list-item1</li></ul></li></ul><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li><ul><li>[list-item1</li></ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li><ul><li>[list-item1</li></ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li><ul><li>[list-item1]</li></ul></li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li><ul><li>list-item1[</li></ul></li></ul><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><li><ul><li>list-item1[</li></ul></li></ul><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>[list-item1</li></ul><ol><li><ol><li>list-item2]</li></ol></li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>[list-item1</li></ul><ol><li><ul><li>list-item2]</li></ul></li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>[list-item1</li></ul><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>[list-item1</li></ul><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>[list-item1</li></ul><ol><ol><li>list-item2]</li></ol></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>[list-item1</li></ul><ol><ul><li>list-item2]</li></ul></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>[list-item1</li></ul><ul><li><ol><li>list-item2]</li></ol></li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>[list-item1</li></ul><ul><li><ul><li>list-item2]</li></ul></li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>[list-item1</li></ul><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>[list-item1</li></ul><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>[list-item1</li></ul><ul><ol><li>list-item2]</li></ol></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>[list-item1</li></ul><ul><ul><li>list-item2]</li></ul></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>[list-item1</li><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>[list-item1</li><li>list-item2]</li><li>list-item3</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>[list-item1</li><ol><li>list-item2]</li></ol></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>[list-item1</li><ul><li>list-item2]</li></ul></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>[list-item1]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>first line in list-item1<br>list-item1[</li></ul><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>first line in list-item1<br>list-item1[</li></ul><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-[item1</li><li>]list-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-[item1</li><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1</li></ul><ul><li>l[]ist-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1</li><li>[list-item2</li><li>list-item3]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1</li><li>[list-item2]</li><li>list-item3</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1</li><li>list-item2[</li></ul><ol><li>}list-item3</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1</li><li>list-item2[</li></ul><ul><li>}list-item3</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1</li><ol><li>{}<br></li></ol></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1</li><ul><li>{}<br></li></ul></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1</li>{<li>list-item2</li>}<li><ol><li><br></li></ol></li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1</li>{<li>list-item2</li>}<li><ul><li><br></li></ul></li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1</li>{<li>list-item2</li>}<li>list-item3</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1</li>{<li>list-item2</li>}<ol><li><br></li></ol></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1</li>{<li>list-item2</li>}<ul><li><br></li></ul></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1[</li></ul><ol><li><ol><li>}list-item2</li></ol></li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1[</li></ul><ol><li><ul><li>}list-item2</li></ul></li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1[</li></ul><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1[</li></ul><ol><li>}list-item2</li><li>list-item3</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1[</li></ul><ol><ol><li>}list-item2</li></ol></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1[</li></ul><ol><ul><li>}list-item2</li></ul></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1[</li></ul><ul><li><ol><li>}list-item2</li></ol></li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1[</li></ul><ul><li><ul><li>}list-item2</li></ul></li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1[</li></ul><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1[</li></ul><ul><ol><li>}list-item2</li></ol></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1[</li></ul><ul><ul><li>}list-item2</li></ul></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1[</li><li>]list-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1[</li><li>list]-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1[]</li></ul><ol><li>list-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1[]</li></ul><ul><li>list-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1{</li><li>list]-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>{list-item1}</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>{}<br></li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><ol><li>[list-item1</li></ol></ul><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><ol><li>[list-item1</li></ol></ul><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><ol><li>[list-item1</li></ol></ul><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><ol><li>[list-item1</li></ol></ul><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><ol><li>[list-item1</li></ol><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><ol><li>[list-item1</li></ol><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><ol><li>[list-item1]</li></ol></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><ol><li>list-item1</li><li>[list-item2</li></ol><li>}list-item3</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><ol><li>list-item1[</li></ol></ul><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><ol><li>list-item1[</li></ol></ul><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><ol><li>{}<br></li></ol></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><ol><li>{}<br></li></ol><li>list-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><ul><li>[list-item1</li></ul></ul><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><ul><li>[list-item1</li></ul></ul><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><ul><li>[list-item1</li></ul></ul><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><ul><li>[list-item1</li></ul></ul><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><ul><li>[list-item1</li></ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><ul><li>[list-item1</li></ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><ul><li>[list-item1]</li></ul></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><ul><li>list-item1</li><li>[list-item2</li></ul><li>}list-item3</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><ul><li>list-item1[</li></ul></ul><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<ul><ul><li>list-item1[</li></ul></ul><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><ul><li>{}<br></li></ul></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul><ul><li>{}<br></li></ul><li>list-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ul>{<li>list-item1</li>}<li>list-item2</li></ul>" - comparing innerHTML
-	PASS	Backspace at "{<ul><li><br></li></ul>}" - comparing innerHTML
-/input-events/input-events-get-target-ranges-deleting-in-list-items.tentative.html?Delete,ol	OK	95/316	passes
-	PASS	Delete at "<div>{  <ol><li><br></li></ol>  }</div>" - comparing innerHTML
-	PASS	Delete at "<div>{<ol><li><br></li></ol>}</div>" - comparing innerHTML
-	PASS	Delete at "<ol><li><ol><li>[list-item1</li></ol></li></ol><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li><ol><li>[list-item1</li></ol></li></ol><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li><ol><li>[list-item1</li></ol></li></ol><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ol><li><ol><li>[list-item1</li></ol></li></ol><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ol><li><ol><li>[list-item1</li></ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li><ol><li>[list-item1</li></ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li><ol><li>[list-item1]</li></ol></li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li><ol><li>list-item1[</li></ol></li></ol><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li><ol><li>list-item1[</li></ol></li></ol><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ol><li><p>list-item1[]</p></li><li>list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li><ul><li>[list-item1</li></ul></li></ol><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li><ul><li>[list-item1</li></ul></li></ol><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li><ul><li>[list-item1</li></ul></li></ol><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ol><li><ul><li>[list-item1</li></ul></li></ol><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ol><li><ul><li>[list-item1</li></ul><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li><ul><li>[list-item1</li></ul><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li><ul><li>[list-item1]</li></ul></li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li><ul><li>list-item1[</li></ul></li></ol><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li><ul><li>list-item1[</li></ul></li></ol><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ol><li>[list-item1</li></ol><ol><li><ol><li>list-item2]</li></ol></li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>[list-item1</li></ol><ol><li><ul><li>list-item2]</li></ul></li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>[list-item1</li></ol><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>[list-item1</li></ol><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>[list-item1</li></ol><ol><ol><li>list-item2]</li></ol></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>[list-item1</li></ol><ol><ul><li>list-item2]</li></ul></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>[list-item1</li></ol><ul><li><ol><li>list-item2]</li></ol></li></ul>" - comparing innerHTML
-	PASS	Delete at "<ol><li>[list-item1</li></ol><ul><li><ul><li>list-item2]</li></ul></li></ul>" - comparing innerHTML
-	PASS	Delete at "<ol><li>[list-item1</li></ol><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ol><li>[list-item1</li></ol><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ol><li>[list-item1</li></ol><ul><ol><li>list-item2]</li></ol></ul>" - comparing innerHTML
-	PASS	Delete at "<ol><li>[list-item1</li></ol><ul><ul><li>list-item2]</li></ul></ul>" - comparing innerHTML
-	PASS	Delete at "<ol><li>[list-item1</li><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>[list-item1</li><li>list-item2]</li><li>list-item3</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>[list-item1</li><ol><li>list-item2]</li></ol></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>[list-item1</li><ul><li>list-item2]</li></ul></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>[list-item1]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>first line in list-item1<br>list-item1[</li></ol><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>first line in list-item1<br>list-item1[</li></ol><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-[item1</li><li>]list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-[item1</li><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1</li></ol><ol><li>[]list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1</li><li>[list-item2</li><li>list-item3]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1</li><li>[list-item2]</li><li>list-item3</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1</li><li>list-item2[</li></ol><ol><li>}list-item3</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1</li><li>list-item2[</li></ol><ul><li>}list-item3</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1</li>{<li>list-item2</li>}<li><ol><li><br></li></ol></li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1</li>{<li>list-item2</li>}<li><ul><li><br></li></ul></li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1</li>{<li>list-item2</li>}<li>list-item3</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1</li>{<li>list-item2</li>}<ol><li><br></li></ol></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1</li>{<li>list-item2</li>}<ul><li><br></li></ul></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[</li></ol><ol><li><ol><li>}list-item2</li></ol></li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[</li></ol><ol><li><ul><li>}list-item2</li></ul></li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[</li></ol><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[</li></ol><ol><ol><li>}list-item2</li></ol></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[</li></ol><ol><ul><li>}list-item2</li></ul></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[</li></ol><ul><li><ol><li>}list-item2</li></ol></li></ul>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[</li></ol><ul><li><ul><li>}list-item2</li></ul></li></ul>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[</li></ol><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[</li></ol><ul><li>}list-item2</li><li>list-item3</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[</li></ol><ul><ol><li>}list-item2</li></ol></ul>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[</li></ol><ul><ul><li>}list-item2</li></ul></ul>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[</li><li>]list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[</li><li>list]-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[]</li><li><p>list-item2</p></li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[]</li><li>list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[]<br></li><li>list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1{</li><li>list]-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item[]1</li></ol><ol><li>list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item[]1</li></ol><ul><li>list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ol><li>{list-item1}</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><ol><li>[list-item1</li></ol></ol><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><ol><li>[list-item1</li></ol></ol><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><ol><li>[list-item1</li></ol></ol><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ol><ol><li>[list-item1</li></ol></ol><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ol><ol><li>[list-item1</li></ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><ol><li>[list-item1</li></ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><ol><li>[list-item1]</li></ol></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><ol><li>list-item1</li><li>[list-item2</li></ol><li>}list-item3</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><ol><li>list-item1[</li></ol></ol><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><ol><li>list-item1[</li></ol></ol><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ol><ul><li>[list-item1</li></ul></ol><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><ul><li>[list-item1</li></ul></ol><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><ul><li>[list-item1</li></ul></ol><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ol><ul><li>[list-item1</li></ul></ol><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ol><ul><li>[list-item1</li></ul><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><ul><li>[list-item1</li></ul><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><ul><li>[list-item1]</li></ul></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><ul><li>list-item1</li><li>[list-item2</li></ul><li>}list-item3</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><ul><li>list-item1[</li></ul></ol><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ol><ul><li>list-item1[</li></ul></ol><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ol>{<li>list-item1</li>}<li>list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1</li></ul><ol><li>[]list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "{<ol><li><br></li></ol>}" - comparing innerHTML
-/input-events/input-events-get-target-ranges-deleting-in-list-items.tentative.html?Delete,ul	OK	95/316	passes
-	PASS	Delete at "<div>{  <ul><li><br></li></ul>  }</div>" - comparing innerHTML
-	PASS	Delete at "<div>{<ul><li><br></li></ul>}</div>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1</li></ol><ul><li>[]list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li><ol><li>[list-item1</li></ol></li></ul><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><li><ol><li>[list-item1</li></ol></li></ul><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><li><ol><li>[list-item1</li></ol></li></ul><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li><ol><li>[list-item1</li></ol></li></ul><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li><ol><li>[list-item1</li></ol><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li><ol><li>[list-item1</li></ol><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li><ol><li>[list-item1]</li></ol></li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li><ol><li>list-item1[</li></ol></li></ul><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><li><ol><li>list-item1[</li></ol></li></ul><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li><p>list-item1[]</p></li><li>list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li><ul><li>[list-item1</li></ul></li></ul><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><li><ul><li>[list-item1</li></ul></li></ul><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><li><ul><li>[list-item1</li></ul></li></ul><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li><ul><li>[list-item1</li></ul></li></ul><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li><ul><li>[list-item1</li></ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li><ul><li>[list-item1</li></ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li><ul><li>[list-item1]</li></ul></li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li><ul><li>list-item1[</li></ul></li></ul><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><li><ul><li>list-item1[</li></ul></li></ul><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>[list-item1</li></ul><ol><li><ol><li>list-item2]</li></ol></li></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><li>[list-item1</li></ul><ol><li><ul><li>list-item2]</li></ul></li></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><li>[list-item1</li></ul><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><li>[list-item1</li></ul><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><li>[list-item1</li></ul><ol><ol><li>list-item2]</li></ol></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><li>[list-item1</li></ul><ol><ul><li>list-item2]</li></ul></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><li>[list-item1</li></ul><ul><li><ol><li>list-item2]</li></ol></li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>[list-item1</li></ul><ul><li><ul><li>list-item2]</li></ul></li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>[list-item1</li></ul><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>[list-item1</li></ul><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>[list-item1</li></ul><ul><ol><li>list-item2]</li></ol></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>[list-item1</li></ul><ul><ul><li>list-item2]</li></ul></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>[list-item1</li><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>[list-item1</li><li>list-item2]</li><li>list-item3</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>[list-item1</li><ol><li>list-item2]</li></ol></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>[list-item1</li><ul><li>list-item2]</li></ul></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>[list-item1]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>first line in list-item1<br>list-item1[</li></ul><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><li>first line in list-item1<br>list-item1[</li></ul><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-[item1</li><li>]list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-[item1</li><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1</li></ul><ul><li>[]list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1</li><li>[list-item2</li><li>list-item3]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1</li><li>[list-item2]</li><li>list-item3</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1</li><li>list-item2[</li></ul><ol><li>}list-item3</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1</li><li>list-item2[</li></ul><ul><li>}list-item3</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1</li>{<li>list-item2</li>}<li><ol><li><br></li></ol></li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1</li>{<li>list-item2</li>}<li><ul><li><br></li></ul></li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1</li>{<li>list-item2</li>}<li>list-item3</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1</li>{<li>list-item2</li>}<ol><li><br></li></ol></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1</li>{<li>list-item2</li>}<ul><li><br></li></ul></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[</li></ul><ol><li><ol><li>}list-item2</li></ol></li></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[</li></ul><ol><li><ul><li>}list-item2</li></ul></li></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[</li></ul><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[</li></ul><ol><li>}list-item2</li><li>list-item3</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[</li></ul><ol><ol><li>}list-item2</li></ol></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[</li></ul><ol><ul><li>}list-item2</li></ul></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[</li></ul><ul><li><ol><li>}list-item2</li></ol></li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[</li></ul><ul><li><ul><li>}list-item2</li></ul></li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[</li></ul><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[</li></ul><ul><ol><li>}list-item2</li></ol></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[</li></ul><ul><ul><li>}list-item2</li></ul></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[</li><li>]list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[</li><li>list]-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[]</li><li><p>list-item2</p></li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[]</li><li>list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[]<br></li><li>list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1{</li><li>list]-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item[]1</li></ul><ol><li>list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item[]1</li></ul><ul><li>list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><li>{list-item1}</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><ol><li>[list-item1</li></ol></ul><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><ol><li>[list-item1</li></ol></ul><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><ol><li>[list-item1</li></ol></ul><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><ol><li>[list-item1</li></ol></ul><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><ol><li>[list-item1</li></ol><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><ol><li>[list-item1</li></ol><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><ol><li>[list-item1]</li></ol></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><ol><li>list-item1</li><li>[list-item2</li></ol><li>}list-item3</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><ol><li>list-item1[</li></ol></ul><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><ol><li>list-item1[</li></ol></ul><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><ul><li>[list-item1</li></ul></ul><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><ul><li>[list-item1</li></ul></ul><ol><li>}list-item2</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><ul><li>[list-item1</li></ul></ul><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><ul><li>[list-item1</li></ul></ul><ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><ul><li>[list-item1</li></ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><ul><li>[list-item1</li></ul><li>}list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><ul><li>[list-item1]</li></ul></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><ul><li>list-item1</li><li>[list-item2</li></ul><li>}list-item3</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul><ul><li>list-item1[</li></ul></ul><ol><li>list-item2]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<ul><ul><li>list-item1[</li></ul></ul><ul><li>list-item2]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ul>{<li>list-item1</li>}<li>list-item2</li></ul>" - comparing innerHTML
-	PASS	Delete at "{<ul><li><br></li></ul>}" - comparing innerHTML
-/input-events/input-events-get-target-ranges-deleting-range-across-editing-host-boundaries.tentative.html	OK	4/5
+/input-events/input-events-get-target-ranges-deleting-in-list-items.tentative.html?Backspace,ol	OK	214/316
+	FAIL	Backspace at "<div><ol><li>{}<br></li></ol></div>"
+	FAIL	Backspace at "<div>{<ol><li contenteditable="false"><br></li></ol>}</div>"
+	FAIL	Backspace at "<div>{<ol><li contenteditable="false"><br></li></ol>}</div>" - comparing innerHTML
+	FAIL	Backspace at "<div>{<ol><li contenteditable="false">list-item1</li></ol>}</div>"
+	FAIL	Backspace at "<div>{<ol><li contenteditable="false">list-item1</li></ol>}</div>" - comparing innerHTML
+	FAIL	Backspace at "<div>{<ol><li contenteditable="false">list-item1</li><li><br></li></ol>}</div>"
+	FAIL	Backspace at "<div>{<ol><li contenteditable="false">list-item1</li><li><br></li></ol>}</div>" - comparing innerHTML
+	FAIL	Backspace at "<div>{<ol><li contenteditable="false">list-item1</li><li>list-item2</li></ol>}</div>"
+	FAIL	Backspace at "<div>{<ol><li contenteditable="false">list-item1</li><li>list-item2</li></ol>}</div>" - comparing innerHTML
+	FAIL	Backspace at "<div>{<ol><li><br></li><li contenteditable="false">list-item2</li></ol>}</div>"
+	FAIL	Backspace at "<div>{<ol><li><br></li><li contenteditable="false">list-item2</li></ol>}</div>" - comparing innerHTML
+	FAIL	Backspace at "<div>{<ol><li><br></li><li contenteditable="false">list-item2</li><li><br></li></ol>}</div>"
+	FAIL	Backspace at "<div>{<ol><li><br></li><li contenteditable="false">list-item2</li><li><br></li></ol>}</div>" - comparing innerHTML
+	FAIL	Backspace at "<div>{<ol><li>list-item1</li><li contenteditable="false">list-item2</li></ol>}</div>"
+	FAIL	Backspace at "<div>{<ol><li>list-item1</li><li contenteditable="false">list-item2</li></ol>}</div>" - comparing innerHTML
+	FAIL	Backspace at "<div>{<ol><li>list-item1</li><li contenteditable="false">list-item2</li><li>list-item3</li></ol>}</div>"
+	FAIL	Backspace at "<div>{<ol><li>list-item1</li><li contenteditable="false">list-item2</li><li>list-item3</li></ol>}</div>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li><ol><li>[list-item1</li></ol></li></ol><ol><li>}list-item2</li></ol>"
+	FAIL	Backspace at "<ol><li><ol><li>[list-item1</li></ol></li></ol><ul><li>}list-item2</li></ul>"
+	FAIL	Backspace at "<ol><li><ol><li>{}<br></li></ol></li></ol>"
+	FAIL	Backspace at "<ol><li><ol><li>{}<br></li></ol></li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li><ol><li>{}<br></li></ol></li><li>list-item2</li></ol>"
+	FAIL	Backspace at "<ol><li><ol><li>{}<br></li></ol></li><li>list-item2</li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li><p>list-item1</p></li><li>[]list-item2</li></ol>"
+	FAIL	Backspace at "<ol><li><p>list-item1</p></li><li>[]list-item2</li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li><ul><li>[list-item1</li></ul></li></ol><ol><li>}list-item2</li></ol>"
+	FAIL	Backspace at "<ol><li><ul><li>[list-item1</li></ul></li></ol><ul><li>}list-item2</li></ul>"
+	FAIL	Backspace at "<ol><li><ul><li>{}<br></li></ul></li></ol>"
+	FAIL	Backspace at "<ol><li><ul><li>{}<br></li></ul></li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li><ul><li>{}<br></li></ul></li><li>list-item2</li></ol>"
+	FAIL	Backspace at "<ol><li><ul><li>{}<br></li></ul></li><li>list-item2</li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>[list-item1</li></ol><ol><li><ol><li>}list-item2</li></ol></li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>[list-item1</li></ol><ol><li><ul><li>}list-item2</li></ul></li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>[list-item1</li></ol><ol><ol><li>}list-item2</li></ol></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>[list-item1</li></ol><ol><ul><li>}list-item2</li></ul></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>[list-item1</li></ol><ul><li><ol><li>}list-item2</li></ol></li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>[list-item1</li></ol><ul><li><ul><li>}list-item2</li></ul></li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>[list-item1</li></ol><ul><ol><li>}list-item2</li></ol></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>[list-item1</li></ol><ul><ul><li>}list-item2</li></ul></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>[list-item1</li><li><ol><li>list-item2]</li></ol></li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>[list-item1</li><li><ul><li>list-item2]</li></ul></li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>[list-item1</li><ol><li>list-item2</li><li>}list-item3</li></ol></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>[list-item1</li><ol><li>}list-item2</li></ul></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>[list-item1</li><ul><li>list-item2</li><li>}list-item3</li></ul></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>[list-item1</li><ul><li>}list-item2</li></ul></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1</li><li><ol><li>{}<br></li></ol></li></ol>"
+	FAIL	Backspace at "<ol><li>list-item1</li><li><ol><li>{}<br></li></ol></li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1</li><li><p>[]list-item2</p></li></ol>"
+	FAIL	Backspace at "<ol><li>list-item1</li><li><p>[]list-item2</p></li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1</li><li><ul><li>{}<br></li></ul></li></ol>"
+	FAIL	Backspace at "<ol><li>list-item1</li><li><ul><li>{}<br></li></ul></li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1</li><li>[]list-item2</li></ol>"
+	FAIL	Backspace at "<ol><li>list-item1</li><li>[]list-item2</li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1</li><li>[]list-item2<br>second line of list-item2</li></ol>"
+	FAIL	Backspace at "<ol><li>list-item1</li><li>[]list-item2<br>second line of list-item2</li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1</li><li>[list-item2</li><ol><li>list-item3</li><li>}list-item4</li></ol></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1</li><li>[list-item2</li><ul><li>list-item3</li><li>}list-item4</li></ul></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1</li><li>list-item2</li>{<li>list-item3</li>}</ol>"
+	FAIL	Backspace at "<ol><li>list-item1</li><li>list-item2</li>{<li>list-item3</li>}</ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1</li><li>list-item2</li>{<ol><li><br></li></ol>}</ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1</li><li>list-item2</li>{<ul><li><br></li></ul>}</ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1</li><ol><li>{}<br></li></ol></ol>"
+	FAIL	Backspace at "<ol><li>list-item1</li><ul><li>{}<br></li></ul></ol>"
+	FAIL	Backspace at "<ol><li>list-item1</li>{<li>list-item2</li>}</ol>"
+	FAIL	Backspace at "<ol><li>list-item1</li>{<li>list-item2</li>}</ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1<br></li><li>[]list-item2</li></ol>"
+	FAIL	Backspace at "<ol><li>list-item1<br></li><li>[]list-item2</li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1<br><br></li><li>[]list-item2</li></ol>"
+	FAIL	Backspace at "<ol><li>list-item1<br><br></li><li>[]list-item2</li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1[</li></ol><ol><li><ol><li>}list-item2<br>second line of list-item2</li></ol></li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1[</li></ol><ol><li><ul><li>}list-item2<br>second line of list-item2</li></ul></li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1[</li></ol><ol><li>}list-item2</li><li>list-item3</li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1[</li></ol><ol><li>}list-item2<br>second line in list-item2</li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1[</li></ol><ol><ol><li>}list-item2<br>second line of list-item2</li></ol></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1[</li></ol><ol><ul><li>}list-item2<br>second line of list-item2</li></ul></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1[</li></ol><ul><li><ol><li>}list-item2<br>second line of list-item2</li></ol></li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1[</li></ol><ul><li><ul><li>}list-item2<br>second line of list-item2</li></ul></li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1[</li></ol><ul><li>}list-item2<br>second line in list-item2</li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1[</li></ol><ul><ol><li>}list-item2<br>second line of list-item2</li></ol></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1[</li></ol><ul><ul><li>}list-item2<br>second line of list-item2</li></ul></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1[</li><li>list-item2]</li></ol><ol><li>list-item3</li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1[</li><li>list-item2]</li></ol><ul><li>list-item3</li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>{<ol><li>list-item1</li></ol>}</li></ol>"
+	FAIL	Backspace at "<ol><li>{<ol><li>list-item1</li></ol>}</li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>{<ul><li>list-item1</li></ul>}</li></ol>"
+	FAIL	Backspace at "<ol><li>{<ul><li>list-item1</li></ul>}</li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>{list-item1}</li></ol>"
+	FAIL	Backspace at "<ol><li>{}<br></li></ol>"
+	FAIL	Backspace at "<ol><ol><li>[list-item1</li></ol></ol><ol><li>}list-item2</li></ol>"
+	FAIL	Backspace at "<ol><ol><li>[list-item1</li></ol></ol><ul><li>}list-item2</li></ul>"
+	FAIL	Backspace at "<ol><ol><li>{}<br></li></ol></ol>"
+	FAIL	Backspace at "<ol><ol><li>{}<br></li></ol><li>list-item2</li></ol>"
+	FAIL	Backspace at "<ol><ul><li>[list-item1</li></ul></ol><ol><li>}list-item2</li></ol>"
+	FAIL	Backspace at "<ol><ul><li>[list-item1</li></ul></ol><ul><li>}list-item2</li></ul>"
+	FAIL	Backspace at "<ol><ul><li>{}<br></li></ul></ol>"
+	FAIL	Backspace at "<ol><ul><li>{}<br></li></ul><li>list-item2</li></ol>"
+	FAIL	Backspace at "<ol>{<li>list-item1</li>}</ol>"
+	FAIL	Backspace at "<ol>{<li>list-item1</li>}</ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol>{<ol><li>list-item1</li></ol>}</ol>"
+	FAIL	Backspace at "<ol>{<ol><li>list-item1</li></ol>}</ol>" - comparing innerHTML
+	FAIL	Backspace at "<ol>{<ul><li>list-item1</li></ul>}</ol>"
+	FAIL	Backspace at "<ol>{<ul><li>list-item1</li></ul>}</ol>" - comparing innerHTML
+/input-events/input-events-get-target-ranges-deleting-in-list-items.tentative.html?Backspace,ul	OK	214/316
+	FAIL	Backspace at "<div><ul><li>{}<br></li></ul></div>"
+	FAIL	Backspace at "<div>{<ul><li contenteditable="false"><br></li></ul>}</div>"
+	FAIL	Backspace at "<div>{<ul><li contenteditable="false"><br></li></ul>}</div>" - comparing innerHTML
+	FAIL	Backspace at "<div>{<ul><li contenteditable="false">list-item1</li></ul>}</div>"
+	FAIL	Backspace at "<div>{<ul><li contenteditable="false">list-item1</li></ul>}</div>" - comparing innerHTML
+	FAIL	Backspace at "<div>{<ul><li contenteditable="false">list-item1</li><li><br></li></ul>}</div>"
+	FAIL	Backspace at "<div>{<ul><li contenteditable="false">list-item1</li><li><br></li></ul>}</div>" - comparing innerHTML
+	FAIL	Backspace at "<div>{<ul><li contenteditable="false">list-item1</li><li>list-item2</li></ul>}</div>"
+	FAIL	Backspace at "<div>{<ul><li contenteditable="false">list-item1</li><li>list-item2</li></ul>}</div>" - comparing innerHTML
+	FAIL	Backspace at "<div>{<ul><li><br></li><li contenteditable="false">list-item2</li></ul>}</div>"
+	FAIL	Backspace at "<div>{<ul><li><br></li><li contenteditable="false">list-item2</li></ul>}</div>" - comparing innerHTML
+	FAIL	Backspace at "<div>{<ul><li><br></li><li contenteditable="false">list-item2</li><li><br></li></ul>}</div>"
+	FAIL	Backspace at "<div>{<ul><li><br></li><li contenteditable="false">list-item2</li><li><br></li></ul>}</div>" - comparing innerHTML
+	FAIL	Backspace at "<div>{<ul><li>list-item1</li><li contenteditable="false">list-item2</li></ul>}</div>"
+	FAIL	Backspace at "<div>{<ul><li>list-item1</li><li contenteditable="false">list-item2</li></ul>}</div>" - comparing innerHTML
+	FAIL	Backspace at "<div>{<ul><li>list-item1</li><li contenteditable="false">list-item2</li><li>list-item3</li></ul>}</div>"
+	FAIL	Backspace at "<div>{<ul><li>list-item1</li><li contenteditable="false">list-item2</li><li>list-item3</li></ul>}</div>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li><ol><li>[list-item1</li></ol></li></ul><ol><li>}list-item2</li></ol>"
+	FAIL	Backspace at "<ul><li><ol><li>[list-item1</li></ol></li></ul><ul><li>}list-item2</li></ul>"
+	FAIL	Backspace at "<ul><li><ol><li>{}<br></li></ol></li></ul>"
+	FAIL	Backspace at "<ul><li><ol><li>{}<br></li></ol></li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li><ol><li>{}<br></li></ol></li><li>list-item2</li></ul>"
+	FAIL	Backspace at "<ul><li><ol><li>{}<br></li></ol></li><li>list-item2</li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li><p>list-item1</p></li><li>[]list-item2</li></ul>"
+	FAIL	Backspace at "<ul><li><p>list-item1</p></li><li>[]list-item2</li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li><ul><li>[list-item1</li></ul></li></ul><ol><li>}list-item2</li></ol>"
+	FAIL	Backspace at "<ul><li><ul><li>[list-item1</li></ul></li></ul><ul><li>}list-item2</li></ul>"
+	FAIL	Backspace at "<ul><li><ul><li>{}<br></li></ul></li></ul>"
+	FAIL	Backspace at "<ul><li><ul><li>{}<br></li></ul></li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li><ul><li>{}<br></li></ul></li><li>list-item2</li></ul>"
+	FAIL	Backspace at "<ul><li><ul><li>{}<br></li></ul></li><li>list-item2</li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>[list-item1</li></ul><ol><li><ol><li>}list-item2</li></ol></li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>[list-item1</li></ul><ol><li><ul><li>}list-item2</li></ul></li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>[list-item1</li></ul><ol><ol><li>}list-item2</li></ol></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>[list-item1</li></ul><ol><ul><li>}list-item2</li></ul></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>[list-item1</li></ul><ul><li><ol><li>}list-item2</li></ol></li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>[list-item1</li></ul><ul><li><ul><li>}list-item2</li></ul></li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>[list-item1</li></ul><ul><ol><li>}list-item2</li></ol></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>[list-item1</li></ul><ul><ul><li>}list-item2</li></ul></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>[list-item1</li><li><ol><li>list-item2]</li></ol></li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>[list-item1</li><li><ul><li>list-item2]</li></ul></li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>[list-item1</li><ol><li>list-item2</li><li>}list-item3</li></ol></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>[list-item1</li><ol><li>}list-item2</li></ul></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>[list-item1</li><ul><li>list-item2</li><li>}list-item3</li></ul></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>[list-item1</li><ul><li>}list-item2</li></ul></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1</li><li><ol><li>{}<br></li></ol></li></ul>"
+	FAIL	Backspace at "<ul><li>list-item1</li><li><ol><li>{}<br></li></ol></li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1</li><li><p>[]list-item2</p></li></ul>"
+	FAIL	Backspace at "<ul><li>list-item1</li><li><p>[]list-item2</p></li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1</li><li><ul><li>{}<br></li></ul></li></ul>"
+	FAIL	Backspace at "<ul><li>list-item1</li><li><ul><li>{}<br></li></ul></li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1</li><li>[]list-item2</li></ul>"
+	FAIL	Backspace at "<ul><li>list-item1</li><li>[]list-item2</li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1</li><li>[]list-item2<br>second line of list-item2</li></ul>"
+	FAIL	Backspace at "<ul><li>list-item1</li><li>[]list-item2<br>second line of list-item2</li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1</li><li>[list-item2</li><ol><li>list-item3</li><li>}list-item4</li></ol></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1</li><li>[list-item2</li><ul><li>list-item3</li><li>}list-item4</li></ul></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1</li><li>list-item2</li>{<li>list-item3</li>}</ul>"
+	FAIL	Backspace at "<ul><li>list-item1</li><li>list-item2</li>{<li>list-item3</li>}</ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1</li><li>list-item2</li>{<ol><li><br></li></ol>}</ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1</li><li>list-item2</li>{<ul><li><br></li></ul>}</ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1</li><ol><li>{}<br></li></ol></ul>"
+	FAIL	Backspace at "<ul><li>list-item1</li><ul><li>{}<br></li></ul></ul>"
+	FAIL	Backspace at "<ul><li>list-item1</li>{<li>list-item2</li>}</ul>"
+	FAIL	Backspace at "<ul><li>list-item1</li>{<li>list-item2</li>}</ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1<br></li><li>[]list-item2</li></ul>"
+	FAIL	Backspace at "<ul><li>list-item1<br></li><li>[]list-item2</li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1<br><br></li><li>[]list-item2</li></ul>"
+	FAIL	Backspace at "<ul><li>list-item1<br><br></li><li>[]list-item2</li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1[</li></ul><ol><li><ol><li>}list-item2<br>second line of list-item2</li></ol></li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1[</li></ul><ol><li><ul><li>}list-item2<br>second line of list-item2</li></ul></li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1[</li></ul><ol><li>}list-item2<br>second line in list-item2</li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1[</li></ul><ol><ol><li>}list-item2<br>second line of list-item2</li></ol></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1[</li></ul><ol><ul><li>}list-item2<br>second line of list-item2</li></ul></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1[</li></ul><ul><li><ol><li>}list-item2<br>second line of list-item2</li></ol></li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1[</li></ul><ul><li><ul><li>}list-item2<br>second line of list-item2</li></ul></li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1[</li></ul><ul><li>}list-item2</li><li>list-item3</li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1[</li></ul><ul><li>}list-item2<br>second line in list-item2</li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1[</li></ul><ul><ol><li>}list-item2<br>second line of list-item2</li></ol></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1[</li></ul><ul><ul><li>}list-item2<br>second line of list-item2</li></ul></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1[</li><li>list-item2]</li></ul><ol><li>list-item3</li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1[</li><li>list-item2]</li></ul><ul><li>list-item3</li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>{<ol><li>list-item1</li></ol>}</li></ul>"
+	FAIL	Backspace at "<ul><li>{<ol><li>list-item1</li></ol>}</li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>{<ul><li>list-item1</li></ul>}</li></ul>"
+	FAIL	Backspace at "<ul><li>{<ul><li>list-item1</li></ul>}</li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>{list-item1}</li></ul>"
+	FAIL	Backspace at "<ul><li>{}<br></li></ul>"
+	FAIL	Backspace at "<ul><ol><li>[list-item1</li></ol></ul><ol><li>}list-item2</li></ol>"
+	FAIL	Backspace at "<ul><ol><li>[list-item1</li></ol></ul><ul><li>}list-item2</li></ul>"
+	FAIL	Backspace at "<ul><ol><li>{}<br></li></ol></ul>"
+	FAIL	Backspace at "<ul><ol><li>{}<br></li></ol><li>list-item2</li></ul>"
+	FAIL	Backspace at "<ul><ul><li>[list-item1</li></ul></ul><ol><li>}list-item2</li></ol>"
+	FAIL	Backspace at "<ul><ul><li>[list-item1</li></ul></ul><ul><li>}list-item2</li></ul>"
+	FAIL	Backspace at "<ul><ul><li>{}<br></li></ul></ul>"
+	FAIL	Backspace at "<ul><ul><li>{}<br></li></ul><li>list-item2</li></ul>"
+	FAIL	Backspace at "<ul>{<li>list-item1</li>}</ul>"
+	FAIL	Backspace at "<ul>{<li>list-item1</li>}</ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul>{<ol><li>list-item1</li></ol>}</ul>"
+	FAIL	Backspace at "<ul>{<ol><li>list-item1</li></ol>}</ul>" - comparing innerHTML
+	FAIL	Backspace at "<ul>{<ul><li>list-item1</li></ul>}</ul>"
+	FAIL	Backspace at "<ul>{<ul><li>list-item1</li></ul>}</ul>" - comparing innerHTML
+/input-events/input-events-get-target-ranges-deleting-in-list-items.tentative.html?Delete,ol	OK	210/316
+	FAIL	Delete at "<div><ol><li>{}<br></li></ol></div>"
+	FAIL	Delete at "<div><ol><li>{}<br></li></ol></div>" - comparing innerHTML
+	FAIL	Delete at "<div>{<ol><li contenteditable="false"><br></li></ol>}</div>"
+	FAIL	Delete at "<div>{<ol><li contenteditable="false"><br></li></ol>}</div>" - comparing innerHTML
+	FAIL	Delete at "<div>{<ol><li contenteditable="false">list-item1</li></ol>}</div>"
+	FAIL	Delete at "<div>{<ol><li contenteditable="false">list-item1</li></ol>}</div>" - comparing innerHTML
+	FAIL	Delete at "<div>{<ol><li contenteditable="false">list-item1</li><li><br></li></ol>}</div>"
+	FAIL	Delete at "<div>{<ol><li contenteditable="false">list-item1</li><li><br></li></ol>}</div>" - comparing innerHTML
+	FAIL	Delete at "<div>{<ol><li contenteditable="false">list-item1</li><li>list-item2</li></ol>}</div>"
+	FAIL	Delete at "<div>{<ol><li contenteditable="false">list-item1</li><li>list-item2</li></ol>}</div>" - comparing innerHTML
+	FAIL	Delete at "<div>{<ol><li><br></li><li contenteditable="false">list-item2</li></ol>}</div>"
+	FAIL	Delete at "<div>{<ol><li><br></li><li contenteditable="false">list-item2</li></ol>}</div>" - comparing innerHTML
+	FAIL	Delete at "<div>{<ol><li><br></li><li contenteditable="false">list-item2</li><li><br></li></ol>}</div>"
+	FAIL	Delete at "<div>{<ol><li><br></li><li contenteditable="false">list-item2</li><li><br></li></ol>}</div>" - comparing innerHTML
+	FAIL	Delete at "<div>{<ol><li>list-item1</li><li contenteditable="false">list-item2</li></ol>}</div>"
+	FAIL	Delete at "<div>{<ol><li>list-item1</li><li contenteditable="false">list-item2</li></ol>}</div>" - comparing innerHTML
+	FAIL	Delete at "<div>{<ol><li>list-item1</li><li contenteditable="false">list-item2</li><li>list-item3</li></ol>}</div>"
+	FAIL	Delete at "<div>{<ol><li>list-item1</li><li contenteditable="false">list-item2</li><li>list-item3</li></ol>}</div>" - comparing innerHTML
+	FAIL	Delete at "<ol><li><ol><li>[list-item1</li></ol></li></ol><ol><li>}list-item2</li></ol>"
+	FAIL	Delete at "<ol><li><ol><li>[list-item1</li></ol></li></ol><ul><li>}list-item2</li></ul>"
+	FAIL	Delete at "<ol><li><ol><li>{}<br></li></ol></li></ol>"
+	FAIL	Delete at "<ol><li><ol><li>{}<br></li></ol></li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li><ol><li>{}<br></li></ol></li><li>list-item2</li></ol>"
+	FAIL	Delete at "<ol><li><ol><li>{}<br></li></ol></li><li>list-item2</li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li><p>list-item1[]</p></li><li>list-item2</li></ol>"
+	FAIL	Delete at "<ol><li><ul><li>[list-item1</li></ul></li></ol><ol><li>}list-item2</li></ol>"
+	FAIL	Delete at "<ol><li><ul><li>[list-item1</li></ul></li></ol><ul><li>}list-item2</li></ul>"
+	FAIL	Delete at "<ol><li><ul><li>{}<br></li></ul></li></ol>"
+	FAIL	Delete at "<ol><li><ul><li>{}<br></li></ul></li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li><ul><li>{}<br></li></ul></li><li>list-item2</li></ol>"
+	FAIL	Delete at "<ol><li><ul><li>{}<br></li></ul></li><li>list-item2</li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>[list-item1</li></ol><ol><li><ol><li>}list-item2</li></ol></li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>[list-item1</li></ol><ol><li><ul><li>}list-item2</li></ul></li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>[list-item1</li></ol><ol><ol><li>}list-item2</li></ol></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>[list-item1</li></ol><ol><ul><li>}list-item2</li></ul></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>[list-item1</li></ol><ul><li><ol><li>}list-item2</li></ol></li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>[list-item1</li></ol><ul><li><ul><li>}list-item2</li></ul></li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>[list-item1</li></ol><ul><ol><li>}list-item2</li></ol></ul>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>[list-item1</li></ol><ul><ul><li>}list-item2</li></ul></ul>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>[list-item1</li><li><ol><li>list-item2]</li></ol></li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>[list-item1</li><li><ul><li>list-item2]</li></ul></li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>[list-item1</li><ol><li>list-item2</li><li>}list-item3</li></ol></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>[list-item1</li><ol><li>}list-item2</li></ul></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>[list-item1</li><ul><li>list-item2</li><li>}list-item3</li></ul></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>[list-item1</li><ul><li>}list-item2</li></ul></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>list-item1</li><li><ol><li>{}<br></li></ol></li></ol>"
+	FAIL	Delete at "<ol><li>list-item1</li><li><ol><li>{}<br></li></ol></li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>list-item1</li><li><ul><li>{}<br></li></ul></li></ol>"
+	FAIL	Delete at "<ol><li>list-item1</li><li><ul><li>{}<br></li></ul></li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>list-item1</li><li>[list-item2</li><ol><li>list-item3</li><li>}list-item4</li></ol></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>list-item1</li><li>[list-item2</li><ul><li>list-item3</li><li>}list-item4</li></ul></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>list-item1</li><li>list-item2</li>{<li>list-item3</li>}</ol>"
+	FAIL	Delete at "<ol><li>list-item1</li><li>list-item2</li>{<li>list-item3</li>}</ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>list-item1</li><li>list-item2</li>{<ol><li><br></li></ol>}</ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>list-item1</li><li>list-item2</li>{<ul><li><br></li></ul>}</ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>list-item1</li><ol><li>{}<br></li></ol></ol>"
+	FAIL	Delete at "<ol><li>list-item1</li><ol><li>{}<br></li></ol></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>list-item1</li><ul><li>{}<br></li></ul></ol>"
+	FAIL	Delete at "<ol><li>list-item1</li><ul><li>{}<br></li></ul></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>list-item1</li>{<li>list-item2</li>}</ol>"
+	FAIL	Delete at "<ol><li>list-item1</li>{<li>list-item2</li>}</ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>list-item1[</li></ol><ol><li><ol><li>}list-item2<br>second line of list-item2</li></ol></li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>list-item1[</li></ol><ol><li><ul><li>}list-item2<br>second line of list-item2</li></ul></li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>list-item1[</li></ol><ol><li>}list-item2</li><li>list-item3</li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>list-item1[</li></ol><ol><li>}list-item2<br>second line in list-item2</li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>list-item1[</li></ol><ol><ol><li>}list-item2<br>second line of list-item2</li></ol></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>list-item1[</li></ol><ol><ul><li>}list-item2<br>second line of list-item2</li></ul></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>list-item1[</li></ol><ul><li><ol><li>}list-item2<br>second line of list-item2</li></ol></li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>list-item1[</li></ol><ul><li><ul><li>}list-item2<br>second line of list-item2</li></ul></li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>list-item1[</li></ol><ul><li>}list-item2<br>second line in list-item2</li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>list-item1[</li></ol><ul><ol><li>}list-item2<br>second line of list-item2</li></ol></ul>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>list-item1[</li></ol><ul><ul><li>}list-item2<br>second line of list-item2</li></ul></ul>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>list-item1[</li><li>list-item2]</li></ol><ol><li>list-item3</li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>list-item1[</li><li>list-item2]</li></ol><ul><li>list-item3</li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>list-item1[]</li><li><p>list-item2</p></li></ol>"
+	FAIL	Delete at "<ol><li>list-item1[]</li><li>list-item2</li></ol>"
+	FAIL	Delete at "<ol><li>list-item1[]</li><li>list-item2<br>second line of list-item2</li></ol>"
+	FAIL	Delete at "<ol><li>list-item1[]</li><li>list-item2<br>second line of list-item2</li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>list-item1[]<br></li><li>list-item2</li></ol>"
+	FAIL	Delete at "<ol><li>list-item1[]<br><br></li><li>list-item2</li></ol>"
+	FAIL	Delete at "<ol><li>list-item1[]<br><br></li><li>list-item2</li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>{<ol><li>list-item1</li></ol>}</li></ol>"
+	FAIL	Delete at "<ol><li>{<ol><li>list-item1</li></ol>}</li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>{<ul><li>list-item1</li></ul>}</li></ol>"
+	FAIL	Delete at "<ol><li>{<ul><li>list-item1</li></ul>}</li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><li>{list-item1}</li></ol>"
+	FAIL	Delete at "<ol><li>{}<br></li></ol>"
+	FAIL	Delete at "<ol><li>{}<br></li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><ol><li>[list-item1</li></ol></ol><ol><li>}list-item2</li></ol>"
+	FAIL	Delete at "<ol><ol><li>[list-item1</li></ol></ol><ul><li>}list-item2</li></ul>"
+	FAIL	Delete at "<ol><ol><li>{}<br></li></ol></ol>"
+	FAIL	Delete at "<ol><ol><li>{}<br></li></ol></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><ol><li>{}<br></li></ol><li>list-item2</li></ol>"
+	FAIL	Delete at "<ol><ol><li>{}<br></li></ol><li>list-item2</li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><ul><li>[list-item1</li></ul></ol><ol><li>}list-item2</li></ol>"
+	FAIL	Delete at "<ol><ul><li>[list-item1</li></ul></ol><ul><li>}list-item2</li></ul>"
+	FAIL	Delete at "<ol><ul><li>{}<br></li></ul></ol>"
+	FAIL	Delete at "<ol><ul><li>{}<br></li></ul></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol><ul><li>{}<br></li></ul><li>list-item2</li></ol>"
+	FAIL	Delete at "<ol><ul><li>{}<br></li></ul><li>list-item2</li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ol>{<li>list-item1</li>}</ol>"
+	FAIL	Delete at "<ol>{<li>list-item1</li>}</ol>" - comparing innerHTML
+	FAIL	Delete at "<ol>{<ol><li>list-item1</li></ol>}</ol>"
+	FAIL	Delete at "<ol>{<ol><li>list-item1</li></ol>}</ol>" - comparing innerHTML
+	FAIL	Delete at "<ol>{<ul><li>list-item1</li></ul>}</ol>"
+	FAIL	Delete at "<ol>{<ul><li>list-item1</li></ul>}</ol>" - comparing innerHTML
+/input-events/input-events-get-target-ranges-deleting-in-list-items.tentative.html?Delete,ul	OK	210/316
+	FAIL	Delete at "<div><ul><li>{}<br></li></ul></div>"
+	FAIL	Delete at "<div><ul><li>{}<br></li></ul></div>" - comparing innerHTML
+	FAIL	Delete at "<div>{<ul><li contenteditable="false"><br></li></ul>}</div>"
+	FAIL	Delete at "<div>{<ul><li contenteditable="false"><br></li></ul>}</div>" - comparing innerHTML
+	FAIL	Delete at "<div>{<ul><li contenteditable="false">list-item1</li></ul>}</div>"
+	FAIL	Delete at "<div>{<ul><li contenteditable="false">list-item1</li></ul>}</div>" - comparing innerHTML
+	FAIL	Delete at "<div>{<ul><li contenteditable="false">list-item1</li><li><br></li></ul>}</div>"
+	FAIL	Delete at "<div>{<ul><li contenteditable="false">list-item1</li><li><br></li></ul>}</div>" - comparing innerHTML
+	FAIL	Delete at "<div>{<ul><li contenteditable="false">list-item1</li><li>list-item2</li></ul>}</div>"
+	FAIL	Delete at "<div>{<ul><li contenteditable="false">list-item1</li><li>list-item2</li></ul>}</div>" - comparing innerHTML
+	FAIL	Delete at "<div>{<ul><li><br></li><li contenteditable="false">list-item2</li></ul>}</div>"
+	FAIL	Delete at "<div>{<ul><li><br></li><li contenteditable="false">list-item2</li></ul>}</div>" - comparing innerHTML
+	FAIL	Delete at "<div>{<ul><li><br></li><li contenteditable="false">list-item2</li><li><br></li></ul>}</div>"
+	FAIL	Delete at "<div>{<ul><li><br></li><li contenteditable="false">list-item2</li><li><br></li></ul>}</div>" - comparing innerHTML
+	FAIL	Delete at "<div>{<ul><li>list-item1</li><li contenteditable="false">list-item2</li></ul>}</div>"
+	FAIL	Delete at "<div>{<ul><li>list-item1</li><li contenteditable="false">list-item2</li></ul>}</div>" - comparing innerHTML
+	FAIL	Delete at "<div>{<ul><li>list-item1</li><li contenteditable="false">list-item2</li><li>list-item3</li></ul>}</div>"
+	FAIL	Delete at "<div>{<ul><li>list-item1</li><li contenteditable="false">list-item2</li><li>list-item3</li></ul>}</div>" - comparing innerHTML
+	FAIL	Delete at "<ul><li><ol><li>[list-item1</li></ol></li></ul><ol><li>}list-item2</li></ol>"
+	FAIL	Delete at "<ul><li><ol><li>[list-item1</li></ol></li></ul><ul><li>}list-item2</li></ul>"
+	FAIL	Delete at "<ul><li><ol><li>{}<br></li></ol></li></ul>"
+	FAIL	Delete at "<ul><li><ol><li>{}<br></li></ol></li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li><ol><li>{}<br></li></ol></li><li>list-item2</li></ul>"
+	FAIL	Delete at "<ul><li><ol><li>{}<br></li></ol></li><li>list-item2</li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li><p>list-item1[]</p></li><li>list-item2</li></ul>"
+	FAIL	Delete at "<ul><li><ul><li>[list-item1</li></ul></li></ul><ol><li>}list-item2</li></ol>"
+	FAIL	Delete at "<ul><li><ul><li>[list-item1</li></ul></li></ul><ul><li>}list-item2</li></ul>"
+	FAIL	Delete at "<ul><li><ul><li>{}<br></li></ul></li></ul>"
+	FAIL	Delete at "<ul><li><ul><li>{}<br></li></ul></li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li><ul><li>{}<br></li></ul></li><li>list-item2</li></ul>"
+	FAIL	Delete at "<ul><li><ul><li>{}<br></li></ul></li><li>list-item2</li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>[list-item1</li></ul><ol><li><ol><li>}list-item2</li></ol></li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>[list-item1</li></ul><ol><li><ul><li>}list-item2</li></ul></li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>[list-item1</li></ul><ol><ol><li>}list-item2</li></ol></ol>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>[list-item1</li></ul><ol><ul><li>}list-item2</li></ul></ol>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>[list-item1</li></ul><ul><li><ol><li>}list-item2</li></ol></li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>[list-item1</li></ul><ul><li><ul><li>}list-item2</li></ul></li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>[list-item1</li></ul><ul><ol><li>}list-item2</li></ol></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>[list-item1</li></ul><ul><ul><li>}list-item2</li></ul></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>[list-item1</li><li><ol><li>list-item2]</li></ol></li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>[list-item1</li><li><ul><li>list-item2]</li></ul></li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>[list-item1</li><ol><li>list-item2</li><li>}list-item3</li></ol></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>[list-item1</li><ol><li>}list-item2</li></ul></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>[list-item1</li><ul><li>list-item2</li><li>}list-item3</li></ul></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>[list-item1</li><ul><li>}list-item2</li></ul></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>list-item1</li><li><ol><li>{}<br></li></ol></li></ul>"
+	FAIL	Delete at "<ul><li>list-item1</li><li><ol><li>{}<br></li></ol></li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>list-item1</li><li><ul><li>{}<br></li></ul></li></ul>"
+	FAIL	Delete at "<ul><li>list-item1</li><li><ul><li>{}<br></li></ul></li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>list-item1</li><li>[list-item2</li><ol><li>list-item3</li><li>}list-item4</li></ol></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>list-item1</li><li>[list-item2</li><ul><li>list-item3</li><li>}list-item4</li></ul></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>list-item1</li><li>list-item2</li>{<li>list-item3</li>}</ul>"
+	FAIL	Delete at "<ul><li>list-item1</li><li>list-item2</li>{<li>list-item3</li>}</ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>list-item1</li><li>list-item2</li>{<ol><li><br></li></ol>}</ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>list-item1</li><li>list-item2</li>{<ul><li><br></li></ul>}</ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>list-item1</li><ol><li>{}<br></li></ol></ul>"
+	FAIL	Delete at "<ul><li>list-item1</li><ol><li>{}<br></li></ol></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>list-item1</li><ul><li>{}<br></li></ul></ul>"
+	FAIL	Delete at "<ul><li>list-item1</li><ul><li>{}<br></li></ul></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>list-item1</li>{<li>list-item2</li>}</ul>"
+	FAIL	Delete at "<ul><li>list-item1</li>{<li>list-item2</li>}</ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>list-item1[</li></ul><ol><li><ol><li>}list-item2<br>second line of list-item2</li></ol></li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>list-item1[</li></ul><ol><li><ul><li>}list-item2<br>second line of list-item2</li></ul></li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>list-item1[</li></ul><ol><li>}list-item2<br>second line in list-item2</li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>list-item1[</li></ul><ol><ol><li>}list-item2<br>second line of list-item2</li></ol></ol>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>list-item1[</li></ul><ol><ul><li>}list-item2<br>second line of list-item2</li></ul></ol>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>list-item1[</li></ul><ul><li><ol><li>}list-item2<br>second line of list-item2</li></ol></li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>list-item1[</li></ul><ul><li><ul><li>}list-item2<br>second line of list-item2</li></ul></li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>list-item1[</li></ul><ul><li>}list-item2</li><li>list-item3</li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>list-item1[</li></ul><ul><li>}list-item2<br>second line in list-item2</li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>list-item1[</li></ul><ul><ol><li>}list-item2<br>second line of list-item2</li></ol></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>list-item1[</li></ul><ul><ul><li>}list-item2<br>second line of list-item2</li></ul></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>list-item1[</li><li>list-item2]</li></ul><ol><li>list-item3</li></ol>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>list-item1[</li><li>list-item2]</li></ul><ul><li>list-item3</li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>list-item1[]</li><li><p>list-item2</p></li></ul>"
+	FAIL	Delete at "<ul><li>list-item1[]</li><li>list-item2</li></ul>"
+	FAIL	Delete at "<ul><li>list-item1[]</li><li>list-item2<br>second line of list-item2</li></ul>"
+	FAIL	Delete at "<ul><li>list-item1[]</li><li>list-item2<br>second line of list-item2</li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>list-item1[]<br></li><li>list-item2</li></ul>"
+	FAIL	Delete at "<ul><li>list-item1[]<br><br></li><li>list-item2</li></ul>"
+	FAIL	Delete at "<ul><li>list-item1[]<br><br></li><li>list-item2</li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>{<ol><li>list-item1</li></ol>}</li></ul>"
+	FAIL	Delete at "<ul><li>{<ol><li>list-item1</li></ol>}</li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>{<ul><li>list-item1</li></ul>}</li></ul>"
+	FAIL	Delete at "<ul><li>{<ul><li>list-item1</li></ul>}</li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><li>{list-item1}</li></ul>"
+	FAIL	Delete at "<ul><li>{}<br></li></ul>"
+	FAIL	Delete at "<ul><li>{}<br></li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><ol><li>[list-item1</li></ol></ul><ol><li>}list-item2</li></ol>"
+	FAIL	Delete at "<ul><ol><li>[list-item1</li></ol></ul><ul><li>}list-item2</li></ul>"
+	FAIL	Delete at "<ul><ol><li>{}<br></li></ol></ul>"
+	FAIL	Delete at "<ul><ol><li>{}<br></li></ol></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><ol><li>{}<br></li></ol><li>list-item2</li></ul>"
+	FAIL	Delete at "<ul><ol><li>{}<br></li></ol><li>list-item2</li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><ul><li>[list-item1</li></ul></ul><ol><li>}list-item2</li></ol>"
+	FAIL	Delete at "<ul><ul><li>[list-item1</li></ul></ul><ul><li>}list-item2</li></ul>"
+	FAIL	Delete at "<ul><ul><li>{}<br></li></ul></ul>"
+	FAIL	Delete at "<ul><ul><li>{}<br></li></ul></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul><ul><li>{}<br></li></ul><li>list-item2</li></ul>"
+	FAIL	Delete at "<ul><ul><li>{}<br></li></ul><li>list-item2</li></ul>" - comparing innerHTML
+	FAIL	Delete at "<ul>{<li>list-item1</li>}</ul>"
+	FAIL	Delete at "<ul>{<li>list-item1</li>}</ul>" - comparing innerHTML
+	FAIL	Delete at "<ul>{<ol><li>list-item1</li></ol>}</ul>"
+	FAIL	Delete at "<ul>{<ol><li>list-item1</li></ol>}</ul>" - comparing innerHTML
+	FAIL	Delete at "<ul>{<ul><li>list-item1</li></ul>}</ul>"
+	FAIL	Delete at "<ul>{<ul><li>list-item1</li></ul>}</ul>" - comparing innerHTML
+/input-events/input-events-get-target-ranges-deleting-range-across-editing-host-boundaries.tentative.html	OK	3/5
 	FAIL	Backspace at "<p>a[bc<span contenteditable="false">non-editable<span contenteditable>de]f</span></span></p>"
-/input-events/input-events-get-target-ranges-during-and-after-dispatch.tentative.html	OK	0/3	passes
-/input-events/input-events-get-target-ranges-forwarddelete.tentative.html	OK	64/176	passes
+	FAIL	Backspace at "<p>ab[c<span contenteditable="false">no]n-editable</span>def</p>"
+/input-events/input-events-get-target-ranges-during-and-after-dispatch.tentative.html	OK	3/3
+/input-events/input-events-get-target-ranges-forwarddelete.tentative.html	OK	79/176	passes
+	PASS	Alt + Delete at "<p>abc []def   </p>"
+	PASS	Alt + Delete at "<p>abc []def ghi</p>"
 	PASS	Alt + Delete at "<p>abc []def ghi</p>" - comparing innerHTML
 	PASS	Control + Delete at "<p>abc []def   </p>" - comparing innerHTML
+	PASS	Control + Delete at "<p>abc []def ghi</p>"
 	PASS	Control + Delete at "<p>abc []def ghi</p>" - comparing innerHTML
 	PASS	Delete at "<div><b>abc[]</b><p><b>def</b></p></div>" - comparing innerHTML
 	PASS	Delete at "<div><i>abc[]</i><p><b>def</b></p></div>" - comparing innerHTML
@@ -514,15 +557,20 @@
 	PASS	Delete at "<div>abc[]<p><b>def</b></p></div>" - comparing innerHTML
 	PASS	Delete at "<div>abc[]<p>def<br>ghi</p></div>" - comparing innerHTML
 	PASS	Delete at "<div>abc[]<ul><li>def</li><li>ghi</li></ul>jkl</div>" - comparing innerHTML
+	PASS	Delete at "<p style="white-space:pre-line">abc[]\\ndef</p>"
 	PASS	Delete at "<p style="white-space:pre-line">abc[]\\ndef</p>" - comparing innerHTML
 	PASS	Delete at "<p><b>abc[]</b></p><p><b>def</b></p>" - comparing innerHTML
 	PASS	Delete at "<p><i>abc[]</i></p><p><b>def</b></p>" - comparing innerHTML
 	PASS	Delete at "<p><img>{}<br></p><p>def</p>" - comparing innerHTML
+	PASS	Delete at "<p>[]abc</p>"
 	PASS	Delete at "<p>[]abc</p>" - comparing innerHTML
 	PASS	Delete at "<p>a<span>[]b</span>c</p>" - comparing innerHTML
 	PASS	Delete at "<p>a[]<span>b</span>c</p>" - comparing innerHTML
+	PASS	Delete at "<p>a[]bc</p>"
 	PASS	Delete at "<p>a[]bc</p>" - comparing innerHTML
 	PASS	Delete at "<p>ab[]c </p>" - comparing innerHTML
+	PASS	Delete at "<p>ab[]c</p>"
+	PASS	Delete at "<p>ab[]c</p>" - comparing innerHTML
 	PASS	Delete at "<p>abc   []</p><p>   def</p>" - comparing innerHTML
 	PASS	Delete at "<p>abc  [] </p><p>   def</p>" - comparing innerHTML
 	PASS	Delete at "<p>abc []  </p><p>   def</p>" - comparing innerHTML
@@ -539,6 +587,7 @@
 	PASS	Delete at "<p>abc[]<img><img>def</p>" - comparing innerHTML
 	PASS	Delete at "<p>abc[]<img>def</p>" - comparing innerHTML
 	PASS	Delete at "<p>abc[]<span contenteditable="false">def</span>ghi</p>" - comparing innerHTML
+	PASS	Delete at "<p>hello[]&#x5E9;&#x5DC;&#x5D5;&#x5DD;</p>"
 	PASS	Delete at "<p>hello[]&#x5E9;&#x5DC;&#x5D5;&#x5DD;</p>" - comparing innerHTML
 	PASS	Delete at "<p>{}<br></p><p>  abc</p>" - comparing innerHTML
 	PASS	Delete at "<p>{}<br></p><p><span contenteditable="false">abc</span>def</p>" - comparing innerHTML
@@ -546,617 +595,324 @@
 	PASS	Delete at "<p>{}<br></p><table><tr><td>cell</td></tr></table>" - comparing innerHTML
 	PASS	Delete at "<pre>abc   []</pre><p>   def   </p>" - comparing innerHTML
 	PASS	Delete at "<pre>abc   []</pre><p>   def</p>" - comparing innerHTML
+	PASS	Delete at "<table><tr><td>cell1</td>{<td>cell2</td>}</tr></table>"
 	PASS	Delete at "<table><tr><td>cell1</td>{<td>cell2</td>}</tr></table>" - comparing innerHTML
+	PASS	Delete at "<table><tr>{<td>cell1</td>}<td>cell2</td></tr></table>"
 	PASS	Delete at "<table><tr>{<td>cell1</td>}<td>cell2</td></tr></table>" - comparing innerHTML
+	PASS	Delete at "<table><tr>{<td>cell</td>}</tr></table>"
 	PASS	Delete at "<table><tr>{<td>cell</td>}</tr></table>" - comparing innerHTML
+	PASS	Meta + Delete at "<p>abc []def ghi</p>"
 	PASS	Meta + Delete at "<p>abc []def ghi</p>" - comparing innerHTML
+	PASS	Shift + Delete at "<p>abc []def   </p>"
+	PASS	Shift + Delete at "<p>abc []def ghi</p>"
 	PASS	Shift + Delete at "<p>abc []def ghi</p>" - comparing innerHTML
-/input-events/input-events-get-target-ranges-joining-dl-element-and-another-list.tentative.html?Backspace	OK	52/144	passes
-	PASS	Backspace at "<dl><dd>[list-item1</dd><dd>list-item2</dd></dl><ol><li>list-item3]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd><dd>list-item2</dd></dl><ul><li>list-item3]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd><dt>list-item2</dt></dl><ol><li>list-item3]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd><dt>list-item2</dt></dl><ul><li>list-item3]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><ol><li>list-item3]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><ol><li>}list-item3</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><ul><li>list-item3]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><ul><li>}list-item3</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><ol><li>list-item3]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><ul><li>list-item3]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>[list-item1</dt><dd>list-item2</dd></dl><ol><li>list-item3]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>[list-item1</dt><dd>list-item2</dd></dl><ul><li>list-item3]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>[list-item1</dt><dt>list-item2</dt></dl><ol><li>list-item3]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>[list-item1</dt><dt>list-item2</dt></dl><ul><li>list-item3]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><ol><li>list-item3]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><ol><li>}list-item3</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><ul><li>list-item3]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><ul><li>}list-item3</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><ol><li>list-item3]</li></ol>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><ul><li>list-item3]</li></ul>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>[list-item1</li></ol><dl><dd>list-item2]</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>[list-item1</li></ol><dl><dd>list-item2]</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>[list-item1</li></ol><dl><dd>}list-item2</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>[list-item1</li></ol><dl><dd>}list-item2</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>[list-item1</li></ol><dl><dt>list-item2]</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>[list-item1</li></ol><dl><dt>list-item2]</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>[list-item1</li></ol><dl><dt>}list-item2</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>[list-item1</li></ol><dl><dt>}list-item2</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1[</li></ol><dl><dd>list-item2</dd><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1[</li></ol><dl><dd>list-item2</dd><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1[</li></ol><dl><dd>}list-item2</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1[</li></ol><dl><dd>}list-item2</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1[</li></ol><dl><dt>list-item2</dt><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1[</li></ol><dl><dt>list-item2</dt><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1[</li></ol><dl><dt>}list-item2</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<ol><li>list-item1[</li></ol><dl><dt>}list-item2</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>[list-item1</li></ul><dl><dd>list-item2]</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>[list-item1</li></ul><dl><dd>list-item2]</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>[list-item1</li></ul><dl><dd>}list-item2</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>[list-item1</li></ul><dl><dd>}list-item2</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>[list-item1</li></ul><dl><dt>list-item2]</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>[list-item1</li></ul><dl><dt>list-item2]</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>[list-item1</li></ul><dl><dt>}list-item2</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>[list-item1</li></ul><dl><dt>}list-item2</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1[</li></ul><dl><dd>list-item2</dd><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1[</li></ul><dl><dd>list-item2</dd><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1[</li></ul><dl><dd>}list-item2</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1[</li></ul><dl><dd>}list-item2</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1[</li></ul><dl><dt>list-item2</dt><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1[</li></ul><dl><dt>list-item2</dt><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1[</li></ul><dl><dt>}list-item2</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<ul><li>list-item1[</li></ul><dl><dt>}list-item2</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-/input-events/input-events-get-target-ranges-joining-dl-element-and-another-list.tentative.html?Delete	OK	71/152	passes
-	PASS	Delete at "<dl><dd>[list-item1</dd><dd>list-item2</dd></dl><ol><li>list-item3]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd><dd>list-item2</dd></dl><ul><li>list-item3]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd><dt>list-item2</dt></dl><ol><li>list-item3]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd><dt>list-item2</dt></dl><ul><li>list-item3]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><ol><li>list-item3]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><ol><li>}list-item3</li></ol>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><ul><li>list-item3]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><ul><li>}list-item3</li></ul>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>list-item2[]</dd></dl><ol><li>list-item3</li></ol>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>list-item2[]</dd></dl><ul><li>list-item3</li></ul>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><ol><li>list-item3]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><ul><li>list-item3]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>list-item2[]</dt></dl><ol><li>list-item3</li></ol>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>list-item2[]</dt></dl><ul><li>list-item3</li></ul>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>[list-item1</dt><dd>list-item2</dd></dl><ol><li>list-item3]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>[list-item1</dt><dd>list-item2</dd></dl><ul><li>list-item3]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>[list-item1</dt><dt>list-item2</dt></dl><ol><li>list-item3]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>[list-item1</dt><dt>list-item2</dt></dl><ul><li>list-item3]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><ol><li>list-item3]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><ol><li>}list-item3</li></ol>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><ul><li>list-item3]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><ul><li>}list-item3</li></ul>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>list-item2[]</dd></dl><ol><li>list-item3</li></ol>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>list-item2[]</dd></dl><ul><li>list-item3</li></ul>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><ol><li>list-item3]</li></ol>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><ul><li>list-item3]</li></ul>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>list-item2[]</dt></dl><ol><li>list-item3</li></ol>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>list-item2[]</dt></dl><ul><li>list-item3</li></ul>" - comparing innerHTML
-	PASS	Delete at "<ol><li>[list-item1</li></ol><dl><dd>list-item2]</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<ol><li>[list-item1</li></ol><dl><dd>list-item2]</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<ol><li>[list-item1</li></ol><dl><dd>}list-item2</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<ol><li>[list-item1</li></ol><dl><dd>}list-item2</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<ol><li>[list-item1</li></ol><dl><dt>list-item2]</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<ol><li>[list-item1</li></ol><dl><dt>list-item2]</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<ol><li>[list-item1</li></ol><dl><dt>}list-item2</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<ol><li>[list-item1</li></ol><dl><dt>}list-item2</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[</li></ol><dl><dd>list-item2</dd><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[</li></ol><dl><dd>list-item2</dd><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[</li></ol><dl><dd>}list-item2</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[</li></ol><dl><dd>}list-item2</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[</li></ol><dl><dt>list-item2</dt><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[</li></ol><dl><dt>list-item2</dt><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[</li></ol><dl><dt>}list-item2</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[</li></ol><dl><dt>}list-item2</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[]</li></ol><dl><dd>list-item2</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[]</li></ol><dl><dd>list-item2</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[]</li></ol><dl><dd>list-item2</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[]</li></ol><dl><dt>list-item2</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[]</li></ol><dl><dt>list-item2</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<ol><li>list-item1[]</li></ol><dl><dt>list-item2</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<ul><li>[list-item1</li></ul><dl><dd>list-item2]</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<ul><li>[list-item1</li></ul><dl><dd>list-item2]</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<ul><li>[list-item1</li></ul><dl><dd>}list-item2</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<ul><li>[list-item1</li></ul><dl><dd>}list-item2</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<ul><li>[list-item1</li></ul><dl><dt>list-item2]</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<ul><li>[list-item1</li></ul><dl><dt>list-item2]</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<ul><li>[list-item1</li></ul><dl><dt>}list-item2</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<ul><li>[list-item1</li></ul><dl><dt>}list-item2</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[</li></ul><dl><dd>list-item2</dd><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[</li></ul><dl><dd>list-item2</dd><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[</li></ul><dl><dd>}list-item2</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[</li></ul><dl><dd>}list-item2</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[</li></ul><dl><dt>list-item2</dt><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[</li></ul><dl><dt>list-item2</dt><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[</li></ul><dl><dt>}list-item2</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[</li></ul><dl><dt>}list-item2</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[]</li></ul><dl><dd>list-item2</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[]</li></ul><dl><dd>list-item2</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[]</li></ul><dl><dd>list-item2</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[]</li></ul><dl><dt>list-item2</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<ul><li>list-item1[]</li></ul><dl><dt>list-item2</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-/input-events/input-events-get-target-ranges-joining-dl-elements.tentative.html?Backspace	OK	169/440	passes
-	PASS	Backspace at "<dl><dd>[list-item1</dd></dl><dl><dd>list-item2</dd><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd></dl><dl><dd>list-item2</dd><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd></dl><dl><dd>list-item2]</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd></dl><dl><dd>list-item2]</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd></dl><dl><dd>list-item2]</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd></dl><dl><dd>}list-item2</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd></dl><dl><dt>list-item2</dt><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd></dl><dl><dt>list-item2</dt><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd></dl><dl><dt>list-item2]</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd></dl><dl><dt>list-item2]</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd></dl><dl><dt>list-item2]</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd></dl><dl><dt>}list-item2</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd><dd>list-item2</dd></dl><dl><dd>list-item3</dd><dd>list-item4]</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd><dd>list-item2</dd></dl><dl><dd>list-item3</dd><dt>list-item4]</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd><dd>list-item2</dd></dl><dl><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd><dd>list-item2</dd></dl><dl><dd>}list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd><dd>list-item2</dd></dl><dl><dd>}list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd><dd>list-item2</dd></dl><dl><dt>list-item3</dt><dd>list-item4]</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd><dd>list-item2</dd></dl><dl><dt>list-item3</dt><dt>list-item4]</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd><dd>list-item2</dd></dl><dl><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd><dd>list-item2</dd></dl><dl><dt>}list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd><dd>list-item2</dd></dl><dl><dt>}list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd><dt>list-item2</dt></dl><dl><dd>list-item3</dd><dd>list-item4]</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd><dt>list-item2</dt></dl><dl><dd>list-item3</dd><dt>list-item4]</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd><dt>list-item2</dt></dl><dl><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd><dt>list-item2</dt></dl><dl><dd>}list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd><dt>list-item2</dt></dl><dl><dd>}list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd><dt>list-item2</dt></dl><dl><dt>list-item3</dt><dd>list-item4]</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd><dt>list-item2</dt></dl><dl><dt>list-item3</dt><dt>list-item4]</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd><dt>list-item2</dt></dl><dl><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd><dt>list-item2</dt></dl><dl><dt>}list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>[list-item1</dd><dt>list-item2</dt></dl><dl><dt>}list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><dl><dd>list-item3]</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><dl><dd>list-item3]</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><dl><dd>list-item3]</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><dl><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><dl><dd>}list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><dl><dd>}list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><dl><dt>list-item3]</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><dl><dt>list-item3]</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><dl><dt>list-item3]</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><dl><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><dl><dt>}list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><dl><dt>}list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dd>list-item3]</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dd>list-item3]</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dd>list-item3]</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dd>}list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dd>}list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dt>list-item3]</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dt>list-item3]</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dt>list-item3]</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dt>}list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dt>}list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><dl><dd>list-item3]</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><dl><dd>list-item3]</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><dl><dd>list-item3]</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><dl><dt>list-item3]</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><dl><dt>list-item3]</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><dl><dt>list-item3]</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><dl><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><dl><dt>}list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><dl><dt>}list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dd>list-item3]</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dd>list-item3]</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dd>list-item3]</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dd>}list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dd>}list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dt>list-item3]</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dt>list-item3]</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dt>list-item3]</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dt>}list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dt>}list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1[</dd></dl><dl><dd>list-item2]</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1[</dd></dl><dl><dd>list-item2]</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1[</dd></dl><dl><dd>list-item2]</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1[</dd></dl><dl><dd>}list-item2</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1[</dd></dl><dl><dd>}list-item2</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1[</dd></dl><dl><dd>}list-item2</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1[</dd></dl><dl><dt>list-item2]</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1[</dd></dl><dl><dt>list-item2]</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1[</dd></dl><dl><dt>list-item2]</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1[</dd></dl><dl><dt>}list-item2</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1[</dd></dl><dl><dt>}list-item2</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dd>list-item1[</dd></dl><dl><dt>}list-item2</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>[list-item1</dt></dl><dl><dd>list-item2</dd><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>[list-item1</dt></dl><dl><dd>list-item2]</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>[list-item1</dt></dl><dl><dd>list-item2]</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>[list-item1</dt></dl><dl><dd>list-item2]</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>[list-item1</dt></dl><dl><dt>list-item2</dt><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>[list-item1</dt></dl><dl><dt>list-item2]</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>[list-item1</dt></dl><dl><dt>list-item2]</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>[list-item1</dt></dl><dl><dt>list-item2]</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>[list-item1</dt></dl><dl><dt>}list-item2</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>[list-item1</dt><dd>list-item2</dd></dl><dl><dd>list-item3</dd><dd>list-item4]</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>[list-item1</dt><dd>list-item2</dd></dl><dl><dd>list-item3</dd><dt>list-item4]</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>[list-item1</dt><dd>list-item2</dd></dl><dl><dt>list-item3</dt><dd>list-item4]</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>[list-item1</dt><dd>list-item2</dd></dl><dl><dt>list-item3</dt><dt>list-item4]</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>[list-item1</dt><dd>list-item2</dd></dl><dl><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>[list-item1</dt><dd>list-item2</dd></dl><dl><dt>}list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>[list-item1</dt><dd>list-item2</dd></dl><dl><dt>}list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>[list-item1</dt><dt>list-item2</dt></dl><dl><dd>list-item3</dd><dd>list-item4]</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>[list-item1</dt><dt>list-item2</dt></dl><dl><dd>list-item3</dd><dt>list-item4]</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>[list-item1</dt><dt>list-item2</dt></dl><dl><dt>list-item3</dt><dd>list-item4]</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>[list-item1</dt><dt>list-item2</dt></dl><dl><dt>list-item3</dt><dt>list-item4]</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>[list-item1</dt><dt>list-item2</dt></dl><dl><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>[list-item1</dt><dt>list-item2</dt></dl><dl><dt>}list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>[list-item1</dt><dt>list-item2</dt></dl><dl><dt>}list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><dl><dd>list-item3]</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><dl><dd>list-item3]</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><dl><dd>list-item3]</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><dl><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><dl><dd>}list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><dl><dd>}list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><dl><dt>list-item3]</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><dl><dt>list-item3]</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><dl><dt>list-item3]</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><dl><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><dl><dt>}list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><dl><dt>}list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dd>list-item3]</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dd>list-item3]</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dd>list-item3]</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dd>}list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dd>}list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dt>list-item3]</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dt>list-item3]</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dt>list-item3]</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dt>}list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dt>}list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><dl><dd>list-item3]</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><dl><dd>list-item3]</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><dl><dd>list-item3]</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><dl><dt>list-item3]</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><dl><dt>list-item3]</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><dl><dt>list-item3]</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><dl><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><dl><dt>}list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><dl><dt>}list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dd>list-item3]</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dd>list-item3]</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dd>list-item3]</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dd>}list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dd>}list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dt>list-item3]</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dt>list-item3]</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dt>list-item3]</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dt>}list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dt>}list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1[</dt></dl><dl><dd>list-item2]</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1[</dt></dl><dl><dd>list-item2]</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1[</dt></dl><dl><dd>list-item2]</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1[</dt></dl><dl><dd>}list-item2</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1[</dt></dl><dl><dd>}list-item2</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1[</dt></dl><dl><dd>}list-item2</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1[</dt></dl><dl><dt>list-item2]</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1[</dt></dl><dl><dt>list-item2]</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1[</dt></dl><dl><dt>list-item2]</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1[</dt></dl><dl><dt>}list-item2</dt></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1[</dt></dl><dl><dt>}list-item2</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Backspace at "<dl><dt>list-item1[</dt></dl><dl><dt>}list-item2</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-/input-events/input-events-get-target-ranges-joining-dl-elements.tentative.html?Delete	OK	204/440	passes
-	PASS	Delete at "<dl><dd>[list-item1</dd></dl><dl><dd>list-item2</dd><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd></dl><dl><dd>list-item2</dd><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd></dl><dl><dd>list-item2]</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd></dl><dl><dd>list-item2]</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd></dl><dl><dd>list-item2]</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd></dl><dl><dd>}list-item2</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd></dl><dl><dt>list-item2</dt><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd></dl><dl><dt>list-item2</dt><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd></dl><dl><dt>list-item2]</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd></dl><dl><dt>list-item2]</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd></dl><dl><dt>list-item2]</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd></dl><dl><dt>}list-item2</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd><dd>list-item2</dd></dl><dl><dd>list-item3</dd><dd>list-item4]</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd><dd>list-item2</dd></dl><dl><dd>list-item3</dd><dt>list-item4]</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd><dd>list-item2</dd></dl><dl><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd><dd>list-item2</dd></dl><dl><dd>}list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd><dd>list-item2</dd></dl><dl><dd>}list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd><dd>list-item2</dd></dl><dl><dt>list-item3</dt><dd>list-item4]</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd><dd>list-item2</dd></dl><dl><dt>list-item3</dt><dt>list-item4]</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd><dd>list-item2</dd></dl><dl><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd><dd>list-item2</dd></dl><dl><dt>}list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd><dd>list-item2</dd></dl><dl><dt>}list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd><dt>list-item2</dt></dl><dl><dd>list-item3</dd><dd>list-item4]</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd><dt>list-item2</dt></dl><dl><dd>list-item3</dd><dt>list-item4]</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd><dt>list-item2</dt></dl><dl><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd><dt>list-item2</dt></dl><dl><dd>}list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd><dt>list-item2</dt></dl><dl><dd>}list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd><dt>list-item2</dt></dl><dl><dt>list-item3</dt><dd>list-item4]</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd><dt>list-item2</dt></dl><dl><dt>list-item3</dt><dt>list-item4]</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd><dt>list-item2</dt></dl><dl><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd><dt>list-item2</dt></dl><dl><dt>}list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>[list-item1</dd><dt>list-item2</dt></dl><dl><dt>}list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><dl><dd>list-item3]</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><dl><dd>list-item3]</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><dl><dd>list-item3]</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><dl><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><dl><dd>}list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><dl><dd>}list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><dl><dt>list-item3]</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><dl><dt>list-item3]</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><dl><dt>list-item3]</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><dl><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><dl><dt>}list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><dl><dt>}list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dd>list-item3]</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dd>list-item3]</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dd>list-item3]</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dd>}list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dd>}list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dt>list-item3]</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dt>list-item3]</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dt>list-item3]</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dt>}list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dt>}list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>list-item2[]</dd></dl><dl><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>list-item2[]</dd></dl><dl><dd>list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>list-item2[]</dd></dl><dl><dd>list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>list-item2[]</dd></dl><dl><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>list-item2[]</dd></dl><dl><dt>list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dd>list-item2[]</dd></dl><dl><dt>list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><dl><dd>list-item3]</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><dl><dd>list-item3]</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><dl><dd>list-item3]</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><dl><dt>list-item3]</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><dl><dt>list-item3]</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><dl><dt>list-item3]</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><dl><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><dl><dt>}list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><dl><dt>}list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dd>list-item3]</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dd>list-item3]</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dd>list-item3]</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dd>}list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dd>}list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dt>list-item3]</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dt>list-item3]</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dt>list-item3]</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dt>}list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dt>}list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>list-item2[]</dt></dl><dl><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>list-item2[]</dt></dl><dl><dd>list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>list-item2[]</dt></dl><dl><dd>list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>list-item2[]</dt></dl><dl><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>list-item2[]</dt></dl><dl><dt>list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1</dd><dt>list-item2[]</dt></dl><dl><dt>list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1[</dd></dl><dl><dd>list-item2]</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1[</dd></dl><dl><dd>list-item2]</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1[</dd></dl><dl><dd>list-item2]</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1[</dd></dl><dl><dd>}list-item2</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1[</dd></dl><dl><dd>}list-item2</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1[</dd></dl><dl><dd>}list-item2</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1[</dd></dl><dl><dt>list-item2]</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1[</dd></dl><dl><dt>list-item2]</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1[</dd></dl><dl><dt>list-item2]</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1[</dd></dl><dl><dt>}list-item2</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1[</dd></dl><dl><dt>}list-item2</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1[</dd></dl><dl><dt>}list-item2</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1[]</dd></dl><dl><dd>list-item2</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1[]</dd></dl><dl><dd>list-item2</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1[]</dd></dl><dl><dd>list-item2</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1[]</dd></dl><dl><dt>list-item2</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1[]</dd></dl><dl><dt>list-item2</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dd>list-item1[]</dd></dl><dl><dt>list-item2</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>[list-item1</dt></dl><dl><dd>list-item2</dd><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>[list-item1</dt></dl><dl><dd>list-item2]</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>[list-item1</dt></dl><dl><dd>list-item2]</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>[list-item1</dt></dl><dl><dd>list-item2]</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>[list-item1</dt></dl><dl><dt>list-item2</dt><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>[list-item1</dt></dl><dl><dt>list-item2]</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>[list-item1</dt></dl><dl><dt>list-item2]</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>[list-item1</dt></dl><dl><dt>list-item2]</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>[list-item1</dt></dl><dl><dt>}list-item2</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>[list-item1</dt><dd>list-item2</dd></dl><dl><dd>list-item3</dd><dd>list-item4]</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>[list-item1</dt><dd>list-item2</dd></dl><dl><dd>list-item3</dd><dt>list-item4]</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>[list-item1</dt><dd>list-item2</dd></dl><dl><dt>list-item3</dt><dd>list-item4]</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>[list-item1</dt><dd>list-item2</dd></dl><dl><dt>list-item3</dt><dt>list-item4]</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>[list-item1</dt><dd>list-item2</dd></dl><dl><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>[list-item1</dt><dd>list-item2</dd></dl><dl><dt>}list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>[list-item1</dt><dd>list-item2</dd></dl><dl><dt>}list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>[list-item1</dt><dt>list-item2</dt></dl><dl><dd>list-item3</dd><dd>list-item4]</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>[list-item1</dt><dt>list-item2</dt></dl><dl><dd>list-item3</dd><dt>list-item4]</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>[list-item1</dt><dt>list-item2</dt></dl><dl><dt>list-item3</dt><dd>list-item4]</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>[list-item1</dt><dt>list-item2</dt></dl><dl><dt>list-item3</dt><dt>list-item4]</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>[list-item1</dt><dt>list-item2</dt></dl><dl><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>[list-item1</dt><dt>list-item2</dt></dl><dl><dt>}list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>[list-item1</dt><dt>list-item2</dt></dl><dl><dt>}list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><dl><dd>list-item3]</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><dl><dd>list-item3]</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><dl><dd>list-item3]</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><dl><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><dl><dd>}list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><dl><dd>}list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><dl><dt>list-item3]</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><dl><dt>list-item3]</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><dl><dt>list-item3]</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><dl><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><dl><dt>}list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>[list-item2</dd></dl><dl><dt>}list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dd>list-item3]</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dd>list-item3]</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dd>list-item3]</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dd>}list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dd>}list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dt>list-item3]</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dt>list-item3]</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dt>list-item3]</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dt>}list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dt>}list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>list-item2[]</dd></dl><dl><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>list-item2[]</dd></dl><dl><dd>list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>list-item2[]</dd></dl><dl><dd>list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>list-item2[]</dd></dl><dl><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>list-item2[]</dd></dl><dl><dt>list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dd>list-item2[]</dd></dl><dl><dt>list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><dl><dd>list-item3]</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><dl><dd>list-item3]</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><dl><dd>list-item3]</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><dl><dt>list-item3]</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><dl><dt>list-item3]</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><dl><dt>list-item3]</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><dl><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><dl><dt>}list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><dl><dt>}list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dd>list-item3]</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dd>list-item3]</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dd>list-item3]</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dd>}list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dd>}list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dd>}list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dt>list-item3]</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dt>list-item3]</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dt>list-item3]</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dt>}list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dt>}list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dt>}list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>list-item2[]</dt></dl><dl><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>list-item2[]</dt></dl><dl><dd>list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>list-item2[]</dt></dl><dl><dd>list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>list-item2[]</dt></dl><dl><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>list-item2[]</dt></dl><dl><dt>list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1</dt><dt>list-item2[]</dt></dl><dl><dt>list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1[</dt></dl><dl><dd>list-item2]</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1[</dt></dl><dl><dd>list-item2]</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1[</dt></dl><dl><dd>list-item2]</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1[</dt></dl><dl><dd>}list-item2</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1[</dt></dl><dl><dd>}list-item2</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1[</dt></dl><dl><dd>}list-item2</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1[</dt></dl><dl><dt>list-item2]</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1[</dt></dl><dl><dt>list-item2]</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1[</dt></dl><dl><dt>list-item2]</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1[</dt></dl><dl><dt>}list-item2</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1[</dt></dl><dl><dt>}list-item2</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1[</dt></dl><dl><dt>}list-item2</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1[]</dt></dl><dl><dd>list-item2</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1[]</dt></dl><dl><dd>list-item2</dd><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1[]</dt></dl><dl><dd>list-item2</dd><dt>list-item3</dt></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1[]</dt></dl><dl><dt>list-item2</dt><dd>list-item3</dd></dl>" - comparing innerHTML
-	PASS	Delete at "<dl><dt>list-item1[]</dt></dl><dl><dt>list-item2</dt><dt>list-item3</dt></dl>" - comparing innerHTML
-/input-events/input-events-get-target-ranges-non-collapsed-selection.tentative.html?Backspace	OK	30/70	passes
-	PASS	Backspace at "<div><p>abc   [</p>]   def</div>" - comparing innerHTML
-	PASS	Backspace at "<div><p>abc[</p>]def</div>" - comparing innerHTML
-	PASS	Backspace at "<div>abc   [<p>]   def<br>ghi</p></div>" - comparing innerHTML
-	PASS	Backspace at "<div>abc <ul><li>  def  [</li></ul>] ghi</div>" - comparing innerHTML
-	PASS	Backspace at "<div>abc [<hr>] def</div>" - comparing innerHTML
-	PASS	Backspace at "<div>abc [<hr>]def</div>" - comparing innerHTML
-	PASS	Backspace at "<div>abc<ul><li>def</li><li>ghi[</li></ul>]jkl</div>" - comparing innerHTML
-	PASS	Backspace at "<div>abc<ul><li>def[</li></ul>]ghi</div>" - comparing innerHTML
-	PASS	Backspace at "<div>abc<ul><li>def[</li><li>]ghi</li></ul>jkl</div>" - comparing innerHTML
-	PASS	Backspace at "<div>abc<ul><li>def[</li><li>ghi</li></ul>]jkl</div>" - comparing innerHTML
-	PASS	Backspace at "<div>abc[<hr>]def</div>" - comparing innerHTML
-	PASS	Backspace at "<div>abc[<p>]def<br>ghi</p></div>" - comparing innerHTML
-	PASS	Backspace at "<div>abc[<ul><li>]def</li><li>ghi</li></ul>jkl</div>" - comparing innerHTML
-	PASS	Backspace at "<p>ab[c </p><p> d]ef</p>" - comparing innerHTML
-	PASS	Backspace at "<p>ab[c </p><p>] def</p>" - comparing innerHTML
-	PASS	Backspace at "<p>ab[c</p><p>d]ef</p>" - comparing innerHTML
-	PASS	Backspace at "<p>abc   [</p><p>]   def</p>" - comparing innerHTML
-	PASS	Backspace at "<p>abc [</p><p> ]def</p>" - comparing innerHTML
-	PASS	Backspace at "<p>abc [</p><p>] def</p>" - comparing innerHTML
-	PASS	Backspace at "<p>abc[</p><p>}<br></p>" - comparing innerHTML
-	PASS	Backspace at "<p>abc[<img>]def</p>" - comparing innerHTML
-	PASS	Backspace at "<p>abc[<span contenteditable="false">def</span>]ghi</p>" - comparing innerHTML
-	PASS	Backspace at "<p>abc{<br>}def</p>" - comparing innerHTML
-	PASS	Backspace at "<p>{ abc }</p>" - comparing innerHTML
-	PASS	Backspace at "<p>{<img>}</p>" - comparing innerHTML
-	PASS	Backspace at "<p>{<img>}<br></p>" - comparing innerHTML
-	PASS	Backspace at "<p>{abc}<br></p>" - comparing innerHTML
-	PASS	Backspace at "<table><tr><td>ab[c</td><td>d]ef</td></tr></table>" - comparing innerHTML
-	PASS	Backspace at "<table><tr><td>ab[c</td><td>def</td></tr></table><table><tr><td>ghi</td><td>j]kl</td></tr></table>" - comparing innerHTML
-	PASS	Backspace at "<table><tr><td>ab[c</td><td>def</td></tr><tr><td>ghi</td><td>j]kl</td></tr></table>" - comparing innerHTML
-/input-events/input-events-get-target-ranges-non-collapsed-selection.tentative.html?Delete	OK	30/70	passes
-	PASS	Delete at "<div><p>abc   [</p>]   def</div>" - comparing innerHTML
-	PASS	Delete at "<div><p>abc[</p>]def</div>" - comparing innerHTML
-	PASS	Delete at "<div>abc   [<p>]   def<br>ghi</p></div>" - comparing innerHTML
-	PASS	Delete at "<div>abc <ul><li>  def  [</li></ul>] ghi</div>" - comparing innerHTML
-	PASS	Delete at "<div>abc [<hr>] def</div>" - comparing innerHTML
-	PASS	Delete at "<div>abc [<hr>]def</div>" - comparing innerHTML
-	PASS	Delete at "<div>abc<ul><li>def</li><li>ghi[</li></ul>]jkl</div>" - comparing innerHTML
-	PASS	Delete at "<div>abc<ul><li>def[</li></ul>]ghi</div>" - comparing innerHTML
-	PASS	Delete at "<div>abc<ul><li>def[</li><li>]ghi</li></ul>jkl</div>" - comparing innerHTML
-	PASS	Delete at "<div>abc<ul><li>def[</li><li>ghi</li></ul>]jkl</div>" - comparing innerHTML
-	PASS	Delete at "<div>abc[<hr>]def</div>" - comparing innerHTML
-	PASS	Delete at "<div>abc[<p>]def<br>ghi</p></div>" - comparing innerHTML
-	PASS	Delete at "<div>abc[<ul><li>]def</li><li>ghi</li></ul>jkl</div>" - comparing innerHTML
-	PASS	Delete at "<p>ab[c </p><p> d]ef</p>" - comparing innerHTML
-	PASS	Delete at "<p>ab[c </p><p>] def</p>" - comparing innerHTML
-	PASS	Delete at "<p>ab[c</p><p>d]ef</p>" - comparing innerHTML
-	PASS	Delete at "<p>abc   [</p><p>]   def</p>" - comparing innerHTML
-	PASS	Delete at "<p>abc [</p><p> ]def</p>" - comparing innerHTML
-	PASS	Delete at "<p>abc [</p><p>] def</p>" - comparing innerHTML
-	PASS	Delete at "<p>abc[</p><p>}<br></p>" - comparing innerHTML
-	PASS	Delete at "<p>abc[<img>]def</p>" - comparing innerHTML
-	PASS	Delete at "<p>abc[<span contenteditable="false">def</span>]ghi</p>" - comparing innerHTML
-	PASS	Delete at "<p>abc{<br>}def</p>" - comparing innerHTML
-	PASS	Delete at "<p>{ abc }</p>" - comparing innerHTML
-	PASS	Delete at "<p>{<img>}</p>" - comparing innerHTML
-	PASS	Delete at "<p>{<img>}<br></p>" - comparing innerHTML
-	PASS	Delete at "<p>{abc}<br></p>" - comparing innerHTML
-	PASS	Delete at "<table><tr><td>ab[c</td><td>d]ef</td></tr></table>" - comparing innerHTML
-	PASS	Delete at "<table><tr><td>ab[c</td><td>def</td></tr></table><table><tr><td>ghi</td><td>j]kl</td></tr></table>" - comparing innerHTML
-	PASS	Delete at "<table><tr><td>ab[c</td><td>def</td></tr><tr><td>ghi</td><td>j]kl</td></tr></table>" - comparing innerHTML
-/input-events/input-events-get-target-ranges-non-collapsed-selection.tentative.html?TypingA	OK	30/70	passes
-	PASS	TypingA at "<div><p>abc   [</p>]   def</div>" - comparing innerHTML
-	PASS	TypingA at "<div><p>abc[</p>]def</div>" - comparing innerHTML
-	PASS	TypingA at "<div>abc   [<p>]   def<br>ghi</p></div>" - comparing innerHTML
-	PASS	TypingA at "<div>abc <ul><li>  def  [</li></ul>] ghi</div>" - comparing innerHTML
-	PASS	TypingA at "<div>abc [<hr>] def</div>" - comparing innerHTML
-	PASS	TypingA at "<div>abc [<hr>]def</div>" - comparing innerHTML
-	PASS	TypingA at "<div>abc<ul><li>def</li><li>ghi[</li></ul>]jkl</div>" - comparing innerHTML
-	PASS	TypingA at "<div>abc<ul><li>def[</li></ul>]ghi</div>" - comparing innerHTML
-	PASS	TypingA at "<div>abc<ul><li>def[</li><li>]ghi</li></ul>jkl</div>" - comparing innerHTML
-	PASS	TypingA at "<div>abc<ul><li>def[</li><li>ghi</li></ul>]jkl</div>" - comparing innerHTML
-	PASS	TypingA at "<div>abc[<hr>]def</div>" - comparing innerHTML
-	PASS	TypingA at "<div>abc[<p>]def<br>ghi</p></div>" - comparing innerHTML
-	PASS	TypingA at "<div>abc[<ul><li>]def</li><li>ghi</li></ul>jkl</div>" - comparing innerHTML
-	PASS	TypingA at "<p>ab[c </p><p> d]ef</p>" - comparing innerHTML
-	PASS	TypingA at "<p>ab[c </p><p>] def</p>" - comparing innerHTML
-	PASS	TypingA at "<p>ab[c</p><p>d]ef</p>" - comparing innerHTML
-	PASS	TypingA at "<p>abc   [</p><p>]   def</p>" - comparing innerHTML
-	PASS	TypingA at "<p>abc [</p><p> ]def</p>" - comparing innerHTML
-	PASS	TypingA at "<p>abc [</p><p>] def</p>" - comparing innerHTML
-	PASS	TypingA at "<p>abc[</p><p>}<br></p>" - comparing innerHTML
-	PASS	TypingA at "<p>abc[<img>]def</p>" - comparing innerHTML
-	PASS	TypingA at "<p>abc[<span contenteditable="false">def</span>]ghi</p>" - comparing innerHTML
-	PASS	TypingA at "<p>abc{<br>}def</p>" - comparing innerHTML
-	PASS	TypingA at "<p>{ abc }</p>" - comparing innerHTML
-	PASS	TypingA at "<p>{<img>}</p>" - comparing innerHTML
-	PASS	TypingA at "<p>{<img>}<br></p>" - comparing innerHTML
-	PASS	TypingA at "<p>{abc}<br></p>" - comparing innerHTML
-	PASS	TypingA at "<table><tr><td>ab[c</td><td>d]ef</td></tr></table>" - comparing innerHTML
-	PASS	TypingA at "<table><tr><td>ab[c</td><td>def</td></tr></table><table><tr><td>ghi</td><td>j]kl</td></tr></table>" - comparing innerHTML
-	PASS	TypingA at "<table><tr><td>ab[c</td><td>def</td></tr><tr><td>ghi</td><td>j]kl</td></tr></table>" - comparing innerHTML
+/input-events/input-events-get-target-ranges-joining-dl-element-and-another-list.tentative.html?Backspace	OK	104/144
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><ol><li>list-item3]</li></ol>"
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><ul><li>list-item3]</li></ul>"
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dd}>list-item2</dd></dl><ol><li>[]list-item3</li></ol>"
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dd}>list-item2</dd></dl><ul><li>[]list-item3</li></ul>"
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><ol><li>}list-item3</li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><ul><li>}list-item3</li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dt}>list-item2</dt></dl><ol><li>[]list-item3</li></ol>"
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dt}>list-item2</dt></dl><ul><li>[]list-item3</li></ul>"
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dd}>list-item2</dd></dl><ol><li>[]list-item3</li></ol>"
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dd}>list-item2</dd></dl><ul><li>[]list-item3</li></ul>"
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><ol><li>list-item3]</li></ol>"
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><ol><li>}list-item3</li></ol>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><ul><li>list-item3]</li></ul>"
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><ul><li>}list-item3</li></ul>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dt}>list-item2</dt></dl><ol><li>[]list-item3</li></ol>"
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dt}>list-item2</dt></dl><ul><li>[]list-item3</li></ul>"
+	FAIL	Backspace at "<ol><li>list-item1</li></ol><dl><dd>[]list-item2</dd></dl>"
+	FAIL	Backspace at "<ol><li>list-item1</li></ol><dl><dd>[]list-item2</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1</li></ol><dl><dd>[]list-item2</dd><dd>list-item3</dd></dl>"
+	FAIL	Backspace at "<ol><li>list-item1</li></ol><dl><dd>[]list-item2</dd><dd>list-item3</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1</li></ol><dl><dd>[]list-item2</dd><dt>list-item3</dt></dl>"
+	FAIL	Backspace at "<ol><li>list-item1</li></ol><dl><dd>[]list-item2</dd><dt>list-item3</dt></dl>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1</li></ol><dl><dt>[]list-item2</dt></dl>"
+	FAIL	Backspace at "<ol><li>list-item1</li></ol><dl><dt>[]list-item2</dt></dl>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1</li></ol><dl><dt>[]list-item2</dt><dd>list-item3</dd></dl>"
+	FAIL	Backspace at "<ol><li>list-item1</li></ol><dl><dt>[]list-item2</dt><dd>list-item3</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<ol><li>list-item1</li></ol><dl><dt>[]list-item2</dt><dt>list-item3</dt></dl>"
+	FAIL	Backspace at "<ol><li>list-item1</li></ol><dl><dt>[]list-item2</dt><dt>list-item3</dt></dl>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1</li></ul><dl><dd>[]list-item2</dd></dl>"
+	FAIL	Backspace at "<ul><li>list-item1</li></ul><dl><dd>[]list-item2</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1</li></ul><dl><dd>[]list-item2</dd><dd>list-item3</dd></dl>"
+	FAIL	Backspace at "<ul><li>list-item1</li></ul><dl><dd>[]list-item2</dd><dd>list-item3</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1</li></ul><dl><dd>[]list-item2</dd><dt>list-item3</dt></dl>"
+	FAIL	Backspace at "<ul><li>list-item1</li></ul><dl><dd>[]list-item2</dd><dt>list-item3</dt></dl>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1</li></ul><dl><dt>[]list-item2</dt></dl>"
+	FAIL	Backspace at "<ul><li>list-item1</li></ul><dl><dt>[]list-item2</dt></dl>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1</li></ul><dl><dt>[]list-item2</dt><dd>list-item3</dd></dl>"
+	FAIL	Backspace at "<ul><li>list-item1</li></ul><dl><dt>[]list-item2</dt><dd>list-item3</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<ul><li>list-item1</li></ul><dl><dt>[]list-item2</dt><dt>list-item3</dt></dl>"
+	FAIL	Backspace at "<ul><li>list-item1</li></ul><dl><dt>[]list-item2</dt><dt>list-item3</dt></dl>" - comparing innerHTML
+/input-events/input-events-get-target-ranges-joining-dl-element-and-another-list.tentative.html?Delete	OK	124/152
+	FAIL	Delete at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><ol><li>list-item3]</li></ol>"
+	FAIL	Delete at "<dl><dd>list-item1</dd><dd>[list-item2</dd></dl><ul><li>list-item3]</li></ul>"
+	FAIL	Delete at "<dl><dd>list-item1</dd><dd>list-item2[]</dd></dl><ol><li>list-item3</li></ol>"
+	FAIL	Delete at "<dl><dd>list-item1</dd><dd>list-item2[]</dd></dl><ul><li>list-item3</li></ul>"
+	FAIL	Delete at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><ol><li>}list-item3</li></ol>" - comparing innerHTML
+	FAIL	Delete at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><ul><li>}list-item3</li></ul>" - comparing innerHTML
+	FAIL	Delete at "<dl><dd>list-item1</dd><dt>list-item2[]</dt></dl><ol><li>list-item3</li></ol>"
+	FAIL	Delete at "<dl><dd>list-item1</dd><dt>list-item2[]</dt></dl><ul><li>list-item3</li></ul>"
+	FAIL	Delete at "<dl><dt>list-item1</dt><dd>list-item2[]</dd></dl><ol><li>list-item3</li></ol>"
+	FAIL	Delete at "<dl><dt>list-item1</dt><dd>list-item2[]</dd></dl><ul><li>list-item3</li></ul>"
+	FAIL	Delete at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><ol><li>list-item3]</li></ol>"
+	FAIL	Delete at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><ol><li>}list-item3</li></ol>" - comparing innerHTML
+	FAIL	Delete at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><ul><li>list-item3]</li></ul>"
+	FAIL	Delete at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><ul><li>}list-item3</li></ul>" - comparing innerHTML
+	FAIL	Delete at "<dl><dt>list-item1</dt><dt>list-item2[]</dt></dl><ol><li>list-item3</li></ol>"
+	FAIL	Delete at "<dl><dt>list-item1</dt><dt>list-item2[]</dt></dl><ul><li>list-item3</li></ul>"
+	FAIL	Delete at "<ol><li>list-item1[]</li></ol><dl><dd>list-item2</dd></dl>"
+	FAIL	Delete at "<ol><li>list-item1[]</li></ol><dl><dd>list-item2</dd><dd>list-item3</dd></dl>"
+	FAIL	Delete at "<ol><li>list-item1[]</li></ol><dl><dd>list-item2</dd><dt>list-item3</dt></dl>"
+	FAIL	Delete at "<ol><li>list-item1[]</li></ol><dl><dt>list-item2</dt></dl>"
+	FAIL	Delete at "<ol><li>list-item1[]</li></ol><dl><dt>list-item2</dt><dd>list-item3</dd></dl>"
+	FAIL	Delete at "<ol><li>list-item1[]</li></ol><dl><dt>list-item2</dt><dt>list-item3</dt></dl>"
+	FAIL	Delete at "<ul><li>list-item1[]</li></ul><dl><dd>list-item2</dd></dl>"
+	FAIL	Delete at "<ul><li>list-item1[]</li></ul><dl><dd>list-item2</dd><dd>list-item3</dd></dl>"
+	FAIL	Delete at "<ul><li>list-item1[]</li></ul><dl><dd>list-item2</dd><dt>list-item3</dt></dl>"
+	FAIL	Delete at "<ul><li>list-item1[]</li></ul><dl><dt>list-item2</dt></dl>"
+	FAIL	Delete at "<ul><li>list-item1[]</li></ul><dl><dt>list-item2</dt><dd>list-item3</dd></dl>"
+	FAIL	Delete at "<ul><li>list-item1[]</li></ul><dl><dt>list-item2</dt><dt>list-item3</dt></dl>"
+/input-events/input-events-get-target-ranges-joining-dl-elements.tentative.html?Backspace	OK	341/440
+	FAIL	Backspace at "<dl><dd>list-item1</dd></dl><dl><dd>[]list-item2</dd></dl>"
+	FAIL	Backspace at "<dl><dd>list-item1</dd></dl><dl><dd>[]list-item2</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dd>list-item1</dd></dl><dl><dd>[]list-item2</dd><dd>list-item3</dd></dl>"
+	FAIL	Backspace at "<dl><dd>list-item1</dd></dl><dl><dd>[]list-item2</dd><dd>list-item3</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dd>list-item1</dd></dl><dl><dd>[]list-item2</dd><dt>list-item3</dt></dl>"
+	FAIL	Backspace at "<dl><dd>list-item1</dd></dl><dl><dd>[]list-item2</dd><dt>list-item3</dt></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dd>list-item1</dd></dl><dl><dt>[]list-item2</dt></dl>"
+	FAIL	Backspace at "<dl><dd>list-item1</dd></dl><dl><dt>[]list-item2</dt></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dd>list-item1</dd></dl><dl><dt>[]list-item2</dt><dd>list-item3</dd></dl>"
+	FAIL	Backspace at "<dl><dd>list-item1</dd></dl><dl><dt>[]list-item2</dt><dd>list-item3</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dd>list-item1</dd></dl><dl><dt>[]list-item2</dt><dt>list-item3</dt></dl>"
+	FAIL	Backspace at "<dl><dd>list-item1</dd></dl><dl><dt>[]list-item2</dt><dt>list-item3</dt></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dd>list-item2</dd></dl><dl><dd>[]list-item3</dd></dl>"
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dd>list-item2</dd></dl><dl><dd>[]list-item3</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dd>list-item2</dd></dl><dl><dd>[]list-item3</dd><dd>list-item4</dd></dl>"
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dd>list-item2</dd></dl><dl><dd>[]list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dd>list-item2</dd></dl><dl><dd>[]list-item3</dd><dt>list-item4</dt></dl>"
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dd>list-item2</dd></dl><dl><dd>[]list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dd>list-item2</dd></dl><dl><dt>[]list-item3</dt></dl>"
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dd>list-item2</dd></dl><dl><dt>[]list-item3</dt></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dd>list-item2</dd></dl><dl><dt>[]list-item3</dt><dd>list-item4</dd></dl>"
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dd>list-item2</dd></dl><dl><dt>[]list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dd>list-item2</dd></dl><dl><dt>[]list-item3</dt><dt>list-item4</dt></dl>"
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dd>list-item2</dd></dl><dl><dt>[]list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dd>list-item3]</dd></dl>"
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dt>list-item3]</dt></dl>"
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><dl><dd>}list-item3</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><dl><dd>}list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><dl><dd>}list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dt>list-item2</dt></dl><dl><dd>[]list-item3</dd></dl>"
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dt>list-item2</dt></dl><dl><dd>[]list-item3</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dt>list-item2</dt></dl><dl><dd>[]list-item3</dd><dd>list-item4</dd></dl>"
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dt>list-item2</dt></dl><dl><dd>[]list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dt>list-item2</dt></dl><dl><dd>[]list-item3</dd><dt>list-item4</dt></dl>"
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dt>list-item2</dt></dl><dl><dd>[]list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dt>list-item2</dt></dl><dl><dt>[]list-item3</dt></dl>"
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dt>list-item2</dt></dl><dl><dt>[]list-item3</dt></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dt>list-item2</dt></dl><dl><dt>[]list-item3</dt><dd>list-item4</dd></dl>"
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dt>list-item2</dt></dl><dl><dt>[]list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dt>list-item2</dt></dl><dl><dt>[]list-item3</dt><dt>list-item4</dt></dl>"
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dt>list-item2</dt></dl><dl><dt>[]list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dd>list-item3]</dd></dl>"
+	FAIL	Backspace at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dt>list-item3]</dt></dl>"
+	FAIL	Backspace at "<dl><dd>list-item1[</dd></dl><dl><dd>list-item2]</dd></dl>"
+	FAIL	Backspace at "<dl><dd>list-item1[</dd></dl><dl><dt>list-item2]</dt></dl>"
+	FAIL	Backspace at "<dl><dt>[list-item1</dt></dl><dl><dd>list-item2</dd><dd>}list-item3</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>[list-item1</dt></dl><dl><dd>}list-item2</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>[list-item1</dt></dl><dl><dt>list-item2</dt><dd>}list-item3</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>[list-item1</dt><dd>list-item2</dd></dl><dl><dd>}list-item3</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>[list-item1</dt><dd>list-item2</dd></dl><dl><dd>}list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>[list-item1</dt><dd>list-item2</dd></dl><dl><dd>}list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>[list-item1</dt><dt>list-item2</dt></dl><dl><dd>}list-item3</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>[list-item1</dt><dt>list-item2</dt></dl><dl><dd>}list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>[list-item1</dt><dt>list-item2</dt></dl><dl><dd>}list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>list-item1</dt></dl><dl><dd>[]list-item2</dd></dl>"
+	FAIL	Backspace at "<dl><dt>list-item1</dt></dl><dl><dd>[]list-item2</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>list-item1</dt></dl><dl><dd>[]list-item2</dd><dd>list-item3</dd></dl>"
+	FAIL	Backspace at "<dl><dt>list-item1</dt></dl><dl><dd>[]list-item2</dd><dd>list-item3</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>list-item1</dt></dl><dl><dd>[]list-item2</dd><dt>list-item3</dt></dl>"
+	FAIL	Backspace at "<dl><dt>list-item1</dt></dl><dl><dd>[]list-item2</dd><dt>list-item3</dt></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>list-item1</dt></dl><dl><dt>[]list-item2</dt></dl>"
+	FAIL	Backspace at "<dl><dt>list-item1</dt></dl><dl><dt>[]list-item2</dt></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>list-item1</dt></dl><dl><dt>[]list-item2</dt><dd>list-item3</dd></dl>"
+	FAIL	Backspace at "<dl><dt>list-item1</dt></dl><dl><dt>[]list-item2</dt><dd>list-item3</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>list-item1</dt></dl><dl><dt>[]list-item2</dt><dt>list-item3</dt></dl>"
+	FAIL	Backspace at "<dl><dt>list-item1</dt></dl><dl><dt>[]list-item2</dt><dt>list-item3</dt></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dd>list-item2</dd></dl><dl><dd>[]list-item3</dd></dl>"
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dd>list-item2</dd></dl><dl><dd>[]list-item3</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dd>list-item2</dd></dl><dl><dd>[]list-item3</dd><dd>list-item4</dd></dl>"
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dd>list-item2</dd></dl><dl><dd>[]list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dd>list-item2</dd></dl><dl><dd>[]list-item3</dd><dt>list-item4</dt></dl>"
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dd>list-item2</dd></dl><dl><dd>[]list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dd>list-item2</dd></dl><dl><dt>[]list-item3</dt></dl>"
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dd>list-item2</dd></dl><dl><dt>[]list-item3</dt></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dd>list-item2</dd></dl><dl><dt>[]list-item3</dt><dd>list-item4</dd></dl>"
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dd>list-item2</dd></dl><dl><dt>[]list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dd>list-item2</dd></dl><dl><dt>[]list-item3</dt><dt>list-item4</dt></dl>"
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dd>list-item2</dd></dl><dl><dt>[]list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dd>list-item3]</dd></dl>"
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dt>list-item3]</dt></dl>"
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><dl><dd>}list-item3</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><dl><dd>}list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><dl><dd>}list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dt>list-item2</dt></dl><dl><dd>[]list-item3</dd></dl>"
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dt>list-item2</dt></dl><dl><dd>[]list-item3</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dt>list-item2</dt></dl><dl><dd>[]list-item3</dd><dd>list-item4</dd></dl>"
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dt>list-item2</dt></dl><dl><dd>[]list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dt>list-item2</dt></dl><dl><dd>[]list-item3</dd><dt>list-item4</dt></dl>"
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dt>list-item2</dt></dl><dl><dd>[]list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dt>list-item2</dt></dl><dl><dt>[]list-item3</dt></dl>"
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dt>list-item2</dt></dl><dl><dt>[]list-item3</dt></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dt>list-item2</dt></dl><dl><dt>[]list-item3</dt><dd>list-item4</dd></dl>"
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dt>list-item2</dt></dl><dl><dt>[]list-item3</dt><dd>list-item4</dd></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dt>list-item2</dt></dl><dl><dt>[]list-item3</dt><dt>list-item4</dt></dl>"
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dt>list-item2</dt></dl><dl><dt>[]list-item3</dt><dt>list-item4</dt></dl>" - comparing innerHTML
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dd>list-item3]</dd></dl>"
+	FAIL	Backspace at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dt>list-item3]</dt></dl>"
+	FAIL	Backspace at "<dl><dt>list-item1[</dt></dl><dl><dd>list-item2]</dd></dl>"
+	FAIL	Backspace at "<dl><dt>list-item1[</dt></dl><dl><dt>list-item2]</dt></dl>"
+/input-events/input-events-get-target-ranges-joining-dl-elements.tentative.html?Delete	OK	377/440
+	FAIL	Delete at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dd>list-item3]</dd></dl>"
+	FAIL	Delete at "<dl><dd>list-item1</dd><dd>list-item2[</dd></dl><dl><dt>list-item3]</dt></dl>"
+	FAIL	Delete at "<dl><dd>list-item1</dd><dd>list-item2[]</dd></dl><dl><dd>list-item3</dd></dl>"
+	FAIL	Delete at "<dl><dd>list-item1</dd><dd>list-item2[]</dd></dl><dl><dd>list-item3</dd><dd>list-item4</dd></dl>"
+	FAIL	Delete at "<dl><dd>list-item1</dd><dd>list-item2[]</dd></dl><dl><dd>list-item3</dd><dt>list-item4</dt></dl>"
+	FAIL	Delete at "<dl><dd>list-item1</dd><dd>list-item2[]</dd></dl><dl><dt>list-item3</dt></dl>"
+	FAIL	Delete at "<dl><dd>list-item1</dd><dd>list-item2[]</dd></dl><dl><dt>list-item3</dt><dd>list-item4</dd></dl>"
+	FAIL	Delete at "<dl><dd>list-item1</dd><dd>list-item2[]</dd></dl><dl><dt>list-item3</dt><dt>list-item4</dt></dl>"
+	FAIL	Delete at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><dl><dd>}list-item3</dd></dl>" - comparing innerHTML
+	FAIL	Delete at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><dl><dd>}list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
+	FAIL	Delete at "<dl><dd>list-item1</dd><dt>[list-item2</dt></dl><dl><dd>}list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
+	FAIL	Delete at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dd>list-item3]</dd></dl>"
+	FAIL	Delete at "<dl><dd>list-item1</dd><dt>list-item2[</dt></dl><dl><dt>list-item3]</dt></dl>"
+	FAIL	Delete at "<dl><dd>list-item1</dd><dt>list-item2[]</dt></dl><dl><dd>list-item3</dd></dl>"
+	FAIL	Delete at "<dl><dd>list-item1</dd><dt>list-item2[]</dt></dl><dl><dd>list-item3</dd><dd>list-item4</dd></dl>"
+	FAIL	Delete at "<dl><dd>list-item1</dd><dt>list-item2[]</dt></dl><dl><dd>list-item3</dd><dt>list-item4</dt></dl>"
+	FAIL	Delete at "<dl><dd>list-item1</dd><dt>list-item2[]</dt></dl><dl><dt>list-item3</dt></dl>"
+	FAIL	Delete at "<dl><dd>list-item1</dd><dt>list-item2[]</dt></dl><dl><dt>list-item3</dt><dd>list-item4</dd></dl>"
+	FAIL	Delete at "<dl><dd>list-item1</dd><dt>list-item2[]</dt></dl><dl><dt>list-item3</dt><dt>list-item4</dt></dl>"
+	FAIL	Delete at "<dl><dd>list-item1[</dd></dl><dl><dd>list-item2]</dd></dl>"
+	FAIL	Delete at "<dl><dd>list-item1[</dd></dl><dl><dt>list-item2]</dt></dl>"
+	FAIL	Delete at "<dl><dd>list-item1[]</dd></dl><dl><dd>list-item2</dd></dl>"
+	FAIL	Delete at "<dl><dd>list-item1[]</dd></dl><dl><dd>list-item2</dd><dd>list-item3</dd></dl>"
+	FAIL	Delete at "<dl><dd>list-item1[]</dd></dl><dl><dd>list-item2</dd><dt>list-item3</dt></dl>"
+	FAIL	Delete at "<dl><dd>list-item1[]</dd></dl><dl><dt>list-item2</dt></dl>"
+	FAIL	Delete at "<dl><dd>list-item1[]</dd></dl><dl><dt>list-item2</dt><dd>list-item3</dd></dl>"
+	FAIL	Delete at "<dl><dd>list-item1[]</dd></dl><dl><dt>list-item2</dt><dt>list-item3</dt></dl>"
+	FAIL	Delete at "<dl><dt>[list-item1</dt></dl><dl><dd>list-item2</dd><dd>}list-item3</dd></dl>" - comparing innerHTML
+	FAIL	Delete at "<dl><dt>[list-item1</dt></dl><dl><dd>}list-item2</dd></dl>" - comparing innerHTML
+	FAIL	Delete at "<dl><dt>[list-item1</dt></dl><dl><dt>list-item2</dt><dd>}list-item3</dd></dl>" - comparing innerHTML
+	FAIL	Delete at "<dl><dt>[list-item1</dt><dd>list-item2</dd></dl><dl><dd>}list-item3</dd></dl>" - comparing innerHTML
+	FAIL	Delete at "<dl><dt>[list-item1</dt><dd>list-item2</dd></dl><dl><dd>}list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
+	FAIL	Delete at "<dl><dt>[list-item1</dt><dd>list-item2</dd></dl><dl><dd>}list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
+	FAIL	Delete at "<dl><dt>[list-item1</dt><dt>list-item2</dt></dl><dl><dd>}list-item3</dd></dl>" - comparing innerHTML
+	FAIL	Delete at "<dl><dt>[list-item1</dt><dt>list-item2</dt></dl><dl><dd>}list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
+	FAIL	Delete at "<dl><dt>[list-item1</dt><dt>list-item2</dt></dl><dl><dd>}list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
+	FAIL	Delete at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dd>list-item3]</dd></dl>"
+	FAIL	Delete at "<dl><dt>list-item1</dt><dd>list-item2[</dd></dl><dl><dt>list-item3]</dt></dl>"
+	FAIL	Delete at "<dl><dt>list-item1</dt><dd>list-item2[]</dd></dl><dl><dd>list-item3</dd></dl>"
+	FAIL	Delete at "<dl><dt>list-item1</dt><dd>list-item2[]</dd></dl><dl><dd>list-item3</dd><dd>list-item4</dd></dl>"
+	FAIL	Delete at "<dl><dt>list-item1</dt><dd>list-item2[]</dd></dl><dl><dd>list-item3</dd><dt>list-item4</dt></dl>"
+	FAIL	Delete at "<dl><dt>list-item1</dt><dd>list-item2[]</dd></dl><dl><dt>list-item3</dt></dl>"
+	FAIL	Delete at "<dl><dt>list-item1</dt><dd>list-item2[]</dd></dl><dl><dt>list-item3</dt><dd>list-item4</dd></dl>"
+	FAIL	Delete at "<dl><dt>list-item1</dt><dd>list-item2[]</dd></dl><dl><dt>list-item3</dt><dt>list-item4</dt></dl>"
+	FAIL	Delete at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><dl><dd>}list-item3</dd></dl>" - comparing innerHTML
+	FAIL	Delete at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><dl><dd>}list-item3</dd><dd>list-item4</dd></dl>" - comparing innerHTML
+	FAIL	Delete at "<dl><dt>list-item1</dt><dt>[list-item2</dt></dl><dl><dd>}list-item3</dd><dt>list-item4</dt></dl>" - comparing innerHTML
+	FAIL	Delete at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dd>list-item3]</dd></dl>"
+	FAIL	Delete at "<dl><dt>list-item1</dt><dt>list-item2[</dt></dl><dl><dt>list-item3]</dt></dl>"
+	FAIL	Delete at "<dl><dt>list-item1</dt><dt>list-item2[]</dt></dl><dl><dd>list-item3</dd></dl>"
+	FAIL	Delete at "<dl><dt>list-item1</dt><dt>list-item2[]</dt></dl><dl><dd>list-item3</dd><dd>list-item4</dd></dl>"
+	FAIL	Delete at "<dl><dt>list-item1</dt><dt>list-item2[]</dt></dl><dl><dd>list-item3</dd><dt>list-item4</dt></dl>"
+	FAIL	Delete at "<dl><dt>list-item1</dt><dt>list-item2[]</dt></dl><dl><dt>list-item3</dt></dl>"
+	FAIL	Delete at "<dl><dt>list-item1</dt><dt>list-item2[]</dt></dl><dl><dt>list-item3</dt><dd>list-item4</dd></dl>"
+	FAIL	Delete at "<dl><dt>list-item1</dt><dt>list-item2[]</dt></dl><dl><dt>list-item3</dt><dt>list-item4</dt></dl>"
+	FAIL	Delete at "<dl><dt>list-item1[</dt></dl><dl><dd>list-item2]</dd></dl>"
+	FAIL	Delete at "<dl><dt>list-item1[</dt></dl><dl><dt>list-item2]</dt></dl>"
+	FAIL	Delete at "<dl><dt>list-item1[]</dt></dl><dl><dd>list-item2</dd></dl>"
+	FAIL	Delete at "<dl><dt>list-item1[]</dt></dl><dl><dd>list-item2</dd><dd>list-item3</dd></dl>"
+	FAIL	Delete at "<dl><dt>list-item1[]</dt></dl><dl><dd>list-item2</dd><dt>list-item3</dt></dl>"
+	FAIL	Delete at "<dl><dt>list-item1[]</dt></dl><dl><dt>list-item2</dt></dl>"
+	FAIL	Delete at "<dl><dt>list-item1[]</dt></dl><dl><dt>list-item2</dt><dd>list-item3</dd></dl>"
+	FAIL	Delete at "<dl><dt>list-item1[]</dt></dl><dl><dt>list-item2</dt><dt>list-item3</dt></dl>"
+/input-events/input-events-get-target-ranges-non-collapsed-selection.tentative.html?Backspace	OK	50/70
+	FAIL	Backspace at "<div><p>abc   [</p>]   def</div>"
+	FAIL	Backspace at "<div>abc   [<p>]   def<br>ghi</p></div>"
+	FAIL	Backspace at "<div>abc  [<ul><li>] def </li></ul>  ghi</div>"
+	FAIL	Backspace at "<div>abc  [<ul><li>] def </li></ul>  ghi</div>" - comparing innerHTML
+	FAIL	Backspace at "<div>abc <ul><li>  def  [</li></ul>] ghi</div>"
+	FAIL	Backspace at "<div>abc [<hr>] def</div>"
+	FAIL	Backspace at "<div>abc [<hr>]def</div>"
+	FAIL	Backspace at "<div>abc {<hr>} def</div>"
+	FAIL	Backspace at "<div>abc {<hr>} def</div>" - comparing innerHTML
+	FAIL	Backspace at "<div>abc[<ul><li>]def</li></ul>ghi</div>" - comparing innerHTML
+	FAIL	Backspace at "<div>abc[<ul><li>def</li><li>]ghi</li></ul>jkl</div>" - comparing innerHTML
+	FAIL	Backspace at "<p>ab[c </p><p>] def</p>"
+	FAIL	Backspace at "<p>abc   [</p><p>]   def</p>"
+	FAIL	Backspace at "<p>abc [</p><p> ]def</p>"
+	FAIL	Backspace at "<p>abc [</p><p>] def</p>"
+	FAIL	Backspace at "<p>abc[</p><p>}<br></p>"
+	FAIL	Backspace at "<p>abc[<span contenteditable="false">def</span>]ghi</p>"
+	FAIL	Backspace at "<p>{ abc }</p>"
+	FAIL	Backspace at "<p>{abc}</p>"
+	FAIL	Backspace at "<p>{abc}<br></p>"
+/input-events/input-events-get-target-ranges-non-collapsed-selection.tentative.html?Delete	OK	50/70
+	FAIL	Delete at "<div><p>abc   [</p>]   def</div>"
+	FAIL	Delete at "<div>abc   [<p>]   def<br>ghi</p></div>"
+	FAIL	Delete at "<div>abc  [<ul><li>] def </li></ul>  ghi</div>"
+	FAIL	Delete at "<div>abc  [<ul><li>] def </li></ul>  ghi</div>" - comparing innerHTML
+	FAIL	Delete at "<div>abc <ul><li>  def  [</li></ul>] ghi</div>"
+	FAIL	Delete at "<div>abc [<hr>] def</div>"
+	FAIL	Delete at "<div>abc [<hr>]def</div>"
+	FAIL	Delete at "<div>abc {<hr>} def</div>"
+	FAIL	Delete at "<div>abc {<hr>} def</div>" - comparing innerHTML
+	FAIL	Delete at "<div>abc[<ul><li>]def</li></ul>ghi</div>" - comparing innerHTML
+	FAIL	Delete at "<div>abc[<ul><li>def</li><li>]ghi</li></ul>jkl</div>" - comparing innerHTML
+	FAIL	Delete at "<p>ab[c </p><p>] def</p>"
+	FAIL	Delete at "<p>abc   [</p><p>]   def</p>"
+	FAIL	Delete at "<p>abc [</p><p> ]def</p>"
+	FAIL	Delete at "<p>abc [</p><p>] def</p>"
+	FAIL	Delete at "<p>abc[</p><p>}<br></p>"
+	FAIL	Delete at "<p>abc[<span contenteditable="false">def</span>]ghi</p>"
+	FAIL	Delete at "<p>{ abc }</p>"
+	FAIL	Delete at "<p>{abc}</p>"
+	FAIL	Delete at "<p>{abc}<br></p>"
+/input-events/input-events-get-target-ranges-non-collapsed-selection.tentative.html?TypingA	OK	51/70
+	FAIL	TypingA at "<div><p>abc   [</p>]   def</div>"
+	FAIL	TypingA at "<div>abc   [<p>]   def<br>ghi</p></div>"
+	FAIL	TypingA at "<div>abc  [<ul><li>] def </li></ul>  ghi</div>"
+	FAIL	TypingA at "<div>abc  [<ul><li>] def </li></ul>  ghi</div>" - comparing innerHTML
+	FAIL	TypingA at "<div>abc <ul><li>  def  [</li></ul>] ghi</div>"
+	FAIL	TypingA at "<div>abc [<hr>] def</div>"
+	FAIL	TypingA at "<div>abc [<hr>]def</div>"
+	FAIL	TypingA at "<div>abc {<hr>} def</div>"
+	FAIL	TypingA at "<div>abc {<hr>} def</div>" - comparing innerHTML
+	FAIL	TypingA at "<div>abc[<ul><li>]def</li></ul>ghi</div>" - comparing innerHTML
+	FAIL	TypingA at "<div>abc[<ul><li>def</li><li>]ghi</li></ul>jkl</div>" - comparing innerHTML
+	FAIL	TypingA at "<p>ab[c </p><p>] def</p>"
+	FAIL	TypingA at "<p>abc   [</p><p>]   def</p>"
+	FAIL	TypingA at "<p>abc [</p><p> ]def</p>"
+	FAIL	TypingA at "<p>abc [</p><p>] def</p>"
+	FAIL	TypingA at "<p>abc[<span contenteditable="false">def</span>]ghi</p>"
+	FAIL	TypingA at "<p>{ abc }</p>"
+	FAIL	TypingA at "<p>{abc}</p>"
+	FAIL	TypingA at "<p>{abc}<br></p>"
 /input-events/input-events-get-target-ranges-shadow-dom.html	OK	0/3	passes
-/input-events/input-events-get-target-ranges.html	TIMEOUT	0/3	passes
+/input-events/input-events-get-target-ranges.html	OK	1/3	passes
+	PASS	Textarea should have empty target range.
 /input-events/input-events-range-exceptions.tentative.html	OK	0/4	passes
 /input-events/input-events-spin-button-click-on-number-input-delete-document.html	OK	0/1	passes
 /input-events/input-events-spin-button-click-on-number-input-prevent-default.html	OK	0/1	passes
 /input-events/input-events-spin-button-click-on-number-input.html	OK	0/1	passes
-/input-events/input-events-typing.html	OK	7/13
+/input-events/input-events-typing.html	OK	10/13
 	FAIL	InputEvents have correct data/order when typing on textarea and contenteditable
-	FAIL	It triggers beforeinput and input events on text typing
-	FAIL	It triggers beforeinput and input events on typing DELETE with pre-existing content
 	FAIL	It triggers beforeinput and input events on typing Undo and Redo key combinations with an existing history
 	FAIL	It triggers beforeinput and input events on typing Undo and Redo key combinations without an existing history
-	FAIL	Newline character in plain text editing should get insertLinebreak input event
 /input-events/select-event-drag-remove.html	TIMEOUT	0/1	passes
 /input-events/textarea-insertfrompaste-type-inputevent-data-withnewline-atend.html	OK	0/1	passes
 /input-events/textarea-insertfrompaste-type-inputevent-data-withnewline-atstart.html	OK	0/1	passes

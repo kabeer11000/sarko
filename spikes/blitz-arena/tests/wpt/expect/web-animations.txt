@@ -1,334 +1,25 @@
 # WPT baseline for web-animations/ (scripts/wpt/report.py update; format in its docstring).
-/web-animations/animation-model/animation-types/accumulation-per-property-001.html	OK	247/410
-	FAIL	anchor-name: "--anchor" onto "none"
-	FAIL	anchor-name: "none" onto "--anchor"
-	FAIL	anchor-scope: "all" onto "none"
-	FAIL	anchor-scope: "none" onto "all"
+/web-animations/animation-model/animation-types/accumulation-per-property-001.html	OK	301/306
 	FAIL	background-attachment: "local" onto "fixed"
-	FAIL	background-color supports animating as color of #RGB
-	FAIL	background-color supports animating as color of #RGBa
-	FAIL	background-color supports animating as color of hsl()
-	FAIL	background-color supports animating as color of hsla()
-	FAIL	background-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	background-color supports animating as color of rgba()
-	FAIL	block-step-align: "auto" onto "center"
-	FAIL	block-step-align: "center" onto "auto"
-	FAIL	block-step-align: "center" onto "start"
-	FAIL	block-step-align: "end" onto "start"
-	FAIL	block-step-align: "start" onto "center"
-	FAIL	block-step-align: "start" onto "end"
-	FAIL	block-step-insert: "content-box" onto "margin-box"
-	FAIL	block-step-insert: "content-box" onto "padding-box"
-	FAIL	block-step-insert: "margin-box" onto "content-box"
-	FAIL	block-step-insert: "margin-box" onto "padding-box"
-	FAIL	block-step-insert: "padding-box" onto "content-box"
-	FAIL	block-step-insert: "padding-box" onto "margin-box"
-	FAIL	block-step-round: "down" onto "nearest"
-	FAIL	block-step-round: "down" onto "up"
-	FAIL	block-step-round: "nearest" onto "down"
-	FAIL	block-step-round: "nearest" onto "up"
-	FAIL	block-step-round: "up" onto "down"
-	FAIL	block-step-round: "up" onto "nearest"
-	FAIL	block-step-size: length
-	FAIL	block-step-size: length of rem
-	FAIL	border-bottom-color supports animating as color of #RGB
-	FAIL	border-bottom-color supports animating as color of #RGBa
-	FAIL	border-bottom-color supports animating as color of hsl()
-	FAIL	border-bottom-color supports animating as color of hsla()
-	FAIL	border-bottom-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	border-bottom-color supports animating as color of rgba()
-	FAIL	border-bottom-width: length
-	FAIL	border-bottom-width: length of rem
-	FAIL	border-left-color supports animating as color of #RGB
-	FAIL	border-left-color supports animating as color of #RGBa
-	FAIL	border-left-color supports animating as color of hsl()
-	FAIL	border-left-color supports animating as color of hsla()
-	FAIL	border-left-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	border-left-color supports animating as color of rgba()
-	FAIL	border-left-width: length
-	FAIL	border-left-width: length of rem
-	FAIL	border-right-color supports animating as color of #RGB
-	FAIL	border-right-color supports animating as color of #RGBa
-	FAIL	border-right-color supports animating as color of hsl()
-	FAIL	border-right-color supports animating as color of hsla()
-	FAIL	border-right-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	border-right-color supports animating as color of rgba()
-	FAIL	border-right-width: length
-	FAIL	border-right-width: length of rem
-	FAIL	border-spacing: length pair
-	FAIL	border-spacing: length pair of rem
-	FAIL	border-top-color supports animating as color of #RGB
-	FAIL	border-top-color supports animating as color of #RGBa
-	FAIL	border-top-color supports animating as color of hsl()
-	FAIL	border-top-color supports animating as color of hsla()
-	FAIL	border-top-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	border-top-color supports animating as color of rgba()
-	FAIL	border-top-width: length
-	FAIL	border-top-width: length of rem
-	FAIL	box-shadow: shadow
-	FAIL	buffered-rendering: "auto" onto "dynamic"
-	FAIL	buffered-rendering: "dynamic" onto "auto"
-	FAIL	caret-color supports animating as color of #RGB
-	FAIL	caret-color supports animating as color of #RGBa
-	FAIL	caret-color supports animating as color of hsl()
-	FAIL	caret-color supports animating as color of hsla()
-	FAIL	caret-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	caret-color supports animating as color of rgba()
-	FAIL	clip-rule: "evenodd" onto "nonzero"
-	FAIL	clip-rule: "nonzero" onto "evenodd"
-	FAIL	clip: rect
-	FAIL	color supports animating as color of #RGB
-	FAIL	color supports animating as color of #RGBa
-	FAIL	color supports animating as color of hsl()
-	FAIL	color supports animating as color of hsla()
-	FAIL	color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	color supports animating as color of rgba()
-	FAIL	color-adjust: "economy" onto "exact"
-	FAIL	color-adjust: "exact" onto "economy"
-	FAIL	color-interpolation-filters: "linearrgb" onto "srgb"
-	FAIL	color-interpolation-filters: "srgb" onto "linearrgb"
-	FAIL	color-interpolation: "auto" onto "linearrgb"
-	FAIL	color-interpolation: "linearrgb" onto "auto"
-	FAIL	column-count: positive integer
-	FAIL	column-fill: "auto" onto "balance"
-	FAIL	column-fill: "balance" onto "auto"
-	FAIL	column-gap: length
-	FAIL	column-gap: length of rem
-	FAIL	column-height: "1px" onto "auto"
-	FAIL	column-height: "auto" onto "1px"
-	FAIL	column-height: length
-	FAIL	column-height: length of rem
-	FAIL	column-rule-color supports animating as color of #RGB
-	FAIL	column-rule-color supports animating as color of #RGBa
-	FAIL	column-rule-color supports animating as color of hsl()
-	FAIL	column-rule-color supports animating as color of hsla()
-	FAIL	column-rule-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	column-rule-color supports animating as color of rgba()
-	FAIL	column-rule-style: "dotted" onto "none"
-	FAIL	column-rule-style: "none" onto "dotted"
-	FAIL	column-rule-width: length
-	FAIL	column-rule-width: length of rem
-	FAIL	column-width: length
-	FAIL	column-width: length of rem
-	FAIL	column-wrap: "nowrap" onto "wrap"
-	FAIL	column-wrap: "wrap" onto "nowrap"
-	FAIL	columns: length
-	FAIL	columns: length of rem
-	FAIL	columns: positive integer
 	FAIL	dominant-baseline: "alphabetic" onto "ideographic"
 	FAIL	dominant-baseline: "ideographic" onto "alphabetic"
-	FAIL	field-sizing: "content" onto "fixed"
-	FAIL	field-sizing: "fixed" onto "content"
-	FAIL	fill-opacity: [0, 1] number
-	FAIL	fill-opacity: [0, 1] number (clamped)
-	FAIL	filter: same ordered filter functions
-	FAIL	flex-basis: calc
-	FAIL	flex-basis: length
-	FAIL	flex-basis: length of rem
-	FAIL	flex-basis: percentage
-	FAIL	flex-basis: units "%" onto "px"
-	FAIL	flex-basis: units "%" onto "rem"
-	FAIL	flex-basis: units "calc" onto "px"
-	FAIL	flex-basis: units "em" onto "rem"
-	FAIL	flex-basis: units "px" onto "%"
-	FAIL	flex-basis: units "rem" onto "%"
-	FAIL	flex-basis: units "rem" onto "em"
-	FAIL	flex-grow: positive number
-	FAIL	flex-shrink: positive number
-	FAIL	flood-color supports animating as color of #RGB
-	FAIL	flood-color supports animating as color of #RGBa
-	FAIL	flood-color supports animating as color of hsl()
-	FAIL	flood-color supports animating as color of hsla()
-	FAIL	flood-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	flood-color supports animating as color of rgba()
-	FAIL	flood-opacity: [0, 1] number
-	FAIL	flood-opacity: [0, 1] number (clamped)
-	FAIL	font-stretch: percentage
-	FAIL	font-synthesis: "none" onto "weight style"
-	FAIL	font-synthesis: "weight style" onto "none"
 	FAIL	font-variant-caps: "unicase" onto "small-caps"
-	FAIL	font-variant-emoji: "emoji" onto "text"
-	FAIL	font-variant-emoji: "text" onto "emoji"
 	FAIL	font-variation-settings with composite type accumulate
-	FAIL	font-width: percentage
-	FAIL	gap: length
-	FAIL	gap: length of rem
-	FAIL	hanging-punctuation: "first last" onto "none"
-	FAIL	hanging-punctuation: "none" onto "first last"
-	FAIL	hyphens: "manual" onto "none"
-	FAIL	hyphens: "none" onto "manual"
-	FAIL	image-orientation: "from-image" onto "none"
-	FAIL	image-orientation: "none" onto "from-image"
-	FAIL	ime-mode: "auto" onto "disabled"
-	FAIL	ime-mode: "disabled" onto "auto"
-	FAIL	initial-letter: "1 2" onto "3 4"
-	FAIL	initial-letter: "3 4" onto "1 2"
-/web-animations/animation-model/animation-types/accumulation-per-property-002.html	OK	230/419
-	FAIL	letter-spacing: calc
-	FAIL	letter-spacing: length
-	FAIL	letter-spacing: length of rem
-	FAIL	letter-spacing: percentage
-	FAIL	letter-spacing: units "%" onto "px"
-	FAIL	letter-spacing: units "%" onto "rem"
-	FAIL	letter-spacing: units "calc" onto "px"
-	FAIL	letter-spacing: units "em" onto "rem"
-	FAIL	letter-spacing: units "px" onto "%"
-	FAIL	letter-spacing: units "rem" onto "%"
-	FAIL	letter-spacing: units "rem" onto "em"
-	FAIL	lighting-color supports animating as color of #RGB
-	FAIL	lighting-color supports animating as color of #RGBa
-	FAIL	lighting-color supports animating as color of hsl()
-	FAIL	lighting-color supports animating as color of hsla()
-	FAIL	lighting-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	lighting-color supports animating as color of rgba()
+/web-animations/animation-model/animation-types/accumulation-per-property-002.html	OK	245/270
 	FAIL	list-style: "outside url("http://localhost/test-2") square" onto "inside url("http://localhost/test-1") circle"
-	FAIL	marker-end: "url("http://localhost/test-1")" onto "url("http://localhost/test-2")"
-	FAIL	marker-end: "url("http://localhost/test-2")" onto "url("http://localhost/test-1")"
-	FAIL	marker-mid: "url("http://localhost/test-1")" onto "url("http://localhost/test-2")"
-	FAIL	marker-mid: "url("http://localhost/test-2")" onto "url("http://localhost/test-1")"
-	FAIL	marker-start: "url("http://localhost/test-1")" onto "url("http://localhost/test-2")"
-	FAIL	marker-start: "url("http://localhost/test-2")" onto "url("http://localhost/test-1")"
-	FAIL	math-depth: integer
-	FAIL	math-shift: "compact" onto "normal"
-	FAIL	math-shift: "normal" onto "compact"
-	FAIL	offset-distance: calc
-	FAIL	offset-distance: length
-	FAIL	offset-distance: length of rem
-	FAIL	offset-distance: percentage
-	FAIL	offset-distance: units "%" onto "px"
-	FAIL	offset-distance: units "%" onto "rem"
-	FAIL	offset-distance: units "calc" onto "px"
-	FAIL	offset-distance: units "em" onto "rem"
-	FAIL	offset-distance: units "px" onto "%"
-	FAIL	offset-distance: units "rem" onto "%"
-	FAIL	offset-distance: units "rem" onto "em"
-	FAIL	order: integer
-	FAIL	outline-color supports animating as color of #RGB
-	FAIL	outline-color supports animating as color of #RGBa
-	FAIL	outline-color supports animating as color of hsl()
-	FAIL	outline-color supports animating as color of hsla()
-	FAIL	outline-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	outline-color supports animating as color of rgba()
-	FAIL	outline-offset: length
-	FAIL	outline-offset: length of rem
-	FAIL	outline-width: length
-	FAIL	outline-width: length of rem
-	FAIL	page-break-after: "always" onto "auto"
-	FAIL	page-break-after: "auto" onto "always"
-	FAIL	page-break-before: "always" onto "auto"
-	FAIL	page-break-before: "auto" onto "always"
-	FAIL	page-break-inside: "auto" onto "avoid"
-	FAIL	page-break-inside: "avoid" onto "auto"
-	FAIL	paint-order: "fill" onto "stroke"
-	FAIL	paint-order: "stroke" onto "fill"
-	FAIL	path-length: length
-	FAIL	path-length: length of rem
-	FAIL	perspective-origin: length pair
-	FAIL	perspective-origin: length pair of rem
-	FAIL	perspective-origin: position of percentage
-	FAIL	perspective: length
-	FAIL	perspective: length of rem
 	FAIL	place-self: "end" onto "start"
 	FAIL	place-self: "start" onto "end"
 	FAIL	pointer-events: "fill" onto "none"
-	FAIL	position-anchor: "--anchor" onto "auto"
-	FAIL	position-anchor: "auto" onto "--anchor"
-	FAIL	position-try-fallbacks: "flip-block" onto "none"
-	FAIL	position-try-fallbacks: "none" onto "flip-block"
-	FAIL	position-try-order: "most-width" onto "normal"
-	FAIL	position-try-order: "normal" onto "most-width"
-	FAIL	position-visibility: "always" onto "anchor-valid"
-	FAIL	position-visibility: "anchor-valid" onto "always"
-	FAIL	resize: "both" onto "horizontal"
-	FAIL	resize: "horizontal" onto "both"
 	FAIL	rotate with underlying transform
 	FAIL	rotate without rotation axes
-	FAIL	ruby-align: "center" onto "start"
-	FAIL	ruby-align: "start" onto "center"
-	FAIL	ruby-position: "over" onto "under"
-	FAIL	ruby-position: "under" onto "over"
 	FAIL	scale
 	FAIL	scale with one unspecified value
 	FAIL	scale with two unspecified values
-	FAIL	scroll-snap-align: "none" onto "start"
-	FAIL	scroll-snap-align: "start" onto "none"
-	FAIL	scroll-snap-stop: "always" onto "normal"
-	FAIL	scroll-snap-stop: "normal" onto "always"
-	FAIL	scroll-snap-type: "none" onto "x mandatory"
-	FAIL	scroll-snap-type: "x mandatory" onto "none"
-	FAIL	scrollbar-color supports animating as color pair of #RGB
-	FAIL	scrollbar-color supports animating as color pair of #RGBa
-	FAIL	scrollbar-color supports animating as color pair of hsl()
-	FAIL	scrollbar-color supports animating as color pair of hsla()
 	FAIL	scrollbar-color supports animating as color pair of rgb() with overflowed  from and to values
-	FAIL	scrollbar-color supports animating as color pair of rgba()
-	FAIL	scrollbar-gutter: "auto" onto "stable both-edges"
-	FAIL	scrollbar-gutter: "auto" onto "stable"
-	FAIL	scrollbar-gutter: "stable both-edges" onto "auto"
-	FAIL	scrollbar-gutter: "stable both-edges" onto "stable"
-	FAIL	scrollbar-gutter: "stable" onto "auto"
-	FAIL	scrollbar-gutter: "stable" onto "stable both-edges"
-	FAIL	shape-outside: "url("http://localhost/test-1")" onto "url("http://localhost/test-2")"
-	FAIL	shape-outside: "url("http://localhost/test-2")" onto "url("http://localhost/test-1")"
-	FAIL	shape-rendering: "crispEdges" onto "optimizeSpeed"
-	FAIL	shape-rendering: "optimizeSpeed" onto "crispEdges"
-	FAIL	stop-color supports animating as color of #RGB
-	FAIL	stop-color supports animating as color of #RGBa
-	FAIL	stop-color supports animating as color of hsl()
-	FAIL	stop-color supports animating as color of hsla()
-	FAIL	stop-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	stop-color supports animating as color of rgba()
-	FAIL	stop-opacity: [0, 1] number
-	FAIL	stop-opacity: [0, 1] number (clamped)
-	FAIL	stroke-color supports animating as color of #RGB
-	FAIL	stroke-color supports animating as color of #RGBa
-	FAIL	stroke-color supports animating as color of hsl()
-	FAIL	stroke-color supports animating as color of hsla()
-	FAIL	stroke-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	stroke-color supports animating as color of rgba()
-	FAIL	stroke-miterlimit: positive number
-	FAIL	stroke-opacity: [0, 1] number
-	FAIL	stroke-opacity: [0, 1] number (clamped)
-	FAIL	text-anchor: "end" onto "middle"
-	FAIL	text-anchor: "middle" onto "end"
-	FAIL	text-autospace: "no-autospace" onto "normal"
-	FAIL	text-autospace: "normal" onto "no-autospace"
-	FAIL	text-box-edge: "auto" onto "text"
-	FAIL	text-box-edge: "text" onto "auto"
-	FAIL	text-box-trim: "none" onto "trim-start"
-	FAIL	text-box-trim: "trim-start" onto "none"
-	FAIL	text-decoration-color supports animating as color of #RGB
-	FAIL	text-decoration-color supports animating as color of #RGBa
-	FAIL	text-decoration-color supports animating as color of hsl()
-	FAIL	text-decoration-color supports animating as color of hsla()
-	FAIL	text-decoration-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	text-decoration-color supports animating as color of rgba()
-	FAIL	text-decoration-skip-ink: "auto" onto "none"
-	FAIL	text-decoration-skip-ink: "none" onto "auto"
-	FAIL	text-decoration-skip: "auto" onto "none"
-	FAIL	text-decoration-skip: "none" onto "auto"
 	FAIL	text-decoration: "overline" onto "underline"
 	FAIL	text-decoration: "underline" onto "overline"
-	FAIL	text-emphasis-color supports animating as color of #RGB
-	FAIL	text-emphasis-color supports animating as color of #RGBa
-	FAIL	text-emphasis-color supports animating as color of hsl()
-	FAIL	text-emphasis-color supports animating as color of hsla()
-	FAIL	text-emphasis-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	text-emphasis-color supports animating as color of rgba()
-	FAIL	text-emphasis-position: "over" onto "under left"
-	FAIL	text-emphasis-position: "under left" onto "over"
-	FAIL	text-emphasis-style: "circle" onto "open dot"
-	FAIL	text-emphasis-style: "open dot" onto "circle"
-	FAIL	text-group-align: "center" onto "none"
-	FAIL	text-group-align: "none" onto "center"
-	FAIL	text-shadow: shadow
-	FAIL	text-spacing-trim: "normal" onto "space-all"
-	FAIL	text-spacing-trim: "space-all" onto "normal"
-	FAIL	transform-box: "border-box" onto "fill-box"
-	FAIL	transform-box: "fill-box" onto "border-box"
 	FAIL	transform: matrix
 	FAIL	transform: matrix3d
-	FAIL	transform: none
 	FAIL	transform: rotate
 	FAIL	transform: rotate and translate on rotate
 	FAIL	transform: rotate on rotate and translate
@@ -340,347 +31,25 @@
 	FAIL	transform: translate on rotate
 	FAIL	translate
 	FAIL	translate with transform
-	FAIL	vector-effect: "non-scaling-stroke" onto "none"
-	FAIL	vector-effect: "none" onto "non-scaling-stroke"
-	FAIL	word-spacing: calc
-	FAIL	word-spacing: length
-	FAIL	word-spacing: length of rem
-	FAIL	word-spacing: percentage
-	FAIL	word-spacing: units "%" onto "px"
-	FAIL	word-spacing: units "%" onto "rem"
-	FAIL	word-spacing: units "calc" onto "px"
-	FAIL	word-spacing: units "em" onto "rem"
-	FAIL	word-spacing: units "px" onto "%"
-	FAIL	word-spacing: units "rem" onto "%"
-	FAIL	word-spacing: units "rem" onto "em"
-/web-animations/animation-model/animation-types/addition-per-property-001.html	OK	246/410
-	FAIL	anchor-name: "--anchor" onto "none"
-	FAIL	anchor-name: "none" onto "--anchor"
-	FAIL	anchor-scope: "all" onto "none"
-	FAIL	anchor-scope: "none" onto "all"
+/web-animations/animation-model/animation-types/addition-per-property-001.html	OK	301/306
 	FAIL	background-attachment: "local" onto "fixed"
-	FAIL	background-color supports animating as color of #RGB
-	FAIL	background-color supports animating as color of #RGBa
-	FAIL	background-color supports animating as color of hsl()
-	FAIL	background-color supports animating as color of hsla()
-	FAIL	background-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	background-color supports animating as color of rgba()
-	FAIL	block-step-align: "auto" onto "center"
-	FAIL	block-step-align: "center" onto "auto"
-	FAIL	block-step-align: "center" onto "start"
-	FAIL	block-step-align: "end" onto "start"
-	FAIL	block-step-align: "start" onto "center"
-	FAIL	block-step-align: "start" onto "end"
-	FAIL	block-step-insert: "content-box" onto "margin-box"
-	FAIL	block-step-insert: "content-box" onto "padding-box"
-	FAIL	block-step-insert: "margin-box" onto "content-box"
-	FAIL	block-step-insert: "margin-box" onto "padding-box"
-	FAIL	block-step-insert: "padding-box" onto "content-box"
-	FAIL	block-step-insert: "padding-box" onto "margin-box"
-	FAIL	block-step-round: "down" onto "nearest"
-	FAIL	block-step-round: "down" onto "up"
-	FAIL	block-step-round: "nearest" onto "down"
-	FAIL	block-step-round: "nearest" onto "up"
-	FAIL	block-step-round: "up" onto "down"
-	FAIL	block-step-round: "up" onto "nearest"
-	FAIL	block-step-size: length
-	FAIL	block-step-size: length of rem
-	FAIL	border-bottom-color supports animating as color of #RGB
-	FAIL	border-bottom-color supports animating as color of #RGBa
-	FAIL	border-bottom-color supports animating as color of hsl()
-	FAIL	border-bottom-color supports animating as color of hsla()
-	FAIL	border-bottom-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	border-bottom-color supports animating as color of rgba()
-	FAIL	border-bottom-width: length
-	FAIL	border-bottom-width: length of rem
-	FAIL	border-left-color supports animating as color of #RGB
-	FAIL	border-left-color supports animating as color of #RGBa
-	FAIL	border-left-color supports animating as color of hsl()
-	FAIL	border-left-color supports animating as color of hsla()
-	FAIL	border-left-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	border-left-color supports animating as color of rgba()
-	FAIL	border-left-width: length
-	FAIL	border-left-width: length of rem
-	FAIL	border-right-color supports animating as color of #RGB
-	FAIL	border-right-color supports animating as color of #RGBa
-	FAIL	border-right-color supports animating as color of hsl()
-	FAIL	border-right-color supports animating as color of hsla()
-	FAIL	border-right-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	border-right-color supports animating as color of rgba()
-	FAIL	border-right-width: length
-	FAIL	border-right-width: length of rem
-	FAIL	border-spacing: length pair
-	FAIL	border-spacing: length pair of rem
-	FAIL	border-top-color supports animating as color of #RGB
-	FAIL	border-top-color supports animating as color of #RGBa
-	FAIL	border-top-color supports animating as color of hsl()
-	FAIL	border-top-color supports animating as color of hsla()
-	FAIL	border-top-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	border-top-color supports animating as color of rgba()
-	FAIL	border-top-width: length
-	FAIL	border-top-width: length of rem
-	FAIL	box-shadow: shadow
-	FAIL	buffered-rendering: "auto" onto "dynamic"
-	FAIL	buffered-rendering: "dynamic" onto "auto"
-	FAIL	caret-color supports animating as color of #RGB
-	FAIL	caret-color supports animating as color of #RGBa
-	FAIL	caret-color supports animating as color of hsl()
-	FAIL	caret-color supports animating as color of hsla()
-	FAIL	caret-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	caret-color supports animating as color of rgba()
-	FAIL	clip-rule: "evenodd" onto "nonzero"
-	FAIL	clip-rule: "nonzero" onto "evenodd"
-	FAIL	clip: rect
-	FAIL	color supports animating as color of #RGB
-	FAIL	color supports animating as color of #RGBa
-	FAIL	color supports animating as color of hsl()
-	FAIL	color supports animating as color of hsla()
-	FAIL	color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	color supports animating as color of rgba()
-	FAIL	color-adjust: "economy" onto "exact"
-	FAIL	color-adjust: "exact" onto "economy"
-	FAIL	color-interpolation-filters: "linearrgb" onto "srgb"
-	FAIL	color-interpolation-filters: "srgb" onto "linearrgb"
-	FAIL	color-interpolation: "auto" onto "linearrgb"
-	FAIL	color-interpolation: "linearrgb" onto "auto"
-	FAIL	column-count: positive integer
-	FAIL	column-fill: "auto" onto "balance"
-	FAIL	column-fill: "balance" onto "auto"
-	FAIL	column-gap: length
-	FAIL	column-gap: length of rem
-	FAIL	column-height: "1px" onto "auto"
-	FAIL	column-height: "auto" onto "1px"
-	FAIL	column-height: length
-	FAIL	column-height: length of rem
-	FAIL	column-rule-color supports animating as color of #RGB
-	FAIL	column-rule-color supports animating as color of #RGBa
-	FAIL	column-rule-color supports animating as color of hsl()
-	FAIL	column-rule-color supports animating as color of hsla()
-	FAIL	column-rule-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	column-rule-color supports animating as color of rgba()
-	FAIL	column-rule-style: "dotted" onto "none"
-	FAIL	column-rule-style: "none" onto "dotted"
-	FAIL	column-rule-width: length
-	FAIL	column-rule-width: length of rem
-	FAIL	column-width: length
-	FAIL	column-width: length of rem
-	FAIL	column-wrap: "nowrap" onto "wrap"
-	FAIL	column-wrap: "wrap" onto "nowrap"
-	FAIL	columns: length
-	FAIL	columns: length of rem
-	FAIL	columns: positive integer
 	FAIL	dominant-baseline: "alphabetic" onto "ideographic"
 	FAIL	dominant-baseline: "ideographic" onto "alphabetic"
-	FAIL	field-sizing: "content" onto "fixed"
-	FAIL	field-sizing: "fixed" onto "content"
-	FAIL	fill-opacity: [0, 1] number
-	FAIL	fill-opacity: [0, 1] number (clamped)
-	FAIL	filter: blur on blur
-	FAIL	filter: different filter functions
-	FAIL	flex-basis: calc
-	FAIL	flex-basis: length
-	FAIL	flex-basis: length of rem
-	FAIL	flex-basis: percentage
-	FAIL	flex-basis: units "%" onto "px"
-	FAIL	flex-basis: units "%" onto "rem"
-	FAIL	flex-basis: units "calc" onto "px"
-	FAIL	flex-basis: units "em" onto "rem"
-	FAIL	flex-basis: units "px" onto "%"
-	FAIL	flex-basis: units "rem" onto "%"
-	FAIL	flex-basis: units "rem" onto "em"
-	FAIL	flex-grow: positive number
-	FAIL	flex-shrink: positive number
-	FAIL	flood-color supports animating as color of #RGB
-	FAIL	flood-color supports animating as color of #RGBa
-	FAIL	flood-color supports animating as color of hsl()
-	FAIL	flood-color supports animating as color of hsla()
-	FAIL	flood-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	flood-color supports animating as color of rgba()
-	FAIL	flood-opacity: [0, 1] number
-	FAIL	flood-opacity: [0, 1] number (clamped)
-	FAIL	font-stretch: percentage
-	FAIL	font-synthesis: "none" onto "weight style"
-	FAIL	font-synthesis: "weight style" onto "none"
 	FAIL	font-variant-caps: "unicase" onto "small-caps"
-	FAIL	font-variant-emoji: "emoji" onto "text"
-	FAIL	font-variant-emoji: "text" onto "emoji"
 	FAIL	font-variation-settings with composite type add
-	FAIL	font-width: percentage
-	FAIL	gap: length
-	FAIL	gap: length of rem
-	FAIL	hanging-punctuation: "first last" onto "none"
-	FAIL	hanging-punctuation: "none" onto "first last"
-	FAIL	hyphens: "manual" onto "none"
-	FAIL	hyphens: "none" onto "manual"
-	FAIL	image-orientation: "from-image" onto "none"
-	FAIL	image-orientation: "none" onto "from-image"
-	FAIL	ime-mode: "auto" onto "disabled"
-	FAIL	ime-mode: "disabled" onto "auto"
-	FAIL	initial-letter: "1 2" onto "3 4"
-	FAIL	initial-letter: "3 4" onto "1 2"
-/web-animations/animation-model/animation-types/addition-per-property-002.html	OK	224/415
-	FAIL	letter-spacing: calc
-	FAIL	letter-spacing: length
-	FAIL	letter-spacing: length of rem
-	FAIL	letter-spacing: percentage
-	FAIL	letter-spacing: units "%" onto "px"
-	FAIL	letter-spacing: units "%" onto "rem"
-	FAIL	letter-spacing: units "calc" onto "px"
-	FAIL	letter-spacing: units "em" onto "rem"
-	FAIL	letter-spacing: units "px" onto "%"
-	FAIL	letter-spacing: units "rem" onto "%"
-	FAIL	letter-spacing: units "rem" onto "em"
-	FAIL	lighting-color supports animating as color of #RGB
-	FAIL	lighting-color supports animating as color of #RGBa
-	FAIL	lighting-color supports animating as color of hsl()
-	FAIL	lighting-color supports animating as color of hsla()
-	FAIL	lighting-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	lighting-color supports animating as color of rgba()
+/web-animations/animation-model/animation-types/addition-per-property-002.html	OK	238/266
 	FAIL	list-style: "outside url("http://localhost/test-2") square" onto "inside url("http://localhost/test-1") circle"
-	FAIL	marker-end: "url("http://localhost/test-1")" onto "url("http://localhost/test-2")"
-	FAIL	marker-end: "url("http://localhost/test-2")" onto "url("http://localhost/test-1")"
-	FAIL	marker-mid: "url("http://localhost/test-1")" onto "url("http://localhost/test-2")"
-	FAIL	marker-mid: "url("http://localhost/test-2")" onto "url("http://localhost/test-1")"
-	FAIL	marker-start: "url("http://localhost/test-1")" onto "url("http://localhost/test-2")"
-	FAIL	marker-start: "url("http://localhost/test-2")" onto "url("http://localhost/test-1")"
-	FAIL	math-depth: integer
-	FAIL	math-shift: "compact" onto "normal"
-	FAIL	math-shift: "normal" onto "compact"
-	FAIL	offset-distance: calc
-	FAIL	offset-distance: length
-	FAIL	offset-distance: length of rem
-	FAIL	offset-distance: percentage
-	FAIL	offset-distance: units "%" onto "px"
-	FAIL	offset-distance: units "%" onto "rem"
-	FAIL	offset-distance: units "calc" onto "px"
-	FAIL	offset-distance: units "em" onto "rem"
-	FAIL	offset-distance: units "px" onto "%"
-	FAIL	offset-distance: units "rem" onto "%"
-	FAIL	offset-distance: units "rem" onto "em"
-	FAIL	order: integer
-	FAIL	outline-color supports animating as color of #RGB
-	FAIL	outline-color supports animating as color of #RGBa
-	FAIL	outline-color supports animating as color of hsl()
-	FAIL	outline-color supports animating as color of hsla()
-	FAIL	outline-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	outline-color supports animating as color of rgba()
-	FAIL	outline-offset: length
-	FAIL	outline-offset: length of rem
-	FAIL	outline-width: length
-	FAIL	outline-width: length of rem
-	FAIL	page-break-after: "always" onto "auto"
-	FAIL	page-break-after: "auto" onto "always"
-	FAIL	page-break-before: "always" onto "auto"
-	FAIL	page-break-before: "auto" onto "always"
-	FAIL	page-break-inside: "auto" onto "avoid"
-	FAIL	page-break-inside: "avoid" onto "auto"
-	FAIL	paint-order: "fill" onto "stroke"
-	FAIL	paint-order: "stroke" onto "fill"
-	FAIL	path-length: length
-	FAIL	path-length: length of rem
-	FAIL	perspective-origin: length pair
-	FAIL	perspective-origin: length pair of rem
-	FAIL	perspective-origin: position of percentage
-	FAIL	perspective: length
-	FAIL	perspective: length of rem
 	FAIL	place-self: "end" onto "start"
 	FAIL	place-self: "start" onto "end"
 	FAIL	pointer-events: "fill" onto "none"
-	FAIL	position-anchor: "--anchor" onto "auto"
-	FAIL	position-anchor: "auto" onto "--anchor"
-	FAIL	position-try-fallbacks: "flip-block" onto "none"
-	FAIL	position-try-fallbacks: "none" onto "flip-block"
-	FAIL	position-try-order: "most-width" onto "normal"
-	FAIL	position-try-order: "normal" onto "most-width"
-	FAIL	position-visibility: "always" onto "anchor-valid"
-	FAIL	position-visibility: "anchor-valid" onto "always"
-	FAIL	resize: "both" onto "horizontal"
-	FAIL	resize: "horizontal" onto "both"
 	FAIL	rotate with underlying transform
 	FAIL	rotate without rotation axes
-	FAIL	ruby-align: "center" onto "start"
-	FAIL	ruby-align: "start" onto "center"
-	FAIL	ruby-position: "over" onto "under"
-	FAIL	ruby-position: "under" onto "over"
 	FAIL	scale
 	FAIL	scale with one unspecified value
 	FAIL	scale with two unspecified values
-	FAIL	scroll-snap-align: "none" onto "start"
-	FAIL	scroll-snap-align: "start" onto "none"
-	FAIL	scroll-snap-stop: "always" onto "normal"
-	FAIL	scroll-snap-stop: "normal" onto "always"
-	FAIL	scroll-snap-type: "none" onto "x mandatory"
-	FAIL	scroll-snap-type: "x mandatory" onto "none"
-	FAIL	scrollbar-color supports animating as color pair of #RGB
-	FAIL	scrollbar-color supports animating as color pair of #RGBa
-	FAIL	scrollbar-color supports animating as color pair of hsl()
-	FAIL	scrollbar-color supports animating as color pair of hsla()
 	FAIL	scrollbar-color supports animating as color pair of rgb() with overflowed  from and to values
-	FAIL	scrollbar-color supports animating as color pair of rgba()
-	FAIL	scrollbar-gutter: "auto" onto "stable both-edges"
-	FAIL	scrollbar-gutter: "auto" onto "stable"
-	FAIL	scrollbar-gutter: "stable both-edges" onto "auto"
-	FAIL	scrollbar-gutter: "stable both-edges" onto "stable"
-	FAIL	scrollbar-gutter: "stable" onto "auto"
-	FAIL	scrollbar-gutter: "stable" onto "stable both-edges"
-	FAIL	shape-outside: "url("http://localhost/test-1")" onto "url("http://localhost/test-2")"
-	FAIL	shape-outside: "url("http://localhost/test-2")" onto "url("http://localhost/test-1")"
-	FAIL	shape-rendering: "crispEdges" onto "optimizeSpeed"
-	FAIL	shape-rendering: "optimizeSpeed" onto "crispEdges"
-	FAIL	stop-color supports animating as color of #RGB
-	FAIL	stop-color supports animating as color of #RGBa
-	FAIL	stop-color supports animating as color of hsl()
-	FAIL	stop-color supports animating as color of hsla()
-	FAIL	stop-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	stop-color supports animating as color of rgba()
-	FAIL	stop-opacity: [0, 1] number
-	FAIL	stop-opacity: [0, 1] number (clamped)
-	FAIL	stroke-color supports animating as color of #RGB
-	FAIL	stroke-color supports animating as color of #RGBa
-	FAIL	stroke-color supports animating as color of hsl()
-	FAIL	stroke-color supports animating as color of hsla()
-	FAIL	stroke-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	stroke-color supports animating as color of rgba()
-	FAIL	stroke-miterlimit: positive number
-	FAIL	stroke-opacity: [0, 1] number
-	FAIL	stroke-opacity: [0, 1] number (clamped)
-	FAIL	text-anchor: "end" onto "middle"
-	FAIL	text-anchor: "middle" onto "end"
-	FAIL	text-autospace: "no-autospace" onto "normal"
-	FAIL	text-autospace: "normal" onto "no-autospace"
-	FAIL	text-box-edge: "auto" onto "text"
-	FAIL	text-box-edge: "text" onto "auto"
-	FAIL	text-box-trim: "none" onto "trim-start"
-	FAIL	text-box-trim: "trim-start" onto "none"
-	FAIL	text-decoration-color supports animating as color of #RGB
-	FAIL	text-decoration-color supports animating as color of #RGBa
-	FAIL	text-decoration-color supports animating as color of hsl()
-	FAIL	text-decoration-color supports animating as color of hsla()
-	FAIL	text-decoration-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	text-decoration-color supports animating as color of rgba()
-	FAIL	text-decoration-skip-ink: "auto" onto "none"
-	FAIL	text-decoration-skip-ink: "none" onto "auto"
-	FAIL	text-decoration-skip: "auto" onto "none"
-	FAIL	text-decoration-skip: "none" onto "auto"
 	FAIL	text-decoration: "overline" onto "underline"
 	FAIL	text-decoration: "underline" onto "overline"
-	FAIL	text-emphasis-color supports animating as color of #RGB
-	FAIL	text-emphasis-color supports animating as color of #RGBa
-	FAIL	text-emphasis-color supports animating as color of hsl()
-	FAIL	text-emphasis-color supports animating as color of hsla()
-	FAIL	text-emphasis-color supports animating as color of rgb() with overflowed  from and to values
-	FAIL	text-emphasis-color supports animating as color of rgba()
-	FAIL	text-emphasis-position: "over" onto "under left"
-	FAIL	text-emphasis-position: "under left" onto "over"
-	FAIL	text-emphasis-style: "circle" onto "open dot"
-	FAIL	text-emphasis-style: "open dot" onto "circle"
-	FAIL	text-group-align: "center" onto "none"
-	FAIL	text-group-align: "none" onto "center"
-	FAIL	text-shadow: shadow
-	FAIL	text-spacing-trim: "normal" onto "space-all"
-	FAIL	text-spacing-trim: "space-all" onto "normal"
-	FAIL	transform-box: "border-box" onto "fill-box"
-	FAIL	transform-box: "fill-box" onto "border-box"
 	FAIL	transform: matrix
 	FAIL	transform: matrix3d
 	FAIL	transform: non-invertible matrices
@@ -697,305 +66,59 @@
 	FAIL	translate
 	FAIL	translate with underlying percentage value
 	FAIL	translate with underlying transform
-	FAIL	vector-effect: "non-scaling-stroke" onto "none"
-	FAIL	vector-effect: "none" onto "non-scaling-stroke"
-	FAIL	word-spacing: calc
-	FAIL	word-spacing: length
-	FAIL	word-spacing: length of rem
-	FAIL	word-spacing: percentage
-	FAIL	word-spacing: units "%" onto "px"
-	FAIL	word-spacing: units "%" onto "rem"
-	FAIL	word-spacing: units "calc" onto "px"
-	FAIL	word-spacing: units "em" onto "rem"
-	FAIL	word-spacing: units "px" onto "%"
-	FAIL	word-spacing: units "rem" onto "%"
-	FAIL	word-spacing: units "rem" onto "em"
 /web-animations/animation-model/animation-types/clamping-001.tentative.html	OK	0/2	passes
 /web-animations/animation-model/animation-types/discrete.html	OK	5/5
 /web-animations/animation-model/animation-types/display.tentative.html	OK	0/1	passes
-/web-animations/animation-model/animation-types/interpolation-per-property-001.html	OK	402/515
-	FAIL	anchor-name uses discrete animation when animating between "none" and "--anchor" with effect easing
-	FAIL	anchor-name uses discrete animation when animating between "none" and "--anchor" with keyframe easing
-	FAIL	anchor-name uses discrete animation when animating between "none" and "--anchor" with linear easing
-	FAIL	anchor-scope uses discrete animation when animating between "none" and "all" with effect easing
-	FAIL	anchor-scope uses discrete animation when animating between "none" and "all" with keyframe easing
-	FAIL	anchor-scope uses discrete animation when animating between "none" and "all" with linear easing
+/web-animations/animation-model/animation-types/interpolation-per-property-001.html	OK	374/384
 	FAIL	background-attachment uses discrete animation when animating between "fixed" and "local" with effect easing
 	FAIL	background-attachment uses discrete animation when animating between "fixed" and "local" with keyframe easing
 	FAIL	background-attachment uses discrete animation when animating between "fixed" and "local" with linear easing
-	FAIL	block-step-align uses discrete animation when animating between "auto" and "center" with effect easing
-	FAIL	block-step-align uses discrete animation when animating between "auto" and "center" with keyframe easing
-	FAIL	block-step-align uses discrete animation when animating between "auto" and "center" with linear easing
-	FAIL	block-step-align uses discrete animation when animating between "end" and "start" with effect easing
-	FAIL	block-step-align uses discrete animation when animating between "end" and "start" with keyframe easing
-	FAIL	block-step-align uses discrete animation when animating between "end" and "start" with linear easing
-	FAIL	block-step-align uses discrete animation when animating between "start" and "center" with effect easing
-	FAIL	block-step-align uses discrete animation when animating between "start" and "center" with keyframe easing
-	FAIL	block-step-align uses discrete animation when animating between "start" and "center" with linear easing
-	FAIL	block-step-insert uses discrete animation when animating between "margin-box" and "content-box" with effect easing
-	FAIL	block-step-insert uses discrete animation when animating between "margin-box" and "content-box" with keyframe easing
-	FAIL	block-step-insert uses discrete animation when animating between "margin-box" and "content-box" with linear easing
-	FAIL	block-step-insert uses discrete animation when animating between "margin-box" and "padding-box" with effect easing
-	FAIL	block-step-insert uses discrete animation when animating between "margin-box" and "padding-box" with keyframe easing
-	FAIL	block-step-insert uses discrete animation when animating between "margin-box" and "padding-box" with linear easing
-	FAIL	block-step-insert uses discrete animation when animating between "padding-box" and "content-box" with effect easing
-	FAIL	block-step-insert uses discrete animation when animating between "padding-box" and "content-box" with keyframe easing
-	FAIL	block-step-insert uses discrete animation when animating between "padding-box" and "content-box" with linear easing
-	FAIL	block-step-round uses discrete animation when animating between "down" and "nearest" with effect easing
-	FAIL	block-step-round uses discrete animation when animating between "down" and "nearest" with keyframe easing
-	FAIL	block-step-round uses discrete animation when animating between "down" and "nearest" with linear easing
-	FAIL	block-step-round uses discrete animation when animating between "nearest" and "up" with effect easing
-	FAIL	block-step-round uses discrete animation when animating between "nearest" and "up" with keyframe easing
-	FAIL	block-step-round uses discrete animation when animating between "nearest" and "up" with linear easing
-	FAIL	block-step-round uses discrete animation when animating between "up" and "down" with effect easing
-	FAIL	block-step-round uses discrete animation when animating between "up" and "down" with keyframe easing
-	FAIL	block-step-round uses discrete animation when animating between "up" and "down" with linear easing
-	FAIL	block-step-size supports animating as a length
-	FAIL	block-step-size supports animating as a length of rem
-	FAIL	buffered-rendering uses discrete animation when animating between "auto" and "dynamic" with effect easing
-	FAIL	buffered-rendering uses discrete animation when animating between "auto" and "dynamic" with keyframe easing
-	FAIL	buffered-rendering uses discrete animation when animating between "auto" and "dynamic" with linear easing
-	FAIL	clip-rule uses discrete animation when animating between "evenodd" and "nonzero" with effect easing
-	FAIL	clip-rule uses discrete animation when animating between "evenodd" and "nonzero" with keyframe easing
-	FAIL	clip-rule uses discrete animation when animating between "evenodd" and "nonzero" with linear easing
-	FAIL	color-adjust uses discrete animation when animating between "economy" and "exact" with effect easing
-	FAIL	color-adjust uses discrete animation when animating between "economy" and "exact" with keyframe easing
-	FAIL	color-adjust uses discrete animation when animating between "economy" and "exact" with linear easing
-	FAIL	color-interpolation uses discrete animation when animating between "linearrgb" and "auto" with effect easing
-	FAIL	color-interpolation uses discrete animation when animating between "linearrgb" and "auto" with keyframe easing
-	FAIL	color-interpolation uses discrete animation when animating between "linearrgb" and "auto" with linear easing
-	FAIL	color-interpolation-filters uses discrete animation when animating between "srgb" and "linearrgb" with effect easing
-	FAIL	color-interpolation-filters uses discrete animation when animating between "srgb" and "linearrgb" with keyframe easing
-	FAIL	color-interpolation-filters uses discrete animation when animating between "srgb" and "linearrgb" with linear easing
-	FAIL	column-fill uses discrete animation when animating between "auto" and "balance" with effect easing
-	FAIL	column-fill uses discrete animation when animating between "auto" and "balance" with keyframe easing
-	FAIL	column-fill uses discrete animation when animating between "auto" and "balance" with linear easing
-	FAIL	column-height supports animating as a length
-	FAIL	column-height supports animating as a length of rem
-	FAIL	column-height uses discrete animation when animating between "auto" and "1px" with effect easing
-	FAIL	column-height uses discrete animation when animating between "auto" and "1px" with keyframe easing
-	FAIL	column-height uses discrete animation when animating between "auto" and "1px" with linear easing
-	FAIL	column-rule-color supports animating as color of #RGB
-	FAIL	column-rule-color supports animating as color of #RGBa
-	FAIL	column-rule-color supports animating as color of hsl()
-	FAIL	column-rule-color supports animating as color of hsla()
-	FAIL	column-rule-color supports animating as color of rgb()
-	FAIL	column-rule-color supports animating as color of rgba()
-	FAIL	column-rule-style uses discrete animation when animating between "none" and "dotted" with effect easing
-	FAIL	column-rule-style uses discrete animation when animating between "none" and "dotted" with keyframe easing
-	FAIL	column-rule-style uses discrete animation when animating between "none" and "dotted" with linear easing
-	FAIL	column-rule-width supports animating as a length
-	FAIL	column-rule-width supports animating as a length of rem
-	FAIL	column-wrap uses discrete animation when animating between "nowrap" and "wrap" with effect easing
-	FAIL	column-wrap uses discrete animation when animating between "nowrap" and "wrap" with keyframe easing
-	FAIL	column-wrap uses discrete animation when animating between "nowrap" and "wrap" with linear easing
 	FAIL	dominant-baseline uses discrete animation when animating between "ideographic" and "alphabetic" with effect easing
 	FAIL	dominant-baseline uses discrete animation when animating between "ideographic" and "alphabetic" with keyframe easing
 	FAIL	dominant-baseline uses discrete animation when animating between "ideographic" and "alphabetic" with linear easing
-	FAIL	field-sizing uses discrete animation when animating between "fixed" and "content" with effect easing
-	FAIL	field-sizing uses discrete animation when animating between "fixed" and "content" with keyframe easing
-	FAIL	field-sizing uses discrete animation when animating between "fixed" and "content" with linear easing
 	FAIL	filter: url function (interpoalte as discrete)
-	FAIL	flood-color supports animating as color of #RGB
-	FAIL	flood-color supports animating as color of #RGBa
-	FAIL	flood-color supports animating as color of hsl()
-	FAIL	flood-color supports animating as color of hsla()
-	FAIL	flood-color supports animating as color of rgb()
-	FAIL	flood-color supports animating as color of rgba()
-	FAIL	flood-opacity supports animating as a [0, 1] number
-	FAIL	font-synthesis uses discrete animation when animating between "none" and "weight style" with effect easing
-	FAIL	font-synthesis uses discrete animation when animating between "none" and "weight style" with keyframe easing
-	FAIL	font-synthesis uses discrete animation when animating between "none" and "weight style" with linear easing
 	FAIL	font-variant-caps uses discrete animation when animating between "small-caps" and "unicase" with effect easing
 	FAIL	font-variant-caps uses discrete animation when animating between "small-caps" and "unicase" with keyframe easing
 	FAIL	font-variant-caps uses discrete animation when animating between "small-caps" and "unicase" with linear easing
-	FAIL	font-variant-emoji uses discrete animation when animating between "text" and "emoji" with effect easing
-	FAIL	font-variant-emoji uses discrete animation when animating between "text" and "emoji" with keyframe easing
-	FAIL	font-variant-emoji uses discrete animation when animating between "text" and "emoji" with linear easing
-	FAIL	hanging-punctuation uses discrete animation when animating between "none" and "first last" with effect easing
-	FAIL	hanging-punctuation uses discrete animation when animating between "none" and "first last" with keyframe easing
-	FAIL	hanging-punctuation uses discrete animation when animating between "none" and "first last" with linear easing
-	FAIL	hyphens uses discrete animation when animating between "manual" and "none" with effect easing
-	FAIL	hyphens uses discrete animation when animating between "manual" and "none" with keyframe easing
-	FAIL	hyphens uses discrete animation when animating between "manual" and "none" with linear easing
-	FAIL	image-orientation uses discrete animation when animating between "none" and "from-image" with effect easing
-	FAIL	image-orientation uses discrete animation when animating between "none" and "from-image" with keyframe easing
-	FAIL	image-orientation uses discrete animation when animating between "none" and "from-image" with linear easing
-	FAIL	ime-mode uses discrete animation when animating between "disabled" and "auto" with effect easing
-	FAIL	ime-mode uses discrete animation when animating between "disabled" and "auto" with keyframe easing
-	FAIL	ime-mode uses discrete animation when animating between "disabled" and "auto" with linear easing
-	FAIL	initial-letter uses discrete animation when animating between "1 2" and "3 4" with effect easing
-	FAIL	initial-letter uses discrete animation when animating between "1 2" and "3 4" with keyframe easing
-	FAIL	initial-letter uses discrete animation when animating between "1 2" and "3 4" with linear easing
-/web-animations/animation-model/animation-types/interpolation-per-property-002.html	OK	360/513
-	FAIL	lighting-color supports animating as color of #RGB
-	FAIL	lighting-color supports animating as color of #RGBa
-	FAIL	lighting-color supports animating as color of hsl()
-	FAIL	lighting-color supports animating as color of hsla()
-	FAIL	lighting-color supports animating as color of rgb()
-	FAIL	lighting-color supports animating as color of rgba()
+/web-animations/animation-model/animation-types/interpolation-per-property-002.html	OK	320/333
 	FAIL	list-style uses discrete animation when animating between "inside url("http://localhost/test-1") circle" and "outside url("http://localhost/test-2") square" with effect easing
 	FAIL	list-style uses discrete animation when animating between "inside url("http://localhost/test-1") circle" and "outside url("http://localhost/test-2") square" with keyframe easing
 	FAIL	list-style uses discrete animation when animating between "inside url("http://localhost/test-1") circle" and "outside url("http://localhost/test-2") square" with linear easing
-	FAIL	marker-end uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with effect easing
-	FAIL	marker-end uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with keyframe easing
-	FAIL	marker-end uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with linear easing
-	FAIL	marker-mid uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with effect easing
-	FAIL	marker-mid uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with keyframe easing
-	FAIL	marker-mid uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with linear easing
-	FAIL	marker-start uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with effect easing
-	FAIL	marker-start uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with keyframe easing
-	FAIL	marker-start uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with linear easing
-	FAIL	math-shift uses discrete animation when animating between "normal" and "compact" with effect easing
-	FAIL	math-shift uses discrete animation when animating between "normal" and "compact" with keyframe easing
-	FAIL	math-shift uses discrete animation when animating between "normal" and "compact" with linear easing
-	FAIL	offset-distance supports animating as a calc
-	FAIL	offset-distance supports animating as a length
-	FAIL	offset-distance supports animating as a length of rem
-	FAIL	offset-distance supports animating as a percentage
-	FAIL	offset-distance supports animating as combination units "%" and "em"
-	FAIL	offset-distance supports animating as combination units "em" and "rem"
-	FAIL	offset-distance supports animating as combination units "px" and "%"
-	FAIL	offset-distance supports animating as combination units "px" and "calc"
-	FAIL	page-break-after uses discrete animation when animating between "always" and "auto" with effect easing
-	FAIL	page-break-after uses discrete animation when animating between "always" and "auto" with keyframe easing
-	FAIL	page-break-after uses discrete animation when animating between "always" and "auto" with linear easing
-	FAIL	page-break-before uses discrete animation when animating between "always" and "auto" with effect easing
-	FAIL	page-break-before uses discrete animation when animating between "always" and "auto" with keyframe easing
-	FAIL	page-break-before uses discrete animation when animating between "always" and "auto" with linear easing
-	FAIL	page-break-inside uses discrete animation when animating between "auto" and "avoid" with effect easing
-	FAIL	page-break-inside uses discrete animation when animating between "auto" and "avoid" with keyframe easing
-	FAIL	page-break-inside uses discrete animation when animating between "auto" and "avoid" with linear easing
-	FAIL	paint-order uses discrete animation when animating between "fill" and "stroke" with effect easing
-	FAIL	paint-order uses discrete animation when animating between "fill" and "stroke" with keyframe easing
-	FAIL	paint-order uses discrete animation when animating between "fill" and "stroke" with linear easing
-	FAIL	path-length supports animating as a length
-	FAIL	path-length supports animating as a length of rem
 	FAIL	place-self uses discrete animation when animating between "start" and "end" with effect easing
 	FAIL	place-self uses discrete animation when animating between "start" and "end" with keyframe easing
 	FAIL	place-self uses discrete animation when animating between "start" and "end" with linear easing
 	FAIL	pointer-events uses discrete animation when animating between "fill" and "none" with effect easing
 	FAIL	pointer-events uses discrete animation when animating between "fill" and "none" with keyframe easing
 	FAIL	pointer-events uses discrete animation when animating between "fill" and "none" with linear easing
-	FAIL	position-anchor uses discrete animation when animating between "auto" and "--anchor" with effect easing
-	FAIL	position-anchor uses discrete animation when animating between "auto" and "--anchor" with keyframe easing
-	FAIL	position-anchor uses discrete animation when animating between "auto" and "--anchor" with linear easing
-	FAIL	position-try-fallbacks uses discrete animation when animating between "none" and "flip-block" with effect easing
-	FAIL	position-try-fallbacks uses discrete animation when animating between "none" and "flip-block" with keyframe easing
-	FAIL	position-try-fallbacks uses discrete animation when animating between "none" and "flip-block" with linear easing
-	FAIL	position-try-order uses discrete animation when animating between "normal" and "most-width" with effect easing
-	FAIL	position-try-order uses discrete animation when animating between "normal" and "most-width" with keyframe easing
-	FAIL	position-try-order uses discrete animation when animating between "normal" and "most-width" with linear easing
-	FAIL	position-visibility uses discrete animation when animating between "always" and "anchor-valid" with effect easing
-	FAIL	position-visibility uses discrete animation when animating between "always" and "anchor-valid" with keyframe easing
-	FAIL	position-visibility uses discrete animation when animating between "always" and "anchor-valid" with linear easing
-	FAIL	resize uses discrete animation when animating between "both" and "horizontal" with effect easing
-	FAIL	resize uses discrete animation when animating between "both" and "horizontal" with keyframe easing
-	FAIL	resize uses discrete animation when animating between "both" and "horizontal" with linear easing
-	FAIL	ruby-align uses discrete animation when animating between "start" and "center" with effect easing
-	FAIL	ruby-align uses discrete animation when animating between "start" and "center" with keyframe easing
-	FAIL	ruby-align uses discrete animation when animating between "start" and "center" with linear easing
-	FAIL	ruby-position uses discrete animation when animating between "under" and "over" with effect easing
-	FAIL	ruby-position uses discrete animation when animating between "under" and "over" with keyframe easing
-	FAIL	ruby-position uses discrete animation when animating between "under" and "over" with linear easing
-	FAIL	scroll-snap-align uses discrete animation when animating between "none" and "start" with effect easing
-	FAIL	scroll-snap-align uses discrete animation when animating between "none" and "start" with keyframe easing
-	FAIL	scroll-snap-align uses discrete animation when animating between "none" and "start" with linear easing
-	FAIL	scroll-snap-stop uses discrete animation when animating between "normal" and "always" with effect easing
-	FAIL	scroll-snap-stop uses discrete animation when animating between "normal" and "always" with keyframe easing
-	FAIL	scroll-snap-stop uses discrete animation when animating between "normal" and "always" with linear easing
-	FAIL	scroll-snap-type uses discrete animation when animating between "none" and "x mandatory" with effect easing
-	FAIL	scroll-snap-type uses discrete animation when animating between "none" and "x mandatory" with keyframe easing
-	FAIL	scroll-snap-type uses discrete animation when animating between "none" and "x mandatory" with linear easing
-	FAIL	scrollbar-gutter uses discrete animation when animating between "auto" and "stable both-edges" with effect easing
-	FAIL	scrollbar-gutter uses discrete animation when animating between "auto" and "stable both-edges" with keyframe easing
-	FAIL	scrollbar-gutter uses discrete animation when animating between "auto" and "stable both-edges" with linear easing
-	FAIL	scrollbar-gutter uses discrete animation when animating between "auto" and "stable" with effect easing
-	FAIL	scrollbar-gutter uses discrete animation when animating between "auto" and "stable" with keyframe easing
-	FAIL	scrollbar-gutter uses discrete animation when animating between "auto" and "stable" with linear easing
-	FAIL	scrollbar-gutter uses discrete animation when animating between "stable" and "stable both-edges" with effect easing
-	FAIL	scrollbar-gutter uses discrete animation when animating between "stable" and "stable both-edges" with keyframe easing
-	FAIL	scrollbar-gutter uses discrete animation when animating between "stable" and "stable both-edges" with linear easing
-	FAIL	shape-outside uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with effect easing
-	FAIL	shape-outside uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with keyframe easing
-	FAIL	shape-outside uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with linear easing
-	FAIL	shape-rendering uses discrete animation when animating between "optimizeSpeed" and "crispEdges" with effect easing
-	FAIL	shape-rendering uses discrete animation when animating between "optimizeSpeed" and "crispEdges" with keyframe easing
-	FAIL	shape-rendering uses discrete animation when animating between "optimizeSpeed" and "crispEdges" with linear easing
-	FAIL	stop-color supports animating as color of #RGB
-	FAIL	stop-color supports animating as color of #RGBa
-	FAIL	stop-color supports animating as color of hsl()
-	FAIL	stop-color supports animating as color of hsla()
-	FAIL	stop-color supports animating as color of rgb()
-	FAIL	stop-color supports animating as color of rgba()
-	FAIL	stop-opacity supports animating as a [0, 1] number
-	FAIL	stroke-color supports animating as color of #RGB
-	FAIL	stroke-color supports animating as color of #RGBa
-	FAIL	stroke-color supports animating as color of hsl()
-	FAIL	stroke-color supports animating as color of hsla()
-	FAIL	stroke-color supports animating as color of rgb()
-	FAIL	stroke-color supports animating as color of rgba()
-	FAIL	text-anchor uses discrete animation when animating between "middle" and "end" with effect easing
-	FAIL	text-anchor uses discrete animation when animating between "middle" and "end" with keyframe easing
-	FAIL	text-anchor uses discrete animation when animating between "middle" and "end" with linear easing
-	FAIL	text-autospace uses discrete animation when animating between "normal" and "no-autospace" with effect easing
-	FAIL	text-autospace uses discrete animation when animating between "normal" and "no-autospace" with keyframe easing
-	FAIL	text-autospace uses discrete animation when animating between "normal" and "no-autospace" with linear easing
-	FAIL	text-box-edge uses discrete animation when animating between "auto" and "text" with effect easing
-	FAIL	text-box-edge uses discrete animation when animating between "auto" and "text" with keyframe easing
-	FAIL	text-box-edge uses discrete animation when animating between "auto" and "text" with linear easing
-	FAIL	text-box-trim uses discrete animation when animating between "none" and "trim-start" with effect easing
-	FAIL	text-box-trim uses discrete animation when animating between "none" and "trim-start" with keyframe easing
-	FAIL	text-box-trim uses discrete animation when animating between "none" and "trim-start" with linear easing
 	FAIL	text-decoration uses discrete animation when animating between "underline" and "overline" with effect easing
 	FAIL	text-decoration uses discrete animation when animating between "underline" and "overline" with keyframe easing
 	FAIL	text-decoration uses discrete animation when animating between "underline" and "overline" with linear easing
-	FAIL	text-decoration-skip uses discrete animation when animating between "auto" and "none" with effect easing
-	FAIL	text-decoration-skip uses discrete animation when animating between "auto" and "none" with keyframe easing
-	FAIL	text-decoration-skip uses discrete animation when animating between "auto" and "none" with linear easing
-	FAIL	text-decoration-skip-ink uses discrete animation when animating between "auto" and "none" with effect easing
-	FAIL	text-decoration-skip-ink uses discrete animation when animating between "auto" and "none" with keyframe easing
-	FAIL	text-decoration-skip-ink uses discrete animation when animating between "auto" and "none" with linear easing
-	FAIL	text-emphasis-color supports animating as color of #RGB
-	FAIL	text-emphasis-color supports animating as color of #RGBa
-	FAIL	text-emphasis-color supports animating as color of hsl()
-	FAIL	text-emphasis-color supports animating as color of hsla()
-	FAIL	text-emphasis-color supports animating as color of rgb()
-	FAIL	text-emphasis-color supports animating as color of rgba()
-	FAIL	text-emphasis-position uses discrete animation when animating between "over" and "under left" with effect easing
-	FAIL	text-emphasis-position uses discrete animation when animating between "over" and "under left" with keyframe easing
-	FAIL	text-emphasis-position uses discrete animation when animating between "over" and "under left" with linear easing
-	FAIL	text-emphasis-style uses discrete animation when animating between "circle" and "open dot" with effect easing
-	FAIL	text-emphasis-style uses discrete animation when animating between "circle" and "open dot" with keyframe easing
-	FAIL	text-emphasis-style uses discrete animation when animating between "circle" and "open dot" with linear easing
-	FAIL	text-group-align uses discrete animation when animating between "none" and "center" with effect easing
-	FAIL	text-group-align uses discrete animation when animating between "none" and "center" with keyframe easing
-	FAIL	text-group-align uses discrete animation when animating between "none" and "center" with linear easing
-	FAIL	text-spacing-trim uses discrete animation when animating between "normal" and "space-all" with effect easing
-	FAIL	text-spacing-trim uses discrete animation when animating between "normal" and "space-all" with keyframe easing
-	FAIL	text-spacing-trim uses discrete animation when animating between "normal" and "space-all" with linear easing
-	FAIL	transform-box uses discrete animation when animating between "fill-box" and "border-box" with effect easing
-	FAIL	transform-box uses discrete animation when animating between "fill-box" and "border-box" with keyframe easing
-	FAIL	transform-box uses discrete animation when animating between "fill-box" and "border-box" with linear easing
 	FAIL	transform: mismatch order of translate and rotate
-	FAIL	vector-effect uses discrete animation when animating between "none" and "non-scaling-stroke" with effect easing
-	FAIL	vector-effect uses discrete animation when animating between "none" and "non-scaling-stroke" with keyframe easing
-	FAIL	vector-effect uses discrete animation when animating between "none" and "non-scaling-stroke" with linear easing
 /web-animations/animation-model/animation-types/scrollbar-interpolation.html	OK	1/1
 /web-animations/animation-model/animation-types/visibility.html	OK	2/2
 /web-animations/animation-model/combining-effects/applying-interpolated-transform.html	OK	0/1	passes
-/web-animations/animation-model/combining-effects/applying-the-composited-result.html	OK	0/1	passes
+/web-animations/animation-model/combining-effects/applying-the-composited-result.html	OK	1/1
 /web-animations/animation-model/combining-effects/clamping-001.tentative.html	OK	4/12	passes
 	PASS	11. opacity keyframes should not clamp before compositing, replace 200% + add -100% = 1
 	PASS	12. opacity keyframes should not clamp before compositing, replace -100% + add 200% = 1
 	PASS	5. opacity keyframes should not clamp before compositing, replace 2 + add -1 = 1
 	PASS	6. opacity keyframes should not clamp before compositing, replace -1 + add 2 = 1
-/web-animations/animation-model/combining-effects/effect-composition.html	OK	0/17	passes
-/web-animations/animation-model/keyframe-effects/background-shorthand.html	OK	0/1	passes
+/web-animations/animation-model/combining-effects/effect-composition.html	OK	10/17
+	FAIL	Composite replace fully replaces the underlying animation value
+	FAIL	accumulate onto an underlying animation value
+	FAIL	accumulate onto an underlying animation value with implicit from values
+	FAIL	accumulate onto an underlying animation value with implicit to values
+	FAIL	add onto an underlying animation value
+	FAIL	add onto an underlying animation value with implicit from values
+	FAIL	add onto an underlying animation value with implicit to values
+/web-animations/animation-model/keyframe-effects/background-shorthand.html	OK	1/1
 /web-animations/animation-model/keyframe-effects/computed-keyframes-shorthands.html	OK	1/1
-/web-animations/animation-model/keyframe-effects/effect-value-context-filling.html	OK	0/14	passes
-/web-animations/animation-model/keyframe-effects/effect-value-context.html	OK	1/5	passes
+/web-animations/animation-model/keyframe-effects/effect-value-context-filling.html	OK	2/14	passes
+	PASS	Filling effect values reflect changes to the animation's composite mode
+	PASS	Filling effect values reflect changes to the animation's keyframes
+/web-animations/animation-model/keyframe-effects/effect-value-context.html	OK	2/5	passes
 	PASS	Effect values reflect changes to font-size when computed style is not immediately flushed
+	PASS	Effect values reflect changes to target element
 /web-animations/animation-model/keyframe-effects/effect-value-easing-on-keyframe-without-property.html	OK	1/2
 	FAIL	An easing on a keyframe with no value for the target property is not applied
 /web-animations/animation-model/keyframe-effects/effect-value-interval-distance.html	OK	1/1
@@ -1007,380 +130,155 @@
 	PASS	iteration composition of transform(rotate) animation
 	PASS	iteration composition of transform: [ scale(0), scale(1) ] animation
 /web-animations/animation-model/keyframe-effects/effect-value-overlapping-keyframes.html	OK	0/2	passes
-/web-animations/animation-model/keyframe-effects/effect-value-replaced-animations.html	TIMEOUT	0/5	passes
-/web-animations/animation-model/keyframe-effects/effect-value-step-easing-reversed-direction.html	OK	2/2
-/web-animations/animation-model/keyframe-effects/effect-value-transformed-distance.html	OK	11/28	passes
-	PASS	A ease-in function on a keyframe affects the resulting style
-	PASS	A ease-in-out function on a keyframe affects the resulting style
-	PASS	A linear function on a keyframe affects the resulting style
-	PASS	A step-end function on a keyframe affects the resulting style
-	PASS	A step-start function on a keyframe affects the resulting style
-	PASS	A steps(1) function on a keyframe affects the resulting style
-	PASS	A steps(1, end) function on a keyframe affects the resulting style
-	PASS	A steps(1, start) function on a keyframe affects the resulting style
-	PASS	A steps(2, end) function on a keyframe affects the resulting style
-	PASS	A steps(2, start) function on a keyframe affects the resulting style
-	PASS	Linear-equivalent cubic-bezier keyframe easing applied to an effect with a linear function does not alter the result
-/web-animations/animation-model/keyframe-effects/keyframe-exceptions.html	OK	0/3	passes
+/web-animations/animation-model/keyframe-effects/effect-value-replaced-animations.html	OK	3/5
+	FAIL	Animations persisted before they would be removed contribute to the effect stack
+	FAIL	Persisted animations contribute to the effect stack
+/web-animations/animation-model/keyframe-effects/effect-value-step-easing-reversed-direction.html	OK	1/2
+	FAIL	Reversed step-start easing on a keyframe uses the left limit in the after phase
+/web-animations/animation-model/keyframe-effects/effect-value-transformed-distance.html	OK	28/28
+/web-animations/animation-model/keyframe-effects/keyframe-exceptions.html	OK	3/3
 /web-animations/animation-trigger/event-trigger-before-handlers.tentative.html	OK	0/1	passes
 /web-animations/animation-trigger/event-trigger-constructor.tentative.html	OK	0/2	passes
 /web-animations/animation-trigger/event-trigger-once.tentative.html	OK	0/1	passes
 /web-animations/animation-trigger/event-trigger-repeat.tentative.html	OK	0/1	passes
-/web-animations/idlharness.window.html	OK	73/218	passes
-	PASS	Animation interface object name
-	PASS	Animation interface: existence and properties of interface prototype object's "constructor" property
-	PASS	Animation interface: existence and properties of interface prototype object's @@unscopables property
-	PASS	Animation interface: new Animation() must inherit property "cancel()" with the proper type
-	PASS	Animation interface: new Animation() must inherit property "commitStyles()" with the proper type
-	PASS	Animation interface: new Animation() must inherit property "currentTime" with the proper type
-	PASS	Animation interface: new Animation() must inherit property "finish()" with the proper type
-	PASS	Animation interface: new Animation() must inherit property "pause()" with the proper type
-	PASS	Animation interface: new Animation() must inherit property "pending" with the proper type
-	PASS	Animation interface: new Animation() must inherit property "persist()" with the proper type
-	PASS	Animation interface: new Animation() must inherit property "play()" with the proper type
-	PASS	Animation interface: new Animation() must inherit property "playState" with the proper type
-	PASS	Animation interface: new Animation() must inherit property "playbackRate" with the proper type
-	PASS	Animation interface: new Animation() must inherit property "reverse()" with the proper type
-	PASS	Animation interface: new Animation() must inherit property "startTime" with the proper type
-	PASS	Animation interface: new Animation() must inherit property "updatePlaybackRate(double)" with the proper type
-	PASS	Animation must be primary interface of new Animation()
-	PASS	AnimationEffect interface: calling updateTiming(optional OptionalEffectTiming) on new KeyframeEffect(null, null) with too few arguments must throw TypeError
-	PASS	AnimationEffect interface: new KeyframeEffect(null, null) must inherit property "getComputedTiming()" with the proper type
-	PASS	AnimationEffect interface: new KeyframeEffect(null, null) must inherit property "getTiming()" with the proper type
-	PASS	AnimationEffect interface: new KeyframeEffect(null, null) must inherit property "updateTiming(optional OptionalEffectTiming)" with the proper type
-	PASS	Document includes DocumentOrShadowRoot: member names are unique
-	PASS	Document includes GlobalEventHandlers: member names are unique
-	PASS	Document includes NonElementParentNode: member names are unique
-	PASS	Document includes ParentNode: member names are unique
-	PASS	Document includes XPathEvaluatorBase: member names are unique
-	PASS	DocumentFragment includes NonElementParentNode: member names are unique
-	PASS	DocumentFragment includes ParentNode: member names are unique
-	PASS	DocumentTimeline interface object length
-	PASS	DocumentTimeline interface object name
-	PASS	DocumentTimeline interface: existence and properties of interface prototype object's "constructor" property
-	PASS	DocumentTimeline interface: existence and properties of interface prototype object's @@unscopables property
-	PASS	Element includes Animatable: member names are unique
-	PASS	Element includes ChildNode: member names are unique
-	PASS	Element includes NonDocumentTypeChildNode: member names are unique
-	PASS	Element includes ParentNode: member names are unique
-	PASS	Element includes Slottable: member names are unique
-	PASS	KeyframeEffect interface object name
-	PASS	KeyframeEffect interface: existence and properties of interface prototype object's "constructor" property
-	PASS	KeyframeEffect interface: existence and properties of interface prototype object's @@unscopables property
-	PASS	KeyframeEffect interface: new KeyframeEffect(null, null) must inherit property "getKeyframes()" with the proper type
-	PASS	KeyframeEffect interface: new KeyframeEffect(null, null) must inherit property "setKeyframes(object?)" with the proper type
-	PASS	KeyframeEffect must be primary interface of new KeyframeEffect(null, null)
-	PASS	Partial dictionary ComputedEffectTiming: member names are unique
-	PASS	Partial dictionary ComputedEffectTiming: original dictionary defined
-	PASS	Partial dictionary EffectTiming: member names are unique
-	PASS	Partial dictionary EffectTiming: original dictionary defined
-	PASS	Partial dictionary KeyframeAnimationOptions: member names are unique
-	PASS	Partial dictionary KeyframeAnimationOptions: original dictionary defined
-	PASS	Partial dictionary KeyframeEffectOptions: member names are unique
-	PASS	Partial dictionary KeyframeEffectOptions: original dictionary defined
-	PASS	Partial dictionary OptionalEffectTiming: member names are unique
-	PASS	Partial dictionary OptionalEffectTiming: original dictionary defined
-	PASS	Partial interface Animation: member names are unique
-	PASS	Partial interface Animation: original interface defined
-	PASS	Partial interface Animation: valid exposure set
-	PASS	Partial interface AnimationEffect: member names are unique
-	PASS	Partial interface AnimationEffect: original interface defined
-	PASS	Partial interface AnimationEffect: valid exposure set
-	PASS	Partial interface AnimationTimeline: member names are unique
-	PASS	Partial interface AnimationTimeline: original interface defined
-	PASS	Partial interface AnimationTimeline: valid exposure set
-	PASS	Partial interface Document: member names are unique
-	PASS	Partial interface Document: original interface defined
-	PASS	Partial interface Document[2]: member names are unique
-	PASS	Partial interface Document[3]: member names are unique
-	PASS	Partial interface KeyframeEffect: member names are unique
-	PASS	Partial interface KeyframeEffect: original interface defined
-	PASS	Partial interface mixin DocumentOrShadowRoot: member names are unique
-	PASS	Partial interface mixin DocumentOrShadowRoot: original interface mixin defined
-	PASS	ShadowRoot includes DocumentOrShadowRoot: member names are unique
-	PASS	idl_test setup
-	PASS	idl_test validation
-/web-animations/interfaces/Animatable/animate.html	TIMEOUT	55/153	passes
-	PASS	Element.animate() accepts a KeyframeAnimationOptions argument
-	PASS	Element.animate() accepts a double as an options argument
-	PASS	Element.animate() accepts a keyframe sequence with a CSS variable reference
-	PASS	Element.animate() accepts a keyframe sequence with a CSS variable reference in a shorthand property
-	PASS	Element.animate() accepts a keyframe sequence with duplicate values for a given interior offset
-	PASS	Element.animate() accepts a keyframe sequence with duplicate values for offsets 0 and 1
-	PASS	Element.animate() accepts a one property keyframe sequence with all omitted offsets
-	PASS	Element.animate() accepts a one property keyframe sequence with some null offsets
-	PASS	Element.animate() accepts a one property keyframe sequence with some omitted offsets
-	PASS	Element.animate() accepts a one property one keyframe sequence
-	PASS	Element.animate() accepts a one property one non-array value property-indexed keyframes specification
-	PASS	Element.animate() accepts a one property one value property-indexed keyframes specification
-	PASS	Element.animate() accepts a one property two keyframe sequence
-	PASS	Element.animate() accepts a one property two keyframe sequence that needs to stringify its values
-	PASS	Element.animate() accepts a one property two value property-indexed keyframes specification
-	PASS	Element.animate() accepts a one property two value property-indexed keyframes specification that needs to stringify its values
-	PASS	Element.animate() accepts a one shorthand property two keyframe sequence
-	PASS	Element.animate() accepts a one shorthand property two value property-indexed keyframes specification
-	PASS	Element.animate() accepts a property-indexed keyframe with a single easing
-	PASS	Element.animate() accepts a property-indexed keyframe with a single null offset
-	PASS	Element.animate() accepts a property-indexed keyframe with an array of offsets with all null values (and too many at that)
-	PASS	Element.animate() accepts a property-indexed keyframe with an empty array of easings
-	PASS	Element.animate() accepts a property-indexed keyframe with an empty array of offsets
-	PASS	Element.animate() accepts a property-indexed keyframe without any specified easing
-	PASS	Element.animate() accepts a property-indexed keyframes specification with a CSS variable reference
-	PASS	Element.animate() accepts a property-indexed keyframes specification with a CSS variable reference in a shorthand property
-	PASS	Element.animate() accepts a single keyframe sequence with null offset
-	PASS	Element.animate() accepts a single keyframe sequence with omitted offset
-	PASS	Element.animate() accepts a single keyframe sequence with string offset
-	PASS	Element.animate() accepts a two property (a shorthand and one of its component longhands) two keyframe sequence
-	PASS	Element.animate() accepts a two property (one shorthand and one of its longhand components) two value property-indexed keyframes specification
-	PASS	Element.animate() accepts a two property (one shorthand and one of its shorthand components) two value property-indexed keyframes specification
-	PASS	Element.animate() accepts a two property four keyframe sequence
-	PASS	Element.animate() accepts a two property keyframe sequence where one property is missing from the first keyframe
-	PASS	Element.animate() accepts a two property keyframe sequence where one property is missing from the last keyframe
-	PASS	Element.animate() accepts a two property keyframe sequence with some omitted offsets
-	PASS	Element.animate() accepts a two property property-indexed keyframes specification with different numbers of values
-	PASS	Element.animate() accepts a two property two keyframe sequence
-	PASS	Element.animate() accepts a two property two value property-indexed keyframes specification
-	PASS	Element.animate() accepts empty keyframe lists (input: [])
-	PASS	Element.animate() accepts empty keyframe lists (input: null)
-	PASS	Element.animate() accepts empty keyframe lists (input: undefined)
-	PASS	Element.animate() calls play on the Animation
-	PASS	Element.animate() correctly sets the Animation's timeline
-	PASS	Element.animate() correctly sets the Animation's timeline with DocumentTimeline in KeyframeAnimationOptions.
-	PASS	Element.animate() correctly sets the Animation's timeline with no timeline parameter in KeyframeAnimationOptions.
-	PASS	Element.animate() correctly sets the Animation's timeline with undefined timeline in KeyframeAnimationOptions.
-	PASS	Element.animate() correctly sets the id attribute
-	PASS	Element.animate() correctly sets the id attribute when no id is specified
-	PASS	Element.animate() does NOT trigger a style change event
-	PASS	animate() with pseudoElement ::placeholder does not throw
-	PASS	animate() with pseudoElement an Animation object targeting the correct pseudo-element
-	PASS	animate() with pseudoElement an Animation object targeting the correct pseudo-element for ::first-line
-	PASS	animate() with pseudoElement an Animation object targeting the correct pseudo-element for ::marker
-	PASS	animate() with pseudoElement without content creates an Animation object targeting the correct pseudo-element
+/web-animations/idlharness.window.html	OK	180/218
+	FAIL	Animation interface: attribute trigger
+	FAIL	Animation interface: new Animation() must inherit property "trigger" with the proper type
+	FAIL	AnimationEffect interface: operation after(AnimationEffect...)
+	FAIL	AnimationEffect interface: operation before(AnimationEffect...)
+	FAIL	AnimationEffect interface: operation remove()
+	FAIL	AnimationEffect interface: operation replace(AnimationEffect...)
+	FAIL	AnimationNodeList interface object length
+	FAIL	AnimationNodeList interface object name
+	FAIL	AnimationNodeList interface: attribute length
+	FAIL	AnimationNodeList interface: existence and properties of interface object
+	FAIL	AnimationNodeList interface: existence and properties of interface prototype object
+	FAIL	AnimationNodeList interface: existence and properties of interface prototype object's "constructor" property
+	FAIL	AnimationNodeList interface: existence and properties of interface prototype object's @@unscopables property
+	FAIL	AnimationNodeList interface: operation item(unsigned long)
+	FAIL	AnimationTimeline interface: document.timeline must inherit property "currentTime" with the proper type
+	FAIL	Document interface: operation getAnimations()
+	FAIL	Element interface: operation animate(object?, optional (unrestricted double or KeyframeAnimationOptions))
+	FAIL	Element interface: operation getAnimations(optional GetAnimationsOptions)
+	FAIL	GroupEffect interface object length
+	FAIL	GroupEffect interface object name
+	FAIL	GroupEffect interface: attribute children
+	FAIL	GroupEffect interface: attribute firstChild
+	FAIL	GroupEffect interface: attribute lastChild
+	FAIL	GroupEffect interface: existence and properties of interface object
+	FAIL	GroupEffect interface: existence and properties of interface prototype object
+	FAIL	GroupEffect interface: existence and properties of interface prototype object's "constructor" property
+	FAIL	GroupEffect interface: existence and properties of interface prototype object's @@unscopables property
+	FAIL	GroupEffect interface: operation append(AnimationEffect...)
+	FAIL	GroupEffect interface: operation clone()
+	FAIL	GroupEffect interface: operation prepend(AnimationEffect...)
+	FAIL	SequenceEffect interface object length
+	FAIL	SequenceEffect interface object name
+	FAIL	SequenceEffect interface: existence and properties of interface object
+	FAIL	SequenceEffect interface: existence and properties of interface prototype object
+	FAIL	SequenceEffect interface: existence and properties of interface prototype object's "constructor" property
+	FAIL	SequenceEffect interface: existence and properties of interface prototype object's @@unscopables property
+	FAIL	SequenceEffect interface: operation clone()
+	FAIL	ShadowRoot interface: operation getAnimations()
+/web-animations/interfaces/Animatable/animate.html	TIMEOUT	147/153
+	FAIL	Element.animate() accepts a single keyframe sequence with a single calc() offset
+	TIMEOUT	Element.animate() correctly sets the Animation's timeline when triggered on an element in a different document
+	FAIL	Element.animate() creates an Animation object in the relevant realm of the target element
+	FAIL	Element.animate() creates an Animation object with a KeyframeEffect that is created in the relevant realm of the target element
+	FAIL	Finished fill animation doesn't replace animation on a different pseudoElement
+	FAIL	animate() with a non-null invalid pseudoElement '::abc' throws a SyntaxError
 /web-animations/interfaces/Animatable/getAnimations-iframe.html	OK	0/2	passes
 /web-animations/interfaces/Animatable/getAnimations-pseudoElement-option-on-view-transition.html	OK	0/1	passes
-/web-animations/interfaces/Animatable/getAnimations.html	TIMEOUT	10/34	passes
-	PASS	Does NOT cross shadow-tree boundaries when subtree: true is specified
-	PASS	Returns an empty array for an element with no animations
-	PASS	Returns animations for a foreign element
-	PASS	Returns animations yet to reach their active phase
-	PASS	Returns both animations for an element with two animations
-	PASS	Returns finished animations that fill forwards
-	PASS	Returns only the animations specific to each parent/child element
-	PASS	Returns only the animations specific to each sibling element
-	PASS	Returns reversed animations yet to reach their active phase
-	PASS	Returns reversed finished animations that fill backwards
+/web-animations/interfaces/Animatable/getAnimations.html	TIMEOUT	22/34
+	NOTRUN	Finished animation with fill: both is not lost after yielding to event loop
+	NOTRUN	Finished animation with fill: both on disconnected element is not lost after yielding to event loop
+	NOTRUN	Finished animation with fill: none is not returned
+	FAIL	Returns animations on functional pseudo-element when it is specified
+	FAIL	Returns animations on pseudo-element when it is specified
+	FAIL	Returns animations on pseudo-element when it is specified with subtree: true
+	FAIL	Returns animations on pseudo-elements when subtree: true is specified
+	FAIL	Returns no animation when non-animatable pseudo-element is specified
+	FAIL	The legacy Selectors Level 2 single-colon selectors can be used
+	FAIL	Throws SyntaxError for an empty selector
+	FAIL	Throws SyntaxError for an invalid pseudo-element selector
+	TIMEOUT	Triggers a style change event
 /web-animations/interfaces/Animation/animation-range-invalid.html	OK	0/11	passes
 /web-animations/interfaces/Animation/cancel-event-on-element-removal.html	OK	0/1	passes
-/web-animations/interfaces/Animation/cancel.html	OK	2/4
-	FAIL	Animated style is cleared after calling Animation.cancel()
-	FAIL	Animation.finished promise should not be rejected by cancel method once it is resolved with inside finish method
-/web-animations/interfaces/Animation/commitStyles.html	TIMEOUT	12/36	passes
-	PASS	Commit styles of an animation when another animation runs with a different prop
-	PASS	Commits 'none' transform
-	PASS	Commits custom variables
-	PASS	Commits logical properties
-	PASS	Commits relative line-height
-	PASS	Commits shorthand styles
-	PASS	Commits styles
-	PASS	Commits styles for backwards animation
-	PASS	Commits styles for individual transform properties
-	PASS	Commits transforms
-	PASS	Commits transforms as a transform list
-	PASS	Treats display:contents as rendered
-/web-animations/interfaces/Animation/constructor.html	TIMEOUT	5/9
-	FAIL	Animation can be constructed with non-null effect and null timeline
-	FAIL	Animation can be constructed with null effect and null timeline
+/web-animations/interfaces/Animation/cancel.html	OK	4/4
+/web-animations/interfaces/Animation/commitStyles.html	OK	29/36
+	FAIL	Commits logical properties as physical properties
+	FAIL	Commits matrix-interpolated relative transforms
+	FAIL	Commits relative line-height
+	FAIL	Commits the intermediate value of an animation in the middle of stack
+	FAIL	Commits transforms as a transform list
+	FAIL	Commits value after the active interval
+	FAIL	Commits values of animations with a lower composite order when the animation is not in effect
+/web-animations/interfaces/Animation/constructor.html	TIMEOUT	8/9
 	TIMEOUT	Animation constructed with a keyframe that target element is in iframe
-	FAIL	Animation created with an affect associated with another animation.
-/web-animations/interfaces/Animation/effect.html	OK	1/2
-	FAIL	Clearing and setting Animation.effect should update the computed style of the target element
-/web-animations/interfaces/Animation/finished.html	TIMEOUT	1/22	passes
-	PASS	Test no new finished promise generated when finished state is checked asynchronously
+/web-animations/interfaces/Animation/effect.html	OK	2/2
+/web-animations/interfaces/Animation/finished.html	OK	22/22
 /web-animations/interfaces/Animation/id.html	OK	2/2
-/web-animations/interfaces/Animation/oncancel.html	OK	0/1	passes
-/web-animations/interfaces/Animation/onfinish.html	TIMEOUT	1/7	passes
-	PASS	onfinish event is not fired when paused
-/web-animations/interfaces/Animation/onremove.html	TIMEOUT	0/2	passes
-/web-animations/interfaces/Animation/overallProgress.html	OK	0/6	passes
-/web-animations/interfaces/Animation/pause.html	OK	3/5
-	FAIL	pause() from idle
-	FAIL	pause() from idle with a negative playbackRate and endless effect
-/web-animations/interfaces/Animation/pending.html	OK	1/4	passes
-	PASS	reports true -> true when played without a timeline
-/web-animations/interfaces/Animation/persist.html	TIMEOUT	0/2	passes
-/web-animations/interfaces/Animation/play.html	OK	0/1	passes
-/web-animations/interfaces/Animation/ready.html	OK	3/4
-	FAIL	A new ready promise is created when play()/pause() is called
+/web-animations/interfaces/Animation/oncancel.html	OK	1/1
+/web-animations/interfaces/Animation/onfinish.html	OK	7/7
+/web-animations/interfaces/Animation/onremove.html	OK	1/2
+	FAIL	onremove events are fired in the correct order
+/web-animations/interfaces/Animation/overallProgress.html	OK	6/6
+/web-animations/interfaces/Animation/pause.html	OK	5/5
+/web-animations/interfaces/Animation/pending.html	OK	4/4
+/web-animations/interfaces/Animation/persist.html	OK	2/2
+/web-animations/interfaces/Animation/play.html	OK	1/1
+/web-animations/interfaces/Animation/ready.html	OK	4/4
 /web-animations/interfaces/Animation/scroll-timeline-overallProgress.tentative.html	OK	0/4	passes
-/web-animations/interfaces/Animation/startTime.html	OK	5/6
-	FAIL	startTime is resolved when running
-/web-animations/interfaces/Animation/style-change-events.html	OK	1/2
+/web-animations/interfaces/Animation/startTime.html	OK	6/6
+/web-animations/interfaces/Animation/style-change-events.html	OK	23/25
 	FAIL	All property keys are recognized
-/web-animations/interfaces/AnimationEffect/getComputedTiming.html	OK	22/41
-	FAIL	getComputedTiming().activeDuration for a zero duration and infinite iteration count
-	FAIL	getComputedTiming().activeDuration for an infinite duration and zero iteration count
-	FAIL	getComputedTiming().endTime for a zero duration and negative delay
-	FAIL	getComputedTiming().endTime for an non-zero duration and negative delay greater than active duration
-	FAIL	getComputedTiming().startTime for a negative delay
-	FAIL	getComputedTiming().startTime for a non-default iteration count and iterationStart
-	FAIL	getComputedTiming().startTime for a non-zero duration and delay
-	FAIL	getComputedTiming().startTime for an empty KeyframeEffectOptions object
-	FAIL	getComputedTiming().startTime for an infinite duration
-	FAIL	values of getComputedTiming() when a KeyframeEffect is constructed by +Infinity
-	FAIL	values of getComputedTiming() when a KeyframeEffect is constructed by a double value
-	FAIL	values of getComputedTiming() when a KeyframeEffect is constructed by a forwards fill
-	FAIL	values of getComputedTiming() when a KeyframeEffect is constructed by a normal KeyframeEffectOptions object
-	FAIL	values of getComputedTiming() when a KeyframeEffect is constructed by an Infinity duration
-	FAIL	values of getComputedTiming() when a KeyframeEffect is constructed by an Infinity iterations
-	FAIL	values of getComputedTiming() when a KeyframeEffect is constructed by an auto duration
-	FAIL	values of getComputedTiming() when a KeyframeEffect is constructed by an auto fill
-	FAIL	values of getComputedTiming() when a KeyframeEffect is constructed by an empty KeyframeEffectOptions object
-	FAIL	values of getComputedTiming() when a KeyframeEffect is constructed without any KeyframeEffectOptions object
-/web-animations/interfaces/AnimationEffect/updateTiming.html	OK	25/68	passes
-	PASS	Allows setting iterations to a double value
-	PASS	Allows setting iterations to infinity
-	PASS	Allows setting the delay of an animation in progress: large negative delay that causes the animation to be finished
-	PASS	Allows setting the delay of an animation in progress: negative delay that seeks into the active interval
-	PASS	Allows setting the delay to a negative number
-	PASS	Allows setting the delay to a positive number
-	PASS	Allows setting the direction to each of the possible keywords
-	PASS	Allows setting the duration to 123.45
-	PASS	Allows setting the duration to Infinity
-	PASS	Allows setting the easing to a linear function
-	PASS	Allows setting the endDelay to a negative number
-	PASS	Allows setting the endDelay to a positive number
-	PASS	Allows setting the fill to 'backwards'
-	PASS	Allows setting the fill to 'both'
-	PASS	Allows setting the fill to 'forwards'
-	PASS	Allows setting the fill to 'none'
-	PASS	Allows setting the iterations of an animation in progress
-	PASS	Updates the specified value when setting the easing to 'cubic-bezier(0.1, 5, 0.23, 0)'
-	PASS	Updates the specified value when setting the easing to 'ease'
-	PASS	Updates the specified value when setting the easing to 'ease-in'
-	PASS	Updates the specified value when setting the easing to 'ease-in-out'
-	PASS	Updates the specified value when setting the easing to 'ease-out'
-	PASS	Updates the specified value when setting the easing to 'linear'
-	PASS	Updates the specified value when setting the easing to 'steps(3)'
-	PASS	Updates the specified value when setting the easing to 'steps(3, start)'
-/web-animations/interfaces/AnimationPlaybackEvent/constructor.html	OK	0/2	passes
+	FAIL	Animation.commitStyles produces expected style change events
+/web-animations/interfaces/AnimationEffect/getComputedTiming.html	OK	41/41
+/web-animations/interfaces/AnimationEffect/updateTiming.html	OK	68/68
+/web-animations/interfaces/AnimationPlaybackEvent/constructor.html	OK	2/2
 /web-animations/interfaces/Document/timeline.html	OK	1/1
-/web-animations/interfaces/DocumentOrShadowRoot/getAnimations.html	TIMEOUT	1/11	passes
-	PASS	Document.getAnimations() returns an empty sequence for non-animated content
-/web-animations/interfaces/DocumentTimeline/constructor.html	OK	2/4
-	FAIL	A negative origin time makes the document timeline's current time run ahead of the default document timeline
-	FAIL	A positive origin time makes the document timeline's current time lag behind the default document timeline
-/web-animations/interfaces/DocumentTimeline/duration.tentative.html	OK	0/1	passes
-/web-animations/interfaces/DocumentTimeline/style-change-events.html	TIMEOUT	1/2
-	TIMEOUT	DocumentTimeline constructor does NOT trigger a style change event
-/web-animations/interfaces/KeyframeEffect/composite.html	OK	2/4
-	FAIL	Default value
-	FAIL	Specified keyframe composite value when setting effect composite
-/web-animations/interfaces/KeyframeEffect/constructor.html	OK	43/175	passes
-	PASS	A KeyframeEffect can be constructed with a keyframe sequence with a CSS variable reference
-	PASS	A KeyframeEffect can be constructed with a keyframe sequence with a CSS variable reference in a shorthand property
-	PASS	A KeyframeEffect can be constructed with a keyframe sequence with duplicate values for a given interior offset
-	PASS	A KeyframeEffect can be constructed with a keyframe sequence with duplicate values for offsets 0 and 1
-	PASS	A KeyframeEffect can be constructed with a one property keyframe sequence with all omitted offsets
-	PASS	A KeyframeEffect can be constructed with a one property keyframe sequence with some null offsets
-	PASS	A KeyframeEffect can be constructed with a one property keyframe sequence with some omitted offsets
-	PASS	A KeyframeEffect can be constructed with a one property one keyframe sequence
-	PASS	A KeyframeEffect can be constructed with a one property one non-array value property-indexed keyframes specification
-	PASS	A KeyframeEffect can be constructed with a one property one value property-indexed keyframes specification
-	PASS	A KeyframeEffect can be constructed with a one property two keyframe sequence
-	PASS	A KeyframeEffect can be constructed with a one property two keyframe sequence that needs to stringify its values
-	PASS	A KeyframeEffect can be constructed with a one property two value property-indexed keyframes specification
-	PASS	A KeyframeEffect can be constructed with a one property two value property-indexed keyframes specification that needs to stringify its values
-	PASS	A KeyframeEffect can be constructed with a one shorthand property two keyframe sequence
-	PASS	A KeyframeEffect can be constructed with a one shorthand property two value property-indexed keyframes specification
-	PASS	A KeyframeEffect can be constructed with a property-indexed keyframe with a single easing
-	PASS	A KeyframeEffect can be constructed with a property-indexed keyframe with a single null offset
-	PASS	A KeyframeEffect can be constructed with a property-indexed keyframe with an array of offsets with all null values (and too many at that)
-	PASS	A KeyframeEffect can be constructed with a property-indexed keyframe with an empty array of easings
-	PASS	A KeyframeEffect can be constructed with a property-indexed keyframe with an empty array of offsets
-	PASS	A KeyframeEffect can be constructed with a property-indexed keyframe without any specified easing
-	PASS	A KeyframeEffect can be constructed with a property-indexed keyframes specification with a CSS variable reference
-	PASS	A KeyframeEffect can be constructed with a property-indexed keyframes specification with a CSS variable reference in a shorthand property
-	PASS	A KeyframeEffect can be constructed with a single keyframe sequence with null offset
-	PASS	A KeyframeEffect can be constructed with a single keyframe sequence with omitted offset
-	PASS	A KeyframeEffect can be constructed with a single keyframe sequence with string offset
-	PASS	A KeyframeEffect can be constructed with a two property (a shorthand and one of its component longhands) two keyframe sequence
-	PASS	A KeyframeEffect can be constructed with a two property (one shorthand and one of its longhand components) two value property-indexed keyframes specification
-	PASS	A KeyframeEffect can be constructed with a two property (one shorthand and one of its shorthand components) two value property-indexed keyframes specification
-	PASS	A KeyframeEffect can be constructed with a two property four keyframe sequence
-	PASS	A KeyframeEffect can be constructed with a two property keyframe sequence where one property is missing from the first keyframe
-	PASS	A KeyframeEffect can be constructed with a two property keyframe sequence where one property is missing from the last keyframe
-	PASS	A KeyframeEffect can be constructed with a two property keyframe sequence with some omitted offsets
-	PASS	A KeyframeEffect can be constructed with a two property property-indexed keyframes specification with different numbers of values
-	PASS	A KeyframeEffect can be constructed with a two property two keyframe sequence
-	PASS	A KeyframeEffect can be constructed with a two property two value property-indexed keyframes specification
-	PASS	A KeyframeEffect can be constructed with no frames
-	PASS	A KeyframeEffect constructed by +Infinity
-	PASS	A KeyframeEffect constructed by a double value
-	PASS	A KeyframeEffect constructed by an Infinity duration
-	PASS	A KeyframeEffect constructed with null target
-	PASS	KeyframeEffect constructor propagates exceptions generated by accessing the options object
+/web-animations/interfaces/DocumentOrShadowRoot/getAnimations.html	TIMEOUT	8/11
+	TIMEOUT	Document.getAnimations() returns animations on elements inside same-origin iframes
+	NOTRUN	Document.getAnimations() triggers a style change event
+	NOTRUN	iframe.contentDocument.getAnimations() returns animations on elements inside same-origin Document
+/web-animations/interfaces/DocumentTimeline/constructor.html	OK	4/4
+/web-animations/interfaces/DocumentTimeline/duration.tentative.html	OK	1/1
+/web-animations/interfaces/DocumentTimeline/style-change-events.html	OK	2/2
+/web-animations/interfaces/KeyframeEffect/composite.html	OK	4/4
+/web-animations/interfaces/KeyframeEffect/constructor.html	OK	173/175
+	FAIL	A KeyframeEffect can be constructed with a single keyframe sequence with a single calc() offset
+	FAIL	A KeyframeEffect constructed with a single keyframe sequence with a single calc() offset roundtrips
 /web-animations/interfaces/KeyframeEffect/copy-constructor-revert-layer.html	OK	0/2	passes
-/web-animations/interfaces/KeyframeEffect/copy-constructor.html	OK	1/7	passes
-	PASS	Copied KeyframeEffect has the same KeyframeEffectOptions
-/web-animations/interfaces/KeyframeEffect/getKeyframes.html	OK	0/1	passes
+/web-animations/interfaces/KeyframeEffect/copy-constructor.html	OK	5/7
+	FAIL	Copied KeyframeEffect from a CSSTransition does not inherit transition cascade priority
+	FAIL	Copied KeyframeEffect from a CSSTransition does not share its event delegate
+/web-animations/interfaces/KeyframeEffect/getKeyframes.html	OK	1/1
 /web-animations/interfaces/KeyframeEffect/iterationComposite.html	OK	0/1	passes
-/web-animations/interfaces/KeyframeEffect/processing-a-keyframes-argument-001.html	OK	9/73	passes
-	PASS	Equivalent property-indexed and sequenced keyframes: same composite applied to all keyframes
-	PASS	Equivalent property-indexed and sequenced keyframes: same easing applied to all keyframes
-	PASS	Equivalent property-indexed and sequenced keyframes: two properties with different numbers of values
-	PASS	Equivalent property-indexed and sequenced keyframes: two properties with one value
-	PASS	Equivalent property-indexed and sequenced keyframes: two properties with three values
-	PASS	Only enumerable properties on keyframes are read
-	PASS	Only enumerable properties on property-indexed keyframes are read
-	PASS	Only properties defined directly on keyframes are read
-	PASS	Only properties defined directly on property-indexed keyframes are read
-/web-animations/interfaces/KeyframeEffect/processing-a-keyframes-argument-002.html	OK	0/7	passes
-/web-animations/interfaces/KeyframeEffect/setKeyframes.html	OK	39/83	passes
-	PASS	Keyframes are not replaced when reading a property of a later keyframe in the sequence throws
-	PASS	Keyframes can be replaced with a keyframe sequence with a CSS variable reference
-	PASS	Keyframes can be replaced with a keyframe sequence with a CSS variable reference in a shorthand property
-	PASS	Keyframes can be replaced with a keyframe sequence with duplicate values for a given interior offset
-	PASS	Keyframes can be replaced with a keyframe sequence with duplicate values for offsets 0 and 1
-	PASS	Keyframes can be replaced with a one property keyframe sequence with all omitted offsets
-	PASS	Keyframes can be replaced with a one property keyframe sequence with some null offsets
-	PASS	Keyframes can be replaced with a one property keyframe sequence with some omitted offsets
-	PASS	Keyframes can be replaced with a one property one keyframe sequence
-	PASS	Keyframes can be replaced with a one property one non-array value property-indexed keyframes specification
-	PASS	Keyframes can be replaced with a one property one value property-indexed keyframes specification
-	PASS	Keyframes can be replaced with a one property two keyframe sequence
-	PASS	Keyframes can be replaced with a one property two keyframe sequence that needs to stringify its values
-	PASS	Keyframes can be replaced with a one property two value property-indexed keyframes specification
-	PASS	Keyframes can be replaced with a one property two value property-indexed keyframes specification that needs to stringify its values
-	PASS	Keyframes can be replaced with a one shorthand property two keyframe sequence
-	PASS	Keyframes can be replaced with a one shorthand property two value property-indexed keyframes specification
-	PASS	Keyframes can be replaced with a property-indexed keyframe with a single easing
-	PASS	Keyframes can be replaced with a property-indexed keyframe with a single null offset
-	PASS	Keyframes can be replaced with a property-indexed keyframe with an array of offsets with all null values (and too many at that)
-	PASS	Keyframes can be replaced with a property-indexed keyframe with an empty array of easings
-	PASS	Keyframes can be replaced with a property-indexed keyframe with an empty array of offsets
-	PASS	Keyframes can be replaced with a property-indexed keyframe without any specified easing
-	PASS	Keyframes can be replaced with a property-indexed keyframes specification with a CSS variable reference
-	PASS	Keyframes can be replaced with a property-indexed keyframes specification with a CSS variable reference in a shorthand property
-	PASS	Keyframes can be replaced with a single keyframe sequence with null offset
-	PASS	Keyframes can be replaced with a single keyframe sequence with omitted offset
-	PASS	Keyframes can be replaced with a single keyframe sequence with string offset
-	PASS	Keyframes can be replaced with a two property (a shorthand and one of its component longhands) two keyframe sequence
-	PASS	Keyframes can be replaced with a two property (one shorthand and one of its longhand components) two value property-indexed keyframes specification
-	PASS	Keyframes can be replaced with a two property (one shorthand and one of its shorthand components) two value property-indexed keyframes specification
-	PASS	Keyframes can be replaced with a two property four keyframe sequence
-	PASS	Keyframes can be replaced with a two property keyframe sequence where one property is missing from the first keyframe
-	PASS	Keyframes can be replaced with a two property keyframe sequence where one property is missing from the last keyframe
-	PASS	Keyframes can be replaced with a two property keyframe sequence with some omitted offsets
-	PASS	Keyframes can be replaced with a two property property-indexed keyframes specification with different numbers of values
-	PASS	Keyframes can be replaced with a two property two keyframe sequence
-	PASS	Keyframes can be replaced with a two property two value property-indexed keyframes specification
-	PASS	Keyframes can be replaced with an empty keyframe
-/web-animations/interfaces/KeyframeEffect/style-change-events.html	TIMEOUT	0/1
-/web-animations/interfaces/KeyframeEffect/target.html	TIMEOUT	4/28	passes
+/web-animations/interfaces/KeyframeEffect/processing-a-keyframes-argument-001.html	OK	72/73
+	FAIL	Properties are read in ascending order by Unicode codepoint
+/web-animations/interfaces/KeyframeEffect/processing-a-keyframes-argument-002.html	OK	7/7
+/web-animations/interfaces/KeyframeEffect/setKeyframes.html	OK	82/83
+	FAIL	Keyframes can be replaced with a single keyframe sequence with a single calc() offset
+/web-animations/interfaces/KeyframeEffect/style-change-events.html	OK	12/19
+	FAIL	KeyframeEffect.after does NOT trigger a style change event
+	FAIL	KeyframeEffect.before does NOT trigger a style change event
+	FAIL	KeyframeEffect.nextSibling does NOT trigger a style change event
+	FAIL	KeyframeEffect.parent does NOT trigger a style change event
+	FAIL	KeyframeEffect.previousSibling does NOT trigger a style change event
+	FAIL	KeyframeEffect.remove does NOT trigger a style change event
+	FAIL	KeyframeEffect.replace does NOT trigger a style change event
+/web-animations/interfaces/KeyframeEffect/target.html	OK	11/28	passes
 	PASS	Change target from an existing pseudo-element to the originating element.
 	PASS	Changing pseudoElement to ::highlight(camelCase) preserves custom-ident case as ::highlight(camelCase)
 	PASS	Changing pseudoElement to ::view-transition-old(camelCase) preserves custom-ident case as ::view-transition-old(camelCase)
+	PASS	Changing pseudoElement to a non-null invalid pseudo-selector '' throws a SyntaxError
+	PASS	Changing pseudoElement to a non-null invalid pseudo-selector ':abc' throws a SyntaxError
+	PASS	Changing pseudoElement to a non-null invalid pseudo-selector 'before' throws a SyntaxError
+	PASS	Target element can be set to a foreign element
 	PASS	Test setting target before constructing the associated animation
+	PASS	Test setting target from a valid target to another target
+	PASS	Test setting target from a valid target to null
+	PASS	Test setting target from null to a valid target
 /web-animations/interfaces/TimelineTrigger/constructor.html	OK	0/9	passes
 /web-animations/responsive/animation-on-pseudo-to-display-none.html	OK	0/1	passes
 /web-animations/responsive/assorted-lengths.html	OK	4/10	passes
@@ -1405,7 +303,7 @@
 /web-animations/responsive/columnGap.html	OK	1/3	passes
 	PASS	column-gap responsive to style changes
 /web-animations/responsive/d.html	OK	1/1
-/web-animations/responsive/fill-forwards-viewport-units.html	TIMEOUT	0/1	passes
+/web-animations/responsive/fill-forwards-viewport-units.html	OK	0/1	passes
 /web-animations/responsive/font-size-adjust.html	OK	0/1	passes
 /web-animations/responsive/fontSize.html	OK	0/4	passes
 /web-animations/responsive/fontWeight.html	OK	0/2	passes
@@ -1441,111 +339,53 @@
 /web-animations/responsive/verticalAlign.html	OK	1/1
 /web-animations/responsive/width.html	OK	1/4	passes
 	PASS	width responsive to style changes
-/web-animations/timing-model/animation-effects/active-time.html	OK	9/14
-	FAIL	Active time in after phase with 'both' fill is the active duration
-	FAIL	Active time in after phase with forwards fill and positive end delay is the active duration
-	FAIL	Active time in after phase with forwards fill is the active duration
-	FAIL	Active time in after phase with forwards fill, zero-duration, and  infinite iteration count is the active duration
-	FAIL	Active time in before phase
-/web-animations/timing-model/animation-effects/current-iteration.html	OK	17/51	passes
-	PASS	Test end delay: duration:100 delay:1 fill:both endDelay:-100
-	PASS	Test end delay: duration:100 delay:1 fill:both endDelay:-200
-	PASS	Test end delay: duration:100 delay:1 fill:both endDelay:-50
-	PASS	Test end delay: duration:100 delay:1 fill:both endDelay:50
-	PASS	Test end delay: iterationStart:0.5 duration:100 delay:1 fill:both endDelay:-100
-	PASS	Test end delay: iterations:2 duration:100 delay:1 fill:both endDelay:-100
-	PASS	Test fractional iterations: iterations:3.5 iterationStart:0 duration:Infinity delay:1 fill:both
-	PASS	Test infinity iterations: iterations:Infinity iterationStart:0 duration:100 delay:1 fill:both
-	PASS	Test infinity iterations: iterations:Infinity iterationStart:0 duration:Infinity delay:1 fill:both
-	PASS	Test integer iterations: iterations:3 iterationStart:0 duration:100 delay:1 fill:both
-	PASS	Test integer iterations: iterations:3 iterationStart:0 duration:Infinity delay:1 fill:both
-	PASS	Test negative playback rate: duration:0 delay:1 fill:both playbackRate:-1
-	PASS	Test negative playback rate: duration:0 iterations:0 delay:1 fill:both playbackRate:-1
-	PASS	Test negative playback rate: duration:1 delay:1 fill:both playbackRate:-1
-	PASS	Test negative playback rate: duration:1 delay:1 iterations:2 fill:both playbackRate:-1
-	PASS	Test zero iterations: iterations:0 iterationStart:0 duration:0 delay:1 fill:both
-	PASS	Test zero iterations: iterations:0 iterationStart:0 duration:100 delay:1 fill:both
-/web-animations/timing-model/animation-effects/local-time.html	OK	1/2
-	FAIL	Local time is current time for animation effects associated with an animation
-/web-animations/timing-model/animation-effects/phases-and-states.html	OK	0/11	passes
-/web-animations/timing-model/animation-effects/simple-iteration-progress.html	OK	14/49	passes
-	PASS	Test end delay: duration:100 delay:1 fill:both endDelay:-100
-	PASS	Test end delay: duration:100 delay:1 fill:both endDelay:-200
-	PASS	Test end delay: duration:100 delay:1 fill:both endDelay:-50
-	PASS	Test end delay: duration:100 delay:1 fill:both endDelay:50
-	PASS	Test end delay: iterations:1 iterationStart:2 duration:100 delay:1 fill:both endDelay:-100
-	PASS	Test end delay: iterations:1 iterationStart:2 duration:100 delay:1 fill:both endDelay:-50
-	PASS	Test end delay: iterations:2 duration:100 delay:1 fill:both endDelay:-100
-	PASS	Test infinity iterations: iterations:Infinity iterationStart:0 duration:100 delay:1 fill:both
-	PASS	Test infinity iterations: iterations:Infinity iterationStart:3 duration:100 delay:1 fill:both
-	PASS	Test integer iterations: iterations:3 iterationStart:0 duration:100 delay:1 fill:both
-	PASS	Test integer iterations: iterations:3 iterationStart:3 duration:100 delay:1 fill:both
-	PASS	Test negative playback rate: duration:1 delay:1 fill:both playbackRate:-1
-	PASS	Test zero iterations: iterations:0 iterationStart:0 duration:100 delay:1 fill:both
-	PASS	Test zero iterations: iterations:0 iterationStart:3 duration:100 delay:1 fill:both
-/web-animations/timing-model/animations/canceling-an-animation.html	TIMEOUT	4/8
-	FAIL	A pause-pending ready promise should be rejected when the animation is canceled
-	FAIL	A play-pending ready promise should be rejected when the animation is canceled
-	NOTRUN	Canceling an animation should fire cancel event on orphaned element
-	TIMEOUT	The cancel event should NOT be fired if the animation is already idle
-/web-animations/timing-model/animations/finish-promise-after-reverse-delay.html	OK	0/1	passes
-/web-animations/timing-model/animations/finishing-an-animation.html	TIMEOUT	2/21	passes
-	PASS	Finishing an animation seeks to the end time
-	PASS	Finishing an animation with a current time past the effect end jumps back to the end
+/web-animations/timing-model/animation-effects/active-time.html	OK	14/14
+/web-animations/timing-model/animation-effects/current-iteration.html	OK	51/51
+/web-animations/timing-model/animation-effects/local-time.html	OK	2/2
+/web-animations/timing-model/animation-effects/phases-and-states.html	OK	11/11
+/web-animations/timing-model/animation-effects/simple-iteration-progress.html	OK	49/49
+/web-animations/timing-model/animations/canceling-an-animation.html	OK	8/8
+/web-animations/timing-model/animations/finish-promise-after-reverse-delay.html	OK	1/1
+/web-animations/timing-model/animations/finishing-an-animation.html	OK	21/21
 /web-animations/timing-model/animations/invalidating-animation-before-start-time-synced.html	OK	1/1
-/web-animations/timing-model/animations/pausing-an-animation.html	TIMEOUT	3/6
-	FAIL	Aborting a pause preserves the start time
-	NOTRUN	Pausing a canceled animation sets the current time
-	TIMEOUT	The animation's current time remains fixed after pausing
-/web-animations/timing-model/animations/play-states.html	OK	6/16	passes
-	PASS	reports 'idle' for an animation with an unresolved current time and no pending tasks
-	PASS	reports 'paused' for an animation with a pending pause task
-	PASS	reports 'paused' for an animation with a resolved current time and unresolved start time
-	PASS	reports 'running' for a play-pending animation
-	PASS	reports 'running' when playback rate > 0 and current time < target effect end and there is a pending play task
-	PASS	reports the play state based on the pending playback rate
-/web-animations/timing-model/animations/playing-an-animation.html	TIMEOUT	3/13	passes
-	PASS	A pending ready promise should be resolved and not replaced when the animation enters the running state
-	PASS	Playing a finished animation clears the start time
-	PASS	Playing a running animation leaves the current time unchanged
-/web-animations/timing-model/animations/reversing-an-animation.html	OK	7/18	passes
-	PASS	Reversing an animation does not cause it to leave the pending state
-	PASS	Reversing an animation maintains the same current time
-	PASS	Reversing an animation plays a pausing animation
-	PASS	Reversing an animation when playbackRate < 0 and currentTime < 0 should make it play from the start
-	PASS	Reversing an animation when playbackRate > 0 and currentTime > effect end should make it play from the end
-	PASS	Reversing an idle animation from starts playing the animation
-	PASS	Reversing animation when playbackRate = 0 and currentTime < 0 and the target effect end is positive infinity should NOT throw an exception
-/web-animations/timing-model/animations/seamlessly-updating-the-playback-rate-of-an-animation.html	OK	3/12	passes
-	PASS	Updating the playback rate maintains the current time
-	PASS	Updating the playback rate on a pause-pending animation maintains the current time
-	PASS	Updating the playback rate on a play-pending animation maintains the current time
-/web-animations/timing-model/animations/setting-the-current-time-of-an-animation.html	OK	0/10	passes
-/web-animations/timing-model/animations/setting-the-playback-rate-of-an-animation.html	TIMEOUT	5/8
-	FAIL	Reversing the playback rate while finished restarts the animation
-	TIMEOUT	Setting a zero playback rate while running preserves the current time
-	FAIL	Setting the playback rate while finished preserves the current time
-/web-animations/timing-model/animations/setting-the-start-time-of-an-animation.html	OK	0/13	passes
-/web-animations/timing-model/animations/setting-the-target-effect-of-an-animation.html	OK	0/7	passes
-/web-animations/timing-model/animations/setting-the-timeline-of-an-animation.html	OK	5/16	passes
-	PASS	After clearing timeline on idle animation it is still idle
-	PASS	After clearing timeline on paused animation it is still paused
-	PASS	After clearing timeline on play-pending animation it is still pending
-	PASS	After setting timeline on an idle animation without a start time it is still idle
-	PASS	After setting timeline on paused animation it is still paused
+/web-animations/timing-model/animations/pausing-an-animation.html	OK	6/6
+/web-animations/timing-model/animations/play-states.html	OK	16/16
+/web-animations/timing-model/animations/playing-an-animation.html	OK	13/13
+/web-animations/timing-model/animations/reversing-an-animation.html	OK	17/18
+	FAIL	Reversing when when playbackRate == 0 should preserve the current time and playback rate
+/web-animations/timing-model/animations/seamlessly-updating-the-playback-rate-of-an-animation.html	OK	12/12
+/web-animations/timing-model/animations/setting-the-current-time-of-an-animation.html	OK	9/10
+	FAIL	Validate different value types that can be used to set current time
+/web-animations/timing-model/animations/setting-the-playback-rate-of-an-animation.html	OK	8/8
+/web-animations/timing-model/animations/setting-the-start-time-of-an-animation.html	OK	12/13
+	FAIL	Validate different value types that can be used to set start time
+/web-animations/timing-model/animations/setting-the-target-effect-of-an-animation.html	OK	7/7
+/web-animations/timing-model/animations/setting-the-timeline-of-an-animation.html	OK	16/16
 /web-animations/timing-model/animations/start-time-compat.html	TIMEOUT	0/1	passes
-/web-animations/timing-model/animations/the-current-time-of-an-animation.html	OK	3/5
-	FAIL	The current time is calculated from the timeline time, start time and playback rate
-	FAIL	The current time is unresolved when the start time is unresolved (and no hold time is set)
-/web-animations/timing-model/animations/updating-the-finished-state.html	TIMEOUT	2/27	passes
-	PASS	Updating the finished state when start time is unresolved and did seek = true
-	PASS	finish event is not fired at the end of the active interval when the endDelay has not expired
-/web-animations/timing-model/time-transformations/transformed-progress.html	OK	1/33	passes
-	PASS	Transformed progress for linear function
-/web-animations/timing-model/timelines/document-timelines.html	OK	1/3	passes
-	PASS	Child frames do not report negative initial times
+/web-animations/timing-model/animations/the-current-time-of-an-animation.html	OK	5/5
+/web-animations/timing-model/animations/updating-the-finished-state.html	OK	26/27
+	FAIL	Updating the finished state when seeking a reversed animation exactly to zero
+/web-animations/timing-model/time-transformations/transformed-progress.html	OK	32/33
+	FAIL	Test global timing function with values outside [0,1] with a step timing function on the keyframe
+/web-animations/timing-model/timelines/document-timelines.html	OK	3/3
 /web-animations/timing-model/timelines/sibling-iframe-timeline.html	TIMEOUT	0/1	passes
-/web-animations/timing-model/timelines/timelines.html	TIMEOUT	1/5	passes
+/web-animations/timing-model/timelines/timelines.html	TIMEOUT	2/5	passes
+	PASS	Timeline time increases once per animation frame
 	PASS	Timeline time should be the same for all RAF callbacks in an animation frame
-/web-animations/timing-model/timelines/update-and-send-events-replacement.html	TIMEOUT	0/42	passes
-/web-animations/timing-model/timelines/update-and-send-events.html	TIMEOUT	0/9	passes
+/web-animations/timing-model/timelines/update-and-send-events-replacement.html	TIMEOUT	28/42
+	FAIL	Does NOT remove a CSS animation tied to markup
+	FAIL	Does NOT remove a CSS transition tied to markup
+	FAIL	Fires remove event before requestAnimationFrame
+	TIMEOUT	Performs removal in deeply nested iframes
+	FAIL	Removes a CSS animation no longer tied to markup
+	FAIL	Removes a CSS transition no longer tied to markup
+	FAIL	Removes an animation after updating another animation's timeline
+	FAIL	Removes an animation after updating its timeline
+	FAIL	Removes an animation by another animation using logical properties
+	FAIL	Removes an animation by another animation using logical properties after updating the context
+	FAIL	Removes an animation that uses a shorthand
+	FAIL	Removes an animation using logical properties
+	FAIL	Removes an animation when another animation uses a shorthand
+	FAIL	Updates ALL timelines before checking for replacement
+/web-animations/timing-model/timelines/update-and-send-events.html	OK	1/9	passes
+	PASS	All timelines are updated before running microtasks

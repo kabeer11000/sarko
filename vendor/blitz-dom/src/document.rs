@@ -342,6 +342,15 @@ pub struct BaseDocument {
     pub(crate) hover_node_is_text: bool,
     /// The last known pointer position in client coordinates (viewport-relative, unscrolled).
     pub(crate) last_client_pointer_position: Option<taffy::Point<f32>>,
+    /// sarko patch: the hovered node before `refresh_hover` changed it (layout or DOM change
+    /// under a still pointer), until the embedder dispatches the boundary events
+    /// (`EventDriver::sarko_flush_hover_change`). Outer None: no pending change.
+    pub(crate) sarko_hover_from: Option<Option<NodeId>>,
+    /// sarko patch: the hovered element was removed (hover moved to its surviving ancestor);
+    /// the embedder fires mouseover there (`EventDriver::sarko_flush_hover_change`).
+    pub(crate) sarko_hover_removed: bool,
+    /// sarko patch: the @keyframes of the embedder's Web Animations (not in the DOM).
+    pub(crate) sarko_anim_sheet: Option<DocumentStyleSheet>,
     /// The node each captured pointer's events are sent to, instead of the node under it
     pub(crate) pointer_captures: SmallVec<[(BlitzPointerId, NodeId); 2]>,
     /// The node which is currently focussed (if any)
@@ -607,6 +616,9 @@ impl BaseDocument {
             hover_hit_node_id: None,
             hover_node_is_text: false,
             last_client_pointer_position: None,
+            sarko_hover_from: None,
+            sarko_hover_removed: false,
+            sarko_anim_sheet: None,
             focus_node_id: None,
             active_node_id: None,
             mousedown_node_id: None,
@@ -1284,6 +1296,7 @@ impl BaseDocument {
         if self.hover_node_id == Some(node_id) {
             self.hover_node_id = self.nearest_surviving_element_ancestor(node_id);
             self.hover_node_is_text = false;
+            self.sarko_hover_removed = true; // sarko patch: see sarko_hover_removed
         }
         if self.hover_hit_node_id == Some(node_id) {
             self.hover_hit_node_id = None;
@@ -1720,6 +1733,49 @@ impl BaseDocument {
     /// dispatch animation/transition events and answer getAnimations().
     pub fn sarko_animations(&self) -> &DocumentAnimationSet {
         &self.animations
+    }
+
+    /// sarko patch: replace the stylesheet holding the @keyframes rules of the embedder's
+    /// Web Animations. It is an author sheet that no DOM node owns, so pages never see it.
+    pub fn sarko_set_anim_sheet(&mut self, css: &str) {
+        if let Some(old) = self.sarko_anim_sheet.take() {
+            self.stylist.remove_stylesheet(old, &self.guard.read());
+        }
+        if !css.is_empty() {
+            let sheet = self.make_stylesheet(css, Origin::Author);
+            self.stylist.append_stylesheet(sheet.clone(), &self.guard.read());
+            self.sarko_anim_sheet = Some(sheet);
+        }
+        self.change_gen += 1;
+    }
+
+    /// sarko patch: set (or clear, with "") an element's Web Animations sampler declarations
+    /// (`ElementData::sarko_anim`) and restyle it.
+    pub fn sarko_set_anim_decls(&mut self, node_id: NodeId, decls: &str) {
+        let extra = self.url.url_extra_data();
+        let guard = self.guard.clone();
+        // Stylo cancels an animation that left the `animation-name` list only after the
+        // restyle that cascaded it, which would keep its last value until some later restyle:
+        // cancel the dropped samplers first, so this restyle no longer sees them.
+        if let Some(node) = self.nodes.get(node_id) {
+            let key = style::animation::AnimationSetKey::new_for_non_pseudo(node.opaque());
+            if let Some(set) = self.animations.sets.write().get_mut(&key) {
+                for a in set.animations.iter_mut() {
+                    let name: &str = &a.name;
+                    let listed = decls.contains(&format!("{name},")) || decls.contains(&format!("{name};"));
+                    if name.starts_with("__sarko_wa") && !listed {
+                        a.state = style::animation::AnimationState::Canceled;
+                    }
+                }
+            }
+        }
+        let Some(node) = self.nodes.get_mut(node_id) else { return };
+        let Some(el) = node.element_data_mut() else { return };
+        el.sarko_anim = (!decls.is_empty()).then(|| {
+            ServoArc::new(guard.wrap(style::properties::parse_style_attribute(decls, &extra, None, QuirksMode::NoQuirks, style::stylesheets::CssRuleType::Style)))
+        });
+        node.set_restyle_hint(RestyleHint::RESTYLE_SELF);
+        self.change_gen += 1;
     }
 
     /// sarko patch: whether a running CSS animation or transition needs another frame.
@@ -2579,6 +2635,9 @@ impl BaseDocument {
         let changed = self.set_hover_to(x, y);
         if self.hover_state() != prev_hover {
             self.update_cursor();
+        }
+        if changed && self.sarko_hover_from.is_none() {
+            self.sarko_hover_from = Some(prev_hover.0); // sarko patch: see sarko_hover_from
         }
         changed
     }
