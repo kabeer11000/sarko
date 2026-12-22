@@ -11,6 +11,8 @@ Gates on the merge build (release, C:/sarko-build/merge): --selftest 4/4 pixels 
 base-master (55807c81) on the expanded tree: dom/nodes 6366/10226, custom-elements 3507/4860,
 shadow-dom 8845 -- identical pass sets (one flaky TIMEOUT, same status as base-master on rerun).
 html/browsers/history is not in the expanded manifest any more (0 files).
+Fix a8996da4: the SARKO_PROF_MAIN sampler started in every headless process (found by
+--selftest --cdp idle CPU 62.5 ms/3 s; 0 after the fix).
 Site gate (scripts/gate.sh --sites reddit,wikipedia): still FAIL, but base-master is worse:
 - reddit: scroll p95 179.8 ms / 3.3 fps, 1 script killed, hibernate "tab is still loading",
   revive reloaded; base-master: no numbers at all (page hung). scroll-probe with selector `html`
