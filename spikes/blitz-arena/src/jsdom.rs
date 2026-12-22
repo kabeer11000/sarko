@@ -717,6 +717,10 @@ pub fn run_timers(p: *mut Root, now: f64) -> bool {
     image_events(p);
     // HTML runs timers in order of their due time, ties by creation order.
     let mut due: Vec<(f64, u32)> = root(p).js.timers.iter().filter(|t| t.due <= now).map(|t| (t.due, t.id)).collect();
+    // Repaint only if the timers changed something (as run_frame): a polling interval that
+    // touches nothing repainted the page each time it fired.
+    let r = root(p);
+    let (was, change, scroll) = (std::mem::replace(&mut r.js.dirty, false), r.doc.change_gen(), r.scroll);
     due.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     for &(_, id) in &due {
         let r = root(p);
@@ -734,9 +738,8 @@ pub fn run_timers(p: *mut Root, now: f64) -> bool {
             js::call(r.js.ctx(), "__sarko_fire", id as f64, None);
         }
     }
-    if !due.is_empty() {
-        root(p).js.dirty = true;
-    }
+    let r = root(p);
+    r.js.dirty |= was || r.doc.change_gen() != change || r.scroll != scroll;
     !due.is_empty()
 }
 

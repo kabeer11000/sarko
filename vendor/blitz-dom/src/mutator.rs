@@ -3233,9 +3233,9 @@ mod test {
 
     /// Removing a `<style>` relies on the stylist's own invalidation of the removed rules
     /// (no forced full restyle): tag, class, id and `@media`-nested rules all un-apply.
-    /// sarko patch: hiding an ancestor cancels the CSS animations below it. The traversal
-    /// drops hidden descendants' styles; their running animation sets kept the document
-    /// animating (a full repaint every frame) forever.
+    /// sarko patch: hiding an ancestor, or removing an element from the document, cancels its
+    /// CSS animations. Their running animation sets kept the document animating (a full
+    /// repaint every frame) forever.
     #[test]
     fn hiding_an_ancestor_cancels_css_animations() {
         let mut doc = BaseDocument::new(DocumentConfig {
@@ -3263,6 +3263,13 @@ mod test {
         doc.mutate().set_attribute(ids[0], qual_name!("class"), "hidden");
         doc.resolve_at_frame_time();
         assert!(!doc.sarko_needs_frames(), "hiding their parent cancelled them");
+        doc.mutate().set_attribute(ids[0], qual_name!("class"), "");
+        doc.resolve_at_frame_time();
+        assert!(doc.sarko_needs_frames(), "shown again, they restart");
+        doc.mutate().remove_node(ids[1]);
+        doc.mutate().remove_node(ids[2]);
+        doc.resolve_at_frame_time();
+        assert!(!doc.sarko_needs_frames(), "removing the elements cancelled them");
     }
 
     #[test]
