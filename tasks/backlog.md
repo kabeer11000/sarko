@@ -124,6 +124,7 @@ Measured with the bench + corpus, not by feel:
 
 ## Rendering and performance
 - [wip] P0 sarko vs Edge main-thread perf (scroll/hover/idle fixed; open: CSS animations on the compositor, first paint, window named lookups) -- perf2.md
+- [wip] P0 page load / idle vs Edge (perf-load): named access off the full matcher, shared shadow sheets, no frame when nothing changed; Reddit idle 501 -> 67 ms/s (Edge 222), load 9.5 -> 6.5 s (Edge 1.3); open: forced reflows during load, whole-document tag/name queries -- perf-load.md
 - [wip] P0 Locked frame rate while scrolling/animating: rAF per display refresh (done), frame trace + bench --only scroll (done); open: render-thread CPU, paint generation, tiles, compositor animations, async scroll -- compositor.md
 - [done] P0 icon.kitchen: CSS Font Loading API (FontFace, document.fonts), drop-down <select> rendering, mirror copy budget, unreachable canvases freed; open: grid paint culling, select popup, general detached-node GC -- sitefix.md
 - [done] GPU renderer outside the arena -- gpu-render.md

@@ -413,7 +413,11 @@ stack and padding words); the parent's gated count is unchanged (6 before and af
   `[data-id="X"]` (single-attribute path: filter + `attr_matches`, no complex match), scoped
   `input` / `input.edit`, and the delegated `.toggle` / `.destroy` lists, so which call runs the
   full matcher per element is not pinned down yet; a selector log (env var in
-  `query_selector_in_raw`) would answer it. The bloom also saturates on the Spectrum shell:
+  `query_selector_in_raw`) would answer it.
+  **Answered (perf-load, 2026-12-23):** none of the app's selectors: window named access ran
+  a four-selector `embed/form/img/object[name=X]` query on every window property miss (the
+  `on<event>` getters missed on `__eh` 304 times per run). Fixed in 980f227a, ES6-Complex
+  810 -> 292 ms; `SARKO_QS_LOG=1` is the selector log. See tasks/perf-load.md. The bloom also saturates on the Spectrum shell:
   with hundreds of distinct classes, subtrees above a few dozen names have nearly all 63 bits
   set and are not pruned. Gecko has the same limit; a wider filter would need stylo's hash
   function changed on both sides.
