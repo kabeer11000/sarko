@@ -184,6 +184,12 @@ Measured with the bench + corpus, not by feel:
   `Symbol.toStringTag` -- corpus.md has the full table; rerun to verify fixes.
 
 ## Owner-reported site bugs
+- [todo] P2 <input>/<textarea> selection API (selectionStart/End, setSelectionRange, select) is a
+  forms.js stub: blocks 592 editing/other exec-command-with-text-editor subtests (tasks/editing.md).
+- [todo] P2 iframe srcdoc reloads hang: 16 editing tests (delete-/insertparagraph-in-child-of-head/html)
+  time out at 60 s each, slowing every full WPT run.
+- [todo] P3 jsrevive world audit: one run in four reports 2 SM WORLD hits whose value is 0x36ee80
+  (3,600,000 = one hour in ms; likely a numeric field, not a pointer); the gate then fails. Find the field.
 - [todo] P1 instagram.com after login: ErrorUtils "Minified invariant #5150" thrown inside
   RelayObservable from an input event dispatch (`__sarko_input` -> prelude dispatchEvent). Owner
   report 2026-12-22; repro needs the action that triggered it (no owner account use).
