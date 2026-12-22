@@ -123,6 +123,11 @@ fn tls_segment() -> Option<usize> {
 }
 
 /// This thread's TLS block of the exe (the start of its PT_TLS copy).
+/// The symbol at or below `va` (audit diagnostics). ponytail: not parsed from mold's map yet.
+pub(super) fn symbol_at(_va: usize) -> Option<(String, usize)> {
+    None
+}
+
 pub(super) fn tls_block(_key: usize) -> usize {
     main_tls().1
 }

@@ -35,6 +35,21 @@ pub struct Layout {
 
 const TLS_TAG: u64 = 1 << 63;
 
+/// Aligned world words known to hold numbers that can equal a mapped heap address (found by
+/// symbol through the linker map; tasks/caches.md "World audit"): (substring of the MSVC
+/// symbol, offset, the value when it is fixed). Everything else is still checked.
+const NOT_POINTERS: &[(&str, usize, Option<usize>)] = &[
+    // js::gc::gMappedMemorySizeBytes: bytes of GC memory mapped, a counter in 64 KiB steps.
+    ("?gMappedMemorySizeBytes@gc@js@@", 0, None),
+    // irregexp's static ICU UnicodeSet (CaseFolding::IgnoreSet): its inline code point list
+    // ends with UNICODESET_HIGH = 0x110000 followed by a zero int32.
+    ("?set@?1??IgnoreSet@CaseFolding@regexp@internal@v8@@", 0xc8, Some(0x110000)),
+];
+
+fn not_pointer(symbol: &str, off: usize, v: usize) -> bool {
+    NOT_POINTERS.iter().any(|&(s, o, want)| symbol.contains(s) && off == o && want.is_none_or(|w| w == v))
+}
+
 fn is_sm(owner: &str) -> bool {
     owner.starts_with("libmozjs_sys-") || owner.starts_with("jsglue") || owner.starts_with("jsapi")
 }
@@ -187,11 +202,18 @@ impl Layout {
     /// have at the same address (os::private: system heap, stacks; on Linux also shared
     /// libraries, which move per exec). `pristine` tells apart words the tab never changed from
     /// the start-up state.
+    ///
+    /// Only 8-aligned addresses are read: a pointer field is naturally aligned on x64, and
+    /// symbols start 4-aligned, so stepping from a symbol's start read int32 pairs as words
+    /// (ICU's static `gRawGMT`/`gRawUNKNOWN` SimpleTimeZone: dstSavings 3600000 = 0x36ee80
+    /// plus a zero int32 looked like a heap pointer whenever that address was mapped).
     pub fn audit(&self, buf: &[u8], pristine: &[u8]) -> usize {
         let mut private = os::Private::new();
         let (mut i, mut hits) = (0, 0);
         self.each(|key, _, len| {
-            for off in (0..len.saturating_sub(7)).step_by(8) {
+            let base = (key & !TLS_TAG) as usize;
+            let first = base.wrapping_neg() % 8;
+            for off in (first..len.saturating_sub(7)).step_by(8) {
                 let at = i + 16 + off;
                 let v = u64::from_le_bytes(buf[at..at + 8].try_into().unwrap()) as usize;
                 if v % 8 != 0 || !(0x10000..0x8000_0000_0000).contains(&v) || crate::arena::slot_of(v).is_some() {
@@ -200,7 +222,14 @@ impl Layout {
                 if let Some(what) = private.check(v) {
                     let same = pristine.get(at..at + 8) == Some(&buf[at..at + 8]);
                     let tls = if key & TLS_TAG != 0 { "tls+" } else { "" };
-                    eprintln!("SM WORLD {what} pointer at {tls}{:#x} = {v:#x}{}", (key & !TLS_TAG) as usize + off, if same { " (pristine)" } else { "" });
+                    // Symbol lookup streams the map: only for hits (rare).
+                    let sym = if key & TLS_TAG == 0 { os::symbol_at(base + off) } else { None };
+                    let name = sym.as_ref().map_or(String::new(), |(s, o)| format!(" <{s} + {o:#x}>"));
+                    if sym.as_ref().is_some_and(|(s, o)| not_pointer(s, *o, v)) {
+                        eprintln!("SM WORLD numeric field at {tls}{:#x}{name} = {v:#x} (not a pointer, not counted)", base + off);
+                        continue;
+                    }
+                    eprintln!("SM WORLD {what} pointer at {tls}{:#x}{name} = {v:#x}{}", base + off, if same { " (pristine)" } else { "" });
                     hits += 1;
                 }
             }
@@ -208,6 +237,22 @@ impl Layout {
         });
         eprintln!("SM WORLD audit: {hits} pointer(s) into private memory outside arenas");
         hits
+    }
+
+    /// Proof that `audit` still counts a real pointer: a copy of `buf` with a live system-heap
+    /// address planted in the first aligned word of the first data range must audit one hit
+    /// more than `buf` (pass the result of `audit(buf)` as `hits`). Call outside arenas.
+    pub fn audit_catches_planted(&self, buf: &[u8], pristine: &[u8], hits: usize) -> bool {
+        let Some(r) = self.data.first() else { return false };
+        let off = 16 + r.addr.wrapping_neg() % 8;
+        if r.len < off - 16 + 8 {
+            return false;
+        }
+        let planted = Box::new(0u64);
+        let mut copy = buf.to_vec();
+        copy[off..off + 8].copy_from_slice(&(&*planted as *const u64 as u64).to_le_bytes());
+        eprintln!("SM WORLD audit self-check (planted heap pointer):");
+        self.audit(&copy, pristine) == hits + 1
     }
 
     /// Make `buf` (written by `save` with the same layout) the live world.

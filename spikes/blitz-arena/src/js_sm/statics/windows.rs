@@ -102,6 +102,25 @@ pub(super) fn parse_map(anchor: (&str, usize)) -> Result<Layout, String> {
     Ok(Layout { data, tls, tls_key: tls_index_addr })
 }
 
+/// The map symbol at or below `va` and the offset into it (audit diagnostics; streams the
+/// map, ~0.5 s, so only called for hits).
+pub(super) fn symbol_at(va: usize) -> Option<(String, usize)> {
+    use std::io::BufRead;
+    let file = std::fs::File::open(map_path()?).ok()?;
+    let mut best: Option<(usize, String)> = None;
+    for line in std::io::BufReader::with_capacity(1 << 20, file).lines().map_while(Result::ok) {
+        let t: Vec<&str> = line.split_whitespace().collect();
+        if t.len() < 4 || !t[0].contains(':') || t[2].len() != 16 {
+            continue;
+        }
+        let Ok(a) = usize::from_str_radix(t[2], 16) else { continue };
+        if a <= va && best.as_ref().is_none_or(|b| a > b.0) {
+            best = Some((a, t[1].to_string()));
+        }
+    }
+    best.map(|(a, name)| (name, va - a))
+}
+
 /// This thread's TLS block for the exe module (`key`: the address of `_tls_index`).
 pub(super) fn tls_block(key: usize) -> usize {
     let teb_tls: usize;
