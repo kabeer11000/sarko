@@ -124,17 +124,19 @@ impl JsState {
     pub fn has_ctx(&self) -> bool {
         self.ctx != 0
     }
-    /// (scripts run, scripts known, fetches in flight, import() pending) for diagnostics.
+    /// (scripts run, scripts to run, fetches in flight, import() pending) for diagnostics.
     pub fn progress(&self) -> (usize, usize, usize, usize) {
-        (self.next_script, self.scripts.len(), self.fetches.len(), self.imports.len())
+        (self.next_script, self.order.len(), self.fetches.len(), self.imports.len())
     }
     /// Every script so far ran and the load events fired.
     pub fn loaded(&self) -> bool {
         self.loaded
     }
-    /// Scripts still to run or fetches in flight: the tab must not hibernate yet.
+    /// Scripts still to run or fetches in flight: the tab must not hibernate yet. `order`,
+    /// not `scripts`: module sources found after parsing (need_module) are listed but never
+    /// run in order, so comparing with `scripts` kept such pages (Reddit) busy forever.
     pub fn busy(&self) -> bool {
-        self.next_script < self.scripts.len() || !self.fetches.is_empty() || !self.imports.is_empty()
+        self.next_script < self.order.len() || !self.fetches.is_empty() || !self.imports.is_empty()
     }
 }
 
