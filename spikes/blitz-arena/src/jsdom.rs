@@ -126,17 +126,19 @@ impl JsState {
     pub fn has_ctx(&self) -> bool {
         self.ctx != 0
     }
-    /// (scripts run, scripts known, fetches in flight, import() pending) for diagnostics.
+    /// (scripts run, scripts to run, fetches in flight, import() pending) for diagnostics.
     pub fn progress(&self) -> (usize, usize, usize, usize) {
-        (self.next_script, self.scripts.len(), self.fetches.len(), self.imports.len())
+        (self.next_script, self.order.len(), self.fetches.len(), self.imports.len())
     }
     /// Every script so far ran and the load events fired.
     pub fn loaded(&self) -> bool {
         self.loaded
     }
-    /// Scripts still to run or fetches in flight: the tab must not hibernate yet.
+    /// Scripts still to run or fetches in flight: the tab must not hibernate yet. `order`,
+    /// not `scripts`: module sources found after parsing (need_module) are listed but never
+    /// run in order, so comparing with `scripts` kept such pages (Reddit) busy forever.
     pub fn busy(&self) -> bool {
-        self.next_script < self.scripts.len() || !self.fetches.is_empty() || !self.imports.is_empty()
+        self.next_script < self.order.len() || !self.fetches.is_empty() || !self.imports.is_empty()
     }
 }
 
@@ -601,6 +603,9 @@ fn run_classic(p: *mut Root, code: &str, name: &str, node: u64) {
 /// https://html.spec.whatwg.org/multipage/images.html#update-the-image-data
 fn image_events(p: *mut Root) {
     let r = root(p);
+    // <style> sheets changed by the last task: parsed now, so their `load` events (and
+    // @font-face loads) are not held until the next style resolution.
+    r.doc.flush_pending_styles();
     if r.doc.sarko_image_events.is_empty() {
         return;
     }
@@ -947,6 +952,27 @@ pub(crate) fn is_element(doc: &BaseDocument, id: NodeId) -> bool {
     doc.get_node(id).is_some_and(|n| n.element_data().is_some())
 }
 
+/// The removal half of DOM "replace all" (textContent, innerHTML): a child script can still
+/// reach (a reflector somewhere in its subtree) is detached and stays a valid node; the rest is
+/// unreachable and dropped. Dropping all of them left script holding dead nodes: an empty
+/// localName, attachShadow throwing NotSupportedError (Perf-Dashboard's pages).
+/// ponytail: reflectors are strong, so a detached subtree script touched lives as long as the
+/// tab (as after removeChild); upgrade path: collectable detached nodes (tasks/sitefix.md).
+pub(crate) fn remove_children(doc: &mut BaseDocument, ctx: Option<*mut js::Context>, n: NodeId) {
+    let held = |doc: &BaseDocument, c: NodeId| {
+        let Some(ctx) = ctx else { return false };
+        let mut stack = vec![c];
+        while let Some(x) = stack.pop() {
+            if js::has_reflector(ctx, to_js(x)) {
+                return true;
+            }
+            stack.extend(doc.get_node(x).map(|x| x.children.iter().copied()).into_iter().flatten());
+        }
+        false
+    };
+    doc.mutate().remove_all_children_keeping(n, &held);
+}
+
 pub(crate) fn detach(doc: &mut BaseDocument, child: NodeId) {
     if doc.get_node(child).is_some_and(|n| n.parent.is_some()) {
         doc.mutate().remove_node(child);
@@ -1062,6 +1088,7 @@ pub(crate) fn set_text(r: &mut Root, n: NodeId, text: &str) {
         return;
     }
     crate::editing::hooks::replacing_all(r, n); // editing: live ranges
+    let ctx = r.js.has_ctx().then_some(r.js.ctx as *mut js::Context);
     let (doc, sh) = (&mut r.doc, &mut r.js.shadow);
     if sh.list(n).is_some() {
         sh.clear(doc, n);
@@ -1071,9 +1098,9 @@ pub(crate) fn set_text(r: &mut Root, n: NodeId, text: &str) {
             sh.distribute(doc, h);
         }
     } else {
-        let mut m = doc.mutate();
-        m.remove_and_drop_all_children(n);
+        remove_children(doc, ctx, n);
         if !text.is_empty() {
+            let mut m = doc.mutate();
             let t = m.create_text_node(text);
             m.append_children(n, &[t]);
         }
@@ -1177,6 +1204,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 let mark_started = !is_template(doc, n) && !r.js.html.writing && !run_scripts;
                 let n = if is_template(doc, n) { doc.mutate().template_contents(n) } else { n };
                 crate::editing::hooks::replacing_all(r, n); // editing: live ranges
+                let ctx = r.js.has_ctx().then_some(r.js.ctx as *mut js::Context);
                 let (doc, sh) = (&mut r.doc, &mut r.js.shadow);
                 let dsd = std::mem::take(&mut sh.dsd); // shadow-dom: setHTMLUnsafe (op 901)
                 if sh.list(n).is_some() {
@@ -1192,6 +1220,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                         sh.distribute(doc, h);
                     }
                 } else {
+                    remove_children(doc, ctx, n);
                     doc.mutate().set_inner_html(n, arg(1).str());
                     if dsd {
                         sh.declarative(doc, n, true);
@@ -1498,6 +1527,13 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             let k = node_ok(doc, 0).map_or(0, |n| n.as_u64());
             let m = if arg(1).int() == 0 { &sh.hosts } else { &sh.roots };
             num(m.get(&k).map(|&x| nid(x)))
+        }
+        30 => {
+            // HTML custom element state of arg0 became "custom" (arg1 = 1): `:defined`.
+            if let Some(n) = node_ok(doc, 0) {
+                doc.set_defined(n, arg(1).int() != 0);
+            }
+            Ret::Undef
         }
         47 => {
             // isConnected, through shadow roots.

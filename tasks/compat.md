@@ -1,5 +1,74 @@
 # compat: real-site breakage on the owner's daily sites
 
+## compat2 (2026-12-22, branch compat2, worktree C:/sarko-wt/compat2)
+Commits (on db07e52c): 922777f9 :defined + lazy <style> sheets, 871c6fc4 XHR withCredentials,
+3198c656 parse-end style flush + is values undefined, 3c262c98 iframe-only frame-list cache,
+8c1823da querySelector first-match under shadow DOM, e61c5272 hibernate busy() + exit drain,
+949413b8 lazy sheets in inert documents, 04156cf2 href/src reflect as absolute URLs (open
+issue 3 below: fixed; WPT html/dom/reflection-* +50 subtests, no regressions).
+
+Reddit gate (replay, windowed GPU, machine ~45% loaded by other agents; medians of 3):
+| | base (master e9e261be build) | compat2 |
+|---|---|---|
+| result | hang (CDP timeout 15 s) or blank page | renders (vs Edge visual 82 / region 25) |
+| scroll p95 / fps / late | - (28.8 ms when it did not hang, page blank) | 17.1 ms / 60.6 / 1.3-1.9% |
+| idle CPU (Edge 222) | 946 ms/s | 385-484 ms/s |
+| private / ws | 845 MB / - | 945 / 360 MB |
+| load event (Edge 1283 ms) | never (readyState stuck) | 7.8-8.7 s (readyState complete ~7 s) |
+| hibernate cycles | refused ("still loading") | pass, growth 0% |
+| cross-process revive | reloaded, 65.9% | snapshot, 100% |
+
+Root causes:
+1. Blank page: blitz-dom never matched `:defined` (`Defined => false`), so reddit's
+   `:not(:defined):not(faceplate-...) { visibility: hidden }` (styles-css-*.css) hid `<html>`.
+   Found by bisecting style elements with `media="not all"` in the replay
+   (tools/compat/rprobe.mjs). Fix: native custom element state. ElementState::DEFINED is set
+   at element creation unless the element could be custom (HTML ns and a hyphenated name other
+   than sarko-*, or an `is` attribute / is value); upgrades set it through op 30
+   (`OP.defined`, platform.js) with a state snapshot so `:defined` styles invalidate.
+   WPT custom-elements 3510 -> 3528.
+2. Hang: ~33% of the main thread was `DocumentMutator::flush -> process_style_element`, the
+   95 KB adoptedStyleSheets text parsed per component instance before shadow scoping emptied
+   the copy. Fix: `<style>` sheets are built lazily (`BaseDocument::flush_pending_styles`:
+   at style resolution, CSSOM op 1103, the jsdom event tick and the end of the document
+   parse, so parser @imports still start at once); a disconnected `<style>` gets no sheet.
+3. Per tick, frames::iframes re-ran `query_selector_all("iframe")` because its cache keyed on
+   change_gen, which Web Animations bump every frame (~9%). Now `sarko_iframe_gen`.
+4. querySelector under shadow DOM built the full match list (~9% of load). Now the first
+   composed match is used when it is in the logical scope.
+5. Never hibernated: `JsState::busy` compared the run cursor with `scripts.len()`, which also
+   lists module sources found after parsing (never in run order). Now `order.len()`. At exit
+   the page's pagehide beacons/keepalive fetches get up to 2 s to settle (else the tab is
+   saved as a URL, logged as `session: tab N saved as its URL: <reason>`).
+
+Instagram `Minified invariant #5150` (goal 2): module `getCrossOriginTransport.withCredentials`
+asserts `'withCredentials' in new XMLHttpRequest()`; sarko's XHR had no withCredentials. Found
+by fetching the logged-out login page's 426 rsrc.php bundles and grepping `5150`
+(`"withCredentials"in e||s(0,5150)`). The input-event stack is just the user action that issues
+the XHR. Fix: the attribute (state check per XHR spec) and UNSENT..DONE constants. WPT xhr
+189 -> 212. No login needed: js.html "XMLHttpRequest.withCredentials". Not verified on a
+logged-in session (owner: open instagram.com after login and check the console).
+ponytail: withCredentials is stored only; fetch has no credentials mode yet.
+
+Gates on 04156cf2 (release, C:/sarko-build/compat2): --selftest pixels identical, --jstest
+52 PASS 0 FAIL (4 new checks), --interaction 0 failed, --jsrevive PASS, --forms 43/0 (on
+e61c5272). WPT vs base, per subtest, zero regressions: custom-elements +18, xhr +23,
+reflection-* +50, document-metadata +1, shadow-dom, css/cssom, dom/nodes identical.
+css/cssom/cssimportrule.html "Values of CSSRule attributes" can fail under load in both builds
+(it reads the @import rule's media before the import loaded; a pending ImportSheet serializes
+without media).
+Site gate, all 11 archives, vs the base build run back to back (machine 45-80% loaded by other
+agents): no regression caused here. github/mdn/x now fire the load event (base: never) and
+hibernate (base: refused), so their "mem" column switches to after-cycles memory; load,
+idle and scroll memory equal base within noise. panes private memory varies 2.6-3.0 GB in
+both builds (pre-existing). wikipedia revive 99.9-100% in both.
+
+Remaining on Reddit: load 8 s vs Edge 1.3 s (main thread: forced style resolves from
+getBoundingClientRect ~21%, custom element hooks, JS), idle CPU ~2x Edge, left nav and right
+rail missing at 1200 px (visual 82), the `bg-shimmer` placeholders.
+Reproduce: `node scripts/gate/run.mjs --suite gate --exe <exe> --sites reddit`;
+`node tools/compat/rprobe.mjs <exe> reddit '<expr>' --secs=30 --every=3000 [--shot]`.
+
 ## Resume here (merged with master 60ab984e on 2026-12-22, gated, ready to fast-forward)
 Branch `compat` (worktree E:/Software/sarko-wt/compat). Done and committed: `__id` ->
 `__sarko_id` rename (Reddit/Lit), named-access fix for late boot globals (Wikipedia), shadow
@@ -120,8 +189,10 @@ target-agents/compat-run/after.txt (before: base2.txt).
 2. YouTube: 10 s watchdog kills the home-page boot under load (template stamping + custom
    element upgrades, sampled stacks in Polymer `_parseTemplate*`), guide sidebar not shown,
    icons/buttons missing in the masthead, watch-page `<video>` larger than its box.
-3. `link.href` (and likely other URL-reflecting attributes) returns the raw attribute or ""
-   instead of the absolute URL (github: "", otherdev: "/_astro/...css"). Spec: reflect as URL.
+3. [fixed in compat2 04156cf2] `link.href` returned the raw attribute. Still open nearby: a
+   `file:` page whose `<link rel=stylesheet>` is missing never runs its scripts (the failed
+   sheet keeps blocking; http 404s are fine). Repro: a local html with
+   `<link rel=stylesheet href=nope.css><script>document.title=1</script>`, `--probe`.
 4. CDP `Page.loadEventFired` never fires on pages that finished loading (`readyState`
    complete: github, otherdev, x, mdn): the devtools lifecycle is derived from tab busy-ness
    (devtools stream). Makes every "load" timeout in the table above meaningless.

@@ -568,7 +568,8 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
                     transform * Affine::translate((x * self.scale, y * self.scale));
                 crate::text::stroke_text(
                     scene,
-                    layout.layout.lines(),
+                    // sarko patch: the mask follows the painted text (line-clamp, text-overflow)
+                    layout.layout.lines().take(layout.clamped_lines.unwrap_or(usize::MAX)),
                     self.dom,
                     text_transform,
                     TextPaintOptions {
@@ -577,6 +578,7 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
                     },
                     node.id,
                     &mut self.draw_text_context.borrow_mut(),
+                    cx.line_markers(layout),
                 );
             }
         }
@@ -1212,6 +1214,39 @@ impl ElementCx<'_, '_> {
         }
     }
 
+    /// sarko patch: the `text-overflow` and `line-clamp` markers of an inline root's lines.
+    /// `text-overflow` applies when the block container (an anonymous block's parent) clips in
+    /// the inline axis, and not while its text is being edited.
+    fn line_markers<'b>(&self, text_layout: &'b blitz_dom::node::TextLayout) -> Option<crate::text::LineMarkers<'b>> {
+        let block_ellipsis = text_layout
+            .block_ellipsis_marker
+            .as_deref()
+            .zip(text_layout.clamped_lines.map(|lines| lines - 1));
+        let text_overflow = text_layout.text_overflow_marker.as_deref();
+        if block_ellipsis.is_none() && text_overflow.is_none() {
+            return None;
+        }
+        let container = match self.node.is_anonymous() {
+            true => {
+                let parent = self.node.parent.and_then(|id| self.context.dom.get_node(id))?;
+                let styles = parent.primary_styles()?;
+                (*styles).clone()
+            }
+            false => self.style.clone(),
+        };
+        let editing = self.context.dom.caret.is_some_and(|(id, _)| id == self.node.id)
+            || (self.context.dom.get_focussed_node_id() == Some(self.node.id)
+                && self.node.attr(local_name!("contenteditable")).is_some_and(|v| !v.eq_ignore_ascii_case("false")));
+        let clips = !matches!(container.get_box().overflow_x, Overflow::Visible);
+        Some(crate::text::LineMarkers {
+            text_overflow: text_overflow.filter(|_| clips && !editing),
+            block_ellipsis,
+            // The end of the scrollport: scrolling reveals the clipped content
+            edge: (self.frame.content_box().width() + self.node.scroll_offset().x * self.scale) as f32,
+            color: container.get_inherited_text().color.as_srgb_color(),
+        })
+    }
+
     fn draw_inline_layout(&self, scene: &mut impl PaintScene, pos: Point) {
         if self.node.flags.is_inline_root() {
             let text_layout = self.element
@@ -1230,11 +1265,14 @@ impl ElementCx<'_, '_> {
             let transform =
                 self.transform * Affine::translate((pos.x * self.scale, pos.y * self.scale));
 
+            // sarko patch: lines hidden by `line-clamp` are not painted
+            let kept_lines = text_layout.clamped_lines.unwrap_or(usize::MAX);
+
             // Render inline element backgrounds (e.g. `<span style="background: ...">`)
             // behind the text and selection highlight.
             crate::text::draw_inline_backgrounds(
                 scene,
-                text_layout.layout.lines(),
+                text_layout.layout.lines().take(kept_lines),
                 self.context.dom,
                 transform,
                 self.node.id,
@@ -1255,7 +1293,7 @@ impl ElementCx<'_, '_> {
             let mut draw_text_context = self.context.draw_text_context.borrow_mut();
             crate::text::stroke_text(
                 scene,
-                text_layout.layout.lines(),
+                text_layout.layout.lines().take(kept_lines),
                 self.context.dom,
                 transform,
                 TextPaintOptions {
@@ -1264,6 +1302,7 @@ impl ElementCx<'_, '_> {
                 },
                 self.node.id,
                 &mut draw_text_context,
+                self.line_markers(text_layout),
             );
 
             // sarko patch: the caret of an editing host (contenteditable).
@@ -1351,6 +1390,7 @@ impl ElementCx<'_, '_> {
                     },
                     self.node.id,
                     &mut draw_text_context,
+                    None,
                 );
             }
 
@@ -1367,6 +1407,7 @@ impl ElementCx<'_, '_> {
                 },
                 self.node.id,
                 &mut draw_text_context,
+                None,
             );
         }
     }
@@ -1426,6 +1467,7 @@ impl ElementCx<'_, '_> {
                 },
                 self.node.id,
                 &mut draw_text_context,
+                None,
             );
         }
     }

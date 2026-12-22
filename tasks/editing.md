@@ -81,6 +81,62 @@ with each other but not with the spec algorithm (whitespace canonicalisation in 
 forwardDelete, formatBlock, insertParagraph in white-space:pre*, justifyFull, `<br>` retention
 in table cells).
 
+## wpt-editing stream (2026-12-22): browser behaviour where WPT expects it
+
+Branch `wpt-editing`. Targets ranked from the full-master run (th.json): editing/other
+10,488 failing, whitespaces 1,131, run 1,280, plaintext-only 347. The run/ data mostly follow
+the spec algorithm; the other/ and whitespaces/ tests encode Gecko/Blink behaviour, so every
+change below is scoped to where the two agree or where run/ accepts both.
+
+- **Joining paragraphs with different `white-space`** (`exec/join.rs`, called from the three
+  merge branches of `delete_selection`): only the first line of the right paragraph moves (cut
+  at a `<br>` or a preserved newline, nested inline ancestors split with shallow clones), and
+  its `white-space` is kept: elements get `style="white-space:X"`, text gets a `<span>`. When
+  neither side's value is author-specified (UA `<pre>`, initial `normal`) nothing is wrapped;
+  `dom::author_white_space` walks the Stylo rule node chain for an author-origin declaration
+  of `white-space-collapse`/`text-wrap-mode`. Same-`white-space` joins keep the spec steps.
+- **Canonical space sequences** as Blink/Gecko generate them (NBSP/space alternating from an
+  NBSP, a lone inner space stays ASCII, a sequence ending a line ends with NBSP). insertParagraph
+  re-canonicalizes both edges of the split. Known conflicts (accepted): run/inserttext
+  `nowrap>foo&nbsp;[]` + " " expects the spec form only; chrome-compat
+  `a &nbsp; | []&nbsp; b` expects Blink's per-text-node normalisation.
+- **Deleting before a child block**: a user selection that removes content and ends inside a
+  child block no longer unwraps the child's first line (`Flags::caret` keeps the merge for
+  ranges delete/forwardDelete build from a caret).
+- **insertParagraph** inserts a line break when the editing host cannot contain the paragraph
+  separator (`<span>`, `<p>` hosts), not only for inline display. A line break at the end of
+  an inline editing host gets its padding `<br>`/linefeed even when a `<br>` follows the host.
+- insertText/insertParagraph move a caret placed inside a void element to before it.
+- insertHTML collapses the selection (not only the active range) after the inserted nodes:
+  consecutive calls no longer insert in reverse order.
+- Enter in a plaintext-only host fires insertLineBreak (`__sarko_edit_key`, input path);
+  designMode ignores plaintext-only for Enter and for command enablement.
+- `window.focus()`/`blur()` exist (no-ops; webstd/dom.js). Unblocks typing-around-link and the
+  iframe tests; the iframe ones (delete/insertparagraph-in-child-of-head/html, 16 files) now
+  reach their srcdoc reloads and time out at 60 s instead of failing at once (iframe srcdoc
+  reload events are not an editing issue).
+
+Numbers (release, 6 jobs, base = branch point db07e52c built the same way, per subtest):
+
+| dir | base | after | gained / lost |
+|---|---|---|---|
+| editing/other | 5472 / 15977 | 14199 / 16420 | +8730 / -3 (paste: clipboard flake) |
+| editing/whitespaces (+chrome-compat) | 523 / 1654 | 1226 / 1654 | +704 / -1 |
+| editing/run | 95478 / 96758 | 95532 / 96758 | +55 / -1 |
+| editing/plaintext-only | 1262 / 1609 | 1426 / 1609 | +164 / 0 |
+| editing/ total | 102915 / 116237 | 112563 / 116680 | +9653 / -5 |
+| input-events, selection, clipboard-apis | 36469 | 36470 | +1 / 0 |
+
+The 3 other/ losses are `trailing-linebreak-of-inline-editing-host` paste subtests that flip
+between runs on the base build too (system clipboard). The 2 real ones are the conflicts above.
+
+Left alone (would need other streams or conflict with run/): exec-command-with-text-editor
+(592: `<input>`/`<textarea>` have no selection API yet, forms.js stubs selectionStart),
+typing-around-link (Blink types outside a link at its edges, run/inserttext expects inside),
+Blink's selection staying in a Text node at offset 0 after delete, insertParagraph splitting
+display:block/inline-block children, clipboard paste tests (the system clipboard is shared by
+parallel WPT workers: flaky under --wpt-jobs > 1).
+
 ## Known gaps / next
 
 - `getComputedStyle` (webstd op 53) serialises the `white-space` shorthand as

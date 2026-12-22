@@ -405,6 +405,9 @@ pub struct BaseDocument {
     pub(crate) nodes_to_id: HashMap<String, SmallVec<[NodeId; 1]>>,
     /// sarko patch: parsed selectors for querySelector/matches/closest (query_selector.rs).
     pub(crate) selector_cache: crate::query_selector::SelectorCache,
+    /// sarko patch: parsed inline `<svg>`s by serialized source (node/svg.rs `parse_inline_svg`).
+    #[cfg(feature = "svg")]
+    pub(crate) svg_cache: HashMap<Box<str>, crate::node::SvgImageData>,
     /// Map of `<style>` and `<link>` node IDs to their associated stylesheet
     pub(crate) nodes_to_stylesheet: BTreeMap<NodeId, DocumentStyleSheet>,
     /// Incremented whenever `nodes_to_stylesheet` changes (a stylesheet is
@@ -428,6 +431,11 @@ pub struct BaseDocument {
     // included (change_gen counts only rendered ones), so live HTMLCollections know when to
     // recompute their items.
     pub tree_gen: u64,
+    // sarko patch: bumped when an <iframe> enters or leaves the document, so the embedder's
+    // frame list is re-queried only then (change_gen moves every animation frame).
+    // ponytail: an iframe moved within the document does not bump it (frame order can go
+    // stale until the next insert/remove); bump on moves if window.frames order matters.
+    pub sarko_iframe_gen: u64,
     // sarko patch: scrollers moved so far (never reset), so an embedding document can tell
     // whether a wheel event it forwarded into this sub-document scrolled anything.
     pub sarko_scroll_count: u64,
@@ -458,6 +466,12 @@ pub struct BaseDocument {
     /// `naturalWidth`. Cleared for an element when it starts a new load.
     pub sarko_image_events: Vec<(NodeId, bool)>,
     pub sarko_image_ok: HashMap<NodeId, bool>,
+    /// sarko patch: `<style>` elements whose sheet must be (re)built, parsed lazily by
+    /// `flush_pending_styles` (before style resolution, CSSOM access and the embedder's
+    /// event tick) instead of on every mutation batch. Shadow styles are rewritten (scoped,
+    /// deduplicated) right after insertion; parsing each intermediate text cost Reddit a
+    /// 95 KB parse per component instance (~30% of its main thread).
+    pub sarko_pending_styles: Vec<NodeId>,
 
     /// Nodes whose `background-image`/`mask-image` layers need flushing to
     /// dedicated storage on the node because their style changed (populated by
@@ -599,6 +613,8 @@ impl BaseDocument {
             snapshots,
             nodes_to_id,
             selector_cache: Default::default(),
+            #[cfg(feature = "svg")]
+            svg_cache: Default::default(),
             viewport,
             media_type,
             pending_device_changes: DeviceChanges::empty(),
@@ -644,6 +660,7 @@ impl BaseDocument {
             has_changes: false,
             change_gen: 0,
             tree_gen: 0, // sarko patch: see tree_gen
+            sarko_iframe_gen: 0,
             sarko_scroll_count: 0, // sarko patch: see sarko_scroll_count
             forced_layout_key: (0, 0),
             web_font_families: Vec::new(),
@@ -652,6 +669,7 @@ impl BaseDocument {
             pending_images: HashMap::new(),
             sarko_image_events: Vec::new(),
             sarko_image_ok: HashMap::new(),
+            sarko_pending_styles: Vec::new(),
             pending_style_image_nodes: Vec::new(),
             pending_critical_resources: HashSet::new(),
             sarko_pending_sheets: Vec::new(),
@@ -1452,9 +1470,12 @@ impl BaseDocument {
         }
 
         let children = node.children.clone();
+        let subtree_filter = node.subtree_filter;
 
         // Create new node
         let new_node_id = self.create_node(data);
+        // sarko patch: the original's filter covers the copy's subtree (node::subtree_filter).
+        self.nodes[new_node_id].subtree_filter = subtree_filter;
 
         // Recursively clone children
         let new_children: ThinVec<NodeId> = children
@@ -1537,6 +1558,35 @@ impl BaseDocument {
                         );
                     }
                 }
+            }
+        }
+    }
+
+    /// sarko patch: build the sheets of the `<style>` elements changed since the last call.
+    /// HTML "update a style block": an element that is not connected has no sheet (removal
+    /// already unloaded it), so it is skipped; one that left and came back is queued again.
+    pub fn flush_pending_styles(&mut self) {
+        if self.sarko_pending_styles.is_empty() {
+            return;
+        }
+        let mut ids = std::mem::take(&mut self.sarko_pending_styles);
+        ids.sort_unstable();
+        ids.dedup();
+        for id in ids {
+            // Connected to a document: this one, or another document's tree kept here
+            // (createHTMLDocument: no browsing context, but its styles still load).
+            let mut top = id;
+            while let Some(p) = self.get_node(top).and_then(|n| n.parent) {
+                top = p;
+            }
+            // sarko's inert documents (createHTMLDocument, DOMParser) are rooted at a
+            // `#document-fragment` element (platform.js inertDocument).
+            let connected = self.get_node(top).is_some_and(|n| {
+                matches!(n.data, NodeData::Document(_))
+                    || n.element_data().is_some_and(|e| &*e.name.local == "#document-fragment")
+            });
+            if connected {
+                self.process_style_element(id);
             }
         }
     }
@@ -2127,6 +2177,21 @@ impl BaseDocument {
     /// Apply a state change (hover/focus/active/etc affecting the given [`ElementState`]
     /// bits) to a node, taking a state-only snapshot beforehand if any style rule
     /// depends on those bits.
+    /// sarko patch: HTML "custom element state" became "custom" (or "failed": not defined),
+    /// for `:defined`, with a state snapshot so dependent styles are invalidated.
+    pub fn set_defined(&mut self, node_id: NodeId, defined: bool) {
+        let Some(el) = self.get_node(node_id).and_then(|n| n.element_data()) else { return };
+        if el.element_state.contains(ElementState::DEFINED) == defined {
+            return;
+        }
+        self.snapshot_node_and(node_id, ElementState::DEFINED, |node| {
+            if let Some(el) = node.element_data_mut() {
+                el.element_state.set(ElementState::DEFINED, defined);
+            }
+            node.mark_ancestors_dirty();
+        });
+    }
+
     pub fn snapshot_node_and(
         &mut self,
         node_id: NodeId,
@@ -2153,33 +2218,6 @@ impl BaseDocument {
         });
         self.has_changes = true;
         self.change_gen += 1;
-    }
-
-    /// sarko patch: the raw text of a text control's editor (input/textarea that has been
-    /// laid out), for the embedder's form control value model.
-    pub fn sarko_editor_text(&self, node_id: NodeId) -> Option<&str> {
-        Some(self.nodes.get(node_id)?.element_data()?.text_input_data()?.editor.raw_text())
-    }
-
-    /// sarko patch: the editor selection of a text control as (anchor, focus) byte offsets.
-    pub fn sarko_editor_selection(&self, node_id: NodeId) -> Option<(usize, usize)> {
-        let sel = self.nodes.get(node_id)?.element_data()?.text_input_data()?.editor.raw_selection();
-        Some((sel.anchor().index(), sel.focus().index()))
-    }
-
-    /// sarko patch: replace a text control editor's text (when `text` is given) and select the
-    /// byte range `sel` (anchor, focus). No-op for a control without an editor.
-    pub fn sarko_editor_set(&mut self, node_id: NodeId, text: Option<&str>, sel: Option<(usize, usize)>) {
-        let Some(input) = self.nodes.get_mut(node_id).and_then(|n| n.element_data_mut()).and_then(|e| e.text_input_data_mut()) else { return };
-        let font_ctx = &mut self.font_ctx.lock().unwrap();
-        if let Some(t) = text {
-            input.set_text(font_ctx, &mut self.layout_ctx, t);
-        }
-        if let Some((a, f)) = sel {
-            let mut driver = input.editor.driver(font_ctx, &mut self.layout_ctx);
-            driver.select_byte_range(a, f);
-        }
-        self.shell_provider.request_redraw();
     }
 
     /// sarko patch: set or clear a state bit page JS owns (HTML popover/dialog, kept by the

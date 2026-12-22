@@ -177,6 +177,11 @@ impl<'a> TNode for BlitzNode<'a> {
 impl selectors::Element for BlitzNode<'_> {
     type Impl = SelectorImpl;
 
+    // sarko patch: lets querySelector skip subtrees that cannot match (node::subtree_filter).
+    fn subtree_filter(&self) -> u64 {
+        self.0.subtree_filter
+    }
+
     fn opaque(&self) -> selectors::OpaqueElement {
         // This correctly uses a unique id for the OpaqueElement (unlike using a pointer to the "slot")
         // However, it makes it impossible for us to "rehydrate" the OpaqueElement back into an actual Element
@@ -288,7 +293,7 @@ impl selectors::Element for BlitzNode<'_> {
             NonTSPseudoClass::Checked => self.element_state().contains(ElementState::CHECKED),
             NonTSPseudoClass::Valid => false,
             NonTSPseudoClass::Invalid => false,
-            NonTSPseudoClass::Defined => false,
+            NonTSPseudoClass::Defined => self.element_state().contains(ElementState::DEFINED),
             NonTSPseudoClass::Disabled => self.element_state().contains(ElementState::DISABLED),
             NonTSPseudoClass::Enabled => self.element_state().contains(ElementState::ENABLED),
             NonTSPseudoClass::Focus => self.element_state().contains(ElementState::FOCUS),

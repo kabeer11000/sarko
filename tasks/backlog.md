@@ -75,6 +75,8 @@ Measured with the bench + corpus, not by feel:
   fallback per script verified on CJK/Arabic/Hindi pages
 - [done] P1 WPT reftests measured (--wpt-reftest, 9908 tests, 53.4%) and Interop 2023-2025
   focus-area scores (report.py interop); top layout/paint failure clusters -- reftest.md
+- [done] P1 Grid lanes (masonry), text-overflow, line-clamp/-webkit-line-clamp; css-grid reftests
+  805 -> 1139, css-overflow 200 -> 322; subgrid and nested-block line-clamp remain -- wpt-grid.md
 - [todo] P2 Printing / PDF output, @page
 - [wip] P1 CSSOM: getComputedStyle resolved values, CSSStyleDeclaration, document.styleSheets
   rules, CSS.supports, all native over Stylo; script-blocking style sheets -- cssom.md
@@ -137,10 +139,11 @@ Measured with the bench + corpus, not by feel:
   document (arena), #id/.class/tag fast paths, scope-rooted walk; (2) style damage compares
   whole ComputedValues (`accumulate_damage_for` -> `PartialEq::eq`, 52% of render in
   ES6-Complex): compare per-struct Arcs first; (3) restyle breadth on class toggles.
-- [todo] P1 Speedometer suites that never finish (repro: `SARKO_SPEEDOMETER_SUITES=<name>
-  bench --only speedometer --quick`; details speedometer.md): TodoMVC-React-Redux
-  (CompletingAllItems sees < 100 `.toggle`), NewsSite-Next (navbar gone after the first
-  client-side route change), Perf-Dashboard ("Unexpected fetching of /data/measurement-set-*").
+- [done] P1 Speedometer suites that never finished (TodoMVC-React-Complex-DOM, TodoMVC-React-Redux,
+  NewsSite-Next, Perf-Dashboard): all 20 suites finish (sp-react stream, speedometer.md).
+- [todo] P2 jsrevive's "selector queries add no heap pointers" audit is flaky (base fails 1 of
+  3 under load; any blitz-dom code change shifts it): node ThinVecs on the system heap
+  (speedometer.md, sp-react "What remains").
 - [todo] P1 Memory: TodoMVC-React-Redux (Speedometer) tab arena 377 MB / JS heap 94 MB after
   load, 860 MB / 210 MB after adding 100 todos (Edge: tens of MB) -- speedometer.md.
 
@@ -184,9 +187,15 @@ Measured with the bench + corpus, not by feel:
   `Symbol.toStringTag` -- corpus.md has the full table; rerun to verify fixes.
 
 ## Owner-reported site bugs
-- [todo] P1 instagram.com after login: ErrorUtils "Minified invariant #5150" thrown inside
-  RelayObservable from an input event dispatch (`__sarko_input` -> prelude dispatchEvent). Owner
-  report 2026-12-22; repro needs the action that triggered it (no owner account use).
+- [todo] P2 <input>/<textarea> selection API (selectionStart/End, setSelectionRange, select) is a
+  forms.js stub: blocks 592 editing/other exec-command-with-text-editor subtests (tasks/editing.md).
+- [todo] P2 iframe srcdoc reloads hang: 16 editing tests (delete-/insertparagraph-in-child-of-head/html)
+  time out at 60 s each, slowing every full WPT run.
+- [todo] P3 jsrevive world audit: one run in four reports 2 SM WORLD hits whose value is 0x36ee80
+  (3,600,000 = one hour in ms; likely a numeric field, not a pointer); the gate then fails. Find the field.
+- [review] P1 instagram.com after login: "Minified invariant #5150" = getCrossOriginTransport
+  asserting `'withCredentials' in xhr`; XHR withCredentials added (branch compat2, 871c6fc4).
+  Owner to confirm on a logged-in session -- compat.md "compat2".
 
 ## Porting from ZeroWeb
 - [todo] P0 Ranked port list, measurement steps first -- zeroweb.md (review 2026-12-22)

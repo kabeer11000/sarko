@@ -282,12 +282,11 @@ fn dom_err(member: &str, name: &'static str, why: &str) -> DomErr {
 }
 
 impl Dom<'_> {
-    /// A node JS still holds whose blitz node was dropped: textContent/innerHTML replace
-    /// children with remove_and_drop_all_children. The tree members treat it as before the
-    /// native bindings (op 16/17: nothing to insert or remove, a dropped reference child
-    /// appends) instead of throwing, which jQuery's buildFragment hit on Wikipedia.
-    /// ponytail: removed children should stay alive (DOM "replace all"); upgrade path: detach
-    /// them instead of dropping them, once something collects unreachable detached nodes.
+    /// A node JS still holds whose blitz node was dropped (textContent/innerHTML keep held
+    /// children since jsdom::remove_children; other drop paths, e.g. document.title, do not).
+    /// The tree members treat it as before the native bindings (op 16/17: nothing to insert or
+    /// remove, a dropped reference child appends) instead of throwing, which jQuery's
+    /// buildFragment hit on Wikipedia.
     fn dropped(&self, id: Id) -> bool {
         id > 0.0 && self.node(id).is_none()
     }
@@ -435,13 +434,17 @@ impl ElementImpl for Dom<'_> {
         self.element_kids(this).count() as u32
     }
 
-    /// First match in tree order (stops there; shadow trees filter the full list).
+    /// First match in tree order (stops there). With shadow trees the composed tree also holds
+    /// nodes outside the logical scope: the first composed match is the answer when it is in
+    /// scope (the common case; Reddit spent ~9% of its load in full-list queries here), else
+    /// the filtered full list decides.
     fn query_selector(&mut self, this: Id, selectors: &str) -> Result<Option<Id>, DomErr> {
-        if self.r.js.shadow.active() {
-            return Ok(self.query_selector_all(this, selectors)?.first().copied());
-        }
         let Some(scope) = self.scope(this) else { return Ok(None) };
         let r = self.doc().query_selector_in(scope, selectors).map_err(|_| bad_selector(selectors))?;
+        let sh = &self.r.js.shadow;
+        if sh.active() && r.is_some_and(|n| !sh.within(&self.r.doc, n, scope)) {
+            return Ok(self.query_selector_all(this, selectors)?.first().copied());
+        }
         Ok(r.map(|n| self.js(n)))
     }
 

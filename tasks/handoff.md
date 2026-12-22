@@ -1,5 +1,22 @@
 # Lead handoff (resume point)
 
+## 2026-12-22 night: merges
+- wpt-editing 222d2087 (+9,653 editing subtests; 2 accepted run/ vs chrome-compat conflicts).
+- sp-bloom 01df1275 (subtree filter for queries: [data-id] 55 -> 0.9 ms; inline SVG parse cache).
+- compat2 cd80ab55 (Reddit renders + 60 fps scroll: :defined, lazy <style> parse, iframe scan,
+  shadow querySelector first match, loading check; Instagram #5150 = XHR withCredentials, owner to
+  confirm logged in; link.href/source.src absolute).
+- 22f0fcf4 jsrevive heap-word count informational (it drifted 1-2 between runs).
+- Hib bench vs base-master (morning): simple-page arena 0.22 -> 0.29 MB (+70 KB fixed: per-document
+  selector/SVG caches, +8 B/node), article/cards within budget, times within noise.
+- wpt-grid 7ec23b05 (grid-lanes, text-overflow, line-clamp: css-grid reftests 805 -> 1139, overflow 200 -> 322).
+- Owner goal (2026-12-23 00:10): "by the end of this i need youtube passing agent verifications
+  google recaptcha working and performance so fast im scared". Approach: spec-correct native APIs,
+  honest UA, no spoofing or challenge bypass.
+- sp-react 6a1238e4: all 20 Speedometer suites finish (focus shim clobbered React value tracker, dirty-value flag, kept removed-but-reachable nodes, frame fragment navigation + popstate, checkbox activation). Score comparable only over 16 suites: 3.12 -> 3.30.
+- Running: wpt-html (PC), youtube (VM), recaptcha (VM), perf-load (VM builds, local
+  bench), forms-sel (PC: input/textarea selection API). Deferred: subgrid (~240 reftests), wpt-dom.
+
 ## 2026-12-22 evening
 - 88ab19b1 native matchMedia (Stylo MediaList, ops 1104/1105), Screen/ScreenOrientation, real
   monitor size (common::report_screen, op 1106), fine pointer + hover in the Stylo device,
@@ -14,11 +31,15 @@
 - Full WPT on master (8cb15b3e-era build, GPU suites rerun at 2 jobs since they flake at 8):
   testharness 301,088/361,334 (83.3%, +1,893 vs 55807c81), reftests 10,949/18,478 (+506).
   Results in C:/sarko-build/wpt-master (th.json + gpu-*.json, reftest.json).
-- Build VM relaunched (spot i-004f10d7a2caf349b, first spot was reclaimed after 20 min; use
+- Build VM: on-demand i-04763c7be2e676b8c (m6id.2xlarge, 2 slots in run.sh; spot ones reclaimed/terminated; was:
   SARKO_VM_ONDEMAND=1 next time). Master cross build 4.5 min cold.
 - Running agents: sp-react (non-finishing Speedometer suites: React-Complex regression since
   Dec 15, React-Redux, NewsSite-Next, Perf-Dashboard) and sp-bloom (subtree bloom for queries,
   inline SVG paint cache). Worktrees C:/sarko-wt/sp-*, builds on the VM or C:/sarko-build/sp-*.
+- 21:10 also running: wpt-html (html/semantics, 13.4k failing), wpt-editing (editing/*, ~13k),
+  wpt-grid (reftests css-grid/overflow/multicol), compat2 (Reddit hang, Instagram Relay #5150).
+  Shared brief tasks/agent-common.md. Worktrees C:/sarko-wt/<stream>; merge each after gates,
+  then delete its worktree, C:/sarko-build/<stream>* and the VM target (/mnt/nvme/sarko/target/<stream>).
 
 ## 2026-12-22 resumed. Direction update from the owner
 - Goals unchanged: efficient, performant, compatible; all paused streams continue.

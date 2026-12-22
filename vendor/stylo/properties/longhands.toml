@@ -4280,8 +4280,8 @@ type = "BoxDirection"
 initial = "computed::BoxDirection::Normal"
 
 [-moz-box-orient]
-struct = "xul"
-engine = "gecko"
+# sarko patch: also in servo (struct box), for -webkit-line-clamp on vertical -webkit-box boxes
+struct = "box"
 spec = "Nonstandard (https://developer.mozilla.org/en-US/docs/Web/CSS/box-orient)"
 animation_type = "discrete"
 affects = "layout"

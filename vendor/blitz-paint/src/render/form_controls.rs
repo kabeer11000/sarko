@@ -72,6 +72,7 @@ impl ElementCx<'_, '_> {
             crate::text::TextPaintOptions { scale: self.scale, brush_override: Some(color) },
             self.node.id,
             &mut self.context.draw_text_context.borrow_mut(),
+            None,
         );
         scene.pop_layer();
         if arrow {

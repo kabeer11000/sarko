@@ -48,22 +48,17 @@ pub(crate) fn parse_classes(value: &str) -> ThinVec<Atom> {
 }
 
 /// sarko patch: HTML form control state the embedder owns (spikes/blitz-arena/src/html/
-/// forms.rs): the value once it is no longer the default (`None` = derived from the `value`
-/// attribute or textarea text), the dirty value / dirty checkedness flags, and the selection
-/// (UTF-16 offsets into the relevant value; direction 0 none, 1 forward, 2 backward).
-/// Cloning copies it except the selection (HTML cloning steps for input/textarea).
+/// forms.rs): checkedness with the dirty checkedness flag, and the value with the dirty value
+/// flag of input types that have no text editor (date, range, color, ...; text controls keep
+/// value and dirty flag in their `TextInputData`). Cloning copies it (HTML cloning steps).
 #[derive(Clone, Debug, Default)]
 pub struct SarkoControl {
+    /// The value once it is no longer the default (`None` = the `value` attribute).
     pub value: Option<String>,
     pub dirty: bool,
-    /// The value was last changed by a user edit (tooLong / tooShort only apply then).
-    pub user_edit: bool,
     /// The checkedness once it is no longer the default (`None` = the `checked` attribute).
     pub checked: Option<bool>,
     pub dirty_checked: bool,
-    pub sel_start: u32,
-    pub sel_end: u32,
-    pub sel_dir: u8,
 }
 
 pub struct ElementData {
@@ -124,6 +119,7 @@ pub struct ElementData {
 
     /// The element's template contents (\<template\> elements only)
     pub template_contents: Option<NodeId>,
+
     // /// Whether the node is a [HTML integration point] (https://html.spec.whatwg.org/multipage/#html-integration-point)
     // pub mathml_annotation_xml_integration_point: bool,
 
@@ -348,9 +344,8 @@ impl Clone for ElementData {
     /// styled or laid out.
     fn clone(&self) -> Self {
         Self {
-            // sarko patch: the cloning steps copy value, dirty flags and checkedness; the
-            // clone's selection starts at the beginning.
-            sarko_control: self.sarko_control.as_ref().map(|c| Box::new(SarkoControl { sel_start: 0, sel_end: 0, sel_dir: 0, ..(**c).clone() })),
+            // sarko patch: the cloning steps copy value, dirty flags and checkedness.
+            sarko_control: self.sarko_control.clone(),
             name: self.name.clone(),
             id: self.id.clone(),
             classes: self.classes.clone(),
@@ -371,8 +366,10 @@ impl Clone for ElementData {
             stylo_element_data: Default::default(),
             selector_flags: AtomicSelectorFlags::default(),
             guard: self.guard.clone(),
-            // sarko patch: :popover-open / :modal belong to the shown element, not to its clone.
-            element_state: self.element_state - (ElementState::POPOVER_OPEN | ElementState::MODAL),
+            // sarko patch: a clone is a new element (a custom one is undefined until upgraded);
+            // :popover-open / :modal belong to the shown element, not to its clone.
+            element_state: (self.element_state - ElementState::DEFINED - (ElementState::POPOVER_OPEN | ElementState::MODAL))
+                | self.initial_defined(),
             has_snapshot: false,
             snapshot_handled: AtomicBool::new(false),
             dirty_descendants: AtomicBool::new(true),
@@ -457,6 +454,26 @@ impl SpecialElementData {
 }
 
 impl ElementData {
+    /// sarko patch: `:defined` (HTML "custom element state"). A new element is "uncustomized"
+    /// (defined) unless it could be a custom element: an HTML element whose local name has a
+    /// hyphen (autonomous) or that carries an `is` value (customized built-in). Those start
+    /// "undefined" and become defined when the embedder upgrades them (`set_defined`).
+    /// ponytail: any hyphenated HTML name counts, not only valid custom element names (the
+    /// reserved SVG/MathML names are rare in HTML); check PCENChar if a page shows otherwise.
+    pub fn initial_defined(&self) -> ElementState {
+        // sarko's own structural elements (sarko-shadow-root, sarko-fragment, ...) are never
+        // custom: a page's `:not(:defined)` rule must not reach the shadow trees under them.
+        let local: &str = &self.name.local;
+        let maybe_custom = self.name.ns == markup5ever::ns!(html)
+            && ((local.contains('-') && !local.starts_with("sarko-"))
+                || self.has_attr(LocalName::from("is")));
+        if maybe_custom {
+            ElementState::empty()
+        } else {
+            ElementState::DEFINED
+        }
+    }
+
     pub fn new(name: QualName, attrs: Vec<Attribute>) -> Self {
         let id_attr_atom = attrs
             .iter()
@@ -505,6 +522,8 @@ impl ElementData {
         };
         data.flush_is_focussable();
         data.flush_link_state();
+
+        data.element_state.insert(data.initial_defined());
 
         // Mirror the `checked` attribute into the element state so that `:checked`
         // selectors can be matched (and invalidated) from `ElementState`.
@@ -690,6 +709,20 @@ impl ElementData {
     pub fn text_input_data_mut(&mut self) -> Option<&mut TextInputData> {
         match &mut self.special_data {
             SpecialElementData::TextInput(data) => Some(data),
+            _ => None,
+        }
+    }
+
+    /// sarko patch: whether this element gets a text editor (`TextInputData`), and whether that
+    /// editor is multi-line: `Some(true)` for a textarea, `Some(false)` for a text-like input.
+    pub fn text_control_multiline(&self) -> Option<bool> {
+        match self.name.local.as_ref() {
+            "textarea" => Some(true),
+            "input" => matches!(
+                self.attr(local_name!("type")),
+                None | Some("text" | "password" | "email" | "number" | "search" | "tel" | "url")
+            )
+            .then_some(false),
             _ => None,
         }
     }

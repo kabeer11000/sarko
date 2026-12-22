@@ -429,7 +429,7 @@
     open(method, url) {
       // XHR open() step 5: a URL that does not parse against the base URL is a SyntaxError.
       try { new URL(url, (globalThis.document && document.baseURI) || globalThis.location.href); } catch (e) { throw new DOMException("Failed to execute 'open' on 'XMLHttpRequest': Invalid URL", 'SyntaxError'); }
-      this._m = method; this._u = url; this.readyState = 1;
+      this._m = method; this._u = url; this.readyState = 1; this._sent = false;
     }
     overrideMimeType(mime) { if (this.readyState >= 3) throw new DOMException('The object is in an invalid state.', 'InvalidStateError'); this._mime = String(mime); }
     setRequestHeader(k, v) { this._h[k] = v; }
@@ -453,6 +453,7 @@
       for (const fn of this._l[t] || []) fn.call(this, ev);
     }
     send(body) {
+      this._sent = true;
       const fail = () => { this.readyState = 4; this._emit('readystatechange'); this._emit('error'); this._emit('loadend'); };
       startFetch(this._u, this._m, body, this._h, undefined, 'xmlhttprequest').then((r) => {
         this.status = r.status; this._ct = r.ct; this.responseURL = r.url; this._hl = r.headers.length ? r.headers : r.ct ? [['content-type', r.ct]] : [];
@@ -470,8 +471,20 @@
       }).catch(fail);
     }
     abort() {}
+    // https://xhr.spec.whatwg.org/#the-withcredentials-attribute (Instagram's
+    // getCrossOriginTransport asserts `'withCredentials' in xhr`: Minified invariant #5150).
+    // ponytail: stored only; fetches do not take a credentials mode yet (cookies follow the
+    // native cookie policy either way).
+    get withCredentials() { return !!this._cred; }
+    set withCredentials(v) {
+      if (this.readyState > 1 || this._sent) throw new DOMException("Failed to set the 'withCredentials' property on 'XMLHttpRequest': The value may only be set if the object's state is UNSENT or OPENED.", 'InvalidStateError');
+      this._cred = !!v;
+    }
   }
-  XMLHttpRequest.DONE = 4;
+  ['UNSENT', 'OPENED', 'HEADERS_RECEIVED', 'LOADING', 'DONE'].forEach((k, i) => {
+    Object.defineProperty(XMLHttpRequest, k, { value: i, enumerable: true });
+    Object.defineProperty(XMLHttpRequest.prototype, k, { value: i, enumerable: true });
+  });
   globalThis.XMLHttpRequest = XMLHttpRequest;
   globalThis.navigator.sendBeacon = function (url, data) { new URL(url, (globalThis.document && document.baseURI) || globalThis.location.href); /* TypeError when it does not parse */ startFetch(url, 'POST', bodyText(data), undefined, undefined, 'beacon').catch(() => {}); return true; };
 })();

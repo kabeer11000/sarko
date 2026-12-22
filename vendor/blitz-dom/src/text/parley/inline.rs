@@ -36,6 +36,15 @@ pub struct TextLayout {
     pub content_box_subpixel_offset: taffy::Point<f32>,
     /// Maps DOM offsets in the formatting context to byte offsets in `text`.
     pub offset_map: TextOffsetMap,
+    /// sarko patch: the `text-overflow` marker (ellipsis or string) at the inline end, laid out in
+    /// the container's style, when `text-overflow` is not `clip`. Painted by blitz-paint in place
+    /// of the content that overflows a line when the container's `overflow-x` is not `visible`.
+    pub text_overflow_marker: Option<Box<parley::Layout<TextBrush>>>,
+    /// sarko patch: the `line-clamp` block ellipsis, appended to the last line kept by the clamp.
+    pub block_ellipsis_marker: Option<Box<parley::Layout<TextBrush>>>,
+    /// sarko patch: the number of lines kept by `line-clamp` when it hides some (set by layout);
+    /// the lines after it are neither painted nor counted in the container's height.
+    pub clamped_lines: Option<usize>,
 }
 
 impl TextLayout {

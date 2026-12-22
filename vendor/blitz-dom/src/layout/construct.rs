@@ -440,18 +440,9 @@ fn collect_layout_children_with_wrap(
         // Handle text inputs
         let tag_name = el.name.local.as_ref();
         if matches!(tag_name, "input" | "textarea") {
-            let type_attr: Option<&str> = doc.nodes[container_node_id]
-                .data
-                .downcast_element()
-                .and_then(|el| el.attr(local_name!("type")));
-            if tag_name == "textarea" {
-                create_text_editor(doc, container_node_id, true);
-                return;
-            } else if matches!(
-                type_attr,
-                None | Some("text" | "password" | "email" | "number" | "search" | "tel" | "url")
-            ) {
-                create_text_editor(doc, container_node_id, false);
+            let type_attr: Option<&str> = el.attr(local_name!("type"));
+            if let Some(is_multiline) = el.text_control_multiline() {
+                create_text_editor(doc, container_node_id, is_multiline);
                 return;
             } else if matches!(type_attr, Some("checkbox" | "radio")) {
                 create_checkbox_input(doc, container_node_id);
@@ -472,11 +463,7 @@ fn collect_layout_children_with_wrap(
                 doc.nodes[id].remove_damage(CONSTRUCT_BOX | CONSTRUCT_DESCENDENT | CONSTRUCT_FC);
             });
 
-            match crate::util::parse_svg(
-                outer_html.as_bytes(),
-                &doc.font_ctx,
-                Some((&doc.url, &doc.image_cache)),
-            ) {
+            match doc.parse_inline_svg(&outer_html) {
                 Ok(svg) => {
                     doc.get_node_mut(container_node_id)
                         .unwrap()
@@ -529,7 +516,8 @@ fn collect_layout_children_with_wrap(
             // parent, recursing only through nested contents nodes.
             push_hoisted_children_and_pseudos(doc, container_node_id, out, wrap);
         }
-        DisplayInside::Flex | DisplayInside::Grid => {
+        // sarko patch: grid lanes containers build their items like grid containers
+        DisplayInside::Flex | DisplayInside::Grid | DisplayInside::GridLanes => {
             // ::before/::after pseudos must be checked too: a pseudo with
             // display:contents hoists its text content into the container.
             let container = &doc.nodes[container_node_id];
@@ -920,11 +908,7 @@ fn create_text_editor(doc: &mut BaseDocument, input_element_id: NodeId, is_multi
         .map(|s| stylo_to_parley::base_direction(s.clone_direction(), s.clone_unicode_bidi()))
         .unwrap_or(parley::BaseDirection::Auto);
 
-    // sarko patch: a value set through the DOM (SarkoControl) wins over the defaults.
-    let explicit = node.element_data().and_then(|e| e.sarko_control.as_ref()?.value.clone());
-    let initial_text = if let Some(v) = explicit {
-        v
-    } else if is_multiline {
+    let initial_text = if is_multiline {
         node.text_content()
     } else {
         node.attr(local_name!("value")).unwrap_or("").to_string()

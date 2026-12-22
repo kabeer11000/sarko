@@ -65,6 +65,28 @@ pub(crate) fn handle_key_or_input_event(
             return;
         };
 
+        // sarko patch: readonly and disabled text controls ignore editing keys (HTML); caret
+        // moves, selection, copy and Enter (implicit submission) still work.
+        let immutable = element_data.has_attr(local_name!("readonly"))
+            || element_data.has_attr(local_name!("disabled"));
+        if immutable {
+            if let (KeyboardOrTextInputEvent::KeyPress(e), Some(input_data)) =
+                (&event, element_data.text_input_data())
+            {
+                let action_mod = e.modifiers.contains(ACTION_MOD);
+                let edits = match &e.key {
+                    Key::Named(NamedKey::Backspace | NamedKey::Delete) => true,
+                    Key::Named(NamedKey::Enter) => input_data.is_multiline,
+                    Key::Character(c) if action_mod => matches!(c.to_lowercase().as_str(), "x" | "v"),
+                    Key::Character(_) => !e.modifiers.contains(Modifiers::CONTROL),
+                    _ => false,
+                };
+                if edits {
+                    return;
+                }
+            }
+        }
+
         if let Some(input_data) = element_data.text_input_data_mut() {
             let generated_event = match event {
                 KeyboardOrTextInputEvent::KeyPress(blitz_key_event) => input_data
@@ -107,12 +129,10 @@ impl BaseDocument {
 
         match event {
             GeneratedTextInputEvent::Input => {
+                // sarko patch: a user edit sets the dirty value flag
+                input_data.dirty = true;
+                input_data.user_edited = true;
                 let value = input_data.editor.raw_text().to_string();
-                // sarko patch: a user edit sets the dirty value flag and becomes the value.
-                let ctl = element_data.sarko_control.get_or_insert_default();
-                ctl.dirty = true;
-                ctl.user_edit = true;
-                ctl.value = Some(value.clone());
                 self.queue_ua_event(
                     node_id,
                     DomEventData::Input(BlitzInputEvent { value }),

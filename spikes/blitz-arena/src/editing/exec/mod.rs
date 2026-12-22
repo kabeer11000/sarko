@@ -10,6 +10,7 @@ pub mod block;
 pub mod blockcmd;
 pub mod delete;
 pub mod insert;
+pub mod join;
 pub mod inline;
 pub mod util;
 pub mod values;
@@ -198,7 +199,8 @@ fn enabled_inner(r: &mut Root, c: &str) -> bool {
         if util::is_editing_host(r, Some(x)) {
             // A plaintext-only editing host takes no rich text formatting.
             // https://w3c.github.io/editing/docs/execCommand/ (plaintext-only, HTML 6.8.1)
-            let plain = util::editing_host_of(r, Some(s.node)).and_then(|h| super::dom::attr(r, h, "contenteditable")).is_some_and(|v| v.eq_ignore_ascii_case("plaintext-only"));
+            // designMode ignores contenteditable (editing/plaintext-only/plaintext-only-in-designMode).
+            let plain = !r.js.editing.exec.design_mode && util::editing_host_of(r, Some(s.node)).and_then(|h| super::dom::attr(r, h, "contenteditable")).is_some_and(|v| v.eq_ignore_ascii_case("plaintext-only"));
             return !(plain && !PLAINTEXT_OK.contains(&c));
         }
         a = super::dom::parent(r, x);

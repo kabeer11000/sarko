@@ -1,20 +1,19 @@
-//! HTML form control value model (stream wpt-html): the input/textarea value with its dirty
-//! value flag, value sanitization per input type, the "update an input element's type" steps,
-//! checkedness with the dirty checkedness flag, the text control selection APIs
-//! (selectionStart/End/Direction, setSelectionRange, select, setRangeText), and
-//! valueAsNumber / valueAsDate.
-//! https://html.spec.whatwg.org/multipage/input.html,
-//! https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#textFieldSelection
+//! HTML form control value model (stream wpt-html): the value modes, value sanitization per
+//! input type, the "update an input element's type" steps, checkedness with the dirty
+//! checkedness flag, the form reset of one control, valueAsNumber / valueAsDate and
+//! stepUp / stepDown. https://html.spec.whatwg.org/multipage/input.html
 //!
-//! State lives in blitz-dom `ElementData::sarko_control` (tab arena; cloned with the node).
-//! Blitz's text editor (inputs and textareas that were laid out) only displays the value: a
-//! value set here is pushed into it, and a user edit (editor text that differs from what was
-//! pushed) becomes the value with the dirty flag set.
+//! One store per control: text controls (textarea and the text-like input types) keep value,
+//! dirty value flag and selection in their Blitz editor (forms/textsel.rs, which also owns the
+//! selection APIs); the other value-mode input types (date, range, color, ...) and the
+//! checkedness of every input keep them in blitz-dom `ElementData::sarko_control`. Both live in
+//! the tab arena and are cloned with the node.
 
 use super::dates;
 use crate::engine::Root;
+use crate::forms::{textsel, FormsState};
 use crate::js::{Arg, Ret};
-use blitz_dom::node::SarkoControl;
+use blitz_dom::node::{SarkoControl, SpecialElementData};
 use blitz_dom::{local_name, BaseDocument, ElementData, NodeId};
 
 /// The value IDL attribute modes (https://html.spec.whatwg.org/#dom-input-value).
@@ -51,6 +50,12 @@ fn selection_applies(t: &str) -> bool {
     matches!(t, "text" | "search" | "url" | "tel" | "password")
 }
 
+/// Input types whose value lives in a Blitz text editor (the types of blitz-dom
+/// `ElementData::text_control_multiline`); the other value-mode types use SarkoControl.
+fn editor_type(t: &str) -> bool {
+    matches!(t, "text" | "search" | "url" | "tel" | "email" | "password" | "number")
+}
+
 fn el(doc: &BaseDocument, n: NodeId) -> Option<&ElementData> {
     doc.get_node(n)?.element_data()
 }
@@ -61,6 +66,11 @@ fn ctl(doc: &mut BaseDocument, n: NodeId) -> Option<&mut SarkoControl> {
 
 fn is_textarea(e: &ElementData) -> bool {
     e.name.local == local_name!("textarea")
+}
+
+/// The control keeps its value in an editor (textarea or text-like input).
+fn uses_editor(e: &ElementData) -> bool {
+    is_textarea(e) || (e.name.local == local_name!("input") && editor_type(input_type(e)))
 }
 
 const NEWLINES: [char; 2] = ['\n', '\r'];
@@ -128,188 +138,74 @@ fn step_of(e: &ElementData, default: f64) -> Option<f64> {
     }
 }
 
-/// What the editor should show: the explicit value, else the default.
-fn shown(doc: &BaseDocument, n: NodeId) -> String {
-    let Some(e) = el(doc, n) else { return String::new() };
-    if let Some(v) = e.sarko_control.as_ref().and_then(|c| c.value.clone()) {
-        return v;
-    }
-    if is_textarea(e) { doc.get_node(n).map(|x| x.text_content()).unwrap_or_default() } else { e.attr(local_name!("value")).unwrap_or("").to_string() }
-}
-
-/// An edit the user made in Blitz's editor (typing, paste, drop) becomes the value.
-fn adopt_user_edit(doc: &mut BaseDocument, n: NodeId) {
-    let Some(text) = doc.sarko_editor_text(n).map(str::to_string) else { return };
-    if text != shown(doc, n) {
-        if let Some(c) = ctl(doc, n) {
-            c.value = Some(text);
-            c.dirty = true;
-            c.user_edit = true;
+/// The unsanitized value and dirty value flag in the store of input type `t`: the editor of a
+/// text control (its default before an editor exists), SarkoControl otherwise.
+fn stored(doc: &BaseDocument, n: NodeId, t: &str) -> (String, bool) {
+    let Some(e) = el(doc, n) else { return (String::new(), false) };
+    if is_textarea(e) || editor_type(t) {
+        if let Some(d) = e.text_input_data() {
+            return (d.editor.raw_text().to_string(), d.dirty);
         }
+        let v = if is_textarea(e) { doc.get_node(n).map(|x| x.text_content()).unwrap_or_default() } else { e.attr(local_name!("value")).unwrap_or("").to_string() };
+        return (v, false);
+    }
+    match e.sarko_control.as_deref() {
+        Some(SarkoControl { value: Some(v), dirty, .. }) => (v.clone(), *dirty),
+        c => (e.attr(local_name!("value")).unwrap_or("").to_string(), c.is_some_and(|c| c.dirty)),
     }
 }
 
-/// The element's value (input: sanitized; textarea: the API value, newlines normalized),
-/// persisting a pending user edit.
+/// The element's value (input: sanitized; textarea: the API value, newlines normalized).
 pub(crate) fn value(doc: &mut BaseDocument, n: NodeId) -> String {
-    adopt_user_edit(doc, n);
+    textsel::sync_textarea(doc, n);
     current_value(doc, n)
 }
 
 /// The element's value without touching state (form submission, src/forms/submit.rs).
 pub(crate) fn current_value(doc: &BaseDocument, n: NodeId) -> String {
     let Some(e) = el(doc, n) else { return String::new() };
-    let edited = doc.sarko_editor_text(n).filter(|t| *t != shown(doc, n));
-    if is_textarea(e) {
-        return normalize_newlines(&edited.map_or_else(|| shown(doc, n), str::to_string));
+    let t = input_type(e);
+    let mut raw = stored(doc, n, t).0;
+    // A number the user typed with a leading '+' converts as browsers do (script values are
+    // sanitized strictly).
+    if t == "number" && raw.starts_with('+') && e.text_input_data().is_some_and(|d| d.user_edited) {
+        raw.remove(0);
     }
-    if let Some(t) = edited {
-        return t.to_string();
-    }
-    match e.sarko_control.as_ref().and_then(|c| c.value.as_deref()) {
-        Some(v) => v.to_string(),
-        None => sanitize(input_type(e), e.attr(local_name!("value")).unwrap_or(""), e),
-    }
+    if is_textarea(e) { normalize_newlines(&raw) } else { sanitize(t, &raw, e) }
 }
 
 fn normalize_newlines(s: &str) -> String {
     s.replace("\r\n", "\n").replace('\r', "\n")
 }
 
-fn len16(s: &str) -> u32 {
-    s.encode_utf16().count() as u32
-}
-
-/// Byte offset of UTF-16 offset `o` in `s` (clamped).
-fn byte_at(s: &str, o: u32) -> usize {
-    let mut u = 0u32;
-    for (i, c) in s.char_indices() {
-        if u >= o {
-            return i;
-        }
-        u += c.len_utf16() as u32;
-    }
-    s.len()
-}
-
-fn utf16_at(s: &str, b: usize) -> u32 {
-    s.get(..b.min(s.len())).map_or(len16(s), len16)
-}
-
 /// Set the value (IDL setter, value mode): https://html.spec.whatwg.org/#dom-input-value-value
-/// and the textarea value setter.
-fn set_value(doc: &mut BaseDocument, n: NodeId, v: &str) {
-    let old = value(doc, n);
+/// and the textarea value setter. Text controls: the editor (cursor to the end on a change).
+fn set_value(doc: &mut BaseDocument, fs: &mut FormsState, n: NodeId, v: &str) {
     let Some(e) = el(doc, n) else { return };
-    let new = if is_textarea(e) { normalize_newlines(v) } else { sanitize(input_type(e), v, e) };
-    let changed = new != old;
-    let len = len16(&new);
-    if let Some(c) = ctl(doc, n) {
-        c.value = Some(new.clone());
-        c.dirty = true;
-        c.user_edit = false;
-        if changed {
-            (c.sel_start, c.sel_end, c.sel_dir) = (len, len, 0);
+    let t = input_type(e);
+    if uses_editor(e) {
+        let new = if is_textarea(e) { v.to_string() } else { sanitize(t, v, e) };
+        textsel::set_value(doc, fs, n, &new, true);
+    } else {
+        let new = sanitize(t, v, e);
+        if let Some(c) = ctl(doc, n) {
+            c.value = Some(new);
+            c.dirty = true;
         }
     }
-    let end = new.len();
-    doc.sarko_editor_set(n, Some(&new), changed.then_some((end, end)));
 }
 
-/// The selection, clamped to the relevant value: (start, end, direction). A focused control
-/// with an editor reports the editor's (user-moved) selection.
-fn selection(doc: &mut BaseDocument, n: NodeId) -> (u32, u32, u8) {
-    let v = value(doc, n);
-    let len = len16(&v);
-    let focused = doc.get_focussed_node_id() == Some(n);
-    let from_editor = if focused { doc.sarko_editor_selection(n).zip(doc.sarko_editor_text(n).map(str::to_string)) } else { None };
-    let Some(c) = ctl(doc, n) else { return (0, 0, 0) };
-    if let Some(((a, f), text)) = from_editor {
-        let (a, f) = (utf16_at(&text, a), utf16_at(&text, f));
-        let (s, e) = (a.min(f), a.max(f));
-        if (s, e) != (c.sel_start.min(len), c.sel_end.min(len)) {
-            c.sel_dir = if a > f { 2 } else if c.sel_dir == 2 { 1 } else { c.sel_dir };
-            (c.sel_start, c.sel_end) = (s, e);
-        }
+/// An input whose type no longer has a text editor drops it (the value moves to SarkoControl).
+fn drop_editor(doc: &mut BaseDocument, n: NodeId) {
+    if let Some(e) = doc.get_node_mut(n).and_then(|x| x.element_data_mut()).filter(|e| e.text_input_data().is_some()) {
+        e.special_data = SpecialElementData::None;
     }
-    (c.sel_start.min(len), c.sel_end.min(len), c.sel_dir)
-}
-
-/// https://html.spec.whatwg.org/#set-the-selection-range: true when the selection changed
-/// (extent or direction), so the caller queues a `select` event.
-fn set_selection_range(doc: &mut BaseDocument, n: NodeId, start: f64, end: f64, dir: &str) -> bool {
-    let v = value(doc, n);
-    let len = len16(&v) as f64;
-    let clamp = |x: f64| if x.is_nan() { 0.0 } else { x.clamp(0.0, len) } as u32;
-    let (mut s, e) = (clamp(start), clamp(end));
-    if e <= s {
-        s = e;
-    }
-    let d = match dir {
-        "forward" => 1,
-        "backward" => 2,
-        _ => 0,
-    };
-    let old = selection(doc, n);
-    let Some(c) = ctl(doc, n) else { return false };
-    (c.sel_start, c.sel_end, c.sel_dir) = (s, e, d);
-    let (a, f) = if d == 2 { (e, s) } else { (s, e) };
-    if let Some(text) = doc.sarko_editor_text(n).map(str::to_string) {
-        doc.sarko_editor_set(n, None, Some((byte_at(&text, a), byte_at(&text, f))));
-    }
-    old != (s, e, d)
-}
-
-/// https://html.spec.whatwg.org/#dom-textarea/input-setrangetext
-fn set_range_text(doc: &mut BaseDocument, n: NodeId, text: &str, range: Option<(f64, f64)>, mode: &str) -> Result<bool, &'static str> {
-    let (sel_s, sel_e, _) = selection(doc, n);
-    let (start, end) = range.unwrap_or((sel_s as f64, sel_e as f64));
-    if start > end {
-        return Err("IndexSizeError");
-    }
-    let v = value(doc, n);
-    let units: Vec<u16> = v.encode_utf16().collect();
-    let len = units.len() as f64;
-    let (start, end) = (start.min(len) as usize, end.min(len) as usize);
-    let rep: Vec<u16> = text.encode_utf16().collect();
-    let mut out = units[..start].to_vec();
-    out.extend_from_slice(&rep);
-    out.extend_from_slice(&units[end..]);
-    let new_value = String::from_utf16_lossy(&out);
-    let new_len = rep.len();
-    let new_end = start + new_len;
-    let (mut ss, mut se) = (sel_s as usize, sel_e as usize);
-    match mode {
-        "select" => (ss, se) = (start, new_end),
-        "start" => (ss, se) = (start, start),
-        "end" => (ss, se) = (new_end, new_end),
-        _ => {
-            let delta = new_len as isize - (end - start) as isize;
-            if ss > end {
-                ss = (ss as isize + delta) as usize;
-            } else if ss > start {
-                ss = start;
-            }
-            if se > end {
-                se = (se as isize + delta) as usize;
-            } else if se > start {
-                se = new_end;
-            }
-        }
-    }
-    // The value changes without the setter's cursor move; the dirty flag is set.
-    if let Some(c) = ctl(doc, n) {
-        c.value = Some(new_value.clone());
-        c.dirty = true;
-        c.user_edit = false;
-    }
-    doc.sarko_editor_set(n, Some(&new_value), None);
-    Ok(set_selection_range(doc, n, ss as f64, se as f64, "none"))
 }
 
 /// https://html.spec.whatwg.org/#input-type-change: called with the old type after the type
-/// attribute changed.
+/// attribute changed. Moves the value between the editor and SarkoControl stores.
 pub(crate) fn type_changed(r: &mut Root, n: NodeId, old_t: &'static str) {
+    let p: *mut Root = r;
     let doc: &mut BaseDocument = &mut r.doc;
     let Some(e) = el(doc, n) else { return };
     let new_t = input_type(e);
@@ -317,48 +213,49 @@ pub(crate) fn type_changed(r: &mut Root, n: NodeId, old_t: &'static str) {
         return;
     }
     let (old_m, new_m) = (mode(old_t), mode(new_t));
-    let explicit = e.sarko_control.as_ref().and_then(|c| c.value.clone());
+    let (raw, dirty) = stored(doc, n, old_t);
+    let old_v = sanitize(old_t, &raw, e);
+    if !editor_type(new_t) {
+        drop_editor(doc, n);
+    }
+    if let Some(c) = ctl(doc, n) {
+        (c.value, c.dirty) = (None, false);
+    }
     if old_m == Mode::Value && matches!(new_m, Mode::Default | Mode::DefaultOn) {
         // Step 1: the value becomes the value content attribute.
-        let v = explicit.unwrap_or_else(|| sanitize(old_t, e.attr(local_name!("value")).unwrap_or(""), e));
-        if !v.is_empty() {
-            crate::jsdom::set_attr(r, n, "value", &v);
-        }
-    } else if old_m != Mode::Value && new_m == Mode::Value {
-        // Step 2: back to the value content attribute, dirty value flag false.
-        if let Some(c) = ctl(doc, n) {
-            c.value = None;
-            c.dirty = false;
-        }
-    } else if old_m != Mode::Filename && new_m == Mode::Filename {
-        if let Some(c) = ctl(doc, n) {
-            c.value = Some(String::new());
+        if !old_v.is_empty() {
+            crate::jsdom::set_attr(r, n, "value", &old_v);
         }
     } else if old_m == Mode::Value && new_m == Mode::Value {
-        // The current value carries over (sanitized for the old type), then step 6.
-        let v = explicit.unwrap_or_else(|| sanitize(old_t, e.attr(local_name!("value")).unwrap_or(""), e));
+        // The current value carries over (dirty flag kept), sanitized for the new type.
         let Some(e) = el(doc, n) else { return };
-        let v = sanitize(new_t, &v, e);
-        if let Some(c) = ctl(doc, n) {
-            c.value = Some(v.clone());
+        let v = sanitize(new_t, &old_v, e);
+        if editor_type(new_t) {
+            doc.mutate().set_text_control_value(n, &v, dirty);
+        } else if let Some(c) = ctl(doc, n) {
+            (c.value, c.dirty) = (Some(v), dirty);
         }
-        doc.sarko_editor_set(n, Some(&v), None);
+    } else if new_m == Mode::Value && editor_type(new_t) {
+        // Step 2: back to the value content attribute, dirty value flag false.
+        let v = el(doc, n).and_then(|e| e.attr(local_name!("value"))).unwrap_or("").to_string();
+        doc.mutate().set_text_control_value(n, &v, false);
     }
     // Steps 7-9: a control that becomes selectable starts with the cursor at the start.
     if !selection_applies(old_t) && selection_applies(new_t) {
-        if let Some(c) = ctl(&mut r.doc, n) {
-            (c.sel_start, c.sel_end, c.sel_dir) = (0, 0, 0);
-        }
+        textsel::set(&mut r.doc, crate::forms::state(p), n, 0, 0, false);
     }
 }
 
 /// The form reset algorithm for one control (https://html.spec.whatwg.org/#concept-form-reset-control).
-fn reset(doc: &mut BaseDocument, n: NodeId) {
+fn reset(doc: &mut BaseDocument, fs: &mut FormsState, n: NodeId) {
     let Some(e) = doc.get_node_mut(n).and_then(|x| x.element_data_mut()) else { return };
     e.sarko_control = None;
     e.sarko_checked_attr_changed(e.has_attr(local_name!("checked")));
-    let v = shown(doc, n);
-    doc.sarko_editor_set(n, Some(&v), None);
+    if uses_editor(e) {
+        let v = if is_textarea(e) { None } else { Some(e.attr(local_name!("value")).unwrap_or("").to_string()) };
+        let v = v.unwrap_or_else(|| doc.get_node(n).map(|x| x.text_content()).unwrap_or_default());
+        textsel::set_value(doc, fs, n, &v, false);
+    }
 }
 
 /// valueAsNumber (https://html.spec.whatwg.org/#dom-input-valueasnumber): NaN when it does not
@@ -385,7 +282,7 @@ fn step_params(t: &str) -> Option<(f64, f64, f64)> {
 }
 
 /// https://html.spec.whatwg.org/#dom-input-stepup: Err(DOMException name).
-fn step(doc: &mut BaseDocument, n: NodeId, count: f64, down: bool) -> Result<(), &'static str> {
+fn step(doc: &mut BaseDocument, fs: &mut FormsState, n: NodeId, count: f64, down: bool) -> Result<(), &'static str> {
     let v = value(doc, n);
     let e = el(doc, n).ok_or("InvalidStateError")?;
     let t = input_type(e);
@@ -435,7 +332,7 @@ fn step(doc: &mut BaseDocument, n: NodeId, count: f64, down: bool) -> Result<(),
         x = (x * f).round() / f;
     }
     let s = dates::from_number(t, x);
-    set_value(doc, n, &s);
+    set_value(doc, fs, n, &s);
     Ok(())
 }
 
@@ -450,25 +347,20 @@ fn num(a: &[Arg], i: usize) -> f64 {
     }
 }
 
-/// Ops 1182-1191 (node first):
-/// 1182 value -> string, or null in filename mode (forms.js answers);
+/// Ops (node first): 1182 value -> string, or null in filename mode (forms.js answers);
 /// 1183 (v) set value -> false in filename mode; default modes set the value attribute;
-/// 1184 selection -> [start, end, direction] or null when it does not apply;
-/// 1185 (start, end, dir) setSelectionRange -> changed, throws when it does not apply;
-/// 1186 select() -> changed; 1187 (text, start, end, mode, nargs) setRangeText -> changed;
-/// 1188 reset; 1189 (on, dirty) set checkedness; 1190 valueAsNumber get;
+/// 1184 badInput of a number field; 1188 reset; 1189 (on, dirty) set checkedness; 1190 valueAsNumber get;
 /// 1191 (n, kind) valueAsNumber / valueAsDate (kind 1) set -> error name or "";
-/// 1192 valueAsDate get -> ms or NaN; 1193 the value was last changed by a user edit;
-/// 1194 (n, down) stepUp / stepDown -> error name or "".
+/// 1192 valueAsDate get -> ms or NaN; 1194 (n, down) stepUp / stepDown -> error name or "".
+/// (1185-1187 and 1193 are free: selection and "user edited" are forms ops, textsel.rs.)
 pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     let r = super::root(p);
     let Some(n) = op_node(r, a) else { return Ret::Null };
+    let fs = crate::forms::state(p);
     let doc: &mut BaseDocument = &mut r.doc;
     let (t, textarea) = el(doc, n).map(|e| (input_type(e), is_textarea(e))).unwrap();
     let m = if textarea { Mode::Value } else { mode(t) };
     let s = |i: usize| a.get(i).map(|x| x.string()).unwrap_or_default();
-    // Null: the API does not apply (forms.js throws the InvalidStateError DOMException).
-    let not_applicable = || Ret::Null;
     match op {
         1182 => match m {
             Mode::Value => Ret::Str(value(doc, n)),
@@ -478,7 +370,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         },
         1183 => match m {
             Mode::Value => {
-                set_value(doc, n, &s(1));
+                set_value(doc, fs, n, &s(1));
                 r.js.dirty = true;
                 Ret::Bool(true)
             }
@@ -488,34 +380,14 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             }
             Mode::Filename => Ret::Bool(false),
         },
-        1184 if textarea || selection_applies(t) => {
-            let (st, en, d) = selection(doc, n);
-            Ret::List(vec![st as f64, en as f64, d as f64])
-        }
-        1184 => Ret::Null,
-        1185 if textarea || selection_applies(t) => Ret::Bool(set_selection_range(doc, n, num(a, 1), num(a, 2), &s(3))),
-        1185 => not_applicable(),
-        1186 => {
-            // select(): input types without selectable text (color, file, ...) do nothing.
-            if textarea || selection_applies(t) || matches!(t, "email" | "number") {
-                Ret::Bool(set_selection_range(doc, n, 0.0, f64::INFINITY, "none"))
-            } else {
-                Ret::Bool(false)
-            }
-        }
-        1187 if textarea || selection_applies(t) => {
-            let range = (num(a, 5) >= 3.0).then(|| (num(a, 2), num(a, 3)));
-            let mode = if num(a, 5) >= 4.0 { s(4) } else { "preserve".to_string() };
-            let r2 = set_range_text(doc, n, &s(1), range, &mode);
-            r.js.dirty = true;
-            match r2 {
-                Ok(changed) => Ret::Bool(changed),
-                Err(name) => Ret::Str(name.into()),
-            }
-        }
-        1187 => not_applicable(),
+        // badInput: the user typed into a number field what does not parse (the value is "").
+        1184 => Ret::Bool(
+            t == "number"
+                && el(doc, n).and_then(|e| e.text_input_data()).is_some_and(|d| d.user_edited && !d.editor.raw_text().is_empty())
+                && value(doc, n).is_empty(),
+        ),
         1188 => {
-            reset(doc, n);
+            reset(doc, fs, n);
             r.js.dirty = true;
             Ret::Undef
         }
@@ -524,17 +396,13 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             r.js.dirty = true;
             Ret::Undef
         }
-        1194 => match step(doc, n, num(a, 1), num(a, 2) != 0.0) {
+        1194 => match step(doc, fs, n, num(a, 1), num(a, 2) != 0.0) {
             Ok(()) => {
                 r.js.dirty = true;
                 Ret::Str(String::new())
             }
             Err(e) => Ret::Str(e.into()),
         },
-        1193 => {
-            adopt_user_edit(doc, n);
-            Ret::Bool(el(doc, n).and_then(|e| e.sarko_control.as_ref()).is_some_and(|c| c.dirty && c.user_edit))
-        }
         1192 => Ret::Num(if textarea { f64::NAN } else { value_as_date_ms(doc, n) }),
         1190 => Ret::Num(if applies_as_number(t) && !textarea { value_as_number(doc, n) } else { f64::NAN }),
         1191 => {
@@ -550,7 +418,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 let x = if as_date && t == "month" { dates::months_of_ms(x) } else { x };
                 dates::from_number(t, x)
             };
-            set_value(doc, n, &v);
+            set_value(doc, fs, n, &v);
             r.js.dirty = true;
             Ret::Str(String::new())
         }

@@ -5,7 +5,7 @@
 //! show a modal dialog, close watchers, light dismiss) are in `html/popover.js`: they fire
 //! synchronous, cancelable events between their steps, and events are built in page JS.
 //!
-//! `forms.rs`: the form control value model (ops 1182-1192); `dates.rs`: its microsyntaxes.
+//! `forms.rs`: the form control value model (ops 1182-1194); `dates.rs`: its microsyntaxes.
 //!
 //! Ops 1180..=1199 (CLAUDE.md "Shared registries").
 

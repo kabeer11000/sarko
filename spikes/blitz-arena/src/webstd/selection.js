@@ -328,9 +328,16 @@
     return true;
   };
 
+  // A focused <input>/<textarea> takes the command first (forms.js `__sarko_textctl`);
+  // undefined: not a text control command.
+  const TC = globalThis.__sarko_textctl;
+  delete globalThis.__sarko_textctl;
+  const inControl = (f, cmd, v) => { const el = TC && TC.active(); return el ? f(el, String(cmd).toLowerCase(), v) : undefined; };
   document.execCommand = function (cmd, showUI, value) {
     need(arguments, 1, 'execCommand');
     const c = String(cmd).toLowerCase();
+    const t = TC && inControl(TC.exec, c, value);
+    if (t !== undefined) return t;
     if (c === 'copy' || c === 'cut' || c === 'paste') return clipAction(c, 1);
     const host = hostOf(selection.anchorNode);
     // Browsers fire input for an enabled command even when its value was rejected.
@@ -396,7 +403,8 @@
       }
       case 'Backspace': return deleteKey(ctrl ? 'deleteWordBackward' : 'deleteContentBackward', 'delete', ctrl, 'backward');
       case 'Delete': return deleteKey(ctrl ? 'deleteWordForward' : 'deleteContentForward', 'forwarddelete', ctrl, 'forward');
-      case 'Enter': return shift ? userEdit('insertLineBreak', 'insertlinebreak', null) : userEdit('insertParagraph', 'insertparagraph', null);
+      // A plaintext-only host has no paragraphs: Enter inserts a line break (HTML 6.8.1).
+      case 'Enter': return shift || (document.designMode !== 'on' && /^plaintext-only$/i.test((hostOf(selection.anchorNode) || document.body).getAttribute('contenteditable') || '')) ? userEdit('insertLineBreak', 'insertlinebreak', null) : userEdit('insertParagraph', 'insertparagraph', null);
     }
     // ponytail: ArrowUp/Down, Home/End and undo are not handled (they need line layout / an undo stack).
     if (!ctrl && !alt && [...key].length === 1) return userEdit('insertText', 'inserttext', key);
@@ -434,10 +442,15 @@
   const clipboard = Object.create(Clipboard.prototype);
   Object.defineProperty(Object.getPrototypeOf(navigator), 'clipboard', { get() { return clipboard; }, configurable: true, enumerable: true });
   globalThis.Clipboard = Clipboard;
-  document.queryCommandEnabled = function (cmd) { need(arguments, 1, 'queryCommandEnabled'); return ex(891, cmd); };
+  document.queryCommandEnabled = function (cmd) {
+    need(arguments, 1, 'queryCommandEnabled');
+    const t = TC && inControl(TC.enabled, cmd);
+    return t !== undefined ? !!t : ex(891, cmd);
+  };
   document.queryCommandIndeterm = function (cmd) { need(arguments, 1, 'queryCommandIndeterm'); return ex(892, cmd); };
   document.queryCommandState = function (cmd) { need(arguments, 1, 'queryCommandState'); return ex(893, cmd); };
-  document.queryCommandSupported = function (cmd) { need(arguments, 1, 'queryCommandSupported'); return ex(894, cmd); };
+  // The clipboard and history commands are supported too (they act in text controls).
+  document.queryCommandSupported = function (cmd) { need(arguments, 1, 'queryCommandSupported'); return /^(cut|copy|paste|undo|redo)$/i.test(String(cmd)) || ex(894, cmd); };
   document.queryCommandValue = function (cmd) { need(arguments, 1, 'queryCommandValue'); return ex(895, cmd); };
 
   document.createRange = () => new Range();

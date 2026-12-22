@@ -8,6 +8,7 @@ mod node;
 pub(crate) mod scrollbar;
 mod serialize;
 mod stylo_data;
+pub(crate) mod subtree_filter;
 #[cfg(feature = "svg")]
 mod svg;
 mod text;

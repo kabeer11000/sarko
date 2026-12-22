@@ -67,23 +67,22 @@ Base = lead's master build (db07e52c era), same machine, `--wpt html/semantics/`
   No subtest regressions.
 
 ### Form controls (src/html/forms.rs + dates.rs, ops 1182-1194)
-- The HTML value model natively: value modes (value / default / default-on / filename), the
-  dirty value flag, value sanitization for every input type (date/month/week/time/
-  datetime-local/number/range/color/email/url microsyntaxes in dates.rs, unit test
-  `html::dates::tests`), "update an input element's type" (from the `type` attribute hook),
-  checkedness with the dirty checkedness flag (IDL setter, radio groups, user toggles,
-  reset), the textarea API value, form reset per control, valueAsNumber / valueAsDate,
-  stepUp / stepDown, and the text control selection APIs (selectionStart/End/Direction,
-  setSelectionRange, select(), setRangeText, coalesced `select` events).
-- State: blitz-dom `ElementData::sarko_control` (SarkoControl: value once not default,
-  dirty, user_edit, checked, dirty_checked, selection), so it lives in the tab arena and the
-  cloning steps copy it (selection reset). Blitz patches: the `value` / `checked` attributes
-  only drive a non-dirty control; a user edit (keyboard Input event) sets dirty + user_edit;
-  an editor created later starts from the explicit value; checkbox/radio toggles keep the
-  HTML checkedness. Blitz's editor only displays the value: values set through the DOM are
-  pushed into it, and editor text that differs from what was pushed (typing, paste, drop)
-  becomes the value.
-- forms.js keeps the IDL glue: value/checked/selection/valueAs*/stepUp/showPicker; validity
+- The HTML value model natively: value modes (value / default / default-on / filename), value
+  sanitization for every input type (date/month/week/time/datetime-local/number/range/color/
+  email/url microsyntaxes in dates.rs, unit test `html::dates::tests`), "update an input
+  element's type" (from the `type` attribute hook), checkedness with the dirty checkedness
+  flag (IDL setter, radio groups, user toggles, reset), form reset per control,
+  valueAsNumber / valueAsDate, stepUp / stepDown, badInput for typed numbers.
+- One store per control (reconciled with sp-react and forms-sel on master, 2026-12-23):
+  text controls (textarea; text/search/url/tel/email/password/number inputs) keep value,
+  dirty value flag, "user edited" and selection in their Blitz editor (`TextInputData`;
+  forms/textsel.rs owns the selection APIs, forms ops 418/420-425). The other value-mode
+  inputs (date, range, color, ...) keep value + dirty flag, and every input its checkedness +
+  dirty checkedness flag, in blitz-dom `ElementData::sarko_control` (SarkoControl). The type
+  change steps move the value between the two stores. sp-react's `dirty_checkedness` and
+  its setChecked op (419) are gone; its click() legacy-pre-activation is kept on op 1189.
+  Free in my range: 1185-1187, 1193, 1198-1199 (1184 is badInput now).
+- forms.js keeps the IDL glue: value/checked/valueAs*/stepUp/showPicker; validity
   tooLong/tooShort only for user-edited values; form submission reads the native value
   (forms/submit.rs `text_value`, `checked`).
 - `<meter>` IDL (boundaries and actual value), showPicker() (mutability, transient user

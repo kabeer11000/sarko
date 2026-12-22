@@ -12,7 +12,7 @@
     log: 1, byId: 2, qsa: 3, tag: 4, getAttr: 5, setAttr: 6, removeAttr: 7, text: 8, setText: 9,
     setHTML: 10, parent: 11, children: 12, childNodes: 13, create: 14, createText: 15, insert: 16,
     remove: 17, setTimer: 19, clearTimer: 20, nodeType: 21, docNode: 22, title: 23, setTitle: 24,
-    location: 25, navigate: 26, setStyle: 27, getStyle: 28, getHTML: 29, matches: 31, viewport: 32,
+    location: 25, navigate: 26, setStyle: 27, getStyle: 28, getHTML: 29, defined: 30, matches: 31, viewport: 32,
     attrNames: 34, rect: 35, wantFrame: 60, imageState: 61, svgGeometry: 62, ns: 63, pointerCapture: 64, fromPoint: 65, scroll: 66, geom: 52, computed: 53, urlParse: 54, urlSet: 55, random: 56, digest: 57, observe: 58,
     now: 820, intersect: 821, boxSizes: 822, // observers stream (webstd/observe.rs)
   };

@@ -60,6 +60,9 @@ impl HtmlDocument {
         let mut mutr = doc.mutate();
         parse(&mut mutr, content);
         drop(mutr);
+        // sarko patch: parser-inserted <style> sheets are built (and their @imports requested)
+        // now, as before blitz-dom parsed them lazily; only script-made changes wait.
+        doc.flush_pending_styles();
         HtmlDocument { inner: doc }
     }
 
