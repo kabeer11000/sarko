@@ -112,6 +112,19 @@ and the UA sheet sizes the element to the viewport.
 Remaining: the shell does not switch its window to fullscreen (the element fills the tab
 viewport, not the monitor), no top layer (maximal z-index stands in).
 
+### The ~60 s playback stop is the attestation, not MSE (2026-12-23)
+Live watch page, 130 s poll of currentTime/buffered/UMP part 58 (tools/youtube/poll.mjs with
+umptrace.js), same video (aqz-KE-bpKQ):
+| | buffered | UMP 58 | result |
+|---|---|---|---|
+| sarko | 0-62.2 s, then nothing new | 0802 -> 0803 at ~40 s | "Something went wrong" at ~60 s |
+| Edge headless, default (HeadlessEdg) UA | 0-60.0 s, then nothing new | 0802 only | same error at ~50 s |
+| Edge headless, normal UA | 0-210 s after 120 s | 0802 -> 0801 | plays on |
+sarko plays every second the server sends (no MSE error, quota, eviction or gap: buffered is one
+continuous range, currentTime advances to its end); the server stops sending media after ~60 s of
+content when attestation is not granted, and Edge with a headless UA fails identically. The fix
+is the bot check (below), not the player.
+
 ### Attestation status after the fixes
 Still `0802` -> `0803` on the live watch page (headless sarko, Chrome-compatible UA with the
 sarko token). BotGuard now runs its whole read sequence in sarko (48 of Edge's 69 distinct reads;
