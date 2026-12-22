@@ -244,13 +244,7 @@ fn jstr(s: &str) -> String {
 pub(crate) fn fragment_nav(p: *mut Root, url: &url::Url, replace: bool) -> Option<(String, String, bool)> {
     let r = root(p);
     let cur = r.doc.url().clone();
-    let frag = url.fragment()?;
-    let (mut a, mut b) = (cur.clone(), url.clone());
-    a.set_fragment(None);
-    b.set_fragment(None);
-    if a != b {
-        return None;
-    }
+    let frag = same_document_fragment(&cur, url)?;
     let (old, new) = (cur.to_string(), url.to_string());
     let s = state(p);
     let push = !replace && old != new;
@@ -268,14 +262,50 @@ pub(crate) fn fragment_nav(p: *mut Root, url: &url::Url, replace: bool) -> Optio
         }
         s.ops.push(Op::Replace(new.clone()));
     }
-    let frag = percent_encoding_decode(frag);
+    enter_fragment(p, &new, &frag);
+    Some((old, new, push))
+}
+
+/// When navigating from `cur` to `url` is a same-document fragment navigation (`url` has a
+/// fragment and differs from `cur` in nothing else): the fragment, percent-decoded.
+pub(crate) fn same_document_fragment(cur: &url::Url, url: &url::Url) -> Option<String> {
+    let frag = url.fragment()?;
+    let (mut a, mut b) = (cur.clone(), url.clone());
+    a.set_fragment(None);
+    b.set_fragment(None);
+    (a == b).then(|| percent_encoding_decode(frag))
+}
+
+/// The document side of a fragment navigation: the new URL, then scroll to the fragment.
+pub(crate) fn enter_fragment(p: *mut Root, new: &str, frag: &str) {
+    let r = root(p);
     let doc = &mut r.doc;
-    doc.set_base_url(&new);
+    doc.set_base_url(new);
     doc.resolve_at_time_origin();
-    doc.scroll_to_fragment(&frag);
+    doc.scroll_to_fragment(frag);
     r.scroll = r.doc.viewport_scroll().y;
     r.js.dirty = true;
-    Some((old, new, push))
+}
+
+/// pushState / replaceState: the entry's URL, `arg` resolved against the document URL (empty:
+/// the document URL); a SecurityError for an invalid URL or another origin. The document
+/// takes the new URL.
+pub(crate) fn state_url(p: *mut Root, arg: &str) -> Result<String, Ret> {
+    let r = root(p);
+    let cur = r.doc.url().clone();
+    let url = if arg.is_empty() {
+        cur.clone()
+    } else {
+        cur.join(arg).map_err(|_| Ret::Throw(format!("SecurityError: invalid URL '{arg}'")))?
+    };
+    if url.origin() != cur.origin() && !(url.scheme() == "file" && cur.scheme() == "file") {
+        return Err(Ret::Throw(format!("SecurityError: cannot use {url} in a history entry of {cur}")));
+    }
+    let new = url.to_string();
+    if new != cur.as_str() {
+        r.doc.set_base_url(&new);
+    }
+    Ok(new)
 }
 
 fn percent_encoding_decode(s: &str) -> String {
@@ -364,19 +394,10 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
         }
         "pushState" => {
             let replace = arg(1).int() != 0;
-            let cur = r.doc.url().clone();
-            let url = if arg(0).str().is_empty() {
-                cur.clone()
-            } else {
-                match cur.join(arg(0).str()) {
-                    Ok(u) => u,
-                    Err(_) => return Ret::Throw(format!("SecurityError: invalid URL '{}'", arg(0).str())),
-                }
+            let new = match state_url(p, arg(0).str()) {
+                Ok(u) => u,
+                Err(e) => return e,
             };
-            if url.origin() != cur.origin() && !(url.scheme() == "file" && cur.scheme() == "file") {
-                return Ret::Throw(format!("SecurityError: cannot use {url} in a history entry of {cur}"));
-            }
-            let new = url.to_string();
             let s = state(p);
             if replace {
                 let c = s.cur;
@@ -390,10 +411,7 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
                 s.entries.push((at, new.clone()));
                 s.cur = at;
                 s.len = at + 1;
-                s.ops.push(Op::Push(new.clone()));
-            }
-            if new != cur.as_str() {
-                r.doc.set_base_url(&new);
+                s.ops.push(Op::Push(new));
             }
             Ret::Num(state(p).cur as f64)
         }
