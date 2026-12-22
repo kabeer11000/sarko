@@ -258,11 +258,16 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         laps.lap("anim");
         crate::web::install(ctx); // web stream (src/web): storage, canvas, sockets, workers
         laps.lap("web");
-        // navigator.userAgent is the User-Agent the network layer sends (HTML: "default User-Agent value").
-        js::eval(ctx, &format!("globalThis.__sarko_ua = {};", crate::web::js_string(&crate::net::user_agent())), "sarko:ua");
-        js::eval(ctx, boot_js!("conform.js"), "sarko:conform"); // last boot script (tasks/js-engine.md)
-        crate::gpu::install(ctx); // gpu-apis (src/gpu): navigator.gpu, getContext('webgpu')
+        // navigator.userAgent is the User-Agent the network layer sends (HTML: "default User-Agent
+        // value"); navigator.languages its Accept-Language list; hardwareConcurrency the logical
+        // processors (HTML 8.9.1.7).
+        let langs: Vec<String> = crate::net::ACCEPT_LANGUAGE.split(',').map(|l| crate::web::js_string(l.split(';').next().unwrap_or("").trim())).collect();
+        let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+        js::eval(ctx, &format!("globalThis.__sarko_ua = {}; globalThis.__sarko_langs = [{}]; globalThis.__sarko_cores = {cores};", crate::web::js_string(&crate::net::user_agent()), langs.join(",")), "sarko:ua");
+        js::eval(ctx, boot_js!("conform.js"), "sarko:conform"); // navigator, screen (tasks/youtube.md)
         laps.lap("conform");
+        crate::gpu::install(ctx); // gpu-apis (src/gpu): navigator.gpu, getContext('webgpu')
+        laps.lap("gpu");
         crate::forms::install(ctx); // forms stream (src/forms): forms, files, history, location
         laps.lap("forms");
         js::eval(ctx, boot_js!("webstd/dnd.js"), "sarko:dnd"); // dnd stream (src/dnd): DataTransfer, drag and drop
@@ -273,6 +278,9 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, boot_js!("bindings/generated/reflect-data.js"), "sarko:reflect-data");
         js::eval(ctx, boot_js!("bindings/reflect.js"), "sarko:reflect");
         laps.lap("frames");
+        // conform-last.js: the last boot script, once every interface exists.
+        js::eval(ctx, boot_js!("conform-last.js"), "sarko:conform-last");
+        laps.lap("conform-last");
         // Embedding hook (src/embed/hooks.rs): IPC bridge + preload, before page scripts. No-op outside sarko-host.
         crate::embed::hooks::context_created(p, ctx);
         laps.lap("embed");

@@ -298,6 +298,13 @@ impl Devtools {
                 let h = if h > 0.0 { (h * s).round() as u32 } else { cur.window_size.1 };
                 let id = app.tabs[i].id;
                 crate::arena::outside(|| app.shell.viewports.insert(id, blitz_traits::shell::Viewport::new(w, h, s as f32, blitz_traits::shell::ColorScheme::Light)));
+                // As in Chrome, the emulated device's screen is screenWidth x screenHeight, by
+                // default the emulated viewport (window.screen never smaller than the window).
+                let sw = p["screenWidth"].as_f64().filter(|&v| v > 0.0).map_or(w, |v| (v * s).round() as u32);
+                let sh = p["screenHeight"].as_f64().filter(|&v| v > 0.0).map_or(h, |v| (v * s).round() as u32);
+                for (slot, v) in blitz_dom::SARKO_SCREEN.iter().zip([sw, sh, sw, sh]) {
+                    slot.store(v, std::sync::atomic::Ordering::Relaxed);
+                }
                 app.content_dirty = true;
                 json!({})
             }

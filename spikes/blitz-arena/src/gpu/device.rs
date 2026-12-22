@@ -49,6 +49,31 @@ fn adapter() -> Option<&'static wgpu::Adapter> {
     .map(|o| &o.1)
 }
 
+/// (UNMASKED_VENDOR_WEBGL, UNMASKED_RENDERER_WEBGL): the adapter's vendor and name with the
+/// backend, e.g. ("NVIDIA Corporation", "NVIDIA GeForce GTX 1070 (Dx12)"). Computed once,
+/// outside arenas; the caller gets copies.
+pub fn adapter_desc() -> (String, String) {
+    static DESC: OnceLock<(String, String)> = OnceLock::new();
+    crate::arena::outside(|| {
+        DESC.get_or_init(|| match adapter().map(|a| a.get_info()) {
+            Some(i) => {
+                let vendor = match i.vendor {
+                    0x10de => "NVIDIA Corporation".to_string(),
+                    0x1002 | 0x1022 => "AMD".to_string(),
+                    0x8086 => "Intel".to_string(),
+                    0x1414 => "Microsoft".to_string(),
+                    0x5143 => "Qualcomm".to_string(),
+                    0x106b => "Apple".to_string(),
+                    v => format!("0x{v:04x}"),
+                };
+                (vendor, format!("{} ({:?})", i.name, i.backend))
+            }
+            None => ("sarko".to_string(), "sarko (no GPU adapter)".to_string()),
+        })
+        .clone()
+    })
+}
+
 /// Open the adapter (on_revive's warm-up thread; no arena active).
 pub(super) fn warm() {
     let _ = adapter();
