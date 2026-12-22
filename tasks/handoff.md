@@ -14,7 +14,7 @@
 - Full WPT on master (8cb15b3e-era build, GPU suites rerun at 2 jobs since they flake at 8):
   testharness 301,088/361,334 (83.3%, +1,893 vs 55807c81), reftests 10,949/18,478 (+506).
   Results in C:/sarko-build/wpt-master (th.json + gpu-*.json, reftest.json).
-- Build VM relaunched (spot i-004f10d7a2caf349b, first spot was reclaimed after 20 min; use
+- Build VM: on-demand i-04763c7be2e676b8c (m6id.2xlarge, 2 slots in run.sh; spot ones reclaimed/terminated; was:
   SARKO_VM_ONDEMAND=1 next time). Master cross build 4.5 min cold.
 - Running agents: sp-react (non-finishing Speedometer suites: React-Complex regression since
   Dec 15, React-Redux, NewsSite-Next, Perf-Dashboard) and sp-bloom (subtree bloom for queries,
