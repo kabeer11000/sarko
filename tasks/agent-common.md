@@ -1,6 +1,6 @@
 # Common brief for stream agents (lead-maintained)
 
-Read E:/Software/sarko/CLAUDE.md first: hibernation invariants, gates, performance rules and git
+Read E:/Software/sarko/CLAUDE.md and tasks/perf-rules.md first: hibernation invariants, gates, performance rules and git
 rules are binding. Work only in your worktree C:/sarko-wt/<stream> (branch <stream>, off master).
 
 Builds (several agents run at once; keep this machine responsive). The lead assigns each stream
