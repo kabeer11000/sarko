@@ -86,6 +86,17 @@ impl BaseDocument {
         }
     }
 
+    /// sarko patch: whether `node` is one of the window's named element kinds with a name
+    /// attribute (see `sarko_named_gen`).
+    pub(crate) fn sarko_is_named(node: &Node) -> bool {
+        use markup5ever::{local_name, ns};
+        node.element_data().is_some_and(|e| {
+            e.name.ns == ns!(html)
+                && matches!(e.name.local, local_name!("embed") | local_name!("form") | local_name!("img") | local_name!("object"))
+                && e.attr(local_name!("name")).is_some()
+        })
+    }
+
     /// Find the first node that matches the selector specified as a string
     /// Returns:
     ///   - Err(_) if parsing the selector fails

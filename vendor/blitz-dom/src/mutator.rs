@@ -398,6 +398,7 @@ impl DocumentMutator<'_> {
 
     fn set_attribute_inner(&mut self, node_id: NodeId, name: QualName, value: &str) {
         let node_is_in_document = self.doc.nodes[node_id].flags.is_in_document();
+        self.sarko_named_attr(node_id, &name, node_is_in_document);
         if node_is_in_document {
             self.doc.snapshot_node(node_id, &name.local);
 
@@ -565,8 +566,23 @@ impl DocumentMutator<'_> {
         }
     }
 
+    /// sarko patch: see BaseDocument::sarko_named_gen. Before the change, so a name
+    /// attribute being removed still counts; the tag alone decides (cheap, rare).
+    fn sarko_named_attr(&mut self, node_id: NodeId, name: &QualName, in_document: bool) {
+        if in_document && name.ns == ns!() && name.local == local_name!("name") {
+            let named_kind = self.doc.nodes[node_id].element_data().is_some_and(|e| {
+                e.name.ns == ns!(html)
+                    && matches!(e.name.local, local_name!("embed") | local_name!("form") | local_name!("img") | local_name!("object"))
+            });
+            if named_kind {
+                self.doc.sarko_named_gen += 1;
+            }
+        }
+    }
+
     pub fn clear_attribute(&mut self, node_id: NodeId, name: QualName) {
         let node_is_in_document = self.doc.nodes[node_id].flags.is_in_document();
+        self.sarko_named_attr(node_id, &name, node_is_in_document);
         if node_is_in_document {
             self.doc.snapshot_node(node_id, &name.local);
 
@@ -1361,6 +1377,9 @@ impl<'doc> DocumentMutator<'doc> {
             if let Some(id_attr) = node.attr(local_name!("id")).map(ToString::to_string) {
                 doc.add_to_id_map(&id_attr, node_id);
             }
+            if BaseDocument::sarko_is_named(&doc.nodes[node_id]) {
+                doc.sarko_named_gen += 1; // sarko patch: see BaseDocument::sarko_named_gen
+            }
 
             let node = &mut doc.nodes[node_id];
             let NodeData::Element(ref mut element) = node.data else {
@@ -1452,6 +1471,9 @@ impl<'doc> DocumentMutator<'doc> {
             // If the node has an "id" attribute remove it from the ID map.
             if let Some(id_attr) = node.attr(local_name!("id")).map(ToString::to_string) {
                 doc.remove_from_id_map(&id_attr, node_id);
+            }
+            if BaseDocument::sarko_is_named(&doc.nodes[node_id]) {
+                doc.sarko_named_gen += 1; // sarko patch: see BaseDocument::sarko_named_gen
             }
             // sarko patch: see BaseDocument::sarko_iframe_gen
             if doc.nodes[node_id].data.is_element_with_tag_name(&local_name!("iframe")) {

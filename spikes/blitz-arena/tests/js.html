@@ -186,6 +186,22 @@ body { font-family: sans-serif; margin: 20px }
   check('Event defaults (cancelable false)', !ce.defaultPrevented && new MouseEvent('click').clientX === 0 && new KeyboardEvent('keydown', { key: 'a' }).key === 'a');
   check('window self-references', window.parent === window && window.top === window && window.frames === window && window.self === window && window.frameElement === null);
   check('named element access', window.grid === grid && typeof window.nosuchid === 'undefined');
+  // By name (form/img/embed/object), cached per name until such an element enters, leaves or
+  // is renamed (op 921); other tree changes keep the cache.
+  check('named access by name follows insert, rename and removal', (() => {
+    const miss = window.sknamed === undefined;
+    const f = document.createElement('form'); f.setAttribute('name', 'sknamed');
+    document.body.appendChild(f);
+    const hit = window.sknamed === f && 'sknamed' in window;
+    document.body.appendChild(document.createElement('div')); // unrelated change
+    const still = window.sknamed === f;
+    f.setAttribute('name', 'sknamed2');
+    const renamed = window.sknamed === undefined && window.sknamed2 === f;
+    const d = document.createElement('div'); d.setAttribute('name', 'sknamed3'); document.body.appendChild(d); // not a named kind
+    const notNamed = window.sknamed3 === undefined;
+    f.remove(); d.remove();
+    return miss && hit && still && renamed && notNamed && window.sknamed2 === undefined;
+  })());
   check('getComputedStyle from Stylo', getComputedStyle(grid).display === 'grid' && getComputedStyle(results).getPropertyValue('font-family').length > 0);
   check('offset/client geometry', grid.offsetWidth > 0 && grid.clientWidth > 0 && grid.offsetParent !== undefined);
   const sc = structuredClone({ d: new Date(5), m: new Map([[1, { a: [1] }]]), u: undefined });
