@@ -765,12 +765,18 @@ pub fn run_frame(p: *mut Root, now: f64) {
         // request the next frame through op 60 after __sarko_raf computed its result: keep that
         // request (`await new Promise(requestAnimationFrame)` then rAF again stalled forever).
         r.js.want_frame = false;
+        // Repaint only if the callbacks changed something: the document (change_gen), the
+        // scroll, or state that ops flag themselves (js.dirty: canvas, media, GPU, CSSOM). An
+        // idle rAF loop, or animations of unrendered elements (Reddit's hidden spinners),
+        // repainted and presented the whole page every frame.
+        let (was, change, scroll) = (std::mem::replace(&mut r.js.dirty, false), r.doc.change_gen(), r.scroll);
         // Web Animations' "update animations and send events" step, its promise jobs run
         // before the rAF callbacks (anim/waapi.js).
         js::call(r.js.ctx(), "__sarko_wa_update", now, None);
         let more = js::call(r.js.ctx(), "__sarko_raf", now, None) != 0.0;
-        root(p).js.want_frame |= more;
-        root(p).js.dirty = true;
+        let r = root(p);
+        r.js.want_frame |= more;
+        r.js.dirty |= was || r.doc.change_gen() != change || r.scroll != scroll;
     }
     let r = root(p);
     if r.js.want_observe && (r.js.dirty || r.js.observe_again || r.scroll != r.js.observed_scroll) {

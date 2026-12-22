@@ -139,9 +139,11 @@ impl crate::document::BaseDocument {
             // A subtree that becomes `display: none` skips the out-of-flow pass.
             // Clear its hoisted lists so rounding won't visit boxes from the
             // last visible layout that have lost their styles or been removed.
-            for node_id in traverser.newly_hidden_nodes.into_inner().unwrap() {
+            let hidden = traverser.newly_hidden_nodes.into_inner().unwrap();
+            for &node_id in &hidden {
                 self.clear_subtree_hoisted_children(node_id);
             }
+            self.sarko_cancel_hidden_animations(&hidden);
         }
         self.pending_style_image_nodes
             .extend(nodes_needing_style_image_flush);
@@ -189,6 +191,31 @@ impl crate::document::BaseDocument {
         self.stylist.rule_tree().maybe_gc();
 
         style::thread_state::exit(ThreadState::LAYOUT);
+    }
+
+    /// sarko patch: cancel the CSS animations and transitions in subtrees that just became
+    /// `display: none` (CSS Animations: an element or ancestor with `display: none` ends its
+    /// animations). The traversal drops the hidden descendants' styles but left their
+    /// animation sets running, so `has_active_animations` stayed set and every frame
+    /// repainted: Reddit's loading spinners, hidden after load, kept the page at 60 fps.
+    fn sarko_cancel_hidden_animations(&self, hidden: &[NodeId]) {
+        if hidden.is_empty() || self.animations.sets.read().is_empty() {
+            return;
+        }
+        let mut ids = std::collections::HashSet::new();
+        let mut stack: Vec<NodeId> = hidden.to_vec();
+        while let Some(id) = stack.pop() {
+            if ids.insert(id.as_u64() as usize) {
+                if let Some(node) = self.nodes.get(id) {
+                    stack.extend(node.children.iter().copied());
+                }
+            }
+        }
+        for (key, set) in self.animations.sets.write().iter_mut() {
+            if ids.contains(&key.node.id()) {
+                set.cancel_all_animations();
+            }
+        }
     }
 
     /// Compute the style of an element which the regular style traversal
