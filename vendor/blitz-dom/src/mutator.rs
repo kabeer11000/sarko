@@ -740,6 +740,17 @@ impl DocumentMutator<'_> {
     }
 
     pub fn remove_and_drop_all_children(&mut self, node_id: NodeId) {
+        self.remove_all_children_keeping(node_id, &|_, _| false);
+    }
+
+    /// sarko patch: remove all children of `node_id`, dropping them except those for which
+    /// `keep` is true, which are detached and stay valid parentless nodes (DOM "replace all"
+    /// while script may still hold some of them).
+    pub fn remove_all_children_keeping(
+        &mut self,
+        node_id: NodeId,
+        keep: &dyn Fn(&BaseDocument, NodeId) -> bool,
+    ) {
         let parent = &mut self.doc.nodes[node_id];
         let parent_is_in_doc = parent.flags.is_in_document();
         let children = mem::take(&mut parent.children);
@@ -752,7 +763,13 @@ impl DocumentMutator<'_> {
 
         for child_id in children {
             self.process_removed_subtree(child_id);
-            let _ = self.doc.drop_node_ignoring_parent(child_id);
+            if keep(self.doc, child_id) {
+                let child = &mut self.doc.nodes[child_id];
+                child.layout_parent.set(None);
+                child.parent = None;
+            } else {
+                let _ = self.doc.drop_node_ignoring_parent(child_id);
+            }
             if parent_is_in_doc {
                 devtools!(
                     self,

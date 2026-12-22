@@ -282,12 +282,11 @@ fn dom_err(member: &str, name: &'static str, why: &str) -> DomErr {
 }
 
 impl Dom<'_> {
-    /// A node JS still holds whose blitz node was dropped: textContent/innerHTML replace
-    /// children with remove_and_drop_all_children. The tree members treat it as before the
-    /// native bindings (op 16/17: nothing to insert or remove, a dropped reference child
-    /// appends) instead of throwing, which jQuery's buildFragment hit on Wikipedia.
-    /// ponytail: removed children should stay alive (DOM "replace all"); upgrade path: detach
-    /// them instead of dropping them, once something collects unreachable detached nodes.
+    /// A node JS still holds whose blitz node was dropped (textContent/innerHTML keep held
+    /// children since jsdom::remove_children; other drop paths, e.g. document.title, do not).
+    /// The tree members treat it as before the native bindings (op 16/17: nothing to insert or
+    /// remove, a dropped reference child appends) instead of throwing, which jQuery's
+    /// buildFragment hit on Wikipedia.
     fn dropped(&self, id: Id) -> bool {
         id > 0.0 && self.node(id).is_none()
     }

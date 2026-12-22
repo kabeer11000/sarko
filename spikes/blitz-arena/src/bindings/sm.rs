@@ -207,6 +207,11 @@ impl RealmDom {
         }
     }
 
+    /// Whether node `id` has a reflector: script may hold it.
+    pub fn has(&self, id: Id) -> bool {
+        !self.get(id).is_null()
+    }
+
     /// Nodes whose reflector died since the last call (unreachable from script for good).
     pub fn take_dead(&self) -> Vec<Id> {
         std::mem::take(&mut *self.dead.borrow_mut())

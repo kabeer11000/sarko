@@ -199,6 +199,21 @@ body { font-family: sans-serif; margin: 20px }
     f.remove();
     check('input dirty value flag: value vs defaultValue, form reset', a && b && c && d);
   })();
+  // DOM replace all: removed children script still holds stay valid nodes.
+  (() => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const held = document.createElement('x-held');
+    host.append(held, document.createElement('span'));
+    host.innerHTML = '';
+    const b = document.createElement('b');
+    host.appendChild(b);
+    host.textContent = 'x';
+    let shadow = false;
+    try { held.attachShadow({ mode: 'open' }); shadow = true; } catch (e) {}
+    host.remove();
+    check('innerHTML / textContent keep removed nodes script holds', held.localName === 'x-held' && held.parentNode === null && shadow && b.localName === 'b' && host.childNodes.length === 1);
+  })();
 
   // Asynchronous checks; the page finishes when all settle (or after 5 s).
   const later = (name, p) => Promise.race([p, new Promise((r) => setTimeout(() => r(false), 5000))]).then((ok) => check(name, !!ok), (e) => check(name + ': ' + e, false));

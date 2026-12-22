@@ -702,6 +702,10 @@ impl SpiderMonkey {
         // Safety: `ctx` is an SmCtx made by `new_context` (never freed).
         unsafe { (*(ctx as *const SmCtx)).dom.take_dead() }
     }
+    pub fn has_reflector(&self, ctx: *mut Context, id: f64) -> bool {
+        // Safety: `ctx` is an SmCtx made by `new_context` (never freed).
+        unsafe { (*(ctx as *const SmCtx)).dom.has(id) }
+    }
     pub fn collect_garbage(&self, ctx: *mut Context) {
         with_cx(ctx, |cx, _| unsafe { mozjs::jsapi::JS_GC(cx, mozjs::jsapi::GCReason::API) })
     }
