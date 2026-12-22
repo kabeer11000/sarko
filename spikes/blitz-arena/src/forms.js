@@ -252,8 +252,9 @@ for (const P of [Input, Button, Select, TextArea, Fieldset, globalThis.HTMLObjec
   P.setCustomValidity = function (m) { this.__custom = String(m); };
 }
 for (const P of [Input.prototype, TextArea.prototype]) {
-  // Live value: Blitz's text editor holds what the user typed; setting writes the value
-  // attribute, which Blitz copies into the editor.
+  // Live value: Blitz's text editor holds the value. Setting it marks it dirty and leaves the
+  // value attribute (defaultValue) alone (HTML value mode "value"); for other types (no
+  // editor) setting writes the attribute.
   def(P, 'value', function () {
     const t = typeOf(this);
     if (t === 'checkbox' || t === 'radio') return attr(this, 'value') ?? 'on';
@@ -261,8 +262,8 @@ for (const P of [Input.prototype, TextArea.prototype]) {
     return N(OP.value, this.__sarko_id);
   }, function (v) {
     if (typeOf(this) === 'file') { if (String(v) === '') { N(OP.clearFiles, this.__sarko_id); fileCache.delete(this.__sarko_id); } return; }
-    if (hasEditor(this)) N(OP.setValue, this.__sarko_id, v == null ? '' : String(v));
-    else this.setAttribute('value', v == null ? '' : String(v));
+    const s = v == null ? '' : String(v);
+    if (!N(OP.setValue, this.__sarko_id, s, 1)) this.setAttribute('value', s);
   });
   def(P, 'defaultValue', function () { return this.localName === 'textarea' ? this.textContent : attr(this, 'value') || ''; }, function (v) { if (this.localName === 'textarea') this.textContent = v; else this.setAttribute('value', v); });
   for (const k of ['placeholder', 'pattern', 'min', 'max', 'step', 'accept', 'autocomplete', 'inputMode', 'dirName']) {
@@ -313,35 +314,141 @@ for (const P of [Input.prototype, TextArea.prototype]) {
   });
   def(P, 'labels', function () { const id = this.id; return document.querySelectorAll('label').filter((l) => (id && attr(l, 'for') === id) || l.contains(this)); });
 }
-// Selection API applies to these input types and textarea; Blitz gives these an editor.
+// The selection API applies to textarea and these input types.
 const SEL_TYPES = ['text', 'search', 'url', 'tel', 'password'];
-const EDITOR_TYPES = SEL_TYPES.concat(['email', 'number']);
 const MODES = ['preserve', 'select', 'start', 'end'];
 function selApplies(el) { return el.localName === 'textarea' || SEL_TYPES.includes(typeOf(el)); }
-function hasEditor(el) { return el.localName === 'textarea' || EDITOR_TYPES.includes(typeOf(el)); }
 function notApplicable(el) { return new DOMException("The input element's type ('" + typeOf(el) + "') does not support selection", 'InvalidStateError'); }
 // WebIDL unsigned long (null -> 0).
 function u32(v) { return Number(v) >>> 0; }
 // [start, end, backward] in UTF-16 units.
-function selOf(el) { return N(OP.selGet, el.__sarko_id) || [0, 0, 0]; }
-function setSel(el, a, b, back) { if (N(OP.selSet, el.__sarko_id, a, b, back ? 1 : 0)) selChanged(el); }
+function selOf(el) { return N(OP.selection, el.__sarko_id) || [0, 0, 0]; }
+function setSel(el, a, b, back) { if (N(OP.setSelection, el.__sarko_id, a, b, back ? 1 : 0)) selChanged(el); }
 // A selection change queues `select` and schedules one coalesced `selectionchange` at the
 // element (HTML "set the selection range", "schedule a selectionchange event").
+// `select` = false for changes that are not a selection (edits, caret moves).
 const selScheduled = new WeakSet();
-function selChanged(el) {
-  setTimeout(() => fire(el, 'select', { bubbles: true }), 0);
+const lastSel = new WeakMap(); // element -> its selection as last reported
+function selChanged(el, select = true) {
+  lastSel.set(el, String(selOf(el)));
+  if (select) setTimeout(() => fire(el, 'select', { bubbles: true }), 0);
   if (selScheduled.has(el)) return;
   selScheduled.add(el);
   setTimeout(() => { selScheduled.delete(el); fire(el, 'selectionchange', { bubbles: true }); }, 0);
 }
-def(Input.prototype, 'checked', function () { return !!N(OP.checked, this.__sarko_id); }, function (v) {
-  v = !!v;
-  if (v && typeOf(this) === 'radio' && this.name) {
-    const f = this.form;
-    for (const o of document.querySelectorAll('input[type=radio]')) if (o !== this && o.name === this.name && o.form === f) o.toggleAttribute('checked', false);
+// The user's changes (Blitz's editor: clicks, drags, caret keys, typing, IME), seen after the
+// event that made them: selectionchange, plus select for a new non-empty selection.
+function userSel(ev) {
+  const t = ev.target;
+  if (!t || (t.localName !== 'input' && t.localName !== 'textarea') || !selApplies(t)) return;
+  const s = selOf(t), k = String(s), was = lastSel.get(t);
+  lastSel.set(t, k);
+  if (ev.type !== 'focus' && was !== undefined && was !== k) selChanged(t, s[0] !== s[1]);
+}
+for (const type of ['focus', 'keyup', 'mouseup', 'input']) window.addEventListener(type, userSel, true);
+
+// execCommand in a focused text control (webstd/selection.js asks here first): the editing
+// commands act on the control's editor (forms/textsel.rs, one undo step each), formatting
+// commands are disabled. undefined: not a text control command (styleWithCSS and the other
+// document settings keep the document path).
+const TC_TYPES = SEL_TYPES.concat(['email', 'number']);
+const TC_DOC = ['stylewithcss', 'usecss', 'defaultparagraphseparator', 'contentreadonly'];
+const TC_INPUT = { delete: 'deleteContentBackward', forwarddelete: 'deleteContentForward', inserttext: 'insertText', inserthtml: 'insertText', insertlinebreak: 'insertLineBreak', insertparagraph: 'insertParagraph', undo: 'historyUndo', redo: 'historyRedo' };
+// A control that stopped being rendered (display:none on it or an ancestor) has no editor to
+// act on, as in browsers, which blur it.
+function tcActive() {
+  const a = document.activeElement;
+  return a && (a.localName === 'textarea' || (a.localName === 'input' && TC_TYPES.includes(typeOf(a)))) && rendered(a) ? a : null;
+}
+function rendered(el) {
+  const r = el.getBoundingClientRect();
+  return r.width > 0 || r.height > 0;
+}
+function tcEnabled(el, c) {
+  if (TC_DOC.includes(c)) return undefined;
+  const editable = !el.readOnly && !isDisabled(el);
+  const s = selOf(el);
+  switch (c) {
+    case 'copy': return s[0] !== s[1];
+    case 'cut': return editable && s[0] !== s[1];
+    case 'selectall': return true;
+    case 'paste': case 'delete': case 'forwarddelete': case 'inserttext': case 'inserthtml': return editable;
+    case 'insertlinebreak': case 'insertparagraph': return editable && el.localName === 'textarea';
+    case 'undo': case 'redo': return editable && N(OP.tcCan, el.__sarko_id, c === 'redo' ? 1 : 0);
+    default: return false;
   }
-  this.toggleAttribute('checked', v);
-});
+}
+// One edit: input (no beforeinput, as for every execCommand) when the value changed.
+function tcEdit(el, cmd, text, inputType, data) {
+  const r = N(OP.tcEdit, el.__sarko_id, cmd, text);
+  if (!r) return true;
+  if (r[0]) selChanged(el, false);
+  fire(el, 'input', { bubbles: true, composed: true, inputType, data, dataTransfer: null }, globalThis.InputEvent);
+  return true;
+}
+// copy / cut / paste: the clipboard event at the control, then its default action
+// (https://w3c.github.io/clipboard-apis/#clipboard-actions; ops 896/897 as in selection.js).
+function tcClip(el, c) {
+  const s = selOf(el);
+  const dt = new globalThis.DataTransfer();
+  if (c === 'paste') {
+    const t = N(896, 1, location.origin);
+    if (typeof t !== 'string') return false;
+    dt.setData('text/plain', t);
+  }
+  if (!fire(el, c, { bubbles: true, cancelable: true, composed: true, clipboardData: dt }, globalThis.ClipboardEvent)) {
+    if (c !== 'paste' && dt.types.length) N(897, 1, location.origin, dt.getData('text/plain'));
+    return true;
+  }
+  if (c === 'paste') return tcEdit(el, 'insert', dt.getData('text/plain'), 'insertFromPaste', dt.getData('text/plain'));
+  N(897, 1, location.origin, el.value.slice(s[0], s[1]));
+  return c === 'cut' ? tcEdit(el, 'delete', '', 'deleteByCut', null) : true;
+}
+function tcExec(el, c, v) {
+  const on = tcEnabled(el, c);
+  if (on !== true) return on;
+  if (c === 'selectall') { setSel(el, 0, 0xFFFFFFFF, false); return true; }
+  if (c === 'copy' || c === 'cut' || c === 'paste') return tcClip(el, c);
+  let text = '';
+  if (c === 'inserttext') text = String(v);
+  else if (c === 'inserthtml') { const t = document.createElement('template'); t.innerHTML = String(v); text = t.content.textContent; }
+  else if (c === 'insertlinebreak' || c === 'insertparagraph') text = '\n';
+  const cmd = c === 'delete' || c === 'forwarddelete' || c === 'undo' || c === 'redo' ? c : 'insert';
+  return tcEdit(el, cmd, text, TC_INPUT[c], c === 'inserttext' || c === 'inserthtml' ? text : null);
+}
+globalThis.__sarko_textctl = { active: tcActive, exec: tcExec, enabled: tcEnabled };
+// Checkedness lives in Blitz's checkbox state with the dirty checkedness flag (op setChecked);
+// the checked attribute is defaultChecked.
+const checkedOf = (el) => !!N(OP.checked, el.__sarko_id);
+const radioGroup = (el) => { const f = el.form; return el.name ? document.querySelectorAll('input[type=radio]').filter((o) => o !== el && o.name === el.name && o.form === f) : []; };
+function setCheckedness(el, v) {
+  if (v && typeOf(el) === 'radio') for (const o of radioGroup(el)) N(OP.setChecked, o.__sarko_id, 0, -1);
+  if (!N(OP.setChecked, el.__sarko_id, v ? 1 : 0, 1)) el.toggleAttribute('checked', v); // not a checkbox or radio
+}
+def(Input.prototype, 'checked', function () { return checkedOf(this); }, function (v) { setCheckedness(this, !!v); });
+// click() on a checkbox or radio (HTML legacy-pre-activation behavior): the checkedness flips
+// before the click is dispatched and is restored if it was cancelled, then input and change
+// fire. The plain click() only dispatched the event, so scripted clicks never toggled.
+// Checkedness changes here, not through the checked setter: React's value tracker wraps that
+// setter and must see the change as the user's.
+const plainClick = Input.prototype.click;
+Input.prototype.click = function click() {
+  const t = typeOf(this);
+  if (t !== 'checkbox' && t !== 'radio') return plainClick.call(this);
+  if (isDisabled(this)) return;
+  const was = checkedOf(this);
+  const prev = t === 'radio' ? radioGroup(this).find(checkedOf) || null : null;
+  setCheckedness(this, t === 'checkbox' ? !was : true);
+  const C = globalThis.PointerEvent || globalThis.MouseEvent || Ev;
+  const ok = this.dispatchEvent(new C('click', { bubbles: true, cancelable: true, composed: true, view: globalThis, detail: 1 }));
+  if (!ok) {
+    // Legacy-canceled-activation behavior.
+    if (t === 'checkbox') setCheckedness(this, was);
+    else if (!was) { if (prev) setCheckedness(prev, true); else setCheckedness(this, false); }
+    return;
+  }
+  if (this.isConnected && (t === 'checkbox' || !was)) { fire(this, 'input', { bubbles: true, composed: true }); fire(this, 'change', { bubbles: true }); }
+};
 def(Input.prototype, 'defaultChecked', function () { return this.hasAttribute('checked'); }, function (v) { this.toggleAttribute('checked', !!v); });
 def(Input.prototype, 'indeterminate', function () { return !!this.__ind; }, function (v) { this.__ind = !!v; });
 def(Input.prototype, 'files', function () { return typeOf(this) === 'file' ? filesOf(this) : null; }, function () {});
@@ -429,8 +536,10 @@ function validity(el) {
         const pat = attr(el, 'pattern');
         if (pat !== null && el.localName === 'input') { try { v.patternMismatch = !new RegExp('^(?:' + pat + ')$', 'u').test(val); } catch (e) {} }
         const maxL = parseInt(attr(el, 'maxlength'), 10), minL = parseInt(attr(el, 'minlength'), 10);
-        v.tooLong = !isNaN(maxL) && val.length > maxL;
-        v.tooShort = !isNaN(minL) && val.length < minL;
+        // Only for a value the user last edited (HTML constraint validation), not script's.
+        const edited = (!isNaN(maxL) || !isNaN(minL)) && N(OP.userEdited, el.__sarko_id);
+        v.tooLong = edited && !isNaN(maxL) && val.length > maxL;
+        v.tooShort = edited && !isNaN(minL) && val.length < minL && val.length > 0;
       }
     }
     v.valid = !Object.keys(v).some((k) => k !== 'valid' && v[k]);
@@ -489,10 +598,11 @@ Form.prototype.reset = function () {
   if (!fire(this, 'reset', { bubbles: true, cancelable: true })) return;
   for (const c of this.elements) {
     const t = typeOf(c);
-    if (t === 'checkbox' || t === 'radio') c.toggleAttribute('checked', c.hasAttribute('checked'));
+    if (t === 'checkbox' || t === 'radio') N(OP.setChecked, c.__sarko_id, c.hasAttribute('checked') ? 1 : 0, 0);
     else if (t === 'file') c.value = '';
-    else if (hasEditor(c)) N(OP.setValue, c.__sarko_id, c.defaultValue);
-    else if (c.localName === 'input') c.setAttribute('value', attr(c, 'value') || '');
+    // Reset algorithm: the value goes back to the default and stops being dirty.
+    else if (c.localName === 'textarea') N(OP.setValue, c.__sarko_id, c.textContent, 0);
+    else if (c.localName === 'input') N(OP.setValue, c.__sarko_id, attr(c, 'value') || '', 0);
   }
 };
 def(Fieldset.prototype, 'elements', function () { return this.querySelectorAll(LISTED); });
@@ -614,6 +724,14 @@ try { Object.defineProperty(globalThis, 'history', { get: () => history, set() {
 // ---------------------------------------------------------------------------- location
 const oldLoc = globalThis.location;
 const here = () => N(OP.location);
+// After a fragment navigation (HTML "update document for history step application"):
+// popstate now, hashchange as a task. Hash routers (React Router's HashRouter) listen to
+// popstate only.
+function fragmentEvents(d) {
+  if (d.old === d.new) return;
+  fireWin(new PopStateEvent('popstate', { state: stateVal }));
+  setTimeout(() => fireWin(new HashChangeEvent('hashchange', { oldURL: d.old, newURL: d.new })), 0);
+}
 function go(url, replace) {
   url = String(url);
   if (/^\s*javascript:/i.test(url)) { try { (0, eval)(decodeURIComponent(url.trim().slice(11))); } catch (e) { report(e); } return; }
@@ -621,10 +739,10 @@ function go(url, replace) {
   try { new URL(url, document.baseURI); } catch (e) { throw new DOMException("Failed to set the 'href' property on 'Location': Invalid URL '" + url + "'", 'SyntaxError'); }
   const r = N(OP.navigate, url, replace ? 1 : 0, '');
   if (r) {
-    // Same-document fragment navigation (already scrolled); hashchange is queued as a task.
+    // Same-document fragment navigation (already scrolled).
     const d = JSON.parse(r);
     if (d.push) { for (const k of [...states.keys()]) if (k >= d.i) states.delete(k); stateVal = null; }
-    if (d.old !== d.new) setTimeout(() => fireWin(new HashChangeEvent('hashchange', { oldURL: d.old, newURL: d.new })), 0);
+    fragmentEvents(d);
   }
 }
 const parts = () => new URL(here());
@@ -695,7 +813,7 @@ globalThis.__sarko_forms = (code, s) => {
       // Fragment navigation started by the engine (address bar, embedder).
       const d = JSON.parse(s);
       if (d.push) { const i = N(OP.histInfo)[0]; for (const k of [...states.keys()]) if (k >= i) states.delete(k); stateVal = null; }
-      if (d.old !== d.new) setTimeout(() => fireWin(new HashChangeEvent('hashchange', { oldURL: d.old, newURL: d.new })), 0);
+      fragmentEvents(d);
     }
   } catch (e) { report(e); }
   return 0;

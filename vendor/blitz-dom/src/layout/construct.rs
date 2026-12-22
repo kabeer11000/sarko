@@ -440,18 +440,9 @@ fn collect_layout_children_with_wrap(
         // Handle text inputs
         let tag_name = el.name.local.as_ref();
         if matches!(tag_name, "input" | "textarea") {
-            let type_attr: Option<&str> = doc.nodes[container_node_id]
-                .data
-                .downcast_element()
-                .and_then(|el| el.attr(local_name!("type")));
-            if tag_name == "textarea" {
-                create_text_editor(doc, container_node_id, true);
-                return;
-            } else if matches!(
-                type_attr,
-                None | Some("text" | "password" | "email" | "number" | "search" | "tel" | "url")
-            ) {
-                create_text_editor(doc, container_node_id, false);
+            let type_attr: Option<&str> = el.attr(local_name!("type"));
+            if let Some(is_multiline) = el.text_control_multiline() {
+                create_text_editor(doc, container_node_id, is_multiline);
                 return;
             } else if matches!(type_attr, Some("checkbox" | "radio")) {
                 create_checkbox_input(doc, container_node_id);

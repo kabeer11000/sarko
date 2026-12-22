@@ -10,7 +10,12 @@
 - Hib bench vs base-master (morning): simple-page arena 0.22 -> 0.29 MB (+70 KB fixed: per-document
   selector/SVG caches, +8 B/node), article/cards within budget, times within noise.
 - wpt-grid 7ec23b05 (grid-lanes, text-overflow, line-clamp: css-grid reftests 805 -> 1139, overflow 200 -> 322).
-- Running: sp-react, wpt-html.
+- Owner goal (2026-12-23 00:10): "by the end of this i need youtube passing agent verifications
+  google recaptcha working and performance so fast im scared". Approach: spec-correct native APIs,
+  honest UA, no spoofing or challenge bypass.
+- sp-react 6a1238e4: all 20 Speedometer suites finish (focus shim clobbered React value tracker, dirty-value flag, kept removed-but-reachable nodes, frame fragment navigation + popstate, checkbox activation). Score comparable only over 16 suites: 3.12 -> 3.30.
+- Running: wpt-html (PC), youtube (VM), recaptcha (VM), perf-load (VM builds, local
+  bench), forms-sel (PC: input/textarea selection API). Deferred: subgrid (~240 reftests), wpt-dom.
 
 ## 2026-12-22 evening
 - 88ab19b1 native matchMedia (Stylo MediaList, ops 1104/1105), Screen/ScreenOrientation, real

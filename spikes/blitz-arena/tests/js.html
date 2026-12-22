@@ -217,6 +217,62 @@ body { font-family: sans-serif; margin: 20px }
     check('drop-down <select> box: label height, widest-option width', a.height === 24 && a.width > 40 && b.height >= 15 && b.height <= 24 && b.width > a.width - 20);
   })();
 
+  // HTML dirty value flag: a value set by script survives defaultValue changes; reset restores
+  // the default. The input has no layout box yet (no editor until script needs one).
+  (() => {
+    const f = document.createElement('form'), i = document.createElement('input');
+    f.appendChild(i);
+    document.body.appendChild(f);
+    i.setAttribute('value', 'd1');
+    const a = i.value === 'd1';
+    i.value = 'typed';
+    i.defaultValue = '';
+    const b = i.value === 'typed' && i.getAttribute('value') === '';
+    f.reset();
+    const c = i.value === '';
+    i.setAttribute('value', 'd2');
+    const d = i.value === 'd2';
+    f.remove();
+    check('input dirty value flag: value vs defaultValue, form reset', a && b && c && d);
+  })();
+  // Checkbox checkedness: the checked setter (dirty: defaultChecked no longer applies), and
+  // click() toggling before dispatch, undone when cancelled, then input and change.
+  (() => {
+    const c = document.createElement('input');
+    c.type = 'checkbox';
+    document.body.appendChild(c);
+    const ev = [];
+    c.addEventListener('click', () => ev.push('click:' + c.checked));
+    c.addEventListener('input', () => ev.push('input'));
+    c.addEventListener('change', () => ev.push('change'));
+    c.checked = true;
+    const a = c.checked && !c.hasAttribute('checked');
+    c.click();
+    const b = !c.checked && ev.join() === 'click:false,input,change';
+    c.addEventListener('click', (e) => e.preventDefault(), { once: true });
+    c.click();
+    const d = !c.checked && ev.join() === 'click:false,input,change,click:true';
+    c.defaultChecked = true;
+    const e = !c.checked && c.hasAttribute('checked');
+    c.remove();
+    check('checkbox checked setter, click() activation and cancel, dirty checkedness', a && b && d && e);
+  })();
+  // DOM replace all: removed children script still holds stay valid nodes.
+  (() => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const held = document.createElement('x-held');
+    host.append(held, document.createElement('span'));
+    host.innerHTML = '';
+    const b = document.createElement('b');
+    host.appendChild(b);
+    host.textContent = 'x';
+    let shadow = false;
+    try { held.attachShadow({ mode: 'open' }); shadow = true; } catch (e) {}
+    host.remove();
+    check('innerHTML / textContent keep removed nodes script holds', held.localName === 'x-held' && held.parentNode === null && shadow && b.localName === 'b' && host.childNodes.length === 1);
+  })();
+
   // Asynchronous checks; the page finishes when all settle (or after 5 s).
   const later = (name, p) => Promise.race([p, new Promise((r) => setTimeout(() => r(false), 5000))]).then((ok) => check(name, !!ok), (e) => check(name + ': ' + e, false));
   const log = [];
@@ -234,6 +290,34 @@ body { font-family: sans-serif; margin: 20px }
     later('fetch', fetch(location.href).then((r) => r.text()).then((t) => { document.getElementById('fetched').textContent = 'fetched ' + t.length + ' bytes'; return t.includes('js test'); })),
     later('event loop: microtask, timers in order, MessageChannel', loopOrder),
     later('requestAnimationFrame (performance.now timestamps)', new Promise((r) => requestAnimationFrame((t) => r(typeof t === 'number' && Math.abs(t - performance.now()) < 1000)))),
+    // React's value tracker is an own accessor on the input; focusing must not replace it.
+    later('focus keeps own value accessors (React value tracker)', new Promise((r) => {
+      const i = document.createElement('input');
+      document.body.appendChild(i);
+      const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(i), 'value');
+      let tracked = null;
+      Object.defineProperty(i, 'value', { configurable: true, get() { return d.get.call(this); }, set(v) { tracked = v; d.set.call(this, v); } });
+      i.focus();
+      setTimeout(() => { i.value = 'x'; const ok = tracked === 'x' && i.value === 'x'; i.blur(); i.remove(); r(ok); }, 100);
+    })),
+    // Fragment navigation and pushState in a frame stay in its document (hash routers); the
+    // fragment of the frame's URL is kept.
+    later('frame: fragment navigation, popstate, pushState, URL fragment kept', new Promise((r) => {
+      const f = document.createElement('iframe');
+      f.src = 'frame-hash.html#start';
+      f.onload = () => {
+        f.onload = () => r(false); // a second load: the frame was reloaded
+        const w = f.contentWindow, doc = f.contentDocument, start = w.location.hash === '#start';
+        let pop = 0;
+        w.addEventListener('popstate', () => pop++);
+        w.location.replace('#/route');
+        const frag = f.contentDocument === doc && w.location.hash === '#/route' && pop === 1;
+        w.history.pushState({ a: 1 }, '', '?q=1');
+        const pushed = f.contentDocument === doc && w.location.search === '?q=1' && w.history.state.a === 1;
+        setTimeout(() => { f.remove(); r(start && frag && pushed); }, 50);
+      };
+      document.body.appendChild(f);
+    })),
     later('MutationObserver', new Promise((r) => { const mo = new MutationObserver((recs) => r(recs[0].type === 'childList' && recs[0].addedNodes.length === 1)); mo.observe(grid, { childList: true }); grid.appendChild(document.createElement('span')); })),
     // The heading: #grid sits below the results list, out of view once layout is current.
     later('IntersectionObserver (real geometry)', new Promise((r) => new IntersectionObserver((es) => r(es[0].isIntersecting && es[0].intersectionRatio > 0)).observe(document.getElementById('title')))),

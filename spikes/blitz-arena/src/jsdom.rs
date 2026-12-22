@@ -928,6 +928,27 @@ pub(crate) fn is_element(doc: &BaseDocument, id: NodeId) -> bool {
     doc.get_node(id).is_some_and(|n| n.element_data().is_some())
 }
 
+/// The removal half of DOM "replace all" (textContent, innerHTML): a child script can still
+/// reach (a reflector somewhere in its subtree) is detached and stays a valid node; the rest is
+/// unreachable and dropped. Dropping all of them left script holding dead nodes: an empty
+/// localName, attachShadow throwing NotSupportedError (Perf-Dashboard's pages).
+/// ponytail: reflectors are strong, so a detached subtree script touched lives as long as the
+/// tab (as after removeChild); upgrade path: collectable detached nodes (tasks/sitefix.md).
+pub(crate) fn remove_children(doc: &mut BaseDocument, ctx: Option<*mut js::Context>, n: NodeId) {
+    let held = |doc: &BaseDocument, c: NodeId| {
+        let Some(ctx) = ctx else { return false };
+        let mut stack = vec![c];
+        while let Some(x) = stack.pop() {
+            if js::has_reflector(ctx, to_js(x)) {
+                return true;
+            }
+            stack.extend(doc.get_node(x).map(|x| x.children.iter().copied()).into_iter().flatten());
+        }
+        false
+    };
+    doc.mutate().remove_all_children_keeping(n, &held);
+}
+
 pub(crate) fn detach(doc: &mut BaseDocument, child: NodeId) {
     if doc.get_node(child).is_some_and(|n| n.parent.is_some()) {
         doc.mutate().remove_node(child);
@@ -1023,6 +1044,7 @@ pub(crate) fn set_text(r: &mut Root, n: NodeId, text: &str) {
         return;
     }
     crate::editing::hooks::replacing_all(r, n); // editing: live ranges
+    let ctx = r.js.has_ctx().then_some(r.js.ctx as *mut js::Context);
     let (doc, sh) = (&mut r.doc, &mut r.js.shadow);
     if sh.list(n).is_some() {
         sh.clear(doc, n);
@@ -1032,9 +1054,9 @@ pub(crate) fn set_text(r: &mut Root, n: NodeId, text: &str) {
             sh.distribute(doc, h);
         }
     } else {
-        let mut m = doc.mutate();
-        m.remove_and_drop_all_children(n);
+        remove_children(doc, ctx, n);
         if !text.is_empty() {
+            let mut m = doc.mutate();
             let t = m.create_text_node(text);
             m.append_children(n, &[t]);
         }
@@ -1132,6 +1154,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             if let Some(n) = node_ok(doc, 0).filter(|&n| is_element(doc, n)) {
                 let n = if is_template(doc, n) { doc.mutate().template_contents(n) } else { n };
                 crate::editing::hooks::replacing_all(r, n); // editing: live ranges
+                let ctx = r.js.has_ctx().then_some(r.js.ctx as *mut js::Context);
                 let (doc, sh) = (&mut r.doc, &mut r.js.shadow);
                 let dsd = std::mem::take(&mut sh.dsd); // shadow-dom: setHTMLUnsafe (op 901)
                 if sh.list(n).is_some() {
@@ -1147,6 +1170,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                         sh.distribute(doc, h);
                     }
                 } else {
+                    remove_children(doc, ctx, n);
                     doc.mutate().set_inner_html(n, arg(1).str());
                     if dsd {
                         sh.declarative(doc, n, true);

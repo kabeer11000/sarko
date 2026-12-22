@@ -39,23 +39,42 @@ fn lf(s: &str) -> String {
     s.replace("\r\n", "\n").replace('\r', "\n")
 }
 
+/// A textarea whose value is not dirty follows its child text (HTML "child text content change
+/// steps"); the cursor offsets stay, clamped. ponytail: applied when script reads the value or
+/// selection, not when the children change, so a non-dirty textarea repaints the old text
+/// until then; a hook in blitz-dom's mutator for children of textareas is the upgrade.
+pub(crate) fn sync_textarea(doc: &mut BaseDocument, id: NodeId) {
+    let Some(n) = doc.get_node(id) else { return };
+    let Some(t) = n.element_data().filter(|e| &*e.name.local == "textarea").and_then(|e| e.text_input_data()) else { return };
+    if t.dirty {
+        return;
+    }
+    let text = lf(&n.text_content());
+    if t.editor.raw_text() == text {
+        return;
+    }
+    if let Some(t) = doc.get_node_mut(id).and_then(|n| n.element_data_mut()).and_then(|e| e.text_input_data_mut()) {
+        t.editor.set_text(&text);
+    }
+    doc.mutate().set_text_control_value(id, &text, false); // unchanged text: relayout, redraw
+}
+
 /// Make sure `id` has an editor. False if it is not an <input>/<textarea> or already holds other
 /// special data (checkbox, file, ...).
 pub(crate) fn ensure(doc: &mut BaseDocument, id: NodeId) -> bool {
     let (multiline, text) = {
         let Some(n) = doc.get_node(id) else { return false };
         let Some(e) = n.element_data() else { return false };
-        if e.text_input_data().is_some() {
-            return true;
-        }
-        if !matches!(e.special_data, SpecialElementData::None) {
-            return false;
-        }
-        match &*e.name.local {
-            "textarea" => (true, lf(&n.text_content())),
-            "input" => (false, one_line(super::submit::at(e, "value").unwrap_or(""))),
+        match (&e.special_data, &*e.name.local) {
+            (SpecialElementData::TextInput(_), _) => (false, None),
+            (SpecialElementData::None, "textarea") => (true, Some(lf(&n.text_content()))),
+            (SpecialElementData::None, "input") => (false, Some(one_line(super::submit::at(e, "value").unwrap_or("")))),
             _ => return false,
         }
+    };
+    let Some(text) = text else {
+        sync_textarea(doc, id);
+        return true;
     };
     let mut t = TextInputData::new(multiline);
     t.editor.set_text(&text);
@@ -104,30 +123,25 @@ pub(crate) fn set(doc: &mut BaseDocument, s: &mut FormsState, id: NodeId, start:
     get(doc, Some(s), id) != before
 }
 
-/// Replace the editor's text (keeps the editor's clamped selection; callers set it after).
+/// Script's change of the value: blitz-dom's `set_text_control_value` (dirty flag, cursor to the
+/// end when the text changed, relayout and redraw). Callers set the selection after.
 fn set_text(doc: &mut BaseDocument, id: NodeId, text: &str) {
-    if let Some(t) = doc.get_node_mut(id).and_then(|n| n.element_data_mut()).and_then(|e| e.text_input_data_mut()) {
-        t.editor.set_text(text);
-    }
+    doc.mutate().set_text_control_value(id, text, true);
 }
 
-/// The value setter (API value mode): when the value changes the cursor moves to the end, the
-/// selection collapses and the direction resets. Returns whether the selection changed.
-pub(crate) fn set_value(doc: &mut BaseDocument, s: &mut FormsState, id: NodeId, value: &str) -> bool {
-    if !ensure(doc, id) {
+/// The value IDL setter (`dirty`) or the reset algorithm (not `dirty`), sanitized: newlines
+/// stripped for inputs, CRLF/CR normalized for textareas. On a change the cursor moves to the
+/// end, the selection collapses and the direction resets (HTML value mode "value"); undo steps
+/// are forgotten. False if `id` is not a text control (the setter then writes the attribute).
+pub(crate) fn set_value(doc: &mut BaseDocument, s: &mut FormsState, id: NodeId, value: &str, dirty: bool) -> bool {
+    let multiline = doc.get_node(id).and_then(|n| n.element_data()).map(|e| &*e.name.local == "textarea");
+    let value = if multiline == Some(true) { lf(value) } else { one_line(value) };
+    if !doc.mutate().set_text_control_value(id, &value, dirty) {
         return false;
     }
-    let Some(t) = editor(doc, id) else { return false };
-    let value = if t.is_multiline { lf(value) } else { one_line(value) };
     s.undo.remove(&id.as_u64());
-    if t.editor.raw_text() == value {
-        return false;
-    }
-    let before = get(doc, Some(s), id);
-    set_text(doc, id, &value);
-    let len = u16len(&value);
-    put(doc, s, id, len, len, false);
-    get(doc, Some(s), id) != before
+    s.back.remove(&id.as_u64());
+    true
 }
 
 /// setRangeText mode.
@@ -216,9 +230,11 @@ pub(crate) fn edit(doc: &mut BaseDocument, s: &mut FormsState, id: NodeId, cmd: 
             _ => d.insert_or_replace_selection(&text),
         });
         s.back.remove(&key);
-        if editor(doc, id)?.editor.raw_text() == old {
+        let new = editor(doc, id)?.editor.raw_text().to_string();
+        if new == old {
             return None;
         }
+        set_text(doc, id, &new); // unchanged text: only the dirty flag, relayout, redraw
         let stacks = s.undo.entry(key).or_default();
         stacks.0.push((old, before));
         stacks.1.clear();
