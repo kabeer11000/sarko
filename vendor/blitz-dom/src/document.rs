@@ -428,6 +428,11 @@ pub struct BaseDocument {
     // included (change_gen counts only rendered ones), so live HTMLCollections know when to
     // recompute their items.
     pub tree_gen: u64,
+    // sarko patch: bumped when an <iframe> enters or leaves the document, so the embedder's
+    // frame list is re-queried only then (change_gen moves every animation frame).
+    // ponytail: an iframe moved within the document does not bump it (frame order can go
+    // stale until the next insert/remove); bump on moves if window.frames order matters.
+    pub sarko_iframe_gen: u64,
     // sarko patch: scrollers moved so far (never reset), so an embedding document can tell
     // whether a wheel event it forwarded into this sub-document scrolled anything.
     pub sarko_scroll_count: u64,
@@ -650,6 +655,7 @@ impl BaseDocument {
             has_changes: false,
             change_gen: 0,
             tree_gen: 0, // sarko patch: see tree_gen
+            sarko_iframe_gen: 0,
             sarko_scroll_count: 0, // sarko patch: see sarko_scroll_count
             forced_layout_key: (0, 0),
             web_font_families: Vec::new(),

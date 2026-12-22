@@ -1276,7 +1276,10 @@ impl<'doc> DocumentMutator<'doc> {
                 "image" | "feImage" if cfg!(feature = "svg") && element.name.ns == ns!(svg) => {
                     self.eager_op_queue.push(SpecialOp::LoadImage(node_id))
                 }
-                "iframe" => self.eager_op_queue.push(SpecialOp::LoadIframe(node_id)),
+                "iframe" => {
+                    self.eager_op_queue.push(SpecialOp::LoadIframe(node_id));
+                    doc.sarko_iframe_gen += 1; // sarko patch: see BaseDocument::sarko_iframe_gen
+                }
                 "canvas" => self
                     .eager_op_queue
                     .push(SpecialOp::LoadCustomPaintSource(node_id)),
@@ -1339,6 +1342,10 @@ impl<'doc> DocumentMutator<'doc> {
             // If the node has an "id" attribute remove it from the ID map.
             if let Some(id_attr) = node.attr(local_name!("id")).map(ToString::to_string) {
                 doc.remove_from_id_map(&id_attr, node_id);
+            }
+            // sarko patch: see BaseDocument::sarko_iframe_gen
+            if doc.nodes[node_id].data.is_element_with_tag_name(&local_name!("iframe")) {
+                doc.sarko_iframe_gen += 1;
             }
 
             let node = &mut doc.nodes[node_id];
