@@ -91,6 +91,9 @@ Measured with the bench + corpus, not by feel:
 ## Platform APIs
 - [wip] P0 Canvas 2D, storage (local/session/IndexedDB), WebSocket/SSE, cookies, workers,
   iframes -- web-apis.md
+- [done] P0 reCAPTCHA v2 checkbox + image challenge, invisible, v3 (score = Edge's): cross-frame
+  MessagePort transfer, named child frames, fixed-box stacking, clipped hit tests; API surface
+  gaps vs Edge listed for the YouTube stream -- recaptcha.md
 - [wip] P0 Video/audio, Media Source Extensions -- media.md
 - [todo] P1 WebGL/WebGPU (context lost/restored on hibernate), OffscreenCanvas
 - [wip] P0 Forms + navigation: form POST, FormData, file input, redirects, history,
