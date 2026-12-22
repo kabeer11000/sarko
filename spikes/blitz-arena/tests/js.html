@@ -214,6 +214,13 @@ body { font-family: sans-serif; margin: 20px }
     const rec = mo.takeRecords(); mo.disconnect(); e.remove();
     return rec.length === 2 && rec[0].attributeName === 'class' && rec[1].oldValue === 'm';
   })());
+  check('interned node names', (() => {
+    const d = document.createElement('div'), s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const c = document.createElement('my-custom-element-name');
+    return d.tagName === 'DIV' && d.nodeName === 'DIV' && d.localName === 'div' && d.tagName === d.tagName
+      && s.localName === 'svg' && c.tagName === 'MY-CUSTOM-ELEMENT-NAME' && c.localName === 'my-custom-element-name'
+      && document.createTextNode('x').nodeName === '#text' && document.createComment('x').nodeName === '#comment';
+  })());
   check('named element access', window.grid === grid && typeof window.nosuchid === 'undefined');
   // By name (form/img/embed/object), cached per name until such an element enters, leaves or
   // is renamed (op 921); other tree changes keep the cache.

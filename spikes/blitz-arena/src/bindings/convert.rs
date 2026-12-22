@@ -169,6 +169,83 @@ impl ToJs for String {
         true
     }
 }
+/// A node name for JS (nodeName, tagName, localName: `[SarkoInterned]` in dom.webidl),
+/// built from the node's atoms without allocating. Read in loops by frameworks, so each realm
+/// keeps the JS strings: pinned atoms of the tab's runtime (tenured, never moved or collected),
+/// keyed by atom data that is the same in every process (static-set indices, inline bytes,
+/// literals in the exe image). Names with a dynamic atom are not cached (their data is a
+/// process-global pointer).
+/// ponytail: at most NAME_CACHE names per realm, linear lookup; beyond that uncached.
+pub enum Name {
+    Lit(&'static str),
+    Qual { local: blitz_dom::LocalName, prefix: Option<blitz_dom::Prefix>, upper: bool },
+}
+const NAME_CACHE: usize = 64;
+
+impl ToJs for Name {
+    unsafe fn to_js(self, cx: *mut JSContext, ctx: *mut SmCtx, rval: MutableHandleValue) -> bool {
+        let key = match &self {
+            Name::Lit(s) => Some((s.as_ptr() as u64, 0, 2u8)),
+            Name::Qual { local, prefix, upper } => {
+                let p = prefix.as_ref().map_or(Some(0), |p| (!p.is_dynamic()).then(|| p.unsafe_data()));
+                p.filter(|_| !local.is_dynamic()).map(|p| (local.unsafe_data(), p, *upper as u8))
+            }
+        };
+        // Safety: ctx is the realm of this call (generated op contract).
+        let cache = unsafe { &(*ctx).dom.names };
+        if let Some(k) = key {
+            if let Some(&(.., s)) = cache.borrow().iter().find(|e| (e.0, e.1, e.2) == k) {
+                rval.set(unsafe { StringValue(&*s) });
+                return true;
+            }
+        }
+        let mut buf = [0u8; 128];
+        let text: std::borrow::Cow<str> = match &self {
+            Name::Lit(s) => (*s).into(),
+            Name::Qual { local, prefix, upper } => {
+                let (p, l): (&str, &str) = (prefix.as_ref().map_or("", |p| p), local);
+                let len = p.len() + (!p.is_empty()) as usize + l.len();
+                let mut s = if len <= buf.len() { None } else { Some(String::with_capacity(len)) };
+                let mut w = 0;
+                for part in [p, if p.is_empty() { "" } else { ":" }, l] {
+                    match s.as_mut() {
+                        Some(s) => s.push_str(part),
+                        None => {
+                            buf[w..w + part.len()].copy_from_slice(part.as_bytes());
+                            w += part.len();
+                        }
+                    }
+                }
+                match s {
+                    Some(s) if *upper => s.to_ascii_uppercase().into(),
+                    Some(s) => s.into(),
+                    None => {
+                        if *upper {
+                            buf[..w].make_ascii_uppercase();
+                        }
+                        // Safety: built from whole &str parts; ASCII uppercasing keeps UTF-8.
+                        unsafe { std::str::from_utf8_unchecked(&buf[..w]) }.into()
+                    }
+                }
+            }
+        };
+        // Non-ASCII names (rare, foreign elements) are not cached.
+        let key = key.filter(|_| text.is_ascii() && cache.borrow().len() < NAME_CACHE);
+        let s = match key {
+            Some(_) => unsafe { mozjs::jsapi::JS_AtomizeAndPinStringN(cx, text.as_ptr() as *const _, text.len()) },
+            None => unsafe { new_str(cx, &text) },
+        };
+        if s.is_null() {
+            return false;
+        }
+        if let Some((a, b, c)) = key {
+            cache.borrow_mut().push((a, b, c, s));
+        }
+        rval.set(unsafe { StringValue(&*s) });
+        true
+    }
+}
+
 impl ToJs for Option<String> {
     unsafe fn to_js(self, cx: *mut JSContext, ctx: *mut SmCtx, rval: MutableHandleValue) -> bool {
         match self {
