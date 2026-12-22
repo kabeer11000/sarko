@@ -76,6 +76,11 @@ mod imp {
     impl Prof {
         /// Start sampling the calling thread.
         pub fn start() -> Option<Prof> {
+            Self::start_after(Duration::ZERO)
+        }
+
+        /// Sample the calling thread from `delay` on (a page's idle phase after its load).
+        pub fn start_after(delay: Duration) -> Option<Prof> {
             // SAFETY: plain Win32 calls on this thread's id.
             let h = unsafe { OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, 0, GetCurrentThreadId()) };
             if h.is_null() {
@@ -88,6 +93,7 @@ mod imp {
                 let mut v: Vec<[u64; DEPTH]> = Vec::with_capacity(MAX_SAMPLES);
                 let mut st = [0u64; DEPTH];
                 let mut fails = 0u32;
+                std::thread::sleep(delay);
                 while !s.load(Relaxed) && v.len() < MAX_SAMPLES {
                     std::thread::sleep(Duration::from_millis(1));
                     st.fill(0);
@@ -137,6 +143,9 @@ mod imp {
     pub struct Prof;
     impl Prof {
         pub fn start() -> Option<Prof> {
+            None
+        }
+        pub fn start_after(_: std::time::Duration) -> Option<Prof> {
             None
         }
         pub fn finish(self, _: &std::path::Path) -> std::io::Result<usize> {

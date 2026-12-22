@@ -207,16 +207,18 @@ fn tap(app: &mut crate::engine::App) {
 }
 
 /// SARKO_PROF_MAIN=<file>: sample the main thread (src/prof.rs) for SARKO_PROF_MAIN_SECS
-/// (default 60) and write the stacks from a helper thread, so a hung main loop is caught
+/// (default 60; SARKO_PROF_MAIN_DELAY seconds skipped first, e.g. to see only the idle phase
+/// after a load) and write the stacks from a helper thread, so a hung main loop is caught
 /// (compat: pages whose CDP commands go unanswered). scripts/perf/prof.py symbolizes them.
 /// Headless and windowed (browser.rs) runs alike. The env check comes first: Prof::start()
 /// spawns the sampler, which has no Drop, so starting it unconditionally sampled every
 /// process forever (--cdp idle CPU 0 -> 62 ms/3 s).
 pub fn prof_main() {
-    if let Some((path, p)) = std::env::var_os("SARKO_PROF_MAIN").and_then(|path| Some((path, crate::prof::Prof::start()?))) {
+    let delay = std::env::var("SARKO_PROF_MAIN_DELAY").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
+    if let Some((path, p)) = std::env::var_os("SARKO_PROF_MAIN").and_then(|path| Some((path, crate::prof::Prof::start_after(std::time::Duration::from_secs(delay))?))) {
         let secs = std::env::var("SARKO_PROF_MAIN_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(60);
         std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_secs(secs));
+            std::thread::sleep(std::time::Duration::from_secs(delay + secs));
             eprintln!("main-thread prof: {:?} samples -> {path:?}", p.finish(std::path::Path::new(&path)));
         });
     }
