@@ -122,7 +122,7 @@ W.__sarko_frames_msg = (from, s) => {
 // has none yet, as browsers do on insertion).
 const IF = W.HTMLIFrameElement && W.HTMLIFrameElement.prototype;
 if (IF) {
-  const frameId = (el) => (el.isConnected ? N(OP.frameOf, el.__id) : -1);
+  const frameId = (el) => (el.isConnected ? N(OP.frameOf, el.__sarko_id) : -1);
   def(IF, 'contentWindow', { enumerable: false, get() { return view(frameId(this)); } });
   def(IF, 'contentDocument', {
     enumerable: false,

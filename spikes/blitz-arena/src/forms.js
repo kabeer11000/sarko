@@ -142,19 +142,19 @@ const URLSearchParams = globalThis.URLSearchParams;
 const fileCache = new Map(); // input id -> FileList (rebuilt when the choice changes)
 const pickers = new Map(); // input id -> element waiting for the dialog
 function filesOf(el) {
-  let fl = fileCache.get(el.__id);
+  let fl = fileCache.get(el.__sarko_id);
   if (!fl) {
-    const meta = JSON.parse(N(OP.files, el.__id));
+    const meta = JSON.parse(N(OP.files, el.__sarko_id));
     fl = new FileList(meta.map((m, i) => {
       // A File whose bytes are copied from the arena on first use.
       const f = Object.create(File.prototype);
       let bytes = null;
-      Object.defineProperty(f, '_b', { get: () => bytes || (bytes = unlatin1(N(OP.fileBytes, el.__id, i))) });
+      Object.defineProperty(f, '_b', { get: () => bytes || (bytes = unlatin1(N(OP.fileBytes, el.__sarko_id, i))) });
       Object.defineProperty(f, 'size', { value: m.size });
       Object.assign(f, { name: m.name, type: m.type, lastModified: m.lastModified, webkitRelativePath: '' });
       return f;
     }));
-    fileCache.set(el.__id, fl);
+    fileCache.set(el.__sarko_id, fl);
   }
   return fl;
 }
@@ -173,10 +173,10 @@ class FormData {
     if (form === undefined || form === null) return;
     if (!(form instanceof globalThis.HTMLFormElement)) throw new TypeError("FormData: parameter 1 is not of type 'HTMLFormElement'");
     const els = form.elements;
-    for (const [k, v] of JSON.parse(N(OP.entries, form.__id, submitter ? submitter.__id : -1))) {
+    for (const [k, v] of JSON.parse(N(OP.entries, form.__sarko_id, submitter ? submitter.__sarko_id : -1))) {
       if (typeof v === 'string') this._e.push([k, v]);
       else if (v.empty) this._e.push([k, new File([], '', { type: 'application/octet-stream' })]);
-      else { const input = els.find((e) => e.__id === v.node); this._e.push([k, input ? filesOf(input)[v.i] : new File([], '')]); }
+      else { const input = els.find((e) => e.__sarko_id === v.node); this._e.push([k, input ? filesOf(input)[v.i] : new File([], '')]); }
     }
   }
   append(k, v, fn) { this._e.push([String(k), entryValue(v, fn)]); }
@@ -257,9 +257,9 @@ for (const P of [Input.prototype, TextArea.prototype]) {
     const t = typeOf(this);
     if (t === 'checkbox' || t === 'radio') return attr(this, 'value') ?? 'on';
     if (t === 'file') { const f = filesOf(this); return f.length ? 'C:\\fakepath\\' + f[0].name : ''; }
-    return N(OP.value, this.__id);
+    return N(OP.value, this.__sarko_id);
   }, function (v) {
-    if (typeOf(this) === 'file') { if (String(v) === '') { N(OP.clearFiles, this.__id); fileCache.delete(this.__id); } return; }
+    if (typeOf(this) === 'file') { if (String(v) === '') { N(OP.clearFiles, this.__sarko_id); fileCache.delete(this.__sarko_id); } return; }
     this.setAttribute('value', v == null ? '' : String(v));
   });
   def(P, 'defaultValue', function () { return this.localName === 'textarea' ? this.textContent : attr(this, 'value') || ''; }, function (v) { if (this.localName === 'textarea') this.textContent = v; else this.setAttribute('value', v); });
@@ -279,7 +279,7 @@ for (const P of [Input.prototype, TextArea.prototype]) {
   def(P, 'selectionEnd', function () { return this.value.length; }, function () {});
   def(P, 'labels', function () { const id = this.id; return document.querySelectorAll('label').filter((l) => (id && attr(l, 'for') === id) || l.contains(this)); });
 }
-def(Input.prototype, 'checked', function () { return !!N(OP.checked, this.__id); }, function (v) {
+def(Input.prototype, 'checked', function () { return !!N(OP.checked, this.__sarko_id); }, function (v) {
   v = !!v;
   if (v && typeOf(this) === 'radio' && this.name) {
     const f = this.form;
@@ -301,10 +301,10 @@ def(TextArea.prototype, 'textLength', function () { return this.value.length; })
 const optionsOf = (s) => s.querySelectorAll('option');
 def(Select.prototype, 'options', function () { const o = optionsOf(this); o.item = (i) => o[i] || null; o.namedItem = (n) => o.find((x) => x.id === n || x.getAttribute('name') === n) || null; o.add = (opt, before) => this.add(opt, before); o.remove = (i) => this.remove(i); return o; });
 def(Select.prototype, 'length', function () { return optionsOf(this).length; });
-def(Select.prototype, 'selectedOptions', function () { const ids = N(OP.selected, this.__id); return optionsOf(this).filter((o) => ids.includes(o.__id)); });
+def(Select.prototype, 'selectedOptions', function () { const ids = N(OP.selected, this.__sarko_id); return optionsOf(this).filter((o) => ids.includes(o.__sarko_id)); });
 def(Select.prototype, 'selectedIndex', function () {
-  const ids = N(OP.selected, this.__id);
-  return optionsOf(this).findIndex((o) => ids.includes(o.__id));
+  const ids = N(OP.selected, this.__sarko_id);
+  return optionsOf(this).findIndex((o) => ids.includes(o.__sarko_id));
 }, function (i) { optionsOf(this).forEach((o, j) => o.toggleAttribute('selected', j === Number(i))); });
 def(Select.prototype, 'value', function () { const s = this.selectedOptions[0]; return s ? s.value : ''; }, function (v) {
   v = String(v);
@@ -321,7 +321,7 @@ def(Option.prototype, 'text', function () { return this.textContent.replace(/\s+
 def(Option.prototype, 'label', function () { return attr(this, 'label') || this.text; });
 def(Option.prototype, 'selected', function () {
   const s = this.closest('select');
-  return s ? N(OP.selected, s.__id).includes(this.__id) : this.hasAttribute('selected');
+  return s ? N(OP.selected, s.__sarko_id).includes(this.__sarko_id) : this.hasAttribute('selected');
 }, function (v) {
   const s = this.closest('select');
   if (v && s && !s.multiple) for (const o of optionsOf(s)) if (o !== this) o.toggleAttribute('selected', false);
@@ -425,7 +425,7 @@ def(Form.prototype, 'noValidate', function () { return this.hasAttribute('novali
 Form.prototype.checkValidity = function () { return check(this, false); };
 Form.prototype.reportValidity = function () { return check(this, true); };
 // form.submit(): no submit event, no validation.
-Form.prototype.submit = function () { N(OP.submit, this.__id, -1); };
+Form.prototype.submit = function () { N(OP.submit, this.__sarko_id, -1); };
 Form.prototype.requestSubmit = function (submitter) {
   if (submitter != null && (!isSubmitter(submitter) || submitter.form !== this)) throw new (globalThis.DOMException || Error)('The specified element is not a submit button of this form', 'NotFoundError');
   submitForm(this, submitter || null);
@@ -452,7 +452,7 @@ function submitForm(form, submitter) {
   form.__submitting = true;
   let go;
   try { go = fire(form, 'submit', { bubbles: true, cancelable: true, submitter }, SubmitEvent); } finally { form.__submitting = false; }
-  if (go) N(OP.submit, form.__id, submitter ? submitter.__id : -1);
+  if (go) N(OP.submit, form.__sarko_id, submitter ? submitter.__sarko_id : -1);
 }
 
 // ---------------------------------------------------------------------------- default actions
@@ -475,8 +475,8 @@ function control(el, ev) {
   const t = typeOf(el);
   if (el.localName === 'input' && t === 'file') {
     ev.preventDefault();
-    pickers.set(el.__id, el);
-    N(OP.pickFiles, el.__id, el.hasAttribute('multiple') ? 1 : 0);
+    pickers.set(el.__sarko_id, el);
+    N(OP.pickFiles, el.__sarko_id, el.hasAttribute('multiple') ? 1 : 0);
     return;
   }
   const form = el.form;
@@ -552,7 +552,7 @@ const history = {
   forward() { N(OP.go, 1); },
   go(n) { N(OP.go, Number(n) | 0); },
 };
-globalThis.History = globalThis.History || function History() {};
+globalThis.History = Object.hasOwn(globalThis, 'History') ? globalThis.History : function History() {};
 Object.setPrototypeOf(history, globalThis.History.prototype);
 try { Object.defineProperty(globalThis, 'history', { get: () => history, set() {}, configurable: true }); } catch (e) { globalThis.history = history; }
 

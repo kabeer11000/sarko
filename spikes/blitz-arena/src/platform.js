@@ -45,7 +45,7 @@
 
   // Tree navigation is native (src/bindings, logical tree through shadow roots).
   Object.defineProperties(Node.prototype, {
-    isConnected: { get() { return !!N(47, this.__id); }, configurable: true },
+    isConnected: { get() { return !!N(47, this.__sarko_id); }, configurable: true },
   });
   Node.prototype.getRootNode = function (opts) {
     let n = this;
@@ -98,7 +98,7 @@
   // Pointer capture (Pointer Events 3), native: Blitz retargets the pointer's events to the
   // element and fires gotpointercapture / lostpointercapture (op pointerCapture).
   const capture = (el, id, mode) => {
-    const r = N(OP.pointerCapture, el.__id, Number(id), mode);
+    const r = N(OP.pointerCapture, el.__sarko_id, Number(id), mode);
     if (r === -1) throw new DOMException("Failed to execute 'setPointerCapture': No active pointer with the given id is found.", 'NotFoundError');
     if (r === -2) throw new DOMException("Failed to execute 'setPointerCapture': The element is not connected.", 'InvalidStateError');
     return r === 1;
@@ -151,7 +151,7 @@
   }
   // --- ChildNode / ParentNode mixins (https://dom.spec.whatwg.org/#interface-childnode) ---
   // "Convert nodes into a node": strings become Text nodes; several nodes go in a fragment.
-  const isNode = (n) => n !== null && typeof n === 'object' && n.__id !== undefined;
+  const isNode = (n) => n !== null && typeof n === 'object' && n.__sarko_id !== undefined;
   const intoNode = (nodes) => {
     const ns = nodes.map((n) => (isNode(n) ? n : document.createTextNode(String(n))));
     if (ns.length === 1) return ns[0];
@@ -287,7 +287,7 @@
     Object.defineProperty(DocumentFragment.prototype, k, Object.getOwnPropertyDescriptor(Element.prototype, k));
   }
   class ShadowRoot extends DocumentFragment {
-    get host() { return wrap(N(46, this.__id, 0)); }
+    get host() { return wrap(N(46, this.__sarko_id, 0)); }
     get mode() { return this.__mode || 'open'; }
     get activeElement() { return null; }
     get delegatesFocus() { return false; }
@@ -355,7 +355,7 @@
   function upgrade(el, C) {
     if (el.__ce) return;
     // HTML "upgrade an element" step 5: a definition that disables shadow cannot take a host.
-    if (C.__noShadow && N(46, el.__id, 1) >= 0) { el.__ce = 'failed'; report(new DOMException('Cannot upgrade a shadow host to a custom element that disables shadow.', 'NotSupportedError')); return; }
+    if (C.__noShadow && N(46, el.__sarko_id, 1) >= 0) { el.__ce = 'failed'; report(new DOMException('Cannot upgrade a shadow host to a custom element that disables shadow.', 'NotSupportedError')); return; }
     el.__ce = 'pending';
     upgrading = el;
     try {
@@ -402,7 +402,7 @@
   });
   def('HTMLVideoElement', ['video'], class extends Media {});
   def('HTMLAudioElement', ['audio'], class extends Media {});
-  def('HTMLTemplateElement', ['template'], class extends HTMLElement { get content() { return wrap(N(44, this.__id)); } });
+  def('HTMLTemplateElement', ['template'], class extends HTMLElement { get content() { return wrap(N(44, this.__sarko_id)); } });
   def('HTMLSlotElement', ['slot'], class extends HTMLElement {
     get name() { return this.getAttribute('name') || ''; }
     assignedNodes(opts) {
@@ -428,11 +428,11 @@
   class SVGGraphicsElement extends SVGElement {}
   const noPath = () => new DOMException("The element's path is empty or cannot be measured.", 'InvalidStateError');
   class SVGGeometryElement extends SVGGraphicsElement {
-    getTotalLength() { const v = N(OP.svgGeometry, this.__id, 0, 0); if (v === null) throw noPath(); return v; }
+    getTotalLength() { const v = N(OP.svgGeometry, this.__sarko_id, 0, 0); if (v === null) throw noPath(); return v; }
     getPointAtLength(distance) {
       const d = Number(distance);
       if (!Number.isFinite(d)) throw new TypeError("Failed to execute 'getPointAtLength': The provided float value is non-finite.");
-      const p = N(OP.svgGeometry, this.__id, 1, d);
+      const p = N(OP.svgGeometry, this.__sarko_id, 1, d);
       if (p === null) throw noPath();
       return new DOMPoint(p[0], p[1]);
     }
@@ -548,19 +548,19 @@
     if (!registry.size) return origInsert.call(this, c, r);
     c = adopt(c);
     const nodes = c instanceof DocumentFragment ? c.childNodes : [c];
-    const gone = nodes.flatMap((n) => customIn(n.__id));
+    const gone = nodes.flatMap((n) => customIn(n.__sarko_id));
     const out = origInsert.call(this, c, r);
     for (const el of gone) call(el, 'disconnectedCallback');
     const connected = this.isConnected;
-    for (const n of nodes) react(n.__id, connected);
+    for (const n of nodes) react(n.__sarko_id, connected);
     return out;
   });
   hooks.wrap('Node.appendChild', () => function (c) {
-    if (!c || c.__id === undefined) throw new TypeError("Failed to execute 'appendChild' on 'Node': parameter 1 is not of type 'Node'.");
+    if (!c || c.__sarko_id === undefined) throw new TypeError("Failed to execute 'appendChild' on 'Node': parameter 1 is not of type 'Node'.");
     return this.insertBefore(c, null);
   });
   hooks.wrap('Node.removeChild', (origRemoveChild) => function (c) {
-    const gone = registry.size && c ? customIn(c.__id) : [];
+    const gone = registry.size && c ? customIn(c.__sarko_id) : [];
     const out = origRemoveChild.call(this, c);
     for (const el of gone) call(el, 'disconnectedCallback');
     return out;
@@ -568,25 +568,25 @@
   NP.remove = function () { const p = this.parentNode; if (p) p.removeChild(this); };
   NP.cloneNode = function (deep) {
     if (this.nodeType === 9) return this;
-    const inert = N(50, this.__id); // a clone stays in the template contents' inert document
+    const inert = N(50, this.__sarko_id); // a clone stays in the template contents' inert document
     pendingIs = this.__is || null; // HTML clone: the copy keeps the is value
-    const c = wrap(N(43, this.__id, deep ? 1 : 0));
+    const c = wrap(N(43, this.__sarko_id, deep ? 1 : 0));
     pendingIs = null;
     if (c && !inert) {
       // A customized built-in copy has no is attribute to be found by: upgrade it directly.
       if (c.__is && !c.__ce) { const C = defFor(c.localName, c.__is); if (C) upgrade(c, C); }
-      react(c.__id, false, true);
+      react(c.__sarko_id, false, true);
     }
     return c;
   };
   for (const key of ['Element.innerHTML', 'Node.textContent']) {
     hooks.wrap(key, (set) => function (v) {
       if (!registry.size || this.nodeType === 3 || this.nodeType === 7 || this.nodeType === 8) return set.call(this, v);
-      const gone = this.childNodes.flatMap((n) => customIn(n.__id));
+      const gone = this.childNodes.flatMap((n) => customIn(n.__sarko_id));
       set.call(this, v);
       for (const el of gone) call(el, 'disconnectedCallback');
       const connected = this.isConnected;
-      for (const n of this.childNodes) react(n.__id, connected);
+      for (const n of this.childNodes) react(n.__sarko_id, connected);
     });
   }
   // The same accessor (its fast setter runs the Element.innerHTML chain while observed).
@@ -620,7 +620,7 @@
     return Array.from(v, String);
   };
   let defining = false;
-  hooks.ceDisablesShadow = (el) => { const C = defFor(el.localName, isOf(el, el.__id)); return !!(C && C.__noShadow); };
+  hooks.ceDisablesShadow = (el) => { const C = defFor(el.localName, isOf(el, el.__sarko_id)); return !!(C && C.__noShadow); };
   globalThis.customElements = {
     define(name, C, options) {
       if (typeof C !== 'function' || !isCtor(C)) throw new TypeError("Failed to execute 'define' on 'CustomElementRegistry': parameter 2 is not a constructor.");
@@ -683,16 +683,16 @@
       if (registry.has(name)) return Promise.resolve(registry.get(name));
       return new Promise((res) => { const l = waiting.get(name) || []; l.push(res); waiting.set(name, l); });
     },
-    upgrade(root) { if (root) react(root.__id, false, true); },
+    upgrade(root) { if (root) react(root.__sarko_id, false, true); },
   };
   globalThis.CustomElementRegistry = function CustomElementRegistry() {};
 
   EP.attachShadow = function (init) {
-    const r = wrap(N(45, this.__id));
+    const r = wrap(N(45, this.__sarko_id));
     r.__mode = (init && init.mode) || 'open';
     return r;
   };
-  Object.defineProperty(EP, 'shadowRoot', { get() { const r = wrap(N(46, this.__id, 1)); return r && r.__mode !== 'closed' ? r : null; }, configurable: true });
+  Object.defineProperty(EP, 'shadowRoot', { get() { const r = wrap(N(46, this.__sarko_id, 1)); return r && r.__mode !== 'closed' ? r : null; }, configurable: true });
   Object.defineProperty(EP, 'assignedSlot', { get() { const p = this.parentNode; const r = p && p.shadowRoot; if (!r) return null; const name = this.getAttribute('slot') || ''; return r.querySelectorAll('slot').find((s) => (s.getAttribute('name') || '') === name) || null; }, configurable: true });
 
   const created = (id) => { creating = true; try { return wrap(id); } finally { creating = false; } };
@@ -703,7 +703,7 @@
     try { return created(N(OP.create, String(t), ns == null ? '' : String(ns))); } finally { pendingIs = null; } };
   document.createComment = (t) => wrap(N(42, t == null ? '' : String(t)));
   // Importing into this document upgrades the copies (template stamping), even from inert contents.
-  document.importNode = (n, deep) => { const c = wrap(N(43, n.__id, deep ? 1 : 0)); if (c) react(c.__id, false, true); return c; };
+  document.importNode = (n, deep) => { const c = wrap(N(43, n.__sarko_id, deep ? 1 : 0)); if (c) react(c.__sarko_id, false, true); return c; };
   document.adoptNode = (n) => { if (n.parentNode) n.remove(); return n; };
   document.createRange = () => ({
     setStart() {}, setEnd() {}, setStartBefore() {}, setEndAfter() {}, selectNode() {}, selectNodeContents() {}, collapse() {}, deleteContents() {},
@@ -738,7 +738,7 @@
     return { nodeType: 9, nodeName: '#document', documentElement: html, head, body, title: title || '', defaultView: null, readyState: 'complete',
       contentType: 'text/html', compatMode: parsed && parsed[1] ? 'BackCompat' : 'CSS1Compat', URL: 'about:blank', documentURI: 'about:blank', location: null, characterSet: 'UTF-8', charset: 'UTF-8', inputEncoding: 'UTF-8',
       createElement(...a) { const e = mk.apply(this, a); inertEls.add(e); return e; }, createElementNS: noUpgrade(document.createElementNS), createTextNode: document.createTextNode, createComment: document.createComment,
-      createProcessingInstruction: document.createProcessingInstruction, createDocumentFragment: document.createDocumentFragment, importNode: noUpgrade((n, d) => wrap(N(43, n.__id, d ? 1 : 0))), adoptNode: document.adoptNode,
+      createProcessingInstruction: document.createProcessingInstruction, createDocumentFragment: document.createDocumentFragment, importNode: noUpgrade((n, d) => wrap(N(43, n.__sarko_id, d ? 1 : 0))), adoptNode: document.adoptNode,
       createTreeWalker: document.createTreeWalker, createRange: document.createRange, querySelector: q('querySelector'), querySelectorAll: q('querySelectorAll'),
       getElementById: (id) => root.querySelector('#' + CSS.escape(String(id))), getElementsByTagName: q('getElementsByTagName'), addEventListener() {}, removeEventListener() {} };
   }
@@ -771,7 +771,7 @@
   Object.defineProperty(NP, 'ownerDocument', {
     get() {
       if (this.nodeType === 9) return null;
-      if (!N(50, this.__id)) return document;
+      if (!N(50, this.__sarko_id)) return document;
       return templateDoc || (templateDoc = inertDocument(''));
     },
     configurable: true,
@@ -858,7 +858,7 @@
   // #dom-img-naturalwidth: the natural size when completely available, else 0.
   if (globalThis.HTMLImageElement) {
     const IP = globalThis.HTMLImageElement.prototype;
-    const st = (el) => N(OP.imageState, el.__id);
+    const st = (el) => N(OP.imageState, el.__sarko_id);
     Object.defineProperties(IP, {
       complete: { get() { return st(this)[2] !== 1; }, configurable: true, enumerable: true },
       naturalWidth: { get() { return st(this)[0]; }, configurable: true, enumerable: true },
@@ -977,7 +977,7 @@
       for (const k of ["startContainer", "startOffset", "endContainer", "endOffset"]) if (init[k] === undefined) throw new TypeError("Failed to construct 'StaticRange': required member " + k + " is undefined.");
       const sc = init.startContainer, ec = init.endContainer;
       for (const n of [sc, ec]) {
-        if (!n || n.__id === undefined) throw new TypeError("Failed to construct 'StaticRange': member is not of type 'Node'.");
+        if (!n || n.__sarko_id === undefined) throw new TypeError("Failed to construct 'StaticRange': member is not of type 'Node'.");
         if (n.nodeType === 10 || n.nodeType === 2) throw new DOMException("The container is a DocumentType or Attr.", "InvalidNodeTypeError");
       }
       this.#sc = sc; this.#so = Number(init.startOffset) >>> 0; this.#ec = ec; this.#eo = Number(init.endOffset) >>> 0;
@@ -1061,7 +1061,7 @@
     const own = ETP[k];
     ETP[k] = function (...a) {
       if (this === globalThis || this === undefined) return globalThis[k](...a);
-      if (this.__id !== undefined) return globalThis.Node.prototype[k].apply(this, a);
+      if (this.__sarko_id !== undefined) return globalThis.Node.prototype[k].apply(this, a);
       return own.apply(this, a);
     };
   }

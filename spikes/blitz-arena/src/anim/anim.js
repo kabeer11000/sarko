@@ -14,7 +14,7 @@
 
   const timeline = { get currentTime() { return now; } };
   try { Object.defineProperty(document, 'timeline', { configurable: true, get: () => timeline }); } catch (e) {}
-  globalThis.DocumentTimeline = globalThis.DocumentTimeline || function DocumentTimeline() { return timeline; };
+  globalThis.DocumentTimeline = Object.hasOwn(globalThis, 'DocumentTimeline') ? globalThis.DocumentTimeline : function DocumentTimeline() { return timeline; };
 
   class Emitter {
     constructor() { this._l = {}; }
@@ -47,8 +47,8 @@
     get currentTime() { return now - this.startTime; }
     pause() {} play() {} cancel() {} finish() {} reverse() {} persist() {} commitStyles() {}
   }
-  const CSSAnimation = (globalThis.CSSAnimation = globalThis.CSSAnimation || class CSSAnimation extends CSSAnim {});
-  const CSSTransition = (globalThis.CSSTransition = globalThis.CSSTransition || class CSSTransition extends CSSAnim {});
+  const CSSAnimation = (globalThis.CSSAnimation = Object.hasOwn(globalThis, 'CSSAnimation') ? globalThis.CSSAnimation : class CSSAnimation extends CSSAnim {});
+  const CSSTransition = (globalThis.CSSTransition = Object.hasOwn(globalThis, 'CSSTransition') ? globalThis.CSSTransition : class CSSTransition extends CSSAnim {});
 
   function onCss(id, el, type, name, pseudo) {
     const trans = type.startsWith('transition');
@@ -272,7 +272,7 @@
     return a;
   };
   const waOf = (el) => (el.__sarko_wa || []).filter((a) => a._state === 'running' || a._state === 'paused' || (a._state === 'finished' && a._name));
-  const cssOf = (el) => [...(css.get(el.__id) || new Map()).values()];
+  const cssOf = (el) => [...(css.get(el.__sarko_id) || new Map()).values()];
   EP.getAnimations = function (o) {
     const out = [...cssOf(this), ...waOf(this)];
     if (o && o.subtree) for (const d of this.querySelectorAll('*')) out.push(...cssOf(d), ...waOf(d));

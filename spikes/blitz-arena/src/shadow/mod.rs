@@ -27,6 +27,12 @@ pub struct Shadow {
     pub(crate) lparent: HashMap<u64, u64>,
     /// style element -> hash of the text we last wrote into it
     scoped: HashMap<u64, u64>,
+    /// Scoping is by host tag, so every instance of a component gets the same scoped CSS
+    /// (Reddit: 1290 shadow <style>s, 122 MB, 85 distinct). One element per distinct text
+    /// carries it; the copies stay empty. css hash -> (carrier element, css); element -> css
+    /// hash for the empty copies, so one is promoted when the carrier leaves the document.
+    canon: HashMap<u64, (u64, String)>,
+    copies: HashMap<u64, u64>,
     /// shadow root -> its flags (html::CLOSED etc.; DOM "shadow root" mode, delegates focus,
     /// clonable, serializable, declarative, slot assignment). Absent = open, all false.
     pub(crate) flags: HashMap<u64, u32>,
@@ -131,6 +137,9 @@ impl Shadow {
             affected.extend(self.host_of_tree(doc, p));
         }
         detach(doc, n);
+        if !self.canon.is_empty() {
+            self.promote_copies(doc); // the removed subtree may have held a shared style's carrier
+        }
         affected
     }
     /// Logical insert of `nodes` into `parent` before `before`. Returns hosts to redistribute.
@@ -278,20 +287,62 @@ impl Shadow {
         }
         // Approximate style scoping for <style> elements of this shadow tree.
         let tag = doc.get_node(nid(host)).and_then(|n| n.element_data()).map(|e| e.name.local.to_string()).unwrap_or_default();
+        self.promote_copies(doc);
         let found = doc.query_selector_all_in(rid, "style").map(|v| v.to_vec()).unwrap_or_default();
         for st in in_tree(self, doc, found) {
+            let k = st.as_u64();
             let text = doc.get_node(st).map(|n| n.text_content()).unwrap_or_default();
             let h = hash_str(&text);
-            if self.scoped.get(&st.as_u64()) == Some(&h) {
+            if self.scoped.get(&k) == Some(&h) {
                 continue;
             }
+            self.copies.remove(&k);
             let css = scope_css(&text, &tag);
-            self.scoped.insert(st.as_u64(), hash_str(&css));
-            let mut m = doc.mutate();
-            m.remove_and_drop_all_children(st);
-            let t = m.create_text_node(&css);
-            m.append_children(st, &[t]);
+            let ch = hash_str(&css);
+            // ponytail: an empty copy drops a repeat of rules already in the cascade, which only
+            // moves where identical rules sit in source order; per-root cascade data (as
+            // browsers keep) is the real upgrade.
+            let carried = self.canon.get(&ch).is_some_and(|&(c, _)| c != k && self.carries(doc, c, ch));
+            let written = if carried {
+                self.copies.insert(k, ch);
+                String::new()
+            } else {
+                self.canon.insert(ch, (k, css.clone()));
+                css
+            };
+            self.scoped.insert(k, hash_str(&written));
+            set_text(doc, st, &written);
         }
+    }
+
+    /// `c` is in the document and still holds the scoped CSS hashed `ch`.
+    fn carries(&self, doc: &BaseDocument, c: u64, ch: u64) -> bool {
+        // The carrier's recorded text hash is the hash of the CSS it was given (`ch`).
+        self.scoped.get(&c) == Some(&ch) && !self.copies.contains_key(&c) && doc.get_node(nid(c)).is_some_and(|n| n.flags.is_in_document())
+    }
+
+    /// Carriers that left the document (or changed text) hand their CSS to a connected copy.
+    fn promote_copies(&mut self, doc: &mut BaseDocument) {
+        let lost: Vec<u64> = self.canon.iter().filter(|&(&ch, &(c, _))| !self.carries(doc, c, ch)).map(|(&ch, _)| ch).collect();
+        for ch in lost {
+            let Some((_, css)) = self.canon.remove(&ch) else { continue };
+            let heir = self.copies.iter().find(|&(&e, &h)| h == ch && doc.get_node(nid(e)).is_some_and(|n| n.flags.is_in_document())).map(|(&e, _)| e);
+            self.copies.retain(|&e, _| doc.get_node(nid(e)).is_some());
+            let Some(e) = heir else { continue };
+            self.copies.remove(&e);
+            self.scoped.insert(e, hash_str(&css));
+            set_text(doc, nid(e), &css);
+            self.canon.insert(ch, (e, css));
+        }
+    }
+}
+
+fn set_text(doc: &mut BaseDocument, st: NodeId, text: &str) {
+    let mut m = doc.mutate();
+    m.remove_and_drop_all_children(st);
+    if !text.is_empty() {
+        let t = m.create_text_node(text);
+        m.append_children(st, &[t]);
     }
 }
 

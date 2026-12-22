@@ -9,7 +9,7 @@
   const hooks = W.__sarko_webstd.hooks;
   const EP = W.Element.prototype, SRP = W.ShadowRoot.prototype;
   const CLOSED = 1, DELEGATES = 2, CLONABLE = 4, SERIALIZABLE = 8, MANUAL = 32, AVAIL = 64;
-  const flags = (r) => N(903, r.__id);
+  const flags = (r) => N(903, r.__sarko_id);
   const dict = (v, what) => {
     if (v === undefined || v === null) return {};
     if (typeof v !== 'object' && typeof v !== 'function') throw new TypeError(what + ': parameter is not an object.');
@@ -32,12 +32,12 @@
     const f = (mode === 'closed' ? CLOSED : 0) | (delegatesFocus ? DELEGATES : 0) | (clonable ? CLONABLE : 0) | (serializable ? SERIALIZABLE : 0) | (sa === 'manual' ? MANUAL : 0);
     // DOM attach a shadow root: available to element internals when the host is custom or being constructed.
     const avail = this.__ce === 'custom' || this.__ce === 'pending' ? AVAIL : 0;
-    const r = N(902, this.__id, f | avail);
+    const r = N(902, this.__sarko_id, f | avail);
     if (typeof r === 'string') throw new DOMException(what + ': This element does not support attachShadow.', r);
     return wrap(r);
   });
   getter(EP, 'shadowRoot', function () {
-    const r = wrap(N(46, this.__id, 1));
+    const r = wrap(N(46, this.__sarko_id, 1));
     return r && !(flags(r) & CLOSED) ? r : null;
   });
 
@@ -56,10 +56,10 @@
       if (o.shadowRoots === null || typeof o.shadowRoots !== 'object' || typeof o.shadowRoots[Symbol.iterator] !== 'function') throw new TypeError("Failed to execute 'getHTML': The provided value cannot be converted to a sequence.");
       roots = Array.from(o.shadowRoots, (r) => {
         if (!(r instanceof W.ShadowRoot)) throw new TypeError("Failed to execute 'getHTML': Failed to convert value to 'ShadowRoot'.");
-        return r.__id;
+        return r.__sarko_id;
       });
     }
-    return N(900, this.__id, ser ? 2 : 0, roots.join(','));
+    return N(900, this.__sarko_id, ser ? 2 : 0, roots.join(','));
   }
   method(EP, 'getHTML', getHTML);
   method(SRP, 'getHTML', getHTML);
@@ -111,7 +111,7 @@
   // closed-tree flags; prelude.js dispatch runs it.
   D.path = (id, ev) => {
     const rt = ev && ev.relatedTarget;
-    const rid = rt && typeof rt === 'object' && '__id' in rt ? rt.__id : -1;
+    const rid = rt && typeof rt === 'object' && '__sarko_id' in rt ? rt.__sarko_id : -1;
     const v = N(906, id, ev && ev.composed ? 1 : 0, rid);
     const n = v[0];
     if (n === -2) return { ids: [], targets: [], flags: [], after: wrap(id), rels: null };
@@ -155,7 +155,7 @@
     const slottable = (n) => n.nodeType === 1 || n.nodeType === 3;
     const inShadow = (n) => n.getRootNode() instanceof W.ShadowRoot;
     const flat = (slot, out) => {
-      let list = N(907, slot.__id).map(wrap);
+      let list = N(907, slot.__sarko_id).map(wrap);
       if (!list.length) list = Array.from(slot.childNodes).filter(slottable);
       for (const n of list) {
         if (n instanceof W.HTMLSlotElement && inShadow(n)) flat(n, out);
@@ -165,19 +165,19 @@
     };
     method(SP, 'assignedNodes', function assignedNodes(options) {
       const o = dict(options, "Failed to execute 'assignedNodes'");
-      if (!o.flatten) return N(907, this.__id).map(wrap);
+      if (!o.flatten) return N(907, this.__sarko_id).map(wrap);
       return inShadow(this) ? flat(this, []) : [];
     });
     method(SP, 'assignedElements', function assignedElements(options) { return this.assignedNodes(options).filter((n) => n.nodeType === 1); });
     method(SP, 'assign', function assign(...nodes) {
       for (const n of nodes) if (!n || (n.nodeType !== 1 && n.nodeType !== 3)) throw new TypeError("Failed to execute 'assign' on 'HTMLSlotElement': parameter is not of type 'Element' or 'Text'.");
-      N(908, this.__id, nodes.map((n) => n.__id).join(','));
+      N(908, this.__sarko_id, nodes.map((n) => n.__sarko_id).join(','));
     });
     getter(SP, 'name', function () { return this.getAttribute('name') || ''; });
     const nameDesc = Object.getOwnPropertyDescriptor(SP, 'name');
     Object.defineProperty(SP, 'name', { get: nameDesc.get, set(v) { this.setAttribute('name', String(v)); }, enumerable: true, configurable: true });
   }
-  const assignedSlot = { get() { return wrap(N(909, this.__id, 1)); }, enumerable: true, configurable: true };
+  const assignedSlot = { get() { return wrap(N(909, this.__sarko_id, 1)); }, enumerable: true, configurable: true };
   Object.defineProperty(EP, 'assignedSlot', assignedSlot);
   if (W.Text) Object.defineProperty(W.Text.prototype, 'assignedSlot', assignedSlot);
   // Called by the engine after an op changed some slot's assigned nodes (shadow/slots.rs).
@@ -191,7 +191,7 @@
   // outerHTML: the node itself, serialized natively (logical tree, spec escaping).
   const outer = Object.getOwnPropertyDescriptor(EP, 'outerHTML');
   Object.defineProperty(EP, 'outerHTML', {
-    get() { return N(900, this.__id, 1, ''); },
+    get() { return N(900, this.__sarko_id, 1, ''); },
     set: outer && outer.set,
     enumerable: true,
     configurable: true,

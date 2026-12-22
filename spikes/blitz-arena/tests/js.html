@@ -11,6 +11,7 @@ body { font-family: sans-serif; margin: 20px }
 <noscript><p id="nojs">shown without JS only</p></noscript>
 <div id="later"></div>
 <div id="fetched"></div>
+<h2 id="History" hidden>History</h2><span id="Storage" hidden></span>
 <my-card id="card"></my-card>
 <script>
   const results = document.getElementById('results');
@@ -99,6 +100,22 @@ body { font-family: sans-serif; margin: 20px }
   box.click();
   check('events', clicked);
   check('getBoundingClientRect', typeof box.getBoundingClientRect().width === 'number');
+  // compat: an element id never shadows an interface the boot scripts define (Wikipedia's
+  // <h2 id="History">), and pages own node.__id (Lit stores reactive property `id` there: Reddit).
+  check('named access does not shadow History/Storage; pages own node.__id', (() => { 'use strict'; const d = document.createElement('div'); let ok; try { d.__id = 7; box.appendChild(d); ok = d.__id === 7 && d.parentNode === box && d.isConnected; d.remove(); } catch (e) { ok = false; } return ok && typeof History === 'function' && history instanceof History && typeof Storage === 'function' && window.History !== document.getElementById('History'); })());
+  // compat: identical scoped shadow styles are kept once (Reddit: 1290 copies, 122 MB of CSS);
+  // a copy takes the CSS over when the element carrying it leaves the document.
+  check('shared shadow <style> survives its first carrier leaving', (() => {
+    customElements.define('x-dup-style', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<style>p { color: rgb(1, 2, 3) }</style><p>t</p>'; } });
+    const col = (el) => getComputedStyle(el.shadowRoot.querySelector('p')).color;
+    const a = document.createElement('x-dup-style'); document.body.append(a);
+    const b = document.createElement('x-dup-style'); document.body.append(b);
+    const both = col(a) === 'rgb(1, 2, 3)' && col(b) === 'rgb(1, 2, 3)';
+    a.remove();
+    const after = col(b) === 'rgb(1, 2, 3)';
+    b.remove();
+    return both && after;
+  })());
   customElements.define('my-card', class extends HTMLElement {
     connectedCallback() { this.textContent = 'custom element upgraded'; }
   });
