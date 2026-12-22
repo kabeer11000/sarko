@@ -41,9 +41,10 @@
   // WebIDL names: an operation's function is named after it, an attribute's accessors
   // "get <name>" / "set <name>". Boot scripts define many as arrows or computed methods; name
   // the ones on the objects pages inspect (a function already installed under its own name, an
-  // alias, keeps it).
+  // alias, keeps it). No page code has run yet, so every function found here is a boot script's
+  // or an engine built-in (named already); asking isPlatform would compile each lazy function.
   const named = (o, f, n, k) => {
-    if (typeof f !== 'function' || f.name === n || /^[A-Z]/.test(f.name || n) && Object.prototype.hasOwnProperty.call(f, 'prototype') || !isPlatform(f)) return;
+    if (typeof f !== 'function' || f.name === n || /^[A-Z]/.test(f.name || n) && Object.prototype.hasOwnProperty.call(f, 'prototype')) return;
     if (k && f.name && o[f.name] === f) return;
     try { Object.defineProperty(f, 'name', { value: n, configurable: true }); } catch (e) {}
   };
@@ -60,7 +61,8 @@
     'Performance', 'HTMLCanvasElement', 'CanvasRenderingContext2D', 'WebGLRenderingContext', 'WebGL2RenderingContext', 'OffscreenCanvas', 'HTMLIFrameElement', 'HTMLMediaElement',
     'HTMLVideoElement', 'MediaSource', 'SourceBuffer', 'Event', 'UIEvent', 'MouseEvent', 'KeyboardEvent', 'XMLHttpRequest', 'Storage', 'Crypto', 'SubtleCrypto', 'Permissions',
     'MediaDevices', 'MediaCapabilities', 'UserActivation', 'NavigatorUAData', 'Notification', 'PluginArray', 'MimeTypeArray', 'Intl', 'Request', 'Response', 'Headers', 'URL']) {
-    const C = g[n];
+    // Lazily built APIs (canvas, WebGL, ...) stay unbuilt: a getter is skipped, not called.
+    const d = Object.getOwnPropertyDescriptor(g, n), C = d && d.value;
     if (typeof C === 'function') { nameAll(C.prototype); nameAll(C); }
   }
 })();

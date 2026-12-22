@@ -133,6 +133,19 @@ the rest are Chromium-only or own-property reads the tracer cannot see). Experim
 - Shared with recaptcha: the same environment (toString across realms, @@toStringTag, iframe
   readiness, screen/DPR consistency) is what reCAPTCHA's scripts read.
 
+### Boot cost (per document, release, example.com, 7 alternating runs, medians)
+SARKO_BOOT_PROFILE: base (316e5bf2) 94.0 ms, youtube branch 99.4 ms (+5.4 ms, +5.7%).
+conform-last.js costs 8.0 ms (conform.js went 6.2 -> 3.1). It was 33 ms in the first version:
+the naming pass asked `__sarko_platform_fn` about ~2200 functions and JS_GetFunctionScript
+compiled every lazy one; at boot no page code has run, so the pass now skips that check and
+does not call the getters of lazily built APIs. Remaining cost is ~1100 `name` redefinitions;
+ponytail: the upgrade is naming the functions where boot scripts define them.
+
+### MSE readiness policy
+Open-ended MSE (no endOfStream) reports HAVE_ENOUGH_DATA only with 10 s buffered ahead
+(fixed lookahead, not a download-rate estimate); autoplay starts at HAVE_FUTURE_DATA, as in
+Chromium. WPT media-source 126 -> 145 of 579, no regressions.
+
 ## Coordination (2026-12-23)
 Already implemented on the youtube branch (recaptcha's "Shared findings" lists some of these; do
 not redo them): BarProp locationbar/menubar/personalbar/scrollbars/statusbar/toolbar,
