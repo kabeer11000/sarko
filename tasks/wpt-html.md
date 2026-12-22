@@ -93,6 +93,34 @@ Base = lead's master build (db07e52c era), same machine, `--wpt html/semantics/`
   (JavaScript MIME type essence match), and scripts inserted through the DOM while a parser
   script runs now run at once; only document.write'n scripts wait (op 1195 flags the write).
 
+- Fragment-parsed scripts (innerHTML, insertAdjacentHTML, setHTMLUnsafe) are "already
+  started" and never run; clones copy the flag. setHTMLUnsafe(html, {runScripts: true})
+  (whatwg/html#12495) leaves them runnable (op 1196); Document.parseHTMLUnsafe marks its
+  scripts started (scripting disabled, op 1197). currentScript is null for shadow-tree
+  scripts and nested executions restore the previous value (prelude.js stack).
+
+### Final numbers (base = lead build 2026-12-22, same machine, 6 jobs)
+- html/semantics: base 4956/18743 -> 11064/18810 (+6108 passes; +6155 subtests gained,
+  every remaining "regression" below). Per directory: popovers +3677, forms +1674,
+  interactive-elements +270, scripting-1 +260, the-button-element +226, embedded-content +44,
+  interestfor +3, selectors +1.
+- dom/, shadow-dom/, custom-elements/, html/interaction/, html/editing/, html/webappapis/:
+  base 22684 -> 22840 passes (+156; setHTMLUnsafe runScripts +4, Document-prototype-currentScript
+  +2, dom/nodes insertion-removing-steps +12, reference-target +137, ...).
+- Remaining subtest "regressions", each rerun alone on both exes:
+  - setHTMLUnsafe-runScripts "sanitizer can remove scripts" (x2): passed on base only because
+    DOM-inserted scripts were deferred; needs the Sanitizer API (removeElements).
+  - Document.currentScript.html: depends on how fast `some.nonexistant.test` fails DNS
+    (~11 s on this machine); whichever exe runs second gets the cached failure. Base run
+    first: base 3, new 4.
+  - opening-the-input-stream/013, 016, spurious-frame-callbacks-optimization,
+    sequential-focus-navigation-starting-point, img relevant-mutations, form-submission-0/
+    url-encoded, string-compilation-other-document, pseudo-classes/focus, span-limits,
+    video-loading-load-deferred, lazy-load iframe/img tests: same results or flaky on both.
+  - form-target-blank-useractivation.html: 0/3 on both, OK -> TIMEOUT: transient activation
+    now works, so the test waits for a target=_blank window sarko does not open.
+  - interestfor-iframe-popover.tentative.html: 0/6 on both, OK -> TIMEOUT (see above).
+
 ## Next (not started)
 - img: srcset/sizes parsing and source selection, currentSrc, naturalWidth/Height, decode()
   (~1500 subtests in embedded-content/the-img-element). Stylo already has
@@ -106,6 +134,7 @@ Base = lead's master build (db07e52c era), same machine, `--wpt html/semantics/`
 ## How to reproduce
 ```
 SARKO_DATA=<scratch> SARKO_NO_DISK_CACHE=1 SARKO_WPT_OUT=out.json browser.exe --selftest --wpt html/semantics/ --wpt-jobs 4
-python C:/sarko-build/wpt-html-rank.py out.json /html/semantics/ 2     # MSYS_NO_PATHCONV=1
+# compare two reports per subtest: scripts/wpt/report.py, or load both JSONs and diff
+# (test, subtest) -> status.
 ```
 JS-only changes: `SARKO_BOOT_JS_DIR=<worktree>/spikes/blitz-arena/src` with a built exe.
