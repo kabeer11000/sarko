@@ -352,9 +352,9 @@ impl Tabs {
 
     /// Tell processes whose tab went on or off screen (once per change), and keep the active
     /// tab's `last_active` current so auto_sleep counts from the moment a tab was hidden.
-    pub fn sync_visible(&mut self) {
-        let active = self.active;
-        if let Some(t) = self.tabs.get_mut(active) {
+    pub fn sync_visible(&mut self, window_shown: bool) {
+        let active = if window_shown { self.active } else { usize::MAX };
+        if let Some(t) = self.tabs.get_mut(self.active) {
             t.last_active = Instant::now();
         }
         for (i, t) in self.tabs.iter_mut().enumerate() {

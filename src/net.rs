@@ -21,7 +21,7 @@ mod cache;
 #[path = "net/cookies.rs"]
 mod cookies;
 
-pub use cache::{cache_dir, set_cache_dir, set_tab_mode as set_tab_cache_mode, stats as cache_stats, Mode as CacheMode, Stats as CacheStats};
+pub use cache::{cache_dir, hot_bytes as cache_hot_bytes, set_cache_dir, set_tab_mode as set_tab_cache_mode, stats as cache_stats, Mode as CacheMode, Stats as CacheStats};
 pub use cookies::{cookie_header_for, cookies, load_cookies, remove_cookies, save_cookies, set_cookie, store_set_cookies, Cookie, SameSite};
 
 pub struct Response {

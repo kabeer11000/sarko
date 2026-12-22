@@ -127,6 +127,93 @@ more private memory than what exists. Windows also compresses trimmed private pa
 Where compression would pay: a cold *disk* tier for tabs hibernated for hours (disk space,
 3.5-6x; lz4 for wake speed), see tasks/snapshot-perf.md Open.
 
+## Round 2 (lead, after merge fb807fd9)
+
+### R2.1 Page Visibility (done)
+- document.visibilityState / document.hidden come from the tab's on-screen state
+  (`App::shown`: the active tab of a non-minimized window, or a view an embedder shows via
+  `App::shown_views`); `visibilitychange` (bubbles, isTrusted) fires once per change, at once on
+  tab switch, minimize (browser.rs `chrome::win::minimized`, IsIconic) and in process mode
+  (`Tabs::sync_visible(window_shown)` -> `Msg::Visible`). `document.onvisibilitychange` exists.
+- A document created while its tab is hidden boots hidden without an event (HTML: the initial
+  visibility state comes from the traversable): `JsState::hidden` is set when the Root is made
+  (engine.rs) and applied at the end of ensure_ctx (`hidden-init`); iframes follow their tab,
+  set before their scripts run. The state hibernates with the page (JsState is in the arena).
+- Revive applies the tab's current visibility before `resume` (`jsdom::on_revive(p, hidden)`):
+  the snapshot holds the state at hibernate time, and media.js's resume handler checks
+  document.hidden (a tab hibernated in the background and revived as the active tab did not
+  resume playback: `--media` child failed 2 checks until this). media.js also resumes playback
+  of a tab revived while hidden once it is shown.
+- Embedders no longer refresh `last_active` themselves: they publish `shown_views` each pump.
+  rAF stays on the foreground tab only (`App::foreground`), as before.
+- Check: `--selftest --jstest` "visibilityState hidden in a background tab, visibilitychange on
+  show" (booted hidden, one change event to visible with hidden=false). No page-visibility WPT
+  directory is checked in.
+
+### R2.2 Event-driven browser loop (done)
+- browser.rs `idle_update` waited at most 16 ms per idle turn (60 wake-ups/s with nothing to
+  do). Now, when nothing is polled, it waits for input (MsgWaitForMultipleObjectsEx,
+  QS_ALLINPUT) or the next JS due time (`App::next_js_due`: timers, rAF of the foreground tab,
+  50 ms socket/worker polls), capped at 500 ms. `App::polling()` (chrome/mod.rs) keeps the
+  16 ms cadence while something has no wake-up signal: loads, requests, pending scripts, the
+  tab-tooltip timer, the open panel/HUD, a tab drag; plus smooth wheel scrolling, autoscroll
+  and an attached DevTools in browser.rs. Painting frames is unchanged.
+- Process mode: the broker loop used minifb's 60 fps limiter when idle. It now uses the same
+  wait, and the broker's reader threads wake it with a posted WM_NULL for every message from a
+  content process (`chrome::win::wake_window`), so Dirty/Frame/State arrive without polling.
+  Content processes already slept until their next due time.
+- Measured: windowed browser.exe, simple.html, 8 s settle then 20 s, process CPU (15.6 ms
+  clock ticks, so +-0.8 ms/s per sample), base and new alternating:
+
+| renderer | base median (runs) | new median (runs) |
+|---|---|---|
+| GPU (D3D12, GTX 1070) | 10.2 ms/s (8: 3.9-17.2) | 4.3 ms/s (8: 1.6-13.3) |
+| CPU (SARKO_RENDER=cpu) | 3.9 ms/s (3) | 0.0 ms/s (3: 0, 0, 0) |
+| Edge headless, same page (11 processes) | 17.2 ms/s (3: 10.9-20.3), 321 MB private | |
+
+  The main loop now makes ~2 turns/s on an idle static page (traced). What remains on the GPU
+  path is two threads outside the loop (graphics driver), 1-3 clock ticks per 20 s.
+- Gates (new build): --selftest pixel-identical, --jstest PASS incl. both tab-economy checks,
+  --process 20/0, --jsrevive, --interaction 37/0, --forms 51/0, sarko-host and canvas host 0
+  failures. scripts/gate.sh new then base: visual scores identical on all 11 sites, revive the
+  same, WPT 0 regressions; scroll p95 new 17-21.5 ms vs base 17-28 ms; idle CPU of sites with
+  page timers moves both ways between runs (page work, not the loop). The gate's --jstest
+  FAILs in both builds on two checks the main tree's newer js.html added (perf-js merge).
+- Edge measurement: `--headless=new`, own profile, CPU summed per process id present in both
+  samples (processes come and go). Headless, so no compositor/GPU presentation in Edge's
+  number either way.
+
+### R2.3 The ~75 MB left after hibernating every tab (diagnosed; bench fixed; no trim)
+`SARKO_MEM_BREAKDOWN=1 bench --child-mem <profile> <n> <secs>` prints, after every tab
+hibernated: private bytes, after HeapCompact, after dropping the renderer (+ waiting for the
+shared wgpu device), and the process caches (stencil, self-hosted XDR, decoded images, HTTP
+memory layer). `SARKO_BENCH_RENDER=cpu` and `WGPU_BACKEND=dx12|vulkan` pick the renderer.
+
+| n=10 (MB private) | base | all hibernated | heap compacted | renderer dropped |
+|---|---|---|---|---|
+| GPU, Vulkan (VM builds: no DXC, so Vulkan first) | 167 | 243 | 243 | 232 |
+| GPU, D3D12 (shipped builds with DXC) | 279 | 293 | 293 | 280 |
+| CPU renderer | 83 | 89 | 89 | 13 |
+
+- Process caches are small (stencil 1.3 MB, self-hosted 0.1, decoded images 0, HTTP 0 on
+  the fixtures); the heap holds no free blocks worth compacting.
+- The 75 MB is the Vulkan path: ~10 MB renderer state and ~65 MB kept by the driver /
+  allocator of the shared wgpu device after the renderer is gone (it grows with the heaviest
+  page rendered). On D3D12, what browsers and the shipped build use, the residual is 13.5 MB
+  and all of it goes with the renderer. D3D12's base is ~110 MB higher than Vulkan's (DXC and
+  pipeline state in process): the larger lever, not something an idle trim recovers.
+- Not done: an idle trim. In the browser the active tab is always live, so "everything
+  hibernated" happens only with the window minimized; recovering the renderer's 13 MB there
+  means rebuilding the vello renderer and pipelines on restore (100+ ms on D3D12). Layer
+  textures and caches on the render side could be dropped cheaply, worth doing together with
+  minimized-window handling in the render stream (render_layers.rs State + GpuRender).
+- Bench fix: `bg hibernated` was sampled right after the sleeps, while the arena-release
+  thread was still unmapping the arenas: it overstated by ~60 MB at n=10 (304 -> 243 on
+  Vulkan). Now sampled after the idle window; `all hibernated` after 300 ms.
+- n=10 with the fix (3 runs each, medians): D3D12 base 279, 10 live 545, 9 hibernated + 1 live
+  293, all hibernated 292; Vulkan 167 / 621 / 243 / 242. Edge headless, same 10 fixtures:
+  731 MB over 26 processes (round 1).
+
 ## 2. Image memory: design and measured opportunity (not implemented)
 
 ### Where decoded pixels live today

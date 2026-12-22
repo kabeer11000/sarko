@@ -17,6 +17,30 @@ pub fn wait_input(ms: u32) {
     unsafe { MsgWaitForMultipleObjectsEx(0, std::ptr::null(), ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
 }
 
+/// The window an idle loop waits on (`wait_input`); 0 = none.
+static WAKE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Make `wake_window` wake the loop that owns `hwnd` (process-mode broker).
+pub fn set_wake_window(hwnd: usize) {
+    WAKE.store(hwnd, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// From any thread: end the owner loop's `wait_input` (a posted WM_NULL is a queue message),
+/// e.g. when a content process sent something.
+pub fn wake_window() {
+    let hwnd = WAKE.load(std::sync::atomic::Ordering::Relaxed);
+    if hwnd != 0 {
+        // SAFETY: posting WM_NULL to a window handle; a stale handle fails harmlessly.
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(hwnd as HWND, 0, 0, 0) };
+    }
+}
+
+/// The window is minimized: its tabs are hidden (Page Visibility, throttling: App::visible).
+pub fn minimized(hwnd: usize) -> bool {
+    // SAFETY: reads the state of a window handle; a stale handle answers false.
+    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsIconic(hwnd as HWND) != 0 }
+}
+
 fn prefs(dir: &Path) -> String {
     std::fs::read_to_string(dir.join("ui.txt")).unwrap_or_default()
 }
@@ -106,6 +130,11 @@ mod other {
     pub fn wait_input(ms: u32) {
         std::thread::sleep(std::time::Duration::from_millis(ms as u64));
     }
+    pub fn minimized(_hwnd: usize) -> bool {
+        false
+    }
+    pub fn set_wake_window(_hwnd: usize) {}
+    pub fn wake_window() {}
     pub fn system_dark() -> bool {
         false
     }

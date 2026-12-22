@@ -186,6 +186,11 @@ fn with_cache<R>(f: impl FnOnce(&mut Cache) -> R) -> R {
     })
 }
 
+/// Bytes of XDR held by the cache (diagnostics).
+pub(super) fn bytes() -> usize {
+    CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(0, |c| c.bytes)
+}
+
 fn file_name(key: &Key) -> String {
     format!("{:016x}{:016x}{:08x}", arena::build_id(), key.sip, key.crc)
 }

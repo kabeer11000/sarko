@@ -244,6 +244,8 @@ pub struct App {
     /// The active tab is on screen. False in a content process whose tab the broker hides
     /// (ipc Msg::Visible): it then gets no animation frames and throttled timers.
     pub visible: bool,
+    /// Tabs (ids) an embedder shows on screen besides the active one (split views).
+    pub shown_views: Vec<u64>,
     pub exiting: bool,
     /// Browser chrome state (src/chrome): menus, find, zoom, panel, favicons. System heap.
     pub shell: crate::chrome::Shell,
@@ -438,6 +440,7 @@ impl App {
         blitz_html::SARKO_SCRIPTING.store(js, std::sync::atomic::Ordering::Relaxed);
         let files = &self.files;
         let fp = self.statics_fp;
+        let hidden = !self.shown(i); // Page Visibility from the first script on
         let t_parse = Instant::now();
         arena.enter(|| {
             let base = if url.starts_with("about:") { None } else { Some(url.clone()) };
@@ -451,7 +454,9 @@ impl App {
                 ..Default::default()
             };
             let doc = HtmlDocument::from_html(&html, config);
-            let root = Box::new(Root { doc, scroll: 0.0, statics_fp: fp, js: Default::default(), anim: Default::default(), frame: Default::default() });
+            let mut js = crate::jsdom::JsState::default();
+            js.hidden = hidden;
+            let root = Box::new(Root { doc, scroll: 0.0, statics_fp: fp, js, anim: Default::default(), frame: Default::default() });
             arena.set_root(Box::into_raw(root) as usize);
         });
         let parse = t_parse.elapsed();
@@ -598,8 +603,9 @@ impl App {
         }
         restore_counters(&a);
         let p = a.root() as *mut Root;
-        a.enter(|| crate::jsdom::on_revive(p));
-        a.enter(|| crate::frames::on_revive(p)); // iframes: every frame's realm
+        let hidden = !self.shown(i);
+        a.enter(|| crate::jsdom::on_revive(p, hidden));
+        a.enter(|| crate::frames::on_revive(p, hidden)); // iframes: every frame's realm
         a.enter(|| crate::web::on_revive(p)); // web stream: reopen streams, revive workers
         self.tabs[i].state = State::Live(a);
         crate::anim::pause(self.tabs[i].id); // continue from the hibernated frame
@@ -913,13 +919,19 @@ impl App {
     }
 
     /// Tab `i` is the active tab and on screen: it gets animation frames.
-    pub fn shown(&self, i: usize) -> bool {
+    pub fn foreground(&self, i: usize) -> bool {
         i == self.active && self.visible
     }
 
+    /// Tab `i` is on screen: the focused tab or a view an embedder shows (`shown_views`).
+    /// Drives Page Visibility (document.visibilityState) at once and, after HIDDEN_AFTER off
+    /// screen, throttling.
+    pub fn shown(&self, i: usize) -> bool {
+        self.foreground(i) || self.shown_views.contains(&self.tabs[i].id)
+    }
+
     /// Whether tab `i` is throttled as a hidden page: timers at most once a second
-    /// (jsdom::timer_clock). The active tab and tabs an embedder shows (it refreshes their
-    /// `last_active`) are visible; a tab playing media is exempt, as in Chrome.
+    /// (jsdom::timer_clock); a tab playing media is exempt, as in Chrome.
     pub fn throttled(&self, i: usize) -> bool {
         self.hidden(i) && !self.audible(i)
     }
@@ -929,8 +941,8 @@ impl App {
         self.tabs[i].arena().is_some_and(|a| crate::media::audible(a.slot()))
     }
 
-    /// Tab `i` has been off screen for HIDDEN_AFTER (embedders refresh `last_active` of the
-    /// views they show): its timers are throttled and its video frames are not converted.
+    /// Tab `i` has been off screen for HIDDEN_AFTER: its timers are throttled and its video
+    /// frames are not converted.
     pub fn hidden(&self, i: usize) -> bool {
         !self.shown(i) && self.tabs[i].last_active.elapsed() >= HIDDEN_AFTER
     }
@@ -941,18 +953,22 @@ impl App {
         let now = crate::jsdom::now_ms();
         // last_active = when the tab was last visible: hidden-tab throttling and auto_sleep
         // count from the moment it was hidden, not from when it was opened.
-        if let Some(t) = self.tabs.get_mut(self.active).filter(|_| self.visible) {
-            t.last_active = Instant::now();
+        for i in 0..self.tabs.len() {
+            if self.shown(i) {
+                self.tabs[i].last_active = Instant::now();
+            }
         }
         let mut navs = Vec::new();
         let mut dirty_active = false;
         for (i, t) in self.tabs.iter().enumerate() {
             let (Some(a), Some(r)) = (t.arena(), t.root()) else { continue };
             let p = r as *mut Root;
-            let active = self.shown(i);
+            let active = self.foreground(i);
+            let shown = self.shown(i);
             let clock = crate::jsdom::timer_clock(now, self.throttled(i));
             crate::media::set_hidden(a.slot(), self.hidden(i));
             a.enter(|| {
+                crate::jsdom::set_hidden(p, !shown); // Page Visibility
                 crate::jsdom::run_timers(p, clock);
                 crate::web::tick(p); // web stream: socket/worker events, canvas raster
                 // Animation frames only for the visible tab (background tabs are throttled
@@ -995,8 +1011,8 @@ impl App {
             // ponytail: tabs with sockets/workers/EventSource keep the 50 ms poll; their
             // threads would need to wake the loop to drop it.
             let throttled = self.throttled(i);
-            let shown = self.shown(i);
-            let mut d = a.enter(|| crate::jsdom::next_due(p, shown, throttled));
+            let focused = self.foreground(i);
+            let mut d = a.enter(|| crate::jsdom::next_due(p, focused, throttled));
             if crate::web::peek(p).is_some_and(|w| !(w.workers.is_empty() && w.sockets.is_empty() && w.streams.is_empty() && w.fetches.is_empty() && w.up.is_empty())) {
                 d = Some(d.map_or(f64::MAX, |x| x).min(crate::jsdom::now_ms() + 50.0));
             }

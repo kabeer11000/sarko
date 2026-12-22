@@ -30,7 +30,9 @@ fn idle_loop(app: &mut App, buf: &mut Vec<u32>, secs: f64) -> (f64, u32) {
 pub fn child_mem(args: &[String]) {
     let (profile, n, secs): (PathBuf, usize, f64) = (args[0].clone().into(), args[1].parse().unwrap(), args[2].parse().unwrap());
     let (mut app, _statics) = boot(&profile);
-    app.renderer = Some(Renderer::offscreen(Want::Gpu, W as u32, H as u32));
+    // SARKO_BENCH_RENDER=cpu: the CPU renderer (memory without the GPU device's pools).
+    let want = if std::env::var("SARKO_BENCH_RENDER").is_ok_and(|v| v == "cpu") { Want::Cpu } else { Want::Gpu };
+    app.renderer = Some(Renderer::offscreen(want, W as u32, H as u32));
     let backend = app.renderer.as_ref().unwrap().backend();
     let snaps = profile.join(format!("mem-snaps-{n}"));
     std::fs::create_dir_all(&snaps).unwrap();
@@ -55,13 +57,36 @@ pub fn child_mem(args: &[String]) {
             errors.push(e);
         }
     }
-    let bg = self_mem();
     let arena_bg: usize = app.tabs.iter().filter_map(|t| t.arena()).map(|a| a.used()).sum();
     let (cpu_bg, frames_bg) = idle_loop(&mut app, &mut buf, secs);
+    // Measured after the idle window: hibernated arenas are unmapped on the arena-release
+    // thread, so right after the sleeps their memory was still counted (tens of MB).
+    let bg = self_mem();
     if let Err(e) = sleep_tab(&mut app, 0, Duration::from_secs(5)) {
         errors.push(e);
     }
+    std::thread::sleep(Duration::from_millis(300)); // arena-release thread, as above
     let all = self_mem();
+    // SARKO_MEM_BREAKDOWN=1: what holds the private bytes left after every tab hibernated
+    // (tasks/tab-economy.md): the process heap's free blocks, then the renderer.
+    if std::env::var_os("SARKO_MEM_BREAKDOWN").is_some() {
+        let mb = |m: (usize, usize)| m.0 as f64 / MIB;
+        #[cfg(windows)]
+        unsafe {
+            windows_sys::Win32::System::Memory::HeapCompact(windows_sys::Win32::System::Memory::GetProcessHeap(), 0);
+        }
+        let compact = self_mem();
+        app.renderer = None;
+        blitz_arena::gpu::poll_shared();
+        let no_renderer = self_mem();
+        let (stencil, self_hosted) = blitz_arena::js_sm::cache_bytes();
+        let m = |b: usize| b as f64 / MIB;
+        eprintln!(
+            "breakdown n={n}: base {:.1} all-hibernated {:.1} heap-compacted {:.1} renderer-dropped {:.1} | stencil cache {:.1} self-hosted {:.1} decoded images {:.1} http memory {:.1}",
+            mb(base), mb(all), mb(compact), mb(no_renderer), m(stencil), m(self_hosted), m(blitz_arena::imagecodec::cache_bytes()), m(blitz_arena::net::cache_hot_bytes())
+        );
+        app.renderer = Some(Renderer::offscreen(want, W as u32, H as u32));
+    }
     let snap_bytes: u64 = std::fs::read_dir(&snaps).into_iter().flatten().flatten().filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum();
     let m = |(p, w): (usize, usize)| json!({ "private_mb": r2(p as f64 / MIB), "ws_mb": r2(w as f64 / MIB) });
     let out = json!({

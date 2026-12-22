@@ -22,7 +22,7 @@ mod readback;
 pub mod selftest;
 mod table;
 pub use compose::{is_stand_in, mirror_blob, sync_overrides};
-pub use device::share;
+pub use device::{poll_shared, share};
 
 use crate::arena;
 use crate::engine::Root;

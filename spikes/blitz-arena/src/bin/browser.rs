@@ -60,10 +60,17 @@ mod os_win {
 /// longer than until page JS is due (`App::next_js_due`, wall-clock ms): an animation frame
 /// callback runs one frame after the last, not a whole idle turn after the painted one (a
 /// requestAnimationFrame loop ran at 30 fps on a 60 Hz display).
-fn idle_update(window: &mut Window, t_frame: Instant, js_due: Option<f64>) {
-    let mut left = Duration::from_millis(16).saturating_sub(t_frame.elapsed());
+/// With nothing to poll (`poll` false: App::polling, no smooth scroll or autoscroll), the wait
+/// lasts until input or the next JS due time, at most IDLE_CAP: an idle static page costs a
+/// couple of loop turns per second instead of 60.
+fn idle_update(window: &mut Window, t_frame: Instant, js_due: Option<f64>, poll: bool) {
+    // ponytail: the cap bounds the delay of anything still polled without a wake-up signal
+    // (profile flushes, favicon fetch results); lower it if one shows up late.
+    const IDLE_CAP_MS: f64 = 500.0;
+    let cap = if poll { 16.0 } else { IDLE_CAP_MS };
+    let mut left = Duration::from_secs_f64(cap / 1000.0).saturating_sub(t_frame.elapsed());
     if let Some(at) = js_due {
-        left = left.min(Duration::from_secs_f64((at - blitz_arena::jsdom::now_ms()).clamp(0.0, 16.0) / 1000.0));
+        left = left.min(Duration::from_secs_f64((at - blitz_arena::jsdom::now_ms()).clamp(0.0, cap) / 1000.0));
     }
     if !left.is_zero() {
         os_win::wait_input(left.as_millis() as u32);
@@ -324,13 +331,14 @@ fn selftest_run(app: &mut App, child: bool) {
         println!("revived in {ms:.2} ms; title still: {}", app.tabs[0].title);
         // Hidden-tab throttling (tasks/tab-economy.md): a 10 ms interval in a background tab
         // runs at most once a second; the same tab shown again runs at full rate.
-        app.new_tab("data:text/html,<script>let n=0;setInterval(()=>{document.title='n'+(++n)},10)</script>");
+        // The page also logs its visibility: the state it booted with, then each visibilitychange.
+        app.new_tab("data:text/html,<script>let n=0,v=[document.visibilityState];document.onvisibilitychange=()=>v.push(document.visibilityState+document.hidden);setInterval(()=>{document.title='n'+(++n)+' '+v},10)</script>");
         let k = app.tabs.len() - 1;
         app.active = 0;
         let ticks = |app: &mut App, secs: f64| {
             let count = |app: &mut App| {
                 app.refresh_title(k);
-                app.tabs[k].title.trim_start_matches('n').parse::<i64>().unwrap_or(0)
+                app.tabs[k].title.trim_start_matches('n').split(' ').next().and_then(|n| n.parse::<i64>().ok()).unwrap_or(0)
             };
             let (n0, t0) = (count(app), Instant::now());
             while t0.elapsed().as_secs_f64() < secs {
@@ -346,6 +354,9 @@ fn selftest_run(app: &mut App, child: bool) {
         let shown = ticks(app, 1.0);
         let ok = hidden <= 3 && shown >= 30;
         println!("  {} hidden tab timers throttled to 1/s: {hidden} ticks in 2 s hidden, {shown} in 1 s shown", if ok { "PASS" } else { "FAIL" });
+        // Page Visibility: booted hidden (no event), then one visibilitychange when shown.
+        let vis = app.tabs[k].title.split(' ').nth(1).unwrap_or("").to_string();
+        println!("  {} visibilityState hidden in a background tab, visibilitychange on show: {vis}", if vis == "hidden,visiblefalse" { "PASS" } else { "FAIL" });
         return;
     }
     if child {
@@ -464,6 +475,7 @@ fn new_app(files: blitz_arena::engine::Files, statics_fp: usize, chrome: Arena, 
         shell: Default::default(),
         idle_after,
         visible: true,
+        shown_views: Vec::new(),
         dir,
     }
 }
@@ -959,6 +971,7 @@ fn run() {
                 break;
             }
         }
+        app.visible = !blitz_arena::chrome::win::minimized(hwnd); // minimized: tabs hidden
         app.pump_network();
         app.tick_js();
         app.auto_sleep();
@@ -1066,7 +1079,7 @@ fn run() {
                 }
             } else {
                 blitz_arena::framelog::turn(t_frame.elapsed());
-                idle_update(&mut window, t_frame, app.next_js_due());
+                idle_update(&mut window, t_frame, app.next_js_due(), wheel_left != 0.0 || autoscroll != 0.0 || devtools.is_some() || app.polling());
             }
             continue;
         }
@@ -1085,7 +1098,7 @@ fn run() {
             }
             app.shell.stats.frame(t_frame.elapsed().as_secs_f64() * 1000.0);
         } else {
-            idle_update(&mut window, t_frame, app.next_js_due());
+            idle_update(&mut window, t_frame, app.next_js_due(), wheel_left != 0.0 || autoscroll != 0.0 || devtools.is_some() || app.polling());
         }
     }
     os_win::save_placement(&dir, hwnd);

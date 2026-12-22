@@ -104,6 +104,10 @@ fn mapped(slot: usize) -> bool {
 /// worlds copy it into their arena (see `create`). Nothing in an arena points here.
 static SELF_HOSTED: Mutex<Option<Box<[u8]>>> = Mutex::new(None);
 
+pub(super) fn self_hosted_bytes() -> usize {
+    SELF_HOSTED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(0, |b| b.len())
+}
+
 /// `mozilla::Span<const uint8_t>` as bindgen passes it: [length, pointer] (extent base first).
 fn span(b: &[u8]) -> mozjs::jsapi::JS::SelfHostedCache {
     // Safety: the opaque array is exactly the Span's two words.

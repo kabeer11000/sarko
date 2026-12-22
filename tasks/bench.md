@@ -55,7 +55,9 @@ on disk).
    tabs. `live` = all N loaded and painted once. `bg hibernated` = tabs 1..N hibernated,
    tab 0 visible. `all hibernated` = every tab hibernated. Private bytes =
    `PROCESS_MEMORY_COUNTERS_EX.PrivateUsage` (commit charge), WS = working set.
-   `per-tab private` = (live - base) / N. `arena used` = sum of `Arena::used()` (bump top).
+   `per-tab private` = (live - base) / N. `bg hibernated` is sampled after the idle window (hibernated arenas are unmapped on the
+   arena-release thread), `all hibernated` 300 ms after the last sleep. `SARKO_MEM_BREAKDOWN=1`,
+   `SARKO_BENCH_RENDER=cpu`, `WGPU_BACKEND`: tasks/tab-economy.md R2.3. `arena used` = sum of `Arena::used()` (bump top).
    **Edge**: msedge.exe 159 `--headless=new`, own `--user-data-dir` under `.verify/bench`
    (deleted after), first fixture on the command line, the rest opened with
    `PUT /json/new?<url>` on the DevTools HTTP endpoint (headless refuses multiple command-line

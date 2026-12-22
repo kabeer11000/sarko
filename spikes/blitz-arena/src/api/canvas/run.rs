@@ -28,6 +28,9 @@ impl Engine {
     pub fn pump(&mut self) -> Pump<'_> {
         let now = Instant::now();
         let app = &mut self.core.app;
+        // Visible views are on screen (Page Visibility, no throttling: App::shown).
+        app.shown_views.clear();
+        app.shown_views.extend(self.views.iter().filter(|v| v.visible).map(|v| v.id.0));
         if let Err(p) = catch_unwind(AssertUnwindSafe(|| {
             app.pump_network();
             app.tick_js();
@@ -55,9 +58,6 @@ impl Engine {
         for v in 0..self.views.len() {
             let id = self.views[v].id;
             let Some(i) = self.core.tab_index(id.0) else { continue };
-            if self.views[v].visible {
-                self.core.app.tabs[i].last_active = now; // shown: not throttled (App::throttled)
-            }
             let loading = self.core.loading(i);
             let view = &self.views[v];
             let idle = !view.visible && view.hidden_since.elapsed() >= self.core.app.idle_after;

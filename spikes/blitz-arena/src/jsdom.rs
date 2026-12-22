@@ -60,6 +60,8 @@ struct Module {
 #[derive(Default)]
 pub struct JsState {
     pub ctx: usize, // *mut js::Context; usize keeps Root Send-agnostic
+    /// Page Visibility state the page was told (set_hidden); hibernates with the page.
+    pub hidden: bool,
     timers: Vec<Timer>,
     next_timer: u32,
     pub scripts: Vec<Script>,
@@ -287,6 +289,9 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         // conform-last.js: the last boot script, once every interface exists.
         js::eval(ctx, boot_js!("conform-last.js"), "sarko:conform-last");
         laps.lap("conform-last");
+        if root(p).js.hidden {
+            js::call(ctx, "__sarko_lifecycle", 0.0, Some("hidden-init")); // booted in a hidden tab
+        }
         // Embedding hook (src/embed/hooks.rs): IPC bridge + preload, before page scripts. No-op outside sarko-host.
         crate::embed::hooks::context_created(p, ctx);
         laps.lap("embed");
@@ -907,13 +912,31 @@ pub fn fetch_end(p: *mut Root, id: u32, error: Option<&str>) {
     }
 }
 
-/// After the arena was mapped back in (possibly in a new process).
-pub fn on_revive(p: *mut Root) {
+/// HTML "update the visibility state": the document's tab went off (or back on) screen.
+/// Fires visibilitychange once per change; a document without JS yet gets the state when its
+/// context boots (ensure_ctx).
+pub fn set_hidden(p: *mut Root, hidden: bool) {
+    let r = root(p);
+    if r.js.hidden == hidden {
+        return;
+    }
+    r.js.hidden = hidden;
+    if r.js.has_ctx() {
+        js::call(r.js.ctx(), "__sarko_lifecycle", 0.0, Some(if hidden { "hidden" } else { "visible" }));
+        root(p).js.dirty = true;
+    }
+}
+
+/// After the arena was mapped back in (possibly in a new process). `hidden`: the tab's
+/// visibility now, applied before `resume` (the snapshot holds the state at hibernate time,
+/// and resume handlers such as media.js check document.hidden).
+pub fn on_revive(p: *mut Root, hidden: bool) {
     install_host();
     let r = root(p);
     if r.js.has_ctx() {
         js::revived(r.js.ctx());
-        js::call(r.js.ctx(), "__sarko_lifecycle", 0.0, Some("resume"));
+        set_hidden(p, hidden);
+        js::call(root(p).js.ctx(), "__sarko_lifecycle", 0.0, Some("resume"));
     }
 }
 
