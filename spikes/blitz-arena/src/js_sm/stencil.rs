@@ -395,32 +395,69 @@ unsafe fn compile(cx: *mut JSContext, opts: *const ReadOnlyCompileOptions, src: 
 
 // ---- Disk (writer thread; never enters an arena)
 
+/// Disk jobs wait until the queue has been quiet for this long (the page has loaded), so
+/// writes never compete with a load; a Flush runs them at once.
+const QUIET: std::time::Duration = std::time::Duration::from_secs(2);
+
 fn writer(dir: PathBuf, rx: mpsc::Receiver<Job>) {
+    // Background mode: low CPU, I/O and memory priority for this thread (writes on a busy HDD
+    // made the page thread's JS slower while youtube loaded).
+    #[cfg(windows)]
+    // Safety: plain Win32 call on the current thread's pseudo handle.
+    unsafe {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
+        SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+    }
     let _ = std::fs::create_dir_all(&dir);
     let mut total: Option<u64> = None;
     let mut n = 0u32;
-    for job in rx {
-        match job {
-            Job::Touch(key) => {
-                if let Ok(f) = std::fs::File::options().write(true).open(dir.join(file_name(&key))) {
-                    let _ = f.set_modified(std::time::SystemTime::now());
-                }
-            }
-            Job::Flush(done) => {
-                let _ = done.send(());
-            }
-            Job::Write(key, bytes) => {
-                n += 1;
-                let tmp = dir.join(format!("tmp-{}-{n}", std::process::id()));
-                if std::fs::write(&tmp, &*bytes).is_err() || std::fs::rename(&tmp, dir.join(file_name(&key))).is_err() {
-                    let _ = std::fs::remove_file(&tmp);
+    let mut queue: Vec<Job> = Vec::new();
+    loop {
+        let job = if queue.is_empty() {
+            rx.recv().ok()
+        } else {
+            match rx.recv_timeout(QUIET) {
+                Ok(j) => Some(j),
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    queue.drain(..).for_each(|j| run_job(&dir, j, &mut total, &mut n));
                     continue;
                 }
-                let t = total.get_or_insert_with(|| evict(&dir, u64::MAX));
-                *t += bytes.len() as u64;
-                if *t > DISK_CAP {
-                    *t = evict(&dir, DISK_CAP / 4 * 3);
-                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => None,
+            }
+        };
+        let Some(job) = job else {
+            queue.drain(..).for_each(|j| run_job(&dir, j, &mut total, &mut n));
+            return;
+        };
+        let flush = matches!(job, Job::Flush(_));
+        queue.push(job);
+        if flush {
+            queue.drain(..).for_each(|j| run_job(&dir, j, &mut total, &mut n));
+        }
+    }
+}
+
+fn run_job(dir: &Path, job: Job, total: &mut Option<u64>, n: &mut u32) {
+    match job {
+        Job::Touch(key) => {
+            if let Ok(f) = std::fs::File::options().write(true).open(dir.join(file_name(&key))) {
+                let _ = f.set_modified(std::time::SystemTime::now());
+            }
+        }
+        Job::Flush(done) => {
+            let _ = done.send(());
+        }
+        Job::Write(key, bytes) => {
+            *n += 1;
+            let tmp = dir.join(format!("tmp-{}-{n}", std::process::id()));
+            if std::fs::write(&tmp, &*bytes).is_err() || std::fs::rename(&tmp, dir.join(file_name(&key))).is_err() {
+                let _ = std::fs::remove_file(&tmp);
+                return;
+            }
+            let t = total.get_or_insert_with(|| evict(dir, u64::MAX));
+            *t += bytes.len() as u64;
+            if *t > DISK_CAP {
+                *t = evict(dir, DISK_CAP / 4 * 3);
             }
         }
     }
