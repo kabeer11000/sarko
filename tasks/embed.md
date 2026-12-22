@@ -1,4 +1,13 @@
-# sarko embedding: host, JS client, Panes integration
+# sarko embedding: canvas host (crate API), sarko-host protocol, JS client
+
+## Canvas host (primary target, decided 2026-12-22)
+The embedder is a new Rust app whose UI is canvas-only. It links sarko as a crate and shares
+its wgpu device; each view renders into a wgpu texture the host composites itself. No child
+windows, no IPC, no Electron. Panes integration is dropped (branch exp/sarko-engine kept for
+reference). The protocol/host/JS client below stays for window-based hosts, and embed-gpu
+(DirectComposition presenter) stays alive. API outline and steps: roadmap Stage 5; detailed
+design lands here once the ZeroWebView comparison (tasks/zeroweb.md) is in.
+
 
 Spec of the wire protocol: tasks/embed-protocol.md.
 

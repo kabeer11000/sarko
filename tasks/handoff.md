@@ -1,5 +1,14 @@
 # Lead handoff (resume point)
 
+## 2026-12-22 resumed. Direction update from the owner
+- Goals unchanged: efficient, performant, compatible; all paused streams continue.
+- Embedding target changed: a new Rust, canvas-only host links sarko in-process and draws
+  views from a shared wgpu texture (roadmap Stage 5, backlog "Embedding and product",
+  embed.md "Canvas host"). Panes integration dropped; embed-gpu kept alive.
+- ZeroWeb (github.com/leizongmin/ZeroWeb, MIT, owner granted full access) cloned to
+  E:/Software/ref/zeroweb for porting candidates; findings in tasks/zeroweb.md.
+- Disk: E: 39 GB free (under the 50 GB line); cleanup pending.
+
 ## 2026-12-16 ~01:15 PAUSED by the owner for a few days. Release alpha-20261216-1 published
 (https://github.com/kabeer11000/sarko/releases/tag/alpha-20261216-1, build of master 6eae7f32:
 browser.exe + browser.smlayout + sarko_host.exe + .smlayout + dxcompiler.dll).

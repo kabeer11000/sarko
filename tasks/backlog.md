@@ -15,7 +15,8 @@ Measured with the bench + corpus, not by feel:
 5. First paint without restyle flash; cold first paint on the corpus within 1.5x of Edge.
 6. Hibernation: every corpus site revives cross-process pixel-identical; revive < 5 ms for
    typical tabs on SSD; sleeping tabs cost 0 RAM (process per tab).
-7. Embedding: Panes can host sarko tabs through the protocol with adblock, sessions, proxy.
+7. Embedding: the Rust canvas-only host shows sarko views from a shared wgpu texture in-process
+   (adblock, sessions, proxy, hibernate/revive); window-based hosts via sarko-host still work.
 
 ## Waves
 - Wave 1 (done): arena + snapshot v3, Blitz in arenas, QuickJS DOM, GPU renderer, embedding v2,
@@ -182,11 +183,18 @@ Measured with the bench + corpus, not by feel:
   `removeAttributeNode`, `insertAdjacentElement`, `XMLHttpRequestEventTarget`, redefining
   `Symbol.toStringTag` -- corpus.md has the full table; rerun to verify fixes.
 
-## Embedding (Panes) and product
-- [wip] P0 Embedder controls + Electron-shaped facade -- embed.md; engine API, protocol v3, policy hooks (E1 + part of E2) -- embed-core.md
-- [todo] P0 Panes integration branch: replace WebContentsView for one tab type behind a flag
-- [todo] P1 GPU presentation in sarko-host (child windows still CPU-blit), rounded corners,
-  Panes overlays above tab content (shared-texture frames instead of child HWND)
+## Porting from ZeroWeb
+- [todo] P0 Ranked port list, measurement steps first -- zeroweb.md (review 2026-12-22)
+
+## Embedding and product
+- [todo] P0 In-process Rust embedding API for the canvas-only host: shared wgpu device, view
+  renders to a texture, host-driven event pump, input forwarding -- embed.md "Canvas host"
+  (roadmap Stage 5, decided 2026-12-22)
+- [wip] P1 Embedder controls (protocol v3, policy hooks) -- embed.md, embed-core.md; reuse the
+  same policy hooks from the crate API
+- [paused] P1 embed-gpu: DirectComposition presenter + shared textures for window-based hosts
+  (branch embed-gpu, kept alive; its shared-texture half also feeds Stage 5 process mode)
+- [dropped 2026-12-22] Panes integration (branch exp/sarko-engine in panes-wt kept for reference)
 - [todo] P1 Crash reporting, telemetry-free diagnostics bundle
 - [wip] P1 Browser chrome: crisp fractional DPI, frameless title bar, settings, debug HUD;
   next: ClearType-style LCD text, home page URL field -- chrome-ui.md

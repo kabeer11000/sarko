@@ -3,8 +3,11 @@
 sarko is a standalone browser engine whose defining property is instant hibernation:
 a tab's entire state lives in one fixed-address arena that can be written to disk and
 mapped back (copy-on-write, lazily paged) in a new process. Secondary goals: low memory and
-CPU. Panes (../panes, Electron) later swaps Chromium for sarko through a glue layer; sarko
-itself never depends on Panes.
+CPU. Primary embedder (decided 2026-12-22): a new host app written in Rust whose UI is
+canvas-only; it links sarko as a crate and draws page frames from a shared wgpu texture
+(Stage 5). Panes (Electron) is no longer the target; the window-based sarko-host protocol and
+the embed-gpu DirectComposition presenter stay alive for window-based hosts. sarko itself
+never depends on any host.
 
 Order agreed 2026-12-13: Blitz (CSS/layout) -> glue/embedding API -> JIT -> the rest.
 Plans for each stage are refined in their own task files before the stage starts.
@@ -99,10 +102,22 @@ evaluation in tasks/quickjs-jit.md.
   GC before snapshot, cross-tab page dedup.
 - Measure: WPT subset pass rate; screenshot diff vs Chromium on the corpus.
 
-## Stage 5: Panes glue
-- Panes keeps Electron for its own UI; tabs become sarko views via the embedding API
-  (koffi/native addon client in Panes main process). Later, when sarko renders the Panes UI,
-  Electron goes away.
+## Stage 5: In-process Rust embedding for the canvas-only host (decided 2026-12-22)
+The host is a Rust app that draws its whole UI on a canvas. It links sarko as a crate, shares
+one wgpu device, and composites each view's texture itself. Plan and API in tasks/embed.md
+("Canvas host").
+- [ ] S5.1 Crate API: `Engine` (shares the host's wgpu device/queue), `View` (navigate, resize,
+      scale, input, hibernate/revive, events), render into a host-provided or view-owned
+      wgpu texture; no windows, no IPC.
+- [ ] S5.2 Event pump the host drives from its own loop (no threads the host doesn't know of);
+      dirty/damage reporting so idle views cost 0 GPU.
+- [ ] S5.3 Input: pointer/wheel/key/IME/text forwarded in view coordinates; cursor and
+      focus reported back.
+- [ ] S5.4 Process mode behind the same API later (child process + shared texture), reusing
+      embed-gpu's shared-texture work.
+- Exit: a 200-line Rust test host (winit + wgpu) shows two views on one canvas, scrolls,
+  hibernates one and revives it cross-process, at frame budget.
+Window-based hosts (sarko-host protocol, embed-gpu DComp presenter) remain supported.
 
 ## macOS
 Research + design in tasks/macos-aslr.md (Apple Silicon requires PIE, so the Windows

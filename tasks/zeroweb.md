@@ -1,0 +1,77 @@
+# ZeroWeb: what to port into sarko
+
+Source: https://github.com/leizongmin/ZeroWeb (MIT, Copyright 2026 LEI Zongmin). Its owner granted
+sarko's owner full access on 2026-12-22. Shallow clone at E:/Software/ref/zeroweb (exFAT: git needs
+`safe.directory`). Pristine taffy 0.12.1 at E:/Software/ref/taffy-up and their fork diff at
+E:/Software/ref/taffy-zw.diff (both disposable). Review done 2026-12-22 by three read-only reviews
+(layout/render, Web APIs, embed/perf/infra); key claims spot-checked by the lead.
+
+## Rules for anything ported
+- Port against the spec, using ZeroWeb code and tests as reference: their pure functions carry spec bugs
+  (noted per item). Keep the MIT notice where code is copied; vendor changes marked `// sarko patch:`.
+- Never copy files wholesale: layout-engine has 430 `ZW_*` env kill-switches and 186 OnceLock/LazyLock
+  flags, thread_local page data (intrinsic_sizing.rs:40), a process-global hash seed (node_id_map.rs:34).
+  Strip all of them (hibernation invariant 5). Process-global stores become per-tab or broker-owned.
+- Their JS<->Rust bridge passes bytes as decimal strings; convert to `&[u8]` native ops in new op ranges
+  registered in jsdom.rs.
+
+## Their numbers are not ours
+- "94.3% WPT reftest" is on their own curated copy (zeroweb-wpt-data v1.10, 42% css/CSS2, skip list for
+  svg/masking/shapes/animations/JS-mutating tests), with 1% pixel tolerance (5% for text/writing-modes/
+  fonts), no reference chains, in-process HTML strings. Their own Chromium-screenshot metric: 58.8%.
+- On the 4,780 tests both sets share, sarko passes 3,094 (64.7%) under wptrunner rules.
+- Their split into renderer and compositor processes has no measurements behind it, and they re-render
+  the viewport on every scroll step. Not a performance source.
+
+## Step 0: measurement (do first)
+1. Import css/CSS2 (~9k static Ahem tests; we import 15) and css-ui, css-overflow, css-multicol,
+   css-tables, css-pseudo, selectors, css-counter-styles, css-lists, css-content, css-box, css-logical,
+   css-ruby, html/canvas, import-maps, cookies, content-security-policy. `scripts/wpt/select.py`.
+2. Run `.https.` tests (select.py:37 drops them: hides WebCrypto, Cache API, cookies).
+3. Runner: blank-page false-pass audit, diff bounding box in failures
+   (zeroweb tests/wpt-runner/src/reftest/reftest_compare.rs:15-150), ~50-test smoke tier in check.sh.
+4. DOM-ops cross-browser bench over CDP (zeroweb tests/benchmarks/dom-ops/) -> scripts/perf/dom-ops/;
+   per-operation time against Edge, to find what drives Speedometer 1.09.
+5. Gate rules: per-scroll-frame work counts (0 style/layout passes on a pure scroll frame), idle-CPU gate
+   with a work floor (frozen tab must not pass), baselines record git sha/cpu/config, run guard (Job
+   Object memory/time limit) for unattended WPT/bench, report JSON tied to exe hash.
+
+## Port list, ranked
+| # | What | ZeroWeb | sarko target | Effort | Impact | Notes |
+|---|---|---|---|---|---|---|
+| 1 | CompressionStream/DecompressionStream | crates/engine/src/js_dom_bridge/compress.rs:183-690 | native ops + TransformStream binding near webstd/streams*.js | S | WPT compression 0/319 today | global stream table -> per-stream state; deps already in lock (flate2, crc32fast, brotli) |
+| 2 | Import maps (scopes, null blocking, merge, normalisation) | crates/script-sandbox/src/import_map.rs | replaces exact/prefix `import_map` in jsdom.rs | S | no-build/esm.sh/importmap-rails sites | pure data, serde_json + url already present |
+| 3 | Gradient interpolation spaces (Stylo method -> peniko interpolation_cs/hue) | (own code; theirs clamps to sRGB u8) | vendor/blitz-paint gradient.rs, vello_encoding ramp_cache.rs | S | many of 66 failing gradient tests | |
+| 4 | corner-shape formulas (css-borders-4 3.9.4.2) | crates/engine/src/paint/helpers.rs:159-345 | vendor/blitz-paint kurbo_css css_box.rs, non_uniform_radii.rs | M | most of 208/240 failing | drop 4 env OnceLocks |
+| 5 | Counters + @counter-style formatters, with tests | crates/engine/src/paint/painter/text/text_list.rs:22-1224, tests 2273-2950 | new vendor/blitz-dom/src/layout/counters.rs | S-M | real sites; css-lists/counter-styles | theirs ignores `fallback`, display:none, implicit list-item |
+| 6 | Cookie hardening (__Secure-/__Host-/__Http-, CRLF/NUL, 4096 cap, public suffix Domain=) | crates/net/src/cookie.rs:364-504 | src/net/cookies.rs | S | login correctness | use `psl` crate, not zero-psl; init outside arenas; lift checks not parser |
+| 7 | WebCrypto primitives | crates/engine/src/js_dom_bridge/crypto.rs, crypto_asym.rs | native SubtleCrypto (sarko has digest only) | M-L | auth SDKs, JWT, E2E apps | algorithm normalisation/CryptoKey logic is their JS: write natively. Prefer ring (in lock) + RustCrypto rsa/aes-cbc/ctr/kw only |
+| 8 | border-image tiling | crates/engine/src/paint/painter/border.rs:1418-1445 | new vendor/blitz-paint/src/render/border_image.rs | M | ~50-65 tests | their `space` with one tile stretches; spec centres |
+| 9 | content-visibility: hidden | idea only (layout-engine tree.rs:4995) | vendor/blitz-dom construct.rs | S | part of 39/74 | write ourselves |
+| 10 | Cache API store (Vary, ignoreSearch/Method, persistence) | crates/storage/src/cache_api.rs, persistence.rs | broker profile store beside web/store.rs + `caches` bindings | M | PWA/Workbox | outside arenas; outside_copy bodies |
+| 11 | OPFS | crates/storage/src/opfs.rs | broker profile store | M | SQLite-WASM apps; sync handles need workers | getrandom 0.3 vs our 0.2/0.4 |
+| 12 | Vendor taffy 0.16.1, then: float subdivide_segment assert guard; flex/grid/block last-baseline; flex base-size probe | taffy-zw.diff 4111-4122; 2540-3135, 5201-5585, 535-551, 1133-1166; 377-455, 2170-2199 | vendor/taffy, vendor/stylo_taffy convert.rs:599 | S / L / M | crash safety on CSS2; part of 149/241 baseline cluster | their fork omits new probe flags from the cache key (cache.rs:113-125) |
+| 13 | IME composition + caret-rect event for the host candidate window | crates/protocol message.rs:2487-2510, apps/browser/src/app_platform.rs:120-165 | input.rs, editing, src/api event | M | required for the canvas host | cancel composition before snapshot |
+| 14 | display: run-in rules (checklist) | crates/layout-engine/src/tree.rs:352-520 | Stylo patch + blitz construct.rs | M | up to 79/133 | rewrite |
+| 15 | Test vectors only: CSP (csp_tests.rs), HSTS/mixed content/iframe sandbox/COOP/COEP | crates/security/src/* | new, spec-first with Ladybird LibWeb as reference | M / S | security | their code has spec bugs (unsafe-inline with nonce, :80 kept, ws:// ignored) |
+| 16 | Pure-Rust media (WebM demux, VP9, Opus, AAC, H.264) for non-Windows and VP9 MSE | crates/media/src/* | media stream | L | Linux/macOS playback, YouTube VP9 | symphonia MPL-2.0, openh264 patents, rusty_vp9 immature: decide before starting |
+| 17 | Serve Chrome DevTools frontend | apps/browser/src/headless/devtools_serve.rs | devtools/server.rs | S | low until CDP gaps close | |
+
+## Canvas host API: what carries over
+ZeroWebView returns display lists, not textures, and has almost no real embedders; take shapes only:
+the input enum (host-runtime/src/event.rs: pixel vs line wheel deltas, IME preedit cursor, touch) and
+the IME message. From branch embed-gpu keep `Renderer::set_readback`, `frame_texture()`,
+`Engine::render_to`, and exporting the GPU device. Gap: `frame_texture()` returns None when the renderer
+runs on its own thread, the path offscreen views take. Open decisions: host accepts sarko's link rules
+(no ASLR, arena global allocator) or runs out of process; wgpu version pin.
+
+## Not worth porting
+Their custom layout for floats/tables/multicol/writing modes (post-passes over a HashMap, Ahem-tuned);
+collapsed table borders (wrong precedence: write ~40 lines from CSS 2.1 17.6.2.1); sticky (absent) and
+anchor positioning (Stylo has better); text-wrap: balance; their CPU rasterizer (render-foundation);
+canvas crate (own polygon rasterizer; use its `2d.*`-named tests as a checklist); Web Audio (364 lines;
+look at the `web-audio-api` crate instead); net client/HTTP cache/websocket (sarko equivalent or better);
+workers/service workers (bound to their sandbox runtime); es_module/wasm-sandbox (SpiderMonkey does it);
+JS-shim-only APIs (URLPattern: use the `urlpattern` crate); zero-psl; WebDriver; their CDP (same size as
+ours); compositor/renderer split and frame transport; glibc malloc_trim; WPT Python-endpoint emulation;
+their pixel tolerances.
