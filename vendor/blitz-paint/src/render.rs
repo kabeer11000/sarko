@@ -45,7 +45,6 @@ use style::{
 use kurbo::{self, Affine, Insets, Point, Rect, Shape, Size, Stroke, Vec2};
 use peniko::{self, BlendMode, Fill, ImageData, ImageSampler};
 use style::computed_values::isolation::T as Isolation;
-use style::computed_values::position::T as Position;
 use style::values::generics::color::GenericColor;
 use taffy::Layout;
 
@@ -958,7 +957,7 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
         // scrolled content (the predicate of `hoisted_child_position`).
         let tree = self.dom.as_ref().tree();
         let fixed = !self.nested
-            && node.position() == Position::Fixed
+            && node.is_fixed()
             && node.containing_block().and_then(|id| tree.get(id)).is_some_and(|cb| cb.is_root_element());
         if fixed {
             crate::effects::gpu_fixed(true);
@@ -1504,7 +1503,8 @@ impl ElementCx<'_, '_> {
                 // scroll (applied in `paint_scene`). A fixed box contained by a
                 // transformed ancestor scrolls with it like any out-of-flow box.
                 let child = &self.context.dom.as_ref().tree()[*child_id];
-                let child_transform = if child.position() == Position::Fixed
+                // sarko patch: is_fixed tests the cached out-of-flow flag first.
+                let child_transform = if child.is_fixed()
                     && Some(self.node.id) == self.context.root_element_id
                 {
                     // sarko patch: rounded like the root's scroll (render_element), so fixed
