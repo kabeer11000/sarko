@@ -1,6 +1,14 @@
 # Quality gates: catch rendering, performance and memory bugs before the owner does
 
-## Resume here (paused 2026-12-16 by the owner)
+## Resume here (merged 2026-12-22, ready to fast-forward; rebaseline still to do)
+Merge 2026-12-22: master 60ab984e and compat merged in (no conflicts; compat is included so
+the lead can fast-forward master compat -> quality-gates -> triage2). Release build gates:
+--selftest 4/4 pixels identical, --jstest 48/0, --interaction 0 failed, --forms 43/0,
+--jsrevive PASS, --cdp 47/0. gate.sh with checks.sh ran for the first time (--sites wikipedia):
+selftest revive/jstest/cdp PASS (cdp failed before the compat sampler fix a8996da4), WPT
+dom/nodes 0 regressions (+264), reftest css-flexbox 0 regressions (+3); wikipedia scroll p95
+17 ms 61 fps, vis "82.4" against the old 1028x492 refs. Steps 1-5 below were NOT done
+(they rewrite the shared site-archives refs and baseline; ~40 min of operational work):
 State: branch quality-gates = master bf235a61 + 718067de (fixed viewport, light theme, media
 mask, selftests + WPT compare in gate.sh/nightly.sh) + this note. browser.exe for bf235a61
 + the minifb viewport fix: target-agents/quality-gates-vm/ (VM build, fetched; dxcompiler.dll
