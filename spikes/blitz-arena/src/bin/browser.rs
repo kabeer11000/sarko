@@ -217,6 +217,25 @@ fn selftest_run(app: &mut App, child: bool) {
         }
         let mut text = String::new();
         vis(&root.doc, root.doc.root_node().id, &mut text);
+        // Decoded <img> pixels held in the arena (tasks/tab-economy.md, image memory): count,
+        // bytes (each decoded image once), and the bytes at the size they are laid out at.
+        fn imgs(doc: &blitz_dom::BaseDocument, n: blitz_dom::NodeId, seen: &mut std::collections::HashSet<u64>, out: &mut (usize, usize, f64)) {
+            let Some(node) = doc.get_node(n) else { return };
+            if let Some(img) = node.element_data().and_then(|e| e.raster_image_data()) {
+                if seen.insert(img.data.id()) {
+                    out.0 += 1;
+                    out.1 += img.width as usize * img.height as usize * 4;
+                }
+                let s = node.final_layout().size;
+                out.2 += (s.width.min(img.width as f32) * s.height.min(img.height as f32) * 4.0) as f64;
+            }
+            for &c in &node.children {
+                imgs(doc, c, seen, out);
+            }
+        }
+        let mut img = (0, 0, 0.0);
+        imgs(&root.doc, root.doc.root_node().id, &mut Default::default(), &mut img);
+        println!("probe images: {} decoded <img>, {} of pixels in the arena, {} at laid-out size", img.0, mb(img.1), mb(img.2 as usize));
         let words = text.split_whitespace().count();
         let scripts = root.js.scripts.len();
         let ink = buf[CHROME_H * app.w..].iter().filter(|&&p| p != 0xffffff).count();
@@ -299,6 +318,30 @@ fn selftest_run(app: &mut App, child: bool) {
         println!("hibernated {} in {ms:.1} ms", mb(bytes));
         let ms = app.wake(0).expect("revive");
         println!("revived in {ms:.2} ms; title still: {}", app.tabs[0].title);
+        // Hidden-tab throttling (tasks/tab-economy.md): a 10 ms interval in a background tab
+        // runs at most once a second; the same tab shown again runs at full rate.
+        app.new_tab("data:text/html,<script>let n=0;setInterval(()=>{document.title='n'+(++n)},10)</script>");
+        let k = app.tabs.len() - 1;
+        app.active = 0;
+        let ticks = |app: &mut App, secs: f64| {
+            let count = |app: &mut App| {
+                app.refresh_title(k);
+                app.tabs[k].title.trim_start_matches('n').parse::<i64>().unwrap_or(0)
+            };
+            let (n0, t0) = (count(app), Instant::now());
+            while t0.elapsed().as_secs_f64() < secs {
+                app.pump_network();
+                app.tick_js();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            count(app) - n0
+        };
+        ticks(app, 1.5); // load, then HIDDEN_AFTER
+        let hidden = ticks(app, 2.0);
+        app.active = k;
+        let shown = ticks(app, 1.0);
+        let ok = hidden <= 3 && shown >= 30;
+        println!("  {} hidden tab timers throttled to 1/s: {hidden} ticks in 2 s hidden, {shown} in 1 s shown", if ok { "PASS" } else { "FAIL" });
         return;
     }
     if child {
@@ -416,6 +459,7 @@ fn new_app(files: blitz_arena::engine::Files, statics_fp: usize, chrome: Arena, 
         exiting: false,
         shell: Default::default(),
         idle_after,
+        visible: true,
         dir,
     }
 }

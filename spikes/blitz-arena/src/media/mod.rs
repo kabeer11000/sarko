@@ -52,6 +52,26 @@ struct Entry {
 static PLAYERS: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
 static NEXT: AtomicU32 = AtomicU32::new(1);
 
+/// Whether a player of the tab in arena `slot` is playing (keeps the tab unthrottled and live,
+/// engine.rs App::throttled / auto_sleep). ponytail: muted playback counts as audible.
+pub fn audible(slot: usize) -> bool {
+    arena::outside(|| PLAYERS.lock().is_ok_and(|all| all.iter().any(|e| e.slot == slot && e.player.shared.lock().is_ok_and(|s| s.playing))))
+}
+
+/// Hidden tabs' players keep decoding (position and audio stay exact) but skip converting video
+/// frames for the renderer; the next frame after the tab is shown again is converted.
+pub fn set_hidden(slot: usize, hidden: bool) {
+    arena::outside(|| {
+        if let Ok(all) = PLAYERS.lock() {
+            for e in all.iter().filter(|e| e.slot == slot) {
+                if let Ok(mut s) = e.player.shared.lock() {
+                    s.hidden = hidden;
+                }
+            }
+        }
+    })
+}
+
 /// Handles embed the process id, so one a revived page still holds from another process never
 /// names a player here (media.js drops its handles on freeze anyway).
 fn new_handle() -> f64 {

@@ -117,6 +117,7 @@ fn boot(profile: &Path) -> (App, Arena) {
         exiting: false,
         shell: Default::default(),
         idle_after: Duration::from_secs(3600),
+        visible: true,
         dir: profile.to_path_buf(),
     };
     (app, statics)

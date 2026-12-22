@@ -783,11 +783,19 @@ pub fn run_frame(p: *mut Root, now: f64) {
     }
 }
 
-/// When this tab next needs JS work (wall-clock ms): the earliest timer, or the next frame
-/// if `frames` and requestAnimationFrame callbacks wait. None = nothing scheduled.
-pub fn next_due(p: *mut Root, frames: bool) -> Option<f64> {
+/// The clock `run_timers` sees. A throttled (hidden) tab's timers run only at whole-second
+/// wake-ups, at most once per second, as in Chrome's and Edge's hidden-page throttling, which
+/// sites already tolerate. Timer callbacks still read the real time (Date.now, performance.now).
+pub fn timer_clock(now: f64, throttled: bool) -> f64 {
+    if throttled { (now / 1000.0).floor() * 1000.0 } else { now }
+}
+
+/// When this tab next needs JS work (wall-clock ms): the earliest timer (rounded up to the
+/// next whole-second wake-up when `throttled`, see `timer_clock`), or the next frame if
+/// `frames` and requestAnimationFrame callbacks wait. None = nothing scheduled.
+pub fn next_due(p: *mut Root, frames: bool, throttled: bool) -> Option<f64> {
     let js = &root(p).js;
-    let t = js.timers.iter().map(|t| t.due).reduce(f64::min);
+    let t = js.timers.iter().map(|t| t.due).reduce(f64::min).map(|t| if throttled { (t / 1000.0).ceil() * 1000.0 } else { t });
     let f = (frames && js.want_frame).then(|| js.last_frame + crate::vsync::period_ms());
     match (t, f) {
         (Some(a), Some(b)) => Some(a.min(b)),
