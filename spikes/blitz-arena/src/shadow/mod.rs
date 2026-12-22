@@ -134,7 +134,7 @@ impl Shadow {
         }
         detach(doc, n);
         if !self.styles.is_empty() {
-            self.styles.promote(doc); // the removed subtree may have held a shared style's carrier
+            self.promote_styles(doc); // the removed subtree may have held a shared style's carrier
         }
         affected
     }

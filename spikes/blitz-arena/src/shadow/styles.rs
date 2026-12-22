@@ -26,8 +26,9 @@ use std::hash::BuildHasher;
 pub(crate) struct Styles {
     /// style element -> hash of the text we last wrote into it (unchanged elements are skipped)
     written: HashMap<u64, u64>,
-    /// style element -> (hash of its sheet text, the [shared, host] piece keys it needs)
-    wants: HashMap<u64, (u64, [u64; 2])>,
+    /// style element -> (hash of its sheet text, the [shared, host] piece keys it needs, its
+    /// tree's host); the host lets a promotion tell a reused node id from the element
+    wants: HashMap<u64, (u64, [u64; 2], u64)>,
     /// style element -> the piece keys it carries, shared before host
     carried: HashMap<u64, Vec<u64>>,
     /// piece key -> (carrier element, css)
@@ -49,8 +50,8 @@ impl Shadow {
     /// Scope the `<style>` elements `styles` of the shadow tree of `host` (root element `rid`).
     pub(super) fn scope_styles(&mut self, doc: &mut BaseDocument, host: u64, rid: NodeId, styles: &[NodeId]) {
         let tag = doc.get_node(nid(host)).and_then(|n| n.element_data()).map(|e| e.name.local.to_string()).unwrap_or_default();
+        self.promote_styles(doc);
         let s = &mut self.styles;
-        s.promote(doc);
         let mut sheets: Vec<u64> = Vec::new();
         for &st in styles {
             let k = st.as_u64();
@@ -67,7 +68,7 @@ impl Shadow {
                 continue;
             }
             let keys = [hash(1, h), hash(2, (h, &tag))];
-            s.wants.insert(k, (h, keys));
+            s.wants.insert(k, (h, keys, host));
             sheets.push(h);
             let need: Vec<usize> = (0..2).filter(|&i| !s.carried_elsewhere(doc, keys[i], k)).collect();
             let mut out = String::new();
@@ -103,28 +104,54 @@ impl Styles {
     pub(super) fn is_empty(&self) -> bool {
         self.canon.is_empty()
     }
+}
 
-    /// Pieces whose carrier left the document go to a connected copy that needs them.
-    pub(super) fn promote(&mut self, doc: &mut BaseDocument) {
-        let lost: Vec<u64> = self.canon.iter().filter(|&(&key, &(c, _))| !self.carries(doc, c, key)).map(|(&key, _)| key).collect();
+impl Shadow {
+    /// Pieces whose carrier left the document go to a connected copy that needs them. Without
+    /// one the carrier keeps the piece: it carries again once reconnected (an element being
+    /// inserted is detached first, so a host built off-document gets here before it connects).
+    pub(super) fn promote_styles(&mut self, doc: &mut BaseDocument) {
+        let s = &self.styles;
+        let lost: Vec<u64> = s.canon.iter().filter(|&(&key, &(c, _))| !s.carries(doc, c, key)).map(|(&key, _)| key).collect();
         if lost.is_empty() {
             return;
         }
-        let alive = |doc: &BaseDocument, e: u64| doc.get_node(nid(e)).is_some();
-        self.written.retain(|&e, _| alive(doc, e));
-        self.wants.retain(|&e, _| alive(doc, e));
-        self.carried.retain(|&e, _| alive(doc, e));
+        let alive = |e: u64| doc.get_node(nid(e)).is_some();
+        // An heir is still the element it was: a connected <style> in its recorded host's tree
+        // (node ids are reused once freed).
+        let heir_ok = |e: u64, host: u64| {
+            doc.get_node(nid(e)).is_some_and(|n| n.flags.is_in_document() && n.element_data().is_some_and(|d| &*d.name.local == "style"))
+                && self.host_of_tree(doc, nid(e)) == Some(host)
+        };
+        let mut moves = Vec::new();
+        let mut freed = Vec::new();
         for key in lost {
-            let Some((_, css)) = self.canon.remove(&key) else { continue };
-            let connected = |e: u64| doc.get_node(nid(e)).is_some_and(|n| n.flags.is_in_document());
-            let Some((&e, &(_, keys))) = self.wants.iter().find(|&(&e, (_, keys))| keys.contains(&key) && connected(e)) else { continue };
-            self.canon.insert(key, (e, css));
-            let carried = self.carried.entry(e).or_default();
+            match s.wants.iter().find(|&(&e, &(_, keys, host))| keys.contains(&key) && heir_ok(e, host)) {
+                Some((&e, &(_, keys, _))) => moves.push((key, e, keys)),
+                // A freed carrier never comes back.
+                None if s.canon.get(&key).is_some_and(|&(c, _)| !alive(c)) => freed.push(key),
+                None => {}
+            }
+        }
+        let s = &mut self.styles;
+        if !freed.is_empty() {
+            for key in &freed {
+                s.canon.remove(key);
+            }
+            s.written.retain(|&e, _| alive(e));
+            s.wants.retain(|&e, _| alive(e));
+            s.carried.retain(|&e, _| alive(e));
+        }
+        for (key, e, keys) in moves {
+            let Some(entry) = s.canon.get_mut(&key) else { continue };
+            entry.0 = e;
+            let carried = s.carried.entry(e).or_default();
             carried.retain(|x| *x != key);
             carried.push(key);
             carried.sort_by_key(|x| keys.iter().position(|y| y == x));
-            let text: String = carried.iter().filter_map(|x| self.canon.get(x)).map(|(_, css)| css.as_str()).collect();
-            self.written.insert(e, hash(0, text.as_str()));
+            // The pieces `e` still carries (others may have moved on to another copy).
+            let text: String = carried.iter().filter_map(|x| s.canon.get(x).filter(|(c, _)| *c == e)).map(|(_, css)| css.as_str()).collect();
+            s.written.insert(e, hash(0, text.as_str()));
             set_text(doc, nid(e), &text);
         }
     }
