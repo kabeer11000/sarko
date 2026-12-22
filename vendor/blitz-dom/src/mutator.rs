@@ -321,9 +321,10 @@ impl DocumentMutator<'_> {
     }
 
     pub fn set_attribute(&mut self, node_id: NodeId, name: QualName, value: &str) {
+        let local = name.local.clone();
         self.set_attribute_inner(node_id, name, value);
-        // sarko patch: after every branch below (class lists, `checked` added on its own).
-        self.doc.refresh_subtree_filter(node_id);
+        // sarko patch: after every branch below (the class list is parsed there).
+        self.doc.refresh_subtree_filter(node_id, &local);
     }
 
     fn set_attribute_inner(&mut self, node_id: NodeId, name: QualName, value: &str) {

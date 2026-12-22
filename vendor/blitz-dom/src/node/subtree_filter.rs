@@ -32,21 +32,25 @@ pub(crate) fn own_filter(data: &NodeData) -> u64 {
 }
 
 fn element_filter(element: &ElementData) -> u64 {
-    let mut filter = hash(&element.name.local);
-    for class in &element.classes {
-        filter |= hash(class);
-    }
-    let foreign = element.name.ns != ns!(html);
+    let mut filter = hash(&element.name.local) | class_filter(element);
     for attr in element.attrs.iter() {
-        let name = &attr.name.local;
-        filter |= hash(name);
-        // `[viewBox]` tested at an HTML ancestor looks for the lowercase hash (dom_apis'
-        // AttributeInNoNamespaceExists, after Gecko), so foreign elements add both cases.
-        if foreign && name.bytes().any(|b| b.is_ascii_uppercase()) {
-            filter |= hash(&LocalName::from(name.to_ascii_lowercase()));
-        }
+        filter |= attr_filter(element, &attr.name.local);
     }
     filter
+}
+
+fn class_filter(element: &ElementData) -> u64 {
+    element.classes.iter().fold(0, |filter, class| filter | hash(class))
+}
+
+fn attr_filter(element: &ElementData, name: &LocalName) -> u64 {
+    // `[viewBox]` tested at an HTML ancestor looks for the lowercase hash (dom_apis'
+    // AttributeInNoNamespaceExists, after Gecko), so foreign elements add both cases.
+    if element.name.ns != ns!(html) && name.bytes().any(|b| b.is_ascii_uppercase()) {
+        hash(name) | hash(&LocalName::from(name.to_ascii_lowercase()))
+    } else {
+        hash(name)
+    }
 }
 
 impl BaseDocument {
@@ -63,12 +67,17 @@ impl BaseDocument {
         }
     }
 
-    /// After an element's attributes changed: add its current own hashes.
-    pub(crate) fn refresh_subtree_filter(&mut self, node_id: NodeId) {
-        if let Some(node) = self.nodes.get(node_id) {
-            let bits = own_filter(&node.data);
-            self.add_to_subtree_filter(node_id, bits);
+    /// After attribute `name` of an element was set: add its hashes (and the class list's, for
+    /// `class`). The only attribute a set adds besides `name` is `checked` for `checked`.
+    pub(crate) fn refresh_subtree_filter(&mut self, node_id: NodeId, name: &LocalName) {
+        let Some(element) = self.nodes.get(node_id).and_then(|node| node.element_data()) else {
+            return;
+        };
+        let mut bits = attr_filter(element, name);
+        if *name == markup5ever::local_name!("class") {
+            bits |= class_filter(element);
         }
+        self.add_to_subtree_filter(node_id, bits);
     }
 }
 
