@@ -348,6 +348,7 @@
       const el = B.reflect(N(OP.create, local.get(name) || name), new.target.prototype);
       if (local.has(name)) el.__is = name;
       el.__ce = 'custom';
+      N(OP.defined, el.__sarko_id, 1);
       return el;
     }
   }
@@ -368,6 +369,7 @@
       upgrading = null;
     }
     if (el.__ce !== 'custom') return;
+    N(OP.defined, el.__sarko_id, 1); // :defined (native element state)
     const obs = C.__observed;
     if (obs && typeof el.attributeChangedCallback === 'function') {
       for (const a of obs) { const v = el.getAttribute(a); if (v !== null) call(el, 'attributeChangedCallback', a, null, v, null); }
@@ -456,7 +458,7 @@
       const tag = N(OP.tag, id);
       const C = tag === 'sarko-fragment' || tag === '#document-fragment' ? DocumentFragment : tag === 'sarko-shadow-root' ? ShadowRoot : tagClass[tag] || HTMLElement;
       o = B.reflect(id, C.prototype);
-      if (pendingIs !== null) { o.__is = pendingIs; pendingIs = null; }
+      if (pendingIs !== null) { o.__is = pendingIs; pendingIs = null; N(OP.defined, id, 0); } // an is value: undefined until upgraded
       // Upgrade when first seen only if created now (createElement) or connected; detached
       // trees and template contents stay undefined until connected (see react()).
       if (autoUpgrade && registry.size && (tag.includes('-') || local.size) && (creating || N(47, id))) { const D2 = defFor(tag, tag.includes('-') ? null : isOf(o, id)); if (D2) upgrade(o, D2); }
@@ -1266,9 +1268,13 @@
     name: ['HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'HTMLButtonElement', 'HTMLFormElement', 'HTMLIFrameElement', 'HTMLMetaElement', 'HTMLObjectElement', 'HTMLFieldSetElement'],
     type: ['HTMLInputElement', 'HTMLButtonElement', 'HTMLScriptElement', 'HTMLStyleElement', 'HTMLLinkElement', 'HTMLSourceElement', 'HTMLEmbedElement', 'HTMLObjectElement', 'HTMLOListElement', 'HTMLSelectElement', 'HTMLTextAreaElement'],
   };
+  // href and src reflect as URLs (HTML "reflect" a USVString URL attribute): resolved against
+  // the base URL, the raw value if it does not parse ("x.css" read back as-is: compat issue 3).
+  const asUrl = (p, d) => ({ get() { const v = this.getAttribute(p); if (v === null) return ''; try { return new URL(v, document.baseURI).href; } catch (e) { return v; } }, set: d.set, configurable: true, enumerable: d.enumerable });
   for (const [p, classes] of Object.entries(on)) {
-    const d = Object.getOwnPropertyDescriptor(EP, p);
+    let d = Object.getOwnPropertyDescriptor(EP, p);
     if (!d) continue;
+    if (p === 'href' || p === 'src') d = asUrl(p, d);
     for (const c of classes) {
       const C = globalThis[c];
       if (C && !Object.prototype.hasOwnProperty.call(C.prototype, p)) Object.defineProperty(C.prototype, p, d);

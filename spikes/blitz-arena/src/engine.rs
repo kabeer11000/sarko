@@ -506,6 +506,20 @@ impl App {
         }
     }
 
+    /// Why tab `i` cannot hibernate yet, if it cannot (shown in the refusal).
+    fn loading_reason(&self, i: usize) -> Option<String> {
+        let t = &self.tabs[i];
+        if t.pending > 0 || t.doc_req.is_some() {
+            return Some(format!("{} sub-resources, document request {}", t.pending, t.doc_req.is_some()));
+        }
+        let r = t.root()?;
+        if r.js.busy() {
+            let f = r.js.fetches.first().map_or("", |f| f.url.as_str());
+            return Some(format!("scripts/fetches/imports {:?}, first fetch {f:.120}", r.js.progress()));
+        }
+        crate::frames::busy(r).then(|| "a frame is loading".into())
+    }
+
     /// Hibernate tab `i`. Refused while it still waits for network responses (their
     /// handlers could not survive a revive in another process).
     pub fn sleep(&mut self, i: usize) -> Result<(f64, usize), String> {
@@ -516,8 +530,8 @@ impl App {
     /// a tab revived with `Hibernated::revive_from_rw` rewrites only what changed into the
     /// file it came from instead (third value true, `file` unused).
     pub fn sleep_to(&mut self, i: usize, file: Option<std::fs::File>) -> Result<(f64, usize, bool), String> {
-        if self.tabs[i].pending > 0 || self.tabs[i].doc_req.is_some() || self.tabs[i].root().is_some_and(|r| r.js.busy() || crate::frames::busy(r)) {
-            return Err("tab is still loading".into());
+        if let Some(why) = self.loading_reason(i) {
+            return Err(format!("tab is still loading ({why})"));
         }
         self.tabs[i].load.abandon(); // a snapshot never holds a gate or a previous page
         crate::anim::pause(self.tabs[i].id); // animations are paused while hibernated
@@ -1081,10 +1095,28 @@ impl App {
     pub fn save_session(&mut self) {
         self.exiting = true;
         crate::web::flush_profile(); // web stream: storage and cookies to disk
-        for i in 0..self.tabs.len() {
-            if matches!(self.tabs[i].state, State::Live(_)) {
-                let _ = self.sleep(i);
+        // Exit fires pagehide/visibilitychange, where pages send beacons and keepalive fetches
+        // (Reddit's /svc/shreddit/events): a tab with requests in flight cannot hibernate, so
+        // let them settle for a bounded time before saving it as a bare URL instead.
+        // ponytail: 2 s for all tabs together; a page that keeps requesting still reloads.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let mut waiting = None;
+            for i in 0..self.tabs.len() {
+                if matches!(self.tabs[i].state, State::Live(_)) {
+                    if let Err(e) = self.sleep(i) {
+                        waiting = Some((i, e));
+                    }
+                }
             }
+            let Some((i, e)) = waiting else { break };
+            if Instant::now() >= deadline {
+                eprintln!("session: tab {i} saved as its URL: {e}");
+                break;
+            }
+            self.pump_network();
+            self.tick_js();
+            std::thread::sleep(Duration::from_millis(5));
         }
         let mut out = format!("active\t{}\n", self.active);
         for t in &self.tabs {

@@ -346,7 +346,9 @@ impl Clone for ElementData {
             stylo_element_data: Default::default(),
             selector_flags: AtomicSelectorFlags::default(),
             guard: self.guard.clone(),
-            element_state: self.element_state,
+            // sarko patch: a clone is a new element; a custom one is undefined until upgraded.
+            element_state: (self.element_state - ElementState::DEFINED)
+                | self.initial_defined(),
             has_snapshot: false,
             snapshot_handled: AtomicBool::new(false),
             dirty_descendants: AtomicBool::new(true),
@@ -431,6 +433,26 @@ impl SpecialElementData {
 }
 
 impl ElementData {
+    /// sarko patch: `:defined` (HTML "custom element state"). A new element is "uncustomized"
+    /// (defined) unless it could be a custom element: an HTML element whose local name has a
+    /// hyphen (autonomous) or that carries an `is` value (customized built-in). Those start
+    /// "undefined" and become defined when the embedder upgrades them (`set_defined`).
+    /// ponytail: any hyphenated HTML name counts, not only valid custom element names (the
+    /// reserved SVG/MathML names are rare in HTML); check PCENChar if a page shows otherwise.
+    pub fn initial_defined(&self) -> ElementState {
+        // sarko's own structural elements (sarko-shadow-root, sarko-fragment, ...) are never
+        // custom: a page's `:not(:defined)` rule must not reach the shadow trees under them.
+        let local: &str = &self.name.local;
+        let maybe_custom = self.name.ns == markup5ever::ns!(html)
+            && ((local.contains('-') && !local.starts_with("sarko-"))
+                || self.has_attr(LocalName::from("is")));
+        if maybe_custom {
+            ElementState::empty()
+        } else {
+            ElementState::DEFINED
+        }
+    }
+
     pub fn new(name: QualName, attrs: Vec<Attribute>) -> Self {
         let id_attr_atom = attrs
             .iter()
@@ -478,6 +500,8 @@ impl ElementData {
         };
         data.flush_is_focussable();
         data.flush_link_state();
+
+        data.element_state.insert(data.initial_defined());
 
         // Mirror the `checked` attribute into the element state so that `:checked`
         // selectors can be matched (and invalidated) from `ElementState`.

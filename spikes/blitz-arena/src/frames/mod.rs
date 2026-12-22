@@ -257,7 +257,7 @@ fn children(p: *mut Root) -> Vec<*mut Root> {
 /// The iframe elements of `p`'s document, in document order (cached per DOM change).
 fn iframes(p: *mut Root) -> Vec<NodeId> {
     let r = root(p);
-    let changes = r.doc.change_gen();
+    let changes = r.doc.sarko_iframe_gen;
     // The cache lives in the tab arena: only refill it while allocating there (busy() and
     // count() also run outside any arena; they read a fresh cache or query).
     if r.frame.iframes_gen != changes && arena::current_slot() != arena::slot_of(p as usize) {
