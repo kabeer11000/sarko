@@ -409,15 +409,30 @@ fn run_imports(p: *mut Root) {
 // ---------------------------------------------------------------------------------------
 // Scripts.
 
-fn script_kind(ty: &str) -> Option<Kind> {
-    let ty = ty.trim().to_ascii_lowercase();
-    if ty == "module" {
-        Some(Kind::Module)
-    } else if ty.is_empty() || ty.contains("javascript") || ty.contains("ecmascript") {
-        Some(Kind::Classic)
-    } else {
-        None // JSON data blocks, templates; importmap is handled in script_for
+/// https://html.spec.whatwg.org/#prepare-the-script-element steps 8-9 (wpt-html): the script
+/// block's type string from the type attribute (whitespace-stripped) or, without one, from
+/// `language` ("text/" + value, not stripped); a JavaScript MIME type essence match is
+/// classic, "module" a module, anything else is a data block. MIME parameters are tolerated
+/// (ponytail: the spec matches essences only; kept for sites with "; charset=").
+fn script_kind(ty: Option<&str>, language: Option<&str>) -> Option<Kind> {
+    const JS: &[&str] = &[
+        "application/ecmascript", "application/javascript", "application/x-ecmascript", "application/x-javascript", "text/ecmascript",
+        "text/javascript", "text/javascript1.0", "text/javascript1.1", "text/javascript1.2", "text/javascript1.3", "text/javascript1.4",
+        "text/javascript1.5", "text/jscript", "text/livescript", "text/x-ecmascript", "text/x-javascript",
+    ];
+    let ty = match (ty, language) {
+        (Some(""), _) | (None, None) | (None, Some("")) => return Some(Kind::Classic),
+        (Some(t), _) => t.trim_matches(['\t', '\n', '\x0c', '\r', ' ']).to_string(),
+        (None, Some(l)) => format!("text/{l}"),
+    };
+    if ty.eq_ignore_ascii_case("module") {
+        return Some(Kind::Module);
     }
+    let essence = match ty.split_once(';') {
+        Some((e, _)) => e.trim_end_matches([' ', '\t']),
+        None => &ty,
+    };
+    JS.iter().any(|j| j.eq_ignore_ascii_case(essence)).then_some(Kind::Classic)
 }
 
 /// Declarative shadow roots of the parsed document (shadow-dom: shadow/html.rs).
@@ -455,7 +470,7 @@ fn script_for(p: *mut Root, id: NodeId) -> Option<Script> {
         }
         return None;
     }
-    let kind = script_kind(ty)?;
+    let kind = script_kind(node.attr(local_name!("type")), node.attr(LocalName::from("language")))?;
     if kind == Kind::Classic && node.attr(LocalName::from("nomodule")).is_some() {
         return None;
     }
@@ -539,7 +554,9 @@ fn start_inserted_scripts(p: *mut Root, id: NodeId) {
             continue;
         }
         let Some(mut s) = script_for(p, sid) else { continue };
-        if let Some(at) = root(p).js.write_at {
+        // wpt-html: only scripts document.write inserts wait for the running parser script;
+        // scripts the DOM inserts run now (html::State::writing, op 1195).
+        if let Some(at) = root(p).js.write_at.filter(|_| root(p).js.html.writing) {
             // Written by a running parser script (document.write): run next, in order.
             let r = root(p);
             r.js.scripts.push(s);
@@ -933,6 +950,24 @@ pub(crate) fn detach(doc: &mut BaseDocument, child: NodeId) {
 }
 
 /// Deep clone that also deep-clones <template> contents (Blitz shares them).
+/// Mark the `<script>` elements under `n` as "already started" (fragment-parsed scripts).
+fn mark_scripts_started(r: &mut Root, n: NodeId) {
+    if let Ok(v) = r.doc.query_selector_all_in(n, "script") {
+        r.js.started.extend(v.into_iter().map(|s| s.as_u64()));
+    }
+}
+
+/// The cloning steps of a script element copy its "already started" flag.
+fn copy_started(r: &mut Root, orig: NodeId, copy: NodeId) {
+    if r.js.started.contains(&orig.as_u64()) {
+        r.js.started.insert(copy.as_u64());
+    }
+    let (a, b) = (r.doc.get_node(orig).map(|n| n.children.to_vec()).unwrap_or_default(), r.doc.get_node(copy).map(|n| n.children.to_vec()).unwrap_or_default());
+    for (x, y) in a.into_iter().zip(b) {
+        copy_started(r, x, y);
+    }
+}
+
 fn clone_deep(doc: &mut BaseDocument, n: NodeId) -> NodeId {
     let c = doc.mutate().deep_clone_node(n);
     fix_template_clones(doc, n, c);
@@ -1131,6 +1166,9 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         }
         10 => {
             if let Some(n) = node_ok(doc, 0).filter(|&n| is_element(doc, n)) {
+                // wpt-html: scripts the fragment parser creates are "already started" (never run),
+                // except in template contents and markup document.write inserts.
+                let mark_started = !is_template(doc, n) && !r.js.html.writing;
                 let n = if is_template(doc, n) { doc.mutate().template_contents(n) } else { n };
                 crate::editing::hooks::replacing_all(r, n); // editing: live ranges
                 let (doc, sh) = (&mut r.doc, &mut r.js.shadow);
@@ -1158,6 +1196,9 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 }
                 r.js.dirty = true;
                 drop(sh);
+                if mark_started {
+                    mark_scripts_started(root(p), n);
+                }
                 start_inserted_scripts(p, n);
             }
             Ret::Undef
@@ -1421,7 +1462,11 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         43 => match node_ok(doc, 0) {
             // With shadow roots around, clone the logical tree (shadow-dom: shadow/html.rs).
             Some(n) if sh.active() => num(sh.clone_node(doc, n, arg(1).int() != 0)),
-            Some(n) if arg(1).int() != 0 => num(Some(clone_deep(doc, n))),
+            Some(n) if arg(1).int() != 0 => {
+                let c = clone_deep(doc, n);
+                copy_started(r, n, c); // wpt-html: clones keep "already started"
+                num(Some(c))
+            }
             Some(n) => {
                 let c = doc.mutate().deep_clone_node(n);
                 doc.mutate().remove_and_drop_all_children(c);

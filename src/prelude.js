@@ -550,13 +550,16 @@
   document.write = (...parts) => {
     const html = parts.join('');
     const cs = currentScript, parent = cs && cs.parentNode;
-    if (!parent) { if (document.body) document.body.insertAdjacentHTML('beforeend', html); return; }
-    // Several writes from one script keep their order: insert before an end marker.
-    let end = cs.__writeEnd;
-    if (!end || end.parentNode !== parent) { end = document.createComment(''); parent.insertBefore(end, cs.nextSibling); cs.__writeEnd = end; }
-    const tmp = document.createElement('div');
-    tmp.innerHTML = html;
-    while (tmp.firstChild) parent.insertBefore(tmp.firstChild, end);
+    N(1195, 1); // wpt-html (src/html): written scripts are parser-inserted, not fragment-parsed
+    try {
+      if (!parent) { if (document.body) document.body.insertAdjacentHTML('beforeend', html); return; }
+      // Several writes from one script keep their order: insert before an end marker.
+      let end = cs.__writeEnd;
+      if (!end || end.parentNode !== parent) { end = document.createComment(''); parent.insertBefore(end, cs.nextSibling); cs.__writeEnd = end; }
+      const tmp = document.createElement('div');
+      tmp.innerHTML = html;
+      while (tmp.firstChild) parent.insertBefore(tmp.firstChild, end);
+    } finally { N(1195, 0); }
   };
   document.writeln = (...parts) => document.write(parts.join('') + String.fromCharCode(10));
   // The written markup is already in the tree, so there is no parser input stream to close.
