@@ -137,3 +137,74 @@ turnaround). Inside the measured part:
    DeletingAllItems 158 sync / 658 async ms): the per-frame resolve after DOM mutations.
 
 Not fixed here (all are perf-stream work, not trivial wins).
+
+## sp-query stream (2026-12-22): querySelector / matches / closest
+
+Commits on branch sp-query:
+1. O(1) sibling steps: `Node::child_index` scanned the parent's children on every call (stylo's
+   `next_sibling`, so every querySelector walk, `:nth-child`, sibling combinators, and the JS
+   `nextSibling`/`previousSibling` bindings). Nodes now keep a hint of their position
+   (`child_index_hint`, AtomicU32), checked on every use and fixed when wrong, so mutations need
+   no extra code. It is written only when it changes, so parallel style traversal does not
+   bounce cache lines between threads.
+2. Per-document parsed-selector cache (`BaseDocument::selector_cache`, cleared when it
+   reaches 256 entries). It only stores parses made in the document's own arena
+   (`SARKO_ALLOCATING_NEAR` hook, engine::prewarm). Also:
+   - a lone `#id` selector is answered from `nodes_to_id`;
+   - `.cls X` / `.cls > X` selectors (TodoMVC's `.filters [href=...]`) only match inside the
+     outermost `.cls` subtrees;
+   - `Element.closest` is native (it parsed the selector and created a wrapper for every
+     ancestor).
+
+Microbench (`bench --only dom`, new cases; release, median of 3; this branch's own base build
+and the new build run back to back):
+
+| case | base ms | new ms |
+|---|---|---|
+| qs_id (2000 x `#s99`) | 110.9 | 0.4 |
+| qs_anc_class (1000 x `.filters [data-k]`) | 243.9 | 56.5 |
+| closest (20k) | 22.1 | 5.8 |
+| matches (20k) | 8.5 | 3.3 |
+| query_selector (1000) | 1.3 | 0.9 |
+| qs_scoped / qs_nth / qsa_class | 1.1 / 5.6 / 13.9 | 0.8 / 5.6 / 13.2 |
+
+Speedometer, `SARKO_SPEEDOMETER_ITER=3`, 6 runs of each build alternated. The machine was
+loaded (WPT and other agents' builds): medians swung by 65% even on suites this work cannot
+touch (ES5 196 vs 325 ms), so the best run of each build is the fairer comparison (ms):
+
+| suite | base best | new best |
+|---|---|---|
+| TodoMVC-JavaScript-ES6-Webpack-Complex-DOM | 1088 | 1020 |
+| (Adding / Completing / Deleting) | 408 / 360 / 320 | 377 / 332 / 310 |
+| TodoMVC-Lit-Complex-DOM | 546 | 560 |
+| TodoMVC-Angular-Complex-DOM | 391 | 388 |
+| TodoMVC-jQuery | 476 | 476 |
+| TodoMVC-Preact-Complex-DOM | 122 | 143 (noise) |
+| TodoMVC-JavaScript-ES5 | 175 | 174 |
+
+Profile (SARKO_PROF, ES6-Complex, one iteration): samples with querySelector on the stack went
+from 400 to 245.
+
+What remains:
+- **Whole-document walks for attribute selectors** (ES6's `[data-id="X"]` per toggle/delete,
+  ~13k nodes, ~50 ns per node because of cache misses on large `Node`s): about 60% of the
+  remaining querySelector time. Deferred fix: a **per-element subtree bloom filter**
+  (stylo already asks for it through `TElement::subtree_may_have_hashes` /
+  `selectors::subtree_filter`, Gecko's design: 63 bits, k=2, over local names, classes and
+  null-namespace attribute names). Blitz returns the default (no pruning).
+  - Blocker: it must be kept up to date on every mutation that adds a name. Attribute and
+    class sets go through `mutator.rs` `set_attribute` / `restyle_for_attribute_change`;
+    insertions through `process_added_subtree`. Each would OR the new hashes into the node
+    and walk up its ancestors until they already have the bits. Removals leave stale bits
+    (false positives are safe). Detached nodes would report "all bits" (no pruning).
+  - That is the blitz-dom mutation path, which the sp-style stream owns: coordinate before
+    landing.
+  - Code: `vendor/blitz-dom/src/stylo/dom.rs` (implement `subtree_filter`), a new
+    `AtomicU64` on `Node`, and hooks in `mutator.rs`.
+  - Test plan: WPT dom/nodes and css/selectors with 0 regressions; a fuzz-style check in the
+    dom bench page that compares querySelectorAll after random class and attribute
+    mutations with a JS reference walk; `--jsrevive` (the filter is plain arena data).
+- Stylo's general path still runs the full matcher for compound selectors filtered on the
+  rightmost class or tag (e.g. `input.edit`, `li label` under a scope).
+- TodoMVC-React-Complex-DOM stalls after 60 s with `SARKO_SPEEDOMETER_ITER=3` in base and new
+  alike (an existing bug); one iteration finishes.
