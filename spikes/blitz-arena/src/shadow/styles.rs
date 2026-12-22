@@ -125,6 +125,9 @@ impl Shadow {
         };
         let mut moves = Vec::new();
         let mut freed = Vec::new();
+        // ponytail: a linear scan of `wants` per lost piece, repeated on each detach while a
+        // carrier stays disconnected without an heir; index `wants` by piece key if a page
+        // keeps many such carriers.
         for key in lost {
             match s.wants.iter().find(|&(&e, &(_, keys, host))| keys.contains(&key) && heir_ok(e, host)) {
                 Some((&e, &(_, keys, _))) => moves.push((key, e, keys)),
