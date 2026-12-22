@@ -115,6 +115,8 @@ pub struct JsState {
     observed_scroll: f64,
     /// Ranges, selection and editing state (src/editing).
     pub editing: crate::editing::State,
+    /// Popover/dialog hook state (src/html, wpt-html).
+    pub html: crate::html::State,
 }
 
 impl JsState {
@@ -243,6 +245,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         }
         js::eval(ctx, boot_js!("webstd/perf.js"), "sarko:perf"); // observers: Performance, timing APIs
         js::eval(ctx, boot_js!("webstd/fonts.js"), "sarko:fonts"); // sitefix: FontFace, document.fonts
+        js::eval(ctx, boot_js!("html/popover.js"), "sarko:popover"); // wpt-html: popover, dialog, commandfor (src/html)
         for json in std::mem::take(&mut root(p).js.early_resources) {
             js::call(ctx, "__sarko_resource", 0.0, Some(&json));
         }
@@ -953,9 +956,9 @@ fn fix_template_clones(doc: &mut BaseDocument, orig: NodeId, copy: NodeId) {
 /// Element.setAttribute on element `n` (src/bindings/dom.rs): set, mark the page dirty, and
 /// redistribute a shadow host's slots when `slot`/`name` changed.
 pub(crate) fn set_attr(r: &mut Root, n: NodeId, name: &str, value: &str) {
-    let doc: &mut BaseDocument = &mut r.doc;
-    let sh = &mut r.js.shadow;
-    let qn = attr_name(doc, n, name);
+    let qn = attr_name(&r.doc, n, name);
+    let html_had = crate::html::before_attr(r, n, name); // wpt-html: attribute change steps
+    let (doc, sh): (&mut BaseDocument, _) = (&mut r.doc, &mut r.js.shadow);
     doc.mutate().set_attribute(n, qn, value);
     r.js.dirty = true;
     if sh.active() && (name.eq_ignore_ascii_case("slot") || name.eq_ignore_ascii_case("name")) {
@@ -968,6 +971,7 @@ pub(crate) fn set_attr(r: &mut Root, n: NodeId, name: &str, value: &str) {
         }
         crate::shadow::after_op(r); // shadow-dom: slotchange
     }
+    crate::html::attr_changed(r, n, name, html_had); // wpt-html: popover/dialog/details attribute change steps
 }
 
 pub(crate) fn is_template(doc: &BaseDocument, n: NodeId) -> bool {
@@ -1003,6 +1007,7 @@ pub(crate) fn insert_children(r: &mut Root, parent: NodeId, child: NodeId, befor
     if let Some(&first) = nodes.first() {
         crate::editing::hooks::inserted(r, parent, first, nodes.len()); // editing: live ranges
     }
+    crate::html::tree_changed(r); // wpt-html: dialog insertion steps
     for c in nodes {
         start_inserted_scripts(p, c);
     }
@@ -1048,6 +1053,7 @@ pub(crate) fn remove_child(r: &mut Root, child: NodeId) {
         sh.distribute(doc, h);
     }
     r.js.dirty = true;
+    crate::html::tree_changed(r); // wpt-html: popover/dialog removing steps
 }
 
 /// Native op dispatcher (op table: CLAUDE.md "Shared registries"). A duplicate op number is a
@@ -1504,6 +1510,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         1150..=1159 => crate::webstd::compress::native(p, op, a), // Compression Streams (webstd/compression.js)
         1160..=1169 => crate::anim::native(p, op, a), // animations: Web Animations keyframes and sampling
         1170..=1179 => crate::input::focus_native(p, op, a), // input: synchronous focus()/blur()
+        1180..=1199 => crate::html::native(p, op, a), // wpt-html: popover/dialog state (src/html)
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }

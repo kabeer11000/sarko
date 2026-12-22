@@ -224,7 +224,9 @@ const Fieldset = globalThis.HTMLFieldSetElement;
 const TEXTY = ['text', 'search', 'url', 'tel', 'email', 'password', 'date', 'month', 'week', 'time', 'datetime-local', 'number'];
 const typeOf = (el) => {
   const t = (attr(el, 'type') || '').trim().toLowerCase();
-  if (el.localName === 'button') return t === 'reset' || t === 'button' ? t : 'submit';
+  // https://html.spec.whatwg.org/#attr-button-type: the Auto state is a submit button unless
+  // command/commandfor is present (then "button").
+  if (el.localName === 'button') return t === 'reset' || t === 'button' || t === 'submit' ? t : el.hasAttribute('command') || el.hasAttribute('commandfor') ? 'button' : 'submit';
   if (el.localName === 'input') return t || 'text';
   return el.localName === 'select' ? (el.hasAttribute('multiple') ? 'select-multiple' : 'select-one') : el.localName;
 };
@@ -480,10 +482,18 @@ function control(el, ev) {
     return;
   }
   const form = el.form;
-  if (!form) return;
-  if (isSubmitter(el)) { ev.preventDefault(); submitForm(form, el); }
-  else if (t === 'reset') { ev.preventDefault(); form.reset(); }
+  if (form) {
+    if (isSubmitter(el)) { ev.preventDefault(); submitForm(form, el); return; }
+    if (t === 'reset') { ev.preventDefault(); form.reset(); return; }
+    // A <button> in the Auto type state does nothing more when it has a form owner.
+    if (el.localName === 'button' && !['submit', 'reset', 'button'].includes((attr(el, 'type') || '').trim().toLowerCase())) return;
+  }
+  // wpt-html (src/html/popover.js): commandfor / popovertarget.
+  if (htmlActivation && (el.localName === 'button' || ['submit', 'reset', 'button', 'image'].includes(t))) htmlActivation.activate(el, ev);
 }
+const htmlActivation = globalThis.__sarko_html;
+delete globalThis.__sarko_html;
+if (htmlActivation) htmlActivation.init({ isDisabled, isSubmitter, formOf });
 function baseTarget() { const b = document.querySelector('base[target]'); return b ? attr(b, 'target') : ''; }
 function anchor(a, ev) {
   const href = attr(a, 'href');

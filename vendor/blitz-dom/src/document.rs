@@ -2138,6 +2138,29 @@ impl BaseDocument {
         cb(&mut self.nodes[node_id]);
     }
 
+    /// sarko patch: set or clear a state bit page JS owns (HTML popover/dialog, kept by the
+    /// embedder): `which` 0 = :popover-open, 1 = :modal. Restyles the element (forced layout
+    /// sees the change through `change_gen`).
+    pub fn sarko_set_state(&mut self, node_id: NodeId, which: u8, on: bool) {
+        let state = match which {
+            0 => ElementState::POPOVER_OPEN,
+            1 => ElementState::MODAL,
+            _ => return,
+        };
+        let Some(el) = self.nodes.get(node_id).and_then(|n| n.element_data()) else { return };
+        if el.element_state.contains(state) == on {
+            return;
+        }
+        self.snapshot_node_and(node_id, state, |node| {
+            if let Some(el) = node.element_data_mut() {
+                el.element_state.set(state, on);
+            }
+            node.mark_ancestors_dirty();
+        });
+        self.has_changes = true;
+        self.change_gen += 1;
+    }
+
     // Takes (x, y) co-ordinates (relative to the )
     pub fn hit(&self, x: f32, y: f32) -> Option<HitResult> {
         self.hit_with_scrollbar(x, y).0

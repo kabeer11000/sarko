@@ -346,7 +346,8 @@ impl Clone for ElementData {
             stylo_element_data: Default::default(),
             selector_flags: AtomicSelectorFlags::default(),
             guard: self.guard.clone(),
-            element_state: self.element_state,
+            // sarko patch: :popover-open / :modal belong to the shown element, not to its clone.
+            element_state: self.element_state - (ElementState::POPOVER_OPEN | ElementState::MODAL),
             has_snapshot: false,
             snapshot_handled: AtomicBool::new(false),
             dirty_descendants: AtomicBool::new(true),
