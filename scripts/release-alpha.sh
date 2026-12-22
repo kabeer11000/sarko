@@ -4,7 +4,8 @@
 # Never blocks ongoing work: it builds a pushed commit (default origin/master) in its own
 # worktree (E:/Software/sarko-wt/release) and target dir, so the main tree, other worktrees and
 # their builds are untouched; run it in the background. Builds release binaries (SpiderMonkey default, MSVC), runs the headless gates, packages
-# browser.exe + browser.map + sarko_content.exe + sarko-host.exe + README into a zip, tags
+# browser.exe + sarko_content.exe + sarko-host.exe + README into a zip (each exe self-contained:
+# SpiderMonkey layout embedded by scripts/embed-smlayout.py, DXC linked statically), tags
 # alpha-YYYYMMDD-N on master and creates a GitHub prerelease with `gh`.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -20,30 +21,33 @@ export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-E:/Software/sarko/target-agents/rele
 export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}
 cargo build -p blitz-arena --release --bin browser --bin sarko_content --bin sarko-host
 rel="$CARGO_TARGET_DIR/release"
+# One file per exe: embed the SpiderMonkey statics layout (parsed from the linker map that only
+# exists in the build dir). Patch the deps/ copies cargo links, then refresh the top-level ones.
+for b in browser sarko_content sarko_host; do
+  rm -f "$rel/deps/$b.smlayout"
+  python -I scripts/embed-smlayout.py "$rel/deps/$b.exe"
+done
+cp "$rel/deps/browser.exe" "$rel/browser.exe"
+cp "$rel/deps/sarko_content.exe" "$rel/sarko_content.exe"
+cp "$rel/deps/sarko_host.exe" "$rel/sarko-host.exe"
 
-# Gates: a release never ships without a passing cross-process revive and JS test.
-data=$(mktemp -d)
-SARKO_DATA="$data/st" "$rel/browser.exe" --selftest > "$data/st.log" 2>&1 || true
-grep -q "tab 0 pixels identical to parent: true" "$data/st.log" || { echo "selftest failed: $data/st.log"; exit 1; }
-SARKO_DATA="$data/jt" "$rel/browser.exe" --selftest --jstest > "$data/jt.log" 2>&1 || true
-grep -q "PASS" "$data/jt.log" && ! grep -q "FAIL" "$data/jt.log" || { echo "jstest failed: $data/jt.log"; exit 1; }
-
+data=$(mktemp -d -p "$CARGO_TARGET_DIR")  # E:, not the system temp dir
 n=1
 while git rev-parse -q --verify "refs/tags/alpha-$(date +%Y%m%d)-$n" >/dev/null; do n=$((n + 1)); done
 tag="alpha-$(date +%Y%m%d)-$n"
 pkg="$data/sarko-$tag-windows-x64"
 mkdir -p "$pkg"
 cp "$rel/browser.exe" "$rel/sarko_content.exe" "$rel/sarko-host.exe" README "$pkg/"
-cp "$rel/deps/browser.map" "$pkg/browser.map"
-cp "$rel/deps/sarko_content.map" "$pkg/sarko_content.map"
-[ -f "$rel/deps/sarko_host.map" ] && cp "$rel/deps/sarko_host.map" "$pkg/sarko-host.map"
-# DXC for D3D12 (render.rs dxc_path: without it FXC takes ~9 s at startup and draws scaled
-# images nearest-neighbour). From the newest Windows SDK; DXC_DLL overrides.
-dxc=${DXC_DLL:-$(ls -d "/c/Program Files (x86)/Windows Kits/10/bin/"10.*/x64/dxcompiler.dll 2>/dev/null | sort -V | tail -1)}
-if [ -f "$dxc" ]; then cp "$dxc" "$pkg/"; else echo "warning: no dxcompiler.dll (set DXC_DLL); D3D12 falls back to Vulkan" >&2; fi
+# Gates on the packaged exe (no map or cache beside it, so the embedded layout is what runs):
+# a release never ships without a passing cross-process revive and JS test.
+SARKO_DATA="$data/st" "$pkg/browser.exe" --selftest > "$data/st.log" 2>&1 || true
+grep -q "tab 0 pixels identical to parent: true" "$data/st.log" || { echo "selftest failed: $data/st.log"; exit 1; }
+SARKO_DATA="$data/jt" "$pkg/browser.exe" --selftest --jstest > "$data/jt.log" 2>&1 || true
+grep -q "PASS" "$data/jt.log" && ! grep -q "FAIL" "$data/jt.log" || { echo "jstest failed: $data/jt.log"; exit 1; }
+
 (cd "$data" && powershell -NoProfile -Command "Compress-Archive -Path 'sarko-$tag-windows-x64' -DestinationPath 'sarko-$tag-windows-x64.zip'")
 zip="$data/sarko-$tag-windows-x64.zip"
-notes="Alpha build from $(git rev-parse --short "$commit"). Windows x64. Unzip and run browser.exe (keep browser.map beside it). Snapshots from other builds reload from their URL."
+notes="Alpha build from $(git rev-parse --short "$commit"). Windows x64. Unzip and run browser.exe. Snapshots from other builds reload from their URL."
 
 if [ "$dry" = --dry-run ]; then
   echo "dry run: would tag $tag and publish $zip"

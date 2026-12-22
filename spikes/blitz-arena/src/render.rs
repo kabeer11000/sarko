@@ -591,17 +591,8 @@ impl Renderer {
 /// Backends to try and their options, in the renderer's order (D3D12 with DXC first): for
 /// WebGPU devices opened without a GPU renderer (src/gpu/device.rs).
 pub(crate) fn instance_order() -> Vec<(wgpu::Backends, wgpu::BackendOptions)> {
-    let dxc = Gpu::dxc_path();
-    Gpu::backends(dxc.is_some())
-        .into_iter()
-        .map(|b| {
-            let mut o = wgpu::BackendOptions::from_env_or_default();
-            if let Some(p) = &dxc {
-                o.dx12.shader_compiler = wgpu::Dx12Compiler::DynamicDxc { dxc_path: p.clone() };
-            }
-            (b, o)
-        })
-        .collect()
+    let dxc = Gpu::dxc();
+    Gpu::backends(dxc.is_some()).into_iter().map(|b| (b, Gpu::backend_options(&dxc))).collect()
 }
 
 type SurfaceFn<'a> = dyn Fn(&wgpu::Instance) -> Result<wgpu::Surface<'static>, String> + 'a;
@@ -617,7 +608,7 @@ impl Gpu {
         // D3D12 first on Windows, as Chrome and Firefox render through D3D: GPU vendors test
         // their D3D drivers far more (Intel's Vulkan driver crashes on UHD Graphics, see
         // GpuGuard in bin/browser.rs). But only with DXC: D3D12 through FXC is wrong and slow
-        // (`dxc_path`), so without it Vulkan goes first, except on Intel (skipped in `open`).
+        // (`dxc`), so without it Vulkan goes first, except on Intel (skipped in `open`).
         match (cfg!(windows), dxc) {
             (true, true) => vec![wgpu::Backends::DX12, wgpu::Backends::VULKAN, wgpu::Backends::GL],
             (true, false) => vec![wgpu::Backends::VULKAN, wgpu::Backends::DX12, wgpu::Backends::GL],
@@ -625,30 +616,65 @@ impl Gpu {
         }
     }
 
-    /// DXC (`dxcompiler.dll` next to the exe) for D3D12 shaders. Without it wgpu uses FXC, which
-    /// takes ~9 s to compile vello's shaders on a GTX 1070 (DXC 0.6 s, Vulkan 0.5 s) and
-    /// miscompiles vello's fine shader: its optimizer folds the bilinear (Medium) and bicubic
-    /// (High) image weights to constants, so every scaled image and canvas was drawn
-    /// nearest-neighbour or blank (tasks/render-quality.md). An explicit path, not the DLL
-    /// search order: no dxcompiler.dll from the cwd or PATH. `WGPU_DX12_COMPILER` overrides.
-    fn dxc_path() -> Option<String> {
-        if wgpu::Dx12Compiler::from_env().is_some() {
+    /// DXC for D3D12 shaders. Without it wgpu uses FXC, which takes ~9 s to compile vello's
+    /// shaders on a GTX 1070 (DXC 0.6 s, Vulkan 0.5 s) and miscompiles vello's fine shader: its
+    /// optimizer folds the bilinear (Medium) and bicubic (High) image weights to constants, so
+    /// every scaled image and canvas was drawn nearest-neighbour or blank
+    /// (tasks/render-quality.md). An explicit path, never the DLL search order (no
+    /// dxcompiler.dll from the cwd or PATH): beside the exe if present (dev override), else the
+    /// copy compiled into the exe (build.rs, `sarko_dxc`), written once to the data folder so
+    /// the download stays one file. wgpu's static-dxc would avoid the file but needs ATL
+    /// (atls.lib), which VS Build Tools lack. `WGPU_DX12_COMPILER` overrides (None here:
+    /// from_env_or_default picks it up).
+    fn dxc() -> Option<wgpu::Dx12Compiler> {
+        static PATH: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+        if !cfg!(windows) || wgpu::Dx12Compiler::from_env().is_some() {
             return None;
         }
-        let p = std::env::current_exe().ok()?.with_file_name("dxcompiler.dll");
-        p.is_file().then(|| p.to_string_lossy().into_owned())
+        // Outside: WebGPU device creation (gpu/device.rs) may run from page code in a tab arena.
+        let p = PATH.get_or_init(|| arena::outside(Self::dxc_file)).clone()?;
+        Some(wgpu::Dx12Compiler::DynamicDxc { dxc_path: p })
+    }
+
+    fn dxc_file() -> Option<String> {
+        let beside = std::env::current_exe().ok()?.with_file_name("dxcompiler.dll");
+        if beside.is_file() {
+            return Some(beside.to_string_lossy().into_owned());
+        }
+        #[cfg(sarko_dxc)]
+        {
+            static DLL: &[u8] = include_bytes!(env!("SARKO_DXC_DLL"));
+            // One folder per DLL build (its length), so an upgrade never loads a stale copy
+            // and a running process never has its DLL replaced underneath it.
+            let dir = crate::engine::data_dir().join(format!("dxc-{}", DLL.len()));
+            let path = dir.join("dxcompiler.dll");
+            if std::fs::metadata(&path).is_ok_and(|m| m.len() == DLL.len() as u64) {
+                return Some(path.to_string_lossy().into_owned());
+            }
+            let tmp = dir.join(format!("dxcompiler.{}.tmp", std::process::id()));
+            let ok = std::fs::create_dir_all(&dir).is_ok() && std::fs::write(&tmp, DLL).is_ok() && (std::fs::rename(&tmp, &path).is_ok() || path.is_file());
+            let _ = std::fs::remove_file(&tmp);
+            return ok.then(|| path.to_string_lossy().into_owned());
+        }
+        #[allow(unreachable_code)]
+        None
+    }
+
+    fn backend_options(dxc: &Option<wgpu::Dx12Compiler>) -> wgpu::BackendOptions {
+        let mut o = wgpu::BackendOptions::from_env_or_default();
+        if let Some(c) = dxc {
+            o.dx12.shader_compiler = c.clone();
+        }
+        o
     }
 
     fn open(w: u32, h: u32, surface: Option<&SurfaceFn>, readback: bool) -> Result<Box<Gpu>, String> {
         let t0 = std::time::Instant::now();
         let mut err = String::from("no adapter");
-        let dxc = Self::dxc_path();
+        let dxc = Self::dxc();
         let order = Self::backends(dxc.is_some());
         for (k, &backends) in order.iter().enumerate() {
-            let mut backend_options = wgpu::BackendOptions::from_env_or_default();
-            if let Some(p) = &dxc {
-                backend_options.dx12.shader_compiler = wgpu::Dx12Compiler::DynamicDxc { dxc_path: p.clone() };
-            }
+            let backend_options = Self::backend_options(&dxc);
             let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
                 display: None,
                 backends,

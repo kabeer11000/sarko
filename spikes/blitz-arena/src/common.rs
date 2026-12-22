@@ -277,7 +277,17 @@ pub const PAGE_STACK: usize = 0x0E00_0000_0000;
 /// a thread whose stack is mapped at PAGE_STACK (glibc puts its TLS block there too).
 #[cfg(not(target_os = "linux"))]
 pub fn on_page_thread(f: fn()) -> bool {
-    std::panic::catch_unwind(f).is_ok()
+    std::panic::catch_unwind(|| early(f)).is_ok()
+}
+
+/// Flags every binary understands, before its own `run`. `--write-smlayout`: parse the linker
+/// map and write the SpiderMonkey statics layout cache, for scripts/embed-smlayout.py.
+fn early(f: fn()) {
+    if std::env::args().nth(1).as_deref() == Some("--write-smlayout") {
+        crate::js_sm::prewarm();
+        std::process::exit(0);
+    }
+    f()
 }
 
 /// Linux: see above.
@@ -287,7 +297,7 @@ pub fn on_page_thread(f: fn()) -> bool {
     extern "C" fn start(arg: *mut libc::c_void) -> *mut libc::c_void {
         // Safety: `arg` is the `fn()` passed to pthread_create below.
         let f: fn() = unsafe { std::mem::transmute(arg) };
-        std::panic::catch_unwind(f).is_ok() as usize as *mut libc::c_void
+        std::panic::catch_unwind(|| early(f)).is_ok() as usize as *mut libc::c_void
     }
     // Safety: maps fresh memory at an address nothing else uses (NOREPLACE fails rather
     // than clobber), then hands it to a thread we join before returning.

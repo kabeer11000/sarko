@@ -7,7 +7,18 @@
   embed.md "Canvas host"). Panes integration dropped; embed-gpu kept alive.
 - ZeroWeb (github.com/leizongmin/ZeroWeb, MIT, owner granted full access) cloned to
   E:/Software/ref/zeroweb for porting candidates; findings in tasks/zeroweb.md.
-- Disk: E: 39 GB free (under the 50 GB line); cleanup pending.
+- Disk: cleaned to 55 GB free (old VM binary copies, perf target). sccache installed (scoop),
+  cache E:/Software/sarko/target-agents/sccache; lead builds use RUSTC_WRAPPER=sccache.
+- Single-exe release: SpiderMonkey statics layout embedded in the exe (scripts/embed-smlayout.py,
+  js_sm/statics.rs EMBEDDED; fallback cache beside exe then data dir, then the map), dxcompiler.dll
+  compiled in and written once to <data>/dxc-<len>/ (render.rs Gpu::dxc_file; wgpu static-dxc
+  needs atls.lib, absent from VS Build Tools). Verified from a folder holding only the exes:
+  --selftest cross-process pixel-identical, --jstest 46 PASS, --gpu-apis all PASS on Dx12.
+  sarko_content.exe still separate (folding it into browser.exe needs delay-loaded user32/gdi32).
+- Website live: https://sarko.kabeers.network (branch gh-pages, plain HTML; update download page
+  when the next release ships as one exe).
+- WPT: import.sh has a local mode (SARKO_LINUX_VM=local, checkout E:/Software/ref/wpt-work);
+  select.py adds css/CSS2 + 12 css dirs + import-maps, html/canvas, cookies, CSP.
 
 ## 2026-12-16 ~01:15 PAUSED by the owner for a few days. Release alpha-20261216-1 published
 (https://github.com/kabeer11000/sarko/releases/tag/alpha-20261216-1, build of master 6eae7f32:
