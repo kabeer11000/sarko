@@ -8,7 +8,7 @@ use super::block::*;
 use super::blockcmd::fix_disallowed_ancestors;
 use super::delete::{DEFAULT, Flags, any_allowed_ancestor, canonicalize_whitespace, child, delete_selection};
 use super::util::*;
-use super::{active, active_slot, collapse_both, set_active, set_both};
+use super::{active, active_slot, collapse_both, set_both};
 use crate::engine::Root;
 
 fn start_editable(r: &Root) -> bool {
@@ -28,6 +28,18 @@ fn hop_out_of_text(r: &mut Root) {
         let p = dom::parent(r, s.node).unwrap();
         let i = 1 + dom::index(r, s.node);
         set_both(r, bp(p, i), bp(p, i));
+    }
+}
+
+/// A collapsed active range inside a void element (script can put it there) moves to just
+/// before the element, as Blink does (WPT editing/other/insert-text-in-void-element).
+fn out_of_void(r: &mut Root) {
+    let Some((s, e)) = active(r) else { return };
+    if s == e && is_html_in(r, Some(s.node), &["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]) {
+        if let Some(p) = dom::parent(r, s.node) {
+            let i = dom::index(r, s.node);
+            set_both(r, bp(p, i), bp(p, i));
+        }
     }
 }
 
@@ -95,8 +107,9 @@ fn insert_html(r: &mut Root, value: &str) -> bool {
         let br = dom::create_element(r, "br");
         dom::append(r, s.node, br);
     }
+    // "Call collapse() on the context object's Selection" (the reference sets its range).
     let a = after(r, last);
-    set_active(r, a, a);
+    set_both(r, a, a);
     for d in descendants {
         fix_disallowed_ancestors(r, Some(d));
     }
@@ -150,7 +163,9 @@ fn insert_line_break(r: &mut Root) -> bool {
             t
         };
         let (s, _) = active(r).unwrap();
-        if s.node == t && s.off == dom::length(r, t) && precedes_line_break(r, t) && !is_tag(r, dom::next_sibling(r, t), "br") {
+        // The end of an inline editing host ends its last line too, whatever follows it.
+        let host_end = editing_host_of(r, Some(t)).is_some_and(|h| !dom::following(r, t, true).is_some_and(|f| dom::is_ancestor(r, h, f)));
+        if s.node == t && s.off == dom::length(r, t) && (host_end || precedes_line_break(r, t)) && !is_tag(r, dom::next_sibling(r, t), "br") {
             let br = dom::create_element(r, "br");
             let (p, nx) = (dom::parent(r, t).unwrap(), dom::next_sibling(r, t));
             dom::insert_before(r, p, br, nx);
@@ -162,7 +177,8 @@ fn insert_line_break(r: &mut Root) -> bool {
     insert_at_active(r, br);
     let a = after(r, br);
     set_both(r, a, a);
-    if is_collapsed_line_break(r, Some(br)) {
+    let host_end = editing_host_of(r, Some(br)).is_some_and(|h| !dom::following(r, br, true).is_some_and(|f| dom::is_ancestor(r, h, f)));
+    if host_end || is_collapsed_line_break(r, Some(br)) {
         let br2 = dom::create_element(r, "br");
         insert_at_active(r, br2);
         let a = after(r, br);
@@ -172,14 +188,16 @@ fn insert_line_break(r: &mut Root) -> bool {
 }
 
 fn insert_paragraph(r: &mut Root) -> bool {
+    out_of_void(r);
     delete_selection(r, DEFAULT);
     if !start_editable(r) {
         return true;
     }
-    // Browsers insert a line break instead when the editing host is inline (it cannot hold
-    // paragraphs).
+    // Browsers insert a line break instead when the editing host cannot hold paragraphs: it
+    // is inline, or its element cannot contain the paragraph separator (<span>, <p>).
     let (s, _) = active(r).unwrap();
-    if let Some(h) = editing_host_of(r, Some(s.node)).filter(|&h| dom::is_element(r, h) && matches!(display(r, h).as_str(), "inline" | "inline-block")) {
+    let sep = r.js.editing.exec.sep;
+    if let Some(h) = editing_host_of(r, Some(s.node)).filter(|&h| dom::is_element(r, h) && (matches!(display(r, h).as_str(), "inline" | "inline-block") || !is_allowed_child(r, C::Name(sep), C::Node(h)))) {
         // ... unless a block inside the host holds the insertion point.
         let mut b = if dom::is_text(r, s.node) { dom::parent(r, s.node) } else { Some(s.node) };
         while let Some(x) = b.filter(|&x| x != h && is_inline(r, Some(x))) {
@@ -331,6 +349,11 @@ fn insert_paragraph(r: &mut Root) -> bool {
         }
     }
     dom::append(r, nc, frag);
+    // The split may cut a white-space sequence: a space now ending the first paragraph would
+    // be invisible. Browsers normalize both new edges.
+    let end = dom::length(r, container);
+    canonicalize_whitespace(r, container, end, false);
+    canonicalize_whitespace(r, nc, 0, false);
     while is_prohibited_paragraph_child(r, dom::last_child(r, container)) {
         container = dom::last_child(r, container).unwrap();
     }
@@ -360,6 +383,7 @@ fn insert_paragraph(r: &mut Root) -> bool {
 }
 
 fn insert_text(r: &mut Root, value: &str) -> bool {
+    out_of_void(r);
     delete_selection(r, Flags { strip_wrappers: false, ..DEFAULT });
     if !start_editable(r) {
         return true;

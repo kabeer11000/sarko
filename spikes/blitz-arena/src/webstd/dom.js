@@ -582,6 +582,9 @@
     else N(OP.scroll, this.__sarko_id, x, y, by ? 1 : 0);
   };
   W.scroll = scrollWin(false, 'scroll'); W.scrollTo = scrollWin(false, 'scrollTo'); W.scrollBy = scrollWin(true, 'scrollBy');
+  // window.focus()/blur(): one top-level window per tab, always the focused one, so the
+  // focusing steps change nothing (https://html.spec.whatwg.org/#dom-window-focus).
+  if (typeof W.focus !== 'function') { W.focus = function focus() {}; W.blur = function blur() {}; }
   EP.scroll = scrollEl(false, 'scroll'); EP.scrollTo = scrollEl(false, 'scrollTo'); EP.scrollBy = scrollEl(true, 'scrollBy');
   // scrollTop / scrollLeft: the root (and <body> in quirks mode) reflect the viewport.
   const viewportEl = (el) => isRoot(el) || (isBody(el) && document.compatMode === 'BackCompat');

@@ -396,7 +396,8 @@
       }
       case 'Backspace': return deleteKey(ctrl ? 'deleteWordBackward' : 'deleteContentBackward', 'delete', ctrl, 'backward');
       case 'Delete': return deleteKey(ctrl ? 'deleteWordForward' : 'deleteContentForward', 'forwarddelete', ctrl, 'forward');
-      case 'Enter': return shift ? userEdit('insertLineBreak', 'insertlinebreak', null) : userEdit('insertParagraph', 'insertparagraph', null);
+      // A plaintext-only host has no paragraphs: Enter inserts a line break (HTML 6.8.1).
+      case 'Enter': return shift || (document.designMode !== 'on' && /^plaintext-only$/i.test((hostOf(selection.anchorNode) || document.body).getAttribute('contenteditable') || '')) ? userEdit('insertLineBreak', 'insertlinebreak', null) : userEdit('insertParagraph', 'insertparagraph', null);
     }
     // ponytail: ArrowUp/Down, Home/End and undo are not handled (they need line layout / an undo stack).
     if (!ctrl && !alt && [...key].length === 1) return userEdit('insertText', 'inserttext', key);

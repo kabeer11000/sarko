@@ -470,3 +470,23 @@ pub fn computed(r: &mut Root, n: N, prop: &str) -> String {
     crate::webstd::fresh(&mut r.doc);
     crate::webstd::computed_value(&r.doc, el, prop)
 }
+
+/// Whether author style (a stylesheet rule or the style attribute, not the UA sheet) declares
+/// `white-space` (its longhands) for element `n`. Style must be fresh (`computed` resolves).
+pub fn author_white_space(r: &mut Root, n: N) -> bool {
+    use style::properties::{LonghandId, PropertyDeclarationId};
+    use style::rule_tree::CascadeOrigin;
+    use style::stylesheets::Origin;
+    crate::webstd::fresh(&mut r.doc);
+    let Some(styles) = r.doc.get_node(n).and_then(|x| x.primary_styles()) else { return false };
+    let Some(rules) = styles.rules.as_ref() else { return false };
+    let guard = r.doc.guard().read();
+    rules.self_and_ancestors().any(|rn| {
+        let level: CascadeOrigin = rn.cascade_level().origin();
+        level.origin() == Origin::Author
+            && rn.style_source().is_some_and(|s| {
+                let b = s.read(&guard);
+                b.contains(PropertyDeclarationId::Longhand(LonghandId::WhiteSpaceCollapse)) || b.contains(PropertyDeclarationId::Longhand(LonghandId::TextWrapMode))
+            })
+    })
+}

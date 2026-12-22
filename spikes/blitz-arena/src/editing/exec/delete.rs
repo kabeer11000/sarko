@@ -8,6 +8,7 @@ use super::block::*;
 use super::blockcmd::{fix_disallowed_ancestors, normalize_sublists, outdent_node};
 use super::inline::{record_values, restore_values};
 use super::util::*;
+use super::join;
 use super::{active, collapse_both, set_both};
 use crate::engine::Root;
 use std::cmp::Ordering;
@@ -25,31 +26,19 @@ fn pre(r: &mut Root, text: N) -> bool {
     p.is_some_and(|p| matches!(dom::computed(r, p, "white-space").as_str(), "pre" | "pre-wrap"))
 }
 
-/// https://w3c.github.io/editing/docs/execCommand/#canonical-space-sequence
-fn canonical_space_sequence(mut n: usize, nb_start: bool, nb_end: bool) -> String {
-    if n == 0 {
-        return String::new();
+/// https://w3c.github.io/editing/docs/execCommand/#canonical-space-sequence, as Blink and
+/// Gecko generate it rather than the spec's table: NBSP and space alternate starting with an
+/// NBSP, a lone space between visible characters stays ASCII, and a sequence that ends a line
+/// ends with an NBSP (WPT editing/whitespaces/chrome-compat; editing/run/ accepts both forms).
+fn canonical_space_sequence(n: usize, nb_start: bool, nb_end: bool) -> String {
+    if n == 1 && !nb_start && !nb_end {
+        return " ".into();
     }
-    if n == 1 {
-        return if !nb_start && !nb_end { " ".into() } else { "\u{a0}".into() };
+    let mut v: Vec<char> = (0..n).map(|i| if i % 2 == 0 { NBSP } else { ' ' }).collect();
+    if nb_end && v.last() == Some(&' ') {
+        *v.last_mut().unwrap() = NBSP;
     }
-    let mut buf = String::new();
-    let pair = if nb_start { "\u{a0} " } else { " \u{a0}" };
-    while n > 3 {
-        buf.push_str(pair);
-        n -= 2;
-    }
-    buf.push_str(match (n == 3, nb_start, nb_end) {
-        (true, false, false) => " \u{a0} ",
-        (true, true, false) => "\u{a0}\u{a0} ",
-        (true, false, true) => " \u{a0}\u{a0}",
-        (true, true, true) => "\u{a0} \u{a0}",
-        (false, false, false) => "\u{a0} ",
-        (false, true, false) => "\u{a0} ",
-        (false, false, true) => " \u{a0}",
-        (false, true, true) => "\u{a0}\u{a0}",
-    });
-    buf
+    v.into_iter().collect()
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#canonicalize-whitespace
@@ -149,9 +138,12 @@ pub struct Flags {
     pub block_merging: bool,
     pub strip_wrappers: bool,
     pub forward: bool,
+    /// The range was made from a collapsed caret by delete/forwardDelete (not the user's
+    /// selection): a child block's first line is still joined.
+    pub caret: bool,
 }
 
-pub const DEFAULT: Flags = Flags { block_merging: true, strip_wrappers: true, forward: true };
+pub const DEFAULT: Flags = Flags { block_merging: true, strip_wrappers: true, forward: true, caret: false };
 
 fn collapse_dir(r: &mut Root, forward: bool) {
     collapse_both(r, forward);
@@ -205,12 +197,19 @@ pub fn delete_selection(r: &mut Root, f: Flags) {
         restore_states_and_values(r, overrides);
         return;
     }
+    // Whether the deletion removes content, not only a block boundary (see the merge below).
+    let mut removed_content = false;
     if is_editable(r, Some(sn)) && dom::is_text(r, sn) {
         let len = dom::length(r, sn);
+        removed_content |= len > so;
         let _ = dom::replace_data(r, sn, so, len - so, "");
     }
     let (s, e) = active(r).unwrap();
     let list = contained_nodes(r, s, e, &mut |r, n| is_editable(r, Some(n)) && !is_html_in(r, Some(n), &["thead", "tbody", "tfoot", "tr", "th", "td"]));
+    removed_content |= dom::is_text(r, en) && eo > 0;
+    for &n in &list {
+        removed_content = removed_content || is_visible(r, Some(n));
+    }
     for node in list {
         let Some(mut parent) = dom::parent(r, node) else { continue };
         dom::remove(r, node);
@@ -252,6 +251,14 @@ pub fn delete_selection(r: &mut Root, f: Flags) {
     }
     let values;
     if dom::is_ancestor(r, sb, eb) {
+        // Blink and Gecko delete only the content before a child block and keep its first line
+        // in it (editing/other/delete-without-unwrapping-first-line-of-child-block.html).
+        let rest_visible = dom::kids(r, eb).into_iter().any(|c| !is_tag(r, Some(c), "br") && is_visible(r, Some(c)));
+        if removed_content && !f.caret && rest_visible {
+            collapse_both(r, false);
+            restore_states_and_values(r, overrides);
+            return;
+        }
         let mut refn = eb;
         while dom::parent(r, refn) != Some(sb) {
             refn = dom::parent(r, refn).unwrap();
@@ -281,7 +288,21 @@ pub fn delete_selection(r: &mut Root, f: Flags) {
             restore_states_and_values(r, overrides);
             return;
         }
-        let mut children = vec![dom::first_child(r, eb).unwrap()];
+        let fc = dom::first_child(r, eb).unwrap();
+        let pv = dom::prev_sibling(r, refn);
+        if let Some(v) = join::move_first_line(r, fc, sb, Some(refn)) {
+            values = v;
+            let mut x = eb;
+            while x != sb && dom::child_count(r, x) == 0 && is_editable(r, Some(x)) {
+                let Some(p) = dom::parent(r, x) else { break };
+                dom::remove(r, x);
+                x = p;
+            }
+            if is_editable(r, pv) && is_tag(r, pv, "br") {
+                dom::remove(r, pv.unwrap());
+            }
+        } else {
+        let mut children = vec![fc];
         loop {
             let last = *children.last().unwrap();
             let nx = dom::next_sibling(r, last);
@@ -302,6 +323,7 @@ pub fn delete_selection(r: &mut Root, f: Flags) {
         if is_editable(r, pv) && is_tag(r, pv, "br") {
             dom::remove(r, pv.unwrap());
         }
+        }
     } else if dom::is_ancestor(r, eb, sb) {
         let len = dom::length(r, sb);
         set_both(r, bp(sb, len), bp(sb, len));
@@ -313,8 +335,12 @@ pub fn delete_selection(r: &mut Root, f: Flags) {
             let l = dom::last_child(r, sb).unwrap();
             dom::remove(r, l);
         }
+        let nx = dom::next_sibling(r, refn).filter(|&x| !is_block(r, Some(x)));
+        if let Some(v) = nx.and_then(|nx| join::move_first_line(r, nx, sb, None)) {
+            values = v;
+        } else {
         let mut to_move = Vec::new();
-        if let Some(nx) = dom::next_sibling(r, refn).filter(|&x| !is_block(r, Some(x))) {
+        if let Some(nx) = nx {
             to_move.push(nx);
         }
         if let Some(&last) = to_move.last() {
@@ -328,6 +354,7 @@ pub fn delete_selection(r: &mut Root, f: Flags) {
         for n in to_move {
             move_preserving_ranges(r, n, sb, None);
         }
+        }
     } else {
         let len = dom::length(r, sb);
         set_both(r, bp(sb, len), bp(sb, len));
@@ -335,10 +362,14 @@ pub fn delete_selection(r: &mut Root, f: Flags) {
             let l = dom::last_child(r, sb).unwrap();
             dom::remove(r, l);
         }
-        let kids = dom::kids(r, eb);
-        values = record_values(r, &kids);
-        while let Some(c) = dom::first_child(r, eb) {
-            move_preserving_ranges(r, c, sb, None);
+        if let Some(v) = dom::first_child(r, eb).and_then(|fc| join::move_first_line(r, fc, sb, None)) {
+            values = v;
+        } else {
+            let kids = dom::kids(r, eb);
+            values = record_values(r, &kids);
+            while let Some(c) = dom::first_child(r, eb) {
+                move_preserving_ranges(r, c, sb, None);
+            }
         }
         let mut eb = eb;
         while dom::child_count(r, eb) == 0 {
@@ -533,7 +564,7 @@ pub(super) fn delete_cmd(r: &mut Root) -> bool {
         }
     }
     set_both(r, bp(sn, so), bp(node, offset));
-    delete_selection(r, Flags { forward: false, ..DEFAULT });
+    delete_selection(r, Flags { forward: false, caret: true, ..DEFAULT });
     true
 }
 
@@ -645,6 +676,6 @@ pub(super) fn forward_delete(r: &mut Root) -> bool {
         }
     }
     set_both(r, bp(node, offset), bp(en, eo));
-    delete_selection(r, DEFAULT);
+    delete_selection(r, Flags { caret: true, ..DEFAULT });
     true
 }
