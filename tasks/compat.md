@@ -1,16 +1,25 @@
 # compat: real-site breakage on the owner's daily sites
 
-## Resume here (paused 2026-12-16)
-Branch `compat` (worktree E:/Software/sarko-wt/compat), master bf235a61 merged. Done and
-committed: `__id` -> `__sarko_id` rename (Reddit/Lit), named-access fix for late boot globals
-(Wikipedia), shadow style dedupe (11652d47, Reddit hang), `SARKO_PROF_MAIN` headless
-main-thread profiler (cd63a391). Last verified build = branch at cd63a391 (VM, fetched to
-target-agents/compat-vm). Gates on the pre-dedupe merge build: --selftest, --jsrevive,
---interaction (0 failed), --forms (43/0) pass; --jstest no FAIL except flaky font-loading/rAF
-checks that also fail on master under load; WPT dom/nodes, custom-elements,
-html/browsers/history: the 6 listed "regressions" reproduce identically on a master build
-(stale baselines/load), none from this branch. Dedupe build: jstest checks pass; the other
-gates were NOT rerun on it yet -- rerun them first.
+## Resume here (merged with master 60ab984e on 2026-12-22, gated, ready to fast-forward)
+Branch `compat` (worktree E:/Software/sarko-wt/compat). Done and committed: `__id` ->
+`__sarko_id` rename (Reddit/Lit), named-access fix for late boot globals (Wikipedia), shadow
+style dedupe (11652d47, Reddit hang), `SARKO_PROF_MAIN` headless main-thread profiler
+(cd63a391). Master 60ab984e merged (eaf0519b, no conflicts; master's named-access cache
+b4240f73 and the rename coexist; no stale `__id` left).
+Gates on the merge build (release, C:/sarko-build/merge): --selftest 4/4 pixels identical,
+--jstest 48 PASS 0 FAIL, --interaction 0 failed, --forms 43/0, --jsrevive PASS. WPT vs
+base-master (55807c81) on the expanded tree: dom/nodes 6366/10226, custom-elements 3507/4860,
+shadow-dom 8845 -- identical pass sets (one flaky TIMEOUT, same status as base-master on rerun).
+html/browsers/history is not in the expanded manifest any more (0 files).
+Site gate (scripts/gate.sh --sites reddit,wikipedia): still FAIL, but base-master is worse:
+- reddit: scroll p95 179.8 ms / 3.3 fps, 1 script killed, hibernate "tab is still loading",
+  revive reloaded; base-master: no numbers at all (page hung). scroll-probe with selector `html`
+  (15 s wheel): 18.8 fps, p95 37 ms, 809 MB private; base-master: CDP timeout (hang). The default
+  probe finds no inner scroller (reddit scrolls the root). Note: the page has 1353 elements and a
+  1370 px scroll range vs 3214 / 31688 on base-master -- content is missing (readyState stuck
+  "loading", item 1 below).
+- wikipedia: scroll p95 27.1 ms (late 10.3%), idle 484 ms/s vs Edge 30, revive 99.9%;
+  base-master: p95 37.1 ms, revive crashed (CDP connection closed).
 
 Next, in order:
 1. Reddit still "hangs" in the gate (scroll gesture unanswered 30 s). Remaining main-thread
