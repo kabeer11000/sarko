@@ -300,6 +300,25 @@ impl BaseDocument {
             .important()
     }
 
+    /// sarko patch: `window.matchMedia(query).matches`: the media query list evaluated against
+    /// this document's device, the same evaluation `@media` rules get.
+    pub fn match_media(&self, query: &str) -> bool {
+        let mut parser = Parser::new(query);
+        let mut context = self.stylo_parser_context(CssRuleType::Media);
+        let list = style::media_queries::MediaList::parse(&mut context, &mut parser);
+        list.evaluate(self.stylist.device(), self.stylist.quirks_mode(), &mut style::stylesheets::CustomMediaEvaluator::none())
+    }
+
+    /// sarko patch: `MediaQueryList.media`: the serialized media query list.
+    pub fn match_media_serialized(&self, query: &str) -> String {
+        let mut parser = Parser::new(query);
+        let mut context = self.stylo_parser_context(CssRuleType::Media);
+        let list = style::media_queries::MediaList::parse(&mut context, &mut parser);
+        let mut out = String::new();
+        let _ = list.to_css(&mut style_traits::CssWriter::new(&mut out));
+        out
+    }
+
     /// Evaluate a `@supports` condition (e.g. `(display: grid)`,
     /// `selector(:hover)`) or a bare declaration (e.g. `display: grid`), as
     /// used by the CSSOM `CSS.supports(conditionText)` API. Returns `false`

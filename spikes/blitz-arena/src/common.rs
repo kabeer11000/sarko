@@ -317,6 +317,33 @@ pub fn on_page_thread(f: fn()) -> bool {
     }
 }
 
+/// Report the primary monitor (size and work area, physical pixels) to the engine for
+/// `window.screen` and `device-width` media queries (blitz_dom::SARKO_SCREEN). Called by the
+/// windowed apps; sandboxed content processes must not (user32 under win32k lockdown) and use
+/// the viewport instead.
+#[cfg(windows)]
+pub fn report_screen() {
+    use std::sync::atomic::Ordering::Relaxed;
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint};
+    // Safety: plain user32 queries into a local, correctly sized MONITORINFO.
+    unsafe {
+        let mon = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
+        let mut mi: MONITORINFO = std::mem::zeroed();
+        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if mon.is_null() || GetMonitorInfoW(mon, &mut mi) == 0 {
+            return;
+        }
+        let (m, w) = (mi.rcMonitor, mi.rcWork);
+        for (slot, v) in blitz_dom::SARKO_SCREEN.iter().zip([m.right - m.left, m.bottom - m.top, w.right - w.left, w.bottom - w.top]) {
+            slot.store(v.max(0) as u32, Relaxed);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn report_screen() {}
+
 /// Load address of the exe image (snapshots need its linked base in every process).
 #[cfg(windows)]
 pub fn exe_base() -> usize {

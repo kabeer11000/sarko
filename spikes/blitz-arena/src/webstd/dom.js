@@ -68,6 +68,107 @@
     }));
   } catch (e) { report(e); }
 
+  // ------------------------------------------------------------------ matchMedia, screen, UA data
+  // window.matchMedia (CSSOM View): the query is evaluated natively by Stylo against the
+  // document's device, as @media rules are (webstd/cssom.rs ops 1104/1105). The prelude's stub
+  // answered false for every query, so sites that pick their layout from script (breakpoint
+  // hooks, hover/pointer checks) served touch and tablet layouts.
+  {
+    const MQ_MATCH = 1104, MQ_SER = 1105, SCREEN = 1106;
+    const S = new WeakMap();
+    const slot = (o) => { const s = S.get(o); if (!s) throw new TypeError('Illegal invocation'); return s; };
+    const live = new Set(); // WeakRefs of lists, re-evaluated on resize for `change` events
+    class MediaQueryListEvent extends W.Event {
+      constructor(type, init) {
+        super(type, init);
+        this.media = init && init.media !== undefined ? String(init.media) : '';
+        this.matches = !!(init && init.matches);
+      }
+    }
+    class MediaQueryList extends W.EventTarget {
+      constructor() { throw new TypeError('Illegal constructor'); }
+      get media() { return slot(this).media; }
+      get matches() { return N(MQ_MATCH, slot(this).q); }
+      addListener(cb) { if (cb) this.addEventListener('change', cb); }
+      removeListener(cb) { if (cb) this.removeEventListener('change', cb); }
+    }
+    for (const k of ['media', 'matches', 'addListener', 'removeListener']) def(MediaQueryList.prototype, k, { enumerable: true });
+    Object.defineProperty(MediaQueryList.prototype, Symbol.toStringTag, { value: 'MediaQueryList', configurable: true });
+    if (W.__sarko_handlers) W.__sarko_handlers(MediaQueryList.prototype, ['change']);
+    const check = () => {
+      for (const ref of live) {
+        const m = ref.deref();
+        if (!m) { live.delete(ref); continue; }
+        const s = S.get(m), now = N(MQ_MATCH, s.q);
+        if (now !== s.last) { s.last = now; m.dispatchEvent(new MediaQueryListEvent('change', { media: s.media, matches: now })); }
+      }
+    };
+    W.addEventListener('resize', check, true);
+    const matchMedia = function matchMedia(query) {
+      if (arguments.length === 0) throw new TypeError("Failed to execute 'matchMedia' on 'Window': 1 argument required, but only 0 present.");
+      const q = String(query);
+      const m = Object.create(MediaQueryList.prototype);
+      S.set(m, { q, media: N(MQ_SER, q), last: N(MQ_MATCH, q) });
+      live.add(new WeakRef(m));
+      return m;
+    };
+    Object.defineProperty(W, 'matchMedia', { value: matchMedia, writable: true, enumerable: true, configurable: true });
+    for (const C of [MediaQueryList, MediaQueryListEvent]) Object.defineProperty(W, C.name, { value: C, writable: true, configurable: true });
+
+    // window.screen: the monitor (cssom.rs op 1106; the viewport when the embedder reported none).
+    const dims = () => N(SCREEN) || [W.innerWidth, W.innerHeight, W.innerWidth, W.innerHeight];
+    class ScreenOrientation extends W.EventTarget {
+      constructor() { throw new TypeError('Illegal constructor'); }
+      get type() { const d = dims(); return d[0] >= d[1] ? 'landscape-primary' : 'portrait-primary'; }
+      get angle() { const d = dims(); return d[0] >= d[1] ? 0 : 90; }
+      lock() { return Promise.reject(new DOMException('Screen orientation lock is not supported.', 'NotSupportedError')); }
+      unlock() {}
+    }
+    class Screen {
+      constructor() { throw new TypeError('Illegal constructor'); }
+      get width() { return dims()[0]; }
+      get height() { return dims()[1]; }
+      get availWidth() { return dims()[2]; }
+      get availHeight() { return dims()[3]; }
+      get availLeft() { return 0; }
+      get availTop() { return 0; }
+      get colorDepth() { return 24; }
+      get pixelDepth() { return 24; }
+      get isExtended() { return false; }
+      get orientation() { return orientation; }
+    }
+    for (const C of [Screen, ScreenOrientation]) {
+      for (const k of Object.getOwnPropertyNames(C.prototype)) if (k !== 'constructor') def(C.prototype, k, { enumerable: true });
+      Object.defineProperty(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
+      Object.defineProperty(W, C.name, { value: C, writable: true, configurable: true });
+    }
+    if (W.__sarko_handlers) W.__sarko_handlers(ScreenOrientation.prototype, ['change']);
+    const orientation = Object.create(ScreenOrientation.prototype);
+    const screen = Object.create(Screen.prototype);
+    Object.defineProperty(W, 'screen', { get: () => screen, set() {}, enumerable: true, configurable: true });
+
+    // navigator.userAgentData (UA Client Hints), consistent with the UA string's Chrome version:
+    // sites read `mobile` and `platform` from it before falling back to UA sniffing.
+    const nav = W.navigator;
+    if (nav && !('userAgentData' in nav)) {
+      const ver = (/Chrome\/(\d+)/.exec(nav.userAgent) || [, '159'])[1];
+      const platform = /Win/.test(nav.platform) ? 'Windows' : /Mac/.test(nav.platform) ? 'macOS' : /Linux/.test(nav.platform) ? 'Linux' : '';
+      const brands = Object.freeze([{ brand: 'Chromium', version: ver }, { brand: 'Not)A;Brand', version: '24' }].map(Object.freeze));
+      const data = {
+        brands, mobile: false, platform,
+        getHighEntropyValues(hints) {
+          const all = { architecture: 'x86', bitness: '64', model: '', platformVersion: platform === 'Windows' ? '15.0.0' : '', uaFullVersion: ver + '.0.0.0', fullVersionList: brands.map((b) => ({ brand: b.brand, version: b.brand === 'Chromium' ? ver + '.0.0.0' : '24.0.0.0' })), wow64: false, formFactors: ['Desktop'] };
+          const out = { brands, mobile: false, platform };
+          for (const h of Array.from(hints || [])) if (h in all) out[h] = all[h];
+          return Promise.resolve(out);
+        },
+        toJSON() { return { brands, mobile: false, platform }; },
+      };
+      // conform.js turns this into an accessor on Navigator.prototype.
+      Object.defineProperty(nav, 'userAgentData', { value: data, enumerable: true, configurable: true });
+    }
+  }
+
   // ------------------------------------------------------------------ CSSOM: declarations
   // Parsing and serialization are Stylo's (webstd/cssom.rs, ops 1100..=1119); these classes
   // only hold identity and route to the right backend.

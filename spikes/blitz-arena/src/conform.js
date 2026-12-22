@@ -29,6 +29,7 @@
     onLine: old.onLine !== false, cookieEnabled: true, webdriver: false, hardwareConcurrency: old.hardwareConcurrency || 4, maxTouchPoints: 0,
     vendor: '', vendorSub: '', productSub: '20030107', doNotTrack: null, pdfViewerEnabled: false,
   };
+  if (old.userAgentData) values.userAgentData = old.userAgentData;
   function PluginArray() { throw new TypeError('Illegal constructor'); }
   Object.defineProperty(PluginArray.prototype, Symbol.toStringTag, { value: 'PluginArray' });
   Object.assign(PluginArray.prototype, { item() { return null; }, namedItem() { return null; }, refresh() {} });

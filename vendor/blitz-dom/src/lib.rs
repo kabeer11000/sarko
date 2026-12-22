@@ -89,6 +89,19 @@ pub mod util;
 /// document's media data when its device is (re)built (see `sarko_refresh_media`).
 pub static SARKO_REDUCED_MOTION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// sarko patch: the screen the embedder runs on, in physical pixels ([width, height,
+/// available width, available height]; 0 = unknown, the viewport stands in). Feeds media
+/// queries (`device-width`, `device-height`) and `window.screen`. Process-wide like the
+/// monitor; documents read it when their device is (re)built.
+pub static SARKO_SCREEN: [std::sync::atomic::AtomicU32; 4] = [const { std::sync::atomic::AtomicU32::new(0) }; 4];
+
+/// sarko patch: the screen size (`SARKO_SCREEN`), in physical pixels.
+pub fn sarko_screen() -> Option<[f32; 4]> {
+    use std::sync::atomic::Ordering::Relaxed;
+    let v = SARKO_SCREEN.each_ref().map(|a| a.load(Relaxed) as f32);
+    (v[0] > 0.0 && v[1] > 0.0).then_some(v)
+}
+
 #[cfg(feature = "accessibility")]
 mod accessibility;
 

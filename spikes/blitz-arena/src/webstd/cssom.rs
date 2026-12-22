@@ -1,6 +1,6 @@
 //! CSSOM natives (cssom stream, tasks/cssom.md), ops 1100..=1119: CSSStyleDeclaration of
-//! `style` attributes, CSS.supports, the computed style's property list, and
-//! document.styleSheets rules. All of it is Stylo's own parsing and serialization through
+//! `style` attributes, CSS.supports, the computed style's property list,
+//! document.styleSheets rules, matchMedia (1104/1105) and window.screen (1106). All of it is Stylo's own parsing and serialization through
 //! Blitz (vendor/blitz-dom resolved_style.rs and cssom.rs); webstd/dom.js wraps it.
 //!
 //! Strings cross joined by U+001F. Rule paths are dot-joined indices from a sheet's
@@ -47,6 +47,20 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             1 => d.css_supports_condition(arg(0).str()),
             _ => d.css_declaration_is_valid(arg(0).str(), arg(1).str()),
         }),
+        // window.matchMedia: evaluate (1104) or serialize (1105) a media query list against this
+        // document's device (Stylo, the same evaluation as @media rules).
+        1104 => Ret::Bool(d.match_media(arg(0).str())),
+        1105 => Ret::Str(d.match_media_serialized(arg(0).str())),
+        // window.screen: [width, height, availWidth, availHeight] in CSS pixels at this
+        // document's scale (DPI x zoom, as Chrome), or Null when the embedder reported no
+        // screen (the viewport stands in).
+        1106 => match blitz_dom::sarko_screen() {
+            Some(s) => {
+                let k = d.viewport().scale().max(0.01);
+                Ret::List(s.iter().map(|v| (v / k).round() as f64).collect())
+            }
+            None => Ret::Null,
+        },
         // Style sheets (cmd, owner node, rule path, ...).
         1103 => {
             let owner = NodeId::from_u64(arg(1).num().max(0.0) as u64);

@@ -587,6 +587,7 @@ fn run() {
     // Per-monitor DPI aware: the frame is rendered at device resolution instead of being
     // bitmap-stretched (blurry text) by Windows on 125%/150% displays. Sizes stay CSS pixels.
     os_win::dpi_aware();
+    common::report_screen(); // after DPI awareness: physical pixels
     let mut scale = os_win::dpi_scale(0);
     let mut window = Window::new("sarko", (1200.0 * scale) as usize, (820.0 * scale) as usize, WindowOptions { resize: true, ..Default::default() }).expect("window");
     let hwnd = window.get_window_handle() as usize;

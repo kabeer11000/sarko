@@ -94,7 +94,9 @@ pub(crate) fn make_media_data(viewport: &Viewport, media_type: MediaType) -> Med
     MediaData {
         media_type,
         viewport_size,
-        device_size: viewport_size * device_pixel_ratio,
+        // sarko patch: the real screen when the embedder reported it (device-width queries),
+        // else the viewport.
+        device_size: crate::sarko_screen().map_or(viewport_size * device_pixel_ratio, |s| euclid::Size2D::new(s[0], s[1])),
         device_pixel_ratio,
         quirks_mode: QuirksMode::NoQuirks,
         prefers_color_scheme: match viewport.color_scheme {
@@ -109,7 +111,11 @@ pub(crate) fn make_media_data(viewport: &Viewport, media_type: MediaType) -> Med
             PrefersReducedMotion::NoPreference
         },
         prefers_reduced_transparency: PrefersReducedTransparency::NoPreference,
-        primary_pointer_capabilities: PointerCapabilities::default(),
-        all_pointer_capabilities: PointerCapabilities::default(),
+        // sarko patch: a desktop with a mouse (fine pointer that can hover). Empty
+        // capabilities made `(hover: hover)` and `(pointer: fine)` false, so sites styled and
+        // scripted their touch/tablet layouts.
+        // ponytail: fixed; read the OS's pointer devices (touch screens) when an embedder needs it.
+        primary_pointer_capabilities: PointerCapabilities::FINE | PointerCapabilities::HOVER,
+        all_pointer_capabilities: PointerCapabilities::FINE | PointerCapabilities::HOVER,
     }
 }

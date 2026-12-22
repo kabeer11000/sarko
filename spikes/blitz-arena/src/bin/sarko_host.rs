@@ -36,6 +36,7 @@ fn run() {
     let has = |f: &str| args.iter().any(|a| a == f);
     let opt = |f: &str| args.iter().position(|a| a == f).and_then(|i| args.get(i + 1)).cloned();
     win::dpi_aware();
+    blitz_arena::common::report_screen();
     if has("--test-parent") {
         return test_parent(!has("--hidden"));
     }
