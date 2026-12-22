@@ -7,6 +7,8 @@
 //!                                                                   (--gpu: GPU raster)
 //!       [--remote-debugging-port N]                                 + CDP for the views (src/devtools)
 //!   sarko-host --selftest                                           in-process protocol test
+//!   sarko-host --selftest-canvas [--data-dir DIR]                   canvas-host API test
+//!                                                                   (host_parts/canvas.rs)
 //!   sarko-host --test-parent [--hidden]                             a stand-in embedder window:
 //!       prints {"hwnd":N} on stdout, lives until stdin closes (used by embed-js/test.mjs)
 
@@ -21,6 +23,8 @@ use std::time::{Duration, Instant};
 
 #[path = "host_parts/v3.rs"]
 mod v3;
+#[path = "host_parts/canvas.rs"]
+mod canvas;
 
 #[global_allocator]
 static GLOBAL: arena::Router = arena::Router;
@@ -57,6 +61,15 @@ fn run() {
             eprintln!("sarko-host: {e}");
             std::process::exit(2);
         }
+    }
+    if let Some(d) = opt("--selftest-canvas-child") {
+        std::process::exit(if canvas::child(PathBuf::from(d)) { 0 } else { 1 });
+    }
+    if has("--selftest-canvas") {
+        let dir = opt("--data-dir").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join(format!("sarko-canvas-selftest-{}", std::process::id())));
+        let ok = canvas::selftest(dir.clone());
+        let _ = std::fs::remove_dir_all(&dir);
+        std::process::exit(if ok { 0 } else { 1 });
     }
     if has("--selftest") {
         let dir = std::env::temp_dir().join(format!("sarko-host-selftest-{}", std::process::id()));

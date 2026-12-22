@@ -18,6 +18,7 @@
 //! Hibernation invariants: everything here is outside arenas (frames on the system heap,
 //! the renderer is rebuilt on demand, geometry is keyed by tab id).
 
+pub mod canvas;
 pub mod input;
 pub mod policy;
 pub mod view;
