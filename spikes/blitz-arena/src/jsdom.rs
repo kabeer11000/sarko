@@ -258,6 +258,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         laps.lap("anim");
         crate::web::install(ctx); // web stream (src/web): storage, canvas, sockets, workers
         laps.lap("web");
+        js::eval(ctx, boot_js!("webstd/navigator.js"), "sarko:navigator"); // BarProp, userActivation, permissions, mediaDevices
         // navigator.userAgent is the User-Agent the network layer sends (HTML: "default User-Agent
         // value"); navigator.languages its Accept-Language list; hardwareConcurrency the logical
         // processors (HTML 8.9.1.7).
