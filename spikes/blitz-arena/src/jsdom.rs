@@ -689,6 +689,12 @@ pub fn run_scripts(p: *mut Root) {
 /// Fire due timers. Returns true if any fired.
 pub fn run_timers(p: *mut Root, now: f64) -> bool {
     run_imports(p);
+    // Scripts inserted after load whose code is already here (inline modules, external
+    // import map errors) wait for no fetch: nothing else would call run_scripts for them.
+    let r = root(p);
+    if r.js.loaded && r.js.next_script < r.js.order.len() {
+        run_scripts(p);
+    }
     image_events(p);
     // HTML runs timers in order of their due time, ties by creation order.
     let mut due: Vec<(f64, u32)> = root(p).js.timers.iter().filter(|t| t.due <= now).map(|t| (t.due, t.id)).collect();
