@@ -603,8 +603,9 @@ impl App {
         }
         restore_counters(&a);
         let p = a.root() as *mut Root;
-        a.enter(|| crate::jsdom::on_revive(p));
-        a.enter(|| crate::frames::on_revive(p)); // iframes: every frame's realm
+        let hidden = !self.shown(i);
+        a.enter(|| crate::jsdom::on_revive(p, hidden));
+        a.enter(|| crate::frames::on_revive(p, hidden)); // iframes: every frame's realm
         a.enter(|| crate::web::on_revive(p)); // web stream: reopen streams, revive workers
         self.tabs[i].state = State::Live(a);
         crate::anim::pause(self.tabs[i].id); // continue from the hibernated frame

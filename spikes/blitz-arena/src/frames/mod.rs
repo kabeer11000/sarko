@@ -685,11 +685,11 @@ pub fn on_freeze(top: *mut Root) {
     }
 }
 
-pub fn on_revive(top: *mut Root) {
+pub fn on_revive(top: *mut Root, hidden: bool) {
     let mut all = Vec::new();
     descendants(top, &mut all);
     for f in all {
-        jsdom::on_revive(f);
+        jsdom::on_revive(f, hidden);
     }
 }
 

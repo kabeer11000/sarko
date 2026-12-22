@@ -139,6 +139,11 @@ Where compression would pay: a cold *disk* tier for tabs hibernated for hours (d
   visibility state comes from the traversable): `JsState::hidden` is set when the Root is made
   (engine.rs) and applied at the end of ensure_ctx (`hidden-init`); iframes follow their tab,
   set before their scripts run. The state hibernates with the page (JsState is in the arena).
+- Revive applies the tab's current visibility before `resume` (`jsdom::on_revive(p, hidden)`):
+  the snapshot holds the state at hibernate time, and media.js's resume handler checks
+  document.hidden (a tab hibernated in the background and revived as the active tab did not
+  resume playback: `--media` child failed 2 checks until this). media.js also resumes playback
+  of a tab revived while hidden once it is shown.
 - Embedders no longer refresh `last_active` themselves: they publish `shown_views` each pump.
   rAF stays on the foreground tab only (`App::foreground`), as before.
 - Check: `--selftest --jstest` "visibilityState hidden in a background tab, visibilitychange on

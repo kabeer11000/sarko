@@ -437,4 +437,12 @@
       if (s.wasPlaying && !document.hidden) { s.wasPlaying = false; el.play().catch(() => {}); }
     }
   });
+  // A tab revived while hidden resumes its playback once shown (Page Visibility).
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    for (const el of document.querySelectorAll('video, audio')) {
+      const s = st(el);
+      if (s.wasPlaying) { s.wasPlaying = false; el.play().catch(() => {}); }
+    }
+  });
 })();

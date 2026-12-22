@@ -918,13 +918,16 @@ pub fn set_hidden(p: *mut Root, hidden: bool) {
     }
 }
 
-/// After the arena was mapped back in (possibly in a new process).
-pub fn on_revive(p: *mut Root) {
+/// After the arena was mapped back in (possibly in a new process). `hidden`: the tab's
+/// visibility now, applied before `resume` (the snapshot holds the state at hibernate time,
+/// and resume handlers such as media.js check document.hidden).
+pub fn on_revive(p: *mut Root, hidden: bool) {
     install_host();
     let r = root(p);
     if r.js.has_ctx() {
         js::revived(r.js.ctx());
-        js::call(r.js.ctx(), "__sarko_lifecycle", 0.0, Some("resume"));
+        set_hidden(p, hidden);
+        js::call(root(p).js.ctx(), "__sarko_lifecycle", 0.0, Some("resume"));
     }
 }
 
