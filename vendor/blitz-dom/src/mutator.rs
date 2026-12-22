@@ -174,6 +174,8 @@ impl DocumentMutator<'_> {
     }
 
     pub fn create_element(&mut self, name: QualName, attrs: Vec<Attribute>) -> NodeId {
+        // sarko patch: see BaseDocument::sarko_inline_handlers
+        self.doc.sarko_inline_handlers |= attrs.iter().any(|a| a.name.ns == ns!() && a.name.local.starts_with("on"));
         let mut data = ElementData::new(name, attrs);
         data.flush_style_attribute(self.doc.guard(), &self.doc.url.url_extra_data());
 
@@ -362,6 +364,8 @@ impl DocumentMutator<'_> {
     fn set_attribute_inner(&mut self, node_id: NodeId, name: QualName, value: &str) {
         let node_is_in_document = self.doc.nodes[node_id].flags.is_in_document();
         self.sarko_named_attr(node_id, &name, node_is_in_document);
+        // sarko patch: see BaseDocument::sarko_inline_handlers
+        self.doc.sarko_inline_handlers |= name.ns == ns!() && name.local.starts_with("on");
         if node_is_in_document {
             self.doc.snapshot_node(node_id, &name.local);
 

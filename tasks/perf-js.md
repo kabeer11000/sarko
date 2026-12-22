@@ -91,16 +91,50 @@ Gates on 11124305 (browser built with it): `--selftest` cross-process pixel-iden
 SARKO_SM_AUDIT=1 (child runs parent Ion code), `--interaction` 37 / 0 failed. WPT dom/nodes
 6379 -> 6380 of 10226, 0 regressions. Not run: `cargo test -p sarko` (root crate untouched).
 
+## Round 2 (2026-12-23): profile, events, classList, names
+Profile of all 20 suites on master 964047db (SARKO_PROF, 14.9k samples, including page load):
+after the named-access fixes the boundary is no longer a hotspot. jsdom ops are 16% inclusive,
+almost all forced style/layout (`webstd::fresh` -> `resolve_at_frame_time`, getComputedStyle
+reads through the CSSStyleDeclaration proxy) and innerHTML parsing (perf-load's area). JS itself
+runs largely in the C++ interpreter and baseline interpreter (`Interpret` 33% inclusive) in a
+one-iteration run: cold code, the territory of the caches stream (stencils) rather than this one.
+
+Commits (base = master 964047db, new = 918fab96; release VM builds; machine loaded by other
+agents' local rustc builds, CPU 70-99%, so medians of 5 alternating runs with min..max):
+| change | bench case | base | new |
+|---|---|---|---|
+| 8cba1149 events: Event state in private fields (was 7 defineProperty per event); inline-handler attribute lookups only once the document has any on* attribute (blitz-dom `sarko_inline_handlers`, op 922) | event_dispatch (new: 20k new Event + bubbling dispatch, 2 listeners) | 190 (159..221) ms | 101 (100..149) |
+| 84e811cf native classList one-token calls (bindings/tokens.rs, op 923; JS path kept while hooks are on) | class_list | 80 (50..93) | 37 (34..55) |
+| 918fab96 interned nodeName/tagName/localName (`[SarkoInterned]`, convert.rs `Name`) | node_type_name | 27.4 (21.9..39.8) | 13.2 (6.1..14.9) |
+- Speedometer (`--quick`, 6 runs alternating): score 3.71 (3.27..4.05) vs 3.56 (3.32..3.85); a
+  focused rerun of the four suites that moved most (ES5, Svelte, Preact, Backbone, 3 iterations
+  per run, 6 runs) gave 6.68 vs 6.78. Within noise: these paths are not where Speedometer spends
+  its time now (see the profile above).
+- Octane total 17160 vs 17400 (+1.4%, noise). No engine change.
+- Hibernation: `sarko_inline_handlers` is a document bool, the name cache a Vec of
+  (process-independent key, pinned atom) in RealmDom (tab arena; pinned atoms never move);
+  `--jsrevive` PASS.
+- Gates on 918fab96: `--selftest` pixel-identical (tabs 0-2), `--jstest` 62 PASS / 0 FAIL / 0 js
+  errors (new checks: event state hidden + inline handler attribute, classList semantics,
+  classList MutationObserver records, interned names), `--jsrevive` PASS (SARKO_SM_AUDIT=1),
+  `--interaction` 37 / 0 failed, `--forms` 44 + 7 / 0 failed, webidl-gen `--check` up to date.
+  WPT dom/events 393 -> 394, 0 regressions; dom/nodes 6393 -> 6403, 0 regressions
+  (Node-parentNode.html times out intermittently on both builds; +10 Element-classlist remove on
+  a missing attribute). Not run: `cargo test` for the tokens.rs unit test (blitz-arena lib
+  tests are not part of the VM cross build).
+
 ## What remains (in order of value)
 1. Re-profile Speedometer on the new build (the first profiles were taken with a build whose map
    was overwritten; prof.py needs that build's own map) and pick the next boundary hotspot.
-2. Native DOMTokenList (classList toggle+contains ~3 us, a JS shim with regex split/join and
-   two or three native calls) and inline style (`styleOf` Proxy, ~3.4 us per write): native ops
-   that keep the hook-point semantics (MutationObserver / attributeChangedCallback through the
-   realm's observed flag).
-3. Event dispatch in prelude.js: `new Event` defines 7 properties per event; `invoke` calls
-   `N(OP.getAttr, id, 'on' + type)` (string in, string out) for every node of the path in the
-   target and bubble phases to find inline handler attributes.
-4. `nodeName`/`tagName` allocate a new JS string per call (cache per local name in RealmDom).
+2. Inline style writes (~3.4 us): proxy trap, kebab regex, getAttribute string out, a memo key
+   concatenating the whole cssText, setAttribute and a reparse of the style attribute. A native
+   "set one property" op (blitz-dom's parsed declaration block as the source, serialized once)
+   is the real fix; it touches blitz-dom style attribute handling (coordinate with perf-load).
+   Not done: the JS memo makes repeated writes cheap already, and Speedometer does not show it.
+3. Event dispatch is still ~5 us per dispatch: path building through `N(OP.parent)` per
+   ancestor, `wrap` per path node, `lmap` per key, `'on' + type` per node. A native path op
+   returning reflectors in one call would cut most of it.
+4. Multi-token classList calls and DOMTokenList reads (`length`, iteration) still use the JS
+   tokenizer.
 5. One SpiderMonkey helper thread (GC sweeping and off-thread Ion share it); drain waits are
    small today, revisit if Ion compile latency shows in profiles.

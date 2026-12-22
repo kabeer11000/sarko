@@ -140,6 +140,8 @@ pub struct RealmDom {
     pub(super) hooks: [Heap<Value>; HOOKS],
     /// Nodes whose weak reflector died in a GC (`sweep`), for `take_dead` outside the GC.
     dead: std::cell::RefCell<Vec<Id>>,
+    /// Interned node names (convert.rs `Name`): (local key, prefix key, kind, pinned atom).
+    pub(super) names: std::cell::RefCell<Vec<(u64, u64, u8, *mut JSString)>>,
 }
 
 const HOOKS: usize = super::generated::dom::HOOK_NAMES.len();

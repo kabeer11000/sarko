@@ -2,7 +2,7 @@
 
 use super::super::sm::{self as rt, Kind, MArgs, Table};
 #[allow(unused_imports)]
-use super::super::sm::{Collection, DomErr};
+use super::super::sm::{Collection, DomErr, Name};
 use super::super::Id;
 use mozjs::jsapi::{HandleObject, JSContext, JSFunctionSpec, JSJitGetterCallArgs, JSJitInfo, JSJitMethodCallArgs, JSJitSetterCallArgs, JSPropertySpec, JSValueType};
 use mozjs::rooted;
@@ -17,7 +17,7 @@ pub trait NodeImpl {
     /// readonly attribute unsigned short nodeType
     fn node_type(&mut self, this: Id) -> u16;
     /// readonly attribute DOMString nodeName
-    fn node_name(&mut self, this: Id) -> String;
+    fn node_name(&mut self, this: Id) -> Name;
     /// readonly attribute Node? parentNode
     fn parent_node(&mut self, this: Id) -> Option<Id>;
     /// readonly attribute Element? parentElement
@@ -52,9 +52,9 @@ pub trait ElementImpl {
     /// readonly attribute DOMString? prefix
     fn prefix(&mut self, this: Id) -> Option<String>;
     /// readonly attribute DOMString localName
-    fn local_name(&mut self, this: Id) -> String;
+    fn local_name(&mut self, this: Id) -> Name;
     /// readonly attribute DOMString tagName
-    fn tag_name(&mut self, this: Id) -> String;
+    fn tag_name(&mut self, this: Id) -> Name;
     /// attribute DOMString id
     fn id(&mut self, this: Id) -> String;
     fn set_id(&mut self, this: Id, value: &str);

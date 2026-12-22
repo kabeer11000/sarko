@@ -1387,6 +1387,15 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         // live HTMLCollections (platform.js) recompute their items only when it moved.
         920 => Ret::Num(doc.tree_gen as f64),
         921 => Ret::Num(doc.sarko_named_gen as f64), // window named access cache key (webstd/dom.js)
+        922 => Ret::Bool(doc.sarko_inline_handlers), // any on* content attribute so far (prelude.js dispatch)
+        // classList one-token fast path (bindings/tokens.rs): id, mode, token, force (-1 none).
+        923 => match node_ok(doc, 0) {
+            Some(n) => {
+                let force = match arg(3) { Arg::Num(f) if *f >= 0.0 => Some(*f != 0.0), _ => None };
+                Ret::Bool(crate::bindings::tokens::class_list(r, n, arg(1).int() as i32, arg(2).str(), force))
+            }
+            None => Ret::Bool(false),
+        },
         22 => {
             let id = match arg(0).int() {
                 1 => doc.query_selector("body").ok().flatten(),

@@ -156,7 +156,7 @@ function emitRust(file, ifaces) {
   L.push('');
   L.push('use super::super::sm::{self as rt, Kind, MArgs, Table};');
   L.push('#[allow(unused_imports)]');
-  L.push('use super::super::sm::{Collection, DomErr};');
+  L.push('use super::super::sm::{Collection, DomErr, Name};');
   L.push('use super::super::Id;');
   L.push('use mozjs::jsapi::{HandleObject, JSContext, JSFunctionSpec, JSJitGetterCallArgs, JSJitInfo, JSJitMethodCallArgs, JSJitSetterCallArgs, JSPropertySpec, JSValueType};');
   L.push('use mozjs::rooted;');
@@ -170,7 +170,8 @@ function emitRust(file, ifaces) {
     L.push(`/// interface ${I.name}${I.parent ? ' : ' + I.parent : ''}. \`this\` is the node's JS id (0 = the document).`);
     L.push(`pub trait ${I.name}Impl {`);
     for (const m of I.members) {
-      let rt = rustRet(m.type);
+      // [SarkoInterned] DOMString: a node name built from atoms, interned per realm (convert.rs Name).
+      let rt = m.ext.SarkoInterned ? 'Name' : rustRet(m.type);
       if (m.ext.Throws) rt = `Result<${rt}, DomErr>`;
       const params = ['&mut self', 'this: Id', ...m.args.map((a) => `${snake(a.name)}: ${rustArg(a.type)}`)].join(', ');
       L.push(`    /// ${idlLine(m)}`);

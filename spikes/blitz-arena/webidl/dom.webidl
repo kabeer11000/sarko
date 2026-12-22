@@ -11,7 +11,7 @@
 [Exposed=Window]
 interface Node : EventTarget {
   readonly attribute unsigned short nodeType;
-  readonly attribute DOMString nodeName;
+  [SarkoInterned] readonly attribute DOMString nodeName;
 
   readonly attribute Node? parentNode;
   readonly attribute Element? parentElement;
@@ -34,8 +34,8 @@ interface Node : EventTarget {
 [Exposed=Window]
 interface Element : Node {
   readonly attribute DOMString? prefix;
-  readonly attribute DOMString localName;
-  readonly attribute DOMString tagName;
+  [SarkoInterned] readonly attribute DOMString localName;
+  [SarkoInterned] readonly attribute DOMString tagName;
 
   [CEReactions] attribute DOMString id;
   [CEReactions] attribute DOMString className;

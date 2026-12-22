@@ -441,6 +441,10 @@ pub struct BaseDocument {
     // document, or its name attribute changes. The embedder caches window named lookups by
     // it (each miss was a document-wide query; frameworks probe window properties per event).
     pub sarko_named_gen: u64,
+    // sarko patch: set once any element of this document got an `on*` content attribute
+    // (inline event handler), never cleared. Event dispatch in the embedder looks the handler
+    // attribute up per node of the path only when it is set.
+    pub sarko_inline_handlers: bool,
     // sarko patch: scrollers moved so far (never reset), so an embedding document can tell
     // whether a wheel event it forwarded into this sub-document scrolled anything.
     pub sarko_scroll_count: u64,
@@ -667,6 +671,7 @@ impl BaseDocument {
             tree_gen: 0, // sarko patch: see tree_gen
             sarko_iframe_gen: 0,
             sarko_named_gen: 0,
+            sarko_inline_handlers: false,
             sarko_scroll_count: 0, // sarko patch: see sarko_scroll_count
             forced_layout_key: (0, 0),
             web_font_families: Vec::new(),

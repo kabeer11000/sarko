@@ -3,7 +3,7 @@
 //! binding paths run the same code. Tree accessors see the logical tree (shadow DOM:
 //! jsdom::Shadow) and allocate nothing.
 
-use super::sm::{Collection, DomErr};
+use super::sm::{Collection, DomErr, Name};
 use super::{ElementImpl, Id, NodeImpl};
 use crate::engine::Root;
 use crate::jsdom::{attr_name, find_attr, insert_children, is_element, is_template, remove_child as detach, set_attr, set_text, Shadow};
@@ -163,22 +163,15 @@ impl NodeImpl for Dom<'_> {
 
     /// https://dom.spec.whatwg.org/#dom-node-nodename (DocumentFragment and ShadowRoot, which
     /// are elements natively, override it in platform.js).
-    fn node_name(&mut self, this: Id) -> String {
-        let Some(node) = self.node(this).and_then(|n| self.doc().get_node(n)) else { return String::new() };
+    fn node_name(&mut self, this: Id) -> Name {
+        let Some(node) = self.node(this).and_then(|n| self.doc().get_node(n)) else { return Name::Lit("") };
         match &node.data {
-            NodeData::Element(e) => {
-                let local: &str = &e.name.local;
-                let q = match &e.name.prefix {
-                    Some(p) => format!("{}:{local}", &**p),
-                    None => local.to_string(),
-                };
-                // HTML uppercase: only for elements in the HTML namespace (an HTML document).
-                if e.name.ns == ns!(html) { q.to_ascii_uppercase() } else { q }
-            }
-            NodeData::Text(_) => "#text".into(),
-            NodeData::Comment { .. } => "#comment".into(),
-            NodeData::Document(_) => "#document".into(),
-            _ => String::new(),
+            // HTML uppercase: only for elements in the HTML namespace (an HTML document).
+            NodeData::Element(e) => Name::Qual { local: e.name.local.clone(), prefix: e.name.prefix.clone(), upper: e.name.ns == ns!(html) },
+            NodeData::Text(_) => Name::Lit("#text"),
+            NodeData::Comment { .. } => Name::Lit("#comment"),
+            NodeData::Document(_) => Name::Lit("#document"),
+            _ => Name::Lit(""),
         }
     }
 
@@ -385,9 +378,9 @@ impl ElementImpl for Dom<'_> {
         self.node(this).is_some_and(|n| find_attr(self.doc(), n, qualified_name).is_some())
     }
 
-    fn local_name(&mut self, this: Id) -> String {
-        let Some(n) = self.node(this) else { return String::new() };
-        self.doc().get_node(n).and_then(|x| x.element_data()).map(|e| e.name.local.to_string()).unwrap_or_default()
+    fn local_name(&mut self, this: Id) -> Name {
+        let e = self.node(this).and_then(|n| self.doc().get_node(n)?.element_data());
+        e.map_or(Name::Lit(""), |e| Name::Qual { local: e.name.local.clone(), prefix: None, upper: false })
     }
 
     fn prefix(&mut self, this: Id) -> Option<String> {
@@ -395,8 +388,8 @@ impl ElementImpl for Dom<'_> {
         self.doc().get_node(n)?.element_data()?.name.prefix.as_ref().map(|p| p.to_string())
     }
 
-    fn tag_name(&mut self, this: Id) -> String {
-        if self.element(this).is_some() { self.node_name(this) } else { String::new() }
+    fn tag_name(&mut self, this: Id) -> Name {
+        if self.element(this).is_some() { self.node_name(this) } else { Name::Lit("") }
     }
 
     fn id(&mut self, this: Id) -> String {

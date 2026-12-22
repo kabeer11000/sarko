@@ -222,6 +222,42 @@ body { font-family: sans-serif; margin: 20px }
   const ce = new Event('x', { cancelable: false }); ce.preventDefault();
   check('Event defaults (cancelable false)', !ce.defaultPrevented && new MouseEvent('click').clientX === 0 && new KeyboardEvent('keydown', { key: 'a' }).key === 'a');
   check('window self-references', window.parent === window && window.top === window && window.frames === window && window.self === window && window.frameElement === null);
+  check('event dispatch state is hidden; inline handler attributes still run', (() => {
+    const ev = new Event('x');
+    const hidden = Object.getOwnPropertyNames(ev).every((k) => !k.startsWith('__')) && ev.__stop === false;
+    const d = document.createElement('div'); document.body.appendChild(d);
+    window.__inl = 0; d.setAttribute('onsarkoinline', 'window.__inl++');
+    d.dispatchEvent(new Event('sarkoinline', { bubbles: true }));
+    const stopped = new Event('y'); stopped.stopPropagation();
+    d.remove();
+    return hidden && window.__inl === 1 && stopped.cancelBubble === true && Object.create(Event.prototype).__stop === false;
+  })());
+  check('classList one-token calls (native path) follow DOMTokenList', (() => {
+    const e = document.createElement('div');
+    const r1 = e.classList.contains('a') === false && (e.classList.remove('a'), !e.hasAttribute('class'));
+    e.setAttribute('class', ' a  b a ');
+    e.classList.add('c');
+    const r2 = e.getAttribute('class') === 'a b c';
+    const t1 = e.classList.toggle('b') === false && e.getAttribute('class') === 'a c';
+    const t2 = e.classList.toggle('b', false) === false && e.classList.toggle('a', true) === true && e.classList.toggle('d', true) === true;
+    e.classList.remove('a');
+    let bad = false; try { e.classList.add('x y'); } catch (x) { bad = x.name === 'InvalidCharacterError'; }
+    return r1 && r2 && t1 && t2 && e.className === 'c d' && e.classList.contains('d') && bad;
+  })());
+  check('classList records MutationObserver changes', (() => {
+    const e = document.createElement('div'); document.body.appendChild(e);
+    const mo = new MutationObserver(() => {}); mo.observe(e, { attributes: true, attributeOldValue: true });
+    e.classList.add('m'); e.classList.toggle('m');
+    const rec = mo.takeRecords(); mo.disconnect(); e.remove();
+    return rec.length === 2 && rec[0].attributeName === 'class' && rec[1].oldValue === 'm';
+  })());
+  check('interned node names', (() => {
+    const d = document.createElement('div'), s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const c = document.createElement('my-custom-element-name');
+    return d.tagName === 'DIV' && d.nodeName === 'DIV' && d.localName === 'div' && d.tagName === d.tagName
+      && s.localName === 'svg' && c.tagName === 'MY-CUSTOM-ELEMENT-NAME' && c.localName === 'my-custom-element-name'
+      && document.createTextNode('x').nodeName === '#text' && document.createComment('x').nodeName === '#comment';
+  })());
   check('named element access', window.grid === grid && typeof window.nosuchid === 'undefined');
   // By name (form/img/embed/object), cached per name until such an element enters, leaves or
   // is renamed (op 921); other tree changes keep the cache.
