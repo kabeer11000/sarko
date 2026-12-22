@@ -553,6 +553,12 @@ fn main() {
 fn run() {
     let t_start = Instant::now();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // --proxy-server=<url> as in browser.rs: replays the gate site archives (scripts/perf/repeat-load.mjs).
+    if let Some(p) = args.iter().find_map(|a| a.strip_prefix("--proxy-server=")) {
+        if let Err(e) = net::set_proxy(Some(p)) {
+            eprintln!("bench: {e}");
+        }
+    }
     if let Some(i) = args.iter().position(|a| a == "--child-revive") {
         return child_revive(&args[i + 1..], t_start);
     }

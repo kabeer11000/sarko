@@ -1,26 +1,36 @@
 //! Script cache: every new document evaluates the same ~450 KB of boot scripts
-//! (jsdom::ensure_ctx), and a reload runs the same page scripts again. The first time, a
-//! script is compiled to a stencil whose XDR encoding (JS::EncodeStencil) is kept on the
-//! system heap, keyed by name and source hash; later documents of this process decode it
-//! (JS::DecodeStencil) instead of parsing. Boot scripts from 4 KB, page scripts from 16 KB
-//! (encoding costs a little on the first load). Decoding copies
-//! (borrowBuffer off), so the stencil, its ScriptSource (the source text is kept: lazy inner
-//! functions are compiled from it on first call) and the scripts live in the tab's arena
-//! like parsed ones: nothing in an arena points at the cache, and a revived tab never needs
-//! it. The XDR header carries SpiderMonkey's build id; a mismatch fails the decode, which
-//! falls back to a parse. Numbers: tasks/boot-fast.md.
+//! (jsdom::ensure_ctx), and page scripts repeat across reloads, tabs and visits. The first
+//! time, a script (classic or module) is compiled to a stencil whose XDR encoding
+//! (JS::EncodeStencil) is kept on the system heap; later documents decode it
+//! (JS::DecodeStencil) instead of parsing. External page scripts and modules are also written
+//! to `<data>/js/` so a new process (browser restart, content process) starts warm.
+//! Boot scripts from 4 KB, page scripts from 16 KB (encoding costs a little on the first load).
+//!
+//! Hibernation: decoding copies (borrowBuffer off), so the stencil, its ScriptSource (the
+//! source text is kept: lazy inner functions compile from it on first call) and the scripts
+//! live in the tab's arena like parsed ones: nothing in an arena points at the cache, and a
+//! revived tab never needs it (invariants 4-5).
+//!
+//! Staleness: an entry is found by kind + script name + source (SipHash of all three, CRC32
+//! and length of the source), and on disk also by the exe's build id (in the file name and
+//! the header): a changed script or a new build never matches. A disk entry is checked
+//! (header, lengths, CRC32 of the XDR) before SpiderMonkey sees it, and SpiderMonkey checks its
+//! own XDR build id; any mismatch falls back to a parse. Writes go to a temp file renamed into
+//! place, so readers in other processes see whole files only. Numbers: tasks/caches.md.
 
 use super::*;
-use mozjs::jsapi::JS::{FrontendContext, Stencil, TranscodeResult};
+use mozjs::jsapi::JS::{FrontendContext, ReadOnlyCompileOptions, Stencil, TranscodeResult};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
-use std::sync::Mutex;
+use std::path::{Path, PathBuf};
+use std::sync::{mpsc, Arc, Mutex};
 
 /// Smallest boot script / page script worth a cache entry.
 const MIN_BOOT: usize = 4 << 10;
 const MIN_PAGE: usize = 16 << 10;
-/// XDR bytes kept per process. ponytail: dropped all at once when full; LRU if pages churn it.
+/// XDR bytes kept in memory per process, and on disk per profile; least recently used go first.
 const CAP: usize = 64 << 20;
+const DISK_CAP: u64 = 256 << 20;
 
 /// `mozilla::Vector<uint8_t, 0, MallocAllocPolicy>` (JS::TranscodeBuffer). Empty state:
 /// begin = `sizeof(T)` (Vector.h CRAndStorage<0>::storage), no capacity. The trailing word is
@@ -41,48 +51,216 @@ unsafe extern "C" {
     )]
     #[cfg_attr(not(windows), link_name = "_ZN2JS13EncodeStencilEPN2js15FrontendContextEPNS0_8frontend32InitialStencilAndDelazificationsERN7mozilla6VectorIhLm0ENS6_17MallocAllocPolicyEEE")]
     fn encode_stencil(fc: *mut FrontendContext, stencil: *mut Stencil, buf: *mut TranscodeBuffer) -> TranscodeResult;
+    // Returns already_AddRefed<Stencil> by value: a class with user-declared constructors, so
+    // both the MSVC and the Itanium ABI return it through a hidden pointer passed first (the
+    // reason mozjs has a C glue for the global-script variant). `out` receives the raw pointer.
+    #[cfg_attr(
+        windows,
+        link_name = "?CompileModuleScriptToStencil@JS@@YA?AU?$already_AddRefed@UInitialStencilAndDelazifications@frontend@js@@@@PEAVFrontendContext@js@@AEBVReadOnlyCompileOptions@1@AEAV?$SourceText@TUtf8Unit@mozilla@@@1@@Z"
+    )]
+    #[cfg_attr(not(windows), link_name = "_ZN2JS28CompileModuleScriptToStencilEPN2js15FrontendContextERKNS_22ReadOnlyCompileOptionsERNS_10SourceTextIN7mozilla8Utf8UnitEEE")]
+    fn compile_module_to_stencil(
+        out: *mut *mut Stencil,
+        fc: *mut FrontendContext,
+        opts: *const ReadOnlyCompileOptions,
+        src: *mut mozjs::jsapi::JS::SourceText<mozjs::jsapi::mozilla::Utf8Unit>,
+    ) -> *mut *mut Stencil;
+}
+
+/// What identifies a script's stencil.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Key {
+    /// SipHash (fixed keys: same in every process) of kind, name and source.
+    sip: u64,
+    /// CRC32 and length of the source: a second, independent check against collisions.
+    crc: u32,
+    len: u64,
+}
+
+impl Key {
+    fn new(module: bool, file: &str, src: &str) -> Key {
+        let mut h = std::hash::DefaultHasher::new();
+        module.hash(&mut h);
+        file.hash(&mut h);
+        src.hash(&mut h);
+        let mut c = flate2::Crc::new();
+        c.update(src.as_bytes());
+        Key { sip: h.finish(), crc: c.sum(), len: src.len() as u64 }
+    }
+}
+
+/// Entry = the disk file's image: header, then the XDR. One format in memory and on disk.
+/// Header (little endian): magic, exe build id, key.sip, key.crc, XDR crc, key.len, XDR len.
+const MAGIC: &[u8; 8] = b"SKXDR\0\0\x01";
+const HDR: usize = 48;
+
+fn header(key: &Key, xdr: &[u8]) -> [u8; HDR] {
+    let mut c = flate2::Crc::new();
+    c.update(xdr);
+    let mut h = [0u8; HDR];
+    h[0..8].copy_from_slice(MAGIC);
+    h[8..16].copy_from_slice(&arena::build_id().to_le_bytes());
+    h[16..24].copy_from_slice(&key.sip.to_le_bytes());
+    h[24..28].copy_from_slice(&key.crc.to_le_bytes());
+    h[28..32].copy_from_slice(&c.sum().to_le_bytes());
+    h[32..40].copy_from_slice(&key.len.to_le_bytes());
+    h[40..48].copy_from_slice(&(xdr.len() as u64).to_le_bytes());
+    h
+}
+
+/// A disk file is usable only if its header is this build's, for this key, and its XDR is
+/// whole and unchanged.
+fn valid(key: &Key, file: &[u8]) -> bool {
+    file.len() > HDR && file[..HDR] == header(key, &file[HDR..])
+}
+
+struct Entry {
+    bytes: Arc<Vec<u8>>,
+    used: u64,
 }
 
 struct Cache {
-    /// Name + source hash -> XDR bytes.
-    map: HashMap<u64, Box<[u8]>>,
+    map: HashMap<Key, Entry>,
     bytes: usize,
+    tick: u64,
+    /// None with SARKO_STENCIL_DISK=0.
+    disk: Option<Disk>,
+}
+
+struct Disk {
+    /// `<data>/js`.
+    dir: PathBuf,
+    writer: mpsc::Sender<Job>,
+    /// (key.sip, key.crc) of this build's files, read from the folder once: a miss never
+    /// touches the disk (a file probe on the page thread waited seconds behind the writer's
+    /// writes on a busy HDD). Files other processes write later are not seen until restart.
+    index: std::collections::HashSet<(u64, u32)>,
+}
+
+/// Disk work, off the page thread.
+enum Job {
+    Write(Key, Arc<Vec<u8>>),
+    /// A disk entry was used: refresh its time for the LRU.
+    Touch(Key),
+    /// Answer once every earlier job is done (selftest).
+    Flush(mpsc::Sender<()>),
+}
+
+/// Page-script stencils compiled, decoded from memory, decoded from disk (selftest, bench).
+static STATS: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+
+fn count(i: usize) {
+    STATS[i].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn stats() -> [u64; 3] {
+    STATS.each_ref().map(|s| s.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// Wait until the disk writes queued so far are on disk (selftest; a browser exit may drop
+/// pending writes, which only costs a parse next time).
+pub fn flush() {
+    let (tx, rx) = mpsc::channel();
+    if with_cache(|c| c.disk.as_ref().map(|d| d.writer.send(Job::Flush(tx)).is_ok())) == Some(true) {
+        let _ = rx.recv_timeout(std::time::Duration::from_secs(10));
+    }
 }
 
 static CACHE: Mutex<Option<Cache>> = Mutex::new(None);
 
-fn key(src: &str, file: &str) -> u64 {
-    // DefaultHasher::new is SipHash with fixed keys: no allocation, no process-random seed.
-    let mut h = std::hash::DefaultHasher::new();
-    file.hash(&mut h);
-    src.hash(&mut h);
-    h.finish()
+/// The cache, created on first use (outside every arena: it lives on the system heap).
+fn with_cache<R>(f: impl FnOnce(&mut Cache) -> R) -> R {
+    arena::outside(|| {
+        let mut g = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        let c = g.get_or_insert_with(|| {
+            let disk = (std::env::var_os("SARKO_STENCIL_DISK").is_none_or(|v| v != "0")).then(|| {
+                let dir = crate::engine::data_dir().join("js");
+                let (writer_tx, rx) = mpsc::channel();
+                let d = dir.clone();
+                let _ = std::thread::Builder::new().name("stencil-disk".into()).spawn(move || writer(d, rx));
+                Disk { index: scan(&dir), dir, writer: writer_tx }
+            });
+            Cache { map: HashMap::new(), bytes: 0, tick: 0, disk }
+        });
+        f(c)
+    })
 }
 
-/// Evaluate a script through the cache; None when it does not apply (small script) or
-/// failed before running anything (caller parses as usual). Some(ok) once the script ran.
-pub(super) unsafe fn eval(cx: *mut JSContext, src: &str, file: &str) -> Option<bool> {
-    let min = if file.starts_with("sarko:") { MIN_BOOT } else { MIN_PAGE };
-    if src.len() < min || !crate::boot::cache_on("st") {
-        return None;
+fn file_name(key: &Key) -> String {
+    format!("{:016x}{:016x}{:08x}", arena::build_id(), key.sip, key.crc)
+}
+
+/// The keys of this build's files in `dir` (see `Disk::index`).
+fn scan(dir: &Path) -> std::collections::HashSet<(u64, u32)> {
+    let build = format!("{:016x}", arena::build_id());
+    let names = std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok());
+    names
+        .filter(|n| n.len() == 40 && n.starts_with(&build))
+        .filter_map(|n| Some((u64::from_str_radix(&n[16..32], 16).ok()?, u32::from_str_radix(&n[32..], 16).ok()?)))
+        .collect()
+}
+
+impl Cache {
+    fn get(&mut self, key: &Key) -> Option<Arc<Vec<u8>>> {
+        self.tick += 1;
+        let e = self.map.get_mut(key)?;
+        e.used = self.tick;
+        Some(e.bytes.clone())
     }
-    let k = key(src, file);
+
+    fn put(&mut self, key: Key, bytes: Arc<Vec<u8>>) {
+        // ponytail: O(entries) scan per eviction; entries are scripts >= 4 KB (hundreds at most).
+        while self.bytes + bytes.len() > CAP {
+            let Some(old) = self.map.iter().min_by_key(|(_, e)| e.used).map(|(k, _)| *k) else { break };
+            if let Some(e) = self.map.remove(&old) {
+                self.bytes -= e.bytes.len();
+            }
+        }
+        self.tick += 1;
+        self.bytes += bytes.len();
+        if let Some(e) = self.map.insert(key, Entry { bytes, used: self.tick }) {
+            self.bytes -= e.bytes.len();
+        }
+    }
+
+    fn send(&mut self, job: Job) {
+        if let Some(d) = &mut self.disk {
+            if let Job::Write(k, _) = &job {
+                d.index.insert((k.sip, k.crc));
+            }
+            let _ = d.writer.send(job);
+        }
+    }
+}
+
+/// Look a script up: memory (stat 1), then (external page scripts) disk (stat 2).
+fn lookup(key: &Key, persist: bool) -> Option<(Arc<Vec<u8>>, usize)> {
+    with_cache(|c| {
+        if let Some(b) = c.get(key) {
+            return Some((b, 1));
+        }
+        let d = c.disk.as_mut().filter(|d| persist && d.index.contains(&(key.sip, key.crc)))?;
+        // ponytail: read under the lock (one page thread per process today); move the read
+        // out if several page threads ever contend.
+        let file = std::fs::read(d.dir.join(file_name(key))).ok().filter(|f| valid(key, f));
+        let Some(file) = file else {
+            d.index.remove(&(key.sip, key.crc)); // evicted or damaged: parse from now on
+            return None;
+        };
+        let bytes = Arc::new(file);
+        c.put(*key, bytes.clone());
+        c.send(Job::Touch(*key));
+        Some((bytes, 2))
+    })
+}
+
+/// Evaluate a classic script through the cache; None when it does not apply (small script)
+/// or failed before running anything (caller parses as usual). Some(ok) once the script ran.
+pub(super) unsafe fn eval(cx: *mut JSContext, src: &str, file: &str) -> Option<bool> {
     unsafe {
         let opts = CompileOptionsWrapper::new(&wrap(cx), cstr(file), 1);
-        // The lock is held while decoding from the entry (no allocation, no page code).
-        let decoded = CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|c| c.map.get(&k)).map(|b| decode(cx, b));
-        let stencil = match decoded {
-            Some(s) => s?,
-            None => compile(cx, opts.ptr, src, k)?,
-        };
-        let ro = &(*opts.ptr)._base;
-        let iopts = mozjs::jsapi::JS::InstantiateOptions {
-            skipFilenameValidation: ro.skipFilenameValidation_,
-            hideScriptFromDebugger: ro.hideScriptFromDebugger_,
-            deferDebugMetadata: ro.deferDebugMetadata_,
-            eagerDelazificationStrategy_: ro.eagerDelazificationStrategy_,
-            eagerBaselineStrategy_: ro.eagerBaselineStrategy_,
-        };
+        let stencil = stencil(cx, opts.ptr, src, file, false)?;
+        let iopts = instantiate_options(opts.ptr);
         rooted!(in(cx) let script = mozjs::jsapi::InstantiateGlobalStencil(cx, &iopts, stencil, null_mut()));
         mozjs::jsapi::StencilRelease(stencil);
         if script.get().is_null() {
@@ -91,6 +269,56 @@ pub(super) unsafe fn eval(cx: *mut JSContext, src: &str, file: &str) -> Option<b
         rooted!(in(cx) let mut rval = UndefinedValue());
         Some(mozjs::jsapi::JS_ExecuteScript(cx, script.handle().into(), rval.handle_mut().into()))
     }
+}
+
+/// Compile a module record through the cache. None when the cache does not apply or the
+/// source has errors (the caller compiles as usual, which reports them); Some(null) with an
+/// exception pending if instantiation failed.
+pub(super) unsafe fn module(cx: *mut JSContext, src: &str, url: &str) -> Option<*mut JSObject> {
+    unsafe {
+        let opts = CompileOptionsWrapper::new(&wrap(cx), cstr(url), 1);
+        let stencil = stencil(cx, opts.ptr, src, url, true)?;
+        let iopts = instantiate_options(opts.ptr);
+        let m = mozjs::jsapi::InstantiateModuleStencil(cx, &iopts, stencil, null_mut());
+        mozjs::jsapi::StencilRelease(stencil);
+        Some(m)
+    }
+}
+
+unsafe fn instantiate_options(opts: *const ReadOnlyCompileOptions) -> mozjs::jsapi::JS::InstantiateOptions {
+    let ro = unsafe { &(*opts)._base };
+    mozjs::jsapi::JS::InstantiateOptions {
+        skipFilenameValidation: ro.skipFilenameValidation_,
+        hideScriptFromDebugger: ro.hideScriptFromDebugger_,
+        deferDebugMetadata: ro.deferDebugMetadata_,
+        eagerDelazificationStrategy_: ro.eagerDelazificationStrategy_,
+        eagerBaselineStrategy_: ro.eagerBaselineStrategy_,
+    }
+}
+
+/// The script's stencil (an owned reference): decoded from the cache, or compiled and added.
+unsafe fn stencil(cx: *mut JSContext, opts: *const ReadOnlyCompileOptions, src: &str, file: &str, module: bool) -> Option<*mut Stencil> {
+    let boot = file.starts_with("sarko:");
+    if src.len() < if boot { MIN_BOOT } else { MIN_PAGE } || !crate::boot::cache_on("st") {
+        return None;
+    }
+    // Inline scripts often carry per-load data (ytInitialData): memory only. Boot scripts are
+    // cheap to rebuild once per process and change with every boot-JS edit: memory only.
+    let persist = !boot && !file.ends_with(')');
+    let key = Key::new(module, file, src);
+    if let Some((bytes, from)) = lookup(&key, persist) {
+        // Safety: the entry is kept alive by our Arc for the call.
+        if let Some(s) = unsafe { decode(cx, &bytes[HDR..]) } {
+            if !boot {
+                count(from);
+            }
+            return Some(s);
+        }
+    }
+    if !boot {
+        count(0);
+    }
+    unsafe { compile(cx, opts, src, key, module, persist) }
 }
 
 unsafe fn decode(cx: *mut JSContext, bytes: &[u8]) -> Option<*mut Stencil> {
@@ -114,8 +342,8 @@ unsafe fn decode(cx: *mut JSContext, bytes: &[u8]) -> Option<*mut Stencil> {
     }
 }
 
-/// Parse to a stencil (as Evaluate would) and keep its encoding for the next documents.
-unsafe fn compile(cx: *mut JSContext, opts: *const mozjs::jsapi::JS::ReadOnlyCompileOptions, src: &str, k: u64) -> Option<*mut Stencil> {
+/// Parse to a stencil (as Evaluate / CompileModule would) and keep its encoding.
+unsafe fn compile(cx: *mut JSContext, opts: *const ReadOnlyCompileOptions, src: &str, key: Key, module: bool, persist: bool) -> Option<*mut Stencil> {
     unsafe {
         let fc = mozjs::jsapi::JS::NewFrontendContext(std::ptr::null());
         if fc.is_null() {
@@ -125,26 +353,30 @@ unsafe fn compile(cx: *mut JSContext, opts: *const mozjs::jsapi::JS::ReadOnlyCom
         mozjs::jsapi::JS::SetNativeStackQuota(fc, mozjs::jsapi::JS::ThreadStackQuotaForSize(8 << 20));
         let owning = mozjs::glue::OwningCompileOptions_for_fc(fc, opts);
         let mut source = transform_str_to_source_text(src);
-        let mut out = std::mem::MaybeUninit::<mozjs::jsapi::already_AddRefed<Stencil>>::uninit();
         let stencil = if owning.is_null() {
             null_mut()
+        } else if module {
+            let mut out: *mut Stencil = null_mut();
+            compile_module_to_stencil(&mut out, fc, &(*owning)._base, &mut source);
+            out
         } else {
+            let mut out = std::mem::MaybeUninit::<mozjs::jsapi::already_AddRefed<Stencil>>::uninit();
             mozjs::glue::CompileGlobalScriptToStencil_C(fc, &(*owning)._base, &mut source, out.as_mut_ptr());
             out.assume_init().mRawPtr
         };
         if !stencil.is_null() {
             let mut buf = TranscodeBuffer { begin: std::mem::size_of::<u8>() as *mut u8, len: 0, cap: 0, reserved: 0 };
             if encode_stencil(fc, stencil, &mut buf) == TranscodeResult::Ok && buf.len > 0 {
-                let bytes = std::slice::from_raw_parts(buf.begin, buf.len);
-                arena::outside(|| {
-                    let mut g = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-                    let c = g.get_or_insert_with(|| Cache { map: HashMap::new(), bytes: 0 });
-                    if c.bytes + bytes.len() > CAP {
-                        c.map.clear();
-                        c.bytes = 0;
+                let xdr = std::slice::from_raw_parts(buf.begin, buf.len);
+                with_cache(|c| {
+                    let mut file = Vec::with_capacity(HDR + xdr.len());
+                    file.extend_from_slice(&header(&key, xdr));
+                    file.extend_from_slice(xdr);
+                    let bytes = Arc::new(file);
+                    if persist {
+                        c.send(Job::Write(key, bytes.clone()));
                     }
-                    c.bytes += bytes.len();
-                    c.map.insert(k, bytes.into());
+                    c.put(key, bytes);
                 });
             }
             if buf.cap > 0 {
@@ -155,8 +387,143 @@ unsafe fn compile(cx: *mut JSContext, opts: *const mozjs::jsapi::JS::ReadOnlyCom
         if !owning.is_null() {
             mozjs::jsapi::DeleteOwningCompileOptions(owning);
         }
-        // Parse errors: nothing ran; the caller's Evaluate reports them as usual.
+        // Parse errors: nothing ran; the caller's Evaluate / CompileModule reports them.
         mozjs::jsapi::JS::DestroyFrontendContext(fc);
         if stencil.is_null() { None } else { Some(stencil) }
+    }
+}
+
+// ---- Disk (writer thread; never enters an arena)
+
+/// Disk jobs wait until the queue has been quiet for this long (the page has loaded), so
+/// writes never compete with a load; a Flush runs them at once.
+const QUIET: std::time::Duration = std::time::Duration::from_secs(2);
+
+fn writer(dir: PathBuf, rx: mpsc::Receiver<Job>) {
+    // Background mode: low CPU, I/O and memory priority for this thread (writes on a busy HDD
+    // made the page thread's JS slower while youtube loaded).
+    #[cfg(windows)]
+    // Safety: plain Win32 call on the current thread's pseudo handle.
+    unsafe {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
+        SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+    }
+    let _ = std::fs::create_dir_all(&dir);
+    let mut total: Option<u64> = None;
+    let mut n = 0u32;
+    let mut queue: Vec<Job> = Vec::new();
+    loop {
+        let job = if queue.is_empty() {
+            rx.recv().ok()
+        } else {
+            match rx.recv_timeout(QUIET) {
+                Ok(j) => Some(j),
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    queue.drain(..).for_each(|j| run_job(&dir, j, &mut total, &mut n));
+                    continue;
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => None,
+            }
+        };
+        let Some(job) = job else {
+            queue.drain(..).for_each(|j| run_job(&dir, j, &mut total, &mut n));
+            return;
+        };
+        let flush = matches!(job, Job::Flush(_));
+        queue.push(job);
+        if flush {
+            queue.drain(..).for_each(|j| run_job(&dir, j, &mut total, &mut n));
+        }
+    }
+}
+
+fn run_job(dir: &Path, job: Job, total: &mut Option<u64>, n: &mut u32) {
+    match job {
+        Job::Touch(key) => {
+            if let Ok(f) = std::fs::File::options().write(true).open(dir.join(file_name(&key))) {
+                let _ = f.set_modified(std::time::SystemTime::now());
+            }
+        }
+        Job::Flush(done) => {
+            let _ = done.send(());
+        }
+        Job::Write(key, bytes) => {
+            *n += 1;
+            let tmp = dir.join(format!("tmp-{}-{n}", std::process::id()));
+            if std::fs::write(&tmp, &*bytes).is_err() || std::fs::rename(&tmp, dir.join(file_name(&key))).is_err() {
+                let _ = std::fs::remove_file(&tmp);
+                return;
+            }
+            let t = total.get_or_insert_with(|| evict(dir, u64::MAX));
+            *t += bytes.len() as u64;
+            if *t > DISK_CAP {
+                *t = evict(dir, DISK_CAP / 4 * 3);
+            }
+        }
+    }
+}
+
+/// Delete the least recently used files until at most `keep` bytes remain; returns the total.
+/// Other processes' writes and touches count too (the folder is the truth, not our tally).
+fn evict(dir: &Path, keep: u64) -> u64 {
+    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let m = e.metadata().ok()?;
+            Some((m.modified().ok()?, m.len(), e.path()))
+        })
+        .collect();
+    let mut total: u64 = files.iter().map(|f| f.1).sum();
+    files.sort_by_key(|f| f.0);
+    for (_, len, path) in files {
+        if total <= keep {
+            break;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            total -= len;
+        }
+    }
+    total
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn header_rejects_other_keys_and_damage() {
+        let key = Key::new(false, "https://a/x.js", "let a = 1;");
+        let xdr = b"0123456789".to_vec();
+        let mut file = header(&key, &xdr).to_vec();
+        file.extend_from_slice(&xdr);
+        assert!(valid(&key, &file));
+        assert!(!valid(&Key::new(false, "https://a/x.js", "let a = 2;"), &file), "other source");
+        assert!(!valid(&Key::new(true, "https://a/x.js", "let a = 1;"), &file), "module vs script");
+        assert!(!valid(&Key::new(false, "https://b/x.js", "let a = 1;"), &file), "other name");
+        assert!(!valid(&key, &file[..file.len() - 1]), "truncated");
+        let mut bad = file.clone();
+        bad[HDR + 3] ^= 1;
+        assert!(!valid(&key, &bad), "damaged");
+        let mut other = file.clone();
+        other[8] ^= 1;
+        assert!(!valid(&key, &other), "other build");
+    }
+
+    #[test]
+    fn evict_keeps_newest() {
+        let dir = std::env::temp_dir().join(format!("sarko-stencil-evict-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let t0 = std::time::SystemTime::now() - std::time::Duration::from_secs(100);
+        for i in 0..4u64 {
+            let p = dir.join(format!("f{i}"));
+            std::fs::write(&p, [0u8; 100]).unwrap();
+            std::fs::File::options().write(true).open(&p).unwrap().set_modified(t0 + std::time::Duration::from_secs(i * 10)).unwrap();
+        }
+        assert_eq!(evict(&dir, 250), 200);
+        assert!(!dir.join("f0").exists() && !dir.join("f1").exists() && dir.join("f2").exists() && dir.join("f3").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

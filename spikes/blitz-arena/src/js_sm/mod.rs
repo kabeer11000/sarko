@@ -12,7 +12,7 @@
 
 mod hooks;
 mod statics;
-mod stencil;
+pub(crate) mod stencil;
 mod watchdog;
 mod world;
 
@@ -453,9 +453,15 @@ unsafe fn module(cx: *mut JSContext, url: &str) -> *mut JSObject {
             throw(cx, &format!("could not load module '{url}'"));
             return null_mut();
         };
-        let opts = CompileOptionsWrapper::new(&wrap(cx), cstr(url), 1);
-        let mut source = transform_str_to_source_text(&src);
-        rooted!(in(cx) let m = mozjs::jsapi::CompileModule1(cx, opts.ptr, &mut source));
+        // Through the stencil cache (stencil.rs); a parse reports errors when it does not apply.
+        rooted!(in(cx) let m = match stencil::module(cx, &src, url) {
+            Some(m) => m,
+            None => {
+                let opts = CompileOptionsWrapper::new(&wrap(cx), cstr(url), 1);
+                let mut source = transform_str_to_source_text(&src);
+                mozjs::jsapi::CompileModule1(cx, opts.ptr, &mut source)
+            }
+        });
         if m.get().is_null() {
             return null_mut();
         }
@@ -683,7 +689,7 @@ impl SpiderMonkey {
 
     pub fn eval(&self, ctx: *mut Context, src: &str, file: &str) -> bool {
         with_cx(ctx, |cx, c| unsafe {
-            // Boot scripts: decoded from the process's stencil cache (stencil.rs).
+            // Boot and page scripts: decoded from the stencil cache when present (stencil.rs).
             let ok = match stencil::eval(cx, src, file) {
                 Some(ok) => ok,
                 None => {

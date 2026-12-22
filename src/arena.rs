@@ -447,8 +447,8 @@ pub struct Hibernated {
 }
 
 /// Identifies the exact binary: snapshots contain raw code pointers, so they only make
-/// sense for the build that wrote them.
-fn build_id() -> u64 {
+/// sense for the build that wrote them (also keys the on-disk script cache, js_sm/stencil.rs).
+pub fn build_id() -> u64 {
     use std::hash::{Hash, Hasher};
     static ID: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     *ID.get_or_init(|| {

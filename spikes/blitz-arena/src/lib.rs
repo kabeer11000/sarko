@@ -55,6 +55,7 @@ pub mod js_sm;
 pub mod jsdom;
 pub mod shadow;
 pub mod jsrevive;
+pub mod stencil_selftest;
 pub mod webstd;
 pub mod loading;
 // Media Foundation backend: Windows only until a Linux decoder exists (platform-ports.md 1.8).
