@@ -321,6 +321,12 @@ impl DocumentMutator<'_> {
     }
 
     pub fn set_attribute(&mut self, node_id: NodeId, name: QualName, value: &str) {
+        self.set_attribute_inner(node_id, name, value);
+        // sarko patch: after every branch below (class lists, `checked` added on its own).
+        self.doc.refresh_subtree_filter(node_id);
+    }
+
+    fn set_attribute_inner(&mut self, node_id: NodeId, name: QualName, value: &str) {
         let node_is_in_document = self.doc.nodes[node_id].flags.is_in_document();
         if node_is_in_document {
             self.doc.snapshot_node(node_id, &name.local);
@@ -963,6 +969,9 @@ impl DocumentMutator<'_> {
         let new_parent = &mut self.doc.nodes[parent_id];
         new_parent.insert_damage(ALL_DAMAGE);
         let index = insert_children_fn(new_parent, child_ids);
+        // sarko patch: the parent's subtree now holds the children's names.
+        let bits = child_ids.iter().fold(0, |bits, id| bits | self.doc.nodes[*id].subtree_filter);
+        self.doc.add_to_subtree_filter(parent_id, bits);
 
         if new_parent_is_in_document {
             let any_element = child_ids.iter().any(|id| self.doc.nodes[*id].is_element());

@@ -1451,9 +1451,12 @@ impl BaseDocument {
         }
 
         let children = node.children.clone();
+        let subtree_filter = node.subtree_filter;
 
         // Create new node
         let new_node_id = self.create_node(data);
+        // sarko patch: the original's filter covers the copy's subtree (node::subtree_filter).
+        self.nodes[new_node_id].subtree_filter = subtree_filter;
 
         // Recursively clone children
         let new_children: ThinVec<NodeId> = children

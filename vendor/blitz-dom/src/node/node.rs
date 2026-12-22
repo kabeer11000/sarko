@@ -138,6 +138,9 @@ pub struct Node {
     /// per node. Not maintained by mutations: a stale hint costs one scan and is refreshed.
     /// Atomic because stylo's parallel traversal reads siblings from several threads.
     child_index_hint: AtomicU32,
+    /// sarko patch: bloom over the names in this subtree, for querySelector (see
+    /// `node::subtree_filter`).
+    pub(crate) subtree_filter: u64,
 
     /// Node type (Element, TextNode, etc) specific data.
     ///
@@ -475,6 +478,7 @@ impl Node {
             flags: NodeFlags::empty(),
             out_of_flow: AtomicBool::new(false),
             child_index_hint: AtomicU32::new(0),
+            subtree_filter: super::subtree_filter::own_filter(&data), // sarko patch
             data,
         }
     }

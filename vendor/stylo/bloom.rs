@@ -407,7 +407,10 @@ impl<E: TElement> StyleBloom<E> {
     }
 }
 
-pub(crate) trait AtomExt {
+/// sarko patch: public so blitz-dom's subtree filter hashes atoms exactly as the
+/// querySelector fast paths (`dom_apis`) do.
+pub trait AtomExt {
+    /// The 32-bit hash the bloom filters use.
     fn get_hash32(&self) -> u32;
 }
 

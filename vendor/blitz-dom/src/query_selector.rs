@@ -6,7 +6,10 @@ use selectors::matching::{
     MatchingContext, MatchingForInvalidation, MatchingMode, NeedsSelectorFlags, SelectorCaches,
     matches_selector_list,
 };
+use selectors::attr::CaseSensitivity;
 use selectors::parser::{Combinator, Component, Selector};
+use selectors::subtree_filter::hash_for_subtree_filter;
+use style::bloom::AtomExt;
 use selectors::{Element as _, SelectorList};
 use smallvec::SmallVec;
 use style::dom::TDocument;
@@ -329,9 +332,15 @@ impl BaseDocument {
         let scope_node = BlitzNode(&self.nodes[scope]);
         context.scope_element = scope_node.is_element().then(|| scope_node.opaque());
 
+        // Subtrees whose filter lacks the class hold no class root (node::subtree_filter).
+        let class_hash = (case == CaseSensitivity::CaseSensitive)
+            .then(|| hash_for_subtree_filter(class.0.get_hash32()));
         let mut stopped = false;
         self.walk_descendants(scope, |node| {
             if !(node.is_element() && BlitzNode(node).has_class(class, case)) {
+                if class_hash.is_some_and(|h| node.subtree_filter & h != h) {
+                    return Walk::SkipChildren;
+                }
                 return Walk::Children;
             }
             // An outermost class root: it cannot match itself (no class root above it).
