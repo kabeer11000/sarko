@@ -550,13 +550,16 @@
   document.write = (...parts) => {
     const html = parts.join('');
     const cs = currentScript, parent = cs && cs.parentNode;
-    if (!parent) { if (document.body) document.body.insertAdjacentHTML('beforeend', html); return; }
-    // Several writes from one script keep their order: insert before an end marker.
-    let end = cs.__writeEnd;
-    if (!end || end.parentNode !== parent) { end = document.createComment(''); parent.insertBefore(end, cs.nextSibling); cs.__writeEnd = end; }
-    const tmp = document.createElement('div');
-    tmp.innerHTML = html;
-    while (tmp.firstChild) parent.insertBefore(tmp.firstChild, end);
+    N(1195, 1); // wpt-html (src/html): written scripts are parser-inserted, not fragment-parsed
+    try {
+      if (!parent) { if (document.body) document.body.insertAdjacentHTML('beforeend', html); return; }
+      // Several writes from one script keep their order: insert before an end marker.
+      let end = cs.__writeEnd;
+      if (!end || end.parentNode !== parent) { end = document.createComment(''); parent.insertBefore(end, cs.nextSibling); cs.__writeEnd = end; }
+      const tmp = document.createElement('div');
+      tmp.innerHTML = html;
+      while (tmp.firstChild) parent.insertBefore(tmp.firstChild, end);
+    } finally { N(1195, 0); }
   };
   document.writeln = (...parts) => document.write(parts.join('') + String.fromCharCode(10));
   // The written markup is already in the tree, so there is no parser input stream to close.
@@ -607,7 +610,14 @@
   const hooks = {};
   globalThis.__sarko_dom = { D, N, OP, B, wrap, idOf, dispatch, dispatchFlat, invoke, listeners, addListener, removeListener, task, report, hooks };
   // Entry points called from Rust.
-  globalThis.__sarko_current_script = (id) => { currentScript = id >= 0 ? wrap(id) : null; };
+  // Script execution nests (DOM-inserted scripts run inside a running one): -2 restores the
+  // previous currentScript, any other id saves it and sets the node (-1: null, shadow trees).
+  const scriptStack = [];
+  globalThis.__sarko_current_script = (id) => {
+    if (id === -2) { currentScript = scriptStack.length ? scriptStack.pop() : null; return; }
+    scriptStack.push(currentScript);
+    currentScript = id >= 0 ? wrap(id) : null;
+  };
   globalThis.__sarko_node_event = (id, type) => { const t = wrap(id); if (t) dispatch(t, new Event(type)); };
   globalThis.__sarko_fire = (id) => {
     const t = timers.get(id);

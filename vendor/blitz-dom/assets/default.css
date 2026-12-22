@@ -45,6 +45,25 @@ svg|svg:not(:root) {
     display: none;
 }
 
+/* sarko patch: the rest of the HTML popover UA rules (https://html.spec.whatwg.org/#flow-content-3);
+   the copy further down sits in a Gecko pref media query that never matches here. */
+dialog:popover-open {
+    display: block;
+}
+
+[popover] {
+    position: fixed;
+    inset: 0;
+    width: fit-content;
+    height: fit-content;
+    margin: auto;
+    border: solid;
+    padding: 0.25em;
+    overflow: auto;
+    color: CanvasText;
+    background-color: Canvas;
+}
+
 /* https://html.spec.whatwg.org/#phrasing-content-3: only links are styled */
 a[href] {
     color: rgb(0, 0, 238);

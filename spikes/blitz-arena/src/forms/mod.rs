@@ -24,7 +24,7 @@ mod filedlg;
 mod nav;
 pub mod selftest;
 pub mod submit;
-mod textsel;
+pub(crate) mod textsel;
 
 pub(crate) use nav::mime_of; // dnd: types of dropped files
 pub use nav::{answer_auth, blitz_navigation, download_interceptor, downloads_dir, note_download, same_document, set_auth_responder, set_picked_file_reader, set_test_files, take_auth_prompt, tick};
@@ -60,7 +60,6 @@ pub const OPS: &[(&str, i32)] = &[
     ("checked", 416),
     ("location", 417),
     ("setValue", 418),
-    ("setChecked", 419),
     ("userEdited", 420),
     ("selection", 421),
     ("setSelection", 422),
@@ -509,17 +508,8 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
             Ret::Bool(node(doc, arg(0)).and_then(|n| doc.get_node(n)?.element_data().map(submit::checked)).unwrap_or(false))
         }
         "location" => Ret::Str(r.doc.url().to_string()),
-        // setChecked(id, checked, dirty): checkedness of a checkbox or radio; dirty 1 (IDL
-        // setter), 0 (reset), -1 (unchecked by its radio group: flag unchanged). False: neither.
         // userEdited(id): the text control's value was last changed by a user edit.
         "userEdited" => Ret::Bool(node(&r.doc, arg(0)).and_then(|n| r.doc.get_node(n)?.element_data()?.text_input_data().map(|t| t.user_edited)).unwrap_or(false)),
-        "setChecked" => match node(&r.doc, arg(0)) {
-            Some(n) => {
-                let dirty = match arg(2).int() { 1 => Some(true), 0 => Some(false), _ => None };
-                Ret::Bool(r.doc.mutate().set_checkedness(n, arg(1).int() != 0, dirty))
-            }
-            None => Ret::Bool(false),
-        },
         // Text control selection (textsel.rs). Offsets are UTF-16; forms.js clamps arguments
         // to u32 and checks applicability. selection: [start, end, backward] (creates the editor).
         "selection" => {

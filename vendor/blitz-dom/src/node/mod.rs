@@ -23,7 +23,7 @@ pub use custom_widget::{
 pub(crate) use element::parse_classes;
 pub use element::{
     CanvasData, DocumentData, ElementData, ImageData, ImageResourceData, LayoutData,
-    ListItemLayout, ListItemLayoutPosition, Marker, RasterImageData, SpecialElementData,
+    ListItemLayout, ListItemLayoutPosition, Marker, RasterImageData, SarkoControl, SpecialElementData,
     SpecialElementType, Status,
 };
 pub use node::*;

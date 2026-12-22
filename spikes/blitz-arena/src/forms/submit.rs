@@ -98,18 +98,11 @@ pub fn tree(doc: &BaseDocument, root: NodeId) -> Vec<NodeId> {
 
 /// Current value of a text-like control (Blitz's editor holds what the user typed).
 pub fn text_value(doc: &BaseDocument, id: NodeId) -> String {
-    let Some(e) = el(doc, id) else { return String::new() };
-    if let Some(t) = e.text_input_data() {
-        return t.editor.raw_text().to_string();
-    }
-    if &*e.name.local == "textarea" {
-        return doc.get_node(id).map(|n| n.text_content()).unwrap_or_default();
-    }
-    at(e, "value").unwrap_or("").to_string()
+    crate::html::forms::current_value(doc, id) // wpt-html: the HTML value model (src/html/forms.rs)
 }
 
 pub fn checked(e: &ElementData) -> bool {
-    e.checkbox_input_checked().unwrap_or_else(|| at(e, "checked").is_some())
+    e.sarko_checkedness() // wpt-html: checkedness with the dirty flag (blitz-dom patch)
 }
 
 fn option_value(doc: &BaseDocument, id: NodeId) -> String {

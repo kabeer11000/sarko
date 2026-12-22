@@ -225,7 +225,9 @@ const INPUT_TYPES = ['hidden', 'text', 'search', 'tel', 'url', 'email', 'passwor
 const TEXTY = ['text', 'search', 'url', 'tel', 'email', 'password', 'date', 'month', 'week', 'time', 'datetime-local', 'number'];
 const typeOf = (el) => {
   const t = (attr(el, 'type') || '').trim().toLowerCase();
-  if (el.localName === 'button') return t === 'reset' || t === 'button' ? t : 'submit';
+  // https://html.spec.whatwg.org/#attr-button-type: the Auto state is a submit button unless
+  // command/commandfor is present (then "button").
+  if (el.localName === 'button') return t === 'reset' || t === 'button' || t === 'submit' ? t : el.hasAttribute('command') || el.hasAttribute('commandfor') ? 'button' : 'submit';
   if (el.localName === 'input') return INPUT_TYPES.includes(t) ? t : 'text';
   return el.localName === 'select' ? (el.hasAttribute('multiple') ? 'select-multiple' : 'select-one') : el.localName;
 };
@@ -252,18 +254,19 @@ for (const P of [Input, Button, Select, TextArea, Fieldset, globalThis.HTMLObjec
   P.setCustomValidity = function (m) { this.__custom = String(m); };
 }
 for (const P of [Input.prototype, TextArea.prototype]) {
-  // Live value: Blitz's text editor holds the value. Setting it marks it dirty and leaves the
-  // value attribute (defaultValue) alone (HTML value mode "value"); for other types (no
-  // editor) setting writes the attribute.
+  // The HTML value model (value modes, dirty value flag, sanitization; src/html/forms.rs ops
+  // 1182/1183) over the control's Blitz editor (forms/textsel.rs); filename mode stays here.
   def(P, 'value', function () {
-    const t = typeOf(this);
-    if (t === 'checkbox' || t === 'radio') return attr(this, 'value') ?? 'on';
-    if (t === 'file') { const f = filesOf(this); return f.length ? 'C:\\fakepath\\' + f[0].name : ''; }
-    return N(OP.value, this.__sarko_id);
+    const v = N(1182, this.__sarko_id);
+    if (v !== null) return v;
+    const f = filesOf(this);
+    return f.length ? 'C:\\fakepath\\' + f[0].name : '';
   }, function (v) {
-    if (typeOf(this) === 'file') { if (String(v) === '') { N(OP.clearFiles, this.__sarko_id); fileCache.delete(this.__sarko_id); } return; }
-    const s = v == null ? '' : String(v);
-    if (!N(OP.setValue, this.__sarko_id, s, 1)) this.setAttribute('value', s);
+    v = v === null ? '' : String(v);
+    if (N(1183, this.__sarko_id, v)) return;
+    if (v !== '') throw new DOMException('This input element accepts a filename, which may only be programmatically set to the empty string.', 'InvalidStateError');
+    N(OP.clearFiles, this.__sarko_id);
+    fileCache.delete(this.__sarko_id);
   });
   def(P, 'defaultValue', function () { return this.localName === 'textarea' ? this.textContent : attr(this, 'value') || ''; }, function (v) { if (this.localName === 'textarea') this.textContent = v; else this.setAttribute('value', v); });
   for (const k of ['placeholder', 'pattern', 'min', 'max', 'step', 'accept', 'autocomplete', 'inputMode', 'dirName']) {
@@ -417,13 +420,14 @@ function tcExec(el, c, v) {
   return tcEdit(el, cmd, text, TC_INPUT[c], c === 'inserttext' || c === 'inserthtml' ? text : null);
 }
 globalThis.__sarko_textctl = { active: tcActive, exec: tcExec, enabled: tcEnabled };
-// Checkedness lives in Blitz's checkbox state with the dirty checkedness flag (op setChecked);
-// the checked attribute is defaultChecked.
+// Checkedness with the dirty checkedness flag (src/html/forms.rs op 1189); the content
+// attribute stays the default. A radio group's other members are unchecked without
+// touching their dirty flag.
 const checkedOf = (el) => !!N(OP.checked, el.__sarko_id);
 const radioGroup = (el) => { const f = el.form; return el.name ? document.querySelectorAll('input[type=radio]').filter((o) => o !== el && o.name === el.name && o.form === f) : []; };
 function setCheckedness(el, v) {
-  if (v && typeOf(el) === 'radio') for (const o of radioGroup(el)) N(OP.setChecked, o.__sarko_id, 0, -1);
-  if (!N(OP.setChecked, el.__sarko_id, v ? 1 : 0, 1)) el.toggleAttribute('checked', v); // not a checkbox or radio
+  if (v && typeOf(el) === 'radio') for (const o of radioGroup(el)) N(1189, o.__sarko_id, 0, 0);
+  N(1189, el.__sarko_id, v ? 1 : 0, 1);
 }
 def(Input.prototype, 'checked', function () { return checkedOf(this); }, function (v) { setCheckedness(this, !!v); });
 // click() on a checkbox or radio (HTML legacy-pre-activation behavior): the checkedness flips
@@ -452,7 +456,42 @@ Input.prototype.click = function click() {
 def(Input.prototype, 'defaultChecked', function () { return this.hasAttribute('checked'); }, function (v) { this.toggleAttribute('checked', !!v); });
 def(Input.prototype, 'indeterminate', function () { return !!this.__ind; }, function (v) { this.__ind = !!v; });
 def(Input.prototype, 'files', function () { return typeOf(this) === 'file' ? filesOf(this) : null; }, function () {});
-def(Input.prototype, 'valueAsNumber', function () { const v = parseFloat(this.value); return isNaN(v) ? NaN : v; }, function (v) { this.value = String(v); });
+// stepUp / stepDown (src/html/forms.rs op 1194).
+Input.prototype.stepUp = function stepUp(n) { asError(N(1194, this.__sarko_id, n === undefined ? 1 : Number(n) | 0, 0)); };
+Input.prototype.stepDown = function stepDown(n) { asError(N(1194, this.__sarko_id, n === undefined ? 1 : Number(n) | 0, 1)); };
+
+// <meter> (https://html.spec.whatwg.org/#the-meter-element): the boundaries and actual value.
+const Meter = globalThis.HTMLMeterElement;
+if (Meter) {
+  const fl = (el, a) => { const v = attr(el, a); if (v === null) return null; const m = /^[\t\n\f\r ]*(-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)/.exec(v); const x = m ? Number(m[1]) : NaN; return Number.isFinite(x) ? x : null; };
+  const bounds = (el) => {
+    const min = fl(el, 'min') ?? 0;
+    const max = Math.max(fl(el, 'max') ?? 1, min);
+    const value = Math.min(Math.max(fl(el, 'value') ?? 0, min), max);
+    const low = Math.min(Math.max(fl(el, 'low') ?? min, min), max);
+    const high = Math.max(Math.min(fl(el, 'high') ?? max, max), low);
+    const optimum = Math.min(Math.max(fl(el, 'optimum') ?? (min + max) / 2, min), max);
+    return { min, max, value, low, high, optimum };
+  };
+  for (const k of ['value', 'min', 'max', 'low', 'high', 'optimum']) {
+    def(Meter.prototype, k, function () { return bounds(this)[k]; }, function (v) {
+      v = Number(v);
+      if (!Number.isFinite(v)) throw new TypeError("Failed to set the '" + k + "' property on 'HTMLMeterElement': The provided double value is non-finite.");
+      this.setAttribute(k, String(v));
+    });
+  }
+}
+
+// valueAsNumber / valueAsDate (src/html/forms.rs ops 1190-1192).
+const asError = (r) => {
+  if (r === 'InvalidStateError') throw new DOMException('This input element does not support this value.', 'InvalidStateError');
+  if (r === 'TypeError') throw new TypeError('The value provided is not finite.');
+};
+def(Input.prototype, 'valueAsNumber', function () { return N(1190, this.__sarko_id); }, function (v) { asError(N(1191, this.__sarko_id, Number(v), 0)); });
+def(Input.prototype, 'valueAsDate', function () { const ms = N(1192, this.__sarko_id); return Number.isNaN(ms) ? null : new Date(ms); }, function (v) {
+  if (v !== null && !(v instanceof Date)) throw new TypeError('Failed to set valueAsDate: the provided value is not of type Date.');
+  asError(N(1191, this.__sarko_id, v === null ? NaN : v.getTime(), 1));
+});
 for (const k of ['formAction', 'formMethod', 'formEnctype', 'formTarget']) {
   for (const P of [Input.prototype, Button.prototype]) def(P, k, function () { return attr(this, k.toLowerCase()) || ''; }, function (v) { this.setAttribute(k.toLowerCase(), v); });
 }
@@ -518,6 +557,7 @@ function validity(el) {
       v.valueMissing = req && (sel.length === 0 || (!el.multiple && sel[0].value === '' && sel[0].index === 0));
     } else {
       v.valueMissing = req && val === '';
+      if (t === 'number' && val === '' && N(1184, el.__sarko_id)) v.badInput = true; // src/html/forms.rs
       if (val !== '') {
         if (t === 'email') v.typeMismatch = !(el.multiple ? val.split(',').map((s) => s.trim()) : [val]).every((s) => EMAIL.test(s));
         if (t === 'url') { try { new URL(val); v.typeMismatch = !/^[a-z][a-z0-9+.-]*:/i.test(val); } catch (e) { v.typeMismatch = true; } }
@@ -535,6 +575,8 @@ function validity(el) {
         }
         const pat = attr(el, 'pattern');
         if (pat !== null && el.localName === 'input') { try { v.patternMismatch = !new RegExp('^(?:' + pat + ')$', 'u').test(val); } catch (e) {} }
+        // https://html.spec.whatwg.org/#setting-minimum-input-length-requirements: only a
+        // value the user edited (op 1193) suffers from being too long / too short.
         const maxL = parseInt(attr(el, 'maxlength'), 10), minL = parseInt(attr(el, 'minlength'), 10);
         // Only for a value the user last edited (HTML constraint validation), not script's.
         const edited = (!isNaN(maxL) || !isNaN(minL)) && N(OP.userEdited, el.__sarko_id);
@@ -596,13 +638,10 @@ Form.prototype.requestSubmit = function (submitter) {
 };
 Form.prototype.reset = function () {
   if (!fire(this, 'reset', { bubbles: true, cancelable: true })) return;
+  // https://html.spec.whatwg.org/#concept-form-reset-control (src/html/forms.rs op 1188).
   for (const c of this.elements) {
-    const t = typeOf(c);
-    if (t === 'checkbox' || t === 'radio') N(OP.setChecked, c.__sarko_id, c.hasAttribute('checked') ? 1 : 0, 0);
-    else if (t === 'file') c.value = '';
-    // Reset algorithm: the value goes back to the default and stops being dirty.
-    else if (c.localName === 'textarea') N(OP.setValue, c.__sarko_id, c.textContent, 0);
-    else if (c.localName === 'input') N(OP.setValue, c.__sarko_id, attr(c, 'value') || '', 0);
+    if (c.localName === 'input' && typeOf(c) === 'file') c.value = '';
+    else if (c.localName === 'input' || c.localName === 'textarea') N(1188, c.__sarko_id);
   }
 };
 def(Fieldset.prototype, 'elements', function () { return this.querySelectorAll(LISTED); });
@@ -645,9 +684,29 @@ function control(el, ev) {
     return;
   }
   const form = el.form;
-  if (!form) return;
-  if (isSubmitter(el)) { ev.preventDefault(); submitForm(form, el); }
-  else if (t === 'reset') { ev.preventDefault(); form.reset(); }
+  if (form) {
+    if (isSubmitter(el)) { ev.preventDefault(); submitForm(form, el); return; }
+    if (t === 'reset') { ev.preventDefault(); form.reset(); return; }
+    // A <button> in the Auto type state does nothing more when it has a form owner.
+    if (el.localName === 'button' && !['submit', 'reset', 'button'].includes((attr(el, 'type') || '').trim().toLowerCase())) return;
+  }
+  // wpt-html (src/html/popover.js): commandfor / popovertarget.
+  if (htmlActivation && (el.localName === 'button' || ['submit', 'reset', 'button', 'image'].includes(t))) htmlActivation.activate(el, ev);
+}
+const htmlActivation = globalThis.__sarko_html;
+delete globalThis.__sarko_html;
+if (htmlActivation) htmlActivation.init({ isDisabled, isSubmitter, formOf });
+
+// https://html.spec.whatwg.org/#dom-input-showpicker (input and select).
+// ponytail: no picker UI is shown (the file chooser opens on click, as before).
+const READONLY_APPLIES = ['text', 'search', 'url', 'tel', 'email', 'password', 'date', 'month', 'week', 'time', 'datetime-local', 'number'];
+for (const P of [Input.prototype, Select.prototype]) {
+  P.showPicker = function showPicker() {
+    const readonly = this.localName === 'input' && READONLY_APPLIES.includes(typeOf(this)) && this.hasAttribute('readonly');
+    if (isDisabled(this) || readonly) throw new DOMException('The element is not mutable.', 'InvalidStateError');
+    if (!htmlActivation || !htmlActivation.isActive()) throw new DOMException('showPicker() requires a user gesture.', 'NotAllowedError');
+    htmlActivation.consumeActivation();
+  };
 }
 function baseTarget() { const b = document.querySelector('base[target]'); return b ? attr(b, 'target') : ''; }
 function anchor(a, ev) {

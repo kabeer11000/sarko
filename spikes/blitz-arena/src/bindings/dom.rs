@@ -360,10 +360,12 @@ impl ElementImpl for Dom<'_> {
 
     fn remove_attribute(&mut self, this: Id, qualified_name: &str) {
         if let Some(n) = self.element(this) {
+            let html_had = crate::html::before_attr(self.r, n, qualified_name); // wpt-html: attribute change steps
             let doc: &mut BaseDocument = &mut self.r.doc;
             let qn = attr_name(doc, n, qualified_name);
             doc.mutate().clear_attribute(n, qn);
             self.r.js.dirty = true;
+            crate::html::attr_changed(self.r, n, qualified_name, html_had);
         }
     }
 
