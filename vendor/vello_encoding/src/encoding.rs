@@ -3,6 +3,10 @@
 
 use crate::DrawBeginClip;
 
+// sarko patch: gradients carry their interpolation colour space and hue direction to the
+// ramp cache (`Interpolation`, was the alpha space only), so GPU ramps honour CSS
+// `<color-interpolation-method>` like vello_cpu does.
+use crate::ramp_cache::Interpolation;
 use super::{
     DrawBlurRoundedRect, DrawColor, DrawImage, DrawLinearGradient, DrawRadialGradient,
     DrawSweepGradient, DrawTag, Glyph, GlyphRun, NormalizedCoord, Patch, PathEncoder, PathTag,
@@ -13,7 +17,7 @@ use peniko::color::{DynamicColor, palette};
 use peniko::kurbo::{Shape, Stroke};
 use peniko::{
     BrushRef, ColorStop, Extend, Fill, GradientKind, ImageBrushRef, ImageSampler,
-    InterpolationAlphaSpace, LinearGradientPosition, RadialGradientPosition, SweepGradientPosition,
+    LinearGradientPosition, RadialGradientPosition, SweepGradientPosition,
 };
 
 /// Encoded data streams for a scene.
@@ -126,14 +130,14 @@ impl Encoding {
                         draw_data_offset: offset,
                         stops,
                         extend,
-                        interpolation_alpha_space,
+                        interpolation,
                     } => {
                         let stops = stops.start + stops_base..stops.end + stops_base;
                         Patch::Ramp {
                             draw_data_offset: offset + offsets.draw_data,
                             stops,
                             extend: *extend,
-                            interpolation_alpha_space: *interpolation_alpha_space,
+                            interpolation: *interpolation,
                         }
                     }
                     Patch::GlyphRun { index } => Patch::GlyphRun {
@@ -295,7 +299,7 @@ impl Encoding {
                         gradient.stops.iter().copied(),
                         alpha,
                         gradient.extend,
-                        gradient.interpolation_alpha_space,
+                        Interpolation::of(gradient),
                     );
                 }
                 GradientKind::Radial(RadialGradientPosition {
@@ -315,7 +319,7 @@ impl Encoding {
                         gradient.stops.iter().copied(),
                         alpha,
                         gradient.extend,
-                        gradient.interpolation_alpha_space,
+                        Interpolation::of(gradient),
                     );
                 }
                 GradientKind::Sweep(SweepGradientPosition {
@@ -334,7 +338,7 @@ impl Encoding {
                         gradient.stops.iter().copied(),
                         alpha,
                         gradient.extend,
-                        gradient.interpolation_alpha_space,
+                        Interpolation::of(gradient),
                     );
                 }
             },
@@ -359,9 +363,9 @@ impl Encoding {
         color_stops: impl Iterator<Item = ColorStop>,
         alpha: f32,
         extend: Extend,
-        interpolation_alpha_space: InterpolationAlphaSpace,
+        interpolation: Interpolation,
     ) {
-        match self.add_ramp(color_stops, alpha, extend, interpolation_alpha_space) {
+        match self.add_ramp(color_stops, alpha, extend, interpolation) {
             RampStops::Empty => self.encode_color(palette::css::TRANSPARENT),
             RampStops::One(color) => {
                 self.encode_color(color);
@@ -381,7 +385,7 @@ impl Encoding {
         color_stops: impl Iterator<Item = ColorStop>,
         alpha: f32,
         extend: Extend,
-        interpolation_alpha_space: InterpolationAlphaSpace,
+        interpolation: Interpolation,
     ) {
         // Match Skia's epsilon for radii comparison
         const SKIA_EPSILON: f32 = 1.0 / (1 << 12) as f32;
@@ -389,7 +393,7 @@ impl Encoding {
             self.encode_color(palette::css::TRANSPARENT);
             return;
         }
-        match self.add_ramp(color_stops, alpha, extend, interpolation_alpha_space) {
+        match self.add_ramp(color_stops, alpha, extend, interpolation) {
             RampStops::Empty => self.encode_color(palette::css::TRANSPARENT),
             RampStops::One(color) => self.encode_color(color),
             RampStops::Many => {
@@ -407,14 +411,14 @@ impl Encoding {
         color_stops: impl Iterator<Item = ColorStop>,
         alpha: f32,
         extend: Extend,
-        interpolation_alpha_space: InterpolationAlphaSpace,
+        interpolation: Interpolation,
     ) {
         const SKIA_DEGENERATE_THRESHOLD: f32 = 1.0 / (1 << 15) as f32;
         if (gradient.t0 - gradient.t1).abs() < SKIA_DEGENERATE_THRESHOLD {
             self.encode_color(palette::css::TRANSPARENT);
             return;
         }
-        match self.add_ramp(color_stops, alpha, extend, interpolation_alpha_space) {
+        match self.add_ramp(color_stops, alpha, extend, interpolation) {
             RampStops::Empty => self.encode_color(palette::css::TRANSPARENT),
             RampStops::One(color) => self.encode_color(color),
             RampStops::Many => {
@@ -531,7 +535,7 @@ impl Encoding {
         color_stops: impl Iterator<Item = ColorStop>,
         alpha: f32,
         extend: Extend,
-        interpolation_alpha_space: InterpolationAlphaSpace,
+        interpolation: Interpolation,
     ) -> RampStops {
         let offset = self.draw_data.len();
         let stops_start = self.resources.color_stops.len();
@@ -551,7 +555,7 @@ impl Encoding {
                     draw_data_offset: offset,
                     stops: stops_start..stops_end,
                     extend,
-                    interpolation_alpha_space,
+                    interpolation,
                 });
                 RampStops::Many
             }

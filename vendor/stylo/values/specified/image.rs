@@ -91,7 +91,13 @@ type LengthPercentageItemList = crate::OwnedSlice<generic::GradientItem<Color, L
 impl Color {
     fn has_modern_syntax(&self) -> bool {
         match self {
-            Self::Absolute(absolute) => !absolute.color.is_legacy_syntax(),
+            // sarko patch: `none` is only valid in the modern syntax, so rgb(none 255 0) is no
+            // legacy colour even though Stylo keeps it flagged as legacy sRGB (WPT
+            // gradient-analogous-missing-components-004).
+            Self::Absolute(absolute) => {
+                !absolute.color.is_legacy_syntax()
+                    || absolute.color.flags.intersects(crate::color::ColorFlags::NONE_FLAGS)
+            },
             Self::ColorMix(mix) => {
                 if mix.flags.contains(ColorMixFlags::RESULT_IN_MODERN_SYNTAX) {
                     true
@@ -100,6 +106,16 @@ impl Color {
                 }
             },
             Self::LightDark(ld) => ld.light.has_modern_syntax() || ld.dark.has_modern_syntax(),
+            // sarko patch: colour functions resolved only at computed-value time (calc() with
+            // font-relative units, relative colours) are modern unless they are rgb()/hsl()/hwb()
+            // without an origin colour (CSS Images 4 default interpolation, WPT
+            // css-color-4-colors-with-calc- and relative-color-default-to-oklab-gradient).
+            Self::ColorFunction(f) => match &**f {
+                crate::color::ColorFunction::Rgb(origin, ..)
+                | crate::color::ColorFunction::Hsl(origin, ..)
+                | crate::color::ColorFunction::Hwb(origin, ..) => origin.is_some(),
+                _ => true,
+            },
 
             // The default is that this color doesn't have any modern syntax.
             _ => false,

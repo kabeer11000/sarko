@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 use bytemuck::{Pod, Zeroable};
-use peniko::{Extend, ImageData, InterpolationAlphaSpace};
+use peniko::{Extend, ImageData};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -10,7 +10,7 @@ use super::{DrawTag, Encoding, PathTag, StreamOffsets, Style, Transform};
 
 use crate::glyph_cache::GlyphCache;
 use crate::image_cache::{ImageCache, Images};
-use crate::ramp_cache::{RampCache, Ramps};
+use crate::ramp_cache::{Interpolation, RampCache, Ramps};
 
 /// Layout of a packed encoding.
 #[derive(Clone, Copy, Debug, Default, Zeroable, Pod)]
@@ -422,10 +422,10 @@ impl Resolver {
                     draw_data_offset,
                     stops,
                     extend,
-                    interpolation_alpha_space,
+                    interpolation, // sarko patch: colour space + hue + alpha space
                 } => {
                     let ramp_id = self.ramp_cache.add(
-                        *interpolation_alpha_space,
+                        *interpolation,
                         &resources.color_stops[stops.clone()],
                     );
                     self.patches.push(ResolvedPatch::Ramp {
@@ -559,8 +559,8 @@ pub enum Patch {
         stops: Range<usize>,
         /// Extend mode for the gradient.
         extend: Extend,
-        /// Interpolation alpha space for the gradient.
-        interpolation_alpha_space: InterpolationAlphaSpace,
+        /// sarko patch: colour space, hue direction and alpha space of the interpolation.
+        interpolation: Interpolation,
     },
     /// Glyph run resource.
     GlyphRun {

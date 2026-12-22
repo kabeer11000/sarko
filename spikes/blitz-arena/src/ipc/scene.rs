@@ -20,10 +20,10 @@ use std::io;
 use std::sync::Arc;
 use vello::low_level::vello_encoding::{self as enc, DrawTag, Encoding, GlyphRun, Patch, PathTag, Resources, StreamOffsets, Style, Transform};
 use vello::kurbo::{Cap, Diagonal2, Join, Stroke};
-use vello::peniko::color::{ColorSpaceTag, DynamicColor, Flags, Missing};
+use vello::peniko::color::{ColorSpaceTag, DynamicColor, Flags, HueDirection, Missing};
 use vello::peniko::{self, Blob, ColorStop, Extend, Fill, FontData, ImageAlphaType, ImageData, ImageFormat, InterpolationAlphaSpace};
 
-const MAGIC: u32 = 0x5343_4e31; // "SCN1"
+const MAGIC: u32 = 0x5343_4e32; // "SCN2" (ramp patches carry colour space and hue)
 /// Frames a shipped blob may go unused before both sides drop it.
 const KEEP: u64 = 300;
 
@@ -176,12 +176,14 @@ impl Tx {
         o.u32(r.patches.len() as u32);
         for p in &r.patches {
             match p {
-                Patch::Ramp { draw_data_offset, stops, extend, interpolation_alpha_space } => {
+                Patch::Ramp { draw_data_offset, stops, extend, interpolation } => {
                     o.u8(0);
                     o.u64(*draw_data_offset as u64);
                     o.range(stops);
                     o.u8(*extend as u8);
-                    o.u8(matches!(interpolation_alpha_space, InterpolationAlphaSpace::Unpremultiplied) as u8);
+                    o.u8(matches!(interpolation.alpha, InterpolationAlphaSpace::Unpremultiplied) as u8);
+                    o.u8(interpolation.cs as u8);
+                    o.u8(interpolation.hue as u8);
                 }
                 Patch::GlyphRun { index } => {
                     o.u8(1);
@@ -443,8 +445,15 @@ impl Rx {
                         1 => Extend::Repeat,
                         _ => Extend::Reflect,
                     };
-                    let interpolation_alpha_space = if i.u8()? == 1 { InterpolationAlphaSpace::Unpremultiplied } else { InterpolationAlphaSpace::Premultiplied };
-                    Patch::Ramp { draw_data_offset, stops, extend, interpolation_alpha_space }
+                    let alpha = if i.u8()? == 1 { InterpolationAlphaSpace::Unpremultiplied } else { InterpolationAlphaSpace::Premultiplied };
+                    let cs = color_space(i.u8()?)?;
+                    let hue = match i.u8()? {
+                        1 => HueDirection::Longer,
+                        2 => HueDirection::Increasing,
+                        3 => HueDirection::Decreasing,
+                        _ => HueDirection::Shorter,
+                    };
+                    Patch::Ramp { draw_data_offset, stops, extend, interpolation: enc::Interpolation { cs, hue, alpha } }
                 }
                 1 => Patch::GlyphRun { index: i.usize()? },
                 2 => {

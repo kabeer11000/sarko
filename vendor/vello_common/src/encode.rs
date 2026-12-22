@@ -328,6 +328,19 @@ fn validate(gradient: &Gradient) -> Result<(), Paint> {
 }
 
 /// Encode all stops into a sequence of ranges.
+/// sarko patch: a segment between two identical colours is solid. `longer hue` would turn it
+/// into a full hue turn, which is wrong for the padding stops a CSS renderer adds before the
+/// first and after the last stop and for single-stop gradients (WPT css-images/gradient
+/// gradient-longer-hue-*, gradient-single-stop-*). The GPU ramp (vendor/vello_encoding
+/// ramp_cache.rs) does the same.
+fn solid_or(a: &ColorStop, b: &ColorStop, cs: ColorSpaceTag, hue: HueDirection) -> (ColorSpaceTag, HueDirection) {
+    if a.color.bit_eq(&b.color) {
+        (ColorSpaceTag::Srgb, HueDirection::Shorter)
+    } else {
+        (cs, hue)
+    }
+}
+
 fn encode_stops(
     stops: &[ColorStop],
     cs: ColorSpaceTag,
@@ -388,6 +401,10 @@ fn encode_stops(
 
     // Create additional (SRGB-encoded) stops in-between to approximate the color space we want to
     // interpolate in.
+    // sarko patch: tolerance 0.01 -> GRADIENT_TOLERANCE (Oklab distance). 0.01 left up to 20/255
+    // per channel near steep ends (WPT css-images/gradient/oklab-gradient: red->green in oklab);
+    // 0.001 stays within 2/255 for about three times the sub-stops.
+    const GRADIENT_TOLERANCE: f32 = 0.001;
     if cs != ColorSpaceTag::Srgb {
         let interpolated_stops = if interpolation_alpha_space
             == InterpolationAlphaSpace::Premultiplied
@@ -398,8 +415,9 @@ fn encode_stops(
                     let left_stop = &s[0];
                     let right_stop = &s[1];
 
+                    let (cs, hue_dir) = solid_or(left_stop, right_stop, cs, hue_dir);
                     let interpolated =
-                        gradient::<Srgb>(left_stop.color, right_stop.color, cs, hue_dir, 0.01);
+                        gradient::<Srgb>(left_stop.color, right_stop.color, cs, hue_dir, GRADIENT_TOLERANCE);
 
                     interpolated.map(|st| EncodedColorStop {
                         offset: left_stop.offset + (right_stop.offset - left_stop.offset) * st.0,
@@ -414,12 +432,13 @@ fn encode_stops(
                     let left_stop = &s[0];
                     let right_stop = &s[1];
 
+                    let (cs, hue_dir) = solid_or(left_stop, right_stop, cs, hue_dir);
                     let interpolated = gradient_unpremultiplied::<Srgb>(
                         left_stop.color,
                         right_stop.color,
                         cs,
                         hue_dir,
-                        0.01,
+                        GRADIENT_TOLERANCE,
                     );
 
                     interpolated.map(|st| EncodedColorStop {

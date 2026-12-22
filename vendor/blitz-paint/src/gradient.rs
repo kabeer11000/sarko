@@ -1,8 +1,9 @@
 use crate::color::{Color, ToColorColor};
-use color::DynamicColor;
+use color::{ColorSpaceTag, DynamicColor, HueDirection};
 use kurbo::{self, Affine, Point, Rect, Vec2};
 use peniko::{self, ColorStop, Gradient, LinearGradientPosition, SweepGradientPosition};
-use style::color::AbsoluteColor;
+use style::color::mix::{ColorInterpolationMethod, HueInterpolationMethod};
+use style::color::{AbsoluteColor, ColorSpace};
 use style::{
     OwnedSlice,
     values::{
@@ -52,6 +53,12 @@ pub(crate) fn to_peniko_gradient(
     scale: f64,
     current_color: &AbsoluteColor,
 ) -> (peniko::Gradient, Option<Affine>) {
+    // sarko patch: honour the gradient's <color-interpolation-method>. Stylo already applied the
+    // CSS Images 4 default (oklab, or srgb when every stop uses legacy colour syntax).
+    let (GenericGradient::Linear { color_interpolation_method: method, .. }
+    | GenericGradient::Radial { color_interpolation_method: method, .. }
+    | GenericGradient::Conic { color_interpolation_method: method, .. }) = gradient;
+    let interp = interpolation(method);
     match gradient {
         // https://developer.mozilla.org/en-US/docs/Web/CSS/gradient/linear-gradient
         GenericGradient::Linear {
@@ -66,6 +73,7 @@ pub(crate) fn to_peniko_gradient(
             bounding_box,
             scale,
             current_color,
+            interp,
         ),
         GenericGradient::Radial {
             shape,
@@ -74,15 +82,44 @@ pub(crate) fn to_peniko_gradient(
             flags,
             // compat_mode,
             ..
-        } => radial_gradient((shape, position, items, *flags), origin_rect, current_color),
+        } => radial_gradient((shape, position, items, *flags), origin_rect, current_color, interp),
         GenericGradient::Conic {
             angle,
             position,
             items,
             flags,
             ..
-        } => conic_gradient((angle, position, items, *flags), origin_rect, current_color),
+        } => conic_gradient((angle, position, items, *flags), origin_rect, current_color, interp),
     }
+}
+
+/// sarko patch: Stylo's interpolation method as peniko's colour space tag and hue direction.
+fn interpolation(method: &ColorInterpolationMethod) -> (ColorSpaceTag, HueDirection) {
+    let cs = match method.space {
+        ColorSpace::Srgb => ColorSpaceTag::Srgb,
+        ColorSpace::Hsl => ColorSpaceTag::Hsl,
+        ColorSpace::Hwb => ColorSpaceTag::Hwb,
+        ColorSpace::Lab => ColorSpaceTag::Lab,
+        ColorSpace::Lch => ColorSpaceTag::Lch,
+        ColorSpace::Oklab => ColorSpaceTag::Oklab,
+        ColorSpace::Oklch => ColorSpaceTag::Oklch,
+        // Linear-light spaces are linear maps of each other, and interpolation commutes with
+        // linear maps, so display-p3-linear (no tag in `color`) interpolates like srgb-linear.
+        ColorSpace::SrgbLinear | ColorSpace::DisplayP3Linear => ColorSpaceTag::LinearSrgb,
+        ColorSpace::DisplayP3 => ColorSpaceTag::DisplayP3,
+        ColorSpace::A98Rgb => ColorSpaceTag::A98Rgb,
+        ColorSpace::ProphotoRgb => ColorSpaceTag::ProphotoRgb,
+        ColorSpace::Rec2020 => ColorSpaceTag::Rec2020,
+        ColorSpace::XyzD50 => ColorSpaceTag::XyzD50,
+        ColorSpace::XyzD65 => ColorSpaceTag::XyzD65,
+    };
+    let hue = match method.hue {
+        HueInterpolationMethod::Shorter | HueInterpolationMethod::Specified => HueDirection::Shorter,
+        HueInterpolationMethod::Longer => HueDirection::Longer,
+        HueInterpolationMethod::Increasing => HueDirection::Increasing,
+        HueInterpolationMethod::Decreasing => HueDirection::Decreasing,
+    };
+    (cs, hue)
 }
 
 fn linear_gradient(
@@ -91,6 +128,7 @@ fn linear_gradient(
     bounding_box: Rect,
     scale: f64,
     current_color: &AbsoluteColor,
+    interp: (ColorSpaceTag, HueDirection), // sarko patch
 ) -> (peniko::Gradient, Option<Affine>) {
     let (direction, items, flags) = gradient;
 
@@ -140,6 +178,7 @@ fn linear_gradient(
     } else {
         peniko::Extend::Pad
     });
+    (gradient.interpolation_cs, gradient.hue_direction) = interp; // sarko patch
 
     let (first_offset, last_offset) = resolve_length_color_stops(
         current_color,
@@ -162,6 +201,7 @@ fn radial_gradient(
     gradient: RadialGradient,
     rect: Rect,
     current_color: &AbsoluteColor,
+    interp: (ColorSpaceTag, HueDirection), // sarko patch
 ) -> (peniko::Gradient, Option<Affine>) {
     let (shape, position, items, flags) = gradient;
     let repeating = flags.contains(GradientFlags::REPEATING);
@@ -171,6 +211,7 @@ fn radial_gradient(
     } else {
         peniko::Extend::Pad
     });
+    (gradient.interpolation_cs, gradient.hue_direction) = interp; // sarko patch
 
     let (width_px, height_px) = (
         resolve_gradient_length(&position.horizontal, rect.width()),
@@ -263,6 +304,7 @@ fn conic_gradient(
     gradient: ConicGradient,
     rect: Rect,
     current_color: &AbsoluteColor,
+    interp: (ColorSpaceTag, HueDirection), // sarko patch
 ) -> (peniko::Gradient, Option<Affine>) {
     let (angle, position, items, flags) = gradient;
 
@@ -273,6 +315,7 @@ fn conic_gradient(
         } else {
             peniko::Extend::Pad
         });
+    (gradient.interpolation_cs, gradient.hue_direction) = interp; // sarko patch
 
     let (first_offset, last_offset) = resolve_angle_color_stops(
         current_color,
@@ -398,21 +441,30 @@ fn resolve_color_stops<T>(
                     gradient.stops.push(peniko::ColorStop { color, offset });
                 } else {
                     let mid_point = (hint - last_stop.offset) / (offset - last_stop.offset);
+                    // sarko patch: hint sub-stops interpolate in the gradient's colour space
+                    // (sRGB keeps the upstream component mix).
+                    let (cs, hue) = (gradient.interpolation_cs, gradient.hue_direction);
+                    let mix = (cs != ColorSpaceTag::Srgb)
+                        .then(|| last_stop.color.interpolate(color, cs, hue));
                     let mut interpolate_stop = |cur_offset: f32| {
                         let relative_offset =
                             (cur_offset - last_stop.offset) / (offset - last_stop.offset);
                         let multiplier = relative_offset.powf(0.5f32.log(mid_point));
-                        let [last_r, last_g, last_b, last_a] = last_stop.color.components;
-                        let [r, g, b, a] = color.components;
-
-                        let color = Color::new([
-                            (last_r + multiplier * (r - last_r)),
-                            (last_g + multiplier * (g - last_g)),
-                            (last_b + multiplier * (b - last_b)),
-                            (last_a + multiplier * (a - last_a)),
-                        ]);
+                        let color = match &mix {
+                            Some(mix) => mix.eval(multiplier),
+                            None => {
+                                let [last_r, last_g, last_b, last_a] = last_stop.color.components;
+                                let [r, g, b, a] = color.components;
+                                DynamicColor::from_alpha_color(Color::new([
+                                    (last_r + multiplier * (r - last_r)),
+                                    (last_g + multiplier * (g - last_g)),
+                                    (last_b + multiplier * (b - last_b)),
+                                    (last_a + multiplier * (a - last_a)),
+                                ]))
+                            }
+                        };
                         gradient.stops.push(peniko::ColorStop {
-                            color: DynamicColor::from_alpha_color(color),
+                            color,
                             offset: cur_offset,
                         });
                     };
