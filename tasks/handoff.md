@@ -1,5 +1,16 @@
 # Lead handoff (resume point)
 
+## 2026-12-22 night: merges
+- wpt-editing 222d2087 (+9,653 editing subtests; 2 accepted run/ vs chrome-compat conflicts).
+- sp-bloom 01df1275 (subtree filter for queries: [data-id] 55 -> 0.9 ms; inline SVG parse cache).
+- compat2 cd80ab55 (Reddit renders + 60 fps scroll: :defined, lazy <style> parse, iframe scan,
+  shadow querySelector first match, loading check; Instagram #5150 = XHR withCredentials, owner to
+  confirm logged in; link.href/source.src absolute).
+- 22f0fcf4 jsrevive heap-word count informational (it drifted 1-2 between runs).
+- Hib bench vs base-master (morning): simple-page arena 0.22 -> 0.29 MB (+70 KB fixed: per-document
+  selector/SVG caches, +8 B/node), article/cards within budget, times within noise.
+- Running: sp-react, wpt-html, wpt-grid.
+
 ## 2026-12-22 evening
 - 88ab19b1 native matchMedia (Stylo MediaList, ops 1104/1105), Screen/ScreenOrientation, real
   monitor size (common::report_screen, op 1106), fine pointer + hover in the Stylo device,
