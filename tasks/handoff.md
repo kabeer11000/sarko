@@ -17,6 +17,14 @@
   sarko_content.exe still separate (folding it into browser.exe needs delay-loaded user32/gdi32).
 - Website live: https://sarko.kabeers.network (branch gh-pages, plain HTML; update download page
   when the next release ships as one exe).
+- PAUSED 15:05 for a hardware upgrade. Resume here:
+  1. The expanded WPT tree is imported (pinned 924ba05a, 9618 testharness tests, 18978 reftest
+     nodes) but NOT committed (39k files; commit it as its own commit after a clean baseline).
+  2. Baseline binaries of master 55807c81: target-agents/base-master (browser/bench + maps).
+     Run the full baseline with them on the new tree (tasks/reftest.md "Running"), then each port.
+  3. Next ports (tasks/zeroweb.md): import maps, gradient interpolation, corner-shape, counters.
+- Compression Streams done (webstd/compress.rs + compression.js, ops 1150-1159): WPT compression
+  0/319 -> 298/319; the rest need SharedArrayBuffer, the media file we skip, or Blob.stream().pipeThrough.
 - WPT: import.sh has a local mode (SARKO_LINUX_VM=local, checkout E:/Software/ref/wpt-work);
   select.py adds css/CSS2 + 12 css dirs + import-maps, html/canvas, cookies, CSP.
 
