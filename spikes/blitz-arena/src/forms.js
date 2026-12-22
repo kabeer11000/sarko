@@ -221,11 +221,12 @@ globalThis.__sarko_body = (body) => {
 const Form = globalThis.HTMLFormElement, Input = globalThis.HTMLInputElement, Button = globalThis.HTMLButtonElement;
 const Select = globalThis.HTMLSelectElement, Option = globalThis.HTMLOptionElement, TextArea = globalThis.HTMLTextAreaElement;
 const Fieldset = globalThis.HTMLFieldSetElement;
+const INPUT_TYPES = ['hidden', 'text', 'search', 'tel', 'url', 'email', 'password', 'date', 'month', 'week', 'time', 'datetime-local', 'number', 'range', 'color', 'checkbox', 'radio', 'file', 'submit', 'image', 'reset', 'button'];
 const TEXTY = ['text', 'search', 'url', 'tel', 'email', 'password', 'date', 'month', 'week', 'time', 'datetime-local', 'number'];
 const typeOf = (el) => {
   const t = (attr(el, 'type') || '').trim().toLowerCase();
   if (el.localName === 'button') return t === 'reset' || t === 'button' ? t : 'submit';
-  if (el.localName === 'input') return t || 'text';
+  if (el.localName === 'input') return INPUT_TYPES.includes(t) ? t : 'text';
   return el.localName === 'select' ? (el.hasAttribute('multiple') ? 'select-multiple' : 'select-one') : el.localName;
 };
 const isSubmitter = (el) => (el.localName === 'button' && typeOf(el) === 'submit') || (el.localName === 'input' && (typeOf(el) === 'submit' || typeOf(el) === 'image'));
@@ -274,14 +275,148 @@ for (const P of [Input.prototype, TextArea.prototype]) {
   for (const k of ['maxLength', 'minLength', 'size', 'rows', 'cols']) {
     def(P, k, function () { const v = parseInt(attr(this, k.toLowerCase()), 10); return isNaN(v) ? (k.endsWith('Length') ? -1 : 0) : v; }, function (v) { this.setAttribute(k.toLowerCase(), String(v)); });
   }
-  // Selection of the text editor, in UTF-16 offsets (ops selection / setSelection).
-  P.select = function () { N(OP.setSelection, this.__sarko_id, 0, this.value.length); };
-  P.setSelectionRange = function (s, e) { e = Number(e) >>> 0; s = Math.min(Number(s) >>> 0, e); N(OP.setSelection, this.__sarko_id, s, e); };
-  P.setRangeText = function () {};
-  def(P, 'selectionStart', function () { return N(OP.selection, this.__sarko_id)[0]; }, function (v) { v = Number(v) >>> 0; this.setSelectionRange(v, Math.max(v, this.selectionEnd)); });
-  def(P, 'selectionEnd', function () { return N(OP.selection, this.__sarko_id)[1]; }, function (v) { this.setSelectionRange(this.selectionStart, v); });
+  // Text control selection (forms/textsel.rs): the editor holds value and selection.
+  P.select = function () { if (selApplies(this)) setSel(this, 0, 0xFFFFFFFF, false); };
+  P.setSelectionRange = function (start, end, dir) {
+    if (arguments.length < 2) throw new TypeError("setSelectionRange: 2 arguments required, but only " + arguments.length + " present");
+    if (!selApplies(this)) throw notApplicable(this);
+    setSel(this, u32(start), u32(end), dir === 'backward');
+  };
+  P.setRangeText = function (repl, start, end, mode) {
+    const n = arguments.length;
+    if (n === 0 || n === 2) throw new TypeError('setRangeText: invalid number of arguments (' + n + ')');
+    if (!selApplies(this)) throw notApplicable(this);
+    repl = String(repl);
+    let a = -1, b = -1, m = 0;
+    if (n > 1) {
+      a = u32(start); b = u32(end);
+      m = mode === undefined ? 0 : MODES.indexOf(String(mode));
+      if (m < 0) throw new TypeError("setRangeText: '" + mode + "' is not a valid value for enumeration SelectionMode");
+      if (a > b) throw new DOMException('The start offset is after the end offset', 'IndexSizeError');
+    }
+    if (N(OP.rangeText, this.__sarko_id, repl, a, b, m)) selChanged(this);
+  };
+  def(P, 'selectionStart', function () { return selApplies(this) ? selOf(this)[0] : null; }, function (v) {
+    if (!selApplies(this)) throw notApplicable(this);
+    const s = selOf(this);
+    v = u32(v);
+    setSel(this, v, Math.max(s[1], v), s[2]);
+  });
+  def(P, 'selectionEnd', function () { return selApplies(this) ? selOf(this)[1] : null; }, function (v) {
+    if (!selApplies(this)) throw notApplicable(this);
+    const s = selOf(this);
+    setSel(this, s[0], u32(v), s[2]);
+  });
+  def(P, 'selectionDirection', function () { return selApplies(this) ? (selOf(this)[2] ? 'backward' : 'forward') : null; }, function (v) {
+    if (!selApplies(this)) throw notApplicable(this);
+    const s = selOf(this);
+    setSel(this, s[0], s[1], String(v) === 'backward');
+  });
   def(P, 'labels', function () { const id = this.id; return document.querySelectorAll('label').filter((l) => (id && attr(l, 'for') === id) || l.contains(this)); });
 }
+// The selection API applies to textarea and these input types.
+const SEL_TYPES = ['text', 'search', 'url', 'tel', 'password'];
+const MODES = ['preserve', 'select', 'start', 'end'];
+function selApplies(el) { return el.localName === 'textarea' || SEL_TYPES.includes(typeOf(el)); }
+function notApplicable(el) { return new DOMException("The input element's type ('" + typeOf(el) + "') does not support selection", 'InvalidStateError'); }
+// WebIDL unsigned long (null -> 0).
+function u32(v) { return Number(v) >>> 0; }
+// [start, end, backward] in UTF-16 units.
+function selOf(el) { return N(OP.selection, el.__sarko_id) || [0, 0, 0]; }
+function setSel(el, a, b, back) { if (N(OP.setSelection, el.__sarko_id, a, b, back ? 1 : 0)) selChanged(el); }
+// A selection change queues `select` and schedules one coalesced `selectionchange` at the
+// element (HTML "set the selection range", "schedule a selectionchange event").
+// `select` = false for changes that are not a selection (edits, caret moves).
+const selScheduled = new WeakSet();
+const lastSel = new WeakMap(); // element -> its selection as last reported
+function selChanged(el, select = true) {
+  lastSel.set(el, String(selOf(el)));
+  if (select) setTimeout(() => fire(el, 'select', { bubbles: true }), 0);
+  if (selScheduled.has(el)) return;
+  selScheduled.add(el);
+  setTimeout(() => { selScheduled.delete(el); fire(el, 'selectionchange', { bubbles: true }); }, 0);
+}
+// The user's changes (Blitz's editor: clicks, drags, caret keys, typing, IME), seen after the
+// event that made them: selectionchange, plus select for a new non-empty selection.
+function userSel(ev) {
+  const t = ev.target;
+  if (!t || (t.localName !== 'input' && t.localName !== 'textarea') || !selApplies(t)) return;
+  const s = selOf(t), k = String(s), was = lastSel.get(t);
+  lastSel.set(t, k);
+  if (ev.type !== 'focus' && was !== undefined && was !== k) selChanged(t, s[0] !== s[1]);
+}
+for (const type of ['focus', 'keyup', 'mouseup', 'input']) window.addEventListener(type, userSel, true);
+
+// execCommand in a focused text control (webstd/selection.js asks here first): the editing
+// commands act on the control's editor (forms/textsel.rs, one undo step each), formatting
+// commands are disabled. undefined: not a text control command (styleWithCSS and the other
+// document settings keep the document path).
+const TC_TYPES = SEL_TYPES.concat(['email', 'number']);
+const TC_DOC = ['stylewithcss', 'usecss', 'defaultparagraphseparator', 'contentreadonly'];
+const TC_INPUT = { delete: 'deleteContentBackward', forwarddelete: 'deleteContentForward', inserttext: 'insertText', inserthtml: 'insertText', insertlinebreak: 'insertLineBreak', insertparagraph: 'insertParagraph', undo: 'historyUndo', redo: 'historyRedo' };
+// A control that stopped being rendered (display:none on it or an ancestor) has no editor to
+// act on, as in browsers, which blur it.
+function tcActive() {
+  const a = document.activeElement;
+  return a && (a.localName === 'textarea' || (a.localName === 'input' && TC_TYPES.includes(typeOf(a)))) && rendered(a) ? a : null;
+}
+function rendered(el) {
+  const r = el.getBoundingClientRect();
+  return r.width > 0 || r.height > 0;
+}
+function tcEnabled(el, c) {
+  if (TC_DOC.includes(c)) return undefined;
+  const editable = !el.readOnly && !isDisabled(el);
+  const s = selOf(el);
+  switch (c) {
+    case 'copy': return s[0] !== s[1];
+    case 'cut': return editable && s[0] !== s[1];
+    case 'selectall': return true;
+    case 'paste': case 'delete': case 'forwarddelete': case 'inserttext': case 'inserthtml': return editable;
+    case 'insertlinebreak': case 'insertparagraph': return editable && el.localName === 'textarea';
+    case 'undo': case 'redo': return editable && N(OP.tcCan, el.__sarko_id, c === 'redo' ? 1 : 0);
+    default: return false;
+  }
+}
+// One edit: input (no beforeinput, as for every execCommand) when the value changed.
+function tcEdit(el, cmd, text, inputType, data) {
+  const r = N(OP.tcEdit, el.__sarko_id, cmd, text);
+  if (!r) return true;
+  if (r[0]) selChanged(el, false);
+  fire(el, 'input', { bubbles: true, composed: true, inputType, data, dataTransfer: null }, globalThis.InputEvent);
+  return true;
+}
+// copy / cut / paste: the clipboard event at the control, then its default action
+// (https://w3c.github.io/clipboard-apis/#clipboard-actions; ops 896/897 as in selection.js).
+function tcClip(el, c) {
+  const s = selOf(el);
+  const dt = new globalThis.DataTransfer();
+  if (c === 'paste') {
+    const t = N(896, 1, location.origin);
+    if (typeof t !== 'string') return false;
+    dt.setData('text/plain', t);
+  }
+  if (!fire(el, c, { bubbles: true, cancelable: true, composed: true, clipboardData: dt }, globalThis.ClipboardEvent)) {
+    if (c !== 'paste' && dt.types.length) N(897, 1, location.origin, dt.getData('text/plain'));
+    return true;
+  }
+  if (c === 'paste') return tcEdit(el, 'insert', dt.getData('text/plain'), 'insertFromPaste', dt.getData('text/plain'));
+  N(897, 1, location.origin, el.value.slice(s[0], s[1]));
+  return c === 'cut' ? tcEdit(el, 'delete', '', 'deleteByCut', null) : true;
+}
+function tcExec(el, c, v) {
+  const on = tcEnabled(el, c);
+  if (on !== true) return on;
+  if (c === 'selectall') { setSel(el, 0, 0xFFFFFFFF, false); return true; }
+  if (c === 'copy' || c === 'cut' || c === 'paste') return tcClip(el, c);
+  let text = '';
+  if (c === 'inserttext') text = String(v);
+  else if (c === 'inserthtml') { const t = document.createElement('template'); t.innerHTML = String(v); text = t.content.textContent; }
+  else if (c === 'insertlinebreak' || c === 'insertparagraph') text = '\n';
+  const cmd = c === 'delete' || c === 'forwarddelete' || c === 'undo' || c === 'redo' ? c : 'insert';
+  return tcEdit(el, cmd, text, TC_INPUT[c], c === 'inserttext' || c === 'inserthtml' ? text : null);
+}
+globalThis.__sarko_textctl = { active: tcActive, exec: tcExec, enabled: tcEnabled };
 // Checkedness lives in Blitz's checkbox state with the dirty checkedness flag (op setChecked);
 // the checked attribute is defaultChecked.
 const checkedOf = (el) => !!N(OP.checked, el.__sarko_id);

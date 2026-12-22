@@ -537,6 +537,9 @@ pub fn run(app: &mut App, child: bool) -> bool {
     click(app, "file");
     until(app, 5, |a| eval(a, "__ev.join(',')").contains("change"));
     eval(app, "history.pushState({s: 'kept'}, '', '?state=1')");
+    // Text control selection lives in the editors (and a collapsed backward caret in FormsState).
+    let sel = eval(app, "(note.setSelectionRange(2, 7, 'backward'), ta.setSelectionRange(3, 3, 'backward'), [note.selectionStart, note.selectionEnd, note.selectionDirection, ta.selectionStart, ta.selectionDirection].join())");
+    c.check("text control selection set", sel == "2,7,backward,3,backward", &sel);
     pump(app, 30);
     let hist = app.tabs[0].history.clone();
     app.save_session();
@@ -573,6 +576,8 @@ fn run_child(app: &mut App, c: &mut Checks) -> bool {
     let t = &app.tabs[0];
     c.check("child: history entries restored", t.history.len() == n && t.url().ends_with("/form?state=1") && t.root().is_some(), format!("{:?} {}", t.history, t.note));
     c.check("child: typed value survived", eval(app, "note.value") == "hello world again", eval(app, "note.value"));
+    let sel = eval(app, "[note.selectionStart, note.selectionEnd, note.selectionDirection, ta.selectionStart, ta.selectionDirection].join()");
+    c.check("child: text control selection survived", sel == "2,7,backward,3,backward", &sel);
     c.check("child: history.state survived", eval(app, "history.state && history.state.s") == "kept", eval(app, "JSON.stringify(history.state)"));
     eval(app, "(() => { const r = new FileReader(); r.onload = () => { window.__fr = r.result; }; r.readAsBinaryString(file.files[0]); return 1; })()");
     pump(app, 50);

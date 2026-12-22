@@ -65,6 +65,28 @@ pub(crate) fn handle_key_or_input_event(
             return;
         };
 
+        // sarko patch: readonly and disabled text controls ignore editing keys (HTML); caret
+        // moves, selection, copy and Enter (implicit submission) still work.
+        let immutable = element_data.has_attr(local_name!("readonly"))
+            || element_data.has_attr(local_name!("disabled"));
+        if immutable {
+            if let (KeyboardOrTextInputEvent::KeyPress(e), Some(input_data)) =
+                (&event, element_data.text_input_data())
+            {
+                let action_mod = e.modifiers.contains(ACTION_MOD);
+                let edits = match &e.key {
+                    Key::Named(NamedKey::Backspace | NamedKey::Delete) => true,
+                    Key::Named(NamedKey::Enter) => input_data.is_multiline,
+                    Key::Character(c) if action_mod => matches!(c.to_lowercase().as_str(), "x" | "v"),
+                    Key::Character(_) => !e.modifiers.contains(Modifiers::CONTROL),
+                    _ => false,
+                };
+                if edits {
+                    return;
+                }
+            }
+        }
+
         if let Some(input_data) = element_data.text_input_data_mut() {
             let generated_event = match event {
                 KeyboardOrTextInputEvent::KeyPress(blitz_key_event) => input_data

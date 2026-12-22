@@ -24,6 +24,7 @@ mod filedlg;
 mod nav;
 pub mod selftest;
 pub mod submit;
+mod textsel;
 
 pub(crate) use nav::mime_of; // dnd: types of dropped files
 pub use nav::{answer_auth, blitz_navigation, download_interceptor, downloads_dir, note_download, same_document, set_auth_responder, set_picked_file_reader, set_test_files, take_auth_prompt, tick};
@@ -63,6 +64,9 @@ pub const OPS: &[(&str, i32)] = &[
     ("userEdited", 420),
     ("selection", 421),
     ("setSelection", 422),
+    ("rangeText", 423),
+    ("tcEdit", 424),
+    ("tcCan", 425),
 ];
 
 /// A file chosen for an <input type=file>, bytes copied into the tab arena.
@@ -127,6 +131,11 @@ pub struct FormsState {
     pub(crate) opener: bool,
     /// Id of the tab showing the document (refreshed by `tick`: ids change across processes).
     pub(crate) tab: u64,
+    /// Text controls with a collapsed "backward" selection: node -> caret byte index
+    /// (textsel.rs; parley selections carry no direction when collapsed).
+    pub(crate) back: HashMap<u64, usize>,
+    /// Text control undo / redo stacks of execCommand edits (textsel.rs `edit`).
+    pub(crate) undo: HashMap<u64, (Vec<textsel::Snap>, Vec<textsel::Snap>)>,
 }
 
 fn root<'a>(p: *mut Root) -> &'a mut Root {
@@ -150,7 +159,7 @@ pub(crate) fn state<'a>(p: *mut Root) -> &'a mut FormsState {
     let slot = arena::slot_of(p as usize).expect("roots live in arenas");
     let url = root(p).doc.url().to_string();
     let s = arena::with_slot(slot, || {
-        Box::into_raw(Box::new(FormsState { cur: 0, len: 1, entries: vec![(0, url)], ops: Vec::new(), files: HashMap::new(), refresh: None, opener: false, tab: 0 }))
+        Box::into_raw(Box::new(FormsState { cur: 0, len: 1, entries: vec![(0, url)], ops: Vec::new(), files: HashMap::new(), refresh: None, opener: false, tab: 0, back: HashMap::new(), undo: HashMap::new() }))
     });
     *arena::user_word(slot, WORD) = s as usize;
     // SAFETY: just allocated, lives as long as the arena.
@@ -228,22 +237,6 @@ fn node(doc: &BaseDocument, a: &Arg) -> Option<NodeId> {
         Arg::Num(n) if *n > 0.0 => Some(NodeId::from_u64(*n as u64)).filter(|&id| doc.get_node(id).is_some()),
         _ => None,
     }
-}
-
-fn utf16_len(s: &str) -> usize {
-    s.chars().map(char::len_utf16).sum()
-}
-
-/// The byte offset in `s` at UTF-16 offset `u` (clamped to the end, never inside a character).
-fn byte_at_utf16(s: &str, u: f64) -> usize {
-    let mut n = 0.0;
-    for (i, c) in s.char_indices() {
-        if n >= u {
-            return i;
-        }
-        n += c.len_utf16() as f64;
-    }
-    s.len()
 }
 
 fn latin1(b: &[u8]) -> String {
@@ -505,7 +498,10 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
             Ret::Str(format!("{ct}\n{}", latin1(&body)))
         }
         "value" => match node(&r.doc, arg(0)) {
-            Some(n) => Ret::Str(submit::text_value(&r.doc, n)),
+            Some(n) => {
+                textsel::sync_textarea(&mut r.doc, n);
+                Ret::Str(submit::text_value(&r.doc, n))
+            }
             None => Ret::Str(String::new()),
         },
         "checked" => {
@@ -513,46 +509,65 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
             Ret::Bool(node(doc, arg(0)).and_then(|n| doc.get_node(n)?.element_data().map(submit::checked)).unwrap_or(false))
         }
         "location" => Ret::Str(r.doc.url().to_string()),
-        // setValue(id, value, dirty): a text control's value IDL setter (dirty) or reset (not
-        // dirty), without touching the value attribute. False: not a text control.
-        "setValue" => match node(&r.doc, arg(0)) {
-            Some(n) => Ret::Bool(r.doc.mutate().set_text_control_value(n, arg(1).str(), arg(2).int() != 0)),
-            None => Ret::Bool(false),
-        },
         // setChecked(id, checked, dirty): checkedness of a checkbox or radio; dirty 1 (IDL
         // setter), 0 (reset), -1 (unchecked by its radio group: flag unchanged). False: neither.
         // userEdited(id): the text control's value was last changed by a user edit.
         "userEdited" => Ret::Bool(node(&r.doc, arg(0)).and_then(|n| r.doc.get_node(n)?.element_data()?.text_input_data().map(|t| t.user_edited)).unwrap_or(false)),
-        // selection(id): [start, end] of a text control's selection in UTF-16 code units (the
-        // value's length for an element without an editor).
-        "selection" => {
-            let doc: &BaseDocument = &r.doc;
-            let Some(n) = node(doc, arg(0)) else { return Ret::List(vec![0.0, 0.0]) };
-            match doc.get_node(n).and_then(|x| x.element_data()?.text_input_data()) {
-                Some(t) => {
-                    let text = t.editor.raw_text();
-                    let range = t.editor.raw_selection().text_range();
-                    Ret::List(vec![utf16_len(&text[..range.start]) as f64, utf16_len(&text[..range.end]) as f64])
-                }
-                None => {
-                    let len = utf16_len(&submit::text_value(doc, n)) as f64;
-                    Ret::List(vec![len, len])
-                }
-            }
-        }
-        // setSelection(id, start, end): UTF-16 offsets, clamped to the value.
-        "setSelection" => {
-            let Some(n) = node(&r.doc, arg(0)) else { return Ret::Undef };
-            let Some(text) = r.doc.get_node(n).and_then(|x| x.element_data()?.text_input_data()).map(|t| t.editor.raw_text().to_string()) else { return Ret::Undef };
-            let (s, e) = (byte_at_utf16(&text, arg(1).num()), byte_at_utf16(&text, arg(2).num()));
-            r.doc.with_text_input(n, |mut d| d.select_byte_range(s, e.max(s)));
-            Ret::Undef
-        }
         "setChecked" => match node(&r.doc, arg(0)) {
             Some(n) => {
                 let dirty = match arg(2).int() { 1 => Some(true), 0 => Some(false), _ => None };
                 Ret::Bool(r.doc.mutate().set_checkedness(n, arg(1).int() != 0, dirty))
             }
+            None => Ret::Bool(false),
+        },
+        // Text control selection (textsel.rs). Offsets are UTF-16; forms.js clamps arguments
+        // to u32 and checks applicability. selection: [start, end, backward] (creates the editor).
+        "selection" => {
+            let Some(n) = node(&r.doc, arg(0)) else { return Ret::Null };
+            if !textsel::ensure(&mut r.doc, n) {
+                return Ret::Null;
+            }
+            match textsel::get(&r.doc, peek(p).map(|s| &*s), n) {
+                Some((a, b, back)) => Ret::List(vec![a as f64, b as f64, back as u8 as f64]),
+                None => Ret::Null,
+            }
+        }
+        // setSelection(node, start, end, backward) -> selection changed.
+        "setSelection" => {
+            let Some(n) = node(&r.doc, arg(0)) else { return Ret::Bool(false) };
+            let changed = textsel::set(&mut r.doc, state(p), n, arg(1).num() as usize, arg(2).num() as usize, arg(3).int() != 0);
+            r.js.dirty |= changed;
+            Ret::Bool(changed)
+        }
+        // rangeText(node, text, start (-1: selection), end, mode 0 preserve/1 select/2 start/3 end).
+        "rangeText" => {
+            let Some(n) = node(&r.doc, arg(0)) else { return Ret::Bool(false) };
+            let range = (arg(2).num() >= 0.0).then(|| (arg(2).num() as usize, arg(3).num() as usize));
+            let mode = [textsel::Mode::Preserve, textsel::Mode::Select, textsel::Mode::Start, textsel::Mode::End][arg(4).int().clamp(0, 3) as usize];
+            let changed = textsel::range_text(&mut r.doc, state(p), n, arg(1).str(), range, mode);
+            r.js.dirty = true;
+            Ret::Bool(changed)
+        }
+        // setValue(id, value, dirty): a text control's value IDL setter (dirty) or reset (not
+        // dirty), without touching the value attribute. False: not a text control.
+        "setValue" => match node(&r.doc, arg(0)) {
+            Some(n) => Ret::Bool(textsel::set_value(&mut r.doc, state(p), n, arg(1).str(), arg(2).int() != 0)),
+            None => Ret::Bool(false),
+        },
+        // tcEdit(node, command, text) -> null (no change) or [selection changed].
+        "tcEdit" => {
+            let Some(n) = node(&r.doc, arg(0)) else { return Ret::Null };
+            match textsel::edit(&mut r.doc, state(p), n, arg(1).str(), arg(2).str()) {
+                Some(sel) => {
+                    r.js.dirty = true;
+                    Ret::List(vec![sel as u8 as f64])
+                }
+                None => Ret::Null,
+            }
+        }
+        // tcCan(node, redo) -> an undo (redo) step exists.
+        "tcCan" => match node(&r.doc, arg(0)) {
+            Some(n) => Ret::Bool(textsel::can(peek(p).map(|s| &*s), n, arg(1).int() != 0)),
             None => Ret::Bool(false),
         },
         _ => Ret::Throw(format!("unknown forms op {opn}")),
