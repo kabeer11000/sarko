@@ -55,7 +55,9 @@
     if (gen !== namedGen || byNameCache.size > 1024) { namedGen = gen; byNameCache.clear(); }
     let byName = byNameCache.get(k);
     if (byName === undefined) {
-      const q = k.replace(/["\\]/g, '\\$&');
+      // Any string can be a property key (a function's source, for one): escape what a CSS
+      // string cannot hold raw, so the lookup never throws.
+      const q = k.replace(/["\\]/g, '\\$&').replace(/[\n\r\f]/g,(c) => '\\' + c.charCodeAt(0).toString(16) + ' ');
       byName = document.querySelector('embed[name="' + q + '"],form[name="' + q + '"],img[name="' + q + '"],object[name="' + q + '"]');
       byNameCache.set(k, byName);
     }

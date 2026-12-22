@@ -48,6 +48,13 @@ body { font-family: sans-serif; margin: 20px }
   document.body.appendChild(tiles);
   check('hit test clips to overflow:hidden', document.elementFromPoint(25, 25) === tiles.firstChild.firstChild && document.elementFromPoint(75, 25) === tiles.lastChild.firstChild);
   tiles.remove();
+  let oddKey; try { oddKey = window[function () { return "x\n'y'"; }] === undefined && !('a\nb' in window); } catch (e) { oddKey = false; }
+  check('window named access with any string key (function source) never throws', oddKey);
+  const far = document.createElement('div'); far.style.cssText = 'position:absolute;left:0;top:1000px;width:40px;height:40px';
+  document.body.appendChild(far); scrollTo(0, 900);
+  const fr = far.getBoundingClientRect();
+  check('elementFromPoint takes viewport coordinates after scrolling', scrollY > 0 && document.elementFromPoint(fr.x + 5, fr.y + 5) === far);
+  far.remove(); scrollTo(0, 0);
   const ds = document.createElement('div'); ds.dataset.fooBar = '1'; ds.setAttribute('data-x', '2');
   let dsBad = false; try { ds.dataset['a-b'] = 1; } catch (e) { dsBad = e.name === 'SyntaxError'; }
   check('dataset is a live DOMStringMap', ds.dataset === ds.dataset && ds.dataset instanceof DOMStringMap && ds.getAttribute('data-foo-bar') === '1' && Object.keys(ds.dataset).join() === 'fooBar,x' && 'x' in ds.dataset && (delete ds.dataset.x, !ds.hasAttribute('data-x')) && dsBad);

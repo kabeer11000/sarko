@@ -49,8 +49,11 @@ fn node(doc: &BaseDocument, a: &Arg) -> Option<NodeId> {
 /// topmost element) / elementsFromPoint (all = 1, topmost first), viewport CSS pixels; layout
 /// is brought up to date first. https://drafts.csswg.org/cssom-view/#dom-document-elementfrompoint
 pub fn elements_from_point(p: *mut Root, x: f64, y: f64, all: bool) -> Ret {
+    let scroll = root(p).scroll;
     let doc: &mut BaseDocument = &mut root(p).doc;
     fresh(doc);
+    // The page scroll as of now (a script may have scrolled since the last frame set it).
+    doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: scroll });
     let (x, y) = (x as f32, y as f32);
     let ids: Vec<NodeId> = if all { doc.elements_from_point(x, y) } else { doc.element_from_point(x, y).into_iter().collect() };
     Ret::List(ids.into_iter().map(|n| n.as_u64() as f64).collect())
