@@ -89,8 +89,8 @@ pub struct JsState {
     /// <script> elements already started (raw ids), so moving one never re-runs it.
     started: HashSet<u64>,
     inline_modules: usize,
-    /// Import map entries (specifier or "prefix/", absolute URL).
-    import_map: Vec<(String, String)>,
+    /// Registered import maps and the resolved module set (webstd/import_map.rs).
+    import_map: crate::webstd::import_map::State,
     pub shadow: Shadow,
     /// Document character encoding and TextDecoder streams (webstd/encoding.rs).
     pub text: crate::webstd::encoding::State,
@@ -287,26 +287,26 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
 // ---------------------------------------------------------------------------------------
 // ES modules: resolve, scan imports, prefetch the graph.
 
-/// Resolve a module specifier against a script/module name, import map first (exact keys,
-/// then the longest "prefix/" key). Unmapped bare specifiers do not resolve.
+/// Resolve a module specifier (import map, then URL-like) for a script/module name. Inline
+/// scripts ("<doc url> (inline #n)", "<doc url>#sarko-inline-module-n") and other non-URL
+/// names use the document base URL.
 fn resolve(p: *mut Root, base: &str, spec: &str) -> Option<String> {
-    let spec = spec.trim();
-    let map = &root(p).js.import_map;
-    if let Some((_, v)) = map.iter().find(|(k, _)| k == spec) {
-        return Some(v.clone());
-    }
-    if let Some((k, v)) = map.iter().filter(|(k, _)| k.ends_with('/') && spec.starts_with(k.as_str())).max_by_key(|(k, _)| k.len()) {
-        return Some(format!("{v}{}", &spec[k.len()..]));
-    }
-    if let Ok(u) = url::Url::parse(spec) {
-        return Some(u.to_string());
-    }
-    if !(spec.starts_with('/') || spec.starts_with("./") || spec.starts_with("../")) {
-        return None;
-    }
-    // Inline scripts are named "<doc url> (inline #n)".
-    let base = base.split(' ').next().unwrap_or(base);
-    url::Url::parse(base).ok()?.join(spec).ok().map(|u| u.to_string())
+    let r = root(p);
+    let inline = base.contains(' ') || base.contains("#sarko-inline-module-");
+    let base = (!inline).then(|| url::Url::parse(base).ok()).flatten().unwrap_or_else(|| doc_base(&r.doc));
+    r.js.import_map.resolve(spec, &base).ok().map(String::from)
+}
+
+/// The document base URL (HTML 2.4.1): the first <base href> parsed against the document URL.
+/// ponytail: a selector walk per call; only inline scripts and import maps ask. Cache it with a
+/// DOM generation counter if pages with many inline-module imports show it in profiles.
+fn doc_base(doc: &BaseDocument) -> url::Url {
+    let fallback: &url::Url = doc.url();
+    doc.query_selector("base[href]")
+        .ok()
+        .flatten()
+        .and_then(|n| doc.get_node(n)?.attr(local_name!("href")).and_then(|h| fallback.join(h).ok()))
+        .unwrap_or_else(|| fallback.clone())
 }
 
 /// Literal specifiers of static imports/re-exports and `import("...")` calls. A cheap
@@ -413,7 +413,7 @@ fn script_kind(ty: &str) -> Option<Kind> {
     } else if ty.is_empty() || ty.contains("javascript") || ty.contains("ecmascript") {
         Some(Kind::Classic)
     } else {
-        None // JSON data blocks, templates, importmap (ponytail: import maps unsupported)
+        None // JSON data blocks, templates; importmap is handled in script_for
     }
 }
 
@@ -430,15 +430,26 @@ fn script_for(p: *mut Root, id: NodeId) -> Option<Script> {
     let doc: &BaseDocument = &r.doc;
     let node = doc.get_node(id)?;
     let ty = node.attr(local_name!("type")).unwrap_or("");
-    if ty.trim().eq_ignore_ascii_case("importmap") {
-        let json: serde_json::Value = serde_json::from_str(&node.text_content()).ok()?;
-        let base = doc.url().clone();
-        for (k, v) in json.get("imports").and_then(|v| v.as_object()).into_iter().flatten() {
-            if let Some(u) = v.as_str().and_then(|v| base.join(v).ok()) {
-                r.js.import_map.push((k.clone(), u.to_string()));
-            }
+    // Not trimmed: " importmap" is no import map (whatwg/html#13012, WPT type-whitespace).
+    if ty.eq_ignore_ascii_case("importmap") {
+        let json = node.text_content();
+        if json.is_empty() && node.attr(local_name!("src")).is_none() {
+            return None; // not "already started": text or a type change may still make it run
         }
         r.js.started.insert(id.as_u64());
+        if node.attr(local_name!("src")).is_some() {
+            // External import maps are not supported by the spec: an error event in script
+            // order, nothing fetched or run (an empty "already fetched" external script).
+            return Some(Script { kind: Kind::Classic, url: Some(String::new()), code: Some(String::new()), requested: true, node: id.as_u64() });
+        }
+        if let Err((class, msg)) = r.js.import_map.register(&json, &doc_base(doc)) {
+            // "Register an import map": report the exception on the window.
+            let code = format!("reportError(new {class}({}))", serde_json::Value::from(msg));
+            let ctx = ensure_ctx(p);
+            if !ctx.is_null() {
+                js::eval(ctx, &code, "sarko:importmap");
+            }
+        }
         return None;
     }
     let kind = script_kind(ty)?;
@@ -692,6 +703,12 @@ pub fn run_scripts(p: *mut Root) {
 /// Fire due timers. Returns true if any fired.
 pub fn run_timers(p: *mut Root, now: f64) -> bool {
     run_imports(p);
+    // Scripts inserted after load whose code is already here (inline modules, external
+    // import map errors) wait for no fetch: nothing else would call run_scripts for them.
+    let r = root(p);
+    if r.js.loaded && r.js.next_script < r.js.order.len() {
+        run_scripts(p);
+    }
     image_events(p);
     // HTML runs timers in order of their due time, ties by creation order.
     let mut due: Vec<(f64, u32)> = root(p).js.timers.iter().filter(|t| t.due <= now).map(|t| (t.due, t.id)).collect();

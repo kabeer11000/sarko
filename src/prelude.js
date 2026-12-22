@@ -560,6 +560,8 @@
     while (tmp.firstChild) parent.insertBefore(tmp.firstChild, end);
   };
   document.writeln = (...parts) => document.write(parts.join('') + String.fromCharCode(10));
+  // The written markup is already in the tree, so there is no parser input stream to close.
+  if (!document.close) document.close = () => {};
   Object.assign(window, {
     window, self: window, parent: window, top: window, frames: window, document, location, Event, CustomEvent, Node, Element, HTMLElement: Element, Text, DOMStringMap,
     setTimeout: (fn, ms, ...a) => schedule(fn, ms, a, false),

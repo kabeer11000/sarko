@@ -149,6 +149,10 @@ unsafe fn throw(cx: *mut JSContext, msg: &str) {
     unsafe { mozjs::glue::ReportErrorUTF8(cx, m.as_ptr()) };
 }
 
+fn throw_type(cx: *mut JSContext, msg: &str) {
+    mozjs::error::throw_type_error(&mut wrap(cx), &cstr(msg));
+}
+
 /// Run queued promise jobs (microtasks). Uncaught job errors arrive in `prepare`.
 unsafe fn run_jobs(cx: *mut JSContext) {
     unsafe {
@@ -480,7 +484,8 @@ unsafe extern "C" fn load_hook(
             // import(): park until the host has prefetched the graph (`finish_import`).
             let id = js::module_dynamic(host, &base, &spec);
             if id <= 0 {
-                throw(cx, &format!("cannot import '{spec}'"));
+                // Resolution failed (HTML "resolve a module specifier" throws a TypeError).
+                throw_type(cx, &format!("Failed to resolve module specifier \"{spec}\""));
                 return false;
             }
             rooted!(in(cx) let payloads = hidden(cx, c"__sarko_imports"));
@@ -490,7 +495,7 @@ unsafe extern "C" fn load_hook(
                 && mozjs::jsapi::JS_SetElement(cx, reqs.handle().into(), id as u32, rv.handle().into());
         }
         let Some(url) = js::module_resolve(host, &base, &spec) else {
-            throw(cx, &format!("cannot resolve module specifier '{spec}'"));
+            throw_type(cx, &format!("Failed to resolve module specifier \"{spec}\""));
             return false;
         };
         rooted!(in(cx) let m = module(cx, &url));
@@ -505,7 +510,40 @@ unsafe extern "C" fn meta_hook(cx: *mut JSContext, record: mozjs::jsapi::HandleO
     unsafe {
         let url = script_file(GetModuleScript(record));
         rooted!(in(cx) let s = StringValue(&*new_string(cx, &url)));
-        mozjs::jsapi::JS_SetProperty(cx, meta, c"url".as_ptr(), s.handle().into())
+        if !mozjs::jsapi::JS_SetProperty(cx, meta, c"url".as_ptr(), s.handle().into()) {
+            return false;
+        }
+        // import.meta.resolve (HTML 8.1.5.4): a function bound to this module, which keeps the
+        // module's name (its resolve base) in reserved slot 0.
+        let f = mozjs::jsapi::NewFunctionWithReserved(cx, Some(meta_resolve), 1, 0, c"resolve".as_ptr());
+        if f.is_null() {
+            return false;
+        }
+        rooted!(in(cx) let fo = ObjectValue(mozjs::jsapi::JS_GetFunctionObject(f)));
+        mozjs::jsapi::SetFunctionNativeReserved(fo.get().to_object(), 0, &s.get());
+        mozjs::jsapi::JS_SetProperty(cx, meta, c"resolve".as_ptr(), fo.handle().into())
+    }
+}
+
+/// `import.meta.resolve(specifier)`: the module host's resolution, or a TypeError.
+unsafe extern "C" fn meta_resolve(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bool {
+    // Safety: called by SpiderMonkey with a valid argument vector; the callee was made by
+    // meta_hook, so reserved slot 0 holds the module name string.
+    unsafe {
+        let args = CallArgs::from_vp(vp, argc);
+        let base = *mozjs::jsapi::GetFunctionNativeReserved(args.callee(), 0);
+        let base = if base.is_string() { string_of(cx, base.to_string()) } else { String::new() };
+        let Some(spec) = to_string(cx, args.get(0)) else { return false };
+        match js::module_resolve(current().host, &base, &spec) {
+            Some(url) => {
+                args.rval().set(StringValue(&*new_string(cx, &url)));
+                true
+            }
+            None => {
+                throw_type(cx, &format!("Failed to resolve module specifier \"{spec}\""));
+                false
+            }
+        }
     }
 }
 
@@ -783,7 +821,7 @@ fn finish_import(ctx: *mut Context, id: i32, base: &str, spec: &str) {
         rooted!(in(cx) let m = match &url {
             Some(u) => module(cx, u),
             None => {
-                throw(cx, &format!("cannot resolve module specifier '{spec}'"));
+                throw_type(cx, &format!("Failed to resolve module specifier \"{spec}\""));
                 null_mut()
             }
         });

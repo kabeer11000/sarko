@@ -40,8 +40,8 @@ E:/Software/ref/taffy-zw.diff (both disposable). Review done 2026-12-22 by three
 | # | What | ZeroWeb | sarko target | Effort | Impact | Notes |
 |---|---|---|---|---|---|---|
 | 1 | DONE 2026-12-22 (0/319 -> 298/319; flate2/brotli write coders, not their hand framing) CompressionStream/DecompressionStream | crates/engine/src/js_dom_bridge/compress.rs:183-690 | native ops + TransformStream binding near webstd/streams*.js | S | WPT compression 0/319 today | global stream table -> per-stream state; deps already in lock (flate2, crc32fast, brotli) |
-| 2 | Import maps (scopes, null blocking, merge, normalisation) | crates/script-sandbox/src/import_map.rs | replaces exact/prefix `import_map` in jsdom.rs | S | no-build/esm.sh/importmap-rails sites | pure data, serde_json + url already present |
-| 3 | Gradient interpolation spaces (Stylo method -> peniko interpolation_cs/hue) | (own code; theirs clamps to sRGB u8) | vendor/blitz-paint gradient.rs, vello_encoding ramp_cache.rs | S | many of 66 failing gradient tests | |
+| 2 | DONE 2026-12-22 (WPT import-maps 15/264 -> 258/264, data-driven 239/239; see "Rows 2-3" below) Import maps (scopes, null blocking, merge, normalisation) | crates/script-sandbox/src/import_map.rs | spikes/blitz-arena/src/webstd/import_map.rs | S | no-build/esm.sh/importmap-rails sites | spec merge (first rule wins + resolved module set), not their override merge |
+| 3 | DONE 2026-12-22 (WPT css/css-images reftests CPU 181/465 -> 199/465, gradient/ 49/84 -> 65/84; see "Rows 2-3" below) Gradient interpolation spaces (Stylo method -> peniko interpolation_cs/hue) | (own code; theirs clamps to sRGB u8) | vendor/blitz-paint gradient.rs, vendor/vello_encoding ramp_cache.rs, vendor/vello_common encode.rs | S | many of 66 failing gradient tests | |
 | 4 | corner-shape formulas (css-borders-4 3.9.4.2) | crates/engine/src/paint/helpers.rs:159-345 | vendor/blitz-paint kurbo_css css_box.rs, non_uniform_radii.rs | M | most of 208/240 failing | drop 4 env OnceLocks |
 | 5 | Counters + @counter-style formatters, with tests | crates/engine/src/paint/painter/text/text_list.rs:22-1224, tests 2273-2950 | new vendor/blitz-dom/src/layout/counters.rs | S-M | real sites; css-lists/counter-styles | theirs ignores `fallback`, display:none, implicit list-item |
 | 6 | Cookie hardening (__Secure-/__Host-/__Http-, CRLF/NUL, 4096 cap, public suffix Domain=) | crates/net/src/cookie.rs:364-504 | src/net/cookies.rs | S | login correctness | use `psl` crate, not zero-psl; init outside arenas; lift checks not parser |
@@ -56,6 +56,59 @@ E:/Software/ref/taffy-zw.diff (both disposable). Review done 2026-12-22 by three
 | 15 | Test vectors only: CSP (csp_tests.rs), HSTS/mixed content/iframe sandbox/COOP/COEP | crates/security/src/* | new, spec-first with Ladybird LibWeb as reference | M / S | security | their code has spec bugs (unsafe-inline with nonce, :80 kept, ws:// ignored) |
 | 16 | Pure-Rust media (WebM demux, VP9, Opus, AAC, H.264) for non-Windows and VP9 MSE | crates/media/src/* | media stream | L | Linux/macOS playback, YouTube VP9 | symphonia MPL-2.0, openh264 patents, rusty_vp9 immature: decide before starting |
 | 17 | Serve Chrome DevTools frontend | apps/browser/src/headless/devtools_serve.rs | devtools/server.rs | S | low until CDP gaps close | |
+
+## Rows 2-3: notes (2026-12-22, branch ports-a)
+
+### Import maps (row 2)
+- Code: `spikes/blitz-arena/src/webstd/import_map.rs` (parse, merge with the resolved module set,
+  resolve; 8 unit tests: `cargo test -p blitz-arena --release --lib import_map`). Wired in
+  jsdom.rs (`resolve`, `doc_base`, `script_for`), import.meta.resolve in js_sm/mod.rs
+  (`meta_hook`/`meta_resolve`), `HTMLScriptElement.supports` in platform.js.
+- Cheap lookups: no sorted scan. Exact key, then the longest "/"-terminated prefix of the
+  specifier (one hash probe per "/"); scopes the same on the base URL. Maps are normalized once
+  at registration. Recording the resolved module set allocates only for a new (base, specifier).
+- JSON member order is kept (own serde visitor; serde_json's Map sorts keys).
+- Side fixes found by the WPT run: inline modules inserted after load never ran (jsdom.rs
+  run_timers now resumes the queue); `document.close()` was missing (prelude.js).
+- WPT (cwd main tree, `SARKO_WPT_MANIFEST` = the import-maps lines): 15/264 -> 258/264 with the
+  pre-change build of this branch; base-master on the main tree reads 4/36 because the import
+  missed support files (below). Left: `.sub.js` tests need wptserve (multiple-import-maps 0/2,
+  not-overridden 6/9), not-as-classic-script 4/5 (Already Started flag not copied by cloneNode).
+- Import gap: select.py missed `import-maps/data-driven/resources/*.json` (named by `?x.json`
+  variants) and `test-helper-iframe.js` (referenced as `${location.origin}/import-maps/...`).
+  Copy them from E:/Software/ref/wpt-work/wpt/import-maps/data-driven/resources/ into the main
+  tree (17 files) or teach select.py those two reference forms.
+- Not done: module `integrity` map (parsed and validated, not enforced: no module SRI).
+
+### Gradient interpolation spaces (row 3)
+- blitz-paint gradient.rs maps Stylo's `color_interpolation_method` (already defaulted per CSS
+  Images 4: oklab for modern colour syntax, srgb for legacy) to peniko `interpolation_cs` /
+  `hue_direction`; hint sub-stops interpolate in that space.
+- GPU: vendor/vello_encoding (vendored 0.12.1, first commit pristine): the ramp cache keys and
+  builds ramps on colour space + hue + alpha space (`Interpolation`); ramps stay cached (built
+  only on a miss, 512 samples). Process mode serializes the new fields (ipc/scene.rs, SCN2).
+- CPU: vendor/vello_common (vendored 0.5.0): approximation tolerance 0.01 -> 0.001 (0.01 was up
+  to 20/255 off near steep ends).
+- Both renderers: a segment between bit-identical colours is solid, so `longer hue` does not
+  spin the padding stops (area before the first / after the last stop) or single-stop
+  gradients. Deviation: explicit equal stops in `longer hue` are solid too, not a full turn.
+- Stylo: colour functions resolved at computed time (calc(), relative colours) and colours
+  with `none` count as modern syntax for the default (vendor/stylo specified/image.rs).
+- Found on the way: colour stop fixup (unpositioned stops were placed at index/(n-1) of the
+  whole gradient, hints counted) and hints applied to every later stop.
+- WPT css/css-images reftests (CPU, the default): 181/465 -> 199/465, no regressions; gradient/
+  49/84 -> 65/84. GPU (`SARKO_WPT_GPU=1`): 116 -> 174 of 465 (base GPU run is noisy); 3 GPU
+  tests now differ by 1/255 on 1-74 pixels (gradient-hue-direction, gradient-infinity-003,
+  color-stop-currentcolor-invalidation). Left in gradient/: eval-* (huge offsets), powerless hue,
+  `none` interpolation, to-transparent, longer-hue-*-001/002/006 (1-2/255 approximation).
+
+### Gates (after merging master 2bc2c6c4)
+- `browser --selftest` cross-process revive pixel-identical; `--jstest` 48 PASS, 0 FAIL;
+  `cargo test -p sarko` ok; WPT import-maps 258/264, css/css-images reftests 200/465.
+- `bench --quick` vs base-master: no usable timing signal. Both runs shared the machine with
+  another agent's build (one slot busy); two base runs differ from each other by up to 90% on
+  hibernate/revive. Sizes: snapshot -2%, arena flat. No bench case renders non-sRGB gradients;
+  their cost is a ramp build on a cache miss (GPU) and ~3x the sub-stops (CPU, per encode).
 
 ## Canvas host API: what carries over
 ZeroWebView returns display lists, not textures, and has almost no real embedders; take shapes only:

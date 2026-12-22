@@ -58,6 +58,10 @@ blitz-html = { path = "vendor/blitz-html" }
 # <body> overflow propagates to the viewport (CSS Overflow 3 section 3.3; YouTube does not scroll otherwise).
 stylo_taffy = { path = "vendor/stylo_taffy" }
 vello = { path = "vendor/vello" }
+# GPU gradient ramps honour the interpolation colour space and hue direction (CSS <color-interpolation-method>).
+vello_encoding = { path = "vendor/vello_encoding" }
+# CPU gradients outside sRGB: a tighter approximation tolerance (oklab and friends were off by up to 20/255).
+vello_common = { path = "vendor/vello_common" }
 # Wheel deltas accumulate between frames instead of the last one winning (tasks/render-perf.md).
 minifb = { path = "vendor/minifb" }
 # WHATWG URL changes newer than url 2.5.9: ASCII domains skip UTS 46, opaque-path %20 (tasks/triage1.md).
