@@ -1694,26 +1694,46 @@ impl Node {
             }
         }
 
+        // Line boxes are clipped to the padding box on axes where overflow is not visible.
+        let clips_point = self.primary_styles().is_some_and(|style| {
+            let x = x - self.scroll_offset().x as f32;
+            let y = y - self.scroll_offset().y as f32;
+            (style.clone_overflow_x() != Overflow::Visible
+                && (x < layout.border.left || x > size.width - layout.border.right))
+                || (style.clone_overflow_y() != Overflow::Visible
+                    && (y < layout.border.top || y > size.height - layout.border.bottom))
+        });
+        // sarko patch: so are child boxes (as painted), except viewport-fixed ones. The root's
+        // and body's overflow is the viewport's. ponytail: z-indexed (hoisted) descendants are
+        // not clipped yet.
+        let clips_children = clips_point
+            && !self.is_root_element()
+            && !self.data.is_element_with_tag_name(&local_name!("body"));
+
         // Call `.hit()` on each child in turn. If any return `Some` then return that value. Else return `Some(self.id).
         for child_id in self.paint_children.borrow().iter().flatten().rev() {
             let Some(child) = self.tree().get(*child_id) else {
                 continue;
             };
+            if clips_children && child.position() != Position::Fixed {
+                continue;
+            }
             let child_position = child.position();
             let mut child_x = x;
             let mut child_y = y;
-            if child_position.is_absolutely_positioned() {
-                // Fixed-position children of the root element are positioned
-                // against the viewport and do not scroll with it. (A fixed box
-                // whose containing block is a transformed ancestor scrolls with
-                // that ancestor like any other out-of-flow box.)
-                if child_position == Position::Fixed && self.is_root_element() {
-                    child_x -= self.scroll_offset().x as f32;
-                    child_y -= self.scroll_offset().y as f32;
-                    let viewport_scroll = self.tree().viewport_scroll();
-                    child_x -= viewport_scroll.x as f32;
-                    child_y -= viewport_scroll.y as f32;
-                }
+            // Fixed-position children of the root element are positioned
+            // against the viewport and do not scroll with it. (A fixed box
+            // whose containing block is a transformed ancestor scrolls with
+            // that ancestor like any other out-of-flow box.)
+            // sarko patch: other children laid out against another box (lifted positioned
+            // boxes, out-of-flow boxes stacked below their containing block) take the same
+            // offset as in paint (blitz-paint render.rs), absolutely positioned ones included.
+            if child_position == Position::Fixed && self.is_root_element() {
+                child_x -= self.scroll_offset().x as f32;
+                child_y -= self.scroll_offset().y as f32;
+                let viewport_scroll = self.tree().viewport_scroll();
+                child_x -= viewport_scroll.x as f32;
+                child_y -= viewport_scroll.y as f32;
             } else if let Some(offset) = child.lifted_paint_offset(self.id) {
                 child_x -= offset.x;
                 child_y -= offset.y;
@@ -1739,16 +1759,6 @@ impl Node {
                 }
             }
         }
-
-        // Line boxes are clipped to the padding box on axes where overflow is not visible.
-        let clips_point = self.primary_styles().is_some_and(|style| {
-            let x = x - self.scroll_offset().x as f32;
-            let y = y - self.scroll_offset().y as f32;
-            (style.clone_overflow_x() != Overflow::Visible
-                && (x < layout.border.left || x > size.width - layout.border.right))
-                || (style.clone_overflow_y() != Overflow::Visible
-                    && (y < layout.border.top || y > size.height - layout.border.bottom))
-        });
 
         // Inline children
         if self.flags.is_inline_root() {

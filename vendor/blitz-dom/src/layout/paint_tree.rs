@@ -50,8 +50,10 @@ pub fn hoisted_child_position(tree: &NodeTree, sc_root_id: NodeId, child_id: Nod
         position.y += scroll_offset.y as f32 + viewport_scroll.y as f32;
     }
 
+    let mut reached = false;
     while let Some(id) = current {
         if id == sc_root_id {
+            reached = true;
             break;
         }
         let Some(node) = tree.get(id) else {
@@ -62,6 +64,19 @@ pub fn hoisted_child_position(tree: &NodeTree, sc_root_id: NodeId, child_id: Nod
         position.x += location.x - scroll_offset.x as f32;
         position.y += location.y - scroll_offset.y as f32;
         current = node.containing_block();
+    }
+    // sarko patch: a box painted by a stacking context below its containing block (see
+    // `Node::stacks_below_containing_block`) has the painter off its chain: the walk above
+    // went to the top, so take away the painter's own offset from the top.
+    if !reached {
+        let mut current = Some(sc_root_id);
+        while let Some(node) = current.and_then(|id| tree.get(id)) {
+            let location = node.final_layout().location;
+            let scroll_offset = *node.scroll_offset();
+            position.x -= location.x - scroll_offset.x as f32;
+            position.y -= location.y - scroll_offset.y as f32;
+            current = node.containing_block();
+        }
     }
     position
 }
@@ -154,12 +169,24 @@ impl StackingContext {
             }
             let left = position.x + location.x;
             let top = position.y + location.y;
-            Some(Rect {
+            let mut rect = Rect {
                 left: left + (overflow.x0 / scale) as f32,
                 top: top + (overflow.y0 / scale) as f32,
                 right: left + (overflow.x1 / scale) as f32,
                 bottom: top + (overflow.y1 / scale) as f32,
-            })
+            };
+            // sarko patch: the child's own hoisted boxes (in its scrolled content coordinates)
+            // can reach past its overflow: a fixed box stacked in it covers the viewport.
+            if let Some(sc) = node.stacking_context.as_deref().filter(|sc| !sc.children.is_empty()) {
+                let inner = sc.hoisted_content_bbox(tree, child.node_id, scale);
+                let scroll = node.scroll_offset();
+                let (dx, dy) = (left - scroll.x as f32, top - scroll.y as f32);
+                rect.left = rect.left.min(inner.left + dx);
+                rect.top = rect.top.min(inner.top + dy);
+                rect.right = rect.right.max(inner.right + dx);
+                rect.bottom = rect.bottom.max(inner.bottom + dy);
+            }
+            Some(rect)
         };
 
         // Children dropped by a DOM mutation since the last `resolve` yield
@@ -284,11 +311,12 @@ impl BaseDocument {
             // containing block's `hoisted_children`. A box whose containing
             // block is not its layout parent is owned by the containing block;
             // its layout parent neither visits nor lists it.
+            // sarko patch: unless the box stacks in a stacking context below its containing
+            // block, which lists it in tree order (`Node::stacks_below_containing_block`).
             let owned_here = |doc: &Self, child_id: NodeId| -> bool {
-                doc.nodes[child_id]
-                    .oof_containing_block
-                    .get()
-                    .is_none_or(|cb| cb == node_id)
+                let child = &doc.nodes[child_id];
+                child.oof_containing_block.get().is_none_or(|cb| cb == node_id)
+                    || child.stacks_below_containing_block()
             };
             // Boxes hoisted to this node from further down the tree, keyed by
             // the index of the layout child they descend from: they are visited
@@ -301,9 +329,9 @@ impl BaseDocument {
                 .iter()
                 .copied()
                 .filter(|&id| {
-                    self.nodes
-                        .get(id)
-                        .is_some_and(|n| n.layout_parent.get() != Some(node_id))
+                    self.nodes.get(id).is_some_and(|n| {
+                        n.layout_parent.get() != Some(node_id) && !n.stacks_below_containing_block()
+                    })
                 })
                 .map(|id| {
                     let anchor = self
@@ -340,7 +368,10 @@ impl BaseDocument {
                     let paint_order = node_to_paint_order(child, is_flex_or_grid);
                     if is_sc_root && z_index != 0 {
                         entries.push(HoistedPaintChild::new(child_id, z_index))
-                    } else if !is_layer_root && child.is_in_flow_positioned() {
+                    } else if !is_layer_root
+                        && (child.is_in_flow_positioned()
+                            || child.oof_containing_block.get().is_some_and(|cb| cb != node_id))
+                    {
                         // Positioned boxes paint above all in-flow content of
                         // the nearest positioned (or clipping) ancestor, not just
                         // of their parent: lift them out of this static box.
@@ -481,6 +512,44 @@ impl Node {
                 Position::Relative | Position::Sticky
             )
         })
+    }
+
+    /// sarko patch: whether this out-of-flow box has its containing block outside its nearest
+    /// ancestor stacking context (a fixed box inside a z-indexed container). CSS stacks a box in the
+    /// stacking context of its nearest ancestor that forms one, whatever its containing block
+    /// (CSS 2.1 Appendix E), so its layout parent lists it in tree order instead of its
+    /// containing block. reCAPTCHA's challenge: a fixed backdrop and the challenge iframe share
+    /// a z-indexed container; hoisted to the root, the backdrop covered the challenge and took
+    /// its clicks.
+    pub fn stacks_below_containing_block(&self) -> bool {
+        let Some(cb) = self.oof_containing_block.get() else {
+            return false;
+        };
+        let tree = self.tree();
+        let mut current = self.layout_parent.get();
+        while let Some(id) = current {
+            if id == cb {
+                return false;
+            }
+            let Some(node) = tree.get(id) else {
+                return false;
+            };
+            let parent = node.layout_parent.get().and_then(|p| tree.get(p));
+            let in_flex_or_grid = parent.and_then(|p| p.display_style()).is_some_and(|d| {
+                matches!(d.inside(), DisplayInside::Flex | DisplayInside::Grid | DisplayInside::GridLanes)
+            });
+            if node.is_stacking_context_root(in_flex_or_grid) {
+                // ponytail: only a z-sorted context (z-index != 0) takes the box: hit testing
+                // reaches it from the root through the hoisted chain (`hoisted_content_bbox`).
+                // A z-index:auto one (opacity, filter) is reached only through its ancestors'
+                // boxes, which do not cover a viewport-fixed box, so such a box stays with its
+                // containing block (painted outside that opacity/filter group) until hit
+                // testing can find boxes outside their ancestors' boxes.
+                return node.z_index() != 0;
+            }
+            current = node.layout_parent.get();
+        }
+        false
     }
 
     /// The offset from the border box of `painter_id` at which this node is

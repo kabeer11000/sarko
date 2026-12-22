@@ -957,9 +957,13 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
         // sarko patch: the embedder's compositor keeps viewport-fixed subtrees apart from
         // scrolled content (the predicate of `hoisted_child_position`).
         let tree = self.dom.as_ref().tree();
+        // sarko patch: a fixed box painted inside a nested stacking context is drawn with that
+        // context's layers, in its space. ponytail: the compositor scrolls it with the page
+        // until the next repaint; a viewport run inside scrolled layers would lift that.
         let fixed = !self.nested
             && node.position() == Position::Fixed
-            && node.containing_block().and_then(|id| tree.get(id)).is_some_and(|cb| cb.is_root_element());
+            && node.containing_block().and_then(|id| tree.get(id)).is_some_and(|cb| cb.is_root_element())
+            && !node.stacks_below_containing_block();
         if fixed {
             crate::effects::gpu_fixed(true);
         }
