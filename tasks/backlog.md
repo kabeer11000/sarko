@@ -183,6 +183,11 @@ Measured with the bench + corpus, not by feel:
   `removeAttributeNode`, `insertAdjacentElement`, `XMLHttpRequestEventTarget`, redefining
   `Symbol.toStringTag` -- corpus.md has the full table; rerun to verify fixes.
 
+## Owner-reported site bugs
+- [todo] P1 instagram.com after login: ErrorUtils "Minified invariant #5150" thrown inside
+  RelayObservable from an input event dispatch (`__sarko_input` -> prelude dispatchEvent). Owner
+  report 2026-12-22; repro needs the action that triggered it (no owner account use).
+
 ## Porting from ZeroWeb
 - [todo] P0 Ranked port list, measurement steps first -- zeroweb.md (review 2026-12-22)
 
