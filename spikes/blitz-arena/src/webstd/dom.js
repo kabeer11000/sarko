@@ -30,7 +30,7 @@
     'animationiteration animationcancel transitionstart transitionend transitionrun transitioncancel gotpointercapture lostpointercapture').split(' ');
   const winOnly = 'afterprint beforeprint beforeunload hashchange languagechange message messageerror offline online pagehide pageshow popstate rejectionhandled storage unhandledrejection unload'.split(' ');
   // Accessors that register the handler as a listener (prelude.js defineHandlers).
-  const defineHandlers = W.__sarko_handlers; delete W.__sarko_handlers;
+  const defineHandlers = W.__sarko_handlers; // later boot scripts use it too; conform-last.js deletes it
   for (const o of [EP, Object.getPrototypeOf(document)]) defineHandlers(o, handlers.filter((h) => !('on' + h in o)));
   defineHandlers(W, handlers.concat(winOnly).filter((h) => !('on' + h in W)));
   // HTML "window-reflecting body element event handler set": body.onload etc. are the window's.
