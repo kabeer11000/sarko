@@ -97,6 +97,18 @@ an owned image), and the readback itself; zero-copy needs sharing the D3D11 text
 The `<video>` is drawn at its box (950x534 at 1.25) while playing; the earlier "larger than the
 player box" report did not reproduce with the current build.
 
+### 1080p60 re-measured after GPU downscale (2026-12-23, same setup, 2 alternating rounds)
+| | process CPU (20 s window) | dropped after startup (from ~22 s to ~57 s) |
+|---|---|---|
+| sarko | 101%, 119% | 30/2110 (1.4%), 38/2114 (1.8%) |
+| Edge headless (normal UA) | 165%, 184% | 0, 0 |
+Was 108% and ~6 drops/s (~10%) before the downscale. sarko uses ~35% less CPU than Edge; the
+remaining drops come in short bursts (the synchronous readback on the decode thread). Startup
+drops vary (32 and 215; Edge 0 and 43).
+Found on the way: a downscaled frame was published with the video's size, so the CPU
+renderer (vello_cpu) asserted on the pixmap length and the tab crashed as soon as the player was
+smaller than the video. The image now carries the converted size (mft.rs `bgra` returns it).
+
 ### Rendering
 - Search box placeholder missing: Blitz built the placeholder only at box construction and a
   `placeholder` attribute set later (YouTube sets it after insertion) did not rebuild it
