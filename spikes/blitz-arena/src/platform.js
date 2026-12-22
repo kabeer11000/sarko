@@ -1268,9 +1268,13 @@
     name: ['HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'HTMLButtonElement', 'HTMLFormElement', 'HTMLIFrameElement', 'HTMLMetaElement', 'HTMLObjectElement', 'HTMLFieldSetElement'],
     type: ['HTMLInputElement', 'HTMLButtonElement', 'HTMLScriptElement', 'HTMLStyleElement', 'HTMLLinkElement', 'HTMLSourceElement', 'HTMLEmbedElement', 'HTMLObjectElement', 'HTMLOListElement', 'HTMLSelectElement', 'HTMLTextAreaElement'],
   };
+  // href and src reflect as URLs (HTML "reflect" a USVString URL attribute): resolved against
+  // the base URL, the raw value if it does not parse ("x.css" read back as-is: compat issue 3).
+  const asUrl = (p, d) => ({ get() { const v = this.getAttribute(p); if (v === null) return ''; try { return new URL(v, document.baseURI).href; } catch (e) { return v; } }, set: d.set, configurable: true, enumerable: d.enumerable });
   for (const [p, classes] of Object.entries(on)) {
-    const d = Object.getOwnPropertyDescriptor(EP, p);
+    let d = Object.getOwnPropertyDescriptor(EP, p);
     if (!d) continue;
+    if (p === 'href' || p === 'src') d = asUrl(p, d);
     for (const c of classes) {
       const C = globalThis[c];
       if (C && !Object.prototype.hasOwnProperty.call(C.prototype, p)) Object.defineProperty(C.prototype, p, d);

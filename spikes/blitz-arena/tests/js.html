@@ -134,6 +134,12 @@ body { font-family: sans-serif; margin: 20px }
     x.open('GET', location.href); x.withCredentials = true;
     return was && x.withCredentials === true && XMLHttpRequest.DONE === 4 && x.OPENED === 1;
   })());
+  // compat: link.href / source.src reflect as absolute URLs (GitHub read "", otherdev a raw path).
+  check('link.href and source.src are absolute URLs', (() => {
+    const l = document.createElement('link'); l.setAttribute('href', 'x.css');
+    const s = document.createElement('source'); s.setAttribute('src', '/v.mp4');
+    return l.href === new URL('x.css', document.baseURI).href && s.src === new URL('/v.mp4', document.baseURI).href && document.createElement('link').href === '';
+  })());
   // compat: <style> sheets are built lazily; the sheet still reflects text set just before.
   check('<style> text change is visible to CSSOM and style at once', (() => {
     const el = document.body.appendChild(document.createElement('div')); el.id = 'lazy-style';
