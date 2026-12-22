@@ -123,8 +123,18 @@ struct Cache {
     map: HashMap<Key, Entry>,
     bytes: usize,
     tick: u64,
-    /// `<data>/js` and its writer thread; None with SARKO_STENCIL_DISK=0.
-    disk: Option<(PathBuf, mpsc::Sender<Job>)>,
+    /// None with SARKO_STENCIL_DISK=0.
+    disk: Option<Disk>,
+}
+
+struct Disk {
+    /// `<data>/js`.
+    dir: PathBuf,
+    writer: mpsc::Sender<Job>,
+    /// (key.sip, key.crc) of this build's files, read from the folder once: a miss never
+    /// touches the disk (a file probe on the page thread waited seconds behind the writer's
+    /// writes on a busy HDD). Files other processes write later are not seen until restart.
+    index: std::collections::HashSet<(u64, u32)>,
 }
 
 /// Disk work, off the page thread.
@@ -151,7 +161,7 @@ pub fn stats() -> [u64; 3] {
 /// pending writes, which only costs a parse next time).
 pub fn flush() {
     let (tx, rx) = mpsc::channel();
-    if with_cache(|c| c.disk.as_ref().map(|(_, d)| d.send(Job::Flush(tx)).is_ok())) == Some(true) {
+    if with_cache(|c| c.disk.as_ref().map(|d| d.writer.send(Job::Flush(tx)).is_ok())) == Some(true) {
         let _ = rx.recv_timeout(std::time::Duration::from_secs(10));
     }
 }
@@ -165,10 +175,10 @@ fn with_cache<R>(f: impl FnOnce(&mut Cache) -> R) -> R {
         let c = g.get_or_insert_with(|| {
             let disk = (std::env::var_os("SARKO_STENCIL_DISK").is_none_or(|v| v != "0")).then(|| {
                 let dir = crate::engine::data_dir().join("js");
-                let (tx, rx) = mpsc::channel();
+                let (writer_tx, rx) = mpsc::channel();
                 let d = dir.clone();
                 let _ = std::thread::Builder::new().name("stencil-disk".into()).spawn(move || writer(d, rx));
-                (dir, tx)
+                Disk { index: scan(&dir), dir, writer: writer_tx }
             });
             Cache { map: HashMap::new(), bytes: 0, tick: 0, disk }
         });
@@ -178,6 +188,16 @@ fn with_cache<R>(f: impl FnOnce(&mut Cache) -> R) -> R {
 
 fn file_name(key: &Key) -> String {
     format!("{:016x}{:016x}{:08x}", arena::build_id(), key.sip, key.crc)
+}
+
+/// The keys of this build's files in `dir` (see `Disk::index`).
+fn scan(dir: &Path) -> std::collections::HashSet<(u64, u32)> {
+    let build = format!("{:016x}", arena::build_id());
+    let names = std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok());
+    names
+        .filter(|n| n.len() == 40 && n.starts_with(&build))
+        .filter_map(|n| Some((u64::from_str_radix(&n[16..32], 16).ok()?, u32::from_str_radix(&n[32..], 16).ok()?)))
+        .collect()
 }
 
 impl Cache {
@@ -203,9 +223,12 @@ impl Cache {
         }
     }
 
-    fn send(&self, job: Job) {
-        if let Some((_, tx)) = &self.disk {
-            let _ = tx.send(job);
+    fn send(&mut self, job: Job) {
+        if let Some(d) = &mut self.disk {
+            if let Job::Write(k, _) = &job {
+                d.index.insert((k.sip, k.crc));
+            }
+            let _ = d.writer.send(job);
         }
     }
 }
@@ -216,13 +239,14 @@ fn lookup(key: &Key, persist: bool) -> Option<(Arc<Vec<u8>>, usize)> {
         if let Some(b) = c.get(key) {
             return Some((b, 1));
         }
-        let dir = c.disk.as_ref().filter(|_| persist)?.0.clone();
+        let d = c.disk.as_mut().filter(|d| persist && d.index.contains(&(key.sip, key.crc)))?;
         // ponytail: read under the lock (one page thread per process today); move the read
         // out if several page threads ever contend.
-        let file = std::fs::read(dir.join(file_name(key))).ok()?;
-        if !valid(key, &file) {
+        let file = std::fs::read(d.dir.join(file_name(key))).ok().filter(|f| valid(key, f));
+        let Some(file) = file else {
+            d.index.remove(&(key.sip, key.crc)); // evicted or damaged: parse from now on
             return None;
-        }
+        };
         let bytes = Arc::new(file);
         c.put(*key, bytes.clone());
         c.send(Job::Touch(*key));
