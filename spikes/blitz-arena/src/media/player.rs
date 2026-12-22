@@ -619,6 +619,7 @@ impl Decoder {
     /// Copy a decoded frame into a BGRA image for the renderer.
     fn publish(&mut self, s: &IMFSample) {
         let t0 = Instant::now();
+        // The image's own size: MSE hardware frames are scaled to the element (not the video size).
         let px = match self.video.as_mut().map(|t| &mut t.kind) {
             // MSE: the decoder's NV12 frame, converted now that it is shown (the size can
             // change with a new init segment).
@@ -634,11 +635,11 @@ impl Decoder {
             }
             _ => {
                 let (w, h) = (self.w as usize, self.h as usize);
-                unsafe { self.gpu_pixels(s, w, h) }.or_else(|| unsafe { pixels(s, w, h) })
+                unsafe { self.gpu_pixels(s, w, h) }.or_else(|| unsafe { pixels(s, w, h) }).map(|px| (px, (self.w, self.h)))
             }
         };
-        let (w, h) = (self.w as usize, self.h as usize);
-        let Some(mut px) = px else {
+        let Some((mut px, (w, h))) = px else {
+            let (w, h) = (self.w, self.h);
             trace(format_args!("publish {w}x{h}: no pixels (gpu and cpu paths failed)"));
             return;
         };
