@@ -107,15 +107,20 @@
   // so the handler runs in registration order among the listeners and keeps its place when
   // it changes. webstd/dom.js defines them for window, document and elements.
   const HANDLER = Symbol('event handler');
+  // Handlers per target, off the object: a property lookup on the target walked the prototype
+  // chain on every read of an unset handler, and for window that ends in the named-access
+  // proxy (webstd/dom.js), a document query per read.
+  const handlerMaps = new WeakMap();
   function defineHandlers(o, names) {
     for (const h of names) {
       Object.defineProperty(o, 'on' + h, {
-        get() { const r = this.__eh && this.__eh.get(h); return r ? r.value : null; },
+        get() { const m = handlerMaps.get(this); const r = m && m.get(h); return r ? r.value : null; },
         set(v) {
           v = typeof v === 'function' || (v !== null && typeof v === 'object') ? v : null;
-          if (!Object.prototype.hasOwnProperty.call(this, '__eh')) Object.defineProperty(this, '__eh', { value: new Map() });
-          let r = this.__eh.get(h);
-          if (!r) this.__eh.set(h, (r = { value: null, fn: null }));
+          let m = handlerMaps.get(this);
+          if (!m) handlerMaps.set(this, (m = new Map()));
+          let r = m.get(h);
+          if (!r) m.set(h, (r = { value: null, fn: null }));
           r.value = v;
           if (v && !r.fn) {
             r.fn = function (ev) { runHandler(this, ev, r.value); };

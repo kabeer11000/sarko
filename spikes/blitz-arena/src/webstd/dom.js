@@ -41,10 +41,13 @@
   // where the spec puts the WindowProperties object.
   const WP = Object.getPrototypeOf(W);
   const below = Object.getPrototypeOf(WP);
-  // Every property miss on the window lands here, including `window['on' + type]` on each
-  // dispatch to the window, so the by-name scan (a document-wide querySelector, ~10 ms on a
-  // 7.7k-node page) is cached per name until the tree changes (op 920, the tree change
-  // counter). The id lookup is a native hash lookup and stays live.
+  // Every property miss on the window lands here (feature tests such as `'GPU' in window`
+  // too), so the by-name scan is cached per name until the tree changes (op 920, the tree
+  // change counter). The id lookup is a native hash lookup and stays live. The scan is one
+  // `[name="x"]` query, which takes Stylo's single-attribute path (subtree filter + value test,
+  // ~16 us on a 13k-node page), then a tag test: the four-selector list it replaces always ran
+  // the full matcher on every element (~1.2 ms per miss, 55% of ES6-Complex-DOM).
+  const NAMED_TAGS = new Set(['embed', 'form', 'img', 'object']);
   let namedGen = -1;
   const byNameCache = new Map();
   const named = (k) => {
@@ -56,7 +59,7 @@
     let byName = byNameCache.get(k);
     if (byName === undefined) {
       const q = k.replace(/["\\]/g, '\\$&');
-      byName = document.querySelector('embed[name="' + q + '"],form[name="' + q + '"],img[name="' + q + '"],object[name="' + q + '"]');
+      byName = document.querySelectorAll('[name="' + q + '"]').find((e) => NAMED_TAGS.has(e.localName)) || null;
       byNameCache.set(k, byName);
     }
     return byName;
