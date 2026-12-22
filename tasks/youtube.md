@@ -190,7 +190,8 @@ Chromium. WPT media-source 126 -> 145 of 579, no regressions.
 - What is left that a script can see and sarko can honestly change: Document.prototype
   inheriting Element.prototype and localStorage/Storage (recaptcha stream), SpiderMonkey's
   Error.stack/messages (engine), WebGL renderer not ANGLE (real adapter reported), no PDF viewer.
-  Edge flips 0803 -> 0801 on the UA string alone (HeadlessEdg vs Edg); sarko's UA claims
+  Edge flips 0803 -> 0801 with a normal UA plus AutomationControlled off (HeadlessEdg vs Edg,
+  navigator.webdriver false); sarko's UA claims
   Chrome compatibility while the engine is SpiderMonkey, which BotGuard can tell apart. That
   mismatch may be what remains; not changed (it would need a different UA policy, owner call).
 
