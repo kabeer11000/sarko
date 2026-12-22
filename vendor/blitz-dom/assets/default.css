@@ -922,6 +922,25 @@ area {
     display: none ! important;
 }
 
+/* sarko patch: Fullscreen API UA defaults (https://fullscreen.spec.whatwg.org/#user-agent-level-style-sheet-defaults).
+ * ponytail: no top layer yet; a maximal z-index stands in (an ancestor with a transform or
+ * its own stacking context can still clip or cover the element). */
+*|*:not(:root):fullscreen {
+    position: fixed !important;
+    inset: 0 !important;
+    margin: 0 !important;
+    box-sizing: border-box !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    width: 100% !important;
+    height: 100% !important;
+    transform: none !important;
+    z-index: 2147483647 !important;
+    object-fit: contain;
+}
+
 iframe:fullscreen {
     /* iframes in full-screen mode don't show a border. */
     border: none !important;

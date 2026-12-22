@@ -2191,6 +2191,21 @@ impl BaseDocument {
         });
     }
 
+    /// sarko patch: the Fullscreen API's "fullscreen flag" (`:fullscreen`), with a state
+    /// snapshot so dependent styles are invalidated (the UA sheet sizes the element).
+    pub fn sarko_set_fullscreen(&mut self, node_id: NodeId, on: bool) {
+        let Some(el) = self.get_node(node_id).and_then(|n| n.element_data()) else { return };
+        if el.element_state.contains(ElementState::FULLSCREEN) == on {
+            return;
+        }
+        self.snapshot_node_and(node_id, ElementState::FULLSCREEN, |node| {
+            if let Some(el) = node.element_data_mut() {
+                el.element_state.set(ElementState::FULLSCREEN, on);
+            }
+            node.mark_ancestors_dirty();
+        });
+    }
+
     pub fn snapshot_node_and(
         &mut self,
         node_id: NodeId,

@@ -215,6 +215,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, "globalThis.__sarko_dnd_native = globalThis.__n;", "sarko:dnd-boot"); // dnd: handle for webstd/dnd.js
         js::eval(ctx, "globalThis.__sarko_edit_native = globalThis.__n;", "sarko:edit-boot"); // editing: handle for webstd/selection.js
         js::eval(ctx, "globalThis.__sarko_anim_native = globalThis.__n;", "sarko:anim-boot"); // animations: handle for anim/waapi.js
+        js::eval(ctx, "globalThis.__sarko_fullscreen_native = globalThis.__n;", "sarko:fullscreen-boot"); // youtube: handle for webstd/fullscreen.js
         crate::bindings::install(ctx); // bindings stream: DOM reflectors + generated members (src/bindings)
         js::eval(ctx, boot_js!("../../../src/prelude.js"), "sarko:prelude");
         laps.lap("prelude");
@@ -259,6 +260,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         crate::web::install(ctx); // web stream (src/web): storage, canvas, sockets, workers
         laps.lap("web");
         js::eval(ctx, boot_js!("webstd/navigator.js"), "sarko:navigator"); // BarProp, userActivation, permissions, mediaDevices
+        js::eval(ctx, boot_js!("webstd/fullscreen.js"), "sarko:fullscreen"); // Fullscreen API (ops 1180-1189)
         // navigator.userAgent is the User-Agent the network layer sends (HTML: "default User-Agent
         // value"); navigator.languages its Accept-Language list; hardwareConcurrency the logical
         // processors (HTML 8.9.1.7).
@@ -1525,6 +1527,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         1150..=1159 => crate::webstd::compress::native(p, op, a), // Compression Streams (webstd/compression.js)
         1160..=1169 => crate::anim::native(p, op, a), // animations: Web Animations keyframes and sampling
         1170..=1179 => crate::input::focus_native(p, op, a), // input: synchronous focus()/blur()
+        1180..=1189 => crate::webstd::fullscreen(p, op, a), // youtube: Fullscreen API flag (webstd/fullscreen.js)
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }
