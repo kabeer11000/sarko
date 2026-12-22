@@ -290,6 +290,11 @@ pub fn freeze(slot: usize) {
     if std::env::var_os("SARKO_SM_AUDIT").is_some() {
         let hits = arena::outside(|| process().layout.audit(&t.world, &process().pristine));
         AUDIT_HITS.fetch_add(hits, SeqCst);
+        // The audit's filters (alignment, known numeric fields) must not hide a real pointer.
+        if !arena::outside(|| process().layout.audit_catches_planted(&t.world, &process().pristine, hits)) {
+            eprintln!("SM WORLD audit self-check FAILED: a planted heap pointer was not counted");
+            AUDIT_HITS.fetch_add(1, SeqCst);
+        }
     }
     t.frozen = true;
     CURRENT.store(NONE, SeqCst);
