@@ -20,7 +20,6 @@ use blitz_traits::shell::Viewport;
 use selectors::matching::ElementSelectorFlags;
 use style::Atom;
 use style::invalidation::element::restyle_hints::RestyleHint;
-use style::stylesheets::OriginSet;
 use style_dom::ElementState;
 use thin_vec::ThinVec;
 
@@ -1488,11 +1487,12 @@ impl<'doc> DocumentMutator<'doc> {
             }
         };
 
+        // sarko patch: no force_stylesheet_origins_dirty here. remove_stylesheet already
+        // records the invalidations of the removed rules (full only for rules it cannot
+        // target); forcing all origins dirty restyled the whole document and rebuilt every
+        // origin's cascade data on each removed <style> (Lit's shadow styles: ~80 ms each).
         let guard = self.doc.guard.read();
         self.doc.stylist.remove_stylesheet(stylesheet, &guard);
-        self.doc
-            .stylist
-            .force_stylesheet_origins_dirty(OriginSet::all());
 
         self.doc.nodes_to_stylesheet.remove(&node_id);
         self.doc.stylesheet_generation += 1;
@@ -3213,6 +3213,31 @@ mod test {
             m.remove_and_drop_node(text);
         }
         assert_eq!(hinted(&doc), Vec::<NodeId>::new(), "removing non-elements hinted siblings");
+    }
+
+    /// Removing a `<style>` relies on the stylist's own invalidation of the removed rules
+    /// (no forced full restyle): tag, class, id and `@media`-nested rules all un-apply.
+    #[test]
+    fn removing_a_style_element_unapplies_its_rules() {
+        check_incremental_restyle(
+            "div { height: 10px; width: 100px }",
+            |m| {
+                let root_id = m.doc.root_element().id;
+                let style = m.create_element(qual_name!("style"), vec![]);
+                let css = m.create_text_node(
+                    "div > div { width: 200px } .a { height: 30px } #b { height: 40px } @media all { .c { width: 50px } }",
+                );
+                m.append_children(style, &[css]);
+                m.append_children(root_id, &[style]);
+                let mut ids = parent_with_children(m, 3);
+                m.set_attribute(ids[1], qual_name!("class"), "a");
+                m.set_attribute(ids[2], qual_name!("id"), "b");
+                m.set_attribute(ids[3], qual_name!("class"), "c");
+                ids.insert(0, style);
+                ids
+            },
+            |m, ids| m.remove_node(ids[0]),
+        );
     }
 
     #[test]
