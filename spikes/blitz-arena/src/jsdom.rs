@@ -283,6 +283,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, boot_js!("bindings/reflect.js"), "sarko:reflect");
         laps.lap("frames");
         // conform-last.js: the last boot script, once every interface exists.
+        js::eval(ctx, boot_js!("bindings/generated/idl-lengths.js"), "sarko:idl-lengths");
         js::eval(ctx, boot_js!("conform-last.js"), "sarko:conform-last");
         laps.lap("conform-last");
         if root(p).js.hidden {

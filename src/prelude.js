@@ -490,18 +490,19 @@
   }
 
   const document = B.reflect(0, Element.prototype);
+  // Configurable: conform-last.js moves them onto Document.prototype (location stays, unforgeable).
   Object.defineProperties(document, {
-    documentElement: { get: () => wrap(N(OP.docNode, 3)) },
-    head: { get: () => wrap(N(OP.docNode, 2)) },
-    body: { get: () => wrap(N(OP.docNode, 1)) },
-    title: { get: () => N(OP.title), set: (v) => N(OP.setTitle, String(v)) },
-    readyState: { get: () => readyState },
+    documentElement: { get: () => wrap(N(OP.docNode, 3)), configurable: true },
+    head: { get: () => wrap(N(OP.docNode, 2)), configurable: true },
+    body: { get: () => wrap(N(OP.docNode, 1)), configurable: true },
+    title: { get: () => N(OP.title), set: (v) => N(OP.setTitle, String(v)), configurable: true },
+    readyState: { get: () => readyState, configurable: true },
     location: { get: () => location },
     cookie: { get: () => '', set: () => {}, configurable: true },
-    referrer: { get: () => '' },
-    defaultView: { get: () => window },
-    visibilityState: { get: () => visState },
-    hidden: { get: () => visState === 'hidden' },
+    referrer: { get: () => '', configurable: true },
+    defaultView: { get: () => window, configurable: true },
+    visibilityState: { get: () => visState, configurable: true },
+    hidden: { get: () => visState === 'hidden', configurable: true },
   });
   document.getElementById = (id) => wrap(N(OP.byId, String(id)));
   document.createElement = (t) => wrap(N(OP.create, String(t)));
@@ -584,7 +585,7 @@
   const window = globalThis;
   const NativePromise = Promise;
   let currentScript = null;
-  Object.defineProperty(document, 'currentScript', { get: () => currentScript });
+  Object.defineProperty(document, 'currentScript', { get: () => currentScript, configurable: true });
   // document.write during a parser script inserts after that script (written scripts run
   // next, in order: jsdom.rs write_at); later calls append to the body.
   // ponytail: no document.open() reset after load; add if a site needs it.

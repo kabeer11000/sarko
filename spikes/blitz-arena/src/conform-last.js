@@ -1,6 +1,7 @@
 // The last boot script (jsdom::ensure_ctx), once every interface exists: WebIDL shapes that
 // pages and attestation scripts check on all of them (tasks/youtube.md): @@toStringTag,
-// built-in Function.prototype.toString, operation and accessor names, hidden plumbing.
+// built-in Function.prototype.toString, operation and accessor names and lengths, members on
+// prototypes, enumerability on the global, hidden plumbing.
 (function () {
   'use strict';
   const g = globalThis;
@@ -9,18 +10,12 @@
   // Object.prototype.toString gives "[object HTMLDivElement]", "[object MouseEvent]",
   // "[object WebGLRenderingContext]", ... ECMAScript constructors keep their own behaviour.
   const ecma = /^(Object|Function|Array|Number|Boolean|String|Symbol|BigInt|Date|RegExp|Promise|Proxy|Map|Set|WeakMap|WeakSet|WeakRef|FinalizationRegistry|ArrayBuffer|SharedArrayBuffer|DataView|Iterator|AsyncIterator|DisposableStack|AsyncDisposableStack|\w*Error|\w*Array)$/;
-  for (const name of Object.getOwnPropertyNames(g)) {
-    if (!/^[A-Z]/.test(name) || ecma.test(name)) continue;
-    const C = Object.getOwnPropertyDescriptor(g, name).value;
-    if (typeof C !== 'function' || !C.prototype || C.name !== name && name !== 'HTMLDocument') continue;
-    if (!Object.prototype.hasOwnProperty.call(C.prototype, Symbol.toStringTag)) {
-      Object.defineProperty(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
-    }
-  }
-  if (g.Document) Object.defineProperty(g.Document.prototype, Symbol.toStringTag, { value: 'HTMLDocument', configurable: true });
+  const tag = (k, C) => {
+    if (!/^[A-Z]/.test(k) || ecma.test(k) || typeof C !== 'function' || !C.prototype || C.name !== k && k !== 'HTMLDocument') return;
+    if (!Object.prototype.hasOwnProperty.call(C.prototype, Symbol.toStringTag)) Object.defineProperty(C.prototype, Symbol.toStringTag, { value: k, configurable: true });
+  };
 
-  // Engine plumbing (__sarko_*, __n) stays reachable for the host but is not enumerable.
-  for (const k of Object.getOwnPropertyNames(g)) if (/^__/.test(k)) hide(g, k);
+  delete g.__sarko_handlers; // boot-only helper (prelude.js defineHandlers)
 
   // Platform functions are built-ins: Function.prototype.toString returns NativeFunction
   // syntax for them, exactly as SpiderMonkey prints its own built-ins (Math.max):
@@ -56,13 +51,52 @@
       else { named(o, d.get, 'get ' + k); named(o, d.set, 'set ' + k); }
     }
   };
-  nameAll(g); nameAll(g.document); nameAll(g.history); nameAll(g.location);
-  for (const n of ['EventTarget', 'Node', 'Element', 'HTMLElement', 'Document', 'HTMLDocument', 'Window', 'Navigator', 'Screen', 'ScreenOrientation', 'History', 'Location',
-    'Performance', 'HTMLCanvasElement', 'CanvasRenderingContext2D', 'WebGLRenderingContext', 'WebGL2RenderingContext', 'OffscreenCanvas', 'HTMLIFrameElement', 'HTMLMediaElement',
-    'HTMLVideoElement', 'MediaSource', 'SourceBuffer', 'Event', 'UIEvent', 'MouseEvent', 'KeyboardEvent', 'XMLHttpRequest', 'Storage', 'Crypto', 'SubtleCrypto', 'Permissions',
-    'MediaDevices', 'MediaCapabilities', 'UserActivation', 'NavigatorUAData', 'Notification', 'PluginArray', 'MimeTypeArray', 'Intl', 'Request', 'Response', 'Headers', 'URL']) {
+  // document's members live on Document.prototype (WebIDL 3.7.5); only the [LegacyUnforgeable]
+  // location stays an own property.
+  const doc = g.document, DP = g.Document && g.Document.prototype;
+  if (doc && DP) {
+    for (const k of Object.getOwnPropertyNames(doc)) {
+      const d = Object.getOwnPropertyDescriptor(doc, k);
+      if (k === 'location' || !d.configurable || Object.prototype.hasOwnProperty.call(DP, k)) continue;
+      try { delete doc[k]; Object.defineProperty(DP, k, { ...d, enumerable: true, configurable: true }); } catch (e) { console.log('conform-last: ' + k + ': ' + e); }
+    }
+  }
+  // The global: EventTarget's methods come from its prototype chain; interface objects and
+  // namespaces are not enumerable, its own attributes and operations are (WebIDL 3.7, 3.7.6).
+  const WP = g.Window && g.Window.prototype;
+  for (const k of ['addEventListener', 'removeEventListener', 'dispatchEvent']) {
+    const d = Object.getOwnPropertyDescriptor(g, k);
+    if (WP && d && d.configurable && Object.getPrototypeOf(g) === WP) { delete g[k]; Object.defineProperty(WP, k, { ...d, enumerable: true }); }
+  }
+  // WebIDL lengths (the shortest overload's required arguments), generated from the spec IDL
+  // (bindings/generated/idl-lengths.js); boot scripts often declare other parameter lists.
+  const lengths = g.__sarko_idl_lengths || {};
+  delete g.__sarko_idl_lengths;
+  const setLen = (f, n) => { if (typeof f === 'function' && n !== undefined && f.length !== n) try { Object.defineProperty(f, 'length', { value: n, configurable: true }); } catch (e) {} };
+  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  // Interface prototypes (the global is done in its own pass: a lookup of a name it lacks runs
+  // its resolve hooks).
+  const len = (o, ops) => { for (const k in ops) { const d = Object.getOwnPropertyDescriptor(o, k); if (d) setLen(d.value, ops[k]); } };
+
+  // One pass over the global (it has ~700 properties): @@toStringTag, enumerability, names,
+  // Window lengths. Engine plumbing (__sarko_*, __n) stays reachable for the host but hidden.
+  const ecmaGlobal = /^(globalThis|NaN|Infinity|undefined|eval|uneval|isFinite|isNaN|parseFloat|parseInt|decodeURI|decodeURIComponent|encodeURI|encodeURIComponent|escape|unescape|console|Math|JSON|Reflect|Atomics|Intl|WebAssembly|CSS|Temporal)$/;
+  const winLen = lengths.Window || {};
+  for (const k of Object.getOwnPropertyNames(g)) {
+    if (k.startsWith('__')) { hide(g, k); continue; }
+    const d = Object.getOwnPropertyDescriptor(g, k);
+    tag(k, d.value);
+    if ('value' in d) { named(g, d.value, k, true); if (has(winLen, k)) setLen(d.value, winLen[k]); }
+    else { named(g, d.get, 'get ' + k); named(g, d.set, 'set ' + k); }
+    const enumerable = !(/^[A-Z]/.test(k) && typeof d.value === 'function') && !ecmaGlobal.test(k);
+    if (d.configurable && d.enumerable !== enumerable) try { Object.defineProperty(g, k, { ...d, enumerable }); } catch (e) { console.log('conform-last: ' + k + ': ' + e); }
+  }
+  if (g.Document) Object.defineProperty(g.Document.prototype, Symbol.toStringTag, { value: 'HTMLDocument', configurable: true });
+  nameAll(g.history); nameAll(g.location);
+  for (const n of Object.keys(lengths)) {
+    if (n === 'Window') continue;
     // Lazily built APIs (canvas, WebGL, ...) stay unbuilt: a getter is skipped, not called.
     const d = Object.getOwnPropertyDescriptor(g, n), C = d && d.value;
-    if (typeof C === 'function') { nameAll(C.prototype); nameAll(C); }
+    if (typeof C === 'function') { nameAll(C.prototype); nameAll(C); len(C.prototype, lengths[n]); }
   }
 })();

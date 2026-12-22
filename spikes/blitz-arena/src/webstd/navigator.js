@@ -29,6 +29,51 @@
     if (!Object.getOwnPropertyDescriptor(g, k)) Object.defineProperty(g, k, { get: { [k]() { return 0; } }[k], set: { [k](v) { Object.defineProperty(g, k, { value: v, writable: true, configurable: true, enumerable: true }); } }[k], enumerable: true, configurable: true });
   }
 
+  // Notifications API (https://notifications.spec.whatwg.org/), secure contexts only.
+  // ponytail: sarko has no permission prompt yet, so the permission stays "default"
+  // (requestPermission resolves as if the prompt was dismissed) and every notification fails
+  // with an error event, as the spec's "show steps" require without permission. The upgrade
+  // is a shell prompt plus an OS toast, with the decision stored per origin.
+  if (g.isSecureContext !== false && g.EventTarget) {
+    const data = new WeakMap();
+    const DIRS = ['auto', 'ltr', 'rtl'];
+    const Notification = { Notification: class extends g.EventTarget {
+      constructor(title, options) {
+        if (!new.target) throw new TypeError("Failed to construct 'Notification': Please use the 'new' operator.");
+        if (arguments.length < 1) throw new TypeError("Failed to construct 'Notification': 1 argument required, but only 0 present.");
+        super();
+        const o = options == null ? {} : options;
+        if (typeof o !== 'object') throw new TypeError("Failed to construct 'Notification': The provided value is not of type 'NotificationOptions'.");
+        const dir = o.dir === undefined ? 'auto' : String(o.dir);
+        if (!DIRS.includes(dir)) throw new TypeError("Failed to construct 'Notification': The provided value '" + dir + "' is not a valid enum value of type NotificationDirection.");
+        if (o.actions !== undefined && o.actions.length) throw new TypeError("Failed to construct 'Notification': Actions are only supported for persistent notifications shown using ServiceWorkerRegistration.showNotification().");
+        const url = (v) => (v === undefined ? '' : new URL(String(v), document.baseURI).href);
+        data.set(this, { title: String(title), dir, lang: o.lang === undefined ? '' : String(o.lang), body: o.body === undefined ? '' : String(o.body),
+          tag: o.tag === undefined ? '' : String(o.tag), image: url(o.image), icon: url(o.icon), badge: url(o.badge), timestamp: o.timestamp === undefined ? Date.now() : Number(o.timestamp),
+          renotify: !!o.renotify, silent: o.silent == null ? null : !!o.silent, requireInteraction: !!o.requireInteraction, data: o.data === undefined ? null : structuredClone(o.data) });
+        if (data.get(this).renotify && !data.get(this).tag) throw new TypeError("Failed to construct 'Notification': Notifications which set the renotify flag must specify a non-empty tag.");
+        // Not granted: queue an error event (show steps, step 1).
+        setTimeout(() => this.dispatchEvent(new Event('error')), 0);
+      }
+      static get permission() { return 'default'; }
+      static get maxActions() { return 2; }
+      static requestPermission() {
+        const callback = arguments[0], p = Promise.resolve('default');
+        if (typeof callback === 'function') p.then((v) => callback(v));
+        return p;
+      }
+      close() {}
+    } }.Notification;
+    const fields = ['title', 'dir', 'lang', 'body', 'tag', 'image', 'icon', 'badge', 'timestamp', 'renotify', 'silent', 'requireInteraction', 'data'];
+    getters(Notification.prototype, Object.fromEntries(fields.map((k) => [k, function () { const d = data.get(this); if (!d) throw new TypeError('Illegal invocation'); return d[k]; }])));
+    getters(Notification.prototype, { actions() { return []; }, vibrate() { return []; } });
+    for (const k of ['permission', 'maxActions', 'requestPermission']) Object.defineProperty(Notification, k, { ...Object.getOwnPropertyDescriptor(Notification, k), enumerable: true });
+    Object.defineProperty(Notification.prototype, 'close', { enumerable: true });
+    Object.defineProperty(Notification.prototype, Symbol.toStringTag, { value: 'Notification', configurable: true });
+    if (g.__sarko_handlers) g.__sarko_handlers(Notification.prototype, ['click', 'show', 'error', 'close']);
+    Object.defineProperty(g, 'Notification', { value: Notification, writable: true, configurable: true, enumerable: false });
+  }
+
   // Permissions: every powerful feature sarko knows starts at "prompt"; notifications follows
   // Notification.permission ("default" is "prompt").
   const PermissionStatus = iface('PermissionStatus', g.EventTarget);

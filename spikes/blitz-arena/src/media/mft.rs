@@ -271,8 +271,8 @@ impl MseTrack {
     /// A decoded video frame as top-down BGRA rows of the displayed size (BT.601 below 720p,
     /// BT.709 above, limited range): on the GPU for hardware frames, else on the CPU.
     /// Hardware frames come out scaled down (aspect kept) to fit `want`, the element's device
-    /// size, when that is smaller than the video.
-    pub fn bgra(&mut self, s: &IMFSample, want: (u32, u32)) -> Option<Vec<u8>> {
+    /// size, when that is smaller than the video. Returns the pixels and their size.
+    pub fn bgra(&mut self, s: &IMFSample, want: (u32, u32)) -> Option<(Vec<u8>, (u32, u32))> {
         let (w, h) = self.display;
         let (fw, fh) = self.frame;
         // Safety: the decoder's sample holds either a D3D11 texture (hardware) or an NV12 frame
@@ -289,7 +289,7 @@ impl MseTrack {
                     if self.vp.as_ref().is_none_or(|v| !v.fits((fw, fh), (w, h), out)) {
                         self.vp = super::vp::Vp::new(&hr(tex.GetDevice())?, (fw, fh), (w, h), out);
                     }
-                    return self.vp.as_mut()?.convert(&tex, sub);
+                    return self.vp.as_mut()?.convert(&tex, sub).map(|px| (px, out));
                 }
             }
             let stride = self.stride.max(fw) as usize;
@@ -299,7 +299,7 @@ impl MseTrack {
             src.Lock(&mut p, None, Some(&mut len)).ok()?;
             let out = nv12_to_bgra(std::slice::from_raw_parts(p, len as usize), stride, fh as usize, w as usize, h as usize);
             src.Unlock().ok()?;
-            out
+            out.map(|px| (px, (w, h)))
         }
     }
 

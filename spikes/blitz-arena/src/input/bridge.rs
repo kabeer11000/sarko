@@ -57,7 +57,8 @@ pub(super) const SHIM: &str = r#"(function () {
   let focusValue = null; // [element, its value at focus]: the change event on blur
   // focus()/blur() are prelude's (ops 1170/1171, input/focus.rs): synchronous, the events
   // below update `active`.
-  try { Object.defineProperty(document, 'activeElement', { configurable: true, get: () => active || document.body }); } catch (e) {}
+  // On Document.prototype, where WebIDL (and conform-last.js) put document's members.
+  try { delete document.activeElement; Object.defineProperty(Document.prototype, 'activeElement', { configurable: true, enumerable: true, get: () => active || document.body }); } catch (e) {}
 
   // Event fields go through the constructor's init dictionary (pageX/offsetX are getters
   // derived from clientX); fields the class does not know are set afterwards.

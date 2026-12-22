@@ -97,6 +97,18 @@ an owned image), and the readback itself; zero-copy needs sharing the D3D11 text
 The `<video>` is drawn at its box (950x534 at 1.25) while playing; the earlier "larger than the
 player box" report did not reproduce with the current build.
 
+### 1080p60 re-measured after GPU downscale (2026-12-23, same setup, 2 alternating rounds)
+| | process CPU (20 s window) | dropped after startup (from ~22 s to ~57 s) |
+|---|---|---|
+| sarko | 101%, 119% | 30/2110 (1.4%), 38/2114 (1.8%) |
+| Edge headless (normal UA) | 165%, 184% | 0, 0 |
+Was 108% and ~6 drops/s (~10%) before the downscale. sarko uses ~35% less CPU than Edge; the
+remaining drops come in short bursts (the synchronous readback on the decode thread). Startup
+drops vary (32 and 215; Edge 0 and 43).
+Found on the way: a downscaled frame was published with the video's size, so the CPU
+renderer (vello_cpu) asserted on the pixmap length and the tab crashed as soon as the player was
+smaller than the video. The image now carries the converted size (mft.rs `bgra` returns it).
+
 ### Rendering
 - Search box placeholder missing: Blitz built the placeholder only at box construction and a
   `placeholder` attribute set later (YouTube sets it after insertion) did not rebuild it
@@ -111,6 +123,19 @@ fullscreenerror (+ webkit aliases), Escape exits; `:fullscreen` matches (Blitz e
 and the UA sheet sizes the element to the viewport.
 Remaining: the shell does not switch its window to fullscreen (the element fills the tab
 viewport, not the monitor), no top layer (maximal z-index stands in).
+
+### The ~60 s playback stop is the attestation, not MSE (2026-12-23)
+Live watch page, 130 s poll of currentTime/buffered/UMP part 58 (tools/youtube/poll.mjs with
+umptrace.js), same video (aqz-KE-bpKQ):
+| | buffered | UMP 58 | result |
+|---|---|---|---|
+| sarko | 0-62.2 s, then nothing new | 0802 -> 0803 at ~40 s | "Something went wrong" at ~60 s |
+| Edge headless, default (HeadlessEdg) UA | 0-60.0 s, then nothing new | 0802 only | same error at ~50 s |
+| Edge headless, normal UA | 0-210 s after 120 s | 0802 -> 0801 | plays on |
+sarko plays every second the server sends (no MSE error, quota, eviction or gap: buffered is one
+continuous range, currentTime advances to its end); the server stops sending media after ~60 s of
+content when attestation is not granted, and Edge with a headless UA fails identically. The fix
+is the bot check (below), not the player.
 
 ### Attestation status after the fixes
 Still `0802` -> `0803` on the live watch page (headless sarko, Chrome-compatible UA with the
@@ -145,6 +170,30 @@ ponytail: the upgrade is naming the functions where boot scripts define them.
 Open-ended MSE (no endOfStream) reports HAVE_ENOUGH_DATA only with 10 s buffered ahead
 (fixed lookahead, not a download-rate estimate); autoplay starts at HAVE_FUTURE_DATA, as in
 Chromium. WPT media-source 126 -> 145 of 579, no regressions.
+
+### WebIDL surface round 2 (2026-12-23)
+- document's members are on Document.prototype (own keys: `location` only, as in Edge);
+  interface objects and namespaces on the global are not enumerable, attributes/operations are
+  (Object.keys(window) no longer lists ~180 constructors); window's EventTarget methods come from
+  Window.prototype; operation lengths come from the spec IDL (tools/webidl-gen/lengths.mjs ->
+  bindings/generated/idl-lengths.js, 805 operations of 43 interfaces).
+- Notifications API (webstd/navigator.js): permission stays "default" (no prompt UI yet).
+- WPT: dom +15, webidl +5, html/dom +1, no regressions (html/webappapis, user-activation equal).
+- Live check after these: still 0802 -> 0803 (unchanged).
+- navigator.serviceWorker: not added. A container whose register() always rejects would be a
+  stub, not the feature; a real one needs a service worker runtime (fetch interception, cache
+  storage, lifecycle), a stream of its own.
+- Boot cost (same binary, base vs new boot JS via SARKO_BOOT_JS_DIR, 7 alternating runs, under
+  load from another agent): conform-last 9.2 -> 16.0 ms, totals within noise (115.3 vs 113.5).
+  ponytail: the naming/length pass rewrites ~1100 functions per document; the upgrade is
+  declaring names and parameter lists where boot scripts define the functions.
+- What is left that a script can see and sarko can honestly change: Document.prototype
+  inheriting Element.prototype and localStorage/Storage (recaptcha stream), SpiderMonkey's
+  Error.stack/messages (engine), WebGL renderer not ANGLE (real adapter reported), no PDF viewer.
+  Edge flips 0803 -> 0801 with a normal UA plus AutomationControlled off (HeadlessEdg vs Edg,
+  navigator.webdriver false); sarko's UA claims
+  Chrome compatibility while the engine is SpiderMonkey, which BotGuard can tell apart. That
+  mismatch may be what remains; not changed (it would need a different UA policy, owner call).
 
 ## Coordination (2026-12-23)
 Already implemented on the youtube branch (recaptcha's "Shared findings" lists some of these; do

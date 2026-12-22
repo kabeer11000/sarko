@@ -157,6 +157,12 @@ body { font-family: sans-serif; margin: 20px }
       name: document.createElement.name === 'createElement', tag: String(document.createEvent('MouseEvents')) === '[object MouseEvent]',
       blank: w.document.readyState === 'complete', dpr: w.devicePixelRatio === devicePixelRatio, screen: w.screen.width === screen.width,
       nav: navigator.languages.join() === 'en-US,en' && navigator.hardwareConcurrency >= 1 && String(navigator.userActivation) === '[object UserActivation]' && String(locationbar) === '[object BarProp]',
+      // WebIDL placement and lengths: document members on Document.prototype, interface
+      // objects not enumerable, operation lengths from the spec IDL.
+      shape: Object.getOwnPropertyNames(document).join() === 'location' && 'createElement' in Document.prototype && !Object.keys(window).includes('HTMLElement')
+        && Object.keys(window).includes('setTimeout') && !Object.prototype.hasOwnProperty.call(window, 'addEventListener')
+        && document.createElement.length === 1 && setTimeout.length === 1 && EventTarget.prototype.addEventListener.length === 2 && fetch.length === 1,
+      notification: Notification.permission === 'default' && Notification.requestPermission.length === 0 && typeof Notification.prototype.close === 'function',
     };
     f.remove();
     const bad = Object.keys(parts).filter((k) => !parts[k]);
