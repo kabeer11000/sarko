@@ -192,6 +192,7 @@ pub fn main(a: &[String]) {
         status: String::new(),
         dir: Default::default(),
         idle_after: Duration::from_secs(u64::MAX / 4),
+        visible: true,
         exiting: false,
         shell: Default::default(),
     };
@@ -474,6 +475,7 @@ impl Proc {
                     Err(e) => err(e),
                 }
             }
+            Msg::Visible { visible } => app.visible = visible,
             // Safety: deliberate fault for the crash isolation test.
             Msg::Crash => unsafe { std::ptr::null_mut::<u8>().write_volatile(1) },
             // Input for a tab that is not there yet (or no longer): nothing to do.

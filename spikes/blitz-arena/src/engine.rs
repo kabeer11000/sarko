@@ -18,6 +18,9 @@ use std::time::{Duration, Instant};
 
 pub const CHROME_H: usize = 94;
 pub const HOME: &str = "about:blitz";
+/// A tab not visible for this long is throttled as hidden (App::throttled). Slack for embedders
+/// that mark visible views once per turn.
+pub const HIDDEN_AFTER: Duration = Duration::from_secs(1);
 
 pub type Files = Vec<(&'static str, &'static [u8])>;
 
@@ -238,6 +241,9 @@ pub struct App {
     pub status: String,
     pub dir: PathBuf,
     pub idle_after: Duration,
+    /// The active tab is on screen. False in a content process whose tab the broker hides
+    /// (ipc Msg::Visible): it then gets no animation frames and throttled timers.
+    pub visible: bool,
     pub exiting: bool,
     /// Browser chrome state (src/chrome): menus, find, zoom, panel, favicons. System heap.
     pub shell: crate::chrome::Shell,
@@ -906,18 +912,48 @@ impl App {
         }
     }
 
+    /// Tab `i` is the active tab and on screen: it gets animation frames.
+    pub fn shown(&self, i: usize) -> bool {
+        i == self.active && self.visible
+    }
+
+    /// Whether tab `i` is throttled as a hidden page: timers at most once a second
+    /// (jsdom::timer_clock). The active tab and tabs an embedder shows (it refreshes their
+    /// `last_active`) are visible; a tab playing media is exempt, as in Chrome.
+    pub fn throttled(&self, i: usize) -> bool {
+        self.hidden(i) && !self.audible(i)
+    }
+
+    /// Tab `i` is playing media (media::audible).
+    fn audible(&self, i: usize) -> bool {
+        self.tabs[i].arena().is_some_and(|a| crate::media::audible(a.slot()))
+    }
+
+    /// Tab `i` has been off screen for HIDDEN_AFTER (embedders refresh `last_active` of the
+    /// views they show): its timers are throttled and its video frames are not converted.
+    pub fn hidden(&self, i: usize) -> bool {
+        !self.shown(i) && self.tabs[i].last_active.elapsed() >= HIDDEN_AFTER
+    }
+
     /// Run due JS timers in every live tab and follow page-initiated navigations.
     pub fn tick_js(&mut self) {
         crate::web::frame(self); // web stream: profile store, cookie persistence
         let now = crate::jsdom::now_ms();
+        // last_active = when the tab was last visible: hidden-tab throttling and auto_sleep
+        // count from the moment it was hidden, not from when it was opened.
+        if let Some(t) = self.tabs.get_mut(self.active).filter(|_| self.visible) {
+            t.last_active = Instant::now();
+        }
         let mut navs = Vec::new();
         let mut dirty_active = false;
         for (i, t) in self.tabs.iter().enumerate() {
             let (Some(a), Some(r)) = (t.arena(), t.root()) else { continue };
             let p = r as *mut Root;
-            let active = i == self.active;
+            let active = self.shown(i);
+            let clock = crate::jsdom::timer_clock(now, self.throttled(i));
+            crate::media::set_hidden(a.slot(), self.hidden(i));
             a.enter(|| {
-                crate::jsdom::run_timers(p, now);
+                crate::jsdom::run_timers(p, clock);
                 crate::web::tick(p); // web stream: socket/worker events, canvas raster
                 // Animation frames only for the visible tab (background tabs are throttled
                 // to nothing, as in browsers); this runs right before render_content.
@@ -958,7 +994,9 @@ impl App {
             let p = r as *mut Root;
             // ponytail: tabs with sockets/workers/EventSource keep the 50 ms poll; their
             // threads would need to wake the loop to drop it.
-            let mut d = a.enter(|| crate::jsdom::next_due(p, i == self.active));
+            let throttled = self.throttled(i);
+            let shown = self.shown(i);
+            let mut d = a.enter(|| crate::jsdom::next_due(p, shown, throttled));
             if crate::web::peek(p).is_some_and(|w| !(w.workers.is_empty() && w.sockets.is_empty() && w.streams.is_empty() && w.fetches.is_empty() && w.up.is_empty())) {
                 d = Some(d.map_or(f64::MAX, |x| x).min(crate::jsdom::now_ms() + 50.0));
             }
@@ -1086,7 +1124,8 @@ impl App {
     pub fn auto_sleep(&mut self) {
         for i in 0..self.tabs.len() {
             let t = &self.tabs[i];
-            if i != self.active && matches!(t.state, State::Live(_)) && t.last_active.elapsed() > self.idle_after && t.pending == 0 {
+            // A tab playing media stays live (keep-alive, tasks/multitasking.md).
+            if i != self.active && matches!(t.state, State::Live(_)) && t.last_active.elapsed() > self.idle_after && t.pending == 0 && !self.audible(i) {
                 let _ = self.sleep(i);
             }
         }

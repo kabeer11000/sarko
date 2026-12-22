@@ -84,8 +84,9 @@ on disk).
    CPU = user + kernel time of the process from `GetProcessTimes`, reported as CPU ms per
    wall second (1000 = one core busy). Visible tab = static simple.html, so the cost is the
    loop + background tabs' timers. Measured all live, then with background tabs hibernated.
-   Edge's idle CPU (same window, summed over its tree) is in the Edge table; Edge throttles
-   background-tab timers, sarko does not yet.
+   Edge's idle CPU (same window, summed over its tree) is in the Edge table. Both throttle
+   background-tab timers to one wake-up per second (sarko since tab-economy,
+   tasks/tab-economy.md). N = 1, 5, 10, 20.
 
 6. **First load** (`--only first`, needs network; `src/bin/bench_parts/firstload.rs`,
    details in tasks/first-load.md). 8 real sites (example, hn, wikipedia, mdn, github,
@@ -115,8 +116,6 @@ similar load, and look at sizes (deterministic) before times.
   "page work" vs "loop overhead".
 - `App::render_content` split into `resolve(i)` and `paint(i)` (pub), so the bench does not
   re-implement the resolve step to time style+layout separately.
-- Timer throttling for background (non-visible) live tabs, for a fair idle-CPU comparison
-  with Edge.
 
 ## Results
 

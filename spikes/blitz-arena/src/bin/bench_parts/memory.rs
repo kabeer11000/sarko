@@ -149,7 +149,7 @@ pub fn suite_memory(cfg: &Cfg, edge: bool) -> Value {
     let secs = if cfg.quick { 3.0 } else { 10.0 };
     let mut runs = Vec::new();
     let mut edges = Vec::new();
-    for n in [1usize, 5, 20] {
+    for n in [1usize, 5, 10, 20] {
         eprintln!("bench: memory/cpu n={n}");
         let (mut v, wall) = spawn_child(&["--child-mem".into(), cfg.profile.display().to_string(), n.to_string(), secs.to_string()]);
         v["name"] = json!(format!("n{n}"));

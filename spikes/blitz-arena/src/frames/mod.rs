@@ -782,7 +782,10 @@ pub fn tick(app: &mut App) {
         let (Some(a), Some(r)) = (app.tabs[i].arena(), app.tabs[i].root()) else { continue };
         let top = r as *mut Root;
         let tab = app.tabs[i].id;
-        let active = i == app.active;
+        // Hidden tabs' frames run timers on the throttled clock too (step uses `now` for
+        // timers, and for animation frames only when active, i.e. never throttled).
+        let now = jsdom::timer_clock(now, app.throttled(i));
+        let shown = app.shown(i);
         let work = a.enter(|| {
             reap(top);
             deliver(top);
@@ -793,7 +796,7 @@ pub fn tick(app: &mut App) {
             let mut work = Vec::new();
             // step looks each frame up again: running one frame's JS may remove others.
             for id in ids {
-                let (s, x) = step(top, id, js_on, active, now);
+                let (s, x) = step(top, id, js_on, shown, now);
                 if !s.is_empty() || !x.is_empty() {
                     work.push((id, s, x));
                 }

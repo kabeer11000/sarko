@@ -55,6 +55,9 @@ impl Engine {
         for v in 0..self.views.len() {
             let id = self.views[v].id;
             let Some(i) = self.core.tab_index(id.0) else { continue };
+            if self.views[v].visible {
+                self.core.app.tabs[i].last_active = now; // shown: not throttled (App::throttled)
+            }
             let loading = self.core.loading(i);
             let view = &self.views[v];
             let idle = !view.visible && view.hidden_since.elapsed() >= self.core.app.idle_after;

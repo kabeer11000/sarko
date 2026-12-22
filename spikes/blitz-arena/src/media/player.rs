@@ -63,6 +63,8 @@ pub struct Shared {
     pub frame: Option<ImageData>,
     pub serial: u64,
     pub last_poll: Option<Instant>,
+    /// The tab is hidden (media::set_hidden): presented frames are not converted.
+    pub hidden: bool,
     pub hw: bool,
     pub frames: u64,
     pub dropped: u64,
@@ -557,7 +559,8 @@ impl Decoder {
                 _ => break,
             }
         }
-        if let Some((_, s)) = show {
+        let hidden = self.sh.lock().unwrap().hidden;
+        if let Some((_, s)) = show.filter(|_| !hidden) {
             self.publish(&s);
         }
         let mut sh = self.sh.lock().unwrap();
