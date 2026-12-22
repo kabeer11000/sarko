@@ -723,6 +723,7 @@
     const mk = noUpgrade(document.createElement);
     let root, html, head, body;
     if (parsed) {
+      N(1197, parsed[0]); // wpt-html: scripting is disabled, its scripts never run (src/html)
       root = wrap(parsed[0]);
       html = root.firstElementChild;
       head = html && html.querySelector(':scope > head');

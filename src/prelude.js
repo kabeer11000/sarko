@@ -610,7 +610,14 @@
   const hooks = {};
   globalThis.__sarko_dom = { D, N, OP, B, wrap, idOf, dispatch, dispatchFlat, invoke, listeners, addListener, removeListener, task, report, hooks };
   // Entry points called from Rust.
-  globalThis.__sarko_current_script = (id) => { currentScript = id >= 0 ? wrap(id) : null; };
+  // Script execution nests (DOM-inserted scripts run inside a running one): -2 restores the
+  // previous currentScript, any other id saves it and sets the node (-1: null, shadow trees).
+  const scriptStack = [];
+  globalThis.__sarko_current_script = (id) => {
+    if (id === -2) { currentScript = scriptStack.length ? scriptStack.pop() : null; return; }
+    scriptStack.push(currentScript);
+    currentScript = id >= 0 ? wrap(id) : null;
+  };
   globalThis.__sarko_node_event = (id, type) => { const t = wrap(id); if (t) dispatch(t, new Event(type)); };
   globalThis.__sarko_fire = (id) => {
     const t = timers.get(id);

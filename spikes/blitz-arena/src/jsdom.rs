@@ -582,12 +582,16 @@ fn run_classic(p: *mut Root, code: &str, name: &str, node: u64) {
     if ctx.is_null() {
         return;
     }
-    let cur = if node != 0 { to_js(NodeId::from_u64(node)) } else { -1.0 };
+    // https://html.spec.whatwg.org/#execute-the-script-element: currentScript is the element,
+    // or null in a shadow tree; the previous value is restored afterwards (-2).
+    let r = root(p);
+    let in_shadow = node != 0 && r.js.shadow.host_of_tree(&r.doc, NodeId::from_u64(node)).is_some();
+    let cur = if node != 0 && !in_shadow { to_js(NodeId::from_u64(node)) } else { -1.0 };
     js::call(ctx, "__sarko_current_script", cur, None);
     if !js::eval(ctx, code, name) {
         log(p as *mut c_void, 1, &format!("(script above failed: {name})"));
     }
-    js::call(ctx, "__sarko_current_script", -1.0, None);
+    js::call(ctx, "__sarko_current_script", -2.0, None);
     root(p).js.dirty = true;
 }
 
@@ -949,9 +953,8 @@ pub(crate) fn detach(doc: &mut BaseDocument, child: NodeId) {
     }
 }
 
-/// Deep clone that also deep-clones <template> contents (Blitz shares them).
 /// Mark the `<script>` elements under `n` as "already started" (fragment-parsed scripts).
-fn mark_scripts_started(r: &mut Root, n: NodeId) {
+pub(crate) fn mark_scripts_started(r: &mut Root, n: NodeId) {
     if let Ok(v) = r.doc.query_selector_all_in(n, "script") {
         r.js.started.extend(v.into_iter().map(|s| s.as_u64()));
     }
@@ -968,6 +971,7 @@ fn copy_started(r: &mut Root, orig: NodeId, copy: NodeId) {
     }
 }
 
+/// Deep clone that also deep-clones <template> contents (Blitz shares them).
 fn clone_deep(doc: &mut BaseDocument, n: NodeId) -> NodeId {
     let c = doc.mutate().deep_clone_node(n);
     fix_template_clones(doc, n, c);
@@ -1167,8 +1171,10 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         10 => {
             if let Some(n) = node_ok(doc, 0).filter(|&n| is_element(doc, n)) {
                 // wpt-html: scripts the fragment parser creates are "already started" (never run),
-                // except in template contents and markup document.write inserts.
-                let mark_started = !is_template(doc, n) && !r.js.html.writing;
+                // except in template contents, markup document.write inserts and setHTMLUnsafe
+                // with runScripts (taken here so innerHTML in those scripts is unaffected).
+                let run_scripts = std::mem::take(&mut r.js.html.run_scripts);
+                let mark_started = !is_template(doc, n) && !r.js.html.writing && !run_scripts;
                 let n = if is_template(doc, n) { doc.mutate().template_contents(n) } else { n };
                 crate::editing::hooks::replacing_all(r, n); // editing: live ranges
                 let (doc, sh) = (&mut r.doc, &mut r.js.shadow);

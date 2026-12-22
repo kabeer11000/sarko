@@ -65,10 +65,14 @@
   method(SRP, 'getHTML', getHTML);
 
   // setHTMLUnsafe: innerHTML (same reactions and observers) with declarative shadow roots.
-  function setHTMLUnsafe(html) {
+  // wpt-html: options.runScripts (whatwg/html#12495) leaves the parsed scripts runnable (op 1196).
+  function setHTMLUnsafe(html, options) {
     if (arguments.length < 1) throw new TypeError("Failed to execute 'setHTMLUnsafe': 1 argument required, but only 0 present.");
+    html = String(html);
+    const run = options != null && !!options.runScripts;
     N(901, 1);
-    try { this.innerHTML = String(html); } finally { N(901, 0); }
+    N(1196, run ? 1 : 0);
+    try { this.innerHTML = html; } finally { N(901, 0); N(1196, 0); }
   }
   method(EP, 'setHTMLUnsafe', setHTMLUnsafe);
   method(SRP, 'setHTMLUnsafe', setHTMLUnsafe);

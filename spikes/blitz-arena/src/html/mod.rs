@@ -24,6 +24,8 @@ pub struct State {
     watched: u32,
     /// document.write is inserting its markup (op 1195): scripts it inserts are parser-inserted.
     pub(crate) writing: bool,
+    /// The next innerHTML parse is setHTMLUnsafe with runScripts (op 1196): its scripts run.
+    pub(crate) run_scripts: bool,
 }
 
 pub(crate) fn root<'a>(p: *mut Root) -> &'a mut Root {
@@ -33,7 +35,9 @@ pub(crate) fn root<'a>(p: *mut Root) -> &'a mut Root {
 
 /// Ops: 1180 (node, which, on) sets a state bit (0 :popover-open, 1 :modal);
 /// 1181 (count) sets how many elements popover.js watches; 1182-1194 forms.rs;
-/// 1195 (on) document.write in progress (prelude.js).
+/// 1195 (on) document.write in progress (prelude.js); 1196 (on) setHTMLUnsafe runScripts
+/// for the next innerHTML parse (webstd/shadow.js); 1197 (node) marks the scripts under node
+/// "already started" (parsed with scripting disabled: Document.parseHTMLUnsafe, platform.js).
 pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     let r = root(p);
     match op {
@@ -52,6 +56,16 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         1182..=1194 => forms::native(p, op, a),
         1195 => {
             r.js.html.writing = a.first().is_some_and(|x| x.int() != 0);
+            Ret::Undef
+        }
+        1196 => {
+            r.js.html.run_scripts = a.first().is_some_and(|x| x.int() != 0);
+            Ret::Undef
+        }
+        1197 => {
+            if let Some(n) = a.first().and_then(crate::jsdom::id_of) {
+                crate::jsdom::mark_scripts_started(r, n);
+            }
             Ret::Undef
         }
         _ => Ret::Undef,
