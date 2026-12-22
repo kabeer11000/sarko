@@ -1808,7 +1808,14 @@ fn create_css_rect(style: &ComputedValues, layout: &Layout, scale: f64) -> CssBo
         bottom_left: resolve_radii(&s_border.border_bottom_left_radius),
     };
 
-    CssBox::new(border_box, border, padding, border_radii)
+    // sarko patch: corner-shape (css-borders-4), top-left, top-right, bottom-right, bottom-left.
+    let k = [
+        s_border.corner_top_left_shape.k,
+        s_border.corner_top_right_shape.k,
+        s_border.corner_bottom_right_shape.k,
+        s_border.corner_bottom_left_shape.k,
+    ];
+    CssBox::new(border_box, border, padding, border_radii).with_corner_shapes(k.map(f64::from))
 }
 
 /// Far enough past any viewport that an unclipped axis never clips, and small enough
@@ -1816,11 +1823,11 @@ fn create_css_rect(style: &ComputedValues, layout: &Layout, scale: f64) -> CssBo
 const UNCLIPPED_REACH: f64 = 1.0e6;
 
 /// The overflow clip shape of a frame: its padding box, opened out along any axis
-/// that does not clip.
+/// that does not clip. (sarko patch: a `CssShape`, the padding contour when shaped.)
 fn overflow_clip_shape(
     frame: &CssBox,
     clipped_axes: BlitzPoint<bool>,
-) -> anyrender::NonUniformRoundedRect {
+) -> crate::kurbo_css::CssShape {
     match clipped_axes {
         BlitzPoint { x: true, y: false } => {
             let rect = frame.padding_box();

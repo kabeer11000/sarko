@@ -8,13 +8,17 @@
 
 use kurbo::{Insets, Vec2};
 
+mod corner_shape;
 mod css_box;
+mod css_shape;
 mod non_uniform_radii;
 
+pub use corner_shape::CornerShapes;
 pub use css_box::CssBox;
+pub use css_shape::CssShape;
 pub use non_uniform_radii::NonUniformRoundedRectRadii;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Edge {
     Top,
     Right,
