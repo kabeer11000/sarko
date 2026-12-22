@@ -1,0 +1,427 @@
+//! Approximate style scoping for shadow trees. Blitz has no shadow trees (the native tree is
+//! the composed tree), so the text of each shadow `<style>` is rewritten for its rules to
+//! reach that tree only. A shadow sheet becomes two pieces:
+//! - shared: rules for the shadow content and slotted nodes, scoped to the tree's
+//!   `<sarko-shadow-root>` element through an attribute named after the sheet's text
+//!   (`sarko-shadow-root:where([sarko-c-<hash>]) .x`). Every host holding the same text shares
+//!   one copy whatever its tag. Reddit adopts one 248 KB sheet into 31 component types: with
+//!   tag prefixes the cascade held 31 copies (9.8 MB), parsed and rebuilt as each type appeared.
+//! - host: rules whose subject is the host itself (`:host`, `:host(.x)`, `:host-context(x)`),
+//!   which name the host's tag (`tag.x`): one copy per sheet and tag, usually small.
+//!
+//! The prefix counts as one type selector, like the tag prefix it replaced, so specificities
+//! are unchanged. Each piece is written into one connected `<style>` that holds the sheet (its
+//! carrier); the other copies stay empty, and a copy takes a piece over when its carrier
+//! leaves the document.
+//! ponytail: repeated rules are dropped, which only moves where identical rules sit in source
+//! order; per-root cascade data (as browsers keep) is the real upgrade.
+
+use super::{nid, Shadow};
+use blitz_dom::{ns, BaseDocument, LocalName, NodeData, NodeId, QualName};
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::hash::BuildHasher;
+
+#[derive(Default)]
+pub(crate) struct Styles {
+    /// style element -> hash of the text we last wrote into it (unchanged elements are skipped)
+    written: HashMap<u64, u64>,
+    /// style element -> (hash of its sheet text, the [shared, host] piece keys it needs)
+    wants: HashMap<u64, (u64, [u64; 2])>,
+    /// style element -> the piece keys it carries, shared before host
+    carried: HashMap<u64, Vec<u64>>,
+    /// piece key -> (carrier element, css)
+    canon: HashMap<u64, (u64, String)>,
+}
+
+/// Deterministic across processes (keys and attribute names live in the arena).
+fn hash<T: std::hash::Hash>(seed: u64, v: T) -> u64 {
+    foldhash::fast::FixedState::with_seed(seed).hash_one(v)
+}
+
+fn attr_name(sheet: u64) -> String {
+    format!("sarko-c-{sheet:016x}")
+}
+
+const PREFIX: &str = "sarko-c-";
+
+impl Shadow {
+    /// Scope the `<style>` elements `styles` of the shadow tree of `host` (root element `rid`).
+    pub(super) fn scope_styles(&mut self, doc: &mut BaseDocument, host: u64, rid: NodeId, styles: &[NodeId]) {
+        let tag = doc.get_node(nid(host)).and_then(|n| n.element_data()).map(|e| e.name.local.to_string()).unwrap_or_default();
+        let s = &mut self.styles;
+        s.promote(doc);
+        let mut sheets: Vec<u64> = Vec::new();
+        for &st in styles {
+            let k = st.as_u64();
+            let text = style_text(doc, st);
+            let h = hash(0, &*text);
+            if s.written.get(&k) == Some(&h) {
+                sheets.extend(s.wants.get(&k).map(|w| w.0));
+                continue;
+            }
+            s.carried.remove(&k);
+            if text.is_empty() || tag.is_empty() {
+                s.wants.remove(&k);
+                s.written.insert(k, h);
+                continue;
+            }
+            let keys = [hash(1, h), hash(2, (h, &tag))];
+            s.wants.insert(k, (h, keys));
+            sheets.push(h);
+            let need: Vec<usize> = (0..2).filter(|&i| !s.carried_elsewhere(doc, keys[i], k)).collect();
+            let mut out = String::new();
+            let mut carried = Vec::new();
+            if !need.is_empty() {
+                let pieces = scope_css(&text, &attr_name(h), &tag);
+                for i in need {
+                    out.push_str(&pieces[i]);
+                    carried.push(keys[i]);
+                    s.canon.insert(keys[i], (k, pieces[i].clone()));
+                }
+            }
+            drop(text);
+            s.carried.insert(k, carried);
+            s.written.insert(k, hash(0, out.as_str()));
+            set_text(doc, st, &out);
+        }
+        sync_scope_attrs(doc, rid, &sheets);
+    }
+}
+
+impl Styles {
+    /// Some element other than `k` carries piece `key`.
+    fn carried_elsewhere(&self, doc: &BaseDocument, key: u64, k: u64) -> bool {
+        self.canon.get(&key).is_some_and(|&(c, _)| c != k && self.carries(doc, c, key))
+    }
+
+    /// `c` is in the document and carries piece `key`.
+    fn carries(&self, doc: &BaseDocument, c: u64, key: u64) -> bool {
+        self.carried.get(&c).is_some_and(|v| v.contains(&key)) && doc.get_node(nid(c)).is_some_and(|n| n.flags.is_in_document())
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.canon.is_empty()
+    }
+
+    /// Pieces whose carrier left the document go to a connected copy that needs them.
+    pub(super) fn promote(&mut self, doc: &mut BaseDocument) {
+        let lost: Vec<u64> = self.canon.iter().filter(|&(&key, &(c, _))| !self.carries(doc, c, key)).map(|(&key, _)| key).collect();
+        if lost.is_empty() {
+            return;
+        }
+        let alive = |doc: &BaseDocument, e: u64| doc.get_node(nid(e)).is_some();
+        self.written.retain(|&e, _| alive(doc, e));
+        self.wants.retain(|&e, _| alive(doc, e));
+        self.carried.retain(|&e, _| alive(doc, e));
+        for key in lost {
+            let Some((_, css)) = self.canon.remove(&key) else { continue };
+            let connected = |e: u64| doc.get_node(nid(e)).is_some_and(|n| n.flags.is_in_document());
+            let Some((&e, &(_, keys))) = self.wants.iter().find(|&(&e, (_, keys))| keys.contains(&key) && connected(e)) else { continue };
+            self.canon.insert(key, (e, css));
+            let carried = self.carried.entry(e).or_default();
+            carried.retain(|x| *x != key);
+            carried.push(key);
+            carried.sort_by_key(|x| keys.iter().position(|y| y == x));
+            let text: String = carried.iter().filter_map(|x| self.canon.get(x)).map(|(_, css)| css.as_str()).collect();
+            self.written.insert(e, hash(0, text.as_str()));
+            set_text(doc, nid(e), &text);
+        }
+    }
+}
+
+/// The text of a `<style>`, borrowed when it is one text node (the common case: copies are
+/// read on every distribution, and a sheet can be hundreds of KB).
+fn style_text(doc: &BaseDocument, st: NodeId) -> Cow<'_, str> {
+    let Some(n) = doc.get_node(st) else { return Cow::Borrowed("") };
+    match n.children.as_slice() {
+        [] => Cow::Borrowed(""),
+        [c] => match doc.get_node(*c).map(|c| &c.data) {
+            Some(NodeData::Text(t)) => Cow::Borrowed(t.content.as_str()),
+            _ => Cow::Owned(n.text_content()),
+        },
+        _ => Cow::Owned(n.text_content()),
+    }
+}
+
+fn set_text(doc: &mut BaseDocument, st: NodeId, text: &str) {
+    let mut m = doc.mutate();
+    m.remove_and_drop_all_children(st);
+    if !text.is_empty() {
+        let t = m.create_text_node(text);
+        m.append_children(st, &[t]);
+    }
+}
+
+/// Give the shadow root element `rid` one `sarko-c-<hash>` attribute per sheet of its tree,
+/// touching only the ones that changed (each change restyles the tree).
+fn sync_scope_attrs(doc: &mut BaseDocument, rid: NodeId, sheets: &[u64]) {
+    let want: Vec<String> = sheets.iter().map(|&h| attr_name(h)).collect();
+    let have: Vec<String> = doc
+        .get_node(rid)
+        .and_then(|n| n.element_data())
+        .map(|e| e.attrs().iter().map(|a| a.name.local.to_string()).filter(|n| n.starts_with(PREFIX)).collect())
+        .unwrap_or_default();
+    let qn = |name: &str| QualName::new(None, ns!(), LocalName::from(name));
+    let mut m = doc.mutate();
+    for name in have.iter().filter(|n| !want.contains(n)) {
+        m.clear_attribute(rid, qn(name));
+    }
+    for name in want.iter().filter(|n| !have.contains(n)) {
+        m.set_attribute(rid, qn(name), "");
+    }
+}
+
+/// Find `name(` ... `)` (balanced) in `s` starting at byte `at`; returns (inner, end).
+fn paren_arg(s: &str, open: usize) -> (String, usize) {
+    let mut depth = 0;
+    for (i, c) in s[open..].char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return (s[open + 1..open + i].trim().to_string(), open + i + 1);
+                }
+            }
+            _ => {}
+        }
+    }
+    (s[open + 1..].to_string(), s.len())
+}
+
+/// The next `:host...` or `::slotted(` in `s`.
+fn next_token(s: &str) -> Option<usize> {
+    match (s.find(":host"), s.find("::slotted(")) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
+}
+
+/// One selector of a shadow stylesheet for the host piece: `:host` becomes the host's tag.
+fn scope_host(sel: &str, tag: &str) -> String {
+    let mut out = String::new();
+    let mut rest = sel;
+    let mut has_host = false;
+    while let Some(i) = next_token(rest) {
+        let (pre, at) = rest.split_at(i);
+        out.push_str(pre);
+        if let Some(r) = at.strip_prefix("::slotted") {
+            let (arg, end) = paren_arg(r, 0);
+            out.push_str(&arg);
+            rest = &r[end..];
+        } else if let Some(r) = at.strip_prefix(":host-context") {
+            has_host = true;
+            let (arg, end) = if r.starts_with('(') { paren_arg(r, 0) } else { (String::new(), 0) };
+            out.push_str(&format!("{arg} {tag}"));
+            rest = &r[end..];
+        } else {
+            has_host = true;
+            let r = &at[5..];
+            if r.starts_with('(') {
+                let (arg, end) = paren_arg(r, 0);
+                if arg.starts_with(['.', '[', ':', '#']) {
+                    out.push_str(&format!("{tag}{arg}"));
+                } else {
+                    out.push_str(&arg);
+                }
+                rest = &r[end..];
+            } else {
+                out.push_str(tag);
+                rest = r;
+            }
+        }
+    }
+    out.push_str(rest);
+    if has_host { out } else { format!("{tag} {out}") }
+}
+
+/// One selector for the shared piece (`scope` = the shadow root element's compound), or
+/// `None` when its subject is the host or a `:host` compound goes on (`:host(.a):hover`):
+/// those need the tag.
+fn scope_shared(sel: &str, scope: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut rest = sel;
+    let mut has_host = false;
+    while let Some(i) = next_token(rest) {
+        let (pre, at) = rest.split_at(i);
+        out.push_str(pre);
+        if let Some(r) = at.strip_prefix("::slotted") {
+            let (arg, end) = paren_arg(r, 0);
+            out.push_str(&arg);
+            rest = &r[end..];
+            continue;
+        }
+        has_host = true;
+        if let Some(r) = at.strip_prefix(":host-context") {
+            let (arg, end) = if r.starts_with('(') { paren_arg(r, 0) } else { (String::new(), 0) };
+            out.push_str(&format!("{arg} {scope}"));
+            rest = &r[end..];
+        } else {
+            // The shadow root element is the host's child: `:host(.a) .x` is `.a > root .x`.
+            let r = &at[5..];
+            if r.starts_with('(') {
+                let (arg, end) = paren_arg(r, 0);
+                out.push_str(&format!("{arg} > {scope}"));
+                rest = &r[end..];
+            } else {
+                out.push_str(scope);
+                rest = r;
+            }
+        }
+        // Only a descendant or child combinator may follow: anything else is the host itself.
+        let next = rest.trim_start();
+        let descends = next.starts_with('>') || (rest.starts_with(char::is_whitespace) && !next.is_empty() && !next.starts_with(['+', '~']));
+        if !descends {
+            return None;
+        }
+    }
+    out.push_str(rest);
+    Some(if has_host { out } else { format!("{scope} {out}") })
+}
+
+/// A selector list split into its shared and host parts (each `"a, b "` or empty).
+fn split_selectors(list: &str, scope: &str, tag: &str) -> [String; 2] {
+    let mut parts: [Vec<String>; 2] = Default::default();
+    let mut add = |sel: &str| {
+        let t = sel.trim();
+        if t.is_empty() {
+            return;
+        }
+        match scope_shared(t, scope) {
+            Some(s) => parts[0].push(s),
+            None => parts[1].push(scope_host(t, tag)),
+        }
+    };
+    let (mut depth, mut start) = (0i32, 0);
+    for (i, c) in list.char_indices() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                add(&list[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    add(&list[start..]);
+    parts.map(|p| if p.is_empty() { String::new() } else { format!("{} ", p.join(", ")) })
+}
+
+/// Rewrite a shadow stylesheet into its [shared, host] pieces for a tree whose sheet attribute
+/// is `attr` and whose host is a `tag`. Style rules are split by selector; grouping at-rules
+/// (@media, @supports, ...) are recursed into and written to a piece only around rules that
+/// go there; other at-rules (@keyframes, @font-face, @import) go to the shared piece.
+pub fn scope_css(css: &str, attr: &str, tag: &str) -> [String; 2] {
+    let scope = format!("sarko-shadow-root:where([{attr}])");
+    struct Block {
+        rules: bool,       // holds rules (else declarations)
+        mask: u8,          // the pieces it goes to (bit 0 shared, bit 1 host)
+        prelude: String,   // grouping at-rule prelude with its `{`, written on first use
+        open: [bool; 2],   // its `{` is written in that piece
+    }
+    fn open_to(out: &mut [String; 2], stack: &mut [Block], o: usize) {
+        for b in stack.iter_mut().filter(|b| !b.open[o]) {
+            out[o].push_str(&b.prelude);
+            b.open[o] = true;
+        }
+    }
+    let b = css.as_bytes();
+    let mut out = [String::with_capacity(css.len() + css.len() / 2), String::new()];
+    let mut stack: Vec<Block> = Vec::new();
+    let (mut i, mut start) = (0, 0);
+    while i < b.len() {
+        match b[i] {
+            b'/' if b.get(i + 1) == Some(&b'*') => {
+                i = css[i + 2..].find("*/").map_or(b.len(), |e| i + 2 + e + 2);
+                continue;
+            }
+            q @ (b'"' | b'\'') => {
+                i += 1;
+                while i < b.len() && b[i] != q {
+                    i += if b[i] == b'\\' { 2 } else { 1 };
+                }
+            }
+            b'{' => {
+                let (rules, mask) = stack.last().map_or((true, 3), |b| (b.rules, b.mask));
+                let prelude = &css[start..i];
+                let t = prelude.trim_start();
+                let kw: String = t.trim_start_matches('@').chars().take_while(|c| c.is_alphanumeric() || *c == '-').collect();
+                if rules && !t.starts_with('@') {
+                    let sels = split_selectors(prelude, &scope, tag);
+                    let mut m = (!sels[0].is_empty() as u8) | ((!sels[1].is_empty() as u8) << 1);
+                    if m == 0 {
+                        m = 1; // no selector: keep the rule as it was (it matches nothing)
+                    }
+                    for o in (0..2).filter(|o| m & (1 << o) != 0) {
+                        open_to(&mut out, &mut stack, o);
+                        out[o].push_str(if sels[o].is_empty() { prelude } else { &sels[o] });
+                        out[o].push('{');
+                    }
+                    stack.push(Block { rules: false, mask: m, prelude: String::new(), open: [m & 1 != 0, m & 2 != 0] });
+                } else if rules && matches!(kw.as_str(), "media" | "supports" | "container" | "layer" | "scope" | "document") {
+                    stack.push(Block { rules: true, mask, prelude: format!("{prelude}{{"), open: [false; 2] });
+                } else {
+                    let m = if rules { 1 } else { mask };
+                    for o in (0..2).filter(|o| m & (1 << o) != 0) {
+                        open_to(&mut out, &mut stack, o);
+                        out[o].push_str(prelude);
+                        out[o].push('{');
+                    }
+                    stack.push(Block { rules: false, mask: m, prelude: String::new(), open: [m & 1 != 0, m & 2 != 0] });
+                }
+                start = i + 1;
+            }
+            b'}' => {
+                let open = stack.pop().map_or([true, false], |b| b.open);
+                for o in (0..2).filter(|&o| open[o]) {
+                    out[o].push_str(&css[start..=i]);
+                }
+                start = i + 1;
+            }
+            b';' if stack.last().is_none_or(|b| b.rules) => {
+                open_to(&mut out, &mut stack, 0);
+                out[0].push_str(&css[start..=i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    out[0].push_str(&css[start.min(css.len())..]);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scope_css;
+
+    #[test]
+    fn shadow_sheets_split_into_shared_and_host_pieces() {
+        let css = "p, :host { color: red } :host(.a) .x { c: 1 } :host > i { c: 2 } \
+                   ::slotted(b) { c: 3 } :host-context(.dark) .y { c: 4 } :host(:hover) { c: 5 } \
+                   @media (min-width: 1px) { .m { c: 6 } :host { c: 7 } } @media print { .n { c: 8 } } \
+                   @keyframes k { from { c: 9 } }";
+        let [shared, host] = scope_css(css, "sarko-c-1", "x-a");
+        let s = "sarko-shadow-root:where([sarko-c-1])";
+        let norm = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert_eq!(
+            norm(&shared),
+            norm(&format!(
+                "{s} p {{ color: red }} .a > {s} .x {{ c: 1 }} {s} > i {{ c: 2 }} {s} b {{ c: 3 }} \
+                 .dark {s} .y {{ c: 4 }} @media (min-width: 1px) {{ {s} .m {{ c: 6 }} }} \
+                 @media print {{ {s} .n {{ c: 8 }} }} @keyframes k {{ from {{ c: 9 }} }}"
+            ))
+        );
+        assert_eq!(norm(&host), norm("x-a { color: red } x-a:hover { c: 5 } @media (min-width: 1px) { x-a { c: 7 } }"));
+    }
+
+    #[test]
+    fn sheets_without_host_rules_have_an_empty_host_piece() {
+        let [shared, host] = scope_css("a { b: c } @import url(x.css);", "sarko-c-2", "x-b");
+        assert!(host.is_empty(), "{host}");
+        assert!(shared.contains("sarko-shadow-root:where([sarko-c-2]) a"), "{shared}");
+        assert!(shared.contains("@import url(x.css);"), "{shared}");
+    }
+}

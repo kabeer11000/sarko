@@ -116,6 +116,25 @@ body { font-family: sans-serif; margin: 20px }
     b.remove();
     return both && after;
   })());
+  // perf: one sheet adopted by several component types is kept once for all of them (Reddit:
+  // one 248 KB sheet in 31 types); :host rules still follow each host's tag, rules stay inside
+  // the trees that hold the sheet, and the copy in a second type takes over when the first leaves.
+  check('shadow sheet shared across host tags stays scoped', (() => {
+    const css = ':host { display: block; width: 7px } :host(.w) { width: 9px } p { color: rgb(4, 5, 6) } ::slotted(i) { color: rgb(7, 8, 9) }';
+    const def = (t) => customElements.define(t, class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<style>' + css + '</style><p>t</p><slot></slot>'; } });
+    def('x-share-a'); def('x-share-b');
+    const col = (el) => getComputedStyle(el.shadowRoot.querySelector('p')).color;
+    const a = document.createElement('x-share-a'), b = document.createElement('x-share-b');
+    b.className = 'w'; b.innerHTML = '<i>s</i>';
+    const outside = document.createElement('p'); outside.textContent = 'o';
+    document.body.append(a, b, outside);
+    const ok = col(a) === 'rgb(4, 5, 6)' && col(b) === 'rgb(4, 5, 6)' && getComputedStyle(outside).color !== 'rgb(4, 5, 6)'
+      && getComputedStyle(a).width === '7px' && getComputedStyle(b).width === '9px' && getComputedStyle(b.firstChild).color === 'rgb(7, 8, 9)';
+    a.remove();
+    const after = col(b) === 'rgb(4, 5, 6)' && getComputedStyle(b).width === '9px';
+    b.remove(); outside.remove();
+    return ok && after;
+  })());
   // compat: :defined matches built-in elements and upgraded custom elements (Reddit hides
   // :not(:defined) and stayed blank while html itself matched).
   check(':defined: built-ins and upgraded custom elements only', (() => {
