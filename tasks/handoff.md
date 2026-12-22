@@ -14,6 +14,7 @@
   google recaptcha working and performance so fast im scared". Approach: spec-correct native APIs,
   honest UA, no spoofing or challenge bypass.
 - sp-react 6a1238e4: all 20 Speedometer suites finish (focus shim clobbered React value tracker, dirty-value flag, kept removed-but-reachable nodes, frame fragment navigation + popstate, checkbox activation). Score comparable only over 16 suites: 3.12 -> 3.30.
+- forms-sel 0f904b40: text-control selection API on the editor as single store (+847 forms, +656 editing, +52 selection). wpt-html reconciling onto it (one checkedness model: wpt-html op 1189).
 - Running: wpt-html (PC), youtube (VM), recaptcha (VM), perf-load (VM builds, local
   bench), forms-sel (PC: input/textarea selection API). Deferred: subgrid (~240 reftests), wpt-dom.
 
