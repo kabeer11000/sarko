@@ -28,6 +28,15 @@
      window['on'+type], and ~3.7k tooltip scroll listeners + React turned one wheel into a 10 s
      script (commits 175dc327 wheel target, b4240f73 named-access cache, 64132d94 MO index).
      Now 59.5-60 fps p95 17 ms. Open: private bytes grow ~650 -> 970 MB over 20 s of scrolling.
+- 18:40 master 70a9c7fe: merged compat, quality-gates, triage2 (+focus fix 2bc2c6c4), ports-a
+  (import maps 15->258/264, gradient interpolation), ports-b (corner-shape 16->121/178,
+  counters/@counter-style: counter-styles 19->183/423, CSS2/lists 23->109/156); MDN frame wheel
+  fix 4b1ddaaf (1 -> 60 fps); expanded WPT tree committed 3d9d530c; baseline tables in
+  tasks/wpt-baselines. Gate baseline re-saved at 1200x751.2 (site-archives/baseline-gate.json):
+  panes scroll p95 60.6 -> 24.9 ms, github 66 ms, reddit still hangs (compat.md open items).
+  Pending: bench A/B of the port merges (pre = C:/sarko-build/bench-pre, reports in
+  C:/sarko-build/benchab); canvas-host agent (C:/sarko-wt/canvas-host); import-maps support
+  files missed by select.py (see zeroweb.md rows 2-3 notes).
 - Builds now on C: (C:/sarko-build/<stream>, sccache C:/sarko-build/sccache, two slots via
   scripts/build-slot.sh). Agents: ports-a (import maps, gradients) and ports-b (corner-shape,
   counters) in worktrees C:/sarko-wt/ports-{a,b}. WPT baseline of master running into
