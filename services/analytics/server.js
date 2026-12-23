@@ -6,7 +6,8 @@
 // never stores IP addresses or headers. Users opt out in sarko's settings or with
 // SARKO_TELEMETRY=0.
 //
-// POST /v1/events   {install, version, os, events:[{name, t, ms?, n?, tag?}]}  -> 204
+// POST /v1/events   {install, version, os, events:[{name, t, ms?, n?, tag?, level?, sig?}]} -> 204
+//   name "log": {level: error|warn, sig: sanitized message template, n: count since last send}
 // GET  /v1/summary  (header x-admin-key or ?key=)                               -> JSON
 // GET  /            (same key) small HTML dashboard over /v1/summary
 // GET  /health
@@ -25,7 +26,11 @@ const MAX_BODY = 64 * 1024;
 const DAYS = 30;
 
 // Event names the client may send, and the only fields kept. Anything else is dropped.
-const NAMES = new Set(['start', 'crash', 'wake', 'hibernate', 'page_load', 'restore', 'session']);
+const NAMES = new Set(['start', 'crash', 'wake', 'hibernate', 'page_load', 'restore', 'session', 'log']);
+// Log signatures: the client strips URLs, numbers, paths and quoted text before sending
+// ("net: request failed: <url> status <n>"); the server re-checks the charset and length.
+const SIG = /^[\w.\-:/<> ()=,'+#]{1,160}$/;
+const LEVELS = new Set(['error', 'warn']);
 const ID = /^[0-9a-f]{16,64}$/;
 const SHORT = /^[\w.\-:/ ]{1,64}$/;
 
@@ -61,6 +66,11 @@ function clean(body) {
     if (Number.isFinite(e.ms) && e.ms >= 0 && e.ms < 36e5) r.ms = Math.round(e.ms * 10) / 10;
     if (Number.isInteger(e.n) && e.n >= 0 && e.n < 1e6) r.n = e.n;
     if (typeof e.tag === 'string' && SHORT.test(e.tag)) r.tag = e.tag;
+    if (e.name === 'log') {
+      if (!LEVELS.has(e.level) || typeof e.sig !== 'string' || !SIG.test(e.sig) || /https?:|www\.|@/.test(e.sig)) continue;
+      r.level = e.level;
+      r.sig = e.sig;
+    }
     out.push(r);
   }
   return out.length ? { install, version, os, events: out } : null;
@@ -91,6 +101,7 @@ function summary() {
   const daily = {};
   const byVersion = {};
   const crashes = {};
+  const logs = {};
   for (let k = DAYS - 1; k >= 0; k--) {
     const d = new Date(Date.now() - k * 864e5);
     const f = dayFile(d);
@@ -111,6 +122,14 @@ function summary() {
         const key = e.tag || 'unknown';
         crashes[key] = (crashes[key] || 0) + 1;
       }
+      if (e.name === 'log') {
+        const k = e.level + ' ' + e.sig;
+        const l = (logs[k] ||= { count: 0, installs: new Set(), versions: new Set(), last: 0 });
+        l.count += e.n || 1;
+        l.installs.add(e.i);
+        l.versions.add(e.v);
+        l.last = Math.max(l.last, e.t);
+      }
       if (e.ms !== undefined) (v.ms[e.name + (e.tag && e.name !== 'crash' ? ':' + e.tag : '')] ||= []).push(e.ms);
     }
     daily[day] = dayInstalls.size;
@@ -121,7 +140,7 @@ function summary() {
     for (const [k, a] of Object.entries(v.ms)) timings[k] = { n: a.length, median: median(a), p95: p95(a) };
     versions[ver] = { installs: v.installs.size, starts: v.starts, crashes: v.crashes, timings };
   }
-  return { days: DAYS, installs: installs.size, daily_active: daily, versions, top_crashes: Object.entries(crashes).sort((a, b) => b[1] - a[1]).slice(0, 20) };
+  return { days: DAYS, installs: installs.size, daily_active: daily, versions, top_crashes: Object.entries(crashes).sort((a, b) => b[1] - a[1]).slice(0, 20), top_logs: Object.entries(logs).sort((a, b) => b[1].installs.size - a[1].installs.size || b[1].count - a[1].count).slice(0, 50).map(([k, l]) => ({ sig: k, count: l.count, installs: l.installs.size, versions: [...l.versions], last: new Date(l.last).toISOString() })) };
 }
 
 function authorized(req, url) {
@@ -134,6 +153,7 @@ const PAGE = (data) => `<!doctype html><meta charset=utf-8><title>sarko analytic
 <h1>sarko analytics (last ${data.days} days)</h1><p>${data.installs} installs</p>
 <h2>Daily active installs</h2><table><tr><th>day</th><th>installs</th></tr>${Object.entries(data.daily_active).map(([d, n]) => `<tr><td>${d}</td><td>${n}</td></tr>`).join('')}</table>
 ${Object.entries(data.versions).map(([v, x]) => `<h2>${v}</h2><p>${x.installs} installs, ${x.starts} starts, ${x.crashes} crashes</p><table><tr><th>metric</th><th>n</th><th>median ms</th><th>p95 ms</th></tr>${Object.entries(x.timings).map(([k, t]) => `<tr><td>${k}</td><td>${t.n}</td><td>${t.median}</td><td>${t.p95}</td></tr>`).join('')}</table>`).join('')}
+<h2>Top errors and warnings</h2><table><tr><th>signature</th><th>installs</th><th>count</th><th>versions</th><th>last</th></tr>${data.top_logs.map((l) => `<tr><td>${l.sig.replace(/</g, '&lt;')}</td><td>${l.installs}</td><td>${l.count}</td><td>${l.versions.join(' ')}</td><td>${l.last}</td></tr>`).join('')}</table>
 <h2>Top crashes</h2><table><tr><th>where</th><th>count</th></tr>${data.top_crashes.map(([k, n]) => `<tr><td>${k.replace(/</g, '&lt;')}</td><td>${n}</td></tr>`).join('')}</table>`;
 
 const server = http.createServer((req, res) => {
