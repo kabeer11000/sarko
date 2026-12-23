@@ -109,6 +109,7 @@ fn boot(profile: &Path) -> (App, Arena) {
         chrome_buf: Vec::new(),
         chrome_dirty: true,
         content_dirty: true,
+        anim_frames: Default::default(),
         edit: None,
         w: W,
         h: H,

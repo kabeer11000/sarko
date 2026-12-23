@@ -185,6 +185,7 @@ pub fn main(a: &[String]) {
         chrome_buf: Vec::new(),
         chrome_dirty: false,
         content_dirty: true,
+        anim_frames: Default::default(),
         edit: None,
         w: w as usize,
         h: h as usize + CHROME_H,

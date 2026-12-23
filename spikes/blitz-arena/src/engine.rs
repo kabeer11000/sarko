@@ -234,6 +234,8 @@ pub struct App {
     pub chrome_buf: Vec<u32>,
     pub chrome_dirty: bool,
     pub content_dirty: bool,
+    /// Animation-only frames (anim/damage.rs).
+    pub anim_frames: crate::anim::damage::Frames,
     pub edit: Option<String>,
     pub w: usize,
     pub h: usize,
@@ -1026,10 +1028,52 @@ impl App {
         let w = self.w;
         let animating = self.render_tab(i, vp, (0, CHROME_H as u32, vw, vh), &mut buf[CHROME_H * w..]);
         crate::dnd::paint_overlay(self); // the drag image (src/dnd)
-        // Frames only while a CSS animation or transition runs (anim.rs).
-        if animating {
+        // Frames only while a CSS animation or transition runs (anim.rs). A whole-frame paint
+        // for another reason leaves where the animations paint unmeasured (anim/damage.rs).
+        let f = &mut self.anim_frames;
+        if !std::mem::take(&mut f.measured) {
+            f.last = None;
+        }
+        f.due = animating && f.split;
+        if animating && !f.split {
             self.content_dirty = true;
         }
+    }
+
+    /// A frame due only to running CSS animations (`anim_frames.due`, browser.rs): resolve
+    /// them. True if they paint inside the viewport (the caller paints the frame); false if
+    /// not: their events ran and the next such frame is due while they run (anim/damage.rs).
+    pub fn animation_frame_visible(&mut self) -> bool {
+        let i = self.active;
+        let dirty = self.content_dirty;
+        let open = self.check_gate(i);
+        self.content_dirty = dirty;
+        let (tab_id, Some(a), Some(root)) = (self.tabs[i].id, self.tabs[i].arena(), self.tabs[i].root()) else { return true };
+        if !open {
+            return true;
+        }
+        let p = root as *mut Root;
+        let (d, w, h) = a.enter(|| {
+            // SAFETY: p is the active tab's live root; page work runs inside its arena.
+            let r = unsafe { &mut *p };
+            r.doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: r.scroll });
+            crate::anim::resolve(tab_id, &mut r.doc);
+            let vp = r.doc.viewport();
+            let k = vp.scale_f64();
+            (crate::anim::damage::frame_damage(&r.doc), vp.window_size.0 as f64 / k, vp.window_size.1 as f64 / k)
+        });
+        let last = std::mem::replace(&mut self.anim_frames.last, Some((tab_id, d)));
+        // Unknown last position (after a whole-frame paint): paint once to measure it.
+        let Some((_, last)) = last.filter(|(t, _)| *t == tab_id) else {
+            self.anim_frames.measured = true;
+            return true;
+        };
+        if d.union(last).visible(w, h) {
+            self.anim_frames.measured = true;
+            return true;
+        }
+        self.anim_frames.due = a.enter(|| crate::anim::after_frame(p));
+        false
     }
 
     /// Style, lay out and paint tab `i` at viewport `vp` into `region` (x, y, w, h in the

@@ -72,6 +72,7 @@ impl Engine {
             chrome_buf: Vec::new(),
             chrome_dirty: false,
             content_dirty: false,
+            anim_frames: Default::default(),
             edit: None,
             w: 1024,
             h: 768 + CHROME_H,
