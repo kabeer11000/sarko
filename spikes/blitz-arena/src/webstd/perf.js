@@ -7,13 +7,21 @@
 // The clock is wall time (op 820, sub-ms) so a tab revived in another process keeps one
 // timeline; now() is coarsened to 0.1 ms (HR Time "coarsen time", not cross-origin isolated)
 // and never goes backwards. All state is in this realm's heap (the tab arena).
+// Workers evaluate it too (web/worker.rs hands over __sarko_perf): there it has no navigation
+// or paint timing and no legacy timing/navigation objects (those are [Exposed=Window]).
 // https://w3c.github.io/hr-time/ https://w3c.github.io/performance-timeline/
 // https://w3c.github.io/user-timing/ https://w3c.github.io/resource-timing/
 // https://w3c.github.io/navigation-timing/ https://w3c.github.io/paint-timing/
 (function () {
   const W = globalThis;
-  const dom = W.__sarko_webstd.hooks;
-  const { N, OP, report, task } = W.__sarko_webstd;
+  const win = !!W.__sarko_webstd;
+  const H = W.__sarko_webstd || W.__sarko_perf;
+  delete W.__sarko_perf;
+  const dom = H.hooks;
+  const N = H.N;
+  const OP = win ? H.OP : { now: 820 }; // prelude.js OP.now (webstd/observe.rs)
+  const report = win ? H.report : (e) => console.error(String(e));
+  const task = win ? H.task : (f) => setTimeout(f, 0);
   const S = new WeakMap(); // object -> internal slots
   const slot = (o) => { const s = S.get(o); if (!s) throw new TypeError('Illegal invocation'); return s; };
   const KEY = {};
@@ -61,7 +69,7 @@
   const LIMIT = { mark: Infinity, measure: Infinity, navigation: 1, paint: 2 };
   const buffers = { mark: [], measure: [], navigation: [], paint: [], resource: [] };
   const droppedCount = { mark: 0, measure: 0, navigation: 0, paint: 0, resource: 0 };
-  const SUPPORTED = Object.freeze(['mark', 'measure', 'navigation', 'paint', 'resource']);
+  const SUPPORTED = Object.freeze(win ? ['mark', 'measure', 'navigation', 'paint', 'resource'] : ['mark', 'measure', 'resource']);
   const byTime = (a, b) => S.get(a).startTime - S.get(b).startTime;
   const filter = (list, name, type) => list.filter((e) => { const s = S.get(e); return (name === undefined || s.name === name) && (type === undefined || s.entryType === type); }).sort(byTime);
   const allEntries = () => [].concat(...Object.values(buffers));
@@ -180,10 +188,10 @@
     nav.responseStatus = navInit[4];
   }
   // Engine hook: the document request's real timings (ms relative to timeOrigin, names as above).
-  W.__sarko_nav_timing = (_, json) => { try { Object.assign(nav, JSON.parse(json)); } catch (e) {} };
+  if (win) W.__sarko_nav_timing = (_, json) => { try { Object.assign(nav, JSON.parse(json)); } catch (e) {} };
   // DOMContentLoaded and load bracket the engine's lifecycle calls (prelude.js).
   const lifecycle = W.__sarko_lifecycle;
-  W.__sarko_lifecycle = (x, type) => {
+  if (win) W.__sarko_lifecycle = (x, type) => {
     if (type === 'DOMContentLoaded') { nav.domInteractive = nav.domContentLoadedEventStart = now(); lifecycle(x, type); nav.domContentLoadedEventEnd = now(); return; }
     if (type === 'load') {
       nav.domComplete = nav.loadEventStart = Math.max(now(), nav.domContentLoadedEventEnd);
@@ -218,7 +226,7 @@
   Object.defineProperty(PerformanceEntry.prototype, 'duration', { get: getter('duration', function () { const s = slot(this); return s === nav ? nav.loadEventEnd : s.duration; }), enumerable: true, configurable: true });
   nav.json = BASE.concat(RT_ATTRS, NT_ATTRS);
   const navEntry = entry(PerformanceNavigationTiming, nav);
-  buffers.navigation.push(navEntry);
+  if (win) buffers.navigation.push(navEntry);
 
   // Resource buffer (Resource Timing "add a PerformanceResourceTiming entry"), with the
   // secondary buffer and the resourcetimingbufferfull event.
@@ -268,7 +276,7 @@
   // Engine hook for page subresources (webstd/observe.rs resource): one call when the
   // response is complete. json: { name, initiatorType, start, responseStart, responseEnd (wall
   // ms), status, contentType, size }.
-  W.__sarko_resource = (_, json) => {
+  if (win) W.__sarko_resource = (_, json) => {
     let d;
     try { d = JSON.parse(json); } catch (e) { return; }
     const rel = (t) => Math.min(Math.max(coarse(t - origin), 0), now());
@@ -387,7 +395,7 @@
   const paint = (name, t) => queueEntry(entry(PerformancePaintTiming, { name, entryType: 'paint', startTime: t, duration: 0, json: BASE.concat(['paintTime', 'presentationTime']) }));
   // "mark paint timing", a rendering step until first-contentful-paint is reported.
   let fp = false;
-  (dom.renderSteps || (dom.renderSteps = [])).push((t) => {
+  if (win) (dom.renderSteps || (dom.renderSteps = [])).push((t) => {
     const root = W.document && W.document.documentElement;
     if (!root) return true;
     let level = painted(root);
@@ -397,7 +405,7 @@
     paint('first-contentful-paint', t);
     return false;
   });
-  N(OP.observe);
+  if (win) N(OP.observe);
 
   // ------------------------------------------------------------------ Performance
   const ET = W.EventTarget;
@@ -475,6 +483,11 @@
   }
   ops(Performance);
   for (const k of ['timeOrigin', 'timing', 'navigation', 'onresourcetimingbufferfull']) Object.defineProperty(Performance.prototype, k, { enumerable: true });
+  if (!win) {
+    delete Performance.prototype.timing;
+    delete Performance.prototype.navigation;
+    Object.defineProperty(Performance.prototype, 'toJSON', { value: function toJSON() { slot(this); return { timeOrigin: origin }; }, writable: true, enumerable: true, configurable: true });
+  }
   const perf = Object.create(Performance.prototype);
   S.set(perf, { onfull: null });
   // onresourcetimingbufferfull runs from prelude.js invoke (it reads target['on' + type]).
@@ -492,8 +505,8 @@
   len(PerformanceEntry, 0); len(PerformanceMark, 1); len(PerformanceObserver.prototype.observe, 0);
   for (const C of [Performance, PerformanceObserverEntryList]) len(C.prototype.getEntriesByName, 1);
   len(Performance.prototype.mark, 1); len(Performance.prototype.measure, 1); len(Performance.prototype.clearMarks, 0); len(Performance.prototype.clearMeasures, 0);
-  for (const C of [Performance, PerformanceEntry, PerformanceMark, PerformanceMeasure, PerformanceObserver, PerformanceObserverEntryList, PerformanceResourceTiming,
-    PerformanceNavigationTiming, PerformanceTiming, PerformanceNavigation, PerformancePaintTiming]) {
+  for (const C of [Performance, PerformanceEntry, PerformanceMark, PerformanceMeasure, PerformanceObserver, PerformanceObserverEntryList, PerformanceResourceTiming].concat(win ? [
+    PerformanceNavigationTiming, PerformanceTiming, PerformanceNavigation, PerformancePaintTiming] : [])) {
     Object.defineProperty(W, C.name, { value: C, writable: true, enumerable: false, configurable: true });
     Object.defineProperty(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
   }

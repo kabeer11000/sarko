@@ -22,7 +22,7 @@
     }
     return out;
   });
-  globalThis.Blob = globalThis.Blob || class Blob { constructor(parts) { this._t = (parts || []).join(''); this.size = this._t.length; } text() { return Promise.resolve(this._t); } };
+  // Blob: webstd/blob.js.
   globalThis.CSS = globalThis.CSS || { supports: () => true };
 })();
 

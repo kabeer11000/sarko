@@ -490,5 +490,6 @@
     Object.defineProperty(XMLHttpRequest.prototype, k, { value: i, enumerable: true });
   });
   globalThis.XMLHttpRequest = XMLHttpRequest;
-  globalThis.navigator.sendBeacon = function (url, data) { new URL(url, (globalThis.document && document.baseURI) || globalThis.location.href); /* TypeError when it does not parse */ startFetch(url, 'POST', bodyText(data), undefined, undefined, 'beacon').catch(() => {}); return true; };
+  // sendBeacon: Navigator only (WorkerNavigator has none).
+  if (globalThis.document) globalThis.navigator.sendBeacon = function (url, data) { new URL(url, (globalThis.document && document.baseURI) || globalThis.location.href); /* TypeError when it does not parse */ startFetch(url, 'POST', bodyText(data), undefined, undefined, 'beacon').catch(() => {}); return true; };
 })();
