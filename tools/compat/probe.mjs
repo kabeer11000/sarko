@@ -20,6 +20,8 @@ const pos = argv.filter(a => !a.startsWith('--') || a === '--edge');
 const [exe, url, outArg, ...exprs] = pos;
 const out = resolve(outArg);
 const edge = exe === '--edge';
+// --windowed: sarko with its window (as the owner runs it); Edge headed, its window off screen.
+const windowed = argv.includes('--windowed');
 const data = join(out, edge ? 'edge-profile' : 'sarko-data');
 rmSync(data, { recursive: true, force: true });
 mkdirSync(join(data, 'tmp'), { recursive: true });
@@ -27,8 +29,8 @@ const env = { ...process.env, SARKO_DATA: data, TMP: join(data, 'tmp'), TEMP: jo
 delete env.SARKO_JS;
 const fd = openSync(join(out, edge ? 'edge.log' : 'sarko.log'), 'w');
 const proc = edge
-  ? spawn(EDGE, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${data}`, '--no-first-run', '--hide-scrollbars', 'about:blank'], { stdio: 'ignore' })
-  : spawn(resolve(exe), ['--headless', '--remote-debugging-port=0', '--fresh'], { cwd: resolve(import.meta.dirname, '../..'), env, stdio: ['ignore', fd, fd], windowsHide: true });
+  ? spawn(EDGE, [...(windowed ? ['--window-position=-2600,-2600', '--window-size=1280,860'] : ['--headless=new']), '--remote-debugging-port=0', `--user-data-dir=${data}`, '--no-first-run', '--inprivate', '--disable-sync', '--hide-scrollbars', 'about:blank'], { stdio: 'ignore' })
+  : spawn(resolve(exe), [...(windowed ? [] : ['--headless']), '--remote-debugging-port=0', '--fresh'], { cwd: resolve(import.meta.dirname, '../..'), env, stdio: ['ignore', fd, fd], windowsHide: !windowed });
 closeSync(fd);
 let port;
 for (let t = 0; t < 60000 && !port; t += 100) {
