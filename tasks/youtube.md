@@ -240,6 +240,20 @@ tools: values via poll.mjs + an ad-hoc value probe, names via tools/compat/surfa
 Which of these BotGuard weighs is not observable. The fixable-without-faking group is the
 missing APIs, codecs and implementation leaks; the UA token and engine traits are owner calls.
 
+### conform-last cost: the walk, not the renames (2026-12-23)
+Naming the event handler and reflected-attribute accessors where they are made (computed
+accessor keys, prelude.js defineHandlers and bindings/reflect.js) cut the per-document renames
+from ~1100 to 640, but conform-last went only 18.2 -> 17.6 ms (7 alternating runs, same binary,
+loaded machine). Instrumented split of the pass: global walk ~7 ms (toStringTag 1.4, names 2.5,
+enumerability 1), interface prototypes: names ~3 ms, lengths ~4 ms (descriptor lookups for 805
+operations, 58 changed). Lookups of names the global lacks are slow because window's named-access
+proxy queries the document. The cost goes away only when the pass is deleted, which needs every
+remaining site fixed at its definition: 640 function names in ~15 boot scripts (fetch.js,
+media.js, platform.js, prelude.js, webstd/*, frames, gpu/web lazy getters, ...), 58 lengths,
+@@toStringTag on ~200 classes, non-enumerable interface objects (~180 globals), and a jstest
+check that lists offenders so they stay fixed. Alternative: the same pass in Rust over JSAPI
+(one file, no interpreter, no descriptor objects).
+
 ## Coordination (2026-12-23)
 Already implemented on the youtube branch (recaptcha's "Shared findings" lists some of these; do
 not redo them): BarProp locationbar/menubar/personalbar/scrollbars/statusbar/toolbar,
