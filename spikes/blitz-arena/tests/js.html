@@ -58,6 +58,7 @@ body { font-family: sans-serif; margin: 20px }
   for (const [o, k, d] of hooked) if (d) Object.defineProperty(o, k, d);
   const noArg = (f) => { try { f(); return false; } catch (e) { return e instanceof TypeError; } };
   check('postMessage without a message throws (window, MessagePort, Worker); undefined clones as undefined', noArg(() => window.postMessage()) && noArg(() => new MessageChannel().port1.postMessage()) && noArg(() => Worker.prototype.postMessage.call({})) && structuredClone(undefined) === undefined);
+  check('XMLHttpRequest: open() and setRequestHeader() need their arguments, send() needs OPENED', (() => { const x = new XMLHttpRequest(); const st = (f) => { try { f(); return false; } catch (e) { return e.name === 'InvalidStateError'; } }; return noArg(() => x.open()) && noArg(() => x.open('GET')) && st(() => x.send()) && st(() => x.setRequestHeader('a', 'b')) && (x.open('GET', '/'), noArg(() => x.setRequestHeader('a'))); })());
   check('named access calls no page-hooked builtin (no recursion)', hookOk === true && reentered === 0);
   const far = document.createElement('div'); far.style.cssText = 'position:absolute;left:0;top:1000px;width:40px;height:40px';
   document.body.appendChild(far); scrollTo(0, 900);
