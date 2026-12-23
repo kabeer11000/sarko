@@ -73,6 +73,7 @@ impl App {
     }
 
     pub fn pointer_down(&mut self, x: f32, y: f32, button: u8, mods: Mods) {
+        crate::caret::reset();
         crate::dnd::press(self, x, y, button); // a press may start an HTML drag (src/dnd)
         let (x, y) = self.page_xy(x, y);
         let (btn, bit) = button_of(button);

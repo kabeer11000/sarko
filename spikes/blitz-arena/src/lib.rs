@@ -48,6 +48,7 @@ pub mod gpu;
 pub mod html;
 pub mod imagecodec;
 pub mod input;
+pub mod caret; // caret blink phase (blitz_paint::SARKO_CARET_HIDDEN)
 // Process-model work in progress on branch agent/process; merged when it compiles.
 pub mod ipc;
 pub mod js;

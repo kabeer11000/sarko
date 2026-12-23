@@ -1083,6 +1083,10 @@ fn run() {
             app.chrome_dirty = true;
             app.content_dirty = true;
         }
+        // Caret blink (src/caret.rs): repaint only on a phase flip while a text control has focus.
+        if blitz_arena::caret::tick(&app, window.is_active()) {
+            app.content_dirty = true;
+        }
         let ctrl = window.is_key_down(Key::LeftCtrl) || window.is_key_down(Key::RightCtrl);
         let shift = window.is_key_down(Key::LeftShift) || window.is_key_down(Key::RightShift);
         let alt = window.is_key_down(Key::LeftAlt) || window.is_key_down(Key::RightAlt);
@@ -1438,7 +1442,7 @@ fn run() {
                 }
             } else {
                 blitz_arena::framelog::turn(t_frame.elapsed());
-                idle_update(&mut window, t_frame, app.next_js_due(), wheel_left != 0.0 || autoscroll != 0.0 || devtools.is_some() || app.polling());
+                idle_update(&mut window, t_frame, blitz_arena::caret::earliest(app.next_js_due(), blitz_arena::caret::next_due_ms()), wheel_left != 0.0 || autoscroll != 0.0 || devtools.is_some() || app.polling());
             }
             continue;
         }
@@ -1457,7 +1461,7 @@ fn run() {
             }
             app.shell.stats.frame(t_frame.elapsed().as_secs_f64() * 1000.0);
         } else {
-            idle_update(&mut window, t_frame, app.next_js_due(), wheel_left != 0.0 || autoscroll != 0.0 || devtools.is_some() || app.polling());
+            idle_update(&mut window, t_frame, blitz_arena::caret::earliest(app.next_js_due(), blitz_arena::caret::next_due_ms()), wheel_left != 0.0 || autoscroll != 0.0 || devtools.is_some() || app.polling());
         }
     }
     os_win::save_placement(&dir, hwnd);

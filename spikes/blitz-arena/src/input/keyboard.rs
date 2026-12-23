@@ -119,6 +119,7 @@ impl App {
     /// element is focused, or it moved focus / activated the focused element), in which case
     /// the shell should not apply its own binding (e.g. scrolling).
     pub fn key_down(&mut self, key: &str, code: &str, mods: Mods) -> bool {
+        crate::caret::reset(); // solid caret while typing
         if key == "Escape" && crate::dnd::cancel(self) {
             return true;
         }
@@ -181,6 +182,7 @@ impl App {
     /// Typed text (already layout-mapped characters, no control characters): one
     /// keydown/keypress/input/keyup sequence per character. Returns true if the page took it.
     pub fn text_input(&mut self, text: &str) -> bool {
+        crate::caret::reset();
         let mut took = false;
         for c in text.chars().filter(|c| !c.is_control()) {
             let mut b = [0u8; 4];

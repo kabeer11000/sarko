@@ -1320,6 +1320,7 @@ impl ElementCx<'_, '_> {
             // sarko patch: the caret of an editing host (contenteditable).
             if let Some((id, index)) = self.context.dom.caret
                 && id == self.node.id
+                && !crate::SARKO_CARET_HIDDEN.load(std::sync::atomic::Ordering::Relaxed)
             {
                 let color = self.style.get_inherited_text().color;
                 let caret = match &self.style.get_inherited_ui().caret_color.0 {
@@ -1368,7 +1369,8 @@ impl ElementCx<'_, '_> {
                         AntiAliasing::Enabled,
                     );
                 }
-                if let Some(cursor) = input_data.editor.cursor_geometry(1.5) {
+                // sarko patch: the caret blinks (crate::SARKO_CARET_HIDDEN).
+                if let Some(cursor) = input_data.editor.cursor_geometry(1.5).filter(|_| !crate::SARKO_CARET_HIDDEN.load(std::sync::atomic::Ordering::Relaxed)) {
                     let color = self.style.get_inherited_text().color;
                     let caret_color = match &self.style.get_inherited_ui().caret_color.0 {
                         ColorOrAuto::Auto => color,

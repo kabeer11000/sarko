@@ -47,6 +47,10 @@ pub type ExternalContent = fn(&BaseDocument, NodeId, f64, f64) -> Option<Scene>;
 // A fn pointer into the exe image (built without ASLR), never referenced from an arena.
 pub static EXTERNAL_CONTENT: std::sync::OnceLock<ExternalContent> = std::sync::OnceLock::new();
 
+/// sarko patch: caret blink phase, set by the embedder's blink timer (sarko src/caret.rs).
+/// While true, text inputs and editing hosts paint no caret. A plain flag, not arena data.
+pub static SARKO_CARET_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Paint a [`blitz_dom::BaseDocument`] by pushing drawing commands into
 /// an impl [`anyrender::PaintScene`].
 ///
