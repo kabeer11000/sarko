@@ -60,11 +60,15 @@ pub struct Settings {
     pub suggest: bool,
     /// Bookmarks bar (Ctrl+Shift+B) in place of the status row.
     pub bookmarks_bar: bool,
+    /// Anonymous usage statistics and error reports (src/telemetry.rs; restart).
+    pub telemetry: bool,
+    /// Install new releases automatically (src/update.rs).
+    pub updates: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { search: DEFAULT_SEARCH, restore: true, home: String::new(), idle_secs: 90, max_live: 0, cpu: false, layers: true, zoom: 1.0, theme: "system", hud: false, suggest: true, bookmarks_bar: false }
+        Settings { search: DEFAULT_SEARCH, restore: true, home: String::new(), idle_secs: 90, max_live: 0, cpu: false, layers: true, zoom: 1.0, theme: "system", hud: false, suggest: true, bookmarks_bar: false, telemetry: true, updates: true }
     }
 }
 
@@ -85,6 +89,8 @@ pub fn load(dir: &Path) -> Settings {
         hud: get("hud").is_some_and(|v| v == "on"),
         suggest: get("suggest").is_none_or(|v| v != "off"),
         bookmarks_bar: get("bookmarks-bar").is_some_and(|v| v == "on"),
+        telemetry: get("telemetry").is_none_or(|v| v != "off"),
+        updates: get("updates").is_none_or(|v| v != "off"),
     }
 }
 
@@ -105,6 +111,8 @@ pub fn save(dir: &Path, s: &Settings) {
             ("hud", on(s.hud)),
             ("suggest", on(s.suggest)),
             ("bookmarks-bar", on(s.bookmarks_bar)),
+            ("telemetry", on(s.telemetry)),
+            ("updates", on(s.updates)),
         ],
     );
 }
@@ -188,6 +196,8 @@ impl App {
             "s-hud" => s.hud = !s.hud,
             "s-suggest" => s.suggest = !s.suggest,
             "s-bmbar" => s.bookmarks_bar = !s.bookmarks_bar,
+            "s-telemetry" => s.telemetry = !s.telemetry,
+            "s-updates" => s.updates = !s.updates,
             "s-zoom-dec" | "s-zoom-inc" => {
                 let k = ZOOMS.iter().position(|&z| z >= s.zoom - 0.001).unwrap_or(7) as isize + if id == "s-zoom-inc" { 1 } else { -1 };
                 s.zoom = ZOOMS[k.clamp(0, ZOOMS.len() as isize - 1) as usize];
@@ -313,12 +323,14 @@ pub fn html(app: &App) -> String {
     body += &row("Debug HUD", "Frame times, memory, tabs; Ctrl+Shift+F", seg(sh, &[("s-hud".into(), if s.hud { "Shown" } else { "Hidden" }.into(), s.hud)]));
     body += "<h2>Privacy</h2>";
     body += &row("Clear browsing data", "History, cookies, cached files and site storage", b("s-clear", "Clear now"));
+    body += &row("Usage statistics", "Anonymous start times, crashes and error counts; never URLs or page content", seg(sh, &[("s-telemetry".into(), if s.telemetry { "On" } else { "Off" }.into(), s.telemetry)]));
+    body += &row("Automatic updates", "New releases install in the background", seg(sh, &[("s-updates".into(), if s.updates { "On" } else { "Off" }.into(), s.updates)]));
     body += "<h2>About sarko</h2>";
     let backend = app.renderer.as_ref().map_or("legacy (in-arena raster)", |r| r.backend());
     let profile = if cfg!(debug_assertions) { "debug" } else { "release" };
     let live = app.tabs.iter().filter(|t| matches!(t.state, State::Live(_))).count();
     for (k, v) in [
-        ("Version", format!("{} ({profile}, {} {})", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH)),
+        ("Version", format!("{} ({profile}, {} {})", crate::update::version(), std::env::consts::OS, std::env::consts::ARCH)),
         ("JavaScript", crate::js::engine_name().to_string()),
         ("Renderer", format!("{backend}, scale {:.2}", app.scale())),
         ("Tabs", format!("{} open, {live} live", app.tabs.len())),

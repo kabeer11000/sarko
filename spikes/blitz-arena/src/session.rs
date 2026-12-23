@@ -160,7 +160,9 @@ impl App {
             *n = format!("restored from disk: {n}");
         }
         let asleep = self.tabs.iter().filter(|t| matches!(t.state, State::Asleep(_))).count();
-        log::info!(target: "session", "restored {} tabs ({asleep} hibernated) in {:.1} ms", self.tabs.len(), t0.elapsed().as_secs_f64() * 1000.0);
+        let ms = t0.elapsed().as_secs_f64() * 1000.0;
+        log::info!(target: "session", "restored {} tabs ({asleep} hibernated) in {ms:.1} ms", self.tabs.len());
+        crate::telemetry::event("restore", Some(ms), Some(self.tabs.len() as u64), None);
         true
     }
 

@@ -240,6 +240,23 @@ fn client() -> Result<reqwest::blocking::Client, String> {
     Ok(c)
 }
 
+/// A client for the browser's own requests (updates, telemetry): same TLS and proxy as pages,
+/// but no cookie jar, no page headers, redirects followed, and `timeout` for the whole
+/// request (an update download takes longer than the page client's 30 s).
+pub fn plain_client(timeout: Duration) -> Result<reqwest::blocking::Client, String> {
+    let proxy = SETTINGS.read().unwrap_or_else(|e| e.into_inner()).proxy.clone();
+    let b = reqwest::blocking::Client::builder()
+        .tls_backend_preconfigured(tls_config()?)
+        .timeout(timeout)
+        .connect_timeout(Duration::from_secs(15))
+        .user_agent(concat!("sarko/", env!("CARGO_PKG_VERSION")));
+    let b = match proxy.as_deref().and_then(|p| reqwest::Proxy::all(p).ok()) {
+        Some(p) => b.proxy(p),
+        None => b.no_proxy(),
+    };
+    b.build().map_err(|e| format!("http client: {e}"))
+}
+
 /// Route every later request through `proxy` (`socks5h://127.0.0.1:9050`, `http://host:port`,
 /// ...), or directly with None. socks5h resolves host names at the proxy (what Tor needs).
 pub fn set_proxy(proxy: Option<&str>) -> Result<(), String> {

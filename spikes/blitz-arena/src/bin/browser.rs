@@ -972,7 +972,12 @@ fn run() {
         std::process::exit(0);
     }
     if !test_mode {
+        // A release exe outside its install folder installs itself and starts that copy.
+        if blitz_arena::install::run(&dir) {
+            std::process::exit(0);
+        }
         lock_profile(&dir);
+        blitz_arena::update::cleanup();
     }
     install_crash_report(&dir);
     log::debug!(target: "startup", "profile at {:.0} ms", common::since_process_start_ms());
@@ -1005,6 +1010,11 @@ fn run() {
     // reads them (GpuGuard, renderer, content processes); env vars set by hand still win.
     let settings = blitz_arena::chrome::settings::load(&dir);
     blitz_arena::chrome::settings::apply_env(&settings);
+    // Release builds only; both no-ops in development builds (src/update.rs, src/telemetry.rs).
+    if !test_mode {
+        blitz_arena::telemetry::init(&dir, settings.telemetry);
+        blitz_arena::update::start(settings.updates);
+    }
     // --proxy-server=[scheme://]host:port, as Chromium: every request through that proxy (the
     // quality gates' record/replay proxy, scripts/gate/replay.mjs).
     if let Some(p) = std::env::args().find_map(|a| a.strip_prefix("--proxy-server=").map(String::from)) {
@@ -1471,7 +1481,10 @@ fn run() {
                 app.shell.stats.present_ms = t_present.elapsed().as_secs_f64() * 1000.0;
                 if !first_frame {
                     first_frame = true;
-                    log::info!(target: "startup", "first frame {:.0} ms ({})", common::since_process_start_ms(), if cold { "cold" } else { "warm" });
+                    let ms = common::since_process_start_ms();
+                    let kind = if cold { "cold" } else { "warm" };
+                    log::info!(target: "startup", "first frame {ms:.0} ms ({kind})");
+                    blitz_arena::telemetry::event("start", Some(ms), Some(app.tabs.len() as u64), Some(kind));
                 }
                 if let Some(t) = restored.take().filter(|_| restore_trace) {
                     log::info!(target: "session", "restore: first frame {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
@@ -1547,6 +1560,7 @@ fn run() {
     os_win::save_placement(&dir, hwnd);
     gpu_guard.done(); // a clean exit is no GPU crash, however short the run
     app.save_session();
+    blitz_arena::telemetry::send(Duration::from_secs(3));
     drop(statics);
 }
 

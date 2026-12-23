@@ -80,3 +80,6 @@ mod render_mirror;
 mod render_compose;
 mod render_layers;
 pub mod web;
+pub mod install; // per-user self-install (Windows)
+pub mod telemetry;
+pub mod update; // release tag, self-update

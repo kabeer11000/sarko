@@ -73,10 +73,25 @@ Release builds are one self-contained exe: scripts/embed-smlayout.py embeds that
 the D3D12 shader compiler is compiled in (scripts/release-alpha.sh does both).
 
 
+Installing (Windows)
+--------------------
+
+Download sarko-<tag>-windows-x64.zip from the GitHub releases, unzip it and run sarko.exe.
+It installs itself for your user (no admin) to %LOCALAPPDATA%\Programs\sarko, adds Start
+menu and desktop shortcuts and starts from there. New releases then install in the
+background and run from the next start (Settings > Automatic updates). Remove it from
+Settings > Apps > Installed apps (your profile stays; the message says where).
+`sarko.exe --portable` (or SARKO_PORTABLE=1) runs it in place without installing.
+
+Release builds send anonymous usage statistics (start time, crashes, error counts; never URLs
+or page content) to services/analytics; off in Settings > Usage statistics or with
+SARKO_TELEMETRY=0. SARKO_UPDATE=0 turns update checks off.
+
+
 Running
 -------
 
-  browser.exe [--fresh] [url ...]
+  browser.exe [--fresh] [url ...]       (sarko.exe in releases)
 
   Ctrl+T / Ctrl+W  new tab / close tab (Ctrl+Shift+T reopens)
   Ctrl+L / Alt+D   focus the address bar (type a URL or a search)

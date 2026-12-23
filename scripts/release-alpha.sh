@@ -1,12 +1,16 @@
 #!/bin/bash
-# Publish an alpha prerelease to GitHub Releases. Run ONLY when the owner asks for a release.
-#   bash scripts/release-alpha.sh [--dry-run] [commit]
+# Publish an alpha release to GitHub Releases. Run ONLY when the owner asks for a release.
+#   bash scripts/release-alpha.sh [--dry-run] [commit]      (NOTES_FILE=<md> for the notes)
 # Never blocks ongoing work: it builds a pushed commit (default origin/master) in its own
 # worktree (E:/Software/sarko-wt/release) and target dir, so the main tree, other worktrees and
-# their builds are untouched; run it in the background. Builds release binaries (SpiderMonkey default, MSVC), runs the headless gates, packages
-# browser.exe + sarko_content.exe + sarko-host.exe + README into a zip (each exe self-contained:
-# SpiderMonkey layout embedded by scripts/embed-smlayout.py, DXC linked statically), tags
-# alpha-YYYYMMDD-N on master and creates a GitHub prerelease with `gh`.
+# their builds are untouched; run it in the background. Builds browser.exe with
+# SARKO_RELEASE_TAG (release identity: self-install, self-update, telemetry; src/update.rs),
+# self-contained (SpiderMonkey layout embedded by scripts/embed-smlayout.py, DXC linked
+# statically), runs the headless gates on the packaged exe, and publishes as the latest
+# release (the updater reads releases/latest):
+#   sarko-<tag>-windows-x64.zip       sarko.exe + README, for first installs
+#   sarko-windows-x64.exe.gz (+.sha256) what installed copies download to update
+# sarko_content.exe (SARKO_PROCESS=1) and sarko-host.exe (embedding) are not packaged.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 dry=${1:-}
@@ -19,35 +23,41 @@ git checkout -q --detach "$commit"
 
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-E:/Software/sarko/target-agents/release}
 export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}
-cargo build -p blitz-arena --release --bin browser --bin sarko_content --bin sarko-host
+n=1
+while git rev-parse -q --verify "refs/tags/alpha-$(date +%Y%m%d)-$n" >/dev/null || git ls-remote --exit-code -q origin "refs/tags/alpha-$(date +%Y%m%d)-$n" >/dev/null; do n=$((n + 1)); done
+tag="alpha-$(date +%Y%m%d)-$n"
+export SARKO_RELEASE_TAG=$tag
+cargo build -p blitz-arena --release --bin browser
 rel="$CARGO_TARGET_DIR/release"
-# One file per exe: embed the SpiderMonkey statics layout (parsed from the linker map that only
-# exists in the build dir). Patch the deps/ copies cargo links, then refresh the top-level ones.
-for b in browser sarko_content sarko_host; do
-  rm -f "$rel/deps/$b.smlayout"
-  python -I scripts/embed-smlayout.py "$rel/deps/$b.exe"
-done
-cp "$rel/deps/browser.exe" "$rel/browser.exe"
-cp "$rel/deps/sarko_content.exe" "$rel/sarko_content.exe"
-cp "$rel/deps/sarko_host.exe" "$rel/sarko-host.exe"
+# One file: embed the SpiderMonkey statics layout (parsed from the linker map that only exists
+# in the build dir) into the deps/ copy cargo links, then package that.
+rm -f "$rel/deps/browser.smlayout"
+python -I scripts/embed-smlayout.py "$rel/deps/browser.exe"
 
 data=$(mktemp -d -p "$CARGO_TARGET_DIR")  # E:, not the system temp dir
-n=1
-while git rev-parse -q --verify "refs/tags/alpha-$(date +%Y%m%d)-$n" >/dev/null; do n=$((n + 1)); done
-tag="alpha-$(date +%Y%m%d)-$n"
 pkg="$data/sarko-$tag-windows-x64"
 mkdir -p "$pkg"
-cp "$rel/browser.exe" "$rel/sarko_content.exe" "$rel/sarko-host.exe" README "$pkg/"
-# Gates on the packaged exe (no map or cache beside it, so the embedded layout is what runs):
-# a release never ships without a passing cross-process revive and JS test.
-SARKO_DATA="$data/st" "$pkg/browser.exe" --selftest > "$data/st.log" 2>&1 || true
+cp "$rel/deps/browser.exe" "$pkg/sarko.exe"
+cp README "$pkg/"
+# Gates on the packaged exe (no map or cache beside it, so the embedded layout is what runs;
+# test modes never install or update): a release never ships without a passing cross-process
+# revive and JS test.
+SARKO_DATA="$data/st" "$pkg/sarko.exe" --selftest > "$data/st.log" 2>&1 || true
 grep -q "tab 0 pixels identical to parent: true" "$data/st.log" || { echo "selftest failed: $data/st.log"; exit 1; }
-SARKO_DATA="$data/jt" "$pkg/browser.exe" --selftest --jstest > "$data/jt.log" 2>&1 || true
+SARKO_DATA="$data/jt" "$pkg/sarko.exe" --selftest --jstest > "$data/jt.log" 2>&1 || true
 grep -q "PASS" "$data/jt.log" && ! grep -q "FAIL" "$data/jt.log" || { echo "jstest failed: $data/jt.log"; exit 1; }
 
 (cd "$data" && powershell -NoProfile -Command "Compress-Archive -Path 'sarko-$tag-windows-x64' -DestinationPath 'sarko-$tag-windows-x64.zip'")
 zip="$data/sarko-$tag-windows-x64.zip"
-notes="Alpha build from $(git rev-parse --short "$commit"). Windows x64. Unzip and run browser.exe. Snapshots from other builds reload from their URL."
+gz="$data/sarko-windows-x64.exe.gz"
+gzip -9 -n -c "$pkg/sarko.exe" > "$gz"
+(cd "$data" && sha256sum sarko-windows-x64.exe.gz > sarko-windows-x64.exe.gz.sha256)
+notes_file=${NOTES_FILE:-}
+if [ -z "$notes_file" ]; then
+  notes_file="$data/notes.md"
+  echo "Alpha build from $(git rev-parse --short "$commit"). Windows x64: unzip and run sarko.exe; it installs itself and updates automatically." > "$notes_file"
+fi
+ls -l "$zip" "$gz"
 
 if [ "$dry" = --dry-run ]; then
   echo "dry run: would tag $tag and publish $zip"
@@ -55,5 +65,5 @@ if [ "$dry" = --dry-run ]; then
 fi
 git tag -a "$tag" -m "$tag" "$commit"
 git push origin "$tag"
-gh release create "$tag" "$zip" --prerelease --title "sarko $tag" --notes "$notes"
+gh release create "$tag" "$zip" "$gz" "$gz.sha256" --latest --title "sarko $tag" --notes-file "$notes_file"
 echo "published $tag"
