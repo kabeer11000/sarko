@@ -1,5 +1,22 @@
 # Lead handoff (resume point)
 
+## 2026-12-24 night (owner: health pass, perf, WPT; release by morning)
+- Released alpha-20261224-1 (01:47, SVG interfaces + merges) and alpha-20261224-2 (from 5031c6cf).
+- Landed (all gated: selftest, jstest 106/0, jsrevive, interaction, forms, anim, stencil):
+  IndexedDB + structured clone (659 -> 1079), XHR rewrite in webstd/xhr.js (257 -> 467),
+  font-load restyle (perf-load item 14), base URL cache, img.decode/Attr/namespace lookups
+  (dom/nodes +111), document.open (+44), caretPositionFromPoint (+13), anim JS only on events
+  (Wikipedia idle -12%). Notes: tasks/wpt-push.md (2026-12-24), tasks/perf-load.md (end).
+- Code-health audit: tasks/code-health.md (9 files over 800 lines, splits proposed, not done).
+- Measured, not landed: background JS compile (GitHub load -27%, races SpiderMonkey world
+  statics), modulepreload (slower). tasks/perf-load.md "load-time experiments".
+- Open findings: GitHub private memory 507 -> 740 MB vs the gate baseline (pre-existing, bisect);
+  Wikipedia idle 108 vs Edge 19 needs compositor-driven animations; loads are CPU-bound (JS
+  compile ~21% of GitHub's load).
+- WebRTC reference from the owner (tailrtc, AGPL: owner decision before porting): backlog.md.
+- C: 19 GB free (under the 25 GB floor): finished-stream dirs compositor-layers (5.0 GB),
+  workspace (3.6 GB), cl-base, *-base, release-ux-runs can go with the owner's OK.
+
 ## 2026-12-23 16:05 owner feedback round
 - Owner: Instagram typing STILL broken on alpha-3 (real logged-in session); Google Workspace and
   everyday apps slow and broken; table DOM APIs (insertRow etc.) missing; release experience bad
