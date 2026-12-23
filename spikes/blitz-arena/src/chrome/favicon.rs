@@ -1,6 +1,8 @@
 //! Favicons: fetched once per host with the shell's own `Fetcher` (system heap, never seen by
 //! tab arenas), normalised to a 32x32 PNG (SVG kept as is) and served to the chrome document
 //! through `ChromeNet` while it is built. The page's `<link rel=icon>` wins over /favicon.ico.
+//! Normalised icons are also kept in `<data>/favicons/<key>` so later runs and the internal
+//! pages (new tab tiles, bookmarks) have them without a fetch. ponytail: never refreshed.
 
 use crate::engine::{App, State, outside_copy};
 use crate::net::Fetcher;
@@ -27,6 +29,8 @@ pub struct Icons {
     /// Request id -> (host key, fallback URL if this one fails).
     reqs: HashMap<u32, (String, Option<String>)>,
     next: u32,
+    /// `<data>/favicons` (None: memory only).
+    dir: Option<std::path::PathBuf>,
 }
 
 /// (cache key, origin) of a page URL, None for non-http pages. The key is URL-path safe.
@@ -45,7 +49,26 @@ pub fn src(icons: &Icons, page_url: &str) -> Option<String> {
     matches!(icons.by_host.get(&k), Some(Slot::Ready(_))).then(|| format!("{SCHEME}{k}"))
 }
 
+/// `data:` URL of a page's favicon from memory or the disk cache (internal pages: they live in
+/// tab arenas and must not depend on the shell's cache after a revive).
+pub fn data_url(icons: &Icons, page_url: &str) -> Option<String> {
+    use base64::Engine;
+    let (k, _) = key(page_url)?;
+    let bytes = match icons.by_host.get(&k) {
+        Some(Slot::Ready(b)) => b.clone(),
+        _ => std::fs::read(icons.dir.as_ref()?.join(&k)).ok()?,
+    };
+    let mime = if bytes.starts_with(b"\x89PNG") { "image/png" } else { "image/svg+xml" };
+    Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
 impl Icons {
+    pub fn set_dir(&mut self, data: &std::path::Path) {
+        let d = data.join("favicons");
+        let _ = std::fs::create_dir_all(&d);
+        self.dir = Some(d);
+    }
+
     fn start(&mut self, host: String, url: String, fallback: Option<String>) {
         let id = self.next;
         self.next += 1;
@@ -80,9 +103,15 @@ pub fn tick(app: &mut App) -> bool {
         wanted.push((k, origin, linked));
     }
     let icons = &mut app.shell.icons;
+    let mut changed = false;
     for (k, origin, linked) in wanted {
         if icons.by_host.contains_key(&k) {
             continue; // two tabs on one host
+        }
+        if let Some(b) = icons.dir.as_ref().and_then(|d| std::fs::read(d.join(&k)).ok()) {
+            icons.by_host.insert(k, Slot::Ready(b));
+            changed = true;
+            continue;
         }
         icons.by_host.insert(k.clone(), Slot::Pending);
         let ico = format!("{origin}/favicon.ico");
@@ -91,14 +120,16 @@ pub fn tick(app: &mut App) -> bool {
             _ => icons.start(k, ico, None),
         }
     }
-    let Some(f) = &icons.fetcher else { return false };
+    let Some(f) = &icons.fetcher else { return changed };
     let done = f.poll();
-    let mut changed = false;
     for (_, id, res) in done {
         let Some((host, fallback)) = icons.reqs.remove(&id) else { continue };
         let icon = res.ok().filter(|r| r.status < 400 && r.body.len() <= MAX_BYTES).and_then(|r| normalise(&r.body));
         match (icon, fallback) {
             (Some(png), _) => {
+                if let Some(d) = &icons.dir {
+                    let _ = std::fs::write(d.join(&host), &png);
+                }
                 icons.by_host.insert(host, Slot::Ready(png));
                 changed = true;
             }

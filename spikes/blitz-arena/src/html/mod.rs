@@ -10,6 +10,7 @@
 //! Ops 1180..=1199 (CLAUDE.md "Shared registries").
 
 mod dates;
+pub(crate) use dates::civil_from_days; // history page day labels (chrome/pages.rs)
 pub(crate) mod forms;
 
 use crate::engine::Root;

@@ -12,13 +12,17 @@
 //! Sizes are CSS px; `App::ui_scale` converts to window pixels (DPI, owned by the text stream).
 
 pub mod commands;
+pub mod downloads;
 pub mod favicon;
 pub mod find;
 #[cfg_attr(not(windows), path = "frame_none.rs")]
 pub mod frame;
 mod html;
 pub mod hud;
+pub mod omnibox;
+pub mod pages;
 pub mod panel;
+pub mod profile;
 pub mod selftest;
 pub mod settings;
 pub mod win;
@@ -113,6 +117,15 @@ pub struct Shell {
     pub settings: settings::Settings,
     pub settings_open: bool,
     hud_at: Option<Instant>,
+    /// History, bookmarks, per-site zoom (profile.rs).
+    pub profile: profile::Profile,
+    /// Address bar suggestions (omnibox.rs).
+    pub omni: omnibox::Omni,
+    /// The next load comes from the chrome (may open sarko:// pages; pages.rs).
+    pub user_nav: bool,
+    /// Most sub-resources pending seen per loading tab id (load progress bar).
+    pub load_max: HashMap<u64, usize>,
+    downloads_at: Option<Instant>,
 }
 
 /// Root of the chrome arena: the bar and the popups, each with its region (CSS px).
@@ -132,7 +145,7 @@ impl Shell {
 
     /// A chrome popup draws over the content (it must be repainted under it when that changes).
     pub fn has_overlay(&self) -> bool {
-        self.menu.is_some() || self.find.is_some() || self.tip.is_some() || self.panel || self.settings_open || self.settings.hud
+        self.menu.is_some() || self.find.is_some() || self.tip.is_some() || self.panel || self.settings_open || self.settings.hud || !self.omni.items.is_empty()
     }
 
     /// Window pixels the diagnostics panel takes from the content area.
@@ -157,9 +170,10 @@ impl App {
         self.tab_zoom(self.active)
     }
 
-    /// Zoom of tab i: its own, else the default from the settings.
+    /// Zoom of tab i: an embedder's for that tab, else its site's, else the default.
     fn tab_zoom(&self, i: usize) -> f32 {
-        self.tabs.get(i).and_then(|t| self.shell.zoom.get(&t.id)).copied().unwrap_or(self.shell.settings.zoom)
+        let Some(t) = self.tabs.get(i) else { return self.shell.settings.zoom };
+        self.shell.zoom.get(&t.id).copied().or_else(|| self.shell.profile.site_zoom(t.url())).unwrap_or(self.shell.settings.zoom)
     }
 
     /// Viewport for tab `i`'s document: content size, DPI scale, the tab's zoom.
@@ -187,12 +201,18 @@ impl App {
             || self.shell.panel
             || self.shell.settings.hud
             || self.shell.drag.is_some()
+            || self.shell.omni.pending()
+            || downloads::running()
             || self.shell.hover_since.is_some_and(|t| t.elapsed().as_millis() < 700)
     }
 
     pub fn chrome_tick(&mut self) {
         let now = Instant::now();
         if self.tabs.iter().any(is_loading) {
+            for t in self.tabs.iter().filter(|t| is_loading(t)) {
+                let m = self.shell.load_max.entry(t.id).or_insert(0);
+                *m = (*m).max(t.pending);
+            }
             if self.shell.last_spin.is_none_or(|t| now.duration_since(t).as_millis() >= 80) {
                 self.shell.last_spin = Some(now);
                 self.shell.spin = self.shell.spin.wrapping_add(1);
@@ -200,6 +220,7 @@ impl App {
             }
         } else {
             self.shell.last_spin = None;
+            self.shell.load_max.clear();
         }
         // Tab tooltip after the pointer rests 600 ms on a tab.
         let want = self.shell.hover.as_deref().and_then(tab_of).filter(|_| self.shell.drag.is_none() && self.shell.menu.is_none());
@@ -225,16 +246,39 @@ impl App {
         if frame::take_changed() {
             self.chrome_dirty = true; // window button hover (frameless window)
         }
+        self.shell.profile.flush();
+        if self.shell.omni.pending() && self.omni_tick() {
+            self.chrome_dirty = true;
+        }
+        // Downloads: the toolbar button and an open sarko://downloads follow progress, at most
+        // twice a second.
+        if self.shell.downloads_at.is_none_or(|t| now.duration_since(t).as_millis() >= 500) && downloads::take_changed() {
+            self.shell.downloads_at = Some(now);
+            self.chrome_dirty = true;
+            for i in 0..self.tabs.len() {
+                if self.tabs[i].url() == pages::DOWNLOADS && !is_loading(&self.tabs[i]) && self.shown(i) {
+                    self.reload(i);
+                }
+            }
+        }
     }
 
     /// Rebuild the chrome documents in the chrome arena (call when `chrome_dirty`).
     pub fn render_chrome(&mut self) {
+        if self.edit.is_none() && !self.shell.omni.items.is_empty() {
+            self.shell.omni.clear(); // the field lost focus
+        }
         let s = self.ui_scale();
         let (wc, hc) = (self.w as f32 / s, self.h as f32 / s);
         let bar_html = html::bar(self, wc);
         let mut layers: Vec<((f32, f32, f32, f32), String)> = Vec::new();
         if self.shell.panel {
             layers.push(((0.0, hc - PANEL_H, wc, PANEL_H), panel::html(self, wc)));
+        }
+        if self.edit.is_some() && !self.shell.omni.items.is_empty() {
+            let (x, w) = omnibox::field_x(wc);
+            let (html, h) = omnibox::html(self);
+            layers.push(((x, 72.0, w, h), html));
         }
         if let Some(f) = &self.shell.find {
             let fw = 400f32.min(wc - 16.0);

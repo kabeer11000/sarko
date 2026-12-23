@@ -52,11 +52,15 @@ fn path(name: &str) -> &'static str {
         "win-restore" => "M5.5 3.5h7v7M3.5 5.5h7v7h-7z",
         "win-close" => "M3.5 3.5l9 9M12.5 3.5l-9 9",
         "gear" => "M8 5.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8zM8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1",
+        "star" | "star-on" => "M8 2.2l1.75 3.6 3.95.55-2.85 2.75.7 3.9L8 11.15 4.45 13l.7-3.9L2.3 6.35l3.95-.55z",
+        "tab" => "M2.5 4h11v8.5h-11zM2.5 6.8h11",
+        "download" => "M8 2.5v8M4.6 7.2 8 10.6l3.4-3.4M3 13.5h10",
+        "history" => "M8 2.2a5.8 5.8 0 1 0 0 11.6A5.8 5.8 0 0 0 8 2.2zM8 5v3.3l2.2 1.4",
         _ => "",
     }
 }
 
-const FILLED: [&str; 1] = ["moon"];
+const FILLED: [&str; 2] = ["moon", "star-on"];
 
 /// An inline SVG icon. Colours are literal: Blitz hands the subtree to usvg, which does not
 /// see the page's `color`, so `currentColor` would be black.
@@ -190,6 +194,9 @@ fn tab_icon(app: &App, i: usize) -> String {
     if is_loading(t) {
         return spinner(&app.shell);
     }
+    if t.url().starts_with("sarko:") {
+        return icon("spark", colour(&app.shell, "accent"), 16);
+    }
     if let Some(src) = super::favicon::src(&app.shell.icons, t.url()) {
         return format!("<img src='{}' width='16' height='16'>", esc(&src));
     }
@@ -274,11 +281,14 @@ pub fn bar(app: &App, wc: f32) -> String {
     let off = |on: bool| if on { "" } else { " off" };
     let (url_html, url_class) = match &app.edit {
         Some(e) if sh.select_all && !e.is_empty() => (format!("<span class='selall'>{}</span><span class='caret'></span>", esc(e)), "edit"),
+        Some(e) if !sh.omni.inline.is_empty() => (format!("{}<span class='selall'>{}</span>", esc(e), esc(&sh.omni.inline)), "edit"),
+        Some(e) if e.is_empty() => (format!("<span class='caret'></span><span class='ph'>{}</span>", esc(&placeholder(app))), "edit"),
         Some(e) => {
             let c = sh.caret.min(e.chars().count());
             let (a, b): (String, String) = (e.chars().take(c).collect(), e.chars().skip(c).collect());
             (format!("{}<span class='caret'></span>{}", esc(&a), esc(&b)), "edit")
         }
+        None if tab.url() == super::pages::NEWTAB => (format!("<span class='ph'>{}</span>", esc(&placeholder(app))), if sh.hover.as_deref() == Some("url") { "hov" } else { "" }),
         None => {
             // Host in full colour, the rest muted (like other browsers do).
             let u = tab.url();
@@ -312,6 +322,26 @@ pub fn bar(app: &App, wc: f32) -> String {
         String::new()
     };
     let reload = if loading { ("stop", "stop") } else { ("reload", "reload") };
+    let star = if app.edit.is_none() && super::profile::recordable(tab.url()) {
+        let on = sh.profile.bookmarked(tab.url());
+        let ink = if on { colour(sh, "accent") } else { colour(sh, "muted") };
+        format!("<span class='star{}' id='star'>{}</span>", hov("star"), icon(if on { "star-on" } else { "star" }, ink, 16))
+    } else {
+        String::new()
+    };
+    let progress = match load_progress(app) {
+        Some(p) => format!("<div class='prog' style='width:{:.1}%'></div>", p * 100.0),
+        None => String::new(),
+    };
+    let dl = match super::downloads::summary() {
+        (false, ..) => String::new(),
+        (true, running, frac) => {
+            let ink = if running > 0 { colour(sh, "accent") } else { text };
+            let bar = if running == 0 { String::new() } else { format!("<span class='dlbar'><span style='width:{:.0}%'></span></span>", frac.unwrap_or(0.3) * 100.0) };
+            format!("<span class='btn{}' id='dl'>{}{bar}</span>", hov("dl"), icon("download", ink, 16))
+        }
+    };
+    let info = if sh.settings.bookmarks_bar { bookmarks_bar(app) } else { format!("<div class=\"info\"><span class=\"status\">{status}</span>{errors}</div>") };
     format!(
         r#"<html><head><style>{base}
 body {{ background: var(--strip); }}
@@ -356,14 +386,27 @@ body {{ background: var(--strip); }}
 .status {{ flex: 1; overflow: hidden }}
 .err {{ color: var(--warn); margin-left: 12px }}
 .err.hov {{ text-decoration: underline }}
+.ph {{ color: var(--muted) }}
+.star {{ margin-left: auto; padding-left: 8px; display: flex; flex-shrink: 0 }}
+.star.hov {{ opacity: 0.7 }}
+.bar {{ position: relative }}
+.prog {{ position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent) }}
+#dl {{ position: relative }}
+.dlbar {{ position: absolute; left: 6px; right: 6px; bottom: 3px; height: 2px; background: var(--line) }}
+.dlbar span {{ display: block; height: 2px; background: var(--accent) }}
+.bmbar {{ padding: 0 4px }}
+.bmi {{ display: flex; align-items: center; height: 16px; padding: 0 6px; border-radius: 4px; margin-right: 2px; color: var(--text); max-width: 160px; overflow: hidden }}
+.bmi.hov {{ background: var(--btn-hover) }}
+.bmi img, .bmi svg {{ margin-right: 4px; flex-shrink: 0 }}
+.bmhint {{ flex: 1; text-align: right; overflow: hidden }}
 </style></head><body>
 <div class="tabs" id="strip">{tabs}{arrows}<span class="btn{new_hov}" id="new">{plus}</span>{winb}</div>
 <div class="bar">
 <span class="btn{back_off}{back_hov}" id="back">{back}</span><span class="btn{fwd_off}{fwd_hov}" id="fwd">{fwd}</span><span class="btn{rl_hov}" id="{rl_id}">{rl}</span>
-<div id="url" class="{url_class}"><span class="scheme">{sicon}{slabel}</span>{url_html}{zoom_badge}</div>
-<span class="btn{hib_hov}" id="hib">{moon}</span><span class="btn{panel_on}{panel_hov}" id="panel">{pulse}</span><span class="btn{menu_on}{menu_hov}" id="menu">{dots}</span>
+<div id="url" class="{url_class}"><span class="scheme">{sicon}{slabel}</span>{url_html}{zoom_badge}{star}</div>
+{dl}<span class="btn{hib_hov}" id="hib">{moon}</span><span class="btn{panel_on}{panel_hov}" id="panel">{pulse}</span><span class="btn{menu_on}{menu_hov}" id="menu">{dots}</span>{progress}
 </div>
-<div class="info"><span class="status">{status}</span>{errors}</div>
+{info}
 </body></html>"#,
         base = base_css(sh),
         winb = window_buttons(sh),
@@ -405,7 +448,7 @@ fn entries(app: &App, kind: MenuKind) -> Vec<(String, String, &'static str, bool
             if asleep {
                 v.push(e(&format!("m-wake-{i}"), "Wake tab", "", true));
             } else if i == app.active {
-                v.push(e("m-roundtrip", "Hibernate and revive", "Ctrl+H", !is_loading(t)));
+                v.push(e("m-roundtrip", "Hibernate and revive", "Ctrl+Alt+H", !is_loading(t)));
             } else {
                 v.push(e(&format!("m-sleep-{i}"), "Hibernate tab", "", matches!(t.state, State::Live(_)) && !is_loading(t)));
             }
@@ -421,7 +464,13 @@ fn entries(app: &App, kind: MenuKind) -> Vec<(String, String, &'static str, bool
             e("m-new", "New tab", "Ctrl+T", true),
             e("m-reopen", "Reopen closed tab", "Ctrl+Shift+T", reopen),
             sep(),
-            e("m-roundtrip", "Hibernate and revive this tab", "Ctrl+H", !is_loading(&app.tabs[app.active])),
+            e("m-history", "History", "Ctrl+H", true),
+            e("m-downloads", "Downloads", "Ctrl+J", true),
+            e("m-bookmarks", "Bookmarks", "Ctrl+Shift+O", true),
+            e("m-star", if app.shell.profile.bookmarked(app.tabs[app.active].url()) { "Remove bookmark" } else { "Bookmark this tab" }, "Ctrl+D", super::profile::recordable(app.tabs[app.active].url())),
+            e("m-bmbar", if app.shell.settings.bookmarks_bar { "Hide bookmarks bar" } else { "Show bookmarks bar" }, "Ctrl+Shift+B", true),
+            sep(),
+            e("m-roundtrip", "Hibernate and revive this tab", "Ctrl+Alt+H", !is_loading(&app.tabs[app.active])),
             e("m-sleep-bg", "Hibernate background tabs", "Ctrl+Shift+H", others_live),
             sep(),
             e("m-find", "Find in page", "Ctrl+F", true),
@@ -537,4 +586,46 @@ div {{ white-space: nowrap; overflow: hidden }}
         esc(&state),
         base = base_css(&app.shell)
     )
+}
+
+/// Address bar hint while it is empty.
+fn placeholder(app: &App) -> String {
+    let engine = super::settings::ENGINES[app.shell.settings.search.min(super::settings::ENGINES.len() - 1)].0;
+    format!("Search {engine} or type a URL")
+}
+
+/// Load progress of the active tab, 0..1, None when it is not loading. The document request
+/// counts for the first 30%, the sub-resources (pending vs the most seen pending) for the rest.
+fn load_progress(app: &App) -> Option<f64> {
+    let t = &app.tabs[app.active];
+    if !is_loading(t) {
+        return None;
+    }
+    if t.doc_req.is_some() {
+        return Some(0.12 + (app.shell.spin % 12) as f64 * 0.01);
+    }
+    let max = app.shell.load_max.get(&t.id).copied().unwrap_or(t.pending).max(t.pending).max(1);
+    Some(0.3 + 0.7 * (1.0 - t.pending as f64 / max as f64))
+}
+
+/// The bookmarks bar, in the status row's place (the chrome height is fixed): one chip per
+/// bookmark, the hovered link's URL at the right.
+fn bookmarks_bar(app: &App) -> String {
+    let sh = &app.shell;
+    let mut out = String::from("<div class='info bmbar'>");
+    for (k, b) in sh.profile.bookmarks.iter().enumerate().take(30) {
+        let id = format!("bm-{k}");
+        let ic = match super::favicon::src(&sh.icons, &b.url) {
+            Some(src) => format!("<img src='{}' width='12' height='12'>", esc(&src)),
+            None => icon("globe", colour(sh, "muted"), 12),
+        };
+        let name = if b.title.is_empty() { super::profile::site(&b.url) } else { &b.title };
+        let hov = if sh.hover.as_deref() == Some(id.as_str()) { " hov" } else { "" };
+        out += &format!("<span class='bmi{hov}' id='{id}'>{ic}{}</span>", esc(&ellipsize(name, 24)));
+    }
+    if sh.profile.bookmarks.is_empty() {
+        out += "<span>Bookmarks appear here: press Ctrl+D or the star to add one.</span>";
+    }
+    let hint = app.hover.as_deref().map(esc).unwrap_or_default();
+    out + &format!("<span class='bmhint'>{hint}</span></div>")
 }

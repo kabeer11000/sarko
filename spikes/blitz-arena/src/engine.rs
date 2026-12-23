@@ -167,14 +167,26 @@ pub fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
+/// What the address bar does with typed text: a URL as typed, a host (+ path) over https,
+/// local hosts over http, else a search with the chosen engine. A leading "?" forces a search;
+/// a host needs a non-numeric top-level label of 2+ letters ("3.14" and "file.1" search) unless
+/// it is a full IPv4 address.
 pub fn normalize_url(input: &str) -> String {
     let s = input.trim();
     let host = s.split(['/', '?', '#']).next().unwrap_or_default();
-    if s.contains("://") || s.starts_with("about:") || s.starts_with("file:") || s.starts_with("data:") {
+    let name = host.rsplit_once('@').map_or(host, |(_, h)| h).split(':').next().unwrap_or_default();
+    let tld = name.rsplit('.').next().unwrap_or_default();
+    let ipv4 = name.split('.').count() == 4 && name.split('.').all(|p| p.parse::<u8>().is_ok());
+    let hostish = name.contains('.') && !name.ends_with('.') && !name.starts_with('.') && (ipv4 || (tld.len() >= 2 && tld.chars().all(|c| c.is_alphabetic() || c == '-')));
+    let scheme = s.split_once(':').is_some_and(|(sc, rest)| matches!(sc.to_ascii_lowercase().as_str(), "about" | "file" | "data" | "sarko") && !rest.is_empty());
+    if s.starts_with('?') {
+        let q: String = url::form_urlencoded::byte_serialize(s[1..].trim().as_bytes()).collect();
+        crate::chrome::settings::search_url(&q)
+    } else if s.contains("://") || scheme {
         s.to_string()
-    } else if host.starts_with("localhost") || host.starts_with("127.") || host.starts_with('[') {
+    } else if (name == "localhost" || name.starts_with("127.") || host.starts_with('[')) && !s.contains(' ') {
         format!("http://{s}")
-    } else if (host.contains('.') && !host.ends_with('.')) && !s.contains(' ') {
+    } else if hostish && !s.contains(char::is_whitespace) {
         format!("https://{s}")
     } else {
         let q: String = url::form_urlencoded::byte_serialize(s.as_bytes()).collect();
@@ -195,7 +207,7 @@ kbd { background: #e9ebf1; border-radius: 4px; padding: 1px 6px; font-family: mo
 </style></head><body><div class="wrap">
 <h1>sarko on Blitz</h1>
 <p>Every tab is one memory arena: Stylo styles, Taffy and Parley lay out, Vello paints, SpiderMonkey
-runs scripts. Press <kbd>Ctrl+H</kbd> (or the moon button) to hibernate a tab to disk and revive
+runs scripts. Press <kbd>Ctrl+Alt+H</kbd> (or the moon button) to hibernate a tab to disk and revive
 it, or close the window and start again: tabs come back from their snapshots.</p>
 <div class="sites">
 <a href="https://example.com/">example.com<span>simple</span></a>
@@ -308,6 +320,23 @@ impl App {
     /// NoCache, hard reload = Reload (its sub-resources too), back/forward = ForceCache after
     /// the back/forward cache (bfcache.rs) had no page for the entry.
     pub fn load_mode(&mut self, i: usize, url: String, push: bool, referrer: Option<String>, mode: net::CacheMode) {
+        // Internal pages (chrome/pages.rs): only from the chrome or another internal page; their
+        // action URLs run here and name the page to show instead.
+        let (mut url, mut push) = (url, push);
+        let user = std::mem::take(&mut self.shell.user_nav);
+        if url.starts_with("sarko:") {
+            if !user && !self.tabs[i].url().starts_with("sarko:") {
+                self.status = format!("blocked navigation to {url}");
+                return;
+            }
+            match crate::chrome::pages::intercept(self, &url) {
+                Some((u, replace)) => {
+                    url = u;
+                    push &= !replace;
+                }
+                None => return,
+            }
+        }
         // Forms/navigation hook (src/forms): fragment navigation and history traversal within the document.
         if crate::forms::same_document(self, i, &url, push) {
             return;
@@ -327,6 +356,7 @@ impl App {
             crate::bfcache::prune(self, self.tabs[i].id, self.tabs[i].hist);
         }
         net::set_tab_cache_mode(self.tabs[i].id, if mode == net::CacheMode::Reload { mode } else { net::CacheMode::Default });
+        let page = if url == HOME { Some(START_PAGE.to_string()) } else { crate::chrome::pages::html(self, &url) };
         let tab = &mut self.tabs[i];
         if push {
             tab.history.truncate(tab.hist + 1);
@@ -342,15 +372,15 @@ impl App {
         self.next_req += 1;
         tab.doc_req = Some(id);
         self.doc_reqs.insert(id, tab.id);
-        if url == HOME {
-            let res = Ok(net::Response { url: url.clone(), status: 200, content_type: "text/html".into(), body: START_PAGE.as_bytes().to_vec(), headers: Vec::new() });
+        if let Some(body) = page {
+            let res = Ok(net::Response { url: url.clone(), status: 200, content_type: "text/html".into(), body: body.into_bytes(), headers: Vec::new() });
             self.document_arrived(i, &res);
         } else {
             let mut headers: Vec<(String, String)> = referrer.filter(|r| r.starts_with("http")).map(|r| ("referer".to_string(), r)).into_iter().collect();
             if mode != net::CacheMode::Default {
                 headers.push(mode.header());
             }
-            self.fetcher.start_kind_with(tab.id, id, url, "GET".into(), None, headers, "document");
+            self.fetcher.start_kind_with(self.tabs[i].id, id, url, "GET".into(), None, headers, "document");
         }
         self.chrome_dirty = true;
     }
@@ -427,11 +457,7 @@ impl App {
                 };
                 (html, r.url.clone(), Some(enc))
             }
-            Err(e) => (
-                format!("<title>Problem loading page</title><body style='font-family:sans-serif;padding:40px'><h1>Problem loading page</h1><p>{}</p></body>", esc(e)),
-                self.tabs[i].url().to_string(),
-                None,
-            ),
+            Err(e) => (crate::chrome::pages::error_page(self, self.tabs[i].url(), e), self.tabs[i].url().to_string(), None), // chrome/pages.rs
         };
         if url.starts_with("http") && !crate::loading::legacy() {
             self.preload(i, &html, &url);
@@ -493,6 +519,9 @@ impl App {
         if js {
             arena.enter(|| crate::jsdom::run_scripts(p));
         }
+        if res.is_ok() {
+            crate::arena::outside(|| self.shell.profile.visit(&url, &self.tabs[i].title)); // history (chrome/profile.rs)
+        }
         let tab = &mut self.tabs[i];
         tab.load.t.scripts_ms = t_scripts.elapsed().as_secs_f64() * 1000.0;
         tab.load.t.js_ms = tab.load.t.scripts_ms;
@@ -516,6 +545,7 @@ impl App {
             .map(|n| n.text_content().split_whitespace().collect::<Vec<_>>().join(" "));
         if let Some(t) = title.filter(|t| !t.is_empty()) {
             let t = outside_copy(&t);
+            crate::arena::outside(|| self.shell.profile.title(self.tabs[i].url(), &t)); // history (chrome/profile.rs)
             self.tabs[i].title = t;
         }
     }
@@ -1247,6 +1277,7 @@ impl App {
             out += &format!("{slot}\t{}\t{}\n", t.hist, t.history.join("\u{1f}"));
         }
         let _ = std::fs::write(self.dir.join("session.txt"), out);
+        self.shell.profile.flush(); // history (chrome/profile.rs)
     }
 
     pub fn restore_session(&mut self) -> bool {
