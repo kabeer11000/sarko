@@ -926,7 +926,8 @@ fn run() {
     let chrome = Arena::create().expect("chrome arena");
 
     blitz_arena::anim::init_reduced_motion();
-    let selftest = std::env::args().find(|a| a.starts_with("--selftest"));
+    // --probe runs inside the headless selftest app; alone it used to open a normal window.
+    let selftest = std::env::args().find(|a| a.starts_with("--selftest")).or_else(|| std::env::args().any(|a| a == "--probe").then(|| "--selftest".to_string()));
     if selftest.as_deref() == Some("--selftest") && std::env::args().any(|a| a == "--process") {
         let Some(exe) = proc_mode::content_exe() else {
             println!("process selftest: sarko_content.exe must be built beside this exe");
