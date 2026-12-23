@@ -150,7 +150,7 @@ impl Mirror {
 
 /// `src` at half size (rounded up; edge pixels repeat): each pixel the mean of a 2x2 block,
 /// premultiplied (straight-alpha averaging bleeds the color of transparent pixels into edges).
-fn half(src: &ImageData) -> ImageData {
+pub(crate) fn half(src: &ImageData) -> ImageData {
     let (w, h) = (src.width as usize, src.height as usize);
     let (nw, nh) = (w.div_ceil(2), h.div_ceil(2));
     let data = src.data.data();

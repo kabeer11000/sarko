@@ -36,6 +36,9 @@ pub(crate) struct Frame {
     pub keeps: Vec<u64>,
     pub w: u32,
     pub h: u32,
+    /// Only this rectangle (x, y, w, h device px) of the scene is new: a partial repaint
+    /// (render.rs paint_document_partial); the rest of the shown frame stays.
+    pub partial: Option<(u32, u32, u32, u32)>,
     /// Render-side phase times of this frame (filled by `GpuRender::frame`).
     pub times: RenderTimes,
 }
@@ -60,6 +63,7 @@ impl Frame {
     /// Forget what was painted (a region painted twice before present).
     pub(crate) fn clear(&mut self) {
         self.layers = None;
+        self.partial = None;
         self.scene.reset();
         self.jobs.clear();
         self.keeps.clear();
@@ -170,6 +174,17 @@ impl GpuRender {
         }
     }
 
+    /// Release what is cheap to rebuild (window minimized): pooled filter textures, then let
+    /// wgpu free them. Item textures stay: re-rendering them is the restore cost, and dropping
+    /// them saved nothing measurable on top (tasks/tab-economy.md R3).
+    pub(crate) fn trim(&mut self) {
+        if let Some(fx) = &mut self.fx {
+            fx.trim();
+        }
+        self.in_flight.clear();
+        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+    }
+
     /// Frames that pass the guard land in `v` from now on (Renderer::set_output: a canvas
     /// host's per-view texture). Clears the resize repaint: `v` keeps its pixels, and offscreen
     /// targets without readback set `repaint` nowhere else.
@@ -225,7 +240,9 @@ impl GpuRender {
         f.jobs.clear();
         f.keeps.clear();
         let (device, queue) = (&self.device, &self.queue);
-        let params = vello::RenderParams { base_color: Color::WHITE, width: w, height: h, antialiasing_method: vello::AaConfig::Area };
+        // A partial repaint renders only up to its rectangle's far corner (fewer tiles).
+        let (rw, rh) = f.partial.map_or((w, h), |(x, y, pw, ph)| ((x + pw).min(w), (y + ph).min(h)));
+        let params = vello::RenderParams { base_color: Color::WHITE, width: rw, height: rh, antialiasing_method: vello::AaConfig::Area };
         let (Target::Surface { view, .. } | Target::Offscreen { view, .. }) = &self.target;
         if std::env::var_os("SARKO_RENDER_TRACE").is_some() {
             let e = f.scene.encoding();
@@ -239,7 +256,8 @@ impl GpuRender {
             fx.end_frame(&mut self.vello);
         }
         let mut enc = device.create_command_encoder(&Default::default());
-        self.guard.finish(device, &mut enc, view, &self.shown, (w, h));
+        let rect = f.partial.take().unwrap_or((0, 0, w, h));
+        self.guard.finish(device, queue, &mut enc, view, &self.shown, (w, h), rect);
         let index = queue.submit([enc.finish()]);
         self.guard.submitted();
         f.times.vello = ms(t);
@@ -319,6 +337,7 @@ impl GpuRender {
 enum Msg {
     Frame(Frame),
     Resize(u32, u32),
+    Trim,
 }
 
 /// What the render thread reports back without blocking the main thread.
@@ -360,14 +379,17 @@ impl RenderThread {
                     {
                         let _ = p.finish(&path);
                     }
-                    // While idle, still read the counters of finished frames: a held-back frame
-                    // must be repainted even if nothing else changes.
-                    match rx.recv_timeout(std::time::Duration::from_millis(16)) {
+                    // While frames are in flight, still read their counters: a held-back frame
+                    // must be repainted even if nothing else changes. With none in flight
+                    // (idle) wait for the next message without waking.
+                    let msg = if r.in_flight.is_empty() { rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected) } else { rx.recv_timeout(std::time::Duration::from_millis(16)) };
+                    match msg {
                         Ok(Msg::Frame(mut f)) => {
                             r.frame(&mut f, &mut []);
                             let _ = back_tx.send(f);
                         }
                         Ok(Msg::Resize(w, h)) => r.resize(w, h),
+                        Ok(Msg::Trim) => r.trim(),
                         Err(mpsc::RecvTimeoutError::Timeout) => {}
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     }
@@ -397,6 +419,12 @@ impl RenderThread {
     pub(crate) fn resize(&self, w: u32, h: u32) {
         if let Some(tx) = &self.tx {
             let _ = tx.send(Msg::Resize(w, h));
+        }
+    }
+
+    pub(crate) fn trim(&self) {
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(Msg::Trim);
         }
     }
 

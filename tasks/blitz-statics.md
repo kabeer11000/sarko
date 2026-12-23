@@ -82,7 +82,9 @@ in our configuration.
 - vendor/servo_arc: `sarko_seal_range`; `is_static` / `is_unique` / `clone` honour it.
 - vendor/string_cache: `sarko_seal_range`; atom `clone` / `drop` skip sealed entries.
 - vendor/fontique: counters at module level, `sarko_id_counters` / `sarko_restore_id_counters`
-  (covers the Blob counter too).
+  (covers the Blob counter too). Because these counters grow with every document, nothing may
+  order by id: `register_fonts` used to return families in HashMap (id) order, which made
+  fallback lists depend on document history; it now returns scan order (tasks/wpt-css2.md 3).
 - vendor/linebender_resource_handle: `sarko_id_counter` / `sarko_restore_id_counter`.
 
 Verification (spike, `cargo build -p blitz-arena --release`, `target/release/blitz-arena.exe`):
@@ -265,3 +267,8 @@ still there), a revive in another process dangles.
   unused 4th word of a 32-byte `Component::AttributeInNoNamespace` (enum padding with stack
   garbage, never read; the same pattern appears in stylesheet selectors without the cache).
 - `Node::child_index_hint` (AtomicU32): plain per-node data, a verified hint; nothing global.
+- Lazy images (tab-economy R4, d1a22736): `blitz_dom::SARKO_IMAGE_{DECODER,PIXELS,PRIME,CACHE}`
+  (OnceLock of fn pointers into the exe), set once by `imagecodec::install()` from `engine::prewarm`,
+  outside every arena; arena data never holds them. `imagecodec.rs` `PIXELS`/`DECODED` (Mutex,
+  system heap, outside arenas): decoded-pixel caches keyed by content hash, 256 MB cap, swept after
+  5 s unused; rebuilt on demand after revive (invariant 4). Arena keeps only encoded bytes + key.

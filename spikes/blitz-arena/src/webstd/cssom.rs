@@ -72,6 +72,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 // Rules change style without a DOM change: the next forced reflow must resolve,
                 // and a frame callback that only edits rules must still repaint (jsdom run_frame).
                 d.forced_layout_key = (u64::MAX, u64::MAX);
+                d.sarko_forced_style_key = (u64::MAX, u64::MAX);
                 // SAFETY: `p` is the live root of the calling page (jsdom::native contract); the
                 // write goes to a field disjoint from the `doc` borrow.
                 unsafe { (*p).js.dirty = true };

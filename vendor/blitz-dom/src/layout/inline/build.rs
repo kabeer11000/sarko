@@ -1,6 +1,8 @@
 use blitz_traits::node_id::NodeId;
 use markup5ever::local_name;
-use parley::{FloatedBox, FontContext, InlineBox, LayoutContext, WhiteSpaceCollapse};
+use parley::{
+    FloatedBox, FontContext, InlineBox, InlineBoxKind, LayoutContext, WhiteSpaceCollapse,
+};
 use style::{
     computed_values::position::T as PositionProperty,
     values::{
@@ -15,7 +17,7 @@ use crate::{
     layout::list::BULLET_FONT_FAMILY,
     layout::replaced::is_inline_box_element,
     node::{
-        InlineLayoutBox, InlineLayoutBoxKind, ListItemLayout, ListItemLayoutPosition, Marker,
+        FirstLetter, InlineLayoutBox, InlineLayoutBoxKind, ListItemLayout, ListItemLayoutPosition, Marker,
         TextBrush, TextLayout,
     },
     text::parley::stylo_to_parley,
@@ -26,6 +28,104 @@ type Builder<'a> = InlineBuilder<'a, TextBrush, NodeId>;
 
 /// sarko patch: the `ellipsis` of `text-overflow` and `block-ellipsis`
 const ELLIPSIS: &str = "\u{2026}";
+
+impl crate::Node {
+    /// sarko patch: the margin, border and padding (CSS px) of this inline box, percentages
+    /// resolved against `cb_width` (the containing block width), and whether it is right-to-left
+    /// (its inline-start edge is on the right). Also used to paint inline boxes (blitz-paint).
+    pub fn inline_box_insets(
+        &self,
+        cb_width: Option<f32>,
+    ) -> (taffy::Rect<f32>, taffy::Rect<f32>, taffy::Rect<f32>, bool) {
+        use taffy::{CoreStyle as _, ResolveOrZero as _};
+        let style = self.layout_style();
+        let resolve = crate::layout::resolve_calc_value;
+        (
+            style.margin().resolve_or_zero(cb_width, resolve),
+            style.border().resolve_or_zero(cb_width, resolve),
+            style.padding().resolve_or_zero(cb_width, resolve),
+            self.inline_flow_is_rtl(),
+        )
+    }
+
+    /// sarko patch: whether the inline content around this inline box runs right to left, which
+    /// decides on which physical side its first (start) and last (end) edges sit: its own
+    /// direction when it opens a bidi embedding or isolate, else that of the box around it.
+    /// ponytail: the edges of a box split across lines stay with the first and last fragments
+    /// in logical order even where CSS puts them by the box's own direction.
+    fn inline_flow_is_rtl(&self) -> bool {
+        use style::computed_values::{direction::T as Direction, unicode_bidi::T as UnicodeBidi};
+        let mut node = self;
+        loop {
+            let Some(style) = node.primary_styles() else { return false };
+            let display = style.get_box().display;
+            let inline = display.outside() == DisplayOutside::Inline
+                && display.inside() == DisplayInside::Flow;
+            if !inline || style.get_text().unicode_bidi != UnicodeBidi::Normal {
+                return style.get_inherited_box().direction == Direction::Rtl;
+            }
+            match node.parent.map(|p| node.with(p)) {
+                Some(parent) => node = parent,
+                None => return style.get_inherited_box().direction == Direction::Rtl,
+            }
+        }
+    }
+}
+
+/// sarko patch: the inline-start and inline-end edges (margin, border and padding, in CSS px) of
+/// the inline box `node`, percentages resolved against `cb_width` (the containing block width).
+pub(crate) fn inline_edges(node: &crate::Node, cb_width: Option<f32>) -> (f32, f32) {
+    let (margin, border, padding, rtl) = node.inline_box_insets(cb_width);
+    let left = margin.left + border.left + padding.left;
+    let right = margin.right + border.right + padding.right;
+    if rtl { (right, left) } else { (left, right) }
+}
+
+/// sarko patch: if `ibox` is an inline box edge, size it (its margin, border and padding along
+/// the line, `cb_width` resolving percentages, no height) and return true.
+pub(crate) fn size_edge_box(
+    ibox: &mut InlineBox,
+    nodes: &crate::NodeTree,
+    cb_width: Option<f32>,
+    scale: f32,
+) -> bool {
+    if ibox.kind == InlineBoxKind::Atomic {
+        return false;
+    }
+    let (start, end) = inline_edges(&nodes[NodeId::from_u64(ibox.id)], cb_width);
+    let width = match ibox.kind {
+        InlineBoxKind::StartEdge => start,
+        _ => end,
+    };
+    // ponytail: negative edges (negative margins) count as 0: the greedy line breaker would
+    // otherwise wrap before an end edge that pulls content back.
+    ibox.width = width.max(0.0) * scale;
+    ibox.height = 0.0;
+    ibox.baseline = None;
+    true
+}
+
+/// sarko patch: what the inline builder passes down the tree.
+#[derive(Clone, Copy)]
+struct Ctx {
+    /// The `::first-letter` box (layout/first_letter.rs).
+    first_letter: Option<FirstLetter>,
+    /// Whether inline boxes get edges (`inline_edges`).
+    edges: bool,
+}
+
+/// sarko patch: an inline box edge for parley (sized at layout, `inline_edges`).
+fn edge_box(node_id: NodeId, kind: InlineBoxKind) -> InlineBox {
+    InlineBox {
+        id: node_id.as_u64(),
+        index: 0,
+        width: 0.0,
+        height: 0.0,
+        baseline: None,
+        vertical_align: Default::default(),
+        kind,
+    }
+}
 
 /// sarko patch: CSS Overflow 4 `line-clamp` of a block container: `Some((max lines, auto))`, where
 /// `auto` also clamps at the lines that fit its block size. `-webkit-line-clamp` (the legacy
@@ -55,6 +155,7 @@ pub(crate) fn build_inline_layout_into(
     text_layout: &mut TextLayout,
     scale: f32,
     inline_context_root_node_id: NodeId,
+    edges_enabled: bool,
 ) {
     // Get the inline context's root node's text styles
     let root_node = &nodes[inline_context_root_node_id];
@@ -122,7 +223,19 @@ pub(crate) fn build_inline_layout_into(
     let boxes = &mut text_layout.boxes;
     boxes.clear();
 
-    build_inline_children(&mut builder, boxes, nodes, root_node);
+    // sarko patch: the `::first-letter` box (layout/first_letter.rs)
+    let first_letter = root_node
+        .element_data()
+        .and_then(|el| el.first_letter.as_deref().copied());
+    // sarko patch: inline box edges, unless the document had a context where bidi reordering
+    // would move them (resolve.rs). Without them the old rendering applies (innermost background
+    // per run, blitz-paint text/parley.rs).
+    text_layout.has_inline_edges = edges_enabled;
+    let ctx = Ctx {
+        first_letter,
+        edges: edges_enabled,
+    };
+    build_inline_children(&mut builder, boxes, nodes, root_node, ctx);
 
     let (text, offset_map) = builder.build_into(&mut text_layout.layout);
     text_layout.text = text;
@@ -174,15 +287,16 @@ pub(crate) fn build_inline_layout_into(
         boxes: &mut Vec<InlineLayoutBox>,
         nodes: &crate::NodeTree,
         node: &crate::Node,
+        ctx: Ctx,
     ) {
         if let Some(before_id) = node.before() {
-            build_inline_layout_recursive(builder, boxes, nodes, before_id);
+            build_inline_layout_recursive(builder, boxes, nodes, before_id, ctx);
         }
         for &child_id in node.children.iter() {
-            build_inline_layout_recursive(builder, boxes, nodes, child_id);
+            build_inline_layout_recursive(builder, boxes, nodes, child_id, ctx);
         }
         if let Some(after_id) = node.after() {
-            build_inline_layout_recursive(builder, boxes, nodes, after_id);
+            build_inline_layout_recursive(builder, boxes, nodes, after_id, ctx);
         }
     }
 
@@ -191,6 +305,7 @@ pub(crate) fn build_inline_layout_into(
         boxes: &mut Vec<InlineLayoutBox>,
         nodes: &crate::NodeTree,
         node_id: NodeId,
+        ctx: Ctx,
     ) {
         let node = &nodes[node_id];
 
@@ -232,18 +347,26 @@ pub(crate) fn build_inline_layout_into(
                         });
                         builder
                             .push_modified_span(properties.into_iter().flatten(), text_transform);
-                        build_inline_children(builder, boxes, nodes, node);
+                        build_inline_children(builder, boxes, nodes, node, ctx);
                         builder.pop_span();
                     }
                     (DisplayOutside::Inline, DisplayInside::Flow)
                         if !is_inline_box_element(tag_name) =>
                     {
+                        // sarko patch: edges (margin, border, padding) take up space in the line.
+                        // Any percentage counts as an edge here; it is resolved at layout.
+                        let (start_edge, end_edge) = match *tag_name == local_name!("br") || !ctx.edges {
+                            true => (0.0, 0.0),
+                            false => inline_edges(node, Some(1.0e6)),
+                        };
                         if *tag_name == local_name!("br") {
                             // TODO: update span id for br spans
                             builder.push_line_break(node_id);
                         } else if node.before().is_some()
                             || !node.children.is_empty()
                             || node.after().is_some()
+                            || start_edge != 0.0
+                            || end_edge != 0.0
                         {
                             let style = style
                                 .map(|s| stylo_to_parley::style(node.id, s))
@@ -252,7 +375,13 @@ pub(crate) fn build_inline_layout_into(
                                     ..Default::default()
                                 });
                             builder.push_span(style, text_transform);
-                            build_inline_children(builder, boxes, nodes, node);
+                            if start_edge != 0.0 {
+                                builder.push_edge(edge_box(node_id, InlineBoxKind::StartEdge));
+                            }
+                            build_inline_children(builder, boxes, nodes, node, ctx);
+                            if end_edge != 0.0 {
+                                builder.push_edge(edge_box(node_id, InlineBoxKind::EndEdge));
+                            }
                             builder.pop_span();
                         }
                     }
@@ -285,6 +414,7 @@ pub(crate) fn build_inline_layout_into(
                                 vertical_align: style
                                     .map(|s| stylo_to_parley::vertical_align(s))
                                     .unwrap_or_default(),
+                                kind: InlineBoxKind::Atomic,
                             };
                             (
                                 InlineLayoutBoxKind::Inline,
@@ -299,7 +429,19 @@ pub(crate) fn build_inline_layout_into(
                     }
                 };
             }
-            NodeData::Text(data) => builder.push_text(node_id, &data.content),
+            NodeData::Text(data) => {
+                let split = ctx
+                    .first_letter
+                    .filter(|f| f.text == node_id)
+                    .and_then(|f| Some((f.pe, data.content.get(f.len as usize..)?)));
+                match split {
+                    Some((pe, rest)) => {
+                        build_inline_layout_recursive(builder, boxes, nodes, pe, Ctx { first_letter: None, ..ctx });
+                        builder.push_text(node_id, rest);
+                    }
+                    None => builder.push_text(node_id, &data.content),
+                }
+            }
             NodeData::Comment { .. } => {
                 // node.remove_damage(CONSTRUCT_DESCENDENT | CONSTRUCT_FC | CONSTRUCT_BOX);
             }

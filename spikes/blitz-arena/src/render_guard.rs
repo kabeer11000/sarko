@@ -39,13 +39,15 @@ fn fold(@builtin(local_invocation_index) i: u32) {
 @group(0) @binding(0) var<storage, read> frame: array<u32, 8>;
 @group(0) @binding(1) var src: texture_2d<f32>;
 @group(0) @binding(2) var dst: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(3) var<uniform> rect: vec4<u32>;
 
-// Show the new frame only if none of its renders overflowed.
+// Show the new frame (its `rect`: x, y, w, h) only if none of its renders overflowed.
 @compute @workgroup_size(8, 8)
 fn guard(@builtin(global_invocation_id) id: vec3<u32>) {
     let size = textureDimensions(src);
-    if (frame[0] != 0u || id.x >= size.x || id.y >= size.y) { return; }
-    textureStore(dst, id.xy, textureLoad(src, id.xy, 0));
+    let p = id.xy + rect.xy;
+    if (frame[0] != 0u || id.x >= rect.z || id.y >= rect.w || p.x >= size.x || p.y >= size.y) { return; }
+    textureStore(dst, p, textureLoad(src, p, 0));
 }
 "#;
 
@@ -87,6 +89,8 @@ pub struct FrameGuard {
     fold_bind: wgpu::BindGroup,
     guard: wgpu::ComputePipeline,
     guard_layout: wgpu::BindGroupLayout,
+    /// The rectangle `finish` copies (uniform x, y, w, h).
+    rect: wgpu::Buffer,
     ring: Vec<Slot>,
     /// The ring slot of the frame being built (taken by its first render), and the slot
     /// `finish` copied to, mapped by `submitted`.
@@ -163,6 +167,7 @@ impl FrameGuard {
                 entry(0, storage(true)),
                 entry(1, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
                 entry(2, wgpu::BindingType::StorageTexture { access: wgpu::StorageTextureAccess::WriteOnly, format: wgpu::TextureFormat::Rgba8Unorm, view_dimension: wgpu::TextureViewDimension::D2 }),
+                entry(3, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }),
             ],
         });
         FrameGuard {
@@ -172,6 +177,7 @@ impl FrameGuard {
             acc,
             fold_bind,
             guard_layout,
+            rect: buffer("sarko-guard-rect", 16, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST),
             ring,
             slot: None,
             copied: None,
@@ -270,7 +276,14 @@ impl FrameGuard {
     /// End of a frame of `size`: copy `work` to `shown` unless a render overflowed, queue the
     /// counters for reading, reset them for the next frame. Call `submitted` after submitting
     /// `enc`.
-    pub fn finish(&mut self, device: &wgpu::Device, enc: &mut wgpu::CommandEncoder, work: &wgpu::TextureView, shown: &wgpu::TextureView, size: (u32, u32)) {
+    /// Copy `rect` (x, y, w, h device px; the whole `size` for a full frame) of the frame from
+    /// `work` to `shown`, on the GPU, unless one of its renders overflowed.
+    pub fn finish(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, work: &wgpu::TextureView, shown: &wgpu::TextureView, size: (u32, u32), rect: (u32, u32, u32, u32)) {
+        let mut bytes = [0u8; 16];
+        for (i, w) in [rect.0, rect.1, rect.2, rect.3].into_iter().enumerate() {
+            bytes[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
+        }
+        queue.write_buffer(&self.rect, 0, &bytes);
         self.begin(enc, Part::Frame);
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("sarko-guard"),
@@ -279,13 +292,14 @@ impl FrameGuard {
                 wgpu::BindGroupEntry { binding: 0, resource: self.acc.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(work) },
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(shown) },
+                wgpu::BindGroupEntry { binding: 3, resource: self.rect.as_entire_binding() },
             ],
         });
         {
             let mut pass = enc.begin_compute_pass(&Default::default());
             pass.set_pipeline(&self.guard);
             pass.set_bind_group(0, &bind, &[]);
-            pass.dispatch_workgroups(size.0.div_ceil(8), size.1.div_ceil(8), 1);
+            pass.dispatch_workgroups(rect.2.div_ceil(8), rect.3.div_ceil(8), 1);
         }
         self.end(enc);
         self.copied = self.slot.take();

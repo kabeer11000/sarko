@@ -20,6 +20,7 @@ form { height: 40px; margin: 0 }
 <a id="lnk" href="https://example.invalid/page">a link</a>
 <div id="box"><div>scrollable box</div></div>
 <div id="sel">selectable words here</div>
+<div id="sh" style="width:120px;height:30px"></div>
 <pre id="log"></pre>
 <div id="tall"></div>
 <script>
@@ -31,7 +32,14 @@ $('hov').addEventListener('mouseenter', () => L('enter'));
 $('hov').addEventListener('mouseleave', () => L('leave'));
 $('act').addEventListener('mousedown', (e) => L('down' + e.button));
 $('act').addEventListener('pointerup', (e) => L('pup' + e.pointerType));
-$('act').addEventListener('click', (e) => L('click' + (e instanceof MouseEvent ? 'M' : '')));
+$('act').addEventListener('click', (e) => L('click' + (e instanceof PointerEvent ? 'P' : e instanceof MouseEvent ? 'M' : '') + e.which));
+// A control inside a closed shadow root sees its own clicks; the host sees them retargeted.
+const sr = $('sh').attachShadow({ mode: 'closed' });
+sr.innerHTML = '<input id="sc" type="checkbox" style="width:120px;height:30px;margin:0">';
+sr.getElementById('sc').addEventListener('click', (e) => L('inner' + e.target.id));
+sr.getElementById('sc').addEventListener('change', (e) => L('change' + e.target.id));
+$('sh').addEventListener('click', (e) => L('host' + e.target.id));
+$('sh').addEventListener('change', () => L('leaked'));
 const t = $('txt');
 t.addEventListener('focus', () => L('focus'));
 t.addEventListener('blur', () => L('blur'));

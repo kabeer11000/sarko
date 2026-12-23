@@ -3,6 +3,7 @@ mod border;
 mod box_shadow;
 mod clip_path;
 mod form_controls;
+pub(crate) mod inline_box; // sarko patch
 mod mask;
 
 use blitz_dom::CopyStyleGetters;
@@ -22,7 +23,7 @@ use crate::text::{DrawTextContext, TextPaintOptions};
 use crate::{CustomWidgetSceneMap, SELECTION_COLOR};
 use anyrender::{AntiAliasing, PaintScene, Scene};
 use blitz_dom::node::{
-    ListItemLayout, ListItemLayoutPosition, Marker, NodeData, RasterImageData, TextInputData,
+    ListItemLayout, ListItemLayoutPosition, Marker, NodeData, TextInputData,
     TextNodeData,
 };
 use blitz_dom::{BaseDocument, ElementData, Node, NodeId, local_name};
@@ -158,6 +159,9 @@ pub struct BlitzDomPainter<'dom, 'a> {
     /// sarko patch: with `scroll_override`, where the viewport sits in the painted band
     /// (`background-attachment: fixed` is positioned against it).
     pub(crate) band_viewport: Option<kurbo::Rect>,
+    /// sarko patch: paint only elements touching this rectangle (screen coordinates, device
+    /// px) instead of the viewport: a partial repaint of the boxes CSS animations changed.
+    pub(crate) cull: Option<Rect>,
 }
 
 impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
@@ -221,6 +225,7 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
             fx_cache: None,
             scroll_override: None,
             band_viewport: None,
+            cull: None,
         }
     }
 
@@ -351,7 +356,7 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
         // The root clip rectangle is the viewport (in screen coordinates, with the
         // initial offset already subtracted). Elements outside of this are culled, and
         // scrollports narrow this rectangle further for their descendants.
-        let viewport_clip_rect = Rect::new(0.0, 0.0, self.width as f64, self.height as f64);
+        let viewport_clip_rect = self.cull.unwrap_or(Rect::new(0.0, 0.0, self.width as f64, self.height as f64));
         self.paint_root(scene, viewport_clip_rect);
 
         // Render debug overlay
@@ -1046,15 +1051,15 @@ fn svg_viewport_affine(svg: &blitz_dom::node::SvgImageData, width: f32, height: 
     Affine::new([t.sx, t.ky, t.kx, t.sy, t.tx, t.ty].map(f64::from))
 }
 
-/// Ensure that the `resized_image` field has a correctly sized image
-fn to_peniko_image(image: &RasterImageData, quality: peniko::ImageQuality) -> peniko::ImageBrush {
+/// sarko patch: a brush from `RasterImageData::pixels` (blob, width, height, premultiplied).
+fn to_peniko_image((data, width, height, premul): (peniko::Blob<u8>, u32, u32, bool), quality: peniko::ImageQuality) -> peniko::ImageBrush {
     peniko::ImageBrush {
         image: ImageData {
-            data: image.data.clone(),
+            data,
             format: peniko::ImageFormat::Rgba8,
-            width: image.width,
-            height: image.height,
-            alpha_type: peniko::ImageAlphaType::Alpha,
+            width,
+            height,
+            alpha_type: if premul { peniko::ImageAlphaType::AlphaPremultiplied } else { peniko::ImageAlphaType::Alpha },
         },
         sampler: ImageSampler {
             x_extend: peniko::Extend::Repeat,
@@ -1271,15 +1276,19 @@ impl ElementCx<'_, '_> {
             // sarko patch: lines hidden by `line-clamp` are not painted
             let kept_lines = text_layout.clamped_lines.unwrap_or(usize::MAX);
 
-            // Render inline element backgrounds (e.g. `<span style="background: ...">`)
-            // behind the text and selection highlight.
-            crate::text::draw_inline_backgrounds(
-                scene,
-                text_layout.layout.lines().take(kept_lines),
-                self.context.dom,
-                transform,
-                self.node.id,
-            );
+            // Render inline box backgrounds and borders (e.g. `<span style="background: ...">`)
+            // behind the text and selection highlight (sarko patch: render/inline_box.rs).
+            if text_layout.has_inline_edges {
+                self.draw_inline_boxes(scene, text_layout.layout.lines().take(kept_lines), transform);
+            } else {
+                crate::text::draw_inline_backgrounds(
+                    scene,
+                    text_layout.layout.lines().take(kept_lines),
+                    self.context.dom,
+                    transform,
+                    self.node.id,
+                );
+            }
 
             // Render text selection highlight (if any) using cached selection ranges
             if let Some(&(sel_start, sel_end)) = self.context.selection_ranges.get(&self.node.id) {
@@ -1716,7 +1725,16 @@ impl ElementCx<'_, '_> {
                 x_offset.px(),
                 y_offset.px(),
                 |scene| {
-                    scene.draw_image(to_peniko_image(image, quality).as_ref(), transform);
+                    // sarko patch: pixels at the mip level this draw shrinks the image to (the
+                    // level the renderer would sample: render_mirror.rs Mirror::mip), so an
+                    // image drawn small is decoded small (RasterImageData::pixels).
+                    let [a, b, c, d, _, _] = transform.as_coeffs();
+                    let s = a.hypot(b).max(c.hypot(d));
+                    let level = if s > 0.0 && s <= 0.5 && image.width >= 2 && image.height >= 2 { ((1.0 / s).log2().floor() as u32).min(12) } else { 0 };
+                    if let Some(px) = image.pixels(level) {
+                        let t = transform.pre_scale_non_uniform(image.width as f64 / px.1.max(1) as f64, image.height as f64 / px.2.max(1) as f64);
+                        scene.draw_image(to_peniko_image(px, quality).as_ref(), t);
+                    }
                 },
             );
         }

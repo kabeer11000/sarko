@@ -61,6 +61,16 @@ pub struct SarkoControl {
     pub dirty_checked: bool,
 }
 
+/// sarko patch: a `::first-letter` pseudo-element box (layout/first_letter.rs): the anonymous
+/// element `pe` (styled by the pseudo-element, holding a text node with the letter) is laid out
+/// in place of the first `len` bytes of the text node `text`.
+#[derive(Clone, Copy, Debug)]
+pub struct FirstLetter {
+    pub pe: NodeId,
+    pub text: NodeId,
+    pub len: u32,
+}
+
 pub struct ElementData {
     /// sarko patch: form control state (see `SarkoControl`).
     pub sarko_control: Option<Box<SarkoControl>>,
@@ -150,6 +160,9 @@ pub struct ElementData {
     // Pseudo element nodes
     pub before: Option<NodeId>,
     pub after: Option<NodeId>,
+    /// sarko patch: the `::first-letter` box of this inline formatting context root
+    /// (layout/first_letter.rs), rebuilt with its inline layout.
+    pub first_letter: Option<Box<FirstLetter>>,
 
     /// Detailed layout information from the most recent layout (currently
     /// grid track sizing information for grid containers only). Used by
@@ -377,6 +390,7 @@ impl Clone for ElementData {
             may_have_animations: AtomicBool::new(false),
             before: None,
             after: None,
+            first_letter: None,
             detailed_layout_info: taffy::DetailedLayoutInfo::None,
             display_constructed_as: StyloDisplay::Block,
             layout_data: None,
@@ -515,6 +529,7 @@ impl ElementData {
             may_have_animations: AtomicBool::new(false),
             before: None,
             after: None,
+            first_letter: None,
             detailed_layout_info: taffy::DetailedLayoutInfo::None,
             display_constructed_as: StyloDisplay::Block,
             layout_data: None,
@@ -1033,8 +1048,11 @@ pub struct RasterImageData {
     pub width: u32,
     /// The height of the image
     pub height: u32,
-    /// The raw image data in RGBA8 format
+    /// The raw image data in RGBA8 format (empty while `encoded` is set)
     pub data: Blob<u8>,
+    /// sarko patch: the image kept encoded (bytes, content key): no pixels in the document;
+    /// `pixels` decodes on demand into the embedder's cache (crate::SARKO_IMAGE_PIXELS).
+    pub encoded: Option<(Blob<u8>, u64)>,
 }
 impl RasterImageData {
     pub fn new(width: u32, height: u32, data: Arc<Vec<u8>>) -> Self {
@@ -1042,6 +1060,21 @@ impl RasterImageData {
             width,
             height,
             data: Blob::new(data),
+            encoded: None,
+        }
+    }
+
+    /// sarko patch: an image decoded on demand (see `encoded`).
+    pub fn lazy(width: u32, height: u32, bytes: Vec<u8>, key: u64) -> Self {
+        Self { width, height, data: Blob::new(Arc::new(Vec::new())), encoded: Some((Blob::new(Arc::new(bytes)), key)) }
+    }
+
+    /// sarko patch: RGBA8 pixels at natural size / 2^`level` (level 0 = full size; the caller
+    /// picks the level from the size it draws at): (blob, width, height, premultiplied).
+    pub fn pixels(&self, level: u32) -> Option<(Blob<u8>, u32, u32, bool)> {
+        match &self.encoded {
+            None => Some((self.data.clone(), self.width, self.height, false)),
+            Some((bytes, key)) => crate::SARKO_IMAGE_PIXELS.get()?(bytes.data(), *key, self.width, self.height, level),
         }
     }
 }

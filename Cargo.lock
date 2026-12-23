@@ -1466,8 +1466,6 @@ dependencies = [
 [[package]]
 name = "glifo"
 version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f12d45bbb0eaf85805a439703c636124b4e70d7a5b5ca97affac0171189c603"
 dependencies = [
  "bytemuck",
  "foldhash",
@@ -3286,8 +3284,6 @@ dependencies = [
 [[package]]
 name = "parley"
 version = "0.14.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "61c998861be0826caf644770d2c2471af7c8167d39094dc863fa02e46de7ae73"
 dependencies = [
  "fontique",
  "hashbrown 0.17.2",
@@ -3334,8 +3330,6 @@ dependencies = [
 [[package]]
 name = "parley_web"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2f7988dc6fd2a341f8821fd4beff3daeabb8851abf0a09f79e4a8b0a553e53e9"
 dependencies = [
  "icu_casemap",
  "icu_locale_core",

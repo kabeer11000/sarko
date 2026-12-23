@@ -521,6 +521,10 @@ impl LayoutPassState<'_> {
         let inline_box_count = inline_layout.layout.inline_boxes().len();
         for index in 0..inline_box_count {
             inline_layout.layout.edit_inline_box(index, |ibox| {
+                // sarko patch: inline box edges (build.rs)
+                if super::build::size_edge_box(ibox, &self.nodes, child_inputs.parent_size.width, scale) {
+                    return;
+                }
                 let style = self.child_layout_style(&self.nodes[NodeId::from_u64(ibox.id)]);
                 let margin = style
                     .margin()
@@ -1121,6 +1125,10 @@ impl LayoutPassState<'_> {
         for line in lines.into_iter().flatten() {
             for item in line.items() {
                 if let parley::layout::PositionedLayoutItem::InlineBox(ibox) = item {
+                    // sarko patch: inline box edges are not boxes
+                    if ibox.kind != parley::InlineBoxKind::Atomic {
+                        continue;
+                    }
                     let node = &self.nodes[NodeId::from_u64(ibox.id)];
                     let style = self.child_layout_style(node);
                     let padding = style

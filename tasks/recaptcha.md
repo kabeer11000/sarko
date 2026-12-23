@@ -138,6 +138,69 @@ node tools/compat/rcprobe.mjs <browser.exe|--edge> https://www.scrapingcourse.co
 `apilog.js` perturbs the challenge (its Proxy prototypes are detected: the orchestrator loops
 without creating the widget); trace frames with a small error-only `SARKO_PRELOAD_JS` instead.
 
+### After the click (round 2, 2026-12-23)
+Traced with `rcprobe --net` (requests of every frame, timed from the click; `--real-ua` runs
+Edge with its normal UA and `--disable-blink-features=AutomationControlled`):
+- Edge headless with the normal UA does not pass either: after the click the frame POSTs
+  (`fo/...`), the page POSTs, and at +3 s the page reloads (403) into a new challenge.
+- Sarko before this round: no request at all after the click. The input shim dispatched input
+  events at the outermost shadow host, so the checkbox (in a closed shadow root in the
+  frame) never saw its click (fixed: input/bridge.rs, `--interaction` check).
+- Sarko now: the same sequence as Edge (frame POST at +2.1 s, page POST, reload into a new
+  challenge at +4.4 s). Both headless clients get the same verdict; nothing on the sarko side
+  remains that the trace can tell apart, except two `chl_api_m` reports the frame sends before
+  the click that Edge does not (encrypted bodies; likely the remaining surface findings).
+- Before the click the frame also called `xhr.open()`, `navigator.sendBeacon()` and
+  `postMessage()` with no arguments, expecting the WebIDL TypeError (sarko posted to
+  ".../undefined"). conform-last.js now enforces the required argument count of every
+  boot-script operation from the spec IDL (natives already did), and rejects for operations
+  returning a Promise. Zero-argument survey of 88 common calls vs Edge: 37 differed, now 9
+  (constructors, `navigator.vibrate` absent, `scrollTo` returning a Promise in Chromium).
+  A/B (separate exes, alternating, quick bench): Octane geomean -1%, DOM bindings sum -3%,
+  both inside this machine's noise; the wrapper costs ~50-100 ns per call on the wrapped
+  boot-script operations (micro), the natives are untouched.
+- A real (headed) Edge reference was not run: it would open a window on the owner's desktop.
+
+### Round 4 (2026-12-23): argument checks, workers, WASM revive
+- Per-call cost of the argument checks: the hot boot-script operations (Node/window
+  add/removeEventListener and dispatchEvent, getElementById, createElement, createTextNode,
+  setTimeout/setInterval, the Event and CustomEvent constructors) check `arguments.length`
+  inline (src/prelude.js) and register in `__sarko_argchecked`, a WeakSet conform-last.js reads
+  to skip its wrapper (and then deletes). The rest stay wrapped: they are cold. Micro A/B
+  (us per call, no-check exe vs this one, alternating): getElementById, listeners, new
+  Event/CustomEvent/MouseEvent, set/clearTimeout at parity within noise; DOM bench run sums
+  A 1895/1896/1795 vs B 1608/1981/1698; Octane geomean -1% (noise). Moving the remaining
+  JS-implemented operations into generated bindings was not needed for that result.
+- Constructors check their required argument count (generated `__sarko_idl_ctors` in
+  idl-lengths.js, tools/webidl-gen/lengths.mjs): conform-last.js replaces a boot-script
+  interface object by one that checks `new.target` and the count, then `Reflect.construct`s
+  the original (same prototype, statics copied, interface prototype chain rebuilt). The
+  zero-argument survey vs Edge: 9 differing -> 2 (`navigator.vibrate` absent, `scrollTo`).
+  WPT dom/events + webstorage 1623 -> 1624, no regressions.
+- Workers (web/worker_events.js, web/worker.js, web/clone.js `link`): the global is a
+  DedicatedWorkerGlobalScope -> WorkerGlobalScope -> EventTarget, with EventTarget (capture,
+  once, passive, signal), Event, CustomEvent, MessageEvent, ErrorEvent, PromiseRejectionEvent,
+  AbortController/AbortSignal, DOMException (webstd/crypto.js threw it before it existed in
+  workers), URL/URLSearchParams (webstd/url.js, moved out of webstd/dom.js), WorkerLocation
+  (the worker URL; a blob: worker reports its blob URL and the page's origin, as browsers do),
+  origin, isSecureContext, crossOriginIsolated, name, reportError, on<event> attributes as own
+  properties of the global ([Global]). MessagePort is an EventTarget with a start()ed queue.
+  Uncaught errors fire a cancelable ErrorEvent at the worker first. MessagePorts transfer both
+  ways: the sender keeps the transferred port and relays it, the receiver gets one end of a
+  fresh local channel; messages travel as `{d, ports}` / `{p, d}` envelopes. Behaviour change:
+  a blob: worker's relative importScripts/fetch now fail, as in browsers (the base is the blob
+  URL, which cannot be a base). Blob URLs carry a UUID (File API), not a counter.
+  Worker prototype chain and `location` now match Edge's (rcprobe survey). WPT workers/ +
+  webmessaging/ 330 -> 424 of ~1050 subtests; files that differed in one full run (timeouts
+  under 6 jobs) give the same result on both exes when rerun alone (57 vs 63 of 112).
+- WASM cross-process revive: `--jsrevive` now hibernates a page with a live instance (memory
+  imported, counter state) plus a pending async compile, revives it in a child process, and
+  checks the counter continues, a new instance works and async compile still completes. It
+  failed at first: `WebAssembly.Memory` threw out of memory because "huge memory" reserves
+  8 GiB+ per memory from the arena slot; world.rs now sets `JS::Prefs wasm_disable_huge_memory`
+  before the pristine statics. Cost: wasm code carries explicit bounds checks (as on 32-bit),
+  required by fixed-size arenas.
+
 ## Shared findings (for the youtube stream and the lead)
 Surface diff vs Edge on https://example.com (`surface.js`), the inconsistencies a bot check can
 see; none blocks reCAPTCHA today (scores equal Edge's):
@@ -167,11 +230,13 @@ navigator.cookieDeprecationLabel (Chrome-only, correct to lack).
 - Hit testing does not clip z-indexed (hoisted) descendants of an overflow clip.
 - Cross-realm MessagePort ids are never freed; `held` ports are never released.
 - Ports nested inside message data (not in the transfer list) arrive as plain objects.
-- Workers: the global scope is still a shim (web/worker.js): no EventTarget/Event classes, no
-  crypto, WebAssembly untested, MessagePorts do not cross the worker boundary. Sockets and
-  EventSource opened by a frame have the same one-web-state routing bug fixed for workers
-  (web/mod.rs `tick` delivers their events to the top document).
-- After the click on the managed challenge, sarko stays on the interstitial (Edge headless
-  resets the widget instead): next, trace the frame's POSTs after the click.
+- Workers, still missing vs Edge (global names, own and inherited: Edge 401, sarko 129 -> 156): Blob/File/FileReader,
+  Headers/Request/Response/XMLHttpRequest (worker fetch() is a text-only shim), a real
+  Performance, OffscreenCanvas, IndexedDB, navigator.permissions/connection/storage/locks in
+  WorkerNavigator, WorkerOptions.name, unhandledrejection events. Port close() does not cross
+  the worker boundary and ports nested in relayed messages are not transferred (ponytail in
+  web/clone.js). No cross-process revive check of a page with a live worker yet.
+- No selftest covers a frame's EventSource/WebSocket (no server in the selftests); checked by
+  hand with a two-host local server (127.0.0.1 page, 127.0.0.2 frame).
 - Demo page rendering differences, not reCAPTCHA: `<fieldset><legend>` drawn as plain blocks,
   radio buttons drawn at two sizes (forms stream).

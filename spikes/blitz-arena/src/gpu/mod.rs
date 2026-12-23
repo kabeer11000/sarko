@@ -399,7 +399,7 @@ fn set_image(p: *mut Root, node: u64, w: u32, h: u32, blob: Blob<u8>) {
     // SAFETY: p is the live root of the arena we are running in (engine contract).
     let r = unsafe { &mut *p };
     if let Some(el) = r.doc.get_node_mut(NodeId::from_u64(node)).and_then(|n| n.element_data_mut()) {
-        el.special_data = SpecialElementData::Image(Box::new(DomImage::Raster(RasterImageData { width: w, height: h, data: blob })));
+        el.special_data = SpecialElementData::Image(Box::new(DomImage::Raster(RasterImageData { width: w, height: h, data: blob, encoded: None })));
         r.js.dirty = true;
     }
 }
@@ -410,7 +410,8 @@ fn image_of(p: *mut Root, node: u64) -> Option<(u32, u32, vello::peniko::Blob<u8
     let r = unsafe { &*p };
     match &r.doc.get_node(NodeId::from_u64(node))?.element_data()?.special_data {
         SpecialElementData::Image(img) => match &**img {
-            DomImage::Raster(d) => Some((d.width, d.height, d.data.clone())),
+            // Natural-size pixels; an image kept encoded decodes into the cache (imagecodec.rs).
+            DomImage::Raster(d) => d.pixels(0).map(|(b, w, h, _)| (w, h, b)),
             _ => None,
         },
         _ => None,

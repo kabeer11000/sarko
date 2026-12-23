@@ -20,6 +20,10 @@ impl Arena {
                 free.push((b, b + CLASSES[c]));
                 b = unsafe { *(b as *const usize) };
             }
+            // The not yet handed out tail of the class's newest run.
+            if h.run_next[c] < h.run_end[c] {
+                free.push((h.run_next[c], h.run_end[c]));
+            }
         }
         let mut b = h.large;
         while b != 0 {

@@ -9,7 +9,9 @@
 //! `complete` says whether that is all of them.
 //!
 //! Env: SARKO_SPEEDOMETER_SUITES=a,b (default: the 3.1 default set), SARKO_SPEEDOMETER_ITER=n
-//! (default 1 quick / 5 full), SARKO_PROF=<dir> samples each suite into <dir>/<suite>.txt.
+//! (default 1 quick / 5 full), SARKO_PROF=<dir> samples each suite into <dir>/<suite>.txt,
+//! SARKO_SPEEDOMETER_WARM=1 lets each child finish its script cache writes (js_sm/stencil.rs)
+//! before exiting, so later runs load the suites with a warm stencil cache (a repeat visit).
 
 use super::cmp::turn;
 use super::*;
@@ -105,6 +107,9 @@ pub fn child(args: &[String]) {
     let (n, ms) = blitz_arena::js_sm::drain_waits();
     v["sm_drain"] = json!({ "waits": n, "ms": r2(ms) });
     println!("CHILD {v}");
+    if std::env::var_os("SARKO_SPEEDOMETER_WARM").is_some() {
+        blitz_arena::js_sm::flush_script_cache();
+    }
     std::process::exit(0); // skip teardown of in-flight fetch threads
 }
 

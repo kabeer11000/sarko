@@ -452,7 +452,11 @@ fn source_image(p: *mut Root, node: u64) -> Option<(peniko::ImageData, bool)> {
     let r = unsafe { &mut *p };
     let n = r.doc.get_node(NodeId::from_u64(node))?;
     let img = n.element_data()?.raster_image_data()?;
-    Some((image_of(&img.data, img.width, img.height), false))
+    // An image kept encoded is decoded at natural size into the cache outside the arena
+    // (imagecodec.rs). Pending ops may hold that blob until the next raster; on_freeze rasters
+    // every canvas before a hibernate, so no arena data points at it in a snapshot.
+    let (blob, w, h, _) = img.pixels(0)?;
+    Some((image_of(&blob, w, h), false))
 }
 
 fn image_of(blob: &Blob<u8>, w: u32, h: u32) -> peniko::ImageData {
@@ -567,7 +571,7 @@ pub(super) fn raster_dirty(p: *mut Root) -> bool {
             c.fresh = false;
             changed = true;
             if let Some(el) = r.doc.get_node_mut(NodeId::from_u64(id)).and_then(|n| n.element_data_mut()) {
-                el.special_data = SpecialElementData::Image(Box::new(DomImage::Raster(RasterImageData { width: c.w, height: c.h, data: c.blob.clone() })));
+                el.special_data = SpecialElementData::Image(Box::new(DomImage::Raster(RasterImageData { width: c.w, height: c.h, data: c.blob.clone(), encoded: None })));
             }
         }
     }

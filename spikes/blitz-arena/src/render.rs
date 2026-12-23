@@ -114,6 +114,11 @@ pub struct Renderer {
     /// frame, `resize` and `present` are device pixels.
     scale: f64,
     name: &'static str,
+    /// The frame being painted is a partial repaint (`paint_document_partial`): present() keeps
+    /// the Mirror's images the culled paint did not draw.
+    partial_frame: bool,
+    /// Partial repaints so far (tests, diagnostics).
+    pub partial_frames: u64,
 }
 
 enum Backend {
@@ -239,7 +244,7 @@ impl Renderer {
             Backend::Cpu(_) => "cpu (vello_cpu)",
             Backend::Scene(_) => "scene (rastered by the broker)",
         };
-        let mut r = Renderer { stats: FrameStats::default(), last: FrameStats::default(), render_last: RenderTimes::default(), backend, mirror: Default::default(), fx: Default::default(), frame: Vec::new(), w, h, scale: 1.0, name };
+        let mut r = Renderer { stats: FrameStats::default(), last: FrameStats::default(), render_last: RenderTimes::default(), backend, mirror: Default::default(), fx: Default::default(), frame: Vec::new(), w, h, scale: 1.0, name, partial_frame: false, partial_frames: 0 };
         r.frame = r.new_frame();
         r
     }
@@ -345,6 +350,27 @@ impl Renderer {
                 }
             }
             self.frame = self.new_frame();
+        })
+    }
+
+    /// Release render memory that is cheap to rebuild, for a minimized window: pooled filter
+    /// textures on the GPU, the CPU renderer's per-size pixmaps. The next frame rebuilds them;
+    /// the caller repaints on restore.
+    pub fn trim(&mut self) {
+        arena::outside(|| {
+            match &mut self.backend {
+                Backend::Gpu(g) => {
+                    match &mut g.link {
+                        Link::Inline(r) => r.trim(),
+                        Link::Thread(t) => t.trim(),
+                    }
+                }
+                Backend::Cpu(c) => {
+                    c.by_size.clear();
+                    c.rgba = Vec::new();
+                }
+                Backend::Scene(_) => {}
+            }
         })
     }
 
@@ -547,6 +573,58 @@ impl Renderer {
 
     /// Show the frame. GPU surface: presents and returns None. CPU and GPU readback: returns
     /// the 0RGB frame (w * h) for the caller to show (e.g. minifb `update_with_buffer`).
+    /// Repaint only `damage` (CSS px, viewport coordinates: where running CSS animations paint,
+    /// anim/damage.rs) of the page in `region`: the elements touching it are painted (blitz-paint
+    /// culled paint) and the render side replaces only that rectangle of the shown frame
+    /// (render_guard.rs). False, with nothing painted, where it does not apply (CPU and scene
+    /// backends, a region painted already this frame, a rectangle over half the region): paint
+    /// the whole page then. The caller paints nothing else into the frame but overlays that the
+    /// rectangle covers (chrome unchanged).
+    pub fn paint_document_partial(&mut self, doc: &mut BaseDocument, region: (u32, u32, u32, u32), damage: [f64; 4]) -> bool {
+        let (x, y, w, h) = self.device(region);
+        let scale = doc.viewport().scale_f64();
+        let Backend::Gpu(g) = &mut self.backend else { return false };
+        if w == 0 || h == 0 || !g.painted.is_empty() {
+            return false;
+        }
+        // Device px relative to the region, a pixel of margin, inside the region.
+        let x0 = ((damage[0] * scale).floor() - 1.0).max(0.0);
+        let y0 = ((damage[1] * scale).floor() - 1.0).max(0.0);
+        let x1 = ((damage[2] * scale).ceil() + 1.0).min(w as f64);
+        let y1 = ((damage[3] * scale).ceil() + 1.0).min(h as f64);
+        if x1 <= x0 || y1 <= y0 || (x1 - x0) * (y1 - y0) * 2.0 > w as f64 * h as f64 {
+            return false;
+        }
+        let t0 = std::time::Instant::now();
+        let (cx, cy, cw, ch) = (x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32);
+        arena::outside(|| {
+            g.painted.push((x, y, w, h));
+            let Frame { scene, jobs, keeps, partial, .. } = &mut g.frame;
+            *partial = Some((x + cx, y + cy, cw, ch));
+            let mut vp = VelloScenePainter::new(scene);
+            let mut p = Outside { inner: &mut vp, mirror: &self.mirror };
+            // The region's clip, as a whole-page paint has: the same pixels inside the rectangle.
+            p.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &Rect::new(x as f64, y as f64, (x + w) as f64, (y + h) as f64));
+            let cull = Rect::new(cx as f64, cy as f64, (cx + cw) as f64, (cy + ch) as f64);
+            if g.fx {
+                render_layers::with_filter_jobs(&self.mirror, jobs, keeps, || blitz_paint::paint_scene_culled(&mut p, doc, scale, w, h, x, y, &self.fx, cull));
+            } else {
+                blitz_paint::paint_scene_culled(&mut p, doc, scale, w, h, x, y, &self.fx, cull);
+            }
+            p.pop_layer();
+        });
+        self.partial_frame = true;
+        self.partial_frames += 1;
+        self.stats.scene += t0.elapsed().as_secs_f64() * 1e3;
+        true
+    }
+
+    /// The frame being painted is a partial repaint: only its rectangle of the content region
+    /// will change (regions outside it need not be painted).
+    pub fn partial_pending(&self) -> bool {
+        self.partial_frame
+    }
+
     pub fn present(&mut self) -> Option<&[u32]> {
         let t0 = std::time::Instant::now();
         let (w, h) = (self.w, self.h);
@@ -584,7 +662,11 @@ impl Renderer {
         });
         self.stats.raster += t0.elapsed().as_secs_f64() * 1e3;
         self.last = std::mem::take(&mut self.stats);
-        self.mirror.get_mut().end_frame();
+        // A partial repaint drew few images: the rest are not idle (evicting them would give
+        // them new ids, re-uploaded by the next whole frame).
+        if !std::mem::take(&mut self.partial_frame) {
+            self.mirror.get_mut().end_frame();
+        }
         let fx = self.fx.get_mut();
         fx.end_frame();
         // SARKO_FX_CACHE=0 (A/B): forget every filtered image each frame.
@@ -597,6 +679,22 @@ impl Renderer {
 
 /// `SARKO_RENDER_TRACE=1`: print elapsed time and process memory after a GPU init stage.
 /// SARKO_RENDER_TRACE is set.
+/// Limits of the renderer's device (shared with WebGPU, gpu/device.rs): WebGPU's defaults
+/// with a 64k-descriptor view heap. wgpu sizes D3D12's shader-visible CBV/SRV/UAV heap (and
+/// its CPU copy) by `max_non_sampler_bindings`, default 1M; a native-only limit pages cannot
+/// request or see. vello binds a few dozen descriptors per frame.
+pub fn device_limits() -> wgpu::Limits {
+    wgpu::Limits { max_non_sampler_bindings: 1 << 16, ..wgpu::Limits::default() }
+}
+
+/// Suballocation blocks of the renderer's device (and WebGPU devices): `MemoryUsage`, but
+/// device blocks from 4 MB instead of 8. The default (Performance) reserves 128-256 MB blocks;
+/// on WDDM reserved GPU memory is charged to the process.
+pub fn memory_hints() -> wgpu::MemoryHints {
+    const MB: u64 = 1 << 20;
+    wgpu::MemoryHints::Manual { suballocated_device_memory_block_size: 4 * MB..64 * MB }
+}
+
 pub(crate) fn trace_on() -> bool {
     std::env::var_os("SARKO_RENDER_TRACE").is_some()
 }

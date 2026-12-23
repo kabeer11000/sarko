@@ -17,6 +17,11 @@
 //! (header, lengths, CRC32 of the XDR) before SpiderMonkey sees it, and SpiderMonkey checks its
 //! own XDR build id; any mismatch falls back to a parse. Writes go to a temp file renamed into
 //! place, so readers in other processes see whole files only. Numbers: tasks/caches.md.
+//!
+//! Delazifications: a script compiled on a miss keeps collecting the functions compiled lazily
+//! while the page runs (`Collecting`); then its entry is re-encoded with them, so later loads
+//! decode those functions with bytecode instead of parsing them on first call. Numbers:
+//! tasks/perf-js.md.
 
 use super::*;
 use mozjs::jsapi::JS::{FrontendContext, ReadOnlyCompileOptions, Stencil, TranscodeResult};
@@ -31,6 +36,14 @@ const MIN_PAGE: usize = 16 << 10;
 /// XDR bytes kept in memory per process, and on disk per profile; least recently used go first.
 const CAP: usize = 64 << 20;
 const DISK_CAP: u64 = 256 << 20;
+/// How long a script compiled on a miss collects delazifications before its entry is
+/// re-encoded (at the end of the first engine entry after that, or earlier at freeze).
+pub(crate) const COLLECT: std::time::Duration = std::time::Duration::from_secs(2);
+/// Largest entry (XDR bytes as compiled) that collects: the re-encode runs on the page thread
+/// (~6 ms per MB it writes; a 4.7 MB entry took 27 ms).
+// ponytail: page-thread encode; encode on a worker (stencil refcounted, arena read-only
+// meanwhile) to lift this cap for big bundles.
+const COLLECT_MAX: usize = 2 << 20;
 
 /// `mozilla::Vector<uint8_t, 0, MallocAllocPolicy>` (JS::TranscodeBuffer). Empty state:
 /// begin = `sizeof(T)` (Vector.h CRAndStorage<0>::storage), no capacity. The trailing word is
@@ -264,9 +277,14 @@ fn lookup(key: &Key, persist: bool) -> Option<(Arc<Vec<u8>>, usize)> {
 pub(super) unsafe fn eval(cx: *mut JSContext, src: &str, file: &str) -> Option<bool> {
     unsafe {
         let opts = CompileOptionsWrapper::new(&wrap(cx), cstr(file), 1);
-        let stencil = stencil(cx, opts.ptr, src, file, false)?;
+        let (stencil, miss) = stencil(cx, opts.ptr, src, file, false)?;
         let iopts = instantiate_options(opts.ptr);
         rooted!(in(cx) let script = mozjs::jsapi::InstantiateGlobalStencil(cx, &iopts, stencil, null_mut()));
+        if !script.get().is_null()
+            && let Some(m) = miss
+        {
+            collect(cx, script.handle().into(), stencil, m);
+        }
         mozjs::jsapi::StencilRelease(stencil);
         if script.get().is_null() {
             return Some(false);
@@ -282,7 +300,7 @@ pub(super) unsafe fn eval(cx: *mut JSContext, src: &str, file: &str) -> Option<b
 pub(super) unsafe fn module(cx: *mut JSContext, src: &str, url: &str) -> Option<*mut JSObject> {
     unsafe {
         let opts = CompileOptionsWrapper::new(&wrap(cx), cstr(url), 1);
-        let stencil = stencil(cx, opts.ptr, src, url, true)?;
+        let (stencil, _) = stencil(cx, opts.ptr, src, url, true)?;
         let iopts = instantiate_options(opts.ptr);
         let m = mozjs::jsapi::InstantiateModuleStencil(cx, &iopts, stencil, null_mut());
         mozjs::jsapi::StencilRelease(stencil);
@@ -301,8 +319,18 @@ unsafe fn instantiate_options(opts: *const ReadOnlyCompileOptions) -> mozjs::jsa
     }
 }
 
-/// The script's stencil (an owned reference): decoded from the cache, or compiled and added.
-unsafe fn stencil(cx: *mut JSContext, opts: *const ReadOnlyCompileOptions, src: &str, file: &str, module: bool) -> Option<*mut Stencil> {
+/// A cache miss: what `finish` needs to re-encode the entry later.
+#[derive(Clone, Copy)]
+struct Miss {
+    key: Key,
+    persist: bool,
+    /// XDR bytes of the entry as compiled: a re-encoding no longer than this adds nothing.
+    xdr: usize,
+}
+
+/// The script's stencil (an owned reference): decoded from the cache, or compiled and added
+/// (then with the `Miss`).
+unsafe fn stencil(cx: *mut JSContext, opts: *const ReadOnlyCompileOptions, src: &str, file: &str, module: bool) -> Option<(*mut Stencil, Option<Miss>)> {
     let boot = file.starts_with("sarko:");
     if src.len() < if boot { MIN_BOOT } else { MIN_PAGE } || !crate::boot::cache_on("st") {
         return None;
@@ -317,13 +345,17 @@ unsafe fn stencil(cx: *mut JSContext, opts: *const ReadOnlyCompileOptions, src: 
             if !boot {
                 count(from);
             }
-            return Some(s);
+            // ponytail: hits do not collect (the entry keeps what its first load called);
+            // collect on hits too if later visits call many functions the first did not.
+            return Some((s, None));
         }
     }
     if !boot {
         count(0);
     }
-    unsafe { compile(cx, opts, src, key, module, persist) }
+    let (s, xdr) = unsafe { compile(cx, opts, src, key, module, persist) }?;
+    let collect = !module && xdr > 0 && xdr <= COLLECT_MAX && crate::boot::cache_on("dl");
+    Some((s, collect.then_some(Miss { key, persist, xdr })))
 }
 
 unsafe fn decode(cx: *mut JSContext, bytes: &[u8]) -> Option<*mut Stencil> {
@@ -347,15 +379,11 @@ unsafe fn decode(cx: *mut JSContext, bytes: &[u8]) -> Option<*mut Stencil> {
     }
 }
 
-/// Parse to a stencil (as Evaluate / CompileModule would) and keep its encoding.
-unsafe fn compile(cx: *mut JSContext, opts: *const ReadOnlyCompileOptions, src: &str, key: Key, module: bool, persist: bool) -> Option<*mut Stencil> {
+/// Parse to a stencil (as Evaluate / CompileModule would) and keep its encoding; also returns
+/// the XDR length (0 if encoding failed).
+unsafe fn compile(cx: *mut JSContext, opts: *const ReadOnlyCompileOptions, src: &str, key: Key, module: bool, persist: bool) -> Option<(*mut Stencil, usize)> {
     unsafe {
-        let fc = mozjs::jsapi::JS::NewFrontendContext(std::ptr::null());
-        if fc.is_null() {
-            return None;
-        }
-        // The page thread's quota for the engine (js_sm::new_context), from here.
-        mozjs::jsapi::JS::SetNativeStackQuota(fc, mozjs::jsapi::JS::ThreadStackQuotaForSize(8 << 20));
+        let fc = new_fc()?;
         let owning = mozjs::glue::OwningCompileOptions_for_fc(fc, opts);
         let mut source = transform_str_to_source_text(src);
         let stencil = if owning.is_null() {
@@ -369,9 +397,37 @@ unsafe fn compile(cx: *mut JSContext, opts: *const ReadOnlyCompileOptions, src: 
             mozjs::glue::CompileGlobalScriptToStencil_C(fc, &(*owning)._base, &mut source, out.as_mut_ptr());
             out.assume_init().mRawPtr
         };
-        if !stencil.is_null() {
-            let mut buf = TranscodeBuffer { begin: std::mem::size_of::<u8>() as *mut u8, len: 0, cap: 0, reserved: 0 };
-            if encode_stencil(fc, stencil, &mut buf) == TranscodeResult::Ok && buf.len > 0 {
+        let xdr = if stencil.is_null() { 0 } else { keep(cx, fc, stencil, key, persist, 0) };
+        if !owning.is_null() {
+            mozjs::jsapi::DeleteOwningCompileOptions(owning);
+        }
+        // Parse errors: nothing ran; the caller's Evaluate / CompileModule reports them.
+        mozjs::jsapi::JS::DestroyFrontendContext(fc);
+        if stencil.is_null() { None } else { Some((stencil, xdr)) }
+    }
+}
+
+unsafe fn new_fc() -> Option<*mut FrontendContext> {
+    unsafe {
+        let fc = mozjs::jsapi::JS::NewFrontendContext(std::ptr::null());
+        if fc.is_null() {
+            return None;
+        }
+        // The page thread's quota for the engine (js_sm::new_context), from here.
+        mozjs::jsapi::JS::SetNativeStackQuota(fc, mozjs::jsapi::JS::ThreadStackQuotaForSize(8 << 20));
+        Some(fc)
+    }
+}
+
+/// Encode `stencil` and make it `key`'s entry (memory, and disk with `persist`) when the XDR
+/// is longer than `than` bytes. Returns the XDR length (0 if encoding failed).
+unsafe fn keep(cx: *mut JSContext, fc: *mut FrontendContext, stencil: *mut Stencil, key: Key, persist: bool, than: usize) -> usize {
+    unsafe {
+        let mut buf = TranscodeBuffer { begin: std::mem::size_of::<u8>() as *mut u8, len: 0, cap: 0, reserved: 0 };
+        let mut len = 0;
+        if encode_stencil(fc, stencil, &mut buf) == TranscodeResult::Ok && buf.len > 0 {
+            len = buf.len;
+            if len > than {
                 let xdr = std::slice::from_raw_parts(buf.begin, buf.len);
                 with_cache(|c| {
                     let mut file = Vec::with_capacity(HDR + xdr.len());
@@ -384,17 +440,93 @@ unsafe fn compile(cx: *mut JSContext, opts: *const ReadOnlyCompileOptions, src: 
                     c.put(key, bytes);
                 });
             }
-            if buf.cap > 0 {
-                // The vector's buffer came from SpiderMonkey's malloc (hooked: this arena).
-                mozjs::jsapi::JS_free(cx, buf.begin as *mut c_void);
+        }
+        if buf.cap > 0 {
+            // The vector's buffer came from SpiderMonkey's malloc (hooked: this arena).
+            mozjs::jsapi::JS_free(cx, buf.begin as *mut c_void);
+        }
+        len
+    }
+}
+
+// ---- Delazifications (page thread, in the tab's slot)
+
+/// A classic script compiled on a miss whose ScriptSourceObject holds its stencil and adds
+/// every function compiled lazily from it (JS::StartCollectingDelazifications). `finish`
+/// re-encodes it as the entry (EncodeStencil merges the delazifications in) at the end of the
+/// first outermost entry after `due`, or at freeze; `abort` drops it when the realm goes away.
+/// Lives in the tab's arena (SmCtx::collecting, traced by trace_ctx), like the stencil and
+/// delazifications it keeps alive; one per miss, so bounded by the scripts a page compiles.
+/// Modules do not collect: their functions are compiled with the module here (isLazyFunction
+/// is false for every module function, tasks/perf-js.md), so there is nothing to add.
+pub(crate) struct Collecting {
+    script: Box<Heap<*mut JSScript>>,
+    miss: Miss,
+    due: std::time::Instant,
+}
+
+impl Collecting {
+    pub(crate) unsafe fn trace(&self, trc: *mut JSTracer) {
+        use mozjs::gc::Traceable;
+        // Safety: called from the context's root tracer during GC.
+        unsafe { self.script.trace(trc) }
+    }
+}
+
+unsafe fn collect(cx: *mut JSContext, script: mozjs::jsapi::HandleScript, stencil: *mut Stencil, miss: Miss) {
+    use mozjs::jsapi::JS::CollectDelazificationsResult as R;
+    let mut r = R::NotSupported;
+    // Safety: `script` was just instantiated from `stencil` in this entry and is rooted.
+    if !unsafe { mozjs::jsapi::JS::StartCollectingDelazifications(cx, script, stencil, &mut r) } || r != R::NewlyStarted {
+        return;
+    }
+    // A boxed Heap: barriers need a fixed address before the first set.
+    let h = Box::new(Heap::default());
+    h.set(script.get());
+    current().collecting.borrow_mut().push(Collecting { script: h, miss, due: std::time::Instant::now() + COLLECT });
+}
+
+/// Re-encode `c`'s collections that are due (all of them with `all`) as their cache entries.
+pub(super) unsafe fn finish(cx: *mut JSContext, c: &SmCtx, all: bool) {
+    loop {
+        // One at a time, rooted before anything can GC (the rest stay traced in the list).
+        let p = {
+            let mut v = c.collecting.borrow_mut();
+            if v.is_empty() {
+                return;
             }
+            let now = std::time::Instant::now();
+            match v.iter().position(|p| all || p.due <= now) {
+                Some(i) => v.swap_remove(i),
+                None => return,
+            }
+        };
+        rooted!(in(cx) let script = p.script.get());
+        let mut out: *mut Stencil = null_mut();
+        // Safety: the script is rooted; Finish hands over a reference to the stencil.
+        unsafe {
+            if !mozjs::jsapi::JS::FinishCollectingDelazifications(cx, script.handle().into(), &mut out) || out.is_null() {
+                mozjs::jsapi::JS_ClearPendingException(cx);
+                continue;
+            }
+            let t0 = std::time::Instant::now();
+            if let Some(fc) = new_fc() {
+                let len = keep(cx, fc, out, p.miss.key, p.miss.persist, p.miss.xdr);
+                mozjs::jsapi::JS::DestroyFrontendContext(fc);
+                if knobs().trim_log {
+                    eprintln!("sm delazifications: XDR {} -> {len} B, {:.2} ms", p.miss.xdr, t0.elapsed().as_secs_f64() * 1e3);
+                }
+            }
+            mozjs::jsapi::StencilRelease(out);
         }
-        if !owning.is_null() {
-            mozjs::jsapi::DeleteOwningCompileOptions(owning);
-        }
-        // Parse errors: nothing ran; the caller's Evaluate / CompileModule reports them.
-        mozjs::jsapi::JS::DestroyFrontendContext(fc);
-        if stencil.is_null() { None } else { Some(stencil) }
+    }
+}
+
+/// Stop `c`'s collections without re-encoding (its realm is going away).
+pub(super) unsafe fn abort(c: &SmCtx) {
+    for p in c.collecting.take() {
+        // Safety: the scripts were traced until now; Abort only clears a flag (no GC).
+        unsafe { mozjs::jsapi::JS::AbortCollectingDelazifications(p.script.get()) }
     }
 }
 

@@ -43,4 +43,21 @@ function de(s) {
     return x;
   });
 }
-return { ser, de, bin, unbin, clone: (v) => de(ser(v)) };
+// MessagePort transfer between realms that share no heap (page <-> worker): the sender keeps
+// the transferred port and relays what its partner posts; the receiver hands out one end of a
+// new local channel whose other end relays back. Both sides route { p, d } by port id.
+// `prefix` keeps the two sides' ids apart.
+// ponytail: close() is not propagated and ports nested in relayed messages are not transferred.
+function link(send, prefix) {
+  const ports = new Map();
+  let next = 0;
+  const relay = (pid, port) => { ports.set(pid, port); port.addEventListener('message', (e) => send(ser({ p: pid, d: e.data }))); port.start(); };
+  return {
+    out: (list) => list.map((port) => { const pid = prefix + ++next; relay(pid, port); return pid; }),
+    in: (pids) => (pids || []).map((pid) => { const ch = new MessageChannel(); relay(pid, ch.port1); return ch.port2; }),
+    deliver: (pid, d) => { const port = ports.get(pid); if (port) port.postMessage(d); },
+  };
+}
+// postMessage's transfer argument: a sequence or { transfer } (HTML StructuredSerializeOptions).
+const transferList = (t) => Array.from(t === undefined || t === null ? [] : Symbol.iterator in Object(t) ? t : t.transfer || []);
+return { ser, de, bin, unbin, clone: (v) => de(ser(v)), link, transferList };

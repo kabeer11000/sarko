@@ -148,6 +148,20 @@ pub fn run(app: &mut App, child: bool) -> bool {
     let dt = t0.elapsed().as_secs_f64();
     c.check("plays (currentTime advances)", playing, format!("{} after {dt:.2}s", eval(app, 0, STATE)));
     c.check("play() resolves, events", eval(app, 0, "['play','playing','resolved','timeupdate'].every((e) => __ev.includes(e))") == "true", eval(app, 0, "__ev.join(',')"));
+    // Out of view and muted: no video decoding while currentTime runs on exactly; decoding
+    // resumes back in view (player.rs update_idle, media::set_visibility).
+    eval(app, 0, "(v.style.marginTop = '5000px', v.getBoundingClientRect(), 1)");
+    pump(app, 150);
+    eval(app, 0, "(window.__q0 = v.getVideoPlaybackQuality().totalVideoFrames, window.__t0 = v.currentTime, 1)");
+    let t1 = Instant::now();
+    pump(app, 600);
+    let dt = t1.elapsed().as_secs_f64();
+    let idle = eval(app, 0, "[v.getVideoPlaybackQuality().totalVideoFrames - __q0, v.currentTime - __t0, v.paused].join()");
+    let f: Vec<f64> = idle.split(',').map(|x| x.parse().unwrap_or(f64::NAN)).collect();
+    c.check("out of view, muted: no video decoding, currentTime exact", f.len() == 3 && f[0] == 0.0 && (f[1] - dt).abs() < 0.12, format!("frames, time advanced: {idle} in {dt:.2}s"));
+    eval(app, 0, "(v.style.marginTop = '0px', v.getBoundingClientRect(), window.__q1 = v.getVideoPlaybackQuality().totalVideoFrames, 1)");
+    let back = wait(app, 0, "v.getVideoPlaybackQuality().totalVideoFrames > __q1 + 3 && !v.paused && !v.seeking", 3);
+    c.check("back in view: decoding resumes", back, eval(app, 0, STATE));
     let stats = eval(app, 0, "JSON.stringify(v.getVideoPlaybackQuality())");
     println!("  playback quality: {stats}");
     // A frame is composited at the element's box: sample the centre of the video.

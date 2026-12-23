@@ -82,7 +82,12 @@ pub fn selftest(app: &mut App) -> bool {
     app.pointer_up(ax, ay, 0, none);
     let b = render(app);
     check(":active cleared", px(&b, ax, ay) == 0x008000, format!("{:06x}", px(&b, ax, ay)));
-    check("mousedown/pointerup/click (MouseEvent)", log(app).contains("leave,down0,pupmouse,clickM"), log(app));
+    check("mousedown/pointerup/click (PointerEvent, which)", log(app).contains("leave,down0,pupmouse,clickP1"), log(app));
+    let (sx, sy) = at(app, "sh");
+    app.pointer_move(sx, sy, none);
+    app.pointer_down(sx, sy, 0, none);
+    app.pointer_up(sx, sy, 0, none);
+    check("click on a control in a closed shadow root", log(app).contains("innersc,hostsh,changesc,") && !log(app).contains("leaked"), log(app));
 
     let (tx, ty) = at(app, "txt");
     app.pointer_move(tx, ty, none);

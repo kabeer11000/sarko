@@ -5,7 +5,7 @@
 //! socket is closed with 1001 and the page sees its close event before the snapshot (pages
 //! reconnect after revive); EventSource streams are stopped and reopened after revive.
 
-use super::{latin1, next_id, post, state, to_page, unlatin1};
+use super::{latin1, next_id, post, state, to_owner, unlatin1};
 use crate::arena;
 use crate::engine::Root;
 use crate::js::{Arg, Ret};
@@ -499,7 +499,7 @@ pub(super) fn freeze(p: *mut Root) {
         send_cmd(*id, Cmd::Close(1001, String::new()), true);
     }
     for id in ids {
-        to_page(p, id, "ws:close", "1001\n\n0");
+        to_owner(p, id, "ws:close", "1001\n\n0");
     }
     for st in &state(p).streams {
         stop_sse(st.id);
@@ -524,6 +524,7 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             let s = state(p);
             let (key, id) = (s.key(), next_id());
             s.sockets.push(id);
+            super::own(p, id);
             let protocols = arg(1).string();
             arena::outside(move || {
                 let (tx, rx) = channel();
@@ -548,6 +549,7 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             let id = arg(0).num() as u32;
             let reason = arena::outside(|| arg(2).str().to_owned());
             state(p).sockets.retain(|&s| s != id);
+            super::disown(p, id);
             send_cmd(id, Cmd::Close(arg(1).num() as u16, reason), true);
             Ret::Undef
         }
@@ -557,11 +559,13 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             let (key, id) = (s.key(), next_id());
             start_sse(key, id, &url);
             s.streams.push(Stream { id, url });
+            super::own(p, id);
             Ret::Num(id as f64)
         }
         334 => {
             let id = arg(0).num() as u32;
             state(p).streams.retain(|s| s.id != id);
+            super::disown(p, id);
             stop_sse(id);
             Ret::Undef
         }

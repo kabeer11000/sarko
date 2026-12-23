@@ -23,7 +23,7 @@ use crate::{
     layout::damage::{
         CONSTRUCT_BOX, CONSTRUCT_DESCENDENT, CONSTRUCT_FC, sort_layout_children_by_order,
     },
-    node::{NodeFlags, NodeKind, SpecialElementData, TextInputData, TextLayout},
+    node::{FirstLetter, NodeFlags, NodeKind, SpecialElementData, TextInputData, TextLayout},
     qual_name,
     text::parley::stylo_to_parley,
     traversal::iter_children_and_pseudos,
@@ -433,6 +433,7 @@ fn collect_layout_children_with_wrap(
     if let Some(element_data) = doc.nodes[container_node_id].element_data_mut() {
         element_data.take_inline_layout();
     }
+    super::first_letter::drop_first_letter(doc, container_node_id); // sarko patch
 
     flush_pseudo_elements(doc, container_node_id);
 
@@ -994,6 +995,8 @@ pub(crate) fn find_inline_layout_embedded_boxes(
     layout_children: &mut ThinVec<NodeId>,
 ) {
     flush_inline_pseudos_recursive(doc, inline_context_root_node_id);
+    // sarko patch: the `::first-letter` box is laid out in place of its letter
+    let first_letter = super::first_letter::make_first_letter(doc, inline_context_root_node_id);
 
     iter_children_and_pseudos!(doc.nodes[inline_context_root_node_id], |child_id| {
         find_inline_layout_embedded_boxes_recursive(
@@ -1001,6 +1004,7 @@ pub(crate) fn find_inline_layout_embedded_boxes(
             inline_context_root_node_id,
             child_id,
             layout_children,
+            first_letter,
         );
     });
 
@@ -1026,7 +1030,17 @@ pub(crate) fn find_inline_layout_embedded_boxes(
         parent_id: NodeId,
         node_id: NodeId,
         layout_children: &mut ThinVec<NodeId>,
+        first_letter: Option<FirstLetter>,
     ) {
+        if let Some(first_letter) = first_letter.filter(|f| f.text == node_id) {
+            find_inline_layout_embedded_boxes_recursive(
+                nodes,
+                parent_id,
+                first_letter.pe,
+                layout_children,
+                None,
+            );
+        }
         let node = &mut nodes[node_id];
 
         // Set layout_parent for node.
@@ -1055,6 +1069,7 @@ pub(crate) fn find_inline_layout_embedded_boxes(
                                 parent_id,
                                 child_id,
                                 layout_children,
+                                first_letter,
                             );
                         });
                     }
@@ -1073,6 +1088,7 @@ pub(crate) fn find_inline_layout_embedded_boxes(
                                     node_id,
                                     child_id,
                                     layout_children,
+                                    first_letter,
                                 );
                             });
                         }

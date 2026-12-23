@@ -172,7 +172,128 @@ Side finding for item 4: wikipedia and guardian idle at 300-330 ms/s of CPU in t
 `launch-premiere-glow`).
 
 ## 3. Smaller data
-Not started.
+
+### Where a tab's arena goes (measured first)
+`SARKO_ARENA_STATS=1 bench --child-cmp ...` (626bd413; src/arena_stats.rs counts live
+allocations per size class and keeps a call stack per live large block, off unless enabled;
+`BENCH_NOJS=1` loads without JS). Sites from their archives through
+`target-agents/caches-prof/run.mjs`, after load:
+
+| | wikipedia | github |
+|---|---|---|
+| arena used | 57 MB | 146 MB |
+| allocator live / free lists / engine pages | 39-41 / 1.3 / 16 MB | 97-99 / 3.6 / 45 MB |
+| JS GC heap / GC chunks (1 MB) / unused chunks / nursery | 5.7 MB / 10 / 2 / 2 MB | 21 MB / 23 / 0 / 4 MB |
+| same page without JS: arena / live | 21.8 / 18.7 MB | 44 / 42 MB |
+| nodes / elements / texts | 7759 / 4112 / 3638 | 4131 / 2915 / 1205 |
+| Node 208 B, ElementData 344 B, LayoutData 640 B | 1.6 + 1.4 + 0.7 MB | 0.9 + 1.0 + 1.0 MB |
+| attribute values all / distinct | 239 / 157 KB | 322 / 131 KB |
+| live small blocks: count, 16 B headers, est. class rounding | 94 k, 1.4 MB, 2.2 MB | 362 k, 5.5 MB, 6.4 MB |
+| live large blocks (> 32 KB) | 103 blocks, 18 MB | 190 blocks, 33 MB |
+
+Large blocks by call stack (scripts/perf/prof.py over the size-weighted stacks): wikipedia
+JSON.stringify string buffers held by the page ~4 MB, the DOM node slab ~3.4 MB (a SlotMap:
+capacity doubles, 16384 slots x 216 B), Ion compile LifoAlloc chunks still held ~3 MB;
+github Ion LifoAlloc ~8 MB, decoded images ~6 MB, module ScriptSource text ~4 MB.
+
+So the DOM structs are ~7% of wikipedia's arena; JS (malloc + GC pages) is ~60%, the rest
+style/layout/resources. Ranked levers and owners:
+1. SpiderMonkey memory (perf-js / tab-economy): Ion LifoAlloc chunks kept after compiles
+   (3-8 MB), unused GC chunks and the nursery at hibernation (2-6 MB), source compression
+   (module/script source text, ~4 MB on github).
+2. Allocator overhead (root crate, this stream if approved): the 16-byte header per small block
+   is 2.5-4% of the arena (1.4 / 5.5 MB) plus class rounding (~2.2 / 6.4 MB). Dropping the
+   header for small classes needs size-segregated runs with a per-run class table (saved in the
+   slot), a snapshot VERSION bump and care for tiny arenas (a script-less page is 0.29 MB).
+   Done (approved): see "small blocks without a header" below.
+3. Decoded images (tab-economy): ~6 MB on github.
+4. DOM structs (done below for Node; ElementData and LayoutData next, each < 1.5 MB).
+5. Attribute value interning: at most ~80 KB of duplicate bytes + ~0.3 MB of headers on
+   wikipedia (9391 strings). Not worth an API change to `Attribute::value` now.
+
+### Done: Node 208 -> 168 bytes (e3780990)
+`hoisted_children`, `oof_containing_block` and `sc_contribution_cache` were empty for almost
+every node; they moved into `NodeExtra`, boxed on first non-empty use (`Node::extra`,
+`extra_or_init`, `oof_containing_block()` / `set_oof_containing_block`); empty writes never
+allocate. Each byte saved counts about twice because the node slab doubles.
+
+Hibernation suite (`bench --only hib --quick --no-net`, base = this branch before the change,
+same VM build setup, alternating, medians of 5, E: disk):
+| page | arena MB base | new | snapshot MB base | new | hibernate ms base | new | revive ms base | new |
+|---|---|---|---|---|---|---|---|---|
+| simple | 0.29 | 0.29 | 0.31 | 0.31 | 2.07 | 1.78 | 0.09 | 0.09 |
+| article | 26.6 | 26.4 | 21.4 | 21.2 | 14.4 | 16.2 | 1.79 | 2.16 |
+| cards | 25.6 | 25.3 | 19.9 | 19.8 | 12.8 | 15.8 | 1.97 | 2.07 |
+| table | 61.2 | 60.0 | 50.4 | 49.9 | 31.0 | 33.8 | 3.77 | 3.95 |
+| timers | 14.7 | 14.7 | 9.69 | 9.81 | 8.17 | 8.55 | 1.27 | 1.28 |
+Hibernate/revive times are HDD noise (the machine was ~50% busy). wikipedia after load (one
+run each): arena 57.1 -> 55.5 MB. Render suite (`--only render --quick --no-net`, 5
+alternating): frame medians within noise (e.g. cards gpu 2.57 -> 2.27, article cpu 8.82 ->
+9.12 ms).
+
+Gates (e3780990): `--selftest` pixel-identical, `--jstest` / `--interaction` 0 FAIL,
+`--stencil` PASS, `--jsrevive` PASS. WPT reftests css-position (111/261), CSS2/abspos
+(24/29), CSS2/zindex (27/31) identical per test; css-overflow differed in 7 tests in the full
+run and all of them reproduce as flaky on both builds when rerun (text-overflow-007/009/014/015
+pass 3/3 on new; line-clamp-026 flips on both; text-overflow-string-013 fails 6/6 alone on both).
+
+### Done: small blocks without a header (arena v5)
+Approved by the lead (lever 2 above). Design and format: tasks/snapshot-format.md v5. Small
+blocks come from per-class page runs and a one-byte-per-page class table; large blocks keep their
+header. Base = this branch before the change (master d6f751d9 merged), same VM build setup.
+
+Alloc/free throughput (`sarko-test.exe --ignored --exact arena::tests::alloc_throughput`, 2M
+mixed ops in a 10k live window + Vec/String growth, medians of 5 alternating): mixed **27.2 ->
+17.1 ns/op** (-37%: no header writes, class from the table, no first-fit walk for mid sizes);
+growth 10.6 -> 10.1 ms (noise).
+
+Hibernation suite (`bench --only hib --quick --no-net`, E: disk, medians of 5 alternating):
+| page | arena MB base | new | snapshot MB base | new | hibernate ms base | new | re-hibernate base | new | revive base | new | child revive base | new |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| simple | 0.29 | 0.35 | 0.31 | 0.38 | 1.73 | 2.14 | 0.24 | 0.19 | 0.10 | 0.11 | 0.17 | 0.15 |
+| article | 26.5 | 26.7 | 21.4 | 21.2 | 18.4 | 15.1 | 3.64 | 3.00 | 1.99 | 1.77 | 0.98 | 0.73 |
+| cards | 25.5 | 24.3 | 20.1 | 19.4 | 16.6 | 12.9 | 3.47 | 3.09 | 2.45 | 1.94 | 0.95 | 0.84 |
+| table | 60.1 | 57.9 | 50.3 | 48.6 | 35.9 | 32.5 | 4.39 | 3.46 | 3.94 | 3.62 | 0.98 | 1.27 |
+| timers | 14.8 | 14.0 | 9.94 | 9.63 | 11.2 | 9.21 | 3.14 | 2.51 | 1.63 | 1.23 | 0.62 | 0.65 |
+
+Sites after load (`SARKO_ARENA_STATS`, medians of 3 alternating): wikipedia arena 56.1 -> 54.9
+MB (-2.2%), allocator live 39.0 -> 35.4 MB (-9%); github arena 144.2 -> 142.3 MB (-1.3%), live
+97.2 -> 91.2 MB (-6%). Live drops more than arena used: freed bytes partly stay as run tails and
+free blocks in pages already committed.
+
+Budget note: the script-less page (simple) grows 0.29 -> 0.35 MB arena and 0.31 -> 0.38 MB
+snapshot (+20%, +0.06 MB): one partly used run (>= one page) per size class it touches plus
+the header's page. Every page with content shrinks (cards -4.7%, table -3.7%, timers -5.4% arena;
+snapshots -1..-3.4%); article's arena +0.8% is inside the budget. Hibernate / revive times did
+not regress (HDD noise; medians mostly lower).
+
+Gates (new build): `cargo test -p sarko` 31/31 in 5 runs (cross-process revive tests included;
+the old src/e2e.rs is gone, its role is arena::tests::revive_in_child_process and the v3/v4
+child tests); `--selftest` pixel-identical across processes; `--jstest`, `--interaction` 0 FAIL;
+`--stencil` PASS; `--jsrevive` 4/4 PASS (real world audits 0; arena audit heap-looking words
+3-4 parent / 1 child, as on base); `SARKO_PROCESS=1 --selftest --process` PASS;
+`sarko_host --selftest-canvas` 0 failures; v4 snapshot refused cleanly (unit test).
+
+## World audit false positives (jsrevive gate; f117e16f)
+`SARKO_SM_AUDIT=1` flagged words in SpiderMonkey's statics that look like heap pointers in about
+1 of 4 `--jsrevive` runs. Found by symbol (a temporary dump of every low word with its linker-map
+symbol):
+- `0x36ee80` = 3,600,000 at `gRawGMT + 0x74` / `gRawUNKNOWN + 0x74`: ICU's two static
+  `SimpleTimeZone` objects (timezone.cpp, built lazily by `initStaticTimeZones` when page code
+  reaches ICU time zones), field `dstSavings = U_MILLIS_PER_HOUR`. The audit stepped 8 bytes
+  from each symbol's start; symbols start 4-aligned, so it read this int32 plus a zero int32 as
+  a word. Fix: only 8-aligned addresses are read (pointers are naturally aligned on x64). This is
+  stricter than before, not weaker.
+- `0x110000` at irregexp `CaseFolding::IgnoreSet + 0xc8`: an ICU UnicodeSet inline code point
+  list ending in UNICODESET_HIGH. Aligned, so it is allow-listed by symbol + offset + value.
+- `gc::gMappedMemorySizeBytes`: a byte counter in 64 KiB steps that can equal a mapped address;
+  allow-listed by symbol + offset.
+The allow-list (`NOT_POINTERS` in js_sm/statics.rs) is matched through the linker map only for
+hits; without a map nothing is skipped. Every audit also plants a live heap pointer into a copy
+of the world and counts a failure unless the audit finds it, so the filters cannot hide a real
+pointer. Hits print `<symbol + offset>`. Result: `--jsrevive` 8/8 PASS; the IgnoreSet word was
+skipped in 2 of the 8 (the old audit would have failed those); 16/16 planted pointers caught.
+tasks/backlog.md "P3 jsrevive world audit" can be closed (lead).
 
 ## 4. Timer and input coalescing
 Not started.

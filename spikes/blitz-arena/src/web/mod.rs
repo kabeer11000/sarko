@@ -105,6 +105,10 @@ pub struct WebState {
     pub(crate) fetches: Vec<worker::Fetch>,
     pub(crate) sockets: Vec<u32>,
     pub(crate) streams: Vec<socket::Stream>,
+    /// Worker / WebSocket / EventSource ids created by a frame's document -> that frame's id.
+    /// The tab has one web state; their events go to the creating realm (`to_owner`). Ids of
+    /// the top document are not listed.
+    pub(crate) owners: Vec<(u32, u32)>,
     /// Canvas bitmap bytes when the last GC was asked for (or the lowest since): see `tick`.
     gc_mark: usize,
 }
@@ -150,6 +154,7 @@ pub(crate) fn state<'a>(p: *mut Root) -> &'a mut WebState {
             fetches: Vec::new(),
             sockets: Vec::new(),
             streams: Vec::new(),
+            owners: Vec::new(),
             gc_mark: 0,
         }))
     });
@@ -178,6 +183,31 @@ pub(crate) fn to_page(p: *mut Root, id: u32, kind: &str, payload: &str) {
 }
 
 /// Bytes as a JS "binary string" (one char per byte).
+/// Record that `id` (worker, socket, stream) belongs to the realm of `p` (a frame or the top
+/// document), so `to_owner` delivers its events there.
+pub(crate) fn own(p: *mut Root, id: u32) {
+    let frame = root(p).frame.id;
+    if frame != 0 {
+        state(p).owners.push((id, frame));
+    }
+}
+
+/// Forget `id` (closed, ended).
+pub(crate) fn disown(p: *mut Root, id: u32) {
+    if let Some(s) = peek(p) {
+        s.owners.retain(|o| o.0 != id);
+    }
+}
+
+/// Deliver an event for `id` to the realm that created it (`top` = the tab's top document);
+/// dropped if that frame is gone.
+pub(crate) fn to_owner(top: *mut Root, id: u32, kind: &str, payload: &str) {
+    let frame = peek(top).and_then(|s| s.owners.iter().find(|o| o.0 == id)).map_or(0, |o| o.1);
+    if let Some(owner) = crate::frames::find(top, frame) {
+        to_page(owner, id, kind, payload);
+    }
+}
+
 pub(crate) fn latin1(b: &[u8]) -> String {
     b.iter().map(|&c| c as char).collect()
 }
@@ -235,7 +265,7 @@ pub fn tick(p: *mut Root) {
         if e.kind == "fetch" {
             worker::fetch_done(p, e.id, &e.data);
         } else {
-            to_page(p, e.id, e.kind, &e.data);
+            to_owner(p, e.id, e.kind, &e.data);
         }
     }
     worker::tick(p);

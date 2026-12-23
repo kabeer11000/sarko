@@ -70,13 +70,45 @@
   }
   // WebIDL lengths (the shortest overload's required arguments), generated from the spec IDL
   // (bindings/generated/idl-lengths.js); boot scripts often declare other parameter lists.
-  const lengths = g.__sarko_idl_lengths || {};
+  const lengths = g.__sarko_idl_lengths || {}, promised = g.__sarko_idl_promised || {};
   delete g.__sarko_idl_lengths;
+  delete g.__sarko_idl_promised;
+  const ctors = g.__sarko_idl_ctors || {};
+  delete g.__sarko_idl_ctors;
   const setLen = (f, n) => { if (typeof f === 'function' && n !== undefined && f.length !== n) try { Object.defineProperty(f, 'length', { value: n, configurable: true }); } catch (e) {} };
   const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   // Interface prototypes (the global is done in its own pass: a lookup of a name it lacks runs
   // its resolve hooks).
-  const len = (o, ops) => { for (const k in ops) { const d = Object.getOwnPropertyDescriptor(o, k); if (d) setLen(d.value, ops[k]); } };
+  // WebIDL overload resolution: a call with fewer arguments than the shortest overload
+  // requires throws a TypeError before the operation runs (Cloudflare's challenge calls
+  // open(), sendBeacon(), createElement(), ... bare and expects that). Boot scripts declare
+  // their own parameter lists and run with whatever arrives, so each operation with required
+  // arguments gets this check in front of it.
+  // ponytail: a JS frame per call (~50-100 ns) on the boot-script operations; moving those
+  // into the generated bindings removes it.
+  // An operation returning a Promise rejects instead (WebIDL: its exceptions become rejections).
+  // Operations that check inline (prelude.js argChecked: the hottest ones) are left alone.
+  const apply = Reflect.apply, reject = Promise.reject.bind(Promise), checked = g.__sarko_argchecked || new WeakSet();
+  delete g.__sarko_argchecked;
+  const required = (o, k, d, n, iface) => {
+    const f = d.value;
+    // Natives (the generated bindings) check their arguments themselves (bindings/sm.rs need).
+    if (!(n > 0) || typeof f !== 'function' || !d.configurable || checked.has(f) || /\[native code\]\s*\}$/.test(fts.call(f))) return f;
+    const async = (promised[iface] || []).includes(k);
+    const w = { [k]() {
+      if (arguments.length < n) {
+        const e = new TypeError("Failed to execute '" + k + "' on '" + iface + "': " + n + ' argument' + (n > 1 ? 's' : '') + ' required, but only ' + arguments.length + ' present.');
+        if (async) return reject(e);
+        throw e;
+      }
+      return apply(f, this, arguments);
+    } }[k];
+    Object.defineProperty(w, 'length', { value: n, configurable: true });
+    checked.add(w);
+    try { Object.defineProperty(o, k, { ...d, value: w }); } catch (e) { return f; }
+    return w;
+  };
+  const len = (o, ops, iface) => { for (const k in ops) { const d = Object.getOwnPropertyDescriptor(o, k); if (d) setLen(required(o, k, d, ops[k], iface), ops[k]); } };
 
   // One pass over the global (it has ~700 properties): @@toStringTag, enumerability, names,
   // Window lengths. Engine plumbing (__sarko_*, __n) stays reachable for the host but hidden.
@@ -86,7 +118,7 @@
     if (k.startsWith('__')) { hide(g, k); continue; }
     const d = Object.getOwnPropertyDescriptor(g, k);
     tag(k, d.value);
-    if ('value' in d) { named(g, d.value, k, true); if (has(winLen, k)) setLen(d.value, winLen[k]); }
+    if ('value' in d) { named(g, d.value, k, true); if (has(winLen, k) && !/^[A-Z]/.test(k)) setLen(required(g, k, d, winLen[k], 'Window'), winLen[k]); }
     else { named(g, d.get, 'get ' + k); named(g, d.set, 'set ' + k); }
     const enumerable = !(/^[A-Z]/.test(k) && typeof d.value === 'function') && !ecmaGlobal.test(k);
     if (d.configurable && d.enumerable !== enumerable) try { Object.defineProperty(g, k, { ...d, enumerable }); } catch (e) { console.log('conform-last: ' + k + ': ' + e); }
@@ -97,6 +129,36 @@
     if (n === 'Window') continue;
     // Lazily built APIs (canvas, WebGL, ...) stay unbuilt: a getter is skipped, not called.
     const d = Object.getOwnPropertyDescriptor(g, n), C = d && d.value;
-    if (typeof C === 'function') { nameAll(C.prototype); nameAll(C); len(C.prototype, lengths[n]); }
+    if (typeof C === 'function') { nameAll(C.prototype); nameAll(C); len(C.prototype, lengths[n], n); }
   }
+  // Constructors (WebIDL overload resolution, as for operations): an interface object a boot
+  // script made is replaced by a function that checks the count and constructs the original
+  // with the caller's new.target, sharing its prototype object (so instances the boot scripts
+  // create themselves stay instanceof the new binding, and page subclasses work). Statics are
+  // copied; the interface objects' own prototype chain is rebuilt over the replacements.
+  const construct = Reflect.construct, replaced = new Map();
+  for (const n of Object.keys(ctors)) {
+    const d = Object.getOwnPropertyDescriptor(g, n), C = d && d.value, need = ctors[n];
+    if (typeof C === 'function' && checked.has(C)) { setLen(C, need); continue; }
+    if (typeof C !== 'function' || !C.prototype || !d.configurable || /\[native code\]\s*\}$/.test(fts.call(C))) continue;
+    const W = { [n]: function (...args) {
+      if (new.target === undefined) throw new TypeError("Failed to construct '" + n + "': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");
+      if (args.length < need) throw new TypeError("Failed to construct '" + n + "': " + need + ' argument' + (need > 1 ? 's' : '') + ' required, but only ' + args.length + ' present.');
+      return construct(C, args, new.target);
+    } }[n];
+    for (const k of Reflect.ownKeys(C)) if (k !== 'length' && k !== 'name' && k !== 'arguments' && k !== 'caller') try { Object.defineProperty(W, k, Object.getOwnPropertyDescriptor(C, k)); } catch (e) {}
+    Object.defineProperty(W, 'length', { value: need, configurable: true });
+    try { Object.defineProperty(C.prototype, 'constructor', { value: W, writable: true, configurable: true, enumerable: false }); } catch (e) {}
+    Object.defineProperty(g, n, { ...d, value: W });
+    replaced.set(C, W);
+  }
+  for (const [C, W] of replaced) { const P = Object.getPrototypeOf(C); Object.setPrototypeOf(W, replaced.get(P) || P); }
+  for (const C of [...new Set(Object.getOwnPropertyNames(g).map((k) => { const v = Object.getOwnPropertyDescriptor(g, k).value; return typeof v === 'function' ? v : null; }))]) {
+    if (C && !replaced.has(C) && replaced.has(Object.getPrototypeOf(C))) try { Object.setPrototypeOf(C, replaced.get(Object.getPrototypeOf(C))); } catch (e) {}
+  }
+
+  // Operations boot scripts put on the singletons themselves (and EventTarget's, moved onto
+  // Window.prototype above) get the same argument checks.
+  if (WP) len(WP, lengths.EventTarget, 'EventTarget');
+  for (const [o, n] of [[g.history, 'History'], [g.navigator, 'Navigator'], [g.customElements, 'CustomElementRegistry'], [g.document, 'Document']]) if (o) len(o, lengths[n], n);
 })();

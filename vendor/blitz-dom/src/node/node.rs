@@ -62,6 +62,10 @@ bitflags! {
         const IS_IN_DOCUMENT = 0b00000100;
         /// Whether the node is an inline box whose in-flow content is block-level only
         const IS_INLINE_WITH_ONLY_BLOCK_CHILDREN = 0b00001000;
+        /// sarko patch: script holds a live list of this node's children (childNodes,
+        /// children): a change of its child list is recorded in
+        /// `BaseDocument::sarko_kids_changed` so the embedder refills the list.
+        const SARKO_LIVE_KIDS = 0b00010000;
     }
 }
 
@@ -103,15 +107,10 @@ pub struct Node {
     pub layout_parent: Cell<Option<NodeId>>,
     /// A separate child list that includes anonymous collections of inline elements
     pub layout_children: RefCell<Option<ThinVec<NodeId>>>,
-    /// Out-of-flow (absolutely/fixed positioned) boxes for which this node is the
-    /// containing block. Recorded by Taffy's out-of-flow positioning pass. The
-    /// `Layout.location` of these boxes is relative to this node's border box.
-    pub hoisted_children: RefCell<ThinVec<NodeId>>,
-    /// For an out-of-flow box that was hoisted by Taffy's out-of-flow positioning
-    /// pass, the node whose `hoisted_children` list contains it (its containing
-    /// block). The box's `Layout.location` is relative to this node rather than
-    /// to its `layout_parent`. `None` for in-flow boxes.
-    pub oof_containing_block: Cell<Option<NodeId>>,
+    /// sarko patch: out-of-flow and paint-tree lists that are empty for almost every node,
+    /// boxed on first non-empty use (Node 208 -> 168 bytes; the node slab doubles, so every
+    /// byte here counts about twice per tab; tasks/caches.md). See [`NodeExtra`].
+    extra: std::cell::OnceCell<Box<NodeExtra>>,
     /// Anonymous block boxes created for this node during layout construction.
     ///
     /// Anonymous blocks live only in the slab (they are not part of the DOM
@@ -121,10 +120,6 @@ pub struct Node {
     /// The same as layout_children, but sorted by z-index
     pub paint_children: RefCell<Option<ThinVec<NodeId>>>,
     pub stacking_context: Option<Box<StackingContext>>,
-    /// The hoisted entries this node's subtree pushed into the enclosing
-    /// stacking context on its last (non-skipped) paint-tree build. Replayed
-    /// when the subtree is skipped as clean. Empty for stacking-context roots.
-    pub sc_contribution_cache: RefCell<ThinVec<HoistedPaintChild>>,
 
     // Flags
     pub flags: NodeFlags,
@@ -153,6 +148,24 @@ pub struct Node {
 
 unsafe impl Send for Node {}
 unsafe impl Sync for Node {}
+
+/// sarko patch: the rarely used part of [`Node`] (`Node::extra`), allocated on first use.
+#[derive(Default)]
+pub struct NodeExtra {
+    /// Out-of-flow (absolutely/fixed positioned) boxes for which this node is the
+    /// containing block. Recorded by Taffy's out-of-flow positioning pass. The
+    /// `Layout.location` of these boxes is relative to this node's border box.
+    pub hoisted_children: RefCell<ThinVec<NodeId>>,
+    /// For an out-of-flow box that was hoisted by Taffy's out-of-flow positioning
+    /// pass, the node whose `hoisted_children` list contains it (its containing
+    /// block). The box's `Layout.location` is relative to this node rather than
+    /// to its `layout_parent`. `None` for in-flow boxes.
+    pub oof_containing_block: Cell<Option<NodeId>>,
+    /// The hoisted entries this node's subtree pushed into the enclosing
+    /// stacking context on its last (non-skipped) paint-tree build. Replayed
+    /// when the subtree is skipped as clean. Empty for stacking-context roots.
+    pub sc_contribution_cache: RefCell<ThinVec<HoistedPaintChild>>,
+}
 
 /// Selector matching on different Stylo workers can set bits on the same node.
 #[derive(Default)]
@@ -467,13 +480,11 @@ impl Node {
             parent: None,
             children: ThinVec::new(),
             layout_parent: Cell::new(None),
-            oof_containing_block: Cell::new(None),
             layout_children: RefCell::new(None),
-            hoisted_children: RefCell::new(ThinVec::new()),
+            extra: std::cell::OnceCell::new(),
             anonymous_blocks: ThinVec::new(),
             paint_children: RefCell::new(None),
             stacking_context: None,
-            sc_contribution_cache: RefCell::new(ThinVec::new()),
 
             flags: NodeFlags::empty(),
             out_of_flow: AtomicBool::new(false),
@@ -1888,9 +1899,39 @@ impl Node {
     /// `oof_containing_block` for a hoisted out-of-flow box, otherwise the
     /// `layout_parent`.
     pub fn containing_block(&self) -> Option<NodeId> {
-        self.oof_containing_block
-            .get()
-            .or_else(|| self.layout_parent.get())
+        self.oof_containing_block().or_else(|| self.layout_parent.get())
+    }
+
+    /// sarko patch: the boxed rarely used part, if any list in it was ever non-empty.
+    pub fn extra(&self) -> Option<&NodeExtra> {
+        self.extra.get().map(|b| &**b)
+    }
+
+    /// sarko patch: the boxed rarely used part, created now if needed.
+    pub fn extra_or_init(&self) -> &NodeExtra {
+        self.extra.get_or_init(Box::default)
+    }
+
+    /// See [`NodeExtra::oof_containing_block`].
+    pub fn oof_containing_block(&self) -> Option<NodeId> {
+        self.extra().and_then(|e| e.oof_containing_block.get())
+    }
+
+    /// See [`NodeExtra::oof_containing_block`]; `None` never allocates.
+    pub fn set_oof_containing_block(&self, id: Option<NodeId>) {
+        match id {
+            Some(_) => self.extra_or_init().oof_containing_block.set(id),
+            None => {
+                if let Some(e) = self.extra() {
+                    e.oof_containing_block.set(None);
+                }
+            }
+        }
+    }
+
+    /// Number of entries in [`NodeExtra::hoisted_children`].
+    pub fn hoisted_child_count(&self) -> usize {
+        self.extra().map_or(0, |e| e.hoisted_children.borrow().len())
     }
 
     /// Computes the Document-relative coordinates of the `Node`
@@ -2125,7 +2166,8 @@ impl Node {
         // viewport's scrolling area (CSS Overflow 3 "scrollable overflow"); taffy's root
         // positioning pass lays them out but drops their overflow. YouTube's page is one.
         if self.parent_node().is_some_and(|d| matches!(d.data, NodeData::Document(..))) {
-            for &id in self.hoisted_children.borrow().iter() {
+            let hoisted = self.extra().map(|e| e.hoisted_children.borrow());
+            for &id in hoisted.iter().flat_map(|h| h.iter()) {
                 let Some(child) = self.tree().get(id) else { continue };
                 if child.primary_styles().is_some_and(|s| s.get_box().position == style::computed_values::position::T::Fixed) {
                     continue; // fixed boxes do not scroll with the viewport

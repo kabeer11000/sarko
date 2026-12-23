@@ -230,12 +230,15 @@ fn selftest_run(app: &mut App, child: bool) {
         vis(&root.doc, root.doc.root_node().id, &mut text);
         // Decoded <img> pixels held in the arena (tasks/tab-economy.md, image memory): count,
         // bytes (each decoded image once), and the bytes at the size they are laid out at.
-        fn imgs(doc: &blitz_dom::BaseDocument, n: blitz_dom::NodeId, seen: &mut std::collections::HashSet<u64>, out: &mut (usize, usize, f64)) {
+        fn imgs(doc: &blitz_dom::BaseDocument, n: blitz_dom::NodeId, seen: &mut std::collections::HashSet<u64>, out: &mut (usize, usize, f64, usize)) {
             let Some(node) = doc.get_node(n) else { return };
             if let Some(img) = node.element_data().and_then(|e| e.raster_image_data()) {
-                if seen.insert(img.data.id()) {
+                if seen.insert(img.encoded.as_ref().map_or(img.data.id(), |e| e.0.id())) {
                     out.0 += 1;
-                    out.1 += img.width as usize * img.height as usize * 4;
+                    match &img.encoded {
+                        Some((bytes, _)) => out.3 += bytes.data().len(),
+                        None => out.1 += img.width as usize * img.height as usize * 4,
+                    }
                 }
                 let s = node.final_layout().size;
                 out.2 += (s.width.min(img.width as f32) * s.height.min(img.height as f32) * 4.0) as f64;
@@ -244,9 +247,13 @@ fn selftest_run(app: &mut App, child: bool) {
                 imgs(doc, c, seen, out);
             }
         }
-        let mut img = (0, 0, 0.0);
+        let mut img = (0, 0, 0.0, 0);
         imgs(&root.doc, root.doc.root_node().id, &mut Default::default(), &mut img);
-        println!("probe images: {} decoded <img>, {} of pixels in the arena, {} at laid-out size", img.0, mb(img.1), mb(img.2 as usize));
+        let (decodes, decode_ms, live, live_bytes) = blitz_arena::imagecodec::pixel_stats();
+        println!(
+            "probe images: {} <img>, {} of pixels and {} encoded in the arena, {} at laid-out size; outside cache {live} entries {} ({decodes} decodes, {decode_ms:.1} ms)",
+            img.0, mb(img.1), mb(img.3), mb(img.2 as usize), mb(live_bytes)
+        );
         let words = text.split_whitespace().count();
         let scripts = root.js.scripts.len();
         let ink = buf[CHROME_H * app.w..].iter().filter(|&&p| p != 0xffffff).count();
@@ -357,6 +364,39 @@ fn selftest_run(app: &mut App, child: bool) {
         // Page Visibility: booted hidden (no event), then one visibilitychange when shown.
         let vis = app.tabs[k].title.split(' ').nth(1).unwrap_or("").to_string();
         println!("  {} visibilityState hidden in a background tab, visibilitychange on show: {vis}", if vis == "hidden,visiblefalse" { "PASS" } else { "FAIL" });
+        // Image memory (tasks/tab-economy.md): an image far below the fold is not decoded; it is
+        // decoded in the very frame that first shows it (no pop-in), its pixels are dropped
+        // once it has been off screen for a while, and it is decoded again on the next scroll.
+        let url = format!("file:///{}", blitz_arena::tests_dir().join("lazy-image.html").display().to_string().replace('\\', "/"));
+        app.new_tab(&url);
+        wait_loaded(app, 10);
+        let mut buf = vec![0u32; app.w * app.h];
+        // Non-white pixels where the image lands after scrolling it to y = 100 (CSS px).
+        let ink = |app: &mut App, buf: &mut Vec<u32>| {
+            app.content_dirty = true;
+            app.render_content(buf);
+            let w = app.w;
+            (100..220).flat_map(|y| (0..160).map(move |x| (CHROME_H + y) * w + x)).filter(|&i| buf[i] & 0xffffff != 0xffffff).count()
+        };
+        let stats = blitz_arena::imagecodec::pixel_stats;
+        ink(app, &mut buf);
+        let d0 = stats().0;
+        app.scroll_by(2900.0);
+        let shown1 = ink(app, &mut buf);
+        let d1 = stats().0;
+        app.scroll_by(-2900.0);
+        ink(app, &mut buf);
+        let t0 = Instant::now();
+        while t0.elapsed() < Duration::from_millis(5600) {
+            app.tick_js(); // sweeps pixels not drawn lately
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let live = stats().2;
+        app.scroll_by(2900.0);
+        let shown2 = ink(app, &mut buf);
+        let d2 = stats().0;
+        let ok = shown1 > 10_000 && d1 == d0 + 1 && live == 0 && shown2 > 10_000 && d2 == d1 + 1;
+        println!("  {} offscreen image decoded on first show, dropped when off screen, decoded again on scroll (no pop-in): ink {shown1}/{shown2}, decodes {d0}->{d1}->{d2}, live after idle {live}", if ok { "PASS" } else { "FAIL" });
         return;
     }
     if child {
@@ -466,6 +506,7 @@ fn new_app(files: blitz_arena::engine::Files, statics_fp: usize, chrome: Arena, 
         chrome_buf: Vec::new(),
         chrome_dirty: true,
         content_dirty: true,
+        anim_frames: Default::default(),
         edit: None,
         w,
         h,
@@ -680,6 +721,7 @@ fn run() {
     let (w0, h0) = window.get_size();
     let css = |v: usize| (v as f64 / scale).ceil() as usize;
     let mut app = new_app(files, statics_fp, chrome, dir.clone(), (css(w0).max(1), css(h0).max(CHROME_H + 1)), idle);
+    app.anim_frames.split = true; // frames due only to CSS animations: none while out of view
     app.shell.dark = dark;
     let home = blitz_arena::chrome::settings::home_url(&settings);
     let restore = settings.restore;
@@ -728,6 +770,9 @@ fn run() {
     let mut cursor = CursorIcon::Default;
     // Wheel distance still to scroll (pixels, DOM sign); spread over a few frames.
     let mut wheel_left = 0.0f64;
+    // Minimize trim (see the loop); SARKO_RESTORE_TRACE=1 prints restore-to-frame times.
+    let (mut minimized_at, mut trimmed, mut restored): (Option<Instant>, bool, Option<Instant>) = (None, false, None);
+    let restore_trace = std::env::var_os("SARKO_RESTORE_TRACE").is_some();
     // SARKO_FRAME_STATS=1: phase medians of the last 30 painted frames in the title and on stderr
     // (tasks/render-perf.md).
     let frame_stats = std::env::var_os("SARKO_FRAME_STATS").is_some();
@@ -971,7 +1016,25 @@ fn run() {
                 break;
             }
         }
-        app.visible = !blitz_arena::chrome::win::minimized(hwnd); // minimized: tabs hidden
+        // Minimized: tabs are hidden (Page Visibility, throttling), nothing is painted, and after
+        // HIDDEN_AFTER the renderer drops what is cheap to rebuild; restoring repaints.
+        let minimized = blitz_arena::chrome::win::minimized(hwnd);
+        app.visible = !minimized;
+        match (minimized, minimized_at) {
+            (true, None) => minimized_at = Some(Instant::now()),
+            (true, Some(t)) if !trimmed && t.elapsed() >= blitz_arena::engine::HIDDEN_AFTER => {
+                if let Some(r) = app.renderer.as_mut() {
+                    r.trim();
+                }
+                trimmed = true;
+            }
+            (false, Some(_)) => {
+                restored = Some(Instant::now());
+                (minimized_at, trimmed) = (None, false);
+                (app.content_dirty, app.chrome_dirty) = (true, true);
+            }
+            _ => {}
+        }
         app.pump_network();
         app.tick_js();
         app.auto_sleep();
@@ -983,7 +1046,13 @@ fn run() {
         if app.renderer.as_mut().is_some_and(|r| r.take_repaint()) {
             (app.content_dirty, app.chrome_dirty) = (true, true);
         }
-        let painted = app.content_dirty || app.chrome_dirty;
+        // A frame due only to running CSS animations: nothing to paint while they are out of
+        // view (they still run and fire events; blitz_arena::anim::damage).
+        if app.anim_frames.due && !app.content_dirty {
+            app.anim_frames.due = false;
+            app.content_dirty = app.animation_frame_visible();
+        }
+        let painted = (app.content_dirty || app.chrome_dirty) && !minimized;
         if painted {
             // SARKO_FRAME_STATS=1 appends the frame-phase medians (tasks/render-perf.md).
             let title = format!("{} - sarko{}{stats_text}", app.tabs[app.active].title, if stats_text.is_empty() { "" } else { " " });
@@ -1033,6 +1102,9 @@ fn run() {
                     }
                 };
                 app.shell.stats.present_ms = t_present.elapsed().as_secs_f64() * 1000.0;
+                if let Some(t) = restored.take().filter(|_| restore_trace) {
+                    eprintln!("restore: first frame {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
+                }
                 app.shell.stats.frame(t_frame.elapsed().as_secs_f64() * 1000.0);
                 if let Some(min) = frame_trace {
                     let ms = |a: Instant, b: Instant| b.duration_since(a).as_secs_f64() * 1e3;

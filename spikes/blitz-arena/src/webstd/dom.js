@@ -1,10 +1,10 @@
 // Web-standard DOM surface for page JS (webstd stream, tasks/web-standards.md). Evaluated
 // after platform.js: window self-references and named access, CSSOM (CSSStyleDeclaration,
 // getComputedStyle from Stylo, document.styleSheets), CSSOM View geometry from Blitz layout,
-// MutationObserver (pointer), URL / URLSearchParams (WHATWG,
-// via the url crate), TextEncoder / TextDecoder, crypto, requestIdleCallback.
+// MutationObserver (pointer),
+// requestIdleCallback.
 (function () {
-  const { N, OP, wrap, report } = globalThis.__sarko_webstd; // deleted by webstd/observers.js
+  const { N, OP, wrap, report, D: PD } = globalThis.__sarko_webstd; // deleted by webstd/observers.js
   const W = globalThis;
   const EP = Element.prototype, NP = Node.prototype;
   const def = (o, k, d) => Object.defineProperty(o, k, Object.assign({ configurable: true }, d));
@@ -175,7 +175,8 @@
     if (nav && !('userAgentData' in nav)) {
       const ver = (/Chrome\/(\d+)/.exec(nav.userAgent) || [, '159'])[1];
       const platform = /Win/.test(nav.platform) ? 'Windows' : /Mac/.test(nav.platform) ? 'macOS' : /Linux/.test(nav.platform) ? 'Linux' : '';
-      const brands = Object.freeze([{ brand: 'Chromium', version: ver }, { brand: 'Not)A;Brand', version: '24' }].map(Object.freeze));
+      // Must equal the sec-ch-ua request header (src/net.rs): sites compare the two.
+      const brands = Object.freeze([{ brand: 'Chromium', version: ver }, { brand: 'Not_A Brand', version: '24' }].map(Object.freeze));
       const data = {
         brands, mobile: false, platform,
         getHighEntropyValues(hints) {
@@ -283,7 +284,19 @@
         return v;
       },
       prio: (k) => D(2, attr(), k),
-      set: (k, v, imp) => { const t = attr(); write(t, D(3, t, k, v, imp ? 1 : 0)); },
+      set: (k, v, imp) => {
+        const t = attr(), i = imp ? 1 : 0;
+        const key = 3 + SEP + t + SEP + k + SEP + v + SEP + i;
+        const hit = memo.get(key);
+        // A repeated write (same text, property and value) is answered by the memo. A new one
+        // goes native while setAttribute is the native fast member (no hooks to run, no page
+        // override): the element's parsed block is changed and serialized once, and the
+        // attribute set skips the reparse (op 924: new text, false unchanged, null invalid).
+        if (hit !== undefined || PD.fastSetAttr === undefined || EP.setAttribute !== PD.fastSetAttr || !(el.__sarko_id >= 0)) { write(t, hit !== undefined ? hit : D(3, t, k, v, i)); return; }
+        const r = N(924, el.__sarko_id, k, v, i);
+        if (memo.size >= 512) memo.clear();
+        memo.set(key, r === false ? t : r);
+      },
       remove: (k) => { if (el.hasAttribute('style')) { const t = attr(); const r = D(4, t, k); if (r !== D(0, t)) write(t, r); } },
       setCss: (v) => el.setAttribute('style', D(0, v)),
     };
@@ -639,177 +652,11 @@
   // IntersectionObserver / ResizeObserver: webstd/observers.js (observers stream).
   // MutationObserver: platform.js (webcomponents stream; shadow roots, characterData for Shady DOM).
 
-  // ------------------------------------------------------------------ URL, URLSearchParams
-  const PARTS = ['href', 'protocol', 'username', 'password', 'host', 'hostname', 'port', 'pathname', 'search', 'hash', 'origin'];
-  let docEnc = 0; // 1 while __sarko_docurl parses: the query in the document's encoding
-  const parse = (input, base) => {
-    const s = base === undefined ? N(OP.urlParse, String(input)) : N(OP.urlParse, String(input), String(base), docEnc);
-    return s === null || s === undefined ? null : s.split('\x1f');
-  };
-  // application/x-www-form-urlencoded (URL standard 5).
-  // Percent-decode to bytes, then UTF-8 decode without BOM, invalid sequences as U+FFFD.
-  const formDecode = (s) => {
-    s = s.replace(/\+/g, ' ');
-    if (!s.includes('%')) return s;
-    const b = new W.TextEncoder().encode(s), out = new Uint8Array(b.length);
-    const hex = (c) => (c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102);
-    let n = 0;
-    for (let i = 0; i < b.length; i++) {
-      if (b[i] === 37 && i + 2 < b.length && hex(b[i + 1]) && hex(b[i + 2])) { out[n++] = parseInt(String.fromCharCode(b[i + 1], b[i + 2]), 16); i += 2; } else out[n++] = b[i];
-    }
-    return new W.TextDecoder('utf-8', { ignoreBOM: true }).decode(out.subarray(0, n));
-  };
-  const formEncode = (s) => encodeURIComponent(String(s)).replace(/%20/g, '+').replace(/[!'()~]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
-  const lone = W.__sarko_usv; // USVString conversion (webstd/encoding.js)
-  class URLSearchParams {
-    constructor(init = undefined) {
-      Object.defineProperty(this, '__l', { value: [], writable: true });
-      Object.defineProperty(this, '__url', { value: null, writable: true });
-      if (init === undefined || init === null) return;
-      if (typeof init === 'object' || typeof init === 'function') {
-        if (typeof init[Symbol.iterator] === 'function') {
-          for (const pair of init) {
-            const p = Array.from(pair);
-            if (p.length !== 2) throw new TypeError("Failed to construct 'URLSearchParams': Sequence initializer must only contain pair elements");
-            this.__l.push([lone(p[0]), lone(p[1])]);
-          }
-        } else {
-          // record<USVString, USVString>: keys equal after conversion keep the last value.
-          for (const k of Object.keys(init)) {
-            const key = lone(k), v = lone(init[k]), e = this.__l.find((x) => x[0] === key);
-            if (e) e[1] = v; else this.__l.push([key, v]);
-          }
-        }
-      } else this.__parse(String(init).replace(/^\?/, ''));
-    }
-    __parse(s) { this.__l = s.split('&').filter(Boolean).map((part) => { const i = part.indexOf('='); return i < 0 ? [formDecode(part), ''] : [formDecode(part.slice(0, i)), formDecode(part.slice(i + 1))]; }); }
-    __update() { if (this.__url) this.__url.__apply(N(OP.urlSet, this.__url.href, 'search', this.toString())); }
-    get size() { return this.__l.length; }
-    append(k, v) { this.__l.push([lone(k), lone(v)]); this.__update(); }
-    delete(k, v) { k = lone(k); this.__l = this.__l.filter((x) => !(x[0] === k && (v === undefined || x[1] === lone(v)))); this.__update(); }
-    get(k) { k = lone(k); const e = this.__l.find((x) => x[0] === k); return e ? e[1] : null; }
-    getAll(k) { k = lone(k); return this.__l.filter((x) => x[0] === k).map((x) => x[1]); }
-    has(k, v) { k = lone(k); return this.__l.some((x) => x[0] === k && (v === undefined || x[1] === lone(v))); }
-    set(k, v) {
-      k = lone(k); v = lone(v);
-      const i = this.__l.findIndex((x) => x[0] === k);
-      if (i < 0) this.__l.push([k, v]);
-      else { this.__l[i] = [k, v]; this.__l = this.__l.filter((x, j) => j <= i || x[0] !== k); }
-      this.__update();
-    }
-    sort() {
-      const cmp = (a, b) => { for (let i = 0; i < Math.min(a.length, b.length); i++) { const d = a.charCodeAt(i) - b.charCodeAt(i); if (d) return d; } return a.length - b.length; };
-      this.__l = this.__l.map((x, i) => [x, i]).sort((a, b) => cmp(a[0][0], b[0][0]) || a[1] - b[1]).map((x) => x[0]);
-      this.__update();
-    }
-    // Pair iterators and forEach see the live list by index (WebIDL default iterator).
-    forEach(fn, self) { for (let i = 0; i < this.__l.length; i++) fn.call(self, this.__l[i][1], this.__l[i][0], this); }
-    *keys() { for (let i = 0; i < this.__l.length; i++) yield this.__l[i][0]; }
-    *values() { for (let i = 0; i < this.__l.length; i++) yield this.__l[i][1]; }
-    *entries() { for (let i = 0; i < this.__l.length; i++) yield [this.__l[i][0], this.__l[i][1]]; }
-    toString() { return this.__l.map(([k, v]) => formEncode(k) + '=' + formEncode(v)).join('&'); }
-    get [Symbol.toStringTag]() { return 'URLSearchParams'; }
-  }
-  class URL {
-    constructor(url, base = undefined) {
-      if (arguments.length === 0) throw new TypeError("Failed to construct 'URL': 1 argument required, but only 0 present.");
-      const p = parse(lone(url), base === undefined ? undefined : lone(base));
-      if (!p) throw new TypeError("Failed to construct 'URL': Invalid URL");
-      Object.defineProperty(this, '__p', { value: p, writable: true });
-      const sp = new URLSearchParams(p[8]);
-      sp.__url = this;
-      Object.defineProperty(this, '__sp', { value: sp });
-    }
-    __apply(p) { if (p) { this.__p = p.split('\x1f'); } } // op urlSet returns parts like urlParse
-    get searchParams() { if (!this || !this.__sp) throw new TypeError('Illegal invocation'); return this.__sp; }
-    toString() { if (!this || !this.__p) throw new TypeError('Illegal invocation'); return this.href; }
-    toJSON() { if (!this || !this.__p) throw new TypeError('Illegal invocation'); return this.href; }
-    static canParse(url, base) { return parse(url, base) !== null; }
-    static parse(url, base) { try { return new URL(url, base); } catch (e) { return null; } }
-  }
-  PARTS.forEach((k, i) => {
-    def(URL.prototype, k, {
-      get() { return this.__p[i]; },
-      set: k === 'origin' ? undefined : function (v) {
-        if (k === 'href') {
-          const p = parse(lone(v));
-          if (!p) throw new TypeError("Failed to set the 'href' property on 'URL': Invalid URL");
-          this.__p = p;
-        } else this.__apply(N(OP.urlSet, this.__p[0], k, lone(v)));
-        if (k === 'href' || k === 'search') this.__sp.__parse(this.__p[8].replace(/^\?/, ''));
-      },
-      enumerable: true,
-    });
-  });
-  // URL.createObjectURL / revokeObjectURL: web.js (it keeps the Blob for workers).
-  // WebIDL shape (url/idlharness): operations and attributes are enumerable, accessors are
-  // named "get x" / "set x", missing required arguments throw a TypeError, and interface
-  // objects are non-enumerable globals.
-  const idl = (o, iface, req) => {
-    for (const k of Object.getOwnPropertyNames(o)) {
-      if (['constructor', 'prototype', 'length', 'name'].includes(k) || k.startsWith('__')) continue;
-      const d = Object.getOwnPropertyDescriptor(o, k);
-      if (d.get) Object.defineProperty(d.get, 'name', { value: 'get ' + k });
-      if (d.set) Object.defineProperty(d.set, 'name', { value: 'set ' + k });
-      const f = d.value, n = req[k] || 0;
-      if (typeof f === 'function' && n) {
-        d.value = { [k](...a) { if (a.length < n) throw new TypeError("Failed to execute '" + k + "' on '" + iface + "': " + n + ' argument(s) required, but only ' + a.length + ' present.'); return f.apply(this, a); } }[k];
-        Object.defineProperty(d.value, 'length', { value: n });
-      }
-      d.enumerable = true;
-      Object.defineProperty(o, k, d);
-    }
-  };
-  idl(URL, 'URL', { parse: 1, canParse: 1 });
-  idl(URL.prototype, 'URL', {});
-  idl(URLSearchParams.prototype, 'URLSearchParams', { append: 2, delete: 1, get: 1, getAll: 1, has: 1, set: 2, forEach: 1 });
-  Object.defineProperty(URLSearchParams.prototype, Symbol.iterator, { value: URLSearchParams.prototype.entries, writable: true, configurable: true });
-  def(W, 'URL', { value: URL, writable: true });
-  // HTML "encoding-parse a URL" (<a>/<area> URL decomposition): webstd/encoding.rs op 54.
-  Object.defineProperty(W, '__sarko_docurl', { value: (input, base) => { docEnc = 1; try { return new URL(input, base); } finally { docEnc = 0; } } });
-  def(W, 'webkitURL', { value: URL, writable: true });
-  def(W, 'URLSearchParams', { value: URLSearchParams, writable: true });
+  // URL, URLSearchParams: webstd/url.js (shared with workers).
 
   // TextEncoder / TextDecoder: webstd/encoding.js (shared with workers).
 
-  // ------------------------------------------------------------------ crypto
-  const latin = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return s; };
-  const unlatin = (s) => { const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
-  const intArray = (a) => a instanceof Int8Array || a instanceof Uint8Array || a instanceof Uint8ClampedArray || a instanceof Int16Array || a instanceof Uint16Array || a instanceof Int32Array || a instanceof Uint32Array || (typeof BigInt64Array === 'function' && (a instanceof BigInt64Array || a instanceof BigUint64Array));
-  class SubtleCrypto {
-    digest(alg, data) {
-      try {
-        const name = typeof alg === 'string' ? alg : alg && alg.name;
-        const bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : null;
-        if (!bytes) throw new TypeError("Failed to execute 'digest' on 'SubtleCrypto': parameter 2 is not of type 'ArrayBuffer or ArrayBufferView'.");
-        let out;
-        try { out = N(OP.digest, String(name), latin(bytes)); } catch (e) { throw new DOMException('Unrecognized name.', 'NotSupportedError'); }
-        return Promise.resolve(unlatin(out).buffer);
-      } catch (e) { return Promise.reject(e); }
-    }
-  }
-  for (const k of ['encrypt', 'decrypt', 'sign', 'verify', 'generateKey', 'deriveKey', 'deriveBits', 'importKey', 'exportKey', 'wrapKey', 'unwrapKey']) {
-    SubtleCrypto.prototype[k] = function () { return Promise.reject(new DOMException('SubtleCrypto.' + k + ' is not supported', 'NotSupportedError')); };
-  }
-  class Crypto {
-    getRandomValues(a) {
-      if (!intArray(a)) throw new DOMException("Failed to execute 'getRandomValues' on 'Crypto': The provided ArrayBufferView is of type '" + (a && a.constructor && a.constructor.name) + "', which is not an integer array type.", 'TypeMismatchError');
-      if (a.byteLength > 65536) throw new DOMException("Failed to execute 'getRandomValues' on 'Crypto': The ArrayBufferView's byte length (" + a.byteLength + ') exceeds the number of bytes of entropy available via this API (65536).', 'QuotaExceededError');
-      new Uint8Array(a.buffer, a.byteOffset, a.byteLength).set(unlatin(N(OP.random, a.byteLength)));
-      return a;
-    }
-    randomUUID() {
-      const b = this.getRandomValues(new Uint8Array(16));
-      b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
-      const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
-      return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
-    }
-  }
-  const subtle = new SubtleCrypto();
-  def(Crypto.prototype, 'subtle', { get: () => subtle });
-  const crypto = new Crypto();
-  def(W, 'crypto', { get: () => crypto, enumerable: true });
-  Object.assign(W, { Crypto, SubtleCrypto, CryptoKey: W.CryptoKey || class CryptoKey {} });
+  // crypto: webstd/crypto.js (shared with workers).
 
   // ------------------------------------------------------------------ idle callbacks
   // An idle period of up to 50 ms after the tasks due now (HTML 8.1.7.4 shape).

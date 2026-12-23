@@ -146,11 +146,20 @@ fn process() -> &'static Process {
             // taken, so every world has it (a pointer into the exe image).
             // Safety: plain setter of a SpiderMonkey static, before any JS_Init.
             unsafe { mozjs::jsapi::JS::SetProcessBuildIdOp(Some(xdr_build_id)) };
+            // WebAssembly memories: with "huge memory" each one reserves 8 GiB+ of address space
+            // to drop bounds checks; carved from the tab's arena slot that fails ("out of
+            // memory" for any WebAssembly.Memory). Bounded reservations live in the slot and are
+            // saved with the tab like the rest of its heap. Before the pristine statics.
+            // (JS::Prefs wasm_disable_huge_memory, read by ConfigureHugeMemory in each JS_Init.)
+            // Safety: a plain startup pref static, written before any JS_Init.
+            unsafe { mozjs::jsapi::JS::Prefs_wasm_disable_huge_memory_ = true };
             assert!(hooked.iter().any(|h| h == "malloc") && hooked.iter().any(|h| h == "VirtualAlloc" || h == "mmap"), "SpiderMonkey hooks: {hooked:?}");
             let layout = statics::layout(anchor()).unwrap_or_else(|e| panic!("SpiderMonkey statics: {e}"));
             let mut pristine = vec![0u8; layout.size()].into_boxed_slice();
             layout.save(&mut pristine);
-            start_worker();
+            for _ in 0..HELPERS {
+                start_worker();
+            }
             install_crash_reporter();
             Process { layout, pristine }
         })
@@ -228,7 +237,7 @@ pub fn create(slot: usize) -> *mut JSContext {
         unsafe {
             let t0 = std::time::Instant::now();
             assert!(mozjs::jsapi::glue::JS_Init(), "JS_Init");
-            set_helper_thread_task_callback(dispatch, 1, 8 << 20);
+            set_helper_thread_task_callback(dispatch, HELPERS, 8 << 20);
             let cx = mozjs::jsapi::JS_NewContext(33 << 20, std::ptr::null_mut());
             assert!(!cx.is_null(), "JS_NewContext");
             // Promise jobs: SpiderMonkey's own queue, drained by the backend (js::RunJobs).
@@ -306,6 +315,12 @@ pub fn freeze(slot: usize) {
 
 // ---------------------------------------------------------------------------------------
 // Helper worker
+
+/// Helper threads. Two, not one: an asynchronous WebAssembly compile (WebAssembly.instantiate
+/// of bytes) runs as a helper task that waits for the tier-compile tasks it queues, so with a
+/// single thread it waits forever and the page thread with it (RunJobs drains off-thread
+/// promises). `drain` waits for both.
+const HELPERS: usize = 2;
 
 struct Queue {
     tasks: VecDeque<(usize, usize)>, // (task, slot)

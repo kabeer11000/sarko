@@ -100,6 +100,7 @@ fn new_app(dir: PathBuf) -> (App, Arena) {
         chrome_buf: Vec::new(),
         chrome_dirty: true,
         content_dirty: true,
+        anim_frames: Default::default(),
         edit: None,
         w: W,
         h: H + CHROME_H,

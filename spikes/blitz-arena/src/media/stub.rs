@@ -8,7 +8,7 @@ pub fn native(_: *mut Root, op: i32, _: &[Arg]) -> Ret {
 pub fn audible(_slot: usize) -> bool {
     false
 }
-pub fn set_hidden(_slot: usize, _hidden: bool) {}
+pub fn set_visibility(_slot: usize, _doc: &blitz_dom::BaseDocument, _hidden: bool) {}
 pub mod selftest {
     pub fn run(_: &mut crate::engine::App, _: bool) -> bool {
         false

@@ -63,8 +63,11 @@ pub struct Shared {
     pub frame: Option<ImageData>,
     pub serial: u64,
     pub last_poll: Option<Instant>,
-    /// The tab is hidden (media::set_hidden): presented frames are not converted.
+    /// The tab is hidden (media::set_visibility): presented frames are not converted.
     pub hidden: bool,
+    /// The element is out of view or its tab hidden (media::set_visibility): with nothing
+    /// audible, video is not decoded at all (`Decoder::video_idle`).
+    pub offscreen: bool,
     pub hw: bool,
     pub frames: u64,
     pub dropped: u64,
@@ -176,11 +179,13 @@ struct Decoder {
     /// HAVE_METADATA, "waiting") until it is.
     stalled: bool,
     next: Option<(f64, IMFSample)>,
+    /// Video is not being decoded (out of view, nothing audible): `update_idle`.
+    video_idle: bool,
 }
 
 impl Decoder {
     fn new(sh: Arc<Mutex<Shared>>, rx: Receiver<Cmd>) -> Decoder {
-        Decoder { sh, pending: Vec::new(), rx, video: None, audio: None, out: None, dxgi: None, opaque: false, staging: None, w: 0, h: 0, playing: false, volume: 1.0, rate: 1.0, base: 0.0, wall: Instant::now(), mark: 0, audio_clock: false, skip_until: 0.0, stalled: false, next: None }
+        Decoder { sh, pending: Vec::new(), rx, video: None, audio: None, out: None, dxgi: None, opaque: false, staging: None, w: 0, h: 0, playing: false, volume: 1.0, rate: 1.0, base: 0.0, wall: Instant::now(), mark: 0, audio_clock: false, skip_until: 0.0, stalled: false, next: None, video_idle: false }
     }
 
     /// Reader attributes: D3D11 hardware decode + GPU conversion if a device can be made.
@@ -320,6 +325,8 @@ impl Decoder {
             // Playing: wake when the next frame is due (audio is queued 200 ms ahead), at most 10 ms.
             let wait = if self.stalled || !self.pending.is_empty() || (self.video.is_some() && self.sh.lock().unwrap().frame.is_none()) {
                 Duration::from_millis(10) // a SourceBuffer waits for its init segment
+            } else if self.playing && self.video_idle {
+                Duration::from_millis(10) // only the clock (currentTime) moves
             } else if self.playing {
                 let due = self.next.as_ref().map_or(0.004, |(pts, _)| pts - self.clock());
                 Duration::from_secs_f64(due.clamp(0.001, 0.010))
@@ -488,9 +495,11 @@ impl Decoder {
             self.audio_clock = false;
             self.stop_audio();
         }
+        self.update_idle();
         let clock = self.clock();
         self.present(clock);
-        let video_done = self.video.as_ref().is_none_or(|v| v.eos) && self.next.is_none();
+        // Not decoding: the video counts as done once the clock reaches its end (`past_end`).
+        let video_done = self.video_idle || self.video.as_ref().is_none_or(|v| v.eos) && self.next.is_none();
         let mut s = self.sh.lock().unwrap();
         let dur = s.duration;
         s.pos = if dur.is_finite() { clock.min(dur) } else { clock };
@@ -541,8 +550,35 @@ impl Decoder {
         }
     }
 
+    /// Stop decoding video while the element is out of view (or its tab hidden) and nothing is
+    /// audible, as Chrome does for muted autoplay video; the clock and currentTime run on.
+    /// Back in view, the reader moves to the current time without a seek the page sees.
+    /// ponytail: file/URL sources only (MSE feeds stay as they are); audible media keeps
+    /// decoding video too (one reader serves both tracks, a reposition would cut the audio).
+    fn update_idle(&mut self) {
+        let file = self.video.as_ref().is_some_and(|v| matches!(v.kind, TrackKind::Reader(_)));
+        let audible = self.audio.is_some() && self.volume > 0.0;
+        let idle = file && !audible && self.sh.lock().unwrap().offscreen;
+        if idle == self.video_idle {
+            return;
+        }
+        self.video_idle = idle;
+        if idle {
+            trace(format_args!("video out of view: decoding stops at {:.3}", self.clock()));
+            self.next = None;
+        } else {
+            let t = self.clock();
+            trace(format_args!("video back in view at {t:.3}"));
+            self.reposition(t);
+        }
+    }
+
     /// Show the latest frame due at `clock`; frames that were due earlier are dropped.
     fn present(&mut self, clock: f64) {
+        if self.video_idle {
+            self.sh.lock().unwrap().next_due = f64::NAN;
+            return;
+        }
         let mut show = None;
         let mut dropped = 0;
         loop {
@@ -572,6 +608,12 @@ impl Decoder {
     fn seek(&mut self, t: f64) {
         trace(format_args!("seek {t:.3}"));
         self.sh.lock().unwrap().seeking = true;
+        self.reposition(t);
+    }
+
+    /// `seek` without the page seeing one (no `seeking` state): readers, queues and clocks
+    /// move to `t` and the frame covering it is shown.
+    fn reposition(&mut self, t: f64) {
         let pv = time(t);
         let mut seen: Vec<*mut core::ffi::c_void> = Vec::new();
         for tr in [&mut self.video, &mut self.audio].into_iter().flatten() {

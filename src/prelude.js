@@ -8,6 +8,12 @@
   // id (a native DOM object, Ion-callable members), cached(id) returns it if it exists.
   const B = globalThis.__sarko_b;
   delete globalThis.__sarko_b;
+  // WebIDL required arguments, checked inline by the hottest operations below (one compare);
+  // conform-last.js puts a checking wrapper in front of the other boot-script operations and
+  // leaves the functions registered here alone.
+  const argChecked = new WeakSet();
+  const argErr = (got, n, op, iface) => { throw new TypeError("Failed to execute '" + op + "' on '" + iface + "': " + n + ' argument' + (n > 1 ? 's' : '') + ' required, but only ' + got + ' present.'); };
+  Object.defineProperty(globalThis, '__sarko_argchecked', { value: argChecked, configurable: true });
   const OP = {
     log: 1, byId: 2, qsa: 3, tag: 4, getAttr: 5, setAttr: 6, removeAttr: 7, text: 8, setText: 9,
     setHTML: 10, parent: 11, children: 12, childNodes: 13, create: 14, createText: 15, insert: 16,
@@ -174,7 +180,11 @@
     }
     if (which === 1 || ev.__stopNow) return;
     // Targets without handler accessors (plain on<type> properties): after the listeners.
-    const prop = target && target['on' + ev.type];
+    // Not for nodes (numeric keys): their event handlers are the accessors on Element and
+    // Document prototypes (webstd/dom.js), which run as listeners, and an expando
+    // `el.on<custom>` is no event handler (HTML). The missed property lookup at every node of
+    // the path was half of a dispatch of a custom event type.
+    const prop = target && typeof key !== 'number' ? target['on' + ev.type] : undefined;
     if (typeof prop === 'function') {
       if (!(l && l.some((x) => x.fn[HANDLER]))) try { runHandler(target, ev, prop); } catch (e) { report(e); }
     } else if ((typeof key === 'number' && inline) || (key === 'window' && BODY_FWD.has(ev.type) && document.body)) {
@@ -190,6 +200,7 @@
   const perfStart = Date.now();
   class Event {
     constructor(type, init) {
+      if (arguments.length < 1) throw new TypeError("Failed to construct '" + new.target.name + "': 1 argument required, but only 0 present.");
       if (arguments.length === 0) throw new TypeError("Failed to construct 'Event': 1 argument required, but only 0 present.");
       this.type = String(type);
       this.bubbles = !!(init && init.bubbles);
@@ -232,8 +243,12 @@
   }
   for (const o of [Event, Event.prototype]) Object.assign(o, { NONE: 0, CAPTURING_PHASE: 1, AT_TARGET: 2, BUBBLING_PHASE: 3 });
   class CustomEvent extends Event {
-    constructor(type, init) { super(type, init); this.detail = init && init.detail !== undefined ? init.detail : null; }
+    constructor(type, init) {
+      if (arguments.length < 1) throw new TypeError("Failed to construct 'CustomEvent': 1 argument required, but only 0 present.");
+      super(type, init); this.detail = init && init.detail !== undefined ? init.detail : null;
+    }
   }
+  argChecked.add(Event); argChecked.add(CustomEvent); // constructors that check inline
 
   // Dispatch to a node: path = target and its (composed) ancestors, then window when the
   // path reaches the document.
@@ -243,13 +258,19 @@
     ev.target = target;
     ev.__stop = ev.__stopNow = false;
     let path = [];
-    // D.path (webstd/shadow.js): { ids, targets, flags, after } when shadow roots exist
+    // Without shadow roots B.path gives the reflectors of the node and its ancestors in one
+    // call. D.path (webstd/shadow.js): { ids, targets, flags, after } when shadow roots exist
     // (retargeting, composed), else the ancestor ids.
-    let sp = null;
-    if (D.path) { path = D.path(idOf(target), ev); if (!Array.isArray(path)) { sp = path; path = sp.ids; } }
-    else for (let id = idOf(target); id >= 0; id = N(OP.parent, id)) path.push(id);
-    const keys = path.slice();
-    const objs = path.map(wrap);
+    let sp = null, objs = idOf(target) >= 0 ? B.path(idOf(target)) : null, keys;
+    if (objs) {
+      keys = new Array(objs.length);
+      for (let i = 0; i < objs.length; i++) path[i] = keys[i] = objs[i].__sarko_id;
+    } else {
+      if (D.path) { path = D.path(idOf(target), ev); if (!Array.isArray(path)) { sp = path; path = sp.ids; } }
+      else for (let id = idOf(target); id >= 0; id = N(OP.parent, id)) path.push(id);
+      keys = path.slice();
+      objs = path.map(wrap);
+    }
     const tgts = sp && sp.targets.map(wrap);
     // DOM "get the parent" of a Document is its Window, except for load events: an element's
     // load (img, script, link, iframe) never reaches window listeners, not even capturing ones.
@@ -263,9 +284,12 @@
     const own = (i) => sp && i > 0 && sp.flags[i] & 8;
     try {
       const inline = N(922);
-      for (let i = keys.length - 1; i > 0 && !ev.__stop; i--) { at(i); invoke(keys[i], objs[i], ev, own(i) ? 2 : 1, 1); }
-      if (!ev.__stop && keys.length) { at(0); invoke(keys[0], objs[0], ev, 2, undefined, inline); }
-      for (let i = 1; i < keys.length && !ev.__stop; i++) { if (!ev.bubbles && !own(i)) continue; at(i); invoke(keys[i], objs[i], ev, own(i) ? 2 : 3, 3, inline); }
+      // A node without listeners (and no inline handler attributes in the document) has
+      // nothing to run in any phase: skip it (most of a deep path in delegating frameworks).
+      const live = (i) => typeof keys[i] !== 'number' || inline || listeners.has(keys[i]);
+      for (let i = keys.length - 1; i > 0 && !ev.__stop; i--) { if (!live(i)) continue; at(i); invoke(keys[i], objs[i], ev, own(i) ? 2 : 1, 1); }
+      if (!ev.__stop && keys.length && live(0)) { at(0); invoke(keys[0], objs[0], ev, 2, undefined, inline); }
+      for (let i = 1; i < keys.length && !ev.__stop; i++) { if (!ev.bubbles && !own(i)) continue; if (!live(i)) continue; at(i); invoke(keys[i], objs[i], ev, own(i) ? 2 : 3, 3, inline); }
     } finally {
       ev.__dispatching = false;
       ev.eventPhase = 0;
@@ -306,10 +330,11 @@
       if (deep) e.innerHTML = this.innerHTML;
       return e;
     }
-    addEventListener(t, fn, o) { addListener(this.__sarko_id, String(t), fn, o); }
-    removeEventListener(t, fn, o) { removeListener(this.__sarko_id, String(t), fn, o); }
-    dispatchEvent(ev) { return dispatch(this, ev); }
+    addEventListener(t, fn, o) { if (arguments.length < 2) argErr(arguments.length, 2, 'addEventListener', 'EventTarget'); addListener(this.__sarko_id, String(t), fn, o); }
+    removeEventListener(t, fn, o) { if (arguments.length < 2) argErr(arguments.length, 2, 'removeEventListener', 'EventTarget'); removeListener(this.__sarko_id, String(t), fn, o); }
+    dispatchEvent(ev) { if (arguments.length < 1) argErr(0, 1, 'dispatchEvent', 'EventTarget'); return dispatch(this, ev); }
   }
+  for (const k of ['addEventListener', 'removeEventListener', 'dispatchEvent']) argChecked.add(Node.prototype[k]);
   class Text extends Node {
     constructor(data) { return document.createTextNode(data === undefined ? '' : data); }
   }
@@ -471,7 +496,7 @@
     insertAdjacentHTML(pos, html) {
       const tmp = document.createElement('div');
       tmp.innerHTML = html;
-      const nodes = tmp.childNodes;
+      const nodes = Array.from(tmp.childNodes); // childNodes is live: moving empties it
       if (pos === 'beforeend') nodes.forEach((n) => this.appendChild(n));
       else if (pos === 'afterbegin') { const f = this.firstChild; nodes.forEach((n) => this.insertBefore(n, f)); }
       else if (pos === 'beforebegin') this.before(...nodes);
@@ -506,10 +531,11 @@
     visibilityState: { get: () => visState, configurable: true },
     hidden: { get: () => visState === 'hidden', configurable: true },
   });
-  document.getElementById = (id) => wrap(N(OP.byId, String(id)));
-  document.createElement = (t) => wrap(N(OP.create, String(t)));
+  document.getElementById = { getElementById(id) { if (arguments.length < 1) argErr(0, 1, 'getElementById', 'Document'); return wrap(N(OP.byId, String(id))); } }.getElementById;
+  document.createElement = { createElement(t) { if (arguments.length < 1) argErr(0, 1, 'createElement', 'Document'); return wrap(N(OP.create, String(t))); } }.createElement;
   document.createElementNS = (_, t) => wrap(N(OP.create, String(t)));
-  document.createTextNode = (t) => wrap(N(OP.createText, String(t)));
+  document.createTextNode = { createTextNode(t) { if (arguments.length < 1) argErr(0, 1, 'createTextNode', 'Document'); return wrap(N(OP.createText, String(t))); } }.createTextNode;
+  for (const k of ['getElementById', 'createElement', 'createTextNode']) argChecked.add(document[k]);
   document.createComment = () => wrap(N(OP.createText, ''));
   document.createDocumentFragment = () => wrap(N(OP.create, '#fragment'));
   document.createEvent = () => new Event('');
@@ -610,8 +636,8 @@
   if (!document.close) document.close = () => {};
   Object.assign(window, {
     window, self: window, parent: window, top: window, frames: window, document, location, Event, CustomEvent, Node, Element, HTMLElement: Element, Text, DOMStringMap,
-    setTimeout: (fn, ms, ...a) => schedule(fn, ms, a, false),
-    setInterval: (fn, ms, ...a) => schedule(fn, ms, a, true),
+    setTimeout(fn, ms, ...a) { if (arguments.length < 1) argErr(0, 1, 'setTimeout', 'Window'); return schedule(fn, ms, a, false); },
+    setInterval(fn, ms, ...a) { if (arguments.length < 1) argErr(0, 1, 'setInterval', 'Window'); return schedule(fn, ms, a, true); },
     clearTimeout: clear, clearInterval: clear,
     requestAnimationFrame,
     cancelAnimationFrame: (id) => { rafs.delete(Number(id)); },
@@ -619,9 +645,9 @@
       if (typeof fn !== 'function') throw new TypeError("Failed to execute 'queueMicrotask': parameter 1 is not of type 'Function'.");
       NativePromise.resolve().then(() => { try { fn(); } catch (e) { globalThis.reportError ? globalThis.reportError(e) : report(e); } });
     },
-    addEventListener: (t, fn, o) => addListener('window', String(t), fn, o),
-    removeEventListener: (t, fn, o) => removeListener('window', String(t), fn, o),
-    dispatchEvent: (ev) => dispatchFlat('window', window, ev),
+    addEventListener(t, fn, o) { if (arguments.length < 2) argErr(arguments.length, 2, 'addEventListener', 'EventTarget'); addListener('window', String(t), fn, o); },
+    removeEventListener(t, fn, o) { if (arguments.length < 2) argErr(arguments.length, 2, 'removeEventListener', 'EventTarget'); removeListener('window', String(t), fn, o); },
+    dispatchEvent(ev) { if (arguments.length < 1) argErr(0, 1, 'dispatchEvent', 'EventTarget'); return dispatchFlat('window', window, ev); },
     alert: (m) => N(OP.log, 1, '[alert] ' + m),
     confirm: () => false,
     prompt: () => null,
@@ -636,6 +662,7 @@
     devicePixelRatio: 1,
     history: { pushState() {}, replaceState() {}, back() {}, forward() {}, length: 1, state: null },
   });
+  for (const k of ['addEventListener', 'removeEventListener', 'dispatchEvent', 'setTimeout', 'setInterval']) argChecked.add(window[k]);
   // The native members, over the JS classes above ([CEReactions] ones are hook points:
   // platform.js hook table).
   B.install();

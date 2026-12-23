@@ -602,6 +602,12 @@ pub struct Animation {
 }
 
 impl Animation {
+    /// sarko patch: the properties this animation changes (the embedder repaints only the
+    /// boxes of animations that change paint-only properties).
+    pub fn sarko_properties_changed(&self) -> &PropertyDeclarationIdSet {
+        &self.properties_changed
+    }
+
     /// Whether or not this animation is cancelled by changes from a new style.
     fn is_cancelled_in_new_style(&self, new_style: &Arc<ComputedValues>) -> bool {
         let new_ui = new_style.get_ui();

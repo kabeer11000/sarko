@@ -101,7 +101,7 @@ fn boot(profile: &Path) -> (App, Arena) {
         doc_reqs: HashMap::new(),
         script_reqs: HashMap::new(),
         js_fetch_reqs: HashMap::new(),
-        js_enabled: true,
+        js_enabled: std::env::var_os("BENCH_NOJS").is_none(), // as corpus CORPUS_NOJS: memory attribution (caches.md)
         renderer: None,
         files,
         statics_fp,
@@ -109,6 +109,7 @@ fn boot(profile: &Path) -> (App, Arena) {
         chrome_buf: Vec::new(),
         chrome_dirty: true,
         content_dirty: true,
+        anim_frames: Default::default(),
         edit: None,
         w: W,
         h: H,
@@ -553,6 +554,14 @@ fn main() {
 
 fn run() {
     let t_start = Instant::now();
+    // Never write into the user's browser profile (stencil cache, http cache, seed): without
+    // SARKO_DATA, bench and its child processes use their own profile folder.
+    if std::env::var_os("SARKO_DATA").is_none() {
+        let dir = std::env::var_os("LOCALAPPDATA").map_or_else(|| std::path::PathBuf::from(".sarko-bench"), |d| std::path::PathBuf::from(d).join("sarko-bench"));
+        // SAFETY: first thing on the page thread, before bench starts any thread of its own
+        // or reads the environment elsewhere.
+        unsafe { std::env::set_var("SARKO_DATA", &dir) };
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     // --proxy-server=<url> as in browser.rs: replays the gate site archives (scripts/perf/repeat-load.mjs).
     if let Some(p) = args.iter().find_map(|a| a.strip_prefix("--proxy-server=")) {

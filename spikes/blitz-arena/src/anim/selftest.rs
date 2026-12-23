@@ -158,13 +158,14 @@ pub fn run(app: &mut App, child: bool) -> bool {
     // one, so the checks seek with currentTime / finish() instead of waiting.
     let r = eval(app, "(window.__wa = document.getElementById('w').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 400, fill: 'forwards' }), __wa.finished.then(() => __ev.push('wa:finished')), __wa.playState)");
     c.check("element.animate() returns a running Animation", r == "running", &r);
-    eval(app, "__wa.currentTime = 200");
+    // Seek while paused: a running animation moves on by one display refresh whenever a
+    // refresh passes between the seek and the next frame (as in every browser), which made
+    // exact checks here depend on machine load.
+    eval(app, "__wa.pause(), __wa.currentTime = 200");
     frame(app, &mut buf);
     c.near("WAAPI: opacity 0.5 at 200 of 400 ms", opacity(app, "w"), 0.5);
     let ct = eval(app, "__wa.currentTime");
     c.check("WAAPI: currentTime 200", ct == "200", &ct);
-    eval(app, "__wa.pause()");
-    frame(app, &mut buf);
     super::advance(200);
     frame(app, &mut buf);
     c.near("WAAPI: paused holds opacity", opacity(app, "w"), 0.5);
@@ -241,6 +242,8 @@ pub fn run(app: &mut App, child: bool) -> bool {
         println!("--- child stderr ---\n{}", String::from_utf8_lossy(&out.stderr).lines().take(20).collect::<Vec<_>>().join("\n"));
     }
     c.check("cross-process revive mid-animation", out.status.success(), format!("exit {:?}", out.status.code()));
+    let (ok, detail) = super::partial_check::run(app, load, &page("anim-partial.html"));
+    c.check("partial repaints of CSS animations match whole-frame paints", ok, detail);
     if std::env::var_os("ANIM_BENCH").is_some() {
         bench(app);
     }

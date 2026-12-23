@@ -31,22 +31,24 @@ pub(super) const SHIM: &str = r#"(function () {
   for (const C of [ME, KE]) if (!C.prototype.getModifierState) {
     C.prototype.getModifierState = function (k) { return !!({ Control: this.ctrlKey, Shift: this.shiftKey, Alt: this.altKey, Meta: this.metaKey })[k]; };
   }
-  const cls = (t) => t.startsWith('pointer') ? PE
-    : t.startsWith('mouse') || t === 'click' || t === 'dblclick' || t === 'contextmenu' ? ME
+  // click, auxclick and contextmenu are PointerEvents (Pointer Events 3, 4.2).
+  const cls = (t) => t.startsWith('pointer') || t === 'click' || t === 'auxclick' || t === 'contextmenu' ? PE
+    : t.startsWith('mouse') || t === 'dblclick' ? ME
     : t === 'wheel' ? WE : t.startsWith('key') ? KE
     : t.startsWith('focus') || t === 'blur' ? FE : t === 'input' ? IE : Ev;
 
   let grabbed = null, active = null;
   window.addEventListener('__sarko_grab', (e) => { grabbed = e.target; });
-  // The node a window listener sees as the target of an event at `id` (retargeted out of
-  // shadow trees). Was a dispatch of '__sarko_grab' per input event, which walked the event
-  // path and missed `window.on__sarko_grab` (a named-property lookup: a document query).
+  // The node under the pointer, inside shadow trees too: dispatch retargets the event for
+  // listeners outside each tree (prelude dispatch, webstd/shadow.js path), as DOM does, so a
+  // listener on a control inside a (closed) shadow root sees its own clicks. Dispatching at
+  // the shadow host instead hid every input event from shadow-tree listeners (Turnstile's
+  // checkbox lives in a closed shadow root). Was a dispatch of '__sarko_grab' per input event,
+  // which walked the event path and missed `window.on__sarko_grab` (a document query).
   const wrapId = globalThis.__sarko_wrap;
   const node = (id) => {
     if (!wrapId) { grabbed = null; globalThis.__sarko_event(id, '__sarko_grab'); return grabbed; }
-    let t = wrapId(id);
-    while (t && t.getRootNode) { const r = t.getRootNode(); if (!r || !r.host) break; t = r.host; }
-    return t;
+    return wrapId(id);
   };
 
   // No own properties on element wrappers: .value / .checked are the prototype's accessors,
@@ -68,8 +70,9 @@ pub(super) const SHIM: &str = r#"(function () {
     ev.isTrusted = true;
     return ev;
   };
+  // change is not composed (HTML): it stays inside the control's shadow tree.
   const fire = (t, type, props, C, cancelable) => {
-    const ev = make(C || cls(type), type, { bubbles: true, cancelable: cancelable || type === 'keypress', composed: true }, props || {});
+    const ev = make(C || cls(type), type, { bubbles: true, cancelable: cancelable || type === 'keypress', composed: type !== 'change' }, props || {});
     return t.dispatchEvent(ev);
   };
   const downAt = [];
@@ -97,7 +100,15 @@ pub(super) const SHIM: &str = r#"(function () {
     const d = JSON.parse(json);
     const t = node(id);
     if (!t) return 0;
-    const type = d.type, p = d.p;
+    const type = d.type, p = d.p, C = cls(type);
+    // Mouse-family fields (Blitz sends one record for pointer and mouse events): pointer
+    // events carry detail 0 (Pointer Events 3), mouse events have no pointer fields, and the
+    // legacy which is button + 1 (UI Events, "which" for MouseEvent).
+    if (C === PE || C === ME) {
+      p.which = p.button + 1;
+      if (C === PE && type.startsWith('pointer')) p.detail = 0;
+      if (C === ME) { delete p.pointerId; delete p.pointerType; delete p.isPrimary; }
+    }
     if (type === 'input') {
       // The edit the keydown's beforeinput announced (Input Events), else typed text.
       const b = pendingInput && pendingInput[0] === t ? pendingInput : null;
@@ -109,7 +120,7 @@ pub(super) const SHIM: &str = r#"(function () {
     if (type === 'blur' && active === t) active = null;
     // UA-dispatched UI events are composed, except the enter/leave and capture events.
     const composed = !/enter$|leave$|pointercapture$/.test(type);
-    const ev = make(cls(type), type, { bubbles: d.bubbles, cancelable: d.cancelable, composed, view: window }, p);
+    const ev = make(C, type, { bubbles: d.bubbles, cancelable: d.cancelable, composed, view: window }, p);
     let ok = t.dispatchEvent(ev);
     if (ok && type === 'keydown' && p.key.length === 1 && !p.ctrlKey) ok = fire(t, 'keypress', p);
     // https://w3c.github.io/input-events/#event-type-beforeinput: before a text control's
@@ -144,7 +155,7 @@ pub(super) const SHIM: &str = r#"(function () {
         const now = performance.now();
         auxCount = auxLast && auxLast[0] === p.button && now - auxLast[1] < 500 ? auxCount + 1 : 1;
         auxLast = [p.button, now];
-        fire(c, 'auxclick', Object.assign({}, p, { detail: auxCount }), ME, true);
+        fire(c, 'auxclick', Object.assign({}, p, { detail: auxCount }), PE, true);
       }
     }
     if (type === 'input' && checkable(t)) fire(t, 'change', {}, Ev);

@@ -242,9 +242,11 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, boot_js!("webstd/internals.js"), "sarko:internals"); // shadow-dom: ElementInternals
         laps.lap("platform");
         js::eval(ctx, boot_js!("webstd/encoding.js"), "sarko:encoding"); // webstd: TextEncoder/Decoder (also in workers)
+        js::eval(ctx, boot_js!("webstd/crypto.js"), "sarko:crypto"); // Web Crypto (also in workers)
+        js::eval(ctx, boot_js!("webstd/url.js"), "sarko:url"); // URL, URLSearchParams (also in workers)
         js::eval(ctx, boot_js!("webstd/compression.js"), "sarko:compression"); // Compression Streams (webstd/compress.rs)
         laps.lap("encoding");
-        js::eval(ctx, boot_js!("webstd/dom.js"), "sarko:webstd"); // webstd: CSSOM, geometry, URL, crypto
+        js::eval(ctx, boot_js!("webstd/dom.js"), "sarko:webstd"); // webstd: CSSOM, geometry
         if let Some(t) = root(p).js.nav_timing {
             js::eval(ctx, &format!("globalThis.__sarko_nav = {t:?};"), "sarko:nav-timing");
         }
@@ -742,8 +744,21 @@ pub fn run_scripts(p: *mut Root) {
     }
 }
 
+/// Run page JS `f` and flag a repaint (`js.dirty`) only if it changed something painted: the
+/// document (`change_gen`), the scroll, or state that ops flag themselves (`js.dirty`: canvas
+/// raster, media, GPU present, observers, CSSOM). A flag already set before `f` stays set.
+fn repaint_if_changed<T>(p: *mut Root, f: impl FnOnce() -> T) -> T {
+    let r = root(p);
+    let (was, change, scroll) = (std::mem::replace(&mut r.js.dirty, false), r.doc.change_gen(), r.scroll);
+    let out = f();
+    let r = root(p);
+    r.js.dirty |= was || r.doc.change_gen() != change || r.scroll != scroll;
+    out
+}
+
 /// Fire due timers. Returns true if any fired.
 pub fn run_timers(p: *mut Root, now: f64) -> bool {
+    flush_kids(p);
     run_imports(p);
     // Scripts inserted after load whose code is already here (inline modules, external
     // import map errors) wait for no fetch: nothing else would call run_scripts for them.
@@ -754,12 +769,9 @@ pub fn run_timers(p: *mut Root, now: f64) -> bool {
     image_events(p);
     // HTML runs timers in order of their due time, ties by creation order.
     let mut due: Vec<(f64, u32)> = root(p).js.timers.iter().filter(|t| t.due <= now).map(|t| (t.due, t.id)).collect();
-    // Repaint only if the timers changed something (as run_frame): a polling interval that
-    // touches nothing repainted the page each time it fired.
-    let r = root(p);
-    let (was, change, scroll) = (std::mem::replace(&mut r.js.dirty, false), r.doc.change_gen(), r.scroll);
     due.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    for &(_, id) in &due {
+    // A polling interval that touches nothing repainted the page each time it fired.
+    repaint_if_changed(p, || for &(_, id) in &due {
         let r = root(p);
         let Some(i) = r.js.timers.iter().position(|t| t.id == id) else { continue };
         match r.js.timers[i].interval {
@@ -774,9 +786,7 @@ pub fn run_timers(p: *mut Root, now: f64) -> bool {
         if r.js.has_ctx() {
             js::call(r.js.ctx(), "__sarko_fire", id as f64, None);
         }
-    }
-    let r = root(p);
-    r.js.dirty |= was || r.doc.change_gen() != change || r.scroll != scroll;
+    });
     !due.is_empty()
 }
 
@@ -789,6 +799,8 @@ pub fn run_frame(p: *mut Root, now: f64) {
     if !r.js.has_ctx() {
         return;
     }
+    flush_kids(p);
+    let r = root(p);
     // Once per display refresh, at its rate (tasks/compositor.md). With vblank timing a frame is
     // due once a new vblank has passed: exact whatever the loop's jitter. Without, once 3/4 of a
     // period went by (painted frames wait for vsync, so they come about a period apart; a gate
@@ -805,18 +817,16 @@ pub fn run_frame(p: *mut Root, now: f64) {
         // request the next frame through op 60 after __sarko_raf computed its result: keep that
         // request (`await new Promise(requestAnimationFrame)` then rAF again stalled forever).
         r.js.want_frame = false;
-        // Repaint only if the callbacks changed something: the document (change_gen), the
-        // scroll, or state that ops flag themselves (js.dirty: canvas, media, GPU, CSSOM). An
-        // idle rAF loop, or animations of unrendered elements (Reddit's hidden spinners),
+        // An idle rAF loop, or animations of unrendered elements (Reddit's hidden spinners),
         // repainted and presented the whole page every frame.
-        let (was, change, scroll) = (std::mem::replace(&mut r.js.dirty, false), r.doc.change_gen(), r.scroll);
-        // Web Animations' "update animations and send events" step, its promise jobs run
-        // before the rAF callbacks (anim/waapi.js).
-        js::call(r.js.ctx(), "__sarko_wa_update", now, None);
-        let more = js::call(r.js.ctx(), "__sarko_raf", now, None) != 0.0;
-        let r = root(p);
-        r.js.want_frame |= more;
-        r.js.dirty |= was || r.doc.change_gen() != change || r.scroll != scroll;
+        let ctx = r.js.ctx();
+        let more = repaint_if_changed(p, || {
+            // Web Animations' "update animations and send events" step, its promise jobs run
+            // before the rAF callbacks (anim/waapi.js).
+            js::call(ctx, "__sarko_wa_update", now, None);
+            js::call(ctx, "__sarko_raf", now, None) != 0.0
+        });
+        root(p).js.want_frame |= more;
     }
     let r = root(p);
     if r.js.want_observe && (r.js.dirty || r.js.observe_again || r.scroll != r.js.observed_scroll) {
@@ -870,11 +880,11 @@ pub fn fetch_head(p: *mut Root, id: u32, status: u16, content_type: &str, url: &
         crate::arena::outside(|| eprintln!("{line}"));
     }
     if r.js.has_ctx() {
-        js::call(r.js.ctx(), "__sarko_fetch_head", id as f64, Some(&format!("{status}
+        let ctx = r.js.ctx();
+        repaint_if_changed(p, || js::call(ctx, "__sarko_fetch_head", id as f64, Some(&format!("{status}
 {content_type}
 {url}
-{}", crate::net::headers_to_lines(headers))));
-        root(p).js.dirty = true;
+{}", crate::net::headers_to_lines(headers)))));
     }
 }
 
@@ -889,8 +899,8 @@ pub fn fetch_chunk(p: *mut Root, id: u32, bytes: &[u8]) {
         });
     }
     if r.js.has_ctx() {
-        js::call_bytes(r.js.ctx(), "__sarko_fetch_chunk", id as f64, bytes);
-        root(p).js.dirty = true;
+        let ctx = r.js.ctx();
+        repaint_if_changed(p, || js::call_bytes(ctx, "__sarko_fetch_chunk", id as f64, bytes));
     }
 }
 
@@ -904,8 +914,8 @@ pub fn fetch_end(p: *mut Root, id: u32, error: Option<&str>) {
     }
     r.js.fetches.retain(|f| f.id != id);
     if r.js.has_ctx() {
-        js::call(r.js.ctx(), "__sarko_fetch_end", id as f64, error);
-        root(p).js.dirty = true;
+        let ctx = r.js.ctx();
+        repaint_if_changed(p, || js::call(ctx, "__sarko_fetch_end", id as f64, error));
     }
 }
 
@@ -1189,7 +1199,35 @@ pub fn navigator_globals() -> String {
 pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     let ret = dispatch(p, op, a);
     crate::shadow::after_op(p); // shadow-dom: slotchange events for this op's redistributions
+    flush_kids(p);
     ret
+}
+
+/// Refill the live childNodes/children lists (platform.js `__sarko_kids`) of nodes whose child
+/// list changed, so a list script captured reads the current children (Bing's
+/// `for (f = div.childNodes; f.length;) frag.appendChild(f[0])` spun 10 s on a snapshot).
+/// Runs after every native op (here, bindings `mutated`) and before timers and frames.
+/// ponytail: a change made outside any op (the parser between scripts) reaches a captured
+/// list at the next op, timer or frame; an event handler reading it first sees it stale.
+pub(crate) fn flush_kids(p: *mut Root) {
+    let r = root(p);
+    if r.doc.sarko_kids_changed.is_empty() || !r.js.has_ctx() {
+        return;
+    }
+    DOC_ID.with(|d| d.set(r.doc.root_node().id.as_u64())); // to_js of the document node
+    let mut ids = std::mem::take(&mut r.doc.sarko_kids_changed);
+    ids.sort_unstable();
+    ids.dedup();
+    for n in ids {
+        let ctx = root(p).js.ctx();
+        let id = to_js(n);
+        // No reflector left: its lists went with it; stop recording the node.
+        if !js::has_reflector(ctx, id) || js::call(ctx, "__sarko_kids", id, None) == 0.0 {
+            if let Some(node) = root(p).doc.get_node_mut(n) {
+                node.flags.remove(blitz_dom::node::NodeFlags::SARKO_LIVE_KIDS);
+            }
+        }
+    }
 }
 
 #[deny(unreachable_patterns)]
@@ -1422,6 +1460,20 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         920 => Ret::Num(doc.tree_gen as f64),
         921 => Ret::Num(doc.sarko_named_gen as f64), // window named access cache key (webstd/dom.js)
         922 => Ret::Bool(doc.sarko_inline_handlers), // any on* content attribute so far (prelude.js dispatch)
+        // Inline style setProperty on the element's parsed block (blitz-dom
+        // sarko_inline_style_set; webstd/dom.js): id, property, value, important.
+        924 => match node_ok(doc, 0) {
+            Some(n) => match doc.sarko_inline_style_set(n, arg(1).str(), arg(2).str(), arg(3).int() != 0) {
+                Some(Some(css)) => {
+                    set_attr(r, n, "style", &css);
+                    r.doc.sarko_next_style_block = None;
+                    Ret::Str(css)
+                }
+                Some(None) => Ret::Bool(false),
+                None => Ret::Null,
+            },
+            None => Ret::Null,
+        },
         // classList one-token fast path (bindings/tokens.rs): id, mode, token, force (-1 none).
         923 => match node_ok(doc, 0) {
             Some(n) => {
@@ -1430,6 +1482,14 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             }
             None => Ret::Bool(false),
         },
+        // (node): script now holds a live childNodes/children list of `node` (platform.js):
+        // changes of its child list are recorded for `flush_kids`.
+        925 => {
+            if let Some(n) = node_ok(doc, 0).and_then(|n| doc.get_node_mut(n)) {
+                n.flags.insert(blitz_dom::node::NodeFlags::SARKO_LIVE_KIDS);
+            }
+            Ret::Undef
+        }
         22 => {
             let id = match arg(0).int() {
                 1 => doc.query_selector("body").ok().flatten(),

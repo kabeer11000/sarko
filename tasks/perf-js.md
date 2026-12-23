@@ -123,17 +123,179 @@ agents' local rustc builds, CPU 70-99%, so medians of 5 alternating runs with mi
   a missing attribute). Not run: `cargo test` for the tokens.rs unit test (blitz-arena lib
   tests are not part of the VM cross build).
 
+## Round 3 (2026-12-23): cold JS, event path, inline style
+
+### (1) Cold JS: earlier JIT tiers do not help
+Global warm-up thresholds through the knobs (new build, Speedometer --quick, 5 runs each):
+| variant (`SARKO_SM_JIT`) | score (min..max) |
+|---|---|
+| default (blinterp 10, baseline 100, Ion 1500) | 4.12 (2.40..4.15) |
+| blinterp 1, baseline 30 (`0=1,1=30`) | 4.17 (2.85..4.42) |
+| blinterp 1, baseline 10 (`0=1,1=10`) | 3.19 (2.63..3.95) |
+| blinterp 1, baseline 30, Ion 500 (`0=1,1=30,3=500`) | 3.95 (3.22..4.53) |
+Nothing beats the default: compiling earlier costs as much as it saves in a one-iteration run,
+and baseline 10 is clearly worse. A "cached scripts only" variant would sit between these, so it
+was not built. What the interpreter share really is: one-shot code (page and framework start-up)
+that runs once per process. The levers that would remove it, and why they are not done here:
+- JIT hints (`JSJITCOMPILER_JIT_HINTS_ENABLE`) remember hot scripts per runtime; Speedometer
+  (and every new tab) starts a fresh runtime, so they do not carry over.
+- Delazification at encode time: SpiderMonkey can collect the functions a page actually ran
+  (`JS::StartCollectingDelazifications` / `FinishCollectingDelazifications`) and encode them into
+  the cached stencil, as Firefox's bytecode cache does, so a warm start skips the lazy parses.
+  Delazification was 3.4% of all samples in round 2 (`DelazifyCanonicalScriptedFunction`), so
+  the ceiling is about that. It belongs to js_sm/stencil.rs (caches stream): encode after the
+  first run instead of at compile time. Not done.
+- Off-thread baseline compilation is not an option in this SpiderMonkey (no JitCompilerOption).
+
+### (2) Event dispatch (bdf1de2b)
+- `__sarko_b.path(id)` (bindings/sm.rs, bindings/dom.rs `Dom::path`): the reflectors of the target
+  and its ancestors in one call when no shadow roots exist (ids collected first into a stack
+  buffer, so no JS runs while the tree is borrowed; paths over 256 fall back to JS).
+- Capture/bubble loops skip nodes without listeners while the document has no inline handler
+  attributes; checked per node, so listeners added during the dispatch still run.
+- Nodes no longer read the plain `on<type>` property (HTML: an expando is no event handler; the
+  real handlers are the prototype accessors, which run as listeners). The missed property lookup
+  on every node of the path was half of a custom-type dispatch.
+- bench `event_dispatch` 83 -> 65 ms (5 runs); a depth-12 custom-type probe 150 -> 90 ms / 20k.
+
+### (3) Inline style writes (36d37d2b)
+For perf-load (shared file note): `vendor/blitz-dom/src/resolved_style.rs` gained
+`sarko_inline_style_set` and `sarko_apply_property` (shared with `style_attr_set_property`),
+`document.rs` the transient field `sarko_next_style_block`, and `mutator.rs`'s style-attribute
+branch takes that block instead of reparsing when it is set. Small, marked `sarko patch`.
+- op 924: the element's parsed block gets the property, is serialized once and handed to the
+  attribute set (all attribute-change steps still run through `set_attr`).
+- webstd/dom.js keeps the memo for repeated writes and goes native on a miss, while
+  setAttribute is the native fast member (hooks or a page override keep the JS path).
+- bench (5 runs): `style_write_tween` (new, 20k distinct values) 157 -> 121 ms; `style_write`
+  (repeated values, memo hits) 59 -> 64 (min 50 -> 55, within the spread). Native-only (no memo
+  check) measured 100 ms for the tween case but 94 for repeated writes, so the memo stays.
+
+Gates on 36d37d2b: `--selftest` pixel-identical (tabs 0-2), `--jstest` 68 PASS / 0 FAIL / 0 js
+errors (new: event path check, inline style check), `--interaction` 37 / 0 failed,
+`--jsrevive` PASS in 3 of 4 runs with SARKO_SM_AUDIT=1 (the first run after `--jstest` failed;
+its output was overwritten before it was read; base passed its 1 run). WPT dom/events 394/759
+both, 0 regressions (scrollend-event-fires-to-iframe-window times out on both builds when run
+alone); css/cssom 3635/4453 both, 0 regressions.
+Speedometer (--quick, 5 runs alternating, base = master 5769013f, new = 36d37d2b): score 3.39
+(2.90..4.10) vs 3.95 (3.18..4.11), +17% on medians with overlapping ranges; Angular-Complex 271 ->
+196, Lit-Complex 401 -> 327, NewsSite-Next 625 -> 497, React-Redux 209 -> 268 (noise in both
+directions; the machine was loaded). Octane total, two series with the order swapped: 16280 vs
+15410 and 13090 vs 14280 (base vs new): no regression signal.
+Note: commit bdf1de2b already carries the inline style check in js.html (it passes from 36d37d2b on).
+
+## Round 4 (2026-12-23): SpiderMonkey memory at hibernation
+
+`js_sm::trim_for_hibernation`, run in `SpiderMonkey::freeze` before the world is saved:
+- cancels off-thread Ion compiles that finished but were never linked (each keeps its whole
+  LifoAlloc until its function runs again, up to 100: the 3-8 MB caches measured);
+  `js::CancelOffThreadIonCompile(CompilationSelector)` called by its mangled name with the
+  runtime alternative (mozilla::Variant layout: 16-byte storage, u8 tag 3);
+- a nursery collection with MEM_PRESSURE, which shrinks the nursery to its minimum and
+  decommits the rest.
+Freed large blocks and decommitted pages are already skipped by the snapshot writer.
+
+Measured with one exe, `SARKO_SM_TRIM=<bits>` (1 cancel, 2 full GC, 4 nursery; default 5),
+`bench --only hib --quick --sites wikipedia,github`, alternating, medians (6 runs for the
+chosen variant, 4-5 for the others; E: = NTFS here):
+| page | snapshot MB: none -> cancel+nursery | in-process revive ms | child (cross-process) revive ms | hibernate ms |
+|---|---|---|---|---|
+| github (real site) | 130.9 -> 127.7 (-2.4%; 133.4 -> 125.9 in a 5-run series) | 6.21 -> 6.15 | 2.39 -> 2.36 | 69 -> 70 |
+| wikipedia (real site) | 42.8 -> 40.2 (-6%) | 2.80 -> 3.02 | 0.87 -> 0.95 | 28 -> 23 |
+| article fixture | 21.4 -> 20.3 (-5%) | 1.81 -> 1.80 | 0.65 -> 0.66 | 13.3 -> 13.7 |
+| timers fixture | 9.94 -> 9.25 (-7%) | 1.20 -> 1.32 | 0.50 -> 0.65 | 7.4 -> 7.2 |
+Arena MB (used) is unchanged by design: freed blocks stay inside the slot. Revive stays inside
+the 20% budget except the 0.5 ms timers child revive (+0.15 ms).
+- Rejected: a full GC before the snapshot (bit 2, reason DEBUG_GC to keep JIT code). Another 1-2%
+  smaller snapshots (github 123 MB) and hibernate 5-20% faster, but the in-process revive on
+  github went 5.4 -> 10.4 ms (+90%): the first entries after the revive re-commit GC memory and
+  re-warm caches the GC dropped. Over budget, so not default.
+- Source compression (github: ~4 MB of module source text): SpiderMonkey only queues it when it
+  has more than one helper thread (`IsOffThreadSourceCompressionEnabled`), and the compression
+  runs as a helper task, which our per-entry drain (world.rs) would then wait for at the end of
+  the entry that started the GC: tens of ms on the page thread. Blocked on the "drain only at
+  switch/freeze/reset" upgrade (js-engine.md, Remaining gaps); `js::SynchronouslyCompressSource`
+  at freeze would need a walk over every script (internal API). Not done.
+- Speedometer: not on its path (no hibernation in the suite), not rerun.
+- Gates: `--jsrevive` PASS 3 of 3 with SARKO_SM_AUDIT=1 (child runs the parent's Ion code, JIT
+  1604 KB before and after), `--selftest` pixel-identical, `--jstest` 81 PASS / 0 FAIL,
+  `SARKO_PROCESS=1 --selftest --process` PASS.
+
+## Round 5 (2026-12-23): knobs read once; delazifications into the stencil cache
+
+Knobs (b4179ae8): SARKO_SM_GC/JIT/TRIM/TRIM_LOG are parsed once into a OnceLock under
+`arena::outside`, forced at `prewarm`; before, `trim_for_hibernation` and every context
+creation called std::env::var, possibly inside a tab arena. SARKO_SM_TESTING stays per context
+(selftests set it at run time) but is read outside the arena.
+
+### Delazifications (js_sm/stencil.rs `Collecting`)
+A classic script compiled on a cache miss calls `JS::StartCollectingDelazifications` after
+instantiation: its ScriptSourceObject keeps the stencil and every function compiled lazily from
+it is stored there. At the end of the first outermost engine entry 2 s (`COLLECT`) after that,
+or at freeze (before `trim_for_hibernation`), `JS::FinishCollectingDelazifications` hands the
+stencil back, `EncodeStencil` merges the delazifications in, and the result replaces the memory
+entry (and the disk entry for external scripts) if it is larger. A later load decodes those
+functions with bytecode: no lazy parse on first call. The list lives on the SmCtx (tab arena),
+traced by `trace_ctx`; `free_realm` aborts its collections. Bindings exist in mozjs's jsapi
+(`JS::StartCollectingDelazifications` etc.), no mangled names needed.
+- Not for modules: every module function is compiled eagerly here (`isLazyFunction` false for
+  uncalled module functions, exported or not, on the first parse; classic functions are lazy).
+  Not investigated further; Firefox parses module inner functions lazily, so this may be a
+  loader option worth a look (module compile time on misses).
+- Not for entries over 2 MB of XDR (`COLLECT_MAX`): the re-encode runs on the page thread, ~6 ms
+  per MB written (a 4.7 MB entry: 4.7 -> 11.3 MB in 27 ms). Typical entries: 0.04-0.4 ms
+  (Speedometer pages, boot scripts: 136 -> 146 KB in 0.3 ms). Upgrade path: encode on a worker.
+- Hits do not collect (an entry keeps what its first load called).
+- Idle pages: finish needs an engine entry; a page with no timers or events holds its
+  collections (stencil kept alive in the arena) until freeze. Freeze finishes them, so
+  snapshots never carry them for the tab's main realm; iframe realms finish on their own
+  entries only (ponytail note in `freeze`).
+- `SARKO_BOOT_CACHE=nodl` turns collection off (A/B); `SARKO_SM_TRIM_LOG` logs each re-encode.
+
+Cross-process test: `browser --selftest --stencil` now calls `__hot()` in the first process only,
+waits COLLECT, and the second process (SARKO_SM_TESTING for `isLazyFunction`) checks that
+`__hot` already has bytecode and an uncalled function is still lazy. It fails with `nodl`
+(`true,true`), passes by default. Gates on the final build: `--stencil` PASS, `--jsrevive` PASS
+(SARKO_SM_AUDIT=1), `--jstest` 82 PASS / 0 FAIL, `--selftest` pixel-identical.
+
+Measured (owner's PC, shared with other agents' benches; release VM build):
+- First calls, microbench (20 000 small functions in one 2.9 MB script, all called once after
+  load, `performance.now()` around the loop; 5 alternating runs, before the size cap):
+  cold miss with collection 518 ms vs 429 ms without (+20%: storeDelazification copies each
+  function's stencil, ~4.5 us per function, only during the window on misses); warm second
+  process with the re-encoded entry 32-72 ms vs 318-366 ms (5-10x faster first calls).
+- Speedometer: no effect possible as benchmarked. Each suite runs in a fresh process that exits
+  within ~2 s of loading, so no collection finishes and nothing is written (the bench children
+  also exit before the disk writer's 2 s quiet). `SARKO_SPEEDOMETER_WARM=1` (new, bench) flushes
+  the writes before the child exits, but collection still never finishes there. Three
+  alternating series (5-7 pairs each) gave medians +11%, +1% and -12% with run-to-run spreads
+  of 2.9-4.7: noise from the shared machine, no signal either way.
+- `bench --only js --no-net --quick`, 5 alternating: js.total 6064 vs 5795 (nodl), spreads
+  4509-10640: noise, no regression signal.
+- Warm second-process loads showed `START` (performance.now() at the script's first line) of
+  0.1-4.5 s for both variants on the same file; looks like a scan of freshly written files on
+  first open, not ours. Not investigated.
+
+### Drain only on tab switch / freeze / reset (item 3): not started, assessment
+What it would unlock: more than one helper thread (source compression of ~4 MB of github
+module text, off-thread Ion and GC sweeping not joined at every entry end). What it costs for
+hibernation (invariant 3): helper tasks would run while the page thread is outside an entry, so
+every path that snapshots, swaps the world (`world::enter` for another slot) or resets a slot
+must first drain; today `with_cx` guarantees that at every exit. Helper tasks also allocate
+through the hooked malloc: a task running after the entry returns must still route into its
+tab's arena (thread-local arena = the task's slot, set by our dispatcher), and the world swap
+must not happen while a task of the old world is running (statics are swapped per world). So
+the change is: drain in `world::enter` when the slot changes, in `world::freeze`, before slot
+reset and process exit; dispatcher tasks tagged with their slot. Test plan: `--jsrevive` with
+SARKO_SM_AUDIT=1 under two tabs alternating entries, plus a stress selftest that hibernates
+while a compression task is queued. Not done this round.
+
 ## What remains (in order of value)
 1. Re-profile Speedometer on the new build (the first profiles were taken with a build whose map
    was overwritten; prof.py needs that build's own map) and pick the next boundary hotspot.
-2. Inline style writes (~3.4 us): proxy trap, kebab regex, getAttribute string out, a memo key
-   concatenating the whole cssText, setAttribute and a reparse of the style attribute. A native
-   "set one property" op (blitz-dom's parsed declaration block as the source, serialized once)
-   is the real fix; it touches blitz-dom style attribute handling (coordinate with perf-load).
-   Not done: the JS memo makes repeated writes cheap already, and Speedometer does not show it.
-3. Event dispatch is still ~5 us per dispatch: path building through `N(OP.parent)` per
-   ancestor, `wrap` per path node, `lmap` per key, `'on' + type` per node. A native path op
-   returning reflectors in one call would cut most of it.
+2. Delazifications: encode on a worker to lift the 2 MB cap; module functions compiled
+   eagerly (above).
+3. Inline style writes still pay the proxy trap, kebab regex and memo key (~3 us on a hit).
 4. Multi-token classList calls and DOMTokenList reads (`length`, iteration) still use the JS
    tokenizer.
 5. One SpiderMonkey helper thread (GC sweeping and off-thread Ion share it); drain waits are

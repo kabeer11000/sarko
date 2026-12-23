@@ -298,7 +298,20 @@ impl<'dom> DomTraversal<BlitzNode<'dom>> for RecalcStyle<'_> {
             let mut data = unsafe { el.ensure_data() };
             let was_displayed =
                 data.styles.get_primary().is_some() && !data.styles.is_display_none();
+            // sarko patch: a `::first-letter` box is made at construction (layout/first_letter.rs),
+            // so a changed style rebuilds it. Compared by address: the box usually holds the old
+            // style, so the address is not reused while it matters.
+            let first_letter = |data: &style::data::ElementData| {
+                data.styles
+                    .pseudos
+                    .get(&style::selector_parser::PseudoElement::FirstLetter)
+                    .map(|style| &**style as *const ComputedValues)
+            };
+            let old_first_letter = first_letter(&data);
             recalc_style_at(self, context, el, &mut data, note_child);
+            if old_first_letter.is_some_and(|old| first_letter(&data).is_some_and(|new| new != old)) {
+                data.damage |= RestyleDamage::reconstruct();
+            }
 
             if was_displayed && data.styles.is_display_none() {
                 self.newly_hidden_nodes.lock().unwrap().push(el.id);

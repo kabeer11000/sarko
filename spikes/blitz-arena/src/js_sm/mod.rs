@@ -45,11 +45,16 @@ pub struct SmCtx {
     /// FinalizationRegistry cleanup functions SpiderMonkey queued for this realm (`fr_queue`),
     /// run after the entry's jobs (`run_jobs`). Traced by `trace_ctx`.
     fr: std::cell::RefCell<Vec<Box<Heap<*mut JSObject>>>>,
+    /// Scripts collecting delazifications for the stencil cache (stencil.rs). Traced by
+    /// `trace_ctx`.
+    collecting: std::cell::RefCell<Vec<stencil::Collecting>>,
 }
 
 thread_local! {
     /// Context of the innermost engine entry on this thread (natives and hooks need its host).
     static CURRENT: Cell<*const SmCtx> = const { Cell::new(std::ptr::null()) };
+    /// Nesting of `with_cx` entries on this thread (run_jobs: microtasks at the outermost only).
+    static DEPTH: Cell<u32> = const { Cell::new(0) };
 }
 
 fn current() -> &'static SmCtx {
@@ -67,6 +72,7 @@ fn with_cx<R>(ctx: *mut Context, f: impl FnOnce(*mut JSContext, &SmCtx) -> R) ->
         let cx = world::tab(c.slot).expect("SpiderMonkey world").cx;
         let prev = CURRENT.with(|cur| cur.replace(c));
         let outer = prev.is_null();
+        DEPTH.with(|d| d.set(d.get() + 1));
         if outer {
             js::begin_turn(); // forced-layout cache key (webstd::fresh)
             watchdog::arm(cx, js::time_limit_ms(10_000));
@@ -74,11 +80,16 @@ fn with_cx<R>(ctx: *mut Context, f: impl FnOnce(*mut JSContext, &SmCtx) -> R) ->
         // Safety (realm): the global is rooted by the context's tracer.
         let realm = unsafe { mozjs::jsapi::EnterRealm(cx, c.global.get()) };
         let r = f(cx, c);
+        if outer {
+            // Safety: outermost entry: no page code on the stack.
+            unsafe { stencil::finish(cx, c, false) };
+        }
         unsafe { mozjs::jsapi::LeaveRealm(cx, realm) };
         if outer {
             watchdog::disarm();
         }
         CURRENT.with(|cur| cur.set(prev));
+        DEPTH.with(|d| d.set(d.get() - 1));
         world::drain();
         r
     })
@@ -154,7 +165,14 @@ fn throw_type(cx: *mut JSContext, msg: &str) {
 }
 
 /// Run queued promise jobs (microtasks). Uncaught job errors arrive in `prepare`.
+/// Only at the outermost entry (HTML "perform a microtask checkpoint" runs when the JS stack is
+/// empty): a call a native op makes back into JS (live child lists, slotchange) must not run
+/// the page's microtasks in the middle of its script (MutationObserver records were delivered
+/// before the script's own takeRecords()).
 unsafe fn run_jobs(cx: *mut JSContext) {
+    if DEPTH.with(|d| d.get()) > 1 {
+        return;
+    }
     unsafe {
         mozjs::jsapi::RunJobs(cx);
         // FinalizationRegistry callbacks queued during this entry's GCs (as a task would).
@@ -212,6 +230,9 @@ unsafe extern "C" fn trace_ctx(trc: *mut JSTracer, data: *mut c_void) {
         c.dom.trace(trc, c.host);
         for f in c.fr.borrow().iter() {
             f.trace(trc);
+        }
+        for p in c.collecting.borrow().iter() {
+            p.trace(trc);
         }
     }
 }
@@ -597,27 +618,101 @@ unsafe fn report_rejection(cx: *mut JSContext, host: *mut c_void, p: *mut JSObje
     }
 }
 
-/// Measurement knobs (tasks/perf-js.md): SARKO_SM_GC=<JSGCParamKey>=<u32>,... and
+/// Measurement knobs (tasks/perf-js.md), read once per process on the system heap (never
+/// inside a tab arena): SARKO_SM_GC=<JSGCParamKey>=<u32>,... and
 /// SARKO_SM_JIT=<JSJitCompilerOption>=<u32>,... (numeric ids from jsapi), applied when a
-/// tab's runtime is created. Not a product setting: the defaults above are the product.
+/// tab's runtime is created; SARKO_SM_TRIM=<bits> for `trim_for_hibernation`; SARKO_SM_TRIM_LOG
+/// times it and the stencil cache's delazification re-encodes (stencil.rs `finish`). Not
+/// product settings: the defaults are the product.
+struct Knobs {
+    gc: Vec<(u32, u32)>,
+    jit: Vec<(u32, u32)>,
+    trim: u32,
+    trim_log: bool,
+}
+
+fn knobs() -> &'static Knobs {
+    static K: std::sync::OnceLock<Knobs> = std::sync::OnceLock::new();
+    K.get_or_init(|| {
+        arena::outside(|| {
+            let pairs = |var: &str| -> Vec<(u32, u32)> {
+                std::env::var(var).unwrap_or_default().split(',').filter_map(|kv| {
+                    let (k, v) = kv.split_once('=')?;
+                    Some((k.trim().parse().ok()?, v.trim().parse().ok()?))
+                }).collect()
+            };
+            Knobs {
+                gc: pairs("SARKO_SM_GC"),
+                jit: pairs("SARKO_SM_JIT"),
+                trim: std::env::var("SARKO_SM_TRIM").ok().and_then(|v| v.parse().ok()).unwrap_or(5),
+                trim_log: std::env::var_os("SARKO_SM_TRIM_LOG").is_some(),
+            }
+        })
+    })
+}
+
 unsafe fn tuning(cx: *mut JSContext) {
-    let pairs = |var: &str| -> Vec<(u32, u32)> {
-        std::env::var(var).unwrap_or_default().split(',').filter_map(|kv| {
-            let (k, v) = kv.split_once('=')?;
-            Some((k.trim().parse().ok()?, v.trim().parse().ok()?))
-        }).collect()
-    };
-    for (k, v) in pairs("SARKO_SM_GC") {
+    for &(k, v) in &knobs().gc {
         if k <= mozjs::jsapi::JSGCParamKey::JSGC_CONCURRENT_MARKING_ENABLED as u32 {
             // Safety: JSGCParamKey is a u32 enum and k is in its range.
             unsafe { mozjs::jsapi::JS_SetGCParameter(cx, std::mem::transmute::<u32, mozjs::jsapi::JSGCParamKey>(k), v) };
         }
     }
-    for (k, v) in pairs("SARKO_SM_JIT") {
+    for &(k, v) in &knobs().jit {
         if k < mozjs::jsapi::JSJitCompilerOption::JSJITCOMPILER_NOT_AN_OPTION as u32 {
             // Safety: as above, for JSJitCompilerOption.
             unsafe { mozjs::jsapi::JS_SetGlobalJitCompilerOption(cx, std::mem::transmute::<u32, mozjs::jsapi::JSJitCompilerOption>(k), v) };
         }
+    }
+}
+
+/// `js::CompilationSelector` (mozilla::Variant<JSScript*, Zone*, ZonesInState, JSRuntime*>):
+/// 16 bytes of storage (ZonesInState is a pointer and an enum), then a uint_fast8_t tag
+/// (unsigned char on MSVC); alternative 3 is the runtime.
+#[repr(C)]
+struct CompilationSelector {
+    storage: [usize; 2],
+    tag: u8,
+}
+
+unsafe extern "C" {
+    #[cfg_attr(windows, link_name = "?CancelOffThreadIonCompile@js@@YAXAEBV?$Variant@PEAVJSScript@@PEAVZone@JS@@UZonesInState@js@@PEAUJSRuntime@@@mozilla@@@Z")]
+    #[cfg_attr(not(windows), link_name = "_ZN2js25CancelOffThreadIonCompileERKN7mozilla7VariantIJP8JSScriptPN2JS4ZoneENS_12ZonesInStateEP9JSRuntimeEEE")]
+    fn cancel_off_thread_ion_compile(selector: *const CompilationSelector);
+}
+
+/// Before a hibernation snapshot: drop memory the page cannot observe, so the snapshot
+/// (which skips free large blocks and unreadable or zero pages) is smaller.
+/// - Off-thread Ion compiles that finished but were never linked keep their whole LifoAlloc
+///   (MIR, LIR, code buffer) until the function runs again, up to 100 of them: 3-8 MB per tab
+///   (tasks/caches.md). Cancelled; a function still hot after the revive compiles again.
+/// - A nursery collection with MEM_PRESSURE shrinks the nursery to its minimum and decommits
+///   the rest; SpiderMonkey grows it again on demand.
+/// - Not by default: a full GC before the snapshot (bit 2; reason DEBUG_GC keeps JIT code)
+///   shrank snapshots by another 1-2% but doubled the in-process revive on github
+///   (tasks/perf-js.md, round 4).
+/// SARKO_SM_TRIM=<bits> (1 cancel, 2 full GC, 4 nursery; default 5) for measurements.
+/// Background frees and decommits run on the helper worker, drained by the caller.
+unsafe fn trim_for_hibernation(cx: *mut JSContext) {
+    use mozjs::jsapi::{GCOptions, GCReason};
+    let t0 = std::time::Instant::now();
+    let rt = unsafe { mozjs::jsapi::JS_GetRuntime(cx) };
+    let sel = CompilationSelector { storage: [rt as usize, 0], tag: 3 };
+    let bits = knobs().trim;
+    unsafe {
+        if bits & 1 != 0 {
+            cancel_off_thread_ion_compile(&sel);
+        }
+        if bits & 2 != 0 {
+            mozjs::jsapi::JS::PrepareForFullGC(cx);
+            mozjs::jsapi::JS::NonIncrementalGC(cx, GCOptions::Normal, GCReason::DEBUG_GC);
+        }
+        if bits & 4 != 0 {
+            mozjs::jsapi::JS::RunNurseryCollection(rt, GCReason::MEM_PRESSURE, std::mem::zeroed());
+        }
+    }
+    if knobs().trim_log {
+        eprintln!("sm trim: {:.2} ms", t0.elapsed().as_secs_f64() * 1e3);
     }
 }
 
@@ -660,7 +755,7 @@ impl SpiderMonkey {
                     cx
                 }
             };
-            let c = Box::into_raw(Box::new(SmCtx { global: Heap::default(), host, slot, dom: Default::default(), fr: Default::default() }));
+            let c = Box::into_raw(Box::new(SmCtx { global: Heap::default(), host, slot, dom: Default::default(), fr: Default::default(), collecting: Default::default() }));
             let opts = RealmOptions::default();
             let g = mozjs::jsapi::JS_NewGlobalObject(cx, &SIMPLE_GLOBAL_CLASS, null_mut(), OnNewGlobalHookOption::FireOnNewGlobalHook, &*opts);
             if g.is_null() {
@@ -678,7 +773,8 @@ impl SpiderMonkey {
             mozjs::jsapi::JS_DefineFunction(cx, global.handle().into(), c"__n".as_ptr(), Some(native), 1, 0);
             mozjs::jsapi::JS_DefineFunction(cx, global.handle().into(), c"__sarko_htmldda".as_ptr(), Some(htmldda), 0, 0);
             mozjs::jsapi::JS_DefineFunction(cx, global.handle().into(), c"__sarko_platform_fn".as_ptr(), Some(platform_fn), 1, 0);
-            if std::env::var_os("SARKO_SM_TESTING").is_some() {
+            // Read per context: selftests set it at run time (jsrevive.rs, gpu/selftest.rs).
+            if arena::outside(|| std::env::var_os("SARKO_SM_TESTING").is_some()) {
                 define_testing_functions(cx, global.handle().into(), true, true);
             }
             mozjs::jsapi::LeaveRealm(cx, realm);
@@ -738,6 +834,13 @@ impl SpiderMonkey {
     }
 
     pub fn freeze(&self, ctx: *mut Context) {
+        with_cx(ctx, |cx, c| unsafe {
+            // ponytail: iframe realms' collections finish on their own entries, not here
+            // (snapshotted as they are, which is correct, only larger); keep a context
+            // list per slot if frames that compile big scripts are often frozen within COLLECT.
+            stencil::finish(cx, c, true);
+            trim_for_hibernation(cx)
+        });
         // Safety: as in with_cx.
         let c = unsafe { &*(ctx as *const SmCtx) };
         arena::with_slot(c.slot, || world::freeze(c.slot));
@@ -756,6 +859,10 @@ impl SpiderMonkey {
     }
     pub fn heap_size(&self, ctx: *mut Context) -> usize {
         with_cx(ctx, |cx, _| unsafe { mozjs::jsapi::JS_GetGCParameter(cx, mozjs::jsapi::JSGCParamKey::JSGC_BYTES) as usize })
+    }
+    pub fn gc_stats(&self, ctx: *mut Context) -> [usize; 4] {
+        use mozjs::jsapi::JSGCParamKey as K;
+        with_cx(ctx, |cx, _| [K::JSGC_BYTES, K::JSGC_TOTAL_CHUNKS, K::JSGC_UNUSED_CHUNKS, K::JSGC_NURSERY_BYTES].map(|k| unsafe { mozjs::jsapi::JS_GetGCParameter(cx, k) as usize }))
     }
     pub fn new_realm(&self, parent: *mut Context, host: *mut c_void) -> *mut Context {
         // Contexts of a slot are already separate globals (realms) on the tab's runtime.
@@ -777,6 +884,7 @@ impl SpiderMonkey {
             arena::with_slot(slot, || {
                 if let Some(t) = world::tab(slot) {
                     world::enter(slot);
+                    stencil::abort(&*c);
                     mozjs::jsapi::JS_RemoveExtraGCRootsTracer(t.cx, Some(trace_ctx), c as *mut c_void);
                 }
             });
@@ -909,6 +1017,11 @@ pub fn drain_waits() -> (u64, f64) {
 }
 
 /// Bytes of SpiderMonkey process state swapped per tab world (diagnostics).
+/// Wait for the script cache's queued disk writes (bench children that exit right after a run).
+pub fn flush_script_cache() {
+    stencil::flush()
+}
+
 /// Process-wide JS caches (system heap): (stencil cache, self-hosted XDR) bytes.
 pub fn cache_bytes() -> (usize, usize) {
     (stencil::bytes(), world::self_hosted_bytes())
@@ -921,5 +1034,6 @@ pub fn world_bytes() -> usize {
 /// Process start-up work (hooks, statics layout, helper worker), done before any tab needs JS
 /// so a spare process revives or opens a tab without it.
 pub fn prewarm() {
+    knobs();
     world::prewarm();
 }

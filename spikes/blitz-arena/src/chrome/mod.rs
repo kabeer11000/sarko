@@ -322,7 +322,11 @@ impl App {
         // SAFETY: see `docs`.
         let docs = unsafe { &mut *(chrome.root() as *mut Docs) };
         let r = self.renderer.as_mut().unwrap();
-        r.paint_document(chrome, &mut docs.bar, (0, 0, self.w as u32, px(CHROME_H as f32)));
+        // A partial content repaint leaves the tab bar's pixels as they are (popups over the
+        // content are painted: the repainted rectangle may lie under them).
+        if !r.partial_pending() {
+            r.paint_document(chrome, &mut docs.bar, (0, 0, self.w as u32, px(CHROME_H as f32)));
+        }
         for ((x, y, w, h), doc) in docs.layers.iter_mut() {
             r.paint_document(chrome, doc, (px(*x), px(*y), px(*w), px(*h)));
         }

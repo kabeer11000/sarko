@@ -33,6 +33,41 @@
   inherits Node; Storage interface; innerText per spec 387 -> 900; ops 1210-1219). youtube r2 5c71ac0e
   (60 s stop = server-side bot check, Edge headless stops too; 1080p crash fix; members on prototypes,
   IDL lengths, Notifications). OPEN: automation-flag vs UA experiment, then owner UA decision.
+- caches r2 d6f751d9 (Node 208 -> 168 B; jsrevive audit aligned words + planted-pointer self check;
+  SARKO_ARENA_STATS: SpiderMonkey is 60-70% of a tab). perf-js r3 f6f4410c (event path in one call,
+  native inline style set). --anim WAAPI flake fixed in the test (seek while paused, 5/5 pass);
+  the event loop was not the cause. Approved: allocator header drop (caches).
+- caches allocator 5a171727 (header-free small blocks, arena v5: alloc/free -37%, content pages smaller;
+  empty page +0.06 MB). wpt-css2 00552705 (inline box edges, ::first-letter, reftest cycle fix: CSS2
+  4724 -> 5180). perf-js ea8e38e0 (SM trim before hibernation: snapshots -2..8%). perf-load r2 ec7a9683
+  (idle: wikipedia 424 -> 103, guardian 395 -> 143, bing 132 -> 23 ms/s; live childNodes; microtasks at
+  outermost entry; CSS-animation partial repaint). Op clash: perf-load's live-kids op moved 922 -> 925.
+- Child (cross-process) revive is sub-ms and swings +-30% under load: trim bits 0/1/4 gave no consistent
+  direction (n=5 each). Re-measure revive budgets on a quiet machine before calling regressions.
+- css-text reftests swing 769..1073 between runs: font-fallback state carried across documents
+  (tasks/wpt-css2.md). Needs a text/fonts stream.
+- recaptcha r3 77b99ac6: Cloudflare managed challenge now behaves like Edge after the click (clicks reach
+  controls in closed shadow trees); async WASM fixed (2 SM helper threads); frame sockets/EventSource;
+  crypto in workers; IDL arity checks. Headless Edge fails the challenge too: owner to try in a window.
+- A local build failed once with rustc exit 2 and no message (memory pressure, many agents); retry built.
+- tab-economy r3 6e21edff: D3D12 -36..60 MB (descriptor heap 1M -> 65,536, 4 MB GPU blocks); minimized
+  = no paint + filter pool dropped; render thread no 16 ms wake. Measure D3D12 only with dxcompiler.dll
+  beside the exe. Next: image decode at display size + discard offscreen.
+- perf-load r3 c5bf968c: offscreen silent video stops decoding (guardian idle 349 -> 66, Edge 61);
+  style-only getComputedStyle for non-geometry properties (Reddit load ~6.5 -> 6.1 s, small).
+- Disk: deleted E:/Software/ref/wpt-work (11.6 GB WPT import checkout; import.sh re-clones) and
+  target-agents/lead-vm3. E: 27 -> 40 GB free.
+- wpt-css2 r2 6dca648d: text independent of document history (fontique family order; glyph outline snap
+  1/1024 px + 4 px atlas alignment; CPU raster +2..7%): css-text 1074 -> 1146, order check 0 diffs.
+- OPEN: reftests under 6 jobs on a loaded machine swing by hundreds (CSS2 3747 / 4790 / 4939; tests pass
+  alone). Stream reftest-stable investigating capture timing.
+- tab-economy r4 d1a22736: images stay encoded in the arena, decoded at paint time at display size into an
+  outside cache (256 MB, 5 s sweep): wikipedia 7.6 MB pixels -> 0, guardian snapshot 117 -> 107 MB.
+  Undecodable body now fires load (was error). SARKO_LAZY_IMAGES=0 for A/B.
+- perf-js r5 5a2d185e (delazifications into the stencil cache: repeat-load first calls 5-10x faster; SM knobs
+  read once outside arenas). b1facd8a: bench defaults SARKO_DATA to %LOCALAPPDATA%/sarko-bench (it wrote
+  into the owner's profile). recaptcha r4 15017f2e (WASM survives cross-process revive, huge memory off =
+  explicit bounds checks; constructor arity; worker env + MessagePort transfer: workers/messaging 330 -> 424).
 - Owner approved perf tricks (tasks/perf-rules.md): streams tab-economy (background tabs, image
   decode/discard, template arena) and caches (page-script stencils, process-wide glyph/shaping caches,
   struct shrinking, timer coalescing). Content blocking needs owner approval.
