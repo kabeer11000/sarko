@@ -27,6 +27,12 @@
   1-5 tabs on a quiet machine (bench --only memory); wikipedia idle 372 vs Edge 19 ms/s.
 - caches 7ce5074d: page-script stencils on disk (repeat-load JS github -37%, youtube -24%; --selftest --stencil).
   perf-js 5769013f: events, classList, interned names ~2x each. Shared shaping cache deferred.
+- tab-economy r2 813c0da0 (Page Visibility; event-driven loop: static page idle 3.9 -> 0.0 ms/s CPU renderer,
+  10.2 -> 4.3 GPU, Edge 17.2; 75 MB residual = Vulkan driver, 13.5 MB on D3D12). recaptcha 2586eb86
+  (Cloudflare managed challenge runs to "Verify you are human" like Edge; frame workers/timers; Document
+  inherits Node; Storage interface; innerText per spec 387 -> 900; ops 1210-1219). youtube r2 5c71ac0e
+  (60 s stop = server-side bot check, Edge headless stops too; 1080p crash fix; members on prototypes,
+  IDL lengths, Notifications). OPEN: automation-flag vs UA experiment, then owner UA decision.
 - Owner approved perf tricks (tasks/perf-rules.md): streams tab-economy (background tabs, image
   decode/discard, template arena) and caches (page-script stencils, process-wide glyph/shaping caches,
   struct shrinking, timer coalescing). Content blocking needs owner approval.
