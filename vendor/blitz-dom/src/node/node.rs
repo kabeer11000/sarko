@@ -1940,8 +1940,11 @@ impl Node {
         let y = y + self.final_layout().location.y - self.scroll_offset().y as f32;
 
         // Recurse up the positioning hierarchy
+        // sarko patch: a containing-block id can name a node removed since the last layout
+        // (seen on Wikipedia and YouTube): the walk ends there instead of panicking.
         self.containing_block()
-            .map(|i| self.with(i).absolute_position(x, y))
+            .and_then(|i| self.tree().get(i))
+            .map(|n| n.absolute_position(x, y))
             .unwrap_or(crate::util::Point { x, y })
     }
 
@@ -2118,10 +2121,10 @@ impl Node {
             x += layout.location.x;
             y += layout.location.y;
 
-            let Some(parent_id) = current.containing_block() else {
+            // sarko patch: a stale containing-block id (see absolute_position) ends the walk.
+            let Some(parent) = current.containing_block().and_then(|id| self.tree().get(id)) else {
                 break;
             };
-            let parent = self.with(parent_id);
             if parent.is_offset_parent() && !parent.is_static_body() {
                 let border = parent.final_layout().border;
                 x -= border.left;

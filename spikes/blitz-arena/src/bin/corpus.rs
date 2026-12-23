@@ -45,6 +45,11 @@ fn main() {
 
 fn run() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Pixel comparisons and paint timings decode in the paint call (imagecodec workers).
+    if std::env::var_os("SARKO_SYNC_DECODE").is_none() {
+        // SAFETY: start of the page thread, before any other thread reads the environment.
+        unsafe { std::env::set_var("SARKO_SYNC_DECODE", "1") };
+    }
     match args.first().map(String::as_str) {
         Some("--child-load") => child_load(&args[1], &args[2], Path::new(&args[3])),
         Some("--child-revive") => child_revive(&args[1], Path::new(&args[2])),

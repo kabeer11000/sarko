@@ -219,7 +219,26 @@ fn name(url: &str) -> String {
     url.split("//").nth(1).unwrap_or(url).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).take(40).collect()
 }
 
+/// Paint until no decode is pending (imagecodec workers): (ms, frames, last pixels).
+fn complete(app: &mut App) -> (f64, usize, Vec<u32>) {
+    let t = Instant::now();
+    let mut n = 0;
+    loop {
+        let (_, px) = frame(app);
+        n += 1;
+        let landed = crate::imagecodec::take_landed();
+        if (crate::imagecodec::pending() == 0 && !landed) || t.elapsed() > Duration::from_secs(5) {
+            return (ms(t), n, px);
+        }
+        if !landed {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
 pub fn run(app: &mut App, child: bool) -> bool {
+    // The windowed browser decodes on workers: measure what the user sees.
+    crate::imagecodec::set_sync(false);
     app.renderer = Some(crate::render::Renderer::offscreen(crate::render::Want::Gpu, app.w as u32, app.h as u32));
     let w = app.w;
     if child {
@@ -242,8 +261,9 @@ pub fn run(app: &mut App, child: bool) -> bool {
                 ok = false;
                 continue;
             }
-            let (f, px) = frame(app);
-            println!("  wake {wake:.1} ms ({}), first frame {}, click to frame {:.1} ms", app.tabs[i].note, line(&f), wake + f.total);
+            let (f, _) = frame(app);
+            let (rest, nf, px) = complete(app);
+            println!("  wake {wake:.1} ms ({}), first frame {}, click to frame {:.1} ms, to complete {:.1} ms ({nf} more frames)", app.tabs[i].note, line(&f), wake + f.total, wake + f.total + rest);
             let d = report_diff("child", &n, &want, &px, w);
             let s0 = state(app, i);
             let diffs = state_diff(&pre, &s0);
@@ -274,6 +294,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
         pump(app, Duration::from_secs(1), true);
         let mut warm = Vec::new();
         let mut px0 = Vec::new();
+        complete(app);
         for _ in 0..5 {
             app.content_dirty = true;
             let (f, px) = frame(app);
@@ -291,8 +312,10 @@ pub fn run(app: &mut App, child: bool) -> bool {
             let t = Instant::now();
             app.wake(i)?;
             let wake = ms(t);
-            let (f, px) = frame(app);
+            let (f, _) = frame(app);
+            let (rest, _, px) = complete(app);
             let (f2, _) = frame(app);
+            println!("  short: to complete {:.1} ms;", wake + f.total + rest);
             println!("  short: hibernate {total:.1} ms (snapshot {snap:.1}) + chrome {chrome:.1}; wake {wake:.2} ms, first frame {}, second {:.1} ms", line(&f), f2.total);
             report_diff("short", &n, &px0, &px, w);
             let diffs = state_diff(&s0, &state(app, i));
@@ -313,9 +336,10 @@ pub fn run(app: &mut App, child: bool) -> bool {
             app.ensure_live();
             app.tick_js();
             let wake = ms(t);
-            let (f, px) = frame(app);
+            let (f, _) = frame(app);
+            let (rest, nf, px) = complete(app);
             let (f2, _) = frame(app);
-            println!("  long: wake {wake:.2} ms, first frame {}, second {:.1} ms, click to frame {:.1} ms", line(&f), f2.total, wake + f.total);
+            println!("  long: wake {wake:.2} ms, first frame {}, second {:.1} ms, click to frame {:.1} ms, to complete {:.1} ms ({nf} more frames)", line(&f), f2.total, wake + f.total, wake + f.total + rest);
             report_diff("long", &n, &px0, &px, w);
             Ok(())
         })();
@@ -328,7 +352,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
         // The reference for the child: a fresh frame and state just before the session save.
         app.active = i;
         app.content_dirty = true;
-        let (_, px) = frame(app);
+        let (_, _, px) = complete(app);
         before.push((px, state(app, i)));
     }
     for (i, (px, s)) in before.iter().enumerate() {
