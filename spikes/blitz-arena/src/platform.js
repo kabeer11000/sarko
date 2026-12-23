@@ -98,7 +98,7 @@
   Object.defineProperty(Element.prototype, 'attributes', {
     get() {
       const el = this;
-      const list = this.getAttributeNames().map((name) => ({ name, localName: name, nodeName: name, value: el.getAttribute(name), nodeValue: el.getAttribute(name), specified: true, ownerElement: el, namespaceURI: null, prefix: null }));
+      const list = this.getAttributeNames().map((name) => attrNode(el, name));
       for (const a of list) if (!(a.name in list)) list[a.name] = a; // named access (jQuery 1.x)
       list.item = (i) => list[i] || null;
       list.getNamedItem = (n) => list.find((a) => a.name === String(n).toLowerCase()) || null;
@@ -162,7 +162,96 @@
     get target() { return this.__target; }
   }
   class DocumentType extends Node {}
-  class Attr extends Node {}
+  // Attr (https://dom.spec.whatwg.org/#interface-attr): one object per element and name (cached,
+  // so getAttributeNode and attributes[i] are the same node); its value reads and writes the
+  // owner element's attribute. createAttribute / removed attributes keep their own value.
+  // ponytail: namespaced attributes use the local name, like getAttributeNS here.
+  class Attr extends Node {
+    get nodeType() { return 2; }
+    get name() { return this.__n; }
+    get localName() { return this.__n; }
+    get nodeName() { return this.__n; }
+    get namespaceURI() { return null; }
+    get prefix() { return null; }
+    get specified() { return true; }
+    get ownerElement() { return this.__el || null; }
+    get value() { const el = this.__el; return el ? el.getAttribute(this.__n) ?? '' : this.__v; }
+    set value(v) { if (this.__el) this.__el.setAttribute(this.__n, v); else this.__v = String(v); }
+    get nodeValue() { return this.value; }
+    set nodeValue(v) { this.value = v; }
+    get textContent() { return this.value; }
+    set textContent(v) { this.value = v; }
+    get childNodes() { return []; }
+    hasChildNodes() { return false; }
+    cloneNode() { return makeAttr(this.__n, null, this.value); }
+  }
+  const attrNodes = new WeakMap(); // element -> Map(name -> Attr)
+  function makeAttr(name, el, v) {
+    const a = Object.create(Attr.prototype);
+    Object.defineProperties(a, { __n: { value: name }, __el: { value: el, writable: true }, __v: { value: v, writable: true } });
+    return a;
+  }
+  function attrNode(el, name) {
+    let m = attrNodes.get(el);
+    if (!m) attrNodes.set(el, (m = new Map()));
+    let a = m.get(name);
+    if (!a || a.__el !== el) m.set(name, (a = makeAttr(name, el, '')));
+    return a;
+  }
+  // The node leaves its element, keeping the value it had.
+  function detachAttr(el, name) {
+    const m = attrNodes.get(el), a = m && m.get(name);
+    if (a) { a.__v = el.getAttribute(name) ?? a.__v; a.__el = null; m.delete(name); }
+    return a;
+  }
+  const attrName = (el, n) => { n = String(n); return el.namespaceURI === 'http://www.w3.org/1999/xhtml' || el.namespaceURI === undefined ? n.toLowerCase() : n; };
+  Element.prototype.getAttributeNode = function (name) { const n = attrName(this, name); return this.hasAttribute(n) ? attrNode(this, n) : null; };
+  Element.prototype.getAttributeNodeNS = function (_, local) { return this.getAttributeNode(local); };
+  Element.prototype.setAttributeNode = function (attr) {
+    if (!(attr instanceof Attr)) throw new TypeError("Failed to execute 'setAttributeNode' on 'Element': parameter 1 is not of type 'Attr'.");
+    if (attr.__el && attr.__el !== this) throw new DOMException("Failed to execute 'setAttributeNode' on 'Element': The node provided is an attribute node that is already an attribute of another Element; attribute nodes must be explicitly cloned.", 'InUseAttributeError');
+    if (attr.__el === this) return attr;
+    const old = this.hasAttribute(attr.__n) ? detachAttr(this, attr.__n) || makeAttr(attr.__n, null, this.getAttribute(attr.__n)) : null;
+    this.setAttribute(attr.__n, attr.__v);
+    attr.__el = this;
+    let m = attrNodes.get(this);
+    if (!m) attrNodes.set(this, (m = new Map()));
+    m.set(attr.__n, attr);
+    return old;
+  };
+  Element.prototype.setAttributeNodeNS = Element.prototype.setAttributeNode;
+  Element.prototype.removeAttributeNode = function (attr) {
+    if (!(attr instanceof Attr) || attr.__el !== this) throw new DOMException("Failed to execute 'removeAttributeNode' on 'Element': The attribute provided is owned by another element.", 'NotFoundError');
+    detachAttr(this, attr.__n);
+    this.removeAttribute(attr.__n);
+    return attr;
+  };
+  // https://dom.spec.whatwg.org/#locate-a-namespace and #locate-a-namespace-prefix, over the
+  // element's namespace/prefix and its xmlns / xmlns:p attributes.
+  const XML_NS = 'http://www.w3.org/XML/1998/namespace', XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
+  const prefixOf = (el) => { const q = el.tagName && el.namespaceURI !== 'http://www.w3.org/1999/xhtml' ? String(el.tagName) : ''; const i = q.indexOf(':'); return i > 0 ? q.slice(0, i) : (el.prefix ?? null); };
+  const upElement = (n) => (n.nodeType === 1 ? n : n.nodeType === 9 ? n.documentElement : n.nodeType === 2 ? n.ownerElement : n.nodeType === 10 || n.nodeType === 11 ? null : n.parentElement);
+  function locateNs(n, prefix) {
+    for (let el = upElement(n); el; el = el.parentElement) {
+      if (prefix === 'xml') return XML_NS;
+      if (prefix === 'xmlns') return XMLNS_NS;
+      if (el.namespaceURI != null && prefixOf(el) === prefix) return el.namespaceURI;
+      const a = el.getAttribute(prefix === null ? 'xmlns' : 'xmlns:' + prefix);
+      if (a !== null) return a === '' ? null : a;
+    }
+    return null;
+  }
+  function locatePrefix(n, ns) {
+    for (let el = upElement(n); el; el = el.parentElement) {
+      const p = prefixOf(el);
+      if (el.namespaceURI === ns && p !== null) return p;
+      for (const name of el.getAttributeNames()) if (name.startsWith('xmlns:') && el.getAttribute(name) === ns) return name.slice(6);
+    }
+    return null;
+  }
+  Node.prototype.lookupNamespaceURI = function (prefix) { prefix = prefix === null || prefix === undefined || prefix === '' ? null : String(prefix); return locateNs(this, prefix); };
+  Node.prototype.isDefaultNamespace = function (ns) { ns = ns === null || ns === undefined || ns === '' ? null : String(ns); return locateNs(this, null) === ns; };
+  Node.prototype.lookupPrefix = function (ns) { if (ns === null || ns === undefined || ns === '') return null; return locatePrefix(this, String(ns)); };
   Object.assign(globalThis, { CDATASection, ProcessingInstruction, DocumentType, Attr });
 
   class DocumentFragment extends Node {
@@ -369,6 +458,13 @@
     Object.defineProperty(Document.prototype, k, Object.getOwnPropertyDescriptor(Element.prototype, k));
   }
   Object.setPrototypeOf(document, Document.prototype);
+  // Attr factories (Attr: near the other node classes above).
+  Document.prototype.createAttribute = function (name) {
+    name = String(name);
+    if (!/^[A-Za-z_:\u00C0-\uFFFF][\w.:\-\u00B7\u00C0-\uFFFF]*$/.test(name)) throw new DOMException(`Failed to execute 'createAttribute' on 'Document': The localName provided ('${name}') contains an invalid character.`, 'InvalidCharacterError');
+    return makeAttr(this.contentType === 'text/html' || this.contentType === undefined ? name.toLowerCase() : name, null, '');
+  };
+  Document.prototype.createAttributeNS = function (_, qname) { return this.createAttribute(String(qname).replace(/^.*:/, '')); };
 
   // --- Custom elements -------------------------------------------------------------------
   const registry = new Map(); // name -> constructor
@@ -1005,6 +1101,31 @@
       complete: { get() { return st(this)[2] !== 1; }, configurable: true, enumerable: true },
       naturalWidth: { get() { return st(this)[0]; }, configurable: true, enumerable: true },
       naturalHeight: { get() { return st(this)[1]; }, configurable: true, enumerable: true },
+    });
+    // https://html.spec.whatwg.org/#dom-img-decode: resolves once the image is available
+    // (decoding is done by then: the native load decodes), EncodingError when it is broken or
+    // has no source. Lazy loaders and React image components await it before showing images.
+    // A src/srcset change while waiting rejects (the decode was for the old request).
+    Object.defineProperty(IP, 'decode', {
+      value: function decode() {
+        return new Promise((resolve, reject) => {
+          const fail = () => reject(new DOMException('The source image cannot be decoded.', 'EncodingError'));
+          const src0 = this.getAttribute('src'), set0 = this.getAttribute('srcset');
+          const moved = () => this.getAttribute('src') !== src0 || this.getAttribute('srcset') !== set0;
+          const settled = () => {
+            const s = st(this)[2];
+            if (s === 2) return resolve(), true;
+            if (s === 3 || (s === 0 && !this.getAttribute('src') && !this.getAttribute('srcset'))) return fail(), true;
+            return false;
+          };
+          if (settled()) return;
+          const done = (ok) => { this.removeEventListener('load', onLoad); this.removeEventListener('error', onError); ok && !moved() ? resolve() : fail(); };
+          const onLoad = () => done(true), onError = () => done(false);
+          this.addEventListener('load', onLoad);
+          this.addEventListener('error', onError);
+        });
+      },
+      writable: true, configurable: true, enumerable: true,
     });
   }
 })();

@@ -119,3 +119,7 @@ Measured with one exe + SARKO_BOOT_JS_DIR (C:/sarko-build/night/run.sh), 8 jobs.
   xhr/ 257 -> 467 / 691, fetch/ unchanged (1069). Open: sync XHR runs async (needs a native
   blocking op), statusText only "OK"/"" (the network layer does not pass the reason phrase),
   CORS checks, blob: URL ranges.
+- img.decode() (0 -> 20/66 in the-img-element/decode; SVG image, picture and iframe cases open),
+  real Attr nodes (cached per element, live value; createAttribute, get/set/removeAttributeNode,
+  attributes[i] identity), lookupNamespaceURI / isDefaultNamespace / lookupPrefix.
+  dom/nodes 6560 -> 6671, custom-elements + shadow-dom + html/dom/elements 13872 -> 13897, 0 regressions.
