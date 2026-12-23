@@ -568,5 +568,7 @@ panes.kabeers.network, clicks not opening sidebars, blurry text (DPI), DDG error
 - Done 2026-12-24: Start-menu folder created, DisplayVersion refreshed after self-update,
   status-row "update ready" notice. Merged + gated: workspace (table DOM, insertAdjacent*),
   wpt-push (moveBefore, customized built-ins, Emitter snapshot), all SVG 2 interfaces.
-- Parked branches unchanged: compositor-layers, caches, perf-load,
+- compositor-layers H0 (layer list) merged 2026-12-24 (render-side -55% on cards/article);
+  its H1/H2 drafts (6fdf0589: DirectComposition, video overlay, caret layer) stay on the branch.
+- Parked branches unchanged: caches, perf-load,
   tab-economy-lazy-wip, youtube (tasks/next-round.md).
