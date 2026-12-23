@@ -1,5 +1,7 @@
 # Lead handoff (resume point)
 
+## 2026-12-23 15:45 state: release alpha-20261223-3 (1f1f9924) published; master 645e9497 adds revive-quality final (background snapshot write, 30 s session checkpoints, CSS image prefetch), not pushed. typing + revive-quality streams done and removed. Running: compositor-layers (H0-H2, tasks/compositor-layers.md).
+
 ## 2026-12-23 13:00 PAUSE POINT: read tasks/next-round.md first
 - Final release alpha-20261223-2 (8dfc24d7, logo, Instagram login, VP9/AV1, :has()) published as Latest.
 - Local master adds e98b5382 (profile lock; test runs use a temp profile: the cause of tabs
