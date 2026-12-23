@@ -311,6 +311,30 @@ Checks: WPT shadow-dom 9027/9686, identical to a build of the same tree without 
 focus-within-shadow, click-focus-slot-ancestor, active-element test-002) pass on 7ef4b3ae
 and fail on master since then, independent of this change.
 
+### 14. Web-font loads recascaded the whole document (UNCOMMITTED, in the worktree)
+`BaseDocument` (document.rs, after registering a web font) hinted the root with
+`recascade_subtree` because font-relative units may have used the fallback face. Stylo
+already flags every style that queried font metrics (`DEPENDS_ON_SELF_FONT_METRICS` /
+`DEPENDS_ON_INHERITED_FONT_METRICS`, set in `Context::query_font_metrics`), so the patch
+(new `vendor/stylo/invalidation/font_metrics.rs`, modelled on `viewport_units`) marks only
+elements whose primary or eager pseudo style carries a flag for RECASCADE_SELF.
+State: uncommitted in C:/sarko-wt/perf-load (document.rs, invalidation/mod.rs,
+invalidation/font_metrics.rs, tests/js.html adds an invariant to the CSS Font Loading check:
+ex/ch styles computed before the face loaded equal a fresh element's afterwards).
+Measured (single runs, style stats, same tree without vs with): Guardian elements styled
+35.5k -> 9.9k, style 482 -> 238 ms, whole-document recascades 5 -> 0; GitHub style 216 ->
+56 ms. Gates passed: --jstest 96/0, --selftest, --jsrevive, --interaction, --anim, --forms,
+--media; WPT css-fonts + css-values reftests show 2 regressions vs baselines
+(font-variant-position-05, hiragana-katakana-kerning) that also fail without the change.
+Not committed because: (a) a 2-round A/B on a loaded machine showed GitHub idle 35 -> 82 ms/s
+(ranges apart) next to noise elsewhere (Guardian p95 26-220 ms); re-measure idle with a
+matching base before landing; (b) Reddit could not be measured: every VM (cargo xwin) build
+of master since 1af3d60b crashes on Reddit (arena_alloc <- usvg SVG parse, "live world slot
+3") even after `cargo clean -p blitz-arena` and with a fresh .smlayout, while the lead's
+native build of the same master runs clean; bisect on VM builds: acfabe13 and fc2c6649 clean,
+1af3d60b, dea3d315, ebe77ee7, b42ebc8b crash. Next: build natively (or find the VM-only
+difference), A/B idle on GitHub, then Reddit.
+
 ## Overlap with other streams
 - tab-economy (event-driven loop): `App::anim_frames.due` is a reason to wake the loop for the
   next display frame (a frame due only to CSS animations; browser.rs resolves it with
