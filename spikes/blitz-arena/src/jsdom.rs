@@ -1752,6 +1752,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         1180..=1199 => crate::html::native(p, op, a), // wpt-html: popover/dialog state (src/html)
         1200..=1209 => crate::webstd::fullscreen(p, op, a), // youtube: Fullscreen API flag (webstd/fullscreen.js)
         1210..=1219 => crate::webstd::inner_text::native(p, op, a), // recaptcha: innerText (rendered text)
+        1220..=1229 => crate::webstd::crypto::native(op, a), // instagram: Web Crypto ciphers (webstd/crypto.js)
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }
