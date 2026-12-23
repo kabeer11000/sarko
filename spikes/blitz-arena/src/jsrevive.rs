@@ -81,6 +81,16 @@ fn settle(app: &mut App, secs: u64) {
     println!("  (timed out waiting for loads)");
 }
 
+/// Turn the engine until global `f` of tab `i` returns 1 (promise jobs, helper tasks), at most 5 s.
+fn settle_js(app: &mut App, i: usize, f: &str) {
+    let t0 = Instant::now();
+    while t0.elapsed() < Duration::from_secs(5) && call(app, i, f) != 1.0 {
+        app.pump_network();
+        app.tick_js();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 fn jit_bytes(app: &App, i: usize) -> usize {
     app.tabs[i].arena().map_or(0, |a| crate::js_sm::jit_code_bytes(a.slot()))
 }
@@ -160,6 +170,26 @@ const KIDS: &str = "{ const box = document.body.appendChild(document.createEleme
   globalThis.__kidsCheck = () => { box.appendChild(document.createElement('b')); box.appendChild(document.createTextNode('t'));
     const r = kids.length === 3 && els.length === 2 && box.childNodes === kids && els[1].localName === 'b'; if (!r) console.log('live lists: ' + kids.length + ' ' + els.length); box.remove(); return r ? 1 : 0; }; }";
 
+/// WebAssembly (js-engine: "wasm not evaluated"): an instance compiled before hibernation (its
+/// machine code, its imported Memory's state) must run in the child, and the child must
+/// compile new modules (sync and async). `inc` adds 1 to the i32 at address 0 of the memory.
+const WASM: &str = "{ const inc = new Uint8Array([0,97,115,109,1,0,0,0, 1,5,1,96,0,1,127, 2,8,1,1,101,1,109,2,0,1, 3,2,1,0, 7,7,1,3,105,110,99,0,0,
+    10,22,1,20,0,65,0,65,0,40,2,0,65,1,106,54,2,0,65,0,40,2,0,11]);
+  const add = new Uint8Array([0,97,115,109,1,0,0,0,1,7,1,96,2,127,127,1,127,3,2,1,0,7,7,1,3,97,100,100,0,0,10,9,1,7,0,32,0,32,1,106,11]);
+  const mem = new WebAssembly.Memory({ initial: 1 });
+  const i = new WebAssembly.Instance(new WebAssembly.Module(inc), { e: { m: mem } });
+  i.exports.inc(); i.exports.inc(); i.exports.inc();
+  globalThis.__wasm = { i, mem, add, inc, n: 0 };
+  WebAssembly.instantiate(add).then((r) => { __wasm.async = r.instance; });
+  globalThis.__wasmPre = () => (__wasm.async && __wasm.async.exports.add(2, 3) === 5 && new Uint32Array(mem.buffer)[0] === 3 ? 1 : 0);
+  globalThis.__wasmCheck = () => { const w = __wasm;
+    const a = w.i.exports.inc() === 4 && new Uint32Array(w.mem.buffer)[0] === 4 && w.async.exports.add(4, 5) === 9;
+    const b = new WebAssembly.Instance(new WebAssembly.Module(w.inc), { e: { m: w.mem } }).exports.inc() === 5;
+    WebAssembly.instantiate(w.add).then((r) => { w.n = r.instance.exports.add(1, 1); });
+    if (!(a && b)) console.log('wasm after revive: ' + a + ' ' + b);
+    return a && b ? 1 : 0; };
+  globalThis.__wasmAsync = () => (__wasm.n === 2 ? 1 : 0); }";
+
 /// Words in the tab arena that look like system-heap pointers. The jstest tab already shows a
 /// few before the selector queries (also with the cache disabled): the check is that the
 /// queries add none.
@@ -197,7 +227,11 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
         println!("child: shared shadow sheets move to a copy and serve a new host type: {shadow}");
         let kids = call(app, 0, "__kidsCheck");
         println!("child: a childNodes/children list captured before hibernation follows new children: {kids}");
-        let mut ok = v == expect && ion == 1.0 && jit0 == jit1 && intl == 1.0 && ranges == 1.0 && hooks == 1.0 && sel == 1.0 && shadow == 1.0 && kids == 1.0;
+        let wasm = call(app, 0, "__wasmCheck");
+        settle_js(app, 0, "__wasmAsync");
+        let wasm_async = call(app, 0, "__wasmAsync");
+        println!("child: WebAssembly instance, memory and compiles after revive: {wasm}, async compile: {wasm_async}");
+        let mut ok = v == expect && ion == 1.0 && jit0 == jit1 && intl == 1.0 && ranges == 1.0 && hooks == 1.0 && sel == 1.0 && shadow == 1.0 && kids == 1.0 && wasm == 1.0 && wasm_async == 1.0;
         paint(app, 0);
         println!("child: tab 0 painted (SVG background + inline SVG)");
         app.active = 1;
@@ -244,6 +278,10 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
     a.enter(|| js::eval(c, KIDS, "jsrevive-kids"));
     let kids = call(app, 0, "__kidsPre");
     println!("parent: live child lists: {kids}");
+    a.enter(|| js::eval(c, WASM, "jsrevive-wasm"));
+    settle_js(app, 0, "__wasmPre");
+    let wasm = call(app, 0, "__wasmPre");
+    println!("parent: WebAssembly instances (sync, async) and memory: {wasm}");
     let mut v = 0.0;
     for _ in 0..30 {
         v = call(app, 0, "__probe");
@@ -268,7 +306,7 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
     }
     // heap0/heap1 are informational: the audit counts heap-looking words (padding garbage
     // included), which vary by a few between runs. The cross-process answers are the proof.
-    let ok = hits == 0 && hooks == 1.0 && sel == 1.0 && shadow == 1.0 && kids == 1.0 && out.status.success() && String::from_utf8_lossy(&out.stdout).contains("JSREVIVE CHILD OK");
+    let ok = hits == 0 && hooks == 1.0 && sel == 1.0 && shadow == 1.0 && kids == 1.0 && wasm == 1.0 && out.status.success() && String::from_utf8_lossy(&out.stdout).contains("JSREVIVE CHILD OK");
     println!("JSREVIVE {}", if ok { "PASS" } else { "FAIL" });
     ok
 }
