@@ -736,6 +736,11 @@ impl CommonData {
     ) -> Vec<(FamilyId, Vec<FontInfo>)> {
         let mut families: HashMap<FamilyId, (FamilyName, Vec<FontInfo>)> = HashMap::default();
         let mut scratch_family_name = String::default();
+        // sarko patch: the families in the order their first face appears in the data. Callers
+        // use this order (sarko's fallback lists); HashMap order follows the FamilyId values,
+        // which come from a process-global counter, so it changed with every collection built
+        // before (document history) and with the hash seed (the build).
+        let mut order: Vec<FamilyId> = Vec::new();
 
         let source = SourceInfo {
             id: SourceId::new(),
@@ -743,20 +748,23 @@ impl CommonData {
         };
 
         super::scan::scan_memory(data.as_ref(), |scanned_font| {
-            self.register_scanned_font(
+            let id = self.register_scanned_font(
                 scanned_font,
                 &source,
                 info_override,
                 &mut scratch_family_name,
                 &mut families,
             );
+            if let Some(id) = id.filter(|id| !order.contains(id)) {
+                order.push(id);
+            }
         });
 
         self.merge_families(&families);
 
-        families
+        order
             .into_iter()
-            .map(|(id, (_, fonts))| (id, fonts))
+            .filter_map(|id| Some((id, families.remove(&id)?.1)))
             .collect()
     }
 
@@ -767,7 +775,7 @@ impl CommonData {
         info_override: Option<FontInfoOverride<'_>>,
         scratch_family_name: &mut String,
         families: &mut HashMap<FamilyId, (FamilyName, Vec<FontInfo>)>,
-    ) {
+    ) -> Option<FamilyId> {
         scratch_family_name.clear();
 
         let family_name =
@@ -779,7 +787,7 @@ impl CommonData {
                     .or_else(|| scanned_font.english_or_first_name(NameId::FAMILY_NAME))
                     .map(|name| name.chars());
                 let Some(family_chars) = family_chars else {
-                    return;
+                    return None;
                 };
                 scratch_family_name.extend(family_chars);
 
@@ -788,13 +796,13 @@ impl CommonData {
             };
 
         if family_name.is_empty() {
-            return;
+            return None;
         }
 
         let Some(mut font) =
             FontInfo::from_font_ref(&scanned_font.font, source.clone(), scanned_font.index)
         else {
-            return;
+            return None;
         };
 
         if let Some(info_override) = info_override.as_ref() {
@@ -802,11 +810,13 @@ impl CommonData {
         }
 
         let name = self.family_names.get_or_insert(family_name);
+        let id = name.id();
         families
-            .entry(name.id())
+            .entry(id)
             .or_insert_with(|| (name, Vec::default()))
             .1
             .push(font);
+        Some(id)
     }
 
     fn merge_families(&mut self, families: &HashMap<FamilyId, (FamilyName, Vec<FontInfo>)>) {

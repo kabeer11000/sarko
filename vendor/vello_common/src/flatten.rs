@@ -40,9 +40,18 @@ impl Point {
 impl From<kurbo::Point> for Point {
     #[inline(always)]
     fn from(value: kurbo::Point) -> Self {
+        // sarko patch: snap to a 1/1024 px grid, which f32 represents exactly below 8192 px, so
+        // a path rasterizes identically at any whole-pixel offset. Without it the f32 rounding
+        // depended on the magnitude of the position: a glyph rasterized into the glyph atlas
+        // came out slightly different depending on which slot it got, i.e. on what the process
+        // had cached before (one-step anti-aliasing differences, wpt-css2 stream).
+        // Adding and removing 1.5 * 2^52 rounds to the nearest integer in two adds (f64::round
+        // is a libm call on baseline x86_64); exact for |v| < 2^41 px.
+        const ROUND: f64 = 6_755_399_441_055_744.0;
+        let snap = |v: f64| (((v * 1024.0 + ROUND) - ROUND) * (1.0 / 1024.0)) as f32;
         Self {
-            x: value.x as f32,
-            y: value.y as f32,
+            x: snap(value.x),
+            y: snap(value.y),
         }
     }
 }
@@ -280,6 +289,24 @@ impl Callback for FlattenerCallback<'_> {
                 let p = p.into();
                 self.line_buf.push(Line::new(self.p0, p));
                 self.p0 = p;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod sarko_tests {
+    use super::{Point, kurbo};
+
+    /// sarko patch: a point and the same point moved by whole pixels convert to f32 values that
+    /// differ by exactly those pixels (the glyph atlas relies on it).
+    #[test]
+    fn snapped_points_are_translation_invariant() {
+        for &(x, y) in &[(0.123_456_789, 7.987_654_321), (-3.3, 0.0001), (12.5, 1.0 / 3.0)] {
+            let p = Point::from(kurbo::Point::new(x, y));
+            for n in [1.0, 37.0, 1023.0, 4000.0] {
+                let q = Point::from(kurbo::Point::new(x + n, y + n));
+                assert_eq!((q.x - n as f32, q.y - n as f32), (p.x, p.y), "offset {n}");
             }
         }
     }

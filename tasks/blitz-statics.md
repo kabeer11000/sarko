@@ -82,7 +82,9 @@ in our configuration.
 - vendor/servo_arc: `sarko_seal_range`; `is_static` / `is_unique` / `clone` honour it.
 - vendor/string_cache: `sarko_seal_range`; atom `clone` / `drop` skip sealed entries.
 - vendor/fontique: counters at module level, `sarko_id_counters` / `sarko_restore_id_counters`
-  (covers the Blob counter too).
+  (covers the Blob counter too). Because these counters grow with every document, nothing may
+  order by id: `register_fonts` used to return families in HashMap (id) order, which made
+  fallback lists depend on document history; it now returns scan order (tasks/wpt-css2.md 3).
 - vendor/linebender_resource_handle: `sarko_id_counter` / `sarko_restore_id_counter`.
 
 Verification (spike, `cargo build -p blitz-arena --release`, `target/release/blitz-arena.exe`):
