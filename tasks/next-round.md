@@ -43,6 +43,14 @@ before resuming or restarting them.
   X25519MLKEM768/ECH-GREASE is an owner decision (C dependency, binary size). tasks/recaptcha.md.
 - instagram: logged-in session not verified past 2FA (owner enters the code once).
 
+## 2026-12-23 16:45 owner pause
+- Owner paused all streams except release-ux; next release ships when release-ux finishes,
+  then wait for the owner. Paused streams (resume later, owner: "the parked ones are also to
+  be done"): compositor-layers (H0 started, eeff417e), workspace (table DOM APIs in progress,
+  Google sign-in not yet tried), wpt-push (baseline + JS-only fixes), and the parked list below
+  (caches shadow scoping, perf-load font recascade, tab-economy lazy interfaces, youtube WebGL).
+- Never trim sccache or active target dirs (owner feedback); queue builds instead.
+
 ## Owner complaints to fix (priority order)
 1. Tabs showing another tab's content after crash/restart. Cause found and fixed in e98b5382
    (test runs wrote the owner's slot-N.snap). Engine defence in progress (revive-quality).
