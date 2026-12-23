@@ -466,3 +466,56 @@ The gain is ~15-30 ms per new document in process mode only, and the RAM sharing
 the template size because SpiderMonkey's GC writes heap pages (mark bits, free lists) soon after
 the page starts. The default single-process browser gets neither gain. Not forced, per the
 brief; resume here with an attach-step audit of the boot scripts listed in boot.rs.
+
+## Round 5 (lead, after merge e560c662): per-document boot (in progress)
+
+### Measured (release, owner machine under load from other builds; boot laps, `SARKO_BOOT_PROFILE`)
+- New fixture tests/bench/frames.html: 12 scripted srcdoc iframes at load and 12 more 3 s later.
+  The second batch runs after stencil.rs has re-encoded the boot scripts with the functions boot
+  calls (COLLECT, 2 s), so it is the steady state. It is also a page in `bench --only boot`.
+- The first iframes booted before COLLECT took ~40 ms. 18% of their boot time was delazification
+  (parsing inner functions). Once warm, the steady state is ~28-30 ms per iframe document. Medians
+  in a quiet window, ms: conform-last 6.4, webstd 4.4, platform 3.6, frames 3.0, prelude 1.9,
+  conform 1.7, events 1.6, encoding 1.6, forms 1.6, web 0.9, anim 0.8, streams (4 scripts) 1.2,
+  gpu 0.7, media 0.6, dnd 0.6, fetch 0.4, rest < 0.4 each.
+- Iframes hit the stencil cache. A native profile of the steady state shows DecodeStencil and
+  no parse. Profile: `SARKO_PROF_MAIN` on `--headless`, `SARKO_PROF_MAIN_DELAY=3`, then
+  scripts/perf/prof.py `--focus ensure_ctx`.
+  - JIT work for run-once boot code is a large share: baseline IC stub compiles 15%, of which
+    W^X reprotects 12% (these go through hooks/windows.rs `commit` as VirtualQuery plus
+    VirtualAlloc); BaselineCompile 9%.
+  - Interpreter-only (`SARKO_SM_JIT=12=0`) makes conform-last 3x slower.
+  - `write-protect-code=0` (`SARKO_SM_JIT=27=0`) crashed in 1 of 2 runs, so it was not pursued.
+- conform-last breakdown (cold): 456 renames on the global, 847 on interface members, 205
+  @@toStringTag, 307 enumerability changes, 123 argument-check wrappers. The renames come from many
+  definition sites: event handlers (596), lazy global getters (canvas, WebGL, WebGPU, IDB: ~200),
+  ARIA reflection (~100), media, fetch, navigator and others. Naming at every definition site would
+  touch files owned by ~10 streams.
+- `SARKO_BOOT_PROFILE=cycles` counts this thread's CPU cycles per lap (QueryThreadCycleTime). It
+  turned out no steadier than wall time on this machine: SMT siblings were busy.
+
+### Done (commit "perf(conform): ...")
+- js_sm/conform.rs: `__sarko_conform` runs conform-last's naming, @@toStringTag, enumerability
+  and plumbing-hiding passes natively, with the same rules. `__sarko_is_native(f)` reads the
+  function flags (JS::shadow::Function) and replaces the `Function.prototype.toString` +
+  regex native test.
+  - Over 25 documents this gave 199 checks and 0 mismatches against the old test.
+- Proof that nothing changed:
+  - A WebIDL shape dump (every own property of the global, every interface object and
+    prototype, history/location/document/navigator: 5148 entries of flags, names and
+    lengths) is identical between base and new.
+  - WPT webidl 207/505 on both; idlharness 3283/5547 on both.
+  - --jstest 89/0, --selftest pixel-identical, --jsrevive PASS (SARKO_SM_AUDIT=1: audit 0).
+- Effect: conform-last 6.3-6.6 -> 4.9 ms in the quiet windows, ~1.5 ms (5%) per document. The
+  conform-last/webstd lap ratio drops from 1.33-1.47 to 1.14-1.22. Other runs were too noisy to
+  quote.
+
+### Next (not in this commit)
+- What remains in conform-last (~5 ms): the argument-check wrappers, constructor replacement and
+  the reproto pass create closures and redefine properties per document. Lengths and wrappers
+  could move into the generated bindings (the ponytail note in conform-last).
+- Lazy interfaces need a native resolve and enumerate hook on the global, so they stay
+  spec-visible (data properties, listed by getOwnPropertyNames). The canvas, WebGL, WebGPU and
+  IDB lazy globals are accessors today. Candidates: streams, anim, gpu, media, dnd, compression,
+  crypto, fonts and observers: ~4-5 ms together.
+- Template arena: only if the above leaves a large fixed cost.
