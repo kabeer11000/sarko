@@ -236,6 +236,25 @@ pub trait GridContainerStyle: CoreStyle {
         Style::<Self::CustomIdent>::DEFAULT.gap
     }
 
+    // sarko patch: CSS Grid 2 subgrid
+    /// The `<line-name-list>` of a subgridded axis (`grid-template-*: subgrid ...`) as one name set per
+    /// line, `repeat(auto-fill, ...)` expanded and the list truncated to `line_count` lines. `None` if the
+    /// axis is not `subgrid`.
+    #[inline(always)]
+    fn grid_subgrid_line_names(&self, _axis: AbsoluteAxis, _line_count: u16) -> Option<Vec<Vec<Self::CustomIdent>>> {
+        None
+    }
+    /// Whether the container's writing mode is vertical (a subgrid with an orthogonal one is independent)
+    #[inline(always)]
+    fn writing_mode_is_vertical(&self) -> bool {
+        false
+    }
+    /// Whether `column-gap` (width) / `row-gap` (height) is `normal`: a subgrid then uses its parent's gutters
+    #[inline(always)]
+    fn gap_is_normal(&self) -> Size<bool> {
+        Size { width: false, height: false }
+    }
+
     // Alignment properties
 
     /// How should content contained within this item be aligned in the cross/block axis
@@ -307,6 +326,16 @@ pub trait GridItemStyle: CoreStyle {
     #[inline(always)]
     fn justify_self(&self) -> Option<AlignSelf> {
         Style::<Self::CustomIdent>::DEFAULT.justify_self
+    }
+
+    // sarko patch: CSS Grid 2 subgrid
+    /// `Some(automatic span)` if the item is a grid container that is `subgrid` in this axis and does not
+    /// establish an independent formatting context (the parent grid decides whether it is a subgrid). The
+    /// automatic span is the number of tracks its `<line-name-list>` gives, floored at one.
+    #[inline(always)]
+    /// `parent_vertical`: whether the parent grid's writing mode is vertical.
+    fn subgrid_span(&self, _axis: AbsoluteAxis, _parent_vertical: bool) -> Option<u16> {
+        None
     }
 
     /// Get a grid item's row or column placement depending on the axis passed

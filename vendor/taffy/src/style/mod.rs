@@ -1560,6 +1560,23 @@ impl<T: GridContainerStyle> GridContainerStyle for &'_ T {
     fn grid_lanes(&self) -> Option<LengthPercentage> {
         (*self).grid_lanes()
     }
+    // sarko patch: subgrid (see GridContainerStyle::grid_subgrid_line_names)
+    #[inline(always)]
+    fn grid_subgrid_line_names(
+        &self,
+        axis: crate::geometry::AbsoluteAxis,
+        line_count: u16,
+    ) -> Option<crate::sys::Vec<crate::sys::Vec<Self::CustomIdent>>> {
+        (*self).grid_subgrid_line_names(axis, line_count)
+    }
+    #[inline(always)]
+    fn gap_is_normal(&self) -> Size<bool> {
+        (*self).gap_is_normal()
+    }
+    #[inline(always)]
+    fn writing_mode_is_vertical(&self) -> bool {
+        (*self).writing_mode_is_vertical()
+    }
     #[inline(always)]
     fn gap(&self) -> Size<LengthPercentage> {
         (*self).gap()
@@ -1621,6 +1638,11 @@ impl<T: GridItemStyle> GridItemStyle for &'_ T {
     #[inline(always)]
     fn justify_self(&self) -> Option<AlignSelf> {
         (*self).justify_self()
+    }
+    // sarko patch: subgrid (see GridItemStyle::subgrid_span)
+    #[inline(always)]
+    fn subgrid_span(&self, axis: crate::geometry::AbsoluteAxis, parent_vertical: bool) -> Option<u16> {
+        (*self).subgrid_span(axis, parent_vertical)
     }
 }
 

@@ -42,7 +42,11 @@ impl Lanes {
     pub fn from_style(style: &impl GridContainerStyle) -> Option<Self> {
         let tolerance = style.grid_lanes()?;
         // The block axis is the grid axis only if the rows are templated and the columns are not.
-        let grid_axis = if style.grid_template_columns().is_none() && style.grid_template_rows().is_some() {
+        // sarko patch: subgrid: a subgridded axis counts as templated
+        let templated = |axis| style.grid_subgrid_line_names(axis, 0).is_some();
+        let columns = style.grid_template_columns().is_some() || templated(AbsoluteAxis::Horizontal);
+        let rows = style.grid_template_rows().is_some() || templated(AbsoluteAxis::Vertical);
+        let grid_axis = if !columns && rows {
             AbsoluteAxis::Vertical
         } else {
             AbsoluteAxis::Horizontal
@@ -177,12 +181,10 @@ pub(super) fn add_virtual_items<Tree: LayoutGridContainer>(
             continue;
         }
         let span = items[index].span(axis);
-        let node: NodeId = items[index].node;
-        let source_order = items[index].source_order;
         let mut start = first + 1u16;
         while start + span <= last {
-            let style = tree.get_grid_child_style(node);
-            let mut copy = GridItem::new_with_style_and_order(node, style, align_items, justify_items, source_order);
+            // sarko patch: subgrid: a copy keeps the item's subgrid state (grid/subgrid.rs)
+            let mut copy = items[index].clone();
             set_placement(&mut copy, lanes, Line { start, end: start + span });
             items.push(copy);
             start += 1u16;

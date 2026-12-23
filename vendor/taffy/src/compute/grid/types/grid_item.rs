@@ -22,7 +22,7 @@ pub(in super::super) struct KnownDimensionsCacheEntry {
 }
 
 /// Represents a single grid item
-#[derive(Debug)]
+#[derive(Debug, Clone)] // sarko patch: Clone (subgrid items in grid lanes)
 pub(in super::super) struct GridItem {
     /// The id of the node that this item represents
     pub node: NodeId,
@@ -109,6 +109,19 @@ pub(in super::super) struct GridItem {
     /// Out-of-flow candidates bubbled out of this item's subtree (anchors relative to the
     /// container's border box)
     pub oof_candidates: OofCandidates,
+
+    // sarko patch: CSS Grid 2 subgrid (grid/subgrid.rs)
+    /// The axes in which this item is a subgrid of the container (width = columns, height = rows)
+    pub subgrid: Size<bool>,
+    /// The axes in which this item contributes to the container's track sizing: not the subgridded axes
+    /// of a subgrid; for a subgrid's item, only the axes it was collected through
+    pub sizes_axis: Size<bool>,
+    /// Extra margin a subgrid's item carries in its ancestor grid's track sizing: the subgrids'
+    /// margin/border/padding at their edges and half their gutter differences (resolved lengths)
+    pub subgrid_margin: Rect<f32>,
+    /// The size of a subgrid item's grid area in the subgrid's own (non-subgridded) axes, as reported by
+    /// the subgrid, used in place of the ancestor's tracks when estimating its size in that axis
+    pub subgrid_area: Size<Option<f32>>,
 }
 
 impl GridItem {
@@ -155,6 +168,31 @@ impl GridItem {
             y_position: 0.0,
             height: 0.0,
             oof_candidates: OofCandidates::NONE,
+            subgrid: Size { width: false, height: false },
+            sizes_axis: Size { width: true, height: true },
+            subgrid_margin: Rect::ZERO,
+            subgrid_area: Size::NONE,
+        }
+    }
+
+    // sarko patch: subgrid
+    /// Make this item a subgrid in the passed axes: it is stretched there, its size constraints are
+    /// ignored, and it does not take part in the container's track sizing in those axes (its items do)
+    pub fn make_subgrid(&mut self, axes: Size<bool>) {
+        self.subgrid = axes;
+        if axes.width {
+            self.size.width = Dimension::auto();
+            self.min_size.width = LengthPercentageAuto::auto();
+            self.max_size.width = LengthPercentageAuto::auto();
+            self.justify_self = AlignSelf::STRETCH;
+            self.sizes_axis.width = false;
+        }
+        if axes.height {
+            self.size.height = Dimension::auto();
+            self.min_size.height = LengthPercentageAuto::auto();
+            self.max_size.height = LengthPercentageAuto::auto();
+            self.align_self = AlignSelf::STRETCH;
+            self.sizes_axis.height = false;
         }
     }
 
@@ -486,6 +524,10 @@ impl GridItem {
                 })
                 .sum::<Option<f32>>(),
         );
+        // sarko patch: subgrid: a subgrid's item in the subgrid's own axis
+        if let Some(area) = self.subgrid_area.get(axis.other()) {
+            size.set(axis.other(), Some(area));
+        }
 
         size
     }
@@ -522,13 +564,13 @@ impl GridItem {
         inner_node_width: Option<f32>,
         tree: &impl LayoutPartialTree,
     ) -> Size<f32> {
-        Rect {
+        (Rect {
             left: self.margin.left.resolve_or_zero(Some(0.0), |val, basis| tree.calc(val, basis)),
             right: self.margin.right.resolve_or_zero(Some(0.0), |val, basis| tree.calc(val, basis)),
             top: self.margin.top.resolve_or_zero(inner_node_width, |val, basis| tree.calc(val, basis))
                 + self.baseline_shim,
             bottom: self.margin.bottom.resolve_or_zero(inner_node_width, |val, basis| tree.calc(val, basis)),
-        }
+        } + self.subgrid_margin) // sarko patch: subgrid
         .sum_axes()
     }
 
@@ -634,7 +676,9 @@ impl GridItem {
         if available_space.width.is_none() && available_space.height.is_none() {
             return available_space;
         }
-        let margin = self.margin.resolve_or_zero(grid_area_size.width, |val, basis| tree.calc(val, basis));
+        // sarko patch: subgrid: plus the extra margin of a subgrid's item
+        let margin =
+            self.margin.resolve_or_zero(grid_area_size.width, |val, basis| tree.calc(val, basis)) + self.subgrid_margin;
         Size {
             width: available_space.width.map(|width| f32_max(width - margin.horizontal_axis_sum(), 0.0)),
             height: available_space

@@ -98,6 +98,8 @@ pub(super) fn align_and_position_item(
     containing_block_size: Size<f32>,
     container_alignment_styles: InBothAbsAxis<AlignItems>,
     baseline_shim: f32,
+    // sarko patch: subgrid: the axes in which the item is a subgrid (stretched, size constraints ignored)
+    subgrid: Size<bool>,
     direction: Direction,
     #[cfg(feature = "content_size")] padding_box_inset: Rect<f32>,
     #[cfg(feature = "content_size")] overflow_container: &ScrollableOverflowContainer,
@@ -128,6 +130,8 @@ pub(super) fn align_and_position_item(
         direction,
         false,
     );
+    let justify_self = if subgrid.width { AlignSelf::STRETCH } else { justify_self };
+    let align_self = if subgrid.height { AlignSelf::STRETCH } else { align_self };
 
     let position = style.position();
     let inset_horizontal = style
@@ -149,20 +153,23 @@ pub(super) fn align_and_position_item(
     let box_sizing_adjustment =
         if style.box_sizing() == BoxSizing::ContentBox { padding_border_size } else { Size::ZERO };
 
-    let size_style = style.size();
+    // sarko patch: subgrid: a subgrid's size constraints are ignored in its subgridded axes
+    fn auto_in<T: crate::style_helpers::TaffyAuto>(size: Size<T>, axes: Size<bool>) -> Size<T> {
+        Size { width: if axes.width { T::AUTO } else { size.width }, height: if axes.height { T::AUTO } else { size.height } }
+    }
+    let unless_subgrid = |size| auto_in(size, subgrid);
+    let size_style = unless_subgrid(style.size());
     let inherent_size = size_style
         .maybe_resolve(containing_block_size, |val, basis| tree.calc(val, basis))
         .maybe_apply_aspect_ratio(aspect_ratio)
         .maybe_add(box_sizing_adjustment);
-    let min_size = style
-        .min_size()
+    let min_size = auto_in(style.min_size(), subgrid)
         .maybe_resolve(containing_block_size, |val, basis| tree.calc(val, basis))
         .maybe_add(box_sizing_adjustment)
         .or(padding_border_size.map(Some))
         .maybe_max(padding_border_size)
         .maybe_apply_aspect_ratio(aspect_ratio);
-    let max_size = style
-        .max_size()
+    let max_size = auto_in(style.max_size(), subgrid)
         .maybe_resolve(containing_block_size, |val, basis| tree.calc(val, basis))
         .maybe_apply_aspect_ratio(aspect_ratio)
         .maybe_add(box_sizing_adjustment);
