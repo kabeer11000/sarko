@@ -12,6 +12,8 @@
 #   sarko-windows-x64.exe.gz (+.sha256) what installed copies download to update
 # sarko_content.exe (SARKO_PROCESS=1) and sarko-host.exe (embedding) are not packaged.
 set -euo pipefail
+# E: is exFAT (no ownership records): git refuses its worktrees without this, for this run only.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'
 cd "$(dirname "$0")/.."
 dry=${1:-}
 git fetch -q origin
