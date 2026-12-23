@@ -75,7 +75,10 @@ impl Profile {
         }
         let jar = net::save_cookies();
         if jar != self.cookies {
-            if std::fs::write(self.dir.join("cookies.txt"), &jar).is_ok() {
+            // Write-then-rename: a crash mid-write must not lose every login.
+            let path = self.dir.join("cookies.txt");
+            let tmp = path.with_extension("tmp");
+            if std::fs::write(&tmp, &jar).and_then(|_| std::fs::rename(&tmp, &path)).is_ok() {
                 self.cookies = jar;
             }
         }
@@ -91,8 +94,9 @@ fn load_cookies(dir: &Path) -> String {
     let fresh: String = text
         .lines()
         .filter(|l| {
-            let f: Vec<&str> = l.splitn(8, '\t').collect();
-            f.len() == 8 && !have.iter().any(|c| c.domain == f[0] && c.path == f[2] && c.name == f[6])
+            // 9 columns (8 in the older format without same-site); the name is second to last.
+            let f: Vec<&str> = l.split('\t').collect();
+            matches!(f.len(), 8 | 9) && !have.iter().any(|c| c.domain == f[0] && c.path == f[2] && c.name == f[f.len() - 2])
         })
         .map(|l| format!("{l}\n"))
         .collect();

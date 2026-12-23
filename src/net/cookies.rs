@@ -1,6 +1,6 @@
 //! Cookie jar: one per process (= per sarko-host profile). RFC 6265bis subset: domain /
 //! host-only, path prefix, Secure, HttpOnly, Expires/Max-Age, SameSite (Lax by default, as in
-//! Chromium). The profile persists the non-session ones (`save_cookies` / `load_cookies`).
+//! Chromium). The profile persists them across restarts (`save_cookies` / `load_cookies`).
 //! ponytail: no public-suffix list (`site_of` approximates registrable domains); add one with
 //! a cookie test on a multi-label suffix (github.io, blogspot.com).
 
@@ -218,14 +218,16 @@ fn same_site_code(s: SameSite) -> &'static str {
     }
 }
 
-/// The persistent cookies as text for the profile folder: one per line, tab-separated
-/// domain, host-only, path, secure, http-only, expires, same-site, name, value.
+/// The unexpired cookies as text for the profile folder: one per line, tab-separated
+/// domain, host-only, path, secure, http-only, expires (empty = session), same-site, name,
+/// value. Session cookies are kept too: sarko restores the session on start, as Chromium does
+/// with "continue where you left off", and most sites keep their login in one.
 pub fn save_cookies() -> String {
     let now = unix_now();
     let jar = jar();
     jar.iter()
-        .filter(|c| c.expires.is_some_and(|e| e > now))
-        .map(|c| format!("{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n", c.domain, c.host_only as u8, c.path, c.secure as u8, c.http_only as u8, c.expires.unwrap_or(0), same_site_code(c.same_site), c.name, c.value))
+        .filter(|c| c.expires.is_none_or(|e| e > now))
+        .map(|c| format!("{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n", c.domain, c.host_only as u8, c.path, c.secure as u8, c.http_only as u8, c.expires.map(|e| e.to_string()).unwrap_or_default(), same_site_code(c.same_site), c.name, c.value))
         .collect()
 }
 
@@ -260,7 +262,7 @@ fn cookie_jar() {
     assert_eq!(header(&url::Url::parse("https://www.example.com/a/c").unwrap(), same).as_deref(), Some("loc=2; sid=1"));
     assert!(header(&url::Url::parse("https://example.org/").unwrap(), same).is_none());
     let saved = save_cookies();
-    assert!(saved.contains("sid") && !saved.contains("loc"));
+    assert!(saved.contains("sid") && saved.contains("\tloc\t2") && !saved.contains("gone"));
     assert_eq!(remove_cookies(Some("https://www.example.com/a/"), Some("loc")), 1);
     assert_eq!(parse_http_date("Wed, 21 Oct 2015 07:28:00 GMT"), Some(1445412480));
     jar().clear();
@@ -285,7 +287,7 @@ fn same_site() {
     // A cross-site sub-resource cannot set Lax/Strict cookies.
     store(&u, &["x=5".into(), "y=6; SameSite=None; Secure".into()], Context { cross_site: true, top_nav: false });
     assert!(!get(Context::default()).contains("x=5") && get(Context::default()).contains("y=6"));
-    assert!(save_cookies().is_empty());
+    assert!(save_cookies().contains("\tnone\tnone\t3") && save_cookies().contains("\ty\t6"));
     assert_eq!(site_of("www.bbc.co.uk"), "bbc.co.uk");
     assert_eq!(site_of("a.b.example.com"), "example.com");
     assert_eq!(site_of("127.0.0.1"), "127.0.0.1");
