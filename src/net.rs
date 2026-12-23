@@ -580,6 +580,21 @@ impl Request<'_> {
         h.push(("sec-fetch-dest", dest.into()));
         h.push(("accept-encoding", "gzip, deflate, br, zstd".into()));
         h.push(("accept-language", ACCEPT_LANGUAGE.into()));
+        // RFC 9218 Extensible Priorities: urgency (0 highest, 3 the default) and incremental
+        // delivery per resource type, so servers can schedule responses; other types omit it
+        // (the default priority). Render-blocking styles and fonts first, then scripts and
+        // fetches, then images.
+        let priority = match self.kind {
+            "document" | "download" => Some("u=0, i"),
+            "stylesheet" | "font" => Some("u=0"),
+            "script" => Some("u=1"),
+            "xhr" => Some("u=1, i"),
+            "image" => Some("u=2, i"),
+            _ => None,
+        };
+        if let Some(p) = priority {
+            h.push(("priority", p.into()));
+        }
         h
     }
 
@@ -677,7 +692,7 @@ fn request_headers() {
     let nav = Request { url: &target, method: "GET", kind: "document", initiator: None, headers: &[] };
     let h = names(&nav);
     let keys: Vec<&str> = h.iter().map(|s| s.split('=').next().unwrap()).collect();
-    assert_eq!(keys, ["sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform", "upgrade-insecure-requests", "user-agent", "accept", "sec-fetch-site", "sec-fetch-mode", "sec-fetch-user", "sec-fetch-dest", "accept-encoding", "accept-language"]);
+    assert_eq!(keys, ["sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform", "upgrade-insecure-requests", "user-agent", "accept", "sec-fetch-site", "sec-fetch-mode", "sec-fetch-user", "sec-fetch-dest", "accept-encoding", "accept-language", "priority"]);
     assert!(h.contains(&"sec-fetch-site=none".to_string()));
     let cdn = url::Url::parse("https://cdn.other.net/f.woff2").unwrap();
     let extra = [("Referer".to_string(), page.to_string()), ("accept".to_string(), "font/woff2".to_string())];
