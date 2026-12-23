@@ -50,6 +50,8 @@ pub struct SmCtx {
 thread_local! {
     /// Context of the innermost engine entry on this thread (natives and hooks need its host).
     static CURRENT: Cell<*const SmCtx> = const { Cell::new(std::ptr::null()) };
+    /// Nesting of `with_cx` entries on this thread (run_jobs: microtasks at the outermost only).
+    static DEPTH: Cell<u32> = const { Cell::new(0) };
 }
 
 fn current() -> &'static SmCtx {
@@ -67,6 +69,7 @@ fn with_cx<R>(ctx: *mut Context, f: impl FnOnce(*mut JSContext, &SmCtx) -> R) ->
         let cx = world::tab(c.slot).expect("SpiderMonkey world").cx;
         let prev = CURRENT.with(|cur| cur.replace(c));
         let outer = prev.is_null();
+        DEPTH.with(|d| d.set(d.get() + 1));
         if outer {
             js::begin_turn(); // forced-layout cache key (webstd::fresh)
             watchdog::arm(cx, js::time_limit_ms(10_000));
@@ -79,6 +82,7 @@ fn with_cx<R>(ctx: *mut Context, f: impl FnOnce(*mut JSContext, &SmCtx) -> R) ->
             watchdog::disarm();
         }
         CURRENT.with(|cur| cur.set(prev));
+        DEPTH.with(|d| d.set(d.get() - 1));
         world::drain();
         r
     })
@@ -154,7 +158,14 @@ fn throw_type(cx: *mut JSContext, msg: &str) {
 }
 
 /// Run queued promise jobs (microtasks). Uncaught job errors arrive in `prepare`.
+/// Only at the outermost entry (HTML "perform a microtask checkpoint" runs when the JS stack is
+/// empty): a call a native op makes back into JS (live child lists, slotchange) must not run
+/// the page's microtasks in the middle of its script (MutationObserver records were delivered
+/// before the script's own takeRecords()).
 unsafe fn run_jobs(cx: *mut JSContext) {
+    if DEPTH.with(|d| d.get()) > 1 {
+        return;
+    }
     unsafe {
         mozjs::jsapi::RunJobs(cx);
         // FinalizationRegistry callbacks queued during this entry's GCs (as a task would).
