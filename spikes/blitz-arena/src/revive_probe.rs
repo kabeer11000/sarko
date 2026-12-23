@@ -333,6 +333,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
             }
             // As the browser loop: the click (activate), a tick, a frame (the kept last frame,
             // render/last.rs); the next tick wakes the tab, frames follow until all is drawn.
+            let (d0, dms0, _, _) = crate::imagecodec::pixel_stats();
             let t = Instant::now();
             app.activate(i);
             app.tick_js();
@@ -345,6 +346,25 @@ pub fn run(app: &mut App, child: bool) -> bool {
             let (rest, nf, px) = complete(app);
             let (f2, _) = frame(app);
             println!("  long: click to first frame {first:.1} ms (tab still asleep: {asleep}, frame {}), wake tick {wake:.1} ms, to complete {:.1} ms ({nf} more frames), then frames {:.1} ms", line(&f), first + wake + rest, f2.total);
+            // Input waits for the loop turn in progress: the longest turns in the 2 s after the
+            // wake are the input latency a user sees right after a wake.
+            let mut turns = Vec::new();
+            let t3 = Instant::now();
+            while t3.elapsed() < Duration::from_secs(2) {
+                let t = Instant::now();
+                app.pump_network();
+                app.tick_js();
+                if app.content_dirty {
+                    frame(app);
+                }
+                turns.push(ms(t));
+                std::thread::sleep(Duration::from_millis(4));
+            }
+            let mut sorted = turns.clone();
+            sorted.sort_by(f64::total_cmp);
+            println!("  long: loop turns after wake: wake turn {:.1} ms, then max {:.1} ms, p95 {:.1} ms over {} turns", wake + rest, sorted.last().unwrap_or(&0.0), sorted.get(sorted.len() * 95 / 100).unwrap_or(&0.0), turns.len());
+            let (d1, dms1, _, _) = crate::imagecodec::pixel_stats();
+            println!("  long: decodes until complete: {} in {:.1} ms (workers and paint calls)", d1 - d0, dms1 - dms0);
             report_diff("long-first", &n, &px0, &px_first, w);
             report_diff("long", &n, &px0, &px, w);
             Ok(())
