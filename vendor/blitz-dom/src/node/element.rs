@@ -61,6 +61,16 @@ pub struct SarkoControl {
     pub dirty_checked: bool,
 }
 
+/// sarko patch: a `::first-letter` pseudo-element box (layout/first_letter.rs): the anonymous
+/// element `pe` (styled by the pseudo-element, holding a text node with the letter) is laid out
+/// in place of the first `len` bytes of the text node `text`.
+#[derive(Clone, Copy, Debug)]
+pub struct FirstLetter {
+    pub pe: NodeId,
+    pub text: NodeId,
+    pub len: u32,
+}
+
 pub struct ElementData {
     /// sarko patch: form control state (see `SarkoControl`).
     pub sarko_control: Option<Box<SarkoControl>>,
@@ -150,6 +160,9 @@ pub struct ElementData {
     // Pseudo element nodes
     pub before: Option<NodeId>,
     pub after: Option<NodeId>,
+    /// sarko patch: the `::first-letter` box of this inline formatting context root
+    /// (layout/first_letter.rs), rebuilt with its inline layout.
+    pub first_letter: Option<Box<FirstLetter>>,
 
     /// Detailed layout information from the most recent layout (currently
     /// grid track sizing information for grid containers only). Used by
@@ -377,6 +390,7 @@ impl Clone for ElementData {
             may_have_animations: AtomicBool::new(false),
             before: None,
             after: None,
+            first_letter: None,
             detailed_layout_info: taffy::DetailedLayoutInfo::None,
             display_constructed_as: StyloDisplay::Block,
             layout_data: None,
@@ -515,6 +529,7 @@ impl ElementData {
             may_have_animations: AtomicBool::new(false),
             before: None,
             after: None,
+            first_letter: None,
             detailed_layout_info: taffy::DetailedLayoutInfo::None,
             display_constructed_as: StyloDisplay::Block,
             layout_data: None,

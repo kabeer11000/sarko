@@ -45,6 +45,10 @@ pub struct TextLayout {
     /// sarko patch: the number of lines kept by `line-clamp` when it hides some (set by layout);
     /// the lines after it are neither painted nor counted in the container's height.
     pub clamped_lines: Option<usize>,
+    /// sarko patch: whether inline boxes in this context lay out their edges (margin, border,
+    /// padding) and are painted as boxes (blitz-paint render/inline_box.rs). Off when the
+    /// context needs bidi reordering, which would move edges with the text (layout/inline/build.rs).
+    pub has_inline_edges: bool,
 }
 
 impl TextLayout {

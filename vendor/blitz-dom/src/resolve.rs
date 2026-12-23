@@ -417,6 +417,10 @@ impl BaseDocument {
         deferred_construction_nodes.sort_unstable_by_key(|task| task.node_id);
         deferred_construction_nodes.dedup_by_key(|task| task.node_id);
 
+        // sarko patch: inline box edges are laid out only while the document has no inline
+        // formatting context where bidi reordering would move them (see below).
+        let inline_edges = !self.sarko_bidi_seen;
+
         #[cfg(feature = "parallel-construct")]
         let iter = deferred_construction_nodes.into_par_iter();
         #[cfg(not(feature = "parallel-construct"))]
@@ -460,7 +464,27 @@ impl BaseDocument {
                         &mut layout,
                         self.viewport.scale(),
                         task.node_id,
+                        inline_edges,
                     );
+                    // sarko patch: edges are characters in the text, so bidi reordering moves
+                    // them with it, while CSS places them by each box's direction after
+                    // reordering. Once any context of the document reorders text, the document
+                    // stops using edges and builds this one again without them (per document,
+                    // as the CSS2 bidi tests expect of engines that cannot place edges after
+                    // reordering).
+                    // ponytail: the upgrade is placing edges after reordering (CSS 2.1 9.10).
+                    if inline_edges && layout.layout.has_mixed_bidi_levels() {
+                        build_inline_layout_into(
+                            &self.nodes,
+                            layout_ctx_mut,
+                            font_ctx_mut,
+                            inline_scratch_mut,
+                            &mut layout,
+                            self.viewport.scale(),
+                            task.node_id,
+                            false,
+                        );
+                    }
 
                     #[cfg(feature = "parallel-construct")]
                     {
@@ -482,6 +506,12 @@ impl BaseDocument {
             })
             .collect();
 
+        // sarko patch: a context of this batch was built without edges (see above)
+        let bidi_seen = inline_edges
+            && results.iter().any(|result| match &result.data {
+                ConstructionTaskResultData::InlineLayout(layout) => !layout.has_inline_edges,
+            });
+
         for result in results {
             match result.data {
                 ConstructionTaskResultData::InlineLayout(layout) => {
@@ -490,6 +520,48 @@ impl BaseDocument {
                         .element_data_mut()
                         .unwrap()
                         .inline_layout_data = Some(layout);
+                }
+            }
+        }
+
+        // sarko patch: the contexts built with edges before the document's first bidi one are
+        // built again without them (see above), and their boxes lay out again.
+        if bidi_seen {
+            self.sarko_bidi_seen = true;
+            let with_edges: Vec<NodeId> = self
+                .nodes
+                .iter()
+                .filter(|(_, node)| {
+                    node.element_data()
+                        .and_then(|el| el.inline_layout_data.as_ref())
+                        .is_some_and(|layout| layout.has_inline_edges)
+                })
+                .map(|(id, _)| id)
+                .collect();
+            let scale = self.viewport.scale();
+            for id in with_edges {
+                let Some(mut layout) = self.nodes[id]
+                    .element_data_mut()
+                    .and_then(|el| el.inline_layout_data.take())
+                else {
+                    continue;
+                };
+                layout.content_widths = None;
+                build_inline_layout_into(
+                    &self.nodes,
+                    &mut self.layout_ctx,
+                    &mut self.font_ctx.lock().unwrap(),
+                    &mut self.inline_scratch,
+                    &mut layout,
+                    scale,
+                    id,
+                    false,
+                );
+                self.nodes[id].element_data_mut().unwrap().inline_layout_data = Some(layout);
+                let mut current = Some(id);
+                while let Some(node_id) = current {
+                    self.nodes[node_id].clear_layout_cache();
+                    current = self.nodes[node_id].layout_parent.get();
                 }
             }
         }

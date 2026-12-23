@@ -68,3 +68,7 @@ vello_common = { path = "vendor/vello_common" }
 minifb = { path = "vendor/minifb" }
 # WHATWG URL changes newer than url 2.5.9: ASCII domains skip UTS 46, opaque-path %20 (tasks/triage1.md).
 url = { path = "vendor/url" }
+# Inline box edges: margin/border/padding of inline elements take space in the line and are
+# invisible to line breaking and white space collapsing (tasks/wpt-css2.md).
+parley = { path = "vendor/parley" }
+parley_web = { path = "vendor/parley_web" }
