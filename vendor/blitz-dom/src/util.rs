@@ -235,7 +235,9 @@ fn encode_png(image: &crate::node::RasterImageData) -> Option<Vec<u8>> {
     encoder.set_depth(png::BitDepth::Eight);
     encoder.set_compression(png::Compression::Fastest);
     let mut writer = encoder.write_header().ok()?;
-    writer.write_image_data(image.data.data()).ok()?;
+    // sarko patch: pixels of an image kept encoded are decoded on demand (natural size).
+    let (px, _, _, _) = image.pixels(0)?;
+    writer.write_image_data(px.data()).ok()?;
     writer.finish().ok()?;
     Some(png)
 }

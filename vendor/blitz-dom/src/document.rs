@@ -1970,6 +1970,14 @@ impl BaseDocument {
                 self.stylist
                     .force_stylesheet_origins_dirty(style::stylesheets::OriginSet::all());
             }
+            // sarko patch: an image kept encoded until paint (net.rs ImageHandler::parse).
+            Resource::EncodedImage(_kind, width, height, bytes, key) => {
+                let image = ImageData::Raster(RasterImageData::lazy(width, height, bytes, key));
+                let Some(url) = res.resolved_url.as_ref() else {
+                    return;
+                };
+                self.apply_loaded_image(url, image);
+            }
             Resource::Image(_kind, width, height, image_data) => {
                 // Create the ImageData and cache it
                 let image = ImageData::Raster(RasterImageData::new(width, height, image_data));

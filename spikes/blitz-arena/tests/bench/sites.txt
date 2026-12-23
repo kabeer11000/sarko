@@ -11,3 +11,5 @@ w3c https://www.w3.org/
 github https://github.com/servo/servo
 docsrs https://docs.rs/
 ddg https://html.duckduckgo.com/html/?q=rust
+guardian https://www.theguardian.com/international
+bingimages https://www.bing.com/images/search?q=mountains

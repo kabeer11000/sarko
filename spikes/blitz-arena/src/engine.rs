@@ -954,6 +954,7 @@ impl App {
     /// Run due JS timers in every live tab and follow page-initiated navigations.
     pub fn tick_js(&mut self) {
         crate::web::frame(self); // web stream: profile store, cookie persistence
+        crate::imagecodec::sweep(); // decoded pixels of images not drawn lately (tab-economy)
         let now = crate::jsdom::now_ms();
         // last_active = when the tab was last visible: hidden-tab throttling and auto_sleep
         // count from the moment it was hidden, not from when it was opened.

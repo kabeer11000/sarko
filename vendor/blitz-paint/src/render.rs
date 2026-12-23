@@ -23,7 +23,7 @@ use crate::text::{DrawTextContext, TextPaintOptions};
 use crate::{CustomWidgetSceneMap, SELECTION_COLOR};
 use anyrender::{AntiAliasing, PaintScene, Scene};
 use blitz_dom::node::{
-    ListItemLayout, ListItemLayoutPosition, Marker, NodeData, RasterImageData, TextInputData,
+    ListItemLayout, ListItemLayoutPosition, Marker, NodeData, TextInputData,
     TextNodeData,
 };
 use blitz_dom::{BaseDocument, ElementData, Node, NodeId, local_name};
@@ -1051,15 +1051,15 @@ fn svg_viewport_affine(svg: &blitz_dom::node::SvgImageData, width: f32, height: 
     Affine::new([t.sx, t.ky, t.kx, t.sy, t.tx, t.ty].map(f64::from))
 }
 
-/// Ensure that the `resized_image` field has a correctly sized image
-fn to_peniko_image(image: &RasterImageData, quality: peniko::ImageQuality) -> peniko::ImageBrush {
+/// sarko patch: a brush from `RasterImageData::pixels` (blob, width, height, premultiplied).
+fn to_peniko_image((data, width, height, premul): (peniko::Blob<u8>, u32, u32, bool), quality: peniko::ImageQuality) -> peniko::ImageBrush {
     peniko::ImageBrush {
         image: ImageData {
-            data: image.data.clone(),
+            data,
             format: peniko::ImageFormat::Rgba8,
-            width: image.width,
-            height: image.height,
-            alpha_type: peniko::ImageAlphaType::Alpha,
+            width,
+            height,
+            alpha_type: if premul { peniko::ImageAlphaType::AlphaPremultiplied } else { peniko::ImageAlphaType::Alpha },
         },
         sampler: ImageSampler {
             x_extend: peniko::Extend::Repeat,
@@ -1725,7 +1725,16 @@ impl ElementCx<'_, '_> {
                 x_offset.px(),
                 y_offset.px(),
                 |scene| {
-                    scene.draw_image(to_peniko_image(image, quality).as_ref(), transform);
+                    // sarko patch: pixels at the mip level this draw shrinks the image to (the
+                    // level the renderer would sample: render_mirror.rs Mirror::mip), so an
+                    // image drawn small is decoded small (RasterImageData::pixels).
+                    let [a, b, c, d, _, _] = transform.as_coeffs();
+                    let s = a.hypot(b).max(c.hypot(d));
+                    let level = if s > 0.0 && s <= 0.5 && image.width >= 2 && image.height >= 2 { ((1.0 / s).log2().floor() as u32).min(12) } else { 0 };
+                    if let Some(px) = image.pixels(level) {
+                        let t = transform.pre_scale_non_uniform(image.width as f64 / px.1.max(1) as f64, image.height as f64 / px.2.max(1) as f64);
+                        scene.draw_image(to_peniko_image(px, quality).as_ref(), t);
+                    }
                 },
             );
         }

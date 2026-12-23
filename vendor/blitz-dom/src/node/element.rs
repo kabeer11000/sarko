@@ -1048,8 +1048,11 @@ pub struct RasterImageData {
     pub width: u32,
     /// The height of the image
     pub height: u32,
-    /// The raw image data in RGBA8 format
+    /// The raw image data in RGBA8 format (empty while `encoded` is set)
     pub data: Blob<u8>,
+    /// sarko patch: the image kept encoded (bytes, content key): no pixels in the document;
+    /// `pixels` decodes on demand into the embedder's cache (crate::SARKO_IMAGE_PIXELS).
+    pub encoded: Option<(Blob<u8>, u64)>,
 }
 impl RasterImageData {
     pub fn new(width: u32, height: u32, data: Arc<Vec<u8>>) -> Self {
@@ -1057,6 +1060,21 @@ impl RasterImageData {
             width,
             height,
             data: Blob::new(data),
+            encoded: None,
+        }
+    }
+
+    /// sarko patch: an image decoded on demand (see `encoded`).
+    pub fn lazy(width: u32, height: u32, bytes: Vec<u8>, key: u64) -> Self {
+        Self { width, height, data: Blob::new(Arc::new(Vec::new())), encoded: Some((Blob::new(Arc::new(bytes)), key)) }
+    }
+
+    /// sarko patch: RGBA8 pixels at natural size / 2^`level` (level 0 = full size; the caller
+    /// picks the level from the size it draws at): (blob, width, height, premultiplied).
+    pub fn pixels(&self, level: u32) -> Option<(Blob<u8>, u32, u32, bool)> {
+        match &self.encoded {
+            None => Some((self.data.clone(), self.width, self.height, false)),
+            Some((bytes, key)) => crate::SARKO_IMAGE_PIXELS.get()?(bytes.data(), *key, self.width, self.height, level),
         }
     }
 }

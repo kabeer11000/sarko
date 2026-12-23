@@ -195,6 +195,18 @@ pub static SARKO_IMAGE_DECODER: std::sync::OnceLock<SarkoImageDecoder> = std::sy
 /// revisits and other tabs skip decoding). `get` copies the pixels into the caller's
 /// allocation context (the tab arena); `put` copies them out. Fn pointers into the exe image,
 /// set once at start-up outside arenas.
+/// sarko patch: pixels of an image kept encoded in the document (`RasterImageData::encoded`):
+/// (encoded bytes, content key, natural size, mip level) -> (RGBA8 at natural size / 2^level,
+/// width, height, premultiplied). Decoded on demand into the embedder's cache outside arenas;
+/// the blob is outside every arena. A fn pointer into the exe image, set once at start-up.
+pub type SarkoImagePixels = fn(&[u8], u64, u32, u32, u32) -> Option<(linebender_resource_handle::Blob<u8>, u32, u32, bool)>;
+pub static SARKO_IMAGE_PIXELS: std::sync::OnceLock<SarkoImagePixels> = std::sync::OnceLock::new();
+
+/// sarko patch: give the embedder's pixel cache an image decoded at arrival (formats the image
+/// crate lacks): (content key, width, height, RGBA8 at natural size). The bytes are copied out.
+pub type SarkoImagePrime = fn(u64, u32, u32, &[u8]);
+pub static SARKO_IMAGE_PRIME: std::sync::OnceLock<SarkoImagePrime> = std::sync::OnceLock::new();
+
 pub type SarkoImageCache = (fn(&[u8]) -> Option<(u32, u32, Vec<u8>)>, fn(&[u8], u32, u32, &[u8]));
 pub static SARKO_IMAGE_CACHE: std::sync::OnceLock<SarkoImageCache> = std::sync::OnceLock::new();
 
