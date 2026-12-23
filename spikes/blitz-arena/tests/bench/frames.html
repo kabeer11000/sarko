@@ -1,0 +1,21 @@
+<!doctype html>
+<html><head><title>bench: frames</title><style>
+iframe { width: 300px; height: 60px; border: 1px solid #ccd; margin: 4px }
+</style></head><body>
+<h1>Scripted iframes</h1>
+<p>Every frame is a new document with a script, so it boots the JS platform once: the
+per-document boot cost an ad- or embed-heavy page pays per frame (bench --only boot). Twelve
+frames at load, twelve more 3 s later, when the boot script cache holds the functions boot
+runs (stencil.rs COLLECT): the second batch is the steady state.</p>
+<script>
+const frames = (from) => {
+  for (let i = from; i < from + 12; i++) {
+    const f = document.createElement('iframe');
+    f.srcdoc = '<p id=p>frame ' + i + '</p><script>document.getElementById("p").textContent += " booted";<\/script>';
+    document.body.appendChild(f);
+  }
+};
+frames(0);
+setTimeout(() => frames(12), 3000);
+</script>
+</body></html>

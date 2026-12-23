@@ -47,7 +47,9 @@ pub fn suite(cfg: &Cfg) -> Value {
     let loads = if cfg.quick { 4 } else { 8 };
     let cap = if cfg.quick { 10 } else { 15 };
     let profile = bench_dir().join("boot-data");
-    let mut pages = vec![("simple".to_string(), fixture("simple.html"))];
+    // frames: 24 scripted iframes (12 at load, 12 once the boot script cache is warm), the
+    // per-document boot an embed-heavy page pays per frame.
+    let mut pages = vec![("simple".to_string(), fixture("simple.html")), ("frames".to_string(), fixture("frames.html"))];
     pages.extend(["example", "wikipedia"].iter().filter_map(|n| cfg.sites.iter().find(|(s, _)| s == n)).cloned());
     let mut rows = Vec::new();
     for (name, url) in &pages {

@@ -19,15 +19,38 @@ struct Stats {
 static STATS: Mutex<Stats> = Mutex::new(Stats { names: [""; MAX], us: [0; MAX], docs: 0 });
 /// Parts of the current lap timed deeper down (`sub`), charged separately by the next lap.
 static SUBS: Mutex<([(&'static str, u64); 4], usize)> = Mutex::new(([("", 0); 4], 0));
-/// 0 unknown, 1 off, 2 on.
+/// 0 unknown, 1 off, 2 on, 3 on in CPU cycles.
 static PRINT: AtomicU8 = AtomicU8::new(0);
 
-fn print() -> bool {
+fn mode() -> u8 {
     if PRINT.load(Relaxed) == 0 {
-        let on = crate::arena::outside(|| std::env::var_os("SARKO_BOOT_PROFILE").is_some());
-        PRINT.store(if on { 2 } else { 1 }, Relaxed);
+        let m = crate::arena::outside(|| match std::env::var("SARKO_BOOT_PROFILE").as_deref() {
+            Ok("cycles") => 3,
+            Ok(_) => 2,
+            Err(_) => 1,
+        });
+        PRINT.store(m, Relaxed);
     }
-    PRINT.load(Relaxed) == 2
+    PRINT.load(Relaxed)
+}
+
+fn print() -> bool {
+    mode() >= 2
+}
+
+/// `SARKO_BOOT_PROFILE=cycles`: laps count this thread's CPU cycles (thousands) instead of
+/// microseconds, so a loaded machine does not skew them (time other threads run is not
+/// counted). Subs (`sub`) stay in microseconds.
+fn kcycles() -> u64 {
+    #[cfg(windows)]
+    {
+        let mut c = 0u64;
+        // SAFETY: GetCurrentThread is a pseudo-handle; `c` outlives the call.
+        unsafe { windows_sys::Win32::System::WindowsProgramming::QueryThreadCycleTime(windows_sys::Win32::System::Threading::GetCurrentThread(), &mut c) };
+        c / 1000
+    }
+    #[cfg(not(windows))]
+    0
 }
 
 /// `SARKO_BOOT_CACHE`: unset = the self-hosted code cache (js_sm/world.rs) and the boot script
@@ -57,21 +80,27 @@ pub fn cache_on(which: &str) -> bool {
 /// lap the same names in the same order (a different order only mislabels the profile).
 pub struct Laps {
     start: Instant,
-    last: Instant,
+    last: u64,
     i: usize,
     us: [u64; MAX],
 }
 
 impl Laps {
     pub fn start() -> Laps {
-        let now = Instant::now();
-        Laps { start: now, last: now, i: 0, us: [0; MAX] }
+        let mut l = Laps { start: Instant::now(), last: 0, i: 0, us: [0; MAX] };
+        l.last = l.units();
+        l
+    }
+
+    /// Microseconds since start, or thousands of cycles of this thread (`kcycles`).
+    fn units(&self) -> u64 {
+        if mode() == 3 { kcycles() } else { self.start.elapsed().as_micros() as u64 }
     }
 
     /// Charge the time since the previous lap to `name`, minus the parts timed by `sub`.
     pub fn lap(&mut self, name: &'static str) {
-        let now = Instant::now();
-        let mut us = (now - self.last).as_micros() as u64;
+        let now = self.units();
+        let mut us = now - self.last;
         let (subs, n) = std::mem::replace(&mut *SUBS.lock().unwrap_or_else(|e| e.into_inner()), ([("", 0); 4], 0));
         for &(sub, sub_us) in &subs[..n] {
             us = us.saturating_sub(sub_us);
@@ -98,10 +127,11 @@ impl Laps {
         let names = s.names;
         drop(s);
         if print() {
-            let total = self.start.elapsed().as_micros() as f64 / 1000.0;
+            let unit = if mode() == 3 { "Mcycles" } else { "ms" };
+            let total = self.us[..self.i].iter().sum::<u64>() as f64 / 1000.0;
             crate::arena::outside(|| {
                 let parts: Vec<String> = (0..self.i).map(|k| format!("{} {:.1}", names[k], self.us[k] as f64 / 1000.0)).collect();
-                eprintln!("[boot] {total:.1} ms: {}", parts.join(", "));
+                eprintln!("[boot] {total:.1} {unit}: {}", parts.join(", "));
             });
         }
     }
