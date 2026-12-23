@@ -960,6 +960,22 @@ impl DocumentMutator<'_> {
             }
             self.doc.nodes[parent_id].children = children;
         }
+        // sarko patch: a :has() anchor in a non-subject position (`a:has(> b) + c`,
+        // `a:has(b) c`): what can change is the anchor's descendants and its later siblings,
+        // not the anchor itself (WPT css/selectors/invalidation/has-sibling-propagation).
+        if flags.contains(ElementSelectorFlags::ANCHORS_RELATIVE_SELECTOR_NON_SUBJECT) {
+            hint |= RestyleHint::RESTYLE_DESCENDANTS;
+            if let Some(grand) = self.doc.nodes[parent_id].parent {
+                let siblings = mem::take(&mut self.doc.nodes[grand].children);
+                if let Some(i) = siblings.iter().position(|id| *id == parent_id) {
+                    for id in &siblings[i + 1..] {
+                        self.doc.nodes[*id].set_restyle_hint(RestyleHint::restyle_subtree());
+                    }
+                }
+                self.doc.nodes[grand].children = siblings;
+                self.doc.nodes[grand].set_dirty_descendants();
+            }
+        }
 
         let parent = &mut self.doc.nodes[parent_id];
         if !hint.is_empty() {

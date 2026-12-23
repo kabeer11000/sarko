@@ -59,6 +59,17 @@ body { font-family: sans-serif; margin: 20px }
   const noArg = (f) => { try { f(); return false; } catch (e) { return e instanceof TypeError; } };
   check('postMessage without a message throws (window, MessagePort, Worker); undefined clones as undefined', noArg(() => window.postMessage()) && noArg(() => new MessageChannel().port1.postMessage()) && noArg(() => Worker.prototype.postMessage.call({})) && structuredClone(undefined) === undefined);
   check('XMLHttpRequest: open() and setRequestHeader() need their arguments, send() needs OPENED', (() => { const x = new XMLHttpRequest(); const st = (f) => { try { f(); return false; } catch (e) { return e.name === 'InvalidStateError'; } }; return noArg(() => x.open()) && noArg(() => x.open('GET')) && st(() => x.send()) && st(() => x.setRequestHeader('a', 'b')) && (x.open('GET', '/'), noArg(() => x.setRequestHeader('a'))); })());
+  check(':has() in querySelector, matches, closest, CSS.supports and style rules (restyled when children go)', (() => {
+    const box = document.createElement('div');
+    box.innerHTML = '<style>#hasA:has(> i) + #hasB { width: 7px }</style><div id="hasA"><i></i></div><div id="hasB"></div>';
+    document.body.appendChild(box);
+    const a = box.querySelector('#hasA'), b = box.querySelector('#hasB');
+    const ok1 = box.querySelector('div:has(> i)') === a && a.matches(':has(i)') && a.firstChild.closest(':has(> i)') === a && CSS.supports('selector(:has(a))') && getComputedStyle(b).width === '7px';
+    a.firstChild.remove();
+    const ok2 = getComputedStyle(b).width !== '7px' && !box.querySelector('div:has(> i)');
+    box.remove();
+    return ok1 && ok2;
+  })());
   check('constructors check their argument count; instances, subclasses and statics keep working', (() => { const t = (f) => { try { f(); return false; } catch (e) { return e instanceof TypeError; } }; return t(() => new CustomEvent()) && t(() => new MutationObserver()) && t(() => new Worker()) && t(() => Event('x')) && new Event('x') instanceof Event && document.createEvent('Event') instanceof Event && Event.prototype.constructor === Event && Object.getPrototypeOf(MouseEvent) === UIEvent && Event.length === 1 && new (class extends CustomEvent {})('a', { detail: 3 }).detail === 3 && Event.AT_TARGET === 2; })());
   check('named access calls no page-hooked builtin (no recursion)', hookOk === true && reentered === 0);
   const far = document.createElement('div'); far.style.cssText = 'position:absolute;left:0;top:1000px;width:40px;height:40px';
@@ -675,6 +686,17 @@ body { font-family: sans-serif; margin: 20px }
       const src = 'onmessage = () => fetch("https://sarko-test.invalid/").then(() => postMessage(["resolved", navigator.deviceMemory]), (e) => postMessage([e instanceof TypeError && e.message, navigator.deviceMemory]));';
       const inWorker = new Promise((ok) => { const w = new Worker(URL.createObjectURL(new Blob([src]))); w.onmessage = (e) => { w.terminate(); ok(e.data); }; w.postMessage(1); });
       return Promise.all([page, inWorker]).then(([p, [wm, wd]]) => p === true && wm === 'Failed to fetch' && (isSecureContext ? pow2(navigator.deviceMemory) && wd === navigator.deviceMemory : !('deviceMemory' in navigator)));
+    })()),
+    // Device APIs (webstd/device.js): real values, no own properties on the platform objects.
+    later('navigator device APIs: javaEnabled, getGamepads, geolocation, storage, getBattery, credentials, mediaCapabilities', (() => {
+      const nav = navigator, sec = isSecureContext;
+      const geo = new Promise((ok) => nav.geolocation.getCurrentPosition(() => ok('granted?'), (e) => ok(e instanceof GeolocationPositionError && e.code === 1 && e.code === e.PERMISSION_DENIED)));
+      const bat = sec ? nav.getBattery().then((b) => b instanceof BatteryManager && b instanceof EventTarget && typeof b.charging === 'boolean' && b.level >= 0 && b.level <= 1 && Object.keys(b).length === 0 && (b.charging || b.dischargingTime > 0)) : !('getBattery' in nav);
+      const est = sec ? nav.storage.estimate().then((e) => e.quota > 0 && e.usage >= 0 && e.usage <= e.quota) : !('storage' in nav);
+      const cred = sec ? nav.credentials.get({}).then((c) => c === null) : true;
+      const mc = nav.mediaCapabilities.decodingInfo({ type: 'file', audio: { contentType: 'audio/x-sarko-nonsense' } }).then((r) => r.supported === false)
+        .then((ok) => nav.mediaCapabilities.decodingInfo({ type: 'bogus' }).then(() => false, (e) => ok && e instanceof TypeError));
+      return Promise.all([geo, bat, est, cred, mc]).then((v) => nav.javaEnabled() === false && Array.isArray(nav.getGamepads()) && v.every((x) => x === true));
     })()),
     later('unhandledrejection and rejectionhandled at the window (PromiseRejectionEvent)', new Promise((res) => {
       const seen = [];

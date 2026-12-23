@@ -248,6 +248,8 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, boot_js!("webstd/url.js"), "sarko:url"); // URL, URLSearchParams (also in workers)
         js::eval(ctx, boot_js!("webstd/blob.js"), "sarko:blob"); // Blob, File, FileReader, FormData (also in workers)
         js::eval(ctx, boot_js!("webstd/rejections.js"), "sarko:rejections"); // unhandledrejection (also in workers)
+        // webstd/device.js runs after conform.js, once the boot handles are gone: keep its own.
+        js::eval(ctx, "globalThis.__sarko_device_n = globalThis.__sarko_webstd.N;", "sarko:device-handle");
         js::eval(ctx, boot_js!("webstd/compression.js"), "sarko:compression"); // Compression Streams (webstd/compress.rs)
         laps.lap("encoding");
         js::eval(ctx, boot_js!("webstd/dom.js"), "sarko:webstd"); // webstd: CSSOM, geometry
@@ -275,6 +277,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, &navigator_globals(), "sarko:ua");
         js::eval(ctx, boot_js!("conform.js"), "sarko:conform"); // navigator, screen (tasks/youtube.md)
         js::eval(ctx, boot_js!("webstd/environment.js"), "sarko:environment"); // recaptcha: NetworkInformation, VisualViewport, Screen events
+        js::eval(ctx, boot_js!("webstd/device.js"), "sarko:device"); // recaptcha: geolocation, storage, battery, credentials, mediaCapabilities
         laps.lap("conform");
         crate::gpu::install(ctx); // gpu-apis (src/gpu): navigator.gpu, getContext('webgpu')
         laps.lap("gpu");
@@ -1751,7 +1754,8 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         1170..=1179 => crate::input::focus_native(p, op, a), // input: synchronous focus()/blur()
         1180..=1199 => crate::html::native(p, op, a), // wpt-html: popover/dialog state (src/html)
         1200..=1209 => crate::webstd::fullscreen(p, op, a), // youtube: Fullscreen API flag (webstd/fullscreen.js)
-        1210..=1219 => crate::webstd::inner_text::native(p, op, a), // recaptcha: innerText (rendered text)
+        1210 => crate::webstd::inner_text::native(p, op, a), // recaptcha: innerText (rendered text)
+        1211..=1219 => crate::webstd::device::native(p, op, a), // recaptcha: battery, storage estimate
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }
