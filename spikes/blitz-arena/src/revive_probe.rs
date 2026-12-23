@@ -331,15 +331,21 @@ pub fn run(app: &mut App, child: bool) -> bool {
             if app.tabs[i].arena().is_some() {
                 sleep(app, i)?;
             }
+            // As the browser loop: the click (activate), a tick, a frame (the kept last frame,
+            // render/last.rs); the next tick wakes the tab, frames follow until all is drawn.
             let t = Instant::now();
-            app.active = i;
-            app.ensure_live();
+            app.activate(i);
             app.tick_js();
-            let wake = ms(t);
-            let (f, _) = frame(app);
+            let (f, px_first) = frame(app);
+            let first = ms(t);
+            let asleep = app.tabs[i].arena().is_none();
+            let t2 = Instant::now();
+            app.tick_js();
+            let wake = ms(t2);
             let (rest, nf, px) = complete(app);
             let (f2, _) = frame(app);
-            println!("  long: wake {wake:.2} ms, first frame {}, second {:.1} ms, click to frame {:.1} ms, to complete {:.1} ms ({nf} more frames)", line(&f), f2.total, wake + f.total, wake + f.total + rest);
+            println!("  long: click to first frame {first:.1} ms (tab still asleep: {asleep}, frame {}), wake tick {wake:.1} ms, to complete {:.1} ms ({nf} more frames), then frames {:.1} ms", line(&f), first + wake + rest, f2.total);
+            report_diff("long-first", &n, &px0, &px_first, w);
             report_diff("long", &n, &px0, &px, w);
             Ok(())
         })();

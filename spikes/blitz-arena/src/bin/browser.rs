@@ -433,6 +433,36 @@ fn selftest_run(app: &mut App, child: bool) {
         blitz_arena::imagecodec::set_sync(true);
         let ok = placeholder == 0 && landed && shown3 > 10_000;
         println!("  {} async decode: miss paints nothing ({placeholder} ink, {queued} pending), lands (repaint asked: {landed}) in {landed_ms:.1} ms and repaints the image (ink {shown3})", if ok { "PASS" } else { "FAIL" });
+        // Last frame on wake (render/last.rs, GPU only): a hibernated tab clicked shows the frame
+        // it had, in the next frame and before its revive; the tick after wakes it.
+        let gpu = blitz_arena::render::Renderer::offscreen(blitz_arena::render::Want::Gpu, app.w as u32, app.h as u32);
+        if !gpu.backend().starts_with("cpu") {
+            let old = app.renderer.replace(gpu);
+            app.new_tab("data:text/html,<body style='background:linear-gradient(90deg,red,blue)'><h1>last frame</h1>");
+            let k = app.tabs.len() - 1;
+            app.active = k;
+            wait_loaded(app, 10);
+            let px = |app: &mut App| {
+                let mut buf = vec![0u32; app.w * app.h];
+                app.content_dirty = true;
+                app.render_content(&mut buf);
+                app.renderer.as_mut().and_then(|r| r.present().map(|p| p[CHROME_H * app.w..app.w * app.h].to_vec())).unwrap_or_default()
+            };
+            let before = px(app);
+            app.active = 0;
+            app.sleep(k).expect("sleep");
+            app.activate(k);
+            app.tick_js();
+            let shown = px(app);
+            let asleep = app.tabs[k].arena().is_none();
+            app.tick_js();
+            let live = app.tabs[k].arena().is_some() && px(app) == before;
+            let ok = !before.is_empty() && shown == before && asleep && live;
+            println!("  {} last frame on wake: shown before the revive {}, tab asleep then {asleep}, live and identical after the next tick {live}", if ok { "PASS" } else { "FAIL" }, shown == before);
+            app.renderer = old;
+        } else {
+            println!("  (last frame on wake: no GPU adapter, skipped)");
+        }
         return;
     }
     if child && std::env::var_os("SWAPPED").is_some() {
