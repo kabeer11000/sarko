@@ -1,5 +1,12 @@
 # Lead handoff (resume point)
 
+## 2026-12-23 13:00 PAUSE POINT: read tasks/next-round.md first
+- Final release alpha-20261223-2 (8dfc24d7, logo, Instagram login, VP9/AV1, :has()) published as Latest.
+- Local master adds e98b5382 (profile lock; test runs use a temp profile: the cause of tabs
+  reviving as other pages) and a8eb2844 (port survey). Not pushed.
+- Running: typing, revive-quality. Parked: caches, perf-load, tab-economy, youtube WebGL, recaptcha.
+- VM stopped. Watchdog cron removed. Full plan, references and order in tasks/next-round.md.
+
 ## 2026-12-23 10:40 release alpha-20261223-1 published (97a11872)
 - Full gates green on 1af3d60b (selftest 4/4 identical, jstest 95/0, jsrevive x2, chrome 50/0,
   interaction, stencil/forms/media/anim/iframes/dnd/gpu-apis, process, host + canvas, cargo test).

@@ -5,7 +5,7 @@ instant hibernation", by area. P0 = blocks common sites or the core promise, P1 
 P2 = polish/later. Status: [wip] started (branch agent/<stream>), [todo], [done]. Stream notes live in the
 linked task files; this file is the index.
 
-## Owner reports, 2026-12-23 (next round starts here)
+## Owner reports, 2026-12-23 (next round starts here; plan: tasks/next-round.md)
 - [todo] P0 General browsing feels slow and janky in the windowed browser (owner, daily use).
   Profile real scroll/typing/frame pacing on everyday sites, not just the gate pages.
 - [todo] P0 SVG animations are slow and laggy (SMIL/CSS on inline SVG): profile per-frame
