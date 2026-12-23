@@ -789,6 +789,14 @@ impl SpiderMonkey {
                     mozjs::jsapi::JS_SetGCParameter(cx, K::JSGC_MAX_NURSERY_BYTES, 4 << 20);
                     mozjs::jsapi::JS_SetGCParameter(cx, K::JSGC_MIN_EMPTY_CHUNK_COUNT, 0);
                     tuning(cx);
+                    // Async stacks (the creation site of every promise, the awaiting stack of
+                    // every async call) only for debuggee realms, as in Firefox
+                    // (javascript.options.asyncstack_capture_debuggee_only): capturing them for
+                    // every promise made promise jobs ~5x slower than Edge, which page key and
+                    // input handlers (React, Lexical, YouTube) pay per keystroke. Error.stack
+                    // keeps its synchronous frames.
+                    // Safety: ContextOptionsRef returns the live context's options.
+                    (*mozjs::jsapi::JS::ContextOptionsRef(cx)).set_asyncStackCaptureDebuggeeOnly_(true);
                     // ponytail: 8 MiB of the 32 MiB page-thread stack; the stack base is the
                     // page thread's, the same in every process of this exe (common::on_page_thread).
                     const Q: usize = 8 << 20;
