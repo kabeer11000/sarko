@@ -894,10 +894,18 @@ fn run() {
     // Test and probe runs never touch the user's profile: without SARKO_DATA they get a fresh
     // folder (children inherit it through the environment). A test run once rewrote the
     // owner's slot-N.snap files, and their restored tabs woke up as other pages.
-    // ponytail: the folders stay in %TEMP%; delete them on exit if they pile up.
+    // Exits go through process::exit everywhere, so instead of cleaning up at exit each new test
+    // run deletes the test profiles older than an hour (no test runs that long).
     let test_mode = std::env::args().any(|a| a.starts_with("--selftest") || a == "--probe" || a == "--headless");
     if test_mode && std::env::var_os("SARKO_DATA").is_none() {
-        let d = std::env::temp_dir().join(format!("sarko-test-{}", std::process::id()));
+        let tmp = std::env::temp_dir();
+        for e in std::fs::read_dir(&tmp).into_iter().flatten().flatten() {
+            let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > Duration::from_secs(3600));
+            if old && e.file_name().to_string_lossy().starts_with("sarko-test-") {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+        let d = tmp.join(format!("sarko-test-{}", std::process::id()));
         // SAFETY: set before any other thread exists (start of the page thread's run).
         unsafe { std::env::set_var("SARKO_DATA", &d) };
     }
