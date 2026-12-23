@@ -4,7 +4,7 @@
 - Final release alpha-20261223-2 (8dfc24d7, logo, Instagram login, VP9/AV1, :has()) published as Latest.
 - Local master adds e98b5382 (profile lock; test runs use a temp profile: the cause of tabs
   reviving as other pages) and a8eb2844 (port survey). Not pushed.
-- Running: typing, revive-quality. Parked: caches, perf-load, tab-economy, youtube WebGL, recaptcha.
+- Merged revive-quality 1fa0ea62 (snapshot stamp in arena word 6; mismatched snapshots load from URL; crash-safe session write; orphan cleanup). Running: typing, revive-quality (wake cost: image re-decode, video readyState, visibility). Parked: caches, perf-load, tab-economy, youtube WebGL, recaptcha.
 - VM stopped. Watchdog cron removed. Full plan, references and order in tasks/next-round.md.
 
 ## 2026-12-23 10:40 release alpha-20261223-1 published (97a11872)
