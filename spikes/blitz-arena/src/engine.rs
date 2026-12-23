@@ -1321,6 +1321,11 @@ pub fn prewarm(files: &Files) -> Arena {
     let _ = blitz_dom::SARKO_ALLOCATING_NEAR.set(|p| crate::arena::slot_of(p as usize) == crate::arena::current_slot());
     let statics = Arena::create().expect("statics arena");
     assert_eq!(statics.slot(), 0);
+    // Diagnostics: SARKO_STYLE_STATS=1 prints Stylo's traversal statistics (elements styled,
+    // matched, shared) for every traversal over 50 elements. Read before Stylo's options are.
+    if std::env::var_os("SARKO_STYLE_STATS").is_some() {
+        style::context::DEFAULT_DUMP_STYLE_STATISTICS.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
     statics.enter(|| {
         let config = DocumentConfig {
             viewport: Some(Viewport::new(320, 200, 1.0, ColorScheme::Light)),
