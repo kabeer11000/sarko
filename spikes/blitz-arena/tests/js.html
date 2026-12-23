@@ -619,6 +619,17 @@ body { font-family: sans-serif; margin: 20px }
       const inWorker = new Promise((ok) => { const w = new Worker(URL.createObjectURL(new Blob([src]))); w.onmessage = (e) => { w.terminate(); ok(e.data); }; w.postMessage(1); });
       return Promise.all([page, inWorker]).then(([p, [wm, wd]]) => p === true && wm === 'Failed to fetch' && (isSecureContext ? pow2(navigator.deviceMemory) && wd === navigator.deviceMemory : !('deviceMemory' in navigator)));
     })()),
+    // Device APIs (webstd/device.js): real values, no own properties on the platform objects.
+    later('navigator device APIs: javaEnabled, getGamepads, geolocation, storage, getBattery, credentials, mediaCapabilities', (() => {
+      const nav = navigator, sec = isSecureContext;
+      const geo = new Promise((ok) => nav.geolocation.getCurrentPosition(() => ok('granted?'), (e) => ok(e instanceof GeolocationPositionError && e.code === 1 && e.code === e.PERMISSION_DENIED)));
+      const bat = sec ? nav.getBattery().then((b) => b instanceof BatteryManager && b instanceof EventTarget && typeof b.charging === 'boolean' && b.level >= 0 && b.level <= 1 && Object.keys(b).length === 0 && (b.charging || b.dischargingTime > 0)) : !('getBattery' in nav);
+      const est = sec ? nav.storage.estimate().then((e) => e.quota > 0 && e.usage >= 0 && e.usage <= e.quota) : !('storage' in nav);
+      const cred = sec ? nav.credentials.get({}).then((c) => c === null) : true;
+      const mc = nav.mediaCapabilities.decodingInfo({ type: 'file', audio: { contentType: 'audio/x-sarko-nonsense' } }).then((r) => r.supported === false)
+        .then((ok) => nav.mediaCapabilities.decodingInfo({ type: 'bogus' }).then(() => false, (e) => ok && e instanceof TypeError));
+      return Promise.all([geo, bat, est, cred, mc]).then((v) => nav.javaEnabled() === false && Array.isArray(nav.getGamepads()) && v.every((x) => x === true));
+    })()),
     later('unhandledrejection and rejectionhandled at the window (PromiseRejectionEvent)', new Promise((res) => {
       const seen = [];
       const p = Promise.reject(new Error('x'));

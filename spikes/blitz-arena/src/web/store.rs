@@ -208,6 +208,14 @@ pub fn replies(op: i32) -> bool {
     matches!(op, 300 | 301 | 304 | 305 | 307 | 309)
 }
 
+/// Bytes the origin of `url` stores (localStorage and IndexedDB keys and values), for
+/// StorageManager.estimate() (webstd/device.rs).
+/// ponytail: this process's areas only; in multi-process mode the broker holds them.
+pub fn usage(url: &str) -> u64 {
+    let origin = origin_of(url);
+    (with_area(&origin, "ls", |m| m.bytes) + with_area(&origin, "idb", |m| m.bytes)) as u64
+}
+
 /// The whole localStorage area of `url`'s origin as JSON: a content process caches it and
 /// reads locally (ipc/services.rs), so getItem costs no round trip.
 pub fn ls_snapshot(url: &str) -> String {
