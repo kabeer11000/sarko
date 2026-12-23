@@ -1,7 +1,8 @@
 //! `browser --selftest --stencil` (SARKO_DATA = scratch folder): the on-disk script cache
 //! (js_sm/stencil.rs) across processes. A page with a large classic script and a large module
 //! loads in this process (compiled, written to `<data>/js`); a child loads it again (both
-//! decoded from disk, nothing compiled) and hibernates; a second child revives that session and
+//! decoded from disk, nothing compiled, and the functions the first load ran decoded with their
+//! bytecode: delazifications) and hibernates; a second child revives that session and
 //! calls a function compiled lazily from the decoded source for the first time; then the
 //! script changes on disk under the same URL and a third child must run the new code.
 
@@ -15,7 +16,7 @@ const STAGE: &str = "SARKO_STENCIL_STAGE";
 /// A script well over the cache's 16 KB threshold. `lazy` is only compiled when first called
 /// (its source must be in the tab's arena, also after a revive).
 fn classic(version: &str) -> String {
-    let mut s = format!("globalThis.__big = '{version}';\nglobalThis.__lazy = function (n) {{ let s = 0; for (let i = 0; i < n; i++) s += i % 7; return s + '{version}'; }};\n");
+    let mut s = format!("globalThis.__big = '{version}';\nglobalThis.__lazy = function (n) {{ let s = 0; for (let i = 0; i < n; i++) s += i % 7; return s + '{version}'; }};\nglobalThis.__hot = function (n) {{ return n * 3; }};\n");
     for i in 0..1500 {
         s += &format!("function f{i}(x) {{ return x + {i}; }}\n");
     }
@@ -98,7 +99,7 @@ fn stats_line(what: &str) -> [u64; 3] {
 }
 
 fn child(stage: &str) -> bool {
-    let out = std::process::Command::new(std::env::current_exe().unwrap()).args(["--selftest-child", "--stencil"]).env(STAGE, stage).output();
+    let out = std::process::Command::new(std::env::current_exe().unwrap()).args(["--selftest-child", "--stencil"]).env(STAGE, stage).env("SARKO_SM_TESTING", "1").output();
     let Ok(out) = out else { return false };
     print!("{}", String::from_utf8_lossy(&out.stdout));
     let err = String::from_utf8_lossy(&out.stderr);
@@ -124,6 +125,12 @@ fn run_parent(app: &mut App) -> bool {
     app.new_tab(&page_url());
     let mut ok = settle(app) && results(app, "v1");
     let s = stats_line("first load");
+    // Only this process calls __hot (the page's own load runs the same code everywhere). An
+    // engine entry once the collection time is over re-encodes the entries with the
+    // functions compiled lazily so far (stencil.rs `finish`).
+    ok &= check("a function only this process calls", &eval(app, "__hot(2)"), "6");
+    std::thread::sleep(stencil::COLLECT + Duration::from_millis(100));
+    eval(app, "0");
     stencil::flush();
     let files = js_files(&app.dir);
     ok &= check("compiled both scripts", &(s[0] >= 2).to_string(), "true");
@@ -148,6 +155,10 @@ fn run_child(app: &mut App) -> bool {
             ok = settle(app) && results(app, "v1");
             let s = stats_line("second process");
             ok &= check("both scripts from disk, none compiled", &format!("{} {}", s[2], s[0]), "2 0");
+            // isLazyFunction: SpiderMonkey testing function (SARKO_SM_TESTING). Classic script
+            // only: module functions are never lazy here (tasks/perf-js.md).
+            let lazy = "[__hot, f700].map(f => isLazyFunction(f)).join()";
+            ok &= check("what the first process called has bytecode, the rest is lazy", &eval(app, lazy), "false,true");
             app.save_session();
         }
         "revive" => {

@@ -45,6 +45,9 @@ pub struct SmCtx {
     /// FinalizationRegistry cleanup functions SpiderMonkey queued for this realm (`fr_queue`),
     /// run after the entry's jobs (`run_jobs`). Traced by `trace_ctx`.
     fr: std::cell::RefCell<Vec<Box<Heap<*mut JSObject>>>>,
+    /// Scripts collecting delazifications for the stencil cache (stencil.rs). Traced by
+    /// `trace_ctx`.
+    collecting: std::cell::RefCell<Vec<stencil::Collecting>>,
 }
 
 thread_local! {
@@ -77,6 +80,10 @@ fn with_cx<R>(ctx: *mut Context, f: impl FnOnce(*mut JSContext, &SmCtx) -> R) ->
         // Safety (realm): the global is rooted by the context's tracer.
         let realm = unsafe { mozjs::jsapi::EnterRealm(cx, c.global.get()) };
         let r = f(cx, c);
+        if outer {
+            // Safety: outermost entry: no page code on the stack.
+            unsafe { stencil::finish(cx, c, false) };
+        }
         unsafe { mozjs::jsapi::LeaveRealm(cx, realm) };
         if outer {
             watchdog::disarm();
@@ -223,6 +230,9 @@ unsafe extern "C" fn trace_ctx(trc: *mut JSTracer, data: *mut c_void) {
         c.dom.trace(trc, c.host);
         for f in c.fr.borrow().iter() {
             f.trace(trc);
+        }
+        for p in c.collecting.borrow().iter() {
+            p.trace(trc);
         }
     }
 }
@@ -611,8 +621,9 @@ unsafe fn report_rejection(cx: *mut JSContext, host: *mut c_void, p: *mut JSObje
 /// Measurement knobs (tasks/perf-js.md), read once per process on the system heap (never
 /// inside a tab arena): SARKO_SM_GC=<JSGCParamKey>=<u32>,... and
 /// SARKO_SM_JIT=<JSJitCompilerOption>=<u32>,... (numeric ids from jsapi), applied when a
-/// tab's runtime is created; SARKO_SM_TRIM=<bits> and SARKO_SM_TRIM_LOG for
-/// `trim_for_hibernation`. Not product settings: the defaults are the product.
+/// tab's runtime is created; SARKO_SM_TRIM=<bits> for `trim_for_hibernation`; SARKO_SM_TRIM_LOG
+/// times it and the stencil cache's delazification re-encodes (stencil.rs `finish`). Not
+/// product settings: the defaults are the product.
 struct Knobs {
     gc: Vec<(u32, u32)>,
     jit: Vec<(u32, u32)>,
@@ -744,7 +755,7 @@ impl SpiderMonkey {
                     cx
                 }
             };
-            let c = Box::into_raw(Box::new(SmCtx { global: Heap::default(), host, slot, dom: Default::default(), fr: Default::default() }));
+            let c = Box::into_raw(Box::new(SmCtx { global: Heap::default(), host, slot, dom: Default::default(), fr: Default::default(), collecting: Default::default() }));
             let opts = RealmOptions::default();
             let g = mozjs::jsapi::JS_NewGlobalObject(cx, &SIMPLE_GLOBAL_CLASS, null_mut(), OnNewGlobalHookOption::FireOnNewGlobalHook, &*opts);
             if g.is_null() {
@@ -823,7 +834,13 @@ impl SpiderMonkey {
     }
 
     pub fn freeze(&self, ctx: *mut Context) {
-        with_cx(ctx, |cx, _| unsafe { trim_for_hibernation(cx) });
+        with_cx(ctx, |cx, c| unsafe {
+            // ponytail: iframe realms' collections finish on their own entries, not here
+            // (snapshotted as they are, which is correct, only larger); keep a context
+            // list per slot if frames that compile big scripts are often frozen within COLLECT.
+            stencil::finish(cx, c, true);
+            trim_for_hibernation(cx)
+        });
         // Safety: as in with_cx.
         let c = unsafe { &*(ctx as *const SmCtx) };
         arena::with_slot(c.slot, || world::freeze(c.slot));
@@ -867,6 +884,7 @@ impl SpiderMonkey {
             arena::with_slot(slot, || {
                 if let Some(t) = world::tab(slot) {
                     world::enter(slot);
+                    stencil::abort(&*c);
                     mozjs::jsapi::JS_RemoveExtraGCRootsTracer(t.cx, Some(trace_ctx), c as *mut c_void);
                 }
             });
@@ -999,6 +1017,11 @@ pub fn drain_waits() -> (u64, f64) {
 }
 
 /// Bytes of SpiderMonkey process state swapped per tab world (diagnostics).
+/// Wait for the script cache's queued disk writes (bench children that exit right after a run).
+pub fn flush_script_cache() {
+    stencil::flush()
+}
+
 /// Process-wide JS caches (system heap): (stencil cache, self-hosted XDR) bytes.
 pub fn cache_bytes() -> (usize, usize) {
     (stencil::bytes(), world::self_hosted_bytes())
