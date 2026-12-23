@@ -23,6 +23,8 @@ static GLOBAL: arena::Router = arena::Router;
 
 fn main() {
     blitz_arena::common::attach_console();
+    // No log file: a content process has no profile access; stderr when it has one.
+    blitz_arena::logging::init(None, std::env::args().any(|a| a == "--selftest"));
     blitz_arena::vsync::disable_display_timing(); // no DWM under win32k lockdown
     // A content process runs SpiderMonkey: page thread on the pinned stack, never return from
     // main (common::on_page_thread, js_sm/hooks).

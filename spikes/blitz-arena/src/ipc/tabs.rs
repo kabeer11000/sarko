@@ -84,7 +84,7 @@ impl Tabs {
         if self.spare.is_none() {
             match self.spawn() {
                 Ok(c) => self.spare = Some(c),
-                Err(e) => eprintln!("process mode: cannot start a content process: {e}"),
+                Err(e) => log::error!(target: "process", "cannot start a content process: {e}"),
             }
         }
     }

@@ -447,6 +447,14 @@ impl Window {
     /// MacOS   NSWindow
     /// X11     XWindow
     /// ```
+    /// sarko patch: stop repainting the last buffer given to `update_with_buffer` (the caller
+    /// is about to free it, e.g. to present through a GPU surface instead). Windows only; a
+    /// no-op elsewhere.
+    pub fn sarko_forget_buffer(&mut self) {
+        #[cfg(target_os = "windows")]
+        self.0.sarko_forget_buffer();
+    }
+
     #[inline]
     pub fn get_window_handle(&self) -> *mut c_void {
         self.0.get_window_handle()

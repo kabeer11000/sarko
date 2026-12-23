@@ -106,7 +106,7 @@ pub(super) fn read_all(t: &Table) -> Vec<(u32, Vec<u8>, bool)> {
         all.extend(texs.iter().flat_map(|t| t.2.iter().map(|m| &m.3)));
         if !map_all(d, &all) {
             let errs: Vec<String> = d.drain_errors().into_iter().map(|e| e.1).collect();
-            eprintln!("gpu: freeze readback failed on device {dev}; contents not saved: {errs:?}");
+            log::warn!(target: "gpu", "freeze readback failed on device {dev}; contents not saved: {errs:?}");
             continue;
         }
         for (id, s, size) in &bufs {

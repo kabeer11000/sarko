@@ -191,7 +191,8 @@ fn log(host: *mut c_void, level: i32, msg: &str) {
     let msg: String = if n <= 1200 { msg.to_string() } else { format!("{} ... {}", msg.chars().take(300).collect::<String>(), msg.chars().skip(n - 900).collect::<String>()) };
     let slot = crate::arena::current_slot();
     crate::arena::outside(|| {
-        eprintln!("[js {tag}] {msg}");
+        // Page console and uncaught errors: area page-console (off in release unless SARKO_LOG asks).
+        log::log!(target: "page-console", [log::Level::Info, log::Level::Warn, log::Level::Error][level.clamp(0, 2) as usize], "{tag}: {msg}");
         crate::chrome::panel::log(slot, level, &msg); // browser console panel (src/chrome)
         crate::devtools::on_log(slot, level, &msg); // CDP Runtime events (src/devtools)
     });
@@ -901,7 +902,7 @@ pub(crate) fn queue_fetch(p: *mut Root, url: String, a: &[Arg], worker: u32) -> 
     r.js.next_fetch = id + 1;
     if crate::arena::outside(|| std::env::var_os("SARKO_LOG_FETCH").is_some()) {
         let line = format!("[fetch] {} {} ({} body bytes) {}", arg(1).str(), url, arg(2).str().len(), arg(2).str().chars().take(400).collect::<String>());
-        crate::arena::outside(|| eprintln!("{line}"));
+        crate::arena::outside(|| log::info!(target: "net", "{line}"));
     }
     let body = if arg(4).int() != 0 { arg(2).str().chars().map(|c| c as u32 as u8).collect() } else { arg(2).string().into_bytes() };
     let headers = arg(3).str().lines().filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_string(), v.trim().to_string())).filter(|(k, _)| !k.is_empty()).collect();
@@ -923,7 +924,7 @@ fn fetch_ctx(p: *mut Root, id: u32) -> Option<*mut js::Context> {
 pub fn fetch_head(p: *mut Root, id: u32, status: u16, content_type: &str, url: &str, headers: &[(String, String)]) {
     if crate::arena::outside(|| std::env::var_os("SARKO_LOG_FETCH").is_some()) {
         let line = format!("[fetch head] {status} {content_type} {url}");
-        crate::arena::outside(|| eprintln!("{line}"));
+        crate::arena::outside(|| log::info!(target: "net", "{line}"));
     }
     if let Some(ctx) = fetch_ctx(p, id) {
         repaint_if_changed(p, || js::call(ctx, "__sarko_fetch_head", id as f64, Some(&format!("{status}
@@ -939,7 +940,7 @@ pub fn fetch_chunk(p: *mut Root, id: u32, bytes: &[u8]) {
         crate::arena::outside(|| {
             // Small chunks in hex: protocol errors (e.g. YouTube UMP) are short.
             let hex: String = if bytes.len() <= 64 { bytes.iter().map(|b| format!("{b:02x}")).collect() } else { String::new() };
-            eprintln!("[fetch chunk] {id} {} bytes {hex}", bytes.len())
+            log::info!(target: "net", "[fetch chunk] {id} {} bytes {hex}", bytes.len())
         });
     }
     if let Some(ctx) = fetch_ctx(p, id) {
@@ -953,7 +954,7 @@ pub fn fetch_end(p: *mut Root, id: u32, error: Option<&str>) {
     if crate::arena::outside(|| std::env::var_os("SARKO_LOG_FETCH").is_some()) {
         let url = r.js.fetches.iter().find(|f| f.id == id).map(|f| f.url.clone()).unwrap_or_default();
         let line = format!("[fetch end] {} {url}", error.unwrap_or("ok"));
-        crate::arena::outside(|| eprintln!("{line}"));
+        crate::arena::outside(|| log::info!(target: "net", "{line}"));
     }
     let ctx = fetch_ctx(p, id);
     root(p).js.fetches.retain(|f| f.id != id);

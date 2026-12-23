@@ -94,6 +94,15 @@ Environment switches:
   SARKO_RENDER=cpu       CPU renderer
   SARKO_SCALE=1.5        override display scale
   SARKO_DATA=<dir>       profile folder (sessions, snapshots, cookies, cache)
+  SARKO_LOG=<spec>       log levels, e.g. info, net=debug,js=info, page-console=info
+
+Logs: <profile>/logs/sarko-YYYY-MM-DD.log (profile: %LOCALAPPDATA%\sarko-blitz on Windows,
+~/.local/share/sarko-blitz on Linux, ~/Library/Application Support/sarko-blitz on macOS).
+By default only warnings and errors are written, plus startup, session and update lines;
+page console output is off. Lines are shortened (data: URLs, base64 and long URLs become
+their size) and repeats are collapsed. `browser.exe --log-summary [days]` prints errors and
+warnings grouped with counts; the menu's "Copy diagnostics" puts the same summary on the
+clipboard for bug reports. Started from a terminal, browser.exe also prints the log there.
 
 Self tests (headless):
 

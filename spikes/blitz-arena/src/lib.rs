@@ -61,6 +61,7 @@ pub mod session;
 pub mod stencil_selftest;
 pub mod webstd;
 pub mod loading;
+pub mod logging;
 // Media Foundation backend: Windows only until a Linux decoder exists (platform-ports.md 1.8).
 #[cfg(all(feature = "media-wip", windows))]
 pub mod media;

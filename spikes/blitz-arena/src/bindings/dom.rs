@@ -129,7 +129,7 @@ fn qs_log_on() -> bool {
 
 fn qs_log(kind: &str, sel: &str, at_root: bool, t: std::time::Instant) {
     let us = t.elapsed().as_micros();
-    crate::arena::outside(|| eprintln!("[qs] {kind} {us} {} {sel}", if at_root { "doc" } else { "el" }));
+    crate::arena::outside(|| log::info!(target: "dom", "{kind} {us} {} {sel}", if at_root { "doc" } else { "el" }));
 }
 
 fn bad_selector(sel: &str) -> DomErr {

@@ -197,7 +197,7 @@ fn selftest_run(app: &mut App, child: bool) {
             let n = std::env::var("PROBE_PROF_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(secs);
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_secs(n));
-                eprintln!("probe prof: {:?} samples -> {path}", p.finish(std::path::Path::new(&path)));
+                log::info!(target: "probe", "probe prof: {:?} samples -> {path}", p.finish(std::path::Path::new(&path)));
             });
         }
         app.new_tab(&url);
@@ -242,7 +242,7 @@ fn selftest_run(app: &mut App, child: bool) {
                     app.pointer_up(x, y, 0, m);
                     app.tick_js();
                 }
-                None => eprintln!("probe: PROBE_CLICK {sel:?} matched nothing"),
+                None => log::warn!(target: "probe", "probe: PROBE_CLICK {sel:?} matched nothing"),
             }
         }
         if let Ok(text) = std::env::var("PROBE_TYPE") {
@@ -760,11 +760,8 @@ impl GpuGuard {
         if marker.exists() {
             let _ = std::fs::remove_file(&marker);
             let _ = std::fs::write(&off, build.to_string());
-            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("crash.log")) {
-                use std::io::Write;
-                let _ = writeln!(f, "sarko: the previous run ended during GPU start-up (driver crash?); using the CPU renderer for this build (delete gpu-disabled to retry)
-");
-            }
+            log::error!(target: "gpu", "the previous run ended during GPU start-up (driver crash?); using the CPU renderer for this build (delete gpu-disabled to retry)");
+            crash_summary(&dir.join("crash.log"), "gpu startup");
         }
         let disabled = std::fs::read_to_string(&off).is_ok_and(|s| s.trim() == build.to_string());
         if !disabled && std::env::var("SARKO_RENDER").as_deref() != Ok("cpu") {
@@ -772,22 +769,44 @@ impl GpuGuard {
             return GpuGuard { marker: Some((marker, Instant::now())), disabled };
         }
         if disabled {
-            eprintln!("render: GPU disabled after a crash in an earlier run ({}); using the CPU renderer", off.display());
+            log::warn!(target: "gpu", "GPU disabled after a crash in an earlier run ({}); using the CPU renderer", off.display());
         }
         GpuGuard { marker: None, disabled }
     }
 
-    /// Called per presented frame: after 3 s of them the GPU path counts as working.
+    /// Called every loop turn once the GPU renderer has presented: 3 s after start-up the GPU
+    /// path counts as working. (Per presented frame, as before, an idle window that stopped
+    /// presenting never cleared the marker, and the next start fell back to the CPU.)
     fn frame_ok(&mut self) {
         if self.marker.as_ref().is_some_and(|(_, t)| t.elapsed() > Duration::from_secs(3)) {
-            let (m, _) = self.marker.take().unwrap();
+            self.done();
+        }
+    }
+
+    /// The GPU start-up is over without a crash (clean exit, or no GPU at all).
+    fn done(&mut self) {
+        if let Some((m, _)) = self.marker.take() {
             let _ = std::fs::remove_file(m);
         }
     }
 }
 
-/// A GUI process has no visible stderr: a panic on any thread (main, render thread) is written
-/// to <data dir>/crash.log with a backtrace, and the window user is told where it is.
+/// Startup timing tag: the first start of this exe on this profile is "cold" (new build: DXC
+/// extraction, self-hosted JS cache and shader compiles, exe not in the file cache).
+fn first_run_of_build(dir: &std::path::Path) -> bool {
+    let exe = std::env::current_exe().ok().and_then(|e| std::fs::metadata(e).ok());
+    let id = exe.map_or(String::new(), |m| format!("{} {:?}", m.len(), m.modified().ok()));
+    let path = dir.join("last-build");
+    let cold = std::fs::read_to_string(&path).map_or(true, |s| s != id);
+    if cold {
+        let _ = std::fs::write(&path, id);
+    }
+    cold
+}
+
+/// A GUI process has no visible stderr: a panic on any thread (main, render thread) goes to the
+/// log (src/logging: location, message, symbol-only backtrace), crash.log gets a one-line
+/// summary (telemetry reports new lines on the next start), and the window user is told.
 #[cfg_attr(not(windows), allow(unused_variables))] // gui, shown: the Win32 message box
 fn install_crash_report(dir: &std::path::Path) {
     let log = dir.join("crash.log");
@@ -796,17 +815,20 @@ fn install_crash_report(dir: &std::path::Path) {
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         blitz_arena::arena::outside(|| {
-            let bt = std::backtrace::Backtrace::force_capture();
             let thread = std::thread::current().name().unwrap_or("?").to_string();
-            let when = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-            let text = format!("sarko {} crashed (unix time {when}, thread {thread}):\n{info}\n{bt}\n\n", env!("CARGO_PKG_VERSION"));
-            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log) {
-                use std::io::Write;
-                let _ = f.write_all(text.as_bytes());
-            }
+            let at = info.location().map_or("?".to_string(), |l| format!("{}:{}", l.file(), l.line()));
+            let msg = info.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| info.payload().downcast_ref::<String>().cloned()).unwrap_or_default();
+            blitz_arena::logging::crash_line(&format!("panic at {at} (thread {thread}): {msg}"));
+            blitz_arena::logging::crash_line(&blitz_arena::logging::short_backtrace());
+            crash_summary(&log, &format!("panic {at}"));
             #[cfg(windows)]
             if gui && !shown.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                let msg: Vec<u16> = format!("sarko crashed:\n{info}\n\nDetails were saved to:\n{}", log.display()).encode_utf16().chain([0]).collect();
+                let logs = blitz_arena::logging::log_dir().unwrap_or_else(|| log.clone());
+                let msg: Vec<u16> = format!("sarko crashed:
+{info}
+
+Details were saved to:
+{}", logs.display()).encode_utf16().chain([0]).collect();
                 let title: Vec<u16> = "sarko".encode_utf16().chain([0]).collect();
                 // SAFETY: both strings are NUL-terminated UTF-16 and outlive the call.
                 unsafe { windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(std::ptr::null_mut(), msg.as_ptr(), title.as_ptr(), windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONERROR) };
@@ -821,6 +843,15 @@ fn install_crash_report(dir: &std::path::Path) {
         let _ = CRASH_LOG.set((log_path_wide(&dir.join("crash.log")), gui));
         // SAFETY: installs a process-wide filter; the callback only reads CRASH_LOG.
         unsafe { windows_sys::Win32::System::Diagnostics::Debug::SetUnhandledExceptionFilter(Some(on_fatal)) };
+    }
+}
+
+/// One line per crash in crash.log: "<unix time> <what>", e.g. "1798025273 panic src/x.rs:12".
+fn crash_summary(log: &std::path::Path, what: &str) {
+    let when = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(log) {
+        use std::io::Write;
+        let _ = writeln!(f, "{when} {what}");
     }
 }
 
@@ -842,7 +873,7 @@ fn lock_profile(dir: &std::path::Path) {
         Some(f) => std::mem::forget(f),
         None => {
             let text = format!("sarko is already running with this profile:\n{}\n\nClose the other window first, or start sarko with SARKO_DATA set to another folder.", dir.display());
-            eprintln!("{text}");
+            log::error!(target: "startup", "{text}");
             let msg: Vec<u16> = text.encode_utf16().chain([0]).collect();
             let title: Vec<u16> = "sarko".encode_utf16().chain([0]).collect();
             // SAFETY: plain Win32 call with NUL-terminated UTF-16 strings that outlive it.
@@ -874,13 +905,15 @@ unsafe extern "system" fn on_fatal(ep: *const windows_sys::Win32::System::Diagno
     let (code, addr) = unsafe { ep.as_ref().and_then(|e| e.ExceptionRecord.as_ref()).map_or((0, 0), |r| (r.ExceptionCode as u32, r.ExceptionAddress as usize)) };
     if let Some((path, gui)) = CRASH_LOG.get() {
         let path = String::from_utf16_lossy(&path[..path.len() - 1]);
-        let text = format!("sarko {} fatal exception {code:#010x} at {addr:#x} (see browser.map for the symbol)\n{}\n\n", env!("CARGO_PKG_VERSION"), std::backtrace::Backtrace::force_capture());
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
-            use std::io::Write;
-            let _ = f.write_all(text.as_bytes());
-        }
+        blitz_arena::logging::crash_line(&format!("fatal exception {code:#010x} at {addr:#x} (see browser.map for the symbol)"));
+        blitz_arena::logging::crash_line(&blitz_arena::logging::short_backtrace());
+        crash_summary(std::path::Path::new(&path), &format!("exception {code:#010x} at {addr:#x}"));
         if *gui {
-            let msg: Vec<u16> = format!("sarko crashed (exception {code:#010x} at {addr:#x}).\n\nDetails were saved to:\n{path}").encode_utf16().chain([0]).collect();
+            let logs = blitz_arena::logging::log_dir().map_or(path.clone(), |d| d.display().to_string());
+            let msg: Vec<u16> = format!("sarko crashed (exception {code:#010x} at {addr:#x}).
+
+Details were saved to:
+{logs}").encode_utf16().chain([0]).collect();
             let title: Vec<u16> = "sarko".encode_utf16().chain([0]).collect();
             // SAFETY: both strings are NUL-terminated UTF-16 and outlive the call.
             unsafe { windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(std::ptr::null_mut(), msg.as_ptr(), title.as_ptr(), windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONERROR) };
@@ -930,13 +963,24 @@ fn run() {
         unsafe { std::env::set_var("SARKO_SYNC_DECODE", "1") };
     }
     let dir = data_dir();
+    blitz_arena::logging::init((!test_mode).then_some(dir.as_path()), test_mode);
+    if let Some(i) = std::env::args().position(|a| a == "--log-summary") {
+        // Errors and warnings of the last days, grouped (src/logging/summary.rs); works while
+        // another sarko holds the profile.
+        let days = std::env::args().nth(i + 1).and_then(|d| d.parse().ok()).unwrap_or(1);
+        print!("{}", blitz_arena::logging::summary::summary(&dir.join("logs"), days));
+        std::process::exit(0);
+    }
     if !test_mode {
         lock_profile(&dir);
     }
     install_crash_report(&dir);
+    log::debug!(target: "startup", "profile at {:.0} ms", common::since_process_start_ms());
     assert!(foldhash::set_global_seed(profile_seed(&dir)), "hash seed already set");
     let files = common::pack::map();
+    log::debug!(target: "startup", "font pack at {:.0} ms", common::since_process_start_ms());
     let statics = prewarm(&files);
+    log::debug!(target: "startup", "prewarm at {:.0} ms", common::since_process_start_ms());
     let statics_fp = statics.used();
     let chrome = Arena::create().expect("chrome arena");
 
@@ -966,7 +1010,7 @@ fn run() {
     if let Some(p) = std::env::args().find_map(|a| a.strip_prefix("--proxy-server=").map(String::from)) {
         let p = if p.contains("://") { p } else { format!("http://{p}") };
         if let Err(e) = net::set_proxy(Some(&p)) {
-            eprintln!("{e}");
+            log::error!(target: "net", "{e}");
             std::process::exit(2);
         }
     }
@@ -976,6 +1020,7 @@ fn run() {
     common::report_screen(); // after DPI awareness: physical pixels
     let mut scale = os_win::dpi_scale(0);
     let mut window = Window::new("sarko", (1200.0 * scale) as usize, (820.0 * scale) as usize, WindowOptions { resize: true, ..Default::default() }).expect("window");
+    log::debug!(target: "startup", "window at {:.0} ms", common::since_process_start_ms());
     let hwnd = window.get_window_handle() as usize;
     set_window_icon(hwnd);
     blitz_arena::chrome::frame::install(hwnd); // frameless: tabs in the title bar row
@@ -1016,29 +1061,35 @@ fn run() {
         return proc_mode::run(window, app, input, tabs);
     }
     let mut gpu_guard = GpuGuard::start(&app.dir);
+    log::debug!(target: "startup", "app at {:.0} ms", common::since_process_start_ms());
     // Renderer outside every arena; GPU when available (SARKO_RENDER=cpu forces CPU,
     // SARKO_RENDER=legacy keeps the old in-arena raster).
+    // The first frames paint on the CPU at once; the GPU renderer opens on a helper thread
+    // (0.2-1.5 s: DXC, device, shader compiles) and replaces it in the loop, so the window
+    // never stops answering at startup (render/device.rs PendingGpu).
+    let mut pending_gpu = None;
     if std::env::var("SARKO_RENDER").as_deref() != Ok("legacy") {
         let (pw, ph) = window.get_size();
-        let mut r = if gpu_guard.disabled {
-            blitz_arena::render::Renderer::offscreen(blitz_arena::render::Want::Cpu, pw as u32, ph as u32)
-        } else {
-            blitz_arena::render::Renderer::new(&window, pw as u32, ph as u32)
-        };
+        let mut r = blitz_arena::render::Renderer::offscreen(blitz_arena::render::Want::Cpu, pw as u32, ph as u32);
+        if !gpu_guard.disabled && std::env::var("SARKO_RENDER").as_deref() != Ok("cpu") {
+            pending_gpu = blitz_arena::render::Renderer::open_window_async(&window, pw as u32, ph as u32);
+        }
         scale = os_win::dpi_scale(hwnd as isize);
         r.set_scale(scale);
         app.renderer = Some(r);
     }
+    log::debug!(target: "startup", "renderer at {:.0} ms", common::since_process_start_ms());
     if std::env::args().any(|a| a == "--fresh") || !restore || !app.restore_session() {
         app.new_tab(&home);
     }
     for arg in std::env::args().skip(1).filter(|a| !a.starts_with("--")) {
         app.new_tab(&normalize_url(&arg));
     }
+    log::debug!(target: "startup", "session at {:.0} ms", common::since_process_start_ms());
 
     // Chrome DevTools Protocol server (--remote-debugging-port / SARKO_CDP_PORT, src/devtools).
     blitz_arena::devtools::prof_main();
-    let mut devtools = blitz_arena::devtools::port_arg().and_then(|port| blitz_arena::devtools::Devtools::start(&mut app, port, true, || {}).map_err(|e| eprintln!("{e}")).ok());
+    let mut devtools = blitz_arena::devtools::port_arg().and_then(|port| blitz_arena::devtools::Devtools::start(&mut app, port, true, || {}).map_err(|e| log::error!(target: "devtools", "{e}")).ok());
     let mut buf: Vec<u32> = Vec::new();
     // Mouse buttons (left, middle, right): down last frame, and whether the press began on
     // the page (its release then goes to the page too, wherever the pointer is).
@@ -1068,8 +1119,30 @@ fn run() {
     // Window client size in device pixels; app.w / app.h are CSS pixels (device / scale).
     let mut device = (0usize, 0usize);
     let mut had_overlays = false; // chrome popups shown last painted frame
+    let mut first_frame = false; // startup timing logged
+    let cold = first_run_of_build(&dir);
     while window.is_open() {
         let t_frame = Instant::now();
+        if let Some(res) = pending_gpu.as_ref().and_then(|p| p.poll(window.get_size().0 as u32, window.get_size().1 as u32)) {
+            pending_gpu = None;
+            match res {
+                Ok(r) => {
+                    window.sarko_forget_buffer(); // the CPU frame it points into is freed next
+                    app.renderer = Some(r);
+                    device = (0, 0); // scale and size applied below; everything repaints
+                    log::info!(target: "startup", "GPU renderer ready at {:.0} ms", common::since_process_start_ms());
+                }
+                Err(e) => {
+                    // ponytail: no offscreen-GPU-with-readback fallback here (Renderer::new has
+                    // one); the CPU renderer stays. Add it if a machine shows this line.
+                    log::warn!(target: "render", "no GPU window renderer ({e}); staying on the CPU renderer");
+                    gpu_guard.done();
+                }
+            }
+        }
+        if pending_gpu.is_none() && first_frame {
+            gpu_guard.frame_ok();
+        }
         // WM_DPICHANGED (moved to a monitor with another scale): GetDpiForWindow follows it.
         // ponytail: the window keeps its device size (Windows' suggested rect is not applied),
         // so the CSS size changes instead; apply the suggested rect if that bothers anyone.
@@ -1380,7 +1453,6 @@ fn run() {
                 }
                 let (w, h) = device;
                 let r = app.renderer.as_mut().unwrap();
-                gpu_guard.frame_ok();
                 blitz_arena::framelog::turn(t_frame.elapsed());
                 let t_present = Instant::now();
                 let ok = match r.present() {
@@ -1397,8 +1469,12 @@ fn run() {
                     }
                 };
                 app.shell.stats.present_ms = t_present.elapsed().as_secs_f64() * 1000.0;
+                if !first_frame {
+                    first_frame = true;
+                    log::info!(target: "startup", "first frame {:.0} ms ({})", common::since_process_start_ms(), if cold { "cold" } else { "warm" });
+                }
                 if let Some(t) = restored.take().filter(|_| restore_trace) {
-                    eprintln!("restore: first frame {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
+                    log::info!(target: "session", "restore: first frame {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
                 }
                 app.shell.stats.frame(t_frame.elapsed().as_secs_f64() * 1000.0);
                 if let Some(min) = frame_trace {
@@ -1409,7 +1485,7 @@ fn run() {
                     if interval > min {
                         let r = app.renderer.as_ref().unwrap();
                         let (l, rt) = (r.last, r.render_last);
-                        eprintln!(
+                        log::info!(target: "render", 
                             "frame {interval:.1} ms: input={:.1} js={:.1} build={:.1} (resolve={:.1} paint={:.1} sfx={:.1}) chrome={:.1} handoff={:.1} | r_fx={:.1} r_compose={:.1} r_vello={:.1} r_acquire={:.1} r_present={:.1} | gpu={:.1} g_items={:.1} g_compute={:.1} g_frame={:.1} g_filters={:.1}",
                             ms(t_frame, t_input),
                             ms(t_input, t_tick),
@@ -1437,7 +1513,7 @@ fn run() {
                     last_present = Instant::now();
                     if stats_log.len() == 30 {
                         stats_text = blitz_arena::render::stats_line(&stats_log);
-                        eprintln!("frame stats: {stats_text}");
+                        log::info!(target: "render", "frame stats: {stats_text}");
                         stats_log.clear();
                     }
                 }
@@ -1446,7 +1522,7 @@ fn run() {
                 }
             } else {
                 blitz_arena::framelog::turn(t_frame.elapsed());
-                idle_update(&mut window, t_frame, blitz_arena::caret::earliest(app.next_js_due(), blitz_arena::caret::next_due_ms()), wheel_left != 0.0 || autoscroll != 0.0 || devtools.is_some() || app.polling());
+                idle_update(&mut window, t_frame, blitz_arena::caret::earliest(app.next_js_due(), blitz_arena::caret::next_due_ms()), wheel_left != 0.0 || autoscroll != 0.0 || devtools.is_some() || app.polling() || pending_gpu.is_some());
             }
             continue;
         }
@@ -1465,10 +1541,11 @@ fn run() {
             }
             app.shell.stats.frame(t_frame.elapsed().as_secs_f64() * 1000.0);
         } else {
-            idle_update(&mut window, t_frame, blitz_arena::caret::earliest(app.next_js_due(), blitz_arena::caret::next_due_ms()), wheel_left != 0.0 || autoscroll != 0.0 || devtools.is_some() || app.polling());
+            idle_update(&mut window, t_frame, blitz_arena::caret::earliest(app.next_js_due(), blitz_arena::caret::next_due_ms()), wheel_left != 0.0 || autoscroll != 0.0 || devtools.is_some() || app.polling() || pending_gpu.is_some());
         }
     }
     os_win::save_placement(&dir, hwnd);
+    gpu_guard.done(); // a clean exit is no GPU crash, however short the run
     app.save_session();
     drop(statics);
 }

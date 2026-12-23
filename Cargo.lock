@@ -371,6 +371,7 @@ dependencies = [
  "keyboard-types",
  "kurbo",
  "libc",
+ "log",
  "minifb",
  "mozjs",
  "naga",
@@ -3902,6 +3903,7 @@ name = "sarko"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "log",
  "reqwest",
  "rustls",
  "url",

@@ -127,7 +127,7 @@ pub fn unloading(app: &mut App, i: usize, kept: bool) {
 
 fn log(tab: &crate::engine::Tab, what: &str) {
     if std::env::var_os("SARKO_LOG_BFCACHE").is_some() {
-        eprintln!("[bfcache] tab {} {}: {what}", tab.id, tab.url());
+        log::info!(target: "hibernate", "tab {} {}: {what}", tab.id, tab.url());
     }
 }
 
@@ -150,7 +150,7 @@ pub fn tick(app: &mut App) {
         let path = app.snap_path(a.slot());
         match a.hibernate(&path) {
             Ok(h) => with(|c| c.entries.push(Entry { key, h, bytes, at: Instant::now() })),
-            Err(e) => eprintln!("[bfcache] hibernate failed: {e}"),
+            Err(e) => log::warn!(target: "hibernate", "hibernate failed: {e}"),
         }
     }
     evict(app, |c| {
@@ -225,7 +225,7 @@ pub fn restore(app: &mut App, i: usize, url: &str) -> bool {
             true
         }
         Err(err) => {
-            eprintln!("[bfcache] revive failed: {err}");
+            log::warn!(target: "hibernate", "revive failed: {err}");
             let _ = std::fs::remove_file(path);
             app.tabs[i].state = State::Blank;
             false

@@ -226,16 +226,16 @@ impl Layout {
                     let sym = if key & TLS_TAG == 0 { os::symbol_at(base + off) } else { None };
                     let name = sym.as_ref().map_or(String::new(), |(s, o)| format!(" <{s} + {o:#x}>"));
                     if sym.as_ref().is_some_and(|(s, o)| not_pointer(s, *o, v)) {
-                        eprintln!("SM WORLD numeric field at {tls}{:#x}{name} = {v:#x} (not a pointer, not counted)", base + off);
+                        log::info!(target: "js", "SM WORLD numeric field at {tls}{:#x}{name} = {v:#x} (not a pointer, not counted)", base + off);
                         continue;
                     }
-                    eprintln!("SM WORLD {what} pointer at {tls}{:#x}{name} = {v:#x}{}", base + off, if same { " (pristine)" } else { "" });
+                    log::info!(target: "js", "SM WORLD {what} pointer at {tls}{:#x}{name} = {v:#x}{}", base + off, if same { " (pristine)" } else { "" });
                     hits += 1;
                 }
             }
             i += 16 + len;
         });
-        eprintln!("SM WORLD audit: {hits} pointer(s) into private memory outside arenas");
+        log::info!(target: "js", "SM WORLD audit: {hits} pointer(s) into private memory outside arenas");
         hits
     }
 
@@ -251,7 +251,7 @@ impl Layout {
         let planted = Box::new(0u64);
         let mut copy = buf.to_vec();
         copy[off..off + 8].copy_from_slice(&(&*planted as *const u64 as u64).to_le_bytes());
-        eprintln!("SM WORLD audit self-check (planted heap pointer):");
+        log::info!(target: "js", "SM WORLD audit self-check (planted heap pointer):");
         self.audit(&copy, pristine) == hits + 1
     }
 

@@ -306,7 +306,7 @@ fn spawn_child(args: &[String]) -> (Value, f64) {
         Some(v) => (v, wall),
         None => {
             let err = String::from_utf8_lossy(&out.stderr);
-            let tail: Vec<&str> = err.lines().filter(|l| !l.starts_with("[js")).collect();
+            let tail: Vec<&str> = err.lines().filter(|l| !l.contains(" page-console: ")).collect();
             // The report keeps a short tail; the whole stderr (crash address, frames) goes here.
             eprintln!("bench: child failed, stderr:\n{}", tail.join("\n"));
             let tail = tail[tail.len().saturating_sub(6)..].join(" | ");
@@ -562,6 +562,7 @@ fn compare(old: &Path, new: &Path) {
 }
 
 fn main() {
+    blitz_arena::logging::init(None, true); // stderr only (src/logging)
     // SpiderMonkey runs here: page thread on the pinned stack, never return from main
     // (common::on_page_thread, js_sm/hooks).
     std::process::exit(if common::on_page_thread(run) { 0 } else { 101 })

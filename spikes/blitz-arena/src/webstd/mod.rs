@@ -90,7 +90,7 @@ fn forced(doc: &mut BaseDocument, layout: bool) {
         let us = t.elapsed().as_micros();
         let what = if layout { "" } else { " style" };
         let split = style_us.map_or(0, |s| s);
-        crate::arena::outside(|| eprintln!("[forced{what}] {}:{} turn {turn} {us} us style {split} us", at.file(), at.line()));
+        crate::arena::outside(|| log::info!(target: "dom", "[forced{what}] {}:{} turn {turn} {us} us style {split} us", at.file(), at.line()));
     }
 }
 

@@ -760,7 +760,7 @@ unsafe fn trim_for_hibernation(cx: *mut JSContext) {
         }
     }
     if knobs().trim_log {
-        eprintln!("sm trim: {:.2} ms", t0.elapsed().as_secs_f64() * 1e3);
+        log::info!(target: "js", "sm trim: {:.2} ms", t0.elapsed().as_secs_f64() * 1e3);
     }
 }
 

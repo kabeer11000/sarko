@@ -1048,6 +1048,13 @@ impl Window {
         }
     }
 
+    // sarko patch: forget the last CPU frame. WM_PAINT blits `draw_params.buffer`, a pointer
+    // into the caller's frame; the browser drops that frame when it switches from the CPU to
+    // the GPU renderer (startup), after which a blit would read freed memory.
+    pub fn sarko_forget_buffer(&mut self) {
+        self.draw_params.buffer = std::ptr::null();
+    }
+
     pub fn update_with_buffer_stride(
         &mut self,
         buffer: &[u32],

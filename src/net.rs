@@ -328,7 +328,7 @@ fn fetch_hooked(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Stri
             Err(e) => format!("ERR\t{ms}\t0\t-\t{m}{url}\t{e}"),
         };
         if stderr {
-            eprintln!("[net] {line}");
+            log::info!(target: "net", "{line}");
         }
         if let Some(log) = trace.as_mut() {
             log.push(line);

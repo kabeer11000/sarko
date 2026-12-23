@@ -516,7 +516,7 @@ pub(super) unsafe fn finish(cx: *mut JSContext, c: &SmCtx, all: bool) {
                 let len = keep(cx, fc, out, p.miss.key, p.miss.persist, p.miss.xdr);
                 mozjs::jsapi::JS::DestroyFrontendContext(fc);
                 if knobs().trim_log {
-                    eprintln!("sm delazifications: XDR {} -> {len} B, {:.2} ms", p.miss.xdr, t0.elapsed().as_secs_f64() * 1e3);
+                    log::info!(target: "js", "sm delazifications: XDR {} -> {len} B, {:.2} ms", p.miss.xdr, t0.elapsed().as_secs_f64() * 1e3);
                 }
             }
             mozjs::jsapi::StencilRelease(out);

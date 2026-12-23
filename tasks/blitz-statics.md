@@ -278,3 +278,9 @@ still there), a revive in another process dangles.
   `Cell<*const ()>` with a const initializer (no lazy allocation). Set only while a parent grid lays
   out its children (guard resets it), so it is null at every quiescent snapshot point; it never
   points out of an arena at hibernation.
+- Logging (release-ux, src/logging): `log` crate facade (`LOGGER` static, `MAX_LOG_LEVEL_FILTER`
+  atomic) set once at process start outside arenas. `logging::STATE` (Mutex<Option<State>>: filter,
+  open log file handle, last line, telemetry signature counts) and `SIGS_ON` (AtomicBool) are process
+  globals on the system heap: every log call formats and stores under `arena::outside`, the message
+  is formatted before the lock is taken (no deadlock from a logging Display impl). No arena data
+  references any of it; the file handle is rebuilt by the next process (invariant 4).

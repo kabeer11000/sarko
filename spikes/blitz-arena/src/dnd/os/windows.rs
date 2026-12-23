@@ -41,7 +41,7 @@ pub fn register(hwnd: usize) {
         HWND_.store(hwnd, Relaxed);
         let target: IDropTarget = Target { hwnd }.into();
         if let Err(e) = RegisterDragDrop(HWND(hwnd as *mut _), &target) {
-            eprintln!("dnd: RegisterDragDrop failed ({e})");
+            log::warn!(target: "dnd", "RegisterDragDrop failed ({e})");
         }
     }
 }
@@ -53,7 +53,7 @@ pub fn ole_init() -> bool {
         Ok(()) => true,
         Err(e) => {
             // RPC_E_CHANGED_MODE: the thread joined the multithreaded apartment first.
-            eprintln!("dnd: OleInitialize failed ({e}); drag and drop with other applications is off");
+            log::warn!(target: "dnd", "OleInitialize failed ({e}); drag and drop with other applications is off");
             false
         }
     }

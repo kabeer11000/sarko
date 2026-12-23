@@ -22,6 +22,8 @@ anyrender = "0.16"
 anyrender_vello_cpu = "0.20"
 minifb = "0.29.1"
 url = "2.5.9"
+# Logging facade (spikes/blitz-arena/src/logging): already in the graph via rustls and wgpu.
+log = "0.4"
 percent-encoding = "2.3.2"
 # HTTP client (src/net.rs): hyper with HTTP/2 + rustls (preconfigured ring provider).
 reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "http2", "rustls-no-provider", "gzip", "deflate", "brotli", "zstd", "socks"] }

@@ -186,7 +186,7 @@ pub(super) fn create_device(v: &V) -> Result<Dev, desc::E> {
     };
     let (device, queue) = pollster::block_on(a.request_device(&dd)).map_err(|e| desc::E::Op(e.to_string()))?;
     if std::env::var_os("SARKO_GPU_TRACE").is_some() {
-        eprintln!("gpu: adapter {t_adapter:.1} ms, device {:.1} ms ({:?})", t0.elapsed().as_secs_f64() * 1000.0 - t_adapter, a.get_info().backend);
+        log::info!(target: "gpu", "adapter {t_adapter:.1} ms, device {:.1} ms ({:?})", t0.elapsed().as_secs_f64() * 1000.0 - t_adapter, a.get_info().backend);
     }
     let sink = errs.clone();
     device.on_uncaptured_error(Arc::new(move |e: wgpu::Error| {

@@ -450,7 +450,7 @@ pub fn decode(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
 fn wic(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     let log = |what: &str, e: &dyn std::fmt::Display| {
         if std::env::var_os("SARKO_LOG_IMAGES").is_some() {
-            eprintln!("[image] {what}: {e}");
+            log::info!(target: "image", "{what}: {e}");
         }
     };
     if &bytes[4..8] == b"ftyp" {
@@ -485,7 +485,7 @@ fn wic(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
 fn step<T>(r: windows::core::Result<T>, what: &str) -> Option<T> {
     r.map_err(|e| {
         if std::env::var_os("SARKO_LOG_IMAGES").is_some() {
-            eprintln!("[image] WIC {what}: {e}");
+            log::info!(target: "image", "WIC {what}: {e}");
         }
     })
     .ok()

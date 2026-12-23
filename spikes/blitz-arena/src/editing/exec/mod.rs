@@ -335,7 +335,7 @@ pub fn native(r: &mut Root, op: i32, cmd: &str, v: &Arg) -> Ret {
         Ok(ret) => ret,
         Err(e) => {
             let msg = e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned()).unwrap_or_default();
-            crate::arena::outside(|| eprintln!("editing: {cmd} panicked: {msg}"));
+            crate::arena::outside(|| log::error!(target: "editing", "{cmd} panicked: {msg}"));
             Ret::Bool(false)
         }
     }

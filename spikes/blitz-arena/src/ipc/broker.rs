@@ -101,7 +101,7 @@ impl Content {
                 }
                 Ok(None) => return,
                 Err(e) => {
-                    eprintln!("broker: content process {pid}: {e}; dropping it");
+                    log::warn!(target: "process", "content process {pid}: {e}; dropping it");
                     return;
                 }
             }
