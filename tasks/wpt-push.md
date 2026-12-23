@@ -123,3 +123,9 @@ Measured with one exe + SARKO_BOOT_JS_DIR (C:/sarko-build/night/run.sh), 8 jobs.
   real Attr nodes (cached per element, live value; createAttribute, get/set/removeAttributeNode,
   attributes[i] identity), lookupNamespaceURI / isDefaultNamespace / lookupPrefix.
   dom/nodes 6560 -> 6671, custom-elements + shadow-dom + html/dom/elements 13872 -> 13897, 0 regressions.
+- document.open() (src/prelude.js): no-op during a parser script, else empties head/body and
+  collects writes until close() / end of task, then moves them in parser-inserted (scripts run,
+  body attributes such as contenteditable kept). dynamic-markup-insertion 73 -> 117 / 338;
+  custom-elements + scripting-1 + dom/nodes 11608 -> 11767 (execution-timing/101 goes OK ->
+  TIMEOUT with 0 passes either way). Open: incremental parsing of writes, removing <html>
+  itself (mutation-observer.window.html), open() on created documents.

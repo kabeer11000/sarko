@@ -607,9 +607,49 @@
   Object.defineProperty(document, 'currentScript', { get: () => currentScript, configurable: true });
   // document.write during a parser script inserts after that script (written scripts run
   // next, in order: jsdom.rs write_at); later calls append to the body.
-  // ponytail: no document.open() reset after load; add if a site needs it.
+  // After document.open() (below) writes collect in `opened` and replace the document's head
+  // and body on close() or at the end of the task.
+  let opened = null;
+  // Moves the written document's head and body in; scripts run as parser-inserted (op 1195).
+  const flushOpened = () => {
+    if (opened === null) return;
+    const html = opened;
+    opened = null;
+    const root = document.documentElement;
+    if (!root) return;
+    const tmp = document.createElement('html');
+    N(1195, 1);
+    try {
+      tmp.innerHTML = html;
+      for (const tag of ['head', 'body']) {
+        const from = tmp.querySelector(tag), to = document[tag];
+        if (!from || !to) continue;
+        for (const a of from.getAttributeNames()) to.setAttribute(a, from.getAttribute(a));
+        while (from.firstChild) to.appendChild(from.firstChild);
+      }
+      // Markup outside head/body (a fragment written without them) goes to the body.
+      if (document.body) while (tmp.firstChild) { const n = tmp.firstChild; if (n.localName === 'head' || n.localName === 'body') tmp.removeChild(n); else document.body.appendChild(n); }
+    } finally { N(1195, 0); }
+  };
+  // https://html.spec.whatwg.org/#dom-document-open: three arguments are window.open; during
+  // a parser script it does nothing; otherwise the document is emptied (an empty head and
+  // body, html attributes kept) for the writes that follow. Editors (TinyMCE, CKEditor) and ad
+  // iframes build their documents this way.
+  // ponytail: writes are parsed together on close() / end of task, not incrementally.
+  document.open = function (type = undefined, replace = undefined, features = undefined) {
+    if (arguments.length >= 3) return window.open(type, replace, features);
+    if (currentScript && document.readyState === 'loading') return document;
+    const root = document.documentElement;
+    if (root) {
+      for (const tag of ['head', 'body']) { const el = document[tag]; if (el) { for (const a of el.getAttributeNames()) el.removeAttribute(a); while (el.firstChild) el.removeChild(el.firstChild); } }
+    }
+    opened = '';
+    setTimeout(flushOpened, 0);
+    return document;
+  };
   document.write = (...parts) => {
     const html = parts.join('');
+    if (opened !== null) { opened += html; return; }
     const cs = currentScript, parent = cs && cs.parentNode;
     N(1195, 1); // wpt-html (src/html): written scripts are parser-inserted, not fragment-parsed
     try {
@@ -623,8 +663,8 @@
     } finally { N(1195, 0); }
   };
   document.writeln = (...parts) => document.write(parts.join('') + String.fromCharCode(10));
-  // The written markup is already in the tree, so there is no parser input stream to close.
-  if (!document.close) document.close = () => {};
+  // Outside open() the written markup is already in the tree (no input stream to close).
+  document.close = () => { flushOpened(); };
   Object.assign(window, {
     window, self: window, parent: window, top: window, frames: window, document, location, Event, CustomEvent, Node, Element, HTMLElement: Element, Text, DOMStringMap,
     setTimeout(fn, ms = undefined, ...a) { if (arguments.length < 1) argErr(0, 1, 'setTimeout', 'Window'); return schedule(fn, ms, a, false); },
