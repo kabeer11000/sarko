@@ -808,7 +808,9 @@ impl App {
                 net::Part::Data(d) => crate::jsdom::fetch_chunk(p, fid, d),
                 net::Part::End(r) => crate::jsdom::fetch_end(p, fid, r.as_ref().err().map(|e| e.as_str())),
             });
-            if i == self.active {
+            // Only if the page's handlers changed something (a beacon's 204 does not).
+            // SAFETY: p is this tab's live root, read after its arena work above.
+            if i == self.active && unsafe { (*p).js.dirty } {
                 self.content_dirty = true;
             }
         }

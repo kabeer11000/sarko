@@ -740,6 +740,18 @@ pub fn run_scripts(p: *mut Root) {
     }
 }
 
+/// Run page JS `f` and flag a repaint (`js.dirty`) only if it changed something painted: the
+/// document (`change_gen`), the scroll, or state that ops flag themselves (`js.dirty`: canvas
+/// raster, media, GPU present, observers, CSSOM). A flag already set before `f` stays set.
+fn repaint_if_changed<T>(p: *mut Root, f: impl FnOnce() -> T) -> T {
+    let r = root(p);
+    let (was, change, scroll) = (std::mem::replace(&mut r.js.dirty, false), r.doc.change_gen(), r.scroll);
+    let out = f();
+    let r = root(p);
+    r.js.dirty |= was || r.doc.change_gen() != change || r.scroll != scroll;
+    out
+}
+
 /// Fire due timers. Returns true if any fired.
 pub fn run_timers(p: *mut Root, now: f64) -> bool {
     run_imports(p);
@@ -752,12 +764,9 @@ pub fn run_timers(p: *mut Root, now: f64) -> bool {
     image_events(p);
     // HTML runs timers in order of their due time, ties by creation order.
     let mut due: Vec<(f64, u32)> = root(p).js.timers.iter().filter(|t| t.due <= now).map(|t| (t.due, t.id)).collect();
-    // Repaint only if the timers changed something (as run_frame): a polling interval that
-    // touches nothing repainted the page each time it fired.
-    let r = root(p);
-    let (was, change, scroll) = (std::mem::replace(&mut r.js.dirty, false), r.doc.change_gen(), r.scroll);
     due.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    for &(_, id) in &due {
+    // A polling interval that touches nothing repainted the page each time it fired.
+    repaint_if_changed(p, || for &(_, id) in &due {
         let r = root(p);
         let Some(i) = r.js.timers.iter().position(|t| t.id == id) else { continue };
         match r.js.timers[i].interval {
@@ -772,9 +781,7 @@ pub fn run_timers(p: *mut Root, now: f64) -> bool {
         if r.js.has_ctx() {
             js::call(r.js.ctx(), "__sarko_fire", id as f64, None);
         }
-    }
-    let r = root(p);
-    r.js.dirty |= was || r.doc.change_gen() != change || r.scroll != scroll;
+    });
     !due.is_empty()
 }
 
@@ -803,18 +810,16 @@ pub fn run_frame(p: *mut Root, now: f64) {
         // request the next frame through op 60 after __sarko_raf computed its result: keep that
         // request (`await new Promise(requestAnimationFrame)` then rAF again stalled forever).
         r.js.want_frame = false;
-        // Repaint only if the callbacks changed something: the document (change_gen), the
-        // scroll, or state that ops flag themselves (js.dirty: canvas, media, GPU, CSSOM). An
-        // idle rAF loop, or animations of unrendered elements (Reddit's hidden spinners),
+        // An idle rAF loop, or animations of unrendered elements (Reddit's hidden spinners),
         // repainted and presented the whole page every frame.
-        let (was, change, scroll) = (std::mem::replace(&mut r.js.dirty, false), r.doc.change_gen(), r.scroll);
-        // Web Animations' "update animations and send events" step, its promise jobs run
-        // before the rAF callbacks (anim/waapi.js).
-        js::call(r.js.ctx(), "__sarko_wa_update", now, None);
-        let more = js::call(r.js.ctx(), "__sarko_raf", now, None) != 0.0;
-        let r = root(p);
-        r.js.want_frame |= more;
-        r.js.dirty |= was || r.doc.change_gen() != change || r.scroll != scroll;
+        let ctx = r.js.ctx();
+        let more = repaint_if_changed(p, || {
+            // Web Animations' "update animations and send events" step, its promise jobs run
+            // before the rAF callbacks (anim/waapi.js).
+            js::call(ctx, "__sarko_wa_update", now, None);
+            js::call(ctx, "__sarko_raf", now, None) != 0.0
+        });
+        root(p).js.want_frame |= more;
     }
     let r = root(p);
     if r.js.want_observe && (r.js.dirty || r.js.observe_again || r.scroll != r.js.observed_scroll) {
@@ -868,11 +873,11 @@ pub fn fetch_head(p: *mut Root, id: u32, status: u16, content_type: &str, url: &
         crate::arena::outside(|| eprintln!("{line}"));
     }
     if r.js.has_ctx() {
-        js::call(r.js.ctx(), "__sarko_fetch_head", id as f64, Some(&format!("{status}
+        let ctx = r.js.ctx();
+        repaint_if_changed(p, || js::call(ctx, "__sarko_fetch_head", id as f64, Some(&format!("{status}
 {content_type}
 {url}
-{}", crate::net::headers_to_lines(headers))));
-        root(p).js.dirty = true;
+{}", crate::net::headers_to_lines(headers)))));
     }
 }
 
@@ -887,8 +892,8 @@ pub fn fetch_chunk(p: *mut Root, id: u32, bytes: &[u8]) {
         });
     }
     if r.js.has_ctx() {
-        js::call_bytes(r.js.ctx(), "__sarko_fetch_chunk", id as f64, bytes);
-        root(p).js.dirty = true;
+        let ctx = r.js.ctx();
+        repaint_if_changed(p, || js::call_bytes(ctx, "__sarko_fetch_chunk", id as f64, bytes));
     }
 }
 
@@ -902,8 +907,8 @@ pub fn fetch_end(p: *mut Root, id: u32, error: Option<&str>) {
     }
     r.js.fetches.retain(|f| f.id != id);
     if r.js.has_ctx() {
-        js::call(r.js.ctx(), "__sarko_fetch_end", id as f64, error);
-        root(p).js.dirty = true;
+        let ctx = r.js.ctx();
+        repaint_if_changed(p, || js::call(ctx, "__sarko_fetch_end", id as f64, error));
     }
 }
 
