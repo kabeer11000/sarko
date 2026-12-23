@@ -35,6 +35,17 @@
   delete globalThis.__sarko_dom;
   // A child frame's window.frameElement is this document's element, wrapped by this realm.
   Object.defineProperty(globalThis, '__sarko_wrap', { value: wrap });
+  // The focused element (Blitz's focus, op 1172 in input/focus.rs) retargeted to `root`, for
+  // DocumentOrShadowRoot.activeElement; null while blur/focusout run (the input shim, bridge.rs,
+  // counts them): the focus has already left, as in Chromium.
+  let blurring = 0;
+  const activeIn = (root) => {
+    const id = blurring ? 0 : N(1172);
+    for (let n = id > 0 ? wrap(id) : null; n;) { const r = n.getRootNode(); if (r === root) return n; n = r && r.host; }
+    return null;
+  };
+  const focused = () => { const id = N(1172); return id > 0 ? wrap(id) : null; };
+  Object.defineProperty(globalThis, '__sarko_focus', { value: { activeIn, focused, blur: (d) => { blurring += d; } } });
   const Node = globalThis.Node, Element = globalThis.Element, Text = globalThis.Text;
   const report = (e) => console.error(String(e) + (e && e.stack ? '\n' + e.stack : ''));
 
@@ -314,7 +325,7 @@
   class ShadowRoot extends DocumentFragment {
     get host() { return wrap(N(46, this.__sarko_id, 0)); }
     get mode() { return this.__mode || 'open'; }
-    get activeElement() { return null; }
+    get activeElement() { return activeIn(this); }
     get delegatesFocus() { return false; }
     get slotAssignment() { return 'named'; }
   }
@@ -1038,13 +1049,38 @@
   const S = (attr) => ({ get() { return this.getAttribute(attr) || ''; }, set(v) { this.setAttribute(attr, v); } });
   const B = (attr) => ({ get() { return this.hasAttribute(attr); }, set(v) { this.toggleAttribute(attr, !!v); } });
   const I = (attr, dflt) => ({ get() { const v = parseInt(this.getAttribute(attr), 10); return isNaN(v) ? dflt : v; }, set(v) { this.setAttribute(attr, v); } });
+  // HTML 6.8.1 contenteditable: an enumerated attribute (true/""/false/plaintext-only, invalid or
+  // missing = inherit). isContentEditable is true for editing hosts and editable elements; sites
+  // test it to keep their keyboard shortcuts out of rich-text boxes (Instagram's DM composer).
+  const ceState = (e) => {
+    const v = e.getAttribute('contenteditable');
+    if (v === null) return 'inherit';
+    const l = v.toLowerCase();
+    return l === '' || l === 'true' ? 'true' : l === 'false' || l === 'plaintext-only' ? l : 'inherit';
+  };
+  const isCE = (e) => {
+    for (let n = e; n && n.nodeType === 1; n = n.parentNode) {
+      const st = ceState(n);
+      if (st !== 'inherit') return st !== 'false';
+    }
+    return e.isConnected && document.designMode === 'on';
+  };
+  const CE = {
+    get() { return ceState(this); },
+    set(v) {
+      const l = String(v).toLowerCase();
+      if (l === 'inherit') this.removeAttribute('contenteditable');
+      else if (l === 'true' || l === 'false' || l === 'plaintext-only') this.setAttribute('contenteditable', l);
+      else throw new DOMException("Failed to set 'contentEditable': '" + v + "' is not one of 'true', 'false', 'plaintext-only' or 'inherit'.", 'SyntaxError');
+    },
+  };
   const EP = globalThis.Element.prototype;
   const refl = (cls, props) => {
     const C = globalThis[cls];
     if (!C) return;
     for (const [p, d] of Object.entries(props)) if (!Object.getOwnPropertyDescriptor(C.prototype, p)) Object.defineProperty(C.prototype, p, typeof d === 'function' ? { value: d, writable: true, configurable: true } : Object.assign({ configurable: true }, d));
   };
-  refl('HTMLElement', { lang: S('lang'), dir: S('dir'), slot: S('slot'), translate: S('translate'), draggable: S('draggable'), contentEditable: S('contenteditable'), accessKey: S('accesskey'), nonce: S('nonce'), tabIndex: I('tabindex', -1), inert: B('inert'), autofocus: B('autofocus') });
+  refl('HTMLElement', { lang: S('lang'), dir: S('dir'), slot: S('slot'), translate: S('translate'), draggable: S('draggable'), contentEditable: CE, isContentEditable: { get() { return isCE(this); } }, accessKey: S('accesskey'), nonce: S('nonce'), tabIndex: I('tabindex', -1), inert: B('inert'), autofocus: B('autofocus') });
   // HTML 4.12.1: the script types this UA supports (exact, case-sensitive match).
   if (globalThis.HTMLScriptElement) globalThis.HTMLScriptElement.supports = (type) => type === 'classic' || type === 'module' || type === 'importmap';
   refl('HTMLScriptElement', { async: B('async'), defer: B('defer'), noModule: B('nomodule'), crossOrigin: S('crossorigin'), integrity: S('integrity'), referrerPolicy: S('referrerpolicy'), charset: S('charset'), text: { get() { return this.textContent; }, set(v) { this.textContent = v; } } });
@@ -1113,7 +1149,7 @@
     Object.defineProperty(document, k, { get: () => c || (c = collection(() => htmlOnly(document.querySelectorAll(sel)))), configurable: true });
   }
   document.getElementsByName = (n) => document.querySelectorAll('[name="' + String(n).replace(/"/g, '\\"') + '"]');
-  Object.defineProperty(document, 'activeElement', { get: () => document.body, configurable: true });
+  Object.defineProperty(document, 'activeElement', { get: () => globalThis.__sarko_focus.activeIn(document) || document.body || document.documentElement, configurable: true });
   // URL-valued attributes read back resolved, as in browsers (script.src, img.src, ...).
   Object.defineProperty(EP, 'src', {
     get() { const v = this.getAttribute('src'); if (!v) return ''; try { return new URL(v, location.href).href; } catch (e) { return v; } },

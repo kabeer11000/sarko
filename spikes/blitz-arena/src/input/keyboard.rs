@@ -41,6 +41,55 @@ fn key_event(key: &str, code: &str, mods: Mods, state: KeyState) -> BlitzKeyEven
     }
 }
 
+/// The physical key (UI Events KeyboardEvent.code) and Shift state that type `c` on a US
+/// layout. Typed text arrives as characters (WM_CHAR, CDP insertText), without the key that
+/// made them; pages read code/shiftKey/keyCode from the keydown (shortcut matchers, games).
+/// ponytail: US layout only; other layouts get the US key for ASCII and "" otherwise. Carry the
+/// scan code from WM_KEYDOWN with the character if a non-US layout ever matters.
+pub(super) fn us_code(c: char) -> (&'static str, bool) {
+    const LETTERS: [&str; 26] = ["KeyA", "KeyB", "KeyC", "KeyD", "KeyE", "KeyF", "KeyG", "KeyH", "KeyI", "KeyJ", "KeyK", "KeyL", "KeyM", "KeyN", "KeyO", "KeyP", "KeyQ", "KeyR", "KeyS", "KeyT", "KeyU", "KeyV", "KeyW", "KeyX", "KeyY", "KeyZ"];
+    const DIGITS: [&str; 10] = ["Digit0", "Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9"];
+    match c {
+        'a'..='z' => (LETTERS[(c as u8 - b'a') as usize], false),
+        'A'..='Z' => (LETTERS[(c as u8 - b'A') as usize], true),
+        '0'..='9' => (DIGITS[(c as u8 - b'0') as usize], false),
+        ')' => ("Digit0", true),
+        '!' => ("Digit1", true),
+        '@' => ("Digit2", true),
+        '#' => ("Digit3", true),
+        '$' => ("Digit4", true),
+        '%' => ("Digit5", true),
+        '^' => ("Digit6", true),
+        '&' => ("Digit7", true),
+        '*' => ("Digit8", true),
+        '(' => ("Digit9", true),
+        ' ' => ("Space", false),
+        '-' => ("Minus", false),
+        '_' => ("Minus", true),
+        '=' => ("Equal", false),
+        '+' => ("Equal", true),
+        '[' => ("BracketLeft", false),
+        '{' => ("BracketLeft", true),
+        ']' => ("BracketRight", false),
+        '}' => ("BracketRight", true),
+        '\\' => ("Backslash", false),
+        '|' => ("Backslash", true),
+        ';' => ("Semicolon", false),
+        ':' => ("Semicolon", true),
+        '\'' => ("Quote", false),
+        '"' => ("Quote", true),
+        ',' => ("Comma", false),
+        '<' => ("Comma", true),
+        '.' => ("Period", false),
+        '>' => ("Period", true),
+        '/' => ("Slash", false),
+        '?' => ("Slash", true),
+        '`' => ("Backquote", false),
+        '~' => ("Backquote", true),
+        _ => ("", false),
+    }
+}
+
 /// A key in the focused editing host (contenteditable): its editing command with
 /// beforeinput/input, caret movement, clipboard (src/editing, webstd/selection.js).
 fn edit_key(p: *mut Root, key: &str, mods: Mods) -> bool {
@@ -136,8 +185,10 @@ impl App {
         for c in text.chars().filter(|c| !c.is_control()) {
             let mut b = [0u8; 4];
             let s = c.encode_utf8(&mut b);
-            took |= self.key_down(s, "", Mods::default());
-            self.key_up(s, "", Mods::default());
+            let (code, shift) = us_code(c);
+            let mods = Mods { shift, ..Mods::default() };
+            took |= self.key_down(s, code, mods);
+            self.key_up(s, code, mods);
         }
         took
     }

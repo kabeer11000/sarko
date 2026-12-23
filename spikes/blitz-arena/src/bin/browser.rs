@@ -208,6 +208,36 @@ fn selftest_run(app: &mut App, child: bool) {
             app.pump_network();
             app.tick_js();
         }
+        // PROBE_CLICK=<css selector> PROBE_TYPE=<text> PROBE_EVAL2=<js>: click the element's
+        // centre, type the text through the real key path (keydown/keypress/beforeinput/input/
+        // keyup per character), then run JS again (tasks/typing.md: site key handling).
+        if let Ok(sel) = std::env::var("PROBE_CLICK") {
+            let rect = app.tabs[0].root().and_then(|r| r.doc.query_selector(&sel).ok().flatten().and_then(|id| r.doc.get_client_bounding_rect(id)));
+            match rect {
+                Some(r) => {
+                    let (x, y) = ((r.x + r.width / 2.0) as f32, (r.y + r.height / 2.0) as f32 + CHROME_H as f32);
+                    let m = blitz_arena::input::Mods::default();
+                    app.pointer_move(x, y, m);
+                    app.pointer_down(x, y, 0, m);
+                    app.pointer_up(x, y, 0, m);
+                    app.tick_js();
+                }
+                None => eprintln!("probe: PROBE_CLICK {sel:?} matched nothing"),
+            }
+        }
+        if let Ok(text) = std::env::var("PROBE_TYPE") {
+            app.text_input(&text);
+            app.tick_js();
+        }
+        if let Ok(code) = std::env::var("PROBE_EVAL2") {
+            let tab = &app.tabs[0];
+            if let (Some(a), Some(r)) = (tab.arena(), tab.root()) {
+                if r.js.has_ctx() {
+                    let ctx = r.js.ctx as *mut blitz_arena::js::Context;
+                    a.enter(|| blitz_arena::js::eval(ctx, &code, "probe-eval2"));
+                }
+            }
+        }
         app.content_dirty = true;
         app.render_content(&mut buf);
         let tab = &app.tabs[0];
@@ -928,7 +958,8 @@ fn run() {
             app.shell.select_all = false;
             app.edit = Some(shown);
             app.chrome_dirty = true;
-        } else if !ctrl && !typed.is_empty() && !app.shell_text(&typed) && !alt {
+        } else if ctrl == alt && !typed.is_empty() && !app.shell_text(&typed) {
+            // Ctrl+Alt is AltGr on Windows: its characters (@, {, euro on many layouts) are text.
             page_took_text = app.text_input(&typed);
         }
         for key in window.get_keys_pressed(KeyRepeat::Yes) {

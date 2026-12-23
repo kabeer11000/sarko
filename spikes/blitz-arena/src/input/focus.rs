@@ -125,8 +125,17 @@ impl App {
 /// Ops 1170 focus() / 1171 blur() (node): run the focusing / unfocusing steps now, so
 /// blur, focusout, focus and focusin have fired (and activeElement changed) when the call
 /// returns. https://html.spec.whatwg.org/multipage/interaction.html#dom-focus
+/// Op 1172: the focused element's node id (document.activeElement).
 pub(crate) fn native(p: *mut Root, op: i32, a: &[js::Arg]) -> js::Ret {
     let r = rt(p);
+    if op == 1172 {
+        // The focused element for document.activeElement (input/bridge.rs): Blitz's focus is
+        // the one source of truth; 0 when the viewport (root element) has focus or the focused
+        // node left the document (HTML "focus fixup": the body is the active element).
+        let doc = &r.doc;
+        let root = doc.try_root_element().map(|n| n.id);
+        return js::Ret::Num(doc.get_focussed_node_id().filter(|&id| Some(id) != root && doc.get_node(id).is_some_and(|n| n.flags.is_in_document())).map_or(0.0, |id| id.as_u64() as f64));
+    }
     ensure_shim(r); // the Bridge mirrors the events through the shim
     let doc = &mut r.doc;
     let Some(id) = a.first().and_then(crate::jsdom::id_of).filter(|&n| doc.get_node(n).is_some()) else { return js::Ret::Undef };
