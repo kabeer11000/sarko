@@ -1,0 +1,9 @@
+{
+  "name": "sarko-analytics",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Anonymous product metrics for the sarko browser",
+  "main": "server.js",
+  "scripts": { "start": "node server.js", "test": "node test.js" },
+  "engines": { "node": ">=20" }
+}
