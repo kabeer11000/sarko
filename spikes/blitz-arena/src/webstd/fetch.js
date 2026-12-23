@@ -41,7 +41,7 @@
     settled() { return this.done ? Promise.resolve() : this.changed().then(() => this.settled()); }
     all() {
       return this.settled().then(() => {
-        if (this.error) throw new TypeError('Failed to fetch: ' + this.error);
+        if (this.error) throw new TypeError('network error'); // Chromium's text (SARKO_LOG_FETCH shows the cause)
         if (this.chunks.length === 1) return this.chunks[0];
         let n = 0;
         for (const c of this.chunks) n += c.length;
@@ -62,7 +62,7 @@
       const pull = (c) => {
         while (i < src.chunks.length) { const u = src.chunks[i]; src.chunks[i++] = null; if (u.byteLength) { c.enqueue(u); return; } }
         // Streams "close" for a byte stream: a pending BYOB read is answered with 0 bytes.
-        if (src.done) { if (src.error) c.error(new TypeError('Failed to fetch: ' + src.error)); else { c.close(); if (c.byobRequest) c.byobRequest.respond(0); } return; }
+        if (src.done) { if (src.error) c.error(new TypeError('network error')); else { c.close(); if (c.byobRequest) c.byobRequest.respond(0); } return; }
         return S.then(src.changed(), () => pull(c));
       };
       return S.slots.get(new S.ReadableStream({ type: 'bytes', pull }));
@@ -305,7 +305,9 @@
     pending.delete(id);
     if (p.rt) p.rt.end();
     if (p.src) p.src.end(err);
-    else p.reject(new TypeError('Failed to fetch: ' + (err || 'no response')));
+    // "a network error": the page sees only a TypeError (the network stack's error text, e.g. a
+    // DNS or certificate failure, stays out of page reach, as in browsers).
+    else p.reject(new TypeError('Failed to fetch'));
   };
 
   // Fetch spec: fetch(input) reads the Request's internal state (`reqSlots`), never its public

@@ -1217,9 +1217,10 @@ pub fn navigator_globals() -> String {
     let langs: Vec<String> = crate::net::ACCEPT_LANGUAGE.split(',').map(|l| crate::web::js_string(l.split(';').next().unwrap_or("").trim())).collect();
     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
     format!(
-        "globalThis.__sarko_ua = {}; globalThis.__sarko_langs = [{}]; globalThis.__sarko_cores = {cores}; globalThis.__sarko_platform = 'Win32';",
+        "globalThis.__sarko_ua = {}; globalThis.__sarko_langs = [{}]; globalThis.__sarko_cores = {cores}; globalThis.__sarko_memory = {}; globalThis.__sarko_platform = 'Win32';",
         crate::web::js_string(&crate::net::user_agent()),
-        langs.join(",")
+        langs.join(","),
+        crate::webstd::device::device_memory_gib()
     )
 }
 

@@ -20,6 +20,10 @@
   delete g.__sarko_ua;
   delete g.__sarko_langs;
   delete g.__sarko_cores;
+  // navigator.deviceMemory ([SecureContext], webstd/device.rs: real RAM, coarsened).
+  const secure = /^(https:|file:)/.test(location.href) || /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(location.href);
+  if (secure && g.__sarko_memory) values.deviceMemory = g.__sarko_memory;
+  delete g.__sarko_memory;
   delete g.__sarko_platform;
   if (old.userAgentData) values.userAgentData = old.userAgentData;
   function PluginArray() { throw new TypeError('Illegal constructor'); }
