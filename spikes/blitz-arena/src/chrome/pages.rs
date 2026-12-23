@@ -182,6 +182,8 @@ fn newtab(app: &App) -> String {
         r#"<style>
 .nt {{ max-width: 720px; margin: 0 auto; padding: 14vh 24px 40px; display: flex; flex-direction: column; align-items: center }}
 .logo {{ font-size: 46px; font-weight: 600; letter-spacing: -1px; color: {accent}; margin-bottom: 26px }}
+.logo {{ display: flex; align-items: center; justify-content: center }}
+.logo svg {{ width: 52px; height: 52px; margin-right: 12px }}
 form {{ width: 100%; max-width: 584px; margin: 0 }}
 #q {{ width: 100%; height: 46px; border-radius: 23px; font-size: 16px; padding: 0 22px; background: {tile_bg}; border: 1px solid {line} }}
 #q:focus {{ border-color: {accent} }}
@@ -198,7 +200,7 @@ form {{ width: 100%; max-width: 584px; margin: 0 }}
 .links {{ margin-top: 40px; font-size: 12.5px }}
 .links a {{ margin: 0 10px; color: {muted} }}
 </style><div class="nt">
-<div class="logo">sarko</div>
+<div class="logo">{logo}sarko</div>
 <form action="sarko://search" method="get"><input id="q" name="q" placeholder="Search {engine} or type a URL" autocomplete="off"></form>
 <div class="tiles">{tiles}</div>{marks}
 <div class="links"><a href="sarko://history">History</a><a href="sarko://bookmarks">Bookmarks</a><a href="sarko://downloads">Downloads</a><a href="sarko://settings">Settings</a></div>
@@ -207,6 +209,7 @@ form {{ width: 100%; max-width: 584px; margin: 0 }}
         line = colour(sh, "line"),
         text = colour(sh, "text"),
         muted = colour(sh, "muted"),
+        logo = include_str!("../../assets/logo.svg"),
     )
 }
 

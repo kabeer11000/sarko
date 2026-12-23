@@ -36,16 +36,35 @@ fn main() {
     println!("cargo:rerun-if-env-changed=DXC_DLL");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let sdk = std::path::Path::new(r"C:\Program Files (x86)\Windows Kits\10\bin");
-        let newest = || {
-            let mut v: Vec<_> = std::fs::read_dir(sdk).ok()?.filter_map(|e| e.ok()).map(|e| e.path().join(r"x64\dxcompiler.dll")).filter(|p| p.is_file()).collect();
+        // Newest Windows SDK copy of an x64 tool (dxcompiler.dll, rc.exe).
+        let newest = |file: &str| {
+            let mut v: Vec<_> = std::fs::read_dir(sdk).ok()?.filter_map(|e| e.ok()).map(|e| e.path().join("x64").join(file)).filter(|p| p.is_file()).collect();
             // 10.0.N.0 folder names: compare the build numbers, not the strings.
             v.sort_by_key(|p| p.parent().and_then(|x| x.parent()).and_then(|d| d.file_name()).map(|n| n.to_string_lossy().split('.').map(|x| x.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>()));
             v.pop()
         };
-        if let Some(dll) = std::env::var_os("DXC_DLL").map(std::path::PathBuf::from).or_else(newest) {
+        if let Some(dll) = std::env::var_os("DXC_DLL").map(std::path::PathBuf::from).or_else(|| newest("dxcompiler.dll")) {
             println!("cargo:rustc-cfg=sarko_dxc");
             println!("cargo:rustc-env=SARKO_DXC_DLL={}", dll.display());
             println!("cargo:rerun-if-changed={}", dll.display());
+        }
+        // App icon (assets/logo.svg rendered to assets/logo.ico) as resource 1 of the browser and
+        // the embedding host: Explorer and the taskbar show it, and bin/browser.rs sets it on
+        // the window. Skipped without the SDK's rc.exe (cross builds).
+        let ico = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join("logo.ico");
+        println!("cargo:rerun-if-changed={}", ico.display());
+        if let Some(rc) = newest("rc.exe") {
+            let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
+            let (rc_file, res) = (out.join("sarko.rc"), out.join("sarko.res"));
+            let _ = std::fs::write(&rc_file, format!("1 ICON \"{}\"\n", ico.display().to_string().replace('\\', "\\\\")));
+            let ok = std::process::Command::new(rc).args(["/nologo", "/fo"]).arg(&res).arg(&rc_file).status().is_ok_and(|s| s.success());
+            if ok {
+                for bin in ["browser", "sarko-host"] {
+                    println!("cargo:rustc-link-arg-bin={bin}={}", res.display());
+                }
+            } else {
+                println!("cargo:warning=rc.exe failed: no app icon in this build");
+            }
         }
     }
     println!("cargo:rerun-if-changed=build.rs");

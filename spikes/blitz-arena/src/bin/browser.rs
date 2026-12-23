@@ -616,6 +616,23 @@ fn log_path_wide(p: &std::path::Path) -> Vec<u16> {
 }
 
 #[cfg(windows)]
+/// Taskbar and Alt+Tab icon: resource 1 of the exe (build.rs embeds assets/logo.ico), loaded at
+/// the system's big and small icon sizes. No-op in builds without the resource.
+fn set_window_icon(hwnd: usize) {
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    // SAFETY: plain Win32 calls on our own window; a null icon is ignored by WM_SETICON.
+    unsafe {
+        let module = GetModuleHandleW(std::ptr::null());
+        for (kind, cx, cy) in [(ICON_BIG, SM_CXICON, SM_CYICON), (ICON_SMALL, SM_CXSMICON, SM_CYSMICON)] {
+            let icon = LoadImageW(module, 1 as _, IMAGE_ICON, GetSystemMetrics(cx), GetSystemMetrics(cy), LR_DEFAULTCOLOR);
+            if !icon.is_null() {
+                SendMessageW(hwnd as _, WM_SETICON, kind as _, icon as _);
+            }
+        }
+    }
+}
+
 unsafe extern "system" fn on_fatal(ep: *const windows_sys::Win32::System::Diagnostics::Debug::EXCEPTION_POINTERS) -> i32 {
     // SAFETY: the OS passes valid exception pointers to the filter.
     let (code, addr) = unsafe { ep.as_ref().and_then(|e| e.ExceptionRecord.as_ref()).map_or((0, 0), |r| (r.ExceptionCode as u32, r.ExceptionAddress as usize)) };
@@ -696,6 +713,7 @@ fn run() {
     let mut scale = os_win::dpi_scale(0);
     let mut window = Window::new("sarko", (1200.0 * scale) as usize, (820.0 * scale) as usize, WindowOptions { resize: true, ..Default::default() }).expect("window");
     let hwnd = window.get_window_handle() as usize;
+    set_window_icon(hwnd);
     blitz_arena::chrome::frame::install(hwnd); // frameless: tabs in the title bar row
     // Window chrome (src/chrome/win.rs): last placement, title bar matching the theme. Not with
     // SARKO_WINDOW_POS (vendor/minifb: the gates' off-screen window), which Windows would move
