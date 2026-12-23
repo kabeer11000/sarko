@@ -123,17 +123,72 @@ agents' local rustc builds, CPU 70-99%, so medians of 5 alternating runs with mi
   a missing attribute). Not run: `cargo test` for the tokens.rs unit test (blitz-arena lib
   tests are not part of the VM cross build).
 
+## Round 3 (2026-12-23): cold JS, event path, inline style
+
+### (1) Cold JS: earlier JIT tiers do not help
+Global warm-up thresholds through the knobs (new build, Speedometer --quick, 5 runs each):
+| variant (`SARKO_SM_JIT`) | score (min..max) |
+|---|---|
+| default (blinterp 10, baseline 100, Ion 1500) | 4.12 (2.40..4.15) |
+| blinterp 1, baseline 30 (`0=1,1=30`) | 4.17 (2.85..4.42) |
+| blinterp 1, baseline 10 (`0=1,1=10`) | 3.19 (2.63..3.95) |
+| blinterp 1, baseline 30, Ion 500 (`0=1,1=30,3=500`) | 3.95 (3.22..4.53) |
+Nothing beats the default: compiling earlier costs as much as it saves in a one-iteration run,
+and baseline 10 is clearly worse. A "cached scripts only" variant would sit between these, so it
+was not built. What the interpreter share really is: one-shot code (page and framework start-up)
+that runs once per process. The levers that would remove it, and why they are not done here:
+- JIT hints (`JSJITCOMPILER_JIT_HINTS_ENABLE`) remember hot scripts per runtime; Speedometer
+  (and every new tab) starts a fresh runtime, so they do not carry over.
+- Delazification at encode time: SpiderMonkey can collect the functions a page actually ran
+  (`JS::StartCollectingDelazifications` / `FinishCollectingDelazifications`) and encode them into
+  the cached stencil, as Firefox's bytecode cache does, so a warm start skips the lazy parses.
+  Delazification was 3.4% of all samples in round 2 (`DelazifyCanonicalScriptedFunction`), so
+  the ceiling is about that. It belongs to js_sm/stencil.rs (caches stream): encode after the
+  first run instead of at compile time. Not done.
+- Off-thread baseline compilation is not an option in this SpiderMonkey (no JitCompilerOption).
+
+### (2) Event dispatch (bdf1de2b)
+- `__sarko_b.path(id)` (bindings/sm.rs, bindings/dom.rs `Dom::path`): the reflectors of the target
+  and its ancestors in one call when no shadow roots exist (ids collected first into a stack
+  buffer, so no JS runs while the tree is borrowed; paths over 256 fall back to JS).
+- Capture/bubble loops skip nodes without listeners while the document has no inline handler
+  attributes; checked per node, so listeners added during the dispatch still run.
+- Nodes no longer read the plain `on<type>` property (HTML: an expando is no event handler; the
+  real handlers are the prototype accessors, which run as listeners). The missed property lookup
+  on every node of the path was half of a custom-type dispatch.
+- bench `event_dispatch` 83 -> 65 ms (5 runs); a depth-12 custom-type probe 150 -> 90 ms / 20k.
+
+### (3) Inline style writes (36d37d2b)
+For perf-load (shared file note): `vendor/blitz-dom/src/resolved_style.rs` gained
+`sarko_inline_style_set` and `sarko_apply_property` (shared with `style_attr_set_property`),
+`document.rs` the transient field `sarko_next_style_block`, and `mutator.rs`'s style-attribute
+branch takes that block instead of reparsing when it is set. Small, marked `sarko patch`.
+- op 924: the element's parsed block gets the property, is serialized once and handed to the
+  attribute set (all attribute-change steps still run through `set_attr`).
+- webstd/dom.js keeps the memo for repeated writes and goes native on a miss, while
+  setAttribute is the native fast member (hooks or a page override keep the JS path).
+- bench (5 runs): `style_write_tween` (new, 20k distinct values) 157 -> 121 ms; `style_write`
+  (repeated values, memo hits) 59 -> 64 (min 50 -> 55, within the spread). Native-only (no memo
+  check) measured 100 ms for the tween case but 94 for repeated writes, so the memo stays.
+
+Gates on 36d37d2b: `--selftest` pixel-identical (tabs 0-2), `--jstest` 68 PASS / 0 FAIL / 0 js
+errors (new: event path check, inline style check), `--interaction` 37 / 0 failed,
+`--jsrevive` PASS in 3 of 4 runs with SARKO_SM_AUDIT=1 (the first run after `--jstest` failed;
+its output was overwritten before it was read; base passed its 1 run). WPT dom/events 394/759
+both, 0 regressions (scrollend-event-fires-to-iframe-window times out on both builds when run
+alone); css/cssom 3635/4453 both, 0 regressions.
+Speedometer (--quick, 5 runs alternating, base = master 5769013f, new = 36d37d2b): score 3.39
+(2.90..4.10) vs 3.95 (3.18..4.11), +17% on medians with overlapping ranges; Angular-Complex 271 ->
+196, Lit-Complex 401 -> 327, NewsSite-Next 625 -> 497, React-Redux 209 -> 268 (noise in both
+directions; the machine was loaded). Octane total, two series with the order swapped: 16280 vs
+15410 and 13090 vs 14280 (base vs new): no regression signal.
+Note: commit bdf1de2b already carries the inline style check in js.html (it passes from 36d37d2b on).
+
 ## What remains (in order of value)
 1. Re-profile Speedometer on the new build (the first profiles were taken with a build whose map
    was overwritten; prof.py needs that build's own map) and pick the next boundary hotspot.
-2. Inline style writes (~3.4 us): proxy trap, kebab regex, getAttribute string out, a memo key
-   concatenating the whole cssText, setAttribute and a reparse of the style attribute. A native
-   "set one property" op (blitz-dom's parsed declaration block as the source, serialized once)
-   is the real fix; it touches blitz-dom style attribute handling (coordinate with perf-load).
-   Not done: the JS memo makes repeated writes cheap already, and Speedometer does not show it.
-3. Event dispatch is still ~5 us per dispatch: path building through `N(OP.parent)` per
-   ancestor, `wrap` per path node, `lmap` per key, `'on' + type` per node. A native path op
-   returning reflectors in one call would cut most of it.
+2. Delazification collected into the stencil cache (above; caches stream's file).
+3. Inline style writes still pay the proxy trap, kebab regex and memo key (~3 us on a hit).
 4. Multi-token classList calls and DOMTokenList reads (`length`, iteration) still use the JS
    tokenizer.
 5. One SpiderMonkey helper thread (GC sweeping and off-thread Ion share it); drain waits are
