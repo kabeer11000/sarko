@@ -259,6 +259,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, boot_js!("webstd/perf.js"), "sarko:perf"); // observers: Performance, timing APIs
         js::eval(ctx, boot_js!("webstd/fonts.js"), "sarko:fonts"); // sitefix: FontFace, document.fonts
         js::eval(ctx, boot_js!("html/popover.js"), "sarko:popover"); // wpt-html: popover, dialog, commandfor (src/html)
+        js::eval(ctx, boot_js!("html/tree.js"), "sarko:tree"); // workspace: table DOM, insertAdjacent*
         for json in std::mem::take(&mut root(p).js.early_resources) {
             js::call(ctx, "__sarko_resource", 0.0, Some(&json));
         }

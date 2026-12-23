@@ -566,6 +566,32 @@ body { font-family: sans-serif; margin: 20px }
     host.remove();
     check('innerHTML / textContent keep removed nodes script holds', held.localName === 'x-held' && held.parentNode === null && shadow && b.localName === 'b' && host.childNodes.length === 1);
   })();
+  (() => {
+    // HTML tables (insertRow/insertCell/createTHead/tBodies/rows/rowIndex/cellIndex) and
+    // insertAdjacentElement/Text/HTML (every position, errors, a <tr> parsed in tbody context).
+    const t = document.createElement('table');
+    const rows = t.rows;
+    const r1 = t.insertRow(), r0 = t.insertRow(0), h = t.createTHead(), hr = h.insertRow();
+    const cap = t.createCaption(), c1 = r1.insertCell(), c0 = r1.insertCell(0);
+    const throws = (f, n) => { try { f(); return false; } catch (e) { return e.name === n; } };
+    const tbl = t.tBodies.length === 1 && t.firstChild === cap && cap.nextSibling === h && rows === t.rows && rows.length === 3 && rows[0] === hr &&
+      r0.rowIndex === 1 && r0.sectionRowIndex === 0 && c1.cellIndex === 1 && r1.cells.length === 2 && c0.localName === 'td' &&
+      throws(() => t.insertRow(9), 'IndexSizeError') && throws(() => { t.tHead = t.tBodies[0]; }, 'HierarchyRequestError') &&
+      (t.deleteRow(-1), rows.length === 2) && (r1.deleteCell(0), r1.cells[0] === c1) && t.createTFoot() === t.lastChild &&
+      t.createTBody().previousSibling === r0.parentNode && h instanceof HTMLTableSectionElement;
+    const p = document.createElement('div'), x = document.createElement('i');
+    p.appendChild(x);
+    const a = document.createElement('a'), b = document.createElement('b');
+    x.insertAdjacentElement('beforeBegin', a); x.insertAdjacentElement('AFTEREND', b);
+    x.insertAdjacentText('afterbegin', 'T'); x.insertAdjacentHTML('beforeend', '<u>U</u>');
+    const tb = document.createElement('tbody');
+    tb.appendChild(document.createElement('tr'));
+    tb.firstChild.insertAdjacentHTML('afterend', '<tr><td>2</td></tr>');
+    const adj = p.innerHTML === '<a></a><i>T<u>U</u></i><b></b>' && document.createElement('i').insertAdjacentElement('afterend', a) === null &&
+      throws(() => x.insertAdjacentText('middle', ''), 'SyntaxError') && throws(() => document.createElement('i').insertAdjacentHTML('afterend', ''), 'NoModificationAllowedError') &&
+      tb.rows.length === 2 && tb.rows[1].cells[0].textContent === '2';
+    check('table DOM (rows, sections, cells) and insertAdjacentElement/Text/HTML', tbl && adj);
+  })();
 
   // Asynchronous checks; the page finishes when all settle (or after 5 s).
   const later = (name, p) => Promise.race([p, new Promise((r) => setTimeout(() => r(false), 5000))]).then((ok) => check(name, !!ok), (e) => check(name + ': ' + e, false));

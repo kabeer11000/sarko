@@ -493,15 +493,6 @@
     set title(v) { this.setAttribute('title', v); }
     get name() { return this.getAttribute('name') || ''; }
     get type() { return this.getAttribute('type') || ''; }
-    insertAdjacentHTML(pos, html) {
-      const tmp = document.createElement('div');
-      tmp.innerHTML = html;
-      const nodes = Array.from(tmp.childNodes); // childNodes is live: moving empties it
-      if (pos === 'beforeend') nodes.forEach((n) => this.appendChild(n));
-      else if (pos === 'afterbegin') { const f = this.firstChild; nodes.forEach((n) => this.insertBefore(n, f)); }
-      else if (pos === 'beforebegin') this.before(...nodes);
-      else if (pos === 'afterend') this.after(...nodes);
-    }
     getBoundingClientRect() {
       const [x, y, w, h] = N(OP.rect, this.__sarko_id);
       return { x, y, width: w, height: h, left: x, top: y, right: x + w, bottom: y + h };
