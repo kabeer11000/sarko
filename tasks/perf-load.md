@@ -471,3 +471,9 @@ thread busy).
   ~150 lines in js_sm/stencil.rs (Pending jobs, in-flight set + condvar, wait on miss).
 - <link rel=modulepreload> fetched into the module graph: chunks requested at 15 ms instead
   of ~380, but load got slower (with background compiles: 1092 -> 1292 ms median of 3). Not kept.
+- Wikipedia idle (CSS ::before animation mw-pulsating-dot-pulse, visible, 60 Hz): per frame
+  main build ~1 ms, JS ~1 ms, vello 1.1 ms, present 0.6 ms, GPU 2 ms. The JS part was an engine
+  entry per animated frame (__sarko_anim) with no events: now only frames with events enter JS
+  (CSSAnimation.currentTime reads the clock live). Idle 116/129 -> 108.5/108.5 ms/s (Edge 19).
+  The rest needs compositor-driven transform/opacity animations (compositor H1/H2: no restyle,
+  no repaint, no vello encode per frame).

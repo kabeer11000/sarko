@@ -1,7 +1,7 @@
 (function () {
   // CSS animation/transition events and the CSSAnimation / CSSTransition objects that
   // getAnimations() lists. Rust (anim/mod.rs) calls __sarko_anim(timeline ms, events json)
-  // after every frame in which the document has animations. Web Animations (Animation,
+  // after each frame whose animations fired events. Web Animations (Animation,
   // KeyframeEffect, element.animate(), document.timeline) are anim/effect.js and waapi.js.
   if (globalThis.__sarko_anim) return;
   let now = 0; // document timeline time (ms) at the last frame
@@ -38,7 +38,9 @@
       this.finished.catch(() => {});
       this.ready = Promise.resolve(this);
     }
-    get currentTime() { return now - this.startTime; }
+    // Live: Rust calls __sarko_anim only for frames with events, so `now` is that frame's
+    // time; the timeline shares performance.now()'s origin (anim/mod.rs timeline_ms).
+    get currentTime() { return Math.max(now, performance.now()) - this.startTime; }
     pause() {} play() {} cancel() {} finish() {} reverse() {} persist() {} commitStyles() {}
   }
   const CSSAnimation = (globalThis.CSSAnimation = globalThis.CSSAnimation || class CSSAnimation extends CSSAnim {});
@@ -69,8 +71,8 @@
     return out;
   };
 
-  // Called by Rust after each frame with animations: timeline time (ms) and events
-  // [[node id, type, name, elapsed s, pseudo], ...].
+  // Called by Rust after each frame whose animations fired events: timeline time (ms) and
+  // the events [[node id, type, name, elapsed s, pseudo], ...].
   globalThis.__sarko_anim = (t, json) => {
     now = t;
     if (!json) return 0;

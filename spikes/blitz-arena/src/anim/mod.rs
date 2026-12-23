@@ -266,14 +266,17 @@ pub fn after_frame(p: *mut Root) -> bool {
     let cur = snapshot(doc);
     let events = diff(&r.anim.seen, &cur, timeline_ms(doc) / 1000.0);
     r.anim.seen = cur;
-    if r.js.has_ctx() {
+    // Page JS only when there are events: an engine entry per animated frame was ~1 ms of an
+    // idle page's frame (Wikipedia's pulsating dot, 60 entries a second); anim.js reads the
+    // time live between them.
+    if r.js.has_ctx() && !events.is_empty() {
         let ctx = r.js.ctx as *mut js::Context;
         let t = timeline_ms(&r.doc);
-        let s = if events.is_empty() { None } else { Some(json(&events)) };
-        if let Some(s) = s.as_deref().filter(|_| std::env::var_os("SARKO_ANIM_DEBUG").is_some()) {
+        let s = json(&events);
+        if crate::arena::outside(|| std::env::var_os("SARKO_ANIM_DEBUG").is_some()) {
             crate::arena::outside(|| log::info!(target: "anim", "anim {t:.0} ms: {s}"));
         }
-        js::call(ctx, "__sarko_anim", t, s.as_deref());
+        js::call(ctx, "__sarko_anim", t, Some(&s));
     }
     needs
 }
