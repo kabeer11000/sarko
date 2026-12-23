@@ -43,6 +43,46 @@ python -I scripts/wpt/report.py interop [--year 2024] [run.json...]
   scored 1/1 or 0/1. Baselines: tests/wpt/expect/<top>.reftest.txt (separate from the
   testharness baselines so the two never conflict).
 
+## Determinism under load (reftest-stable stream, 2026-12-23)
+Symptom: css/CSS2 at 6 jobs gave 3747, 4790 and 4939 of 6247 in three runs on a loaded machine
+(expected 5180); the lost tests were real image mismatches and passed alone. Failures came in
+time windows: consecutive manifest positions (up to 87 in a row, spread over all workers) failed
+together, which pointed at something machine-wide, not at one worker's state.
+
+Cause: **ephemeral port exhaustion, not capture timing.** The built-in server (serve.rs)
+answered every request with `connection: close` and waited for the client to close first, so
+every request (test, references, Ahem, stylesheets, images) left a client socket in TIME_WAIT
+for 120 s. Windows has about 16k ephemeral ports; three CSS2 runs at 6 jobs open far more than
+16k connections per 2 minutes. Connects then failed with WSAEADDRINUSE (os error 10048) and the
+worker screenshotted "Problem loading page" (or a page missing its stylesheet or font) and
+compared it as a FAIL. CPU load alone does not trigger it (one run beside 14 CPU burners: 5180,
+identical); parallel runs do (three concurrent base runs: 4270, 4304, 4295, every sampled
+lost test's PNG showed the connect error).
+
+Fix:
+- serve.rs: HTTP/1.1 keep-alive. One connection answers requests in turn (request bodies
+  skipped by content-length, no body for HEAD, `connection: close` honoured with a write
+  shutdown), so reqwest's pool reuses connections. TIME_WAIT sockets during three concurrent
+  runs: about 95 (was enough to exhaust the range). Runs are also faster: 150 s instead of
+  315 s for CSS2 at 6 jobs with three runs side by side. Unit test `serve::tests::keep_alive`.
+- A transport error is no longer a silent FAIL: `loading::Timeline::net_error` records the
+  first connect/reset/timeout error of the document, a sub-resource or a script
+  (`Load::transport`), and the reftest runner reports the shot as ERROR `network error: ...`
+  (reftest.rs `screenshot`). A broken load can never pass for a rendering mismatch again.
+
+Proof (new build, 12 CPU burners running, plus the three runs loading each other):
+three concurrent css/CSS2 runs at 6 jobs 5180 / 5180 / 5180, 0 tests differ between them;
+1 job under the same load 5180, 0 tests differ from the 6-job runs; base build alone (one run,
+14 burners) 5180 with the same per-test results. Testharness mode uses the same server:
+xhr/, fetch/, dom/events/, html/semantics/forms/ base 5481/8955 vs new 5480/8951, the 4 files
+that differ (SubmitEvent.window, form-data-set-usv, url-encoded, dangling-markup/textarea) flip
+alone on both builds. Runner self-check 6/7. Reproduce: three concurrent
+`--wpt css/CSS2/ --wpt-reftest --wpt-jobs 6` runs with separate SARKO_DATA; `netstat -an | grep
+-c TIME_WAIT` during the runs shows the socket count.
+Not the cause (checked): capture timing, reftest-wait, font block periods, the per-worker
+screenshot cache (it only amplified the damage: a reference shot as an error page stayed
+cached for up to 48 tests).
+
 ## Import (scripts/wpt/select.py, import.sh)
 - `REFTEST_DIRS` in select.py: css-flexbox, css-grid, css-display, css-position,
   css-backgrounds, css-borders, css-text, css-fonts, css-transforms, css-images,

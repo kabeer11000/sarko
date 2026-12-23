@@ -159,6 +159,9 @@ pub struct Timeline {
     /// Preload scanner requests sent / adopted by Blitz.
     pub preloads: u32,
     pub preloads_used: u32,
+    /// First transport error (connect, reset, timeout; not an HTTP status) of the document or
+    /// a sub-resource: the WPT reftest runner reports it instead of comparing a broken page.
+    pub net_error: Option<String>,
 }
 
 #[derive(Default)]
@@ -204,6 +207,13 @@ impl Load {
     pub fn navigate(&mut self) {
         self.nav = Some(Instant::now());
         self.t = Timeline::default();
+    }
+
+    /// Record the first transport error of this document's loads (`Timeline::net_error`).
+    pub fn transport(&mut self, res: &Result<crate::net::Response, String>) {
+        if let Err(e) = res {
+            self.t.net_error.get_or_insert_with(|| e.clone());
+        }
     }
 
     /// The document's response arrived.

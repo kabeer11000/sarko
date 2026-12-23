@@ -74,7 +74,7 @@ impl Reftests {
         exact.or_else(|| node.fuzzy.iter().find(|(k, _)| k.is_none())).map(|(_, f)| *f)
     }
 
-    fn shot(&mut self, app: &mut App, base: &str, url: &str, deadline: Instant) -> Result<Vec<u32>, String> {
+    fn shot(&mut self, app: &mut App, base: &str, url: &str, deadline: Instant) -> Result<Vec<u32>, (&'static str, String)> {
         if let Some(s) = self.shots.get(url) {
             return Ok(s.clone());
         }
@@ -117,7 +117,7 @@ impl Reftests {
         while let Some((a, b, eq)) = stack.pop() {
             let (sa, sb) = match (self.shot(app, base, &a, deadline), self.shot(app, base, &b, deadline)) {
                 (Ok(sa), Ok(sb)) => (sa, sb),
-                (Err(e), _) | (_, Err(e)) => return ("TIMEOUT", Some(e)),
+                (Err((status, e)), _) | (_, Err((status, e))) => return (status, Some(e)),
             };
             let (max, count) = diff(&sa, &sb);
             let fuzzy = self.fuzzy(&a, &b);
@@ -171,8 +171,9 @@ fn waiting(root: &crate::engine::Root) -> bool {
 }
 
 /// Loads `url` in a new tab, waits until it is ready (module doc), and returns the 800x600
-/// content pixels.
-fn screenshot(app: &mut App, url: &str, deadline: Instant) -> Result<Vec<u32>, String> {
+/// content pixels. Errors: TIMEOUT, or ERROR when a load failed in transport (the page shot
+/// would be an error page or miss a stylesheet or font: a harness failure, never a FAIL).
+fn screenshot(app: &mut App, url: &str, deadline: Instant) -> Result<Vec<u32>, (&'static str, String)> {
     app.new_tab(url);
     let i = app.tabs.len() - 1;
     app.active = i;
@@ -187,7 +188,7 @@ fn screenshot(app: &mut App, url: &str, deadline: Instant) -> Result<Vec<u32>, S
                 Some(r) => format!("load did not complete (requests {}, doc {}, scripts {:?}, loaded {})", t.pending, t.doc_req.is_some(), r.js.progress(), r.js.loaded()),
                 None => "no document".into(),
             };
-            break Err(format!("{url}: {why}"));
+            break Err(("TIMEOUT", format!("{url}: {why}")));
         }
         app.pump_network();
         app.tick_js();
@@ -200,10 +201,14 @@ fn screenshot(app: &mut App, url: &str, deadline: Instant) -> Result<Vec<u32>, S
             let open = app.tabs[i].load.gate.is_none();
             ready_frames = if ready && open { ready_frames + 1 } else { 0 };
             if ready_frames >= 3 {
-                break shot.ok_or_else(|| "the renderer returned no frame".to_string());
+                break shot.ok_or_else(|| ("ERROR", "the renderer returned no frame".to_string()));
             }
         }
         std::thread::sleep(Duration::from_millis(1));
+    };
+    let result = match app.tabs[i].load.t.net_error.take() {
+        Some(e) => Err(("ERROR", format!("{url}: network error: {e}"))),
+        None => result,
     };
     app.close_tab(i);
     result
