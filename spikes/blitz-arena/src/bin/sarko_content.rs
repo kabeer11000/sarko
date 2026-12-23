@@ -6,6 +6,8 @@
 //!       broker harness: 3 tabs as 3 processes, hibernate = process exit, revive into a new
 //!       process (cold and pre-spawned), pixel comparison, crash isolation, timings.
 
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use blitz_arena::arena;
 use blitz_arena::engine::profile_seed;
 use blitz_arena::ipc::broker::{Content, Spawn};
@@ -20,6 +22,7 @@ use std::time::{Duration, Instant};
 static GLOBAL: arena::Router = arena::Router;
 
 fn main() {
+    blitz_arena::common::attach_console();
     blitz_arena::vsync::disable_display_timing(); // no DWM under win32k lockdown
     // A content process runs SpiderMonkey: page thread on the pinned stack, never return from
     // main (common::on_page_thread, js_sm/hooks).

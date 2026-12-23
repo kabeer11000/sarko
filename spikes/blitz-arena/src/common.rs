@@ -359,3 +359,39 @@ pub fn exe_base() -> usize {
     }
     &raw const __executable_start as usize
 }
+
+/// browser.exe and sarko_content.exe are GUI-subsystem exes in release builds: started from
+/// Explorer or a shortcut they open no console window. Started from a terminal they attach to
+/// its console so stdout and stderr still show there. Handles the parent already gave us
+/// (`> file 2>&1`, pipes of scripts and of selftest parents) are kept as they are.
+#[cfg(windows)]
+pub fn attach_console() {
+    use windows_sys::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::FileSystem::{CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
+    use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle};
+    // SAFETY: plain Win32 calls on this process's standard handles; the console handle is
+    // process-lifetime and never closed.
+    unsafe {
+        let missing = |id| {
+            let h = GetStdHandle(id);
+            h.is_null() || h == INVALID_HANDLE_VALUE
+        };
+        let ids = [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE];
+        if !ids.iter().any(|&id| missing(id)) || AttachConsole(ATTACH_PARENT_PROCESS) == 0 {
+            return;
+        }
+        let name: Vec<u16> = "CONOUT$\0".encode_utf16().collect();
+        let con = CreateFileW(name.as_ptr(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, std::ptr::null(), OPEN_EXISTING, 0, std::ptr::null_mut());
+        if con == INVALID_HANDLE_VALUE {
+            return;
+        }
+        for id in ids {
+            if missing(id) {
+                SetStdHandle(id, con);
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn attach_console() {}
