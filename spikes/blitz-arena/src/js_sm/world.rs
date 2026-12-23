@@ -150,7 +150,9 @@ fn process() -> &'static Process {
             let layout = statics::layout(anchor()).unwrap_or_else(|e| panic!("SpiderMonkey statics: {e}"));
             let mut pristine = vec![0u8; layout.size()].into_boxed_slice();
             layout.save(&mut pristine);
-            start_worker();
+            for _ in 0..HELPERS {
+                start_worker();
+            }
             install_crash_reporter();
             Process { layout, pristine }
         })
@@ -228,7 +230,7 @@ pub fn create(slot: usize) -> *mut JSContext {
         unsafe {
             let t0 = std::time::Instant::now();
             assert!(mozjs::jsapi::glue::JS_Init(), "JS_Init");
-            set_helper_thread_task_callback(dispatch, 1, 8 << 20);
+            set_helper_thread_task_callback(dispatch, HELPERS, 8 << 20);
             let cx = mozjs::jsapi::JS_NewContext(33 << 20, std::ptr::null_mut());
             assert!(!cx.is_null(), "JS_NewContext");
             // Promise jobs: SpiderMonkey's own queue, drained by the backend (js::RunJobs).
@@ -306,6 +308,12 @@ pub fn freeze(slot: usize) {
 
 // ---------------------------------------------------------------------------------------
 // Helper worker
+
+/// Helper threads. Two, not one: an asynchronous WebAssembly compile (WebAssembly.instantiate
+/// of bytes) runs as a helper task that waits for the tier-compile tasks it queues, so with a
+/// single thread it waits forever and the page thread with it (RunJobs drains off-thread
+/// promises). `drain` waits for both.
+const HELPERS: usize = 2;
 
 struct Queue {
     tasks: VecDeque<(usize, usize)>, // (task, slot)

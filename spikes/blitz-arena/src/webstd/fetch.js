@@ -432,7 +432,10 @@
       this._m = method; this._u = url; this.readyState = 1; this._sent = false;
     }
     overrideMimeType(mime) { if (this.readyState >= 3) throw new DOMException('The object is in an invalid state.', 'InvalidStateError'); this._mime = String(mime); }
-    setRequestHeader(k, v) { this._h[k] = v; }
+    setRequestHeader(k, v) {
+      if (this.readyState !== 1 || this._sent) throw new DOMException("Failed to execute 'setRequestHeader' on 'XMLHttpRequest': The object's state must be OPENED.", 'InvalidStateError');
+      this._h[k] = v;
+    }
     // XHR: combined values, set-cookie hidden; getAllResponseHeaders sorts lowercase names.
     getResponseHeader(k) {
       if (!this._hl) return null;
@@ -453,6 +456,7 @@
       for (const fn of this._l[t] || []) fn.call(this, ev);
     }
     send(body) {
+      if (this.readyState !== 1 || this._sent) throw new DOMException("Failed to execute 'send' on 'XMLHttpRequest': The object's state must be OPENED.", 'InvalidStateError');
       this._sent = true;
       const fail = () => { this.readyState = 4; this._emit('readystatechange'); this._emit('error'); this._emit('loadend'); };
       startFetch(this._u, this._m, body, this._h, undefined, 'xmlhttprequest').then((r) => {

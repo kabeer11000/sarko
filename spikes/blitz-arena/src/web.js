@@ -245,10 +245,7 @@ class Worker extends Emitter {
     else this._id = blob ? N(OP.workerNew, location.href, blobText(blob)) : N(OP.workerNew, u);
     workers.set(this._id, this);
   }
-  postMessage(data) {
-    if (arguments.length < 1) throw new TypeError("Failed to execute 'postMessage' on 'Worker': 1 argument required, but only 0 present.");
-    N(OP.workerPost, this._id, C.ser(data));
-  }
+  postMessage(data) { N(OP.workerPost, this._id, C.ser(data)); }
   terminate() { workers.delete(this._id); N(OP.workerEnd, this._id); }
 }
 function decodeData(u) {

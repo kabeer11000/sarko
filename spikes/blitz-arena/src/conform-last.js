@@ -70,13 +70,41 @@
   }
   // WebIDL lengths (the shortest overload's required arguments), generated from the spec IDL
   // (bindings/generated/idl-lengths.js); boot scripts often declare other parameter lists.
-  const lengths = g.__sarko_idl_lengths || {};
+  const lengths = g.__sarko_idl_lengths || {}, promised = g.__sarko_idl_promised || {};
   delete g.__sarko_idl_lengths;
+  delete g.__sarko_idl_promised;
   const setLen = (f, n) => { if (typeof f === 'function' && n !== undefined && f.length !== n) try { Object.defineProperty(f, 'length', { value: n, configurable: true }); } catch (e) {} };
   const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   // Interface prototypes (the global is done in its own pass: a lookup of a name it lacks runs
   // its resolve hooks).
-  const len = (o, ops) => { for (const k in ops) { const d = Object.getOwnPropertyDescriptor(o, k); if (d) setLen(d.value, ops[k]); } };
+  // WebIDL overload resolution: a call with fewer arguments than the shortest overload
+  // requires throws a TypeError before the operation runs (Cloudflare's challenge calls
+  // open(), sendBeacon(), createElement(), ... bare and expects that). Boot scripts declare
+  // their own parameter lists and run with whatever arrives, so each operation with required
+  // arguments gets this check in front of it.
+  // ponytail: a JS frame per call (~50-100 ns) on the boot-script operations; moving those
+  // into the generated bindings removes it.
+  // An operation returning a Promise rejects instead (WebIDL: its exceptions become rejections).
+  const apply = Reflect.apply, reject = Promise.reject.bind(Promise), checked = new WeakSet();
+  const required = (o, k, d, n, iface) => {
+    const f = d.value;
+    // Natives (the generated bindings) check their arguments themselves (bindings/sm.rs need).
+    if (!(n > 0) || typeof f !== 'function' || !d.configurable || checked.has(f) || /\[native code\]\s*\}$/.test(fts.call(f))) return f;
+    const async = (promised[iface] || []).includes(k);
+    const w = { [k]() {
+      if (arguments.length < n) {
+        const e = new TypeError("Failed to execute '" + k + "' on '" + iface + "': " + n + ' argument' + (n > 1 ? 's' : '') + ' required, but only ' + arguments.length + ' present.');
+        if (async) return reject(e);
+        throw e;
+      }
+      return apply(f, this, arguments);
+    } }[k];
+    Object.defineProperty(w, 'length', { value: n, configurable: true });
+    checked.add(w);
+    try { Object.defineProperty(o, k, { ...d, value: w }); } catch (e) { return f; }
+    return w;
+  };
+  const len = (o, ops, iface) => { for (const k in ops) { const d = Object.getOwnPropertyDescriptor(o, k); if (d) setLen(required(o, k, d, ops[k], iface), ops[k]); } };
 
   // One pass over the global (it has ~700 properties): @@toStringTag, enumerability, names,
   // Window lengths. Engine plumbing (__sarko_*, __n) stays reachable for the host but hidden.
@@ -86,7 +114,7 @@
     if (k.startsWith('__')) { hide(g, k); continue; }
     const d = Object.getOwnPropertyDescriptor(g, k);
     tag(k, d.value);
-    if ('value' in d) { named(g, d.value, k, true); if (has(winLen, k)) setLen(d.value, winLen[k]); }
+    if ('value' in d) { named(g, d.value, k, true); if (has(winLen, k) && !/^[A-Z]/.test(k)) setLen(required(g, k, d, winLen[k], 'Window'), winLen[k]); }
     else { named(g, d.get, 'get ' + k); named(g, d.set, 'set ' + k); }
     const enumerable = !(/^[A-Z]/.test(k) && typeof d.value === 'function') && !ecmaGlobal.test(k);
     if (d.configurable && d.enumerable !== enumerable) try { Object.defineProperty(g, k, { ...d, enumerable }); } catch (e) { console.log('conform-last: ' + k + ': ' + e); }
@@ -97,6 +125,10 @@
     if (n === 'Window') continue;
     // Lazily built APIs (canvas, WebGL, ...) stay unbuilt: a getter is skipped, not called.
     const d = Object.getOwnPropertyDescriptor(g, n), C = d && d.value;
-    if (typeof C === 'function') { nameAll(C.prototype); nameAll(C); len(C.prototype, lengths[n]); }
+    if (typeof C === 'function') { nameAll(C.prototype); nameAll(C); len(C.prototype, lengths[n], n); }
   }
+  // Operations boot scripts put on the singletons themselves (and EventTarget's, moved onto
+  // Window.prototype above) get the same argument checks.
+  if (WP) len(WP, lengths.EventTarget, 'EventTarget');
+  for (const [o, n] of [[g.history, 'History'], [g.navigator, 'Navigator'], [g.customElements, 'CustomElementRegistry'], [g.document, 'Document']]) if (o) len(o, lengths[n], n);
 })();

@@ -242,9 +242,10 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, boot_js!("webstd/internals.js"), "sarko:internals"); // shadow-dom: ElementInternals
         laps.lap("platform");
         js::eval(ctx, boot_js!("webstd/encoding.js"), "sarko:encoding"); // webstd: TextEncoder/Decoder (also in workers)
+        js::eval(ctx, boot_js!("webstd/crypto.js"), "sarko:crypto"); // Web Crypto (also in workers)
         js::eval(ctx, boot_js!("webstd/compression.js"), "sarko:compression"); // Compression Streams (webstd/compress.rs)
         laps.lap("encoding");
-        js::eval(ctx, boot_js!("webstd/dom.js"), "sarko:webstd"); // webstd: CSSOM, geometry, URL, crypto
+        js::eval(ctx, boot_js!("webstd/dom.js"), "sarko:webstd"); // webstd: CSSOM, geometry, URL
         if let Some(t) = root(p).js.nav_timing {
             js::eval(ctx, &format!("globalThis.__sarko_nav = {t:?};"), "sarko:nav-timing");
         }

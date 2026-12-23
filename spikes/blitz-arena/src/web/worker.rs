@@ -6,7 +6,7 @@
 //! Hibernation: contexts, queues and timers are arena data. Worker script loads and worker
 //! fetch() calls run on threads outside; they are re-issued after revive.
 
-use super::{post, state, to_page};
+use super::{post, state, to_owner};
 use crate::arena;
 use crate::engine::Root;
 use crate::js::{self, Arg, Ret};
@@ -22,9 +22,6 @@ pub struct Worker {
     ended: bool,
     /// Script to boot on the next tick (blob: workers), never inside the creating call.
     code: Option<String>,
-    /// The frame whose document created it (0 = the tab's document): the tab has one web
-    /// state, so its messages and errors are routed to that realm, not the top document's.
-    frame: u32,
 }
 
 pub struct Fetch {
@@ -71,6 +68,7 @@ fn boot(p: *mut Root, w: usize, code: &str) {
         js_string(&crate::net::user_agent())
     );
     js::eval(ctx, boot_js!("webstd/encoding.js"), "sarko:encoding"); // TextEncoder/Decoder
+    js::eval(ctx, boot_js!("webstd/crypto.js"), "sarko:crypto"); // crypto, as the window's
     // WHATWG Streams (tasks/streams.md); worker.js deletes their internals handle.
     js::eval(ctx, boot_js!("webstd/streams.js"), "sarko:streams");
     js::eval(ctx, boot_js!("webstd/streams-bytes.js"), "sarko:streams-bytes");
@@ -119,15 +117,6 @@ pub(super) fn fetch_done(p: *mut Root, id: u32, data: &str) {
         }
     } else if s.workers[wi].ctx != 0 {
         js::call(s.workers[wi].ctx as *mut js::Context, "__sarko_wfetch", id as f64, Some(data));
-    }
-}
-
-/// Deliver to the realm that created worker `id` (`p` = the tab's top document); dropped if
-/// that frame is gone.
-fn to_owner(p: *mut Root, id: u32, kind: &str, payload: &str) {
-    let frame = state(p).workers.iter().find(|w| w.id == id).map_or(0, |w| w.frame);
-    if let Some(owner) = crate::frames::find(p, frame) {
-        to_page(owner, id, kind, payload);
     }
 }
 
@@ -192,8 +181,8 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             let id = super::next_id();
             let code = (!arg(1).is_none()).then(|| arg(1).string());
             let inline = code.is_some();
-            let frame = unsafe { &*p }.frame.id; // SAFETY: p is the calling realm's live Root
-            s.workers.push(Worker { id, ctx: 0, url: url.clone(), inbox: Vec::new(), timers: Vec::new(), ended: false, code, frame });
+            s.workers.push(Worker { id, ctx: 0, url: url.clone(), inbox: Vec::new(), timers: Vec::new(), ended: false, code });
+            super::own(p, id); // its messages go to this realm
             if !inline {
                 let f = Fetch { id: super::next_id(), worker: id, script: true, url, method: "GET".into(), body: String::new() };
                 start(s.key(), &f);
@@ -215,6 +204,7 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 w.inbox.clear();
                 w.timers.clear();
             }
+            super::disown(p, arg(0).num() as u32);
             Ret::Undef
         }
         343 => {

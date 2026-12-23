@@ -138,6 +138,29 @@ node tools/compat/rcprobe.mjs <browser.exe|--edge> https://www.scrapingcourse.co
 `apilog.js` perturbs the challenge (its Proxy prototypes are detected: the orchestrator loops
 without creating the widget); trace frames with a small error-only `SARKO_PRELOAD_JS` instead.
 
+### After the click (round 2, 2026-12-23)
+Traced with `rcprobe --net` (requests of every frame, timed from the click; `--real-ua` runs
+Edge with its normal UA and `--disable-blink-features=AutomationControlled`):
+- Edge headless with the normal UA does not pass either: after the click the frame POSTs
+  (`fo/...`), the page POSTs, and at +3 s the page reloads (403) into a new challenge.
+- Sarko before this round: no request at all after the click. The input shim dispatched input
+  events at the outermost shadow host, so the checkbox (in a closed shadow root in the
+  frame) never saw its click (fixed: input/bridge.rs, `--interaction` check).
+- Sarko now: the same sequence as Edge (frame POST at +2.1 s, page POST, reload into a new
+  challenge at +4.4 s). Both headless clients get the same verdict; nothing on the sarko side
+  remains that the trace can tell apart, except two `chl_api_m` reports the frame sends before
+  the click that Edge does not (encrypted bodies; likely the remaining surface findings).
+- Before the click the frame also called `xhr.open()`, `navigator.sendBeacon()` and
+  `postMessage()` with no arguments, expecting the WebIDL TypeError (sarko posted to
+  ".../undefined"). conform-last.js now enforces the required argument count of every
+  boot-script operation from the spec IDL (natives already did), and rejects for operations
+  returning a Promise. Zero-argument survey of 88 common calls vs Edge: 37 differed, now 9
+  (constructors, `navigator.vibrate` absent, `scrollTo` returning a Promise in Chromium).
+  A/B (separate exes, alternating, quick bench): Octane geomean -1%, DOM bindings sum -3%,
+  both inside this machine's noise; the wrapper costs ~50-100 ns per call on the wrapped
+  boot-script operations (micro), the natives are untouched.
+- A real (headed) Edge reference was not run: it would open a window on the owner's desktop.
+
 ## Shared findings (for the youtube stream and the lead)
 Surface diff vs Edge on https://example.com (`surface.js`), the inconsistencies a bot check can
 see; none blocks reCAPTCHA today (scores equal Edge's):
@@ -167,11 +190,18 @@ navigator.cookieDeprecationLabel (Chrome-only, correct to lack).
 - Hit testing does not clip z-indexed (hoisted) descendants of an overflow clip.
 - Cross-realm MessagePort ids are never freed; `held` ports are never released.
 - Ports nested inside message data (not in the transfer list) arrive as plain objects.
-- Workers: the global scope is still a shim (web/worker.js): no EventTarget/Event classes, no
-  crypto, WebAssembly untested, MessagePorts do not cross the worker boundary. Sockets and
-  EventSource opened by a frame have the same one-web-state routing bug fixed for workers
-  (web/mod.rs `tick` delivers their events to the top document).
-- After the click on the managed challenge, sarko stays on the interstitial (Edge headless
-  resets the widget instead): next, trace the frame's POSTs after the click.
+- Workers: the global scope is still a shim (web/worker.js): no EventTarget/Event classes,
+  MessagePorts do not cross the worker boundary. Done this round: crypto (webstd/crypto.js,
+  shared with pages), WebAssembly (sync and async; async compiles hung every page before the
+  second SpiderMonkey helper thread, js_sm/world.rs), sockets/EventSource/workers of a frame
+  deliver to that frame (web/mod.rs `own`/`to_owner`).
+- WASM under hibernation: a page with a live instance hibernates and revives in-process
+  (`--jstest`); cross-process revive with a live instance is unverified (js-engine stream:
+  "wasm not evaluated").
+- Constructors (`new Event()`, `new Worker()`, `new MutationObserver()`, ...) do not check
+  their argument count yet (conform-last.js wraps operations only); moving the boot-script
+  operations into the generated bindings would drop the wrapper's per-call cost.
+- No selftest covers a frame's EventSource/WebSocket (no server in the selftests); checked by
+  hand with a two-host local server (127.0.0.1 page, 127.0.0.2 frame).
 - Demo page rendering differences, not reCAPTCHA: `<fieldset><legend>` drawn as plain blocks,
   radio buttons drawn at two sizes (forms stream).
