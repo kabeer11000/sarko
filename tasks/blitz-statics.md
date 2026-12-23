@@ -267,3 +267,8 @@ still there), a revive in another process dangles.
   unused 4th word of a 32-byte `Component::AttributeInNoNamespace` (enum padding with stack
   garbage, never read; the same pattern appears in stylesheet selectors without the cache).
 - `Node::child_index_hint` (AtomicU32): plain per-node data, a verified hint; nothing global.
+- Lazy images (tab-economy R4, d1a22736): `blitz_dom::SARKO_IMAGE_{DECODER,PIXELS,PRIME,CACHE}`
+  (OnceLock of fn pointers into the exe), set once by `imagecodec::install()` from `engine::prewarm`,
+  outside every arena; arena data never holds them. `imagecodec.rs` `PIXELS`/`DECODED` (Mutex,
+  system heap, outside arenas): decoded-pixel caches keyed by content hash, 256 MB cap, swept after
+  5 s unused; rebuilt on demand after revive (invariant 4). Arena keeps only encoded bytes + key.
