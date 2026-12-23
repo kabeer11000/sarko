@@ -36,6 +36,8 @@ use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
 
 mod device;
 pub use device::{instance_order, GpuDevice};
+mod last;
+pub use last::LastState;
 
 /// Which backend `Renderer::offscreen` should build (benchmarks and the minifb fallback).
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -119,6 +121,8 @@ pub struct Renderer {
     partial_frame: bool,
     /// Partial repaints so far (tests, diagnostics).
     pub partial_frames: u64,
+    /// Last frames of hibernated tabs (render/last.rs).
+    kept: Vec<last::Last>,
 }
 
 enum Backend {
@@ -244,7 +248,7 @@ impl Renderer {
             Backend::Cpu(_) => "cpu (vello_cpu)",
             Backend::Scene(_) => "scene (rastered by the broker)",
         };
-        let mut r = Renderer { stats: FrameStats::default(), last: FrameStats::default(), render_last: RenderTimes::default(), backend, mirror: Default::default(), fx: Default::default(), frame: Vec::new(), w, h, scale: 1.0, name, partial_frame: false, partial_frames: 0 };
+        let mut r = Renderer { stats: FrameStats::default(), last: FrameStats::default(), render_last: RenderTimes::default(), backend, mirror: Default::default(), fx: Default::default(), frame: Vec::new(), w, h, scale: 1.0, name, partial_frame: false, partial_frames: 0, kept: Vec::new() };
         r.frame = r.new_frame();
         r
     }

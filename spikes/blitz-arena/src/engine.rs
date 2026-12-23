@@ -21,6 +21,8 @@ pub const HOME: &str = "about:blitz";
 /// A tab not visible for this long is throttled as hidden (App::throttled). Slack for embedders
 /// that mark visible views once per turn.
 pub const HIDDEN_AFTER: Duration = Duration::from_secs(1);
+/// Longest a woken tab keeps showing its last frame while its images decode (render/last.rs).
+const LAST_SWAP: Duration = Duration::from_millis(300);
 
 pub type Files = Vec<(&'static str, &'static [u8])>;
 
@@ -578,6 +580,11 @@ impl App {
             return Err(format!("tab is still loading ({why})"));
         }
         self.tabs[i].load.abandon(); // a snapshot never holds a gate or a previous page
+        // What the tab shows now, kept to be shown at once when it is clicked (render/last.rs).
+        let (vw, vh) = self.view();
+        if let (false, Some(r), Some(root)) = (self.exiting, self.renderer.as_mut(), self.tabs[i].root()) {
+            r.capture_last(self.tabs[i].id, &mut root.doc, (0, 0, vw, vh));
+        }
         crate::anim::pause(self.tabs[i].id); // animations are paused while hibernated
         if let (Some(a), Some(r)) = (self.tabs[i].arena(), self.tabs[i].root()) {
             let p = r as *mut Root;
@@ -675,6 +682,15 @@ impl App {
         if i < self.tabs.len() {
             self.active = i;
             self.edit = None;
+            // A hibernated tab with a kept last frame shows it in the next frame and wakes on
+            // the tick after that (render/last.rs, render_tab, tick_js).
+            let (vw, vh) = self.view();
+            let id = self.tabs[i].id;
+            if matches!(self.tabs[i].state, State::Asleep(_)) && self.renderer.as_mut().and_then(|r| r.last_state(id, (0, 0, vw, vh))).is_some() {
+                self.tabs[i].last_active = Instant::now();
+                (self.content_dirty, self.chrome_dirty) = (true, true);
+                return;
+            }
             self.ensure_live();
         }
     }
@@ -684,6 +700,9 @@ impl App {
         self.forget_handlers(id);
         crate::bfcache::forget_tab(self, id);
         let tab = self.tabs.remove(i);
+        if let Some(r) = self.renderer.as_mut() {
+            r.drop_last(id);
+        }
         if let Some(a) = tab.arena() {
             crate::gpu::on_close(a.slot()); // gpu-apis: free the tab's GPU objects
             crate::media::on_close(a.slot()); // youtube: the tab's players and posters
@@ -993,6 +1012,12 @@ impl App {
         if crate::imagecodec::take_landed() {
             self.content_dirty = true; // decodes queued by a paint finished (imagecodec workers)
         }
+        // The active tab's last frame was shown (activate): wake it now.
+        let (vw, vh) = self.view();
+        let (i, id) = (self.active, self.tabs.get(self.active).map_or(0, |t| t.id));
+        if i < self.tabs.len() && matches!(self.tabs[i].state, State::Asleep(_)) && self.renderer.as_mut().and_then(|r| r.last_state(id, (0, 0, vw, vh))) == Some(crate::render::LastState::Shown) {
+            self.ensure_live();
+        }
         let now = crate::jsdom::now_ms();
         // last_active = when the tab was last visible: hidden-tab throttling and auto_sleep
         // count from the moment it was hidden, not from when it was opened.
@@ -1141,6 +1166,7 @@ impl App {
             tab.load.prev.as_ref().filter(|a| a.root() != 0).map(|a| (a, unsafe { &mut *(a.root() as *mut Root) }))
         };
         let mut resolved = None;
+        let mut again = false; // paint again next turn (a woken tab's last frame is showing)
         let mut painted = false;
         let mut animating = false;
         let tab_id = tab.id;
@@ -1189,12 +1215,33 @@ impl App {
                 match self.renderer.as_mut() {
                     // Painting only reads the document and keeps every cache outside (render.rs).
                     Some(r) => {
-                        let part = match partial {
-                            Some(crate::anim::damage::Damage::Rect(d)) => r.paint_document_partial(&mut root.doc, region, d),
+                        // A tab woken from its last frame (activate) keeps showing it while the
+                        // images it shows decode, at most LAST_SWAP (render/last.rs).
+                        use crate::render::LastState;
+                        let last = if open { r.last_state(tab_id, region) } else { None };
+                        let keep = match last {
+                            Some(LastState::Shown) => {
+                                let (k, s) = (vp.scale_f64(), root.scroll as f32);
+                                crate::imagecodec::prefetch(&root.doc, s, s + (vp.window_size.1 as f64 / k) as f32, k);
+                                r.set_last_state(tab_id, LastState::Swapping(Instant::now()));
+                                crate::imagecodec::pending() > 0
+                            }
+                            Some(LastState::Swapping(t)) => crate::imagecodec::pending() > 0 && t.elapsed() < LAST_SWAP,
                             _ => false,
                         };
-                        if !part {
-                            r.paint_document(a, &mut root.doc, region);
+                        if keep && r.draw_last(tab_id, region) {
+                            again = true;
+                        } else {
+                            if last.is_some() {
+                                r.drop_last(tab_id);
+                            }
+                            let part = match partial {
+                                Some(crate::anim::damage::Damage::Rect(d)) => r.paint_document_partial(&mut root.doc, region, d),
+                                _ => false,
+                            };
+                            if !part {
+                                r.paint_document(a, &mut root.doc, region);
+                            }
                         }
                     }
                     None => a.enter(|| {
@@ -1222,10 +1269,20 @@ impl App {
                 // Held new tab: the blank initial canvas, not a half-styled page.
                 let shade = if !open { 0xffffff } else if tab.doc_req.is_some() { 0xf3f4f8 } else { 0xe8e8ec };
                 match self.renderer.as_mut() {
-                    Some(r) => r.fill(region, shade),
+                    // A hibernated tab just activated: its last frame; tick_js wakes it next.
+                    Some(r) => {
+                        if matches!(tab.state, State::Asleep(_)) && r.draw_last(tab_id, region) {
+                            r.set_last_state(tab_id, crate::render::LastState::Shown);
+                        } else {
+                            r.fill(region, shade);
+                        }
+                    }
                     None => content.iter_mut().for_each(|p| *p = shade),
                 }
             }
+        }
+        if again {
+            self.content_dirty = true;
         }
         // A navigation's first paint is its new document's: the previous page painting while
         // the document request is in flight does not count (quality gates measured 3 ms).
