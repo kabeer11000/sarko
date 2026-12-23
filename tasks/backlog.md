@@ -195,6 +195,9 @@ Measured with the bench + corpus, not by feel:
   `Symbol.toStringTag` -- corpus.md has the full table; rerun to verify fixes.
 
 ## Owner-reported site bugs
+- [done] P1 instagram.com login: WebCrypto AES-GCM was missing (branch instagram, tasks/compat.md).
+- [todo] P2 rest of WebCrypto: HMAC, AES-CBC/CTR, ECDSA/ECDH, RSA, PBKDF2/HKDF, wrapKey,
+  CryptoKey structured clone (webstd/crypto.js `REG`; only AES-GCM and digest today).
 - [todo] P2 <input>/<textarea> selection API (selectionStart/End, setSelectionRange, select) is a
   forms.js stub: blocks 592 editing/other exec-command-with-text-editor subtests (tasks/editing.md).
 - [todo] P2 iframe srcdoc reloads hang: 16 editing tests (delete-/insertparagraph-in-child-of-head/html)
