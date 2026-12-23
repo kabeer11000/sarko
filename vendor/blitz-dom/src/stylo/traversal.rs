@@ -49,9 +49,13 @@ impl crate::document::BaseDocument {
 
         let root = BlitzNode(self.nodes[self.root_node_id].first_element_child().unwrap());
 
-        self.stylist
-            .flush(&guards)
-            .process_style(root, Some(&self.snapshots));
+        // sarko patch: after a stylesheet change, restyled elements re-check their CSS
+        // animations (Gecko's ForCSSRuleChanges): an @keyframes added or changed for a name an
+        // element already uses otherwise never started or updated the animation.
+        let rules_changed = self.stylist.stylesheets_have_changed();
+        let invalidations = self.stylist.flush(&guards);
+        invalidations.process_style(root, Some(&self.snapshots));
+        self.scratch.counter_styles_changed |= invalidations.sarko_counter_styles_changed;
 
         // Mark actively animating nodes as dirty
         let mut sets = self.animations.sets.write();
@@ -104,7 +108,7 @@ impl crate::document::BaseDocument {
 
         // Build the style context used by the style traversal
         let context = SharedStyleContext {
-            traversal_flags: TraversalFlags::empty(),
+            traversal_flags: if rules_changed { TraversalFlags::ForCSSRuleChanges } else { TraversalFlags::empty() },
             stylist: &self.stylist,
             options: GLOBAL_STYLE_DATA.options.clone(),
             guards,

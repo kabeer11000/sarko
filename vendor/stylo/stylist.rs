@@ -963,15 +963,7 @@ impl Stylist {
     /// Returns the custom property registration for this property's name.
     /// https://drafts.css-houdini.org/css-properties-values-api-1/#determining-registration
     pub fn get_custom_property_registration(&self, name: &Atom) -> &PropertyDescriptors {
-        if let Some(registration) = self.custom_property_script_registry().get(name) {
-            return &registration.descriptors;
-        }
-        for (data, _) in self.iter_origins() {
-            if let Some(registration) = data.custom_property_registrations.get(name) {
-                return &registration.descriptors;
-            }
-        }
-        PropertyDescriptors::unregistered()
+        registration_of(&self.script_custom_properties, &self.cascade_data, name)
     }
 
     /// Returns custom properties with their registered initial values.
@@ -1126,6 +1118,12 @@ impl Stylist {
         let (flusher, mut invalidations) = self.stylesheets.flush(&self.device, guards, |origin| {
             &cascade_data.borrow_for_origin(origin).custom_media
         });
+        // sarko patch: see StylesheetInvalidationSet::sarko_global_rules.
+        let global_rules = std::mem::take(&mut invalidations.sarko_global_rules);
+        let old: Vec<SarkoInEffect> = global_rules
+            .iter()
+            .map(|rule| in_effect(&self.script_custom_properties, &self.cascade_data, guards.author, rule))
+            .collect();
 
         self.cascade_data
             .rebuild(
@@ -1138,6 +1136,16 @@ impl Stylist {
             .unwrap_or_else(|_| {
                 warn!("OOM in Stylist::flush");
             });
+
+        for (rule, old) in global_rules.iter().zip(&old) {
+            if in_effect(&self.script_custom_properties, &self.cascade_data, guards.author, rule) == *old {
+                continue;
+            }
+            match old {
+                SarkoInEffect::CounterStyle(_) => invalidations.sarko_counter_styles_changed = true,
+                SarkoInEffect::Property(_) => invalidations.invalidate_fully(),
+            }
+        }
 
         self.rebuild_initial_values_for_custom_properties();
         invalidations
@@ -5206,4 +5214,51 @@ pub fn needs_revalidation_for_testing(s: &Selector<SelectorImpl>) -> bool {
     };
     s.visit(&mut visitor);
     needs_revalidation
+}
+
+/// The registration in effect for custom property `name`: script registrations win over
+/// @property rules, then origins in cascade order.
+/// https://drafts.css-houdini.org/css-properties-values-api-1/#determining-registration
+fn registration_of<'a>(
+    script: &'a CustomPropertyScriptRegistry,
+    cascade_data: &'a DocumentCascadeData,
+    name: &Atom,
+) -> &'a PropertyDescriptors {
+    if let Some(registration) = script.get(name) {
+        return &registration.descriptors;
+    }
+    for (data, _) in cascade_data.iter_origins() {
+        if let Some(registration) = data.custom_property_registrations.get(name) {
+            return &registration.descriptors;
+        }
+    }
+    PropertyDescriptors::unregistered()
+}
+
+/// sarko patch: what is in effect for a global at-rule's name, compared before and after a
+/// flush (`StylesheetInvalidationSet::sarko_global_rules`).
+#[derive(PartialEq)]
+enum SarkoInEffect {
+    Property(PropertyDescriptors),
+    /// The serialized winning rule (CounterStyleRule has no PartialEq).
+    CounterStyle(Option<String>),
+}
+
+fn in_effect(
+    script: &CustomPropertyScriptRegistry,
+    cascade_data: &DocumentCascadeData,
+    guard: &SharedRwLockReadGuard,
+    rule: &crate::invalidation::stylesheets::SarkoGlobalRule,
+) -> SarkoInEffect {
+    use crate::invalidation::stylesheets::SarkoGlobalRule;
+    use crate::shared_lock::ToCssWithGuard;
+    match rule {
+        SarkoGlobalRule::Property(name) => SarkoInEffect::Property(registration_of(script, cascade_data, name).clone()),
+        SarkoGlobalRule::CounterStyle(name) => SarkoInEffect::CounterStyle(
+            cascade_data
+                .iter_origins()
+                .find_map(|(data, _)| data.extra_data.counter_styles.get(name))
+                .map(|rule| rule.read_with(guard).to_css_string(guard).into()),
+        ),
+    }
 }

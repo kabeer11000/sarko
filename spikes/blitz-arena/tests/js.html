@@ -370,6 +370,48 @@ body { font-family: sans-serif; margin: 20px }
   })());
   check('getComputedStyle from Stylo', getComputedStyle(grid).display === 'grid' && getComputedStyle(results).getPropertyValue('font-family').length > 0);
   check('offset/client geometry', grid.offsetWidth > 0 && grid.clientWidth > 0 && grid.offsetParent !== undefined);
+  check('style sheets keyed by attribute apply to existing elements', (() => {
+    const host = document.createElement('div'); host.setAttribute('dir', 'LTR'); host.innerHTML = '<p>x</p><span data-k>y</span><a href=#q>l</a><a>n</a>';
+    const other = document.createElement('div'); other.innerHTML = '<p>z</p><input>';
+    document.body.append(host, other);
+    other.lastChild.focus();
+    void host.offsetWidth; // styled before the sheets arrive
+    const st = document.createElement('style');
+    st.textContent = '[dir="ltr" i] { color: rgb(1, 1, 1) } [dir="ltr" i] p { color: rgb(2, 2, 2) } [data-k] { color: rgb(3, 3, 3) } [lang|=xx] { color: rgb(4, 4, 4) } :any-link { color: rgb(5, 5, 5) } :root { --gcs-root: 7 } :not(:root):focus { color: rgb(6, 6, 6) }';
+    document.head.appendChild(st);
+    const c = (e) => getComputedStyle(e).color;
+    const ok = c(host) === 'rgb(1, 1, 1)' && c(host.firstChild) === 'rgb(2, 2, 2)' && c(host.children[1]) === 'rgb(3, 3, 3)' && c(host.children[2]) === 'rgb(5, 5, 5)' && c(host.children[3]) !== 'rgb(5, 5, 5)'
+      && c(other.firstChild) !== 'rgb(2, 2, 2)' && c(other) !== 'rgb(1, 1, 1)'
+      && getComputedStyle(document.documentElement).getPropertyValue('--gcs-root').trim() === '7'
+      && c(other.lastChild) === 'rgb(6, 6, 6)' && c(other.firstChild) !== 'rgb(6, 6, 6)';
+    other.setAttribute('lang', 'xx-yy'); // attribute added after the sheet
+    const later = c(other) === 'rgb(4, 4, 4)';
+    host.remove(); other.remove(); st.remove();
+    return ok && later;
+  })());
+  check('@property rules added after styling apply; repeats change nothing', (() => {
+    const e = document.createElement('div'); document.body.appendChild(e);
+    void e.offsetWidth;
+    const v = () => getComputedStyle(e).getPropertyValue('--gcs-p').trim();
+    const before = v() === '';
+    const sheet = (init) => { const st = document.createElement('style'); st.textContent = `@property --gcs-p { syntax: '<length>'; inherits: false; initial-value: ${init} }`; document.head.appendChild(st); return st; };
+    const a = sheet('7px'); const first = v() === '7px';
+    const b = sheet('7px'); const same = v() === '7px';
+    const c = sheet('9px'); const changed = v() === '9px';
+    c.remove(); const back = v() === '7px';
+    a.remove(); b.remove(); e.remove();
+    return before && first && same && changed && back;
+  })());
+  check('@keyframes added after styling reach elements naming them', (() => {
+    const e = document.createElement('div'); e.style.animation = 'gcs-k 100s linear'; document.body.appendChild(e);
+    const o = document.createElement('div'); document.body.appendChild(o);
+    void e.offsetWidth;
+    const before = getComputedStyle(e).color !== 'rgb(8, 8, 8)';
+    const st = document.createElement('style'); st.textContent = '@keyframes gcs-k { from { color: rgb(8, 8, 8) } to { color: rgb(8, 8, 8) } }'; document.head.appendChild(st);
+    const after = getComputedStyle(e).color === 'rgb(8, 8, 8)' && getComputedStyle(o).color !== 'rgb(8, 8, 8)';
+    e.remove(); o.remove(); st.remove();
+    return before && after;
+  })());
   check('getComputedStyle without layout, then layout', (() => {
     const st = document.createElement('style'); st.textContent = '.gcs1 { color: rgb(1, 2, 3); width: 40px; display: block }'; document.head.appendChild(st);
     const e = document.createElement('div'); document.body.appendChild(e);

@@ -544,6 +544,9 @@ pub(crate) struct DocumentScratch {
     pub(crate) keyed_children: Vec<((i32, i32), NodeId)>,
     /// sarko patch: list markers and counter text from the last counter walk.
     pub(crate) counters: crate::layout::counters::CounterCache,
+    /// sarko patch: an @counter-style in effect changed (Stylo's flush): the next counter walk
+    /// runs even if no box is constructed.
+    pub(crate) counter_styles_changed: bool,
 }
 
 bitflags! {

@@ -213,6 +213,63 @@ change, then offsetWidth must still see the new width; inline style and inherita
 new child). Gates: --selftest, --jstest 83/0, --jsrevive, --interaction, --anim 31/0,
 --forms 44/0, --media 18/0.
 
+## Round 4 (after master c5bf968c): the first style of new subtrees
+
+### 10. Where Reddit's forced reflows go
+New diagnostics: SARKO_FORCED_LOG now splits each full forced reflow into style and the rest
+(it runs the style pass alone first, only with the log on), and SARKO_STYLE_STATS=1 prints
+Stylo's traversal statistics (elements styled / matched / shared, time) for every traversal
+over 50 elements. One Reddit load: forced reflows 1268 ms, of which style 1082 ms and box
+construction + layout only 187 ms. Style sharing hits 38% (13685 shared of 36281 styled;
+traversal is sequential). Ten traversals over 15 ms make most of it, the last three restyling
+the whole document (~7600 elements, ~300 ms each).
+
+Why whole-document restyles (SARKO_INVAL_LOG-style temporary logging, removed again):
+1. Stylesheet insertions that Stylo's invalidation could not target (fixed in 11): selectors
+   keyed only by attribute (`[dir="ltr" i]`), `:any-link`, `::placeholder`,
+   `:not(:root):fullscreen`, `:root`; `@property` and `@counter-style` rules repeated in ~30
+   component sheets; `@keyframes` (Servo's device answers "maybe referenced" for every name).
+   ~44 full restyles per load before, ~5 after.
+2. The bigger one, still open: child-list changes under a parent whose children matched a
+   later-sibling selector (`HAS_SLOW_SELECTOR_LATER_SIBLINGS`; Tailwind's
+   `.[&.hidden~*]:block.hidden ~ *`). An element inserted with no earlier element sibling
+   (mutator.rs `restyle_for_child_list_change`, `front_change`) restyles the parent's whole
+   subtree: on Reddit a `<slot>` holding ~7500 elements (94 hints per load) and
+   `shreddit-app` (39). Gecko does the same; Chrome keeps sibling invalidation sets. Next
+   step: build, per stylist, the keys (class / id / attribute / tag) of the compound left of
+   every `~`/`+` combinator (any keyless one keeps today's behaviour), and restyle later
+   siblings only when an inserted or removed element carries one of those keys.
+
+### 11. Targeted stylesheet invalidation (vendor/stylo invalidation/stylesheets.rs, stylist.rs)
+- Attribute keys: a selector whose key compound has no id, class or tag is keyed by the
+  attribute name; `::placeholder` by `placeholder`; elements carrying it restyle.
+- `:root` restyles the root element; state pseudo-classes (`:hover`, `:fullscreen`,
+  `:any-link`, ...) restyle elements in that state now (Blitz matches every one of them by
+  element state or not at all). States or attributes changed in the same flush are covered
+  by snapshot invalidation, which runs against the flushed stylist.
+- `@property` / `@counter-style`: the names are collected and `Stylist::flush` compares what
+  is in effect for each name before and after the rebuild (`SarkoInEffect`: descriptors,
+  or the serialized counter-style rule). Unchanged: nothing. A changed registration
+  invalidates fully; a changed counter style only re-runs the counter walk
+  (`DocumentScratch::counter_styles_changed`), since computed values never depend on
+  counter styles (markers and counter() text are made at layout).
+- `@keyframes`: elements (or eager pseudos) whose computed animation-name lists the name
+  restyle.
+- Bug fixed on the way: Blitz always traversed with empty traversal flags, so an
+  `@keyframes` added or changed for a name an element already used never started or
+  updated the animation (full restyle or not). Traversals after a stylesheet change now set
+  `ForCSSRuleChanges`, as Gecko does.
+Checks (`--jstest`, 88/0): "style sheets keyed by attribute apply to existing elements"
+(attributes, `[lang|=]` added later, `:any-link`, `:root`, `:focus`), "@property rules
+added after styling apply; repeats change nothing" (first, identical, changed, removed),
+"@keyframes added after styling reach elements naming them" (fails on the old traversal
+flags). Gates: --selftest, --jsrevive, --interaction, --anim 31/0, --forms 44/0, --media 18/0.
+
+Reddit, 2 rounds alternating against 7ef4b3ae (PC loaded: base itself moved from 6.5 to
+7.9 s): load 7870 -> 8571 ms (ranges [7436, 8304] vs [7492, 9649]), idle 199 -> 200, vis
+82 = 82. No gain shown yet: the sibling restyles (10.2) restyle the same elements in the
+same flushes. Elements styled per load stay ~36.5k until 10.2 is done.
+
 ## Overlap with other streams
 - tab-economy (event-driven loop): `App::anim_frames.due` is a reason to wake the loop for the
   next display frame (a frame due only to CSS animations; browser.rs resolves it with

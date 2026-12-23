@@ -14,6 +14,7 @@ use crate::data::ElementData;
 use crate::derives::*;
 use crate::device::Device;
 use crate::dom::{TDocument, TElement, TNode};
+use dom::ElementState; // sarko patch
 use crate::invalidation::element::element_wrapper::{ElementSnapshot, ElementWrapper, Snapshots};
 use crate::invalidation::element::restyle_hints::RestyleHint;
 use crate::selector_map::{MaybeCaseInsensitiveHashMap, PrecomputedHashMap, PrecomputedHashSet};
@@ -61,6 +62,15 @@ enum Invalidation<'a> {
         name: &'a SelectorLocalName,
         lower_name: &'a SelectorLocalName,
     },
+    /// sarko patch: the root element (`:root`).
+    Root,
+    /// sarko patch: an element in any of the given states (`:hover`, `:fullscreen`).
+    State(ElementState),
+    /// sarko patch: an element carrying an attribute with a given name (`[dir="ltr" i]`).
+    AttrName {
+        name: &'a SelectorLocalName,
+        lower_name: &'a SelectorLocalName,
+    },
 }
 
 impl Invalidation<'_> {
@@ -71,12 +81,17 @@ impl Invalidation<'_> {
     fn is_id_or_class(&self) -> bool {
         matches!(*self, Invalidation::ID(..) | Invalidation::Class(..))
     }
+
+    fn is_state(&self) -> bool {
+        matches!(*self, Invalidation::State(..) | Invalidation::AttrName { .. })
+    }
 }
 
 /// Whether we should invalidate just the element, or the whole subtree within
 /// it.
-#[derive(Clone, Copy, Debug, Eq, MallocSizeOf, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Default, Eq, MallocSizeOf, Ord, PartialEq, PartialOrd)]
 enum InvalidationKind {
+    #[default]
     None = 0,
     Element,
     Scope,
@@ -110,6 +125,28 @@ impl InvalidationKind {
 #[derive(Debug, Default, MallocSizeOf)]
 pub struct StylesheetInvalidationSet {
     buckets: SimpleBucketsMap<InvalidationKind>,
+    /// sarko patch: invalidations keyed by attribute name, for selectors whose key compound
+    /// has no id, class or tag (`[dir="ltr" i]`). Without it such a selector made the whole
+    /// document restyle: Reddit adds ~30 component sheets holding one, ~250 ms each.
+    attr_names: PrecomputedHashMap<SelectorLocalName, InvalidationKind>,
+    /// sarko patch: `:root` keys, and state pseudo-class keys (the union of their states,
+    /// with the strongest kind among them).
+    root: InvalidationKind,
+    states: u64, // ElementState bits (it has no Default)
+    states_kind: InvalidationKind,
+    /// sarko patch: names of inserted @property and @counter-style rules. `Stylist::flush`
+    /// invalidates fully only if one changed what is in effect for its name; the same rule
+    /// added again (Reddit repeats them in ~30 component sheets) changes nothing.
+    pub sarko_global_rules: Vec<SarkoGlobalRule>,
+    /// sarko patch: an @counter-style in effect changed. Computed values never depend on
+    /// counter styles (markers and counter() text are made at layout), so this asks the
+    /// embedder to redo its counter text instead of restyling.
+    pub sarko_counter_styles_changed: bool,
+    /// sarko patch: names of inserted @keyframes rules: elements (or their eager pseudos)
+    /// whose computed animation-name lists one restyle. Servo's device cannot tell whether a
+    /// name is referenced, so each @keyframes restyled the whole document (Reddit: 11 times,
+    /// ~300 ms each once the page is built).
+    animation_names: PrecomputedHashSet<Atom>,
     style_fully_invalid: bool,
     /// The difference between the old and new cascade data, incrementally collected until flush()
     /// returns it.
@@ -126,6 +163,9 @@ impl StylesheetInvalidationSet {
     pub fn invalidate_fully(&mut self) {
         debug!("StylesheetInvalidationSet::invalidate_fully");
         self.buckets.clear();
+        self.attr_names.clear();
+        self.animation_names.clear();
+        (self.root, self.states, self.states_kind) = (InvalidationKind::None, 0, InvalidationKind::None);
         self.style_fully_invalid = true;
     }
 
@@ -184,16 +224,26 @@ impl StylesheetInvalidationSet {
         debug!(" > style_fully_invalid: {}", self.style_fully_invalid);
     }
 
+    /// sarko patch: whether any attribute, `:root` or state key was collected.
+    fn sarko_has_keys(&self) -> bool {
+        !self.attr_names.is_empty()
+            || self.root != InvalidationKind::None
+            || self.states != 0
+            || !self.animation_names.is_empty()
+    }
+
     /// Returns whether there's no invalidation to process.
     pub fn is_empty(&self) -> bool {
         !self.style_fully_invalid
             && self.buckets.is_empty()
+            && !self.sarko_has_keys()
             && self.cascade_data_difference.is_empty()
     }
 
     fn invalidation_kind_for<E>(
         &self,
         element: E,
+        data: &ElementData,
         snapshot: Option<&Snapshot>,
         quirks_mode: QuirksMode,
     ) -> InvalidationKind
@@ -244,6 +294,27 @@ impl StylesheetInvalidationSet {
             kind.add(self.buckets.local_names.get(element.local_name()));
         }
 
+        // An attribute changed in this flush is covered by the snapshot invalidation, which
+        // runs against the flushed stylist (new rules included); here only current ones count.
+        if !self.attr_names.is_empty() && !kind.is_scope() {
+            element.each_attr_name(|name| kind.add(self.attr_names.get(name)));
+        }
+        if self.root != InvalidationKind::None && selectors::Element::is_root(&element) {
+            kind |= self.root;
+        }
+        if element.state().bits() & self.states != 0 {
+            kind |= self.states_kind;
+        }
+        if !self.animation_names.is_empty() && kind == InvalidationKind::None {
+            let pseudos = data.styles.pseudos.as_optional_array().into_iter().flatten().flatten();
+            let refers = data.styles.get_primary().into_iter().chain(pseudos).any(|style| {
+                style.get_ui().animation_name_iter().any(|n| n.as_atom().is_some_and(|a| self.animation_names.contains(a)))
+            });
+            if refers {
+                kind = InvalidationKind::Element;
+            }
+        }
+
         kind
     }
 
@@ -274,7 +345,7 @@ impl StylesheetInvalidationSet {
             }
         }
 
-        if self.buckets.is_empty() {
+        if self.buckets.is_empty() && !self.sarko_has_keys() {
             debug!("process_invalidations: empty invalidation set");
             return false;
         }
@@ -320,7 +391,7 @@ impl StylesheetInvalidationSet {
         let element_wrapper = snapshots.map(|s| ElementWrapper::new(element, s));
         let snapshot = element_wrapper.as_ref().and_then(|e| e.snapshot());
 
-        match self.invalidation_kind_for(element, snapshot, quirks_mode) {
+        match self.invalidation_kind_for(element, &data, snapshot, quirks_mode) {
             InvalidationKind::None => {},
             InvalidationKind::Element => {
                 debug!(
@@ -383,6 +454,35 @@ impl StylesheetInvalidationSet {
             },
             Component::ID(ref id) if invalidation.is_none_or(|s| !s.is_id()) => {
                 *invalidation = Some(Invalidation::ID(id));
+            },
+            // sarko patch: the weakest key, only when the compound has nothing else.
+            Component::AttributeInNoNamespaceExists {
+                ref local_name,
+                ref local_name_lower,
+            } if invalidation.is_none() => {
+                *invalidation = Some(Invalidation::AttrName { name: local_name, lower_name: local_name_lower });
+            },
+            Component::AttributeInNoNamespace { ref local_name, .. } if invalidation.is_none() => {
+                *invalidation = Some(Invalidation::AttrName { name: local_name, lower_name: local_name });
+            },
+            Component::AttributeOther(ref attr) if invalidation.is_none() => {
+                *invalidation = Some(Invalidation::AttrName { name: &attr.local_name, lower_name: &attr.local_name_lower });
+            },
+            // sarko patch: `::placeholder` only renders for elements with a placeholder.
+            #[cfg(feature = "servo")]
+            Component::PseudoElement(crate::selector_parser::PseudoElement::Placeholder)
+                if invalidation.is_none() =>
+            {
+                static PLACEHOLDER: SelectorLocalName = local_name!("placeholder");
+                *invalidation = Some(Invalidation::AttrName { name: &PLACEHOLDER, lower_name: &PLACEHOLDER });
+            },
+            Component::Root if invalidation.is_none_or(|s| s.is_state()) => {
+                *invalidation = Some(Invalidation::Root);
+            },
+            // sarko patch: a state pseudo-class (:hover, :fullscreen, :any-link, ...) matches
+            // only elements in that state now (states changed in this flush: snapshots).
+            Component::NonTSPseudoClass(ref pc) if invalidation.is_none() && !pc.state_flag().is_empty() => {
+                *invalidation = Some(Invalidation::State(pc.state_flag()));
             },
             _ => {
                 // Ignore everything else, at least for now.
@@ -499,6 +599,19 @@ impl StylesheetInvalidationSet {
                 insert_local_name(&mut self.buckets.local_names, name, kind)
                     && (name == lower_name
                         || insert_local_name(&mut self.buckets.local_names, lower_name, kind))
+            },
+            Invalidation::Root => {
+                self.root |= kind;
+                true
+            },
+            Invalidation::State(state) => {
+                self.states |= state.bits();
+                self.states_kind |= kind;
+                true
+            },
+            Invalidation::AttrName { name, lower_name } => {
+                insert_local_name(&mut self.attr_names, name, kind)
+                    && (name == lower_name || insert_local_name(&mut self.attr_names, lower_name, kind))
             },
         }
     }
@@ -660,14 +773,18 @@ impl StylesheetInvalidationSet {
                 }
                 let keyframes_rule = lock.read_with(guard);
                 if device.animation_name_may_be_referenced(&keyframes_rule.name) {
-                    debug!(
-                        " > Found @keyframes rule potentially referenced \
-                         from the page, marking the whole tree invalid."
-                    );
-                    self.invalidate_fully();
+                    // sarko patch: restyle the elements naming it (animation_names), not all.
+                    self.animation_names.insert(keyframes_rule.name.as_atom().clone());
                 } else {
                     // Do nothing, this animation can't affect the style of existing elements.
                 }
+            },
+            Property(ref registration) if !is_generic_change => {
+                self.sarko_global_rules.push(SarkoGlobalRule::Property(registration.name.0.clone()));
+            },
+            CounterStyle(ref rule) if !is_generic_change => {
+                let name = rule.read_with(guard).name().0.clone();
+                self.sarko_global_rules.push(SarkoGlobalRule::CounterStyle(name));
             },
             CounterStyle(..) | Property(..) | FontFeatureValues(..) | FontPaletteValues(..) => {
                 debug!(" > Found unsupported rule, marking the whole subtree invalid.");
@@ -743,4 +860,14 @@ where
         invalidated_descendants(element);
     }
     self_invalid || any_children_invalid
+}
+
+/// sarko patch: a global at-rule whose insertion invalidates only if it changes what is in
+/// effect for its name (see `StylesheetInvalidationSet::sarko_global_rules`).
+#[derive(Debug, MallocSizeOf)]
+pub enum SarkoGlobalRule {
+    /// An @property rule's custom property name.
+    Property(Atom),
+    /// An @counter-style rule's name.
+    CounterStyle(Atom),
 }

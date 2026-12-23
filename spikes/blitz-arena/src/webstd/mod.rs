@@ -70,6 +70,12 @@ fn forced(doc: &mut BaseDocument, layout: bool) {
     }
     static LOG: AtomicU8 = AtomicU8::new(2);
     let t = env_flag(&LOG, "SARKO_FORCED_LOG").then(std::time::Instant::now);
+    // With the log on, a full reflow runs style alone first, so the log splits style from
+    // box construction + layout (the second traversal only revisits damaged elements).
+    let style_us = t.filter(|_| layout).map(|t| {
+        doc.sarko_resolve_style_forced();
+        t.elapsed().as_micros()
+    });
     if layout {
         doc.sarko_resolve_forced();
         doc.forced_layout_key = (doc.change_gen(), turn);
@@ -81,7 +87,8 @@ fn forced(doc: &mut BaseDocument, layout: bool) {
         let at = std::panic::Location::caller();
         let us = t.elapsed().as_micros();
         let what = if layout { "" } else { " style" };
-        crate::arena::outside(|| eprintln!("[forced{what}] {}:{} turn {turn} {us} us", at.file(), at.line()));
+        let split = style_us.map_or(0, |s| s);
+        crate::arena::outside(|| eprintln!("[forced{what}] {}:{} turn {turn} {us} us style {split} us", at.file(), at.line()));
     }
 }
 
