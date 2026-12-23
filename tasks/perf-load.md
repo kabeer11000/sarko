@@ -454,3 +454,20 @@ rounds; new also carries the IDB/XHR JS changes): GitHub idle 15.5/20.6 -> 20.6/
 - Found: GitHub private memory 507 -> 740 MB against scripts/gate's stored baseline on both
   builds (pre-existing since the baseline; bisect next). Wikipedia idle 100-150 ms/s vs Edge 19
   remains the top idle target.
+
+## 2026-12-24: load-time experiments (lead), not landed
+GitHub replay, main thread during load (SARKO_PROF_MAIN, 2 s): JS compile (stencil::stencil)
+21.5% (~430 ms; modules parse nearly all functions eagerly), script run ~25%; the network is
+not the bottleneck (every request completes within a few ms of starting; the gaps are the page
+thread busy).
+- Background compiles (compile on helper threads when a script arrives, decode on run):
+  GitHub load median 1818 -> 1336 ms, FCP 432 -> 262 (3 alternating runs). REVERTED: unsafe.
+  SpiderMonkey's process globals are per-tab "worlds" swapped on enter (js_sm/world.rs); the
+  frontend on a helper thread uses them (globalSharedScriptDataTableHolder: --jsrevive's world
+  audit found its storage allocated outside every arena) while the page thread may switch
+  worlds. Needs either a frontend with no world statics (audit what CompileModuleScriptToStencil
+  touches: shared script data table, atoms) or compiling in a dedicated world (its own statics
+  copy, locked against page-thread world switches). Code not kept;
+  ~150 lines in js_sm/stencil.rs (Pending jobs, in-flight set + condvar, wait on miss).
+- <link rel=modulepreload> fetched into the module graph: chunks requested at 15 ms instead
+  of ~380, but load got slower (with background compiles: 1092 -> 1292 ms median of 3). Not kept.
