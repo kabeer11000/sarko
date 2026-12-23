@@ -212,13 +212,7 @@ impl Shadow {
                 h
             }
         };
-        let have = doc.get_node(holder).map(|n| n.children.to_vec()).unwrap_or_default();
-        if have != rest {
-            for c in have.into_iter().chain(rest.iter().copied()) {
-                detach(doc, c);
-            }
-            doc.mutate().append_children(holder, rest);
-        }
+        sync_children(doc, holder, rest);
     }
     /// Recompute slot assignment for `host` and make the native (composed) tree match.
     pub(crate) fn distribute(&mut self, doc: &mut BaseDocument, host: u64) {
@@ -273,18 +267,38 @@ impl Shadow {
                 Some(v) => v.clone(),
                 None => self.fallback[&s.as_u64()].iter().map(|&k| nid(k)).collect(),
             };
-            let have = doc.get_node(s).map(|n| n.children.to_vec()).unwrap_or_default();
-            if have != want {
-                for c in have.into_iter().chain(want.iter().copied()) {
-                    detach(doc, c);
-                }
-                doc.mutate().append_children(s, &want);
-            }
+            sync_children(doc, s, &want);
         }
         // Approximate style scoping for <style> elements of this shadow tree (styles.rs).
         let found = doc.query_selector_all_in(rid, "style").map(|v| v.to_vec()).unwrap_or_default();
         let styles = in_tree(self, doc, found);
         self.scope_styles(doc, host, rid, &styles);
+    }
+}
+
+/// Make `parent`'s children exactly `want`, in order, moving only the nodes out of place. A
+/// moved subtree restyles in full; re-appending every child on each change restyled Reddit's
+/// whole page (~7000 elements in one slot) whenever one more light child was assigned.
+fn sync_children(doc: &mut BaseDocument, parent: NodeId, want: &[NodeId]) {
+    let have = doc.get_node(parent).map(|n| n.children.to_vec()).unwrap_or_default();
+    if have == want {
+        return;
+    }
+    let keep: std::collections::HashSet<NodeId> = want.iter().copied().collect();
+    for &c in have.iter().filter(|c| !keep.contains(c)) {
+        detach(doc, c);
+    }
+    for (i, &w) in want.iter().enumerate() {
+        if doc.get_node(parent).and_then(|n| n.children.get(i)) == Some(&w) {
+            continue;
+        }
+        detach(doc, w);
+        let anchor = doc.get_node(parent).and_then(|n| n.children.get(i).copied());
+        let mut m = doc.mutate();
+        match anchor {
+            Some(a) => m.insert_nodes_before(a, &[w]),
+            None => m.append_children(parent, &[w]),
+        }
     }
 }
 
