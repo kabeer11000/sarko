@@ -75,7 +75,7 @@ fn in_process(app: &mut App, url: &str) -> Value {
     json!({
         "backend": backend, "frame_ms": r2(median(&times)), "frame_p90_ms": r2(p90(&times)),
         "tab_mb": r2(arena_mb), "idle_cpu_ms_per_s": r2(idle_cpu),
-        "hibernate_ms": hib.as_ref().map_or(Value::Null, |(m, _)| r2(*m)), "snapshot_mb": hib.as_ref().map_or(Value::Null, |(_, b)| r2(*b as f64 / MIB)),
+        "hibernate_ms": hib.as_ref().map_or(Value::Null, |(m, _, _)| r2(*m)), "snapshot_mb": hib.as_ref().map_or(Value::Null, |(_, b, _)| r2(*b as f64 / MIB)),
         "revive_ms": if woke.is_ok() { r2(revive_ms) } else { Value::Null },
     })
 }

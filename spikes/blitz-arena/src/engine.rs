@@ -605,7 +605,8 @@ impl App {
         let res = match file {
             Some(f) => a.hibernate_kept(f, self.exiting),
             None if self.exiting => a.hibernate_durable(&path).map(|h| (h, false)),
-            None => a.hibernate(&path).map(|h| (h, false)),
+            // The snapshot is written on a thread (src/arena_snapshot.rs write_later).
+            None => a.hibernate_later(&path).map(|h| (h, false)),
         };
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         match res {

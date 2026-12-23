@@ -750,7 +750,7 @@ mod snapshot;
 // Releasing hibernated memory on a background thread (arena_release.rs).
 #[path = "arena_release.rs"]
 mod release;
-use release::{unmap_backing, wait_released};
+use release::{closed, releasing, unmap_backing, unmapped, wait_released};
 
 #[cfg(test)]
 #[path = "arena_tests.rs"]

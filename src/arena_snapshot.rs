@@ -42,6 +42,7 @@ static ZERO: [u8; GRAN] = [0; GRAN];
 const MAX_WRITE: usize = 1 << 20;
 
 /// Stored chunks and page states of a snapshot.
+#[derive(Clone)]
 pub(super) struct SnapLayout {
     runs: Vec<(usize, usize, usize)>, // (first chunk, count, first file chunk) of stored chunks
     pages: Vec<(usize, usize, u32)>,  // (offset, len, state), covering [0, len)
@@ -322,16 +323,23 @@ impl Arena {
     /// in the OS cache but not flushed: fine for reviving within this boot. An arena revived
     /// from `path` rewrites only what changed since (module docs).
     pub fn hibernate(self, path: &Path) -> io::Result<Hibernated> {
-        self.hibernate_inner(path, false)
+        self.hibernate_inner(path, false, false)
+    }
+
+    /// `hibernate` that returns before a full snapshot is written (`write_later`): for the
+    /// browser's tabs. Callers that hand the file to another process first call
+    /// `Hibernated::wait_written`.
+    pub fn hibernate_later(self, path: &Path) -> io::Result<Hibernated> {
+        self.hibernate_inner(path, false, true)
     }
 
     /// Like `hibernate`, but flushed to disk (for snapshots that must survive a power cut,
     /// e.g. on exit).
     pub fn hibernate_durable(self, path: &Path) -> io::Result<Hibernated> {
-        self.hibernate_inner(path, true)
+        self.hibernate_inner(path, true, false)
     }
 
-    fn hibernate_inner(self, path: &Path, durable: bool) -> io::Result<Hibernated> {
+    fn hibernate_inner(self, path: &Path, durable: bool, later: bool) -> io::Result<Hibernated> {
         let compacting = matches!(&self.backing, Backing::View { snap, .. } if snap.path.as_deref() == Some(path));
         let this = match self.in_place(Some(path), durable)? {
             Ok(h) => return Ok(h),
@@ -339,6 +347,9 @@ impl Arena {
         };
         let tmp = path.with_extension("tmp");
         let file = os::open_rwx(&tmp, true)?;
+        if later && !durable {
+            return this.write_later(file, tmp, path);
+        }
         let (claim, info) = this.write_full(&file, durable)?;
         if compacting {
             wait_released(claim.0, true); // a file with an open mapping cannot be replaced
@@ -422,6 +433,29 @@ impl Arena {
     /// handle from its broker and needs no file system access of its own.
     pub fn hibernate_to(self, f: File, durable: bool) -> io::Result<Hibernated> {
         Ok(Hibernated { claim: self.write_full(&f, durable)?.0, kept: None })
+    }
+
+    /// `hibernate` of a full snapshot with the writing on the `arena-write` thread: the plan
+    /// (which pages to store) is made here, the arena then stays mapped, untouched, until the
+    /// job has written it into `tmp`, unmapped it and renamed `tmp` to `path`. Writing costs
+    /// about 1 ms per MB of snapshot (YouTube: 170-300 ms), which a hibernate need not wait for
+    /// (tasks/revive-quality.md). Mapping the slot again (`wait_released`) and reading the
+    /// file (`Hibernated::user_word`) wait for the job; if it failed, they report an error and
+    /// the tab reloads from its URL.
+    fn write_later(mut self, file: File, tmp: PathBuf, path: &Path) -> io::Result<Hibernated> {
+        let (h, base, len) = self.prepare();
+        let slot = self.slot();
+        // Safety: the slot is mapped and quiescent (module rules: between tasks).
+        let p = unsafe { plan(h, base, len, None) };
+        // As `write` lays it out: the data chunks, the table, the 16-byte footer.
+        let file_len = (p.data_chunks * GRAN + 8 + 12 * (p.layout.runs.len() + p.layout.pages.len()) + 16) as u64;
+        let info = SnapInfo { slot, len, layout: p.layout.clone(), data_chunks: p.data_chunks, file_len };
+        let job = WriteJob { slot, base, plan: p, file: file.try_clone()?, tmp, path: path.to_path_buf(), backing: std::mem::replace(&mut self.backing, Backing::Gone) };
+        WRITE_FAILED[slot].store(false, Ordering::Release);
+        releasing(slot);
+        static WORKER: Worker<WriteJob> = std::sync::OnceLock::new();
+        background(&WORKER, "arena-write", job);
+        Ok(Hibernated { claim: self.claim.take().unwrap(), kept: Some(Kept { path: path.to_path_buf(), file, writable: true, info }) })
     }
 
     /// Write the whole snapshot into an empty file and release the arena.
@@ -512,6 +546,49 @@ fn read_info_from(f: File, name: &str) -> io::Result<(File, SnapInfo)> {
     Ok((f, SnapInfo { slot, len, layout, data_chunks, file_len }))
 }
 
+/// Per slot: the last background write (`write_later`) failed.
+static WRITE_FAILED: [std::sync::atomic::AtomicBool; MAX_SLOTS] = [const { std::sync::atomic::AtomicBool::new(false) }; MAX_SLOTS];
+
+/// A full snapshot written on the `arena-write` thread (`Arena::write_later`); its work is
+/// its drop.
+struct WriteJob {
+    slot: usize,
+    base: usize,
+    plan: Plan,
+    file: File,
+    tmp: PathBuf,
+    path: PathBuf,
+    backing: Backing,
+}
+
+// Safety: the arena's memory and handles belong to this job alone until it unmaps them (the
+// tab is asleep: nothing runs in or reads the slot), and files may be written from any thread.
+unsafe impl Send for WriteJob {}
+
+impl Drop for WriteJob {
+    fn drop(&mut self) {
+        // Safety: the slot stays mapped and untouched until the unmap below.
+        let written = unsafe { write(&self.file, self.base, &self.plan, 0) };
+        let open = unmap_backing(self.slot, std::mem::replace(&mut self.backing, Backing::Gone));
+        drop(open); // closes a file the arena was revived from: `path` can be replaced now
+        let renamed = written.and_then(|_| std::fs::rename(&self.tmp, &self.path));
+        if renamed.is_err() {
+            WRITE_FAILED[self.slot].store(true, Ordering::Release);
+        }
+        unmapped(self.slot);
+        closed(self.slot);
+    }
+}
+
+/// Wait for a background write of `slot` (`write_later`); Err if it failed.
+fn written(slot: usize) -> io::Result<()> {
+    wait_released(slot, false);
+    if WRITE_FAILED[slot].load(Ordering::Acquire) {
+        return Err(io::Error::other("writing the snapshot failed"));
+    }
+    Ok(())
+}
+
 impl Hibernated {
     /// Claim the slot recorded in a snapshot file (e.g. at session restore).
     /// The file stays open (with its table) for the revive.
@@ -525,10 +602,16 @@ impl Hibernated {
         self.claim.0
     }
 
+    /// Wait until the snapshot is on file (`Arena::hibernate_later` writes it on a thread).
+    pub fn wait_written(&self) -> io::Result<()> {
+        written(self.claim.0)
+    }
+
     /// Embedder word `i` (`user_word`) as the snapshot stored it, read from the kept file
     /// without mapping anything: a caller can check whose snapshot this is before reviving it.
     pub fn user_word(&self, i: usize) -> io::Result<usize> {
         let k = self.kept.as_ref().ok_or_else(|| io::Error::other("snapshot file not open"))?;
+        written(self.claim.0)?;
         let mut b = [0u8; 8];
         // File chunk 0 is address chunk 0, so the header sits at offset 0.
         read_at(&k.file, &mut b, (std::mem::offset_of!(Header, user) + i * 8) as u64)?;
@@ -580,7 +663,7 @@ impl Hibernated {
         if info.slot != self.claim.0 {
             return Err(io::Error::other("snapshot belongs to another slot"));
         }
-        wait_released(info.slot, false);
+        written(info.slot)?;
         let base = slot_base(info.slot);
         // Safety: the claim makes the slot ours and `wait_released` made its address range free.
         let view = unsafe { os::map_snapshot(&file, base, info.len, &info.layout.runs, &info.layout.pages)? };

@@ -171,17 +171,27 @@ fn wait_idle(app: &mut App, cap: Duration) -> bool {
     }
 }
 
-/// app.sleep, retried while the tab still has requests in flight.
-fn sleep_tab(app: &mut App, i: usize, cap: Duration) -> Result<(f64, usize), String> {
+/// app.sleep, retried while the tab still has requests in flight: (ms the hibernate took on
+/// this thread, arena bytes, ms until the snapshot was also written: the browser writes it on
+/// a thread, src/arena_snapshot.rs write_later). Returns once it is written, so the file and
+/// the freed memory can be measured.
+fn sleep_tab(app: &mut App, i: usize, cap: Duration) -> Result<(f64, usize, f64), String> {
     let t0 = Instant::now();
     loop {
+        let t = Instant::now();
         match app.sleep(i) {
             Err(e) if e.contains("loading") && t0.elapsed() < cap => {
                 app.pump_network();
                 app.tick_js();
                 std::thread::sleep(Duration::from_millis(10));
             }
-            r => return r,
+            Ok((ms, bytes)) => {
+                if let State::Asleep(h) = &app.tabs[i].state {
+                    h.wait_written().map_err(|e| e.to_string())?;
+                }
+                return Ok((ms, bytes, t.elapsed().as_secs_f64() * 1000.0));
+            }
+            Err(e) => return Err(e),
         }
     }
 }
@@ -383,7 +393,7 @@ fn markdown(r: &Value) -> String {
         for d in h["disks"].as_array().into_iter().flatten() {
             let _ = writeln!(s, "- disk {}: `{}` ({})", f(&d["name"]), f(&d["path"]), f(&d["fs"]));
         }
-        let _ = writeln!(s, "\n| page | disk | arena MB | snapshot MB | hibernate | re-hibernate | revive | revive 200 ms later | 1st paint after revive | pixels | child revive | child 1st paint | child px differing (max diff) | child boot | child wall |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+        let _ = writeln!(s, "\n| page | disk | arena MB | snapshot MB | hibernate | written | re-hibernate | revive | revive 200 ms later | 1st paint after revive | pixels | child revive | child 1st paint | child px differing (max diff) | child boot | child wall |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
         for p in h["pages"].as_array().into_iter().flatten() {
             if let Some(e) = p.get("error") {
                 let _ = writeln!(s, "| {} | - | {} | {} ||||||||||||", f(&p["name"]), f(&p["arena_used_mb"]), f(e));
@@ -394,8 +404,8 @@ fn markdown(r: &Value) -> String {
                 let err = d.get("error").or(c.get("error")).map(|e| format!(" ({})", f(e))).unwrap_or_default();
                 let _ = writeln!(
                     s,
-                    "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {}{err} |",
-                    f(&p["name"]), f(&d["name"]), f(&p["arena_used_mb"]), f(&d["snapshot_mb"]), f(&d["hibernate_ms"]), f(&d["rehibernate_ms"]), f(&d["revive_ms"]), f(&d["revive_idle_ms"]),
+                    "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {}{err} |",
+                    f(&p["name"]), f(&d["name"]), f(&p["arena_used_mb"]), f(&d["snapshot_mb"]), f(&d["hibernate_ms"]), f(&d["hibernate_written_ms"]), f(&d["rehibernate_ms"]), f(&d["revive_ms"]), f(&d["revive_idle_ms"]),
                     f(&d["first_paint_after_revive_ms"]), f(&d["pixels_equal"]), f(&c["revive_ms"]), f(&c["first_paint_ms"]), format!("{} ({})", f(&c["pixels_differing"]), f(&c["max_channel_diff"])), f(&c["boot_ms"]), f(&c["wall_ms"])
                 );
             }

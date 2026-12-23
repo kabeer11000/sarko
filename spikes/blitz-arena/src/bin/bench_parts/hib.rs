@@ -78,13 +78,14 @@ pub fn suite_hibernation(app: &mut App, cfg: &Cfg) -> Value {
         for (dname, droot) in &disks {
             let mut d = json!({ "name": dname });
             let res = (|| -> Result<(), String> {
-                let (mut hib, mut rev, mut fp, mut eq, mut size) = (Vec::new(), Vec::new(), Vec::new(), true, 0u64);
+                let (mut hib, mut rev, mut fp, mut eq, mut size, mut wrote) = (Vec::new(), Vec::new(), Vec::new(), true, 0u64, Vec::new());
                 // One folder, as in the browser: re-hibernating a revived tab to its own snapshot
                 // takes the incremental in-place path (arena_snapshot.rs).
                 for _ in 0..iters {
                     app.dir = droot.join("a");
                     std::fs::create_dir_all(&app.dir).map_err(|e| e.to_string())?;
-                    let (h_ms, _) = sleep_tab(app, 0, Duration::from_secs(10))?;
+                    let (h_ms, _, w_ms) = sleep_tab(app, 0, Duration::from_secs(10))?;
+                    wrote.push(w_ms);
                     let slot = asleep_slot(app, 0).ok_or("not asleep")?;
                     size = std::fs::metadata(app.snap_path(slot)).map_or(0, |m| m.len());
                     hib.push(h_ms);
@@ -96,6 +97,8 @@ pub fn suite_hibernation(app: &mut App, cfg: &Cfg) -> Value {
                 d["snapshot_mb"] = r2(size as f64 / MIB);
                 d["hibernate_ms"] = r2(hib[0]);
                 d["rehibernate_ms"] = r2(median(&hib[1..]));
+                // Until the snapshot is on file (written on a thread after the first, full one).
+                d["hibernate_written_ms"] = r2(wrote[0]);
                 d["revive_ms"] = r2(median(&rev));
                 d["first_paint_after_revive_ms"] = r2(median(&fp));
                 d["pixels_equal"] = json!(eq);
