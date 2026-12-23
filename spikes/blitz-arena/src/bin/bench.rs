@@ -101,7 +101,7 @@ fn boot(profile: &Path) -> (App, Arena) {
         doc_reqs: HashMap::new(),
         script_reqs: HashMap::new(),
         js_fetch_reqs: HashMap::new(),
-        js_enabled: true,
+        js_enabled: std::env::var_os("BENCH_NOJS").is_none(), // as corpus CORPUS_NOJS: memory attribution (caches.md)
         renderer: None,
         files,
         statics_fp,

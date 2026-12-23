@@ -199,13 +199,14 @@ impl BaseDocument {
     }
 
     fn clear_hoisted_children(&self, containing_block: &Node) {
-        let mut hoisted = containing_block.hoisted_children.borrow_mut();
+        let Some(extra) = containing_block.extra() else { return }; // sarko patch: boxed lists
+        let mut hoisted = extra.hoisted_children.borrow_mut();
         for &hoisted_id in hoisted.iter() {
             // A box which has since been claimed by another containing block
             // must keep pointing at that one.
             if let Some(node) = self.nodes.get(hoisted_id) {
-                if node.oof_containing_block.get() == Some(containing_block.id) {
-                    node.oof_containing_block.set(None);
+                if node.oof_containing_block() == Some(containing_block.id) {
+                    node.set_oof_containing_block(None);
                 }
             }
         }
@@ -772,14 +773,17 @@ impl LayoutContainingBlock for LayoutPassState<'_> {
 
     fn add_hoisted_children(&mut self, node_id: NodeId, hoisted: &[NodeId]) {
         let containing_block = dom_node_id(node_id);
+        if hoisted.is_empty() {
+            return; // sarko patch: boxed lists, never allocate for nothing
+        }
         let node = self.node_from_id(node_id);
-        node.hoisted_children
+        node.extra_or_init()
+            .hoisted_children
             .borrow_mut()
             .extend(hoisted.iter().copied().map(dom_node_id));
         for &hoisted_id in hoisted {
             self.node_from_id(hoisted_id)
-                .oof_containing_block
-                .set(Some(containing_block));
+                .set_oof_containing_block(Some(containing_block));
         }
     }
 
@@ -954,11 +958,12 @@ impl RoundTree for LayoutPassState<'_> {
     }
 
     fn hoisted_child_count(&self, node_id: NodeId) -> usize {
-        self.node_from_id(node_id).hoisted_children.borrow().len()
+        self.node_from_id(node_id).hoisted_child_count()
     }
 
     fn get_hoisted_child_id(&self, node_id: NodeId, index: usize) -> NodeId {
-        taffy_node_id(self.node_from_id(node_id).hoisted_children.borrow()[index])
+        let extra = self.node_from_id(node_id).extra().expect("index below hoisted_child_count");
+        taffy_node_id(extra.hoisted_children.borrow()[index])
     }
 }
 
