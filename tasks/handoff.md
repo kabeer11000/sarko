@@ -33,6 +33,10 @@
   inherits Node; Storage interface; innerText per spec 387 -> 900; ops 1210-1219). youtube r2 5c71ac0e
   (60 s stop = server-side bot check, Edge headless stops too; 1080p crash fix; members on prototypes,
   IDL lengths, Notifications). OPEN: automation-flag vs UA experiment, then owner UA decision.
+- caches r2 d6f751d9 (Node 208 -> 168 B; jsrevive audit aligned words + planted-pointer self check;
+  SARKO_ARENA_STATS: SpiderMonkey is 60-70% of a tab). perf-js r3 f6f4410c (event path in one call,
+  native inline style set). OPEN: --anim WAAPI checks fail 2-4 on master (timers ~1 frame late) since
+  the event-driven loop, tab-economy investigating. Approved: allocator header drop (caches).
 - Owner approved perf tricks (tasks/perf-rules.md): streams tab-economy (background tabs, image
   decode/discard, template arena) and caches (page-script stencils, process-wide glyph/shaping caches,
   struct shrinking, timer coalescing). Content blocking needs owner approval.
