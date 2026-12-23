@@ -86,6 +86,19 @@ pub fn swap_in(new: &Path, target: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// The tag of an update installed by this run, until the chrome shows it (`take_ready`).
+static READY: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+static HAS_READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Once, after an update was swapped in: its tag (the app loop asks every tick, lock-free).
+pub fn take_ready() -> Option<String> {
+    if !HAS_READY.swap(false, std::sync::atomic::Ordering::Acquire) {
+        return None;
+    }
+    // System heap: the tag is formatted into chrome state outside every arena.
+    crate::arena::outside(|| READY.lock().ok()?.take())
+}
+
 /// Check for an update in the background (release builds, unless turned off).
 pub fn start(enabled: bool) {
     let Some(current) = TAG else { return };
@@ -95,7 +108,14 @@ pub fn start(enabled: bool) {
     let spawned = std::thread::Builder::new().name("update".into()).spawn(move || {
         std::thread::sleep(CHECK_DELAY);
         match check_and_install(current) {
-            Ok(Some(tag)) => log::info!(target: "update", "{tag} installed; it runs from the next start"),
+            Ok(Some(tag)) => {
+                log::info!(target: "update", "{tag} installed; it runs from the next start");
+                crate::install::set_version(&tag);
+                if let Ok(mut r) = READY.lock() {
+                    *r = Some(tag);
+                    HAS_READY.store(true, std::sync::atomic::Ordering::Release);
+                }
+            }
             Ok(None) => log::info!(target: "update", "{current} is the latest release"),
             Err(e) => log::warn!(target: "update", "update check failed: {e}"),
         }

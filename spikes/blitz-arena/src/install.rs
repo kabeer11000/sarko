@@ -11,13 +11,16 @@
 //! ponytail: Windows only; Linux/macOS run in place until there are packages for them.
 
 #[cfg(windows)]
-pub use imp::run;
+pub use imp::{run, set_version};
 
 /// Nothing to install outside Windows: run in place.
 #[cfg(not(windows))]
 pub fn run(_data: &std::path::Path) -> bool {
     false
 }
+
+#[cfg(not(windows))]
+pub fn set_version(_tag: &str) {}
 
 #[cfg(windows)]
 mod imp {
@@ -30,6 +33,12 @@ mod imp {
 
     fn install_dir() -> Option<PathBuf> {
         std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Programs").join("sarko"))
+    }
+
+    fn runs_from_install_dir() -> bool {
+        let (Ok(me), Some(dir)) = (std::env::current_exe(), install_dir()) else { return false };
+        let canon = |p: &Path| p.canonicalize().ok();
+        me.parent().and_then(canon).is_some_and(|p| canon(&dir) == Some(p))
     }
 
     fn message(text: &str, error: bool) {
@@ -64,7 +73,11 @@ mod imp {
     fn shortcuts(exe: &Path, dir: &Path) -> Result<(), String> {
         let mut script = String::from("$w = New-Object -ComObject WScript.Shell; ");
         for lnk in shortcut_paths() {
-            script += &format!("$s = $w.CreateShortcut({}); $s.TargetPath = {}; $s.WorkingDirectory = {}; $s.Description = 'sarko browser'; $s.Save(); ", ps(&lnk), ps(exe), ps(dir));
+            // CreateShortcut fails when the folder is missing (a new profile's Start Menu).
+            if let Some(d) = lnk.parent() {
+                let _ = std::fs::create_dir_all(d);
+            }
+            script +=&format!("$s = $w.CreateShortcut({}); $s.TargetPath = {}; $s.WorkingDirectory = {}; $s.Description = 'sarko browser'; $s.Save(); ", ps(&lnk), ps(exe), ps(dir));
         }
         hidden(Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script]))
     }
@@ -115,6 +128,13 @@ mod imp {
         message(&format!("sarko was removed.\n\nYour browsing data (tabs, logins, history) is kept in\n{}\nDelete that folder to remove it too.", data.display()), false);
     }
 
+    /// After a self-update of the installed copy: the Installed apps entry shows the new tag.
+    pub fn set_version(tag: &str) {
+        if runs_from_install_dir() && let Err(e) = hidden(Command::new("reg").args(["add", UNINSTALL_KEY, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", tag, "/f"])) {
+            log::warn!(target: "update", "Installed apps version: {e}");
+        }
+    }
+
     /// Before the profile is locked: install or uninstall when that is what this start is for.
     /// True when the process should exit now (the installed copy was started, or uninstalled).
     pub fn run(data: &Path) -> bool {
@@ -127,8 +147,7 @@ mod imp {
             return false;
         }
         let (Ok(me), Some(dir)) = (std::env::current_exe(), install_dir()) else { return false };
-        let same = |a: &Path, b: &Path| a.canonicalize().ok().zip(b.canonicalize().ok()).is_some_and(|(a, b)| a == b);
-        if me.parent().is_some_and(|p| same(p, &dir)) {
+        if runs_from_install_dir() {
             return false;
         }
         match install(&me, &dir) {

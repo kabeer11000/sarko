@@ -1017,6 +1017,10 @@ impl App {
     /// Run due JS timers in every live tab and follow page-initiated navigations.
     pub fn tick_js(&mut self) {
         crate::web::frame(self); // web stream: profile store, cookie persistence
+        if let Some(tag) = crate::update::take_ready() {
+            self.status = format!("sarko {tag} is installed: restart sarko to use it");
+            self.chrome_dirty = true;
+        }
         crate::imagecodec::sweep(); // decoded pixels of images not drawn lately (tab-economy)
         if crate::imagecodec::take_landed() {
             self.content_dirty = true; // decodes queued by a paint finished (imagecodec workers)
