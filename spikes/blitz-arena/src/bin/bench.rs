@@ -38,6 +38,8 @@ mod boot_suite;
 mod cmp;
 #[path = "bench_parts/scroll.rs"]
 mod scroll;
+#[path = "bench_parts/typing.rs"]
+mod typing;
 #[path = "bench_parts/proc.rs"]
 mod proc_suite;
 #[path = "bench_parts/speedometer.rs"]
@@ -478,6 +480,9 @@ fn markdown(r: &Value) -> String {
     if r["render"].is_object() {
         render::markdown(&mut s, &r["render"]);
     }
+    if r["typing"].is_object() {
+        typing::markdown(&mut s, &r["typing"]);
+    }
     if r["scroll"].is_object() {
         scroll::markdown(&mut s, &r["scroll"]);
     }
@@ -652,6 +657,10 @@ fn run() {
     // Opt-in: `--only cmp` (sarko side of the Edge comparison, tasks/perf2.md).
     if only.iter().any(|o| o == "cmp") {
         report["cmp"] = cmp::suite(&cfg);
+    }
+    // Opt-in: `--only typing` (key-to-paint per keystroke, tasks/typing.md).
+    if only.iter().any(|o| o == "typing") {
+        report["typing"] = typing::suite(&mut app, &cfg);
     }
     // Opt-in: `--only scroll` (frame times while scrolling, tasks/compositor.md).
     if only.iter().any(|o| o == "scroll") {
