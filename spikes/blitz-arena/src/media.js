@@ -412,8 +412,10 @@
 
   let frozen = [];
   document.addEventListener('freeze', () => {
-    frozen = [...live];
-    for (const el of frozen) {
+    // Elements a revive has not reloaded yet (`resume` defers that) stay frozen as they are.
+    const waiting = frozen, players = [...live];
+    frozen = [...players, ...waiting.filter((el) => !live.has(el))];
+    for (const el of players) {
       const s = st(el);
       s.wasPlaying = !s.paused;
       if (!s.paused) el.pause();
@@ -428,14 +430,23 @@
       release(el);
     }
   });
-  document.addEventListener('resume', () => {
-    for (const el of document.querySelectorAll('video')) poster(el);
+  // Players are rebuilt after the revived page's first frame (an animation frame, then a task
+  // after the paint): 10 ms per player here, ~190 ms in a fresh process (Media Foundation
+  // start-up), which the user would wait for before seeing the page (tasks/revive-quality.md).
+  // A hidden tab has no frame to wait for.
+  const reloadFrozen = () => {
     for (const el of frozen.splice(0)) {
       const s = st(el);
       if (s.h || s.error || !s.url) continue;
       load(el, true);
       if (s.wasPlaying && !document.hidden) { s.wasPlaying = false; el.play().catch(() => {}); }
     }
+  };
+  document.addEventListener('resume', () => {
+    for (const el of document.querySelectorAll('video')) poster(el);
+    if (!frozen.length) return;
+    if (document.hidden) reloadFrozen();
+    else requestAnimationFrame(() => setTimeout(reloadFrozen, 0));
   });
   // A tab revived while hidden resumes its playback once shown (Page Visibility).
   document.addEventListener('visibilitychange', () => {
