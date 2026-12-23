@@ -222,6 +222,8 @@ Measured with the bench + corpus, not by feel:
 
 ## Porting from ZeroWeb
 - [todo] P0 Ranked port list, measurement steps first -- zeroweb.md (review 2026-12-22)
+- [todo] P1 Servo/Ladybird port shortlist (XPath, WebCrypto, Web Audio, tables, CSP, IndexedDB,
+  HSTS/cookies, SMIL) with license and hazard notes -- port-survey.md (2026-12-23)
 
 ## Embedding and product
 - [todo] P0 In-process Rust embedding API for the canvas-only host: shared wgpu device, view
