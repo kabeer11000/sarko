@@ -272,3 +272,7 @@ still there), a revive in another process dangles.
   outside every arena; arena data never holds them. `imagecodec.rs` `PIXELS`/`DECODED` (Mutex,
   system heap, outside arenas): decoded-pixel caches keyed by content hash, 256 MB cap, swept after
   5 s unused; rebuilt on demand after revive (invariant 4). Arena keeps only encoded bytes + key.
+- Subgrid (3bd3459c): `vendor/taffy/src/compute/grid/subgrid.rs` `CURRENT` thread_local
+  `Cell<*const ()>` with a const initializer (no lazy allocation). Set only while a parent grid lays
+  out its children (guard resets it), so it is null at every quiescent snapshot point; it never
+  points out of an arena at hibernation.
