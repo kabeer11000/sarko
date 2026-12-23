@@ -91,6 +91,22 @@ impl<'a> Dom<'a> {
         (0..len).filter_map(move |i| k.as_ref()?.at(i)).filter(|&c| is_element(self.doc(), c))
     }
 
+    /// The event path of `this` without shadow trees: the node and its ancestors, in order,
+    /// through `f` (false stops). None when shadow roots exist (retargeting: webstd/shadow.js).
+    pub fn path(&mut self, this: Id, mut f: impl FnMut(Id) -> bool) -> Option<()> {
+        if self.r.js.shadow.active() {
+            return None;
+        }
+        let mut c = self.node(this);
+        while let Some(n) = c {
+            if !f(self.js(n)) {
+                break;
+            }
+            c = self.doc().get_node(n).and_then(|x| x.parent);
+        }
+        Some(())
+    }
+
     /// nodeType of `id`, None for no node (reflector class choice, sm.rs).
     pub fn kind(&mut self, id: Id) -> Option<u16> {
         self.node(id)?;

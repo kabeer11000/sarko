@@ -306,6 +306,29 @@ body { font-family: sans-serif; margin: 20px }
       && s.localName === 'svg' && c.tagName === 'MY-CUSTOM-ELEMENT-NAME' && c.localName === 'my-custom-element-name'
       && document.createTextNode('x').nodeName === '#text' && document.createComment('x').nodeName === '#comment';
   })());
+  check('event path: listeners added during dispatch run, expando on<type> is no handler', (() => {
+    const a = document.createElement('div'), b = document.createElement('div'), c = document.createElement('div');
+    a.appendChild(b); b.appendChild(c); document.body.appendChild(a);
+    const seen = [];
+    c.addEventListener('pathx', (e) => { seen.push('c'); a.addEventListener('pathx', (e2) => seen.push('a:' + (e2.currentTarget === a) + ':' + e2.composedPath().length)); });
+    b.onpathx = () => seen.push('expando');
+    c.dispatchEvent(new Event('pathx', { bubbles: true }));
+    a.remove();
+    return seen.length === 2 && seen[0] === 'c' && /^a:true:\d+$/.test(seen[1]) && +seen[1].split(':')[2] >= 6;
+  })());
+  check('inline style writes (native path) keep CSSOM serialization and computed style', (() => {
+    const e = document.createElement('div'); document.body.appendChild(e);
+    e.style.color = 'red'; e.style.marginLeft = '3px';
+    const a = e.getAttribute('style') === 'color: red; margin-left: 3px;';
+    e.style.color = 'bogus!'; const inv = e.style.color === 'red';
+    e.style.setProperty('width', '10px', 'important');
+    const imp = e.style.getPropertyPriority('width') === 'important' && getComputedStyle(e).width === '10px';
+    e.style.color = 'red'; const same = e.getAttribute('style') === 'color: red; margin-left: 3px; width: 10px !important;';
+    const mo = new MutationObserver(() => {}); mo.observe(e, { attributes: true });
+    e.style.top = '1px'; const rec = mo.takeRecords(); mo.disconnect();
+    e.remove();
+    return a && inv && imp && same && rec.length === 1 && rec[0].attributeName === 'style';
+  })());
   check('named element access', window.grid === grid && typeof window.nosuchid === 'undefined');
   // By name (form/img/embed/object), cached per name until such an element enters, leaves or
   // is renamed (op 921); other tree changes keep the cache.

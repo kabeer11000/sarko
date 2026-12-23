@@ -317,6 +317,49 @@ unsafe extern "C" fn cached(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bo
     }
 }
 
+/// `path(id)`: the event path of node `id` as an Array of reflectors (the node, then its
+/// ancestors), or null when shadow roots exist (webstd/shadow.js builds the retargeted path).
+/// One crossing per dispatch instead of an id list plus a wrapper lookup per node.
+unsafe extern "C" fn path(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bool {
+    unsafe {
+        let args = CallArgs::from_vp(vp, argc);
+        let ctx = current_ctx(cx);
+        let id = args.get(0).get();
+        if ctx.is_null() || (*ctx).host.is_null() || !id.is_number() {
+            args.rval().set(mozjs::jsval::NullValue());
+            return true;
+        }
+        // Ids first (no JS runs while the tree is borrowed), then the reflectors.
+        // ponytail: paths deeper than 256 take the JS path (null).
+        let mut ids = [0f64; 256];
+        let mut n = 0usize;
+        let walked = Dom::of((*ctx).host).path(id.to_number(), |x| {
+            if n == ids.len() {
+                return false;
+            }
+            ids[n] = x;
+            n += 1;
+            true
+        });
+        if walked.is_none() || n == ids.len() {
+            args.rval().set(mozjs::jsval::NullValue());
+            return true;
+        }
+        rooted!(in(cx) let arr = mozjs::jsapi::NewArrayObject(cx, &HandleValueArray { length_: 0, elements_: null() }));
+        if arr.get().is_null() {
+            return false;
+        }
+        rooted!(in(cx) let mut v = UndefinedValue());
+        for (i, &x) in ids[..n].iter().enumerate() {
+            if !reflector(cx, ctx, x, v.handle_mut().into()) || !mozjs::jsapi::JS_SetElement(cx, arr.handle().into(), i as u32, v.handle().into()) {
+                return false;
+            }
+        }
+        args.rval().set(ObjectValue(arr.get()));
+        true
+    }
+}
+
 /// Register the realm's reflector factory (prelude.js `wrap`).
 unsafe extern "C" fn set_make(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bool {
     unsafe {
@@ -382,7 +425,8 @@ pub unsafe fn define(cx: *mut JSContext, global: HandleObject, name: &CStr) -> b
             return false;
         }
         type N = unsafe extern "C" fn(*mut JSContext, u32, *mut Value) -> bool;
-        let natives: [(&CStr, N, u32); 7] = [
+        let natives: [(&CStr, N, u32); 8] = [
+            (c"path", path, 1),
             (c"reflect", reflect, 2),
             (c"cached", cached, 1),
             (c"setMake", set_make, 1),

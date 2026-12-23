@@ -445,6 +445,9 @@ pub struct BaseDocument {
     // (inline event handler), never cleared. Event dispatch in the embedder looks the handler
     // attribute up per node of the path only when it is set.
     pub sarko_inline_handlers: bool,
+    // sarko patch: the parsed block of the next `style` attribute set, already computed by
+    // `sarko_inline_style_set` (CSSOM setProperty), so the set skips the reparse.
+    pub sarko_next_style_block: Option<style::properties::PropertyDeclarationBlock>,
     // sarko patch: scrollers moved so far (never reset), so an embedding document can tell
     // whether a wheel event it forwarded into this sub-document scrolled anything.
     pub sarko_scroll_count: u64,
@@ -672,6 +675,7 @@ impl BaseDocument {
             sarko_iframe_gen: 0,
             sarko_named_gen: 0,
             sarko_inline_handlers: false,
+            sarko_next_style_block: None,
             sarko_scroll_count: 0, // sarko patch: see sarko_scroll_count
             forced_layout_key: (0, 0),
             web_font_families: Vec::new(),

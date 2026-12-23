@@ -172,7 +172,11 @@
     }
     if (which === 1 || ev.__stopNow) return;
     // Targets without handler accessors (plain on<type> properties): after the listeners.
-    const prop = target && target['on' + ev.type];
+    // Not for nodes (numeric keys): their event handlers are the accessors on Element and
+    // Document prototypes (webstd/dom.js), which run as listeners, and an expando
+    // `el.on<custom>` is no event handler (HTML). The missed property lookup at every node of
+    // the path was half of a dispatch of a custom event type.
+    const prop = target && typeof key !== 'number' ? target['on' + ev.type] : undefined;
     if (typeof prop === 'function') {
       if (!(l && l.some((x) => x.fn[HANDLER]))) try { runHandler(target, ev, prop); } catch (e) { report(e); }
     } else if ((typeof key === 'number' && inline) || (key === 'window' && BODY_FWD.has(ev.type) && document.body)) {
@@ -241,13 +245,19 @@
     ev.target = target;
     ev.__stop = ev.__stopNow = false;
     let path = [];
-    // D.path (webstd/shadow.js): { ids, targets, flags, after } when shadow roots exist
+    // Without shadow roots B.path gives the reflectors of the node and its ancestors in one
+    // call. D.path (webstd/shadow.js): { ids, targets, flags, after } when shadow roots exist
     // (retargeting, composed), else the ancestor ids.
-    let sp = null;
-    if (D.path) { path = D.path(idOf(target), ev); if (!Array.isArray(path)) { sp = path; path = sp.ids; } }
-    else for (let id = idOf(target); id >= 0; id = N(OP.parent, id)) path.push(id);
-    const keys = path.slice();
-    const objs = path.map(wrap);
+    let sp = null, objs = idOf(target) >= 0 ? B.path(idOf(target)) : null, keys;
+    if (objs) {
+      keys = new Array(objs.length);
+      for (let i = 0; i < objs.length; i++) path[i] = keys[i] = objs[i].__sarko_id;
+    } else {
+      if (D.path) { path = D.path(idOf(target), ev); if (!Array.isArray(path)) { sp = path; path = sp.ids; } }
+      else for (let id = idOf(target); id >= 0; id = N(OP.parent, id)) path.push(id);
+      keys = path.slice();
+      objs = path.map(wrap);
+    }
     const tgts = sp && sp.targets.map(wrap);
     // DOM "get the parent" of a Document is its Window, except for load events: an element's
     // load (img, script, link, iframe) never reaches window listeners, not even capturing ones.
@@ -261,9 +271,12 @@
     const own = (i) => sp && i > 0 && sp.flags[i] & 8;
     try {
       const inline = N(922);
-      for (let i = keys.length - 1; i > 0 && !ev.__stop; i--) { at(i); invoke(keys[i], objs[i], ev, own(i) ? 2 : 1, 1); }
-      if (!ev.__stop && keys.length) { at(0); invoke(keys[0], objs[0], ev, 2, undefined, inline); }
-      for (let i = 1; i < keys.length && !ev.__stop; i++) { if (!ev.bubbles && !own(i)) continue; at(i); invoke(keys[i], objs[i], ev, own(i) ? 2 : 3, 3, inline); }
+      // A node without listeners (and no inline handler attributes in the document) has
+      // nothing to run in any phase: skip it (most of a deep path in delegating frameworks).
+      const live = (i) => typeof keys[i] !== 'number' || inline || listeners.has(keys[i]);
+      for (let i = keys.length - 1; i > 0 && !ev.__stop; i--) { if (!live(i)) continue; at(i); invoke(keys[i], objs[i], ev, own(i) ? 2 : 1, 1); }
+      if (!ev.__stop && keys.length && live(0)) { at(0); invoke(keys[0], objs[0], ev, 2, undefined, inline); }
+      for (let i = 1; i < keys.length && !ev.__stop; i++) { if (!ev.bubbles && !own(i)) continue; if (!live(i)) continue; at(i); invoke(keys[i], objs[i], ev, own(i) ? 2 : 3, 3, inline); }
     } finally {
       ev.__dispatching = false;
       ev.eventPhase = 0;
