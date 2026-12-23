@@ -68,6 +68,12 @@
   read once outside arenas). b1facd8a: bench defaults SARKO_DATA to %LOCALAPPDATA%/sarko-bench (it wrote
   into the owner's profile). recaptcha r4 15017f2e (WASM survives cross-process revive, huge memory off =
   explicit bounds checks; constructor arity; worker env + MessagePort transfer: workers/messaging 330 -> 424).
+- reftest-stable 1932979c: WPT server keep-alive (port exhaustion made reftests swing by hundreds;
+  CSS2 now 5180 every run); net errors are ERROR not FAIL. perf-load 263a9cba merged f6d51bfc (stylesheet
+  insertion invalidation narrowed; cause 2 = sibling-combinator restyles open). df5d990c brands = sec-ch-ua.
+- Owner (09:09): new tab page + basic browser features (omnibox suggestions, history, bookmarks, downloads,
+  shortcuts): stream browser-ux. Turnstile fails in the owner's real window; recaptcha agent on it (Google
+  /sorry = BotGuard verdict; TLS is rustls under a Chrome UA). Firefox-UA run is a diagnostic only.
 - Owner approved perf tricks (tasks/perf-rules.md): streams tab-economy (background tabs, image
   decode/discard, template arena) and caches (page-script stencils, process-wide glyph/shaping caches,
   struct shrinking, timer coalescing). Content blocking needs owner approval.
