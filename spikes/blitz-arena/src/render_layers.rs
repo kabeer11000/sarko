@@ -423,7 +423,7 @@ fn bytes<T: Copy>(v: &[T]) -> &[u8] {
 }
 
 /// What a vello scene draws, as a hash: the encoding streams, and fonts and images by blob id.
-fn scene_hash(h: &mut impl Hasher, s: &vello::Scene) {
+pub(crate) fn scene_hash(h: &mut impl Hasher, s: &vello::Scene) {
     let e = s.encoding();
     for b in [bytes(&e.path_tags), bytes(&e.path_data), bytes(&e.draw_tags), bytes(&e.draw_data), bytes(&e.transforms), bytes(&e.styles)] {
         h.write_usize(b.len());
@@ -646,8 +646,8 @@ pub(crate) fn paint(
 }
 
 /// The frame's draw of the composited page: the layer image at the content region.
-pub(crate) fn draw(scene: &mut vello::Scene, frame: &LayerFrame, x: u32, y: u32) {
-    let brush = ImageBrush::new(frame.image.clone()).with_quality(ImageQuality::Low);
-    let (w, h) = frame.size;
+pub(crate) fn draw(scene: &mut vello::Scene, image: &ImageData, x: u32, y: u32) {
+    let brush = ImageBrush::new(image.clone()).with_quality(ImageQuality::Low);
+    let (w, h) = (image.width, image.height);
     scene.fill(Fill::NonZero, Affine::translate((x as f64, y as f64)), &brush, None, &Rect::new(0.0, 0.0, w as f64, h as f64));
 }

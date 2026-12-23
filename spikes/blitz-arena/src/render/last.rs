@@ -89,7 +89,7 @@ impl Renderer {
         let Some(l) = self.kept.iter().find(|l| l.tab == tab && l.size == (w, h)) else { return false };
         arena::outside(|| {
             g.painted.push((x, y, w, h));
-            g.frame.scene.append(&l.scene, Some(Affine::translate((x as f64, y as f64))));
+            g.frame.list.scene((x, y, w, h)).append(&l.scene, Some(Affine::translate((x as f64, y as f64))));
         });
         true
     }

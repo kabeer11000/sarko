@@ -139,9 +139,10 @@ impl Compositor {
         Compositor { blend: pipeline("blend"), backdrop: pipeline("backdrop"), layout, sampler, held: Vec::new(), generation: 0, plan: None }
     }
 
-    /// Bring the item textures up to date and composite them; `lf.image` draws the result.
-    pub(crate) fn run(&mut self, lf: LayerFrame, fx: &mut GpuFx, vello: &mut vello::Renderer, guard: &mut FrameGuard, device: &wgpu::Device, queue: &wgpu::Queue) {
-        let LayerFrame { items, size: (w, h), shift, image } = lf;
+    /// Bring the item textures up to date and composite them; the result is the texture `lf.image`
+    /// stands for (render_list.rs draws it, or binds it to the image for a one-scene frame).
+    pub(crate) fn run(&mut self, lf: LayerFrame, fx: &mut GpuFx, vello: &mut vello::Renderer, guard: &mut FrameGuard, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<wgpu::Texture> {
+        let LayerFrame { items, size: (w, h), shift, .. } = lf;
         // 1. Changed items render (their filter jobs first) into the texture they had, so the
         //    plan's bindings stay valid; unchanged ones keep theirs.
         let mut parts = Vec::with_capacity(items.len());
@@ -183,7 +184,7 @@ impl Compositor {
             let plan = self.build(key, &parts, (w, h), shift, fx, device, queue);
             self.plan = Some(plan);
         }
-        let Some(plan) = self.plan.as_ref() else { return };
+        let plan = self.plan.as_ref()?;
         // 3. This frame: the offsets that move with the scroll, then every pass in one encoder.
         let mut bytes = vec![0u8; plan.slots as usize * STRIDE as usize];
         for s in &plan.steps {
@@ -228,9 +229,7 @@ impl Compositor {
         }
         guard.end(&mut enc);
         queue.submit([enc.finish()]);
-        // The frame's scene draws the result (vello copies it into its image atlas).
-        let base = wgpu::TexelCopyTextureInfoBase { texture: plan.acc[plan.result].clone(), mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All };
-        vello.override_image(&image, Some(base));
+        Some(plan.acc[plan.result].clone())
     }
 
     /// What the plan depends on besides per-frame offsets.

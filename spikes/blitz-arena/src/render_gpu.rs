@@ -18,6 +18,7 @@ use crate::render_compose::Compositor;
 use crate::render_fx::{FxJob, GpuFx};
 use crate::render_guard::FrameGuard;
 use crate::render_layers::LayerFrame;
+use crate::render_list::{self, Held, LayerList, Step};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
@@ -27,9 +28,10 @@ use vello::wgpu;
 /// One painted frame for the render side.
 #[derive(Default)]
 pub(crate) struct Frame {
-    /// The page's retained layers (render_layers.rs); the scene draws their composite.
+    /// The page's retained layers (render_layers.rs); the list's `Page` layer is their composite.
     pub layers: Option<LayerFrame>,
-    pub scene: vello::Scene,
+    /// What was painted, as layers in paint order (render_list.rs).
+    pub list: LayerList,
     /// Filtered regions, in paint order (a later region may draw an earlier one's image).
     pub jobs: Vec<FxJob>,
     /// Blob ids of cached filtered images drawn again.
@@ -64,7 +66,7 @@ impl Frame {
     pub(crate) fn clear(&mut self) {
         self.layers = None;
         self.partial = None;
-        self.scene.reset();
+        self.list.clear();
         self.jobs.clear();
         self.keeps.clear();
     }
@@ -141,6 +143,12 @@ pub(crate) struct GpuRender {
     pub guard: FrameGuard,
     /// Retained page layers and their composite (render_compose.rs).
     compose: Compositor,
+    /// What the shown frame holds of earlier frames' layers (render_list.rs).
+    held: Held,
+    /// A frame rendered as one scene (render_list.rs `combine`), reused.
+    combined: vello::Scene,
+    /// SARKO_LAYER_LIST=0: every frame as one scene (A/B).
+    list_on: bool,
     /// The last frame that rendered without overflow: what the surface / readback shows.
     shown: wgpu::TextureView,
     /// Offscreen without readback (bench): submissions in flight, bounded like a swapchain.
@@ -155,12 +163,14 @@ impl GpuRender {
         let guard = FrameGuard::new(&device, &queue);
         let shown = target_view(&device, w, h, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC);
         let compose = Compositor::new(&device);
-        GpuRender { device, queue, target, vello, fx, guard, compose, shown, in_flight: Default::default(), repaint: false }
+        let list_on = std::env::var("SARKO_LAYER_LIST").as_deref() != Ok("0");
+        GpuRender { device, queue, target, vello, fx, guard, compose, held: Held::default(), combined: vello::Scene::new(), list_on, shown, in_flight: Default::default(), repaint: false }
     }
 
     pub(crate) fn resize(&mut self, w: u32, h: u32) {
         self.shown = target_view(&self.device, w, h, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC);
         self.repaint = true; // the new `shown` is blank until a frame passes the guard
+        self.held.clear();
         match &mut self.target {
             Target::Surface { surface, config, view, .. } => {
                 *view = target_view(&self.device, w, h, wgpu::TextureUsages::TEXTURE_BINDING);
@@ -190,20 +200,30 @@ impl GpuRender {
     /// targets without readback set `repaint` nowhere else.
     pub(crate) fn set_shown(&mut self, v: &wgpu::TextureView) {
         self.shown = v.clone();
+        self.held.clear(); // another view's texture
         self.repaint = false;
     }
 
     /// Counters of earlier frames (never blocks): true if one was held back.
     pub(crate) fn take_repaint(&mut self) -> bool {
-        let r = self.guard.take_repaint(&self.device, &mut self.vello, false);
-        r | std::mem::take(&mut self.repaint)
+        self.overflowed(false) | std::mem::take(&mut self.repaint)
+    }
+
+    /// The guard's counters (render_guard.rs): true if a frame overflowed and was not shown.
+    /// Its layers may then be missing from the shown frame although `held` lists them.
+    fn overflowed(&mut self, wait: bool) -> bool {
+        let r = self.guard.take_repaint(&self.device, &mut self.vello, wait);
+        if r {
+            self.held.clear();
+        }
+        r
     }
 
     /// Render `f` (its scene is left reset for reuse); true if `out` (readback) holds the pixels.
     pub(crate) fn frame(&mut self, f: &mut Frame, out: &mut [u32]) -> bool {
         // Grow before this frame renders, and keep ring slots free for callers that never ask
         // take_repaint (bench, probes).
-        self.repaint |= self.guard.take_repaint(&self.device, &mut self.vello, false);
+        self.repaint |= self.overflowed(false);
         crate::gpu::sync_overrides(&mut self.vello); // gpu-apis: WebGPU canvases (src/gpu/compose.rs)
         let (w, h) = (f.w, f.h);
         let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1e3;
@@ -222,48 +242,112 @@ impl GpuRender {
         f.times.fx = ms(t);
         let t = std::time::Instant::now();
         // The page's retained layers (render_layers.rs): changed items render, the rest keep
-        // their textures, and the composite becomes the image the frame's scene draws.
-        let layered = f.layers.take().map(|lf| {
+        // their textures, and the composite is the list's `Page` layer.
+        let mut layered = None;
+        let page = f.layers.take().map(|lf| {
             let n = lf.items.len();
             let changed = lf.items.iter().filter(|i| i.scene.is_some()).count();
-            if let Some(fx) = &mut self.fx {
-                let t0 = std::time::Instant::now();
-                self.compose.run(lf, fx, &mut self.vello, &mut self.guard, &self.device, &self.queue);
-                if crate::render::trace_on() {
-                    eprintln!("render: compose {changed}/{n} items re-rendered, {:.2} ms on the render thread", t0.elapsed().as_secs_f64() * 1e3);
-                }
+            layered = Some((n, changed));
+            let image = lf.image.clone();
+            let t0 = std::time::Instant::now();
+            let tex = self.fx.as_mut().and_then(|fx| self.compose.run(lf, fx, &mut self.vello, &mut self.guard, &self.device, &self.queue));
+            if crate::render::trace_on() {
+                eprintln!("render: compose {changed}/{n} items re-rendered, {:.2} ms on the render thread", t0.elapsed().as_secs_f64() * 1e3);
             }
-            (n, changed)
+            (image, tex)
         });
         f.times.compose = ms(t);
         let t = std::time::Instant::now();
         f.jobs.clear();
         f.keeps.clear();
         let (device, queue) = (&self.device, &self.queue);
-        // A partial repaint renders only up to its rectangle's far corner (fewer tiles).
-        let (rw, rh) = f.partial.map_or((w, h), |(x, y, pw, ph)| ((x + pw).min(w), (y + ph).min(h)));
-        let params = vello::RenderParams { base_color: Color::WHITE, width: rw, height: rh, antialiasing_method: vello::AaConfig::Area };
         let (Target::Surface { view, .. } | Target::Offscreen { view, .. }) = &self.target;
-        if std::env::var_os("SARKO_RENDER_TRACE").is_some() {
-            let e = f.scene.encoding();
-            eprintln!("render: scene {w}x{h}, layers (items, re-rendered) {layered:?}: {} paths, {} path tags, {} path data words, {} draw tags, {} draw data words, {} transforms", e.n_paths, e.path_tags.len(), e.path_data.len(), e.draw_tags.len(), e.draw_data.len(), e.transforms.len());
-        }
+        let page_view = page.as_ref().and_then(|(_, t)| t.as_ref()).map(|t| t.create_view(&Default::default()));
+        let params = |w, h| vello::RenderParams { base_color: Color::WHITE, width: w, height: h, antialiasing_method: vello::AaConfig::Area };
+        let trace = |scene: &vello::Scene, what: &str| {
+            if crate::render::trace_on() {
+                let e = scene.encoding();
+                eprintln!("render: {what} {w}x{h}, layers (items, re-rendered) {layered:?}: {} paths, {} path tags, {} path data words, {} draw tags, {} draw data words, {} transforms", e.n_paths, e.path_tags.len(), e.path_data.len(), e.draw_tags.len(), e.draw_data.len(), e.transforms.len());
+            }
+        };
+        let mut steps = Vec::new();
         // No wait for the GPU here (render_guard.rs): vello's work for this frame, then the
-        // guard copies it to `shown` unless it overflowed.
-        let rendered = self.guard.render(&mut self.vello, device, queue, &f.scene, view, &params, crate::render_guard::Part::Frame);
-        f.scene.reset();
+        // guard writes the shown frame unless a render overflowed.
+        let rendered = if self.list_on && !f.list.overlay && f.partial.is_none() {
+            // The layer list (render_list.rs): vello renders only the scene layers that changed.
+            let plan = self.held.plan(&f.list, (w, h));
+            if crate::render::trace_on() {
+                let rects: Vec<_> = f.list.layers.iter().map(|l| l.rect).collect();
+                eprintln!("render: list {rects:?}: {} rendered (far {:?}), {} steps", plan.render.len(), plan.far, plan.steps.len());
+            }
+            steps = plan.steps;
+            let scene = |i: usize| match &f.list.layers[i].content {
+                render_list::Content::Scene(s) => Some(s),
+                _ => None,
+            };
+            let one = match plan.render.as_slice() {
+                [] => None,
+                [i] => scene(*i),
+                many => {
+                    self.combined.reset();
+                    for s in many.iter().filter_map(|&i| scene(i)) {
+                        self.combined.append(s, None);
+                    }
+                    Some(&self.combined)
+                }
+            };
+            match one {
+                Some(s) => {
+                    trace(s, "layer scenes");
+                    let (fw, fh) = (plan.far.0.min(w), plan.far.1.min(h));
+                    self.guard.render(&mut self.vello, device, queue, s, view, &params(fw, fh), crate::render_guard::Part::Frame)
+                }
+                None => Ok(()),
+            }
+        } else {
+            // One scene for the whole frame, as before layer lists. A partial repaint renders
+            // only up to its rectangle's far corner (fewer tiles).
+            if let Some((image, Some(tex))) = &page {
+                let base = wgpu::TexelCopyTextureInfoBase { texture: tex.clone(), mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All };
+                self.vello.override_image(image, Some(base)); // vello copies it into its image atlas
+            }
+            self.combined.reset();
+            f.list.combine(&mut self.combined, page.as_ref().map(|(image, _)| image));
+            self.held.after_combined(&f.list, (w, h), f.partial);
+            let rect = f.partial.unwrap_or((0, 0, w, h));
+            steps.push(Step::View(rect));
+            trace(&self.combined, "scene");
+            let (rw, rh) = f.partial.map_or((w, h), |(x, y, pw, ph)| ((x + pw).min(w), (y + ph).min(h)));
+            self.guard.render(&mut self.vello, device, queue, &self.combined, view, &params(rw, rh), crate::render_guard::Part::Frame)
+        };
+        f.list.clear();
+        f.partial = None;
         if let Some(fx) = &mut self.fx {
             fx.end_frame(&mut self.vello);
         }
+        let ops: Vec<crate::render_guard::Op> = steps
+            .iter()
+            .filter_map(|s| match *s {
+                Step::View(r) => Some(crate::render_guard::Op::Copy(r, view)),
+                Step::Page(r) => page_view.as_ref().map(|v| crate::render_guard::Op::Over(r, v)),
+                Step::Fill(r, rgb) => Some(crate::render_guard::Op::Fill(r, rgb, view)),
+            })
+            .collect();
         let mut enc = device.create_command_encoder(&Default::default());
-        let rect = f.partial.take().unwrap_or((0, 0, w, h));
-        self.guard.finish(device, queue, &mut enc, view, &self.shown, (w, h), rect);
+        self.guard.finish(device, queue, &mut enc, &self.shown, (w, h), &ops);
         let index = queue.submit([enc.finish()]);
         self.guard.submitted();
         f.times.vello = ms(t);
         if rendered.is_err() {
             return false;
         }
+        // Readback (probes, tests): the pixels are needed now, so wait for the counters and
+        // report an overflowed frame as not shown.
+        if matches!(self.target, Target::Offscreen { readback: Some(_), .. }) && self.overflowed(true) {
+            self.repaint = true;
+            return false;
+        }
+        let (device, queue) = (&self.device, &self.queue);
         match &self.target {
             Target::Surface { surface, config, blitter, .. } => {
                 let t = std::time::Instant::now();
@@ -298,12 +382,6 @@ impl GpuRender {
                 false
             }
             Target::Offscreen { readback: Some(buf), .. } => {
-                // Readback (probes, tests): the pixels are needed now, so wait for the counters
-                // and report an overflowed frame as not shown.
-                if self.guard.take_repaint(device, &mut self.vello, true) {
-                    self.repaint = true;
-                    return false;
-                }
                 let stride = (w * 4).next_multiple_of(256);
                 let mut enc = device.create_command_encoder(&Default::default());
                 enc.copy_texture_to_buffer(

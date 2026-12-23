@@ -44,6 +44,10 @@ const NOT_POINTERS: &[(&str, usize, Option<usize>)] = &[
     // irregexp's static ICU UnicodeSet (CaseFolding::IgnoreSet): its inline code point list
     // ends with UNICODESET_HIGH = 0x110000 followed by a zero int32.
     ("?set@?1??IgnoreSet@CaseFolding@regexp@internal@v8@@", 0xc8, Some(0x110000)),
+    // irregexp's static peephole sequence table (GetStandardSequences): a 1.0f and a zero int32
+    // (0x3f800000), counted whenever that address happens to be mapped (2 of 3 jsrevive runs
+    // on the compositor-layers branch).
+    ("?object@?1??GetStandardSequences@", 0x18, Some(0x3f80_0000)),
 ];
 
 fn not_pointer(symbol: &str, off: usize, v: usize) -> bool {

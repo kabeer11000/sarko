@@ -58,6 +58,8 @@ pub fn child(args: &[String]) {
     let budget = 1000.0 / 60.0;
     let (mut main, mut render, mut gpu, mut miss) = (Vec::new(), Vec::new(), Vec::new(), 0usize);
     let mut parts: [Vec<f64>; 4] = Default::default();
+    // Render-thread composite and vello encode/submit (compositor-layers H0).
+    let (mut compose, mut vello) = (Vec::new(), Vec::new());
     let mut dy = 40.0;
     let cpu0 = self_cpu();
     let tw = Instant::now();
@@ -68,6 +70,8 @@ pub fn child(args: &[String]) {
         let (_, _, g, total) = scroll_frame(&mut app, &mut buf, dy);
         let rt = app.renderer.as_ref().expect("renderer").render_last;
         let side = rt.fx + rt.compose + rt.vello;
+        compose.push(rt.compose);
+        vello.push(rt.vello);
         main.push(total);
         render.push(side);
         gpu.push(g);
@@ -94,6 +98,7 @@ pub fn child(args: &[String]) {
         "url": url, "loaded": d.loaded, "frames": frames,
         "main_p50": r2(pct(&main, 0.5)), "main_p95": r2(pct(&main, 0.95)), "main_p99": r2(pct(&main, 0.99)),
         "render_p50": r2(pct(&render, 0.5)), "render_p95": r2(pct(&render, 0.95)),
+        "compose_p50": r2(pct(&compose, 0.5)), "vello_p50": r2(pct(&vello, 0.5)), "vello_p95": r2(pct(&vello, 0.95)),
         "gpu_p50": r2(pct(&gpu, 0.5)), "gpu_p95": r2(pct(&gpu, 0.95)),
         "gpu_items_p50": r2(pct(&parts[0], 0.5)), "gpu_compute_p50": r2(pct(&parts[1], 0.5)), "gpu_frame_p50": r2(pct(&parts[2], 0.5)), "gpu_filters_p50": r2(pct(&parts[3], 0.5)),
         "miss_pct": r2(miss as f64 * 100.0 / frames as f64),

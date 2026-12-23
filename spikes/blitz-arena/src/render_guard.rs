@@ -39,17 +39,45 @@ fn fold(@builtin(local_invocation_index) i: u32) {
 @group(0) @binding(0) var<storage, read> frame: array<u32, 8>;
 @group(0) @binding(1) var src: texture_2d<f32>;
 @group(0) @binding(2) var dst: texture_storage_2d<rgba8unorm, write>;
-@group(0) @binding(3) var<uniform> rect: vec4<u32>;
+struct Op { rect: vec4<u32>, off: vec4<i32>, color: vec4<f32>, mode: vec4<u32> };
+@group(0) @binding(3) var<uniform> op: Op;
 
-// Show the new frame (its `rect`: x, y, w, h) only if none of its renders overflowed.
+// Write the op's `rect` (x, y, w, h) of the shown frame only if none of the frame's renders
+// overflowed. Modes: 0 copy `src` (vello's target), 1 `src` (straight alpha, at xy + off)
+// over white with the arithmetic of vello's low-quality image fill and output store
+// (vello_shaders fine.wgsl), so a layer drawn here matches the same layer drawn by vello;
+// 2 a solid colour.
 @compute @workgroup_size(8, 8)
 fn guard(@builtin(global_invocation_id) id: vec3<u32>) {
-    let size = textureDimensions(src);
-    let p = id.xy + rect.xy;
-    if (frame[0] != 0u || id.x >= rect.z || id.y >= rect.w || p.x >= size.x || p.y >= size.y) { return; }
-    textureStore(dst, p, textureLoad(src, p, 0));
+    let size = textureDimensions(dst);
+    let p = id.xy + op.rect.xy;
+    if (frame[0] != 0u || id.x >= op.rect.z || id.y >= op.rect.w || p.x >= size.x || p.y >= size.y) { return; }
+    var c = op.color;
+    if (op.mode.x == 0u) {
+        c = textureLoad(src, vec2<i32>(p), 0);
+    } else if (op.mode.x == 1u) {
+        let t = textureLoad(src, vec2<i32>(p) + op.off.xy, 0);
+        let fg = vec4<f32>(t.rgb * t.a, t.a);
+        let acc = vec4<f32>(1.0) * (1.0 - fg.a) + fg;
+        let a_inv = 1.0 / max(acc.a, 1e-6);
+        c = vec4<f32>(acc.rgb * a_inv, acc.a);
+    }
+    textureStore(dst, p, c);
 }
 "#;
+
+/// One `finish` op's uniform slot (the minimum uniform offset alignment).
+const OP_STRIDE: u64 = 256;
+
+/// One write into the shown frame (`finish`), rectangle in device px (x, y, w, h).
+pub enum Op<'a> {
+    /// `src` at the same coordinates (vello's target).
+    Copy((u32, u32, u32, u32), &'a wgpu::TextureView),
+    /// `src` (straight alpha) with its origin at the rectangle's, blended over white.
+    Over((u32, u32, u32, u32), &'a wgpu::TextureView),
+    /// An opaque 0RGB colour (`src` is any texture, unread).
+    Fill((u32, u32, u32, u32), u32, &'a wgpu::TextureView),
+}
 
 /// Ring buffer slots: free, waiting for the GPU, readable.
 const FREE: u8 = 0;
@@ -89,8 +117,8 @@ pub struct FrameGuard {
     fold_bind: wgpu::BindGroup,
     guard: wgpu::ComputePipeline,
     guard_layout: wgpu::BindGroupLayout,
-    /// The rectangle `finish` copies (uniform x, y, w, h).
-    rect: wgpu::Buffer,
+    /// `finish`'s ops (uniform `Op` per OP_STRIDE bytes), grown as needed.
+    ops: wgpu::Buffer,
     ring: Vec<Slot>,
     /// The ring slot of the frame being built (taken by its first render), and the slot
     /// `finish` copied to, mapped by `submitted`.
@@ -177,7 +205,7 @@ impl FrameGuard {
             acc,
             fold_bind,
             guard_layout,
-            rect: buffer("sarko-guard-rect", 16, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST),
+            ops: buffer("sarko-guard-ops", 8 * OP_STRIDE, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST),
             ring,
             slot: None,
             copied: None,
@@ -273,33 +301,59 @@ impl FrameGuard {
         Some((qs.clone(), (2 * PAIRS * i) as u32 + self.stamps - 1))
     }
 
-    /// End of a frame of `size`: copy `work` to `shown` unless a render overflowed, queue the
-    /// counters for reading, reset them for the next frame. Call `submitted` after submitting
-    /// `enc`.
-    /// Copy `rect` (x, y, w, h device px; the whole `size` for a full frame) of the frame from
-    /// `work` to `shown`, on the GPU, unless one of its renders overflowed.
-    pub fn finish(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, work: &wgpu::TextureView, shown: &wgpu::TextureView, size: (u32, u32), rect: (u32, u32, u32, u32)) {
-        let mut bytes = [0u8; 16];
-        for (i, w) in [rect.0, rect.1, rect.2, rect.3].into_iter().enumerate() {
-            bytes[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
+    /// End of a frame of `size`: write `ops` into `shown` in order, on the GPU, unless one of
+    /// the frame's renders overflowed; queue the counters for reading and reset them for the
+    /// next frame. Call `submitted` after submitting `enc`.
+    pub fn finish(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, shown: &wgpu::TextureView, size: (u32, u32), ops: &[Op]) {
+        let need = ops.len().max(1) as u64 * OP_STRIDE;
+        if self.ops.size() < need {
+            self.ops = device.create_buffer(&wgpu::BufferDescriptor { label: Some("sarko-guard-ops"), size: need.next_power_of_two(), usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         }
-        queue.write_buffer(&self.rect, 0, &bytes);
+        let mut bytes = vec![0u8; ops.len() * OP_STRIDE as usize];
+        for (op, b) in ops.iter().zip(bytes.chunks_exact_mut(OP_STRIDE as usize)) {
+            let (rect, off, rgb, mode) = match *op {
+                Op::Copy(r, _) => (r, (0, 0), 0, 0u32),
+                Op::Over(r, _) => (r, (-(r.0 as i32), -(r.1 as i32)), 0, 1),
+                Op::Fill(r, rgb, _) => (r, (0, 0), rgb, 2),
+            };
+            let color = [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, 255].map(|c| c as f32 / 255.0);
+            let words: [u32; 16] = [rect.0, rect.1, rect.2, rect.3, off.0 as u32, off.1 as u32, 0, 0, color[0].to_bits(), color[1].to_bits(), color[2].to_bits(), color[3].to_bits(), mode, 0, 0, 0];
+            for (i, w) in words.into_iter().enumerate() {
+                b[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
+            }
+        }
+        if !bytes.is_empty() {
+            queue.write_buffer(&self.ops, 0, &bytes);
+        }
         self.begin(enc, Part::Frame);
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("sarko-guard"),
-            layout: &self.guard_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: self.acc.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(work) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(shown) },
-                wgpu::BindGroupEntry { binding: 3, resource: self.rect.as_entire_binding() },
-            ],
-        });
+        let binds: Vec<wgpu::BindGroup> = ops
+            .iter()
+            .enumerate()
+            .map(|(i, op)| {
+                let (Op::Copy(_, src) | Op::Over(_, src) | Op::Fill(_, _, src)) = op;
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("sarko-guard"),
+                    layout: &self.guard_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: self.acc.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(src) },
+                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(shown) },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.ops, offset: i as u64 * OP_STRIDE, size: wgpu::BufferSize::new(64) }),
+                        },
+                    ],
+                })
+            })
+            .collect();
         {
             let mut pass = enc.begin_compute_pass(&Default::default());
             pass.set_pipeline(&self.guard);
-            pass.set_bind_group(0, &bind, &[]);
-            pass.dispatch_workgroups(rect.2.div_ceil(8), rect.3.div_ceil(8), 1);
+            for (op, bind) in ops.iter().zip(&binds) {
+                let (Op::Copy(r, _) | Op::Over(r, _) | Op::Fill(r, _, _)) = *op;
+                pass.set_bind_group(0, bind, &[]);
+                pass.dispatch_workgroups(r.2.div_ceil(8), r.3.div_ceil(8), 1);
+            }
         }
         self.end(enc);
         self.copied = self.slot.take();
