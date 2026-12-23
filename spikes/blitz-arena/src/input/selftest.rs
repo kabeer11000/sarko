@@ -219,6 +219,7 @@ pub fn selftest(app: &mut App) -> bool {
     let html2 = doc_of(app).get_node(id(app, "ce")).map(|n| n.outer_html()).unwrap_or_default();
     check("cancelled beforeinput leaves the host unchanged", html2 == html, html2);
     fails += site_shortcuts(app);
+    fails += javascript_links(app);
     println!("interaction: {} failed", fails);
     fails == 0
 }
@@ -280,4 +281,33 @@ const q = document.createElement('input'); q.id = 'q'; q.style.cssText = 'positi
     let ok = ctx_eval(app, "if (__sc.join() !== 'j') throw new Error(__sc.join())");
     check("site shortcut still sees keys typed at the page", ok, String::new());
     fails
+}
+
+/// HTML: following a javascript: link runs its script in the page and does not navigate;
+/// target=_blank javascript:void(0) opens no tab.
+fn javascript_links(app: &mut App) -> i32 {
+    let ctx_eval = |app: &App, src: &str| {
+        let (a, r) = (app.tabs[0].arena().unwrap(), app.tabs[0].root().unwrap());
+        a.enter(|| js::eval(ctx(r), src, "selftest"))
+    };
+    ctx_eval(app, r#"{ window.__jsl = 0; for (const [id, href, top, blank] of [['jl1', "javascript:window.__jsl%20+=%201;void(0)", 440, false], ['jl2', 'JavaScript:void(0)', 480, true]]) {
+const a = document.createElement('a'); a.id = id; a.href = href; if (blank) a.target = '_blank'; a.textContent = id; a.style.cssText = 'position:fixed;left:10px;width:200px;height:30px;display:block;top:' + top + 'px'; document.body.appendChild(a); } }"#);
+    let mut buf = vec![0u32; app.w * app.h];
+    app.render_content(&mut buf);
+    let url = app.tabs[0].url().to_string();
+    let tabs = app.tabs.len();
+    for id in ["jl1", "jl2"] {
+        let doc = &app.tabs[0].root().unwrap().doc;
+        let r = doc.get_client_bounding_rect(doc.get_element_by_id(id).unwrap()).unwrap();
+        let (x, y) = ((r.x + 20.0) as f32, (r.y + r.height / 2.0) as f32 + CHROME_H as f32);
+        app.pointer_move(x, y, Mods::default());
+        app.pointer_down(x, y, 0, Mods::default());
+        app.pointer_up(x, y, 0, Mods::default());
+        app.tick_input();
+        app.tick_js();
+    }
+    let ran = ctx_eval(app, "if (window.__jsl !== 1) throw new Error(String(window.__jsl))");
+    let ok = ran && app.tabs.len() == tabs && app.tabs[0].url() == url && app.tabs[0].doc_req.is_none();
+    println!("  {} javascript: links run in the page, no navigation or new tab (tabs {} -> {}, url kept {})", if ok { "PASS" } else { "FAIL" }, tabs, app.tabs.len(), app.tabs[0].url() == url);
+    !ok as i32
 }

@@ -326,6 +326,14 @@ impl App {
         // action URLs run here and name the page to show instead.
         let (mut url, mut push) = (url, push);
         let user = std::mem::take(&mut self.shell.user_nav);
+        // HTML "navigate to a javascript: URL": the script runs in the current page and the
+        // page stays (href="javascript:void(0)" links, bookmarklets typed in the address bar).
+        // ponytail: a string result does not replace the document (rare; HTML says it should).
+        if let Some(code) = javascript_url(&url) {
+            let _ = crate::embed::page::eval(&self.tabs[i], &code);
+            self.content_dirty = true;
+            return;
+        }
         if url.starts_with("sarko:") {
             if !user && !self.tabs[i].url().starts_with("sarko:") {
                 self.status = format!("blocked navigation to {url}");
@@ -1316,6 +1324,14 @@ impl App {
 pub struct Nop;
 impl NetHandler for Nop {
     fn bytes(self: Box<Self>, _: String, _: Bytes) {}
+}
+
+/// The script of a `javascript:` URL (scheme matched case-insensitively, percent-decoded as
+/// HTML's "evaluate a javascript: URL" does), None for any other URL.
+pub fn javascript_url(url: &str) -> Option<String> {
+    let url = url.trim_start();
+    let rest = url.get(..11).filter(|s| s.eq_ignore_ascii_case("javascript:")).map(|_| &url[11..])?;
+    Some(percent_encoding::percent_decode_str(rest).decode_utf8_lossy().into_owned())
 }
 
 pub fn data_dir() -> PathBuf {

@@ -192,7 +192,8 @@ pub(crate) fn navigate(app: &mut App, i: usize, req: NavRequest) {
 fn open_tab(app: &mut App, opener: u64, req: NavRequest, noopener: bool) {
     // Embedder policy (src/api): an embedder opens new windows itself. Pages never open
     // internal sarko:// pages (chrome/pages.rs).
-    if !crate::api::policy::new_window(opener, &req.url) || req.url.starts_with("sarko:") {
+    // A javascript: URL opens no tab (target=_blank href="javascript:void(0)" links).
+    if !crate::api::policy::new_window(opener, &req.url) || req.url.starts_with("sarko:") || crate::engine::javascript_url(&req.url).is_some() {
         return;
     }
     if !noopener {

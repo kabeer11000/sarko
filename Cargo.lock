@@ -375,6 +375,7 @@ dependencies = [
  "mozjs",
  "naga",
  "parley",
+ "percent-encoding",
  "png",
  "pollster",
  "reqwest",
