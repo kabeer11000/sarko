@@ -56,6 +56,7 @@ pub mod jsdom;
 pub mod shadow;
 pub mod jsrevive;
 pub mod revive_probe;
+pub mod session;
 pub mod stencil_selftest;
 pub mod webstd;
 pub mod loading;

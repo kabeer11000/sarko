@@ -591,6 +591,7 @@ impl App {
             return Err("tab is not live".into());
         };
         save_counters(&a);
+        crate::session::stamp(&a); // which session entry this snapshot belongs to (session.rs)
         let bytes = a.used();
         let path = self.snap_path(a.slot());
         let t0 = Instant::now();
@@ -1241,85 +1242,6 @@ impl App {
                 let _ = self.sleep(i);
             }
         }
-    }
-
-    pub fn save_session(&mut self) {
-        self.exiting = true;
-        crate::web::flush_profile(); // web stream: storage and cookies to disk
-        // Exit fires pagehide/visibilitychange, where pages send beacons and keepalive fetches
-        // (Reddit's /svc/shreddit/events): a tab with requests in flight cannot hibernate, so
-        // let them settle for a bounded time before saving it as a bare URL instead.
-        // ponytail: 2 s for all tabs together; a page that keeps requesting still reloads.
-        let deadline = Instant::now() + Duration::from_secs(2);
-        loop {
-            let mut waiting = None;
-            for i in 0..self.tabs.len() {
-                if matches!(self.tabs[i].state, State::Live(_)) {
-                    if let Err(e) = self.sleep(i) {
-                        waiting = Some((i, e));
-                    }
-                }
-            }
-            let Some((i, e)) = waiting else { break };
-            if Instant::now() >= deadline {
-                eprintln!("session: tab {i} saved as its URL: {e}");
-                break;
-            }
-            self.pump_network();
-            self.tick_js();
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        let mut out = format!("active\t{}\n", self.active);
-        for t in &self.tabs {
-            let slot = match &t.state {
-                State::Asleep(h) => h.slot().to_string(),
-                _ => "-".into(),
-            };
-            out += &format!("{slot}\t{}\t{}\n", t.hist, t.history.join("\u{1f}"));
-        }
-        let _ = std::fs::write(self.dir.join("session.txt"), out);
-        self.shell.profile.flush(); // history (chrome/profile.rs)
-    }
-
-    pub fn restore_session(&mut self) -> bool {
-        let Ok(text) = std::fs::read_to_string(self.dir.join("session.txt")) else { return false };
-        let mut lines = text.lines();
-        let active: usize = lines.next().and_then(|l| l.strip_prefix("active\t")).and_then(|v| v.parse().ok()).unwrap_or(0);
-        for line in lines {
-            let mut p = line.splitn(3, '\t');
-            let (Some(slot), Some(hist), Some(urls)) = (p.next(), p.next(), p.next()) else { continue };
-            let history: Vec<String> = urls.split('\u{1f}').map(String::from).collect();
-            let hist = hist.parse::<usize>().unwrap_or(0).min(history.len().saturating_sub(1));
-            let state = slot
-                .parse::<usize>()
-                .ok()
-                .and_then(|s| Hibernated::open(&self.snap_path(s)).ok())
-                .map_or(State::Blank, State::Asleep);
-            self.tabs.push(Tab {
-                id: self.next_tab,
-                state,
-                title: history[hist].clone(),
-                history,
-                hist,
-                doc_req: None,
-                pending: 0,
-                note: String::new(),
-                last_active: Instant::now(),
-                load: Default::default(),
-            });
-            self.next_tab += 1;
-        }
-        if self.tabs.is_empty() {
-            return false;
-        }
-        self.active = active.min(self.tabs.len() - 1);
-        let was_asleep = matches!(self.tabs[self.active].state, State::Asleep(_));
-        self.ensure_live();
-        if was_asleep {
-            let n = &mut self.tabs[self.active].note;
-            *n = format!("restored from disk: {n}");
-        }
-        true
     }
 }
 

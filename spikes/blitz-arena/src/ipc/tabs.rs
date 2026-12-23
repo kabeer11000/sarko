@@ -392,7 +392,7 @@ impl Tabs {
             let snap = t.snapshot.as_ref().map_or("-".into(), |p| p.display().to_string());
             out += &format!("{}\t{snap}\t{}\t{}\n", t.id, t.hist, t.history.join("\u{1f}"));
         }
-        let _ = std::fs::write(self.session_path(), out);
+        let _ = crate::session::write_atomic(&self.session_path(), &out); // crash: old or new, never half
     }
 
     /// Restore the tabs of the last session (all asleep or unloaded); the caller activates one.

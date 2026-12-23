@@ -1,0 +1,162 @@
+//! Session save and restore (split from engine.rs). Every tab is hibernated on exit and
+//! session.txt lists, per tab, its snapshot slot and stamp, history position and history:
+//!
+//!     active\t<index>
+//!     <slot>:<stamp hex> | -\t<hist>\t<url>\u{1f}<url>...
+//!
+//! Snapshots are keyed by slot, and slots are reused: after a crash, session.txt is the one of
+//! the last clean exit while slot-N.snap may since hold another tab (the owner saw one tab's
+//! page inside another). So every hibernation writes a fresh random stamp into the arena
+//! header (user word SNAP_STAMP) and the session records it; restore revives a snapshot only
+//! if its stamp matches, else the tab loads from its URL. session.txt is written after the
+//! snapshots, to a temp file that is flushed and renamed, and restore deletes snapshot files
+//! no restored tab uses.
+
+use crate::arena::{self, Arena, Hibernated};
+use crate::engine::{App, State, Tab};
+use std::time::{Duration, Instant};
+
+/// Arena header user word holding the snapshot stamp (registry: src/arena.rs Header).
+pub const SNAP_STAMP: usize = 6;
+
+/// Give the arena a fresh stamp before it is hibernated: the next snapshot is told apart from
+/// every earlier one, of this tab or any other.
+pub(crate) fn stamp(a: &Arena) {
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
+    *arena::user_word(a.slot(), SNAP_STAMP) = (h.finish() | 1) as usize; // never 0 (= no stamp)
+}
+
+/// Write `text` to `path` so that a crash leaves either the old or the new file.
+pub(crate) fn write_atomic(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let tmp = path.with_extension("tmp");
+    let mut f = std::fs::File::create(&tmp)?;
+    f.write_all(text.as_bytes())?;
+    f.sync_all()?;
+    drop(f);
+    std::fs::rename(&tmp, path)
+}
+
+/// Parse a session entry's snapshot field: Some((slot, stamp)) for "<slot>:<hex>".
+fn parse_snap(field: &str) -> Option<(usize, usize)> {
+    let (slot, stamp) = field.split_once(':')?;
+    Some((slot.parse().ok()?, usize::from_str_radix(stamp, 16).ok().filter(|&s| s != 0)?))
+}
+
+impl App {
+    pub fn save_session(&mut self) {
+        self.exiting = true;
+        crate::web::flush_profile(); // web stream: storage and cookies to disk
+        // Exit fires pagehide/visibilitychange, where pages send beacons and keepalive fetches
+        // (Reddit's /svc/shreddit/events): a tab with requests in flight cannot hibernate, so
+        // let them settle for a bounded time before saving it as a bare URL instead.
+        // ponytail: 2 s for all tabs together; a page that keeps requesting still reloads.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let mut waiting = None;
+            for i in 0..self.tabs.len() {
+                if matches!(self.tabs[i].state, State::Live(_)) {
+                    if let Err(e) = self.sleep(i) {
+                        waiting = Some((i, e));
+                    }
+                }
+            }
+            let Some((i, e)) = waiting else { break };
+            if Instant::now() >= deadline {
+                eprintln!("session: tab {i} saved as its URL: {e}");
+                break;
+            }
+            self.pump_network();
+            self.tick_js();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let mut out = format!("active\t{}\n", self.active);
+        for t in &self.tabs {
+            let snap = match &t.state {
+                State::Asleep(h) => h.user_word(SNAP_STAMP).map_or("-".into(), |s| format!("{}:{s:x}", h.slot())),
+                _ => "-".into(),
+            };
+            out += &format!("{snap}\t{}\t{}\n", t.hist, t.history.join("\u{1f}"));
+        }
+        if let Err(e) = write_atomic(&self.dir.join("session.txt"), &out) {
+            eprintln!("session: cannot write session.txt: {e}");
+        }
+        self.shell.profile.flush(); // history (chrome/profile.rs)
+    }
+
+    pub fn restore_session(&mut self) -> bool {
+        let Ok(text) = std::fs::read_to_string(self.dir.join("session.txt")) else { return false };
+        let mut lines = text.lines();
+        let active: usize = lines.next().and_then(|l| l.strip_prefix("active\t")).and_then(|v| v.parse().ok()).unwrap_or(0);
+        for line in lines {
+            let mut p = line.splitn(3, '\t');
+            let (Some(snap), Some(hist), Some(urls)) = (p.next(), p.next(), p.next()) else { continue };
+            let history: Vec<String> = urls.split('\u{1f}').map(String::from).collect();
+            let hist = hist.parse::<usize>().unwrap_or(0).min(history.len().saturating_sub(1));
+            let state = parse_snap(snap)
+                .and_then(|(slot, want)| {
+                    let h = Hibernated::open(&self.snap_path(slot)).ok()?;
+                    let got = h.user_word(SNAP_STAMP).ok();
+                    if got != Some(want) {
+                        eprintln!("session: slot-{slot}.snap is not this tab's snapshot (stamp {got:x?}, want {want:x}); loading {}", history[hist]);
+                        return None;
+                    }
+                    Some(h)
+                })
+                .map_or(State::Blank, State::Asleep);
+            self.tabs.push(Tab {
+                id: self.next_tab,
+                state,
+                title: history[hist].clone(),
+                history,
+                hist,
+                doc_req: None,
+                pending: 0,
+                note: String::new(),
+                last_active: Instant::now(),
+                load: Default::default(),
+            });
+            self.next_tab += 1;
+        }
+        self.remove_orphan_snapshots();
+        if self.tabs.is_empty() {
+            return false;
+        }
+        self.active = active.min(self.tabs.len() - 1);
+        let was_asleep = matches!(self.tabs[self.active].state, State::Asleep(_));
+        self.ensure_live();
+        if was_asleep {
+            let n = &mut self.tabs[self.active].note;
+            *n = format!("restored from disk: {n}");
+        }
+        true
+    }
+
+    /// Delete slot-N.snap (and leftover .tmp) files no tab holds: snapshots of closed tabs,
+    /// of entries whose stamp did not match, and of crashed sessions. Only at restore, when
+    /// this process (profile lock) has not hibernated anything yet.
+    fn remove_orphan_snapshots(&self) {
+        let used: Vec<usize> = self.tabs.iter().filter_map(|t| if let State::Asleep(h) = &t.state { Some(h.slot()) } else { None }).collect();
+        let Ok(dir) = std::fs::read_dir(&self.dir) else { return };
+        for e in dir.flatten() {
+            let name = e.file_name();
+            let Some(slot) = name.to_str().and_then(|n| n.strip_prefix("slot-")).and_then(|n| n.strip_suffix(".snap").or_else(|| n.strip_suffix(".tmp"))) else { continue };
+            if slot.parse::<usize>().is_ok_and(|s| !used.contains(&s) || name.to_str().is_some_and(|n| n.ends_with(".tmp"))) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn parse_snap_field() {
+        assert_eq!(super::parse_snap("3:1f"), Some((3, 0x1f)));
+        assert_eq!(super::parse_snap("3"), None); // sessions of older builds: reload
+        assert_eq!(super::parse_snap("3:0"), None);
+        assert_eq!(super::parse_snap("-"), None);
+    }
+}
