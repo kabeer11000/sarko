@@ -1,5 +1,17 @@
 # Lead handoff (resume point)
 
+## 2026-12-23 16:05 owner feedback round
+- Owner: Instagram typing STILL broken on alpha-3 (real logged-in session); Google Workspace and
+  everyday apps slow and broken; table DOM APIs (insertRow etc.) missing; release experience bad
+  (huge zip every time, logins lost on restart, console window, ~10 s Not Responding at start).
+- Owner priority now: release experience + housekeeping first. release-ux agent running
+  (tasks/release-ux.md when written). compositor-layers agent running (H0-H2).
+- Analytics service deployed by the lead: https://sarko-analytics.onrender.com (Render
+  srv-dclqjdk0916s73a7sgag, starter, singapore, code services/analytics). Admin key lives only
+  in ~/.sarko-analytics-admin-key (never commit it). Dashboard: /?key=<admin key>.
+- Next after release-ux: Instagram typing in the real windowed path, table DOM APIs + IDL gap
+  diff, Workspace triage (see backlog "Owner reports").
+
 ## 2026-12-23 15:45 state: release alpha-20261223-3 (1f1f9924) published; master 645e9497 adds revive-quality final (background snapshot write, 30 s session checkpoints, CSS image prefetch), not pushed. typing + revive-quality streams done and removed. Running: compositor-layers (H0-H2, tasks/compositor-layers.md).
 
 ## 2026-12-23 13:00 PAUSE POINT: read tasks/next-round.md first
