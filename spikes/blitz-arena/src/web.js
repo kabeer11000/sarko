@@ -17,14 +17,18 @@ globalThis.__sarko_web = (id, s) => {
 class Emitter {
   constructor() { Object.defineProperty(this, '_l', { value: Object.create(null) }); }
   addEventListener(t, f, o) { if (!f) return; const l = this._l[t] || (this._l[t] = []); if (!l.some((x) => x.f === f)) l.push({ f, once: !!(o && o.once) }); }
-  removeEventListener(t, f) { const l = this._l[t]; if (l) this._l[t] = l.filter((x) => x.f !== f); }
+  removeEventListener(t, f) { const l = this._l[t]; if (l) this._l[t] = l.filter((x) => x.f !== f || ((x.removed = true), false)); }
   dispatchEvent(ev) {
     try { if (!ev.target) Object.defineProperty(ev, 'target', { value: this, configurable: true }); } catch (e) {}
     try { Object.defineProperty(ev, 'currentTarget', { value: this, configurable: true }); } catch (e) {}
     const fire = (f) => { try { typeof f === 'function' ? f.call(this, ev) : f.handleEvent(ev); } catch (e) { console.error(String(e) + (e && e.stack ? '\n' + e.stack : '')); } };
+    // DOM "inner invoke": the listeners as they were when dispatch began; one removed meanwhile
+    // is skipped, one added meanwhile waits for the next event.
+    const list = (this._l[ev.type] || []).slice();
     const on = this['on' + ev.type];
     if (typeof on === 'function') fire(on);
-    for (const x of (this._l[ev.type] || []).slice()) {
+    for (const x of list) {
+      if (x.removed) continue;
       if (x.once) this.removeEventListener(ev.type, x.f);
       fire(x.f);
     }

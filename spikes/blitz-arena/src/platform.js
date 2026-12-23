@@ -370,6 +370,28 @@
   };
   const isOf = (el, id) => (el && el.__is) || (local.size ? N(OP.getAttr, id, 'is') : null) || null;
   const names = new Map(); // constructor -> name
+  // Customized built-ins whose is value has no attribute (createElement(t, {is}), the
+  // constructor, clones): node ids, which op 41's candidate walk (hyphen or is attribute)
+  // cannot see. Ids of dropped nodes stay until reused; candidates() checks __is again.
+  const isNoAttr = new Set();
+  // Op 41 plus those elements, in tree order: custom element candidates in the composed
+  // subtree of rootId (none when `connected` and the root is not connected).
+  const candidates = (rootId, connected) => {
+    const ids = N(41, rootId, connected ? 1 : 0);
+    if (!isNoAttr.size || (connected && !ids.length && !N(47, rootId))) return ids;
+    const seen = new Set(ids);
+    let extra = false;
+    for (const id of isNoAttr) {
+      const el = B.cached(id);
+      if (!el || !el.__is || seen.has(id)) continue;
+      let p = el;
+      while (p && p.__sarko_id !== rootId) p = p.parentNode || (p instanceof ShadowRoot ? p.host : null);
+      if (p) { ids.push(id); extra = true; }
+    }
+    if (!extra) return ids;
+    const node = (id) => { const el = B.cached(id); if (el) return el; autoUpgrade = false; try { return wrap(id); } finally { autoUpgrade = true; } };
+    return ids.sort((a, b) => (a === b ? 0 : node(a).compareDocumentPosition(node(b)) & 4 ? -1 : 1));
+  };
   const waiting = new Map(); // name -> [resolve]
   let upgrading = null;
   const call = (el, cb, ...args) => {
@@ -388,7 +410,7 @@
       const name = names.get(new.target);
       if (!name) throw new TypeError('Illegal constructor');
       const el = B.reflect(N(OP.create, local.get(name) || name), new.target.prototype);
-      if (local.has(name)) el.__is = name;
+      if (local.has(name)) { el.__is = name; isNoAttr.add(el.__sarko_id); }
       el.__ce = 'custom';
       N(OP.defined, el.__sarko_id, 1);
       return el;
@@ -528,7 +550,7 @@
       let C = tag === 'sarko-fragment' || tag === '#document-fragment' ? DocumentFragment : tag === 'sarko-shadow-root' ? ShadowRoot : tagClass[tag];
       if (C === undefined || svgClass[tag] !== undefined) C = N(63, id) === SVG_NS ? svgClass[tag] || SVGElement : C || HTMLElement;
       o = B.reflect(id, C.prototype);
-      if (pendingIs !== null) { o.__is = pendingIs; pendingIs = null; N(OP.defined, id, 0); } // an is value: undefined until upgraded
+      if (pendingIs !== null) { o.__is = pendingIs; pendingIs = null; isNoAttr.add(id); N(OP.defined, id, 0); } // an is value: undefined until upgraded
       // Upgrade when first seen only if created now (createElement) or connected; detached
       // trees and template contents stay undefined until connected (see react()).
       if (autoUpgrade && registry.size && (tag.includes('-') || local.size) && (creating || N(47, id))) { const D2 = defFor(tag, tag.includes('-') ? null : isOf(o, id)); if (D2) upgrade(o, D2); }
@@ -546,7 +568,7 @@
   // ran attributeChangedCallback on raw "[[binding]]" attributes (YouTube).
   function react(rootId, connected, force) {
     if (!registry.size || (!force && !connected)) return;
-    for (const id of N(41, rootId, 0)) {
+    for (const id of candidates(rootId, false)) {
       let el = B.cached(id);
       if (!el) { autoUpgrade = false; try { el = wrap(id); } finally { autoUpgrade = true; } }
       if (!el.__ce) { const tag = N(OP.tag, id); const C = defFor(tag, tag.includes('-') ? null : isOf(el, id)); if (C) upgrade(el, C); }
@@ -556,7 +578,7 @@
   function customIn(id) {
     if (!registry.size) return [];
     const out = [];
-    for (const x of N(41, id, 1)) { const el = B.cached(x); if (el && el.__ce === 'custom') out.push(el); }
+    for (const x of candidates(id, true)) { const el = B.cached(x); if (el && el.__ce === 'custom') out.push(el); }
     return out;
   }
 
@@ -617,8 +639,9 @@
     hookPoint('Element.innerHTML', EP, 'innerHTML', true); // boot JS (prelude.js)
   }
 
+  let moving = false; // moveBefore in progress: it runs the move reactions itself
   hooks.wrap('Node.insertBefore', (origInsert) => function (c, r) {
-    if (!registry.size) return origInsert.call(this, c, r);
+    if (!registry.size || moving) return origInsert.call(this, c, r);
     c = adopt(c);
     const nodes = c instanceof DocumentFragment ? Array.from(c.childNodes) : [c]; // (a live list empties on insert)
     const gone = nodes.flatMap((n) => customIn(n.__sarko_id));
@@ -639,6 +662,40 @@
     return out;
   });
   NP.remove = function () { const p = this.parentNode; if (p) p.removeChild(this); };
+  // https://dom.spec.whatwg.org/#dom-parentnode-movebefore: "move" keeps the node's state, so
+  // custom elements get connectedMoveCallback (or disconnected + connected when it is not
+  // defined) once, in tree order, instead of the removal and insertion reactions.
+  // ponytail: the tree change itself is the native insertion (live ranges and mutation records
+  // as for insertBefore); state the native removal steps reset (focus) is not kept yet.
+  const moveBefore = function moveBefore(node, child) {
+    const fail = (why, name) => new DOMException("Failed to execute 'moveBefore' on '" + (this.nodeType === 9 ? 'Document' : this.nodeType === 11 ? 'DocumentFragment' : 'Element') + "': " + why, name);
+    if (arguments.length < 2) throw new TypeError("Failed to execute 'moveBefore': 2 arguments required, but only " + arguments.length + ' present.');
+    if (!isNode(node)) throw new TypeError("Failed to execute 'moveBefore': parameter 1 is not of type 'Node'.");
+    if (child === undefined) child = null;
+    if (child !== null && !isNode(child)) throw new TypeError("Failed to execute 'moveBefore': parameter 2 is not of type 'Node'.");
+    const ref = child === node ? node.nextSibling : child;
+    if (this.getRootNode({ composed: true }) !== node.getRootNode({ composed: true })) throw fail('The new parent and the node are not in the same tree.', 'HierarchyRequestError');
+    for (let p = this; p; p = p.parentNode || (p instanceof ShadowRoot ? p.host : null)) if (p === node) throw fail('The new child element contains the parent.', 'HierarchyRequestError');
+    if (child !== null && child.parentNode !== this) throw fail('The node before which the new node is to be moved is not a child of this node.', 'NotFoundError');
+    const t = node.nodeType;
+    if (t !== 1 && t !== 3 && t !== 4 && t !== 7 && t !== 8) throw fail('The node to be moved is not an Element or CharacterData node.', 'HierarchyRequestError');
+    if (this.nodeType === 9) {
+      if (t === 3) throw fail("Nodes of type '#text' may not be moved inside nodes of type '#document'.", 'HierarchyRequestError');
+      if (t === 1) {
+        let bad = this.childNodes.some((c) => c.nodeType === 1) || (child !== null && child.nodeType === 10);
+        for (let c = child; c && !bad; c = c.nextSibling) bad = c.nodeType === 10;
+        if (bad) throw fail('Only one element and one doctype are allowed on a document.', 'HierarchyRequestError');
+      }
+    }
+    const els = registry.size && this.isConnected ? customIn(node.__sarko_id) : [];
+    moving = true;
+    try { this.insertBefore(node, ref); } finally { moving = false; }
+    for (const el of els) {
+      if (typeof el.connectedMoveCallback === 'function') call(el, 'connectedMoveCallback');
+      else { call(el, 'disconnectedCallback'); call(el, 'connectedCallback'); }
+    }
+  };
+  for (const P of [EP, DocumentFragment.prototype, Document.prototype]) Object.defineProperty(P, 'moveBefore', { value: moveBefore, writable: true, enumerable: true, configurable: true });
   NP.cloneNode = function (deep = undefined) {
     if (this.nodeType === 9) return this;
     const inert = N(50, this.__sarko_id); // a clone stays in the template contents' inert document

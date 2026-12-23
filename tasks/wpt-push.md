@@ -1,0 +1,92 @@
+# wpt-push: why WPT is low, and raising it (started 2026-12-23, paused by owner the same day)
+
+## Baseline (master d7639cd7, lead's release exe, testharness manifest, 8 of 10 shards)
+Shards 5 and 6 (1734 test files) were not finished when the stream was stopped; numbers below
+cover 7884 of 9618 test files. Chrome = wpt.fyi run of Chrome 159 stable, 2026-12-22
+(summary_v2 for revision b8217f317a), on exactly the same test URLs.
+
+| metric | sarko | Chrome |
+|---|--:|--:|
+| subtests passed | 298187 / 336326 (88.7%) | 358851 / 372973 (96.2%) |
+| wpt.fyi-style score (mean of per-file pass fraction) | **43.6%** | **86.5%** |
+
+### Why it looks low
+1. **The headline number depends on the metric.** Subtest totals are dominated by a few huge
+   files (editing/run, html/dom reflection, selection, encoding: 250k of the 336k subtests),
+   which we mostly pass. Per file (the wpt.fyi way) we are at half of Chrome: many small
+   files fail completely on one missing feature.
+2. **Timeouts eat whole files.** 885 of 7884 files (11%) end in harness TIMEOUT; each scores
+   ~0 and costs 10-85 s. They are 82% of all worker time (15791 of 19267 worker-seconds).
+3. **One document per tab.** DOMImplementation.createDocument/createHTMLDocument, `new
+   Document()`, cloned documents and XHR responseXML are fragments dressed as documents
+   (platform.js inertDocument, webstd/selection.js asDocument). `new Document()` throws
+   "Illegal constructor"; ownerDocument/adoptNode/instanceof Document are wrong. This fails
+   or hangs tests across dom, custom-elements, html and xhr.
+4. **Coverage.** Our static manifest holds 9206 of Chrome's 130095 test files: no worker
+   variants (2181), no https/multi-host, no CSS module testharness tests (css-values,
+   css-color, css-grid parsing/computed: tens of thousands of subtests), no html/browsers,
+   service-workers, websockets. Imported tests are only part of the story.
+
+### Per top directory (most file-score gap first)
+| dir | files | not OK | sarko subtests | % | Chrome % | sarko score | Chrome score | gap (files) |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| html | 2830 | 409 | 75596/89544 | 84.4 | 96.9 | 33.1 | 91.2 | 1643.5 |
+| dom | 710 | 89 | 8158/13860 | 58.9 | 99.3 | 43.5 | 95.2 | 367.0 |
+| css (cssom, cssom-view) | 509 | 25 | 4909/6659 | 73.7 | 92.7 | 56.5 | 92.5 | 183.4 |
+| IndexedDB | 229 | 21 | 541/1577 | 34.3 | 99.7 | 32.0 | 99.5 | 154.7 |
+| content-security-policy | 200 | 129 | 93/673 | 13.8 | 98.8 | 20.3 | 97.2 | 153.7 |
+| webaudio | 194 | 14 | 543/1178 | 46.1 | 99.3 | 28.0 | 95.5 | 131.0 |
+| pointerevents | 238 | 50 | 560/940 | 59.6 | 92.0 | 37.7 | 91.7 | 128.5 |
+| custom-elements | 214 | 14 | 3522/4825 | 73.0 | 96.6 | 32.6 | 91.4 | 125.8 |
+| shadow-dom | 323 | 15 | 8867/9442 | 93.9 | 97.2 | 35.1 | 65.3 | 97.7 |
+| xhr | 149 | 12 | 257/691 | 37.2 | 99.0 | 36.6 | 95.3 | 87.5 |
+| media-source | 88 | 17 | 155/573 | 27.1 | 83.7 | 15.0 | 86.7 | 63.1 |
+| selection | 174 | 4 | 34083/34550 | 98.6 | 99.7 | 58.7 | 91.8 | 57.7 |
+| workers | 106 | 37 | 208/512 | 40.6 | 95.3 | 50.0 | 94.5 | 47.2 |
+| fetch | 117 | 8 | 1042/1524 | 68.4 | 92.1 | 58.6 | 90.0 | 36.7 |
+| FileAPI | 59 | 8 | 489/886 | 55.2 | 98.8 | 37.1 | 97.3 | 35.5 |
+| webstorage | 54 | 24 | 1229/1301 | 94.5 | 98.9 | 39.0 | 97.0 | 31.3 |
+| uievents | 75 | 10 | 331/491 | 67.4 | 91.4 | 57.8 | 91.9 | 25.6 |
+| webidl | 40 | 3 | 200/482 | 41.5 | 94.0 | 43.8 | 91.7 | 19.2 |
+| editing | 201 | 4 | 98380/100260 | 98.1 | 92.7 | 81.7 | 90.2 | 17.0 |
+| streams | 68 | 5 | 1068/1171 | 91.2 | 98.2 | 81.2 | 94.0 | 8.7 |
+| encoding | 60 | 2 | 17917/17941 | 99.9 | 99.9 | 94.2 | 97.7 | 2.1 |
+| url | 44 | 0 | 9174/9308 | 98.6 | 95.1 | 93.6 | 94.5 | 0.4 |
+
+## Root causes, ranked (partial: from the finished shards; effort S < 1 day, M days, L weeks)
+| # | cause | affected | effort | area | code |
+|---|---|---|---|---|---|
+| 1 | Harness TIMEOUTs (incomplete async features, never-firing events) | 885 files, 82% of run time | per cause | all | -- |
+| 2 | One native document per tab: created documents are dressed fragments; `new Document()` throws | dom, custom-elements (document_types helper hangs adopted/connected-callbacks), xhr responseXML, html | L | DOM core | platform.js inertDocument, webstd/selection.js asDocument |
+| 3 | IndexedDB is a 357-line JS shim (no transaction scheduling, close/versionchange, getAllRecords, exception order) | 229 files, score 32 vs 99.5 | L (native IDB) | storage | web/idb.js |
+| 4 | Emitter (web.js) invoked listeners added during dispatch for the same event | most IDB promise-helper tests fail their first step ("Expected success, got upgradeneeded"); every Emitter-based API | S, **fixed (WIP commit)** | events | web.js Emitter |
+| 5 | Node.moveBefore missing | dom/nodes/moveBefore 79 files (6/241 subtests) | S, **fixed in JS (WIP)**: 6 -> 117 | DOM | platform.js |
+| 6 | Customized built-ins created without an `is` attribute never got connected/disconnected reactions (op 41 candidate walk only sees hyphen names or `is` attributes) | custom-elements/reactions/customized-builtins (~30 files) | S, **fixed in JS (WIP)**: custom-elements 3530 -> 3668 | custom elements | platform.js candidates() |
+| 7 | document.open() missing (document.write is a fragment insert) | 34+ files in 5 shards (iframe doc builders in custom-elements/registries, html/webappapis/dynamic-markup-insertion) | M (needs parser re-entry) | HTML parser | src/prelude.js document.write |
+| 8 | Scoped custom element registries (`new CustomElementRegistry`, `initialize`) | custom-elements/registries 54 files | M | custom elements | platform.js |
+| 9 | Static manifest holds server-only tests: query-encoding (`pipe=sub`, .py in loaded scripts), 80 `long` tests that always time out (~10 min of every run) | html/infrastructure/urls | S (select.py: check loaded scripts for `pipe=` and .py) | runner | scripts/wpt/select.py |
+| 10 | CSP enforcement | 200 files, score 20 vs 97 | L | net/html | -- |
+| 11 | Web Audio (OfflineAudioContext, createValueRange...) | 56+ files | L | media | -- |
+| 12 | caretPositionFromPoint / caretRangeFromPoint | ~11 files | S-M | cssom-view | -- |
+| 13 | moveBefore state preservation: focus is lost (sh.insert detaches first, blitz focus fixup) | ~18 subtests | M (Rust: move without removal steps) | DOM/blitz | jsdom.rs insert_children, shadow/mod.rs insert |
+
+## Fixes on branch wpt-push (WIP, JS only, measured with base exe + SARKO_BOOT_JS_DIR)
+- moveBefore (platform.js): dom/nodes/moveBefore 6 -> 117 subtests, 0 subtest regressions;
+  2 files go OK -> TIMEOUT harness status (they now reach transition/mutation waits that
+  never fire; were 0 passes before).
+- customized built-in candidates (platform.js): custom-elements 3530 -> 3668, 0 regressions.
+- Emitter dispatch snapshot (web.js): reproduced and fixed in a probe page (createDatabase +
+  put now passes); the IndexedDB A/B was cut off by the stop, so the delta is unmeasured.
+- Gates (--selftest, --jstest, --jsrevive, --interaction) NOT run: the stream was stopped
+  before gating. Run them and a full WPT A/B before merging.
+
+## Runner speed
+Run time is timeouts, not CPU: 82% of worker time is TIMEOUT files, machine load during runs
+was ~6% CPU. Cheap wins: (a) more jobs (workers mostly sleep; RAM ~60-100 MB per worker),
+(b) move the server-only query-encoding tests out of MANIFEST.txt (cause 9). Shards are very
+uneven (450-1418 files) and the slow shard decides wall time.
+
+## Reproduce
+Scripts used (scratch, not tracked): C:/sarko-build/wpt-push/{shard.sh,cmp.py,diff.py,
+fails.py,miss.py,ab.sh}. Chrome data: `curl "https://wpt.fyi/api/runs?product=chrome&label=master&label=stable&max-count=1"`,
+then its `results_url` (plain JSON despite the .gz name: `{test: {s, c: [pass, total]}}`).
