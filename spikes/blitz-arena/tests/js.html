@@ -594,6 +594,20 @@ body { font-family: sans-serif; margin: 20px }
       w.onmessage = (e) => { w.terminate(); const d = e.data; res(d[0] === 'w1' && d[1] === 'hi there' && d[2] === 1 && d[3] === 'abc' && d[4] === 'v' && d[5] === 'z.txt' && d[6] === 1 && d[7] === 'undefined' && d[8].startsWith('text/plain') && d[9] === true && d[10] === '1' && d[11] === 'r1'); };
       setTimeout(() => w.postMessage(1), 200);
     })),
+    // HTML "notify about rejected promises": a rejection without a handler fires a cancelable
+    // unhandledrejection a task later; handling it afterwards fires rejectionhandled; a promise
+    // handled in time fires nothing.
+    later('unhandledrejection and rejectionhandled at the window (PromiseRejectionEvent)', new Promise((res) => {
+      const seen = [];
+      const p = Promise.reject(new Error('x'));
+      const q = Promise.reject(new Error('y'));
+      q.catch(() => {});
+      const on = (e) => { if (e.promise === q) seen.push('q'); if (e.promise !== p) return; seen.push(e.type + ':' + e.reason.message + ':' + (e instanceof PromiseRejectionEvent) + ':' + e.cancelable); e.preventDefault(); setTimeout(() => p.catch(() => {}), 0); };
+      const onh = (e) => { if (e.promise !== p) return; seen.push(e.type); removeEventListener('unhandledrejection', on); removeEventListener('rejectionhandled', onh); res(seen.join() === 'unhandledrejection:x:true:true,rejectionhandled'); };
+      addEventListener('unhandledrejection', on);
+      addEventListener('rejectionhandled', onh);
+      setTimeout(() => res(false), 3000);
+    })),
     // CSS Font Loading (webstd/fonts.js): fonts/sym-bolt.woff2 is Material Symbols (Apache 2.0)
     // subset to one icon, reached by the required ligature "bolt" (a 1em-wide glyph).
     later('CSS Font Loading: FontFace, document.fonts, ligatures in layout and canvas', (() => {

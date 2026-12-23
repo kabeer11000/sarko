@@ -77,6 +77,7 @@ fn boot(p: *mut Root, w: usize, code: &str) {
     );
     // EventTarget, Event classes, AbortController, the global's prototype chain.
     js::eval(ctx, boot_js!("web/worker_events.js"), "sarko:worker-events");
+    js::eval(ctx, boot_js!("webstd/rejections.js"), "sarko:rejections"); // unhandledrejection
     js::eval(ctx, boot_js!("webstd/encoding.js"), "sarko:encoding"); // TextEncoder/Decoder
     js::eval(ctx, boot_js!("webstd/crypto.js"), "sarko:crypto"); // crypto, as the window's
     js::eval(ctx, boot_js!("webstd/url.js"), "sarko:url"); // URL, URLSearchParams

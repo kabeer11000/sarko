@@ -247,6 +247,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, boot_js!("webstd/crypto.js"), "sarko:crypto"); // Web Crypto (also in workers)
         js::eval(ctx, boot_js!("webstd/url.js"), "sarko:url"); // URL, URLSearchParams (also in workers)
         js::eval(ctx, boot_js!("webstd/blob.js"), "sarko:blob"); // Blob, File, FileReader, FormData (also in workers)
+        js::eval(ctx, boot_js!("webstd/rejections.js"), "sarko:rejections"); // unhandledrejection (also in workers)
         js::eval(ctx, boot_js!("webstd/compression.js"), "sarko:compression"); // Compression Streams (webstd/compress.rs)
         laps.lap("encoding");
         js::eval(ctx, boot_js!("webstd/dom.js"), "sarko:webstd"); // webstd: CSSOM, geometry

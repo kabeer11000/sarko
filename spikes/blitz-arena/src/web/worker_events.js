@@ -67,9 +67,7 @@
       this.lineno = i.lineno >>> 0; this.colno = i.colno >>> 0; this.error = i.error;
     }
   }
-  class PromiseRejectionEvent extends Event {
-    constructor(type, init) { need(arguments.length, 2, 'PromiseRejectionEvent constructor'); super(type, init); this.promise = init.promise; this.reason = init.reason; }
-  }
+  // PromiseRejectionEvent: webstd/rejections.js (shared with pages).
 
   let report = (e) => setTimeout(() => { throw e; }); // replaced by worker.js (reports to the page)
   const lists = new WeakMap(); // target -> Map(type -> [{ fn, capture, once, passive }])
@@ -172,7 +170,7 @@
   // [Global] interfaces put their members on the global object itself (WebIDL 3.7.4).
   for (const t of ['error', 'languagechange', 'offline', 'online', 'rejectionhandled', 'unhandledrejection', 'message', 'messageerror']) onAttr(g, t);
 
-  const classes = { EventTarget, Event, CustomEvent, MessageEvent, ErrorEvent, PromiseRejectionEvent, AbortSignal, AbortController, WorkerGlobalScope, DedicatedWorkerGlobalScope };
+  const classes = { EventTarget, Event, CustomEvent, MessageEvent, ErrorEvent, AbortSignal, AbortController, WorkerGlobalScope, DedicatedWorkerGlobalScope };
   for (const [name, C] of Object.entries(classes)) { tag(C, name); expose(name, C); }
   Object.setPrototypeOf(g, DedicatedWorkerGlobalScope.prototype);
   Object.defineProperty(g, '__sarko_wev', { value: { fire: (t, ev) => { trusted.add(ev); return t.dispatchEvent(ev); }, onAttr, onReport: (f) => { report = f; } }, configurable: true });

@@ -45,6 +45,9 @@ pub struct SmCtx {
     /// FinalizationRegistry cleanup functions SpiderMonkey queued for this realm (`fr_queue`),
     /// run after the entry's jobs (`run_jobs`). Traced by `trace_ctx`.
     fr: std::cell::RefCell<Vec<Box<Heap<*mut JSObject>>>>,
+    /// Promises the rejection tracker reported for this realm (`track_rejection`; true =
+    /// handled since), handed to JS after the entry's jobs (`run_jobs`). Traced by `trace_ctx`.
+    rejections: std::cell::RefCell<Vec<(Box<Heap<*mut JSObject>>, bool)>>,
     /// Scripts collecting delazifications for the stencil cache (stencil.rs). Traced by
     /// `trace_ctx`.
     collecting: std::cell::RefCell<Vec<stencil::Collecting>>,
@@ -190,6 +193,31 @@ unsafe fn run_jobs(cx: *mut JSContext) {
             }
             mozjs::jsapi::RunJobs(cx);
         }
+        // HTML "notify about rejected promises": the realm's webstd/rejections.js gets each
+        // promise the tracker reported (it fires unhandledrejection a task later).
+        loop {
+            let tracked = std::mem::take(&mut *c.rejections.borrow_mut());
+            if tracked.is_empty() {
+                break;
+            }
+            rooted!(in(cx) let global = c.global.get());
+            rooted!(in(cx) let mut hook = UndefinedValue());
+            if !mozjs::jsapi::JS_GetProperty(cx, global.handle().into(), c"__sarko_rejection".as_ptr(), hook.handle_mut().into()) || !hook.get().is_object() {
+                mozjs::jsapi::JS_ClearPendingException(cx);
+                break;
+            }
+            for (promise, handled) in tracked {
+                rooted!(in(cx) let pobj = promise.get());
+                rooted!(in(cx) let mut reason = UndefinedValue());
+                mozjs::glue::JS_GetPromiseResult(pobj.handle().into(), reason.handle_mut().into());
+                rooted!(in(cx) let args = ValueArray::new([ObjectValue(pobj.get()), reason.get(), BooleanValue(handled)]));
+                rooted!(in(cx) let mut r = UndefinedValue());
+                if !mozjs::jsapi::JS_CallFunctionValue(cx, global.handle().into(), hook.handle().into(), &mozjs::jsapi::HandleValueArray::from(&args), r.handle_mut().into()) {
+                    report(cx, c.host);
+                }
+            }
+            mozjs::jsapi::RunJobs(cx);
+        }
         // WeakRef targets are kept alive only until the end of the job (ECMA-262 ClearKeptObjects).
         mozjs::jsapi::ClearKeptObjects(cx);
     }
@@ -231,6 +259,9 @@ unsafe extern "C" fn trace_ctx(trc: *mut JSTracer, data: *mut c_void) {
         for f in c.fr.borrow().iter() {
             f.trace(trc);
         }
+        for (p, _) in c.rejections.borrow().iter() {
+            p.trace(trc);
+        }
         for p in c.collecting.borrow().iter() {
             p.trace(trc);
         }
@@ -249,6 +280,22 @@ unsafe extern "C" fn fr_queue(cleanup: *mut mozjs::jsapi::JSFunction, incumbent:
             let h = Box::new(Heap::default());
             h.set(cleanup as *mut JSObject);
             c.fr.borrow_mut().push(h);
+        }
+    }
+}
+
+/// SpiderMonkey's promise rejection tracker (HTML HostPromiseRejectionTracker): a promise
+/// rejected with no handler, or handled after that, is queued for its realm's context; may
+/// not run JS, so `run_jobs` delivers the list after the microtask checkpoint.
+unsafe extern "C" fn track_rejection(_cx: *mut JSContext, _muted: bool, promise: mozjs::jsapi::HandleObject, state: mozjs::jsapi::PromiseRejectionHandlingState, _: *mut c_void) {
+    // Safety: realm privates are SmCtx boxes (new_context), alive as long as their arena.
+    unsafe {
+        let realm = mozjs::jsapi::JS::GetObjectRealmOrNull(promise.get());
+        let c = if realm.is_null() { CURRENT.with(|c| c.get()) } else { mozjs::jsapi::JS::GetRealmPrivate(realm) as *const SmCtx };
+        if let Some(c) = c.as_ref() {
+            let h = Box::new(Heap::default());
+            h.set(promise.get());
+            c.rejections.borrow_mut().push((h, state == mozjs::jsapi::PromiseRejectionHandlingState::Handled));
         }
     }
 }
@@ -752,10 +799,11 @@ impl SpiderMonkey {
                     mozjs::jsapi::SetModuleMetadataHook(rt, Some(meta_hook));
                     crate::bindings::sm::runtime_created(cx); // DOM classes for Ion (bindings stream)
                     mozjs::jsapi::SetHostCleanupFinalizationRegistryCallback(cx, Some(fr_queue), null_mut()); // gpu-apis: FinalizationRegistry
+                    mozjs::jsapi::SetPromiseRejectionTrackerCallback(cx, Some(track_rejection), null_mut()); // unhandledrejection
                     cx
                 }
             };
-            let c = Box::into_raw(Box::new(SmCtx { global: Heap::default(), host, slot, dom: Default::default(), fr: Default::default(), collecting: Default::default() }));
+            let c = Box::into_raw(Box::new(SmCtx { global: Heap::default(), host, slot, dom: Default::default(), fr: Default::default(), rejections: Default::default(), collecting: Default::default() }));
             let opts = RealmOptions::default();
             let g = mozjs::jsapi::JS_NewGlobalObject(cx, &SIMPLE_GLOBAL_CLASS, null_mut(), OnNewGlobalHookOption::FireOnNewGlobalHook, &*opts);
             if g.is_null() {
@@ -952,6 +1000,14 @@ fn load_module(ctx: *mut Context, name: &str) -> bool {
             report(cx, c.host);
             run_jobs(cx);
             return false;
+        }
+        // The evaluation promise is the host's (HTML reports its rejection as an error below),
+        // never an unhandledrejection.
+        if rval.get().is_object() {
+            rooted!(in(cx) let pr = rval.get().to_object());
+            if IsPromiseObject(pr.handle().into()) && !mozjs::jsapi::SetAnyPromiseIsHandled(cx, pr.handle().into()) {
+                mozjs::jsapi::JS_ClearPendingException(cx);
+            }
         }
         run_jobs(cx);
         let p = if rval.get().is_object() { rval.get().to_object() } else { null_mut() };
