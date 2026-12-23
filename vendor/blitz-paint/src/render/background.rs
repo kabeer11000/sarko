@@ -604,6 +604,8 @@ impl ElementCx<'_, '_> {
             });
         let tile_rect = Rect::new(0.0, 0.0, x.rect_len, y.rect_len);
 
+        // sarko patch: natural-size pixels (tiles are laid out in image pixels).
+        let Some(px) = image_data.pixels(0) else { return };
         for hc in 0..y.count {
             for wc in 0..x.count {
                 let transform = transform.then_translate(Vec2 {
@@ -614,7 +616,7 @@ impl ElementCx<'_, '_> {
                 scene.fill(
                     peniko::Fill::NonZero,
                     transform,
-                    to_peniko_image(image_data, quality).as_ref(),
+                    to_peniko_image(px.clone(), quality).as_ref(),
                     None,
                     &tile_rect,
                     AntiAliasing::Enabled,

@@ -23,6 +23,120 @@ use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPRO
 pub fn install() {
     let _ = blitz_dom::SARKO_IMAGE_DECODER.set(decode);
     let _ = blitz_dom::SARKO_IMAGE_CACHE.set((cache_get, cache_put));
+    if std::env::var("SARKO_LAZY_IMAGES").as_deref() != Ok("0") {
+        let _ = blitz_dom::SARKO_IMAGE_PIXELS.set(pixels); // SARKO_LAZY_IMAGES=0: decode at arrival (A/B)
+        let _ = blitz_dom::SARKO_IMAGE_PRIME.set(prime);
+    }
+}
+
+/// Pixels of images documents keep encoded (blitz_dom::SARKO_IMAGE_PIXELS), by (content key,
+/// mip level), decoded when painted, at the mip level the draw needs. Outside every arena: a
+/// document holds only the encoded bytes, so snapshots carry no pixels and a revived tab
+/// decodes again on first paint. Entries not asked for in PIXELS_IDLE go (`sweep`: images
+/// scrolled far away, hidden tabs; retained layers keep their rendered textures), and the
+/// total stays under PIXELS_MAX, least recently drawn first.
+const PIXELS_MAX: usize = 256 << 20;
+const PIXELS_IDLE: std::time::Duration = std::time::Duration::from_secs(5);
+
+type Px = (vello::peniko::Blob<u8>, u32, u32, bool);
+
+struct Pixels {
+    map: std::collections::BTreeMap<(u64, u32), (Px, std::time::Instant)>,
+    bytes: usize,
+    decodes: u64,
+    decode_us: u64,
+}
+
+static PIXELS: std::sync::Mutex<Pixels> = std::sync::Mutex::new(Pixels { map: std::collections::BTreeMap::new(), bytes: 0, decodes: 0, decode_us: 0 });
+
+fn pixels(bytes: &[u8], key: u64, w: u32, h: u32, level: u32) -> Option<Px> {
+    arena::outside(|| {
+        let now = std::time::Instant::now();
+        if let Some((px, used)) = PIXELS.lock().ok()?.map.get_mut(&(key, level)) {
+            *used = now;
+            return Some(px.clone());
+        }
+        // A smaller level halves the full-size pixels if they are here; else decode (without
+        // the lock held: another thread may paint meanwhile), with the image crate or, for
+        // formats it lacks, the native decoder (`decode`).
+        let full = (level > 0).then(|| PIXELS.lock().ok().and_then(|c| c.map.get(&(key, 0)).map(|e| e.0.clone()))).flatten();
+        let (blob, nw, nh) = match full {
+            Some((b, nw, nh, _)) => (b, nw, nh),
+            None => {
+                let (nw, nh, raw) = match image::load_from_memory(bytes) {
+                    Ok(img) => {
+                        let img = img.into_rgba8();
+                        let (nw, nh) = img.dimensions();
+                        (nw, nh, img.into_raw())
+                    }
+                    Err(_) => decode(bytes)?,
+                };
+                (vello::peniko::Blob::from(raw), nw, nh)
+            }
+        };
+        if (nw, nh) != (w, h) {
+            return None; // the header lied: draw nothing rather than at the wrong size
+        }
+        let mut data = vello::peniko::ImageData { data: blob, format: vello::peniko::ImageFormat::Rgba8, alpha_type: vello::peniko::ImageAlphaType::Alpha, width: nw, height: nh };
+        // The renderer's own mip chain (render_mirror.rs): the same pixels it would sample.
+        for _ in 0..level {
+            if data.width < 2 && data.height < 2 {
+                break;
+            }
+            data = crate::render_mirror::half(&data);
+        }
+        let px: Px = (data.data, data.width, data.height, data.alpha_type == vello::peniko::ImageAlphaType::AlphaPremultiplied);
+        let mut c = PIXELS.lock().ok()?;
+        c.decodes += 1;
+        c.decode_us += now.elapsed().as_micros() as u64;
+        let len = px.0.data().len();
+        if let Some(((old, ..), _)) = c.map.insert((key, level), (px.clone(), now)) {
+            c.bytes -= old.data().len();
+        }
+        c.bytes += len;
+        while c.bytes > PIXELS_MAX {
+            // ponytail: O(n) scan for the least recently drawn; a few hundred entries at most.
+            let Some(k) = c.map.iter().min_by_key(|(_, (_, t))| *t).map(|(k, _)| *k) else { break };
+            if let Some(((b, ..), _)) = c.map.remove(&k) {
+                c.bytes -= b.data().len();
+            }
+        }
+        Some(px)
+    })
+}
+
+/// Pixels decoded at arrival (blitz_dom::SARKO_IMAGE_PRIME), as level 0.
+fn prime(key: u64, w: u32, h: u32, rgba: &[u8]) {
+    arena::outside(|| {
+        let px: Px = (vello::peniko::Blob::from(rgba.to_vec()), w, h, false);
+        let Ok(mut c) = PIXELS.lock() else { return };
+        if let Some(((old, ..), _)) = c.map.insert((key, 0), (px, std::time::Instant::now())) {
+            c.bytes -= old.data().len();
+        }
+        c.bytes += rgba.len();
+    })
+}
+
+/// Drop pixels not drawn for PIXELS_IDLE (called every engine tick).
+pub fn sweep() {
+    arena::outside(|| {
+        let Ok(mut c) = PIXELS.lock() else { return };
+        let now = std::time::Instant::now();
+        let mut freed = 0;
+        c.map.retain(|_, ((b, ..), t)| {
+            let keep = now.duration_since(*t) < PIXELS_IDLE;
+            if !keep {
+                freed += b.data().len();
+            }
+            keep
+        });
+        c.bytes -= freed;
+    })
+}
+
+/// (decodes so far, their total ms, live entries, live bytes) of the lazy pixel cache.
+pub fn pixel_stats() -> (u64, f64, usize, usize) {
+    PIXELS.lock().map_or((0, 0.0, 0, 0), |c| (c.decodes, c.decode_us as f64 / 1000.0, c.map.len(), c.bytes))
 }
 
 /// Decoded images by (length, hash) of their encoded bytes, shared by all tabs and kept across

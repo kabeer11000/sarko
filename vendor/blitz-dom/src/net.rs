@@ -82,6 +82,8 @@ fn font_request(
 #[derive(Clone, Debug)]
 pub enum Resource {
     Image(ImageType, u32, u32, Arc<Vec<u8>>),
+    /// sarko patch: an image kept encoded (bytes, content key), decoded at paint time.
+    EncodedImage(ImageType, u32, u32, Vec<u8>, u64),
     #[cfg(feature = "svg")]
     Svg(ImageType, crate::node::SvgImageData),
     Css(DocumentStyleSheet),
@@ -601,12 +603,46 @@ impl NetHandler for ResourceHandler<ImageHandler> {
     }
 }
 
+/// sarko patch: the key of an image's encoded bytes (fixed-key SipHash: the same in every
+/// process, so a revived document finds its pixels by it).
+fn content_key(bytes: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    bytes.hash(&mut h);
+    h.finish()
+}
+
 impl ImageHandler {
+    /// sarko patch: pixels the image crate could not produce (native decoder, embedder cache):
+    /// with lazy images on, hand them to the embedder's pixel cache and keep only the encoded
+    /// bytes in the document (crate::SARKO_IMAGE_PRIME); else the pixels as before.
+    fn decoded(&self, bytes: &[u8], width: u32, height: u32, rgba: Vec<u8>) -> Resource {
+        if let (Some(prime), Some(_)) = (crate::SARKO_IMAGE_PRIME.get(), crate::SARKO_IMAGE_PIXELS.get()) {
+            let key = content_key(bytes);
+            prime(key, width, height, &rgba);
+            return Resource::EncodedImage(self.kind, width, height, bytes.to_vec(), key);
+        }
+        Resource::Image(self.kind, width, height, Arc::new(rgba))
+    }
+
     fn parse(&self, bytes: Bytes) -> Result<Resource, String> {
+        // sarko patch: common formats stay encoded in the document; the size comes from the
+        // header and pixels are decoded at paint time, at the size drawn, outside the arena
+        // (crate::SARKO_IMAGE_PIXELS). ponytail: a file whose header parses but whose data does
+        // not decode loads (load event) and then paints nothing, instead of firing error.
+        if crate::SARKO_IMAGE_PIXELS.get().is_some() {
+            use image::ImageFormat as F;
+            let reader = image::ImageReader::new(Cursor::new(&bytes)).with_guessed_format().expect("IO errors impossible with Cursor");
+            if matches!(reader.format(), Some(F::Png | F::Jpeg | F::Gif | F::WebP)) {
+                if let Ok((width, height)) = reader.into_dimensions() {
+                    return Ok(Resource::EncodedImage(self.kind, width, height, bytes.to_vec(), content_key(&bytes)));
+                }
+            }
+        }
         // sarko patch: decoded images are cached by the embedder (crate::SARKO_IMAGE_CACHE).
         let cache = crate::SARKO_IMAGE_CACHE.get();
         if let Some((width, height, rgba)) = cache.and_then(|(get, _)| get(&bytes)) {
-            return Ok(Resource::Image(self.kind, width, height, Arc::new(rgba)));
+            return Ok(self.decoded(&bytes, width, height, rgba));
         }
         let image_err = match image::ImageReader::new(Cursor::new(&bytes))
             .with_guessed_format()
@@ -639,7 +675,7 @@ impl ImageHandler {
             if let Some((_, put)) = cache {
                 put(&bytes, width, height, &rgba);
             }
-            return Ok(Resource::Image(self.kind, width, height, Arc::new(rgba)));
+            return Ok(self.decoded(&bytes, width, height, rgba));
         }
 
         #[cfg(feature = "svg")]
