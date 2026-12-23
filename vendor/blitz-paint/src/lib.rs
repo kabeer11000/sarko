@@ -149,6 +149,28 @@ pub fn paint_scene_scrolled(
     // );
 }
 
+/// sarko patch: [`paint_scene_cached`] painting only the elements that touch `cull` (screen
+/// coordinates in device px, i.e. relative to `x_offset`/`y_offset`): what a partial repaint of
+/// that rectangle needs. Everything else in the scene is left out, so only `cull` is valid.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_scene_culled(
+    scene: &mut impl PaintScene,
+    doc: &BaseDocument,
+    scale: f64,
+    width: u32,
+    height: u32,
+    x_offset: u32,
+    y_offset: u32,
+    cache: &std::cell::RefCell<EffectsCache>,
+    cull: kurbo::Rect,
+) {
+    let custom_widget_scenes: CustomWidgetSceneMap = HashMap::new();
+    let mut generator = BlitzDomPainter::new(doc, scale, width, height, x_offset as f64, y_offset as f64, &custom_widget_scenes);
+    generator.fx_cache = Some(cache);
+    generator.cull = Some(cull);
+    generator.paint_scene(scene);
+}
+
 #[cfg(feature = "custom-widget")]
 fn build_custom_widget_scenes(
     custom_widget_scenes: &mut CustomWidgetSceneMap,

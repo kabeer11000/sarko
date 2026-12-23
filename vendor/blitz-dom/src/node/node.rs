@@ -62,6 +62,10 @@ bitflags! {
         const IS_IN_DOCUMENT = 0b00000100;
         /// Whether the node is an inline box whose in-flow content is block-level only
         const IS_INLINE_WITH_ONLY_BLOCK_CHILDREN = 0b00001000;
+        /// sarko patch: script holds a live list of this node's children (childNodes,
+        /// children): a change of its child list is recorded in
+        /// `BaseDocument::sarko_kids_changed` so the embedder refills the list.
+        const SARKO_LIVE_KIDS = 0b00010000;
     }
 }
 

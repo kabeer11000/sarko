@@ -234,6 +234,8 @@ pub struct App {
     pub chrome_buf: Vec<u32>,
     pub chrome_dirty: bool,
     pub content_dirty: bool,
+    /// Animation-only frames (anim/damage.rs).
+    pub anim_frames: crate::anim::damage::Frames,
     pub edit: Option<String>,
     pub w: usize,
     pub h: usize,
@@ -814,7 +816,9 @@ impl App {
                 net::Part::Data(d) => crate::jsdom::fetch_chunk(p, fid, d),
                 net::Part::End(r) => crate::jsdom::fetch_end(p, fid, r.as_ref().err().map(|e| e.as_str())),
             });
-            if i == self.active {
+            // Only if the page's handlers changed something (a beacon's 204 does not).
+            // SAFETY: p is this tab's live root, read after its arena work above.
+            if i == self.active && unsafe { (*p).js.dirty } {
                 self.content_dirty = true;
             }
         }
@@ -1039,9 +1043,45 @@ impl App {
         let animating = self.render_tab(i, vp, (0, CHROME_H as u32, vw, vh), &mut buf[CHROME_H * w..]);
         crate::dnd::paint_overlay(self); // the drag image (src/dnd)
         // Frames only while a CSS animation or transition runs (anim.rs).
-        if animating {
+        let f = &mut self.anim_frames;
+        f.due = animating && f.split;
+        if animating && !f.split {
             self.content_dirty = true;
         }
+    }
+
+    /// A frame due only to running CSS animations (`anim_frames.due`, browser.rs): resolve
+    /// them. True if they paint inside the viewport (the caller paints the frame); false if
+    /// not: their events ran and the next such frame is due while they run (anim/damage.rs).
+    pub fn animation_frame_visible(&mut self) -> bool {
+        let i = self.active;
+        let dirty = self.content_dirty;
+        let open = self.check_gate(i);
+        self.content_dirty = dirty;
+        let (tab_id, Some(a), Some(root)) = (self.tabs[i].id, self.tabs[i].arena(), self.tabs[i].root()) else { return true };
+        if !open {
+            return true;
+        }
+        let p = root as *mut Root;
+        let (d, w, h) = a.enter(|| {
+            // SAFETY: p is the active tab's live root; page work runs inside its arena.
+            let r = unsafe { &mut *p };
+            r.doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: r.scroll });
+            crate::anim::resolve(tab_id, &mut r.doc);
+            let vp = r.doc.viewport();
+            let k = vp.scale_f64();
+            (crate::anim::damage::frame_damage(&r.doc), vp.window_size.0 as f64 / k, vp.window_size.1 as f64 / k)
+        });
+        let last = std::mem::replace(&mut self.anim_frames.last, Some((tab_id, d)));
+        // Not known where they painted last (another tab, an unmeasured paint): paint whole.
+        let Some((_, last)) = last.filter(|(t, _)| *t == tab_id) else { return true };
+        if d.union(last).visible(w, h) {
+            // Only the content changes this frame (the chrome is not repainted): partial repaint.
+            self.anim_frames.partial = Some(d.union(last)).filter(|u| *u != crate::anim::damage::Damage::Full && !self.chrome_dirty);
+            return true;
+        }
+        self.anim_frames.due = a.enter(|| crate::anim::after_frame(p));
+        false
     }
 
     /// Style, lay out and paint tab `i` at viewport `vp` into `region` (x, y, w, h in the
@@ -1064,12 +1104,22 @@ impl App {
         let mut painted = false;
         let mut animating = false;
         let tab_id = tab.id;
+        // An animation-only frame (animation_frame_visible): repaint where the animations
+        // painted, measured again after this resolve (anim/damage.rs). Hosts that skip or
+        // partially repaint animation frames measure every paint (`last`).
+        let mut partial = self.anim_frames.partial.take().filter(|_| open);
+        let measure = self.anim_frames.split;
         match target {
             Some((a, root)) => {
                 if open {
                     // Style and layout mutate the document: inside the arena.
                     let t0 = Instant::now();
                     a.enter(|| {
+                        // A partial frame was resolved and measured by animation_frame_visible
+                        // just now, and nothing else asked for a paint since.
+                        if partial.is_some() {
+                            return;
+                        }
                         let doc = &mut root.doc;
                         if *doc.viewport() != vp {
                             doc.set_viewport(vp.clone()); // size, DPI, zoom (src/chrome)
@@ -1083,6 +1133,11 @@ impl App {
                         }
                         doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: root.scroll });
                         crate::anim::resolve(tab_id, doc);
+                        if measure {
+                            let now = doc.sarko_needs_frames().then(|| crate::anim::damage::frame_damage(doc));
+                            partial = partial.zip(now).map(|(d, n)| d.union(n)).filter(|u| *u != crate::anim::damage::Damage::Full);
+                            self.anim_frames.last = now.map(|n| (tab_id, n));
+                        }
                     });
                     // Blitz skips style, layout and paint while a head stylesheet loads.
                     painted = !root.doc.has_pending_critical_resources();
@@ -1093,7 +1148,15 @@ impl App {
                 }
                 match self.renderer.as_mut() {
                     // Painting only reads the document and keeps every cache outside (render.rs).
-                    Some(r) => r.paint_document(a, &mut root.doc, region),
+                    Some(r) => {
+                        let part = match partial {
+                            Some(crate::anim::damage::Damage::Rect(d)) => r.paint_document_partial(&mut root.doc, region, d),
+                            _ => false,
+                        };
+                        if !part {
+                            r.paint_document(a, &mut root.doc, region);
+                        }
+                    }
                     None => a.enter(|| {
                         // Legacy path (no Renderer installed): raster inside the arena.
                         let doc = &mut root.doc;

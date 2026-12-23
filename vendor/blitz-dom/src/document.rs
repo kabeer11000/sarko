@@ -454,6 +454,9 @@ pub struct BaseDocument {
     // sarko patch: scrollers moved so far (never reset), so an embedding document can tell
     // whether a wheel event it forwarded into this sub-document scrolled anything.
     pub sarko_scroll_count: u64,
+    // sarko patch: nodes flagged SARKO_LIVE_KIDS whose child list changed since the embedder
+    // last took them (may repeat; mutator.rs maybe_record_node).
+    pub sarko_kids_changed: Vec<NodeId>,
     pub forced_layout_key: (u64, u64),
     /// sarko patch: families of the web fonts registered so far (`register_web_font`), for
     /// the CSS Font Loading API's FontFaceSet.load()/check() on CSS-connected faces.
@@ -681,6 +684,7 @@ impl BaseDocument {
             sarko_inline_handlers: false,
             sarko_next_style_block: None,
             sarko_scroll_count: 0, // sarko patch: see sarko_scroll_count
+            sarko_kids_changed: Vec::new(),
             forced_layout_key: (0, 0),
             web_font_families: Vec::new(),
             deferred_construction_nodes: Vec::new(),

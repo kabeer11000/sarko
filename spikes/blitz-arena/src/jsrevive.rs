@@ -151,6 +151,15 @@ const SHADOW: &str = "{ const css = ':host { display: block; width: 5px } p { co
   globalThis.__shadowCheck = () => { a.remove(); const c = document.body.appendChild(document.createElement('x-rv-c'));
     const r = ok(b) && ok(c); if (!r) console.log('shadow sheets: ' + ok(b) + ' ' + ok(c)); return r ? 1 : 0; }; }";
 
+/// Live child lists (platform.js, blitz-dom SARKO_LIVE_KIDS): the node flag, the pending
+/// changes and the lists live in the tab arena; a list captured before hibernation must follow
+/// a child appended after the revive.
+const KIDS: &str = "{ const box = document.body.appendChild(document.createElement('div')); box.innerHTML = '<i></i>';
+  const kids = box.childNodes, els = box.children;
+  globalThis.__kidsPre = () => (kids.length === 1 && els.length === 1 ? 1 : 0);
+  globalThis.__kidsCheck = () => { box.appendChild(document.createElement('b')); box.appendChild(document.createTextNode('t'));
+    const r = kids.length === 3 && els.length === 2 && box.childNodes === kids && els[1].localName === 'b'; if (!r) console.log('live lists: ' + kids.length + ' ' + els.length); box.remove(); return r ? 1 : 0; }; }";
+
 /// Words in the tab arena that look like system-heap pointers. The jstest tab already shows a
 /// few before the selector queries (also with the cache disabled): the check is that the
 /// queries add none.
@@ -186,7 +195,9 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
         println!("child: cached selectors and subtree filters answer as before hibernation: {sel}; arena audit: {heap} heap pointer(s)");
         let shadow = call(app, 0, "__shadowCheck");
         println!("child: shared shadow sheets move to a copy and serve a new host type: {shadow}");
-        let mut ok = v == expect && ion == 1.0 && jit0 == jit1 && intl == 1.0 && ranges == 1.0 && hooks == 1.0 && sel == 1.0 && shadow == 1.0;
+        let kids = call(app, 0, "__kidsCheck");
+        println!("child: a childNodes/children list captured before hibernation follows new children: {kids}");
+        let mut ok = v == expect && ion == 1.0 && jit0 == jit1 && intl == 1.0 && ranges == 1.0 && hooks == 1.0 && sel == 1.0 && shadow == 1.0 && kids == 1.0;
         paint(app, 0);
         println!("child: tab 0 painted (SVG background + inline SVG)");
         app.active = 1;
@@ -230,6 +241,9 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
     a.enter(|| js::eval(c, SHADOW, "jsrevive-shadow"));
     let shadow = call(app, 0, "__shadowPre");
     println!("parent: shadow sheet shared by two host types: {shadow}");
+    a.enter(|| js::eval(c, KIDS, "jsrevive-kids"));
+    let kids = call(app, 0, "__kidsPre");
+    println!("parent: live child lists: {kids}");
     let mut v = 0.0;
     for _ in 0..30 {
         v = call(app, 0, "__probe");
@@ -254,7 +268,7 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
     }
     // heap0/heap1 are informational: the audit counts heap-looking words (padding garbage
     // included), which vary by a few between runs. The cross-process answers are the proof.
-    let ok = hits == 0 && hooks == 1.0 && sel == 1.0 && shadow == 1.0 && out.status.success() && String::from_utf8_lossy(&out.stdout).contains("JSREVIVE CHILD OK");
+    let ok = hits == 0 && hooks == 1.0 && sel == 1.0 && shadow == 1.0 && kids == 1.0 && out.status.success() && String::from_utf8_lossy(&out.stdout).contains("JSREVIVE CHILD OK");
     println!("JSREVIVE {}", if ok { "PASS" } else { "FAIL" });
     ok
 }

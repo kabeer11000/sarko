@@ -1492,6 +1492,11 @@ impl<'doc> DocumentMutator<'doc> {
         let Some(node_id) = node_id.into() else {
             return;
         };
+        // sarko patch: called wherever a node's child list changes (and for text changes,
+        // which only cost a needless refill): record nodes whose children script lists live.
+        if self.doc.nodes[node_id].flags.contains(crate::node::NodeFlags::SARKO_LIVE_KIDS) {
+            self.doc.sarko_kids_changed.push(node_id);
+        }
 
         let Some(tag_name) = self.doc.nodes[node_id]
             .data

@@ -182,6 +182,26 @@ body { font-family: sans-serif; margin: 20px }
     b.remove();
     return both && after;
   })());
+  // childNodes / children are live and [SameObject]: a captured list follows moves, removals,
+  // innerHTML and fragment inserts (Bing's sj_appHTML loop spun 10 s on a snapshot).
+  check('childNodes and children are live lists', (() => {
+    const u = document.createElement('div');
+    u.innerHTML = '<br>a<b>x</b><i>y</i>';
+    const f = u.childNodes, c = u.children;
+    u.removeChild(f[0]);
+    const h = document.createDocumentFragment();
+    let n = 0;
+    while (f.length && n < 10) { h.appendChild(f[0]); n++; }
+    const moved = n === 3 && f.length === 0 && c.length === 0 && h.childNodes.length === 3;
+    const host = document.createElement('div');
+    const k = host.childNodes, e = host.children;
+    host.appendChild(h);
+    const inserted = k.length === 3 && e.length === 2 && e[1].localName === 'i' && h.childNodes.length === 0;
+    host.innerHTML = '<p></p>';
+    const replaced = k.length === 1 && e.length === 1 && e[0].localName === 'p';
+    host.insertAdjacentHTML('beforeend', '<s></s><u></u>');
+    return moved && inserted && replaced && host.childNodes === k && host.children === e && k.length === 3 && k instanceof NodeList && e instanceof HTMLCollection;
+  })());
   // perf: one sheet adopted by several component types is kept once for all of them (Reddit:
   // one 248 KB sheet in 31 types); :host rules still follow each host's tag, rules stay inside
   // the trees that hold the sheet, and the copy in a second type takes over when the first leaves.

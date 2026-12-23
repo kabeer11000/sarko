@@ -27,6 +27,8 @@ use std::time::{Duration, Instant};
 use style::animation::{AnimationState, KeyframesIterationState};
 use style::selector_parser::PseudoElement;
 
+pub mod damage;
+mod partial_check;
 pub mod selftest;
 
 /// Process clock state (system heap / exe image, never arena data): the tab that resolved

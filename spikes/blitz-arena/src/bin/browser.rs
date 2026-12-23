@@ -466,6 +466,7 @@ fn new_app(files: blitz_arena::engine::Files, statics_fp: usize, chrome: Arena, 
         chrome_buf: Vec::new(),
         chrome_dirty: true,
         content_dirty: true,
+        anim_frames: Default::default(),
         edit: None,
         w,
         h,
@@ -680,6 +681,7 @@ fn run() {
     let (w0, h0) = window.get_size();
     let css = |v: usize| (v as f64 / scale).ceil() as usize;
     let mut app = new_app(files, statics_fp, chrome, dir.clone(), (css(w0).max(1), css(h0).max(CHROME_H + 1)), idle);
+    app.anim_frames.split = true; // frames due only to CSS animations: none while out of view
     app.shell.dark = dark;
     let home = blitz_arena::chrome::settings::home_url(&settings);
     let restore = settings.restore;
@@ -982,6 +984,12 @@ fn run() {
         // A GPU frame held back for overflowing vello's buffers (render_guard.rs): paint again.
         if app.renderer.as_mut().is_some_and(|r| r.take_repaint()) {
             (app.content_dirty, app.chrome_dirty) = (true, true);
+        }
+        // A frame due only to running CSS animations: nothing to paint while they are out of
+        // view (they still run and fire events; blitz_arena::anim::damage).
+        if app.anim_frames.due && !app.content_dirty {
+            app.anim_frames.due = false;
+            app.content_dirty = app.animation_frame_visible();
         }
         let painted = app.content_dirty || app.chrome_dirty;
         if painted {
