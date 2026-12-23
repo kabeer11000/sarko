@@ -189,6 +189,30 @@ resumes". Gates: --selftest (pixel-identical revive), --jstest, --jsrevive, --me
 fixtures load by relative path; from the exe folder --jsrevive and --interaction time out on
 base and new alike).
 
+### 9. getComputedStyle without layout (Reddit forced reflows, item 1 below)
+Op 53 resolves style only (`fresh_style` -> blitz-dom `sarko_resolve_style_forced`: stylist
+flush + style traversal, no box construction or layout) when the property's resolved value
+needs no layout (`BaseDocument::sarko_value_needs_layout`, kept next to the used-value arms
+of `resolved_style_value`: width/height and logical sizes, margin*, padding*, inset*,
+top/right/bottom/left, transform, transform-origin, perspective-origin, grid-template*;
+::before/::after and non-lower-case names always take the full pass). It has its own key
+(`sarko_forced_style_key`, same (change_gen, turn) rule and the same two invalidation sites);
+a full forced reflow satisfies both keys. Restyle damage stays on the nodes until the next
+layout (cleared only in `clear_damage_and_dirty_flags`; the Servo traversal revisits damaged
+elements), so the next full resolve still rebuilds and relayouts.
+
+Reddit, SARKO_FORCED_LOG, 2 runs per build alternating (base = 7ef4b3ae):
+getComputedStyle 160 / 194 ms -> 116 / 100 ms (48-49 calls); all forced reflows 1440 / 1696
+-> 1450 / 1236 ms, because Reddit usually reads geometry (op 52, getBoundingClientRect) in the
+same turn, and that read then pays the layout the style pass skipped. Load median 6507 ->
+6064 ms (ranges overlap: [5966, 7048] vs [5842, 6286]). A modest win where pages only read
+style; the remaining forced-reflow cost is the style and layout work itself (first full styles
+of new subtrees), not how often it runs.
+Check: `--jstest` "getComputedStyle without layout, then layout" (style read after a class
+change, then offsetWidth must still see the new width; inline style and inheritance into a
+new child). Gates: --selftest, --jstest 83/0, --jsrevive, --interaction, --anim 31/0,
+--forms 44/0, --media 18/0.
+
 ## Overlap with other streams
 - tab-economy (event-driven loop): `App::anim_frames.due` is a reason to wake the loop for the
   next display frame (a frame due only to CSS animations; browser.rs resolves it with
