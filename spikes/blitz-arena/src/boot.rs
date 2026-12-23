@@ -131,7 +131,7 @@ impl Laps {
             let total = self.us[..self.i].iter().sum::<u64>() as f64 / 1000.0;
             crate::arena::outside(|| {
                 let parts: Vec<String> = (0..self.i).map(|k| format!("{} {:.1}", names[k], self.us[k] as f64 / 1000.0)).collect();
-                eprintln!("[boot] {total:.1} {unit}: {}", parts.join(", "));
+                log::info!(target: "boot", "{total:.1} {unit}: {}", parts.join(", "));
             });
         }
     }

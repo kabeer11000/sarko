@@ -136,7 +136,7 @@ pub fn define_bindings(ctx: *mut Context, name: &CStr) -> bool {
 pub fn log(host: *mut c_void, level: i32, msg: &str) {
     match HOST.get() {
         Some((_, log)) if !host.is_null() => log(host, level, msg),
-        _ => crate::arena::outside(|| eprintln!("[js, removed frame] {msg}")),
+        _ => crate::arena::outside(|| log::info!(target: "page-console", "[js, removed frame] {msg}")),
     }
 }
 

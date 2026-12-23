@@ -271,7 +271,7 @@ pub fn after_frame(p: *mut Root) -> bool {
         let t = timeline_ms(&r.doc);
         let s = if events.is_empty() { None } else { Some(json(&events)) };
         if let Some(s) = s.as_deref().filter(|_| std::env::var_os("SARKO_ANIM_DEBUG").is_some()) {
-            crate::arena::outside(|| eprintln!("anim {t:.0} ms: {s}"));
+            crate::arena::outside(|| log::info!(target: "anim", "anim {t:.0} ms: {s}"));
         }
         js::call(ctx, "__sarko_anim", t, s.as_deref());
     }

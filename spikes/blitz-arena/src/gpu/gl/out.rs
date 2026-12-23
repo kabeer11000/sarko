@@ -61,7 +61,7 @@ pub fn with<R>(slot: usize, ctx: u32, c: &mut Ctx, f: impl FnOnce(&mut GlOut, &m
         let (r, errs) = device::scoped(|| f(o, c));
         let errs: Vec<String> = errs.into_iter().map(|e| e.1).chain(o.dev.drain_errors().into_iter().map(|e| e.1)).collect();
         if !errs.is_empty() && std::env::var_os("SARKO_GL_QUIET").is_none() {
-            eprintln!("webgl: wgpu: {}", errs.join(" | ").chars().take(600).collect::<String>());
+            log::warn!(target: "gpu", "wgpu: {}", errs.join(" | ").chars().take(600).collect::<String>());
         }
         Some(r)
     })

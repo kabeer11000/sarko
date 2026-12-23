@@ -213,7 +213,7 @@ impl EventHandler for Bridge {
         }
         let target = event.target;
         if std::env::var_os("SARKO_INPUT_DEBUG").is_some() && matches!(event.data, D::Focus(_) | D::Blur(_)) {
-            eprintln!("input: {} {:?}", event.name(), target);
+            log::info!(target: "input", "{} {:?}", event.name(), target);
         }
         let id = if target == doc.inner().root_node().id { 0.0 } else { target.as_u64() as f64 };
         let mut json = event_json(event);

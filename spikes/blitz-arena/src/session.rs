@@ -65,7 +65,7 @@ impl App {
             }
             let Some((i, e)) = waiting else { break };
             if Instant::now() >= deadline {
-                eprintln!("session: tab {i} saved as its URL: {e}");
+                log::warn!(target: "session", "tab {i} saved as its URL: {e}");
                 break;
             }
             self.pump_network();
@@ -74,7 +74,7 @@ impl App {
         }
         let out = self.session_text(true);
         if let Err(e) = write_atomic(&self.dir.join("session.txt"), &out) {
-            eprintln!("session: cannot write session.txt: {e}");
+            log::error!(target: "session", "cannot write session.txt: {e}");
         }
         self.shell.profile.flush(); // history (chrome/profile.rs)
     }
@@ -114,6 +114,7 @@ impl App {
     }
 
     pub fn restore_session(&mut self) -> bool {
+        let t0 = Instant::now();
         let Ok(text) = std::fs::read_to_string(self.dir.join("session.txt")) else { return false };
         let mut lines = text.lines();
         let active: usize = lines.next().and_then(|l| l.strip_prefix("active\t")).and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -127,7 +128,7 @@ impl App {
                     let h = Hibernated::open(&self.snap_path(slot)).ok()?;
                     let got = h.user_word(SNAP_STAMP).ok();
                     if got != Some(want) {
-                        eprintln!("session: slot-{slot}.snap is not this tab's snapshot (stamp {got:x?}, want {want:x}); loading {}", history[hist]);
+                        log::info!(target: "session", "slot-{slot}.snap is not this tab's snapshot (stamp {got:x?}, want {want:x}); loading {}", history[hist]);
                         return None;
                     }
                     Some(h)
@@ -158,6 +159,8 @@ impl App {
             let n = &mut self.tabs[self.active].note;
             *n = format!("restored from disk: {n}");
         }
+        let asleep = self.tabs.iter().filter(|t| matches!(t.state, State::Asleep(_))).count();
+        log::info!(target: "session", "restored {} tabs ({asleep} hibernated) in {:.1} ms", self.tabs.len(), t0.elapsed().as_secs_f64() * 1000.0);
         true
     }
 

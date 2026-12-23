@@ -520,7 +520,7 @@ impl Host {
         })) {
             // ponytail: the failing tab is unknown here; attribute it when pump_network
             // reports per-tab progress.
-            eprintln!("sarko-host: panic while delivering network data: {}", panic_text(p));
+            log::error!(target: "embed", "panic while delivering network data: {}", panic_text(p));
         }
         self.drain_net();
         self.drain_page();

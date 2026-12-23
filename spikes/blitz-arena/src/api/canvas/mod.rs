@@ -172,7 +172,7 @@ impl Engine {
         let gpu = match cfg.gpu {
             _ if cpu => None,
             Some(g) => Some(g),
-            None => Gpu::open().map_err(|e| eprintln!("sarko: no GPU ({e}); views render on the CPU")).ok(),
+            None => Gpu::open().map_err(|e| log::warn!(target: "gpu", "no GPU ({e}); views render on the CPU")).ok(),
         };
         let mut core = super::Engine::new(cfg.profile.clone(), gpu.is_some(), cfg.idle_after)?;
         let gpu = gpu.and_then(|g| match Renderer::on_device(&g, 1, 1) {
@@ -181,7 +181,7 @@ impl Engine {
                 Some(g)
             }
             Err(e) => {
-                eprintln!("sarko: renderer on the host's device failed ({e}); views render on the CPU");
+                log::warn!(target: "gpu", "renderer on the host's device failed ({e}); views render on the CPU");
                 None
             }
         });

@@ -39,6 +39,7 @@ const H: usize = 800;
 const HANG_GRACE: Duration = Duration::from_secs(45);
 
 fn main() {
+    blitz_arena::logging::init(None, true); // stderr only (src/logging)
     // SpiderMonkey runs on the page thread; never return from main (common::on_page_thread).
     std::process::exit(if common::on_page_thread(run) { 0 } else { 101 })
 }
@@ -367,6 +368,7 @@ fn run_child(args: &[&str], data: &Path, timeout: Duration) -> Ran {
         .args(args)
         .env("SARKO_DATA", data)
         .env("RUST_BACKTRACE", "1")
+        .env("SARKO_LOG", "info,page-console=info")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -413,7 +415,8 @@ fn crash_signature(stderr: &str) -> String {
     }
     // js_sm's reporter (src/js_sm/world.rs) replaces ours once JS starts: code and fault
     // address (no ASLR: the same bug faults at the same address; look it up in corpus.map).
-    if let Some(l) = lines.iter().find(|l| l.starts_with("CRASH code") || l.starts_with("CRASH signal")) {
+    // Log lines carry a "time ERROR crash: " prefix (src/logging).
+    if let Some(l) = lines.iter().find_map(|l| l.find("CRASH code").or_else(|| l.find("CRASH signal")).map(|i| &l[i..])) {
         let w: Vec<&str> = l.split_whitespace().collect();
         let reason = l.split("MOZ_CRASH reason: ").nth(1).and_then(|r| r.split(", live").next()).filter(|r| *r != "-").unwrap_or("");
         return format!("fatal {} at {} {reason}", w.get(2).unwrap_or(&"?"), w.get(4).unwrap_or(&"?").trim_end_matches(',')).trim().to_string();
@@ -435,7 +438,8 @@ fn crash_signature(stderr: &str) -> String {
 /// Message lines of `[js error]` output, normalised for grouping (URLs, numbers, quoted names).
 fn js_errors(stderr: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for l in stderr.lines().filter_map(|l| l.strip_prefix("[js error] ")) {
+    // Page errors are logged as "time ERROR page-console: error: <message>" (src/logging).
+    for l in stderr.lines().filter_map(|l| l.split_once(" page-console: error: ").map(|(_, m)| m)) {
         // Stack frames ("fn@url:1:2") and bare locations ("url (inline #0):1:2") carry no message.
         let mut tail = l.rsplitn(3, ':');
         let located = tail.next().is_some_and(|c| !c.is_empty() && c.chars().all(|c| c.is_ascii_digit())) && tail.next().is_some_and(|c| !c.is_empty() && c.chars().all(|c| c.is_ascii_digit()));

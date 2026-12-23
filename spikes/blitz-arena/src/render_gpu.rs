@@ -230,7 +230,7 @@ impl GpuRender {
                 let t0 = std::time::Instant::now();
                 self.compose.run(lf, fx, &mut self.vello, &mut self.guard, &self.device, &self.queue);
                 if crate::render::trace_on() {
-                    eprintln!("render: compose {changed}/{n} items re-rendered, {:.2} ms on the render thread", t0.elapsed().as_secs_f64() * 1e3);
+                    log::info!(target: "render", "compose {changed}/{n} items re-rendered, {:.2} ms on the render thread", t0.elapsed().as_secs_f64() * 1e3);
                 }
             }
             (n, changed)
@@ -246,7 +246,7 @@ impl GpuRender {
         let (Target::Surface { view, .. } | Target::Offscreen { view, .. }) = &self.target;
         if std::env::var_os("SARKO_RENDER_TRACE").is_some() {
             let e = f.scene.encoding();
-            eprintln!("render: scene {w}x{h}, layers (items, re-rendered) {layered:?}: {} paths, {} path tags, {} path data words, {} draw tags, {} draw data words, {} transforms", e.n_paths, e.path_tags.len(), e.path_data.len(), e.draw_tags.len(), e.draw_data.len(), e.transforms.len());
+            log::info!(target: "render", "scene {w}x{h}, layers (items, re-rendered) {layered:?}: {} paths, {} path tags, {} path data words, {} draw tags, {} draw data words, {} transforms", e.n_paths, e.path_tags.len(), e.path_data.len(), e.draw_tags.len(), e.draw_data.len(), e.transforms.len());
         }
         // No wait for the GPU here (render_guard.rs): vello's work for this frame, then the
         // guard copies it to `shown` unless it overflowed.

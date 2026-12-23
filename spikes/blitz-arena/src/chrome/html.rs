@@ -479,6 +479,7 @@ fn entries(app: &App, kind: MenuKind) -> Vec<(String, String, &'static str, bool
             e("m-zoom-reset", &format!("Reset zoom ({:.0}%)", app.zoom() * 100.0), "Ctrl+0", (app.zoom() - app.shell.settings.zoom).abs() > 0.001),
             sep(),
             e("m-panel", if app.shell.panel { "Hide diagnostics" } else { "Diagnostics and console" }, "F12", true),
+            e("m-diag", "Copy diagnostics", "", true),
             e("m-theme", if app.shell.dark { "Light theme" } else { "Dark theme" }, "", true),
             e("m-hud", if app.shell.settings.hud { "Hide debug HUD" } else { "Debug HUD" }, "Ctrl+Shift+F", true),
             e("m-settings", "Settings", "Ctrl+,", true),

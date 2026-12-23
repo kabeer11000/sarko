@@ -27,7 +27,7 @@ pub fn content_exe() -> Option<PathBuf> {
     if exe.exists() {
         Some(exe)
     } else {
-        eprintln!("process mode: {} not found; tabs run in this process", exe.display());
+        log::warn!(target: "process", "{} not found; tabs run in this process", exe.display());
         None
     }
 }
@@ -57,7 +57,7 @@ pub fn new_tabs(exe: PathBuf, dir: &Path, tabs_dir: Option<&Path>, w: usize, h: 
     let _ = std::fs::create_dir_all(&tabs_dir);
     if sandbox == Sandbox::AppContainer {
         if let Some(Err(e)) = exe.parent().map(blitz_arena::ipc::os::grant_app_container) {
-            eprintln!("process mode: {e} (fine on exFAT: no ACLs)");
+            log::info!(target: "process", "{e} (fine on exFAT: no ACLs)");
         }
     }
     Tabs::new(exe, sandbox, profile_seed(dir), &tabs_dir, w as u32, h.saturating_sub(CHROME_H).max(1) as u32, frame_cap())

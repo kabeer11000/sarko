@@ -605,7 +605,7 @@ mod tests {
     #[test]
     fn gpu_matches_cpu() {
         let Some((device, queue)) = device() else {
-            eprintln!("no GPU adapter: skipped");
+            log::info!(target: "render", "no GPU adapter: skipped");
             return;
         };
         let (w, h) = (72u32, 64u32);

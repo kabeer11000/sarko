@@ -181,7 +181,7 @@ pub(super) fn rebuild(slot: usize, log: &[Entry], saved: &[Saved]) -> u64 {
             lock(&d.errs).muted = false;
         }
         if std::env::var_os("SARKO_GPU_TRACE").is_some() {
-            eprintln!("gpu: rebuilt {} objects, {} KB contents in {:.1} ms", log.len(), bytes / 1024, t0.elapsed().as_secs_f64() * 1000.0);
+            log::info!(target: "gpu", "rebuilt {} objects, {} KB contents in {:.1} ms", log.len(), bytes / 1024, t0.elapsed().as_secs_f64() * 1000.0);
         }
     }
     let epoch = t.epoch;
@@ -215,7 +215,7 @@ pub(super) fn freeze(slot: usize, epoch: u64) -> Vec<(u32, Vec<u8>, bool)> {
     let t0 = std::time::Instant::now();
     let (out, _) = super::device::scoped(|| super::readback::read_all(&t));
     if std::env::var_os("SARKO_GPU_TRACE").is_some() {
-        eprintln!("gpu: froze {} objects, {} KB read back in {:.1} ms", t.objs.len(), out.iter().map(|o| o.1.len()).sum::<usize>() / 1024, t0.elapsed().as_secs_f64() * 1000.0);
+        log::info!(target: "gpu", "froze {} objects, {} KB read back in {:.1} ms", t.objs.len(), out.iter().map(|o| o.1.len()).sum::<usize>() / 1024, t0.elapsed().as_secs_f64() * 1000.0);
     }
     out
 }

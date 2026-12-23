@@ -137,7 +137,7 @@ pub fn main(a: &[String]) {
     os::quiet_crashes();
     let num = |i: usize| {
         a.get(i).and_then(|s| s.parse::<u64>().ok()).unwrap_or_else(|| {
-            eprintln!("sarko_content: bad --content arguments");
+            log::error!(target: "process", "bad --content arguments");
             std::process::exit(2)
         })
     };
@@ -146,7 +146,7 @@ pub fn main(a: &[String]) {
     let tx = Arc::new(Mutex::new(os::into_file(Owned(num(1) as usize as _))));
     let mut from = os::into_file(Owned(num(0) as usize as _));
     let section = Section::map(Owned(num(2) as usize as _), num(6) as usize).unwrap_or_else(|e| {
-        eprintln!("sarko_content: frame section: {e}");
+        log::error!(target: "process", "frame section: {e}");
         std::process::exit(2)
     });
 
@@ -448,7 +448,7 @@ impl Proc {
                     if let Some(n) = n {
                         return reply(Msg::Frame { w: w as u32, h: h as u32, us: t0.elapsed().as_micros() as u64, scene: n as u32 });
                     }
-                    eprintln!("content: a frame's scene does not fit the {} MB section; CPU raster from now on", self.section.len >> 20);
+                    log::warn!(target: "process", "a frame's scene does not fit the {} MB section; CPU raster from now on", self.section.len >> 20);
                     self.scene_too_big = true;
                     self.use_scene(false);
                     self.app.render_content(&mut self.scratch);

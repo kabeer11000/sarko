@@ -14,7 +14,7 @@ use vello::wgpu;
 
 fn trace(msg: &str) {
     if std::env::var_os("SARKO_GL_TRACE").is_some() {
-        eprintln!("webgl: {msg}");
+        log::info!(target: "gpu", "{msg}");
     }
 }
 

@@ -37,7 +37,7 @@ impl Engine {
         })) {
             // ponytail: the failing tab is unknown here (as in sarko-host); attribute it when
             // pump_network reports per-tab progress.
-            eprintln!("sarko: panic while delivering network data or running timers: {}", panic_text(p));
+            log::error!(target: "embed", "panic while delivering network data or running timers: {}", panic_text(p));
         }
         // tick_js flags the active tab (the last one given input or created).
         if std::mem::take(&mut app.content_dirty) {

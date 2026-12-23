@@ -184,7 +184,7 @@ impl Renderer {
             match Gpu::open(w, h, Some(&surface), false) {
                 Ok(g) => Self::with(Backend::Gpu(g), w, h),
                 Err(e) => {
-                    eprintln!("render: no GPU window surface ({e}); using offscreen GPU + readback");
+                    log::warn!(target: "render", "no GPU window surface ({e}); using offscreen GPU + readback");
                     Self::offscreen(Want::Gpu, w, h)
                 }
             }
@@ -198,7 +198,7 @@ impl Renderer {
             if want != Want::Cpu {
                 match Gpu::open(w, h, None, want == Want::Gpu) {
                     Ok(g) => return Self::with(Backend::Gpu(g), w, h),
-                    Err(e) => eprintln!("render: no GPU ({e}); using vello_cpu"),
+                    Err(e) => log::warn!(target: "render", "no GPU ({e}); using vello_cpu"),
                 }
             }
             // vello_cpu's glyph atlas (experimental upstream; pixel-identical here, ~30% faster).
@@ -652,7 +652,7 @@ impl Renderer {
                         let mut f = std::mem::replace(&mut g.frame, back.unwrap_or_else(Frame::new));
                         (f.w, f.h) = (w, h);
                         if !t.send(f) {
-                            eprintln!("render: the render thread is gone");
+                            log::error!(target: "render", "the render thread is gone");
                         }
                         false
                     }
@@ -708,7 +708,7 @@ pub fn trace(stage: &str, t0: std::time::Instant) {
         return;
     }
     let (private, ws) = process_memory();
-    eprintln!("render: {stage:<22} {:6.0} ms  private {:6.1} MB  ws {:6.1} MB", t0.elapsed().as_secs_f64() * 1e3, private as f64 / 1048576.0, ws as f64 / 1048576.0);
+    log::info!(target: "render", "{stage:<22} {:6.0} ms  private {:6.1} MB  ws {:6.1} MB", t0.elapsed().as_secs_f64() * 1e3, private as f64 / 1048576.0, ws as f64 / 1048576.0);
 }
 
 /// (private bytes, working set) of this process.

@@ -87,6 +87,11 @@ impl App {
                 self.shell.console_scroll = 0;
             }
             "p-copy" => crate::input::clip_set(&super::panel::console_text()),
+            // Log summary of the last 3 days (src/logging/summary.rs) for bug reports.
+            "m-diag" => {
+                log::logger().flush();
+                crate::input::clip_set(&crate::logging::summary::summary(&self.dir.join("logs"), 3));
+            }
             _ => {
                 if let Some(k) = id.strip_prefix("om-").and_then(|v| v.parse().ok()) {
                     self.omni_go(k, false);

@@ -231,7 +231,7 @@ pub fn prof_main() {
         let secs = std::env::var("SARKO_PROF_MAIN_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(60);
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(delay + secs));
-            eprintln!("main-thread prof: {:?} samples -> {path:?}", p.finish(std::path::Path::new(&path)));
+            log::info!(target: "prof", "main-thread prof: {:?} samples -> {path:?}", p.finish(std::path::Path::new(&path)));
         });
     }
 }
@@ -242,7 +242,7 @@ pub fn prof_main() {
 /// next process.
 pub fn headless(app: &mut crate::engine::App) {
     let Some(port) = port_arg() else {
-        eprintln!("--headless needs --remote-debugging-port=N (or SARKO_CDP_PORT)");
+        log::error!(target: "devtools", "--headless needs --remote-debugging-port=N (or SARKO_CDP_PORT)");
         std::process::exit(2);
     };
     app.fetcher.set_interceptor(Some(crate::forms::download_interceptor(None)));
@@ -251,7 +251,7 @@ pub fn headless(app: &mut crate::engine::App) {
     let mut dt = match Devtools::start(app, port, true, || {}) {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("{e}");
+            log::error!(target: "devtools", "{e}");
             std::process::exit(2);
         }
     };

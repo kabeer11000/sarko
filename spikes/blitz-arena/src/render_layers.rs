@@ -306,7 +306,7 @@ impl<'p> LayerPainter<'p> {
     fn before(&mut self) {
         self.markers();
         if self.capture.take().is_some() && crate::render::trace_on() {
-            eprintln!("render: layers: backdrop without its fill; dropped");
+            log::warn!(target: "render", "layers: backdrop without its fill; dropped");
         }
     }
 
@@ -621,7 +621,7 @@ pub(crate) fn paint(
                 format!("{:?} {}x{} {}{b}", i.space, i.size.0, i.size.1, if i.scene.is_some() { "*" } else { "" })
             })
             .collect();
-        eprintln!("render: layers scroll {:.1} origin {:.1} shift {shift} (paint+record {rec_ms:.2} ms, replay {replay_ms:.2}, hash {hash_ms:.2}): {}", scroll.y, state.origin, desc.join(" | "));
+        log::info!(target: "render", "layers scroll {:.1} origin {:.1} shift {shift} (paint+record {rec_ms:.2} ms, replay {replay_ms:.2}, hash {hash_ms:.2}): {}", scroll.y, state.origin, desc.join(" | "));
     }
     // A scrolled run that changes while the band stays, two frames running (video, animation;
     // not a one-off late image), gets no margin for a while: no point painting more than the

@@ -313,7 +313,7 @@ pub fn freeze(slot: usize) {
         AUDIT_HITS.fetch_add(hits, SeqCst);
         // The audit's filters (alignment, known numeric fields) must not hide a real pointer.
         if !arena::outside(|| process().layout.audit_catches_planted(&t.world, &process().pristine, hits)) {
-            eprintln!("SM WORLD audit self-check FAILED: a planted heap pointer was not counted");
+            log::error!(target: "js", "SM WORLD audit self-check FAILED: a planted heap pointer was not counted");
             AUDIT_HITS.fetch_add(1, SeqCst);
         }
     }
@@ -412,8 +412,8 @@ fn install_crash_reporter() {
         arena::outside(|| {
             // Safety: the kernel passes a valid siginfo.
             let addr = unsafe { (*info).si_addr() } as usize;
-            eprintln!("CRASH signal {sig} at {addr:#x}, MOZ_CRASH reason: {}, live world slot {}", crash_reason(), CURRENT.load(SeqCst) as isize);
-            eprintln!("{}", std::backtrace::Backtrace::force_capture());
+            crate::logging::crash_line(&format!("CRASH signal {sig} at {addr:#x}, MOZ_CRASH reason: {}, live world slot {}", crash_reason(), CURRENT.load(SeqCst) as isize));
+            crate::logging::crash_line(&crate::logging::short_backtrace());
         });
         // Safety: back to the default action; returning re-runs the fault, which then ends the
         // process with the original signal.
@@ -457,22 +457,22 @@ fn install_crash_reporter() {
         arena::outside(|| {
             // Safety: the OS passes valid exception pointers; the reason is a static string or null.
             let r = unsafe { &*(*p).rec };
-            eprintln!("CRASH code {:#x} at {:#x}, info {:#x} {:#x}, MOZ_CRASH reason: {}, live world slot {}", r.code, r.addr, r.info[0], r.info[1], crash_reason(), CURRENT.load(SeqCst) as isize);
+            crate::logging::crash_line(&format!("CRASH code {:#x} at {:#x}, info {:#x} {:#x}, MOZ_CRASH reason: {}, live world slot {}", r.code, r.addr, r.info[0], r.info[1], crash_reason(), CURRENT.load(SeqCst) as isize));
             // Raw return addresses: release builds have no PDB, so symbol names in the backtrace
             // are nearest exports; resolve these against the exe's linker map instead.
             let mut frames = [0usize; 64];
             // Safety: writes at most 64 entries into `frames`.
             let n = unsafe { RtlCaptureStackBackTrace(0, 64, frames.as_mut_ptr(), std::ptr::null_mut()) } as usize;
             let list: Vec<String> = frames[..n].iter().map(|f| format!("{f:#x}")).collect();
-            eprintln!("CRASH frames {}", list.join(" "));
+            crate::logging::crash_line(&format!("CRASH frames {}", list.join(" ")));
             // The faulting thread's stack: words that look like exe code addresses (the caller
             // of a null call, JIT exits). CONTEXT.Rsp is at 0x98 on x64.
             // Safety: the OS context is valid; the top of a live stack is readable.
             let rsp = unsafe { *((*p).ctx as *const u8).add(0x98).cast::<usize>() };
             let words = unsafe { std::slice::from_raw_parts(rsp as *const usize, 256) };
             let code: Vec<String> = words.iter().filter(|&&w| (0x1_4000_0000..0x1_5000_0000).contains(&w)).take(24).map(|w| format!("{w:#x}")).collect();
-            eprintln!("CRASH stack {}", code.join(" "));
-            eprintln!("{}", std::backtrace::Backtrace::force_capture());
+            crate::logging::crash_line(&format!("CRASH stack {}", code.join(" ")));
+            crate::logging::crash_line(&crate::logging::short_backtrace());
         });
         1 // EXCEPTION_EXECUTE_HANDLER: terminate
     }

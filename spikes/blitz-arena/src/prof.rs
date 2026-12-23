@@ -100,7 +100,7 @@ mod imp {
                     // SAFETY: suspended between Suspend and Resume; nothing here allocates.
                     let ok = unsafe {
                         if SuspendThread(t.0) == u32::MAX {
-                            eprintln!("prof: SuspendThread: {}", std::io::Error::last_os_error());
+                            log::warn!(target: "prof", "SuspendThread: {}", std::io::Error::last_os_error());
                             break;
                         }
                         let ok = walk(t.0, &mut st);
@@ -114,7 +114,7 @@ mod imp {
                     }
                 }
                 if fails > 0 {
-                    eprintln!("prof: {fails} samples failed (GetThreadContext: {})", std::io::Error::last_os_error());
+                    log::warn!(target: "prof", "{fails} samples failed (GetThreadContext: {})", std::io::Error::last_os_error());
                 }
                 // SAFETY: our own handle.
                 unsafe { CloseHandle(t.0) };

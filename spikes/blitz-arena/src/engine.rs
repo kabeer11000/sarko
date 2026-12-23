@@ -1335,11 +1335,18 @@ pub fn javascript_url(url: &str) -> Option<String> {
     Some(percent_encoding::percent_decode_str(rest).decode_utf8_lossy().into_owned())
 }
 
+/// The profile folder: SARKO_DATA, else the platform's per-user data folder (%LOCALAPPDATA%,
+/// ~/Library/Application Support, $XDG_DATA_HOME or ~/.local/share) + sarko-blitz.
 pub fn data_dir() -> PathBuf {
-    let d = std::env::var_os("SARKO_DATA")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("sarko-blitz")))
-        .unwrap_or_else(|| PathBuf::from(".sarko-blitz"));
+    let home = || std::env::var_os("HOME").map(PathBuf::from);
+    let platform = if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        home().map(|h| h.join("Library/Application Support"))
+    } else {
+        std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| home().map(|h| h.join(".local/share")))
+    };
+    let d = std::env::var_os("SARKO_DATA").map(PathBuf::from).or_else(|| platform.map(|d| d.join("sarko-blitz"))).unwrap_or_else(|| PathBuf::from(".sarko-blitz"));
     let _ = std::fs::create_dir_all(&d);
     d
 }

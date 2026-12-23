@@ -202,7 +202,7 @@ pub fn lockdown() -> String {
 }
 
 fn fatal(what: &str, e: io::Error) -> ! {
-    eprintln!("sarko_content: sandbox {what}: {e}");
+    log::error!(target: "process", "sandbox {what}: {e}");
     std::process::exit(3)
 }
 

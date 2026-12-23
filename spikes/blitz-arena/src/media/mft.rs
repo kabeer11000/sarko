@@ -366,7 +366,7 @@ fn decoders(video: bool, subtype: windows::core::GUID) -> Vec<IMFActivate> {
         let flags = MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_LOCALMFT | MFT_ENUM_FLAG_SORTANDFILTER;
         let r = MFTEnumEx(category, flags, Some(&input), None, &mut list, &mut n);
         if std::env::var_os("SARKO_MEDIA_LOG").is_some() {
-            eprintln!("[media] MFTEnumEx {subtype:?}: {r:?}, {n} decoder(s)");
+            log::info!(target: "media", "MFTEnumEx {subtype:?}: {r:?}, {n} decoder(s)");
         }
         if r.is_ok() && !list.is_null() {
             out.extend(std::slice::from_raw_parts_mut(list, n as usize).iter_mut().filter_map(Option::take));

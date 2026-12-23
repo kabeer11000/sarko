@@ -30,6 +30,7 @@ mod canvas;
 static GLOBAL: arena::Router = arena::Router;
 
 fn main() {
+    blitz_arena::logging::init(None, true); // stderr only (src/logging)
     // SpiderMonkey runs here: page thread on the pinned stack, never return from main
     // (common::on_page_thread, js_sm/hooks).
     std::process::exit(if blitz_arena::common::on_page_thread(run) { 0 } else { 101 })
@@ -46,7 +47,7 @@ fn run() {
     }
     let profile = opt("--profile").unwrap_or_else(|| "default".into());
     if profile.is_empty() || !profile.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-        eprintln!("sarko-host: bad profile name '{profile}' (letters, digits, - and _)");
+        log::error!(target: "host", "bad profile name '{profile}' (letters, digits, - and _)");
         std::process::exit(2);
     }
     let dir = opt("--data-dir").map(PathBuf::from).unwrap_or_else(|| {
@@ -59,7 +60,7 @@ fn run() {
     let idle = Duration::from_secs(opt("--idle-secs").and_then(|v| v.parse().ok()).unwrap_or(60));
     if let Some(p) = opt("--proxy") {
         if let Err(e) = blitz_arena::net::set_proxy(Some(&p)) {
-            eprintln!("sarko-host: {e}");
+            log::error!(target: "host", "{e}");
             std::process::exit(2);
         }
     }
@@ -114,7 +115,7 @@ fn stdin_frames() -> mpsc::Receiver<Option<Vec<u8>>> {
         let mut stdin = std::io::stdin().lock();
         loop {
             let f = read_frame(&mut stdin).unwrap_or_else(|e| {
-                eprintln!("sarko-host: stdin: {e}");
+                log::error!(target: "host", "stdin: {e}");
                 None
             });
             let end = f.is_none();
@@ -135,7 +136,7 @@ fn serve(dir: PathBuf, profile: String, idle: Duration, gpu: bool) {
     let mut host = match Host::new(dir, profile, idle, gpu) {
         Ok(h) => h,
         Err(e) => {
-            eprintln!("sarko-host: {e}");
+            log::error!(target: "host", "{e}");
             std::process::exit(2);
         }
     };
@@ -144,7 +145,7 @@ fn serve(dir: PathBuf, profile: String, idle: Duration, gpu: bool) {
     // CDP for the views (src/devtools): its server threads wake this thread's message wait.
     MAIN.store(win::thread_id(), std::sync::atomic::Ordering::Relaxed);
     let mut devtools = blitz_arena::devtools::port_arg().and_then(|port| {
-        blitz_arena::devtools::Devtools::start(&mut host.eng.app, port, false, || win::wake(MAIN.load(std::sync::atomic::Ordering::Relaxed))).map_err(|e| eprintln!("sarko-host: {e}")).ok()
+        blitz_arena::devtools::Devtools::start(&mut host.eng.app, port, false, || win::wake(MAIN.load(std::sync::atomic::Ordering::Relaxed))).map_err(|e| log::error!(target: "host", "{e}")).ok()
     });
     loop {
         win::pump();

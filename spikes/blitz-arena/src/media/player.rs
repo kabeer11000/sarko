@@ -82,7 +82,7 @@ pub struct Shared {
 fn trace(msg: std::fmt::Arguments) {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if *ON.get_or_init(|| std::env::var_os("SARKO_MEDIA_LOG").is_some()) {
-        eprintln!("[media] {msg}");
+        log::info!(target: "media", "{msg}");
     }
 }
 
