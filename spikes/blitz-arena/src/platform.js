@@ -1096,7 +1096,6 @@
   refl('HTMLVideoElement', { poster: S('poster'), playsInline: B('playsinline'), width: I('width', 0), height: I('height', 0) });
   refl('HTMLDetailsElement', { open: B('open') });
   refl('HTMLDialogElement', { open: B('open'), show() { this.setAttribute('open', ''); }, showModal() { this.setAttribute('open', ''); }, close() { this.removeAttribute('open'); } });
-  refl('HTMLTableCellElement', { colSpan: I('colspan', 1), rowSpan: I('rowspan', 1) });
   refl('HTMLOListElement', { reversed: B('reversed'), start: I('start', 1) });
   refl('HTMLImageElement', { alt: S('alt'), srcset: S('srcset'), sizes: S('sizes'), loading: S('loading'), decoding: S('decoding'), width: I('width', 0), height: I('height', 0), isMap: B('ismap'), crossOrigin: S('crossorigin'), referrerPolicy: S('referrerpolicy'),
   }); // complete / naturalWidth / naturalHeight: native, defined with the element classes above
@@ -1142,6 +1141,7 @@
   // HTML document collections: HTML elements only, named access (HTMLCollection).
   const collection = globalThis.__sarko_collection;
   delete globalThis.__sarko_collection;
+  globalThis.__sarko_webstd.collection = collection; // html/tree.js (table collections)
   const htmlOnly = (l) => l.filter((e) => e.namespaceURI === 'http://www.w3.org/1999/xhtml');
   // [SameObject]: one live collection per attribute.
   for (const [k, sel] of [['scripts', 'script'], ['forms', 'form'], ['images', 'img'], ['links', 'a[href],area[href]'], ['anchors', 'a[name]'], ['embeds', 'embed'], ['plugins', 'embed']]) {
