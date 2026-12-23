@@ -31,7 +31,8 @@ fn print() -> bool {
 }
 
 /// `SARKO_BOOT_CACHE`: unset = the self-hosted code cache (js_sm/world.rs) and the boot script
-/// stencil cache (js_sm/stencil.rs) are on; `0` = both off, `nosh` / `nost` = one off (A/B).
+/// stencil cache (js_sm/stencil.rs) are on; `0` = both off, `nosh` / `nost` = one off, `nodl` =
+/// the cache without delazifications (A/B).
 pub fn cache_on(which: &str) -> bool {
     static MODE: Mutex<Option<u8>> = Mutex::new(None);
     let mut m = MODE.lock().unwrap_or_else(|e| e.into_inner());
@@ -40,10 +41,15 @@ pub fn cache_on(which: &str) -> bool {
             Ok("0") => 3,
             Ok("nosh") => 1,
             Ok("nost") => 2,
+            Ok("nodl") => 4,
             _ => 0,
         })
     });
-    let bit = if which == "sh" { 1 } else { 2 };
+    let bit = match which {
+        "sh" => 1,
+        "st" => 2,
+        _ => 4,
+    };
     mode & bit == 0
 }
 
