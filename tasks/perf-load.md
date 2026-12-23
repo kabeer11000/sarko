@@ -76,11 +76,106 @@ source log. Causes, all "work nobody sees":
 Reddit replay idle CPU (gate, 3 s idle after load): ~490 ms/s after section 3 -> 70-96 ms/s
 (Edge 222); the gate classifies the page as static at idle; first gate PASS for Reddit.
 
+## Round 2 (after master ee22a4f6): the idle list (wikipedia, guardian, bing, panes)
+How each was found: a temporary dirty-source log (which of tick_js / timers / fetch / frame /
+animation set content_dirty, and which animations run), `SARKO_PROF_MAIN_DELAY`,
+`SARKO_JS_SAMPLE=1000` (JS stacks of a running script, stdout) and per-thread CPU times.
+
+### 5. Bing: a 10 s script loop on a snapshot childNodes (commits 32751bee, 474a070f)
+Bing's idle was one JS microtask after a fetch running for the whole window: sj_appHTML does
+`for (h = fragment; f.length;) h.appendChild(f[0])` with `f = div.childNodes` captured before.
+childNodes / children were snapshot Arrays, so f.length never dropped and the loop ran into
+the 10 s script limit every time the page inserted HTML (content never appended, load event
+never fired). Now both are live [SameObject] lists: one Array per node and kind (WeakMap by
+reflector, platform.js), refilled in place when the node's child list changes. blitz-dom
+records nodes flagged by op 922 (`SARKO_LIVE_KIDS`) in `maybe_record_node`, which every
+child-list mutation calls; jsdom.rs `flush_kids` refills after every native op (dispatcher and
+bindings `mutated`) and before timers and frames. Reads stay plain Array reads.
+Cache facts (perf-rules): key = node (reflector); invalidation = the node's child list changed
+(recorded by blitz-dom); bound = nodes whose list script read, freed with their reflector (a
+dead reflector clears the flag); lives in the tab arena (JS heap, node flag, pending list);
+cross-process check in `--jsrevive` ("a childNodes/children list captured before hibernation
+follows new children"). js.html "childNodes and children are live lists".
+Needed with it (commit 32751bee): microtasks run only at the outermost engine entry (HTML's
+checkpoint with an empty JS stack). flush_kids calls back into JS from inside a native op, and
+every js::call ran the page's promise jobs, so MutationObserver records were delivered in the
+middle of the script (the jsrevive hook check failed); the slotchange call had the same hazard.
+Ponytail: a change outside any op (the parser between scripts) reaches a captured list at the
+next op, timer or frame; an event handler reading it first sees it stale.
+
+### 6. Beacons repainted the page (commit 5c2d6f69)
+fetch heads, chunks and ends set js.dirty unconditionally (and pump_network content_dirty), so
+Bing's beacon (204, about every second) repainted. They go through `repaint_if_changed` now,
+the gate run_frame and run_timers use.
+
+### 7. CSS animations: no frame out of view, partial repaint in view (commits 8454a197, 62322976)
+wikipedia, guardian and panes repainted the whole page 60 times a second for one CSS animation
+(Wikipedia's 36 px pulsing bookmark dot over the tabs; the Guardian's video button glow 3000 px
+below the fold). Edge composites those on the GPU. In the browser (App::anim_frames.split; other
+hosts unchanged) a frame due only to running CSS animations now goes through
+`App::animation_frame_visible`: resolve, then anim/damage.rs measures where the animations paint
+(the transformed border boxes of the animated subtrees, grown by box-shadow, outline,
+text-shadow and filter extents of the current style; whole frame for layout-affecting
+properties, backdrop / url() filters, subtrees over 256 nodes). Joined with where they painted
+last frame (measured at every paint):
+- outside the viewport: nothing is painted or presented; the animations run and fire events;
+- inside: a partial repaint. blitz-paint paints only elements touching the rectangle
+  (`paint_scene_culled`, sarko patch), vello renders up to its far corner, and the render guard
+  copies only that rectangle into the shown frame (rect uniform). The tab bar is not repainted,
+  the second resolve is skipped, and the Mirror keeps images the culled paint did not draw.
+Per frame on Wikipedia (SARKO_FRAME_TRACE): main build 3.3 -> 0.6 ms, render-thread vello
+3.0 -> 0.8 ms, GPU 1.7 -> 0.7 ms. Check: `--anim` "partial repaints of CSS animations match
+whole-frame paints" (GPU readback of 12 partial vs whole frames at the same manual-clock time,
+tests/anim-partial.html; at most 1 level per channel, which two whole paints of one frame also
+show; `SARKO_PARTIAL_DEBUG=1` prints the pixels). Ponytail: text overflowing an animated
+element's box is not measured (1 px AA margin only).
+
+Site gate, base = master ee22a4f6, new = 62322976, 3 runs per build alternating, medians
+(release, VM builds, PC loaded by other agents):
+
+| site | idle ms/s base -> new (Edge) | load ms base -> new (Edge) | visual |
+|---|---|---|---|
+| wikipedia | 424 -> 103 (19) | 686 -> 697 (209) | 87 = 87 |
+| guardian | 395 -> 143 (61) | 2496 -> 2799 (505) | 95.3 = |
+| bing | 132 -> 23 (26) | - -> fires (761) | 88.4 = |
+| panes | 674 -> 662 (290) | 425 -> 503 (944) | 93.5 = |
+| reddit | 103 -> 90 (222) | 6841 -> 5948 (1283) | 82 = |
+| youtube | 20.7 -> 25.9 (111) | 2572 -> 3130 (2556) | 99.5 = |
+Scroll p95 unchanged (16.8-21 both). Loads overlap run to run (base ranges reach 4290 / 4677
+on guardian / youtube). YouTube idle moved 21 -> 26 ms/s in all three pairs (still a quarter of
+Edge's): not investigated yet; first suspect is the per-op flush_kids / repaint_if_changed path
+under its polling, then the microtask change.
+
+What is left on these pages (not mine): the Guardian's remaining idle is a muted autoplay webm
+loop below the fold decoded in software on another thread (~200-340 ms/s; media stream: pause
+or skip decoding out of view as Chrome does, or hardware VP9); panes changes the DOM from timers
+every other frame (legit full paints; a general damage tracker / paint generation would cut
+them, compositor2's design).
+
+Idle-CPU budget question (lead): `bench --quick --no-net --only mem`, master ee22a4f6 (base) vs
+this round (new) vs base again (A/A), 7 rounds alternating, medians ms/s:
+
+| | base | new | new/base | base again | A/A |
+|---|---|---|---|---|---|
+| n1 live / bg-hibernated | 4.31 / 3.52 | 4.43 / 3.60 | +2.8% / +2.3% | 4.32 / 3.46 | +0.2% / -1.7% |
+| n5 live / bg | 5.18 / 5.17 | 5.10 / 5.22 | -1.5% / +1.0% | 5.19 / 5.00 | +0.2% / -3.3% |
+| n10 live / bg | 5.34 / 4.95 | 5.47 / 5.56 | +2.4% / +12.3% | 5.57 / 5.91 | +4.3% / +19.4% |
+| n20 live / bg | 6.86 / 5.27 | 7.12 / 5.07 | +3.8% / -3.8% | 7.71 / 5.45 | +12.4% / +3.4% |
+
+The same exe run twice moves up to 19% on these 3-8 ms/s numbers; every new/base difference is
+inside that spread, and the earlier round's n1 +24% (bg-hibernated, which runs none of the
+changed code) was noise of the same size. Per-tab arena and private memory: -0.6% to -2.7%.
+
 ## Overlap with other streams
+- tab-economy (event-driven loop): `App::anim_frames.due` is a reason to wake the loop for the
+  next display frame (a frame due only to CSS animations; browser.rs resolves it with
+  animation_frame_visible before deciding to paint). The loop today polls every 16 ms.
+- media: the Guardian's out-of-view video decode (above).
 - caches (new): owns timer coalescing, stencil/glyph caches, struct shrinking. The gating
   above is "no frame when nothing changed" (perf-rules): jsdom.rs run_frame and run_timers
   only decide whether to repaint after the callbacks; when and how often timers fire is
   untouched (expect a small textual conflict in run_timers if caches edits it too).
+  (Lead 2026-12-23: timer/input coalescing moved to perf-load with tab-economy's loop.)
 - sp-react: owns React event-loop scheduling. run_frame's callback timing is unchanged (only the
   repaint decision after the callbacks).
 - perf-js: builds on 980f227a (named access).
@@ -134,6 +229,13 @@ documents), but "no idle increase" is not proven: re-measure `bench --only memor
 machine before merge. Per-tab private memory -5% to +0%.
 
 ## What remains (measured, ranked)
+Round 2 order (lead 2026-12-23): (1) idle list -- done above, left: guardian's video decode
+(media), panes' timer-driven DOM changes (paint generation), YouTube +5 ms/s; (2) Reddit's
+forced reflows (item 1 below); (3) per-document tag index and cached base[href] (item 3);
+(4) adopted stylesheets as one native sheet (item 2); timer/input coalescing with
+tab-economy's event-driven loop. Ideas for (2): getComputedStyle of properties whose
+resolved value needs no layout could resolve style only (op 53 runs style + layout today);
+profile what a forced reflow spends after a DOM insertion (first style of new subtrees).
 1. Reddit load 6.5 s vs Edge 1.3 s. After these fixes (SARKO_FORCED_LOG, one run): forced
    reflows still take ~1.2 s: op 52 geometry 587 ms / 7 calls, getBoundingClientRect (jsdom op
    35) 400 ms / 48, getComputedStyle (op 53) 177 ms / 34, observers 40 ms / 684. The big ones
