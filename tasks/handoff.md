@@ -565,7 +565,8 @@ panes.kabeers.network, clicks not opening sidebars, blurry text (DPI), DDG error
 - Verified by hand: install into scratch LOCALAPPDATA (exe, desktop .lnk, HKCU uninstall entry),
   update check against the live API. Not yet seen live: a real update download (first one
   happens when the next release is published; -4 installs will pull it).
-- Open: Start-menu .lnk fails if Start Menu\Programs is missing (create the folder first);
-  DisplayVersion is not refreshed after a self-update; no in-app "update ready" notice.
-- Parked branches unchanged: workspace, wpt-push, compositor-layers, caches, perf-load,
+- Done 2026-12-24: Start-menu folder created, DisplayVersion refreshed after self-update,
+  status-row "update ready" notice. Merged + gated: workspace (table DOM, insertAdjacent*),
+  wpt-push (moveBefore, customized built-ins, Emitter snapshot), all SVG 2 interfaces.
+- Parked branches unchanged: compositor-layers, caches, perf-load,
   tab-economy-lazy-wip, youtube (tasks/next-round.md).
