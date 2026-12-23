@@ -613,6 +613,96 @@ impl<S: CheapCloneStr> NamedLineResolver<S> {
     pub(crate) fn set_explicit_row_count(&mut self, count: u16) {
         self.explicit_row_count = count;
     }
+
+    // sarko patch: CSS Grid 2 subgrid (grid/subgrid.rs)
+    /// The names this grid's lines give a subgrid placed from line `start` over `span` tracks in `axis`:
+    /// the names explicitly assigned to those lines (as `(subgrid line, name)`, one-indexed) and the named
+    /// areas overlapping the subgrid, clipped to it (`(name, start line, end line)`).
+    pub(crate) fn subgrid_names(
+        &self,
+        axis: AbsoluteAxis,
+        start: OriginZeroLine,
+        span: u16,
+        reversed: bool,
+    ) -> (Vec<(u32, S)>, Vec<(S, u32, u32)>) {
+        let (lines, area_axis) = match axis {
+            AbsoluteAxis::Horizontal => (&self.column_lines, GridAreaAxis::Column),
+            AbsoluteAxis::Vertical => (&self.row_lines, GridAreaAxis::Row),
+        };
+        // One-indexed lines of this grid at the subgrid's first and last lines
+        let first = start.0 as i32 + 1;
+        let last = first + span as i32;
+        let mut names = Vec::new();
+        for (name, positions) in lines.iter() {
+            for &line in positions.iter() {
+                let line = line as i32;
+                if line >= first && line <= last {
+                    names.push(((line - first + 1) as u32, name.0.clone()));
+                }
+            }
+        }
+        let mut areas = Vec::new();
+        for (name, area) in self.areas.iter() {
+            let (Some(&area_start), Some(&area_end)) =
+                (area.line(area_axis, GridAreaEnd::Start), area.line(area_axis, GridAreaEnd::End))
+            else {
+                continue;
+            };
+            let (area_start, area_end) = (area_start as i32, area_end as i32);
+            if area_start < last && area_end > first {
+                let clip = |line: i32| (line.clamp(first, last) - first + 1) as u32;
+                areas.push((name.0.clone(), clip(area_start), clip(area_end)));
+            }
+        }
+        // A subgrid with the opposite inline direction numbers the lines from the other end
+        if reversed {
+            let flip = |line: u32| span as u32 + 2 - line;
+            names.iter_mut().for_each(|(line, _)| *line = flip(*line));
+            areas.iter_mut().for_each(|(_, start, end)| (*start, *end) = (flip(*end), flip(*start)));
+        }
+        (names, areas)
+    }
+
+    /// Make `axis` a subgridded axis of `span` tracks: its lines are named only by the parent grid
+    /// (`names`, `areas`, see [`Self::subgrid_names`]) and by the subgrid's own `<line-name-list>`
+    pub(crate) fn apply_subgrid(
+        &mut self,
+        axis: AbsoluteAxis,
+        span: u16,
+        names: &[(u32, S)],
+        areas: &[(S, u32, u32)],
+        own: Option<Vec<Vec<S>>>,
+    ) {
+        let (lines, pairs, area_axis) = match axis {
+            AbsoluteAxis::Horizontal => {
+                (&mut self.column_lines, &mut self.column_line_name_pairs, GridAreaAxis::Column)
+            }
+            AbsoluteAxis::Vertical => (&mut self.row_lines, &mut self.row_line_name_pairs, GridAreaAxis::Row),
+        };
+        lines.clear();
+        pairs.clear();
+        // The subgrid's own grid-template-areas still name its lines; the parent's areas add to them
+        for (name, start, end) in areas {
+            let area = self.areas.entry(StrHasher(name.clone())).or_default();
+            for (edge, line) in [(GridAreaEnd::Start, *start), (GridAreaEnd::End, *end)] {
+                let edge = area.line_mut(area_axis, edge);
+                *edge = if *edge == 0 { line } else { (*edge).min(line) };
+            }
+        }
+        let own = own.unwrap_or_default();
+        let own = own.iter().enumerate().flat_map(|(i, set)| set.iter().map(move |name| (i as u32 + 1, name.clone())));
+        for (line, name) in names.iter().cloned().chain(own) {
+            if line > span as u32 + 1 {
+                continue;
+            }
+            pairs.push((line, name.clone()));
+            upsert_line_name_map(lines, &mut self.areas, area_axis, name, line);
+        }
+        for lines in lines.values_mut() {
+            lines.sort_unstable();
+            lines.dedup();
+        }
+    }
 }
 
 impl<S: CheapCloneStr> Debug for NamedLineResolver<S> {

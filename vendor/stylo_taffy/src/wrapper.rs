@@ -900,6 +900,54 @@ impl<T: Deref<Target = ComputedValues>> taffy::GridContainerStyle for TaffyStylo
         })
     }
 
+    // sarko patch: CSS Grid 2 subgrid
+    fn grid_subgrid_line_names(&self, axis: taffy::AbsoluteAxis, line_count: u16) -> Option<Vec<Vec<Atom>>> {
+        use style::values::generics::grid::{LineNameListValue, RepeatCount};
+        let source = match axis {
+            taffy::AbsoluteAxis::Horizontal => self.template_columns_source(),
+            taffy::AbsoluteAxis::Vertical => self.template_rows_source(),
+        };
+        let stylo::GenericGridTemplateComponent::Subgrid(list) = source else { return None };
+        let line_count = line_count as usize;
+        let names = |set: &OwnedSlice<CustomIdent>| set.iter().map(|ident| ident.0.clone()).collect::<Vec<_>>();
+        let mut out = Vec::with_capacity(line_count);
+        for value in list.line_names.iter() {
+            match value {
+                LineNameListValue::LineNames(set) => out.push(names(set)),
+                LineNameListValue::Repeat(repeat) => {
+                    let times = match repeat.count {
+                        RepeatCount::Number(n) => n.max(0) as usize,
+                        // auto-fill repeats as often as fits in the lines the fixed part leaves
+                        _ => line_count.saturating_sub(list.expanded_line_names_length)
+                            / repeat.line_names.len().max(1),
+                    };
+                    for _ in 0..times {
+                        out.extend(repeat.line_names.iter().map(names));
+                    }
+                }
+            }
+            if out.len() >= line_count {
+                break;
+            }
+        }
+        out.truncate(line_count);
+        Some(out)
+    }
+
+    #[inline]
+    fn writing_mode_is_vertical(&self) -> bool {
+        self.style.writing_mode.is_vertical()
+    }
+
+    #[inline]
+    fn gap_is_normal(&self) -> taffy::Size<bool> {
+        let position_styles = self.style.get_position();
+        taffy::Size {
+            width: matches!(position_styles.column_gap, stylo::Gap::Normal),
+            height: matches!(position_styles.row_gap, stylo::Gap::Normal),
+        }
+    }
+
     #[inline]
     fn gap(&self) -> taffy::Size<taffy::LengthPercentage> {
         let position_styles = self.style.get_position();
@@ -972,6 +1020,33 @@ impl<T: Deref<Target = ComputedValues>> taffy::GridItemStyle for TaffyStyloStyle
             self.style.get_position().justify_self.0,
             self.align_axis_is_inline(),
         )
+    }
+
+    // sarko patch: CSS Grid 2 subgrid. A grid (or grid lanes) container with a subgridded axis is a
+    // subgrid unless it establishes an independent formatting context (layout or paint containment, a size
+    // container); the parent grid decides the rest (in-flow item of a grid).
+    fn subgrid_span(&self, axis: taffy::AbsoluteAxis, parent_vertical: bool) -> Option<u16> {
+        let source = match axis {
+            taffy::AbsoluteAxis::Horizontal => self.template_columns_source(),
+            taffy::AbsoluteAxis::Vertical => self.template_rows_source(),
+        };
+        let stylo::GenericGridTemplateComponent::Subgrid(list) = source else { return None };
+        if !matches!(self.effective_display().inside(), stylo::DisplayInside::Grid | stylo::DisplayInside::GridLanes) {
+            return None;
+        }
+        // ponytail: a subgrid with an orthogonal writing mode is treated as an independent grid (its
+        // subgridded axis would map to the parent's other axis); the upgrade is transposing the parent's
+        // tracks in taffy grid/subgrid.rs
+        if self.style.writing_mode.is_vertical() != parent_vertical {
+            return None;
+        }
+        let box_styles = self.style.get_box();
+        if box_styles.contain.intersects(stylo::Contain::LAYOUT | stylo::Contain::PAINT)
+            || !box_styles.container_type.is_empty()
+        {
+            return None;
+        }
+        Some(convert::saturating_u16(list.expanded_line_names_length.saturating_sub(1)).max(1))
     }
 }
 

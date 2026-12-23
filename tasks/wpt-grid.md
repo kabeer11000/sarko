@@ -133,10 +133,98 @@ bash E:/Software/sarko/scripts/linux-vm/run.sh --fetch wpt-grid C:/sarko-build/w
 SARKO_DATA=<scratch> SARKO_NO_DISK_CACHE=1 SARKO_WPT_OUT=new.json C:/sarko-build/wpt-grid-vm/browser.exe --selftest --wpt css/css-grid/ --wpt-reftest --wpt-jobs 6
 ```
 
+## Subgrid (subgrid stream, 2026-12-23)
+
+CSS Grid 2 section 9 subgrids in the vendored Taffy, plus Grid 3 section 3.2/3.4.1 for grid lanes.
+
+### Results (reftests, CPU, base = ebf2b113 built on the VM, same machine)
+| dir | base | new | gained | lost |
+|-----|------|-----|--------|------|
+| css/css-grid | 1137/1836 | 1214/1836 | 89 | 12 (all grid-lanes/subgrid, see below) |
+| css/css-flexbox | 868/1027 | 868/1027 | 0 | 0 |
+| css/CSS2 | 4726/6247 | 4718/6247 | 0 | 8 under load; all 8 pass alone on both builds |
+| css/css-display | 98/226 | 98/226 | 0 | 0 |
+| css/css-overflow | 319/765 | 320/765 | 3 | 2 under load; both pass alone on both builds |
+
+css/css-grid/subgrid: 39 -> 62 of 103; grid-lanes/subgrid: 123 -> 175 of 311. Losses in css-grid: 12, all in grid-lanes/subgrid, all
+accidental passes (test and reference both ignored subgrid before; now one side lays out a real
+subgrid): 4 orthogonal writing modes and 4 gap tests with `writing-mode: vertical-rl` (writing modes
+are not laid out, so test and reference now differ), 2 `scrollbar-gutter` tentative tests,
+2 grid lanes subgrid standalone-axis tests.
+
+### Design (vendor/taffy/src/compute/grid/subgrid.rs, setup.rs)
+- Style: `GridItemStyle::subgrid_span(axis, parent_vertical)` (Some(automatic span) for a grid or
+  grid lanes container with `subgrid` in that axis, no layout/paint containment, not a size
+  container, same writing-mode orientation as the parent); `GridContainerStyle::
+  grid_subgrid_line_names(axis, line_count)` (the `<line-name-list>`, auto-fill expanded),
+  `gap_is_normal()`, `writing_mode_is_vertical()`. stylo_taffy implements them; Blitz enables the
+  stylo pref `layout.css.grid-template-subgrid-value.enabled`.
+- setup.rs: steps 2-4 of the grid algorithm (explicit grid, names, items, placement) split out of
+  `compute_grid_layout` so the parent can run them for its subgrids. In a subgridded axis: the
+  explicit grid is the span, names come from the parent (explicit names and clipped
+  `grid-template-areas`, `NamedLineResolver::subgrid_names/apply_subgrid`) plus the subgrid's own
+  list, items are clamped (no implicit tracks).
+- Parent side: subgrid children get `GridItem::make_subgrid` (stretched, size constraints ignored,
+  `sizes_axis` false there). `collect_items` runs the subgrid's setup and appends its items (and
+  nested subgrids' items) in the parent's coordinates with `subgrid_margin`: the subgrid's
+  margin/border/padding/scrollbar at its edges (accumulated through levels) and half the gutter
+  difference inside; opposite inline direction mirrors the lines. A subgrid without items is sized
+  as an ordinary item. Track sizing skips items whose `sizes_axis` is false. The appended items are
+  truncated before alignment.
+- Handing tracks to the subgrid: a per-thread `Cell<*const ()>` (subgrid.rs `CURRENT`) points at
+  the parent's `Vec<SubgridEntry>` while the parent lays out its children; a guard restores the
+  previous value. Const-initialised `Cell` of a raw pointer: no destructor, no allocation, null
+  outside a grid layout call, so nothing survives into a snapshot (invariant 5; recorded here for
+  tasks/blitz-statics.md). The subgrid looks up its entry and builds fixed-length tracks whose
+  gutters centre on the parent's (`build_tracks`), `auto` before the parent sized that axis; the
+  parent aligns them (content alignment forced to start).
+- Cache: a subgrid's layout depends on its parent's tracks, which the layout cache key does not
+  hold. Key: none of its own; the parent calls `LayoutGridContainer::clear_subgrid_cache` (Blitz:
+  `cache_clear`) for each subgrid when it first publishes and then only for subgrids whose track
+  extents changed (`refresh`). Lives in the tab arena with the node's layout cache.
+- Rows-only subgrids: before sizing rows the parent measures the subgrid at its width; the subgrid
+  reports its items' column widths (`report_columns`/`measure_columns`), which replace the
+  subgrid's width as those items' width estimate (exact item heights when text wraps in the
+  subgrid's own columns).
+- Grid lanes: subgrids only in the parent's grid axis. Auto-placed subgrids inherit no names and
+  their items are sized at every start line with the larger of edge and half-gap margin on each
+  side; a grid lanes subgrid's auto-placed items likewise at every line it spans
+  (Grid 3 3.4.1). Virtual lanes items are now clones (they keep subgrid state).
+- Cost for grids without subgrids: one thread-local read per grid layout, one style check per
+  child, no allocation.
+
+### Benchmarks (bench --quick --only load --no-net, 6 alternating runs, medians, machine shared
+with other agents' builds; base = ebf2b113)
+| page | metric | base | new | delta |
+|---|---|---|---|---|
+| simple | total | 13.6 | 13.3 | -2.6% |
+| simple | scroll CPU | 4.35 | 3.71 | -14.7% |
+| article | total | 249 | 242 | -2.6% |
+| article | scroll CPU | 9.23 | 10.3 | +11.1% |
+| cards | total | 193 | 169 | -12.5% |
+| cards | scroll CPU | 26.6 | 24.3 | -8.6% |
+| table | total | 373 | 314 | -15.8% |
+| table | scroll CPU | 17.9 | 15.7 | -12.0% |
+| timers | total | 81.2 | 78.5 | -3.4% |
+| timers | scroll CPU | 4.81 | 4.47 | -7.1% |
+Noise dominates (the load pages have no subgrids); all within budget.
+
+### Gates (new build)
+--selftest (cross-process restore pixel-identical), --selftest --jstest (all PASS),
+--interaction (0 failed), --jsrevive (PASS). `cargo test -p taffy` cannot run (vendored crate is
+not a workspace member with dev-dependencies).
+
+### Not done (ponytail notes in subgrid.rs)
+- Orthogonal writing-mode subgrids are independent grids (upgrade: transpose the parent's tracks).
+- The hypothetical items for empty edge tracks (spec 9, "for each edge of a non-empty subgrid").
+- Baseline sharing with subgrids (subgrid-baseline-*), percentages in a subgrid's margin/padding
+  when its items contribute to the parent (resolved against zero there).
+- A subgridded stacking axis in grid lanes (spec: the subgrid becomes a grid lanes container).
+- An auto-placed subgrid in a grid lanes container is measured for stacking with the tracks of its
+  provisional (first) position.
+
 ## What remains (ranked by tests)
-1. Subgrid (css-grid/subgrid 64 failing, grid-lanes/subgrid ~180): Taffy has no subgrid.
-   Needs the parent grid to size tracks with the subgrid's items and the subgrid to take the
-   parent's track sizes (a new trait hook to pass parent tracks to the child layout).
+1. Subgrid leftovers (above): css-grid/subgrid 41 failing, grid-lanes/subgrid 136.
 2. line-clamp across nested blocks (~200 of the remaining line-clamp failures): block layout
    must count lines through the BFC and stop after N.
 3. css-overflow/scroll-markers (99): ::scroll-marker pseudo-elements, not implemented.

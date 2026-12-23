@@ -897,6 +897,11 @@ impl taffy::LayoutGridContainer for LayoutPassState<'_> {
             element.detailed_layout_info = DetailedLayoutInfo::Grid(Box::new(detailed_grid_info));
         }
     }
+
+    // sarko patch: subgrid layout depends on the parent grid's tracks (taffy grid/subgrid.rs)
+    fn clear_subgrid_cache(&mut self, node_id: NodeId) {
+        taffy::CacheTree::cache_clear(self, node_id);
+    }
 }
 
 /// sarko patch: every length of a layout times `k` (see `LayoutPassState::round_k`).

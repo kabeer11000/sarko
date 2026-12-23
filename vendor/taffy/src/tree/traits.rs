@@ -352,6 +352,11 @@ pub trait LayoutGridContainer: LayoutPartialTree {
     fn set_detailed_grid_info(&mut self, _node_id: NodeId, _detailed_grid_info: DetailedGridInfo<Self::CustomIdent>) {
         debug_log!("LayoutGridContainer::set_detailed_grid_info called");
     }
+
+    // sarko patch: CSS Grid 2 subgrid
+    /// Clear the layout cache of a subgrid: its layout depends on its parent grid's tracks, which the
+    /// cache key does not capture. Trees that cache child layouts must implement this.
+    fn clear_subgrid_cache(&mut self, _node_id: NodeId) {}
 }
 
 #[cfg(feature = "block_layout")]

@@ -566,9 +566,15 @@ fn resolve_intrinsic_track_sizes<Tree: LayoutPartialTree>(
     // Items that cross a flexible track are all processed together in a single batch (regardless of their span), so
     // they only need to be moved to the end of the list. And the order in which items within a batch are processed
     // does not affect the result, so the remaining items only need to be sorted if any of them span more than one track.
-    let mut partitioned_items: FrontBackVecBuilder<&mut GridItem> = FrontBackVecBuilder::with_capacity(items.len());
+    // sarko patch: subgrid: only the items that size this axis
+    let sizing_item_count = items.iter().filter(|item| item.sizes_axis.get(axis)).count();
+    let mut partitioned_items: FrontBackVecBuilder<&mut GridItem> = FrontBackVecBuilder::with_capacity(sizing_item_count);
     let mut needs_sort = false;
     for item in items.iter_mut() {
+        // sarko patch: subgrid: a subgrid does not size its subgridded axes (its items do)
+        if !item.sizes_axis.get(axis) {
+            continue;
+        }
         if item.crosses_flexible_track(axis) {
             partitioned_items.push_back(item);
         } else {
@@ -1288,7 +1294,8 @@ fn expand_flexible_tracks<Tree: LayoutPartialTree>(
                 // that the item crosses and a space to fill of the item’s max-content contribution.
                 items
                     .iter_mut()
-                    .filter(|item| item.crosses_flexible_track(axis))
+                    // sarko patch: subgrid: only items that size this axis
+                    .filter(|item| item.crosses_flexible_track(axis) && item.sizes_axis.get(axis))
                     .map(|item| {
                         let max_content_contribution = item_sizer.max_content_contribution(item, axis_tracks);
                         let tracks = &axis_tracks[item.track_range_excluding_lines(axis)];

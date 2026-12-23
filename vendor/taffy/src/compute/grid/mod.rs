@@ -42,6 +42,9 @@ mod implicit_grid;
 mod lanes;
 use lanes::Stacked;
 mod placement;
+// sarko patch: CSS Grid 2 subgrid
+mod setup;
+mod subgrid;
 mod track_sizing;
 mod types;
 mod util;
@@ -319,111 +322,46 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         None => AutoRepeatStrategy::MinRepetitionsThatDoOverflow,
     });
 
-    // Compute the number of rows and columns in the explicit grid *template*
-    // (explicit tracks from grid_areas are computed separately below)
-    let (col_auto_repetition_count, grid_template_col_count) = compute_explicit_grid_size_in_axis_with(
+    // sarko patch: a subgrid takes its subgridded axes from its parent grid (subgrid.rs)
+    let parent_entries = subgrid::parent_entries();
+    let subgrid_input = subgrid::lookup::<Tree::CustomIdent>(node);
+    let subgrid_axes = subgrid_input.as_ref().map(|entry| entry.axes.clone()).unwrap_or_default();
+
+    // Steps 2-4: explicit grid, named lines, items and placement (setup.rs)
+    let setup::GridSetup {
+        col_auto_repetition_count,
+        row_auto_repetition_count,
+        name_resolver,
+        mut items,
+        final_col_counts,
+        final_row_counts,
+        cell_occupancy_matrix,
+        lanes_auto,
+        lanes_occupied,
+    } = setup::setup_grid(
+        tree,
+        node,
         &style,
-        auto_fit_container_size.width,
-        auto_repeat_fit_strategy.width,
-        |val, basis| tree.calc(val, basis),
-        AbsoluteAxis::Horizontal,
-        lanes_intrinsic_sizes.filter(|_| lanes.is_some_and(|l| l.grid_axis == AbsoluteAxis::Horizontal)),
-    );
-    let (row_auto_repetition_count, grid_template_row_count) = compute_explicit_grid_size_in_axis_with(
-        &style,
-        auto_fit_container_size.height,
-        auto_repeat_fit_strategy.height,
-        |val, basis| tree.calc(val, basis),
-        AbsoluteAxis::Vertical,
-        lanes_intrinsic_sizes.filter(|_| lanes.is_some_and(|l| l.grid_axis == AbsoluteAxis::Vertical)),
+        auto_fit_container_size,
+        auto_repeat_fit_strategy,
+        lanes,
+        lanes_intrinsic_sizes,
+        align_items,
+        justify_items,
+        &subgrid_axes,
     );
 
-    // sarko patch: grid lanes: the stacking axis has one track and no template
-    let (col_auto_repetition_count, grid_template_col_count) =
-        if lanes.is_some_and(|l| l.grid_axis == AbsoluteAxis::Vertical) { (0, 1) } else { (col_auto_repetition_count, grid_template_col_count) };
-    let (row_auto_repetition_count, grid_template_row_count) =
-        if lanes.is_some_and(|l| l.grid_axis == AbsoluteAxis::Horizontal) { (0, 1) } else { (row_auto_repetition_count, grid_template_row_count) };
+    // sarko patch: subgrid: the parent aligns a subgrid's tracks in its subgridded axes
+    let justify_content = if subgrid_axes.width.is_some() { AlignContent::START } else { justify_content };
+    let align_content = if subgrid_axes.height.is_some() { AlignContent::START } else { align_content };
 
-    // type CustomIdent<'a> = <<Tree as LayoutPartialTree>::CoreContainerStyle<'_> as CoreStyle>::CustomIdent;
-    let mut name_resolver = NamedLineResolver::new(&style, col_auto_repetition_count, row_auto_repetition_count);
-
-    // Clamp the explicit grid to MAX_GRID_TRACKS tracks in each axis
-    // https://www.w3.org/TR/css-grid-1/#overlarge-grids
-    let explicit_col_count = grid_template_col_count.max(name_resolver.area_column_count()).min(MAX_GRID_TRACKS);
-    let explicit_row_count = grid_template_row_count.max(name_resolver.area_row_count()).min(MAX_GRID_TRACKS);
-    // sarko patch: grid lanes: grid-template-areas does not add stacking-axis tracks
-    let explicit_col_count = if lanes.is_some_and(|l| l.grid_axis == AbsoluteAxis::Vertical) { 1 } else { explicit_col_count };
-    let explicit_row_count = if lanes.is_some_and(|l| l.grid_axis == AbsoluteAxis::Horizontal) { 1 } else { explicit_row_count };
-
-    name_resolver.set_explicit_column_count(explicit_col_count);
-    name_resolver.set_explicit_row_count(explicit_row_count);
+    // The grid's own items (grid lanes add virtual copies and subgrids their items for track sizing)
+    let own_item_count = items.len();
 
     // Build the per-line names of the explicit grid from the name resolver's collected pairs
     let mut detailed_column_line_names = name_resolver.detailed_line_names(AbsoluteAxis::Horizontal);
     let mut detailed_row_line_names = name_resolver.detailed_line_names(AbsoluteAxis::Vertical);
 
-    // 3. Create the grid items (in document order) and resolve the named lines in their `grid-row`/`grid-column` styles
-    // Absolutely positioned children do not take part in grid placement and do not create implicit tracks,
-    // so they are excluded here. Each child's style is read and its named lines resolved exactly once; the
-    // results drive both the grid size estimate and item placement below.
-    let child_count = tree.child_count(node);
-    let mut items: Vec<GridItem> = Vec::with_capacity(child_count);
-    let mut placements: Vec<ItemPlacement> = Vec::with_capacity(child_count);
-    for (index, child_node) in tree.child_ids(node).enumerate() {
-        let child_style = tree.get_grid_child_style(child_node);
-        if child_style.box_generation_mode() == BoxGenerationMode::None || child_style.position().is_out_of_flow() {
-            continue;
-        }
-        placements.push(InBothAbsAxis {
-            horizontal: name_resolver
-                .resolve_column_names(&child_style.grid_column())
-                .into_origin_zero(explicit_col_count),
-            vertical: name_resolver.resolve_row_names(&child_style.grid_row()).into_origin_zero(explicit_row_count),
-        });
-        items.push(GridItem::new_with_style_and_order(
-            child_node,
-            child_style,
-            align_items,
-            justify_items,
-            index as u16,
-        ));
-    }
-
-    // 4. Implicit Grid: Estimate Track Counts
-    // Estimate the number of rows and columns in the implicit grid (= the entire grid)
-    // This is necessary as part of placement. Doing it early here is a perf optimisation to reduce allocations.
-    // sarko patch: grid lanes place items in the grid axis only (lanes.rs); `lanes_auto` marks the
-    // auto-placed items and `lanes_occupied` the grid-axis tracks that count as occupied for auto-fit.
-    let mut lanes_auto = Vec::new();
-    let mut lanes_occupied = Vec::new();
-    let (final_col_counts, final_row_counts, cell_occupancy_matrix) = if let Some(lanes) = lanes {
-        let explicit = match lanes.grid_axis {
-            AbsoluteAxis::Horizontal => explicit_col_count,
-            AbsoluteAxis::Vertical => explicit_row_count,
-        };
-        let (counts, auto, occupied) = lanes::place_items(&mut items, &placements, lanes, explicit);
-        lanes_auto = auto;
-        lanes_occupied = occupied;
-        match lanes.grid_axis {
-            AbsoluteAxis::Horizontal => (counts, lanes::STACKING_COUNTS, None),
-            AbsoluteAxis::Vertical => (lanes::STACKING_COUNTS, counts, None),
-        }
-    } else {
-        let (est_col_counts, est_row_counts) =
-            compute_grid_size_estimate(explicit_col_count, explicit_row_count, &placements);
-
-        // 5. Grid Item Placement
-        // Match items (children) to a definite grid position (row start/end and column start/end position)
-        let mut cell_occupancy_matrix = CellOccupancyMatrix::with_track_counts(est_col_counts, est_row_counts);
-        // `items` is in document order from here on (placement only fills in each item's grid area). The track
-        // sizing and baseline passes sort references to the items rather than the items themselves.
-        place_grid_items(&mut cell_occupancy_matrix, &mut items, &placements, style.grid_auto_flow());
-
-        // Extract track counts from previous step (auto-placement can expand the number of tracks)
-        let final_col_counts = *cell_occupancy_matrix.track_counts(AbsoluteAxis::Horizontal);
-        let final_row_counts = *cell_occupancy_matrix.track_counts(AbsoluteAxis::Vertical);
-        (final_col_counts, final_row_counts, Some(cell_occupancy_matrix))
-    };
     let lanes_track_is_occupied = |index: usize| lanes_occupied.get(index).copied().unwrap_or(false);
 
     // 5. Initialize Tracks
@@ -466,6 +404,35 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         lanes::add_virtual_items(tree, &mut items, &lanes_auto, lanes, counts, grid_tracks, align_items, justify_items);
     }
 
+    // sarko patch: subgrid: a subgridded axis takes the parent's tracks; the items of this grid's own subgrids
+    // take part in its track sizing (subgrid.rs)
+    let mut subgrids = Vec::new();
+    if subgrid_axes.width.is_some() || subgrid_axes.height.is_some() || items[..own_item_count].iter().any(|item| item.subgrid != Size { width: false, height: false }) {
+        let calc = |val, basis| tree.calc(val, basis);
+        let gap = style.gap();
+        let gap_is_normal = style.gap_is_normal();
+        let own_gap = Size {
+            width: (!gap_is_normal.width).then(|| gap.width.resolve_or_zero(inner_node_size.width, calc)),
+            height: (!gap_is_normal.height).then(|| gap.height.resolve_or_zero(inner_node_size.height, calc)),
+        };
+        let edges = subgrid::own_edges(&style, inputs.parent_size.width, direction.is_rtl(), calc);
+        if let Some(axis) = &subgrid_axes.width {
+            subgrid::build_tracks(&mut columns, axis, own_gap.width, edges.width);
+        }
+        if let Some(axis) = &subgrid_axes.height {
+            subgrid::build_tracks(&mut rows, axis, own_gap.height, edges.height);
+        }
+        // The gutter size this grid's subgrids see (a `normal` gap in a subgridded axis is the parent's)
+        let used_gap = |own: Option<f32>, axis: &Option<subgrid::SubgridAxis<_>>, gap: crate::LengthPercentage, size| {
+            own.or_else(|| axis.as_ref().map(|axis| axis.parent_gap)).unwrap_or_else(|| gap.resolve_or_zero(size, calc))
+        };
+        let gap = Size {
+            width: used_gap(own_gap.width, &subgrid_axes.width, gap.width, inner_node_size.width),
+            height: used_gap(own_gap.height, &subgrid_axes.height, gap.height, inner_node_size.height),
+        };
+        subgrids = subgrid::entries(&*tree, &items[..own_item_count], &lanes_auto, &name_resolver, gap, direction.is_rtl());
+    }
+
     drop(grid_template_rows);
     drop(grid_template_columns);
     drop(grid_auto_rows);
@@ -473,6 +440,14 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     drop(style);
 
     // 6. Track Sizing
+
+    if !subgrids.is_empty() {
+        let lanes_tracks = lanes.map(|lanes| match lanes.grid_axis {
+            AbsoluteAxis::Horizontal => (lanes.grid_axis, final_col_counts),
+            AbsoluteAxis::Vertical => (lanes.grid_axis, final_row_counts),
+        });
+        subgrid::collect_items(&*tree, &subgrids, &mut items, direction.is_rtl(), lanes_tracks);
+    }
 
     // Convert grid placements in origin-zero coordinates to indexes into the GridTrack (rows and columns) vectors
     // This computation is relatively trivial, but it requires the final number of negative (implicit) tracks in
@@ -488,6 +463,12 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     // sarko patch: grid lanes size only the grid axis with the track sizing algorithm; the stacking
     // track is sized by `lanes::stack` below.
     let lanes_grid_axis = lanes.map(|lanes| lanes.grid_axis);
+
+    // sarko patch: subgrid: publish the subgrids' entries for their layout (refreshed as tracks get sized)
+    let mut subgrid_guard = None;
+    if !subgrids.is_empty() {
+        subgrid::republish(tree, &subgrids, &mut subgrid_guard);
+    }
 
     // Run track sizing algorithm for Inline axis
     if lanes_grid_axis != Some(AbsoluteAxis::Vertical) {
@@ -529,6 +510,19 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
 
     items.iter_mut().for_each(|item| item.grid_area_size_cache = None);
 
+    let rtl = direction.is_rtl();
+    let columns_sized = Size { width: true, height: false };
+    if !subgrids.is_empty() {
+        subgrid::refresh(tree, &mut subgrids, &mut subgrid_guard, &items, &columns, &rows, columns_sized, false, rtl);
+        if lanes_grid_axis != Some(AbsoluteAxis::Horizontal) {
+            subgrid::measure_columns(tree, &subgrids, &mut items, own_item_count, &columns, lanes.is_none());
+        }
+    }
+    // A rows-only subgrid reports its items' column widths to its parent before the parent sizes its rows
+    if subgrid_axes.width.is_none() && subgrid_axes.height.is_some() {
+        subgrid::report_columns::<Tree::CustomIdent>(parent_entries, node, &items[..own_item_count], &columns);
+    }
+
     // Run track sizing algorithm for Block axis
     if lanes_grid_axis != Some(AbsoluteAxis::Horizontal) {
     track_sizing_algorithm(
@@ -556,6 +550,10 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         };
         lanes::stack(tree, &mut items, &lanes_auto, lanes, counts, grid_tracks, stacking_tracks, inner_node_size)
     });
+    let both_sized = Size { width: true, height: true };
+    if !subgrids.is_empty() {
+        subgrid::refresh(tree, &mut subgrids, &mut subgrid_guard, &items, &columns, &rows, both_sized, false, rtl);
+    }
     let initial_column_sum = columns.iter().map(|track| track.base_size).sum::<f32>();
     let initial_row_sum = rows.iter().map(|track| track.base_size).sum::<f32>();
 
@@ -609,7 +607,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     } else if !rerun_column_sizing {
         // Note: every item must be visited (no short-circuiting) as the closure updates each item's caches
         intrinsic_column_contribution_changed =
-            items.iter_mut().filter(|item| item.crosses_intrinsic_column).fold(false, |any_changed, item| {
+            items.iter_mut().filter(|item| item.crosses_intrinsic_column && item.sizes_axis.width).fold(false, |any_changed, item| {
                 let grid_area_size = item.grid_area_size(
                     AbstractAxis::Inline,
                     &columns,
@@ -677,13 +675,16 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
             |track: &GridTrack, _, _| Some(track.base_size),
             has_baseline_aligned_item,
         );
+        if !subgrids.is_empty() {
+            subgrid::refresh(tree, &mut subgrids, &mut subgrid_guard, &items, &columns, &rows, columns_sized, false, rtl);
+        }
 
         // The column widths may have changed, so the items' intrinsic height contributions need to be recomputed
         // (unless row sizing is being re-run anyway, in which case the caches have already been cleared).
         if !rerun_row_sizing {
             // Note: every item must be visited (no short-circuiting) as the closure updates each item's caches
             intrinsic_row_contribution_changed =
-                items.iter_mut().filter(|item| item.crosses_intrinsic_row).fold(false, |any_changed, item| {
+                items.iter_mut().filter(|item| item.crosses_intrinsic_row && item.sizes_axis.height).fold(false, |any_changed, item| {
                     let grid_area_size = item.grid_area_size(
                         AbstractAxis::Block,
                         &rows,
@@ -760,6 +761,9 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         return LayoutOutput::from_outer_size(container_border_box);
     }
 
+    // sarko patch: subgrid: the subgrids' items have done their part (the subgrids lay them out)
+    items.truncate(own_item_count);
+
     // 8. Track Alignment
 
     // Align columns
@@ -785,6 +789,11 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         align_content,
         false,
     );
+
+    // sarko patch: subgrid: the subgrids take the positioned tracks for their final layout
+    if !subgrids.is_empty() {
+        subgrid::refresh(tree, &mut subgrids, &mut subgrid_guard, &items, &columns, &rows, both_sized, true, rtl);
+    }
 
     // 9. Size, Align, and Position Grid Items
 
@@ -859,6 +868,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
             Size { width: grid_area.right - grid_area.left, height: grid_area.bottom - grid_area.top },
             container_alignment_styles,
             item.baseline_shim,
+            item.subgrid,
             direction,
             #[cfg(feature = "content_size")]
             padding_box_inset,
