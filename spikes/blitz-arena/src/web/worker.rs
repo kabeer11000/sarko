@@ -68,6 +68,7 @@ fn boot(p: *mut Root, w: usize, code: &str) {
         js_string(&crate::net::user_agent())
     );
     js::eval(ctx, boot_js!("webstd/encoding.js"), "sarko:encoding"); // TextEncoder/Decoder
+    js::eval(ctx, boot_js!("webstd/crypto.js"), "sarko:crypto"); // crypto, as the window's
     // WHATWG Streams (tasks/streams.md); worker.js deletes their internals handle.
     js::eval(ctx, boot_js!("webstd/streams.js"), "sarko:streams");
     js::eval(ctx, boot_js!("webstd/streams-bytes.js"), "sarko:streams-bytes");
