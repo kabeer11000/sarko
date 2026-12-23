@@ -1,6 +1,34 @@
 # Snapshot format
 
-## v4 (current, 2026-12-14) -- incremental in-place re-hibernate
+## v5 (current, 2026-12-23) -- arena header v5: small blocks without a header
+File layout unchanged from v4 (chunks, table, footer `SARKOv4T`); the arena `Header` at the
+slot base (stored in file chunk 0) is version 5 and the allocator data inside the arena changed,
+so v4 snapshots are refused: `Hibernated::open` returns InvalidData "not a sarko arena v5
+snapshot (version 4)" before anything is mapped, and the tab reloads from its URL (the same
+path as a snapshot from another build). Test: arena::tests::old_version_snapshot_rejected.
+
+Allocator (src/arena.rs, caches stream; numbers in tasks/caches.md):
+- Small blocks (<= 32 KiB, alignment up to 4 KiB) have no per-block header (was 16 bytes:
+  [block size, offset]). Each size class is carved from runs: page multiples holding whole
+  blocks with at most 1/8 left over (one page for most classes up to 1 KiB). A run is handed
+  out through a per-class cursor (`run_next` / `run_end`), so untouched blocks stay zero
+  and cost nothing in a snapshot; freed blocks go to the class free list as before.
+- Page table: one byte per page of the slot from its base, class + 1 for run pages, 0
+  otherwise (`Header::table`, `table_len`). free / `usable` / realloc read the class from it.
+  The first table sits in the rest of the header's page (covers the first 13 MiB of the slot);
+  past that it moves into an internal large block (doubling, not counted in `live`).
+- Over-aligned small allocations use the smallest class that is a multiple of the alignment
+  (blocks are run start + k * class size, run starts page aligned).
+- Large blocks (> 32 KiB or alignment > 4 KiB) keep the 16-byte header, page granularity,
+  the address-ordered merging free list and trimming back into the bump region.
+- New Header fields (appended): `run_next[40]`, `run_end[40]`, `table`, `table_len`; the first
+  bump allocation starts at the second page (`top = PAGE`).
+- Arena::audit skips each class's unused run tail like free blocks.
+- Tests: small_blocks_have_no_header, small_overaligned, page_table_grows (table moves past the
+  header page and survives a revive), old_version_snapshot_rejected, alloc_throughput (ignored,
+  timing).
+
+## v4 (2026-12-14) -- incremental in-place re-hibernate
 Code: src/arena_snapshot.rs (module docs hold the layout). Measurements and the ranked list of
 what was tried: tasks/snapshot-perf.md.
 

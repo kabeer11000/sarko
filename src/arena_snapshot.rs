@@ -467,7 +467,7 @@ fn read_info_from(f: File, name: &str) -> io::Result<(File, SnapInfo)> {
     // Safety: Header is plain data (integers only); the buffer is HEADER_SIZE bytes.
     let h = unsafe { std::ptr::read_unaligned(buf.as_ptr() as *const Header) };
     if h.magic != MAGIC || h.version != VERSION {
-        return bad("not a sarko v4 snapshot");
+        return bad(&format!("not a sarko arena v{VERSION} snapshot (version {})", h.version));
     }
     if h.platform != PLATFORM || h.page_size != PAGE as u32 || h.build_id != build_id() || h.code_addr != code_addr() {
         return bad("snapshot was written by a different build");

@@ -205,7 +205,7 @@ style/layout/resources. Ranked levers and owners:
    is 2.5-4% of the arena (1.4 / 5.5 MB) plus class rounding (~2.2 / 6.4 MB). Dropping the
    header for small classes needs size-segregated runs with a per-run class table (saved in the
    slot), a snapshot VERSION bump and care for tiny arenas (a script-less page is 0.29 MB).
-   Biggest structural win left in this stream; not started without the lead's go-ahead.
+   Done (approved): see "small blocks without a header" below.
 3. Decoded images (tab-economy): ~6 MB on github.
 4. DOM structs (done below for Node; ElementData and LayoutData next, each < 1.5 MB).
 5. Attribute value interning: at most ~80 KB of duplicate bytes + ~0.3 MB of headers on
@@ -236,6 +236,43 @@ Gates (e3780990): `--selftest` pixel-identical, `--jstest` / `--interaction` 0 F
 (24/29), CSS2/zindex (27/31) identical per test; css-overflow differed in 7 tests in the full
 run and all of them reproduce as flaky on both builds when rerun (text-overflow-007/009/014/015
 pass 3/3 on new; line-clamp-026 flips on both; text-overflow-string-013 fails 6/6 alone on both).
+
+### Done: small blocks without a header (arena v5)
+Approved by the lead (lever 2 above). Design and format: tasks/snapshot-format.md v5. Small
+blocks come from per-class page runs and a one-byte-per-page class table; large blocks keep their
+header. Base = this branch before the change (master d6f751d9 merged), same VM build setup.
+
+Alloc/free throughput (`sarko-test.exe --ignored --exact arena::tests::alloc_throughput`, 2M
+mixed ops in a 10k live window + Vec/String growth, medians of 5 alternating): mixed **27.2 ->
+17.1 ns/op** (-37%: no header writes, class from the table, no first-fit walk for mid sizes);
+growth 10.6 -> 10.1 ms (noise).
+
+Hibernation suite (`bench --only hib --quick --no-net`, E: disk, medians of 5 alternating):
+| page | arena MB base | new | snapshot MB base | new | hibernate ms base | new | re-hibernate base | new | revive base | new | child revive base | new |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| simple | 0.29 | 0.35 | 0.31 | 0.38 | 1.73 | 2.14 | 0.24 | 0.19 | 0.10 | 0.11 | 0.17 | 0.15 |
+| article | 26.5 | 26.7 | 21.4 | 21.2 | 18.4 | 15.1 | 3.64 | 3.00 | 1.99 | 1.77 | 0.98 | 0.73 |
+| cards | 25.5 | 24.3 | 20.1 | 19.4 | 16.6 | 12.9 | 3.47 | 3.09 | 2.45 | 1.94 | 0.95 | 0.84 |
+| table | 60.1 | 57.9 | 50.3 | 48.6 | 35.9 | 32.5 | 4.39 | 3.46 | 3.94 | 3.62 | 0.98 | 1.27 |
+| timers | 14.8 | 14.0 | 9.94 | 9.63 | 11.2 | 9.21 | 3.14 | 2.51 | 1.63 | 1.23 | 0.62 | 0.65 |
+
+Sites after load (`SARKO_ARENA_STATS`, medians of 3 alternating): wikipedia arena 56.1 -> 54.9
+MB (-2.2%), allocator live 39.0 -> 35.4 MB (-9%); github arena 144.2 -> 142.3 MB (-1.3%), live
+97.2 -> 91.2 MB (-6%). Live drops more than arena used: freed bytes partly stay as run tails and
+free blocks in pages already committed.
+
+Budget note: the script-less page (simple) grows 0.29 -> 0.35 MB arena and 0.31 -> 0.38 MB
+snapshot (+20%, +0.06 MB): one partly used run (>= one page) per size class it touches plus
+the header's page. Every page with content shrinks (cards -4.7%, table -3.7%, timers -5.4% arena;
+snapshots -1..-3.4%); article's arena +0.8% is inside the budget. Hibernate / revive times did
+not regress (HDD noise; medians mostly lower).
+
+Gates (new build): `cargo test -p sarko` 31/31 in 5 runs (cross-process revive tests included;
+the old src/e2e.rs is gone, its role is arena::tests::revive_in_child_process and the v3/v4
+child tests); `--selftest` pixel-identical across processes; `--jstest`, `--interaction` 0 FAIL;
+`--stencil` PASS; `--jsrevive` 4/4 PASS (real world audits 0; arena audit heap-looking words
+3-4 parent / 1 child, as on base); `SARKO_PROCESS=1 --selftest --process` PASS;
+`sarko_host --selftest-canvas` 0 failures; v4 snapshot refused cleanly (unit test).
 
 ## World audit false positives (jsrevive gate; f117e16f)
 `SARKO_SM_AUDIT=1` flagged words in SpiderMonkey's statics that look like heap pointers in about
