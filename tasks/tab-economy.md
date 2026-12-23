@@ -279,7 +279,102 @@ restored 3 s; GTX 1070.
   Node-parentNode times out for base and new alike (the main tree's tests are ahead of
   c1fdbd3b: recaptcha merge).
 
-## 2. Image memory: design and measured opportunity (not implemented)
+## Round 4 (lead, after merge 10fad766): image memory, built
+
+### As built
+- Documents keep images encoded. `ImageHandler::parse` (vendor blitz-dom net.rs) reads only the
+  header for PNG/JPEG/GIF/WebP and returns `Resource::EncodedImage`; the document stores
+  `RasterImageData::lazy(w, h, bytes, key)`: encoded bytes + content key (fixed-key SipHash) in
+  the arena, `data` empty. naturalWidth/Height and load/error events still come from the header
+  at arrival.
+- Formats the image crate cannot decode (AVIF, via WIC) are decoded at arrival as before, but the
+  pixels go to the outside cache (`SARKO_IMAGE_PRIME`) and the arena keeps only the encoded bytes;
+  after a sweep or revive they are decoded again with WIC.
+- One accessor, `RasterImageData::pixels(level)`. It returns `data` for eager images (canvas,
+  WebGPU results, SVG rasters) and otherwise calls `SARKO_IMAGE_PIXELS`, implemented in
+  imagecodec.rs: an outside-arena cache keyed by (content key, mip level), LRU-bounded at 256 MB.
+  Entries not drawn for 5 s are dropped by `sweep()` from every `tick_js`: offscreen images and
+  hidden tabs, whose retained layer textures stay in the renderer. The level is chosen at paint
+  time from the draw transform (CSS px x DPR x CSS transforms): floor(log2(1/scale)), so an image
+  is decoded at no less than its displayed device size, using the renderer's own box-filter mip
+  chain (`render_mirror::half`).
+- Pre-decode ahead: paint covers the retained-layer band, which is the viewport plus a margin
+  (1100x1600 device px for an 800 px viewport). Images are decoded synchronously when their band
+  is painted, i.e. before they scroll in. There is no placeholder frame, so no pop-in.
+- Consumers converted:
+  - paint (render.rs `draw_image`, at the computed level);
+  - CSS backgrounds (background.rs, level 0);
+  - canvas drawImage/createPattern (web/canvas.rs `source_image`, level 0, page-visible);
+  - WebGPU copyExternalImageToTexture (gpu/mod.rs `image_of`, level 0);
+  - `encode_png` (util.rs).
+  WebGL texImage2D from an image goes through the canvas 2D source path, so it is covered. No
+  consumer needed the old path as a fallback; `SARKO_LAZY_IMAGES=0` restores decode-at-arrival
+  for A/B.
+
+### Numbers (release, owner machine; live sites vary run to run)
+- `bench --quick --only hib --no-c --sites wikipedia,guardian,bingimages`, 2 runs each:
+
+  | site | arena MB base -> new | snapshot MB base -> new |
+  |---|---|---|
+  | wikipedia | 51.9 -> 51.2 | 47.2 / 45.4 -> 41.7 / 41.8 |
+  | guardian | 126 / 127 -> 121 / 122 | 117 -> 107 |
+  | bing images | did not finish loading within the cap (base) | 75.7 / 84.2, snapshot 61.5 (new) |
+
+- `--probe` (DPR 1, 1100x800), probe line "probe images":
+
+  | site | build | images | pixels in arena | encoded in arena | arena | decodes | cache |
+  |---|---|---|---|---|---|---|---|
+  | wikipedia/Cat | base | 52 | 7.6 MB | none | 103.5 MB | all 52 at arrival | |
+  | wikipedia/Cat | new | 52 | 0.0 MB | 0.7 MB | 95.2 MB | 9 (17.8 ms) | 0.9 MB |
+  | bing images | base | 47-56 | 3.0-3.6 MB | none | 73.8-76.1 MB | all at arrival | |
+  | bing images | new | 73 | 0.0 MB | 0.4 MB | 97.5 MB | 32 (58.3 ms) | 1.8 MB |
+
+  - Ink is the same on wikipedia (175152). The new bing load got further (98 scripts), which is
+    why its arena is bigger.
+  - The guardian probe hits the 175 s cap on both base and new (exit 124), so it has no probe
+    row; the hib bench above covers it.
+- Decode CPU: new decodes only what is painted, at the painted level: 9 of 52 images on
+  wikipedia (17.8 ms in total) and 32 on bing. Base decodes every image at arrival at full size.
+  Base has no decode counter, so I give counts rather than base ms. Edge's decode CPU is not
+  measurable with our harness: there is no per-decode trace over CDP in scripts/perf.
+- Scroll (`bench --quick --only scroll --no-net`, SARKO_CMP_SITES=bing-images,wikipedia,
+  same binary with SARKO_LAZY_IMAGES=0 vs 1, 3 alternating runs):
+  - Main-thread p95 medians: bing-images 14.6 -> 11.9 ms (runs 21.1/14.6/14.6 vs 9.3/19.4/11.9);
+    wikipedia 5.56 -> 6.36 ms (5.56/5.19/6.98 vs 6.36/3.81/7.05). Both are within the run-to-run
+    spread, so there is no regression.
+  - One earlier full-suite single run showed bing 35 ms p95 on new and did not repeat.
+  - Edge reference (perf2.md, median scroll step, not p95): bing 26.2 ms, wikipedia 2.76 ms.
+- Gates on the new build:
+  - --selftest pixel-identical (5/5);
+  - --jstest 85/0, including the new lazy-image check;
+  - --process 20/0, --jsrevive PASS, --interaction 38/0, --media 21/0, --forms 51/0,
+    --anim 35/0, --gpu-apis 21/0;
+  - sarko-host --selftest ok, --selftest-canvas 20/0 (cross-process revive identical);
+  - cross-process revive is also covered by --selftest and --process.
+  - scripts/gate.sh was not run this round.
+
+### New check
+`--jstest` "lazy image" (tests/lazy-image.html: a 160x120 PNG below a 3000 px spacer).
+1. Scroll it into view: it is drawn in full in the first frame, i.e. no blank frame (ink
+   19200/19200).
+2. Scroll away and wait past the idle window: its cache entry is gone.
+3. Scroll back: it is decoded again and drawn in full in the first frame.
+Expected output: "decodes 0->1->2, live after idle 0".
+
+### Limits / next
+- An image whose header parses but whose body does not decode now loads (load event, natural
+  size) and then paints nothing, where base fired error.
+- Decoding is synchronous on the main thread during band paint. A worker that pre-decodes in
+  the scroll direction would take the 2-6 ms decodes of large JPEGs off the frame (the ponytail
+  ceiling); add it when a scroll trace shows decode frames.
+- JPEG DCT-scaled decode (1/2, 1/4, 1/8) is not used: the image crate decodes at full size and
+  then halves. zune-jpeg supports scaled decode; that is the upgrade if decode CPU matters.
+- Process-global state added: `imagecodec::PIXELS` (Mutex, const-initialised, outside arenas,
+  rebuildable) and the `SARKO_IMAGE_PIXELS`/`SARKO_IMAGE_PRIME` OnceLocks (function pointers
+  into the exe). The lead should list these in tasks/blitz-statics.md (file not owned by this
+  stream).
+
+## 2. Image memory: design and measured opportunity (implemented in round 4, above)
 
 ### Where decoded pixels live today
 vendor/blitz-dom net.rs `ImageHandler::parse` decodes every image at its natural size when it
