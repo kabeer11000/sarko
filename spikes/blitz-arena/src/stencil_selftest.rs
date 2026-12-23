@@ -156,7 +156,7 @@ fn run_child(app: &mut App) -> bool {
             let s = stats_line("second process");
             ok &= check("both scripts from disk, none compiled", &format!("{} {}", s[2], s[0]), "2 0");
             // isLazyFunction: SpiderMonkey testing function (SARKO_SM_TESTING). Classic script
-            // only: module functions are never lazy here (tasks/perf-js.md).
+            // only: module functions after an export are never lazy (tasks/perf-js.md).
             let lazy = "[__hot, f700].map(f => isLazyFunction(f)).join()";
             ok &= check("what the first process called has bytecode, the rest is lazy", &eval(app, lazy), "false,true");
             app.save_session();
