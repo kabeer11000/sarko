@@ -9,6 +9,7 @@
 //! Binary data crosses as Latin-1 strings (one char per byte), like forms.js bodies.
 
 pub mod compress; // Compression Streams: ops 1150..=1159
+pub mod crypto; // instagram: Web Crypto ciphers, ops 1220..=1229
 pub mod cssom; // cssom stream: ops 1100..=1119
 pub mod device; // recaptcha stream: device facts (deviceMemory, battery, storage), ops 1211..=1219
 pub mod encoding; // encoding stream: ops 840..=849

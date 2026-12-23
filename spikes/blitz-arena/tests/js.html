@@ -246,6 +246,14 @@ body { font-family: sans-serif; margin: 20px }
     u.remove(); late.remove();
     return before && after;
   })());
+  // instagram: Meta's Hyperion asserts these chains before it intercepts methods.
+  check('EventTarget.prototype on the window and XMLHttpRequest chains', (() => {
+    const on = (o, p) => { for (; o; o = Object.getPrototypeOf(o)) if (o === p) return true; return false; };
+    const x = new XMLHttpRequest(); let got = 0;
+    x.addEventListener('ping', () => got++); x.onping = () => got++; x.dispatchEvent(new Event('ping'));
+    return on(window, EventTarget.prototype) && on(window, Window.prototype) && Object.getPrototypeOf(XMLHttpRequest.prototype) === XMLHttpRequestEventTarget.prototype &&
+      on(XMLHttpRequest.prototype, EventTarget.prototype) && x instanceof EventTarget && got === 2;
+  })());
   // compat: Instagram asserts 'withCredentials' in xhr (Minified invariant #5150).
   check('XMLHttpRequest.withCredentials', (() => {
     const x = new XMLHttpRequest(); const was = 'withCredentials' in x && x.withCredentials === false;
@@ -615,6 +623,31 @@ body { font-family: sans-serif; margin: 20px }
     later('IntersectionObserver (real geometry)', new Promise((r) => new IntersectionObserver((es) => r(es[0].isIntersecting && es[0].intersectionRatio > 0)).observe(document.getElementById('title')))),
     later('ResizeObserver', new Promise((r) => new ResizeObserver((es) => r(es[0].contentRect.width > 0)).observe(grid))),
     later('crypto.subtle.digest SHA-256', crypto.subtle.digest('SHA-256', new TextEncoder().encode('abc')).then((b) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, '0')).join('') === 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')),
+    // instagram: its login encrypts the password with a generated AES-GCM key (NIST GCM case 16).
+    later('crypto.subtle AES-GCM generateKey/importKey/exportKey/encrypt/decrypt', (async () => {
+      const h = (s) => Uint8Array.from(s.match(/../g), (x) => parseInt(x, 16));
+      const hex = (b) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, '0')).join('');
+      const S = crypto.subtle, iv = h('cafebabefacedbaddecaf888'), additionalData = h('feedfacedeadbeeffeedfacedeadbeefabaddad2');
+      const k = await S.importKey('raw', h('feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308'), 'aes-gcm', true, ['decrypt', 'encrypt', 'encrypt']);
+      const p = 'd9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39';
+      const c = await S.encrypt({ name: 'AES-GCM', iv, additionalData }, k, h(p));
+      const vec = hex(c) === '522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f66276fc6ece0f4e1768cddf8853bb2d551b';
+      const back = hex(await S.decrypt({ name: 'AES-GCM', iv, additionalData }, k, c)) === p;
+      const bad = new Uint8Array(c); bad[0] ^= 1;
+      const tamper = await S.decrypt({ name: 'AES-GCM', iv, additionalData }, k, bad).then(() => '', (e) => e.name);
+      const jwk = await S.exportKey('jwk', k);
+      const g = await S.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt']);
+      const raw = await S.exportKey('raw', g);
+      const g2 = await S.importKey('jwk', await S.exportKey('jwk', g), 'AES-GCM', false, ['encrypt']);
+      const locked = await S.exportKey('raw', g2).then(() => '', (e) => e.name);
+      const wrongUse = await S.decrypt({ name: 'AES-GCM', iv }, g, c).then(() => '', (e) => e.name);
+      const emptyUse = await S.generateKey({ name: 'AES-GCM', length: 128 }, true, []).then(() => '', (e) => e.name);
+      let ctor = false; try { new CryptoKey(); } catch (e) { ctor = e instanceof TypeError; }
+      return vec && back && tamper === 'OperationError' && k instanceof CryptoKey && k.type === 'secret' && k.algorithm.name === 'AES-GCM' && k.algorithm.length === 256 &&
+        k.usages.join() === 'encrypt,decrypt' && k.algorithm === k.algorithm && jwk.kty === 'oct' && jwk.alg === 'A256GCM' && jwk.k === '_v_pkoZlcxxtao-UZzCDCP7_6ZKGZXMcbWqPlGcwgwg' &&
+        raw.byteLength === 32 && c.byteLength === p.length / 2 + 16 && !g2.extractable && locked === 'InvalidAccessError' && wrongUse === 'InvalidAccessError' && emptyUse === 'SyntaxError' && ctor &&
+        Object.prototype.toString.call(k) === '[object CryptoKey]';
+    })().catch(() => false)),
     later('inserted <script src> runs, fires load (chunk loading)', new Promise((r) => { const s = document.createElement('script'); s.src = 'js-chunk.js'; s.async = true; s.onload = () => r(window.__chunk === 1); s.onerror = () => r(false); document.head.appendChild(s); })),
     later('inserted <link rel=stylesheet> fires load (CSS chunk loading)', new Promise((r) => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'js-chunk.js'; l.onload = () => r(true); l.onerror = () => r(true); document.head.appendChild(l); })),
     later('AVIF image via the native decoder (load event, natural size)', new Promise((r) => { const i = new Image(); i.onload = () => r(i.naturalWidth === 64 && i.naturalHeight === 48 && i.complete); i.onerror = () => r(false); i.src = 'media/sample.avif'; })),
