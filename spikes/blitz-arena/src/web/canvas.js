@@ -4,6 +4,8 @@
 // batch per task, or before any read.
 const SEP = '\u0002';
 const ctxs = new WeakMap();
+// Module-private access to class-private state (set by the classes' static blocks).
+let gradSpec, patSpec, pathCmds, flushIfQueued, resetCtx;
 const fmt = (n) => { n = +n; return Number.isFinite(n) ? String(Math.round(n * 1e4) / 1e4) : '0'; };
 
 class DOMMatrix {
@@ -27,15 +29,25 @@ class DOMMatrix {
 }
 
 class CanvasGradient {
-  constructor(head) { this._head = head; this._stops = []; }
+  #head; #stops = [];
+  constructor(head) { this.#head = head; }
   addColorStop(off, color) {
     off = +off;
     if (!(off >= 0 && off <= 1)) { const e = new Error('offset out of range'); e.name = 'IndexSizeError'; throw e; }
-    this._stops.push([off, String(color)]);
+    this.#stops.push([off, String(color)]);
   }
-  _spec() { return [this._head, ...this._stops.slice().sort((a, b) => a[0] - b[0]).flat().map(String)].join('\u0003'); }
+  #spec() { return [this.#head, ...this.#stops.slice().sort((a, b) => a[0] - b[0]).flat().map(String)].join('\u0003'); }
+  static { gradSpec = (g) => g.#spec(); }
 }
-class CanvasPattern { constructor(id, rep) { this._id = id; this._rep = rep; } setTransform() {} _spec() { return ['P', this._id, this._rep].join('\u0003'); } }
+class CanvasPattern {
+  #id; #rep;
+  constructor(id, rep) { this.#id = id; this.#rep = rep; }
+  setTransform() {}
+  #spec() { return ['P', this.#id, this.#rep].join('\u0003'); }
+  static { patSpec = (p) => p.#spec(); }
+}
+// A gradient's or pattern's style string for the command queue (null for other values).
+const spec = (v) => (v instanceof CanvasGradient ? gradSpec(v) : v instanceof CanvasPattern ? patSpec(v) : null);
 
 class ImageData {
   constructor(a, b, c) {
@@ -93,23 +105,24 @@ const ENUMS = {
 
 // Path commands in user space; replayed into the context (where they are transformed).
 class Path2D {
+  #c = [];
   constructor(src) {
-    this._c = [];
-    if (src instanceof Path2D) this._c = src._c.slice();
+    if (src instanceof Path2D) this.#c = src.#c.slice();
     else if (typeof src === 'string') svgPath(this, src);
   }
-  _p(...a) { this._c.push(a.map((x, i) => (i ? fmt(x) : x)).join(SEP)); }
-  moveTo(x, y) { this._p('m', x, y); }
-  lineTo(x, y) { this._p('l', x, y); }
-  quadraticCurveTo(a, b, x, y) { this._p('q', a, b, x, y); }
-  bezierCurveTo(a, b, c, d, x, y) { this._p('c', a, b, c, d, x, y); }
-  arc(x, y, r, a0, a1, ccw) { this._p('a', x, y, r, a0, a1, ccw ? 1 : 0); }
-  arcTo(x1, y1, x2, y2, r) { this._p('at', x1, y1, x2, y2, r); }
-  ellipse(x, y, rx, ry, rot, a0, a1, ccw) { this._p('e', x, y, rx, ry, rot, a0, a1, ccw ? 1 : 0); }
-  rect(x, y, w, h) { this._p('r', x, y, w, h); }
-  roundRect(x, y, w, h, r) { this._p('rr', x, y, w, h, radius(r)); }
-  closePath() { this._c.push('z'); }
-  addPath(p) { if (p && p._c) this._c.push(...p._c); }
+  #p(...a) { this.#c.push(a.map((x, i) => (i ? fmt(x) : x)).join(SEP)); }
+  moveTo(x, y) { this.#p('m', x, y); }
+  lineTo(x, y) { this.#p('l', x, y); }
+  quadraticCurveTo(a, b, x, y) { this.#p('q', a, b, x, y); }
+  bezierCurveTo(a, b, c, d, x, y) { this.#p('c', a, b, c, d, x, y); }
+  arc(x, y, r, a0, a1, ccw) { this.#p('a', x, y, r, a0, a1, ccw ? 1 : 0); }
+  arcTo(x1, y1, x2, y2, r) { this.#p('at', x1, y1, x2, y2, r); }
+  ellipse(x, y, rx, ry, rot, a0, a1, ccw) { this.#p('e', x, y, rx, ry, rot, a0, a1, ccw ? 1 : 0); }
+  rect(x, y, w, h) { this.#p('r', x, y, w, h); }
+  roundRect(x, y, w, h, r) { this.#p('rr', x, y, w, h, radius(r)); }
+  closePath() { this.#c.push('z'); }
+  addPath(p) { if (p instanceof Path2D) this.#c.push(...p.#c); }
+  static { pathCmds = (p) => p.#c; }
 }
 const radius = (r) => (Array.isArray(r) ? +(typeof r[0] === 'object' ? r[0].x : r[0]) || 0 : typeof r === 'object' && r ? +r.x || 0 : +r || 0);
 
@@ -151,91 +164,90 @@ const DEFAULTS = {
 const CMD = { fillStyle: 'fs', strokeStyle: 'ss', lineWidth: 'lw', lineCap: 'lc', lineJoin: 'lj', miterLimit: 'ml', globalAlpha: 'ga', globalCompositeOperation: 'gc', font: 'font', textAlign: 'ta', textBaseline: 'tb', direction: 'dir' };
 
 class CanvasRenderingContext2D {
+  #el; #q = []; #queued = false; #s; #stack = [];
   constructor(el) {
-    Object.defineProperty(this, 'canvas', { value: el, enumerable: true });
-    this._q = [];
-    this._queued = false;
-    this._s = Object.assign({ m: [1, 0, 0, 1, 0, 0], dash: [] }, DEFAULTS);
-    this._stack = [];
-    this._push('bp');
-    this._flush();
+    this.#el = el;
+    this.#s = Object.assign({ m: [1, 0, 0, 1, 0, 0], dash: [] }, DEFAULTS);
+    this.#push('bp');
+    this.#flush();
   }
-  _push(...a) {
-    this._q.push(a.join(SEP));
-    if (!this._queued) { this._queued = true; queueMicrotask(() => this._flush()); }
+  get canvas() { return this.#el; }
+  #push(...a) {
+    this.#q.push(a.join(SEP));
+    if (!this.#queued) { this.#queued = true; queueMicrotask(() => this.#flush()); }
   }
-  _flush() {
-    this._queued = false;
+  #flush() {
+    this.#queued = false;
     const el = this.canvas;
-    N(OP.canvasCmds, el.__sarko_id, el.width, el.height, this._q.join('\u0001'));
-    this._q = [];
+    N(OP.canvasCmds, el.__sarko_id, el.width, el.height, this.#q.join('\u0001'));
+    this.#q = [];
   }
-  _style(v) { return typeof v === 'string' ? v : v && v._spec ? v._spec() : '#000000'; }
-  _sendStyles() {
-    for (const k of ['fillStyle', 'strokeStyle']) if (typeof this._s[k] === 'object') this._push(CMD[k], this._s[k]._spec());
+  #style(v) { return typeof v === 'string' ? v : spec(v) || '#000000'; }
+  #sendStyles() {
+    for (const k of ['fillStyle', 'strokeStyle']) if (typeof this.#s[k] === 'object') this.#push(CMD[k], spec(this.#s[k]));
   }
-  _sendAll() {
-    const s = this._s;
-    this._push('t', ...s.m.map(fmt));
-    for (const k in CMD) this._push(CMD[k], k.endsWith('Style') ? this._style(s[k]) : String(s[k]));
-    this._push('ld', fmt(s.lineDashOffset), ...s.dash.map(fmt));
+  #sendAll() {
+    const s = this.#s;
+    this.#push('t', ...s.m.map(fmt));
+    for (const k in CMD) this.#push(CMD[k], k.endsWith('Style') ? this.#style(s[k]) : String(s[k]));
+    this.#push('ld', fmt(s.lineDashOffset), ...s.dash.map(fmt));
   }
-  _reset() { this._q = []; this._s = Object.assign({ m: [1, 0, 0, 1, 0, 0], dash: [] }, DEFAULTS); this._stack = []; }
+  #reset() { this.#q = []; this.#s = Object.assign({ m: [1, 0, 0, 1, 0, 0], dash: [] }, DEFAULTS); this.#stack = []; }
 
   // state
-  save() { this._stack.push(Object.assign({}, this._s, { m: this._s.m.slice(), dash: this._s.dash.slice() })); this._push('sv'); }
-  restore() { const s = this._stack.pop(); if (!s) return; this._s = s; this._push('rs'); this._sendAll(); }
-  reset() { this._reset(); N(OP.canvasReset, this.canvas.__sarko_id, this.canvas.width, this.canvas.height); }
+  save() { this.#stack.push(Object.assign({}, this.#s, { m: this.#s.m.slice(), dash: this.#s.dash.slice() })); this.#push('sv'); }
+  restore() { const s = this.#stack.pop(); if (!s) return; this.#s = s; this.#push('rs'); this.#sendAll(); }
+  reset() { this.#reset(); N(OP.canvasReset, this.canvas.__sarko_id, this.canvas.width, this.canvas.height); }
   getContextAttributes() { return { alpha: true, colorSpace: 'srgb', desynchronized: false, willReadFrequently: false }; }
   isContextLost() { return false; }
 
   // transforms
-  _setM(m) { if (m.every(Number.isFinite)) { this._s.m = m; this._push('t', ...m.map(fmt)); } }
+  #setM(m) { if (m.every(Number.isFinite)) { this.#s.m = m; this.#push('t', ...m.map(fmt)); } }
   setTransform(a, b, c, d, e, f) {
     if (a === undefined) return this.resetTransform();
-    if (typeof a === 'object') { const m = new DOMMatrix(a); return this._setM([m.a, m.b, m.c, m.d, m.e, m.f]); }
-    this._setM([+a, +b, +c, +d, +e, +f]);
+    if (typeof a === 'object') { const m = new DOMMatrix(a); return this.#setM([m.a, m.b, m.c, m.d, m.e, m.f]); }
+    this.#setM([+a, +b, +c, +d, +e, +f]);
   }
-  resetTransform() { this._setM([1, 0, 0, 1, 0, 0]); }
-  transform(a, b, c, d, e, f) { const m = new DOMMatrix(this._s.m).multiply(new DOMMatrix([+a, +b, +c, +d, +e, +f])); this._setM([m.a, m.b, m.c, m.d, m.e, m.f]); }
+  resetTransform() { this.#setM([1, 0, 0, 1, 0, 0]); }
+  transform(a, b, c, d, e, f) { const m = new DOMMatrix(this.#s.m).multiply(new DOMMatrix([+a, +b, +c, +d, +e, +f])); this.#setM([m.a, m.b, m.c, m.d, m.e, m.f]); }
   translate(x, y) { this.transform(1, 0, 0, 1, x, y); }
   scale(x, y) { this.transform(x, 0, 0, y, 0, 0); }
   rotate(r) { const c = Math.cos(r), s = Math.sin(r); this.transform(c, s, -s, c, 0, 0); }
-  getTransform() { return new DOMMatrix(this._s.m); }
+  getTransform() { return new DOMMatrix(this.#s.m); }
 
   // paths
-  beginPath() { this._push('bp'); }
-  closePath() { this._push('z'); }
-  moveTo(x, y) { this._push('m', fmt(x), fmt(y)); }
-  lineTo(x, y) { this._push('l', fmt(x), fmt(y)); }
-  quadraticCurveTo(a, b, x, y) { this._push('q', fmt(a), fmt(b), fmt(x), fmt(y)); }
-  bezierCurveTo(a, b, c, d, x, y) { this._push('c', fmt(a), fmt(b), fmt(c), fmt(d), fmt(x), fmt(y)); }
-  arc(x, y, r, a0, a1, ccw) { if (r < 0) { const e = new Error('negative radius'); e.name = 'IndexSizeError'; throw e; } this._push('a', fmt(x), fmt(y), fmt(r), fmt(a0), fmt(a1), ccw ? 1 : 0); }
-  arcTo(x1, y1, x2, y2, r) { this._push('at', fmt(x1), fmt(y1), fmt(x2), fmt(y2), fmt(r)); }
-  ellipse(x, y, rx, ry, rot, a0, a1, ccw) { this._push('e', fmt(x), fmt(y), fmt(rx), fmt(ry), fmt(rot), fmt(a0), fmt(a1), ccw ? 1 : 0); }
-  rect(x, y, w, h) { this._push('r', fmt(x), fmt(y), fmt(w), fmt(h)); }
-  roundRect(x, y, w, h, r) { this._push('rr', fmt(x), fmt(y), fmt(w), fmt(h), fmt(radius(r))); }
-  _path(p) { this._push('bp'); for (const c of p._c) this._push(c); }
+  beginPath() { this.#push('bp'); }
+  closePath() { this.#push('z'); }
+  moveTo(x, y) { this.#push('m', fmt(x), fmt(y)); }
+  lineTo(x, y) { this.#push('l', fmt(x), fmt(y)); }
+  quadraticCurveTo(a, b, x, y) { this.#push('q', fmt(a), fmt(b), fmt(x), fmt(y)); }
+  bezierCurveTo(a, b, c, d, x, y) { this.#push('c', fmt(a), fmt(b), fmt(c), fmt(d), fmt(x), fmt(y)); }
+  arc(x, y, r, a0, a1, ccw) { if (r < 0) { const e = new Error('negative radius'); e.name = 'IndexSizeError'; throw e; } this.#push('a', fmt(x), fmt(y), fmt(r), fmt(a0), fmt(a1), ccw ? 1 : 0); }
+  arcTo(x1, y1, x2, y2, r) { this.#push('at', fmt(x1), fmt(y1), fmt(x2), fmt(y2), fmt(r)); }
+  ellipse(x, y, rx, ry, rot, a0, a1, ccw) { this.#push('e', fmt(x), fmt(y), fmt(rx), fmt(ry), fmt(rot), fmt(a0), fmt(a1), ccw ? 1 : 0); }
+  rect(x, y, w, h) { this.#push('r', fmt(x), fmt(y), fmt(w), fmt(h)); }
+  roundRect(x, y, w, h, r) { this.#push('rr', fmt(x), fmt(y), fmt(w), fmt(h), fmt(radius(r))); }
+  #path(p) { this.#push('bp'); for (const c of pathCmds(p)) this.#push(c); }
 
   // drawing
-  fill(a, b) { this._sendStyles(); if (a instanceof Path2D) { this._path(a); this._push('fi', b || 'nonzero'); } else this._push('fi', a || 'nonzero'); }
-  stroke(p) { this._sendStyles(); if (p instanceof Path2D) this._path(p); this._push('st'); }
-  clip(a, b) { if (a instanceof Path2D) { this._path(a); this._push('cl', b || 'nonzero'); } else this._push('cl', a || 'nonzero'); }
-  fillRect(x, y, w, h) { this._sendStyles(); this._push('fr', fmt(x), fmt(y), fmt(w), fmt(h)); }
-  strokeRect(x, y, w, h) { this._sendStyles(); this._push('sr', fmt(x), fmt(y), fmt(w), fmt(h)); }
-  clearRect(x, y, w, h) { this._push('cr', fmt(x), fmt(y), fmt(w), fmt(h)); }
-  fillText(t, x, y, mw) { this._sendStyles(); this._sendDir(); this._push('ft', String(t).replace(/[\u0001-\u0003]/g, ''), fmt(x), fmt(y), mw === undefined ? -1 : fmt(mw)); }
-  strokeText(t, x, y, mw) { this._sendStyles(); this._sendDir(); this._push('stt', String(t).replace(/[\u0001-\u0003]/g, ''), fmt(x), fmt(y), mw === undefined ? -1 : fmt(mw)); }
+  fill(a, b) { this.#sendStyles(); if (a instanceof Path2D) { this.#path(a); this.#push('fi', b || 'nonzero'); } else this.#push('fi', a || 'nonzero'); }
+  stroke(p) { this.#sendStyles(); if (p instanceof Path2D) this.#path(p); this.#push('st'); }
+  clip(a, b) { if (a instanceof Path2D) { this.#path(a); this.#push('cl', b || 'nonzero'); } else this.#push('cl', a || 'nonzero'); }
+  fillRect(x, y, w, h) { this.#sendStyles(); this.#push('fr', fmt(x), fmt(y), fmt(w), fmt(h)); }
+  strokeRect(x, y, w, h) { this.#sendStyles(); this.#push('sr', fmt(x), fmt(y), fmt(w), fmt(h)); }
+  clearRect(x, y, w, h) { this.#push('cr', fmt(x), fmt(y), fmt(w), fmt(h)); }
+  fillText(t, x, y, mw) { this.#sendStyles(); this.#sendDir(); this.#push('ft', String(t).replace(/[\u0001-\u0003]/g, ''), fmt(x), fmt(y), mw === undefined ? -1 : fmt(mw)); }
+  strokeText(t, x, y, mw) { this.#sendStyles(); this.#sendDir(); this.#push('stt', String(t).replace(/[\u0001-\u0003]/g, ''), fmt(x), fmt(y), mw === undefined ? -1 : fmt(mw)); }
   // direction "inherit": the canvas element's computed direction (ltr when detached).
-  _dir() {
-    const d = this._s.direction;
+  #dir() {
+    const d = this.#s.direction;
     if (d !== 'inherit') return d;
     const el = this.canvas;
     try { return el.isConnected && getComputedStyle(el).direction === 'rtl' ? 'rtl' : 'ltr'; } catch (e) { return 'ltr'; }
   }
-  _sendDir() { if (this._s.direction === 'inherit') this._push('dir', this._dir()); }
+  #sendDir() { if (this.#s.direction === 'inherit') this.#push('dir', this.#dir()); }
   measureText(t) {
-    const v = N(OP.measureText, this._s.font, String(t), this._s.textAlign, this._s.textBaseline, this._dir());
+    const v = N(OP.measureText, this.#s.font, String(t), this.#s.textAlign, this.#s.textBaseline, this.#dir());
     const k = ['width', 'actualBoundingBoxLeft', 'actualBoundingBoxRight', 'actualBoundingBoxAscent', 'actualBoundingBoxDescent', 'fontBoundingBoxAscent', 'fontBoundingBoxDescent', 'emHeightAscent', 'emHeightDescent', 'hangingBaseline', 'alphabeticBaseline', 'ideographicBaseline'];
     const m = new TextMetrics();
     k.forEach((n, i) => Object.defineProperty(m, n, { value: v[i], enumerable: true }));
@@ -243,12 +255,12 @@ class CanvasRenderingContext2D {
   }
   drawImage(img, ...a) {
     if (!img || img.__sarko_id === undefined) return;
-    if (img.tagName === 'CANVAS' || img.localName === 'canvas') { const o = ctxs.get(img); if (o && o._q.length) o._flush(); }
+    if (img.tagName === 'CANVAS' || img.localName === 'canvas') { const o = ctxs.get(img); if (o && o.#q.length) o.#flush(); }
     let v;
     if (a.length >= 8) v = a.slice(0, 8);
     else if (a.length >= 4) v = [0, 0, -1, -1, a[0], a[1], a[2], a[3]];
     else v = [0, 0, -1, -1, a[0], a[1], -1, -1];
-    this._push('di', img.__sarko_id, ...v.map(fmt));
+    this.#push('di', img.__sarko_id, ...v.map(fmt));
   }
   createLinearGradient(x0, y0, x1, y1) { return new CanvasGradient(['L', x0, y0, x1, y1].map(String).join('\u0003')); }
   createRadialGradient(x0, y0, r0, x1, y1, r1) { return new CanvasGradient(['R', x0, y0, r0, x1, y1, r1].map(String).join('\u0003')); }
@@ -256,44 +268,48 @@ class CanvasRenderingContext2D {
   createPattern(img, rep) { return img && img.__sarko_id !== undefined ? new CanvasPattern(img.__sarko_id, rep || 'repeat') : null; }
   createImageData(w, h) { return typeof w === 'object' ? new ImageData(w.width, w.height) : new ImageData(Math.abs(w), Math.abs(h)); }
   getImageData(x, y, w, h) {
-    this._flush();
+    this.#flush();
     const el = this.canvas;
     const s = N(OP.canvasRead, el.__sarko_id, el.width, el.height, x | 0, y | 0, w | 0, h | 0);
     return new ImageData(new Uint8ClampedArray(C.unbin(s).buffer), w | 0, h | 0);
   }
   putImageData(d, x, y) {
-    this._flush();
+    this.#flush();
     const el = this.canvas;
     N(OP.canvasPut, el.__sarko_id, el.width, el.height, x | 0, y | 0, d.width, d.height, C.bin(new Uint8Array(d.data.buffer, d.data.byteOffset, d.data.byteLength)));
   }
   isPointInPath(a, b, c) {
     // ponytail: the Path2D form is not supported (answers false).
     if (a instanceof Path2D) return false;
-    this._flush();
+    this.#flush();
     const el = this.canvas;
     return N(OP.pointInPath, el.__sarko_id, el.width, el.height, +a, +b, c || 'nonzero');
   }
   isPointInStroke() { return false; }
-  setLineDash(v) { if (!Array.isArray(v) || v.some((x) => !(x >= 0))) return; const d = v.length % 2 ? v.concat(v) : v.slice(); this._s.dash = d; this._push('ld', fmt(this._s.lineDashOffset), ...d.map(fmt)); }
-  getLineDash() { return this._s.dash.slice(); }
+  setLineDash(v) { if (!Array.isArray(v) || v.some((x) => !(x >= 0))) return; const d = v.length % 2 ? v.concat(v) : v.slice(); this.#s.dash = d; this.#push('ld', fmt(this.#s.lineDashOffset), ...d.map(fmt)); }
+  getLineDash() { return this.#s.dash.slice(); }
   drawFocusIfNeeded() {}
   scrollPathIntoView() {}
-}
-for (const k in DEFAULTS) {
-  Object.defineProperty(CanvasRenderingContext2D.prototype, k, {
-    get() { return this._s[k]; },
-    set(v) {
-      if (k.endsWith('Style') && typeof v !== 'string' && !(v instanceof CanvasGradient || v instanceof CanvasPattern)) v = String(v);
-      if ((k === 'lineWidth' || k === 'miterLimit') && !(+v > 0)) return;
-      if (k === 'globalAlpha' && !(+v >= 0 && +v <= 1)) return;
-      if (k === 'font') { v = parseFont(v); if (v === null) return; }
-      if (ENUMS[k] && !ENUMS[k].includes(String(v))) return;
-      this._s[k] = typeof DEFAULTS[k] === 'number' ? +v : v;
-      if (k === 'lineDashOffset') this._push('ld', fmt(v), ...this._s.dash.map(fmt));
-      else if (CMD[k]) this._push(CMD[k], k.endsWith('Style') ? this._style(v) : String(v));
-    },
-    configurable: true,
-  });
+  static {
+    flushIfQueued = (c) => { if (c.#q.length) c.#flush(); };
+    resetCtx = (c) => c.#reset();
+    for (const k in DEFAULTS) {
+      Object.defineProperty(this.prototype, k, {
+        get() { return this.#s[k]; },
+        set(v) {
+          if (k.endsWith('Style') && typeof v !== 'string' && !(v instanceof CanvasGradient || v instanceof CanvasPattern)) v = String(v);
+          if ((k === 'lineWidth' || k === 'miterLimit') && !(+v > 0)) return;
+          if (k === 'globalAlpha' && !(+v >= 0 && +v <= 1)) return;
+          if (k === 'font') { v = parseFont(v); if (v === null) return; }
+          if (ENUMS[k] && !ENUMS[k].includes(String(v))) return;
+          this.#s[k] = typeof DEFAULTS[k] === 'number' ? +v : v;
+          if (k === 'lineDashOffset') this.#push('ld', fmt(v), ...this.#s.dash.map(fmt));
+          else if (CMD[k]) this.#push(CMD[k], k.endsWith('Style') ? this.#style(v) : String(v));
+        },
+        configurable: true,
+      });
+    }
+  }
 }
 
 function context(el) {
@@ -303,14 +319,14 @@ function context(el) {
 }
 function dataUrl(el, type) {
   const c = ctxs.get(el);
-  if (c && c._q.length) c._flush();
+  if (c) flushIfQueued(c);
   // ponytail: always PNG (image/jpeg and image/webp requests get PNG too).
   return N(OP.canvasUrl, el.__sarko_id, el.width, el.height);
 }
 function resized(el) {
   const c = ctxs.get(el);
   if (!c) return;
-  c._reset();
+  resetCtx(c);
   N(OP.canvasReset, el.__sarko_id, el.width, el.height);
 }
 return { context, dataUrl, resized, Path2D, CanvasRenderingContext2D, ImageData, CanvasGradient, CanvasPattern, TextMetrics, DOMMatrix };

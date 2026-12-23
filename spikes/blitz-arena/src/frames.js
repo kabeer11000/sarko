@@ -139,19 +139,25 @@ const def = (o, k, d) => Object.defineProperty(o, k, Object.assign({ configurabl
 def(W, 'parent', { get: () => (me.parent < 0 ? W : view(me.parent)) });
 def(W, 'top', { get: () => (me.id === 0 ? W : view(0)) });
 def(W, 'frames', { get: () => W }); // window.frames === window, as in browsers
-// window[i] / frames[i]: the child frames. Non-enumerable index getters on the global.
-// ponytail: indices 0..31; a page with more direct child frames needs a larger table.
-for (let i = 0; i < 32; i++) def(W, String(i), { enumerable: false, get: () => view(N(OP.children, me.id)[i]) || undefined });
 def(W, 'length', { get: () => N(OP.children, me.id).length });
-// Named access (HTML 7.2.2.3): a child frame's name resolves on the window ahead of element ids
-// and names (webstd/dom.js's proxy, one step down the chain), but after real properties.
+// window[i] / frames[i] (the child frames, HTML 7.2.2.2) and named access (HTML 7.2.2.3): a
+// child frame's name resolves on the window ahead of element ids and names (webstd/dom.js's
+// proxy, one step down the chain), but after real properties. Both live on this proxy in the
+// prototype chain, so the global itself carries no index properties.
+// ponytail: window[i] is not an own property of the global (getOwnPropertyDescriptor(window, '0')
+// is undefined); a WindowProxy-level indexed getter would need an exotic global object.
 {
   const { get: rget, has: rhas } = Reflect; // the page may replace Reflect's methods
   const WP = Object.getPrototypeOf(W), below = Object.getPrototypeOf(WP), real = W.EventTarget.prototype;
+  const INDEX = /^(0|[1-9]\d*)$/;
   const child = (k) => (typeof k === 'string' && k !== '' && !(k in real) ? N(OP.byName, k, me.id) : -1);
+  const nth = (k) => N(OP.children, me.id)[+k];
   Object.setPrototypeOf(WP, new Proxy(below, {
-    get(t, k, r) { const id = child(k); return id >= 0 ? view(id) : rget(t, k, r); },
-    has(t, k) { return child(k) >= 0 || rhas(t, k); },
+    get(t, k, r) {
+      if (typeof k === 'string' && INDEX.test(k)) { const v = view(nth(k)); return v || rget(t, k, r); }
+      const id = child(k); return id >= 0 ? view(id) : rget(t, k, r);
+    },
+    has(t, k) { return (typeof k === 'string' && INDEX.test(k) && nth(k) !== undefined) || child(k) >= 0 || rhas(t, k); },
   }));
 }
 def(W, 'name', { get: () => JSON.parse(N(OP.info)).name, set: (v) => { N(OP.setName, String(v)); } });

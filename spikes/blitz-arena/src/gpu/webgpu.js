@@ -218,7 +218,7 @@ class GPUQueue extends GPUObjectBase {
     let node = -1, bytes = null, w = 0, h = 0;
     if (g.ImageData && src instanceof ImageData) { bytes = src.data; w = src.width; h = src.height; }
     else if (src && src._rgba) { bytes = src._rgba; w = src.width; h = src.height; }
-    else if (src && src.tagName === 'CANVAS' && !src._gpuctx) {
+    else if (src && src.tagName === 'CANVAS' && !contexts.has(src)) {
       const c = src.getContext('2d');
       if (c) { const id = c.getImageData(0, 0, src.width, src.height); bytes = id.data; w = id.width; h = id.height; }
     }
@@ -456,7 +456,8 @@ return {
   classes,
   canvasContext(el) {
     let c = contexts.get(el);
-    if (!c) { c = make(GPUCanvasContext, { canvas: el }); contexts.set(el, c); el._gpuctx = c; }
+    if (!c) { c = make(GPUCanvasContext, { canvas: el }); contexts.set(el, c); }
     return c;
   },
+  owns: (el) => contexts.has(el),
 };

@@ -282,3 +282,49 @@ frames; navigator.languages/hardwareConcurrency; Fullscreen API. Not done here (
 recaptcha/bindings): Document.prototype inheriting from Element, localStorage/Storage.prototype,
 screen as EventTarget, moveTo/resizeTo, visualViewport, navigator.storage/connection,
 trustedTypes, MouseEvent layerX/fromElement, innerText.
+
+### Implementation leaks closed (2026-12-23)
+- Canvas 2D: CanvasRenderingContext2D, CanvasGradient, CanvasPattern and Path2D keep their
+  state in class private fields (`#q`, `#s`, `#spec`, `#c`, ...); `canvas` is a prototype getter.
+  Module code that needs another object's state (drawImage flushing a source canvas, toDataURL,
+  resize, Path2D commands, gradient specs) goes through functions the classes' `static {}`
+  blocks assign. Reading an attribute off the prototype now throws TypeError, as in Chrome.
+- WebGL: the context's state lives in Base's private `#s` (contexts are made with `new` and a
+  module token; `new WebGLRenderingContext()` still throws). The former `_c/_o/_w/_err/_sync/
+  _drew` methods are module functions `gl/obj/wrap/err/sync/drew`. Object wrappers and uniform
+  locations carry their generation/location behind symbols (like ID and CTX). The canvas
+  element no longer gets `_glctx` / `_gpuctx`: webgl.js and webgpu.js keep WeakMaps and export
+  `owns(canvas)` for getContext's cross-kind refusal. WebGL conformance
+  `constants-and-properties.html` went 3/17 -> 4/4 ("no extra properties").
+- window[i]: no longer 32 own accessors on the global; the named-access proxy in Window's
+  prototype chain (frames.js) answers indices first, then frame names. Remaining difference:
+  `Object.getOwnPropertyDescriptor(window, '0')` is undefined while a frame exists (a
+  WindowProxy-level indexed getter needs an exotic global).
+- Still open: ImageBitmap `_rgba` (boot.js), MutationObserver/IDB/media `_x` state, and the
+  lazily built interfaces (Path2D, CanvasRenderingContext2D, IDB*, GPU*, WebGL*) which are
+  accessors on window. Building them eagerly costs ~11 ms per document (first touch measured:
+  canvas 2.0, IDB 1.0, WebGPU 1.8, WebGL 6.0 ms), so they stay lazy; making them data
+  properties needs a resolve hook on the global's JSClass (js_sm, SpiderMonkey's own lazy
+  standard classes use the same mechanism) plus newEnumerate so getOwnPropertyNames lists them.
+- Gate: jstest check "no implementation state on canvas, WebGL and window".
+
+### WebGL items: stashed, not gated (2026-12-23)
+`git stash list` on branch youtube: "youtube WIP: WebGL1/2 method split, MAX_TEXTURE_SIZE from
+adapter, ...". It compiles (VM release build) but has not been run. Contents:
+- webgl.js: uniform{1-4}ui[v] and the non-square uniformMatrix*x*fv only on WebGL2's prototype
+  (the WebGL1 context had them); extension objects for EXT_texture_filter_anisotropic and
+  KHR_parallel_shader_compile.
+- MAX_TEXTURE_SIZE / CUBE_MAP / RENDERBUFFER / VIEWPORT_DIMS and texture validation from the
+  adapter (render::texture_limit, capped at 16384, Chromium's value) instead of 8192. The
+  renderer's device requests that 1D/2D size (render::renderer_limits) and GL devices request
+  the same, so they keep sharing it; WebGPU devices still start from device_limits defaults.
+- Extensions, only where real: EXT_texture_filter_anisotropic (Sampling.aniso, wgpu
+  anisotropy_clamp when all filters are linear, MAX 16, pname INVALID_ENUM unless enabled),
+  KHR_parallel_shader_compile (COMPLETION_STATUS_KHR true: compiles are synchronous),
+  OES_texture_half_float_linear on WebGL1 (half floats already filter). 12 -> 15 on WebGL1,
+  4 -> 6 on WebGL2. Ctx::ext() replaces the repeated extension scans.
+- Before landing: selftest, jstest (add `!('uniform1ui' in gl)` to the leak check), gpu-apis,
+  sarko-webgl WPT vs base, and bench --quick (renderer device limits changed).
+- Not doable without new GPU features: OES_texture_float_linear and EXT_float_blend (wgpu
+  FLOAT32_FILTERABLE / FLOAT32_BLENDABLE on the shared device), WEBGL_debug_shaders
+  (translation happens per program at link, not per shader), WEBGL_multi_draw (gl_DrawID).
