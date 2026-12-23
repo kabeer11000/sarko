@@ -10,11 +10,26 @@ file. Reviving it maps the file back at the same address, in the same process or
 in a few milliseconds. A sleeping tab costs no RAM and no CPU, and comes back exactly where
 it was: scroll position, form input, running timers, playing animations.
 
-Secondary goals: low memory and low CPU use per tab. sarko is independent of any one
-browser; Panes (an Electron-based browser) is the first planned embedder, replacing
-Chromium tab views through sarko's embedding protocol.
+Secondary goals: low memory and low CPU use per tab. sarko ships as its own tabbed browser
+(browser.exe) and as an engine other Rust programs embed in-process: views draw into a
+shared wgpu texture (the canvas host, sarko-host.exe --selftest-canvas shows two views on
+one surface).
 
 Status: alpha. Windows 10/11 x64 only. Many sites work; many do not yet. Expect bugs.
+
+New in this alpha
+  Speed       Speedometer: all 20 suites finish (17 before), score roughly doubled. Idle CPU
+              at or below Edge on Bing, Reddit, YouTube and the Guardian; a static page idles
+              near zero. Hidden tabs throttle like Chrome's and hibernate on their own.
+  Memory      Images stay compressed until painted, decoded at displayed size. Smaller nodes,
+              header-free allocator, lighter D3D12 renderer: 10 tabs in about 420 MB.
+  Loads       Compiled page scripts are cached on disk: repeat visits run much less JS setup.
+  Sites       Desktop layouts (native matchMedia, screen, pointer/hover); Reddit, YouTube
+              playback, Google reCAPTCHA, MDN, IconKitchen fixed. Cloudflare Turnstile and
+              YouTube's bot check do not pass yet.
+  Web         Editing and execCommand, popover, dialog, form control values and selection,
+              grid-lanes and subgrid, text-overflow, line-clamp, inline box borders,
+              ::first-letter, async WebAssembly, workers with fetch/Blob, Page Visibility.
 
 
 What is in it
