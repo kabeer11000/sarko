@@ -238,7 +238,8 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         laps.lap("streams-transform");
         js::eval(ctx, boot_js!("webstd/headers.js"), "sarko:headers"); // Fetch Headers (tasks/conformance.md)
         laps.lap("headers");
-        js::eval(ctx, boot_js!("webstd/fetch.js"), "sarko:fetch"); // Fetch: Request, Response, fetch(), XHR
+        js::eval(ctx, boot_js!("webstd/fetch.js"), "sarko:fetch"); // Fetch: Request, Response, fetch()
+        js::eval(ctx, boot_js!("webstd/xhr.js"), "sarko:xhr"); // XMLHttpRequest
         laps.lap("fetch");
         js::eval(ctx, boot_js!("platform.js"), "sarko:platform");
         js::eval(ctx, boot_js!("webstd/shadow.js"), "sarko:shadow"); // shadow-dom: attachShadow, getHTML, DSD

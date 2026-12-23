@@ -1,5 +1,5 @@
 // Fetch (https://fetch.spec.whatwg.org/): Response, Request, the body mixin over WHATWG
-// streams (webstd/streams*.js), fetch(), XMLHttpRequest, sendBeacon. Boot script
+// streams (webstd/streams*.js), fetch(), sendBeacon (XMLHttpRequest: webstd/xhr.js). Boot script
 // (jsdom::ensure_ctx, after webstd/headers.js, before platform.js). Everything lives in the
 // tab's JS heap (arena). Checked by tests/wpt/fetch.
 (function () {
@@ -426,87 +426,8 @@
   }
   const Request = globalThis.Request;
 
-  // XMLHttpRequest : XMLHttpRequestEventTarget : EventTarget (XHR spec 3); Meta's Hyperion
-  // asserts this chain when it intercepts XHR methods ("Invalid prototype chain" on Instagram).
-  // Workers' EventTarget runs no plain on<type> properties: there the handlers are IDL
-  // attributes (web/worker_events.js onAttr) and trusted events go through wev.fire.
-  const wev = globalThis.__sarko_wev;
-  class XMLHttpRequestEventTarget extends EventTarget {}
-  class XMLHttpRequest extends XMLHttpRequestEventTarget {
-    constructor() {
-      super();
-      this.readyState = 0; this.status = 0; this.responseText = ''; this.response = ''; this.responseType = ''; this._h = {};
-      if (!wev) { this.onload = null; this.onerror = null; this.onreadystatechange = null; }
-    }
-    open(method, url) {
-      // XHR open() step 5: a URL that does not parse against the base URL is a SyntaxError.
-      try { new URL(url, (globalThis.document && document.baseURI) || globalThis.location.href); } catch (e) { throw new DOMException("Failed to execute 'open' on 'XMLHttpRequest': Invalid URL", 'SyntaxError'); }
-      this._m = method; this._u = url; this.readyState = 1; this._sent = false;
-    }
-    overrideMimeType(mime) { if (this.readyState >= 3) throw new DOMException('The object is in an invalid state.', 'InvalidStateError'); this._mime = String(mime); }
-    setRequestHeader(k, v) {
-      if (this.readyState !== 1 || this._sent) throw new DOMException("Failed to execute 'setRequestHeader' on 'XMLHttpRequest': The object's state must be OPENED.", 'InvalidStateError');
-      this._h[k] = v;
-    }
-    // XHR: combined values, set-cookie hidden; getAllResponseHeaders sorts lowercase names.
-    getResponseHeader(k) {
-      if (!this._hl) return null;
-      const n = String(k).toLowerCase();
-      const vs = this._hl.filter((e) => e[0].toLowerCase() === n && !/^set-cookie2?$/.test(n)).map((e) => e[1]);
-      return vs.length ? vs.join(', ') : null;
-    }
-    getAllResponseHeaders() {
-      if (!this._hl) return '';
-      const names = [...new Set(this._hl.map((e) => e[0].toLowerCase()).filter((n) => !/^set-cookie2?$/.test(n)))].sort();
-      return names.map((n) => n + ': ' + this.getResponseHeader(n) + '\r\n').join('');
-    }
-    // Listeners, then the on<type> property (EventTarget's dispatch runs plain handlers last).
-    _emit(t) {
-      const ev = new (t === 'readystatechange' ? Event : globalThis.ProgressEvent || Event)(t);
-      if (wev) return wev.fire(this, ev);
-      ev.isTrusted = true;
-      this.dispatchEvent(ev);
-    }
-    send(body = undefined) {
-      if (this.readyState !== 1 || this._sent) throw new DOMException("Failed to execute 'send' on 'XMLHttpRequest': The object's state must be OPENED.", 'InvalidStateError');
-      this._sent = true;
-      const fail = () => { this.readyState = 4; this._emit('readystatechange'); this._emit('error'); this._emit('loadend'); };
-      startFetch(this._u, this._m, body, this._h, undefined, 'xmlhttprequest').then((r) => {
-        this.status = r.status; this._ct = r.ct; this.responseURL = r.url; this._hl = r.headers.length ? r.headers : r.ct ? [['content-type', r.ct]] : [];
-        this.readyState = 2; this._emit('readystatechange');
-        return r.src.all().then((u) => {
-          const t = this.responseType;
-          if (t === 'arraybuffer') this.response = u.slice().buffer;
-          else if (t === 'blob') this.response = new Blob([u], { type: r.ct });
-          else {
-            this.responseText = decodeAs(u, charsetOf(this._mime) ?? charsetOf(r.ct));
-            this.response = t === 'json' ? (() => { try { return JSON.parse(this.responseText); } catch (e) { return null; } })() : this.responseText;
-          }
-          this.readyState = 4; this._emit('readystatechange'); this._emit('load'); this._emit('loadend');
-        });
-      }).catch(fail);
-    }
-    abort() {}
-    // https://xhr.spec.whatwg.org/#the-withcredentials-attribute (Instagram's
-    // getCrossOriginTransport asserts `'withCredentials' in xhr`: Minified invariant #5150).
-    // ponytail: stored only; fetches do not take a credentials mode yet (cookies follow the
-    // native cookie policy either way).
-    get withCredentials() { return !!this._cred; }
-    set withCredentials(v) {
-      if (this.readyState > 1 || this._sent) throw new DOMException("Failed to set the 'withCredentials' property on 'XMLHttpRequest': The value may only be set if the object's state is UNSENT or OPENED.", 'InvalidStateError');
-      this._cred = !!v;
-    }
-  }
-  ['UNSENT', 'OPENED', 'HEADERS_RECEIVED', 'LOADING', 'DONE'].forEach((k, i) => {
-    Object.defineProperty(XMLHttpRequest, k, { value: i, enumerable: true });
-    Object.defineProperty(XMLHttpRequest.prototype, k, { value: i, enumerable: true });
-  });
-  if (wev) {
-    for (const t of ['loadstart', 'progress', 'abort', 'error', 'load', 'timeout', 'loadend']) wev.onAttr(XMLHttpRequestEventTarget.prototype, t);
-    wev.onAttr(XMLHttpRequest.prototype, 'readystatechange');
-  }
-  globalThis.XMLHttpRequestEventTarget = XMLHttpRequestEventTarget;
-  globalThis.XMLHttpRequest = XMLHttpRequest;
+  // XMLHttpRequest: webstd/xhr.js (loaded next) takes these.
+  Object.defineProperty(globalThis, '__sarko_xhr_deps', { value: { startFetch, decodeAs, charsetOf }, configurable: true });
   // sendBeacon: Navigator only (WorkerNavigator has none).
   if (globalThis.document) globalThis.navigator.sendBeacon = function (url, data) { new URL(url, (globalThis.document && document.baseURI) || globalThis.location.href); /* TypeError when it does not parse */ startFetch(url, 'POST', bodyText(data), undefined, undefined, 'beacon').catch(() => {}); return true; };
 })();

@@ -112,3 +112,10 @@ Measured with one exe + SARKO_BOOT_JS_DIR (C:/sarko-build/night/run.sh), 8 jobs.
 - Open: request callbacks on setTimeout(0) (4 ms clamp in long chains; prelude's `task` is not
   reachable from the lazily loaded module), idlharness enumerability (52), exception-order
   checks, bfcache tests (33 timeouts), native IDB for large databases (whole-file rewrite).
+- XHR rewritten to the spec in webstd/xhr.js (was a stub in fetch.js: abort() a no-op, no
+  timeout, no progress/LOADING, writable response attributes, no upload, no responseXML).
+  abort/timeout/reopen detach the request by generation; header/method validation, forbidden
+  headers, responseType rules, overrideMimeType, cached responseXML (Window only).
+  xhr/ 257 -> 467 / 691, fetch/ unchanged (1069). Open: sync XHR runs async (needs a native
+  blocking op), statusText only "OK"/"" (the network layer does not pass the reason phrase),
+  CORS checks, blob: URL ranges.

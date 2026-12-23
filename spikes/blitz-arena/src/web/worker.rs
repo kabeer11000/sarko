@@ -91,7 +91,8 @@ fn boot(p: *mut Root, w: usize, code: &str) {
     js::eval(ctx, boot_js!("webstd/blob.js"), "sarko:blob"); // Blob, File, FileReader, FormData
     js::eval(ctx, &handles, "sarko:worker-handles");
     js::eval(ctx, boot_js!("webstd/headers.js"), "sarko:headers");
-    js::eval(ctx, boot_js!("webstd/fetch.js"), "sarko:fetch"); // fetch, Request, Response, XHR
+    js::eval(ctx, boot_js!("webstd/fetch.js"), "sarko:fetch"); // fetch, Request, Response
+    js::eval(ctx, boot_js!("webstd/xhr.js"), "sarko:xhr"); // XMLHttpRequest
     js::eval(ctx, boot_js!("webstd/perf.js"), "sarko:perf"); // Performance, User/Resource Timing
     js::eval(ctx, &crate::jsdom::navigator_globals(), "sarko:ua"); // WorkerNavigator = the window's values
     js::eval(ctx, &src, "sarko:worker");
