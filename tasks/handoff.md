@@ -53,6 +53,10 @@
 - tab-economy r3 6e21edff: D3D12 -36..60 MB (descriptor heap 1M -> 65,536, 4 MB GPU blocks); minimized
   = no paint + filter pool dropped; render thread no 16 ms wake. Measure D3D12 only with dxcompiler.dll
   beside the exe. Next: image decode at display size + discard offscreen.
+- perf-load r3 c5bf968c: offscreen silent video stops decoding (guardian idle 349 -> 66, Edge 61);
+  style-only getComputedStyle for non-geometry properties (Reddit load ~6.5 -> 6.1 s, small).
+- Disk: deleted E:/Software/ref/wpt-work (11.6 GB WPT import checkout; import.sh re-clones) and
+  target-agents/lead-vm3. E: 27 -> 40 GB free.
 - Owner approved perf tricks (tasks/perf-rules.md): streams tab-economy (background tabs, image
   decode/discard, template arena) and caches (page-script stencils, process-wide glyph/shaping caches,
   struct shrinking, timer coalescing). Content blocking needs owner approval.
