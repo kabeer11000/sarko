@@ -7,6 +7,9 @@
 //! throwaway document, never freed or hibernated), 1 = browser chrome (an HTML document,
 //! rebuilt on change), 2.. = tabs.
 
+// No console window in release builds (common::attach_console reattaches a terminal's).
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 
 use blitz_arena::arena::{self, Arena};
 use blitz_arena::common;
@@ -895,6 +898,7 @@ fn headless(files: blitz_arena::engine::Files, statics_fp: usize, chrome: Arena,
 }
 
 fn main() {
+    common::attach_console();
     // Never return from main: libc would then run SpiderMonkey's static destructors on whichever
     // world is live (src/js_sm/hooks); process::exit takes the hooked exit.
     std::process::exit(if common::on_page_thread(run) { 0 } else { 101 })

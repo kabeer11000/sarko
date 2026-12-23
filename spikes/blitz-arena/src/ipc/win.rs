@@ -577,7 +577,8 @@ pub fn grant_app_container(dir: &Path) -> io::Result<()> {
     let s = app_container_sid()?;
     let sid = sid_string(s);
     unsafe { LocalFree(s) };
-    let out = std::process::Command::new("icacls").arg(dir).arg("/grant").arg(format!("*{sid}:(OI)(CI)RX")).output()?;
+    // No console window flashing up from a GUI-subsystem parent.
+    let out = std::os::windows::process::CommandExt::creation_flags(&mut std::process::Command::new("icacls"), CREATE_NO_WINDOW).arg(dir).arg("/grant").arg(format!("*{sid}:(OI)(CI)RX")).output()?;
     if out.status.success() { Ok(()) } else { Err(io::Error::other(format!("icacls {}: {}", dir.display(), String::from_utf8_lossy(&out.stdout).trim()))) }
 }
 
