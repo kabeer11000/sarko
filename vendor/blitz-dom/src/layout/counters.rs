@@ -54,13 +54,14 @@ struct Walk<'a> {
     root: NodeId,
 }
 
-/// Recompute counters if this frame constructs boxes. Returns whether any node was damaged
-/// because its marker or counter text changed.
+/// Recompute counters if this frame constructs boxes or an @counter-style changed. Returns
+/// whether any node was damaged because its marker or counter text changed.
 pub(crate) fn resolve_counters(doc: &mut BaseDocument, root: NodeId) -> bool {
     let constructs = doc.nodes[root]
         .damage()
         .is_some_and(|d| d.intersects(CONSTRUCT_BOX | CONSTRUCT_FC | CONSTRUCT_DESCENDENT));
-    if !constructs {
+    let styles_changed = std::mem::take(&mut doc.scratch.counter_styles_changed);
+    if !constructs && !styles_changed {
         return false;
     }
     let out = {
