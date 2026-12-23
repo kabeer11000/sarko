@@ -184,6 +184,54 @@ directions; the machine was loaded). Octane total, two series with the order swa
 15410 and 13090 vs 14280 (base vs new): no regression signal.
 Note: commit bdf1de2b already carries the inline style check in js.html (it passes from 36d37d2b on).
 
+## Round 4 (2026-12-23): SpiderMonkey memory at hibernation
+
+`js_sm::trim_for_hibernation`, run in `SpiderMonkey::freeze` before the world is saved:
+- cancels off-thread Ion compiles that finished but were never linked (each keeps its whole
+  LifoAlloc until its function runs again, up to 100: the 3-8 MB caches measured);
+  `js::CancelOffThreadIonCompile(CompilationSelector)` called by its mangled name with the
+  runtime alternative (mozilla::Variant layout: 16-byte storage, u8 tag 3);
+- a nursery collection with MEM_PRESSURE, which shrinks the nursery to its minimum and
+  decommits the rest.
+Freed large blocks and decommitted pages are already skipped by the snapshot writer.
+
+Measured with one exe, `SARKO_SM_TRIM=<bits>` (1 cancel, 2 full GC, 4 nursery; default 5),
+`bench --only hib --quick --sites wikipedia,github`, alternating, medians (6 runs for the
+chosen variant, 4-5 for the others; E: = NTFS here):
+| page | snapshot MB: none -> cancel+nursery | in-process revive ms | child (cross-process) revive ms | hibernate ms |
+|---|---|---|---|---|
+| github (real site) | 130.9 -> 127.7 (-2.4%; 133.4 -> 125.9 in a 5-run series) | 6.21 -> 6.15 | 2.39 -> 2.36 | 69 -> 70 |
+| wikipedia (real site) | 42.8 -> 40.2 (-6%) | 2.80 -> 3.02 | 0.87 -> 0.95 | 28 -> 23 |
+| article fixture | 21.4 -> 20.3 (-5%) | 1.81 -> 1.80 | 0.65 -> 0.66 | 13.3 -> 13.7 |
+| timers fixture | 9.94 -> 9.25 (-7%) | 1.20 -> 1.32 | 0.50 -> 0.65 | 7.4 -> 7.2 |
+Arena MB (used) is unchanged by design: freed blocks stay inside the slot. Revive stays inside
+the 20% budget except the 0.5 ms timers child revive (+0.15 ms).
+- Rejected: a full GC before the snapshot (bit 2, reason DEBUG_GC to keep JIT code). Another 1-2%
+  smaller snapshots (github 123 MB) and hibernate 5-20% faster, but the in-process revive on
+  github went 5.4 -> 10.4 ms (+90%): the first entries after the revive re-commit GC memory and
+  re-warm caches the GC dropped. Over budget, so not default.
+- Source compression (github: ~4 MB of module source text): SpiderMonkey only queues it when it
+  has more than one helper thread (`IsOffThreadSourceCompressionEnabled`), and the compression
+  runs as a helper task, which our per-entry drain (world.rs) would then wait for at the end of
+  the entry that started the GC: tens of ms on the page thread. Blocked on the "drain only at
+  switch/freeze/reset" upgrade (js-engine.md, Remaining gaps); `js::SynchronouslyCompressSource`
+  at freeze would need a walk over every script (internal API). Not done.
+- Speedometer: not on its path (no hibernation in the suite), not rerun.
+- Gates: `--jsrevive` PASS 3 of 3 with SARKO_SM_AUDIT=1 (child runs the parent's Ion code, JIT
+  1604 KB before and after), `--selftest` pixel-identical, `--jstest` 81 PASS / 0 FAIL,
+  `SARKO_PROCESS=1 --selftest --process` PASS.
+
+### Delazification into the stencil cache: not started (plan)
+Ceiling: delazification was 3.4% of Speedometer samples including page load (round 2), and only
+warm starts gain. Plan when it is worth it: after instantiating a cached-miss script,
+`JS::StartCollectingDelazifications(cx, script, stencil, &already)`; keep the script in a rooted
+list on the SmCtx; when the stencil writer's quiet timer fires (or at freeze/navigation), on the
+page thread `JS::FinishCollectingDelazifications(cx, script, &stencil)` and encode that stencil
+over the disk entry. Costs: the collected delazifications live in the ScriptSource (arena) until
+finished, so collect only until the first quiet period. Tests: a `--stencil` check that a warm
+process calls a lazily compiled function without a lazy parse (delazification count from
+SpiderMonkey's testing functions), and `--jsrevive`.
+
 ## What remains (in order of value)
 1. Re-profile Speedometer on the new build (the first profiles were taken with a build whose map
    was overwritten; prof.py needs that build's own map) and pick the next boundary hotspot.
