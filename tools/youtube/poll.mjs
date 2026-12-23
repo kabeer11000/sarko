@@ -2,6 +2,8 @@
 // <expr> every --step ms for --total ms; --preload=<js> before page scripts, --final=<expr> dumps to <out>.
 // ytpoll: load url in headless sarko (or --edge), then every <step> ms evaluate expr for <total> ms.
 // node ytpoll.mjs <exe|--edge> <url> <out> <expr|@file> [--step=5000] [--total=90000] [--preload=file] [--shot]
+// Edge: --ua=<string>, --webdriver=on|off (AutomationControlled; default off with --ua, else on),
+// --cdp-ua=<string> (Emulation.setUserAgentOverride; --user-agent is replaced on youtube.com).
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync, existsSync, readFileSync, rmSync, openSync, closeSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -22,7 +24,7 @@ const env = { ...process.env, SARKO_DATA: data, TMP: join(data, 'tmp'), TEMP: jo
 delete env.SARKO_JS; if (pre && !edge) env.SARKO_PRELOAD_JS = pre;
 const fd = openSync(join(out, edge ? 'edge.log' : 'sarko.log'), 'w');
 const proc = edge
-  ? spawn(EDGE, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${data}`, '--no-first-run', '--hide-scrollbars', '--autoplay-policy=no-user-gesture-required', ...(opt('ua') ? ['--user-agent=' + opt('ua'), '--disable-blink-features=AutomationControlled'] : []), 'about:blank'], { stdio: 'ignore' })
+  ? spawn(EDGE, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${data}`, '--no-first-run', '--hide-scrollbars', '--autoplay-policy=no-user-gesture-required', ...(opt('ua') ? ['--user-agent=' + opt('ua')] : []), ...(opt('webdriver', opt('ua') ? 'off' : 'on') === 'off' ? ['--disable-blink-features=AutomationControlled'] : []), 'about:blank'], { stdio: 'ignore' })
   : spawn(resolve(exe), ['--headless', '--remote-debugging-port=0', '--fresh'], { cwd: repo, env, stdio: ['ignore', fd, fd], windowsHide: true });
 closeSync(fd);
 let port;
@@ -33,6 +35,8 @@ const { sessionId: s } = await c.send('Target.attachToTarget', { targetId: targe
 await c.send('Page.enable', {}, s); await c.send('Runtime.enable', {}, s);
 c.on('Runtime.exceptionThrown', p => console.log('EXC', (p.exceptionDetails.exception?.description || p.exceptionDetails.text || '').split('\n').slice(0, 3).join(' | ').slice(0, 300)), s);
 if (pre && edge) await c.send('Page.addScriptToEvaluateOnNewDocument', { source: pre }, s);
+// Edge replaces --user-agent on some Google sites (its site compatibility UA list); a CDP override wins.
+if (edge && opt('cdp-ua')) await c.send('Emulation.setUserAgentOverride', { userAgent: opt('cdp-ua') }, s);
 await c.send('Emulation.setDeviceMetricsOverride', { width: 1536, height: 864, deviceScaleFactor: 1.25, mobile: false }, s);
 const t0 = Date.now();
 c.send('Page.navigate', { url }, s, 30000).catch(e => console.log('nav', e.message));
