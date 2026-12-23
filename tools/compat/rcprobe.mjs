@@ -3,7 +3,11 @@
 // input) and screenshot after each click. Prints exceptions and console errors/warnings.
 //
 //   node tools/compat/rcprobe.mjs <browser.exe|--edge> <url> <out dir> [--click=x,y]... [--wait=ms]
-//        [--after=ms] [--eval=expr]... [--hib]
+//        [--after=ms] [--eval=expr]... [--hib] [--real-ua] [--net]
+//
+// --real-ua (Edge): the UA without "Headless" and AutomationControlled off, as a normal Edge
+// window reports. --net: log every request (method, URL, status), frames' included (Edge:
+// auto-attached out-of-process frames), with a timestamp relative to the first click.
 //
 // Writes 0.png (before clicks), 1.png, 2.png ... (after each click) into <out dir>.
 
@@ -29,7 +33,7 @@ const env = { ...process.env, SARKO_DATA: data, TMP: join(data, 'tmp'), TEMP: jo
 delete env.SARKO_JS;
 const fd = openSync(join(out, edge ? 'edge.log' : 'sarko.log'), 'w');
 const proc = edge
-  ? spawn(EDGE, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${data}`, '--no-first-run', '--hide-scrollbars', 'about:blank'], { stdio: 'ignore' })
+  ? spawn(EDGE, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${data}`, '--no-first-run', '--hide-scrollbars', ...(argv.includes('--real-ua') ? ['--disable-blink-features=AutomationControlled'] : []), 'about:blank'], { stdio: 'ignore' })
   : spawn(resolve(exe), ['--headless', '--remote-debugging-port=0', '--fresh'], { cwd: resolve(import.meta.dirname, '../..'), env, stdio: ['ignore', fd, fd], windowsHide: true });
 closeSync(fd);
 let port;
@@ -45,6 +49,22 @@ await c.send('Page.enable', {}, s);
 await c.send('Runtime.enable', {}, s);
 c.on('Runtime.exceptionThrown', p => console.log('EXC', (p.exceptionDetails.exception?.description || p.exceptionDetails.text || '').split('\n').slice(0, 4).join(' | ')), s);
 c.on('Runtime.consoleAPICalled', p => { if (p.type === 'error' || p.type === 'warning') console.log('CONSOLE', p.type, p.args.map(a => a.value ?? a.description).join(' ').slice(0, 300)); }, s);
+if (edge && argv.includes('--real-ua')) {
+  const { userAgent } = await c.send('Browser.getVersion');
+  await c.send('Network.setUserAgentOverride', { userAgent: userAgent.replace('HeadlessEdg', 'Edg').replace('HeadlessChrome', 'Chrome') }, s);
+}
+let clickAt = 0;
+const stamp = () => (clickAt ? `+${((Date.now() - clickAt) / 1000).toFixed(1)}s` : 'pre');
+if (argv.includes('--net')) {
+  const watch = async (sid) => {
+    c.on('Network.requestWillBeSent', p => console.log('NET', stamp(), p.request.method, p.request.url.slice(0, 160)), sid);
+    c.on('Network.responseReceived', p => console.log('NET', stamp(), p.response.status, p.response.url.slice(0, 160)), sid);
+    await c.send('Network.enable', {}, sid).catch(() => {});
+  };
+  await watch(s);
+  c.on('Target.attachedToTarget', async p => { await watch(p.sessionId); await c.send('Runtime.runIfWaitingForDebugger', {}, p.sessionId).catch(() => {}); }, s);
+  await c.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, s).catch(() => {});
+}
 await c.send('Emulation.setDeviceMetricsOverride', { width: 1536, height: 864, deviceScaleFactor: 1.25, mobile: false }, s);
 await c.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] }, s);
 const loaded = c.once('Page.loadEventFired', s, 25000);
@@ -73,6 +93,7 @@ for (const pt of opts('click')) {
     await sleep(30);
   }
   await c.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 }, s);
+  clickAt ||= Date.now();
   await sleep(90);
   await c.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }, s);
   await sleep(+(opts('after')[0] ?? 6000));
