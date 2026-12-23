@@ -235,6 +235,14 @@ body { font-family: sans-serif; margin: 20px }
     u.remove(); late.remove();
     return before && after;
   })());
+  // instagram: Meta's Hyperion asserts these chains before it intercepts methods.
+  check('EventTarget.prototype on the window and XMLHttpRequest chains', (() => {
+    const on = (o, p) => { for (; o; o = Object.getPrototypeOf(o)) if (o === p) return true; return false; };
+    const x = new XMLHttpRequest(); let got = 0;
+    x.addEventListener('ping', () => got++); x.onping = () => got++; x.dispatchEvent(new Event('ping'));
+    return on(window, EventTarget.prototype) && on(window, Window.prototype) && Object.getPrototypeOf(XMLHttpRequest.prototype) === XMLHttpRequestEventTarget.prototype &&
+      on(XMLHttpRequest.prototype, EventTarget.prototype) && x instanceof EventTarget && got === 2;
+  })());
   // compat: Instagram asserts 'withCredentials' in xhr (Minified invariant #5150).
   check('XMLHttpRequest.withCredentials', (() => {
     const x = new XMLHttpRequest(); const was = 'withCredentials' in x && x.withCredentials === false;

@@ -426,8 +426,18 @@
   }
   const Request = globalThis.Request;
 
-  class XMLHttpRequest {
-    constructor() { this.readyState = 0; this.status = 0; this.responseText = ''; this.response = ''; this.responseType = ''; this._h = {}; this.onload = null; this.onerror = null; this.onreadystatechange = null; this._l = {}; }
+  // XMLHttpRequest : XMLHttpRequestEventTarget : EventTarget (XHR spec 3); Meta's Hyperion
+  // asserts this chain when it intercepts XHR methods ("Invalid prototype chain" on Instagram).
+  // Workers' EventTarget runs no plain on<type> properties: there the handlers are IDL
+  // attributes (web/worker_events.js onAttr) and trusted events go through wev.fire.
+  const wev = globalThis.__sarko_wev;
+  class XMLHttpRequestEventTarget extends EventTarget {}
+  class XMLHttpRequest extends XMLHttpRequestEventTarget {
+    constructor() {
+      super();
+      this.readyState = 0; this.status = 0; this.responseText = ''; this.response = ''; this.responseType = ''; this._h = {};
+      if (!wev) { this.onload = null; this.onerror = null; this.onreadystatechange = null; }
+    }
     open(method, url) {
       // XHR open() step 5: a URL that does not parse against the base URL is a SyntaxError.
       try { new URL(url, (globalThis.document && document.baseURI) || globalThis.location.href); } catch (e) { throw new DOMException("Failed to execute 'open' on 'XMLHttpRequest': Invalid URL", 'SyntaxError'); }
@@ -450,12 +460,12 @@
       const names = [...new Set(this._hl.map((e) => e[0].toLowerCase()).filter((n) => !/^set-cookie2?$/.test(n)))].sort();
       return names.map((n) => n + ': ' + this.getResponseHeader(n) + '\r\n').join('');
     }
-    addEventListener(t, fn) { (this._l[t] = this._l[t] || []).push(fn); }
-    removeEventListener(t, fn) { const l = this._l[t]; if (l) { const i = l.indexOf(fn); if (i >= 0) l.splice(i, 1); } }
+    // Listeners, then the on<type> property (EventTarget's dispatch runs plain handlers last).
     _emit(t) {
-      const ev = { type: t, target: this };
-      if (typeof this['on' + t] === 'function') this['on' + t](ev);
-      for (const fn of this._l[t] || []) fn.call(this, ev);
+      const ev = new (t === 'readystatechange' ? Event : globalThis.ProgressEvent || Event)(t);
+      if (wev) return wev.fire(this, ev);
+      ev.isTrusted = true;
+      this.dispatchEvent(ev);
     }
     send(body = undefined) {
       if (this.readyState !== 1 || this._sent) throw new DOMException("Failed to execute 'send' on 'XMLHttpRequest': The object's state must be OPENED.", 'InvalidStateError');
@@ -491,6 +501,11 @@
     Object.defineProperty(XMLHttpRequest, k, { value: i, enumerable: true });
     Object.defineProperty(XMLHttpRequest.prototype, k, { value: i, enumerable: true });
   });
+  if (wev) {
+    for (const t of ['loadstart', 'progress', 'abort', 'error', 'load', 'timeout', 'loadend']) wev.onAttr(XMLHttpRequestEventTarget.prototype, t);
+    wev.onAttr(XMLHttpRequest.prototype, 'readystatechange');
+  }
+  globalThis.XMLHttpRequestEventTarget = XMLHttpRequestEventTarget;
   globalThis.XMLHttpRequest = XMLHttpRequest;
   // sendBeacon: Navigator only (WorkerNavigator has none).
   if (globalThis.document) globalThis.navigator.sendBeacon = function (url, data) { new URL(url, (globalThis.document && document.baseURI) || globalThis.location.href); /* TypeError when it does not parse */ startFetch(url, 'POST', bodyText(data), undefined, undefined, 'beacon').catch(() => {}); return true; };

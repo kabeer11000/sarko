@@ -82,7 +82,9 @@
     return byName;
   };
   try {
-    Object.setPrototypeOf(WP, new Proxy(below, {
+    // The proxy's target is the WindowProperties object itself (inheriting EventTarget.prototype),
+    // so EventTarget.prototype stays on the window's chain (Hyperion walks it on Instagram).
+    Object.setPrototypeOf(WP, new Proxy(Object.create(below), {
       get(t, k, recv) { if (k in t) return rget(t, k, recv); const el = named(k); return el === null ? undefined : el; },
       has(t, k) { return k in t || named(k) !== null; },
     }));
