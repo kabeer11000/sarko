@@ -88,7 +88,7 @@ childNodes / children were snapshot Arrays, so f.length never dropped and the lo
 the 10 s script limit every time the page inserted HTML (content never appended, load event
 never fired). Now both are live [SameObject] lists: one Array per node and kind (WeakMap by
 reflector, platform.js), refilled in place when the node's child list changes. blitz-dom
-records nodes flagged by op 922 (`SARKO_LIVE_KIDS`) in `maybe_record_node`, which every
+records nodes flagged by op 925 (`SARKO_LIVE_KIDS`) in `maybe_record_node`, which every
 child-list mutation calls; jsdom.rs `flush_kids` refills after every native op (dispatcher and
 bindings `mutated`) and before timers and frames. Reads stay plain Array reads.
 Cache facts (perf-rules): key = node (reflector); invalidation = the node's child list changed
