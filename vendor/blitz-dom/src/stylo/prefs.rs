@@ -21,6 +21,11 @@ pub(crate) fn init_stylo_prefs() {
         style_config::set_pref!("layout.css.line-clamp.enabled", true);
         style_config::set_pref!("layout.css.display-webkit-box.enabled", true);
         style_config::set_pref!("layout.css.word-break.break-word.enabled", true);
+        // sarko patch: :has() (Selectors 4) in style sheets and querySelector/matches/closest;
+        // the element's relative-selector flags are kept (stylo/dom.rs), so Stylo's :has
+        // invalidation applies. Without it `div:has(p)` was a SyntaxError and such rules were
+        // dropped (Chromium has shipped :has since 105).
+        style_config::set_pref!("layout.css.has-selector.enabled", true);
         #[cfg(feature = "writing-mode")]
         {
             style_config::set_pref!("layout.css.writing-mode.enabled", true);
