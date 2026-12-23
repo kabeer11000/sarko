@@ -763,6 +763,9 @@ fn repaint_if_changed<T>(p: *mut Root, f: impl FnOnce() -> T) -> T {
     out
 }
 
+/// Longest run of timer callbacks in one call of `run_timers` (one loop turn).
+const TIMER_SLICE: std::time::Duration = std::time::Duration::from_millis(8);
+
 /// Fire due timers. Returns true if any fired.
 pub fn run_timers(p: *mut Root, now: f64) -> bool {
     flush_kids(p);
@@ -777,8 +780,16 @@ pub fn run_timers(p: *mut Root, now: f64) -> bool {
     // HTML runs timers in order of their due time, ties by creation order.
     let mut due: Vec<(f64, u32)> = root(p).js.timers.iter().filter(|t| t.due <= now).map(|t| (t.due, t.id)).collect();
     due.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    // Timers due together (a page woken from hibernation, a tab shown again) run in slices
+    // of TIMER_SLICE: the rest stay due for the next loop turn, so input and frames are not
+    // held up behind the whole burst (YouTube's wake: 37 ms of timers in one turn). Order is
+    // kept: the next turn sorts what is left by due time again.
+    let t0 = std::time::Instant::now();
     // A polling interval that touches nothing repainted the page each time it fired.
     repaint_if_changed(p, || for &(_, id) in &due {
+        if t0.elapsed() >= TIMER_SLICE {
+            break;
+        }
         let r = root(p);
         let Some(i) = r.js.timers.iter().position(|t| t.id == id) else { continue };
         match r.js.timers[i].interval {
