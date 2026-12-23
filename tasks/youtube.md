@@ -307,3 +307,24 @@ trustedTypes, MouseEvent layerX/fromElement, innerText.
   properties needs a resolve hook on the global's JSClass (js_sm, SpiderMonkey's own lazy
   standard classes use the same mechanism) plus newEnumerate so getOwnPropertyNames lists them.
 - Gate: jstest check "no implementation state on canvas, WebGL and window".
+
+### WebGL items: stashed, not gated (2026-12-23)
+`git stash list` on branch youtube: "youtube WIP: WebGL1/2 method split, MAX_TEXTURE_SIZE from
+adapter, ...". It compiles (VM release build) but has not been run. Contents:
+- webgl.js: uniform{1-4}ui[v] and the non-square uniformMatrix*x*fv only on WebGL2's prototype
+  (the WebGL1 context had them); extension objects for EXT_texture_filter_anisotropic and
+  KHR_parallel_shader_compile.
+- MAX_TEXTURE_SIZE / CUBE_MAP / RENDERBUFFER / VIEWPORT_DIMS and texture validation from the
+  adapter (render::texture_limit, capped at 16384, Chromium's value) instead of 8192. The
+  renderer's device requests that 1D/2D size (render::renderer_limits) and GL devices request
+  the same, so they keep sharing it; WebGPU devices still start from device_limits defaults.
+- Extensions, only where real: EXT_texture_filter_anisotropic (Sampling.aniso, wgpu
+  anisotropy_clamp when all filters are linear, MAX 16, pname INVALID_ENUM unless enabled),
+  KHR_parallel_shader_compile (COMPLETION_STATUS_KHR true: compiles are synchronous),
+  OES_texture_half_float_linear on WebGL1 (half floats already filter). 12 -> 15 on WebGL1,
+  4 -> 6 on WebGL2. Ctx::ext() replaces the repeated extension scans.
+- Before landing: selftest, jstest (add `!('uniform1ui' in gl)` to the leak check), gpu-apis,
+  sarko-webgl WPT vs base, and bench --quick (renderer device limits changed).
+- Not doable without new GPU features: OES_texture_float_linear and EXT_float_blend (wgpu
+  FLOAT32_FILTERABLE / FLOAT32_BLENDABLE on the shared device), WEBGL_debug_shaders
+  (translation happens per program at link, not per shader), WEBGL_multi_draw (gl_DrawID).
