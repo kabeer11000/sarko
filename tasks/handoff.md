@@ -50,6 +50,9 @@
   controls in closed shadow trees); async WASM fixed (2 SM helper threads); frame sockets/EventSource;
   crypto in workers; IDL arity checks. Headless Edge fails the challenge too: owner to try in a window.
 - A local build failed once with rustc exit 2 and no message (memory pressure, many agents); retry built.
+- tab-economy r3 6e21edff: D3D12 -36..60 MB (descriptor heap 1M -> 65,536, 4 MB GPU blocks); minimized
+  = no paint + filter pool dropped; render thread no 16 ms wake. Measure D3D12 only with dxcompiler.dll
+  beside the exe. Next: image decode at display size + discard offscreen.
 - Owner approved perf tricks (tasks/perf-rules.md): streams tab-economy (background tabs, image
   decode/discard, template arena) and caches (page-script stencils, process-wide glyph/shaping caches,
   struct shrinking, timer coalescing). Content blocking needs owner approval.
