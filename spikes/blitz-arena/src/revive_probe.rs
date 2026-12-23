@@ -235,6 +235,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
             let t = Instant::now();
             app.active = i;
             app.ensure_live();
+            app.tick_js(); // the browser loop ticks (visibility, timers) before it paints
             let wake = ms(t);
             if app.tabs[i].arena().is_none() {
                 println!("  revive failed: {}", app.status);
@@ -249,6 +250,8 @@ pub fn run(app: &mut App, child: bool) -> bool {
             println!("  state: {}", if diffs.is_empty() { "identical".into() } else { diffs.join("; ") });
             pump(app, Duration::from_secs(1), true);
             let s1 = state(app, i);
+            let d1 = state_diff(&pre, &s1);
+            println!("  state after 1 s: {}", if d1.is_empty() { "identical".into() } else { d1.join("; ") });
             let (a, b) = (live(&s0), live(&s1));
             println!("  live after revive (1 s): timers {} -> {}, rAF {} -> {}", a.0, b.0, a.1, b.1);
             let alive = b.0 > a.0 + 5 && b.1 > a.1 + 5;
@@ -308,6 +311,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
             let t = Instant::now();
             app.active = i;
             app.ensure_live();
+            app.tick_js();
             let wake = ms(t);
             let (f, px) = frame(app);
             let (f2, _) = frame(app);
