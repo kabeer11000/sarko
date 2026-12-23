@@ -159,7 +159,7 @@ pub(super) fn create_device(v: &V) -> Result<Dev, desc::E> {
         features |= f;
     }
     // requiredLimits over the WebGPU defaults, by their WebGPU names (wgpu-types serde).
-    let mut limits = serde_json::to_value(wgpu::Limits::default()).map_err(|e| desc::E::Op(e.to_string()))?;
+    let mut limits = serde_json::to_value(crate::render::device_limits()).map_err(|e| desc::E::Op(e.to_string()))?;
     if let (Some(req), Some(obj)) = (v.get("requiredLimits").and_then(V::as_object), limits.as_object_mut()) {
         for (k, val) in req {
             if val.is_null() {
@@ -181,7 +181,7 @@ pub(super) fn create_device(v: &V) -> Result<Dev, desc::E> {
         label: None,
         required_features: features,
         required_limits: limits,
-        memory_hints: wgpu::MemoryHints::MemoryUsage,
+        memory_hints: crate::render::memory_hints(),
         ..Default::default()
     };
     let (device, queue) = pollster::block_on(a.request_device(&dd)).map_err(|e| desc::E::Op(e.to_string()))?;

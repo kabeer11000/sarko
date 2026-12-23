@@ -730,6 +730,9 @@ fn run() {
     let mut cursor = CursorIcon::Default;
     // Wheel distance still to scroll (pixels, DOM sign); spread over a few frames.
     let mut wheel_left = 0.0f64;
+    // Minimize trim (see the loop); SARKO_RESTORE_TRACE=1 prints restore-to-frame times.
+    let (mut minimized_at, mut trimmed, mut restored): (Option<Instant>, bool, Option<Instant>) = (None, false, None);
+    let restore_trace = std::env::var_os("SARKO_RESTORE_TRACE").is_some();
     // SARKO_FRAME_STATS=1: phase medians of the last 30 painted frames in the title and on stderr
     // (tasks/render-perf.md).
     let frame_stats = std::env::var_os("SARKO_FRAME_STATS").is_some();
@@ -973,7 +976,25 @@ fn run() {
                 break;
             }
         }
-        app.visible = !blitz_arena::chrome::win::minimized(hwnd); // minimized: tabs hidden
+        // Minimized: tabs are hidden (Page Visibility, throttling), nothing is painted, and after
+        // HIDDEN_AFTER the renderer drops what is cheap to rebuild; restoring repaints.
+        let minimized = blitz_arena::chrome::win::minimized(hwnd);
+        app.visible = !minimized;
+        match (minimized, minimized_at) {
+            (true, None) => minimized_at = Some(Instant::now()),
+            (true, Some(t)) if !trimmed && t.elapsed() >= blitz_arena::engine::HIDDEN_AFTER => {
+                if let Some(r) = app.renderer.as_mut() {
+                    r.trim();
+                }
+                trimmed = true;
+            }
+            (false, Some(_)) => {
+                restored = Some(Instant::now());
+                (minimized_at, trimmed) = (None, false);
+                (app.content_dirty, app.chrome_dirty) = (true, true);
+            }
+            _ => {}
+        }
         app.pump_network();
         app.tick_js();
         app.auto_sleep();
@@ -991,7 +1012,7 @@ fn run() {
             app.anim_frames.due = false;
             app.content_dirty = app.animation_frame_visible();
         }
-        let painted = app.content_dirty || app.chrome_dirty;
+        let painted = (app.content_dirty || app.chrome_dirty) && !minimized;
         if painted {
             // SARKO_FRAME_STATS=1 appends the frame-phase medians (tasks/render-perf.md).
             let title = format!("{} - sarko{}{stats_text}", app.tabs[app.active].title, if stats_text.is_empty() { "" } else { " " });
@@ -1041,6 +1062,9 @@ fn run() {
                     }
                 };
                 app.shell.stats.present_ms = t_present.elapsed().as_secs_f64() * 1000.0;
+                if let Some(t) = restored.take().filter(|_| restore_trace) {
+                    eprintln!("restore: first frame {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
+                }
                 app.shell.stats.frame(t_frame.elapsed().as_secs_f64() * 1000.0);
                 if let Some(min) = frame_trace {
                     let ms = |a: Instant, b: Instant| b.duration_since(a).as_secs_f64() * 1e3;

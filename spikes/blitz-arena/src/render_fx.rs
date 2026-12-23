@@ -325,6 +325,12 @@ impl GpuFx {
         })
     }
 
+    /// Drop the pooled (unused) filter textures (Renderer::trim); made again on demand. Live
+    /// ones stay: the retained items' frames still bind them.
+    pub fn trim(&mut self) {
+        self.pool.clear();
+    }
+
     fn give(&mut self, t: wgpu::Texture) {
         self.pool.push(((t.width(), t.height(), t.format()), t));
     }
