@@ -258,6 +258,19 @@ media.js, platform.js, prelude.js, webstd/*, frames, gpu/web lazy getters, ...),
 check that lists offenders so they stay fixed. Alternative: the same pass in Rust over JSAPI
 (one file, no interpreter, no descriptor objects).
 
+### MSE codecs: VP9, AV1, Opus and WebM (2026-12-23)
+MSE now takes the WebM byte stream format (media/webm.rs) and VP9 / AV1 / Opus in either
+container, decoded by Media Foundation: the VP9 and AV1 Store extensions (MFTEnumEx; VP9 on the
+GPU here) and Windows' Opus decoder. isTypeSupported/canPlayType report a codec only where its
+decoder is installed; AV1 additionally needs a GPU AV1 decoder (D3D11 AV1 profile): with the
+software fallback YouTube chose AV1 720p60 and dropped ~12% of frames on this GTX 1070.
+Live watch page now: vp9 (itag 302, 720p60) + opus (251), 2 dropped frames in 30 s after startup.
+Edge offers AV1 in software too but YouTube asks MediaCapabilities there (decodingInfo, owned
+by the recaptcha stream now); once it reports smooth/powerEfficient honestly, the AV1 gate can go.
+Selftest: MSE WebM VP9+Opus and MSE MP4 AV1+Opus (SARKO_MEDIA_AV1=1 without a GPU AV1 decoder).
+Also fixed: a closed tab's players kept running and a new tab in the same arena slot painted
+the old video frame.
+
 ## Coordination (2026-12-23)
 Already implemented on the youtube branch (recaptcha's "Shared findings" lists some of these; do
 not redo them): BarProp locationbar/menubar/personalbar/scrollbars/statusbar/toolbar,

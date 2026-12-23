@@ -195,7 +195,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
     eval(app, 0, "(v.pause(), v.currentTime = 2.5, 1)");
     let seeked = wait(app, 0, "!v.seeking && __ev.includes('seeked')", 5);
     c.check("pause + seek", seeked && eval(app, 0, "v.paused && Math.abs(v.currentTime - 2.5) < 0.1") == "true", eval(app, 0, STATE));
-    c.check("canPlayType", eval(app, 0, "[v.canPlayType('video/mp4; codecs=\"avc1.42E01E, mp4a.40.2\"'), v.canPlayType('video/ogg'), MediaSource.isTypeSupported('video/webm; codecs=\"vp9\"')].join()") == "probably,,false", String::new());
+    c.check("canPlayType", eval(app, 0, "[v.canPlayType('video/mp4; codecs=\"avc1.42E01E, mp4a.40.2\"'), v.canPlayType('video/ogg'), MediaSource.isTypeSupported('video/webm; codecs=\"vp9\"') === (v.canPlayType('video/webm; codecs=\"vp9\"') === 'probably')].join()") == "probably,,true", String::new());
 
     // 2. WebM (VP9/Opus) progressive, then MSE (fragmented MP4 appended from JS).
     app.new_tab(&page("webm.html"));
@@ -208,6 +208,30 @@ pub fn run(app: &mut App, child: bool) -> bool {
     let mse_play = wait(app, 2, "v.currentTime > 1.0", 6);
     c.check("MSE plays", mse_play, eval(app, 2, STATE));
     c.check("MSE ranges", eval(app, 2, "[v.buffered.length, v.buffered.start(0) < 0.1, Math.abs(v.buffered.end(0) - 4) < 0.15].join()") == "1,true,true", eval(app, 2, "v.buffered.end(0)"));
+    // MSE with the WebM byte stream format (VP9 video + Opus audio), where the decoders exist.
+    app.new_tab(&page("mse-webm.html"));
+    wait(app, 3, "typeof window.__mse === 'string'", 5);
+    if eval(app, 3, "MediaSource.isTypeSupported('video/webm; codecs=\"vp9\"') && MediaSource.isTypeSupported('audio/webm; codecs=\"opus\"')") == "true" {
+        let ok = wait(app, 3, "window.__mse === 'ended' && v.readyState >= 3 && v.videoWidth === 320", 10);
+        c.check("MSE WebM: VP9 + Opus append and decode", ok, { let e = format!("[window.__mse, v.buffered.length && v.buffered.end(0).toFixed(2), {}", &STATE[1..]); eval(app, 3, &e) });
+        eval(app, 3, "(v.play(), 1)");
+        c.check("MSE WebM plays", wait(app, 3, "v.currentTime > 1.0", 6), eval(app, 3, STATE));
+    } else {
+        println!("  (MSE WebM skipped: no VP9/Opus decoder installed)");
+    }
+    app.close_tab(3);
+    // Fragmented MP4 with AV1 video and Opus audio (dOps), where the decoders exist.
+    app.new_tab(&page("mse-av1.html"));
+    wait(app, 3, "typeof window.__mse === 'string'", 5);
+    if eval(app, 3, "MediaSource.isTypeSupported('video/mp4; codecs=\"av01.0.00M.08\"') && MediaSource.isTypeSupported('audio/mp4; codecs=\"opus\"')") == "true" {
+        let ok = wait(app, 3, "window.__mse === 'ended' && v.readyState >= 3 && v.videoWidth === 320", 10);
+        c.check("MSE MP4: AV1 + Opus append and decode", ok, { let e = format!("[window.__mse, v.buffered.length && v.buffered.end(0).toFixed(2), {}", &STATE[1..]); eval(app, 3, &e) });
+        eval(app, 3, "(v.play(), 1)");
+        c.check("MSE AV1 plays", wait(app, 3, "v.currentTime > 1.0", 6), eval(app, 3, STATE));
+    } else {
+        println!("  (MSE AV1 skipped: no GPU AV1 decoder or no Opus decoder; SARKO_MEDIA_AV1=1 tests the software path)");
+    }
+    app.close_tab(3);
 
     // 3. Hibernate with tab 0 paused at 2.5 and tab 1 (MP4 again) playing; revive elsewhere.
     // preload="none" + poster: no player, poster painted at the box.

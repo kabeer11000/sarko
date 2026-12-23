@@ -72,7 +72,7 @@ impl MseTrack {
                     t.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_H264).ok()?;
                     t.SetUINT64(&MF_MT_FRAME_SIZE, ((*width as u64) << 32) | *height as u64).ok()?;
                     t.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32).ok()?;
-                    (CLSID_MSH264DecoderMFT, t)
+                    (Some(CLSID_MSH264DecoderMFT), t)
                 }
                 Codec::Aac { asc, channels, rate } => {
                     let t = hr(MFCreateMediaType())?;
@@ -87,11 +87,35 @@ impl MseTrack {
                     let mut user = vec![0u8, 0, 0xfe, 0, 0, 0, 0, 0, 0, 0, 0, 0];
                     user.extend_from_slice(asc);
                     t.SetBlob(&MF_MT_USER_DATA, &user).ok()?;
-                    (CLSID_MSAACDecMFT, t)
+                    (Some(CLSID_MSAACDecMFT), t)
+                }
+                // VP9 / AV1: the decoders of the Store video extensions, found by enumeration.
+                Codec::Vp9 { width, height } | Codec::Av1 { width, height, .. } => {
+                    let t = hr(MFCreateMediaType())?;
+                    t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video).ok()?;
+                    t.SetGUID(&MF_MT_SUBTYPE, if matches!(codec, Codec::Vp9 { .. }) { &MFVideoFormat_VP90 } else { &MFVideoFormat_AV1 }).ok()?;
+                    if *width > 0 && *height > 0 {
+                        t.SetUINT64(&MF_MT_FRAME_SIZE, ((*width as u64) << 32) | *height as u64).ok()?;
+                    }
+                    t.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32).ok()?;
+                    (None, t)
+                }
+                // Opus: Windows' Opus decoder, configured by the identification header.
+                Codec::Opus { head, channels, .. } => {
+                    let t = hr(MFCreateMediaType())?;
+                    t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio).ok()?;
+                    t.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_Opus).ok()?;
+                    t.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, 48000).ok()?; // Opus decodes at 48 kHz
+                    t.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, *channels).ok()?;
+                    t.SetBlob(&MF_MT_USER_DATA, head).ok()?;
+                    (None, t)
                 }
             };
-            let mft: IMFTransform = hr(CoCreateInstance(&clsid, None, CLSCTX_INPROC_SERVER))?;
-            let video = matches!(codec, Codec::Avc { .. });
+            let mft: IMFTransform = match clsid {
+                Some(clsid) => hr(CoCreateInstance(&clsid, None, CLSCTX_INPROC_SERVER))?,
+                None => decoder(codec.video(), input.GetGUID(&MF_MT_SUBTYPE).ok()?)?,
+            };
+            let video = codec.video();
             // Hardware decode: hand the decoder our D3D11 device before any media type is set.
             let d3d_aware = mft.GetAttributes().ok().and_then(|a| a.GetUINT32(&MF_SA_D3D11_AWARE).ok()).unwrap_or(0) != 0;
             let mut hw = video && d3d_aware && dxgi.is_some_and(|m| mft.ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, m.as_raw() as usize).is_ok());
@@ -104,10 +128,7 @@ impl MseTrack {
                 mft.SetInputType(0, &input, 0).ok()?;
                 hw = false;
             }
-            let display = match &codec {
-                Codec::Avc { width, height, .. } => (*width, *height),
-                _ => (0, 0),
-            };
+            let display = codec.size();
             let mut t = MseTrack { feed, mft, codec, from: f64::NEG_INFINITY, expect: f64::INFINITY, cur_init: 0, target: None, drained: false, provides: false, out_size: 0, frame: display, stride: display.0, display, out_type: hr(MFCreateMediaType())?, hw, vp: None };
             t.set_output(if video { MFVideoFormat_NV12 } else { MFAudioFormat_Float })?;
             let _ = t.mft.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
@@ -132,6 +153,10 @@ impl MseTrack {
             if let Ok(size) = ty.GetUINT64(&MF_MT_FRAME_SIZE) {
                 self.frame = ((size >> 32) as u32, size as u32);
                 self.stride = ty.GetUINT32(&MF_MT_DEFAULT_STRIDE).map_or(self.frame.0, |s| s as i32 as u32);
+                // VP9/AV1 inits may not carry the size: the decoder's picture (its aperture) is it.
+                if self.display.0 == 0 || !matches!(self.codec, Codec::Avc { .. }) {
+                    self.display = aperture(&ty).unwrap_or(self.frame);
+                }
             }
             let info = hr(self.mft.GetOutputStreamInfo(0))?;
             self.provides = info.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 as u32 != 0;
@@ -142,7 +167,7 @@ impl MseTrack {
     }
 
     pub fn is_video(&self) -> bool {
-        matches!(self.codec, Codec::Avc { .. })
+        self.codec.video()
     }
     /// The displayed video size.
     pub fn size(&self) -> (u32, u32) {
@@ -177,7 +202,9 @@ impl MseTrack {
                     }
                     let data = match &self.codec {
                         Codec::Avc { sps, pps, nal_len, .. } => fmp4::avc_annexb(f.bytes(), f.key, sps, pps, *nal_len),
-                        Codec::Aac { .. } => f.bytes().to_vec(),
+                        // AV1: the configuration OBUs (sequence header) lead each keyframe.
+                        Codec::Av1 { config, .. } if f.key && config.len() > 4 => [&config[4..], f.bytes()].concat(),
+                        Codec::Aac { .. } | Codec::Vp9 { .. } | Codec::Av1 { .. } | Codec::Opus { .. } => f.bytes().to_vec(),
                     };
                     if self.input(&data, f.pts, f.dur).is_none() {
                         return Next::End;
@@ -260,9 +287,12 @@ impl MseTrack {
     /// front of keyframes from now on; the decoder reports the new frame size as a stream change.
     fn switch_init(&mut self, i: usize) {
         self.cur_init = i;
-        if let Some(c @ Codec::Avc { width, height, .. }) = self.feed.init_at(i).and_then(|n| n.codec) {
-            if self.is_video() {
-                self.display = (width, height);
+        // ponytail: same codec family only (changeType to another codec keeps the decoder).
+        if let Some(c) = self.feed.init_at(i).and_then(|n| n.codec) {
+            if self.is_video() && std::mem::discriminant(&c) == std::mem::discriminant(&self.codec) {
+                if c.size().0 > 0 {
+                    self.display = c.size();
+                }
                 self.codec = c;
             }
         }
@@ -309,6 +339,97 @@ impl MseTrack {
         let _ = unsafe { self.mft.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0) };
         self.target = Some(t);
         self.drained = false;
+    }
+}
+
+/// The picture inside a decoder output type (MF_MT_MINIMUM_DISPLAY_APERTURE), if set.
+fn aperture(ty: &IMFMediaType) -> Option<(u32, u32)> {
+    let mut a = MFVideoArea::default();
+    // Safety: the attribute is a blob holding one MFVideoArea (a plain struct).
+    unsafe {
+        let p = std::slice::from_raw_parts_mut(&mut a as *mut MFVideoArea as *mut u8, std::mem::size_of::<MFVideoArea>());
+        ty.GetBlob(&MF_MT_MINIMUM_DISPLAY_APERTURE, p, None).ok()?;
+    }
+    (a.Area.cx > 0 && a.Area.cy > 0).then_some((a.Area.cx as u32, a.Area.cy as u32))
+}
+
+/// Synchronous decoder transforms for `subtype`, best first (MFTEnumEx sorts hardware and
+/// preferred decoders first): their activation objects.
+fn decoders(video: bool, subtype: windows::core::GUID) -> Vec<IMFActivate> {
+    let category = if video { MFT_CATEGORY_VIDEO_DECODER } else { MFT_CATEGORY_AUDIO_DECODER };
+    let input = MFT_REGISTER_TYPE_INFO { guidMajorType: if video { MFMediaType_Video } else { MFMediaType_Audio }, guidSubtype: subtype };
+    let mut out = Vec::new();
+    // Safety: MFTEnumEx returns a CoTaskMem array of `n` activation objects we take over.
+    unsafe {
+        let mut list: *mut Option<IMFActivate> = std::ptr::null_mut();
+        let mut n = 0u32;
+        let flags = MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_LOCALMFT | MFT_ENUM_FLAG_SORTANDFILTER;
+        let r = MFTEnumEx(category, flags, Some(&input), None, &mut list, &mut n);
+        if std::env::var_os("SARKO_MEDIA_LOG").is_some() {
+            eprintln!("[media] MFTEnumEx {subtype:?}: {r:?}, {n} decoder(s)");
+        }
+        if r.is_ok() && !list.is_null() {
+            out.extend(std::slice::from_raw_parts_mut(list, n as usize).iter_mut().filter_map(Option::take));
+            windows::Win32::System::Com::CoTaskMemFree(Some(list as *const _));
+        }
+    }
+    out
+}
+
+/// The best installed decoder transform for `subtype`.
+fn decoder(video: bool, subtype: windows::core::GUID) -> Option<IMFTransform> {
+    // Safety: activating a transform the enumeration returned.
+    decoders(video, subtype).into_iter().find_map(|a| unsafe { a.ActivateObject::<IMFTransform>().ok() })
+}
+
+/// Which of VP9, AV1 and Opus have a decoder here (VP9 and AV1 come from Store extensions, so
+/// canPlayType/isTypeSupported must ask). Probed once per process, outside arenas.
+pub fn installed() -> [bool; 3] {
+    use std::sync::OnceLock;
+    static FOUND: OnceLock<[bool; 3]> = OnceLock::new();
+    *FOUND.get_or_init(|| {
+        crate::arena::outside(|| {
+            // On a thread of its own: enumeration needs COM and Media Foundation started, which
+            // the page thread asking does not have.
+            std::thread::spawn(|| {
+                // Safety: COM and MF are initialised and shut down on this thread.
+                unsafe {
+                    let com = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED).is_ok();
+                    let mf = MFStartup(MF_VERSION, MFSTARTUP_LITE).is_ok();
+                    // AV1 only with a GPU decoder (SARKO_MEDIA_AV1=1: also in software, for tests):
+                    // the AV1 extension falls back to software,
+                    // which drops ~12% of 720p60 frames here (YouTube picks AV1 when offered).
+                    // ponytail: the upgrade is MediaCapabilities.decodingInfo reporting
+                    // smooth/powerEfficient per codec, so pages choose, plus faster software output.
+                    let av1 = !decoders(true, MFVideoFormat_AV1).is_empty() && (gpu_decodes(windows::Win32::Graphics::Direct3D11::D3D11_DECODER_PROFILE_AV1_VLD_PROFILE0) || std::env::var_os("SARKO_MEDIA_AV1").is_some());
+                    let found = [!decoders(true, MFVideoFormat_VP90).is_empty(), av1, !decoders(false, MFAudioFormat_Opus).is_empty()];
+                    if mf {
+                        let _ = MFShutdown();
+                    }
+                    if com {
+                        windows::Win32::System::Com::CoUninitialize();
+                    }
+                    found
+                }
+            })
+            .join()
+            .unwrap_or([false; 3])
+        })
+    })
+}
+
+/// Whether the GPU has a hardware decoder for the D3D11 decoder `profile`.
+fn gpu_decodes(profile: windows::core::GUID) -> bool {
+    use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+    use windows::Win32::Graphics::Direct3D11::*;
+    // Safety: a throwaway hardware device; profile enumeration only reads driver caps.
+    unsafe {
+        let mut dev = None;
+        if D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, windows::Win32::Foundation::HMODULE::default(), D3D11_CREATE_DEVICE_VIDEO_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut dev), None, None).is_err() {
+            return false;
+        }
+        let Some(vdev) = dev.and_then(|d| d.cast::<ID3D11VideoDevice>().ok()) else { return false };
+        (0..vdev.GetVideoDecoderProfileCount()).any(|i| vdev.GetVideoDecoderProfile(i).is_ok_and(|g| g == profile))
     }
 }
 

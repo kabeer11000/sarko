@@ -11,6 +11,7 @@
 // an AAC configuration change mid-stream keeps the first decoder.
 
 use super::fmp4::{self, Init};
+use super::webm;
 use std::sync::{Arc, Mutex};
 
 /// One coded frame: times in seconds (timestampOffset applied), bytes `off..off + len` of `chunk`.
@@ -53,6 +54,19 @@ struct Data {
     ranges: Vec<(f64, f64)>,
     eos: bool,
     closed: bool,
+    /// WebM byte stream (else ISO BMFF), and for WebM: the track kind this buffer plays, the
+    /// EBML header and Info element of the current init segment, the Info's TimecodeScale.
+    webm: Option<WebmState>,
+    /// The kind of track this buffer plays (None: the first decodable one).
+    video: Option<bool>,
+}
+
+#[derive(Default)]
+struct WebmState {
+    video: bool,
+    ebml: Vec<u8>,
+    info: Vec<u8>,
+    scale: u64,
 }
 
 #[derive(Default)]
@@ -64,6 +78,15 @@ pub struct Feed {
 const GAP: f64 = 0.1;
 
 impl Feed {
+    /// A SourceBuffer for the WebM byte stream format playing its video (or audio) track.
+    pub fn webm(video: bool) -> Feed {
+        Feed { data: Mutex::new(Data { webm: Some(WebmState { video, scale: 1_000_000, ..Default::default() }), video: Some(video), ..Default::default() }) }
+    }
+    /// A SourceBuffer for the ISO BMFF byte stream format playing its video (or audio) track.
+    pub fn mp4(video: bool) -> Feed {
+        Feed { data: Mutex::new(Data { video: Some(video), ..Default::default() }) }
+    }
+
     /// An init segment has arrived, or the stream ended: a decoder can be set up.
     pub fn has_init(&self) -> bool {
         let d = self.data.lock().unwrap();
@@ -83,7 +106,11 @@ impl Feed {
         let mut d = self.data.lock().unwrap();
         d.eos = false;
         d.buf.extend_from_slice(b);
-        scan(&mut d, offset);
+        if d.webm.is_some() {
+            scan_webm(&mut d, offset);
+        } else {
+            scan(&mut d, offset);
+        }
     }
     /// abort() / the "reset parser state" algorithm: drop a partly appended box.
     pub fn abort(&self) {
@@ -228,7 +255,7 @@ fn scan(d: &mut Data, offset: f64) {
         let abs = d.pos + i;
         match &kind {
             b"moov" => {
-                let init = fmp4::parse_init(&d.buf[i + 8..i + size]);
+                let init = fmp4::parse_init(&d.buf[i + 8..i + size], d.video);
                 let raw = d.buf[i..i + size].to_vec();
                 // A repeated identical init segment (YouTube sends one per request) is the same one.
                 if d.inits.last().is_none_or(|(_, r)| *r != raw) {
@@ -252,6 +279,77 @@ fn scan(d: &mut Data, offset: f64) {
     d.pos += i;
 }
 
+/// The segment parser loop for the WebM byte stream format: top-level elements of `d.buf`.
+/// The Segment is entered, not waited for (its size covers the whole stream, or is unknown);
+/// an init segment is the EBML header + Info + Tracks, a media segment a Cluster.
+fn scan_webm(d: &mut Data, offset: f64) {
+    let mut i = 0;
+    loop {
+        let Some((id, il)) = webm::id(&d.buf[i..]) else { break };
+        let Some((size, sl)) = webm::size(&d.buf[i + il..]) else { break };
+        let start = i + il + sl;
+        if id == webm::SEGMENT {
+            i = start; // enter
+            continue;
+        }
+        let end = if size != webm::UNKNOWN {
+            match start.checked_add(size as usize) {
+                Some(e) if e <= d.buf.len() => e,
+                _ => break, // incomplete element: wait for more bytes
+            }
+        } else if id == webm::CLUSTER {
+            match webm::unknown_cluster_end(&d.buf, start) {
+                Some(e) => e,
+                None if d.eos => d.buf.len(),
+                None => break,
+            }
+        } else {
+            i = start; // another master of unknown size: enter it
+            continue;
+        };
+        let w = d.webm.as_mut().expect("webm feed");
+        match id {
+            webm::EBML => w.ebml = d.buf[i..end].to_vec(),
+            webm::INFO => {
+                w.scale = webm::timecode_scale(&d.buf[start..end]);
+                w.info = d.buf[i..end].to_vec();
+            }
+            webm::TRACKS => {
+                let init = webm::parse_tracks(&d.buf[start..end], w.video);
+                // Re-appendable init segment: EBML header, a Segment of unknown size, Info, Tracks.
+                let mut raw = w.ebml.clone();
+                raw.extend_from_slice(&[0x18, 0x53, 0x80, 0x67, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+                raw.extend_from_slice(&w.info);
+                raw.extend_from_slice(&d.buf[i..end]);
+                if d.inits.last().is_none_or(|(_, r)| *r != raw) {
+                    d.inits.push((init, raw));
+                }
+            }
+            webm::CLUSTER => {
+                if let Some(ii) = d.inits.len().checked_sub(1) {
+                    let scale = w.scale;
+                    // Kept with an explicit size (an unknown-size cluster re-appends as is).
+                    let payload = &d.buf[start..end];
+                    let mut bytes = vec![0x1F, 0x43, 0xB6, 0x75, 0x01];
+                    bytes.extend_from_slice(&(payload.len() as u64).to_be_bytes()[1..]);
+                    let base = bytes.len();
+                    bytes.extend_from_slice(payload);
+                    let samples = webm::parse_cluster(payload, &d.inits[ii].0, scale).into_iter().map(|mut s| {
+                        s.off += base;
+                        s
+                    });
+                    let samples = samples.collect();
+                    add_samples(d, ii, bytes, samples, offset);
+                }
+            }
+            _ => {} // SeekHead, Cues, Tags, Void: nothing to keep
+        }
+        i = end;
+    }
+    d.buf.drain(..i);
+    d.pos += i;
+}
+
 /// Coded frame processing for one moof + mdat chunk (`bytes`, moof at stream offset `abs`).
 fn add_chunk(d: &mut Data, bytes: Vec<u8>, abs: usize, offset: f64) {
     let Some(ii) = d.inits.len().checked_sub(1) else { return };
@@ -260,15 +358,21 @@ fn add_chunk(d: &mut Data, bytes: Vec<u8>, abs: usize, offset: f64) {
         return;
     }
     let moof_len = fmp4::be32(&bytes, 0) as usize;
-    let samples = fmp4::parse_fragment(&bytes[8..moof_len.min(bytes.len())], abs, init);
+    // Offsets are absolute in the stream; the chunk starts at the moof.
+    let samples = fmp4::parse_fragment(&bytes[8..moof_len.min(bytes.len())], abs, init).into_iter().filter_map(|mut s| {
+        s.off = s.off.checked_sub(abs)?;
+        Some(s)
+    });
+    add_samples(d, ii, bytes, samples.collect(), offset);
+}
+
+/// Coded frame processing (MSE 3.5.8) for the samples of one chunk (offsets within `bytes`).
+fn add_samples(d: &mut Data, ii: usize, bytes: Vec<u8>, samples: Vec<fmp4::Sample>, offset: f64) {
     let chunk = Arc::new(Chunk { bytes, init: ii });
     let new: Vec<Frame> = samples
         .into_iter()
-        .filter_map(|s| {
-            // Offsets are absolute in the stream; the chunk starts at the moof.
-            let off = s.off.checked_sub(abs)?;
-            (off + s.len <= chunk.bytes.len()).then(|| Frame { pts: s.pts + offset, dts: s.dts + offset, dur: s.dur, key: s.key, init: ii, chunk: chunk.clone(), off, len: s.len })
-        })
+        .filter(|s| s.off + s.len <= chunk.bytes.len())
+        .map(|s| Frame { pts: s.pts + offset, dts: s.dts + offset, dur: s.dur, key: s.key, init: ii, chunk: chunk.clone(), off: s.off, len: s.len })
         .collect();
     if new.is_empty() {
         return;

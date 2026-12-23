@@ -14,6 +14,26 @@ pub enum Codec {
     Avc { sps: Vec<Vec<u8>>, pps: Vec<Vec<u8>>, nal_len: usize, width: u32, height: u32 },
     /// AAC: AudioSpecificConfig (esds DecoderSpecificInfo), channels and rate (mp4a entry).
     Aac { asc: Vec<u8>, channels: u32, rate: u32 },
+    /// VP9 (vp09 entry, WebM V_VP9): frames carry their own headers.
+    Vp9 { width: u32, height: u32 },
+    /// AV1 (av01 entry / WebM V_AV1): the AV1CodecConfigurationRecord (av1C).
+    Av1 { config: Vec<u8>, width: u32, height: u32 },
+    /// Opus: the identification header (OpusHead, RFC 7845 5.1; WebM CodecPrivate, or built
+    /// from an MP4 dOps box), channels, input rate.
+    Opus { head: Vec<u8>, channels: u32, rate: u32 },
+}
+
+impl Codec {
+    pub fn video(&self) -> bool {
+        matches!(self, Codec::Avc { .. } | Codec::Vp9 { .. } | Codec::Av1 { .. })
+    }
+    /// Coded picture size (video).
+    pub fn size(&self) -> (u32, u32) {
+        match self {
+            Codec::Avc { width, height, .. } | Codec::Vp9 { width, height } | Codec::Av1 { width, height, .. } => (*width, *height),
+            _ => (0, 0),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -68,12 +88,14 @@ pub fn find<'a>(b: &'a [u8], path: &[&[u8]]) -> Option<&'a [u8]> {
 
 /// The init segment's first decodable track: its id (tkhd), timescale (mdhd), default sample
 /// duration (its trex), codec (stsd). A muxed init (audio + video) plays its first such track.
-pub fn parse_init(moov: &[u8]) -> Init {
+/// `video`: the kind of track the SourceBuffer plays (a muxed init appended to a video and an
+/// audio SourceBuffer gives each its own track); None takes the first decodable one.
+pub fn parse_init(moov: &[u8], video: Option<bool>) -> Init {
     let traks: Vec<&[u8]> = boxes(moov).filter(|(t, _, _)| *t == b"trak").map(|(_, p, _)| p).collect();
     let mut first = None;
     for trak in traks {
         let init = parse_trak(moov, trak);
-        if init.codec.is_some() {
+        if init.codec.as_ref().is_some_and(|c| video.is_none_or(|v| c.video() == v)) {
             return init;
         }
         first.get_or_insert(init);
@@ -98,6 +120,17 @@ fn parse_trak(moov: &[u8], trak: &[u8]) -> Init {
                 let avcc = find(entry.get(78..)?, &[b"avcC"])?;
                 parse_avcc(avcc, width, height)
             }
+            b"vp09" => Some(Codec::Vp9 { width: be16(entry, 24) as u32, height: be16(entry, 26) as u32 }),
+            b"av01" => {
+                let (width, height) = (be16(entry, 24) as u32, be16(entry, 26) as u32);
+                let config = find(entry.get(78..)?, &[b"av1C"]).map_or(Vec::new(), <[u8]>::to_vec);
+                Some(Codec::Av1 { config, width, height })
+            }
+            b"Opus" => {
+                let channels = be16(entry, 16) as u32;
+                let dops = find(entry.get(28..)?, &[b"dOps"])?;
+                Some(Codec::Opus { head: opus_head(dops)?, channels, rate: 48000 })
+            }
             b"mp4a" => {
                 // AudioSampleEntry: channel count at 16, sample rate (16.16) at 24; 28 bytes.
                 let channels = be16(entry, 16) as u32;
@@ -110,6 +143,24 @@ fn parse_trak(moov: &[u8], trak: &[u8]) -> Init {
         }
     });
     Init { track_id, timescale, default_duration, codec }
+}
+
+/// An OpusHead (RFC 7845 5.1, little-endian) from an MP4 dOps box (Opus in ISOBMFF 4.3.2,
+/// big-endian, no magic): version, channels, pre-skip, input rate, gain, mapping family (+ table).
+fn opus_head(d: &[u8]) -> Option<Vec<u8>> {
+    let channels = *d.get(1)?;
+    let mut h = b"OpusHead".to_vec();
+    h.push(1);
+    h.push(channels);
+    h.extend_from_slice(&be16(d, 2).to_le_bytes());
+    h.extend_from_slice(&be32(d, 4).to_le_bytes());
+    h.extend_from_slice(&be16(d, 8).to_le_bytes());
+    let family = *d.get(10)?;
+    h.push(family);
+    if family != 0 {
+        h.extend_from_slice(d.get(11..13 + channels as usize)?);
+    }
+    Some(h)
 }
 
 /// avcC (ISO/IEC 14496-15 5.3.3.1): length size and the SPS/PPS parameter sets.

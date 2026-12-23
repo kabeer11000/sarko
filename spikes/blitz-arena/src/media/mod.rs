@@ -23,6 +23,7 @@
 mod fmp4;
 mod mft;
 mod mse;
+mod webm;
 mod player;
 pub mod selftest;
 mod vp;
@@ -78,6 +79,21 @@ pub fn set_visibility(slot: usize, doc: &BaseDocument, hidden: bool) {
                 (s.hidden, s.offscreen) = (hidden, out);
             }
         }
+    })
+}
+
+/// A tab was closed (engine.rs close_tab): its players and posters go. Its page cannot release
+/// them (no script runs at close), and a new tab reusing the arena slot would otherwise paint
+/// the old video's frame on a node with the same id.
+pub fn on_close(slot: usize) {
+    arena::outside(|| {
+        PLAYERS.lock().unwrap().retain(|e| {
+            if e.slot == slot {
+                e.feeds.iter().for_each(|f| f.close());
+            }
+            e.slot != slot
+        });
+        POSTERS.lock().unwrap().retain(|p| p.slot != slot);
     })
 }
 
@@ -162,7 +178,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             });
             Ret::Undef
         }
-        208 => Ret::Str(can_play(arg(0).str()).into()),
+        208 => Ret::Str(if arg(1).num() == 1.0 { can_play_mse(arg(0).str()) } else { can_play(arg(0).str()) }.into()),
         209 => with(h, |e| {
             let s = e.player.shared.lock().unwrap();
             Ret::List(vec![s.frames as f64, s.dropped as f64, s.frame_us as f64, s.hw as u8 as f64])
@@ -188,12 +204,13 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         220 => add(p, arg(0).num() as u64, Src::Mse),
         221 => {
             let mime = arg(1).str().to_ascii_lowercase();
-            if can_play(&mime) != "probably" || !mime.contains("mp4") {
+            if can_play_mse(&mime) != "probably" {
                 return Ret::Num(-1.0);
             }
             let video = mime.starts_with("video/");
+            let webm = mime.contains("webm");
             with(h, |e| {
-                let f = Arc::new(Feed::default());
+                let f = Arc::new(if webm { Feed::webm(video) } else { Feed::mp4(video) });
                 e.feeds.push(f.clone());
                 e.player.send(Cmd::Feed(video, f));
                 e.feeds.len() as f64 - 1.0
@@ -238,12 +255,11 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     }
 }
 
-/// HTMLMediaElement.canPlayType / MediaSource.isTypeSupported, truthful for what Media
-/// Foundation decodes here: H.264 + AAC (+ MP3) in MP4, VP9 + Opus/Vorbis in WebM (progressive
-/// only; MSE takes MP4 only), MP3, WAV.
-// ponytail: static table checked by tests/media fixtures; probe MF decoders at startup if
-// machines without the VP9/HEVC store extensions matter.
-pub fn can_play(mime: &str) -> &'static str {
+/// HTMLMediaElement.canPlayType (`mse` false) and MediaSource.isTypeSupported (`mse` true),
+/// truthful for what plays here: H.264 + AAC in MP4, VP9 / AV1 / Opus where their Media
+/// Foundation decoders are installed (`installed`: VP9, AV1, Opus; mft::installed), Vorbis,
+/// MP3 and WAV for files only (the MSE parsers are fMP4 and WebM, mse.rs).
+pub fn can_play_with(mime: &str, mse: bool, installed: [bool; 3]) -> &'static str {
     let mime = mime.to_ascii_lowercase();
     let (kind, rest) = mime.split_once(';').unwrap_or((&mime, ""));
     let kind = kind.trim();
@@ -251,18 +267,33 @@ pub fn can_play(mime: &str) -> &'static str {
         .split_once("codecs=")
         .map(|(_, c)| c.trim_matches(|c: char| c == '"' || c == '\'' || c.is_whitespace()).split(',').map(|c| c.trim().to_string()).collect())
         .unwrap_or_default();
-    let ok_codec: fn(&str) -> bool = match kind {
-        "video/mp4" | "audio/mp4" | "audio/x-m4a" => |c| c.starts_with("avc1") || c.starts_with("avc3") || c.starts_with("mp4a.40") || c == "mp4a.69" || c == "mp4a.6b",
-        "video/webm" | "audio/webm" => |c| c == "vp9" || c.starts_with("vp09") || c == "opus" || c == "vorbis",
-        "audio/mpeg" | "audio/mp3" => |c| c == "mp3",
-        "audio/wav" | "audio/wave" | "audio/x-wav" => |c| c == "1",
-        _ => return "",
+    let [vp9, av1, opus] = installed;
+    let ok_codec = |c: &str| -> bool {
+        match kind {
+            "video/mp4" | "audio/mp4" | "audio/x-m4a" => {
+                c.starts_with("avc1") || c.starts_with("avc3") || c.starts_with("mp4a.40") || c == "mp4a.69" || c == "mp4a.6b"
+                    || (vp9 && c.starts_with("vp09")) || (av1 && c.starts_with("av01")) || (opus && mse && c == "opus")
+            }
+            "video/webm" | "audio/webm" => (vp9 && (c == "vp9" || c.starts_with("vp09"))) || (av1 && mse && c.starts_with("av01")) || (opus && c == "opus") || (!mse && c == "vorbis"),
+            "audio/mpeg" | "audio/mp3" => !mse && c == "mp3",
+            "audio/wav" | "audio/wave" | "audio/x-wav" => !mse && c == "1",
+            _ => false,
+        }
     };
+    let known = matches!(kind, "video/mp4" | "audio/mp4" | "audio/x-m4a" | "video/webm" | "audio/webm") || (!mse && matches!(kind, "audio/mpeg" | "audio/mp3" | "audio/wav" | "audio/wave" | "audio/x-wav"));
     match codecs.len() {
+        _ if !known => "",
         0 => "maybe",
         _ if codecs.iter().all(|c| ok_codec(c)) => "probably",
         _ => "",
     }
+}
+
+pub fn can_play(mime: &str) -> &'static str {
+    can_play_with(mime, false, mft::installed())
+}
+pub fn can_play_mse(mime: &str) -> &'static str {
+    can_play_with(mime, true, mft::installed())
 }
 
 // ---------------------------------------------------------------------------------------
@@ -403,11 +434,18 @@ mod tests {
 
     #[test]
     fn can_play_table() {
-        assert_eq!(can_play("video/mp4; codecs=\"avc1.4d401f, mp4a.40.2\""), "probably");
-        assert_eq!(can_play("video/mp4"), "maybe");
-        assert_eq!(can_play("video/mp4; codecs=\"av01.0.05M.08\""), "");
-        assert_eq!(can_play("video/webm; codecs=\"vp9\""), "probably");
-        assert_eq!(can_play("video/x-flv"), "");
+        assert_eq!(can_play_with("video/mp4; codecs=\"avc1.4d401f, mp4a.40.2\"", true, [false; 3]), "probably");
+        assert_eq!(can_play_with("video/mp4", false, [false; 3]), "maybe");
+        let all = [true; 3];
+        assert_eq!(can_play_with("video/mp4; codecs=\"av01.0.05M.08\"", true, [false; 3]), "");
+        assert_eq!(can_play_with("video/mp4; codecs=\"av01.0.05M.08\"", true, all), "probably");
+        assert_eq!(can_play_with("video/webm; codecs=\"vp9\"", false, all), "probably");
+        assert_eq!(can_play_with("video/webm; codecs=\"vp9\"", true, [false, true, true]), "");
+        assert_eq!(can_play_with("audio/webm; codecs=\"opus\"", true, all), "probably");
+        assert_eq!(can_play_with("audio/webm; codecs=\"vorbis\"", true, all), "");
+        assert_eq!(can_play_with("audio/webm; codecs=\"vorbis\"", false, all), "probably");
+        assert_eq!(can_play_with("audio/mpeg", true, all), "");
+        assert_eq!(can_play_with("video/x-flv", false, all), "");
     }
 
     #[test]

@@ -14,3 +14,4 @@ pub mod selftest {
         false
     }
 }
+pub fn on_close(_slot: usize) {}

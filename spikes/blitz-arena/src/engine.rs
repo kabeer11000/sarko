@@ -685,6 +685,7 @@ impl App {
         let tab = self.tabs.remove(i);
         if let Some(a) = tab.arena() {
             crate::gpu::on_close(a.slot()); // gpu-apis: free the tab's GPU objects
+            crate::media::on_close(a.slot()); // youtube: the tab's players and posters
         }
         if let State::Asleep(h) = tab.state {
             let p = self.snap_path(h.slot());
