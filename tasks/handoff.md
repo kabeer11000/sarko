@@ -555,3 +555,17 @@ backdrop-filter), forms/navigation/logins, e2e audit fix, multitasking plan
 Bench baseline: .verify/bench/master-fe7f899/report.json (vm4, release, QuickJS).
 Open user reports: GitHub repo page error, YouTube feed/video, video flashing, z-index on
 panes.kabeers.network, clicks not opening sidebars, blurry text (DPI), DDG errors.
+
+## 2026-12-23 late: alpha-20261223-4 (latest)
+- Shipped: release-ux merged (no console, logging, async GPU startup), session cookies persist,
+  self-install (src/install.rs), self-update (src/update.rs, assets sarko-windows-x64.exe.gz +
+  .sha256, releases/latest), telemetry to sarko-analytics.onrender.com (src/telemetry.rs).
+  Zip 103 MB -> 36.6 MB (sarko.exe only). Gates: sarko tests, selftest 3/3, jstest 104/0,
+  jsrevive, interaction 0 failed; --process not run (sarko_content not built).
+- Verified by hand: install into scratch LOCALAPPDATA (exe, desktop .lnk, HKCU uninstall entry),
+  update check against the live API. Not yet seen live: a real update download (first one
+  happens when the next release is published; -4 installs will pull it).
+- Open: Start-menu .lnk fails if Start Menu\Programs is missing (create the folder first);
+  DisplayVersion is not refreshed after a self-update; no in-app "update ready" notice.
+- Parked branches unchanged: workspace, wpt-push, compositor-layers, caches, perf-load,
+  tab-economy-lazy-wip, youtube (tasks/next-round.md).
