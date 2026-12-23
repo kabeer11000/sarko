@@ -616,6 +616,24 @@ fn log_path_wide(p: &std::path::Path) -> Vec<u16> {
 }
 
 #[cfg(windows)]
+/// One browser per profile: session.txt and slot-N.snap are keyed by slot, so a second process
+/// on the same folder would overwrite the first one's tabs. The lock is held until exit.
+fn lock_profile(dir: &std::path::Path) {
+    let locked = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("lock")).ok().filter(|f| f.try_lock().is_ok());
+    match locked {
+        Some(f) => std::mem::forget(f),
+        None => {
+            let text = format!("sarko is already running with this profile:\n{}\n\nClose the other window first, or start sarko with SARKO_DATA set to another folder.", dir.display());
+            eprintln!("{text}");
+            let msg: Vec<u16> = text.encode_utf16().chain([0]).collect();
+            let title: Vec<u16> = "sarko".encode_utf16().chain([0]).collect();
+            // SAFETY: plain Win32 call with NUL-terminated UTF-16 strings that outlive it.
+            unsafe { windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(std::ptr::null_mut(), msg.as_ptr(), title.as_ptr(), windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION) };
+            std::process::exit(1);
+        }
+    }
+}
+
 /// Taskbar and Alt+Tab icon: resource 1 of the exe (build.rs embeds assets/logo.ico), loaded at
 /// the system's big and small icon sizes. No-op in builds without the resource.
 fn set_window_icon(hwnd: usize) {
@@ -669,7 +687,20 @@ fn main() {
 
 fn run() {
     string_cache::set_dynamic_set_locator(atom_locator);
+    // Test and probe runs never touch the user's profile: without SARKO_DATA they get a fresh
+    // folder (children inherit it through the environment). A test run once rewrote the
+    // owner's slot-N.snap files, and their restored tabs woke up as other pages.
+    // ponytail: the folders stay in %TEMP%; delete them on exit if they pile up.
+    let test_mode = std::env::args().any(|a| a.starts_with("--selftest") || a == "--probe" || a == "--headless");
+    if test_mode && std::env::var_os("SARKO_DATA").is_none() {
+        let d = std::env::temp_dir().join(format!("sarko-test-{}", std::process::id()));
+        // SAFETY: set before any other thread exists (start of the page thread's run).
+        unsafe { std::env::set_var("SARKO_DATA", &d) };
+    }
     let dir = data_dir();
+    if !test_mode {
+        lock_profile(&dir);
+    }
     install_crash_report(&dir);
     assert!(foldhash::set_global_seed(profile_seed(&dir)), "hash seed already set");
     let files = common::pack::map();
