@@ -228,7 +228,7 @@ impl Renderer {
         let (x, y, w, h) = self.device(region);
         let scale = self.scale;
         let into = match &mut self.backend {
-            Backend::Gpu(g) => &mut g.frame.scene,
+            Backend::Gpu(g) => g.frame.list.scene((x, y, w, h)),
             Backend::Scene(s) => s,
             Backend::Cpu(_) => return,
         };
@@ -425,22 +425,22 @@ impl Renderer {
                         && g.frame.layers.is_none()
                         && match render_layers::paint(&mut g.layer_state, doc, scale, (w, h), &self.mirror, &self.fx, &mut g.frame.keeps, &mut g.frame.jobs) {
                             Some(lf) => {
-                                render_layers::draw(&mut g.frame.scene, &lf, x, y);
+                                g.frame.list.page((x, y, w, h));
                                 g.frame.layers = Some(lf);
                                 true
                             }
                             None => false,
                         };
                     if !layered {
-                        let Frame { scene, jobs, keeps, .. } = &mut g.frame;
-                        let mut vp = VelloScenePainter::new(scene);
+                        let Frame { list, jobs, keeps, .. } = &mut g.frame;
+                        let mut vp = VelloScenePainter::new(list.scene((x, y, w, h)));
                         let mut p = Outside { inner: &mut vp, mirror: &self.mirror };
                         p.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
                         render_layers::with_filter_jobs(&self.mirror, jobs, keeps, || blitz_paint::paint_scene_cached(&mut p, doc, scale, w, h, x, y, &self.fx));
                         p.pop_layer();
                     }
                 } else {
-                    let mut vp = VelloScenePainter::new(&mut g.frame.scene);
+                    let mut vp = VelloScenePainter::new(g.frame.list.scene((x, y, w, h)));
                     let mut p = Outside { inner: &mut vp, mirror: &self.mirror };
                     p.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
                     blitz_paint::paint_scene_cached(&mut p, doc, scale, w, h, x, y, &self.fx);
@@ -495,12 +495,8 @@ impl Renderer {
     pub fn fill(&mut self, region: (u32, u32, u32, u32), rgb: u32) {
         let (x, y, w, h) = self.device(region);
         arena::outside(|| match &mut self.backend {
-            b @ (Backend::Gpu(_) | Backend::Scene(_)) => {
-                let scene = match b {
-                    Backend::Gpu(g) => &mut g.frame.scene,
-                    Backend::Scene(s) => s,
-                    Backend::Cpu(_) => return,
-                };
+            Backend::Gpu(g) => g.frame.list.solid((x, y, w, h), rgb),
+            Backend::Scene(scene) => {
                 let c = Color::from_rgb8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
                 scene.fill(Fill::NonZero, Affine::IDENTITY, c, None, &Rect::new(x as f64, y as f64, (x + w) as f64, (y + h) as f64));
             }
@@ -545,7 +541,10 @@ impl Renderer {
         let (x, y) = (x.round(), y.round());
         let (fw, fh) = (self.w as i64, self.h as i64);
         arena::outside(|| match &mut self.backend {
-            Backend::Gpu(g) => g.frame.scene.draw_image(ImageBrushRef { image: img, sampler: Default::default() }, Affine::translate((x, y))),
+            Backend::Gpu(g) => {
+                let rect = (x.max(0.0) as u32, y.max(0.0) as u32, img.width, img.height);
+                g.frame.list.overlay_scene(rect).draw_image(ImageBrushRef { image: img, sampler: Default::default() }, Affine::translate((x, y)))
+            }
             Backend::Scene(s) => s.draw_image(ImageBrushRef { image: img, sampler: Default::default() }, Affine::translate((x, y))),
             Backend::Cpu(_) => {
                 let (iw, d) = (img.width as i64, img.data.data());
@@ -603,9 +602,9 @@ impl Renderer {
         let (cx, cy, cw, ch) = (x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32);
         arena::outside(|| {
             g.painted.push((x, y, w, h));
-            let Frame { scene, jobs, keeps, partial, .. } = &mut g.frame;
+            let Frame { list, jobs, keeps, partial, .. } = &mut g.frame;
             *partial = Some((x + cx, y + cy, cw, ch));
-            let mut vp = VelloScenePainter::new(scene);
+            let mut vp = VelloScenePainter::new(list.scene((x, y, w, h)));
             let mut p = Outside { inner: &mut vp, mirror: &self.mirror };
             // The region's clip, as a whole-page paint has: the same pixels inside the rectangle.
             p.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &Rect::new(x as f64, y as f64, (x + w) as f64, (y + h) as f64));

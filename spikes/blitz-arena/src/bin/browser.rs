@@ -321,6 +321,12 @@ fn selftest_run(app: &mut App, child: bool) {
             // PROBE_SCROLL_BY="40,40,..." (P3 layers): scroll by each step, presenting a frame
             // after each, so the read-back frame is one that reused retained layers.
             let steps: Vec<f64> = std::env::var("PROBE_SCROLL_BY").ok().map(|s| s.split(',').filter_map(|v| v.trim().parse().ok()).collect()).unwrap_or_default();
+            // PROBE_CHROME=1: paint the chrome and scrollbar too, as the browser loop does, and
+            // write the whole window to PROBE_PNG (layer list pixel checks, render_list.rs).
+            let chrome = std::env::var_os("PROBE_CHROME").is_some();
+            if chrome {
+                app.render_chrome();
+            }
             for (i, dy) in std::iter::once(0.0).chain(steps.iter().copied()).enumerate() {
                 if dy != 0.0 {
                     app.scroll_by(dy);
@@ -329,6 +335,10 @@ fn selftest_run(app: &mut App, child: bool) {
                 for attempt in 0..6 {
                     app.content_dirty = true;
                     app.render_content(&mut buf);
+                    if chrome {
+                        app.paint_scrollbar();
+                        app.paint_chrome();
+                    }
                     if let Some(px) = app.renderer.as_mut().and_then(|r| r.present()) {
                         buf[..app.w * app.h].copy_from_slice(&px[..app.w * app.h]);
                         if i == steps.len() {
@@ -340,8 +350,9 @@ fn selftest_run(app: &mut App, child: bool) {
             }
         }
         if let Ok(path) = std::env::var("PROBE_PNG") {
-            let (w, h) = (app.w, app.h - CHROME_H);
-            let px: Vec<u8> = buf[CHROME_H * app.w..].iter().flat_map(|&p| [(p >> 16) as u8, (p >> 8) as u8, p as u8]).collect();
+            let top = if std::env::var_os("PROBE_CHROME").is_some() { 0 } else { CHROME_H };
+            let (w, h) = (app.w, app.h - top);
+            let px: Vec<u8> = buf[top * app.w..].iter().flat_map(|&p| [(p >> 16) as u8, (p >> 8) as u8, p as u8]).collect();
             let mut enc = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(&path).unwrap()), w as u32, h as u32);
             enc.set_color(png::ColorType::Rgb);
             enc.write_header().unwrap().write_image_data(&px).unwrap();

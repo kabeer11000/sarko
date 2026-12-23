@@ -98,3 +98,63 @@ trait LayerBackend {
 - Firefox WebRender: `gfx/webrender_bindings/DCLayerTree.cpp` (DComp tiles), native compositor
   surfaces on macOS (`NativeLayerCA`) and Wayland (`NativeLayerWayland`).
 - Ladybird has no OS compositor layers yet (nothing to port).
+
+## Progress (branch compositor-layers)
+
+### H0: layer list + fallback consumer (done)
+- `render_list.rs` (new): every paint call of the GPU `Renderer` adds a layer with its device
+  rectangle, in paint order: `Scene` (vello scene: chrome bar, popups, a page painted as one
+  scene, a last frame, a content process's scene), `Page` (the retained band layers'
+  composite, render_layers.rs + render_compose.rs) or `Solid` (blank tab, scrollbar thumb).
+  The frame no longer carries one window scene.
+- Render side (`render_gpu.rs`): the guard's copy pass (render_guard.rs) became the fallback
+  compositor. `finish` takes a list of ops (copy from vello's target, the page composite over
+  white with vello's own image-fill arithmetic, a solid fill), one dispatch each, all still
+  skipped on the GPU when a render of the frame overflowed. vello renders only the `Scene`
+  layers that changed (to their far corner); the page composite is no longer copied into
+  vello's image atlas and drawn through a full-window fine pass.
+- `Held` (render_list.rs): a `Scene` layer that no other layer of its frame touches and whose
+  scene hash (render_layers `scene_hash`, plus its rectangle) matches what the shown frame
+  holds is not rendered at all. That is the chrome bar on every scroll frame. Scenes drawing a
+  WebGPU canvas stand-in (pixels change under a stable id) are never kept. `Held` clears on
+  resize, on a new output texture (canvas host views) and whenever the guard reports an
+  overflowed frame (`GpuRender::overflowed`, all three detection points).
+- Frames with a layer over an earlier one (popups over the page, the drag image) and partial
+  repaints render as one scene exactly as before (`LayerList::combine`), then `Held` keeps the
+  lone layers of that frame. `SARKO_LAYER_LIST=0` renders every frame that way (A/B).
+- The canvas host (`api/canvas`, `Renderer::on_device` + `set_output`) goes through the same
+  `GpuRender::frame`, so it takes the same list (one code path); `set_output` clears `Held`.
+- Hibernation: the list holds scenes of outside blobs and rectangles; no textures were added
+  (the shown frame already existed). Nothing new in arenas.
+- Video layers: not cut out yet. The fallback draws video frames inside the page as before;
+  the list gets a video layer with H2, when a backend has something to do with it.
+- Shared-file edits: render.rs (paint calls push layers), render/last.rs (one line:
+  `draw_last` pushes a scene layer), render_layers.rs (`scene_hash` pub(crate), `draw` takes
+  the image), render_compose.rs (`run` returns the composite texture instead of binding it),
+  bench scroll (compose/vello columns), browser.rs probe (`PROBE_CHROME=1`), js_sm/statics.rs
+  (one NOT_POINTERS entry, see gates).
+
+Pixels: `scripts/perf/layer-pixels.sh` probes pages with the list on and off
+(`PROBE_GPU=1 PROBE_CHROME=1`, chrome + scrollbar + page, scrolled 4 times, whole window).
+Local pages: cards, crisp, glass, article, table identical apart from run-to-run noise (glass
+1 px; article/table show the same glyph-box artefacts in base and new, different every run:
+pre-existing, not this branch). render-quality.html: 34 pixels differ by 1/255, every run:
+the page composite (opaque texels) is now copied exactly, while vello's image fill of it
+multiplied by a coverage a hair under 1. Selftests compare same-path pixels and are unaffected.
+
+bench --only scroll (SARKO_CMP_SITES=cards,article,wikipedia,panes, 240 frames, GTX 1070,
+Ryzen 2700X; base = branch point 35256000; medians of alternating runs; another agent's WPT
+run loaded the machine for part of it):
+
+| site | render-side p50 base -> new | p95 | GPU frame part p50 | GPU p50 | main p50 | CPU ms/frame | miss % |
+|---|---|---|---|---|---|---|---|
+| cards | 1.40 -> 0.60 | 2.52 -> 1.46 | 0.70 -> 0.07 | 0.79 -> 0.15 | 1.80 -> 1.60 | 3.52 -> 2.40 | 0 -> 0 |
+| article | 1.48 -> 0.56 | 4.43 -> 3.08 | 0.71 -> 0.09 | 0.80 -> 0.18 | 1.20 -> 1.01 | 3.17 -> 1.93 | 0 -> 0 |
+| panes | 2.54 -> 1.83 | 5.54 -> 5.60 | 0.52 -> 0.07 | 3.46 -> 3.06 | 2.73 -> 2.64 | 11.8 -> 10.6 | 0 -> 0 |
+| wikipedia | 1.54 -> 1.55 | 2.90 -> 2.69 | 0.81 -> 0.83 | 0.82 -> 0.85 | 2.11 -> 2.08 | 4.09 -> 3.95 | 0 -> 0 |
+
+(3 alternating pairs.) New columns in the scroll report: `compose_p50` and `vello_p50`: on the
+layered pages vello's part is now 0.27-0.33 ms (the guard ops and the submit; nothing rendered),
+compose 0.27 ms (cards, article), 1.54 ms (panes: backdrop chains). Wikipedia scrolls as one
+scene (its band churns: hover, TOC), so vello still renders the content (1.52 ms) and only the
+chrome bar is kept; the paint-generation counter (compositor.md item 2) is what helps there.
