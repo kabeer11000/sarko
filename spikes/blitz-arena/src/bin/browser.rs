@@ -230,12 +230,15 @@ fn selftest_run(app: &mut App, child: bool) {
         vis(&root.doc, root.doc.root_node().id, &mut text);
         // Decoded <img> pixels held in the arena (tasks/tab-economy.md, image memory): count,
         // bytes (each decoded image once), and the bytes at the size they are laid out at.
-        fn imgs(doc: &blitz_dom::BaseDocument, n: blitz_dom::NodeId, seen: &mut std::collections::HashSet<u64>, out: &mut (usize, usize, f64)) {
+        fn imgs(doc: &blitz_dom::BaseDocument, n: blitz_dom::NodeId, seen: &mut std::collections::HashSet<u64>, out: &mut (usize, usize, f64, usize)) {
             let Some(node) = doc.get_node(n) else { return };
             if let Some(img) = node.element_data().and_then(|e| e.raster_image_data()) {
-                if seen.insert(img.data.id()) {
+                if seen.insert(img.encoded.as_ref().map_or(img.data.id(), |e| e.0.id())) {
                     out.0 += 1;
-                    out.1 += img.width as usize * img.height as usize * 4;
+                    match &img.encoded {
+                        Some((bytes, _)) => out.3 += bytes.data().len(),
+                        None => out.1 += img.width as usize * img.height as usize * 4,
+                    }
                 }
                 let s = node.final_layout().size;
                 out.2 += (s.width.min(img.width as f32) * s.height.min(img.height as f32) * 4.0) as f64;
@@ -244,9 +247,13 @@ fn selftest_run(app: &mut App, child: bool) {
                 imgs(doc, c, seen, out);
             }
         }
-        let mut img = (0, 0, 0.0);
+        let mut img = (0, 0, 0.0, 0);
         imgs(&root.doc, root.doc.root_node().id, &mut Default::default(), &mut img);
-        println!("probe images: {} decoded <img>, {} of pixels in the arena, {} at laid-out size", img.0, mb(img.1), mb(img.2 as usize));
+        let (decodes, decode_ms, live, live_bytes) = blitz_arena::imagecodec::pixel_stats();
+        println!(
+            "probe images: {} <img>, {} of pixels and {} encoded in the arena, {} at laid-out size; outside cache {live} entries {} ({decodes} decodes, {decode_ms:.1} ms)",
+            img.0, mb(img.1), mb(img.3), mb(img.2 as usize), mb(live_bytes)
+        );
         let words = text.split_whitespace().count();
         let scripts = root.js.scripts.len();
         let ink = buf[CHROME_H * app.w..].iter().filter(|&&p| p != 0xffffff).count();
@@ -357,6 +364,39 @@ fn selftest_run(app: &mut App, child: bool) {
         // Page Visibility: booted hidden (no event), then one visibilitychange when shown.
         let vis = app.tabs[k].title.split(' ').nth(1).unwrap_or("").to_string();
         println!("  {} visibilityState hidden in a background tab, visibilitychange on show: {vis}", if vis == "hidden,visiblefalse" { "PASS" } else { "FAIL" });
+        // Image memory (tasks/tab-economy.md): an image far below the fold is not decoded; it is
+        // decoded in the very frame that first shows it (no pop-in), its pixels are dropped
+        // once it has been off screen for a while, and it is decoded again on the next scroll.
+        let url = format!("file:///{}", blitz_arena::tests_dir().join("lazy-image.html").display().to_string().replace('\\', "/"));
+        app.new_tab(&url);
+        wait_loaded(app, 10);
+        let mut buf = vec![0u32; app.w * app.h];
+        // Non-white pixels where the image lands after scrolling it to y = 100 (CSS px).
+        let ink = |app: &mut App, buf: &mut Vec<u32>| {
+            app.content_dirty = true;
+            app.render_content(buf);
+            let w = app.w;
+            (100..220).flat_map(|y| (0..160).map(move |x| (CHROME_H + y) * w + x)).filter(|&i| buf[i] & 0xffffff != 0xffffff).count()
+        };
+        let stats = blitz_arena::imagecodec::pixel_stats;
+        ink(app, &mut buf);
+        let d0 = stats().0;
+        app.scroll_by(2900.0);
+        let shown1 = ink(app, &mut buf);
+        let d1 = stats().0;
+        app.scroll_by(-2900.0);
+        ink(app, &mut buf);
+        let t0 = Instant::now();
+        while t0.elapsed() < Duration::from_millis(5600) {
+            app.tick_js(); // sweeps pixels not drawn lately
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let live = stats().2;
+        app.scroll_by(2900.0);
+        let shown2 = ink(app, &mut buf);
+        let d2 = stats().0;
+        let ok = shown1 > 10_000 && d1 == d0 + 1 && live == 0 && shown2 > 10_000 && d2 == d1 + 1;
+        println!("  {} offscreen image decoded on first show, dropped when off screen, decoded again on scroll (no pop-in): ink {shown1}/{shown2}, decodes {d0}->{d1}->{d2}, live after idle {live}", if ok { "PASS" } else { "FAIL" });
         return;
     }
     if child {
