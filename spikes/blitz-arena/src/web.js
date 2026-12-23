@@ -92,7 +92,6 @@ if (globalThis.navigator) { try { navigator.cookieEnabled = true; } catch (e) {}
 
 // ---------------------------------------------------------------------------- blobs, object URLs
 const blobUrls = new Map();
-let nextBlob = 1;
 if (globalThis.URL) {
   const U = globalThis.URL;
   // Keep the Blob behind each URL so Workers can start from blob: URLs.
@@ -101,7 +100,7 @@ if (globalThis.URL) {
   const prevCreate = U.createObjectURL, prevRevoke = U.revokeObjectURL;
   U.createObjectURL = (b) => {
     if (prevCreate && typeof Blob !== 'undefined' && !(b instanceof Blob)) return prevCreate.call(U, b);
-    const u = 'blob:' + (location.origin || 'null') + '/' + (nextBlob++); blobUrls.set(u, b); return u;
+    const u = 'blob:' + (location.origin || 'null') + '/' + crypto.randomUUID(); blobUrls.set(u, b); return u; // File API 8.3.2: a UUID
   };
   U.revokeObjectURL = (u) => { if (!blobUrls.delete(String(u)) && prevRevoke) prevRevoke.call(U, u); };
 }
@@ -242,10 +241,15 @@ class Worker extends Emitter {
     const u = String(url);
     const blob = blobUrls.get(u);
     if (u.startsWith('data:')) this._id = N(OP.workerNew, u, decodeData(u));
-    else this._id = blob ? N(OP.workerNew, location.href, blobText(blob)) : N(OP.workerNew, u);
+    else this._id = blob ? N(OP.workerNew, u, blobText(blob)) : N(OP.workerNew, u);
     workers.set(this._id, this);
+    const id = this._id;
+    Object.defineProperty(this, '_link', { value: C.link((s) => N(OP.workerPost, id, s), 'p') });
   }
-  postMessage(data) { N(OP.workerPost, this._id, C.ser(data)); }
+  postMessage(data, transfer) {
+    const ports = C.transferList(transfer).filter((x) => x instanceof MessagePort);
+    N(OP.workerPost, this._id, C.ser(ports.length ? { d: data, ports: this._link.out(ports) } : { d: data }));
+  }
   terminate() { workers.delete(this._id); N(OP.workerEnd, this._id); }
 }
 function decodeData(u) {
@@ -254,11 +258,14 @@ function decodeData(u) {
   return /;base64$/i.test(meta) ? atob(body) : decodeURIComponent(body);
 }
 globalThis.Worker = Worker;
-// A worker's message: a trusted MessageEvent (origin '' and source null, as HTML fires it).
+// A worker's message: { d } with transferred port ids, or { p, d } for a port the page holds;
+// a trusted MessageEvent (origin '' and source null, as HTML fires it).
 handlers['worker:msg'] = (id, data) => {
   const w = workers.get(id);
   if (!w) return;
-  const ev = globalThis.MessageEvent ? new globalThis.MessageEvent('message', { data: C.de(data) }) : mkEvent('message', { data: C.de(data) });
+  const m = C.de(data);
+  if (m.p !== undefined) return w._link.deliver(m.p, m.d);
+  const ev = new MessageEvent('message', { data: m.d, ports: w._link.in(m.ports) });
   ev.isTrusted = true;
   w.dispatchEvent(ev);
 };

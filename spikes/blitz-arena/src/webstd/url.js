@@ -133,6 +133,6 @@
   // HTML "encoding-parse a URL" (<a>/<area> URL decomposition): webstd/encoding.rs op 54.
   // Pages only: a worker has no document encoding.
   if (W.__sarko_webstd) Object.defineProperty(W, '__sarko_docurl', { value: (input, base) => { docEnc = 1; try { return new URL(input, base); } finally { docEnc = 0; } } });
-  def(W, 'webkitURL', { value: URL, writable: true });
+  if (W.__sarko_webstd) def(W, 'webkitURL', { value: URL, writable: true }); // Chromium's alias, windows only
   def(W, 'URLSearchParams', { value: URLSearchParams, writable: true });
 })(globalThis);

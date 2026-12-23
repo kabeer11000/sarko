@@ -544,6 +544,30 @@ body { font-family: sans-serif; margin: 20px }
       w.onmessage = (e) => { w.terminate(); const d = e.data; res(e.isTrusted === true && e instanceof MessageEvent && d[0] === true && d[1] === '' && d[2] === null && d[3] === '[object MessageEvent]' && d[4] === '[object DedicatedWorkerGlobalScope]' && d[5] === '[object WorkerNavigator]' && d[6] === navigator.platform && d[7] === navigator.languages.join() && d[8] === navigator.hardwareConcurrency && d[9] === navigator.userAgent && d[10] === false); };
       w.postMessage(1);
     })),
+    // The worker global scope (HTML 10.2): EventTarget chain, event classes, WorkerLocation (a
+    // blob URL with the page's origin), URL, AbortController; an error handler that returns
+    // true keeps the error from reaching the page.
+    later('worker global scope: EventTarget chain, Event classes, WorkerLocation, URL, error events', new Promise((res) => {
+      const src = 'onerror = () => true; addEventListener("message", (e) => { const c = new AbortController(); let n = 0; const t = new EventTarget(); t.addEventListener("x", () => n++, { once: true, signal: undefined }); t.dispatchEvent(new CustomEvent("x")); t.dispatchEvent(new Event("x")); c.abort(); ' +
+        'postMessage([self instanceof DedicatedWorkerGlobalScope, self instanceof WorkerGlobalScope, self instanceof EventTarget, typeof onmessage, String(location), location.origin, String(location), new URL("a?b=1", "https://x.test/").searchParams.get("b"), n, c.signal.aborted, c.signal.reason.name, new ErrorEvent("error", { message: "m" }).message, typeof DOMException, isSecureContext === (location.origin.startsWith("https:") || /localhost|127/.test(location.origin)), e.ports.length, Object.hasOwn(self, "postMessage")]); setTimeout(() => { throw new Error("handled"); }); });';
+      const u = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+      const w = new Worker(u);
+      let err = false;
+      w.onerror = () => { err = true; };
+      w.onmessage = (e) => { const d = e.data; setTimeout(() => { w.terminate(); res(d[0] && d[1] && d[2] && d[3] === 'object' && d[4] === u && d[5] === location.origin && d[7] === '1' && d[8] === 1 && d[9] && d[10] === 'AbortError' && d[11] === 'm' && d[12] === 'function' && d[13] && d[14] === 0 && d[15] && !err); }, 100); };
+      w.postMessage(1);
+    })),
+    // MessagePort transfer both ways: a page port into the worker and a worker port to the page.
+    later('worker: MessagePort transfer to and from a worker', new Promise((res) => {
+      const src = 'onmessage = (e) => { const p = e.ports[0]; p.onmessage = (m) => { const ch = new MessageChannel(); ch.port1.onmessage = (r) => p.postMessage("back:" + r.data); postMessage("port", [ch.port2]); p.postMessage("got:" + m.data); }; };';
+      const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+      const ch = new MessageChannel();
+      const seen = [];
+      ch.port1.onmessage = (m) => { seen.push(m.data); if (m.data === 'back:ping') { w.terminate(); res(seen.join() === 'got:hi,back:ping'); } };
+      w.onmessage = (e) => { if (e.data === 'port' && e.ports.length === 1) e.ports[0].postMessage('ping'); };
+      w.postMessage(null, [ch.port2]);
+      ch.port1.postMessage('hi');
+    })),
     // CSS Font Loading (webstd/fonts.js): fonts/sym-bolt.woff2 is Material Symbols (Apache 2.0)
     // subset to one icon, reached by the required ligature "bolt" (a 1em-wide glyph).
     later('CSS Font Loading: FontFace, document.fonts, ligatures in layout and canvas', (() => {

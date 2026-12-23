@@ -67,6 +67,8 @@ fn boot(p: *mut Root, w: usize, code: &str) {
         js_string(&url),
         js_string(&crate::net::user_agent())
     );
+    // EventTarget, Event classes, AbortController, the global's prototype chain.
+    js::eval(ctx, boot_js!("web/worker_events.js"), "sarko:worker-events");
     js::eval(ctx, boot_js!("webstd/encoding.js"), "sarko:encoding"); // TextEncoder/Decoder
     js::eval(ctx, boot_js!("webstd/crypto.js"), "sarko:crypto"); // crypto, as the window's
     js::eval(ctx, boot_js!("webstd/url.js"), "sarko:url"); // URL, URLSearchParams
