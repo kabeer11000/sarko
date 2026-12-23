@@ -754,6 +754,7 @@ fn repaint_if_changed<T>(p: *mut Root, f: impl FnOnce() -> T) -> T {
 
 /// Fire due timers. Returns true if any fired.
 pub fn run_timers(p: *mut Root, now: f64) -> bool {
+    flush_kids(p);
     run_imports(p);
     // Scripts inserted after load whose code is already here (inline modules, external
     // import map errors) wait for no fetch: nothing else would call run_scripts for them.
@@ -794,6 +795,8 @@ pub fn run_frame(p: *mut Root, now: f64) {
     if !r.js.has_ctx() {
         return;
     }
+    flush_kids(p);
+    let r = root(p);
     // Once per display refresh, at its rate (tasks/compositor.md). With vblank timing a frame is
     // due once a new vblank has passed: exact whatever the loop's jitter. Without, once 3/4 of a
     // period went by (painted frames wait for vsync, so they come about a period apart; a gate
@@ -1160,7 +1163,35 @@ pub(crate) fn remove_child(r: &mut Root, child: NodeId) {
 pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     let ret = dispatch(p, op, a);
     crate::shadow::after_op(p); // shadow-dom: slotchange events for this op's redistributions
+    flush_kids(p);
     ret
+}
+
+/// Refill the live childNodes/children lists (platform.js `__sarko_kids`) of nodes whose child
+/// list changed, so a list script captured reads the current children (Bing's
+/// `for (f = div.childNodes; f.length;) frag.appendChild(f[0])` spun 10 s on a snapshot).
+/// Runs after every native op (here, bindings `mutated`) and before timers and frames.
+/// ponytail: a change made outside any op (the parser between scripts) reaches a captured
+/// list at the next op, timer or frame; an event handler reading it first sees it stale.
+pub(crate) fn flush_kids(p: *mut Root) {
+    let r = root(p);
+    if r.doc.sarko_kids_changed.is_empty() || !r.js.has_ctx() {
+        return;
+    }
+    DOC_ID.with(|d| d.set(r.doc.root_node().id.as_u64())); // to_js of the document node
+    let mut ids = std::mem::take(&mut r.doc.sarko_kids_changed);
+    ids.sort_unstable();
+    ids.dedup();
+    for n in ids {
+        let ctx = root(p).js.ctx();
+        let id = to_js(n);
+        // No reflector left: its lists went with it; stop recording the node.
+        if !js::has_reflector(ctx, id) || js::call(ctx, "__sarko_kids", id, None) == 0.0 {
+            if let Some(node) = root(p).doc.get_node_mut(n) {
+                node.flags.remove(blitz_dom::node::NodeFlags::SARKO_LIVE_KIDS);
+            }
+        }
+    }
 }
 
 #[deny(unreachable_patterns)]
@@ -1392,6 +1423,14 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         // live HTMLCollections (platform.js) recompute their items only when it moved.
         920 => Ret::Num(doc.tree_gen as f64),
         921 => Ret::Num(doc.sarko_named_gen as f64), // window named access cache key (webstd/dom.js)
+        // (node): script now holds a live childNodes/children list of `node` (platform.js):
+        // changes of its child list are recorded for `flush_kids`.
+        922 => {
+            if let Some(n) = node_ok(doc, 0).and_then(|n| doc.get_node_mut(n)) {
+                n.flags.insert(blitz_dom::node::NodeFlags::SARKO_LIVE_KIDS);
+            }
+            Ret::Undef
+        }
         22 => {
             let id = match arg(0).int() {
                 1 => doc.query_selector("body").ok().flatten(),

@@ -215,6 +215,31 @@
   Object.defineProperty(HTMLCollection.prototype, 'namedItem', { value(name) { name = String(name); if (!name) return null; for (const e of this) if (e.id === name || (e.namespaceURI === 'http://www.w3.org/1999/xhtml' && e.getAttribute('name') === name)) return e; return null; }, writable: true, enumerable: true, configurable: true });
   Object.assign(globalThis, { NodeList, HTMLCollection });
   B.setListProtos(NodeList.prototype, HTMLCollection.prototype);
+  // Live childNodes / children ([SameObject] live lists, DOM 4.2.10): one Array per node, kept
+  // and refilled in place when the node's child list changes (blitz-dom records nodes flagged
+  // by op 922; jsdom.rs flush_kids calls __sarko_kids after each DOM op), so a captured list
+  // follows the tree (`for (f = div.childNodes; f.length;) frag.appendChild(f[0])`) and reads
+  // stay native Array reads. Keyed by reflector: a collected reflector takes its lists along.
+  const KIDS = new WeakMap();
+  const rawKids = Object.getOwnPropertyDescriptor(Node.prototype, 'childNodes').get;
+  const rawEls = Object.getOwnPropertyDescriptor(Element.prototype, 'children').get;
+  const kidList = (node, i, raw) => {
+    let e = KIDS.get(node);
+    if (!e) { e = [null, null]; KIDS.set(node, e); N(922, node.__sarko_id); }
+    return e[i] || (e[i] = raw.call(node));
+  };
+  // New indices are defined, not assigned: HTMLCollection.prototype has index getters (live
+  // collections, below) that a plain assignment would hit instead.
+  const refill = (a, raw, node) => {
+    if (!a) return;
+    const s = raw.call(node), was = a.length;
+    a.length = s.length;
+    for (let i = 0; i < s.length; i++) { if (i < was) a[i] = s[i]; else Object.defineProperty(a, i, { value: s[i], writable: true, enumerable: true, configurable: true }); }
+  };
+  Object.defineProperty(Node.prototype, 'childNodes', { get() { return kidList(this, 0, rawKids); }, enumerable: true, configurable: true });
+  Object.defineProperty(Element.prototype, 'children', { get() { return kidList(this, 1, rawEls); }, enumerable: true, configurable: true });
+  // 0: no list left for this node (jsdom.rs stops recording it).
+  Object.defineProperty(globalThis, '__sarko_kids', { value(id) { const n = wrap(id), e = KIDS.get(n); if (!e) return 0; refill(e[0], rawKids, n); refill(e[1], rawEls, n); return 1; }, configurable: true });
   // A live HTMLCollection (https://dom.spec.whatwg.org/#concept-collection): `query` recomputes
   // its items when the tree changed since the last read (op 920: the tree change counter), and
   // the collection's own index and named properties follow. No native DOM proxy, whose
@@ -549,7 +574,7 @@
   hooks.wrap('Node.insertBefore', (origInsert) => function (c, r) {
     if (!registry.size) return origInsert.call(this, c, r);
     c = adopt(c);
-    const nodes = c instanceof DocumentFragment ? c.childNodes : [c];
+    const nodes = c instanceof DocumentFragment ? Array.from(c.childNodes) : [c]; // (a live list empties on insert)
     const gone = nodes.flatMap((n) => customIn(n.__sarko_id));
     const out = origInsert.call(this, c, r);
     for (const el of gone) call(el, 'disconnectedCallback');
@@ -588,7 +613,7 @@
       set.call(this, v);
       for (const el of gone) call(el, 'disconnectedCallback');
       const connected = this.isConnected;
-      for (const n of this.childNodes) react(n.__sarko_id, connected);
+      for (const n of Array.from(this.childNodes)) react(n.__sarko_id, connected); // (callbacks may change it)
     });
   }
   // The same accessor (its fast setter runs the Element.innerHTML chain while observed).
@@ -1191,7 +1216,7 @@
   const wrapMethod = (key, f) => hooks.wrap(key, (orig) => function (a, b) { return f.call(this, orig, a, b); });
   wrapMethod('Node.insertBefore', function (orig, c, ref) {
     if (!regs.length) return orig.call(this, c, ref);
-    const nodes = c && c.nodeType === 11 ? c.childNodes : [c];
+    const nodes = c && c.nodeType === 11 ? Array.from(c.childNodes) : [c]; // (a live list empties on insert)
     const oldParent = c && c.nodeType !== 11 ? c.parentNode : null;
     const oldNext = oldParent ? c.nextSibling : null, oldPrev = oldParent ? c.previousSibling : null;
     const out = orig.call(this, c, ref);
@@ -1232,9 +1257,9 @@
         queue('characterData', this, { oldValue: old }, (o) => o.characterData);
         return;
       }
-      const removed = this.childNodes;
+      const removed = Array.from(this.childNodes);
       set.call(this, v);
-      queue('childList', this, { removedNodes: removed, addedNodes: this.childNodes }, child);
+      queue('childList', this, { removedNodes: removed, addedNodes: Array.from(this.childNodes) }, child);
     });
   }
   hooks.register();

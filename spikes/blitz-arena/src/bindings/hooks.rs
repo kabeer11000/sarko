@@ -121,6 +121,7 @@ pub unsafe fn mutated(obj: HandleObject) {
         let host = (*ctx_of(obj)).host;
         if !host.is_null() {
             crate::shadow::after_op(host as *mut crate::engine::Root);
+            crate::jsdom::flush_kids(host as *mut crate::engine::Root); // live child lists
         }
     }
 }

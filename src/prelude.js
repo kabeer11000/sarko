@@ -434,7 +434,7 @@
     insertAdjacentHTML(pos, html) {
       const tmp = document.createElement('div');
       tmp.innerHTML = html;
-      const nodes = tmp.childNodes;
+      const nodes = Array.from(tmp.childNodes); // childNodes is live: moving empties it
       if (pos === 'beforeend') nodes.forEach((n) => this.appendChild(n));
       else if (pos === 'afterbegin') { const f = this.firstChild; nodes.forEach((n) => this.insertBefore(n, f)); }
       else if (pos === 'beforebegin') this.before(...nodes);
