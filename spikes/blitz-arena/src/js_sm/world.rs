@@ -9,9 +9,11 @@
 //! process (the browser today) swap at each switch (49 KB copy, background tasks drained).
 //!
 //! Helper threads: SpiderMonkey hands every background task (GC sweeping/decommit, off-thread
-//! Ion compiles) to one worker we own, which runs it inside the live world's arena. Tasks are
-//! drained at the end of every engine entry, so none is in flight while a tab switches,
-//! navigates (arena reset) or hibernates.
+//! Ion compiles, source compression) to HELPERS workers we own, which run it inside the arena
+//! of the world that queued it. Tasks keep running after an engine entry returns (beside the
+//! page thread's layout and paint); they are drained before anything else could see their
+//! world or arena change: a world switch or creation (`park`), `freeze`, and every arena
+//! snapshot, reset or unmap (`arena::set_quiesce`).
 
 use super::{hooks, statics};
 use crate::arena;
@@ -137,6 +139,11 @@ pub fn prewarm() {
     process();
 }
 
+/// Background workers (SpiderMonkey's helper thread count). More than one enables off-thread
+/// source compression and lets GC tasks and Ion compiles run side by side. Fixed: the count is
+/// part of each world (saved with the tab), so every process must use the same.
+const HELPERS: usize = 3;
+
 fn process() -> &'static Process {
     PROCESS.get_or_init(|| {
         arena::outside(|| {
@@ -150,7 +157,8 @@ fn process() -> &'static Process {
             let layout = statics::layout(anchor()).unwrap_or_else(|e| panic!("SpiderMonkey statics: {e}"));
             let mut pristine = vec![0u8; layout.size()].into_boxed_slice();
             layout.save(&mut pristine);
-            start_worker();
+            (0..HELPERS).for_each(|_| start_worker());
+            arena::set_quiesce(drain);
             install_crash_reporter();
             Process { layout, pristine }
         })
@@ -228,7 +236,7 @@ pub fn create(slot: usize) -> *mut JSContext {
         unsafe {
             let t0 = std::time::Instant::now();
             assert!(mozjs::jsapi::glue::JS_Init(), "JS_Init");
-            set_helper_thread_task_callback(dispatch, 1, 8 << 20);
+            set_helper_thread_task_callback(dispatch, HELPERS, 8 << 20);
             let cx = mozjs::jsapi::JS_NewContext(33 << 20, std::ptr::null_mut());
             assert!(!cx.is_null(), "JS_NewContext");
             // Promise jobs: SpiderMonkey's own queue, drained by the backend (js::RunJobs).
@@ -343,8 +351,9 @@ fn start_worker() {
                     q = WAKE.wait(q).unwrap_or_else(|e| e.into_inner());
                 }
             };
-            // Safety: the task belongs to the live world, whose arena stays mapped until the
-            // page thread has drained (it never switches, resets or hibernates before that).
+            // Safety: the task belongs to the world of `slot`, which stays live and mapped until
+            // the page thread has drained (it drains before switching worlds, freezing, or
+            // snapshotting, resetting or unmapping any arena).
             arena::with_slot(slot, || unsafe { run_helper_thread_task(task as *mut c_void) });
             let mut q = lock();
             q.inflight -= 1;

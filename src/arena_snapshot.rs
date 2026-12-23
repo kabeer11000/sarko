@@ -406,6 +406,7 @@ impl Arena {
 
     /// Stamp the header for a snapshot; returns it with the slot base and the stored length.
     fn prepare(&self) -> (&'static mut Header, usize, usize) {
+        quiesce();
         let slot = self.slot();
         // Safety: the slot is mapped while `self` lives.
         let h = unsafe { header(slot) };

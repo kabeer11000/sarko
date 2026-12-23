@@ -107,6 +107,8 @@ unrelated).
 4. Keep `StyleThreading::Sequential` and `parallel-construct` off.
 
 ## 2026-12-14 additions (hazard check)
+- `arena::QUIESCE` (OnceLock<fn()>, src/arena.rs, 2026-12-23): fn pointer into the exe image, set
+  by js_sm::world at process setup (outside arenas) to `world::drain`. Safe.
 - `blitz_dom::SARKO_IMAGE_DECODER` (OnceLock<fn>): a fn pointer into the exe image (no ASLR), set
   in `engine::prewarm` before any arena is entered. Safe.
 - `blitz_html::SARKO_SCRIPTING` (AtomicBool): process-wide parser flag, no arena data. Safe.

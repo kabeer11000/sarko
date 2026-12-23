@@ -31,10 +31,11 @@ Stream `jsengine`, branch `agent/jsengine`. Builds and gates run on the build VM
     another tab's JS runs; at `freeze` (before hibernate) the world is saved into the arena; on
     the first entry after a revive (any process) a fresh JS_Init on pristine statics redoes the
     OS registrations (unwind table of the pool, whose pages are already in the slot), then the
-    tab's world is adopted. Background tasks (GC sweep/decommit, off-thread Ion) run on one
-    worker thread we own, inside the live world's arena, and are drained at the end of every
-    engine entry: nothing is in flight while a tab switches, navigates (arena reset) or
-    hibernates.
+    tab's world is adopted. Background tasks (GC sweep/decommit, off-thread Ion, source
+    compression) run on three worker threads we own, inside the arena of the world that queued
+    them, and may outlive the engine entry; they are drained before a world switch or creation,
+    at freeze, and before any arena snapshot, reset, unmap or audit (`arena::set_quiesce`):
+    nothing is in flight while a tab switches, navigates or hibernates.
   - With process per tab there is one world per process and swapping never happens; the
     browser today hosts several tabs per process, which this supports at the cost of a 49 KB
     copy per tab switch.
@@ -177,10 +178,9 @@ Owner decision 2026-12-14: SpiderMonkey only. What went and why:
 - (done) `Arena::used()` now excludes uncommitted space inside the bump region (reserve-only
   JIT pool and GC batches), via a VirtualQuery walk.
 - (done) Watchdog for SpiderMonkey, see "Building".
-- **Background work is drained at the end of every entry** (world.rs): off-thread Ion and
-  background sweeping cannot outlive a call. This is safe for arena reset, close and tab
-  switches, which the engine does without telling the backend. Upgrade path: a `js::discard(slot)`
-  hook before `Arena::reset`/drop, then drain only on switch or freeze.
+- (done 2026-12-23, perf-js) Background work outlives entries: drained only on world switch,
+  freeze, and through the arena's quiesce hook before snapshot/reset/unmap/audit; three
+  helper threads (tasks/perf-js.md round 6).
 - **Several tabs per process**: works through world swapping (49 KB copy, drain per switch).
   Process per tab (sarko_content, process stream) needs no swap. The patched-mozjs route for
   shared JS_Init is still in spidermonkey-arena.md "Deferred".
