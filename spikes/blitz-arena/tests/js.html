@@ -482,6 +482,15 @@ body { font-family: sans-serif; margin: 20px }
       return fetch(r).then((res) => res.json()).then((j) => c.text().then((t) => shape && j.ok === 1 && t === 'abc' && !p.bodyUsed && c.bodyUsed));
     })()),
     later('fetch arrayBuffer (binary body, Response.body reader)', (() => { const bin = 'data:application/octet-stream;base64,AP+AAX/+'; return fetch(bin).then((r) => r.arrayBuffer()).then((ab) => { const u = new Uint8Array(ab); return fetch(bin).then((r) => r.body.getReader().read()).then((c) => u.length === 6 && u[0] === 0 && u[1] === 255 && u[2] === 128 && u[5] === 254 && c.value[1] === 255); }); })()),
+    // Asynchronous WebAssembly compiles (a helper task waiting for its tier tasks) on the page
+    // and in a worker, and the worker's Web Crypto (Turnstile's worker uses both).
+    later('WebAssembly.instantiate (async) on the page and in a worker; crypto in workers', (() => {
+      const wasm = [0, 97, 115, 109, 1, 0, 0, 0, 1, 7, 1, 96, 2, 127, 127, 1, 127, 3, 2, 1, 0, 7, 7, 1, 3, 97, 100, 100, 0, 0, 10, 9, 1, 7, 0, 32, 0, 32, 1, 106, 11];
+      const page = WebAssembly.instantiate(new Uint8Array(wasm)).then((r) => r.instance.exports.add(2, 3) === 5);
+      const src = 'onmessage = (e) => WebAssembly.instantiate(new Uint8Array(e.data)).then((r) => crypto.subtle.digest("SHA-256", new Uint8Array([97, 98, 99])).then((d) => postMessage([r.instance.exports.add(4, 5), String(crypto), crypto.getRandomValues(new Uint32Array(2)).length, new Uint8Array(d)[0]])));';
+      const inWorker = new Promise((res) => { const w = new Worker(URL.createObjectURL(new Blob([src]))); w.onmessage = (e) => { w.terminate(); res(JSON.stringify(e.data) === '[9,"[object Crypto]",2,186]'); }; w.postMessage(wasm); });
+      return Promise.all([page, inWorker]).then((v) => v.every(Boolean));
+    })()),
     // Worker messages are trusted MessageEvents both ways (origin '', source null); the worker's
     // navigator reports the window's values (Cloudflare's challenge worker checks all of these).
     later('worker: trusted MessageEvents, WorkerNavigator matches navigator', new Promise((res) => {
