@@ -270,6 +270,28 @@ Reddit, 2 rounds alternating against 7ef4b3ae (PC loaded: base itself moved from
 82 = 82. No gain shown yet: the sibling restyles (10.2) restyle the same elements in the
 same flushes. Elements styled per load stay ~36.5k until 10.2 is done.
 
+### 12. Sibling-combinator invalidation keyed by the left compound (10.2)
+Stylo collects, per origin, the keys (class, id, tag, attribute name) of every compound left
+of `~`/`+` (`SarkoSiblingKeys`, rebuilt with the invalidation data, nested lists included);
+a keyless one under `>` is keyed by its parent's compound (Tailwind's
+`.space-x-md > :not([hidden]) ~ :not([hidden])`), any other keyless one (or `&`, or quirks
+mode) sets `any`. Blitz (`restyle_for_child_list_change`) skips the later-sibling restyle of
+an insertion unless `any`, the parent carries a parent key, or an inserted element or the
+element before them (whose `+` adjacency breaks) carries a sibling key. Removals and parents
+with `:nth-child()` (HAS_SLOW_SELECTOR_NTH, same flag: indexes move) keep the old behaviour;
+the first version missed the latter and WPT nth-child-in-shadow-root caught it.
+Checks: `--jstest` "sibling combinators follow insertions and removals" (93/0); WPT reftests
+css/selectors, css-cascade, css-counter-styles, css-nesting: 325/687, 0 regressions against
+baselines and 0 tests worse than 7ef4b3ae (292/687); gates --selftest, --jsrevive,
+--interaction, --anim, --forms, --media all pass.
+Reddit (one run each, stats): elements styled 39.1k, style 1025 ms, forced reflows 1296 ms
+(were ~36.5k / 1080-1400 / 1270-1690 across runs): the three ~300 ms whole-document
+traversals remain. They follow stylist rebuilds with neither a logged stylesheet
+invalidation nor a child-list hint, so the remaining suspect is
+`cascade_data_difference.layer_order_changed` (process_style restyles everything when a new
+sheet reorders @layer; Reddit's Tailwind sheets use layers). Next step: log that path, and if
+it is the cause, restyle only elements whose matched rules sit in the reordered layers.
+
 ## Overlap with other streams
 - tab-economy (event-driven loop): `App::anim_frames.due` is a reason to wake the loop for the
   next display frame (a frame due only to CSS animations; browser.rs resolves it with

@@ -412,6 +412,32 @@ body { font-family: sans-serif; margin: 20px }
     e.remove(); o.remove(); st.remove();
     return before && after;
   })());
+  check('sibling combinators follow insertions and removals', (() => {
+    const st = document.createElement('style');
+    st.textContent = '.sk ~ .t { color: rgb(1, 2, 3) } .sk ~ .t i { color: rgb(7, 8, 9) } .sa + .u { color: rgb(4, 5, 6) } .sp > :not([hidden]) ~ :not([hidden]) { color: rgb(9, 9, 1) }';
+    document.head.appendChild(st);
+    const box = document.createElement('div'); box.innerHTML = '<p class=t><i>i</i></p><p class=u>u</p>'; document.body.appendChild(box);
+    const [t, u] = box.children;
+    void box.offsetWidth; // the sheet is flushed before the insertions
+    const c = (e) => getComputedStyle(e).color;
+    const r0 = c(t) !== 'rgb(1, 2, 3)' && c(u) !== 'rgb(4, 5, 6)';
+    const k = document.createElement('b'); k.className = 'x sk'; box.prepend(k);
+    const r1 = c(t) === 'rgb(1, 2, 3)' && c(t.firstChild) === 'rgb(7, 8, 9)';
+    const sa = document.createElement('b'); sa.className = 'sa'; box.insertBefore(sa, u);
+    const r2 = c(u) === 'rgb(4, 5, 6)';
+    const plain = document.createElement('b'); box.insertBefore(plain, u); // breaks .sa + .u
+    const r3 = c(u) !== 'rgb(4, 5, 6)';
+    plain.remove();
+    const r4 = c(u) === 'rgb(4, 5, 6)';
+    k.remove();
+    const r5 = c(t) !== 'rgb(1, 2, 3)' && c(t.firstChild) !== 'rgb(7, 8, 9)';
+    const sp = document.createElement('div'); sp.className = 'sp'; sp.innerHTML = '<i>a</i>'; document.body.appendChild(sp);
+    void sp.offsetWidth;
+    const only = sp.firstChild, first = document.createElement('i'); sp.prepend(first); // keyless sibling compound under .sp >
+    const r6 = c(only) === 'rgb(9, 9, 1)' && c(first) !== 'rgb(9, 9, 1)';
+    sp.remove(); box.remove(); st.remove();
+    return r0 && r1 && r2 && r3 && r4 && r5 && r6;
+  })());
   check('getComputedStyle without layout, then layout', (() => {
     const st = document.createElement('style'); st.textContent = '.gcs1 { color: rgb(1, 2, 3); width: 40px; display: block }'; document.head.appendChild(st);
     const e = document.createElement('div'); document.body.appendChild(e);

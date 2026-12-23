@@ -948,6 +948,11 @@ impl Stylist {
         self.author_styles_enabled
     }
 
+    /// sarko patch: the sibling-combinator keys of every origin (`SarkoSiblingKeys`).
+    pub fn sarko_sibling_keys(&self) -> impl Iterator<Item = &SarkoSiblingKeys> {
+        self.cascade_data.iter_origins().map(|(data, _)| &data.sarko_sibling_keys)
+    }
+
     /// Iterate through all the cascade datas from the document.
     #[inline]
     pub fn iter_origins(&self) -> DocumentCascadeDataIter<'_> {
@@ -3427,6 +3432,10 @@ pub struct CascadeData {
     /// rare.)
     attribute_dependencies: PrecomputedHashSet<LocalName>,
 
+    /// sarko patch: what an element must carry to change, by being inserted or removed, what
+    /// sibling combinators (`A ~ B`, `A + B`) match among its later siblings.
+    sarko_sibling_keys: SarkoSiblingKeys,
+
     /// The classes that appear in the selector list of
     /// :nth-child(... of <selector list>). Used to avoid restyling siblings of
     /// an element when an irrelevant class changes.
@@ -3571,6 +3580,7 @@ impl CascadeData {
             nth_of_custom_state_dependencies: PrecomputedHashSet::default(),
             nth_of_state_dependencies: ElementState::empty(),
             attribute_dependencies: PrecomputedHashSet::default(),
+            sarko_sibling_keys: SarkoSiblingKeys::default(),
             state_dependencies: ElementState::empty(),
             non_link_visited_dependency: false,
             document_state_dependencies: DocumentState::empty(),
@@ -4053,6 +4063,11 @@ impl CascadeData {
                     None,
                     None,
                 )?;
+                if quirks_mode == QuirksMode::Quirks {
+                    self.sarko_sibling_keys.any = true; // case-insensitive classes and ids
+                } else {
+                    self.sarko_sibling_keys.collect(&rule.selector);
+                }
                 let mut needs_revalidation = false;
                 let mut visitor = StylistSelectorVisitor {
                     passed_rightmost_selector: false,
@@ -4878,6 +4893,7 @@ impl CascadeData {
         self.relative_selector_invalidation_map.clear();
         self.additional_relative_selector_invalidation_map.clear();
         self.attribute_dependencies.clear();
+        self.sarko_sibling_keys = SarkoSiblingKeys::default();
         self.container_attr_function_dependencies.clear();
         self.container_unparsed_attr_function_dependency = ContainerAttributeDependencyKind::None;
         self.nth_of_attribute_dependencies.clear();
@@ -5260,5 +5276,110 @@ fn in_effect(
                 .find_map(|(data, _)| data.extra_data.counter_styles.get(name))
                 .map(|rule| rule.read_with(guard).to_css_string(guard).into()),
         ),
+    }
+}
+
+/// sarko patch: the keys (class, id, tag, attribute name) of every compound to the left of a
+/// sibling combinator, in any rule, nested selector lists included. An element without any
+/// of them cannot match such a compound, so inserting it cannot change what `A ~ B` or
+/// `A + B` match among its later siblings (for `+`, the element before it, whose adjacency
+/// it breaks, must be checked too). A keyless such compound under a child combinator
+/// (Tailwind's `.space-x-md > :not([hidden]) ~ :not([hidden])`) is keyed by its parent's
+/// compound instead. `any`: a keyless compound that cannot be keyed either way.
+#[derive(Clone, Debug, Default, MallocSizeOf)]
+pub struct SarkoSiblingKeys {
+    /// Some sibling-left compound has no key: every insertion counts.
+    pub any: bool,
+    /// Keys an inserted element (or the one before it) must carry.
+    pub sibling: SarkoKeys,
+    /// Keys the parent of the insertion must carry.
+    pub parent: SarkoKeys,
+}
+
+/// sarko patch: a set of simple-selector keys (`SarkoSiblingKeys`).
+#[derive(Clone, Debug, Default, MallocSizeOf)]
+pub struct SarkoKeys {
+    /// Class names.
+    pub classes: PrecomputedHashSet<Atom>,
+    /// Ids.
+    pub ids: PrecomputedHashSet<Atom>,
+    /// Tag names (as written and lower-cased).
+    pub local_names: PrecomputedHashSet<LocalName>,
+    /// Attribute names (as written and lower-cased).
+    pub attrs: PrecomputedHashSet<LocalName>,
+}
+
+impl SarkoKeys {
+    fn key(&mut self, component: &Component<SelectorImpl>) -> bool {
+        let _ = match *component {
+            Component::Class(ref c) => self.classes.insert(c.0.clone()),
+            Component::ID(ref i) => self.ids.insert(i.0.clone()),
+            Component::LocalName(ref n) => {
+                self.local_names.insert(n.name.clone()) | self.local_names.insert(n.lower_name.clone())
+            },
+            Component::AttributeInNoNamespaceExists { ref local_name, ref local_name_lower } => {
+                self.attrs.insert(local_name.clone()) | self.attrs.insert(local_name_lower.clone())
+            },
+            Component::AttributeInNoNamespace { ref local_name, .. } => self.attrs.insert(local_name.clone()),
+            Component::AttributeOther(ref a) => {
+                self.attrs.insert(a.local_name.clone()) | self.attrs.insert(a.local_name_lower.clone())
+            },
+            _ => return false,
+        };
+        true
+    }
+}
+
+impl SarkoSiblingKeys {
+    fn collect(&mut self, selector: &Selector<SelectorImpl>) {
+        let mut iter = selector.iter();
+        let mut sibling_left = false;
+        // The previous compound was a keyless sibling-left one under `>`: key by this one.
+        let mut parent_of_keyless = false;
+        loop {
+            let (mut keyed, mut parent_keyed) = (false, false);
+            for component in &mut iter {
+                if sibling_left {
+                    keyed |= self.sibling.key(component);
+                }
+                if parent_of_keyless {
+                    parent_keyed |= self.parent.key(component);
+                }
+                self.nested(component);
+            }
+            if parent_of_keyless && !parent_keyed {
+                self.any = true;
+            }
+            let keyless = sibling_left && !keyed;
+            match iter.next_sequence() {
+                Some(combinator) => {
+                    parent_of_keyless = keyless && combinator == Combinator::Child;
+                    if keyless && !parent_of_keyless {
+                        self.any = true;
+                    }
+                    sibling_left = combinator.is_sibling();
+                },
+                None => {
+                    if keyless {
+                        self.any = true;
+                    }
+                    break;
+                },
+            }
+        }
+    }
+
+    fn nested(&mut self, component: &Component<SelectorImpl>) {
+        match *component {
+            Component::Negation(ref list) | Component::Is(ref list) | Component::Where(ref list) => {
+                list.slice().iter().for_each(|s| self.collect(s))
+            },
+            Component::NthOf(ref nth) => nth.selectors().iter().for_each(|s| self.collect(s)),
+            Component::Has(ref list) => list.iter().for_each(|r| self.collect(&r.selector)),
+            Component::Slotted(ref s) | Component::Host(Some(ref s)) => self.collect(s),
+            // A nesting selector stands for selectors not seen here.
+            Component::ParentSelector => self.any = true,
+            _ => {},
+        }
     }
 }
