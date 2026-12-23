@@ -13,7 +13,7 @@ use blitz_arena::common;
 use blitz_arena::engine::*;
 use blitz_arena::input::{CursorIcon, Mods};
 use blitz_arena::net;
-use minifb::{CursorStyle, Key, KeyRepeat, MouseButton, MouseMode, Window, WindowOptions};
+use minifb::{CursorStyle, Key, MouseButton, MouseMode, Window, WindowOptions};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -30,7 +30,7 @@ static GLOBAL: arena::Router = arena::Router;
 /// Elsewhere minifb's defaults until a native layer exists (tasks/linux-port.md).
 #[cfg(windows)]
 mod os_win {
-    pub use blitz_arena::chrome::win::{dark_theme, restore_placement, save_placement, title_bar, wait_input};
+    pub use blitz_arena::chrome::win::{dark_theme, restore_placement, save_placement, title_bar, wait_input, wait_keys};
     pub use blitz_arena::dnd::os::register as register_drops;
     pub use blitz_arena::embed::win::{dpi_aware, dpi_scale};
 }
@@ -47,6 +47,9 @@ mod os_win {
     pub fn dpi_aware() {}
     pub fn wait_input(ms: u32) {
         std::thread::sleep(std::time::Duration::from_millis(ms as u64));
+    }
+    pub fn wait_keys(ms: u32) {
+        wait_input(ms);
     }
     pub fn dpi_scale(_: isize) -> f64 {
         1.0
@@ -78,6 +81,20 @@ fn idle_update(window: &mut Window, t_frame: Instant, js_due: Option<f64>, poll:
     window.set_target_fps(0);
     window.update();
     window.set_target_fps(60); // paces painted frames without a vsync wait (CPU renderer)
+}
+
+/// Show a CPU-rendered frame and pace painted frames to 60 Hz from the turn's start `t_frame`,
+/// waiting for the rest of the frame unless a key arrives. minifb's limiter slept out that rest
+/// after pumping messages, so a key pressed meanwhile reached the page up to a frame later.
+fn present_cpu(window: &mut Window, px: &[u32], w: usize, h: usize, t_frame: Instant) -> bool {
+    window.set_target_fps(0);
+    let ok = window.update_with_buffer(px, w, h).is_ok();
+    window.set_target_fps(60);
+    let left = Duration::from_micros(16_667).saturating_sub(t_frame.elapsed());
+    if !left.is_zero() {
+        os_win::wait_keys(left.as_millis() as u32);
+    }
+    ok
 }
 
 fn wait_loaded(app: &mut App, secs: u64) {
@@ -516,6 +533,64 @@ fn selftest_run(app: &mut App, child: bool) {
 }
 
 /// DOM KeyboardEvent (key, code) of a non-character key.
+/// Keyboard input in the order the window received it: characters (WM_CHAR) and key presses
+/// and releases, one press per WM_KEYDOWN, the OS autorepeat included. minifb's
+/// get_keys_pressed(KeyRepeat::Yes) instead reported keys down at update() time with its own
+/// repeat clock (250 ms delay, a press per 25 ms half-period crossed between two updates): held
+/// keys repeated unevenly and not at the user's OS rate, and a tap shorter than a loop turn
+/// was lost.
+#[derive(Clone, Copy)]
+enum KeyEv {
+    Char(u32),
+    Down(Key),
+    Up(Key),
+}
+type KeyInput = std::rc::Rc<std::cell::RefCell<Vec<KeyEv>>>;
+
+struct Sink(KeyInput);
+
+impl minifb::InputCallback for Sink {
+    fn add_char(&mut self, c: u32) {
+        self.0.borrow_mut().push(KeyEv::Char(c));
+    }
+    fn set_key_state(&mut self, key: Key, down: bool) {
+        self.0.borrow_mut().push(if down { KeyEv::Down(key) } else { KeyEv::Up(key) });
+    }
+}
+
+/// A loop turn's keyboard input, in order: typed text (runs of characters, control characters
+/// dropped), key presses, key releases.
+enum Seg {
+    Text(String),
+    Down(Key),
+    Up(Key),
+}
+
+/// Take the input received since the last turn as ordered segments. Order matters when a page
+/// is slow and a turn collects several keys ("abc", Enter, "def" must not become "abcd", Enter,
+/// "ef"). The space a Space press types goes before the press, so the page has taken (or not)
+/// the text when the shell decides whether Space scrolls.
+fn take_input(input: &KeyInput) -> Vec<Seg> {
+    let mut out: Vec<Seg> = Vec::new();
+    for ev in std::mem::take(&mut *input.borrow_mut()) {
+        match ev {
+            KeyEv::Char(c) => {
+                let Some(c) = char::from_u32(c).filter(|c| !c.is_control()) else { continue };
+                let space_key = c == ' ' && matches!(out.last(), Some(Seg::Down(Key::Space)));
+                let key = if space_key { out.pop() } else { None };
+                match out.last_mut() {
+                    Some(Seg::Text(t)) => t.push(c),
+                    _ => out.push(Seg::Text(c.to_string())),
+                }
+                out.extend(key);
+            }
+            KeyEv::Down(k) => out.push(Seg::Down(k)),
+            KeyEv::Up(k) => out.push(Seg::Up(k)),
+        }
+    }
+    out
+}
+
 fn dom_key(k: Key) -> Option<(&'static str, &'static str)> {
     Some(match k {
         Key::Enter => ("Enter", "Enter"),
@@ -824,13 +899,7 @@ fn run() {
     let dark = os_win::dark_theme(&dir);
     os_win::title_bar(hwnd, dark);
     window.set_target_fps(60);
-    let input = std::rc::Rc::new(std::cell::RefCell::new(Vec::<u32>::new()));
-    struct Sink(std::rc::Rc<std::cell::RefCell<Vec<u32>>>);
-    impl minifb::InputCallback for Sink {
-        fn add_char(&mut self, c: u32) {
-            self.0.borrow_mut().push(c);
-        }
-    }
+    let input = KeyInput::default();
     window.set_input_callback(Box::new(Sink(input.clone())));
     blitz_arena::input::set_clipboard_owner(hwnd);
     os_win::register_drops(hwnd); // drops from other applications (src/dnd)
@@ -933,10 +1002,8 @@ fn run() {
         let shift = window.is_key_down(Key::LeftShift) || window.is_key_down(Key::RightShift);
         let alt = window.is_key_down(Key::LeftAlt) || window.is_key_down(Key::RightAlt);
         let mods = Mods { ctrl, shift, alt };
-        let chars: Vec<u32> = std::mem::take(&mut *input.borrow_mut());
-        let typed: String = chars.into_iter().filter_map(char::from_u32).filter(|c| !c.is_control()).collect();
         // Typed text goes to the address bar or find field while editing them, else to the
-        // page (before the key loop, so Space only scrolls when the page did not take it).
+        // page; keys and text in the order they were typed (take_input).
         let mut page_took_text = false;
         if auth.is_none() {
             if let Some((tab, ch)) = blitz_arena::forms::take_auth_prompt() {
@@ -945,24 +1012,42 @@ fn run() {
                 auth = Some((tab, ch, String::new()));
             }
         }
-        if let Some((_, _, typed_secret)) = &mut auth {
-            if !ctrl {
-                typed_secret.push_str(&typed);
-            }
-            // Show the user name, mask the password.
-            let shown = match typed_secret.split_once(':') {
-                Some((u, p)) => format!("{u}:{}", "*".repeat(p.chars().count())),
-                None => typed_secret.clone(),
+        for seg in take_input(&input) {
+            let key = match seg {
+                Seg::Text(typed) => {
+                    page_took_text = false;
+                    if let Some((_, _, typed_secret)) = &mut auth {
+                        if !ctrl {
+                            typed_secret.push_str(&typed);
+                        }
+                        // Show the user name, mask the password.
+                        let shown = match typed_secret.split_once(':') {
+                            Some((u, p)) => format!("{u}:{}", "*".repeat(p.chars().count())),
+                            None => typed_secret.clone(),
+                        };
+                        app.shell.caret = shown.chars().count();
+                        app.shell.select_all = false;
+                        app.edit = Some(shown);
+                        app.chrome_dirty = true;
+                    } else if ctrl == alt && !app.shell_text(&typed) {
+                        // Ctrl+Alt is AltGr on Windows: its characters (@, {, euro on many
+                        // layouts) are text.
+                        page_took_text = app.text_input(&typed);
+                    }
+                    continue;
+                }
+                Seg::Up(key) => {
+                    if app.edit.is_none() && !app.shell.find.as_ref().is_some_and(|f| f.focused) {
+                        if let Some((k, code)) = dom_key(key) {
+                            app.key_up(k, code, mods);
+                        }
+                    }
+                    continue;
+                }
+                Seg::Down(key) => key,
             };
-            app.shell.caret = shown.chars().count();
-            app.shell.select_all = false;
-            app.edit = Some(shown);
-            app.chrome_dirty = true;
-        } else if ctrl == alt && !typed.is_empty() && !app.shell_text(&typed) {
-            // Ctrl+Alt is AltGr on Windows: its characters (@, {, euro on many layouts) are text.
-            page_took_text = app.text_input(&typed);
-        }
-        for key in window.get_keys_pressed(KeyRepeat::Yes) {
+            // Whether the text typed just before this press (a Space's space) went to the page.
+            let page_took_text = std::mem::take(&mut page_took_text);
             if let Some((tab, ch, secret)) = &mut auth {
                 match key {
                     Key::Enter | Key::NumPadEnter => {
@@ -1012,13 +1097,6 @@ fn run() {
                     Key::Home => app.scroll_by(-1e9),
                     Key::End => app.scroll_by(1e9),
                     _ => {}
-                }
-            }
-        }
-        if app.edit.is_none() && !app.shell.find.as_ref().is_some_and(|f| f.focused) {
-            for key in window.get_keys_released() {
-                if let Some((k, code)) = dom_key(key) {
-                    app.key_up(k, code, mods);
                 }
             }
         }
@@ -1212,7 +1290,7 @@ fn run() {
                 blitz_arena::framelog::turn(t_frame.elapsed());
                 let t_present = Instant::now();
                 let ok = match r.present() {
-                    Some(px) => window.update_with_buffer(px, w, h).is_ok(),
+                    Some(px) => present_cpu(&mut window, px, w, h, t_frame),
                     None => {
                         // Window surface: present() waits for vsync, which paces painted frames.
                         // minifb's sleep limiter on top beats against it (uneven frame times
@@ -1288,7 +1366,7 @@ fn run() {
             buf[..n].copy_from_slice(&app.chrome_buf[..n]);
         }
         if painted {
-            if window.update_with_buffer(&buf, app.w, app.h).is_err() {
+            if !present_cpu(&mut window, &buf, app.w, app.h, t_frame) {
                 break;
             }
             app.shell.stats.frame(t_frame.elapsed().as_secs_f64() * 1000.0);
@@ -1299,4 +1377,26 @@ fn run() {
     os_win::save_placement(&dir, hwnd);
     app.save_session();
     drop(statics);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn take_input_keeps_order_and_puts_space_text_first() {
+        let input = KeyInput::default();
+        let evs = [KeyEv::Char('a' as u32), KeyEv::Char('b' as u32), KeyEv::Down(Key::Enter), KeyEv::Char('\r' as u32), KeyEv::Up(Key::Enter), KeyEv::Char('c' as u32), KeyEv::Down(Key::Space), KeyEv::Char(' ' as u32), KeyEv::Char('d' as u32)];
+        input.borrow_mut().extend(evs);
+        let got: Vec<String> = take_input(&input)
+            .into_iter()
+            .map(|s| match s {
+                Seg::Text(t) => format!("T{t}"),
+                Seg::Down(k) => format!("D{k:?}"),
+                Seg::Up(k) => format!("U{k:?}"),
+            })
+            .collect();
+        assert_eq!(got, ["Tab", "DEnter", "UEnter", "Tc ", "DSpace", "Td"]);
+        assert!(input.borrow().is_empty());
+    }
 }

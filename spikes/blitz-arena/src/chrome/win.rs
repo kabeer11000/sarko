@@ -6,7 +6,7 @@ use std::path::Path;
 #[cfg(windows)]
 use windows_sys::Win32::Foundation::{HWND, RECT};
 #[cfg(windows)]
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, QS_ALLINPUT, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWNORMAL, SetWindowPlacement, WINDOWPLACEMENT};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, QS_ALLINPUT, QS_KEY, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWNORMAL, SetWindowPlacement, WINDOWPLACEMENT};
 
 #[cfg(windows)]
 /// Block until this thread's windows have input or other messages, or `ms` pass. The idle
@@ -15,6 +15,14 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, MWMO_INPUT
 pub fn wait_input(ms: u32) {
     // SAFETY: no handles; waits on the calling thread's message queue.
     unsafe { MsgWaitForMultipleObjectsEx(0, std::ptr::null(), ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
+}
+
+/// Block until a key message arrives or `ms` pass: paces painted frames (the CPU renderers'
+/// 60 Hz) without delaying typing, which minifb's limiter slept through (up to a frame).
+#[cfg(windows)]
+pub fn wait_keys(ms: u32) {
+    // SAFETY: no handles; waits on the calling thread's message queue.
+    unsafe { MsgWaitForMultipleObjectsEx(0, std::ptr::null(), ms, QS_KEY, MWMO_INPUTAVAILABLE) };
 }
 
 /// The window an idle loop waits on (`wait_input`); 0 = none.
@@ -129,6 +137,9 @@ pub fn save_placement(dir: &Path, hwnd: usize) {
 mod other {
     pub fn wait_input(ms: u32) {
         std::thread::sleep(std::time::Duration::from_millis(ms as u64));
+    }
+    pub fn wait_keys(ms: u32) {
+        wait_input(ms);
     }
     pub fn minimized(_hwnd: usize) -> bool {
         false
