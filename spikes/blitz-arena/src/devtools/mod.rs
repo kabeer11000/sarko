@@ -174,7 +174,19 @@ impl crate::net::Interceptor for Tap {
         let id = format!("{}.{}", req.tab, req.req);
         match res {
             Ok(r) => {
-                let headers: serde_json::Map<String, serde_json::Value> = r.headers.iter().map(|(k, v)| (k.clone(), v.clone().into())).collect();
+                // Repeated headers (Set-Cookie) joined with newlines, as Chromium reports them.
+                let mut headers = serde_json::Map::new();
+                for (k, v) in &r.headers {
+                    match headers.get_mut(k) {
+                        Some(serde_json::Value::String(s)) => {
+                            s.push('\n');
+                            s.push_str(v);
+                        }
+                        _ => {
+                            headers.insert(k.clone(), v.clone().into());
+                        }
+                    }
+                }
                 let mime = r.content_type.split(';').next().unwrap_or("").trim().to_string();
                 net_event(
                     req.tab,
