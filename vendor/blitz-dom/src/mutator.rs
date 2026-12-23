@@ -902,9 +902,19 @@ impl DocumentMutator<'_> {
         ) {
             hint |= RestyleHint::RESTYLE_SELF;
         }
+        // sarko patch: an insertion changes later siblings' sibling-combinator matches only if
+        // an inserted element, or the element before them (`+` adjacency), carries a key of a
+        // compound left of a sibling combinator. Reddit inserted into a <slot> holding ~7500
+        // elements under Tailwind's `.x.hidden ~ *`, restyling all of them each time.
+        // `:nth-child()` sets the same flag (plus HAS_SLOW_SELECTOR_NTH): every insertion moves
+        // later siblings' indexes, whatever the inserted element carries.
+        let siblings = flags.contains(ElementSelectorFlags::HAS_SLOW_SELECTOR_LATER_SIBLINGS)
+            && (changed.is_empty()
+                || flags.contains(ElementSelectorFlags::HAS_SLOW_SELECTOR_NTH)
+                || self.sarko_sibling_relevant(parent_id, &parent.children, &changed));
         // A change with no earlier element sibling restyles all children with one hint rather
         // than hinting each later sibling, so inserting or removing at the front stays linear.
-        let front_change = flags.contains(ElementSelectorFlags::HAS_SLOW_SELECTOR_LATER_SIBLINGS)
+        let front_change = siblings
             && !parent.children[..changed.start]
                 .iter()
                 .any(|id| self.doc.nodes[*id].is_element());
@@ -924,7 +934,7 @@ impl DocumentMutator<'_> {
             hint |= RestyleHint::RESTYLE_DESCENDANTS;
         } else {
             let children = mem::take(&mut self.doc.nodes[parent_id].children);
-            let later = if flags.contains(ElementSelectorFlags::HAS_SLOW_SELECTOR_LATER_SIBLINGS) {
+            let later = if siblings {
                 changed.end..children.len()
             } else {
                 0..0
@@ -963,6 +973,36 @@ impl DocumentMutator<'_> {
         // The traversal only descends into an element flagged as having dirty descendants.
         parent.set_dirty_descendants();
         parent.mark_ancestors_dirty();
+    }
+
+    /// sarko patch: whether inserting `children[changed]` under `parent` can change what
+    /// sibling combinators match among later siblings (`Stylist::sarko_sibling_keys`). Rules
+    /// added since the last style flush are not in the keys yet; their insertion invalidates
+    /// by their own subject.
+    fn sarko_sibling_relevant(&self, parent: NodeId, children: &[NodeId], changed: &Range<usize>) -> bool {
+        fn carries(keys: &style::stylist::SarkoKeys, el: &ElementData) -> bool {
+            keys.local_names.contains(&el.name.local)
+                || el.attrs.iter().any(|a| {
+                    keys.attrs.contains(&a.name.local)
+                        || (a.name.local == local_name!("id") && keys.ids.contains(&style::Atom::from(&*a.value)))
+                        || (a.name.local == local_name!("class")
+                            && a.value.split_ascii_whitespace().any(|c| keys.classes.contains(&style::Atom::from(c))))
+                })
+        }
+        let stylist = &self.doc.stylist;
+        if stylist.sarko_sibling_keys().any(|k| k.any) {
+            return true;
+        }
+        if let Some(el) = self.doc.nodes[parent].element_data() {
+            if stylist.sarko_sibling_keys().any(|k| carries(&k.parent, el)) {
+                return true;
+            }
+        }
+        let prev = children[..changed.start].iter().rev().find(|id| self.doc.nodes[**id].is_element());
+        children[changed.clone()].iter().chain(prev).any(|id| {
+            let Some(el) = self.doc.nodes[*id].element_data() else { return false };
+            stylist.sarko_sibling_keys().any(|k| carries(&k.sibling, el))
+        })
     }
 
     // Tree mutation methods
