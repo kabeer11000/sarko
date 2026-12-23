@@ -292,6 +292,25 @@ invalidation nor a child-list hint, so the remaining suspect is
 sheet reorders @layer; Reddit's Tailwind sheets use layers). Next step: log that path, and if
 it is the cause, restyle only elements whose matched rules sit in the reordered layers.
 
+### 13. The whole-page restyles were sarko's own slot composition
+Not @layer: temporary logging showed `layer_order_changed` never true on Reddit, and no
+snapshot invalidation over 150 descendants. Logging moves of styled subtrees found it:
+`shadow::distribute` / `hold_unassigned` detached every child of a slot (or of the
+unassigned holder) and re-appended all of them whenever the wanted list changed, and a moved
+styled subtree is restyled in full (mutator: everything above it changed). On Reddit a slot
+under `devvit-wrapper` holds a 6180-element `div` plus the 712-element header, re-appended
+whenever one more light child was assigned. `sync_children` now moves only the nodes out of
+place (removes the unwanted, then walks the wanted list inserting only mismatches).
+Reddit, one run with stats: elements styled 39.1k -> 29.8k, style 1025 -> 667 ms, forced
+reflows 1296 -> 884 ms; two whole-document traversals remain (one a font recascade).
+A/B against 7ef4b3ae, 2 rounds: load 6443 -> 5916 ms (base [5136, 7750], new [5763, 6069];
+Edge 1283), private memory 670 -> 620 MB (ranges apart), idle 168 -> 167, vis 82 = 82.
+Checks: WPT shadow-dom 9027/9686, identical to a build of the same tree without the change
+(0 subtests differ); --jstest 95/0; gates --selftest, --jsrevive, --interaction, --anim,
+--forms, --media pass. Found on the way: 4 shadow-dom subtests (focus-navigation radio,
+focus-within-shadow, click-focus-slot-ancestor, active-element test-002) pass on 7ef4b3ae
+and fail on master since then, independent of this change.
+
 ## Overlap with other streams
 - tab-economy (event-driven loop): `App::anim_frames.due` is a reason to wake the loop for the
   next display frame (a frame due only to CSS animations; browser.rs resolves it with
