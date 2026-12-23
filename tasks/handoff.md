@@ -61,6 +61,9 @@
   1/1024 px + 4 px atlas alignment; CPU raster +2..7%): css-text 1074 -> 1146, order check 0 diffs.
 - OPEN: reftests under 6 jobs on a loaded machine swing by hundreds (CSS2 3747 / 4790 / 4939; tests pass
   alone). Stream reftest-stable investigating capture timing.
+- tab-economy r4 d1a22736: images stay encoded in the arena, decoded at paint time at display size into an
+  outside cache (256 MB, 5 s sweep): wikipedia 7.6 MB pixels -> 0, guardian snapshot 117 -> 107 MB.
+  Undecodable body now fires load (was error). SARKO_LAZY_IMAGES=0 for A/B.
 - Owner approved perf tricks (tasks/perf-rules.md): streams tab-economy (background tabs, image
   decode/discard, template arena) and caches (page-script stencils, process-wide glyph/shaping caches,
   struct shrinking, timer coalescing). Content blocking needs owner approval.
