@@ -26,8 +26,9 @@ pub const MAX_SLOTS: usize = 64;
 const GRAN: usize = 64 * 1024; // Windows allocation granularity; snapshot chunk size
 const COMMIT_CHUNK: usize = 1 << 20;
 const MAGIC: u64 = u64::from_le_bytes(*b"SARKOTAB");
-const VERSION: u32 = 4;
-const HDR: usize = 16; // per-allocation header: [block_size, offset_from_block_start]
+// 5: small blocks have no header (size-class runs + a page table); v4 files are rejected.
+const VERSION: u32 = 5;
+const HDR: usize = 16; // per-allocation header of large blocks: [block_size, offset_from_block_start]
 const NONE: usize = usize::MAX;
 
 const CLASSES: [usize; 40] = [
@@ -37,6 +38,26 @@ const CLASSES: [usize; 40] = [
 ];
 const MAX_SMALL: usize = 32768;
 const PAGE: usize = 4096;
+
+/// Bytes of the run that blocks of `size` are carved from: the smallest page multiple that
+/// holds whole blocks with at most 1/8 of it left over (one page for most classes <= 1 KiB).
+const fn run_bytes(size: usize) -> usize {
+    let mut n = PAGE;
+    while n < size || (n % size) * 8 > n {
+        n += PAGE;
+    }
+    n
+}
+
+const RUN: [usize; CLASSES.len()] = {
+    let mut r = [0; CLASSES.len()];
+    let mut i = 0;
+    while i < CLASSES.len() {
+        r[i] = run_bytes(CLASSES[i]);
+        i += 1;
+    }
+    r
+};
 
 #[repr(C)]
 struct Header {
@@ -56,9 +77,17 @@ struct Header {
     // Embedder-owned words, saved with the arena: 0 atom table, 1 counters, 2 forms, 3 web,
     // 4 SpiderMonkey world (js_sm/world.rs).
     user: [usize; 8],
+    // v5: per class, the not yet handed out part [run_next, run_end) of its newest run.
+    run_next: [usize; CLASSES.len()],
+    run_end: [usize; CLASSES.len()],
+    // v5: one byte per page of the slot from its base, class + 1 for pages of small-block runs,
+    // else 0 (pages past `table_len` are 0). Starts in the rest of the header's page.
+    table: usize,
+    table_len: usize,
 }
 
 const HEADER_SIZE: usize = (std::mem::size_of::<Header>() + 15) & !15;
+const _: () = assert!(HEADER_SIZE + 1024 <= PAGE, "the first page table needs room in the header's page");
 
 // ---------------------------------------------------------------------------------------
 // Page states (snapshot page table, OS queries): 0 = not committed, else the Win32 PAGE_*
@@ -146,43 +175,105 @@ unsafe fn bump(h: &mut Header, slot: usize, size: usize, align: usize) -> usize 
     slot_base(slot) + start
 }
 
-/// Returns a block address and its real size (0 when the slot is full).
-unsafe fn alloc_block(h: &mut Header, slot: usize, need: usize) -> (usize, usize) {
-    if need <= MAX_SMALL {
-        let c = CLASSES.partition_point(|&s| s < need);
-        let size = CLASSES[c];
-        let head = h.free[c];
-        if head != 0 {
-            h.free[c] = unsafe { *(head as *const usize) };
-            return (head, size);
-        }
-        let b = unsafe { bump(h, slot, size, 16) };
-        if b != 0 {
-            return (b, size);
-        }
-        // Slot full: refill this class from a free large block instead of failing (the
-        // carved run stays small-class memory for good).
-        let (run, len) = unsafe { take_large(h, SMALL_REFILL.max(size)) };
-        if run == 0 {
-            return (0, 0);
-        }
-        let n = len / size;
-        for k in (1..n).rev() {
-            let blk = run + k * size;
-            unsafe { *(blk as *mut usize) = h.free[c] };
-            h.free[c] = blk;
-        }
-        return (run, size);
+// Small blocks (<= MAX_SMALL) have no header: they are carved from runs that hold one size
+// class, and the page table (`Header::table`) maps each run page to its class, which is all
+// free and `usable` need. Large blocks are page multiples with a 16-byte [size, offset] header.
+
+/// The size class serving `size` bytes at `align`: blocks sit at run start + k * class size
+/// with run starts page aligned, so a class that is a multiple of `align` keeps them aligned.
+fn small_class(size: usize, align: usize) -> Option<usize> {
+    if align <= 16 {
+        let c = CLASSES.partition_point(|&s| s < size);
+        (c < CLASSES.len()).then_some(c)
+    } else if align <= PAGE {
+        CLASSES.iter().position(|&s| s >= size && s % align == 0)
+    } else {
+        None
     }
+}
+
+/// Class of the small block at `ptr` in `slot`, None for a large block.
+unsafe fn class_of(h: &Header, slot: usize, ptr: usize) -> Option<usize> {
+    let i = (ptr - slot_base(slot)) / PAGE;
+    if i >= h.table_len {
+        return None;
+    }
+    match unsafe { *((h.table + i) as *const u8) } {
+        0 => None,
+        c => Some(c as usize - 1),
+    }
+}
+
+/// Mark the pages of a new run as class `c`, growing the page table first if it is too
+/// short. False when the slot has no room for a longer table.
+unsafe fn mark_run(h: &mut Header, slot: usize, run: usize, len: usize, c: usize) -> bool {
+    let first = (run - slot_base(slot)) / PAGE;
+    let end = first + len / PAGE;
+    if end > h.table_len {
+        let want = round_up(end.max(h.table_len * 2), PAGE);
+        let (block, size) = unsafe { alloc_large(h, slot, want + HDR) };
+        if block == 0 {
+            return false;
+        }
+        let new = block + HDR;
+        unsafe {
+            *((new - 16) as *mut usize) = size;
+            *((new - 8) as *mut usize) = HDR;
+            // Recycled large blocks are not zero: the part past the old table must be.
+            std::ptr::copy_nonoverlapping(h.table as *const u8, new as *mut u8, h.table_len);
+            std::ptr::write_bytes((new + h.table_len) as *mut u8, 0, want - h.table_len);
+        }
+        let old = h.table;
+        h.table = new;
+        h.table_len = want;
+        // The first table lives in the header's page, not in a block of its own.
+        if old != slot_base(slot) + HEADER_SIZE {
+            let (ob, os) = unsafe { block_of(old) };
+            unsafe { free_large(h, slot, ob, os) };
+        }
+    }
+    unsafe { std::ptr::write_bytes((h.table + first) as *mut u8, c as u8 + 1, end - first) };
+    true
+}
+
+/// A block of class `c`: from its free list, else the rest of its newest run, else a new run.
+unsafe fn alloc_small(h: &mut Header, slot: usize, c: usize) -> usize {
+    let size = CLASSES[c];
+    let head = h.free[c];
+    if head != 0 {
+        h.free[c] = unsafe { *(head as *const usize) };
+        return head;
+    }
+    if h.run_next[c] != 0 && h.run_next[c] + size <= h.run_end[c] {
+        let b = h.run_next[c];
+        h.run_next[c] += size;
+        return b;
+    }
+    let mut len = RUN[c];
+    let mut run = unsafe { bump(h, slot, len, PAGE) };
+    if run == 0 {
+        // Slot full: a run from a free large block (it stays small-class memory for good).
+        (run, len) = unsafe { take_large(h, len) };
+        if run == 0 {
+            return 0;
+        }
+    }
+    if !unsafe { mark_run(h, slot, run, len, c) } {
+        return 0; // ponytail: the run leaks; only when the slot cannot hold the table either
+    }
+    h.run_next[c] = run + size;
+    h.run_end[c] = run + len;
+    run
+}
+
+/// A large block of at least `need` bytes (rounded to pages): (address, size), 0 when full.
+unsafe fn alloc_large(h: &mut Header, slot: usize, need: usize) -> (usize, usize) {
     let need = round_up(need, PAGE);
     match unsafe { take_large(h, need) } {
         (0, _) => (unsafe { bump(h, slot, need, PAGE) }, need),
         found => found,
     }
 }
-
-/// Bytes carved from a free large block to refill an empty small class when the slot is full.
-const SMALL_REFILL: usize = 64 << 10;
 
 /// First fit from the large free list (address-ordered); splits off the remainder.
 unsafe fn take_large(h: &mut Header, need: usize) -> (usize, usize) {
@@ -254,22 +345,32 @@ pub mod stats;
 
 unsafe fn arena_alloc(slot: usize, layout: Layout) -> *mut u8 {
     let h = unsafe { header(slot) };
+    let size = layout.size().max(1);
+    if let Some(c) = small_class(size, layout.align()) {
+        let b = unsafe { alloc_small(h, slot, c) };
+        if b == 0 {
+            return std::ptr::null_mut();
+        }
+        h.live += CLASSES[c];
+        stats::on_alloc(slot, b, CLASSES[c], false);
+        return b as *mut u8;
+    }
     let align = layout.align().max(16);
-    let need = layout.size().max(1) + HDR + (align - 16);
-    let (block, size) = unsafe { alloc_block(h, slot, need) };
+    let (block, bsize) = unsafe { alloc_large(h, slot, size + HDR + (align - 16)) };
     if block == 0 {
         return std::ptr::null_mut();
     }
     let user = round_up(block + HDR, align);
     unsafe {
-        *((user - 16) as *mut usize) = size;
+        *((user - 16) as *mut usize) = bsize;
         *((user - 8) as *mut usize) = user - block;
     }
-    h.live += size;
-    stats::on_alloc(slot, user, size);
+    h.live += bsize;
+    stats::on_alloc(slot, user, bsize, true);
     user as *mut u8
 }
 
+/// (block start, block size) of a large block's user pointer.
 unsafe fn block_of(ptr: usize) -> (usize, usize) {
     unsafe {
         let size = *((ptr - 16) as *const usize);
@@ -282,21 +383,31 @@ unsafe fn arena_free(ptr: *mut u8) {
     let p = ptr as usize;
     let Some(slot) = slot_of(p) else { return };
     let h = unsafe { header(slot) };
+    if let Some(c) = unsafe { class_of(h, slot, p) } {
+        h.live -= CLASSES[c];
+        stats::on_free(slot, p, CLASSES[c], false);
+        unsafe { *(p as *mut usize) = h.free[c] };
+        h.free[c] = p;
+        return;
+    }
     let (block, size) = unsafe { block_of(p) };
     h.live -= size;
-    stats::on_free(slot, p, size);
-    if size <= MAX_SMALL {
-        let c = CLASSES.partition_point(|&s| s < size);
-        unsafe { *(block as *mut usize) = h.free[c] };
-        h.free[c] = block;
-    } else {
-        unsafe { free_large(h, slot, block, size) };
-    }
+    stats::on_free(slot, p, size, true);
+    unsafe { free_large(h, slot, block, size) };
 }
 
+/// Bytes usable at `ptr` (an arena allocation).
 unsafe fn usable(ptr: *const u8) -> usize {
-    let (block, size) = unsafe { block_of(ptr as usize) };
-    size - (ptr as usize - block)
+    let p = ptr as usize;
+    let Some(slot) = slot_of(p) else { return 0 };
+    let h = unsafe { header(slot) };
+    match unsafe { class_of(h, slot, p) } {
+        Some(c) => CLASSES[c],
+        None => {
+            let (block, size) = unsafe { block_of(p) };
+            size - (p - block)
+        }
+    }
 }
 
 unsafe fn arena_realloc(ptr: *mut u8, align: usize, new_size: usize) -> *mut u8 {
@@ -506,7 +617,10 @@ impl Arena {
         h.magic = MAGIC;
         h.version = VERSION;
         h.slot = claim.0 as u32;
-        h.top = HEADER_SIZE;
+        // The rest of the header's page holds the first page table (13 MiB of slot coverage).
+        h.table = base + HEADER_SIZE;
+        h.table_len = PAGE - HEADER_SIZE;
+        h.top = PAGE;
         h.committed = COMMIT_CHUNK;
         Ok(Arena { claim: Some(claim), backing: Backing::Fresh })
     }
@@ -561,6 +675,7 @@ impl Arena {
                         small += size;
                         b = *(b as *const usize);
                     }
+                    small += h.run_end[c] - h.run_next[c];
                 }
                 let (mut large, mut b) = (0, h.large);
                 while b != 0 {

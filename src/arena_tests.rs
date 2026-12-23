@@ -641,3 +641,143 @@ fn cold_child_side() {
     println!("COLDCHILD {revive:.3} {:.3}", t.elapsed().as_secs_f64() * 1e3);
     std::mem::forget(a);
 }
+
+/// v5: small blocks carry no header. Same-class blocks from a fresh run sit exactly one class
+/// size apart, `live` grows by the class size, and frees hand the same blocks back.
+#[test]
+fn small_blocks_have_no_header() {
+    let a = Arena::create().unwrap();
+    let live = || unsafe { header(a.slot()).live };
+    let live0 = live();
+    // The pointer list itself stays on the system heap (it would count in live).
+    let ptrs: Vec<usize> = (0..64).map(|i| a.enter(|| Box::into_raw(Box::new([i as u64; 3])) as usize)).collect();
+    // 24 bytes -> class 32: consecutive blocks of the run (no free blocks of that class yet).
+    assert!(ptrs.windows(2).all(|w| w[1] - w[0] == 32), "{:?}", &ptrs[..4]);
+    assert_eq!(live() - live0, 64 * 32);
+    for (i, &p) in ptrs.iter().enumerate() {
+        assert_eq!(unsafe { (*(p as *const [u64; 3]))[2] }, i as u64);
+        assert_eq!(unsafe { usable(p as *const u8) }, 32);
+    }
+    ptrs.iter().for_each(|&p| a.enter(|| drop(unsafe { Box::from_raw(p as *mut [u64; 3]) })));
+    assert_eq!(live(), live0);
+    let again = a.enter(|| Box::into_raw(Box::new([9u64; 3])) as usize);
+    assert!(ptrs.contains(&again), "a freed block is reused");
+    a.enter(|| drop(unsafe { Box::from_raw(again as *mut [u64; 3]) }));
+}
+
+/// Over-aligned small allocations come from a class that is a multiple of the alignment.
+#[test]
+fn small_overaligned() {
+    #[repr(align(64))]
+    struct A64([u8; 100]);
+    #[repr(align(4096))]
+    struct APage([u8; 10]);
+    let a = Arena::create().unwrap();
+    a.enter(|| {
+        let v: Vec<Box<A64>> = (0..200).map(|i| Box::new(A64([i as u8; 100]))).collect();
+        assert!(v.iter().all(|b| (&**b as *const A64 as usize) % 64 == 0));
+        assert!(v.iter().enumerate().all(|(i, b)| b.0[99] == i as u8));
+        let p: Vec<Box<APage>> = (0..5).map(|i| Box::new(APage([i; 10]))).collect();
+        assert!(p.iter().all(|b| (&**b as *const APage as usize) % 4096 == 0));
+        assert!(p.iter().enumerate().all(|(i, b)| b.0[9] == i as u8));
+    });
+}
+
+/// The page table outgrows the header's page (13 MiB of slot) and moves into a block of its
+/// own; blocks on both sides of the move stay freeable and the table survives a revive.
+#[test]
+fn page_table_grows() {
+    let path = snap_path("table");
+    let a = Arena::create().unwrap();
+    let live0 = unsafe { header(a.slot()).live };
+    let v: Vec<Box<[u8; 1000]>> = a.enter(|| (0..40_000).map(|i| Box::new([i as u8; 1000])).collect());
+    let h = unsafe { header(a.slot()) };
+    assert!(h.table != slot_base(a.slot()) + HEADER_SIZE && h.table_len * PAGE > 40 << 20, "table moved and covers the run pages");
+    let root = a.enter(|| Box::into_raw(Box::new(v)) as usize);
+    a.set_root(root);
+    let a = a.hibernate(&path).unwrap().revive(&path).unwrap();
+    let v = unsafe { Box::from_raw(a.root() as *mut Vec<Box<[u8; 1000]>>) };
+    assert!(v.iter().enumerate().all(|(i, b)| b[999] == i as u8));
+    a.enter(|| drop(v));
+    assert_eq!(unsafe { header(a.slot()).live }, live0, "every small block found its class after the revive");
+    drop(a);
+    let _ = std::fs::remove_file(&path);
+}
+
+/// A snapshot written by an older format version is refused with InvalidData (the tab then
+/// reloads from its URL), never mapped and misread.
+#[test]
+fn old_version_snapshot_rejected() {
+    let path = snap_path("oldver");
+    let a = Arena::create().unwrap();
+    a.enter(|| a.set_root(Box::into_raw(Box::new(vec![1u64; 1000])) as usize));
+    drop(a.hibernate(&path).unwrap());
+    // Header: magic u64 at 0, version u32 at 8.
+    let mut bytes = std::fs::read(&path).unwrap();
+    bytes[8..12].copy_from_slice(&4u32.to_le_bytes());
+    std::fs::write(&path, &bytes).unwrap();
+    let err = Hibernated::open(&path).err().expect("v4 snapshot must be refused");
+    assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    assert!(err.to_string().contains("version 4"), "{err}");
+    let _ = std::fs::remove_file(&path);
+}
+
+/// Alloc/free throughput (`--ignored alloc_throughput --nocapture`): a mixed workload shaped
+/// like a tab's live blocks (mostly 16-256 B, some up to 4 KiB, a few 20-60 KiB), with a
+/// sliding window of 10k live blocks, then Vec growth by pushes. Prints ns per operation.
+#[test]
+#[ignore]
+fn alloc_throughput() {
+    let a = Arena::create().unwrap();
+    let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+    let mut rnd = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    const OPS: usize = 2_000_000;
+    let sizes: Vec<usize> = (0..OPS)
+        .map(|_| match rnd() % 100 {
+            0 => 20_000 + (rnd() % 40_000) as usize,
+            1..=9 => 256 + (rnd() % 3840) as usize,
+            _ => 16 + (rnd() % 240) as usize,
+        })
+        .collect();
+    let picks: Vec<usize> = (0..OPS).map(|_| (rnd() % 10_000) as usize).collect();
+    let mut live: Vec<(*mut u8, Layout)> = Vec::with_capacity(10_000);
+    let t = std::time::Instant::now();
+    a.enter(|| {
+        for i in 0..OPS {
+            let layout = Layout::from_size_align(sizes[i], if i % 16 == 0 { 64 } else { 8 }).unwrap();
+            let p = unsafe { std::alloc::alloc(layout) };
+            unsafe { *p = i as u8 };
+            if live.len() < 10_000 {
+                live.push((p, layout));
+            } else {
+                let (q, l) = std::mem::replace(&mut live[picks[i]], (p, layout));
+                unsafe { std::alloc::dealloc(q, l) };
+            }
+        }
+        for (q, l) in live.drain(..) {
+            unsafe { std::alloc::dealloc(q, l) };
+        }
+    });
+    let mixed = t.elapsed().as_secs_f64() * 1e9 / (OPS * 2) as f64;
+    let t = std::time::Instant::now();
+    a.enter(|| {
+        for _ in 0..2000 {
+            let mut v: Vec<u64> = Vec::new();
+            for j in 0..2000u64 {
+                v.push(j);
+            }
+            let mut s = String::new();
+            for _ in 0..50 {
+                s.push_str("abcdefgh");
+            }
+            std::hint::black_box((&v, &s));
+        }
+    });
+    let grow = t.elapsed().as_secs_f64() * 1e3;
+    println!("ALLOC mixed {mixed:.1} ns/op, grow {grow:.1} ms, top {} MB", unsafe { header(a.slot()).top } >> 20);
+}

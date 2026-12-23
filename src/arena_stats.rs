@@ -4,7 +4,7 @@
 //! (and a stack capture for large blocks). Nothing here is saved in snapshots: a revived tab
 //! starts at zero. Called under the slot's lock, so it never allocates.
 
-use super::{CLASSES, MAX_SLOTS, MAX_SMALL};
+use super::{CLASSES, MAX_SLOTS};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 
 static ON: AtomicBool = AtomicBool::new(false);
@@ -29,16 +29,16 @@ pub fn enable() {
     ON.store(true, Relaxed);
 }
 
-fn class(size: usize) -> usize {
-    if size <= MAX_SMALL { CLASSES.partition_point(|&s| s < size) } else { CLASSES.len() }
+fn class(size: usize, large: bool) -> usize {
+    if large { CLASSES.len() } else { CLASSES.partition_point(|&s| s < size) }
 }
 
-pub(super) fn on_alloc(slot: usize, ptr: usize, size: usize) {
+pub(super) fn on_alloc(slot: usize, ptr: usize, size: usize, large: bool) {
     if !ON.load(Relaxed) {
         return;
     }
-    COUNTS[slot][class(size)].fetch_add(1, Relaxed);
-    if size > MAX_SMALL {
+    COUNTS[slot][class(size, large)].fetch_add(1, Relaxed);
+    if large {
         let mut frames = [0usize; FRAMES];
         capture(&mut frames);
         // ponytail: linear scan of a fixed table; large blocks are hundreds, not thousands.
@@ -51,12 +51,12 @@ pub(super) fn on_alloc(slot: usize, ptr: usize, size: usize) {
     }
 }
 
-pub(super) fn on_free(slot: usize, ptr: usize, size: usize) {
+pub(super) fn on_free(slot: usize, ptr: usize, size: usize, large: bool) {
     if !ON.load(Relaxed) {
         return;
     }
-    COUNTS[slot][class(size)].fetch_sub(1, Relaxed);
-    if size > MAX_SMALL {
+    COUNTS[slot][class(size, large)].fetch_sub(1, Relaxed);
+    if large {
         if let Some(r) = RECS.iter().find(|r| r.ptr.load(Relaxed) == ptr) {
             r.ptr.store(0, Relaxed);
         }
