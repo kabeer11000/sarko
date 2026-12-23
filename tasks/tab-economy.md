@@ -519,3 +519,41 @@ brief; resume here with an attach-step audit of the boot scripts listed in boot.
   IDB lazy globals are accessors today. Candidates: streams, anim, gpu, media, dnd, compression,
   crypto, fonts and observers: ~4-5 ms together.
 - Template arena: only if the above leaves a large fixed cost.
+
+### Round 5b: operation lengths at definition (commit "perf(conform): ...lengths...")
+- Current master has 20 mismatches per document, not 117. setLen was called 263 times per
+  document (not ~800), and most calls were on argument-check wrappers. List (IDL length / as
+  defined before):
+  - Window: open 0/3, alert 0/1, setTimeout 1/2, setInterval 1/2, clearTimeout 0/1.
+  - Node.getRootNode 0/1, Node.cloneNode 0/1.
+  - Element: requestFullscreen 0/1, getHTML 0/1, getAnimations 0/1.
+  - HTMLElement.showPopover 0/1, HTMLElement.togglePopover 0/1.
+  - HTMLCanvasElement.toDataURL 0/1, MediaSource.endOfStream 0/1, XMLHttpRequest.send 0/1,
+    WebSocket.close 0/2, History.go 0/1.
+  - Constructors: new Event 1/2, new CustomEvent 1/2.
+  - EventTarget.removeEventListener 2/3.
+  To regenerate it, run conform-last with a logging setLen; tests/js.html now prints any
+  mismatch.
+- Fixed where each operation is defined: optional parameters are declared as `x = undefined`
+  (same call semantics, WebIDL length). The MutationObserver wrappers (platform.js
+  `wrapMethod`) keep the member's length too. Before, a page that registered a custom element
+  or a MutationObserver saw `removeChild.length === 2` and `removeAttribute.length === 2`.
+- conform-last no longer reads or redefines `length`. Wrappers still set their own. The new
+  `--jstest` check "operation and constructor lengths match the IDL" loads the generated table
+  and checks every operation and constructor on the objects conform-last covers.
+- Same binary, master's boot JS (`SARKO_BOOT_JS_DIR` override) vs new:
+  - The shape dump differs in one line: Node.prototype.removeEventListener 3 -> 2, now as the
+    IDL says.
+  - WPT idlharness 3283/5547 on both; webidl 207/505.
+- Speed: within noise in the warm state (2 alternating pairs, both sides loading boot JS from
+  the override folder: 36.6/32.8 vs 35.1/32.9 ms per iframe). Arena 174.4 vs 174.5 MB.
+  Earlier, with setLen removed outright, conform-last on cold iframes (before the boot script
+  cache collects) was ~20% lower relative to webstd; the warm state showed no difference.
+  The youtube agent's 5 ms did not reproduce on this master.
+  - Caution for anyone measuring with `SARKO_BOOT_JS_DIR`: it reads the files from disk on
+    every boot, adding ~3-4 ms per document. Compare override against override.
+- Gates (new build):
+  - --jstest 96/0, including the new check;
+  - --selftest pixel-identical, --jsrevive PASS, --interaction 38/0, --forms 51/0,
+    --media 23/0, --anim 35/0, --process 20/0;
+  - sarko-host --selftest ok.

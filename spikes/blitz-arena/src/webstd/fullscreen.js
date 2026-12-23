@@ -21,7 +21,7 @@
   };
   const flag = (el, on) => { if (el && el.__sarko_id !== undefined) N(SET, el.__sarko_id, on ? 1 : 0); };
 
-  function requestFullscreen(options) {
+  function requestFullscreen(options = undefined) {
     const el = this;
     return new Promise((resolve, reject) => {
       // HTML "fullscreen element ready check" and the user activation requirement.

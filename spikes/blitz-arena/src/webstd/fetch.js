@@ -455,7 +455,7 @@
       if (typeof this['on' + t] === 'function') this['on' + t](ev);
       for (const fn of this._l[t] || []) fn.call(this, ev);
     }
-    send(body) {
+    send(body = undefined) {
       if (this.readyState !== 1 || this._sent) throw new DOMException("Failed to execute 'send' on 'XMLHttpRequest': The object's state must be OPENED.", 'InvalidStateError');
       this._sent = true;
       const fail = () => { this.readyState = 4; this._emit('readystatechange'); this._emit('error'); this._emit('loadend'); };

@@ -128,7 +128,7 @@ function (nonce, allowed, ua, settings) {
   // Dialogs never block the page: the host's policy answers them (set_policy confirm /
   // prompt) and a subscribed embedder hears about them ('dialog' events).
   let cfg = settings || {};
-  G.alert = (m) => { send('d', ['alert', String(m === undefined ? '' : m)]); };
+  G.alert = (m = undefined) => { send('d', ['alert', String(m === undefined ? '' : m)]); };
   G.confirm = (m) => { send('d', ['confirm', String(m === undefined ? '' : m)]); return !!cfg.confirm; };
   G.prompt = (m, d) => { send('d', ['prompt', String(m === undefined ? '' : m)]); return cfg.prompt == null ? null : String(cfg.prompt); };
   const lang0 = nav.language, langs0 = nav.languages;
@@ -138,7 +138,7 @@ function (nonce, allowed, ua, settings) {
   } catch (e) {}
 
   // window.open: the embedder decides (navigation_requested); there is no window object to return.
-  G.open = (url, target, features) => {
+  G.open = (url = undefined, target = undefined, features = undefined) => {
     let u = url === undefined ? 'about:blank' : String(url);
     try { u = new URL(u, location.href).href; } catch (e) {}
     send('o', [u, String(target || ''), String(features || '')]);

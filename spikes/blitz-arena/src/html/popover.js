@@ -373,12 +373,12 @@
     get() { const s = popoverState(this); return s === 'none' ? null : s; },
     set(v) { if (v === null) delA(this, 'popover'); else setA(this, 'popover', String(v)); },
   });
-  method(HE.prototype, 'showPopover', function showPopover_(options) {
+  method(HE.prototype, 'showPopover', function showPopover_(options = undefined) {
     const source = options && options.source !== undefined ? options.source : null;
     showPopover(this, true, source);
   });
   method(HE.prototype, 'hidePopover', function hidePopover_() { hidePopover(this, true, true, true, null); });
-  method(HE.prototype, 'togglePopover', function togglePopover(options) {
+  method(HE.prototype, 'togglePopover', function togglePopover(options = undefined) {
     let force = null, source = null;
     if (typeof options === 'boolean') force = options;
     else if (options && typeof options === 'object') {
