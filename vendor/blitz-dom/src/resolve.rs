@@ -252,8 +252,8 @@ impl BaseDocument {
                 overflow = overflow.union(child_rect_in_self);
             }
         }
-        let hoisted_children =
-            std::mem::take(&mut *self.nodes[node_id].hoisted_children.borrow_mut());
+        // sarko patch: boxed lists (Node::extra).
+        let hoisted_children = self.nodes[node_id].extra().map(|e| std::mem::take(&mut *e.hoisted_children.borrow_mut())).unwrap_or_default();
         for &child_id in &hoisted_children {
             if !self.nodes.contains_key(child_id) {
                 continue;
@@ -261,7 +261,9 @@ impl BaseDocument {
             let child_rect_in_self = self.resolve_transforms(child_id, resolve_all);
             overflow = overflow.union(child_rect_in_self);
         }
-        *self.nodes[node_id].hoisted_children.borrow_mut() = hoisted_children;
+        if let Some(e) = self.nodes[node_id].extra() {
+            *e.hoisted_children.borrow_mut() = hoisted_children;
+        }
         for pseudo in [self.nodes[node_id].before(), self.nodes[node_id].after()] {
             let Some(pseudo) = pseudo else { continue };
             if self.nodes[pseudo].is_out_of_flow() {

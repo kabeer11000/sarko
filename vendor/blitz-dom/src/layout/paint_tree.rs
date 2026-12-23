@@ -246,8 +246,8 @@ impl BaseDocument {
                     .contains(RestyleDamage::REBUILD_STACKING_CONTEXT)
                 && !node.is_anonymous();
             if clean {
-                if let Some(stacking_context) = stacking_context {
-                    stacking_context.extend(node.sc_contribution_cache.borrow().iter().cloned());
+                if let (Some(stacking_context), Some(extra)) = (stacking_context, node.extra()) {
+                    stacking_context.extend(extra.sc_contribution_cache.borrow().iter().cloned());
                 }
                 return;
             }
@@ -269,7 +269,7 @@ impl BaseDocument {
                     .take()
                     .map(|sc| sc.children)
                     .unwrap_or_default(),
-                Some(_) => std::mem::take(&mut *node.sc_contribution_cache.borrow_mut()),
+                Some(_) => node.extra().map(|e| std::mem::take(&mut *e.sc_contribution_cache.borrow_mut())).unwrap_or_default(),
             };
             entries.clear();
             entries
@@ -287,8 +287,7 @@ impl BaseDocument {
             // its layout parent neither visits nor lists it.
             let owned_here = |doc: &Self, child_id: NodeId| -> bool {
                 doc.nodes[child_id]
-                    .oof_containing_block
-                    .get()
+                    .oof_containing_block()
                     .is_none_or(|cb| cb == node_id)
             };
             // Boxes hoisted to this node from further down the tree, keyed by
@@ -297,9 +296,10 @@ impl BaseDocument {
             // Appendix E). Boxes whose layout-parent chain does not lead through
             // a layout child of this node come after all of them.
             let mut hoisted_past_parent: Vec<(usize, NodeId)> = self.nodes[node_id]
-                .hoisted_children
-                .borrow()
+                .extra()
+                .map(|e| e.hoisted_children.borrow())
                 .iter()
+                .flat_map(|h| h.iter())
                 .copied()
                 .filter(|&id| {
                     self.nodes
@@ -402,9 +402,16 @@ impl BaseDocument {
         if let Some(stacking_context) = stacking_context {
             node.stacking_context = None;
             stacking_context.extend(entries.iter().cloned());
-            *node.sc_contribution_cache.borrow_mut() = entries;
+            // sarko patch: boxed lists; an empty contribution needs no box.
+            if !entries.is_empty() {
+                *node.extra_or_init().sc_contribution_cache.borrow_mut() = entries;
+            } else if let Some(extra) = node.extra() {
+                extra.sc_contribution_cache.borrow_mut().clear();
+            }
         } else {
-            node.sc_contribution_cache.borrow_mut().clear();
+            if let Some(extra) = node.extra() {
+                extra.sc_contribution_cache.borrow_mut().clear();
+            }
             node.stacking_context = Some(Box::new(StackingContext::from_children(entries)));
         }
     }
