@@ -324,7 +324,7 @@
       this.readyState = 'closed'; this._d = NaN; this._h = 0; this._el = null;
       this.onsourceopen = this.onsourceended = this.onsourceclose = null;
     }
-    static isTypeSupported(t) { const m = String(t).toLowerCase(); return m.includes('mp4') && N(208, m) === 'probably'; }
+    static isTypeSupported(t) { return N(208, String(t), 1) === 'probably'; }
     get duration() { return this._d; }
     set duration(v) { this._d = Number(v); if (this._h) N(226, this._h, this._d); if (this._el) fire(this._el, 'durationchange'); }
     _event(type) { fire(this, type); const f = this['on' + type]; if (typeof f === 'function') f.call(this, new Event(type)); }

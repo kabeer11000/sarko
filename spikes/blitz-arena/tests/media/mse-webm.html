@@ -1,0 +1,32 @@
+<!doctype html>
+<title>mse webm</title>
+<body style="margin:0">
+<video id="v" width="320" height="240" muted></video>
+<script>
+  // The WebM byte stream format: one muxed VP9 + Opus file appended to a video and an audio
+  // SourceBuffer (each plays its own track), in pieces, as a player would.
+  window.__ev = [];
+  window.__mse = 'start';
+  var v = document.getElementById('v');
+  ['loadedmetadata', 'canplay', 'play', 'playing', 'pause', 'ended', 'error'].forEach(function (t) { v.addEventListener(t, function () { __ev.push(t); }); });
+  function feed(sb, u, done) {
+    var off = 0;
+    function next() { if (off >= u.length) return done(); var n = Math.min(16384, u.length - off); sb.appendBuffer(u.subarray(off, off + n)); off += n; }
+    sb.addEventListener('updateend', next);
+    next();
+  }
+  var ms = new MediaSource();
+  ms.addEventListener('sourceopen', function () {
+    __mse = 'open';
+    fetch('clip.webm').then(function (r) { return r.arrayBuffer(); }).then(function (ab) {
+      var u = new Uint8Array(ab);
+      var sv = ms.addSourceBuffer('video/webm; codecs="vp9"');
+      var sa = ms.addSourceBuffer('audio/webm; codecs="opus"');
+      var left = 2;
+      function one() { if (--left === 0) { ms.endOfStream(); __mse = 'ended'; } }
+      feed(sv, u, one);
+      feed(sa, u, one);
+    }).catch(function (e) { __mse = 'error ' + e; });
+  });
+  v.src = URL.createObjectURL(ms);
+</script>
