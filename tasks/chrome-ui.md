@@ -126,3 +126,67 @@ processes running meanwhile)
   auto_sleep; `has_overlay()` for the CPU repaint rule; present time for the HUD.
 - `vendor/blitz-dom` (layout rounding), `vendor/blitz-paint` (root, element and fixed-box scroll
   rounding; band viewport).
+
+## 5. browser-ux: new tab page, omnibox, history, bookmarks, downloads (2026-12-23)
+
+Goal (owner): sarko's own browser usable day to day at a basic Chromium level without embedding.
+Code: `chrome/profile.rs` (history, bookmarks, per-site zoom), `chrome/omnibox.rs`,
+`chrome/pages.rs` (internal pages, error page), `chrome/downloads.rs`; hooks in mod.rs,
+html.rs, commands.rs, settings.rs, favicon.rs.
+
+- **Profile store** (profile.rs): history = one entry per URL (title, visits, typed visits, last
+  visit), index URL -> entry, max 5000 (lowest frecency evicted); bookmarks (flat list); zoom
+  per site (host; files share one key). System heap, outside every arena; `<data>/history.tsv`,
+  `bookmarks.tsv`, `zoom.tsv`, rewritten tmp+rename. History writes are batched by `flush`
+  (next chrome tick, and save_session). Visits are recorded in `document_arrived` (http(s) and
+  file pages, not errors), titles in `refresh_title`. ponytail: process mode (SARKO_PROCESS=1)
+  records nothing (documents arrive in content processes).
+- **Internal pages** (pages.rs): `sarko://newtab`, `history[?q=]`, `bookmarks`, `downloads`.
+  Static HTML generated at load and parsed into the tab arena like any page, so they hibernate
+  and revive like any page (checked cross-process, below); a reload regenerates them. No
+  script: searches are GET forms, deletions are action links (`sarko://history/delete?u=`,
+  `history/clear`, `bookmarks/delete`, `downloads/show|clear`, `search?q=`) run by `intercept`
+  in `load_mode`, which then shows the page (replacing the entry). Favicons are inlined as
+  data: URLs (no dependency on the shell after a revive). Security: `load_mode` refuses
+  `sarko://` unless the tab already shows an internal page or the chrome asked
+  (`Shell::user_nav`, set by `navigate_user`); window.open/target=_blank to sarko:// is refused
+  (forms/nav.rs). Web pages therefore cannot run the action URLs.
+- **New tab page**: default for Ctrl+T, the + button, the home page and the last tab closed
+  (engine HOME stays about:blitz for embedders/bench). Logo, search box (form to sarko://search:
+  URL or search like the address bar), up to 8 most-visited tiles (one per site, frecency) with
+  favicons, bookmarks chips, links to the other pages. Light/dark from the chrome theme
+  (system by default). The address bar is focused on open (as Chromium: typing goes there).
+- **Omnibox** (omnibox.rs): rows = inline match (best prefix match completed to its host, shown
+  selected after the caret; not after deleting) + what-you-typed (URL or search) + up to 5 local
+  matches (history, bookmarks, open tabs as "Switch to this tab"; every word must occur in the
+  title or URL, ASCII case-insensitive without allocating; score = frecency x 4 for a URL
+  prefix, x 2 for a title word start, x 1.5 bookmarked) + remote suggestions up to 8 rows.
+  Keys: Up/Down/Tab/Shift+Tab select and fill, Enter/Alt+Enter go, Escape returns to the typed
+  text then leaves, Right/End accept the completion, Backspace drops it, Shift+Delete removes a
+  history row. Rows are clickable.
+- **Remote suggestions**: the engine's public endpoint (settings.rs ENGINES: Google
+  suggestqueries client=firefox, DuckDuckGo /ac, Bing osjson, Brave /api/suggest), merged when
+  the answer arrives (`omni_tick`; the loop polls only while one is pending). Only when the text
+  classifies as a search (never a URL being typed), only with the setting on (Settings >
+  Search suggestions, default on); net.rs kind "suggest" sends no cookies, stores none and
+  skips the HTTP cache. Stale answers are dropped by request id.
+- **URL vs search** (engine normalize_url): leading "?" forces search; a host needs a TLD of 2+
+  letters or a full IPv4 ("3.14", "file.1" search); localhost/127.x/[v6] over http; about:,
+  file:, data:, sarko: as typed. Default engine Google (was DuckDuckGo).
+- **Bookmarks**: star in the address field (filled when bookmarked), Ctrl+D toggles, menu
+  entries, `sarko://bookmarks` (Ctrl+Shift+O) with delete, bookmarks bar (Ctrl+Shift+B, menu,
+  settings) drawn in the status row's place because CHROME_H is a fixed constant used in ~120
+  places (the hovered link's URL shows at the bar's right; diagnostics stay in the panel).
+- **Downloads**: forms/nav.rs `save_download` reports begin/progress/end (downloads.rs, a
+  process-global list on the system heap); toolbar button with a progress line while running;
+  `sarko://downloads` (Ctrl+J) with progress bars (refreshed at most twice a second while
+  shown), Show in folder, Clear list. ponytail: not persisted, no pause/cancel/open.
+- **Other basics**: Ctrl+H history (hibernate+revive moved to Ctrl+Alt+H; the moon button and
+  menus still do it), Ctrl+J downloads, zoom remembered per site (profile; an embedder's
+  per-tab zoom still wins), load progress line under the toolbar (document = first 30%, then
+  sub-resources done vs most pending seen), error pages for DNS / connection refused / reset /
+  timeout / TLS with a Retry link, internal pages get the sarko icon in the tab strip.
+  Already present and kept: find in page, reopen closed tab, duplicate / close others,
+  Ctrl+Tab, Ctrl+1..9, F5/Ctrl+R, Alt+Left/Right, Ctrl+L, favicons, spinner.
+- Not done yet: pinned tabs, typing a custom home page, history times of day (day groups use
+  UTC days; ponytail in pages.rs), zero-suggest on focus.

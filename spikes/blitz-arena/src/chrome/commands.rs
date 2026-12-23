@@ -5,6 +5,7 @@
 //! headless test (selftest.rs) drives exactly what the window does.
 
 use super::html::{scroll_to_active, tab_at};
+use super::pages::{BOOKMARKS, DOWNLOADS, HISTORY, NEWTAB};
 use super::{Drag, Menu, MenuKind, ZOOMS, is_loading, tab_of};
 use crate::engine::{App, CHROME_H, HOME, State, mb, normalize_url};
 use crate::input::Mods;
@@ -40,9 +41,14 @@ impl App {
         let n = |p: &str| id.strip_prefix(p).and_then(|v| v.parse::<usize>().ok()).filter(|&k| k < self.tabs.len());
         match id {
             "new" | "m-new" => {
-                self.new_tab(HOME);
+                self.new_tab(NEWTAB);
                 self.focus_address();
             }
+            "m-history" => self.open_page(HISTORY),
+            "m-downloads" | "dl" => self.open_page(DOWNLOADS),
+            "m-bookmarks" => self.open_page(BOOKMARKS),
+            "star" | "m-star" => self.toggle_bookmark(),
+            "m-bmbar" => self.settings_command("s-bmbar"),
             "back" => self.go(i, -1),
             "fwd" => self.go(i, 1),
             "reload" => self.reload(i),
@@ -82,7 +88,11 @@ impl App {
             }
             "p-copy" => crate::input::clip_set(&super::panel::console_text()),
             _ => {
-                if let Some(k) = n("m-reload-") {
+                if let Some(k) = id.strip_prefix("om-").and_then(|v| v.parse().ok()) {
+                    self.omni_go(k, false);
+                } else if let Some(url) = id.strip_prefix("bm-").and_then(|v| v.parse::<usize>().ok()).and_then(|k| self.shell.profile.bookmarks.get(k)).map(|b| b.url.clone()) {
+                    self.navigate_user(&url, false);
+                } else if let Some(k) = n("m-reload-") {
                     self.reload(k);
                 } else if let Some(k) = n("m-dup-") {
                     let url = self.tabs[k].url().to_string();
@@ -159,8 +169,11 @@ impl App {
     }
 
     pub fn close_tab_remembered(&mut self, i: usize) {
+        if self.tabs.len() == 1 {
+            self.new_tab(NEWTAB); // the window keeps a tab: a new tab page, not the engine's HOME
+        }
         let t = &self.tabs[i];
-        if t.url() != HOME || t.history.len() > 1 {
+        if (t.url() != HOME && t.url() != NEWTAB) || t.history.len() > 1 {
             if self.shell.closed.len() == CLOSED_MAX {
                 self.shell.closed.remove(0);
             }
@@ -168,6 +181,28 @@ impl App {
         }
         self.shell.zoom.remove(&t.id);
         self.close_tab(i);
+    }
+
+    /// Switch to the tab showing internal page `url`, else open it in a new tab.
+    pub fn open_page(&mut self, url: &str) {
+        match self.tabs.iter().position(|t| t.url().split('?').next() == Some(url)) {
+            Some(k) => {
+                self.activate(k);
+                self.reload(k); // regenerate from the current profile
+            }
+            None => self.new_tab(url),
+        }
+    }
+
+    /// Ctrl+D / the star: bookmark the current page, or remove its bookmark.
+    pub fn toggle_bookmark(&mut self) {
+        let t = &self.tabs[self.active];
+        if !super::profile::recordable(t.url()) {
+            return;
+        }
+        let (url, title) = (t.url().to_string(), t.title.clone());
+        let on = self.shell.profile.toggle_bookmark(&url, &title);
+        self.status = if on { format!("bookmarked {title}") } else { "bookmark removed".into() };
     }
 
     pub fn reopen_tab(&mut self) {
@@ -203,13 +238,13 @@ impl App {
         self.chrome_dirty = true;
     }
 
+    /// Zoom the active tab's site (remembered per site in the profile, as Chromium does).
     pub fn set_zoom(&mut self, z: f32) {
-        let id = self.tabs[self.active].id;
-        if (z - self.shell.settings.zoom).abs() < 0.001 {
-            self.shell.zoom.remove(&id);
-        } else {
-            self.shell.zoom.insert(id, z);
-        }
+        let t = &self.tabs[self.active];
+        let (id, url) = (t.id, t.url().to_string());
+        self.shell.zoom.remove(&id); // an embedder's per-tab zoom gives way
+        let default = (z - self.shell.settings.zoom).abs() < 0.001;
+        self.shell.profile.set_site_zoom(&url, (!default).then_some(z));
         self.status = format!("zoom {:.0}%", z * 100.0);
         self.content_dirty = true;
         self.chrome_dirty = true;
@@ -224,10 +259,11 @@ impl App {
 
     pub fn focus_address(&mut self) {
         let url = self.tabs[self.active].url();
-        let text = if url == HOME { String::new() } else { url.to_string() };
+        let text = if url == HOME || url == NEWTAB { String::new() } else { url.to_string() };
         self.shell.caret = text.chars().count();
         self.shell.select_all = !text.is_empty();
         self.edit = Some(text);
+        self.omni_reset();
         if let Some(f) = &mut self.shell.find {
             f.focused = false;
         }
@@ -256,7 +292,7 @@ impl App {
             return;
         }
         let Some(id) = id else { return };
-        if id != "url" {
+        if id != "url" && !id.starts_with("om-") {
             self.edit = None;
         }
         if !id.starts_with("find") {
@@ -397,6 +433,7 @@ impl App {
         e.insert_str(at, &text);
         self.shell.caret += text.chars().count();
         self.chrome_dirty = true;
+        self.omni_changed(true);
     }
 
     /// A key press (minifb key name). True when the chrome took it.
@@ -503,8 +540,28 @@ impl App {
                 self.sleep_background();
                 true
             }
-            "H" if m.ctrl => {
+            "H" if m.ctrl && m.alt => {
                 self.round_trip();
+                true
+            }
+            "H" if m.ctrl => {
+                self.open_page(HISTORY);
+                true
+            }
+            "J" if m.ctrl && !m.shift => {
+                self.open_page(DOWNLOADS);
+                true
+            }
+            "O" if m.ctrl && m.shift => {
+                self.open_page(BOOKMARKS);
+                true
+            }
+            "D" if m.ctrl && !m.shift => {
+                self.toggle_bookmark();
+                true
+            }
+            "B" if m.ctrl && m.shift => {
+                self.settings_command("s-bmbar");
                 true
             }
             "Left" if m.alt => {
@@ -539,6 +596,10 @@ impl App {
     }
 
     fn address_key(&mut self, key: &str, m: Mods) {
+        if self.omni_key(key, m) {
+            self.chrome_dirty = true;
+            return;
+        }
         let Some(e) = self.edit.clone() else { return };
         let len = e.chars().count();
         let sel = self.shell.select_all;
@@ -554,18 +615,15 @@ impl App {
                     return;
                 }
                 let url = normalize_url(&e);
-                if m.alt {
-                    self.new_tab(&url);
-                } else {
-                    let i = self.active;
-                    self.load(i, url, true);
-                }
+                self.shell.profile.typed(&url);
+                self.navigate_user(&url, m.alt);
             }
             "Escape" => self.edit = None,
             "Backspace" | "Delete" if sel => {
                 self.edit = Some(String::new());
                 self.shell.caret = 0;
                 self.shell.select_all = false;
+                self.omni_changed(false);
             }
             "Backspace" if self.shell.caret > 0 => {
                 let mut e = e;
@@ -573,11 +631,13 @@ impl App {
                 e.remove(at);
                 self.shell.caret -= 1;
                 self.edit = Some(e);
+                self.omni_changed(false);
             }
             "Delete" if self.shell.caret < len => {
                 let mut e = e;
                 e.remove(byte_at(&e, self.shell.caret));
                 self.edit = Some(e);
+                self.omni_changed(false);
             }
             "Left" => {
                 self.shell.caret = if sel { 0 } else { self.shell.caret.saturating_sub(1) };
@@ -602,6 +662,7 @@ impl App {
                 self.edit = Some(String::new());
                 self.shell.caret = 0;
                 self.shell.select_all = false;
+                self.omni_changed(false);
             }
             "V" if m.ctrl => {
                 if let Some(t) = crate::input::clip_get() {

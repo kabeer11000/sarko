@@ -1,7 +1,9 @@
 //! Headless chrome test: `browser --selftest --chrome` (SARKO_DATA = scratch folder). Drives
 //! the chrome through the same entry points the window uses (window pixels, minifb key
 //! names), renders with the CPU renderer and checks state and hit testing. With SARKO_SHOT set
-//! to a folder it also writes full-window PNGs (light, dark + panel + find, menu).
+//! to a folder it also writes full-window PNGs (light, dark + panel + find, menu, new tab
+//! page, omnibox, history). The browser-ux checks (`ux`) cover URL/search detection, history
+//! persistence, omnibox ranking and latency, internal pages and their cross-process revive.
 
 use crate::engine::{App, CHROME_H, State, normalize_url};
 use crate::input::Mods;
@@ -81,9 +83,12 @@ fn shot(app: &mut App, name: &str) {
     }
 }
 
-pub fn run(app: &mut App) -> bool {
+pub fn run(app: &mut App, child: bool) -> bool {
     crate::input::use_fake_clipboard();
     app.renderer = Some(Renderer::offscreen(Want::Cpu, app.w as u32, app.h as u32));
+    if child {
+        return revive_child(app);
+    }
     let path = crate::tests_dir().join("chrome.html");
     let url = format!("file:///{}", path.display().to_string().replace('\\', "/"));
     let mut c = Checks(0, 0);
@@ -121,7 +126,7 @@ pub fn run(app: &mut App) -> bool {
     c.check("Escape reverts", app.edit.is_none() && app.tabs[0].url() == url, app.tabs[0].url());
     let n1 = normalize_url("rust browser engine");
     let n2 = normalize_url("localhost:8080/x");
-    c.check("search fallback and localhost", n1.starts_with("https://html.duckduckgo.com/html/?q=rust") && n2 == "http://localhost:8080/x", format!("{n1} | {n2}"));
+    c.check("search fallback and localhost", n1.starts_with("https://www.google.com/search?q=rust") && n2 == "http://localhost:8080/x", format!("{n1} | {n2}"));
 
     // Find in page.
     app.shell_key("F", CTRL);
@@ -255,15 +260,15 @@ pub fn run(app: &mut App) -> bool {
     frame(app);
     c.check("sarko://settings opens settings", app.shell.settings_open && find(app, "s-search-1").is_some(), app.tabs[app.active].url());
     shot(app, "settings");
-    let hit = ["s-search-1", "s-zoom-inc", "s-idle-4", "s-live-2", "s-theme-2"].iter().all(|id| click(app, id, 0));
+    let hit = ["s-search-2", "s-zoom-inc", "s-idle-4", "s-live-2", "s-theme-2"].iter().all(|id| click(app, id, 0));
     let s = app.shell.settings.clone();
     let stored = super::settings::load(&app.dir);
-    let applied = normalize_url("a b").starts_with("https://www.google.com/search?q=a") && (app.zoom() - 1.1).abs() < 0.001 && app.idle_after.as_secs() == 3600 && app.shell.dark;
+    let applied = normalize_url("a b").starts_with("https://www.bing.com/search?q=a") && (app.zoom() - 1.1).abs() < 0.001 && app.idle_after.as_secs() == 3600 && app.shell.dark;
     c.check("settings apply and persist in the data folder", hit && applied && s.max_live == 4 && stored == s, format!("{s:?}"));
     app.shell_key("Escape", NONE);
     c.check("Escape closes settings", !app.shell.settings_open, "");
     app.apply_settings(super::settings::Settings::default());
-    c.check("defaults restored", normalize_url("a b").starts_with("https://html.duckduckgo.com/") && super::settings::load(&app.dir) == super::settings::Settings::default(), "");
+    c.check("defaults restored", normalize_url("a b").starts_with("https://www.google.com/") && super::settings::load(&app.dir) == super::settings::Settings::default(), "");
 
     // Debug HUD: Ctrl+Shift+F shows it and refreshes it; hidden it costs no chrome work.
     settle(app);
@@ -287,6 +292,263 @@ pub fn run(app: &mut App) -> bool {
     app.chrome_tick();
     c.check("Ctrl+Shift+F toggles the HUD; hidden it costs nothing", idle_off && shown && refreshes && !app.chrome_dirty && find(app, "hud").is_none(), format!("idle {idle_off} shown {shown} refresh {refreshes}"));
 
+    ux(app, &mut c, &url);
+
     println!("chrome selftest: {} passed, {} failed", c.0, c.1);
     c.1 == 0
+}
+
+/// True if the tab's document has an element matching `sel`.
+fn has(app: &App, i: usize, sel: &str) -> bool {
+    let t = &app.tabs[i];
+    let (Some(a), Some(r)) = (t.arena(), t.root()) else { return false };
+    a.enter(|| r.doc.query_selector(sel).ok().flatten().is_some())
+}
+
+fn count(app: &App, i: usize, sel: &str) -> usize {
+    let t = &app.tabs[i];
+    let (Some(a), Some(r)) = (t.arena(), t.root()) else { return 0 };
+    a.enter(|| r.doc.query_selector_all(sel).map_or(0, |v| v.len()))
+}
+
+/// Hash of the content area of the active tab as painted.
+fn content_hash(app: &mut App) -> u64 {
+    use std::hash::{Hash, Hasher};
+    // No tooltip or popup over the content (the child has none).
+    app.shell.hover = None;
+    app.shell.hover_since = None;
+    app.shell.tip = None;
+    app.chrome_dirty = true;
+    let px = frame(app);
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    px[CHROME_H * app.w..].hash(&mut h);
+    h.finish()
+}
+
+fn median(mut v: Vec<f64>) -> f64 {
+    v.sort_by(f64::total_cmp);
+    v[v.len() / 2]
+}
+
+/// browser-ux: new tab page, omnibox, history, bookmarks, internal pages, error page.
+fn ux(app: &mut App, c: &mut Checks, fixture: &str) {
+    use super::pages::{HISTORY, NEWTAB};
+    use super::profile::Profile;
+    // URL vs search detection.
+    let cases = [
+        ("example.com", "https://example.com"),
+        ("example.com/a b", "https://www.google.com/search?q=example.com%2Fa+b"),
+        ("3.14", "https://www.google.com/search?q=3.14"),
+        ("192.168.1.1:8080", "https://192.168.1.1:8080"),
+        ("?foo.com", "https://www.google.com/search?q=foo.com"),
+        ("localhost", "http://localhost"),
+        ("sarko://history", "sarko://history"),
+        ("file.1", "https://www.google.com/search?q=file.1"),
+        ("what is rust", "https://www.google.com/search?q=what+is+rust"),
+    ];
+    let bad: Vec<String> = cases.iter().filter(|(i, o)| normalize_url(i) != *o).map(|(i, _)| format!("{i} -> {}", normalize_url(i))).collect();
+    c.check("URL vs search detection (default engine Google)", bad.is_empty(), format!("{bad:?}"));
+
+    // History: the fixture visit is recorded with its title and survives a restart.
+    app.shell.profile.flush();
+    let v = app.shell.profile.entry(fixture).cloned();
+    let stored = Profile::load(&app.dir).entry(fixture).cloned();
+    c.check("history records visits with titles, persists across restart", v.as_ref().is_some_and(|v| v.visits >= 1 && v.title == "Chrome UI fixture") && stored == v, format!("{v:?}"));
+
+    // Omnibox ranking: frecency, prefix matches, inline completion to the host, open tabs.
+    for _ in 0..5 {
+        app.shell.profile.visit("https://example.com/", "Example Domain");
+    }
+    app.shell.profile.visit("https://example.org/docs/intro", "Getting started docs");
+    for _ in 0..3 {
+        app.shell.profile.visit("https://www.rust-lang.org/learn", "Learn Rust");
+    }
+    app.shell.profile.typed("https://www.rust-lang.org/learn");
+    app.shell.profile.visit("https://www.rust-lang.org/learn", "Learn Rust");
+    app.shell_key("L", CTRL);
+    app.shell_text("exa");
+    let o = &app.shell.omni;
+    let first = o.items.first().map(|i| (i.kind, i.url.clone()));
+    c.check("omnibox: top prefix match first, inline-completed to its host", first == Some((super::omnibox::Kind::History, "https://example.com/".into())) && o.inline == "mple.com/", format!("{:?} inline {:?}", o.items.iter().map(|i| &i.url).collect::<Vec<_>>(), o.inline));
+    app.shell_key("Backspace", NONE);
+    c.check("omnibox: Backspace drops the completion, not a typed char", app.edit.as_deref() == Some("exa") && app.shell.omni.inline.is_empty(), format!("{:?}", app.edit));
+    app.shell_key("Escape", NONE);
+    app.shell_key("Escape", NONE);
+    app.shell_key("L", CTRL);
+    app.shell_text("rust");
+    let has_rust = app.shell.omni.items.iter().position(|i| i.url == "https://www.rust-lang.org/learn");
+    for _ in 0..has_rust.unwrap_or(1) {
+        app.shell_key("Down", NONE);
+    }
+    let filled = app.edit.clone().unwrap_or_default();
+    c.check("omnibox: words match titles, Down fills the field", has_rust.is_some() && filled == "https://www.rust-lang.org/learn", format!("{filled:?} {:?}", app.shell.omni.items.iter().map(|i| &i.title).collect::<Vec<_>>()));
+    app.shell_key("Escape", NONE);
+    c.check("omnibox: Escape after arrowing returns to the typed text", app.edit.as_deref() == Some("rust"), format!("{:?}", app.edit));
+    app.shell_text(" ");
+    app.shell_key("Backspace", NONE);
+    shot(app, "omnibox");
+    // Shift+Delete removes the selected history entry.
+    let k = app.shell.omni.items.iter().position(|i| i.url == "https://www.rust-lang.org/learn");
+    if let Some(k) = k {
+        app.shell.omni.sel = k;
+    }
+    app.shell_key("Delete", Mods { ctrl: false, shift: true, alt: false });
+    c.check("omnibox: Shift+Delete removes a history entry", app.shell.profile.entry("https://www.rust-lang.org/learn").is_none() && !app.shell.omni.items.iter().any(|i| i.url.contains("rust-lang")), "");
+    app.shell_key("Escape", NONE);
+    app.shell_key("Escape", NONE);
+    // Remote suggestions: parsing; privacy (URLs are never sent) and the toggle.
+    let parsed = super::omnibox::parse_suggest(br#"["rust",["rust lang","rust book"],[],{}]"#);
+    app.shell_key("L", CTRL);
+    app.shell_text("example.org/do");
+    let url_sent = app.shell.omni.pending();
+    app.shell_key("Escape", NONE);
+    app.shell_key("Escape", NONE);
+    let mut s = app.shell.settings.clone();
+    s.suggest = false;
+    app.apply_settings(s);
+    app.shell_key("L", CTRL);
+    app.shell_text("weather");
+    let off_sent = app.shell.omni.pending();
+    app.shell_key("Escape", NONE);
+    app.shell_key("Escape", NONE);
+    app.apply_settings(super::settings::Settings::default());
+    c.check("remote suggestions: parsed; never for URLs; off when the setting is off", parsed == ["rust lang", "rust book"] && !url_sent && !off_sent, format!("{parsed:?} url {url_sent} off {off_sent}"));
+
+    // Keystroke-to-local-suggestions latency with a full history (5000 entries).
+    for k in 0..5000 {
+        app.shell.profile.visit(&format!("https://site{k}.example.net/page/{k}"), &format!("Page number {k} about things"));
+    }
+    let mut ms = Vec::new();
+    for q in ["s", "si", "sit", "site", "site4", "page", "things 12", "zzz"] {
+        app.shell_key("L", CTRL);
+        app.shell_text(q);
+        ms.push(app.shell.omni.local_ms);
+        app.shell_key("Escape", NONE);
+        app.shell_key("Escape", NONE);
+    }
+    let med = median(ms.clone());
+    let max = ms.iter().cloned().fold(0.0, f64::max);
+    c.check("omnibox local suggestions under 5 ms (5000 history entries)", max < 5.0, format!("median {med:.2} ms, max {max:.2} ms"));
+
+    // New tab page: Ctrl+T opens it (address bar focused, empty) with most-visited tiles.
+    // Open time against the engine's built-in start page (about:blitz, same path, static HTML).
+    let mut open = |app: &mut App, url: &str| {
+        let mut v = Vec::new();
+        for _ in 0..7 {
+            let t0 = Instant::now();
+            app.new_tab(url);
+            v.push(t0.elapsed().as_secs_f64() * 1000.0);
+            let i = app.tabs.len() - 1;
+            app.close_tab_remembered(i);
+        }
+        median(v)
+    };
+    let (home_ms, nt_ms) = (open(app, crate::engine::HOME), open(app, NEWTAB));
+    app.shell_key("T", CTRL);
+    let i = app.active;
+    frame(app);
+    let tiles = count(app, i, "a.tile");
+    c.check("Ctrl+T opens the new tab page with most-visited tiles and focus", app.tabs[i].url() == NEWTAB && app.edit.as_deref() == Some("") && tiles >= 2 && has(app, i, "input#q") && app.tabs[i].title == "New tab", format!("tiles {tiles} title {:?}", app.tabs[i].title));
+    c.check("new tab page opens as fast as the built-in start page", nt_ms < home_ms * 1.5 + 5.0, format!("median {nt_ms:.2} ms (about:blitz {home_ms:.2} ms)"));
+    shot(app, "newtab");
+    app.command("m-theme");
+    app.reload(i);
+    shot(app, "newtab-dark");
+    app.command("m-theme");
+    app.shell_key("Escape", NONE);
+
+    // The NTP search box submits to sarko://search (a GET form).
+    let before = app.tabs[i].history.len();
+    app.load(i, "sarko://search?q=example.com".into(), true);
+    let went = app.tabs[i].url().to_string();
+    c.check("new tab search box: sarko://search goes where the address bar would", went == "https://example.com" && app.tabs[i].history.len() == before, &went);
+    app.stop(i);
+
+    // History page: lists, searches and deletes; web pages cannot reach sarko:// URLs.
+    app.open_page(HISTORY);
+    let h = app.active;
+    let rows = count(app, h, ".row");
+    app.load(h, format!("{HISTORY}?q=Example+Domain"), true);
+    let found = count(app, h, ".row");
+    app.load(h, "sarko://history/delete?u=https%3A%2F%2Fexample.com%2F".into(), true);
+    let gone = app.shell.profile.entry("https://example.com/").is_none() && app.tabs[h].url() == HISTORY;
+    c.check("sarko://history lists, searches and deletes", rows > 10 && found == 1 && gone, format!("rows {rows} search {found} deleted {gone}"));
+    shot(app, "history");
+    app.activate(0);
+    let n = app.shell.profile.history.len();
+    app.load(0, "sarko://history/clear".into(), true);
+    c.check("a web page cannot navigate to sarko:// URLs", app.shell.profile.history.len() == n && !app.tabs[0].url().starts_with("sarko:"), app.tabs[0].url());
+
+    // Bookmarks: Ctrl+D toggles, persists, shows on the star, the page and the bar.
+    app.activate(0);
+    frame(app);
+    let u0 = app.tabs[0].url().to_string();
+    app.shell_key("D", CTRL);
+    frame(app);
+    let on = app.shell.profile.bookmarked(&u0) && Profile::load(&app.dir).bookmarked(&u0) && find(app, "star").is_some();
+    app.shell_key("B", CTRL_SHIFT);
+    frame(app);
+    let bar = find(app, "bm-0").is_some();
+    app.shell_key("B", CTRL_SHIFT);
+    app.shell_key("O", CTRL_SHIFT);
+    let b = app.active;
+    let listed = count(app, b, ".row") == 1;
+    app.activate(0);
+    app.shell_key("D", CTRL);
+    c.check("bookmarks: Ctrl+D, star, bar, sarko://bookmarks, persisted", on && bar && listed && !app.shell.profile.bookmarked(&u0), format!("on {on} bar {bar} listed {listed}"));
+
+    // Per-site zoom: remembered for the site, applies to another tab of it, persists.
+    app.shell_key("Equal", CTRL);
+    app.new_tab(&format!("{fixture}?zoom"));
+    settle(app);
+    let z = app.zoom();
+    let stored = Profile::load(&app.dir).site_zoom(fixture);
+    let j = app.active;
+    app.close_tab_remembered(j);
+    app.activate(0);
+    app.shell_key("Key0", CTRL);
+    c.check("zoom is remembered per site", (z - 1.1).abs() < 0.001 && stored.is_some_and(|s| (s - 1.1).abs() < 0.001) && Profile::load(&app.dir).site_zoom(fixture).is_none(), format!("{z} {stored:?}"));
+
+    // Error page for a DNS failure, with a Retry link.
+    app.new_tab("https://sarko-no-such-host.invalid/");
+    settle(app);
+    let e = app.active;
+    let title = app.tabs[e].title.clone();
+    c.check("network error page with Retry", title == "This site can't be reached" && has(app, e, "#retry"), &title);
+    app.close_tab_remembered(e);
+
+    // Internal pages hibernate and revive in another process, pixel-identical.
+    app.activate(0);
+    app.new_tab(NEWTAB);
+    frame(app);
+    let hash = content_hash(app);
+    shot(app, "revive-parent");
+    let nt = app.active;
+    let slept = app.sleep(nt).is_ok() && app.wake(nt).is_ok() && content_hash(app) == hash;
+    app.save_session();
+    let out = std::process::Command::new(std::env::current_exe().unwrap()).args(["--selftest-child", "--chrome"]).env("EXPECT", hash.to_string()).env("EXPECT_TAB", nt.to_string()).output();
+    let ok = out.as_ref().is_ok_and(|o| o.status.success());
+    if let Ok(o) = &out {
+        print!("{}", String::from_utf8_lossy(&o.stdout));
+    }
+    c.check("sarko://newtab hibernates and revives (same and cross-process)", slept && ok, format!("same-process {slept}"));
+}
+
+/// Child of the cross-process check: revive the parent's new tab page from its snapshot.
+fn revive_child(app: &mut App) -> bool {
+    let want: u64 = std::env::var("EXPECT").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let tab: usize = std::env::var("EXPECT_TAB").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    if !app.restore_session() || tab >= app.tabs.len() {
+        println!("  FAIL child: no session");
+        return false;
+    }
+    app.activate(tab);
+    // restore_session revives the active tab; its note tells a revive from a reload.
+    let revived = app.tabs[tab].note.contains("revived");
+    let live = matches!(app.tabs[tab].state, State::Live(_));
+    let tiles = count(app, tab, "a.tile");
+    let same = content_hash(app) == want;
+    shot(app, "revive-child");
+    println!("  {} child: new tab page revived from disk ({:?}, live {live}, tiles {tiles}, pixels equal {same})", if revived && live && same { "PASS" } else { "FAIL" }, app.tabs[tab].note);
+    revived && live && same
 }

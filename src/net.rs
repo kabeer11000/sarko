@@ -416,7 +416,9 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
         let mut resp = send(&req, body.clone(), cached.as_deref())?;
         let status = resp.status().as_u16();
         let set: Vec<String> = resp.headers().get_all("set-cookie").iter().filter_map(|v| v.to_str().ok().map(String::from)).collect();
-        cookies::store(&parsed, &set, req.cookie_context());
+        if kind != "suggest" {
+            cookies::store(&parsed, &set, req.cookie_context());
+        }
         if let (304, Some(e), Some(sent)) = (status, &cached, &sent) {
             return Ok(cache::revalidated(e, resp.headers(), sent));
         }
@@ -519,7 +521,7 @@ impl Request<'_> {
     /// and Cache-Control / Pragma request headers are cache.rs's business).
     fn cacheable(&self) -> bool {
         // wpt-infra: SARKO_NO_DISK_CACHE=1 keeps test runs off the disk cache.
-        std::env::var_os("SARKO_NO_DISK_CACHE").is_none() && self.method == "GET" && self.kind != "download" && !self.headers.iter().any(|(k, _)| ["authorization", "range"].iter().any(|n| k.eq_ignore_ascii_case(n)))
+        std::env::var_os("SARKO_NO_DISK_CACHE").is_none() && self.method == "GET" && !matches!(self.kind, "download" | "suggest") && !self.headers.iter().any(|(k, _)| ["authorization", "range"].iter().any(|n| k.eq_ignore_ascii_case(n)))
     }
 
     fn same_origin(&self) -> bool {
@@ -602,7 +604,8 @@ impl Request<'_> {
                 r.1 = format!("{}/", i.origin().ascii_serialization());
             }
         }
-        if let Some(c) = cookies::header(self.url, self.cookie_context()) {
+        // "suggest": the browser's search suggestions carry no cookies (only the typed text).
+        if let Some(c) = cookies::header(self.url, self.cookie_context()).filter(|_| self.kind != "suggest") {
             list.push(("cookie".into(), c));
         }
         if let Some(e) = validators {

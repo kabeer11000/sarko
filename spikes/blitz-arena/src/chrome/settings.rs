@@ -14,13 +14,16 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Duration;
 
-/// Search engines: (name, URL the encoded query is appended to).
-pub const ENGINES: [(&str, &str); 4] = [
-    ("DuckDuckGo", "https://html.duckduckgo.com/html/?q="),
-    ("Google", "https://www.google.com/search?q="),
-    ("Bing", "https://www.bing.com/search?q="),
-    ("Brave", "https://search.brave.com/search?q="),
+/// Search engines: (name, URL the encoded query is appended to, public suggest endpoint that
+/// answers OpenSearch JSON for the encoded query appended to it).
+pub const ENGINES: [(&str, &str, &str); 4] = [
+    ("DuckDuckGo", "https://html.duckduckgo.com/html/?q=", "https://duckduckgo.com/ac/?type=list&q="),
+    ("Google", "https://www.google.com/search?q=", "https://suggestqueries.google.com/complete/search?client=firefox&ie=utf-8&oe=utf-8&q="),
+    ("Bing", "https://www.bing.com/search?q=", "https://api.bing.com/osjson.aspx?query="),
+    ("Brave", "https://search.brave.com/search?q=", "https://search.brave.com/api/suggest?q="),
 ];
+/// Default search engine (Google, as Chromium).
+const DEFAULT_SEARCH: usize = 1;
 /// Background tab hibernates after this long without being shown (seconds; 0 = never).
 const IDLE: [u64; 6] = [30, 90, 300, 900, 3600, 0];
 /// Live (not hibernated) tabs at most (0 = no limit).
@@ -28,7 +31,7 @@ const LIVE: [u32; 5] = [0, 2, 4, 8, 16];
 const THEMES: [&str; 3] = ["system", "light", "dark"];
 
 /// The search engine of `normalize_url` (engine.rs), outside every arena: an index, no memory.
-static SEARCH: AtomicUsize = AtomicUsize::new(0);
+static SEARCH: AtomicUsize = AtomicUsize::new(DEFAULT_SEARCH);
 
 /// Search URL for an already URL-encoded query.
 pub fn search_url(query: &str) -> String {
@@ -53,11 +56,15 @@ pub struct Settings {
     pub theme: &'static str,
     /// Debug HUD (Ctrl+Shift+F).
     pub hud: bool,
+    /// Remote search suggestions in the address bar.
+    pub suggest: bool,
+    /// Bookmarks bar (Ctrl+Shift+B) in place of the status row.
+    pub bookmarks_bar: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { search: 0, restore: true, home: String::new(), idle_secs: 90, max_live: 0, cpu: false, layers: true, zoom: 1.0, theme: "system", hud: false }
+        Settings { search: DEFAULT_SEARCH, restore: true, home: String::new(), idle_secs: 90, max_live: 0, cpu: false, layers: true, zoom: 1.0, theme: "system", hud: false, suggest: true, bookmarks_bar: false }
     }
 }
 
@@ -76,6 +83,8 @@ pub fn load(dir: &Path) -> Settings {
         zoom: num("zoom").map_or(d.zoom, |v| v as f32).clamp(ZOOMS[0], ZOOMS[ZOOMS.len() - 1]),
         theme: get("theme").and_then(|v| THEMES.into_iter().find(|t| *t == v)).unwrap_or(d.theme),
         hud: get("hud").is_some_and(|v| v == "on"),
+        suggest: get("suggest").is_none_or(|v| v != "off"),
+        bookmarks_bar: get("bookmarks-bar").is_some_and(|v| v == "on"),
     }
 }
 
@@ -94,6 +103,8 @@ pub fn save(dir: &Path, s: &Settings) {
             ("zoom", s.zoom.to_string()),
             ("theme", s.theme.into()),
             ("hud", on(s.hud)),
+            ("suggest", on(s.suggest)),
+            ("bookmarks-bar", on(s.bookmarks_bar)),
         ],
     );
 }
@@ -126,7 +137,7 @@ pub fn idle_after(s: &Settings) -> Duration {
 
 /// URL a new window starts with when the session is not restored.
 pub fn home_url(s: &Settings) -> String {
-    if s.home.is_empty() { crate::engine::HOME.to_string() } else { s.home.clone() }
+    if s.home.is_empty() { super::pages::NEWTAB.to_string() } else { s.home.clone() }
 }
 
 impl App {
@@ -175,6 +186,8 @@ impl App {
             "s-layers-on" => s.layers = true,
             "s-layers-off" => s.layers = false,
             "s-hud" => s.hud = !s.hud,
+            "s-suggest" => s.suggest = !s.suggest,
+            "s-bmbar" => s.bookmarks_bar = !s.bookmarks_bar,
             "s-zoom-dec" | "s-zoom-inc" => {
                 let k = ZOOMS.iter().position(|&z| z >= s.zoom - 0.001).unwrap_or(7) as isize + if id == "s-zoom-inc" { 1 } else { -1 };
                 s.zoom = ZOOMS[k.clamp(0, ZOOMS.len() as isize - 1) as usize];
@@ -224,7 +237,8 @@ impl App {
 
 /// Cookies, the HTTP cache and site storage on disk. Returns a status line.
 /// ponytail: localStorage areas a live page already opened stay in memory until it reloads.
-fn clear_browsing_data(app: &App) -> String {
+fn clear_browsing_data(app: &mut App) -> String {
+    let visits = app.shell.profile.clear_history();
     let cookies = crate::net::remove_cookies(None, None);
     crate::web::flush_profile(); // writes the now empty jar
     let mut bytes = 0;
@@ -237,7 +251,7 @@ fn clear_browsing_data(app: &App) -> String {
             }
         }
     }
-    format!("cleared {cookies} cookies and {} of cache and site storage", mb(bytes))
+    format!("cleared {visits} history entries, {cookies} cookies and {} of cache and site storage", mb(bytes))
 }
 
 fn seg(sh: &Shell, ids: &[(String, String, bool)]) -> String {
@@ -261,7 +275,7 @@ fn opts<T: PartialEq + Copy>(prefix: &str, values: &[T], cur: T, label: impl Fn(
 
 /// Settings popup size (CSS px) in a `wc` x `hc` window.
 pub fn size(wc: f32, hc: f32) -> (f32, f32) {
-    (880f32.min(wc - 24.0).max(200.0), 450f32.min(hc - crate::engine::CHROME_H as f32 - 16.0).max(100.0))
+    (880f32.min(wc - 24.0).max(200.0), 530f32.min(hc - crate::engine::CHROME_H as f32 - 16.0).max(100.0))
 }
 
 /// The settings popup document.
@@ -284,19 +298,21 @@ pub fn html(app: &App) -> String {
     body += "<h2>Search and startup</h2>";
     body += &row("Search engine", "Address bar searches", seg(sh, &opts("s-search-", &[0, 1, 2, 3], s.search, |k| ENGINES[k].0.to_string())));
     body += &row("On startup", "", pair(("s-start-restore", "Restore tabs"), ("s-start-home", "Open home page"), s.restore));
+    body += &row("Search suggestions", "Sends what you type in the address bar to the search engine", seg(sh, &[("s-suggest".into(), if s.suggest { "On" } else { "Off" }.into(), s.suggest)]));
     body += &row("Home page", &home, format!("{}{}", b("s-home-current", "Use current page"), b("s-home-reset", "Reset")));
     body += "<h2>Hibernation</h2>";
     body += &row("Hibernate after", "Idle background tabs go to disk", seg(sh, &opts("s-idle-", &IDLE, s.idle_secs, idle)));
     body += &row("Live tabs at most", "Older background tabs sleep", seg(sh, &opts("s-live-", &LIVE, s.max_live, |v| if v == 0 { "No limit".into() } else { v.to_string() })));
     body += "<h2>Appearance</h2>";
     body += &row("Theme", "", seg(sh, &opts("s-theme-", &[0, 1, 2], THEMES.iter().position(|t| *t == s.theme).unwrap_or(0), |k| ["System", "Light", "Dark"][k].to_string())));
+    body += &row("Bookmarks bar", "Ctrl+Shift+B", seg(sh, &[("s-bmbar".into(), if s.bookmarks_bar { "Shown" } else { "Hidden" }.into(), s.bookmarks_bar)]));
     body += &row("Default zoom", "", format!("{}<span class='val'>{:.0}%</span>{}", b("s-zoom-dec", "\u{2212}"), s.zoom * 100.0, b("s-zoom-inc", "+")));
     body += "</div><div class='col'><h2>Rendering</h2>";
     body += &row("Renderer", restart(gpu_now != s.cpu), pair(("s-gpu", "GPU"), ("s-cpu", "CPU"), !s.cpu));
     body += &row("Page layers (GPU)", "Retained layers make scrolling cheap", pair(("s-layers-on", "On"), ("s-layers-off", "Off"), s.layers));
     body += &row("Debug HUD", "Frame times, memory, tabs; Ctrl+Shift+F", seg(sh, &[("s-hud".into(), if s.hud { "Shown" } else { "Hidden" }.into(), s.hud)]));
     body += "<h2>Privacy</h2>";
-    body += &row("Clear browsing data", "Cookies, cached files and site storage", b("s-clear", "Clear now"));
+    body += &row("Clear browsing data", "History, cookies, cached files and site storage", b("s-clear", "Clear now"));
     body += "<h2>About sarko</h2>";
     let backend = app.renderer.as_ref().map_or("legacy (in-arena raster)", |r| r.backend());
     let profile = if cfg!(debug_assertions) { "debug" } else { "release" };

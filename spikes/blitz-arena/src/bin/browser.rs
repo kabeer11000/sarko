@@ -144,7 +144,7 @@ fn selftest_run(app: &mut App, child: bool) {
         std::process::exit(if blitz_arena::dnd::selftest::run(app, child) { 0 } else { 1 });
     }
     if std::env::args().any(|a| a == "--chrome") {
-        std::process::exit(if blitz_arena::chrome::selftest::run(app) { 0 } else { 1 });
+        std::process::exit(if blitz_arena::chrome::selftest::run(app, child) { 0 } else { 1 });
     }
     if std::env::args().any(|a| a == "--anim") {
         std::process::exit(if blitz_arena::anim::selftest::run(app, child) { 0 } else { 1 });
@@ -488,6 +488,10 @@ fn cursor_style(c: CursorIcon) -> CursorStyle {
 
 /// The App every mode starts from (window size in pixels, idle time before auto-hibernate).
 fn new_app(files: blitz_arena::engine::Files, statics_fp: usize, chrome: Arena, dir: std::path::PathBuf, (w, h): (usize, usize), idle_after: Duration) -> App {
+    // Browsing data and the favicon cache of the profile (src/chrome/profile.rs, favicon.rs).
+    let mut shell = blitz_arena::chrome::Shell::default();
+    shell.profile = blitz_arena::chrome::profile::Profile::load(&dir);
+    shell.icons.set_dir(&dir);
     App {
         tabs: Vec::new(),
         active: 0,
@@ -513,7 +517,7 @@ fn new_app(files: blitz_arena::engine::Files, statics_fp: usize, chrome: Arena, 
         hover: None,
         status: String::new(),
         exiting: false,
-        shell: Default::default(),
+        shell,
         idle_after,
         visible: true,
         shown_views: Vec::new(),

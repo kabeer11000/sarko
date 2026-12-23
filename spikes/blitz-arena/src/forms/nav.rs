@@ -190,8 +190,9 @@ pub(crate) fn navigate(app: &mut App, i: usize, req: NavRequest) {
 
 /// window.open / target=_blank: a new foreground tab.
 fn open_tab(app: &mut App, opener: u64, req: NavRequest, noopener: bool) {
-    // Embedder policy (src/api): an embedder opens new windows itself.
-    if !crate::api::policy::new_window(opener, &req.url) {
+    // Embedder policy (src/api): an embedder opens new windows itself. Pages never open
+    // internal sarko:// pages (chrome/pages.rs).
+    if !crate::api::policy::new_window(opener, &req.url) || req.url.starts_with("sarko:") {
         return;
     }
     if !noopener {
@@ -488,10 +489,13 @@ pub(crate) fn save_download(dir: &Path, head: &net::Head, body: &mut dyn std::io
         path = dir.join(format!("{stem} ({n}){ext}"));
         n += 1;
     }
-    let res = netctl::save(body, &path.to_string_lossy(), &AtomicBool::new(false), |_| {}).map(|()| path.clone());
+    // Progress for the toolbar button and sarko://downloads (chrome/downloads.rs).
+    let id = crate::chrome::downloads::begin(&head.url, &path, head.length);
+    let res = netctl::save(body, &path.to_string_lossy(), &AtomicBool::new(false), |n| crate::chrome::downloads::progress(id, n)).map(|()| path.clone());
     if res.is_err() {
         let _ = std::fs::remove_file(&path);
     }
+    crate::chrome::downloads::end(id, &res);
     res
 }
 
