@@ -60,15 +60,22 @@ pub fn audible(slot: usize) -> bool {
     arena::outside(|| PLAYERS.lock().is_ok_and(|all| all.iter().any(|e| e.slot == slot && e.player.shared.lock().is_ok_and(|s| s.playing))))
 }
 
-/// Hidden tabs' players keep decoding (position and audio stay exact) but skip converting video
-/// frames for the renderer; the next frame after the tab is shown again is converted.
-pub fn set_hidden(slot: usize, hidden: bool) {
+/// Per tick for each live tab (engine.rs tick_js): hidden tabs' players skip converting video
+/// frames for the renderer, and players whose element is out of view (no box, or its border box
+/// outside the viewport at the last layout) or in a hidden tab stop decoding video while nothing
+/// is audible (player.rs `update_idle`); position and audio stay exact either way.
+pub fn set_visibility(slot: usize, doc: &BaseDocument, hidden: bool) {
+    let vp = doc.viewport();
+    let k = vp.scale_f64();
+    let (w, h) = (vp.window_size.0 as f64 / k, vp.window_size.1 as f64 / k);
     arena::outside(|| {
-        if let Ok(all) = PLAYERS.lock() {
-            for e in all.iter().filter(|e| e.slot == slot) {
-                if let Ok(mut s) = e.player.shared.lock() {
-                    s.hidden = hidden;
-                }
+        let Ok(all) = PLAYERS.lock() else { return };
+        for e in all.iter().filter(|e| e.slot == slot) {
+            let out = hidden
+                || doc.get_node(NodeId::from_u64(e.node)).is_none()
+                || doc.get_client_bounding_rect(NodeId::from_u64(e.node)).is_none_or(|b| (b.width <= 0.0 && b.height <= 0.0) || b.x >= w || b.y >= h || b.x + b.width <= 0.0 || b.y + b.height <= 0.0);
+            if let Ok(mut s) = e.player.shared.lock() {
+                (s.hidden, s.offscreen) = (hidden, out);
             }
         }
     })
