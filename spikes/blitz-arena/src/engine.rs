@@ -990,6 +990,9 @@ impl App {
     pub fn tick_js(&mut self) {
         crate::web::frame(self); // web stream: profile store, cookie persistence
         crate::imagecodec::sweep(); // decoded pixels of images not drawn lately (tab-economy)
+        if crate::imagecodec::take_landed() {
+            self.content_dirty = true; // decodes queued by a paint finished (imagecodec workers)
+        }
         let now = crate::jsdom::now_ms();
         // last_active = when the tab was last visible: hidden-tab throttling and auto_sleep
         // count from the moment it was hidden, not from when it was opened.
@@ -1126,6 +1129,7 @@ impl App {
     /// (src/api). True while a CSS animation or transition runs (render again).
     pub fn render_tab(&mut self, i: usize, vp: Viewport, region: (u32, u32, u32, u32), content: &mut [u32]) -> bool {
         let (vw, vh) = (region.2, region.3);
+        crate::imagecodec::begin_frame(); // the frame's budget for decodes in paint calls
         let dirty = self.content_dirty;
         let open = self.check_gate(i);
         self.content_dirty = dirty;
@@ -1201,6 +1205,13 @@ impl App {
                             *px = blend_white(c);
                         }
                     }),
+                }
+                // Images within a viewport of the visible part decode on the workers before
+                // they scroll in (imagecodec::prefetch; throttled walk, reads the document).
+                let k = vp.scale_f64();
+                let view = (vp.window_size.1 as f64 / k) as f32;
+                if open && crate::imagecodec::prefetch_due(root as *const Root as usize, root.scroll as f32, view) {
+                    crate::imagecodec::prefetch(&root.doc, root.scroll as f32, root.scroll as f32 + view, k);
                 }
                 // Animation events run page JS: after the paint, so it never sees a half-resolved tree.
                 if open {

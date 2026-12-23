@@ -26,6 +26,8 @@ pub fn install() {
     if std::env::var("SARKO_LAZY_IMAGES").as_deref() != Ok("0") {
         let _ = blitz_dom::SARKO_IMAGE_PIXELS.set(pixels); // SARKO_LAZY_IMAGES=0: decode at arrival (A/B)
         let _ = blitz_dom::SARKO_IMAGE_PRIME.set(prime);
+        set_sync(std::env::var("SARKO_SYNC_DECODE").as_deref() == Ok("1"));
+        arena::outside(start_workers);
     }
 }
 
@@ -51,11 +53,102 @@ static PIXELS: std::sync::Mutex<Pixels> = std::sync::Mutex::new(Pixels { map: st
 
 fn pixels(bytes: &[u8], key: u64, w: u32, h: u32, level: u32) -> Option<Px> {
     arena::outside(|| {
-        let now = std::time::Instant::now();
         if let Some((px, used)) = PIXELS.lock().ok()?.map.get_mut(&(key, level)) {
-            *used = now;
+            *used = std::time::Instant::now();
             return Some(px.clone());
         }
+        // Small images in a common format decode right here while the frame's budget lasts
+        // (no pop-in); the rest is queued for the workers (paint order: visible images
+        // first), draws nothing this frame, and `take_landed` repaints when it is ready.
+        let est = (w as u64 * h as u64) / EST_PX_PER_US;
+        if SYNC.load(Relaxed) || (fast_format(bytes) && SPENT_US.load(Relaxed) + est <= FRAME_BUDGET_US) {
+            let t = std::time::Instant::now();
+            let px = fill(bytes, key, w, h, level);
+            SPENT_US.fetch_add(t.elapsed().as_micros() as u64, Relaxed);
+            return px;
+        }
+        queue(bytes, key, w, h, level, true);
+        None
+    })
+}
+
+/// Decode time a frame may spend in paint calls (`pixels`); the rest goes to the workers.
+const FRAME_BUDGET_US: u64 = 4000;
+/// Conservative decode rate for the budget estimate (PNG/JPEG/WebP through the image crate).
+const EST_PX_PER_US: u64 = 50;
+static SPENT_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A new frame starts: its paint calls get the full decode budget again.
+pub fn begin_frame() {
+    SPENT_US.store(0, Relaxed);
+}
+
+/// PNG, JPEG, GIF or WebP: the image crate's fast decoders (AVIF/HEIF/JXL go through the
+/// native decoder: 10-300 ms per image through WIC, never in a paint call).
+fn fast_format(b: &[u8]) -> bool {
+    b.starts_with(&[0x89, b'P', b'N', b'G']) || b.starts_with(&[0xff, 0xd8]) || b.starts_with(b"GIF8") || (b.len() > 12 && &b[0..4] == b"RIFF" && &b[8..12] == b"WEBP")
+}
+
+/// Queue a decode for the workers; `now`: needed by a paint (ahead of prefetches).
+fn queue(bytes: &[u8], key: u64, w: u32, h: u32, level: u32, now: bool) {
+    let Ok(mut q) = QUEUE.lock() else { return };
+    if q.queued.insert((key, level)) {
+        let job = Job { bytes: bytes.to_vec(), key, w, h, level };
+        if now { q.jobs.push_back(job) } else { q.ahead.push_back(job) }
+        WORK.notify_one();
+    }
+}
+
+/// Prefetch band: queue decodes of the <img> pixels that lie within one viewport above or
+/// below the visible part (`top`..`bottom`, CSS px of the document), at the level a draw at
+/// their laid-out size would ask for, so scrolling normally finds them ready. Walks the
+/// document, so the caller throttles it (`prefetch_due`). Reads the document only, outside
+/// every arena (the job copies go to the system heap).
+/// ponytail: <img> only; CSS background images are decoded when painted (budget or workers).
+pub fn prefetch(doc: &blitz_dom::BaseDocument, top: f32, bottom: f32, scale: f64) {
+    if SYNC.load(Relaxed) {
+        return;
+    }
+    arena::outside(|| {
+        let band = bottom - top;
+        let (lo, hi) = (top - band, bottom + band);
+        let mut stack = vec![doc.root_node().id];
+        while let Some(n) = stack.pop() {
+            let Some(node) = doc.get_node(n) else { continue };
+            stack.extend(node.children.iter().copied());
+            let Some(img) = node.element_data().and_then(|e| e.raster_image_data()) else { continue };
+            let Some((bytes, key)) = &img.encoded else { continue };
+            let size = node.final_layout().size;
+            let y = node.absolute_position(0.0, 0.0).y;
+            if size.height <= 0.0 || y + size.height < lo || y > hi {
+                continue;
+            }
+            let s = ((size.width / img.width.max(1) as f32).max(size.height / img.height.max(1) as f32)) as f64 * scale;
+            let level = if s > 0.0 && s <= 0.5 && img.width >= 2 && img.height >= 2 { ((1.0 / s).log2().floor() as u32).min(12) } else { 0 };
+            if PIXELS.lock().is_ok_and(|c| c.map.contains_key(&(*key, level))) {
+                continue;
+            }
+            queue(bytes.data(), *key, img.width, img.height, level, false);
+        }
+    })
+}
+
+/// Throttle for `prefetch`: true when document `doc` (an address, compared only) is new, the
+/// view scrolled a quarter viewport since the last walk, or 250 ms passed.
+pub fn prefetch_due(doc: usize, scroll: f32, view: f32) -> bool {
+    static LAST: std::sync::Mutex<(usize, f32, Option<std::time::Instant>)> = std::sync::Mutex::new((0, 0.0, None));
+    let Ok(mut l) = LAST.lock() else { return false };
+    let due = l.0 != doc || (scroll - l.1).abs() >= view / 4.0 || l.2.is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(250));
+    if due {
+        *l = (doc, scroll, Some(std::time::Instant::now()));
+    }
+    due
+}
+
+/// Decode (or halve, or reuse) the pixels of (key, level) into PIXELS. Outside every arena.
+fn fill(bytes: &[u8], key: u64, w: u32, h: u32, level: u32) -> Option<Px> {
+    {
+        let now = std::time::Instant::now();
         // A smaller level halves the full-size pixels if they are here; else decode (without
         // the lock held: another thread may paint meanwhile), with the image crate or, for
         // formats it lacks, the native decoder (`decode`).
@@ -115,7 +208,94 @@ fn pixels(bytes: &[u8], key: u64, w: u32, h: u32, level: u32) -> Option<Px> {
             }
         }
         Some(px)
-    })
+    }
+}
+
+// --- Decode workers -------------------------------------------------------------------------
+// Decodes run on a few worker threads started by `install` (outside every arena: their
+// allocations are system heap, invariant 4) so a frame never waits for one: on a tab woken in
+// a fresh process every visible image is a miss (YouTube 135-240 ms of AVIF decodes,
+// tasks/revive-quality.md). Test and benchmark modes (SARKO_SYNC_DECODE=1, set by the browser
+// for --selftest / --probe) decode in the paint call instead, so pixel comparisons stay exact.
+
+struct Job {
+    bytes: Vec<u8>,
+    key: u64,
+    w: u32,
+    h: u32,
+    level: u32,
+}
+
+struct Queue {
+    /// Decodes a paint is waiting for.
+    jobs: std::collections::VecDeque<Job>,
+    /// Prefetches (`prefetch`), run when no paint waits.
+    ahead: std::collections::VecDeque<Job>,
+    /// Queued, running, or failed (a file that does not decode is not retried every frame).
+    queued: std::collections::BTreeSet<(u64, u32)>,
+    running: usize,
+}
+
+static QUEUE: std::sync::Mutex<Queue> = std::sync::Mutex::new(Queue { jobs: std::collections::VecDeque::new(), ahead: std::collections::VecDeque::new(), queued: std::collections::BTreeSet::new(), running: 0 });
+static WORK: std::sync::Condvar = std::sync::Condvar::new();
+static LANDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static SYNC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+use std::sync::atomic::Ordering::Relaxed;
+
+/// Decode in the paint call (true) or on the workers (false, the default for windows).
+pub fn set_sync(on: bool) {
+    SYNC.store(on, Relaxed);
+}
+
+/// True once since decodes finished: the caller repaints (engine tick).
+pub fn take_landed() -> bool {
+    LANDED.swap(false, Relaxed)
+}
+
+/// Drop every cached pixel (tests: the next paint misses).
+pub fn clear_pixels() {
+    if let Ok(mut c) = PIXELS.lock() {
+        arena::outside(|| c.map.clear());
+        c.bytes = 0;
+    }
+}
+
+/// Decodes queued or running.
+pub fn pending() -> usize {
+    QUEUE.lock().map_or(0, |q| q.jobs.len() + q.ahead.len() + q.running)
+}
+
+fn worker() {
+    loop {
+        let job = {
+            let mut q = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+            loop {
+                if let Some(j) = q.jobs.pop_front().or_else(|| q.ahead.pop_front()) {
+                    q.running += 1;
+                    break j;
+                }
+                q = WORK.wait(q).unwrap_or_else(|e| e.into_inner());
+            }
+        };
+        let ok = fill(&job.bytes, job.key, job.w, job.h, job.level).is_some();
+        let mut q = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+        q.running -= 1;
+        if ok {
+            q.queued.remove(&(job.key, job.level));
+            LANDED.store(true, Relaxed);
+        }
+    }
+}
+
+fn start_workers() {
+    static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if STARTED.swap(true, Relaxed) {
+        return;
+    }
+    let n = std::thread::available_parallelism().map_or(2, |n| (n.get() / 4).clamp(1, 4));
+    for i in 0..n {
+        let _ = std::thread::Builder::new().name(format!("image-decode-{i}")).spawn(worker);
+    }
 }
 
 /// Pixels decoded at arrival (blitz_dom::SARKO_IMAGE_PRIME), as level 0.

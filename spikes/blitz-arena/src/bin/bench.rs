@@ -554,6 +554,11 @@ fn main() {
 
 fn run() {
     let t_start = Instant::now();
+    // Pixel comparisons and paint timings decode in the paint call (imagecodec workers).
+    if std::env::var_os("SARKO_SYNC_DECODE").is_none() {
+        // SAFETY: start of the page thread, before any other thread reads the environment.
+        unsafe { std::env::set_var("SARKO_SYNC_DECODE", "1") };
+    }
     // Never write into the user's browser profile (stencil cache, http cache, seed): without
     // SARKO_DATA, bench and its child processes use their own profile folder.
     if std::env::var_os("SARKO_DATA").is_none() {

@@ -370,6 +370,9 @@ fn selftest_run(app: &mut App, child: bool) {
         // Page Visibility: booted hidden (no event), then one visibilitychange when shown.
         let vis = app.tabs[k].title.split(' ').nth(1).unwrap_or("").to_string();
         println!("  {} visibilityState hidden in a background tab, visibilitychange on show: {vis}", if vis == "hidden,visiblefalse" { "PASS" } else { "FAIL" });
+        // As in the windowed browser: decodes in paint calls within a frame budget, the rest on
+        // workers (imagecodec); this small PNG must still be there in the frame that shows it.
+        blitz_arena::imagecodec::set_sync(false);
         // Image memory (tasks/tab-economy.md): an image far below the fold is not decoded; it is
         // decoded in the very frame that first shows it (no pop-in), its pixels are dropped
         // once it has been off screen for a while, and it is decoded again on the next scroll.
@@ -403,6 +406,33 @@ fn selftest_run(app: &mut App, child: bool) {
         let d2 = stats().0;
         let ok = shown1 > 10_000 && d1 == d0 + 1 && live == 0 && shown2 > 10_000 && d2 == d1 + 1;
         println!("  {} offscreen image decoded on first show, dropped when off screen, decoded again on scroll (no pop-in): ink {shown1}/{shown2}, decodes {d0}->{d1}->{d2}, live after idle {live}", if ok { "PASS" } else { "FAIL" });
+        // Formats the budget never decodes in a paint call (AVIF: native decoder) go to the
+        // workers: the miss paints nothing, the decode lands and marks the page dirty, and the
+        // next frame shows the image.
+        let url = format!("file:///{}", blitz_arena::tests_dir().join("async-image.html").display().to_string().replace('\\', "/"));
+        app.new_tab(&url);
+        wait_loaded(app, 10);
+        blitz_arena::imagecodec::clear_pixels();
+        let img_ink = |app: &mut App, buf: &mut Vec<u32>| {
+            app.content_dirty = true;
+            app.render_content(buf);
+            let w = app.w;
+            (0..240).flat_map(|y| (0..320).map(move |x| (CHROME_H + y) * w + x)).filter(|&i| buf[i] & 0xffffff != 0xffffff).count()
+        };
+        let placeholder = img_ink(app, &mut buf);
+        let queued = blitz_arena::imagecodec::pending();
+        let t0 = Instant::now();
+        app.content_dirty = false;
+        while !app.content_dirty && t0.elapsed() < Duration::from_secs(5) {
+            app.tick_js();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let landed_ms = t0.elapsed().as_secs_f64() * 1e3;
+        let landed = app.content_dirty;
+        let shown3 = img_ink(app, &mut buf);
+        blitz_arena::imagecodec::set_sync(true);
+        let ok = placeholder == 0 && landed && shown3 > 10_000;
+        println!("  {} async decode: miss paints nothing ({placeholder} ink, {queued} pending), lands (repaint asked: {landed}) in {landed_ms:.1} ms and repaints the image (ink {shown3})", if ok { "PASS" } else { "FAIL" });
         return;
     }
     if child && std::env::var_os("SWAPPED").is_some() {
@@ -735,6 +765,11 @@ fn run() {
         let d = std::env::temp_dir().join(format!("sarko-test-{}", std::process::id()));
         // SAFETY: set before any other thread exists (start of the page thread's run).
         unsafe { std::env::set_var("SARKO_DATA", &d) };
+    }
+    if test_mode && std::env::var_os("SARKO_SYNC_DECODE").is_none() {
+        // Pixel comparisons need every image in the frame that shows it (imagecodec workers).
+        // SAFETY: as above, no other thread yet.
+        unsafe { std::env::set_var("SARKO_SYNC_DECODE", "1") };
     }
     let dir = data_dir();
     if !test_mode {
