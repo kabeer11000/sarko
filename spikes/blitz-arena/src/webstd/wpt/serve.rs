@@ -90,20 +90,56 @@ fn content_type(path: &str) -> &'static str {
     }
 }
 
+/// One connection: HTTP/1.1 requests answered in turn until the client closes it. Keep-alive
+/// matters: with `connection: close` every request left a client socket in TIME_WAIT (120 s on
+/// Windows), and parallel WPT runs used up the ephemeral ports; requests then failed with
+/// WSAEADDRINUSE (os error 10048) and reftests compared error pages (tasks/reftest.md).
 fn serve(root: &Path, port: u16, mut s: TcpStream) {
-    let mut line = String::new();
     let Ok(clone) = s.try_clone() else { return };
     let mut r = BufReader::new(clone);
-    if r.read_line(&mut line).is_err() {
-        return;
-    }
-    // Drain the request headers.
     loop {
-        let mut h = String::new();
-        if r.read_line(&mut h).map_or(true, |n| n == 0) || h == "\r\n" {
+        let mut line = String::new();
+        if r.read_line(&mut line).map_or(true, |n| n == 0) {
+            return; // the client closed the connection
+        }
+        // Headers: only the body length and whether the client wants the connection closed.
+        let (mut len, mut close) = (0u64, false);
+        loop {
+            let mut h = String::new();
+            if r.read_line(&mut h).map_or(true, |n| n == 0) || h == "\r\n" {
+                break;
+            }
+            let Some((k, v)) = h.split_once(':') else { continue };
+            let (k, v) = (k.trim().to_ascii_lowercase(), v.trim().to_ascii_lowercase());
+            match k.as_str() {
+                "content-length" => len = v.parse().unwrap_or(0),
+                "connection" => close |= v.contains("close"),
+                // Chunked request bodies are not parsed: answer, then end the connection.
+                "transfer-encoding" => close = true,
+                _ => {}
+            }
+        }
+        // Request bodies are not used; skip them so the next request starts where it should.
+        if std::io::copy(&mut (&mut r).take(len), &mut std::io::sink()).is_err() {
+            return;
+        }
+        let head = line.split_whitespace().next() == Some("HEAD");
+        let resp = response(root, port, &line, head);
+        if s.write_all(&resp).is_err() {
+            return;
+        }
+        if close {
             break;
         }
     }
+    // End of stream for the client, then let it close first (no reset of a response it has not
+    // read yet).
+    let _ = s.shutdown(std::net::Shutdown::Write);
+    let _ = r.read(&mut [0u8; 1]);
+}
+
+/// The response bytes to one request line (`GET /path HTTP/1.1`); no body for HEAD.
+fn response(root: &Path, port: u16, line: &str, head: bool) -> Vec<u8> {
     let path = line.split_whitespace().nth(1).unwrap_or("/").split(['?', '#']).next().unwrap_or("/").to_string();
     // wptserve's aliases, plus our report script in place of upstream's.
     let path = match path.as_str() {
@@ -122,16 +158,16 @@ fn serve(root: &Path, port: u16, mut s: TcpStream) {
         let b = std::fs::read(root.join(path.trim_start_matches('/'))).ok();
         if path.contains(".sub.") { b.map(|b| substitute(&String::from_utf8_lossy(&b), port).into_bytes()) } else { b }
     };
-    let resp = match body {
+    match body {
         Some(b) => {
-            let mut v = format!("HTTP/1.1 200 OK\r\ncontent-type: {}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", content_type(&path), b.len()).into_bytes();
-            v.extend(b);
+            let mut v = format!("HTTP/1.1 200 OK\r\ncontent-type: {}\r\ncontent-length: {}\r\n\r\n", content_type(&path), b.len()).into_bytes();
+            if !head {
+                v.extend(b);
+            }
             v
         }
-        None => b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_vec(),
-    };
-    let _ = s.write_all(&resp);
-    let _ = r.read(&mut [0u8; 1]);
+        None => b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n".to_vec(),
+    }
 }
 
 #[cfg(test)]
@@ -140,5 +176,22 @@ mod tests {
     fn substitute_hosts_and_ports() {
         let s = super::substitute("a {{host}}:{{ports[http][1]}} {{domains[www]}} {{GET[x]}} {{unknown}} {{", 81);
         assert_eq!(s, "a 127.0.0.1:81 127.0.0.1  {{unknown}} {{");
+    }
+
+    /// Several requests (with a body, HEAD, 404) answered on one connection.
+    #[test]
+    fn keep_alive() {
+        use std::io::{Read, Write};
+        let root = std::env::temp_dir().join(format!("sarko-serve-test-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.txt"), "hello").unwrap();
+        let port = super::start(root.clone());
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.write_all(b"POST /a.txt HTTP/1.1\r\ncontent-length: 3\r\n\r\nxyzHEAD /a.txt HTTP/1.1\r\n\r\nGET /no HTTP/1.1\r\n\r\nGET /a.txt HTTP/1.1\r\nconnection: close\r\n\r\n").unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap(); // ends: the server closes after `connection: close`
+        let ok = "HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: 5\r\n\r\n";
+        assert_eq!(out, format!("{ok}hello{ok}HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n{ok}hello"));
+        let _ = std::fs::remove_dir_all(root);
     }
 }

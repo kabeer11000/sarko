@@ -383,6 +383,7 @@ impl App {
         }
         self.forget_handlers(tab_id);
         self.tabs[i].load.response();
+        self.tabs[i].load.transport(res);
         // Navigation Timing (observers stream): navigation start, response, body size, status.
         let now = crate::jsdom::now_ms();
         let nav_timing = [now - self.tabs[i].load.t.response_ms, now, now, res.as_ref().map_or(0, |r| r.body.len()) as f64, res.as_ref().map_or(0.0, |r| r.status as f64)];
@@ -833,6 +834,7 @@ impl App {
             }
             let Some(i) = self.tabs.iter().position(|t| t.id == tab_id) else { continue };
             if let Some((_, k, t0)) = self.script_reqs.remove(&req) {
+                self.tabs[i].load.transport(&res);
                 if let (Some(a), Some(r)) = (self.tabs[i].arena(), self.tabs[i].root()) {
                     let p = r as *mut Root;
                     let t = Instant::now();
@@ -868,6 +870,7 @@ impl App {
                 continue;
             };
             self.tabs[i].pending = self.tabs[i].pending.saturating_sub(1);
+            self.tabs[i].load.transport(&res);
             let (keep, blocking_css) = self.tabs[i].load.fetch_done(req);
             let held = self.tabs[i].load.gate.is_some();
             let Some(a) = self.tabs[i].arena() else {
