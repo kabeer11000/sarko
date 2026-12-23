@@ -26,6 +26,10 @@ Full-master results for picking targets: C:/sarko-build/wpt-master/th.json, reft
 Disk: C: must stay above 25 GB free. Keep at most two exe copies (base + newest), one scratch dir
 per purpose, and delete SARKO_DATA/WPT run dirs as soon as their results are read.
 
+Commit cadence: commit every finished fix as its own gated chunk and tell the lead (SendMessage)
+right away; don't hold work for the end of a round. Never wait for a background-task notification:
+run builds, WPT and benches in the foreground (timeout up to 10 min, rerun to continue).
+
 Before reporting ready: --selftest, --selftest --jstest, --selftest --interaction,
 --selftest --jsrevive (plus stream selftests you touch), WPT of touched areas, bench --quick for
 engine/render hot paths (base vs new, alternating, medians).
