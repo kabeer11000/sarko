@@ -113,9 +113,11 @@
   const handlerMaps = new WeakMap();
   function defineHandlers(o, names) {
     for (const h of names) {
-      Object.defineProperty(o, 'on' + h, {
-        get() { const m = handlerMaps.get(this); const r = m && m.get(h); return r ? r.value : null; },
-        set(v) {
+      const key = 'on' + h;
+      // Computed accessor keys name the functions "get onclick" / "set onclick" (WebIDL).
+      const acc = Object.getOwnPropertyDescriptor({
+        get [key]() { const m = handlerMaps.get(this); const r = m && m.get(h); return r ? r.value : null; },
+        set [key](v) {
           v = typeof v === 'function' || (v !== null && typeof v === 'object') ? v : null;
           let m = handlerMaps.get(this);
           if (!m) handlerMaps.set(this, (m = new Map()));
@@ -131,8 +133,8 @@
             r.fn = null;
           }
         },
-        enumerable: true, configurable: true,
-      });
+      }, key);
+      Object.defineProperty(o, key, { get: acc.get, set: acc.set, enumerable: true, configurable: true });
     }
   }
   Object.defineProperty(globalThis, '__sarko_handlers', { value: defineHandlers, configurable: true });
