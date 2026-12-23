@@ -3,8 +3,11 @@
 //! parallelism). A worker context's host pointer is the tab's Root, so its native calls
 //! reach the same dispatcher; worker.js tags its calls with the worker id.
 //!
-//! Hibernation: contexts, queues and timers are arena data. Worker script loads and worker
-//! fetch() calls run on threads outside; they are re-issued after revive.
+//! fetch()/XHR in a worker are the page's (webstd/fetch.js over jsdom::queue_fetch): the
+//! engine streams responses into the worker's context.
+//!
+//! Hibernation: contexts, queues and timers are arena data. Worker script loads run on threads
+//! outside; they are re-issued after revive.
 
 use super::{post, state, to_owner};
 use crate::arena;
@@ -22,25 +25,23 @@ pub struct Worker {
     ended: bool,
     /// Script to boot on the next tick (blob: workers), never inside the creating call.
     code: Option<String>,
+    /// WorkerOptions.name (DedicatedWorkerGlobalScope.name).
+    name: String,
 }
 
+/// A worker's own script being loaded.
 pub struct Fetch {
     id: u32,
-    /// Worker id; `script` = this is the worker's own script.
     worker: u32,
-    script: bool,
     url: String,
-    method: String,
-    body: String,
 }
 
 fn start(key: (usize, u64), f: &Fetch) {
-    let (id, url, method, body) = (f.id, f.url.clone(), f.method.clone(), f.body.clone());
+    let (id, url) = (f.id, f.url.clone());
     arena::outside(move || {
-        let (url, method, body) = (url.as_str().to_owned(), method.as_str().to_owned(), body.as_str().to_owned());
+        let url = url.as_str().to_owned();
         std::thread::spawn(move || {
-            let body = (method != "GET" && method != "HEAD").then(|| body.into_bytes());
-            let msg = match crate::net::fetch_kind(&url, &method, body, &[], "xhr") {
+            let msg = match crate::net::fetch_kind(&url, "GET", None, &[], "script") {
                 Ok(r) => format!("{}\n{}\n{}", r.status, r.content_type, String::from_utf8_lossy(&r.body)),
                 Err(e) => format!("0\n\n{e}"),
             };
@@ -56,16 +57,23 @@ fn boot(p: *mut Root, w: usize, code: &str) {
     if ctx.is_null() {
         return;
     }
-    let (id, url) = (s.workers[w].id, s.workers[w].url.clone());
+    let (id, url, name) = (s.workers[w].id, s.workers[w].url.clone(), s.workers[w].name.clone());
     s.workers[w].ctx = ctx as usize;
     let ops: Vec<String> = super::OPS.iter().map(|(n, v)| format!("{n}:{v}")).collect();
     let src = format!(
-        "(function (N, OP, C, WID, HREF, UA) {{\n{}\n}})(globalThis.__n, {{{}}}, (function () {{ {} }})(), {id}, {}, {});\ndelete globalThis.__n;",
+        "(function (N, OP, C, WID, HREF, UA, NAME) {{\n{}\n}})(globalThis.__n, {{{}}}, (function () {{ {} }})(), {id}, {}, {}, {});\ndelete globalThis.__n;",
         boot_js!("web/worker.js"),
         ops.join(","),
         boot_js!("web/clone.js"),
         js_string(&url),
-        js_string(&crate::net::user_agent())
+        js_string(&crate::net::user_agent()),
+        js_string(&name)
+    );
+    // The page's fetch.js and perf.js take their native handles at boot: fetch() (op 40)
+    // becomes this worker's op workerFetch. Each script deletes the handle it took.
+    let handles = format!(
+        "(function (n) {{ const hooks = {{}}; globalThis.__sarko_native = (op, ...a) => (op === 40 ? n({}, {id}, ...a) : n(op, ...a)); globalThis.__sarko_dom = {{ hooks }}; globalThis.__sarko_perf = {{ N: n, hooks }}; }})(globalThis.__n);",
+        super::OPS.iter().find(|o| o.0 == "workerFetch").map_or(-1, |o| o.1)
     );
     // EventTarget, Event classes, AbortController, the global's prototype chain.
     js::eval(ctx, boot_js!("web/worker_events.js"), "sarko:worker-events");
@@ -77,6 +85,11 @@ fn boot(p: *mut Root, w: usize, code: &str) {
     js::eval(ctx, boot_js!("webstd/streams-bytes.js"), "sarko:streams-bytes");
     js::eval(ctx, boot_js!("webstd/streams-writable.js"), "sarko:streams-writable");
     js::eval(ctx, boot_js!("webstd/streams-transform.js"), "sarko:streams-transform");
+    js::eval(ctx, boot_js!("webstd/blob.js"), "sarko:blob"); // Blob, File, FileReader, FormData
+    js::eval(ctx, &handles, "sarko:worker-handles");
+    js::eval(ctx, boot_js!("webstd/headers.js"), "sarko:headers");
+    js::eval(ctx, boot_js!("webstd/fetch.js"), "sarko:fetch"); // fetch, Request, Response, XHR
+    js::eval(ctx, boot_js!("webstd/perf.js"), "sarko:perf"); // Performance, User/Resource Timing
     js::eval(ctx, &crate::jsdom::navigator_globals(), "sarko:ua"); // WorkerNavigator = the window's values
     js::eval(ctx, &src, "sarko:worker");
     if !js::eval(ctx, code, &url) {
@@ -107,20 +120,21 @@ pub(super) fn fetch_done(p: *mut Root, id: u32, data: &str) {
     let Some(i) = s.fetches.iter().position(|f| f.id == id) else { return };
     let f = s.fetches.remove(i);
     let Some(wi) = s.workers.iter().position(|w| w.id == f.worker && !w.ended) else { return };
-    if f.script {
-        let mut parts = data.splitn(3, '\n');
-        let status: u16 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0);
-        let body = parts.nth(1).unwrap_or("");
-        if (200..300).contains(&status) {
-            boot(p, wi, body);
-        } else {
-            s.workers[wi].ended = true;
-            let msg = format!("failed to load worker script {}", f.url);
-            to_owner(p, f.worker, "worker:err", &msg);
-        }
-    } else if s.workers[wi].ctx != 0 {
-        js::call(s.workers[wi].ctx as *mut js::Context, "__sarko_wfetch", id as f64, Some(data));
+    let mut parts = data.splitn(3, '\n');
+    let status: u16 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let body = parts.nth(1).unwrap_or("");
+    if (200..300).contains(&status) {
+        boot(p, wi, body);
+    } else {
+        s.workers[wi].ended = true;
+        let msg = format!("failed to load worker script {}", f.url);
+        to_owner(p, f.worker, "worker:err", &msg);
     }
+}
+
+/// A live worker's context (jsdom routes its fetch responses there).
+pub(crate) fn ctx_of(p: *mut Root, id: u32) -> Option<*mut js::Context> {
+    state(p).workers.iter().find(|w| w.id == id && !w.ended && w.ctx != 0).map(|w| w.ctx as *mut js::Context)
 }
 
 pub(super) fn tick(p: *mut Root) {
@@ -178,16 +192,16 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     let arg = |i: usize| a.get(i).unwrap_or(&none);
     match op {
         340 => {
-            // new Worker(url[, inline code for blob: URLs])
+            // new Worker(url[, inline code for blob: URLs[, name]])
             let url = super::resolve(p, arg(0).str());
             let s = state(p);
             let id = super::next_id();
             let code = (!arg(1).is_none()).then(|| arg(1).string());
             let inline = code.is_some();
-            s.workers.push(Worker { id, ctx: 0, url: url.clone(), inbox: Vec::new(), timers: Vec::new(), ended: false, code });
+            s.workers.push(Worker { id, ctx: 0, url: url.clone(), inbox: Vec::new(), timers: Vec::new(), ended: false, code, name: arg(2).string() });
             super::own(p, id); // its messages go to this realm
             if !inline {
-                let f = Fetch { id: super::next_id(), worker: id, script: true, url, method: "GET".into(), body: String::new() };
+                let f = Fetch { id: super::next_id(), worker: id, url };
                 start(s.key(), &f);
                 s.fetches.push(f);
             }
@@ -244,16 +258,12 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             Ret::Undef
         }
         346 => {
+            // fetch()/XHR from worker arg0: op 40's arguments after it, resolved against the
+            // worker's URL.
             let wid = arg(0).num() as u32;
             let Some(base) = worker(p, wid).map(|w| w.url.clone()) else { return Ret::Throw("worker ended".into()) };
             let url = url::Url::parse(&base).and_then(|b| b.join(arg(1).str())).map(|u| u.to_string()).unwrap_or_else(|_| arg(1).string());
-            let method = if arg(2).str().is_empty() { "GET".to_string() } else { arg(2).str().to_ascii_uppercase() };
-            let s = state(p);
-            let f = Fetch { id: super::next_id(), worker: wid, script: false, url, method, body: arg(3).string() };
-            start(s.key(), &f);
-            let id = f.id;
-            s.fetches.push(f);
-            Ret::Num(id as f64)
+            Ret::Num(crate::jsdom::queue_fetch(p, url, a.get(1..).unwrap_or(&[]), wid) as f64)
         }
         _ => Ret::Throw(format!("unknown worker op {op}")),
     }

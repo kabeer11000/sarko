@@ -1,12 +1,13 @@
-// Worker global scope (body of function (N, OP, C, WID, HREF, UA), evaluated in a fresh JS
-// context of the tab arena; src/web/worker.rs). No DOM; the event model and the global's
-// prototype chain come from web/worker_events.js. Messages and timers are delivered by the
-// page's event loop through __sarko_wmsg / __sarko_wtimer / __sarko_wfetch.
+// Worker global scope (body of function (N, OP, C, WID, HREF, UA, NAME), evaluated in a fresh
+// JS context of the tab arena; src/web/worker.rs). No DOM; the event model and the global's
+// prototype chain come from web/worker_events.js, fetch/XHR/Blob/Performance from the page's
+// webstd scripts. Messages and timers are delivered by the page's event loop through
+// __sarko_wmsg / __sarko_wtimer; fetch responses through fetch.js's __sarko_fetch_*.
 'use strict';
 const g = globalThis;
 const wev = g.__sarko_wev;
 // Boot internals (webstd/*.js, worker_events.js, evaluated before this file) stay private.
-for (const k of ['__sarko_streams', '__sarko_wev']) delete g[k];
+for (const k of ['__sarko_streams', '__sarko_wev', '__sarko_dom', '__sarko_blob']) delete g[k];
 const own = (k, v) => Object.defineProperty(g, k, { value: v, writable: true, enumerable: true, configurable: true });
 const illegal = function () { throw new TypeError('Illegal constructor'); };
 const need = (got, n, what) => { if (got < n) throw new TypeError("Failed to execute '" + what + "': " + n + ' argument required, but only ' + got + ' present.'); };
@@ -35,7 +36,7 @@ own('postMessage', function postMessage(message, transfer) {
 own('close', function close() { N(OP.workerEnd, WID); });
 own('importScripts', function importScripts(...urls) { for (const u of urls) (0, eval)(N(OP.workerImport, WID, String(u))); });
 own('reportError', function reportError(e) { need(arguments.length, 1, 'reportError'); report(e); });
-own('name', ''); // ponytail: WorkerOptions.name is not passed from the page yet
+own('name', NAME);
 own('crossOriginIsolated', false);
 // WorkerLocation (HTML 10.3.2): the worker's URL; a blob: worker's origin is the page's.
 {
@@ -130,9 +131,6 @@ g.atob = (s) => {
   for (const ch of s) { n = (n << 6) | B64.indexOf(ch); bits += 6; if (bits >= 8) { bits -= 8; out += String.fromCharCode((n >> bits) & 255); } }
   return out;
 };
-const timeOrigin = Date.now();
-// performance in workers (reCAPTCHA's worker reads performance.now()).
-g.performance = { timeOrigin, now: () => Date.now() - timeOrigin, mark() {}, measure() {}, getEntriesByName: () => [], getEntriesByType: () => [], clearMarks() {}, clearMeasures() {} };
 
 const timers = new Map();
 let nextTimer = 1;
@@ -157,21 +155,4 @@ g.__sarko_wmsg = (_, s) => {
   try { m = C.de(s); } catch (e) { wev.fire(g, new MessageEvent('messageerror')); return; }
   if (m.p !== undefined) return link.deliver(m.p, m.d);
   wev.fire(g, new MessageEvent('message', { data: m.d, ports: link.in(m.ports) }));
-};
-
-// fetch over op workerFetch; text bodies only.
-const pending = new Map();
-g.__sarko_wfetch = (id, s) => {
-  const p = pending.get(id);
-  if (!p) return;
-  pending.delete(id);
-  const a = s.indexOf('\n'), b = s.indexOf('\n', a + 1);
-  const status = +s.slice(0, a), body = s.slice(b + 1), ct = s.slice(a + 1, b);
-  if (!status) return p.reject(new TypeError('Failed to fetch: ' + body));
-  p.resolve({ ok: status >= 200 && status < 300, status, url: p.url, headers: { get: (k) => (String(k).toLowerCase() === 'content-type' ? ct : null) }, text: () => Promise.resolve(body), json: () => Promise.resolve(JSON.parse(body)), arrayBuffer: () => Promise.resolve(C.unbin(unescape(encodeURIComponent(body))).buffer) });
-};
-g.fetch = (input, init) => {
-  const url = typeof input === 'string' ? input : String(input && input.url ? input.url : input);
-  const id = N(OP.workerFetch, WID, url, (init && init.method) || 'GET', init && init.body != null ? String(init.body) : '');
-  return new Promise((resolve, reject) => pending.set(id, { resolve, reject, url }));
 };

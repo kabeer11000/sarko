@@ -48,6 +48,8 @@ pub struct JsFetch {
     /// Request headers set by the page (content-type, accept, x-csrf-token, ...).
     pub headers: Vec<(String, String)>,
     pub issued: bool,
+    /// 0: the page; else the dedicated worker (web/worker.rs) whose context gets the response.
+    pub worker: u32,
 }
 
 /// One module of the prefetched graph, keyed by resolved URL.
@@ -244,6 +246,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, boot_js!("webstd/encoding.js"), "sarko:encoding"); // webstd: TextEncoder/Decoder (also in workers)
         js::eval(ctx, boot_js!("webstd/crypto.js"), "sarko:crypto"); // Web Crypto (also in workers)
         js::eval(ctx, boot_js!("webstd/url.js"), "sarko:url"); // URL, URLSearchParams (also in workers)
+        js::eval(ctx, boot_js!("webstd/blob.js"), "sarko:blob"); // Blob, File, FileReader, FormData (also in workers)
         js::eval(ctx, boot_js!("webstd/compression.js"), "sarko:compression"); // Compression Streams (webstd/compress.rs)
         laps.lap("encoding");
         js::eval(ctx, boot_js!("webstd/dom.js"), "sarko:webstd"); // webstd: CSSOM, geometry
@@ -871,16 +874,43 @@ pub fn click(p: *mut Root, node: NodeId) -> bool {
     prevented
 }
 
+/// fetch()/XHR from page JS (op 40) or a worker (web/worker.rs): queued for the engine, which
+/// streams the response back through `fetch_head` / `fetch_chunk` / `fetch_end`. `a`: url
+/// (already resolved by the caller), method, body, "name: value" header lines, 1 = the body is
+/// a binary string (one char per byte).
+pub(crate) fn queue_fetch(p: *mut Root, url: String, a: &[Arg], worker: u32) -> u32 {
+    let none = Arg::None;
+    let arg = |i: usize| a.get(i).unwrap_or(&none);
+    let r = root(p);
+    let id = r.js.next_fetch.max(1);
+    r.js.next_fetch = id + 1;
+    if crate::arena::outside(|| std::env::var_os("SARKO_LOG_FETCH").is_some()) {
+        let line = format!("[fetch] {} {} ({} body bytes) {}", arg(1).str(), url, arg(2).str().len(), arg(2).str().chars().take(400).collect::<String>());
+        crate::arena::outside(|| eprintln!("{line}"));
+    }
+    let body = if arg(4).int() != 0 { arg(2).str().chars().map(|c| c as u32 as u8).collect() } else { arg(2).string().into_bytes() };
+    let headers = arg(3).str().lines().filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_string(), v.trim().to_string())).filter(|(k, _)| !k.is_empty()).collect();
+    r.js.fetches.push(JsFetch { id, url, method: arg(1).string(), body, headers, issued: false, worker });
+    id
+}
+
+/// The context a fetch's response goes to: its worker's, or the page's (None: gone).
+fn fetch_ctx(p: *mut Root, id: u32) -> Option<*mut js::Context> {
+    let r = root(p);
+    match r.js.fetches.iter().find(|f| f.id == id).map_or(0, |f| f.worker) {
+        0 => r.js.has_ctx().then(|| r.js.ctx()),
+        w => crate::web::worker_ctx(p, w),
+    }
+}
+
 /// A fetch()/XHR response head arrived (status 200.., content type, final URL); the body
 /// follows as `fetch_chunk`s and `fetch_end`.
 pub fn fetch_head(p: *mut Root, id: u32, status: u16, content_type: &str, url: &str, headers: &[(String, String)]) {
-    let r = root(p);
     if crate::arena::outside(|| std::env::var_os("SARKO_LOG_FETCH").is_some()) {
         let line = format!("[fetch head] {status} {content_type} {url}");
         crate::arena::outside(|| eprintln!("{line}"));
     }
-    if r.js.has_ctx() {
-        let ctx = r.js.ctx();
+    if let Some(ctx) = fetch_ctx(p, id) {
         repaint_if_changed(p, || js::call(ctx, "__sarko_fetch_head", id as f64, Some(&format!("{status}
 {content_type}
 {url}
@@ -890,7 +920,6 @@ pub fn fetch_head(p: *mut Root, id: u32, status: u16, content_type: &str, url: &
 
 /// Body bytes of a fetch()/XHR response, handed to JS as an ArrayBuffer.
 pub fn fetch_chunk(p: *mut Root, id: u32, bytes: &[u8]) {
-    let r = root(p);
     if crate::arena::outside(|| std::env::var_os("SARKO_LOG_FETCH").is_some()) {
         crate::arena::outside(|| {
             // Small chunks in hex: protocol errors (e.g. YouTube UMP) are short.
@@ -898,8 +927,7 @@ pub fn fetch_chunk(p: *mut Root, id: u32, bytes: &[u8]) {
             eprintln!("[fetch chunk] {id} {} bytes {hex}", bytes.len())
         });
     }
-    if r.js.has_ctx() {
-        let ctx = r.js.ctx();
+    if let Some(ctx) = fetch_ctx(p, id) {
         repaint_if_changed(p, || js::call_bytes(ctx, "__sarko_fetch_chunk", id as f64, bytes));
     }
 }
@@ -912,9 +940,9 @@ pub fn fetch_end(p: *mut Root, id: u32, error: Option<&str>) {
         let line = format!("[fetch end] {} {url}", error.unwrap_or("ok"));
         crate::arena::outside(|| eprintln!("{line}"));
     }
-    r.js.fetches.retain(|f| f.id != id);
-    if r.js.has_ctx() {
-        let ctx = r.js.ctx();
+    let ctx = fetch_ctx(p, id);
+    root(p).js.fetches.retain(|f| f.id != id);
+    if let Some(ctx) = ctx {
         repaint_if_changed(p, || js::call(ctx, "__sarko_fetch_end", id as f64, error));
     }
 }
@@ -1586,18 +1614,8 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             })
         }
         40 => {
-            let id = r.js.next_fetch.max(1);
-            r.js.next_fetch = id + 1;
             let url = doc.url().join(arg(0).str()).map(|u| u.to_string()).unwrap_or_else(|_| arg(0).string());
-            if crate::arena::outside(|| std::env::var_os("SARKO_LOG_FETCH").is_some()) {
-                let line = format!("[fetch] {} {} ({} body bytes) {}", arg(1).str(), url, arg(2).str().len(), arg(2).str().chars().take(400).collect::<String>());
-                crate::arena::outside(|| eprintln!("{line}"));
-            }
-            // arg 3: "name: value" lines; arg 4: 1 = body is a binary string (one char per byte).
-            let body = if arg(4).int() != 0 { arg(2).str().chars().map(|c| c as u32 as u8).collect() } else { arg(2).string().into_bytes() };
-            let headers = arg(3).str().lines().filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_string(), v.trim().to_string())).filter(|(k, _)| !k.is_empty()).collect();
-            r.js.fetches.push(JsFetch { id, url, method: arg(1).string(), body, headers, issued: false });
-            Ret::Num(id as f64)
+            Ret::Num(queue_fetch(p, url, a, 0) as f64)
         }
         51 => {
             // UTF-8 decode of a binary string (one char per byte): TextDecoder and

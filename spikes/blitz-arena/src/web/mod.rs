@@ -16,7 +16,7 @@ mod canvas_text;
 mod socket;
 pub mod store;
 mod worker;
-pub(crate) use worker::js_string;
+pub(crate) use worker::{ctx_of as worker_ctx, js_string};
 
 use crate::arena;
 use crate::engine::{App, Root};

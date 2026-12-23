@@ -582,6 +582,18 @@ body { font-family: sans-serif; margin: 20px }
       w.postMessage(null, [ch.port2]);
       ch.port1.postMessage('hi');
     })),
+    // Workers share the page's fetch/XHR, Blob/File/FileReader/FormData and Performance
+    // (webstd scripts); WorkerOptions.name; unhandledrejection at the worker global.
+    later('worker: fetch, XHR, Blob, FileReader, FormData, Performance, name, unhandledrejection', new Promise((res) => {
+      const src = 'let rej = null; onunhandledrejection = (e) => { rej = e.reason; e.preventDefault(); }; Promise.reject("r1"); onmessage = async () => { const r = await fetch("data:text/plain,hi%20there"); const t = await r.text(); ' +
+        'const x = await new Promise((ok) => { const q = new XMLHttpRequest(); q.open("GET", "data:application/json,{\\"a\\":1}"); q.responseType = "json"; q.onload = () => ok(q.response && q.response.a); q.onerror = () => ok("err"); q.send(); }); ' +
+        'const fr = await new Promise((ok) => { const f = new FileReader(); f.onload = () => ok(f.result); f.readAsText(new Blob(["ab", new Uint8Array([99])])); }); ' +
+        'const fd = new FormData(); fd.append("k", "v"); fd.append("f", new File(["z"], "z.txt")); performance.mark("m"); ' +
+        'postMessage([name, t, x, fr, fd.get("k"), fd.get("f").name, performance.getEntriesByName("m").length, typeof performance.timing, String(r.headers.get("content-type")), r instanceof Response, new Headers({ a: "1" }).get("a"), rej]); };';
+      const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })), { name: 'w1' });
+      w.onmessage = (e) => { w.terminate(); const d = e.data; res(d[0] === 'w1' && d[1] === 'hi there' && d[2] === 1 && d[3] === 'abc' && d[4] === 'v' && d[5] === 'z.txt' && d[6] === 1 && d[7] === 'undefined' && d[8].startsWith('text/plain') && d[9] === true && d[10] === '1' && d[11] === 'r1'); };
+      setTimeout(() => w.postMessage(1), 200);
+    })),
     // CSS Font Loading (webstd/fonts.js): fonts/sym-bolt.woff2 is Material Symbols (Apache 2.0)
     // subset to one icon, reached by the required ligature "bolt" (a 1em-wide glyph).
     later('CSS Font Loading: FontFace, document.fonts, ligatures in layout and canvas', (() => {
