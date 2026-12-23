@@ -5,15 +5,13 @@
 (function () {
   'use strict';
   const g = globalThis;
-  const hide = (o, k) => { try { const d = Object.getOwnPropertyDescriptor(o, k); if (d && d.configurable) Object.defineProperty(o, k, { ...d, enumerable: false }); } catch (e) {} };
-  // Every interface prototype carries its name as @@toStringTag (WebIDL 3.7.3), so
-  // Object.prototype.toString gives "[object HTMLDivElement]", "[object MouseEvent]",
-  // "[object WebGLRenderingContext]", ... ECMAScript constructors keep their own behaviour.
-  const ecma = /^(Object|Function|Array|Number|Boolean|String|Symbol|BigInt|Date|RegExp|Promise|Proxy|Map|Set|WeakMap|WeakSet|WeakRef|FinalizationRegistry|ArrayBuffer|SharedArrayBuffer|DataView|Iterator|AsyncIterator|DisposableStack|AsyncDisposableStack|\w*Error|\w*Array)$/;
-  const tag = (k, C) => {
-    if (!/^[A-Z]/.test(k) || ecma.test(k) || typeof C !== 'function' || !C.prototype || C.name !== k && k !== 'HTMLDocument') return;
-    if (!Object.prototype.hasOwnProperty.call(C.prototype, Symbol.toStringTag)) Object.defineProperty(C.prototype, Symbol.toStringTag, { value: k, configurable: true });
-  };
+  // Names, @@toStringTag (WebIDL 3.7.3: "[object HTMLDivElement]") and the global's
+  // enumerability are set natively (js_sm/conform.rs, the same rules): __sarko_conform(o)
+  // names o's operations and accessors, __sarko_conform(globalThis, true) does the global.
+  const conform = g.__sarko_conform;
+  delete g.__sarko_conform;
+  const isNative = g.__sarko_is_native; // what toString prints as [native code]
+  delete g.__sarko_is_native;
 
   delete g.__sarko_handlers; // boot-only helper (prelude.js defineHandlers)
 
@@ -34,23 +32,8 @@
   Object.defineProperty(Function.prototype, 'toString', { value: toString, writable: true, configurable: true, enumerable: false });
 
   // WebIDL names: an operation's function is named after it, an attribute's accessors
-  // "get <name>" / "set <name>". Boot scripts define many as arrows or computed methods; name
-  // the ones on the objects pages inspect (a function already installed under its own name, an
-  // alias, keeps it). No page code has run yet, so every function found here is a boot script's
-  // or an engine built-in (named already); asking isPlatform would compile each lazy function.
-  const named = (o, f, n, k) => {
-    if (typeof f !== 'function' || f.name === n || /^[A-Z]/.test(f.name || n) && Object.prototype.hasOwnProperty.call(f, 'prototype')) return;
-    if (k && f.name && o[f.name] === f) return;
-    try { Object.defineProperty(f, 'name', { value: n, configurable: true }); } catch (e) {}
-  };
-  const nameAll = (o) => {
-    if (!o) return;
-    for (const k of Object.getOwnPropertyNames(o)) {
-      const d = Object.getOwnPropertyDescriptor(o, k);
-      if ('value' in d) { if (k !== 'constructor') named(o, d.value, k, true); }
-      else { named(o, d.get, 'get ' + k); named(o, d.set, 'set ' + k); }
-    }
-  };
+  // "get <name>" / "set <name>". Boot scripts define many as arrows or computed methods;
+  // `conform` names the ones on the objects pages inspect (an alias keeps its own name).
   // document's members live on Document.prototype (WebIDL 3.7.5); only the [LegacyUnforgeable]
   // location stays an own property.
   const doc = g.document, DP = g.Document && g.Document.prototype;
@@ -93,7 +76,7 @@
   const required = (o, k, d, n, iface) => {
     const f = d.value;
     // Natives (the generated bindings) check their arguments themselves (bindings/sm.rs need).
-    if (!(n > 0) || typeof f !== 'function' || !d.configurable || checked.has(f) || /\[native code\]\s*\}$/.test(fts.call(f))) return f;
+    if (!(n > 0) || typeof f !== 'function' || !d.configurable || checked.has(f) || isNative(f)) return f;
     const async = (promised[iface] || []).includes(k);
     const w = { [k]() {
       if (arguments.length < n) {
@@ -110,26 +93,23 @@
   };
   const len = (o, ops, iface) => { for (const k in ops) { const d = Object.getOwnPropertyDescriptor(o, k); if (d) setLen(required(o, k, d, ops[k], iface), ops[k]); } };
 
-  // One pass over the global (it has ~700 properties): @@toStringTag, enumerability, names,
-  // Window lengths. Engine plumbing (__sarko_*, __n) stays reachable for the host but hidden.
-  const ecmaGlobal = /^(globalThis|NaN|Infinity|undefined|eval|uneval|isFinite|isNaN|parseFloat|parseInt|decodeURI|decodeURIComponent|encodeURI|encodeURIComponent|escape|unescape|console|Math|JSON|Reflect|Atomics|Intl|WebAssembly|CSS|Temporal)$/;
+  // One pass over the global (it has ~700 properties): @@toStringTag, enumerability, names.
+  // Engine plumbing (__sarko_*, __n) stays reachable for the host but hidden. Then Window's
+  // operation lengths.
+  conform(g, true);
   const winLen = lengths.Window || {};
-  for (const k of Object.getOwnPropertyNames(g)) {
-    if (k.startsWith('__')) { hide(g, k); continue; }
-    const d = Object.getOwnPropertyDescriptor(g, k);
-    tag(k, d.value);
-    if ('value' in d) { named(g, d.value, k, true); if (has(winLen, k) && !/^[A-Z]/.test(k)) setLen(required(g, k, d, winLen[k], 'Window'), winLen[k]); }
-    else { named(g, d.get, 'get ' + k); named(g, d.set, 'set ' + k); }
-    const enumerable = !(/^[A-Z]/.test(k) && typeof d.value === 'function') && !ecmaGlobal.test(k);
-    if (d.configurable && d.enumerable !== enumerable) try { Object.defineProperty(g, k, { ...d, enumerable }); } catch (e) { console.log('conform-last: ' + k + ': ' + e); }
+  for (const k in winLen) {
+    const d = !/^[A-Z]/.test(k) && Object.getOwnPropertyDescriptor(g, k);
+    if (d && 'value' in d) setLen(required(g, k, d, winLen[k], 'Window'), winLen[k]);
   }
   if (g.Document) Object.defineProperty(g.Document.prototype, Symbol.toStringTag, { value: 'HTMLDocument', configurable: true });
-  nameAll(g.history); nameAll(g.location);
+  if (g.history) conform(g.history);
+  if (g.location) conform(g.location);
   for (const n of Object.keys(lengths)) {
     if (n === 'Window') continue;
     // Lazily built APIs (canvas, WebGL, ...) stay unbuilt: a getter is skipped, not called.
     const d = Object.getOwnPropertyDescriptor(g, n), C = d && d.value;
-    if (typeof C === 'function') { nameAll(C.prototype); nameAll(C); len(C.prototype, lengths[n], n); }
+    if (typeof C === 'function') { conform(C.prototype); conform(C); len(C.prototype, lengths[n], n); }
   }
   // Constructors (WebIDL overload resolution, as for operations): an interface object a boot
   // script made is replaced by a function that checks the count and constructs the original
@@ -140,7 +120,7 @@
   for (const n of Object.keys(ctors)) {
     const d = Object.getOwnPropertyDescriptor(g, n), C = d && d.value, need = ctors[n];
     if (typeof C === 'function' && checked.has(C)) { setLen(C, need); continue; }
-    if (typeof C !== 'function' || !C.prototype || !d.configurable || /\[native code\]\s*\}$/.test(fts.call(C))) continue;
+    if (typeof C !== 'function' || !C.prototype || !d.configurable || isNative(C)) continue;
     const W = { [n]: function (...args) {
       if (new.target === undefined) throw new TypeError("Failed to construct '" + n + "': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");
       if (args.length < need) throw new TypeError("Failed to construct '" + n + "': " + need + ' argument' + (need > 1 ? 's' : '') + ' required, but only ' + args.length + ' present.');

@@ -11,6 +11,7 @@
 //! world live; background tasks may outlive it (world.rs drains them before a switch,
 //! freeze, snapshot, reset or unmap).
 
+mod conform;
 mod hooks;
 mod statics;
 pub(crate) mod stencil;
@@ -820,6 +821,8 @@ impl SpiderMonkey {
             mozjs::jsapi::JS_DefineFunction(cx, global.handle().into(), c"__n".as_ptr(), Some(native), 1, 0);
             mozjs::jsapi::JS_DefineFunction(cx, global.handle().into(), c"__sarko_htmldda".as_ptr(), Some(htmldda), 0, 0);
             mozjs::jsapi::JS_DefineFunction(cx, global.handle().into(), c"__sarko_platform_fn".as_ptr(), Some(platform_fn), 1, 0);
+            mozjs::jsapi::JS_DefineFunction(cx, global.handle().into(), c"__sarko_conform".as_ptr(), Some(conform::conform), 2, 0); // conform-last.js
+            mozjs::jsapi::JS_DefineFunction(cx, global.handle().into(), c"__sarko_is_native".as_ptr(), Some(conform::native), 1, 0); // conform-last.js
             // Read per context: selftests set it at run time (jsrevive.rs, gpu/selftest.rs).
             if arena::outside(|| std::env::var_os("SARKO_SM_TESTING").is_some()) {
                 define_testing_functions(cx, global.handle().into(), true, true);
