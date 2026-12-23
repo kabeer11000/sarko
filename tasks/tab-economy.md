@@ -557,3 +557,59 @@ brief; resume here with an attach-step audit of the boot scripts listed in boot.
   - --selftest pixel-identical, --jsrevive PASS, --interaction 38/0, --forms 51/0,
     --media 23/0, --anim 35/0, --process 20/0;
   - sarko-host --selftest ok.
+
+### Round 5c: interfaces installed on first use (WIP, not merged)
+Branch `tab-economy-lazy-wip` (0d2b7a95, on top of 57889366). The worktree also still holds
+the same changes uncommitted.
+
+Dependency map (`SARKO_BOOT_PROFILE=scripts` gives per-script ms; each script emptied in turn
+through SARKO_BOOT_JS_DIR and diffed against the WebIDL shape dump; harness
+C:/sarko-build/te-scratch/tools/dep.sh, see below):
+- Self-contained (only their own globals, no boot errors when absent):
+  - Streams (4 scripts, ~1.8 ms; fetch.js took `__sarko_streams` at boot, now on first body);
+  - Web Crypto (~0.7 ms);
+  - Compression Streams (~0.4 ms).
+- Also define members of existing interfaces, so they need an eager stub to be deferred:
+  - fonts (document.fonts);
+  - observers (document.scrollingElement, `__sarko_observe`);
+  - environment (navigator/screen members);
+  - dnd (HTMLElement member);
+  - internals (attachInternals);
+  - gpu (navigator.gpu, plus 57 accessor lazies that could move onto the hook).
+- Not deferrable: perf (rAF/resource-timing hooks), popover, media, anim (element/document
+  members), url (media.js uses URL at boot), encoding (blob/forms use it at boot),
+  navigator, selection.
+- Biggest single remaining boot cost outside conform-last: bindings/reflect.js (~4.3 ms, ~600
+  reflected attribute accessors defined per document). A native table-driven reflect in
+  src/bindings would remove it. That needs the bindings stream.
+  idl-lengths.js costs ~0.9 ms; it could drop entries of length 0, which conform no longer
+  needs (keep a full table for the --jstest check).
+
+What the branch does: js_sm/lazy.rs adds a custom global class (resolve / enumerate /
+mayResolve hooks; state in the global's application slots 0-2). Streams, Web Crypto and
+Compression Streams are evaluated on first lookup of any of their names:
+- their scripts are wrapped so Promise, Object, ... are the end-of-boot values;
+- conform-last's steps then run for those names (conform-last.js `late`,
+  `__sarko_conform(g, true, names)`);
+- enumerating the global installs everything pending.
+
+Measured on example.com: arena 27.0 -> 21.2 MB per tab, no install during boot. --jstest 97/0.
+After enumeration, the shape dump equals the eager build except:
+- CompressionStream/DecompressionStream accessors now get their WebIDL names (they were
+  unnamed before);
+- `window.__sarko_streams` stays listed (non-enumerable) after a page touched Streams until a
+  fetch body takes it.
+
+Blockers before merging:
+1. --jsrevive FAILS. js.html enumerates the global (or touches the names), so nothing is
+   pending at hibernation (parent: pending 0b0). The child's gzip round trip threw at
+   `__lazyRun` line 4. The child arena audit showed 165 heap pointers (7 normally): an install
+   during revive may be leaving outside pointers. Investigate first.
+2. The check needs a page that never touches Compression Streams or enumerates window. Use
+   tab 1, or a dedicated small page.
+3. Not yet run: WPT idlharness/webidl/streams/compression/WebCryptoAPI, --process,
+   sarko-host, boot A/B without the override folder, and the Speedometer / iframe page.
+4. Then the cheaper argument-check wrappers (not started).
+
+Also on the branch: `SARKO_BOOT_PROFILE=scripts` (boot.rs `script`, timing in js_sm `eval`),
+one `[boot-script] <file> <ms>` line per boot script.
