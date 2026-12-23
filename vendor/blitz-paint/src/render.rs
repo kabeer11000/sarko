@@ -3,6 +3,7 @@ mod border;
 mod box_shadow;
 mod clip_path;
 mod form_controls;
+pub(crate) mod inline_box; // sarko patch
 mod mask;
 
 use blitz_dom::CopyStyleGetters;
@@ -1268,15 +1269,19 @@ impl ElementCx<'_, '_> {
             // sarko patch: lines hidden by `line-clamp` are not painted
             let kept_lines = text_layout.clamped_lines.unwrap_or(usize::MAX);
 
-            // Render inline element backgrounds (e.g. `<span style="background: ...">`)
-            // behind the text and selection highlight.
-            crate::text::draw_inline_backgrounds(
-                scene,
-                text_layout.layout.lines().take(kept_lines),
-                self.context.dom,
-                transform,
-                self.node.id,
-            );
+            // Render inline box backgrounds and borders (e.g. `<span style="background: ...">`)
+            // behind the text and selection highlight (sarko patch: render/inline_box.rs).
+            if text_layout.has_inline_edges {
+                self.draw_inline_boxes(scene, text_layout.layout.lines().take(kept_lines), transform);
+            } else {
+                crate::text::draw_inline_backgrounds(
+                    scene,
+                    text_layout.layout.lines().take(kept_lines),
+                    self.context.dom,
+                    transform,
+                    self.node.id,
+                );
+            }
 
             // Render text selection highlight (if any) using cached selection ranges
             if let Some(&(sel_start, sel_end)) = self.context.selection_ranges.get(&self.node.id) {

@@ -16,6 +16,9 @@ use crate::{FONT_EMBOLDEN_ENABLED, SELECTION_COLOR};
 
 /// Draw the backgrounds of inline elements (e.g. `<span style="background: ...">`).
 ///
+/// sarko patch: kept for inline formatting contexts that need bidi reordering, which are built
+/// without inline box edges (layout/inline/build.rs); render/inline_box.rs paints the others.
+///
 /// Each glyph run carries the node id of the innermost inline element it belongs to
 /// (via its brush). We look up that node's `background-color` and, if non-transparent,
 /// fill a rectangle covering the run's advance and its font's ascent/descent so that the
@@ -61,7 +64,16 @@ pub(crate) fn draw_inline_backgrounds<'a>(
             let baseline = glyph_run.baseline() as f64;
             let y0 = baseline - metrics.ascent as f64;
             let y1 = baseline + metrics.descent as f64;
-            let rect = Rect::new(x, y0, x + w, y1);
+            // sarko patch: snapped like render/inline_box.rs, so a document does not paint
+            // differently when it falls back to this painter.
+            let offset = transform.translation();
+            let snap = crate::render::inline_box::snap_to_device;
+            let rect = Rect::new(
+                snap(x, offset.x),
+                snap(y0, offset.y),
+                snap(x + w, offset.x),
+                snap(y1, offset.y),
+            );
 
             scene.fill(
                 Fill::NonZero,

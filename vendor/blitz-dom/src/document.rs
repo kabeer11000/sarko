@@ -326,6 +326,9 @@ pub struct BaseDocument {
     pub(crate) layout_ctx: parley::LayoutContext<TextBrush>,
     /// Reusable buffers for building inline layouts (and list markers)
     pub(crate) inline_scratch: InlineBuilderScratch,
+    /// sarko patch: some inline formatting context of this document needed bidi reordering;
+    /// from then on none gets inline box edges (layout/inline/build.rs `needs_bidi`).
+    pub(crate) sarko_bidi_seen: bool,
 
     /// The real (non-anonymous) node which is currently hovered (if any).
     /// This is never a layout-generated (anonymous) node, so it remains valid
@@ -639,6 +642,7 @@ impl BaseDocument {
             thread_font_contexts: ThreadLocal::new(),
             layout_ctx: parley::LayoutContext::new(),
             inline_scratch: InlineBuilderScratch::default(),
+            sarko_bidi_seen: false,
 
             hover_node_id: None,
             drag_target_node_id: None,

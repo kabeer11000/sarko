@@ -459,13 +459,23 @@ pub(crate) fn compute_layout_damage(old: &ComputedValues, new: &ComputedValues) 
             || old.get_border() != new.get_border())
     };
 
+    // sarko patch: the edges of an inline box are made when its inline formatting context is built
+    // (layout/inline/build.rs), so an edge appearing or going away rebuilds it. Edge widths are
+    // resolved at layout.
+    let inline_edges_changed = || {
+        let display = new.get_box().display;
+        display.outside() == DisplayOutside::Inline
+            && display.inside() == DisplayInside::Flow
+            && inline_edge_sides(old) != inline_edge_sides(new)
+    };
+
     #[allow(
         clippy::if_same_then_else,
         reason = "these branches will soon be different"
     )]
     if box_tree_needs_rebuild() {
         ALL_DAMAGE
-    } else if text_shaping_needs_recollect() {
+    } else if text_shaping_needs_recollect() || inline_edges_changed() {
         ALL_DAMAGE
     } else if table_needs_rebuild() {
         ALL_DAMAGE
@@ -485,6 +495,30 @@ pub(crate) fn compute_layout_damage(old: &ComputedValues, new: &ComputedValues) 
         // fragment as well.
         RestyleDamage::RELAYOUT
     }
+}
+
+/// sarko patch: whether the left and right edges (margin, border, padding) of a box are non-zero.
+fn inline_edge_sides(style: &ComputedValues) -> [bool; 2] {
+    use style::Zero as _;
+    use style::values::generics::length::GenericMargin;
+    let margin = |m: &style::values::computed::Margin| match m {
+        GenericMargin::LengthPercentage(lp) => !lp.is_zero(),
+        GenericMargin::Auto => false,
+        _ => true,
+    };
+    let (m, p, b) = (style.get_margin(), style.get_padding(), style.get_border());
+    let border = |width: &style::values::computed::BorderSideWidth,
+                  border_style: style::values::computed::BorderStyle| {
+        width.0.0 != 0 && !border_style.none_or_hidden()
+    };
+    [
+        margin(&m.margin_left)
+            || !p.padding_left.0.is_zero()
+            || border(&b.border_left_width, b.border_left_style),
+        margin(&m.margin_right)
+            || !p.padding_right.0.is_zero()
+            || border(&b.border_right_width, b.border_right_style),
+    ]
 }
 
 /// Stable-sort a flex/grid container's freshly constructed `layout_children`
