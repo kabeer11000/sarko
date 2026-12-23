@@ -621,6 +621,56 @@ unsafe fn tuning(cx: *mut JSContext) {
     }
 }
 
+/// `js::CompilationSelector` (mozilla::Variant<JSScript*, Zone*, ZonesInState, JSRuntime*>):
+/// 16 bytes of storage (ZonesInState is a pointer and an enum), then a uint_fast8_t tag
+/// (unsigned char on MSVC); alternative 3 is the runtime.
+#[repr(C)]
+struct CompilationSelector {
+    storage: [usize; 2],
+    tag: u8,
+}
+
+unsafe extern "C" {
+    #[cfg_attr(windows, link_name = "?CancelOffThreadIonCompile@js@@YAXAEBV?$Variant@PEAVJSScript@@PEAVZone@JS@@UZonesInState@js@@PEAUJSRuntime@@@mozilla@@@Z")]
+    #[cfg_attr(not(windows), link_name = "_ZN2js25CancelOffThreadIonCompileERKN7mozilla7VariantIJP8JSScriptPN2JS4ZoneENS_12ZonesInStateEP9JSRuntimeEEE")]
+    fn cancel_off_thread_ion_compile(selector: *const CompilationSelector);
+}
+
+/// Before a hibernation snapshot: drop memory the page cannot observe, so the snapshot
+/// (which skips free large blocks and unreadable or zero pages) is smaller.
+/// - Off-thread Ion compiles that finished but were never linked keep their whole LifoAlloc
+///   (MIR, LIR, code buffer) until the function runs again, up to 100 of them: 3-8 MB per tab
+///   (tasks/caches.md). Cancelled; a function still hot after the revive compiles again.
+/// - A nursery collection with MEM_PRESSURE shrinks the nursery to its minimum and decommits
+///   the rest; SpiderMonkey grows it again on demand.
+/// - Not by default: a full GC before the snapshot (bit 2; reason DEBUG_GC keeps JIT code)
+///   shrank snapshots by another 1-2% but doubled the in-process revive on github
+///   (tasks/perf-js.md, round 4).
+/// SARKO_SM_TRIM=<bits> (1 cancel, 2 full GC, 4 nursery; default 5) for measurements.
+/// Background frees and decommits run on the helper worker, drained by the caller.
+unsafe fn trim_for_hibernation(cx: *mut JSContext) {
+    use mozjs::jsapi::{GCOptions, GCReason};
+    let t0 = std::time::Instant::now();
+    let rt = unsafe { mozjs::jsapi::JS_GetRuntime(cx) };
+    let sel = CompilationSelector { storage: [rt as usize, 0], tag: 3 };
+    let bits: u32 = std::env::var("SARKO_SM_TRIM").ok().and_then(|v| v.parse().ok()).unwrap_or(5);
+    unsafe {
+        if bits & 1 != 0 {
+            cancel_off_thread_ion_compile(&sel);
+        }
+        if bits & 2 != 0 {
+            mozjs::jsapi::JS::PrepareForFullGC(cx);
+            mozjs::jsapi::JS::NonIncrementalGC(cx, GCOptions::Normal, GCReason::DEBUG_GC);
+        }
+        if bits & 4 != 0 {
+            mozjs::jsapi::JS::RunNurseryCollection(rt, GCReason::MEM_PRESSURE, std::mem::zeroed());
+        }
+    }
+    if std::env::var_os("SARKO_SM_TRIM_LOG").is_some() {
+        eprintln!("sm trim: {:.2} ms", t0.elapsed().as_secs_f64() * 1e3);
+    }
+}
+
 // ---------------------------------------------------------------------------------------
 
 impl SpiderMonkey {
@@ -738,6 +788,7 @@ impl SpiderMonkey {
     }
 
     pub fn freeze(&self, ctx: *mut Context) {
+        with_cx(ctx, |cx, _| unsafe { trim_for_hibernation(cx) });
         // Safety: as in with_cx.
         let c = unsafe { &*(ctx as *const SmCtx) };
         arena::with_slot(c.slot, || world::freeze(c.slot));
