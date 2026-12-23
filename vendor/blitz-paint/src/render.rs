@@ -158,6 +158,9 @@ pub struct BlitzDomPainter<'dom, 'a> {
     /// sarko patch: with `scroll_override`, where the viewport sits in the painted band
     /// (`background-attachment: fixed` is positioned against it).
     pub(crate) band_viewport: Option<kurbo::Rect>,
+    /// sarko patch: paint only elements touching this rectangle (screen coordinates, device
+    /// px) instead of the viewport: a partial repaint of the boxes CSS animations changed.
+    pub(crate) cull: Option<Rect>,
 }
 
 impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
@@ -221,6 +224,7 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
             fx_cache: None,
             scroll_override: None,
             band_viewport: None,
+            cull: None,
         }
     }
 
@@ -351,7 +355,7 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
         // The root clip rectangle is the viewport (in screen coordinates, with the
         // initial offset already subtracted). Elements outside of this are culled, and
         // scrollports narrow this rectangle further for their descendants.
-        let viewport_clip_rect = Rect::new(0.0, 0.0, self.width as f64, self.height as f64);
+        let viewport_clip_rect = self.cull.unwrap_or(Rect::new(0.0, 0.0, self.width as f64, self.height as f64));
         self.paint_root(scene, viewport_clip_rect);
 
         // Render debug overlay

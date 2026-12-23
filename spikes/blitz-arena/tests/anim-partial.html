@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>partial repaint</title>
+<style>
+  body { margin: 20px; font: 16px sans-serif; }
+  /* A pulsing pseudo-element (Wikipedia's bookmark dot), over text. */
+  .dot { position: relative; display: inline-block; width: 12px; height: 12px; }
+  .dot::before { content: ''; position: absolute; left: -18px; top: -18px; width: 36px; height: 36px; border-radius: 50%; background: #36c; opacity: 0; animation: pulse 600ms ease-out infinite; }
+  @keyframes pulse { 0% { transform: scale(0); opacity: 0 } 50% { transform: scale(.5); opacity: .5 } 100% { transform: scale(1); opacity: 0 } }
+  /* A rotating box with a shadow and a child, partly over a neighbour. */
+  .spin { width: 40px; height: 40px; margin: 30px; background: linear-gradient(90deg, #c33, #3c3); box-shadow: 0 0 8px #000; animation: spin 1s linear infinite; }
+  .spin i { display: block; width: 10px; height: 10px; background: #fd0; margin: 15px; }
+  @keyframes spin { to { transform: rotate(360deg) } }
+  .over { margin-top: -50px; margin-left: 50px; width: 60px; height: 30px; background: rgba(0, 0, 200, .4); }
+  .glow { width: 60px; height: 20px; margin: 20px; background: #eee; animation: glow 800ms ease-in-out infinite alternate; }
+  @keyframes glow { from { color: #000; background-color: #eee } to { color: #f00; background-color: #fcc } }
+  .far { margin-top: 3000px; width: 50px; height: 50px; background: red; animation: spin 1s linear infinite; }
+</style>
+<p>Text before <span class="dot"></span> and after, a line of text that wraps around the animated pseudo-element.</p>
+<div class="spin"><i></i></div>
+<div class="over"></div>
+<div class="glow">glow</div>
+<p>More text below the boxes.</p>
+<div class="far"></div>
+<script>window.ready = 1; // the selftest loader waits for a JS context</script>

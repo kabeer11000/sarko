@@ -45,10 +45,11 @@ pub struct Frames {
     pub split: bool,
     /// A frame is due only for running animations.
     pub due: bool,
-    /// Where the animations painted in the last frame (tab id, damage); None: not known.
+    /// Where the animations painted in the last frame, painted or skipped (tab id, damage);
+    /// None: not known.
     pub(crate) last: Option<(u64, Damage)>,
-    /// `last` was measured for the paint about to happen (it stays valid after it).
-    pub(crate) measured: bool,
+    /// The next paint may replace only this (old and new animated boxes; render_tab).
+    pub(crate) partial: Option<Damage>,
 }
 
 /// Properties whose animation repaints only inside what `subtree_rect` measures (the subtree's

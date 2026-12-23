@@ -36,6 +36,9 @@ pub(crate) struct Frame {
     pub keeps: Vec<u64>,
     pub w: u32,
     pub h: u32,
+    /// Only this rectangle (x, y, w, h device px) of the scene is new: a partial repaint
+    /// (render.rs paint_document_partial); the rest of the shown frame stays.
+    pub partial: Option<(u32, u32, u32, u32)>,
     /// Render-side phase times of this frame (filled by `GpuRender::frame`).
     pub times: RenderTimes,
 }
@@ -60,6 +63,7 @@ impl Frame {
     /// Forget what was painted (a region painted twice before present).
     pub(crate) fn clear(&mut self) {
         self.layers = None;
+        self.partial = None;
         self.scene.reset();
         self.jobs.clear();
         self.keeps.clear();
@@ -225,7 +229,9 @@ impl GpuRender {
         f.jobs.clear();
         f.keeps.clear();
         let (device, queue) = (&self.device, &self.queue);
-        let params = vello::RenderParams { base_color: Color::WHITE, width: w, height: h, antialiasing_method: vello::AaConfig::Area };
+        // A partial repaint renders only up to its rectangle's far corner (fewer tiles).
+        let (rw, rh) = f.partial.map_or((w, h), |(x, y, pw, ph)| ((x + pw).min(w), (y + ph).min(h)));
+        let params = vello::RenderParams { base_color: Color::WHITE, width: rw, height: rh, antialiasing_method: vello::AaConfig::Area };
         let (Target::Surface { view, .. } | Target::Offscreen { view, .. }) = &self.target;
         if std::env::var_os("SARKO_RENDER_TRACE").is_some() {
             let e = f.scene.encoding();
@@ -239,7 +245,8 @@ impl GpuRender {
             fx.end_frame(&mut self.vello);
         }
         let mut enc = device.create_command_encoder(&Default::default());
-        self.guard.finish(device, &mut enc, view, &self.shown, (w, h));
+        let rect = f.partial.take().unwrap_or((0, 0, w, h));
+        self.guard.finish(device, queue, &mut enc, view, &self.shown, (w, h), rect);
         let index = queue.submit([enc.finish()]);
         self.guard.submitted();
         f.times.vello = ms(t);
