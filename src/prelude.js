@@ -8,6 +8,12 @@
   // id (a native DOM object, Ion-callable members), cached(id) returns it if it exists.
   const B = globalThis.__sarko_b;
   delete globalThis.__sarko_b;
+  // WebIDL required arguments, checked inline by the hottest operations below (one compare);
+  // conform-last.js puts a checking wrapper in front of the other boot-script operations and
+  // leaves the functions registered here alone.
+  const argChecked = new WeakSet();
+  const argErr = (got, n, op, iface) => { throw new TypeError("Failed to execute '" + op + "' on '" + iface + "': " + n + ' argument' + (n > 1 ? 's' : '') + ' required, but only ' + got + ' present.'); };
+  Object.defineProperty(globalThis, '__sarko_argchecked', { value: argChecked, configurable: true });
   const OP = {
     log: 1, byId: 2, qsa: 3, tag: 4, getAttr: 5, setAttr: 6, removeAttr: 7, text: 8, setText: 9,
     setHTML: 10, parent: 11, children: 12, childNodes: 13, create: 14, createText: 15, insert: 16,
@@ -192,6 +198,7 @@
   const perfStart = Date.now();
   class Event {
     constructor(type, init) {
+      if (arguments.length < 1) throw new TypeError("Failed to construct '" + new.target.name + "': 1 argument required, but only 0 present.");
       if (arguments.length === 0) throw new TypeError("Failed to construct 'Event': 1 argument required, but only 0 present.");
       this.type = String(type);
       this.bubbles = !!(init && init.bubbles);
@@ -234,8 +241,12 @@
   }
   for (const o of [Event, Event.prototype]) Object.assign(o, { NONE: 0, CAPTURING_PHASE: 1, AT_TARGET: 2, BUBBLING_PHASE: 3 });
   class CustomEvent extends Event {
-    constructor(type, init) { super(type, init); this.detail = init && init.detail !== undefined ? init.detail : null; }
+    constructor(type, init) {
+      if (arguments.length < 1) throw new TypeError("Failed to construct 'CustomEvent': 1 argument required, but only 0 present.");
+      super(type, init); this.detail = init && init.detail !== undefined ? init.detail : null;
+    }
   }
+  argChecked.add(Event); argChecked.add(CustomEvent); // constructors that check inline
 
   // Dispatch to a node: path = target and its (composed) ancestors, then window when the
   // path reaches the document.
@@ -317,10 +328,11 @@
       if (deep) e.innerHTML = this.innerHTML;
       return e;
     }
-    addEventListener(t, fn, o) { addListener(this.__sarko_id, String(t), fn, o); }
-    removeEventListener(t, fn, o) { removeListener(this.__sarko_id, String(t), fn, o); }
-    dispatchEvent(ev) { return dispatch(this, ev); }
+    addEventListener(t, fn, o) { if (arguments.length < 2) argErr(arguments.length, 2, 'addEventListener', 'EventTarget'); addListener(this.__sarko_id, String(t), fn, o); }
+    removeEventListener(t, fn, o) { if (arguments.length < 2) argErr(arguments.length, 2, 'removeEventListener', 'EventTarget'); removeListener(this.__sarko_id, String(t), fn, o); }
+    dispatchEvent(ev) { if (arguments.length < 1) argErr(0, 1, 'dispatchEvent', 'EventTarget'); return dispatch(this, ev); }
   }
+  for (const k of ['addEventListener', 'removeEventListener', 'dispatchEvent']) argChecked.add(Node.prototype[k]);
   class Text extends Node {
     constructor(data) { return document.createTextNode(data === undefined ? '' : data); }
   }
@@ -517,10 +529,11 @@
     visibilityState: { get: () => visState, configurable: true },
     hidden: { get: () => visState === 'hidden', configurable: true },
   });
-  document.getElementById = (id) => wrap(N(OP.byId, String(id)));
-  document.createElement = (t) => wrap(N(OP.create, String(t)));
+  document.getElementById = { getElementById(id) { if (arguments.length < 1) argErr(0, 1, 'getElementById', 'Document'); return wrap(N(OP.byId, String(id))); } }.getElementById;
+  document.createElement = { createElement(t) { if (arguments.length < 1) argErr(0, 1, 'createElement', 'Document'); return wrap(N(OP.create, String(t))); } }.createElement;
   document.createElementNS = (_, t) => wrap(N(OP.create, String(t)));
-  document.createTextNode = (t) => wrap(N(OP.createText, String(t)));
+  document.createTextNode = { createTextNode(t) { if (arguments.length < 1) argErr(0, 1, 'createTextNode', 'Document'); return wrap(N(OP.createText, String(t))); } }.createTextNode;
+  for (const k of ['getElementById', 'createElement', 'createTextNode']) argChecked.add(document[k]);
   document.createComment = () => wrap(N(OP.createText, ''));
   document.createDocumentFragment = () => wrap(N(OP.create, '#fragment'));
   document.createEvent = () => new Event('');
@@ -621,8 +634,8 @@
   if (!document.close) document.close = () => {};
   Object.assign(window, {
     window, self: window, parent: window, top: window, frames: window, document, location, Event, CustomEvent, Node, Element, HTMLElement: Element, Text, DOMStringMap,
-    setTimeout: (fn, ms, ...a) => schedule(fn, ms, a, false),
-    setInterval: (fn, ms, ...a) => schedule(fn, ms, a, true),
+    setTimeout(fn, ms, ...a) { if (arguments.length < 1) argErr(0, 1, 'setTimeout', 'Window'); return schedule(fn, ms, a, false); },
+    setInterval(fn, ms, ...a) { if (arguments.length < 1) argErr(0, 1, 'setInterval', 'Window'); return schedule(fn, ms, a, true); },
     clearTimeout: clear, clearInterval: clear,
     requestAnimationFrame,
     cancelAnimationFrame: (id) => { rafs.delete(Number(id)); },
@@ -630,9 +643,9 @@
       if (typeof fn !== 'function') throw new TypeError("Failed to execute 'queueMicrotask': parameter 1 is not of type 'Function'.");
       NativePromise.resolve().then(() => { try { fn(); } catch (e) { globalThis.reportError ? globalThis.reportError(e) : report(e); } });
     },
-    addEventListener: (t, fn, o) => addListener('window', String(t), fn, o),
-    removeEventListener: (t, fn, o) => removeListener('window', String(t), fn, o),
-    dispatchEvent: (ev) => dispatchFlat('window', window, ev),
+    addEventListener(t, fn, o) { if (arguments.length < 2) argErr(arguments.length, 2, 'addEventListener', 'EventTarget'); addListener('window', String(t), fn, o); },
+    removeEventListener(t, fn, o) { if (arguments.length < 2) argErr(arguments.length, 2, 'removeEventListener', 'EventTarget'); removeListener('window', String(t), fn, o); },
+    dispatchEvent(ev) { if (arguments.length < 1) argErr(0, 1, 'dispatchEvent', 'EventTarget'); return dispatchFlat('window', window, ev); },
     alert: (m) => N(OP.log, 1, '[alert] ' + m),
     confirm: () => false,
     prompt: () => null,
@@ -647,6 +660,7 @@
     devicePixelRatio: 1,
     history: { pushState() {}, replaceState() {}, back() {}, forward() {}, length: 1, state: null },
   });
+  for (const k of ['addEventListener', 'removeEventListener', 'dispatchEvent', 'setTimeout', 'setInterval']) argChecked.add(window[k]);
   // The native members, over the JS classes above ([CEReactions] ones are hook points:
   // platform.js hook table).
   B.install();

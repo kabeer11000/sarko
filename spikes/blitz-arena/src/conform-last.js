@@ -87,7 +87,9 @@
   // ponytail: a JS frame per call (~50-100 ns) on the boot-script operations; moving those
   // into the generated bindings removes it.
   // An operation returning a Promise rejects instead (WebIDL: its exceptions become rejections).
-  const apply = Reflect.apply, reject = Promise.reject.bind(Promise), checked = new WeakSet();
+  // Operations that check inline (prelude.js argChecked: the hottest ones) are left alone.
+  const apply = Reflect.apply, reject = Promise.reject.bind(Promise), checked = g.__sarko_argchecked || new WeakSet();
+  delete g.__sarko_argchecked;
   const required = (o, k, d, n, iface) => {
     const f = d.value;
     // Natives (the generated bindings) check their arguments themselves (bindings/sm.rs need).
@@ -137,6 +139,7 @@
   const construct = Reflect.construct, replaced = new Map();
   for (const n of Object.keys(ctors)) {
     const d = Object.getOwnPropertyDescriptor(g, n), C = d && d.value, need = ctors[n];
+    if (typeof C === 'function' && checked.has(C)) { setLen(C, need); continue; }
     if (typeof C !== 'function' || !C.prototype || !d.configurable || /\[native code\]\s*\}$/.test(fts.call(C))) continue;
     const W = { [n]: function (...args) {
       if (new.target === undefined) throw new TypeError("Failed to construct '" + n + "': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");
