@@ -113,8 +113,19 @@ const blobText = (b) => (b && b._t !== undefined ? String(b._t) : b && typeof b.
 // ---------------------------------------------------------------------------- canvas 2D
 // Lazily built interfaces get their WebIDL @@toStringTag when they are made (conform-last.js
 // tags the ones that exist at boot).
+// WebIDL shape of interfaces built lazily, after conform-last.js's boot pass (js_sm/conform.rs):
+// Symbol.toStringTag, and enumerable attributes and operations (WebIDL 3.7.6).
 const tagged = (obj, names) => {
-  for (const n of names) { const K = obj && obj[n]; if (typeof K === 'function' && K.prototype && !Object.prototype.hasOwnProperty.call(K.prototype, Symbol.toStringTag)) Object.defineProperty(K.prototype, Symbol.toStringTag, { value: n, configurable: true }); }
+  for (const n of names) {
+    const K = obj && obj[n];
+    if (typeof K !== 'function' || !K.prototype) continue;
+    const P = K.prototype;
+    if (!Object.prototype.hasOwnProperty.call(P, Symbol.toStringTag)) Object.defineProperty(P, Symbol.toStringTag, { value: n, configurable: true });
+    for (const k of Object.getOwnPropertyNames(P)) {
+      const d = Object.getOwnPropertyDescriptor(P, k);
+      if (k !== 'constructor' && !k.startsWith('_') && !d.enumerable && d.configurable) Object.defineProperty(P, k, { ...d, enumerable: true });
+    }
+  }
   return obj;
 };
 let canvasMod = null;
