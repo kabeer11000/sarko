@@ -209,6 +209,10 @@ had that UA whatever was passed. A CDP override (Emulation.setUserAgentOverride,
 | sarko --probe, no CDP (playback logger as SARKO_PRELOAD_JS) | sarko default | false, no automation globals | 0802 -> 0803 | error at ~55 s |
 | sarko with CDP attached (poll.mjs) | sarko default | false | 0802 -> 0803 | error at ~55 s |
 | sarko --probe, no CDP, diagnostic SARKO_UA = plain "Chrome/159 Safari/537.36" | that UA | false | 0802 -> 0803 | error at ~50 s |
+| sarko --probe, no CDP, diagnostic SARKO_UA = Firefox 146 on Windows (2026-12-23, later build) | that UA | false | 0802 -> 0803 | error at ~45 s |
+| same build, diagnostic SARKO_UA = plain Chrome/159 | that UA | false | 0802 -> 0803 | error at ~45 s |
+(SARKO_UA only changes the UA string and header: navigator.vendor, userAgentData, window.chrome
+stay as they are, so the Firefox run is not a consistent Firefox identity; diagnostic only.)
 So in Edge both a "Headless" UA token and navigator.webdriver=true fail on their own; a CDP
 connection does not. In sarko, a plain Chrome UA does not pass either: the UA is not what
 fails sarko now. (One no-CDP diagnostic run hung without output and was not reproducible.)
