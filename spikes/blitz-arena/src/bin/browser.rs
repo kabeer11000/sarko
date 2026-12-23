@@ -477,6 +477,17 @@ fn selftest_run(app: &mut App, child: bool) {
         let tab2 = asleep[2] && app.tabs[2].note.contains("revived") && render_hash(app, 2) == h2;
         let ok = !asleep[0] && !asleep[1] && !revived && gone && tab2;
         println!("  {} swapped snapshots load from their URLs (asleep {asleep:?}, active revived {revived}, swapped files removed {gone}), untouched tab 2 revives identical {tab2}", if ok { "PASS" } else { "FAIL" });
+        // Crash checkpoint (session.rs): without hibernating anything, a hibernated tab is
+        // listed by its snapshot, live tabs by URL.
+        let _ = app.sleep(2);
+        if let State::Asleep(h) = &app.tabs[2].state {
+            let _ = h.wait_written();
+        }
+        app.checkpoint_session();
+        let text = std::fs::read_to_string(app.dir.join("session.txt")).unwrap_or_default();
+        let snaps: Vec<bool> = text.lines().skip(1).map(|l| !l.starts_with('-')).collect();
+        let ok = snaps == [false, false, true] && matches!(app.tabs[0].state, State::Live(_) | State::Blank);
+        println!("  {} session checkpoint lists the hibernated tab by snapshot and live tabs by URL: {snaps:?}", if ok { "PASS" } else { "FAIL" });
         return;
     }
     if child {
@@ -1196,6 +1207,7 @@ fn run() {
         app.tick_js();
         app.auto_sleep();
         app.enforce_live_limit(); // settings: live tabs at most
+        app.checkpoint_session(); // crash safety: session.txt every 30 s when it changed
         app.chrome_tick();
         let t_tick = Instant::now();
 

@@ -607,6 +607,14 @@ impl Hibernated {
         written(self.claim.0)
     }
 
+    /// `user_word`, or None while the snapshot is still being written (never waits).
+    pub fn user_word_now(&self, i: usize) -> Option<usize> {
+        if super::release::releasing_now(self.claim.0) {
+            return None;
+        }
+        self.user_word(i).ok()
+    }
+
     /// Embedder word `i` (`user_word`) as the snapshot stored it, read from the kept file
     /// without mapping anything: a caller can check whose snapshot this is before reviving it.
     pub fn user_word(&self, i: usize) -> io::Result<usize> {

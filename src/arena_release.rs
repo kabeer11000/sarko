@@ -60,6 +60,11 @@ pub(super) fn closed(slot: usize) {
     CLOSING[slot].fetch_sub(1, Ordering::Release);
 }
 
+/// A release (or background write) of `slot` is still running.
+pub(super) fn releasing_now(slot: usize) -> bool {
+    UNMAPPING[slot].load(Ordering::Acquire) > 0
+}
+
 /// Wait until `slot`'s address space is free (before mapping it again), or with `closed`
 /// also until the files it was mapped from are closed (before replacing one).
 pub(super) fn wait_released(slot: usize, closed: bool) {
