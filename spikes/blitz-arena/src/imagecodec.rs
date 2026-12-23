@@ -99,12 +99,11 @@ fn queue(bytes: &[u8], key: u64, w: u32, h: u32, level: u32, now: bool) {
     }
 }
 
-/// Prefetch band: queue decodes of the <img> pixels that lie within one viewport above or
+/// Prefetch band: queue decodes of the <img> and CSS background pixels that lie within one viewport above or
 /// below the visible part (`top`..`bottom`, CSS px of the document), at the level a draw at
 /// their laid-out size would ask for, so scrolling normally finds them ready. Walks the
 /// document, so the caller throttles it (`prefetch_due`). Reads the document only, outside
 /// every arena (the job copies go to the system heap).
-/// ponytail: <img> only; CSS background images are decoded when painted (budget or workers).
 pub fn prefetch(doc: &blitz_dom::BaseDocument, top: f32, bottom: f32, scale: f64) {
     if SYNC.load(Relaxed) {
         return;
@@ -116,13 +115,28 @@ pub fn prefetch(doc: &blitz_dom::BaseDocument, top: f32, bottom: f32, scale: f64
         while let Some(n) = stack.pop() {
             let Some(node) = doc.get_node(n) else { continue };
             stack.extend(node.children.iter().copied());
-            let Some(img) = node.element_data().and_then(|e| e.raster_image_data()) else { continue };
-            let Some((bytes, key)) = &img.encoded else { continue };
+            let Some(el) = node.element_data() else { continue };
+            let img = el.raster_image_data();
+            let bgs = el.background_images.iter().flatten().filter_map(|b| match &b.image {
+                blitz_dom::node::ImageData::Raster(r) => r.encoded.as_ref().map(|e| (e, r.width, r.height)),
+                _ => None,
+            });
+            if img.is_none_or(|i| i.encoded.is_none()) && el.background_images.is_empty() {
+                continue;
+            }
             let size = node.final_layout().size;
             let y = node.absolute_position(0.0, 0.0).y;
             if size.height <= 0.0 || y + size.height < lo || y > hi {
                 continue;
             }
+            // CSS backgrounds are painted from natural-size pixels (blitz-paint background.rs).
+            for ((bytes, key), w, h) in bgs {
+                if !PIXELS.lock().is_ok_and(|c| c.map.contains_key(&(*key, 0))) {
+                    queue(bytes.data(), *key, w, h, 0, false);
+                }
+            }
+            let Some(img) = img else { continue };
+            let Some((bytes, key)) = &img.encoded else { continue };
             let s = ((size.width / img.width.max(1) as f32).max(size.height / img.height.max(1) as f32)) as f64 * scale;
             let level = if s > 0.0 && s <= 0.5 && img.width >= 2 && img.height >= 2 { ((1.0 / s).log2().floor() as u32).min(12) } else { 0 };
             if PIXELS.lock().is_ok_and(|c| c.map.contains_key(&(*key, level))) {
