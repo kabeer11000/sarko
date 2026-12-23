@@ -10,6 +10,7 @@
 
 pub mod compress; // Compression Streams: ops 1150..=1159
 pub mod cssom; // cssom stream: ops 1100..=1119
+pub mod device; // recaptcha stream: device facts (deviceMemory); no ops
 pub mod encoding; // encoding stream: ops 840..=849
 pub mod fonts; // sitefix: CSS Font Loading, ops 1140..=1149
 pub mod import_map; // import maps (jsdom.rs resolve); no ops

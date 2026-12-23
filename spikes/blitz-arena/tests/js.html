@@ -563,12 +563,12 @@ body { font-family: sans-serif; margin: 20px }
     // true keeps the error from reaching the page.
     later('worker global scope: EventTarget chain, Event classes, WorkerLocation, URL, error events', new Promise((res) => {
       const src = 'onerror = () => true; addEventListener("message", (e) => { const c = new AbortController(); let n = 0; const t = new EventTarget(); t.addEventListener("x", () => n++, { once: true, signal: undefined }); t.dispatchEvent(new CustomEvent("x")); t.dispatchEvent(new Event("x")); c.abort(); ' +
-        'postMessage([self instanceof DedicatedWorkerGlobalScope, self instanceof WorkerGlobalScope, self instanceof EventTarget, typeof onmessage, String(location), location.origin, String(location), new URL("a?b=1", "https://x.test/").searchParams.get("b"), n, c.signal.aborted, c.signal.reason.name, new ErrorEvent("error", { message: "m" }).message, typeof DOMException, isSecureContext === (location.origin.startsWith("https:") || /localhost|127/.test(location.origin)), e.ports.length, Object.hasOwn(self, "postMessage")]); setTimeout(() => { throw new Error("handled"); }); });';
+        'postMessage([self instanceof DedicatedWorkerGlobalScope, self instanceof WorkerGlobalScope, self instanceof EventTarget, typeof onmessage, String(location), location.origin, String(location), new URL("a?b=1", "https://x.test/").searchParams.get("b"), n, c.signal.aborted, c.signal.reason.name, new ErrorEvent("error", { message: "m" }).message, typeof DOMException, isSecureContext, e.ports.length, Object.hasOwn(self, "postMessage")]); setTimeout(() => { throw new Error("handled"); }); });';
       const u = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
       const w = new Worker(u);
       let err = false;
       w.onerror = () => { err = true; };
-      w.onmessage = (e) => { const d = e.data; setTimeout(() => { w.terminate(); res(d[0] && d[1] && d[2] && d[3] === 'object' && d[4] === u && d[5] === location.origin && d[7] === '1' && d[8] === 1 && d[9] && d[10] === 'AbortError' && d[11] === 'm' && d[12] === 'function' && d[13] && d[14] === 0 && d[15] && !err); }, 100); };
+      w.onmessage = (e) => { const d = e.data; setTimeout(() => { w.terminate(); res(d[0] && d[1] && d[2] && d[3] === 'object' && d[4] === u && d[5] === location.origin && d[7] === '1' && d[8] === 1 && d[9] && d[10] === 'AbortError' && d[11] === 'm' && d[12] === 'function' && d[13] === isSecureContext && d[14] === 0 && d[15] && !err); }, 100); };
       w.postMessage(1);
     })),
     // MessagePort transfer both ways: a page port into the worker and a worker port to the page.
@@ -597,6 +597,17 @@ body { font-family: sans-serif; margin: 20px }
     // HTML "notify about rejected promises": a rejection without a handler fires a cancelable
     // unhandledrejection a task later; handling it afterwards fires rejectionhandled; a promise
     // handled in time fires nothing.
+    // A failed fetch rejects with a bare TypeError("Failed to fetch") on the page and in a
+    // worker: the network stack's error text (DNS, certificates) never reaches the page.
+    // navigator.deviceMemory (secure contexts): the real RAM as a power of two in 0.25..8, the
+    // same in workers (Cloudflare's challenge worker compares them).
+    later('fetch network errors are a bare TypeError; navigator.deviceMemory on pages and workers', (() => {
+      const pow2 = (m) => m >= 0.25 && m <= 8 && Math.log2(m) === Math.round(Math.log2(m));
+      const page = fetch('https://sarko-test.invalid/').then(() => 'resolved', (e) => e instanceof TypeError && e.message === 'Failed to fetch');
+      const src = 'onmessage = () => fetch("https://sarko-test.invalid/").then(() => postMessage(["resolved", navigator.deviceMemory]), (e) => postMessage([e instanceof TypeError && e.message, navigator.deviceMemory]));';
+      const inWorker = new Promise((ok) => { const w = new Worker(URL.createObjectURL(new Blob([src]))); w.onmessage = (e) => { w.terminate(); ok(e.data); }; w.postMessage(1); });
+      return Promise.all([page, inWorker]).then(([p, [wm, wd]]) => p === true && wm === 'Failed to fetch' && (isSecureContext ? pow2(navigator.deviceMemory) && wd === navigator.deviceMemory : !('deviceMemory' in navigator)));
+    })()),
     later('unhandledrejection and rejectionhandled at the window (PromiseRejectionEvent)', new Promise((res) => {
       const seen = [];
       const p = Promise.reject(new Error('x'));

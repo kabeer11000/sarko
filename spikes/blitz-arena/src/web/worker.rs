@@ -27,6 +27,8 @@ pub struct Worker {
     code: Option<String>,
     /// WorkerOptions.name (DedicatedWorkerGlobalScope.name).
     name: String,
+    /// The creating document is a secure context (HTML: a worker's owners decide it).
+    secure: bool,
 }
 
 /// A worker's own script being loaded.
@@ -57,11 +59,11 @@ fn boot(p: *mut Root, w: usize, code: &str) {
     if ctx.is_null() {
         return;
     }
-    let (id, url, name) = (s.workers[w].id, s.workers[w].url.clone(), s.workers[w].name.clone());
+    let (id, url, name, secure) = (s.workers[w].id, s.workers[w].url.clone(), s.workers[w].name.clone(), s.workers[w].secure);
     s.workers[w].ctx = ctx as usize;
     let ops: Vec<String> = super::OPS.iter().map(|(n, v)| format!("{n}:{v}")).collect();
     let src = format!(
-        "(function (N, OP, C, WID, HREF, UA, NAME) {{\n{}\n}})(globalThis.__n, {{{}}}, (function () {{ {} }})(), {id}, {}, {}, {});\ndelete globalThis.__n;",
+        "(function (N, OP, C, WID, HREF, UA, NAME, SECURE) {{\n{}\n}})(globalThis.__n, {{{}}}, (function () {{ {} }})(), {id}, {}, {}, {}, {secure});\ndelete globalThis.__n;",
         boot_js!("web/worker.js"),
         ops.join(","),
         boot_js!("web/clone.js"),
@@ -193,13 +195,13 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     let arg = |i: usize| a.get(i).unwrap_or(&none);
     match op {
         340 => {
-            // new Worker(url[, inline code for blob: URLs[, name]])
+            // new Worker(url[, inline code for blob: URLs[, name[, creator is a secure context]]])
             let url = super::resolve(p, arg(0).str());
             let s = state(p);
             let id = super::next_id();
             let code = (!arg(1).is_none()).then(|| arg(1).string());
             let inline = code.is_some();
-            s.workers.push(Worker { id, ctx: 0, url: url.clone(), inbox: Vec::new(), timers: Vec::new(), ended: false, code, name: arg(2).string() });
+            s.workers.push(Worker { id, ctx: 0, url: url.clone(), inbox: Vec::new(), timers: Vec::new(), ended: false, code, name: arg(2).string(), secure: arg(3).int() != 0 });
             super::own(p, id); // its messages go to this realm
             if !inline {
                 let f = Fetch { id: super::next_id(), worker: id, url };

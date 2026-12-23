@@ -1,4 +1,4 @@
-// Worker global scope (body of function (N, OP, C, WID, HREF, UA, NAME), evaluated in a fresh
+// Worker global scope (body of function (N, OP, C, WID, HREF, UA, NAME, SECURE), evaluated in a fresh
 // JS context of the tab arena; src/web/worker.rs). No DOM; the event model and the global's
 // prototype chain come from web/worker_events.js, fetch/XHR/Blob/Performance from the page's
 // webstd scripts. Messages and timers are delivered by the page's event loop through
@@ -52,7 +52,9 @@ own('crossOriginIsolated', false);
   const loc = Object.create(WorkerLocation.prototype);
   Object.defineProperty(g, 'location', { get: { location() { return loc; } }.location, enumerable: true, configurable: true });
   own('origin', u.origin);
-  own('isSecureContext', /^https:/.test(u.origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(u.origin) || u.protocol === 'file:');
+  // HTML "secure context" for workers: the creating document must be one, and the worker's URL
+  // potentially trustworthy (blob: and data: workers take the creator's answer).
+  own('isSecureContext', SECURE && (/^(blob|data|file):/.test(u.protocol) || /^https:/.test(u.origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(u.origin)));
 }
 // WorkerNavigator (HTML 8.9.1): the same values as the window's navigator (jsdom.rs
 // navigator_globals); no webdriver, which only Navigator has.
@@ -61,12 +63,13 @@ own('crossOriginIsolated', false);
   function WorkerNavigator() { throw new TypeError('Illegal constructor'); }
   const values = { userAgent: UA, appVersion: String(UA).replace(/^Mozilla\//, ''), appName: 'Netscape', appCodeName: 'Mozilla', product: 'Gecko',
     platform: g.__sarko_platform, language: langs[0], languages: langs, hardwareConcurrency: g.__sarko_cores || 4, onLine: true };
+  if (g.isSecureContext && g.__sarko_memory) values.deviceMemory = g.__sarko_memory; // [SecureContext]
   for (const k in values) Object.defineProperty(WorkerNavigator.prototype, k, { get: { [k]() { return values[k]; } }[k], enumerable: true, configurable: true });
   Object.defineProperty(WorkerNavigator.prototype, Symbol.toStringTag, { value: 'WorkerNavigator', configurable: true });
   g.WorkerNavigator = WorkerNavigator;
   const nav = Object.create(WorkerNavigator.prototype);
   Object.defineProperty(g, 'navigator', { get: { navigator() { return nav; } }.navigator, enumerable: true, configurable: true });
-  for (const k of ['__sarko_ua', '__sarko_langs', '__sarko_cores', '__sarko_platform']) delete g[k];
+  for (const k of ['__sarko_ua', '__sarko_langs', '__sarko_cores', '__sarko_memory', '__sarko_platform']) delete g[k];
 }
 g.structuredClone = (v) => C.clone(v);
 // MessageChannel / MessagePort (HTML 9.4): each message is its own task; a port delivers once

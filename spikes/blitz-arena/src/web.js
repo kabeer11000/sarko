@@ -242,7 +242,7 @@ class Worker extends Emitter {
     const blob = blobUrls.get(u);
     const name = opts && opts.name !== undefined ? String(opts.name) : ''; // WorkerOptions.name
     const code = u.startsWith('data:') ? decodeData(u) : blob ? blobText(blob) : undefined;
-    this._id = N(OP.workerNew, u, code, name);
+    this._id = N(OP.workerNew, u, code, name, isSecureContext ? 1 : 0);
     workers.set(this._id, this);
     const id = this._id;
     Object.defineProperty(this, '_link', { value: C.link((s) => N(OP.workerPost, id, s), 'p') });
