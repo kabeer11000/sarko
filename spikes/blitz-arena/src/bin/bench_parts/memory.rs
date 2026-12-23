@@ -32,7 +32,10 @@ pub fn child_mem(args: &[String]) {
     let (mut app, _statics) = boot(&profile);
     // SARKO_BENCH_RENDER=cpu: the CPU renderer (memory without the GPU device's pools).
     let want = if std::env::var("SARKO_BENCH_RENDER").is_ok_and(|v| v == "cpu") { Want::Cpu } else { Want::Gpu };
+    let breakdown = std::env::var_os("SARKO_MEM_BREAKDOWN").is_some();
+    let booted = self_mem();
     app.renderer = Some(Renderer::offscreen(want, W as u32, H as u32));
+    let opened = self_mem();
     let backend = app.renderer.as_ref().unwrap().backend();
     let snaps = profile.join(format!("mem-snaps-{n}"));
     std::fs::create_dir_all(&snaps).unwrap();
@@ -40,6 +43,10 @@ pub fn child_mem(args: &[String]) {
     let mut buf = Vec::new();
     warm_up(&mut app, &mut buf);
     let base = self_mem();
+    if breakdown {
+        let f = |m: (usize, usize)| format!("{:.1}/{:.1}", m.0 as f64 / MIB, m.1 as f64 / MIB);
+        eprintln!("startup (private/WS MB): booted {} renderer {} first frame {}", f(booted), f(opened), f(base));
+    }
     for i in 0..n {
         app.new_tab(&fixture(MIX[i % MIX.len()]));
     }
@@ -69,7 +76,7 @@ pub fn child_mem(args: &[String]) {
     let all = self_mem();
     // SARKO_MEM_BREAKDOWN=1: what holds the private bytes left after every tab hibernated
     // (tasks/tab-economy.md): the process heap's free blocks, then the renderer.
-    if std::env::var_os("SARKO_MEM_BREAKDOWN").is_some() {
+    if breakdown {
         let mb = |m: (usize, usize)| m.0 as f64 / MIB;
         #[cfg(windows)]
         unsafe {

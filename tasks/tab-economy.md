@@ -214,6 +214,71 @@ memory layer). `SARKO_BENCH_RENDER=cpu` and `WGPU_BACKEND=dx12|vulkan` pick the 
   293, all hibernated 292; Vulkan 167 / 621 / 243 / 242. Edge headless, same 10 fixtures:
   731 MB over 26 processes (round 1).
 
+## Round 3 (lead, after merge c1fdbd3b): renderer memory
+
+### Where D3D12's extra memory goes (SARKO_RENDER_TRACE=1, private MB after each stage)
+Offscreen renderer, 1 tab, base build, DXC beside the exe (shipped builds embed it; VM cross
+builds lack it, so copy `dxcompiler.dll` next to the exe to measure the D3D12 path):
+
+| stage | D3D12 | Vulkan |
+|---|---|---|
+| process booted | 6.5 | 6.5 |
+| instance | 7.1 | 49.2 (driver load) |
+| adapter + device | 143.1 | 85.4 |
+| vello pipelines (DXC / SPIR-V) | 172.5 | 104.8 |
+| renderer ready | 186 | 127 |
+| first frame | 275 | 168 |
+
+- Device creation is the gap: wgpu's D3D12 backend sizes its shader-visible CBV/SRV/UAV heap
+  (and the CPU copy) by `max_non_sampler_bindings`, default 1,000,000 descriptors. A
+  native-only limit; vello uses a few dozen per frame. `render::device_limits()` sets 65536
+  (also for WebGPU devices, gpu/device.rs, so the renderer's device stays shareable):
+  device 143 -> 110 MB.
+- Suballocation blocks: `render::memory_hints()` = MemoryUsage with 4 MB device blocks
+  instead of 8 (the floor wgpu allows); D3D12 keeps separate heaps per resource kind and
+  location, so each half-empty block costs. 1 tab: another -26 MB on D3D12.
+- DXC itself is not the cost: the same build without DXC (FXC) measured within noise.
+- What stays above Vulkan is the D3D12 runtime/driver and its pipeline state (vello pipelines
+  +30 MB vs +19; first frame +88 vs +41, of which ~45 MB appear only with retained layers and
+  GPU filters together: driver-side pipeline/heap state, not textures).
+
+### Minimized window
+- browser.rs: while minimized nothing is painted (dirty flags kept; restoring repaints), and
+  after HIDDEN_AFTER the renderer trims (`Renderer::trim`): pooled filter textures on the GPU
+  (render_fx.rs `GpuFx::trim`), the CPU renderer's per-size pixmaps. Item (layer) textures
+  stay: dropping them as well freed nothing measurable on top (same -9 MB) and made restore
+  re-render every item.
+- Render thread (render_gpu.rs): with no frame in flight it now blocks on its channel instead
+  of waking every 16 ms to read counters (one of the two threads left in R2.2's idle CPU).
+- `SARKO_RESTORE_TRACE=1` prints the restore-to-first-frame time.
+
+### Measured: windowed browser.exe, base vs new, 3 alternating runs, medians (private/WS MB)
+Fixture mix (simple, timers, article, cards, table); window visible 12 s, minimized 5 s,
+restored 3 s; GTX 1070.
+
+| backend, tabs | base visible | new visible | base minimized | new minimized | new restore |
+|---|---|---|---|---|---|
+| D3D12, 1 | 268/143 | 208/137 | 267/143 | 199/133 | 10.9 ms |
+| D3D12, 10 | 458/294 | 422/288 | 458/293 | 413/285 | 59.3 ms |
+| Vulkan, 1 | 258/151 | 265/152 | 260/152 | 262/148 | 12.6 ms |
+| Vulkan, 10 | 450/304 | 458/304 | 446/302 | 452/299 | 60.9 ms |
+
+- Restore = restore to the first presented frame. 10 tabs: the active tab is table.html (800
+  rows); ~60 ms is that page's full repaint after the window comes back (the same with item
+  textures kept), not the trim.
+- Edge (headless, round 2): 1 tab 321 MB private over 11 processes; 10 tabs 731 MB.
+- Vulkan: unchanged within run-to-run noise (+-8 MB).
+- Scroll frame times (`bench --quick --only scroll --no-net`, D3D12, 3 alternating runs,
+  medians of main-thread p50/p95 ms): within noise on all 9 pages (e.g. cards 1.64/2.71 ->
+  1.63/2.48, wikipedia 2.01/3.65 -> 1.88/3.27, mdn 1.92/4.97 -> 2.10/5.28, news 2.36/3.65 ->
+  2.56/3.92).
+- Gates: --selftest pixel-identical, --jstest 81/0, --process 20/0, --jsrevive, --interaction
+  37/0, --media 21/0, --anim 34/0, --forms 51/0, --gpu-apis 21/0 (GPU 13/0, same as base),
+  sarko-host and canvas host 0 failures. scripts/gate.sh: visual scores identical to the stored
+  baseline on all 11 sites, revive identical/100%; its --jstest hangs and dom/nodes
+  Node-parentNode times out for base and new alike (the main tree's tests are ahead of
+  c1fdbd3b: recaptcha merge).
+
 ## 2. Image memory: design and measured opportunity (not implemented)
 
 ### Where decoded pixels live today

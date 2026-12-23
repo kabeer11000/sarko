@@ -173,10 +173,10 @@ impl Gpu {
                 // What vello::util::RenderContext asks for.
                 // Timestamps: the frame's GPU time (render_guard.rs) where supported.
                 required_features: adapter.features() & (wgpu::Features::CLEAR_TEXTURE | wgpu::Features::PIPELINE_CACHE | wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS),
-                required_limits: wgpu::Limits::default(),
-                // The default (Performance) reserves 128-256 MB device blocks; on the GTX 1070
-                // (Vulkan, WDDM) reserved GPU memory is charged to the process: -270 MB private.
-                memory_hints: wgpu::MemoryHints::MemoryUsage,
+                required_limits: crate::render::device_limits(),
+                // render::memory_hints: the default reserved 128-256 MB device blocks (-270 MB
+                // private on the GTX 1070 when changed).
+                memory_hints: crate::render::memory_hints(),
                 ..Default::default()
             };
             let (device, queue) = match pollster::block_on(adapter.request_device(&desc)) {

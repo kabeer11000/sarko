@@ -348,6 +348,27 @@ impl Renderer {
         })
     }
 
+    /// Release render memory that is cheap to rebuild, for a minimized window: pooled filter
+    /// textures on the GPU, the CPU renderer's per-size pixmaps. The next frame rebuilds them;
+    /// the caller repaints on restore.
+    pub fn trim(&mut self) {
+        arena::outside(|| {
+            match &mut self.backend {
+                Backend::Gpu(g) => {
+                    match &mut g.link {
+                        Link::Inline(r) => r.trim(),
+                        Link::Thread(t) => t.trim(),
+                    }
+                }
+                Backend::Cpu(c) => {
+                    c.by_size.clear();
+                    c.rgba = Vec::new();
+                }
+                Backend::Scene(_) => {}
+            }
+        })
+    }
+
     /// Paint `doc` into the region (x, y, w, h) of the frame. `arena` is the tab arena that owns
     /// `doc`; style and layout must be resolved (and the scroll set) beforehand, inside it. Call
     /// once per visible document per frame, then `present()`.
@@ -597,6 +618,22 @@ impl Renderer {
 
 /// `SARKO_RENDER_TRACE=1`: print elapsed time and process memory after a GPU init stage.
 /// SARKO_RENDER_TRACE is set.
+/// Limits of the renderer's device (shared with WebGPU, gpu/device.rs): WebGPU's defaults
+/// with a 64k-descriptor view heap. wgpu sizes D3D12's shader-visible CBV/SRV/UAV heap (and
+/// its CPU copy) by `max_non_sampler_bindings`, default 1M; a native-only limit pages cannot
+/// request or see. vello binds a few dozen descriptors per frame.
+pub fn device_limits() -> wgpu::Limits {
+    wgpu::Limits { max_non_sampler_bindings: 1 << 16, ..wgpu::Limits::default() }
+}
+
+/// Suballocation blocks of the renderer's device (and WebGPU devices): `MemoryUsage`, but
+/// device blocks from 4 MB instead of 8. The default (Performance) reserves 128-256 MB blocks;
+/// on WDDM reserved GPU memory is charged to the process.
+pub fn memory_hints() -> wgpu::MemoryHints {
+    const MB: u64 = 1 << 20;
+    wgpu::MemoryHints::Manual { suballocated_device_memory_block_size: 4 * MB..64 * MB }
+}
+
 pub(crate) fn trace_on() -> bool {
     std::env::var_os("SARKO_RENDER_TRACE").is_some()
 }
