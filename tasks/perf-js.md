@@ -221,21 +221,80 @@ the 20% budget except the 0.5 ms timers child revive (+0.15 ms).
   1604 KB before and after), `--selftest` pixel-identical, `--jstest` 81 PASS / 0 FAIL,
   `SARKO_PROCESS=1 --selftest --process` PASS.
 
-### Delazification into the stencil cache: not started (plan)
-Ceiling: delazification was 3.4% of Speedometer samples including page load (round 2), and only
-warm starts gain. Plan when it is worth it: after instantiating a cached-miss script,
-`JS::StartCollectingDelazifications(cx, script, stencil, &already)`; keep the script in a rooted
-list on the SmCtx; when the stencil writer's quiet timer fires (or at freeze/navigation), on the
-page thread `JS::FinishCollectingDelazifications(cx, script, &stencil)` and encode that stencil
-over the disk entry. Costs: the collected delazifications live in the ScriptSource (arena) until
-finished, so collect only until the first quiet period. Tests: a `--stencil` check that a warm
-process calls a lazily compiled function without a lazy parse (delazification count from
-SpiderMonkey's testing functions), and `--jsrevive`.
+## Round 5 (2026-12-23): knobs read once; delazifications into the stencil cache
+
+Knobs (b4179ae8): SARKO_SM_GC/JIT/TRIM/TRIM_LOG are parsed once into a OnceLock under
+`arena::outside`, forced at `prewarm`; before, `trim_for_hibernation` and every context
+creation called std::env::var, possibly inside a tab arena. SARKO_SM_TESTING stays per context
+(selftests set it at run time) but is read outside the arena.
+
+### Delazifications (js_sm/stencil.rs `Collecting`)
+A classic script compiled on a cache miss calls `JS::StartCollectingDelazifications` after
+instantiation: its ScriptSourceObject keeps the stencil and every function compiled lazily from
+it is stored there. At the end of the first outermost engine entry 2 s (`COLLECT`) after that,
+or at freeze (before `trim_for_hibernation`), `JS::FinishCollectingDelazifications` hands the
+stencil back, `EncodeStencil` merges the delazifications in, and the result replaces the memory
+entry (and the disk entry for external scripts) if it is larger. A later load decodes those
+functions with bytecode: no lazy parse on first call. The list lives on the SmCtx (tab arena),
+traced by `trace_ctx`; `free_realm` aborts its collections. Bindings exist in mozjs's jsapi
+(`JS::StartCollectingDelazifications` etc.), no mangled names needed.
+- Not for modules: every module function is compiled eagerly here (`isLazyFunction` false for
+  uncalled module functions, exported or not, on the first parse; classic functions are lazy).
+  Not investigated further; Firefox parses module inner functions lazily, so this may be a
+  loader option worth a look (module compile time on misses).
+- Not for entries over 2 MB of XDR (`COLLECT_MAX`): the re-encode runs on the page thread, ~6 ms
+  per MB written (a 4.7 MB entry: 4.7 -> 11.3 MB in 27 ms). Typical entries: 0.04-0.4 ms
+  (Speedometer pages, boot scripts: 136 -> 146 KB in 0.3 ms). Upgrade path: encode on a worker.
+- Hits do not collect (an entry keeps what its first load called).
+- Idle pages: finish needs an engine entry; a page with no timers or events holds its
+  collections (stencil kept alive in the arena) until freeze. Freeze finishes them, so
+  snapshots never carry them for the tab's main realm; iframe realms finish on their own
+  entries only (ponytail note in `freeze`).
+- `SARKO_BOOT_CACHE=nodl` turns collection off (A/B); `SARKO_SM_TRIM_LOG` logs each re-encode.
+
+Cross-process test: `browser --selftest --stencil` now calls `__hot()` in the first process only,
+waits COLLECT, and the second process (SARKO_SM_TESTING for `isLazyFunction`) checks that
+`__hot` already has bytecode and an uncalled function is still lazy. It fails with `nodl`
+(`true,true`), passes by default. Gates on the final build: `--stencil` PASS, `--jsrevive` PASS
+(SARKO_SM_AUDIT=1), `--jstest` 82 PASS / 0 FAIL, `--selftest` pixel-identical.
+
+Measured (owner's PC, shared with other agents' benches; release VM build):
+- First calls, microbench (20 000 small functions in one 2.9 MB script, all called once after
+  load, `performance.now()` around the loop; 5 alternating runs, before the size cap):
+  cold miss with collection 518 ms vs 429 ms without (+20%: storeDelazification copies each
+  function's stencil, ~4.5 us per function, only during the window on misses); warm second
+  process with the re-encoded entry 32-72 ms vs 318-366 ms (5-10x faster first calls).
+- Speedometer: no effect possible as benchmarked. Each suite runs in a fresh process that exits
+  within ~2 s of loading, so no collection finishes and nothing is written (the bench children
+  also exit before the disk writer's 2 s quiet). `SARKO_SPEEDOMETER_WARM=1` (new, bench) flushes
+  the writes before the child exits, but collection still never finishes there. Three
+  alternating series (5-7 pairs each) gave medians +11%, +1% and -12% with run-to-run spreads
+  of 2.9-4.7: noise from the shared machine, no signal either way.
+- `bench --only js --no-net --quick`, 5 alternating: js.total 6064 vs 5795 (nodl), spreads
+  4509-10640: noise, no regression signal.
+- Warm second-process loads showed `START` (performance.now() at the script's first line) of
+  0.1-4.5 s for both variants on the same file; looks like a scan of freshly written files on
+  first open, not ours. Not investigated.
+
+### Drain only on tab switch / freeze / reset (item 3): not started, assessment
+What it would unlock: more than one helper thread (source compression of ~4 MB of github
+module text, off-thread Ion and GC sweeping not joined at every entry end). What it costs for
+hibernation (invariant 3): helper tasks would run while the page thread is outside an entry, so
+every path that snapshots, swaps the world (`world::enter` for another slot) or resets a slot
+must first drain; today `with_cx` guarantees that at every exit. Helper tasks also allocate
+through the hooked malloc: a task running after the entry returns must still route into its
+tab's arena (thread-local arena = the task's slot, set by our dispatcher), and the world swap
+must not happen while a task of the old world is running (statics are swapped per world). So
+the change is: drain in `world::enter` when the slot changes, in `world::freeze`, before slot
+reset and process exit; dispatcher tasks tagged with their slot. Test plan: `--jsrevive` with
+SARKO_SM_AUDIT=1 under two tabs alternating entries, plus a stress selftest that hibernates
+while a compression task is queued. Not done this round.
 
 ## What remains (in order of value)
 1. Re-profile Speedometer on the new build (the first profiles were taken with a build whose map
    was overwritten; prof.py needs that build's own map) and pick the next boundary hotspot.
-2. Delazification collected into the stencil cache (above; caches stream's file).
+2. Delazifications: encode on a worker to lift the 2 MB cap; module functions compiled
+   eagerly (above).
 3. Inline style writes still pay the proxy trap, kebab regex and memo key (~3 us on a hit).
 4. Multi-token classList calls and DOMTokenList reads (`length`, iteration) still use the JS
    tokenizer.
