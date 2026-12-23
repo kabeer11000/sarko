@@ -5,6 +5,18 @@ instant hibernation", by area. P0 = blocks common sites or the core promise, P1 
 P2 = polish/later. Status: [wip] started (branch agent/<stream>), [todo], [done]. Stream notes live in the
 linked task files; this file is the index.
 
+## Owner reports, 2026-12-23 (next round starts here)
+- [todo] P0 General browsing feels slow and janky in the windowed browser (owner, daily use).
+  Profile real scroll/typing/frame pacing on everyday sites, not just the gate pages.
+- [todo] P0 SVG animations are slow and laggy (SMIL/CSS on inline SVG): profile per-frame
+  re-parse/re-raster of usvg trees; animate without rebuilding the tree.
+- [todo] P1 IconKitchen still renders/behaves wrong (was marked fixed; re-triage).
+- [todo] P1 VM (cargo xwin) builds crash on Reddit since 1af3d60b in usvg parse ->
+  arena_alloc ("live world slot 3"); native builds are clean. Don't trust VM builds for site runs.
+- [todo] Parked work: caches shadow scoping (399e1873, +13% memory, a crash to trace),
+  perf-load font recascade (uncommitted, GitHub idle check), tab-economy lazy interfaces
+  (tab-economy-lazy-wip, jsrevive fails), youtube WebGL items (stash on youtube).
+
 ## Definition of "decent engine" (the target we keep working toward)
 Measured with the bench + corpus, not by feel:
 1. Top-30 site corpus (news, docs, shopping, social read-only, search, video): page content

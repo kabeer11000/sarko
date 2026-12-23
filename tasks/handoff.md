@@ -1,5 +1,14 @@
 # Lead handoff (resume point)
 
+## 2026-12-23 10:40 release alpha-20261223-1 published (97a11872)
+- Full gates green on 1af3d60b (selftest 4/4 identical, jstest 95/0, jsrevive x2, chrome 50/0,
+  interaction, stencil/forms/media/anim/iframes/dnd/gpu-apis, process, host + canvas, cargo test).
+- Pushed master 97a11872. Release notes list Turnstile / YouTube bot check as known gaps.
+- Waiting to merge: recaptcha 3f6a4ade (bare "Failed to fetch"), 3ace8924 (deviceMemory, worker
+  isSecureContext), cc8277e7. browser-ux is done. The bench revive delta (1.91 -> 2.75 ms) was a
+  single pair and the bench doesn't run browser-ux code: treated as noise, re-check on the next bench.
+- Still running: youtube, recaptcha, caches, perf-load, tab-economy. Disk: C: 32 GB, E: 34 GB.
+
 ## 2026-12-22 night: merges
 - wpt-editing 222d2087 (+9,653 editing subtests; 2 accepted run/ vs chrome-compat conflicts).
 - sp-bloom 01df1275 (subtree filter for queries: [data-id] 55 -> 0.9 ms; inline SVG parse cache).

@@ -27,9 +27,9 @@ New in this alpha
               header-free allocator, lighter D3D12 renderer: 10 tabs in about 420 MB.
   Loads       Compiled page scripts are cached on disk: repeat visits run much less JS setup.
   Sites       Desktop layouts (native matchMedia, screen, pointer/hover); Reddit, YouTube
-              playback, Google reCAPTCHA, MDN, IconKitchen fixed. Cloudflare Turnstile and
-              YouTube's bot check do not pass yet.
-  Web         Editing and execCommand, popover, dialog, form control values and selection,
+              playback (VP9/AV1/Opus), Google reCAPTCHA, Instagram login (Web Crypto AES-GCM),
+              MDN fixed. Cloudflare Turnstile and YouTube's bot check do not pass yet.
+  Web         CSS :has(), Editing and execCommand, popover, dialog, form control values and selection,
               grid-lanes and subgrid, text-overflow, line-clamp, inline box borders,
               ::first-letter, async WebAssembly, workers with fetch/Blob, Page Visibility.
 
@@ -126,8 +126,10 @@ Known limitations
 -----------------
 
   - Windows only. macOS needs a different approach to fixed addresses (tasks/macos-aslr.md).
-  - Iframes do not run scripts yet. No WebGL, WebRTC, service workers or DRM.
-  - Some large sites (YouTube video playback, Google Search) are blocked by bot checks.
+  - No WebRTC, service workers or DRM (Netflix, Spotify web player). WebGL is partial.
+  - Some sites are blocked by bot checks (Cloudflare Turnstile, YouTube after about a minute).
+  - Scrolling and page interaction can feel slower than Chrome or Edge; SVG animations are
+    slow. Both are being worked on.
   - Process-per-tab mode has no GPU raster yet.
 
 
