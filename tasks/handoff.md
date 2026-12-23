@@ -46,6 +46,10 @@
   direction (n=5 each). Re-measure revive budgets on a quiet machine before calling regressions.
 - css-text reftests swing 769..1073 between runs: font-fallback state carried across documents
   (tasks/wpt-css2.md). Needs a text/fonts stream.
+- recaptcha r3 77b99ac6: Cloudflare managed challenge now behaves like Edge after the click (clicks reach
+  controls in closed shadow trees); async WASM fixed (2 SM helper threads); frame sockets/EventSource;
+  crypto in workers; IDL arity checks. Headless Edge fails the challenge too: owner to try in a window.
+- A local build failed once with rustc exit 2 and no message (memory pressure, many agents); retry built.
 - Owner approved perf tricks (tasks/perf-rules.md): streams tab-economy (background tabs, image
   decode/discard, template arena) and caches (page-script stencils, process-wide glyph/shaping caches,
   struct shrinking, timer coalescing). Content blocking needs owner approval.
