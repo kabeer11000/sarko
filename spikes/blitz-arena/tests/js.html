@@ -592,6 +592,19 @@ body { font-family: sans-serif; margin: 20px }
       tb.rows.length === 2 && tb.rows[1].cells[0].textContent === '2';
     check('table DOM (rows, sections, cells) and insertAdjacentElement/Text/HTML', tbl && adj);
   })();
+  (() => {
+    // SVG interfaces by namespace: SVG <a> is SVGAElement, HTML <a> stays HTMLAnchorElement.
+    const S = 'http://www.w3.org/2000/svg';
+    const host = document.createElement('div');
+    host.innerHTML = '<svg><a href="#x"><text>t</text></a><g><clipPath></clipPath><linearGradient></linearGradient><feGaussianBlur></feGaussianBlur><unknownthing></unknownthing></g></svg><a href="#y"></a>';
+    const svg = host.firstChild, sa = svg.firstChild, g = svg.lastChild;
+    const ok = typeof SVGAElement === 'function' && sa instanceof SVGAElement && sa instanceof SVGGraphicsElement && !(sa instanceof HTMLElement) &&
+      host.lastChild instanceof HTMLAnchorElement && svg instanceof SVGSVGElement && svg instanceof SVGGraphicsElement && sa.firstChild instanceof SVGTextElement &&
+      SVGTextElement.prototype instanceof SVGTextPositioningElement && g instanceof SVGGElement && g.children[0] instanceof SVGClipPathElement &&
+      g.children[1] instanceof SVGLinearGradientElement && g.children[1] instanceof SVGGradientElement && g.children[2] instanceof SVGFEGaussianBlurElement &&
+      g.children[3].constructor === SVGElement && document.createElementNS(S, 'a') instanceof SVGAElement && document.createElementNS(S, 'path') instanceof SVGGeometryElement;
+    check('SVG element interfaces by namespace (SVGAElement, SVGGElement, text, gradients, filters)', ok);
+  })();
 
   // Asynchronous checks; the page finishes when all settle (or after 5 s).
   const later = (name, p) => Promise.race([p, new Promise((r) => setTimeout(() => r(false), 5000))]).then((ok) => check(name, !!ok), (e) => check(name + ': ' + e, false));

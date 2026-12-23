@@ -483,14 +483,38 @@
   }
   globalThis.SVGGraphicsElement = SVGGraphicsElement;
   globalThis.SVGGeometryElement = SVGGeometryElement;
-  const shapes = { path: 'SVGPathElement', rect: 'SVGRectElement', circle: 'SVGCircleElement', ellipse: 'SVGEllipseElement', line: 'SVGLineElement', polyline: 'SVGPolylineElement', polygon: 'SVGPolygonElement' };
-  for (const t of ['path', 'g', 'circle', 'rect', 'use', 'defs', 'symbol', 'polygon', 'line', 'polyline', 'ellipse', 'text', 'tspan', 'clippath', 'lineargradient', 'radialgradient', 'stop', 'mask', 'filter', 'image', 'foreignobject']) tagClass[t] = SVGElement;
-  tagClass.svg = globalThis.SVGSVGElement;
-  for (const [t, name] of Object.entries(shapes)) {
-    const C = { [name]: class extends SVGGeometryElement {} }[name];
+  // Every SVG 2 element interface (https://svgwg.org/svg2-draft/idlindex.html, filter effects,
+  // SMIL animation), as [interface, parent, tags]. Chosen by namespace in D.make (svgClass):
+  // SVG <a>, <script>, <style> and <title> are not their HTML namesakes. Members beyond the
+  // inherited ones come later per interface; until then pages see the right names and chain.
+  const svgClass = Object.create(null);
+  const svgDef = (name, Parent, tags) => {
+    const C = globalThis[name] || { [name]: class extends Parent {} }[name];
     globalThis[name] = C;
-    tagClass[t] = C;
-  }
+    // The tag op may hand back camelCase SVG names lowercased (clipPath -> clippath): both.
+    for (const t of tags) svgClass[t] = svgClass[t.toLowerCase()] = C;
+    return C;
+  };
+  // SVGSVGElement was defined above, before SVGGraphicsElement existed: re-parent it.
+  svgDef('SVGSVGElement', SVGGraphicsElement, ['svg']);
+  Object.setPrototypeOf(globalThis.SVGSVGElement, SVGGraphicsElement);
+  Object.setPrototypeOf(globalThis.SVGSVGElement.prototype, SVGGraphicsElement.prototype);
+  for (const [name, tag] of [['SVGPathElement', 'path'], ['SVGRectElement', 'rect'], ['SVGCircleElement', 'circle'], ['SVGEllipseElement', 'ellipse'], ['SVGLineElement', 'line'], ['SVGPolylineElement', 'polyline'], ['SVGPolygonElement', 'polygon']]) svgDef(name, SVGGeometryElement, [tag]);
+  for (const [name, tag] of [['SVGGElement', 'g'], ['SVGDefsElement', 'defs'], ['SVGUseElement', 'use'], ['SVGAElement', 'a'], ['SVGSwitchElement', 'switch'], ['SVGImageElement', 'image'], ['SVGForeignObjectElement', 'foreignObject']]) svgDef(name, SVGGraphicsElement, [tag]);
+  const TextContent = svgDef('SVGTextContentElement', SVGGraphicsElement, []);
+  const TextPositioning = svgDef('SVGTextPositioningElement', TextContent, []);
+  svgDef('SVGTextElement', TextPositioning, ['text']);
+  svgDef('SVGTSpanElement', TextPositioning, ['tspan']);
+  svgDef('SVGTextPathElement', TextContent, ['textPath']);
+  const Gradient = svgDef('SVGGradientElement', SVGElement, []);
+  svgDef('SVGLinearGradientElement', Gradient, ['linearGradient']);
+  svgDef('SVGRadialGradientElement', Gradient, ['radialGradient']);
+  const Animation = svgDef('SVGAnimationElement', SVGElement, []);
+  for (const [name, tag] of [['SVGAnimateElement', 'animate'], ['SVGSetElement', 'set'], ['SVGAnimateMotionElement', 'animateMotion'], ['SVGAnimateTransformElement', 'animateTransform']]) svgDef(name, Animation, [tag]);
+  for (const [name, tag] of [['SVGSymbolElement', 'symbol'], ['SVGClipPathElement', 'clipPath'], ['SVGMaskElement', 'mask'], ['SVGPatternElement', 'pattern'], ['SVGMarkerElement', 'marker'], ['SVGStopElement', 'stop'], ['SVGFilterElement', 'filter'], ['SVGTitleElement', 'title'], ['SVGDescElement', 'desc'], ['SVGMetadataElement', 'metadata'], ['SVGStyleElement', 'style'], ['SVGScriptElement', 'script'], ['SVGViewElement', 'view'], ['SVGMPathElement', 'mpath']]) svgDef(name, SVGElement, [tag]);
+  // Filter primitives: SVGFE<Name>Element for <fe<Name>>.
+  for (const fe of ['Blend', 'ColorMatrix', 'ComponentTransfer', 'Composite', 'ConvolveMatrix', 'DiffuseLighting', 'DisplacementMap', 'DistantLight', 'DropShadow', 'Flood', 'FuncA', 'FuncB', 'FuncG', 'FuncR', 'GaussianBlur', 'Image', 'Merge', 'MergeNode', 'Morphology', 'Offset', 'PointLight', 'SpecularLighting', 'SpotLight', 'Tile', 'Turbulence']) svgDef(`SVGFE${fe}Element`, SVGElement, [`fe${fe}`]);
+  const SVG_NS = 'http://www.w3.org/2000/svg';
 
   let autoUpgrade = true;
   let creating = false; // document.createElement in progress: upgrade at creation
@@ -498,7 +522,11 @@
     let o;
     if (t === 1) {
       const tag = N(OP.tag, id);
-      const C = tag === 'sarko-fragment' || tag === '#document-fragment' ? DocumentFragment : tag === 'sarko-shadow-root' ? ShadowRoot : tagClass[tag] || HTMLElement;
+      // The namespace (op 63) is asked only for tags SVG has or HTML lacks: SVG elements get
+      // their interface, unknown SVG ones SVGElement.
+      // ponytail: MathML and other namespaces stay HTMLElement (style, dataset) until MathMLElement exists.
+      let C = tag === 'sarko-fragment' || tag === '#document-fragment' ? DocumentFragment : tag === 'sarko-shadow-root' ? ShadowRoot : tagClass[tag];
+      if (C === undefined || svgClass[tag] !== undefined) C = N(63, id) === SVG_NS ? svgClass[tag] || SVGElement : C || HTMLElement;
       o = B.reflect(id, C.prototype);
       if (pendingIs !== null) { o.__is = pendingIs; pendingIs = null; N(OP.defined, id, 0); } // an is value: undefined until upgraded
       // Upgrade when first seen only if created now (createElement) or connected; detached
