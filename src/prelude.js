@@ -199,7 +199,7 @@
 
   const perfStart = Date.now();
   class Event {
-    constructor(type, init) {
+    constructor(type, init = undefined) {
       if (arguments.length < 1) throw new TypeError("Failed to construct '" + new.target.name + "': 1 argument required, but only 0 present.");
       if (arguments.length === 0) throw new TypeError("Failed to construct 'Event': 1 argument required, but only 0 present.");
       this.type = String(type);
@@ -243,7 +243,7 @@
   }
   for (const o of [Event, Event.prototype]) Object.assign(o, { NONE: 0, CAPTURING_PHASE: 1, AT_TARGET: 2, BUBBLING_PHASE: 3 });
   class CustomEvent extends Event {
-    constructor(type, init) {
+    constructor(type, init = undefined) {
       if (arguments.length < 1) throw new TypeError("Failed to construct 'CustomEvent': 1 argument required, but only 0 present.");
       super(type, init); this.detail = init && init.detail !== undefined ? init.detail : null;
     }
@@ -331,7 +331,7 @@
       return e;
     }
     addEventListener(t, fn, o) { if (arguments.length < 2) argErr(arguments.length, 2, 'addEventListener', 'EventTarget'); addListener(this.__sarko_id, String(t), fn, o); }
-    removeEventListener(t, fn, o) { if (arguments.length < 2) argErr(arguments.length, 2, 'removeEventListener', 'EventTarget'); removeListener(this.__sarko_id, String(t), fn, o); }
+    removeEventListener(t, fn, o = undefined) { if (arguments.length < 2) argErr(arguments.length, 2, 'removeEventListener', 'EventTarget'); removeListener(this.__sarko_id, String(t), fn, o); }
     dispatchEvent(ev) { if (arguments.length < 1) argErr(0, 1, 'dispatchEvent', 'EventTarget'); return dispatch(this, ev); }
   }
   for (const k of ['addEventListener', 'removeEventListener', 'dispatchEvent']) argChecked.add(Node.prototype[k]);
@@ -583,7 +583,7 @@
     timers.set(id, { fn, args, interval, level });
     return id;
   }
-  const clear = (id) => { id = Number(id); if (timers.delete(id)) N(OP.clearTimer, id); };
+  const clear = (id = undefined) => { id = Number(id); if (timers.delete(id)) N(OP.clearTimer, id); };
   const task = (fn) => schedule(fn, 0, [], false, -1);
   // requestAnimationFrame: callbacks run once per rendered frame of the active tab, before
   // style/layout/paint (engine.rs tick_js -> __sarko_raf), all with the frame's timestamp.
@@ -636,8 +636,8 @@
   if (!document.close) document.close = () => {};
   Object.assign(window, {
     window, self: window, parent: window, top: window, frames: window, document, location, Event, CustomEvent, Node, Element, HTMLElement: Element, Text, DOMStringMap,
-    setTimeout(fn, ms, ...a) { if (arguments.length < 1) argErr(0, 1, 'setTimeout', 'Window'); return schedule(fn, ms, a, false); },
-    setInterval(fn, ms, ...a) { if (arguments.length < 1) argErr(0, 1, 'setInterval', 'Window'); return schedule(fn, ms, a, true); },
+    setTimeout(fn, ms = undefined, ...a) { if (arguments.length < 1) argErr(0, 1, 'setTimeout', 'Window'); return schedule(fn, ms, a, false); },
+    setInterval(fn, ms = undefined, ...a) { if (arguments.length < 1) argErr(0, 1, 'setInterval', 'Window'); return schedule(fn, ms, a, true); },
     clearTimeout: clear, clearInterval: clear,
     requestAnimationFrame,
     cancelAnimationFrame: (id) => { rafs.delete(Number(id)); },
@@ -646,9 +646,9 @@
       NativePromise.resolve().then(() => { try { fn(); } catch (e) { globalThis.reportError ? globalThis.reportError(e) : report(e); } });
     },
     addEventListener(t, fn, o) { if (arguments.length < 2) argErr(arguments.length, 2, 'addEventListener', 'EventTarget'); addListener('window', String(t), fn, o); },
-    removeEventListener(t, fn, o) { if (arguments.length < 2) argErr(arguments.length, 2, 'removeEventListener', 'EventTarget'); removeListener('window', String(t), fn, o); },
+    removeEventListener(t, fn, o = undefined) { if (arguments.length < 2) argErr(arguments.length, 2, 'removeEventListener', 'EventTarget'); removeListener('window', String(t), fn, o); },
     dispatchEvent(ev) { if (arguments.length < 1) argErr(0, 1, 'dispatchEvent', 'EventTarget'); return dispatchFlat('window', window, ev); },
-    alert: (m) => N(OP.log, 1, '[alert] ' + m),
+    alert: (m = undefined) => N(OP.log, 1, '[alert] ' + m),
     confirm: () => false,
     prompt: () => null,
     getComputedStyle: (el) => el.style,

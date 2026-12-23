@@ -47,7 +47,7 @@
   Object.defineProperties(Node.prototype, {
     isConnected: { get() { return !!N(47, this.__sarko_id); }, configurable: true },
   });
-  Node.prototype.getRootNode = function (opts) {
+  Node.prototype.getRootNode = function (opts = undefined) {
     let n = this;
     for (;;) {
       const p = n.parentNode;
@@ -600,7 +600,7 @@
     return out;
   });
   NP.remove = function () { const p = this.parentNode; if (p) p.removeChild(this); };
-  NP.cloneNode = function (deep) {
+  NP.cloneNode = function (deep = undefined) {
     if (this.nodeType === 9) return this;
     const inert = N(50, this.__sarko_id); // a clone stays in the template contents' inert document
     pendingIs = this.__is || null; // HTML clone: the copy keeps the is value
@@ -1225,7 +1225,8 @@
   Object.defineProperty(globalThis, '__sarko_mo_queue', { value: queue, configurable: true });
 
   const child = (o) => o.childList;
-  const wrapMethod = (key, f) => hooks.wrap(key, (orig) => function (a, b) { return f.call(this, orig, a, b); });
+  // The wrapper keeps the member's WebIDL length (removeChild/removeAttribute 1, insertBefore/setAttribute 2).
+  const wrapMethod = (key, f) => hooks.wrap(key, (orig) => f.length > 2 ? function (a, b) { return f.call(this, orig, a, b); } : function (a, b = undefined) { return f.call(this, orig, a, b); });
   wrapMethod('Node.insertBefore', function (orig, c, ref) {
     if (!regs.length) return orig.call(this, c, ref);
     const nodes = c && c.nodeType === 11 ? Array.from(c.childNodes) : [c]; // (a live list empties on insert)

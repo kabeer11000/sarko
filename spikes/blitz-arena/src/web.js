@@ -118,7 +118,7 @@ const canvasApi = () => canvasMod || (canvasMod = tagged(new Function('N', 'OP',
 if (globalThis.HTMLCanvasElement) {
   const P = globalThis.HTMLCanvasElement.prototype;
   P.getContext = function (kind) { const k = String(kind).toLowerCase(); return k === '2d' ? canvasApi().context(this) : null; };
-  P.toDataURL = function (type) { return canvasApi().dataUrl(this, type); };
+  P.toDataURL = function (type = undefined) { return canvasApi().dataUrl(this, type); };
   P.toBlob = function (cb, type) { const url = this.toDataURL(type); setTimeout(() => cb(new Blob([url.slice(url.indexOf(',') + 1)], { type: 'image/png' })), 0); };
   P.transferControlToOffscreen = undefined;
   for (const k of ['width', 'height']) {
@@ -172,7 +172,7 @@ class WebSocket extends Emitter {
     else if (data && data._t !== undefined) N(OP.wsSend, this._id, 1, unescape(encodeURIComponent(blobText(data))));
     else N(OP.wsSend, this._id, 0, String(data));
   }
-  close(code, reason) {
+  close(code = undefined, reason = undefined) {
     if (this.readyState >= 2) return;
     this.readyState = 2;
     N(OP.wsClose, this._id, code === undefined ? 1000 : code, reason === undefined ? '' : String(reason));

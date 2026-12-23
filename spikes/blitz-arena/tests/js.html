@@ -713,6 +713,30 @@ body { font-family: sans-serif; margin: 20px }
           document.fonts.check("24px 'Sarko Sym'") && document.fonts.status === 'loaded');
       });
     })()),
+    // WebIDL lengths are declared where boot scripts define each operation (no per-document
+    // pass sets them): every operation and constructor matches the table generated from the
+    // spec IDL (tools/webidl-gen/lengths.mjs), on the objects conform-last.js checks.
+    later('operation and constructor lengths match the IDL', new Promise((r) => {
+      const s = document.createElement('script');
+      s.src = '../src/bindings/generated/idl-lengths.js';
+      s.onerror = () => r(false);
+      s.onload = () => {
+        const lengths = window.__sarko_idl_lengths, ctors = window.__sarko_idl_ctors, bad = [];
+        const own = (o, k) => o && Object.getOwnPropertyDescriptor(o, k);
+        const ops = (o, table, iface) => { for (const k in table || {}) { const d = own(o, k); if (d && typeof d.value === 'function' && d.value.length !== table[k]) bad.push(iface + '.' + k + ' ' + d.value.length + '/' + table[k]); } };
+        for (const n in lengths) {
+          const C = own(window, n) && own(window, n).value;
+          if (n === 'Window') { const W = lengths.Window; for (const k in W) if (/^[A-Z]/.test(k)) delete W[k]; ops(window, W, n); }
+          else if (typeof C === 'function') ops(C.prototype, lengths[n], n);
+        }
+        ops(Window.prototype, lengths.EventTarget, 'EventTarget');
+        for (const [o, n] of [[history, 'History'], [navigator, 'Navigator'], [customElements, 'CustomElementRegistry'], [document, 'Document']]) ops(o, lengths[n], n);
+        for (const n in ctors) { const C = own(window, n) && own(window, n).value; if (typeof C === 'function' && C.length !== ctors[n]) bad.push('new ' + n + ' ' + C.length + '/' + ctors[n]); }
+        if (bad.length) console.log('IDL length mismatches: ' + bad.join(', '));
+        r(bad.length === 0);
+      };
+      document.head.appendChild(s);
+    })),
   ];
   Promise.all(all).then(() => { document.getElementById('title').textContent = 'JS DONE ' + pass + '/' + (pass + fail); });
 </script>

@@ -630,7 +630,7 @@ const history = {
   replaceState(state, _title, url) { changeState(state, url, true); },
   back() { N(OP.go, -1); },
   forward() { N(OP.go, 1); },
-  go(n) { N(OP.go, Number(n) | 0); },
+  go(n = undefined) { N(OP.go, Number(n) | 0); },
 };
 globalThis.History = Object.hasOwn(globalThis, 'History') ? globalThis.History : function History() {};
 Object.setPrototypeOf(history, globalThis.History.prototype);
@@ -694,7 +694,7 @@ const fireWin = (ev) => { ev.isTrusted = true; globalThis.dispatchEvent(ev); };
 // ---------------------------------------------------------------------------- windows
 const openerStub = { closed: false, postMessage() {}, focus() {}, blur() {}, close() {}, location: {} };
 try { Object.defineProperty(globalThis, 'opener', { get: () => (N(OP.opener) ? openerStub : null), set() {}, configurable: true }); } catch (e) {}
-globalThis.open = function (url, target, features) {
+globalThis.open = function (url = undefined, target = undefined, features = undefined) {
   url = url === undefined || url === null || url === '' ? 'about:blank' : String(url);
   target = target ? String(target) : '_blank';
   // window.open steps: an unparsable URL throws a SyntaxError.

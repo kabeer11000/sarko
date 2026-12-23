@@ -363,7 +363,7 @@
       return sb;
     }
     removeSourceBuffer(sb) { const i = this.sourceBuffers.indexOf(sb); if (i >= 0) this.sourceBuffers.splice(i, 1); }
-    endOfStream(err) {
+    endOfStream(err = undefined) {
       if (this._h) N(225, this._h);
       this.readyState = 'ended';
       if (isNaN(this._d) || this._d === Infinity) {

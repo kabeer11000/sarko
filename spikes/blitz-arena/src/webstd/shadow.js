@@ -48,7 +48,7 @@
   getter(SRP, 'slotAssignment', function () { return flags(this) & MANUAL ? 'manual' : 'named'; });
 
   // getHTML(options): GetHTMLOptions { serializableShadowRoots = false, shadowRoots = [] }.
-  function getHTML(options) {
+  function getHTML(options = undefined) {
     const o = dict(options, "Failed to execute 'getHTML'");
     const ser = !!o.serializableShadowRoots;
     let roots = [];

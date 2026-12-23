@@ -52,13 +52,15 @@
     if (WP && d && d.configurable && Object.getPrototypeOf(g) === WP) { delete g[k]; Object.defineProperty(WP, k, { ...d, enumerable: true }); }
   }
   // WebIDL lengths (the shortest overload's required arguments), generated from the spec IDL
-  // (bindings/generated/idl-lengths.js); boot scripts often declare other parameter lists.
+  // (bindings/generated/idl-lengths.js). Boot scripts declare them at definition (optional
+  // parameters as `x = undefined`); --jstest checks every operation against the table, so no
+  // per-document pass reads or redefines `length` (that delazified each function). Here the
+  // table only drives the argument checks below.
   const lengths = g.__sarko_idl_lengths || {}, promised = g.__sarko_idl_promised || {};
   delete g.__sarko_idl_lengths;
   delete g.__sarko_idl_promised;
   const ctors = g.__sarko_idl_ctors || {};
   delete g.__sarko_idl_ctors;
-  const setLen = (f, n) => { if (typeof f === 'function' && n !== undefined && f.length !== n) try { Object.defineProperty(f, 'length', { value: n, configurable: true }); } catch (e) {} };
   const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   // Interface prototypes (the global is done in its own pass: a lookup of a name it lacks runs
   // its resolve hooks).
@@ -91,7 +93,7 @@
     try { Object.defineProperty(o, k, { ...d, value: w }); } catch (e) { return f; }
     return w;
   };
-  const len = (o, ops, iface) => { for (const k in ops) { const d = Object.getOwnPropertyDescriptor(o, k); if (d) setLen(required(o, k, d, ops[k], iface), ops[k]); } };
+  const len = (o, ops, iface) => { for (const k in ops) { const d = Object.getOwnPropertyDescriptor(o, k); if (d) required(o, k, d, ops[k], iface); } };
 
   // One pass over the global (it has ~700 properties): @@toStringTag, enumerability, names.
   // Engine plumbing (__sarko_*, __n) stays reachable for the host but hidden. Then Window's
@@ -100,7 +102,7 @@
   const winLen = lengths.Window || {};
   for (const k in winLen) {
     const d = !/^[A-Z]/.test(k) && Object.getOwnPropertyDescriptor(g, k);
-    if (d && 'value' in d) setLen(required(g, k, d, winLen[k], 'Window'), winLen[k]);
+    if (d && 'value' in d) required(g, k, d, winLen[k], 'Window');
   }
   if (g.Document) Object.defineProperty(g.Document.prototype, Symbol.toStringTag, { value: 'HTMLDocument', configurable: true });
   if (g.history) conform(g.history);
@@ -119,7 +121,7 @@
   const construct = Reflect.construct, replaced = new Map();
   for (const n of Object.keys(ctors)) {
     const d = Object.getOwnPropertyDescriptor(g, n), C = d && d.value, need = ctors[n];
-    if (typeof C === 'function' && checked.has(C)) { setLen(C, need); continue; }
+    if (typeof C === 'function' && checked.has(C)) continue;
     if (typeof C !== 'function' || !C.prototype || !d.configurable || isNative(C)) continue;
     const W = { [n]: function (...args) {
       if (new.target === undefined) throw new TypeError("Failed to construct '" + n + "': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");

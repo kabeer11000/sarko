@@ -657,7 +657,7 @@
     }
     return out.sort((x, y) => S.get(x).seq - S.get(y).seq);
   }
-  function getAnimations(options) {
+  function getAnimations(options = undefined) {
     const subtree = !!(options && options.subtree);
     const el = this;
     const own = css().filter(([t]) => t === el || (subtree && el.contains(t))).map(([, a]) => a);
