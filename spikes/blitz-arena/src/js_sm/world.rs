@@ -146,6 +146,13 @@ fn process() -> &'static Process {
             // taken, so every world has it (a pointer into the exe image).
             // Safety: plain setter of a SpiderMonkey static, before any JS_Init.
             unsafe { mozjs::jsapi::JS::SetProcessBuildIdOp(Some(xdr_build_id)) };
+            // WebAssembly memories: with "huge memory" each one reserves 8 GiB+ of address space
+            // to drop bounds checks; carved from the tab's arena slot that fails ("out of
+            // memory" for any WebAssembly.Memory). Bounded reservations live in the slot and are
+            // saved with the tab like the rest of its heap. Before the pristine statics.
+            // (JS::Prefs wasm_disable_huge_memory, read by ConfigureHugeMemory in each JS_Init.)
+            // Safety: a plain startup pref static, written before any JS_Init.
+            unsafe { mozjs::jsapi::JS::Prefs_wasm_disable_huge_memory_ = true };
             assert!(hooked.iter().any(|h| h == "malloc") && hooked.iter().any(|h| h == "VirtualAlloc" || h == "mmap"), "SpiderMonkey hooks: {hooked:?}");
             let layout = statics::layout(anchor()).unwrap_or_else(|e| panic!("SpiderMonkey statics: {e}"));
             let mut pristine = vec![0u8; layout.size()].into_boxed_slice();

@@ -1,22 +1,58 @@
-// Worker global scope (body of function (N, OP, C, WID, HREF), evaluated in a fresh JS
-// context of the tab arena; src/web/worker.rs). No DOM. Messages and timers are delivered
-// by the page's event loop through __sarko_wmsg / __sarko_wtimer / __sarko_wfetch.
+// Worker global scope (body of function (N, OP, C, WID, HREF, UA), evaluated in a fresh JS
+// context of the tab arena; src/web/worker.rs). No DOM; the event model and the global's
+// prototype chain come from web/worker_events.js. Messages and timers are delivered by the
+// page's event loop through __sarko_wmsg / __sarko_wtimer / __sarko_wfetch.
 'use strict';
 const g = globalThis;
-// WHATWG Streams internals (webstd/streams*.js, evaluated before this file) stay private.
-delete g.__sarko_streams;
-const report = (e) => N(OP.workerUp, WID, String(e && e.message ? e.message : e) + (e && e.stack ? '\n' + e.stack : ''), 1);
+const wev = g.__sarko_wev;
+// Boot internals (webstd/*.js, worker_events.js, evaluated before this file) stay private.
+for (const k of ['__sarko_streams', '__sarko_wev']) delete g[k];
+const own = (k, v) => Object.defineProperty(g, k, { value: v, writable: true, enumerable: true, configurable: true });
+const illegal = function () { throw new TypeError('Illegal constructor'); };
+const need = (got, n, what) => { if (got < n) throw new TypeError("Failed to execute '" + what + "': " + n + ' argument required, but only ' + got + ' present.'); };
+// An uncaught error fires a cancelable ErrorEvent at the global; when no handler cancels it,
+// it goes on to the Worker object in the page (HTML 10.2.4 "report an exception").
+let reporting = false;
+const report = (e) => {
+  const msg = String(e && e.message !== undefined ? e.message : e);
+  if (!reporting) {
+    reporting = true;
+    try { if (!wev.fire(g, new ErrorEvent('error', { message: msg, error: e, filename: HREF, cancelable: true }))) return; } finally { reporting = false; }
+  }
+  N(OP.workerUp, WID, msg + (e && e.stack ? '\n' + e.stack : ''), 1);
+};
+wev.onReport(report);
 const fmt = (a) => a.map((x) => (typeof x === 'string' ? x : (() => { try { return JSON.stringify(x); } catch (e) { return String(x); } })())).join(' ');
 g.console = { log: (...a) => N(1, 0, '[worker] ' + fmt(a)), info: (...a) => N(1, 0, '[worker] ' + fmt(a)), debug() {}, warn: (...a) => N(1, 1, '[worker] ' + fmt(a)), error: (...a) => N(1, 2, '[worker] ' + fmt(a)), trace() {}, group() {}, groupEnd() {}, time() {}, timeEnd() {} };
-const listeners = { message: [], error: [] };
-g.self = g;
-g.onmessage = null;
-g.addEventListener = (t, f) => { (listeners[t] || (listeners[t] = [])).push(f); };
-g.removeEventListener = (t, f) => { if (listeners[t]) listeners[t] = listeners[t].filter((x) => x !== f); };
-g.postMessage = (data) => N(OP.workerUp, WID, C.ser(data));
-g.close = () => N(OP.workerEnd, WID);
-g.importScripts = (...urls) => { for (const u of urls) (0, eval)(N(OP.workerImport, WID, String(u))); };
-g.location = { href: HREF, toString: () => HREF, origin: HREF.replace(/^(\w+:\/\/[^/]+).*$/, '$1') };
+// MessagePorts transferred to or from the page (web/clone.js link).
+const link = C.link((s) => N(OP.workerUp, WID, s), 'w');
+Object.defineProperty(g, 'self', { get: { self() { return g; } }.self, set(v) { own('self', v); }, enumerable: true, configurable: true });
+own('postMessage', function postMessage(message, transfer) {
+  need(arguments.length, 1, 'postMessage');
+  const ports = C.transferList(transfer).filter((x) => x instanceof MessagePort);
+  N(OP.workerUp, WID, C.ser(ports.length ? { d: message, ports: link.out(ports) } : { d: message }));
+});
+own('close', function close() { N(OP.workerEnd, WID); });
+own('importScripts', function importScripts(...urls) { for (const u of urls) (0, eval)(N(OP.workerImport, WID, String(u))); });
+own('reportError', function reportError(e) { need(arguments.length, 1, 'reportError'); report(e); });
+own('name', ''); // ponytail: WorkerOptions.name is not passed from the page yet
+own('crossOriginIsolated', false);
+// WorkerLocation (HTML 10.3.2): the worker's URL; a blob: worker's origin is the page's.
+{
+  const u = new URL(HREF);
+  function WorkerLocation() { illegal(); }
+  for (const k of ['href', 'origin', 'protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash']) {
+    const v = u[k];
+    Object.defineProperty(WorkerLocation.prototype, k, { get: { [k]() { return v; } }[k], enumerable: true, configurable: true });
+  }
+  Object.defineProperty(WorkerLocation.prototype, 'toString', { value: function toString() { return u.href; }, writable: true, enumerable: true, configurable: true });
+  Object.defineProperty(WorkerLocation.prototype, Symbol.toStringTag, { value: 'WorkerLocation', configurable: true });
+  Object.defineProperty(g, 'WorkerLocation', { value: WorkerLocation, writable: true, configurable: true });
+  const loc = Object.create(WorkerLocation.prototype);
+  Object.defineProperty(g, 'location', { get: { location() { return loc; } }.location, enumerable: true, configurable: true });
+  own('origin', u.origin);
+  own('isSecureContext', /^https:/.test(u.origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(u.origin) || u.protocol === 'file:');
+}
 // WorkerNavigator (HTML 8.9.1): the same values as the window's navigator (jsdom.rs
 // navigator_globals); no webdriver, which only Navigator has.
 {
@@ -31,21 +67,48 @@ g.location = { href: HREF, toString: () => HREF, origin: HREF.replace(/^(\w+:\/\
   Object.defineProperty(g, 'navigator', { get: { navigator() { return nav; } }.navigator, enumerable: true, configurable: true });
   for (const k of ['__sarko_ua', '__sarko_langs', '__sarko_cores', '__sarko_platform']) delete g[k];
 }
-Object.defineProperty(g, Symbol.toStringTag, { value: 'DedicatedWorkerGlobalScope', configurable: true });
 g.structuredClone = (v) => C.clone(v);
-// MessageChannel inside the worker (scheduling libraries post to themselves through one).
-// ponytail: ports stay within this worker; transferring a port to the page is not supported.
-class MessagePort {
-  constructor() { this.onmessage = null; this.__l = []; this.__other = null; }
-  postMessage(data) { const o = this.__other; if (!o) return; const v = C.clone(data); g.setTimeout(() => o.__deliver(v), 0); }
-  __deliver(data) { const ev = { type: 'message', data, target: this, currentTarget: this, ports: [] }; if (typeof this.onmessage === 'function') this.onmessage(ev); for (const f of this.__l) f.call(this, ev); }
-  addEventListener(t, f) { if (t === 'message' && typeof f === 'function') this.__l.push(f); }
-  removeEventListener(t, f) { this.__l = this.__l.filter((x) => x !== f); }
-  start() {}
-  close() { if (this.__other) this.__other.__other = null; this.__other = null; }
+// MessageChannel / MessagePort (HTML 9.4): each message is its own task; a port delivers once
+// started (start() or setting onmessage), earlier messages wait in its queue.
+const portState = new WeakMap();
+class MessagePort extends EventTarget {
+  constructor() { super(); illegal(); }
+  postMessage(message, transfer) {
+    need(arguments.length, 1, 'postMessage');
+    const s = portState.get(this), o = s.other;
+    const ports = C.transferList(transfer).filter((x) => x instanceof MessagePort);
+    if (s.closed || !o) return;
+    const os = portState.get(o);
+    os.queue.push(new MessageEvent('message', { data: C.clone(message), ports }));
+    pump(o, os);
+  }
+  start() { const s = portState.get(this); if (!s.started) { s.started = true; pump(this, s); } }
+  close() { const s = portState.get(this); s.closed = true; s.queue.length = 0; }
 }
-g.MessagePort = MessagePort;
-g.MessageChannel = class MessageChannel { constructor() { this.port1 = new MessagePort(); this.port2 = new MessagePort(); this.port1.__other = this.port2; this.port2.__other = this.port1; } };
+const pump = (port, s) => {
+  if (!s.started || s.scheduled || !s.queue.length) return;
+  s.scheduled = true;
+  g.setTimeout(() => { s.scheduled = false; const ev = s.queue.shift(); if (ev && !s.closed) wev.fire(port, ev); pump(port, s); }, 0);
+};
+wev.onAttr(MessagePort.prototype, 'message');
+wev.onAttr(MessagePort.prototype, 'messageerror');
+{
+  const d = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'onmessage');
+  Object.defineProperty(MessagePort.prototype, 'onmessage', Object.assign({}, d, { set: { onmessage(f) { d.set.call(this, f); this.start(); } }.onmessage }));
+}
+const mkPort = () => { const p = Object.create(MessagePort.prototype); portState.set(p, { other: null, queue: [], started: false, closed: false, scheduled: false }); return p; };
+class MessageChannel {
+  constructor() {
+    const a = mkPort(), b = mkPort();
+    portState.get(a).other = b; portState.get(b).other = a;
+    Object.defineProperty(this, 'port1', { value: a, enumerable: true });
+    Object.defineProperty(this, 'port2', { value: b, enumerable: true });
+  }
+}
+for (const [n, Cl] of [['MessagePort', MessagePort], ['MessageChannel', MessageChannel]]) {
+  Object.defineProperty(Cl.prototype, Symbol.toStringTag, { value: n, configurable: true });
+  Object.defineProperty(g, n, { value: Cl, writable: true, configurable: true });
+}
 // base64 (not built into the JS engines).
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 g.btoa = (s) => {
@@ -86,20 +149,14 @@ g.__sarko_wtimer = (id) => {
   if (!t.repeat) timers.delete(id);
   try { typeof t.fn === 'function' ? t.fn(...t.args) : (0, eval)(String(t.fn)); } catch (e) { report(e); }
 };
-// A message from the page: a trusted MessageEvent, origin '' and source null as HTML's worker
-// "message" steps set them (worker scripts check these before acting on a message).
-class MessageEvent {
-  constructor(type, init) { const i = init || {}; this.type = String(type); this.data = i.data === undefined ? null : i.data; this.origin = i.origin || ''; this.lastEventId = ''; this.source = null; this.ports = Object.freeze([]); this.target = this.currentTarget = null; this.timeStamp = g.performance.now(); }
-  get isTrusted() { return trusted.has(this); }
-  get [Symbol.toStringTag]() { return 'MessageEvent'; }
-}
-const trusted = new WeakSet();
-g.MessageEvent = MessageEvent;
+// A message from the page: { d } with transferred port ids, or { p, d } for a port it holds.
+// A trusted MessageEvent, origin '' and source null as HTML's worker "message" steps set them
+// (worker scripts check these before acting on a message).
 g.__sarko_wmsg = (_, s) => {
-  const ev = new MessageEvent('message', { data: C.de(s) });
-  ev.target = ev.currentTarget = g;
-  trusted.add(ev);
-  try { if (typeof g.onmessage === 'function') g.onmessage(ev); for (const f of listeners.message.slice()) typeof f === 'function' ? f(ev) : f.handleEvent(ev); } catch (e) { report(e); }
+  let m;
+  try { m = C.de(s); } catch (e) { wev.fire(g, new MessageEvent('messageerror')); return; }
+  if (m.p !== undefined) return link.deliver(m.p, m.d);
+  wev.fire(g, new MessageEvent('message', { data: m.d, ports: link.in(m.ports) }));
 };
 
 // fetch over op workerFetch; text bodies only.
