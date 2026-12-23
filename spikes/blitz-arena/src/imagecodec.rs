@@ -59,20 +59,31 @@ fn pixels(bytes: &[u8], key: u64, w: u32, h: u32, level: u32) -> Option<Px> {
         // A smaller level halves the full-size pixels if they are here; else decode (without
         // the lock held: another thread may paint meanwhile), with the image crate or, for
         // formats it lacks, the native decoder (`decode`).
+        let mut reused = false;
         let full = (level > 0).then(|| PIXELS.lock().ok().and_then(|c| c.map.get(&(key, 0)).map(|e| e.0.clone()))).flatten();
         let (blob, nw, nh) = match full {
             Some((b, nw, nh, _)) => (b, nw, nh),
-            None => {
-                let (nw, nh, raw) = match image::load_from_memory(bytes) {
-                    Ok(img) => {
-                        let img = img.into_rgba8();
-                        let (nw, nh) = img.dimensions();
-                        (nw, nh, img.into_raw())
-                    }
-                    Err(_) => decode(bytes)?,
-                };
-                (vello::peniko::Blob::from(raw), nw, nh)
-            }
+            // Natively decoded pixels the process-wide `DECODED` cache still holds (no idle
+            // sweep, shared without a copy): AVIF through WIC costs 10-300 ms per image, so a
+            // tab woken after a few seconds would decode its thumbnails again in its first
+            // frame (YouTube: 534 of 578 ms, tasks/revive-quality.md).
+            None => match decoded_get(bytes) {
+                Some((nw, nh, px)) => {
+                    reused = true;
+                    (vello::peniko::Blob::new(px), nw, nh)
+                }
+                None => {
+                    let (nw, nh, raw) = match image::load_from_memory(bytes) {
+                        Ok(img) => {
+                            let img = img.into_rgba8();
+                            let (nw, nh) = img.dimensions();
+                            (nw, nh, img.into_raw())
+                        }
+                        Err(_) => decode_put(bytes)?,
+                    };
+                    (vello::peniko::Blob::from(raw), nw, nh)
+                }
+            },
         };
         if (nw, nh) != (w, h) {
             return None; // the header lied: draw nothing rather than at the wrong size
@@ -87,8 +98,10 @@ fn pixels(bytes: &[u8], key: u64, w: u32, h: u32, level: u32) -> Option<Px> {
         }
         let px: Px = (data.data, data.width, data.height, data.alpha_type == vello::peniko::ImageAlphaType::AlphaPremultiplied);
         let mut c = PIXELS.lock().ok()?;
-        c.decodes += 1;
-        c.decode_us += now.elapsed().as_micros() as u64;
+        if !reused {
+            c.decodes += 1;
+            c.decode_us += now.elapsed().as_micros() as u64;
+        }
         let len = px.0.data().len();
         if let Some(((old, ..), _)) = c.map.insert((key, level), (px.clone(), now)) {
             c.bytes -= old.data().len();
@@ -165,9 +178,10 @@ fn image_key(bytes: &[u8]) -> (usize, u64) {
     (bytes.len(), h.finish())
 }
 
-fn cache_get(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+/// A `DECODED` entry for `bytes` (marked used), outside every arena.
+fn decoded_get(bytes: &[u8]) -> Option<(u32, u32, std::sync::Arc<Vec<u8>>)> {
     let key = image_key(bytes);
-    let hit = arena::outside(|| {
+    arena::outside(|| {
         let mut c = DECODED.lock().ok()?;
         c.tick += 1;
         let tick = c.tick;
@@ -175,8 +189,19 @@ fn cache_get(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
             e.3 = tick;
             (e.0, e.1, e.2.clone())
         })
-    })?;
-    let (w, h, px) = hit;
+    })
+}
+
+/// `decode` (native decoder) whose result also goes into `DECODED`, so it is not decoded
+/// again while it stays there.
+fn decode_put(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    let (w, h, px) = decode(bytes)?;
+    cache_put(bytes, w, h, &px);
+    Some((w, h, px))
+}
+
+fn cache_get(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    let (w, h, px) = decoded_get(bytes)?;
     let copy = px.to_vec(); // in the caller's context (the tab arena)
     arena::outside(|| drop(px));
     Some((w, h, copy))
