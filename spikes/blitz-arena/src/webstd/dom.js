@@ -175,7 +175,8 @@
     if (nav && !('userAgentData' in nav)) {
       const ver = (/Chrome\/(\d+)/.exec(nav.userAgent) || [, '159'])[1];
       const platform = /Win/.test(nav.platform) ? 'Windows' : /Mac/.test(nav.platform) ? 'macOS' : /Linux/.test(nav.platform) ? 'Linux' : '';
-      const brands = Object.freeze([{ brand: 'Chromium', version: ver }, { brand: 'Not)A;Brand', version: '24' }].map(Object.freeze));
+      // Must equal the sec-ch-ua request header (src/net.rs): sites compare the two.
+      const brands = Object.freeze([{ brand: 'Chromium', version: ver }, { brand: 'Not_A Brand', version: '24' }].map(Object.freeze));
       const data = {
         brands, mobile: false, platform,
         getHighEntropyValues(hints) {
