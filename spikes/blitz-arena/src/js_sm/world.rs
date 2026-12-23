@@ -141,7 +141,9 @@ pub fn prewarm() {
 
 /// Background workers (SpiderMonkey's helper thread count). More than one enables off-thread
 /// source compression and lets GC tasks and Ion compiles run side by side. Fixed: the count is
-/// part of each world (saved with the tab), so every process must use the same.
+/// part of each world (saved with the tab), so every process must use the same. Never below
+/// two: an asynchronous WebAssembly compile runs as a helper task that waits for the tier
+/// compiles it queues, so one thread would wait forever (and the page thread with it).
 const HELPERS: usize = 3;
 
 fn process() -> &'static Process {
@@ -322,11 +324,6 @@ pub fn freeze(slot: usize) {
 // ---------------------------------------------------------------------------------------
 // Helper worker
 
-/// Helper threads. Two, not one: an asynchronous WebAssembly compile (WebAssembly.instantiate
-/// of bytes) runs as a helper task that waits for the tier-compile tasks it queues, so with a
-/// single thread it waits forever and the page thread with it (RunJobs drains off-thread
-/// promises). `drain` waits for both.
-const HELPERS: usize = 2;
 
 struct Queue {
     tasks: VecDeque<(usize, usize)>, // (task, slot)
