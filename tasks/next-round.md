@@ -104,6 +104,13 @@ before resuming or restarting them.
 - Hazards: render thread started under `arena::outside`; graph state outside the arena,
   rebuilt on revive (context suspended across hibernation).
 
+### H. Compositor layers: DirectComposition, Core Animation, Wayland, embedders
+- Full design and steps H0-H6 in tasks/compositor-layers.md. One layer list (textures + video
+  frames + transforms/offsets/damage) is the renderer output; backends: fallback composite (all
+  platforms), DirectComposition (Windows DX12), Core Animation (macOS, later), Wayland
+  subsurfaces (Linux, later), and embedders (canvas host composites the same layers).
+- Started 2026-12-23 with H0-H2 (layer list, DComp tree, video on its own layer/overlay).
+
 ### G. Smaller items
 - CSP via the `content-security-policy` crate (MIT/Apache), about 1 week.
 - HSTS + cookie rules from Servo with ZeroWeb row 6, 3-5 days (preload list is a lazy static:
