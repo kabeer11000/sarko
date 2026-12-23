@@ -126,6 +126,24 @@ pub fn elements_from_point(p: *mut Root, x: f64, y: f64, all: bool) -> Ret {
     Ret::List(ids.into_iter().map(|n| n.as_u64() as f64).collect())
 }
 
+/// Op 1107 caretPositionFromPoint(x, y): the DOM boundary point (node, UTF-16 offset) of the
+/// text under a viewport point, or an empty list (no text there). Blitz's text hit test gives
+/// (inline root, layout byte offset); editing::caret::to_dom maps it through the layout's
+/// offset map (white-space collapsing included).
+/// https://drafts.csswg.org/cssom-view/#dom-document-caretpositionfrompoint
+pub fn caret_from_point(p: *mut Root, x: f64, y: f64) -> Ret {
+    let scroll = root(p).scroll;
+    let doc: &mut BaseDocument = &mut root(p).doc;
+    fresh(doc);
+    doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: scroll });
+    let r = root(p);
+    let hit = r.doc.find_text_position(x as f32, (y + scroll) as f32);
+    match hit.and_then(|(inline_root, off)| crate::editing::caret::to_dom(r, inline_root, off)) {
+        Some(bp) => Ret::List(vec![bp.node.as_u64() as f64, bp.off as f64]),
+        None => Ret::List(Vec::new()),
+    }
+}
+
 pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     let none = Arg::None;
     let arg = |i: usize| a.get(i).unwrap_or(&none);

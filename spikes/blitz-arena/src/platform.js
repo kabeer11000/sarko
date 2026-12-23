@@ -433,6 +433,33 @@
   // CSSOM View hit testing, native (op fromPoint; Blitz's element_from_point semantics).
   document.elementFromPoint = (x, y) => { const l = N(OP.fromPoint, Number(x), Number(y), 0); return l.length ? wrap(l[0]) : null; };
   document.elementsFromPoint = (x, y) => N(OP.fromPoint, Number(x), Number(y), 1).map(wrap);
+  // CSSOM View caretPositionFromPoint (op 1107: the text boundary point under x, y) and
+  // WebKit's caretRangeFromPoint, which editors use to place the caret on a click.
+  // ponytail: points inside shadow trees resolve to the light-tree text only (no shadowRoots
+  // option).
+  class CaretPosition {
+    constructor() { throw new TypeError('Illegal constructor'); }
+    get offsetNode() { return this.__n; }
+    get offset() { return this.__o; }
+    getClientRect() { const r = document.createRange(); r.setStart(this.__n, this.__o); return r.getBoundingClientRect(); }
+  }
+  const caretAt = (x, y) => { const l = N(1107, Number(x), Number(y)); return l.length ? [wrap(l[0]), l[1]] : null; };
+  document.caretPositionFromPoint = (x, y) => {
+    const c = caretAt(x, y);
+    if (!c) return null;
+    const p = Object.create(CaretPosition.prototype);
+    Object.defineProperties(p, { __n: { value: c[0] }, __o: { value: c[1] } });
+    return p;
+  };
+  document.caretRangeFromPoint = (x, y) => {
+    const c = caretAt(x, y);
+    if (!c) return null;
+    const r = document.createRange();
+    r.setStart(c[0], c[1]);
+    r.collapse(true);
+    return r;
+  };
+  globalThis.CaretPosition = CaretPosition;
 
   // https://dom.spec.whatwg.org/#dom-document-createprocessinginstruction
   document.createProcessingInstruction = function (target, data) {

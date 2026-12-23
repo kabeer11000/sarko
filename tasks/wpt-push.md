@@ -129,3 +129,5 @@ Measured with one exe + SARKO_BOOT_JS_DIR (C:/sarko-build/night/run.sh), 8 jobs.
   custom-elements + scripting-1 + dom/nodes 11608 -> 11767 (execution-timing/101 goes OK ->
   TIMEOUT with 0 passes either way). Open: incremental parsing of writes, removing <html>
   itself (mutation-observer.window.html), open() on created documents.
+- caretPositionFromPoint / caretRangeFromPoint / CaretPosition (op 1107, webstd::caret_from_point:
+  Blitz's find_text_position mapped through editing::caret::to_dom): tests using them 253 -> 266.

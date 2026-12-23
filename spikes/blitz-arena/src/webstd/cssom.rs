@@ -53,6 +53,8 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         1105 => Ret::Str(d.match_media_serialized(arg(0).str())),
         // window.screen: [width, height, availWidth, availHeight] in CSS pixels at this
         // document's scale (DPI x zoom, as Chrome), or Null when the embedder reported no
+        // caretPositionFromPoint / caretRangeFromPoint (x, y): webstd::caret_from_point.
+        1107 => crate::webstd::caret_from_point(p, arg(0).num(), arg(1).num()),
         // screen (the viewport stands in).
         1106 => match blitz_dom::sarko_screen() {
             Some(s) => {
