@@ -525,6 +525,16 @@ impl Hibernated {
         self.claim.0
     }
 
+    /// Embedder word `i` (`user_word`) as the snapshot stored it, read from the kept file
+    /// without mapping anything: a caller can check whose snapshot this is before reviving it.
+    pub fn user_word(&self, i: usize) -> io::Result<usize> {
+        let k = self.kept.as_ref().ok_or_else(|| io::Error::other("snapshot file not open"))?;
+        let mut b = [0u8; 8];
+        // File chunk 0 is address chunk 0, so the header sits at offset 0.
+        read_at(&k.file, &mut b, (std::mem::offset_of!(Header, user) + i * 8) as u64)?;
+        Ok(usize::from_le_bytes(b))
+    }
+
     /// Close the snapshot kept open since the hibernate and wait until the slot is unmapped
     /// and its old files are closed: this process then holds nothing of the snapshot (needed
     /// to evict it from the OS file cache, as the cold-revive bench does).

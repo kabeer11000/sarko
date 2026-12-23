@@ -301,6 +301,12 @@ fn selftest_run(app: &mut App, child: bool) {
         }
         return;
     }
+    if std::env::args().any(|a| a == "--revive-probe") {
+        // revive-quality: real sites before/after hibernation (src/revive_probe.rs).
+        let ok = blitz_arena::revive_probe::run(app, child);
+        println!("REVIVE PROBE {}", if ok { "PASS" } else { "DIFFERS" });
+        std::process::exit(if ok { 0 } else { 1 });
+    }
     if std::env::args().any(|a| a == "--jsrevive") {
         let path = blitz_arena::tests_dir().join("js.html");
         let url = format!("file:///{}", path.display().to_string().replace('\\', "/"));
@@ -399,6 +405,20 @@ fn selftest_run(app: &mut App, child: bool) {
         println!("  {} offscreen image decoded on first show, dropped when off screen, decoded again on scroll (no pop-in): ink {shown1}/{shown2}, decodes {d0}->{d1}->{d2}, live after idle {live}", if ok { "PASS" } else { "FAIL" });
         return;
     }
+    if child && std::env::var_os("SWAPPED").is_some() {
+        // Session identity (src/session.rs): tabs 0 and 1 have each other's snapshot files.
+        assert!(app.restore_session(), "no session");
+        let asleep: Vec<bool> = app.tabs.iter().map(|t| matches!(t.state, State::Asleep(_))).collect();
+        let revived = app.tabs[app.active].note.contains("revived");
+        let gone = std::env::var("SWAPPED").unwrap().split(',').all(|s| !app.dir.join(format!("slot-{s}.snap")).exists());
+        let h2 = std::env::var("EXPECT").unwrap().parse::<u64>().unwrap();
+        app.active = 2;
+        app.ensure_live();
+        let tab2 = asleep[2] && app.tabs[2].note.contains("revived") && render_hash(app, 2) == h2;
+        let ok = !asleep[0] && !asleep[1] && !revived && gone && tab2;
+        println!("  {} swapped snapshots load from their URLs (asleep {asleep:?}, active revived {revived}, swapped files removed {gone}), untouched tab 2 revives identical {tab2}", if ok { "PASS" } else { "FAIL" });
+        return;
+    }
     if child {
         println!("child: restoring session in a new process");
         assert!(app.restore_session(), "no session");
@@ -444,6 +464,25 @@ fn selftest_run(app: &mut App, child: bool) {
         println!("--- child stderr ---\n{}", err.lines().take(20).collect::<Vec<_>>().join("\n"));
     }
     println!("child exit: {:?}", out.status.code());
+    // A session must never revive another tab's snapshot (slots are reused; after a crash
+    // session.txt is older than the snapshot files): swap tabs 0 and 1's files and restore.
+    let text = std::fs::read_to_string(app.dir.join("session.txt")).unwrap_or_default();
+    let slots: Vec<String> = text.lines().skip(1).filter_map(|l| l.split(':').next().filter(|s| s.parse::<usize>().is_ok()).map(String::from)).collect();
+    if slots.len() >= 3 {
+        let p = |s: &str| app.dir.join(format!("slot-{s}.snap"));
+        let tmp = app.dir.join("swap.tmp");
+        let swapped = std::fs::rename(p(&slots[0]), &tmp).and_then(|_| std::fs::rename(p(&slots[1]), p(&slots[0]))).and_then(|_| std::fs::rename(&tmp, p(&slots[1])));
+        println!("swapping the snapshot files of tabs 0 and 1 ({swapped:?}) and restoring in a new process");
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--selftest-child")
+            .env("SWAPPED", format!("{},{}", slots[0], slots[1]))
+            .env("EXPECT", h2.to_string())
+            .output()
+            .unwrap();
+        print!("{}", String::from_utf8_lossy(&out.stdout));
+    } else {
+        println!("  FAIL swapped snapshots: session has {} hibernated tabs", slots.len());
+    }
 }
 
 /// DOM KeyboardEvent (key, code) of a non-character key.

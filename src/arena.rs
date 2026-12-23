@@ -75,7 +75,8 @@ struct Header {
     free: [usize; CLASSES.len()],
     large: usize, // singly linked free list of large blocks: [next, size] at block start
     // Embedder-owned words, saved with the arena: 0 atom table, 1 counters, 2 forms, 3 web,
-    // 4 SpiderMonkey world (js_sm/world.rs).
+    // 4 SpiderMonkey world (js_sm/world.rs), 5 WebGPU/WebGL (src/gpu), 6 snapshot stamp
+    // (engine.rs: which session entry the snapshot belongs to).
     user: [usize; 8],
     // v5: per class, the not yet handed out part [run_next, run_end) of its newest run.
     run_next: [usize; CLASSES.len()],

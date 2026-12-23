@@ -722,6 +722,24 @@ fn old_version_snapshot_rejected() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// `Hibernated::user_word` reads the stored header word without mapping the snapshot, also
+/// after an in-place re-hibernate changed it (session identity, blitz-arena session.rs).
+#[test]
+fn user_word_read_from_file() {
+    let path = snap_path("userword");
+    let a = Arena::create().unwrap();
+    *user_word(a.slot(), 6) = 0x1234_5678_9abc_def1;
+    let h = a.hibernate(&path).unwrap();
+    assert_eq!(h.user_word(6).unwrap(), 0x1234_5678_9abc_def1);
+    let a = h.revive(&path).unwrap();
+    *user_word(a.slot(), 6) = 0x0fed_cba9;
+    drop(a.hibernate(&path).unwrap());
+    let h = Hibernated::open(&path).unwrap();
+    assert_eq!(h.user_word(6).unwrap(), 0x0fed_cba9);
+    drop(h);
+    let _ = std::fs::remove_file(&path);
+}
+
 /// Alloc/free throughput (`--ignored alloc_throughput --nocapture`): a mixed workload shaped
 /// like a tab's live blocks (mostly 16-256 B, some up to 4 KiB, a few 20-60 KiB), with a
 /// sliding window of 10k live blocks, then Vec growth by pushes. Prints ns per operation.
