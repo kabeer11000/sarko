@@ -608,23 +608,46 @@ unsafe fn report_rejection(cx: *mut JSContext, host: *mut c_void, p: *mut JSObje
     }
 }
 
-/// Measurement knobs (tasks/perf-js.md): SARKO_SM_GC=<JSGCParamKey>=<u32>,... and
+/// Measurement knobs (tasks/perf-js.md), read once per process on the system heap (never
+/// inside a tab arena): SARKO_SM_GC=<JSGCParamKey>=<u32>,... and
 /// SARKO_SM_JIT=<JSJitCompilerOption>=<u32>,... (numeric ids from jsapi), applied when a
-/// tab's runtime is created. Not a product setting: the defaults above are the product.
+/// tab's runtime is created; SARKO_SM_TRIM=<bits> and SARKO_SM_TRIM_LOG for
+/// `trim_for_hibernation`. Not product settings: the defaults are the product.
+struct Knobs {
+    gc: Vec<(u32, u32)>,
+    jit: Vec<(u32, u32)>,
+    trim: u32,
+    trim_log: bool,
+}
+
+fn knobs() -> &'static Knobs {
+    static K: std::sync::OnceLock<Knobs> = std::sync::OnceLock::new();
+    K.get_or_init(|| {
+        arena::outside(|| {
+            let pairs = |var: &str| -> Vec<(u32, u32)> {
+                std::env::var(var).unwrap_or_default().split(',').filter_map(|kv| {
+                    let (k, v) = kv.split_once('=')?;
+                    Some((k.trim().parse().ok()?, v.trim().parse().ok()?))
+                }).collect()
+            };
+            Knobs {
+                gc: pairs("SARKO_SM_GC"),
+                jit: pairs("SARKO_SM_JIT"),
+                trim: std::env::var("SARKO_SM_TRIM").ok().and_then(|v| v.parse().ok()).unwrap_or(5),
+                trim_log: std::env::var_os("SARKO_SM_TRIM_LOG").is_some(),
+            }
+        })
+    })
+}
+
 unsafe fn tuning(cx: *mut JSContext) {
-    let pairs = |var: &str| -> Vec<(u32, u32)> {
-        std::env::var(var).unwrap_or_default().split(',').filter_map(|kv| {
-            let (k, v) = kv.split_once('=')?;
-            Some((k.trim().parse().ok()?, v.trim().parse().ok()?))
-        }).collect()
-    };
-    for (k, v) in pairs("SARKO_SM_GC") {
+    for &(k, v) in &knobs().gc {
         if k <= mozjs::jsapi::JSGCParamKey::JSGC_CONCURRENT_MARKING_ENABLED as u32 {
             // Safety: JSGCParamKey is a u32 enum and k is in its range.
             unsafe { mozjs::jsapi::JS_SetGCParameter(cx, std::mem::transmute::<u32, mozjs::jsapi::JSGCParamKey>(k), v) };
         }
     }
-    for (k, v) in pairs("SARKO_SM_JIT") {
+    for &(k, v) in &knobs().jit {
         if k < mozjs::jsapi::JSJitCompilerOption::JSJITCOMPILER_NOT_AN_OPTION as u32 {
             // Safety: as above, for JSJitCompilerOption.
             unsafe { mozjs::jsapi::JS_SetGlobalJitCompilerOption(cx, std::mem::transmute::<u32, mozjs::jsapi::JSJitCompilerOption>(k), v) };
@@ -664,7 +687,7 @@ unsafe fn trim_for_hibernation(cx: *mut JSContext) {
     let t0 = std::time::Instant::now();
     let rt = unsafe { mozjs::jsapi::JS_GetRuntime(cx) };
     let sel = CompilationSelector { storage: [rt as usize, 0], tag: 3 };
-    let bits: u32 = std::env::var("SARKO_SM_TRIM").ok().and_then(|v| v.parse().ok()).unwrap_or(5);
+    let bits = knobs().trim;
     unsafe {
         if bits & 1 != 0 {
             cancel_off_thread_ion_compile(&sel);
@@ -677,7 +700,7 @@ unsafe fn trim_for_hibernation(cx: *mut JSContext) {
             mozjs::jsapi::JS::RunNurseryCollection(rt, GCReason::MEM_PRESSURE, std::mem::zeroed());
         }
     }
-    if std::env::var_os("SARKO_SM_TRIM_LOG").is_some() {
+    if knobs().trim_log {
         eprintln!("sm trim: {:.2} ms", t0.elapsed().as_secs_f64() * 1e3);
     }
 }
@@ -739,7 +762,8 @@ impl SpiderMonkey {
             mozjs::jsapi::JS_DefineFunction(cx, global.handle().into(), c"__n".as_ptr(), Some(native), 1, 0);
             mozjs::jsapi::JS_DefineFunction(cx, global.handle().into(), c"__sarko_htmldda".as_ptr(), Some(htmldda), 0, 0);
             mozjs::jsapi::JS_DefineFunction(cx, global.handle().into(), c"__sarko_platform_fn".as_ptr(), Some(platform_fn), 1, 0);
-            if std::env::var_os("SARKO_SM_TESTING").is_some() {
+            // Read per context: selftests set it at run time (jsrevive.rs, gpu/selftest.rs).
+            if arena::outside(|| std::env::var_os("SARKO_SM_TESTING").is_some()) {
                 define_testing_functions(cx, global.handle().into(), true, true);
             }
             mozjs::jsapi::LeaveRealm(cx, realm);
@@ -987,5 +1011,6 @@ pub fn world_bytes() -> usize {
 /// Process start-up work (hooks, statics layout, helper worker), done before any tab needs JS
 /// so a spare process revives or opens a tab without it.
 pub fn prewarm() {
+    knobs();
     world::prewarm();
 }
