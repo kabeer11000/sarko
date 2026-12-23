@@ -71,10 +71,10 @@ if (C) {
     const k = String(kind);
     if (k === 'webgpu' && g.isSecureContext !== false) return api().canvasContext(this);
     if (k === 'webgl' || k === 'experimental-webgl' || k === 'webgl2') {
-      if (this._gpuctx) return null;
+      if (mod && mod.owns(this)) return null;
       return gl().context(this, k === 'webgl2' ? 'webgl2' : 'webgl', opts);
     }
-    if (this._glctx) return null;
+    if (glmod && glmod.owns(this)) return null;
     return prev.call(this, kind, opts);
   };
 }

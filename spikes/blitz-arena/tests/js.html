@@ -465,6 +465,17 @@ body { font-family: sans-serif; margin: 20px }
   const sheet = document.getElementById('cssom').sheet;
   sheet.insertRule('#fetched { color: blue }', 1);
   check('CSSOM styleSheets / insertRule', document.styleSheets.length >= 2 && sheet.cssRules.length === 2 && sheet.cssRules[1].selectorText === '#fetched');
+  // Implementation state stays private, as in browsers: no own properties on canvas contexts,
+  // gradients, paths, WebGL contexts and objects, no context slot on the canvas element; window[i] is no own
+  // property of the global.
+  check('no implementation state on canvas, WebGL and window', (() => {
+    const cv = document.createElement('canvas'), c2 = cv.getContext('2d');
+    const g = c2.createLinearGradient(0, 0, 1, 1), p = new Path2D();
+    p.rect(0, 0, 1, 1); c2.fill(p);
+    const glc = document.createElement('canvas'), gl = glc.getContext('webgl');
+    const glOk = !gl || (Reflect.ownKeys(gl).length === 0 && Object.getOwnPropertyNames(gl.createBuffer()).length === 0 && !('_glctx' in glc));
+    return [c2, g, p].every((o) => Object.getOwnPropertyNames(o).length === 0) && glOk && !Object.getOwnPropertyNames(window).some((k) => /^\d+$/.test(k));
+  })());
 
   (function () {
     // A drop-down <select> is a box showing its selected option (vendor blitz-dom

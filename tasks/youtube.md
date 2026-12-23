@@ -282,3 +282,28 @@ frames; navigator.languages/hardwareConcurrency; Fullscreen API. Not done here (
 recaptcha/bindings): Document.prototype inheriting from Element, localStorage/Storage.prototype,
 screen as EventTarget, moveTo/resizeTo, visualViewport, navigator.storage/connection,
 trustedTypes, MouseEvent layerX/fromElement, innerText.
+
+### Implementation leaks closed (2026-12-23)
+- Canvas 2D: CanvasRenderingContext2D, CanvasGradient, CanvasPattern and Path2D keep their
+  state in class private fields (`#q`, `#s`, `#spec`, `#c`, ...); `canvas` is a prototype getter.
+  Module code that needs another object's state (drawImage flushing a source canvas, toDataURL,
+  resize, Path2D commands, gradient specs) goes through functions the classes' `static {}`
+  blocks assign. Reading an attribute off the prototype now throws TypeError, as in Chrome.
+- WebGL: the context's state lives in Base's private `#s` (contexts are made with `new` and a
+  module token; `new WebGLRenderingContext()` still throws). The former `_c/_o/_w/_err/_sync/
+  _drew` methods are module functions `gl/obj/wrap/err/sync/drew`. Object wrappers and uniform
+  locations carry their generation/location behind symbols (like ID and CTX). The canvas
+  element no longer gets `_glctx` / `_gpuctx`: webgl.js and webgpu.js keep WeakMaps and export
+  `owns(canvas)` for getContext's cross-kind refusal. WebGL conformance
+  `constants-and-properties.html` went 3/17 -> 4/4 ("no extra properties").
+- window[i]: no longer 32 own accessors on the global; the named-access proxy in Window's
+  prototype chain (frames.js) answers indices first, then frame names. Remaining difference:
+  `Object.getOwnPropertyDescriptor(window, '0')` is undefined while a frame exists (a
+  WindowProxy-level indexed getter needs an exotic global).
+- Still open: ImageBitmap `_rgba` (boot.js), MutationObserver/IDB/media `_x` state, and the
+  lazily built interfaces (Path2D, CanvasRenderingContext2D, IDB*, GPU*, WebGL*) which are
+  accessors on window. Building them eagerly costs ~11 ms per document (first touch measured:
+  canvas 2.0, IDB 1.0, WebGPU 1.8, WebGL 6.0 ms), so they stay lazy; making them data
+  properties needs a resolve hook on the global's JSClass (js_sm, SpiderMonkey's own lazy
+  standard classes use the same mechanism) plus newEnumerate so getOwnPropertyNames lists them.
+- Gate: jstest check "no implementation state on canvas, WebGL and window".
