@@ -37,6 +37,15 @@
   SARKO_ARENA_STATS: SpiderMonkey is 60-70% of a tab). perf-js r3 f6f4410c (event path in one call,
   native inline style set). --anim WAAPI flake fixed in the test (seek while paused, 5/5 pass);
   the event loop was not the cause. Approved: allocator header drop (caches).
+- caches allocator 5a171727 (header-free small blocks, arena v5: alloc/free -37%, content pages smaller;
+  empty page +0.06 MB). wpt-css2 00552705 (inline box edges, ::first-letter, reftest cycle fix: CSS2
+  4724 -> 5180). perf-js ea8e38e0 (SM trim before hibernation: snapshots -2..8%). perf-load r2 ec7a9683
+  (idle: wikipedia 424 -> 103, guardian 395 -> 143, bing 132 -> 23 ms/s; live childNodes; microtasks at
+  outermost entry; CSS-animation partial repaint). Op clash: perf-load's live-kids op moved 922 -> 925.
+- Child (cross-process) revive is sub-ms and swings +-30% under load: trim bits 0/1/4 gave no consistent
+  direction (n=5 each). Re-measure revive budgets on a quiet machine before calling regressions.
+- css-text reftests swing 769..1073 between runs: font-fallback state carried across documents
+  (tasks/wpt-css2.md). Needs a text/fonts stream.
 - Owner approved perf tricks (tasks/perf-rules.md): streams tab-economy (background tabs, image
   decode/discard, template arena) and caches (page-script stencils, process-wide glyph/shaping caches,
   struct shrinking, timer coalescing). Content blocking needs owner approval.
