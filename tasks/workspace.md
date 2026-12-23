@@ -3,7 +3,7 @@
 Branch `workspace`, worktree C:/sarko-wt/workspace. Stopped by owner order after step 1 (WIP,
 not gated). No sign-in attempts were made; no session data exists.
 
-## 1. Table DOM APIs and insertAdjacent* (WIP commit, not gated)
+## 1. Table DOM APIs and insertAdjacent* (merged 2026-12-24, gated)
 
 Findings: `insertAdjacentElement` and `insertAdjacentText` did not exist at all; prelude.js had a
 loose `insertAdjacentHTML` (case-sensitive positions, no errors, always parsed in a div context,
@@ -28,7 +28,9 @@ WPT (release, base = master d7639cd7):
 - html/semantics/tabular-data: 13/162 -> 154/161.
 - dom/nodes: 6421 -> 6447, 0 regressions. insertAdjacentElement 0/6 -> 5/6, insertAdjacentText 0/6 -> 6/6,
   insert-adjacent 1/14 -> 12/14.
-- ONE REGRESSION, open: processing-model-1/span-limits.html "rowspan of 65535 must be treated as 65534"
+- Regression GONE on master 2026-12-24 (span-limits shim: both rowspan subtests ok, ~4.7 s each;
+  colspan 1001 fails as on base). Gates: selftest 3/3, jstest 106/0, forms 44/0, interaction 0
+  failed, jsrevive PASS. Earlier note: processing-model-1/span-limits.html "rowspan of 65535 must be treated as 65534"
   now times out (base passes in 10 s). Bisected to tree.js (empty override via SARKO_BOOT_JS_DIR
   passes, 5/6). Reproduced outside the harness with a shim page (test 4 never finishes in 60 s,
   1 JS error not yet read). A two-table repro without the float:left table and the first two colspan
