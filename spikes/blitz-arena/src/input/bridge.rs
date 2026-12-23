@@ -37,7 +37,7 @@ pub(super) const SHIM: &str = r#"(function () {
     : t === 'wheel' ? WE : t.startsWith('key') ? KE
     : t.startsWith('focus') || t === 'blur' ? FE : t === 'input' ? IE : Ev;
 
-  let grabbed = null, active = null;
+  let grabbed = null;
   window.addEventListener('__sarko_grab', (e) => { grabbed = e.target; });
   // The node under the pointer, inside shadow trees too: dispatch retargets the event for
   // listeners outside each tree (prelude dispatch, webstd/shadow.js path), as DOM does, so a
@@ -58,9 +58,15 @@ pub(super) const SHIM: &str = r#"(function () {
   // saw every scripted value as a user edit and reset the input.
   let focusValue = null; // [element, its value at focus]: the change event on blur
   // focus()/blur() are prelude's (ops 1170/1171, input/focus.rs): synchronous, the events
-  // below update `active`.
+  // below keep the change-on-blur value.
   // On Document.prototype, where WebIDL (and conform-last.js) put document's members.
-  try { delete document.activeElement; Object.defineProperty(Document.prototype, 'activeElement', { configurable: true, enumerable: true, get: () => active || document.body }); } catch (e) {}
+  // activeElement reads Blitz's focus (platform.js __sarko_focus, op 1172), the one the key events
+  // target. A JS-side copy kept from focus events went stale whenever Blitz moved focus without
+  // them (a removed focused node) and then disagreed with the keydown target, so site shortcut
+  // handlers that check activeElement fired while a field was focused.
+  const F = globalThis.__sarko_focus;
+  const focused = () => F ? F.focused() : null; // not retargeted: the control itself
+  try { delete document.activeElement; Object.defineProperty(Document.prototype, 'activeElement', { configurable: true, enumerable: true, get() { return (F && F.activeIn(this)) || this.body || this.documentElement; } }); } catch (e) {}
 
   // Event fields go through the constructor's init dictionary (pageX/offsetX are getters
   // derived from clientX); fields the class does not know are set afterwards.
@@ -84,7 +90,7 @@ pub(super) const SHIM: &str = r#"(function () {
   // Blitz pastes into a text control (input/keyboard.rs, the clipboard text read): paste, then
   // beforeinput insertFromPaste; 1 = cancelled.
   globalThis.__sarko_text_paste = (_, text) => {
-    const t = active;
+    const t = focused();
     if (!t || !textControl(t)) return 0;
     const dt = new globalThis.DataTransfer();
     dt.setData('text/plain', text);
@@ -116,13 +122,19 @@ pub(super) const SHIM: &str = r#"(function () {
       p.inputType = b ? b[1] : 'insertText';
       if (b) p.data = b[2];
     }
-    if (type === 'focus') { active = t; focusValue = [t, t.value]; }
-    if (type === 'blur' && active === t) active = null;
+    if (type === 'focus') focusValue = [t, t.value];
     // UA-dispatched UI events are composed, except the enter/leave and capture events.
     const composed = !/enter$|leave$|pointercapture$/.test(type);
     const ev = make(C, type, { bubbles: d.bubbles, cancelable: d.cancelable, composed, view: window }, p);
-    let ok = t.dispatchEvent(ev);
-    if (ok && type === 'keydown' && p.key.length === 1 && !p.ctrlKey) ok = fire(t, 'keypress', p);
+    const leaving = F && (type === 'blur' || type === 'focusout');
+    if (leaving) F.blur(1);
+    let ok;
+    try { ok = t.dispatchEvent(ev); } finally { if (leaving) F.blur(-1); }
+    // keypress for keys that produce a character (and Enter), keyCode = which = charCode.
+    if (ok && type === 'keydown' && ([...p.key].length === 1 || p.key === 'Enter') && !p.ctrlKey) {
+      const cc = p.key === 'Enter' ? 13 : p.key.codePointAt(0);
+      ok = fire(t, 'keypress', Object.assign({}, p, { keyCode: cc, which: cc, charCode: cc }));
+    }
     // https://w3c.github.io/input-events/#event-type-beforeinput: before a text control's
     // edit (Blitz edits in the keydown's default action, which a cancel prevents).
     // Cut in a text control: the cut event, then beforeinput deleteByCut, before Blitz's cut
@@ -321,11 +333,28 @@ fn event_json(e: &DomEvent) -> String {
                 keyboard_types::Location::Numpad => 3,
                 _ => 0,
             };
+            // UI Events legacy fields: keydown/keyup carry the key's virtual key code (a shifted
+            // digit is its digit key, as in Chromium) and charCode 0; keypress (built by the shim
+            // from the keydown) carries the character in both.
+            let keycode = match k.code {
+                keyboard_types::Code::Digit0 => 48,
+                keyboard_types::Code::Digit1 => 49,
+                keyboard_types::Code::Digit2 => 50,
+                keyboard_types::Code::Digit3 => 51,
+                keyboard_types::Code::Digit4 => 52,
+                keyboard_types::Code::Digit5 => 53,
+                keyboard_types::Code::Digit6 => 54,
+                keyboard_types::Code::Digit7 => 55,
+                keyboard_types::Code::Digit8 => 56,
+                keyboard_types::Code::Digit9 => 57,
+                _ => k.key.legacy_keycode(),
+            };
+            let charcode = if matches!(e.data, D::KeyPress(_)) { k.key.legacy_charcode() } else { 0 };
             let _ = write!(
                 p,
                 r#","keyCode":{0},"which":{0},"charCode":{1},"repeat":{2},"isComposing":false,"location":{3},"#,
-                k.key.legacy_keycode(),
-                k.key.legacy_charcode(),
+                keycode,
+                charcode,
                 k.is_auto_repeating,
                 location
             );

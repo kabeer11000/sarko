@@ -218,6 +218,66 @@ pub fn selftest(app: &mut App) -> bool {
     app.text_input("Z");
     let html2 = doc_of(app).get_node(id(app, "ce")).map(|n| n.outer_html()).unwrap_or_default();
     check("cancelled beforeinput leaves the host unchanged", html2 == html, html2);
+    fails += site_shortcuts(app);
     println!("interaction: {} failed", fails);
     fails == 0
+}
+
+/// Site keyboard shortcuts (tasks/typing.md): a window keydown handler with Instagram's
+/// editable-target test (Comet's createKeyCommandWrapper: instanceof checks, isContentEditable)
+/// must leave typing in fields alone and still see keys typed at the page. Also the KeyboardEvent
+/// fields shortcut matchers read (code, shiftKey, keyCode/which/charCode, keypress), against
+/// Chromium/Edge, and document.activeElement following the real focus.
+fn site_shortcuts(app: &mut App) -> i32 {
+    let ctx_eval = |app: &App, src: &str| {
+        let (a, r) = (app.tabs[0].arena().unwrap(), app.tabs[0].root().unwrap());
+        a.enter(|| js::eval(ctx(r), src, "selftest"))
+    };
+    let text = |app: &App, s: &str| {
+        let doc = &app.tabs[0].root().unwrap().doc;
+        doc.get_element_by_id(s).and_then(|n| doc.get_node(n)).map(|n| n.text_content()).unwrap_or_default()
+    };
+    let click = |app: &mut App, s: &str| {
+        let doc = &app.tabs[0].root().unwrap().doc;
+        let r = doc.get_client_bounding_rect(doc.get_element_by_id(s).unwrap()).unwrap();
+        let (x, y) = ((r.x + 20.0) as f32, (r.y + r.height / 2.0) as f32 + CHROME_H as f32);
+        app.pointer_move(x, y, Mods::default());
+        app.pointer_down(x, y, 0, Mods::default());
+        app.pointer_up(x, y, 0, Mods::default());
+        app.tick_input();
+    };
+    let mut fails = 0;
+    let mut check = |name: &str, ok: bool, detail: String| {
+        println!("  {} {name} {detail}", if ok { "PASS" } else { "FAIL" });
+        fails += !ok as i32;
+    };
+    ctx_eval(app, r#"{ document.activeElement.blur(); window.__sc = []; window.__kf = []; window.__sct = '';
+const editable = (e) => e instanceof HTMLInputElement ? e.type !== 'hidden' && e.type !== 'file' && !e.disabled : e instanceof HTMLSelectElement || e instanceof HTMLTextAreaElement ? !e.disabled : e instanceof HTMLElement && e.isContentEditable;
+window.addEventListener('keydown', (e) => { if (e.key.length === 1 && !e.ctrlKey && !editable(e.target)) { e.preventDefault(); __sc.push(e.key); __sct = e.target.localName + '#' + e.target.id; } __kf.push([e.type, e.key, e.code, e.shiftKey, e.keyCode, e.which, e.charCode, e.target === document.activeElement].join('/')); });
+window.addEventListener('keypress', (e) => __kf.push([e.type, e.key, e.code, e.keyCode, e.which, e.charCode].join('/')));
+const dm = document.createElement('div'); dm.id = 'dm'; dm.setAttribute('contenteditable', 'true'); dm.setAttribute('role', 'textbox'); dm.style.cssText = 'position:fixed;top:360px;left:10px;width:300px;height:30px;font-size:20px'; dm.innerHTML = '<p><span id=dms>x</span></p>'; document.body.appendChild(dm);
+const q = document.createElement('input'); q.id = 'q'; q.style.cssText = 'position:fixed;top:400px;left:10px;width:300px;height:30px'; document.body.appendChild(q); }"#);
+    let mut buf = vec![0u32; app.w * app.h];
+    app.render_content(&mut buf); // lay out the new elements for hit testing
+    click(app, "dm");
+    app.text_input("jk");
+    let ok = ctx_eval(app, "if (__sc.length) throw new Error(__sc.join() + ' at ' + __sct + ', active ' + document.activeElement.id); __sc.length = 0");
+    check("site shortcut handler ignores typing in contenteditable", ok && text(app, "dm").contains("jk"), text(app, "dm"));
+    let ok = ctx_eval(app, "const s = document.getElementById('dms'); if (!(s.isContentEditable && document.getElementById('dm').contentEditable === 'true' && s.contentEditable === 'inherit' && !document.body.isContentEditable)) throw new Error()");
+    check("isContentEditable / contentEditable", ok, String::new());
+    click(app, "q");
+    ctx_eval(app, "__kf.length = 0");
+    app.text_input("aA!");
+    let ok = ctx_eval(app, "if (__sc.length || document.getElementById('q').value !== 'aA!') throw new Error(__sc.join()); __sc.length = 0");
+    check("site shortcut handler ignores typing in an input", ok, String::new());
+    // Chromium/Edge on a US layout, typing "aA!" (tasks/typing.md).
+    let want = "keydown/a/KeyA/false/65/65/0/true,keypress/a/KeyA/97/97/97,keydown/A/KeyA/true/65/65/0/true,keypress/A/KeyA/65/65/65,keydown/!/Digit1/true/49/49/0/true,keypress/!/Digit1/33/33/33";
+    let ok = ctx_eval(app, &format!("if (__kf.join() !== '{want}') throw new Error(__kf.join())"));
+    check("KeyboardEvent code/shiftKey/keyCode/charCode, keypress", ok, String::new());
+    let ok = ctx_eval(app, "{ const q = document.getElementById('q'); if (document.activeElement !== q) throw new Error('focus'); q.remove(); if (document.activeElement !== document.body) throw new Error('fixup') }");
+    check("activeElement follows the focus (removed focused node -> body)", ok, String::new());
+    app.text_input("j");
+    let ok = ctx_eval(app, "if (__sc.join() !== 'j') throw new Error(__sc.join())");
+    check("site shortcut still sees keys typed at the page", ok, String::new());
+    fails
 }
