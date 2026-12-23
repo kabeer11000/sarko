@@ -229,7 +229,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
         eval(app, 3, "(v.play(), 1)");
         c.check("MSE AV1 plays", wait(app, 3, "v.currentTime > 1.0", 6), eval(app, 3, STATE));
     } else {
-        println!("  (MSE AV1 skipped: no AV1/Opus decoder installed)");
+        println!("  (MSE AV1 skipped: no GPU AV1 decoder or no Opus decoder; SARKO_MEDIA_AV1=1 tests the software path)");
     }
     app.close_tab(3);
 

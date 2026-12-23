@@ -396,7 +396,13 @@ pub fn installed() -> [bool; 3] {
                 unsafe {
                     let com = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED).is_ok();
                     let mf = MFStartup(MF_VERSION, MFSTARTUP_LITE).is_ok();
-                    let found = [!decoders(true, MFVideoFormat_VP90).is_empty(), !decoders(true, MFVideoFormat_AV1).is_empty(), !decoders(false, MFAudioFormat_Opus).is_empty()];
+                    // AV1 only with a GPU decoder (SARKO_MEDIA_AV1=1: also in software, for tests):
+                    // the AV1 extension falls back to software,
+                    // which drops ~12% of 720p60 frames here (YouTube picks AV1 when offered).
+                    // ponytail: the upgrade is MediaCapabilities.decodingInfo reporting
+                    // smooth/powerEfficient per codec, so pages choose, plus faster software output.
+                    let av1 = !decoders(true, MFVideoFormat_AV1).is_empty() && (gpu_decodes(windows::Win32::Graphics::Direct3D11::D3D11_DECODER_PROFILE_AV1_VLD_PROFILE0) || std::env::var_os("SARKO_MEDIA_AV1").is_some());
+                    let found = [!decoders(true, MFVideoFormat_VP90).is_empty(), av1, !decoders(false, MFAudioFormat_Opus).is_empty()];
                     if mf {
                         let _ = MFShutdown();
                     }
@@ -410,6 +416,21 @@ pub fn installed() -> [bool; 3] {
             .unwrap_or([false; 3])
         })
     })
+}
+
+/// Whether the GPU has a hardware decoder for the D3D11 decoder `profile`.
+fn gpu_decodes(profile: windows::core::GUID) -> bool {
+    use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+    use windows::Win32::Graphics::Direct3D11::*;
+    // Safety: a throwaway hardware device; profile enumeration only reads driver caps.
+    unsafe {
+        let mut dev = None;
+        if D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, windows::Win32::Foundation::HMODULE::default(), D3D11_CREATE_DEVICE_VIDEO_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut dev), None, None).is_err() {
+            return false;
+        }
+        let Some(vdev) = dev.and_then(|d| d.cast::<ID3D11VideoDevice>().ok()) else { return false };
+        (0..vdev.GetVideoDecoderProfileCount()).any(|i| vdev.GetVideoDecoderProfile(i).is_ok_and(|g| g == profile))
+    }
 }
 
 /// `size` scaled down (aspect kept, even dimensions) to fit inside `want`; `size` itself when
