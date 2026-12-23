@@ -2060,9 +2060,12 @@ impl BaseDocument {
         }
         drop(global_font_ctx);
 
-        // Font-relative CSS units can have been computed with the fallback face.
-        if let Some(root_id) = self.try_root_element().map(|root| root.id) {
-            self.nodes[root_id].set_restyle_hint(RestyleHint::recascade_subtree());
+        // Font-relative CSS units can have been computed with the fallback face. sarko patch:
+        // only the styles that queried font metrics (Stylo's flags), not the whole document.
+        if let Some(root) = self.try_root_element() {
+            if style::invalidation::font_metrics::invalidate(BlitzNode(root)) {
+                root.mark_ancestors_dirty();
+            }
         }
         self.invalidate_inline_contexts();
         // A forced layout later in the same script turn must see the new face.

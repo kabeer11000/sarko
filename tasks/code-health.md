@@ -4,14 +4,20 @@ Rules live in CLAUDE.md ("Code health"). This file tracks known violations to fi
 owning stream is not being edited.
 
 ## Files over 800 lines (split before growing)
-| File | Lines (2026-12-13) | Proposed split |
+Audit 2026-12-24: embed/mod.rs (553), src/arena.rs (757), bench.rs (709) and input.rs (now a
+folder) were split and are off the list. No emojis, no attribution, no unwrap on I/O outside
+probe/selftest/test code. Still over:
+| File | Lines (2026-12-24) | Proposed split |
 |---|---|---|
-| spikes/blitz-arena/src/embed/mod.rs | 1403 | protocol dispatch / view lifecycle / capture / net control |
-| spikes/blitz-arena/src/jsdom.rs | 1392 | state + scripts / timers + events / native DOM ops / modules |
-| src/arena.rs | 1360 | alloc.rs (allocator + Router) / slots.rs / snapshot.rs (v3) / audit.rs / win32.rs / tests.rs |
-| spikes/blitz-arena/src/engine.rs | 1008 | tabs + navigation / network glue / session / chrome UI |
-| spikes/blitz-arena/src/bin/bench.rs | 772 (was 985) | done in part (renderperf): memory, load, render, firstload suites in bin/bench_parts/; hibernation + JS + report left |
-| spikes/blitz-arena/src/input.rs | 906 | pointer / keyboard + editing / focus |
+| spikes/blitz-arena/src/jsdom.rs | 1775 | state + scripts / timers + events / native op dispatcher / modules |
+| spikes/blitz-arena/src/bin/browser.rs | 1598 | probe + selftest modes to bin/browser_modes/ / window loop / input glue |
+| spikes/blitz-arena/src/platform.js | 1458 | interface tables (HTML/SVG classes) to platform/interfaces.js / element ops / document |
+| spikes/blitz-arena/src/engine.rs | 1436 | tabs + navigation / network glue / chrome UI / data_dir + profile |
+| spikes/blitz-arena/src/js_sm/mod.rs | 1104 | runtime setup / native op glue / GC + trim |
+| src/net.rs | 989 | client + TLS / cookies glue / streaming bodies / tests.rs |
+| spikes/blitz-arena/src/frames/mod.rs | 959 | frame tree / messaging / navigation |
+| spikes/blitz-arena/src/media/player.rs | 879 | decode thread / clock + sync / element state |
+| spikes/blitz-arena/src/html/popover.js | 808 | popover / dialog |
 | src/layout.rs, src/style.rs, src/main.rs | 900-934 | legacy engine; split only if it is kept |
 
 ## Duplication

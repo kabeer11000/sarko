@@ -135,6 +135,13 @@ Measured with the bench + corpus, not by feel:
   PerformanceObserver, user/resource/navigation/paint timing, hr-time -- observers.md
 - [todo] P1 Clipboard API, Notifications, Geolocation, Permissions (embedder decides)
 - [todo] P2 Service workers / Cache API, WebRTC, Web Audio API, Gamepad, WebUSB (likely never)
+- [todo] P2 WebRTC reference (owner, 2026-12-24): tailrtc, https://github.com/LewisOrton/tailremote/tree/main/tailrtc.
+  Pure C11 host engine: ICE/STUN host candidates (no TURN), DTLS 1.2 (Mbed TLS) + SRTP,
+  SCTP data channels (DCEP), send-only H.264/HEVC/Opus with NACK/RTX and TWCC/GCC; ~500 KB.
+  Fits as a reference for the transport stack (SCTP/DCEP and SRTP are the parts webrtc-rs
+  users usually miss); a browser also needs receive/decode, TURN and multi-peer.
+  **AGPL-3.0**: copying or linking it puts sarko under AGPL. Owner decision before porting
+  code; reading it to design our own is fine. Rust alternative to compare: webrtc-rs (MIT/Apache).
 
 ## Networking
 - [wip] P0 HTTP cache per profile (disk, Cache-Control/ETag), connection reuse, HTTP/2

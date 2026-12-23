@@ -142,8 +142,9 @@ globalThis.createImageBitmap = globalThis.createImageBitmap || ((src) => Promise
 
 // ---------------------------------------------------------------------------- IndexedDB
 let idbMod = null;
-const idbApi = () => idbMod || (idbMod = tagged(new Function('N', 'OP', 'C', 'Emitter', 'mkEvent', N(OP.module, 'idb'))(N, OP, C, Emitter, mkEvent), ['IDBKeyRange', 'IDBDatabase', 'IDBTransaction', 'IDBObjectStore', 'IDBIndex', 'IDBCursor', 'IDBCursorWithValue', 'IDBRequest', 'IDBOpenDBRequest', 'IDBFactory', 'IDBVersionChangeEvent']));
-for (const n of ['indexedDB', 'IDBKeyRange', 'IDBDatabase', 'IDBTransaction', 'IDBObjectStore', 'IDBIndex', 'IDBCursor', 'IDBCursorWithValue', 'IDBRequest', 'IDBOpenDBRequest', 'IDBFactory', 'IDBVersionChangeEvent']) {
+const idbNames = ['IDBKeyRange', 'IDBDatabase', 'IDBTransaction', 'IDBObjectStore', 'IDBIndex', 'IDBCursor', 'IDBCursorWithValue', 'IDBRecord', 'IDBRequest', 'IDBOpenDBRequest', 'IDBFactory', 'IDBVersionChangeEvent'];
+const idbApi = () => idbMod || (idbMod = tagged(new Function('N', 'OP', 'C', 'Emitter', 'mkEvent', N(OP.module, 'idb'))(N, OP, C, Emitter, mkEvent), idbNames));
+for (const n of ['indexedDB', ...idbNames]) {
   Object.defineProperty(globalThis, n, { get: () => idbApi()[n], set(v) { Object.defineProperty(globalThis, n, { value: v, writable: true, configurable: true }); }, configurable: true, enumerable: n === 'indexedDB' });
 }
 

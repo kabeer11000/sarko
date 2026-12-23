@@ -1,19 +1,30 @@
 // Web platform APIs layered on prelude.js. Everything lives in the tab's JS heap (arena).
 // Fetch, Response, Request and XMLHttpRequest: webstd/fetch.js.
 (function () {
-  // base64, Blob (encoding, URL, crypto: webstd/dom.js).
+  // base64 (https://html.spec.whatwg.org/#atob) on SpiderMonkey's native Uint8Array base64
+  // (sites decode megabytes of it); the JS loops only where that is missing.
   const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const native64 = typeof Uint8Array.fromBase64 === 'function' && typeof Uint8Array.prototype.toBase64 === 'function';
+  const badChar = () => new DOMException("The string to be decoded is not correctly encoded.", 'InvalidCharacterError');
+  const latin1 = (u8) => { let out = ''; for (let i = 0; i < u8.length; i += 8192) out += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return out; };
   globalThis.btoa = globalThis.btoa || ((s) => {
-    s = String(s); let out = '';
-    for (let i = 0; i < s.length; i += 3) {
-      const a = s.charCodeAt(i), b = s.charCodeAt(i + 1), c = s.charCodeAt(i + 2);
-      const n = (a << 16) | ((b || 0) << 8) | (c || 0);
-      out += B64[(n >> 18) & 63] + B64[(n >> 12) & 63] + (i + 1 < s.length ? B64[(n >> 6) & 63] : '=') + (i + 2 < s.length ? B64[n & 63] : '=');
+    s = String(s);
+    const u8 = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); if (c > 255) throw new DOMException("The string to be encoded contains characters outside of the Latin1 range.", 'InvalidCharacterError'); u8[i] = c; }
+    if (native64) return u8.toBase64();
+    let out = '';
+    for (let i = 0; i < u8.length; i += 3) {
+      const n = (u8[i] << 16) | ((u8[i + 1] || 0) << 8) | (u8[i + 2] || 0);
+      out += B64[(n >> 18) & 63] + B64[(n >> 12) & 63] + (i + 1 < u8.length ? B64[(n >> 6) & 63] : '=') + (i + 2 < u8.length ? B64[n & 63] : '=');
     }
     return out;
   });
   globalThis.atob = globalThis.atob || ((s) => {
-    s = String(s).replace(/[^A-Za-z0-9+/]/g, ''); let out = '';
+    s = String(s).replace(/[\t\n\f\r ]/g, '');
+    if (s.length % 4 === 0) s = s.replace(/==?$/, '');
+    if (s.length % 4 === 1 || /[^A-Za-z0-9+/]/.test(s)) throw badChar();
+    if (native64) return latin1(Uint8Array.fromBase64(s));
+    let out = '';
     for (let i = 0; i < s.length; i += 4) {
       const n = (B64.indexOf(s[i]) << 18) | (B64.indexOf(s[i + 1]) << 12) | ((B64.indexOf(s[i + 2]) & 63) << 6) | (B64.indexOf(s[i + 3]) & 63);
       out += String.fromCharCode((n >> 16) & 255);

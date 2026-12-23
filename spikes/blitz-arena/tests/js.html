@@ -800,8 +800,10 @@ body { font-family: sans-serif; margin: 20px }
       const span = document.createElement('span');
       span.style.cssText = "font: 24px 'Sarko Sym'; white-space: nowrap";
       span.textContent = 'bolt';
-      document.body.append(span);
+      const exd = document.createElement('div'); exd.style.cssText = "font: 24px 'Sarko Sym'; width: 10ex; height: 10ch";
+      document.body.append(span, exd);
       const before = span.getBoundingClientRect().width;
+
       document.fonts.add(face);
       const p = face.load();
       const loading = face.status === 'loading' && document.fonts.status === 'loading' && document.fonts.has(face) && document.fonts.size === 1;
@@ -809,12 +811,16 @@ body { font-family: sans-serif; margin: 20px }
       const bin = fetch('fonts/sym-bolt.woff2').then((r) => r.arrayBuffer()).then((ab) => { const f = new FontFace('Sarko Sym2', ab); return f.status === 'loading' && f.loaded.then((x) => x === f && f.status === 'loaded'); });
       return Promise.all([p, document.fonts.ready, badP, bin]).then(([f, set, badOk, binOk]) => {
         const after = span.getBoundingClientRect().width;
+        // Styles that queried font metrics before the face loaded match a fresh element's.
+        const exd2 = exd.cloneNode(); document.body.append(exd2);
+        const exv = (e) => getComputedStyle(e).width + ' ' + getComputedStyle(e).height;
+        const exOk = exv(exd) === exv(exd2); exd.remove(); exd2.remove();
         const ctx = document.createElement('canvas').getContext('2d');
         ctx.font = "24px 'Sarko Sym'";
         const cw = ctx.measureText('bolt').width;
         span.remove();
         return document.fonts.load("24px 'Sarko Sym'").then((list) => f === face && set === document.fonts && loading && badOk && binOk &&
-          before > 30 && Math.abs(after - 24) < 0.5 && Math.abs(cw - 24) < 0.5 && list.length === 1 && list[0] === face &&
+          exOk && before > 30 && Math.abs(after - 24) < 0.5 && Math.abs(cw - 24) < 0.5 && list.length === 1 && list[0] === face &&
           document.fonts.check("24px 'Sarko Sym'") && document.fonts.status === 'loaded');
       });
     })()),

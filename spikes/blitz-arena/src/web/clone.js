@@ -1,30 +1,126 @@
-// Structured clone over JSON (postMessage to/from workers, IndexedDB values): tagged objects
-// carry Date, binary data, Map/Set, Blob, BigInt, undefined and non-finite numbers.
-// ponytail: no cycles or shared references (they throw / duplicate); a real serializer if a
-// site needs them.
+// Structured clone as a string (https://html.spec.whatwg.org/#structuredserialize): postMessage
+// across heaps (workers, frames) and IndexedDB values (saved to the profile). A record is
+// V + JSON of a node tree: primitives as themselves (tagged when JSON cannot hold them), each
+// object a node { t, ... } numbered in first-visit order, a repeated object { t: 'r', v: n },
+// so cycles, shared references and views sharing one buffer survive. Binary data is a
+// Uint8Array copy in the tree and base64 in a record. `clone` (same-heap copies: IndexedDB
+// reads, worker structuredClone) decodes the tree directly, without JSON. Records written
+// before this format (no V prefix) still load through `deOld`.
 const T = '\u0001';
+const V = '\u0002';
 const bin = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return s; };
 const unbin = (s) => { const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i) & 255; return u; };
-function ser(v) {
-  return JSON.stringify(v, function (k, x) {
-    const raw = this[k];
-    if (raw === undefined) return { [T]: 'u' };
-    if (typeof raw === 'number' && !Number.isFinite(raw)) return { [T]: 'f', v: String(raw) };
-    if (typeof raw === 'bigint') return { [T]: 'n', v: String(raw) };
-    if (raw === null || typeof raw !== 'object') return x;
-    if (raw instanceof Date) return { [T]: 'd', v: raw.getTime() };
-    if (raw instanceof ArrayBuffer) return { [T]: 'ab', v: bin(new Uint8Array(raw)) };
-    if (ArrayBuffer.isView(raw)) return { [T]: 'ta', t: raw.constructor.name, v: bin(new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)) };
-    if (raw instanceof Map) return { [T]: 'm', v: [...raw] };
-    if (raw instanceof Set) return { [T]: 's', v: [...raw] };
-    if (raw instanceof RegExp) return { [T]: 'r', v: raw.source, f: raw.flags };
-    if (typeof Blob !== 'undefined' && raw instanceof Blob) return { [T]: 'b', v: raw._t !== undefined ? String(raw._t) : '', type: raw.type || '' };
-    if (raw instanceof Error) return { [T]: 'e', name: raw.name, v: raw.message };
-    return x;
-  });
+const cloneError = (what) => {
+  const m = what + ' could not be cloned.';
+  return typeof DOMException === 'function' ? new DOMException(m, 'DataCloneError') : Object.assign(new Error(m), { name: 'DataCloneError' });
+};
+const has = (C) => typeof globalThis[C] === 'function';
+const errorNames = ['Error', 'EvalError', 'RangeError', 'ReferenceError', 'SyntaxError', 'TypeError', 'URIError'];
+// Tags of objects the spec refuses (platform objects without serialization steps and the like).
+const refused = new Set(['Promise', 'WeakMap', 'WeakSet', 'WeakRef', 'FinalizationRegistry', 'Window', 'Generator', 'AsyncGenerator']);
+const native64 = typeof Uint8Array.fromBase64 === 'function';
+const b64 = (u8) => (native64 ? u8.toBase64() : btoa(bin(u8))), unb64 = (s) => (native64 ? Uint8Array.fromBase64(s) : unbin(atob(s)));
+const bytesOf = (v) => (typeof v === 'string' ? unb64(v) : v); // tree: Uint8Array; record: base64
+const fields = (x, enc) => { const o = []; for (const k of Object.keys(x)) o.push(k, enc(x[k])); return o; };
+function tree(v) {
+  const ids = new Map();
+  function enc(x) {
+    switch (typeof x) {
+      case 'string': case 'boolean': return x;
+      case 'number': return Number.isFinite(x) && !Object.is(x, -0) ? x : { t: 'f', v: Object.is(x, -0) ? '-0' : String(x) };
+      case 'undefined': return { t: 'u' };
+      case 'bigint': return { t: 'n', v: String(x) };
+      case 'function': throw cloneError(String(x).slice(0, 40));
+      case 'symbol': throw cloneError(String(x));
+    }
+    if (x === null) return null;
+    if (ids.has(x)) return { t: 'r', v: ids.get(x) };
+    ids.set(x, ids.size);
+    const tag = Object.prototype.toString.call(x).slice(8, -1);
+    if (Array.isArray(x)) return { t: 'a', n: x.length, v: fields(x, enc) };
+    if (x instanceof Date) return { t: 'd', v: String(x.getTime()) };
+    if (x instanceof RegExp) return { t: 'x', v: x.source, f: x.flags };
+    if (x instanceof Boolean) return { t: 'B', v: x.valueOf() };
+    if (x instanceof Number) return { t: 'N', v: enc(x.valueOf()) };
+    if (x instanceof String) return { t: 'S', v: x.valueOf() };
+    if (typeof BigInt === 'function' && tag === 'BigInt') return { t: 'Z', v: String(x.valueOf()) };
+    if (x instanceof ArrayBuffer) return { t: 'ab', v: new Uint8Array(x).slice() };
+    if (ArrayBuffer.isView(x)) return { t: 'ta', c: tag, b: enc(x.buffer), o: x.byteOffset, l: x instanceof DataView ? x.byteLength : x.length };
+    if (x instanceof Map) { const o = []; for (const [k, y] of x) o.push(enc(k), enc(y)); return { t: 'm', v: o }; }
+    if (x instanceof Set) { const o = []; for (const y of x) o.push(enc(y)); return { t: 's', v: o }; }
+    if (has('File') && x instanceof File) return { t: 'F', v: x._b.slice(), type: x.type, name: x.name, lm: x.lastModified };
+    if (has('Blob') && x instanceof Blob) return { t: 'b', v: x._b.slice(), type: x.type };
+    if (has('DOMException') && x instanceof DOMException) return { t: 'X', name: x.name, v: x.message };
+    if (x instanceof Error) {
+      const name = errorNames.includes(x.name) ? x.name : 'Error';
+      const msg = Object.prototype.hasOwnProperty.call(x, 'message') ? String(x.message) : undefined;
+      return { t: 'e', name, v: msg, s: typeof x.stack === 'string' ? x.stack : undefined };
+    }
+    if (refused.has(tag) || (has('Node') && x instanceof Node) || (has('Event') && x instanceof Event)) throw cloneError(tag);
+    return { t: 'o', v: fields(x, enc) };
+  }
+  return enc(v);
 }
+const json = (v) => JSON.stringify(tree(v), (k, x) => (x instanceof Uint8Array ? b64(x) : x));
+const ser = (v) => V + json(v);
 function de(s) {
   if (s === undefined || s === null || s === '') return undefined;
+  if (s[0] !== V) return deOld(s);
+  return untree(JSON.parse(s.slice(1)));
+}
+function untree(root) {
+  const objs = [];
+  // A key named __proto__ is data, not the prototype (CreateDataProperty).
+  const fill = (o, f) => {
+    for (let i = 0; i < f.length; i += 2) {
+      if (f[i] === '__proto__') Object.defineProperty(o, f[i], { value: dec(f[i + 1]), writable: true, enumerable: true, configurable: true });
+      else o[f[i]] = dec(f[i + 1]);
+    }
+    return o;
+  };
+  function dec(x) {
+    if (x === null || typeof x !== 'object') return x;
+    switch (x.t) {
+      case 'u': return undefined;
+      case 'f': return x.v === '-0' ? -0 : Number(x.v);
+      case 'n': return BigInt(x.v);
+      case 'r': return objs[x.v];
+    }
+    const slot = objs.push(undefined) - 1;
+    const keep = (o) => (objs[slot] = o);
+    switch (x.t) {
+      case 'a': { const a = keep(new Array(x.n)); return fill(a, x.v); }
+      case 'o': return fill(keep({}), x.v);
+      case 'd': return keep(new Date(Number(x.v)));
+      case 'x': return keep(new RegExp(x.v, x.f));
+      case 'B': return keep(new Boolean(x.v));
+      case 'N': return keep(new Number(dec(x.v)));
+      case 'S': return keep(new String(x.v));
+      case 'Z': return keep(Object(BigInt(x.v)));
+      case 'ab': return keep(bytesOf(x.v).buffer);
+      case 'ta': {
+        const buf = dec(x.b);
+        const C = globalThis[x.c];
+        return keep(x.c === 'DataView' ? new DataView(buf, x.o, x.l) : new C(buf, x.o, x.l));
+      }
+      case 'm': { const m = keep(new Map()); for (let i = 0; i < x.v.length; i += 2) m.set(dec(x.v[i]), dec(x.v[i + 1])); return m; }
+      case 's': { const m = keep(new Set()); for (const y of x.v) m.add(dec(y)); return m; }
+      case 'F': return keep(has('File') ? new File([bytesOf(x.v)], x.name, { type: x.type, lastModified: x.lm }) : bytesOf(x.v));
+      case 'b': return keep(has('Blob') ? new Blob([bytesOf(x.v)], { type: x.type }) : bytesOf(x.v));
+      case 'X': return keep(has('DOMException') ? new DOMException(x.v, x.name) : new Error(x.v));
+      case 'e': {
+        const C = globalThis[x.name] || Error;
+        const e = x.v === undefined ? new C() : new C(x.v);
+        if (x.s !== undefined) Object.defineProperty(e, 'stack', { value: x.s, writable: true, configurable: true });
+        return keep(e);
+      }
+    }
+    throw cloneError('record node ' + x.t);
+  }
+  return dec(root);
+}
+// Records saved before the V format (IndexedDB data in existing profiles).
+function deOld(s) {
   return JSON.parse(s, (k, x) => {
     if (!x || typeof x !== 'object' || !(T in x)) return x;
     switch (x[T]) {
@@ -60,4 +156,5 @@ function link(send, prefix) {
 }
 // postMessage's transfer argument: a sequence or { transfer } (HTML StructuredSerializeOptions).
 const transferList = (t) => Array.from(t === undefined || t === null ? [] : Symbol.iterator in Object(t) ? t : t.transfer || []);
-return { ser, de, bin, unbin, clone: (v) => de(ser(v)), link, transferList };
+// json / unjson: one record as JSON text / its parsed tree (IndexedDB files embed records).
+return { ser, de, json, unjson: untree, bin, unbin, clone: (v) => untree(tree(v)), link, transferList };

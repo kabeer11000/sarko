@@ -4,7 +4,9 @@
 // The profile store (src/web/store.rs) keeps one JSON file per origin.
 // ponytail: whole-database writes per commit and linear scans: fine for idb-keyval /
 // localforage-sized data; a real B-tree store if a site keeps megabytes here.
-const err = (name, msg) => { const e = new Error(msg || name); e.name = name; return e; };
+const err = (name, msg) => (typeof DOMException === 'function' ? new DOMException(msg || name, name) : Object.assign(new Error(msg || name), { name }));
+// ponytail: request callbacks ride setTimeout(0), clamped to 4 ms after 5 nested levels (long
+// cursor walks); pass prelude's unclamped `task` into this module when that shows up in a profile.
 const later = (f) => setTimeout(f, 0);
 
 // ---- keys
@@ -30,7 +32,37 @@ function cmp(a, b) {
   }
   return 0;
 }
-const copyKey = (k) => (k instanceof Date ? new Date(k.getTime()) : Array.isArray(k) ? k.map(copyKey) : k);
+// Binary keys are stored and returned as ArrayBuffer copies (convert a value to a key).
+const copyKey = (k) => (k instanceof Date ? new Date(k.getTime()) : Array.isArray(k) ? k.map(copyKey) : k instanceof ArrayBuffer || ArrayBuffer.isView(k) ? bytes(k).slice().buffer : k);
+
+// getAll / getAllKeys / getAllRecords: (query, count) or an IDBGetAllOptions dictionary
+// { query, count, direction } (https://w3c.github.io/IndexedDB/#dom-idbobjectstore-getall).
+const isKeyLike = (q) => q instanceof IDBKeyRange || Array.isArray(q) || q instanceof Date || q instanceof ArrayBuffer || ArrayBuffer.isView(q);
+const directions = ['next', 'nextunique', 'prev', 'prevunique'];
+function getAllArgs(q, n) {
+  let dir = 'next';
+  if (q !== null && typeof q === 'object' && !isKeyLike(q)) { n = q.count; dir = q.direction === undefined ? 'next' : String(q.direction); q = q.query; }
+  if (!directions.includes(dir)) throw new TypeError(`'${dir}' is not a valid IDBCursorDirection`);
+  if (n !== undefined) { n = Number(n); if (!Number.isFinite(n) || n < 0 || n > 4294967295) throw new TypeError('count is out of range'); n = Math.trunc(n); }
+  return { r: toRange(q), n, dir };
+}
+// entries: [key, primaryKey, value] ascending; pick: what each result is.
+function getAllFrom(entries, a, pick) {
+  let e = entries.filter(([k]) => inRange(a.r, k));
+  if (a.dir.endsWith('unique')) e = e.filter((x, i, all) => i === 0 || cmp(all[i - 1][0], x[0]) !== 0);
+  if (a.dir.startsWith('prev')) e.reverse();
+  if (a.n) e = e.slice(0, a.n);
+  return e.map(pick);
+}
+const pickValue = (e) => C.clone(e[2]), pickKey = (e) => copyKey(e[1]);
+class IDBRecord {
+  constructor(e) { Object.defineProperty(this, '_e', { value: [copyKey(e[0]), copyKey(e[1]), C.clone(e[2])] }); }
+  get key() { return this._e[0]; }
+  get primaryKey() { return this._e[1]; }
+  get value() { return this._e[2]; }
+  get [Symbol.toStringTag]() { return 'IDBRecord'; }
+}
+const pickRecord = (e) => new IDBRecord(e);
 
 class IDBKeyRange {
   constructor(lower, upper, lowerOpen, upperOpen) { Object.assign(this, { lower, upper, lowerOpen: !!lowerOpen, upperOpen: !!upperOpen }); }
@@ -61,24 +93,66 @@ function inject(v, path, key) {
   o[parts[parts.length - 1]] = key;
 }
 
+// https://w3c.github.io/IndexedDB/#valid-key-path: '' or identifiers joined by '.', or a list of
+// those; stored as strings (a keyPath object with toString is converted once, here).
+const validPath = (p) => p === '' || p.split('.').every((id) => /^[\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*$/u.test(id));
+function toKeyPath(p) {
+  const v = Array.isArray(p) ? Array.from(p, String) : String(p);
+  if ((Array.isArray(v) ? v : [v]).some((x) => !validPath(x))) throw err('SyntaxError', 'Invalid keyPath');
+  return v;
+}
 // ---- storage model: db = { name, version, stores: { name: { keyPath, autoIncrement, next, indexes: {name: {keyPath, unique, multiEntry}}, recs: [[key, value]] } } }
 const open = new Map(); // name -> model (shared by connections of this page)
 function load(name) {
   let m = open.get(name);
   if (!m) {
     const s = N(OP.idbLoad, name);
-    m = s ? C.de(s) : { name, version: 0, stores: {} };
+    m = !s ? { name, version: 0, stores: {} } : s[0] === 'I' ? fromFile(JSON.parse(s.slice(1))) : C.de(s);
     open.set(name, m);
   }
   return m;
 }
-const save = (m) => N(OP.idbSave, m.name, C.ser(m));
-function find(store, key) {
-  let lo = 0, hi = store.recs.length;
-  while (lo < hi) { const mid = (lo + hi) >> 1; if (cmp(store.recs[mid][0], key) < 0) lo = mid + 1; else hi = mid; }
+// File: 'I' + { name, version, stores: { name: { meta, recs: [[keyTree, valueTree]] } } }. Records
+// are immutable once stored (a put replaces the entry), so each entry's JSON is encoded once
+// and reused by every later save; a commit then costs string joins, not re-encoding the
+// database. Older files (one C.ser record) still load.
+const fragments = new WeakMap();
+const fragment = (e) => { let f = fragments.get(e); if (f === undefined) { f = '[' + C.json(e[0]) + ',' + C.json(e[1]) + ']'; fragments.set(e, f); } return f; };
+const meta = (st) => ({ keyPath: st.keyPath, autoIncrement: st.autoIncrement, next: st.next, indexes: st.indexes });
+function save(m) {
+  const stores = Object.entries(m.stores).map(([n, st]) => JSON.stringify(n) + ':{"meta":' + JSON.stringify(meta(st)) + ',"recs":[' + st.recs.map(fragment).join(',') + ']}');
+  N(OP.idbSave, m.name, 'I{"name":' + JSON.stringify(m.name) + ',"version":' + JSON.stringify(m.version) + ',"stores":{' + stores.join(',') + '}}');
+}
+function fromFile(o) {
+  const stores = {};
+  for (const [n, st] of Object.entries(o.stores)) stores[n] = { ...st.meta, recs: st.recs.map(([k, v]) => [C.unjson(k), C.unjson(v)]) };
+  return { name: o.name, version: o.version, stores };
+}
+// Abort restores this copy: store and index metadata copied, record lists sliced (entries are
+// immutable, see `fragment`), instead of serializing the whole database per write transaction.
+const snapshot = (stores) => Object.fromEntries(Object.entries(stores).map(([n, st]) => [n, { ...st, indexes: Object.fromEntries(Object.entries(st.indexes).map(([k, ix]) => [k, { ...ix }])), recs: st.recs.slice() }]));
+const find = (store, key) => lowerBound(store.recs, key);
+// Sorted [key, primaryKey, value] lists, cached until the store changes (`touch`): cursors
+// and getAll read them on every step, so rebuilding and sorting them each time made a cursor
+// walk O(n^2 log n). Callers never mutate the returned arrays.
+const revs = new WeakMap(), lists = new WeakMap();
+const touch = (store) => revs.set(store, (revs.get(store) || 0) + 1);
+function cached(owner, store, build) {
+  const rev = revs.get(store) || 0, c = lists.get(owner);
+  if (c && c.rev === rev && c.recs === store.recs) return c.out;
+  const out = build();
+  lists.set(owner, { rev, recs: store.recs, out });
+  return out;
+}
+const storeEntries = (store) => cached(store, store, () => store.recs.map(([k, v]) => [k, k, v]));
+// First index of `list` (sorted by [0]) whose key is not below `k`.
+function lowerBound(list, k) {
+  let lo = 0, hi = list.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (cmp(list[mid][0], k) < 0) lo = mid + 1; else hi = mid; }
   return lo;
 }
-function indexEntries(store, ix) {
+const indexEntries = (store, ix) => cached(ix, store, () => buildIndex(store, ix));
+function buildIndex(store, ix) {
   const out = [];
   for (const [pk, v] of store.recs) {
     const k = extract(v, ix.keyPath);
@@ -103,7 +177,7 @@ class IDBTransaction extends Emitter {
     super();
     this.db = db; this.mode = mode; this._names = names; this._q = []; this._done = false; this._dirty = false; this.error = null;
     this.oncomplete = this.onerror = this.onabort = null;
-    this._snap = mode === 'readonly' ? null : C.ser(db._m.stores);
+    this._snap = mode === 'readonly' ? null : snapshot(db._m.stores);
     this._kick();
   }
   get objectStoreNames() { return list(this._names); }
@@ -148,7 +222,7 @@ class IDBTransaction extends Emitter {
   _abort(e) {
     if (this._done) return;
     this._done = true;
-    if (this._snap) this.db._m.stores = C.de(this._snap);
+    if (this._snap) this.db._m.stores = this._snap;
     if (this.mode === 'versionchange') this.db._m.version = this._oldVersion || 0;
     this.error = e || err('AbortError', 'The transaction was aborted.');
     this.dispatchEvent(mkEvent('abort'));
@@ -175,7 +249,7 @@ class IDBObjectStore {
       key = extract(v, s.keyPath);
       if (key === undefined && s.autoIncrement) { key = s.next++; inject(v, s.keyPath, key); }
     } else if (key === undefined && s.autoIncrement) key = s.next++;
-    valid(key);
+    key = copyKey(valid(key));
     if (s.autoIncrement && typeof key === 'number' && key >= s.next) s.next = Math.floor(key) + 1;
     return () => {
       const i = find(s, key);
@@ -184,9 +258,12 @@ class IDBObjectStore {
       for (const [n, ix] of Object.entries(s.indexes)) {
         if (!ix.unique) continue;
         const k = extract(v, ix.keyPath);
-        if (k !== undefined && s.recs.some(([pk, o]) => cmp(pk, key) !== 0 && keyType(k) && cmp(extract(o, ix.keyPath), k) === 0)) throw err('ConstraintError', `Unique index ${n} violated`);
+        if (k === undefined || !keyType(k)) continue;
+        const list = indexEntries(s, ix);
+        for (let j = lowerBound(list, k); j < list.length && cmp(list[j][0], k) === 0; j++) if (cmp(list[j][1], key) !== 0) throw err('ConstraintError', `Unique index ${n} violated`);
       }
-      if (exists) s.recs[i][1] = v; else s.recs.splice(i, 0, [key, v]);
+      if (exists) s.recs[i] = [key, v]; else s.recs.splice(i, 0, [key, v]);
+      touch(s);
       return copyKey(key);
     };
   }
@@ -194,17 +271,21 @@ class IDBObjectStore {
   add(value, key) { const run = this._put(value, key, true); return this.transaction._req(this, run); }
   get(q) { const r = toRange(q); return this.transaction._req(this, () => { const e = this._s.recs.find(([k]) => inRange(r, k)); return e ? C.clone(e[1]) : undefined; }); }
   getKey(q) { const r = toRange(q); return this.transaction._req(this, () => { const e = this._s.recs.find(([k]) => inRange(r, k)); return e ? copyKey(e[0]) : undefined; }); }
-  getAll(q, n) { const r = toRange(q); return this.transaction._req(this, () => this._s.recs.filter(([k]) => inRange(r, k)).slice(0, n || undefined).map((e) => C.clone(e[1]))); }
-  getAllKeys(q, n) { const r = toRange(q); return this.transaction._req(this, () => this._s.recs.filter(([k]) => inRange(r, k)).slice(0, n || undefined).map((e) => copyKey(e[0]))); }
+  _all(q, n, pick) { const a = getAllArgs(q, n); return this.transaction._req(this, () => getAllFrom(storeEntries(this._s), a, pick)); }
+  getAll(q, n) { return this._all(q, n, pickValue); }
+  getAllKeys(q, n) { return this._all(q, n, pickKey); }
+  getAllRecords(o) { return this._all(o === undefined ? {} : o, undefined, pickRecord); }
   count(q) { const r = toRange(q); return this.transaction._req(this, () => this._s.recs.filter(([k]) => inRange(r, k)).length); }
   delete(q) { this.transaction._write(); const r = toRange(q); return this.transaction._req(this, () => { const s = this._s; s.recs = s.recs.filter(([k]) => !inRange(r, k)); return undefined; }); }
   clear() { this.transaction._write(); return this.transaction._req(this, () => { this._s.recs = []; return undefined; }); }
-  openCursor(q, dir) { return cursor(this, toRange(q), dir, true, () => this._s.recs.map(([k, v]) => [k, k, v])); }
-  openKeyCursor(q, dir) { return cursor(this, toRange(q), dir, false, () => this._s.recs.map(([k, v]) => [k, k, v])); }
+  openCursor(q, dir) { return cursor(this, toRange(q), dir, true, () => storeEntries(this._s)); }
+  openKeyCursor(q, dir) { return cursor(this, toRange(q), dir, false, () => storeEntries(this._s)); }
   index(name) { if (!this._s.indexes[name]) throw err('NotFoundError', `No index named ${name}`); return new IDBIndex(this, name); }
   createIndex(name, keyPath, opts) {
     if (this.transaction.mode !== 'versionchange') throw err('InvalidStateError', 'Not in a versionchange transaction');
     if (this._s.indexes[name]) throw err('ConstraintError', `Index ${name} exists`);
+    keyPath = toKeyPath(keyPath);
+    if (Array.isArray(keyPath) && opts && opts.multiEntry) throw err('InvalidAccessError', 'multiEntry index with an array keyPath');
     this._s.indexes[name] = { keyPath, unique: !!(opts && opts.unique), multiEntry: !!(opts && opts.multiEntry) };
     this.transaction._dirty = true;
     return new IDBIndex(this, name);
@@ -222,8 +303,10 @@ class IDBIndex {
   _req(run) { return this.objectStore.transaction._req(this, run); }
   get(q) { const r = toRange(q); return this._req(() => { const e = this._entries().find(([k]) => inRange(r, k)); return e ? C.clone(e[2]) : undefined; }); }
   getKey(q) { const r = toRange(q); return this._req(() => { const e = this._entries().find(([k]) => inRange(r, k)); return e ? copyKey(e[1]) : undefined; }); }
-  getAll(q, n) { const r = toRange(q); return this._req(() => this._entries().filter(([k]) => inRange(r, k)).slice(0, n || undefined).map((e) => C.clone(e[2]))); }
-  getAllKeys(q, n) { const r = toRange(q); return this._req(() => this._entries().filter(([k]) => inRange(r, k)).slice(0, n || undefined).map((e) => copyKey(e[1]))); }
+  _all(q, n, pick) { const a = getAllArgs(q, n); return this._req(() => getAllFrom(this._entries(), a, pick)); }
+  getAll(q, n) { return this._all(q, n, pickValue); }
+  getAllKeys(q, n) { return this._all(q, n, pickKey); }
+  getAllRecords(o) { return this._all(o === undefined ? {} : o, undefined, pickRecord); }
   count(q) { const r = toRange(q); return this._req(() => this._entries().filter(([k]) => inRange(r, k)).length); }
   openCursor(q, dir) { return cursor(this, toRange(q), dir, true, () => this._entries()); }
   openKeyCursor(q, dir) { return cursor(this, toRange(q), dir, false, () => this._entries()); }
@@ -231,8 +314,9 @@ class IDBIndex {
 
 class IDBCursor {
   constructor(source, req, dir, withValue) { this.source = source; this.request = req; this.direction = dir; this._wv = withValue; }
-  get key() { return this._e ? copyKey(this._e[0]) : undefined; }
-  get primaryKey() { return this._e ? copyKey(this._e[1]) : undefined; }
+  // The same key objects until the cursor moves (https://w3c.github.io/IndexedDB/#dom-idbcursor-key).
+  get key() { if (!this._e) return undefined; if (this._k === undefined || this._ke !== this._e) { this._ke = this._e; this._k = copyKey(this._e[0]); this._pk = copyKey(this._e[1]); } return this._k; }
+  get primaryKey() { return this._e ? (this.key, this._pk) : undefined; }
   get value() { return this._wv && this._e ? C.clone(this._e[2]) : undefined; }
   continue(key) { this._next(key === undefined ? null : valid(key), 1); }
   advance(n) { if (!(n > 0)) throw new TypeError('advance count must be positive'); this._next(null, n); }
@@ -292,7 +376,8 @@ class IDBDatabase extends Emitter {
     const tx = this._vtx;
     if (!tx || tx._done) throw err('InvalidStateError', 'Not in a versionchange transaction');
     if (this._m.stores[name]) throw err('ConstraintError', `Object store ${name} already exists`);
-    const keyPath = opts && opts.keyPath !== undefined ? opts.keyPath : null;
+    const keyPath = opts && opts.keyPath !== undefined && opts.keyPath !== null ? toKeyPath(opts.keyPath) : null;
+    if (opts && opts.autoIncrement && (keyPath === '' || Array.isArray(keyPath))) throw err('InvalidAccessError', 'autoIncrement needs a non-empty, non-array keyPath');
     this._m.stores[name] = { keyPath, autoIncrement: !!(opts && opts.autoIncrement), next: 1, indexes: {}, recs: [] };
     tx._names.push(name);
     tx._dirty = true;
@@ -354,4 +439,4 @@ class IDBFactory {
   cmp(a, b) { return cmp(a, b); }
 }
 
-return { indexedDB: new IDBFactory(), IDBFactory, IDBKeyRange, IDBDatabase, IDBTransaction, IDBObjectStore, IDBIndex, IDBCursor, IDBCursorWithValue, IDBRequest, IDBOpenDBRequest, IDBVersionChangeEvent };
+return { indexedDB: new IDBFactory(), IDBFactory, IDBKeyRange, IDBDatabase, IDBTransaction, IDBObjectStore, IDBIndex, IDBCursor, IDBCursorWithValue, IDBRecord, IDBRequest, IDBOpenDBRequest, IDBVersionChangeEvent };

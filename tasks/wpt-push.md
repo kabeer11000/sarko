@@ -90,3 +90,25 @@ uneven (450-1418 files) and the slow shard decides wall time.
 Scripts used (scratch, not tracked): C:/sarko-build/wpt-push/{shard.sh,cmp.py,diff.py,
 fails.py,miss.py,ab.sh}. Chrome data: `curl "https://wpt.fyi/api/runs?product=chrome&label=master&label=stable&max-count=1"`,
 then its `results_url` (plain JSON despite the .gz name: `{test: {s, c: [pass, total]}}`).
+
+## 2026-12-24 night: IndexedDB + structured clone (lead, master)
+Measured with one exe + SARKO_BOOT_JS_DIR (C:/sarko-build/night/run.sh), 8 jobs.
+- web/clone.js is a real structured serializer: node tree numbered in visit order (cycles,
+  shared references, views sharing a buffer), wrapper objects, File (name, lastModified),
+  binary Blob payloads, Error types, DataCloneError for functions/symbols/DOM nodes/promises.
+  Same-heap copies (`clone`) decode the tree without JSON; records (postMessage across heaps,
+  IndexedDB files) are JSON with base64 binary. Old-format records still load (`deOld`).
+- atob/btoa on SpiderMonkey's native Uint8Array base64, spec error handling.
+- idb.js: DOMException errors (was plain Error: every assert_throws_dom failed), keyPath
+  validation/normalisation, IDBGetAllOptions + getAllRecords + IDBRecord, binary keys stored
+  and returned as ArrayBuffer copies, cursor key objects stable per position; sorted index lists
+  cached until the store changes, unique-index check by binary search; abort snapshot is
+  copy-on-write (was a full serialize per write transaction); files are per-record cached JSON
+  fragments (a commit no longer re-encodes the database). File format 'I' + JSON; old files load.
+- IndexedDB subtests 659 -> 1079 / 1578 (0 regressions). interleaved-cursors-large 61 -> 6 s,
+  -small 10 -> 1.8 s. workers/webmessaging/structured-clone/FileAPI/atob: 1555 -> 1664
+  (+113 -4: the 4 are ImageBitmap clones that passed by accident: createImageBitmap's fallback
+  returns the canvas itself, now correctly refused).
+- Open: request callbacks on setTimeout(0) (4 ms clamp in long chains; prelude's `task` is not
+  reachable from the lazily loaded module), idlharness enumerability (52), exception-order
+  checks, bfcache tests (33 timeouts), native IDB for large databases (whole-file rewrite).
