@@ -60,7 +60,10 @@ const stamp = () => (clickAt ? `+${((Date.now() - clickAt) / 1000).toFixed(1)}s`
 if (argv.includes('--net')) {
   const watch = async (sid) => {
     c.on('Network.requestWillBeSent', p => console.log('NET', stamp(), p.request.method, p.request.url.slice(0, 160)), sid);
-    c.on('Network.responseReceived', p => console.log('NET', stamp(), p.response.status, p.response.url.slice(0, 160)), sid);
+    // Set-Cookie names per response (cookie-store bugs look like challenges that never end).
+    const setCookies = (h) => Object.entries(h || {}).filter(([k]) => k.toLowerCase() === 'set-cookie').flatMap(([, v]) => String(v).split('\n').map((c) => c.split('=')[0].trim()));
+    c.on('Network.responseReceived', p => { const sc = setCookies(p.response.headers); console.log('NET', stamp(), p.response.status, p.response.url.slice(0, 160), sc.length ? 'SET-COOKIE ' + sc.join(',') : ''); }, sid);
+    c.on('Network.responseReceivedExtraInfo', p => { const sc = setCookies(p.headers); if (sc.length) console.log('NET', stamp(), 'SET-COOKIE(extra)', sc.join(','), (p.blockedCookies || []).map((b) => b.cookie?.name + ':' + b.blockedReasons).join(' ')); }, sid);
     await c.send('Network.enable', {}, sid).catch(() => {});
   };
   await watch(s);
