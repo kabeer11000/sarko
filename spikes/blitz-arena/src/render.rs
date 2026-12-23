@@ -35,7 +35,7 @@ use vello::wgpu;
 use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
 
 mod device;
-pub use device::{instance_order, GpuDevice};
+pub use device::{instance_order, GpuDevice, PendingGpu};
 mod last;
 pub use last::LastState;
 

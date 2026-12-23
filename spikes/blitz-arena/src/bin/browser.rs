@@ -774,13 +774,34 @@ impl GpuGuard {
         GpuGuard { marker: None, disabled }
     }
 
-    /// Called per presented frame: after 3 s of them the GPU path counts as working.
+    /// Called every loop turn once the GPU renderer has presented: 3 s after start-up the GPU
+    /// path counts as working. (Per presented frame, as before, an idle window that stopped
+    /// presenting never cleared the marker, and the next start fell back to the CPU.)
     fn frame_ok(&mut self) {
         if self.marker.as_ref().is_some_and(|(_, t)| t.elapsed() > Duration::from_secs(3)) {
-            let (m, _) = self.marker.take().unwrap();
+            self.done();
+        }
+    }
+
+    /// The GPU start-up is over without a crash (clean exit, or no GPU at all).
+    fn done(&mut self) {
+        if let Some((m, _)) = self.marker.take() {
             let _ = std::fs::remove_file(m);
         }
     }
+}
+
+/// Startup timing tag: the first start of this exe on this profile is "cold" (new build: DXC
+/// extraction, self-hosted JS cache and shader compiles, exe not in the file cache).
+fn first_run_of_build(dir: &std::path::Path) -> bool {
+    let exe = std::env::current_exe().ok().and_then(|e| std::fs::metadata(e).ok());
+    let id = exe.map_or(String::new(), |m| format!("{} {:?}", m.len(), m.modified().ok()));
+    let path = dir.join("last-build");
+    let cold = std::fs::read_to_string(&path).map_or(true, |s| s != id);
+    if cold {
+        let _ = std::fs::write(&path, id);
+    }
+    cold
 }
 
 /// A GUI process has no visible stderr: a panic on any thread (main, render thread) goes to the
@@ -954,9 +975,12 @@ fn run() {
         lock_profile(&dir);
     }
     install_crash_report(&dir);
+    log::debug!(target: "startup", "profile at {:.0} ms", common::since_process_start_ms());
     assert!(foldhash::set_global_seed(profile_seed(&dir)), "hash seed already set");
     let files = common::pack::map();
+    log::debug!(target: "startup", "font pack at {:.0} ms", common::since_process_start_ms());
     let statics = prewarm(&files);
+    log::debug!(target: "startup", "prewarm at {:.0} ms", common::since_process_start_ms());
     let statics_fp = statics.used();
     let chrome = Arena::create().expect("chrome arena");
 
@@ -996,6 +1020,7 @@ fn run() {
     common::report_screen(); // after DPI awareness: physical pixels
     let mut scale = os_win::dpi_scale(0);
     let mut window = Window::new("sarko", (1200.0 * scale) as usize, (820.0 * scale) as usize, WindowOptions { resize: true, ..Default::default() }).expect("window");
+    log::debug!(target: "startup", "window at {:.0} ms", common::since_process_start_ms());
     let hwnd = window.get_window_handle() as usize;
     set_window_icon(hwnd);
     blitz_arena::chrome::frame::install(hwnd); // frameless: tabs in the title bar row
@@ -1036,25 +1061,31 @@ fn run() {
         return proc_mode::run(window, app, input, tabs);
     }
     let mut gpu_guard = GpuGuard::start(&app.dir);
+    log::debug!(target: "startup", "app at {:.0} ms", common::since_process_start_ms());
     // Renderer outside every arena; GPU when available (SARKO_RENDER=cpu forces CPU,
     // SARKO_RENDER=legacy keeps the old in-arena raster).
+    // The first frames paint on the CPU at once; the GPU renderer opens on a helper thread
+    // (0.2-1.5 s: DXC, device, shader compiles) and replaces it in the loop, so the window
+    // never stops answering at startup (render/device.rs PendingGpu).
+    let mut pending_gpu = None;
     if std::env::var("SARKO_RENDER").as_deref() != Ok("legacy") {
         let (pw, ph) = window.get_size();
-        let mut r = if gpu_guard.disabled {
-            blitz_arena::render::Renderer::offscreen(blitz_arena::render::Want::Cpu, pw as u32, ph as u32)
-        } else {
-            blitz_arena::render::Renderer::new(&window, pw as u32, ph as u32)
-        };
+        let mut r = blitz_arena::render::Renderer::offscreen(blitz_arena::render::Want::Cpu, pw as u32, ph as u32);
+        if !gpu_guard.disabled && std::env::var("SARKO_RENDER").as_deref() != Ok("cpu") {
+            pending_gpu = blitz_arena::render::Renderer::open_window_async(&window, pw as u32, ph as u32);
+        }
         scale = os_win::dpi_scale(hwnd as isize);
         r.set_scale(scale);
         app.renderer = Some(r);
     }
+    log::debug!(target: "startup", "renderer at {:.0} ms", common::since_process_start_ms());
     if std::env::args().any(|a| a == "--fresh") || !restore || !app.restore_session() {
         app.new_tab(&home);
     }
     for arg in std::env::args().skip(1).filter(|a| !a.starts_with("--")) {
         app.new_tab(&normalize_url(&arg));
     }
+    log::debug!(target: "startup", "session at {:.0} ms", common::since_process_start_ms());
 
     // Chrome DevTools Protocol server (--remote-debugging-port / SARKO_CDP_PORT, src/devtools).
     blitz_arena::devtools::prof_main();
@@ -1088,8 +1119,30 @@ fn run() {
     // Window client size in device pixels; app.w / app.h are CSS pixels (device / scale).
     let mut device = (0usize, 0usize);
     let mut had_overlays = false; // chrome popups shown last painted frame
+    let mut first_frame = false; // startup timing logged
+    let cold = first_run_of_build(&dir);
     while window.is_open() {
         let t_frame = Instant::now();
+        if let Some(res) = pending_gpu.as_ref().and_then(|p| p.poll(window.get_size().0 as u32, window.get_size().1 as u32)) {
+            pending_gpu = None;
+            match res {
+                Ok(r) => {
+                    window.sarko_forget_buffer(); // the CPU frame it points into is freed next
+                    app.renderer = Some(r);
+                    device = (0, 0); // scale and size applied below; everything repaints
+                    log::info!(target: "startup", "GPU renderer ready at {:.0} ms", common::since_process_start_ms());
+                }
+                Err(e) => {
+                    // ponytail: no offscreen-GPU-with-readback fallback here (Renderer::new has
+                    // one); the CPU renderer stays. Add it if a machine shows this line.
+                    log::warn!(target: "render", "no GPU window renderer ({e}); staying on the CPU renderer");
+                    gpu_guard.done();
+                }
+            }
+        }
+        if pending_gpu.is_none() && first_frame {
+            gpu_guard.frame_ok();
+        }
         // WM_DPICHANGED (moved to a monitor with another scale): GetDpiForWindow follows it.
         // ponytail: the window keeps its device size (Windows' suggested rect is not applied),
         // so the CSS size changes instead; apply the suggested rect if that bothers anyone.
@@ -1396,7 +1449,6 @@ fn run() {
                 }
                 let (w, h) = device;
                 let r = app.renderer.as_mut().unwrap();
-                gpu_guard.frame_ok();
                 blitz_arena::framelog::turn(t_frame.elapsed());
                 let t_present = Instant::now();
                 let ok = match r.present() {
@@ -1413,6 +1465,10 @@ fn run() {
                     }
                 };
                 app.shell.stats.present_ms = t_present.elapsed().as_secs_f64() * 1000.0;
+                if !first_frame {
+                    first_frame = true;
+                    log::info!(target: "startup", "first frame {:.0} ms ({})", common::since_process_start_ms(), if cold { "cold" } else { "warm" });
+                }
                 if let Some(t) = restored.take().filter(|_| restore_trace) {
                     log::info!(target: "session", "restore: first frame {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
                 }
@@ -1462,7 +1518,7 @@ fn run() {
                 }
             } else {
                 blitz_arena::framelog::turn(t_frame.elapsed());
-                idle_update(&mut window, t_frame, app.next_js_due(), wheel_left != 0.0 || autoscroll != 0.0 || devtools.is_some() || app.polling());
+                idle_update(&mut window, t_frame, app.next_js_due(), wheel_left != 0.0 || autoscroll != 0.0 || devtools.is_some() || app.polling() || pending_gpu.is_some());
             }
             continue;
         }
@@ -1481,10 +1537,11 @@ fn run() {
             }
             app.shell.stats.frame(t_frame.elapsed().as_secs_f64() * 1000.0);
         } else {
-            idle_update(&mut window, t_frame, app.next_js_due(), wheel_left != 0.0 || autoscroll != 0.0 || devtools.is_some() || app.polling());
+            idle_update(&mut window, t_frame, app.next_js_due(), wheel_left != 0.0 || autoscroll != 0.0 || devtools.is_some() || app.polling() || pending_gpu.is_some());
         }
     }
     os_win::save_placement(&dir, hwnd);
+    gpu_guard.done(); // a clean exit is no GPU crash, however short the run
     app.save_session();
     drop(statics);
 }

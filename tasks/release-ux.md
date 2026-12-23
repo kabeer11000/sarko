@@ -56,3 +56,49 @@ Branch `release-ux`, worktree C:/sarko-wt/release-ux. One gated commit per step.
   logging/mod.rs (filter spec). Run standalone without the engine build:
   `rustc --edition 2024 --test spikes/blitz-arena/src/logging/tidy.rs` (summary: a 5-line
   harness including tidy.rs and summary.rs by #[path] with a stub `now_local`).
+
+## 2. Startup: no "Not Responding"
+Measured with the release exe, a 7-tab profile (newtab, example.com, Wikipedia, HN, GitHub,
+MDN active, rust-lang; created by the browser itself: scratch mkprofile.ps1), the window
+off-screen (SARKO_WINDOW_POS). "cold" = first start of a new build on the profile (no
+dxc-* folder, the snapshots are from another build so tabs reload from URLs: the owner's
+case after every new zip); "warm" = the next start. Probe: startup.ps1 polls the window with
+WM_NULL (SendMessageTimeout 100 ms) from process start; the new build also logs phases
+(`SARKO_LOG=startup=debug`).
+
+| | window answers | longest unanswered | first frame | GPU renderer |
+|---|---|---|---|---|
+| before, cold | 1980-2084 ms | 1569-1639 ms | ~1490 ms | blocks UI (1.1 s) |
+| before, warm | 511-978 ms | 0-166 ms | | |
+| after, cold (new exe) | 1083 ms | 126 ms | 406 ms | ready 1.1-1.5 s, off-thread |
+| after, cold (profile only) | 188 ms | 124 ms | 108 ms | ready 1.1 s |
+| after, warm | 186 ms | 0 ms | 98-106 ms | ready 0.9 s |
+| after, same-build snapshots (6 hibernated) | 185 ms | 0 ms | 98-100 ms (restore 1.1 ms) | ready 0.9 s |
+
+Phase breakdown before (cold): profile 34 ms, font pack 38, prewarm 306 (first start of a new
+exe; 29 ms on the next), window 315, renderer 1437 (DXC extraction + D3D12 adapter/device +
+vello pipelines, compiled with DXC on every start: ~0.9 s even warm), session restore 1473,
+first frame 1486. Session restore itself is 1-36 ms (background tabs were already lazy:
+hibernated or Blank until shown; the active one loads/revives).
+
+Changes:
+- The GPU window renderer opens on a helper thread (`Renderer::open_window_async`,
+  render/device.rs `PendingGpu`); the browser paints with the CPU renderer from the first
+  frame and swaps when `poll` returns it (the loop polls at 16 ms while pending). On failure
+  the CPU renderer stays (ponytail: no offscreen-GPU+readback fallback on that path).
+- vendor/minifb `sarko_forget_buffer`: WM_PAINT blitted a pointer into the CPU frame, which
+  the swap frees.
+- GPU crash guard bug: the gpu-starting marker was removed only after 3 s of *presented*
+  frames; the event-driven loop stops presenting when idle, so a start that went idle, or a
+  quick open and close, left the marker and the next start disabled the GPU for that build
+  ("previous run ended during GPU start-up"). Now: cleared 3 s after start once the GPU
+  renderer runs (checked every loop turn), on a clean exit, and when there is no GPU.
+- Log lines: `startup: first frame N ms (cold|warm)` (process creation time to the first
+  present, `common::since_process_start_ms`), `startup: GPU renderer ready at N ms`,
+  `session: restored N tabs (M hibernated) in X ms`; phases at debug. cold = first start of
+  this exe on the profile (`<profile>/last-build`).
+- Not changed: prewarm (300 ms only on a new exe's first start, before the window exists,
+  so no hang); orphan cleanup, cookie/history loads, network start and SM init are each a few
+  ms (inside "app" 14 ms and "session" 5-36 ms).
+- bench --quick --only boot (new): frames boot 364 ms median (first 488), simple 0 docs; this
+  change does not touch the per-document boot path.

@@ -395,3 +395,28 @@ pub fn attach_console() {
 
 #[cfg(not(windows))]
 pub fn attach_console() {}
+
+/// Milliseconds since this process was created (the OS creation time, so exe loading and
+/// static initialisation count too): startup timings in the log and telemetry.
+pub fn since_process_start_ms() -> f64 {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::FILETIME;
+        use windows_sys::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+        let z = || FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+        let (mut created, mut a, mut b, mut c, mut now) = (z(), z(), z(), z(), z());
+        // SAFETY: GetCurrentProcess is a pseudo-handle; all out-pointers outlive the calls.
+        unsafe {
+            GetProcessTimes(GetCurrentProcess(), &mut created, &mut a, &mut b, &mut c);
+            GetSystemTimeAsFileTime(&mut now);
+        }
+        let t = |f: FILETIME| ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) as f64 / 10_000.0;
+        t(now) - t(created)
+    }
+    #[cfg(not(windows))]
+    {
+        static T0: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        T0.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1000.0
+    }
+}

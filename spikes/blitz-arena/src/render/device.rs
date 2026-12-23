@@ -238,3 +238,72 @@ impl Gpu {
     }
 }
 
+
+/// A window's handles moved to the helper thread of `Renderer::open_window_async`.
+struct WindowRef(wgpu::rwh::RawWindowHandle, wgpu::rwh::RawDisplayHandle);
+// SAFETY: the handles are plain OS values (HWND, ...); the caller of open_window_async keeps the
+// window alive until the result is taken or dropped, as Renderer::new requires.
+unsafe impl Send for WindowRef {}
+
+impl wgpu::rwh::HasWindowHandle for WindowRef {
+    fn window_handle(&self) -> Result<wgpu::rwh::WindowHandle<'_>, wgpu::rwh::HandleError> {
+        // SAFETY: the window is alive (see WindowRef).
+        Ok(unsafe { wgpu::rwh::WindowHandle::borrow_raw(self.0) })
+    }
+}
+
+impl wgpu::rwh::HasDisplayHandle for WindowRef {
+    fn display_handle(&self) -> Result<wgpu::rwh::DisplayHandle<'_>, wgpu::rwh::HandleError> {
+        // SAFETY: as above.
+        Ok(unsafe { wgpu::rwh::DisplayHandle::borrow_raw(self.1) })
+    }
+}
+
+/// A GPU window renderer being opened on a helper thread: device, surface and vello's
+/// pipelines take 0.2-1.5 s (DXC extraction and shader compiles on a new build, driver
+/// start-up), which blocked the window's message loop at startup. The browser paints with the
+/// CPU renderer meanwhile and swaps when `poll` has the GPU one.
+pub struct PendingGpu(std::sync::mpsc::Receiver<Result<Box<Gpu>, String>>, (u32, u32));
+
+impl Renderer {
+    /// Start opening a GPU renderer for `window` on a helper thread. The window must outlive the
+    /// returned value and the renderer it yields.
+    pub fn open_window_async(window: &(impl wgpu::rwh::HasWindowHandle + wgpu::rwh::HasDisplayHandle), w: u32, h: u32) -> Option<PendingGpu> {
+        use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
+        let win = WindowRef(window.window_handle().ok()?.as_raw(), window.display_handle().ok()?.as_raw());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (w, h) = (w.max(1), h.max(1));
+        std::thread::Builder::new()
+            .name("gpu-open".into())
+            .spawn(move || {
+                let win = win;
+                let res = arena::outside(|| {
+                    let surface = |i: &wgpu::Instance| {
+                        // SAFETY: the window outlives this (see WindowRef).
+                        let t = unsafe { wgpu::SurfaceTargetUnsafe::from_display_and_window(&win, &win) }.map_err(|e| e.to_string())?;
+                        unsafe { i.create_surface_unsafe(t) }.map_err(|e| e.to_string())
+                    };
+                    Gpu::open(w, h, Some(&surface), false)
+                });
+                let _ = tx.send(res);
+            })
+            .ok()?;
+        Some(PendingGpu(rx, (w, h)))
+    }
+}
+
+impl PendingGpu {
+    /// None while opening; then the GPU renderer, or why there is none (keep the CPU one).
+    /// `w`, `h`: the window's size now (it may have changed while the device opened).
+    pub fn poll(&self, w: u32, h: u32) -> Option<Result<Renderer, String>> {
+        match self.0.try_recv() {
+            Ok(res) => Some(res.map(|g| {
+                let mut r = Renderer::with(Backend::Gpu(g), self.1.0, self.1.1);
+                r.resize(w.max(1), h.max(1));
+                r
+            })),
+            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Err("GPU start-up thread ended".into())),
+        }
+    }
+}
