@@ -301,6 +301,12 @@ fn selftest_run(app: &mut App, child: bool) {
         }
         return;
     }
+    if std::env::args().any(|a| a == "--revive-probe") {
+        // revive-quality: real sites before/after hibernation (src/revive_probe.rs).
+        let ok = blitz_arena::revive_probe::run(app, child);
+        println!("REVIVE PROBE {}", if ok { "PASS" } else { "DIFFERS" });
+        std::process::exit(if ok { 0 } else { 1 });
+    }
     if std::env::args().any(|a| a == "--jsrevive") {
         let path = blitz_arena::tests_dir().join("js.html");
         let url = format!("file:///{}", path.display().to_string().replace('\\', "/"));
