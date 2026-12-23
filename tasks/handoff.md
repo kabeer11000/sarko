@@ -57,6 +57,10 @@
   style-only getComputedStyle for non-geometry properties (Reddit load ~6.5 -> 6.1 s, small).
 - Disk: deleted E:/Software/ref/wpt-work (11.6 GB WPT import checkout; import.sh re-clones) and
   target-agents/lead-vm3. E: 27 -> 40 GB free.
+- wpt-css2 r2 6dca648d: text independent of document history (fontique family order; glyph outline snap
+  1/1024 px + 4 px atlas alignment; CPU raster +2..7%): css-text 1074 -> 1146, order check 0 diffs.
+- OPEN: reftests under 6 jobs on a loaded machine swing by hundreds (CSS2 3747 / 4790 / 4939; tests pass
+  alone). Stream reftest-stable investigating capture timing.
 - Owner approved perf tricks (tasks/perf-rules.md): streams tab-economy (background tabs, image
   decode/discard, template arena) and caches (page-script stencils, process-wide glyph/shaping caches,
   struct shrinking, timer coalescing). Content blocking needs owner approval.
