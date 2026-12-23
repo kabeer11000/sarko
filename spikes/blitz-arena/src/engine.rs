@@ -970,7 +970,7 @@ impl App {
             let active = self.foreground(i);
             let shown = self.shown(i);
             let clock = crate::jsdom::timer_clock(now, self.throttled(i));
-            crate::media::set_hidden(a.slot(), self.hidden(i));
+            crate::media::set_visibility(a.slot(), &r.doc, self.hidden(i));
             a.enter(|| {
                 crate::jsdom::set_hidden(p, !shown); // Page Visibility
                 crate::jsdom::run_timers(p, clock);

@@ -393,6 +393,23 @@ impl BaseDocument {
         result
     }
 
+    /// sarko patch: whether `resolved_style_value(_, property)` may read layout (the used-value
+    /// arms below; keep the two in sync). Logical longhands map to these physical ones, and
+    /// names that are not lower case answer true, so an unknown spelling never skips layout.
+    pub fn sarko_value_needs_layout(property: &str) -> bool {
+        let p = property.trim();
+        p.bytes().any(|b| b.is_ascii_uppercase())
+            || p.starts_with("margin")
+            || p.starts_with("padding")
+            || p.starts_with("inset")
+            || p.starts_with("grid-template")
+            || matches!(
+                p,
+                "width" | "height" | "inline-size" | "block-size" | "top" | "right" | "bottom"
+                    | "left" | "transform" | "transform-origin" | "perspective-origin"
+            )
+    }
+
     /// Compute the resolved value of a CSS property for the given node, as exposed
     /// by `getComputedStyle()`. Returns an empty string for unknown properties and
     /// for nodes without styles.

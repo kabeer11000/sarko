@@ -50,18 +50,38 @@ fn root<'a>(p: *mut Root) -> &'a mut Root {
 /// SARKO_FORCED_LOG=1 prints each forced reflow (caller, turn, ms) to stderr.
 #[track_caller]
 pub(crate) fn fresh(doc: &mut BaseDocument) {
+    forced(doc, true);
+}
+
+/// Like `fresh`, style only: for getComputedStyle of a property whose resolved value needs no
+/// layout (`BaseDocument::sarko_value_needs_layout`). Reddit called it 34 times during load,
+/// each a full layout of a growing page (177 ms in all).
+#[track_caller]
+pub(crate) fn fresh_style(doc: &mut BaseDocument) {
+    forced(doc, false);
+}
+
+#[track_caller]
+fn forced(doc: &mut BaseDocument, layout: bool) {
     let turn = crate::js::turn();
-    if doc.forced_layout_key == (doc.change_gen(), turn) {
+    let key = (doc.change_gen(), turn);
+    if doc.forced_layout_key == key || !layout && doc.sarko_forced_style_key == key {
         return;
     }
     static LOG: AtomicU8 = AtomicU8::new(2);
     let t = env_flag(&LOG, "SARKO_FORCED_LOG").then(std::time::Instant::now);
-    doc.sarko_resolve_forced();
-    doc.forced_layout_key = (doc.change_gen(), turn);
+    if layout {
+        doc.sarko_resolve_forced();
+        doc.forced_layout_key = (doc.change_gen(), turn);
+    } else {
+        doc.sarko_resolve_style_forced();
+        doc.sarko_forced_style_key = (doc.change_gen(), turn);
+    }
     if let Some(t) = t {
         let at = std::panic::Location::caller();
         let us = t.elapsed().as_micros();
-        crate::arena::outside(|| eprintln!("[forced] {}:{} turn {turn} {us} us", at.file(), at.line()));
+        let what = if layout { "" } else { " style" };
+        crate::arena::outside(|| eprintln!("[forced{what}] {}:{} turn {turn} {us} us", at.file(), at.line()));
     }
 }
 
@@ -121,7 +141,12 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         53 => {
             // (element, property, pseudo: 0 none, 1 ::before, 2 ::after)
             let doc: &mut BaseDocument = &mut root(p).doc;
-            fresh(doc);
+            // Pseudo-element boxes are made at box construction, so they need the full pass.
+            if arg(2).int() == 0 && !BaseDocument::sarko_value_needs_layout(arg(1).str()) {
+                fresh_style(doc);
+            } else {
+                fresh(doc);
+            }
             let Some(mut id) = node(doc, arg(0)) else { return Ret::Str(String::new()) };
             if let pseudo @ (1 | 2) = arg(2).int() {
                 let el = doc.get_node(id).and_then(|n| n.element_data());

@@ -458,6 +458,9 @@ pub struct BaseDocument {
     // last took them (may repeat; mutator.rs maybe_record_node).
     pub sarko_kids_changed: Vec<NodeId>,
     pub forced_layout_key: (u64, u64),
+    /// sarko patch: like `forced_layout_key`, for the style-only forced resolve
+    /// (`sarko_resolve_style_forced`).
+    pub sarko_forced_style_key: (u64, u64),
     /// sarko patch: families of the web fonts registered so far (`register_web_font`), for
     /// the CSS Font Loading API's FontFaceSet.load()/check() on CSS-connected faces.
     pub web_font_families: Vec<String>,
@@ -686,6 +689,7 @@ impl BaseDocument {
             sarko_scroll_count: 0, // sarko patch: see sarko_scroll_count
             sarko_kids_changed: Vec::new(),
             forced_layout_key: (0, 0),
+            sarko_forced_style_key: (0, 0),
             web_font_families: Vec::new(),
             deferred_construction_nodes: Vec::new(),
             image_cache: HashMap::new(),
@@ -1817,6 +1821,20 @@ impl BaseDocument {
         self.pending_critical_resources = pending;
     }
 
+    /// sarko patch: a forced resolve of style only (no box construction or layout), for
+    /// getComputedStyle of properties whose resolved value is the computed value. Restyle
+    /// damage stays on the nodes (it is cleared only after layout, and the Servo traversal
+    /// revisits damaged elements), so the next full resolve still rebuilds and relayouts them.
+    pub fn sarko_resolve_style_forced(&mut self) {
+        self.handle_messages();
+        if self.root_node().first_element_child().is_none() {
+            return;
+        }
+        self.flush_pending_device_changes();
+        let now = self.animation_time();
+        self.resolve_stylist(now);
+    }
+
     /// sarko patch: the document's CSS animations and transitions, read by the embedder to
     /// dispatch animation/transition events and answer getAnimations().
     pub fn sarko_animations(&self) -> &DocumentAnimationSet {
@@ -1868,6 +1886,7 @@ impl BaseDocument {
         self.nodes[node_id].set_restyle_hint(RestyleHint::RESTYLE_SELF);
         if self.sarko_in_display_none(node_id) {
             self.forced_layout_key = (u64::MAX, u64::MAX);
+            self.sarko_forced_style_key = (u64::MAX, u64::MAX);
             return;
         }
         self.change_gen += 1;

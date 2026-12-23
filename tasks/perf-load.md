@@ -166,6 +166,53 @@ The same exe run twice moves up to 19% on these 3-8 ms/s numbers; every new/base
 inside that spread, and the earlier round's n1 +24% (bg-hibernated, which runs none of the
 changed code) was noise of the same size. Per-tab arena and private memory: -0.6% to -2.7%.
 
+## Round 3 (after master ec7a9683)
+
+### 8. Media: no video decoding out of view while nothing is audible
+Guardian's idle was a muted looping webm below the fold, decoded in software on its player
+thread. The engine now tells each player every tick whether its element is out of view
+(`media::set_visibility`: tab hidden, node gone, no box, zero size or outside the CSS
+viewport). A file/URL player that is out of view and has nothing audible (no audio track or
+volume 0) drops its queued frame and stops pulling video (`Decoder::video_idle`); the clock
+keeps running (audio or wall clock), so currentTime stays exact and `timeupdate`/`ended`/loop
+fire as before. Back in view it repositions the reader at the current clock (the seek body,
+without the page-visible `seeking` state). Audible media keeps decoding (A/V sync); MSE
+sources are not paused (ponytail: their appends drive buffering, upgrade path in player.rs).
+Players live outside the arena, so revive is unaffected (gates below).
+
+Guardian idle ms/s, 2 rounds alternating (release, VM build): base 349 [341, 356] -> new 66
+[65, 67]; Edge 61. Visual completeness unchanged (95.3 -> 95.7).
+Check: `browser --selftest --media` "out of view, muted: no video decoding, currentTime exact"
+(0 frames decoded in 600 ms while currentTime advanced 0.61 s) and "back in view: decoding
+resumes". Gates: --selftest (pixel-identical revive), --jstest, --jsrevive, --media 18/0,
+--anim 31/0, --interaction 0 failed, --forms 44/0 (run from the worktree root: the
+fixtures load by relative path; from the exe folder --jsrevive and --interaction time out on
+base and new alike).
+
+### 9. getComputedStyle without layout (Reddit forced reflows, item 1 below)
+Op 53 resolves style only (`fresh_style` -> blitz-dom `sarko_resolve_style_forced`: stylist
+flush + style traversal, no box construction or layout) when the property's resolved value
+needs no layout (`BaseDocument::sarko_value_needs_layout`, kept next to the used-value arms
+of `resolved_style_value`: width/height and logical sizes, margin*, padding*, inset*,
+top/right/bottom/left, transform, transform-origin, perspective-origin, grid-template*;
+::before/::after and non-lower-case names always take the full pass). It has its own key
+(`sarko_forced_style_key`, same (change_gen, turn) rule and the same two invalidation sites);
+a full forced reflow satisfies both keys. Restyle damage stays on the nodes until the next
+layout (cleared only in `clear_damage_and_dirty_flags`; the Servo traversal revisits damaged
+elements), so the next full resolve still rebuilds and relayouts.
+
+Reddit, SARKO_FORCED_LOG, 2 runs per build alternating (base = 7ef4b3ae):
+getComputedStyle 160 / 194 ms -> 116 / 100 ms (48-49 calls); all forced reflows 1440 / 1696
+-> 1450 / 1236 ms, because Reddit usually reads geometry (op 52, getBoundingClientRect) in the
+same turn, and that read then pays the layout the style pass skipped. Load median 6507 ->
+6064 ms (ranges overlap: [5966, 7048] vs [5842, 6286]). A modest win where pages only read
+style; the remaining forced-reflow cost is the style and layout work itself (first full styles
+of new subtrees), not how often it runs.
+Check: `--jstest` "getComputedStyle without layout, then layout" (style read after a class
+change, then offsetWidth must still see the new width; inline style and inheritance into a
+new child). Gates: --selftest, --jstest 83/0, --jsrevive, --interaction, --anim 31/0,
+--forms 44/0, --media 18/0.
+
 ## Overlap with other streams
 - tab-economy (event-driven loop): `App::anim_frames.due` is a reason to wake the loop for the
   next display frame (a frame due only to CSS animations; browser.rs resolves it with
@@ -229,8 +276,7 @@ documents), but "no idle increase" is not proven: re-measure `bench --only memor
 machine before merge. Per-tab private memory -5% to +0%.
 
 ## What remains (measured, ranked)
-Round 2 order (lead 2026-12-23): (1) idle list -- done above, left: guardian's video decode
-(media), panes' timer-driven DOM changes (paint generation), YouTube +5 ms/s; (2) Reddit's
+Round 2 order (lead 2026-12-23): (1) idle list -- done above (guardian's video: item 8), left: panes' timer-driven DOM changes (paint generation), YouTube +5 ms/s; (2) Reddit's
 forced reflows (item 1 below); (3) per-document tag index and cached base[href] (item 3);
 (4) adopted stylesheets as one native sheet (item 2); timer/input coalescing with
 tab-economy's event-driven loop. Ideas for (2): getComputedStyle of properties whose
