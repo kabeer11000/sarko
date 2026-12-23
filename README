@@ -18,6 +18,8 @@ one surface).
 Status: alpha. Windows 10/11 x64 only. Many sites work; many do not yet. Expect bugs.
 
 New in this alpha
+  Browser     New tab page, omnibox with search suggestions, history, bookmarks, downloads,
+              page zoom and error pages: usable as a day-to-day browser without embedding.
   Speed       Speedometer: all 20 suites finish (17 before), score roughly doubled. Idle CPU
               at or below Edge on Bing, Reddit, YouTube and the Guardian; a static page idles
               near zero. Hidden tabs throttle like Chrome's and hibernate on their own.
@@ -76,7 +78,14 @@ Running
 
   browser.exe [--fresh] [url ...]
 
+  Ctrl+T / Ctrl+W  new tab / close tab (Ctrl+Shift+T reopens)
+  Ctrl+L / Alt+D   focus the address bar (type a URL or a search)
   F5 / Ctrl+R      reload
+  Ctrl+F           find in page
+  Ctrl+H / Ctrl+J  history / downloads
+  Ctrl+D           bookmark this page (Ctrl+Shift+O lists bookmarks)
+  Ctrl+= / Ctrl+-  zoom (Ctrl+0 resets)
+  Ctrl+Shift+H     hibernate all background tabs
   Hibernate button hibernate the current tab (tabs prefixed "zz" are asleep)
 
 Environment switches:
