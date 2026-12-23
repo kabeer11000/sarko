@@ -195,6 +195,69 @@ Chromium. WPT media-source 126 -> 145 of 579, no regressions.
   Chrome compatibility while the engine is SpiderMonkey, which BotGuard can tell apart. That
   mismatch may be what remains; not changed (it would need a different UA policy, owner call).
 
+### UA vs automation experiment (2026-12-23, live watch page aqz-KE-bpKQ, UMP part 58)
+Edge replaces `--user-agent` on youtube.com with its own site-compatibility UA
+("... Chrome/159.0.0.0 Safari/537.36", no Edg/, no Headless): every earlier Edge run on YouTube
+had that UA whatever was passed. A CDP override (Emulation.setUserAgentOverride, poll.mjs
+`--cdp-ua=`) does apply. Results:
+| run | UA seen by the page | navigator.webdriver | part 58 | playback |
+|---|---|---|---|---|
+| Edge, normal UA, automation flag ON | Chrome/159 (site override) | true | 0802 only | error at ~55 s |
+| Edge, normal UA, automation OFF (control) | Chrome/159 (site override) | false | 0801 | plays on |
+| Edge, HeadlessChrome UA (CDP), automation OFF | HeadlessChrome/159 ... Edg/159 | false | 0802 only | error at ~55 s |
+| Edge, normal Edg UA (CDP), automation OFF (control) | Chrome/159 ... Edg/159 | false | 0801 | plays on |
+| sarko --probe, no CDP (playback logger as SARKO_PRELOAD_JS) | sarko default | false, no automation globals | 0802 -> 0803 | error at ~55 s |
+| sarko with CDP attached (poll.mjs) | sarko default | false | 0802 -> 0803 | error at ~55 s |
+| sarko --probe, no CDP, diagnostic SARKO_UA = plain "Chrome/159 Safari/537.36" | that UA | false | 0802 -> 0803 | error at ~50 s |
+| sarko --probe, no CDP, diagnostic SARKO_UA = Firefox 146 on Windows (2026-12-23, later build) | that UA | false | 0802 -> 0803 | error at ~45 s |
+| same build, diagnostic SARKO_UA = plain Chrome/159 | that UA | false | 0802 -> 0803 | error at ~45 s |
+(SARKO_UA only changes the UA string and header: navigator.vendor, userAgentData, window.chrome
+stay as they are, so the Firefox run is not a consistent Firefox identity; diagnostic only.)
+So in Edge both a "Headless" UA token and navigator.webdriver=true fail on their own; a CDP
+connection does not. In sarko, a plain Chrome UA does not pass either: the UA is not what
+fails sarko now. (One no-CDP diagnostic run hung without output and was not reproducible.)
+
+Signals a script can read that still differ from Edge (normal UA, webdriver false), example.com,
+tools: values via poll.mjs + an ad-hoc value probe, names via tools/compat/surface.js:
+- UA string token `sarko/0.1` instead of `Edg/159`; navigator.vendor "" (Edge "Google Inc.");
+  userAgentData brands [Chromium, Not)A;Brand] (Edge adds "Microsoft Edge");
+  getHighEntropyValues lacks fullVersionList/platformVersion/wow64 values Edge returns.
+- Engine: SpiderMonkey error messages ("can't access property "x" of null"), Error.stack format
+  (`@file:line:col`, no "TypeError: ..." first line), Error.stackTraceLimit 128 (V8 10),
+  `InternalError` global, Error fileName/lineNumber/columnNumber, Math.expm1(1) last digit,
+  native toString layout across lines (V8 prints one line), eval.toString().length 37 vs 33.
+- Missing APIs: deviceMemory, connection, storage, serviceWorker, mediaCapabilities,
+  speechSynthesis/SpeechRecognition, AudioContext (sampleRate unavailable), getUserMedia,
+  getGamepads, credentials, locks, plugins/mimeTypes (no PDF viewer), window.chrome,
+  originAgentCluster, ~620 interface objects Edge exposes (WebAudio, WebCodecs, WebAuthn, ...).
+- Media: MediaSource rejects VP9, AV1 and Opus (H.264/AAC only); Edge accepts all.
+- WebGL: renderer "NVIDIA GeForce GTX 1070 (Vulkan)" vs "ANGLE (NVIDIA, ... Direct3D11 ...)",
+  vendor "NVIDIA Corporation" vs "Google Inc. (NVIDIA)", VERSION "(sarko)" vs "(OpenGL ES 2.0
+  Chromium)", 12 vs 35 extensions, MAX_TEXTURE_SIZE 8192 vs 16384; WebGL2-only methods on a
+  WebGL1 context.
+- Implementation leaks: underscore-prefixed own state on canvas 2D and WebGL contexts (`_q`,
+  `_flush`, `_attrs`, ...), window[0..31] as accessors on the global, lazily built interfaces
+  (Path2D, IDB*, GPU*) as accessors instead of data properties, Document.prototype inheriting
+  Element (aria*, animate, after on document; recaptcha stream), screen not an EventTarget,
+  localStorage not a Storage.
+- Environment (legitimately different here): screen size, prefers-color-scheme, hasFocus.
+Which of these BotGuard weighs is not observable. The fixable-without-faking group is the
+missing APIs, codecs and implementation leaks; the UA token and engine traits are owner calls.
+
+### conform-last cost: the walk, not the renames (2026-12-23)
+Naming the event handler and reflected-attribute accessors where they are made (computed
+accessor keys, prelude.js defineHandlers and bindings/reflect.js) cut the per-document renames
+from ~1100 to 640, but conform-last went only 18.2 -> 17.6 ms (7 alternating runs, same binary,
+loaded machine). Instrumented split of the pass: global walk ~7 ms (toStringTag 1.4, names 2.5,
+enumerability 1), interface prototypes: names ~3 ms, lengths ~4 ms (descriptor lookups for 805
+operations, 58 changed). Lookups of names the global lacks are slow because window's named-access
+proxy queries the document. The cost goes away only when the pass is deleted, which needs every
+remaining site fixed at its definition: 640 function names in ~15 boot scripts (fetch.js,
+media.js, platform.js, prelude.js, webstd/*, frames, gpu/web lazy getters, ...), 58 lengths,
+@@toStringTag on ~200 classes, non-enumerable interface objects (~180 globals), and a jstest
+check that lists offenders so they stay fixed. Alternative: the same pass in Rust over JSAPI
+(one file, no interpreter, no descriptor objects).
+
 ## Coordination (2026-12-23)
 Already implemented on the youtube branch (recaptcha's "Shared findings" lists some of these; do
 not redo them): BarProp locationbar/menubar/personalbar/scrollbars/statusbar/toolbar,
