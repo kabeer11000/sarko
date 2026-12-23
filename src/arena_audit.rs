@@ -9,6 +9,7 @@ impl Arena {
     /// dangle after a revive in another process (heap, mapped files) or after a reboot
     /// (system DLL images, whose base is randomised per boot on Windows, per exec on Linux).
     pub fn audit(&self) -> Audit {
+        quiesce(); // background threads writing the arena would show transient values
         let slot = self.slot();
         let base = slot_base(slot);
         let h = unsafe { header(slot) };

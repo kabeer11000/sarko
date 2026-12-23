@@ -457,8 +457,10 @@ unsafe fn keep(cx: *mut JSContext, fc: *mut FrontendContext, stencil: *mut Stenc
 /// first outermost entry after `due`, or at freeze; `abort` drops it when the realm goes away.
 /// Lives in the tab's arena (SmCtx::collecting, traced by trace_ctx), like the stencil and
 /// delazifications it keeps alive; one per miss, so bounded by the scripts a page compiles.
-/// Modules do not collect: their functions are compiled with the module here (isLazyFunction
-/// is false for every module function, tasks/perf-js.md), so there is nothing to add.
+/// Modules do not collect: SpiderMonkey's full parser stops lazy parsing for the rest of a
+/// module at its first `import` or `export` (Parser.cpp importDeclaration/exportDeclaration
+/// call abortIfSyntaxParser, which disables the syntax parser), so a module's functions are
+/// almost all compiled with it (tasks/perf-js.md).
 pub(crate) struct Collecting {
     script: Box<Heap<*mut JSScript>>,
     miss: Miss,

@@ -238,10 +238,8 @@ entry (and the disk entry for external scripts) if it is larger. A later load de
 functions with bytecode: no lazy parse on first call. The list lives on the SmCtx (tab arena),
 traced by `trace_ctx`; `free_realm` aborts its collections. Bindings exist in mozjs's jsapi
 (`JS::StartCollectingDelazifications` etc.), no mangled names needed.
-- Not for modules: every module function is compiled eagerly here (`isLazyFunction` false for
-  uncalled module functions, exported or not, on the first parse; classic functions are lazy).
-  Not investigated further; Firefox parses module inner functions lazily, so this may be a
-  loader option worth a look (module compile time on misses).
+- Not for modules: their functions after the first `import`/`export` are compiled eagerly by
+  SpiderMonkey's parser (round 6), so there is little to collect.
 - Not for entries over 2 MB of XDR (`COLLECT_MAX`): the re-encode runs on the page thread, ~6 ms
   per MB written (a 4.7 MB entry: 4.7 -> 11.3 MB in 27 ms). Typical entries: 0.04-0.4 ms
   (Speedometer pages, boot scripts: 136 -> 146 KB in 0.3 ms). Upgrade path: encode on a worker.
@@ -276,19 +274,50 @@ Measured (owner's PC, shared with other agents' benches; release VM build):
   0.1-4.5 s for both variants on the same file; looks like a scan of freshly written files on
   first open, not ours. Not investigated.
 
-### Drain only on tab switch / freeze / reset (item 3): not started, assessment
-What it would unlock: more than one helper thread (source compression of ~4 MB of github
-module text, off-thread Ion and GC sweeping not joined at every entry end). What it costs for
-hibernation (invariant 3): helper tasks would run while the page thread is outside an entry, so
-every path that snapshots, swaps the world (`world::enter` for another slot) or resets a slot
-must first drain; today `with_cx` guarantees that at every exit. Helper tasks also allocate
-through the hooked malloc: a task running after the entry returns must still route into its
-tab's arena (thread-local arena = the task's slot, set by our dispatcher), and the world swap
-must not happen while a task of the old world is running (statics are swapped per world). So
-the change is: drain in `world::enter` when the slot changes, in `world::freeze`, before slot
-reset and process exit; dispatcher tasks tagged with their slot. Test plan: `--jsrevive` with
-SARKO_SM_AUDIT=1 under two tabs alternating entries, plus a stress selftest that hibernates
-while a compression task is queued. Not done this round.
+## Round 6 (2026-12-23): background work outlives entries; three helper threads
+
+`with_cx` no longer drains SpiderMonkey's background tasks at the end of every entry (nor does
+`new_context`). Tasks were already tagged with the slot of the world that queued them and run
+inside that arena; they are now drained only where something could see their world or arena
+change:
+- world switch or creation (`world::park`, already draining) and `world::freeze`;
+- every arena snapshot (`prepare`), reset or unmap (`Arena::unmap`) and `Arena::audit`, through
+  a process hook in src/arena.rs (`arena::set_quiesce`, set to `world::drain` at process setup;
+  blitz-statics.md). One central place, so tab close, navigation, bfcache, prev-page drops and
+  template arenas are all covered without engine.rs changes.
+`HELPERS = 3` workers, passed to SpiderMonkey as its helper thread count (fixed: the count is
+saved in each world). More than one enables off-thread source compression and lets GC tasks
+and Ion compiles overlap.
+
+Proof (new build, release VM):
+- `--jsrevive` with SARKO_SM_AUDIT=1, 6 runs: all PASS, world audit 0 at hibernation. Arena
+  audit heap words 2-7 (base 5-6); one early run showed 86 before `Arena::audit` quiesced:
+  the audit read the arena while helper tasks wrote it. With the quiesce: 6, 7, 2, 2.
+- `--stencil` PASS, `--jstest` 82/0, `--selftest` pixel-identical (5/5), `SARKO_PROCESS=1
+  --selftest --process` PASS, root crate tests 31 passed (src/arena.rs changed).
+- Speedometer (6 alternating runs each): score 4.395 -> 4.525 (+3%, inside the noise; ranges
+  4.04-4.85 vs 3.67-4.95). Page-thread drain waits per full run: ~266 waits / ~100 ms -> 0.
+- `bench --only js --quick`: three series, new/base 0.966, 0.973 (reversed order), and one
+  with base/one-helper/three-helpers 17700/16360/17060; a fourth series under heavy machine
+  load (9k-20k spread) was unusable. Reads as -3% +- noise; inside the -5% budget but not a win.
+  Not chased further: the spreads (+-15%) are larger than the effect.
+- Hibernation (wikipedia, github, fixtures; 5 alternating): revive, child revive, hibernate and
+  snapshot all within +-6% except timers revive 1.11 -> 1.24 ms (+12%, ~0.1 ms; inside the
+  20% budget). github snapshot 126.2 -> 125.4 MB: source compression is not visibly shrinking
+  snapshots yet (it runs at GC after a source is complete; github's text is in modules, which
+  may not be compressed before hibernation). Not investigated.
+
+### Modules: why their functions are not lazy
+Not a sarko loader issue: SpiderMonkey's full parser calls `abortIfSyntaxParser()` in
+`importDeclaration` and `exportDeclaration` (frontend/Parser.cpp 5229, 6242). In the full parser
+that means "disable the syntax parser for all future inner functions", so every function after
+a module's first `import`/`export` is compiled eagerly. Checks (SARKO_SM_TESTING,
+`isLazyFunction`): a 1500-function module without import/export: uncalled functions lazy, same
+through the stencil cache or not; add one `export const v = 1;` at the top: all eager. Firefox
+runs the same parser, so it behaves the same; a fix needs a patched SpiderMonkey (only abort in
+the syntax parser there) and a mozjs rebuild, which we do not do today (prebuilt static lib).
+Value: module-heavy pages (github: ~4 MB of module text) pay a full parse and bytecode for every
+function on a cache miss; the stencil cache hides it on hits.
 
 ## What remains (in order of value)
 1. Re-profile Speedometer on the new build (the first profiles were taken with a build whose map
@@ -298,5 +327,6 @@ while a compression task is queued. Not done this round.
 3. Inline style writes still pay the proxy trap, kebab regex and memo key (~3 us on a hit).
 4. Multi-token classList calls and DOMTokenList reads (`length`, iteration) still use the JS
    tokenizer.
-5. One SpiderMonkey helper thread (GC sweeping and off-thread Ion share it); drain waits are
-   small today, revisit if Ion compile latency shows in profiles.
+5. Module functions are parsed eagerly after the first import/export (SpiderMonkey parser,
+   above): needs a patched mozjs build.
+6. Source compression with helper threads on: check that it runs and what it saves.

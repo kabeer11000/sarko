@@ -7,8 +7,9 @@
 //! world.rs gives each tab its own SpiderMonkey process state (statics + TLS), saved with the
 //! tab and adopted on revive, and runs background tasks on a worker we own.
 //!
-//! Every entry (`with_cx`) runs on the page thread inside the tab's slot, makes the tab's
-//! world live, and drains background tasks before returning.
+//! Every entry (`with_cx`) runs on the page thread inside the tab's slot and makes the tab's
+//! world live; background tasks may outlive it (world.rs drains them before a switch,
+//! freeze, snapshot, reset or unmap).
 
 mod hooks;
 mod statics;
@@ -63,7 +64,7 @@ fn current() -> &'static SmCtx {
     unsafe { &*CURRENT.with(|c| c.get()) }
 }
 
-/// Run an engine entry for `ctx`: inside its slot, its world live, background drained after.
+/// Run an engine entry for `ctx`: inside its slot, its world live.
 fn with_cx<R>(ctx: *mut Context, f: impl FnOnce(*mut JSContext, &SmCtx) -> R) -> R {
     // Safety: contexts are SmCtx boxes made by `new_context`, alive as long as their arena.
     let c = unsafe { &*(ctx as *const SmCtx) };
@@ -90,7 +91,6 @@ fn with_cx<R>(ctx: *mut Context, f: impl FnOnce(*mut JSContext, &SmCtx) -> R) ->
         }
         CURRENT.with(|cur| cur.set(prev));
         DEPTH.with(|d| d.set(d.get() - 1));
-        world::drain();
         r
     })
 }
@@ -759,7 +759,6 @@ impl SpiderMonkey {
             let opts = RealmOptions::default();
             let g = mozjs::jsapi::JS_NewGlobalObject(cx, &SIMPLE_GLOBAL_CLASS, null_mut(), OnNewGlobalHookOption::FireOnNewGlobalHook, &*opts);
             if g.is_null() {
-                world::drain();
                 return null_mut();
             }
             (*c).global.set(g);
@@ -778,7 +777,6 @@ impl SpiderMonkey {
                 define_testing_functions(cx, global.handle().into(), true, true);
             }
             mozjs::jsapi::LeaveRealm(cx, realm);
-            world::drain();
             c as *mut Context
         })
     }
