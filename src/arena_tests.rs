@@ -740,6 +740,27 @@ fn user_word_read_from_file() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// `hibernate_later` writes on a thread: a revive right away waits for it and sees the data,
+/// and after `wait_written` the file opens on its own (another process could map it).
+#[test]
+fn hibernate_later_writes_in_background() {
+    let path = snap_path("later");
+    let a = Arena::create().unwrap();
+    a.enter(|| a.set_root(Box::into_raw(Box::new(vec![7u64; 2_000_000])) as usize));
+    let h = a.hibernate_later(&path).unwrap();
+    let a = h.revive(&path).unwrap();
+    let v = unsafe { &*(a.root() as *const Vec<u64>) };
+    assert!(v.len() == 2_000_000 && v.iter().all(|&x| x == 7));
+    let h = a.hibernate_later(&snap_path("later2")).unwrap(); // full write to another file
+    h.wait_written().unwrap();
+    drop(h);
+    let a = Hibernated::open(&snap_path("later2")).unwrap().revive(&snap_path("later2")).unwrap();
+    assert_eq!(unsafe { &*(a.root() as *const Vec<u64>) }[1_999_999], 7);
+    drop(a);
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(snap_path("later2"));
+}
+
 /// Alloc/free throughput (`--ignored alloc_throughput --nocapture`): a mixed workload shaped
 /// like a tab's live blocks (mostly 16-256 B, some up to 4 KiB, a few 20-60 KiB), with a
 /// sliding window of 10k live blocks, then Vec growth by pushes. Prints ns per operation.

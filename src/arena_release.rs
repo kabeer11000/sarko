@@ -14,8 +14,7 @@ impl Arena {
     pub(super) fn release_later(mut self) -> Claim {
         let slot = self.slot();
         let job = Release(slot, std::mem::replace(&mut self.backing, Backing::Gone));
-        UNMAPPING[slot].fetch_add(1, Ordering::AcqRel);
-        CLOSING[slot].fetch_add(1, Ordering::AcqRel);
+        releasing(slot);
         static WORKER: Worker<Release> = std::sync::OnceLock::new();
         background(&WORKER, "arena-release", job);
         self.claim.take().unwrap()
@@ -47,6 +46,25 @@ pub(super) fn background<T: Send + 'static>(worker: &'static Worker<T>, name: &s
 static UNMAPPING: [AtomicU32; MAX_SLOTS] = [const { AtomicU32::new(0) }; MAX_SLOTS];
 static CLOSING: [AtomicU32; MAX_SLOTS] = [const { AtomicU32::new(0) }; MAX_SLOTS];
 
+/// Count a release of `slot` another thread finishes: `unmapped`, then `closed`.
+pub(super) fn releasing(slot: usize) {
+    UNMAPPING[slot].fetch_add(1, Ordering::AcqRel);
+    CLOSING[slot].fetch_add(1, Ordering::AcqRel);
+}
+
+pub(super) fn unmapped(slot: usize) {
+    UNMAPPING[slot].fetch_sub(1, Ordering::Release);
+}
+
+pub(super) fn closed(slot: usize) {
+    CLOSING[slot].fetch_sub(1, Ordering::Release);
+}
+
+/// A release (or background write) of `slot` is still running.
+pub(super) fn releasing_now(slot: usize) -> bool {
+    UNMAPPING[slot].load(Ordering::Acquire) > 0
+}
+
 /// Wait until `slot`'s address space is free (before mapping it again), or with `closed`
 /// also until the files it was mapped from are closed (before replacing one).
 pub(super) fn wait_released(slot: usize, closed: bool) {
@@ -65,9 +83,9 @@ unsafe impl Send for Release {}
 impl Drop for Release {
     fn drop(&mut self) {
         let open = unmap_backing(self.0, std::mem::replace(&mut self.1, Backing::Gone));
-        UNMAPPING[self.0].fetch_sub(1, Ordering::Release);
+        unmapped(self.0);
         drop(open);
-        CLOSING[self.0].fetch_sub(1, Ordering::Release);
+        closed(self.0);
     }
 }
 

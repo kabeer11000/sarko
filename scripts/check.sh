@@ -28,6 +28,7 @@ out=$("$browser" --selftest 2>&1)
 echo "$out" | grep -q "tab 0 pixels identical to parent: true" || fail "browser --selftest (tab 0 cross-process)"
 echo "$out" | grep -q "tab 2 pixels identical to parent: true" || fail "browser --selftest (tab 2 cross-process)"
 echo "$out" | grep -q "PASS swapped snapshots" || fail "browser --selftest (swapped snapshots load from their URLs)"
+echo "$out" | grep -q "PASS session checkpoint" || fail "browser --selftest (session checkpoint)"
 ok "browser --selftest"
 
 n=$("$browser" --selftest --jstest 2>&1 | grep -c "PASS")

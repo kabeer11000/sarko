@@ -72,18 +72,45 @@ impl App {
             self.tick_js();
             std::thread::sleep(Duration::from_millis(5));
         }
-        let mut out = format!("active\t{}\n", self.active);
-        for t in &self.tabs {
-            let snap = match &t.state {
-                State::Asleep(h) => h.user_word(SNAP_STAMP).map_or("-".into(), |s| format!("{}:{s:x}", h.slot())),
-                _ => "-".into(),
-            };
-            out += &format!("{snap}\t{}\t{}\n", t.hist, t.history.join("\u{1f}"));
-        }
+        let out = self.session_text(true);
         if let Err(e) = write_atomic(&self.dir.join("session.txt"), &out) {
             eprintln!("session: cannot write session.txt: {e}");
         }
         self.shell.profile.flush(); // history (chrome/profile.rs)
+    }
+
+    /// session.txt for the tabs as they are; `wait`: wait for snapshots still being written
+    /// (exit) instead of listing those tabs by URL (checkpoints).
+    fn session_text(&self, wait: bool) -> String {
+        let mut out = format!("active\t{}\n", self.active);
+        for t in &self.tabs {
+            let stamp = match &t.state {
+                State::Asleep(h) if wait => h.user_word(SNAP_STAMP).ok().map(|s| (h.slot(), s)),
+                State::Asleep(h) => h.user_word_now(SNAP_STAMP).map(|s| (h.slot(), s)),
+                _ => None,
+            };
+            let snap = stamp.map_or("-".into(), |(slot, s)| format!("{slot}:{s:x}"));
+            out += &format!("{snap}\t{}\t{}\n", t.hist, t.history.join("\u{1f}"));
+        }
+        out
+    }
+
+    /// Crash safety: rewrite session.txt (atomically) when it changed, at most every
+    /// CHECKPOINT, without hibernating anything: hibernated tabs by snapshot, the rest by URL
+    /// (they reload after a crash). Called from the browser loop; the exit still saves every
+    /// tab with `save_session`.
+    pub fn checkpoint_session(&mut self) {
+        const CHECKPOINT: Duration = Duration::from_secs(30);
+        static LAST: std::sync::Mutex<(Option<Instant>, String)> = std::sync::Mutex::new((None, String::new()));
+        let Ok(mut last) = LAST.lock() else { return };
+        if last.0.is_some_and(|t| t.elapsed() < CHECKPOINT) || self.tabs.is_empty() {
+            return;
+        }
+        let text = self.session_text(false);
+        if text != last.1 && write_atomic(&self.dir.join("session.txt"), &text).is_err() {
+            return;
+        }
+        *last = (Some(Instant::now()), text);
     }
 
     pub fn restore_session(&mut self) -> bool {
