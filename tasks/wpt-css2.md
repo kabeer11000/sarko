@@ -152,22 +152,54 @@ Bench `--quick --only load --no-net`, 11 alternating pairs, medians, base/new ms
 Cost on pages without inline box insets: one inset lookup per inline element at build;
 the analysis copy is only made when edges exist.
 
-## Order-dependent text tests (pre-existing, not this stream)
-A group of css-text tests (white-space-intrinsic-size-023, text-transform-fullwidth-011/012,
-trailing-other-space-separators-break-spaces-*, trailing-ideographic-space-*, segment-break-
-transformation-rules-*, line-break-loose/strict, text-autospace-*) change result with what the
-worker process rendered before, on the base build too. They look deterministic for one exe and
-one order, so they pass reruns "3/3" and still flip between builds. Evidence:
-white-space-intrinsic-size-023 renders identically on base and new when loaded alone (probe),
-passes on base when run first, and fails on base when white-space-intrinsic-size-022 runs
-before it (CJK fallback lines 20 vs 21 px). A dead 64 KB static added to a build flipped
-trailing-other-space-separators-break-spaces-009. The likely cause is process-global font
-fallback state (fontique/parley caches) changing which font a line's runs get. To compare
-builds, run the suspect list in one invocation in the same order on both exes, twice. Left
-for a text/fonts stream: make fallback choice independent of history.
+## 3. Rendering independent of document history
+Text rendered differently depending on what the process had rendered before (the lead saw
+css-text 769 and 1073 from two runs of one exe). Two causes, both process-global state that
+outlives a document:
+- **Fallback font order** (vendor/fontique `CommonData::register_fonts`): a font file's
+  families came back in HashMap order, keyed by FamilyId. Ids come from a process-global
+  counter (every document builds its own pack collection, so the ids grow with each document)
+  and the hash seed mixes in a code address (so the order also changed with the build).
+  `pack_font_ctx` uses that order for fallback lists: msyh.ttc holds Microsoft YaHei and
+  Microsoft YaHei UI (other vertical metrics), so CJK lines were 20 or 21 px tall by history.
+  Now the families come back in the order their first face appears in the file.
+- **Glyph atlas rasterization** (vendor/vello_common flatten.rs, vendor/glifo atlas/cache.rs,
+  glifo newly vendored): a cached glyph is rasterized into an atlas slot at absolute page
+  coordinates. The f32 conversion of flattened points and the tile-local coverage math rounded
+  differently with the slot's position, so the same glyph differed by one anti-aliasing step
+  (1 to 7 pixels per test) depending on which slot it got, i.e. on what was cached before.
+  Points are now snapped to a 1/1024 px grid (exact in f32 below 8192 px, so any whole-pixel
+  translation rasterizes identically; the shift is under 0.0005 px), and slot origins are
+  aligned to the rasterizer's 4 px tile (3 px of slack per slot axis). `SARKO_GLYPH_CACHE=0`
+  was the switch that isolated it: with the cache off both orders already matched.
+- Proof: css-text run with the manifest in normal and reversed order (`SARKO_WPT_MANIFEST`
+  pointing at a reversed copy, 4 workers): 0 differing tests (before: 18, all with
+  `@font-face`, and repeated runs of one order differed by 17). css-text 1075 -> 1146.
+- Six dirs (CSS2, css-text, flexbox, grid, overflow, display; 11757 tests, 4 workers), normal
+  vs reversed manifest: new build 8761 / 8761, 0 tests differ; base (master 7cf1de81) 8676 /
+  8681, 87 tests differ (71 css-text). New vs base: +85 (css-text 1074 -> 1146, overflow
+  +6, CSS2 +6, grid +1), 0 lost against base forward; against base reversed one
+  (text-autospace-no-001, a `!=` test of an unimplemented feature that base passed when its
+  fallback font differed).
+- Gates: `--selftest` identical, `--jstest` 0 FAIL, `--interaction` 0 failed, `--jsrevive`
+  PASS; vello_common `snapped_points_are_translation_invariant`.
+- Cost: snapping every flattened point (two adds, two multiplies; `f64::round` would be a libm
+  call). bench `--only render`, 8 alternating pairs, CPU raster medians base/new ms: article
+  5.01/5.13, cards 19.0/19.7, glass 17.5/18.8, panes-header 14.4/14.0 (frame totals +3 to +5%,
+  inside the +15% budget). `--only load` 11 pairs: totals within noise, arena identical.
+  ponytail: if the 2-4% CPU raster cost matters, snap only paths rasterized into the glyph
+  atlas (needs a flag through the strip generator).
+- Checked and not carrying state: the parley LayoutContext and FontContext (owned by each
+  document), parley_engine and harfrust (no process caches), the fontique query (explicit
+  family lists).
 
 ## Overlaps with other streams
 - caches: may touch text shaping caches; this stream vendors parley and parley_web
   (vendor/parley, vendor/parley_web) for inline box edges. Coordinate before both edit them.
 - spikes/blitz-arena/src/webstd/wpt/reftest.rs (reftest runner, shared with every WPT stream):
   reference cycles are skipped like wptrunner's `references_seen` (section 2).
+- Rendering (section 3): vendor/vello_common flatten.rs (every rasterized path) and newly
+  vendored vendor/glifo (glyph atlas). Render/perf streams touching the CPU rasterizer should
+  keep the snap and the slot alignment.
+- How to rerun the order check: write a reversed copy of tests/wpt/MANIFEST-reftest.txt and
+  point `SARKO_WPT_MANIFEST` at it (the runner orders tests by the manifest, not the filter).
