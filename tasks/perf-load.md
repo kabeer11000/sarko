@@ -451,8 +451,8 @@ rounds; new also carries the IDB/XHR JS changes): GitHub idle 15.5/20.6 -> 20.6/
 (identical sets; the 35 -> 82 reading was noise), wikipedia 103/150 -> 101/132, reddit 120/87
 -> 86/85, guardian 23/36 -> 8/68 (noisy). Loads overlap. Merged with the jstest invariant.
 - Base URL cached per tree generation + location (platform.js baseOf; Reddit 33 base walks).
-- Found: GitHub private memory 507 -> 740 MB against scripts/gate's stored baseline on both
-  builds (pre-existing since the baseline; bisect next). Wikipedia idle 100-150 ms/s vs Edge 19
+- GitHub private memory 507 -> 740 MB against scripts/gate's stored baseline: not a leak; the
+  baseline run (2bc2c6c4) never finished loading GitHub ("loaded": false), today it does. Wikipedia idle 100-150 ms/s vs Edge 19
   remains the top idle target.
 
 ## 2026-12-24: load-time experiments (lead), not landed

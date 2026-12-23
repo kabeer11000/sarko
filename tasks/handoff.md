@@ -10,8 +10,10 @@
 - Code-health audit: tasks/code-health.md (9 files over 800 lines, splits proposed, not done).
 - Measured, not landed: background JS compile (GitHub load -27%, races SpiderMonkey world
   statics), modulepreload (slower). tasks/perf-load.md "load-time experiments".
-- Open findings: GitHub private memory 507 -> 740 MB vs the gate baseline (pre-existing, bisect);
-  Wikipedia idle 108 vs Edge 19 needs compositor-driven animations; loads are CPU-bound (JS
+- GitHub private memory 507 -> 740 MB vs the gate baseline: the baseline never finished loading
+  GitHub ("loaded": false); not a leak. Refresh the baseline (--save-baseline) on a quiet run.
+- Open findings: Wikipedia idle 108 vs Edge 19 needs compositor-driven animations; loads are
+  CPU-bound (JS
   compile ~21% of GitHub's load).
 - WebRTC reference from the owner (tailrtc, AGPL: owner decision before porting): backlog.md.
 - C: 19 GB free (under the 25 GB floor): finished-stream dirs compositor-layers (5.0 GB),
