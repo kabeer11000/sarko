@@ -1407,10 +1407,20 @@ impl ElementCx<'_, '_> {
             }
 
             // Render text
+            // sarko patch: a multi-line control strokes only the lines that can show through its
+            // box (one box height of margin each way for glyphs overflowing their line box). It
+            // stroked every line of its text each frame: a long textarea cost a full repaint of
+            // all its text per keystroke. The control clips to its box, so the pixels are equal.
+            let span = self.frame.padding_box().height();
+            let (top, bottom) = (scroll_y - span, scroll_y + 2.0 * span);
+            let visible = |line: &parley::Line<'_, blitz_dom::node::TextBrush>| {
+                let m = line.metrics();
+                !input_data.is_multiline || ((m.block_max_coord as f64) >= top && (m.block_min_coord as f64) <= bottom)
+            };
             let mut draw_text_context = self.context.draw_text_context.borrow_mut();
             crate::text::stroke_text(
                 scene,
-                input_data.editor.try_layout().unwrap().lines(),
+                input_data.editor.try_layout().unwrap().lines().filter(visible),
                 self.context.dom,
                 transform,
                 TextPaintOptions {

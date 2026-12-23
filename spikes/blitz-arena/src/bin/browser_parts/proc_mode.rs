@@ -6,13 +6,13 @@
 //! process rasters with the chrome (ipc/scene.rs); without one, CPU pixels in shared memory
 //! composed under the chrome (tasks/process2.md).
 
-use super::{cursor_style, dom_key, letter};
+use super::{cursor_style, dom_key, letter, take_input, KeyInput, Seg};
 use blitz_arena::engine::*;
 use blitz_arena::input::{CursorIcon, Mods};
 use blitz_arena::ipc::tabs::Tabs;
 use blitz_arena::ipc::os::Sandbox;
 use blitz_arena::ipc::{mods_to_bits, Msg};
-use minifb::{Key, KeyRepeat, MouseButton, MouseMode, Window};
+use minifb::{Key, MouseButton, MouseMode, Window};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -204,7 +204,7 @@ fn present_gpu(window: &mut Window, app: &mut App, tabs: &Tabs, chrome_changed: 
     }
 }
 
-pub fn run(mut window: Window, mut app: App, input: std::rc::Rc<std::cell::RefCell<Vec<u32>>>, mut tabs: Tabs) {
+pub fn run(mut window: Window, mut app: App, input: KeyInput, mut tabs: Tabs) {
     gpu_renderer(&window, &mut app, &mut tabs);
     if std::env::args().any(|a| a == "--fresh") || !tabs.restore_session() {
         tabs.open(HOME);
@@ -247,8 +247,16 @@ pub fn run(mut window: Window, mut app: App, input: std::rc::Rc<std::cell::RefCe
         let alt = window.is_key_down(Key::LeftAlt) || window.is_key_down(Key::RightAlt);
         let mods = mods_to_bits(Mods { ctrl, shift, alt });
         let i = tabs.active;
-        let chars: Vec<u32> = std::mem::take(&mut *input.borrow_mut());
-        let typed: String = chars.into_iter().filter_map(char::from_u32).filter(|c| !c.is_control()).collect();
+        // ponytail: process mode keeps text before keys within a turn (the in-process loop keeps
+        // their order); per-segment dispatch here if mixed batches ever misorder.
+        let (mut typed, mut downs, mut ups) = (String::new(), Vec::new(), Vec::new());
+        for seg in take_input(&input) {
+            match seg {
+                Seg::Text(t) => typed.push_str(&t),
+                Seg::Down(k) => downs.push(k),
+                Seg::Up(k) => ups.push(k),
+            }
+        }
         if auth.is_none() {
             if let Some((i, ch)) = tabs.auth_challenges().into_iter().next() {
                 // The status line shows the active tab's note (mirror).
@@ -275,7 +283,7 @@ pub fn run(mut window: Window, mut app: App, input: std::rc::Rc<std::cell::RefCe
         } else if !ctrl && !alt && !typed.is_empty() {
             tabs.send(i, &Msg::Text { text: typed, mods });
         }
-        for key in window.get_keys_pressed(KeyRepeat::Yes) {
+        for key in downs {
             app.chrome_dirty = true;
             if let Some((ti, ch, secret)) = &mut auth {
                 match key {
@@ -348,7 +356,7 @@ pub fn run(mut window: Window, mut app: App, input: std::rc::Rc<std::cell::RefCe
             }
         }
         if app.edit.is_none() {
-            for key in window.get_keys_released() {
+            for key in ups {
                 if let Some((k, c)) = dom_key(key) {
                     tabs.send(i, &Msg::KeyUp { key: k.into(), code: c.into(), mods });
                 }
