@@ -64,6 +64,10 @@
 - tab-economy r4 d1a22736: images stay encoded in the arena, decoded at paint time at display size into an
   outside cache (256 MB, 5 s sweep): wikipedia 7.6 MB pixels -> 0, guardian snapshot 117 -> 107 MB.
   Undecodable body now fires load (was error). SARKO_LAZY_IMAGES=0 for A/B.
+- perf-js r5 5a2d185e (delazifications into the stencil cache: repeat-load first calls 5-10x faster; SM knobs
+  read once outside arenas). b1facd8a: bench defaults SARKO_DATA to %LOCALAPPDATA%/sarko-bench (it wrote
+  into the owner's profile). recaptcha r4 15017f2e (WASM survives cross-process revive, huge memory off =
+  explicit bounds checks; constructor arity; worker env + MessagePort transfer: workers/messaging 330 -> 424).
 - Owner approved perf tricks (tasks/perf-rules.md): streams tab-economy (background tabs, image
   decode/discard, template arena) and caches (page-script stencils, process-wide glyph/shaping caches,
   struct shrinking, timer coalescing). Content blocking needs owner approval.
