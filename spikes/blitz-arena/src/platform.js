@@ -1254,10 +1254,21 @@
   });
   // Document base URL (HTML 2.4.1): the first <base href> in tree order parsed against the
   // fallback base URL (the document URL; inert documents use the window's), else the fallback.
-  const baseOf = (doc) => {
+  // The window's document caches it per tree generation (op 920, which also counts attribute
+  // changes) and location (pushState): URL resolution asks on every src/href read (Reddit: 33
+  // walks per load).
+  let baseGen = -1, baseHref = '', baseLoc = '';
+  const treeGen = globalThis.__sarko_webstd.N.bind(null, 920); // webstd/observers.js deletes the handle later
+  const findBase = (doc) => {
     const b = doc && typeof doc.querySelector === 'function' ? doc.querySelector('base[href]') : null;
     if (b) try { return new URL(b.getAttribute('href'), location.href).href; } catch (e) { /* fallback */ }
     return location.href;
+  };
+  const baseOf = (doc) => {
+    if (doc !== document) return findBase(doc);
+    const gen = treeGen(), loc = location.href;
+    if (gen !== baseGen || loc !== baseLoc) { baseGen = gen; baseLoc = loc; baseHref = findBase(doc); }
+    return baseHref;
   };
   // <base>.href (HTML 4.2.3): resolved against the fallback base URL, not the document base URL.
   Object.defineProperty(globalThis.HTMLBaseElement.prototype, 'href', {

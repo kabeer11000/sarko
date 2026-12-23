@@ -311,7 +311,7 @@ Checks: WPT shadow-dom 9027/9686, identical to a build of the same tree without 
 focus-within-shadow, click-focus-slot-ancestor, active-element test-002) pass on 7ef4b3ae
 and fail on master since then, independent of this change.
 
-### 14. Web-font loads recascaded the whole document (UNCOMMITTED, in the worktree)
+### 14. Web-font loads recascaded the whole document (merged to master 2026-12-24)
 `BaseDocument` (document.rs, after registering a web font) hinted the root with
 `recascade_subtree` because font-relative units may have used the fallback face. Stylo
 already flags every style that queried font metrics (`DEPENDS_ON_SELF_FONT_METRICS` /
@@ -444,3 +444,13 @@ profile what a forced reflow spends after a DOM insertion (first style of new su
    or script scheduling); panes scroll p95 37.3 -> 37.3, idle 1185 -> 1048. No regression shown.
    Idle CPU over Edge remains on wikipedia (372 vs 19), guardian, bing, panes, youtube: the
    next idle targets (profile with SARKO_PROF_MAIN_DELAY as for Reddit).
+
+## 2026-12-24: item 14 landed (lead)
+Idle A/B re-run natively (gate replay, github/guardian/wikipedia/reddit, base/new alternating, 2
+rounds; new also carries the IDB/XHR JS changes): GitHub idle 15.5/20.6 -> 20.6/15.5 ms/s
+(identical sets; the 35 -> 82 reading was noise), wikipedia 103/150 -> 101/132, reddit 120/87
+-> 86/85, guardian 23/36 -> 8/68 (noisy). Loads overlap. Merged with the jstest invariant.
+- Base URL cached per tree generation + location (platform.js baseOf; Reddit 33 base walks).
+- Found: GitHub private memory 507 -> 740 MB against scripts/gate's stored baseline on both
+  builds (pre-existing since the baseline; bisect next). Wikipedia idle 100-150 ms/s vs Edge 19
+  remains the top idle target.
