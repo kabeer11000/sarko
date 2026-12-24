@@ -3,45 +3,65 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Download - Sarko</title>
-<meta name="description" content="Alpha builds of Sarko for Windows 10 and 11, x64.">
+<title>Download - The Sarko Project</title>
+<meta name="description" content="Download alpha builds of Sarko for Windows 10 and 11.">
 <meta name="color-scheme" content="light">
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/style.css?v=e108d43d">
+<script src="/mobile.js" defer></script>
+<link rel="stylesheet" href="/style.css?v=e8d7464d">
 </head>
 <body>
 <header>
-<a class="brand" href="/"><img src="/logo.svg" alt="" width="28" height="28">The Sarko Project</a>
+<a class="brand" href="/"><img src="/logo.svg" alt="" width="22" height="22">The Sarko Project</a>
+<span class="header-actions"><a class="button" target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko">GitHub</a><a class="button primary" href="/download/">Download</a></span>
 </header>
 <div class="layout">
-<nav aria-label="Main"><a href="/">Home</a> <a href="/download/" aria-current="page">Download</a> <a href="/docs/">Documentation</a> <a href="/status/">Status</a> <a href="https://github.com/kabeer11000/sarko">Source code</a></nav>
+<nav aria-label="Main"><a href="/">Home</a> <a href="/download/" aria-current="page">Download</a> <a href="/docs/">Documentation</a> <a href="/status/">Status</a> <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko">Source code</a></nav>
 <main>
 <h1>Download</h1>
-<p>Alpha builds for Windows 10 and 11, x64. Expect broken sites.</p>
-<p><a href="https://github.com/kabeer11000/sarko/releases/latest">Latest release</a> &middot; <a href="https://github.com/kabeer11000/sarko/releases">All releases</a></p>
+<p class="mobile-note">Sarko is a desktop browser for Windows and cannot be installed on phones or tablets. Open <strong>sarko.kabeers.network/download</strong> on your computer to download it.</p>
+<p>Sarko is in alpha. Builds are published for Windows 10 and 11 (x64) and update automatically once installed.</p>
+<p><a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko/releases/latest">Download the latest release</a> &middot; <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko/releases">Release history</a></p>
 
-<h2>Install</h2>
+<h2>System requirements</h2>
+<ul>
+<li>Windows 10 or Windows 11, 64-bit (x64)</li>
+<li>A GPU with Vulkan or DirectX 12 support. Without one, Sarko can render in software (see below).</li>
+</ul>
+
+<h2>Installation</h2>
 <ol>
-<li>Download <code>sarko-&lt;version&gt;-windows-x64.zip</code> from the release.</li>
-<li>Unzip it anywhere and run <code>sarko.exe</code>.</li>
+<li>Download <code>sarko-&lt;version&gt;-windows-x64.zip</code> from the latest release.</li>
+<li>Extract the archive to any folder.</li>
+<li>Run <code>sarko.exe</code>.</li>
 </ol>
-<p>Installed copies update themselves on the next start. A GPU with Vulkan or DirectX 12 is recommended; without one, set <code>SARKO_RENDER=cpu</code>.</p>
+<p>Sarko checks for updates in the background and applies them the next time it starts.</p>
 
-<h2>Options</h2>
+<h2>Configuration</h2>
 <table>
-<tr><td><code>--fresh</code></td><td>Start without restoring the last session</td></tr>
-<tr><td><code>SARKO_PROCESS=1</code></td><td>One sandboxed process per tab</td></tr>
-<tr><td><code>SARKO_RENDER=cpu</code></td><td>Software rendering</td></tr>
-<tr><td><code>SARKO_SCALE=1.5</code></td><td>Display scale override</td></tr>
-<tr><td><code>SARKO_DATA=&lt;folder&gt;</code></td><td>Profile folder</td></tr>
-<tr><td><code>SARKO_TELEMETRY=0</code></td><td>Turn off usage statistics</td></tr>
+<thead><tr><th>Option</th><th>Effect</th></tr></thead>
+<tbody>
+<tr><td><code>--fresh</code></td><td>Start without restoring the previous session.</td></tr>
+<tr><td><code>SARKO_PROCESS=1</code></td><td>Run each tab in its own sandboxed process.</td></tr>
+<tr><td><code>SARKO_RENDER=cpu</code></td><td>Use software rendering instead of the GPU.</td></tr>
+<tr><td><code>SARKO_SCALE=1.5</code></td><td>Override the display scale factor.</td></tr>
+<tr><td><code>SARKO_DATA=&lt;folder&gt;</code></td><td>Store the profile in a different folder.</td></tr>
+<tr><td><code>SARKO_TELEMETRY=0</code></td><td>Disable usage statistics.</td></tr>
+</tbody>
 </table>
 
-<h2>Usage statistics</h2>
-<p>Release builds send anonymous start times, crash locations and error counts. They never send URLs, page content or anything you type. Turn this off in Settings or with <code>SARKO_TELEMETRY=0</code>.</p>
+<h2>Privacy</h2>
+<p>Release builds send anonymous usage statistics: start-up times, crash locations and error counts. They never include URLs, page content or anything you type. Usage statistics can be turned off in Settings or with <code>SARKO_TELEMETRY=0</code>.</p>
 
-<h2>Notes</h2>
-<p>Hibernated tabs are tied to the build that wrote them; after an update they reload from their URL. Report problems on the <a href="https://github.com/kabeer11000/sarko/issues">issue tracker</a>.</p>
+<h2>Known limitations</h2>
+<ul>
+<li>Some sites render incorrectly or fail to load. See the <a href="/status/">status page</a> for current coverage.</li>
+<li>Hibernated tabs are tied to the build that saved them. After an update they reload from their URL.</li>
+<li>Builds for Linux and macOS are not yet available.</li>
+</ul>
+
+<h2>Reporting problems</h2>
+<p>File an issue on the <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko/issues">issue tracker</a> with the Sarko version, the URL of the affected page and the steps to reproduce the problem.</p>
 <footer>&copy; 2026 Kabeers Network and the Sarko Project authors.</footer>
 </main>
 </div>

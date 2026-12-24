@@ -4,33 +4,56 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Sarko Project</title>
-<meta name="description" content="Sarko is a web browser engine written in Rust. Any tab can be hibernated to disk and revived in milliseconds.">
+<meta name="description" content="Sarko is a web browser engine built around instant tab hibernation: a tab's full state is saved to disk and restored in milliseconds.">
 <meta name="color-scheme" content="light">
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/style.css?v=e108d43d">
+<script src="/mobile.js" defer></script>
+<link rel="stylesheet" href="/style.css?v=e8d7464d">
 </head>
 <body>
 <header>
-<a class="brand" href="/"><img src="/logo.svg" alt="" width="28" height="28">The Sarko Project</a>
+<a class="brand" href="/"><img src="/logo.svg" alt="" width="22" height="22">The Sarko Project</a>
+<span class="header-actions"><a class="button" target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko">GitHub</a><a class="button primary" href="/download/">Download</a></span>
 </header>
 <div class="layout">
-<nav aria-label="Main"><a href="/" aria-current="page">Home</a> <a href="/download/">Download</a> <a href="/docs/">Documentation</a> <a href="/status/">Status</a> <a href="https://github.com/kabeer11000/sarko">Source code</a></nav>
+<nav aria-label="Main"><a href="/" aria-current="page">Home</a> <a href="/download/">Download</a> <a href="/docs/">Documentation</a> <a href="/status/">Status</a> <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko">Source code</a></nav>
 <main>
 <h1>Sarko</h1>
-<p>A web browser engine written in Rust. Any tab can be hibernated to disk and revived in a few milliseconds, in the same process or in a different one.</p>
+<p>Sarko is a web browser engine built around instant tab hibernation. A tab's complete state can be saved to disk and restored in a few milliseconds, in the same process or in a new one, without reloading anything from the network.</p>
+<img class="hero" src="/hero.webp" width="1112" height="536" alt="A browser window lifted by two rockets">
+
+<h2>Why hibernation</h2>
+<p>Browsers reclaim memory from background tabs by discarding them. Returning to a discarded tab reloads it from the network, and anything not saved by the page itself is lost: scroll position, form input, media position, application state.</p>
+<p>Sarko suspends tabs instead. A hibernated tab releases all of its memory, and when it is selected again it continues exactly where it stopped.</p>
 
 <h2>How it works</h2>
-<p>Each tab allocates everything it owns, from the DOM and styles to the JavaScript heap and compiled code, inside one memory arena at a fixed address. Hibernating writes the arena's used pages to a file. Reviving maps the file back at the same address, so every pointer is still valid and the page continues where it stopped, with its scroll position, form input, timers and running scripts.</p>
-<p>A hibernated tab uses no memory. The same mechanism handles back and forward navigation and session restore.</p>
+<p>Each tab allocates everything it owns, including the DOM, styles, layout, the JavaScript heap and compiled code, inside a single memory region at a fixed address. Hibernating writes the region's used pages to a file. Restoring maps that file back at the same address, so every internal pointer remains valid and no state needs to be rebuilt. The same mechanism provides instant back and forward navigation and session restore. The <a href="/docs/">documentation</a> describes the design in detail.</p>
 
-<h2>State</h2>
-<p>Alpha. Runs on Windows 10 and 11 (x64); Linux and macOS are in development. Sarko is an independent engine, not based on Chromium or Firefox. It builds on Blitz, Stylo, Taffy, Parley, Vello, wgpu and SpiderMonkey.</p>
+<h2>Project status</h2>
+<p>Sarko is in alpha and is not yet suitable for everyday browsing. Builds are available for Windows 10 and 11 (x64); Linux and macOS ports are in progress. Current conformance results and measurements are on the <a href="/status/">status page</a>.</p>
 
+<aside class="promo" aria-label="Panes">
+<a target="_blank" rel="noopener" href="https://panes.kabeers.network/"><img src="/panes.webp" width="1000" height="594" alt="The Panes website: a browser that lays tabs out as cards on a canvas" loading="lazy"></a>
+<div class="promo-body">
+<p class="promo-kicker">Browsers moving to Sarko</p>
+<h2>Panes, a browser that lays your tabs out on a canvas</h2>
+<p>Panes is a browser for Windows and Mac, now in public beta. Every tab can become a card on one canvas, with notes, split view, Spaces, a built-in ad blocker and an assistant that can run on your own computer. It runs on Electron today and will move to Sarko as its engine; its tabs have already run on Sarko in testing.</p>
+<p>We are also building <strong>Oddspace</strong>, a native browser that carries over what we learned from Panes and runs on Sarko from the start.</p>
+<figure class="promo-figure"><img src="/oddspace.webp" width="909" height="618" alt="Oddspace prototype: a canvas of tab cards layered over the page being read" loading="lazy"><figcaption>An early Oddspace prototype: the canvas opens as a layer over the page you are reading.</figcaption></figure>
+<p><a class="button primary" target="_blank" rel="noopener" href="https://panes.kabeers.network/">Try the Panes beta</a></p>
+</div>
+</aside>
+
+<h2>Get involved</h2>
 <ul>
-<li><a href="/download/">Download the latest alpha</a></li>
-<li><a href="/docs/">Read the documentation</a></li>
-<li><a href="/status/">See conformance and measurements</a></li>
+<li><a href="/download/">Download</a> the latest alpha build.</li>
+<li>Read the <a href="/docs/">documentation</a> to build from source or embed the engine.</li>
+<li>Browse the <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko">source code</a>.</li>
+<li>Report problems on the <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko/issues">issue tracker</a>.</li>
 </ul>
+
+<h2>Acknowledgements</h2>
+<p>Sarko is an independent engine written in Rust. It is built on <a target="_blank" rel="noopener" href="https://github.com/DioxusLabs/blitz">Blitz</a>, <a target="_blank" rel="noopener" href="https://github.com/servo/stylo">Stylo</a>, <a target="_blank" rel="noopener" href="https://github.com/DioxusLabs/taffy">Taffy</a>, <a target="_blank" rel="noopener" href="https://github.com/linebender/parley">Parley</a>, <a target="_blank" rel="noopener" href="https://github.com/linebender/vello">Vello</a>, <a href="https://wgpu.rs/">wgpu</a> and <a href="https://spidermonkey.dev/">SpiderMonkey</a>, and is grateful to the people who maintain them.</p>
 <footer>&copy; 2026 Kabeers Network and the Sarko Project authors.</footer>
 </main>
 </div>

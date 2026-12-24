@@ -13,10 +13,15 @@ a { color: var(--link); text-decoration: none; }
 a:hover { text-decoration: underline; }
 a:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 
-header { border-bottom: 1px solid var(--line); padding: 0.9rem 1.5rem; }
-.brand { display: inline-flex; align-items: center; gap: 0.75rem; color: var(--ink); font-size: 1.25rem; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; position: sticky; top: 0; z-index: 10; background: #fff; border-bottom: 1px solid var(--line); padding: 0.45rem 1.5rem; }
+.brand { display: inline-flex; white-space: nowrap; align-items: center; gap: 0.6rem; color: var(--ink); font-size: 1.05rem; }
 .brand:hover { text-decoration: none; }
 .brand img { display: block; }
+.header-actions { display: flex; gap: 0.5rem; }
+.button { display: inline-block; padding: 0.3rem 0.85rem; border: 1px solid var(--line); border-radius: 4px; color: var(--ink); font-size: 0.875rem; font-weight: 600; }
+.button:hover { text-decoration: none; background: var(--soft); }
+.button.primary { background: var(--link); border-color: var(--link); color: #fff; }
+.button.primary:hover { background: #1765cc; border-color: #1765cc; }
 
 .layout { display: grid; grid-template-columns: 13rem minmax(0, 46rem); gap: 3rem; padding: 0 1.5rem; }
 nav { display: flex; flex-direction: column; align-self: start; padding-top: 2rem; font-size: 0.925rem; }
@@ -37,18 +42,46 @@ pre { background: var(--soft); padding: 0.9rem 1rem; overflow-x: auto; line-heig
 pre code { background: none; padding: 0; font-size: 1em; }
 
 table { width: 100%; border-collapse: collapse; font-size: 0.925rem; }
+th { text-align: left; font-weight: 600; font-size: 0.85rem; color: var(--muted); padding: 0.5rem 0.75rem 0.5rem 0; border-bottom: 1px solid var(--line); }
+th:last-child { padding-right: 0; }
 td { padding: 0.5rem 0.75rem 0.5rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 td:last-child { padding-right: 0; }
 .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
+.hero { display: block; width: 100%; max-width: 32rem; height: auto; margin: 1.5rem auto 0.5rem; }
+.promo { margin: 2.5rem 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+.promo img { display: block; width: 100%; height: auto; border-bottom: 1px solid var(--line); }
+.promo-body { padding: 1.25rem 1.5rem 1.5rem; }
+.promo-body h2 { margin: 0 0 0.5rem; }
+.promo-body p:last-child { margin: 0; }
+.promo-kicker { margin: 0 0 0.25rem; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.promo .button.primary:hover { text-decoration: none; }
+.promo-figure { margin: 0 0 1.25rem; }
+.promo .promo-figure img { border: 0; border-radius: 6px; }
+.promo-figure figcaption { margin-top: 0.4rem; font-size: 0.85rem; color: var(--muted); }
+.meta { color: var(--muted); font-size: 0.9rem; }
 .toc { display: flex; flex-wrap: wrap; gap: 0 1rem; font-size: 0.925rem; }
 
 footer { margin-top: 4rem; padding: 1.25rem 0 2rem; border-top: 1px solid var(--line); font-size: 0.85rem; color: var(--muted); }
 
 @media (max-width: 48rem) {
-  .layout { grid-template-columns: 1fr; gap: 0; }
-  nav { flex-direction: row; flex-wrap: wrap; padding-top: 0.75rem; border-bottom: 1px solid var(--line); }
+  .layout { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0 1rem; }
+  header { padding: 0.45rem 1rem; }
+  nav { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; padding-top: 0.5rem; border-bottom: 1px solid var(--line); scrollbar-width: none; }
   nav a { border-left: 0; border-bottom: 3px solid transparent; padding: 0.4rem 0.6rem; }
   nav a[aria-current="page"] { border-bottom-color: var(--link); }
   h1 { font-size: 1.6rem; }
+}
+.mobile-note { display: none; border-left: 3px solid var(--link); background: var(--soft); padding: 0.75rem 1rem; }
+.mobile .mobile-note { display: block; }
+dialog.send-to-pc { max-width: 22rem; border: 1px solid var(--line); border-radius: 8px; padding: 1.25rem; color: var(--ink); }
+dialog.send-to-pc::backdrop { background: rgba(32, 33, 36, 0.5); }
+dialog.send-to-pc h2 { margin: 0 0 0.5rem; }
+.send-url { font-family: "Plex Mono", ui-monospace, monospace; font-size: 0.875rem; background: var(--soft); padding: 0.5rem 0.75rem; word-break: break-all; }
+.send-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+button.button { font: inherit; font-size: 0.875rem; font-weight: 600; cursor: pointer; background: #fff; }
+button.button.primary { background: var(--link); }
+
+@media (max-width: 26rem) {
+  .header-actions .button:not(.primary) { display: none; }
 }
