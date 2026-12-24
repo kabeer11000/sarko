@@ -1403,13 +1403,13 @@ pub fn profile_seed(dir: &std::path::Path) -> u64 {
 
 /// Initialise Stylo/Parley/Vello lazy globals inside the statics arena (slot 0), which is
 /// never freed or hibernated, so no tab arena ever hosts them.
-/// SARKO_PARALLEL_STYLE=1 runs big restyles on Stylo's thread pool. Off by default: it
-/// crashes on Google Maps (tasks/parallel.md).
+/// Big restyles run on Stylo's thread pool (tasks/parallel.md); SARKO_PARALLEL_STYLE=0 keeps
+/// them on the page thread.
 fn style_threading() -> blitz_dom::StyleThreading {
-    if std::env::var_os("SARKO_PARALLEL_STYLE").is_some_and(|v| v == "1") {
-        blitz_dom::StyleThreading::Parallel
-    } else {
+    if std::env::var_os("SARKO_PARALLEL_STYLE").is_some_and(|v| v == "0") {
         blitz_dom::StyleThreading::Sequential
+    } else {
+        blitz_dom::StyleThreading::Parallel
     }
 }
 

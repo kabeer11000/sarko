@@ -798,7 +798,7 @@ impl Arena {
 
     fn unmap(&mut self) {
         quiesce();
-        debug_assert_eq!(shared::held(self.slot()), 0, "a thread still caches blocks of this arena");
+        assert_eq!(shared::held(self.slot()), 0, "a thread still caches blocks of this arena");
         drop(unmap_backing(self.slot(), std::mem::replace(&mut self.backing, Backing::Gone)));
     }
 }

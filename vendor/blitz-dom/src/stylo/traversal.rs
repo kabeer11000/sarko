@@ -142,7 +142,6 @@ impl crate::document::BaseDocument {
         if token.should_traverse() {
             // Style the elements, resolving their data
             let mut traverser = RecalcStyle::new(context);
-            traverser.arena = SARKO_STYLE_ARENA.get().map_or(0, |a| (a.current)()); // sarko patch
             // `Sequential` bypasses Stylo's global pool. See `StyleThreading`.
             let parallel = matches!(self.style_threading, StyleThreading::Parallel);
             let _traversal_lock = parallel.then(|| {
@@ -155,6 +154,8 @@ impl crate::document::BaseDocument {
             // sarko patch: see `StyleArena`.
             match SARKO_STYLE_ARENA.get().filter(|_| rayon_pool.is_some()) {
                 Some(a) => {
+                    // Only this arm flushes, so only its elements may use `inside`.
+                    traverser.arena = Some((a.current)());
                     let mut token = Some(token);
                     (a.outside)(&mut || {
                         // A drop guard, so a panicking traversal flushes too.
@@ -317,8 +318,8 @@ pub struct RecalcStyle<'a> {
     /// because their style changed during this traversal.
     nodes_needing_style_image_flush: Mutex<Vec<NodeId>>,
     newly_hidden_nodes: Mutex<Vec<NodeId>>,
-    /// sarko patch: `StyleArena::current` of the thread that started the traversal.
-    arena: usize,
+    /// sarko patch: `StyleArena::current` of the thread that started a parallel traversal.
+    arena: Option<usize>,
 }
 
 impl<'a> RecalcStyle<'a> {
@@ -327,7 +328,7 @@ impl<'a> RecalcStyle<'a> {
             context,
             nodes_needing_style_image_flush: Mutex::new(Vec::new()),
             newly_hidden_nodes: Mutex::new(Vec::new()),
-            arena: 0,
+            arena: None,
         }
     }
 }
@@ -342,8 +343,8 @@ impl<'dom> DomTraversal<BlitzNode<'dom>> for RecalcStyle<'_> {
     ) {
         // sarko patch: a pool worker allocates in the document's memory for this element.
         let mut note_child = note_child;
-        match SARKO_STYLE_ARENA.get() {
-            Some(a) => (a.inside)(self.arena, &mut || self.sarko_preorder(context, node, &mut note_child)),
+        match SARKO_STYLE_ARENA.get().zip(self.arena) {
+            Some((a, slot)) => (a.inside)(slot, &mut || self.sarko_preorder(context, node, &mut note_child)),
             None => self.sarko_preorder(context, node, &mut note_child),
         }
     }
