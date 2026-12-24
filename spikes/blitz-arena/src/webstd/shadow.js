@@ -200,4 +200,29 @@
     enumerable: true,
     configurable: true,
   });
+  // adoptedStyleSheets of shadow roots: a sheet's text is registered once (op 912) and each
+  // root names it (op 913, shadow/html.rs) instead of holding its own <style> copy, which cost
+  // ~2 ms and ~200 KB per root for a 100 KB sheet (tests/adopted-bench.html) and was a child
+  // the root's innerHTML removed. document.adoptedStyleSheets keeps platform.js's <style>.
+  // ponytail: assignment only, as before; ObservableArray push/splice when a site needs it.
+  const CSS = W.CSSStyleSheet.prototype;
+  const key = (sheet) => (sheet.__sarko_key ??= N(912, sheet._css));
+  const adopt = (r) => N(913, r.__sarko_id, (r.__adopted || []).map(key).join(','));
+  const sync = CSS._sync;
+  CSS._sync = function () {
+    this.__sarko_key = undefined;
+    sync.call(this);
+    for (const r of this.__sarko_roots || []) adopt(r);
+  };
+  Object.defineProperty(SRP, 'adoptedStyleSheets', {
+    get() { return this.__adopted || []; },
+    set(list) {
+      for (const sheet of this.__adopted || []) sheet.__sarko_roots && sheet.__sarko_roots.delete(this);
+      this.__adopted = Array.from(list || []);
+      for (const sheet of this.__adopted) (sheet.__sarko_roots ??= new Set()).add(this);
+      adopt(this);
+    },
+    enumerable: true,
+    configurable: true,
+  });
 })();

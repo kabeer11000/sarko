@@ -153,15 +153,21 @@ const SELECTORS: &str = "{ const box = document.body.appendChild(document.create
 /// Shadow sheets shared across host tags (shadow/styles.rs): which element carries which piece
 /// lives in the tab arena. In the child the first carrier leaves (its piece must move to the
 /// copy in the other host type) and a third type adopts the same sheet (it must reuse the
-/// revived shared piece and get its own host piece).
+/// revived shared piece and get its own host piece). An adopted constructable sheet (op 912/913:
+/// its text registered once in the arena) must style a host made after the revive too.
 const SHADOW: &str = "{ const css = ':host { display: block; width: 5px } p { color: rgb(9, 8, 7) }';
   const def = (t) => customElements.define(t, class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<style>' + css + '</style><p>t</p>'; } });
   def('x-rv-a'); def('x-rv-b'); def('x-rv-c');
   const a = document.body.appendChild(document.createElement('x-rv-a')), b = document.body.appendChild(document.createElement('x-rv-b'));
   const ok = (el) => getComputedStyle(el.shadowRoot.querySelector('p')).color === 'rgb(9, 8, 7)' && getComputedStyle(el).width === '5px';
-  globalThis.__shadowPre = () => (ok(a) && ok(b) ? 1 : 0);
+  const sheet = new CSSStyleSheet(); sheet.replaceSync(':host { display: block; width: 7px } p { color: rgb(1, 2, 3) }');
+  customElements.define('x-rv-d', class extends HTMLElement { constructor() { super(); const r = this.attachShadow({ mode: 'open' }); r.adoptedStyleSheets = [sheet]; r.innerHTML = '<p>t</p>'; } });
+  const d = document.body.appendChild(document.createElement('x-rv-d'));
+  const okd = (el) => getComputedStyle(el.shadowRoot.querySelector('p')).color === 'rgb(1, 2, 3)' && getComputedStyle(el).width === '7px';
+  globalThis.__shadowPre = () => (ok(a) && ok(b) && okd(d) ? 1 : 0);
   globalThis.__shadowCheck = () => { a.remove(); const c = document.body.appendChild(document.createElement('x-rv-c'));
-    const r = ok(b) && ok(c); if (!r) console.log('shadow sheets: ' + ok(b) + ' ' + ok(c)); return r ? 1 : 0; }; }";
+    const e = document.body.appendChild(document.createElement('x-rv-d'));
+    const r = ok(b) && ok(c) && okd(d) && okd(e); if (!r) console.log('shadow sheets: ' + ok(b) + ' ' + ok(c) + ' adopted ' + okd(d) + ' ' + okd(e)); return r ? 1 : 0; }; }";
 
 /// Live child lists (platform.js, blitz-dom SARKO_LIVE_KIDS): the node flag, the pending
 /// changes and the lists live in the tab arena; a list captured before hibernation must follow

@@ -60,6 +60,30 @@ body { font-family: sans-serif; margin: 20px }
     box.remove();
     check('querySelector of custom element tags matches a tree walk' + (bad && ' (' + bad + ')'), !bad);
   }
+  {
+    // adoptedStyleSheets on shadow roots (shadow/html.rs ops 912/913): the sheet applies, is no
+    // child of the root (innerHTML keeps it, childNodes does not list it), replaceSync restyles
+    // every root that adopted it, and an empty list removes it.
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync('p { color: rgb(4, 5, 6) }');
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = host.attachShadow({ mode: 'open' });
+    root.adoptedStyleSheets = [sheet];
+    root.innerHTML = '<p>a</p>';
+    const host2 = document.body.appendChild(document.createElement('span'));
+    const root2 = host2.attachShadow({ mode: 'open' });
+    root2.adoptedStyleSheets = [sheet];
+    root2.innerHTML = '<p>b</p>';
+    const color = (r) => getComputedStyle(r.querySelector('p')).color;
+    const applied = color(root) === 'rgb(4, 5, 6)' && color(root2) === 'rgb(4, 5, 6)';
+    const hidden = root.childNodes.length === 1 && host.childNodes.length === 0;
+    sheet.replaceSync('p { color: rgb(7, 8, 9) }');
+    const replaced = color(root) === 'rgb(7, 8, 9)' && color(root2) === 'rgb(7, 8, 9)';
+    root.adoptedStyleSheets = [];
+    const removed = color(root) !== 'rgb(7, 8, 9)' && color(root2) === 'rgb(7, 8, 9)';
+    host.remove(); host2.remove();
+    check('shadowRoot.adoptedStyleSheets: applies, no child, replaceSync, removal (' + [applied, hidden, replaced, removed] + ')', applied && hidden && replaced && removed);
+  }
   grid.firstElementChild.classList.add('first');
   check('classList', grid.querySelector('.first') !== null);
   const top = document.createElement('div'); top.style.cssText = 'position:fixed;left:0;top:0;width:60px;height:60px;z-index:99;background:#0f0';

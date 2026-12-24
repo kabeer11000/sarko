@@ -12,6 +12,8 @@
 //! 904 valid custom element name(str)
 //! 905 valid element local name(str) (createElement)
 //! 911 parse a whole document into a new inert root (Document.parseHTMLUnsafe): [root, quirks]
+//! 912 register a constructable sheet's text -> key (hex); 913 adoptedStyleSheets of a shadow
+//!     root (root or host, comma-separated keys): see `Shadow::adopted_on`
 
 use super::{nid, Shadow};
 use crate::engine::Root;
@@ -402,6 +404,36 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             drop(m);
             sh.declarative(doc, root, false);
             Ret::List(vec![root.as_u64() as f64, quirks as i32 as f64])
+        }
+        912 => {
+            // Register a constructable sheet's text; answer its key (hex) for op 913.
+            let t = arg(0).str();
+            let k = super::styles::hash(0, t);
+            sh.adopted_text.entry(k).or_insert_with(|| t.to_string());
+            Ret::Str(format!("{k:x}"))
+        }
+        913 => {
+            // shadowRoot.adoptedStyleSheets = sheets: (root or host, comma-separated keys).
+            let Some(n) = node(doc, 0) else { return Ret::Undef };
+            let k = n.as_u64();
+            let Some(host) = (if sh.roots.contains_key(&k) { Some(k) } else { sh.hosts.get(&k).copied() }) else { return Ret::Undef };
+            let olds: Vec<NodeId> = sh.adopted_on.remove(&host).unwrap_or_default().into_iter().map(super::nid).filter(|&o| doc.get_node(o).is_some()).collect();
+            let mut m = doc.mutate();
+            for old in olds {
+                m.remove_and_drop_node(old);
+            }
+            let mut new = Vec::new();
+            for key in arg(1).str().split(',').filter(|s| !s.is_empty()) {
+                let st = m.create_element(blitz_dom::QualName::new(None, ns!(html), blitz_dom::local_name!("style")), Vec::new());
+                m.set_attribute(st, blitz_dom::QualName::new(None, ns!(), blitz_dom::LocalName::from(super::styles::ADOPTED)), key);
+                m.append_children(super::nid(host), &[st]);
+                new.push(st.as_u64());
+            }
+            drop(m);
+            sh.adopted_on.insert(host, new);
+            sh.distribute(doc, host);
+            r.js.dirty = true;
+            Ret::Undef
         }
         904 => Ret::Bool(valid_custom_element_name(arg(0).str())),
         905 => Ret::Bool(valid_element_local_name(arg(0).str())),

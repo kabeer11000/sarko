@@ -36,7 +36,7 @@ pub(crate) struct Styles {
 }
 
 /// Deterministic across processes (keys and attribute names live in the arena).
-fn hash<T: std::hash::Hash>(seed: u64, v: T) -> u64 {
+pub(super) fn hash<T: std::hash::Hash>(seed: u64, v: T) -> u64 {
     foldhash::fast::FixedState::with_seed(seed).hash_one(v)
 }
 
@@ -46,18 +46,30 @@ fn attr_name(sheet: u64) -> String {
 
 const PREFIX: &str = "sarko-c-";
 
+/// Attribute of an adopted sheet's `<style>`: the hash of its text in `Shadow::adopted_text`.
+pub(super) const ADOPTED: &str = "sarko-adopted";
+
 impl Shadow {
     /// Scope the `<style>` elements `styles` of the shadow tree of `host` (root element `rid`).
     pub(super) fn scope_styles(&mut self, doc: &mut BaseDocument, host: u64, rid: NodeId, styles: &[NodeId]) {
         let tag = doc.get_node(nid(host)).and_then(|n| n.element_data()).map(|e| e.name.local.to_string()).unwrap_or_default();
         self.promote_styles(doc);
         let s = &mut self.styles;
+        let texts = &self.adopted_text;
         let mut sheets: Vec<u64> = Vec::new();
         for &st in styles {
             let k = st.as_u64();
-            let text = style_text(doc, st);
-            let h = hash(0, &*text);
-            if s.written.get(&k) == Some(&h) {
+            // An adopted sheet's text comes from the registry under its hash (no copy per root).
+            let adopted = doc.get_node(st).and_then(|n| n.attr(LocalName::from(ADOPTED))).and_then(|v| u64::from_str_radix(v, 16).ok()).filter(|h| texts.contains_key(h));
+            let (text, h) = match adopted {
+                Some(h) => (Cow::Borrowed(texts[&h].as_str()), h),
+                None => {
+                    let t = style_text(doc, st);
+                    let h = hash(0, &*t);
+                    (t, h)
+                }
+            };
+            if s.written.get(&k) == Some(&h) || (adopted.is_some() && s.wants.get(&k).is_some_and(|w| w.0 == h)) {
                 sheets.extend(s.wants.get(&k).map(|w| w.0));
                 continue;
             }
@@ -119,9 +131,13 @@ impl Shadow {
         let alive = |e: u64| doc.get_node(nid(e)).is_some();
         // An heir is still the element it was: a connected <style> in its recorded host's tree
         // (node ids are reused once freed).
+        // An adopted sheet's <style> is a child of its host, not inside the host's tree.
+        let tree_host = |e: u64| match doc.get_node(nid(e)) {
+            Some(n) if n.attr(LocalName::from(ADOPTED)).is_some() => n.parent.map(|p| p.as_u64()),
+            _ => self.host_of_tree(doc, nid(e)),
+        };
         let heir_ok = |e: u64, host: u64| {
-            doc.get_node(nid(e)).is_some_and(|n| n.flags.is_in_document() && n.element_data().is_some_and(|d| &*d.name.local == "style"))
-                && self.host_of_tree(doc, nid(e)) == Some(host)
+            doc.get_node(nid(e)).is_some_and(|n| n.flags.is_in_document() && n.element_data().is_some_and(|d| &*d.name.local == "style")) && tree_host(e) == Some(host)
         };
         let mut moves = Vec::new();
         let mut freed = Vec::new();

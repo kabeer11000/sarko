@@ -34,6 +34,15 @@ pub struct Shadow {
     pub(crate) flags: HashMap<u64, u32>,
     /// The next innerHTML parse creates declarative shadow roots (setHTMLUnsafe, op 901).
     pub(crate) dsd: bool,
+    /// Constructable sheets' text by its hash (op 912): adopted sheets name it instead of
+    /// copying it into every shadow root (Reddit: one 248 KB sheet, ~1290 roots).
+    // ponytail: never shrinks; drop texts no host adopts when replaceSync churn shows up.
+    pub(crate) adopted_text: HashMap<u64, String>,
+    /// host -> its adoptedStyleSheets as `<style sarko-adopted=hash>` elements (op 913): native
+    /// children of the host outside the logical tree, like the unassigned holder, so page code
+    /// neither sees them nor removes them with the root's innerHTML (adopted sheets are not
+    /// nodes in the DOM).
+    pub(crate) adopted_on: HashMap<u64, Vec<u64>>,
     /// slot -> (host, assigned nodes) as of the last distribution (slots.rs).
     pub(crate) assigned: HashMap<u64, (u64, Vec<u64>)>,
     /// Imperative slot API: slot -> manually assigned nodes, node -> its manual slot.
@@ -271,7 +280,9 @@ impl Shadow {
         }
         // Approximate style scoping for <style> elements of this shadow tree (styles.rs).
         let found = doc.query_selector_all_in(rid, "style").map(|v| v.to_vec()).unwrap_or_default();
-        let styles = in_tree(self, doc, found);
+        let mut styles = in_tree(self, doc, found);
+        // Adopted sheets cascade after the tree's own <style>s (CSSOM "final CSS style sheets").
+        styles.extend(self.adopted_on.get(&host).into_iter().flatten().map(|&k| nid(k)).filter(|&n| doc.get_node(n).is_some()));
         self.scope_styles(doc, host, rid, &styles);
     }
 }

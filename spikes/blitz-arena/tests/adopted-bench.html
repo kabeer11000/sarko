@@ -1,0 +1,24 @@
+<!doctype html><title>adopted sheets bench</title>
+<script>
+// Constructable stylesheets adopted by many shadow roots (tasks/perf-load.md "Ranked plan" 1:
+// Reddit adopts one 248 KB sheet into ~1290 shadow roots). Title: a|<adopt ms>|<restyle ms>|<check>
+const rule = i => `.c${i} { color: rgb(${i % 255}, 1, 2); margin: ${i % 7}px; }`;
+let text = ':host { display: block } p { color: rgb(9, 8, 7) }\n';
+const KB = Number(new URLSearchParams(location.search).get('kb') || 100);
+for (let i = 0; text.length < KB * 1000; i++) text += rule(i) + '\n';
+const sheet = new CSSStyleSheet();
+sheet.replaceSync(text);
+customElements.define('ad-card', class extends HTMLElement {
+  constructor() { super(); const r = this.attachShadow({ mode: 'open' }); r.adoptedStyleSheets = [sheet]; r.innerHTML = '<p>x</p>'; }
+});
+const N = Number(new URLSearchParams(location.search).get('n') || 500);
+let t = performance.now();
+const box = document.body.appendChild(document.createElement('div'));
+for (let i = 0; i < N; i++) box.appendChild(document.createElement('ad-card'));
+const adopt = performance.now() - t;
+t = performance.now();
+const p = box.lastChild.shadowRoot.querySelector('p');
+const color = getComputedStyle(p).color;
+const restyle = performance.now() - t;
+document.title = 'a|' + adopt.toFixed(1) + '|' + restyle.toFixed(1) + '|' + (color === 'rgb(9, 8, 7)' ? 'ok' : color);
+</script>
