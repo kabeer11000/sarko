@@ -31,6 +31,14 @@ use std::io::{self, Read, Write};
 /// Largest accepted frame (a 32 MiB response body plus headers).
 pub const MAX_FRAME: usize = 40 << 20;
 
+/// The dialect this build speaks, sent in `Hello` (tasks/engine-split.md 4.2). Tags and op
+/// numbers are append-only: never reuse, renumber or change the fields of one; a new message
+/// gets a new tag (and, if an older engine must be told apart, a `FEATURES` entry or a bump
+/// here). A content process without `Hello` speaks dialect 0, the one before `Hello`.
+pub const IPC_PROTO: u32 = 1;
+/// Optional messages this build's content process understands, for a newer broker.
+pub const FEATURES: &[&str] = &[];
+
 pub enum Msg {
     // broker -> content
     /// Load `url` as a new tab. `dir`: the tab's folder, where page storage (localStorage,
@@ -79,6 +87,9 @@ pub enum Msg {
     /// (with files and text), 1 over, 2 leave, 3 drop; client device px. Answered by `DragOp`.
     OsDrag { kind: u8, x: f32, y: f32, mods: u8, files: Vec<String>, text: String },
     // content -> broker
+    /// First message of a content process: its dialect (`IPC_PROTO`), engine build id
+    /// (`arena::build_id`) and `FEATURES`.
+    Hello { proto: u32, engine: u64, features: Vec<String> },
     /// Process is initialised (statics prewarmed, fonts mapped). `probe` = sandbox findings.
     Ready { backend: String, fonts: u32, init_us: u64, probe: String },
     /// Sent whenever one of these changes. `hover` = link under the pointer ("" none),
@@ -104,6 +115,8 @@ pub enum Msg {
     Hibernated { history: Vec<String>, hist: u32, bytes: u64, us: u64, in_place: bool },
     Revived { us: u64 },
     Error { text: String },
+    /// A tag this build does not know (from a newer peer): ignored, payload skipped.
+    Unknown { tag: u8 },
 }
 
 /// `Call` ops besides page storage (300-309): what a sandboxed content process needs the
@@ -252,6 +265,7 @@ impl Msg {
             Msg::Call { id, op, url, a, b, reply } => w.u8(74).u32(*id).u32(*op as u32).str(url).str(a).str(b).u8(*reply as u8),
             Msg::Visible { visible } => w.u8(23).u8(*visible as u8),
             Msg::Crash => w.u8(9),
+            Msg::Hello { proto, engine, features } => w.u8(63).u32(*proto).u64(*engine).strs(features),
             Msg::Ready { backend, fonts, init_us, probe } => w.u8(64).str(backend).u32(*fonts).u64(*init_us).str(probe),
             Msg::State { url, title, loading, history, hist, hover, cursor } => w.u8(65).str(url).str(title).u8(*loading as u8).strs(history).u32(*hist).str(hover).str(cursor),
             Msg::Dirty => w.u8(71),
@@ -271,6 +285,7 @@ impl Msg {
             Msg::Hibernated { history, hist, bytes, us, in_place } => w.u8(68).strs(history).u32(*hist).u64(*bytes).u64(*us).u8(*in_place as u8),
             Msg::Revived { us } => w.u8(69).u64(*us),
             Msg::Error { text } => w.u8(70).str(text),
+            Msg::Unknown { tag } => w.u8(*tag),
         };
         w.0
     }
@@ -317,6 +332,7 @@ impl Msg {
             74 => Msg::Call { id: r.u32()?, op: r.u32()? as u16, url: r.str()?, a: r.str()?, b: r.str()?, reply: r.u8()? != 0 },
             23 => Msg::Visible { visible: r.u8()? != 0 },
             9 => Msg::Crash,
+            63 => Msg::Hello { proto: r.u32()?, engine: r.u64()?, features: r.strs()? },
             64 => Msg::Ready { backend: r.str()?, fonts: r.u32()?, init_us: r.u64()?, probe: r.str()? },
             65 => Msg::State { url: r.str()?, title: r.str()?, loading: r.u8()? != 0, history: r.strs()?, hist: r.u32()?, hover: r.str()?, cursor: r.str()? },
             71 => Msg::Dirty,
@@ -336,7 +352,7 @@ impl Msg {
             68 => Msg::Hibernated { history: r.strs()?, hist: r.u32()?, bytes: r.u64()?, us: r.u64()?, in_place: r.u8()? != 0 },
             69 => Msg::Revived { us: r.u64()? },
             70 => Msg::Error { text: r.str()? },
-            _ => return Err(bad()),
+            tag => return Ok(Msg::Unknown { tag }),
         };
         if !r.0.is_empty() {
             return Err(bad());
@@ -399,6 +415,7 @@ mod tests {
             Msg::LsChanged { origin: "https://a".into(), op: 301, key: "k".into(), value: "v".into() },
             Msg::Frame { w: 3, h: 4, us: 5, scene: 6 },
             Msg::State { url: "u".into(), title: "t".into(), loading: true, history: vec!["u".into()], hist: 0, hover: String::new(), cursor: "pointer".into() },
+            Msg::Hello { proto: IPC_PROTO, engine: 0x1234_5678_9abc_def0, features: vec!["x".into()] },
         ];
         let mut wire = Vec::new();
         for m in &msgs {
@@ -410,13 +427,14 @@ mod tests {
             assert_eq!(got.encode(), m.encode());
         }
         assert!(recv(&mut r).unwrap().is_none());
-        // Truncations, a bogus list count and an unknown tag are errors, never panics.
+        // Truncations and a bogus list count are errors, never panics; an unknown tag (a newer
+        // peer) decodes to Unknown with its payload skipped.
         let full = msgs[1].encode();
         for n in 0..full.len() {
             assert!(Msg::decode(&full[..n]).is_err());
         }
         assert!(Msg::decode(&[3, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0x7f]).is_err());
-        assert!(Msg::decode(&[200]).is_err());
+        assert!(matches!(Msg::decode(&[200, 1, 2, 3]), Ok(Msg::Unknown { tag: 200 })));
         assert!(recv(&mut &[0xff, 0xff, 0xff, 0xff][..]).is_err());
     }
 }

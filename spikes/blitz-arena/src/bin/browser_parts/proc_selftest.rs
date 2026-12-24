@@ -49,6 +49,8 @@ pub fn selftest(exe: PathBuf, dir: &Path, files: &blitz_arena::engine::Files) ->
         }
         let pid = tabs.tabs[i].proc.as_ref().map_or(0, |c| c.child.pid);
         println!("  tab {i} pid {pid}: {}", tabs.tabs[i].title);
+        let proto = tabs.tabs[i].proc.as_ref().map_or(0, |c| c.proto);
+        check(&format!("tab {i} content process said Hello (dialect {proto})"), proto == blitz_arena::ipc::IPC_PROTO);
     }
     for i in 0..sites.len() {
         let pid = tabs.tabs[i].proc.as_ref().map_or(0, |c| c.child.pid);

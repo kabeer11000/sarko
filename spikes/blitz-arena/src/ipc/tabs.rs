@@ -97,7 +97,15 @@ impl Tabs {
             None => self.spawn().map_err(|e| e.to_string())?,
         };
         c.scene_rx = Some(super::scene::Rx::new(self.pack.clone()));
-        c.wait_for(30, |m| matches!(m, Msg::Ready { .. }).then_some(()))?;
+        let mut hello = (0, 0);
+        c.wait_for(30, |m| {
+            if let Msg::Hello { proto, engine, .. } = m {
+                hello = (*proto, *engine);
+            }
+            matches!(m, Msg::Ready { .. }).then_some(())
+        })?;
+        c.proto = hello.0;
+        log::debug!(target: "process", "content process speaks dialect {}, engine {:016x}", hello.0, hello.1);
         c.send(&Msg::Resize { w: self.w, h: self.h }).map_err(|e| e.to_string())?;
         self.refill_spare();
         Ok(c)

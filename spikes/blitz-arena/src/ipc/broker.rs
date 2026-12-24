@@ -36,6 +36,8 @@ pub struct Content {
     pub scene_rx: Option<super::scene::Rx>,
     /// Visibility last told to the process (a new process starts visible): Tabs::sync_visible.
     pub shown: bool,
+    /// Dialect from the process's `Hello` (0: none, a build from before `Hello`).
+    pub proto: u32,
 }
 
 impl Content {
@@ -106,7 +108,7 @@ impl Content {
                 }
             }
         });
-        Ok(Content { child, tx, rx, section, spawned, scene_rx: None, shown: true })
+        Ok(Content { child, tx, rx, section, spawned, scene_rx: None, shown: true, proto: 0 })
     }
 
     pub fn send(&self, m: &Msg) -> io::Result<()> {

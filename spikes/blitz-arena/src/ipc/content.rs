@@ -233,6 +233,7 @@ pub fn main(a: &[String]) {
     // Init is done (fonts mapped, statics prewarmed, SpiderMonkey's layout cache written):
     // from here on the process runs page code, fully confined.
     let confined = os::lockdown();
+    reply(Msg::Hello { proto: super::IPC_PROTO, engine: crate::arena::build_id(), features: super::FEATURES.iter().map(|f| f.to_string()).collect() });
     reply(Msg::Ready { backend, fonts, init_us, probe: probe(&confined) });
 
     let scratch = vec![0u32; app.w * CHROME_H];
@@ -482,6 +483,7 @@ impl Proc {
             Msg::Crash => unsafe { std::ptr::null_mut::<u8>().write_volatile(1) },
             // Input for a tab that is not there yet (or no longer): nothing to do.
             Msg::PointerMove { .. } | Msg::PointerDown { .. } | Msg::PointerUp { .. } | Msg::PointerLeave | Msg::Wheel { .. } | Msg::KeyDown { .. } | Msg::KeyUp { .. } | Msg::Text { .. } | Msg::Go { .. } => {}
+            Msg::Unknown { .. } => {} // from a newer broker: it checks FEATURES before relying on one
             _ => err("unexpected message".into()),
         }
     }

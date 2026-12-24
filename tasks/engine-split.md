@@ -376,6 +376,14 @@ outside every arena, which is invariant 4 already). This keeps the shell to eigh
 
 ### 4.2 Version negotiation
 
+Status 2026-12-24 (phase 2, first slice): the content process sends `Hello { proto, engine,
+features }` (tag 63) before `Ready`; `ipc::IPC_PROTO = 1`, `ipc::FEATURES` empty. The broker
+records the dialect in `Content::proto` (0 when absent) and logs the engine id. Unknown tags
+now decode to `Msg::Unknown` and are ignored on both sides instead of ending the process, so
+a newer peer can add messages. Gate: `--selftest --process` checks Hello per tab; ipc unit
+test covers Hello and an unknown tag. Not done: `HelloAck` and dialect choice (needed when a
+second dialect exists), the `MIN_IPC` refusal, the manifest `min_shell`.
+
 Add to the protocol, in this order:
 
 1. **Frozen ABI/IPC preamble.** First frame engine to shell is `Hello { ipc_proto: u32,
