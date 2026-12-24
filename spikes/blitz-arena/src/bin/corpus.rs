@@ -86,7 +86,7 @@ fn new_app(dir: PathBuf) -> (App, Arena) {
     assert!(foldhash::set_global_seed(profile_seed(&dir)), "hash seed already set");
     let files = common::pack::map();
     let statics = prewarm(&files);
-    let statics_fp = statics.used();
+    let statics_fp = blitz_arena::common::statics_fp(&statics);
     let chrome = Arena::create().expect("chrome arena");
     let app = App {
         tabs: Vec::new(),

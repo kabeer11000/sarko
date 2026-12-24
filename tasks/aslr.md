@@ -57,7 +57,11 @@
   - G: background file rebase after a reboot.
   - A real reboot test.
   - Hash-keyed tables: no failure seen in the forced-move runs, but not proven.
-  - Font files: the pinned pack maps Windows font files, so a font update shifts them (open).
+  - Font files (guarded 2026-12-24): the pinned pack maps Windows font files, so a font
+    update would leave old snapshots pointing into changed files. `common::statics_fp` now
+    folds in the pack fingerprint (each file's name, size and modified time). A snapshot
+    made under other font files is refused in `adopt`, and the tab reloads with its page
+    state.
 - **Page state floor (2026-12-24):**
   - Every sleep captures the page state in jsdom::on_freeze, after the page's own freeze
     handlers. webstd/pagestate.js hands it over through op 1230: scroll, edited form fields

@@ -180,7 +180,7 @@ pub fn main(a: &[String]) {
         js_enabled: true,
         renderer: Some(renderer),
         files,
-        statics_fp: statics.used(),
+        statics_fp: crate::common::statics_fp(&statics),
         chrome: None,
         chrome_buf: Vec::new(),
         chrome_dirty: false,

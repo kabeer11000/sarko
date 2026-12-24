@@ -67,7 +67,7 @@ impl Engine {
             js_enabled: true,
             renderer: None,
             files,
-            statics_fp: statics.used(),
+            statics_fp: crate::common::statics_fp(&statics),
             chrome: None,
             chrome_buf: Vec::new(),
             chrome_dirty: false,

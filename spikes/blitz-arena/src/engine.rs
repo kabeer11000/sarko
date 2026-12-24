@@ -652,9 +652,10 @@ impl App {
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         let root = unsafe { &*(a.root() as *const Root) };
         if root.statics_fp != self.statics_fp {
-            // Pointers into slot 0 assume a different statics layout: discard, reload.
+            // Pointers into slot 0 or the font pack assume another statics layout or other font
+            // files (common::statics_fp): discard, reload (with the kept page state).
             drop(a);
-            return Err("snapshot was made with different statics".into());
+            return Err("snapshot was made with different statics or font files".into());
         }
         restore_counters(&a);
         let p = a.root() as *mut Root;

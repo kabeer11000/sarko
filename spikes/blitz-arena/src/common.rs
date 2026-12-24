@@ -133,12 +133,16 @@ pub mod pack {
     /// Map every available font in FILES; missing files keep their slot so addresses of the
     /// others never shift. Returns (file name, bytes).
     pub fn map() -> Vec<(&'static str, &'static [u8])> {
+        use std::hash::{Hash, Hasher};
+        let mut fp = std::collections::hash_map::DefaultHasher::new();
         let mut at = PACK_BASE;
         let mut out = Vec::new();
         for name in FILES {
             let slot = 32 << 20; // fixed 32 MiB per font keeps addresses independent of sizes
             if let Some(Ok(f)) = path(name).map(std::fs::File::open) {
-                let len = f.metadata().map(|m| m.len() as usize).unwrap_or(0);
+                let meta = f.metadata().ok();
+                let len = meta.as_ref().map_or(0, |m| m.len() as usize);
+                (name, len, meta.and_then(|m| m.modified().ok())).hash(&mut fp);
                 if len > 0 && len <= slot {
                     // Safety: the pack range is reserved for these mappings, never unmapped.
                     unsafe {
@@ -150,8 +154,17 @@ pub mod pack {
             }
             at += slot;
         }
+        FINGERPRINT.store(fp.finish() as usize, std::sync::atomic::Ordering::Relaxed);
         out
     }
+
+    /// Which font files `map` pinned (name, size, modified time). Tabs point into them, so a
+    /// font update (Windows Update replacing arial.ttf) must not revive old snapshots.
+    pub fn fingerprint() -> usize {
+        FINGERPRINT.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    static FINGERPRINT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
     pub struct Bytes(pub &'static [u8]);
     impl AsRef<[u8]> for Bytes {
@@ -271,6 +284,13 @@ pub fn process_cpu_ms() -> f64 {
 /// which Windows loads at another ASLR base: the reboot stand-in, tasks/aslr.md), else this exe.
 pub fn child_exe() -> std::path::PathBuf {
     std::env::var_os("SARKO_CHILD_EXE").map(std::path::PathBuf::from).unwrap_or_else(|| std::env::current_exe().expect("current exe"))
+}
+
+/// What a revived tab's pointers into pinned memory assume: the statics arena's layout (its
+/// used bytes) and the font files of the pack (`pack::fingerprint`). A tab made under another
+/// one reloads from its URL (engine `adopt`).
+pub fn statics_fp(statics: &crate::arena::Arena) -> usize {
+    statics.used() ^ pack::fingerprint().rotate_left(17)
 }
 
 /// Pinned stack of the page thread (32 MiB, just below the font pack): the same address in

@@ -1014,7 +1014,7 @@ fn run() {
     log::debug!(target: "startup", "font pack at {:.0} ms", common::since_process_start_ms());
     let statics = prewarm(&files);
     log::debug!(target: "startup", "prewarm at {:.0} ms", common::since_process_start_ms());
-    let statics_fp = statics.used();
+    let statics_fp = blitz_arena::common::statics_fp(&statics);
     let chrome = Arena::create().expect("chrome arena");
 
     blitz_arena::anim::init_reduced_motion();
