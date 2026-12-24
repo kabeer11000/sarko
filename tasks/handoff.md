@@ -1,5 +1,20 @@
 # Lead handoff (resume point)
 
+## 2026-12-24 day (owner: ASLR on Windows, survive reboots, then updates; ports)
+- Windows links with ASLR (9c671477); revive rebases exe pointers (src/arena_rebase.rs), the page
+  stack is pinned at PAGE_STACK on Windows too, statics layout is base-relative (SM3).
+- Reboot survival (92d66433): snapshots record loaded DLLs; DLL pointers rebased; mozglue DLL
+  caches kept out of SpiderMonkey worlds. DLL updates (8f7f8b48): remap by export name, else the
+  tab reloads. Gates: check.sh + release-alpha.sh run a simulated reboot (exe copy +
+  SARKO_TEST_DLL_SHIFT). Details and open items: tasks/aslr.md.
+- Linux: browser type-checks again, windows-sys Windows-only (ba955de3); CI .github/workflows/
+  platforms.yml: Linux build + gates green; macOS/iOS/Android type-check (allowed to fail;
+  Android stops at dav1d-sys). Port facts: tasks/platform-ports.md status 2026-12-24.
+- Disk: removed clean worktrees of merged branches and merged-stream target/scratch dirs (owner
+  OK; unmerged and dirty worktrees kept: caches, compositor-layers, perf-load, tab-economy,
+  release-ux). C: ~14 GB free.
+- Next: updates plan (engine library split + kept engines, tasks/aslr.md months section).
+
 ## 2026-12-24 night (owner: health pass, perf, WPT; release by morning)
 - Released alpha-20261224-1 (01:47, SVG interfaces + merges) and alpha-20261224-2 (from 5031c6cf).
 - Landed (all gated: selftest, jstest 106/0, jsrevive, interaction, forms, anim, stencil):
