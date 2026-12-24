@@ -39,6 +39,7 @@
 
   // ------------------------------------------------------------------ clock
   const wall = () => N(OP.now);
+  const GATE = win && N(1121, '') === true; // asked once per document
   // The engine's navigation timing ([navigation start, response start, response end, body
   // bytes, status], wall ms; jsdom.rs ensure_ctx): the time origin is the navigation start.
   const navInit = W.__sarko_nav;
@@ -310,6 +311,7 @@
         if (startTime < 0) throw new TypeError("Failed to construct 'PerformanceMark': 'startTime' cannot be negative.");
       } else startTime = now();
       super(KEY, { name, entryType: 'mark', startTime, duration: 0, detail: clone(rawDetail) });
+      if (GATE) N(1121, name); // profiler gate (src/prof.rs SARKO_PROF_GATE)
     }
   }
   attrs(PerformanceMark, ['detail']);

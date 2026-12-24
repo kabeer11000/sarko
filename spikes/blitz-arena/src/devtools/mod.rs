@@ -83,7 +83,8 @@ fn install(ctx: *mut js::Context) {
     js::eval(ctx, boot_js!("devtools/page.js"), "sarko:devtools");
 }
 
-/// Native ops 1120..=1139 (CLAUDE.md registry). 1120 (call id, JSON): a page.js reply.
+/// Native ops 1120..=1139 (CLAUDE.md registry). 1120 (call id, JSON): a page.js reply; 1121
+/// (mark name): the profiler gate.
 pub fn native(op: i32, a: &[Arg]) -> Ret {
     match (op, a) {
         (1120, [Arg::Num(id), Arg::Str(s), ..]) if enabled() => {
@@ -93,6 +94,13 @@ pub fn native(op: i32, a: &[Arg]) -> Ret {
             Ret::Undef
         }
         (1120, _) => Ret::Undef,
+        // 1121 (mark name): the profiler gate (prof.rs SARKO_PROF_GATE); "" asks whether it is on.
+        (1121, [Arg::Str(s), ..]) if s.is_empty() => Ret::Bool(crate::prof::gate_wanted()),
+        (1121, [Arg::Str(s), ..]) => {
+            crate::prof::gate_mark(s);
+            Ret::Undef
+        }
+        (1121, _) => Ret::Undef,
         _ => Ret::Throw(format!("unknown devtools op {op}")),
     }
 }

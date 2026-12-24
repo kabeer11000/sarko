@@ -615,3 +615,11 @@ fast path: other session, 65ce66fd).
 - Open: the whole-suite profile includes app load (ensure_ctx 18%, script_arrived 13%), so it
   cannot attribute the timed steps. Next: sample only inside the timed steps (the runner's
   performance marks) to split each step's async time into rAF callbacks, style, layout, paint.
+- Profiler gate (2026-12-25): `SARKO_PROF_GATE=sync|async|steps` with SARKO_PROF samples only inside
+  the runner's timed windows (performance.mark labels, forwarded by webstd/perf.js through devtools
+  op 1121 to src/prof.rs). Lit-Complex async windows: JS (Lit's microtask rendering) ~40%,
+  distribute 12% (before 42df6834's effect settles), render ~10%, resolve ~8%.
+- Ruled out: frame pacing in the bench loop. Sleeping until the next due JS work, or not at all
+  after a paint, leaves Lit-Complex async unchanged (56 ms): the async phase is real work, not
+  waiting. (Caveat: gate windows sometimes include sleeps and app load; treat its shares as
+  indicative.)

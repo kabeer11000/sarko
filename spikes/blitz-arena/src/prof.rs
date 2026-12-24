@@ -97,6 +97,9 @@ mod imp {
                 std::thread::sleep(delay);
                 while !s.load(Relaxed) && v.len() < MAX_SAMPLES {
                     std::thread::sleep(Duration::from_millis(1));
+                    if !super::GATE.load(Relaxed) {
+                        continue; // outside the gated windows (SARKO_PROF_GATE)
+                    }
                     st.fill(0);
                     // SAFETY: suspended between Suspend and Resume; nothing here allocates.
                     let ok = unsafe {
@@ -160,3 +163,42 @@ mod imp {
 }
 
 pub use imp::Prof;
+
+/// SARKO_PROF_GATE=sync|async|steps: sample only inside Speedometer's timed windows, opened and
+/// closed by the runner's `performance.mark`s (`<suite>.<test>-start`, `-sync-end`,
+/// `-async-start`, `-async-end`; webstd/perf.js forwards them through devtools op 1121).
+/// Process globals outside arenas: an atomic flag and the mode.
+pub static GATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static GATE_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Whether marks should be forwarded; closes the gate the first time when gating is on.
+pub fn gate_wanted() -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    if GATE_MODE.load(Relaxed) == 0 {
+        let mode = match std::env::var_os("SARKO_PROF_GATE").as_deref().and_then(|v| v.to_str()) {
+            Some("sync") => 1,
+            Some("async") => 2,
+            Some("steps") => 3,
+            _ => return false,
+        };
+        GATE_MODE.store(mode, Relaxed);
+        GATE.store(false, Relaxed);
+    }
+    true
+}
+
+/// A `performance.mark` named `name`: open or close the gate.
+pub fn gate_mark(name: &str) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let open = match GATE_MODE.load(Relaxed) {
+        1 if name.ends_with("-sync-end") => false,
+        1 if name.ends_with("-start") && name.contains('.') && !name.ends_with("-async-start") => true,
+        2 if name.ends_with("-async-start") => true,
+        2 if name.ends_with("-async-end") => false,
+        3 if name.ends_with("-async-end") => false,
+        3 if name.ends_with("-start") && name.contains('.') && !name.ends_with("-async-start") => true,
+        _ => return,
+    };
+    GATE.store(open, Relaxed);
+}
+
