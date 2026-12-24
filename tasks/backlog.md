@@ -179,8 +179,9 @@ Measured with the bench + corpus, not by feel:
   per query on a saturated 20k-node page; native shadowRoot.adoptedStyleSheets done: 500 roots x
   100 KB sheet 990 -> 36 ms, arena 137 -> 35 MB). first re-measure on the gate (headless probes get Reddit's bot check)
   -- perf-load.md "Ranked plan"
-- [todo] P1 Idle CPU vs Edge (ms/s): Wikipedia 372 vs 19, Guardian 372 vs 61, Bing 153 vs 26;
-  profile wakeups (SARKO_PROF_MAIN_DELAY), stop each -- perf-load.md "Ranked plan"
+- [wip] P1 Idle CPU vs Edge (ms/s): Wikipedia ~100-150 vs 19 (pulsing-dot animation, compositor
+  stream). Guardian 66 vs 61 and Bing 23 vs 26 were fixed in earlier rounds (perf-load.md items
+  5-8); re-check them on the gate -- perf-load.md "Ranked plan"
 - [todo] P2 Multi-threaded style (Stylo parallel traversal) once the statics story allows it:
   design first (per-tab style workers allocating into the tab arena; blitz-statics.md keeps
   StyleThreading::Sequential today)

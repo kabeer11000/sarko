@@ -413,8 +413,9 @@ Where sarko loses to Edge, by measured payoff (numbers in the sections below and
    predates those commits, and a headless --probe gets Reddit's bot check (2026-12-24).
 2. Parallel style (backlog P2): Stylo can restyle on all cores; blocked on the arena rules
    (worker allocations must land in the tab arena). Design doc before code.
-3. Idle CPU (backlog P1): Wikipedia, Guardian, Bing burn 5-20x Edge at rest. Profile with
-   SARKO_PROF_MAIN_DELAY, find the wakeup, remove it (items 4-8 show the pattern).
+3. Idle CPU (backlog P1): Wikipedia ~100-150 vs Edge 19 ms/s (its pulsing-dot animation; the
+   compositor stream has it). Guardian (66 vs 61) and Bing (23 vs 26) were already fixed
+   (items 5-8); the 372/153 first written here came from an older table. Re-check on the gate.
 4. Scroll on heavy pages: retained layers (compositor-layers.md; process mode:
    process2.md 5.2). In progress in the compositor stream.
 5. First load: stencil cache and warm-up done (evening section); left: ~54 ms ensure_ctx per
