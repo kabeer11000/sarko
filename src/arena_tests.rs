@@ -298,6 +298,7 @@ fn revive_in_child_process() {
         .unwrap();
     let text = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success() && text.contains("CHILD OK"), "child failed:\n{text}");
+    println!("{}", text.lines().find(|l| l.starts_with("CHILD OK")).unwrap_or_default());
     let _ = std::fs::remove_file(&path);
 }
 
@@ -363,7 +364,8 @@ fn child_side() {
     assert_eq!(root.words, ["from parent"]);
     assert_eq!(root.map["n"], a.slot());
     assert_eq!(root.pet.speak(), "woof 99");
-    println!("CHILD OK");
+    let [words, micros, ..] = &super::REBASE_STATS;
+    println!("CHILD OK (rebase: {} words in {} us)", words.load(Ordering::Relaxed), micros.load(Ordering::Relaxed));
 }
 /// Root of the incremental tests: a large buffer, a counter page and a grow-only list.
 type IncRoot = (Vec<u64>, Vec<u64>, Vec<Vec<u8>>);

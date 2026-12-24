@@ -30,4 +30,4 @@ jobs:
       - run: rustup toolchain install 1.99.1 --profile minimal
       - uses: Swatinem/rust-cache@v2
       - name: Root crate (arena, snapshots, cross-process revive)
-        run: cargo test -p sarko --profile fast -- --nocapture 2>&1 | tee test.log
+        run: cargo test -p sarko --profile fast -- --nocapture --test-threads=1 2>&1 | tee test.log
