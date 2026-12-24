@@ -1,5 +1,43 @@
 # Platform ports: Linux (x86_64, then aarch64) and macOS (arm64, x86_64)
 
+## Status 2026-12-24 (read first; the 2026-12-14 plan below predates it)
+- Owner goal: run reliably on Linux, macOS, iOS and Android, with ASLR on (tasks/aslr.md),
+  and snapshots that survive reboots and months (aslr.md, last section).
+- **Linux:** Phase 0 and 1 landed on 2026-12-15 (linux-port.md). Since then Windows-only code had
+  crept into the browser binary. ba955de3 fixed that, and windows-sys is now a Windows-only
+  dependency, so a Linux `cargo check` catches unguarded Win32 calls (they used to
+  type-check and fail only at link).
+  - From Windows: `. C:/sarko-build/xenv.sh;
+    cargo check -p blitz-arena --target x86_64-unknown-linux-gnu --lib --bins`. The headers
+    come from WSL; a fake pkg-config handles fontconfig and dav1d.
+  - Windowing is minifb, which supports X11 and Wayland, and the GPU surface goes through
+    raw-window-handle, so the windowed browser should work. Not yet run on Linux.
+- **CI** (.github/workflows/platforms.yml, owner-approved 2026-12-24):
+  - Linux builds and runs `cargo test -p sarko` and the jstest, jsrevive and selftest gates.
+  - macOS, iOS and Android jobs type-check only and are allowed to fail until their ports land.
+- **Facts that shape the remaining ports:**
+  - mozjs 153.9.0-1 ships prebuilt archives for aarch64/x86_64 apple-darwin and
+    aarch64/x86_64/armv7 android, **but not iOS**. iOS needs a SpiderMonkey source build
+    without JIT (iOS forbids JIT outside BrowserEngineKit).
+  - **Page size:** Apple Silicon and iOS use 16 KB pages, and Android 15+ requires apps to
+    work with 16 KB pages. `PAGE = 4096` in arena.rs (the snapshot page table and mprotect
+    granularity) must become 16 KB on those targets. The header's page_size field already
+    keeps snapshots apart.
+  - **PIE everywhere except Linux:** macOS arm64, iOS and Android executables and .so files are
+    always position-independent, so those ports depend on the rebase work in aslr.md.
+  - **Interposing malloc:** GNU `--wrap` (js_sm/hooks/linux.rs) does not exist in ld64.
+    - macOS: define malloc and friends in the exe (the static mozjs archive binds to them at
+      link time) and reach the system allocator through `malloc_default_zone()`.
+    - Android: lld supports `--wrap`.
+  - **Windows on mobile:** minifb has no Android or iOS backend. Mobile needs a native
+    surface: android-activity / NativeActivity, and UIKit through a small Swift or ObjC
+    host. Both are raw-window-handle compatible.
+  - **Mobile arena addresses:** BASE 0x1000_0000_0000 and the font pack at 0x0F00_0000_0000 do
+    not fit iOS or 39-bit Android address spaces. Make these per-target constants.
+- Order: Linux verified (CI, plus the build VM on owner login), then macOS (arena_os/macos.rs,
+  hooks/macos.rs, statics via ld64 `-map`, 16 KB pages), then Android (PIE + rebase, NDK
+  build, activity shell), then iOS (mozjs source build without JIT, app shell, small VA).
+
 Status 2026-12-14: plan only. Nothing here is implemented. Written from a read of the tree at
 52f2155 (master). No build or test was run for this plan. Line numbers refer to that commit.
 Anything marked **Assumption** has not been checked against source, docs or hardware and must
