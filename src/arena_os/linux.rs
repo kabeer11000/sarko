@@ -283,6 +283,13 @@ pub(super) fn image() -> (usize, usize) {
     (&raw const __executable_start as usize, &raw const _end as usize)
 }
 
+/// Shared libraries for snapshot rebasing (arena_rebase.rs).
+/// ponytail: none recorded; arenas hold no pointers into shared libraries on Linux today (the
+/// audit's 20x ASLR stress run). Record `/proc/self/maps` entries when a port needs it.
+pub(super) fn modules() -> Vec<Module> {
+    Vec::new()
+}
+
 /// What an outside pointer found by the audit points at.
 pub(super) enum Target {
     /// Not a violation: unmapped or our own exe image.

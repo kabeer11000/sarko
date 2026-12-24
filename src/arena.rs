@@ -747,14 +747,27 @@ mod audit;
 pub use audit::Audit;
 #[path = "arena_snapshot.rs"]
 mod snapshot;
+/// A loaded module as snapshots record it (arena_rebase.rs).
+#[derive(Clone, Debug)]
+struct Module {
+    name: String, // lowercase file name
+    base: usize,
+    size: usize,
+    stamp: u32, // PE TimeDateStamp (version check)
+}
+
 /// [start, end) of our exe image as loaded.
 pub fn image() -> (usize, usize) {
     os::image()
 }
 
-/// (words, microseconds) of the last image rebase at revive (arena_rebase.rs).
+/// (words, microseconds, modules of another version) of the last rebase at revive
+/// (arena_rebase.rs).
 #[allow(unused_imports)]
 pub use snapshot::rebase::LAST as REBASE_STATS;
+/// Read the loaded module list ahead of the first revive (arena_rebase.rs).
+#[allow(unused_imports)]
+pub use snapshot::rebase::warm as warm_modules;
 // Releasing hibernated memory on a background thread (arena_release.rs).
 #[path = "arena_release.rs"]
 mod release;

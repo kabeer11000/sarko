@@ -93,6 +93,7 @@ unsafe extern "system" {
     fn GetModuleFileNameW(module: Handle, buf: *mut u16, len: u32) -> u32;
     fn K32GetMappedFileNameW(process: Handle, addr: *const c_void, buf: *mut u16, len: u32) -> u32;
     fn GetCurrentProcess() -> Handle;
+    fn K32EnumProcessModules(process: Handle, modules: *mut Handle, bytes: u32, needed: *mut u32) -> i32;
     fn VirtualProtect(addr: *mut c_void, size: usize, new: u32, old: *mut u32) -> i32;
     fn GetProcessHeaps(n: u32, heaps: *mut Handle) -> u32;
     fn HeapLock(heap: Handle) -> i32;
@@ -212,6 +213,48 @@ pub(super) fn image() -> (usize, usize) {
         let size = std::ptr::read_unaligned((base + pe + 24 + 56) as *const u32) as usize;
         (base, base + size)
     }
+}
+
+/// Loaded modules other than our exe: (lowercase file name, base, size, PE TimeDateStamp).
+/// System DLLs load at a new base every boot; a snapshot records where they were so a revive
+/// can move arena pointers into them (arena_rebase.rs). Allocates: call outside arenas.
+pub(super) fn modules() -> Vec<Module> {
+    let mut hs: Vec<Handle> = vec![std::ptr::null_mut(); 1024];
+    let mut needed = 0u32;
+    // Safety: the buffer holds `hs.len()` handles; the call writes at most that many.
+    if unsafe { K32EnumProcessModules(GetCurrentProcess(), hs.as_mut_ptr(), (hs.len() * 8) as u32, &mut needed) } == 0 {
+        return Vec::new();
+    }
+    hs.truncate((needed as usize / 8).min(hs.len()));
+    // Names and headers are read once per module and process (a revive or hibernate calls this;
+    // ~100 modules x GetModuleFileNameW is a large share of a sub-ms revive).
+    static SEEN: std::sync::Mutex<Vec<Module>> = std::sync::Mutex::new(Vec::new());
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    let exe = image().0;
+    let mut out = Vec::new();
+    for h in hs {
+        let base = h as usize;
+        if base == exe || base == 0 {
+            continue;
+        }
+        if let Some(m) = seen.iter().find(|m| m.base == base) {
+            out.push(m.clone());
+            continue;
+        }
+        let mut buf = [0u16; 520];
+        // Safety: the buffer length is passed; a module handle from the enumeration.
+        let n = unsafe { GetModuleFileNameW(h, buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        let path = String::from_utf16_lossy(&buf[..n.min(buf.len())]);
+        let name = path.rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
+        // Safety: reads the PE headers of a loaded module (mapped while it stays loaded).
+        let (size, stamp) = unsafe {
+            let pe = std::ptr::read_unaligned((base + 0x3c) as *const u32) as usize;
+            (std::ptr::read_unaligned((base + pe + 24 + 56) as *const u32) as usize, std::ptr::read_unaligned((base + pe + 8) as *const u32))
+        };
+        seen.push(Module { name: name.clone(), base, size, stamp });
+        out.push(Module { name, base, size, stamp });
+    }
+    out
 }
 
 // ---------------------------------------------------------------------------------------

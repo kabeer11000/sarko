@@ -313,6 +313,7 @@ unsafe fn write(f: &File, base: usize, p: &Plan, min_len: u64) -> io::Result<u64
         table.extend(((plen / PAGE) as u32).to_le_bytes());
         table.extend(state.to_le_bytes());
     }
+    rebase::encode_modules(&mut table);
     let end = (table_off + table.len() as u64 + 16).max(min_len);
     table.resize((end - table_off - 16) as usize, 0);
     table.extend(table_off.to_le_bytes());
@@ -399,7 +400,7 @@ impl Arena {
             f.sync_data()?;
         }
         let writable = old.writable;
-        let info = SnapInfo { slot: self.slot(), code_addr: code_addr(), len, layout: p.layout, data_chunks: p.data_chunks, file_len: end };
+        let info = SnapInfo { slot: self.slot(), code_addr: code_addr(), modules: rebase::recorded_modules(), len, layout: p.layout, data_chunks: p.data_chunks, file_len: end };
         let mut this = self;
         let kept = match (&mut this.backing, path) {
             (Backing::View { file, .. }, Some(path)) => file.take().map(|file| Kept { path: path.to_path_buf(), file, writable, info }),
@@ -429,6 +430,8 @@ impl Arena {
         h.build_id = build_id();
         h.code_addr = code_addr();
         let len = round_up(h.top, GRAN);
+        // Safety: mapped and quiescent (above); a no-op unless the test hook is set.
+        unsafe { rebase::apply_test_shift(slot_base(slot), h.top) };
         (h, slot_base(slot), len)
     }
 
@@ -452,7 +455,7 @@ impl Arena {
         let p = unsafe { plan(h, base, len, None) };
         // As `write` lays it out: the data chunks, the table, the 16-byte footer.
         let file_len = (p.data_chunks * GRAN + 8 + 12 * (p.layout.runs.len() + p.layout.pages.len()) + 16) as u64;
-        let info = SnapInfo { slot, code_addr: code_addr(), len, layout: p.layout.clone(), data_chunks: p.data_chunks, file_len };
+        let info = SnapInfo { slot, code_addr: code_addr(), modules: rebase::recorded_modules(), len, layout: p.layout.clone(), data_chunks: p.data_chunks, file_len };
         let job = WriteJob { slot, base, plan: p, file: file.try_clone()?, tmp, path: path.to_path_buf(), backing: std::mem::replace(&mut self.backing, Backing::Gone) };
         WRITE_FAILED[slot].store(false, Ordering::Release);
         releasing(slot);
@@ -470,7 +473,7 @@ impl Arena {
         if durable {
             f.sync_all()?;
         }
-        let info = SnapInfo { slot: self.slot(), code_addr: code_addr(), len, layout: p.layout, data_chunks: p.data_chunks, file_len: end };
+        let info = SnapInfo { slot: self.slot(), code_addr: code_addr(), modules: rebase::recorded_modules(), len, layout: p.layout, data_chunks: p.data_chunks, file_len: end };
         Ok((self.release_later(), info))
     }
 }
@@ -480,6 +483,8 @@ pub(super) struct SnapInfo {
     slot: usize,
     /// `code_addr` when the snapshot was written: differs from ours when the image moved.
     code_addr: u64,
+    /// Modules loaded when it was written (DLL bases change per boot).
+    modules: Vec<Module>,
     len: usize,
     layout: SnapLayout,
     data_chunks: usize,
@@ -541,6 +546,8 @@ fn read_info_from(f: File, name: &str) -> io::Result<(File, SnapInfo)> {
         Ok(SnapLayout { runs, pages })
     })();
     let Ok(layout) = parsed else { return bad("corrupt table") };
+    let used = 8 + 12 * (layout.runs.len() + layout.pages.len());
+    let Some(modules) = rebase::decode_modules(table.get(used..).unwrap_or(&[])) else { return bad("corrupt module list") };
     let data_chunks = table_off as usize / GRAN;
     let ordered = layout.runs.windows(2).all(|w| w[0].0 + w[0].1 <= w[1].0);
     let in_bounds = layout.runs.iter().all(|r| r.1 > 0 && (r.0 + r.1) * GRAN <= len && r.2 + r.1 <= data_chunks)
@@ -548,7 +555,7 @@ fn read_info_from(f: File, name: &str) -> io::Result<(File, SnapInfo)> {
     if !ordered || !in_bounds || layout.runs.first().map(|r| (r.0, r.2)) != Some((0, 0)) {
         return bad("table does not match the data");
     }
-    Ok((f, SnapInfo { slot, code_addr: h.code_addr, len, layout, data_chunks, file_len }))
+    Ok((f, SnapInfo { slot, code_addr: h.code_addr, modules, len, layout, data_chunks, file_len }))
 }
 
 /// Per slot: the last background write (`write_later`) failed.
@@ -682,11 +689,11 @@ impl Hibernated {
         let view = unsafe { os::map_snapshot(&file, base, info.len, &info.layout.runs, &info.layout.pages)? };
         // Safety: the header is mapped now (run 0 is always stored).
         unsafe { header(info.slot).committed = info.len };
-        // The image moved since the snapshot (ASLR, e.g. after a reboot): move its pointers.
-        let delta = code_addr().wrapping_sub(info.code_addr) as isize;
-        if delta != 0 {
+        // The exe or system DLLs moved since the snapshot (ASLR, a reboot): move their pointers.
+        let moves = rebase::moves(info.code_addr, &info.modules);
+        if !moves.is_empty() {
             // Safety: mapped just now; nothing runs in the slot before `map` returns.
-            unsafe { rebase::rebase(base, &info.layout, delta) };
+            unsafe { rebase::rebase(base, &info.layout, &moves) };
         }
         // Every stored chunk, in address order (file order for a full snapshot): mostly one
         // sequential read, while the caller goes on to paint and faults in what it needs.

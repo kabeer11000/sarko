@@ -35,6 +35,15 @@ n=$("$browser" --selftest --jstest 2>&1 | grep -c "PASS")
 [ "$n" -ge 12 ] || fail "browser --jstest ($n/12)"
 ok "browser --jstest ($n/12)"
 
+"$browser" --selftest --jsrevive 2>&1 | grep -q "JSREVIVE PASS" || fail "browser --jsrevive"
+ok "browser --jsrevive"
+# Reboot stand-in (tasks/aslr.md): child exe copy at another ASLR base, DLLs recorded 64 GB away.
+moved="${browser%.exe}-moved.exe"
+cp -p "$browser" "$moved" && cp -p "${browser%.exe}.map" "${moved%.exe}.map" 2>/dev/null
+SARKO_CHILD_EXE="$moved" SARKO_TEST_DLL_SHIFT=1000000000 "$browser" --selftest --jsrevive 2>&1 | grep -q "JSREVIVE PASS" || fail "browser --jsrevive after a simulated reboot"
+rm -f "$moved" "${moved%.exe}.map"
+ok "browser --jsrevive after a simulated reboot"
+
 if [ -n "$host" ]; then
   "$host" --selftest >/dev/null 2>&1 || fail "sarko-host --selftest"
   ok "sarko-host --selftest"

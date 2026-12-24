@@ -26,11 +26,40 @@
     alpha-20261224-2; snapshot size +0.3-3.6%.
   - Occasional "child wall" outliers of about 700 ms (child boot stays 10 ms, so the cause is
     outside the revive; open).
+- **Reboot survival, system DLLs (fixed 2026-12-24; this predates ASLR).** System DLL bases
+  change at every boot.
+  - The jsrevive audit found live DLL pointers in tab arenas:
+    - SpiderMonkey's world held mozglue `StaticDynamicallyLinkedFunctionPtr` caches
+      (GetSystemTimePreciseAsFileTime, QueryInterruptTime: module handle plus function).
+    - The heap held about 10 more (the VCRUNTIME140 handle, GetLastError x3, ucrtbase data, and others).
+  - A poison test (overwrite each DLL word after revive) crashed on 6 of the 10. Every reboot
+    would have broken them, with or without ASLR.
+  - Fixes:
+    1. The world layout excludes `StaticDynamicallyLinkedFunctionPtr` statics and their
+       `?$TSS0` init guards (per process, never saved).
+    2. The world audit now counts DLL pointers, so the jsrevive gate fails on new ones.
+    3. Snapshots record every loaded module (name, base, size, PE timestamp) in the table,
+       after the page runs; older files read as no modules.
+    4. A revive rebases each module that moved and has the same timestamp and size, in the
+       same pass as the exe. A module with another version (Windows Update) is counted in
+       `REBASE_STATS[2]` and not moved.
+- **Reboot stand-in gate** (scripts/check.sh and release-alpha.sh):
+  `SARKO_CHILD_EXE=<copy> SARKO_TEST_DLL_SHIFT=1000000000 browser --selftest --jsrevive`.
+  - The parent records every DLL 64 GB higher and moves its arena pointers to match. A missed
+    pointer is then a non-canonical address and crashes.
+  - Exe and DLLs moved: PASS, about 204.5k pointers in 38-40 ms. DLLs alone: 13-14 pointers,
+    PASS 3/3.
+- **Cost of the module table:** one module enumeration per process, warmed at prewarm.
+  - Child revive in `bench --only hib`: noise-level changes, with simple at 0.15 against 0.11-0.14 ms.
+  - Hibernate on C: 2.1 against 1.9 ms.
 - Not done yet:
   - E: offsets recorded at hibernate.
   - G: background file rebase after a reboot.
   - A real reboot test.
   - Hash-keyed tables: no failure seen in the forced-move runs, but not proven.
+  - DLL updates (Patch Tuesday): resolve exported functions by name and fail the revive
+    (reload) when a live pointer lands inside a changed DLL. Font files have the same issue:
+    the pinned pack maps Windows font files, and a font update shifts them.
 
 Goal (owner, 2026-12-24): run sarko with ASLR enabled on Windows, Linux, macOS, Android
 and iOS while keeping revive within +10-20% of today's time. Users must not notice.

@@ -87,7 +87,7 @@ fn map_path() -> Option<PathBuf> {
         .map(|e| e.path())
 }
 
-const CACHE_MAGIC: u64 = 0x7361_726b_6f53_4d32; // "sarkoSM2"; bump when the layout rules change
+const CACHE_MAGIC: u64 = 0x7361_726b_6f53_4d33; // "sarkoSM3"; bump when the layout rules change
 
 /// Where the parsed layout lives, first hit wins:
 /// 1. EMBEDDED, a block inside the exe filled after linking by scripts/embed-smlayout.py

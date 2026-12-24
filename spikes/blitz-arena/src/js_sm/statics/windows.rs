@@ -90,6 +90,7 @@ pub(super) fn parse_map(anchor: (&str, usize)) -> Result<Layout, String> {
     let mut syms: Vec<(usize, bool)> = Vec::new();
     let (mut tls_start, mut tls_end, mut tls_index_addr, mut found) = (0, 0, 0, 0);
     let mut delta = None;
+    let (mut dll_scopes, mut guards): (Vec<String>, Vec<(usize, String)>) = (Vec::new(), Vec::new());
     for line in std::io::BufReader::with_capacity(1 << 20, file).lines() {
         let Ok(line) = line else { continue };
         if delta.is_none() {
@@ -111,7 +112,24 @@ pub(super) fn parse_map(anchor: (&str, usize)) -> Result<Layout, String> {
         // RTTI type descriptors (`??_R0`) are not engine state: their `spare` word caches the
         // name `type_info::name()` allocates on the CRT heap (ICU's cache keys hash it). Kept in
         // a world, the pointer dangled in another process (Intl crash after revive).
-        syms.push((va, is_sm(t[t.len() - 1]) && !t[1].starts_with("??_R0")));
+        // mozilla::StaticDynamicallyLinkedFunctionPtr: a function-local static holding a module
+        // handle and a GetProcAddress result. System DLLs move at every reboot, so it stays
+        // per process (out of the world), and so does its init guard (`?$TSS0@` + the same
+        // function scope): a world restoring "initialised" over an empty slot would call null.
+        let dll_cache = t[1].contains("StaticDynamicallyLinkedFunctionPtr");
+        if dll_cache {
+            if let Some(scope) = t[1].split("?1??").nth(1).and_then(|r| r.split("@4").next()) {
+                dll_scopes.push(scope.to_string());
+            }
+        } else if t[1].starts_with("?$TSS") {
+            guards.push((syms.len(), t[1].to_string()));
+        }
+        syms.push((va, is_sm(t[t.len() - 1]) && !t[1].starts_with("??_R0") && !dll_cache));
+    }
+    for (i, name) in guards {
+        if dll_scopes.iter().any(|s| name.contains(s.as_str())) {
+            syms[i].1 = false;
+        }
     }
     if found != anchor.1 {
         return Err(format!("{} does not match this exe ({} at {found:#x}, runs at {:#x})", path.display(), anchor.0, anchor.1));
@@ -160,9 +178,8 @@ pub(super) fn tls_block(key: usize) -> usize {
     }
 }
 
-/// Audit: does a world word point into private memory (system heap, stacks)? DLLs load at the
-/// same address in every process of a boot; so does the exe (ASLR per boot, arena_rebase.rs
-/// moves arena pointers after a reboot).
+/// Audit: does a world word point into private memory (system heap, stacks) or a system DLL
+/// (its base changes at every reboot)? Our exe's moves are rebased (arena_rebase.rs).
 pub(super) struct Private;
 
 impl Private {
@@ -178,6 +195,15 @@ impl Private {
         let mut mi = [0usize; 6];
         // Safety: VirtualQuery only reads the address-space layout.
         let ok = unsafe { VirtualQuery(v, &mut mi, 48) } != 0;
-        (ok && mi[4] as u32 == 0x1000 && mi[5] as u32 == 0x20000).then_some("heap") // committed MEM_PRIVATE
+        // MEMORY_BASIC_INFORMATION: [base, alloc base, protect, size, state, type].
+        if !ok || mi[4] as u32 != 0x1000 {
+            return None; // not committed
+        }
+        match mi[5] as u32 {
+            0x20000 => Some("heap"), // MEM_PRIVATE
+            // MEM_IMAGE of a system DLL: its base changes at every reboot.
+            0x100_0000 if mi[1] != image_base() => Some("dll"),
+            _ => None,
+        }
     }
 }

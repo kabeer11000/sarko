@@ -293,6 +293,14 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
     paint(app, 0);
     println!("parent: {} | tab 1 {:?}", app.tabs[0].title, app.tabs[1].title);
     println!("parent: hot() = {v}, inIon {ion}, JIT code {} KB, js errors {} / {}", jit_bytes(app, 0) / 1024, app.tabs[0].root().map_or(0, |r| r.js.errors), app.tabs[1].root().map_or(0, |r| r.js.errors));
+    // DLL bases change at every reboot: these words are rebased at revive (arena_rebase.rs;
+    // SARKO_TEST_DLL_SHIFT simulates it).
+    for i in 0..2 {
+        if let Some(a) = app.tabs[i].arena().map(|a| a.audit()) {
+            let dlls: Vec<_> = a.targets.iter().filter(|(t, _)| t.to_ascii_lowercase().contains(".dll")).collect();
+            println!("parent: tab {i} arena audit {:?}, dll targets {dlls:?}", a.counts);
+        }
+    }
     println!("hibernating both tabs (save_session) and reviving them in a new process");
     app.save_session();
     let hits = world_audit_hits();

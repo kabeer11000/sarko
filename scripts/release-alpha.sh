@@ -48,6 +48,12 @@ SARKO_DATA="$data/st" "$pkg/sarko.exe" --selftest > "$data/st.log" 2>&1 || true
 grep -q "tab 0 pixels identical to parent: true" "$data/st.log" || { echo "selftest failed: $data/st.log"; exit 1; }
 SARKO_DATA="$data/jt" "$pkg/sarko.exe" --selftest --jstest > "$data/jt.log" 2>&1 || true
 grep -q "PASS" "$data/jt.log" && ! grep -q "FAIL" "$data/jt.log" || { echo "jstest failed: $data/jt.log"; exit 1; }
+# Reboot stand-in (tasks/aslr.md): the child is a copy (Windows loads it at another ASLR base)
+# and every system DLL is recorded 64 GB higher, so the revive must rebase exe and DLL pointers.
+cp -p "$pkg/sarko.exe" "$data/sarko-moved.exe"
+SARKO_CHILD_EXE="$(cygpath -w "$data/sarko-moved.exe")" SARKO_TEST_DLL_SHIFT=1000000000 SARKO_DATA="$data/rb" "$pkg/sarko.exe" --selftest --jsrevive > "$data/rb.log" 2>&1 || true
+grep -q "JSREVIVE PASS" "$data/rb.log" || { echo "reboot revive failed: $data/rb.log"; exit 1; }
+rm -f "$data/sarko-moved.exe"
 
 (cd "$data" && powershell -NoProfile -Command "Compress-Archive -Path 'sarko-$tag-windows-x64' -DestinationPath 'sarko-$tag-windows-x64.zip'")
 zip="$data/sarko-$tag-windows-x64.zip"

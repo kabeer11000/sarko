@@ -1399,6 +1399,7 @@ pub fn prewarm(files: &Files) -> Arena {
         style::sarko_seal_statics(arena::BASE, arena::SLOT_SIZE);
     });
     crate::js_sm::prewarm(); // JS engine process state: not on a tab's open or revive path
+    arena::warm_modules(); // DLL list for snapshot rebasing: not on the revive path either
     seed_blob_ids();
     statics
 }
