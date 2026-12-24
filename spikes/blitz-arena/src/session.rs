@@ -196,6 +196,13 @@ impl App {
             return false;
         }
         self.active = active.min(self.tabs.len() - 1);
+        // After a reboot the exe and DLLs sit elsewhere: rebase the other tabs' files now, on
+        // helper threads, so waking them later costs a normal revive (arena_rebase.rs).
+        for (i, t) in self.tabs.iter().enumerate() {
+            if let (true, State::Asleep(h)) = (i != self.active, &t.state) {
+                h.rebase_later();
+            }
+        }
         let was_asleep = matches!(self.tabs[self.active].state, State::Asleep(_));
         self.ensure_live();
         if was_asleep {

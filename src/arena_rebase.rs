@@ -132,9 +132,8 @@ pub(super) fn moves(code_addr: u64, modules: &[Module]) -> Vec<Move> {
         }
     }
     LAST[2].store(other_version, Ordering::Relaxed);
-    for m in &out {
-        let name = modules.iter().find(|r| r.base == m.lo).map_or("exe", |r| r.name.as_str());
-        log::info!(target: "arena", "rebase {name}: {:#x}..{:#x} by {:#x}{}", m.lo, m.hi, m.delta, if m.remap.is_some() { " (another version)" } else { "" });
+    if !out.is_empty() {
+        log::info!(target: "arena", "rebase: exe moved by {delta:#x}; {} module(s) moved, {other_version} of another version", out.len() - (delta != 0) as usize);
     }
     out.sort_by_key(|m| m.lo);
     out
@@ -184,18 +183,19 @@ fn find(moves: &[Move], v: usize) -> Option<&Move> {
     (v <= moves[i].hi).then(|| &moves[i])
 }
 
-/// Patch one page run with protection `state`; returns (values moved, values that could not be).
-unsafe fn patch(addr: usize, len: usize, state: u32, moves: &[Move]) -> (usize, usize) {
-    let (Some(first), Some(last)) = (moves.first(), moves.last()) else { return (0, 0) };
+fn is_exec(state: u32) -> bool {
+    state & (PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY) != 0
+}
+
+/// Values in `bytes` inside a moved range: (offset, new value) per hit, and how many could not
+/// be moved. Aligned words only, unless `exec` (JIT code: every byte offset).
+fn find_hits(bytes: &[u8], exec: bool, moves: &[Move]) -> (Vec<(usize, usize)>, usize) {
+    let (Some(first), Some(last)) = (moves.first(), moves.last()) else { return (Vec::new(), 0) };
     let (min, max) = (first.lo, moves.iter().map(|m| m.hi).max().unwrap_or(last.hi));
-    let exec = state & (PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY) != 0;
-    let writable = state & (PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY) != 0;
-    // Find first, write after: pages without a hit stay clean views (no copy-on-write).
     let (mut hits, mut lost) = (Vec::new(), 0);
     let mut i = 0;
-    while i + 8 <= len {
-        // Safety: in bounds of the readable run.
-        let v = unsafe { ((addr + i) as *const usize).read_unaligned() };
+    while i + 8 <= bytes.len() {
+        let v = usize::from_le_bytes(bytes[i..i + 8].try_into().unwrap());
         if let Some(m) = (min..=max).contains(&v).then(|| find(moves, v)).flatten() {
             let new = match &m.remap {
                 None => Some(v.wrapping_add(m.delta as usize)),
@@ -203,7 +203,7 @@ unsafe fn patch(addr: usize, len: usize, state: u32, moves: &[Move]) -> (usize, 
                 Some(r) => r.by_rva.get(&(v - m.lo)).copied(),
             };
             match new {
-                Some(n) => hits.push((addr + i, n)),
+                Some(n) => hits.push((i, n)),
                 None => lost += 1,
             }
             i += 8;
@@ -211,6 +211,17 @@ unsafe fn patch(addr: usize, len: usize, state: u32, moves: &[Move]) -> (usize, 
             i += if exec { 1 } else { 8 };
         }
     }
+    (hits, lost)
+}
+
+/// Patch one page run with protection `state`; returns (values moved, values that could not be).
+unsafe fn patch(addr: usize, len: usize, state: u32, moves: &[Move]) -> (usize, usize) {
+    let exec = is_exec(state);
+    let writable = state & (PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY) != 0;
+    // Find first, write after: pages without a hit stay clean views (no copy-on-write).
+    // Safety: the run is mapped and readable (caller).
+    let (hits, lost) = find_hits(unsafe { std::slice::from_raw_parts(addr as *const u8, len) }, exec, moves);
+    let hits: Vec<(usize, usize)> = hits.into_iter().map(|(off, n)| (addr + off, n)).collect();
     if hits.is_empty() {
         return (0, lost);
     }
@@ -229,6 +240,113 @@ unsafe fn patch(addr: usize, len: usize, state: u32, moves: &[Move]) -> (usize, 
     }
     // ponytail: no instruction-cache flush; x86 keeps it coherent. arm64 ports must add one.
     (hits.len(), lost)
+}
+
+/// Per slot: a background file rebase (`start_file_rebase`) is running.
+static REBASING: [std::sync::atomic::AtomicBool; MAX_SLOTS] = [const { std::sync::atomic::AtomicBool::new(false) }; MAX_SLOTS];
+/// Per slot: what a finished background rebase made the file record (code_addr, modules).
+static REBASED: [std::sync::Mutex<Option<(u64, Vec<Module>)>>; MAX_SLOTS] = [const { std::sync::Mutex::new(None) }; MAX_SLOTS];
+
+/// Rebase the snapshot file `f` (described by `info`) on a helper thread if its images moved.
+/// Only plain deltas: a snapshot pointing into an updated DLL is left to the revive, which
+/// can refuse it.
+pub(super) fn start_file_rebase(f: File, info: SnapInfo, writable: bool) {
+    let moves = moves(info.code_addr, &info.modules);
+    if moves.is_empty() || !writable || moves.iter().any(|m| m.remap.is_some()) || REBASING[info.slot].swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let slot = info.slot;
+    let job = move || {
+        // One file at a time: a restore with many tabs must not read them all at once.
+        static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let t = std::time::Instant::now();
+        let r = rebase_file(&f, &info, &moves);
+        match &r {
+            Ok(Some(_)) => log::info!(target: "arena", "slot {slot}: snapshot file rebased in {:.1} ms", t.elapsed().as_secs_f64() * 1e3),
+            Ok(None) => {}
+            Err(e) => log::warn!(target: "arena", "slot {slot}: background rebase failed: {e}"),
+        }
+        *REBASED[slot].lock().unwrap_or_else(|e| e.into_inner()) = r.ok().flatten();
+        REBASING[slot].store(false, Ordering::Release);
+    };
+    let spawned = outside(|| std::thread::Builder::new().name("arena-rebase".into()).spawn(job).is_ok());
+    if !spawned {
+        REBASING[slot].store(false, Ordering::Release);
+    }
+}
+
+/// Before mapping `info`'s snapshot: wait for a background rebase of its slot and take what it
+/// wrote, so the revive does not move the values a second time.
+pub(super) fn finish_file_rebase(info: &mut SnapInfo) {
+    while REBASING[info.slot].load(Ordering::Acquire) {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    if let Some((code, modules)) = REBASED[info.slot].lock().unwrap_or_else(|e| e.into_inner()).take() {
+        info.code_addr = code;
+        info.modules = modules;
+    }
+}
+
+/// Move the values of every stored run in the file, then record this process's exe and
+/// modules. The footer is cleared first and written last: a crash part-way leaves a file that
+/// fails to open (the tab reloads with its page state), never a half-moved one. Ok(None): the
+/// new table would not fit (the revive rebases instead).
+fn rebase_file(f: &File, info: &SnapInfo, moves: &[Move]) -> io::Result<Option<(u64, Vec<Module>)>> {
+    let table_off = (info.data_chunks * GRAN) as u64;
+    // Where the images are now (no test hooks: the values were just moved there).
+    let now = outside(os::modules);
+    let mut table = encode_table(&info.layout, &now);
+    if table_off + table.len() as u64 + 16 > info.file_len {
+        return Ok(None);
+    }
+    write_at(f, &[0; 16], info.file_len - 16)?;
+    for &(g0, n, fc) in &info.layout.runs {
+        let mut buf = vec![0u8; n * GRAN];
+        read_at(f, &mut buf, (fc * GRAN) as u64)?;
+        let base = g0 * GRAN;
+        let mut changed = vec![false; n * GRAN / PAGE];
+        // Same page-state segments as the in-memory scan: contiguous, so a JIT immediate that
+        // crosses a page is found.
+        let mut at = 0;
+        while at < buf.len() {
+            let state = info.layout.state_at(base + at);
+            let mut end = at + PAGE;
+            while end < buf.len() && info.layout.state_at(base + end) == state {
+                end += PAGE;
+            }
+            if readable(state) {
+                let (hits, _) = find_hits(&buf[at..end], is_exec(state), moves);
+                for (off, new) in hits {
+                    let p = at + off;
+                    buf[p..p + 8].copy_from_slice(&new.to_le_bytes());
+                    changed[p / PAGE] = true;
+                    changed[(p + 7) / PAGE] = true;
+                }
+            }
+            at = end;
+        }
+        let mut pi = 0;
+        while pi < changed.len() {
+            if !changed[pi] {
+                pi += 1;
+                continue;
+            }
+            let start = pi;
+            while pi < changed.len() && changed[pi] {
+                pi += 1;
+            }
+            write_at(f, &buf[start * PAGE..pi * PAGE], (fc * GRAN + start * PAGE) as u64)?;
+        }
+    }
+    let code = super::code_addr();
+    write_at(f, &code.to_le_bytes(), std::mem::offset_of!(Header, code_addr) as u64)?;
+    table.resize((info.file_len - table_off - 16) as usize, 0);
+    table.extend(table_off.to_le_bytes());
+    table.extend(FOOTER_MAGIC.to_le_bytes());
+    write_at(f, &table, table_off)?;
+    f.sync_data()?;
+    Ok(Some((code, now)))
 }
 
 /// Test hook `SARKO_TEST_DLL_SHIFT=<hex>`: a hibernation records every module that much
@@ -262,10 +380,9 @@ pub(super) unsafe fn apply_test_shift(base: usize, top: usize) {
 
 /// The module list as stored in the snapshot table: u32 count, then per module u64 base,
 /// u32 size, u32 timestamp, u32 name length, name bytes.
-pub(super) fn encode_modules(out: &mut Vec<u8>) {
-    let mods = recorded_modules();
+pub(super) fn encode_modules(out: &mut Vec<u8>, mods: &[Module]) {
     out.extend((mods.len() as u32).to_le_bytes());
-    for m in &mods {
+    for m in mods {
         out.extend((m.base as u64).to_le_bytes());
         out.extend((m.size as u32).to_le_bytes());
         out.extend(m.stamp.to_le_bytes());

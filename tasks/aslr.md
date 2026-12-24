@@ -83,6 +83,18 @@
     (background file rebase) case.
   - Open: on a rebased revive, Wikipedia's animated watch-star dot differed by 118-662 pixels
     from the frame before hibernation. Check that animation time ignores the rebase duration.
+- **G, background file rebase (2026-12-24):**
+  - Session restore calls `Hibernated::rebase_later` for every hibernated tab except the
+    active one. A helper thread rebases each file in place: one file at a time, footer
+    cleared first and written last, header `code_addr` and module table rewritten to this
+    process's images, fsync.
+  - A revive of that slot waits for the job and takes the recorded bases, so the values do
+    not move twice.
+  - Plain deltas only: a snapshot pointing into an updated DLL is left to the revive.
+  - jsrevive with exe and DLLs moved: tab 1 (react.dev) rebased in the background in
+    116-150 ms, then revived without a rebase. PASS.
+  - Only the tab active at restore still pays the eager rebase (about 50-60 ms on js.html),
+    behind a cold restore.
 - **Moved-child mode for every cross-process selftest:** `common::child_exe()`
   (`SARKO_CHILD_EXE`) is used by the jsrevive, selftest, forms, anim, media, chrome, iframes,
   dnd, gpu-apis and pagestate children. `--selftest` with a moved child: pixels identical.

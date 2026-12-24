@@ -300,26 +300,32 @@ unsafe fn write(f: &File, base: usize, p: &Plan, min_len: u64) -> io::Result<u64
     }
     out.flush()?;
     let table_off = (p.data_chunks * GRAN) as u64;
-    let mut table = Vec::new();
-    table.extend((p.layout.runs.len() as u32).to_le_bytes());
-    for &(g0, n, fc) in &p.layout.runs {
-        for v in [g0, n, fc] {
-            table.extend((v as u32).to_le_bytes());
-        }
-    }
-    table.extend((p.layout.pages.len() as u32).to_le_bytes());
-    for &(off, plen, state) in &p.layout.pages {
-        table.extend(((off / PAGE) as u32).to_le_bytes());
-        table.extend(((plen / PAGE) as u32).to_le_bytes());
-        table.extend(state.to_le_bytes());
-    }
-    rebase::encode_modules(&mut table);
+    let mut table = encode_table(&p.layout, &rebase::recorded_modules());
     let end = (table_off + table.len() as u64 + 16).max(min_len);
     table.resize((end - table_off - 16) as usize, 0);
     table.extend(table_off.to_le_bytes());
     table.extend(FOOTER_MAGIC.to_le_bytes());
     write_at(f, &table, table_off)?;
     Ok(end)
+}
+
+/// The snapshot table (module docs) for `layout` and the module list `mods`.
+fn encode_table(layout: &SnapLayout, mods: &[Module]) -> Vec<u8> {
+    let mut table = Vec::new();
+    table.extend((layout.runs.len() as u32).to_le_bytes());
+    for &(g0, n, fc) in &layout.runs {
+        for v in [g0, n, fc] {
+            table.extend((v as u32).to_le_bytes());
+        }
+    }
+    table.extend((layout.pages.len() as u32).to_le_bytes());
+    for &(off, plen, state) in &layout.pages {
+        table.extend(((off / PAGE) as u32).to_le_bytes());
+        table.extend(((plen / PAGE) as u32).to_le_bytes());
+        table.extend(state.to_le_bytes());
+    }
+    rebase::encode_modules(&mut table, mods);
+    table
 }
 
 impl Arena {
@@ -479,6 +485,7 @@ impl Arena {
 }
 
 /// Header fields needed to validate a snapshot before mapping it.
+#[derive(Clone)]
 pub(super) struct SnapInfo {
     slot: usize,
     /// `code_addr` when the snapshot was written: differs from ours when the image moved.
@@ -614,6 +621,17 @@ impl Hibernated {
         self.claim.0
     }
 
+    /// If the exe or system DLLs moved since this snapshot was written (a reboot), rebase its
+    /// file on a helper thread now, so that waking it later costs what a normal revive costs.
+    /// A revive meanwhile waits for it. Only for a file no other process maps.
+    pub fn rebase_later(&self) {
+        if let Some(k) = &self.kept {
+            if let Ok(f) = k.file.try_clone() {
+                rebase::start_file_rebase(f, k.info.clone(), k.writable);
+            }
+        }
+    }
+
     /// Wait until the snapshot is on file (`Arena::hibernate_later` writes it on a thread).
     pub fn wait_written(&self) -> io::Result<()> {
         written(self.claim.0)
@@ -679,10 +697,11 @@ impl Hibernated {
         self.map(file, info, None, false)
     }
 
-    fn map(self, file: File, info: SnapInfo, path: Option<PathBuf>, writable: bool) -> io::Result<Arena> {
+    fn map(self, file: File, mut info: SnapInfo, path: Option<PathBuf>, writable: bool) -> io::Result<Arena> {
         if info.slot != self.claim.0 {
             return Err(io::Error::other("snapshot belongs to another slot"));
         }
+        rebase::finish_file_rebase(&mut info); // a background rebase of this file (rebase_later)
         written(info.slot)?;
         let base = slot_base(info.slot);
         // Safety: the claim makes the slot ours and `wait_released` made its address range free.
