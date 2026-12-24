@@ -135,3 +135,36 @@ Expected user-visible effect:
 Constant re-randomisation within a session, rebasing the arena itself (arena-internal
 pointers are most of the words, so a per-platform fixed reservation is far cheaper), and
 system-library pointers (still forbidden).
+
+## Requirement: snapshots survive reboots and months (owner, 2026-12-24)
+- **Reboots:** the image base moves, but G (background file rebase) plus F (eager rebase of
+  the first tab) cover it. The OS mapping details (font pack and arena reservations) must
+  also be available again after a reboot. They are fixed addresses reserved at startup, so a
+  failed reservation means the tab reloads from its URL. Track that failure rate.
+- **Months:** the real enemy is updates, not time.
+  - Today `build_id` rejects every snapshot written by another exe, so each alpha update
+    turns all hibernated tabs into reloads.
+  - A raw memory image cannot be revived by different code: struct layouts, vtables and
+    SpiderMonkey's heap format all change.
+  - Options, best first:
+    1. **Keep old engines.** The updater keeps every exe that still owns a snapshot under
+       `<data>/engines/<build_id>/`, and revives old tabs in a content process running that
+       exe (process mode already exists). The engine is garbage-collected when its last
+       snapshot goes. Cost: about 90 MB of disk per kept build.
+       - Sub-option: the tab migrates to the current engine on its next real navigation.
+    2. **Portable state saved next to every snapshot** (cheap, at hibernate): URL, history
+       entries, scroll positions, form field values, sessionStorage and the last frame
+       (already kept for wake).
+       - When nothing can revive the image, reload from this, so the user sees their form
+         text and scroll position back.
+       - This is the floor for every failure path (reboot reservation failures, a corrupt
+         file, an OS upgrade that changes memory layout).
+    3. **Content-addressed snapshot format:** only if 1 turns out too heavy.
+  - Also pin across months:
+    - Snapshot format version: v5 readers stay in every build that can still meet v5 files.
+    - Font pack contents: an OS font update must not shift the pinned pack. Keep a copy of
+      the pack per kept engine, or reload.
+    - Cookies and storage, which live outside the arena already.
+- **Tests:** an "aging" gate that revives snapshots written by the previous release
+  (download the last alpha, hibernate, upgrade, revive), and a reboot simulation (forced
+  base change, experiment 2 above).

@@ -25,14 +25,17 @@ pub fn wait_keys(ms: u32) {
     unsafe { MsgWaitForMultipleObjectsEx(0, std::ptr::null(), ms, QS_KEY, MWMO_INPUTAVAILABLE) };
 }
 
+#[cfg(windows)]
 /// The window an idle loop waits on (`wait_input`); 0 = none.
 static WAKE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
+#[cfg(windows)]
 /// Make `wake_window` wake the loop that owns `hwnd` (process-mode broker).
 pub fn set_wake_window(hwnd: usize) {
     WAKE.store(hwnd, std::sync::atomic::Ordering::Relaxed);
 }
 
+#[cfg(windows)]
 /// From any thread: end the owner loop's `wait_input` (a posted WM_NULL is a queue message),
 /// e.g. when a content process sent something.
 pub fn wake_window() {
@@ -43,6 +46,7 @@ pub fn wake_window() {
     }
 }
 
+#[cfg(windows)]
 /// The window is minimized: its tabs are hidden (Page Visibility, throttling: App::visible).
 pub fn minimized(hwnd: usize) -> bool {
     // SAFETY: reads the state of a window handle; a stale handle answers false.

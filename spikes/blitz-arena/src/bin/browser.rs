@@ -875,7 +875,6 @@ fn log_path_wide(p: &std::path::Path) -> Vec<u16> {
     p.as_os_str().encode_wide().chain([0]).collect()
 }
 
-#[cfg(windows)]
 /// One browser per profile: session.txt and slot-N.snap are keyed by slot, so a second process
 /// on the same folder would overwrite the first one's tabs. The lock is held until exit.
 fn lock_profile(dir: &std::path::Path) {
@@ -885,10 +884,16 @@ fn lock_profile(dir: &std::path::Path) {
         None => {
             let text = format!("sarko is already running with this profile:\n{}\n\nClose the other window first, or start sarko with SARKO_DATA set to another folder.", dir.display());
             log::error!(target: "startup", "{text}");
-            let msg: Vec<u16> = text.encode_utf16().chain([0]).collect();
-            let title: Vec<u16> = "sarko".encode_utf16().chain([0]).collect();
-            // SAFETY: plain Win32 call with NUL-terminated UTF-16 strings that outlive it.
-            unsafe { windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(std::ptr::null_mut(), msg.as_ptr(), title.as_ptr(), windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION) };
+            #[cfg(windows)]
+            {
+                let msg: Vec<u16> = text.encode_utf16().chain([0]).collect();
+                let title: Vec<u16> = "sarko".encode_utf16().chain([0]).collect();
+                // SAFETY: plain Win32 call with NUL-terminated UTF-16 strings that outlive it.
+                unsafe { windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(std::ptr::null_mut(), msg.as_ptr(), title.as_ptr(), windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION) };
+            }
+            // ponytail: stderr only off Windows; a native dialog comes with the platform shell.
+            #[cfg(not(windows))]
+            eprintln!("{text}");
             std::process::exit(1);
         }
     }
@@ -896,6 +901,7 @@ fn lock_profile(dir: &std::path::Path) {
 
 /// Taskbar and Alt+Tab icon: resource 1 of the exe (build.rs embeds assets/logo.ico), loaded at
 /// the system's big and small icon sizes. No-op in builds without the resource.
+#[cfg(windows)]
 fn set_window_icon(hwnd: usize) {
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -911,6 +917,11 @@ fn set_window_icon(hwnd: usize) {
     }
 }
 
+/// Elsewhere the window manager takes the icon from the desktop entry / app bundle.
+#[cfg(not(windows))]
+fn set_window_icon(_hwnd: usize) {}
+
+#[cfg(windows)]
 unsafe extern "system" fn on_fatal(ep: *const windows_sys::Win32::System::Diagnostics::Debug::EXCEPTION_POINTERS) -> i32 {
     // SAFETY: the OS passes valid exception pointers to the filter.
     let (code, addr) = unsafe { ep.as_ref().and_then(|e| e.ExceptionRecord.as_ref()).map_or((0, 0), |r| (r.ExceptionCode as u32, r.ExceptionAddress as usize)) };

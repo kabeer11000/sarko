@@ -269,7 +269,6 @@ impl Renderer {
     /// Start opening a GPU renderer for `window` on a helper thread. The window must outlive the
     /// returned value and the renderer it yields.
     pub fn open_window_async(window: &(impl wgpu::rwh::HasWindowHandle + wgpu::rwh::HasDisplayHandle), w: u32, h: u32) -> Option<PendingGpu> {
-        use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
         let win = WindowRef(window.window_handle().ok()?.as_raw(), window.display_handle().ok()?.as_raw());
         let (tx, rx) = std::sync::mpsc::channel();
         let (w, h) = (w.max(1), h.max(1));
