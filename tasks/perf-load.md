@@ -550,8 +550,10 @@ the archived /r/rust/ is Reddit's JS challenge (`solution` = token twice, `form.
 on DOMContentLoaded); sarko solves it and loads the real page (41 scripts, 586 KB), whose
 `<reputation-recaptcha sdk-load-timeout=1500>` then swaps the document for a "Reddit - Prove your
 humanity" reCAPTCHA wall (3 scripts, 112 MB arena). So sarko's 4.2 s load is the page plus a
-bot wall, against Edge's 1.3 s for the page alone. Next: find what the reputation check rejects
-(reCAPTCHA token request under replay, or a fingerprint sarko lacks) before using the row.
+bot wall, against Edge's 1.3 s for the page alone. Not a sarko bug: live, headless Edge gets the
+same wall on this machine (tools/compat/probe.mjs --edge, 2026-12-25), so it is Reddit's
+reputation check on this IP/headless clients. Re-record the archive (or drop the row) before
+using it; until then the Reddit load gap is unmeasured.
 Fixed on the way: `--probe` never followed form submissions or link activations
 (input::queue_navigation was drained only by the windowed loop), so headless probes of sites
 with such bot checks stayed on the challenge.
