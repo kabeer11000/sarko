@@ -52,6 +52,31 @@ pub trait GpuFilters {
     /// fixed` contained by the root): its commands do not move with the root scroll. Nested
     /// calls pair up.
     fn fixed(&mut self, _enter: bool) {}
+    /// sarko patch: the embedder composites `node` itself (a running transform / opacity
+    /// animation): it is painted without its own transform and at full opacity, between
+    /// `detach(Some(..))` and `detach(None)`.
+    fn detaches(&mut self, _node: blitz_dom::NodeId) -> bool {
+        false
+    }
+    fn detach(&mut self, _part: Option<Detached>) {}
+}
+
+/// sarko patch: what `GpuFilters::detach` leaves to the compositor (scene coordinates).
+#[derive(Clone, Copy, Debug)]
+pub struct Detached {
+    /// Maps the painted pixels to where the element's own transform puts them.
+    pub matrix: Affine,
+    pub alpha: f32,
+    /// The painted box and overflow (shadows and outlines not included).
+    pub bounds: Rect,
+}
+
+pub(crate) fn gpu_detaches(node: blitz_dom::NodeId) -> bool {
+    gpu(|g| g.detaches(node)).unwrap_or(false)
+}
+
+pub(crate) fn gpu_detach(part: Option<Detached>) {
+    gpu(|g| g.detach(part));
 }
 
 /// Tell the embedder's compositor about a viewport-fixed subtree (see [`GpuFilters::fixed`]).

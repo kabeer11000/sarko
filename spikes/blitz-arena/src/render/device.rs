@@ -36,7 +36,7 @@ impl Renderer {
     /// host's own work, so no fence or copy is needed.
     pub fn on_device(dev: &GpuDevice, w: u32, h: u32) -> Result<Renderer, String> {
         let (w, h) = (w.max(1), h.max(1));
-        arena::outside(|| Ok(Self::with(Backend::Gpu(Gpu::build(dev.clone(), None, w, h, false, true)?), w, h)))
+        arena::outside(|| Ok(Self::with(Backend::Gpu(Gpu::build(dev.clone(), None, None, w, h, false, true)?), w, h)))
     }
 
     /// Render the next frames into `view` (Rgba8Unorm with STORAGE_BINDING, the frame's size)
@@ -192,20 +192,33 @@ impl Gpu {
         Err(err)
     }
 
-    pub(super) fn open(w: u32, h: u32, surface: Option<&SurfaceFn>, readback: bool) -> Result<Box<Gpu>, String> {
+    /// `hwnd` (`dcomp_hwnd`): the window of `surface`, presented through a DirectComposition
+    /// tree (render/dcomp.rs) where the device is D3D12, else through `surface`.
+    pub(super) fn open(w: u32, h: u32, surface: Option<&SurfaceFn>, hwnd: Option<isize>, readback: bool) -> Result<Box<Gpu>, String> {
         let (dev, surf) = Self::open_device(surface)?;
-        Self::build(dev, surf, w, h, readback, false)
+        Self::build(dev, surf, hwnd, w, h, readback, false)
     }
 
     /// vello and the render side on `dev`. `inline`: never on its own thread (canvas hosts:
     /// their loop decides when frames render, and the frame texture must be final when
     /// `present()` returns).
-    fn build(dev: GpuDevice, surf: Option<wgpu::Surface<'static>>, w: u32, h: u32, readback: bool, inline: bool) -> Result<Box<Gpu>, String> {
+    fn build(dev: GpuDevice, surf: Option<wgpu::Surface<'static>>, hwnd: Option<isize>, w: u32, h: u32, readback: bool, inline: bool) -> Result<Box<Gpu>, String> {
         let t0 = std::time::Instant::now();
         let GpuDevice { instance, adapter, device, queue } = dev;
-        let target = match surf {
-            Some(s) => Target::surface(s, &adapter, &device, w, h)?,
-            None => Target::offscreen(&device, w, h, readback),
+        let tree = hwnd.and_then(|hwnd| match super::dcomp::Tree::new(&instance, &adapter, hwnd) {
+            Ok(t) => {
+                log::info!(target: "startup", "presenting through DirectComposition");
+                Some(t)
+            }
+            Err(e) => {
+                log::info!(target: "startup", "no DirectComposition tree ({e}); one swapchain");
+                None
+            }
+        });
+        let target = match (tree, surf) {
+            (Some(tree), _) => Target::layers(tree, &device, w, h),
+            (None, Some(s)) => Target::surface(s, &adapter, &device, w, h)?,
+            (None, None) => Target::offscreen(&device, w, h, readback),
         };
         let opts = vello::RendererOptions {
             use_cpu: false,
@@ -224,9 +237,13 @@ impl Gpu {
         }
         trace("vello pipelines", t0);
         let info = adapter.get_info();
-        let mode = if matches!(target, Target::Surface { .. }) { "" } else { " (offscreen)" };
+        let mode = match target {
+            Target::Surface { .. } => "",
+            Target::Layers { .. } => " (DirectComposition)",
+            Target::Offscreen { .. } => " (offscreen)",
+        };
         let name = format!("gpu: {} [{:?}]{mode}", info.name, info.backend);
-        let surface = matches!(target, Target::Surface { .. });
+        let surface = !matches!(target, Target::Offscreen { .. });
         crate::gpu::share(&instance, &adapter, &device, &queue); // gpu-apis: WebGPU on this device
         let r = GpuRender::new(device.clone(), queue, target, vello, w, h);
         let fx = r.fx.is_some();
@@ -234,10 +251,19 @@ impl Gpu {
         // side runs on its own thread (render_gpu.rs); SARKO_RENDER_THREAD=0: inline (A/B).
         let thread = !inline && (surface || !readback) && std::env::var("SARKO_RENDER_THREAD").as_deref() != Ok("0");
         let link = if thread { Link::Thread(RenderThread::spawn(r)) } else { Link::Inline(Box::new(r)) };
-        Ok(Box::new(Gpu { frame: Frame::new(), painted: Vec::new(), fx, readback, layers_on: std::env::var("SARKO_LAYERS").as_deref() != Ok("0"), layer_state: Default::default(), name, device, link }))
+        Ok(Box::new(Gpu { frame: Frame::new(), painted: Vec::new(), fx, readback, layers_on: std::env::var("SARKO_LAYERS").as_deref() != Ok("0"), layer_state: Default::default(), anim_on: std::env::var("SARKO_ANIM_LAYER").as_deref() != Ok("0"), anim_rect: None, name, device, link }))
     }
 }
 
+
+/// The window to hang a DirectComposition tree on, with SARKO_DCOMP=1. Opt-in until the video
+/// layer (H2) exists: alone it costs 30-47 MB of private memory for no visible gain.
+pub(super) fn dcomp_hwnd(handle: wgpu::rwh::RawWindowHandle) -> Option<isize> {
+    match handle {
+        wgpu::rwh::RawWindowHandle::Win32(h) if std::env::var("SARKO_DCOMP").as_deref() == Ok("1") => Some(h.hwnd.get()),
+        _ => None,
+    }
+}
 
 /// A window's handles moved to the helper thread of `Renderer::open_window_async`.
 struct WindowRef(wgpu::rwh::RawWindowHandle, wgpu::rwh::RawDisplayHandle);
@@ -282,7 +308,7 @@ impl Renderer {
                         let t = unsafe { wgpu::SurfaceTargetUnsafe::from_display_and_window(&win, &win) }.map_err(|e| e.to_string())?;
                         unsafe { i.create_surface_unsafe(t) }.map_err(|e| e.to_string())
                     };
-                    Gpu::open(w, h, Some(&surface), false)
+                    Gpu::open(w, h, Some(&surface), dcomp_hwnd(win.0), false)
                 });
                 let _ = tx.send(res);
             })

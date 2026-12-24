@@ -657,6 +657,12 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
         let filter_alpha = crate::effects::opacity_only(&effects.filter.0);
         let soft_filter = !raw && filter_alpha.is_none();
         let opacity = if raw { 1.0 } else { effects.opacity * filter_alpha.unwrap_or(1.0) };
+        // sarko patch: composited by the embedder (GpuFilters::detach).
+        let detached = !raw
+            && !soft_filter
+            && convert_blend_mode(effects.mix_blend_mode) == BlendMode::default()
+            && crate::effects::gpu_detaches(node_id);
+        let (opacity, alpha) = if detached { (1.0, opacity) } else { (opacity, 1.0) };
         if opacity == 0.0 {
             return;
         }
@@ -693,7 +699,14 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
 
         // Don't render things that are out of view
         let overflow = *node.scrollable_overflow();
-        let transform = self.node_transform(node, parent_style_transform);
+        // sarko patch: a detached element is painted whole, without its own transform.
+        let location = node.final_layout().location;
+        let (transform, clip_rect) = if detached {
+            let at = parent_style_transform * Affine::translate(Vec2::new(location.x as f64, location.y as f64) * self.scale);
+            (at, Rect::new(-1e9, -1e9, 1e9, 1e9))
+        } else {
+            (self.node_transform(node, parent_style_transform), clip_rect)
+        };
         let screen_transform = Affine::translate(Vec2 {
             x: -self.initial_x,
             y: -self.initial_y,
@@ -742,7 +755,6 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
         let custom_widget_scene = None;
 
         // Apply CSS transform property (where transforms are 2d)
-
         let mut cx = self.element_cx(node, *node.final_layout(), transform, custom_widget_scene);
 
         // If this element clips its overflow it establishes a scrollport: narrow the clip
@@ -773,6 +785,15 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
         if css_clip_rect.is_some_and(|rect| rect.is_zero_area()) {
             return;
         }
+        if detached {
+            let own = node.transform().as_deref().copied().unwrap_or_default();
+            crate::effects::gpu_detach(Some(crate::Detached {
+                matrix: transform * own * transform.inverse(),
+                alpha,
+                bounds: transform.transform_rect_bbox(overflow.union(border_box)),
+            }));
+        }
+
         let css_clip_layer_pushed = self.layer_manager.maybe_push_layer(
             scene,
             css_clip_rect.is_some(),
@@ -948,6 +969,9 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
             .maybe_pop_layer(scene, blend_layer_pushed);
         self.layer_manager
             .maybe_pop_layer(scene, css_clip_layer_pushed);
+        if detached {
+            crate::effects::gpu_detach(None); // sarko patch
+        }
     }
 
     fn render_node(

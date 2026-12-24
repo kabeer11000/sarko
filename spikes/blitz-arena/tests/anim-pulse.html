@@ -1,0 +1,53 @@
+<!doctype html>
+<meta charset="utf-8"><title>pulsating dot</title>
+<!-- Wikipedia's first-visit dot (mediawiki.pulsatingdot), for idle CPU under a compositor-friendly
+     animation (tasks/compositor-layers.md H3). -->
+<style>
+body { margin: 0; font: 16px sans-serif; padding: 0 16px }
+.dot { position: absolute; left: 400px; top: 120px }
+.dot::before, .dot::after { content: ''; display: block; position: absolute; border-radius: 50%; background-color: #36c }
+.dot::before { width: 36px; height: 36px; top: -18px; left: -18px; opacity: 0; animation: pulse 3s ease-out; animation-iteration-count: infinite; animation-delay: -1.6s }
+.dot::after { width: 12px; height: 12px; top: -6px; left: -6px }
+@keyframes pulse { 0% { transform: scale(0); opacity: 0 } 25% { transform: scale(0); opacity: 0.1 } 50% { transform: scale(0.1); opacity: 0.3 } 75% { transform: scale(0.5); opacity: 0.5 } 100% { transform: scale(1); opacity: 0 } }
+</style>
+<div class="dot"></div><script>/* the selftest waits for a JS context */</script>
+<p>Paragraph 0: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 1: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 2: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 3: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 4: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 5: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 6: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 7: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 8: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 9: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 10: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 11: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 12: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 13: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 14: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 15: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 16: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 17: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 18: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 19: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 20: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 21: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 22: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 23: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 24: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 25: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 26: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 27: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 28: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 29: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 30: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 31: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 32: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 33: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 34: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 35: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 36: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 37: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 38: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>
+<p>Paragraph 39: the quick brown fox jumps over the lazy dog and keeps running across the page.</p>

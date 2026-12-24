@@ -34,7 +34,10 @@ use vello::peniko::{Blob, Color, Fill, ImageAlphaType, ImageBrushRef, ImageData,
 use vello::wgpu;
 use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
 
+#[cfg_attr(not(windows), path = "render/dcomp_stub.rs")]
+pub(crate) mod dcomp;
 mod device;
+pub(crate) mod anim_layer;
 pub use device::{instance_order, GpuDevice, PendingGpu};
 mod last;
 pub use last::LastState;
@@ -121,6 +124,8 @@ pub struct Renderer {
     partial_frame: bool,
     /// Partial repaints so far (tests, diagnostics).
     pub partial_frames: u64,
+    /// Of those, composited animation frames (render/anim_layer.rs).
+    pub composited_frames: u64,
     /// Last frames of hibernated tabs (render/last.rs).
     kept: Vec<last::Last>,
 }
@@ -148,6 +153,10 @@ struct Gpu {
     /// every frame (A/B).
     layers_on: bool,
     layer_state: render_layers::State,
+    /// Compositor animation (SARKO_ANIM_LAYER=0 off), and the content region and rectangle of
+    /// the last composited frame.
+    anim_on: bool,
+    anim_rect: Option<((u32, u32, u32, u32), (u32, u32, u32, u32))>,
     name: String,
     /// For gpu_report (wgpu devices are shared handles).
     device: wgpu::Device,
@@ -181,7 +190,8 @@ impl Renderer {
                 let t = unsafe { wgpu::SurfaceTargetUnsafe::from_display_and_window(window, window) }.map_err(|e| e.to_string())?;
                 unsafe { i.create_surface_unsafe(t) }.map_err(|e| e.to_string())
             };
-            match Gpu::open(w, h, Some(&surface), false) {
+            let hwnd = window.window_handle().ok().and_then(|h| device::dcomp_hwnd(h.as_raw()));
+            match Gpu::open(w, h, Some(&surface), hwnd, false) {
                 Ok(g) => Self::with(Backend::Gpu(g), w, h),
                 Err(e) => {
                     log::warn!(target: "render", "no GPU window surface ({e}); using offscreen GPU + readback");
@@ -196,7 +206,7 @@ impl Renderer {
         let (w, h) = (w.max(1), h.max(1));
         arena::outside(|| {
             if want != Want::Cpu {
-                match Gpu::open(w, h, None, want == Want::Gpu) {
+                match Gpu::open(w, h, None, None, want == Want::Gpu) {
                     Ok(g) => return Self::with(Backend::Gpu(g), w, h),
                     Err(e) => log::warn!(target: "render", "no GPU ({e}); using vello_cpu"),
                 }
@@ -248,7 +258,7 @@ impl Renderer {
             Backend::Cpu(_) => "cpu (vello_cpu)",
             Backend::Scene(_) => "scene (rastered by the broker)",
         };
-        let mut r = Renderer { stats: FrameStats::default(), last: FrameStats::default(), render_last: RenderTimes::default(), backend, mirror: Default::default(), fx: Default::default(), frame: Vec::new(), w, h, scale: 1.0, name, partial_frame: false, partial_frames: 0, kept: Vec::new() };
+        let mut r = Renderer { stats: FrameStats::default(), last: FrameStats::default(), render_last: RenderTimes::default(), backend, mirror: Default::default(), fx: Default::default(), frame: Vec::new(), w, h, scale: 1.0, name, partial_frame: false, partial_frames: 0, composited_frames: 0, kept: Vec::new() };
         r.frame = r.new_frame();
         r
     }
@@ -414,6 +424,7 @@ impl Renderer {
                     g.painted.clear();
                 }
                 g.painted.push((x, y, w, h));
+                g.anim_rect = None;
                 let clip = Rect::new(x as f64, y as f64, (x + w) as f64, (y + h) as f64);
                 // Media frames are painted inside paint_scene via blitz_paint::EXTERNAL_CONTENT.
                 if g.fx {
@@ -600,6 +611,39 @@ impl Renderer {
         }
         let t0 = std::time::Instant::now();
         let (cx, cy, cw, ch) = (x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32);
+        if g.anim_on
+            && g.fx
+            && let Some((node, grow)) = crate::anim::damage::composited(doc)
+        {
+            let composited = arena::outside(|| {
+                // The union with the last frame's rectangle: it settles after one cycle, and
+                // the parts are then painted the same every frame.
+                let mut dmg = (x + cx, y + cy, cw, ch);
+                if let Some((r, (ax, ay, aw, ah))) = g.anim_rect
+                    && r == (x, y, w, h)
+                {
+                    let (l, t) = (dmg.0.min(ax), dmg.1.min(ay));
+                    dmg = (l, t, (dmg.0 + dmg.2).max(ax + aw) - l, (dmg.1 + dmg.3).max(ay + ah) - t);
+                }
+                let Frame { jobs, keeps, .. } = &mut g.frame;
+                let a = anim_layer::paint(doc, scale, (x, y, w, h), dmg, node, grow * scale, &self.mirror, &self.fx, jobs, keeps)?;
+                g.anim_rect = Some(((x, y, w, h), a.rect));
+                g.painted.push((x, y, w, h));
+                g.frame.anim = Some(a);
+                Some(())
+            });
+            if trace_on() {
+                log::info!(target: "render", "animated node {node:?}: composited {}", composited.is_some());
+            }
+            if composited.is_some() {
+                self.partial_frame = true;
+                self.partial_frames += 1;
+                self.composited_frames += 1;
+                self.stats.scene += t0.elapsed().as_secs_f64() * 1e3;
+                return true;
+            }
+        }
+        g.anim_rect = None;
         arena::outside(|| {
             g.painted.push((x, y, w, h));
             let Frame { list, jobs, keeps, partial, .. } = &mut g.frame;
@@ -620,6 +664,15 @@ impl Renderer {
         self.partial_frames += 1;
         self.stats.scene += t0.elapsed().as_secs_f64() * 1e3;
         true
+    }
+
+    /// Paint pages as one scene (tests: retained layers rendered while vello's buffers were
+    /// still growing keep their wrong pixels).
+    pub(crate) fn without_layers(mut self) -> Self {
+        if let Backend::Gpu(g) = &mut self.backend {
+            g.layers_on = false;
+        }
+        self
     }
 
     /// The frame being painted is a partial repaint: only its rectangle of the content region

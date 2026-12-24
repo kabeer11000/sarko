@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8"><title>stepped spinner</title>
+<!-- A steps() animation changes 8 times a second but is sampled every refresh: the repeats
+     must not be rendered (render_list.rs Held::repeats). -->
+<style>
+body { margin: 0; font: 16px sans-serif; padding: 0 16px }
+.spin { width: 32px; height: 32px; margin: 40px; border: 4px solid #ccc; border-top-color: #36c; border-radius: 50%; animation: turn 1s steps(8) infinite }
+@keyframes turn { to { transform: rotate(360deg) } }
+</style>
+<div class="spin"></div><script>/* the selftest waits for a JS context */</script>
+<p>Loading. The quick brown fox jumps over the lazy dog.</p>

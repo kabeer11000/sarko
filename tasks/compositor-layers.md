@@ -158,3 +158,138 @@ layered pages vello's part is now 0.27-0.33 ms (the guard ops and the submit; no
 compose 0.27 ms (cards, article), 1.54 ms (panes: backdrop chains). Wikipedia scrolls as one
 scene (its band churns: hover, TOC), so vello still renders the content (1.52 ms) and only the
 chrome bar is kept; the paint-generation counter (compositor.md item 2) is what helps there.
+
+### H1: DirectComposition tree (on master's working tree, 2026-12-24, not committed)
+- `render/dcomp.rs` (+ `dcomp_stub.rs` elsewhere): HWND target, root visual, a top visual (rows
+  above the page) and a content visual, each a wgpu DX12 composition surface. The visuals are
+  row partitions of the shown frame, so the pixels are the fallback's by construction. A frame
+  presents only the visuals whose rows changed; a visual stays stale until presented.
+- Used by `Renderer::new` and `open_window_async` on D3D12. Off unless `SARKO_DCOMP=1` (memory cost, 2026-12-24); Vulkan, GL, CPU,
+  offscreen and canvas hosts use one swapchain as before. Log: `startup: presenting through
+  DirectComposition`.
+- `build.rs`: `dcomp.dll` is delay-loaded in `sarko_content.exe`. A static import kills every
+  content process at start under win32k lockdown (0xC0000142). Check with `dumpbin /dependents`
+  after adding any DLL.
+- Verified (GTX 1070): `--selftest --process` (SARKO_PROCESS=1) PASS, `--media` 20/0, `--anim`
+  31/0, `--interaction` 0 failed. Our own off-screen window captured with `PrintWindow`
+  (PW_RENDERFULLCONTENT), DComp on vs off: 0 differing pixels at 1000x713 and after a resize to
+  885x612; process CPU time unchanged over 5 s idle.
+- `--selftest` passes. (An earlier "swapped snapshots" FAIL came from running it with
+  `SARKO_DATA` set; run it without, it makes its own scratch profile.)
+- Gate, wikipedia, 2 runs each, DComp on / off: scroll p95 16.9, 16.9 / 17.0, 16.9 ms; 61 fps
+  and 0% late in all; idle CPU 162, 129 / 114, 181 ms/s (noise); private after cycles 577, 595
+  / 548, 548 MB (**+30-47 MB with DComp**, working set +2-10 MB; cause not investigated); revive
+  score 99.9, 99.9 / 100, 100 with `identical` false in all four. The gate reports FAIL both on
+  and off against the 2026-12-22 baseline (revive not identical, viewport size, idle CPU).
+- Not verified: minimise/restore, occlusion, device loss, popups over the page in a real window,
+  present latency, power. No unit test of the tree (needs a window).
+- Value on its own: small (a scroll frame presents the page swapchain only). It is the base for
+  H2/H3. Given the private-bytes cost, defaulting it off until H2 is a reasonable choice.
+
+### H2: not started on master; what blocks it
+1. `media/mft.rs` `MseTrack::bgra` owns the decoder's NV12 texture (the YouTube path). It needs
+   a method that blits into a target texture (`Vp::blit`, vp-blit.patch) instead of reading back.
+2. Cover detection: a video visual above the page is only right if nothing draws over the video.
+   It needs the painter (`render_mirror.rs` `Outside`) to record the video's device rectangle
+   and clip and to flag later draws that intersect it, across the retained layer items and the
+   band's scroll offset (`render_layers.rs`). Players' controls, captions and gradients count.
+3. The player can publish a marker image with a stable id in place of the frame, which leaves
+   `media/mod.rs` `paint_element` as it is, but then `serial` must stop advancing per frame (no
+   page repaint) and still advance a few times a second for the controls bar.
+4. Measurements (YouTube 1080p60: CPU, GPU, package power, drops) need a real visible window and
+   a power meter or ETW; the off-screen gate window cannot show whether an overlay plane is used.
+The drafts stay on branch `compositor-layers` (`media/overlay.rs`, `vp-blit.patch`).
+
+### H3, animation half: identical frames skipped (2026-12-24, not committed)
+Landed: an animation-only (partial) repaint whose recorded scene and rectangle equal the last
+one's is not rendered, submitted or presented (`render_list.rs` `Held::repeats`,
+`render_gpu.rs`). The render thread sleeps one refresh instead: the main loop is paced by that
+wait while only CSS animations run. Any whole frame, resize, overflow, new output texture or
+missed present forgets the last one. `SARKO_ANIM_SKIP=0` turns it off.
+
+Helps `steps()` animations, hold keyframes and animations that draw nothing that changes.
+Measured (release, GTX 1070, off-screen window, all threads, 2 alternating 20 s samples):
+
+| page | skip on | skip off |
+|---|---|---|
+| tests/anim-steps.html (steps(8) spinner) | 38, 46 ms/s | 124, 141 ms/s |
+| tests/anim-pulse.html (Wikipedia's dot CSS) | 143, 94 ms/s | 103, 98 ms/s (noise: same path) |
+| gate wikipedia idle | 194, 199 ms/s | 160, 207 ms/s (noise: same path) |
+
+Verified: `--selftest`, `--process` (SARKO_PROCESS=1), `--anim` 32/0 (new check: skipped
+repeats of the stepped page match whole-frame paints), `--interaction`, `--media`; unit test
+`repeated_partial_frames`. On screen the spinner keeps turning (6 captures, all different).
+
+**The Wikipedia dot is not improved.** It changes on every visible frame, and its `scale(0)`
+quarter was already skipped by the damage check (anim/damage.rs). Where its time goes (pulse
+page, sampling profiler and SARKO_FRAME_TRACE): main thread ~0.4 ms per frame (resolve + paint
+walk), the rest of the 90-110 ms/s is the render thread: vello's render of the small scene
+(~45 ms/s: fixed encode, resource and dispatch cost), then the guard copy's own submit and the
+present blit and its submit.
+
+Remaining, in order:
+1. Cheaper small renders. One submit instead of three: record the guard copy and the present
+   blit with vello's encoder (`after_render`) or each other. Not measured; expect tens of
+   percent at most. Beyond that the cost is inside vello/wgpu per render.
+2. Real compositor animation: raster the animated element once, apply transform/opacity in the
+   composite (an own item in render_layers.rs between the runs below and above it). This is
+   what reaches Edge's idle numbers, but a resampled raster is not pixel-identical to a vector
+   repaint under `scale` (Chrome accepts that). Needs an owner decision on that tolerance. The
+   main thread would still resolve per frame unless the value is sampled outside Stylo.
+
+
+### H3: compositor animation (2026-12-24, not committed)
+`render/anim_layer.rs`. When the only running animation or transition on the page changes one
+element's transform / translate / rotate / scale / opacity (`anim/damage.rs` `composited`), an
+animation-only frame is three textures and one compute pass: what paints before the element,
+the element without its own transform at full opacity, what paints after it (Wikipedia's static
+dot is painted over the pulsing one). The matrix and alpha are applied in the composite. vello
+runs only when a part's scene changes. The composite, guard copy and present blit are one
+submission. Identical frames are skipped. `SARKO_ANIM_LAYER=0` turns it off.
+
+The document is still resolved and painted (recorded) on the main thread every frame, so
+anything that changes re-renders its part; no invalidation to keep in sync. blitz-paint gets two
+hooks (`GpuFilters::detaches` / `detach`, `// sarko patch:`).
+
+Falls back to the partial repaint when: more than one animating element; another property
+animates; scale over 1 (the raster would blur); the element is under an opacity, blend or mask
+group or a non-rectangular clip, or cut by one once moved; it has its own blend mode or
+filter; anything above it uses a blend mode; any filter region in the frame; it is not wholly
+inside the content region; the replaced rectangle is over half of the region. Whole-frame paints
+(static, finished, anything else changed) never come here. While composited, edges of a resampled
+element differ slightly from a repaint (rotated spinner: 4 pixels over 64/255; pulse: none).
+
+Measured (release, GTX 1070, off-screen window, all threads, alternating runs), idle ms/s:
+
+| page | on (3 runs) | `SARKO_ANIM_LAYER=0` (3 runs) | Edge |
+|---|---|---|---|
+| tests/anim-pulse.html, 20 s | 86, 62, 57 | 108, 134, 154 | |
+| gate wikipedia | 116, 70, 108 | 127, 116, 127 | 19 |
+
+Gate scroll p95 and fps unchanged; its remaining REGRESS / over-budget lines (revive not
+identical, private memory, viewport size) appear with the switch on and off.
+Verified: `--selftest`, `--jstest`, `--media`, `--interaction`, `--anim` 33/0 (on and off; new
+check on the pulse page), `--process` (SARKO_PROCESS=1); on screen the pulse looks the same on,
+off and with `SARKO_DCOMP=1`. Not run: bench, non-GTX adapters.
+
+Still to do for Edge's number: the per-frame main-thread resolve and paint walk, and the present
+itself at 60 Hz.
+
+**Found on the way (not fixed, not from this change):** layer items rendered in a frame that
+overflowed vello's buffers keep their wrong pixels: `GpuRender::overflowed` clears `Held` but
+neither the compositor's item textures nor `render_layers::State`, so the repaint sends those
+items as unchanged. Seen offscreen on tests/anim-pulse.html (missing text; also with
+`SARKO_ANIM_LAYER=0`, not with layers off). The anim check therefore paints without layers.
+
+**Fallback path checked against the previous build** (C:/sarko-build/perf/run, 2026-12-24 17:04)
+after a report of +25 ms/s with `SARKO_ANIM_LAYER=0`. Not reproduced:
+
+| run | previous build | new, layer off |
+|---|---|---|
+| tests/anim-pulse.html, 8 alternating 20 s runs, median | 99.9 | 97.9 |
+| gate wikipedia `--no-revive`, 12 rotated rounds, median | 118.6 | 124.2 and 122.7 (same config twice) |
+
+The gate's idle number cannot resolve 25 ms/s on 4 rounds: the identical pair averaged 141.5
+and 126.3, and single runs reach 220 (any build). The identical-frame skip never fired on
+Wikipedia (instrumented: 0 skips, 534 presents), so it cannot change that page. For idle
+comparisons use a local page, or 12+ rotated rounds with an A/A pair.

@@ -110,6 +110,8 @@ fn placeholder(w: u32, h: u32) -> ImageData {
 enum Marker {
     Fixed(bool),
     Backdrop { region: Rect, w: u32, h: u32, k: f64, ops: Vec<FilterOp> },
+    /// The composited element's part starts (true) or ends.
+    Detach(bool),
 }
 
 /// Shared by the painter and the filter hook during one paint.
@@ -125,6 +127,9 @@ struct Shared {
     fallback: bool,
     jobs: Vec<FxJob>,
     keeps: Vec<u64>,
+    /// The element to paint apart (`paint_parts`), and what the compositor applies to it.
+    detach: Option<blitz_dom::NodeId>,
+    detached: Option<blitz_paint::Detached>,
 }
 
 /// blitz-paint's `GpuFilters` while painting layers.
@@ -165,6 +170,16 @@ impl blitz_paint::GpuFilters for Record<'_> {
             sh.markers.push_back(Marker::Fixed(enter));
         }
     }
+
+    fn detaches(&mut self, node: blitz_dom::NodeId) -> bool {
+        self.shared.borrow().detach == Some(node)
+    }
+
+    fn detach(&mut self, part: Option<blitz_paint::Detached>) {
+        let mut sh = self.shared.borrow_mut();
+        sh.markers.push_back(Marker::Detach(part.is_some()));
+        sh.detached = part.or(sh.detached);
+    }
 }
 
 /// A recorded item before it becomes a vello scene.
@@ -174,7 +189,7 @@ enum Rec {
 }
 
 /// Records the paint and cuts it into items at the posted markers.
-struct LayerPainter<'p> {
+pub(crate) struct LayerPainter<'p> {
     rec: Recording,
     shared: &'p RefCell<Shared>,
     /// Push commands of the open layers (re-pushed after a cut), and whether a cut would change
@@ -190,6 +205,11 @@ struct LayerPainter<'p> {
     /// `mask-image` when the element's isolation layer closes, after the element's content.
     mask: Option<MaskTee>,
     items: Vec<Rec>,
+    /// The detached element: where in `items` it goes, the open layers around it, its commands.
+    at: usize,
+    around: Vec<(RenderCommand, bool)>,
+    element: Vec<RenderCommand>,
+    clips: Option<Rect>,
 }
 
 /// Copies an element's mask commands into its backdrop coverage (see `LayerPainter::mask`).
@@ -207,7 +227,7 @@ struct MaskTee {
 
 impl<'p> LayerPainter<'p> {
     fn new(shared: &'p RefCell<Shared>) -> LayerPainter<'p> {
-        LayerPainter { rec: Recording::new(), shared, open: Vec::new(), clean_from: 0, fixed_depth: 0, capture: None, mask: None, items: Vec::new() }
+        LayerPainter { rec: Recording::new(), shared, open: Vec::new(), clean_from: 0, fixed_depth: 0, capture: None, mask: None, items: Vec::new(), at: 0, around: Vec::new(), element: Vec::new(), clips: None }
     }
 
     /// After a command was recorded: while an element's mask is being drawn, copy it into the
@@ -275,6 +295,23 @@ impl<'p> LayerPainter<'p> {
                         self.cut();
                     }
                     self.fixed_depth = depth;
+                }
+                Marker::Detach(true) => {
+                    // Under an opacity, blend or mask group the parts cannot be put back together.
+                    if self.open.iter().any(|(_, fixed)| *fixed) {
+                        self.shared.borrow_mut().fallback = true;
+                    }
+                    self.cut();
+                    self.at = self.items.len();
+                    self.clips = rect_clips(&self.open);
+                    self.around = std::mem::take(&mut self.open);
+                    self.rec.commands.clear();
+                    self.clean_from = 0;
+                }
+                Marker::Detach(false) => {
+                    self.element = std::mem::take(&mut self.rec.commands);
+                    self.open = std::mem::take(&mut self.around);
+                    self.rec.commands.extend(self.open.iter().map(|(c, _)| c.clone()));
                 }
                 b @ Marker::Backdrop { .. } => {
                     self.cut();
@@ -643,6 +680,65 @@ pub(crate) fn paint(
     state.held = held;
     let image = state.image.get_or_insert_with(|| placeholder(w, h)).clone();
     Some(LayerFrame { items, size, shift, image })
+}
+
+/// A frame cut around one element (`paint_parts`), as recorded commands in scene coordinates.
+pub(crate) struct Parts {
+    pub below: Vec<RenderCommand>,
+    pub element: Vec<RenderCommand>,
+    pub above: Vec<RenderCommand>,
+    pub detached: blitz_paint::Detached,
+    /// The clips around the element (rectangles only), intersected.
+    pub clip: Rect,
+}
+
+/// Run `paint` recording `node` apart from what is painted before and after it. None: the
+/// element was not painted, or its surroundings cannot be taken apart (groups or rounded clips
+/// around it, filters, blend modes above it). Filter jobs recorded on the way go to `jobs` /
+/// `keeps` whatever the outcome (see `paint`).
+pub(crate) fn paint_parts(node: blitz_dom::NodeId, mirror: &RefCell<Mirror>, jobs: &mut Vec<FxJob>, keeps: &mut Vec<u64>, paint: impl FnOnce(&mut crate::render_mirror::Outside<'_, LayerPainter<'_>>)) -> Option<Parts> {
+    let shared = RefCell::new(Shared { plain: true, detach: Some(node), ..Default::default() });
+    let (items, at, element, clips) = {
+        let mut lp = LayerPainter::new(&shared);
+        let mut rec = Record { shared: &shared, mirror };
+        {
+            let mut p = crate::render_mirror::Outside { inner: &mut lp, mirror };
+            blitz_paint::with_gpu_filters(&mut rec, || paint(&mut p));
+        }
+        lp.markers();
+        let (at, element, clips) = (lp.at, std::mem::take(&mut lp.element), std::mem::take(&mut lp.clips));
+        (lp.finish(), at, element, clips)
+    };
+    let sh = shared.into_inner();
+    let filtered = !sh.jobs.is_empty() || !sh.keeps.is_empty();
+    jobs.extend(sh.jobs);
+    keeps.extend(sh.keeps);
+    let (detached, clip) = (sh.detached?, clips?);
+    if filtered || sh.fallback {
+        return None;
+    }
+    let (mut below, mut above) = (Vec::new(), Vec::new());
+    for (i, r) in items.into_iter().enumerate() {
+        let Rec::Run(_, cmds) = r else { return None };
+        (if i < at { &mut below } else { &mut above }).extend(cmds);
+    }
+    let blends = above.iter().any(|c| matches!(c, RenderCommand::PushLayer(l) if l.blend != BlendMode::default()));
+    (!blends).then_some(Parts { below, element, above, detached, clip })
+}
+
+/// The intersection of `open`'s clips; None unless each is an axis-aligned rectangle.
+fn rect_clips(open: &[(RenderCommand, bool)]) -> Option<Rect> {
+    let mut all = Rect::new(-1e9, -1e9, 1e9, 1e9);
+    for (c, _) in open {
+        let RenderCommand::PushClipLayer(l) = c else { return None };
+        let [_, b, c, _, _, _] = l.transform.as_coeffs();
+        let bbox = l.clip.bounding_box();
+        if b != 0.0 || c != 0.0 || (l.clip.area().abs() - bbox.area()).abs() > 0.5 {
+            return None;
+        }
+        all = all.intersect(l.transform.transform_rect_bbox(bbox));
+    }
+    Some(all)
 }
 
 /// The frame's draw of the composited page: the layer image at the content region.

@@ -89,13 +89,13 @@ impl LayerList {
 
     /// Rows at the top of the window above the page (the chrome): where the first layer that
     /// does not start at the top begins. None for a frame with overlays (popups can start
-    /// anywhere; keep the last split).
+    /// anywhere) or without such a layer: keep the last split (any split shows the same pixels).
     // ponytail: inferred from the rectangles; layer ids (H3) will name the content layer.
     pub fn split(&self) -> Option<u32> {
         if self.overlay {
             return None;
         }
-        Some(self.layers.iter().filter(|l| !matches!(l.content, Content::Solid(_)) && l.rect.1 > 0).map(|l| l.rect.1).min().unwrap_or(0))
+        self.layers.iter().filter(|l| !matches!(l.content, Content::Solid(_)) && l.rect.1 > 0).map(|l| l.rect.1).min()
     }
 
     pub fn clear(&mut self) {
@@ -133,7 +133,7 @@ impl LayerList {
 /// their frame touched, by rectangle and scene hash. Cleared whenever the shown frame may not
 /// hold them (overflowed frame, resize, a new output texture).
 #[derive(Default)]
-pub(crate) struct Held(Vec<(Rect, u64)>);
+pub(crate) struct Held(Vec<(Rect, u64)>, Option<(Rect, u64)>);
 
 /// One step of the copy into the shown frame (render_guard.rs `Op`), before textures are bound.
 pub(crate) enum Step {
@@ -173,6 +173,18 @@ fn hash(s: &vello::Scene, rect: Rect) -> Option<u64> {
 impl Held {
     pub fn clear(&mut self) {
         self.0.clear();
+        self.1 = None;
+    }
+
+    /// Whether the partial repaint of `rect` in `list` draws exactly what the last frame's did:
+    /// the shown frame then already holds its pixels and nothing needs rendering (an animation
+    /// between two visible steps). Any full frame forgets the last partial one.
+    pub fn repeats(&mut self, list: &LayerList, rect: Rect) -> bool {
+        let key = match list.layers.as_slice() {
+            [Layer { content: Content::Scene(s), .. }] => hash(s, rect).map(|h| (rect, h)),
+            _ => None,
+        };
+        std::mem::replace(&mut self.1, key) == key && key.is_some()
     }
 
     /// The layers drawn alone this frame (nothing else in `list` touches them), with hashes.
@@ -187,10 +199,12 @@ impl Held {
     /// After a frame rendered as one scene: its lone layers are in the shown frame as they
     /// would be alone; a partial repaint (`partial`) keeps what lies outside its rectangle.
     pub fn after_combined(&mut self, list: &LayerList, size: (u32, u32), partial: Option<Rect>) {
-        match partial {
-            Some(p) => self.0.retain(|(r, _)| !intersects(*r, p)),
-            None => self.0 = Self::alone(list).into_iter().filter_map(|(i, h)| Some((list.layers[i].rect, h?))).filter(|(r, _)| r.0 + r.2 <= size.0 && r.1 + r.3 <= size.1).collect(),
+        if let Some(p) = partial {
+            self.0.retain(|(r, _)| !intersects(*r, p));
+            return;
         }
+        self.1 = None;
+        self.0 = Self::alone(list).into_iter().filter_map(|(i, h)| Some((list.layers[i].rect, h?))).filter(|(r, _)| r.0 + r.2 <= size.0 && r.1 + r.3 <= size.1).collect();
     }
 
     /// The fast path for `list` (no overlay, no partial repaint) on a frame of `size`.
@@ -221,7 +235,7 @@ impl Held {
                 Content::Solid(rgb) => plan.steps.push(Step::Fill(r, rgb)),
             }
         }
-        self.0 = held;
+        (self.0, self.1) = (held, None);
         plan
     }
 }
@@ -274,6 +288,25 @@ mod tests {
         let u = uncovered((10, 10), [(2, 2, 3, 3)].into_iter());
         assert_eq!(area(&u), 100 - 9);
         assert!(u.iter().all(|r| !intersects(*r, (2, 2, 3, 3))));
+    }
+
+    #[test]
+    fn repeated_partial_frames() {
+        let frame = |w: f64| {
+            let mut l = LayerList::default();
+            let r = KRect::new(0.0, 0.0, w, 10.0);
+            l.scene((0, 0, 100, 80)).fill(Fill::NonZero, Affine::IDENTITY, Color::BLACK, None, &r);
+            l
+        };
+        let mut h = Held::default();
+        assert!(!h.repeats(&frame(5.0), (0, 0, 20, 20)));
+        assert!(h.repeats(&frame(5.0), (0, 0, 20, 20)));
+        assert!(!h.repeats(&frame(6.0), (0, 0, 20, 20))); // drawn differently
+        assert!(!h.repeats(&frame(6.0), (0, 0, 30, 20))); // another rectangle
+        h.plan(&frame(6.0), (100, 80)); // a whole frame in between
+        assert!(!h.repeats(&frame(6.0), (0, 0, 30, 20)));
+        h.clear();
+        assert!(!h.repeats(&frame(6.0), (0, 0, 30, 20)));
     }
 
     #[test]

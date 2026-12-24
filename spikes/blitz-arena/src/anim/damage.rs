@@ -103,6 +103,53 @@ pub fn frame_damage(doc: &BaseDocument) -> Damage {
     out.unwrap_or(Damage::Full)
 }
 
+/// The one element the compositor can animate by itself (render/anim_layer.rs): the only
+/// running animation or transition on the page, of transform and opacity only, with how far
+/// (CSS px) its subtree paints outside its boxes. None: paint the frame as before.
+pub(crate) fn composited(doc: &BaseDocument) -> Option<(NodeId, f64)> {
+    const COMPOSITED: [&str; 5] = ["opacity", "transform", "translate", "rotate", "scale"];
+    let ok = |id: PropertyDeclarationId| matches!(id, PropertyDeclarationId::Longhand(l) if COMPOSITED.contains(&l.name()));
+    let live = |s: &AnimationState| matches!(s, AnimationState::Running | AnimationState::Pending);
+    let sets = doc.sarko_animations().sets.read();
+    let mut found = None;
+    for (key, set) in sets.iter().filter(|(_, set)| set.needs_animation_ticks()) {
+        let animated = set.animations.iter().any(|a| live(&a.state)) || set.transitions.iter().any(|t| live(&t.state));
+        if !animated {
+            continue;
+        }
+        let all_ok = set.animations.iter().filter(|a| live(&a.state)).all(|a| a.sarko_properties_changed().iter().all(ok))
+            && set.transitions.iter().filter(|t| live(&t.state)).all(|t| ok(t.property_animation.property_id()));
+        let element = NodeId::from_u64(key.node.id() as u64);
+        let node = match &key.pseudo_element {
+            None => Some(element),
+            Some(PseudoElement::Before) => doc.get_node(element).and_then(|n| n.before()),
+            Some(PseudoElement::After) => doc.get_node(element).and_then(|n| n.after()),
+            Some(_) => None,
+        };
+        if !all_ok || found.is_some() {
+            return None;
+        }
+        found = Some(node?);
+    }
+    let root = found?;
+    let (mut grow, mut stack, mut seen) = (0.0f64, vec![root], 0);
+    while let Some(id) = stack.pop() {
+        seen += 1;
+        if seen > MAX_NODES {
+            return None;
+        }
+        let Some(n) = doc.get_node(id) else { continue };
+        if n.element_data().is_none() {
+            continue;
+        }
+        let Some(s) = n.primary_styles() else { continue };
+        grow = grow.max(outside_paint(&s)?);
+        stack.extend(n.children.iter().copied());
+        stack.extend(n.before().into_iter().chain(n.after()));
+    }
+    Some((root, grow))
+}
+
 /// The union of the transformed border boxes of `root`'s subtree (pseudo-elements included),
 /// each grown by what it paints outside its box (shadows, outline, filter). None for backdrop
 /// and url() filters, and for subtrees over MAX_NODES.

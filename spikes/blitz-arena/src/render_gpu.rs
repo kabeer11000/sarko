@@ -41,6 +41,8 @@ pub(crate) struct Frame {
     /// Only this rectangle (x, y, w, h device px) of the scene is new: a partial repaint
     /// (render.rs paint_document_partial); the rest of the shown frame stays.
     pub partial: Option<(u32, u32, u32, u32)>,
+    /// A composited animation frame (render/anim_layer.rs); `list` then holds only overlays.
+    pub anim: Option<crate::render::anim_layer::AnimFrame>,
     /// Render-side phase times of this frame (filled by `GpuRender::frame`).
     pub times: RenderTimes,
 }
@@ -66,6 +68,7 @@ impl Frame {
     pub(crate) fn clear(&mut self) {
         self.layers = None;
         self.partial = None;
+        self.anim = None;
         self.list.clear();
         self.jobs.clear();
         self.keeps.clear();
@@ -76,6 +79,15 @@ pub(crate) enum Target {
     /// vello renders with compute into `view`, which is then blitted onto the swapchain image.
     Surface { surface: wgpu::Surface<'static>, config: wgpu::SurfaceConfiguration, view: wgpu::TextureView, blitter: wgpu::util::TextureBlitter },
     Offscreen { view: wgpu::TextureView, readback: Option<wgpu::Buffer> },
+    /// A DirectComposition tree (render/dcomp.rs): vello renders into `view` as for `Surface`,
+    /// and the changed rows of the shown frame are copied into the visuals they belong to.
+    Layers { tree: Box<crate::render::dcomp::Tree>, view: wgpu::TextureView },
+}
+
+/// SARKO_FRAME_LATENCY=1|2|3 (A/B, tasks/compositor.md): frames queued ahead of the display;
+/// acquiring the next image waits for vsync once that many are queued.
+pub(crate) fn frame_latency() -> u32 {
+    std::env::var("SARKO_FRAME_LATENCY").ok().and_then(|v| v.parse().ok()).unwrap_or(2)
 }
 
 impl Target {
@@ -93,15 +105,17 @@ impl Target {
             height: h,
             present_mode: wgpu::PresentMode::AutoVsync,
             color_space: wgpu::SurfaceColorSpace::Auto,
-            // SARKO_FRAME_LATENCY=1|2|3 (A/B, tasks/compositor.md): frames queued ahead of the
-            // display; acquiring the next image waits for vsync once that many are queued.
-            desired_maximum_frame_latency: std::env::var("SARKO_FRAME_LATENCY").ok().and_then(|v| v.parse().ok()).unwrap_or(2),
+            desired_maximum_frame_latency: frame_latency(),
             alpha_mode: wgpu::CompositeAlphaMode::Auto,
             view_formats: vec![],
         };
         surface.configure(device, &config);
         let view = target_view(device, w, h, wgpu::TextureUsages::TEXTURE_BINDING);
         Ok(Target::Surface { surface, config, view, blitter: wgpu::util::TextureBlitter::new(device, format) })
+    }
+
+    pub(crate) fn layers(tree: crate::render::dcomp::Tree, device: &wgpu::Device, w: u32, h: u32) -> Target {
+        Target::Layers { tree: Box::new(tree), view: target_view(device, w, h, wgpu::TextureUsages::TEXTURE_BINDING) }
     }
 
     pub(crate) fn offscreen(device: &wgpu::Device, w: u32, h: u32, readback: bool) -> Target {
@@ -145,10 +159,15 @@ pub(crate) struct GpuRender {
     compose: Compositor,
     /// What the shown frame holds of earlier frames' layers (render_list.rs).
     held: Held,
+    anim: crate::render::anim_layer::AnimLayers,
     /// A frame rendered as one scene (render_list.rs `combine`), reused.
     combined: vello::Scene,
     /// SARKO_LAYER_LIST=0: every frame as one scene (A/B).
     list_on: bool,
+    /// SARKO_ANIM_SKIP=0: render partial repaints that change nothing (A/B).
+    skip_on: bool,
+    /// Rows above the page (render_list.rs `split`): the top visual of a DirectComposition tree.
+    split: u32,
     /// The last frame that rendered without overflow: what the surface / readback shows.
     shown: wgpu::TextureView,
     /// Offscreen without readback (bench): submissions in flight, bounded like a swapchain.
@@ -164,13 +183,15 @@ impl GpuRender {
         let shown = target_view(&device, w, h, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC);
         let compose = Compositor::new(&device);
         let list_on = std::env::var("SARKO_LAYER_LIST").as_deref() != Ok("0");
-        GpuRender { device, queue, target, vello, fx, guard, compose, held: Held::default(), combined: vello::Scene::new(), list_on, shown, in_flight: Default::default(), repaint: false }
+        let skip_on = std::env::var("SARKO_ANIM_SKIP").as_deref() != Ok("0");
+        GpuRender { device, queue, target, vello, fx, guard, compose, held: Held::default(), anim: Default::default(), combined: vello::Scene::new(), list_on, skip_on, split: 0, shown, in_flight: Default::default(), repaint: false }
     }
 
     pub(crate) fn resize(&mut self, w: u32, h: u32) {
         self.shown = target_view(&self.device, w, h, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC);
         self.repaint = true; // the new `shown` is blank until a frame passes the guard
         self.held.clear();
+        self.anim.clear();
         match &mut self.target {
             Target::Surface { surface, config, view, .. } => {
                 *view = target_view(&self.device, w, h, wgpu::TextureUsages::TEXTURE_BINDING);
@@ -181,6 +202,8 @@ impl GpuRender {
                 let rb = readback.is_some();
                 self.target = Target::offscreen(&self.device, w, h, rb);
             }
+            // The visuals are laid out by the next frame.
+            Target::Layers { view, .. } => *view = target_view(&self.device, w, h, wgpu::TextureUsages::TEXTURE_BINDING),
         }
     }
 
@@ -201,6 +224,7 @@ impl GpuRender {
     pub(crate) fn set_shown(&mut self, v: &wgpu::TextureView) {
         self.shown = v.clone();
         self.held.clear(); // another view's texture
+        self.anim.dirty();
         self.repaint = false;
     }
 
@@ -215,8 +239,23 @@ impl GpuRender {
         let r = self.guard.take_repaint(&self.device, &mut self.vello, wait);
         if r {
             self.held.clear();
+            self.anim.clear();
         }
         r
+    }
+
+    /// A frame identical to the shown one: nothing to do.
+    fn skipped(&self) -> bool {
+        match &self.target {
+            // `out` still holds the last readback.
+            Target::Offscreen { readback, .. } => readback.is_some(),
+            // The vsync wait of the skipped present: the main loop is paced by it while
+            // only animations run, and would spin without it.
+            _ => {
+                std::thread::sleep(std::time::Duration::from_secs_f64(crate::vsync::period_ms() / 1e3));
+                false
+            }
+        }
     }
 
     /// Render `f` (its scene is left reset for reuse); true if `out` (readback) holds the pixels.
@@ -240,6 +279,15 @@ impl GpuRender {
             }
         }
         f.times.fx = ms(t);
+        if let Some(rect) = f.partial
+            && self.skip_on
+            && f.layers.is_none()
+            && self.held.repeats(&f.list, rect)
+        {
+            f.list.clear();
+            f.partial = None;
+            return self.skipped();
+        }
         let t = std::time::Instant::now();
         // The page's retained layers (render_layers.rs): changed items render, the rest keep
         // their textures, and the composite is the list's `Page` layer.
@@ -258,10 +306,24 @@ impl GpuRender {
         });
         f.times.compose = ms(t);
         let t = std::time::Instant::now();
+        let mut anim = f.anim.take();
+        let mut anim_rendered = Ok(());
+        if let Some(a) = &anim {
+            match self.anim.render(a, &mut self.vello, &mut self.guard, &self.device, &self.queue) {
+                Ok(false) if self.skip_on && f.list.layers.is_empty() => return self.skipped(),
+                Ok(_) => self.held.clear(), // `shown` changes under the held layers
+                Err(e) => {
+                    anim = None;
+                    anim_rendered = Err(e);
+                }
+            }
+        } else if !f.list.layers.is_empty() {
+            self.anim.dirty();
+        }
         f.jobs.clear();
         f.keeps.clear();
         let (device, queue) = (&self.device, &self.queue);
-        let (Target::Surface { view, .. } | Target::Offscreen { view, .. }) = &self.target;
+        let (Target::Surface { view, .. } | Target::Offscreen { view, .. } | Target::Layers { view, .. }) = &self.target;
         let page_view = page.as_ref().and_then(|(_, t)| t.as_ref()).map(|t| t.create_view(&Default::default()));
         let params = |w, h| vello::RenderParams { base_color: Color::WHITE, width: w, height: h, antialiasing_method: vello::AaConfig::Area };
         let trace = |scene: &vello::Scene, what: &str| {
@@ -273,7 +335,12 @@ impl GpuRender {
         let mut steps = Vec::new();
         // No wait for the GPU here (render_guard.rs): vello's work for this frame, then the
         // guard writes the shown frame unless a render overflowed.
-        let rendered = if self.list_on && !f.list.overlay && f.partial.is_none() {
+        let rendered = if let Some(a) = &anim {
+            steps.push(Step::View(a.rect));
+            Ok(())
+        } else if anim_rendered.is_err() {
+            anim_rendered
+        } else if self.list_on && !f.list.overlay && f.partial.is_none() {
             // The layer list (render_list.rs): vello renders only the scene layers that changed.
             let plan = self.held.plan(&f.list, (w, h));
             if crate::render::trace_on() {
@@ -320,6 +387,7 @@ impl GpuRender {
             let (rw, rh) = f.partial.map_or((w, h), |(x, y, pw, ph)| ((x + pw).min(w), (y + ph).min(h)));
             self.guard.render(&mut self.vello, device, queue, &self.combined, view, &params(rw, rh), crate::render_guard::Part::Frame)
         };
+        self.split = f.list.split().unwrap_or(self.split);
         f.list.clear();
         f.partial = None;
         if let Some(fx) = &mut self.fx {
@@ -334,10 +402,38 @@ impl GpuRender {
             })
             .collect();
         let mut enc = device.create_command_encoder(&Default::default());
+        if let Some(a) = &anim {
+            self.anim.composite(a, &mut enc, view, device, queue);
+        }
         self.guard.finish(device, queue, &mut enc, &self.shown, (w, h), &ops);
+        // A composited animation frame's blit rides in the same submission: acquire first.
+        let mut early = None;
+        if anim.is_some()
+            && let Target::Surface { surface, blitter, .. } = &self.target
+        {
+            let t = std::time::Instant::now();
+            if let wgpu::CurrentSurfaceTexture::Success(tex) | wgpu::CurrentSurfaceTexture::Suboptimal(tex) = surface.get_current_texture() {
+                blitter.copy(device, &mut enc, &self.shown, &tex.texture.create_view(&Default::default()));
+                early = Some(tex);
+            }
+            f.times.acquire = ms(t);
+        }
         let index = queue.submit([enc.finish()]);
         self.guard.submitted();
-        f.times.vello = ms(t);
+        f.times.vello = ms(t) - f.times.acquire;
+        if let Some(tex) = early {
+            let t = std::time::Instant::now();
+            queue.present(tex);
+            f.times.present = ms(t);
+            crate::framelog::present();
+            return false;
+        }
+        if let Target::Layers { tree, .. } = &mut self.target {
+            let rects: Vec<_> = steps.iter().map(|s| match *s {
+                Step::View(r) | Step::Page(r) | Step::Fill(r, _) => r,
+            }).collect();
+            tree.damage(&rects);
+        }
         if rendered.is_err() {
             return false;
         }
@@ -348,7 +444,7 @@ impl GpuRender {
             return false;
         }
         let (device, queue) = (&self.device, &self.queue);
-        match &self.target {
+        match &mut self.target {
             Target::Surface { surface, config, blitter, .. } => {
                 let t = std::time::Instant::now();
                 let tex = match surface.get_current_texture() {
@@ -356,9 +452,13 @@ impl GpuRender {
                     wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
                         surface.configure(device, config);
                         self.repaint = true;
+                        self.held.clear();
                         return false;
                     }
-                    _ => return false, // timeout / occluded: skip this frame
+                    _ => {
+                        self.held.clear(); // not on screen: a repeat must not be skipped
+                        return false; // timeout / occluded: skip this frame
+                    }
                 };
                 f.times.acquire = ms(t);
                 let t = std::time::Instant::now();
@@ -368,6 +468,23 @@ impl GpuRender {
                 queue.present(tex);
                 f.times.present = ms(t);
                 crate::framelog::present(); // quality gates: frames that reached the window
+                false
+            }
+            Target::Layers { tree, .. } => {
+                if let Err(e) = tree.layout(device, (w, h), self.split) {
+                    log::warn!(target: "render", "DirectComposition layout: {e}");
+                }
+                match tree.present(device, queue, self.shown.texture()) {
+                    Some((acquire, present, any)) => {
+                        (f.times.acquire, f.times.present) = (acquire, present);
+                        if any {
+                            crate::framelog::present(); // quality gates: frames that reached the window
+                        } else {
+                            self.held.clear(); // nothing shown: a repeat must not be skipped
+                        }
+                    }
+                    None => self.repaint = true,
+                }
                 false
             }
             Target::Offscreen { readback: None, .. } => {
