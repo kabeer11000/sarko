@@ -567,7 +567,7 @@ impl App {
             return Some(format!("{} sub-resources, document request {}", t.pending, t.doc_req.is_some()));
         }
         let r = t.root()?;
-        if r.js.busy() {
+        if r.js.blocks_sleep() {
             let f = r.js.fetches.first().map_or("", |f| f.url.as_str());
             return Some(format!("scripts/fetches/imports {:?}, first fetch {f:.120}", r.js.progress()));
         }
@@ -1330,8 +1330,31 @@ impl App {
             let t = &self.tabs[i];
             // A tab playing media stays live (keep-alive, tasks/multitasking.md).
             if i != self.active && matches!(t.state, State::Live(_)) && t.last_active.elapsed() > self.idle_after && t.pending == 0 && !self.audible(i) {
+                self.drop_requests(i);
                 let _ = self.sleep(i);
             }
+        }
+    }
+
+    /// A tab idle this long with a request still open is long polling or streaming, which is no
+    /// reason to stay live (tasks/multitasking.md "Keep-alive"): fail those requests as a dropped
+    /// connection, so the page retries, and the retry goes out after the revive. Sleeping by
+    /// hand or at exit does not come here.
+    fn drop_requests(&mut self, i: usize) {
+        let t = &self.tabs[i];
+        let (Some(a), Some(r), None) = (t.arena(), t.root(), &t.doc_req) else { return };
+        let mut drops = Vec::new();
+        for p in crate::frames::roots(r as *const Root as *mut Root) {
+            // SAFETY: the page and its frames are live roots of this tab's arena.
+            let Some(ids) = (unsafe { (*p).js.droppable() }) else { return };
+            drops.extend(ids.into_iter().map(|id| (p, id)));
+        }
+        for &(p, id) in &drops {
+            a.enter(|| crate::jsdom::fetch_end(p, id, Some("network error")));
+        }
+        if !drops.is_empty() {
+            let tab = t.id;
+            self.js_fetch_reqs.retain(|_, (tb, fid)| *tb != tab || !drops.iter().any(|&(_, id)| id == *fid));
         }
     }
 }

@@ -743,7 +743,14 @@ pub fn busy(top: &Root) -> bool {
     let p = top as *const Root as *mut Root;
     let mut all = Vec::new();
     descendants(p, &mut all);
-    all.iter().any(|&f| root(f).js.busy() || !root(f).frame.started)
+    all.iter().any(|&f| root(f).js.blocks_sleep() || !root(f).frame.started)
+}
+
+/// The page and every frame below it (`App::drop_requests`).
+pub fn roots(top: *mut Root) -> Vec<*mut Root> {
+    let mut all = vec![top];
+    descendants(top, &mut all);
+    all
 }
 
 pub fn on_freeze(top: *mut Root) {

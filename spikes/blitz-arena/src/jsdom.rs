@@ -142,7 +142,26 @@ impl JsState {
     /// not `scripts`: module sources found after parsing (need_module) are listed but never
     /// run in order, so comparing with `scripts` kept such pages (Reddit) busy forever.
     pub fn busy(&self) -> bool {
-        self.next_script < self.order.len() || !self.fetches.is_empty() || !self.imports.is_empty()
+        self.loading() || !self.fetches.is_empty()
+    }
+
+    fn loading(&self) -> bool {
+        self.next_script < self.order.len() || !self.imports.is_empty()
+    }
+
+    /// Like `busy`, for hibernation: a request not yet sent is plain arena data and goes out
+    /// after the revive, so only one on the wire holds the tab.
+    pub fn blocks_sleep(&self) -> bool {
+        self.loading() || self.fetches.iter().any(|f| f.issued)
+    }
+
+    /// Requests on the wire that sleep may give up on (ids), None while something else is still
+    /// loading. ponytail: a body over 64 KiB counts as an upload and is waited for.
+    pub fn droppable(&self) -> Option<Vec<u32>> {
+        if self.loading() || self.fetches.iter().any(|f| f.issued && f.body.len() > 64 << 10) {
+            return None;
+        }
+        Some(self.fetches.iter().filter(|f| f.issued).map(|f| f.id).collect())
     }
 }
 

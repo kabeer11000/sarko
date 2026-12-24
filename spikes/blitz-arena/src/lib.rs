@@ -33,6 +33,7 @@ pub mod api;
 pub mod bfcache;
 pub mod boot;
 pub mod cache_selftest;
+pub mod sleep_selftest;
 pub mod bindings;
 pub mod chrome;
 pub mod common;
