@@ -34,6 +34,15 @@
     host. Both are raw-window-handle compatible.
   - **Mobile arena addresses:** BASE 0x1000_0000_0000 and the font pack at 0x0F00_0000_0000 do
     not fit iOS or 39-bit Android address spaces. Make these per-target constants.
+- **CI port type-checks after 98ff99ae** (dav1d named without pkg-config), run 51593112998:
+  - macOS reaches our code: no `arena_os`/`ipc::os` module for macOS (113x E0433 `os`), Linux
+    libc calls in ipc/unix.rs (memfd_create, prctl, pipe2, SOCK_CLOEXEC, MAP_FIXED_NOREPLACE,
+    PR_SET_PDEATHSIG), `linux_sandbox` and `arena::proc_maps` referenced off Linux. That is the
+    macOS port proper (arena_os/macos.rs, a Darwin ipc os layer).
+  - iOS and Android stop in wayland-backend / wayland-cursor: minifb is an unconditional
+    dependency and its unix backend pulls Wayland there. Mobile needs minifb behind
+    `cfg(not(any(target_os = "android", target_os = "ios")))` plus the native surface shell
+    (above); until then these jobs stop before our code.
 - Order: Linux verified (CI, plus the build VM on owner login), then macOS (arena_os/macos.rs,
   hooks/macos.rs, statics via ld64 `-map`, 16 KB pages), then Android (PIE + rebase, NDK
   build, activity shell), then iOS (mozjs source build without JIT, app shell, small VA).
