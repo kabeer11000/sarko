@@ -278,6 +278,11 @@ unsafe extern "C" {
     static _end: u8;
 }
 
+/// [start, end) of our exe image, .bss included (non-PIE today: the linked addresses).
+pub(super) fn image() -> (usize, usize) {
+    (&raw const __executable_start as usize, &raw const _end as usize)
+}
+
 /// What an outside pointer found by the audit points at.
 pub(super) enum Target {
     /// Not a violation: unmapped or our own exe image.

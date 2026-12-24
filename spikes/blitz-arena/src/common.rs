@@ -267,17 +267,76 @@ pub fn process_cpu_ms() -> f64 {
     }
 }
 
-/// Pinned stack of the page thread on Linux (32 MiB, just below the font pack).
+/// Pinned stack of the page thread (32 MiB, just below the font pack): the same address in
+/// every process, which SpiderMonkey's saved stack limit needs.
 pub const PAGE_STACK: usize = 0x0E00_0000_0000;
 
 /// Run the browser's page thread `f`; false if it panicked. SpiderMonkey stores an absolute
 /// stack limit in each tab's JSContext (JS_SetNativeStackQuota), so the page thread's stack
-/// must sit at the same address in every process. Windows: the main thread, whose 32 MiB stack
-/// (/STACK) is not randomised without /DYNAMICBASE. Linux randomises the main stack per exec:
-/// a thread whose stack is mapped at PAGE_STACK (glibc puts its TLS block there too).
-#[cfg(not(target_os = "linux"))]
+/// must sit at the same address in every process: PAGE_STACK. Linux: a thread whose stack is mapped
+/// there (glibc puts its TLS block there too); Windows: below.
+#[cfg(not(any(target_os = "linux", windows)))]
 pub fn on_page_thread(f: fn()) -> bool {
     std::panic::catch_unwind(|| early(f)).is_ok()
+}
+
+/// Windows: ASLR moves the main thread's stack per process and CreateThread takes no stack
+/// address, so the main thread switches onto a 32 MiB stack pinned at PAGE_STACK for `f` and
+/// back. The TEB's stack bounds follow (SpiderMonkey reads StackBase for its limit; SEH
+/// dispatch checks frames against them). The whole stack is committed: no guard-page growth,
+/// one no-access page below it catches an overflow. Falls back to the main stack if the
+/// address is taken (revived tabs then see a stale stack limit; tasks/aslr.md).
+#[cfg(windows)]
+pub fn on_page_thread(f: fn()) -> bool {
+    use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_NOACCESS, PAGE_READWRITE, VirtualAlloc};
+    const SIZE: usize = 32 << 20;
+    const GUARD: usize = 64 << 10;
+    static F: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+    static OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    extern "C" fn tramp() {
+        let f = *F.get().expect("page thread fn");
+        OK.store(std::panic::catch_unwind(|| early(f)).is_ok(), std::sync::atomic::Ordering::SeqCst);
+    }
+    let lo = PAGE_STACK;
+    // Safety: reserve and commit fresh memory at a fixed address nothing else uses; a taken
+    // address makes VirtualAlloc fail (null), never clobber.
+    let mapped = unsafe {
+        !VirtualAlloc((lo - GUARD) as _, SIZE + GUARD, MEM_RESERVE, PAGE_NOACCESS).is_null() && !VirtualAlloc(lo as _, SIZE, MEM_COMMIT, PAGE_READWRITE).is_null()
+    };
+    if !mapped {
+        return std::panic::catch_unwind(|| early(f)).is_ok();
+    }
+    let _ = F.set(f);
+    let hi = lo + SIZE;
+    let top = hi - 64; // 16-aligned, with room for the callee's shadow space
+    // Safety: switches rsp to our committed stack and the TIB bounds (gs:[8] StackBase,
+    // gs:[0x10] StackLimit, TEB+0x1478 DeallocationStack) to match, calls `tramp`, and
+    // restores all four from callee-saved registers. `tramp` never unwinds (catch_unwind).
+    unsafe {
+        std::arch::asm!(
+            "mov r12, rsp",
+            "mov r13, gs:[0x8]",
+            "mov r14, gs:[0x10]",
+            "mov r15, gs:[0x1478]",
+            "mov gs:[0x8], {hi}",
+            "mov gs:[0x10], {lo}",
+            "mov gs:[0x1478], {dealloc}",
+            "mov rsp, {top}",
+            "call {f}",
+            "mov rsp, r12",
+            "mov gs:[0x8], r13",
+            "mov gs:[0x10], r14",
+            "mov gs:[0x1478], r15",
+            hi = in(reg) hi,
+            lo = in(reg) lo,
+            dealloc = in(reg) lo - GUARD,
+            top = in(reg) top,
+            f = in(reg) tramp as extern "C" fn(),
+            out("r12") _, out("r13") _, out("r14") _, out("r15") _,
+            clobber_abi("C"),
+        );
+    }
+    OK.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 /// Flags every binary understands, before its own `run`. `--write-smlayout`: parse the linker

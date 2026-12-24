@@ -40,6 +40,11 @@ const PROCESS: [&str; 9] = [
 
 /// The exe file's modification time (ns) and size: a new link changes them. (An ELF has no
 /// link timestamp; the anchor address in the cache is checked as well.)
+/// Non-PIE exe: map addresses are runtime addresses (offsets from 0).
+pub(super) fn image_base() -> usize {
+    0
+}
+
 pub(super) fn image_key() -> (u64, u64) {
     let m = std::env::current_exe().and_then(std::fs::metadata);
     let mtime = m.as_ref().ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());

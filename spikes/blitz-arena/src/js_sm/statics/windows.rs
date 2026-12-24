@@ -46,6 +46,23 @@ fn owned(syms: &[(usize, bool)], lo: usize, hi: usize) -> Vec<Range> {
     out
 }
 
+/// Where the exe is loaded (ASLR: per boot).
+pub(super) fn image_base() -> usize {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetModuleHandleW(name: *const u16) -> usize;
+    }
+    // Safety: no arguments to validate; our own module handle is its base address.
+    unsafe { GetModuleHandleW(std::ptr::null()) }
+}
+
+/// Load delta of the image against the map's "Preferred load address is" line: map VAs plus
+/// this are runtime addresses.
+fn map_delta(line: &str) -> Option<usize> {
+    let hex = line.trim().strip_prefix("Preferred load address is ")?;
+    Some(image_base().wrapping_sub(usize::from_str_radix(hex.trim(), 16).ok()?))
+}
+
 /// The running image's PE TimeDateStamp and SizeOfImage: a new link changes them.
 pub(super) fn image_key() -> (u64, u64) {
     #[link(name = "kernel32")]
@@ -72,13 +89,18 @@ pub(super) fn parse_map(anchor: (&str, usize)) -> Result<Layout, String> {
     let (data_va, data_len) = section(b".data").ok_or("no .data section")?;
     let mut syms: Vec<(usize, bool)> = Vec::new();
     let (mut tls_start, mut tls_end, mut tls_index_addr, mut found) = (0, 0, 0, 0);
+    let mut delta = None;
     for line in std::io::BufReader::with_capacity(1 << 20, file).lines() {
         let Ok(line) = line else { continue };
+        if delta.is_none() {
+            delta = map_delta(&line);
+        }
         let t: Vec<&str> = line.split_whitespace().collect();
         if t.len() < 4 || !t[0].contains(':') || t[2].len() != 16 {
             continue;
         }
         let Ok(va) = usize::from_str_radix(t[2], 16) else { continue };
+        let va = va.wrapping_add(delta.ok_or("no preferred load address in the map")?);
         match t[1] {
             "_tls_start" => tls_start = va,
             "_tls_end" => tls_end = va,
@@ -108,12 +130,17 @@ pub(super) fn symbol_at(va: usize) -> Option<(String, usize)> {
     use std::io::BufRead;
     let file = std::fs::File::open(map_path()?).ok()?;
     let mut best: Option<(usize, String)> = None;
+    let mut delta = None;
     for line in std::io::BufReader::with_capacity(1 << 20, file).lines().map_while(Result::ok) {
+        if delta.is_none() {
+            delta = map_delta(&line);
+        }
         let t: Vec<&str> = line.split_whitespace().collect();
         if t.len() < 4 || !t[0].contains(':') || t[2].len() != 16 {
             continue;
         }
         let Ok(a) = usize::from_str_radix(t[2], 16) else { continue };
+        let a = a.wrapping_add(delta?);
         if a <= va && best.as_ref().is_none_or(|b| a > b.0) {
             best = Some((a, t[1].to_string()));
         }
@@ -134,7 +161,8 @@ pub(super) fn tls_block(key: usize) -> usize {
 }
 
 /// Audit: does a world word point into private memory (system heap, stacks)? DLLs load at the
-/// same address in every process of a boot, the exe has no ASLR.
+/// same address in every process of a boot; so does the exe (ASLR per boot, arena_rebase.rs
+/// moves arena pointers after a reboot).
 pub(super) struct Private;
 
 impl Private {

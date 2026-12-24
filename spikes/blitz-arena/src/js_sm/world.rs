@@ -32,7 +32,7 @@ pub struct SmTab {
     pub cx: *mut JSContext,
     pub pages: Box<hooks::Pages>,
     /// The tab's world while it is not live (`statics::Layout::save` format).
-    world: Box<[u8]>,
+    world: Box<[u64]>,
     /// JIT code pool reserved in this slot by the tab's JS_Init.
     pool: usize,
     /// The world was saved for hibernation: adopt it through the revive path.
@@ -42,7 +42,7 @@ pub struct SmTab {
 struct Process {
     layout: statics::Layout,
     /// SpiderMonkey's statics before any JS_Init: the base of every new world.
-    pristine: Box<[u8]>,
+    pristine: Box<[u64]>,
 }
 
 static PROCESS: OnceLock<Process> = OnceLock::new();
@@ -164,7 +164,7 @@ fn process() -> &'static Process {
             unsafe { mozjs::jsapi::JS::Prefs_wasm_disable_huge_memory_ = true };
             assert!(hooked.iter().any(|h| h == "malloc") && hooked.iter().any(|h| h == "VirtualAlloc" || h == "mmap"), "SpiderMonkey hooks: {hooked:?}");
             let layout = statics::layout(anchor()).unwrap_or_else(|e| panic!("SpiderMonkey statics: {e}"));
-            let mut pristine = vec![0u8; layout.size()].into_boxed_slice();
+            let mut pristine = vec![0u64; layout.words()].into_boxed_slice();
             layout.save(&mut pristine);
             (0..HELPERS).for_each(|_| start_worker());
             arena::set_quiesce(drain);
@@ -235,7 +235,7 @@ pub fn create(slot: usize) -> *mut JSContext {
         let t = Box::new(SmTab {
             cx: std::ptr::null_mut(),
             pages: hooks::Pages::new_boxed(),
-            world: vec![0u8; pr.layout.size()].into_boxed_slice(),
+            world: vec![0u64; pr.layout.words()].into_boxed_slice(),
             pool: 0,
             frozen: false,
         });
@@ -470,7 +470,8 @@ fn install_crash_reporter() {
             // Safety: the OS context is valid; the top of a live stack is readable.
             let rsp = unsafe { *((*p).ctx as *const u8).add(0x98).cast::<usize>() };
             let words = unsafe { std::slice::from_raw_parts(rsp as *const usize, 256) };
-            let code: Vec<String> = words.iter().filter(|&&w| (0x1_4000_0000..0x1_5000_0000).contains(&w)).take(24).map(|w| format!("{w:#x}")).collect();
+            let img = crate::arena::image();
+            let code: Vec<String> = words.iter().filter(|&&w| (img.0..img.1).contains(&w)).take(24).map(|w| format!("{w:#x}")).collect();
             crate::logging::crash_line(&format!("CRASH stack {}", code.join(" ")));
             crate::logging::crash_line(&crate::logging::short_backtrace());
         });

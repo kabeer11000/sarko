@@ -13,7 +13,7 @@ import os, struct, subprocess, sys, time
 
 MARK = b"sarkoSMLayoutEmb"
 EMBED_WORDS = 256  # js_sm/statics.rs EMBED_WORDS, marker included
-MAGIC = 0x7361_726B_6F53_4D31  # js_sm/statics.rs CACHE_MAGIC
+MAGIC = 0x7361_726B_6F53_4D32  # js_sm/statics.rs CACHE_MAGIC
 
 
 def pe_key(img: bytes):

@@ -747,6 +747,14 @@ mod audit;
 pub use audit::Audit;
 #[path = "arena_snapshot.rs"]
 mod snapshot;
+/// [start, end) of our exe image as loaded.
+pub fn image() -> (usize, usize) {
+    os::image()
+}
+
+/// (words, microseconds) of the last image rebase at revive (arena_rebase.rs).
+#[allow(unused_imports)]
+pub use snapshot::rebase::LAST as REBASE_STATS;
 // Releasing hibernated memory on a background thread (arena_release.rs).
 #[path = "arena_release.rs"]
 mod release;

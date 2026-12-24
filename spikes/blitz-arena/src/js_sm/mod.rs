@@ -797,10 +797,7 @@ impl SpiderMonkey {
                     // keeps its synchronous frames.
                     // Safety: ContextOptionsRef returns the live context's options.
                     (*mozjs::jsapi::JS::ContextOptionsRef(cx)).set_asyncStackCaptureDebuggeeOnly_(true);
-                    // ponytail: 8 MiB of the 32 MiB page-thread stack; the stack base is the
-                    // page thread's, the same in every process of this exe (common::on_page_thread).
-                    const Q: usize = 8 << 20;
-                    mozjs::jsapi::JS_SetNativeStackQuota(cx, Q, Q - (64 << 10), Q - (128 << 10));
+                    set_stack_quota(cx);
                     mozjs::glue::RegisterScriptEnvironmentPreparer(cx, Some(prepare));
                     mozjs::jsapi::JS_AddInterruptCallback(cx, Some(watchdog::interrupt));
                     let rt = mozjs::jsapi::JS_GetRuntime(cx);
@@ -1101,4 +1098,14 @@ pub fn world_bytes() -> usize {
 pub fn prewarm() {
     knobs();
     world::prewarm();
+}
+
+/// The native stack limit SpiderMonkey keeps in the context: an absolute address from the stack
+/// base it records at context creation. Holds in every process because the page thread's
+/// stack is pinned (common::PAGE_STACK).
+/// ponytail: 8 MiB of the 32 MiB page-thread stack.
+pub(crate) fn set_stack_quota(cx: *mut JSContext) {
+    const Q: usize = 8 << 20;
+    // Safety: a live context on its own thread (the page thread).
+    unsafe { mozjs::jsapi::JS_SetNativeStackQuota(cx, Q, Q - (64 << 10), Q - (128 << 10)) };
 }

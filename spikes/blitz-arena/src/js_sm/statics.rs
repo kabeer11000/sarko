@@ -6,7 +6,9 @@
 //! Located through the linker map, which names the object file of every symbol or input
 //! section (windows.rs: MSVC `/MAP`; linux.rs: mold `-Map`), parsed once per exe build and
 //! cached beside the exe (`<exe>.smlayout`). A world is saved into and loaded from a flat
-//! buffer of fixed layout: [u64 addr|tls-tag, u64 len, bytes]...
+//! buffer of fixed layout: [u64 addr|tls-tag, u64 len, pad, bytes, pad]... in u64 words. The
+//! pad keeps every byte at its image address mod 8, so pointers stay 8-aligned in the buffer
+//! and a revive after the exe moved (arena_rebase.rs scans aligned words) finds them.
 
 use std::path::PathBuf;
 
@@ -85,7 +87,7 @@ fn map_path() -> Option<PathBuf> {
         .map(|e| e.path())
 }
 
-const CACHE_MAGIC: u64 = 0x7361_726b_6f53_4d31; // "sarkoSM1"; bump when the layout rules change
+const CACHE_MAGIC: u64 = 0x7361_726b_6f53_4d32; // "sarkoSM2"; bump when the layout rules change
 
 /// Where the parsed layout lives, first hit wins:
 /// 1. EMBEDDED, a block inside the exe filled after linking by scripts/embed-smlayout.py
@@ -94,8 +96,9 @@ const CACHE_MAGIC: u64 = 0x7361_726b_6f53_4d31; // "sarkoSM1"; bump when the lay
 ///    the exe folder is read-only);
 /// 3. the ~80 MB linker map, parsed (430-700 ms, seconds when not in the file cache, in every
 ///    process that runs JS, i.e. on every revive into a new process) and written to 2.
-/// Reading 1 or 2 costs 0.2-0.6 ms. Words: magic, image key (2 words, os::image_key), anchor
-/// address, tls key, data count, tls count, then (addr, len) pairs.
+/// Reading 1 or 2 costs 0.2-0.6 ms. Words: magic, image key (2 words, os::image_key), anchor,
+/// tls key, data count, tls count, then (addr, len) pairs; addresses (anchor, tls key, data)
+/// are offsets from the image base, so a layout holds wherever ASLR loads the exe.
 const EMBED_MARK: [u64; 2] = [u64::from_le_bytes(*b"sarkoSML"), u64::from_le_bytes(*b"ayoutEmb")];
 const EMBED_WORDS: usize = 256; // 2 KB; today's layouts take ~80 words
 #[used]
@@ -115,14 +118,15 @@ fn cache_paths() -> Vec<PathBuf> {
 fn parse_words(w: &[u64], anchor: usize) -> Option<Layout> {
     let (stamp, size) = os::image_key();
     // The anchor check of `layout` holds here too: the words recorded the map's anchor.
-    if w.len() < 7 || w[0] != CACHE_MAGIC || w[1] != stamp || w[2] != size || w[3] != anchor as u64 {
+    let base = os::image_base();
+    if w.len() < 7 || w[0] != CACHE_MAGIC || w[1] != stamp || w[2] != size || w[3] != anchor.wrapping_sub(base) as u64 {
         return None;
     }
     let (nd, nt) = (w[5] as usize, w[6] as usize);
     let pairs = w.get(7..7 + 2 * (nd + nt))?;
     let mut r = pairs.chunks_exact(2).map(|p| Range { addr: p[0] as usize, len: p[1] as usize });
-    let data = r.by_ref().take(nd).collect();
-    Some(Layout { data, tls: r.collect(), tls_key: w[4] as usize })
+    let data = r.by_ref().take(nd).map(|r| Range { addr: r.addr.wrapping_add(base), len: r.len }).collect();
+    Some(Layout { data, tls: r.collect(), tls_key: (w[4] as usize).wrapping_add(base) })
 }
 
 fn load_embedded(anchor: usize) -> Option<Layout> {
@@ -142,8 +146,11 @@ fn load_cache(anchor: usize) -> Option<Layout> {
 
 fn save_cache(l: &Layout, anchor: usize) {
     let (stamp, size) = os::image_key();
-    let mut w = vec![CACHE_MAGIC, stamp, size, anchor as u64, l.tls_key as u64, l.data.len() as u64, l.tls.len() as u64];
-    w.extend(l.data.iter().chain(&l.tls).flat_map(|r| [r.addr as u64, r.len as u64]));
+    let base = os::image_base();
+    let rel = |a: usize| a.wrapping_sub(base) as u64;
+    let mut w = vec![CACHE_MAGIC, stamp, size, rel(anchor), rel(l.tls_key), l.data.len() as u64, l.tls.len() as u64];
+    w.extend(l.data.iter().flat_map(|r| [rel(r.addr), r.len as u64]));
+    w.extend(l.tls.iter().flat_map(|r| [r.addr as u64, r.len as u64]));
     let bytes: Vec<u8> = w.iter().flat_map(|x| x.to_le_bytes()).collect();
     // Several processes may start at once: write a private file, then replace atomically.
     // A read-only exe folder falls through to the data folder.
@@ -170,35 +177,52 @@ pub fn layout(anchor: (&str, usize)) -> Result<Layout, String> {
     Ok(l)
 }
 
+/// Bytes of one buffer entry and where its data starts in it.
+fn entry(r: &Range) -> (usize, usize) {
+    let lead = 16 + r.addr % 8;
+    (lead + (r.len + r.addr % 8).next_multiple_of(8) - r.addr % 8, lead)
+}
+
+fn bytes(w: &[u64]) -> &[u8] {
+    // Safety: u64 has no padding; u8 has no alignment needs.
+    unsafe { std::slice::from_raw_parts(w.as_ptr().cast(), w.len() * 8) }
+}
+
+fn bytes_mut(w: &mut [u64]) -> &mut [u8] {
+    // Safety: as in `bytes`; every bit pattern is a valid u64.
+    unsafe { std::slice::from_raw_parts_mut(w.as_mut_ptr().cast(), w.len() * 8) }
+}
+
 impl Layout {
-    /// Size of a world buffer.
-    pub fn size(&self) -> usize {
-        self.data.iter().chain(&self.tls).map(|r| 16 + r.len).sum()
+    /// Size of a world buffer in u64 words.
+    pub fn words(&self) -> usize {
+        self.data.iter().chain(&self.tls).map(|r| entry(r).0).sum::<usize>() / 8
     }
 
     pub fn data_bytes(&self) -> usize {
         self.data.iter().map(|r| r.len).sum()
     }
 
-    fn each(&self, mut f: impl FnMut(u64, usize, usize)) {
+    /// f(key, live address, len, buffer offset of the entry, offset of its data).
+    fn each(&self, mut f: impl FnMut(u64, usize, usize, usize, usize)) {
         let blk = os::tls_block(self.tls_key);
-        for r in &self.data {
-            f(r.addr as u64, r.addr, r.len);
-        }
-        for r in &self.tls {
-            f(r.addr as u64 | TLS_TAG, blk + r.addr, r.len);
+        let mut i = 0;
+        for (r, tls) in self.data.iter().map(|r| (r, false)).chain(self.tls.iter().map(|r| (r, true))) {
+            let (size, lead) = entry(r);
+            let (key, at) = if tls { (r.addr as u64 | TLS_TAG, blk + r.addr) } else { (r.addr as u64, r.addr) };
+            f(key, at, r.len, i, i + lead);
+            i += size;
         }
     }
 
     /// Copy the live world (statics + the calling thread's TLS words) into `buf`.
-    pub fn save(&self, buf: &mut [u8]) {
-        let mut i = 0;
-        self.each(|key, at, len| {
+    pub fn save(&self, buf: &mut [u64]) {
+        let buf = bytes_mut(buf);
+        self.each(|key, at, len, i, d| {
             buf[i..i + 8].copy_from_slice(&key.to_le_bytes());
             buf[i + 8..i + 16].copy_from_slice(&(len as u64).to_le_bytes());
             // Safety: [at, at + len) is a writable static range of our image or our TLS block.
-            buf[i + 16..i + 16 + len].copy_from_slice(unsafe { std::slice::from_raw_parts(at as *const u8, len) });
-            i += 16 + len;
+            buf[d..d + len].copy_from_slice(unsafe { std::slice::from_raw_parts(at as *const u8, len) });
         });
     }
 
@@ -211,14 +235,15 @@ impl Layout {
     /// symbols start 4-aligned, so stepping from a symbol's start read int32 pairs as words
     /// (ICU's static `gRawGMT`/`gRawUNKNOWN` SimpleTimeZone: dstSavings 3600000 = 0x36ee80
     /// plus a zero int32 looked like a heap pointer whenever that address was mapped).
-    pub fn audit(&self, buf: &[u8], pristine: &[u8]) -> usize {
+    pub fn audit(&self, buf: &[u64], pristine: &[u64]) -> usize {
+        let (buf, pristine) = (bytes(buf), bytes(pristine));
         let mut private = os::Private::new();
-        let (mut i, mut hits) = (0, 0);
-        self.each(|key, _, len| {
+        let mut hits = 0;
+        self.each(|key, _, len, _, d| {
             let base = (key & !TLS_TAG) as usize;
             let first = base.wrapping_neg() % 8;
             for off in (first..len.saturating_sub(7)).step_by(8) {
-                let at = i + 16 + off;
+                let at = d + off;
                 let v = u64::from_le_bytes(buf[at..at + 8].try_into().unwrap()) as usize;
                 if v % 8 != 0 || !(0x10000..0x8000_0000_0000).contains(&v) || crate::arena::slot_of(v).is_some() {
                     continue;
@@ -237,7 +262,6 @@ impl Layout {
                     hits += 1;
                 }
             }
-            i += 16 + len;
         });
         log::info!(target: "js", "SM WORLD audit: {hits} pointer(s) into private memory outside arenas");
         hits
@@ -246,28 +270,27 @@ impl Layout {
     /// Proof that `audit` still counts a real pointer: a copy of `buf` with a live system-heap
     /// address planted in the first aligned word of the first data range must audit one hit
     /// more than `buf` (pass the result of `audit(buf)` as `hits`). Call outside arenas.
-    pub fn audit_catches_planted(&self, buf: &[u8], pristine: &[u8], hits: usize) -> bool {
+    pub fn audit_catches_planted(&self, buf: &[u64], pristine: &[u64], hits: usize) -> bool {
         let Some(r) = self.data.first() else { return false };
-        let off = 16 + r.addr.wrapping_neg() % 8;
-        if r.len < off - 16 + 8 {
+        let skip = r.addr.wrapping_neg() % 8;
+        if r.len < skip + 8 {
             return false;
         }
+        let off = entry(r).1 + skip;
         let planted = Box::new(0u64);
         let mut copy = buf.to_vec();
-        copy[off..off + 8].copy_from_slice(&(&*planted as *const u64 as u64).to_le_bytes());
+        bytes_mut(&mut copy)[off..off + 8].copy_from_slice(&(&*planted as *const u64 as u64).to_le_bytes());
         log::info!(target: "js", "SM WORLD audit self-check (planted heap pointer):");
         self.audit(&copy, pristine) == hits + 1
     }
 
     /// Make `buf` (written by `save` with the same layout) the live world.
-    pub fn load(&self, buf: &[u8]) {
-        let mut i = 0;
-        self.each(|key, at, len| {
-            debug_assert_eq!(u64::from_le_bytes(buf[i..i + 8].try_into().unwrap()), key);
+    pub fn load(&self, buf: &[u64]) {
+        let buf = bytes(buf);
+        self.each(|_, at, len, _, d| {
             // Safety: as in `save`. No SpiderMonkey code runs on any thread while this runs
             // (the caller drained the helper worker).
-            unsafe { std::ptr::copy_nonoverlapping(buf[i + 16..].as_ptr(), at as *mut u8, len) };
-            i += 16 + len;
+            unsafe { std::ptr::copy_nonoverlapping(buf[d..d + len].as_ptr(), at as *mut u8, len) };
         });
     }
 }

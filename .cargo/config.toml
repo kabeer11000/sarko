@@ -1,9 +1,10 @@
-# Snapshots store raw code/rodata pointers (vtables, function pointers inside the JS heap and
-# SpiderMonkey's statics), so the exe must load at the same address every run: no ASLR.
+# ASLR on (high entropy). Snapshots store raw code/rodata pointers (vtables, function pointers
+# inside the JS heap and SpiderMonkey's statics); Windows keeps an exe's base for the whole
+# boot, and a revive after the base moved rebases them (src/arena_rebase.rs, tasks/aslr.md).
 # /MAP: the linker map locates SpiderMonkey's process statics (spikes/blitz-arena/src/js_sm/statics.rs).
 # 32 MiB main-thread stack: deep DOMs (layout, JS recursion) run on the main thread.
 [target.x86_64-pc-windows-msvc]
-rustflags = ["-C", "link-arg=/DYNAMICBASE:NO", "-C", "link-arg=/HIGHENTROPYVA:NO", "-C", "link-arg=/STACK:33554432", "-C", "link-arg=/MAP"]
+rustflags = ["-C", "link-arg=/DYNAMICBASE", "-C", "link-arg=/HIGHENTROPYVA", "-C", "link-arg=/STACK:33554432", "-C", "link-arg=/MAP"]
 
 # Linux (tasks/linux-port.md): no lld until its output is verified (CLAUDE.md; rustc 1.90+ links
 # with rust-lld by default here). The non-PIE link (-no-pie) is in build.rs: as a rustflag it

@@ -27,8 +27,11 @@ own `tasks/<stream>.md`; read the one you touch.
 ## The hibernation invariants (breaking these corrupts tabs silently)
 1. All of a page's state is allocated inside its tab arena. Page work runs inside
    `Arena::enter(|| ...)`; the global allocator routes allocations by the thread's current arena.
-2. Nothing inside an arena points outside it, except into the exe image (built without ASLR) and
-   pinned regions (font pack at 0x0F00_0000_0000; statics arena slot 0, sealed after prewarm).
+2. Nothing inside an arena points outside it, except into the exe image and pinned regions (font
+   pack at 0x0F00_0000_0000; page-thread stack at 0x0E00_0000_0000; statics arena slot 0, sealed
+   after prewarm). Windows links with ASLR: the base holds for a boot, and a revive after it moved
+   rebases image pointers (src/arena_rebase.rs, tasks/aslr.md). Never store image addresses in
+   a form the rebase cannot see (unaligned in data, hashed, offset-encoded).
 3. Snapshots happen only at quiescent points: no page code on any stack, all page threads parked.
 4. OS/device resources (GPU objects, decoded-image caches, glyph caches, sockets, file mappings,
    threads, COM objects) live outside arenas and must be rebuildable after revive.
@@ -146,8 +149,8 @@ Run `scripts/check.sh` (or the individual commands it lists). Minimum:
 - Cleanup: when a stream's agent has finished and its work is committed, the lead deletes
   `target-agents/<stream>` (and spike `target/` folders nothing else needs). Agents do not
   delete shared folders themselves.
-- Do not use lld: its handling of the no-ASLR link flag is unverified, and stable code
-  addresses are what hibernation relies on.
+- Do not use lld on Windows until its /MAP output is verified against js_sm/statics (the
+  statics layout parses the linker map).
 
 ## Shared registries (one place each)
 - Arena header user words (`src/arena.rs`, 8 words): 0 atom table, 1 ID counters, 2 forms,

@@ -29,6 +29,9 @@
 //! by one cost 1.2-4x longer to interactive (tasks/snapshot-perf.md, "Cold revive").
 
 use super::*;
+
+#[path = "arena_rebase.rs"]
+pub mod rebase;
 pub(super) use os::query_pages;
 use os::PLATFORM;
 use super::release::{background, Worker};
@@ -396,7 +399,7 @@ impl Arena {
             f.sync_data()?;
         }
         let writable = old.writable;
-        let info = SnapInfo { slot: self.slot(), len, layout: p.layout, data_chunks: p.data_chunks, file_len: end };
+        let info = SnapInfo { slot: self.slot(), code_addr: code_addr(), len, layout: p.layout, data_chunks: p.data_chunks, file_len: end };
         let mut this = self;
         let kept = match (&mut this.backing, path) {
             (Backing::View { file, .. }, Some(path)) => file.take().map(|file| Kept { path: path.to_path_buf(), file, writable, info }),
@@ -449,7 +452,7 @@ impl Arena {
         let p = unsafe { plan(h, base, len, None) };
         // As `write` lays it out: the data chunks, the table, the 16-byte footer.
         let file_len = (p.data_chunks * GRAN + 8 + 12 * (p.layout.runs.len() + p.layout.pages.len()) + 16) as u64;
-        let info = SnapInfo { slot, len, layout: p.layout.clone(), data_chunks: p.data_chunks, file_len };
+        let info = SnapInfo { slot, code_addr: code_addr(), len, layout: p.layout.clone(), data_chunks: p.data_chunks, file_len };
         let job = WriteJob { slot, base, plan: p, file: file.try_clone()?, tmp, path: path.to_path_buf(), backing: std::mem::replace(&mut self.backing, Backing::Gone) };
         WRITE_FAILED[slot].store(false, Ordering::Release);
         releasing(slot);
@@ -467,7 +470,7 @@ impl Arena {
         if durable {
             f.sync_all()?;
         }
-        let info = SnapInfo { slot: self.slot(), len, layout: p.layout, data_chunks: p.data_chunks, file_len: end };
+        let info = SnapInfo { slot: self.slot(), code_addr: code_addr(), len, layout: p.layout, data_chunks: p.data_chunks, file_len: end };
         Ok((self.release_later(), info))
     }
 }
@@ -475,6 +478,8 @@ impl Arena {
 /// Header fields needed to validate a snapshot before mapping it.
 pub(super) struct SnapInfo {
     slot: usize,
+    /// `code_addr` when the snapshot was written: differs from ours when the image moved.
+    code_addr: u64,
     len: usize,
     layout: SnapLayout,
     data_chunks: usize,
@@ -504,7 +509,7 @@ fn read_info_from(f: File, name: &str) -> io::Result<(File, SnapInfo)> {
     if h.magic != MAGIC || h.version != VERSION {
         return bad(&format!("not a sarko arena v{VERSION} snapshot (version {})", h.version));
     }
-    if h.platform != PLATFORM || h.page_size != PAGE as u32 || h.build_id != build_id() || h.code_addr != code_addr() {
+    if h.platform != PLATFORM || h.page_size != PAGE as u32 || h.build_id != build_id() {
         return bad("snapshot was written by a different build");
     }
     let slot = h.slot as usize;
@@ -543,7 +548,7 @@ fn read_info_from(f: File, name: &str) -> io::Result<(File, SnapInfo)> {
     if !ordered || !in_bounds || layout.runs.first().map(|r| (r.0, r.2)) != Some((0, 0)) {
         return bad("table does not match the data");
     }
-    Ok((f, SnapInfo { slot, len, layout, data_chunks, file_len }))
+    Ok((f, SnapInfo { slot, code_addr: h.code_addr, len, layout, data_chunks, file_len }))
 }
 
 /// Per slot: the last background write (`write_later`) failed.
@@ -677,6 +682,12 @@ impl Hibernated {
         let view = unsafe { os::map_snapshot(&file, base, info.len, &info.layout.runs, &info.layout.pages)? };
         // Safety: the header is mapped now (run 0 is always stored).
         unsafe { header(info.slot).committed = info.len };
+        // The image moved since the snapshot (ASLR, e.g. after a reboot): move its pointers.
+        let delta = code_addr().wrapping_sub(info.code_addr) as isize;
+        if delta != 0 {
+            // Safety: mapped just now; nothing runs in the slot before `map` returns.
+            unsafe { rebase::rebase(base, &info.layout, delta) };
+        }
         // Every stored chunk, in address order (file order for a full snapshot): mostly one
         // sequential read, while the caller goes on to paint and faults in what it needs.
         // ponytail: one queue for all slots; a revive waits behind an earlier tab's prefetch.

@@ -203,6 +203,17 @@ pub(super) unsafe fn query_pages(base: usize, len: usize) -> Vec<(usize, usize, 
     pages
 }
 
+/// [start, end) of our exe image as loaded (ASLR: the base can differ per boot).
+pub(super) fn image() -> (usize, usize) {
+    // Safety: reads the PE headers of our own mapped image.
+    unsafe {
+        let base = GetModuleHandleW(std::ptr::null()) as usize;
+        let pe = std::ptr::read_unaligned((base + 0x3c) as *const u32) as usize;
+        let size = std::ptr::read_unaligned((base + pe + 24 + 56) as *const u32) as usize;
+        (base, base + size)
+    }
+}
+
 // ---------------------------------------------------------------------------------------
 // Snapshot files
 

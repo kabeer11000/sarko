@@ -1,5 +1,37 @@
 # ASLR on, and one hibernation design for every OS
 
+## Status 2026-12-24: Windows runs with ASLR (high entropy), snapshots survive a moved base
+- Link: `/DYNAMICBASE /HIGHENTROPYVA` (.cargo/config.toml); sarko_content dropped `/FIXED`.
+- Rebase (F, eager): `Hibernated::map` compares the snapshot's `code_addr` with ours; if they
+  differ it adds the delta to every word in the old image range (aligned in data pages, every
+  byte offset in executable pages). arena_rebase.rs; stats in `arena::REBASE_STATS`.
+- SpiderMonkey statics layout: cache/embed format SM2 stores offsets from the image base; the
+  map is read with the "Preferred load address" delta. World buffers keep each byte at its
+  image address mod 8, so pointers in them stay aligned for the rebase.
+- Found by the gates: ASLR also randomises the main thread's stack per process, and
+  SpiderMonkey keeps an absolute native stack base in each JSContext (no API to reset it), so
+  about half of the cross-process revives ran with a stale stack limit (every call throws). The
+  page thread now runs on a stack pinned at PAGE_STACK (0x0E00_0000_0000) on Windows too: the main
+  thread switches rsp and the TEB stack bounds for the whole run (common::on_page_thread).
+- Forced-move test (stands in for a reboot): `SARKO_CHILD_EXE=<copy of browser.exe, cp -p, with
+  its .map> browser --selftest --jsrevive`. Windows loads the copy at another base.
+  - Result: 4/4 PASS. The child (base 0x7ff7_5033_0000, parent 0x7ff6_1fd1_0000) rebased
+    about 204k pointers in 34-38 ms. Ion code ran (inIon 1, hot() 999912), Intl output was
+    identical, WebAssembly worked, and react.dev had js errors 0.
+  - Session restore: about 40 ms with the rebase, against 8-11 ms when the base is unchanged.
+- Same base (the normal case within a boot): child-only reruns on one snapshot set 8/8 OK.
+  - All gates pass: jstest, interaction, forms 44/0, anim 31/0, process, stencil, cargo test
+    -p sarko 33/0, and the selftest with pixels identical.
+  - `bench --quick --only hib`: revive and child revive equal or faster than the no-ASLR
+    alpha-20261224-2; snapshot size +0.3-3.6%.
+  - Occasional "child wall" outliers of about 700 ms (child boot stays 10 ms, so the cause is
+    outside the revive; open).
+- Not done yet:
+  - E: offsets recorded at hibernate.
+  - G: background file rebase after a reboot.
+  - A real reboot test.
+  - Hash-keyed tables: no failure seen in the forced-move runs, but not proven.
+
 Goal (owner, 2026-12-24): run sarko with ASLR enabled on Windows, Linux, macOS, Android
 and iOS while keeping revive within +10-20% of today's time. Users must not notice.
 This doc replaces the "spawn without ASLR" plan in macos-aslr.md and platform-ports.md 1.6.
