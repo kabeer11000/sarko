@@ -22,7 +22,7 @@ jobs:
   macos-root:
     # Root crate on macOS arm64: arena (16 KiB pages), snapshots, cross-process revive with the
     # PIE exe rebased (src/arena_os/macos.rs, tasks/platform-ports.md "macOS arena layer").
-    runs-on: macos-15
+    runs-on: macos-14
     continue-on-error: false
     timeout-minutes: 60
     steps:
