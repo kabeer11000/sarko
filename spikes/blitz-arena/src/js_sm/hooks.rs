@@ -119,6 +119,12 @@ fn pool(size: usize) -> usize {
     pool
 }
 
+/// The live page reservations of `slot` as (address, size): memory diagnostics (bench).
+pub fn spans(slot: usize) -> Vec<(usize, usize)> {
+    let _g = PAGES_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    pages(slot).map_or_else(Vec::new, |p| p.table.iter().filter(|e| e.0 != 0 && e.2).map(|e| (e.0, e.1)).collect())
+}
+
 /// A new reservation of `size` bytes in `slot`: a released one of the same size, else a
 /// chunk from the batch, else fresh reserved space. Its pages are reserved, not committed.
 fn carve(slot: usize, size: usize) -> usize {

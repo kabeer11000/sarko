@@ -1072,6 +1072,7 @@ fn finish_import(ctx: *mut Context, id: i32, base: &str, spec: &str) {
     })
 }
 
+pub use hooks::spans as page_spans;
 pub use world::{jit_code_bytes, world_audit_hits};
 
 /// Page-thread waits for background SpiderMonkey work at entry ends: (count, ms). Diagnostics.

@@ -229,6 +229,40 @@ pub fn markdown(s: &mut String, r: &Value) {
 /// SARKO_ARENA_STATS=1 (tasks/caches.md, item 3): what the tab's arena holds after load. DOM
 /// counts and struct sizes, attribute values (all / distinct bytes: what interning could
 /// save), text bytes, the JS heap; arena used minus these is style, layout and the rest.
+/// Committed bytes of the slot at `base` (slots are 4 GiB aligned), all of it: [JIT code, data, all-zero data pages].
+#[cfg(windows)]
+fn committed_in(base: usize, len: usize) -> [usize; 3] {
+    use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEMORY_BASIC_INFORMATION, PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_READONLY, PAGE_READWRITE, PAGE_WRITECOPY, VirtualQuery};
+    let (mut at, mut out) = (base, [0usize; 3]);
+    // The whole slot: the 2 GiB JIT reservation sits in the middle of it.
+    while at < base + len {
+        // SAFETY: VirtualQuery only reads the address-space layout.
+        let mut m: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
+        if unsafe { VirtualQuery(at as _, &mut m, std::mem::size_of_val(&m)) } == 0 {
+            break;
+        }
+        let end = (m.BaseAddress as usize + m.RegionSize).min(base + len);
+        if m.State == MEM_COMMIT {
+            if m.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE) != 0 {
+                out[0] += end - at;
+            } else if m.Protect & (PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY) != 0 {
+                out[1] += end - at;
+                for page in (at..end).step_by(4096) {
+                    // SAFETY: a committed readable page of this process.
+                    out[2] += 4096 * unsafe { std::slice::from_raw_parts(page as *const u64, 512) }.iter().all(|&w| w == 0) as usize;
+                }
+            }
+        }
+        at = end;
+    }
+    out
+}
+
+#[cfg(not(windows))]
+fn committed_in(_base: usize, _len: usize) -> [usize; 3] {
+    [0; 3]
+}
+
 fn arena_stats(app: &App) -> Value {
     use blitz_dom::node::NodeData;
     let tab = &app.tabs[0];
@@ -273,7 +307,18 @@ fn arena_stats(app: &App) -> Value {
         }
     }
     let distinct_bytes: usize = distinct.iter().map(|s| s.len()).sum();
+    let [committed_exec, committed_data, zero_data] = committed_in(a.root() as usize & !(blitz_arena::arena::SLOT_SIZE - 1), blitz_arena::arena::SLOT_SIZE);
+    // Page spans SpiderMonkey reserved (GC chunks, nursery, ...): committed MB by span size.
+    let mut spans = std::collections::BTreeMap::<usize, (usize, usize)>::new();
+    for (at, size) in blitz_arena::js_sm::page_spans(a.slot()) {
+        let c = committed_in(at, size);
+        let e = spans.entry(size >> 10).or_default();
+        *e = (e.0 + 1, e.1 + c[0] + c[1]);
+    }
     json!({
+        "spans": spans.iter().map(|(k, (n, b))| format!("{k}K x{n}: {} MB", b >> 20)).collect::<Vec<_>>().join(", "),
+        "committed_exec_mb": r2(committed_exec as f64 / MIB), "committed_data_mb": r2(committed_data as f64 / MIB),
+        "zero_pages_mb": r2(zero_data as f64 / MIB),
         "arena_mb": r2(a.used() as f64 / MIB), "js_heap_mb": r2(js_heap as f64 / MIB),
         "gc_chunks": chunks, "gc_unused_chunks": unused_chunks, "nursery_mb": r2(nursery as f64 / MIB),
         "allocs": a.class_counts().iter().map(|c| c.1).sum::<usize>(),
