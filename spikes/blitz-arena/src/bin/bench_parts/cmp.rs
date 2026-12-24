@@ -139,6 +139,7 @@ pub fn child(args: &[String]) {
     v["arena_mb"] = r2(app.tabs[0].arena().map_or(0, |a| a.used()) as f64 / MIB);
     if std::env::var_os("SARKO_ARENA_STATS").is_some() {
         v["arena_stats"] = arena_stats(&app);
+        v["heaps"] = heaps();
     }
 
     // Hover: the pointer jumps across a grid of spots; each move plus the frame it causes.
@@ -261,6 +262,48 @@ fn committed_in(base: usize, len: usize) -> [usize; 3] {
 #[cfg(not(windows))]
 fn committed_in(_base: usize, _len: usize) -> [usize; 3] {
     [0; 3]
+}
+
+/// Every Windows heap of the process: MB in use, MB of free blocks, and the busy bytes by
+/// block size (tasks/render-memory.md).
+#[cfg(windows)]
+fn heaps() -> Value {
+    use windows_sys::Win32::System::Memory::{GetProcessHeaps, HeapLock, HeapUnlock, HeapWalk, PROCESS_HEAP_ENTRY};
+    let mut handles = [std::ptr::null_mut(); 128];
+    // SAFETY: at most `handles.len()` handles are written.
+    let n = unsafe { GetProcessHeaps(handles.len() as u32, handles.as_mut_ptr()) } as usize;
+    let mut out = Vec::new();
+    for &h in &handles[..n.min(handles.len())] {
+        // Fixed arrays: nothing may allocate while a heap is locked.
+        let (mut busy, mut free, mut by) = (0usize, 0usize, [0usize; 6]);
+        // SAFETY: the heap is locked for the walk; a zeroed entry starts it.
+        unsafe {
+            if HeapLock(h) == 0 {
+                continue;
+            }
+            let mut e: PROCESS_HEAP_ENTRY = std::mem::zeroed();
+            while HeapWalk(h, &mut e) != 0 {
+                let size = e.cbData as usize;
+                if e.wFlags & 4 != 0 {
+                    busy += size; // PROCESS_HEAP_ENTRY_BUSY
+                    by[[256, 4 << 10, 64 << 10, 1 << 20, 16 << 20].iter().position(|&l| size <= l).unwrap_or(5)] += size;
+                } else if e.wFlags & 3 == 0 {
+                    free += size; // neither a region nor an uncommitted range
+                }
+            }
+            HeapUnlock(h);
+        }
+        let mb = |b: usize| (b as f64 / MIB * 10.0).round() / 10.0;
+        if busy + free > 2 << 20 {
+            out.push(json!({ "busy_mb": mb(busy), "free_mb": mb(free), "busy_by_256_4k_64k_1m_16m_more": by.map(mb) }));
+        }
+    }
+    json!(out)
+}
+
+#[cfg(not(windows))]
+fn heaps() -> Value {
+    Value::Null
 }
 
 fn arena_stats(app: &App) -> Value {

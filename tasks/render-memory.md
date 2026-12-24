@@ -141,6 +141,8 @@ Done:
 - Idle JS collection per tab (bb420690): 3 s after hiding, 10 s after load when shown.
 
 Open, by size:
-1. ~270 MB of process heap on Maps outside the arena: attribute it (heap walk or ETW).
+1. Outside the arena on Maps (about 340 MB): the Windows heaps hold only 81 MB busy + 15 MB free
+   (50 MB of it in 1-16 MB blocks; YouTube 77 + 23, blank page 21 + 24; `heaps` in the
+   SARKO_ARENA_STATS report). The rest is mostly the graphics driver's own memory.
 2. GPU baseline ~175 MB (driver); Maps also holds a 64 MB WebGL texture.
 3. Free large blocks and small-class lists keep 40-90 MB of arena after a collection.
