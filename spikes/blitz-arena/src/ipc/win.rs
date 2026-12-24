@@ -698,6 +698,31 @@ pub fn probe_os() -> Vec<(&'static str, bool)> {
 /// Open a snapshot for a content process with read, write and execute access (the writer
 /// maps it; revived JIT code runs from the copy-on-write view; an in-place rewrite writes it):
 /// `create` = a new, empty file to hibernate into, else an existing snapshot to revive.
+/// A new, unnamed-to-anyone snapshot file in `dir` for a content process (`op::SNAP_FILE`):
+/// opened delete-on-close, so it goes when the last handle (and mapping) closes, also after a
+/// crash. Access as `open_snapshot` (revived JIT pages run from the copy-on-write view).
+pub fn open_scratch_snapshot(dir: &Path) -> io::Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const GENERIC_READ: u32 = 0x8000_0000;
+    const GENERIC_WRITE: u32 = 0x4000_0000;
+    const GENERIC_EXECUTE: u32 = 0x2000_0000;
+    const DELETE: u32 = 0x0001_0000;
+    const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
+    const SHARE_ALL: u32 = 7; // read, write, delete
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    std::fs::create_dir_all(dir)?;
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = dir.join(format!("bf-{}-{n}.snap", std::process::id()));
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .access_mode(GENERIC_READ | GENERIC_WRITE | GENERIC_EXECUTE | DELETE)
+        .share_mode(SHARE_ALL)
+        .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
+        .open(path)
+}
+
 pub fn open_snapshot(path: &Path, create: bool) -> io::Result<std::fs::File> {
     use std::os::windows::fs::OpenOptionsExt;
     const GENERIC_READ: u32 = 0x8000_0000;

@@ -420,16 +420,8 @@ impl Proc {
                 }
                 app.content_dirty = true;
             }
-            Msg::Go { delta } if live => {
-                let t = &mut app.tabs[0];
-                let to = t.hist as i64 + delta as i64;
-                if to < 0 || to >= t.history.len() as i64 {
-                    return;
-                }
-                t.hist = to as usize;
-                let url = t.url().to_string();
-                app.load(0, url, false);
-            }
+            // The shell's traversal: back/forward revives kept pages (bfcache), 0 reloads.
+            Msg::Go { delta } if live => app.go(0, delta as isize),
             Msg::Render { scene } if live => {
                 let t0 = Instant::now();
                 let scene = scene && !self.scene_too_big;

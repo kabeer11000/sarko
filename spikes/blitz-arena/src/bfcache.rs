@@ -36,6 +36,8 @@ struct Key {
 struct Entry {
     key: Key,
     h: Hibernated,
+    /// The snapshot when it came from `set_file_source` (no path: revive from this handle).
+    file: Option<std::fs::File>,
     bytes: usize,
     at: Instant,
 }
@@ -141,15 +143,36 @@ pub fn release(prev: Arena) {
     }
 }
 
+type FileSource = Box<dyn Fn() -> Option<std::fs::File> + Send + Sync>;
+static FILES: std::sync::OnceLock<FileSource> = std::sync::OnceLock::new();
+
+/// A sandboxed content process cannot create files: kept pages go into files its broker
+/// creates (`ipc::op::SNAP_FILE`, already deleted, so nothing is left behind).
+pub fn set_file_source(f: FileSource) {
+    let _ = FILES.set(f);
+}
+
 /// Once per frame (start of pump_network): hibernate released pages, apply the budget.
 pub fn tick(app: &mut App) {
     let pending = with(|c| std::mem::take(&mut c.pending));
     for (key, a) in pending {
         crate::engine::save_counters(&a);
         let bytes = a.used();
-        let path = app.snap_path(a.slot());
-        match a.hibernate(&path) {
-            Ok(h) => with(|c| c.entries.push(Entry { key, h, bytes, at: Instant::now() })),
+        let res = match FILES.get() {
+            Some(src) => match arena::outside(src) {
+                Some(f) => f.try_clone().and_then(|keep| a.hibernate_to(f, false).map(|h| (h, Some(keep)))),
+                None => {
+                    arena::outside(|| drop(a));
+                    Err(std::io::Error::other("no snapshot file from the broker"))
+                }
+            },
+            None => {
+                let path = app.snap_path(a.slot());
+                a.hibernate(&path).map(|h| (h, None))
+            }
+        };
+        match res {
+            Ok((h, file)) => with(|c| c.entries.push(Entry { key, h, file, bytes, at: Instant::now() })),
             Err(e) => log::warn!(target: "hibernate", "hibernate failed: {e}"),
         }
     }
@@ -207,8 +230,17 @@ pub fn restore(app: &mut App, i: usize, url: &str) -> bool {
         }
     }
     let path = app.snap_path(e.h.slot());
-    app.tabs[i].state = State::Asleep(e.h);
-    match app.wake(i) {
+    let woken = match e.file {
+        Some(f) => {
+            let t0 = Instant::now();
+            e.h.revive_file(f).map_err(|e| e.to_string()).and_then(|a| app.adopt(i, a, t0))
+        }
+        None => {
+            app.tabs[i].state = State::Asleep(e.h);
+            app.wake(i)
+        }
+    };
+    match woken {
         Ok(ms) => {
             let _ = std::fs::remove_file(path);
             let (Some(a), Some(r)) = (app.tabs[i].arena(), app.tabs[i].root()) else { return true };

@@ -78,7 +78,7 @@ struct Harness {
 
 impl Harness {
     fn spawn(&self) -> Result<(Content, String), String> {
-        let o = Spawn { exe: &self.exe, sandbox: self.sandbox, w: 1100, h: 706, cap: 1100 * 706, seed: self.seed, memory_limit: 2 << 30, allow_file: false };
+        let o = Spawn { exe: &self.exe, sandbox: self.sandbox, w: 1100, h: 706, cap: 1100 * 706, seed: self.seed, memory_limit: 2 << 30, allow_file: false, snap_dir: &std::env::temp_dir() };
         let c = Content::spawn(&o).map_err(|e| e.to_string())?;
         let info = c.wait_for(30, |m| match m {
             Msg::Ready { backend, fonts, init_us, probe } => Some(format!("{backend}, {fonts} fonts, init {:.1} ms{}{probe}", *init_us as f64 / 1000.0, if probe.is_empty() { "" } else { "; " })),

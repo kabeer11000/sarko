@@ -184,6 +184,18 @@ pub fn spawn(exe: &Path, args: &[String], inherit: &[Handle], sandbox: Sandbox, 
 
 /// Read-write, as the arena's snapshot code expects (`create`: a new, empty file; else an
 /// existing snapshot to revive and maybe rewrite in place).
+/// A new snapshot file in `dir` for a content process (`op::SNAP_FILE`), unlinked at once:
+/// the descriptor keeps it until the last one (and mapping) closes, also after a crash.
+pub fn open_scratch_snapshot(dir: &Path) -> io::Result<File> {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    std::fs::create_dir_all(dir)?;
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = dir.join(format!("bf-{}-{n}.snap", std::process::id()));
+    let f = std::fs::OpenOptions::new().read(true).write(true).create_new(true).open(&path)?;
+    std::fs::remove_file(&path)?;
+    Ok(f)
+}
+
 pub fn open_snapshot(path: &Path, create: bool) -> io::Result<File> {
     let mut o = std::fs::OpenOptions::new();
     o.read(true).write(true);

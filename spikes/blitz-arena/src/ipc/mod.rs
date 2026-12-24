@@ -137,6 +137,11 @@ pub mod op {
     /// The localStorage area of `url`'s origin as JSON; the broker then sends `LsChanged` for
     /// other processes' writes there.
     pub const LS_LOAD: u16 = 1020;
+    /// A fresh snapshot file for the back/forward cache (bfcache.rs): the broker creates it in
+    /// the tab folder already deleted (gone when the last handle closes) and sends it with
+    /// `Child::send_file`; answer: the token for `os::take_file`. A sandboxed process cannot
+    /// create files itself.
+    pub const SNAP_FILE: u16 = 1030;
 }
 
 pub fn mods_to_bits(m: crate::input::Mods) -> u8 {

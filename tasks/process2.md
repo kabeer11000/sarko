@@ -169,9 +169,11 @@ broker loop: 12.5 ms/s vs 24.8 ms/s in-process for the same page (one run).
 3. **document.cookie reads** are a round trip (75-150 us). A page reading it in a loop is
    slow; Chromium keeps a per-renderer cookie cache with a shared-memory version counter.
    Upgrade: same here (the jar bumps a counter in a section the content processes map).
-4. **bfcache in process mode** writes kept pages into the tab folder from the content
-   process (denied on NTFS under the AppContainer; works on exFAT only because it has no
-   ACLs). Needs broker-opened files like `Hibernate`.
+4. ~~bfcache in process mode~~ done 2026-12-24: a content process gets each kept page's
+   file from the broker (`op::SNAP_FILE`: created in the tab folder already deleted, sent with
+   `Child::send_file`) and revives from that handle; back/forward in a content process now
+   goes through `App::go` (it used a copy that skipped the bfcache). Gate: `--process`
+   "bfcache" checks (pageshow persisted after back; no files left).
 5. **sarko-host** is not on process mode (embed-proc stream, M3 E3).
 6. Scenes larger than the frame section (33 MB at 4K) put that process back on CPU pixels.
 7. IME: none in either mode (minifb shell); not a process-mode gap.

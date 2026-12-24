@@ -91,7 +91,7 @@ impl Tabs {
     }
 
     fn spawn_exe(&self, exe: &Path) -> std::io::Result<Content> {
-        let o = Spawn { exe, sandbox: self.sandbox, w: self.w, h: self.h, cap: self.cap, seed: self.seed, memory_limit: 4 << 30, allow_file: true };
+        let o = Spawn { exe, sandbox: self.sandbox, w: self.w, h: self.h, cap: self.cap, seed: self.seed, memory_limit: 4 << 30, allow_file: true, snap_dir: &self.data };
         Content::spawn(&o)
     }
 

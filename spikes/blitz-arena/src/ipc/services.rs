@@ -135,6 +135,11 @@ impl Calls {
         crate::api::policy::install(Some(Box::new(Picker(self.clone()))));
         let c = self.clone();
         crate::forms::set_picked_file_reader(Box::new(move |p| read_picked(&c, p)));
+        let c = self.clone();
+        crate::bfcache::set_file_source(Box::new(move || {
+            let token = String::from_utf8(c.call(op::SNAP_FILE, "", "", "", true).ok()??).ok()?.parse().ok()?;
+            super::os::take_file(token).ok()
+        }));
     }
 }
 
@@ -210,6 +215,8 @@ pub struct Served {
     picked: Arc<Mutex<Vec<PathBuf>>>,
     pid: u32,
     tx: Arc<Mutex<File>>,
+    child: std::sync::Weak<super::os::Child>,
+    snap_dir: PathBuf,
 }
 
 /// Broker: content processes that cached an origin's localStorage, (origin, pid, pipe).
@@ -217,8 +224,8 @@ static WATCHERS: Mutex<Vec<(String, u32, std::sync::Weak<Mutex<File>>)>> = Mutex
 
 impl Served {
     /// `tx`: the pipe to process `pid`.
-    pub fn new(pid: u32, tx: Arc<Mutex<File>>) -> Served {
-        Served { picked: Arc::default(), pid, tx }
+    pub fn new(pid: u32, tx: Arc<Mutex<File>>, child: std::sync::Weak<super::os::Child>, snap_dir: PathBuf) -> Served {
+        Served { picked: Arc::default(), pid, tx, child, snap_dir }
     }
 
     /// Answer `Call`s; `reply` sends a `CallDone` (from another thread for picks).
@@ -262,6 +269,11 @@ impl Served {
                 return;
             }
             op::FILE_STAT | op::FILE_READ => self.file(op, a, b),
+            op::SNAP_FILE => (|| {
+                let child = self.child.upgrade().ok_or("process gone")?;
+                let f = super::os::open_scratch_snapshot(&self.snap_dir).map_err(|e| e.to_string())?;
+                Ok(Some(child.send_file(&f).map_err(|e| e.to_string())?.to_string().into_bytes()))
+            })(),
             _ => Err(format!("unknown broker call {op}")),
         };
         reply(Msg::CallDone { id, res });

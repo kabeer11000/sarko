@@ -137,11 +137,24 @@ fn storage(exe: &Path, dir: &Path, scratch: &Path, check: &mut impl FnMut(&str, 
     tabs.navigate(r, &format!("{base}/r3"));
     let rt = wait_title(&mut tabs, r, "r3|");
     check(&format!("storage: next page after a revive in a new process ({rt})"), revived && rt == want("r3", "v2"));
+    // Back/forward cache in a sandboxed process: the kept page goes into a file the broker
+    // made (op::SNAP_FILE), and back revives it (pageshow persisted).
+    let bf = tabs.open(&format!("{base}/bf1"));
+    let first = wait_title(&mut tabs, bf, "bf|");
+    tabs.navigate(bf, &format!("{base}/bf2"));
+    let second = wait_title(&mut tabs, bf, "bf2");
+    std::thread::sleep(Duration::from_millis(300)); // kept pages are written the frame after
+    tabs.pump();
+    tabs.send(bf, &blitz_arena::ipc::Msg::Go { delta: -1 });
+    let back = wait_title(&mut tabs, bf, "bf|true");
+    check(&format!("bfcache: back revives the kept page in a sandboxed process ({first}; {second}; {back})"), first == "bf|false" && back == "bf|true");
     let b = tabs.open(&format!("{base}/bench"));
     let bt = wait_title(&mut tabs, b, "b|");
     let us: Vec<&str> = bt.split('|').skip(1).collect();
     println!("  localStorage in process mode: get {} us, set {} us, document.cookie {} us per call", us.first().unwrap_or(&"?"), us.get(1).unwrap_or(&"?"), us.get(2).unwrap_or(&"?"));
     drop(tabs);
+    let left = std::fs::read_dir(scratch).map_or(0, |d| d.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("bf-")).count());
+    check(&format!("bfcache: no snapshot files left once the processes are gone ({left})"), left == 0);
     blitz_arena::web::flush_profile();
     let file = |name: String| std::fs::read_to_string(scratch.join(name)).unwrap_or_default();
     let ls = file(format!("webstorage/http___127.0.0.1_{port}.ls.json"));
@@ -307,6 +320,8 @@ fn serve(mut s: TcpStream) {
         "/w" => ("200 OK", "text/html", "Set-Cookie: srv=2; Max-Age=600; Path=/\r\n", WRITE.to_string()),
         "/r" => ("200 OK", "text/html", "", READ.replace("SERVER", &format!("{cookie:?}"))),
         "/r2" | "/r3" => ("200 OK", "text/html", "", READ.replace("SERVER", &format!("{cookie:?}")).replace("['r',", &format!("['{}',", &path[1..]))),
+        "/bf1" => ("200 OK", "text/html", "", "<!doctype html><title>bf1</title><script>addEventListener('pageshow', e => document.title = 'bf|' + e.persisted);</script>".to_string()),
+        "/bf2" => ("200 OK", "text/html", "", "<!doctype html><title>bf2</title>".to_string()),
         "/w2" => ("200 OK", "text/html", "", "<!doctype html><title>w2</title><script>localStorage.setItem('k', 'v2'); document.title = 'w2|' + localStorage.getItem('k');</script>".to_string()),
         "/bench" => ("200 OK", "text/html", "", std::fs::read_to_string(blitz_arena::tests_dir().join("storage-bench.html")).unwrap_or_default()),
         "/f" => ("200 OK", "text/html", "", FEATURES.to_string()),
@@ -345,7 +360,10 @@ fn kept_engine(exe: &Path, dir: &Path, scratch: &Path, check: &mut impl FnMut(&s
     let _ = std::fs::create_dir_all(&old_dir);
     let Some(name) = exe.file_name() else { return };
     let old = old_dir.join(name);
-    let made = std::fs::copy(exe, &old).is_ok() && std::fs::copy(exe.with_extension("map"), old.with_extension("map")).is_ok() && restamp(&old).is_ok();
+    // The restamped copy needs a linker map for its own statics layout (its image key is new):
+    // next to the exe in deps/, or in deps/ below target/release/.
+    let map = [exe.with_extension("map"), exe.parent().unwrap_or(dir).join("deps").join(name).with_extension("map")].into_iter().find(|m| m.exists());
+    let made = std::fs::copy(exe, &old).is_ok() && map.is_some_and(|m| std::fs::copy(m, old.with_extension("map")).is_ok()) && restamp(&old).is_ok();
     let (old_id, new_id) = (engines::file_engine_id(&old), engines::file_engine_id(exe));
     if !made || old_id.is_none() || old_id == new_id {
         return check(&format!("kept engine: an older build to hibernate with ({old_id:?} vs {new_id:?})"), false);

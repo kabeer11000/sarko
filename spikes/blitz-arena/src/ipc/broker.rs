@@ -24,10 +24,12 @@ pub struct Spawn<'a> {
     pub memory_limit: usize,
     /// Serve file: URLs to this process (off: a content process could read any file).
     pub allow_file: bool,
+    /// Where `op::SNAP_FILE` creates the process's back/forward cache snapshots.
+    pub snap_dir: &'a std::path::Path,
 }
 
 pub struct Content {
-    pub child: Child,
+    pub child: Arc<Child>,
     tx: Arc<Mutex<File>>,
     pub rx: Receiver<Msg>,
     section: Section,
@@ -52,13 +54,15 @@ impl Content {
             .chain([to_r.0 as usize, from_w.0 as usize, section.handle.0 as usize].map(|h| h.to_string()))
             .chain([o.w as u64, o.h as u64, o.seed, bytes as u64].map(|v| v.to_string()))
             .collect();
-        let child = os::spawn(o.exe, &args, &[to_r.0, from_w.0, section.handle.0], o.sandbox, o.memory_limit)?;
+        let child = Arc::new(os::spawn(o.exe, &args, &[to_r.0, from_w.0, section.handle.0], o.sandbox, o.memory_limit)?);
         drop((to_r, from_w)); // the child's ends; our copies would keep EOF from arriving
         let tx = Arc::new(Mutex::new(os::into_file(to_w)));
         let mut from = os::into_file(from_r);
         let (mtx, rx) = channel();
         let (net_tx, allow_file, pid) = (tx.clone(), o.allow_file, child.pid);
-        let served = services::Served::new(child.pid, tx.clone());
+        // Weak: the reader thread must not keep the process (and its job) alive after the tab
+        // drops it.
+        let served = services::Served::new(child.pid, tx.clone(), Arc::downgrade(&child), o.snap_dir.to_path_buf());
         std::thread::spawn(move || loop {
             match recv(&mut from) {
                 Ok(Some(Msg::Fetch { id, url, method, kind, headers, body })) => {
