@@ -112,9 +112,11 @@ impl<'m, 'doc> DocumentHtmlParser<'m, 'doc> {
 
     pub fn parse_into_mutator<'a, 'd>(mutr: &'a mut DocumentMutator<'d>, html: &str) {
         let is_xhtml_doc = html.starts_with("<?xml")
+            // sarko patch: the doctype only, not its whole line: a minified page's first line
+            // holds scripts, and one naming "application/xhtml+xml" parsed Google Maps as XML.
             || html.starts_with("<!DOCTYPE") && {
-                let first_line = html.lines().next().unwrap();
-                first_line.contains("XHTML") || first_line.contains("xhtml")
+                let doctype = html.split('>').next().unwrap_or("");
+                doctype.contains("XHTML") || doctype.contains("xhtml")
             }
             || Self::root_element_has_xhtml_namespace(html);
 
@@ -399,4 +401,17 @@ fn parses_some_html() {
     doc.print_tree()
 
     // Now our tree should have some nodes in it
+}
+
+#[test]
+fn a_script_naming_xhtml_on_the_doctype_line_stays_html() {
+    let html = "<!DOCTYPE html><body><script>for(;a<b;)x='application/xhtml+xml'</script>";
+    use blitz_dom::{BaseDocument, DocumentConfig};
+
+    let mut doc = BaseDocument::new(DocumentConfig::default());
+    let mut mutr = doc.mutate();
+    DocumentHtmlParser::parse_into_mutator(&mut mutr, html);
+    drop(mutr);
+    let script = doc.query_selector("script").unwrap().unwrap();
+    assert_eq!(doc.get_node(script).unwrap().text_content(), "for(;a<b;)x='application/xhtml+xml'");
 }
