@@ -582,10 +582,15 @@ pub struct Hibernated {
 
 /// Identifies the exact binary: snapshots contain raw code pointers, so they only make
 /// sense for the build that wrote them (also keys the on-disk script cache, js_sm/stencil.rs).
+/// The image's link stamp where the OS has one, so a copied or re-downloaded identical exe
+/// keeps its snapshots (tasks/engine-split.md 1.1); else the file's size and mtime.
 pub fn build_id() -> u64 {
     use std::hash::{Hash, Hasher};
     static ID: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     *ID.get_or_init(|| {
+        if let Some(stamp) = os::image_stamp() {
+            return stamp;
+        }
         outside(|| {
             let exe = std::env::current_exe().ok();
             let meta = exe.as_ref().and_then(|p| std::fs::metadata(p).ok());

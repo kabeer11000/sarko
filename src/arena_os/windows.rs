@@ -215,6 +215,19 @@ pub(super) fn image() -> (usize, usize) {
     }
 }
 
+/// Our image's link identity: PE TimeDateStamp and SizeOfImage. The same after a copy or a
+/// re-download (unlike the file's mtime), different for every link.
+pub(super) fn image_stamp() -> Option<u64> {
+    let base = image().0;
+    // Safety: reads the PE headers of our own mapped image.
+    unsafe {
+        let pe = std::ptr::read_unaligned((base + 0x3c) as *const u32) as usize;
+        let stamp = std::ptr::read_unaligned((base + pe + 8) as *const u32) as u64;
+        let size = std::ptr::read_unaligned((base + pe + 24 + 56) as *const u32) as u64;
+        Some(stamp << 32 | size)
+    }
+}
+
 /// Loaded modules other than our exe: (lowercase file name, base, size, PE TimeDateStamp).
 /// System DLLs load at a new base every boot; a snapshot records where they were so a revive
 /// can move arena pointers into them (arena_rebase.rs). Allocates: call outside arenas.

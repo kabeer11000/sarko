@@ -62,6 +62,14 @@ part of the id.
 
 ### 1.1 Engine identity (shared prerequisite, about 2 days)
 
+Status 2026-12-24 (first slice done): on Windows `build_id()` is the image's PE TimeDateStamp
+and SizeOfImage (`arena_os::image_stamp`), read from the mapped headers. A copied or
+re-downloaded identical exe keeps its snapshots and stencil cache (test
+`arena::tests::revive_in_copied_exe`: copy with a new mtime revives). Post-link patching
+(embed-smlayout.py) and signing leave the stamp alone. Linux/macOS still use size+mtime
+until an ELF/Mach-O build-id note is read. Open: the patched-block id, `/Brepro`, the frozen
+header prefix and `peek_engine`.
+
 - Replace `build_id()` (arena.rs:585) by an **engine id**: 8 bytes (header field width is
   fixed at `u64`, offset 24). It must be (a) the same for byte-identical engine files after a
   copy or re-download, (b) different for any other build.

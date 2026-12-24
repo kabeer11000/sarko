@@ -300,6 +300,35 @@ fn revive_in_child_process() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// A copy of the same build with a new mtime (a re-download) revives the snapshot: the build
+/// id is the image's link stamp, not file metadata. Windows only (the stamp is from PE).
+#[cfg(windows)]
+#[test]
+fn revive_in_copied_exe() {
+    let path = snap_path("copied");
+    let a = Arena::create().unwrap();
+    let slot = a.slot();
+    a.enter(|| {
+        let root = Box::new(Root { words: vec!["from parent".into()], map: HashMap::from([("n".to_string(), slot)]), pet: Box::new(Dog(99)) });
+        a.set_root(Box::into_raw(root) as usize);
+    });
+    drop(a.hibernate(&path).unwrap());
+    let exe = std::env::current_exe().unwrap();
+    let copy = exe.with_file_name(format!("sarko-copied-{}.exe", std::process::id()));
+    std::fs::copy(&exe, &copy).unwrap();
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
+    std::fs::File::options().write(true).open(&copy).unwrap().set_modified(later).unwrap();
+    let out = std::process::Command::new(&copy)
+        .args(["--exact", "arena::tests::child_side", "--ignored", "--nocapture"])
+        .env("SARKO_CHILD_SNAP", &path)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+    let _ = std::fs::remove_file(&copy);
+    let _ = std::fs::remove_file(&path);
+    assert!(out.status.success() && text.contains("CHILD OK"), "child failed:\n{text}");
+}
+
 #[test]
 #[ignore]
 fn child_side() {

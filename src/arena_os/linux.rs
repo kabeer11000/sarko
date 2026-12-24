@@ -283,6 +283,12 @@ pub(super) fn image() -> (usize, usize) {
     (&raw const __executable_start as usize, &raw const _end as usize)
 }
 
+/// ponytail: no link stamp read yet (`build_id` falls back to the file's size and mtime); read
+/// the ELF/Mach-O build-id note when ports ship updates.
+pub(super) fn image_stamp() -> Option<u64> {
+    None
+}
+
 /// Shared libraries for snapshot rebasing (arena_rebase.rs).
 /// ponytail: none recorded; arenas hold no pointers into shared libraries on Linux today (the
 /// audit's 20x ASLR stress run). Record `/proc/self/maps` entries when a port needs it.
