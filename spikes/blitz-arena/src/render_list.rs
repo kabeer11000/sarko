@@ -281,7 +281,7 @@ mod tests {
         let mut l = LayerList::default();
         l.scene((0, 0, 100, 20));
         l.page((0, 20, 100, 60));
-        l.solid((90, 30, 5, 10)); // scrollbar over the page: fine
+        l.solid((90, 30, 5, 10), 0x808080); // scrollbar over the page: fine
         assert!(!l.overlay);
         assert_eq!(l.split(), Some(20));
         l.scene((10, 10, 50, 50)); // a popup over the bar and the page
