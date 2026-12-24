@@ -29,5 +29,18 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup toolchain install 1.99.1 --profile minimal
       - uses: Swatinem/rust-cache@v2
-      - name: Root crate (arena, snapshots, cross-process revive)
-        run: cargo test -p sarko --profile fast -- --nocapture --test-threads=1 2>&1 | tee test.log
+      - name: Root crate, one process per test (diagnosis)
+        timeout-minutes: 25
+        run: |
+          set +e +o pipefail
+          cargo test -p sarko --profile fast --no-run
+          fails=""
+          for t in $(cargo test -q -p sarko --profile fast -- --list 2>/dev/null | sed -n 's/: test$//p'); do
+            echo "=== $t"
+            perl -e 'alarm 120; exec @ARGV' cargo test -q -p sarko --profile fast -- --exact "$t" --nocapture > out.txt 2>&1
+            rc=$?
+            tail -12 out.txt
+            [ $rc -ne 0 ] && fails="$fails $t(rc=$rc)"
+          done
+          echo "FAILED:$fails"
+          [ -z "$fails" ]
