@@ -10,6 +10,10 @@ on:
     paths-ignore: ["tasks/**", "**.md"]
   workflow_dispatch:
 
+defaults:
+  run:
+    shell: bash # -eo pipefail: a failing cargo behind | tee fails the step
+
 env:
   CARGO_TERM_COLOR: never
   RUSTUP_TOOLCHAIN: "1.99.1"
