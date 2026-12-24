@@ -14,6 +14,7 @@
 mod conform;
 mod hooks;
 mod statics;
+mod wasm_stream;
 pub(crate) mod stencil;
 mod watchdog;
 mod world;
@@ -824,6 +825,7 @@ impl SpiderMonkey {
             let realm = mozjs::jsapi::EnterRealm(cx, g);
             rooted!(in(cx) let global = g);
             mozjs::jsapi::JS_DefineFunction(cx, global.handle().into(), c"__n".as_ptr(), Some(native), 1, 0);
+            wasm_stream::install(cx, global.handle().into());
             mozjs::jsapi::JS_DefineFunction(cx, global.handle().into(), c"__sarko_htmldda".as_ptr(), Some(htmldda), 0, 0);
             mozjs::jsapi::JS_DefineFunction(cx, global.handle().into(), c"__sarko_platform_fn".as_ptr(), Some(platform_fn), 1, 0);
             mozjs::jsapi::JS_DefineFunction(cx, global.handle().into(), c"__sarko_conform".as_ptr(), Some(conform::conform), 2, 0); // conform-last.js

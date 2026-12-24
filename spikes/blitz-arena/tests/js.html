@@ -769,6 +769,19 @@ body { font-family: sans-serif; margin: 20px }
       const inWorker = new Promise((res) => { const w = new Worker(URL.createObjectURL(new Blob([src]))); w.onmessage = (e) => { w.terminate(); res(JSON.stringify(e.data) === '[9,"[object Crypto]",2,186]'); }; w.postMessage(wasm); });
       return Promise.all([page, inWorker]).then((v) => v.every(Boolean));
     })()),
+    // Streaming compile of a Response (js_sm/wasm_stream.rs): the module runs; a wrong MIME type
+    // or a failed response rejects with a TypeError.
+    later('WebAssembly.compileStreaming / instantiateStreaming', (() => {
+      const wasm = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 7, 1, 96, 2, 127, 127, 1, 127, 3, 2, 1, 0, 7, 7, 1, 3, 97, 100, 100, 0, 0, 10, 9, 1, 7, 0, 32, 0, 32, 1, 106, 11]);
+      const res = (type, status) => new Response(wasm, { status, headers: { 'content-type': type } });
+      const rejects = (r) => WebAssembly.compileStreaming(r).then(() => false, (e) => e instanceof TypeError);
+      return Promise.all([
+        WebAssembly.instantiateStreaming(res('application/wasm', 200)).then((r) => r.instance.exports.add(2, 3) === 5),
+        WebAssembly.compileStreaming(Promise.resolve(res('application/wasm', 200))).then((m) => m instanceof WebAssembly.Module),
+        rejects(res('text/html', 200)),
+        rejects(res('application/wasm', 404)),
+      ]).then((v) => v.every(Boolean));
+    })()),
     // Worker messages are trusted MessageEvents both ways (origin '', source null); the worker's
     // navigator reports the window's values (Cloudflare's challenge worker checks all of these).
     later('worker: trusted MessageEvents, WorkerNavigator matches navigator', new Promise((res) => {
