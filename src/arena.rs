@@ -184,7 +184,8 @@ pub fn slot_of(addr: usize) -> Option<usize> {
 #[path = "arena_shared.rs"]
 mod shared;
 #[allow(unused_imports)] // used by engine backends, not by every crate including this file
-pub use shared::{alloc_in, free_in, realloc_in, reserve_in};
+#[allow(unused_imports)] // used by the engine crates, not by every crate including this file
+pub use shared::{alloc_in, flush_cache, free_in, realloc_in, reserve_in, with_cached_slot};
 
 // ---------------------------------------------------------------------------------------
 // Allocator inside a slot. Callers hold the slot's lock (`shared::locked`): the page thread
@@ -532,12 +533,12 @@ unsafe impl GlobalAlloc for Router {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         match current() {
             NONE => unsafe { System.alloc(layout) },
-            slot => shared::locked(slot, || unsafe { arena_alloc(slot, layout) }),
+            slot => unsafe { shared::router_alloc(slot, layout) },
         }
     }
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         if let Some(slot) = slot_of(ptr as usize) {
-            shared::locked(slot, || unsafe { arena_free(ptr) })
+            unsafe { shared::router_free(slot, ptr, layout) }
         } else {
             unsafe { System.dealloc(ptr, layout) }
         }
@@ -797,6 +798,7 @@ impl Arena {
 
     fn unmap(&mut self) {
         quiesce();
+        debug_assert_eq!(shared::held(self.slot()), 0, "a thread still caches blocks of this arena");
         drop(unmap_backing(self.slot(), std::mem::replace(&mut self.backing, Backing::Gone)));
     }
 }

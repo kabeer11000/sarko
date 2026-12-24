@@ -53,7 +53,7 @@ in our configuration.
 | stylo | thread-locals `BLOOM_KEY`, `SHARING_CACHE_KEY` (leaked on first use) | P (calling thread only) |
 | stylo | `UA_CASCADE_DATA_CACHE` | P + frozen + R |
 | stylo | `NEXT_ANONYMOUS_LAYER_NAME` | C |
-| stylo | `STYLE_THREAD_POOL`, `STYLE_THREAD_JOIN_HANDLES` | n/u (Blitz default `StyleThreading::Sequential`; do not switch to Parallel) |
+| stylo | `STYLE_THREAD_POOL`, `STYLE_THREAD_JOIN_HANDLES` | outside arenas: forced in `prewarm`; workers enter the tab slot per element (tasks/parallel.md) |
 | stylo | `DEFAULT_DISABLE_STYLE_SHARING_CACHE`, `DEFAULT_DUMP_STYLE_STATISTICS`, `thread_state::STATE`, rule_tree `LAST_STATS` (debug), static prefs (atomic arrays) | ok |
 | stylo_traits | `EMPTY_ARC_SLICE` | P |
 | servo_arc, selectors, stylo_dom, stylo_atoms, stylo_taffy, blitz-paint, parley, anyrender_vello_cpu | none | ok |

@@ -44,6 +44,8 @@ pub struct StyleArena {
     pub current: fn() -> usize,
     pub inside: fn(usize, &mut dyn FnMut()),
     pub outside: fn(&mut dyn FnMut()),
+    /// Run on every thread that took part, before the traversal returns.
+    pub flush: fn(),
 }
 
 pub static SARKO_STYLE_ARENA: std::sync::OnceLock<StyleArena> = std::sync::OnceLock::new();
@@ -155,6 +157,18 @@ impl crate::document::BaseDocument {
                 Some(a) => {
                     let mut token = Some(token);
                     (a.outside)(&mut || {
+                        // A drop guard, so a panicking traversal flushes too.
+                        struct Flush<'a>(Option<&'a rayon::ThreadPool>, fn());
+                        impl Drop for Flush<'_> {
+                            fn drop(&mut self) {
+                                let flush = self.1;
+                                if let Some(pool) = self.0 {
+                                    pool.broadcast(|_| flush());
+                                }
+                                flush();
+                            }
+                        }
+                        let _flush = Flush(rayon_pool, a.flush);
                         if let Some(token) = token.take() {
                             style::driver::traverse_dom(&traverser, token, rayon_pool);
                         }

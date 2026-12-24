@@ -23,11 +23,17 @@ Hazards of worker threads with a tab arena, and the answer to each:
    created while an element's work has an arena current: created in the pool's thread start.
 5. Workers hold no arena pointers between traversals (sharing cache is cleared, bloom zeroed),
    so snapshots stay at quiescent points.
-### Result (2026-12-25): safe, not yet faster
-All gates pass with it on. Big restyles are slower: Lit 156 -> 201 ms, React 151 -> 201 ms, the
-same at 2 threads (NewsSite-Next 53 -> 36 ms). Allocating outside the arena gave Lit 55 ms, so
-the cost is every worker going through the slot's one spin lock. Opt in with
-`SARKO_PARALLEL_STYLE=1`. Next: per-worker block caches, flushed before the traversal returns.
+### Result (2026-12-25): on by default
+First attempt was slower than one thread (Lit 156 -> 201 ms): every worker took the slot's one
+spin lock per block. Fixed with a per-thread block cache (src/arena_shared.rs), batched under the
+lock and flushed on every participating thread before the traversal returns. Traversal time over
+2 Speedometer iterations, page thread -> pool: Lit 170 -> 62 ms, React 168 -> 58, NewsSite-Next
+55 -> 27, Perf-Dashboard 6.0 -> 6.5. Wikipedia tab in the selftest: 39.3 -> 40.1 MB arena.
+Off switch: `SARKO_PARALLEL_STYLE=0`.
+
+It also exposed an old bug: the background snapshot writer recorded a file length without the
+module list, so a later in-place save could leave the footer short of the end ("corrupt footer",
+tab reloads from its URL). Fixed in src/arena_snapshot.rs.
 
 Gates: browser --selftest (cross-process restore of Wikipedia), --jstest, --jsrevive, --cache,
 --sleep, the arena audit in jsrevive, repeated hibernate/revive under load.

@@ -1403,13 +1403,13 @@ pub fn profile_seed(dir: &std::path::Path) -> u64 {
 
 /// Initialise Stylo/Parley/Vello lazy globals inside the statics arena (slot 0), which is
 /// never freed or hibernated, so no tab arena ever hosts them.
-/// SARKO_PARALLEL_STYLE=1 runs big restyles on Stylo's thread pool. Off by default: every
-/// worker allocates through the tab's one allocator lock, so it is slower (tasks/parallel.md).
+/// Big restyles run on Stylo's thread pool (tasks/parallel.md); SARKO_PARALLEL_STYLE=0 keeps
+/// them on the page thread.
 fn style_threading() -> blitz_dom::StyleThreading {
-    if std::env::var_os("SARKO_PARALLEL_STYLE").is_some_and(|v| v == "1") {
-        blitz_dom::StyleThreading::Parallel
-    } else {
+    if std::env::var_os("SARKO_PARALLEL_STYLE").is_some_and(|v| v == "0") {
         blitz_dom::StyleThreading::Sequential
+    } else {
+        blitz_dom::StyleThreading::Parallel
     }
 }
 
@@ -1422,8 +1422,9 @@ fn install_parallel_style() {
     const NONE: usize = usize::MAX;
     let _ = blitz_dom::SARKO_STYLE_ARENA.set(blitz_dom::StyleArena {
         current: || crate::arena::current_slot().unwrap_or(NONE),
-        inside: |slot, f| if slot == NONE { f() } else { crate::arena::with_slot(slot, f) },
+        inside: |slot, f| if slot == NONE { f() } else { crate::arena::with_cached_slot(slot, f) },
         outside: |f| crate::arena::outside(f),
+        flush: crate::arena::flush_cache,
     });
     style::global_style_data::STYLE_THREAD_POOL.pool();
 }

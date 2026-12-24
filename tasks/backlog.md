@@ -188,9 +188,8 @@ Measured with the bench + corpus, not by feel:
 - [wip] P1 Idle CPU vs Edge (ms/s): Wikipedia ~100-150 vs 19 (pulsing-dot animation, compositor
   stream). Guardian 66 vs 61 and Bing 23 vs 26 were fixed in earlier rounds (perf-load.md items
   5-8); re-check them on the gate -- perf-load.md "Ranked plan"
-- [todo] P2 Multi-threaded style (Stylo parallel traversal) once the statics story allows it:
-  design first (per-tab style workers allocating into the tab arena; blitz-statics.md keeps
-  StyleThreading::Sequential today)
+- [done] P2 Multi-threaded style (Stylo parallel traversal) with per-tab arenas -- parallel.md
+- [todo] P2 Parallel box construction and a page thread per visible tab -- parallel.md
 - [todo] P0 Speedometer 3.1: sarko 5.5 vs Edge 19.4 (2026-12-24, 20/20 suites) -- speedometer.md "Status 2026-12-24".
   Hotspots for perf streams: (1) Element.querySelector re-parses the selector and walks the
   whole document per call (28-33% of TodoMVC-Complex samples): parsed-selector cache per

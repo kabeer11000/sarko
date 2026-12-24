@@ -6,7 +6,8 @@
 //! slot's lock. The lock is process-local and never part of a snapshot.
 
 use super::*;
-use std::sync::atomic::AtomicBool;
+use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 
 static LOCKS: [AtomicBool; MAX_SLOTS] = [const { AtomicBool::new(false) }; MAX_SLOTS];
 
@@ -33,6 +34,160 @@ pub(super) fn locked<R>(slot: usize, f: impl FnOnce() -> R) -> R {
     }
     let _unlock = Unlock(l);
     f()
+}
+
+// Block caches for helper threads that allocate small blocks at a high rate (Stylo's style
+// workers, tasks/parallel.md): the lock is taken once per batch instead of once per block.
+// A cached block counts as live until it is flushed, and its owner must `flush_cache` before
+// the page's work ends, so no snapshot or audit ever sees one.
+
+struct Magazine {
+    on: Cell<bool>,
+    slot: Cell<usize>, // NONE while empty
+    head: [Cell<usize>; CLASSES.len()], // blocks linked through word 0
+    len: [Cell<usize>; CLASSES.len()],
+}
+
+thread_local! {
+    static MAG: Magazine = const { Magazine {
+        on: Cell::new(false),
+        slot: Cell::new(NONE),
+        head: [const { Cell::new(0) }; CLASSES.len()],
+        len: [const { Cell::new(0) }; CLASSES.len()],
+    } };
+}
+
+/// Magazines holding blocks of each slot.
+static HELD: [AtomicUsize; MAX_SLOTS] = [const { AtomicUsize::new(0) }; MAX_SLOTS];
+
+pub(super) fn held(slot: usize) -> usize {
+    HELD[slot].load(Ordering::Acquire)
+}
+
+fn batch(c: usize) -> usize {
+    (4096 / CLASSES[c]).clamp(2, 64)
+}
+
+impl Magazine {
+    fn push(&self, c: usize, p: usize) {
+        // Safety: `p` is a free block of at least 16 bytes owned by this magazine.
+        unsafe { *(p as *mut usize) = self.head[c].get() };
+        self.head[c].set(p);
+        self.len[c].set(self.len[c].get() + 1);
+    }
+
+    fn pop(&self, c: usize) -> usize {
+        let p = self.head[c].get();
+        if p != 0 {
+            // Safety: linked by `push`.
+            self.head[c].set(unsafe { *(p as *const usize) });
+            self.len[c].set(self.len[c].get() - 1);
+        }
+        p
+    }
+
+    fn bind(&self, slot: usize) {
+        if self.slot.get() != slot {
+            self.flush();
+            self.slot.set(slot);
+            HELD[slot].fetch_add(1, Ordering::AcqRel);
+        }
+    }
+
+    fn flush(&self) {
+        let slot = self.slot.replace(NONE);
+        if slot == NONE {
+            return;
+        }
+        locked(slot, || {
+            for c in 0..CLASSES.len() {
+                loop {
+                    let p = self.pop(c);
+                    if p == 0 {
+                        break;
+                    }
+                    // Safety: the block came from this slot and is free.
+                    unsafe { arena_free(p as *mut u8) };
+                }
+            }
+        });
+        HELD[slot].fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Run `f` allocating in `slot` through this thread's block cache.
+pub fn with_cached_slot<R>(slot: usize, f: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            MAG.with(|m| m.on.set(self.0));
+        }
+    }
+    let _restore = Restore(MAG.with(|m| m.on.replace(true)));
+    with_slot(slot, f)
+}
+
+/// Give this thread's cached blocks back to their slot.
+pub fn flush_cache() {
+    MAG.with(Magazine::flush);
+}
+
+/// The global allocator's path into `slot` (which must be mapped).
+pub(super) unsafe fn router_alloc(slot: usize, layout: Layout) -> *mut u8 {
+    let cached = MAG.try_with(|m| {
+        if !m.on.get() || layout.align() > 16 {
+            return None;
+        }
+        let c = small_class(layout.size().max(1), 16)?;
+        m.bind(slot);
+        if m.head[c].get() == 0 {
+            let Ok(block) = Layout::from_size_align(CLASSES[c], 16) else { return None };
+            locked(slot, || {
+                for _ in 0..batch(c) {
+                    // Safety: the slot is mapped and locked.
+                    let p = unsafe { arena_alloc(slot, block) };
+                    if p.is_null() {
+                        break;
+                    }
+                    m.push(c, p as usize);
+                }
+            });
+        }
+        Some(m.pop(c) as *mut u8)
+    });
+    match cached {
+        Ok(Some(p)) => p,
+        // Safety: the slot is mapped; the lock serialises the allocator.
+        _ => locked(slot, || unsafe { arena_alloc(slot, layout) }),
+    }
+}
+
+/// `ptr` is an allocation of `slot` with `layout`.
+pub(super) unsafe fn router_free(slot: usize, ptr: *mut u8, layout: Layout) {
+    let cached = MAG.try_with(|m| {
+        if !m.on.get() || layout.align() > 16 {
+            return false;
+        }
+        // The block may be of a larger class than its layout says (realloc kept it): it still
+        // serves this class, and `arena_free` reads its real one. The page table is not read
+        // here because another thread can be moving it.
+        let Some(c) = small_class(layout.size().max(1), 16) else { return false };
+        m.bind(slot);
+        m.push(c, ptr as usize);
+        if m.len[c].get() > 2 * batch(c) {
+            locked(slot, || {
+                for _ in 0..batch(c) {
+                    // Safety: popped blocks came from this slot and are free.
+                    unsafe { arena_free(m.pop(c) as *mut u8) };
+                }
+            });
+        }
+        true
+    });
+    if !matches!(cached, Ok(true)) {
+        // Safety: caller contract.
+        locked(slot, || unsafe { arena_free(ptr) })
+    }
 }
 
 /// Allocate `size` bytes at `align` in `slot` (which must be mapped), from any thread.
@@ -125,6 +280,36 @@ mod tests {
         });
         worker.join().unwrap();
         assert_eq!(unsafe { header(slot).live }, live0, "every block came back");
+    }
+
+    /// Two cached threads churning in one slot give every block back on flush.
+    #[test]
+    fn cached_threads_leave_nothing_behind() {
+        let a = Arena::create().unwrap();
+        let slot = a.slot();
+        let live0 = a.alloc_stats().0;
+        let churn = move || {
+            with_cached_slot(slot, || {
+                let mut kept: Vec<Vec<u8>> = Vec::new();
+                for i in 0..20_000usize {
+                    let v = vec![(i % 251) as u8; 1 + i * 37 % 3000];
+                    assert_eq!(slot_of(v.as_ptr() as usize), Some(slot));
+                    kept.push(v);
+                    if kept.len() > 200 {
+                        let old = kept.swap_remove(i % 200);
+                        assert!(old.iter().all(|&x| x == old[0]));
+                    }
+                }
+            });
+            assert!(held(slot) >= 1);
+            flush_cache();
+        };
+        std::thread::scope(|s| {
+            s.spawn(churn);
+            s.spawn(churn);
+        });
+        assert_eq!(held(slot), 0);
+        assert_eq!(a.alloc_stats().0, live0);
     }
 
     /// Reserved space is not committed, is not stored in a snapshot, keeps the pages that
