@@ -595,3 +595,6 @@ CodeMirror 1.7x, TipTap 1.9x.
   before, 883-897 after).
 - Ruled out: SpiderMonkey nursery 4 MB against 32 MB, thin LTO (about 1%, exe +11%), arena
   commit/query syscalls (under 3%, JIT code pages).
+
+innerHTML fast path (2026-12-25, vendor/blitz-html/src/fast_inner.rs): jQuery 886 -> 640 ms,
+ES6-Webpack-Complex 197 -> 148 ms. Plain well-formed markup only; everything else is html5ever.

@@ -166,6 +166,19 @@ impl<'m, 'doc> DocumentHtmlParser<'m, 'doc> {
         element_id: NodeId,
         html: &str,
     ) {
+        // sarko patch: see fast_inner. Only for an element just emptied by the caller.
+        if mutr.child_ids(element_id).is_empty() && crate::fast_inner::parse(mutr, element_id, html) {
+            return;
+        }
+        Self::parse_inner_html_slow(mutr, element_id, html);
+    }
+
+    /// The html5ever path, for markup the fast path refuses.
+    pub(crate) fn parse_inner_html_slow<'a, 'd>(
+        mutr: &'a mut DocumentMutator<'d>,
+        element_id: NodeId,
+        html: &str,
+    ) {
         // sarko patch: html5ever appends its fragment root `<html>` to the document. Appending
         // it to the real document node put a second root element in the document: every
         // innerHTML set restyled the whole document (the old root became a non-last child, so
