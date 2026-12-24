@@ -64,19 +64,31 @@ pub struct Tabs {
     pub pack: std::sync::Arc<Vec<&'static [u8]>>,
     /// HTTP auth challenges of this process's fetches not matched to a tab yet.
     challenges: Vec<(Instant, crate::net::Challenge)>,
+    /// Kept content binaries (ipc/engines.rs) and the id of `exe` (0: unknown).
+    store: PathBuf,
+    engine: u64,
 }
 
 impl Tabs {
     /// `exe` = the content binary; `w, h` = the view (content area); `cap` = the largest view
     /// in pixels any tab will get (each process's frame section holds that much).
     pub fn new(exe: PathBuf, sandbox: Sandbox, seed: u64, data: &Path, w: u32, h: u32, cap: usize) -> Tabs {
-        let mut t = Tabs { tabs: Vec::new(), active: 0, opened: Vec::new(), spare: None, exe, sandbox, seed, data: data.join("tabs"), next_id: 1, w, h, cap, gpu: false, pack: Default::default(), challenges: Vec::new() };
+        let store = data.join("engines");
+        let engine = super::engines::file_engine_id(&exe).unwrap_or(0);
+        // Off the start-up path: a copy (no hard link across volumes) takes a moment.
+        let (e, st) = (exe.clone(), store.clone());
+        let _ = std::thread::Builder::new().name("engine-store".into()).spawn(move || super::engines::keep(&e, &st));
+        let mut t = Tabs { tabs: Vec::new(), active: 0, opened: Vec::new(), spare: None, exe, sandbox, seed, data: data.join("tabs"), next_id: 1, w, h, cap, gpu: false, pack: Default::default(), challenges: Vec::new(), store, engine };
         t.refill_spare();
         t
     }
 
     fn spawn(&self) -> std::io::Result<Content> {
-        let o = Spawn { exe: &self.exe, sandbox: self.sandbox, w: self.w, h: self.h, cap: self.cap, seed: self.seed, memory_limit: 4 << 30, allow_file: true };
+        self.spawn_exe(&self.exe)
+    }
+
+    fn spawn_exe(&self, exe: &Path) -> std::io::Result<Content> {
+        let o = Spawn { exe, sandbox: self.sandbox, w: self.w, h: self.h, cap: self.cap, seed: self.seed, memory_limit: 4 << 30, allow_file: true };
         Content::spawn(&o)
     }
 
@@ -92,10 +104,17 @@ impl Tabs {
     /// A ready content process of the current view size: the spare (replaced at once) or a
     /// new one.
     fn take_process(&mut self) -> Result<Content, String> {
-        let mut c = match self.spare.take() {
+        let c = match self.spare.take() {
             Some(c) => c,
             None => self.spawn().map_err(|e| e.to_string())?,
         };
+        let c = self.make_ready(c)?;
+        self.refill_spare();
+        Ok(c)
+    }
+
+    /// Wait for `c`'s Hello and Ready, then size it to the view.
+    fn make_ready(&self, mut c: Content) -> Result<Content, String> {
         c.scene_rx = Some(super::scene::Rx::new(self.pack.clone()));
         let mut hello = (0, 0);
         c.wait_for(30, |m| {
@@ -107,8 +126,24 @@ impl Tabs {
         c.proto = hello.0;
         log::debug!(target: "process", "content process speaks dialect {}, engine {:016x}", hello.0, hello.1);
         c.send(&Msg::Resize { w: self.w, h: self.h }).map_err(|e| e.to_string())?;
-        self.refill_spare();
         Ok(c)
+    }
+
+    /// The process a snapshot must revive in: the kept engine that wrote it when that is not
+    /// the current one (after an update), else the spare.
+    fn process_for(&mut self, snapshot: &Path) -> Result<(Content, Option<u64>), String> {
+        let writer = crate::arena::peek_writer(snapshot).ok().flatten().map(|w| w.engine);
+        if let Some(old) = writer.filter(|&e| self.engine != 0 && e != self.engine) {
+            if let Some(exe) = super::engines::find(&self.store, old) {
+                if self.sandbox == Sandbox::AppContainer {
+                    // The container reads the binary it runs (proc_mode.rs grants the current one).
+                    let _ = exe.parent().map(super::os::grant_app_container);
+                }
+                let c = self.spawn_exe(&exe).map_err(|e| e.to_string())?;
+                return Ok((self.make_ready(c)?, Some(old)));
+            }
+        }
+        Ok((self.take_process()?, None))
     }
 
     fn dir(&self, id: u64) -> PathBuf {
@@ -208,7 +243,7 @@ impl Tabs {
     pub fn revive(&mut self, i: usize) -> Result<f64, String> {
         let Some(path) = self.tabs[i].snapshot.clone() else { return Err("tab is not hibernated".into()) };
         let t0 = Instant::now();
-        let c = self.take_process()?;
+        let (c, old) = self.process_for(&path)?;
         let t = &self.tabs[i];
         let us = c.revive(&path, t.history.clone(), t.hist as u32)?;
         let total = t0.elapsed().as_secs_f64() * 1000.0;
@@ -216,7 +251,8 @@ impl Tabs {
         t.proc = Some(c);
         t.snapshot = None;
         t.dirty = true;
-        t.note = format!("revived in {:.2} ms (map + wake), {total:.1} ms with the process hand-over", us as f64 / 1000.0);
+        let kept = old.map_or(String::new(), |e| format!(" in kept engine {e:016x}"));
+        t.note = format!("revived{kept} in {:.2} ms (map + wake), {total:.1} ms with the process hand-over", us as f64 / 1000.0);
         Ok(us as f64 / 1000.0)
     }
 

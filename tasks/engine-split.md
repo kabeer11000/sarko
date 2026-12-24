@@ -421,6 +421,19 @@ Add to the protocol, in this order:
 
 ## 5. Keeping old engines
 
+Status 2026-12-24 (phase 4, first slice, process mode): `ipc/engines.rs` keeps every content
+binary a broker runs (plus its .map) in `<tabs data>/engines/<engine id>/` (hard link, else a
+copy, on a helper thread at `Tabs::new`), newest `KEEP = 3` by when each was last current.
+`Tabs::revive` peeks the snapshot's writer (`arena::peek_writer`); when that is not the current
+engine and the store has it, the tab revives in a process started from the kept binary
+(AppContainer granted on its folder). Gate: `--selftest --process` "kept engine": hibernate
+with an older build (this build restamped), restore under the current one: revived in the
+kept engine in 3.6 ms map+wake, 399 ms with a cold process start (a cold restore of the
+current engine is ~340 ms; no spare is kept per old engine), pixel-identical. Not done: a
+spare per old engine when its tabs exist, the release pipeline shipping sarko_content.exe
+(5.3), compression of cold engines (xz, 8.1), the age cap, Linux/macOS ids.
+
+
 ### 5.1 Store layout
 
 ```

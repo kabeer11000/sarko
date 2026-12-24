@@ -12,6 +12,7 @@
 
 pub mod broker;
 pub mod content;
+pub mod engines;
 pub mod scene;
 pub mod services;
 /// OS plumbing: pipes, frame section, child processes, sandbox (win.rs / unix.rs).

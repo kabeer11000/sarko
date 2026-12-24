@@ -96,6 +96,7 @@ pub fn selftest(exe: PathBuf, dir: &Path, files: &blitz_arena::engine::Files) ->
     drop(tabs);
     storage(&exe, dir, &scratch, &mut check);
     gpu(&exe, dir, &scratch, files, &mut check);
+    kept_engine(&exe, dir, &scratch, &mut check);
     println!("{}", if ok { "PROCESS SELFTEST PASS" } else { "PROCESS SELFTEST FAIL" });
     ok
 }
@@ -335,6 +336,54 @@ fn wait_title(tabs: &mut Tabs, i: usize, prefix: &str) -> String {
 
 /// Frames until two in a row match with no loading in between (styles resolved at paint start
 /// more fetches); returns the frame hash.
+/// A tab hibernated by an older content build revives in that build, kept in the engine store,
+/// after the broker moved to a newer one (tasks/engine-split.md phase 4). The "old" build is
+/// this one with another link stamp, so its engine id differs as another release's would.
+fn kept_engine(exe: &Path, dir: &Path, scratch: &Path, check: &mut impl FnMut(&str, bool)) {
+    use blitz_arena::ipc::engines;
+    let old_dir = scratch.join("old-engine");
+    let _ = std::fs::create_dir_all(&old_dir);
+    let Some(name) = exe.file_name() else { return };
+    let old = old_dir.join(name);
+    let made = std::fs::copy(exe, &old).is_ok() && std::fs::copy(exe.with_extension("map"), old.with_extension("map")).is_ok() && restamp(&old).is_ok();
+    let (old_id, new_id) = (engines::file_engine_id(&old), engines::file_engine_id(exe));
+    if !made || old_id.is_none() || old_id == new_id {
+        return check(&format!("kept engine: an older build to hibernate with ({old_id:?} vs {new_id:?})"), false);
+    }
+    let tabs_dir = scratch.join("kept");
+    let mut tabs = new_tabs(old.clone(), dir, Some(&tabs_dir), 1100, 800);
+    tabs.open("https://example.com/");
+    tabs.active = 0;
+    let Some(h) = settle(&mut tabs, 0) else { return check(&format!("kept engine: tab settles in the older build ({})", tabs.tabs[0].note), false) };
+    tabs.save_session();
+    drop(tabs);
+    let store = tabs_dir.join("engines");
+    let t0 = Instant::now();
+    while engines::find(&store, old_id.unwrap_or(0)).is_none() && t0.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let mut tabs = new_tabs(exe.to_path_buf(), dir, Some(&tabs_dir), 1100, 800);
+    let restored = tabs.restore_session() && tabs.tabs.len() == 1;
+    tabs.activate(0);
+    tabs.tabs[0].dirty = true;
+    let h2 = settle(&mut tabs, 0);
+    let note = tabs.tabs[0].note.clone();
+    println!("  kept engine: {note}");
+    check("kept engine: a tab hibernated by an older build revives in that build after an update, pixel-identical", restored && note.contains("kept engine") && h2 == Some(h));
+}
+
+/// Give the PE at `path` another TimeDateStamp (its engine id; the code is unchanged).
+fn restamp(path: &Path) -> std::io::Result<()> {
+    let mut b = std::fs::read(path)?;
+    let pe = u32::from_le_bytes(b[0x3c..0x40].try_into().unwrap_or_default()) as usize;
+    let at = pe + 8;
+    if b.len() < at + 4 {
+        return Err(std::io::ErrorKind::InvalidData.into());
+    }
+    b[at] ^= 1;
+    std::fs::write(path, b)
+}
+
 fn settle(tabs: &mut Tabs, i: usize) -> Option<u64> {
     use std::hash::{Hash, Hasher};
     let t0 = Instant::now();
