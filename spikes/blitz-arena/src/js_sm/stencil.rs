@@ -2,8 +2,8 @@
 //! (jsdom::ensure_ctx), and page scripts repeat across reloads, tabs and visits. The first
 //! time, a script (classic or module) is compiled to a stencil whose XDR encoding
 //! (JS::EncodeStencil) is kept on the system heap; later documents decode it
-//! (JS::DecodeStencil) instead of parsing. External page scripts and modules are also written
-//! to `<data>/js/` so a new process (browser restart, content process) starts warm.
+//! (JS::DecodeStencil) instead of parsing. Boot scripts, external page scripts and modules are
+//! also written to `<data>/js/` so a new process (browser restart, content process) starts warm.
 //! Boot scripts from 4 KB, page scripts from 16 KB (encoding costs a little on the first load).
 //!
 //! Hibernation: decoding copies (borrowBuffer off), so the stencil, its ScriptSource (the
@@ -335,9 +335,9 @@ unsafe fn stencil(cx: *mut JSContext, opts: *const ReadOnlyCompileOptions, src: 
     if src.len() < if boot { MIN_BOOT } else { MIN_PAGE } || !crate::boot::cache_on("st") {
         return None;
     }
-    // Inline scripts often carry per-load data (ytInitialData): memory only. Boot scripts are
-    // cheap to rebuild once per process and change with every boot-JS edit: memory only.
-    let persist = !boot && !file.ends_with(')');
+    // Inline scripts often carry per-load data (ytInitialData): memory only. Boot scripts go to
+    // disk too: compiling them took ~30 ms of the first page load of every process.
+    let persist = !file.ends_with(')');
     let key = Key::new(module, file, src);
     if let Some((bytes, from)) = lookup(&key, persist) {
         // Safety: the entry is kept alive by our Arc for the call.

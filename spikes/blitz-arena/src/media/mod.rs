@@ -28,6 +28,14 @@ mod player;
 pub mod selftest;
 mod vp;
 
+/// Probe the installed decoders off the page thread: the first canPlayType otherwise blocks it
+/// while Media Foundation starts (~90 ms measured on Wikipedia's load).
+pub fn warm() {
+    std::thread::spawn(|| {
+        mft::installed();
+    });
+}
+
 use crate::arena;
 use crate::engine::Root;
 use crate::js::{Arg, Ret};

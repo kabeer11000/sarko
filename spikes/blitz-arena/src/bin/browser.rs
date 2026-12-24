@@ -1062,6 +1062,7 @@ fn run() {
     let hwnd = window.get_window_handle() as usize;
     set_window_icon(hwnd);
     blitz_arena::chrome::frame::install(hwnd); // frameless: tabs in the title bar row
+    blitz_arena::media::warm();
     // Window chrome (src/chrome/win.rs): last placement, title bar matching the theme. Not with
     // SARKO_WINDOW_POS (vendor/minifb: the gates' off-screen window), which Windows would move
     // back onto a monitor.
@@ -1096,6 +1097,9 @@ fn run() {
     // Process per tab (SARKO_PROCESS=1): this process keeps the window, chrome and network.
     if let Some(exe) = proc_mode::content_exe() {
         let tabs = proc_mode::new_tabs(exe, &app.dir.clone(), None, app.w, app.h);
+    // A finished request ends the loop's wait at once, not at the next 16 ms turn.
+    blitz_arena::chrome::win::set_wake_window(window.get_window_handle() as usize);
+    app.fetcher.set_waker(Some(std::sync::Arc::new(blitz_arena::chrome::win::wake_window)));
         return proc_mode::run(window, app, input, tabs);
     }
     let mut gpu_guard = GpuGuard::start(&app.dir);
