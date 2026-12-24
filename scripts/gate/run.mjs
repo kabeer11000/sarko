@@ -252,12 +252,12 @@ async function runSarko(site, { proxyPort, lowPower = false, revive = true, long
       await cdp.send('Browser.close').catch(() => {});
       const code = await Promise.race([b.exited, sleep(30000).then(() => 'hang')]);
       if (code === 'hang') { hangs.push('close: no exit in 30 s'); kill(b.proc); }
-      // Saved as a snapshot (session.txt: a slot number), or as a bare URL that the relaunch
+      // Saved as a snapshot (session.txt: `slot:stamp`, session.rs), or as a bare URL that the relaunch
       // reloads (the tab never got quiet enough to hibernate)? The active tab is revived at
       // start either way, so its live state after relaunch says nothing.
       const sess = existsSync(join(data, 'session.txt')) ? readFileSync(join(data, 'session.txt'), 'utf8').split('\n') : [];
       const active = +(sess[0]?.split('\t')[1] ?? 0);
-      const restored = /^\d+$/.test(sess[1 + active]?.split('\t')[0] ?? '') ? 'hibernated' : 'reloaded';
+      const restored = /^\d+(:[0-9a-f]+)?$/.test(sess[1 + active]?.split('\t')[0] ?? '') ? 'hibernated' : 'reloaded';
       b = await guard('relaunch', () => launch(false));
       const t = await guard('attach after relaunch', () => attachFirstPage(b.cdp));
       await b.cdp.send('Runtime.enable', {}, t.s);
