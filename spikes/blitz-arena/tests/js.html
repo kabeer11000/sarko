@@ -795,6 +795,29 @@ body { font-family: sans-serif; margin: 20px }
         && u.getAttribute('xlink:href') === '#y' && !u.hasAttribute('href') && u.href.baseVal === '#y'
         && document.createElement('div').className === '';
     })),
+    // DOM XPath over the native engine (webstd/xpath.rs).
+    later('XPath: paths, predicates, functions and result types', Promise.resolve().then(() => {
+      const d = document.createElement('div');
+      d.innerHTML = '<ul id="x"><li class="a">1</li><li>2</li><li data-k="v">3<b>!</b></li></ul>';
+      document.body.appendChild(d);
+      const one = (e) => document.evaluate(e, d, null, XPathResult.FIRST_ORDERED_NODE_TYPE).singleNodeValue;
+      const str = (e) => document.evaluate(e, d, null, XPathResult.STRING_TYPE).stringValue;
+      const num = (e) => document.evaluate(e, d, null, XPathResult.NUMBER_TYPE).numberValue;
+      const all = (e) => { const r = document.evaluate(e, d, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE); return Array.from({ length: r.snapshotLength }, (_, i) => r.snapshotItem(i).textContent).join(); };
+      const it = document.createExpression('.//li').evaluate(d, XPathResult.ORDERED_NODE_ITERATOR_TYPE);
+      let n = 0; while (it.iterateNext()) n++;
+      let bad = false; try { document.createExpression('//['); } catch (e) { bad = e.name === 'SyntaxError'; }
+      const link = document.createElement('link'); link.setAttribute('rel', 'preload'); link.setAttribute('as', 'fetch'); document.head.appendChild(link);
+      const found = document.evaluate("//link[@as='fetch' and @rel='preload']", document.head, null, XPathResult.FIRST_ORDERED_NODE_TYPE).singleNodeValue === link;
+      const ok = found && bad && n === 3
+        && one('//ul[@id="x"]/li[2]').textContent === '2' && one('.//LI[last()]').getAttribute('data-k') === 'v'
+        && all('.//li[position() > 1]') === '2,3!' && all('.//b/ancestor::li | .//li[@class="a"]') === '1,3!'
+        && str('concat(name(.//li[3]/@data-k), "=", .//@data-k)') === 'data-k=v' && str('substring(normalize-space("  ab  cd "), 2, 3)') === 'b c'
+        && num('count(.//li) * 2 - 1') === 5 && num('sum(.//li[position() < 3])') === 3
+        && one('.//li[contains(., "3")]/preceding-sibling::li[1]').textContent === '2';
+      d.remove(); link.remove();
+      return ok;
+    })),
     // Worker messages are trusted MessageEvents both ways (origin '', source null); the worker's
     // navigator reports the window's values (Cloudflare's challenge worker checks all of these).
     later('worker: trusted MessageEvents, WorkerNavigator matches navigator', new Promise((res) => {

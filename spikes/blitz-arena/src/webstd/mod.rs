@@ -19,6 +19,7 @@ pub mod inner_text; // recaptcha stream: innerText, ops 1210..=1219
 pub mod observe; // observers stream: ops 820..=839
 pub mod svg;
 pub mod wpt;
+pub mod xpath; // DOM XPath: ops 1240..=1249
 
 use crate::engine::Root;
 use crate::js::{Arg, Ret};
