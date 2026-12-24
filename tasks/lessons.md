@@ -17,3 +17,5 @@
   (inaccessible) and removed other scripts mid-use. How to apply: move refs with `git branch -f`
   or `update-ref`; restore files with `git checkout <branch> -- <paths>`; keep the main tree on
   one branch while agents run.
+
+- 2026-12-24 plans from notes: twice I wrote stale items into the ranked perf plan (getComputedStyle and base URL already landed; Guardian/Bing idle already near Edge) by copying older tables. How to apply: before putting an item in a plan or backlog, check git log / the code for it and take numbers from the newest measurement section, not the first table that matches.
