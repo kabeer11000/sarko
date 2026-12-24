@@ -255,7 +255,13 @@ unsafe fn patch(addr: usize, len: usize, state: u32, moves: &[Move]) -> (usize, 
         // Safety: as above; read-only forms are the same for views and private pages.
         unsafe { os::protect(addr, len, state) };
     }
-    // ponytail: no instruction-cache flush; x86 keeps it coherent. arm64 ports must add one.
+    // x86 keeps the instruction cache coherent; arm64 needs patched code flushed.
+    // ponytail: Apple only; Linux/Android aarch64 add __clear_cache here when they land.
+    #[cfg(target_vendor = "apple")]
+    if exec {
+        // Safety: the run is ours and mapped (above).
+        unsafe { os::flush_icache(addr, len) };
+    }
     (hits.len(), lost)
 }
 

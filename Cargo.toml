@@ -12,7 +12,7 @@ reqwest = { version = "0.13.5", default-features = false, features = ["blocking"
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12", "logging", "brotli"] }
 webpki-roots = "1"
 
-# Arena page calls on Linux (src/arena_os/linux.rs).
+# Arena page calls on Linux and macOS (src/arena_os/unix.rs, linux.rs, macos.rs).
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

@@ -37,7 +37,9 @@ const CLASSES: [usize; 40] = [
     14336, 16384, 20480, 24576, 28672, 32768,
 ];
 const MAX_SMALL: usize = 32768;
-const PAGE: usize = 4096;
+/// Page-table and protection granularity: Apple arm64 (and iOS) pages are 16 KiB. Snapshots
+/// record it in `Header::page_size`.
+const PAGE: usize = if cfg!(target_vendor = "apple") { 16384 } else { 4096 };
 
 /// Bytes of the run that blocks of `size` are carved from: the smallest page multiple that
 /// holds whole blocks with at most 1/8 of it left over (one page for most classes <= 1 KiB).
@@ -149,6 +151,9 @@ fn readable(state: u32) -> bool {
 mod os;
 #[cfg(target_os = "linux")]
 #[path = "arena_os/linux.rs"]
+mod os;
+#[cfg(target_os = "macos")]
+#[path = "arena_os/macos.rs"]
 mod os;
 /// /proc/self/maps rows (start, end, perms, file-backed, path); engine audits use it too.
 #[cfg(target_os = "linux")]
