@@ -76,6 +76,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with: { key: "${{ matrix.target }}" }
       - name: cargo check
+        # Type-check only: name dav1d without pkg-config (no dav1d for these targets on the
+        # runner). A real port build sets SYSTEM_DEPS_DAV1D_BUILD_INTERNAL=always (meson, ninja).
+        env: { SYSTEM_DEPS_DAV1D_NO_PKG_CONFIG: "1", SYSTEM_DEPS_DAV1D_LIB: dav1d, SYSTEM_DEPS_DAV1D_LINK: dylib }
         run: cargo check -p sarko -p blitz-arena --target ${{ matrix.target }} --lib --bins 2>&1 | tee check.log
       - name: Error summary
         if: always()
