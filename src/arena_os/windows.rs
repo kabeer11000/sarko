@@ -257,6 +257,43 @@ pub(super) fn modules() -> Vec<Module> {
     out
 }
 
+/// Named exports of the module loaded at `base`: (function RVA, name), forwarders skipped. A
+/// DLL update moves its functions; names find them again (arena_rebase.rs).
+pub(super) fn exports(base: usize) -> Vec<(u32, String)> {
+    // Safety: reads the PE headers and export directory of a loaded module, bounds-checked
+    // against SizeOfImage.
+    unsafe {
+        let rd32 = |off: usize| std::ptr::read_unaligned((base + off) as *const u32) as usize;
+        let rd16 = |off: usize| std::ptr::read_unaligned((base + off) as *const u16) as usize;
+        let pe = rd32(0x3c);
+        let size = rd32(pe + 24 + 56);
+        let (dir, dir_len) = (rd32(pe + 24 + 112), rd32(pe + 24 + 116));
+        if dir == 0 || dir + 40 > size {
+            return Vec::new();
+        }
+        let (n, funcs, names, ords) = (rd32(dir + 24), rd32(dir + 28), rd32(dir + 32), rd32(dir + 36));
+        let mut out = Vec::with_capacity(n.min(1 << 16));
+        for i in 0..n.min(1 << 16) {
+            let name_rva = rd32(names + i * 4);
+            let rva = rd32(funcs + rd16(ords + i * 2) * 4);
+            if name_rva >= size || rva >= size || (dir..dir + dir_len).contains(&rva) {
+                continue; // corrupt, or a forwarder string inside the export directory
+            }
+            let name = std::ffi::CStr::from_ptr((base + name_rva) as *const std::ffi::c_char);
+            out.push((rva as u32, name.to_string_lossy().into_owned()));
+        }
+        out
+    }
+}
+
+/// Address of export `name` in the module loaded at `base`, if any.
+pub(super) fn export_addr(base: usize, name: &str) -> Option<usize> {
+    let c = std::ffi::CString::new(name).ok()?;
+    // Safety: a loaded module handle and a NUL-terminated name.
+    let a = unsafe { GetProcAddress(base as Handle, c.as_ptr()) };
+    (a != 0).then_some(a)
+}
+
 // ---------------------------------------------------------------------------------------
 // Snapshot files
 

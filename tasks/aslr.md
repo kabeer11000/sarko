@@ -57,9 +57,22 @@
   - G: background file rebase after a reboot.
   - A real reboot test.
   - Hash-keyed tables: no failure seen in the forced-move runs, but not proven.
-  - DLL updates (Patch Tuesday): resolve exported functions by name and fail the revive
-    (reload) when a live pointer lands inside a changed DLL. Font files have the same issue:
-    the pinned pack maps Windows font files, and a font update shifts them.
+  - Font files: the pinned pack maps Windows font files, so a font update shifts them (open).
+- **DLL updates (Windows Update), 2026-12-24:**
+  - At start-up a helper thread writes each new DLL version's export list (rva, name) to
+    `<data>/dll-exports/<name>-<stamp>-<size>.exports`.
+  - On a revive, a recorded module whose version differs is remapped:
+    - its base (a module handle) maps to the new base;
+    - a named export maps to the same name in the new version (GetProcAddress);
+    - anything else cannot be found again, so the revive fails with InvalidData and the tab
+      reloads from its URL. No crash.
+  - Stand-in: `SARKO_TEST_DLL_UPDATE=1` records every module as another version.
+    - jsrevive: 44 updated DLLs, 5 pointers remapped, 10 not found, so the tab reloads (by design).
+    - The poison test showed 2 of those 10 are live internal pointers (a KERNELBASE internal at
+      +0xddce0, and one in a CRT DLL). The others are stale words, including free blocks.
+  - Next steps for months-long survival across updates:
+    1. Find who stores those two live internal pointers and keep them out of arenas.
+    2. Skip free blocks in the rebase scan, so stale words stop forcing reloads.
 
 Goal (owner, 2026-12-24): run sarko with ASLR enabled on Windows, Linux, macOS, Android
 and iOS while keeping revive within +10-20% of today's time. Users must not notice.

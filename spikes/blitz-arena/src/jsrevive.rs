@@ -212,8 +212,8 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
         let ion = call(app, 0, "__ionflag");
         let jit1 = jit_bytes(app, 0);
         let rb = &crate::arena::REBASE_STATS;
-        let (w, us) = (rb[0].load(std::sync::atomic::Ordering::Relaxed), rb[1].load(std::sync::atomic::Ordering::Relaxed));
-        println!("child: exe image at {:#x}; rebased {w} pointer(s) in {:.1} ms", crate::arena::image().0, us as f64 / 1000.0);
+        let [w, us, upd, lost] = [0, 1, 2, 3].map(|i| rb[i].load(std::sync::atomic::Ordering::Relaxed));
+        println!("child: exe image at {:#x}; rebased {w} pointer(s) in {:.1} ms; {upd} updated DLL(s), {lost} pointer(s) not found again", crate::arena::image().0, us as f64 / 1000.0);
         println!("child: tab 0 first call hot() = {v} (parent {expect}) in {ms:.1} ms, inIon {ion}, JIT code {} KB before, {} KB after", jit0 / 1024, jit1 / 1024);
         // The child must run the parent's Ion code (inIon 1).
         let intl = call(app, 0, "__intlCheck");

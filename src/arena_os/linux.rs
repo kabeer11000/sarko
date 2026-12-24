@@ -290,6 +290,15 @@ pub(super) fn modules() -> Vec<Module> {
     Vec::new()
 }
 
+/// See windows.rs; no modules are recorded on Linux (`modules`).
+pub(super) fn exports(_base: usize) -> Vec<(u32, String)> {
+    Vec::new()
+}
+
+pub(super) fn export_addr(_base: usize, _name: &str) -> Option<usize> {
+    None
+}
+
 /// What an outside pointer found by the audit points at.
 pub(super) enum Target {
     /// Not a violation: unmapped or our own exe image.

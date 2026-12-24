@@ -691,16 +691,19 @@ impl Hibernated {
         unsafe { header(info.slot).committed = info.len };
         // The exe or system DLLs moved since the snapshot (ASLR, a reboot): move their pointers.
         let moves = rebase::moves(info.code_addr, &info.modules);
-        if !moves.is_empty() {
-            // Safety: mapped just now; nothing runs in the slot before `map` returns.
-            unsafe { rebase::rebase(base, &info.layout, &moves) };
-        }
+        // Safety: mapped just now; nothing runs in the slot before `map` returns.
+        let lost = if moves.is_empty() { 0 } else { unsafe { rebase::rebase(base, &info.layout, &moves) } };
         // Every stored chunk, in address order (file order for a full snapshot): mostly one
         // sequential read, while the caller goes on to paint and faults in what it needs.
         // ponytail: one queue for all slots; a revive waits behind an earlier tab's prefetch.
         let job = outside(|| Prefetch(info.layout.runs.iter().map(|r| [base + r.0 * GRAN, r.1 * GRAN]).collect()));
         background(&PREFETCH, "arena-prefetch", job);
         let snap = Mapped { path, writable, layout: info.layout, data_chunks: info.data_chunks, file_len: info.file_len };
-        Ok(Arena { claim: Some(self.claim), backing: Backing::View { file: Some(file), view, snap } })
+        let arena = Arena { claim: Some(self.claim), backing: Backing::View { file: Some(file), view, snap } };
+        if lost > 0 {
+            drop(arena); // unmapped, never run: the caller reloads the tab from its URL
+            return Err(io::Error::new(io::ErrorKind::InvalidData, format!("snapshot holds {lost} pointer(s) into an updated system DLL")));
+        }
+        Ok(arena)
     }
 }

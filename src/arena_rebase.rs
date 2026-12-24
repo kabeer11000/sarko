@@ -5,36 +5,46 @@
 //! pointed into a moved image then moves by that image's delta.
 //!
 //! Snapshots record the exe (`code_addr`) and every loaded module (name, base, size, PE
-//! timestamp; the snapshot table). A module moves only if it is loaded now with the same
-//! timestamp and size. A different version (Windows Update) cannot be fixed by an offset:
-//! pointers into it stay as they were and are counted (`LAST[2]`).
+//! timestamp; the snapshot table). A module loaded now with the same timestamp and size moves
+//! by its delta. Another version (Windows Update) has no single delta: its base and named
+//! exports are found again through the export list the old version left (`record_exports`);
+//! any other pointer into it fails the revive, and the tab reloads from its URL.
 //!
 //! The scan is conservative: a stored word inside an old image range is taken for a pointer.
 //! High-entropy ASLR bases (0x7FFx_xxxx_xxxx) are subnormals as doubles and 1.4e14 as
 //! integers, so real data almost never falls in those windows. Data pages are scanned per
 //! aligned word, executable pages (JIT code: the arena is over 2 GB from any image, so code
 //! reaches images only through 64-bit immediates) at every byte offset. Free blocks are
-//! patched too, harmlessly.
+//! patched too, harmlessly (and count as unresolved for an updated DLL: a stale word there
+//! reloads the tab needlessly; ponytail, skip free blocks as `Arena::audit` does if it shows).
 //!
 //! ponytail: eager, at revive, over every stored page (react.dev: ~60 MB, tens of ms). Only
 //! the first revive after a base moved pays it; the patched pages are dirty, so the next
 //! hibernate stores them rebased. Upgrade path (tasks/aslr.md): offsets recorded at
-//! hibernate (E), background file rebase after a reboot (G), exported functions of an updated
-//! DLL resolved by name.
+//! hibernate (E), background file rebase after a reboot (G).
 
 use super::*;
 use std::sync::atomic::AtomicU64;
 
-/// Last rebase in this process: (words patched, microseconds, modules with another version),
-/// for selftests and logs.
-pub static LAST: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+/// Last rebase in this process: (words patched, microseconds, modules with another version,
+/// words that could not be moved), for selftests and logs.
+pub static LAST: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 
 /// An image range as it was when the snapshot was written, and how far it moved since.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct Move {
     lo: usize,
     hi: usize,
     delta: isize,
+    /// A DLL of another version: no single delta (`Remap`).
+    remap: Option<std::sync::Arc<Remap>>,
+}
+
+/// An updated DLL: its base (a module handle) and named exports are found again.
+pub(super) struct Remap {
+    new_base: usize,
+    /// Old export RVA -> address of the same name in the loaded version.
+    by_rva: std::collections::HashMap<usize, usize>,
 }
 
 /// Read the loaded modules once ahead of the first revive (process start-up, off the revive
@@ -43,22 +53,82 @@ pub fn warm() {
     drop(outside(os::modules));
 }
 
+/// Where export lists of the DLL versions this machine has run are kept (`record_exports`):
+/// `<dir>/<name>-<stamp>-<size>.exports`, one "rva name" per line.
+static EXPORTS_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+fn exports_file(dir: &std::path::Path, m: &Module) -> std::path::PathBuf {
+    dir.join(format!("{}-{:08x}-{:x}.exports", m.name, m.stamp, m.size))
+}
+
+/// Use `dir` for export lists and write the list of every loaded module version not seen
+/// before, on a helper thread (a few ms per new version, nothing once written). A revive after
+/// Windows Update reads the old version's list to find pointers again by name.
+pub fn record_exports(dir: std::path::PathBuf) {
+    let _ = EXPORTS_DIR.set(dir);
+    outside(|| std::thread::Builder::new().name("dll-exports".into()).spawn(write_exports).ok());
+}
+
+fn write_exports() {
+    let Some(dir) = EXPORTS_DIR.get() else { return };
+    outside(|| {
+        if std::fs::create_dir_all(dir).is_err() {
+            return;
+        }
+        for m in recorded_modules() {
+            let path = exports_file(dir, &m);
+            if path.exists() {
+                continue;
+            }
+            let mut text = String::new();
+            for (rva, name) in os::exports(m.base - test_shift()) {
+                text += &format!("{rva:x} {name}\n");
+            }
+            let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+            if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &path).is_err() {
+                let _ = std::fs::remove_file(&tmp);
+            }
+        }
+    })
+}
+
+/// The remap of `old` (as recorded) onto `now`, another version of the same DLL.
+fn remap(old: &Module, now: &Module) -> Remap {
+    let mut by_rva = std::collections::HashMap::new();
+    if let Some(text) = EXPORTS_DIR.get().and_then(|d| std::fs::read_to_string(exports_file(d, old)).ok()) {
+        for line in text.lines() {
+            let Some((rva, name)) = line.split_once(' ') else { continue };
+            if let (Ok(rva), Some(addr)) = (usize::from_str_radix(rva, 16), os::export_addr(now.base, name)) {
+                by_rva.insert(rva, addr);
+            }
+        }
+    }
+    Remap { new_base: now.base, by_rva }
+}
+
 /// The moves that apply to a snapshot written with `code_addr` and `modules`, sorted.
 pub(super) fn moves(code_addr: u64, modules: &[Module]) -> Vec<Move> {
     let mut out = Vec::new();
     let (lo, hi) = os::image();
     let delta = super::code_addr().wrapping_sub(code_addr) as isize;
     if delta != 0 {
-        out.push(Move { lo: lo.wrapping_sub(delta as usize), hi: hi.wrapping_sub(delta as usize), delta });
+        out.push(Move { lo: lo.wrapping_sub(delta as usize), hi: hi.wrapping_sub(delta as usize), delta, remap: None });
     }
     let now = outside(os::modules);
     let mut other_version = 0;
     for m in modules {
         match now.iter().find(|n| n.name == m.name) {
-            Some(n) if n.base == m.base => {}
-            Some(n) if n.size == m.size && n.stamp == m.stamp => out.push(Move { lo: m.base, hi: m.base + m.size, delta: n.base.wrapping_sub(m.base) as isize }),
-            Some(_) => other_version += 1,
-            None => {} // not loaded here: pointers into it are dead or the tab reloads
+            Some(n) if n.size == m.size && n.stamp == m.stamp => {
+                if n.base != m.base {
+                    out.push(Move { lo: m.base, hi: m.base + m.size, delta: n.base.wrapping_sub(m.base) as isize, remap: None });
+                }
+            }
+            Some(n) => {
+                other_version += 1;
+                let r = outside(|| std::sync::Arc::new(remap(m, n)));
+                out.push(Move { lo: m.base, hi: m.base + m.size, delta: 0, remap: Some(r) });
+            }
+            None => {} // not loaded here: pointers into it are dead or the tab misbehaves
         }
     }
     LAST[2].store(other_version, Ordering::Relaxed);
@@ -66,12 +136,13 @@ pub(super) fn moves(code_addr: u64, modules: &[Module]) -> Vec<Move> {
     out
 }
 
-/// Add each move's delta to every value inside its old range.
+/// Move every value inside a moved range. Returns how many could not be moved (pointers into
+/// an updated DLL that are neither its base nor a named export): the arena must not run then.
 ///
 /// Safety: the slot is mapped at `base` from a snapshot with `layout`, and nothing runs in it.
-pub(super) unsafe fn rebase(base: usize, layout: &SnapLayout, moves: &[Move]) {
+pub(super) unsafe fn rebase(base: usize, layout: &SnapLayout, moves: &[Move]) -> usize {
     let t = std::time::Instant::now();
-    let mut words = 0;
+    let (mut words, mut lost) = (0, 0);
     for &(off, len, state) in &layout.pages {
         if !readable(state) {
             continue;
@@ -81,12 +152,16 @@ pub(super) unsafe fn rebase(base: usize, layout: &SnapLayout, moves: &[Move]) {
             let (a, b) = (off.max(chunk * GRAN), (off + len).min((chunk + n) * GRAN));
             if a < b {
                 // Safety: [a, b) is mapped and readable (caller; `readable(state)`).
-                words += unsafe { patch(base + a, b - a, state, moves) };
+                let (w, l) = unsafe { patch(base + a, b - a, state, moves) };
+                words += w;
+                lost += l;
             }
         }
     }
     LAST[0].store(words as u64, Ordering::Relaxed);
     LAST[1].store(t.elapsed().as_micros() as u64, Ordering::Relaxed);
+    LAST[3].store(lost as u64, Ordering::Relaxed);
+    lost
 }
 
 /// `rebase` over the live pages of a mapped slot (tests: simulate images that moved).
@@ -96,7 +171,7 @@ pub(super) unsafe fn rebase_live(base: usize, top: usize, moves: &[Move]) -> usi
     // Safety: the query only reads the address-space layout.
     let pages = unsafe { os::query_pages(base, top) };
     // Safety: each run is mapped with the state the OS reports.
-    pages.iter().filter(|p| readable(p.2)).map(|p| unsafe { patch(base + p.0, p.1, p.2, moves) }).sum()
+    pages.iter().filter(|p| readable(p.2)).map(|p| unsafe { patch(base + p.0, p.1, p.2, moves) }.0).sum()
 }
 
 /// The move whose old range holds `v` (`moves` sorted by `lo`).
@@ -105,43 +180,51 @@ fn find(moves: &[Move], v: usize) -> Option<&Move> {
     (v <= moves[i].hi).then(|| &moves[i])
 }
 
-/// Patch one page run with protection `state`; returns the number of values moved.
-unsafe fn patch(addr: usize, len: usize, state: u32, moves: &[Move]) -> usize {
-    let (Some(first), Some(last)) = (moves.first(), moves.last()) else { return 0 };
+/// Patch one page run with protection `state`; returns (values moved, values that could not be).
+unsafe fn patch(addr: usize, len: usize, state: u32, moves: &[Move]) -> (usize, usize) {
+    let (Some(first), Some(last)) = (moves.first(), moves.last()) else { return (0, 0) };
     let (min, max) = (first.lo, moves.iter().map(|m| m.hi).max().unwrap_or(last.hi));
     let exec = state & (PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY) != 0;
     let writable = state & (PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY) != 0;
     // Find first, write after: pages without a hit stay clean views (no copy-on-write).
-    let mut hits = Vec::new();
+    let (mut hits, mut lost) = (Vec::new(), 0);
     let mut i = 0;
     while i + 8 <= len {
         // Safety: in bounds of the readable run.
         let v = unsafe { ((addr + i) as *const usize).read_unaligned() };
         if let Some(m) = (min..=max).contains(&v).then(|| find(moves, v)).flatten() {
-            hits.push((addr + i, m.delta));
+            let new = match &m.remap {
+                None => Some(v.wrapping_add(m.delta as usize)),
+                Some(r) if v == m.lo => Some(r.new_base),
+                Some(r) => r.by_rva.get(&(v - m.lo)).copied(),
+            };
+            match new {
+                Some(n) => hits.push((addr + i, n)),
+                None => lost += 1,
+            }
             i += 8;
         } else {
             i += if exec { 1 } else { 8 };
         }
     }
     if hits.is_empty() {
-        return 0;
+        return (0, lost);
     }
     // Read-only and execute-read runs (W^X JIT code) open for writing just for the patch.
     // Safety: the run is ours and mapped; protections are restored below.
     if !writable && !unsafe { os::protect(addr, len, if exec { PAGE_EXECUTE_WRITECOPY } else { PAGE_WRITECOPY }) } {
-        return 0;
+        return (0, lost + hits.len());
     }
-    for &(p, delta) in &hits {
+    for &(p, new) in &hits {
         // Safety: writable now; unaligned for JIT immediates.
-        unsafe { (p as *mut usize).write_unaligned((p as *const usize).read_unaligned().wrapping_add(delta as usize)) };
+        unsafe { (p as *mut usize).write_unaligned(new) };
     }
     if !writable {
         // Safety: as above; read-only forms are the same for views and private pages.
         unsafe { os::protect(addr, len, state) };
     }
     // ponytail: no instruction-cache flush; x86 keeps it coherent. arm64 ports must add one.
-    hits.len()
+    (hits.len(), lost)
 }
 
 /// Test hook `SARKO_TEST_DLL_SHIFT=<hex>`: a hibernation records every module that much
@@ -152,6 +235,13 @@ pub(super) fn test_shift() -> usize {
     *SHIFT.get_or_init(|| outside(|| std::env::var("SARKO_TEST_DLL_SHIFT").ok().and_then(|v| usize::from_str_radix(v.trim_start_matches("0x"), 16).ok()).unwrap_or(0)))
 }
 
+/// Test hook `SARKO_TEST_DLL_UPDATE`: snapshots record every module as another version (as
+/// after Windows Update), so a revive must remap through the export lists.
+fn test_update() -> u32 {
+    static BUMP: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *BUMP.get_or_init(|| outside(|| std::env::var_os("SARKO_TEST_DLL_UPDATE").is_some() as u32))
+}
+
 /// Apply `test_shift` to the live slot before it is written.
 ///
 /// Safety: as for `rebase_live`.
@@ -160,7 +250,7 @@ pub(super) unsafe fn apply_test_shift(base: usize, top: usize) {
     if shift == 0 {
         return;
     }
-    let mut ms: Vec<Move> = outside(os::modules).iter().map(|m| Move { lo: m.base, hi: m.base + m.size, delta: shift as isize }).collect();
+    let mut ms: Vec<Move> = outside(os::modules).iter().map(|m| Move { lo: m.base, hi: m.base + m.size, delta: shift as isize, remap: None }).collect();
     ms.sort_by_key(|m| m.lo);
     // Safety: forwarded.
     unsafe { rebase_live(base, top, &ms) };
@@ -180,10 +270,10 @@ pub(super) fn encode_modules(out: &mut Vec<u8>) {
     }
 }
 
-/// The modules a snapshot written now records (`test_shift` applied).
+/// The modules a snapshot written now records (test hooks applied).
 pub(super) fn recorded_modules() -> Vec<Module> {
-    let shift = test_shift();
-    outside(|| os::modules().into_iter().map(|m| Module { base: m.base + shift, ..m }).collect())
+    let (shift, bump) = (test_shift(), test_update());
+    outside(|| os::modules().into_iter().map(|m| Module { base: m.base + shift, stamp: m.stamp.wrapping_add(bump), ..m }).collect())
 }
 
 /// Parse `encode_modules` output; an empty slice (older files: zero padding) is no modules.

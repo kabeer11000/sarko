@@ -768,6 +768,9 @@ pub use snapshot::rebase::LAST as REBASE_STATS;
 /// Read the loaded module list ahead of the first revive (arena_rebase.rs).
 #[allow(unused_imports)]
 pub use snapshot::rebase::warm as warm_modules;
+/// Keep export lists of loaded DLL versions for revives after Windows Update (arena_rebase.rs).
+#[allow(unused_imports)]
+pub use snapshot::rebase::record_exports;
 // Releasing hibernated memory on a background thread (arena_release.rs).
 #[path = "arena_release.rs"]
 mod release;
