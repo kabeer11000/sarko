@@ -11,7 +11,7 @@ use super::{nid, Shadow};
 use crate::engine::Root;
 use crate::js::{self, Arg, Ret};
 use blitz_dom::{BaseDocument, NodeId};
-use std::collections::HashMap;
+use super::HashMap;
 
 impl Shadow {
     /// Record the assignment `distribute` computed for `host` and signal the slots whose

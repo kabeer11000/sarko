@@ -3,7 +3,10 @@
 //! roots and the HTML fragment serialization algorithm (which needs the logical tree).
 use crate::jsdom::detach;
 use blitz_dom::{local_name, ns, BaseDocument, LocalName, NodeData, NodeId, QualName};
-use std::collections::HashMap;
+/// Maps keyed by node ids: foldhash with a fixed seed (fast for u64 keys, the same in every
+/// process); std's SipHash was a quarter of `distribute` (Speedometer Lit-Complex profile).
+pub(crate) type HashMap<K, V> = std::collections::HashMap<K, V, foldhash::fast::FixedState>;
+type HashSet<K> = std::collections::HashSet<K, foldhash::fast::FixedState>;
 
 mod html;
 mod slots;
@@ -240,7 +243,7 @@ impl Shadow {
                 self.fallback.insert(k, kids);
             }
         }
-        let mut assigned: HashMap<u64, Vec<NodeId>> = HashMap::new();
+        let mut assigned: HashMap<u64, Vec<NodeId>> = HashMap::default();
         let mut rest: Vec<NodeId> = Vec::new(); // unassigned light children
         let light: &[u64] = self.light.get(&host).map(|v| v.as_slice()).unwrap_or(&[]);
         let slottable = |doc: &BaseDocument, l: u64| doc.get_node(nid(l)).is_some_and(|n| matches!(n.data, NodeData::Element(_) | NodeData::Text(_)));
@@ -253,7 +256,7 @@ impl Shadow {
                     assigned.insert(s.as_u64(), got);
                 }
             }
-            let taken: std::collections::HashSet<NodeId> = assigned.values().flatten().copied().collect();
+            let taken: HashSet<NodeId> = assigned.values().flatten().copied().collect();
             for &l in light {
                 if !taken.contains(&nid(l)) {
                     rest.push(nid(l));
@@ -295,7 +298,7 @@ fn sync_children(doc: &mut BaseDocument, parent: NodeId, want: &[NodeId]) {
     if have == want {
         return;
     }
-    let keep: std::collections::HashSet<NodeId> = want.iter().copied().collect();
+    let keep: HashSet<NodeId> = want.iter().copied().collect();
     for &c in have.iter().filter(|c| !keep.contains(c)) {
         detach(doc, c);
     }

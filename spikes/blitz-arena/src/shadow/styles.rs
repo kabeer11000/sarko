@@ -19,7 +19,7 @@
 use super::{nid, Shadow};
 use blitz_dom::{ns, BaseDocument, LocalName, NodeData, NodeId, QualName};
 use std::borrow::Cow;
-use std::collections::HashMap;
+use super::HashMap;
 use std::hash::BuildHasher;
 
 #[derive(Default)]
@@ -202,19 +202,23 @@ fn set_text(doc: &mut BaseDocument, st: NodeId, text: &str) {
 /// Give the shadow root element `rid` one `sarko-c-<hash>` attribute per sheet of its tree,
 /// touching only the ones that changed (each change restyles the tree).
 fn sync_scope_attrs(doc: &mut BaseDocument, rid: NodeId, sheets: &[u64]) {
-    let want: Vec<String> = sheets.iter().map(|&h| attr_name(h)).collect();
-    let have: Vec<String> = doc
+    // The root's scope attributes as sheet hashes: nothing is formatted or allocated when they
+    // already match, the usual case (each distribute ends here).
+    let have: Vec<u64> = doc
         .get_node(rid)
         .and_then(|n| n.element_data())
-        .map(|e| e.attrs().iter().map(|a| a.name.local.to_string()).filter(|n| n.starts_with(PREFIX)).collect())
+        .map(|e| e.attrs().iter().filter_map(|a| a.name.local.strip_prefix(PREFIX).and_then(|h| u64::from_str_radix(h, 16).ok())).collect())
         .unwrap_or_default();
-    let qn = |name: &str| QualName::new(None, ns!(), LocalName::from(name));
-    let mut m = doc.mutate();
-    for name in have.iter().filter(|n| !want.contains(n)) {
-        m.clear_attribute(rid, qn(name));
+    if sheets.iter().all(|h| have.contains(h)) && have.iter().all(|h| sheets.contains(h)) {
+        return;
     }
-    for name in want.iter().filter(|n| !have.contains(n)) {
-        m.set_attribute(rid, qn(name), "");
+    let qn = |sheet: u64| QualName::new(None, ns!(), LocalName::from(attr_name(sheet)));
+    let mut m = doc.mutate();
+    for &h in have.iter().filter(|h| !sheets.contains(h)) {
+        m.clear_attribute(rid, qn(h));
+    }
+    for &h in sheets.iter().filter(|h| !have.contains(h)) {
+        m.set_attribute(rid, qn(h), "");
     }
 }
 
