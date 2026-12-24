@@ -751,12 +751,13 @@ fn page_table_grows() {
     let path = snap_path("table");
     let a = Arena::create().unwrap();
     // 16 KiB pages: the first table covers ~250 MiB, so an untouched large block (no memory
-    // until written) pushes the runs past it.
-    let pad: Vec<u8> = a.enter(|| Vec::with_capacity(if PAGE > 4096 { PAGE * PAGE } else { 0 }));
+    // until written) pushes the runs past it. Forgotten: it goes with the arena (a drop after
+    // the arena is unmapped would free into an unmapped slot).
+    let pad = a.enter(|| std::mem::ManuallyDrop::new(Vec::<u8>::with_capacity(if PAGE > 4096 { PAGE * PAGE } else { 0 }))).capacity();
     let live0 = unsafe { header(a.slot()).live };
     let v: Vec<Box<[u8; 1000]>> = a.enter(|| (0..40_000).map(|i| Box::new([i as u8; 1000])).collect());
     let h = unsafe { header(a.slot()) };
-    assert!(h.table != slot_base(a.slot()) + HEADER_SIZE && h.table_len * PAGE > pad.capacity() + (40 << 20), "table moved and covers the run pages");
+    assert!(h.table != slot_base(a.slot()) + HEADER_SIZE && h.table_len * PAGE > pad + (40 << 20), "table moved and covers the run pages");
     let root = a.enter(|| Box::into_raw(Box::new(v)) as usize);
     a.set_root(root);
     let a = a.hibernate(&path).unwrap().revive(&path).unwrap();
