@@ -27,6 +27,15 @@
 - Shared tree note: another session's uncommitted DirectComposition edits make sarko_content
   import dcomp.dll -> content processes die (0xc0000142) under win32k lockdown; told them.
 - CI 98ff99ae: port jobs name dav1d without pkg-config so macOS/iOS/Android checks reach our code.
+  Results in tasks/platform-ports.md (macOS: no arena_os/ipc os module; mobile: minifb pulls
+  Wayland). A background agent ports the arena layer to macOS on branch `macos-arena`
+  (worktree C:/sarko-wt/macos-arena, CI job macos-root runs `cargo test -p sarko` on macos-15);
+  merge it when green.
+- Process mode blockers (tasks/process2.md 5): bfcache now works sandboxed (066117e0: broker
+  files op::SNAP_FILE, content history via App::go); document.cookie cached per process with
+  CookiesChanged (69e751b4: 110.7 -> 12.5-24 us per read); engine store GC keeps engines saved
+  snapshots need (40c292d3). Left: media brokering and retained layers (files owned by the
+  perf/compositor session right now), scenes larger than the frame section, sarko-host.
 
 ## 2026-12-24 night (owner: health pass, perf, WPT; release by morning)
 - Released alpha-20261224-1 (01:47, SVG interfaces + merges) and alpha-20261224-2 (from 5031c6cf).
