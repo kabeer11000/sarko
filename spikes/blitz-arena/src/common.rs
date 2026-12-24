@@ -309,12 +309,13 @@ pub fn on_page_thread(f: fn()) -> bool {
 /// Windows: ASLR moves the main thread's stack per process and CreateThread takes no stack
 /// address, so the main thread switches onto a 32 MiB stack pinned at PAGE_STACK for `f` and
 /// back. The TEB's stack bounds follow (SpiderMonkey reads StackBase for its limit; SEH
-/// dispatch checks frames against them). The whole stack is committed: no guard-page growth,
-/// one no-access page below it catches an overflow. Falls back to the main stack if the
+/// dispatch checks frames against them). Only the top is committed, above a guard page: the
+/// kernel grows the stack from there as it does for any thread (committing all of it cost
+/// every process 32 MB), and the reserved bytes below catch an overflow. Falls back to the main stack if the
 /// address is taken (revived tabs then see a stale stack limit; tasks/aslr.md).
 #[cfg(windows)]
 pub fn on_page_thread(f: fn()) -> bool {
-    use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_NOACCESS, PAGE_READWRITE, VirtualAlloc};
+    use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_GUARD, PAGE_NOACCESS, PAGE_READWRITE, VirtualAlloc};
     const SIZE: usize = 32 << 20;
     const GUARD: usize = 64 << 10;
     static F: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
@@ -324,10 +325,14 @@ pub fn on_page_thread(f: fn()) -> bool {
         OK.store(std::panic::catch_unwind(|| early(f)).is_ok(), std::sync::atomic::Ordering::SeqCst);
     }
     let lo = PAGE_STACK;
+    // Committed at the start; the guard page sits right below.
+    const INIT: usize = 256 << 10;
+    let low = lo + SIZE - INIT;
     // Safety: reserve and commit fresh memory at a fixed address nothing else uses; a taken
     // address makes VirtualAlloc fail (null), never clobber.
     let mapped = unsafe {
-        !VirtualAlloc((lo - GUARD) as _, SIZE + GUARD, MEM_RESERVE, PAGE_NOACCESS).is_null() && !VirtualAlloc(lo as _, SIZE, MEM_COMMIT, PAGE_READWRITE).is_null()
+        !VirtualAlloc((lo - GUARD) as _, SIZE + GUARD, MEM_RESERVE, PAGE_NOACCESS).is_null() && !VirtualAlloc(low as _, INIT, MEM_COMMIT, PAGE_READWRITE).is_null()
+            && !VirtualAlloc((low - 4096) as _, 4096, MEM_COMMIT, PAGE_READWRITE | PAGE_GUARD).is_null()
     };
     if !mapped {
         return std::panic::catch_unwind(|| early(f)).is_ok();
@@ -335,7 +340,7 @@ pub fn on_page_thread(f: fn()) -> bool {
     let _ = F.set(f);
     let hi = lo + SIZE;
     let top = hi - 64; // 16-aligned, with room for the callee's shadow space
-    // Safety: switches rsp to our committed stack and the TIB bounds (gs:[8] StackBase,
+    // Safety: switches rsp to our stack (committed top, guard below) and the TIB bounds (gs:[8] StackBase,
     // gs:[0x10] StackLimit, TEB+0x1478 DeallocationStack) to match, calls `tramp`, and
     // restores all four from callee-saved registers. `tramp` never unwinds (catch_unwind).
     unsafe {
@@ -354,7 +359,7 @@ pub fn on_page_thread(f: fn()) -> bool {
             "mov gs:[0x10], r14",
             "mov gs:[0x1478], r15",
             hi = in(reg) hi,
-            lo = in(reg) lo,
+            lo = in(reg) low,
             dealloc = in(reg) lo - GUARD,
             top = in(reg) top,
             f = in(reg) tramp as extern "C" fn(),
