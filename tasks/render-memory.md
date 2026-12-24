@@ -120,3 +120,27 @@ pixel-identical cross-process (HN differs by design).
   browser.rs integration change (Renderer::new is synchronous).
 - The CPU path (vello_cpu) grows ~70 MB on its first frame (strip/coarse buffers and glyph
   atlas); not investigated.
+
+## Big-app process memory (2026-12-25)
+
+One tab, `bench --child-cmp` with SARKO_ARENA_STATS=1, and a VirtualQuery walk of a `--probe`:
+
+| page | private | tab arena | live in arena | after a JS collection: arena / live |
+|---|---|---|---|---|
+| Google Maps | 548 MB | 182 | 103 | 145 / 45 |
+| YouTube home | 746 | 301 | 133 | 240 / 72 |
+| GitHub repo | 468 | 140 | 87 | 126 / 65 |
+| Guardian | 495 | 108 | 62 | 95 / 43 |
+
+Blank page: 220 MB private with the GPU renderer, 44 MB with the CPU one (Vulkan and DX12 the
+same). Dropping the renderer after a big page frees only about 50 MB: the rest of the ~175 MB
+stays with the driver. Known caches (stencil, HTTP, images) are 10-40 MB.
+
+Done:
+- Page thread stack committed as it grows (6ebf7333): 32 MB -> 1.3 MB in every process.
+- Idle JS collection per tab (bb420690): 3 s after hiding, 10 s after load when shown.
+
+Open, by size:
+1. ~270 MB of process heap on Maps outside the arena: attribute it (heap walk or ETW).
+2. GPU baseline ~175 MB (driver); Maps also holds a 64 MB WebGL texture.
+3. Free large blocks and small-class lists keep 40-90 MB of arena after a collection.
