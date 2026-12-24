@@ -16,8 +16,17 @@
 - DLL updates revive now (5b4704ee): stderr named via __acrt_iob_func, unresolved code/rodata
   words left as stale; SARKO_TEST_DLL_UPDATE gate 0 lost. Animated-dot diff closed (wall-clock
   animation time, not a rebase bug).
-- Engine split: design tasks/engine-split.md (8b2d8ae4); phase 1 first slice: build id = PE link
-  stamp (57cda564). Next: phase 2 IPC Hello handshake; phases 3+ wait on section 9 decisions.
+- Engine split (tasks/engine-split.md; owner delegated section 9 decisions, defaults taken):
+  build id = PE link stamp (57cda564) / ELF GNU build-id note (e541024d); frozen header prefix +
+  arena::peek_writer (46cf7185); IPC Hello + unknown tags ignored (44c6404d); kept engines in
+  <tabs>/engines/<id>/ revive older builds' tabs, with a spare per old engine at restore: 4.0 ms
+  hand-over (ba1c768d, 8346ba9c). bench --quick vs 091441Z: revive/hibernate within noise on C:
+  (E: contended by another session's build). Next: release shipping sarko_content (5.3), phase 3
+  cut (touches engine.rs/browser.rs: coordinate), process mode default (phase 6).
+- Gate fix 85ed9cec: windowed gate misread slot:stamp session entries as reloads.
+- Shared tree note: another session's uncommitted DirectComposition edits make sarko_content
+  import dcomp.dll -> content processes die (0xc0000142) under win32k lockdown; told them.
+- CI 98ff99ae: port jobs name dav1d without pkg-config so macOS/iOS/Android checks reach our code.
 
 ## 2026-12-24 night (owner: health pass, perf, WPT; release by morning)
 - Released alpha-20261224-1 (01:47, SVG interfaces + merges) and alpha-20261224-2 (from 5031c6cf).
