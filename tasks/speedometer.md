@@ -598,3 +598,20 @@ CodeMirror 1.7x, TipTap 1.9x.
 
 innerHTML fast path (2026-12-25, vendor/blitz-html/src/fast_inner.rs): jQuery 886 -> 640 ms,
 ES6-Webpack-Complex 197 -> 148 ms. Plain well-formed markup only; everything else is html5ever.
+
+## Frame cost (lead, 2026-12-25)
+Sync vs async per step (bench --only speedometer --quick; total | sync | async ms): Lit-Complex
+Adding100Items 93 | 18 | 75 before 42df6834, jQuery CompletingAllItems 423 | 418 | 6. Component
+suites lose in the async frame after DOM mutations; jQuery in the sync JS/DOM work (innerHTML
+fast path: other session, 65ce66fd).
+- Landed 42df6834: Shadow::distribute was ~38 ms of the Lit-Complex run (SipHash over node-id
+  keys, scope attribute names formatted on every call). Lit-Complex suite 164-191 -> 133-140 ms,
+  DeletingAllItems async 32-36 -> 17-19 ms.
+- Ruled out: Windows timer resolution (timeBeginPeriod(1) in the child: score 2.56-2.66 both ways).
+- Forced reflows in Lit: 8 per run (SARKO_FORCED_LOG=1, SARKO_LOG=dom=info, and
+  SARKO_CHILD_STDERR=<file> to keep the child's stderr); two big ones (29 + 32 ms, one turn) at
+  suite start, likely the app load. Script-forced style reaches through `styleProxy`
+  (webstd/dom.js getComputedStyle) as scripted Proxy get traps (~6% of samples).
+- Open: the whole-suite profile includes app load (ensure_ctx 18%, script_arrived 13%), so it
+  cannot attribute the timed steps. Next: sample only inside the timed steps (the runner's
+  performance marks) to split each step's async time into rAF callbacks, style, layout, paint.

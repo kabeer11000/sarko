@@ -301,6 +301,13 @@ fn spawn_child(args: &[String]) -> (Value, f64) {
     let out = std::process::Command::new(std::env::current_exe().unwrap()).args(args).output();
     let wall = ms(t);
     let Ok(out) = out else { return (json!({ "error": "spawn failed" }), wall) };
+    // SARKO_CHILD_STDERR=<file>: keep every child's stderr (logs such as SARKO_FORCED_LOG).
+    if let Some(path) = std::env::var_os("SARKO_CHILD_STDERR") {
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = f.write_all(&out.stderr);
+        }
+    }
     let stdout = String::from_utf8_lossy(&out.stdout);
     match stdout.lines().find_map(|l| l.strip_prefix("CHILD ")).and_then(|l| serde_json::from_str(l).ok()) {
         Some(v) => (v, wall),
