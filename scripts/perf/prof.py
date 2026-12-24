@@ -69,8 +69,13 @@ def main():
         return cache[a]
 
     selfc, incl, n = Counter(), Counter(), 0
+    base = 0x140000000
     for line in open(args[1]):
-        st = [sym(int(x, 16)) for x in line.split()]
+        if line.startswith('base '):
+            base = int(line.split()[1], 16)
+            continue
+        # Exe addresses back to the map's preferred base; DLL and JIT addresses stay as they are.
+        st = [sym(a - base + 0x140000000 if base <= a < base + (1 << 30) else a) for a in (int(x, 16) for x in line.split())]
         if not st:
             continue
         if focus:

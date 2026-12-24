@@ -193,7 +193,7 @@ fn selftest_run(app: &mut App, child: bool) {
         let secs = std::env::var("PROBE_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(25);
         // PROBE_PROF=<file>: sample this thread (src/prof.rs) for PROBE_PROF_SECS (default
         // PROBE_SECS) and write the stacks from a helper thread, so a hung loop is caught too.
-        if let (Ok(path), Some(p)) = (std::env::var("PROBE_PROF"), blitz_arena::prof::Prof::start()) {
+        if let Some((path, p)) = std::env::var("PROBE_PROF").ok().and_then(|path| Some((path, blitz_arena::prof::Prof::start()?))) {
             let n = std::env::var("PROBE_PROF_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(secs);
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_secs(n));
@@ -360,7 +360,8 @@ fn selftest_run(app: &mut App, child: bool) {
         if std::env::var("PROBE_TEXT").is_ok() {
             println!("text: {}", text.split_whitespace().take(400).collect::<Vec<_>>().join(" "));
         }
-        return;
+        // Exit like the other modes: dropping `app` with page fetches in flight can segfault.
+        std::process::exit(0);
     }
     if std::env::args().any(|a| a == "--revive-probe") {
         // revive-quality: real sites before/after hibernation (src/revive_probe.rs).

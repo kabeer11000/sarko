@@ -1,8 +1,8 @@
 //! Native sampling profiler for one thread (Windows x64). `Prof::start()` samples the calling
 //! thread about every millisecond from a helper thread (suspend, read the context, walk the
 //! stack with the x64 unwind tables, resume); `finish(path)` writes one line per sample with
-//! the return addresses, innermost first, in hex. scripts/perf/prof.py symbolizes them with the
-//! exe's linker map (the exe is built without ASLR, so addresses match the map) and prints
+//! the return addresses, innermost first, in hex, after a `base <hex>` line with the exe's load
+//! address. scripts/perf/prof.py symbolizes them with the exe's linker map and prints
 //! self and inclusive tops. Used by bench `--only cmp` with SARKO_PROF=<dir> (tasks/perf2.md).
 //!
 //! The helper thread never allocates while the target is suspended (the target may hold the
@@ -23,6 +23,7 @@ mod imp {
     const DEPTH: usize = 48;
     const MAX_SAMPLES: usize = 200_000;
 
+    #[must_use = "the sampler thread runs until finish()"]
     pub struct Prof {
         stop: Arc<AtomicBool>,
         worker: JoinHandle<Vec<[u64; DEPTH]>>,
@@ -129,6 +130,10 @@ mod imp {
             self.stop.store(true, Relaxed);
             let v = self.worker.join().unwrap_or_default();
             let mut f = std::io::BufWriter::new(std::fs::File::create(path)?);
+            // The exe's load address (ASLR), for prof.py to map samples onto the linker map.
+            // SAFETY: a null name asks for the calling process's exe module.
+            let exe = unsafe { windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null()) };
+            writeln!(f, "base {:x}", exe as usize)?;
             for s in &v {
                 let line: Vec<String> = s.iter().take_while(|&&a| a != 0).map(|a| format!("{a:x}")).collect();
                 writeln!(f, "{}", line.join(" "))?;
