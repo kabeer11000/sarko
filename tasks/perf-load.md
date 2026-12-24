@@ -542,3 +542,16 @@ A/B, same binary, interleaved, gate --sites guardian (SARKO_IMAGE_SIZE=0 is the 
 load 2539 -> 1245 ms (median of 3; old 2.3-4.9 s, new 1.22-1.28 s), fcp 2013 -> 567 ms,
 private memory unchanged (~810 MB both; higher than 2026-12-23's ~560 MB for reasons outside
 this change). Off Windows `size` returns None (old path) until an AVIF `ispe` parse is needed.
+
+## 2026-12-25: the Reddit gate row is not like-for-like (lead)
+Replaying site-archives/reddit through the gate proxy into `browser --probe` (helper:
+C:/sarko-build/lead-scratch/replay-probe.mjs, `node replay-probe.mjs <site> <url> <exe> K=V...`):
+the archived /r/rust/ is Reddit's JS challenge (`solution` = token twice, `form.requestSubmit()`
+on DOMContentLoaded); sarko solves it and loads the real page (41 scripts, 586 KB), whose
+`<reputation-recaptcha sdk-load-timeout=1500>` then swaps the document for a "Reddit - Prove your
+humanity" reCAPTCHA wall (3 scripts, 112 MB arena). So sarko's 4.2 s load is the page plus a
+bot wall, against Edge's 1.3 s for the page alone. Next: find what the reputation check rejects
+(reCAPTCHA token request under replay, or a fingerprint sarko lacks) before using the row.
+Fixed on the way: `--probe` never followed form submissions or link activations
+(input::queue_navigation was drained only by the windowed loop), so headless probes of sites
+with such bot checks stayed on the challenge.

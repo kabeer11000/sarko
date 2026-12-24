@@ -209,6 +209,11 @@ fn selftest_run(app: &mut App, child: bool) {
         while t0.elapsed() < Duration::from_secs(secs) {
             app.pump_network();
             app.tick_js();
+            // Form submissions and link activations go to the shell, as in the browser loop
+            // (bot checks such as Reddit's submit a form on load).
+            if let Some((i, url)) = app.take_navigation() {
+                app.load(i, url, true);
+            }
             // Paint like the browser loop does (first-paint gate, animations advance per frame).
             if app.content_dirty {
                 app.content_dirty = false;
