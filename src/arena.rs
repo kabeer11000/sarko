@@ -93,6 +93,12 @@ struct Header {
 const _: () = assert!(std::mem::offset_of!(Header, version) == 8 && std::mem::offset_of!(Header, platform) == 16);
 const _: () = assert!(std::mem::offset_of!(Header, build_id) == 24 && std::mem::offset_of!(Header, code_addr) == 32);
 
+/// The `build_id` the binary at `path` will have when it runs (its link stamp), without
+/// running it; None where the OS has no stamp for it (ipc/engines.rs).
+pub fn file_build_id(path: &std::path::Path) -> Option<u64> {
+    os::file_stamp(path)
+}
+
 /// Who wrote a snapshot, from its frozen header prefix.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Writer {

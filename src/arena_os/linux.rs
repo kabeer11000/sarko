@@ -283,9 +283,55 @@ pub(super) fn image() -> (usize, usize) {
     (&raw const __executable_start as usize, &raw const _end as usize)
 }
 
-/// ponytail: no link stamp read yet (`build_id` falls back to the file's size and mtime); read
-/// the ELF/Mach-O build-id note when ports ship updates.
+/// Our image's GNU build-id note (the linker's hash of the output), folded to 64 bits: the same
+/// after a copy or a re-download, different for every link. None if the linker wrote none
+/// (`build_id` then uses the file's size and mtime).
 pub(super) fn image_stamp() -> Option<u64> {
+    let (lo, hi) = image();
+    // Safety: our own mapped image from its ELF header to `_end` (non-PIE: linked addresses).
+    let b = unsafe { std::slice::from_raw_parts(lo as *const u8, hi - lo) };
+    gnu_build_id(b, false)
+}
+
+/// `image_stamp` of the ELF file at `path`, without running it.
+pub(super) fn file_stamp(path: &std::path::Path) -> Option<u64> {
+    use std::io::Read;
+    let mut b = Vec::new();
+    // The notes sit in the first pages, after the program headers.
+    std::fs::File::open(path).ok()?.take(64 << 10).read_to_end(&mut b).ok()?;
+    gnu_build_id(&b, true)
+}
+
+/// The NT_GNU_BUILD_ID note of the ELF64 image in `b`, laid out as in the file (`file`) or as
+/// mapped from its first PT_LOAD.
+fn gnu_build_id(b: &[u8], file: bool) -> Option<u64> {
+    let u16_at = |o: usize| Some(u16::from_le_bytes(b.get(o..o + 2)?.try_into().ok()?) as usize);
+    let u32_at = |o: usize| Some(u32::from_le_bytes(b.get(o..o + 4)?.try_into().ok()?) as usize);
+    let u64_at = |o: usize| Some(u64::from_le_bytes(b.get(o..o + 8)?.try_into().ok()?) as usize);
+    if b.get(0..5)? != b"\x7fELF\x02" {
+        return None;
+    }
+    let (phoff, phsize, phnum) = (u64_at(0x20)?, u16_at(0x36)?, u16_at(0x38)?);
+    let ph = |i: usize| phoff + i * phsize;
+    let load0 = (0..phnum).find(|&i| u32_at(ph(i)) == Some(1)).and_then(|i| u64_at(ph(i) + 16))?;
+    for i in 0..phnum.min(64) {
+        if u32_at(ph(i))? != 4 {
+            continue; // PT_NOTE only
+        }
+        let at = if file { u64_at(ph(i) + 8)? } else { u64_at(ph(i) + 16)?.checked_sub(load0)? };
+        let end = at + u64_at(ph(i) + 32)?;
+        let mut o = at;
+        while o + 12 <= end {
+            let (namesz, descsz, kind) = (u32_at(o)?, u32_at(o + 4)?, u32_at(o + 8)?);
+            let name = o + 12;
+            let desc = name + (namesz + 3) / 4 * 4;
+            if kind == 3 && b.get(name..name + namesz)? == b"GNU\0" {
+                // FNV-1a over the id bytes.
+                return Some(b.get(desc..desc + descsz)?.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &x| (h ^ x as u64).wrapping_mul(0x100_0000_01b3)));
+            }
+            o = desc + (descsz + 3) / 4 * 4;
+        }
+    }
     None
 }
 

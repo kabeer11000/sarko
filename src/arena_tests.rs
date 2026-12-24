@@ -329,6 +329,16 @@ fn revive_in_copied_exe() {
     assert!(out.status.success() && text.contains("CHILD OK"), "child failed:\n{text}");
 }
 
+/// The id read from the exe file is the id the running exe reports (engine store lookups rely
+/// on it). Linux: needs the linker's GNU build-id note (CI asserts it is there).
+#[test]
+fn file_build_id_matches_running() {
+    let id = super::file_build_id(&std::env::current_exe().unwrap());
+    if cfg!(any(windows, target_os = "linux")) {
+        assert_eq!(id, Some(super::build_id()));
+    }
+}
+
 /// The frozen header prefix names the writer of a snapshot.
 #[test]
 fn peek_writer_reads_prefix() {

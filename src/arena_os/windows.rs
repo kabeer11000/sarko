@@ -228,6 +228,24 @@ pub(super) fn image_stamp() -> Option<u64> {
     }
 }
 
+/// `image_stamp` of the PE file at `path`, without loading it.
+pub(super) fn file_stamp(path: &Path) -> Option<u64> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = File::open(path).ok()?;
+    let mut dos = [0u8; 64];
+    f.read_exact(&mut dos).ok()?;
+    let pe = u32::from_le_bytes(dos[0x3c..0x40].try_into().ok()?) as u64;
+    let mut h = [0u8; 24 + 60];
+    f.seek(SeekFrom::Start(pe)).ok()?;
+    f.read_exact(&mut h).ok()?;
+    if &h[0..4] != b"PE\0\0" {
+        return None;
+    }
+    let stamp = u32::from_le_bytes(h[8..12].try_into().ok()?) as u64;
+    let size = u32::from_le_bytes(h[24 + 56..24 + 60].try_into().ok()?) as u64;
+    Some(stamp << 32 | size)
+}
+
 /// Loaded modules other than our exe: (lowercase file name, base, size, PE TimeDateStamp).
 /// System DLLs load at a new base every boot; a snapshot records where they were so a revive
 /// can move arena pointers into them (arena_rebase.rs). Allocates: call outside arenas.

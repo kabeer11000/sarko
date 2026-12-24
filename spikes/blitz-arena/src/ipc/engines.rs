@@ -2,8 +2,8 @@
 //! `<data>/engines/<engine id>/`, so a tab hibernated by an older build revives in the process
 //! that build's code expects instead of reloading after an update.
 //!
-//! The engine id is the content binary's `arena::build_id`, read here from the file without
-//! running it: PE TimeDateStamp and SizeOfImage (arena_os/windows.rs `image_stamp`).
+//! The engine id is the content binary's `arena::build_id`, read from the file without running
+//! it (`arena::file_build_id`: the PE link stamp, or the ELF GNU build-id note).
 
 use std::path::{Path, PathBuf};
 
@@ -11,29 +11,8 @@ use std::path::{Path, PathBuf};
 pub const KEEP: usize = 3;
 
 /// The engine id of the binary at `path`, as its process will report it.
-#[cfg(windows)]
 pub fn file_engine_id(path: &Path) -> Option<u64> {
-    use std::io::{Read, Seek, SeekFrom};
-    let mut f = std::fs::File::open(path).ok()?;
-    let mut dos = [0u8; 64];
-    f.read_exact(&mut dos).ok()?;
-    let pe = u32::from_le_bytes(dos[0x3c..0x40].try_into().ok()?) as u64;
-    let mut h = [0u8; 24 + 60];
-    f.seek(SeekFrom::Start(pe)).ok()?;
-    f.read_exact(&mut h).ok()?;
-    if &h[0..4] != b"PE\0\0" {
-        return None;
-    }
-    let stamp = u32::from_le_bytes(h[8..12].try_into().ok()?) as u64;
-    let size = u32::from_le_bytes(h[24 + 56..24 + 60].try_into().ok()?) as u64;
-    Some(stamp << 32 | size)
-}
-
-/// ponytail: no store off Windows yet (build ids there come from file metadata, which a copy
-/// changes); read the ELF build-id note when Linux ships process mode updates.
-#[cfg(not(windows))]
-pub fn file_engine_id(_path: &Path) -> Option<u64> {
-    None
+    crate::arena::file_build_id(path)
 }
 
 fn dir(store: &Path, id: u64) -> PathBuf {
