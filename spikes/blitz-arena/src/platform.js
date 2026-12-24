@@ -1611,9 +1611,39 @@
     }
     delete EP[p];
   }
-  // SVG <a> and <use> keep href.
-  const href = { get() { return this.getAttribute('href') || this.getAttribute('xlink:href') || ''; }, set(v) { this.setAttribute('href', v); }, configurable: true };
-  if (globalThis.SVGElement && !Object.getOwnPropertyDescriptor(globalThis.SVGElement.prototype, 'href')) Object.defineProperty(globalThis.SVGElement.prototype, 'href', href);
+  // SVG reflects these strings as SVGAnimatedString, one object per element and attribute
+  // (https://svgwg.org/svg2-draft/types.html#InterfaceSVGAnimatedString). Nothing animates the
+  // values yet, so animVal is baseVal.
+  const illegal = Symbol('SVGAnimatedString');
+  class SVGAnimatedString {
+    #el; #name;
+    constructor(key, el, name) {
+      if (key !== illegal) throw new TypeError('Illegal constructor');
+      this.#el = el; this.#name = name;
+    }
+    // href falls back to the old xlink:href, and writes go to whichever the element has.
+    #attr() {
+      const n = this.#name;
+      return n === 'href' && !this.#el.hasAttribute(n) && this.#el.hasAttribute('xlink:href') ? 'xlink:href' : n;
+    }
+    get baseVal() { return this.#el.getAttribute(this.#attr()) || ''; }
+    set baseVal(v) { this.#el.setAttribute(this.#attr(), String(v)); }
+    get animVal() { return this.baseVal; }
+    get [Symbol.toStringTag]() { return 'SVGAnimatedString'; }
+  }
+  Object.defineProperty(globalThis, 'SVGAnimatedString', { value: SVGAnimatedString, writable: true, configurable: true });
+  const made = new WeakMap();
+  const animated = (P, prop, name) => Object.defineProperty(P.prototype, prop, {
+    get() {
+      let m = made.get(this);
+      if (m === undefined) made.set(this, m = Object.create(null));
+      return m[name] || (m[name] = new SVGAnimatedString(illegal, this, name));
+    },
+    configurable: true, enumerable: true,
+  });
+  animated(SVGElement, 'className', 'class');
+  for (const c of ['A', 'FEImage', 'Filter', 'Gradient', 'Image', 'MPath', 'Pattern', 'Script', 'TextPath', 'Use']) animated(globalThis[`SVG${c}Element`], 'href', 'href');
+  animated(globalThis.SVGAElement, 'target', 'target');
 })();
 
 (function () {

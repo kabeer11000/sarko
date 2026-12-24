@@ -782,6 +782,19 @@ body { font-family: sans-serif; margin: 20px }
         rejects(res('application/wasm', 404)),
       ]).then((v) => v.every(Boolean));
     })()),
+    // SVG className and href are SVGAnimatedStrings over the attributes.
+    later('SVGAnimatedString: svg className and href', Promise.resolve().then(() => {
+      const ns = 'http://www.w3.org/2000/svg';
+      const s = document.createElementNS(ns, 'svg'), u = document.createElementNS(ns, 'use');
+      s.setAttribute('class', 'a b');
+      u.setAttribute('xlink:href', '#x');
+      const c = s.className;
+      u.href.baseVal = '#y';
+      s.className.baseVal = 'c';
+      return c instanceof SVGAnimatedString && c === s.className && c.animVal === 'c' && s.getAttribute('class') === 'c' && s.classList.contains('c')
+        && u.getAttribute('xlink:href') === '#y' && !u.hasAttribute('href') && u.href.baseVal === '#y'
+        && document.createElement('div').className === '';
+    })),
     // Worker messages are trusted MessageEvents both ways (origin '', source null); the worker's
     // navigator reports the window's values (Cloudflare's challenge worker checks all of these).
     later('worker: trusted MessageEvents, WorkerNavigator matches navigator', new Promise((res) => {
