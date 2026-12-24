@@ -357,3 +357,21 @@ Gates (same exe, SARKO_BINDINGS unset and =gen, SpiderMonkey): `--jstest` 44/44 
 `--jsrevive` PASS both (child now also checks parentNode/firstChild/nodeName/nodeType/
 getAttribute after the cross-process revive); `--selftest` tab 0 and tab 2 pixel-identical
 (tab 1 HN differs by design); `--wpt dom/` 174/193 both (dom/nodes is not vendored).
+
+## Events as native bindings (planned 2026-12-24, not started)
+
+Owner rule (web-standards.md "Spec discipline"): native implementations, JS only as thin
+bindings. Event interfaces are still JS (`Event`/dispatch in src/prelude.js, subclasses in
+webstd/events.js; 2026-12-24 added readonly prototype accessors there as a stopgap).
+
+The generator cannot express them yet: every op takes `this` as a DOM node id. Needed, in order:
+1. A non-node reflector class for events (reserved slot: arena pointer to the event record),
+   traced and finalized with the realm; hibernation check: record in the tab arena, class static.
+2. gen.mjs: `constructor(DOMString type, optional XInit init)`, `dictionary` with inheritance and
+   defaults, `any`, `double`, `long`. JS subclassing (`class X extends CustomEvent`) must work
+   (constructor honours new.target's prototype).
+3. `Event` record natively, with dispatch writing target/currentTarget/eventPhase/relatedTarget
+   into it (today prelude.js assigns JS properties).
+4. Subclasses (UIEvent .. TouchEvent) from IDL; delete the `kinds` table in events.js.
+Verify: uievents + dom/events WPT before/after, jstest, --jsrevive with a live event held across
+hibernation, `bench --only dom`, per-tab arena size.

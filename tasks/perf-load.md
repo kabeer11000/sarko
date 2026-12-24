@@ -509,6 +509,28 @@ thread busy).
   The rest needs compositor-driven transform/opacity animations (compositor H1/H2: no restyle,
   no repaint, no vello encode per frame).
 
+## 2026-12-24 evening: first-load latency (Wikipedia replay)
+
+Three fixes, all outside the JS engine and layout:
+- media::warm(): the decoder probe (Media Foundation start) runs on a thread at browser startup.
+  The first canPlayType had joined it from the page thread: ~90 ms of Wikipedia's load.
+- The windowed browser now sets the Fetcher waker (only the embed host and the broker did): a
+  response no longer waits for the next 16 ms loop turn.
+- Boot-script stencils are persisted to <data>/js like page scripts: no recompile on the first
+  page of each new process.
+- prof.rs writes a `base <hex>` line; prof.py rebases (ASLR had broken symbolization).
+
+Measured (release, C:/sarko-build/perf, GTX 1070; base = same tree without the three fixes):
+- Fresh profile, 9 alternating runs: load median 696 -> 506 ms (ranges 640-731 vs 480-524).
+- Warm profile (second launch on), 7 runs: Wikipedia 503 -> 281 ms; GitHub 865 -> 731 ms (5).
+- Idle CPU: warm profile unchanged (GitHub 21 -> 16, Wikipedia 0 -> 5 ms/s, noise). Fresh
+  profile on the gate is higher (github ~16 -> ~40, mdn ~13 -> ~30 ms/s): the stencil writer
+  runs 2 s after the last compile, inside the gate's idle window. Once per build for users;
+  SARKO_STENCIL_DISK=0 brings it back to base. Accepted.
+- Gates: --selftest, --jstest 106/0, --stencil, --media, --jsrevive; see below for the rest.
+- Not done: script preload (saves at most the parse time); ensure_ctx is ~54 ms per new
+  document with a cold stencil cache.
+
 ## 2026-12-24 late: AVIF/HEIF/JXL decoded at arrival on the page thread (lead)
 Profile (PROBE_PROF, Guardian 5 s): 27% of page-thread time was `imagecodec::wic` CopyPixels under
 `NetHandler::bytes`. PNG/JPEG/GIF/WebP stayed encoded (size from the header, decoded at paint on

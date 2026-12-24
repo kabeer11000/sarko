@@ -573,3 +573,25 @@ earlier scores were inflated by steps that did no work; these are the honest num
   builds: check that those deletes really happen (`.destroy` click()).
 - Detached nodes script touched live as long as the tab (reflectors are strong); weak
   reflectors with expando preservation would let them go.
+
+## Status 2026-12-24
+
+sarko 5.49 (`bench --only speedometer --quick`, 20/20 suites, windowed GPU, 1 iteration) against
+Edge 19.4 +- 6.6 (`edge.mjs --speedometer 3`, headless) on the same laptop; other work was running
+during the Edge run. The 1.09 / 7.01 pair from 15 December is obsolete on both sides.
+
+Worst ratios (sarko ms / Edge ms): Lit-Complex 280/23 (12x), jQuery 890/161 (5.5x),
+WebComponents 130/25 (5x), ES6-Complex 199/46, Svelte 69/16, Stockcharts 527/122 (4.3x). Best:
+CodeMirror 1.7x, TipTap 1.9x.
+
+- Lit-Complex: Adding100Items async 136 ms (Edge 12), DeletingAllItems async 95 ms (Edge 2). Style
+  resolution is about 30% of page-thread samples; inside it `StrongRuleNode::ensure_child` is 26%.
+  The "carrier removal moves the shadow sheet" explanation above no longer happens: instrumented,
+  zero moves in a run. Next: per-step profile of DeletingAllItems (what restyles), then per
+  shadow root cascade data.
+- jQuery: all in Sync (innerHTML re-renders the list on each change). `set_inner_html` is about
+  40% of the non-idle samples (html5ever tokenizer plus tree building); the rest is JS.
+  Tried and dropped: feeding the parser one tendril instead of the byte decoder (882-904 ms
+  before, 883-897 after).
+- Ruled out: SpiderMonkey nursery 4 MB against 32 MB, thin LTO (about 1%, exe +11%), arena
+  commit/query syscalls (under 3%, JIT code pages).

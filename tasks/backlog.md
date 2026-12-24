@@ -11,7 +11,7 @@ linked task files; this file is the index.
   path (not --probe): DM box, comment box, search; log key events and activeElement.
 - [todo] P0 Google Workspace (Docs, Sheets, Gmail, Calendar) and other everyday web apps are
   painfully slow and broken. Triage against Edge: missing APIs (JS errors), perf hotspots.
-- [todo] P0 Missing table DOM APIs: HTMLTableElement insertRow/deleteRow/createTHead/
+- [done] P0 (checked 2026-12-24: html/semantics/tabular-data 157/163; rest is layout) Missing table DOM APIs: HTMLTableElement insertRow/deleteRow/createTHead/
   createTBody/createTFoot/createCaption/tBodies/rows, HTMLTableRowElement insertCell/deleteCell/
   cells/rowIndex/sectionRowIndex, HTMLTableCellElement cellIndex. Verify insertAdjacentElement/
   insertAdjacentText (owner reports breakage). Then diff the IDL table against implemented members.
@@ -163,6 +163,12 @@ Measured with the bench + corpus, not by feel:
 - [todo] P1 Content Security Policy, X-Frame-Options, sandboxed iframes
 
 ## Rendering and performance
+- [todo] P1 Page layers rendered in a frame that overflows vello's buffers keep wrong pixels
+  (missing text). `GpuRender::overflowed` (render_gpu.rs) clears `Held` but neither the
+  compositor's item textures (render_compose.rs) nor `render_layers::State`, so the repaint
+  sends those items as unchanged. Repro: remove `.without_layers()` in anim/partial_check.rs,
+  build, `SARKO_PARTIAL_DEBUG=1 SARKO_ANIM_LAYER=0 browser --selftest --anim`: the pulse check
+  differs by tens of thousands of pixels; passes with `SARKO_LAYERS=0`. Seen offscreen only.
 - [wip] P0 sarko vs Edge main-thread perf (scroll/hover/idle fixed; open: CSS animations on the compositor, first paint, window named lookups) -- perf2.md
 - [wip] P0 page load / idle vs Edge (perf-load): named access off the full matcher, shared shadow sheets, no frame when nothing changed; Reddit idle 501 -> 67 ms/s (Edge 222), load 9.5 -> 6.5 s (Edge 1.3); open: forced reflows during load, whole-document tag/name queries -- perf-load.md
 - [wip] P0 Locked frame rate while scrolling/animating: rAF per display refresh (done), frame trace + bench --only scroll (done); open: render-thread CPU, paint generation, tiles, compositor animations, async scroll -- compositor.md
@@ -185,7 +191,7 @@ Measured with the bench + corpus, not by feel:
 - [todo] P2 Multi-threaded style (Stylo parallel traversal) once the statics story allows it:
   design first (per-tab style workers allocating into the tab arena; blitz-statics.md keeps
   StyleThreading::Sequential today)
-- [todo] P0 Speedometer 3.1: sarko 1.09 vs Edge 7.0 (17/20 suites run) -- speedometer.md.
+- [todo] P0 Speedometer 3.1: sarko 5.5 vs Edge 19.4 (2026-12-24, 20/20 suites) -- speedometer.md "Status 2026-12-24".
   Hotspots for perf streams: (1) Element.querySelector re-parses the selector and walks the
   whole document per call (28-33% of TodoMVC-Complex samples): parsed-selector cache per
   document (arena), #id/.class/tag fast paths, scope-rooted walk; (2) style damage compares
@@ -211,7 +217,12 @@ Measured with the bench + corpus, not by feel:
   the exit path (a `blitz_dom` ImageHandler's `Sender<DocumentEvent>` dropped after its arena
   is gone), then js_sm's crash reporter deadlocks in `Backtrace::force_capture()` and the
   process never ends (repro: corpus pass 1, google.com/youtube.com/apple.com loaded 20 s then
-  `std::process::exit`; the browser's own exit with loading tabs likely hits it). Two fixes:
+  `std::process::exit`; the browser's own exit with loading tabs likely hits it). 2026-12-24:
+  the random `--probe` segfault (about 4 in 12 on 163.com) was this drop plus a sampler that
+  `--probe` started on every run; both fixed in the probe path (16/16 clean). The window close
+  path still drops `app` (and drops `statics` first, unlike `--headless`): check with
+  `--headless` + CDP close while loading; do not just skip the drop before checking that
+  pending snapshot writes are waited for. Two fixes:
   no backtrace symbolization in the reporter during exit (or a timeout), and drop/forget
   in-flight handlers before exit. The corpus children now end with TerminateProcess.
 - [todo] P1 `<link>` load/error events inside iframes (engine.rs resource_done is top-only).
@@ -220,7 +231,10 @@ Measured with the bench + corpus, not by feel:
   deadlock as above.
 - [todo] P0 Crash: `invalid SlotMap key used @ vendor/blitz-dom/src/layout/mod.rs:215`
   (`LayoutPassState::node_from_id` gets a stale taffy NodeId, likely a hoisted out-of-flow child
-  removed from the DOM). Repro: `corpus tests/corpus/tranco-top500.txt out 163.com britannica.com zoho.com`.
+  removed from the DOM). 2026-12-24: dropped boxes now leave the hoisted list (test
+  layout_after_dropping_a_hoisted_box), but the panic did not reproduce before or after on
+  zoho/britannica/163, so not confirmed closed. 163.com and zoho.com also hang or segfault
+  now and then (both builds); not investigated. Repro: `corpus tests/corpus/tranco-top500.txt out 163.com britannica.com zoho.com`.
 - [todo] P1 Crash: image decode panics on a 58 MB allocation (`TryReserveError` in
   image-0.25.10 metadata/cicp.rs:1186, CICP conversion); must fail the image, not the tab.
   Repro: `corpus ... out time.com`.
@@ -281,3 +295,76 @@ Measured with the bench + corpus, not by feel:
   quality-gates.md
 - [todo] P1 CI: GitHub Actions running scripts/check.sh on Windows (network tests opt-in)
 - [todo] P2 Docs: architecture overview with diagrams for contributors
+
+## Owner reports, 2026-12-24 (logged, not started; owner: ignore for now)
+
+three.js demo and Google, console output:
+- Google: `ReferenceError: solveSimpleChallenge is not defined` from a `new Function` body
+  (prelude line 194, lifecycle dispatch): an inline handler or Function body cannot see a global.
+- Google xjs `_.Kia`: `TypeError: can't access property "insertRule", a is null` (4x), from
+  `__sarko_fire`: `style.sheet` / `styleSheet` is null on a created <style>.
+- `PerformanceObserver: entry type 'longtask' is not supported` (warn only).
+- three.js WebGL: GLSL front end fails on `const in` parameter qualifiers (SkyNoiseShader,
+  SkyShader, PMREMGGXConvolution, PMREMGGXIntegration: "expected ... found In"), and
+  "uniforms declared after the first function are not supported".
+- three.js GLTFLoader: `Couldn't load texture blob:https://threejs.org/...` (4 textures).
+- A worker ran out of memory (`[worker] out of memory`, then `{"type":"error","id":30}`).
+
+- [todo] P2 `cargo test -p blitz-dom --lib`: layout::inline::edge_tests::{edges_do_not_break_words,
+  white_space_collapses_across_edges} fail on master (checked 2026-12-24 without local changes);
+  no gate runs these tests.
+
+### Owner reports, 2026-12-24 evening (preview build C:\sarko-build\preview; log only, fix with the WPT and performance work)
+
+- [todo] P0 Instagram login stops at two-factor: the URL reaches `/accounts/login/two_factor`
+  but that screen never renders (the button keeps spinning). Owner: a release about two weeks
+  old showed it, so bisect the alpha releases. Nothing in the browser log (page console is not
+  logged by default): reproduce with `SARKO_LOG=page-console=info,js=info`. The same
+  screenshot also has a full-width pink horizontal line across the page (painting artifact?).
+- [todo] P0 Gmail apps launcher (ogs.google.com iframe): every app icon is a solid black
+  square and the frame has a black border; labels and the account avatar paint. Logged out, the
+  widget URL renders blank in both the old and new build, so it needs a signed-in repro.
+- [done] P1 `SVGAnimatedString` was missing (the owner saw an error naming it). Fixed 2026-12-24:
+  SVG `className`, `href` and `<a>.target` return it (platform.js, jstest). `animVal` is
+  `baseVal`: SMIL does not animate these.
+- [ok] Owner: opening Google Workspace is noticeably faster on this build.
+- [todo] P0 (adds to "General browsing feels slow and janky") Owner on the same build: "still
+  laggy but significantly less than before". Measure with the Gmail tab open: it showed a
+  1459 MB arena (11 tabs, 8 hibernated) in the owner's screenshot, far past the low-memory goal
+  and a likely part of the lag (a 700 MB snapshot file was on disk at the same time).
+- [todo] P0 Per-tab memory is far too high (owner priority: snapshots take the space and the
+  time). Seen: Gmail 1459 MB arena, a 700 MB snapshot file; 163.com probe 644 to 896 MB arena
+  with 139 to 222 MB of JS heap and under 1 MB of images and canvases, so most is unattributed.
+  Next: attribute it before changing anything (`src/arena_stats.rs` size classes and large-block
+  stacks, via `bench --only cmp` with SARKO_ARENA_STATS; tasks/caches.md, render-memory.md),
+  split into live data against freed pages still committed, then fix the largest owner first.
+  Breakdown measured 2026-12-24 (`SARKO_ARENA_STATS=1 bench --only cmp`, now with spans and
+  committed pages). YouTube arena 303 MB: JIT code 21, data 286 = live malloc 129 + SpiderMonkey
+  GC spans 64 (JS heap 40) + free-list blocks 25 + all-zero pages 22 + run tails and padding ~46.
+  Guardian 105 MB: live 61, GC spans 25, free 12, zero 12. Process private bytes are 590-730 MB,
+  so more sits outside the arena than in it. A full GC before hibernating (SARKO_SM_TRIM=7) still
+  gains only 0-6% on fixtures and costs re-hibernate time: not worth it. Next: release free and
+  zero pages before the snapshot (src/arena*), then attribute the 129 MB of live blocks (Ion
+  compile scratch, decompressed web fonts and script sources are in the large-block stacks).
+  GPU side fixed 2026-12-24: on a shared-memory GPU textures count as private memory, and the
+  filter pool kept every compositor texture ever replaced (Guardian `sarko-fx` 178 MB to 59 MB,
+  private about 610 to 530 MB, one run each). Retained layer textures remain: one full-window
+  texture per run.
+- [done] P0 Tabs with a background request never hibernate (owner: Instagram, Google realtime).
+  `Engine::loading_reason` refuses `sleep` while any sub-resource, script fetch or XHR is in
+  flight, so one long poll or streamed response keeps the tab live for good. Not the intended
+  policy (tasks/multitasking.md "Keep-alive" lists only sound, calls, opted-in sockets, uploads,
+  downloads, form POST, unsaved input). Fix: after the idle time, fail the remaining script
+  fetches as a network error in the page (sockets already close with 1001), then hibernate; keep
+  the keep-alive cases. Check: a long-poll test page sleeps, revives cross-process, reconnects.
+  Fixed 2026-12-24 (engine.rs `drop_requests`, `browser --selftest --sleep`): page and iframe
+  fetches are failed as a network error and retried after the revive; request bodies over 64 KiB
+  are waited for. Left: process mode (ipc/tabs.rs `auto_sleep` does not do this yet), a
+  cross-process check, `--sleep` in scripts/check.sh, sub-resources (`pending`) still block.
+- [done] P0 WebAssembly streaming: `instantiateStreaming` and `compileStreaming` threw
+  synchronously, so sites that saw them broke. Fixed 2026-12-24 natively (js_sm/wasm_stream.rs:
+  the response's arrayBuffer chained into compile/instantiate; jstest covers both). Not
+  SpiderMonkey's consume-stream callback: it deadlocks here, because `runJobs` waits for
+  off-thread tasks before running jobs and the stream's bytes arrive through jobs. So the whole
+  body is read before compiling. `SharedArrayBuffer` is still absent (no cross-origin isolation),
+  so threaded wasm cannot run.
