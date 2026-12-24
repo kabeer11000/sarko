@@ -38,7 +38,9 @@ pub const MAX_FRAME: usize = 40 << 20;
 /// here). A content process without `Hello` speaks dialect 0, the one before `Hello`.
 pub const IPC_PROTO: u32 = 1;
 /// Optional messages this build's content process understands, for a newer broker.
-pub const FEATURES: &[&str] = &[];
+pub const FEATURES: &[&str] = &[COOKIES_CHANGED];
+/// The process caches document.cookie and wants `Msg::CookiesChanged`.
+pub const COOKIES_CHANGED: &str = "cookies-changed";
 
 pub enum Msg {
     // broker -> content
@@ -87,6 +89,9 @@ pub enum Msg {
     /// A drag from another application over the window (src/dnd `OsEvent`): kind 0 enter
     /// (with files and text), 1 over, 2 leave, 3 drop; client device px. Answered by `DragOp`.
     OsDrag { kind: u8, x: f32, y: f32, mods: u8, files: Vec<String>, text: String },
+    /// The broker's cookie jar changed: drop cached document.cookie values. Sent before the
+    /// answer that caused it, and only to processes whose Hello lists `COOKIES_CHANGED`.
+    CookiesChanged,
     // content -> broker
     /// First message of a content process: its dialect (`IPC_PROTO`), engine build id
     /// (`arena::build_id`) and `FEATURES`.
@@ -267,6 +272,7 @@ impl Msg {
                     Err(e) => w.u8(2).str(e),
                 }
             }
+            Msg::CookiesChanged => w.u8(24),
             Msg::LsChanged { origin, op, key, value } => w.u8(22).str(origin).u32(*op as u32).str(key).str(value),
             Msg::Call { id, op, url, a, b, reply } => w.u8(74).u32(*id).u32(*op as u32).str(url).str(a).str(b).u8(*reply as u8),
             Msg::Visible { visible } => w.u8(23).u8(*visible as u8),
@@ -334,6 +340,7 @@ impl Msg {
                 };
                 Msg::CallDone { id, res }
             }
+            24 => Msg::CookiesChanged,
             22 => Msg::LsChanged { origin: r.str()?, op: r.u32()? as u16, key: r.str()?, value: r.str()? },
             74 => Msg::Call { id: r.u32()?, op: r.u32()? as u16, url: r.str()?, a: r.str()?, b: r.str()?, reply: r.u8()? != 0 },
             23 => Msg::Visible { visible: r.u8()? != 0 },

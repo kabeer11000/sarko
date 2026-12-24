@@ -216,6 +216,7 @@ pub fn main(a: &[String]) {
             }
             Ok(Some(Msg::CallDone { id, res })) => reader_calls.done(id, res),
             Ok(Some(Msg::LsChanged { origin, op, key, value })) => super::services::Calls::ls_changed(&origin, op, &key, &value),
+            Ok(Some(Msg::CookiesChanged)) => super::services::Calls::cookies_changed(),
             Ok(Some(m)) => {
                 let _ = mtx.send(Some(m));
             }

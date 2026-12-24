@@ -58,6 +58,18 @@ pub fn site_of(host: &str) -> String {
 
 static JAR: Mutex<Vec<Cookie>> = Mutex::new(Vec::new());
 
+/// Bumped whenever the jar's contents change: a content process caches document.cookie until
+/// it moves (ipc/services.rs, `Msg::CookiesChanged`).
+static GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn cookie_generation() -> u64 {
+    GEN.load(std::sync::atomic::Ordering::Acquire)
+}
+
+fn changed() {
+    GEN.fetch_add(1, std::sync::atomic::Ordering::Release);
+}
+
 fn jar() -> std::sync::MutexGuard<'static, Vec<Cookie>> {
     JAR.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -154,6 +166,7 @@ pub(super) fn store(url: &url::Url, lines: &[String], cx: Context) {
             jar.push(c);
         }
     }
+    changed();
 }
 
 /// The Cookie header value for a request to `url` in context `cx`.
@@ -162,7 +175,11 @@ pub(super) fn header(url: &url::Url, cx: Context) -> Option<String> {
     let secure = url.scheme() == "https";
     let now = unix_now();
     let mut jar = jar();
+    let before = jar.len();
     jar.retain(|c| c.expires.is_none_or(|e| e > now));
+    if jar.len() != before {
+        changed();
+    }
     let mut hits: Vec<&Cookie> = jar.iter().filter(|c| domain_match(&host, c) && path_match(url.path(), c) && (secure || !c.secure) && cx.allows(c)).collect();
     hits.sort_by_key(|c| std::cmp::Reverse(c.path.len()));
     (!hits.is_empty()).then(|| hits.iter().map(|c| format!("{}={}", c.name, c.value)).collect::<Vec<_>>().join("; "))
@@ -207,6 +224,7 @@ pub fn remove_cookies(url: Option<&str>, name: Option<&str>) -> usize {
     let mut jar = jar();
     let before = jar.len();
     jar.retain(|c| !(hits.contains(c) && name.is_none_or(|n| n == c.name)));
+    changed();
     before - jar.len()
 }
 
@@ -234,6 +252,7 @@ pub fn save_cookies() -> String {
 /// Add cookies saved by `save_cookies` (also reads the older 8-column format without
 /// same-site; cookie values never contain tabs, so the column count tells them apart).
 pub fn load_cookies(text: &str) {
+    changed();
     let mut jar = jar();
     for l in text.lines() {
         let f: Vec<&str> = l.split('\t').collect();

@@ -166,9 +166,13 @@ broker loop: 12.5 ms/s vs 24.8 ms/s in-process for the same page (one run).
    (filters on the CPU through blitz-paint). Scrolling a long page re-records the whole
    viewport each frame instead of moving layers. Upgrade: record `render_layers::LayerFrame`
    items (each its own scene) and their offsets, cache layer scenes in the broker by id.
-3. **document.cookie reads** are a round trip (75-150 us). A page reading it in a loop is
-   slow; Chromium keeps a per-renderer cookie cache with a shared-memory version counter.
-   Upgrade: same here (the jar bumps a counter in a section the content processes map).
+3. ~~document.cookie reads are a round trip~~ done 2026-12-24: the content process caches
+   document.cookie per document URL; the jar has a generation counter (net::cookie_generation)
+   and the broker sends `Msg::CookiesChanged` (tag 24) to processes whose Hello lists
+   `cookies-changed`, before the answer that changed it (a page sees its own Set-Cookie). 1 s
+   TTL for expiry. storage-bench: 110.7 us per read before, 12.5-24 us after (loaded machine;
+   4000 reads reached the broker 8 times). Chromium's shared-memory counter would avoid even
+   the message; not needed so far.
 4. ~~bfcache in process mode~~ done 2026-12-24: a content process gets each kept page's
    file from the broker (`op::SNAP_FILE`: created in the tab folder already deleted, sent with
    `Child::send_file`) and revives from that handle; back/forward in a content process now

@@ -27,6 +27,12 @@ type Answer = Result<Option<Vec<u8>>, String>;
 
 /// Content process: localStorage areas by origin (system heap, outside arenas).
 static LS: Mutex<Option<HashMap<String, Area>>> = Mutex::new(None);
+/// Content process: document.cookie per document URL, dropped on `CookiesChanged` and after
+/// `COOKIE_TTL` (expiry happens without a jar change the broker would report). System heap
+/// (store calls run under `arena::outside`).
+// ponytail: 1 s TTL for expiring cookies; carry each answer's earliest expiry if that matters.
+static COOKIES: Mutex<std::collections::BTreeMap<String, (String, std::time::Instant)>> = Mutex::new(std::collections::BTreeMap::new());
+const COOKIE_TTL: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Content side: sends calls and routes `CallDone` answers to their waiters.
 #[derive(Clone)]
@@ -79,6 +85,11 @@ impl Calls {
         let _ = s.send(res);
     }
 
+    /// The pipe reader got `CookiesChanged`.
+    pub fn cookies_changed() {
+        COOKIES.lock().unwrap().clear();
+    }
+
     /// The pipe reader got `LsChanged`: another process wrote; apply it if cached.
     pub fn ls_changed(origin: &str, op: u16, key: &str, value: &str) {
         if let Some(a) = LS.lock().unwrap().get_or_insert_default().get_mut(origin) {
@@ -124,6 +135,17 @@ impl Calls {
         crate::web::store::set_remote(Box::new(move |op, url, a, b, reply| {
             if (300..=304).contains(&op) {
                 return c.local_storage(op, url, a, b);
+            }
+            if op == 305 {
+                if let Some(v) = COOKIES.lock().unwrap().get(url).filter(|v| v.1.elapsed() < COOKIE_TTL) {
+                    return Ok(Some(v.0.clone()));
+                }
+                let v = c.call(305, url, a, b, true)?.map(String::from_utf8).transpose().map_err(|_| "storage: bad answer".to_string())?;
+                COOKIES.lock().unwrap().insert(url.to_string(), (v.clone().unwrap_or_default(), std::time::Instant::now()));
+                return Ok(v);
+            }
+            if op == 306 {
+                COOKIES.lock().unwrap().clear(); // this write; the broker's CookiesChanged covers other ones
             }
             c.call(op as u16, url, a, b, reply).and_then(|v| v.map(|v| String::from_utf8(v).map_err(|_| "storage: bad answer".to_string())).transpose())
         }));
@@ -219,6 +241,31 @@ pub struct Served {
     snap_dir: PathBuf,
 }
 
+/// Broker: pipes of processes caching document.cookie, and the jar generation they last heard.
+static COOKIE_WATCHERS: Mutex<(u64, Vec<std::sync::Weak<Mutex<File>>>)> = Mutex::new((0, Vec::new()));
+
+/// Broker: the process on `tx` caches document.cookie (its Hello said so).
+pub fn watch_cookies(tx: &Arc<Mutex<File>>) {
+    let mut w = COOKIE_WATCHERS.lock().unwrap();
+    w.0 = w.0.max(crate::net::cookie_generation());
+    w.1.push(Arc::downgrade(tx));
+}
+
+/// Broker: if the jar changed since the last call, tell every caching process. Called before
+/// sending an answer that may have changed it, so that process hears it first.
+pub fn cookies_changed() {
+    let mut w = COOKIE_WATCHERS.lock().unwrap();
+    let g = crate::net::cookie_generation();
+    if g == w.0 {
+        return;
+    }
+    w.0 = g;
+    w.1.retain(|tx| tx.strong_count() > 0);
+    for tx in w.1.iter().filter_map(|t| t.upgrade()) {
+        let _ = send(&mut *tx.lock().unwrap(), &Msg::CookiesChanged);
+    }
+}
+
 /// Broker: content processes that cached an origin's localStorage, (origin, pid, pipe).
 static WATCHERS: Mutex<Vec<(String, u32, std::sync::Weak<Mutex<File>>)>> = Mutex::new(Vec::new());
 
@@ -248,6 +295,7 @@ impl Served {
             }
             300..=309 => {
                 let res = store::serve(op as i32, url, a, b).map(|v| v.map(String::into_bytes));
+                cookies_changed();
                 if matches!(op, 301..=303) && res.is_ok() {
                     self.forward(url, op, a, b);
                 }

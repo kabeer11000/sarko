@@ -86,6 +86,7 @@ impl Content {
                         } else {
                             crate::net::fetch_kind(&url, &method, body, &headers, &kind)
                         };
+                        services::cookies_changed(); // before the answer whose Set-Cookie it may be
                         let _ = send(&mut *tx.lock().unwrap(), &Msg::FetchDone { id, res });
                     });
                 }
@@ -100,6 +101,11 @@ impl Content {
                     });
                 }
                 Ok(Some(m)) => {
+                    if let Msg::Hello { features, .. } = &m {
+                        if features.iter().any(|f| f == super::COOKIES_CHANGED) {
+                            services::watch_cookies(&net_tx);
+                        }
+                    }
                     if mtx.send(m).is_err() {
                         return;
                     }
