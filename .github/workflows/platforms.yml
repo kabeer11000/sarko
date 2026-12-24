@@ -28,14 +28,15 @@ jobs:
           sudo apt-get install -y -qq clang pkg-config libfontconfig1-dev fontconfig fonts-liberation \
             fonts-dejavu-core fonts-noto-core fonts-noto-color-emoji fonts-noto-cjk libdav1d-dev \
             libasound2-dev libx11-dev libxcursor-dev libxkbcommon-dev libxrandr-dev libxi-dev \
-            libwayland-dev xvfb mesa-vulkan-drivers libvulkan1 >/dev/null
+            libwayland-dev mold xvfb mesa-vulkan-drivers libvulkan1 >/dev/null
       - run: rustup toolchain install 1.99.1 --profile minimal
       - uses: Swatinem/rust-cache@v2
         with: { cache-targets: true }
       - name: Root crate (arena, snapshots, cross-process revive)
-        run: cargo test -p sarko --profile fast
+        run: mold -run cargo test -p sarko --profile fast
       - name: Build browser
-        run: cargo build -p blitz-arena --profile fast --bin browser
+        # mold: js_sm/statics/linux.rs parses mold's -Map format (GNU ld's differs).
+        run: mold -run cargo build -p blitz-arena --profile fast --bin browser
       - name: Gates
         run: |
           export SARKO_DATA=$RUNNER_TEMP/sarko-data
