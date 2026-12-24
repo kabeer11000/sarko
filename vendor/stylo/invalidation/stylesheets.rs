@@ -455,6 +455,21 @@ impl StylesheetInvalidationSet {
             Component::ID(ref id) if invalidation.is_none_or(|s| !s.is_id()) => {
                 *invalidation = Some(Invalidation::ID(id));
             },
+            // sarko patch: a shadow sheet's scope, `sarko-shadow-root:where([sarko-c-<hash>])`
+            // (spikes/blitz-arena/src/shadow/styles.rs). The attribute names the sheet's own
+            // trees; the tag beside it is on every shadow tree, so a component's sheet coming
+            // or going restyled the whole page.
+            Component::Where(ref list) if invalidation.is_none_or(|s| matches!(s, Invalidation::LocalName { .. })) => {
+                if let [only] = list.slice() {
+                    for c in only.iter() {
+                        if let Component::AttributeInNoNamespaceExists { ref local_name, ref local_name_lower } = *c {
+                            if local_name.0.starts_with("sarko-c-") {
+                                *invalidation = Some(Invalidation::AttrName { name: local_name, lower_name: local_name_lower });
+                            }
+                        }
+                    }
+                }
+            },
             // sarko patch: the weakest key, only when the compound has nothing else.
             Component::AttributeInNoNamespaceExists {
                 ref local_name,
