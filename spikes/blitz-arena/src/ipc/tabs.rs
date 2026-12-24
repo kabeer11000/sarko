@@ -451,6 +451,8 @@ impl Tabs {
             out += &format!("{}\t{snap}\t{}\t{}\n", t.id, t.hist, t.history.join("\u{1f}"));
         }
         let _ = crate::session::write_atomic(&self.session_path(), &out); // crash: old or new, never half
+        let needed: Vec<u64> = self.tabs.iter().filter_map(|t| crate::arena::peek_writer(t.snapshot.as_deref()?).ok().flatten()).map(|w| w.engine).collect();
+        super::engines::gc(&self.store, &needed);
     }
 
     /// Restore the tabs of the last session (all asleep or unloaded); the caller activates one.

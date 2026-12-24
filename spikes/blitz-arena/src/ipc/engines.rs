@@ -26,7 +26,8 @@ pub fn find(store: &Path, id: u64) -> Option<PathBuf> {
 }
 
 /// Put the content binary `exe` (and its linker map, which SpiderMonkey's statics layout needs)
-/// into the store, mark it as the newest and drop engines beyond `KEEP`. Returns its id.
+/// into the store and mark it as the newest. Returns its id. (`gc` runs at session save, when
+/// the engines that snapshots still need are known.)
 /// A hard link where the volume allows, else a copy (once per build).
 pub fn keep(exe: &Path, store: &Path) -> Option<u64> {
     let id = file_engine_id(exe)?;
@@ -49,7 +50,6 @@ pub fn keep(exe: &Path, store: &Path) -> Option<u64> {
         }
     }
     let _ = std::fs::write(d.join("last-current"), now_secs().to_string());
-    gc(store);
     Some(id)
 }
 
@@ -57,9 +57,10 @@ fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// Keep the `KEEP` engines most recently current; a removal that fails (a process still runs
-/// that binary) is retried at the next start.
-fn gc(store: &Path) {
+/// Keep the `KEEP` engines most recently current and every engine in `needed` (snapshots
+/// waiting to revive in it); a removal that fails (a process still runs that binary) is
+/// retried at the next save.
+pub fn gc(store: &Path, needed: &[u64]) {
     let Ok(rd) = std::fs::read_dir(store) else { return };
     let mut all: Vec<(u64, PathBuf)> = rd
         .flatten()
@@ -68,7 +69,10 @@ fn gc(store: &Path) {
         .collect();
     all.sort_by(|a, b| b.0.cmp(&a.0));
     for (_, p) in all.into_iter().skip(KEEP) {
-        let _ = std::fs::remove_dir_all(p);
+        let id = p.file_name().and_then(|n| n.to_str()).and_then(|n| u64::from_str_radix(n, 16).ok());
+        if !id.is_some_and(|id| needed.contains(&id)) {
+            let _ = std::fs::remove_dir_all(p);
+        }
     }
 }
 
@@ -85,14 +89,17 @@ mod tests {
         assert_eq!(Some(id), file_engine_id(&me));
         assert!(find(&store, id).is_none(), "kept under its own file name, found by the content name");
         assert!(dir(&store, id).join(me.file_name().unwrap()).exists());
-        // Older engines beyond KEEP go, newest stay.
+        // Older engines beyond KEEP go, newest stay, and so does one a snapshot still needs.
         for k in 0..KEEP as u64 + 2 {
             let d = dir(&store, k + 1);
             std::fs::create_dir_all(&d).unwrap();
             std::fs::write(d.join("last-current"), k.to_string()).unwrap();
         }
-        gc(&store);
-        assert!(dir(&store, id).exists());
+        gc(&store, &[1]);
+        assert!(dir(&store, id).exists() && dir(&store, 1).exists());
+        assert_eq!(std::fs::read_dir(&store).unwrap().count(), KEEP + 1);
+        gc(&store, &[]);
+        assert!(!dir(&store, 1).exists());
         assert_eq!(std::fs::read_dir(&store).unwrap().count(), KEEP);
         let _ = std::fs::remove_dir_all(&store);
     }
