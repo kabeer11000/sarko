@@ -1921,6 +1921,31 @@ mod test {
         document.resolve_at_frame_time();
     }
 
+    // sarko patch: a dropped out-of-flow box stayed in its containing block's hoisted list and
+    // the next layout indexed the freed slot (163.com, britannica.com, zoho.com).
+    #[test]
+    fn layout_after_dropping_a_hoisted_box() {
+        let mut document = BaseDocument::new(DocumentConfig::default());
+        let root_id = document.root_node().id;
+        let style = |value: &str| vec![Attribute { name: qual_name!("style"), value: value.to_string() }];
+
+        let mut mutator = document.mutate();
+        let html = mutator.create_element(qual_name!("html"), vec![]);
+        let containing = mutator.create_element(qual_name!("div"), style("display:block; position:relative"));
+        let middle = mutator.create_element(qual_name!("div"), style("display:block"));
+        let hoisted = mutator.create_element(qual_name!("div"), style("display:block; position:absolute"));
+        mutator.append_children(middle, &[hoisted]);
+        mutator.append_children(containing, &[middle]);
+        mutator.append_children(html, &[containing]);
+        mutator.append_children(root_id, &[html]);
+        drop(mutator);
+        document.resolve_at_frame_time();
+
+        document.mutate().remove_and_drop_node(hoisted);
+        assert!(document.nodes[containing].extra().is_none_or(|e| e.hoisted_children.borrow().is_empty()));
+        document.resolve_at_frame_time();
+    }
+
     #[test]
     fn removing_href_from_a_link_without_a_loaded_stylesheet() {
         // An icon link never holds a stylesheet, and a stylesheet link holds none

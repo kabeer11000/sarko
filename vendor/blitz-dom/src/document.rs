@@ -1315,11 +1315,23 @@ impl BaseDocument {
         id
     }
 
+    /// sarko patch: take `node_id` out of `block`'s list of out-of-flow boxes.
+    pub(crate) fn unhoist(&self, block: NodeId, node_id: NodeId) {
+        if let Some(e) = self.nodes.get(block).and_then(|n| n.extra()) {
+            e.hoisted_children.borrow_mut().retain(|id| *id != node_id);
+        }
+    }
+
     /// Remove a node from the node tree, clearing any interaction state
     /// (hover/active/focus/mousedown/selection/drag/scrollbar) that references
     /// it so that stale NodeIds are never dereferenced after the slot is freed.
     pub(crate) fn remove_node_from_tree(&mut self, node_id: NodeId) -> Option<Node> {
         self.clear_interaction_state_for_removed_node(node_id);
+        // sarko patch: leave the containing block's hoisted list too, which outlives the node's
+        // parent when the block is further up: the next layout indexed the freed slot.
+        if let Some(block) = self.nodes.get(node_id).and_then(|n| n.oof_containing_block()) {
+            self.unhoist(block, node_id);
+        }
         let node = self.nodes.remove(node_id);
         if let Some(NodeData::Element(e)) = node.as_ref().map(|n| &n.data) {
             if let Some(ids) = self.tag_index.get_mut(&e.name.local) {

@@ -783,6 +783,12 @@ impl LayoutContainingBlock for LayoutPassState<'_> {
             .borrow_mut()
             .extend(hoisted.iter().copied().map(dom_node_id));
         for &hoisted_id in hoisted {
+            let id = dom_node_id(hoisted_id);
+            // A box moving to another containing block leaves the old one's list, so it is in
+            // at most one: the one a removal looks at.
+            if let Some(old) = self.node_from_id(hoisted_id).oof_containing_block().filter(|old| *old != containing_block) {
+                self.doc.unhoist(old, id);
+            }
             self.node_from_id(hoisted_id)
                 .set_oof_containing_block(Some(containing_block));
         }
