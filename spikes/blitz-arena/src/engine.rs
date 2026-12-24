@@ -490,6 +490,7 @@ impl App {
                 // iframes (src/frames): sub-documents become frames with their own JS realm.
                 html_parser_provider: Some(Arc::new(crate::frames::Provider)),
                 font_ctx: Some(common::pack_font_ctx(files)),
+                style_threading: style_threading(),
                 ..Default::default()
             };
             let doc = HtmlDocument::from_html(&html, config);
@@ -1402,10 +1403,36 @@ pub fn profile_seed(dir: &std::path::Path) -> u64 {
 
 /// Initialise Stylo/Parley/Vello lazy globals inside the statics arena (slot 0), which is
 /// never freed or hibernated, so no tab arena ever hosts them.
+/// SARKO_PARALLEL_STYLE=1 runs big restyles on Stylo's thread pool. Off by default: every
+/// worker allocates through the tab's one allocator lock, so it is slower (tasks/parallel.md).
+fn style_threading() -> blitz_dom::StyleThreading {
+    if std::env::var_os("SARKO_PARALLEL_STYLE").is_some_and(|v| v == "1") {
+        blitz_dom::StyleThreading::Parallel
+    } else {
+        blitz_dom::StyleThreading::Sequential
+    }
+}
+
+/// Start the style pool outside every arena and tell the traversal how to follow a tab's
+/// allocator from a worker.
+fn install_parallel_style() {
+    if style_threading() != blitz_dom::StyleThreading::Parallel {
+        return;
+    }
+    const NONE: usize = usize::MAX;
+    let _ = blitz_dom::SARKO_STYLE_ARENA.set(blitz_dom::StyleArena {
+        current: || crate::arena::current_slot().unwrap_or(NONE),
+        inside: |slot, f| if slot == NONE { f() } else { crate::arena::with_slot(slot, f) },
+        outside: |f| crate::arena::outside(f),
+    });
+    style::global_style_data::STYLE_THREAD_POOL.pool();
+}
+
 pub fn prewarm(files: &Files) -> Arena {
     crate::imagecodec::install(); // native decoders for AVIF/HEIF/JPEG XL (outside arenas)
     // A document's selector cache only keeps parses made in the document's own arena.
     let _ = blitz_dom::SARKO_ALLOCATING_NEAR.set(|p| crate::arena::slot_of(p as usize) == crate::arena::current_slot());
+    install_parallel_style();
     let statics = Arena::create().expect("statics arena");
     assert_eq!(statics.slot(), 0);
     // Diagnostics: SARKO_STYLE_STATS=1 prints Stylo's traversal statistics (elements styled,

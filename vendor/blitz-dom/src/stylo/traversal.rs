@@ -36,6 +36,18 @@ use super::dom::BlitzNode;
 /// (<https://github.com/DioxusLabs/blitz/issues/430>).
 static PARALLEL_TRAVERSAL_LOCK: Mutex<()> = Mutex::new(());
 
+/// sarko patch: how the embedder's per-document allocator follows a parallel traversal. The
+/// traversal as a whole runs `outside` (the pool's job queues are process-wide and must not
+/// land in the document's memory); each element's work runs `inside` what `current` returned
+/// on the calling thread.
+pub struct StyleArena {
+    pub current: fn() -> usize,
+    pub inside: fn(usize, &mut dyn FnMut()),
+    pub outside: fn(&mut dyn FnMut()),
+}
+
+pub static SARKO_STYLE_ARENA: std::sync::OnceLock<StyleArena> = std::sync::OnceLock::new();
+
 impl crate::document::BaseDocument {
     pub fn resolve_stylist(&mut self, now: f64) {
         self.flush_pending_styles(); // sarko patch: lazily parsed <style> sheets
@@ -128,6 +140,7 @@ impl crate::document::BaseDocument {
         if token.should_traverse() {
             // Style the elements, resolving their data
             let mut traverser = RecalcStyle::new(context);
+            traverser.arena = SARKO_STYLE_ARENA.get().map_or(0, |a| (a.current)()); // sarko patch
             // `Sequential` bypasses Stylo's global pool. See `StyleThreading`.
             let parallel = matches!(self.style_threading, StyleThreading::Parallel);
             let _traversal_lock = parallel.then(|| {
@@ -137,7 +150,20 @@ impl crate::document::BaseDocument {
             });
             let pool_guard = parallel.then(|| STYLE_THREAD_POOL.pool());
             let rayon_pool = pool_guard.as_ref().and_then(|g| g.as_ref());
-            style::driver::traverse_dom(&traverser, token, rayon_pool);
+            // sarko patch: see `StyleArena`.
+            match SARKO_STYLE_ARENA.get().filter(|_| rayon_pool.is_some()) {
+                Some(a) => {
+                    let mut token = Some(token);
+                    (a.outside)(&mut || {
+                        if let Some(token) = token.take() {
+                            style::driver::traverse_dom(&traverser, token, rayon_pool);
+                        }
+                    });
+                }
+                None => {
+                    style::driver::traverse_dom(&traverser, token, rayon_pool);
+                }
+            }
             nodes_needing_style_image_flush =
                 std::mem::take(traverser.nodes_needing_style_image_flush.get_mut().unwrap());
             // A subtree that becomes `display: none` skips the out-of-flow pass.
@@ -277,6 +303,8 @@ pub struct RecalcStyle<'a> {
     /// because their style changed during this traversal.
     nodes_needing_style_image_flush: Mutex<Vec<NodeId>>,
     newly_hidden_nodes: Mutex<Vec<NodeId>>,
+    /// sarko patch: `StyleArena::current` of the thread that started the traversal.
+    arena: usize,
 }
 
 impl<'a> RecalcStyle<'a> {
@@ -285,6 +313,7 @@ impl<'a> RecalcStyle<'a> {
             context,
             nodes_needing_style_image_flush: Mutex::new(Vec::new()),
             newly_hidden_nodes: Mutex::new(Vec::new()),
+            arena: 0,
         }
     }
 }
@@ -292,6 +321,41 @@ impl<'a> RecalcStyle<'a> {
 #[allow(unsafe_code)]
 impl<'dom> DomTraversal<BlitzNode<'dom>> for RecalcStyle<'_> {
     fn process_preorder<F: FnMut(BlitzNode<'dom>)>(
+        &self,
+        context: &mut StyleContext<BlitzNode<'dom>>,
+        node: BlitzNode<'dom>,
+        note_child: F,
+    ) {
+        // sarko patch: a pool worker allocates in the document's memory for this element.
+        let mut note_child = note_child;
+        match SARKO_STYLE_ARENA.get() {
+            Some(a) => (a.inside)(self.arena, &mut || self.sarko_preorder(context, node, &mut note_child)),
+            None => self.sarko_preorder(context, node, &mut note_child),
+        }
+    }
+
+    #[inline]
+    fn needs_postorder_traversal() -> bool {
+        false
+    }
+
+    fn process_postorder(
+        &self,
+        _style_context: &mut StyleContext<BlitzNode<'dom>>,
+        _node: BlitzNode<'dom>,
+    ) {
+        panic!("this should never be called")
+    }
+
+    #[inline]
+    fn shared_context(&self) -> &SharedStyleContext<'_> {
+        &self.context
+    }
+}
+
+#[allow(unsafe_code)]
+impl<'dom> RecalcStyle<'_> {
+    fn sarko_preorder<F: FnMut(BlitzNode<'dom>)>(
         &self,
         context: &mut StyleContext<BlitzNode<'dom>>,
         node: BlitzNode<'dom>,
@@ -350,24 +414,6 @@ impl<'dom> DomTraversal<BlitzNode<'dom>> for RecalcStyle<'_> {
             // Gets set later on
             el.0.unset_dirty_descendants();
         }
-    }
-
-    #[inline]
-    fn needs_postorder_traversal() -> bool {
-        false
-    }
-
-    fn process_postorder(
-        &self,
-        _style_context: &mut StyleContext<BlitzNode<'dom>>,
-        _node: BlitzNode<'dom>,
-    ) {
-        panic!("this should never be called")
-    }
-
-    #[inline]
-    fn shared_context(&self) -> &SharedStyleContext<'_> {
-        &self.context
     }
 }
 

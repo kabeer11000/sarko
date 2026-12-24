@@ -89,6 +89,10 @@ fn thread_spawn(options: rayon::ThreadBuilder) -> io::Result<()> {
 
 fn thread_startup(_index: usize) {
     thread_state::initialize_layout_worker_thread();
+    // sarko patch: parking_lot builds its per-thread data the first time a thread parks. A
+    // worker's first contended lock can come while a tab's memory is current, so park once now.
+    let parked = Mutex::new(());
+    parking_lot::Condvar::new().wait_for(&mut parked.lock(), std::time::Duration::ZERO);
     #[cfg(feature = "gecko")]
     unsafe {
         bindings::Gecko_SetJemallocThreadLocalArena(true);

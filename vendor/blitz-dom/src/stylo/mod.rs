@@ -7,7 +7,7 @@ mod prefs;
 mod presentational_hints;
 #[cfg(feature = "svg")]
 mod svg_attrs;
-mod traversal;
+pub(crate) mod traversal; // sarko patch: SARKO_STYLE_ARENA is re-exported
 mod user_agent;
 
 pub(crate) use device::{DeviceChanges, make_device, make_media_data};
