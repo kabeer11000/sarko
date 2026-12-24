@@ -1,37 +1,43 @@
-sarko
+Sarko
 =====
 
-sarko is an embeddable web browser engine built around one idea: a tab can be put to sleep
-and woken up instantly.
+Sarko is a web browser engine built around instant tab hibernation. A tab's complete state
+can be saved to disk and restored in a few milliseconds, in the same process or in a new
+one, without reloading anything from the network.
 
-Every tab keeps its entire state (DOM, styles, layout, JavaScript heap, even JIT-compiled
-code) inside one memory arena at a fixed address. Hibernating a tab writes that arena to a
-file. Reviving it maps the file back at the same address, in the same process or a new one,
-in a few milliseconds. A sleeping tab costs no RAM and no CPU, and comes back exactly where
-it was: scroll position, form input, running timers, playing animations.
+  Website        https://sarko.kabeers.network
+  Releases       https://github.com/kabeer11000/sarko/releases
+  Issues         https://github.com/kabeer11000/sarko/issues
 
-Secondary goals: low memory and low CPU use per tab. sarko ships as its own tabbed browser
-(browser.exe) and as an engine other Rust programs embed in-process: views draw into a
-shared wgpu texture (the canvas host, sarko-host.exe --selftest-canvas shows two views on
-one surface).
+Status: alpha. Builds are published for Windows 10 and 11 (x64); Linux and macOS ports are
+in progress. Many sites work and many do not yet. Sarko is not yet suitable for everyday
+browsing.
 
-Status: alpha. Windows 10/11 x64 only. Many sites work; many do not yet. Expect bugs.
 
-New in this alpha
-  Browser     New tab page, omnibox with search suggestions, history, bookmarks, downloads,
-              page zoom and error pages: usable as a day-to-day browser without embedding.
-  Speed       Speedometer: all 20 suites finish (17 before), score roughly doubled. Idle CPU
-              at or below Edge on Bing, Reddit, YouTube and the Guardian; a static page idles
-              near zero. Hidden tabs throttle like Chrome's and hibernate on their own.
-  Memory      Images stay compressed until painted, decoded at displayed size. Smaller nodes,
-              header-free allocator, lighter D3D12 renderer: 10 tabs in about 420 MB.
-  Loads       Compiled page scripts are cached on disk: repeat visits run much less JS setup.
-  Sites       Desktop layouts (native matchMedia, screen, pointer/hover); Reddit, YouTube
-              playback (VP9/AV1/Opus), Google reCAPTCHA, Instagram login (Web Crypto AES-GCM),
-              MDN fixed. Cloudflare Turnstile and YouTube's bot check do not pass yet.
-  Web         CSS :has(), Editing and execCommand, popover, dialog, form control values and selection,
-              grid-lanes and subgrid, text-overflow, line-clamp, inline box borders,
-              ::first-letter, async WebAssembly, workers with fetch/Blob, Page Visibility.
+Why hibernation
+---------------
+
+Browsers reclaim memory from background tabs by discarding them. Returning to a discarded
+tab reloads it from the network, and anything the page did not save itself is lost: scroll
+position, form input, media position, application state.
+
+Sarko suspends tabs instead. A hibernated tab releases all of its memory and CPU, and when
+it is selected again it continues exactly where it stopped.
+
+
+How it works
+------------
+
+Each tab allocates everything it owns, including the DOM, styles, layout, the JavaScript
+heap and JIT-compiled code, inside one memory region (its arena) at a fixed address.
+Hibernating writes the arena's used pages to a file. Restoring maps that file back at the
+same address, so every internal pointer stays valid and nothing has to be rebuilt. If the
+executable loads at a different address, for example after a reboot, pointers into it are
+rebased during the restore. The same mechanism provides instant back and forward navigation
+and session restore.
+
+The design rules every part of the engine follows are in CLAUDE.md and on the website
+(Documentation). Detailed design notes for each area are in tasks/.
 
 
 What is in it
@@ -39,126 +45,153 @@ What is in it
 
   Engine        Blitz (Stylo CSS engine, Taffy layout, Parley text), patched to live in
                 per-tab arenas.
-  JavaScript    SpiderMonkey with its JIT, inside the tab arena.
-                Compiled JIT code survives hibernation and runs after revive.
-  Rendering     Vello on the GPU (Vulkan/DX12 via wgpu), CPU fallback. DPI aware.
-  Web platform  ES modules, custom elements, shadow DOM, MutationObserver, fetch/XHR with
-                binary and streaming bodies, forms and logins, history, canvas 2D,
-                localStorage, IndexedDB, WebSocket, EventSource, workers, Intl, CSS
-                filters and backdrop-filter, CSS transitions and animations, Web
-                Animations, video and audio (H.264/AAC, VP9/Opus, Media Source Extensions).
-  Network       HTTP/2, per-profile HTTP cache and cookie jar, brotli/zstd.
-  Processes     Optional process per tab with a restricted sandbox (SARKO_PROCESS=1);
-                a hibernated tab's process exits.
-  Embedding     sarko-host: a stdio protocol for embedders (views as child windows,
-                navigation, request interception, adblock hooks, proxy, cookies,
-                downloads), with a Node/Bun client and an Electron-shaped facade.
+  JavaScript    SpiderMonkey with its JIT, inside the tab arena. Compiled code is saved
+                with the tab and runs after a restore without recompiling.
+  Rendering     Vello on the GPU (Vulkan or DirectX 12 through wgpu), with a CPU fallback.
+  Web platform  ES modules, custom elements, shadow DOM, observers, fetch and XHR with
+                streaming bodies, forms, history, canvas 2D, localStorage, IndexedDB,
+                WebSocket, EventSource, workers, Web Crypto, Intl, CSS :has(), grid and
+                subgrid, filters, transitions, animations and Web Animations, popover and
+                dialog, editing, WebAssembly, video and audio (H.264/AAC, VP9/AV1/Opus,
+                Media Source Extensions).
+  Network       HTTP/2, per-profile HTTP cache and cookie jar, brotli and zstd.
+  Processes     Optional process per tab with a restricted sandbox (SARKO_PROCESS=1). A
+                hibernated tab's process exits.
+  Embedding     In-process: Rust programs host views that draw into a shared wgpu
+                texture (the canvas host; sarko-host.exe --selftest-canvas shows two views
+                on one surface). Out of process: sarko-host, a stdio protocol with views as
+                child windows, navigation, request interception, ad blocking hooks, proxies,
+                cookies and downloads, with a Node and Bun client.
 
-Measured (see tasks/bench.md, tasks/process-model.md): revive into a running process in
-3-8 ms; private memory per tab 13-37 MB on typical pages in process-per-tab mode;
-SpiderMonkey runs Octane about 25x faster than QuickJS (the engine sarko used before).
+Measurements (details in tasks/bench.md and on the website's Status page): restore into a
+running process in 3-8 ms; 13-37 MB of private memory per tab on typical pages in
+process-per-tab mode; about 420 MB for 10 tabs.
 
 
-Building
---------
+Browsers built on Sarko
+-----------------------
 
-Requirements: Windows 10/11 x64, Rust (rustup; the toolchain in rust-toolchain.toml is
-installed automatically), Visual Studio 2022 Build Tools (C++ workload and Windows SDK),
-clang. The first build downloads a prebuilt SpiderMonkey library (about 90 MB).
-
-  cargo build -p blitz-arena --release --bin browser --bin sarko_content
-
-Dev builds read the linker map from target/release/deps/ for SpiderMonkey state capture.
-Release builds are one self-contained exe: scripts/embed-smlayout.py embeds that layout and
-the D3D12 shader compiler is compiled in (scripts/release-alpha.sh does both).
+  Panes         A browser for Windows and Mac, in public beta (https://panes.kabeers.network).
+                Tabs can be laid out as cards on a canvas, with notes, split view and
+                Spaces. Panes runs on Electron today and is moving to Sarko as its engine;
+                its tabs have already run on Sarko in testing.
+  Oddspace      A native browser in development that carries over the lessons from Panes
+                and runs on Sarko from the start.
 
 
 Installing (Windows)
 --------------------
 
-Download sarko-<tag>-windows-x64.zip from the GitHub releases, unzip it and run sarko.exe.
-It installs itself for your user (no admin) to %LOCALAPPDATA%\Programs\sarko, adds Start
-menu and desktop shortcuts and starts from there. New releases then install in the
-background and run from the next start (Settings > Automatic updates). Remove it from
-Settings > Apps > Installed apps (your profile stays; the message says where).
-`sarko.exe --portable` (or SARKO_PORTABLE=1) runs it in place without installing.
+Download sarko-<version>-windows-x64.zip from the latest release, extract it and run
+sarko.exe. It installs itself for the current user (no administrator rights needed) to
+%LOCALAPPDATA%\Programs\sarko, adds Start menu and desktop shortcuts and starts from there.
+New releases install in the background and take effect on the next start (Settings >
+Automatic updates). Uninstall from Settings > Apps > Installed apps; the profile is kept and
+the uninstall message says where. `sarko.exe --portable` (or SARKO_PORTABLE=1) runs it in
+place without installing.
 
-Release builds send anonymous usage statistics (start time, crashes, error counts; never URLs
-or page content) to services/analytics; off in Settings > Usage statistics or with
-SARKO_TELEMETRY=0. SARKO_UPDATE=0 turns update checks off.
+Requirements: Windows 10 or 11 (x64) and a GPU with Vulkan or DirectX 12 support
+(SARKO_RENDER=cpu renders in software without one).
+
+Release builds send anonymous usage statistics: start-up times, crash locations and error
+counts, never URLs, page content or anything typed. Turn them off in Settings > Usage
+statistics or with SARKO_TELEMETRY=0. SARKO_UPDATE=0 turns off update checks.
 
 
-Running
--------
+Using it
+--------
 
-  browser.exe [--fresh] [url ...]       (sarko.exe in releases)
+  sarko.exe [--fresh] [url ...]         (browser.exe in development builds)
 
-  Ctrl+T / Ctrl+W  new tab / close tab (Ctrl+Shift+T reopens)
-  Ctrl+L / Alt+D   focus the address bar (type a URL or a search)
-  F5 / Ctrl+R      reload
-  Ctrl+F           find in page
-  Ctrl+H / Ctrl+J  history / downloads
-  Ctrl+D           bookmark this page (Ctrl+Shift+O lists bookmarks)
-  Ctrl+= / Ctrl+-  zoom (Ctrl+0 resets)
-  Ctrl+Shift+H     hibernate all background tabs
-  Hibernate button hibernate the current tab (tabs prefixed "zz" are asleep)
+  Ctrl+T / Ctrl+W   new tab / close tab (Ctrl+Shift+T reopens)
+  Ctrl+L / Alt+D    focus the address bar (type a URL or a search)
+  F5 / Ctrl+R       reload
+  Ctrl+F            find in page
+  Ctrl+H / Ctrl+J   history / downloads
+  Ctrl+D            bookmark this page (Ctrl+Shift+O lists bookmarks)
+  Ctrl+= / Ctrl+-   zoom (Ctrl+0 resets)
+  Ctrl+Shift+H      hibernate all background tabs
+  Hibernate button  hibernate the current tab (hibernated tabs are prefixed "zz")
 
-Environment switches:
+Options:
 
-  SARKO_PROCESS=1        process per tab
-  SARKO_RENDER=cpu       CPU renderer
-  SARKO_SCALE=1.5        override display scale
+  --fresh                start without restoring the previous session
+  SARKO_PROCESS=1        one sandboxed process per tab
+  SARKO_RENDER=cpu       software rendering
+  SARKO_SCALE=1.5        override the display scale
   SARKO_DATA=<dir>       profile folder (sessions, snapshots, cookies, cache)
   SARKO_LOG=<spec>       log levels, e.g. info, net=debug,js=info, page-console=info
 
-Logs: <profile>/logs/sarko-YYYY-MM-DD.log (profile: %LOCALAPPDATA%\sarko-blitz on Windows,
-~/.local/share/sarko-blitz on Linux, ~/Library/Application Support/sarko-blitz on macOS).
-By default only warnings and errors are written, plus startup, session and update lines;
-page console output is off. Lines are shortened (data: URLs, base64 and long URLs become
-their size) and repeats are collapsed. `browser.exe --log-summary [days]` prints errors and
-warnings grouped with counts; the menu's "Copy diagnostics" puts the same summary on the
-clipboard for bug reports. Started from a terminal, browser.exe also prints the log there.
+Logs are written to <profile>/logs/sarko-YYYY-MM-DD.log. The profile is in
+%LOCALAPPDATA%\sarko-blitz on Windows, ~/.local/share/sarko-blitz on Linux and
+~/Library/Application Support/sarko-blitz on macOS. By default only warnings, errors and
+start-up, session and update lines are written. `sarko.exe --log-summary [days]` prints
+errors and warnings grouped with counts, and "Copy diagnostics" in the menu puts the same
+summary on the clipboard for bug reports.
 
-Self tests (headless):
 
-  browser.exe --selftest            cross-process revive, pixel comparison
+Building from source
+--------------------
+
+Requirements: Windows 10 or 11 (x64), Rust installed with rustup (the toolchain in
+rust-toolchain.toml is installed automatically), Visual Studio 2022 Build Tools with the C++
+workload and the Windows SDK, and clang. The first build downloads a prebuilt SpiderMonkey
+library (about 90 MB).
+
+  git clone https://github.com/kabeer11000/sarko
+  cd sarko
+  cargo build -p blitz-arena --release --bin browser --bin sarko_content
+
+Development builds read the linker map in target/release/deps/ to locate SpiderMonkey
+state. Release builds are a single self-contained executable: scripts/release-alpha.sh
+embeds that layout and compiles in the D3D12 shader compiler.
+
+Tests:
+
+  scripts/check.sh                  all required checks
+  cargo test -p sarko               arena, snapshot format and cross-process tests
+  browser.exe --selftest            restore in a separate process, pixel comparison
   browser.exe --selftest --jstest   JavaScript and DOM checks
-  cargo test -p sarko               arena, snapshot format, cross-process tests
-  scripts/check.sh                  all gates
+  bench.exe --quick                 benchmarks
 
 
-Release channels
-----------------
+Contributing
+------------
 
-  alpha   prerelease builds published to GitHub Releases (tag alpha-YYYYMMDD-N) with
-          scripts/release-alpha.sh. Snapshots are tied to the exact build: tabs saved by
-          one build reload from their URL in another.
+Read CLAUDE.md first. Every change must keep tabs restorable in a separate process, and
+changes to performance-sensitive code must be measured with bench. Discuss larger changes
+on the issue tracker before starting work.
 
+Repository layout:
 
-Repository layout
------------------
-
-  src/                      arena, snapshot format, network (crate "sarko"), prelude.js
-  spikes/blitz-arena/       the engine, browser, embedding host, benchmarks
-  vendor/                   patched third-party crates (every change marked "sarko patch:")
-  tasks/                    design notes, status and plans per area (start at roadmap.md
+  src/                      arena, snapshot format and networking (crate "sarko")
+  spikes/blitz-arena/       engine, JavaScript bindings, renderer, browser, embedding host,
+                            benchmarks
+  vendor/                   third-party crates with Sarko patches (each marked "sarko patch:")
+  tasks/                    design notes, status and plans per area (start with roadmap.md
                             and backlog.md)
-  scripts/                  gate and build scripts
+  scripts/                  build, test and release scripts
 
 
 Known limitations
 -----------------
 
-  - Windows only. macOS needs a different approach to fixed addresses (tasks/macos-aslr.md).
+  - Release builds are Windows only. Linux and macOS ports are in progress.
   - No WebRTC, service workers or DRM (Netflix, Spotify web player). WebGL is partial.
-  - Some sites are blocked by bot checks (Cloudflare Turnstile, YouTube after about a minute).
-  - Scrolling and page interaction can feel slower than Chrome or Edge; SVG animations are
-    slow. Both are being worked on.
-  - Process-per-tab mode has no GPU raster yet.
+  - Some sites are blocked by bot checks (Cloudflare Turnstile, YouTube after about a
+    minute of playback).
+  - Scrolling and page interaction can feel slower than in Chrome or Edge, and SVG
+    animations are slow.
+  - Process-per-tab mode has no GPU rasterisation yet.
+  - Hibernated tabs are tied to the build that saved them; after an update they reload
+    from their URL.
+
+Release notes for each version are on the releases page.
 
 
 License
 -------
 
-Not yet decided. All rights reserved by the author until a license file is added.
-Third-party code under vendor/ and csrc/ keeps its original licenses.
+Not yet decided. Copyright Kabeers Network and the Sarko Project authors; all rights reserved
+until a license file is added. Third-party code under vendor/ and csrc/ keeps its original
+licenses.
