@@ -1,5 +1,18 @@
 # Lead handoff (resume point)
 
+## 2026-12-24 late evening (lead): perf plan items
+- Guardian load: AVIF/HEIF/JXL kept encoded, size from the WIC header (90e615ea): gate load
+  2539 -> 1245 ms, fcp 2013 -> 567 ms (A/B SARKO_IMAGE_SIZE=0). tasks/perf-load.md.
+- Private memory jump (Guardian ~560 -> ~810 MB since 12-23): ~430 MB was 0x404 (write-combined)
+  GPU memory; SARKO_GPU_FX=0 -> 633, SARKO_LAYERS=0 -> 696. The perf/WPT session found leaked
+  render_fx pool textures (fix uncommitted in its render_fx.rs/render_compose.rs, ~610 -> ~530).
+  Region breakdown tool: C:/sarko-build/lead-scratch/vmmap.py <exe-substring>.
+- Arena: freed large blocks give whole 64 KiB chunks back (2307b567), revive neutral; small gain.
+  Flaky gate found: jsrevive under SARKO_TEST_DLL_UPDATE=1 fails ~40% (one ntdll data pointer not
+  found; pre-existing). backlog "Per-tab memory".
+- Builds: always scripts/build-slot.sh (sets MOZJS_ARCHIVE; without it mozjs_sys rebuilds and
+  fails). Debug `cargo check` of blitz-arena cannot build mozjs: use release.
+
 ## 2026-12-24 day (owner: ASLR on Windows, survive reboots, then updates; ports)
 - Windows links with ASLR (9c671477); revive rebases exe pointers (src/arena_rebase.rs), the page
   stack is pinned at PAGE_STACK on Windows too, statics layout is base-relative (SM3).
