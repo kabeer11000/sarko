@@ -1,0 +1,137 @@
+# ASLR on, and one hibernation design for every OS
+
+Goal (owner, 2026-12-24): run sarko with ASLR enabled on Windows, Linux, macOS, Android
+and iOS while keeping revive within +10-20% of today's time. Users must not notice.
+This doc replaces the "spawn without ASLR" plan in macos-aslr.md and platform-ports.md 1.6.
+That plan also fails on iOS and Android, where we do not control how our process is spawned.
+
+Today `.cargo/config.toml` links with `/DYNAMICBASE:NO /HIGHENTROPYVA:NO`, so the exe always
+loads at 0x140000000. Arenas store raw pointers into the image, and a snapshot is refused
+when `code_addr` differs (arena_snapshot.rs `read_info_from`).
+
+## What a snapshot actually holds (measured 2026-12-24, lead build, `--selftest --jsrevive`)
+Scripts: `scripts/aslr/` (census.py, census2.py, jit.py, cow.py, sym.py; run with `python -I`).
+
+| | js.html tab | react.dev tab |
+|---|---|---|
+| Stored snapshot | 49.3 MB, 12048 pages | 61.0 MB, 14896 pages |
+| 8-aligned words pointing into the image | 203770 | 219542 |
+| Pages holding at least one | 4376 (36%) | 4609 (31%) |
+| Same, without the 4 sentinels below | | 22065 words, 2058 pages (14%) |
+| JIT code (executable pages) | | 1.8 MB, 1316 aligned + 463 unaligned imm64 image addresses |
+
+The census also counts free blocks, so it overstates. A real table would skip them, as
+`Arena::audit` does.
+
+- 90% of the words are four "empty" sentinels:
+  - SpiderMonkey `emptyElementsHeader` (91.8k) and `emptyObjectSlotsHeaders` (90.9k): every
+    object without elements or slots points at them.
+  - `thin_vec::EMPTY_HEADER` (12.9k).
+  - `js::gc::ArenaCellSet::Empty` (1.8k).
+- The rest are spread across 5.6k targets:
+  - C++ vtables (ICU `UnicodeString`, Ion MIR).
+  - Rust vtables and string literals (`anon.*`).
+  - `JSClass` (`PlainObject::class_` 287), native function pointers and `.data` statics.
+- JIT code reaches the image only through 64-bit immediates. The arena (0x1000_0000_0000)
+  is more than 2 GB from any image, so rel32 calls are impossible and a byte-granular scan
+  of executable pages finds them all.
+- Copy-on-write patch cost (Windows, warm file cache, cow.py): 4.3 us per page.
+  - All 4609 pages: 20 ms.
+  - Without the sentinels (2058 pages): 9 ms.
+  - Today's revive is sub-ms to 3 ms, and wake to first frame is 11-25 ms. **Patching
+    eagerly on every revive breaks the budget, so the design has to make a moved base rare,
+    and make it cheap or invisible when it does happen.**
+- Windows ASLR keeps an exe's base across launches while its image section is cached. Three
+  python.exe launches all loaded at 0x7ff7be320000. The base changes on reboot or when the
+  exe changes; an exe change invalidates snapshots through `build_id` anyway.
+
+## What breaks when the image moves
+1. Aligned data words into the image: vtables, function pointers, `&'static` data, JSClass,
+   JSJitInfo, sentinels, and PrivateValue slots (raw bits).
+2. imm64 operands in JIT code and IC stubs, including the JitRuntime trampolines.
+3. **Hashes of image addresses:**
+   - SpiderMonkey tables keyed by `JSClass*` (BaseShape, initial shape and prop-map sets)
+     store the key hash in each slot. After a move, lookups miss and duplicates get created.
+   - Expected effect: extra shapes and slower ICs, not corruption. This is unverified, and
+     tables that remove entries by lookup could keep stale entries.
+   - Rust looks safe so far: string_cache static atoms are tagged indices, not addresses, and
+     TypeId is a hash. This needs a grep pass for maps keyed by `*const`/`fn` pointers.
+4. Pointers into system libraries were already forbidden (invariant 2), so they are unaffected.
+5. Fixed arena and pinned addresses: 0x1000_0000_0000 and the 0x0F00_0000_0000 font pack.
+   - These fit 47-bit user address spaces (Windows, Linux x64, macOS).
+   - They do not fit iOS (about 64 GB of user VA by default), and not Android kernels with
+     39-bit VA (512 GB). Those need a per-platform base and slot size, reserved early at startup.
+6. False positives in a conservative scan: an integer or double that happens to fall inside
+   the image range.
+   - Today's base 0x140000000 is a plausible integer: 5.4e9 could be a timestamp or a byte count.
+   - A high-entropy ASLR base (0x7FFx_xxxx_xxxx, 1.4e14; as a double, a subnormal) almost
+     never appears as real data. **ASLR makes the scan safer than it is today.**
+
+## Approaches
+
+| # | Approach | Revive cost | Platforms | Verdict |
+|---|---|---|---|---|
+| A | Same-base fast path: the header records the image base; revive does nothing when it matches | 0 | All | **Core.** The common case on Windows, and on every OS with B/C/D below |
+| B | Windows per-boot base: rely on the OS keeping the exe base while its section is cached | 0 (after reboot: see F) | Windows | **Core.** Measured above |
+| C | Zygote / fork server: content processes fork from one ASLR'd parent and share its slide | 0 within a browser run | Linux, Android | Good for Linux. On macOS, fork without exec is unsafe once system frameworks are loaded |
+| D | Load the engine library at a chosen address that is random per install or per boot (`android_dlopen_ext` + `ANDROID_DLEXT_RESERVED_ADDRESS`, a public NDK API) | 0 | Android (Linux: custom loader) | **Strong for Android.** Same security model as Windows per-boot ASLR |
+| E | Relocation table recorded at hibernate: the `arena-write` thread already reads every page, so it also records the offsets of image words (aligned data words, plus every byte offset in executable pages). Stored in the snapshot as about 0.3-0.9 MB, under 1.5% of the snapshot | none at hibernate (the scan rides on the write) | All | **Core.** Makes F, G and H precise and cheap |
+| F | Eager rebase at revive: add `new_base - old_base` at every table entry; only those pages fault | about 9-20 ms on react.dev | All | Fallback only. Over budget for an interactive revive |
+| G | Background file rebase: after a restart that moved the base, an idle thread rewrites each hibernated tab's snapshot file to the new base before the user opens it (journaled, crash-safe). The active tab at startup uses F, hidden behind the cold-disk restore | 0 for every tab already rebased | All | **Core.** Makes a moved base invisible after reboot or relaunch |
+| H | Lazy rebase: map the slot no-access and patch each page on its first touch (VEH / SIGSEGV / Mach handler), using E | O(1) at revive; about 5-10 us per first touch, spread out | All | Only if a platform rebases on every cross-process revive (macOS process-per-tab). Risk: the kernel reading protected pages inside syscalls fails (EFAULT) instead of faulting; Linux userfaultfd avoids this |
+| I | Pin the four sentinels at a fixed pinned address (statics slot 0) | Halves the pages to patch | All | **Do it.** Needs a SpiderMonkey source build (we link a prebuilt archive) plus a vendored thin_vec patch |
+| J | Discard JIT code and regenerate trampolines when the base moved | The page warms up its JIT again | All | Simpler than patching JIT. E already covers JIT patching; pick after the experiment |
+| K | Spawn without ASLR (`_POSIX_SPAWN_DISABLE_ASLR`) | 0 | macOS only | Dropped: it is not ASLR, the flag is private, and it fails on iOS and Android |
+| L | Indirection tables, or a second copy of the image at a fixed address | | | Rejected (compiler-made vtables; code signing) |
+| M | Rehash SpiderMonkey's pointer-keyed tables after a rebase | microseconds | All | Needed if experiment 2 shows that 3 matters |
+
+## Recommendation: A + B/C/D + E + G (F as the fallback), then I
+- **Windows:** `/DYNAMICBASE /HIGHENTROPYVA`.
+  - Within a boot the base never moves, so revive cost is 0.
+  - After a reboot, G rebases the files in the background and F covers the first tab.
+- **Linux:** PIE, plus a zygote for content processes.
+  - The base moves only when the browser restarts, and G handles that.
+- **Android:** `libsarko.so` loaded with D at a per-install random address.
+  - Relocation only if that address is taken (then E + F/G).
+  - The arena base must fit 39-bit VA.
+- **macOS:** single-process tabs by default.
+  - The base is fixed per launch, so G handles a relaunch.
+  - Process-per-tab is the only mode that needs H.
+- **iOS:** single process, and no JIT, so E needs no executable-page scan.
+  - Arena base and slot size must fit the small address space.
+  - App Store rule: outside the EU and Japan, iOS browsers must use WebKit. sarko can ship
+    there only through BrowserEngineKit, which has its own process model.
+  - iOS kills background apps often, which is exactly where instant revive pays off.
+
+Expected user-visible effect:
+- Revive within a boot or session: unchanged, because the fast path does nothing.
+- First revive of a tab right after a reboot or relaunch: unchanged if G got to it first.
+- First revive of a tab G has not reached yet: +9 ms (with I) to +20 ms (without), on top
+  of a cold-disk read.
+
+## Experiments, in order (each small and gated)
+1. **Windows ASLR build:** link with `/DYNAMICBASE /HIGHENTROPYVA` and look for anything that
+   assumes 0x140000000:
+   - `<exe>.smlayout` statics layout
+   - world.rs
+   - the release statics embed
+   - `/FIXED` on sarko_content
+   - audit allow-lists
+
+   Gates: selftest, jstest and jsrevive, with the base unchanged across processes.
+2. **Forced move:** `editbin /REBASE` a copy of the ASLR exe to a different fixed base, then
+   revive the first exe's snapshots in it, using E + F.
+   - Measure revive time, jsrevive and pixels.
+   - Count duplicate shapes, to test whether 3 matters.
+3. **Table format and G:** journal format, crash test (kill mid-rebase), and HDD timing on E:.
+4. **Sentinel pin (I):** cost of a SpiderMonkey source build. If it is too high, skip I and
+   accept +9 ms on the rare path.
+5. **Platform spikes, each needing hardware:**
+   - Android `android_dlopen_ext` reserved address
+   - iOS VA reservation
+   - macOS per-launch slide check (the old aslr_check.c, inverted)
+
+## Not doing
+Constant re-randomisation within a session, rebasing the arena itself (arena-internal
+pointers are most of the words, so a per-platform fixed reservation is far cheaper), and
+system-library pointers (still forbidden).

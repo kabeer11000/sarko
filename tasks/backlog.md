@@ -70,7 +70,8 @@ Measured with the bench + corpus, not by feel:
 - [todo] P1 Saved last frame per tab (show instantly on revive while GPU state rebuilds)
 - [todo] P1 GC/compaction before hibernate (QuickJS JS_RunGC; arena free-list coalescing done 2026-12-14)
 - [todo] P2 Cross-tab page dedup (identical framework code pages), compressed cold snapshots
-- [todo] P2 macOS port (spawn with ASLR disabled, mmap MAP_FIXED; run spikes/macos-aslr first) --
+- [todo] P1 ASLR on + platform-agnostic hibernation (Windows/Linux/macOS/Android/iOS): aslr.md
+- [todo] P2 macOS port (ASLR design now in aslr.md; mmap MAP_FIXED) --
   macos-aslr.md; Linux port (personality(ADDR_NO_RANDOMIZE), mmap)
 - [todo] P2 Filesystem extras: NTFS sparse, ReFS block clone, APFS clonefile, btrfs/ZFS reflink
 

@@ -1,3 +1,5 @@
+> Superseded 2026-12-24 by tasks/aslr.md (ASLR stays on; rebase-on-revive with a recorded table).
+
 # macOS: stable code addresses for hibernated arenas
 
 ## Problem
