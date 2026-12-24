@@ -209,6 +209,7 @@
     ['FocusEvent', 'UIEvent', { relatedTarget: null }],
     ['InputEvent', 'UIEvent', { data: null, inputType: '', isComposing: false, dataTransfer: null }],
     ['CompositionEvent', 'UIEvent', { data: '' }],
+    ['TextEvent', 'UIEvent', { data: '' }],
     ['TouchEvent', 'UIEvent', Object.assign({ touches: [], targetTouches: [], changedTouches: [] }, mods)],
     ['ErrorEvent', 'Event', { message: '', filename: '', lineno: 0, colno: 0, error: undefined }],
     ['PopStateEvent', 'Event', { state: null }],
@@ -230,12 +231,17 @@
   // besides the four key flags.
   const MODS = ['AltGraph', 'CapsLock', 'Fn', 'FnLock', 'Hyper', 'NumLock', 'ScrollLock', 'Super', 'Symbol', 'SymbolLock'];
   const extraMods = new WeakMap();
+  // IDL attributes are readonly accessors on each prototype; the values live in one hidden record
+  // per event, which the engine's own writers (retargeting, init*Event) reach through the symbol.
+  const EVF = Symbol.for('sarko.ev');
   for (const [name, base, defs] of kinds) {
     const B = globalThis[base];
     const C = { [name]: class extends B {
       constructor(type, init) {
         super(type, init);
-        for (const k in defs) this[k] = init && init[k] !== undefined ? init[k] : defs[k];
+        if (!this[EVF]) Object.defineProperty(this, EVF, { value: {} });
+        const f = this[EVF];
+        for (const k in defs) f[k] = init && init[k] !== undefined ? init[k] : defs[k];
         if (name === 'InputEvent') ranges.set(this, init && init.targetRanges ? Array.from(init.targetRanges) : []);
         if (init && (name === 'MouseEvent' || name === 'KeyboardEvent' || name === 'TouchEvent')) {
           const m = MODS.filter((k) => init['modifier' + k]);
@@ -243,6 +249,9 @@
         }
       }
     } }[name];
+    // An accessor in a literal, so the getter is named "get <attribute>" as WebIDL asks.
+    for (const k in defs) Object.defineProperty(C.prototype, k, Object.getOwnPropertyDescriptor({ get [k]() { return this[EVF][k]; } }, k));
+    Object.defineProperty(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
     globalThis[name] = C;
   }
   Object.defineProperty(globalThis.InputEvent.prototype, 'getTargetRanges', {
@@ -258,7 +267,7 @@
     configurable: true, enumerable: true,
   });
   const ME = globalThis.MouseEvent.prototype, KE = globalThis.KeyboardEvent.prototype;
-  for (const P of [ME, KE, globalThis.TouchEvent.prototype]) P.getModifierState = function (k) { k = String(k); return !!({ Control: this.ctrlKey, Shift: this.shiftKey, Alt: this.altKey, Meta: this.metaKey })[k] || (extraMods.get(this) || []).includes(k); };
+  for (const P of [ME, KE, globalThis.TouchEvent.prototype]) P.getModifierState = function (k) { if (!this || !this[EVF]) throw new TypeError('Illegal invocation'); k = String(k); return !!({ Control: this.ctrlKey, Shift: this.shiftKey, Alt: this.altKey, Meta: this.metaKey })[k] || (extraMods.get(this) || []).includes(k); };
   Object.defineProperties(ME, {
     pageX: { get() { return this.clientX + (window.scrollX || 0); }, configurable: true },
     pageY: { get() { return this.clientY + (window.scrollY || 0); }, configurable: true },
@@ -269,13 +278,20 @@
   });
   ME.initMouseEvent = function (type, bubbles, cancelable, view, detail, sx, sy, cx, cy, ctrl, alt, shift, meta, button, related) {
     this.initEvent(type, bubbles, cancelable);
-    Object.assign(this, { view, detail: detail | 0, screenX: sx | 0, screenY: sy | 0, clientX: cx | 0, clientY: cy | 0, ctrlKey: !!ctrl, altKey: !!alt, shiftKey: !!shift, metaKey: !!meta, button: button | 0, relatedTarget: related || null });
+    Object.assign(this[EVF], { view, detail: detail | 0, screenX: sx | 0, screenY: sy | 0, clientX: cx | 0, clientY: cy | 0, ctrlKey: !!ctrl, altKey: !!alt, shiftKey: !!shift, metaKey: !!meta, button: button | 0, relatedTarget: related || null });
   };
   KE.initKeyboardEvent = function (type, bubbles, cancelable, view, key, location, ctrl, alt, shift, meta) {
     this.initEvent(type, bubbles, cancelable);
-    Object.assign(this, { view, key: key || '', location: location | 0, ctrlKey: !!ctrl, altKey: !!alt, shiftKey: !!shift, metaKey: !!meta });
+    Object.assign(this[EVF], { view, key: key || '', location: location | 0, ctrlKey: !!ctrl, altKey: !!alt, shiftKey: !!shift, metaKey: !!meta });
   };
-  globalThis.UIEvent.prototype.initUIEvent = function (type, bubbles, cancelable, view, detail) { this.initEvent(type, bubbles, cancelable); this.view = view; this.detail = detail | 0; };
+  globalThis.UIEvent.prototype.initUIEvent = function (type, bubbles, cancelable, view, detail) { this.initEvent(type, bubbles, cancelable); this[EVF].view = view; this[EVF].detail = detail | 0; };
+  for (const P of [globalThis.CompositionEvent.prototype, globalThis.TextEvent.prototype]) {
+    const name = P === globalThis.TextEvent.prototype ? 'initTextEvent' : 'initCompositionEvent';
+    Object.defineProperty(P, name, { writable: true, enumerable: true, configurable: true, value: { [name](type, bubbles, cancelable, view, data) {
+      if (!arguments.length) throw new TypeError("Failed to execute '" + name + "': 1 argument required, but only 0 present.");
+      this.initEvent(type, bubbles, cancelable); this[EVF].view = view === undefined ? null : view; this[EVF].data = String(data);
+    } }[name] });
+  }
   // https://w3c.github.io/uievents/#idl-keyboardevent constants, on the interface and its prototype.
   ['DOM_KEY_LOCATION_STANDARD', 'DOM_KEY_LOCATION_LEFT', 'DOM_KEY_LOCATION_RIGHT', 'DOM_KEY_LOCATION_NUMPAD'].forEach((k, i) => {
     for (const o of [globalThis.KeyboardEvent, KE]) Object.defineProperty(o, k, { value: i, enumerable: true });
@@ -283,7 +299,7 @@
   // document.createEvent(interface): legacy names map onto the constructors (DOM 4.5).
   const legacy = { event: 'Event', events: 'Event', htmlevents: 'Event', svgevents: 'Event', customevent: 'CustomEvent', uievent: 'UIEvent', uievents: 'UIEvent', mouseevent: 'MouseEvent', mouseevents: 'MouseEvent',
     keyboardevent: 'KeyboardEvent', focusevent: 'FocusEvent', compositionevent: 'CompositionEvent', dragevent: 'DragEvent', errorevent: 'ErrorEvent', hashchangeevent: 'HashChangeEvent',
-    messageevent: 'MessageEvent', storageevent: 'StorageEvent', textevent: 'CompositionEvent', touchevent: 'TouchEvent', beforeunloadevent: 'BeforeUnloadEvent' };
+    messageevent: 'MessageEvent', storageevent: 'StorageEvent', textevent: 'TextEvent', touchevent: 'TouchEvent', beforeunloadevent: 'BeforeUnloadEvent' };
   document.createEvent = (t) => {
     const C = globalThis[legacy[String(t).toLowerCase()]];
     if (!C) throw new DOMException("The provided event type ('" + t + "') is invalid.", 'NotSupportedError');

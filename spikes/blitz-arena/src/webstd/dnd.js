@@ -193,8 +193,9 @@
       const d = init && init.dataTransfer;
       if (d !== undefined && d !== null && !S.has(d)) throw new TypeError("Failed to construct 'DragEvent': member dataTransfer is not of type DataTransfer.");
       super(type, init);
-      this.dataTransfer = d || null;
+      this[Symbol.for('sarko.ev')].dataTransfer = d || null;
     }
+    get dataTransfer() { return this[Symbol.for('sarko.ev')].dataTransfer; }
   }
 
   // draggable (HTML 6.11.6): true/false keywords (ASCII case-insensitive), else auto: images
@@ -282,7 +283,7 @@
       screenX: drag.x, screenY: drag.y, clientX: drag.x - fr.x, clientY: drag.y - fr.y, button: 0, buttons: drag.source ? 1 : 0,
       ctrlKey: m.ctrl, shiftKey: m.shift, altKey: m.alt, metaKey: false, relatedTarget: related || null,
     });
-    ev.dataTransfer = dt;
+    ev[Symbol.for('sarko.ev')].dataTransfer = dt;
     ev.isTrusted = true;
     let ok = true;
     try { ok = target.dispatchEvent(ev); } catch (e) { console.error(String(e)); }

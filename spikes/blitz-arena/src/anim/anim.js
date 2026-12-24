@@ -83,8 +83,8 @@
       onCss(id, el, type, name, pseudo);
       if (type === '__sarko_gone') continue;
       const trans = type.startsWith('transition');
-      const ev = new (trans ? globalThis.TransitionEvent : globalThis.AnimationEvent)(type, { bubbles: true });
-      Object.assign(ev, trans ? { propertyName: name } : { animationName: name }, { elapsedTime: elapsed, pseudoElement: pseudo, isTrusted: true });
+      const ev = new (trans ? globalThis.TransitionEvent : globalThis.AnimationEvent)(type, Object.assign(trans ? { bubbles: true, propertyName: name } : { bubbles: true, animationName: name }, { elapsedTime: elapsed, pseudoElement: pseudo }));
+      ev.isTrusted = true;
       try { el.dispatchEvent(ev); } catch (e) { console.error(String(e)); }
     }
     return 0;

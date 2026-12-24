@@ -252,6 +252,8 @@
 
   // Dispatch to a node: path = target and its (composed) ancestors, then window when the
   // path reaches the document.
+  // Retargeting writes through UI events' readonly accessors (webstd/events.js).
+  const setRelated = (ev, v) => { const f = ev[Symbol.for('sarko.ev')]; if (f && 'relatedTarget' in f) f.relatedTarget = v; else ev.relatedTarget = v; };
   function dispatch(target, ev) {
     if (ev.__dispatching) throw new Error('InvalidStateError: the event is already being dispatched');
     ev.__dispatching = true;
@@ -280,7 +282,7 @@
     ev.__pflags = sp && sp.flags;
     // The target before retargeting: default actions (activation behavior, forms.js) act on it.
     ev.__origin = target;
-    const at = (i) => { if (tgts) { ev.target = tgts[i]; if (sp.rels) ev.relatedTarget = sp.rels[i]; } };
+    const at = (i) => { if (tgts) { ev.target = tgts[i]; if (sp.rels) setRelated(ev, sp.rels[i]); } };
     const own = (i) => sp && i > 0 && sp.flags[i] & 8;
     try {
       const inline = N(922);
@@ -294,7 +296,7 @@
       ev.__dispatching = false;
       ev.eventPhase = 0;
       ev.currentTarget = null;
-      if (sp) { ev.target = sp.after; if (sp.rels) ev.relatedTarget = sp.afterRel; }
+      if (sp) { ev.target = sp.after; if (sp.rels) setRelated(ev, sp.afterRel); }
     }
     return !ev.defaultPrevented;
   }
@@ -560,7 +562,26 @@
     try { return JSON.stringify(a); } catch (e) { return String(a); }
   };
   const mkLog = (lvl) => (...a) => N(OP.log, lvl, a.map(fmt).join(' '));
-  globalThis.console = { log: mkLog(0), info: mkLog(0), debug: mkLog(0), warn: mkLog(1), error: mkLog(2), trace: mkLog(0), table: mkLog(0), group() {}, groupEnd() {}, time() {}, timeEnd() {}, assert(c, ...a) { if (!c) mkLog(2)(...a); } };
+  // https://console.spec.whatwg.org/: a namespace object (empty prototype, toStringTag); labels
+  // convert with ToString, so a throwing toString reaches the caller.
+  const counts = new Map(), consoleTimers = new Map();
+  const elapsed = (label) => `${label}: ${(performance.now() - consoleTimers.get(label)).toFixed(3)} ms`;
+  const missing = (what, label) => mkLog(1)(`${what} '${label}' does not exist`);
+  const methods = {
+    log: mkLog(0), info: mkLog(0), debug: mkLog(0), warn: mkLog(1), error: mkLog(2), trace: mkLog(0),
+    table: mkLog(0), dir: mkLog(0), dirxml: mkLog(0), group: mkLog(0), groupCollapsed: mkLog(0),
+    groupEnd() {}, clear() {},
+    assert(...a) { if (!a[0]) mkLog(2)('Assertion failed', ...a.slice(1)); },
+    count(label = 'default') { const l = `${label}`, n = (counts.get(l) || 0) + 1; counts.set(l, n); mkLog(0)(`${l}: ${n}`); },
+    countReset(label = 'default') { const l = `${label}`; if (counts.has(l)) counts.set(l, 0); else missing('Count for', l); },
+    time(label = 'default') { const l = `${label}`; if (consoleTimers.has(l)) mkLog(1)(`Timer '${l}' already exists`); else consoleTimers.set(l, performance.now()); },
+    timeLog(label = 'default', ...a) { const l = `${label}`; if (consoleTimers.has(l)) mkLog(0)(elapsed(l), ...a); else missing('Timer', l); },
+    timeEnd(label = 'default') { const l = `${label}`; if (!consoleTimers.has(l)) return missing('Timer', l); mkLog(0)(elapsed(l)); consoleTimers.delete(l); },
+  };
+  const consoleObject = Object.create(Object.create(Object.prototype));
+  for (const [name, value] of Object.entries(methods)) Object.defineProperty(consoleObject, name, { value, writable: true, enumerable: true, configurable: true });
+  Object.defineProperty(consoleObject, Symbol.toStringTag, { value: 'console', configurable: true });
+  Object.defineProperty(globalThis, 'console', { value: consoleObject, writable: true, enumerable: false, configurable: true });
 
   // Timers are tasks: Rust (jsdom.rs run_timers) fires due ones in (due, id) order, one
   // task per callback with a microtask checkpoint after each. HTML clamps a timer nested
