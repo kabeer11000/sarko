@@ -157,7 +157,7 @@ impl Compositor {
                     self.generation += 1;
                     let held = Held { hash, tex, generation: self.generation };
                     match self.held.get_mut(i) {
-                        Some(old) => fx.give_back(std::mem::replace(old, held).tex),
+                        Some(old) => *old = held,
                         None => self.held.push(held),
                     }
                 }
@@ -169,11 +169,7 @@ impl Compositor {
             let ok = self.held.get(i).is_some_and(|h| h.hash == hash);
             parts.push((space, body, ok));
         }
-        while self.held.len() > parts.len() {
-            if let Some(h) = self.held.pop() {
-                fx.give_back(h.tex);
-            }
-        }
+        self.held.truncate(parts.len());
         // 2. The plan: rebuilt only when the structure changes (item textures, backdrop regions
         //    in the viewport, filter chains, size).
         let key = self.plan_key(&parts, (w, h), shift);
@@ -358,9 +354,5 @@ impl Plan {
                 fx.release(c);
             }
         }
-        let [a, b] = self.acc;
-        fx.give_back(a);
-        fx.give_back(b);
     }
-
 }

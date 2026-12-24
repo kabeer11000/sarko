@@ -132,6 +132,8 @@ fn finish(@builtin(global_invocation_id) id: vec3<u32>) {
 
 /// Bytes of one pass's parameters (`P` is 192 bytes; uniform offsets align to 256).
 const STRIDE: u64 = 256;
+/// Unused textures kept for the next chain (a full-window backdrop needs about 45 MB).
+const POOL_BYTES: u64 = 48 << 20;
 /// Between passes: half floats. Values stay in [0, 1] (premultiplied); 11 significant bits keep
 /// six box passes within half an 8-bit step of f32, at half the bandwidth (tasks/gpu-cost.md).
 /// The WGSL `dst` format (OPS_WGSL, marked MID) must match.
@@ -166,6 +168,10 @@ fn store_entry(binding: u32, format: wgpu::TextureFormat) -> wgpu::BindGroupLayo
 
 fn uniform_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor { label: Some("sarko-fx"), size, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false })
+}
+
+fn texture_bytes(t: &wgpu::Texture) -> u64 {
+    u64::from(t.width()) * u64::from(t.height()) * if t.format() == MID { 8 } else { 4 }
 }
 
 /// One pass's parameters, laid out as WGSL `P`.
@@ -304,14 +310,25 @@ impl GpuFx {
             self.give(tex);
         }
         self.live = keep;
-        // ponytail: the pool keeps every size seen; a resize or a scrolled-in region leaves a
-        // few unused textures until the renderer is rebuilt. Trim by age if memory shows it.
+        // Backstop for sizes that are not asked for again (a resize, a region scrolled in):
+        // oldest out first.
+        let mut bytes: u64 = self.pool.iter().map(|(_, t)| texture_bytes(t)).sum();
+        let mut old = 0;
+        while bytes > POOL_BYTES && old < self.pool.len() {
+            bytes -= texture_bytes(&self.pool[old].1);
+            old += 1;
+        }
+        self.pool.drain(..old);
     }
 
     fn take(&mut self, device: &wgpu::Device, w: u32, h: u32, format: wgpu::TextureFormat) -> wgpu::Texture {
         if let Some(i) = self.pool.iter().position(|(k, _)| *k == (w, h, format)) {
-            return self.pool.swap_remove(i).1;
+            return self.pool.remove(i).1;
         }
+        Self::create(device, w, h, format)
+    }
+
+    fn create(device: &wgpu::Device, w: u32, h: u32, format: wgpu::TextureFormat) -> wgpu::Texture {
         let extra = if format == U8 { wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST } else { wgpu::TextureUsages::empty() };
         device.create_texture(&wgpu::TextureDescriptor {
             label: Some("sarko-fx"),
@@ -471,16 +488,10 @@ impl GpuFx {
         }
     }
 
-    /// A new (zeroed) RGBA8 texture, not from the pool; give it back like a pooled one.
+    /// A new (zeroed) RGBA8 texture, for what the compositor holds across frames. Never from
+    /// the pool, so it must not go back there either: drop it (nothing would take it out).
     pub(crate) fn fresh_target(&mut self, device: &wgpu::Device, w: u32, h: u32) -> wgpu::Texture {
-        let pooled = std::mem::take(&mut self.pool);
-        let t = self.take(device, w, h, U8);
-        self.pool = pooled;
-        t
-    }
-
-    pub(crate) fn give_back(&mut self, t: wgpu::Texture) {
-        self.give(t);
+        Self::create(device, w, h, U8)
     }
 
     #[cfg(test)]
