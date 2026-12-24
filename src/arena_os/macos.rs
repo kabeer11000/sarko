@@ -32,6 +32,9 @@ unsafe fn madvise(addr: usize, len: usize, advice: i32) {
     unsafe { libc::madvise(addr as *mut c_void, len, advice) };
 }
 
+/// `decommit` advice (reclaimed under memory pressure; MADV_DONTNEED does not free on macOS).
+const DISCARD: i32 = libc::MADV_FREE;
+
 // In libSystem (always linked); the libc crate does not bind them.
 unsafe extern "C" {
     fn mach_vm_region(

@@ -321,6 +321,11 @@ unsafe fn take_large(h: &mut Header, need: usize) -> (usize, usize) {
     while cur != 0 {
         let (next, size) = unsafe { (*(cur as *const usize), *((cur + 8) as *const usize)) };
         if size >= need {
+            // Its pages past the first may be decommitted (`free_large`), and so may the node
+            // page of the remainder split off below.
+            if !unsafe { os::recommit(cur + PAGE, (need + PAGE).min(size) - PAGE) } {
+                return (0, 0);
+            }
             if size - need >= PAGE {
                 let rest = cur + need;
                 unsafe {
@@ -371,11 +376,32 @@ unsafe fn free_large(h: &mut Header, slot: usize, block: usize, size: usize) {
             (block, link)
         };
         let base = slot_base(slot);
-        if next == 0 && b + *((b + 8) as *const usize) == base + h.top {
+        let total = *((b + 8) as *const usize);
+        // Back to the bump region only with every page committed: bumping never recommits.
+        if next == 0 && b + total == base + h.top && os::recommit(b + PAGE, total - PAGE) {
             *blink = 0;
             h.top = b - base;
+            return;
+        }
+        // Give back this piece's whole snapshot chunks (and the node page of a free block
+        // merged into it): a tab's freed buffers otherwise stay committed until it hibernates.
+        // Whole chunks only: they become skipped chunks, revived as reserved gaps that need no
+        // call, where pages decommitted inside a stored chunk would split its page-state runs
+        // and cost revive a protect call each (+11-30% revive time, measured). Blocks are
+        // page aligned; the first page holds the free-list node.
+        let lo = round_up(block.max(b + PAGE), GRAN);
+        let hi = (block + size + if s > size { PAGE } else { 0 }).min(b + total) & !(GRAN - 1);
+        if hi > lo && DECOMMIT.load(Ordering::Relaxed) {
+            os::decommit(lo, hi - lo);
         }
     }
+}
+static DECOMMIT: AtomicBool = AtomicBool::new(true);
+
+/// Whether freed large blocks give their pages back (default on; off for A/B measurements).
+/// Set at start-up: the allocator cannot read the environment under its lock.
+pub fn set_decommit(on: bool) {
+    DECOMMIT.store(on, Ordering::Relaxed);
 }
 
 // Allocation statistics (bench SARKO_ARENA_STATS): arena_stats.rs.

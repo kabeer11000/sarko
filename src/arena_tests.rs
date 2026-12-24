@@ -102,6 +102,58 @@ fn large_free_merges_and_trims() {
     });
 }
 
+/// Freed large blocks give their whole snapshot chunks back (decommit on Windows, discard
+/// on POSIX) and are reused intact: before a hibernate (revived as reserved gaps), and after a
+/// revive, where a block that was live at the hibernate sits in a copy-on-write view (no-access
+/// view pages on Windows until reused).
+#[test]
+fn freed_pages_decommitted_and_reused() {
+    let path = snap_path("decommit");
+    let a = Arena::create().unwrap();
+    let len = (1 << 20) + 12_288; // not chunk aligned
+    type Root = (Vec<u8>, Vec<u8>, Vec<u8>);
+    let fp = a.enter(|| {
+        let before = vec![1u8; 40_000];
+        let freed = vec![7u8; len];
+        let kept = vec![4u8; len]; // live at the hibernate: in a view after the revive
+        let after = vec![2u8; 40_000]; // keeps the blocks below the top (else trimmed)
+        let fp = freed.as_ptr() as usize;
+        let used = a.used();
+        drop(freed);
+        if cfg!(windows) {
+            assert_eq!(page_state(fp + (512 << 10)), 0, "interior decommitted");
+            assert!(a.used() + (1 << 20) - (128 << 10) <= used, "used {} -> {}", used, a.used());
+        }
+        let again = vec![3u8; len];
+        assert_eq!(again.as_ptr() as usize, fp, "reused in place");
+        drop(again);
+        a.set_root(Box::into_raw(Box::new((before, kept, after))) as usize);
+        fp
+    });
+    let a = a.hibernate(&path).unwrap().revive(&path).unwrap();
+    let root = unsafe { &mut *(a.root() as *mut Root) };
+    assert!(root.0.iter().all(|&b| b == 1) && root.1.iter().all(|&b| b == 4) && root.2.iter().all(|&b| b == 2));
+    a.enter(|| {
+        let again = vec![9u8; len];
+        assert_eq!(again.as_ptr() as usize, fp, "reused after revive");
+        assert!(again.iter().all(|&b| b == 9));
+        let kp = root.1.as_ptr() as usize;
+        drop(std::mem::take(&mut root.1)); // freed inside the view
+        if cfg!(windows) {
+            assert_eq!(page_state(kp + (512 << 10)), PAGE_NOACCESS, "view pages given up");
+        }
+        let into = vec![6u8; len];
+        assert_eq!(into.as_ptr() as usize, kp, "view block reused");
+        assert!(into.iter().all(|&b| b == 6));
+        let small: Vec<Box<[u8; 64]>> = (0..20_000).map(|_| Box::new([5u8; 64])).collect();
+        assert!(small.iter().all(|b| b[63] == 5));
+        drop((again, into, small));
+    });
+    assert!(root.0.iter().all(|&b| b == 1) && root.2.iter().all(|&b| b == 2));
+    drop(a);
+    let _ = std::fs::remove_file(&path);
+}
+
 /// A full slot still serves small allocations from free large blocks.
 #[test]
 fn small_refill_from_large_when_full() {
@@ -179,7 +231,9 @@ fn v3_skips_zero_and_free_chunks() {
     let used = a.used();
     let h = a.hibernate(&path).unwrap();
     let file = std::fs::metadata(&path).unwrap().len() as usize;
-    assert!(used > 40 << 20, "arena used {used}");
+    // The freed 16 MB is decommitted on Windows (POSIX discards it but keeps it mapped).
+    let want = if cfg!(windows) { 24 << 20 } else { 40 << 20 };
+    assert!(used > want && used < want + (6 << 20), "arena used {used}");
     assert!(file < 6 << 20, "snapshot {file} bytes for {used} bytes of arena"); // + 1 MB fence
     let a = h.revive(&path).unwrap();
     let root = unsafe { &*(a.root() as *const (Vec<u8>, Vec<u64>, Vec<u8>)) };

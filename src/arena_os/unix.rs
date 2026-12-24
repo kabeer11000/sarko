@@ -76,6 +76,18 @@ pub(in super::super) unsafe fn release(addr: usize, len: usize) {
     unsafe { munmap(addr, len) };
 }
 
+/// Give back the memory of pages whose contents no longer matter (free allocator blocks).
+/// They stay accessible: anonymous pages read as zero again, file view pages as the file.
+pub(in super::super) unsafe fn decommit(addr: usize, len: usize) {
+    // Safety: the caller owns [addr, addr + len) and needs none of its contents.
+    unsafe { madvise(addr, len, DISCARD) };
+}
+
+/// Undo `decommit`: nothing to do, the pages never stopped being accessible.
+pub(in super::super) unsafe fn recommit(_addr: usize, _len: usize) -> bool {
+    true
+}
+
 /// Change the protection of committed pages.
 #[allow(dead_code)] // tests and engine backends
 pub(in super::super) unsafe fn protect(addr: usize, len: usize, state: u32) -> bool {

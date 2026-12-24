@@ -32,6 +32,9 @@ unsafe fn madvise(addr: usize, len: usize, advice: i32) {
     unsafe { libc::syscall(libc::SYS_madvise, addr, len, advice) };
 }
 
+/// `decommit` advice (frees at once).
+const DISCARD: i32 = libc::MADV_DONTNEED;
+
 /// State of a /proc/self/maps permission field ("rwxp"); 0 for no access.
 fn perms_state(perms: &[u8]) -> u32 {
     state_of(perms[0] == b'r', perms[1] == b'w', perms[2] == b'x')

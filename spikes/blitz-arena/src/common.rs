@@ -368,6 +368,9 @@ pub fn on_page_thread(f: fn()) -> bool {
 /// Flags every binary understands, before its own `run`. `--write-smlayout`: parse the linker
 /// map and write the SpiderMonkey statics layout cache, for scripts/embed-smlayout.py.
 fn early(f: fn()) {
+    if std::env::var("SARKO_ARENA_DECOMMIT").as_deref() == Ok("0") {
+        crate::arena::set_decommit(false); // A/B: freed large blocks stay committed
+    }
     if std::env::args().nth(1).as_deref() == Some("--write-smlayout") {
         crate::js_sm::prewarm();
         std::process::exit(0);

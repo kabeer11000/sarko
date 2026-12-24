@@ -346,6 +346,18 @@ three.js demo and Google, console output:
   gains only 0-6% on fixtures and costs re-hibernate time: not worth it. Next: release free and
   zero pages before the snapshot (src/arena*), then attribute the 129 MB of live blocks (Ion
   compile scratch, decompressed web fonts and script sources are in the large-block stacks).
+  2026-12-24 (lead): freed large blocks now give their whole 64 KiB chunks back at free time
+  (src/arena.rs free_large: decommit on Windows, no-access in revived views; MADV_DONTNEED on
+  Linux, MADV_FREE on macOS), recommitted in take_large. Page-granular decommit cost revive
+  +11-30% (split page-state runs inside stored chunks); chunk-aligned is neutral (revive and
+  hibernate within +-5%, snapshot +0.06 MB). Gains are small at the settled point: arena used
+  table -10%, YouTube committed data 224 -> 217 MB, Guardian ~0 (free large is 1 MB there).
+  SARKO_ARENA_DECOMMIT=0 for A/B. Left: the zero pages (11-29 MB) sit inside live blocks or GC
+  spans and cannot be decommitted on Windows without breaking the allocation; attribute them.
+  Also seen: `--jsrevive` under SARKO_TEST_DLL_UPDATE=1 flakes ~40% (with and without this
+  change): one pointer into ntdll writable data (RtlpFreezeTimeBias+0x188f8 in the audit) is
+  not found again, so the tab reloads. Find its holder (likely padding garbage or a lock wait
+  block) before trusting the gate.
   GPU side fixed 2026-12-24: on a shared-memory GPU textures count as private memory, and the
   filter pool kept every compositor texture ever replaced (Guardian `sarko-fx` 178 MB to 59 MB,
   private about 610 to 530 MB, one run each). Retained layer textures remain: one full-window

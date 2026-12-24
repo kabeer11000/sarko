@@ -13,6 +13,7 @@ type Handle = *mut c_void;
 const MEM_COMMIT: u32 = 0x1000;
 const MEM_RESERVE: u32 = 0x2000;
 const MEM_RELEASE: u32 = 0x8000;
+const MEM_DECOMMIT: u32 = 0x4000;
 const FILE_MAP_COPY: u32 = 0x0001;
 const FILE_MAP_WRITE: u32 = 0x0002;
 const FILE_MAP_EXECUTE: u32 = 0x0020;
@@ -150,6 +151,50 @@ pub(super) unsafe fn commit(addr: usize, len: usize, state: u32) -> bool {
 /// Free a reservation made by `reserve` (Win32 frees the whole allocation; `len` is for POSIX).
 pub(super) unsafe fn release(addr: usize, _len: usize) {
     unsafe { VirtualFree(addr as *mut c_void, 0, MEM_RELEASE) };
+}
+
+/// Give back the memory of pages whose contents no longer matter (free allocator blocks):
+/// private pages are decommitted; pages of a revived copy-on-write view, which cannot be
+/// decommitted in place, go no-access (a written copy stays until the view goes).
+/// `recommit` makes them read-write again, contents unspecified.
+pub(super) unsafe fn decommit(addr: usize, len: usize) {
+    let mut at = addr;
+    while let Some(mi) = (at < addr + len).then(|| query(at)).flatten() {
+        let end = (mi.base + mi.region_size).min(addr + len);
+        let mut old = 0;
+        // Safety: the caller owns [addr, addr + len) and nothing reads it until `recommit`.
+        unsafe {
+            if mi.kind == MEM_MAPPED {
+                VirtualProtect(at as *mut c_void, end - at, PAGE_NOACCESS, &mut old);
+            } else if mi.state == MEM_COMMIT {
+                VirtualFree(at as *mut c_void, end - at, MEM_DECOMMIT);
+            }
+        }
+        at = end;
+    }
+}
+
+/// Undo `decommit`: only pages that are not read-write cost a call. False when the system
+/// cannot commit more memory.
+pub(super) unsafe fn recommit(addr: usize, len: usize) -> bool {
+    let mut at = addr;
+    while let Some(mi) = (at < addr + len).then(|| query(at)).flatten() {
+        let end = (mi.base + mi.region_size).min(addr + len);
+        let mut old = 0;
+        // Safety: as in `decommit`.
+        let failed = unsafe {
+            if mi.kind == MEM_MAPPED {
+                mi.protect == PAGE_NOACCESS && VirtualProtect(at as *mut c_void, end - at, PAGE_WRITECOPY, &mut old) == 0
+            } else {
+                mi.state != MEM_COMMIT && VirtualAlloc(at as *mut c_void, end - at, MEM_COMMIT, PAGE_READWRITE).is_null()
+            }
+        };
+        if failed {
+            return false;
+        }
+        at = end;
+    }
+    true
 }
 
 /// Change the protection of committed pages.
