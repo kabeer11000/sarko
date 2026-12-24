@@ -31,6 +31,9 @@ lock and flushed on every participating thread before the traversal returns. Tra
 55 -> 27, Perf-Dashboard 6.0 -> 6.5. Wikipedia tab in the selftest: 39.3 -> 40.1 MB arena.
 Off switch: `SARKO_PARALLEL_STYLE=0`.
 
+The Speedometer score does not move (3.58 off, 3.54 on; Lit, React, NewsSite-Next, jQuery): the
+big restyles fall mostly between the timed steps. Suite wall time does (Lit 1.31 -> 0.58 s).
+
 It also exposed an old bug: the background snapshot writer recorded a file length without the
 module list, so a later in-place save could leave the footer short of the end ("corrupt footer",
 tab reloads from its URL). Fixed in src/arena_snapshot.rs.
