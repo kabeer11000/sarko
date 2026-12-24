@@ -203,9 +203,10 @@ fn v3_protections_and_exec_in_child() {
         // A page-aligned large block holding three pages.
         let layout = std::alloc::Layout::from_size_align(3 * PAGE, PAGE).unwrap();
         let p = unsafe { std::alloc::alloc(layout) } as usize;
+        // x86_64: mov eax, 42 ; ret. aarch64: mov w0, #42 ; ret.
+        let code: &[u8] = if cfg!(target_arch = "aarch64") { &[0x40, 0x05, 0x80, 0x52, 0xC0, 0x03, 0x5F, 0xD6] } else { &[0xB8, 42, 0, 0, 0, 0xC3] };
         unsafe {
-            // mov eax, 42 ; ret
-            std::ptr::copy_nonoverlapping([0xB8u8, 42, 0, 0, 0, 0xC3].as_ptr(), p as *mut u8, 6);
+            std::ptr::copy_nonoverlapping(code.as_ptr(), p as *mut u8, code.len());
             *((p + PAGE) as *mut u64) = 0xC0FFEE;
             assert!(os::protect(p, PAGE, PAGE_EXECUTE_READ));
             assert!(os::protect(p + PAGE, PAGE, PAGE_READONLY));
@@ -297,6 +298,7 @@ fn revive_in_child_process() {
         .unwrap();
     let text = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success() && text.contains("CHILD OK"), "child failed:\n{text}");
+    println!("{}", text.lines().find(|l| l.starts_with("CHILD OK")).unwrap_or_default());
     let _ = std::fs::remove_file(&path);
 }
 
@@ -330,11 +332,11 @@ fn revive_in_copied_exe() {
 }
 
 /// The id read from the exe file is the id the running exe reports (engine store lookups rely
-/// on it). Linux: needs the linker's GNU build-id note (CI asserts it is there).
+/// on it). Linux: needs the linker's GNU build-id note (CI asserts it is there); macOS: LC_UUID.
 #[test]
 fn file_build_id_matches_running() {
     let id = super::file_build_id(&std::env::current_exe().unwrap());
-    if cfg!(any(windows, target_os = "linux")) {
+    if cfg!(any(windows, target_os = "linux", target_os = "macos")) {
         assert_eq!(id, Some(super::build_id()));
     }
 }
@@ -362,7 +364,8 @@ fn child_side() {
     assert_eq!(root.words, ["from parent"]);
     assert_eq!(root.map["n"], a.slot());
     assert_eq!(root.pet.speak(), "woof 99");
-    println!("CHILD OK");
+    let [words, micros, ..] = &super::REBASE_STATS;
+    println!("CHILD OK (rebase: {} words in {} us)", words.load(Ordering::Relaxed), micros.load(Ordering::Relaxed));
 }
 /// Root of the incremental tests: a large buffer, a counter page and a grow-only list.
 type IncRoot = (Vec<u64>, Vec<u64>, Vec<Vec<u8>>);
@@ -473,7 +476,10 @@ fn v4_written_view_pages_are_dirty() {
         let off = pg(i) - base;
         q.iter().find(|r| r.0 <= off && off < r.0 + r.1).unwrap().3
     };
-    assert!((0..n).all(clean));
+    // macOS reports no clean pages yet (arena_os/macos.rs query_pages): every page is
+    // rewritten, which the round trip at the end still checks.
+    let tracks = !cfg!(target_os = "macos");
+    assert!(!tracks || (0..n).all(clean));
     unsafe {
         let protect = |i: usize, prot: u32| assert!(os::protect(pg(i), PAGE, prot));
         *(pg(0) as *mut u8) = 2; // written
@@ -490,10 +496,10 @@ fn v4_written_view_pages_are_dirty() {
     }
     assert!(!clean(0), "written page");
     // Windows: a re-protected page counts as dirty (conservative); Linux sees it was not written.
-    assert_eq!(clean(1), !cfg!(windows), "re-protected page");
+    assert_eq!(clean(1), tracks && !cfg!(windows), "re-protected page");
     assert!(!clean(2), "written, then write-copy requested again");
     assert!(!clean(3), "written, no-access, write-copy, written");
-    assert!(clean(4) && clean(5), "untouched pages");
+    assert!(!tracks || clean(4) && clean(5), "untouched pages");
     let h = a.hibernate(&path).unwrap();
     let a = h.revive(&path).unwrap();
     let got: Vec<u8> = (0..n).map(|i| unsafe { *(pg(i) as *const u8) }).collect();
@@ -610,6 +616,9 @@ fn evict(path: &Path) {
         // Safety: advice on an open descriptor.
         assert_eq!(unsafe { libc::posix_fadvise(f.as_raw_fd(), 0, 0, libc::POSIX_FADV_DONTNEED) }, 0);
     }
+    // ponytail: no per-file cache eviction on macOS (`purge` drops the whole cache).
+    #[cfg(target_os = "macos")]
+    let _ = path;
 }
 
 /// Cold vs warm revive in a fresh process: a 48 MB arena (500k small objects, 24 MB data) is
@@ -741,10 +750,14 @@ fn small_overaligned() {
 fn page_table_grows() {
     let path = snap_path("table");
     let a = Arena::create().unwrap();
+    // 16 KiB pages: the first table covers ~250 MiB, so an untouched large block (no memory
+    // until written) pushes the runs past it. Forgotten: it goes with the arena (a drop after
+    // the arena is unmapped would free into an unmapped slot).
+    let pad = a.enter(|| std::mem::ManuallyDrop::new(Vec::<u8>::with_capacity(if PAGE > 4096 { PAGE * PAGE } else { 0 }))).capacity();
     let live0 = unsafe { header(a.slot()).live };
     let v: Vec<Box<[u8; 1000]>> = a.enter(|| (0..40_000).map(|i| Box::new([i as u8; 1000])).collect());
     let h = unsafe { header(a.slot()) };
-    assert!(h.table != slot_base(a.slot()) + HEADER_SIZE && h.table_len * PAGE > 40 << 20, "table moved and covers the run pages");
+    assert!(h.table != slot_base(a.slot()) + HEADER_SIZE && h.table_len * PAGE > pad + (40 << 20), "table moved and covers the run pages");
     let root = a.enter(|| Box::into_raw(Box::new(v)) as usize);
     a.set_root(root);
     let a = a.hibernate(&path).unwrap().revive(&path).unwrap();

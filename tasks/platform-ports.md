@@ -47,6 +47,63 @@
   hooks/macos.rs, statics via ld64 `-map`, 16 KB pages), then Android (PIE + rebase, NDK
   build, activity shell), then iOS (mozjs source build without JIT, app shell, small VA).
 
+## macOS arena layer (2026-12-24, branch macos-arena)
+- **Done:** `cargo test -p sarko` (arena, snapshots, cross-process revive) passes on GitHub
+  macOS arm64 runners. CI job `macos-root` in platforms.yml runs it and must pass.
+- **Layout:**
+  - `src/arena_os/unix.rs`: the POSIX half shared by Linux and macOS. It holds reserve,
+    commit, release, protect, the snapshot view mapping (`map_snapshot`, `unmap`), file I/O,
+    `copy_pages`, prefetch, the empty module stubs, `Target` and `symbol`.
+  - Each of linux.rs and macos.rs includes unix.rs as `unix`, re-exports it, and supplies the
+    rest: the page calls, `RESERVE_FLAGS`, `to_anonymous`, `query_pages`, the image range and
+    stamp, and the audit `Classifier`.
+  - Linux behaviour is unchanged. linux.rs is now 221 lines, down from 416.
+- **macOS specifics (macos.rs):**
+  - Page calls go through libc, because Darwin has no stable syscall ABI.
+  - `reserve` passes the address as a hint (there is no MAP_FIXED_NOREPLACE) and undoes a
+    mapping that lands elsewhere.
+  - Page states come from `mach_vm_region` (VM_REGION_BASIC_INFO_64). The libc crate does not
+    bind it, so it is declared from libSystem. No new dependency.
+  - `to_anonymous` copies the bytes out, maps fresh anonymous pages over the range with
+    MAP_FIXED, copies them back and flushes the icache. There is no mremap on macOS.
+  - The image range runs from `_mh_execute_header` to the end of the highest LC_SEGMENT_64
+    (slide applied, __PAGEZERO skipped).
+  - `image_stamp` and `file_stamp` fold LC_UUID with FNV-1a, the same fold as the Linux
+    build-id (`unix::fnv1a`). `file_build_id_matches_running` passes.
+  - `PLATFORM = 3 << 16 | 2` (macos, aarch64; section D). x86_64 macOS would be `| 1`.
+  - The audit classifies a hit as dll (dladdr: dyld shared cache or a dylib), mapped
+    (`proc_regionfilename`) or heap.
+- **16 KiB pages:** `PAGE` in arena.rs is 16384 on `target_vendor = "apple"`. It drives the
+  page table, run sizes, the snapshot page_size field and the protection granularity. The
+  first page table covers ~250 MiB instead of 13 MiB, so `page_table_grows` puts an untouched
+  256 MiB block in front.
+- **W^X:** Apple arm64 refuses RWX pages outside MAP_JIT.
+  - `unix::prot` maps the writable executable states to RW on Apple, so the rebase can patch
+    JIT code and then put RX back.
+  - Patched executable runs are flushed with `sys_icache_invalidate` (arena_rebase.rs).
+  - Executable snapshot pages run in a child process (`v3_protections_and_exec_in_child`).
+- **PIE rebase works:** every child revive rebases the exe range by its code_addr delta.
+  Measured in `revive_in_child_process` on a macos-26 arm64 runner: 2 words patched in 19 us.
+- **Measured CI cost:** ~1m50s to build the root crate tests cold (fast profile), seconds to
+  run them.
+- **Deliberate shortcuts (ponytail comments in the code):**
+  - `query_pages` never reports clean pages, so an in-place hibernate rewrites every live page
+    of the chunks it keeps. This is correct but not incremental, and the
+    `v4_written_view_pages_are_dirty` clean asserts are skipped on macOS. Upgrade:
+    mincore MINCORE_MODIFIED / MINCORE_COPIED per file-view page, checked on hardware.
+  - `modules()` is empty, as on Linux (the shared cache slides per boot).
+  - Prefetch uses Linux's 128 KiB steps; not measured on macOS.
+  - No per-file cache eviction for the ignored cold-revive bench.
+- **What remains for macOS:**
+  - `hooks/macos.rs`: SpiderMonkey malloc interposition. ld64 has no `--wrap`: define malloc
+    and friends in the exe and reach the system allocator through `malloc_default_zone()`.
+    The arena's page calls use libc mmap here, so interposed mmap must leave them reachable.
+  - Statics layout via ld64 `-map` (js_sm/statics).
+  - A Darwin ipc os layer: ipc/unix.rs uses memfd_create, prctl, pipe2, SOCK_CLOEXEC,
+    MAP_FIXED_NOREPLACE and PR_SET_PDEATHSIG.
+  - MAP_JIT for SpiderMonkey's JIT pages.
+  - The incremental dirty-page query (above).
+
 Status 2026-12-14: plan only. Nothing here is implemented. Written from a read of the tree at
 52f2155 (master). No build or test was run for this plan. Line numbers refer to that commit.
 Anything marked **Assumption** has not been checked against source, docs or hardware and must

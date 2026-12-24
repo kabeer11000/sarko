@@ -49,6 +49,19 @@ jobs:
           rm -rf "$SARKO_DATA"; xvfb-run -a $B --selftest --jsrevive
           rm -rf "$SARKO_DATA"; xvfb-run -a $B --selftest
 
+  macos-root:
+    # Root crate on macOS arm64: arena (16 KiB pages), snapshots, cross-process revive with the
+    # PIE exe rebased (src/arena_os/macos.rs, tasks/platform-ports.md "macOS arena layer").
+    runs-on: macos-15
+    continue-on-error: false
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.99.1 --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - name: Root crate (arena, snapshots, cross-process revive)
+        run: cargo test -p sarko --profile fast
+
   port-check:
     # Type-check only; the target's arena_os / js_sm hooks / statics modules are not written yet.
     strategy:
