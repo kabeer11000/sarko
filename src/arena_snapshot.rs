@@ -521,8 +521,11 @@ fn read_info_from(f: File, name: &str) -> io::Result<(File, SnapInfo)> {
     if h.magic != MAGIC || h.version != VERSION {
         return bad(&format!("not a sarko arena v{VERSION} snapshot (version {})", h.version));
     }
-    if h.platform != PLATFORM || h.page_size != PAGE as u32 || h.build_id != build_id() {
-        return bad("snapshot was written by a different build");
+    if h.platform != PLATFORM || h.page_size != PAGE as u32 {
+        return bad("snapshot was written for another platform");
+    }
+    if h.build_id != build_id() {
+        return bad(&format!("snapshot was written by a different build (engine {:016x}, this is {:016x})", h.build_id, build_id()));
     }
     let slot = h.slot as usize;
     let len = round_up(h.top, GRAN);

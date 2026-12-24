@@ -87,6 +87,33 @@ struct Header {
     table_len: usize,
 }
 
+// The first 32 bytes are frozen in every snapshot version (magic, version, slot, platform,
+// page_size, build_id): a shell reads which engine wrote any snapshot with `peek_writer`
+// without that engine's code (tasks/engine-split.md 1.1). Never move these fields.
+const _: () = assert!(std::mem::offset_of!(Header, version) == 8 && std::mem::offset_of!(Header, platform) == 16);
+const _: () = assert!(std::mem::offset_of!(Header, build_id) == 24 && std::mem::offset_of!(Header, code_addr) == 32);
+
+/// Who wrote a snapshot, from its frozen header prefix.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Writer {
+    pub version: u32,
+    pub platform: u32,
+    /// `build_id` of the writing engine.
+    pub engine: u64,
+}
+
+/// The writer of the snapshot at `path`, whatever its version; None if it is no sarko snapshot.
+pub fn peek_writer(path: &std::path::Path) -> std::io::Result<Option<Writer>> {
+    use std::io::Read;
+    let mut b = [0u8; 32];
+    std::fs::File::open(path)?.read_exact(&mut b)?;
+    let u32_at = |o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+    if b[0..8] != MAGIC.to_le_bytes() {
+        return Ok(None);
+    }
+    Ok(Some(Writer { version: u32_at(8), platform: u32_at(16), engine: u64::from_le_bytes(b[24..32].try_into().unwrap()) }))
+}
+
 const HEADER_SIZE: usize = (std::mem::size_of::<Header>() + 15) & !15;
 const _: () = assert!(HEADER_SIZE + 1024 <= PAGE, "the first page table needs room in the header's page");
 

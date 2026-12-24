@@ -329,6 +329,19 @@ fn revive_in_copied_exe() {
     assert!(out.status.success() && text.contains("CHILD OK"), "child failed:\n{text}");
 }
 
+/// The frozen header prefix names the writer of a snapshot.
+#[test]
+fn peek_writer_reads_prefix() {
+    let path = snap_path("peek");
+    let a = Arena::create().unwrap();
+    drop(a.hibernate(&path).unwrap());
+    let w = super::peek_writer(&path).unwrap().unwrap();
+    assert_eq!((w.version, w.engine), (super::VERSION, super::build_id()));
+    std::fs::write(&path, [7u8; 64]).unwrap();
+    assert_eq!(super::peek_writer(&path).unwrap(), None);
+    let _ = std::fs::remove_file(&path);
+}
+
 #[test]
 #[ignore]
 fn child_side() {

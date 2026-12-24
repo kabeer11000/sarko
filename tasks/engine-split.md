@@ -67,8 +67,11 @@ and SizeOfImage (`arena_os::image_stamp`), read from the mapped headers. A copie
 re-downloaded identical exe keeps its snapshots and stencil cache (test
 `arena::tests::revive_in_copied_exe`: copy with a new mtime revives). Post-link patching
 (embed-smlayout.py) and signing leave the stamp alone. Linux/macOS still use size+mtime
-until an ELF/Mach-O build-id note is read. Open: the patched-block id, `/Brepro`, the frozen
-header prefix and `peek_engine`.
+until an ELF/Mach-O build-id note is read. Header prefix frozen (offset asserts in arena.rs)
+and `arena::peek_writer(path) -> Writer { version, platform, engine }` reads it for any
+snapshot version (test `peek_writer_reads_prefix`); a refused snapshot now names both engine
+ids. Open: the patched-block id and `/Brepro` (not needed while releases reuse the previous
+engine file, 5.3; testing it changes rustflags and rebuilds everything).
 
 - Replace `build_id()` (arena.rs:585) by an **engine id**: 8 bytes (header field width is
   fixed at `u64`, offset 24). It must be (a) the same for byte-identical engine files after a
@@ -602,7 +605,24 @@ moved still pays the aslr.md path (F, with G in the background). Stage B must ke
 | i | Engine decompression of a kept 90 MB image costs 200-500 ms | Phase 5 measurement |
 | j | `/Brepro` is accepted by the linker flags in .cargo/config.toml together with `/MAP` | Phase 1 |
 
-## 9. Decisions needed from the owner
+## 8.1 Measured (2026-12-24)
+
+- (c) confirmed: `dumpbin /imports sarko_content.exe` lists malloc/free from
+  api-ms-win-crt-heap, plus MSVCP140/VCRUNTIME140(_1).
+- (e) engine image compression, release `sarko_content.exe` 86 MB: zlib-9 34.0 MB (2.53x,
+  decompress 0.36 s), xz-6 24.2 MB (3.55x, compress 35 s, decompress 1.7 s). Choice: xz for
+  cold kept engines (download and disk), decompressed in the background at the first revive
+  that needs it; the newest engine stays uncompressed.
+- Sizes: browser.exe 93 MB, sarko_content.exe 90 MB (2.3: the second copy until Stage B).
+
+## 9. Decisions (owner delegated them, 2026-12-24: "figure out best choices")
+
+Defaults taken, revisit with measurements: (1) Stage A first, Stage B only on evidence;
+(2) keep the newest 3 engines, cap snapshot/engine age at 90 days; (3) keep the in-process
+browser as the legacy path until process mode is the default; (4) the second engine copy on
+disk is accepted until Stage B. The original questions:
+
+
 
 1. Stage A first, Stage B only on evidence (recommended), or go to the DLL directly?
 2. Retention: newest N engines (3?) and maximum snapshot or engine age (90 days?).
