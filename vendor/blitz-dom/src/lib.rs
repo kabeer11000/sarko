@@ -207,6 +207,12 @@ pub static SARKO_IMAGE_PIXELS: std::sync::OnceLock<SarkoImagePixels> = std::sync
 pub type SarkoImagePrime = fn(u64, u32, u32, &[u8]);
 pub static SARKO_IMAGE_PRIME: std::sync::OnceLock<SarkoImagePrime> = std::sync::OnceLock::new();
 
+/// sarko patch: the natural size of an image in a format the `image` crate lacks, read from its
+/// header without decoding (WIC frame size), so it stays encoded and decodes off the page thread
+/// like the common formats. A fn pointer into the exe image, set once at start-up.
+pub type SarkoImageSize = fn(&[u8]) -> Option<(u32, u32)>;
+pub static SARKO_IMAGE_SIZE: std::sync::OnceLock<SarkoImageSize> = std::sync::OnceLock::new();
+
 pub type SarkoImageCache = (fn(&[u8]) -> Option<(u32, u32, Vec<u8>)>, fn(&[u8], u32, u32, &[u8]));
 pub static SARKO_IMAGE_CACHE: std::sync::OnceLock<SarkoImageCache> = std::sync::OnceLock::new();
 

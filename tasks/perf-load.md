@@ -508,3 +508,15 @@ thread busy).
   (CSSAnimation.currentTime reads the clock live). Idle 116/129 -> 108.5/108.5 ms/s (Edge 19).
   The rest needs compositor-driven transform/opacity animations (compositor H1/H2: no restyle,
   no repaint, no vello encode per frame).
+
+## 2026-12-24 late: AVIF/HEIF/JXL decoded at arrival on the page thread (lead)
+Profile (PROBE_PROF, Guardian 5 s): 27% of page-thread time was `imagecodec::wic` CopyPixels under
+`NetHandler::bytes`. PNG/JPEG/GIF/WebP stayed encoded (size from the header, decoded at paint on
+the workers), but formats the `image` crate lacks fell through to a full WIC decode in
+`ImageHandler::parse`. Fix: `blitz_dom::SARKO_IMAGE_SIZE` hook; imagecodec answers from the
+WIC frame header (`wic_size`, no pixels), so they become `EncodedImage` and the existing workers
+decode the visible ones (Guardian: 4 decodes, 99 ms, off the page thread).
+A/B, same binary, interleaved, gate --sites guardian (SARKO_IMAGE_SIZE=0 is the old path):
+load 2539 -> 1245 ms (median of 3; old 2.3-4.9 s, new 1.22-1.28 s), fcp 2013 -> 567 ms,
+private memory unchanged (~810 MB both; higher than 2026-12-23's ~560 MB for reasons outside
+this change). Off Windows `size` returns None (old path) until an AVIF `ispe` parse is needed.

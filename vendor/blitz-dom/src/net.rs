@@ -638,6 +638,9 @@ impl ImageHandler {
                     return Ok(Resource::EncodedImage(self.kind, width, height, bytes.to_vec(), content_key(&bytes)));
                 }
             }
+            if let Some((width, height)) = crate::SARKO_IMAGE_SIZE.get().and_then(|size| size(&bytes)) {
+                return Ok(Resource::EncodedImage(self.kind, width, height, bytes.to_vec(), content_key(&bytes)));
+            }
         }
         // sarko patch: decoded images are cached by the embedder (crate::SARKO_IMAGE_CACHE).
         let cache = crate::SARKO_IMAGE_CACHE.get();

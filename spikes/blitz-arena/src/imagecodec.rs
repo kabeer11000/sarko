@@ -26,6 +26,9 @@ pub fn install() {
     if std::env::var("SARKO_LAZY_IMAGES").as_deref() != Ok("0") {
         let _ = blitz_dom::SARKO_IMAGE_PIXELS.set(pixels); // SARKO_LAZY_IMAGES=0: decode at arrival (A/B)
         let _ = blitz_dom::SARKO_IMAGE_PRIME.set(prime);
+        if std::env::var("SARKO_IMAGE_SIZE").as_deref() != Ok("0") {
+            let _ = blitz_dom::SARKO_IMAGE_SIZE.set(size); // SARKO_IMAGE_SIZE=0: native formats decode at arrival (A/B)
+        }
         set_sync(std::env::var("SARKO_SYNC_DECODE").as_deref() == Ok("1"));
         arena::outside(start_workers);
     }
@@ -442,6 +445,24 @@ pub fn decode(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     Some((w, h, copy))
 }
 
+/// Natural size of a native-format image without decoding it: the `DECODED` cache, else the
+/// WIC frame header (the decode at paint time checks it against the pixels it gets).
+/// ponytail: off Windows None (decoded at arrival as before); parse the AVIF `ispe` box if
+/// Linux/macOS profiles show it.
+fn size(bytes: &[u8]) -> Option<(u32, u32)> {
+    if !sniff(bytes) {
+        return None;
+    }
+    if let Some((w, h, px)) = decoded_get(bytes) {
+        arena::outside(|| drop(px));
+        return Some((w, h));
+    }
+    #[cfg(windows)]
+    return arena::outside(|| wic_size(bytes));
+    #[cfg(not(windows))]
+    None
+}
+
 /// Off Windows: AVIF through the `image` crate's dav1d decoder (system libdav1d; a decoder's
 /// worker threads live and die within the call, outside arenas), JPEG XL through jxl-oxide
 /// (pure Rust, built without its rayon pool). HEIF (HEVC) has no decoder here, as in Firefox
@@ -491,10 +512,10 @@ fn step<T>(r: windows::core::Result<T>, what: &str) -> Option<T> {
     .ok()
 }
 
+/// A WIC decoder over `bytes` and its first frame.
 #[cfg(windows)]
-fn wic(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
-    // Safety: plain COM calls on this thread; every interface is released before returning and
-    // `bytes` outlives the stream that reads it.
+unsafe fn wic_frame(bytes: &[u8]) -> Option<(IWICImagingFactory, windows::Win32::Graphics::Imaging::IWICBitmapFrameDecode)> {
+    // Safety: plain COM calls on this thread; the caller drops every interface before `bytes`.
     unsafe {
         // S_FALSE / RPC_E_CHANGED_MODE (already initialised, maybe as STA) are fine: WIC works
         // in either apartment.
@@ -504,12 +525,37 @@ fn wic(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
         step(stream.InitializeFromMemory(bytes), "stream init")?;
         let decoder = step(factory.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand), "decoder")?;
         let frame = step(decoder.GetFrame(0), "frame")?;
+        Some((factory, frame))
+    }
+}
+
+/// Guard against absurd sizes from a hostile file (64 Mpx cap).
+#[cfg(windows)]
+fn sane(w: u32, h: u32) -> bool {
+    w != 0 && h != 0 && (w as u64) * (h as u64) <= 64 << 20
+}
+
+#[cfg(windows)]
+fn wic_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    // Safety: as `wic_frame`; the frame is released before returning.
+    unsafe {
+        let (_, frame) = wic_frame(bytes)?;
+        let (mut w, mut h) = (0u32, 0u32);
+        step(frame.GetSize(&mut w, &mut h), "size")?;
+        sane(w, h).then_some((w, h))
+    }
+}
+
+#[cfg(windows)]
+fn wic(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    // Safety: as `wic_frame`; every interface is released before returning.
+    unsafe {
+        let (factory, frame) = wic_frame(bytes)?;
         let conv = step(factory.CreateFormatConverter(), "converter")?;
         step(conv.Initialize(&frame, &GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, None::<&IWICPalette>, 0.0, WICBitmapPaletteTypeCustom), "convert")?;
         let (mut w, mut h) = (0u32, 0u32);
         step(conv.GetSize(&mut w, &mut h), "size")?;
-        // Guard against absurd sizes from a hostile file (64 Mpx cap).
-        if w == 0 || h == 0 || (w as u64) * (h as u64) > 64 << 20 {
+        if !sane(w, h) {
             return None;
         }
         let stride = w * 4;
@@ -528,6 +574,8 @@ mod tests {
         let avif = std::fs::read(crate::tests_dir().join("media/sample.avif")).unwrap();
         let (w, h, px) = super::decode(&avif).expect("avif");
         assert_eq!((w, h, px.len()), (64, 48, 64 * 48 * 4));
+        #[cfg(windows)]
+        assert_eq!(super::wic_size(&avif), Some((64, 48)));
         let jxl = [
             0xff, 0x0a, 0x30, 0x54, 0x10, 0x09, 0x08, 0x06, 0x01, 0x00, 0x78, 0x00, 0x4b, 0x38, 0x41, 0x3c, 0xb6, 0x3a, 0x51, 0xfe, 0x00, 0x47, 0x1e, 0xa0, 0x85,
             0xb8, 0x27, 0x1a, 0x48, 0x45, 0x84, 0x1b, 0x71, 0x4f, 0xa8, 0x3e, 0x8e, 0x30, 0x03, 0x92, 0x84, 0x01,
