@@ -22,7 +22,7 @@
 
 <h2 id="arena">Arena</h2>
 <p>Every tab owns a large reserved range of address space at the same address in every process of the same build. Page work runs inside <code>Arena::enter</code>, and the global allocator sends each allocation to the calling thread's current arena. Memory is committed only as it is used.</p>
-<p>Code and static data must also stay at fixed addresses, so the executable is linked without ASLR. Lazy globals in third-party crates are initialised once at start into a sealed statics region that is identical in every process. The font pack is pinned at a fixed address. <code>Arena::audit()</code> lists any pointer that leaves an arena.</p>
+<p>Pointers into code and static data stay valid as long as the executable loads at the same address. If it moved, for example after a reboot, revive rebases those pointers before the tab runs. Lazy globals in third-party crates are initialised once at start into a sealed statics region that is identical in every process. The font pack is pinned at a fixed address. <code>Arena::audit()</code> lists any pointer that leaves an arena.</p>
 
 <h2 id="rules">Rules</h2>
 <p>Every feature keeps these, or tabs break silently after a revive:</p>
