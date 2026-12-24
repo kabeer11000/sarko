@@ -9,6 +9,10 @@
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { margin: 0; background: #fff; color: var(--ink); font: 400 1rem/1.65 "Plex Sans", "Helvetica Neue", Arial, sans-serif; }
 
+/* Plex ships Latin only; name CJK system fonts so Han glyphs get the Simplified Chinese forms. */
+:lang(zh) body, body:lang(zh), .lang:lang(zh) { font-family: "Plex Sans", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", sans-serif; }
+.promo figcaption:lang(zh), :lang(zh) em { font-style: normal; }
+
 a { color: var(--link); text-decoration: none; }
 a:hover { text-decoration: underline; }
 a:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
@@ -18,7 +22,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .brand:hover { text-decoration: none; }
 .brand img { display: block; }
 .header-actions { display: flex; gap: 0.5rem; }
-.button { display: inline-block; padding: 0.3rem 0.85rem; border: 1px solid var(--line); border-radius: 4px; color: var(--ink); font-size: 0.875rem; font-weight: 600; }
+.button { display: inline-block; padding: 0.3rem 0.85rem; border: 1px solid var(--line); border-radius: 4px; color: var(--ink); white-space: nowrap; font-size: 0.875rem; font-weight: 600; }
 .button:hover { text-decoration: none; background: var(--soft); }
 .button.primary { background: var(--link); border-color: var(--link); color: #fff; }
 .button.primary:hover { background: #1765cc; border-color: #1765cc; }
@@ -83,5 +87,9 @@ button.button { font: inherit; font-size: 0.875rem; font-weight: 600; cursor: po
 button.button.primary { background: var(--link); }
 
 @media (max-width: 26rem) {
-  .header-actions .button:not(.primary) { display: none; }
+  .header-actions .button:not(.primary):not(.lang) { display: none; }
+  header { gap: 0.5rem; }
+  .brand { font-size: 0.9rem; gap: 0.4rem; }
+  .header-actions { gap: 0.35rem; }
+  .header-actions .button { padding: 0.3rem 0.55rem; }
 }

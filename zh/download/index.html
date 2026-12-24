@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>下载 - Sarko 项目</title>
+<meta name="description" content="下载适用于 Windows 10 和 11 的 Sarko alpha 版本。">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<script src="/mobile.js" defer></script>
+<link rel="stylesheet" href="/style.css?v=zh1">
+<link rel="alternate" hreflang="en" href="/download/">
+<link rel="alternate" hreflang="zh-CN" href="/zh/download/">
+</head>
+<body>
+<header>
+<a class="brand" href="/zh/"><img src="/logo.svg" alt="" width="22" height="22">Sarko 项目</a>
+<span class="header-actions"><a class="button lang" href="/download/" hreflang="en" lang="en">English</a><a class="button" target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko">GitHub</a><a class="button primary" href="/zh/download/">下载</a></span>
+</header>
+<div class="layout">
+<nav aria-label="主导航"><a href="/zh/">首页</a> <a href="/zh/download/" aria-current="page">下载</a> <a href="/zh/docs/">文档</a> <a href="/zh/status/">状态</a> <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko">源代码</a></nav>
+<main>
+<h1>下载</h1>
+<p class="mobile-note">Sarko 是 Windows 桌面浏览器，无法安装在手机或平板上。请在电脑上打开 <strong>sarko.kabeers.network/zh/download</strong> 进行下载。</p>
+<p>Sarko 处于 alpha 阶段。目前发布 Windows 10 和 11（x64）版本，安装后会自动更新。</p>
+<p><a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko/releases/latest">下载最新版本</a> &middot; <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko/releases">历史版本</a></p>
+
+<h2>系统要求</h2>
+<ul>
+<li>Windows 10 或 Windows 11,64 位（x64）</li>
+<li>支持 Vulkan 或 DirectX 12 的 GPU。没有的话，Sarko 可以使用软件渲染（见下文）。</li>
+</ul>
+
+<h2>安装</h2>
+<ol>
+<li>从最新发布版下载 <code>sarko-&lt;version&gt;-windows-x64.zip</code>。</li>
+<li>把压缩包解压到任意文件夹。</li>
+<li>运行 <code>sarko.exe</code>。</li>
+</ol>
+<p>Sarko 在后台检查更新，并在下次启动时应用。</p>
+
+<h2>配置</h2>
+<table>
+<thead><tr><th>选项</th><th>作用</th></tr></thead>
+<tbody>
+<tr><td><code>--fresh</code></td><td>启动时不恢复上次会话。</td></tr>
+<tr><td><code>SARKO_PROCESS=1</code></td><td>每个标签页在独立的沙箱进程中运行。</td></tr>
+<tr><td><code>SARKO_RENDER=cpu</code></td><td>使用软件渲染代替 GPU。</td></tr>
+<tr><td><code>SARKO_SCALE=1.5</code></td><td>覆盖显示缩放比例。</td></tr>
+<tr><td><code>SARKO_DATA=&lt;folder&gt;</code></td><td>把配置文件存放到其他文件夹。</td></tr>
+<tr><td><code>SARKO_TELEMETRY=0</code></td><td>关闭使用统计。</td></tr>
+</tbody>
+</table>
+
+<h2>隐私</h2>
+<p>发布版本会发送匿名使用统计：启动耗时、崩溃位置和错误计数。其中绝不包含 URL、页面内容或你输入的任何内容。可在设置中或通过 <code>SARKO_TELEMETRY=0</code> 关闭使用统计。</p>
+
+<h2>已知限制</h2>
+<ul>
+<li>部分网站渲染不正确或无法加载。当前覆盖情况见<a href="/zh/status/">状态页</a>。</li>
+<li>休眠的标签页与保存它的构建版本绑定。更新后会从其 URL 重新加载。</li>
+<li>暂不提供 Linux 和 macOS 版本。</li>
+</ul>
+
+<h2>反馈问题</h2>
+<p>请在 <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko/issues">issue 跟踪器</a>上提交问题（中文或英文均可），并附上 Sarko 版本、出问题页面的 URL 以及复现步骤。</p>
+<footer>&copy; 2026 Kabeers Network 与 Sarko 项目作者。</footer>
+</main>
+</div>
+</body>
+</html>

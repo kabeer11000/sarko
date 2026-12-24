@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sarko 项目</title>
+<meta name="description" content="Sarko 是一个以标签页瞬时休眠为核心的浏览器引擎：标签页的完整状态可在几毫秒内保存到磁盘并恢复。">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<script src="/mobile.js" defer></script>
+<link rel="stylesheet" href="/style.css?v=zh1">
+<link rel="alternate" hreflang="en" href="/">
+<link rel="alternate" hreflang="zh-CN" href="/zh/">
+</head>
+<body>
+<header>
+<a class="brand" href="/zh/"><img src="/logo.svg" alt="" width="22" height="22">Sarko 项目</a>
+<span class="header-actions"><a class="button lang" href="/" hreflang="en" lang="en">English</a><a class="button" target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko">GitHub</a><a class="button primary" href="/zh/download/">下载</a></span>
+</header>
+<div class="layout">
+<nav aria-label="主导航"><a href="/zh/" aria-current="page">首页</a> <a href="/zh/download/">下载</a> <a href="/zh/docs/">文档</a> <a href="/zh/status/">状态</a> <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko">源代码</a></nav>
+<main>
+<h1>Sarko</h1>
+<p>Sarko 是一个以标签页瞬时休眠为核心的浏览器引擎。一个标签页的完整状态可以在几毫秒内保存到磁盘并恢复，既可以在原进程中，也可以在新进程中，且无需从网络重新加载任何内容。</p>
+<img class="hero" src="/hero.webp" width="1112" height="536" alt="一个被两枚火箭托起的浏览器窗口">
+
+<h2>为什么要休眠</h2>
+<p>浏览器通过丢弃后台标签页来回收内存。回到被丢弃的标签页时，它会从网络重新加载，页面自身没有保存的内容都会丢失：滚动位置、表单输入、媒体播放进度、应用状态。</p>
+<p>Sarko 改为挂起标签页。休眠的标签页释放其全部内存，再次选中时从停下的地方原样继续。</p>
+
+<h2>工作原理</h2>
+<p>每个标签页拥有的一切（DOM、样式、布局、JavaScript 堆和编译后的代码）都分配在位于固定地址的同一块内存区域中。休眠时把该区域中用到的内存页写入文件；恢复时把文件映射回同一地址，因此所有内部指针依然有效，无需重建任何状态。即时的后退/前进导航和会话恢复也基于同一机制。<a href="/zh/docs/">文档</a>详细介绍了这一设计。</p>
+
+<h2>项目状态</h2>
+<p>Sarko 处于 alpha 阶段，尚不适合日常浏览。目前提供 Windows 10 和 11（x64）版本；Linux 和 macOS 移植正在进行中。最新的一致性测试结果和性能数据见<a href="/zh/status/">状态页</a>。</p>
+
+<aside class="promo" aria-label="Panes">
+<a target="_blank" rel="noopener" href="https://panes.kabeers.network/"><img src="/panes.webp" width="1000" height="594" alt="Panes 网站：一款把标签页作为卡片排布在画布上的浏览器" loading="lazy"></a>
+<div class="promo-body">
+<p class="promo-kicker">正在迁移到 Sarko 的浏览器</p>
+<h2>Panes：把标签页铺在画布上的浏览器</h2>
+<p>Panes 是面向 Windows 和 Mac 的浏览器，目前公开测试中。每个标签页都可以成为画布上的一张卡片，并提供笔记、分屏、Spaces、内置广告拦截器，以及可在你自己电脑上运行的助手。它目前运行在 Electron 上，将迁移到以 Sarko 作为引擎；其标签页已在测试中运行于 Sarko 之上。</p>
+<p>我们也在开发 <strong>Oddspace</strong>，一款原生浏览器，承接我们从 Panes 中学到的经验，从一开始就运行在 Sarko 上。</p>
+<figure class="promo-figure"><img src="/oddspace.webp" width="909" height="618" alt="Oddspace 原型：叠加在正在阅读的页面之上的标签页卡片画布" loading="lazy"><figcaption>Oddspace 的早期原型：画布以图层形式在你正在阅读的页面上打开。</figcaption></figure>
+<p><a class="button primary" target="_blank" rel="noopener" href="https://panes.kabeers.network/">试用 Panes 测试版</a></p>
+</div>
+</aside>
+
+<h2>参与进来</h2>
+<ul>
+<li><a href="/zh/download/">下载</a>最新的 alpha 版本。</li>
+<li>阅读<a href="/zh/docs/">文档</a>，了解如何从源码构建或嵌入该引擎。</li>
+<li>浏览<a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko">源代码</a>。</li>
+<li>在 <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko/issues">issue 跟踪器</a>上反馈问题，中文或英文均可。</li>
+</ul>
+
+<h2>致谢</h2>
+<p>Sarko 是一个用 Rust 编写的独立引擎。它构建于 <a target="_blank" rel="noopener" href="https://github.com/DioxusLabs/blitz">Blitz</a>、<a target="_blank" rel="noopener" href="https://github.com/servo/stylo">Stylo</a>、<a target="_blank" rel="noopener" href="https://github.com/DioxusLabs/taffy">Taffy</a>、<a target="_blank" rel="noopener" href="https://github.com/linebender/parley">Parley</a>、<a target="_blank" rel="noopener" href="https://github.com/linebender/vello">Vello</a>、<a href="https://wgpu.rs/">wgpu</a> 和 <a href="https://spidermonkey.dev/">SpiderMonkey</a> 之上，感谢这些项目的维护者。</p>
+<footer>&copy; 2026 Kabeers Network 与 Sarko 项目作者。</footer>
+</main>
+</div>
+</body>
+</html>

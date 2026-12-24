@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>状态 - Sarko 项目</title>
+<meta name="description" content="Sarko 浏览器引擎的一致性测试结果、休眠性能数据和路线图。">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<script src="/mobile.js" defer></script>
+<link rel="stylesheet" href="/style.css?v=zh1">
+<link rel="alternate" hreflang="en" href="/status/">
+<link rel="alternate" hreflang="zh-CN" href="/zh/status/">
+</head>
+<body>
+<header>
+<a class="brand" href="/zh/"><img src="/logo.svg" alt="" width="22" height="22">Sarko 项目</a>
+<span class="header-actions"><a class="button lang" href="/status/" hreflang="en" lang="en">English</a><a class="button" target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko">GitHub</a><a class="button primary" href="/zh/download/">下载</a></span>
+</header>
+<div class="layout">
+<nav aria-label="主导航"><a href="/zh/">首页</a> <a href="/zh/download/">下载</a> <a href="/zh/docs/">文档</a> <a href="/zh/status/" aria-current="page">状态</a> <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko">源代码</a></nav>
+<main>
+<h1>状态</h1>
+<p class="meta">2026 年 12 月在 Windows x64 上测得。</p>
+
+<h2>标准一致性</h2>
+<table>
+<thead><tr><th>测试套件</th><th class="num">通过数</th><th class="num">通过率</th></tr></thead>
+<tbody>
+<tr><td>Web Platform Tests</td><td class="num">239,395 / 300,578</td><td class="num">79.6%</td></tr>
+<tr><td>Web Platform Tests 参照渲染测试</td><td class="num">5,288 / 9,908</td><td class="num">53.4%</td></tr>
+<tr><td>Khronos WebGL 一致性测试（子集）</td><td class="num">20,695 / 22,399</td><td class="num">92.4%</td></tr>
+<tr><td>WebGPU 一致性测试（子集）</td><td class="num">&ndash;</td><td class="num">85%</td></tr>
+</tbody>
+</table>
+
+<h2>休眠</h2>
+<table>
+<thead><tr><th>指标</th><th class="num">结果</th></tr></thead>
+<tbody>
+<tr><td>恢复到待命进程</td><td class="num">3.9&ndash;6.7 ms</td></tr>
+<tr><td>后退导航，example.com</td><td class="num">7.6 ms</td></tr>
+<tr><td>后退导航，维基百科条目</td><td class="num">27 ms</td></tr>
+<tr><td>快照大小，维基百科条目</td><td class="num">24&ndash;36 MB</td></tr>
+<tr><td>在新进程中恢复后像素完全一致</td><td class="num">320 个网站中的 318 个</td></tr>
+<tr><td>恢复后脚本正常运行</td><td class="num">320 个网站中的 320 个</td></tr>
+<tr><td>崩溃率，Tranco 前 500 网站</td><td class="num">0.8%</td></tr>
+</tbody>
+</table>
+
+<h2>已支持的功能</h2>
+<table>
+<tbody>
+<tr><td>布局与样式</td><td>CSS grid、flexbox、滤镜、过渡、动画、Web Animations</td></tr>
+<tr><td>脚本</td><td>ES 模块、自定义元素、shadow DOM、observer、Intl</td></tr>
+<tr><td>网络</td><td>fetch、流、XMLHttpRequest、WebSocket、EventSource、worker</td></tr>
+<tr><td>存储</td><td>localStorage、IndexedDB、history、表单</td></tr>
+<tr><td>图形</td><td>Canvas 2D、WebGL 2、WebGPU</td></tr>
+<tr><td>媒体</td><td>H.264、AAC、VP9、Opus、Media Source Extensions</td></tr>
+<tr><td>其他</td><td>iframe、拖放、Chrome DevTools Protocol（子集）</td></tr>
+</tbody>
+</table>
+
+<h2>开发中</h2>
+<ul>
+<li>Service worker 和 Cache API</li>
+<li>WebRTC 和 Web Audio</li>
+<li>输入法（IME）支持</li>
+<li>无障碍访问</li>
+<li>Linux 和 macOS</li>
+</ul>
+
+<h2>Beta 阶段目标</h2>
+<ul>
+<li>访问量最高的 30 个网站渲染效果与 Microsoft Edge 相当，无崩溃、无白屏。</li>
+<li>常见网站可以正常登录。</li>
+<li>YouTube 可以正常播放。</li>
+<li>首次绘制时间不超过 Edge 的 1.5 倍。</li>
+<li>典型标签页恢复时间低于 5 ms。</li>
+<li>默认每个标签页一个进程。</li>
+<li>进程内的 Rust 嵌入 API。</li>
+</ul>
+<footer>&copy; 2026 Kabeers Network 与 Sarko 项目作者。</footer>
+</main>
+</div>
+</body>
+</html>
