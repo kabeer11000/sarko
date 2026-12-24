@@ -5,6 +5,8 @@ Sarko is a web browser engine built around instant tab hibernation. A tab's comp
 can be saved to disk and restored in a few milliseconds, in the same process or in a new
 one, without reloading anything from the network.
 
+中文说明: https://github.com/kabeer11000/sarko/blob/master/README.zh-CN.md
+
   Website        https://sarko.kabeers.network
   Releases       https://github.com/kabeer11000/sarko/releases
   Issues         https://github.com/kabeer11000/sarko/issues
@@ -158,6 +160,9 @@ Tests:
 Contributing
 ------------
 
+Issues and pull requests may be written in English or Chinese; code comments and commit
+messages are in English.
+
 Read CLAUDE.md first. Every change must keep tabs restorable in a separate process, and
 changes to performance-sensitive code must be measured with bench. Discuss larger changes
 on the issue tracker before starting work.
@@ -192,6 +197,6 @@ Release notes for each version are on the releases page.
 License
 -------
 
-Not yet decided. Copyright Kabeers Network and the Sarko Project authors; all rights reserved
-until a license file is added. Third-party code under vendor/ and csrc/ keeps its original
-licenses.
+GNU Affero General Public License version 3 only (AGPL-3.0-only); see LICENSE. Copyright
+Kabeers Network and the Sarko Project authors. Third-party code under vendor/ keeps its
+original licenses.

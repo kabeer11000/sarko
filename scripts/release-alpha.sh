@@ -40,7 +40,7 @@ data=$(mktemp -d -p "$CARGO_TARGET_DIR")  # E:, not the system temp dir
 pkg="$data/sarko-$tag-windows-x64"
 mkdir -p "$pkg"
 cp "$rel/deps/browser.exe" "$pkg/sarko.exe"
-cp README "$pkg/"
+cp README LICENSE "$pkg/"
 # Gates on the packaged exe (no map or cache beside it, so the embedded layout is what runs;
 # test modes never install or update): a release never ships without a passing cross-process
 # revive and JS test.
