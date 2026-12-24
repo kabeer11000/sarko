@@ -67,6 +67,9 @@ pub struct Tabs {
     /// Kept content binaries (ipc/engines.rs) and the id of `exe` (0: unknown).
     store: PathBuf,
     engine: u64,
+    /// One started process per older engine that restored tabs need (`restore_session`): a
+    /// cold start costs ~350 ms, the spare hides it like `spare` does for the current one.
+    old_spares: Vec<(u64, Content)>,
 }
 
 impl Tabs {
@@ -78,7 +81,7 @@ impl Tabs {
         // Off the start-up path: a copy (no hard link across volumes) takes a moment.
         let (e, st) = (exe.clone(), store.clone());
         let _ = std::thread::Builder::new().name("engine-store".into()).spawn(move || super::engines::keep(&e, &st));
-        let mut t = Tabs { tabs: Vec::new(), active: 0, opened: Vec::new(), spare: None, exe, sandbox, seed, data: data.join("tabs"), next_id: 1, w, h, cap, gpu: false, pack: Default::default(), challenges: Vec::new(), store, engine };
+        let mut t = Tabs { tabs: Vec::new(), active: 0, opened: Vec::new(), spare: None, exe, sandbox, seed, data: data.join("tabs"), next_id: 1, w, h, cap, gpu: false, pack: Default::default(), challenges: Vec::new(), store, engine, old_spares: Vec::new() };
         t.refill_spare();
         t
     }
@@ -132,18 +135,29 @@ impl Tabs {
     /// The process a snapshot must revive in: the kept engine that wrote it when that is not
     /// the current one (after an update), else the spare.
     fn process_for(&mut self, snapshot: &Path) -> Result<(Content, Option<u64>), String> {
-        let writer = crate::arena::peek_writer(snapshot).ok().flatten().map(|w| w.engine);
-        if let Some(old) = writer.filter(|&e| self.engine != 0 && e != self.engine) {
-            if let Some(exe) = super::engines::find(&self.store, old) {
-                if self.sandbox == Sandbox::AppContainer {
-                    // The container reads the binary it runs (proc_mode.rs grants the current one).
-                    let _ = exe.parent().map(super::os::grant_app_container);
-                }
-                let c = self.spawn_exe(&exe).map_err(|e| e.to_string())?;
-                return Ok((self.make_ready(c)?, Some(old)));
-            }
+        if let Some(old) = self.old_engine(snapshot) {
+            let c = match self.old_spares.iter().position(|s| s.0 == old) {
+                Some(k) => self.old_spares.swap_remove(k).1,
+                None => self.spawn_old(old).map_err(|e| e.to_string())?,
+            };
+            return Ok((self.make_ready(c)?, Some(old)));
         }
         Ok((self.take_process()?, None))
+    }
+
+    /// The kept engine that wrote `snapshot`, when that is not the current one.
+    fn old_engine(&self, snapshot: &Path) -> Option<u64> {
+        let writer = crate::arena::peek_writer(snapshot).ok().flatten()?.engine;
+        (self.engine != 0 && writer != self.engine && super::engines::find(&self.store, writer).is_some()).then_some(writer)
+    }
+
+    fn spawn_old(&self, id: u64) -> std::io::Result<Content> {
+        let exe = super::engines::find(&self.store, id).ok_or(std::io::ErrorKind::NotFound)?;
+        if self.sandbox == Sandbox::AppContainer {
+            // The container reads the binary it runs (proc_mode.rs grants the current one).
+            let _ = exe.parent().map(super::os::grant_app_container);
+        }
+        self.spawn_exe(&exe)
     }
 
     fn dir(&self, id: u64) -> PathBuf {
@@ -477,6 +491,15 @@ impl Tabs {
             return false;
         }
         self.active = active.min(self.tabs.len() - 1);
+        let mut olds: Vec<u64> = self.tabs.iter().filter_map(|t| t.snapshot.as_deref().and_then(|p| self.old_engine(p))).collect();
+        olds.sort_unstable();
+        olds.dedup();
+        for id in olds {
+            match self.spawn_old(id) {
+                Ok(c) => self.old_spares.push((id, c)),
+                Err(e) => log::warn!(target: "process", "cannot start kept engine {id:016x}: {e}"),
+            }
+        }
         true
     }
 }

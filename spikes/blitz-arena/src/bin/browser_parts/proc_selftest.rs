@@ -364,6 +364,8 @@ fn kept_engine(exe: &Path, dir: &Path, scratch: &Path, check: &mut impl FnMut(&s
     }
     let mut tabs = new_tabs(exe.to_path_buf(), dir, Some(&tabs_dir), 1100, 800);
     let restored = tabs.restore_session() && tabs.tabs.len() == 1;
+    // The user switches to the tab a moment later: the kept engine's spare has started.
+    std::thread::sleep(Duration::from_millis(1500));
     tabs.activate(0);
     tabs.tabs[0].dirty = true;
     let h2 = settle(&mut tabs, 0);

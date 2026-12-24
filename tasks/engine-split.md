@@ -429,8 +429,10 @@ engine and the store has it, the tab revives in a process started from the kept 
 (AppContainer granted on its folder). Gate: `--selftest --process` "kept engine": hibernate
 with an older build (this build restamped), restore under the current one: revived in the
 kept engine in 3.6 ms map+wake, 399 ms with a cold process start (a cold restore of the
-current engine is ~340 ms; no spare is kept per old engine), pixel-identical. Not done: a
-spare per old engine when its tabs exist, the release pipeline shipping sarko_content.exe
+current engine is ~340 ms), pixel-identical. Spares: `restore_session` starts one process
+per older engine its asleep tabs need (`old_spares`); a switch 1.5 s after restore then
+revives in 4.0 ms with the hand-over (2 runs), the same as the current engine's warm path.
+Not done: the release pipeline shipping sarko_content.exe
 (5.3), compression of cold engines (xz, 8.1), the age cap, Linux/macOS ids.
 
 
