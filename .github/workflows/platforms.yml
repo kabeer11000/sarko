@@ -1,0 +1,77 @@
+# Non-Windows platforms (tasks/platform-ports.md, tasks/aslr.md). Linux must stay green: it
+# builds the browser and runs the cross-process gates. macOS, Android and iOS are ports in
+# progress: their jobs type-check and report, without failing the run, until each port lands
+# (then drop its continue-on-error).
+name: platforms
+
+on:
+  push:
+    branches: [master]
+    paths-ignore: ["tasks/**", "**.md"]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: never
+  RUSTUP_TOOLCHAIN: "1.99.1"
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - name: Free disk (the fast profile needs ~12 GB)
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: actions/checkout@v4
+      - name: Packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang pkg-config libfontconfig1-dev fontconfig fonts-liberation \
+            fonts-dejavu-core fonts-noto-core fonts-noto-color-emoji fonts-noto-cjk libdav1d-dev \
+            libasound2-dev libx11-dev libxcursor-dev libxkbcommon-dev libxrandr-dev libxi-dev \
+            libwayland-dev xvfb mesa-vulkan-drivers libvulkan1 >/dev/null
+      - run: rustup toolchain install 1.99.1 --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with: { cache-targets: true }
+      - name: Root crate (arena, snapshots, cross-process revive)
+        run: cargo test -p sarko --profile fast
+      - name: Build browser
+        run: cargo build -p blitz-arena --profile fast --bin browser
+      - name: Gates
+        run: |
+          export SARKO_DATA=$RUNNER_TEMP/sarko-data
+          B=target/fast/browser
+          xvfb-run -a $B --selftest --jstest
+          rm -rf "$SARKO_DATA"; xvfb-run -a $B --selftest --jsrevive
+          rm -rf "$SARKO_DATA"; xvfb-run -a $B --selftest
+
+  port-check:
+    # Type-check only; the target's arena_os / js_sm hooks / statics modules are not written yet.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos, os: macos-15, target: aarch64-apple-darwin }
+          - { name: ios, os: macos-15, target: aarch64-apple-ios }
+          - { name: android, os: ubuntu-24.04, target: aarch64-linux-android }
+    name: port-${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.99.1 --profile minimal --target ${{ matrix.target }}
+      - name: Android NDK toolchain
+        if: matrix.name == 'android'
+        run: |
+          T=$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin
+          echo "CC_aarch64_linux_android=$T/aarch64-linux-android24-clang" >> $GITHUB_ENV
+          echo "CXX_aarch64_linux_android=$T/aarch64-linux-android24-clang++" >> $GITHUB_ENV
+          echo "AR_aarch64_linux_android=$T/llvm-ar" >> $GITHUB_ENV
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$T/aarch64-linux-android24-clang" >> $GITHUB_ENV
+      - uses: Swatinem/rust-cache@v2
+        with: { key: "${{ matrix.target }}" }
+      - name: cargo check
+        run: cargo check -p sarko -p blitz-arena --target ${{ matrix.target }} --lib --bins 2>&1 | tee check.log
+      - name: Error summary
+        if: always()
+        run: grep -E "^error" -A3 check.log | head -150 || true
