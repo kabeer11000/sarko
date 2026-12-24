@@ -409,7 +409,11 @@ Where sarko loses to Edge, by measured payoff (numbers in the sections below and
    (2026-12-24: text registered once, op 912; roots name it, op 913, as <style sarko-adopted>
    children of the host outside the logical tree; tests/adopted-bench.html 500 roots x 100 KB:
    990 -> 36 ms, arena 137 -> 35 MB; also fixes adopted sheets lost to the root's innerHTML).
-   Next: re-measure Reddit on the gate (the 6.5 s predates all of these). Re-measure first on the gate with SARKO_FORCED_LOG: the 6.5 s Reddit number
+   Gate re-measure 2026-12-24 (perf session, --no-revive, build before vs after the tag index and
+   adopted sheets): Reddit load 4.7 -> 4.2 s (1 run; Edge 1.3), idle 96 -> 133 ms/s (Edge 222).
+   Guardian idle 67/57/47 -> 49/26/46 (Edge 61), load ~2.4 -> ~2.2 s; Bing idle 10/26/10 ->
+   28/39/31 (Edge 26; fresh-profile stencil writes), load 4.4 -> 3.0 s. Forced-reflow time is
+   not in the gate output: add it before chasing Reddit further. Re-measure first on the gate with SARKO_FORCED_LOG: the 6.5 s Reddit number
    predates those commits, and a headless --probe gets Reddit's bot check (2026-12-24).
 2. Parallel style (backlog P2): Stylo can restyle on all cores; blocked on the arena rules
    (worker allocations must land in the tab arena). Design doc before code.
