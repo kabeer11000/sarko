@@ -15,3 +15,6 @@ pub mod selftest {
     }
 }
 pub fn on_close(_slot: usize) {}
+
+/// No decoders to probe here (media/mod.rs `warm`).
+pub fn warm() {}
