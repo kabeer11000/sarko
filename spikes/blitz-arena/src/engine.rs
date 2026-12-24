@@ -1328,11 +1328,46 @@ impl App {
 
     pub fn auto_sleep(&mut self) {
         for i in 0..self.tabs.len() {
+            self.idle_gc(i);
             let t = &self.tabs[i];
             // A tab playing media stays live (keep-alive, tasks/multitasking.md).
             if i != self.active && matches!(t.state, State::Live(_)) && t.last_active.elapsed() > self.idle_after && t.pending == 0 && !self.audible(i) {
                 self.drop_requests(i);
                 let _ = self.sleep(i);
+            }
+        }
+    }
+
+    /// Collect a tab's JS heap once it has settled: load-time garbage otherwise stays until
+    /// SpiderMonkey's own triggers (Maps: 103 -> 45 MB of live arena). Once per page while it is
+    /// hidden, once while it is shown.
+    // ponytail: a shown tab pays one 15-50 ms pause 10 s after loading, input or not; wait for
+    // input to stop, or slice the collection, if that is ever felt.
+    fn idle_gc(&mut self, i: usize) {
+        let hidden = !self.shown(i);
+        let t = &mut self.tabs[i];
+        if t.pending > 0 || t.doc_req.is_some() {
+            t.load.quiet = None;
+            return;
+        }
+        let key = (hidden, t.history.len() * 1000 + t.hist);
+        if t.load.collected == Some(key) {
+            return;
+        }
+        let Some((since, _)) = t.load.quiet.filter(|q| q.1 == key) else {
+            t.load.quiet = Some((Instant::now(), key));
+            return;
+        };
+        if since.elapsed() < Duration::from_secs(if hidden { 3 } else { 10 }) {
+            return;
+        }
+        t.load.collected = Some(key);
+        if let (State::Live(a), Some(r)) = (&t.state, t.root()) {
+            if r.js.has_ctx() {
+                let ctx = r.js.ctx as *mut crate::js::Context;
+                let started = Instant::now();
+                a.enter(|| crate::js::collect_garbage(ctx));
+                log::info!(target: "js", "idle gc: tab {i} in {:.0} ms", started.elapsed().as_secs_f64() * 1000.0);
             }
         }
     }

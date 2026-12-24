@@ -184,6 +184,10 @@ pub struct Load {
     /// Page state (scroll, form fields, sessionStorage; webstd/pagestate.js) captured when the
     /// tab last slept, applied when it instead loads from its URL (session.rs).
     pub restore: Option<String>,
+    /// Since when the tab has been loaded and unchanged in visibility and page (engine.rs
+    /// `idle_gc`), and the state it was last collected in.
+    pub quiet: Option<(Instant, (bool, usize))>,
+    pub collected: Option<(bool, usize)>,
 }
 
 enum Preload {
