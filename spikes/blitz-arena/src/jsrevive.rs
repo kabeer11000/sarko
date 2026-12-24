@@ -134,17 +134,19 @@ const HOOKS: &str = "{ const log = [];
 /// Each run also adds an element with a never-seen attribute name and class deep in the box,
 /// so the child proves that mutations keep updating the revived filters.
 const SELECTORS: &str = "{ const box = document.body.appendChild(document.createElement('div'));
-  box.innerHTML = '<ul class=sel-filters><li><a href=#/ id=sel-a class=x>a</a></li><li><a href=#/b class=x>b</a></li></ul><p><b data-bloom=b class=bl>c</b><svg viewBox=0,0,1,1><rect/></svg></p>';
+  box.innerHTML = '<ul class=sel-filters><li><a href=#/ id=sel-a class=x>a</a></li><li><a href=#/b class=x>b</a></li></ul><p><b data-bloom=b class=bl>c</b><svg viewBox=0,0,1,1><rect/></svg></p><sel-tag id=st1></sel-tag>';
   let n = 0;
   const run = () => { const late = document.createElement('i'), k = 'late' + (++n);
     late.setAttribute('data-' + k, 'v'); late.className = k; box.querySelector('b').appendChild(late);
+    const tag = box.querySelector('p').appendChild(document.createElement('sel-tag'));
     const r = [document.querySelector('#sel-a') === box.querySelector('a'), document.querySelectorAll('.sel-filters [href]').length,
     document.querySelector('.sel-filters .x:not(#sel-a)').getAttribute('href'), box.querySelectorAll('li > a.x').length,
     document.getElementById('sel-a').closest('.sel-filters') === box.firstChild, document.getElementById('sel-a').matches('ul a.x'),
     document.querySelector('[data-bloom=b]').className, document.querySelectorAll('.bl').length, box.querySelectorAll('[viewBox]').length,
-    document.querySelector('[data-' + k + '=v]') === late, document.querySelector('.' + k) === late, document.querySelector('[data-never]')].join();
-    late.remove(); return r; };
-  const want = 'true,2,#/b,2,true,true,bl,1,1,true,true,';
+    document.querySelector('[data-' + k + '=v]') === late, document.querySelector('.' + k) === late, document.querySelector('[data-never]'),
+    document.querySelectorAll('sel-tag').length, document.querySelector('sel-tag') === tag].join();
+    late.remove(); tag.remove(); return r; };
+  const want = 'true,2,#/b,2,true,true,bl,1,1,true,true,,2,true';
   globalThis.__selExpect = run();
   globalThis.__selCheck = () => { const s = run(); if (s !== __selExpect || s !== want) console.log('selectors: ' + s); return s === __selExpect && s === want ? 1 : 0; }; }";
 

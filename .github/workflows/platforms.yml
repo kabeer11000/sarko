@@ -54,7 +54,7 @@ jobs:
     # PIE exe rebased (src/arena_os/macos.rs, tasks/platform-ports.md "macOS arena layer").
     runs-on: macos-15
     # Passed on branch macos-arena (run 51608810777). GitHub's hosted macOS runners were not
-    # acquired for days ("capacity constraints"): a cancelled job must not turn master red.
+    # acquired for hours on 2026-12-24 ("capacity constraints"): a cancelled job must not turn master red.
     # Back to false once runs are reliably scheduled.
     continue-on-error: true
     timeout-minutes: 60

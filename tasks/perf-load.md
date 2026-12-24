@@ -402,8 +402,10 @@ machine before merge. Per-tab private memory -5% to +0%.
 Where sarko loses to Edge, by measured payoff (numbers in the sections below and the gate):
 1. Style cost on growing pages (backlog P0). Already landed: getComputedStyle of non-geometry
    properties resolves style only (22c29c8f), base URL cached (75b793fc), one shadow sheet copy
-   per host tag (43af84b7). Open: a per-document tag-name index, native adoptedStyleSheets
-   (platform.js). Re-measure first on the gate with SARKO_FORCED_LOG: the 6.5 s Reddit number
+   per host tag (43af84b7), custom-element tag index (2026-12-24: blitz-dom `tag_index` +
+   `query_tag_fast`; tests/tag-query-bench.html?many, 20k nodes, 400 distinct tags:
+   querySelector 90 -> 2.5 us, querySelectorAll 87 -> 2.5 us; plain case 17 -> 2.5 us; gated
+   by a jstest tree-walk comparison and jsrevive). Open: native adoptedStyleSheets (platform.js). Re-measure first on the gate with SARKO_FORCED_LOG: the 6.5 s Reddit number
    predates those commits, and a headless --probe gets Reddit's bot check (2026-12-24).
 2. Parallel style (backlog P2): Stylo can restyle on all cores; blocked on the arena rules
    (worker allocations must land in the tab arena). Design doc before code.

@@ -27,6 +27,39 @@ body { font-family: sans-serif; margin: 20px }
   const grid = document.getElementById('grid');
   for (let i = 1; i <= 6; i++) { const d = document.createElement('div'); d.textContent = 'cell ' + i; grid.appendChild(d); }
   check('querySelectorAll', document.querySelectorAll('#grid div').length === 6);
+  {
+    // Custom-element type selectors answer from a tag index (blitz-dom query_tag_fast); the
+    // results must equal a tree walk after nesting, scoping, moves, detaching and removal.
+    const box = document.body.appendChild(document.createElement('div'));
+    box.innerHTML = '<div id=qa><q-a id=q1></q-a><p><q-a id=q2><q-a id=q3></q-a></q-a></p></div><q-a id=q4></q-a>';
+    const walk = (scope, tag, out = []) => { for (const c of scope.children) { if (c.localName === tag) out.push(c); walk(c, tag, out); } return out; };
+    const ids = l => [...l].map(e => e.id).join(',');
+    let bad = '';
+    const same = (what, scope, tag) => {
+      const want = ids(walk(scope, tag)), first = scope.querySelector(tag);
+      if (ids(scope.querySelectorAll(tag)) !== want || (first ? first.id : '') !== want.split(',')[0]) bad ||= what;
+    };
+    same('document', document, 'q-a');
+    same('scope', document.getElementById('qa'), 'q-a');
+    same('nested', document.getElementById('q2'), 'q-a');
+    same('absent', document, 'q-none');
+    box.insertBefore(document.getElementById('q4'), box.firstChild);
+    same('moved', document, 'q-a');
+    const held = document.createElement('div');
+    held.appendChild(document.getElementById('q3'));
+    same('detached', document, 'q-a');
+    same('detached scope', held, 'q-a');
+    box.appendChild(held);
+    same('reattached', document, 'q-a');
+    document.getElementById('q1').remove();
+    box.appendChild(document.createElement('q-a')).id = 'q5';
+    same('removed and new', document, 'q-a');
+    for (let i = 0; i < 100; i++) (i % 2 ? held : box).appendChild(document.createElement('q-c')).id = 'c' + i;
+    same('many', document, 'q-c');
+    if (document.querySelectorAll('Q-A').length !== walk(document, 'q-a').length) bad ||= 'case';
+    box.remove();
+    check('querySelector of custom element tags matches a tree walk' + (bad && ' (' + bad + ')'), !bad);
+  }
   grid.firstElementChild.classList.add('first');
   check('classList', grid.querySelector('.first') !== null);
   const top = document.createElement('div'); top.style.cssText = 'position:fixed;left:0;top:0;width:60px;height:60px;z-index:99;background:#0f0';

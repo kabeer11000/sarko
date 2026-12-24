@@ -175,8 +175,8 @@ Measured with the bench + corpus, not by feel:
 - [todo] P1 Per-frame budget instrumentation (style/layout/paint/composite timings in bench)
 - [todo] P0 Style cost on growing pages: Reddit loads in 6.5 s vs Edge 1.3 s, ~1.2 s of it forced
   reflows re-running full styles (numbers predate 22c29c8f/75b793fc: getComputedStyle without
-  layout and the base URL cache are done). Open: per-document tag-name index, native
-  adoptedStyleSheets; first re-measure on the gate (headless probes get Reddit's bot check)
+  layout and the base URL cache are done; custom-element tag index done 2026-12-24: 90 -> 2.5 us
+  per query on a saturated 20k-node page). Open: native adoptedStyleSheets; first re-measure on the gate (headless probes get Reddit's bot check)
   -- perf-load.md "Ranked plan"
 - [todo] P1 Idle CPU vs Edge (ms/s): Wikipedia 372 vs 19, Guardian 372 vs 61, Bing 153 vs 26;
   profile wakeups (SARKO_PROF_MAIN_DELAY), stop each -- perf-load.md "Ranked plan"

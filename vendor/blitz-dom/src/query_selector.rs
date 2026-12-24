@@ -148,6 +148,9 @@ impl BaseDocument {
         if let Some(hit) = self.query_id_fast(scope, selector_list) {
             return hit;
         }
+        if let Some(hits) = self.query_tag_fast(scope, selector_list) {
+            return hits.first().copied();
+        }
         let mut first = None;
         let walked = self.query_under_ancestor_class(scope, selector_list, |id| {
             first = Some(id);
@@ -219,6 +222,9 @@ impl BaseDocument {
     ) -> SmallVec<[NodeId; 32]> {
         if let Some(hit) = self.query_id_fast(scope, selector_list) {
             return hit.into_iter().collect();
+        }
+        if let Some(hits) = self.query_tag_fast(scope, selector_list) {
+            return hits;
         }
         let mut all = SmallVec::new();
         let walked = self.query_under_ancestor_class(scope, selector_list, |id| {
@@ -301,6 +307,63 @@ impl BaseDocument {
             ancestor = self.nodes.get(a)?.parent;
         }
         Some(None)
+    }
+
+    /// sarko patch: a lone custom-element type selector (`shreddit-app`) from the tag index
+    /// instead of a walk of the whole scope: on a big page with hundreds of distinct tags the
+    /// subtree bloom filter saturates and every such query walked everything (Reddit: ~250 per
+    /// load at ~0.5 ms; tests/tag-query-bench.html?many). Matches in tree order; `None` when it
+    /// does not apply (other selectors, mixed-case names, many candidates: the walk is as fast).
+    fn query_tag_fast(
+        &self,
+        scope: NodeId,
+        selector_list: &SelectorList<SelectorImpl>,
+    ) -> Option<SmallVec<[NodeId; 32]>> {
+        const MAX_CANDIDATES: usize = 64;
+        let [selector] = selector_list.slice() else {
+            return None;
+        };
+        if selector.len() != 1 {
+            return None;
+        }
+        let Some(Component::LocalName(name)) = selector.iter().next() else {
+            return None;
+        };
+        if name.name != name.lower_name || !name.name.0.contains('-') {
+            return None;
+        }
+        if scope != self.root_node_id && !self.nodes.get(scope)?.flags.is_in_document() {
+            return None;
+        }
+        let Some(candidates) = self.tag_index.get(&name.name.0) else {
+            return Some(SmallVec::new());
+        };
+        if candidates.len() > MAX_CANDIDATES {
+            return None;
+        }
+        // (path of child indexes from the scope, node) for each connected strict descendant.
+        let mut found: SmallVec<[(SmallVec<[u32; 16]>, NodeId); 8]> = SmallVec::new();
+        'next: for &id in candidates {
+            let node = self.nodes.get(id)?;
+            if id == scope || !node.flags.is_in_document() {
+                continue;
+            }
+            let mut path = SmallVec::<[u32; 16]>::new();
+            let mut cur = id;
+            loop {
+                let Some(parent) = self.nodes.get(cur)?.parent else { continue 'next };
+                let k = self.nodes.get(parent)?.children.iter().position(|&c| c == cur)?;
+                path.push(k as u32);
+                if parent == scope {
+                    break;
+                }
+                cur = parent;
+            }
+            path.reverse();
+            found.push((path, id));
+        }
+        found.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        Some(found.into_iter().map(|(_, id)| id).collect())
     }
 
     /// sarko patch: selectors like `.filters [href]` (descendant/child combinators with a class

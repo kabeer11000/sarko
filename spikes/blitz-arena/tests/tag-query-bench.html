@@ -1,0 +1,30 @@
+<!doctype html><title>tag query bench</title>
+<script>
+// Tag-name queries on a big document (tasks/perf-load.md "Ranked plan" 1: Reddit runs
+// `qsa shreddit-app` 146x and `qs shreddit-screenview-data` 104x per load at ~0.5 ms each).
+// Title: q|<qs custom us>|<qsa custom us>|<qsa div us>|<getElementsByTagName live length us>
+const MANY = location.search.includes('many');
+const root = document.createElement('main');
+for (let i = 0; i < 2000; i++) {
+  const s = document.createElement('section');
+  for (let j = 0; j < 9; j++) {
+    // Saturated mode (?many): hundreds of distinct custom elements with classes, like Reddit.
+    const tag = MANY ? 'shreddit-c' + ((i * 9 + j) % 400) : (j % 3 ? 'div' : 'span');
+    const e = s.appendChild(document.createElement(tag));
+    if (MANY) e.className = 'k' + (i % 50) + ' m' + j;
+  }
+  root.appendChild(s);
+}
+document.body.appendChild(root);
+const app = document.createElement('x-app');
+root.lastChild.lastChild.appendChild(app); // the only match, last in tree order
+const N = 200;
+const time = f => { const t = performance.now(); for (let i = 0; i < N; i++) f(); return (performance.now() - t) * 1000 / N; };
+let n = 0;
+const qs = time(() => { n += document.querySelector('x-app') ? 1 : 0; });
+const qsa = time(() => { n += document.querySelectorAll('x-app').length; });
+const div = time(() => { n += document.querySelectorAll('div').length; });
+const live = document.getElementsByTagName('x-app');
+const gt = time(() => { n += live.length; });
+document.title = 'q|' + [qs, qsa, div, gt].map(v => v.toFixed(1)).join('|') + '|' + n;
+</script>

@@ -408,6 +408,11 @@ pub struct BaseDocument {
     pub(crate) nodes_to_id: HashMap<String, SmallVec<[NodeId; 1]>>,
     /// sarko patch: parsed selectors for querySelector/matches/closest (query_selector.rs).
     pub(crate) selector_cache: crate::query_selector::SelectorCache,
+    /// sarko patch: every live element whose local name has a '-' (custom elements), by name,
+    /// in no order: `querySelector('x-app')` reads it instead of walking the document
+    /// (query_selector.rs `query_tag_fast`). Kept by `create_node` and `remove_node_from_tree`
+    /// (a node's name never changes); connectedness is checked at query time.
+    pub(crate) tag_index: HashMap<LocalName, Vec<NodeId>>,
     /// sarko patch: parsed inline `<svg>`s by serialized source (node/svg.rs `parse_inline_svg`).
     #[cfg(feature = "svg")]
     pub(crate) svg_cache: HashMap<Box<str>, crate::node::SvgImageData>,
@@ -637,6 +642,7 @@ impl BaseDocument {
             snapshots,
             nodes_to_id,
             selector_cache: Default::default(),
+            tag_index: HashMap::new(),
             #[cfg(feature = "svg")]
             svg_cache: Default::default(),
             viewport,
@@ -1292,10 +1298,17 @@ impl BaseDocument {
     pub fn create_node(&mut self, node_data: NodeData) -> NodeId {
         let tree_ptr = self.nodes.as_mut() as *mut NodeTree;
         let guard = self.guard.clone();
+        let tag = match &node_data {
+            NodeData::Element(e) if e.name.local.contains('-') => Some(e.name.local.clone()),
+            _ => None,
+        };
 
         let id = self
             .nodes
             .insert_with_key(|id| Node::new(tree_ptr, id, guard, node_data));
+        if let Some(tag) = tag {
+            self.tag_index.entry(tag).or_default().push(id);
+        }
 
         self.has_changes = true;
         self.change_gen += 1; // sarko patch: see change_gen
@@ -1308,6 +1321,13 @@ impl BaseDocument {
     pub(crate) fn remove_node_from_tree(&mut self, node_id: NodeId) -> Option<Node> {
         self.clear_interaction_state_for_removed_node(node_id);
         let node = self.nodes.remove(node_id);
+        if let Some(NodeData::Element(e)) = node.as_ref().map(|n| &n.data) {
+            if let Some(ids) = self.tag_index.get_mut(&e.name.local) {
+                if let Some(k) = ids.iter().position(|&id| id == node_id) {
+                    ids.swap_remove(k);
+                }
+            }
+        }
         // sarko patch: a context root owns its `::first-letter` box, which no children list holds.
         if let Some(first_letter) = node.as_ref().and_then(|n| n.element_data()?.first_letter.as_deref()) {
             crate::layout::first_letter::free_first_letter(self, first_letter);
