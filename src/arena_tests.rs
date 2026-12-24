@@ -872,6 +872,7 @@ fn hibernate_later_writes_in_background() {
     assert!(v.len() == 2_000_000 && v.iter().all(|&x| x == 7));
     let h = a.hibernate_later(&snap_path("later2")).unwrap(); // full write to another file
     h.wait_written().unwrap();
+    assert_eq!(h.file_len(), Some(std::fs::metadata(snap_path("later2")).unwrap().len()));
     drop(h);
     let a = Hibernated::open(&snap_path("later2")).unwrap().revive(&snap_path("later2")).unwrap();
     assert_eq!(unsafe { &*(a.root() as *const Vec<u64>) }[1_999_999], 7);

@@ -94,6 +94,8 @@ struct Plan {
     dirty: Vec<usize>,
     data_chunks: usize,
     reused: usize, // chunks of the old file that stay stored
+    /// Modules listed in the table: read once, so the file's length is known before writing.
+    modules: Vec<Module>,
 }
 
 /// Interiors of free large blocks hold nothing worth saving (the [next, size] node at the
@@ -126,7 +128,7 @@ unsafe fn plan(h: &Header, base: usize, len: usize, old: Option<&Mapped>) -> Pla
             _ => pages.push((off, plen, state)),
         }
     }
-    let mut p = Plan { layout: SnapLayout { runs: Vec::new(), pages }, chunks: Vec::new(), dirty: Vec::new(), data_chunks: old.map_or(0, |o| o.data_chunks), reused: 0 };
+    let mut p = Plan { layout: SnapLayout { runs: Vec::new(), pages }, chunks: Vec::new(), dirty: Vec::new(), data_chunks: old.map_or(0, |o| o.data_chunks), reused: 0, modules: rebase::recorded_modules() };
     // Offsets only grow, so the page runs and free ranges are walked with cursors.
     let (mut qi, mut fi) = (0, 0);
     let mut g = 0;
@@ -300,7 +302,7 @@ unsafe fn write(f: &File, base: usize, p: &Plan, min_len: u64) -> io::Result<u64
     }
     out.flush()?;
     let table_off = (p.data_chunks * GRAN) as u64;
-    let mut table = encode_table(&p.layout, &rebase::recorded_modules());
+    let mut table = encode_table(&p.layout, &p.modules);
     let end = (table_off + table.len() as u64 + 16).max(min_len);
     table.resize((end - table_off - 16) as usize, 0);
     table.extend(table_off.to_le_bytes());
@@ -406,7 +408,7 @@ impl Arena {
             f.sync_data()?;
         }
         let writable = old.writable;
-        let info = SnapInfo { slot: self.slot(), code_addr: code_addr(), modules: rebase::recorded_modules(), len, layout: p.layout, data_chunks: p.data_chunks, file_len: end };
+        let info = SnapInfo { slot: self.slot(), code_addr: code_addr(), modules: p.modules, len, layout: p.layout, data_chunks: p.data_chunks, file_len: end };
         let mut this = self;
         let kept = match (&mut this.backing, path) {
             (Backing::View { file, .. }, Some(path)) => file.take().map(|file| Kept { path: path.to_path_buf(), file, writable, info }),
@@ -460,8 +462,8 @@ impl Arena {
         // Safety: the slot is mapped and quiescent (module rules: between tasks).
         let p = unsafe { plan(h, base, len, None) };
         // As `write` lays it out: the data chunks, the table, the 16-byte footer.
-        let file_len = (p.data_chunks * GRAN + 8 + 12 * (p.layout.runs.len() + p.layout.pages.len()) + 16) as u64;
-        let info = SnapInfo { slot, code_addr: code_addr(), modules: rebase::recorded_modules(), len, layout: p.layout.clone(), data_chunks: p.data_chunks, file_len };
+        let file_len = (p.data_chunks * GRAN + encode_table(&p.layout, &p.modules).len() + 16) as u64;
+        let info = SnapInfo { slot, code_addr: code_addr(), modules: p.modules.clone(), len, layout: p.layout.clone(), data_chunks: p.data_chunks, file_len };
         let job = WriteJob { slot, base, plan: p, file: file.try_clone()?, tmp, path: path.to_path_buf(), backing: std::mem::replace(&mut self.backing, Backing::Gone) };
         WRITE_FAILED[slot].store(false, Ordering::Release);
         releasing(slot);
@@ -479,7 +481,7 @@ impl Arena {
         if durable {
             f.sync_all()?;
         }
-        let info = SnapInfo { slot: self.slot(), code_addr: code_addr(), modules: rebase::recorded_modules(), len, layout: p.layout, data_chunks: p.data_chunks, file_len: end };
+        let info = SnapInfo { slot: self.slot(), code_addr: code_addr(), modules: p.modules, len, layout: p.layout, data_chunks: p.data_chunks, file_len: end };
         Ok((self.release_later(), info))
     }
 }
@@ -633,6 +635,12 @@ impl Hibernated {
                 rebase::start_file_rebase(f, k.info.clone(), k.writable);
             }
         }
+    }
+
+    /// The length this process believes the file has: later rewrites place the footer by it.
+    #[cfg(test)]
+    pub(super) fn file_len(&self) -> Option<u64> {
+        self.kept.as_ref().map(|k| k.info.file_len)
     }
 
     /// Wait until the snapshot is on file (`Arena::hibernate_later` writes it on a thread).
