@@ -1,5 +1,14 @@
 # Lead handoff (resume point)
 
+## 2026-12-25 night (lead): Speedometer frame cost (split: lead = frame cost, perf session = innerHTML)
+- 42df6834 shadow distribute: Lit-Complex suite 164-191 -> 133-140 ms. aed6c6be SARKO_PROF_GATE
+  (profile only timed windows); a07053e5 SARKO_CHILD_STDERR. Ruled out: timer resolution, bench
+  frame pacing (async is real work). Next: Lit async = Lit microtask JS ~40%, render ~10%, resolve
+  ~8%; look at render (whole-scene repaint) and the forced resolve in measureAsync.
+- Also: 66a98c51 arena test slot race; e160dfb7 probe follows form navigations; Reddit gate row is
+  a reCAPTCHA wall (headless Edge too), not usable. Reviewed/pushed the perf session's block cache,
+  snapshot length fix, parallel style on, innerHTML fast path (jQuery 860-930 -> ~635 ms).
+
 ## 2026-12-24 late evening (lead): perf plan items
 - Guardian load: AVIF/HEIF/JXL kept encoded, size from the WIC header (90e615ea): gate load
   2539 -> 1245 ms, fcp 2013 -> 567 ms (A/B SARKO_IMAGE_SIZE=0). tasks/perf-load.md.
