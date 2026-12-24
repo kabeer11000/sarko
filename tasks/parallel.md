@@ -38,6 +38,12 @@ It also exposed an old bug: the background snapshot writer recorded a file lengt
 module list, so a later in-place save could leave the footer short of the end ("corrupt footer",
 tab reloads from its URL). Fixed in src/arena_snapshot.rs.
 
+Crash on Google Maps (fixed, 61f4196d): sequential traversals (iframes, other side documents,
+busy pool) also went through the block cache, and only parallel ones flush it, so the page thread
+kept blocks across a reset. Only the parallel path enters the cache now, and unmapping an arena
+with cached blocks is a hard assert. After the fix: Maps 6/6, selftest 10/10, all selftest modes,
+top-30 corpus 0 crashes / 0 hangs, JS after revive 26/26.
+
 Gates: browser --selftest (cross-process restore of Wikipedia), --jstest, --jsrevive, --cache,
 --sleep, the arena audit in jsrevive, repeated hibernate/revive under load.
 
