@@ -2,7 +2,11 @@
 //! session.txt lists, per tab, its snapshot slot and stamp, history position and history:
 //!
 //!     active\t<index>
-//!     <slot>:<stamp hex> | -\t<hist>\t<url>\u{1f}<url>...
+//!     <slot>:<stamp hex> | -\t<hist>\t<url>\u{1f}<url>...[\t<page state JSON>]
+//!
+//! The page state (webstd/pagestate.js: scroll, edited form fields, sessionStorage) is
+//! captured whenever a tab sleeps. A tab that cannot be revived (a sarko update, an updated
+//! system DLL, a damaged file) reloads from its URL and gets it back once loaded.
 //!
 //! Snapshots are keyed by slot, and slots are reused: after a crash, session.txt is the one of
 //! the last clean exit while slot-N.snap may since hold another tab (the owner saw one tab's
@@ -37,6 +41,39 @@ pub(crate) fn write_atomic(path: &std::path::Path, text: &str) -> std::io::Resul
     f.sync_all()?;
     drop(f);
     std::fs::rename(&tmp, path)
+}
+
+/// The capture handed over by webstd/pagestate.js (op 1230), copied out of the arena.
+static CAPTURED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// Ops 1230..=1239 (session): 1230 capture(json).
+pub fn native(op: i32, a: &[crate::js::Arg]) -> crate::js::Ret {
+    match op {
+        1230 => {
+            let s = a.first().map_or("", |v| v.str());
+            let copy = arena::outside(|| (!s.is_empty()).then(|| s.to_string()));
+            *CAPTURED.lock().unwrap_or_else(|e| e.into_inner()) = copy;
+            crate::js::Ret::Undef
+        }
+        _ => crate::js::Ret::Throw(format!("unknown session op {op}")),
+    }
+}
+
+/// The page state the last freeze captured (jsdom::on_freeze), if any.
+pub(crate) fn take_captured() -> Option<String> {
+    CAPTURED.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
+
+/// Apply tab `t`'s kept page state once its document has loaded from its URL.
+pub(crate) fn apply_restore(t: &mut Tab) {
+    if t.load.restore.is_none() || !t.root().is_some_and(|r| r.js.loaded()) {
+        return;
+    }
+    let state = t.load.restore.take().unwrap_or_default();
+    let (Some(a), Some(r)) = (t.arena(), t.root()) else { return };
+    let p = r as *mut crate::engine::Root;
+    // A page without scripts has no context yet; the restore needs one.
+    a.enter(|| crate::js::call(crate::jsdom::ensure_ctx(p), "__sarko_apply_page_state", 0.0, Some(&state)));
 }
 
 /// Parse a session entry's snapshot field: Some((slot, stamp)) for "<slot>:<hex>".
@@ -90,7 +127,8 @@ impl App {
                 _ => None,
             };
             let snap = stamp.map_or("-".into(), |(slot, s)| format!("{slot}:{s:x}"));
-            out += &format!("{snap}\t{}\t{}\n", t.hist, t.history.join("\u{1f}"));
+            let page = t.load.restore.as_deref().map_or(String::new(), |s| format!("\t{s}"));
+            out += &format!("{snap}\t{}\t{}{page}\n", t.hist, t.history.join("\u{1f}"));
         }
         out
     }
@@ -119,8 +157,9 @@ impl App {
         let mut lines = text.lines();
         let active: usize = lines.next().and_then(|l| l.strip_prefix("active\t")).and_then(|v| v.parse().ok()).unwrap_or(0);
         for line in lines {
-            let mut p = line.splitn(3, '\t');
+            let mut p = line.splitn(4, '\t');
             let (Some(snap), Some(hist), Some(urls)) = (p.next(), p.next(), p.next()) else { continue };
+            let page = p.next().filter(|s| !s.is_empty()).map(String::from);
             let history: Vec<String> = urls.split('\u{1f}').map(String::from).collect();
             let hist = hist.parse::<usize>().unwrap_or(0).min(history.len().saturating_sub(1));
             let state = parse_snap(snap)
@@ -144,7 +183,11 @@ impl App {
                 pending: 0,
                 note: String::new(),
                 last_active: Instant::now(),
-                load: Default::default(),
+                load: {
+                    let mut l = crate::loading::Load::default();
+                    l.restore = page;
+                    l
+                },
             });
             self.next_tab += 1;
         }

@@ -307,6 +307,9 @@ pub fn self_memory() -> (usize, usize) {
 }
 
 /// No AppContainer on Linux; Landlock grants the exe's folder itself.
+/// Windows only (ipc/win.rs): ELF images load at their linked address (non-PIE) here.
+pub fn pin_image(_exe: &Path) {}
+
 pub fn grant_app_container(_dir: &Path) -> io::Result<()> {
     Ok(())
 }

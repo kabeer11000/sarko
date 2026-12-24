@@ -573,6 +573,25 @@ fn app_container_sid() -> io::Result<*mut c_void> {
 /// SpiderMonkey layout cache). NTFS folders outside Program Files do not grant "ALL APPLICATION
 /// PACKAGES"; exFAT has no ACLs (icacls fails, nothing to grant). ponytail: icacls per start
 /// (tens of ms, process mode only); an installer grant makes this a no-op.
+/// Keep the content exe's image section alive for this broker's life: Windows relocates an
+/// exe once per image section (ASLR), and a section nothing maps can be dropped between two
+/// content processes, which then load at different bases, so every revive in a new process
+/// would rebase its snapshot (src/arena_rebase.rs; tasks/aslr.md). A mapping without running
+/// it (DONT_RESOLVE_DLL_REFERENCES) holds the section; it is never freed.
+pub fn pin_image(exe: &Path) {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn LoadLibraryExW(name: *const u16, file: Handle, flags: u32) -> Handle;
+    }
+    const DONT_RESOLVE_DLL_REFERENCES: u32 = 1;
+    let w: Vec<u16> = exe.as_os_str().encode_wide().chain(Some(0)).collect();
+    // Safety: a NUL-terminated path; the image is mapped, not run (no entry point, no imports).
+    if unsafe { LoadLibraryExW(w.as_ptr(), std::ptr::null_mut(), DONT_RESOLVE_DLL_REFERENCES) }.is_null() {
+        log::info!(target: "process", "pinning {}: {}", exe.display(), io::Error::last_os_error());
+    }
+}
+
 pub fn grant_app_container(dir: &Path) -> io::Result<()> {
     let s = app_container_sid()?;
     let sid = sid_string(s);

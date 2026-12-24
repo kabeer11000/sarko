@@ -236,7 +236,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
     c.near("#h at 600 of 2000 ms before hibernating", opacity(app, "h"), 0.3);
     let h = hash(app, &buf);
     app.save_session();
-    let out = std::process::Command::new(std::env::current_exe().unwrap()).args(["--selftest-child", "--anim"]).env("EXPECT", h.to_string()).output().unwrap();
+    let out = std::process::Command::new(crate::common::child_exe()).args(["--selftest-child", "--anim"]).env("EXPECT", h.to_string()).output().unwrap();
     print!("{}", String::from_utf8_lossy(&out.stdout));
     if !out.status.success() {
         println!("--- child stderr ---\n{}", String::from_utf8_lossy(&out.stderr).lines().take(20).collect::<Vec<_>>().join("\n"));

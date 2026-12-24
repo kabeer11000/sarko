@@ -58,6 +58,30 @@
   - A real reboot test.
   - Hash-keyed tables: no failure seen in the forced-move runs, but not proven.
   - Font files: the pinned pack maps Windows font files, so a font update shifts them (open).
+- **Page state floor (2026-12-24):**
+  - Every sleep captures the page state in jsdom::on_freeze, after the page's own freeze
+    handlers. webstd/pagestate.js hands it over through op 1230: scroll, edited form fields
+    (matched by id, else name, else position; not passwords or files) and sessionStorage,
+    capped at 256 KB.
+  - session.txt keeps it as a 4th field. A tab that loads from its URL instead of reviving
+    gets it back once loaded (session::apply_restore). The cases are a sarko update, an
+    unresolved DLL pointer, a damaged or missing file, or a stamp mismatch.
+  - Gate: `--selftest --pagestate` (check.sh): the snapshot is deleted, and the child must
+    show the edits. PASS.
+- **Content processes kept one exe base (2026-12-24):**
+  - The process selftest failed 3 of 3 on "tab 1 restored in a new broker". Every content
+    process had loaded sarko_content.exe at a new base. Windows drops an exe's relocated
+    image section once nothing maps it, so each revive in a new process rebased, costing
+    about 30 ms instead of 3.
+  - The broker now pins the section (ipc::os::pin_image, LoadLibraryEx with
+    DONT_RESOLVE_DLL_REFERENCES): 3/3 PASS, no rebases.
+  - The same eviction can move browser.exe between browser runs. That is the G
+    (background file rebase) case.
+  - Open: on a rebased revive, Wikipedia's animated watch-star dot differed by 118-662 pixels
+    from the frame before hibernation. Check that animation time ignores the rebase duration.
+- **Moved-child mode for every cross-process selftest:** `common::child_exe()`
+  (`SARKO_CHILD_EXE`) is used by the jsrevive, selftest, forms, anim, media, chrome, iframes,
+  dnd, gpu-apis and pagestate children. `--selftest` with a moved child: pixels identical.
 - **DLL updates (Windows Update), 2026-12-24:**
   - At start-up a helper thread writes each new DLL version's export list (rva, name) to
     `<data>/dll-exports/<name>-<stamp>-<size>.exports`.

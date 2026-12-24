@@ -55,6 +55,9 @@ pub fn new_tabs(exe: PathBuf, dir: &Path, tabs_dir: Option<&Path>, w: usize, h: 
     // profile like everything else.
     let tabs_dir = tabs_dir.unwrap_or(dir).to_path_buf();
     let _ = std::fs::create_dir_all(&tabs_dir);
+    // One exe base for every content process of this broker: no rebase per revive.
+    static PINNED: std::sync::Once = std::sync::Once::new();
+    PINNED.call_once(|| blitz_arena::ipc::os::pin_image(&exe));
     if sandbox == Sandbox::AppContainer {
         if let Some(Err(e)) = exe.parent().map(blitz_arena::ipc::os::grant_app_container) {
             log::info!(target: "process", "{e} (fine on exFAT: no ACLs)");

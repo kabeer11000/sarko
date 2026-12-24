@@ -305,11 +305,8 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
     app.save_session();
     let hits = world_audit_hits();
     println!("world audit at hibernation: {hits} pointer(s) out of the SpiderMonkey worlds");
-    // SARKO_CHILD_EXE: a copy of this exe, which Windows loads at another ASLR base, stands in
-    // for a revive after a reboot (the image moved: arena_rebase.rs).
-    let child = std::env::var_os("SARKO_CHILD_EXE").map(std::path::PathBuf::from).unwrap_or_else(|| std::env::current_exe().unwrap());
     println!("parent: exe image at {:#x}", crate::arena::image().0);
-    let out = std::process::Command::new(child)
+    let out = std::process::Command::new(crate::common::child_exe())
         .args(["--selftest-child", "--jsrevive"])
         .env("EXPECT", format!("{v}"))
         .output()

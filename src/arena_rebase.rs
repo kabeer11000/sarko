@@ -132,6 +132,10 @@ pub(super) fn moves(code_addr: u64, modules: &[Module]) -> Vec<Move> {
         }
     }
     LAST[2].store(other_version, Ordering::Relaxed);
+    for m in &out {
+        let name = modules.iter().find(|r| r.base == m.lo).map_or("exe", |r| r.name.as_str());
+        log::info!(target: "arena", "rebase {name}: {:#x}..{:#x} by {:#x}{}", m.lo, m.hi, m.delta, if m.remap.is_some() { " (another version)" } else { "" });
+    }
     out.sort_by_key(|m| m.lo);
     out
 }

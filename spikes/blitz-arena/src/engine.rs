@@ -588,6 +588,7 @@ impl App {
             return Err(format!("tab is still loading ({why})"));
         }
         self.tabs[i].load.abandon(); // a snapshot never holds a gate or a previous page
+        crate::session::take_captured(); // drop a stale capture: on_freeze makes this tab's
         // What the tab shows now, kept to be shown at once when it is clicked (render/last.rs).
         let (vw, vh) = self.view();
         if let (false, Some(r), Some(root)) = (self.exiting, self.renderer.as_mut(), self.tabs[i].root()) {
@@ -599,6 +600,10 @@ impl App {
             a.enter(|| crate::jsdom::on_freeze(p));
             a.enter(|| crate::frames::on_freeze(p)); // iframes: freeze every frame's realm
             a.enter(|| crate::web::on_freeze(p)); // web stream: close sockets, finish canvases
+        }
+        // Kept beside the snapshot: the floor when it cannot be revived (session.rs).
+        if let Some(s) = crate::session::take_captured() {
+            self.tabs[i].load.restore = Some(s);
         }
         let state = std::mem::replace(&mut self.tabs[i].state, State::Blank);
         let State::Live(a) = state else {
@@ -658,6 +663,7 @@ impl App {
         a.enter(|| crate::frames::on_revive(p, hidden)); // iframes: every frame's realm
         a.enter(|| crate::web::on_revive(p)); // web stream: reopen streams, revive workers
         self.tabs[i].state = State::Live(a);
+        self.tabs[i].load.restore = None; // revived: the page has its own state
         crate::anim::pause(self.tabs[i].id); // continue from the hibernated frame
         self.tabs[i].note = format!("revived in {ms:.2} ms");
         self.shell.note_wake(self.tabs[i].id, ms); // diagnostics panel
@@ -1038,6 +1044,9 @@ impl App {
             if self.shown(i) {
                 self.tabs[i].last_active = Instant::now();
             }
+        }
+        for t in &mut self.tabs {
+            crate::session::apply_restore(t); // page state of a tab that reloaded instead of reviving
         }
         let mut navs = Vec::new();
         let mut dirty_active = false;

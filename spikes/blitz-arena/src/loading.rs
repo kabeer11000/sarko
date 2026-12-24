@@ -181,6 +181,9 @@ pub struct Load {
     /// Preloaded responses adopted after they arrived: delivered on the next pump.
     pub ready: Vec<(u32, Result<crate::net::Response, String>)>,
     pub t: Timeline,
+    /// Page state (scroll, form fields, sessionStorage; webstd/pagestate.js) captured when the
+    /// tab last slept, applied when it instead loads from its URL (session.rs).
+    pub restore: Option<String>,
 }
 
 enum Preload {

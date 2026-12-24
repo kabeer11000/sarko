@@ -526,7 +526,7 @@ fn ux(app: &mut App, c: &mut Checks, fixture: &str) {
     let nt = app.active;
     let slept = app.sleep(nt).is_ok() && app.wake(nt).is_ok() && content_hash(app) == hash;
     app.save_session();
-    let out = std::process::Command::new(std::env::current_exe().unwrap()).args(["--selftest-child", "--chrome"]).env("EXPECT", hash.to_string()).env("EXPECT_TAB", nt.to_string()).output();
+    let out = std::process::Command::new(crate::common::child_exe()).args(["--selftest-child", "--chrome"]).env("EXPECT", hash.to_string()).env("EXPECT_TAB", nt.to_string()).output();
     let ok = out.as_ref().is_ok_and(|o| o.status.success());
     if let Ok(o) = &out {
         print!("{}", String::from_utf8_lossy(&o.stdout));

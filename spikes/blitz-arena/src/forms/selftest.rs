@@ -543,7 +543,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
     pump(app, 30);
     let hist = app.tabs[0].history.clone();
     app.save_session();
-    let out = std::process::Command::new(std::env::current_exe().unwrap())
+    let out = std::process::Command::new(crate::common::child_exe())
         .args(["--selftest-child", "--forms"])
         .env("FORMS_BASE", &base)
         .env("FORMS_HIST", hist.len().to_string())

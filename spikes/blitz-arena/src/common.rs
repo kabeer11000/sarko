@@ -267,6 +267,12 @@ pub fn process_cpu_ms() -> f64 {
     }
 }
 
+/// The exe selftests run their cross-process halves in: `SARKO_CHILD_EXE` (a copy of this exe,
+/// which Windows loads at another ASLR base: the reboot stand-in, tasks/aslr.md), else this exe.
+pub fn child_exe() -> std::path::PathBuf {
+    std::env::var_os("SARKO_CHILD_EXE").map(std::path::PathBuf::from).unwrap_or_else(|| std::env::current_exe().expect("current exe"))
+}
+
 /// Pinned stack of the page thread (32 MiB, just below the font pack): the same address in
 /// every process, which SpiderMonkey's saved stack limit needs.
 pub const PAGE_STACK: usize = 0x0E00_0000_0000;

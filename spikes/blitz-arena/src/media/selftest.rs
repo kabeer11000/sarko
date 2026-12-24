@@ -282,7 +282,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
     println!("  before hibernate: tab 0 {} | tab 1 {}", eval(app, 0, STATE), eval(app, 1, STATE));
     app.renderer = None;
     app.save_session();
-    let out = std::process::Command::new(std::env::current_exe().unwrap()).args(["--selftest-child", "--media"]).output().unwrap();
+    let out = std::process::Command::new(crate::common::child_exe()).args(["--selftest-child", "--media"]).output().unwrap();
     print!("{}", String::from_utf8_lossy(&out.stdout));
     let child_ok = out.status.success();
     if !child_ok {

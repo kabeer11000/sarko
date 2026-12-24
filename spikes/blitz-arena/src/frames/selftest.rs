@@ -110,7 +110,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
     relations(app, &mut c, "live");
 
     app.save_session();
-    let out = std::process::Command::new(std::env::current_exe().unwrap()).args(["--selftest-child", "--iframes"]).output().unwrap();
+    let out = std::process::Command::new(crate::common::child_exe()).args(["--selftest-child", "--iframes"]).output().unwrap();
     print!("{}", String::from_utf8_lossy(&out.stdout));
     if !out.status.success() {
         println!("--- child stderr ---\n{}", String::from_utf8_lossy(&out.stderr).lines().take(20).collect::<Vec<_>>().join("\n"));

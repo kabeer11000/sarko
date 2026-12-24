@@ -317,7 +317,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
     // 8. Hibernate, revive in a new process, drag again there.
     let order = eval(app, "order()");
     app.save_session();
-    let out = std::process::Command::new(std::env::current_exe().unwrap()).args(["--selftest-child", "--dnd"]).env("EXPECT_ORDER", &order).output();
+    let out = std::process::Command::new(crate::common::child_exe()).args(["--selftest-child", "--dnd"]).env("EXPECT_ORDER", &order).output();
     match out {
         Ok(out) => {
             print!("{}", String::from_utf8_lossy(&out.stdout));

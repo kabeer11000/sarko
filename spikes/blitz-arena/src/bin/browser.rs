@@ -374,6 +374,12 @@ fn selftest_run(app: &mut App, child: bool) {
         let ok = blitz_arena::jsrevive::run(app, child, &url);
         std::process::exit(if ok { 0 } else { 1 });
     }
+    if std::env::args().any(|a| a == "--pagestate") {
+        let path = blitz_arena::tests_dir().join("pagestate.html");
+        let url = format!("file:///{}", path.display().to_string().replace('\\', "/"));
+        let ok = blitz_arena::pagestate_selftest::run(app, child, &url);
+        std::process::exit(if ok { 0 } else { 1 });
+    }
     if std::env::args().any(|a| a == "--jstest") {
         let path = blitz_arena::tests_dir().join("js.html");
         let url = format!("file:///{}", path.display().to_string().replace('\\', "/"));
@@ -585,7 +591,7 @@ fn selftest_run(app: &mut App, child: bool) {
     println!("  tab 1 still identical: {}", render_hash(app, 1) == h1);
     println!("saving session (hibernates every tab) and restoring it in a new process");
     app.save_session();
-    let out = std::process::Command::new(std::env::current_exe().unwrap())
+    let out = std::process::Command::new(blitz_arena::common::child_exe())
         .arg("--selftest-child")
         .env("EXPECT", format!("{h0},{h1},{h2}"))
         .output()
@@ -605,7 +611,7 @@ fn selftest_run(app: &mut App, child: bool) {
         let tmp = app.dir.join("swap.tmp");
         let swapped = std::fs::rename(p(&slots[0]), &tmp).and_then(|_| std::fs::rename(p(&slots[1]), p(&slots[0]))).and_then(|_| std::fs::rename(&tmp, p(&slots[1])));
         println!("swapping the snapshot files of tabs 0 and 1 ({swapped:?}) and restoring in a new process");
-        let out = std::process::Command::new(std::env::current_exe().unwrap())
+        let out = std::process::Command::new(blitz_arena::common::child_exe())
             .arg("--selftest-child")
             .env("SWAPPED", format!("{},{}", slots[0], slots[1]))
             .env("EXPECT", h2.to_string())

@@ -223,6 +223,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, "globalThis.__sarko_edit_native = globalThis.__n;", "sarko:edit-boot"); // editing: handle for webstd/selection.js
         js::eval(ctx, "globalThis.__sarko_anim_native = globalThis.__n;", "sarko:anim-boot"); // animations: handle for anim/waapi.js
         js::eval(ctx, "globalThis.__sarko_fullscreen_native = globalThis.__n;", "sarko:fullscreen-boot"); // youtube: handle for webstd/fullscreen.js
+        js::eval(ctx, "globalThis.__sarko_pagestate_native = globalThis.__n;", "sarko:pagestate-boot"); // session: handle for webstd/pagestate.js
         crate::bindings::install(ctx); // bindings stream: DOM reflectors + generated members (src/bindings)
         js::eval(ctx, boot_js!("../../../src/prelude.js"), "sarko:prelude");
         laps.lap("prelude");
@@ -277,6 +278,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         laps.lap("web");
         js::eval(ctx, boot_js!("webstd/navigator.js"), "sarko:navigator"); // BarProp, userActivation, permissions, mediaDevices
         js::eval(ctx, boot_js!("webstd/fullscreen.js"), "sarko:fullscreen"); // Fullscreen API (ops 1200-1209)
+        js::eval(ctx, boot_js!("webstd/pagestate.js"), "sarko:pagestate"); // session: page state beside snapshots (op 1230)
         js::eval(ctx, &navigator_globals(), "sarko:ua");
         js::eval(ctx, boot_js!("conform.js"), "sarko:conform"); // navigator, screen (tasks/youtube.md)
         js::eval(ctx, boot_js!("webstd/environment.js"), "sarko:environment"); // recaptcha: NetworkInformation, VisualViewport, Screen events
@@ -997,6 +999,9 @@ pub fn on_freeze(p: *mut Root) {
     let r = root(p);
     if r.js.has_ctx() {
         js::call(r.js.ctx(), "__sarko_lifecycle", 0.0, Some("freeze"));
+        // After the page's own freeze handlers, before the realm stops: the page state kept
+        // beside the snapshot (session.rs, op 1230).
+        js::call(r.js.ctx(), "__sarko_page_state", 0.0, None);
         js::freeze(r.js.ctx());
     }
 }
@@ -1771,6 +1776,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         1210 => crate::webstd::inner_text::native(p, op, a), // recaptcha: innerText (rendered text)
         1211..=1219 => crate::webstd::device::native(p, op, a), // recaptcha: battery, storage estimate
         1220..=1229 => crate::webstd::crypto::native(op, a), // instagram: Web Crypto ciphers (webstd/crypto.js)
+        1230..=1239 => crate::session::native(op, a), // session: page state capture (webstd/pagestate.js)
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }

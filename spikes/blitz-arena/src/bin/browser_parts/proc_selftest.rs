@@ -34,10 +34,14 @@ pub fn selftest(exe: PathBuf, dir: &Path, files: &blitz_arena::engine::Files) ->
         tabs.open(s);
     }
     let mut hashes = Vec::new();
+    let mut frames: Vec<Vec<u32>> = Vec::new(); // for a diff report when a restore differs
     for i in 0..sites.len() {
         tabs.active = i;
         match settle(&mut tabs, i) {
-            Some(h) => hashes.push(h),
+            Some(h) => {
+                hashes.push(h);
+                frames.push(tabs.tabs[i].frame.clone());
+            }
             None => {
                 println!("  tab {i} never settled: {}", tabs.tabs[i].note);
                 return false;
@@ -66,6 +70,25 @@ pub fn selftest(exe: PathBuf, dir: &Path, files: &blitz_arena::engine::Files) ->
     for i in 0..sites.len().min(tabs.tabs.len()) {
         tabs.activate(i);
         let h = settle(&mut tabs, i);
+        println!("  tab {i}: {}", tabs.tabs[i].note);
+        if h != Some(hashes[i]) {
+            let (a, b) = (&frames[i], &tabs.tabs[i].frame);
+            let w = tabs.tabs[i].frame_w as usize;
+            let diff: Vec<usize> = a.iter().zip(b.iter()).enumerate().filter(|(_, (x, y))| x != y).map(|(k, _)| k).collect();
+            let bbox = diff.iter().fold((usize::MAX, usize::MAX, 0, 0), |(x0, y0, x1, y1), &k| (x0.min(k % w.max(1)), y0.min(k / w.max(1)), x1.max(k % w.max(1)), y1.max(k / w.max(1))));
+            println!("  tab {i}: {} of {} pixels differ (sizes {} / {}), box {bbox:?}", diff.len(), a.len(), a.len(), b.len());
+            if let Some(dir) = std::env::var_os("SARKO_PROC_SHOT") {
+                for (name, px) in [("before", a), ("after", b)] {
+                    let h = px.len() / w.max(1);
+                    let rgb: Vec<u8> = px.iter().flat_map(|&p| [(p >> 16) as u8, (p >> 8) as u8, p as u8]).collect();
+                    if let Ok(f) = std::fs::File::create(std::path::Path::new(&dir).join(format!("tab{i}-{name}.png"))) {
+                        let mut enc = png::Encoder::new(std::io::BufWriter::new(f), w as u32, h as u32);
+                        enc.set_color(png::ColorType::Rgb);
+                        let _ = enc.write_header().and_then(|mut wr| wr.write_image_data(&rgb));
+                    }
+                }
+            }
+        }
         check(&format!("tab {i} restored in a new broker, pixel-identical"), h == Some(hashes[i]));
     }
     drop(tabs);
