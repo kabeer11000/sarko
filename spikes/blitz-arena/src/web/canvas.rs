@@ -526,6 +526,11 @@ fn raster(c: &mut Canvas) {
         if a == 0 {
             continue;
         }
+        // Opaque pixels (nearly all of a map or a chart) are the same premultiplied or not.
+        if a == 255 {
+            d.copy_from_slice(s);
+            continue;
+        }
         for i in 0..3 {
             d[i] = ((s[i] as u32 * 255 + a / 2) / a).min(255) as u8;
         }
