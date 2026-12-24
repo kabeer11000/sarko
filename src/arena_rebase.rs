@@ -45,6 +45,8 @@ pub(super) struct Remap {
     new_base: usize,
     /// Old export RVA -> address of the same name in the loaded version.
     by_rva: std::collections::HashMap<usize, usize>,
+    /// The old version's writable sections (RVA ranges); empty when its export list is gone.
+    rw: Vec<(usize, usize)>,
 }
 
 /// Read the loaded modules once ahead of the first revive (process start-up, off the revive
@@ -58,7 +60,7 @@ pub fn warm() {
 static EXPORTS_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
 fn exports_file(dir: &std::path::Path, m: &Module) -> std::path::PathBuf {
-    dir.join(format!("{}-{:08x}-{:x}.exports", m.name, m.stamp, m.size))
+    dir.join(format!("{}-{:08x}-{:x}.exports2", m.name, m.stamp, m.size))
 }
 
 /// Use `dir` for export lists and write the list of every loaded module version not seen
@@ -94,16 +96,19 @@ fn write_exports() {
 
 /// The remap of `old` (as recorded) onto `now`, another version of the same DLL.
 fn remap(old: &Module, now: &Module) -> Remap {
-    let mut by_rva = std::collections::HashMap::new();
+    let (mut by_rva, mut rw) = (std::collections::HashMap::new(), Vec::new());
     if let Some(text) = EXPORTS_DIR.get().and_then(|d| std::fs::read_to_string(exports_file(d, old)).ok()) {
         for line in text.lines() {
             let Some((rva, name)) = line.split_once(' ') else { continue };
-            if let (Ok(rva), Some(addr)) = (usize::from_str_radix(rva, 16), os::export_addr(now.base, name)) {
+            let Ok(rva) = usize::from_str_radix(rva, 16) else { continue };
+            if let Some(len) = name.strip_prefix("!rw:") {
+                rw.extend(usize::from_str_radix(len, 16).ok().map(|len| (rva, rva + len)));
+            } else if let Some(addr) = os::export_addr(now.base, name) {
                 by_rva.insert(rva, addr);
             }
         }
     }
-    Remap { new_base: now.base, by_rva }
+    Remap { new_base: now.base, by_rva, rw }
 }
 
 /// The moves that apply to a snapshot written with `code_addr` and `modules`, sorted.
@@ -202,9 +207,21 @@ fn find_hits(bytes: &[u8], exec: bool, moves: &[Move]) -> (Vec<(usize, usize)>, 
                 Some(r) if v == m.lo => Some(r.new_base),
                 Some(r) => r.by_rva.get(&(v - m.lo)).copied(),
             };
-            match new {
-                Some(n) => hits.push((i, n)),
-                None => lost += 1,
+            // ponytail: an unresolved address in an updated DLL's code or read-only data is
+            // taken for stale stack garbage (return addresses and the like in freed blocks and
+            // padding; poisoning them leaves tabs working, tasks/aslr.md). Live state sits in
+            // writable sections, so only those fail. A live read-only pointer would misbehave
+            // later; record pointer offsets at hibernate if that ever shows up.
+            let stale = |r: &Remap| !r.rw.is_empty() && !r.rw.iter().any(|&(a, b)| (a..b).contains(&(v - m.lo)));
+            match (new, &m.remap) {
+                (Some(n), _) => hits.push((i, n)),
+                (None, Some(r)) if stale(r) => {}
+                (None, _) => {
+                    if lost < 4 {
+                        outside(|| log::warn!(target: "arena", "rebase: no new address for {v:#x} (module {:#x} +{:#x})", m.lo, v - m.lo));
+                    }
+                    lost += 1
+                }
             }
             i += 8;
         } else {

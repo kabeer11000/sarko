@@ -43,6 +43,8 @@ cp -p "$browser" "$moved" && cp -p "${browser%.exe}.map" "${moved%.exe}.map" 2>/
 SARKO_CHILD_EXE="$moved" SARKO_TEST_DLL_SHIFT=1000000000 "$browser" --selftest --jsrevive 2>&1 | grep -q "JSREVIVE PASS" || fail "browser --jsrevive after a simulated reboot"
 rm -f "$moved" "${moved%.exe}.map"
 ok "browser --jsrevive after a simulated reboot"
+SARKO_TEST_DLL_UPDATE=1 "$browser" --selftest --jsrevive 2>&1 | grep -q "JSREVIVE PASS" || fail "browser --jsrevive after a simulated system DLL update"
+ok "browser --jsrevive after a simulated system DLL update"
 "$browser" --selftest --pagestate 2>&1 | grep -q "PAGESTATE PASS" || fail "browser --pagestate (state back when a tab reloads instead of reviving)"
 ok "browser --pagestate"
 

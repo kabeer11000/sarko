@@ -282,12 +282,37 @@ pub(super) fn exports(base: usize) -> Vec<(u32, String)> {
             let name = std::ffi::CStr::from_ptr((base + name_rva) as *const std::ffi::c_char);
             out.push((rva as u32, name.to_string_lossy().into_owned()));
         }
+        // Writable sections, as "!rw:<len hex>": the only place an unresolved pointer into an
+        // updated DLL fails a revive (arena_rebase.rs).
+        let (nsec, opt) = (rd16(pe + 6), rd16(pe + 20));
+        for s in 0..nsec.min(96) {
+            let sh = pe + 24 + opt + s * 40;
+            if rd32(sh + 36) & 0x8000_0000 != 0 {
+                out.push((rd32(sh + 12) as u32, format!("!rw:{:x}", rd32(sh + 8))));
+            }
+        }
+        // ucrtbase's stdin/stdout/stderr are not exported but C code keeps them (SpiderMonkey's
+        // GC statistics hold stderr): name them by what `__acrt_iob_func` returns.
+        if let Some(iob) = iob_func(base) {
+            for i in 0..3 {
+                out.push(((iob(i) as usize - base) as u32, format!("!iob{i}")));
+            }
+        }
         out
     }
 }
 
-/// Address of export `name` in the module loaded at `base`, if any.
+fn iob_func(base: usize) -> Option<extern "C" fn(u32) -> *mut u8> {
+    let a = export_addr(base, "__acrt_iob_func")?;
+    // Safety: ucrtbase's `FILE* __acrt_iob_func(unsigned)`, a loaded module's export.
+    Some(unsafe { std::mem::transmute::<usize, extern "C" fn(u32) -> *mut u8>(a) })
+}
+
+/// Address of export `name` in the module loaded at `base`, if any (or of a "!iob" name).
 pub(super) fn export_addr(base: usize, name: &str) -> Option<usize> {
+    if let Some(i) = name.strip_prefix("!iob").and_then(|i| i.parse().ok()) {
+        return iob_func(base).map(|f| f(i) as usize);
+    }
     let c = std::ffi::CString::new(name).ok()?;
     // Safety: a loaded module handle and a NUL-terminated name.
     let a = unsafe { GetProcAddress(base as Handle, c.as_ptr()) };

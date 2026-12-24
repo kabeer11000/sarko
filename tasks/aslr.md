@@ -99,20 +99,28 @@
   (`SARKO_CHILD_EXE`) is used by the jsrevive, selftest, forms, anim, media, chrome, iframes,
   dnd, gpu-apis and pagestate children. `--selftest` with a moved child: pixels identical.
 - **DLL updates (Windows Update), 2026-12-24:**
-  - At start-up a helper thread writes each new DLL version's export list (rva, name) to
-    `<data>/dll-exports/<name>-<stamp>-<size>.exports`.
+  - At start-up a helper thread writes each new DLL version's export list to
+    `<data>/dll-exports/<name>-<stamp>-<size>.exports2`: "rva name" per export, plus
+    "!rw:<len>" per writable section and, for ucrtbase, "!iob0..2" (stdin/stdout/stderr as
+    `__acrt_iob_func` returns them; not exported, but SpiderMonkey's GC statistics keep
+    `stderr` in the arena).
   - On a revive, a recorded module whose version differs is remapped:
     - its base (a module handle) maps to the new base;
-    - a named export maps to the same name in the new version (GetProcAddress);
-    - anything else cannot be found again, so the revive fails with InvalidData and the tab
-      reloads from its URL. No crash.
+    - a named export (or "!iob") maps to the same name in the new version;
+    - an unresolved address in code or read-only data is left as it is: stale stack garbage
+      (return addresses in freed blocks and padding). Poisoning those with a non-canonical
+      address leaves the tab working (3/3 runs);
+    - an unresolved address in a writable section fails the revive with InvalidData and the
+      tab reloads from its URL (with its page state). So does any unresolved address when the
+      old export list is missing.
   - Stand-in: `SARKO_TEST_DLL_UPDATE=1` records every module as another version.
-    - jsrevive: 44 updated DLLs, 5 pointers remapped, 10 not found, so the tab reloads (by design).
-    - The poison test showed 2 of those 10 are live internal pointers (a KERNELBASE internal at
-      +0xddce0, and one in a CRT DLL). The others are stale words, including free blocks.
-  - Next steps for months-long survival across updates:
-    1. Find who stores those two live internal pointers and keep them out of arenas.
-    2. Skip free blocks in the rebase scan, so stale words stop forcing reloads.
+    - jsrevive: 44 updated DLLs, 6 pointers remapped (stderr, WaitOnAddress, GetLastError x3,
+      a module handle), 0 lost: PASS. Gate in scripts/check.sh.
+    - Before: 10-14 lost; the live ones were stderr (ucrtbase +0x138cf0) and WaitOnAddress
+      (an export, already remapped).
+  - Ceiling: a live pointer into an updated DLL's read-only data or code that is not an export
+    would misbehave after the update. If that shows up: record pointer offsets at hibernate
+    (approach E) instead of scanning.
 
 Goal (owner, 2026-12-24): run sarko with ASLR enabled on Windows, Linux, macOS, Android
 and iOS while keeping revive within +10-20% of today's time. Users must not notice.
