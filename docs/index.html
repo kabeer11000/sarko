@@ -1,50 +1,75 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Documentation - Sarko Project</title>
-  <meta name="description" content="Sarko documentation.">
-  <meta name="color-scheme" content="light">
-  <link rel="icon" href="/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/style.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Documentation - Sarko</title>
+<meta name="description" content="How tab hibernation works in Sarko, how to build it, and how to embed it.">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <a class="skip" href="#content">Skip to content</a>
-  <header class="site-header">
-    <div class="wrap">
-      <a class="brand" href="/"><img src="/logo.svg" alt="" width="24" height="24">Sarko Project</a>
-      <nav class="site-nav" aria-label="Main">
-      <ul>
-        <li><a href="/about/">About</a></li>
-        <li><a href="/download/">Download</a></li>
-        <li><a href="/docs/" aria-current="page">Documentation</a></li>
-        <li><a href="/status/">Status</a></li>
-        <li><a href="https://github.com/kabeer11000/sarko">Source</a></li>
-      </ul>
-      </nav>
-    </div>
-  </header>
-  <main id="content" class="wrap">
-<div class="prose">
+<header>
+<a class="brand" href="/"><img src="/logo.svg" alt="" width="28" height="28">The Sarko Project</a>
+</header>
+<div class="layout">
+<nav aria-label="Main"><a href="/">Home</a> <a href="/download/">Download</a> <a href="/docs/" aria-current="page">Documentation</a> <a href="/status/">Status</a> <a href="https://github.com/kabeer11000/sarko">Source code</a></nav>
+<main>
 <h1>Documentation</h1>
-<ul class="links">
-<li><a href="/architecture/">Architecture</a><span>Tab arenas, snapshot format, JavaScript, rendering and the process model.</span></li>
-<li><a href="/embedding/">Embedding</a><span>The sarko-host protocol and client libraries.</span></li>
-<li><a href="/developers/">Developers</a><span>Building from source, tests and repository layout.</span></li>
-<li><a href="https://github.com/kabeer11000/sarko/tree/master/tasks">Design documents</a><span>Detailed notes for each area of the engine.</span></li>
-</ul>
+<p>How the engine is put together, how to build it, and how to embed it. Detailed design notes for each area are in <a href="https://github.com/kabeer11000/sarko/tree/master/tasks"><code>tasks/</code></a>.</p>
+<p class="toc"><a href="#arena">Arena</a> <a href="#rules">Rules</a> <a href="#snapshots">Snapshots</a> <a href="#javascript">JavaScript</a> <a href="#rendering">Rendering</a> <a href="#processes">Processes</a> <a href="#build">Building</a> <a href="#embedding">Embedding</a></p>
+
+<h2 id="arena">Arena</h2>
+<p>Every tab owns a large reserved range of address space at the same address in every process of the same build. Page work runs inside <code>Arena::enter</code>, and the global allocator sends each allocation to the calling thread's current arena. Memory is committed only as it is used.</p>
+<p>Code and static data must also stay at fixed addresses, so the executable is linked without ASLR. Lazy globals in third-party crates are initialised once at start into a sealed statics region that is identical in every process. The font pack is pinned at a fixed address. <code>Arena::audit()</code> lists any pointer that leaves an arena.</p>
+
+<h2 id="rules">Rules</h2>
+<p>Every feature keeps these, or tabs break silently after a revive:</p>
+<ol>
+<li>All of a page's state is allocated inside its tab arena.</li>
+<li>Nothing in an arena points outside it, except into the executable and pinned regions.</li>
+<li>Snapshots are taken only when no page code is running and all page threads are parked.</li>
+<li>OS and device resources (GPU objects, sockets, caches, threads) live outside arenas and are rebuilt after a revive.</li>
+<li>No global cache, seed or counter that arena data depends on, unless it is pinned or saved with the snapshot.</li>
+<li>Values copied out of an arena are copied onto the system heap.</li>
+</ol>
+<p>Each feature is tested by reviving tabs in a separate process; a same-process revive cannot catch a broken global.</p>
+
+<h2 id="snapshots">Snapshots</h2>
+<p>Only committed, non-zero 64 KiB chunks are stored, so the format needs no sparse-file support. A run table maps chunks back to their addresses, and saved page protections keep JIT pages executable. Revive maps each run copy-on-write and prefetches the rest in the background. Hibernating a revived tab again writes only the pages that changed. The footer is cleared before writing, so an interrupted write leaves a file that fails to open, and the tab reloads from its URL instead.</p>
+
+<h2 id="javascript">JavaScript</h2>
+<p>SpiderMonkey, with its JIT. Each tab has its own engine instance inside its arena; switching tabs swaps about 49 KB of engine state. The engine's heap and virtual memory calls are routed into the current arena, and a code pool is reserved inside each arena, so compiled code is saved with the tab and runs after a revive without recompiling. Background GC and off-thread compilation finish before any snapshot.</p>
+
+<h2 id="rendering">Rendering</h2>
+<p>Painting happens outside arenas, so it never grows a tab and is rebuilt after a revive. Vello renders on the GPU through wgpu (Vulkan or DirectX 12); <code>SARKO_RENDER=cpu</code> selects the software renderer. A compositor keeps retained layers and paces <code>requestAnimationFrame</code> to the display.</p>
+
+<h2 id="processes">Processes</h2>
+<p>By default one process hosts many tabs, each in its own arena. With <code>SARKO_PROCESS=1</code> each tab runs in its own sandboxed content process: hibernating writes the snapshot and exits the process, and reviving hands the file to a waiting spare process. The parent process handles network, storage, clipboard, downloads and prompts. Content processes run under a memory cap, in an AppContainer on Windows and with namespaces, Landlock and seccomp on Linux.</p>
+
+<h2 id="build">Building</h2>
+<p>Requires Windows 10 or 11 (x64), Rust via rustup, Visual Studio 2022 Build Tools with C++ and the Windows SDK, and clang.</p>
+<pre><code>git clone https://github.com/kabeer11000/sarko
+cd sarko
+cargo build -p blitz-arena --release --bin browser</code></pre>
+<p>Tests:</p>
+<pre><code>scripts/check.sh               # all gates
+cargo test -p sarko            # arena and snapshot tests
+browser --selftest             # cross-process revive
+browser --selftest --jstest    # JavaScript and DOM
+bench --quick                  # benchmarks</code></pre>
+<p>Layout: <code>src/</code> holds the arena, snapshot format and network; <code>spikes/blitz-arena/</code> the engine, bindings, renderer, browser and embedding host; <code>vendor/</code> patched third-party crates; <code>tasks/</code> design notes. Read the rules above before changing anything, and open an <a href="https://github.com/kabeer11000/sarko/issues">issue</a> to discuss larger changes.</p>
+
+<h2 id="embedding">Embedding</h2>
+<p><code>sarko-host</code> runs Sarko inside another application. It is driven over stdin and stdout with JSON messages, each prefixed by its length as a little-endian 32-bit integer.</p>
+<pre><code>{"id":1,"method":"hello","params":{"protocol":3}}
+{"id":2,"method":"create_view","params":{"url":"https://example.com/","target":"headless"}}
+{"id":2,"ok":true,"result":{"view":"v1"}}
+{"id":3,"method":"hibernate_view","params":{"view":"v1"}}</code></pre>
+<p>Views can be child windows, shared-memory frames or headless. The host covers navigation, capture, script injection, hibernate and revive, request interception, cookies, downloads, permissions and separate profiles. A dependency-free JavaScript client for Node and Bun ships with TypeScript types. An in-process Rust API that renders into the application's wgpu textures is planned. Full reference: <a href="https://github.com/kabeer11000/sarko/blob/master/tasks/embed-protocol.md">embed-protocol.md</a>.</p>
+<footer>&copy; 2026 Kabeers Network and the Sarko Project authors.</footer>
+</main>
 </div>
-  </main>
-  <footer class="site-footer">
-    <div class="wrap">
-      <p>&copy; 2026 Kabeers Network and the Sarko Project authors. All rights reserved.</p>
-      <ul>
-        <li><a href="https://github.com/kabeer11000/sarko">GitHub</a></li>
-        <li><a href="https://github.com/kabeer11000/sarko/releases">Releases</a></li>
-        <li><a href="https://github.com/kabeer11000/sarko/issues">Issues</a></li>
-      </ul>
-    </div>
-  </footer>
 </body>
 </html>
