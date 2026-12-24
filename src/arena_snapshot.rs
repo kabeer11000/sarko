@@ -637,6 +637,17 @@ impl Hibernated {
         }
     }
 
+    /// Close the kept file and read the snapshot again from `path`, keeping this slot's claim:
+    /// tests run in parallel, and a drop then `open` lets another test take the slot between.
+    #[cfg(test)]
+    pub(super) fn reopen(mut self, path: &Path) -> io::Result<Hibernated> {
+        self.close_file();
+        let (f, writable) = open_snapshot(path)?;
+        let (file, info) = read_info_from(f, &path.display().to_string())?;
+        self.kept = Some(Kept { path: path.to_path_buf(), file, writable, info });
+        Ok(self)
+    }
+
     /// The length this process believes the file has: later rewrites place the footer by it.
     #[cfg(test)]
     pub(super) fn file_len(&self) -> Option<u64> {

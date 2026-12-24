@@ -852,8 +852,7 @@ fn user_word_read_from_file() {
     assert_eq!(h.user_word(6).unwrap(), 0x1234_5678_9abc_def1);
     let a = h.revive(&path).unwrap();
     *user_word(a.slot(), 6) = 0x0fed_cba9;
-    drop(a.hibernate(&path).unwrap());
-    let h = Hibernated::open(&path).unwrap();
+    let h = a.hibernate(&path).unwrap().reopen(&path).unwrap(); // read back from the file
     assert_eq!(h.user_word(6).unwrap(), 0x0fed_cba9);
     drop(h);
     let _ = std::fs::remove_file(&path);
@@ -870,11 +869,11 @@ fn hibernate_later_writes_in_background() {
     let a = h.revive(&path).unwrap();
     let v = unsafe { &*(a.root() as *const Vec<u64>) };
     assert!(v.len() == 2_000_000 && v.iter().all(|&x| x == 7));
-    let h = a.hibernate_later(&snap_path("later2")).unwrap(); // full write to another file
+    let mut h = a.hibernate_later(&snap_path("later2")).unwrap(); // full write to another file
     h.wait_written().unwrap();
     assert_eq!(h.file_len(), Some(std::fs::metadata(snap_path("later2")).unwrap().len()));
-    drop(h);
-    let a = Hibernated::open(&snap_path("later2")).unwrap().revive(&snap_path("later2")).unwrap();
+    h.close_file(); // the revive reads the file on its own, as another process would
+    let a = h.revive(&snap_path("later2")).unwrap();
     assert_eq!(unsafe { &*(a.root() as *const Vec<u64>) }[1_999_999], 7);
     drop(a);
     let _ = std::fs::remove_file(&path);
