@@ -13,7 +13,11 @@
 - Disk: removed clean worktrees of merged branches and merged-stream target/scratch dirs (owner
   OK; unmerged and dirty worktrees kept: caches, compositor-layers, perf-load, tab-economy,
   release-ux). C: ~14 GB free.
-- Next: updates plan (engine library split + kept engines, tasks/aslr.md months section).
+- DLL updates revive now (5b4704ee): stderr named via __acrt_iob_func, unresolved code/rodata
+  words left as stale; SARKO_TEST_DLL_UPDATE gate 0 lost. Animated-dot diff closed (wall-clock
+  animation time, not a rebase bug).
+- Engine split: design tasks/engine-split.md (8b2d8ae4); phase 1 first slice: build id = PE link
+  stamp (57cda564). Next: phase 2 IPC Hello handshake; phases 3+ wait on section 9 decisions.
 
 ## 2026-12-24 night (owner: health pass, perf, WPT; release by morning)
 - Released alpha-20261224-1 (01:47, SVG interfaces + merges) and alpha-20261224-2 (from 5031c6cf).
