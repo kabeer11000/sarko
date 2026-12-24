@@ -218,7 +218,12 @@ fn find_hits(bytes: &[u8], exec: bool, moves: &[Move]) -> (Vec<(usize, usize)>, 
                 (None, Some(r)) if stale(r) => {}
                 (None, _) => {
                     if lost < 4 {
-                        outside(|| log::warn!(target: "arena", "rebase: no new address for {v:#x} (module {:#x} +{:#x})", m.lo, v - m.lo));
+                        // The words around it, to tell the structure holding it.
+                        outside(|| {
+                            let words = (i.saturating_sub(48)..(i + 56).min(bytes.len().saturating_sub(7))).step_by(8);
+                            let around: Vec<String> = words.map(|k| format!("{:x}", usize::from_le_bytes(bytes[k..k + 8].try_into().unwrap()))).collect();
+                            log::warn!(target: "arena", "rebase: no new address for {v:#x} (module {:#x} +{:#x}) at {:#x}; words around: {}", m.lo, v - m.lo, bytes.as_ptr() as usize + i, around.join(" "));
+                        });
                     }
                     lost += 1
                 }

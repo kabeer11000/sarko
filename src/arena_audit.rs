@@ -8,7 +8,14 @@ impl Arena {
     /// it, other than into our own executable image. Those are invariant violations: they
     /// dangle after a revive in another process (heap, mapped files) or after a reboot
     /// (system DLL images, whose base is randomised per boot on Windows, per exec on Linux).
+    /// Runs outside every arena: its scratch (free list, the classifier's cached region bases)
+    /// left in a tab arena would be stale DLL addresses there, which a later revive's rebase
+    /// finds in unused capacity and cannot place after a DLL update (the tab then reloads).
     pub fn audit(&self) -> Audit {
+        outside(|| self.audit_outside())
+    }
+
+    fn audit_outside(&self) -> Audit {
         quiesce(); // background threads writing the arena would show transient values
         let slot = self.slot();
         let base = slot_base(slot);
