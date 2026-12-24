@@ -173,7 +173,15 @@ Measured with the bench + corpus, not by feel:
 - [todo] P1 Damage tracking / partial repaint, layer caching for scrolling, 120 Hz
 - [wip] P0 First paint without restyle flash; first-load pipeline speed -- first-load.md
 - [todo] P1 Per-frame budget instrumentation (style/layout/paint/composite timings in bench)
-- [todo] P2 Multi-threaded style (Stylo parallel traversal) once the statics story allows it
+- [todo] P0 Style cost on growing pages: Reddit loads in 6.5 s vs Edge 1.3 s, ~1.2 s of it forced
+  reflows re-running full styles. getComputedStyle of non-geometry properties without layout,
+  native adoptedStyleSheets (one sheet, not 1290 copies of 248 KB), per-document tag-name index,
+  cached base[href] -- perf-load.md "Ranked plan"
+- [todo] P1 Idle CPU vs Edge (ms/s): Wikipedia 372 vs 19, Guardian 372 vs 61, Bing 153 vs 26;
+  profile wakeups (SARKO_PROF_MAIN_DELAY), stop each -- perf-load.md "Ranked plan"
+- [todo] P2 Multi-threaded style (Stylo parallel traversal) once the statics story allows it:
+  design first (per-tab style workers allocating into the tab arena; blitz-statics.md keeps
+  StyleThreading::Sequential today)
 - [todo] P0 Speedometer 3.1: sarko 1.09 vs Edge 7.0 (17/20 suites run) -- speedometer.md.
   Hotspots for perf streams: (1) Element.querySelector re-parses the selector and walks the
   whole document per call (28-33% of TodoMVC-Complex samples): parsed-selector cache per

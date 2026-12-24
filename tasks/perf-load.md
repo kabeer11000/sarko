@@ -397,6 +397,25 @@ none of the changed code (frame/timer gating and the animation cancel only run f
 documents), but "no idle increase" is not proven: re-measure `bench --only memory` on a quiet
 machine before merge. Per-tab private memory -5% to +0%.
 
+## Ranked plan (2026-12-24, lead)
+
+Where sarko loses to Edge, by measured payoff (numbers in the sections below and the gate):
+1. Style cost on growing pages (backlog P0): getComputedStyle of non-geometry properties
+   resolves style only (op 53 runs a full layout today), native adoptedStyleSheets, a
+   per-document tag-name index, base[href] cached on tree_gen. Measure each on the Reddit
+   replay (SARKO_FORCED_LOG) and the gate sites, against Edge.
+2. Parallel style (backlog P2): Stylo can restyle on all cores; blocked on the arena rules
+   (worker allocations must land in the tab arena). Design doc before code.
+3. Idle CPU (backlog P1): Wikipedia, Guardian, Bing burn 5-20x Edge at rest. Profile with
+   SARKO_PROF_MAIN_DELAY, find the wakeup, remove it (items 4-8 show the pattern).
+4. Scroll on heavy pages: retained layers (compositor-layers.md; process mode:
+   process2.md 5.2). In progress in the compositor stream.
+5. First load: stencil cache and warm-up done (evening section); left: ~54 ms ensure_ctx per
+   new document with a cold cache, script preload.
+Not on the list: the rasterizer (Vello). Nothing measured points at paint/raster time;
+swapping it (e.g. for Skia) would not touch 1-3. Revisit only if render_bench shows raster
+as a real share of frame time.
+
 ## What remains (measured, ranked)
 Round 2 order (lead 2026-12-23): (1) idle list -- done above (guardian's video: item 8), left: panes' timer-driven DOM changes (paint generation), YouTube +5 ms/s; (2) Reddit's
 forced reflows (item 1 below); (3) per-document tag index and cached base[href] (item 3);
