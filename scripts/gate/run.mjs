@@ -455,6 +455,13 @@ function judge(v, edge) {
   return f;
 }
 
+// Private memory of both runs at the same phase. A run whose load failed has no mem_cycles,
+// and its pre-scroll number against the other's post-scroll one reads as ~150 MB of growth.
+function memPair(v, old) {
+  const k = ['mem_cycles', 'mem_scroll', 'mem_idle'].find(k => v[k] && old[k]);
+  return [v[k]?.private_mb, old[k]?.private_mb];
+}
+
 // Regressions against a previous run of the same suite (the merge criterion: master today
 // misses several absolute budgets, so a merge must not make any site worse).
 function compare(v, old) {
@@ -471,8 +478,8 @@ function compare(v, old) {
   if (worse(v.scroll?.p95_ms, old.scroll?.p95_ms, P, 2) && v.scroll.p95_ms > ON_TIME) f.push(`scroll p95 ${old.scroll.p95_ms} -> ${v.scroll.p95_ms} ms`);
   if (worse(v.scroll?.late_pct, old.scroll?.late_pct, 0, BUDGET.compare_late_points)) f.push(`scroll late ${old.scroll.late_pct} -> ${v.scroll.late_pct}%`);
   if (worse(v.idle_cpu_ms_per_s, old.idle_cpu_ms_per_s, P, BUDGET.idle_cpu_floor_ms_per_s)) f.push(`idle CPU ${old.idle_cpu_ms_per_s} -> ${v.idle_cpu_ms_per_s} ms/s`);
-  const mem = x => (x.mem_cycles || x.mem_idle)?.private_mb;
-  if (worse(mem(v), mem(old), BUDGET.compare_mem_pct, BUDGET.compare_mem_floor_mb)) f.push(`private ${mem(old)} -> ${mem(v)} MB`);
+  const [now, was] = memPair(v, old);
+  if (worse(now, was, BUDGET.compare_mem_pct, BUDGET.compare_mem_floor_mb)) f.push(`private ${was} -> ${now} MB`);
   if (v.visual && old.visual && old.visual.score - v.visual.score > BUDGET.compare_visual_drop) f.push(`visual ${old.visual.score} -> ${v.visual.score}`);
   if (v.js_errors > (old.js_errors ?? 0)) f.push(`js errors ${old.js_errors} -> ${v.js_errors}`);
   if (v.scripts_killed > (old.scripts_killed ?? 0)) f.push(`scripts killed ${old.scripts_killed} -> ${v.scripts_killed}`);
@@ -485,9 +492,9 @@ function compare(v, old) {
 // One before -> after line per site for the merge message.
 function delta(v, old) {
   const d = (label, a, b, u = '') => (a == null && b == null ? null : `${label} ${b ?? '-'}->${a ?? '-'}${u}`);
-  const mem = x => (x.mem_cycles || x.mem_idle)?.private_mb;
+  const [now, was] = memPair(v, old);
   return [d('scroll p95', v.scroll?.p95_ms, old.scroll?.p95_ms, 'ms'), d('fps', v.scroll?.fps, old.scroll?.fps),
-    d('idle', v.idle_cpu_ms_per_s, old.idle_cpu_ms_per_s, 'ms/s'), d('private', mem(v), mem(old), 'MB'),
+    d('idle', v.idle_cpu_ms_per_s, old.idle_cpu_ms_per_s, 'ms/s'), d('private', now, was, 'MB'),
     d('fcp', v.fcp_ms, old.fcp_ms, 'ms'), d('vis', v.visual?.score, old.visual?.score)].filter(Boolean).join(' | ');
 }
 
