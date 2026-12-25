@@ -94,14 +94,16 @@ export function kill(proc) {
   try { execFileSync('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { stdio: 'ignore' }); } catch {}
 }
 
-// Private bytes, working set (MB) and CPU ms of `pid` and its descendants (Win32_Process).
+// Private bytes, working set, private working set (MB) and CPU ms of `pid` and its descendants.
+// private_ws is what Task Manager shows as "Memory"; the summed ws counts shared pages once per process.
 export function treeStats(pid) {
   const out = execFileSync('powershell', ['-NoProfile', '-Command',
-    'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.PrivatePageCount) $($_.WorkingSetSize) $($_.KernelModeTime) $($_.UserModeTime)" }'], { encoding: 'utf8' });
+    '$w = @{}; Get-CimInstance Win32_PerfRawData_PerfProc_Process | ForEach-Object { $w[[int]$_.IDProcess] = $_.WorkingSetPrivate }; ' +
+    'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.PrivatePageCount) $($_.WorkingSetSize) $($_.KernelModeTime) $($_.UserModeTime) $([long]$w[[int]$_.ProcessId])" }'], { encoding: 'utf8' });
   const procs = out.trim().split(/\r?\n/).map(l => l.trim().split(' ').map(Number));
   const tree = new Set([pid]);
   for (let grew = true; grew;) { grew = false; for (const [p, pp] of procs) if (tree.has(pp) && !tree.has(p)) { tree.add(p); grew = true; } }
   const mine = procs.filter(([p]) => tree.has(p));
   const sum = i => mine.reduce((s, p) => s + p[i], 0);
-  return { private_mb: sum(2) / 1048576, ws_mb: sum(3) / 1048576, cpu_ms: (sum(4) + sum(5)) / 1e4, processes: mine.length };
+  return { private_mb: sum(2) / 1048576, ws_mb: sum(3) / 1048576, private_ws_mb: sum(6) / 1048576, cpu_ms: (sum(4) + sum(5)) / 1e4, processes: mine.length };
 }

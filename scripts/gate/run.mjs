@@ -8,6 +8,7 @@
 //                                                        the Edge references from the replay
 //   node scripts/gate/run.mjs --edge-refs [--sites a,b]  redo only the Edge references
 //   (--record --edge-only: Edge's recording pass alone, no sarko build needed)
+//   node scripts/gate/run.mjs --load N [--sites a,b]    load times only, both cold, N runs each
 //
 // Per site (sarko, windowed GPU path, scale 1.25, fresh profile): load (first paint, load
 // event), memory after load, 6 s idle (nightly 10 s; CPU; present intervals over the first half = idle
@@ -198,7 +199,7 @@ async function runSarko(site, { proxyPort, lowPower = false, revive = true, long
     await sleep(T.idle);
     fl = await frameLog(cdp, s, idle0.now);
     v.idle_cpu_ms_per_s = r1((fl.cpuMs - idle0.cpuMs) / ((fl.now - idle0.now) / 1e6));
-    v.mem_idle = { private_mb: r1(fl.privateBytes / 1048576), ws_mb: r1(fl.workingSet / 1048576) };
+    v.mem_idle = { private_mb: r1(fl.privateBytes / 1048576), ws_mb: r1(fl.workingSet / 1048576), private_ws_mb: r1(treeStats(b.proc.pid).private_ws_mb) };
     if (!lowPower) {
       const shot = await guard('screenshot', () => screenshot(cdp, s, join(dir, 'sarko.png')));
       const ref = join(ARCHIVES, site.name, 'edge.png');
@@ -213,7 +214,7 @@ async function runSarko(site, { proxyPort, lowPower = false, revive = true, long
     }
     v.scroll = await guard('scroll', () => scrollTest(cdp, s, true));
     fl = await frameLog(cdp, s, Number.MAX_SAFE_INTEGER);
-    v.mem_scroll = { private_mb: r1(fl.privateBytes / 1048576), ws_mb: r1(fl.workingSet / 1048576) };
+    v.mem_scroll = { private_mb: r1(fl.privateBytes / 1048576), ws_mb: r1(fl.workingSet / 1048576), private_ws_mb: r1(treeStats(b.proc.pid).private_ws_mb) };
     if (long) {
       const wait = 60000 - (Date.now() - (start / 1000));
       if (wait > 0) await sleep(wait);
@@ -380,13 +381,14 @@ async function runEdge(site, { proxyPort, viewport, refs, capture }) {
     const c1 = await cpu();
     v.idle_cpu_ms_per_s = r1([...c1].reduce((a, [id, t]) => a + (c0.has(id) ? t - c0.get(id) : 0), 0) / ((Date.now() - t0) / 1000));
     const st = treeStats(e.proc.pid);
-    v.mem_idle = { private_mb: r1(st.private_mb), ws_mb: r1(st.ws_mb), processes: st.processes };
+    v.mem_idle = { private_mb: r1(st.private_mb), ws_mb: r1(st.ws_mb), private_ws_mb: r1(st.private_ws_mb), processes: st.processes };
     if (refs) {
       v.mask = await evaluate(cdp, s, MEDIA_RECTS);
       await screenshot(cdp, s, join(ARCHIVES, site.name, 'edge.png'));
     }
     v.scroll = await scrollTest(cdp, s, false); // also makes lazy content load while recording
     await sleep(1500);
+    v.mem_scroll = { private_ws_mb: r1(treeStats(e.proc.pid).private_ws_mb) };
   } finally {
     cdp.close();
     kill(e.proc);
@@ -433,6 +435,64 @@ async function edgeRefs(site) {
     log(`  edge ref: fcp ${v.fcp_ms} load ${v.load_ms} idle ${v.idle_cpu_ms_per_s} ms/s private ${v.mem_idle.private_mb} MB, misses ${v.misses}`);
   } finally {
     await p.close();
+  }
+}
+
+// ---- load timing only (--load N): both browsers cold (new process, new profile, one
+// navigation), interleaved on the same replay so machine load hits both alike. The Edge
+// references in edge.json are warm-connection loads taken on another day: not comparable.
+async function loadOnly(n) {
+  const out = [];
+  for (const site of sites) {
+    if (!existsSync(join(ARCHIVES, site.name, 'index.json'))) continue;
+    const p = await startProxy(site.name, { mode: 'replay', log });
+    const runs = { sarko: [], edge: [] };
+    const dir = join(work, site.name);
+    mkdirSync(dir, { recursive: true });
+    const one = async (name, b, s) => {
+      const nav = await navigate(b.cdp, s, site.url);
+      await sleep(500);
+      const t = name === 'sarko' ? { fcp_ms: r1((await frameLog(b.cdp, s)).firstPaintMs) }
+        : await evaluate(b.cdp, s, `({ fcp_ms: Math.round(performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? NaN) })`);
+      runs[name].push({ ...nav, ...t });
+    };
+    try {
+      for (let k = 0; k < n; k++) {
+        for (const name of ['sarko', 'edge']) {
+          let b;
+          try {
+            if (name === 'sarko') {
+              const data = join(dir, 'data');
+              rmSync(data, { recursive: true, force: true });
+              b = await launchSarko({ exe, cwd: repo, data, proxyPort: p.port, logFile: join(dir, 'browser.log') });
+              const { s } = await attachFirstPage(b.cdp);
+              await b.cdp.send('Page.enable', {}, s);
+              await one(name, b, s);
+            } else {
+              b = await launchEdge({ profile: join(dir, 'edge-profile'), proxyPort: p.port });
+              const { targetId } = await b.cdp.send('Target.createTarget', { url: 'about:blank' });
+              const { sessionId: s } = await b.cdp.send('Target.attachToTarget', { targetId, flatten: true });
+              const [width, height] = viewport().map(Math.round);
+              await b.cdp.send('Page.enable', {}, s);
+              await b.cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: SCALE, mobile: false }, s);
+              await one(name, b, s);
+            }
+          } catch (e) {
+            log(`  ${site.name} ${name}: ${e.message}`);
+          } finally {
+            if (b) { kill(b.proc); await sleep(500); }
+          }
+        }
+      }
+    } finally {
+      await p.close();
+      for (const d of ['data', 'edge-profile']) try { rmSync(join(dir, d), { recursive: true, force: true }); } catch {}
+    }
+    const med = (name, k) => pct(runs[name].map(r => r[k]).filter(x => x != null), 0.5);
+    const v = { name: site.name, load_ms: med('sarko', 'load_ms'), fcp_ms: med('sarko', 'fcp_ms'), edge_load_ms: med('edge', 'load_ms'), edge_fcp_ms: med('edge', 'fcp_ms'), misses: p.archive.misses.length, runs };
+    out.push(v);
+    log(`${site.name.padEnd(13)} load ${v.load_ms} (edge ${v.edge_load_ms}) | fcp ${v.fcp_ms} (edge ${v.edge_fcp_ms}) | runs ${runs.sarko.map(r => r.load_ms)} / ${runs.edge.map(r => r.load_ms)}`);
+    writeFileSync(join(work, 'load.json'), JSON.stringify(out, null, 1));
   }
 }
 
@@ -552,7 +612,7 @@ async function gate() {
         await p.close();
       }
       v.replay = { served: p.archive.served, fuzzy: p.archive.fuzzy, misses: p.archive.misses.length, miss_samples: p.archive.misses.slice(0, 5) };
-      v.edge = edge && { fcp_ms: edge.fcp_ms, load_ms: edge.load_ms, idle_cpu_ms_per_s: edge.idle_cpu_ms_per_s, mem_idle: edge.mem_idle };
+      v.edge = edge && { fcp_ms: edge.fcp_ms, load_ms: edge.load_ms, idle_cpu_ms_per_s: edge.idle_cpu_ms_per_s, mem_idle: edge.mem_idle, mem_scroll: edge.mem_scroll };
       const prev = old?.sites.find(o => o.name === v.name && o.profile === v.profile);
       v.over = judge(v, edge);
       v.regress = prev ? compare(v, prev) : old ? [] : v.over;
@@ -576,5 +636,6 @@ async function gate() {
 }
 
 if (has('--record')) await record();
+else if (has('--load')) await loadOnly(+opt('--load'));
 else if (has('--edge-refs')) for (const s of sites) { log(`edge refs: ${s.name}`); await edgeRefs(s).catch(e => log(`  edge ref: ${e.message}`)); }
 else process.exitCode = (await gate()) ? 0 : 1;
