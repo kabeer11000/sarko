@@ -8,7 +8,7 @@
 use vello::kurbo::{Affine, Rect};
 
 /// Draws of at least this many device pixels may be snapped to whole pixels.
-const TILE: f64 = 65536.0;
+const TILE: f64 = 16384.0;
 
 /// Where an image lands: image pixel (u, v) covers device (e + a*u, f + d*v).
 #[derive(Debug, Clone, Copy, PartialEq)]
