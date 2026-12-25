@@ -786,7 +786,7 @@ pub mod columns {
     }
 }
 
-#[cfg(feature = "gecko")]
+// sarko patch: multicol
 pub mod column_rule {
     pub use crate::properties::generated::shorthands::column_rule::*;
 

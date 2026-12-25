@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<title>Multi-column: relayout after mutation equals fresh layout; geometry and hit testing follow the columns</title>
+<style>
+#m { columns: 3; column-gap: 20px; column-rule: 2px solid gray; width: 600px; background: #eee; }
+h3 { column-span: all; margin: 8px 0; }
+ol { margin: 0; }
+</style>
+<div id="m"><h3>References</h3><ol id="list"><li>First <a href="#e1">a link</a> and more words that wrap</li><li>Entry 2 with <a href="#e2">a link</a> and more words that wrap</li><li>Entry 3 with <a href="#e3">a link</a> and more words that wrap</li><li>Entry 4 with <a href="#e4">a link</a> and more words that wrap</li><li>Entry 5 with <a href="#e5">a link</a> and more words that wrap</li><li>Entry 6 with <a href="#e6">a link</a> and more words that wrap</li><li>Entry 7 with <a href="#e7">a link</a> and more words that wrap</li><li>Entry 8 with <a href="#e8">a link</a> and more words that wrap</li><li>Entry 9 with <a href="#e9">a link</a> and more words that wrap</li><li>Entry 10 with <a href="#e10">a link</a> and more words that wrap</li></ol></div>
+<p>Text after the columns.</p>

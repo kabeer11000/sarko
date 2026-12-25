@@ -241,6 +241,12 @@ impl BaseDocument {
         let mut overflow = Rect::new(0.0, 0.0, w, h);
 
         let layout_children = std::mem::take(self.nodes[node_id].layout_children.get_mut());
+        // sarko patch: the children of a multi-column box are where their flow is, not where
+        // they are painted: its columns' extent stands for them.
+        let columns = self.nodes[node_id].multicol().map(|columns| columns.extent);
+        if let Some(extent) = columns {
+            overflow = overflow.union(Rect::new(0.0, 0.0, extent.width as f64 * scale, extent.height as f64 * scale));
+        }
 
         if let Some(ref children) = layout_children {
             for &child_id in children {
@@ -251,7 +257,9 @@ impl BaseDocument {
                     continue;
                 }
                 let child_rect_in_self = self.resolve_transforms(child_id, resolve_all);
-                overflow = overflow.union(child_rect_in_self);
+                if columns.is_none() {
+                    overflow = overflow.union(child_rect_in_self);
+                }
             }
         }
         // sarko patch: boxed lists (Node::extra).

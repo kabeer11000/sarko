@@ -322,6 +322,24 @@ impl Node {
         &mut self.layout_data_mut().unrounded_layout
     }
 
+    /// sarko patch: see layout/multicol.rs.
+    #[inline]
+    pub fn multicol(&self) -> Option<&crate::layout::multicol::Multicol> {
+        self.try_layout_data()?.multicol.as_deref()
+    }
+
+    /// sarko patch: `(x, y)`, a point of this box's content relative to its containing block
+    /// `parent`, moved to the column it is painted in.
+    pub(crate) fn column_shifted(&self, parent: &Node, x: f32, y: f32) -> (f32, f32) {
+        match parent.multicol() {
+            Some(columns) if !self.is_out_of_flow() => {
+                let (dx, dy) = columns.shift(y);
+                (x + dx, y + dy)
+            }
+            _ => (x, y),
+        }
+    }
+
     #[inline]
     pub fn final_layout(&self) -> &Layout {
         &self.layout_data().final_layout
@@ -1724,6 +1742,9 @@ impl Node {
             }
         }
 
+        // sarko patch: the point in the flow of a multi-column box, for what its slices paint.
+        let (flow_x, flow_y) = self.multicol().map_or((x, y), |columns| columns.to_flow(x, y));
+
         // Line boxes are clipped to the padding box on axes where overflow is not visible.
         let clips_point = self.primary_styles().is_some_and(|style| {
             let x = x - self.scroll_offset().x as f32;
@@ -1749,8 +1770,8 @@ impl Node {
                 continue;
             }
             let child_position = child.position();
-            let mut child_x = x;
-            let mut child_y = y;
+            let (mut child_x, mut child_y) =
+                if child.is_out_of_flow() { (x, y) } else { (flow_x, flow_y) };
             // Fixed-position children of the root element are positioned
             // against the viewport and do not scroll with it. (A fixed box
             // whose containing block is a transformed ancestor scrolls with
@@ -1792,8 +1813,8 @@ impl Node {
 
         // Inline children
         if self.flags.is_inline_root() {
-            let x = x - content_box_offset.x;
-            let y = y - content_box_offset.y;
+            let x = flow_x - content_box_offset.x;
+            let y = flow_y - content_box_offset.y;
             let element_data = &self.element_data().unwrap();
             if let Some(ild) = element_data.inline_layout_data.as_ref() {
                 let layout = &ild.layout;
@@ -1955,7 +1976,10 @@ impl Node {
         // (seen on Wikipedia and YouTube): the walk ends there instead of panicking.
         self.containing_block()
             .and_then(|i| self.tree().get(i))
-            .map(|n| n.absolute_position(x, y))
+            .map(|n| {
+                let (x, y) = self.column_shifted(n, x, y); // sarko patch
+                n.absolute_position(x, y)
+            })
             .unwrap_or(crate::util::Point { x, y })
     }
 
@@ -2137,6 +2161,7 @@ impl Node {
             let Some(parent) = current.containing_block().and_then(|id| self.tree().get(id)) else {
                 break;
             };
+            (x, y) = current.column_shifted(parent, x, y); // sarko patch
             if parent.is_offset_parent() && !parent.is_static_body() {
                 let border = parent.final_layout().border;
                 x -= border.left;

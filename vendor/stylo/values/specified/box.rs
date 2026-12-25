@@ -2005,6 +2005,9 @@ pub enum BreakBetween {
     Avoid,
     Left,
     Right,
+    // sarko patch: multicol forced and avoided column breaks
+    Column,
+    AvoidColumn,
 }
 
 impl BreakBetween {
@@ -2020,7 +2023,10 @@ impl BreakBetween {
             BreakBetween::Auto | BreakBetween::Avoid | BreakBetween::Left | BreakBetween::Right => {
                 Ok(break_value)
             },
-            BreakBetween::Page => Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError)),
+            // sarko patch: not legacy values
+            BreakBetween::Page | BreakBetween::Column | BreakBetween::AvoidColumn => {
+                Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError))
+            },
         }
     }
 
@@ -2037,7 +2043,7 @@ impl BreakBetween {
                 self.to_css(dest)
             },
             BreakBetween::Page => dest.write_str("always"),
-            BreakBetween::Always => Ok(()),
+            BreakBetween::Always | BreakBetween::Column | BreakBetween::AvoidColumn => Ok(()),
         }
     }
 }

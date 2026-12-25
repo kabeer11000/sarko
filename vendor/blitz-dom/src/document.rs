@@ -3446,7 +3446,15 @@ impl BaseDocument {
         &self,
         node_id: NodeId,
     ) -> (crate::util::Point<f32>, taffy::Layout) {
-        let mut pos = crate::util::Point { x: 0.0, y: 0.0 };
+        let pos = self.unrounded_point(node_id, 0.0, 0.0);
+        (pos, *self.nodes[node_id].unrounded_layout())
+    }
+
+    /// sarko patch: the document position of the point `(x, y)` of `node_id`'s border box,
+    /// through the column slices of multi-column ancestors.
+    #[cfg(not(feature = "writing-mode"))]
+    fn unrounded_point(&self, node_id: NodeId, x: f32, y: f32) -> crate::util::Point<f32> {
+        let mut pos = crate::util::Point { x, y };
         let mut current = Some(node_id);
         while let Some(id) = current {
             // sarko patch: a node moved under a display:none ancestor keeps the containing
@@ -3455,8 +3463,34 @@ impl BaseDocument {
             pos.x += node.unrounded_layout().location.x - node.scroll_offset().x as f32;
             pos.y += node.unrounded_layout().location.y - node.scroll_offset().y as f32;
             current = node.containing_block();
+            if let Some(parent) = current.and_then(|id| self.nodes.get(id)) {
+                (pos.x, pos.y) = node.column_shifted(parent, pos.x, pos.y);
+            }
         }
-        (pos, *self.nodes[node_id].unrounded_layout())
+        pos
+    }
+
+    /// sarko patch: what a box cut by columns adds to its top-left corner and size: `(dx, dy,
+    /// width, height)` of the union of its slices.
+    fn column_union(&self, node_id: NodeId) -> Option<(f32, f32, f32, f32)> {
+        let node = self.nodes.get(node_id)?;
+        let size = node.unrounded_layout().size;
+        let (mut x, mut y) = (0.0, 0.0);
+        let mut current = node;
+        loop {
+            let parent = self.nodes.get(current.containing_block()?)?;
+            x += current.unrounded_layout().location.x;
+            y += current.unrounded_layout().location.y;
+            if let Some(columns) = parent.multicol() {
+                if current.is_out_of_flow() {
+                    return None;
+                }
+                let (x0, y0, x1, y1) = columns.painted_rect(x, y, size.width, size.height);
+                let (dx, dy) = columns.shift(y);
+                return Some((x0 - x - dx, y0 - y - dy, x1 - x0, y1 - y0));
+            }
+            current = parent;
+        }
     }
 
     /// The page scroll to take off a node's position to get client coordinates. Zero for a
@@ -3512,13 +3546,14 @@ impl BaseDocument {
         // box does not move when it scrolls its content (CSSOM View getBoundingClientRect).
         let own = node.scroll_offset();
 
+        let (dx, dy, width, height) = self.column_union(node_id).unwrap_or((0.0, 0.0, size.width, size.height));
         let r = self.transformed_bounds(
             node_id,
             BoundingRect {
-                x: pos.x as f64 + own.x,
-                y: pos.y as f64 + own.y,
-                width: size.width as f64,
-                height: size.height as f64,
+                x: (pos.x + dx) as f64 + own.x,
+                y: (pos.y + dy) as f64 + own.y,
+                width: width as f64,
+                height: height as f64,
             },
         );
         Some(BoundingRect {
@@ -3655,16 +3690,24 @@ impl BaseDocument {
         let inline_root = node.inline_root_ancestor()?;
 
         // Fragment boxes are relative to the inline root's border box.
-        let (root_pos, _) = self.physical_unrounded_geometry(inline_root.id);
         let scroll = self.client_scroll_offset(inline_root);
-        let origin_x = root_pos.x as f64 - scroll.x;
-        let origin_y = root_pos.y as f64 - scroll.y;
+        let root = inline_root.id;
 
-        Some(fragments.map(move |rect| BoundingRect {
-            x: snap_to_layout_unit(origin_x + rect.left as f64),
-            y: snap_to_layout_unit(origin_y + rect.top as f64),
-            width: snap_to_layout_unit((rect.right - rect.left) as f64),
-            height: snap_to_layout_unit((rect.bottom - rect.top) as f64),
+        Some(fragments.map(move |rect| {
+            // sarko patch: each line's box is in its own column.
+            #[cfg(not(feature = "writing-mode"))]
+            let at = self.unrounded_point(root, rect.left, rect.top);
+            #[cfg(feature = "writing-mode")]
+            let at = {
+                let (pos, _) = self.physical_unrounded_geometry(root);
+                crate::util::Point { x: pos.x + rect.left, y: pos.y + rect.top }
+            };
+            BoundingRect {
+                x: snap_to_layout_unit(at.x as f64 - scroll.x),
+                y: snap_to_layout_unit(at.y as f64 - scroll.y),
+                width: snap_to_layout_unit((rect.right - rect.left) as f64),
+                height: snap_to_layout_unit((rect.bottom - rect.top) as f64),
+            }
         }))
     }
 

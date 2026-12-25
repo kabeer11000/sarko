@@ -27,6 +27,12 @@ struct State {
 
 static STATE: Mutex<State> = Mutex::new(State { hits: Vec::new(), line: 0, rgb: 0, mark: (0, (0, 0, 0, 0)), at: None });
 static TAKEN: AtomicU64 = AtomicU64::new(0);
+static SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// A number for one input of the window thread; `take` it when the engine has collected it.
+pub fn next() -> u64 {
+    SEQ.fetch_add(1, Relaxed) + 1
+}
 
 fn state() -> MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
@@ -45,7 +51,7 @@ pub fn down(x: f32, y: f32) -> u64 {
         let mut s = state();
         let hit = s.hits.iter().rev().find(|r| x >= r.0 as f32 && x < (r.0 + r.2) as f32 && y >= r.1 as f32 && y < (r.1 + r.3) as f32).copied();
         let Some(rect) = hit else { return 0 };
-        s.mark = (s.mark.0 + 1, rect);
+        s.mark = (next(), rect);
         s.at = Some(Instant::now());
         s.mark.0
     };

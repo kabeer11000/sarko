@@ -88,7 +88,9 @@ fn idle_update(window: &mut Window, t_frame: Instant, js_due: Option<f64>, poll:
         left = left.min(Duration::from_secs_f64((at - blitz_arena::jsdom::now_ms()).clamp(0.0, cap) / 1000.0));
     }
     if !left.is_zero() {
+        blitz_arena::blocked::idle();
         os_win::wait_input(left.as_millis() as u32);
+        blitz_arena::blocked::busy();
     }
     window.set_target_fps(0);
     window.update();
@@ -1305,6 +1307,7 @@ fn run() {
     let cold = first_run_of_build(&dir);
     while window.is_open() {
         let t_frame = Instant::now();
+        blitz_arena::blocked::busy();
         if let Some(res) = pending_gpu.as_ref().and_then(|p| p.poll(window.get_size().0 as u32, window.get_size().1 as u32)) {
             pending_gpu = None;
             match res {

@@ -1307,31 +1307,12 @@
 /css/cssom/serialize-media-rule.html	OK	11/12
 	FAIL	features - character case normalization
 /css/cssom/serialize-namespaced-type-selectors.html	OK	60/60
-/css/cssom/serialize-values.html	OK	673/697
+/css/cssom/serialize-values.html	OK	692/697
 	FAIL	alignment-baseline: alphabetic
 	FAIL	alignment-baseline: central
 	FAIL	alignment-baseline: ideographic
 	FAIL	alignment-baseline: mathematical
-	FAIL	orphans: 101
-	FAIL	orphans: inherit
 	FAIL	outline-color: auto
-	FAIL	page-break-after: always
-	FAIL	page-break-after: auto
-	FAIL	page-break-after: avoid
-	FAIL	page-break-after: inherit
-	FAIL	page-break-after: left
-	FAIL	page-break-after: right
-	FAIL	page-break-before: always
-	FAIL	page-break-before: auto
-	FAIL	page-break-before: avoid
-	FAIL	page-break-before: inherit
-	FAIL	page-break-before: left
-	FAIL	page-break-before: right
-	FAIL	page-break-inside: auto
-	FAIL	page-break-inside: avoid
-	FAIL	page-break-inside: inherit
-	FAIL	widows: 101
-	FAIL	widows: inherit
 /css/cssom/serialize-variable-reference-whitespace.html	OK	8/8
 /css/cssom/serialize-variable-reference.html	OK	4/4
 /css/cssom/serialize-whitespace.html	OK	1/1

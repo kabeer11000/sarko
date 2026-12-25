@@ -16,6 +16,7 @@ mod keys;
 mod menus;
 mod mouse;
 pub mod progress;
+mod snapshot;
 mod source;
 pub mod downloads;
 pub mod favicon;
@@ -391,6 +392,7 @@ impl App {
             return;
         }
         self.shell.built = built;
+        let mut shell = self.shell_snapshot(wc, dpi);
         let chrome = self.chrome.take().expect("chrome arena").reset().expect("chrome arena");
         let files = &self.files;
         let icons = &self.shell.icons;
@@ -434,10 +436,14 @@ impl App {
                     }
                 }
                 let bubble = bubble.as_ref().map(|(r, h): &((f32, f32, f32, f32), String)| (*r, build(h, r.2, r.3)));
+                snapshot::boxes(&bar, dpi, &mut shell);
                 let keys = (keys.0, keys.1, keys.2.clone()); // into the arena
                 chrome.set_root(Box::into_raw(Box::new(Docs { bar, layers, bubble, keys })) as usize);
             })
         });
+        shell.accent = accent;
+        shell.hits.clone_from(&hits);
+        crate::blocked::publish(shell);
         crate::press::publish(hits, (2.0 * dpi).round() as u32, accent);
         self.shell.stats.chrome_ms = t0.elapsed().as_secs_f64() * 1000.0;
         self.chrome = Some(chrome);

@@ -1,0 +1,2 @@
+# sarko's own multi-column checks: SARKO_WPT_MANIFEST=sarko-multicol.txt browser --selftest --wpt --wpt-reftest
+/sarko-multicol/incremental.html		{"refs":[["/sarko-multicol/incremental-ref.html","=="]],"fuzzy":[]}

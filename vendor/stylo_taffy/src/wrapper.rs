@@ -190,6 +190,8 @@ impl<T: Deref<Target = ComputedValues>> taffy::CoreStyle for TaffyStyloStyle<T> 
         // Button inputs always establish an independent formatting context.
         !self.flags.contains(StyleFlags::IS_BUTTON_INPUT)
             && convert::is_block(self.effective_display())
+            // sarko patch: a multi-column box is its own formatting context.
+            && !self.style.get_column().is_multicol()
     }
 
     #[inline]

@@ -51,6 +51,8 @@ pub(crate) struct Frame {
     pub scroll: Option<offthread::Page>,
     /// `press::taken` when this frame was handed over (src/press.rs).
     pub press_acked: u64,
+    /// The tab it shows (src/blocked.rs).
+    pub tab: u64,
     /// Render-side phase times of this frame (filled by `GpuRender::frame`).
     pub times: RenderTimes,
 }
@@ -194,11 +196,14 @@ pub(crate) struct GpuRender {
     /// smooth scroll has come.
     scrollable: Option<Scrollable>,
     smooth: f64,
-    /// Press outline drawn into `shown` (src/press.rs): its number and the pixels under its
-    /// strips, put back before anything else is drawn there.
+    /// What is drawn over `shown` (src/press.rs, src/blocked.rs): a key of it and the pixels
+    /// under it, put back before anything else is drawn there.
     marked: Option<(u64, Vec<(render_list::Rect, wgpu::Texture)>)>,
+    tabs: press_mark::Tabs,
     /// `press_acked` of the shown frame.
     acked: u64,
+    /// `shown` was resized and holds no frame yet: nothing is drawn over it or presented alone.
+    blank: bool,
 }
 
 /// The shown frame's page, as far as scrolling it alone goes.
@@ -241,12 +246,13 @@ impl GpuRender {
         let compose = Compositor::new(&device);
         let list_on = std::env::var("SARKO_LAYER_LIST").as_deref() != Ok("0");
         let skip_on = std::env::var("SARKO_ANIM_SKIP").as_deref() != Ok("0");
-        GpuRender { device, queue, target, vello, fx, guard, compose, held: Held::default(), anim: Default::default(), combined: vello::Scene::new(), list_on, skip_on, split: 0, shown, in_flight: Default::default(), repaint: false, threaded: false, scrollable: None, smooth: offthread::target(), marked: None, acked: 0 }
+        GpuRender { device, queue, target, vello, fx, guard, compose, held: Held::default(), anim: Default::default(), combined: vello::Scene::new(), list_on, skip_on, split: 0, shown, in_flight: Default::default(), repaint: false, threaded: false, scrollable: None, smooth: offthread::target(), marked: None, tabs: Default::default(), acked: 0, blank: true }
     }
 
     pub(crate) fn resize(&mut self, w: u32, h: u32) {
         self.shown = shown_view(&self.device, w, h);
         self.marked = None;
+        self.blank = true;
         self.repaint = true; // the new `shown` is blank until a frame passes the guard
         self.held.clear();
         self.anim.clear();
@@ -350,6 +356,7 @@ impl GpuRender {
             return self.skipped();
         }
         self.unmark();
+        self.keep_tab(f.tab);
         self.acked = f.press_acked;
         // Scrolled ahead of the engine (src/offthread.rs): show this frame where the page is by
         // now, if it may move alone.
@@ -522,6 +529,7 @@ impl GpuRender {
         }
         let index = queue.submit([enc.finish()]);
         self.guard.submitted();
+        self.blank = false;
         f.times.vello = ms(t) - f.times.acquire;
         if let Some(tex) = early {
             let t = std::time::Instant::now();
@@ -659,6 +667,7 @@ impl GpuRender {
     fn scroll_tick(&mut self) {
         let Some(mut s) = self.scrollable.take() else { return };
         self.step();
+        self.unmark();
         let dy = s.offset(self.smooth - s.page.acked);
         if dy != s.dy
             && let Some(page) = self.fx.as_ref().and_then(|fx| self.compose.record(dy, fx, &mut self.guard, &self.device, &self.queue))
@@ -676,8 +685,11 @@ impl GpuRender {
                 tree.damage(&[s.rect]);
             }
             offthread::set_hint(Some(s.hint()));
+            self.mark();
             self.show(&mut RenderTimes::default(), s.size);
             offthread::redrawn();
+        } else {
+            self.mark();
         }
         self.scrollable = Some(s);
     }
@@ -733,6 +745,8 @@ impl RenderThread {
                 // (default 20) s, then write the samples (scripts/perf/prof.py, tasks/gpu-cost.md).
                 let secs = std::env::var("SARKO_PROF_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(20u64);
                 let mut prof = std::env::var_os("SARKO_PROF_RENDER").and_then(|p| Some((crate::prof::Prof::start()?, std::path::PathBuf::from(p), std::time::Instant::now() + std::time::Duration::from_secs(secs))));
+                // A message read while collapsing wakes.
+                let mut held_back = None;
                 loop {
                     if prof.as_ref().is_some_and(|(_, _, end)| std::time::Instant::now() >= *end)
                         && let Some((p, path, _)) = prof.take()
@@ -742,7 +756,9 @@ impl RenderThread {
                     // While frames are in flight, still read their counters: a held-back frame
                     // must be repainted even if nothing else changes. With none in flight
                     // (idle) wait for the next message without waking.
-                    let msg = if r.scrolling() {
+                    let msg = if let Some(m) = held_back.take() {
+                        Ok(m)
+                    } else if r.scrolling() {
                         // Present paces the steps; a new frame or resize goes first.
                         rx.try_recv().map_err(|e| match e {
                             mpsc::TryRecvError::Empty => {
@@ -751,13 +767,18 @@ impl RenderThread {
                             }
                             mpsc::TryRecvError::Disconnected => mpsc::RecvTimeoutError::Disconnected,
                         })
+                    } else if let Some(wait) = r.overlay_wait() {
+                        rx.recv_timeout(wait)
                     } else if r.in_flight.is_empty() {
                         rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected)
                     } else {
                         rx.recv_timeout(std::time::Duration::from_millis(16))
                     };
                     match msg {
-                        Ok(Msg::Wake) => r.press_tick(),
+                        Ok(Msg::Wake) => {
+                            held_back = std::iter::from_fn(|| rx.try_recv().ok()).find(|m| !matches!(m, Msg::Wake));
+                            r.press_tick();
+                        }
                         Ok(Msg::Frame(mut f)) => {
                             let _ = took.send(());
                             r.frame(&mut f, &mut []);
@@ -765,7 +786,7 @@ impl RenderThread {
                         }
                         Ok(Msg::Resize(w, h)) => r.resize(w, h),
                         Ok(Msg::Trim) => r.trim(),
-                        Err(mpsc::RecvTimeoutError::Timeout) => {}
+                        Err(mpsc::RecvTimeoutError::Timeout) => r.press_tick(),
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     }
                     if r.take_repaint() {

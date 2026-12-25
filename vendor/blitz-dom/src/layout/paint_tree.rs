@@ -31,7 +31,10 @@ use taffy::{Point, Rect};
 /// Walks `Node::containing_block` (the out-of-flow containing block for boxes
 /// hoisted by Taffy, otherwise `layout_parent`, which is set for every layout
 /// child by `resolve_layout_children`, anonymous blocks included).
-pub fn hoisted_child_position(tree: &NodeTree, sc_root_id: NodeId, child_id: NodeId) -> Point<f32> {
+/// sarko patch: `map_root` also applies the column shift of `sc_root_id` itself when it is a
+/// multi-column box; false for boxes painted inside its column slices (in-flow paint children),
+/// which are already translated there.
+pub fn hoisted_child_position(tree: &NodeTree, sc_root_id: NodeId, child_id: NodeId, map_root: bool) -> Point<f32> {
     let child = &tree[child_id];
     let mut position = Point::ZERO;
     let mut current = child.containing_block();
@@ -52,14 +55,22 @@ pub fn hoisted_child_position(tree: &NodeTree, sc_root_id: NodeId, child_id: Nod
     }
 
     let mut reached = false;
+    let mut below = child;
     while let Some(id) = current {
+        let Some(node) = tree.get(id) else {
+            break;
+        };
+        // sarko patch: `below` moves to its column of `node` (layout/multicol.rs).
+        if (id != sc_root_id || map_root) && node.multicol().is_some() {
+            let at = child.final_layout().location;
+            let (x, y) = below.column_shifted(node, position.x + at.x, position.y + at.y);
+            position = Point { x: x - at.x, y: y - at.y };
+        }
         if id == sc_root_id {
             reached = true;
             break;
         }
-        let Some(node) = tree.get(id) else {
-            break;
-        };
+        below = node;
         let location = node.final_layout().location;
         let scroll_offset = *node.scroll_offset();
         position.x += location.x - scroll_offset.x as f32;
@@ -110,7 +121,7 @@ impl HoistedPaintChild {
         if stamp == generation {
             return cached;
         }
-        let position = hoisted_child_position(tree, sc_root_id, self.node_id);
+        let position = hoisted_child_position(tree, sc_root_id, self.node_id, true);
         self.position.set((generation, position));
         position
     }
@@ -504,6 +515,8 @@ impl Node {
         };
         let box_style = style.get_box();
         style.clone_position() != Position::Static
+            // sarko patch: a multi-column box keeps its positioned descendants in its slices.
+            || style.get_column().is_multicol()
             || !matches!(box_style.overflow_x, Overflow::Visible)
             || !matches!(box_style.overflow_y, Overflow::Visible)
             || box_style.slow_clone_contain().contains(Contain::PAINT)
@@ -594,7 +607,7 @@ impl Node {
         match self.containing_block() {
             Some(id) if id == painter_id => None,
             None => None,
-            Some(_) => Some(hoisted_child_position(self.tree(), painter_id, self.id)),
+            Some(_) => Some(hoisted_child_position(self.tree(), painter_id, self.id, self.is_out_of_flow())),
         }
     }
 }

@@ -32,6 +32,7 @@ pub(crate) mod damage;
 pub(crate) mod first_letter; // sarko patch
 pub(crate) mod inline;
 pub(crate) mod list;
+pub mod multicol; // sarko patch
 pub(crate) mod paint_tree;
 pub(crate) mod placeholder; // sarko patch
 mod quotes; // sarko patch
@@ -95,6 +96,14 @@ pub(crate) fn resolve_calc_value(calc: CalcHandle, parent_size: f32) -> f32 {
     let calc = unsafe { &*(calc.ptr() as *const CalcLengthPercentage) };
     let result = calc.resolve(CSSPixelLength::new(parent_size));
     result.px()
+}
+
+/// sarko patch: a block container with `column-count` or `column-width`.
+fn is_multicol_box(node: &Node) -> bool {
+    matches!(node.taffy_display(), Display::Block | Display::FlowRoot)
+        && !node.flags.is_table_root()
+        && node.element_data().is_some_and(|element| !is_replaced(element))
+        && node.primary_styles().is_some_and(|s| s.get_column().is_multicol())
 }
 
 /// Per-pass layout state: wraps the document for the duration of a layout pass and carries
@@ -295,8 +304,10 @@ impl LayoutPassState<'_> {
     ) -> taffy::tree::LayoutOutput {
         // sarko patch: size containment (containment.rs): the box is sized as if it were empty
         let mut inputs = inputs;
+        // sarko patch: a multi-column box applies it itself (its columns and gaps remain).
         if let Some((intrinsic, skipped)) =
             containment::size_containment(&self.nodes[dom_node_id(node_id)])
+                .filter(|&(_, skipped)| skipped || !is_multicol_box(&self.nodes[dom_node_id(node_id)]))
         {
             let node = &self.nodes[dom_node_id(node_id)];
             let output = compute_leaf_layout(
@@ -336,6 +347,12 @@ impl LayoutPassState<'_> {
         // descendants lost their styles, so laying that out panicked in layout_style().
         if matches!(node.data, NodeData::Element(_)) && node.taffy_display() == Display::None {
             return taffy::LayoutOutput::HIDDEN;
+        }
+
+        // sarko patch: a box which stopped being multi-column (or changed display) drops its
+        // column slices.
+        if node.try_layout_data().is_some_and(|d| d.multicol.is_some()) && !is_multicol_box(node) {
+            node.layout_data_mut().multicol = None;
         }
 
         // sarko patch: drop-down <select> boxes show their selected option (layout/select.rs).
@@ -701,6 +718,11 @@ impl LayoutPassState<'_> {
                     );
 
                     return output;
+                }
+
+                // sarko patch: multi-column layout (multicol.rs).
+                if is_multicol_box(node) {
+                    return self.compute_multicol_layout(dom_node_id(node_id), inputs);
                 }
 
                 if node.flags.is_inline_root() {

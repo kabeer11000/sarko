@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<title>Multi-column: relayout after mutation equals fresh layout; geometry and hit testing follow the columns</title>
+<style>
+#m { columns: 3; column-gap: 20px; column-rule: 2px solid gray; width: 450px; background: #eee; }
+h3 { column-span: all; margin: 8px 0; }
+ol { margin: 0; }
+</style>
+<div id="m"><h3>References</h3><ol id="list"></ol></div>
+<p>Text after the columns.</p>
+<script>
+const list = document.getElementById('list');
+function item(i) {
+  const li = document.createElement('li');
+  li.innerHTML = 'Entry ' + i + ' with <a href="#e' + i + '">a link</a> and more words that wrap';
+  list.appendChild(li);
+  return li;
+}
+for (let i = 1; i <= 6; i++) item(i);
+document.body.offsetHeight;
+for (let i = 7; i <= 10; i++) item(i);
+list.firstChild.firstChild.data = 'First ';
+document.getElementById('m').style.width = '600px';
+requestAnimationFrame(() => requestAnimationFrame(() => {
+  const m = document.getElementById('m').getBoundingClientRect();
+  const a = list.lastChild.querySelector('a');
+  const r = a.getBoundingClientRect();
+  const hit = document.elementFromPoint(r.left + 2, r.top + r.height / 2);
+  if (!(r.left > m.left + 300 && r.bottom <= m.bottom + 1 && hit === a))
+    document.body.style.background = 'red';
+  document.documentElement.className = '';
+}));
+</script>

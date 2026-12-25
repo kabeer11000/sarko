@@ -110,6 +110,7 @@ pub fn sarko_screen() -> Option<[f32; 4]> {
 mod accessibility;
 
 pub use crate::layout::LayoutPassState;
+pub use crate::layout::multicol::{Fragment, Multicol}; // sarko patch
 pub use crate::layout::paint_tree::{HoistedPaintChild, StackingContext, hoisted_child_position};
 pub use crate::layout::replaced::IntrinsicSizes;
 pub use crate::layout::select; // sarko patch: drop-down <select> boxes, painted by blitz-paint

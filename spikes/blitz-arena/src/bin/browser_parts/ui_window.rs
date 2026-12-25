@@ -12,6 +12,7 @@
 //! our own window for `s` seconds, then log the present intervals. No desktop input.
 
 use blitz_arena::chrome::win::{wake_keys, wake_window};
+use blitz_arena::blocked::{self, Input};
 use blitz_arena::dnd::Out;
 use blitz_arena::offthread;
 use minifb::{CursorStyle, InputCallback, Key, MouseButton, MouseMode, WindowOptions};
@@ -29,9 +30,18 @@ const BUTTONS: [MouseButton; 5] = [MouseButton::Left, MouseButton::Middle, Mouse
 
 type Task = Box<dyn FnOnce(&mut minifb::Window) + Send>;
 
+/// With the input's number (src/press.rs).
 enum Ev {
-    Char(u32),
-    Key(Key, bool),
+    Char(u32, u64),
+    Key(Key, bool, u64),
+}
+
+impl Ev {
+    fn number(&self) -> u64 {
+        match *self {
+            Ev::Char(_, n) | Ev::Key(_, _, n) => n,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -84,15 +94,27 @@ fn drag_out(out: &Out) -> u8 {
     rx.recv().unwrap_or(0)
 }
 
-struct Sink(Arc<Shared>);
+/// With whether Ctrl is down.
+struct Sink(Arc<Shared>, bool);
 
 impl InputCallback for Sink {
     fn add_char(&mut self, c: u32) {
-        self.0.state().keys.push(Ev::Char(c));
+        let n = blitz_arena::press::next();
+        self.0.state().keys.push(Ev::Char(c, n));
+        if let Some(c) = char::from_u32(c).filter(|c| !c.is_control() && !self.1) {
+            blocked::input(n, Input::Char(c));
+        }
         wake_keys();
     }
     fn set_key_state(&mut self, key: Key, down: bool) {
-        self.0.state().keys.push(Ev::Key(key, down));
+        let n = blitz_arena::press::next();
+        self.0.state().keys.push(Ev::Key(key, down, n));
+        match key {
+            Key::LeftCtrl | Key::RightCtrl => self.1 = down,
+            Key::Backspace if down => blocked::input(n, Input::Backspace),
+            Key::L if down && self.1 => blocked::input(n, Input::Focus),
+            _ => {}
+        }
         wake_keys();
     }
 }
@@ -128,7 +150,7 @@ impl Window {
                 // SAFETY: returns this thread's id.
                 let shared = Arc::new(Shared { state: Mutex::default(), tasks: Mutex::default(), quit: AtomicBool::new(false), thread: unsafe { GetCurrentThreadId() } });
                 setup(&mut window);
-                window.set_input_callback(Box::new(Sink(shared.clone())));
+                window.set_input_callback(Box::new(Sink(shared.clone(), false)));
                 let _ = DRAG.set(shared.clone());
                 let _ = blitz_arena::dnd::os::VIA_WINDOW_THREAD.set(drag_out);
                 publish(&window, &shared, None);
@@ -225,16 +247,24 @@ impl Window {
             let mut s = self.shared.state();
             self.wheel = std::mem::take(&mut s.wheel);
             let click = s.clicks.pop_front();
-            (std::mem::take(&mut s.keys), click, s.buttons, !s.clicks.is_empty())
+            // Keys typed after a press that is not executed yet wait a turn: the engine reads
+            // keys before buttons, and the press decides where they go.
+            let press = click.map(|c| c.2).filter(|&n| n != 0).or_else(|| s.clicks.iter().map(|c| c.2).find(|&n| n != 0));
+            let due = s.keys.partition_point(|e| press.is_none_or(|p| e.number() < p));
+            let keys: Vec<Ev> = s.keys.drain(..due).collect();
+            let more = !s.clicks.is_empty() || !s.keys.is_empty();
+            (keys, click, s.buttons, more)
         };
         for ev in keys {
             match ev {
-                Ev::Char(c) => {
+                Ev::Char(c, n) => {
+                    blitz_arena::press::take(n);
                     if let Some(cb) = &mut self.callback {
                         cb.add_char(c);
                     }
                 }
-                Ev::Key(k, down) => {
+                Ev::Key(k, down, n) => {
+                    blitz_arena::press::take(n);
                     if down {
                         self.down.insert(k);
                     } else {
@@ -370,9 +400,17 @@ fn publish(window: &minifb::Window, shared: &Shared, at: Option<(f32, f32)>) {
         // Where the button message says, else where the pointer is now.
         let at = at.unwrap_or_else(|| cursor(window.get_window_handle() as usize));
         if s.clicks.len() < 64 {
-            let press = if buttons[0] && !s.clicks.back().is_some_and(|c| c.1[0]) { blitz_arena::press::down(at.0, at.1) } else { 0 };
+            let (mut press, mut hit) = (0, false);
+            if buttons[0] && !s.clicks.back().is_some_and(|c| c.1[0]) {
+                press = blitz_arena::press::down(at.0, at.1);
+                hit = press != 0;
+                if press == 0 {
+                    press = blitz_arena::press::next();
+                }
+                blocked::input(press, Input::Press(at.0, at.1));
+            }
             s.clicks.push_back((at, buttons, press));
-            if press != 0 {
+            if hit {
                 cpu_outline(window);
             }
         }
@@ -407,7 +445,11 @@ fn pump(mut window: minifb::Window, shared: &Shared) {
                 }
                 // Client mouse messages carry the pointer in client device px.
                 let at = (WM_MOUSEFIRST..=WM_XBUTTONDBLCLK).contains(&msg.message) && msg.message != WM_MOUSEWHEEL;
-                publish(&window, shared, at.then(|| ((msg.lParam & 0xffff) as i16 as f32, ((msg.lParam >> 16) & 0xffff) as i16 as f32)));
+                let at = at.then(|| ((msg.lParam & 0xffff) as i16 as f32, ((msg.lParam >> 16) & 0xffff) as i16 as f32));
+                if let Some((x, y)) = at {
+                    blocked::pointer(x, y);
+                }
+                publish(&window, shared, at);
                 // Any input ends the engine's idle wait (hover, window buttons).
                 if !matches!(msg.message, WM_NULL | WM_APP | WM_PAINT) {
                     wake_window();
@@ -481,34 +523,63 @@ impl ScrollTest {
     }
 }
 
-/// `SARKO_UI_CLICK_TEST=<s>,<x>,<y>`: <s> seconds after start, post a left click at client
-/// device point (x, y) to our own window (module doc of src/press.rs). No desktop input.
+/// `SARKO_UI_CLICK_TEST=<s>,<x>,<y>[;<s>,move,<x>,<y>][;<s>,type,<text>]...`: <s> seconds after
+/// start, post a left click or a pointer move at client device point (x, y), or the characters of
+/// <text>, to our own window
+/// (src/press.rs, src/blocked.rs). No desktop input.
 struct ClickTest {
-    at: Instant,
-    point: isize,
+    start: Instant,
+    /// Due time (s), then a point (true: click) or text.
+    steps: VecDeque<(u64, Result<(bool, isize), String>)>,
 }
 
 impl ClickTest {
     fn from_env() -> Option<ClickTest> {
         let v = std::env::var("SARKO_UI_CLICK_TEST").ok()?;
-        let mut parts = v.split(',').filter_map(|p| p.parse::<u16>().ok());
-        let (secs, x, y) = (parts.next()?, parts.next()?, parts.next()?);
-        Some(ClickTest { at: Instant::now() + Duration::from_secs(secs as u64), point: ((y as u32) << 16 | x as u32) as isize })
+        let steps = v.split(';').filter_map(|step| {
+            let (secs, rest) = step.split_once(',')?;
+            let what = match rest.strip_prefix("type,") {
+                Some(text) => Err(text.to_string()),
+                None => {
+                    let (click, rest) = rest.strip_prefix("move,").map_or((true, rest), |r| (false, r));
+                    let (x, y) = rest.split_once(',')?;
+                    Ok((click, ((y.parse::<u16>().ok()? as u32) << 16 | x.parse::<u16>().ok()? as u32) as isize))
+                }
+            };
+            Some((secs.parse().ok()?, what))
+        });
+        Some(ClickTest { start: Instant::now(), steps: steps.collect() })
     }
 
-    /// Post the click when due; how long to wait for it (ms).
+    /// Post what is due; how long to wait for the next (ms).
     fn tick(&mut self, hwnd: usize) -> u32 {
-        let now = Instant::now();
-        if self.point != -1 && now >= self.at {
-            log::warn!(target: "ui", "click test: posting");
+        while let Some((secs, _)) = self.steps.front() {
+            let due = self.start + Duration::from_secs(*secs);
+            let now = Instant::now();
+            if now < due {
+                return (due - now).as_millis() as u32 + 1;
+            }
+            let Some((_, what)) = self.steps.pop_front() else { break };
+            log::warn!(target: "ui", "click test: posting {what:?}");
             // SAFETY: our window.
             unsafe {
-                PostMessageW(hwnd as HWND, WM_LBUTTONDOWN, 1, self.point);
-                PostMessageW(hwnd as HWND, WM_LBUTTONUP, 0, self.point);
+                match what {
+                    Ok((false, point)) => {
+                        PostMessageW(hwnd as HWND, WM_MOUSEMOVE, 0, point);
+                    }
+                    Ok((true, point)) => {
+                        PostMessageW(hwnd as HWND, WM_LBUTTONDOWN, 1, point);
+                        PostMessageW(hwnd as HWND, WM_LBUTTONUP, 0, point);
+                    }
+                    Err(text) => {
+                        for c in text.encode_utf16() {
+                            PostMessageW(hwnd as HWND, WM_CHAR, c as usize, 0);
+                        }
+                    }
+                }
             }
-            self.point = -1;
         }
-        if self.point == -1 { u32::MAX } else { self.at.saturating_duration_since(now).as_millis() as u32 }
+        u32::MAX
     }
 }
 

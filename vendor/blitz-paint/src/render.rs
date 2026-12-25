@@ -3,6 +3,7 @@ mod border;
 mod border_image;
 mod box_shadow;
 mod clip_path;
+mod columns; // sarko patch
 mod form_controls;
 pub(crate) mod inline_box; // sarko patch
 mod mask;
@@ -973,9 +974,14 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
                                 cx.draw_input(scene);
                                 cx.draw_text_input_text(scene, content_position);
                                 cx.draw_select(scene); // sarko patch: layout/select.rs
-                                cx.draw_inline_layout(scene, content_position);
-                                cx.draw_marker(scene, content_position);
-                                cx.draw_children(scene, cx.transform, child_clip_rect);
+                                // sarko patch: multi-column boxes (render/columns.rs).
+                                if let Some(columns) = node.multicol() {
+                                    cx.draw_multicol(scene, columns, content_position, child_clip_rect);
+                                } else {
+                                    cx.draw_inline_layout(scene, content_position);
+                                    cx.draw_marker(scene, content_position);
+                                    cx.draw_children(scene, cx.transform, child_clip_rect);
+                                }
                             },
                         );
 
@@ -1125,6 +1131,16 @@ fn to_peniko_image((data, width, height, premul): (peniko::Blob<u8>, u32, u32, b
 }
 
 /// A context of loaded and hot data to draw the element from
+/// sarko patch: which children to paint. A multi-column box paints the in-flow ones once per
+/// column slice, everything else once.
+#[derive(Clone, Copy)]
+enum ChildPart {
+    All,
+    Below,
+    Sliced,
+    Above,
+}
+
 struct ElementCx<'dom, 'a> {
     context: &'dom BlitzDomPainter<'dom, 'a>,
     frame: CssBox,
@@ -1556,9 +1572,21 @@ impl ElementCx<'_, '_> {
         parent_style_transform: Affine,
         clip_rect: Rect,
     ) {
+        self.draw_children_part(scene, parent_style_transform, clip_rect, ChildPart::All);
+    }
+
+    fn draw_children_part(
+        &self,
+        scene: &mut impl PaintScene,
+        parent_style_transform: Affine,
+        clip_rect: Rect,
+        part: ChildPart,
+    ) {
         // Negative z_index hoisted nodes
 
-        if let Some(hoisted) = &self.node.stacking_context {
+        if let Some(hoisted) = &self.node.stacking_context
+            && matches!(part, ChildPart::All | ChildPart::Below)
+        {
             for hoisted_child in hoisted.neg_z_hoisted_children() {
                 let position = hoisted_child.position(self.node.tree(), self.node.id);
                 let pos = kurbo::Vec2 {
@@ -1582,6 +1610,14 @@ impl ElementCx<'_, '_> {
                 // scroll (applied in `paint_scene`). A fixed box contained by a
                 // transformed ancestor scrolls with it like any out-of-flow box.
                 let child = &self.context.dom.as_ref().tree()[*child_id];
+                // sarko patch: see `ChildPart`.
+                match part {
+                    ChildPart::All => {}
+                    ChildPart::Below => continue,
+                    ChildPart::Sliced if child.is_out_of_flow() => continue,
+                    ChildPart::Above if !child.is_out_of_flow() => continue,
+                    ChildPart::Sliced | ChildPart::Above => {}
+                }
                 // sarko patch: is_fixed tests the cached out-of-flow flag first.
                 let child_transform = if child.is_fixed()
                     && Some(self.node.id) == self.context.root_element_id
@@ -1606,7 +1642,9 @@ impl ElementCx<'_, '_> {
         }
 
         // Positive z_index hoisted nodes
-        if let Some(hoisted) = &self.node.stacking_context {
+        if let Some(hoisted) = &self.node.stacking_context
+            && matches!(part, ChildPart::All | ChildPart::Above)
+        {
             for hoisted_child in hoisted.pos_z_hoisted_children() {
                 let position = hoisted_child.position(self.node.tree(), self.node.id);
                 let pos = kurbo::Vec2 {

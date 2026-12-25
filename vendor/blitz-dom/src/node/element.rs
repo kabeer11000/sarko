@@ -194,6 +194,8 @@ pub struct LayoutData {
     /// recorded by the layout pass for CSSOM geometry lookups.
     #[cfg(feature = "writing-mode")]
     pub writing_mode: stylo_taffy::WritingMode,
+    /// sarko patch: the column slices of a multi-column box (layout/multicol.rs).
+    pub multicol: Option<Box<crate::layout::multicol::Multicol>>,
 }
 
 impl LayoutData {
@@ -206,6 +208,7 @@ impl LayoutData {
             scrollable_overflow: KurboRect::ZERO,
             #[cfg(feature = "writing-mode")]
             writing_mode: stylo_taffy::WritingMode::empty(),
+            multicol: None,
         }
     }
 }
