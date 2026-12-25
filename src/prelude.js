@@ -454,7 +454,7 @@
   class Element extends Node {
     get namespaceURI() { return N(OP.ns, this.__sarko_id) || null; }
     toggleAttribute(k, f) { const h = this.hasAttribute(k); const w = f === undefined ? !h : !!f; w ? this.setAttribute(k, '') : this.removeAttribute(k); return w; }
-    getAttributeNames() { const s = N(OP.attrNames, this.__sarko_id); return s ? s.split('\x1f') : []; }
+    getAttributeNames() { const s = N(OP.attrNames, this.__sarko_id); return s ? s.split('\x1f').filter((n) => n !== 'sarko-assigned') : []; } // shadow/styles.rs's mark
     get attributes() { return this.getAttributeNames().map((name) => ({ name, value: this.getAttribute(name) })); }
     // [SameObject]
     get classList() { let l = classLists.get(this); if (!l) classLists.set(this, (l = new ClassList(this))); return l; }

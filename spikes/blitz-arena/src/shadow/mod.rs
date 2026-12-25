@@ -280,6 +280,7 @@ impl Shadow {
                 None => self.fallback[&s.as_u64()].iter().map(|&k| nid(k)).collect(),
             };
             sync_children(doc, s, &want);
+            styles::mark_assigned(doc, s, assigned.contains_key(&s.as_u64()));
         }
         // Approximate style scoping for <style> elements of this shadow tree (styles.rs).
         let found = doc.query_selector_all_in(rid, "style").map(|v| v.to_vec()).unwrap_or_default();

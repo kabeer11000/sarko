@@ -260,7 +260,7 @@ impl Shadow {
                 };
                 out.push('<');
                 qualified(out);
-                for a in e.attrs.iter() {
+                for a in e.attrs.iter().filter(|a| &*a.name.local != super::styles::ASSIGNED) {
                     out.push(' ');
                     let local: &str = &a.name.local;
                     if a.name.ns == ns!(xml) {
