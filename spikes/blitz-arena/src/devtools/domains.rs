@@ -420,8 +420,10 @@ impl Devtools {
         r.resize(w, h);
         let prev = app.renderer.replace(r);
         let dirty = app.content_dirty;
-        app.render_tab(i, vp, (0, 0, w, h), &mut []);
-        let px = app.renderer.as_mut().and_then(|r| r.present()).map(|p| p.to_vec());
+        let px = crate::imagecodec::painting_once(|| {
+            app.render_tab(i, vp, (0, 0, w, h), &mut []);
+            app.renderer.as_mut().and_then(|r| r.present()).map(|p| p.to_vec())
+        });
         self.shot = std::mem::replace(&mut app.renderer, prev);
         app.content_dirty = true; // the window repaints its own frame
         let _ = dirty;

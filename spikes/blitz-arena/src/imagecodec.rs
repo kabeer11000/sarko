@@ -264,6 +264,15 @@ pub fn set_sync(on: bool) {
     SYNC.store(on, Relaxed);
 }
 
+/// Run `paint` with images decoded in the paint call: a one-off frame (a screenshot) has no
+/// later repaint to pick up what the workers land.
+pub fn painting_once<T>(paint: impl FnOnce() -> T) -> T {
+    let was = SYNC.swap(true, Relaxed);
+    let out = paint();
+    SYNC.store(was, Relaxed);
+    out
+}
+
 /// True once since decodes finished: the caller repaints (engine tick).
 pub fn take_landed() -> bool {
     LANDED.swap(false, Relaxed)
