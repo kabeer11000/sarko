@@ -743,3 +743,7 @@ panes.kabeers.network, clicks not opening sidebars, blurry text (DPI), DDG error
   its H1/H2 drafts (6fdf0589: DirectComposition, video overlay, caret layer) stay on the branch.
 - Parked branches unchanged: caches, perf-load,
   tab-economy-lazy-wip, youtube (tasks/next-round.md).
+
+## Checkpoint 2026-12-26 00:50
+
+Released alpha-20261226-1 (master pushed). Running: chrome fully on the window thread (tasks/todo.md C2) and CSS multi-column. Open from the owner: laptop retest (i5 10th gen, UHD), YouTube user-agent decision, tasks/todo.md lists. C: about 8 GB free.

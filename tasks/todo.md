@@ -87,12 +87,19 @@ Bar and numbers: tasks/datasheet-vs-edge.md. Gap list: tasks/chromium-gap.md.
       and render threads, kept until a frame made after the engine took the press. The engine
       still executes the click only when it is free. CPU renderer: drawn into the window
       thread's frame copy. Check: --selftest --chrome (GPU); SARKO_UI_CLICK_TEST=<s>,<x>,<y> with SARKO_LOG=ui=info. Measured: 1.1-1.3 ms from click to outline, 3 s into a 5 s script.
-- [ ] C2: chrome built and drawn on the UI side (address bar typing, menus, hover, loading bar
-      while blocked). Not started. Needs: shell snapshot + command messages (chrome/*.rs reads
-      App throughout); renderer composing page and chrome from two producers; Arena::quiesce
-      drains all SpiderMonkey helper tasks on any arena reset, so the chrome arena must skip it;
-      Stylo thread-locals forced outside arenas on the new thread. C1 builds nothing on a new
-      thread, so neither hazard is touched yet.
+- [x] C2a: the shell while blocked (src/blocked.rs, render/press_mark.rs, chrome/snapshot.rs; not
+      committed). The render thread draws over the shown frame from a plain snapshot: a clicked
+      tab's last page (8 kept), address bar typing, hover, loading bar. No Stylo and no arena on
+      any new thread, so the quiesce and thread-local hazards do not arise. Input still goes to
+      the engine; keys typed after a press now wait until it has run. Measured (GTX 1070, 6 s
+      script): tab shown 20 ms after the click, typing 4 ms. Check: SARKO_UI_CLICK_TEST (ui_window.rs)
+      with SARKO_CDP_PORT set (a covered window is not painted). Gates --selftest, --jstest,
+      --jsrevive, --chrome, --interaction, --forms, --anim pass.
+- [ ] C2b: the real split (chrome documents built off the engine thread). Menus, suggestions,
+      tab close/new, toolbar state and tab strip relayout still wait for the engine. Also not
+      covered: CPU renderer and first seconds before the GPU opens, a tab never shown in this
+      window (its page stays), process per tab. Before building it: Arena::quiesce and Stylo
+      thread-local hazards. render_gpu.rs is over 800 lines: split before adding more.
 - [ ] Gaps: scrollbar thumb is stale during an off-thread scroll; no horizontal; the
       wheel-blocking flag is sticky and onwheel properties do not set it; offthread::page walks every
       node per painted frame (cost not measured); new size is not seen during a modal move/resize.

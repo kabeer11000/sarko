@@ -38,8 +38,39 @@ SARKO_DATA and SARKO_WPT_OUT; `scripts/wpt/report.py table|compare`. The exe nee
 Some baselines in tests/wpt/expect are stale (compression is 299/319, not 0; several table and
 transform reftests fail on the unchanged build too): judge regressions against a base exe.
 
+## CSS multi-column (2026-12-26, not committed)
+
+`vendor/blitz-dom/src/layout/multicol.rs`: the box lays its content out once as a column-wide
+flow (ordinary block/inline layout) and cuts it into slices; `blitz-paint/src/render/columns.rs`
+paints the flow once per slice, clipped and translated. Child layouts stay in flow coordinates,
+so incremental relayout is the ordinary cached one. Hit testing, getBoundingClientRect,
+offsetTop and hoisted boxes map through `Node::column_shifted` / `Multicol::to_flow`.
+
+Done: column-count/width/columns/gap/rule, column-fill, column-span: all (also nested in plain
+blocks), balancing, orphans/widows, break-inside avoid, break-before/after column and avoid,
+page-break-*, lines splitting across columns, size containment. Stylo: servo prefs for the
+Gecko-only break/rule/fill properties, new `orphans`/`widows`, `column`/`avoid-column` breaks.
+
+Numbers (base = exe before the change): css-multicol reftests 113 -> 288 of 469; all css/
+12915 -> 13097 of 18478; html/ 227 -> 227; CSS2 5409 -> 5409; css-flexbox 881 -> 881;
+cssom testharness 3684 -> 3703 subtests, none lost. (css/css-break is not imported.) Of 17
+reftests that stopped passing: 8 in css-multicol (nested-fragmentation rules 2, fieldset 3,
+orthogonal flow, ruby, column-height: they passed by rendering no columns),
+contain-size-multicol-004, margin-trim multicol-spanner-003, and 7 animation / load-dependent
+tests (content-visibility-010/013 and text-overflow-string-013 pass alone).
+
+Own check: `SARKO_WPT_MANIFEST=sarko-multicol.txt browser --selftest --wpt --wpt-reftest`
+(mutation equals fresh layout; rect and elementFromPoint follow the columns). `--selftest`,
+`--jstest`, `--interaction`, `--forms`, `--anim`, `--jsrevive` pass (the last four before the
+final float/containment edits). Not run: `bench`, `cargo test -p sarko` (root crate untouched).
+
+Not done: fragmentation of nested multicol boxes (inner one stays whole), flex/grid/table items
+are not cut into, column-height/column-wrap, box-decoration-break: clone, fieldset legend
+outside the columns, static position of absolute boxes, percentage heights with spanners,
+vertical writing modes, text-drag selection offsets in a paragraph split across columns, dash
+pattern of dashed/dotted rules differs from Chrome's.
+
 ## Next, by real-site impact
-1. Multicol is not implemented (356 failing; Wikipedia reference lists).
 2. Block inside inline (CSS2/normal-flow block-in-inline, about 100).
 3. Absolutely positioned boxes whose containing block is an inline (about 12).
 4. CSS transforms on SVG elements: transform-origin and matrix (about 100).
