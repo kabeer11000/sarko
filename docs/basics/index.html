@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sarko basics: arenas, hibernation and other terms - The Sarko Project</title>
+<meta name="description" content="Plain-language explanations of the terms used in the Sarko documentation, with diagrams.">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<script src="/mobile.js" defer></script>
+<link rel="stylesheet" href="/style.css?v=zh1">
+<style>
+main { min-width: 0; }
+h3 { font-size: 1.05rem; font-weight: 600; margin: 1.75rem 0 0.5rem; }
+.src { margin: 0; font: 400 0.75rem/1.4 "Plex Mono", ui-monospace, Consolas, monospace; color: var(--muted); border: 1px solid var(--line); border-bottom: 0; border-radius: 4px 4px 0 0; padding: 0.35rem 1rem; overflow-wrap: anywhere; }
+.src + pre { border: 1px solid var(--line); border-radius: 0 0 4px 4px; font-size: 0.8rem; }
+.own { border-left: 3px solid var(--link); padding: 0.1rem 0 0.1rem 0.9rem; margin: 0 0 1.25rem; font-size: 0.925rem; }
+.own b { font-weight: 600; }
+figure { margin: 1.5rem 0; }
+figure svg { display: block; width: 100%; max-width: 30rem; height: auto; margin: 0 auto; font-family: "Plex Sans", Arial, sans-serif; }
+figure svg .m { font-family: "Plex Mono", ui-monospace, Consolas, monospace; }
+figcaption { font-size: 0.85rem; color: var(--muted); margin-top: 0.5rem; }
+code { overflow-wrap: anywhere; }
+pre code { overflow-wrap: normal; }
+.scroll { overflow-x: auto; }
+@media (max-width: 48rem) { .src + pre { font-size: 0.72rem; padding: 0.7rem 0.75rem; } .src { padding: 0.35rem 0.75rem; } table { font-size: 0.82rem; } }
+</style>
+</head>
+<body>
+<header>
+<a class="brand" href="/"><img src="/logo.svg" alt="" width="22" height="22">The Sarko Project</a>
+<span class="header-actions"><a class="button" target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko">GitHub</a><a class="button primary" href="/download/">Download</a></span>
+</header>
+<div class="layout">
+<nav aria-label="Main"><a href="/">Home</a> <a href="/download/">Download</a> <a href="/docs/" aria-current="page">Documentation</a> <a href="/status/">Status</a> <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko">Source code</a></nav>
+<main>
+<p class="meta"><a href="/docs/">Documentation</a></p>
+<h1>Sarko basics</h1>
+<p>The words used across these docs, in plain language first. Sarko is a browser engine built around one idea: a tab you are not using can be written to disk as it is and brought back later.</p>
+<p class="toc"><a href="#memory">Memory</a> <a href="#lifecycle">Tab lifecycle</a> <a href="#processes">Processes</a> <a href="#js">JavaScript</a> <a href="#screen">Screen</a></p>
+<h2 id="memory">Memory</h2>
+<h3 id="arena">Arena</h3>
+<p>A private block of memory that holds everything belonging to one tab. Like keeping all the papers for one job in one box: to put the job away, you move the box.</p>
+<p>Technically it is a large range of addresses that the tab's allocations are directed into.</p>
+<h3 id="slot">Slot</h3>
+<p>The numbered place an arena occupies. Slot <em>n</em> starts at <code>0x1000_0000_0000 + n * 4 GiB</code>. A process has up to 64. A tab comes back in the same slot it left.</p>
+<p>The first bytes of a slot are its <strong>header</strong>: the allocator's bookkeeping and a pointer to the page. Because the header is inside the arena, it is saved too.</p>
+<figure>
+<svg viewBox="0 0 360 516" role="img" aria-labelledby="layout-title layout-desc">
+<title id="layout-title">Where arenas sit in memory</title>
+<desc id="layout-desc">Pinned stack and font regions, then numbered arena slots, and the inside of one tab slot.</desc>
+<defs><marker id="layout-a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5f6368"/></marker></defs>
+<rect x="16" y="8" width="328" height="44" rx="6" fill="#f1f3f4" stroke="#5f6368" stroke-dasharray="4,3"/><text x="180.0" y="26" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Page thread stack (pinned)</text><text x="180.0" y="42" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">0x0E00_0000_0000</text><rect x="16" y="60" width="328" height="44" rx="6" fill="#f1f3f4" stroke="#5f6368" stroke-dasharray="4,3"/><text x="180.0" y="78" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Font files (pinned)</text><text x="180.0" y="94" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">0x0F00_0000_0000</text><rect x="16" y="112" width="328" height="44" rx="6" fill="#fff" stroke="#dadce0"/><text x="180.0" y="130" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Slot 0: shared statics, sealed</text><text x="180.0" y="146" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">0x1000_0000_0000</text><rect x="16" y="164" width="328" height="44" rx="6" fill="#fff" stroke="#dadce0"/><text x="180.0" y="182" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Slot 1: browser chrome</text><text x="180.0" y="198" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">rebuilt, never hibernated</text><rect x="16" y="216" width="328" height="44" rx="6" fill="#f8fbff" stroke="#1a73e8"/><text x="180.0" y="234" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Slot 2 and up: tab pages</text><text x="180.0" y="250" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">4 GiB apart</text><path d="M180,260 L180,292" fill="none" stroke="#5f6368" marker-end="url(#layout-a)"/><rect x="16" y="296" width="328" height="212" rx="8" fill="#f8fbff" stroke="#1a73e8"/><text x="28" y="318" font-size="13" fill="#1a73e8" font-weight="600" text-anchor="start">Inside one tab slot</text><rect x="32" y="328" width="296" height="44" rx="6" fill="#fff" stroke="#dadce0"/><text x="180.0" y="346" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Header</text><text x="180.0" y="362" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">allocator state, pointer to the page</text><rect x="32" y="380" width="296" height="44" rx="6" fill="#fff" stroke="#dadce0"/><text x="180.0" y="398" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Memory in use</text><text x="180.0" y="414" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">DOM, JavaScript heap, compiled code</text><rect x="32" y="432" width="296" height="60" rx="6" fill="#f1f3f4" stroke="#5f6368" stroke-dasharray="4,3"/><text x="180.0" y="450" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Reserved, not yet used</text><text x="180.0" y="466" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">address space only:</text><text x="180.0" y="482" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">no RAM, nothing in the snapshot</text>
+</svg>
+<figcaption>Addresses are the same in every process, so saved pointers stay valid. Not to scale.</figcaption>
+</figure>
+<h3 id="reserve">Reserve and commit</h3>
+<p><em>Reserving</em> memory claims a range of addresses. <em>Committing</em> it makes it usable. A reserved range costs no RAM and takes no space in a snapshot.</p>
+<h3 id="heaps">Heaps</h3>
+<p>A heap is a pool that programs take memory from. The <strong>system heap</strong> is the ordinary one of the process. Each arena has its own <strong>arena heap</strong>. Inside a tab, the JavaScript engine also keeps a <strong>GC heap</strong> (objects the garbage collector manages) and a <strong>C heap</strong> (everything else it allocates).</p>
+<p>Each thread has a "current arena". While it is set, new allocations go there; otherwise they go to the system heap.</p>
+<figure>
+<svg viewBox="0 0 360 404" role="img" aria-labelledby="inout-title inout-desc">
+<title id="inout-title">Inside and outside a tab arena</title>
+<desc id="inout-desc">The arena holds page state and is saved; devices and caches stay outside and are rebuilt.</desc>
+<defs><marker id="inout-a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5f6368"/></marker></defs>
+<rect x="8" y="8" width="344" height="188" rx="8" fill="#f8fbff" stroke="#1a73e8"/><text x="20" y="30" font-size="13" fill="#1a73e8" font-weight="600" text-anchor="start">Inside the arena: saved</text><rect x="20" y="40" width="154" height="68" rx="6" fill="#fff" stroke="#dadce0"/><text x="97.0" y="62" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Page</text><text x="97.0" y="78" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">DOM, styles,</text><text x="97.0" y="94" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">form values</text><rect x="186" y="40" width="154" height="68" rx="6" fill="#fff" stroke="#dadce0"/><text x="263.0" y="62" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">JavaScript</text><text x="263.0" y="78" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">objects, strings,</text><text x="263.0" y="94" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">compiled code</text><rect x="20" y="120" width="320" height="60" rx="6" fill="#fff" stroke="#dadce0"/><text x="180.0" y="146" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Page timers, scroll position</text><text x="180.0" y="162" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">and the engine's own state (its "world")</text><rect x="8" y="208" width="344" height="188" rx="8" fill="#f1f3f4" stroke="#5f6368" stroke-dasharray="4,3"/><text x="20" y="230" font-size="13" fill="#202124" font-weight="600" text-anchor="start">Outside: not saved, rebuilt</text><rect x="20" y="240" width="154" height="68" rx="6" fill="#fff" stroke="#202124"/><text x="97.0" y="262" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Devices</text><text x="97.0" y="278" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">GPU objects,</text><text x="97.0" y="294" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">windows</text><rect x="186" y="240" width="154" height="68" rx="6" fill="#fff" stroke="#202124"/><text x="263.0" y="262" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Connections</text><text x="263.0" y="278" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">sockets,</text><text x="263.0" y="294" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">files</text><rect x="20" y="320" width="154" height="60" rx="6" fill="#fff" stroke="#202124"/><text x="97.0" y="346" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Caches</text><text x="97.0" y="362" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">glyphs, scripts</text><rect x="186" y="320" width="154" height="60" rx="6" fill="#fff" stroke="#202124"/><text x="263.0" y="346" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Threads</text><text x="263.0" y="362" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">helpers, network</text>
+</svg>
+<figcaption>The rule: nothing inside may point at something outside, except into the program itself and pinned regions.</figcaption>
+</figure>
+<h3 id="pinned">Pinned regions</h3>
+<p>Memory placed at a fixed address on purpose, outside any tab, so that tabs may point into it: the font files and the page thread's stack.</p>
+<h3 id="statics">Statics</h3>
+<p>Variables that exist once per program, not once per tab. The word appears in two places. The <strong>statics arena</strong> (slot 0) collects values that libraries create once at start-up; it is then sealed. <strong>SpiderMonkey's statics</strong> are the engine's global variables, which are swapped per tab (see <a href="#world">world</a>).</p>
+<p class="meta">In the code: <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko/blob/8cdfaa5716d160df2f429090f0ca46612f869dda/src/arena.rs"><code>src/arena.rs</code></a>, <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko/blob/8cdfaa5716d160df2f429090f0ca46612f869dda/spikes/blitz-arena/src/engine.rs"><code>spikes/blitz-arena/src/engine.rs</code></a>, <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko/blob/8cdfaa5716d160df2f429090f0ca46612f869dda/spikes/blitz-arena/src/common.rs"><code>spikes/blitz-arena/src/common.rs</code></a></p>
+<h2 id="lifecycle">Tab lifecycle</h2>
+<figure>
+<svg viewBox="0 0 360 392" role="img" aria-labelledby="life-title life-desc">
+<title id="life-title">Tab lifecycle</title>
+<desc id="life-desc">A live tab is hibernated to a file and revived from it; if revive fails the tab reloads from its URL.</desc>
+<defs><marker id="life-a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5f6368"/></marker></defs>
+<rect x="120" y="8" width="200" height="56" rx="6" fill="#f8fbff" stroke="#1a73e8"/><text x="220.0" y="32" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Live</text><text x="220.0" y="48" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">running, painting</text><path d="M220,64 L220,120" fill="none" stroke="#5f6368" marker-end="url(#life-a)"/><text x="232" y="96" font-size="12" fill="#5f6368" font-weight="400" text-anchor="start">hibernate</text><rect x="120" y="124" width="200" height="56" rx="6" fill="#f1f3f4" stroke="#5f6368" stroke-dasharray="4,3"/><text x="220.0" y="148" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Hibernated</text><text x="220.0" y="164" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">a snapshot file on disk</text><path d="M220,180 L220,236" fill="none" stroke="#5f6368" marker-end="url(#life-a)"/><text x="232" y="212" font-size="12" fill="#5f6368" font-weight="400" text-anchor="start">revive</text><rect x="120" y="240" width="200" height="56" rx="6" fill="#fff" stroke="#202124"/><text x="220.0" y="264" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Revived</text><text x="220.0" y="280" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">file mapped back</text><path d="M120,268 L96,268 Q88,268 88,260 L88,44 Q88,36 96,36 L116,36" fill="none" stroke="#5f6368" marker-end="url(#life-a)"/><text x="8" y="148" font-size="12" fill="#5f6368" font-weight="400" text-anchor="start">page is</text><text x="8" y="164" font-size="12" fill="#5f6368" font-weight="400" text-anchor="start">resumed</text><path d="M220,296 L220,328" fill="none" stroke="#5f6368" stroke-dasharray="5,4" marker-end="url(#life-a)"/><text x="232" y="318" font-size="12" fill="#5f6368" font-weight="400" text-anchor="start">if it fails</text><rect x="120" y="332" width="200" height="52" rx="6" fill="#f1f3f4" stroke="#5f6368" stroke-dasharray="4,3"/><text x="220.0" y="354" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Reload from URL</text><text x="220.0" y="370" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">nothing is restored blind</text>
+</svg>
+<figcaption>Hibernated tabs use no arena memory. Revive can happen in another process.</figcaption>
+</figure>
+<h3 id="snapshot">Snapshot</h3>
+<p>The file holding a copy of an arena. It stores only the parts that are in use.</p>
+<h3 id="hibernate">Hibernate</h3>
+<p>Write the tab's snapshot and give its memory back.</p>
+<p>A tab that is still waiting for network responses is refused until they arrive.</p>
+<h3 id="revive">Revive</h3>
+<p>Map the snapshot file back at the same addresses. The page is not loaded or run again. Parts of the file are read when first needed (and prefetched in the background). Changes go to private copies, not straight into the file.</p>
+<h3 id="quiescent">Quiescent point</h3>
+<p>A quiet moment: no page code is running and background work has finished. Snapshots are taken only then, so nothing is caught half-done.</p>
+<h3 id="rebase">ASLR and rebasing</h3>
+<p>Windows may load the program and its libraries at different addresses after a reboot (address space layout randomisation). A snapshot contains pointers into them, so on revive those pointers are adjusted. That is rebasing.</p>
+<p>If that is not possible, or the snapshot came from a different build, the tab reloads from its URL.</p>
+<p class="meta">In the code: <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko/blob/8cdfaa5716d160df2f429090f0ca46612f869dda/src/arena_snapshot.rs"><code>src/arena_snapshot.rs</code></a>, <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko/blob/8cdfaa5716d160df2f429090f0ca46612f869dda/src/arena_rebase.rs"><code>src/arena_rebase.rs</code></a></p>
+<h2 id="processes">Processes and threads</h2>
+<p>A <strong>process</strong> is a running program with its own memory. A <strong>thread</strong> is one line of execution inside it. The <strong>page thread</strong> runs page code; helpers do background work.</p>
+<figure>
+<svg viewBox="0 0 360 528" role="img" aria-labelledby="procs-title procs-desc">
+<title id="procs-title">Processes, threads and heaps</title>
+<desc id="procs-desc">By default one process holds the page thread, helper threads, the system heap and many arenas; optionally each tab has its own content process.</desc>
+<defs><marker id="procs-a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5f6368"/></marker></defs>
+<rect x="8" y="8" width="344" height="284" rx="8" fill="#f1f3f4" stroke="#5f6368" stroke-dasharray="4,3"/><text x="20" y="30" font-size="13" fill="#202124" font-weight="600" text-anchor="start">Default: one process</text><rect x="20" y="40" width="154" height="84" rx="6" fill="#fff" stroke="#202124"/><text x="97.0" y="62" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Page thread</text><text x="97.0" y="78" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">runs page code,</text><text x="97.0" y="94" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">layout; enters one</text><text x="97.0" y="110" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">arena at a time</text><rect x="186" y="40" width="154" height="84" rx="6" fill="#fff" stroke="#202124"/><text x="263.0" y="62" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Other threads</text><text x="263.0" y="78" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">JS helpers,</text><text x="263.0" y="94" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">network, disk</text><text x="263.0" y="110" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">writers</text><rect x="20" y="136" width="320" height="48" rx="6" fill="#fff" stroke="#dadce0"/><text x="180.0" y="156" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">System heap</text><text x="180.0" y="172" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">one, shared by the process</text><rect x="20" y="196" width="100" height="80" rx="6" fill="#fff" stroke="#dadce0"/><text x="70.0" y="232" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Chrome</text><text x="70.0" y="248" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">arena</text><rect x="130" y="196" width="100" height="80" rx="6" fill="#f8fbff" stroke="#1a73e8"/><text x="180.0" y="232" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Tab A</text><text x="180.0" y="248" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">arena</text><rect x="240" y="196" width="100" height="80" rx="6" fill="#f8fbff" stroke="#1a73e8"/><text x="290.0" y="232" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Tab B</text><text x="290.0" y="248" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">arena</text><rect x="8" y="308" width="344" height="212" rx="8" fill="#f1f3f4" stroke="#5f6368" stroke-dasharray="4,3"/><text x="20" y="330" font-size="13" fill="#202124" font-weight="600" text-anchor="start">SARKO_PROCESS=1: one process per tab</text><rect x="20" y="340" width="320" height="64" rx="6" fill="#fff" stroke="#202124"/><text x="180.0" y="368" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Browser process</text><text x="180.0" y="384" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">window, network, storage, clipboard</text><path d="M100,404 L100,436" fill="none" stroke="#5f6368" marker-end="url(#procs-a)"/><path d="M260,404 L260,436" fill="none" stroke="#5f6368" marker-end="url(#procs-a)"/><rect x="20" y="440" width="154" height="68" rx="6" fill="#f8fbff" stroke="#1a73e8"/><text x="97.0" y="462" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Content process</text><text x="97.0" y="478" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">sandboxed,</text><text x="97.0" y="494" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">tab A arena</text><rect x="186" y="440" width="154" height="68" rx="6" fill="#f8fbff" stroke="#1a73e8"/><text x="263.0" y="462" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Content process</text><text x="263.0" y="478" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">sandboxed,</text><text x="263.0" y="494" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">tab B arena</text>
+</svg>
+<figcaption>Each process has its own threads and system heap. The arrows show which process serves the others.</figcaption>
+</figure>
+<h3 id="content">Content process and sandbox</h3>
+<p>With <code>SARKO_PROCESS=1</code>, each tab runs in its own <em>content process</em>. It is <em>sandboxed</em>: restricted by the operating system, so it has to ask the browser process for network and storage.</p>
+<h3 id="host">Embedding host</h3>
+<p><code>sarko-host</code>, a program that lets another application run Sarko tabs inside it.</p>
+<h2 id="js">JavaScript</h2>
+<h3 id="realm">Engine, runtime, context, realm</h3>
+<p>The <strong>engine</strong> (SpiderMonkey, from Firefox) runs JavaScript. A <strong>runtime</strong> is one independent instance with its own heap; a <strong>context</strong> is the handle code uses to talk to it. A <strong>realm</strong> is one global environment (one <code>window</code>). A tab has one runtime; each document in it, including iframes, has a realm.</p>
+<h3 id="world">World</h3>
+<p>Sarko's own word. All of SpiderMonkey's global variables as they stand for one tab. The engine expects to be started once per process, so Sarko starts it once per tab and swaps these variables when another tab runs.</p>
+<figure>
+<svg viewBox="0 0 360 372" role="img" aria-labelledby="world-title world-desc">
+<title id="world-title">Engine state swapping between tabs</title>
+<desc id="world-desc">The program has one set of global variables; the live tab's values sit there and other tabs' values are parked in their arenas.</desc>
+<defs><marker id="world-a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5f6368"/></marker></defs>
+<rect x="24" y="8" width="312" height="68" rx="6" fill="#f8fbff" stroke="#1a73e8"/><text x="180.0" y="30" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">SpiderMonkey global variables</text><text x="180.0" y="46" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">one set in the program:</text><text x="180.0" y="62" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">holds the LIVE tab's values</text><path d="M96,76 L96,156" fill="none" stroke="#5f6368" marker-end="url(#world-a)"/><path d="M264,156 L264,80" fill="none" stroke="#5f6368" marker-end="url(#world-a)"/><text x="104" y="108" font-size="12" fill="#5f6368" font-weight="400" text-anchor="start">1. save</text><text x="104" y="124" font-size="12" fill="#5f6368" font-weight="400" text-anchor="start">tab A</text><text x="256" y="108" font-size="12" fill="#5f6368" font-weight="400" text-anchor="end">2. load</text><text x="256" y="124" font-size="12" fill="#5f6368" font-weight="400" text-anchor="end">tab B</text><rect x="8" y="160" width="168" height="100" rx="8" fill="#f1f3f4" stroke="#5f6368" stroke-dasharray="4,3"/><text x="20" y="182" font-size="13" fill="#202124" font-weight="600" text-anchor="start">Tab A arena</text><rect x="20" y="196" width="144" height="52" rx="6" fill="#fff" stroke="#dadce0"/><text x="92.0" y="218" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">parked world</text><text x="92.0" y="234" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">about 30 KB</text><rect x="184" y="160" width="168" height="100" rx="8" fill="#f1f3f4" stroke="#5f6368" stroke-dasharray="4,3"/><text x="196" y="182" font-size="13" fill="#202124" font-weight="600" text-anchor="start">Tab B arena</text><rect x="196" y="196" width="144" height="52" rx="6" fill="#fff" stroke="#dadce0"/><text x="268.0" y="218" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">parked world</text><text x="268.0" y="234" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">about 30 KB</text><rect x="24" y="288" width="312" height="68" rx="6" fill="#f1f3f4" stroke="#5f6368" stroke-dasharray="4,3"/><text x="180.0" y="310" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">With one process per tab</text><text x="180.0" y="326" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">there is only one world,</text><text x="180.0" y="342" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">so nothing is swapped</text>
+</svg>
+<figcaption>Switching from tab A to tab B.</figcaption>
+</figure>
+<h3 id="jit">Interpreter, baseline, Ion (JIT)</h3>
+<p>JavaScript starts in an <strong>interpreter</strong>, which reads instructions one by one. Busy code is compiled to machine code while the page runs (<em>just in time</em>): first quickly by the <strong>baseline</strong> compiler, then, if very busy, by the optimising compiler <strong>Ion</strong>. The <strong>JIT code pool</strong> is the memory that machine code goes into. It is inside the arena, so compiled code is saved with the tab.</p>
+<h3 id="gc">Garbage collection and nursery</h3>
+<p>The <strong>garbage collector</strong> (GC) frees objects nothing refers to any more. New objects start in a small area called the <strong>nursery</strong>; those that survive are moved out of it.</p>
+<h3 id="rooting">Rooting</h3>
+<p>Telling the collector "I am still using this". Because the collector can move or free objects, native code must <em>root</em> any it holds. A <strong>weak reference</strong> is the opposite: it does not keep the object alive.</p>
+<h3 id="reflector">Binding and reflector</h3>
+<p>A <strong>binding</strong> is the glue that lets JavaScript call native (Rust) code, such as <code>getAttribute</code>. A <strong>reflector</strong> is the JavaScript object that stands for a DOM node; it holds the node's id, not the node.</p>
+<h3 id="copy">Copy, move, borrow</h3>
+<p><strong>Copy</strong>: make a second, independent version. <strong>Move</strong>: hand the same data to a new owner. <strong>Borrow</strong>: let someone look at it for a moment without owning it. Borrowing is cheapest; a copy is needed when the data must outlive the original.</p>
+<h3 id="stencil">Stencil and XDR</h3>
+<p>A <strong>stencil</strong> is a compiled script not yet attached to a page. <strong>XDR</strong> is its form as bytes, which can be cached and decoded later to skip parsing.</p>
+<p>The full story, with code: <a href="/docs/spidermonkey/">SpiderMonkey in Sarko</a>.</p>
+<p class="meta">In the code: <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko/blob/8cdfaa5716d160df2f429090f0ca46612f869dda/spikes/blitz-arena/src/js_sm/world.rs"><code>spikes/blitz-arena/src/js_sm/world.rs</code></a>, <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko/blob/8cdfaa5716d160df2f429090f0ca46612f869dda/spikes/blitz-arena/src/bindings/sm.rs"><code>spikes/blitz-arena/src/bindings/sm.rs</code></a></p>
+<h2 id="screen">What you see</h2>
+<h3 id="chrome">Chrome</h3>
+<p>Browser jargon for the interface around the page: tab strip, toolbar, menus (nothing to do with the Google browser). In Sarko it is drawn from HTML in its own arena, which is rebuilt and never hibernated.</p>
+<h3 id="compositor">Compositor and layers</h3>
+<p>The part that assembles the final picture. It keeps already painted pieces (<strong>layers</strong>) and repaints only what changed, so scrolling is cheap. It works outside the arenas.</p>
+<p class="meta">In the code: <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko/blob/8cdfaa5716d160df2f429090f0ca46612f869dda/spikes/blitz-arena/src/chrome/mod.rs"><code>spikes/blitz-arena/src/chrome/mod.rs</code></a>, <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko/blob/8cdfaa5716d160df2f429090f0ca46612f869dda/spikes/blitz-arena/src/render_layers.rs"><code>spikes/blitz-arena/src/render_layers.rs</code></a></p>
+<footer>&copy; 2026 Kabeers Network and the Sarko Project authors.</footer>
+</main>
+</div>
+</body>
+</html>

@@ -22,6 +22,7 @@
 <main>
 <h1>Documentation</h1>
 <p>Sarko can hibernate a tab because the tab's entire state lives in one block of memory that can be written to disk and mapped back unchanged. Everything below follows from that.</p>
+<p>New to the words used here? <a href="/docs/basics/">Sarko basics</a> explains them in plain language, with diagrams.</p>
 <p class="toc"><a href="#arena">Tab memory</a> <a href="#rules">Design rules</a> <a href="#snapshots">Snapshots</a> <a href="#javascript">JavaScript</a> <a href="#rendering">Rendering</a> <a href="#processes">Process model</a> <a href="#build">Building</a> <a href="#contributing">Contributing</a> <a href="#embedding">Embedding</a></p>
 
 <h2 id="arena">Tab memory</h2>
@@ -44,7 +45,7 @@
 <p>A snapshot stores only committed, non-zero 64 KiB chunks of the arena, so it requires no sparse-file support from the file system. A run table maps stored chunks back to their addresses, and saved page protections keep JIT code executable. Restoring maps each run copy-on-write and prefetches the remaining chunks in the background. Hibernating a restored tab again writes only the pages that changed. The file footer is cleared before writing begins, so an interrupted write produces a file that fails validation, and the tab reloads from its URL instead.</p>
 
 <h2 id="javascript">JavaScript</h2>
-<p>Sarko uses SpiderMonkey, including its JIT compilers. Each tab runs its own engine instance inside its arena, and switching tabs swaps about 49 KB of engine state. The engine's heap and virtual memory requests are routed into the current arena, and each arena reserves a pool for compiled code, so JIT code is saved with the tab and runs after a restore without recompilation. Background garbage collection and off-thread compilation complete before any snapshot is taken.</p>
+<p>Sarko uses SpiderMonkey, including its JIT compilers. Each tab runs its own engine instance inside its arena, and switching tabs swaps about 30 KB of engine state. The engine's heap and virtual memory requests are routed into the current arena, and each arena reserves a pool for compiled code, so JIT code is saved with the tab and runs after a restore without recompilation. Background garbage collection and off-thread compilation complete before any snapshot is taken.</p>
 <p>Code walkthrough: <a href="/docs/spidermonkey/">SpiderMonkey in Sarko</a>, from linking to a DOM call to hibernation, with snippets and diagrams.</p>
 
 <h2 id="rendering">Rendering</h2>

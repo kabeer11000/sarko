@@ -36,12 +36,13 @@ pre code { overflow-wrap: normal; }
 <main>
 <p class="meta"><a href="/docs/#javascript">Documentation / JavaScript</a></p>
 <h1>SpiderMonkey in Sarko</h1>
-<p>SpiderMonkey is Firefox's JavaScript engine. It is written to be started once per process and to own its own memory. Sarko needs the opposite: all of a tab's JavaScript state inside one block of memory (the tab's <em>arena</em>) that can be written to disk and mapped back, possibly by another process. This page follows the code that closes that gap, using the prebuilt library without patching it.</p>
+<p>SpiderMonkey is Firefox's JavaScript engine. It is written to be started once per process and to own its own memory. Sarko needs the opposite: all of a tab's JavaScript state inside one block of memory (the tab's <a href="/docs/basics/#arena"><em>arena</em></a>) that can be written to disk (<a href="/docs/basics/#hibernate">hibernate</a>) and mapped back, possibly by another process. This page follows the code that closes that gap, using the prebuilt library without patching it.</p>
 <p class="meta">All snippets are copied from commit <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko/tree/8cdfaa5716d160df2f429090f0ca46612f869dda"><code>8cdfaa57</code></a>. <code>// ...</code> marks lines left out. Windows x86-64 paths are shown; Linux differs where noted.</p>
+<p>New to the words used here? Read <a href="/docs/basics/">Sarko basics</a> first.</p>
 <p class="toc"><a href="#map">The map</a> <a href="#link">1. Linking</a> <a href="#hooks">2. Memory hooks</a> <a href="#world">3. Worlds</a> <a href="#context">4. A context</a> <a href="#script">5. A script</a> <a href="#call">6. A DOM call</a> <a href="#gc">7. Rooting and GC</a> <a href="#caches">8. Caches</a> <a href="#hibernate">9. Hibernate and revive</a> <a href="#limits">10. Cost and limits</a></p>
 
 <h2 id="map">The map</h2>
-<p>There are two owners of memory. The <strong>system heap</strong> belongs to the process and is lost when the tab hibernates. The <strong>tab arena</strong> is a 4 GiB slot of address space at a fixed address (<code>0x1000_0000_0000 + slot * 4 GiB</code>) and is what gets saved. The rule of the whole engine: nothing inside the arena may point at the system heap.</p>
+<p>There are two owners of memory. The <a href="/docs/basics/#heaps"><strong>system heap</strong></a> belongs to the process and is <em>not</em> saved when a tab hibernates. The <strong>tab arena</strong> is a 4 GiB <a href="/docs/basics/#slot">slot</a> of address space at a fixed address (<code>0x1000_0000_0000 + slot * 4 GiB</code>) and is what gets saved. The rule of the whole engine: nothing inside the arena may point at the system heap.</p>
 
 <figure>
 <svg viewBox="0 0 400 508" role="img" aria-labelledby="spidermonkey-mem-title spidermonkey-mem-desc">
@@ -61,7 +62,7 @@ pre code { overflow-wrap: normal; }
 <text x="110" y="222">SmCtx per realm</text><text x="290" y="222">Script text</text>
 <text x="200" y="296">SmTab</text>
 </g>
-<g class="m" font-size="11" fill="#5f6368" text-anchor="middle">
+<g class="m" font-size="12" fill="#5f6368" text-anchor="middle">
 <text x="110" y="90">1 MiB chunks</text><text x="110" y="104">strings, objects</text>
 <text x="290" y="90">js_malloc,</text><text x="290" y="104">Rust allocations</text>
 <text x="110" y="166">2 GiB reserved,</text><text x="110" y="180">committed on use</text>
@@ -107,7 +108,7 @@ println!("cargo:rustc-link-lib=static=js_static"); // Must come before c++
 // ...
 println!("cargo:rustc-link-lib=static=jsapi");
 println!("cargo:rustc-link-lib=static=jsglue");</code></pre>
-<p><code>js_static</code> is SpiderMonkey, <code>jsapi</code> the bindgen wrappers and <code>jsglue</code> a small C++ shim. Two version conflicts with the rest of the engine (ICU4X) are solved by patched copies in <code>vendor/</code>.</p>
+<p><code>js_static</code> is SpiderMonkey, <code>jsapi</code> the bindgen wrappers and <code>jsglue</code> a small C++ shim. One version conflict with the rest of the engine (the ICU4X internationalisation libraries) is solved by two patched crates in <code>vendor/</code>.</p>
 <p>The linker flags matter as much as the library:</p>
 <p class="src">.cargo/config.toml, lines 6-7</p>
 <pre><code>[target.x86_64-pc-windows-msvc]
@@ -115,7 +116,11 @@ rustflags = ["-C", "link-arg=/DYNAMICBASE", "-C", "link-arg=/HIGHENTROPYVA", "-C
 <p><code>/MAP</code> writes a text file listing every symbol, its address and the object file it came from; section 3 depends on it. <code>/DYNAMICBASE</code> turns address randomisation on, so saved code pointers may need moving on revive. On Linux the executable is linked non-PIE instead, and <code>-Wl,--wrap</code> replaces the hooks of the next section.</p>
 
 <h2 id="hooks">2. Taking over its memory</h2>
-<p>The prebuilt library is configured with <code>--disable-jemalloc</code>, so its C allocations are plain C runtime <code>malloc</code> calls, and its pages come from <code>VirtualAlloc</code>. Both are imports of our own executable. At start-up Sarko rewrites those entries in the import address table (the list of external function pointers a Windows program calls through).</p>
+<p>The prebuilt library is built without Firefox's own allocator (jemalloc), so its allocations end in the C runtime's <code>malloc</code>, and its pages come from <code>VirtualAlloc</code>. Checked in a built executable: SpiderMonkey's <code>moz_arena_malloc</code> is a single jump to the imported <code>malloc</code>:</p>
+<pre><code>moz_arena_malloc:
+  mov  rcx,rdx
+  jmp  qword ptr [__imp_malloc]</code></pre>
+<p>Both functions are therefore imports of our own executable. At start-up Sarko rewrites those entries in the import address table (the list of external function pointers a Windows program calls through).</p>
 <p class="src">spikes/blitz-arena/src/js_sm/hooks/windows.rs, lines 271-286</p>
 <pre><code>pub fn install() -&gt; Vec&lt;String&gt; {
     let hooks: &amp;[(&amp;str, usize, &amp;AtomicUsize)] = &amp;[
@@ -206,11 +211,11 @@ unsafe impl GlobalAlloc for Router {
 } else {
     arena::reserve_in(slot, size, if size &gt;= CHUNK { CHUNK } else { 0 })
 };</code></pre>
-<p>Garbage collector chunks are 1 MiB and must be 1 MiB aligned, so they are cut from 16 MiB batches. The JIT compilers want one 2 GiB code pool; it is recognised by its exact size and only <em>reserved</em>, which costs no memory and no snapshot bytes until code is written into it. Because compiled code is now inside the tab, it is saved with the tab.</p>
+<p>Garbage collector chunks are 1 MiB and must be 1 MiB aligned, so they are cut from 16 MiB batches. The <a href="/docs/basics/#jit">JIT compilers</a> want one code pool of 2044 MiB (SpiderMonkey's <code>MaxCodeBytesPerProcess</code>); it is recognised by its exact size and only <a href="/docs/basics/#reserve"><em>reserved</em></a>, which costs no memory and no snapshot bytes until code is written into it. Because compiled code is now inside the tab, it is saved with the tab.</p>
 <p class="own"><b>Known limits.</b> Only calls made through this executable's import table are redirected. The pool is identified by size, which an upstream change could break (a start-up assertion checks only that <code>malloc</code> and <code>VirtualAlloc</code> were found). The reservation table holds 4096 entries per tab; past that, a released range is not reused.</p>
 
 <h2 id="world">3. One engine per tab: the "world"</h2>
-<p><code>JS_Init</code> is meant to run once per process. It creates singletons held in global variables. Sarko runs it once <em>per tab</em>, inside the tab's arena, then treats those global variables as data that belongs to the tab. It calls the set of them a <strong>world</strong>.</p>
+<p>SpiderMonkey's header says it is not possible to initialise it more than once, and <code>JS_Init</code> fills global variables with process-wide singletons. Sarko runs it once <em>per tab</em>, inside the tab's arena, then treats those global variables as data that belongs to the tab. It calls the set of them a <a href="/docs/basics/#world"><strong>world</strong></a>.</p>
 <h3>Finding the globals</h3>
 <p>The linker map says which object file owns every byte of the writable data section. Every range owned by a SpiderMonkey object is part of the world, as are its thread-local variables. A range runs from one symbol to the next.</p>
 <p class="src">spikes/blitz-arena/src/js_sm/statics.rs, lines 59-61</p>
@@ -235,9 +240,9 @@ unsafe impl GlobalAlloc for Router {
     }
     out
 }</code></pre>
-<p>Some symbols are deliberately left process-wide: cached C++ type names and cached system DLL function pointers. Both hold values that are wrong in another process, and both caused real revive crashes or would. The map is rejected if a known SpiderMonkey function is not where the map says. Parsing it takes hundreds of milliseconds, so the result (a few hundred bytes) is cached beside the executable.</p>
+<p>Some symbols are deliberately left process-wide: cached C++ type names and cached system DLL function pointers. Both hold values that are wrong in another process (a cached type name caused a real crash on revive). The map is rejected if a known SpiderMonkey function is not where the map says. Parsing it takes hundreds of milliseconds, so the result (a few hundred bytes) is cached beside the executable.</p>
 <h3>Saving and loading</h3>
-<p>A world is a flat <code>u64</code> buffer. Saving copies out of the live globals, loading copies back. These are plain byte copies of about 49 KB.</p>
+<p>A world is a flat <code>u64</code> buffer. Saving copies out of the live globals, loading copies back. These are plain byte copies of about 30 KB of static data plus a few thread-local words.</p>
 <p class="src">spikes/blitz-arena/src/js_sm/statics.rs, lines 218-295</p>
 <pre><code>/// Copy the live world (statics + the calling thread's TLS words) into `buf`.
 pub fn save(&amp;self, buf: &amp;mut [u64]) {
@@ -274,7 +279,7 @@ pub fn enter(slot: usize) {
     }
 }</code></pre>
 <h3>Background threads</h3>
-<p>SpiderMonkey hands garbage collection sweeping, optimising compilation and source compression to helper threads. Sarko supplies its own three, and each runs a task inside the arena of the tab that queued it. Before a world switch or snapshot, the page thread waits until the queue is empty.</p>
+<p>SpiderMonkey hands <a href="/docs/basics/#gc">garbage collection</a> sweeping, optimising compilation and source compression to helper threads. Sarko supplies its own three, and each runs a task inside the arena of the tab that queued it. Before a world switch or snapshot, the page thread waits until the queue is empty.</p>
 <p class="src">spikes/blitz-arena/src/js_sm/world.rs, lines 342-350</p>
 <pre><code>unsafe extern "C" fn dispatch(task: *mut c_void) {
     let slot = CURRENT.load(SeqCst);
@@ -288,7 +293,7 @@ pub fn enter(slot: usize) {
 <p>With one process per tab (<code>SARKO_PROCESS=1</code>) there is one world per process and nothing is swapped. The default browser hosts several tabs per process and pays the copy on each switch.</p>
 
 <h2 id="context">4. Creating a context</h2>
-<p>The first world in a process parses SpiderMonkey's self-hosted JavaScript (built-ins written in JavaScript). Its encoded form is kept on the system heap, and each later world gets its <em>own copy</em> inside its arena, because the engine borrows that buffer for as long as it runs.</p>
+<p>The first world in a process parses SpiderMonkey's self-hosted JavaScript (built-ins written in JavaScript). Its encoded form is kept on the system heap, and each later world gets its <em>own copy</em> inside its arena, because SpiderMonkey runs bytecode straight out of that buffer without copying it, so the buffer must outlive the engine.</p>
 <p class="src">spikes/blitz-arena/src/js_sm/world.rs, lines 247-260</p>
 <pre><code>assert!(mozjs::jsapi::glue::JS_Init(), "JS_Init");
 set_helper_thread_task_callback(dispatch, HELPERS, 8 &lt;&lt; 20);
@@ -309,7 +314,7 @@ let cached = if !crate::boot::cache_on("sh") { None } else { SELF_HOSTED.lock().
 // ponytail: fixed sizes; tune per tab (foreground vs background) if needed.
 mozjs::jsapi::JS_SetGCParameter(cx, K::JSGC_MAX_NURSERY_BYTES, 4 &lt;&lt; 20);
 mozjs::jsapi::JS_SetGCParameter(cx, K::JSGC_MIN_EMPTY_CHUNK_COUNT, 0);</code></pre>
-<p>Each document gets a global object in its own realm, pointing back to a Rust struct, <code>SmCtx</code>, that lives in the arena. One native function, <code>__n</code>, is defined on it.</p>
+<p>Each document gets a global object in its own <a href="/docs/basics/#realm">realm</a>, pointing back to a Rust struct, <code>SmCtx</code>, that lives in the arena. A few native functions are defined on it; the important one is <code>__n</code>, the general dispatcher.</p>
 <p class="src">spikes/blitz-arena/src/js_sm/mod.rs, lines 844-858</p>
 <pre><code>let c = Box::into_raw(Box::new(SmCtx { global: Heap::default(), host, slot, dom: Default::default(), fr: Default::default(), rejections: Default::default(), collecting: Default::default() }));
 let opts = RealmOptions::default();
@@ -326,7 +331,13 @@ mozjs::jsapi::JS_AddWeakPointerZonesCallback(cx, Some(weak_ctx), c as *mut c_voi
 let realm = mozjs::jsapi::EnterRealm(cx, g);
 rooted!(in(cx) let global = g);
 mozjs::jsapi::JS_DefineFunction(cx, global.handle().into(), c"__n".as_ptr(), Some(native), 1, 0);</code></pre>
-<p>Boot scripts then build the DOM API on it, partly in JavaScript and partly with generated native bindings. Every later entry goes through <code>with_cx</code>: switch to the arena, make the world live, enter the realm, arm a 10 second time limit.</p>
+<p>Boot scripts then build the DOM API on it, partly in JavaScript and partly with generated native bindings. Every later entry goes through <code>with_cx</code>:</p>
+<ol>
+<li>switch allocation to the tab's arena;</li>
+<li>make the tab's world live;</li>
+<li>on the outermost entry only, arm a 10 second time limit;</li>
+<li>enter the realm and run.</li>
+</ol>
 <p class="src">spikes/blitz-arena/src/js_sm/mod.rs, lines 76-88</p>
 <pre><code>arena::with_slot(c.slot, || {
     world::enter(c.slot);
@@ -387,7 +398,7 @@ run_classic(p, &amp;code, &amp;name, node);</code></pre>
         }
         run_jobs(cx);
 // ...</code></pre>
-<p><code>transform_str_to_source_text</code> makes no copy. It hands SpiderMonkey a pointer and a length with <code>ownsUnits_: false</code>:</p>
+<p><code>transform_str_to_source_text</code> makes no copy (it <a href="/docs/basics/#copy">borrows</a>). It hands SpiderMonkey a pointer and a length with <code>ownsUnits_: false</code>:</p>
 <p class="src">mozjs-0.29.1 / src/rust.rs (dependency), lines 253-260</p>
 <pre><code>pub fn transform_str_to_source_text(source: &amp;str) -&gt; SourceText&lt;Utf8Unit&gt; {
     SourceText {
@@ -397,7 +408,7 @@ run_classic(p, &amp;code, &amp;name, node);</code></pre>
         _phantom_0: PhantomData,
     }
 }</code></pre>
-<p>SpiderMonkey keeps its own copy of the source (its <code>ScriptSource</code>), because functions are first only syntax-checked and are fully compiled from that text when first called. The Rust <code>String</code> is freed when the script has run.</p>
+<p>SpiderMonkey then makes its own copy. In <code>ScriptSource::assignSource</code>, a borrowed source is duplicated (<code>DuplicateString</code>) into a source cache, where identical texts share one copy. It needs the text later, because many functions are only syntax-checked at first and compiled when first called. The cache is part of the tab's world, so the copy is in the arena. The Rust <code>String</code> is freed when the script has run.</p>
 <div class="scroll"><table>
 <thead><tr><th>Step</th><th>Data</th><th>Owner</th></tr></thead>
 <tbody>
@@ -405,7 +416,7 @@ run_classic(p, &amp;code, &amp;name, node);</code></pre>
 <tr><td><code>decode_script</code></td><td><strong>copy</strong>: new UTF-8 <code>String</code></td><td>arena</td></tr>
 <tr><td><code>Script.code</code>, <code>take()</code></td><td>move</td><td>arena</td></tr>
 <tr><td><code>SourceText</code></td><td>borrow</td><td>arena</td></tr>
-<tr><td><code>ScriptSource</code></td><td><strong>copy</strong> kept by the engine</td><td>arena</td></tr>
+<tr><td><code>ScriptSource</code></td><td><strong>copy</strong> in the engine's source cache</td><td>arena</td></tr>
 <tr><td>Stencil, bytecode, JIT code</td><td>new</td><td>arena</td></tr>
 </tbody>
 </table></div>
@@ -422,15 +433,15 @@ run_classic(p, &amp;code, &amp;name, node);</code></pre>
 <g stroke="#dadce0" stroke-dasharray="4,3"><line x1="48" y1="44" x2="48" y2="512"/><line x1="149" y1="44" x2="149" y2="512"/><line x1="250" y1="44" x2="250" y2="512"/><line x1="351" y1="44" x2="351" y2="512"/></g>
 <g fill="#fff" stroke="#202124"><rect x="8" y="8" width="80" height="36" rx="6"/><rect x="109" y="8" width="80" height="36" rx="6"/><rect x="210" y="8" width="80" height="36" rx="6"/><rect x="311" y="8" width="80" height="36" rx="6"/></g>
 <g font-size="12" font-weight="600" text-anchor="middle" fill="#202124"><text x="48" y="31">Page JS</text><text x="149" y="31">Engine</text><text x="250" y="31">Binding</text><text x="351" y="31">Rust DOM</text></g>
-<g class="m" font-size="11" text-anchor="middle" fill="#202124">
+<g class="m" font-size="12" text-anchor="middle" fill="#202124">
 <text x="98" y="72">getAttribute</text><line x1="48" y1="80" x2="145" y2="80" stroke="#5f6368" marker-end="url(#seq-a)"/>
 <text x="199" y="112">method op</text><line x1="149" y1="120" x2="246" y2="120" stroke="#5f6368" marker-end="url(#seq-a)"/>
-<text x="250" y="152" fill="#5f6368">root name, make linear</text>
+<rect x="162" y="138" width="176" height="20" fill="#fff"/><text x="250" y="152" fill="#5f6368">root name, make linear</text>
 <text x="300" y="184">&amp;str borrow</text><line x1="250" y1="192" x2="347" y2="192" stroke="#5f6368" marker-end="url(#seq-a)"/>
-<text x="300" y="224" fill="#5f6368">find_attr: &amp;str in DOM</text>
+<rect x="220" y="210" width="160" height="20" fill="#fff"/><text x="300" y="224" fill="#5f6368">find_attr: &amp;str in DOM</text>
 <text x="300" y="264" fill="#1a73e8">String (copy 1)</text><line x1="351" y1="272" x2="254" y2="272" stroke="#1a73e8" marker-end="url(#seq-b)"/>
 <text x="199" y="312" fill="#1a73e8">new_str (copy 2)</text><line x1="250" y1="320" x2="153" y2="320" stroke="#1a73e8" marker-end="url(#seq-b)"/>
-<text x="250" y="352" fill="#5f6368">String dropped</text>
+<rect x="196" y="338" width="108" height="20" fill="#fff"/><text x="250" y="352" fill="#5f6368">String dropped</text>
 <text x="98" y="392">JS string</text><line x1="149" y1="400" x2="52" y2="400" stroke="#5f6368" marker-end="url(#seq-a)"/>
 </g>
 <g font-size="12" fill="#5f6368" text-anchor="middle"><text x="200" y="448">Everything here runs on one thread,</text><text x="200" y="466">inside the tab's arena.</text><text x="200" y="490" fill="#1a73e8">Blue: the value being copied.</text></g>
@@ -439,7 +450,7 @@ run_classic(p, &amp;code, &amp;name, node);</code></pre>
 </figure>
 
 <h3>What <code>link</code> is</h3>
-<p>A DOM node in JavaScript is a small object called a <em>reflector</em>. It does not contain the node. It has two reserved slots: the node id as a number, and a pointer to the realm's <code>SmCtx</code>.</p>
+<p>A DOM node in JavaScript is a small object called a <a href="/docs/basics/#reflector"><em>reflector</em></a>. It does not contain the node. It has two reserved slots: the node id as a number, and a pointer to the realm's <code>SmCtx</code>.</p>
 <p class="src">spikes/blitz-arena/src/bindings/sm.rs, lines 304-310</p>
 <pre><code>let o = mozjs::jsapi::JS_NewObjectWithGivenProto(cx, if element { &amp;ELEMENT_CLASS } else { &amp;NODE_CLASS }, proto.handle().into());
 if o.is_null() {
@@ -549,7 +560,7 @@ impl ToJs for String {
     }
 }</code></pre>
 <p>The engine copies the bytes into its own string in the GC heap. The Rust <code>String</code> is dropped on return.</p>
-<p class="own"><b>Not optimised.</b> Two copies per read, and no cache: reading the same attribute twice makes two JavaScript strings. Element names are different: <code>tagName</code> and <code>localName</code> are pinned once per realm and reused.</p>
+<p class="own"><b>Not optimised.</b> Two copies per read, and no cache: reading the same attribute twice makes two JavaScript strings. Element names are different: common <code>tagName</code> and <code>localName</code> values are pinned once per realm (up to 64) and reused.</p>
 
 <h3>The other road: <code>__n</code></h3>
 <p>Much of the DOM, including <code>getElementById</code>, is still a JavaScript function calling one native dispatcher with an operation number.</p>
@@ -574,7 +585,7 @@ let ret = f(host, &amp;list[..n as usize]);
 <p>Some setters have a third step. If a page has custom elements or a <code>MutationObserver</code>, <code>setAttribute</code> diverts to a JavaScript hook that runs the reactions and then calls back into the native.</p>
 
 <h2 id="gc">7. Rooting and garbage collection</h2>
-<p>SpiderMonkey's collector moves objects. A pointer that the collector does not know about can end up pointing nowhere. Sarko uses three tools.</p>
+<p>SpiderMonkey's collector moves objects (hence <a href="/docs/basics/#rooting">rooting</a>). A pointer that the collector does not know about can end up pointing nowhere. Sarko uses three tools.</p>
 <p><strong>Stack values</strong> use <code>rooted!</code>, as <code>s0</code> does in the op above. <strong>Values stored in Rust structs</strong> use <code>Heap&lt;T&gt;</code> and are reported to the collector by a tracer registered per realm:</p>
 <p class="src">spikes/blitz-arena/src/js_sm/mod.rs, lines 267-284</p>
 <pre><code>unsafe extern "C" fn trace_ctx(trc: *mut JSTracer, data: *mut c_void) {
@@ -603,10 +614,10 @@ let ret = f(host, &amp;list[..n as usize]);
     })
 }</code></pre>
 <p class="own"><b>Known limit.</b> A detached subtree that script has touched stays in memory until the tab is closed or navigated.</p>
-<p>Because the collector only ever sees one tab's heap, a collection in one tab never walks another tab's objects, and a hibernated tab is never touched.</p>
+<p><strong>Tabs do not share a garbage-collected heap.</strong> Each tab calls <code>JS_NewContext</code> without a parent runtime, so it has its own runtime, atoms and heap, inside its own slot. A collection walks only that tab. Iframes and workers of the same tab share it. The three helper threads are shared by all tabs, but each task runs for one tab's runtime.</p>
 
 <h2 id="caches">8. Compile caches</h2>
-<p>A <em>stencil</em> is SpiderMonkey's compiled form of a script before it is tied to a global. It can be encoded to bytes (XDR) and decoded later, which skips parsing. Boot scripts of 4 KB or more and page scripts of 16 KB or more are cached.</p>
+<p>A <a href="/docs/basics/#stencil"><em>stencil</em></a> is SpiderMonkey's compiled form of a script before it is tied to a global. It can be encoded to bytes (XDR) and decoded later, which skips parsing. Boot scripts of 4 KB or more and page scripts of 16 KB or more are cached.</p>
 <div class="scroll"><table>
 <thead><tr><th>What</th><th>Where</th><th>In the snapshot</th></tr></thead>
 <tbody>
@@ -629,25 +640,25 @@ if let Some((bytes, from)) = lookup(&amp;key, persist) {
         return Some((s, None));
 // ...</code></pre>
 <p><code>lookup</code> returns a reference-counted pointer to the cached bytes, so a hit does not copy them first. <code>decode</code> copies everything it keeps into the arena, so the tab never depends on the cache. Entries are keyed by name, a hash and a CRC of the source, and on disk by the build of the executable; a mismatch falls back to parsing. Hashing the whole source is the cost of every lookup.</p>
-<p>Functions compiled lazily while the page runs are collected for two seconds and the entry is encoded again with them, for classic scripts up to 2 MiB of encoded size. That re-encode runs on the page thread.</p>
+<p>After a cache miss on a classic script (up to 2 MiB encoded), functions compiled lazily in the next two seconds are collected and the entry is encoded again with them. That re-encode runs on the page thread.</p>
 
 <h2 id="hibernate">9. Hibernate and revive</h2>
 
 <figure>
-<svg viewBox="0 0 400 468" role="img" aria-labelledby="spidermonkey-life-title spidermonkey-life-desc">
+<svg viewBox="0 0 400 432" role="img" aria-labelledby="spidermonkey-life-title spidermonkey-life-desc">
 <title id="spidermonkey-life-title">Life of a tab's engine</title>
 <desc id="spidermonkey-life-desc">A tab is created, runs live, is frozen with its engine state saved into the arena, written to disk, mapped back, and becomes live again on the first JavaScript entry.</desc>
 <defs><marker id="life-a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5f6368"/></marker></defs>
 <g stroke="#5f6368" fill="none" marker-end="url(#life-a)">
-<line x1="200" y1="56" x2="200" y2="96"/><line x1="200" y1="148" x2="200" y2="188"/><line x1="200" y1="240" x2="200" y2="280"/><line x1="200" y1="332" x2="200" y2="372"/>
-<path d="M80,398 L40,398 Q32,398 32,390 L32,130 Q32,122 40,122 L76,122"/>
+<line x1="232" y1="56" x2="232" y2="96"/><line x1="232" y1="148" x2="232" y2="188"/><line x1="232" y1="240" x2="232" y2="280"/><line x1="232" y1="332" x2="232" y2="372"/>
+<path d="M112,398 L96,398 Q88,398 88,390 L88,130 Q88,122 96,122 L108,122"/>
 </g>
-<g fill="#fff" stroke="#202124"><rect x="80" y="8" width="240" height="48" rx="6"/><rect x="80" y="188" width="240" height="52" rx="6"/><rect x="80" y="372" width="240" height="52" rx="6"/></g>
-<rect x="80" y="96" width="240" height="52" rx="6" fill="#f8fbff" stroke="#1a73e8"/>
-<rect x="80" y="280" width="240" height="52" rx="6" fill="#f1f3f4" stroke="#5f6368" stroke-dasharray="4,3"/>
-<g font-size="14" font-weight="600" fill="#202124" text-anchor="middle"><text x="200" y="28">New</text><text x="200" y="118">Live</text><text x="200" y="210">Frozen</text><text x="200" y="302">Asleep (a file)</text><text x="200" y="394">Mapped</text></g>
-<g class="m" font-size="11" fill="#5f6368" text-anchor="middle"><text x="200" y="46">JS_Init on pristine statics</text><text x="200" y="136">world in the exe's statics</text><text x="200" y="228">world saved into the arena</text><text x="200" y="320">no memory, no threads</text><text x="200" y="412">pages loaded on demand</text></g>
-<g font-size="11" fill="#5f6368"><text x="210" y="80">first script</text><text x="210" y="172">freeze</text><text x="210" y="264">write on a thread</text><text x="210" y="356">map copy-on-write</text><text x="40" y="456">Left edge: the first JavaScript entry after a revive</text></g>
+<g fill="#fff" stroke="#202124"><rect x="112" y="8" width="240" height="48" rx="6"/><rect x="112" y="188" width="240" height="52" rx="6"/><rect x="112" y="372" width="240" height="52" rx="6"/></g>
+<rect x="112" y="96" width="240" height="52" rx="6" fill="#f8fbff" stroke="#1a73e8"/>
+<rect x="112" y="280" width="240" height="52" rx="6" fill="#f1f3f4" stroke="#5f6368" stroke-dasharray="4,3"/>
+<g font-size="14" font-weight="600" fill="#202124" text-anchor="middle"><text x="232" y="28">New</text><text x="232" y="118">Live</text><text x="232" y="210">Frozen</text><text x="232" y="302">Asleep (a file)</text><text x="232" y="394">Mapped</text></g>
+<g class="m" font-size="12" fill="#5f6368" text-anchor="middle"><text x="232" y="46">JS_Init on pristine statics</text><text x="232" y="136">world in the exe's statics</text><text x="232" y="228">world saved into the arena</text><text x="232" y="320">no arena in memory</text><text x="232" y="412">pages loaded on demand</text></g>
+<g font-size="11" fill="#5f6368"><text x="242" y="80">first script</text><text x="242" y="172">freeze</text><text x="242" y="264">write the file</text><text x="242" y="356">map copy-on-write</text><text x="8" y="252">first script</text><text x="8" y="268">after revive</text></g>
 </svg>
 <figcaption>The same file may be mapped by a different process.</figcaption>
 </figure>
@@ -679,9 +690,9 @@ if let Some((bytes, from)) = lookup(&amp;key, persist) {
     CURRENT.store(NONE, SeqCst);
 }</code></pre>
 <h3>Write</h3>
-<p>The snapshot stores only 64 KiB chunks that hold readable, non-zero data, so the reserved 2 GiB code pool costs nothing. Writing happens on a separate thread after the arena is handed over. Sockets, GPU objects and threads were never in the arena and are closed or rebuilt.</p>
+<p>The snapshot stores only 64 KiB chunks that hold readable, non-zero data, so the reserved 2 GiB code pool costs nothing. A normal hibernate writes on a separate thread after the arena is handed over; on browser exit it writes before returning. Sockets, GPU objects and threads were never in the arena and are closed or rebuilt.</p>
 <h3>Revive</h3>
-<p>The file is mapped at the same addresses, copy-on-write. If the executable or a system DLL now sits elsewhere (after a reboot, for example), stored pointers into it are moved first. The engine itself wakes on the first JavaScript entry:</p>
+<p>The file is mapped at the same addresses, copy-on-write. If the executable or a system DLL now sits elsewhere (after a reboot, for example), stored pointers into it are moved first (<a href="/docs/basics/#rebase">rebasing</a>). The engine itself wakes on the first JavaScript entry:</p>
 <p class="src">spikes/blitz-arena/src/js_sm/world.rs, lines 290-303</p>
 <pre><code>fn revive(slot: usize, t: &amp;mut SmTab) {
     let pr = process();
@@ -702,16 +713,16 @@ if let Some((bytes, from)) = lookup(&amp;key, persist) {
 <p>A snapshot is only accepted by the same build of the executable. A test hibernates a session, revives it in a child process and checks that optimised code runs there without being compiled again.</p>
 
 <h2 id="limits">10. Cost and limits</h2>
-<p>Figures from the project's notes, measured on the dates shown on a developer machine or build VM, often under load. Treat them as sizes, not benchmarks; this page did not re-measure them.</p>
+<p>Apart from the first row, these come from the project's notes, measured on a developer machine or build VM, often under load. <strong>They were not re-measured for this page</strong>; treat them as rough sizes.</p>
 <div class="scroll"><table>
 <thead><tr><th>Measure</th><th class="num">Value</th></tr></thead>
 <tbody>
-<tr><td>Statics swapped per tab switch</td><td class="num">about 49 KB</td></tr>
-<tr><td><code>getAttribute</code> call (Dec 2026)</td><td class="num">about 110 ns</td></tr>
-<tr><td><code>setAttribute</code> call</td><td class="num">about 270 ns</td></tr>
-<tr><td>Tree getter such as <code>firstChild</code></td><td class="num">about 38 ns</td></tr>
-<tr><td>Map and wake in a new process (Dec 2026)</td><td class="num">2.9-10 ms</td></tr>
-<tr><td>Private memory per tab, fixture mix (Dec 2026)</td><td class="num">23.5 MB</td></tr>
+<tr><td>Static data swapped per tab switch (read from current builds' layout files)</td><td class="num">about 30 KB</td></tr>
+<tr><td><code>getAttribute</code> call (23 Dec 2026)</td><td class="num">about 110 ns</td></tr>
+<tr><td><code>setAttribute</code> call (23 Dec 2026)</td><td class="num">about 270 ns</td></tr>
+<tr><td>Tree getter such as <code>firstChild</code> (23 Dec 2026)</td><td class="num">about 38 ns</td></tr>
+<tr><td>Map and wake in a new process (15 Dec 2026)</td><td class="num">2.9-10 ms</td></tr>
+<tr><td>Private memory per tab, test-page mix (13 Dec 2026)</td><td class="num">23.5 MB</td></tr>
 </tbody>
 </table></div>
 <p>Open limits, beyond those marked above:</p>
@@ -719,7 +730,7 @@ if let Some((bytes, from)) = lookup(&amp;key, persist) {
 <li>The design rests on internals: C++ symbol names, object file names in the linker map, the size of the JIT pool and the layout of a few C++ types are all assumed. An engine upgrade has to re-check them.</li>
 <li>Each revive leaks a few KB of system heap from the extra <code>JS_Init</code>, which cannot be shut down safely.</li>
 <li>One process with several tabs waits for background work at every tab switch.</li>
-<li>A smaller nursery and one engine per tab use more memory per tab than a lighter engine would.</li>
+<li>One full engine per tab costs more memory than a lighter engine would.</li>
 </ul>
 <p>Longer notes are in the repository: <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko/blob/8cdfaa5716d160df2f429090f0ca46612f869dda/tasks/js-engine.md">js-engine.md</a>, <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko/blob/8cdfaa5716d160df2f429090f0ca46612f869dda/tasks/bindings.md">bindings.md</a> and <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko/blob/8cdfaa5716d160df2f429090f0ca46612f869dda/tasks/perf-js.md">perf-js.md</a>.</p>
 <footer>&copy; 2026 Kabeers Network and the Sarko Project authors.</footer>
