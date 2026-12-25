@@ -35,6 +35,10 @@
 - Full check.sh on db29d635: core gates ok, flexbox reftest ok. FAIL left: X private memory
   496.6 -> 643 MB (GPU_FX + LAYERS, owner's call), dom/nodes moveBefore transition (1). Wikipedia
   revive was the pulse halo outside the gate mask: padding widened, 3/3 identical.
+- CORRECTION: X memory is not a regression. The 2bc2c6c4 baseline recorded x as "loaded": false
+  (module load error), so 496.6 MB was a partial page. The gate now skips comparisons against a
+  page that never loaded (same applies to github). Layer textures on x are ~35-45 MB and stay.
+  A fresh baseline (--save-baseline, quiet machine) would restore regression cover for both.
 - CDP captureScreenshot and embed capture_view left out large images (decode queued for workers,
   one frame painted): fixed (42fe3a30). Gate visual scores before this undercount image-heavy pages.
   IconKitchen now matches Edge; left: icon grid not scrolled to the selection, "+" tile under the
