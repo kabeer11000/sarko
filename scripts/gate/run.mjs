@@ -120,6 +120,14 @@ async function navigate(cdp, s, url, capMs = 30000) {
 const MEDIA_RECTS = `[...document.querySelectorAll('video, canvas, iframe, embed, object')].map(e => e.getBoundingClientRect())
   .filter(r => r.width > 0 && r.height > 0).map(r => [r.x, r.y, r.width, r.height].map(v => Math.round(v * ${SCALE})))`;
 
+// Elements with a CSS animation (a pulsing dot): two screenshots catch different moments. Padded
+// for what one draws outside its box. Computed style, since sarko's getAnimations() does not
+// list CSS animations.
+const ANIMATED_RECTS = `[...document.querySelectorAll('body *')]
+  .filter(e => [null, '::before', '::after'].some(p => (getComputedStyle(e, p).animationName || 'none') !== 'none'))
+  .map(e => e.getBoundingClientRect())
+  .map(r => [r.x - 12, r.y - 12, r.width + 24, r.height + 24].map(v => Math.round(v * ${SCALE})))`;
+
 async function screenshot(cdp, s, file) {
   const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' }, s, 30000);
   const buf = Buffer.from(data, 'base64');
@@ -249,6 +257,7 @@ async function runSarko(site, { proxyPort, lowPower = false, revive = true, long
       await guard('scroll to top', () => evaluate(cdp, s, 'scrollTo(0, 0), 1'));
       await sleep(500);
       const before = await guard('screenshot', () => screenshot(cdp, s, join(dir, 'before-close.png')));
+      const mask = [...(await evaluate(cdp, s, MEDIA_RECTS).catch(() => [])), ...(await evaluate(cdp, s, ANIMATED_RECTS).catch(() => []))];
       await cdp.send('Browser.close').catch(() => {});
       const code = await Promise.race([b.exited, sleep(30000).then(() => 'hang')]);
       if (code === 'hang') { hangs.push('close: no exit in 30 s'); kill(b.proc); }
@@ -262,7 +271,7 @@ async function runSarko(site, { proxyPort, lowPower = false, revive = true, long
       const t = await guard('attach after relaunch', () => attachFirstPage(b.cdp));
       await b.cdp.send('Runtime.enable', {}, t.s);
       const after = await guard('screenshot after revive', () => screenshot(b.cdp, t.s, join(dir, 'after-revive.png')));
-      const d = diff(before, after, { scale: 1, threshold: 0.05 });
+      const d = diff(before, after, { scale: 1, threshold: 0.05, mask });
       const js = await guard('js after revive', () => evaluate(b.cdp, t.s, '(() => { let n = 0; for (let i = 0; i < 1000; i++) n += i; return n; })()'));
       v.revive = { restored, identical: d.identical, score: d.score, worst: d.worst, js: js === 499500 };
       writeFileSync(join(dir, 'revive-diff.png'), encodePng(d.diff));

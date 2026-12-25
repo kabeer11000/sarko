@@ -94,11 +94,12 @@ function yiq(r1, g1, b1, r2, g2, b2) {
   return 0.5053 * dy * dy + 0.299 * di * di + 0.1957 * dq * dq;
 }
 
-// { score, regions: [[...cols] per row], identical (bytes equal), size: [w, h], diff (image) }
+// { score, regions: [[...cols] per row], identical (bytes equal outside the mask), size: [w, h],
+// diff (image) }
 // `mask`: [x, y, w, h] rectangles in device pixels left out of the score (video, canvas and
 // iframes: what they show depends on decode and timing, not on layout or paint).
 export function diff(a, b, { scale = SCALE, threshold = THRESHOLD, grid = GRID, mask = [] } = {}) {
-  const identical = a.w === b.w && a.h === b.h && a.px.equals(b.px);
+  const identical = a.w === b.w && a.h === b.h && (a.px.equals(b.px) || equalOutside(a, b, mask));
   const A = down(a, scale), B = down(b, scale);
   const W = Math.max(A.w, B.w), H = Math.max(A.h, B.h), [gc, gr] = grid;
   const bad = new Uint32Array(gc * gr), all = new Uint32Array(gc * gr);
@@ -125,6 +126,18 @@ export function diff(a, b, { scale = SCALE, threshold = THRESHOLD, grid = GRID, 
   for (let r = 0; r < gr; r++) regions.push(Array.from({ length: gc }, (_, c) => round1(100 * (1 - bad[r * gc + c] / Math.max(1, all[r * gc + c])))));
   const score = round1(100 * (1 - bad.reduce((s, v) => s + v, 0) / Math.max(1, W * H)));
   return { score, worst: Math.min(...regions.flat()), regions, identical, size: [a.w, a.h, b.w, b.h], diff: { w: W, h: H, px: vis } };
+}
+
+// Exact comparison of the pixels no mask rectangle covers.
+function equalOutside(a, b, mask) {
+  if (!mask.length || a.px.length !== b.px.length) return false;
+  const n = a.px.length / (a.w * a.h);
+  for (let y = 0; y < a.h; y++) for (let x = 0; x < a.w; x++) {
+    const o = (y * a.w + x) * n;
+    if (a.px.compare(b.px, o, o + n, o, o + n) === 0) continue;
+    if (!mask.some(([mx, my, mw, mh]) => x >= mx && x < mx + mw && y >= my && y < my + mh)) return false;
+  }
+  return true;
 }
 
 const round1 = x => Math.round(x * 10) / 10;

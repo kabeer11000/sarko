@@ -22,6 +22,9 @@
   X gap attributed (one gate run each, after scroll): default 650, SARKO_GPU_FX=0 568,
   SARKO_LAYERS=0 586, SARKO_PARALLEL_STYLE=0 648. It is GPU memory of those two features; the pool
   leak is fixed (4189442a). Accept and re-baseline, or budget the textures: owner's call.
+- Wikipedia revive "99.9%" was the pulsing dot (CSS animation) caught at two moments; the gate now
+  masks animated elements and compares the rest exactly: identical, gate row no longer regressed.
+  Found on the way: document.getAnimations() does not list CSS animations (open, WPT gap).
 - Backlog agent merged (2fa902c5): native fetch cancel, gate memory compared at the same phase (the
   "memory growth" was a phase mismatch, not a leak), XPath/time.com notes. Gates on the merge:
   cargo test -p sarko 40/0, selftest, jstest 111, jsrevive, interaction 45. Not pushed/released.
