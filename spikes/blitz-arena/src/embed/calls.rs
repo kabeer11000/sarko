@@ -180,7 +180,7 @@ impl Host {
                     return Err("view has an empty rect".into());
                 }
                 let t0 = Instant::now();
-                let png = crate::imagecodec::painting_once(|| encode_png(g.width, g.height, self.eng.render(i, &g).0))?;
+                let png = crate::imagecodec::decoding_now(|| encode_png(g.width, g.height, self.eng.render(i, &g).0))?;
                 let render_ms = t0.elapsed().as_secs_f64() * 1000.0;
                 let mut r = json!({ "width": g.width, "height": g.height, "render_ms": render_ms });
                 match path {

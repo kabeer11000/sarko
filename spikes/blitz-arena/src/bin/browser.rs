@@ -508,6 +508,15 @@ fn selftest_run(app: &mut App, child: bool) {
         let url = format!("file:///{}", blitz_arena::tests_dir().join("async-image.html").display().to_string().replace('\\', "/"));
         app.new_tab(&url);
         wait_loaded(app, 10);
+        let t0 = Instant::now(); // the page draws the image to a canvas once it has arrived
+        while !["drawn", "blank"].contains(&app.tabs[app.active].title.as_str()) && t0.elapsed() < Duration::from_secs(5) {
+            app.pump_network();
+            app.tick_js();
+            app.render_content(&mut buf); // images settle with a frame
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let drawn = app.tabs[app.active].title.clone();
+        println!("  {} drawImage of an undecoded image draws it: {drawn}", if drawn == "drawn" { "PASS" } else { "FAIL" });
         blitz_arena::imagecodec::clear_pixels();
         let img_ink = |app: &mut App, buf: &mut Vec<u32>| {
             app.content_dirty = true;

@@ -1,1 +1,17 @@
-<!doctype html><body style="margin:0"><img src="media/sample.avif" width="320" height="240">
+<!doctype html><title>img</title><body style="margin:0"><img src="media/sample.avif" width="320" height="240">
+<script>
+// drawImage of an image nothing has painted must decode it (a canvas has no later repaint).
+// Never in the document and too big for a frame's decode budget (imagecodec.rs).
+const big = document.createElement('canvas');
+big.width = big.height = 1500;
+const fill = big.getContext('2d');
+fill.fillStyle = '#0c8';
+fill.fillRect(0, 0, 1500, 1500);
+const img = new Image();
+img.onload = () => {
+  const g = document.createElement('canvas').getContext('2d');
+  g.drawImage(img, 0, 0, 8, 8);
+  document.title = g.getImageData(4, 4, 1, 1).data[3] ? 'drawn' : 'blank';
+};
+img.src = big.toDataURL();
+</script>

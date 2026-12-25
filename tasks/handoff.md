@@ -33,6 +33,12 @@
   one frame painted): fixed (42fe3a30). Gate visual scores before this undercount image-heavy pages.
   IconKitchen now matches Edge; left: icon grid not scrolled to the selection, "+" tile under the
   toolbar, no scrollbars.
+- Maps tile flashes (owner, long pans): drawImage of an image with no decoded pixels drew nothing
+  (12/12 in a repro); now decodes on the spot, WebGL uploads too. Owner to confirm on Maps.
+- scrollIntoView was an empty stub: implemented with nested scrollers (+80 WPT, 3 lost that passed
+  by not scrolling: position:fixed should not scroll the viewport, scroll-padding ignored).
+- Open: window load fires before images have loaded; calling js::eval from the browser selftest
+  outside a page task segfaults.
 - Backlog agent merged (2fa902c5): native fetch cancel, gate memory compared at the same phase (the
   "memory growth" was a phase mismatch, not a leak), XPath/time.com notes. Gates on the merge:
   cargo test -p sarko 40/0, selftest, jstest 111, jsrevive, interaction 45. Not pushed/released.

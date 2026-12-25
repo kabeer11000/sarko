@@ -264,11 +264,11 @@ pub fn set_sync(on: bool) {
     SYNC.store(on, Relaxed);
 }
 
-/// Run `paint` with images decoded in the paint call: a one-off frame (a screenshot) has no
-/// later repaint to pick up what the workers land.
-pub fn painting_once<T>(paint: impl FnOnce() -> T) -> T {
+/// Run `read` with images decoded where they are asked for, for callers with no later repaint
+/// to pick up what the workers land: a screenshot, `drawImage`, a texture upload.
+pub fn decoding_now<T>(read: impl FnOnce() -> T) -> T {
     let was = SYNC.swap(true, Relaxed);
-    let out = paint();
+    let out = read();
     SYNC.store(was, Relaxed);
     out
 }

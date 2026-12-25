@@ -420,7 +420,7 @@ impl Devtools {
         r.resize(w, h);
         let prev = app.renderer.replace(r);
         let dirty = app.content_dirty;
-        let px = crate::imagecodec::painting_once(|| {
+        let px = crate::imagecodec::decoding_now(|| {
             app.render_tab(i, vp, (0, 0, w, h), &mut []);
             app.renderer.as_mut().and_then(|r| r.present()).map(|p| p.to_vec())
         });

@@ -411,7 +411,7 @@ fn image_of(p: *mut Root, node: u64) -> Option<(u32, u32, vello::peniko::Blob<u8
     match &r.doc.get_node(NodeId::from_u64(node))?.element_data()?.special_data {
         SpecialElementData::Image(img) => match &**img {
             // Natural-size pixels; an image kept encoded decodes into the cache (imagecodec.rs).
-            DomImage::Raster(d) => d.pixels(0).map(|(b, w, h, _)| (w, h, b)),
+            DomImage::Raster(d) => crate::imagecodec::decoding_now(|| d.pixels(0)).map(|(b, w, h, _)| (w, h, b)),
             _ => None,
         },
         _ => None,

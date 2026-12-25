@@ -456,7 +456,8 @@ fn source_image(p: *mut Root, node: u64) -> Option<(peniko::ImageData, bool)> {
     // An image kept encoded is decoded at natural size into the cache outside the arena
     // (imagecodec.rs). Pending ops may hold that blob until the next raster; on_freeze rasters
     // every canvas before a hibernate, so no arena data points at it in a snapshot.
-    let (blob, w, h, _) = img.pixels(0)?;
+    // Not queued to the decode workers: a draw that finds no pixels draws nothing for good.
+    let (blob, w, h, _) = crate::imagecodec::decoding_now(|| img.pixels(0))?;
     Some((image_of(&blob, w, h), false))
 }
 
