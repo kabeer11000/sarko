@@ -47,6 +47,11 @@
   dump shows only the second fault (read the handler's EXCEPTION_POINTERS for the first).
 - Gate: Edge references regenerated at viewport 1200x762.4 (the visual check had been skipped on
   every site); old ones in C:/sarko-build/lead-scratch/edge-refs-751. 7 pass, 4 over, 0 regressed.
+- Released alpha-20261225-2 (edc6331b, master pushed). Also fixed for it: live childNodes/children
+  of a shadow host went stale after logical edits (30+ shadow-dom slot subtests).
+- OPEN after it: 8 shadow-dom regressions vs the 12-22 baseline (focus/delegatesFocus, event
+  post-dispatch, ranges, innerhtml-on-ordinary-template, two timeouts); WPT baselines need
+  updating; idle CPU (Wikipedia, Guardian, Panes); SpiderMonkey code map in a tab arena.
 - CDP captureScreenshot and embed capture_view left out large images (decode queued for workers,
   one frame painted): fixed (42fe3a30). Gate visual scores before this undercount image-heavy pages.
   IconKitchen now matches Edge; left: icon grid not scrolled to the selection, "+" tile under the
