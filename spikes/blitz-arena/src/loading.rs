@@ -17,7 +17,7 @@
 //! on the tab, read by the bench first-load suite (bin/bench_parts/firstload.rs).
 
 use crate::arena::Arena;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -178,6 +178,13 @@ pub struct Load {
     /// asks for the same URL and adopts them.
     preloads: HashMap<String, Preload>,
     preload_ids: HashMap<u32, String>,
+    /// Every URL the scanner requested for this navigation (a streamed body is rescanned).
+    scanned: HashSet<String>,
+    /// stream.rs: the streamed document body so far.
+    pub stream: Option<Box<crate::stream::Partial>>,
+    /// stream.rs: the next `document_arrived` is a preview; the shown document is one.
+    pub preview_next: bool,
+    pub previewing: bool,
     /// Preloaded responses adopted after they arrived: delivered on the next pump.
     pub ready: Vec<(u32, Result<crate::net::Response, String>)>,
     pub t: Timeline,
@@ -214,6 +221,26 @@ impl Load {
     pub fn navigate(&mut self) {
         self.nav = Some(Instant::now());
         self.t = Timeline::default();
+        self.reqs.clear();
+        self.preloads.clear();
+        self.preload_ids.clear();
+        self.scanned.clear();
+        self.ready.clear();
+        self.stream = None;
+    }
+
+    /// First request for this URL in this navigation (the scanner runs more than once).
+    pub fn first_scan(&mut self, url: &str) -> bool {
+        self.scanned.insert(url.to_string())
+    }
+
+    pub fn preloads_in_flight(&self) -> usize {
+        self.preloads.values().filter(|p| matches!(p, Preload::Flight(_))).count()
+    }
+
+    /// No stylesheet request is on the wire.
+    pub fn css_arrived(&self) -> bool {
+        !self.reqs.values().any(|(k, _)| matches!(k, Kind::Css { .. }))
     }
 
     /// Record the first transport error of this document's loads (`Timeline::net_error`).
@@ -229,10 +256,6 @@ impl Load {
             self.nav = Some(Instant::now());
         }
         self.t.response_ms = self.ms(Instant::now());
-        self.reqs.clear();
-        self.preloads.clear();
-        self.preload_ids.clear();
-        self.ready.clear();
     }
 
     /// A new document is committed: hold its first paint. `prev` (if any) stays visible.
@@ -264,6 +287,14 @@ impl Load {
 
     /// Blitz requests `url`: reuse a preload of it if there is one.
     pub fn adopt(&mut self, url: &str, kind: Kind) -> Adopt {
+        // A preview takes copies: the real document asks for the same URLs again.
+        if self.previewing {
+            let Some(Preload::Done(req, res)) = self.preloads.get(url) else { return Adopt::No };
+            let (req, res) = (*req, res.clone());
+            self.reqs.insert(req, (kind, Instant::now()));
+            self.ready.push((req, res));
+            return Adopt::Ready(req);
+        }
         let Some(p) = self.preloads.remove(url) else { return Adopt::No };
         self.t.preloads_used += 1;
         match p {
@@ -314,7 +345,7 @@ impl Load {
         let kind = match kind {
             // After first paint no stylesheet blocks rendering (script-inserted head links
             // included; render_content releases Blitz's block for them).
-            Kind::Css { .. } if self.t.first_paint_ms.is_some() => Kind::Css { blocking: false },
+            Kind::Css { .. } if self.gate.is_none() => Kind::Css { blocking: false },
             Kind::Css { .. } if self.importing => Kind::Css { blocking: true },
             k => k,
         };
@@ -409,16 +440,20 @@ impl Load {
     }
 }
 
-/// Preload scanner: the stylesheets and preloaded styles/fonts an HTML document links,
-/// found with a cheap byte scan before the parser runs, so their requests go out while the
-/// document is still being parsed (and preloaded fonts before the stylesheet that uses them
-/// arrives). Comments and script/style contents are skipped. Not a parser: anything it
-/// misreads is simply not preloaded (Blitz still requests it). Noscript content is skipped.
-pub fn scan_preloads(html: &str, base: &url::Url) -> Vec<(String, Kind)> {
+/// Preload scanner: the stylesheets and preloaded styles/fonts an HTML document links, its
+/// external scripts (`Kind::Other`) and images, found with a cheap byte scan before the parser
+/// runs, so their requests go out while the document is still being parsed or received (and
+/// preloaded fonts before the stylesheet that uses them arrives). Comments and script/style
+/// contents are skipped. Not a parser: anything it misreads is simply not preloaded (Blitz
+/// still requests it). The first <base href> rebases what follows it. Noscript and picture content is skipped. Also returns the offset of the
+/// first script the parser would wait for.
+pub fn scan_preloads(html: &str, base: &url::Url) -> (Vec<(String, Kind)>, Option<usize>) {
     let lower = html.to_ascii_lowercase(); // same byte offsets (ASCII-only change)
     let l = lower.as_bytes();
     let mut out: Vec<(String, Kind)> = Vec::new();
+    let mut blocking = None;
     let mut i = 0;
+    let (mut base, mut based) = (base.clone(), false);
     // `get`: skipping an unclosed <script>/<template> runs to the end, and the `i += 1`
     // below then steps past it.
     while let Some(off) = lower.get(i..).and_then(|r| r.find('<')) {
@@ -428,37 +463,62 @@ pub fn scan_preloads(html: &str, base: &url::Url) -> Vec<(String, Kind)> {
             i += rest.find("-->").map_or(rest.len(), |e| e + 3);
             continue;
         }
-        // <noscript> content is inert while page JS runs (and still requested by Blitz when
-        // it does not): not preloaded.
-        for raw in ["<script", "<style", "<template", "<noscript"] {
-            if rest.starts_with(raw) {
-                let close = format!("</{}", &raw[1..]);
-                i += rest.find(&close).unwrap_or(rest.len());
-                break;
-            }
-        }
-        if !lower[i..].starts_with("<link") || !l.get(i + 5).is_some_and(|c| c.is_ascii_whitespace()) {
+        let tag = ["<base", "<link", "<script", "<img", "<style", "<template", "<noscript", "<picture"]
+            .into_iter()
+            .find(|t| rest.starts_with(t) && l.get(i + t.len()).is_some_and(|c| c.is_ascii_whitespace() || *c == b'>' || *c == b'/'));
+        let Some(tag) = tag else {
             i += 1;
             continue;
-        }
-        let end = lower[i..].find('>').map_or(lower.len(), |e| i + e);
-        let attrs = link_attrs(&html[i + 5..end], &lower[i + 5..end]);
-        i = end;
-        let get = |n: &str| attrs.iter().find(|(k, _)| k == n).map(|(_, v)| v.as_str());
-        let rel = get("rel").unwrap_or("").to_ascii_lowercase();
-        let rels: Vec<&str> = rel.split_ascii_whitespace().collect();
-        let kind = if rels.contains(&"stylesheet") && !rels.contains(&"alternate") {
-            Kind::Css { blocking: false }
-        } else if rels.contains(&"preload") {
-            match get("as").map(str::to_ascii_lowercase).as_deref() {
-                Some("style") => Kind::Css { blocking: false },
-                Some("font") => Kind::Font { display: Display::Auto, latin: true },
-                _ => continue,
-            }
-        } else {
-            continue;
         };
-        let Some(href) = get("href").map(|h| h.trim().replace("&amp;", "&")).filter(|h| !h.is_empty()) else { continue };
+        let at = i;
+        let end = rest.find('>').map_or(lower.len(), |e| i + e);
+        let from = (i + tag.len()).min(end);
+        let attrs = link_attrs(&html[from..end], &lower[from..end]);
+        let get = |n: &str| attrs.iter().find(|(k, _)| k == n).map(|(_, v)| v.as_str());
+        // <noscript> content is inert while page JS runs (and still requested by Blitz when
+        // it does not): not preloaded.
+        i = match tag {
+            "<script" | "<style" | "<template" | "<noscript" | "<picture" => at + rest.find(&format!("</{}", &tag[1..])).unwrap_or(rest.len()),
+            _ => end,
+        };
+        if tag == "<base" {
+            if let Some(u) = get("href").filter(|_| !based).and_then(|h| base.join(&h.trim().replace("&amp;", "&")).ok()) {
+                (base, based) = (u, true);
+            }
+            continue;
+        }
+        let (kind, href) = match tag {
+            "<link" => {
+                let rel = get("rel").unwrap_or("").to_ascii_lowercase();
+                let rels: Vec<&str> = rel.split_ascii_whitespace().collect();
+                let kind = if rels.contains(&"stylesheet") && !rels.contains(&"alternate") {
+                    Kind::Css { blocking: false }
+                } else if rels.contains(&"preload") {
+                    match get("as").map(str::to_ascii_lowercase).as_deref() {
+                        Some("style") => Kind::Css { blocking: false },
+                        Some("font") => Kind::Font { display: Display::Auto, latin: true },
+                        _ => continue,
+                    }
+                } else {
+                    continue;
+                };
+                (kind, get("href"))
+            }
+            "<script" => {
+                let ty = get("type").unwrap_or("").to_ascii_lowercase();
+                let module = ty == "module";
+                if !(module || ty.is_empty() || ty.contains("javascript")) || get("nomodule").is_some() || get("src").is_none() {
+                    continue;
+                }
+                if !module && get("async").is_none() && get("defer").is_none() {
+                    blocking.get_or_insert(at);
+                }
+                (Kind::Other, get("src"))
+            }
+            "<img" if get("srcset").is_none() && !get("loading").is_some_and(|v| v.eq_ignore_ascii_case("lazy")) => (Kind::Image, get("src")),
+            _ => continue,
+        };
+        let Some(href) = href.map(|h| h.trim().replace("&amp;", "&")).filter(|h| !h.is_empty()) else { continue };
         let Ok(url) = base.join(&href) else { continue };
         if !matches!(url.scheme(), "http" | "https") {
             continue;
@@ -468,7 +528,7 @@ pub fn scan_preloads(html: &str, base: &url::Url) -> Vec<(String, Kind)> {
             out.push((url, kind));
         }
     }
-    out
+    (out, blocking)
 }
 
 /// Attributes of a tag body (`rel=stylesheet href="a.css"`): lower-cased names, raw values.
@@ -524,7 +584,7 @@ fn preload_scan() {
 <script>var x = '<link rel=stylesheet href=js.css>';</script><noscript><link rel=stylesheet href=nojs.css></noscript>
 <link rel="alternate stylesheet" href="alt.css"><link rel=icon href=i.png><link rel=preload as=image href=x.png>
 <link rel=stylesheet href=https://cdn.test/x.css media=print></head><body><link rel="stylesheet" href="/s/main.css?a=1&b=2"></body>"#;
-    let got = scan_preloads(html, &base);
+    let got = scan_preloads(html, &base).0;
     let want = vec![
         ("https://a.test/s/main.css?a=1&b=2".to_string(), Kind::Css { blocking: false }),
         ("https://a.test/dir/f.woff2".to_string(), Kind::Font { display: Display::Auto, latin: true }),
@@ -538,6 +598,25 @@ fn preload_scan_unclosed_raw_text() {
     // An unclosed <template>/<script> at EOF used to step past the end (WPT template-for-eof).
     let base = url::Url::parse("https://a.test/").unwrap();
     for html in ["<p>x</p><template for=p>New content", "<script>var a", "<style"] {
-        assert!(scan_preloads(html, &base).is_empty());
+        assert!(scan_preloads(html, &base).0.is_empty());
     }
+}
+
+#[test]
+fn preload_scan_scripts_images() {
+    let base = url::Url::parse("https://a.test/dir/page").unwrap();
+    let html = r#"<head><script async src=a.js></script><script type="application/ld+json" src=no.json></script>
+<script defer src=d.js></script><script src=block.js></script></head><body><img src=i.png><img src=l.png loading=lazy>
+<img srcset="x 2x" src=s.png><picture><img src=p.png></picture><scripted src=no.js>"#;
+    let (got, blocking) = scan_preloads(html, &base);
+    let want = [("a.js", Kind::Other), ("d.js", Kind::Other), ("block.js", Kind::Other), ("i.png", Kind::Image)];
+    assert_eq!(got, want.map(|(u, k)| (format!("https://a.test/dir/{u}"), k)));
+    assert_eq!(blocking, html.find("<script src=block.js"));
+}
+
+#[test]
+fn preload_scan_base_href() {
+    let base = url::Url::parse("https://a.test/dir/page").unwrap();
+    let html = r#"<base href="https://cdn.test/v1/"><base href=/no/><link rel=stylesheet href=a.css>"#;
+    assert_eq!(scan_preloads(html, &base).0, [("https://cdn.test/v1/a.css".to_string(), Kind::Css { blocking: false })]);
 }

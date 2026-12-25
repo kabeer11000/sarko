@@ -406,34 +406,34 @@
     return false;
   };
   const classLists = new WeakMap();
-  // One-token calls go native (op 923, bindings/tokens.rs) while Element.prototype.setAttribute
-  // is the native fast member: no custom element definitions or MutationObservers to notify
-  // (platform.js swaps in the hooked chain then) and no page override.
-  const nativeClass = (el) => D.fastSetAttr !== undefined && Element.prototype.setAttribute === D.fastSetAttr && el.__sarko_id >= 0;
+  // One-token calls on classList are native (bindings/tokens.rs); it answers undefined when
+  // the JS path below must run (custom elements or MutationObservers to notify, a bad token).
+  const fast = (list, mode, c, force) => (list.name === 'class' ? B.tokens(list.el, mode, c, force) : undefined);
   class ClassList {
     constructor(el, name = 'class', supported = null) { this.el = el; this.name = name; this.supported = supported; }
     get raw() { return Element.prototype.getAttribute.call(this.el, this.name); }
     put(v) { Element.prototype.setAttribute.call(this.el, this.name, v); }
-    get native() { return this.name === 'class' && nativeClass(this.el); }
     get list() { return tokens(this.raw); }
     get length() { return this.list.length; }
     item(i) { return this.list[i] ?? null; }
-    contains(c) { c = String(c); return this.native ? N(923, this.el.__sarko_id, 0, c) : hasToken(this.raw, c); }
+    contains(c) { c = String(c); const r = fast(this, 0, c); return r === undefined ? hasToken(this.raw, c) : r; }
     add(...cs) {
+      if (cs.length === 1 && fast(this, 1, (cs[0] = String(cs[0]))) !== undefined) return;
       cs = cs.map(token);
-      if (cs.length === 1 && this.native) { N(923, this.el.__sarko_id, 1, cs[0]); return; }
       const l = this.list; for (const c of cs) if (!l.includes(c)) l.push(c); this.put(l.join(' '));
     }
     remove(...cs) {
+      if (cs.length === 1 && fast(this, 2, (cs[0] = String(cs[0]))) !== undefined) return;
       cs = cs.map(token);
-      if (cs.length === 1 && this.native) { N(923, this.el.__sarko_id, 2, cs[0]); return; }
       const v = this.raw;
       if (v === null) return; // DOMTokenList update steps: no attribute and an empty set
       this.put(tokens(v).filter((c) => !cs.includes(c)).join(' '));
     }
     toggle(c, force) {
+      c = String(c);
+      const r = fast(this, 3, c, force === undefined ? undefined : !!force);
+      if (r !== undefined) return r;
       c = token(c);
-      if (this.native) return N(923, this.el.__sarko_id, 3, c, force === undefined ? -1 : force ? 1 : 0);
       const has = this.contains(c);
       const want = force === undefined ? !has : !!force;
       if (want && !has) this.add(c); else if (!want && has) this.remove(c);
@@ -451,11 +451,13 @@
     keys() { return this.list.keys(); }
     entries() { return this.list.entries(); }
   }
+  // The interface object: pages patch DOMTokenList.prototype (DevTools' dom_extension).
+  Object.defineProperty(globalThis, 'DOMTokenList', { configurable: true, writable: true, value: ClassList });
 
   class Element extends Node {
     get namespaceURI() { return N(OP.ns, this.__sarko_id) || null; }
     toggleAttribute(k, f) { const h = this.hasAttribute(k); const w = f === undefined ? !h : !!f; w ? this.setAttribute(k, '') : this.removeAttribute(k); return w; }
-    getAttributeNames() { const s = N(OP.attrNames, this.__sarko_id); return s ? s.split('\x1f').filter((n) => n !== 'sarko-assigned') : []; } // shadow/styles.rs's mark
+    getAttributeNames() { const s = N(OP.attrNames, this.__sarko_id); return s ? s.split('\x1f').filter((n) => !n.startsWith('sarko-')) : []; } // shadow/styles.rs's marks
     get attributes() { return this.getAttributeNames().map((name) => ({ name, value: this.getAttribute(name) })); }
     // [SameObject]
     get classList() { let l = classLists.get(this); if (!l) classLists.set(this, (l = new ClassList(this))); return l; }
@@ -586,7 +588,7 @@
   const methods = {
     log: mkLog(0), info: mkLog(0), debug: mkLog(0), warn: mkLog(1), error: mkLog(2), trace: mkLog(0),
     table: mkLog(0), dir: mkLog(0), dirxml: mkLog(0), group: mkLog(0), groupCollapsed: mkLog(0),
-    groupEnd() {}, clear() {},
+    groupEnd() {}, clear() {}, timeStamp() {},
     assert(...a) { if (!a[0]) mkLog(2)('Assertion failed', ...a.slice(1)); },
     count(label = 'default') { const l = `${label}`, n = (counts.get(l) || 0) + 1; counts.set(l, n); mkLog(0)(`${l}: ${n}`); },
     countReset(label = 'default') { const l = `${label}`; if (counts.has(l)) counts.set(l, 0); else missing('Count for', l); },

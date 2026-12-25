@@ -28,6 +28,8 @@ use style::animation::{AnimationState, KeyframesIterationState};
 use style::selector_parser::PseudoElement;
 
 pub mod damage;
+pub mod presence;
+pub mod throttle;
 mod partial_check;
 pub mod selftest;
 

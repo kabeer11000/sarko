@@ -79,16 +79,17 @@ pub fn to_dom(r: &Root, root: N, off: usize) -> Option<Bp> {
 /// After a pointer press or drag: the DOM selection follows Blitz's text selection. Returns
 /// whether the selection changed (the caller schedules selectionchange).
 pub fn from_blitz(r: &mut Root) -> bool {
-    let Some(((ar, ao), (fr, fo))) = r.doc.text_selection_points() else {
-        // A press on an empty editing host (no text to hit): caret at its start.
-        let host = r.doc.get_focussed_node_id().filter(|&h| is_editing_host(r, Some(h)));
-        let Some(h) = host else { return false };
+    let points = r.doc.text_selection_points().and_then(|((ar, ao), (fr, fo))| Some((to_dom(r, ar, ao)?, to_dom(r, fr, fo)?)));
+    // A press on an empty editing host or line hits no text, and Blitz then has no selection
+    // or still the last one, elsewhere: the focused host gets the caret (at its start).
+    let host = r.doc.get_focussed_node_id().filter(|&h| is_editing_host(r, Some(h)));
+    if let Some(h) = host.filter(|&h| points.is_none_or(|(a, _)| editing_host_of(r, Some(a.node)) != Some(h))) {
         if selection::range_of(r).is_some_and(|(s, _)| editing_host_of(r, Some(s.node)) == Some(h)) {
             return false;
         }
         return set(r, bp(h, 0), bp(h, 0));
-    };
-    let (Some(a), Some(f)) = (to_dom(r, ar, ao), to_dom(r, fr, fo)) else { return false };
+    }
+    let Some((a, f)) = points else { return false };
     set(r, a, f)
 }
 

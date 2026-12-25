@@ -194,6 +194,7 @@ pub fn run() -> bool {
     let _ = std::fs::create_dir_all(&dir);
     let fixture = format!("file:///{}", crate::tests_dir().join("cdp.html").display().to_string().replace('\\', "/"));
     let mut c = Checks(0, 0);
+    guard(&mut c);
     let r1 = process_one(&dir, &fixture, &mut c);
     if let Err(e) = r1 {
         c.check("process 1", false, e);
@@ -203,6 +204,78 @@ pub fn run() -> bool {
     println!("cdp selftest: {} passed, {} failed", c.0, c.1);
     let _ = std::fs::remove_dir_all(&dir);
     c.1 == 0 && c.0 > 0
+}
+
+/// The status line of a raw request.
+fn status(port: u16, head: &str) -> String {
+    let mut line = String::new();
+    if let Ok(mut s) = TcpStream::connect(("127.0.0.1", port)) {
+        let _ = s.set_read_timeout(Some(Duration::from_secs(10)));
+        if write!(s, "{head}\r\n\r\n").is_ok() {
+            let _ = BufReader::new(s).read_line(&mut line);
+        }
+    }
+    line.trim_end().to_string()
+}
+
+/// The server F12 starts (not `open`): only its token gets anything, from this origin only.
+fn guard(c: &mut Checks) {
+    let Ok(guard) = server::Guard::new(false) else { return c.check("on-demand server", false, "no token") };
+    let t = guard.token.clone();
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let Ok(port) = server::listen(0, std::sync::Arc::new(guard), tx, || {}) else { return c.check("on-demand server", false, "cannot listen") };
+    let ws = "Upgrade: websocket\r\nSec-WebSocket-Key: c2Fya28tY2RwLXRlc3Qtay==";
+    let get = |path: &str, host: &str, more: &str| status(port, &format!("GET {path} HTTP/1.1\r\nHost: {host}{more}"));
+    let me = format!("127.0.0.1:{port}");
+    let file = format!("/devtools/{t}/LICENSE.txt");
+    let page = format!("/devtools/{t}/page/0");
+    c.check("token path serves the front end's licence", get(&file, &me, "").contains("200"), get(&file, &me, ""));
+    let refused = [
+        ("discovery", get("/json/list", &me, "")),
+        ("token-less socket", get("/devtools/page/00000000000000000000000000000001", &me, &format!("\r\n{ws}"))),
+        ("wrong token", get("/devtools/0123456789abcdef0123456789abcdef/LICENSE.txt", &me, "")),
+        ("foreign Host", get(&file, "evil.example", "")),
+        ("other port in Host", get(&file, "127.0.0.1:1", "")),
+        ("foreign Origin", get(&page, &me, &format!("\r\nOrigin: http://evil.example\r\n{ws}"))),
+        ("null Origin", get(&file, &me, "\r\nOrigin: null")),
+    ];
+    for (what, line) in refused {
+        c.check(&format!("on-demand server refuses {what}"), line.contains("403"), line);
+    }
+    let own = get(&page, &me, &format!("\r\nOrigin: http://{me}\r\n{ws}"));
+    c.check("token socket from its own origin", own.contains("101"), own);
+}
+
+/// The embedded front end in a sarko tab, inspecting `target`: it must show the page's DOM.
+fn front_end(b: &mut Client, port: u16, entry: &Value, c: &mut Checks) -> Result<(), String> {
+    if !super::frontend::AVAILABLE {
+        println!("  SKIP front end (built without scripts/fetch-devtools.sh)");
+        return Ok(());
+    }
+    let url = format!("http://127.0.0.1:{port}{}", entry["devtoolsFrontendUrl"].as_str().unwrap_or(""));
+    let t = b.call(None, "Target.createTarget", json!({ "url": url }))?["targetId"].clone();
+    let s = b.call(None, "Target.attachToTarget", json!({ "targetId": t, "flatten": true }))?["sessionId"].as_str().unwrap_or("").to_string();
+    // Text of the front end, through its shadow trees.
+    let text = "(() => { let out = ''; const walk = (n) => { if (n.nodeType === 3) out += n.nodeValue; if (n.localName === 'style' || n.localName === 'script') return; if (n.shadowRoot) walk(n.shadowRoot); for (const k of n.childNodes) walk(k); }; walk(document.body); return out; })()";
+    let t0 = Instant::now();
+    let mut seen = Value::Null;
+    while t0.elapsed() < Duration::from_secs(60) {
+        seen = b.eval(&s, text);
+        if seen.as_str().is_some_and(|x| x.contains("CDP fixture") && x.contains("element.style")) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    let has = |w: &str| seen.as_str().is_some_and(|x| x.contains(w));
+    c.check("DevTools front end: tabs, DOM tree and styles", ["Elements", "Console", "Sources", "Network", "CDP fixture", "element.style"].iter().all(|w| has(w)), format!("{:.600}", seen.to_string()));
+    let shot = b.call(Some(&s), "Page.captureScreenshot", json!({}))?["data"].as_str().map(String::from).unwrap_or_default();
+    use base64::Engine;
+    let out = crate::engine::data_dir().join("devtools-selftest.png");
+    let saved = base64::engine::general_purpose::STANDARD.decode(&shot).ok().is_some_and(|p| std::fs::write(&out, p).is_ok());
+    c.check("DevTools screenshot", saved && png_size(&shot).is_some(), "no image");
+    println!("  DevTools screenshot: {}", out.display());
+    b.call(None, "Target.closeTarget", json!({ "targetId": t }))?;
+    Ok(())
 }
 
 /// Second target id and the objectId of its <h1>, for process 2.
@@ -304,6 +377,34 @@ fn process_one(dir: &Path, fixture: &str, c: &mut Checks) -> Result<(), String> 
         c.check("Emulation.setDeviceMetricsOverride", size == Some((400, 300)) && iw == 400, format!("{size:?} innerWidth {iw}"));
         b.call(Some(s), "Emulation.clearDeviceMetricsOverride", json!({}))?;
 
+        // What the front end's panels ask for.
+        let body = b.call(Some(s), "Network.getResponseBody", json!({ "requestId": nav["loaderId"] }))?;
+        c.check("Network.getResponseBody", body["body"].as_str().is_some_and(|x| x.contains("CDP fixture")), &body);
+        let rules = b.call(Some(s), "CSS.getMatchedStylesForNode", json!({ "nodeId": btn }))?;
+        c.check("CSS.getMatchedStylesForNode", rules["matchedCSSRules"].as_array().is_some_and(|r| r.iter().any(|m| m["rule"]["selectorList"]["text"] == "#btn")), &rules);
+        b.call(Some(s), "DOM.requestChildNodes", json!({ "nodeId": btn }))?;
+        c.check("DOM.requestChildNodes -> setChildNodes", b.event("DOM.setChildNodes", 2, |p| p["parentId"] == btn).is_some(), "missing");
+        b.eval(s, "document.getElementById('btn').setAttribute('data-y', '2')");
+        c.check("DOM mutation events", b.event("DOM.attributeModified", 3, |p| p["name"] == "data-y" && p["value"] == "2").is_some(), "missing");
+
+        // A changed child list arrives as removals and insertions, never the whole list again.
+        b.eval(s, "const x = document.createElement('i'); x.id = 'added'; document.getElementById('btn').appendChild(x); 1");
+        let added = b.event("DOM.childNodeInserted", 3, |p| p["parentNodeId"] == btn && p["node"]["localName"] == "i");
+        c.check("DOM.childNodeInserted", added.is_some(), "missing");
+        b.eval(s, "document.getElementById('added').remove(); 1");
+        c.check("DOM.childNodeRemoved", b.event("DOM.childNodeRemoved", 3, |p| p["parentNodeId"] == btn).is_some(), "missing");
+        b.call(Some(s), "Debugger.enable", json!({}))?;
+        let script = b.event("Debugger.scriptParsed", 2, |_| true);
+        let src = match &script {
+            Some(p) => b.call(Some(s), "Debugger.getScriptSource", json!({ "scriptId": p["scriptId"] }))?,
+            None => Value::Null,
+        };
+        c.check("Debugger.scriptParsed + getScriptSource", src["scriptSource"].as_str().is_some_and(|x| x.contains("fixture-ready")), &src);
+        let content = b.call(Some(s), "Page.getResourceContent", json!({ "frameId": tid, "url": fixture }))?;
+        c.check("Page.getResourceContent", content["content"].as_str().is_some_and(|x| x.contains("CDP fixture")), &content);
+
+        front_end(&mut b, port, &list[0], c)?;
+
         // A second target, hibernated: still listed, revived by the next command.
         b.call(None, "Target.setDiscoverTargets", json!({ "discover": true }))?;
         let t2 = b.call(None, "Target.createTarget", json!({ "url": fixture, "background": true }))?["targetId"].as_str().unwrap_or("").to_string();
@@ -364,6 +465,9 @@ fn process_two(dir: &Path, c: &mut Checks) -> Result<(), String> {
         let mut p = Client::connect(port, &format!("/devtools/page/{t2}"))?;
         let v = p.eval("", "6 * 7");
         c.check("/devtools/page/<id> socket", v == 42, &v);
+        let _ = p.call(Some(""), "Target.setAutoAttach", json!({ "autoAttach": true, "flatten": true, "waitForDebuggerOnStart": false }));
+        let none = p.event("Target.attachedToTarget", 1, |_| true).is_none();
+        c.check("page socket auto-attach adds no tabs", none, "a tab was attached as a child target");
         drop(p);
         let _ = b.call(None, "Browser.close", json!({}));
         Ok(())

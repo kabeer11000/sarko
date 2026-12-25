@@ -301,6 +301,11 @@ impl FrameGuard {
         Some((qs.clone(), (2 * PAIRS * i) as u32 + self.stamps - 1))
     }
 
+    /// No render of this frame or an earlier one still has counters to check.
+    pub fn idle(&self) -> bool {
+        self.slot.is_none() && self.ring.iter().all(|s| s.state.load(Ordering::Acquire) == FREE)
+    }
+
     /// End of a frame of `size`: write `ops` into `shown` in order, on the GPU, unless one of
     /// the frame's renders overflowed; queue the counters for reading and reset them for the
     /// next frame. Call `submitted` after submitting `enc`.

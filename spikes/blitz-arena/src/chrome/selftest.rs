@@ -10,25 +10,27 @@ use crate::input::Mods;
 use crate::render::{Renderer, Want};
 use std::time::{Duration, Instant};
 
-struct Checks(u32, u32);
+pub(super) struct Checks(u32, u32);
 
 impl Checks {
-    fn check(&mut self, name: &str, ok: bool, detail: impl std::fmt::Display) {
+    pub(super) fn check(&mut self, name: &str, ok: bool, detail: impl std::fmt::Display) {
         println!("  {} {name}: {detail}", if ok { "PASS" } else { "FAIL" });
         if ok { self.0 += 1 } else { self.1 += 1 }
     }
 }
 
-const NONE: Mods = Mods { ctrl: false, shift: false, alt: false };
-const CTRL: Mods = Mods { ctrl: true, shift: false, alt: false };
+pub(super) const NONE: Mods = Mods { ctrl: false, shift: false, alt: false };
+pub(super) const SHIFT: Mods = Mods { ctrl: false, shift: true, alt: false };
+pub(super) const CTRL: Mods = Mods { ctrl: true, shift: false, alt: false };
 const CTRL_SHIFT: Mods = Mods { ctrl: true, shift: true, alt: false };
 
-fn settle(app: &mut App) {
+pub(super) fn settle(app: &mut App) {
     let t0 = Instant::now();
     while t0.elapsed() < Duration::from_secs(15) {
         app.pump_network();
         app.tick_js();
-        if app.tabs.iter().all(|t| !super::is_loading(t)) {
+        app.chrome_tick(); // the load indicators finish and fade
+        if app.tabs.iter().all(|t| !super::is_loading(t)) && app.shell.loads.is_empty() {
             break;
         }
         std::thread::sleep(Duration::from_millis(5));
@@ -36,7 +38,7 @@ fn settle(app: &mut App) {
 }
 
 /// One frame as the window loop paints it; returns the pixels.
-fn frame(app: &mut App) -> Vec<u32> {
+pub(super) fn frame(app: &mut App) -> Vec<u32> {
     if app.chrome_dirty {
         app.render_chrome();
     }
@@ -49,7 +51,7 @@ fn frame(app: &mut App) -> Vec<u32> {
 }
 
 /// Window position of the first chrome element with this id (scan every 3 px).
-fn find(app: &App, id: &str) -> Option<(f32, f32)> {
+pub(super) fn find(app: &App, id: &str) -> Option<(f32, f32)> {
     for y in (1..app.h).step_by(3) {
         for x in (1..app.w).step_by(3) {
             let (x, y) = (x as f32, y as f32);
@@ -61,7 +63,7 @@ fn find(app: &App, id: &str) -> Option<(f32, f32)> {
     None
 }
 
-fn click(app: &mut App, id: &str, button: u8) -> bool {
+pub(super) fn click(app: &mut App, id: &str, button: u8) -> bool {
     let Some((x, y)) = find(app, id) else { return false };
     app.chrome_down(x, y, button);
     app.chrome_up();
@@ -69,7 +71,7 @@ fn click(app: &mut App, id: &str, button: u8) -> bool {
     true
 }
 
-fn shot(app: &mut App, name: &str) {
+pub(super) fn shot(app: &mut App, name: &str) {
     let Ok(dir) = std::env::var("SARKO_SHOT") else { return };
     let px = frame(app);
     let rgb: Vec<u8> = px.iter().flat_map(|&p| [(p >> 16) as u8, (p >> 8) as u8, p as u8]).collect();
@@ -220,12 +222,12 @@ pub fn run(app: &mut App, child: bool) -> bool {
 
     // Diagnostics panel.
     let vh = app.view().1;
-    app.shell_key("F12", NONE);
+    app.shell_key("F12", SHIFT);
     frame(app);
     let shrunk = vh - app.view().1;
     let hit = click(app, "p-roundtrip", 0);
     let id1 = app.tabs[1].id;
-    c.check("F12 panel takes space; its Hibernate + revive works", shrunk == super::PANEL_H as u32 && hit && app.shell.hib.get(&id1).is_some_and(|h| h.wake_ms.is_some()), format!("content {vh} -> {}", app.view().1));
+    c.check("Shift+F12 panel takes space; its Hibernate + revive works", shrunk == super::PANEL_H as u32 && hit && app.shell.hib.get(&id1).is_some_and(|h| h.wake_ms.is_some()), format!("content {vh} -> {}", app.view().1));
     // Console history: wheel over the panel scrolls it; "Copy all" puts every line on the clipboard.
     for k in 0..100 {
         super::panel::log(None, 2, &format!("bulk error {k}"));
@@ -245,7 +247,35 @@ pub fn run(app: &mut App, child: bool) -> bool {
     shot(app, "dark");
     app.command("m-theme");
     app.find_close();
+    app.shell_key("F12", SHIFT);
+
+    // F12 and the page menu's Inspect ask the browser loop for DevTools (started on demand).
     app.shell_key("F12", NONE);
+    let tab = app.tabs[app.active].id;
+    let asked = app.shell.inspect.take().is_some_and(|r| r.tab == tab && r.at.is_none());
+    let at = (20.0, CHROME_H as f32 + 20.0);
+    app.page_menu(at.0, at.1);
+    frame(app);
+    let hit = click(app, "m-inspect", 0);
+    let req = app.shell.inspect.take();
+    let inspect = req.as_ref().is_some_and(|r| r.tab == tab && r.at == Some(at));
+    c.check("F12 and the page menu's Inspect ask for DevTools", asked && hit && inspect && !app.shell.panel, format!("F12 {asked} click {hit} inspect {inspect}"));
+
+    // What the browser loop does with the request: an on-demand server and a DevTools tab; F12
+    // there closes it again.
+    let n = app.tabs.len();
+    let server = crate::devtools::Devtools::start(app, 0, true, false, || {});
+    let (mut opened, mut closed) = (false, false);
+    if let (Ok(mut d), Some(r)) = (server, req) {
+        d.open_ui(app, r);
+        opened = app.tabs.len() == n + 1 && crate::devtools::is_ui_url(app.tabs[app.active].url());
+        app.shell_key("F12", NONE);
+        if let Some(r) = app.shell.inspect.take() {
+            d.open_ui(app, r);
+            closed = app.tabs.len() == n && app.tabs[app.active].id == tab;
+        }
+    }
+    c.check("DevTools opens in a tab and F12 closes it", opened && closed, format!("opened {opened} closed {closed}"));
 
     // Middle click closes.
     frame(app);
@@ -253,22 +283,8 @@ pub fn run(app: &mut App, child: bool) -> bool {
     click(app, "tab-0", 1);
     c.check("middle click closes a tab", app.tabs.len() == n - 1, app.tabs_summary());
 
-    // Settings: sarko://settings opens the popup; choices apply at once and persist.
-    app.shell_key("L", CTRL);
-    app.shell_text("sarko://settings");
-    app.shell_key("Enter", NONE);
-    frame(app);
-    c.check("sarko://settings opens settings", app.shell.settings_open && find(app, "s-search-1").is_some(), app.tabs[app.active].url());
-    shot(app, "settings");
-    let hit = ["s-search-2", "s-zoom-inc", "s-idle-4", "s-live-2", "s-theme-2"].iter().all(|id| click(app, id, 0));
-    let s = app.shell.settings.clone();
-    let stored = super::settings::load(&app.dir);
-    let applied = normalize_url("a b").starts_with("https://www.bing.com/search?q=a") && (app.zoom() - 1.1).abs() < 0.001 && app.idle_after.as_secs() == 3600 && app.shell.dark;
-    c.check("settings apply and persist in the data folder", hit && applied && s.max_live == 4 && stored == s, format!("{s:?}"));
-    app.shell_key("Escape", NONE);
-    c.check("Escape closes settings", !app.shell.settings_open, "");
-    app.apply_settings(super::settings::Settings::default());
-    c.check("defaults restored", normalize_url("a b").starts_with("https://www.google.com/") && super::settings::load(&app.dir) == super::settings::Settings::default(), "");
+    settings(app, &mut c);
+    super::selftest_basics::run(app, &mut c);
 
     // Debug HUD: Ctrl+Shift+F shows it and refreshes it; hidden it costs no chrome work.
     settle(app);
@@ -293,19 +309,122 @@ pub fn run(app: &mut App, child: bool) -> bool {
     c.check("Ctrl+Shift+F toggles the HUD; hidden it costs nothing", idle_off && shown && refreshes && !app.chrome_dirty && find(app, "hud").is_none(), format!("idle {idle_off} shown {shown} refresh {refreshes}"));
 
     ux(app, &mut c, &url);
+    super::selftest_basics::pinned(app, &mut c); // last: it closes the other tabs
 
     println!("chrome selftest: {} passed, {} failed", c.0, c.1);
     c.1 == 0
 }
 
+/// Click the middle of the active page's element matching `sel` and follow the link it is.
+pub(super) fn page_click(app: &mut App, sel: &str) -> bool {
+    let ok = page_click_start(app, sel);
+    if ok {
+        settle(app);
+        frame(app);
+    }
+    ok
+}
+
+/// The click and the start of the navigation it caused, without waiting for the load.
+pub(super) fn page_click_start(app: &mut App, sel: &str) -> bool {
+    frame(app);
+    let t = &app.tabs[app.active];
+    let (Some(a), Some(r)) = (t.arena(), t.root()) else { return false };
+    let rect = a.enter(|| r.doc.query_selector(sel).ok().flatten().and_then(|id| r.doc.get_client_bounding_rect(id)));
+    let Some(rect) = rect else { return false };
+    let z = app.zoom();
+    let (x, y) = ((rect.x + rect.width / 2.0) as f32 * z, (rect.y + rect.height / 2.0) as f32 * z + CHROME_H as f32);
+    app.pointer_move(x, y, NONE);
+    app.pointer_down(x, y, 0, NONE);
+    app.pointer_up(x, y, 0, NONE);
+    app.tick_js();
+    let Some((i, url)) = app.take_navigation() else { return false };
+    app.load(i, url, true);
+    true
+}
+
+/// `sarko://settings`: navigation, controls, search, persistence, and the update UI.
+fn settings(app: &mut App, c: &mut Checks) {
+    use crate::update::{self, Status};
+    let before = app.tabs.len();
+    app.shell_key("Comma", CTRL);
+    settle(app);
+    frame(app);
+    let i = app.active;
+    c.check("Ctrl+, opens sarko://settings in a tab", app.tabs.len() == before + 1 && app.tabs[i].url() == "sarko://settings" && app.tabs[i].title == "Settings" && has(app, i, "#nav-about"), app.tabs[i].url());
+    app.shell_key("Comma", CTRL);
+    c.check("Ctrl+, again reuses the tab", app.tabs.len() == before + 1, app.tabs.len());
+    shot(app, "settings");
+    let steps = ["#s-search-2", "#nav-appearance", "#s-zoom-inc", "#s-theme-2", "#nav-performance", "#s-idle-4", "#s-live-2"];
+    let missed: Vec<&str> = steps.iter().copied().filter(|sel| !page_click(app, sel)).collect();
+    let s = app.shell.settings.clone();
+    let stored = super::settings::load(&app.dir);
+    let applied = normalize_url("a b").starts_with("https://www.bing.com/search?q=a") && (app.zoom() - 1.1).abs() < 0.001 && app.idle_after.as_secs() == 3600 && app.shell.dark;
+    c.check("settings apply and persist in the data folder", missed.is_empty() && applied && s.max_live == 4 && stored == s, format!("missed {missed:?} {s:?}"));
+    let url = app.tabs[app.active].url().to_string();
+    c.check("a settings action returns to its section without a history entry", url == "sarko://settings/performance" && app.tabs[app.active].history.len() == 3, format!("{url} {:?}", app.tabs[app.active].history));
+    shot(app, "settings-performance-dark");
+    page_click(app, "#nav-appearance");
+    shot(app, "settings-appearance-dark");
+    app.apply_settings(super::settings::Settings::default());
+    app.chrome_tick();
+    c.check("defaults restored", normalize_url("a b").starts_with("https://www.google.com/") && super::settings::load(&app.dir) == super::settings::Settings::default(), "");
+
+    let i = app.active;
+    app.load(i, "sarko://settings?q=zoom".into(), true);
+    frame(app);
+    let found = count(app, i, ".row");
+    let hit = page_click(app, "#s-zoom-inc");
+    c.check("settings search finds rows whose controls work", found == 1 && hit && (app.shell.settings.zoom - 1.1).abs() < 0.001 && app.tabs[i].url() == "sarko://settings?q=zoom", format!("{found} rows, {}", app.tabs[i].url()));
+    shot(app, "settings-search");
+    app.apply_settings(super::settings::Settings::default());
+    app.load(i, "sarko://settings/general".into(), true);
+    app.load(i, "sarko://settings/home?url=example.com".into(), true);
+    c.check("home page can be typed", app.shell.settings.home == "https://example.com", &app.shell.settings.home);
+    app.load(i, "sarko://settings/home?url=".into(), true);
+
+    app.load(i, "sarko://settings/about".into(), true);
+    frame(app);
+    let dev = app.tabs[i].arena().zip(app.tabs[i].root()).is_some_and(|(a, r)| {
+        a.enter(|| r.doc.get_element_by_id("row-update").and_then(|n| r.doc.get_node(n)).is_some_and(|n| n.text_content().contains("development build")))
+    });
+    c.check("about says a development build does not update", update::TAG.is_some() || dev, dev);
+    shot(app, "about");
+    for (name, state) in [("about-checking", Status::Checking), ("about-downloading", Status::Downloading("alpha-20990101-1".into(), 42)), ("about-failed", Status::Failed("dns error".into()))] {
+        update::set_status(state);
+        app.chrome_tick();
+        shot(app, name);
+    }
+    c.check("no update button until an update is ready", find(app, "update").is_none(), "");
+    update::set_status(Status::Ready("alpha-20990101-1".into()));
+    app.chrome_tick();
+    frame(app);
+    c.check("a ready update shows in the toolbar and on the about page", find(app, "update").is_some() && has(app, i, "#s-restart"), "");
+    shot(app, "about-ready");
+    click(app, "update", 0);
+    shot(app, "update-menu");
+    let asked = click(app, "m-restart", 0) && std::mem::take(&mut app.shell.restart);
+    let again = page_click(app, "#s-restart");
+    c.check("Restart to update from the menu and the about page", asked && again && std::mem::take(&mut app.shell.restart), format!("menu {asked}"));
+    update::set_status(Status::Idle);
+    app.chrome_tick();
+    app.command("menu");
+    frame(app);
+    shot(app, "main-menu");
+    app.command("menu");
+    let i = app.active;
+    app.close_tab_remembered(i);
+    app.activate(0);
+}
+
 /// True if the tab's document has an element matching `sel`.
-fn has(app: &App, i: usize, sel: &str) -> bool {
+pub(super) fn has(app: &App, i: usize, sel: &str) -> bool {
     let t = &app.tabs[i];
     let (Some(a), Some(r)) = (t.arena(), t.root()) else { return false };
     a.enter(|| r.doc.query_selector(sel).ok().flatten().is_some())
 }
 
-fn count(app: &App, i: usize, sel: &str) -> usize {
+pub(super) fn count(app: &App, i: usize, sel: &str) -> usize {
     let t = &app.tabs[i];
     let (Some(a), Some(r)) = (t.arena(), t.root()) else { return 0 };
     a.enter(|| r.doc.query_selector_all(sel).map_or(0, |v| v.len()))
@@ -318,6 +437,7 @@ fn content_hash(app: &mut App) -> u64 {
     app.shell.hover = None;
     app.shell.hover_since = None;
     app.shell.tip = None;
+    app.status.clear(); // no status bubble over the page
     app.chrome_dirty = true;
     let px = frame(app);
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -532,6 +652,15 @@ fn ux(app: &mut App, c: &mut Checks, fixture: &str) {
         print!("{}", String::from_utf8_lossy(&o.stdout));
     }
     c.check("sarko://newtab hibernates and revives (same and cross-process)", slept && ok, format!("same-process {slept}"));
+
+    // Clear browsing data asks first.
+    app.shell.profile.visit("https://example.com/", "Example Domain");
+    app.open_page("sarko://settings/privacy");
+    let asked = page_click(app, "#s-clear-ask") && !app.shell.profile.history.is_empty();
+    shot(app, "privacy-confirm");
+    let cleared = page_click(app, "#s-clear") && app.shell.profile.history.is_empty();
+    c.check("clear browsing data asks, then clears", asked && cleared, &app.status);
+    shot(app, "privacy-cleared");
 }
 
 /// Child of the cross-process check: revive the parent's new tab page from its snapshot.

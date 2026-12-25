@@ -4,7 +4,7 @@
 use super::bridge::ctx;
 use super::{BUTTONS, LAST_MOVE, LAST_PTR, MOVE_JS_INTERVAL, MOVE_TO_JS, Mods, rt};
 use crate::js;
-use crate::engine::{App, CHROME_H, outside_copy};
+use crate::engine::{App, chrome_h, outside_copy};
 use blitz_dom::{BaseDocument, NodeId, local_name};
 use blitz_traits::events::{
     BlitzPointerEvent, BlitzPointerId, BlitzWheelDelta, BlitzWheelEvent, BlitzWheelPhase, BlitzWheelSource, MouseEventButton, MouseEventButtons, PointerCoords, UiEventData,
@@ -13,7 +13,7 @@ use cursor_icon::CursorIcon;
 use std::time::Instant;
 
 pub(super) fn pointer(x: f32, y: f32, scroll: f32, button: MouseEventButton, buttons: u8, mods: Mods) -> BlitzPointerEvent {
-    let cy = y - CHROME_H as f32;
+    let cy = y - chrome_h() as f32;
     BlitzPointerEvent {
         id: BlitzPointerId::MOUSE,
         is_primary: true,
@@ -85,7 +85,13 @@ impl App {
         crate::dnd::pressed(self);
     }
 
+    /// The last right-click wants the browser's context menu (the page did not cancel it).
+    pub fn take_context_menu(&mut self) -> bool {
+        super::CONTEXT_MENU.replace(false)
+    }
+
     pub fn pointer_up(&mut self, x: f32, y: f32, button: u8, mods: Mods) {
+        super::CONTEXT_MENU.set(false);
         let (_, bit) = button_of(button);
         BUTTONS.set(BUTTONS.get() & !bit);
         if crate::dnd::released(self, x, y, button, mods) {
@@ -167,7 +173,7 @@ impl App {
         let tab = &self.tabs[self.active];
         let (a, r) = (tab.arena()?, tab.root()?);
         a.enter(|| {
-            let hit = r.doc.hit(x, y - CHROME_H as f32 + r.scroll as f32)?;
+            let hit = r.doc.hit(x, y - chrome_h() as f32 + r.scroll as f32)?;
             link_of(&r.doc, hit.node_id)
         })
     }

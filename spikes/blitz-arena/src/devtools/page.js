@@ -12,6 +12,92 @@
   let nextNode = 1;
   const DEFER = {};
   const reply = (id, r) => N(1120, id, stringify(r));
+  // Events the current command sends before its reply; `sentKids`: nodes whose children the
+  // front end has (DOM.setChildNodes), the only ones it wants mutations of.
+  let events = [], observer = null, channel = 0;
+  const sentKids = new Set();
+  const emit = (method, params) => events.push([method, params]);
+  // Whitespace-only text nodes are not shown (as Chrome).
+  const shown = (c) => c.nodeType !== 3 || c.nodeValue.trim() !== '';
+  const kids = (n) => (n.childNodes ? Array.from(n.childNodes).filter(shown) : []);
+  const attrs = (n) => { const out = []; for (const a of n.getAttributeNames()) out.push(a, n.getAttribute(a) || ''); return out; };
+  function pushKids(n, depth) {
+    sentKids.add(n);
+    emit('DOM.setChildNodes', { parentId: nid(n), nodes: kids(n).map((c) => fresh(c, depth - 1)) });
+  }
+  // A node the front end receives anew: whatever it had below is gone there.
+  const fresh = (n, depth) => { sentKids.delete(n); return describe(n, depth); };
+  // Make `n` known to the front end: its ancestors' children, top down.
+  function reveal(n) {
+    const path = [];
+    for (let p = n.parentNode; p; p = p.parentNode) path.unshift(p);
+    for (const p of path) if (!sentKids.has(p)) pushKids(p, 1);
+    return nid(n);
+  }
+  // Mutations reach the front end as net changes, in batches. The front end runs on this same
+  // thread (Chrome gives it its own process) and redraws a long list in up to a second, so a
+  // busy page must not send it every step: a timer that comes back late after a batch measures
+  // that cost, and the next batch waits three times as long.
+  // (Looked up when used: timers are installed after this file runs.)
+  const later = (f, ms) => setTimeout(f, ms), clock = () => performance.now();
+  let queued = [], waiting = false;
+  function mutated(records) {
+    for (const r of records) {
+      queued.push(r);
+      // A rewritten <style> keeps its rule count: forget its index.
+      const t = r.target, style = t.nodeName === 'STYLE' ? t : t.parentNode && t.parentNode.nodeName === 'STYLE' ? t.parentNode : null;
+      if (style && style.sheet) indexes.delete(style.sheet);
+    }
+    if (!waiting) flush();
+  }
+  function release() { waiting = false; if (queued.length) flush(); }
+  function flush() {
+    // Set up before sending, so the timer covers the front end's work on this batch.
+    waiting = true;
+    const t0 = clock();
+    later(() => { const late = clock() - t0 - 100; if (late > 30) later(release, 3 * late); else release(); }, 100);
+    const attrs = new Map(), texts = new Set(), counted = new Set(), lists = new Map(); // parent -> children touched
+    for (const r of queued.splice(0)) {
+      const t = r.target;
+      if (!nodeIds.has(t)) continue;
+      if (r.type === 'attributes') {
+        if (!attrs.has(t)) attrs.set(t, new Set());
+        attrs.get(t).add(r.attributeName);
+      } else if (r.type === 'characterData') {
+        texts.add(t);
+      } else if (sentKids.has(t)) {
+        if (!lists.has(t)) lists.set(t, new Set());
+        const touched = lists.get(t);
+        for (const n of Array.from(r.removedNodes)) touched.add(n);
+        for (const n of Array.from(r.addedNodes)) touched.add(n);
+      } else {
+        counted.add(t);
+      }
+    }
+    // As Chrome: an event per removed or inserted child (not the whole list again). Removals
+    // first, then insertions in tree order, so every previous sibling is already there.
+    for (const [t, touched] of lists) {
+      if (touched.size > 200) { pushKids(t, 1); continue; }
+      const id = nid(t);
+      for (const n of touched) if (nodeIds.has(n)) emit('DOM.childNodeRemoved', { parentNodeId: id, nodeId: nid(n) });
+      const added = Array.from(touched).filter((n) => n.parentNode === t && shown(n)).sort((x, y) => (x.compareDocumentPosition(y) & 4 ? -1 : 1));
+      for (const n of added) {
+        let prev = n.previousSibling;
+        while (prev && !shown(prev)) prev = prev.previousSibling;
+        emit('DOM.childNodeInserted', { parentNodeId: id, previousNodeId: prev ? nid(prev) : 0, node: fresh(n, 0) });
+      }
+    }
+    for (const [t, names] of attrs) {
+      for (const name of names) {
+        const v = t.getAttribute(name);
+        if (v === null) emit('DOM.attributeRemoved', { nodeId: nid(t), name });
+        else emit('DOM.attributeModified', { nodeId: nid(t), name, value: v });
+      }
+    }
+    for (const t of texts) emit('DOM.characterDataModified', { nodeId: nid(t), characterData: t.nodeValue || '' });
+    for (const t of counted) emit('DOM.childNodeCountUpdated', { nodeId: nid(t), childNodeCount: kids(t).length });
+    if (events.length) reply(channel, { events: events.splice(0) });
+  }
 
   function nid(n) {
     let id = nodeIds.get(n);
@@ -95,17 +181,20 @@
   }
   function describe(n, depth) {
     const d = { nodeId: nid(n), backendNodeId: nid(n), nodeType: n.nodeType, nodeName: n.nodeName || '', localName: n.localName || '', nodeValue: n.nodeValue || '' };
-    const kids = n.childNodes ? Array.from(n.childNodes) : [];
-    d.childNodeCount = kids.length;
+    const list = kids(n);
+    d.childNodeCount = list.length;
     if (n.nodeType === 1) {
-      d.attributes = [];
-      for (const a of n.getAttributeNames()) d.attributes.push(a, n.getAttribute(a) || '');
+      d.attributes = attrs(n);
     } else if (n.nodeType === 9) {
       d.documentURL = String(location.href); d.baseURL = String(n.baseURI || location.href); d.xmlVersion = ''; d.compatibilityMode = 'NoQuirksMode';
     } else if (n.nodeType === 10) {
       d.publicId = n.publicId || ''; d.systemId = n.systemId || ''; d.nodeName = n.name || 'html';
     }
-    if (depth !== 0 && kids.length) d.children = kids.map((c) => describe(c, depth - 1));
+    // A lone text child comes along, as in Chrome (the tree shows it inline).
+    if ((depth !== 0 && list.length) || (list.length === 1 && list[0].nodeType === 3)) {
+      sentKids.add(n);
+      d.children = list.map((c) => describe(c, depth - 1));
+    }
     return d;
   }
   function quad(el) {
@@ -114,8 +203,117 @@
   }
   const props = ['display', 'position', 'width', 'height', 'color', 'background-color', 'font-family', 'font-size', 'font-weight', 'line-height', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'border-top-width', 'visibility', 'opacity', 'overflow', 'z-index', 'float', 'text-align', 'box-sizing', 'flex-direction', 'top', 'left', 'right', 'bottom'];
 
+  // A style declaration as CDP CSSStyle.
+  function cssStyle(s) {
+    const out = [];
+    for (let i = 0; s && i < s.length; i++) out.push({ name: s[i], value: s.getPropertyValue(s[i]) + (s.getPropertyPriority(s[i]) ? ' !important' : ''), important: s.getPropertyPriority(s[i]) === 'important' });
+    return { cssProperties: out, shorthandEntries: [], cssText: s ? String(s.cssText) : '' };
+  }
+  // Rules per sheet, keyed by what the rightmost compound selector needs (id, class, tag or '*'),
+  // so a node is only tested against rules that can match it. Asking every rule about every
+  // ancestor took a second per selection on a page with 20k rules, again on each mutation.
+  const indexes = new WeakMap(); // sheet -> { length, list: [{ r, media }], keys: Map }
+  function keysOf(selector) {
+    if (selector.indexOf('\\') >= 0) return ['*']; // escaped names: always test
+    let s = selector, was;
+    do { was = s; s = s.replace(/\([^()]*\)|\[[^\[\]]*\]/g, ''); } while (s !== was);
+    return s.split(',').map((part) => {
+      const last = part.trim().split(/[\s>+~]+/).pop().split('::')[0];
+      const m = /#[-\w]+/.exec(last) || /\.[-\w]+/.exec(last);
+      if (m) return m[0];
+      const t = /^[a-zA-Z][-\w]*/.exec(last);
+      return t ? t[0].toLowerCase() : '*';
+    });
+  }
+  function index(sheet) {
+    let rules;
+    try { rules = sheet.cssRules; } catch (e) { return null; } // cross-origin
+    if (!rules) return null;
+    let x = indexes.get(sheet);
+    if (x && x.length === rules.length) return x;
+    x = { length: rules.length, list: [], keys: new Map() };
+    const walk = (rules, media) => {
+      for (let i = 0; rules && i < rules.length; i++) {
+        const r = rules[i], selector = r.selectorText;
+        if (selector && r.style) {
+          const n = x.list.push({ r, selector, media }) - 1;
+          for (const k of keysOf(selector)) { const at = x.keys.get(k); if (!at) x.keys.set(k, [n]); else at.push(n); }
+        } else if (r.cssRules) {
+          walk(r.cssRules, r.type === 4 && r.conditionText ? media.concat(r.conditionText) : media);
+        }
+      }
+    };
+    walk(rules, []);
+    indexes.set(sheet, x);
+    return x;
+  }
+  // The page's style rules matching `el`, in sheet order (the front end reads later as
+  // stronger). ponytail: not sorted by specificity or layer; UA rules are not listed.
+  function matched(el) {
+    const out = [], keys = ['*', String(el.localName).toLowerCase()];
+    if (el.id) keys.push('#' + el.id);
+    for (const c of Array.from(el.classList || [])) keys.push('.' + c);
+    for (const sheet of Array.from(document.styleSheets)) {
+      const x = index(sheet);
+      if (!x) continue;
+      const found = new Set();
+      for (const k of keys) for (const n of x.keys.get(k) || []) found.add(n);
+      for (const n of Array.from(found).sort((a, b) => a - b)) {
+        const { r, selector, media } = x.list[n];
+        let hit = false;
+        try { hit = media.every((m) => matchMedia(m).matches) && el.matches(selector); } catch (e) { /* a selector matches() rejects */ }
+        if (hit) out.push({ rule: { selectorList: { selectors: [{ text: selector }], text: selector }, origin: 'regular', style: cssStyle(r.style) }, matchingSelectors: [0] });
+      }
+    }
+    return out;
+  }
+  const inlineStyle = (el) => (el.style ? cssStyle(el.style) : { cssProperties: [], shorthandEntries: [] });
+  // The text of a page resource (Sources), from the HTTP cache when it can.
+  const load = (url) => fetch(url, { cache: 'force-cache', credentials: 'include' }).then((r) => r.text());
+  function resources(frame) {
+    const seen = new Map();
+    const add = (url, type, mimeType) => { if (url && /^(https?|file):/.test(url) && !seen.has(url)) seen.set(url, { url, type, mimeType }); };
+    for (const s of Array.from(document.scripts)) add(s.src, 'Script', 'text/javascript');
+    for (const l of Array.from(document.querySelectorAll('link[rel~="stylesheet" i]'))) add(l.href, 'Stylesheet', 'text/css');
+    for (const i of Array.from(document.images)) add(i.currentSrc || i.src, 'Image', 'image/*');
+    return { frameTree: { frame, childFrames: [], resources: Array.from(seen.values()) } };
+  }
+  function scripts() {
+    for (const s of Array.from(document.scripts)) {
+      if (s.type && !/javascript|module|ecmascript/i.test(s.type)) continue;
+      const text = s.src ? '' : s.textContent;
+      emit('Debugger.scriptParsed', { scriptId: String(nid(s)), url: s.src || String(location.href), startLine: 0, startColumn: 0, endLine: text ? text.split('\n').length : 0, endColumn: 0, executionContextId: 1, hash: String(nid(s)), isModule: s.type === 'module', length: text.length });
+    }
+  }
+  // Object preview for the console (Runtime.evaluate generatePreview).
+  function preview(v, r) {
+    if (v === null || typeof v !== 'object') return r;
+    const props = [];
+    let overflow = false;
+    try {
+      for (const k of Object.keys(v)) {
+        if (props.length === 5 && !Array.isArray(v)) { overflow = true; break; }
+        if (props.length === 100) { overflow = true; break; }
+        const x = v[k], t = typeof x;
+        props.push({ name: k, type: x === null ? 'object' : t, subtype: x === null ? 'null' : Array.isArray(x) ? 'array' : undefined, value: t === 'string' ? x.slice(0, 100) : t === 'object' && x !== null ? (Array.isArray(x) ? 'Array(' + x.length + ')' : className(x)) : t === 'function' ? '' : String(x) });
+      }
+    } catch (e) { return r; }
+    r.preview = { type: 'object', subtype: r.subtype, description: r.description, overflow, properties: props };
+    return r;
+  }
+
   const H = {
-    'Runtime.evaluate': (p, id) => settle(id, p, () => indirectEval(String(p.expression))),
+    // The console's eager evaluation asks for no side effects, which only running it could
+    // tell: refuse, and nothing is evaluated while the user types.
+    'Runtime.evaluate': (p, id) => {
+      if (p.throwOnSideEffect) return { result: { type: 'undefined' }, exceptionDetails: { exceptionId: 1, text: 'EvalError', lineNumber: 0, columnNumber: 0, exception: { type: 'object', subtype: 'error', className: 'EvalError', description: 'EvalError: Possible side-effect in debug-evaluate' } } };
+      let value;
+      const out = settle(id, p, () => (value = indirectEval(String(p.expression))));
+      if (p.generatePreview && out !== DEFER && !out.exceptionDetails) preview(value, out.result);
+      return out;
+    },
+    'Runtime.globalLexicalScopeNames': () => ({ names: [] }),
+    'Runtime.compileScript': () => ({}),
     'Runtime.callFunctionOn': (p, id) => settle(id, p, () => {
       const f = indirectEval('(' + p.functionDeclaration + ')');
       if (typeof f !== 'function') throw new TypeError('Given expression does not evaluate to a function');
@@ -138,14 +336,42 @@
     },
     'Runtime.releaseObject': (p) => { objs.delete(p.objectId); return {}; },
     'Runtime.releaseObjectGroup': () => { objs.clear(); return {}; },
-    'DOM.getDocument': (p) => ({ root: describe(document, p.depth === undefined ? 2 : p.depth) }),
+    'DOM.getDocument': (p, id) => {
+      // Mutations go out as events on this call's channel while the front end is attached.
+      channel = id;
+      sentKids.clear();
+      queued = [];
+      if (!observer && typeof MutationObserver === 'function') {
+        observer = new MutationObserver(mutated);
+        observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+      }
+      return { root: describe(document, p.depth === undefined ? 2 : p.depth) };
+    },
     'DOM.describeNode': (p) => ({ node: describe(node(p), p.depth === undefined ? 0 : p.depth) }),
-    'DOM.requestChildNodes': () => ({}),
+    'DOM.requestChildNodes': (p) => { pushKids(node(p), p.depth === undefined ? 1 : p.depth); return {}; },
     'DOM.querySelector': (p) => { const r = node(p).querySelector(p.selector); return { nodeId: r ? nid(r) : 0 }; },
     'DOM.querySelectorAll': (p) => ({ nodeIds: Array.from(node(p).querySelectorAll(p.selector), nid) }),
     'DOM.resolveNode': (p) => ({ object: remote(node(p)) }),
-    'DOM.requestNode': (p) => ({ nodeId: nid(obj(p.objectId)) }),
-    'DOM.pushNodesByBackendIdsToFrontend': (p) => ({ nodeIds: p.backendNodeIds }),
+    'DOM.requestNode': (p) => ({ nodeId: reveal(node({ objectId: p.objectId })) }),
+    'DOM.pushNodesByBackendIdsToFrontend': (p) => ({ nodeIds: p.backendNodeIds.map((b) => (nodes.has(b) ? reveal(nodes.get(b)) : 0)) }),
+    'DOM.getNodeForLocation': (p) => {
+      const n = document.elementFromPoint(p.x, p.y) || document.documentElement;
+      return { backendNodeId: nid(n), nodeId: nid(n) };
+    },
+    'DOM.setAttributesAsText': (p) => {
+      const n = node(p), t = document.createElement('template');
+      t.innerHTML = '<div ' + p.text + '></div>';
+      const from = t.content.firstElementChild;
+      if (p.name && !(from && from.hasAttribute(p.name))) n.removeAttribute(p.name);
+      for (const a of from ? from.getAttributeNames() : []) n.setAttribute(a, from.getAttribute(a));
+      return {};
+    },
+    // "Inspect" from the page's context menu (sarko's own command).
+    'Sarko.inspectAt': (p) => {
+      const n = document.elementFromPoint(p.x, p.y) || document.body || document.documentElement;
+      emit('Overlay.inspectNodeRequested', { backendNodeId: nid(n) });
+      return {};
+    },
     'DOM.getOuterHTML': (p) => {
       const n = node(p);
       if (n.nodeType === 9) return { outerHTML: (n.doctype ? '<!DOCTYPE ' + (n.doctype.name || 'html') + '>' : '') + n.documentElement.outerHTML };
@@ -169,10 +395,32 @@
       for (const name of names) out.push({ name, value: String(cs.getPropertyValue(name)) });
       return { computedStyle: out };
     },
-    'CSS.getInlineStylesForNode': (p) => {
-      const s = node(p).style, out = [];
-      for (let i = 0; s && i < s.length; i++) out.push({ name: s[i], value: s.getPropertyValue(s[i]) });
-      return { inlineStyle: { cssProperties: out, shorthandEntries: [] } };
+    'CSS.getInlineStylesForNode': (p) => ({ inlineStyle: inlineStyle(node(p)) }),
+    'CSS.getMatchedStylesForNode': (p) => {
+      let el = node(p);
+      if (el.nodeType !== 1) el = el.parentNode;
+      const inherited = [];
+      for (let a = el.parentNode; a && a.nodeType === 1; a = a.parentNode) inherited.push({ inlineStyle: inlineStyle(a), matchedCSSRules: matched(a) });
+      return { inlineStyle: inlineStyle(el), matchedCSSRules: matched(el), inherited, pseudoElements: [], cssKeyframesRules: [] };
+    },
+    'CSS.getPlatformFontsForNode': () => ({ fonts: [] }),
+    'CSS.getBackgroundColors': () => ({}),
+    'Page.getResourceTree': (p) => resources(p.frame),
+    'Page.getResourceContent': (p, id) => {
+      if (p.url === String(location.href) || p.url === String(document.URL).split('#')[0]) {
+        load(p.url).then((content) => reply(id, { result: { content, base64Encoded: false } }), () => reply(id, { result: { content: document.documentElement.outerHTML, base64Encoded: false } }));
+      } else {
+        load(p.url).then((content) => reply(id, { result: { content, base64Encoded: false } }), (e) => reply(id, { error: String(e) }));
+      }
+      return DEFER;
+    },
+    'Debugger.enable': () => { scripts(); return { debuggerId: 'sarko' }; },
+    'Debugger.getScriptSource': (p, id) => {
+      const s = nodes.get(Number(p.scriptId));
+      if (!s) throw new Error('No script for id');
+      if (!s.src) return { scriptSource: s.textContent };
+      load(s.src).then((scriptSource) => reply(id, { result: { scriptSource } }), (e) => reply(id, { error: String(e) }));
+      return DEFER;
     },
   };
 
@@ -184,11 +432,12 @@
       const f = H[q.m];
       if (!f) { reply(id, { error: q.m + ' wasn\'t found' }); return 1; }
       try {
+        events = [];
         const r = f(q.p || {}, id);
         if (r === DEFER) return 2;
-        reply(id, { result: r });
+        reply(id, { result: r, events: events.splice(0) });
       } catch (e) {
-        reply(id, { error: String((e && e.message) || e) });
+        reply(id, { error: String((e && e.message) || e), events: events.splice(0) });
       }
       return 1;
     },

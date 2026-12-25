@@ -9,6 +9,9 @@ use std::collections::hash_map::Entry;
 const DEFAULT_ATLAS_SIZE: i32 = 1024;
 const MAX_ATLAS_SIZE: i32 = 8192;
 const EVICT_AFTER_GENERATIONS: u64 = 2;
+// sarko patch: every this many resolves, entries not used since the last check leave the atlas,
+// and an atlas that is then mostly empty halves (it only ever grew).
+const TIDY_GENERATIONS: u64 = 256;
 
 #[derive(Default)]
 pub struct Images<'a> {
@@ -26,7 +29,10 @@ pub struct Images<'a> {
 
 #[derive(Clone)]
 struct ResidentImage {
-    image: ImageData,
+    // sarko patch: the size only. Holding the `ImageData` kept every uploaded image's pixels (and
+    // old video frames) in RAM; a re-upload uses the image the caller passes to draw it.
+    width: u32,
+    height: u32,
     alloc_id: AllocId,
     x: u32,
     y: u32,
@@ -77,6 +83,29 @@ impl ImageCache {
         self.generation = self.generation.wrapping_add(1);
         self.evicted_in_resolve = 0;
         self.images.clear();
+        if self.generation % TIDY_GENERATIONS == 0 {
+            self.tidy();
+        }
+    }
+
+    // sarko patch: see `TIDY_GENERATIONS`.
+    fn tidy(&mut self) {
+        let stale_before = self.generation.saturating_sub(TIDY_GENERATIONS);
+        for (_, resident) in self
+            .map
+            .extract_if(|_, resident| resident.last_used_generation < stale_before)
+        {
+            self.atlas.deallocate(resident.alloc_id);
+        }
+        let half = self.atlas.size().width / 2;
+        let live: i64 = self
+            .map
+            .values()
+            .map(|r| r.width as i64 * r.height as i64)
+            .sum();
+        if half >= DEFAULT_ATLAS_SIZE && live * 2 <= half as i64 * half as i64 {
+            self.repack_to_size(half);
+        }
     }
 
     pub(crate) fn restart_resolve_pass(&mut self) {
@@ -126,8 +155,7 @@ impl ImageCache {
                 if resident.last_used_generation != self.generation {
                     resident.last_used_generation = self.generation;
                     if resident.dirty {
-                        self.images
-                            .push((resident.image.clone(), resident.x, resident.y));
+                        self.images.push((image.clone(), resident.x, resident.y));
                     }
                 }
                 Some(xy)
@@ -139,7 +167,8 @@ impl ImageCache {
                 let x = alloc.rectangle.min.x as u32;
                 let y = alloc.rectangle.min.y as u32;
                 let resident = ResidentImage {
-                    image: image.clone(),
+                    width: image.width,
+                    height: image.height,
                     alloc_id: alloc.id,
                     x,
                     y,
@@ -195,8 +224,7 @@ impl ImageCache {
         entries.sort_by_key(|(id, _)| *id);
         let mut map = HashMap::with_capacity(self.map.len());
         for (id, resident) in entries {
-            let Some(alloc) =
-                atlas.allocate(size2(resident.image.width as _, resident.image.height as _))
+            let Some(alloc) = atlas.allocate(size2(resident.width as _, resident.height as _))
             else {
                 return false;
             };
@@ -337,6 +365,24 @@ mod tests {
 
         assert!(cache.evict_stale_entries());
         assert!(!cache.evict_stale_entries());
+    }
+
+    // sarko patch
+    #[test]
+    fn unused_entries_leave_and_the_atlas_shrinks() {
+        let mut cache = ImageCache::new_with_sizes(DEFAULT_ATLAS_SIZE * 2, DEFAULT_ATLAS_SIZE * 2);
+        let big = image(1, 1500, 1500);
+        let small = image(2, 8, 8);
+
+        cache.begin_resolve();
+        assert!(cache.get_or_insert(&big).is_some());
+        for _ in 0..TIDY_GENERATIONS * 3 {
+            cache.begin_resolve();
+            assert!(cache.get_or_insert(&small).is_some());
+            cache.finish_resolve();
+        }
+        assert!(!cache.map.contains_key(&big.data.id()));
+        assert_eq!(cache.atlas.size().width, DEFAULT_ATLAS_SIZE);
     }
 
     #[test]

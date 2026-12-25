@@ -146,8 +146,11 @@ impl Shadow {
         } else if let Some(p) = doc.get_node(n).and_then(|x| x.parent) {
             affected.extend(self.host_of_tree(doc, p));
         }
+        let connected = doc.get_node(n).is_some_and(|x| x.flags.is_in_document());
         detach(doc, n);
-        if !self.styles.is_empty() {
+        // Only a connected subtree can take a carrier out of the document. Without this,
+        // building DOM off-document (one detach per inserted node) scans every piece each time.
+        if connected && !self.styles.is_empty() {
             self.promote_styles(doc); // the removed subtree may have held a shared style's carrier
         }
         affected
@@ -179,6 +182,10 @@ impl Shadow {
             if self.active() {
                 dirty.extend(self.host_of_tree(doc, parent));
             }
+        }
+        // A piece without a connected carrier may have just gained one.
+        if self.styles.orphaned && doc.get_node(parent).is_some_and(|x| x.flags.is_in_document()) {
+            self.promote_styles(doc);
         }
         dirty
     }
@@ -288,6 +295,10 @@ impl Shadow {
         // Approximate style scoping for <style> elements of this shadow tree (styles.rs).
         let found = doc.query_selector_all_in(rid, "style").map(|v| v.to_vec()).unwrap_or_default();
         let mut styles = in_tree(self, doc, found);
+        // Not the adopted sheets of hosts inside this tree (their `<style>` is a light child of
+        // that host): scoped here they reached the whole tree (an icon's `span` rule painted
+        // every span of DevTools).
+        styles.retain(|&n| doc.get_node(n).is_some_and(|x| x.attr(LocalName::from(styles::ADOPTED)).is_none()));
         // Adopted sheets cascade after the tree's own <style>s (CSSOM "final CSS style sheets").
         styles.extend(self.adopted_on.get(&host).into_iter().flatten().map(|&k| nid(k)).filter(|&n| doc.get_node(n).is_some()));
         self.scope_styles(doc, host, rid, &styles);

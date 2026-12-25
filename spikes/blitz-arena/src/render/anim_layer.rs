@@ -35,6 +35,8 @@ pub(crate) struct AnimFrame {
     /// Window px to window px before the element's transform; None: the element has no area.
     inverse: Option<[f64; 6]>,
     alpha: f32,
+    /// Where the element is this frame (anim/throttle.rs).
+    pub motion: crate::anim::throttle::Motion,
 }
 
 fn union(a: Rect, b: Rect) -> Rect {
@@ -99,7 +101,13 @@ pub(crate) fn paint(
             Recording { tolerance: 0.1, commands: cmds }.replay(&mut VelloScenePainter::new(&mut s), Affine::translate((-(at.0 as f64), -(at.1 as f64))));
             s
         };
+        let k = d.matrix.as_coeffs();
+        let at = |x: f64, y: f64| [k[0] * x + k[2] * y + k[4], k[1] * x + k[3] * y + k[5]];
+        let b = d.bounds;
+        let q = [at(b.x0, b.y0), at(b.x1, b.y0), at(b.x0, b.y1), at(b.x1, b.y1)];
+        let quad = [q[0][0], q[0][1], q[1][0], q[1][1], q[2][0], q[2][1], q[3][0], q[3][1]];
         return Some(AnimFrame {
+            motion: crate::anim::throttle::Motion { quad, alpha: d.alpha },
             rect,
             source,
             scenes: [scene(parts.below, rect), scene(parts.element, source), scene(parts.above, rect)],
@@ -157,12 +165,17 @@ pub(crate) struct AnimLayers {
     parts: [Option<(u64, wgpu::TextureView)>; 3],
     /// What the shown frame holds, if its last change was a composite of this.
     shown: Option<u64>,
+    /// The composite's bind group and the target it writes; dropped when a part changes.
+    bind: Option<(wgpu::TextureView, wgpu::BindGroup)>,
+    /// The last `render` rendered a part with vello.
+    pub rendered: bool,
 }
 
 impl AnimLayers {
     /// Forget everything (overflow, resize: the textures or the shown frame may be wrong).
     pub fn clear(&mut self) {
         self.parts = Default::default();
+        self.bind = None;
         self.shown = None;
     }
 
@@ -174,6 +187,7 @@ impl AnimLayers {
     /// Render the parts of `f` that changed. False: the shown frame already holds exactly this
     /// composite (the animation is between two visible steps).
     pub fn render(&mut self, f: &AnimFrame, vello: &mut vello::Renderer, guard: &mut FrameGuard, device: &wgpu::Device, queue: &wgpu::Queue) -> Result<bool, vello::Error> {
+        self.rendered = false;
         let hasher = foldhash::fast::FixedState::default();
         let mut all = hasher.build_hasher();
         for v in [f.rect, f.source] {
@@ -200,6 +214,8 @@ impl AnimLayers {
             let base_color = if i == 0 { Color::WHITE } else { Color::TRANSPARENT };
             let params = vello::RenderParams { base_color, width: size.2, height: size.3, antialiasing_method: vello::AaConfig::Area };
             self.parts[i] = None;
+            self.bind = None;
+            self.rendered = true;
             guard.render(vello, device, queue, scene, &view, &params, Part::Items)?;
             self.parts[i] = Some((hash, view));
         }
@@ -233,14 +249,18 @@ impl AnimLayers {
         }
         queue.write_buffer(&gpu.uniform, 0, &bytes);
         let view = |binding, v| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) };
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("sarko-anim"),
-            layout: &gpu.pipeline.get_bind_group_layout(0),
-            entries: &[view(0, below), view(1, element), view(2, above), view(3, target), wgpu::BindGroupEntry { binding: 4, resource: gpu.uniform.as_entire_binding() }],
-        });
+        if self.bind.as_ref().is_none_or(|(t, _)| t != target) {
+            let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("sarko-anim"),
+                layout: &gpu.pipeline.get_bind_group_layout(0),
+                entries: &[view(0, below), view(1, element), view(2, above), view(3, target), wgpu::BindGroupEntry { binding: 4, resource: gpu.uniform.as_entire_binding() }],
+            });
+            self.bind = Some((target.clone(), bind));
+        }
+        let Some((_, bind)) = &self.bind else { return };
         let mut pass = enc.begin_compute_pass(&Default::default());
         pass.set_pipeline(&gpu.pipeline);
-        pass.set_bind_group(0, &bind, &[]);
+        pass.set_bind_group(0, bind, &[]);
         pass.dispatch_workgroups(r.2.div_ceil(8), r.3.div_ceil(8), 1);
     }
 }

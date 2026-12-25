@@ -1,5 +1,6 @@
-//! GPU colour conversion for hardware-decoded MSE video: the D3D11 video processor turns the
-//! decoder's NV12 texture (padded, e.g. 1920x1088) into a BGRA texture of the displayed size,
+//! GPU colour conversion and scaling for hardware-decoded video: the D3D11 video processor turns
+//! the decoder's NV12 texture (MSE; padded, e.g. 1920x1088) or the source reader's BGRA texture
+//! (files) into a BGRA texture of the displayed size,
 //! which is copied to a staging texture and read back for the renderer. Runs on the player
 //! thread, outside arenas; every object is created from the decoder's own device.
 // ponytail: the frame is read back to system memory (~8 MB at 1080p) because the renderer takes
@@ -31,9 +32,9 @@ const YCBCR_709_LIMITED: u32 = 1 << 2 | 1 << 4;
 const YCBCR_601_LIMITED: u32 = 1 << 4;
 
 impl Vp {
-    /// A converter from the `crop` picture of `input` NV12 frames on `dev` to BGRA frames of
-    /// `output` size (scaled on the GPU).
-    pub fn new(dev: &ID3D11Device, input: (u32, u32), crop: (u32, u32), output: (u32, u32)) -> Option<Vp> {
+    /// A converter from the `crop` picture of `input` frames on `dev` (NV12, or BGRA when `rgb`)
+    /// to BGRA frames of `output` size (scaled on the GPU).
+    pub fn new(dev: &ID3D11Device, input: (u32, u32), crop: (u32, u32), output: (u32, u32), rgb: bool) -> Option<Vp> {
         // SAFETY: plain D3D11 object creation on a live device; descriptors are fully initialised.
         unsafe {
             let ctx = dev.GetImmediateContext().ok()?;
@@ -77,7 +78,7 @@ impl Vp {
             };
             let mut ov = None;
             vdev.CreateVideoProcessorOutputView(&out, &en, &ovd, Some(&mut ov)).ok()?;
-            let matrix = if crop.1 >= 720 { YCBCR_709_LIMITED } else { YCBCR_601_LIMITED };
+            let matrix = if rgb { 0 } else if crop.1 >= 720 { YCBCR_709_LIMITED } else { YCBCR_601_LIMITED };
             vctx.VideoProcessorSetStreamColorSpace(&vp, 0, &D3D11_VIDEO_PROCESSOR_COLOR_SPACE { _bitfield: matrix });
             vctx.VideoProcessorSetOutputColorSpace(&vp, &D3D11_VIDEO_PROCESSOR_COLOR_SPACE { _bitfield: 0 });
             vctx.VideoProcessorSetStreamFrameFormat(&vp, 0, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);

@@ -28,7 +28,7 @@
 pub mod os;
 pub mod selftest;
 
-use crate::engine::{App, CHROME_H, Root, outside_copy};
+use crate::engine::{App, chrome_h, Root, outside_copy};
 use crate::input::{CursorIcon, Mods};
 use crate::js::{self, Arg, Ret};
 use blitz_dom::{BaseDocument, NodeId};
@@ -137,7 +137,7 @@ fn tab_id(app: &App) -> u64 {
 /// Window CSS px to the page's client CSS px.
 fn client(app: &App, (x, y): (f32, f32)) -> (f32, f32) {
     let (x, y) = app.page_xy(x, y);
-    (x, y - CHROME_H as f32)
+    (x, y - chrome_h() as f32)
 }
 
 fn mods_json(m: Mods) -> String {

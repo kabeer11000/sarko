@@ -1,7 +1,7 @@
 //! HTML of the chrome bar and its popups (menus, find bar, tooltip), with the theme CSS and
 //! the icons (inline SVG paths drawn for sarko; no third-party artwork).
 
-use super::{MenuKind, Shell, is_loading};
+use super::{MenuKind, Shell};
 use crate::engine::{App, State, esc, mb};
 
 /// Theme colours: (name, light, dark). Emitted as CSS custom properties.
@@ -52,6 +52,7 @@ fn path(name: &str) -> &'static str {
         "win-restore" => "M5.5 3.5h7v7M3.5 5.5h7v7h-7z",
         "win-close" => "M3.5 3.5l9 9M12.5 3.5l-9 9",
         "gear" => "M8 5.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8zM8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1",
+        "update" => "M8 2.2a5.8 5.8 0 1 0 0 11.6A5.8 5.8 0 0 0 8 2.2zM8 11V5.4M5.6 7.6 8 5.2l2.4 2.4",
         "star" | "star-on" => "M8 2.2l1.75 3.6 3.95.55-2.85 2.75.7 3.9L8 11.15 4.45 13l.7-3.9L2.3 6.35l3.95-.55z",
         "tab" => "M2.5 4h11v8.5h-11zM2.5 6.8h11",
         "download" => "M8 2.5v8M4.6 7.2 8 10.6l3.4-3.4M3 13.5h10",
@@ -109,19 +110,25 @@ fn reserved() -> f32 {
     if super::frame::active() { 3.0 * super::frame::BUTTON_W + super::frame::MIN_DRAG } else { 0.0 }
 }
 
-/// Tab strip geometry (CSS px): (first x, tab width, first visible, visible count, overflow).
+/// Width of a pinned tab (CSS px).
+const PIN_W: f32 = 40.0;
+
+/// Tab strip geometry (CSS px): (first x, tab width, first visible, visible count, overflow)
+/// of the unpinned tabs; pinned ones sit left of `first x` and never scroll.
 fn strip(app: &App, wc: f32) -> (f32, f32, usize, usize, bool) {
-    let n = app.tabs.len().max(1);
-    let avail = (wc - 8.0 - 44.0 - reserved()).max(60.0);
+    let p = app.shell.pinned.min(app.tabs.len());
+    let n = (app.tabs.len() - p).max(1);
+    let x0 = 8.0 + p as f32 * PIN_W;
+    let avail = (wc - x0 - 44.0 - reserved()).max(60.0);
     let tw = (avail / n as f32).clamp(64.0, 232.0);
     if tw * n as f32 <= avail + 0.5 {
-        return (8.0, tw, 0, n, false);
+        return (x0, tw, p, n, false);
     }
     let avail = avail - 56.0; // scroll arrows
     let tw = 64f32.max(avail / (avail / 120.0).floor().max(1.0));
     let visible = ((avail / tw).floor() as usize).max(1);
-    let first = app.shell.tab_scroll.min(n.saturating_sub(visible));
-    (8.0, tw, first, visible, true)
+    let first = p + app.shell.tab_scroll.saturating_sub(p).min(n.saturating_sub(visible));
+    (x0, tw, first, visible, true)
 }
 
 /// Right edge of the strip's last control (the new-tab button), CSS px: the caption starts there.
@@ -155,12 +162,18 @@ fn window_buttons(sh: &Shell) -> String {
 /// Left edge and width of tab i in the strip (CSS px), for tooltips and drags.
 pub fn tab_x(app: &App, wc: f32, i: usize) -> (f32, f32) {
     let (x0, tw, first, ..) = strip(app, wc);
+    if i < app.shell.pinned {
+        return (8.0 + i as f32 * PIN_W, PIN_W);
+    }
     (x0 + (i as f32 - first as f32) * tw, tw)
 }
 
 /// Tab index under strip x (CSS px), clamped to the visible range (drag target).
 pub fn tab_at(app: &App, wc: f32, x: f32) -> usize {
     let (x0, tw, first, visible, _) = strip(app, wc);
+    if x < x0 && app.shell.pinned > 0 {
+        return (((x - 8.0) / PIN_W).max(0.0) as usize).min(app.shell.pinned - 1);
+    }
     let k = ((x - x0) / tw).floor().max(0.0) as usize;
     (first + k.min(visible - 1)).min(app.tabs.len() - 1)
 }
@@ -170,6 +183,8 @@ pub fn scroll_to_active(app: &mut App, wc: f32) {
     let (_, _, first, visible, overflow) = strip(app, wc);
     if !overflow {
         app.shell.tab_scroll = 0;
+    } else if app.active < app.shell.pinned {
+        // pinned tabs are always visible
     } else if app.active < first {
         app.shell.tab_scroll = app.active;
     } else if app.active >= first + visible {
@@ -179,7 +194,7 @@ pub fn scroll_to_active(app: &mut App, wc: f32) {
     }
 }
 
-fn ellipsize(s: &str, max: usize) -> String {
+pub(super) fn ellipsize(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
         return s.to_string();
     }
@@ -191,7 +206,7 @@ fn ellipsize(s: &str, max: usize) -> String {
 /// Favicon of tab i: spinner, fetched icon, or a letter tile.
 fn tab_icon(app: &App, i: usize) -> String {
     let t = &app.tabs[i];
-    if is_loading(t) {
+    if app.busy(i) {
         return spinner(&app.shell);
     }
     if t.url().starts_with("sarko:") {
@@ -229,16 +244,20 @@ fn scheme(url: &str) -> (&'static str, &'static str, &'static str) {
 pub fn bar(app: &App, wc: f32) -> String {
     let sh = &app.shell;
     let hov = |id: &str| if sh.hover.as_deref() == Some(id) { " hov" } else { "" };
-    let (x0, tw, first, visible, overflow) = strip(app, wc);
+    let (_, tw, first, visible, overflow) = strip(app, wc);
     let mut tabs = String::new();
     let max_chars = ((tw - 62.0) / 6.4).max(1.0) as usize;
-    for i in first..(first + visible).min(app.tabs.len()) {
+    let pinned = sh.pinned.min(app.tabs.len());
+    for i in (0..pinned).chain(first..(first + visible).min(app.tabs.len())) {
         let t = &app.tabs[i];
         let mut class = String::from("tab");
         if i == app.active {
             class += " active";
         } else if sh.hover.as_deref().and_then(super::tab_of) == Some(i) {
             class += " hov";
+        }
+        if i < pinned {
+            class += " pin";
         }
         let asleep = matches!(t.state, State::Asleep(_));
         if asleep {
@@ -248,12 +267,16 @@ pub fn bar(app: &App, wc: f32) -> String {
             class += " drag";
         }
         let zz = if asleep { format!("<span class='zz'>{}</span>", icon("moon", colour(sh, "muted"), 12)) } else { String::new() };
-        let show_x = i == app.active || tw >= 100.0;
+        let show_x = i >= pinned && (i == app.active || tw >= 100.0);
         let x = if show_x {
             format!("<span class='x{}' id='close-{i}'>{}</span>", hov(&format!("close-{i}")), icon("close", colour(sh, "muted"), 14))
         } else {
             String::new()
         };
+        if i < pinned {
+            tabs += &format!("<div class='{class}' id='tab-{i}'><span class='ic' id='icon-{i}'>{}</span></div>", tab_icon(app, i));
+            continue;
+        }
         tabs += &format!(
             "<div class='{class}' id='tab-{i}'><span class='ic' id='icon-{i}'>{}</span>{zz}<span class='t' id='tab-{i}-t'>{}</span>{x}</div>",
             tab_icon(app, i),
@@ -276,11 +299,17 @@ pub fn bar(app: &App, wc: f32) -> String {
     };
 
     let tab = &app.tabs[app.active];
-    let loading = is_loading(tab);
+    let loading = app.busy(app.active);
     let text = colour(sh, "text");
     let off = |on: bool| if on { "" } else { " off" };
     let (url_html, url_class) = match &app.edit {
-        Some(e) if sh.select_all && !e.is_empty() => (format!("<span class='selall'>{}</span><span class='caret'></span>", esc(e)), "edit"),
+        Some(e) if app.url_selection().is_some() => {
+            let (a, b) = app.url_selection().unwrap_or_default();
+            let part = |from: usize, n: usize| esc(&e.chars().skip(from).take(n).collect::<String>());
+            let caret = "<span class='caret'></span>";
+            let (before, after) = if !sh.select_all && sh.caret == a { (caret, "") } else { ("", caret) };
+            (format!("{}{before}<span class='selall'>{}</span>{after}{}", part(0, a), part(a, b - a), part(b, usize::MAX)), "edit")
+        }
         Some(e) if !sh.omni.inline.is_empty() => (format!("{}<span class='selall'>{}</span>", esc(e), esc(&sh.omni.inline)), "edit"),
         Some(e) if e.is_empty() => (format!("<span class='caret'></span><span class='ph'>{}</span>", esc(&placeholder(app))), "edit"),
         Some(e) => {
@@ -311,16 +340,6 @@ pub fn bar(app: &App, wc: f32) -> String {
     } else {
         String::new()
     };
-    let status = match &app.hover {
-        Some(h) => esc(h),
-        None => esc(&app.status_line()),
-    };
-    let errors = tab.root().map_or(0, |r| r.js.errors);
-    let errors = if errors > 0 {
-        format!("<span class='err{}' id='errors'>{} JS error{}</span>", hov("errors"), errors, if errors == 1 { "" } else { "s" })
-    } else {
-        String::new()
-    };
     let reload = if loading { ("stop", "stop") } else { ("reload", "reload") };
     let star = if app.edit.is_none() && super::profile::recordable(tab.url()) {
         let on = sh.profile.bookmarked(tab.url());
@@ -329,10 +348,7 @@ pub fn bar(app: &App, wc: f32) -> String {
     } else {
         String::new()
     };
-    let progress = match load_progress(app) {
-        Some(p) => format!("<div class='prog' style='width:{:.1}%'></div>", p * 100.0),
-        None => String::new(),
-    };
+    let progress = sh.loads.get(&tab.id).map_or(String::new(), |b| format!("<div class='prog' style='width:{:.1}%;opacity:{:.2}'></div>", b.value * 100.0, b.opacity()));
     let dl = match super::downloads::summary() {
         (false, ..) => String::new(),
         (true, running, frac) => {
@@ -341,11 +357,16 @@ pub fn bar(app: &App, wc: f32) -> String {
             format!("<span class='btn{}' id='dl'>{}{bar}</span>", hov("dl"), icon("download", ink, 16))
         }
     };
-    let info = if sh.settings.bookmarks_bar { bookmarks_bar(app) } else { format!("<div class=\"info\"><span class=\"status\">{status}</span>{errors}</div>") };
+    let update = if crate::update::ready() {
+        format!("<span class='upd{}' id='update'>{}<span>Update</span></span>", hov("update"), icon("update", colour(sh, "accent"), 16))
+    } else {
+        String::new()
+    };
+    let info = if sh.settings.bookmarks_bar { bookmarks_bar(app) } else { String::new() };
     format!(
         r#"<html><head><style>{base}
 body {{ background: var(--strip); }}
-.tabs {{ display: flex; height: 38px; align-items: flex-end; padding: 0 0 0 {x0}px; position: relative }}
+.tabs {{ display: flex; height: 38px; align-items: flex-end; padding: 0 0 0 8px; position: relative }}
 .wb {{ position: absolute; right: 0; top: 0; display: flex }}
 .w {{ width: 46px; height: 38px; display: flex; align-items: center; justify-content: center }}
 .w.hov {{ background: var(--btn-hover) }}
@@ -354,6 +375,8 @@ body {{ background: var(--strip); }}
 #win-close.down {{ background: #b22a1d }}
 .tab {{ width: {tw}px; height: 32px; border-radius: 8px 8px 0 0; display: flex; align-items: center;
   padding: 0 6px 0 10px; box-sizing: border-box; white-space: nowrap; overflow: hidden; color: var(--muted); flex-shrink: 0 }}
+.tab.pin {{ width: 40px; flex-shrink: 0; justify-content: center; padding: 0 }}
+.tab.pin .ic {{ margin: 0 }}
 .tab.hov {{ background: var(--tab-hover) }}
 .tab.active {{ background: var(--tab); color: var(--text) }}
 .tab.drag {{ background: var(--sel) }}
@@ -377,34 +400,33 @@ body {{ background: var(--strip); }}
 .scheme {{ display: flex; align-items: center; margin-right: 8px; flex-shrink: 0 }}
 .slabel {{ margin-left: 4px; font-size: 12px }}
 .dim {{ color: var(--muted) }}
+.ut {{ overflow: hidden; min-width: 0 }}
 .selall {{ background: var(--sel) }}
 .caret {{ display: inline-block; width: 1px; height: 16px; background: var(--text); margin: 0 0 -3px 0 }}
 .badge {{ font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 9px; padding: 0 7px; margin-left: 8px }}
 .badge.hov {{ background: var(--btn-hover) }}
-.info {{ height: 18px; background: var(--info); border-bottom: 1px solid var(--line); box-sizing: border-box;
-  display: flex; align-items: center; padding: 0 10px; font-size: 11px; color: var(--muted); white-space: nowrap }}
-.status {{ flex: 1; overflow: hidden }}
-.err {{ color: var(--warn); margin-left: 12px }}
-.err.hov {{ text-decoration: underline }}
 .ph {{ color: var(--muted) }}
 .star {{ margin-left: auto; padding-left: 8px; display: flex; flex-shrink: 0 }}
 .star.hov {{ opacity: 0.7 }}
-.bar {{ position: relative }}
-.prog {{ position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent) }}
+.bar {{ position: relative; box-sizing: border-box; border-bottom: 1px solid var(--line) }}
+.prog {{ position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent) }}
 #dl {{ position: relative }}
+.upd {{ display: flex; align-items: center; height: 26px; padding: 0 10px 0 7px; margin-right: 4px; border-radius: 13px;
+  border: 1px solid var(--accent); color: var(--accent); font-weight: 600; flex-shrink: 0 }}
+.upd span {{ margin-left: 5px }}
+.upd.hov {{ background: var(--btn-hover) }}
 .dlbar {{ position: absolute; left: 6px; right: 6px; bottom: 3px; height: 2px; background: var(--line) }}
 .dlbar span {{ display: block; height: 2px; background: var(--accent) }}
-.bmbar {{ padding: 0 4px }}
-.bmi {{ display: flex; align-items: center; height: 16px; padding: 0 6px; border-radius: 4px; margin-right: 2px; color: var(--text); max-width: 160px; overflow: hidden }}
+.bmbar {{ display: flex; height: 28px; align-items: center; padding: 0 6px; background: var(--bar); border-bottom: 1px solid var(--line); box-sizing: border-box; overflow: hidden }}
+.bmi {{ display: flex; align-items: center; height: 22px; white-space: nowrap; padding: 0 6px; border-radius: 4px; margin-right: 2px; color: var(--text); max-width: 160px; overflow: hidden }}
 .bmi.hov {{ background: var(--btn-hover) }}
 .bmi img, .bmi svg {{ margin-right: 4px; flex-shrink: 0 }}
-.bmhint {{ flex: 1; text-align: right; overflow: hidden }}
 </style></head><body>
 <div class="tabs" id="strip">{tabs}{arrows}<span class="btn{new_hov}" id="new">{plus}</span>{winb}</div>
 <div class="bar">
 <span class="btn{back_off}{back_hov}" id="back">{back}</span><span class="btn{fwd_off}{fwd_hov}" id="fwd">{fwd}</span><span class="btn{rl_hov}" id="{rl_id}">{rl}</span>
-<div id="url" class="{url_class}"><span class="scheme">{sicon}{slabel}</span>{url_html}{zoom_badge}{star}</div>
-{dl}<span class="btn{hib_hov}" id="hib">{moon}</span><span class="btn{panel_on}{panel_hov}" id="panel">{pulse}</span><span class="btn{menu_on}{menu_hov}" id="menu">{dots}</span>{progress}
+<div id="url" class="{url_class}"><span class="scheme">{sicon}{slabel}</span><span class="ut">{url_html}</span>{zoom_badge}{star}</div>
+{dl}{update}<span class="btn{hib_hov}" id="hib">{moon}</span><span class="btn{panel_on}{panel_hov}" id="panel">{pulse}</span><span class="btn{menu_on}{menu_hov}" id="menu">{dots}</span>{progress}
 </div>
 {info}
 </body></html>"#,
@@ -431,98 +453,6 @@ body {{ background: var(--strip); }}
         menu_hov = hov("menu"),
         dots = icon("dots", text, 16),
     )
-}
-
-/// Menu entries: (id, label, shortcut, enabled); id "" is a separator.
-fn entries(app: &App, kind: MenuKind) -> Vec<(String, String, &'static str, bool)> {
-    let e = |id: &str, label: &str, key: &'static str, on: bool| (id.to_string(), label.to_string(), key, on);
-    let sep = || (String::new(), String::new(), "", true);
-    let others_live = app.tabs.iter().enumerate().any(|(j, t)| j != app.active && matches!(t.state, State::Live(_)));
-    let reopen = !app.shell.closed.is_empty();
-    match kind {
-        MenuKind::Tab(i) => {
-            let t = &app.tabs[i];
-            let asleep = matches!(t.state, State::Asleep(_));
-            let mut v = vec![e(&format!("m-reload-{i}"), "Reload", if i == app.active { "Ctrl+R" } else { "" }, true), e(&format!("m-dup-{i}"), "Duplicate", "", true)];
-            v.push(sep());
-            if asleep {
-                v.push(e(&format!("m-wake-{i}"), "Wake tab", "", true));
-            } else if i == app.active {
-                v.push(e("m-roundtrip", "Hibernate and revive", "Ctrl+Alt+H", !is_loading(t)));
-            } else {
-                v.push(e(&format!("m-sleep-{i}"), "Hibernate tab", "", matches!(t.state, State::Live(_)) && !is_loading(t)));
-            }
-            v.push(e("m-sleep-bg", "Hibernate background tabs", "Ctrl+Shift+H", others_live));
-            v.push(sep());
-            v.push(e(&format!("m-close-{i}"), "Close tab", if i == app.active { "Ctrl+W" } else { "" }, true));
-            v.push(e(&format!("m-others-{i}"), "Close other tabs", "", app.tabs.len() > 1));
-            v.push(e("m-reopen", "Reopen closed tab", "Ctrl+Shift+T", reopen));
-            v
-        }
-        MenuKind::Strip => vec![e("m-new", "New tab", "Ctrl+T", true), e("m-reopen", "Reopen closed tab", "Ctrl+Shift+T", reopen), sep(), e("m-sleep-bg", "Hibernate background tabs", "Ctrl+Shift+H", others_live)],
-        MenuKind::Main => vec![
-            e("m-new", "New tab", "Ctrl+T", true),
-            e("m-reopen", "Reopen closed tab", "Ctrl+Shift+T", reopen),
-            sep(),
-            e("m-history", "History", "Ctrl+H", true),
-            e("m-downloads", "Downloads", "Ctrl+J", true),
-            e("m-bookmarks", "Bookmarks", "Ctrl+Shift+O", true),
-            e("m-star", if app.shell.profile.bookmarked(app.tabs[app.active].url()) { "Remove bookmark" } else { "Bookmark this tab" }, "Ctrl+D", super::profile::recordable(app.tabs[app.active].url())),
-            e("m-bmbar", if app.shell.settings.bookmarks_bar { "Hide bookmarks bar" } else { "Show bookmarks bar" }, "Ctrl+Shift+B", true),
-            sep(),
-            e("m-roundtrip", "Hibernate and revive this tab", "Ctrl+Alt+H", !is_loading(&app.tabs[app.active])),
-            e("m-sleep-bg", "Hibernate background tabs", "Ctrl+Shift+H", others_live),
-            sep(),
-            e("m-find", "Find in page", "Ctrl+F", true),
-            e("m-zoom-out", "Zoom out", "Ctrl+-", true),
-            e("m-zoom-in", "Zoom in", "Ctrl++", true),
-            e("m-zoom-reset", &format!("Reset zoom ({:.0}%)", app.zoom() * 100.0), "Ctrl+0", (app.zoom() - app.shell.settings.zoom).abs() > 0.001),
-            sep(),
-            e("m-panel", if app.shell.panel { "Hide diagnostics" } else { "Diagnostics and console" }, "F12", true),
-            e("m-diag", "Copy diagnostics", "", true),
-            e("m-theme", if app.shell.dark { "Light theme" } else { "Dark theme" }, "", true),
-            e("m-hud", if app.shell.settings.hud { "Hide debug HUD" } else { "Debug HUD" }, "Ctrl+Shift+F", true),
-            e("m-settings", "Settings", "Ctrl+,", true),
-        ],
-    }
-}
-
-/// Menu document and its height (CSS px).
-pub fn menu(app: &App, kind: MenuKind) -> (String, f32) {
-    let sh = &app.shell;
-    let mut items = String::new();
-    let mut h = 10.0;
-    for (id, label, key, on) in entries(app, kind) {
-        if id.is_empty() {
-            items += "<div class='sep'></div>";
-            h += 9.0;
-            continue;
-        }
-        let class = if !on {
-            "item off"
-        } else if sh.hover.as_deref() == Some(id.as_str()) {
-            "item hov"
-        } else {
-            "item"
-        };
-        let id = if on { id } else { format!("off-{id}") };
-        items += &format!("<div class='{class}' id='{id}'><span class='l'>{}</span><span class='k'>{key}</span></div>", esc(&label));
-        h += 28.0;
-    }
-    let html = format!(
-        r#"<html><head><style>{base}
-html, body {{ background: var(--pop); height: 100% }}
-body {{ border: 1px solid var(--line); box-sizing: border-box; padding: 4px 0 }}
-.item {{ height: 28px; display: flex; align-items: center; padding: 0 14px; font-size: 12.5px }}
-.item.hov {{ background: var(--btn-hover) }}
-.item.off {{ color: var(--faint) }}
-.l {{ flex: 1 }}
-.k {{ color: var(--muted); font-size: 11.5px }}
-.sep {{ height: 1px; background: var(--line); margin: 4px 0 }}
-</style></head><body>{items}</body></html>"#,
-        base = base_css(sh)
-    );
-    (html, h)
 }
 
 pub fn find_bar(app: &App, f: &super::find::Find) -> String {
@@ -595,25 +525,23 @@ fn placeholder(app: &App) -> String {
     format!("Search {engine} or type a URL")
 }
 
-/// Load progress of the active tab, 0..1, None when it is not loading. The document request
-/// counts for the first 30%, the sub-resources (pending vs the most seen pending) for the rest.
-fn load_progress(app: &App) -> Option<f64> {
-    let t = &app.tabs[app.active];
-    if !is_loading(t) {
-        return None;
-    }
-    if t.doc_req.is_some() {
-        return Some(0.12 + (app.shell.spin % 12) as f64 * 0.01);
-    }
-    let max = app.shell.load_max.get(&t.id).copied().unwrap_or(t.pending).max(t.pending).max(1);
-    Some(0.3 + 0.7 * (1.0 - t.pending as f64 / max as f64))
+/// The status bubble: a hovered link's address, or a short message.
+pub fn bubble(app: &App, text: &str) -> String {
+    format!(
+        r#"<html><head><style>{base}
+html, body {{ background: var(--info); height: 100% }}
+body {{ border-top: 1px solid var(--line); border-right: 1px solid var(--line); box-sizing: border-box; border-radius: 0 6px 0 0;
+  padding: 2px 8px; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden }}
+</style></head><body>{}</body></html>"#,
+        esc(text),
+        base = base_css(&app.shell)
+    )
 }
 
-/// The bookmarks bar, in the status row's place (the chrome height is fixed): one chip per
-/// bookmark, the hovered link's URL at the right.
+/// The bookmarks bar, a row under the toolbar: one chip per bookmark.
 fn bookmarks_bar(app: &App) -> String {
     let sh = &app.shell;
-    let mut out = String::from("<div class='info bmbar'>");
+    let mut out = String::from("<div class='bmbar'>");
     for (k, b) in sh.profile.bookmarks.iter().enumerate().take(30) {
         let id = format!("bm-{k}");
         let ic = match super::favicon::src(&sh.icons, &b.url) {
@@ -627,6 +555,5 @@ fn bookmarks_bar(app: &App) -> String {
     if sh.profile.bookmarks.is_empty() {
         out += "<span>Bookmarks appear here: press Ctrl+D or the star to add one.</span>";
     }
-    let hint = app.hover.as_deref().map(esc).unwrap_or_default();
-    out + &format!("<span class='bmhint'>{hint}</span></div>")
+    out + "</div>"
 }

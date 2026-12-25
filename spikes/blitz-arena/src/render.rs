@@ -129,6 +129,8 @@ pub struct Renderer {
     pub partial_frames: u64,
     /// Of those, composited animation frames (render/anim_layer.rs).
     pub composited_frames: u64,
+    /// The element of the last composited frame, until the browser takes it (anim/throttle.rs).
+    pub motion: Option<crate::anim::throttle::Motion>,
     /// Last frames of hibernated tabs (render/last.rs).
     kept: Vec<last::Last>,
 }
@@ -261,7 +263,7 @@ impl Renderer {
             Backend::Cpu(_) => "cpu (vello_cpu)",
             Backend::Scene(_) => "scene (rastered by the broker)",
         };
-        let mut r = Renderer { stats: FrameStats::default(), last: FrameStats::default(), render_last: RenderTimes::default(), backend, mirror: Default::default(), fx: Default::default(), frame: Vec::new(), w, h, scale: 1.0, name, partial_frame: false, partial_frames: 0, composited_frames: 0, kept: Vec::new() };
+        let mut r = Renderer { stats: FrameStats::default(), last: FrameStats::default(), render_last: RenderTimes::default(), backend, mirror: Default::default(), fx: Default::default(), frame: Vec::new(), w, h, scale: 1.0, name, partial_frame: false, partial_frames: 0, composited_frames: 0, motion: None, kept: Vec::new() };
         r.frame = r.new_frame();
         r
     }
@@ -637,6 +639,7 @@ impl Renderer {
                 let a = anim_layer::paint(doc, scale, (x, y, w, h), dmg, node, grow * scale, &self.mirror, &self.fx, jobs, keeps)?;
                 g.anim_rect = Some(((x, y, w, h), a.rect));
                 g.painted.push((x, y, w, h));
+                self.motion = Some(a.motion);
                 g.frame.anim = Some(a);
                 Some(())
             });

@@ -30,3 +30,9 @@ spikes/spidermonkey-arena/fromsource/target/
 
 # Quality-gate site archives (recorded responses, large; scripts/gate/replay.mjs)
 /site-archives/
+
+# Pinned third-party downloads (scripts/fetch-devtools.sh)
+/.fetched/
+
+# Python bytecode
+__pycache__/

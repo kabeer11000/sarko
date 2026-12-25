@@ -33,6 +33,8 @@ pub(crate) struct Styles {
     carried: HashMap<u64, Vec<u64>>,
     /// piece key -> (carrier element, css)
     canon: HashMap<u64, (u64, String)>,
+    /// The last promotion left a piece whose carrier is out of the document.
+    pub(super) orphaned: bool,
 }
 
 /// Deterministic across processes (keys and attribute names live in the arena).
@@ -49,7 +51,11 @@ const PREFIX: &str = "sarko-c-";
 /// Set on a `<slot>` while it has assigned nodes: its children are then the page's, which the
 /// tree's own rules must not match (fallback content is the tree's, and they do).
 pub(super) const ASSIGNED: &str = "sarko-assigned";
-const NOT_SLOTTED: &str = ":not(:where([sarko-assigned] > *, [sarko-assigned] > * *))";
+/// A slotted node, or one inside it. Descendants stop at a shadow tree within the slotted
+/// content: that tree's own nodes are not the outer page's, and its rules must reach them (a
+/// component slotted into another lost its whole shadow style: DevTools' panes and tabs).
+/// ponytail: a tree inside slotted content can style what is slotted deeper in its own slots.
+const NOT_SLOTTED: &str = ":not(:where([sarko-assigned] > *, [sarko-assigned] > * *:not([sarko-assigned] > * sarko-shadow-root *)))";
 
 /// `sel` with `NOT_SLOTTED` on its subject: before the last compound's pseudo-element, if any.
 fn not_slotted(sel: &str) -> String {
@@ -118,7 +124,11 @@ impl Shadow {
             let mut out = String::new();
             let mut carried = Vec::new();
             if !need.is_empty() {
-                let pieces = scope_css(&text, &attr_name(h), &tag);
+                // A custom element's tag names its component. Any other host (`div`) shares its
+                // tag with the rest of the page: `:host` also asks for the sheet's attribute,
+                // which `sync_scope_attrs` sets on such hosts.
+                let sel = if tag.contains('-') { tag.clone() } else { format!("{tag}:where([{}])", attr_name(h)) };
+                let pieces = scope_css(&text, &attr_name(h), &sel);
                 for i in need {
                     out.push_str(&pieces[i]);
                     carried.push(keys[i]);
@@ -131,6 +141,9 @@ impl Shadow {
             set_text(doc, st, &out);
         }
         sync_scope_attrs(doc, rid, &sheets);
+        if !tag.contains('-') {
+            sync_scope_attrs(doc, nid(host), &sheets);
+        }
     }
 }
 
@@ -158,6 +171,7 @@ impl Shadow {
         let s = &self.styles;
         let lost: Vec<u64> = s.canon.iter().filter(|&(&key, &(c, _))| !s.carries(doc, c, key)).map(|(&key, _)| key).collect();
         if lost.is_empty() {
+            self.styles.orphaned = false;
             return;
         }
         let alive = |e: u64| doc.get_node(nid(e)).is_some();
@@ -176,6 +190,7 @@ impl Shadow {
         // ponytail: a linear scan of `wants` per lost piece, repeated on each detach while a
         // carrier stays disconnected without an heir; index `wants` by piece key if a page
         // keeps many such carriers.
+        let lost_len = lost.len();
         for key in lost {
             match s.wants.iter().find(|&(&e, &(_, keys, host))| keys.contains(&key) && heir_ok(e, host)) {
                 Some((&e, &(_, keys, _))) => moves.push((key, e, keys)),
@@ -184,7 +199,9 @@ impl Shadow {
                 None => {}
             }
         }
+        let orphaned = lost_len > moves.len() + freed.len();
         let s = &mut self.styles;
+        s.orphaned = orphaned;
         if !freed.is_empty() {
             for key in &freed {
                 s.canon.remove(key);

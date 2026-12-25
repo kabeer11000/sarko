@@ -16,7 +16,19 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 
-pub const CHROME_H: usize = 94;
+pub const CHROME_H: usize = 76;
+/// The bookmarks bar, a row under the toolbar when shown (browser only).
+pub const BOOKMARKS_H: usize = 28;
+static BOOKMARKS_BAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_bookmarks_bar(on: bool) {
+    BOOKMARKS_BAR.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Height of the browser chrome above the page as it is now (CSS px).
+pub fn chrome_h() -> usize {
+    CHROME_H + if BOOKMARKS_BAR.load(std::sync::atomic::Ordering::Relaxed) { BOOKMARKS_H } else { 0 }
+}
 pub const HOME: &str = "about:blitz";
 /// A tab not visible for this long is throttled as hidden (App::throttled). Slack for embedders
 /// that mark visible views once per turn.
@@ -222,7 +234,7 @@ it, or close the window and start again: tabs come back from their snapshots.</p
 <p><kbd>Ctrl+L</kbd> address bar · <kbd>Ctrl+T</kbd> new tab · <kbd>Ctrl+W</kbd> close ·
 <kbd>Ctrl+Shift+T</kbd> reopen · <kbd>Ctrl+Tab</kbd> / <kbd>Ctrl+1..9</kbd> switch ·
 <kbd>Alt+Left/Right</kbd> back/forward · <kbd>F5</kbd> reload · <kbd>Ctrl+F</kbd> find ·
-<kbd>Ctrl +/-/0</kbd> zoom · <kbd>F12</kbd> diagnostics and console ·
+<kbd>Ctrl +/-/0</kbd> zoom · <kbd>F12</kbd> developer tools · <kbd>Shift+F12</kbd> diagnostics ·
 <kbd>Ctrl+Shift+H</kbd> hibernate background tabs. Right-click a tab for hibernate/wake.</p>
 </div></body></html>"#;
 
@@ -270,7 +282,7 @@ pub struct App {
 impl App {
     pub fn view(&self) -> (u32, u32) {
         let panel = self.shell.panel_px(self.ui_scale());
-        (self.w as u32, (self.h.saturating_sub(CHROME_H + panel)).max(1) as u32)
+        (self.w as u32, (self.h.saturating_sub(chrome_h() + panel)).max(1) as u32)
     }
 
     /// Device pixels per CSS pixel: the renderer's (monitor DPI / 96), 1 without one.
@@ -390,7 +402,12 @@ impl App {
             if mode != net::CacheMode::Default {
                 headers.push(mode.header());
             }
-            self.fetcher.start_kind_with(self.tabs[i].id, id, url, "GET".into(), None, headers, "document");
+            if crate::stream::mode() == crate::stream::Mode::Off {
+                self.fetcher.start_kind_with(self.tabs[i].id, id, url, "GET".into(), None, headers, "document");
+            } else {
+                self.fetcher.start_streaming(self.tabs[i].id, id, url, "GET".into(), None, headers, "document");
+            }
+            self.start_load(i, id);
         }
         self.chrome_dirty = true;
     }
@@ -415,13 +432,20 @@ impl App {
 
     pub fn document_arrived(&mut self, i: usize, res: &Result<net::Response, String>) {
         let tab_id = self.tabs[i].id;
+        // stream.rs: `res` is the prefix of a document still arriving. A preview it replaces
+        // is never a back/forward page.
+        let preview = std::mem::take(&mut self.tabs[i].load.preview_next);
+        let was_preview = std::mem::replace(&mut self.tabs[i].load.previewing, preview);
+        // A user who scrolled the preview stays there.
+        let scroll = if was_preview { self.tabs[i].root().map_or(0.0, |r| r.scroll) } else { 0.0 };
         // bfcache.rs: unload the shown document (kept when it stays on screen as the previous page).
-        let kept = self.tabs[i].root().is_some() && self.tabs[i].load.gate.is_none() && !crate::loading::legacy();
+        let kept = !was_preview && self.tabs[i].root().is_some() && self.tabs[i].load.gate.is_none() && !crate::loading::legacy();
         crate::bfcache::unloading(self, i, kept);
         if let Some(a) = self.tabs[i].arena() {
             crate::gpu::on_close(a.slot()); // gpu-apis: the old document's GPU objects
         }
         self.forget_handlers(tab_id);
+        self.tabs[i].pending = self.tabs[i].load.preloads_in_flight(); // stream.rs: sent early
         self.tabs[i].load.response();
         self.tabs[i].load.transport(res);
         // Navigation Timing (observers stream): navigation start, response, body size, status.
@@ -470,7 +494,9 @@ impl App {
             Err(e) => (crate::chrome::pages::error_page(self, self.tabs[i].url(), e), self.tabs[i].url().to_string(), None), // chrome/pages.rs
         };
         if url.starts_with("http") && !crate::loading::legacy() {
-            self.preload(i, &html, &url);
+            if !preview {
+                self.preload(i, &html, &url);
+            }
         }
         let vp = self.page_viewport(i);
         // <noscript> is raw text while page JS runs (vendor/blitz-html SARKO_SCRIPTING); also
@@ -488,7 +514,7 @@ impl App {
                 base_url: base,
                 net_provider: Some(Arc::new(TabNet(tab_id))),
                 // iframes (src/frames): sub-documents become frames with their own JS realm.
-                html_parser_provider: Some(Arc::new(crate::frames::Provider)),
+                html_parser_provider: Some(if preview { Arc::new(blitz_html::HtmlProvider) } else { Arc::new(crate::frames::Provider) }),
                 font_ctx: Some(common::pack_font_ctx(files)),
                 style_threading: style_threading(),
                 ..Default::default()
@@ -496,7 +522,7 @@ impl App {
             let doc = HtmlDocument::from_html(&html, config);
             let mut js = crate::jsdom::JsState::default();
             js.hidden = hidden;
-            let root = Box::new(Root { doc, scroll: 0.0, statics_fp: fp, js, anim: Default::default(), frame: Default::default() });
+            let root = Box::new(Root { doc, scroll, statics_fp: fp, js, anim: Default::default(), frame: Default::default() });
             arena.set_root(Box::into_raw(root) as usize);
         });
         let parse = t_parse.elapsed();
@@ -507,6 +533,11 @@ impl App {
         self.tabs[i].history[hist] = url.clone();
         if !crate::loading::legacy() {
             self.start_queued();
+        }
+        if preview {
+            self.tabs[i].state = State::Live(arena);
+            self.content_dirty = true;
+            return;
         }
         let t_scripts = Instant::now();
         // Scripts: external ones are fetched; all run in document order as code arrives.
@@ -520,6 +551,19 @@ impl App {
         let wanted = if js { arena.enter(|| crate::jsdom::collect_scripts(p)) } else { Vec::new() };
         let urls: Vec<(usize, String)> = wanted.into_iter().map(|(k, u)| (k, outside_copy(&u))).collect();
         for (k, url) in urls {
+            // A streamed body's scanner may have requested it already (stream.rs).
+            match self.tabs[i].load.adopt(&url, crate::loading::Kind::Other) {
+                crate::loading::Adopt::Flight(req) => {
+                    self.tabs[i].pending = self.tabs[i].pending.saturating_sub(1); // counted as a script now
+                    self.script_reqs.insert(req, (tab_id, k, crate::jsdom::now_ms()));
+                    continue;
+                }
+                crate::loading::Adopt::Ready(req) => {
+                    self.script_reqs.insert(req, (tab_id, k, crate::jsdom::now_ms()));
+                    continue;
+                }
+                crate::loading::Adopt::No => {}
+            }
             let id = self.next_req;
             self.next_req += 1;
             self.script_reqs.insert(id, (tab_id, k, crate::jsdom::now_ms()));
@@ -697,6 +741,9 @@ impl App {
 
     pub fn activate(&mut self, i: usize) {
         if i < self.tabs.len() {
+            if i != self.active {
+                self.find_close(); // its matches belong to the tab being left
+            }
             self.active = i;
             self.edit = None;
             // A hibernated tab with a kept last frame shows it in the next frame and wakes on
@@ -717,6 +764,9 @@ impl App {
         self.forget_handlers(id);
         crate::bfcache::forget_tab(self, id);
         let tab = self.tabs.remove(i);
+        if i < self.shell.pinned {
+            self.shell.pinned -= 1;
+        }
         if let Some(r) = self.renderer.as_mut() {
             r.drop_last(id);
         }
@@ -793,22 +843,41 @@ impl App {
         }
     }
 
-    /// Preload scanner (loading.rs): request the stylesheets and preloaded fonts the document
-    /// links before it is parsed; Blitz's own requests for them adopt these.
-    fn preload(&mut self, i: usize, html: &str, url: &str) {
-        let Ok(base) = url::Url::parse(url) else { return };
-        for (href, kind) in crate::loading::scan_preloads(html, &base) {
+    /// Preload scanner (loading.rs): request what the document links before it is parsed;
+    /// Blitz's own requests (and the script loader's) adopt these. Scripts and images only
+    /// for a streamed body (stream.rs): a whole one is parsed within milliseconds anyway.
+    /// Returns the offset of the first parser-blocking script.
+    pub(crate) fn preload(&mut self, i: usize, html: &str, url: &str) -> Option<usize> {
+        use crate::loading::Kind;
+        let base = url::Url::parse(url).ok()?;
+        let (found, blocking) = crate::loading::scan_preloads(html, &base);
+        let streamed = crate::stream::mode() != crate::stream::Mode::Off;
+        let scripts = self.js_enabled;
+        for (href, kind) in found {
+            let wanted = match kind {
+                Kind::Other => streamed && scripts,
+                Kind::Image => streamed,
+                _ => true,
+            };
+            if !wanted || !self.tabs[i].load.first_scan(&href) {
+                continue;
+            }
             let id = self.next_req;
             self.next_req += 1;
             let mut headers = vec![("referer".to_string(), url.to_string())];
-            if matches!(kind, crate::loading::Kind::Css { .. }) {
+            if matches!(kind, Kind::Css { .. }) {
                 headers.push(("accept".into(), "text/css,*/*;q=0.1".into()));
             }
             let tab = &mut self.tabs[i];
             tab.pending += 1;
             tab.load.preload_started(id, href.clone(), kind);
-            self.fetcher.start_with(tab.id, id, href, "GET".into(), None, headers);
+            match kind {
+                Kind::Other => self.fetcher.start_kind_with(tab.id, id, href, "GET".into(), None, headers, "script"),
+                Kind::Image => self.fetcher.start_kind_with(tab.id, id, href, "GET".into(), None, headers, "image"),
+                _ => self.fetcher.start_with(tab.id, id, href, "GET".into(), None, headers),
+            }
         }
+        blocking
     }
 
     /// Open tab `i`'s first-paint gate if its render-blocking resources are in (or the
@@ -880,6 +949,12 @@ impl App {
             self.fetcher.start_streaming(tab, id, url, method, body, headers, "xhr"); // resource type for embedder request hooks
         }
         for (tab_id, req, part) in self.fetcher.poll_parts() {
+            if self.doc_reqs.contains_key(&req) {
+                if let Some(i) = self.tabs.iter().position(|t| t.id == tab_id) {
+                    self.document_part(i, req, part); // stream.rs
+                }
+                continue;
+            }
             let end = matches!(part, net::Part::End(_));
             let fid = if end { self.js_fetch_reqs.remove(&req) } else { self.js_fetch_reqs.get(&req).copied() };
             let (Some((_, fid)), Some(i)) = (fid, self.tabs.iter().position(|t| t.id == tab_id)) else { continue };
@@ -896,6 +971,7 @@ impl App {
                 self.content_dirty = true;
             }
         }
+        self.stream_tick();
         let mut done = self.fetcher.poll();
         for t in &mut self.tabs {
             done.extend(t.load.ready.drain(..).map(|(req, res)| (t.id, req, res)));
@@ -959,6 +1035,7 @@ impl App {
                 continue;
             };
             let root = unsafe { &mut *(a.root() as *mut Root) };
+            let preview_doc = self.tabs[i].load.previewing;
             let t_handler = Instant::now();
             a.enter(|| {
                 // HTML "obtain a style sheet": outside quirks mode a sheet must be text/css.
@@ -986,6 +1063,9 @@ impl App {
                 // webstd: load/error events for <link> elements (CSS chunk loaders wait for them).
                 if let Ok(r) = &res {
                     crate::webstd::observe::resource(root as *mut Root, r, initiator, t0); // Resource Timing
+                }
+                if preview_doc {
+                    return; // stream.rs: nothing of a preview runs
                 }
                 crate::jsdom::resource_done(root as *mut Root, &req_url, !wrong_type && matches!(&res, Ok(r) if r.status < 400));
             });
@@ -1044,10 +1124,6 @@ impl App {
     /// Run due JS timers in every live tab and follow page-initiated navigations.
     pub fn tick_js(&mut self) {
         crate::web::frame(self); // web stream: profile store, cookie persistence
-        if let Some(tag) = crate::update::take_ready() {
-            self.status = format!("sarko {tag} is installed: restart sarko to use it");
-            self.chrome_dirty = true;
-        }
         crate::imagecodec::sweep(); // decoded pixels of images not drawn lately (tab-economy)
         if crate::imagecodec::take_landed() {
             self.content_dirty = true; // decodes queued by a paint finished (imagecodec workers)
@@ -1073,6 +1149,9 @@ impl App {
         let mut dirty_active = false;
         for (i, t) in self.tabs.iter().enumerate() {
             let (Some(a), Some(r)) = (t.arena(), t.root()) else { continue };
+            if t.load.previewing {
+                continue; // stream.rs: nothing of a preview runs
+            }
             let p = r as *mut Root;
             let active = self.foreground(i);
             let shown = self.shown(i);
@@ -1147,7 +1226,7 @@ impl App {
         let i = self.active;
         let vp = self.page_viewport(i);
         let w = self.w;
-        let animating = self.render_tab(i, vp, (0, CHROME_H as u32, vw, vh), &mut buf[CHROME_H * w..]);
+        let animating = self.render_tab(i, vp, (0, chrome_h() as u32, vw, vh), &mut buf[chrome_h() * w..]);
         crate::dnd::paint_overlay(self); // the drag image (src/dnd)
         // Frames only while a CSS animation or transition runs (anim.rs).
         let f = &mut self.anim_frames;
@@ -1175,6 +1254,7 @@ impl App {
             let r = unsafe { &mut *p };
             r.doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: r.scroll });
             crate::anim::resolve(tab_id, &mut r.doc);
+            self.anim_frames.endless = crate::anim::damage::endless(&r.doc);
             let vp = r.doc.viewport();
             let k = vp.scale_f64();
             (crate::anim::damage::frame_damage(&r.doc), vp.window_size.0 as f64 / k, vp.window_size.1 as f64 / k)
@@ -1337,7 +1417,8 @@ impl App {
             load.resolved(t);
         }
         if painted {
-            if !navigating {
+            // A streamed preview (stream.rs) is the new document's first paint.
+            if !navigating || (load.previewing && load.gate.is_none()) {
                 load.painted();
             }
         } else if !open {

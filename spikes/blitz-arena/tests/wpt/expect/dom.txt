@@ -518,8 +518,26 @@
 	PASS	Adopting an Element should adopt its namespaced attributes.
 	PASS	Explicitly adopting a DocumentType should work.
 /dom/nodes/Document-base-url-not-live.window.html	OK	2/2
-/dom/nodes/Document-characterSet-normalization-1.html	TIMEOUT	0/315	passes
-/dom/nodes/Document-characterSet-normalization-2.html	TIMEOUT	0/339	passes
+/dom/nodes/Document-characterSet-normalization-1.html	OK	18/315	passes
+	PASS	Name "UTF-8" has label "unicode-1-1-utf-8" (characterSet)
+	PASS	Name "UTF-8" has label "unicode-1-1-utf-8" (charset)
+	PASS	Name "UTF-8" has label "unicode-1-1-utf-8" (inputEncoding)
+	PASS	Name "UTF-8" has label "utf-16" (characterSet)
+	PASS	Name "UTF-8" has label "utf-16" (charset)
+	PASS	Name "UTF-8" has label "utf-16" (inputEncoding)
+	PASS	Name "UTF-8" has label "utf-16be" (characterSet)
+	PASS	Name "UTF-8" has label "utf-16be" (charset)
+	PASS	Name "UTF-8" has label "utf-16be" (inputEncoding)
+	PASS	Name "UTF-8" has label "utf-16le" (characterSet)
+	PASS	Name "UTF-8" has label "utf-16le" (charset)
+	PASS	Name "UTF-8" has label "utf-16le" (inputEncoding)
+	PASS	Name "UTF-8" has label "utf-8" (characterSet)
+	PASS	Name "UTF-8" has label "utf-8" (charset)
+	PASS	Name "UTF-8" has label "utf-8" (inputEncoding)
+	PASS	Name "UTF-8" has label "utf8" (characterSet)
+	PASS	Name "UTF-8" has label "utf8" (charset)
+	PASS	Name "UTF-8" has label "utf8" (inputEncoding)
+/dom/nodes/Document-characterSet-normalization-2.html	OK	0/339	passes
 /dom/nodes/Document-cloneNode-about-base-url-relative.window.html	OK	3/4
 	FAIL	A data: <base> in an about:blank document and its clone falls back to the inherited base URL
 /dom/nodes/Document-cloneNode-about-base-url.window.html	OK	2/5	passes
@@ -1294,7 +1312,7 @@
 /dom/nodes/moveBefore/continue-css-transition-left.html	OK	1/1
 /dom/nodes/moveBefore/continue-css-transition-transform-pseudo.html	OK	1/1
 /dom/nodes/moveBefore/continue-css-transition-transform.html	OK	0/1	passes
-/dom/nodes/moveBefore/css-animation-commit-styles.html	OK	0/1	passes
+/dom/nodes/moveBefore/css-animation-commit-styles.html	OK	1/1
 /dom/nodes/moveBefore/css-transition-cross-document.html	TIMEOUT	0/1	passes
 /dom/nodes/moveBefore/css-transition-cross-shadow.html	OK	1/1
 /dom/nodes/moveBefore/css-transition-to-disconnected-document.html	OK	1/1
@@ -1381,7 +1399,7 @@
 /dom/nodes/moveBefore/object-crash-regression.html	OK	1/1
 /dom/nodes/moveBefore/pointer-events.html	OK	0/1	passes
 /dom/nodes/moveBefore/popover-preserve.html	OK	1/1
-/dom/nodes/moveBefore/preserve-render-blocking-script.html	OK	1/1
+/dom/nodes/moveBefore/preserve-render-blocking-script.html	OK	0/1	passes
 /dom/nodes/moveBefore/preserve-render-blocking-style.html	OK	0/1	passes
 /dom/nodes/moveBefore/relevant-mutations.html	TIMEOUT	0/2	passes
 /dom/nodes/moveBefore/role-updates-after-move.html	OK	0/1	passes

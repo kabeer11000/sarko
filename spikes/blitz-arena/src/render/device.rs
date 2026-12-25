@@ -196,6 +196,12 @@ impl Gpu {
     /// tree (render/dcomp.rs) where the device is D3D12, else through `surface`.
     pub(super) fn open(w: u32, h: u32, surface: Option<&SurfaceFn>, hwnd: Option<isize>, readback: bool) -> Result<Box<Gpu>, String> {
         let (dev, surf) = Self::open_device(surface)?;
+        // A software adapter (WARP: VMs, RDP, no driver) runs vello's compute shaders on the
+        // same cores vello_cpu uses, far slower: stay on the CPU renderer.
+        // SARKO_SOFT_GPU=1 keeps the GPU path testable there.
+        if dev.adapter.get_info().device_type == wgpu::DeviceType::Cpu && std::env::var("SARKO_SOFT_GPU").as_deref() != Ok("1") {
+            return Err(format!("{} is a software adapter", dev.adapter.get_info().name));
+        }
         Self::build(dev, surf, hwnd, w, h, readback, false)
     }
 

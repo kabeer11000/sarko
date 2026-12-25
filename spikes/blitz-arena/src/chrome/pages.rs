@@ -1,4 +1,4 @@
-//! Internal pages (`sarko://newtab`, `history`, `bookmarks`, `downloads`) and the network
+//! Internal pages (`sarko://newtab`, `history`, `bookmarks`, `downloads`, `settings`) and the network
 //! error page. Each is plain HTML generated from the profile when the tab loads it and parsed
 //! into the tab's arena like any page, so it hibernates and revives like one (and is cheap to
 //! regenerate: a reload). No script: searches are GET forms, deletions are links to action URLs
@@ -10,16 +10,18 @@
 
 use super::html::colour;
 use super::profile::{self, Visit};
+use super::settings_page;
 use crate::engine::{App, esc, normalize_url};
 
 pub const NEWTAB: &str = "sarko://newtab";
 pub const HISTORY: &str = "sarko://history";
 pub const BOOKMARKS: &str = "sarko://bookmarks";
 pub const DOWNLOADS: &str = "sarko://downloads";
+pub const SETTINGS: &str = "sarko://settings";
 /// History rows shown at most (a search narrows them).
 const HISTORY_ROWS: usize = 400;
 
-fn enc(s: &str) -> String {
+pub fn enc(s: &str) -> String {
     url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
 }
 
@@ -50,9 +52,18 @@ pub fn intercept(app: &mut App, url: &str) -> Option<(String, bool)> {
             app.shell.profile.typed(&normalize_url(q));
             Some((normalize_url(q), true))
         }
-        "settings" => {
-            app.open_settings();
-            None
+        "settings/do" => {
+            app.settings_command(param(&p, "c"));
+            app.shell.pages_stale = false; // the page is regenerated right here
+            Some((settings_page::url(param(&p, "s"), q), true))
+        }
+        "settings/home" => {
+            let mut s = app.shell.settings.clone();
+            let typed = param(&p, "url").trim();
+            s.home = if typed.is_empty() { String::new() } else { normalize_url(typed) };
+            app.apply_settings(s);
+            app.shell.pages_stale = false;
+            Some((settings_page::url("general", ""), true))
         }
         "history/delete" => {
             app.shell.profile.forget(param(&p, "u"));
@@ -70,11 +81,17 @@ pub fn intercept(app: &mut App, url: &str) -> Option<(String, bool)> {
             }
             Some((BOOKMARKS.into(), true))
         }
-        "downloads/show" => {
+        "downloads/show" | "downloads/open" => {
             if let Some(d) = param(&p, "id").parse().ok().and_then(super::downloads::get) {
-                super::downloads::show_in_folder(&d.path);
+                if path == "downloads/open" { super::downloads::open(&d.path) } else { super::downloads::show_in_folder(&d.path) }
             }
             None
+        }
+        "downloads/cancel" => {
+            if let Ok(id) = param(&p, "id").parse() {
+                super::downloads::cancel(id);
+            }
+            Some((DOWNLOADS.into(), true))
         }
         "downloads/clear" => {
             super::downloads::clear_finished();
@@ -90,21 +107,58 @@ pub fn html(app: &App, url: &str) -> Option<String> {
         return None;
     }
     let (path, p) = split(url);
-    let (title, body) = match path.as_str() {
-        "newtab" | "" => ("New tab".to_string(), newtab(app)),
-        "history" => ("History".to_string(), history(app, param(&p, "q"))),
-        "bookmarks" => ("Bookmarks".to_string(), bookmarks(app)),
-        "downloads" => ("Downloads".to_string(), downloads()),
-        _ => ("Not found".to_string(), format!("<div class='page'><h1>Not found</h1><p class='muted'>{} is not a sarko page.</p></div>", esc(url))),
+    let q = param(&p, "q");
+    let library = |current: &str, title: &str, content: String| (title.to_string(), sidebar(current), content);
+    let (title, side, content) = match path.as_str() {
+        "newtab" | "" => return Some(document(app, "New tab", "", &newtab(app))),
+        "source" => return Some(source(app, param(&p, "tab"))),
+        "history" => library("history", "History", history(app, q)),
+        "bookmarks" => library("bookmarks", "Bookmarks", bookmarks(app)),
+        "downloads" => library("downloads", "Downloads", downloads()),
+        s if s == "settings" || s.starts_with("settings/") => settings_page::parts(app, &path, q, !param(&p, "confirm").is_empty()),
+        _ => {
+            let body = format!("<div class='page'><h1>Not found</h1><p class='muted'>{} is not a sarko page.</p></div>", esc(url));
+            return Some(document(app, "Not found", "", &body));
+        }
     };
-    Some(document(app, &title, &body))
+    Some(document(app, &title, &side, &content))
 }
 
-/// Shared shell of the internal pages: theme colours from the chrome (light or dark).
-fn document(app: &App, title: &str, body: &str) -> String {
+/// View source: the current document of the tab it was asked for.
+fn source(app: &App, tab: &str) -> String {
+    let t = tab.parse::<u64>().ok().and_then(|id| app.tabs.iter().find(|t| t.id == id));
+    let body = match t.and_then(|t| Some((t.url(), super::source::document_html(t)?))) {
+        Some((url, src)) => format!(
+            "<div class='page'><p class='muted'>Current document of {}</p><pre style='white-space:pre-wrap;word-break:break-all;font-size:12px'>{}</pre></div>",
+            esc(url),
+            esc(&src)
+        ),
+        None => "<div class='page'><p class='muted'>That tab is closed or hibernated. Open it and press Ctrl+U again.</p></div>".to_string(),
+    };
+    document(app, "Page source", "", &body)
+}
+
+/// Section navigation of the history, bookmarks and downloads pages.
+fn sidebar(current: &str) -> String {
+    let mut out = String::new();
+    for (id, label) in [("history", "History"), ("bookmarks", "Bookmarks"), ("downloads", "Downloads"), ("settings", "Settings")] {
+        let on = if id == current { " on" } else { "" };
+        out += &format!("<a class='nav{on}' id='nav-{id}' href='sarko://{id}'>{label}</a>");
+    }
+    out
+}
+
+/// Shared shell of the internal pages: theme colours from the chrome (light or dark), and with
+/// a `side` the two-column layout (navigation left, `body` right).
+fn document(app: &App, title: &str, side: &str, body: &str) -> String {
     let sh = &app.shell;
     let bg = if sh.dark { "#202124" } else { "#f6f7f9" };
     let card = if sh.dark { "#2b2e33" } else { "#ffffff" };
+    let body = if side.is_empty() {
+        body.to_string()
+    } else {
+        format!("<div class='layout'><div class='side'><div class='brand'>sarko</div>{side}</div><div class='main'>{body}</div></div>")
+    };
     format!(
         r#"<!doctype html><html><head><meta charset="utf-8"><title>{title}</title><style>
 html {{ background: {bg}; color: {text} }}
@@ -112,30 +166,61 @@ body {{ margin: 0; font-family: "Segoe UI", sans-serif; font-size: 14px }}
 a {{ color: {accent}; text-decoration: none }}
 .muted {{ color: {muted} }}
 .page {{ max-width: 860px; margin: 0 auto; padding: 28px 24px 48px }}
+.layout {{ display: flex; align-items: flex-start }}
+.side {{ width: 232px; flex-shrink: 0; padding: 22px 0 24px }}
+.brand {{ font-size: 20px; font-weight: 600; color: {accent}; padding: 0 24px 16px }}
+.side form {{ margin: 0 12px 14px }}
+.side input {{ width: 100% }}
+.nav {{ display: block; padding: 9px 24px; margin: 2px 12px 2px 0; border-radius: 0 20px 20px 0; color: {text} }}
+.nav:hover {{ background: {hover} }}
+.nav.on {{ background: {sel}; font-weight: 600 }}
+.main {{ flex: 1; min-width: 0; max-width: 720px; padding: 26px 24px 48px }}
 h1 {{ font-size: 22px; font-weight: 600; margin: 0 0 16px }}
-h2 {{ font-size: 13px; font-weight: 600; color: {muted}; margin: 22px 0 6px }}
+h2 {{ font-size: 13px; font-weight: 600; color: {muted}; margin: 22px 0 8px }}
 .card {{ background: {card}; border: 1px solid {line}; border-radius: 10px; overflow: hidden }}
-.row {{ display: flex; align-items: center; height: 40px; padding: 0 12px; border-top: 1px solid {line} }}
+.row {{ display: flex; align-items: center; min-height: 44px; padding: 0 14px; border-top: 1px solid {line} }}
 .row:first-child {{ border-top: 0 }}
 .row .t {{ flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; color: {text} }}
 .row .u {{ color: {muted}; margin-left: 10px; font-size: 12px; white-space: nowrap; overflow: hidden; max-width: 260px }}
 .row .x {{ margin-left: 12px; color: {muted}; font-size: 12px; flex-shrink: 0 }}
+.lab {{ flex: 1; min-width: 0; padding: 11px 16px 11px 0; overflow: hidden }}
+.note {{ color: {muted}; font-size: 12.5px; margin-top: 2px }}
+.ctl {{ display: flex; align-items: center; justify-content: flex-end; flex-shrink: 0; max-width: 60% }}
+.ctl form {{ margin: 0 }}
+.ctl input {{ width: 240px }}
+.sw {{ display: block; width: 36px; height: 20px; border-radius: 10px; background: {faint}; padding: 3px; box-sizing: border-box }}
+.sw span {{ display: block; width: 14px; height: 14px; border-radius: 7px; background: #ffffff }}
+.sw.on {{ background: {accent} }}
+.sw.on span {{ margin-left: 16px }}
+.seg {{ display: flex; border: 1px solid {line}; border-radius: 8px; overflow: hidden }}
+.o {{ padding: 5px 9px; border-left: 1px solid {line}; color: {text}; font-size: 13px; white-space: nowrap }}
+.o:first-child {{ border-left: 0 }}
+.o:hover {{ background: {hover} }}
+.o.on {{ background: {sel}; font-weight: 600 }}
+.val {{ width: 56px; text-align: center }}
 .fi {{ width: 16px; height: 16px; border-radius: 4px; margin-right: 12px; flex-shrink: 0; color: #fff; font-size: 10px;
   font-weight: 600; line-height: 16px; text-align: center; display: block }}
 .top {{ display: flex; align-items: center; margin-bottom: 14px }}
 .top h1 {{ flex: 1; margin: 0 }}
-input {{ font: inherit; color: {text}; background: {field}; border: 2px solid {field}; border-radius: 20px; height: 36px;
+input {{ font: inherit; color: {text}; background: {card}; border: 1px solid {line}; border-radius: 20px; height: 36px;
   padding: 0 16px; box-sizing: border-box; outline: none }}
-.btn {{ border: 1px solid {line}; border-radius: 6px; padding: 5px 12px; margin-left: 8px; color: {text}; font-size: 13px }}
-.bar {{ height: 6px; background: {line}; border-radius: 3px; overflow: hidden; margin-top: 4px }}
+input:focus {{ border-color: {accent} }}
+.btn {{ border: 1px solid {line}; border-radius: 6px; padding: 5px 12px; margin-left: 8px; color: {text}; font-size: 13px; white-space: nowrap }}
+.btn:hover {{ background: {hover} }}
+.btn.primary {{ background: {accent}; border-color: {accent}; color: {on_accent}; font-weight: 600 }}
+.bar {{ display: block; height: 6px; background: {line}; border-radius: 3px; overflow: hidden; margin-top: 4px }}
+.ctl .bar {{ width: 140px }}
 .bar span {{ display: block; height: 6px; background: {accent} }}
 </style></head><body>{body}</body></html>"#,
         title = esc(title),
         text = colour(sh, "text"),
         muted = colour(sh, "muted"),
+        faint = colour(sh, "faint"),
         accent = colour(sh, "accent"),
         line = colour(sh, "line"),
-        field = colour(sh, "field"),
+        hover = colour(sh, "btn-hover"),
+        sel = colour(sh, "sel"),
+        on_accent = if sh.dark { "#202124" } else { "#ffffff" },
     )
 }
 
@@ -268,8 +353,8 @@ fn history(app: &App, q: &str) -> String {
         out += &format!("<p class='muted'>{} more entries; search to narrow them down.</p>", total - HISTORY_ROWS);
     }
     format!(
-        "<div class='page'><div class='top'><h1>History</h1><a class='btn' id='clear' href='sarko://history/clear'>Clear history</a></div>\
-<form action='sarko://history' method='get'><input name='q' value='{}' placeholder='Search history' style='width:100%'></form>{out}</div>",
+        "<div class='top'><h1>History</h1><a class='btn' id='clear' href='sarko://history/clear'>Clear history</a></div>\
+<form action='sarko://history' method='get'><input name='q' value='{}' placeholder='Search history' style='width:100%'></form>{out}",
         esc(q)
     )
 }
@@ -288,7 +373,7 @@ fn bookmarks(app: &App) -> String {
         );
     }
     let list = if rows.is_empty() { "<p class='muted'>No bookmarks yet. Press Ctrl+D or the star in the address bar to add the current page.</p>".to_string() } else { format!("<div class='card'>{rows}</div>") };
-    format!("<div class='page'><h1>Bookmarks</h1>{list}</div>")
+    format!("<h1>Bookmarks</h1>{list}")
 }
 
 fn downloads() -> String {
@@ -304,10 +389,17 @@ fn downloads() -> String {
                 };
                 (size, format!("<div class='bar'><span style='width:{:.0}%'></span></div>", pct.unwrap_or(30.0)))
             }
+            super::downloads::DlState::Done if !d.path.exists() => ("Deleted".to_string(), String::new()),
             super::downloads::DlState::Done => (crate::engine::mb(d.received as usize), String::new()),
+            super::downloads::DlState::Failed(e) if e == "cancelled" => ("Cancelled".to_string(), String::new()),
             super::downloads::DlState::Failed(e) => (format!("Failed: {e}"), String::new()),
         };
-        let show = if matches!(d.state, super::downloads::DlState::Done) { format!("<a class='x' href='sarko://downloads/show?id={}'>Show in folder</a>", d.id) } else { String::new() };
+        let link = |what: &str, label: &str| format!("<a class='x' href='sarko://downloads/{what}?id={}'>{label}</a>", d.id);
+        let show = match d.state {
+            super::downloads::DlState::Running => link("cancel", "Cancel"),
+            super::downloads::DlState::Done if d.path.exists() => link("open", "Open") + &link("show", "Show in folder"),
+            _ => String::new(),
+        };
         rows += &format!(
             "<div class='row' style='height:auto;padding:10px 12px'><div class='t'><div>{}</div><div class='muted' style='font-size:12px'>{} \u{b7} {}</div>{bar}</div>{show}</div>",
             esc(&d.name),
@@ -316,7 +408,7 @@ fn downloads() -> String {
         );
     }
     let list = if rows.is_empty() { "<p class='muted'>Files you download will appear here.</p>".to_string() } else { format!("<div class='card'>{rows}</div>") };
-    format!("<div class='page'><div class='top'><h1>Downloads</h1><a class='btn' href='sarko://downloads/clear'>Clear list</a></div>{list}</div>")
+    format!("<div class='top'><h1>Downloads</h1><a class='btn' href='sarko://downloads/clear'>Clear list</a></div>{list}")
 }
 
 /// Page shown when a document request failed: what went wrong in words, the technical error,
@@ -348,5 +440,5 @@ pub fn error_page(app: &App, url: &str, err: &str) -> String {
         esc(url),
         colour(&app.shell, "accent"),
     );
-    document(app, title, &body)
+    document(app, title, "", &body)
 }

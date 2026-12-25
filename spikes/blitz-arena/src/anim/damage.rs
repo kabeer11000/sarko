@@ -7,7 +7,7 @@
 //! the animations still run and fire their events.
 
 use blitz_dom::{BaseDocument, NodeId};
-use style::animation::AnimationState;
+use style::animation::{AnimationState, KeyframesIterationState};
 use style::properties::PropertyDeclarationId;
 use style::selector_parser::PseudoElement;
 
@@ -45,6 +45,8 @@ pub struct Frames {
     pub split: bool,
     /// A frame is due only for running animations.
     pub due: bool,
+    /// Every running animation loops forever and no transition runs (anim/throttle.rs).
+    pub endless: bool,
     /// Where the animations painted in the last frame, painted or skipped (tab id, damage);
     /// None: not known.
     pub(crate) last: Option<(u64, Damage)>,
@@ -101,6 +103,15 @@ pub fn frame_damage(doc: &BaseDocument) -> Damage {
     }
     // Frames are due for something else (a sub-document): paint it whole.
     out.unwrap_or(Damage::Full)
+}
+
+/// Whether all that runs is animations with `animation-iteration-count: infinite`.
+pub(crate) fn endless(doc: &BaseDocument) -> bool {
+    let live = |s: &AnimationState| matches!(s, AnimationState::Running | AnimationState::Pending);
+    let sets = doc.sarko_animations().sets.read();
+    sets.values().filter(|set| set.needs_animation_ticks()).all(|set| {
+        set.animations.iter().filter(|a| live(&a.state)).all(|a| matches!(a.iteration_state, KeyframesIterationState::Infinite(_))) && !set.transitions.iter().any(|t| live(&t.state))
+    })
 }
 
 /// The one element the compositor can animate by itself (render/anim_layer.rs): the only

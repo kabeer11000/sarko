@@ -2,7 +2,7 @@
 //! objects (live .value/.checked, activeElement, focus()/blur(), change and keypress), and
 //! the `EventHandler` that forwards every event Blitz's driver dispatches.
 
-use super::{KEY_PREVENTED, MOVE_TO_JS, rt};
+use super::{CONTEXT_MENU, KEY_PREVENTED, MOVE_TO_JS, rt};
 use crate::engine::Root;
 use crate::js;
 use blitz_dom::{Document, EventDriver, EventHandler, NodeId};
@@ -203,6 +203,9 @@ pub(super) struct Bridge(pub(super) *mut Root);
 impl EventHandler for Bridge {
     fn handle_event(&mut self, _chain: &[NodeId], event: &mut DomEvent, doc: &mut dyn Document, state: &mut EventState) {
         let r = rt(self.0);
+        if matches!(event.data, D::ContextMenu(_)) {
+            CONTEXT_MENU.set(true);
+        }
         if !r.js.has_ctx() {
             return;
         }
@@ -233,6 +236,9 @@ impl EventHandler for Bridge {
             state.prevent_default();
             if matches!(event.data, D::KeyDown(_)) {
                 KEY_PREVENTED.set(true);
+            }
+            if matches!(event.data, D::ContextMenu(_)) {
+                CONTEXT_MENU.set(false);
             }
             if matches!(event.data, D::MouseDown(_)) {
                 crate::dnd::mousedown_prevented(); // dnd: no drag from a cancelled mousedown

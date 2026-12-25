@@ -69,7 +69,7 @@ fn key(url: &str) -> &str {
 
 /// Pages that go into history: web pages and files, not internal or blank pages.
 pub fn recordable(url: &str) -> bool {
-    url.starts_with("https://") || url.starts_with("http://") || url.starts_with("file:")
+    (url.starts_with("https://") || url.starts_with("http://") || url.starts_with("file:")) && !crate::devtools::is_ui_url(url)
 }
 
 /// Site key for per-site zoom: the host; URLs without one (files) share their scheme's key,

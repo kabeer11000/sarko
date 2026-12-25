@@ -3,13 +3,18 @@
 //! otherwise) produces BGRA frames and float PCM; WASAPI shared mode plays the audio and its
 //! clock drives video presentation (A/V sync on the audio clock; wall clock without audio).
 //!
+//! A player nobody watches or hears (out of view, or paused) is suspended after a while: its
+//! readers, decoders, surfaces and audio client go, the last frame and the clock stay, and it
+//! reopens where it was when wanted again (as Chromium does). Without that, every <video> on a
+//! page kept a full decoder stack for as long as the element lived.
+//!
 //! The thread owns every COM object. The page side talks to it through `Cmd`s and reads
 //! `Shared` (state the JS API reports, plus the latest frame for the renderer).
 
 use super::mse::Feed;
 use std::collections::VecDeque;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 use vello::peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 use windows::core::{Interface, GUID, HSTRING};
@@ -27,6 +32,10 @@ pub const HAVE_METADATA: u8 = 1;
 pub const HAVE_ENOUGH_DATA: u8 = 4;
 /// The thread stops by itself when nobody asked for its state for this long (page gone).
 const ORPHAN: Duration = Duration::from_secs(6);
+/// Unwanted this long, a player is suspended: out of view, or paused in view (a resume costs a
+/// reopen, so a paused video the user is looking at waits longer).
+const SUSPEND_HIDDEN: Duration = Duration::from_secs(3);
+const SUSPEND_PAUSED: Duration = Duration::from_secs(15);
 /// Audio queued ahead in the device buffer.
 const AUDIO_AHEAD: f64 = 0.2;
 
@@ -108,6 +117,7 @@ impl Player {
                 let mut d = Decoder::new(sh, rx);
                 if let Src::Url(u) = src {
                     d.open_url(&u);
+                    d.url = Some(u);
                 }
                 d.run();
                 drop(d);
@@ -157,7 +167,16 @@ struct Decoder {
     video: Option<Track>,
     audio: Option<Track>,
     out: Option<Audio>,
-    dxgi: Option<IMFDXGIDeviceManager>,
+    dxgi: Option<Arc<Device>>,
+    /// What a suspended player reopens: the URL, or the SourceBuffers (is video, bytes).
+    url: Option<String>,
+    parked: Vec<(bool, Arc<Feed>)>,
+    suspended: bool,
+    /// The suspended player had an audio track (an unmuted one that plays is reopened).
+    had_audio: bool,
+    unwanted_since: Option<Instant>,
+    /// Scales file frames down to the element's size.
+    vp: Option<super::vp::Vp>,
     w: u32,
     /// RGB32 output: force alpha to 255 when copying.
     opaque: bool,
@@ -185,7 +204,7 @@ struct Decoder {
 
 impl Decoder {
     fn new(sh: Arc<Mutex<Shared>>, rx: Receiver<Cmd>) -> Decoder {
-        Decoder { sh, pending: Vec::new(), rx, video: None, audio: None, out: None, dxgi: None, opaque: false, staging: None, w: 0, h: 0, playing: false, volume: 1.0, rate: 1.0, base: 0.0, wall: Instant::now(), mark: 0, audio_clock: false, skip_until: 0.0, stalled: false, next: None, video_idle: false }
+        Decoder { sh, pending: Vec::new(), rx, video: None, audio: None, out: None, dxgi: None, url: None, parked: Vec::new(), suspended: false, had_audio: false, unwanted_since: None, vp: None, opaque: false, staging: None, w: 0, h: 0, playing: false, volume: 1.0, rate: 1.0, base: 0.0, wall: Instant::now(), mark: 0, audio_clock: false, skip_until: 0.0, stalled: false, next: None, video_idle: false }
     }
 
     /// Reader attributes: D3D11 hardware decode + GPU conversion if a device can be made.
@@ -198,7 +217,7 @@ impl Decoder {
                 self.dxgi = d3d_manager();
             }
             if let Some(m) = &self.dxgi {
-                let _ = a.SetUnknown(&MF_SOURCE_READER_D3D_MANAGER, m);
+                let _ = a.SetUnknown(&MF_SOURCE_READER_D3D_MANAGER, &m.0);
                 let _ = a.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1);
                 let _ = a.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1);
             } else {
@@ -238,7 +257,7 @@ impl Decoder {
         if video && self.dxgi.is_none() {
             self.dxgi = d3d_manager();
         }
-        let Some(m) = super::mft::MseTrack::new(feed.clone(), if video { self.dxgi.as_ref() } else { None }) else {
+        let Some(m) = super::mft::MseTrack::new(feed.clone(), if video { self.dxgi.as_ref().map(|d| &d.0) } else { None }) else {
             trace(format_args!("open_feed video={video}: no decoder for this init segment"));
             return self.fail();
         };
@@ -323,7 +342,9 @@ impl Decoder {
     fn run(&mut self) {
         loop {
             // Playing: wake when the next frame is due (audio is queued 200 ms ahead), at most 10 ms.
-            let wait = if self.stalled || !self.pending.is_empty() || (self.video.is_some() && self.sh.lock().unwrap().frame.is_none()) {
+            let wait = if self.suspended {
+                Duration::from_millis(if self.playing { 100 } else { 500 })
+            } else if self.stalled || !self.pending.is_empty() || (self.video.is_some() && self.sh.lock().unwrap().frame.is_none()) {
                 Duration::from_millis(10) // a SourceBuffer waits for its init segment
             } else if self.playing && self.video_idle {
                 Duration::from_millis(10) // only the clock (currentTime) moves
@@ -355,11 +376,10 @@ impl Decoder {
             if self.playing {
                 self.step();
             }
+            self.update_suspend();
         }
-        for t in [&self.video, &self.audio].into_iter().flatten() {
-            if let Some(f) = &t.feed {
-                f.close();
-            }
+        for f in [&self.video, &self.audio].into_iter().flatten().filter_map(|t| t.feed.as_ref()).chain(self.parked.iter().map(|p| &p.1)) {
+            f.close();
         }
         self.stop_audio();
     }
@@ -367,6 +387,9 @@ impl Decoder {
     fn command(&mut self, c: Cmd) {
         match c {
             Cmd::Play if !self.playing => {
+                if self.suspended && !self.sh.lock().unwrap().offscreen {
+                    self.resume();
+                }
                 if self.sh.lock().unwrap().ended {
                     self.seek(0.0);
                 }
@@ -503,8 +526,9 @@ impl Decoder {
         let mut s = self.sh.lock().unwrap();
         let dur = s.duration;
         s.pos = if dur.is_finite() { clock.min(dur) } else { clock };
-        let past_end = !dur.is_finite() || self.video.is_none() || clock >= dur - 0.05;
-        if audio_done && video_done && past_end && (self.video.is_some() || self.audio.is_some()) {
+        let open = self.video.is_some() || self.audio.is_some() || self.suspended;
+        let past_end = !dur.is_finite() || self.video.is_none() && !self.suspended || clock >= dur - 0.05;
+        if audio_done && video_done && past_end && open {
             drop(s);
             self.rebase();
             self.playing = false;
@@ -573,6 +597,81 @@ impl Decoder {
         }
     }
 
+    /// Suspend a player that has been neither seen nor heard for a while, or reopen one that is
+    /// wanted again (playing and in view, or audible).
+    fn update_suspend(&mut self) {
+        let (offscreen, ready) = {
+            let s = self.sh.lock().unwrap();
+            (s.offscreen, s.ready == HAVE_ENOUGH_DATA && !s.seeking && s.error == 0)
+        };
+        let has_audio = if self.suspended { self.had_audio } else { self.audio.is_some() };
+        let wanted = self.playing && (!offscreen || has_audio && self.volume > 0.0);
+        if wanted {
+            self.unwanted_since = None;
+            if self.suspended {
+                self.resume();
+            }
+            return;
+        }
+        let open = self.video.is_some() || self.audio.is_some();
+        if self.suspended {
+            return self.shrink_frame(); // the element's size may be known only now
+        }
+        if !open || !ready || self.stalled || !self.pending.is_empty() {
+            return;
+        }
+        let since = *self.unwanted_since.get_or_insert_with(Instant::now);
+        if since.elapsed() >= if offscreen { SUSPEND_HIDDEN } else { SUSPEND_PAUSED } {
+            self.suspend();
+        }
+    }
+
+    fn suspend(&mut self) {
+        trace(format_args!("suspend at {:.3}", self.clock()));
+        self.rebase();
+        self.stop_audio();
+        self.had_audio = self.audio.is_some();
+        for (video, t) in [(true, self.video.take()), (false, self.audio.take())] {
+            if let Some(f) = t.and_then(|t| t.feed) {
+                self.parked.push((video, f));
+            }
+        }
+        (self.next, self.out, self.staging, self.vp, self.dxgi) = (None, None, None, None, None);
+        (self.audio_clock, self.video_idle, self.suspended) = (false, false, true);
+        self.sh.lock().unwrap().next_due = f64::NAN;
+        self.shrink_frame();
+    }
+
+    /// A suspended player's frame stays; hold it no larger than twice the element (it is full
+    /// size if decoded before the first paint).
+    fn shrink_frame(&mut self) {
+        let mut s = self.sh.lock().unwrap();
+        // ponytail: never painted (size unknown) keeps at most 1600x1600; a paused video larger
+        // than that on screen stays soft until it plays.
+        let (ww, wh) = if s.want.0 == 0 { (800, 800) } else { s.want };
+        let big = |f: &ImageData| if s.want.0 == 0 { f.width.max(f.height) > 2 * ww } else { f.width >= 2 * ww && f.height >= 2 * wh };
+        if let Some(f) = s.frame.as_ref().filter(|f| big(f)) {
+            // One step per tick (the loop comes back): 2880 -> 1440 -> 720.
+            let half = crate::render_mirror::half(f);
+            s.frame = Some(half);
+            s.serial += 1;
+        }
+    }
+
+    fn resume(&mut self) {
+        let t = self.clock();
+        trace(format_args!("resume at {t:.3}"));
+        (self.suspended, self.unwanted_since, self.base) = (false, None, t);
+        match self.url.clone() {
+            Some(u) => self.open_url(&u),
+            None => {
+                self.pending.append(&mut self.parked);
+                self.open_ready();
+            }
+        }
+        self.reposition(t);
+    }
+
     /// Show the latest frame due at `clock`; frames that were due earlier are dropped.
     fn present(&mut self, clock: f64) {
         if self.video_idle {
@@ -607,6 +706,16 @@ impl Decoder {
     /// Seek every reader, discard queued media, show the first frame at or after `t`.
     fn seek(&mut self, t: f64) {
         trace(format_args!("seek {t:.3}"));
+        if self.suspended {
+            // Out of view only the clock moves (a looping video seeks to 0 at every end).
+            if self.sh.lock().unwrap().offscreen {
+                (self.base, self.wall, self.mark) = (t, Instant::now(), 0);
+                let mut s = self.sh.lock().unwrap();
+                (s.pos, s.seeking, s.ended) = (t, false, false);
+                return;
+            }
+            self.resume();
+        }
         self.sh.lock().unwrap().seeking = true;
         self.reposition(t);
     }
@@ -680,7 +789,9 @@ impl Decoder {
             }
             _ => {
                 let (w, h) = (self.w as usize, self.h as usize);
-                unsafe { self.gpu_pixels(s, w, h) }.or_else(|| unsafe { pixels(s, w, h) }).map(|px| (px, (self.w, self.h)))
+                let want = self.sh.lock().unwrap().want;
+                let out = super::mft::fit_within((self.w, self.h), want);
+                unsafe { self.gpu_pixels(s, w, h, out) }.or_else(|| unsafe { pixels(s, w, h) }.map(|px| (px, (self.w, self.h))))
             }
         };
         let Some((mut px, (w, h))) = px else {
@@ -704,7 +815,8 @@ impl Decoder {
 impl Decoder {
     /// Hardware path: copy the decoder's D3D11 texture into a staging texture we keep, then map
     /// it. (Lock2D on a DXGI buffer allocates a staging surface per frame: ~15 ms at 1080p.)
-    unsafe fn gpu_pixels(&mut self, s: &IMFSample, w: usize, h: usize) -> Option<Vec<u8>> {
+    /// Returns the pixels and their size: `out` when the video processor scaled them.
+    unsafe fn gpu_pixels(&mut self, s: &IMFSample, w: usize, h: usize, out_size: (u32, u32)) -> Option<(Vec<u8>, (u32, u32))> {
         unsafe {
             let dx = s.GetBufferByIndex(0).ok()?.cast::<IMFDXGIBuffer>().ok()?;
             let mut raw = std::ptr::null_mut();
@@ -717,6 +829,16 @@ impl Decoder {
             tex.GetDesc(&mut desc);
             if desc.Format != windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM || (desc.Width as usize) < w {
                 return None;
+            }
+            let video = (w as u32, h as u32);
+            if out_size != video && !self.opaque {
+                let input = (desc.Width, desc.Height);
+                if self.vp.as_ref().is_none_or(|v| !v.fits(input, video, out_size)) {
+                    self.vp = super::vp::Vp::new(&dev, input, video, out_size, true);
+                }
+                if let Some(px) = self.vp.as_mut().and_then(|v| v.convert(&tex, sub)) {
+                    return Some((px, out_size));
+                }
             }
             if self.staging.as_ref().is_none_or(|(_, sw, sh)| (*sw, *sh) != (desc.Width, desc.Height)) {
                 let sd = D3D11_TEXTURE2D_DESC {
@@ -743,7 +865,7 @@ impl Decoder {
                 row.copy_from_slice(std::slice::from_raw_parts((m.pData as *const u8).add(y * m.RowPitch as usize), w * 4));
             }
             ctx.Unmap(st, 0);
-            Some(out)
+            Some((out, video))
         }
     }
 }
@@ -834,8 +956,26 @@ fn time(t: f64) -> PROPVARIANT {
     pv
 }
 
+/// The video device, shared by every player while any holds it.
+struct Device(IMFDXGIDeviceManager, ID3D11Device);
+// SAFETY: a D3D11 device and its DXGI manager are free-threaded (every player thread is in the
+// MTA), and `new_device` turns on the device context's multithread protection.
+unsafe impl Send for Device {}
+unsafe impl Sync for Device {}
+
+fn d3d_manager() -> Option<Arc<Device>> {
+    static DEVICE: Mutex<Weak<Device>> = Mutex::new(Weak::new());
+    let mut shared = DEVICE.lock().unwrap();
+    if let Some(d) = shared.upgrade().filter(|d| unsafe { d.1.GetDeviceRemovedReason() }.is_ok()) {
+        return Some(d);
+    }
+    let d = Arc::new(new_device()?);
+    *shared = Arc::downgrade(&d);
+    Some(d)
+}
+
 /// DXGI device manager over a new hardware D3D11 device with video support.
-fn d3d_manager() -> Option<IMFDXGIDeviceManager> {
+fn new_device() -> Option<Device> {
     if std::env::var("SARKO_MEDIA_HW").is_ok_and(|v| v == "0") {
         return None;
     }
@@ -850,7 +990,7 @@ fn d3d_manager() -> Option<IMFDXGIDeviceManager> {
         MFCreateDXGIDeviceManager(&mut token, &mut mgr).ok()?;
         let mgr = mgr?;
         mgr.ResetDevice(&dev, token).ok()?;
-        Some(mgr)
+        Some(Device(mgr, dev))
     }
 }
 

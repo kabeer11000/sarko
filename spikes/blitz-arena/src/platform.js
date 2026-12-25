@@ -588,6 +588,7 @@
   // Op 41 plus those elements, in tree order: custom element candidates in the composed
   // subtree of rootId (none when `connected` and the root is not connected).
   const candidates = (rootId, connected) => {
+    if (!isNoAttr.size && !B.hasCustom(rootId)) return [];
     const ids = N(41, rootId, connected ? 1 : 0);
     if (!isNoAttr.size || (connected && !ids.length && !N(47, rootId))) return ids;
     const seen = new Set(ids);
@@ -840,11 +841,13 @@
     // A node of another document is adopted (copied in) first: the natives send it here.
     // Fixed arities on the common path (no spread); the natives check the argument count.
     hookPoint('Node.insertBefore', NP, 'insertBefore', false, function (c, r) { return arguments.length === 2 ? B.raw(ins, this, adopt(c), r) : B.raw(ins, this, adopt(c), ...Array.prototype.slice.call(arguments, 1)); });
-    hookPoint('Node.appendChild', NP, 'appendChild', false, function (c) { return this.insertBefore(c, null); });
+    // appendChild runs the insertBefore chain, never a member the page replaced (DOM: append
+    // does not call insertBefore; DevTools overrides both and threw).
+    hookPoint('Node.appendChild', NP, 'appendChild', false, function (c) { return table.get('Node.insertBefore').chain.call(this, c, null); });
     hookPoint('Node.removeChild', NP, 'removeChild', false, function (c) { return arguments.length === 1 ? B.raw(rm, this, c) : B.raw(rm, this, ...arguments); });
     hookPoint('Node.textContent', NP, 'textContent', true, function (v) { B.raw(text, this, v); });
     hookPoint('Element.setAttribute', EP, 'setAttribute', false, function (k, v) { return arguments.length === 2 ? B.raw(setA, this, k, v) : B.raw(setA, this, ...arguments); });
-    D.fastSetAttr = table.get('Element.setAttribute').fast; // prelude.js ClassList native path
+    D.fastSetAttr = table.get('Element.setAttribute').fast; // webstd/dom.js inline style native path
     hookPoint('Element.removeAttribute', EP, 'removeAttribute', false, function (k) { return arguments.length === 1 ? B.raw(rmA, this, k) : B.raw(rmA, this, ...arguments); });
     hookPoint('Element.id', EP, 'id', true, function (v) { this.setAttribute('id', v); });
     hookPoint('Element.className', EP, 'className', true, function (v) { this.setAttribute('class', v); });
@@ -855,6 +858,8 @@
   hooks.wrap('Node.insertBefore', (origInsert) => function (c, r) {
     if (!registry.size || moving) return origInsert.call(this, c, r);
     c = adopt(c);
+    // Nothing to upgrade, connect or disconnect: skip the walks and arrays below.
+    if (!isNoAttr.size && c && !B.hasCustom(c.__sarko_id)) return origInsert.call(this, c, r);
     const nodes = c instanceof DocumentFragment ? Array.from(c.childNodes) : [c]; // (a live list empties on insert)
     const gone = nodes.flatMap((n) => customIn(n.__sarko_id));
     const out = origInsert.call(this, c, r);
@@ -865,7 +870,7 @@
   });
   hooks.wrap('Node.appendChild', () => function (c) {
     if (!c || c.__sarko_id === undefined) throw new TypeError("Failed to execute 'appendChild' on 'Node': parameter 1 is not of type 'Node'.");
-    return this.insertBefore(c, null);
+    return table.get('Node.insertBefore').chain.call(this, c, null);
   });
   hooks.wrap('Node.removeChild', (origRemoveChild) => function (c) {
     const gone = registry.size && c ? customIn(c.__sarko_id) : [];

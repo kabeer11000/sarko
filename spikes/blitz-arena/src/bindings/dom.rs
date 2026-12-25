@@ -31,7 +31,22 @@ impl<'a> Dom<'a> {
     }
 
     /// JS id -> node (0 is the document); None for anything else or a node that is gone.
-    fn node(&self, id: Id) -> Option<NodeId> {
+    /// Whether the subtree of `id` holds a custom element candidate.
+    pub(super) fn has_custom(&self, id: Id) -> bool {
+        let Some(n) = self.node(id) else { return false };
+        let doc = self.doc();
+        let mut stack = vec![n];
+        while let Some(x) = stack.pop() {
+            let Some(node) = doc.get_node(x) else { continue };
+            if crate::jsdom::is_custom_candidate(node) {
+                return true;
+            }
+            stack.extend(node.children.iter().copied());
+        }
+        false
+    }
+
+    pub(super) fn node(&self, id: Id) -> Option<NodeId> {
         let doc = self.doc();
         let n = if id == 0.0 {
             doc.root_node().id

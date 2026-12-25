@@ -40,8 +40,8 @@ fn partial_scroll_frames_match_full_ones() {
         }
         let region = (0, 0, (W as f64 / scale) as u32, (H as f64 / scale) as u32);
         // Small steps, both directions, a fraction of a pixel, a jump, a frame without a move.
-        let mut saved = 0;
-        for y in [0.0, 0.0, 16.0, 56.0, 137.3, 201.0, 137.3, 120.0, 900.0, 932.0, 932.0, 700.0] {
+        let (mut saved, mut spans) = (0, 0);
+        for y in [0.0, 0.0, 16.0, 56.0, 137.3, 201.0, 137.3, 120.0, 900.0, 932.0, 932.0, 700.0, 1200.0, 1500.0, 1150.0] {
             doc.set_viewport_scroll(Point { x: 0.0, y });
             let mut shot = |r: &mut Renderer, forget: bool| {
                 let mut out = None;
@@ -50,7 +50,9 @@ fn partial_scroll_frames_match_full_ones() {
                     if let Backend::Gpu(g) = &mut r.backend
                         && forget
                     {
-                        g.layer_state.reset();
+                        // Not reset(): whole draws would count as churn and drop the band margin,
+                        // and blitz-paint culls a box above the viewport with its visible shadow.
+                        g.layer_state = Default::default();
                     }
                     r.paint_document(&arena, &mut doc, region);
                     out = r.present().map(<[u32]>::to_vec);
@@ -63,11 +65,14 @@ fn partial_scroll_frames_match_full_ones() {
             let a = shot(&mut part, false);
             if let Backend::Gpu(g) = &part.backend {
                 saved += u32::from(g.layer_state.drawn < H);
+                // A band move that kept most of its rows: the render of single spans.
+                spans += u32::from(g.layer_state.drawn > 0 && g.layer_state.drawn < H);
             }
             let b = shot(&mut full, true);
             let diff: Vec<usize> = (0..a.len()).filter(|&i| (0..3).any(|k| ((a[i] >> (8 * k)) & 255).abs_diff((b[i] >> (8 * k)) & 255) > 1)).collect();
             assert!(diff.is_empty(), "scale {scale} scroll {y}: {} pixels differ, first at {:?}", diff.len(), diff.first().map(|&i| (i % W as usize, i / W as usize)));
         }
+        assert!(spans > 0, "scale {scale}: no frame rendered single rows");
         assert!(saved >= 8, "scale {scale}: only {saved} frames rendered part of the page");
     }
 }

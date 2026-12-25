@@ -14,6 +14,8 @@ pub struct Find {
     pub index: usize,
     /// Typing goes to the find field.
     pub focused: bool,
+    /// The address the count belongs to; None once the page started loading again.
+    url: Option<String>,
 }
 
 /// (inline root, byte start, byte end) of every match, in document order. ASCII case folding
@@ -53,6 +55,28 @@ impl App {
             self.with_root(|doc, _| doc.clear_text_selection());
             self.content_dirty = true;
             self.chrome_dirty = true;
+        }
+    }
+
+    /// After a navigation or reload, count the matches of the new document (without moving
+    /// its scroll position).
+    pub(super) fn find_follow(&mut self) {
+        let busy = self.busy(self.active);
+        let url = self.tabs[self.active].url();
+        let Some(f) = &mut self.shell.find else { return };
+        if busy {
+            f.url = None;
+        } else if f.url.as_deref() != Some(url) {
+            f.url = Some(url.to_string());
+            f.index = 0;
+            let id = self.tabs[self.active].id;
+            // The new document may not have been laid out by a paint yet.
+            self.with_root(|doc, _| crate::anim::resolve(id, doc));
+            let scroll = self.tabs[self.active].root().map(|r| r.scroll);
+            self.find_step(0);
+            if let (Some(r), Some(s)) = (self.tabs[self.active].root(), scroll) {
+                r.scroll = s;
+            }
         }
     }
 

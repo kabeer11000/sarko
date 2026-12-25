@@ -97,6 +97,8 @@ thread_local! {
     pub(super) static MOVE_TO_JS: Cell<bool> = const { Cell::new(true) };
     /// Set when page JS called preventDefault() on the keydown being dispatched.
     pub(super) static KEY_PREVENTED: Cell<bool> = const { Cell::new(false) };
+    /// A contextmenu event was dispatched and no listener cancelled it (`take_context_menu`).
+    pub(super) static CONTEXT_MENU: Cell<bool> = const { Cell::new(false) };
 }
 
 pub(super) const MOVE_JS_INTERVAL: Duration = Duration::from_millis(16);

@@ -1,4 +1,4 @@
-//! Diagnostics panel (F12): the active tab's arena, snapshot and hibernate/revive numbers,
+//! Diagnostics panel (Shift+F12): the active tab's arena, snapshot and hibernate/revive numbers,
 //! JS engine state, process memory, frame times, and a console of page log lines (`console.*`
 //! and JS errors, captured by `log` from jsdom's logger) so page errors show without a terminal.
 
@@ -52,6 +52,11 @@ pub fn console_len() -> usize {
 pub fn console_text() -> String {
     let c = CONSOLE.lock().unwrap_or_else(|e| e.into_inner());
     c.iter().map(|l| format!("[{}] {}", ["log", "warn", "error"][l.level.clamp(0, 2) as usize], l.msg)).collect::<Vec<_>>().join("\n")
+}
+
+/// (level, message) of the console lines logged by arena `slot` (DevTools replays them).
+pub fn console_lines(slot: usize) -> Vec<(i32, String)> {
+    CONSOLE.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|l| l.slot == Some(slot)).map(|l| (l.level, l.msg.clone())).collect()
 }
 
 /// Messages of the console lines logged by arena `slot` (tests).
@@ -135,7 +140,9 @@ pub fn html(app: &App, _wc: f32) -> String {
         State::Asleep(h) => (format!("hibernated (slot {})", h.slot()), Some(h.slot())),
         State::Blank => ("not loaded".into(), None),
     };
-    diag += &row("Tab", &state);
+    let note = if tab.note.is_empty() { String::new() } else { format!(", {}", tab.note) };
+    diag += &row("Tab", &format!("{state}{note}"));
+    diag += &row("Resources loading", &tab.pending.to_string());
     let snap = slot.and_then(|s| std::fs::metadata(app.snap_path(s)).ok()).map_or("-".into(), |m| mb(m.len() as usize));
     diag += &row("Snapshot file", &snap);
     let h = sh.hib.get(&tab.id);

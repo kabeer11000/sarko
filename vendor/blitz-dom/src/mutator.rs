@@ -1445,6 +1445,11 @@ impl<'doc> DocumentMutator<'doc> {
             let tag = element.name.local.as_ref();
             match tag {
                 "title" => self.title_node = Some(node_id),
+                // sarko patch: <base href> (first one) rebases later sub-resource requests.
+                "base" if doc.sarko_base.is_none() => {
+                    let href = element.attr(local_name!("href"));
+                    doc.sarko_base = href.and_then(|h| doc.url.resolve_relative(h)).map(Into::into);
+                }
                 "style" => {
                     self.style_nodes.insert(node_id);
                 }
@@ -1623,7 +1628,7 @@ impl<'doc> DocumentMutator<'doc> {
             return;
         }
 
-        let Some(url) = self.doc.url.resolve_relative(href) else {
+        let Some(url) = self.doc.resolve_url(href) else {
             return;
         };
         let handler = ResourceHandler::new(
@@ -1820,7 +1825,7 @@ impl<'doc> DocumentMutator<'doc> {
         if raw_src.is_empty() {
             return;
         }
-        let Some(url) = self.doc.url.resolve_relative(raw_src) else {
+        let Some(url) = self.doc.resolve_url(raw_src) else {
             #[cfg(feature = "tracing")]
             tracing::warn!("Not loading iframe: could not resolve url {raw_src}");
             return;

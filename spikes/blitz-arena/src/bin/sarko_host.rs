@@ -145,7 +145,7 @@ fn serve(dir: PathBuf, profile: String, idle: Duration, gpu: bool) {
     // CDP for the views (src/devtools): its server threads wake this thread's message wait.
     MAIN.store(win::thread_id(), std::sync::atomic::Ordering::Relaxed);
     let mut devtools = blitz_arena::devtools::port_arg().and_then(|port| {
-        blitz_arena::devtools::Devtools::start(&mut host.eng.app, port, false, || win::wake(MAIN.load(std::sync::atomic::Ordering::Relaxed))).map_err(|e| log::error!(target: "host", "{e}")).ok()
+        blitz_arena::devtools::Devtools::start(&mut host.eng.app, port, false, true, || win::wake(MAIN.load(std::sync::atomic::Ordering::Relaxed))).map_err(|e| log::error!(target: "host", "{e}")).ok()
     });
     loop {
         win::pump();

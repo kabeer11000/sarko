@@ -272,6 +272,8 @@
   const selection = Object.create(Selection.prototype);
   globalThis.getSelection = () => selection;
   document.getSelection = () => selection;
+  // Chrome's ShadowRoot.getSelection (DevTools reads every caret through it): the document's.
+  if (globalThis.ShadowRoot) globalThis.ShadowRoot.prototype.getSelection = () => selection;
 
   // ------------------------------------------------------------------ execCommand
   const ex = (op, cmd, v) => { const r = N(op, String(cmd), v === undefined ? '' : String(v)); return chk(r); };

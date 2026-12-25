@@ -1,33 +1,23 @@
 //! What the chrome does: commands (element ids of the chrome documents double as command
-//! names), pointer handling over the chrome, the address bar and find field editors, and the
-//! keyboard shortcuts. Window-system independent: the shell passes window pixels, mouse
+//! names) and the tab operations behind them. Pointer handling is in mouse.rs, shortcuts and
+//! the address bar and find field editors in keys.rs. All window-system independent: the shell passes window pixels, mouse
 //! buttons (0 left, 1 middle, 2 right) and minifb key names (`format!("{key:?}")`), so the
 //! headless test (selftest.rs) drives exactly what the window does.
 
-use super::html::{scroll_to_active, tab_at};
+use super::html::scroll_to_active;
 use super::pages::{BOOKMARKS, DOWNLOADS, HISTORY, NEWTAB};
-use super::{Drag, Menu, MenuKind, ZOOMS, is_loading, tab_of};
-use crate::engine::{App, CHROME_H, HOME, State, mb, normalize_url};
-use crate::input::Mods;
+use super::{Menu, MenuKind, ZOOMS, is_loading, tab_of};
+use crate::engine::{App, chrome_h, HOME, State, mb};
 use std::time::Instant;
+use crate::input::Mods;
 
 /// Closed tabs remembered for Ctrl+Shift+T.
 const CLOSED_MAX: usize = 25;
 
-/// Id of the element whose hover style changes (tab parts share their tab's).
-fn hover_key(id: String) -> String {
-    match tab_of(&id) {
-        Some(i) if !id.starts_with("close-") => format!("tab-{i}"),
-        _ => id,
-    }
-}
-
-fn byte_at(s: &str, chars: usize) -> usize {
-    s.char_indices().nth(chars).map_or(s.len(), |(b, _)| b)
-}
+const CTRL: Mods = Mods { ctrl: true, shift: false, alt: false };
 
 impl App {
-    fn wc(&self) -> f32 {
+    pub(super) fn wc(&self) -> f32 {
         self.w as f32 / self.ui_scale()
     }
 
@@ -57,11 +47,44 @@ impl App {
             "hib" | "m-roundtrip" | "p-roundtrip" => self.round_trip(),
             "m-sleep-bg" => self.sleep_background(),
             "panel" | "m-panel" => self.toggle_panel(),
+            "m-devtools" => self.open_devtools(None, "elements"),
+            "m-inspect" => self.open_devtools(Some(self.shell.ctx_at), "elements"),
+            "m-back" => self.go(i, -1),
+            "m-fwd" => self.go(i, 1),
+            "m-page-reload" => self.reload(i),
+            "m-link-tab" => {
+                let url = self.shell.ctx_link.clone();
+                self.new_tab(&url);
+                self.activate(i);
+            }
+            "m-link-copy" => crate::input::clip_set(&self.shell.ctx_link),
+            "m-copy" => crate::input::clip_set(&self.shell.ctx_text),
+            "m-search-sel" => {
+                let q: String = url::form_urlencoded::byte_serialize(self.shell.ctx_text.trim().as_bytes()).collect();
+                self.new_tab(&super::settings::search_url(&q));
+            }
+            "m-ed-cut" => self.address_key("X", CTRL),
+            "m-ed-copy" => self.address_key("C", CTRL),
+            "m-ed-paste" => self.address_key("V", CTRL),
+            "m-ed-all" => self.address_key("A", CTRL),
+            "m-ed-go" => {
+                for (key, mods) in [("A", CTRL), ("V", CTRL), ("Enter", Mods::default())] {
+                    self.address_key(key, mods);
+                }
+            }
+            // ponytail: the page sees the Ctrl+X / Ctrl+V keydown too; add paste and cut
+            // entry points in input/keyboard.rs if a site cares.
+            "m-cut" | "m-paste" => {
+                let (key, code) = if id == "m-cut" { ("x", "KeyX") } else { ("v", "KeyV") };
+                self.key_down(key, code, CTRL);
+                self.key_up(key, code, CTRL);
+            }
+            "m-source" => self.view_source(),
+            "m-save" => self.save_page(&crate::forms::downloads_dir()),
             "panel-close" if self.shell.panel => self.toggle_panel(),
-            "errors" if !self.shell.panel => self.toggle_panel(),
             "menu" => {
                 let open = self.shell.menu.is_some_and(|m| m.kind == MenuKind::Main);
-                self.shell.menu = (!open).then(|| Menu { kind: MenuKind::Main, x: self.wc() - 270.0, y: CHROME_H as f32 - 20.0 });
+                self.shell.menu = (!open).then(|| Menu { kind: MenuKind::Main, x: self.wc() - 270.0, y: chrome_h() as f32 - 20.0 });
             }
             "m-find" => self.find_open(),
             "m-zoom-in" => self.zoom_step(1),
@@ -73,6 +96,10 @@ impl App {
                 self.apply_settings(s);
             }
             "settings" | "m-settings" => self.open_settings(),
+            "m-about" => self.open_page("sarko://settings/about"),
+            "m-restart" => self.shell.restart = true,
+            // The toolbar's update button opens the menu, whose first entry restarts.
+            "update" => self.command("menu"),
             "m-hud" => self.settings_command("s-hud"),
             s if s.starts_with("s-") => self.settings_command(s),
             "m-reopen" => self.reopen_tab(),
@@ -103,8 +130,11 @@ impl App {
                     let url = self.tabs[k].url().to_string();
                     self.new_tab(&url);
                     let t = self.tabs.pop().unwrap();
-                    self.tabs.insert(k + 1, t);
-                    self.active = k + 1;
+                    let to = (k + 1).max(self.shell.pinned);
+                    self.tabs.insert(to, t);
+                    self.active = to;
+                } else if let Some(k) = n("m-pin-") {
+                    self.toggle_pin(k);
                 } else if let Some(k) = n("m-wake-") {
                     match self.wake(k) {
                         Ok(ms) => self.status = format!("tab revived in {ms:.2} ms"),
@@ -119,7 +149,7 @@ impl App {
                     self.close_tab_remembered(k);
                 } else if let Some(k) = n("m-others-") {
                     let keep = self.tabs[k].id;
-                    while let Some(j) = self.tabs.iter().position(|t| t.id != keep) {
+                    while let Some(j) = self.tabs.iter().enumerate().position(|(j, t)| j >= self.shell.pinned && t.id != keep) {
                         self.close_tab_remembered(j);
                     }
                 } else if let Some(k) = tab_of(id).filter(|&k| k < self.tabs.len()) {
@@ -170,6 +200,7 @@ impl App {
             self.refresh_title(i);
         }
         self.forget_handlers(id);
+        self.finish_load(i);
         self.chrome_dirty = true;
     }
 
@@ -186,6 +217,18 @@ impl App {
         }
         self.shell.zoom.remove(&t.id);
         self.close_tab(i);
+    }
+
+    /// Pin tab `k` (it moves to the end of the pinned ones) or unpin it (to their right).
+    pub fn toggle_pin(&mut self, k: usize) {
+        let active = self.tabs[self.active].id;
+        let pin = k >= self.shell.pinned;
+        let t = self.tabs.remove(k);
+        self.shell.pinned = if pin { self.shell.pinned + 1 } else { self.shell.pinned - 1 };
+        let to = if pin { self.shell.pinned - 1 } else { self.shell.pinned };
+        self.tabs.insert(to, t);
+        self.active = self.tabs.iter().position(|t| t.id == active).unwrap_or(to);
+        self.chrome_dirty = true;
     }
 
     /// Switch to the tab showing internal page `url`, else open it in a new tab.
@@ -237,6 +280,27 @@ impl App {
         self.chrome_dirty = true;
     }
 
+    /// DevTools for the active tab: the browser loop starts the server on demand and opens
+    /// the front end (src/devtools `Devtools::open_ui`).
+    pub fn open_devtools(&mut self, at: Option<(f32, f32)>, panel: &'static str) {
+        let tab = self.tabs[self.active].id;
+        self.shell.inspect = Some(crate::devtools::Request { tab, at, panel });
+    }
+
+    /// The page's context menu, at window pixels (x, y).
+    pub fn page_menu(&mut self, x: f32, y: f32) {
+        self.shell.ctx_at = (x, y);
+        self.shell.ctx_link = self.link_at(x, y).unwrap_or_default();
+        let t = &self.tabs[self.active];
+        self.shell.ctx_text = match (t.arena(), t.root()) {
+            (Some(a), Some(r)) => a.enter(|| r.doc.get_selected_text().map(|s| crate::engine::outside_copy(&s))).unwrap_or_default(),
+            _ => String::new(),
+        };
+        self.shell.ctx_editable = self.editable_focus() || matches!((t.arena(), t.root()), (Some(a), Some(r)) if a.enter(|| r.doc.caret.is_some()));
+        self.shell.menu = Some(Menu { kind: MenuKind::Page, x: x / self.ui_scale(), y: y / self.ui_scale() });
+        self.chrome_dirty = true;
+    }
+
     pub fn toggle_panel(&mut self) {
         self.shell.panel = !self.shell.panel;
         self.content_dirty = true;
@@ -267,6 +331,7 @@ impl App {
         let text = if url == HOME || url == NEWTAB { String::new() } else { url.to_string() };
         self.shell.caret = text.chars().count();
         self.shell.select_all = !text.is_empty();
+        self.shell.anchor = None;
         self.edit = Some(text);
         self.omni_reset();
         if let Some(f) = &mut self.shell.find {
@@ -284,418 +349,6 @@ impl App {
         self.shell.menu = None;
         if let Some(f) = &mut self.shell.find {
             f.focused = false;
-        }
-    }
-
-    /// Mouse button pressed over the chrome (window pixels).
-    pub fn chrome_down(&mut self, x: f32, y: f32, button: u8) {
-        let id = self.chrome_hit(x, y);
-        self.chrome_dirty = true;
-        let in_menu = id.as_deref().is_some_and(|d| d.starts_with("m-") || d.starts_with("off-"));
-        if self.shell.menu.is_some() && !in_menu && id.as_deref() != Some("menu") {
-            self.shell.menu = None; // a click outside an open menu only closes it
-            return;
-        }
-        let Some(id) = id else { return };
-        if id != "url" && !id.starts_with("om-") {
-            self.edit = None;
-        }
-        if !id.starts_with("find") {
-            if let Some(f) = &mut self.shell.find {
-                f.focused = false;
-            }
-        }
-        let tab = tab_of(&id).filter(|&k| k < self.tabs.len());
-        match (button, tab) {
-            (0, Some(k)) if !id.starts_with("close-") => {
-                self.activate(k);
-                self.shell.drag = Some(Drag { tab: k, x0: x, moved: false });
-            }
-            (1, Some(k)) => self.close_tab_remembered(k),
-            (2, Some(k)) => self.shell.menu = Some(Menu { kind: MenuKind::Tab(k), x: x / self.ui_scale(), y: y / self.ui_scale() }),
-            (2, None) if matches!(id.as_str(), "strip" | "new") => self.shell.menu = Some(Menu { kind: MenuKind::Strip, x: x / self.ui_scale(), y: y / self.ui_scale() }),
-            (0, None) if id == "url" && self.edit.is_some() => {
-                // Second click: caret to the end. ponytail: no caret placement by x.
-                self.shell.select_all = false;
-                self.shell.caret = self.edit.as_ref().map_or(0, |e| e.chars().count());
-            }
-            (0, _) if !id.starts_with("off-") => self.command(&id),
-            _ => {}
-        }
-        let wc = self.wc();
-        scroll_to_active(self, wc);
-    }
-
-    /// Pointer moved (window pixels); `left` = left button held. Hover, tab drag, scrollbar.
-    pub fn chrome_move(&mut self, x: f32, y: f32, left: bool) {
-        if let Some((y0, s0)) = self.shell.sb_drag {
-            if let Some((_, _, track_h, _, thumb_h, max)) = self.scrollbar() {
-                let per_px = max / (track_h - thumb_h).max(1.0) as f64;
-                let to = (s0 + (y - y0) as f64 * per_px).clamp(0.0, max);
-                if let Some(r) = self.tabs[self.active].root() {
-                    r.scroll = to;
-                    self.content_dirty = true;
-                }
-            }
-            return;
-        }
-        if let Some(mut d) = self.shell.drag.filter(|_| left) {
-            if (x - d.x0).abs() > 6.0 {
-                d.moved = true;
-            }
-            if d.moved {
-                let to = tab_at(self, self.wc(), x / self.ui_scale());
-                if to != d.tab {
-                    let t = self.tabs.remove(d.tab);
-                    self.tabs.insert(to, t);
-                    self.active = to;
-                    d.tab = to;
-                }
-                self.chrome_dirty = true;
-            }
-            self.shell.drag = Some(d);
-        }
-        let id = if x >= 0.0 && self.over_chrome(x, y) { self.chrome_hit(x, y).map(hover_key) } else { None };
-        if id != self.shell.hover {
-            self.shell.hover = id;
-            self.shell.hover_since = Some(Instant::now());
-            self.chrome_dirty = true;
-        }
-    }
-
-    pub fn chrome_up(&mut self) {
-        if self.shell.drag.take().is_some_and(|d| d.moved) || self.shell.sb_drag.take().is_some() {
-            self.chrome_dirty = true;
-            self.content_dirty = true;
-        }
-    }
-
-    /// Press on the page scrollbar (window pixels): thumb drag or page jump. True if taken.
-    pub fn scrollbar_down(&mut self, x: f32, y: f32) -> bool {
-        let Some((sx, _, _, ty, th, _)) = self.scrollbar() else { return false };
-        if x < sx || y < CHROME_H as f32 {
-            return false;
-        }
-        let Some(r) = self.tabs[self.active].root() else { return false };
-        if y >= ty && y < ty + th {
-            self.shell.sb_drag = Some((y, r.scroll));
-        } else {
-            let page = self.view().1 as f64 / self.zoom() as f64 / self.ui_scale() as f64 * 0.9;
-            self.scroll_by(if y < ty { -page } else { page });
-        }
-        self.content_dirty = true;
-        true
-    }
-
-    /// Wheel over the chrome: scrolls an overflowing tab strip. True if taken.
-    pub fn chrome_wheel(&mut self, _x: f32, y: f32, dy: f32) -> bool {
-        // Over the diagnostics panel: scroll the console history (3 lines per notch).
-        if self.shell.panel && y >= (CHROME_H + self.view().1 as usize) as f32 {
-            let max = super::panel::console_len().saturating_sub(1);
-            self.shell.console_scroll = if dy > 0.0 { (self.shell.console_scroll + 3).min(max) } else { self.shell.console_scroll.saturating_sub(3) };
-            self.chrome_dirty = true;
-            return true;
-        }
-        if y >= 38.0 * self.ui_scale() {
-            return false;
-        }
-        if dy > 0.0 {
-            self.shell.tab_scroll = self.shell.tab_scroll.saturating_sub(1);
-        } else if dy < 0.0 {
-            self.shell.tab_scroll += 1;
-        }
-        self.chrome_dirty = true;
-        true
-    }
-
-    /// Typed text for the address bar or the find field. True if taken.
-    pub fn shell_text(&mut self, text: &str) -> bool {
-        if text.is_empty() {
-            return false;
-        }
-        if self.edit.is_some() {
-            self.address_insert(text);
-            return true;
-        }
-        if let Some(f) = self.shell.find.as_mut().filter(|f| f.focused) {
-            f.query.push_str(text);
-            f.index = 0;
-            self.find_step(0);
-            return true;
-        }
-        false
-    }
-
-    fn address_insert(&mut self, text: &str) {
-        let Some(e) = &mut self.edit else { return };
-        if self.shell.select_all {
-            e.clear();
-            self.shell.caret = 0;
-            self.shell.select_all = false;
-        }
-        let text: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
-        let at = byte_at(e, self.shell.caret);
-        e.insert_str(at, &text);
-        self.shell.caret += text.chars().count();
-        self.chrome_dirty = true;
-        self.omni_changed(true);
-    }
-
-    /// A key press (minifb key name). True when the chrome took it.
-    pub fn shell_key(&mut self, key: &str, m: Mods) -> bool {
-        let i = self.active;
-        let digit = key.strip_prefix("Key").and_then(|d| d.parse::<usize>().ok());
-        let taken = match key {
-            "T" if m.ctrl && m.shift => {
-                self.reopen_tab();
-                true
-            }
-            "T" if m.ctrl => {
-                self.command("new");
-                true
-            }
-            "W" | "F4" if m.ctrl => {
-                self.close_tab_remembered(i);
-                true
-            }
-            "Tab" if m.ctrl => {
-                let n = self.tabs.len();
-                self.activate(if m.shift { (i + n - 1) % n } else { (i + 1) % n });
-                true
-            }
-            _ if m.ctrl && !m.shift && digit.is_some_and(|d| d >= 1) => {
-                let d = digit.unwrap();
-                let k = if d == 9 { self.tabs.len() - 1 } else { d - 1 };
-                if k < self.tabs.len() {
-                    self.activate(k);
-                }
-                true
-            }
-            "L" if m.ctrl => {
-                self.focus_address();
-                true
-            }
-            "D" if m.alt => {
-                self.focus_address();
-                true
-            }
-            "F6" => {
-                self.focus_address();
-                true
-            }
-            "F" if m.ctrl && m.shift => {
-                self.settings_command("s-hud");
-                true
-            }
-            "F" if m.ctrl => {
-                self.find_open();
-                true
-            }
-            "Comma" if m.ctrl => {
-                self.open_settings();
-                true
-            }
-            "Escape" if self.shell.settings_open && self.edit.is_none() => {
-                self.settings_command("s-close");
-                true
-            }
-            "F3" => {
-                self.find_open();
-                self.find_step(if m.shift { -1 } else { 1 });
-                true
-            }
-            "G" if m.ctrl => {
-                self.find_open();
-                self.find_step(if m.shift { -1 } else { 1 });
-                true
-            }
-            "F5" | "R" if (key == "F5" && (m.shift || m.ctrl)) || (key == "R" && m.ctrl && m.shift) => {
-                self.reload_hard(i);
-                true
-            }
-            "F5" => {
-                self.reload(i);
-                true
-            }
-            "R" if m.ctrl => {
-                self.reload(i);
-                true
-            }
-            "F12" => {
-                self.toggle_panel();
-                true
-            }
-            "I" | "J" if m.ctrl && m.shift => {
-                self.toggle_panel();
-                true
-            }
-            "Equal" | "NumPadPlus" if m.ctrl => {
-                self.zoom_step(1);
-                true
-            }
-            "Minus" | "NumPadMinus" if m.ctrl => {
-                self.zoom_step(-1);
-                true
-            }
-            "Key0" | "NumPad0" if m.ctrl => {
-                self.set_zoom(self.shell.settings.zoom);
-                true
-            }
-            "H" if m.ctrl && m.shift => {
-                self.sleep_background();
-                true
-            }
-            "H" if m.ctrl && m.alt => {
-                self.round_trip();
-                true
-            }
-            "H" if m.ctrl => {
-                self.open_page(HISTORY);
-                true
-            }
-            "J" if m.ctrl && !m.shift => {
-                self.open_page(DOWNLOADS);
-                true
-            }
-            "O" if m.ctrl && m.shift => {
-                self.open_page(BOOKMARKS);
-                true
-            }
-            "D" if m.ctrl && !m.shift => {
-                self.toggle_bookmark();
-                true
-            }
-            "B" if m.ctrl && m.shift => {
-                self.settings_command("s-bmbar");
-                true
-            }
-            "Left" if m.alt => {
-                self.go(i, -1);
-                true
-            }
-            "Right" if m.alt => {
-                self.go(i, 1);
-                true
-            }
-            "Escape" if self.shell.menu.is_some() => {
-                self.shell.menu = None;
-                true
-            }
-            _ => false,
-        };
-        if taken {
-            self.chrome_dirty = true;
-            let wc = self.wc();
-            scroll_to_active(self, wc);
-            return true;
-        }
-        if self.edit.is_some() {
-            self.address_key(key, m);
-            return true;
-        }
-        if self.shell.find.as_ref().is_some_and(|f| f.focused) {
-            self.find_key(key, m);
-            return true;
-        }
-        false
-    }
-
-    fn address_key(&mut self, key: &str, m: Mods) {
-        if self.omni_key(key, m) {
-            self.chrome_dirty = true;
-            return;
-        }
-        let Some(e) = self.edit.clone() else { return };
-        let len = e.chars().count();
-        let sel = self.shell.select_all;
-        self.chrome_dirty = true;
-        match key {
-            "Enter" | "NumPadEnter" => {
-                self.edit = None;
-                if e.trim().is_empty() {
-                    return;
-                }
-                if matches!(e.trim(), "sarko://settings" | "about:settings") {
-                    self.open_settings();
-                    return;
-                }
-                let url = normalize_url(&e);
-                self.shell.profile.typed(&url);
-                self.navigate_user(&url, m.alt);
-            }
-            "Escape" => self.edit = None,
-            "Backspace" | "Delete" if sel => {
-                self.edit = Some(String::new());
-                self.shell.caret = 0;
-                self.shell.select_all = false;
-                self.omni_changed(false);
-            }
-            "Backspace" if self.shell.caret > 0 => {
-                let mut e = e;
-                let at = byte_at(&e, self.shell.caret - 1);
-                e.remove(at);
-                self.shell.caret -= 1;
-                self.edit = Some(e);
-                self.omni_changed(false);
-            }
-            "Delete" if self.shell.caret < len => {
-                let mut e = e;
-                e.remove(byte_at(&e, self.shell.caret));
-                self.edit = Some(e);
-                self.omni_changed(false);
-            }
-            "Left" => {
-                self.shell.caret = if sel { 0 } else { self.shell.caret.saturating_sub(1) };
-                self.shell.select_all = false;
-            }
-            "Right" => {
-                self.shell.caret = if sel { len } else { (self.shell.caret + 1).min(len) };
-                self.shell.select_all = false;
-            }
-            "Home" => {
-                self.shell.caret = 0;
-                self.shell.select_all = false;
-            }
-            "End" => {
-                self.shell.caret = len;
-                self.shell.select_all = false;
-            }
-            "A" if m.ctrl => self.shell.select_all = true,
-            "C" if m.ctrl => crate::input::clip_set(&e),
-            "X" if m.ctrl => {
-                crate::input::clip_set(&e);
-                self.edit = Some(String::new());
-                self.shell.caret = 0;
-                self.shell.select_all = false;
-                self.omni_changed(false);
-            }
-            "V" if m.ctrl => {
-                if let Some(t) = crate::input::clip_get() {
-                    self.address_insert(t.trim());
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn find_key(&mut self, key: &str, m: Mods) {
-        let Some(f) = self.shell.find.as_mut() else { return };
-        self.chrome_dirty = true;
-        match key {
-            "Enter" | "NumPadEnter" => self.find_step(if m.shift { -1 } else { 1 }),
-            "Escape" => self.find_close(),
-            "Backspace" => {
-                f.query.pop();
-                f.index = 0;
-                self.find_step(0);
-            }
-            "V" if m.ctrl => {
-                if let Some(t) = crate::input::clip_get() {
-                    f.query.push_str(t.lines().next().unwrap_or_default());
-                    self.find_step(0);
-                }
-            }
-            _ => {}
         }
     }
 

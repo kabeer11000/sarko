@@ -317,7 +317,7 @@ impl MseTrack {
                     let sub = hr(dx.GetSubresourceIndex())?;
                     let out = fit_within((w, h), want);
                     if self.vp.as_ref().is_none_or(|v| !v.fits((fw, fh), (w, h), out)) {
-                        self.vp = super::vp::Vp::new(&hr(tex.GetDevice())?, (fw, fh), (w, h), out);
+                        self.vp = super::vp::Vp::new(&hr(tex.GetDevice())?, (fw, fh), (w, h), out, false);
                     }
                     return self.vp.as_mut()?.convert(&tex, sub).map(|px| (px, out));
                 }
@@ -435,7 +435,7 @@ fn gpu_decodes(profile: windows::core::GUID) -> bool {
 
 /// `size` scaled down (aspect kept, even dimensions) to fit inside `want`; `size` itself when
 /// `want` is unknown (0) or not smaller.
-fn fit_within(size: (u32, u32), want: (u32, u32)) -> (u32, u32) {
+pub(super) fn fit_within(size: (u32, u32), want: (u32, u32)) -> (u32, u32) {
     let (w, h) = size;
     if want.0 == 0 || want.1 == 0 || (want.0 >= w && want.1 >= h) || w == 0 || h == 0 {
         return size;

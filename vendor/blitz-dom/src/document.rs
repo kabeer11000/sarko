@@ -264,6 +264,9 @@ pub struct BaseDocument {
     // Config
     /// Base url for resolving linked resources (stylesheets, images, fonts, etc)
     pub(crate) url: DocumentUrl,
+    /// sarko patch: the URL of the first `<base href>`; sub-resources resolve against it while
+    /// `url` stays the document's. ponytail: the first one added wins, removal is not tracked.
+    pub(crate) sarko_base: Option<DocumentUrl>,
     // Devtool settings. Currently used to render debug overlays
     pub(crate) devtool_settings: DevtoolSettings,
     // Viewport details such as the dimensions, HiDPI scale, and zoom factor,
@@ -659,6 +662,7 @@ impl BaseDocument {
             subdocument_depth: config.subdocument_depth,
             devtool_settings: DevtoolSettings::default(),
             url: base_url,
+            sarko_base: None,
             nodes_to_stylesheet: BTreeMap::new(),
             stylesheet_generation: 0,
             font_ctx,
@@ -1607,7 +1611,7 @@ impl BaseDocument {
     }
 
     pub(crate) fn resolve_url(&self, raw: &str) -> Option<url::Url> {
-        self.url.resolve_relative(raw)
+        self.sarko_base.as_ref().unwrap_or(&self.url).resolve_relative(raw) // sarko patch
     }
 
     pub fn print_tree(&self) {
@@ -1704,6 +1708,11 @@ impl BaseDocument {
     /// The document's base URL
     pub fn url(&self) -> &url::Url {
         &self.url
+    }
+
+    /// sarko patch: what relative sub-resource URLs resolve against (`<base href>`).
+    pub fn sarko_base_url(&self) -> &url::Url {
+        self.sarko_base.as_ref().unwrap_or(&self.url)
     }
 
     /// Iterate over the author stylesheets (from `<style>` and `<link>` nodes)

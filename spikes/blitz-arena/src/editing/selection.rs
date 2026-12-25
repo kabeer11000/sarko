@@ -30,7 +30,13 @@ fn doc_root(r: &Root) -> N {
 
 /// The node is in this document's tree (selections only hold ranges rooted at the document).
 pub fn in_doc(r: &Root, n: N) -> bool {
-    dom::root_of(r, n) == doc_root(r)
+    // Shadow-including (Selection API): a caret inside a shadow tree is in the document.
+    // Without the host walk collapse() there silently did nothing (code editors in components).
+    let mut top = dom::root_of(r, n);
+    while let Some(&host) = r.js.shadow.hosts.get(&top.as_u64()) {
+        top = dom::root_of(r, blitz_dom::NodeId::from_u64(host));
+    }
+    top == doc_root(r)
 }
 
 /// Make `id` (an existing slot) the selection's range.

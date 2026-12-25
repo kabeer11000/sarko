@@ -64,5 +64,17 @@ fn main() {
             }
         }
     }
+    // Chrome DevTools front end for F12 (src/devtools/frontend.rs): the pinned archive that
+    // scripts/fetch-devtools.sh downloads, embedded as is. A release never ships without it.
+    println!("cargo:rustc-check-cfg=cfg(sarko_devtools_ui)");
+    println!("cargo:rerun-if-env-changed=SARKO_RELEASE_TAG");
+    let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.fetched/devtools/chii.tgz");
+    println!("cargo:rerun-if-changed={}", ui.display());
+    if ui.is_file() {
+        println!("cargo:rustc-cfg=sarko_devtools_ui");
+        println!("cargo:rustc-env=SARKO_DEVTOOLS_TGZ={}", ui.display());
+    } else if std::env::var_os("SARKO_RELEASE_TAG").is_some() {
+        panic!("DevTools front end missing: run scripts/fetch-devtools.sh");
+    }
     println!("cargo:rerun-if-changed=build.rs");
 }

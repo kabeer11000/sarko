@@ -3,7 +3,7 @@
 //! page (page.js); unknown methods answer `{}` so front ends that probe optional domains go on.
 
 use super::cdp::{index, tab_of, target_id, Devtools, Route};
-use crate::engine::{App, Root, State, CHROME_H};
+use crate::engine::{App, Root, State, chrome_h};
 use crate::input::Mods;
 use serde_json::{json, Value};
 
@@ -19,11 +19,15 @@ impl Devtools {
             return self.reply(conn, &session, &id, Err(format!("Session with given id not found: {session}")));
         }
         // Runtime/DOM/CSS in the page (answered now, or later for awaitPromise).
-        let page_side = (method.starts_with("DOM.") || method.starts_with("CSS.") || method.starts_with("Runtime."))
+        let page_side = matches!(method.as_str(), "Debugger.enable" | "Debugger.getScriptSource" | "Page.getResourceTree" | "Page.getResourceContent") || (method.starts_with("DOM.") || method.starts_with("CSS.") || method.starts_with("Runtime."))
             && !matches!(method.as_str(), "DOM.enable" | "DOM.disable" | "CSS.enable" | "CSS.disable" | "Runtime.enable" | "Runtime.disable" | "Runtime.runIfWaitingForDebugger" | "Runtime.addBinding" | "Runtime.removeBinding" | "Runtime.setAsyncCallStackDepth" | "Runtime.discardConsoleEntries" | "Runtime.getIsolateId" | "Runtime.getHeapUsage");
         if page_side {
             // A context id picks the tab when the session does not (browser-level evaluate).
             let tab = p["executionContextId"].as_i64().or(p["contextId"].as_i64()).and_then(|c| self.ctxs.get(&c).copied()).or(tab);
+            let mut p = p;
+            if let (Some(t), "Page.getResourceTree") = (tab, method.as_str()) {
+                p = json!({ "frame": self.frame(app, t) });
+            }
             let res = match tab.and_then(|t| index(app, t)) {
                 Some(i) => self.page_call(app, i, &method, &p, Route { conn, session: session.clone(), id: id.clone() }),
                 None => Err("no target for this command".into()),
@@ -40,8 +44,15 @@ impl Devtools {
             }
             return;
         }
+        let replayed = self.conns.get(&conn).and_then(|c| c.sessions.get(&session)).is_some_and(|s| s.replayed);
         let res = self.handle(app, conn, &session, tab, &method, &p);
         self.reply(conn, &session, &id, res);
+        if method == "Overlay.enable" {
+            if let Some(tab) = tab {
+                self.sess(conn, &session, |x| x.overlay = true);
+                self.send_inspect(app, conn, &session, tab);
+            }
+        }
         if method == "Runtime.enable" {
             // Contexts are announced after the enable reply, as Chrome does.
             if let Some(tab) = tab {
@@ -54,8 +65,32 @@ impl Devtools {
                     let ev = self.ctx_event(app, tab, id, Some(&w));
                     self.emit_one(conn, &session, "Runtime.executionContextCreated", ev);
                 }
+                // Replay what the page logged before this client attached, as Chrome does (F12
+                // starts the server after the page ran).
+                let slot = index(app, tab).and_then(|i| app.tabs[i].arena()).map(|a| a.slot());
+                if let Some(slot) = slot.filter(|_| !replayed) {
+                    self.sess(conn, &session, |x| x.replayed = true);
+                    for (level, text) in crate::chrome::panel::console_lines(slot) {
+                        let kind = ["log", "warning", "error"][level.clamp(0, 2) as usize];
+                        let ev = json!({ "type": kind, "args": [{ "type": "string", "value": text }], "executionContextId": ctx, "timestamp": super::now_s() * 1000.0 });
+                        self.emit_one(conn, &session, "Runtime.consoleAPICalled", ev);
+                    }
+                }
             }
         }
+    }
+
+    /// Hand a pending "Inspect" point to the front end of `tab`: the page hit-tests it and
+    /// sends Overlay.inspectNodeRequested.
+    pub(super) fn send_inspect(&mut self, app: &mut App, conn: u32, session: &str, tab: u64) {
+        let Some((_, (x, y))) = self.inspect.filter(|&(t, _)| t == tab) else { return };
+        self.inspect = None;
+        let Some(i) = index(app, tab) else { return };
+        let prev = std::mem::replace(&mut app.active, i);
+        let (x, y) = app.page_xy(x, y);
+        app.active = prev;
+        let p = json!({ "x": x, "y": y - chrome_h() as f32 });
+        let _ = self.page_call(app, i, "Sarko.inspectAt", &p, Route { conn, session: session.to_string(), id: Value::Null });
     }
 
     /// Input.synthesizeScrollGesture: wheel `xDistance`/`yDistance` (positive scrolls up/left,
@@ -63,7 +98,7 @@ impl Devtools {
     fn start_gesture(&mut self, app: &mut App, tab: Option<u64>, p: &Value, route: Route) -> Result<(), String> {
         let i = tab.and_then(|t| index(app, t)).ok_or("'Input.synthesizeScrollGesture' needs a page session")?;
         self.live(app, i)?;
-        let (x, y) = (p["x"].as_f64().unwrap_or(0.0) as f32, p["y"].as_f64().unwrap_or(0.0) as f32 + CHROME_H as f32);
+        let (x, y) = (p["x"].as_f64().unwrap_or(0.0) as f32, p["y"].as_f64().unwrap_or(0.0) as f32 + chrome_h() as f32);
         let left = (-p["xDistance"].as_f64().unwrap_or(0.0), -p["yDistance"].as_f64().unwrap_or(0.0));
         let speed = p["speed"].as_f64().filter(|s| *s > 0.0).unwrap_or(800.0);
         let g = super::cdp::Gesture { tab: app.tabs[i].id, x, y, left, speed, last: std::time::Instant::now(), route };
@@ -137,7 +172,10 @@ impl Devtools {
                 json!({})
             }
             "Target.setAutoAttach" if session.is_empty() => {
-                let on = p["autoAttach"].as_bool().unwrap_or(false);
+                // On a page socket only child targets (frames, workers) attach, and there are none:
+                // attaching tabs would mix their consoles into the inspected page's.
+                let page_socket = self.conns.get(&conn).is_some_and(|c| c.sessions.contains_key(""));
+                let on = !page_socket && p["autoAttach"].as_bool().unwrap_or(false);
                 let was = self.conns.get(&conn).is_some_and(|c| c.auto_attach);
                 if let Some(c) = self.conns.get_mut(&conn) {
                     c.auto_attach = on;
@@ -220,6 +258,25 @@ impl Devtools {
                 self.sess(conn, session, |x| x.network = true);
                 json!({})
             }
+            "DOM.enable" | "DOM.disable" => {
+                let on = method.ends_with(".enable");
+                self.sess(conn, session, |x| x.dom = on);
+                json!({})
+            }
+            "Network.getResponseBody" => {
+                let id = p["requestId"].as_str().unwrap_or("");
+                let id = self.doc_bodies.get(id).map_or(id, String::as_str);
+                let body = super::body(id).ok_or("No resource with given identifier found")?;
+                match String::from_utf8(body) {
+                    Ok(text) => json!({ "body": text, "base64Encoded": false }),
+                    Err(e) => {
+                        use base64::Engine;
+                        json!({ "body": base64::engine::general_purpose::STANDARD.encode(e.as_bytes()), "base64Encoded": true })
+                    }
+                }
+            }
+            // No JS debugger: breakpoints are accepted and never bind (tasks/devtools.md).
+            "Debugger.setBreakpointByUrl" => json!({ "breakpointId": p["url"], "locations": [] }),
             "Network.disable" => {
                 self.sess(conn, session, |x| x.network = false);
                 json!({})
@@ -380,11 +437,16 @@ impl Devtools {
     fn page_call(&mut self, app: &mut App, i: usize, method: &str, p: &Value, route: Route) -> Result<(), String> {
         self.live(app, i)?;
         let tab = &app.tabs[i];
+        let watch = (method == "DOM.getDocument").then(|| route.clone());
         let (Some(a), Some(r)) = (tab.arena(), tab.root()) else { return Err("page is loading".into()) };
         let root = r as *mut Root;
         let call = self.next_call;
         self.next_call += 1;
         self.calls.insert(call, route);
+        if let Some(w) = watch {
+            self.watch.retain(|_, o| (o.conn, &o.session) != (w.conn, &w.session));
+            self.watch.insert(call, w);
+        }
         let req = json!({ "m": method, "p": p }).to_string();
         let ret = a.enter(|| {
             let ctx = crate::jsdom::ensure_ctx(root);
@@ -424,7 +486,8 @@ impl Devtools {
             app.render_tab(i, vp, (0, 0, w, h), &mut []);
             app.renderer.as_mut().and_then(|r| r.present()).map(|p| p.to_vec())
         });
-        self.shot = std::mem::replace(&mut app.renderer, prev);
+        // Not kept: its pixmaps, caches and image copies were ~80 MB until the session ended.
+        crate::arena::outside(|| drop(std::mem::replace(&mut app.renderer, prev)));
         app.content_dirty = true; // the window repaints its own frame
         let _ = dirty;
         let px = px.ok_or("nothing was painted")?;
@@ -444,7 +507,7 @@ fn mods(p: &Value) -> Mods {
 /// embedders do, never the OS. They act on the active tab: tab `i` is made active meanwhile.
 fn mouse(app: &mut App, i: usize, p: &Value) {
     let prev = std::mem::replace(&mut app.active, i);
-    let (x, y) = (p["x"].as_f64().unwrap_or(0.0) as f32, p["y"].as_f64().unwrap_or(0.0) as f32 + CHROME_H as f32);
+    let (x, y) = (p["x"].as_f64().unwrap_or(0.0) as f32, p["y"].as_f64().unwrap_or(0.0) as f32 + chrome_h() as f32);
     let b = match p["button"].as_str() {
         Some("middle") => 1,
         Some("right") => 2,

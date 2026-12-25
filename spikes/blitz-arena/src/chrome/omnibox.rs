@@ -302,6 +302,7 @@ impl App {
                 let fill = o.items[o.sel].fill.clone();
                 self.shell.caret = fill.chars().count();
                 self.shell.select_all = false;
+                self.shell.anchor = None;
                 self.edit = Some(fill);
                 true
             }

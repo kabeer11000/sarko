@@ -86,6 +86,10 @@ impl App {
     pub fn save_session(&mut self) {
         self.exiting = true;
         crate::web::flush_profile(); // web stream: storage and cookies to disk
+        // DevTools tabs end with their server (devtools::is_ui_url): not part of the session.
+        while let Some(i) = self.tabs.iter().position(|t| self.tabs.len() > 1 && crate::devtools::is_ui_url(t.url())) {
+            self.close_tab(i);
+        }
         // Exit fires pagehide/visibilitychange, where pages send beacons and keepalive fetches
         // (Reddit's /svc/shreddit/events): a tab with requests in flight cannot hibernate, so
         // let them settle for a bounded time before saving it as a bare URL instead.
@@ -121,6 +125,11 @@ impl App {
     fn session_text(&self, wait: bool) -> String {
         let mut out = format!("active\t{}\n", self.active);
         for t in &self.tabs {
+            // A checkpoint keeps the tab's place, not its session token.
+            if crate::devtools::is_ui_url(t.url()) {
+                out += "-\t0\tabout:blank\n";
+                continue;
+            }
             let stamp = match &t.state {
                 State::Asleep(h) if wait => h.user_word(SNAP_STAMP).ok().map(|s| (h.slot(), s)),
                 State::Asleep(h) => h.user_word_now(SNAP_STAMP).map(|s| (h.slot(), s)),
@@ -129,6 +138,10 @@ impl App {
             let snap = stamp.map_or("-".into(), |(slot, s)| format!("{slot}:{s:x}"));
             let page = t.load.restore.as_deref().map_or(String::new(), |s| format!("\t{s}"));
             out += &format!("{snap}\t{}\t{}{page}\n", t.hist, t.history.join("\u{1f}"));
+        }
+        // Older builds skip this line (it has no third field).
+        if self.shell.pinned > 0 {
+            out += &format!("pinned\t{}\n", self.shell.pinned);
         }
         out
     }
@@ -157,6 +170,10 @@ impl App {
         let mut lines = text.lines();
         let active: usize = lines.next().and_then(|l| l.strip_prefix("active\t")).and_then(|v| v.parse().ok()).unwrap_or(0);
         for line in lines {
+            if let Some(n) = line.strip_prefix("pinned\t") {
+                self.shell.pinned = n.parse().unwrap_or(0);
+                continue;
+            }
             let mut p = line.splitn(4, '\t');
             let (Some(snap), Some(hist), Some(urls)) = (p.next(), p.next(), p.next()) else { continue };
             let page = p.next().filter(|s| !s.is_empty()).map(String::from);
@@ -195,6 +212,7 @@ impl App {
         if self.tabs.is_empty() {
             return false;
         }
+        self.shell.pinned = self.shell.pinned.min(self.tabs.len());
         self.active = active.min(self.tabs.len() - 1);
         // After a reboot the exe and DLLs sit elsewhere: rebase the other tabs' files now, on
         // helper threads, so waking them later costs a normal revive (arena_rebase.rs).

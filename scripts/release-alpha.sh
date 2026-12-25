@@ -29,6 +29,8 @@ n=1
 while git rev-parse -q --verify "refs/tags/alpha-$(date +%Y%m%d)-$n" >/dev/null || git ls-remote --exit-code -q origin "refs/tags/alpha-$(date +%Y%m%d)-$n" >/dev/null; do n=$((n + 1)); done
 tag="alpha-$(date +%Y%m%d)-$n"
 export SARKO_RELEASE_TAG=$tag
+# DevTools front end, pinned and checksummed; build.rs refuses a release build without it.
+bash scripts/fetch-devtools.sh
 cargo build -p blitz-arena --release --bin browser
 rel="$CARGO_TARGET_DIR/release"
 # One file: embed the SpiderMonkey statics layout (parsed from the linker map that only exists
@@ -41,6 +43,7 @@ pkg="$data/sarko-$tag-windows-x64"
 mkdir -p "$pkg"
 cp "$rel/deps/browser.exe" "$pkg/sarko.exe"
 cp README LICENSE "$pkg/"
+cp spikes/blitz-arena/src/devtools/FRONTEND-LICENSE.txt "$pkg/DEVTOOLS-LICENSE.txt"
 # Gates on the packaged exe (no map or cache beside it, so the embedded layout is what runs;
 # test modes never install or update): a release never ships without a passing cross-process
 # revive and JS test.

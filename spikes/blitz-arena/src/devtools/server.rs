@@ -10,6 +10,45 @@ use std::sync::{Arc, Mutex};
 
 pub type Writer = Arc<Mutex<TcpStream>>;
 
+/// Who may talk to the server. Loopback binding alone is not enough: any web page can open
+/// connections to 127.0.0.1.
+pub struct Guard {
+    /// Random per server: the front end lives under `/devtools/<token>/` and so does the
+    /// WebSocket it opens. Without it nothing is served and nothing is driven, unless `open`.
+    pub token: String,
+    /// `--remote-debugging-port`: also serve discovery (/json) and the token-less WebSocket
+    /// paths, as Chrome does for Puppeteer and Playwright. Off for the server F12 starts.
+    pub open: bool,
+}
+
+impl Guard {
+    pub fn new(open: bool) -> Result<Guard, String> {
+        use ring::rand::SecureRandom;
+        let mut b = [0u8; 16];
+        ring::rand::SystemRandom::new().fill(&mut b).map_err(|_| "no random source".to_string())?;
+        Ok(Guard { token: b.iter().map(|b| format!("{b:02x}")).collect(), open })
+    }
+
+    /// The path to serve for a request, or `None` to refuse it. `Host` must name this
+    /// loopback server (DNS rebinding); a browser-sent `Origin` must be this server's or
+    /// Chrome's own front end, which no web page can claim. The bool: the token was given.
+    fn admit(&self, port: u16, host: &str, origin: Option<&str>, path: &str) -> Option<(String, bool)> {
+        let local = |h: &str| h == format!("127.0.0.1:{port}") || h == format!("localhost:{port}") || h == format!("[::1]:{port}");
+        if !(host.is_empty() || local(host) || matches!(host, "127.0.0.1" | "localhost" | "[::1]")) {
+            return None;
+        }
+        if let Some(o) = origin {
+            if !(o.strip_prefix("http://").is_some_and(local) || o == "devtools://devtools") {
+                return None;
+            }
+        }
+        match path.strip_prefix("/devtools/").and_then(|p| p.strip_prefix(&self.token)).and_then(|p| p.strip_prefix('/')) {
+            Some(rest) => Some((rest.to_string(), true)),
+            None => self.open.then(|| (path.to_string(), false)),
+        }
+    }
+}
+
 pub enum Msg {
     /// A plain HTTP request (discovery endpoints); the main thread answers and closes.
     Http { method: String, path: String, stream: TcpStream },
@@ -22,21 +61,21 @@ pub enum Msg {
 }
 
 /// Bind 127.0.0.1:`port` (0 = any free port) and start accepting. Returns the bound port.
-pub fn listen(port: u16, tx: Sender<Msg>, wake: fn()) -> std::io::Result<u16> {
+pub fn listen(port: u16, guard: Arc<Guard>, tx: Sender<Msg>, wake: fn()) -> std::io::Result<u16> {
     let l = TcpListener::bind(("127.0.0.1", port))?;
     let port = l.local_addr()?.port();
     std::thread::Builder::new().name("cdp-accept".into()).spawn(move || {
         let mut next = 1u32;
         for s in l.incoming().flatten() {
-            let (tx, conn) = (tx.clone(), next);
+            let (tx, conn, guard) = (tx.clone(), next, guard.clone());
             next += 1;
-            let _ = std::thread::Builder::new().name("cdp-conn".into()).spawn(move || serve(conn, s, tx, wake));
+            let _ = std::thread::Builder::new().name("cdp-conn".into()).spawn(move || serve(conn, s, port, &guard, tx, wake));
         }
     })?;
     Ok(port)
 }
 
-fn serve(conn: u32, s: TcpStream, tx: Sender<Msg>, wake: fn()) {
+fn serve(conn: u32, s: TcpStream, port: u16, guard: &Guard, tx: Sender<Msg>, wake: fn()) {
     let _ = s.set_nodelay(true);
     let Ok(read) = s.try_clone() else { return };
     let mut r = BufReader::new(read);
@@ -46,7 +85,7 @@ fn serve(conn: u32, s: TcpStream, tx: Sender<Msg>, wake: fn()) {
     }
     let mut parts = line.split_whitespace();
     let (method, path) = (parts.next().unwrap_or("").to_string(), parts.next().unwrap_or("/").to_string());
-    let (mut key, mut host) = (None, String::new());
+    let (mut key, mut host, mut origin) = (None, String::new(), None);
     loop {
         line.clear();
         if r.read_line(&mut line).map_or(true, |n| n == 0) {
@@ -60,22 +99,38 @@ fn serve(conn: u32, s: TcpStream, tx: Sender<Msg>, wake: fn()) {
             match k.trim().to_ascii_lowercase().as_str() {
                 "sec-websocket-key" => key = Some(v.trim().to_string()),
                 "host" => host = v.trim().to_ascii_lowercase(),
+                "origin" => origin = Some(v.trim().to_ascii_lowercase()),
                 _ => {}
             }
         }
     }
     let mut s = s;
-    // DNS rebinding guard (as Chrome): only loopback names or IPs in Host.
-    let name = host.rsplit_once(':').map_or(host.as_str(), |(h, p)| if p.chars().all(|c| c.is_ascii_digit()) { h } else { host.as_str() });
-    if !(name.is_empty() || name == "localhost" || name.parse::<std::net::IpAddr>().is_ok() || name == "[::1]") {
-        let _ = s.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-        return;
-    }
+    let refuse = |s: &mut TcpStream, status: &str| {
+        let _ = s.write_all(format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes());
+    };
+    let Some((mut path, token)) = guard.admit(port, &host, origin.as_deref(), &path) else {
+        return refuse(&mut s, "403 Forbidden");
+    };
     let Some(key) = key else {
-        let _ = tx.send(Msg::Http { method, path, stream: s });
-        wake();
+        if token {
+            // The front end's files, served from this thread.
+            let file = super::frontend::file(path.split(['?', '#']).next().unwrap_or(""));
+            match file.filter(|_| method == "GET") {
+                Some((mime, body)) => {
+                    let head = format!("HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n", body.len());
+                    let _ = s.write_all(head.as_bytes()).and_then(|()| s.write_all(body));
+                }
+                None => refuse(&mut s, "404 Not Found"),
+            }
+        } else {
+            let _ = tx.send(Msg::Http { method, path, stream: s });
+            wake();
+        }
         return;
     };
+    if token {
+        path = format!("/devtools/{path}"); // /devtools/<token>/page/<id> is /devtools/page/<id>
+    }
     let accept = accept_key(&key);
     if s.write_all(format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n").as_bytes()).is_err() {
         return;

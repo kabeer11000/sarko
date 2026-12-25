@@ -16,10 +16,26 @@
 
 mod cdp;
 mod domains;
+mod frontend;
 pub mod selftest;
 pub mod server;
 
 pub use cdp::Devtools;
+
+/// F12 or "Inspect": the browser loop starts the server if needed (`Devtools::open_ui`).
+pub struct Request {
+    pub tab: u64,
+    /// Window pixels of the context menu: select the element there.
+    pub at: Option<(f32, f32)>,
+    /// "elements" or "console".
+    pub panel: &'static str,
+}
+
+/// A tab showing the embedded front end. Its URL holds the session token and dies with the
+/// process, so it is neither saved in the session nor recorded in history.
+pub fn is_ui_url(url: &str) -> bool {
+    url.starts_with("http://127.0.0.1:") && url.contains("/devtools_app.html?ws=127.0.0.1:")
+}
 
 use crate::js::{self, Arg, Ret};
 use std::cell::Cell;
@@ -33,6 +49,32 @@ static TX: Mutex<Option<(Sender<server::Msg>, fn())>> = Mutex::new(None);
 static OUT: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
 /// Console lines and uncaught errors: (arena slot, level, message, from console.*).
 static LOGS: Mutex<Vec<(Option<usize>, i32, String, bool)>> = Mutex::new(Vec::new());
+/// Response bodies for Network.getResponseBody, oldest first: (request id, bytes).
+static BODIES: Mutex<std::collections::VecDeque<(String, Vec<u8>)>> = Mutex::new(std::collections::VecDeque::new());
+const BODY_MAX: usize = 8 << 20;
+const BODIES_MAX: usize = 32 << 20;
+
+fn keep_body(id: &str, body: &[u8]) {
+    if body.len() > BODY_MAX {
+        return;
+    }
+    let mut b = mut_lock(&BODIES);
+    b.push_back((id.to_string(), body.to_vec()));
+    let mut total: usize = b.iter().map(|(_, v)| v.len()).sum();
+    while total > BODIES_MAX {
+        total -= b.pop_front().map_or(total, |(_, v)| v.len());
+    }
+}
+
+fn body(id: &str) -> Option<Vec<u8>> {
+    mut_lock(&BODIES).iter().rev().find(|(k, _)| k == id).map(|(_, v)| v.clone())
+}
+
+/// The front end's own requests are not the page's traffic.
+fn own_request(url: &str) -> bool {
+    url.starts_with("http://127.0.0.1:") && url.contains("/devtools/")
+}
+
 /// Network events: (tab id, CDP method, params).
 static NET: Mutex<Vec<(u64, &'static str, serde_json::Value)>> = Mutex::new(Vec::new());
 
@@ -154,6 +196,9 @@ fn net_event(tab: u64, method: &'static str, params: serde_json::Value) {
 impl crate::net::Interceptor for Tap {
     fn before(&self, req: &mut crate::net::RequestInfo) -> crate::net::Verdict {
         let v = self.0.as_ref().map_or(crate::net::Verdict::Allow, |i| i.before(req));
+        if own_request(&req.url) {
+            return v;
+        }
         let headers: serde_json::Map<String, serde_json::Value> = req.headers.iter().map(|(k, v)| (k.clone(), v.clone().into())).collect();
         let t = now_s();
         net_event(
@@ -183,6 +228,9 @@ impl crate::net::Interceptor for Tap {
         if let Some(i) = &self.0 {
             i.after(req, res);
         }
+        if own_request(&req.url) {
+            return;
+        }
         let id = format!("{}.{}", req.tab, req.req);
         match res {
             Ok(r) => {
@@ -199,6 +247,7 @@ impl crate::net::Interceptor for Tap {
                         }
                     }
                 }
+                keep_body(&id, &r.body);
                 let mime = r.content_type.split(';').next().unwrap_or("").trim().to_string();
                 net_event(
                     req.tab,
@@ -260,7 +309,7 @@ pub fn headless(app: &mut crate::engine::App) {
     app.fetcher.set_interceptor(Some(crate::forms::download_interceptor(None)));
     app.renderer = Some(crate::render::Renderer::offscreen(crate::render::Want::Cpu, app.w as u32, app.h as u32));
     prof_main();
-    let mut dt = match Devtools::start(app, port, true, || {}) {
+    let mut dt = match Devtools::start(app, port, true, true, || {}) {
         Ok(d) => d,
         Err(e) => {
             log::error!(target: "devtools", "{e}");

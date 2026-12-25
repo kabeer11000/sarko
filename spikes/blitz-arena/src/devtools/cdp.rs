@@ -7,6 +7,7 @@ use super::server::{self, Msg, Writer};
 use crate::engine::{App, State};
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
@@ -17,6 +18,11 @@ pub(super) struct Sess {
     pub page: bool,
     pub network: bool,
     pub lifecycle: bool,
+    pub dom: bool,
+    /// Overlay.enable was called: the front end listens for Overlay.inspectNodeRequested.
+    pub overlay: bool,
+    /// The console backlog was sent; disable and enable again must not repeat it.
+    pub replayed: bool,
 }
 
 pub(super) struct Conn {
@@ -41,6 +47,7 @@ pub(super) struct Track {
 }
 
 /// Where a page.js reply goes.
+#[derive(Clone)]
 pub(super) struct Route {
     pub conn: u32,
     pub session: String,
@@ -53,6 +60,14 @@ pub struct Devtools {
     pub browser_id: String,
     /// The browser owns its tabs (Target.createTarget/closeTarget); sarko-host's embedder does.
     pub(super) own_tabs: bool,
+    guard: Arc<server::Guard>,
+    /// Channels page.js keeps sending events on (DOM mutations): call id of the
+    /// DOM.getDocument that opened it -> its session.
+    pub(super) watch: HashMap<u64, Route>,
+    /// "Inspect" from the context menu, until the front end can take it: (tab, window px).
+    pub(super) inspect: Option<(u64, (f32, f32))>,
+    /// Loader id -> the network tap's request id, for documents (Network.getResponseBody).
+    pub(super) doc_bodies: HashMap<String, String>,
     pub(super) conns: HashMap<u32, Conn>,
     pub(super) tracks: HashMap<u64, Track>,
     /// Execution context id -> tab id.
@@ -105,22 +120,31 @@ pub(super) fn busy(app: &App, i: usize) -> bool {
 impl Devtools {
     /// Listen on 127.0.0.1:`port` (0: any free port). `wake` runs on the server threads after
     /// each message (wakes the message wait of the browser or sarko-host).
-    pub fn start(app: &mut App, port: u16, own_tabs: bool, wake: fn()) -> Result<Devtools, String> {
+    /// `open`: started by `--remote-debugging-port`, for any local CDP client (server::Guard);
+    /// else only the front end this process opens can connect.
+    pub fn start(app: &mut App, port: u16, own_tabs: bool, open: bool, wake: fn()) -> Result<Devtools, String> {
         let (tx, rx) = channel();
-        let port = server::listen(port, tx.clone(), wake).map_err(|e| format!("devtools: cannot listen on port {port}: {e}"))?;
+        let guard = Arc::new(server::Guard::new(open)?);
+        let port = server::listen(port, guard.clone(), tx.clone(), wake).map_err(|e| format!("devtools: cannot listen on port {port}: {e}"))?;
         *super::mut_lock(&super::TX) = Some((tx, wake));
         super::ENABLED.store(true, std::sync::atomic::Ordering::Relaxed);
         super::tap(app);
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
         let browser_id = format!("{:08x}-{:04x}-4{:03x}-8{:03x}-{:012x}", (nanos >> 32) as u32, (nanos >> 16) as u16, nanos as u16 & 0xfff, std::process::id() & 0xfff, nanos as u64 & 0xffff_ffff_ffff);
-        eprintln!("\nDevTools listening on ws://127.0.0.1:{port}/devtools/browser/{browser_id}");
-        // As Chrome: the bound port for launchers that asked for port 0.
-        let _ = std::fs::write(app.dir.join("DevToolsActivePort"), format!("{port}\n/devtools/browser/{browser_id}"));
+        if open {
+            eprintln!("\nDevTools listening on ws://127.0.0.1:{port}/devtools/browser/{browser_id}");
+            // As Chrome: the bound port for launchers that asked for port 0.
+            let _ = std::fs::write(app.dir.join("DevToolsActivePort"), format!("{port}\n/devtools/browser/{browser_id}"));
+        }
         Ok(Devtools {
             rx,
             port,
             browser_id,
             own_tabs,
+            guard,
+            watch: HashMap::new(),
+            inspect: None,
+            doc_bodies: HashMap::new(),
             conns: HashMap::new(),
             tracks: HashMap::new(),
             ctxs: HashMap::new(),
@@ -192,7 +216,7 @@ impl Devtools {
                 if let Some(t) = path.strip_prefix("/devtools/page/") {
                     match tab_of(t).filter(|&tab| index(app, tab).is_some()) {
                         Some(tab) => {
-                            c.sessions.insert(String::new(), Sess { tab, runtime: false, page: false, network: false, lifecycle: false });
+                            c.sessions.insert(String::new(), Sess { tab, runtime: false, page: false, network: false, lifecycle: false, dom: false, overlay: false, replayed: false });
                         }
                         None => {
                             let _ = server::send_frame(&c.w, 8, &1008u16.to_be_bytes());
@@ -206,6 +230,7 @@ impl Devtools {
             Msg::Closed { conn } => {
                 self.conns.remove(&conn);
                 self.calls.retain(|_, r| r.conn != conn);
+                self.watch.retain(|_, r| r.conn != conn);
             }
             Msg::Wake => {}
         }
@@ -257,11 +282,50 @@ impl Devtools {
         server::http_reply(stream, "200 OK", &serde_json::to_string_pretty(&body).unwrap_or_default());
     }
 
+    /// The embedded front end's URL for `tab`; `panel` as its `panel=` parameter.
+    pub fn ui_url(&self, tab: u64, panel: &str) -> String {
+        let (port, token) = (self.port, &self.guard.token);
+        format!("http://127.0.0.1:{port}/devtools/{token}/devtools_app.html?ws=127.0.0.1:{port}/devtools/{token}/page/{}&panel={panel}", target_id(tab))
+    }
+
+    /// F12 / Inspect: open the front end for the requested tab in a new tab, or switch to the
+    /// one already open. Asked from a DevTools tab, close it (F12 toggles).
+    pub fn open_ui(&mut self, app: &mut App, req: super::Request) {
+        let Some(i) = index(app, req.tab) else { return };
+        let url = app.tabs[i].url().to_string();
+        if super::is_ui_url(&url) {
+            let inspected = url.split("/page/").nth(1).and_then(|p| p.split('&').next()).and_then(tab_of);
+            app.close_tab(i);
+            if let Some(k) = inspected.and_then(|t| index(app, t)) {
+                app.activate(k);
+            }
+            return;
+        }
+        if !super::frontend::AVAILABLE {
+            app.status = "this build has no DevTools front end (scripts/fetch-devtools.sh)".into();
+            app.chrome_dirty = true;
+            return;
+        }
+        self.inspect = req.at.map(|at| (req.tab, at));
+        let page = format!("/page/{}&", target_id(req.tab));
+        match app.tabs.iter().position(|t| super::is_ui_url(t.url()) && t.url().contains(&page)) {
+            Some(k) => {
+                app.activate(k);
+                let listening = self.conns.iter().find_map(|(&c, v)| v.sessions.iter().find(|(_, s)| s.tab == req.tab && s.overlay).map(|(n, _)| (c, n.clone())));
+                if let Some((conn, session)) = listening {
+                    self.send_inspect(app, conn, &session, req.tab);
+                }
+            }
+            None => app.new_tab(&self.ui_url(req.tab, req.panel)),
+        }
+        app.chrome_dirty = true;
+    }
+
     fn list_entry(&self, host: &str, tab: u64, title: &str, url: &str) -> Value {
         let id = target_id(tab);
         json!({
             "description": "", "id": id, "title": title, "type": "page", "url": url, "faviconUrl": "",
-            "devtoolsFrontendUrl": format!("/devtools/inspector.html?ws={host}/devtools/page/{id}"),
+            "devtoolsFrontendUrl": format!("/devtools/{}/devtools_app.html?ws={host}/devtools/page/{id}", self.guard.token),
             "webSocketDebuggerUrl": format!("ws://{host}/devtools/page/{id}"),
         })
     }
@@ -322,7 +386,7 @@ impl Devtools {
         let sid = format!("{:032X}", (self.next_session << 32) | tab);
         self.next_session += 1;
         if let Some(c) = self.conns.get_mut(&conn) {
-            c.sessions.insert(sid.clone(), Sess { tab, runtime: false, page: false, network: false, lifecycle: false });
+            c.sessions.insert(sid.clone(), Sess { tab, runtime: false, page: false, network: false, lifecycle: false, dom: false, overlay: false, replayed: false });
         }
         let info = self.target_info(app, tab);
         self.send(conn, &json!({ "method": "Target.attachedToTarget", "params": { "sessionId": sid, "targetInfo": info, "waitingForDebugger": false } }));
@@ -434,7 +498,9 @@ impl Devtools {
                 tr.doc_req = params["requestId"].as_str().map(String::from);
             }
             let loader = tr.loader.clone();
-            if tr.doc_req.as_deref() == params["requestId"].as_str() {
+            let doc = tr.doc_req.clone().filter(|d| Some(d.as_str()) == params["requestId"].as_str());
+            if let Some(raw) = doc {
+                self.doc_bodies.insert(loader.clone(), raw);
                 params["requestId"] = json!(loader);
             }
             params["loaderId"] = json!(loader);
@@ -446,7 +512,9 @@ impl Devtools {
     fn lifecycle(&mut self, app: &App, i: usize) {
         let t = &app.tabs[i];
         let (tab, req, live) = (t.id, t.doc_req.is_some(), t.root().is_some());
-        let loading = busy(app, i);
+        // As Chrome: the load event, not network idle (fetch/XHR after load does not delay it).
+        // `busy` alone covers documents that never run scripts (JavaScript disabled).
+        let loading = busy(app, i) && !(t.doc_req.is_none() && t.root().is_some_and(|r| r.js.load_fired()));
         let tr = self.track(tab);
         let ts = super::now_s();
         let fid = target_id(tab);
@@ -473,6 +541,7 @@ impl Devtools {
             for name in ["init", "commit"] {
                 self.emit(tab, |s| s.lifecycle, "Page.lifecycleEvent", json!({ "frameId": fid, "loaderId": loader, "name": name, "timestamp": ts }));
             }
+            self.emit(tab, |s| s.dom, "DOM.documentUpdated", json!({}));
             self.emit(tab, |s| s.runtime, "Runtime.executionContextCreated", self.ctx_event(app, tab, ctx, None));
             for w in worlds {
                 let id = self.new_ctx(tab);
@@ -498,8 +567,20 @@ impl Devtools {
     }
 
     pub(super) fn page_reply(&mut self, id: u64, text: &str) {
-        let Some(r) = self.calls.remove(&id) else { return };
         let v: Value = serde_json::from_str(text).unwrap_or(Value::Null);
+        // Events only: a watch channel (stays open). With a result or error: the call's reply.
+        let done = v.get("result").is_some() || v.get("error").is_some() || v.is_null();
+        let Some(r) = (if done { self.calls.remove(&id) } else { self.watch.get(&id).cloned() }) else { return };
+        for e in v["events"].as_array().into_iter().flatten() {
+            let mut m = json!({ "method": e[0], "params": e[1] });
+            if !r.session.is_empty() {
+                m["sessionId"] = json!(r.session);
+            }
+            self.send(r.conn, &m);
+        }
+        if !done || r.id.is_null() {
+            return;
+        }
         let res = match v.get("error") {
             Some(e) => Err(e.as_str().unwrap_or("error").to_string()),
             None => Ok(v.get("result").cloned().unwrap_or(json!({}))),

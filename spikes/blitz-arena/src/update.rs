@@ -4,22 +4,32 @@
 //! scripts/release-alpha.sh at build time); development builds have none and never update,
 //! install themselves or send telemetry.
 //!
-//! Update: once per start (after `CHECK_DELAY`, on a helper thread, system heap only), ask
+//! Update: a helper thread (system heap only) checks `CHECK_DELAY` after the start, then every
+//! `CHECK_EVERY`, and whenever the user asks (`check_now`; Settings > About). Each check asks
 //! GitHub for the latest release; when its tag is newer, download the gzipped exe for this
 //! OS/arch (`asset_name`), check its SHA-256 (GitHub's asset digest, else a `<asset>.sha256`
 //! file), and swap it in place: the running exe is renamed to `<exe>.old` (Windows and Unix
 //! both allow renaming a running executable) and the new one takes its name, so the next
 //! start runs it. `cleanup` deletes the `.old` file on the following start.
-//! Off with the "Updates" setting or SARKO_UPDATE=0.
+//! The "Automatic updates" setting turns the timed checks off (a manual one still works);
+//! SARKO_UPDATE=0 turns everything off. `status` is what the UI shows; once an update is
+//! swapped in, checks stop (the running exe is now `<exe>.old`) and "Restart to update"
+//! (`relaunch`) starts the new one, which restores the session.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{RecvTimeoutError, SyncSender, sync_channel};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 /// This build's release tag, None for development builds.
 pub const TAG: Option<&str> = option_env!("SARKO_RELEASE_TAG");
 const REPO: &str = "kabeer11000/sarko";
 const CHECK_DELAY: Duration = Duration::from_secs(20);
+const CHECK_EVERY: Duration = Duration::from_secs(4 * 3600);
+/// Marks the process `relaunch` starts: it waits for the profile lock and restores the session.
+pub const RESTARTED: &str = "--restarted";
 
 /// "alpha-20261223-3" (or a development build's crate version) for the about page and telemetry.
 pub fn version() -> &'static str {
@@ -86,38 +96,129 @@ pub fn swap_in(new: &Path, target: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// The tag of an update installed by this run, until the chrome shows it (`take_ready`).
-static READY: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-static HAS_READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Once, after an update was swapped in: its tag (the app loop asks every tick, lock-free).
-pub fn take_ready() -> Option<String> {
-    if !HAS_READY.swap(false, std::sync::atomic::Ordering::Acquire) {
-        return None;
-    }
-    // System heap: the tag is formatted into chrome state outside every arena.
-    crate::arena::outside(|| READY.lock().ok()?.take())
+/// What the updater is doing, for Settings > About and the toolbar.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub enum Status {
+    /// Not checked yet (and development builds, which never check).
+    #[default]
+    Idle,
+    Checking,
+    UpToDate,
+    /// (tag, percent)
+    Downloading(String, u8),
+    /// Swapped in; the next start runs it.
+    Ready(String),
+    Failed(String),
 }
 
-/// Check for an update in the background (release builds, unless turned off).
-pub fn start(enabled: bool) {
-    let Some(current) = TAG else { return };
-    if !enabled || std::env::var("SARKO_UPDATE").as_deref() == Ok("0") {
+/// (status, when the last check finished).
+static STATE: Mutex<(Status, Option<Instant>)> = Mutex::new((Status::Idle, None));
+static CHANGED: AtomicBool = AtomicBool::new(false);
+static READY: AtomicBool = AtomicBool::new(false);
+static AUTO: AtomicBool = AtomicBool::new(true);
+static WAKE: OnceLock<SyncSender<()>> = OnceLock::new();
+/// The exe's path at start: on Linux current_exe() follows the rename to `.old`.
+static EXE: OnceLock<PathBuf> = OnceLock::new();
+
+/// Why this run never updates, None when it can.
+pub fn disabled() -> Option<&'static str> {
+    if TAG.is_none() {
+        Some("This is a development build. It does not update itself.")
+    } else if std::env::var("SARKO_UPDATE").as_deref() == Ok("0") {
+        Some("Updates are turned off by SARKO_UPDATE=0.")
+    } else {
+        None
+    }
+}
+
+pub fn status() -> Status {
+    crate::arena::outside(|| STATE.lock().unwrap_or_else(|e| e.into_inner()).0.clone())
+}
+
+/// Time since the last finished check.
+pub fn checked_ago() -> Option<Duration> {
+    STATE.lock().unwrap_or_else(|e| e.into_inner()).1.map(|t| t.elapsed())
+}
+
+/// An update waits for a restart (lock-free: asked on every chrome rebuild).
+pub fn ready() -> bool {
+    READY.load(Ordering::Acquire)
+}
+
+/// The status changed since the last call.
+pub fn take_changed() -> bool {
+    CHANGED.swap(false, Ordering::Acquire)
+}
+
+/// Publish a status (also the selftest's way to show each state).
+pub(crate) fn set_status(s: Status) {
+    crate::arena::outside(|| {
+        let mut st = STATE.lock().unwrap_or_else(|e| e.into_inner());
+        READY.store(matches!(s, Status::Ready(_)), Ordering::Release);
+        if matches!(s, Status::UpToDate | Status::Ready(_) | Status::Failed(_)) {
+            st.1 = Some(Instant::now());
+        }
+        st.0 = s;
+    });
+    CHANGED.store(true, Ordering::Release);
+}
+
+/// The "Automatic updates" setting changed; turning it on checks at once.
+pub fn set_auto(on: bool) {
+    if !AUTO.swap(on, Ordering::Relaxed) && on {
+        check_now();
+    }
+}
+
+/// "Check for updates". No-op where `disabled`, while a check runs and once one is ready.
+pub fn check_now() {
+    if let Some(wake) = WAKE.get() {
+        if matches!(status(), Status::Idle | Status::UpToDate | Status::Failed(_)) {
+            set_status(Status::Checking);
+            let _ = wake.try_send(());
+        }
+    }
+}
+
+/// Start the update thread (release builds); `auto`: the timed checks.
+pub fn start(auto: bool) {
+    AUTO.store(auto, Ordering::Relaxed);
+    let (Some(current), None) = (TAG, disabled()) else { return };
+    let Ok(exe) = std::env::current_exe() else { return };
+    let exe = EXE.get_or_init(|| exe);
+    let (tx, rx) = sync_channel(1);
+    if WAKE.set(tx).is_err() {
         return;
     }
     let spawned = std::thread::Builder::new().name("update".into()).spawn(move || {
-        std::thread::sleep(CHECK_DELAY);
-        match check_and_install(current) {
-            Ok(Some(tag)) => {
-                log::info!(target: "update", "{tag} installed; it runs from the next start");
-                crate::install::set_version(&tag);
-                if let Ok(mut r) = READY.lock() {
-                    *r = Some(tag);
-                    HAS_READY.store(true, std::sync::atomic::Ordering::Release);
+        let mut wait = CHECK_DELAY;
+        loop {
+            match rx.recv_timeout(wait) {
+                Ok(()) => {}
+                Err(RecvTimeoutError::Timeout) if AUTO.load(Ordering::Relaxed) => set_status(Status::Checking),
+                Err(RecvTimeoutError::Timeout) => {
+                    wait = CHECK_EVERY;
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+            wait = CHECK_EVERY;
+            match check_and_install(current, exe) {
+                Ok(Some(tag)) => {
+                    log::info!(target: "update", "{tag} installed; it runs from the next start");
+                    crate::install::set_version(&tag);
+                    set_status(Status::Ready(tag));
+                    return;
+                }
+                Ok(None) => {
+                    log::info!(target: "update", "{current} is the latest release");
+                    set_status(Status::UpToDate);
+                }
+                Err(e) => {
+                    log::warn!(target: "update", "update check failed: {e}");
+                    set_status(Status::Failed(e));
                 }
             }
-            Ok(None) => log::info!(target: "update", "{current} is the latest release"),
-            Err(e) => log::warn!(target: "update", "update check failed: {e}"),
         }
     });
     if let Err(e) = spawned {
@@ -125,8 +226,23 @@ pub fn start(enabled: bool) {
     }
 }
 
+/// The flags a restarted browser keeps: URLs and --fresh would undo the session restore.
+fn restart_args(args: impl Iterator<Item = String>) -> Vec<String> {
+    let mut v: Vec<String> = args.filter(|a| a.starts_with("--") && a != "--fresh" && a != RESTARTED).collect();
+    v.push(RESTARTED.into());
+    v
+}
+
+/// After the session is saved, just before exiting: start the (new) exe again.
+pub fn relaunch() {
+    let Some(exe) = EXE.get().cloned().or_else(|| std::env::current_exe().ok()) else { return };
+    if let Err(e) = std::process::Command::new(&exe).args(restart_args(std::env::args().skip(1))).spawn() {
+        log::error!(target: "update", "restart {}: {e}", exe.display());
+    }
+}
+
 /// Some(tag) when a newer release was downloaded and swapped in.
-fn check_and_install(current: &str) -> Result<Option<String>, String> {
+fn check_and_install(current: &str, exe: &Path) -> Result<Option<String>, String> {
     let client = crate::net::plain_client(Duration::from_secs(900))?;
     let get = |url: &str| client.get(url).header("accept", "application/vnd.github+json").send().and_then(|r| r.error_for_status()).map_err(|e| e.to_string());
     let rel: serde_json::Value = get(&format!("https://api.github.com/repos/{REPO}/releases/latest"))?.text().map_err(|e| e.to_string()).and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string()))?;
@@ -147,11 +263,13 @@ fn check_and_install(current: &str) -> Result<Option<String>, String> {
             text.split_whitespace().next().ok_or("empty checksum file")?.to_ascii_lowercase()
         }
     };
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let size = asset["size"].as_u64().unwrap_or(0);
     let mut new = exe.as_os_str().to_owned();
     new.push(".new");
     let new = PathBuf::from(new);
-    let res = download(get(url)?, &new, &want).and_then(|_| swap_in(&new, &exe).map_err(|e| format!("replace {}: {e}", exe.display())));
+    set_status(Status::Downloading(tag.to_string(), 0));
+    let body = Progress { inner: get(url)?, got: 0, size, shown: 0, tag };
+    let res = download(body, &new, &want).and_then(|_| swap_in(&new, exe).map_err(|e| format!("replace {}: {e}", exe.display())));
     if res.is_err() {
         let _ = std::fs::remove_file(&new);
     }
@@ -183,6 +301,28 @@ fn download(body: impl Read, out: &Path, want: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Publishes the download's percentage as it is read.
+struct Progress<'a, R> {
+    inner: R,
+    got: u64,
+    size: u64,
+    shown: u8,
+    tag: &'a str,
+}
+
+impl<R: Read> Read for Progress<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.got += n as u64;
+        let pct = (self.got * 100).checked_div(self.size).unwrap_or(0).min(100) as u8;
+        if pct != self.shown {
+            self.shown = pct;
+            set_status(Status::Downloading(self.tag.to_string(), pct));
+        }
+        Ok(n)
+    }
+}
+
 struct Hashing<R> {
     inner: R,
     ctx: ring::digest::Context,
@@ -208,6 +348,12 @@ mod tests {
         assert!(!is_newer("v1.0", "alpha-20261223-3"));
         assert!(!is_newer("alpha-20261224-1-rc", "alpha-20261223-3"));
         assert!(asset_name().starts_with("sarko-") && asset_name().ends_with(".gz"));
+    }
+
+    #[test]
+    fn restart_keeps_flags_only() {
+        let args = ["--portable", "https://a.example", "--fresh", RESTARTED].map(String::from);
+        assert_eq!(restart_args(args.into_iter()), ["--portable", RESTARTED]);
     }
 
     #[test]

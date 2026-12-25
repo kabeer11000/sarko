@@ -13,8 +13,18 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, MWMO_INPUT
 /// browser loop waits here instead of sleeping out its 16 ms, so input is handled when it
 /// arrives (it used to wait for the rest of the sleep: 8 ms on average).
 pub fn wait_input(ms: u32) {
-    // SAFETY: no handles; waits on the calling thread's message queue.
-    unsafe { MsgWaitForMultipleObjectsEx(0, std::ptr::null(), ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
+    use windows_sys::Win32::System::Threading::{CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CreateWaitableTimerExW, SetWaitableTimer, TIMER_ALL_ACCESS};
+    // A plain timeout rounds up to the 15.6 ms system tick, which misses the blank a paced
+    // animation frame waits for. One timer for the process (only the loop thread waits).
+    static TIMER: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    // SAFETY: FFI; the handle is never closed.
+    let t = *TIMER.get_or_init(|| unsafe { CreateWaitableTimerExW(std::ptr::null(), std::ptr::null(), CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS) } as usize) as *mut core::ffi::c_void;
+    let due = -(ms as i64 * 10_000); // relative, 100 ns units
+    // SAFETY: `t` is the live timer (or null: then only the timeout ends the wait).
+    unsafe {
+        let timed = !t.is_null() && SetWaitableTimer(t, &due, 0, None, std::ptr::null(), 0) != 0;
+        MsgWaitForMultipleObjectsEx(timed as u32, &t, if timed { u32::MAX } else { ms }, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+    }
 }
 
 /// Block until a key message arrives or `ms` pass: paces painted frames (the CPU renderers'

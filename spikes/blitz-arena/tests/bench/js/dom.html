@@ -135,6 +135,16 @@ var cases = {
     if (!window.__host) { window.__host = document.createElement('div'); document.body.appendChild(window.__host); window.__host.attachShadow({ mode: 'open' }).innerHTML = '<slot></slot>'; }
     for (var r = 0; r < 20; r++) sink += root.cloneNode(true).childNodes.length;
   },
+  // create_append with a custom element definition in the realm (web component apps): every
+  // insertion goes through the reaction chain (platform.js). Keep after every case above: the
+  // definition cannot be undone.
+  create_append_defined: function () {
+    if (!customElements.get('bench-el')) customElements.define('bench-el', class extends HTMLElement {});
+    var box = document.createElement('div');
+    root.appendChild(box);
+    for (var i = 0; i < 5000; i++) { var e = document.createElement('span'); e.appendChild(document.createTextNode('x')); box.appendChild(e); }
+    root.removeChild(box);
+  },
 };
 // 1 MiB of mostly-ASCII text with some 2- and 3-byte characters; a 40-byte line; Shift_JIS bytes.
 var bigText = '', smallText = 'The quick brown fox, café 日本 jumps.';

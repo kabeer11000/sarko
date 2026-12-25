@@ -215,6 +215,10 @@ body { font-family: sans-serif; margin: 20px }
   sh.classList.toggle('b');
   let bad = false; try { sh.classList.add('x y'); } catch (e) { bad = e.name === 'InvalidCharacterError'; }
   check('classList ignores shadowed className, validates tokens', calls === 0 && sh.getAttribute('class') === 'a' && sh.classList.value === 'a' && bad);
+  // CSSOM attributes are accessors defined on first use, not a proxy per declaration.
+  const st = document.createElement('div').style;
+  st.backgroundColor = 'red'; st['margin-top'] = '2px'; st.WebkitTransform = 'none'; st.notAProperty = 'kept';
+  check('style attributes: camel, dashed, webkit, expando, unset and unknown names', st.backgroundColor === 'red' && st['background-color'] === 'red' && st.marginTop === '2px' && st.color === '' && st.notAProperty === 'kept' && st.other === undefined && 'color' in st && !('other' in st) && st[0] === 'background-color' && !st.cssText.includes('kept'));
   // document.all is IsHTMLDDA: falsy, typeof "undefined", == null, but not undefined.
   check('document.all (IsHTMLDDA)', !document.all && typeof document.all === 'undefined' && document.all == null && document.all !== undefined && document.all.length > 0 && document.all.namedItem('grid') === grid);
   // SVGGeometryElement (native path measurement, webstd/svg.rs).

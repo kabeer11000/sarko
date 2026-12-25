@@ -402,10 +402,16 @@ impl GpuRender {
             })
             .collect();
         let mut enc = device.create_command_encoder(&Default::default());
+        // A composite of unchanged parts with no counters outstanding cannot show an
+        // overflowed render: it writes the shown frame itself, without the guard's copy,
+        // counter readback and timestamps.
+        let direct = anim.is_some() && !self.anim.rendered && self.guard.idle();
         if let Some(a) = &anim {
-            self.anim.composite(a, &mut enc, view, device, queue);
+            self.anim.composite(a, &mut enc, if direct { &self.shown } else { view }, device, queue);
         }
-        self.guard.finish(device, queue, &mut enc, &self.shown, (w, h), &ops);
+        if !direct {
+            self.guard.finish(device, queue, &mut enc, &self.shown, (w, h), &ops);
+        }
         // A composited animation frame's blit rides in the same submission: acquire first.
         let mut early = None;
         if anim.is_some()

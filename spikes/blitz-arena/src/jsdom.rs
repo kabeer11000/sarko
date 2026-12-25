@@ -377,8 +377,10 @@ fn doc_base(doc: &BaseDocument) -> url::Url {
         .unwrap_or_else(|| fallback.clone())
 }
 
-/// Literal specifiers of static imports/re-exports and `import("...")` calls. A cheap
-/// token scan, not a parser: matches inside strings/comments only cause extra prefetches.
+/// Literal specifiers of static imports and re-exports. A cheap token scan, not a parser:
+/// matches inside strings/comments only cause extra prefetches. `import(...)` calls are not
+/// listed: they fetch when they run (prefetching them pulled whole lazy graphs, 1300 chunks
+/// on x.com).
 fn scan_imports(src: &str) -> Vec<String> {
     let b = src.as_bytes();
     let ident = |c: u8| c.is_ascii_alphanumeric() || c == b'_' || c == b'$';
@@ -393,12 +395,6 @@ fn scan_imports(src: &str) -> Vec<String> {
         let mut j = i + kw;
         while j < b.len() && b[j].is_ascii_whitespace() {
             j += 1;
-        }
-        if kw == 6 && b.get(j) == Some(&b'(') {
-            j += 1;
-            while j < b.len() && b[j].is_ascii_whitespace() {
-                j += 1;
-            }
         }
         if let Some(&q) = b.get(j).filter(|&&q| q == b'"' || q == b'\'' || q == b'`') {
             if let Some(len) = b[j + 1..].iter().take(2048).position(|&c| c == q || c == b'\n') {
@@ -537,7 +533,7 @@ fn script_for(p: *mut Root, id: NodeId) -> Option<Script> {
     }
     let mut s = Script { kind, node: id.as_u64(), ..Default::default() };
     match node.attr(local_name!("src")) {
-        Some(src) => s.url = Some(doc.url().join(src.trim()).map(|u| u.to_string()).unwrap_or_default()),
+        Some(src) => s.url = Some(doc.sarko_base_url().join(src.trim()).map(|u| u.to_string()).unwrap_or_default()),
         None => {
             let code = node.text_content();
             s.requested = true;
@@ -696,7 +692,7 @@ pub fn resource_done(p: *mut Root, url: &str, ok: bool) {
     let mut hit = Vec::new();
     for n in links {
         let Some(href) = doc.get_node(n).and_then(|x| x.attr(local_name!("href"))) else { continue };
-        if doc.url().join(href).is_ok_and(|u| u.as_str() == url) && r.js.link_events.insert((n.as_u64(), url.to_string())) {
+        if doc.sarko_base_url().join(href).is_ok_and(|u| u.as_str() == url) && r.js.link_events.insert((n.as_u64(), url.to_string())) {
             hit.push(n.as_u64());
         }
     }
@@ -939,7 +935,8 @@ pub fn run_frame(p: *mut Root, now: f64) {
     // back (last frame "in the future") does not stall frames.
     let (period, vblank) = crate::vsync::timing(now);
     let last = r.js.last_frame;
-    let due = last > now || now - last >= period * 0.75 || vblank.is_some_and(|v| v - last > period / 2.0);
+    let frame = period * crate::vsync::raf_divisor();
+    let due = last > now || now - last >= frame - period * 0.25 || vblank.is_some_and(|v| v - last > frame - period / 2.0);
     let now = vblank.filter(|&v| v > last).unwrap_or(now).min(now);
     if r.js.want_frame && due {
         r.js.last_frame = now;
@@ -984,7 +981,7 @@ pub fn timer_clock(now: f64, throttled: bool) -> f64 {
 pub fn next_due(p: *mut Root, frames: bool, throttled: bool) -> Option<f64> {
     let js = &root(p).js;
     let t = js.timers.iter().map(|t| t.due).reduce(f64::min).map(|t| if throttled { (t / 1000.0).ceil() * 1000.0 } else { t });
-    let f = (frames && js.want_frame).then(|| js.last_frame + crate::vsync::period_ms());
+    let f = (frames && js.want_frame).then(|| js.last_frame + crate::vsync::period_ms() * crate::vsync::raf_divisor());
     let t = if frames && js.resized { Some(0.0) } else { t };
     match (t, f) {
         (Some(a), Some(b)) => Some(a.min(b)),
@@ -1174,6 +1171,11 @@ pub(crate) fn find_attr<'d>(doc: &'d BaseDocument, n: NodeId, name: &str) -> Opt
     let html = e.name.ns == ns!(html);
     let same = |l: &str| l.len() == name.len() && if html { l.bytes().zip(name.bytes()).all(|(a, b)| a == b.to_ascii_lowercase()) } else { l == name };
     e.attrs.iter().find(|a| same(&a.name.local)).map(|a| &*a.value)
+}
+
+/// A custom element candidate: an autonomous name, or an `is` attribute (customized built-in).
+pub(crate) fn is_custom_candidate(node: &blitz_dom::Node) -> bool {
+    node.element_data().is_some_and(|e| e.name.local.contains('-') || e.attrs.iter().any(|a| &*a.name.local == "is"))
 }
 
 pub(crate) fn is_element(doc: &BaseDocument, id: NodeId) -> bool {
@@ -1661,14 +1663,6 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             },
             None => Ret::Null,
         },
-        // classList one-token fast path (bindings/tokens.rs): id, mode, token, force (-1 none).
-        923 => match node_ok(doc, 0) {
-            Some(n) => {
-                let force = match arg(3) { Arg::Num(f) if *f >= 0.0 => Some(*f != 0.0), _ => None };
-                Ret::Bool(crate::bindings::tokens::class_list(r, n, arg(1).int() as i32, arg(2).str(), force))
-            }
-            None => Ret::Bool(false),
-        },
         // (node): script now holds a live childNodes/children list of `node` (platform.js):
         // changes of its child list are recorded for `flush_kids`.
         925 => {
@@ -1799,7 +1793,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 let Some(node) = doc.get_node(x) else { continue };
                 let tag = arg(2).str();
                 // Candidates: autonomous names, or elements with an is attribute (customized built-ins).
-                if node.element_data().is_some_and(|e| if tag.is_empty() { e.name.local.contains('-') || e.attrs.iter().any(|a| &*a.name.local == "is") } else { e.name.local.as_ref() as &str == tag }) {
+                if if tag.is_empty() { is_custom_candidate(node) } else { node.element_data().is_some_and(|e| e.name.local.as_ref() as &str == tag) } {
                     out.push(x);
                 }
                 stack.extend(node.children.iter().rev().copied());
@@ -1919,4 +1913,10 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         1240..=1249 => crate::webstd::xpath::native(p, op, a), // XPath 1.0 (webstd/xpath.js)
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
+}
+
+#[test]
+fn scan_imports_static_only() {
+    let src = r#"import a from"./a.js";import"./b.js";export*from "./c.js";const d=()=>import("./d.js");import ('./e.js')"#;
+    assert_eq!(scan_imports(src), ["./a.js", "./b.js", "./c.js"]);
 }

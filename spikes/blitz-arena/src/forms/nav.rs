@@ -10,7 +10,6 @@ use crate::embed::netctl;
 use crate::engine::{outside_copy, App, Root};
 use crate::net;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -185,6 +184,7 @@ pub(crate) fn navigate(app: &mut App, i: usize, req: NavRequest) {
     let tab_id = tab.id;
     app.doc_reqs.insert(id, tab_id);
     app.fetcher.start_kind_with(tab_id, id, req.url, req.method.to_ascii_uppercase(), req.body, headers, "document");
+    app.start_load(i, id);
     app.chrome_dirty = true;
 }
 
@@ -492,7 +492,8 @@ pub(crate) fn save_download(dir: &Path, head: &net::Head, body: &mut dyn std::io
     }
     // Progress for the toolbar button and sarko://downloads (chrome/downloads.rs).
     let id = crate::chrome::downloads::begin(&head.url, &path, head.length);
-    let res = netctl::save(body, &path.to_string_lossy(), &AtomicBool::new(false), |n| crate::chrome::downloads::progress(id, n)).map(|()| path.clone());
+    let cancel = crate::chrome::downloads::get(id).map(|d| d.cancel).unwrap_or_default();
+    let res = netctl::save(body, &path.to_string_lossy(), &cancel, |n| crate::chrome::downloads::progress(id, n)).map(|()| path.clone());
     if res.is_err() {
         let _ = std::fs::remove_file(&path);
     }
@@ -539,6 +540,9 @@ impl net::Interceptor for Downloads {
         net::Verdict::Allow
     }
     fn is_download(&self, req: &net::RequestInfo, head: &net::Head) -> bool {
+        if req.kind == "document" {
+            crate::chrome::progress::headers_arrived(req.req);
+        }
         netctl::wants_download(req, head)
     }
     fn download(&self, req: &net::RequestInfo, head: net::Head, body: &mut dyn std::io::Read) {

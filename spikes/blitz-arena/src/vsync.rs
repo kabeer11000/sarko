@@ -31,6 +31,15 @@ pub fn timing(now: f64) -> (f64, Option<f64>) {
     os::timing(now).unwrap_or((FALLBACK_MS, None))
 }
 
+/// The OS asks to save energy (anim/presence.rs, set by the browser loop): animation frame
+/// callbacks run on every second refresh.
+pub static ENERGY_SAVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Refreshes per requestAnimationFrame callback.
+pub fn raf_divisor() -> f64 {
+    if ENERGY_SAVER.load(std::sync::atomic::Ordering::Relaxed) { 2.0 } else { 1.0 }
+}
+
 /// The refresh period (ms).
 pub fn period_ms() -> f64 {
     timing(0.0).0

@@ -240,21 +240,44 @@
     [Symbol.iterator]() { return this.__b.items()[Symbol.iterator](); }
   }
   const isIndex = (k) => typeof k === 'string' && /^\d+$/.test(k);
-  // Property access by name (style.backgroundColor, style['background-color']) via a proxy.
-  const styleProxy = (target) => new Proxy(target, {
+  // CSSOM's CSSStyleProperties attributes (style.backgroundColor, style['background-color']):
+  // real accessors on the prototype, each defined the first time its name is used. A proxy
+  // under that prototype sees only those first uses and indices, so a declaration is an
+  // ordinary object and later reads and writes are plain accessor calls.
+  class CSSStyleProperties extends CSSStyleDeclaration {}
+  // @font-face and @page descriptors, which @supports does not know as properties.
+  const DESCRIPTORS = new Set(['src', 'font-display', 'unicode-range', 'size', 'size-adjust', 'ascent-override', 'descent-override', 'line-gap-override']);
+  const defineProperty = (k) => {
+    if (k.startsWith('_') || k.startsWith('--')) return false;
+    const prop = kebab(k);
+    if (!DESCRIPTORS.has(prop) && !N(SUPPORTS, prop, 'initial')) return false;
+    Object.defineProperty(CSSStyleProperties.prototype, k, {
+      get() { return this.__b.get(prop); },
+      set(v) {
+        const b = this.__b;
+        if (b.ro) fail("Failed to set the '" + k + "' property on 'CSSStyleDeclaration': " + RO, 'NoModificationAllowedError');
+        v = v === null ? '' : String(v);
+        if (v === '' || v.trim() === '') this.removeProperty(prop); else b.set(prop, v, false);
+      },
+      enumerable: true, configurable: true,
+    });
+    return true;
+  };
+  Object.setPrototypeOf(CSSStyleProperties.prototype, new Proxy(Object.create(CSSStyleDeclaration.prototype), {
     get(t, k, recv) {
       if (typeof k !== 'string' || k in t) return Reflect.get(t, k, recv);
-      if (isIndex(k)) { const n = Number(k); return n < t.length ? t.item(n) : undefined; }
-      return t.getPropertyValue(kebab(k));
+      if (isIndex(k)) { const n = Number(k); return n < recv.length ? recv.item(n) : undefined; }
+      return defineProperty(k) ? recv[k] : undefined;
     },
-    set(t, k, v) {
-      if (typeof k !== 'string' || k in t || k.startsWith('__')) { t[k] = v; return true; }
-      t.setProperty(kebab(k), v);
-      return true;
+    set(t, k, v, recv) {
+      if (typeof k === 'string' && !(k in t) && defineProperty(k)) { recv[k] = v; return true; }
+      return Reflect.set(t, k, v, recv);
     },
-    has(t, k) { return k in t || (typeof k === 'string' && (isIndex(k) ? Number(k) < t.length : t.getPropertyValue(kebab(k)) !== '')); },
-  });
-  const declaration = (b) => { const d = Object.create(CSSStyleDeclaration.prototype); d.__b = b; return styleProxy(d); };
+    // ponytail: the trap has no receiver, so every index is "in" (Array.prototype methods on a
+    // declaration stop at its length); an exact answer needs a native indexed getter.
+    has(t, k) { return k in t || (typeof k === 'string' && (isIndex(k) || defineProperty(k))); },
+  }));
+  const declaration = (b) => Object.create(CSSStyleProperties.prototype, { __b: { value: b } });
   // Inline style: the style attribute is the declaration block; every change writes back
   // its serialization (CSSOM "update style attribute").
   // Declaration-block ops are pure functions of their arguments; pages repeat them (the same
@@ -566,7 +589,7 @@
   const sheetListLive = liveList(sheetList, (t) => t.__l());
   def(document, 'styleSheets', { get() { return sheetListLive; } });
   for (const C of [globalThis.HTMLStyleElement, globalThis.HTMLLinkElement]) if (C) def(C.prototype, 'sheet', { get() { return this.isConnected && hasSheet(this) ? sheetOf(this) : null; } });
-  Object.assign(W, { CSSStyleDeclaration, CSSRule, CSSGroupingRule, CSSConditionRule, CSSRuleList, MediaList, StyleSheetList }, RULE_CLASSES);
+  Object.assign(W, { CSSStyleDeclaration, CSSStyleProperties, CSSRule, CSSGroupingRule, CSSConditionRule, CSSRuleList, MediaList, StyleSheetList }, RULE_CLASSES);
   // CSS.escape (CSSOM 2.1).
   const escape = (s) => {
     s = String(s);
@@ -587,6 +610,12 @@
     return arguments.length === 1 ? !!N(SUPPORTS, String(a)) : !!N(SUPPORTS, String(a), String(b));
   }
   W.CSS = Object.assign(W.CSS || {}, { escape, supports });
+  // CSS Custom Highlight API: the objects, so code that registers highlights runs.
+  // ponytail: nothing is painted for them; wire CSS.highlights into blitz-paint to show them.
+  if (!W.Highlight) {
+    W.Highlight = class Highlight extends Set { constructor(...ranges) { super(); this.priority = 0; this.type = 'highlight'; for (const r of ranges) this.add(r); } };
+    W.CSS.highlights = new Map();
+  }
 
   // ------------------------------------------------------------------ CSSOM View geometry
   const G = (el) => N(OP.geom, el.__sarko_id) || [];

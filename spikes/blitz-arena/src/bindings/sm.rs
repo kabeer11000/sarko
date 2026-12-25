@@ -28,7 +28,7 @@ use mozjs::jsapi::{
     CallArgs, HandleObject, HandleValueArray, Heap, JSClass, JSContext, JSFunctionSpec, JSJitGetterCallArgs, JSJitInfo,
     JSJitMethodCallArgs, JSNativeWrapper, JSObject, JSPropertySpec, JSString, JSTracer, JSValueType, MutableHandleValue, Value,
 };
-use mozjs::jsval::{DoubleValue, ObjectValue, PrivateValue, UndefinedValue};
+use mozjs::jsval::{BooleanValue, DoubleValue, ObjectValue, PrivateValue, UndefinedValue};
 use mozjs::rooted;
 use std::ffi::{c_void, CStr};
 use std::ptr::{null, null_mut};
@@ -325,6 +325,19 @@ unsafe extern "C" fn cached(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bo
     }
 }
 
+/// `hasCustom(id)`: whether the subtree of node `id` (itself included) holds a custom element
+/// candidate, so platform.js can skip the reaction walks for plain insertions.
+unsafe extern "C" fn has_custom(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bool {
+    unsafe {
+        let args = CallArgs::from_vp(vp, argc);
+        let ctx = current_ctx(cx);
+        let id = args.get(0).get();
+        let found = !ctx.is_null() && !(*ctx).host.is_null() && id.is_number() && Dom::of((*ctx).host).has_custom(id.to_number());
+        args.rval().set(BooleanValue(found));
+        true
+    }
+}
+
 /// `path(id)`: the event path of node `id` as an Array of reflectors (the node, then its
 /// ancestors), or null when shadow roots exist (webstd/shadow.js builds the retargeted path).
 /// One crossing per dispatch instead of an id list plus a wrapper lookup per node.
@@ -433,8 +446,10 @@ pub unsafe fn define(cx: *mut JSContext, global: HandleObject, name: &CStr) -> b
             return false;
         }
         type N = unsafe extern "C" fn(*mut JSContext, u32, *mut Value) -> bool;
-        let natives: [(&CStr, N, u32); 8] = [
+        let natives: [(&CStr, N, u32); 10] = [
             (c"path", path, 1),
+            (c"tokens", super::tokens::native, 4),
+            (c"hasCustom", has_custom, 1),
             (c"reflect", reflect, 2),
             (c"cached", cached, 1),
             (c"setMake", set_make, 1),

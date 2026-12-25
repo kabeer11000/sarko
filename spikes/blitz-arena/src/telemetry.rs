@@ -5,7 +5,9 @@
 //! the release tag, OS/arch, and events: start (first frame ms, cold/warm), session restore
 //! (tabs, ms), crashes of the previous runs (from crash.log: "panic <file:line>" or
 //! "exception <code>"), and warn/error log signatures (src/logging/tidy.rs strips URLs, paths,
-//! numbers and quoted text). Never URLs, page content, cookies or typed text.
+//! numbers and quoted text), and under `session`: GPU name and backend, thread count and window
+//! size with the time until the GPU was ready, and frames over 100 ms (at most one per 5 s) as
+//! their slowest phase. Never URLs, page content, cookies or typed text.
 //!
 //! Release builds only (update::TAG), never in test modes; off with the "Usage statistics"
 //! setting or SARKO_TELEMETRY=0. Events queue in memory (outside every arena) and a helper
@@ -126,7 +128,7 @@ pub fn event(name: &str, ms: Option<f64>, n: Option<u64>, tag: Option<&str>) {
             e["n"] = n.into();
         }
         if let Some(t) = tag {
-            e["tag"] = t.into();
+            e["tag"] = clean_tag(t).into();
         }
         if let Ok(mut g) = STATE.lock()
             && let Some(s) = g.as_mut()
@@ -135,6 +137,11 @@ pub fn event(name: &str, ms: Option<f64>, n: Option<u64>, tag: Option<&str>) {
             s.events.push(e);
         }
     });
+}
+
+/// What the service accepts in a tag (services/analytics SHORT): else it drops the field.
+fn clean_tag(t: &str) -> String {
+    t.chars().filter(|c| c.is_ascii_alphanumeric() || "_.-:/ ".contains(*c)).take(64).collect()
 }
 
 /// Post the queued events and log signatures now, waiting at most `timeout` per request
@@ -180,6 +187,7 @@ mod tests {
         assert_eq!(super::crash_tag("1 panic C:\\Users\\me\\.cargo\\registry\\src\\a\\lib.rs:3").as_deref(), Some("panic a/lib.rs:3"));
         assert_eq!(super::crash_tag("1798025273 exception 0xc0000005 at 0x7ff612345678").as_deref(), Some("exception 0xc0000005"));
         assert_eq!(super::crash_tag("garbage"), None);
+        assert_eq!(super::clean_tag("gpu: Intel(R) UHD [Dx12] 8t"), "gpu: IntelR UHD Dx12 8t");
         let id = super::new_install_id();
         assert!(id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()));
         assert_ne!(id, super::new_install_id());
