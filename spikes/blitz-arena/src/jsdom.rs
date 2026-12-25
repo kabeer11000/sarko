@@ -107,6 +107,8 @@ pub struct JsState {
     pub early_resources: Vec<String>,
     /// requestAnimationFrame callbacks are waiting for the next frame (op 51).
     pub want_frame: bool,
+    /// The viewport changed size: `resize` is due at the next rendering opportunity (run_frame).
+    pub resized: bool,
     /// Wall-clock ms of the last animation frame run in this tab.
     last_frame: f64,
     /// <link> elements (raw ids) that already got their load/error event.
@@ -843,6 +845,11 @@ pub fn run_frame(p: *mut Root, now: f64) {
         return;
     }
     flush_kids(p);
+    // HTML "update the rendering": the resize steps run before animation frame callbacks.
+    if std::mem::take(&mut root(p).js.resized) {
+        let ctx = root(p).js.ctx();
+        js::call(ctx, "__sarko_lifecycle", 0.0, Some("resize"));
+    }
     let r = root(p);
     // Once per display refresh, at its rate (tasks/compositor.md). With vblank timing a frame is
     // due once a new vblank has passed: exact whatever the loop's jitter. Without, once 3/4 of a
@@ -896,6 +903,7 @@ pub fn next_due(p: *mut Root, frames: bool, throttled: bool) -> Option<f64> {
     let js = &root(p).js;
     let t = js.timers.iter().map(|t| t.due).reduce(f64::min).map(|t| if throttled { (t / 1000.0).ceil() * 1000.0 } else { t });
     let f = (frames && js.want_frame).then(|| js.last_frame + crate::vsync::period_ms());
+    let t = if frames && js.resized { Some(0.0) } else { t };
     match (t, f) {
         (Some(a), Some(b)) => Some(a.min(b)),
         (a, b) => a.or(b),

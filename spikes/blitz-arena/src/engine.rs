@@ -1212,6 +1212,8 @@ impl App {
                         }
                         let doc = &mut root.doc;
                         if *doc.viewport() != vp {
+                            let old = doc.viewport();
+                            root.js.resized |= old.window_size != vp.window_size || old.scale_f64() != vp.scale_f64();
                             doc.set_viewport(vp.clone()); // size, DPI, zoom (src/chrome)
                         }
                         doc.handle_messages();

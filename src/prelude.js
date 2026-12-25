@@ -786,6 +786,12 @@
       dispatch(document, e);
       return 0;
     }
+    if (type === 'resize') { // CSSOM View: the window was resized or zoomed (jsdom.rs run_frame)
+      const e = new Event('resize');
+      e.isTrusted = true;
+      dispatchFlat('window', window, e);
+      return 0;
+    }
     if (/^(pagehide|pageshow|unload)/.test(type)) {
       const e = new Event(type.replace('-persisted', ''));
       if (type !== 'unload') e.persisted = type.endsWith('-persisted');
