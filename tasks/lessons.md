@@ -18,4 +18,7 @@
   or `update-ref`; restore files with `git checkout <branch> -- <paths>`; keep the main tree on
   one branch while agents run.
 
+- 2026-12-24 site: GitHub Pages caches assets 10 min. When markup and CSS change together, version the stylesheet URL (style.css?v=<hash>) or users see new HTML with old CSS.
+
 - 2026-12-24 plans from notes: twice I wrote stale items into the ranked perf plan (getComputedStyle and base URL already landed; Guardian/Bing idle already near Edge) by copying older tables. How to apply: before putting an item in a plan or backlog, check git log / the code for it and take numbers from the newest measurement section, not the first table that matches.
+- 2026-12-25: a feature the owner asked for that turns out to crash gets fixed, not switched off by default (parallel style). If it must be off while fixing, say so first. Test new allocator paths on a heavy real page (Maps) before making them default: all selftests passed with the crash in.
