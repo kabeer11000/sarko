@@ -8,9 +8,10 @@ cd "$(dirname "$0")/.."
 fail() { echo "FAIL: $*"; exit 1; }
 ok() { echo "ok:   $*"; }
 
-scratch=".verify/check"
+# SARKO_CHECK_DIR: an NTFS folder when the tree is on exFAT (stale snapshots are not deleted there).
+scratch="${SARKO_CHECK_DIR:-.verify/check}"
 rm -rf "$scratch" && mkdir -p "$scratch"
-export SARKO_DATA="$(cygpath -w "$PWD/$scratch" 2>/dev/null || echo "$PWD/$scratch")"
+export SARKO_DATA="$(cygpath -w "$(cd "$scratch" && pwd)" 2>/dev/null || (cd "$scratch" && pwd))"
 
 node tools/webidl-gen/gen.mjs --check >/dev/null || fail "webidl-gen output stale (node tools/webidl-gen/gen.mjs)"
 ok "webidl-gen output up to date"
@@ -20,7 +21,7 @@ ok "cargo test -p sarko"
 cargo build -p blitz-arena --release --bin browser --bin sarko-host --bin bench ${SARKO_CHECK_CORPUS:+--bin corpus} >/dev/null 2>&1
 # browser.exe may be locked by a running instance; the fresh binaries are in deps/.
 # MSVC builds name them deps/<crate>.exe, GNU builds deps/<crate>-<hash>.exe.
-pick() { ls -t target/release/deps/$1.exe target/release/deps/$1-*.exe 2>/dev/null | head -1; }
+pick() { ls -t "${CARGO_TARGET_DIR:-target}"/release/deps/$1.exe "${CARGO_TARGET_DIR:-target}"/release/deps/$1-*.exe 2>/dev/null | head -1; }
 browser=$(pick browser); host=$(pick sarko_host); bench=$(pick bench); corpus=$(pick corpus)
 [ -n "$browser" ] || fail "browser build"
 

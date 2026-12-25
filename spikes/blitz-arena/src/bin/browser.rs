@@ -224,6 +224,21 @@ fn selftest_run(app: &mut App, child: bool) {
             }
             std::thread::sleep(Duration::from_millis(5));
         }
+        // PROBE_RESIZE=WxH: resize the window after loading (resize events, canvas sizes).
+        if let Some((w, h)) = std::env::var("PROBE_RESIZE").ok().and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))) {
+            (app.w, app.h) = (w, h);
+            buf = vec![0; app.w * app.h];
+            if let Some(r) = app.renderer.as_mut() {
+                r.resize(app.w as u32, app.h as u32);
+            }
+            for _ in 0..100 {
+                app.content_dirty = true;
+                app.render_content(&mut buf);
+                app.pump_network();
+                app.tick_js();
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
         if let Ok(code) = std::env::var("PROBE_EVAL") {
             // Debug hook: run JS in the page after loading (console output goes to stderr).
             let tab = &app.tabs[0];
@@ -628,6 +643,9 @@ fn selftest_run(app: &mut App, child: bool) {
             .output()
             .unwrap();
         print!("{}", String::from_utf8_lossy(&out.stdout));
+        if std::env::var_os("SARKO_CHILD_STDERR").is_some() {
+            eprint!("{}", String::from_utf8_lossy(&out.stderr));
+        }
     } else {
         println!("  FAIL swapped snapshots: session has {} hibernated tabs", slots.len());
     }

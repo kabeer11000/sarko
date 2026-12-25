@@ -226,7 +226,9 @@ impl App {
             let name = e.file_name();
             let Some(slot) = name.to_str().and_then(|n| n.strip_prefix("slot-")).and_then(|n| n.strip_suffix(".snap").or_else(|| n.strip_suffix(".tmp"))) else { continue };
             if slot.parse::<usize>().is_ok_and(|s| !used.contains(&s) || name.to_str().is_some_and(|n| n.ends_with(".tmp"))) {
-                let _ = std::fs::remove_file(e.path());
+                if let Err(err) = std::fs::remove_file(e.path()) {
+                    log::warn!(target: "session", "could not delete stale {name:?}: {err}");
+                }
             }
         }
     }
