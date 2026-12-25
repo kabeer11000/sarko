@@ -848,7 +848,9 @@ fn probe_drag(app: &mut App, buf: &mut [u32], frames: u32) {
 /// A GPU driver crash (Intel's Vulkan driver igvk64.dll on UHD Graphics, 2026-12-14) kills the
 /// process where no handler can catch it. Like Chrome's GPU-process fallback: a marker written
 /// before GPU start-up and removed after 3 s of presented frames; if a run dies in between, the
-/// next one records it in crash.log and uses the CPU renderer until the exe changes.
+/// next one records it in crash.log. One death may be anything (a killed process, a crash of
+/// ours), so the next run tries the GPU again; two in a row use the CPU renderer until the exe
+/// changes.
 struct GpuGuard {
     marker: Option<(std::path::PathBuf, Instant)>,
     disabled: bool,
@@ -861,11 +863,12 @@ impl GpuGuard {
         let build = std::env::current_exe().ok().and_then(|e| std::fs::metadata(e).ok()).and_then(|m| m.modified().ok()).map_or(0, |t| t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()));
         if marker.exists() {
             let _ = std::fs::remove_file(&marker);
-            let _ = std::fs::write(&off, build.to_string());
-            log::error!(target: "gpu", "the previous run ended during GPU start-up (driver crash?); using the CPU renderer for this build (delete gpu-disabled to retry)");
+            let strikes = if std::fs::read_to_string(&off).is_ok_and(|s| s.trim().starts_with(&format!("{build} "))) { 2 } else { 1 };
+            let _ = std::fs::write(&off, format!("{build} {strikes}"));
+            log::error!(target: "gpu", "the previous run ended during GPU start-up (driver crash?), {strikes} in a row; at 2 this build uses the CPU renderer (delete gpu-disabled to retry)");
             crash_summary(&dir.join("crash.log"), "gpu startup");
         }
-        let disabled = std::fs::read_to_string(&off).is_ok_and(|s| s.trim() == build.to_string());
+        let disabled = std::fs::read_to_string(&off).is_ok_and(|s| s.trim() == format!("{build} 2"));
         if !disabled && std::env::var("SARKO_RENDER").as_deref() != Ok("cpu") {
             let _ = std::fs::write(&marker, b"");
             return GpuGuard { marker: Some((marker, Instant::now())), disabled };
@@ -888,6 +891,9 @@ impl GpuGuard {
     /// The GPU start-up is over without a crash (clean exit, or no GPU at all).
     fn done(&mut self) {
         if let Some((m, _)) = self.marker.take() {
+            if !self.disabled {
+                let _ = std::fs::remove_file(m.with_file_name("gpu-disabled"));
+            }
             let _ = std::fs::remove_file(m);
         }
     }
